@@ -63,6 +63,7 @@ export function useShownConversation({
         || activity === "thinking" || activity === "working";
       const reconciled = reconcileLiveStreamOverlay(liveStreamRef.current, {
         historyId: history.current,
+        conversation,
         turns,
         liveStatus: liveNow,
       });

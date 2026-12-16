@@ -72,7 +72,7 @@ import { agyInterruptedAtRest, readsStartScreen, startScreenMetadata } from "../
 import { isCustomAgyStatusRow } from "../dialogs/agy.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
 import { codexOutputText } from "../agents/codex/codex-transcript-parser.ts";
-import { writtenSessions, copilotBindings, remember, PANE_READS_MAX, rememberPaneRead, rememberPaneSession, rememberPaneDevin, noteBinding, rebound, forgets, forgottenSince } from "./transcript-state.ts";
+import { writtenSessions, copilotBindings, remember, PANE_READS_MAX, rememberPaneRead, rememberPaneSession, rememberClaudePreviewTarget, rememberPaneDevin, noteBinding, rebound, forgets, forgottenSince } from "./transcript-state.ts";
 import { withKnownClaudePane } from "../agents/claude/transcript-claude.ts";
 import { copilotHistoryIdentity, RevisionUnchecked, authorizedFile, pageFile, readSettled, transcriptStream, readStream, windowStart, readAuthorized } from "./transcript-stream.ts";
 import { copilotTranscriptPath, type ResolvedTranscript, type NativeTranscript, resolveTranscript, paneTranscript } from "./transcript-paths.ts";
@@ -541,7 +541,10 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
   if (identity !== null) { writtenSessions.add(`${resolved.source}\0${identity}`); rememberPaneSession(paneId, `${resolved.source}\0${identity}`); }
   // a Claude Ovis started tells its permission mode with each hook, also between the prompts its transcript records it
   // with: only for the session this transcript is (another one, resumed or cleared to, has its own)
-  if (resolved.source === "claude-transcript" && identity !== null) answer = withToldMode(answer, toldMode(paneId), identity);
+  if (resolved.source === "claude-transcript" && identity !== null) {
+    rememberClaudePreviewTarget(paneId, identity, resolved.path, answer);
+    answer = withToldMode(answer, toldMode(paneId), identity);
+  }
   if (resolved.source === "claude-transcript" && identity !== null && answer.metadata.context) {
     const window = readStatuslineContext(userHome(), identity, answer.metadata.model, resolved.path);
     if (window !== null) return {

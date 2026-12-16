@@ -23,6 +23,7 @@ const FIRST = "8d8f7d39-6788-49f3-b071-e3ba985c163c";
 const SECOND = "f2f55dc4-50ad-478c-a641-bf21268a1bba";
 const NEXT = "9343d82a-890c-4a39-a4a7-33c017d496f1";
 const UNWRITTEN = "5b0c7f1e-3d2a-4c8b-9e6f-0a1b2c3d4e5f";
+const STREAMING = "b8ca4715-3668-41af-9683-bd87404c49e0";
 const project = join(root, ".claude", "projects", claudeProjectDir(root));
 let server: ReturnType<typeof createServer>;
 let first: { pane: string; pid: number };
@@ -141,6 +142,9 @@ fs.mkdirSync(store + "/sessions", { recursive: true });
 fs.writeFileSync(store + "/sessions/" + process.pid + ".json", JSON.stringify({
   pid: process.pid, sessionId, cwd: home, procStart, kind: "interactive",
 }));
+if (sessionId === "${STREAMING}") console.log(["❯ forecast", "● A cold front", "❯ next question",
+  "  ⎿  Queued · ctrl+enter to send now", "✻ Working… (5s · ↓ 75 tokens)",
+  "─".repeat(60), "❯ Press up to edit queued messages", "─".repeat(60), "  esc to interrupt"].join("\\n"));
 net.connect(Number(port), "127.0.0.1", function () { this.end(String(process.pid)); });
 process.stdin.resume();
 `);
@@ -172,6 +176,36 @@ async function read(paneId: string): Promise<ConversationResponse> {
   expect(response.status).toBe(200);
   return await response.json();
 }
+
+it.skipIf(!NATIVE)("previews a working Claude reply in detached Chat only until the transcript advances", async () => {
+  const path = join(project, `${STREAMING}.jsonl`);
+  writeFileSync(path, JSON.stringify({ type: "user", message: { content: "forecast" } }) + "\n");
+  const { pane: paneId } = await pane(STREAMING);
+  const frames = await Frames.connect(server.port);
+  try {
+    const baseline = await read(paneId);
+    expect(baseline.turns.at(-1)?.role).toBe("user");
+    frames.socket.send(JSON.stringify({ type: "conversation-watch", pane_id: paneId, enabled: true, detached: true }));
+    const preview = (frame: ServerMessage) => frame.type === "conversation-delta" && frame.pane_id === paneId && frame.claude_preview !== undefined;
+    expect(await frames.wait(preview, 0)).toMatchObject({
+      claude_preview: { text: "A cold front", history_id: baseline.history_id, transcript_bytes: baseline.transcript_bytes },
+    });
+    expect((await read(paneId)).turns).toEqual(baseline.turns);
+    const changed = (frame: ServerMessage) => frame.type === "conversation-changed" && frame.pane_id === paneId;
+    const before = frames.seen.length;
+    appendFileSync(path, JSON.stringify({ type: "assistant", message: { stop_reason: "end_turn", content: [{ type: "text", text: "A cold front arrives." }] } }) + "\n");
+    await frames.wait(changed, before);
+    expect((await read(paneId)).turns.at(-1)?.parts).toMatchObject([{ text: "A cold front arrives." }]);
+    const after = frames.seen.length;
+    frames.socket.send(JSON.stringify({ type: "conversation-watch", pane_id: paneId, enabled: false, detached: true }));
+    frames.socket.send(JSON.stringify({ type: "conversation-watch", pane_id: paneId, enabled: true, detached: true }));
+    await frames.wait(changed, after);
+    const next = frames.seen.length;
+    appendFileSync(path, JSON.stringify({ type: "queue-operation", operation: "remove", content: "next question" }) + "\n");
+    await frames.wait(changed, next);
+    expect(frames.seen.slice(after).filter(preview)).toEqual([]);
+  } finally { frames.socket.close(); }
+}, 20_000);
 
 it.skipIf(!NATIVE)("reads each hookless Claude pane's own conversation in a shared cwd", async () => {
   const info = await herdrRpc<{ agent: { agent_session?: unknown } }>("agent.get", { target: first.pane });

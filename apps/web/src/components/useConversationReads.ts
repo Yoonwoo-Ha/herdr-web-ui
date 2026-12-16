@@ -10,6 +10,7 @@ import { learnFromConversation } from "../lib/tabLabels.ts";
 import { statusEdgeRead } from "../lib/status.ts";
 import { forgetWaitingBaseline, waitingKey } from "../lib/sentWaiting.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
+import { CLAUDE_PREVIEW_REPLAY_MS } from "../../../../packages/protocol/conversation.ts";
 import { readChatPosition, rememberChatPosition } from "../lib/chatScrollMemory.ts";
 import type { ConversationTurn } from "../../../../packages/protocol/protocol.ts";
 import { userFailure } from "../lib/userError.ts";
@@ -38,8 +39,14 @@ export function useConversationReads({
   useEffect(() => {
     const seen = seenSession.current;
     seenSession.current = { pane: paneId, session: agentSession };
-    if (seen.pane === paneId && seen.session !== agentSession) { setPrompt(null); setPromptPollKey((key) => key + 1); }
-    if (seen.pane === paneId && seen.session !== agentSession) setPollKey((key) => key + 1);
+    if (seen.pane === paneId && seen.session !== agentSession) {
+      if (liveStreamRef.current?.claudePreviewBytes !== undefined) {
+        burnUnclaimedSyntheticSlot();
+        liveStreamRef.current = null;
+        setLiveStream(null);
+      }
+      setPrompt(null); setPromptPollKey((key) => key + 1); setPollKey((key) => key + 1);
+    }
   }, [paneId, agentSession]);
 
   useEffect(() => {
@@ -160,6 +167,7 @@ export function useConversationReads({
               || renderedState.current?.activity === "thinking" || renderedState.current?.activity === "working";
             const reconciled = reconcileLiveStreamOverlay(liveStreamRef.current, {
               historyId: history.current,
+              conversation,
               turns: conversation.turns,
               liveStatus: liveNow,
             });
@@ -265,10 +273,12 @@ export function useConversationReads({
       setLiveStream(null);
       return;
     }
+    let previewExpiry: number | undefined;
     onConversationDelta((frame) => {
       const currentTurns = renderedState.current?.turns ?? [];
       let next = applyConversationDelta(liveStreamRef.current, frame, {
         historyId: history.current,
+        conversation: lastAnswer.current,
         turnCount: currentTurns.length,
         lastTurn: currentTurns.at(-1),
       });
@@ -284,14 +294,25 @@ export function useConversationReads({
         });
       }
       if (next === null || frame.resync === true) burnUnclaimedSyntheticSlot();
-      if (next !== liveStreamRef.current && frame.reset !== true) conversationRefresh.noteDelta();
+      if (next !== liveStreamRef.current && frame.reset !== true && !frame.claude_preview) conversationRefresh.noteDelta();
       liveStreamRef.current = next;
       setLiveStream(next);
+      const preview = frame.claude_preview;
+      if (preview && next?.claudePreviewBytes === preview.transcript_bytes && next.historyId === preview.history_id) {
+        window.clearTimeout(previewExpiry);
+        previewExpiry = window.setTimeout(() => {
+          if (liveStreamRef.current !== next) return;
+          burnUnclaimedSyntheticSlot();
+          liveStreamRef.current = null;
+          setLiveStream(null);
+        }, 3 * CLAUDE_PREVIEW_REPLAY_MS);
+      }
       if ((frame.reset === true && (frame.final === true || frame.resync === true)) || needsLiveStreamSync(currentTurns, next)) {
         conversationRefresh.invalidate();
       }
     });
     return () => {
+      window.clearTimeout(previewExpiry);
       onConversationDelta(null);
       burnUnclaimedSyntheticSlot();
       liveStreamRef.current = null;

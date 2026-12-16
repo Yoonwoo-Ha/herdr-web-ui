@@ -200,7 +200,7 @@ The chat view reads the agent's own session files wherever it knows where they a
 
 | Agent | Chat | Answer prompts from chat |
 | --- | --- | --- |
-| **Claude Code** | Native transcript | ✓ approvals, questions, plan and menu picks, the `/model` list, and the `/effort` levels with Ultracode's switch |
+| **Claude Code** | Native transcript with a live preview of replies | ✓ approvals, questions, plan and menu picks, the `/model` list, and the `/effort` levels with Ultracode's switch |
 | **Codex** | Native rollout, with tool results and commentary | ✓ approvals and questions, including queued ones, and the `/model` lists |
 | **omp** | Native session file, in the store the pane's omp writes to (`~/.omp/agent`, a profile's, or its `--session-dir`; on Windows only `~/.omp` and its profiles) | ✓ approvals, questions, and the model picker of `/model` and `/switch` |
 | **omo** | Native session file | ✓ the `/model` list; other menus — use Terminal |
@@ -219,6 +219,11 @@ The chat view reads the agent's own session files wherever it knows where they a
 | **Kimi Code** | **Experimental; tested on Linux and Windows, expected on macOS.** Native wire log of the pane's own Kimi process | — use Terminal |
 | **Prime Agent** | **Linux.** Native session file, once Prime Agent reports the pane to herdr (a pane that only ran `prime-agent attach` stays in Terminal). While its agents view is open, or on macOS and Windows, Chat uses Terminal | — Prime Agent asks nothing; use Terminal for its menus |
 | **Anything else** | The terminal's text | — use Terminal |
+
+While Claude Code writes a reply, Chat can preview the lines visible in its terminal.
+Line breaks and formatting may change when Claude saves the original Markdown.
+For replies longer than 16 KiB, the preview stops growing until the full text is saved.
+If Ovis can't confirm the active session or identify the reply on screen, Chat waits for the saved text.
 
 GJC chat and GJC done alerts need the web UI's GJC extension, and pi needs the web UI's pi
 extension to answer the `ask_user` form of [`@eko24ive/pi-ask`](https://www.npmjs.com/package/@eko24ive/pi-ask)

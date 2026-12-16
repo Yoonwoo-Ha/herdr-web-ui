@@ -1,4 +1,5 @@
-import type { ConversationPart, ConversationTurn, ServerMessage } from "../../../../packages/protocol/protocol.ts";
+import type { ConversationPart, ConversationResponse, ConversationTurn, ServerMessage } from "../../../../packages/protocol/protocol.ts";
+import { awaitingClaudeReply } from "../../../../packages/protocol/conversation.ts";
 import { endedOnAnswer } from "./workBlocks.ts";
 
 export type ConversationDeltaFrame = Extract<ServerMessage, { type: "conversation-delta" }>;
@@ -6,6 +7,7 @@ export type ConversationDeltaFrame = Extract<ServerMessage, { type: "conversatio
 export interface LiveStreamOverlay {
   readonly historyId: string | undefined;
   readonly baseTurnCount: number;
+  readonly claudePreviewBytes?: number;
   readonly baseAssistantPartCount?: number;
   /** Number of earlier tool-separated messages in this assistant turn. The disk read can lag the socket. */
   readonly step?: number;
@@ -21,6 +23,11 @@ export interface LiveStreamOverlay {
   readonly settling: boolean;
   readonly recoverText?: boolean | undefined;
   readonly recoverThinking?: boolean | undefined;
+}
+
+function previewFits(conversation: ConversationResponse | null | undefined, historyId: string, bytes: number): boolean {
+  if (conversation?.source !== "claude-transcript" || conversation.history_id !== historyId || conversation.transcript_bytes !== bytes) return false;
+  return awaitingClaudeReply(conversation.turns.at(-1));
 }
 
 function recordedToolSteps(turn: ConversationTurn | undefined): number {
@@ -44,14 +51,28 @@ function baseContextOf(lastTurn: ConversationTurn | undefined, stepFloor = 0) {
 }
 
 export function applyConversationDelta(
-  current: LiveStreamOverlay | null,
+  previous: LiveStreamOverlay | null,
   frame: ConversationDeltaFrame,
   context: {
     readonly historyId: string | undefined;
+    readonly conversation?: ConversationResponse | null;
     readonly turnCount: number;
     readonly lastTurn?: ConversationTurn | undefined;
   },
 ): LiveStreamOverlay | null {
+  const preview = frame.claude_preview;
+  if (preview !== undefined) {
+    const { history_id, transcript_bytes, text } = preview;
+    if (history_id !== context.historyId || !previewFits(context.conversation, history_id, transcript_bytes)) return previous;
+    const same = previous?.historyId === history_id && previous.claudePreviewBytes === transcript_bytes;
+    if (text === "") return same ? null : previous;
+    if (same && previous.text === text) return previous;
+    return {
+      historyId: history_id, baseTurnCount: context.turnCount, claudePreviewBytes: transcript_bytes,
+      ...baseContextOf(context.lastTurn), text, thinking: "", settling: false,
+    };
+  }
+  const current = previous?.claudePreviewBytes === undefined ? previous : null;
   if (frame.reset === true) {
     // A socket drop may omit any part of either item. Keep each suffix off screen
     // until a snapshot supplies its prefix; a normal lifecycle reset still clears it.
@@ -174,12 +195,16 @@ export function reconcileLiveStreamOverlay(
   overlay: LiveStreamOverlay | null,
   context: {
     readonly historyId: string | undefined;
+    readonly conversation?: ConversationResponse | null;
     readonly turns: readonly ConversationTurn[];
     readonly liveStatus: boolean;
   },
 ): LiveStreamOverlay | null {
   if (overlay === null) return null;
   if (overlay.historyId !== context.historyId) return null;
+  if (overlay.claudePreviewBytes !== undefined) {
+    return context.historyId !== undefined && previewFits(context.conversation, context.historyId, overlay.claudePreviewBytes) ? overlay : null;
+  }
 
   const last = context.turns.at(-1);
   const authoritativeText = assistantTailText(last, "text");
@@ -307,7 +332,7 @@ export function mergeLiveStreamTail(
 
   if (streamedText !== "") {
     const tail = parts.at(-1);
-    if (tail?.kind === "text") {
+    if (tail?.kind === "text" && overlay.claudePreviewBytes === undefined) {
       if (streamedText.length > tail.text.length && streamedText.startsWith(tail.text)) {
         parts[parts.length - 1] = { ...tail, text: streamedText };
         changed = true;

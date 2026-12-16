@@ -8,6 +8,66 @@ import {
 } from "./conversationStream.ts";
 
 describe("conversationStream", () => {
+  const prompt: ConversationTurn = { role: "user", ts: "1", parts: [{ kind: "text", text: "Explain" }] };
+  const claude = { source: "claude-transcript" as const, history_id: "h1", transcript_bytes: 120, turns: [prompt] };
+  const reading = { historyId: "h1", turnCount: 1, lastTurn: prompt, conversation: claude };
+  const preview = (text: string) => ({
+    type: "conversation-delta" as const, pane_id: "p1", claude_preview: { history_id: "h1", transcript_bytes: 120, text },
+  });
+
+  it("replaces Claude's rendered lines and hands them to the recorded markdown exactly once, even while working", () => {
+    const first = applyConversationDelta(null, preview("First line"), reading);
+    const next = applyConversationDelta(first, preview("First\nline and second"), reading);
+    expect(mergeLiveStreamTail(prompt, next, null).turn?.parts).toEqual([{ kind: "text", text: "First\nline and second" }]);
+    expect(applyConversationDelta(next, preview("First\nline and second"), reading)).toBe(next);
+    const same = { historyId: "h1", turns: [prompt], liveStatus: true, conversation: claude };
+    expect(reconcileLiveStreamOverlay(next, same)).toBe(next);
+    const answer: ConversationTurn = { role: "assistant", ts: "2", parts: [{ kind: "text", text: "**First line** and second", phase: "final_answer" }] };
+    const recorded = { ...claude, turns: [prompt, answer], transcript_bytes: 180 };
+    const settled = reconcileLiveStreamOverlay(next, { ...same, conversation: recorded, turns: recorded.turns });
+    expect(mergeLiveStreamTail(answer, settled, null)).toEqual({ turn: answer, syntheticAssistant: false });
+    expect(applyConversationDelta(settled, preview("First line"), { ...reading, conversation: recorded, lastTurn: answer })).toBeNull();
+    const answered = { ...claude, turns: recorded.turns };
+    expect(reconcileLiveStreamOverlay(next, { ...same, conversation: answered, turns: answered.turns })).toBeNull();
+    expect(applyConversationDelta(null, preview("Late"), { ...reading, conversation: answered, lastTurn: answer })).toBeNull();
+  });
+
+  it("discards Claude previews on changed history, transcript or agent and withdraws only a matching preview", () => {
+    const active = applyConversationDelta(null, preview("Live"), reading);
+    expect(active?.text).toBe("Live");
+    for (const conversation of [null, { ...claude, source: "codex-transcript" as const }, { ...claude, history_id: "h2" }, { ...claude, transcript_bytes: 180 }]) {
+      expect(applyConversationDelta(null, preview("Live"), { ...reading, conversation })).toBeNull();
+      expect(reconcileLiveStreamOverlay(active, { historyId: "h1", turns: [prompt], liveStatus: true, conversation })).toBeNull();
+    }
+    expect(applyConversationDelta(active, preview(""), reading)).toBeNull();
+    const withdrawn = preview("");
+    withdrawn.claude_preview.transcript_bytes = 80;
+    expect(applyConversationDelta(active, withdrawn, reading)).toBe(active);
+    const other = applyConversationDelta(active, { type: "conversation-delta", pane_id: "p1", kind: "text", delta: "Another stream" }, reading);
+    expect(other?.text).toBe("Another stream");
+    expect(applyConversationDelta(other, preview(""), reading)).toBe(other);
+  });
+
+  it("shows identical text after a Claude tool without consuming the earlier text", () => {
+    const text = { kind: "text", text: "Done." } as const;
+    const tool: ConversationTurn = { role: "assistant", ts: "2", parts: [text, { kind: "tool", name: "bash", input: "ls", output: "", summary: "ls" }] };
+    const conversation = { ...claude, turns: [prompt, tool] };
+    const next = applyConversationDelta(null, preview(text.text), { ...reading, conversation, turnCount: 2, lastTurn: tool });
+    expect(mergeLiveStreamTail(tool, next, null).turn?.parts).toEqual([...tool.parts, text]);
+  });
+
+  it("shows a Claude answer after a progress update without overwriting the commentary", () => {
+    const update = { kind: "text", phase: "commentary", text: "Checking" } as const;
+    const turn: ConversationTurn = { role: "assistant", ts: "2", parts: [update] };
+    const context = { ...reading, lastTurn: turn, turnCount: 2, conversation: { ...claude, turns: [prompt, turn] } };
+    const next = applyConversationDelta(null, preview("Checking complete"), context);
+    expect(mergeLiveStreamTail(turn, next, null).turn?.parts).toEqual([update, { kind: "text", text: "Checking complete" }]);
+    const recorded: ConversationTurn = { ...turn, parts: [...turn.parts, { kind: "text", text: "Checking complete" }] };
+    expect(applyConversationDelta(null, preview("Late"), {
+      ...context, lastTurn: recorded, conversation: { ...claude, turns: [prompt, recorded] },
+    })).toBeNull();
+  });
+
   it("hands identical replies on either side of a tool to their own recorded step", () => {
     const user: ConversationTurn = { role: "user", ts: "1", parts: [{ kind: "text", text: "Check" }] };
     const done = { kind: "text", text: "Done." } as const;

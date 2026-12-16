@@ -105,7 +105,7 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
   const conversations = new ConversationMonitor((paneId, signature) => {
     transcriptChanged?.(paneId);
     notifyConversation(paneId, signature);
-  }, options.codexHome, options.devinDbPath, options.opencodeDb, options.hermesHome, options.grokHome, options.museData);
+  }, options.codexHome, options.devinDbPath, options.opencodeDb, options.hermesHome, options.grokHome, options.museData, notifyConversationDelta);
 
   function releaseConversation(paneId: string): void {
     let followed = false;
