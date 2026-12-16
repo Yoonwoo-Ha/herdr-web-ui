@@ -68,20 +68,17 @@ when all of these hold:
 - a server listens on exactly that session's own socket, or its pipe on Windows. A stale socket file
   is not a server, and on Windows a listed pipe whose name differs from it only in case means
   nothing is stopped;
-- on Linux, exactly one listener is bound there, and every process holding it serves the session
-  by its own environment (`HC_SESSION`, and its `HC_SOCKET` or the socket hc derives from it). On
-  Windows the pipe is opened once, the process serving that very connection must serve the session
-  by its own environment, and the stop is asked on that same connection.
+- on Linux, exactly one listener is bound there. Every process holding it must serve the session
+  by its own environment (`HC_SESSION`, and `HC_SOCKET` or the socket hc derives from it).
 
-Then it asks hc to stop the server at exactly that address (`HC_SOCKET` set to it, so an inherited
-`HC_SOCKET` or a config cannot point elsewhere) and counts it as stopped only when hc says so. In
-every other case it stops nothing, never starts a core (hc is not asked at all), and says why. A
-core on any other session keeps running. Ovis's own data stays.
+On both platforms the uninstaller opens one connection. It checks that the process serving that
+connection belongs to the recorded session and sends the stop request over that connection.
+It reports success only when the core confirms the stop. It never starts a core. Ovis's own data stays.
 
-- **.deb**: the package's `prerm` (`linux/before-remove.sh`) does it for the user who removed the
-  package with `sudo` or `pkexec`, reading `~/.config/Ovis`. A removal by root alone (no `SUDO_UID`
-  or `PKEXEC_UID`), an app that ran with its data elsewhere, or one launched with its own
-  `XDG_RUNTIME_DIR` (the removal works out `/run/user/<uid>`) stops nothing it cannot find.
+- **.deb**: the package's `prerm` (`linux/before-remove.sh`) runs the checks as the user who removed the
+  package with `sudo` or `pkexec`. It reads `~/.config/Ovis`, including the socket address the app
+  recorded at launch. A removal by root alone skips the stop. Without `runuser` or Python 3, the
+  uninstaller leaves the core running and prints instructions for stopping it by hand.
 - **Windows** (Settings > Apps, or `Uninstall Ovis.exe`): does it through `windows/stop-ovis-core.ps1`,
   and removes `%LOCALAPPDATA%\ovis-desktop-updater`. `%APPDATA%\Ovis` stays. A core started from
   another `--user-data-dir` (the try-it setups below) is not looked for.

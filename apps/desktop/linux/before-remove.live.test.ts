@@ -64,7 +64,7 @@ async function removePackage({ root }: Account, extra: Record<string, string> = 
   mkdirSync(stubs);
   executable(join(stubs, "getent"), `#!/bin/sh\n[ "$1 $2" = "passwd ${UID}" ] && echo 'ovis-test:x:${UID}:${UID}::${root}/home:/bin/sh'\n`);
   // runuser -u <user> -- env -i <vars> <command>: the command runs here, under the test's runtime folder
-  executable(join(stubs, "runuser"), `#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done\nshift\n[ "$1 $2" = "env -i" ] || exit 97\nshift 2\nexec env -i XDG_RUNTIME_DIR='${root}/run' "$@"\n`);
+  executable(join(stubs, "runuser"), `#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done\nshift\n[ "$1 $2" = "env -i" ] || exit 97\nshift 2\nexec env -i BASH_ENV='${root}/user-init' XDG_RUNTIME_DIR='${root}/run' "$@"\n`);
   const child = Bun.spawn(["bash", SCRIPT, "remove"], { env: { ...extra, PATH: `${stubs}:/usr/bin:/bin`, PKEXEC_UID: UID }, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 30_000 });
   const [out, err, exit] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
   return { exit, out: out + err };
@@ -176,6 +176,50 @@ describe.skipIf(!bin || process.platform !== "linux")("removing the .deb, agains
     expect(removed.out).toContain("link");
   }, TEST_MS);
 
+  it("leaves another core running when it takes the recorded address after the listener checks", async () => {
+    const place = account("ovis");
+    const { root } = coreFolder();
+    roots.push(place.root, root);
+    const own = await started(place.core("ovis"), place.copy);
+    const other = await started({ root, env: isolatedHcEnv(root, { HC_SESSION: "work" }) });
+    const parked = join(place.root, "original.sock");
+
+    writeFileSync(join(place.data, "bin", "hc-current"), "hc-missing\n");
+    const swapSocketOnHcSelection = `head() {
+      mv -- '${own.socket}' '${parked}' && ln -s -- '${other.socket}' '${own.socket}' || exit 1
+      command head "$@"
+    }
+`;
+    writeFileSync(join(place.root, "user-init"), swapSocketOnHcSelection);
+    let removed: { exit: number; out: string };
+    try {
+      removed = await removePackage(place);
+      expect(existsSync(parked)).toBe(true);
+    } finally {
+      if (existsSync(parked)) {
+        rmSync(own.socket, { force: true });
+        renameSync(parked, own.socket);
+      }
+    }
+
+    expect(removed.exit).toBe(0);
+    expect(await answering(other)).toBe(other.pids[0]!);
+    expect(await answering(own)).toBe(own.pids[0]!);
+  }, TEST_MS);
+
+  it("leaves the app's core running with manual instructions when Python is unavailable", async () => {
+    const place = account("ovis");
+    roots.push(place.root);
+    const core = await started(place.core("ovis"), place.copy);
+    writeFileSync(join(place.root, "user-init"), "python3() { return 127; }\n");
+
+    const removed = await removePackage(place);
+
+    expect(removed.exit).toBe(0);
+    expect(await answering(core)).toBe(core.pids[0]!);
+    expect(removed.out).toContain("To stop it yourself");
+  }, TEST_MS);
+
   it("stops nothing while hc's config names a socket of its own, the app's core and that socket's core alike", async () => {
     const place = account("ovis");
     roots.push(place.root);
@@ -263,25 +307,22 @@ describe.skipIf(!bin || process.platform !== "linux")("removing the .deb, agains
     expect({ exit: removed.exit, asked: askedOf(asked), socketLeft: existsSync(socket), listening }).toEqual({ exit: 0, asked: [], socketLeft: true, listening: false });
   }, TEST_MS);
 
-  it("asks hc to stop the listener at a recorded address whose name holds a backslash", async () => {
-    const asked = join(tmpFolder(), "asked");
-    const place = account("ovis", { asked }, null);
+  it("stops the listener at a recorded address whose name holds a backslash", async () => {
+    const place = account("ovis", "real", null);
     roots.push(place.root);
     // a name awk would read \\t in as a tab if it were handed the path as a -v value
     const folder = join(place.root, "a\\tb");
     mkdirSync(folder, { mode: 0o700 });
     const socket = join(folder, "ovis.sock");
     writeFileSync(join(place.data, "hc-session"), `ovis\n${socket}\n`);
-    const child = Bun.spawn([process.execPath, "-e", `require("net").createServer().listen(process.argv[1], () => console.log("up"))`, socket], {
-      env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: join(place.root, "home"), HC_SESSION: "ovis", HC_SOCKET: socket },
-      stdin: "ignore", stdout: "pipe", stderr: "inherit",
-    });
-    children.push(child);
-    expect(new TextDecoder().decode((await child.stdout.getReader().read()).value)).toBe("up\n");
+    const core = await started(place.core("ovis", socket), place.copy);
+    const terminal = await terminalOf(core, place.root);
 
     const removed = await removePackage(place);
 
-    expect({ exit: removed.exit, asked: askedOf(asked) }).toEqual({ exit: 0, asked: ["server stop"] });
+    expect(removed.exit).toBe(0);
+    expect(removed.out).toContain("is stopped");
+    await terminal.ended;
   }, TEST_MS);
 
   it("asks hc nothing when more than one listener is bound at the app's session's address", async () => {
@@ -291,7 +332,10 @@ describe.skipIf(!bin || process.platform !== "linux")("removing the .deb, agains
     const socket = place.socketOf("ovis");
     // each holder would pass on its own: it names the session and that address
     const listen = async (): Promise<void> => {
-      const child = Bun.spawn([process.execPath, "-e", `require("net").createServer().listen(process.argv[1], () => console.log("up"))`, socket], {
+      const child = Bun.spawn([process.execPath, "-e", `require("net").createServer((client) => {
+        require("fs").appendFileSync(process.argv[2], "connected\\n");
+        client.end();
+      }).listen(process.argv[1], () => console.log("up"))`, socket, asked], {
         env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: join(place.root, "home"), HC_SESSION: "ovis", HC_SOCKET: socket },
         stdin: "ignore", stdout: "pipe", stderr: "inherit",
       });

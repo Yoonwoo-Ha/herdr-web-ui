@@ -9,9 +9,7 @@
 # on exactly the address the app recorded its core at (under the launch's own runtime folder too)
 # and every process holding that listener serves the session there by its own environment (HC_SESSION, and HC_SOCKET
 # or the socket hc derives from it, as core-socket.ts sessionSocket does: app-session.test.ts runs session_socket
-# against the TypeScript); a stale socket file, or anything unreadable, is nothing to stop. hc gets that socket as
-# HC_SOCKET, so no inherited HC_SOCKET or config can point the stop elsewhere, and only a reply that says it stopped
-# counts.
+# against the TypeScript). The stop goes over the same connection that proved its peer was one of those holders.
 HAND="To stop it yourself: check which core listens on that session's socket, then run hc server stop with HC_SOCKET set to it."
 
 # the record in hc-session $1, as app-session.ts readAppRecord reads it: the session on its first line, then the
@@ -134,6 +132,59 @@ peer_serves() {
   [ "$(XDG_RUNTIME_DIR="$run" XDG_STATE_HOME="$state" HOME="$home" session_socket "$session")" = "$socket" ]
 }
 
+# hc server stop opens a new connection by name. Keep the checked connection instead, even if the address
+# is rebound during the exchange. Both calls fit hc's plain line protocol (scripts/hc-schema.json).
+stop_connected() {
+  python3 -I - "$1" "$2" "$(declare -f config_names_socket session_socket peer_serves)" <<'PY'
+import json, os, socket, struct, subprocess, sys
+
+inode, holders, checks = sys.argv[1:]
+address = os.environ["HC_SOCKET"]
+
+def holds_listener(pid):
+    for fd in os.scandir(f"/proc/{pid}/fd"):
+        try:
+            if os.readlink(fd.path) == f"socket:[{inode}]":
+                return True
+        except FileNotFoundError:
+            continue
+    return False
+
+def call(peer, stream, number, method, params):
+    request = {"jsonrpc": "2.0", "id": number, "method": method, "params": params}
+    peer.sendall(json.dumps(request).encode() + b"\n")
+    line = stream.readline(1048577)
+    if not line.endswith(b"\n"):
+        sys.exit(1)
+    message = json.loads(line)
+    if type(message.get("id")) is not int or message["id"] != number or message.get("error") is not None:
+        sys.exit(1)
+    return message["result"]
+
+with socket.socket(socket.AF_UNIX) as peer:
+    peer.settimeout(4)
+    peer.connect(address)
+    pid, uid, _ = struct.unpack("iII", peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+    if uid != os.getuid() or str(pid) not in holders.split():
+        sys.exit(1)
+    if peer.getpeername() != address or not holds_listener(pid):
+        sys.exit(1)
+    subprocess.run(["/bin/bash", "-c", checks + '\npeer_serves "$1" "$HC_SESSION" "$HC_SOCKET"', "peer", str(pid)], check=True)
+
+    with peer.makefile("rb") as stream:
+        hello = call(peer, stream, 0, "hello", {"generation": 1})
+        methods = hello.get("methods")
+        if type(hello.get("generation")) is not int or hello["generation"] != 1 or hello.get("framed", False) is not False:
+            sys.exit(1)
+        if not isinstance(methods, list) or "server.stop" not in methods:
+            sys.exit(1)
+        stopped = call(peer, stream, 1, "server.stop", {})["stopped"]
+        if type(stopped) is not bool:
+            sys.exit(1)
+        print("stopped" if stopped else "ended")
+PY
+}
+
 stop_app_core() {
   local user="$1" data="$2" hc record session endpoint socket inodes holders pid out code
   # read once: the session and the address come from the same record, whatever the app writes meanwhile
@@ -161,8 +212,6 @@ stop_app_core() {
       return 0
       ;;
   esac
-  # the listeners are read by the path they were bound at, and hc reaches the path as it resolves now: a path through
-  # a link could lead elsewhere by now, so only a path with no link in it is taken
   if [ "$(readlink -f -- "$socket" 2>/dev/null)" != "$socket" ]; then
     echo "Ovis: the address this install recorded for session $session ($socket) goes through a link, so it may lead to another core now; no herdr-core server is stopped for $user. $HAND"
     return 0
@@ -195,11 +244,12 @@ stop_app_core() {
     echo "Ovis: this install has no copy of hc, so the herdr-core server of session $session for $user is not stopped. $HAND"
     return 0
   fi
-  out="$(HC_SOCKET="$socket" HC_SESSION="$session" "$hc" server stop 2>/dev/null)"
+  out="$(HC_SOCKET="$socket" HC_SESSION="$session" stop_connected "$inodes" "$holders" 2>/dev/null)"
   code=$?
   case "$code:$out" in
-    0:*'"stopped":true'*) echo "Ovis: the herdr-core server of session $session for $user is stopped, with the terminals in it. Cores on other sessions keep running." ;;
-    0:*'"stopped":false'*) echo "Ovis: the herdr-core server of session $session for $user had already ended; nothing was stopped." ;;
+    0:stopped) echo "Ovis: the herdr-core server of session $session for $user is stopped, with the terminals in it. Cores on other sessions keep running." ;;
+    0:ended) echo "Ovis: the herdr-core server of session $session for $user had already ended; nothing was stopped." ;;
+    127:*) echo "Ovis: Python 3 is not available to check the connected core, so nothing is stopped for $user. $HAND" ;;
     *) echo "Ovis: could not stop the herdr-core server of session $session for $user (exit code $code); it may still run. $HAND" ;;
   esac
 }
@@ -221,9 +271,12 @@ fi
 
 runtime="/run/user/$uid"
 [ -d "$runtime" ] || runtime=""
-command -v runuser >/dev/null 2>&1 || exit 0
+if ! command -v runuser >/dev/null 2>&1; then
+  echo "Ovis: runuser is unavailable, so nothing is stopped for $user. $HAND"
+  exit 0
+fi
 timeout 20 runuser -u "$user" -- env -i HOME="$home" USER="$user" LOGNAME="$user" PATH=/usr/local/bin:/usr/bin:/bin \
-  ${runtime:+XDG_RUNTIME_DIR="$runtime"} HAND="$HAND" /bin/bash -c "$(declare -f app_record app_session app_endpoint app_hc session_socket config_names_socket listening_inodes socket_holders peer_serves stop_app_core); stop_app_core \"\$@\"" \
+  ${runtime:+XDG_RUNTIME_DIR="$runtime"} HAND="$HAND" /bin/bash -c "$(declare -f app_record app_session app_endpoint app_hc session_socket config_names_socket listening_inodes socket_holders peer_serves stop_connected stop_app_core); stop_app_core \"\$@\"" \
   stop_app_core "$user" "$data" \
   || echo "Ovis: could not check the herdr-core server of this install for $user; it may still run. $HAND"
 exit 0
