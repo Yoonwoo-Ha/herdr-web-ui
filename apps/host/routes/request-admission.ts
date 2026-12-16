@@ -15,7 +15,7 @@ import { tailnetNodeGate } from "../services/access/tailnet-nodes.ts";
 import { TAILSCALE_CONTROLS } from "./dispatch-routes.ts";
 import { jsonResponse, setRequestRoute } from "../platform/http.ts";
 import { AGENT_MODELS_PATH } from "../../../packages/protocol/agent-models.ts";
-import { INSTALL_PATH, SIGN_IN_PATH } from "../panes/agent-catalog-install.ts";
+import { INSTALL_PATH } from "../panes/agent-catalog-install.ts";
 import { RUNTIME_MOVE_ROUTE } from "../services/machines/runtime-move.ts";
 import { SESSION_HISTORY_PATH, SESSION_RESUME_PATH } from "./session-history-routes.ts";
 import { sameOrigin } from "../services/access/machine-security.ts";
@@ -73,7 +73,7 @@ export async function admitRequest(request: Request, headers: Headers, ctx: Serv
   // the same server runs the move to herdr-core here for the person on its side (docs/runtime-move.md,
   // "On another PC"); each move route still asks for the app's own header and no query (updateRequestAllowed)
   const bridgeMovePath = RUNTIME_MOVE_ROUTE.test(pathname);
-  const bridgePath = pathname === "/api/bridge" || pathname === "/api/session" || pathname === SESSION_PASSIVE_PATH || pathname === SESSION_HISTORY_PATH || pathname === SESSION_RESUME_PATH || pathname === "/api/agents" || pathname === "/api/agent-catalog" || pathname === INSTALL_PATH || pathname === SIGN_IN_PATH || pathname === "/api/agent/rename" || pathname === "/api/agent/commands" || pathname === "/api/integrations" || (pathname === "/api/system" && request.method === "GET") || (pathname === "/api/usage/peer" && request.method === "POST") || pathname === "/api/usage/statusline" || pathname === "/api/plugins/actions" || pathname === "/api/plugin/action" || pathname.startsWith("/api/pane/") || pathname.startsWith("/api/workspace/") || pathname.startsWith("/api/worktree/") || pathname.startsWith("/api/tab/") || pathname === "/api/layout/ratio" || pathname.startsWith("/api/fs/") || pathname === "/ws" || bridgeUpdatePath || bridgeMovePath;
+  const bridgePath = pathname === "/api/bridge" || pathname === "/api/session" || pathname === SESSION_PASSIVE_PATH || pathname === SESSION_HISTORY_PATH || pathname === SESSION_RESUME_PATH || pathname === "/api/agents" || pathname === "/api/agent-catalog" || pathname === INSTALL_PATH || pathname === "/api/agent/rename" || pathname === "/api/agent/commands" || pathname === "/api/integrations" || (pathname === "/api/system" && request.method === "GET") || (pathname === "/api/usage/peer" && request.method === "POST") || pathname === "/api/usage/statusline" || pathname === "/api/plugins/actions" || pathname === "/api/plugin/action" || pathname.startsWith("/api/pane/") || pathname.startsWith("/api/workspace/") || pathname.startsWith("/api/worktree/") || pathname.startsWith("/api/tab/") || pathname === "/api/layout/ratio" || pathname.startsWith("/api/fs/") || pathname === "/ws" || bridgeUpdatePath || bridgeMovePath;
   // a channel peer's address is this server's own channel end, never the person's: it is not a local connection
   const ip = relayPeer === undefined && !channelPeer ? ctx.requestIP(request) : null;
   const loopback = ip !== null && isLoopbackAddress(ip.address);

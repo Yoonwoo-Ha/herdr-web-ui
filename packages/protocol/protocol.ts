@@ -316,11 +316,8 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Pair
  *         both type nothing and close the tab, as any failure after the tab opened does;
  *         install_running (one install per agent per PC while its installer runs in its tab: until
  *         the tab is back at its shell, the tab closes, no installer was seen within 2 min, or 30
- *         min pass; finding the agent installed does not end it), platform_unsupported)
- *  POST   /api/agent-catalog/sign-in { agent } -> the same (a tab running the agent's own sign-in
- *         command, or the agent itself when it signs in inside; 400 unknown_field; 409 no_sign_in,
- *         not_installed, shell_unknown). Both
- *         are mutations: a watch device gets 403 read_only; another PC's go through the PC proxy
+ *         min pass; finding the agent installed does not end it), platform_unsupported).
+ *         Mutation: a watch device gets 403 read_only; another PC's goes through the PC proxy
  *  GET    /api/integrations              -> IntegrationsResponse (herdr's `integration.list`, in
  *         herdr's order; read only: nothing here installs or removes one, Settings shows the
  *         `herdr integration install` command instead)

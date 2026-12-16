@@ -115,15 +115,3 @@ export function transportLinkSupport(
   });
   return handle;
 }
-
-/** Resets the shared `transportLinkSupport` entry for a `Transport` (intended for tests and manual resets). */
-export function resetTransportLinkSupport(transport: Transport, bootId?: string): void {
-  const existing = sharedSupportByTransport.get(transport);
-  if (existing === undefined) return;
-  if (bootId !== undefined) {
-    existing.handle.reset(bootId);
-  } else {
-    existing.handle.reset();
-    sharedSupportByTransport.delete(transport);
-  }
-}

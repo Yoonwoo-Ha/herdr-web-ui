@@ -19,7 +19,3 @@ export function probeFavicon(machineId: string, root: string): Promise<string | 
   probes.set(key, probe);
   return probe;
 }
-
-export function forgetFaviconProbes(): void {
-  probes.clear();
-}

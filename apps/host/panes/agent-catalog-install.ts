@@ -1,25 +1,23 @@
 /**
- * POST /api/agent-catalog/install and /api/agent-catalog/sign-in: an agent's official install
- * command, or its sign-in, run where the user sees it. The server picks the command from the catalog
- * by the agent's id and this PC's platform; a request never carries a command. It opens a terminal
- * tab and types the command into its shell, so every line shows and Ctrl+C stops it; nothing is run
- * in the background. What was installed is read again through GET /api/agent-catalog.
- * The dispatcher in index.ts runs the access gate first: a watching device cannot reach these.
+ * POST /api/agent-catalog/install: an agent's official install command run where the user sees it.
+ * The server picks the command from the catalog by the agent's id and this PC's platform; a request
+ * never carries a command. It opens a terminal tab and types the command into its shell, so every
+ * line shows and Ctrl+C stops it; nothing is run in the background. What was installed is read
+ * again through GET /api/agent-catalog.
+ * The dispatcher in index.ts runs the access gate first: a watching device cannot reach this.
  */
 import { homedir } from "node:os";
 import { AGENT_CATALOG, catalogPlatform, commandProblems, type AgentCatalogEntry, type AgentTabStarted, type CatalogPlatform } from "../../../packages/protocol/agent-catalog.ts";
-import type { AgentDetector } from "./agent-catalog-detect.ts";
 import { hcMachine } from "../herdr-core/runtime.ts";
 import { paneProcessInfo, sessionSnapshot, tabClose, tabCreate, workspaceCreate } from "../herdr/client.ts";
 import { ovisWriter, admitted, inputController } from "../terminal/input-ledger.ts";
 import { badRequest, conflictResponse, jsonResponse, readJsonObject, setRequestRoute } from "../platform/http.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
 import { paneShell } from "../agents/common/shell-agent.ts";
-import { shellCommandLine, type PaneShell } from "../platform/shell-quote.ts";
+import type { PaneShell } from "../platform/shell-quote.ts";
 import { descendantProcesses, windowsProcessTable, type ProcessRow } from "../platform/windows-processes.ts";
 
 export const INSTALL_PATH = "/api/agent-catalog/install";
-export const SIGN_IN_PATH = "/api/agent-catalog/sign-in";
 
 async function openTab(label: string, home: string): Promise<{ paneId: string; tabId: string; workspaceId: string }> {
   const snapshot = await sessionSnapshot();
@@ -80,8 +78,8 @@ async function closeUnstarted(tabId: string): Promise<void> {
 
 const shellUnknown = () => conflictResponse("shell_unknown", "Ovis could not tell which shell the new tab runs, so it typed nothing there");
 
-/** The fields each route takes; any other field is refused, so a request cannot carry a command or a platform. */
-const FIELDS: Record<string, readonly string[]> = { [INSTALL_PATH]: ["agent", "alternative"], [SIGN_IN_PATH]: ["agent"] };
+/** The fields the route takes; any other field is refused, so a request cannot carry a command or a platform. */
+const INSTALL_FIELDS: readonly string[] = ["agent", "alternative"];
 
 type Running = { paneId: string | null; typedAt: number | null; seenRunning: boolean };
 
@@ -97,7 +95,6 @@ async function typeAndRun(paneId: string, text: string, shell: PaneShell): Promi
 
 export class AgentInstaller {
   constructor(
-    private readonly detector: AgentDetector,
     private readonly platform: CatalogPlatform | null = catalogPlatform(process.platform),
     private readonly home: string = homedir(),
     private readonly options: { shellWaitMs?: number; startWindowMs?: number; capMs?: number; processTable?: () => Promise<ProcessRow[]>; clock?: InstallClock } = {},
@@ -123,20 +120,20 @@ export class AgentInstaller {
   }
 
   async handle(request: Request, pathname: string): Promise<Response | null> {
-    if (pathname !== INSTALL_PATH && pathname !== SIGN_IN_PATH) return null;
+    if (pathname !== INSTALL_PATH) return null;
     setRequestRoute(pathname);
     if (request.method !== "POST") return badRequest("method_not_allowed", "use POST");
     const body = await readJsonObject(request);
     if (body instanceof Response) return body;
-    const extra = Object.keys(body).filter((field) => !FIELDS[pathname]!.includes(field));
+    const extra = Object.keys(body).filter((field) => !INSTALL_FIELDS.includes(field));
     if (extra.length > 0) return badRequest("unknown_field", `This route does not take ${extra.join(", ")}`);
     const entry = AGENT_CATALOG.find((candidate) => candidate.id === body["agent"]);
     if (!entry) return badRequest("unknown_agent", "Name an agent from GET /api/agent-catalog");
     // another machine of the core: this PC's commands, paths and home folder are not that machine's
-    if (hcMachine() !== null) return conflictResponse("other_machine", "Install and sign in to agents from a terminal on this machine: Ovis cannot run them there for it");
+    if (hcMachine() !== null) return conflictResponse("other_machine", "Install agents from a terminal on this machine: Ovis cannot run them there for it");
     if (this.platform === null) return conflictResponse("platform_unsupported", "Ovis has no install commands for this operating system");
     try {
-      return pathname === INSTALL_PATH ? await this.#install(entry, this.platform, body) : await this.#signIn(entry, this.platform);
+      return await this.#install(entry, this.platform, body);
     } catch (error) {
       return errorResponse(error);
     }
@@ -218,25 +215,5 @@ export class AgentInstaller {
     } finally {
       if (!started && this.#running.get(entry.id) === running) this.#running.delete(entry.id);
     }
-  }
-
-  async #signIn(entry: AgentCatalogEntry, platform: CatalogPlatform): Promise<Response> {
-    if (entry.sign_in === null) return conflictResponse("no_sign_in", `${entry.name} needs no sign-in`);
-    const [binary, ...args] = entry.sign_in.command ?? [entry.detect.binaries[0]!];
-    const dirs = entry.detect.install_dirs?.[platform] ?? [];
-    const executable = await this.detector.executable(binary!, dirs, platform);
-    if (executable === null) return conflictResponse("not_installed", `${entry.name} is not installed on this PC`);
-    // without a program it needs (DeepSeek Harness's dsh) its sign-in cannot start either
-    for (const needed of entry.detect.needs ?? []) if ((await this.detector.executable(needed, dirs, platform)) === null) return conflictResponse("not_installed", `${entry.name} is not installed on this PC`);
-    const { paneId, tabId, workspaceId } = await openTab(`Sign in to ${entry.name}`, this.home);
-    let shell: PaneShell | null = null;
-    return this.#inNewTab(tabId, () => admitted(paneId, ovisWriter("agent"), async () => {
-      shell = await shellOf(paneId, platform, this.options.shellWaitMs ?? SHELL_WAIT_MS, this.#clock);
-      return shell === null ? null : undefined;
-    }, async () => {
-      const command = shellCommandLine(shell!, executable, args);
-      await typeAndRun(paneId, command, shell!);
-      return jsonResponse({ pane_id: paneId, workspace_id: workspaceId, command, shell: shell! } satisfies AgentTabStarted);
-    }), shellUnknown);
   }
 }

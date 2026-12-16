@@ -303,11 +303,6 @@ export async function readKiroV3MessagesTail(info: Processes | null | undefined)
   } catch { return null; }
 }
 
-/** The canonical path of the pane's active Kiro V3 `messages.jsonl`, or null when unbound. */
-export async function resolveKiroV3MessagesPath(info: Processes | null | undefined): Promise<string | null> {
-  return (await readKiroV3MessagesTail(info))?.path ?? null;
-}
-
 /**
  * Synchronous final check right before sending a key to a record-bound Kiro card (zero yields before write):
  * verifies the already-authorized `messages.jsonl` still has the same `dev:ino` identity and still holds `recordId` open.

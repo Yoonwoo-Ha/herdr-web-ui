@@ -311,7 +311,7 @@ interface ModelMenuProps {
  * only where the list is long enough to need one (more than seven), with Show more past the sixth. Under them the
  * reasoning levels as one segmented row, the level in force chosen. Over the lists the cause of a refused change, or
  * why there are none (picked in the agent's terminal, or a read that failed, with Try again); under them, for Claude
- * Code, that it keeps the pick for its new sessions too. A popover hanging from the pill (useRowMenuPosition's pinned)
+ * Code, that it keeps the pick for its new sessions too. A popover hanging from the pill
  * on a wide screen, the app's bottom sheet on a phone. What is already in force is picked without a request.
  */
 const POPOVER_GAP = 4;

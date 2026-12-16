@@ -184,15 +184,6 @@ export function iconScale(widths: readonly number[], cellWidth: number): number 
   return Math.min(1, ...widths.map((width) => cellWidth / width));
 }
 
-let segmenter: Intl.Segmenter | undefined;
-
-export function graphemes(text: string): number {
-  segmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
-  let count = 0;
-  for (const _ of segmenter.segment(text)) count += 1;
-  return count;
-}
-
 /**
  * The composition view's transform with a glyph stretch added. xterm moves a long text at the right
  * edge left by `translateX(min(0px, calc(<room>px - 100%)))`, 100% being the box's width, and a

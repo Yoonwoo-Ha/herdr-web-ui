@@ -566,7 +566,7 @@ export function createServer(
     if (kind in SHELL_AGENTS) return shellKinds.has(kind, checkProfile);
     return herdrKinds.has(entry?.detect.binaries[0] ?? kind, checkProfile);
   };
-  const agentInstaller = new AgentInstaller(agentDetector);
+  const agentInstaller = new AgentInstaller();
   const openCodeState = new OpenCodePromptState();
   const draftTimer = setInterval(() => openCodeState.prune(), 60_000);
   draftTimer.unref();

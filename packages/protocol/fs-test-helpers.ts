@@ -25,20 +25,6 @@ export function withTempDir<T>(prefix: string, run: (dir: string) => T): T {
   return withCleanup(() => run(dir), () => rmSync(dir, { recursive: true, force: true }));
 }
 
-export function tempTracker(prefix: string) {
-  const dirs: string[] = [];
-  return {
-    make(): string {
-      const dir = tempDir(prefix);
-      dirs.push(dir);
-      return dir;
-    },
-    cleanup(): void {
-      for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-    },
-  };
-}
-
 export function withEnv<T>(patch: Readonly<Record<string, string | undefined>>, run: () => T): T {
   const previous = Object.keys(patch).map((key) => [key, process.env[key]] as const);
   return withCleanup(() => {

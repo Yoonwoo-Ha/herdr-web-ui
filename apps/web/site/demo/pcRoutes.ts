@@ -223,7 +223,7 @@ const STATIC_ROUTES: Record<string, (paneId: string) => Response> = {
   "/api/session": () => json({ snapshot: readSnapshot(local) }),
   "/api/agents": () => json(agentsFixture),
   "/api/agent-catalog": () => noStore(demoAgentCatalog()),
-  ...sameRoutes(["/api/agent-catalog/install", "/api/agent-catalog/sign-in"], () => error("demo", "The demo installs nothing. Install agents on your own PC.", 409)),
+  "/api/agent-catalog/install": () => error("demo", "The demo installs nothing. Install agents on your own PC.", 409),
   "/api/integrations": () => json({ integrations: integrationsFixture } satisfies IntegrationsResponse),
   "/api/updates": () => noStore({ managed: false, auto_update: false, phase: "idle", current_revision: null, latest_revision: null, current_version: __APP_VERSION__, latest_version: null, available: false, checked_at: null, blocked_reason: null, error: null }),
   "/api/updates/notes": () => noStore({ revision: null, releases: [], omitted: 0 }),

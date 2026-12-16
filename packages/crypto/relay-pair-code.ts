@@ -28,7 +28,6 @@ export const PAIR_CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 export const PAIR_CODE_CHARS = 10;
 /** the public part, which routes the two sockets on the relay */
 export const NAMEPLATE_CHARS = 3;
-export const NAMEPLATE_PATTERN = /^[0-9A-HJKMNP-TV-Z]{3}$/;
 /** Wrong codes before the PC spends it. */
 export const PAIR_CODE_TRIES = 3;
 export const PAIR_CODE_MAX_FRAME = 4096;

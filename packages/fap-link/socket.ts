@@ -3,7 +3,7 @@
  * browser sends hello (first, once), call, subscribe, credit and cancel; the host answers each request, sends event and
  * end, and refuses a frame itself with an error reply. Closing the socket closes the browser's link. Types only.
  */
-import type { CancelNotification, CreditNotification, EndNotification, EventNotification, Hello, JsonObject, Result, SubscribeParams } from "./link.ts";
+import type { EndNotification, EventNotification, Hello, JsonObject, Result, SubscribeParams } from "./link.ts";
 
 export type FapSocketPath = "/ws/fap";
 /** This subset's version: a change a client cannot ignore raises it. */
@@ -29,7 +29,6 @@ export interface SocketHello extends Omit<Hello, "access"> {
 export interface SocketHelloRequest { readonly jsonrpc: "2.0"; readonly id: number; readonly method: "hello"; readonly params: { readonly versions: readonly [number, ...number[]] } }
 export interface SocketCallRequest { readonly jsonrpc: "2.0"; readonly id: number; readonly method: "call"; readonly params: { readonly op: string; readonly params: JsonObject } }
 export interface SocketSubscribeRequest { readonly jsonrpc: "2.0"; readonly id: number; readonly method: "subscribe"; readonly params: Omit<SubscribeParams, "signal" | "all_scope"> }
-export type BrowserFrame = SocketHelloRequest | SocketCallRequest | SocketSubscribeRequest | CreditNotification | CancelNotification;
 
 export interface SocketErrorData {
   readonly reason?: Unavailable;

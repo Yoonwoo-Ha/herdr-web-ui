@@ -1,6 +1,5 @@
 import type { FapSocketPath } from "../../../../../packages/fap-link/socket.ts";
 import {
-  FAP_WIRE,
   LinkUnavailableError,
   OvisError,
   StreamEndedError,
@@ -20,9 +19,6 @@ import {
 } from "../../../../../packages/sdk/index.ts";
 import { createWebOvisTransport } from "../api-request-id.ts";
 import { getTransport, type Transport, type WebSocketLike } from "../transport.ts";
-
-/** This app's version of the /ws/fap subset; a host that answers a higher one asks for an app update. */
-export const WIRE = FAP_WIRE;
 
 export {
   LinkUnavailableError,

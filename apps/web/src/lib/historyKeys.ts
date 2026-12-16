@@ -6,8 +6,6 @@ export const SHEET_UNDER_KEY = "ovis:sheet-under";
  */
 export const PLACE_KEY = "ovis:place";
 
-export const SEEN_KEY = "ovis:seen";
-
 export const FILE_PREVIEW_KEY = "ovis:file-preview";
 export const REPO_DIFF_KEY = "ovis:repo-diff";
 

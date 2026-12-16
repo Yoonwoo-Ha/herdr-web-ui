@@ -103,10 +103,8 @@ describe("GET /api/agent-catalog", () => {
         expect(agent.install).toBeNull();
         expect(agent.state).toEqual({ installed: null, binary: null, on_path: null, version: null, version_error: null, meets_min_version: null });
       }
-      for (const [path, agent] of [["/api/agent-catalog/install", "codex"], ["/api/agent-catalog/sign-in", "claude"]] as const) {
-        const refused = await fetch(url(path), { method: "POST", headers: { ...bearer(BROWSER_TOKEN), origin: url(""), "content-type": "application/json" }, body: JSON.stringify({ agent }) });
-        expect([refused.status, ((await refused.json()) as { error: { code: string } }).error.code]).toEqual([409, "other_machine"]);
-      }
+      const refused = await fetch(url("/api/agent-catalog/install"), { method: "POST", headers: { ...bearer(BROWSER_TOKEN), origin: url(""), "content-type": "application/json" }, body: JSON.stringify({ agent: "codex" }) });
+      expect([refused.status, ((await refused.json()) as { error: { code: string } }).error.code]).toEqual([409, "other_machine"]);
     } finally {
       machine.mockRestore();
     }

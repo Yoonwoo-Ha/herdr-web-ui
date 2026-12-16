@@ -329,13 +329,6 @@ function registryMergeInputs([active, sibling]: readonly [string, string], [own,
   return { bases: { own: baseOf(active), other: baseOf(sibling) }, incomplete, mine: registry(own), theirs: registry(other) };
 }
 
-/** The registry startup would give the active folder, without publishing a merge or its intent. */
-export function projectMergedMembers(folders: readonly [string, string], registries: readonly [DeviceRegistry, DeviceRegistry], rules: Pick<MergeRules, "holdImports" | "boundAccount">): readonly StoredDevice[] {
-  const base = readRecord([...folders], folders.map(realpath).sort());
-  const { bases, incomplete, mine, theirs } = registryMergeInputs(folders, registries, base);
-  return mergeRegistries(mine, theirs, bases, incomplete, { ...rules, dropConflictingKeys: true }).devices;
-}
-
 function mergeDevices(active: string, sibling: string, base: MergeRecord | null, stamp: string, intend: Intent, now: Date, rules: MergeRules, identity: string | undefined, legacy: Set<string>): { blocked: string | null; ids: string[] | null; changed: number; gated?: boolean } {
   const ownPath = join(active, "devices.json");
   const otherPath = join(sibling, "devices.json");

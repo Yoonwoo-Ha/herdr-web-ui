@@ -13,10 +13,6 @@ export function sharedSessionHistoryProbe(machineId: string, ask: () => Promise<
   return probe;
 }
 
-export function forgetSessionHistoryProbe(machineId: string): void {
-  probes.delete(machineId);
-}
-
 export function forgetSessionHistoryProbesOfPcsAway(machines: readonly { id: string; state: string }[]): void {
   for (const machineId of [...probes.keys()]) {
     if (!machines.some((machine) => machine.id === machineId && machine.state === "connected")) probes.delete(machineId);

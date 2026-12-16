@@ -51,10 +51,6 @@ export function peekAgentKinds(machineId: string): AgentKind[] | null {
   return entryValid(entry, AGENTS_TTL_MS) ? entry.value : null;
 }
 
-export function setAgentKindsCache(machineId: string, kinds: AgentKind[]): void {
-  agentKinds.set(machineId, { value: kinds, fetchedAt: Date.now(), fetchRef: currentFetch(), docRef: currentDoc() });
-}
-
 export function invalidateAgentKinds(machineId: string): void {
   agentKinds.delete(machineId);
   agentKindsInFlight.delete(machineId);
