@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readlinkSync, realpathSync } from "node:fs";
 import { userInfo } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { HcConnection, HcError } from "../../../packages/hc/connection.ts";
 import { isRecord } from "../../../packages/hc/record.ts";
 import { connectCoreSocket } from "../../../packages/hc/socket-transport.ts";
 import { pipeName } from "../../../packages/hc/test-session.ts";
+import { aclReader, type AclReader, lockFolderRefusal } from "./discovery.ts";
 import { holdForLife, OwnerGuardBusy } from "../platform/owner-guard.ts";
 import { abstractSocketLock, KernelLockFailed, namedMutexLock } from "../platform/kernel-lock.ts";
 
@@ -23,8 +24,7 @@ import { abstractSocketLock, KernelLockFailed, namedMutexLock } from "../platfor
  * - Windows: a mutex in the machine's `Global\` namespace under a hash of the pipe's name, as a pipe is reached from
  *   every session of the machine; Windows abandons it when its holder ends.
  * - macOS (no abstract sockets) and any other: an flock (owner-guard.ts) on a file in the app's support folder in the
- *   user's own home, refused unless every folder up to `/` is the user's or root's and no other account's mode bits
- *   let it write there.
+ *   user's own home, refused when another account can change any part of the path, including through a macOS ACL.
  *
  * The core's `ovis-server` document only says which Ovis holds the lock and where to open it, for the message a second
  * server shows. It decides nothing: a record a killed server left behind only names that server until the next holder
@@ -81,6 +81,11 @@ const namesAFile = (path: string): boolean => !/(?:^|\/)(?:\.\.?)?$/.test(path);
 
 const notAFile = (path: string): Error => Object.assign(new Error(`${path} names a folder (it ends with "/", "." or ".."), not a socket`), { code: "ENOTDIR" });
 
+function makeDirectory(path: string): void {
+  try { mkdirSync(path, { mode: 0o700 }); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+}
+
 /**
  * The folder at `path`, made where it is missing as hc makes its socket's folder, readable by the user alone: one name
  * at a time, so a link or a `..` on the way is followed by the filesystem as a lookup follows it. Throws where a
@@ -90,8 +95,7 @@ function makeFolder(path: string): void {
   const names = path.split("/");
   for (let end = 1; end <= names.length; end++) {
     const prefix = names.slice(0, end).join("/");
-    if (prefix === "") continue;
-    try { mkdirSync(prefix, { mode: 0o700 }); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+    if (prefix !== "") makeDirectory(prefix);
   }
 }
 
@@ -185,7 +189,7 @@ export function takeCoreLock(endpoint: CoreEndpoint, platform: NodeJS.Platform =
     case "openbsd":
     case "sunos":
       // the app's own support folder, which nothing clears as it clears caches
-      return userFileLock(join(userInfo().homedir, "Library", "Application Support", "Ovis", "core-locks"), name);
+      return userFileLock(`${userInfo().homedir}/Library/Application Support/Ovis/core-locks`, name);
   }
 }
 
@@ -198,24 +202,14 @@ function kernelLock(name: string, take: (name: string) => (() => void) | null): 
   }
 }
 
-/**
- * An flock on the lock `file` in `folder`, made 0700 where missing. Refused unless the folder and every one above it
- * are this user's or root's and writable by no other account by their mode bits: a lock file that someone else could
- * replace would leave its holder locking a file nobody else opens. No folder's mode is changed. ACLs and a link
- * replaced between two starts are not looked at (a follow-up names them).
- */
-export function userFileLock(folder: string, file: string): (() => void) | null {
-  const uid = process.getuid!();
+/** Check the whole lookup before taking the lock. A link under a writable ancestor could
+ * otherwise point two servers at different, individually private lock folders. */
+export function userFileLock(folder: string, file: string, acl: AclReader = aclReader()): (() => void) | null {
+  const refused = lockFolderRefusal(folder, acl, makeDirectory);
+  if (refused !== null) throw new CoreLockRefusal(`the herdr-core lock's folder ${folder} is not safe: ${refused}`);
   let real: string;
-  try {
-    mkdirSync(folder, { recursive: true, mode: 0o700 });
-    real = realpathSync.native(folder);
-  } catch (error) { throw new CoreLockRefusal(`the herdr-core lock's folder ${folder} could not be made (${reason(error)})`); }
-  for (let at = real; ; at = dirname(at)) {
-    const { uid: owner, mode } = statSync(at);
-    if ((owner !== uid && owner !== 0) || (mode & 0o022) !== 0) throw new CoreLockRefusal(`the herdr-core lock's folder ${real} is not safe: ${at} may be changed by another account, so Ovis does not hold the core's lock there`);
-    if (dirname(at) === at) break;
-  }
+  try { real = realpathSync.native(folder); }
+  catch (error) { throw new CoreLockRefusal(`the herdr-core lock's folder ${folder} could not be resolved (${reason(error)})`); }
   try { return holdForLife(join(real, file), "exclusive"); }
   catch (error) {
     if (error instanceof OwnerGuardBusy) return null;

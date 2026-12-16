@@ -4,6 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { HcConnection } from "../../../packages/hc/connection.ts";
 import { FakeHcCore } from "../../../packages/hc/core.fake.ts";
+import { type AclReader, macAclGrantsWrite } from "./discovery.ts";
 import { type CoreEndpoint, coreEndpoint, CoreLockRefusal, parseServer, readServer, refusalText, SERVER_DOC, ServerRecord, serverUrl, takeCoreLock, userFileLock } from "./core-lock.ts";
 
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -136,9 +137,63 @@ it.skipIf(!posix)("holds a file lock only in a folder no other account can chang
   mkdirSync(open, { mode: 0o700 });
   chmodSync(open, 0o770);
   expect(() => userFileLock(join(open, "locks"), key)).toThrow(CoreLockRefusal);
-  expect(existsSync(join(open, "locks", "locks"))).toBe(false);
+  expect(existsSync(join(open, "locks"))).toBe(false);
   // the shared temporary folder is writable by every account
   expect(() => userFileLock(join(folder("/tmp"), "locks"), key)).toThrow(CoreLockRefusal);
+});
+
+it.skipIf(!posix)("checks every directory leading to a lock, including a link inside another link's target", () => {
+  const safe = folder(homedir());
+  const shared = join(safe, "shared");
+  mkdirSync(shared, { mode: 0o700 });
+  symlinkSync("../locks", join(shared, "inner"));
+  symlinkSync("shared/inner", join(safe, "outer"));
+  const locks = join(safe, "locks");
+  mkdirSync(locks, { mode: 0o700 });
+  const alias = join(safe, "outer");
+  const release = userFileLock(alias, "core");
+  expect(release).not.toBeNull();
+  try { expect(userFileLock(locks, "core")).toBeNull(); }
+  finally { release!(); }
+  chmodSync(shared, 0o770);
+  expect(() => userFileLock(alias, "other")).toThrow(CoreLockRefusal);
+  expect(existsSync(join(locks, "other"))).toBe(false);
+});
+
+it.skipIf(!posix)("refuses a macOS ACL grant along the original or followed lock path, but allows a read grant and a deny", () => {
+  const safe = folder(homedir());
+  const original = join(safe, "original"), target = join(safe, "target");
+  mkdirSync(original, { mode: 0o700 });
+  mkdirSync(target, { mode: 0o700 });
+  const alias = join(original, "alias");
+  symlinkSync(target, alias);
+  const locks = join(alias, "locks");
+  const rules = new Map<string, string>();
+  const acl: AclReader = {
+    darwin: true,
+    masks: () => false,
+    grantsWrite: at => macAclGrantsWrite(rules.get(at) ?? "", "me"),
+  };
+  rules.set(original, " 0: group:everyone deny delete\n 1: group:staff allow list,search\n");
+  userFileLock(locks, "allowed", acl)!();
+  for (const at of [original, alias, target, join(target, "locks")]) {
+    rules.set(at, " 0: group:staff inherited allow add_file,delete_child\n");
+    expect(() => userFileLock(locks, "blocked", acl)).toThrow(CoreLockRefusal);
+    rules.delete(at);
+  }
+  expect(existsSync(join(locks, "blocked"))).toBe(false);
+});
+
+it.skipIf(process.platform !== "darwin")("reads the lock directory's macOS ACL even when its mode excludes group writes", () => {
+  const safe = folder(homedir());
+  const parent = join(safe, "parent");
+  mkdirSync(parent, { mode: 0o700 });
+  const locks = join(parent, "locks");
+  userFileLock(locks, "before")!();
+  expect(Bun.spawnSync(["/bin/chmod", "+a", "everyone allow add_file,delete_child", parent]).exitCode).toBe(0);
+  try { expect(() => userFileLock(locks, "after")).toThrow(CoreLockRefusal); }
+  finally { Bun.spawnSync(["/bin/chmod", "-N", parent]); }
+  expect(existsSync(join(locks, "after"))).toBe(false);
 });
 
 it("says which Ovis holds the core and where to open it, or how to go on when its record names none", () => {
