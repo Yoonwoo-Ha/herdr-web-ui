@@ -33,7 +33,7 @@ const CANDIDATE_POLL_MS = 10_000;
 
 /**
  * local patch 26: a conversation that ran in this terminal before a restart and that hc did not bring back by itself
- * (Codex `--yolo`, or a team home Ovis may not report for), with what it was: title, folder, store (team mode) and
+ * (Codex `--yolo`, Agy `--dangerously-skip-permissions`), with what it was: title, folder, store (team mode) and
  * permissions. Nothing starts until the person presses Resume; a changed program or config asks once more.
  */
 export function ResumeCandidateBanner({ paneId }: { paneId: string }) {
@@ -84,7 +84,7 @@ export function ResumeCandidateBanner({ paneId }: { paneId: string }) {
           <dd className="resume-candidate-full">{candidate.team ? t("Team ({home})", { home: candidate.home ?? "" }) : t("Default store")}</dd>
         </>}
         <dt>{t("Permissions")}</dt>
-        <dd className={candidate.permission === "default" ? undefined : "resume-candidate-permission"}>{t(candidate.permission === "yolo" ? "YOLO: no approvals and no sandbox" : "Uses the permission policy in its config file")}</dd>
+        <dd className={candidate.permission === "default" ? undefined : "resume-candidate-permission"}>{t(candidate.permission === "yolo" ? "YOLO: no approvals and no sandbox" : candidate.permission === "skip-permissions" ? "Permission checks skipped" : "Uses the permission policy in its config file")}</dd>
         <dt>{t("Command")}</dt>
         <dd className="resume-candidate-full"><code>{candidate.command.join(" ")}</code></dd>
       </dl>

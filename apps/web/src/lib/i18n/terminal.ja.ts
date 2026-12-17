@@ -165,6 +165,7 @@ export const TERMINAL_JA: Record<string, string> = {
   "Team ({home})": "チームモード ({home})",
   "Default store": "既定モード",
   "YOLO: no approvals and no sandbox": "YOLO: 承認なし・サンドボックスなし",
+  "Permission checks skipped": "権限チェックを省略",
   "Command": "実行コマンド",
   "Kept too long ago to resume: discard it.": "古すぎるため再開できません。破棄してください。",
   "The folder or the conversation is gone.": "作業フォルダーか会話が見つかりません。",

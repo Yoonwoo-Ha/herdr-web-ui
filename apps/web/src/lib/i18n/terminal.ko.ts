@@ -165,6 +165,7 @@ export const TERMINAL_KO: Record<string, string> = {
   "Team ({home})": "팀 모드 ({home})",
   "Default store": "기본 모드",
   "YOLO: no approvals and no sandbox": "YOLO: 승인·샌드박스 없음",
+  "Permission checks skipped": "권한 확인 건너뜀",
   "Command": "실행 명령",
   "Kept too long ago to resume: discard it.": "너무 오래된 기록이라 복구할 수 없습니다. 폐기해 주세요.",
   "The folder or the conversation is gone.": "작업 디렉터리나 대화가 없습니다.",

@@ -5,12 +5,13 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Terminal } from "../../../packages/hc/hc-api.generated.ts";
 import { codexLaunchOptions, teamAutoResumeRefusal } from "./codex/codex-launch-options.ts";
-import { CANDIDATE_STALE_MS, type CandidateLaunch, codexCandidate, endedByPerson, type Fingerprint, ResumeCandidates } from "./resume-candidates.ts";
+import { agyCandidate, CANDIDATE_STALE_MS, type CandidateLaunch, codexCandidate, endedByPerson, type Fingerprint, ResumeCandidates } from "./resume-candidates.ts";
 import { candidateView, discardCandidate, resumeCandidate, type CandidateService, type LaunchExact } from "./resume-candidate-service.ts";
 import { ResumeLedger } from "./resume-ledger.ts";
 import { agentResume, type FrontedTerminal, type ResumeProcesses, ResumeReports } from "./resume-report.ts";
 
 const THREAD = "019a7c2e-1b2c-7d3e-8f40-5a6b7c8d9e0f";
+const AGY = "edf7f0db-8d25-4745-b387-4fe21d8b1d2a";
 const CODEX = "/opt/codex/bin/codex";
 const TEAM = join(homedir(), ".codex-team");
 const TOKEN = "c2f56357bb1e8066364893769045aa00";
@@ -103,6 +104,14 @@ describe("classifying a conversation no report brings back", () => {
     expect(await codexCandidate(terminal("t1", 10, { pid: 11, argv: ["codex", "--yolo"] }) as FrontedTerminal, codexRead, async () => null)).toBeNull();
   });
 
+  it("keeps an Agy that skips permissions, its options carried as agyResumeArgv carries them, and no other", async () => {
+    const store = join(homedir(), ".gemini", "antigravity-cli");
+    const read = { agy: async () => ({ conversation: AGY, root: store }) };
+    const skip = terminal("t2", 20, { pid: 21, argv: ["agy", `--conversation=${AGY}`, "--dangerously-skip-permissions"], name: "agy" }) as FrontedTerminal;
+    expect(await agyCandidate(skip, read, () => "/opt/agy/bin/agy")).toMatchObject({ agent: "agy", conversation: AGY, args: ["--conversation", AGY, "--dangerously-skip-permissions"], executable: "/opt/agy/bin/agy", permission: "skip-permissions" });
+    expect(await agyCandidate(terminal("t2", 20, { pid: 21, argv: ["agy", "--conversation", AGY], name: "agy" }) as FrontedTerminal, read, () => "/opt/agy/bin/agy")).toBeNull();
+    expect(await agyCandidate(skip, { agy: async () => ({ conversation: AGY, root: "/elsewhere" }) }, () => "/opt/agy/bin/agy")).toBeNull();
+  });
 });
 
 const launch = (more: Partial<CandidateLaunch> = {}): CandidateLaunch => ({
@@ -289,13 +298,16 @@ describe("26R regressions", () => {
 
   it("reads an end only from the exit lines the agent prints last, right above the prompt", () => {
     const codex = { agent: "codex" as const, conversation: THREAD };
+    const agy = { agent: "agy" as const, conversation: AGY };
     expect(endedByPerson(codex, `rise% codex\nToken usage: total=10\nTo continue this session, run:\n  codex resume ${THREAD}\nrise%`)).toBe(true);
     expect(endedByPerson(codex, `rise% codex\nDisconnected. No turn is running.\nTo reconnect, run:\n  codex resume ${THREAD}\nrise% `)).toBe(true);
+    expect(endedByPerson(agy, `rise% agy\nResume with -c (or command below):\nagy --conversation=${AGY}\nrise%`)).toBe(true);
     // a command line typed, a kill, an error exit and an earlier exit followed by more are none
     expect(endedByPerson(codex, `rise% codex resume ${THREAD} --yolo\nzsh: killed     codex resume ${THREAD} --yolo\nrise%`)).toBe(false);
     expect(endedByPerson(codex, `rise% codex resume ${THREAD}\nrise%`)).toBe(false);
     expect(endedByPerson(codex, `Disconnected from this task. Work may still be running.\nTo reconnect, run:\n  codex resume ${THREAD}\nrise%`)).toBe(false);
     expect(endedByPerson(codex, `To continue this session, run:\n  codex resume ${THREAD}\nrise% codex resume ${THREAD} --yolo\nzsh: killed     codex resume ${THREAD} --yolo\nrise%`)).toBe(false);
+    expect(endedByPerson(agy, `rise% agy --conversation=${AGY} --dangerously-skip-permissions\nzsh: killed     agy --conversation=${AGY}\nrise%`)).toBe(false);
   });
 
   it("auto-resumes a team Codex only in a home listed for it, its safety proven", async () => {
@@ -408,9 +420,12 @@ describe("26R2 regressions", () => {
 
   it("reads an end only above a line that is the shell's own prompt, never above a kill or other output", () => {
     const codex = { agent: "codex" as const, conversation: THREAD };
+    const agy = { agent: "agy" as const, conversation: AGY };
     const block = `To continue this session, run:\n  codex resume ${THREAD}`;
     expect(endedByPerson(codex, `rise% codex --yolo\n${block}\nrise%`)).toBe(true);
     expect(endedByPerson(codex, `rise% codex --yolo\n${block}\nzsh: killed     codex --yolo`)).toBe(false);
     expect(endedByPerson(codex, `rise% codex --yolo\n${block}\nSegmentation fault`)).toBe(false);
+    expect(endedByPerson(agy, `rise% agy --conversation=${AGY}\nResume with -c (or command below):\nagy --conversation=${AGY}\nzsh: killed     agy`)).toBe(false);
+    expect(endedByPerson(agy, `rise% agy --conversation=${AGY}\nResume with -c (or command below):\nagy --conversation=${AGY}\nrise%`)).toBe(true);
   });
 });

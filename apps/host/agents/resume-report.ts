@@ -240,7 +240,7 @@ function ownStore(environ: readonly string[] | null, name: string): string | nul
  * Whether `root`, a store folder as a held lock's real path names it, is the one agy opens for this user: agy 1.5.30 keeps
  * its conversations in $HOME/.gemini/antigravity-cli, and ANTIGRAVITY_APP_DATA_DIR does not move them.
  */
-function agyHomeStore(root: string, home: string): boolean {
+export function agyHomeStore(root: string, home: string): boolean {
   const store = join(home, ".gemini", "antigravity-cli");
   if (root === store) return true;
   try {

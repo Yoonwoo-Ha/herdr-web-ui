@@ -165,6 +165,7 @@ export const TERMINAL_ZH: Record<string, string> = {
   "Team ({home})": "团队模式 ({home})",
   "Default store": "默认模式",
   "YOLO: no approvals and no sandbox": "YOLO:无需批准、无沙箱",
+  "Permission checks skipped": "跳过权限检查",
   "Command": "执行命令",
   "Kept too long ago to resume: discard it.": "记录过旧,无法恢复,请丢弃。",
   "The folder or the conversation is gone.": "工作目录或对话已不存在。",

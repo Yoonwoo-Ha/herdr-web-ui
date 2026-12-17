@@ -3,7 +3,8 @@
  *
  * hc resumes a lost terminal from the OSC 7577 report of the program that ran there (resume-report.ts). Some agents
  * withhold that report on purpose: Codex with `--yolo` (its own reporter is off, as an approval-less session must not
- * start unattended), or in a home other than the default Ovis may not report for. Their conversation is not lost: this keeps, for each kept terminal running one, which conversation, where, in which store
+ * start unattended) and Agy with `--dangerously-skip-permissions` (agyResumeArgv refuses it for the same reason). Their
+ * conversation is not lost: this keeps, for each kept terminal running one, which conversation, where, in which store
  * (CODEX_HOME) and with which permissions, so the terminal hc brings back as a plain shell can offer it again. Nothing
  * starts on its own: a person resumes or discards each one (resume-candidate-routes.ts).
  *
@@ -15,7 +16,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { Database } from "bun:sqlite";
-import { closeSync, existsSync, openSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readlinkSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import type { Terminal } from "../../../packages/hc/hc-api.generated.ts";
@@ -23,7 +24,7 @@ import { readStateDocument, writeStateDocument } from "../platform/state-documen
 import { processStartIdentity } from "../platform/process-start.ts";
 import { codexIndexedNames } from "./codex/codex-session-labels.ts";
 import { codexLaunchOptions, isDefaultCodexHome } from "./codex/codex-launch-options.ts";
-import { codexHomeOf, conversationReaders, type ConversationReaders, type FrontedTerminal } from "./resume-report.ts";
+import { agyHomeStore, agyResumeArgv, codexHomeOf, conversationReaders, type ConversationReaders, type FrontedTerminal } from "./resume-report.ts";
 
 export type CandidateAgent = "codex" | "agy";
 /** The permissions an agent ran with that keep its report back: Codex `--yolo`, Agy `--dangerously-skip-permissions`. */
@@ -76,6 +77,7 @@ export const CANDIDATE_STALE_MS = 14 * 24 * 60 * 60 * 1000;
 const ENDED_AFTER = 2;
 const MAX_CANDIDATES = 64;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const AGY_SKIP = /^--?dangerously-skip-permissions(?:=(?:true|1|t|T|TRUE|True))?$/;
 
 /**
  * The Codex in front of `terminal` no report brings back, as a candidate: one run with `--yolo`, or one in a home other
@@ -102,9 +104,30 @@ export async function codexCandidate(terminal: FrontedTerminal, read: Pick<Conve
   };
 }
 
-/** The candidate the agent in front of `terminal` is, if any: a Codex no report brings back. */
+/** The Agy in front of `terminal` run with `--dangerously-skip-permissions`, as a candidate; null for any other. */
+export async function agyCandidate(terminal: FrontedTerminal, read: Pick<ConversationReaders, "agy">, executableOf: (pid: number) => string | null, user = homedir()): Promise<CandidateLaunch | null> {
+  const front = terminal.foreground;
+  if (!front.argv.slice(1).some((word) => AGY_SKIP.test(word))) return null;
+  const shown = await read.agy(terminal);
+  if (shown === null || !agyHomeStore(shown.root, user)) return null;
+  const rest = front.argv.filter((word, index) => index === 0 || !AGY_SKIP.test(word));
+  const base = agyResumeArgv(rest, shown.conversation);
+  const executable = executableOf(front.pid) ?? (isAbsolute(front.argv[0] ?? "") ? front.argv[0]! : null);
+  if (base === null || executable === null) return null;
+  return {
+    agent: "agy", conversation: shown.conversation, cwd: front.cwd, home: null, permission: "skip-permissions",
+    args: [...base.slice(1), "--dangerously-skip-permissions"], executable, config: join(user, ".gemini", "antigravity-cli", "settings.json"),
+  };
+}
+
+/** The executable a process runs, where the kernel tells it (an Agy is dumpable; a Codex is not, and names its own path). */
+function processExecutable(pid: number): string | null {
+  try { return readlinkSync(`/proc/${pid}/exe`); } catch { return null; }
+}
+
+/** The candidate the agent in front of `terminal` is, if any: a `--yolo` Codex, a `--dangerously-skip-permissions` Agy. */
 export async function classifyCandidate(terminal: FrontedTerminal): Promise<CandidateLaunch | null> {
-  return await codexCandidate(terminal, conversationReaders, codexHomeOf, conversationReaders.codexAutoResume);
+  return await codexCandidate(terminal, conversationReaders, codexHomeOf, conversationReaders.codexAutoResume) ?? await agyCandidate(terminal, conversationReaders, processExecutable);
 }
 
 const digests = new Map<string, string>();
@@ -193,7 +216,8 @@ const CODEX_USER_ENDS = new Set(["Disconnected. No turn is running.", "Disconnec
  * right above the shell's one prompt line, for this conversation. Codex 0.178 (exit_summary.rs): on its shared daemon
  * the reason, "To reconnect, run:", "  codex resume <id>", then an optional stop hint and token usage; on its own, an
  * optional token usage, "To continue this session, run:", "  codex resume <id>" and an optional "Or run …". An error
- * exit prints "ERROR: …" first, or "Work may still be running." as its reason. A command line typed, a shell's "killed", or anything printed below the
+ * exit prints "ERROR: …" first, or "Work may still be running." as its reason. Agy 1.5: "Resume with -c (or command
+ * below):" and "agy --conversation=<id>". A command line typed, a shell's "killed", or anything printed below the
  * lines (an earlier exit, a later command) is no end: the candidate is kept.
  */
 export function endedByPerson(entry: Pick<ResumeCandidate, "agent" | "conversation">, screen: string): boolean {
@@ -204,7 +228,11 @@ export function endedByPerson(entry: Pick<ResumeCandidate, "agent" | "conversati
   const prompt = lines.at(-1);
   if (prompt === undefined || prompt.toLowerCase().includes(id) || !lines.slice(0, -1).some((line) => line.startsWith(`${prompt} `))) return false;
   const body = lines.slice(0, -1);
-  if (entry.agent !== "codex") return false;
+  if (entry.agent === "agy") {
+    const [head, command] = body.slice(-2);
+    return head?.trim() === "Resume with -c (or command below):" && command !== undefined
+      && /^agy(?: \S+)*$/.test(command.trim()) && command.trim().split(" ").includes(`--conversation=${id}`);
+  }
   let at = body.length - 1;
   while (at >= 0 && body[at]!.trim() !== "To continue this session, run:" && body[at]!.trim() !== "To reconnect, run:") at--;
   if (at < 0) return false;
