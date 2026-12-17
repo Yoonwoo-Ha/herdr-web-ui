@@ -6,6 +6,7 @@ import { secretFieldOn, terminalScrollbackBytes, useSettings } from "../lib/sett
 import { TERMINAL_SCROLLBACK_MB_CHOICES, TERMINAL_WHEEL_SPEED_MAX, TERMINAL_WHEEL_SPEED_MIN } from "../lib/settings-sanitize.ts";
 import { useT } from "../lib/i18n.ts";
 import { PredictiveEchoSetting } from "./PredictiveEchoSetting.tsx";
+import { GhosttyConfigImport } from "./GhosttyConfigImport.tsx";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { KeyBarLayoutPreview, KeyBarLayouts, KeyBarToggles, useKeyBarLayoutChooser } from "./KeyBarSettings.tsx";
 import { SettingsBare, Segmented, SettingsFold, SettingsGroup, SettingsQuery, SettingsRow, SettingsSelect, Stepper, Toggle, useTouchPhone } from "./SettingsControls.tsx";
@@ -66,6 +67,7 @@ export function TerminalPage({ keyBarButtonRef, onEditKeyBar, picturesByDefault,
           }
         }} options={[{ value: "separate", label: t("Separate") }, { value: "alongside", label: t("Use alongside") }, { value: "follow", label: t("Follow its focus") }]} />
       </SettingsRow>}
+      <GhosttyConfigImport keepsHistory={picturesArrive} />
     </SettingsGroup>
     {/* the key bar's own rows live in its editor; a search here still finds them */}
     {searching && <KeyBarToggles section="terminal" />}

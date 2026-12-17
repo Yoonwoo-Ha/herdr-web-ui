@@ -9,8 +9,7 @@ import { appBuild } from "../services/updates/app-revision.ts";
 import { homedir } from "node:os";
 import { handleFileRequest } from "./file-routes.ts";
 import { handleWorkspaceRequest } from "./workspace-routes.ts";
-import { defaultStateDir } from "../platform/update-state.ts";
-import type { FileSafetyScope } from "../services/files/file-view.ts";
+import { serverFileScope } from "../services/files/file-view.ts";
 import { handlePluginRequest } from "./plugin-routes.ts";
 import { handlePaneRequest } from "./pane-routes.ts";
 import { handleTasksRequest } from "./tasks-routes.ts";
@@ -62,10 +61,7 @@ export async function askedRoutes(route: RouteRequest): Promise<RouteAnswer> {
   }));
   if (agentSkillsResponse) return agentSkillsResponse;
 
-  const fileScope: FileSafetyScope = {
-    stateDir: options.stateDir ?? defaultStateDir(),
-    ...(options.siblingStateDir ? { extraStateDirs: [options.siblingStateDir] } : {}),
-  };
+  const fileScope = serverFileScope(options);
 
   const filesResponse = await handleFileRequest(request, url, pathname, { bridgeAuthorized, requestHost, forwarded, client, access }, fileScope);
   if (filesResponse) return filesResponse;

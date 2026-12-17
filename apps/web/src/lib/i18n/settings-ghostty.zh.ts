@@ -1,0 +1,40 @@
+/**
+ * Chinese for Settings → Terminal → Ghostty config (components/GhosttyConfigImport.tsx): the rest of the settings part
+ * (./settings.zh.ts), kept apart so each file stays short. They are all the one settings part, so a key lives in
+ * only one of them.
+ */
+export const SETTINGS_GHOSTTY_ZH: Record<string, string> = {
+  "Ghostty config": "Ghostty 配置",
+  "Takes what Ovis also has a setting for from the Ghostty config on this PC, with its config-file includes and its theme: the terminal font, scrollback, and the colors as an imported theme named Ghostty. Leave the path empty to read it where Ghostty looks. Every other key is listed as skipped.": "从这台 PC 的 Ghostty 配置中只导入 Ovis 也有的设置，并读取 config-file 引入的文件和主题：终端字体、回滚记录，颜色则成为名为 Ghostty 的导入主题。路径留空时从 Ghostty 查找的位置读取。其他键会列为已跳过。",
+  "Ghostty config path on this PC": "这台 PC 上的 Ghostty 配置路径",
+  "Applied": "已应用",
+  "Skipped|ghostty keys": "已跳过",
+  "Ovis has no setting for: {keys}": "Ovis 没有的设置：{keys}",
+  "The config sets nothing.": "该配置没有设置任何内容。",
+  "Read {files}.": "已读取 {files}。",
+  "Terminal font: {value}": "终端字体：{value}",
+  "Terminal text size: {value}": "终端字号：{value}",
+  "Scrollback: {n} MB": "回滚记录：{n} MB",
+  "Colors of the Ghostty theme: {value}": "Ghostty 主题的颜色：{value}",
+  "Not a number: {detail}": "不是数字：{detail}",
+  "Not a color written #rrggbb: {detail}": "不是 #rrggbb 格式的颜色：{detail}",
+  "No font name Ovis can use: {detail}": "没有 Ovis 可用的字体名称：{detail}",
+  "herdr keeps this PC's terminal history itself.": "这台 PC 的终端记录由 herdr 自己保存。",
+  "Read once already: {detail}": "已读取过一次：{detail}",
+  "Too many files, not read: {detail}": "文件太多，未读取：{detail}",
+  "Ovis has no cursor setting: the program in the pane sets its cursor.": "Ovis 没有光标设置：光标由窗格中的程序决定。",
+  "herdr's copy_on_select decides this.": "由 herdr 的 copy_on_select 决定。",
+  "Ovis draws this from the theme's colors.": "Ovis 根据主题的颜色绘制它。",
+  "Ovis has no place for palette colors {detail}: only 1–6 and 8 become the theme's colors.": "Ovis 没有地方使用调色板颜色 {detail}：只有 1–6 和 8 会成为主题的颜色。",
+  "Ovis draws bold and italic from the terminal font.": "Ovis 用终端字体绘制粗体和斜体。",
+  "Write the path from / or ~/.": "路径请以 / 或 ~/ 开头。",
+  "This device can only watch, so it cannot read this PC's files.": "此设备只能观看，因此无法读取这台 PC 的文件。",
+  "Ovis on this PC cannot read a Ghostty config yet. Update Ovis on it.": "这台 PC 上的 Ovis 还无法读取 Ghostty 配置。请更新它的 Ovis。",
+  "The Ghostty config could not be read.": "无法读取 Ghostty 配置。",
+  "Not a readable file: {detail}": "不是可读取的文件：{detail}",
+  "No readable Ghostty config was found on this PC at {paths}.": "在这台 PC 的 {paths} 未找到可读取的 Ghostty 配置。",
+  "That is not a readable Ghostty config on this PC.": "这不是这台 PC 上可读取的 Ghostty 配置。",
+  "Ovis here reads no Ghostty config: this PC's files are on another machine.": "这里的 Ovis 不读取 Ghostty 配置：这台 PC 的文件在另一台机器上。",
+  "And {count} more.": "另外还有 {count} 个。",
+  "{count} lines are no Ghostty setting and were not read.": "有 {count} 行不是 Ghostty 设置，未读取。",
+};

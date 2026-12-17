@@ -259,6 +259,7 @@ const STATIC_ROUTES: Record<string, (paneId: string) => Response> = {
   "/api/devices/tailnet-nodes": () => noStore({ pending: null, nodes: [] }),
   ...sameRoutes(["/api/portal/start", "/api/portal/stop", "/api/portal/invite"], () => error("portal_unsupported", "The demo opens no public address.", 409)),
   "/api/herdr-ui": () => noStore({ copy_on_select: true, keys: resolveHerdrKeys(undefined) }),
+  "/api/ghostty-config": () => demoAuth.role === "watch" ? readOnly() : noStore({ error: { code: "ghostty_config_unreadable", message: "Not a readable Ghostty config", paths: ["~/.config/ghostty/config.ghostty"] } }, 404),
   // the own window's Tailscale controls: the demo serves at once, and has the app "opened" (its /api/access then says what it says)
   "/api/access/tailscale/serve": () => json({ port: 7317, platform: "darwin", relay: demoRelayStatus(), tailscale: { state: "running", dns_name: "workstation.example.ts.net", serving_url: "https://workstation.example.ts.net", serve_command: null, serve_url: null } }),
   "/api/system": () => noStore(systemReport()),

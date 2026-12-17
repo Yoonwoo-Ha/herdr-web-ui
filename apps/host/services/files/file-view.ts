@@ -1,3 +1,4 @@
+import { defaultStateDir } from "../../platform/update-state.ts";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, parse, type PlatformPath, relative as relativePath, resolve, sep } from "node:path";
@@ -24,6 +25,14 @@ export { pagePolicy };
 export interface FileSafetyScope {
   readonly stateDir?: string | undefined;
   readonly extraStateDirs?: readonly string[] | undefined;
+}
+
+/** The scope this server's routes read files in: its own state folder, and a sibling server's, are never read. */
+export function serverFileScope(options: { readonly stateDir?: string | undefined; readonly siblingStateDir?: string | null | undefined }): FileSafetyScope {
+  return {
+    stateDir: options.stateDir ?? defaultStateDir(),
+    ...(options.siblingStateDir ? { extraStateDirs: [options.siblingStateDir] } : {}),
+  };
 }
 
 export function scopeToPolicy(scope?: FileSafetyScope): FileSafetyPolicy {

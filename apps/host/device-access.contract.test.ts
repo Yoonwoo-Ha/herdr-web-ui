@@ -916,6 +916,8 @@ it("watch credentials cannot mutate HTTP state, read credential files, or elevat
     expect((await fetch(`${base}/api/preferences`, { headers })).status).toBe(200);
     expect((await fetch(`${base}/api/preferences`, { method: "PUT", headers, body: JSON.stringify({ settings: { theme: "light" }, pins: [] }) })).status).toBe(403);
     expect((await fetch(`${base}/api/herdr-ui`, { headers })).status).toBe(200);
+    // a Ghostty config is read from this PC's files, which a watching device does not read
+    expect(await (await fetch(`${base}/api/ghostty-config`, { headers })).json()).toMatchObject({ error: { code: "read_only" } });
     expect((await fetch(`${base}/api/seen`, { headers })).status).toBe(200);
     const told = await fetch(`${base}/api/seen`, { method: "POST", headers, body: JSON.stringify({ pc: "local", epoch: "e", pane: "p", id: 1 }) });
     expect(told.status).toBe(403);

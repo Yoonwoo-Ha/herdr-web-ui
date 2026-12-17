@@ -1,0 +1,40 @@
+/**
+ * Japanese for Settings → Terminal → Ghostty config (components/GhosttyConfigImport.tsx): the rest of the settings part
+ * (./settings.ja.ts), kept apart so each file stays short. They are all the one settings part, so a key lives in
+ * only one of them.
+ */
+export const SETTINGS_GHOSTTY_JA: Record<string, string> = {
+  "Ghostty config": "Ghostty 設定",
+  "Takes what Ovis also has a setting for from the Ghostty config on this PC, with its config-file includes and its theme: the terminal font, scrollback, and the colors as an imported theme named Ghostty. Leave the path empty to read it where Ghostty looks. Every other key is listed as skipped.": "この PC の Ghostty 設定から、Ovis にもある設定だけを取り込みます。config-file で読み込むファイルとテーマも読みます。ターミナルのフォント、スクロールバック、そして色は Ghostty という名前の取り込んだテーマになります。パスを空にすると Ghostty が探す場所から読みます。ほかのキーはスキップした項目として表示します。",
+  "Ghostty config path on this PC": "この PC の Ghostty 設定のパス",
+  "Applied": "適用済み",
+  "Skipped|ghostty keys": "スキップ",
+  "Ovis has no setting for: {keys}": "Ovis にない設定: {keys}",
+  "The config sets nothing.": "この設定には何も指定されていません。",
+  "Read {files}.": "{files} を読みました。",
+  "Terminal font: {value}": "ターミナルのフォント: {value}",
+  "Terminal text size: {value}": "ターミナルの文字サイズ: {value}",
+  "Scrollback: {n} MB": "スクロールバック: {n} MB",
+  "Colors of the Ghostty theme: {value}": "Ghostty テーマの色: {value}",
+  "Not a number: {detail}": "数値ではありません: {detail}",
+  "Not a color written #rrggbb: {detail}": "#rrggbb 形式の色ではありません: {detail}",
+  "No font name Ovis can use: {detail}": "Ovis が使えるフォント名がありません: {detail}",
+  "herdr keeps this PC's terminal history itself.": "この PC のターミナル履歴は herdr が自分で保持します。",
+  "Read once already: {detail}": "すでに一度読みました: {detail}",
+  "Too many files, not read: {detail}": "ファイルが多すぎるため読みませんでした: {detail}",
+  "Ovis has no cursor setting: the program in the pane sets its cursor.": "Ovis にはカーソルの設定がありません。カーソルはペインのプログラムが決めます。",
+  "herdr's copy_on_select decides this.": "herdr の copy_on_select で決まります。",
+  "Ovis draws this from the theme's colors.": "Ovis はこれをテーマの色から描きます。",
+  "Ovis has no place for palette colors {detail}: only 1–6 and 8 become the theme's colors.": "Ovis にはパレットの色 {detail} の使い道がありません。1–6 と 8 だけがテーマの色になります。",
+  "Ovis draws bold and italic from the terminal font.": "Ovis は太字と斜体をターミナルのフォントから描きます。",
+  "Write the path from / or ~/.": "パスは / か ~/ から書いてください。",
+  "This device can only watch, so it cannot read this PC's files.": "このデバイスは見るだけなので、この PC のファイルを読めません。",
+  "Ovis on this PC cannot read a Ghostty config yet. Update Ovis on it.": "この PC の Ovis はまだ Ghostty 設定を読めません。その PC の Ovis をアップデートしてください。",
+  "The Ghostty config could not be read.": "Ghostty 設定を読めませんでした。",
+  "Not a readable file: {detail}": "読めるファイルではありません: {detail}",
+  "No readable Ghostty config was found on this PC at {paths}.": "この PC の {paths} に読める Ghostty 設定が見つかりませんでした。",
+  "That is not a readable Ghostty config on this PC.": "この PC で読める Ghostty 設定ではありません。",
+  "Ovis here reads no Ghostty config: this PC's files are on another machine.": "ここの Ovis は Ghostty 設定を読みません。この PC のファイルは別のマシンにあります。",
+  "And {count} more.": "ほかに {count} 個あります。",
+  "{count} lines are no Ghostty setting and were not read.": "Ghostty の設定ではない {count} 行は読みませんでした。",
+};

@@ -71,7 +71,7 @@ export function nameKey(name: string): string {
   return name.replace(UNSEEN, "").normalize("NFC").replace(/\s+/g, " ").trim();
 }
 
-const color = (value: unknown): string | null => {
+export const hexColor = (value: unknown): string | null => {
   const match = typeof value === "string" ? HEX.exec(value.trim()) : null;
   return match?.[1] ? `#${match[1].toLowerCase()}` : null;
 };
@@ -83,7 +83,7 @@ function seedsOf(block: unknown): { found: Partial<Record<Base16Key, string>>; b
   for (const [key, value] of Object.entries(block)) {
     const name = BASE16_KEYS.find((known) => known.toLowerCase() === key.toLowerCase());
     if (!name) continue;
-    const hex = color(value);
+    const hex = hexColor(value);
     if (hex) found[name] = hex;
     else bad ??= name;
   }
@@ -143,6 +143,22 @@ function themeFrom(name: string, given: Partial<Record<Mode, Base16>>): CustomTh
   if (dark && light) return kindOf(dark) === "light" && kindOf(light) === "dark" ? themeOf(name, light, dark) : themeOf(name, dark, light);
   const only = dark ?? light;
   return only === undefined || kindOf(only) === "dark" ? themeOf(name, only, undefined) : themeOf(name, undefined, only);
+}
+
+/**
+ * A theme of the seeds found for each side (`#rrggbb`), the missing ones filled in as a file's are; null when a side
+ * has no base00 or base05. A side goes where its colors say (kindOf), as in a file.
+ */
+export function customTheme(name: string, given: Partial<Record<Mode, Partial<Record<Base16Key, string>>>>): CustomTheme | null {
+  const complete: Partial<Record<Mode, Base16>> = {};
+  for (const side of SIDES) {
+    const found = given[side];
+    if (found === undefined) continue;
+    const seeds = completeSeeds(found);
+    if (!seeds) return null;
+    complete[side] = seeds;
+  }
+  return themeFrom(cleanName(name) || "Theme", complete);
 }
 
 const MAX_SCHEME_LINE = 200;
@@ -215,22 +231,21 @@ export function readThemeFile(file: string, fallbackName = ""): ThemeFileResult 
   if (!isObject(parsed)) return { error: "not-a-theme" };
   const name = cleanName(parsed["name"]) || cleanName(parsed["scheme"]) || cleanName(fallbackName) || "Theme";
   if (isObject(parsed["dark"]) || isObject(parsed["light"])) {
-    const given: Partial<Record<Mode, Base16>> = {};
+    const given: Partial<Record<Mode, Partial<Record<Base16Key, string>>>> = {};
     for (const side of SIDES) {
       if (parsed[side] === undefined || parsed[side] === null) continue;
       const { found, bad } = seedsOf(parsed[side]);
       if (bad) return { error: "bad-color", key: bad };
-      const seeds = completeSeeds(found);
-      if (!seeds) return { error: "no-colors" };
-      given[side] = seeds;
+      given[side] = found;
     }
-    return { theme: themeFrom(name, given) };
+    const theme = customTheme(name, given);
+    return theme ? { theme } : { error: "no-colors" };
   }
   const { found, bad } = seedsOf(isObject(parsed["palette"]) ? parsed["palette"] : parsed);
   if (bad) return { error: "bad-color", key: bad };
   if (Object.keys(found).length === 0) return { error: "not-a-theme" };
-  const seeds = completeSeeds(found);
-  return seeds ? { theme: themeFrom(name, { dark: seeds }) } : { error: "no-colors" };
+  const theme = customTheme(name, { dark: found });
+  return theme ? { theme } : { error: "no-colors" };
 }
 
 function storedSeeds(block: unknown): Base16 | undefined {

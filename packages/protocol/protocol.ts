@@ -206,6 +206,9 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Pair
  *         OVIS_RUNTIME, no launcher, the OS), runtime_unavailable (this PC lacks it, or serves it already), runtime_switching
  *  GET    /api/herdr-ui                  -> HerdrUiConfig (this server PC's herdr [ui] copy_on_select and
  *         [keys] prefix bindings, for local and remote panes alike), no-store
+ *  GET    /api/ghostty-config[?path=]    -> GhosttyConfigRead (ghostty-config.ts: this server PC's Ghostty config at
+ *         path, absolute or ~/, else where Ghostty looks, with its includes and theme; the keys Ovis can take, the
+ *         others by name only), no-store; 404 ghostty_config_missing (+ paths), 400 invalid_path, 403 read_only (watch)
  *  GET    /api/access                    -> RemoteAccess (how a phone can reach this server: what
  *         Tailscale on this PC already serves, or the command to run), no-store
  *  POST   /api/access/tailscale/serve    -> RemoteAccess once Tailscale serves this server (runs `tailscale serve --bg

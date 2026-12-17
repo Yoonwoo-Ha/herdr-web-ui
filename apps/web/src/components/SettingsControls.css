@@ -326,6 +326,15 @@
     flex-wrap: nowrap;
   }
 
+  /* a column wraps a full-width condition into a second column beside the row: it goes under the controls instead */
+  .settings-row.is-wide:has(> .settings-row-condition) {
+    flex-wrap: nowrap;
+  }
+
+  .settings-row.is-wide > .settings-row-condition {
+    flex: 0 0 auto;
+  }
+
   .settings-row.is-wide > .settings-stepper,
   .settings-row.is-wide > .settings-file-size {
     align-self: flex-end;

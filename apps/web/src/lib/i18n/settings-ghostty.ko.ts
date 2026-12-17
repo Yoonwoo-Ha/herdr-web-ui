@@ -1,0 +1,40 @@
+/**
+ * Korean for Settings → Terminal → Ghostty config (components/GhosttyConfigImport.tsx): the rest of the settings part
+ * (./settings.ko.ts), kept apart so each file stays short. They are all the one settings part, so a key lives in
+ * only one of them.
+ */
+export const SETTINGS_GHOSTTY_KO: Record<string, string> = {
+  "Ghostty config": "Ghostty 설정",
+  "Takes what Ovis also has a setting for from the Ghostty config on this PC, with its config-file includes and its theme: the terminal font, scrollback, and the colors as an imported theme named Ghostty. Leave the path empty to read it where Ghostty looks. Every other key is listed as skipped.": "이 PC의 Ghostty 설정에서 Ovis에도 있는 설정만 가져옵니다. config-file로 불러오는 파일과 테마도 함께 읽습니다. 터미널 글꼴, 스크롤백, 그리고 색은 Ghostty라는 이름의 가져온 테마가 됩니다. 경로를 비워 두면 Ghostty가 찾는 위치에서 읽습니다. 나머지 키는 건너뛴 항목으로 보여 줍니다.",
+  "Ghostty config path on this PC": "이 PC의 Ghostty 설정 경로",
+  "Applied": "적용됨",
+  "Skipped|ghostty keys": "건너뜀",
+  "Ovis has no setting for: {keys}": "Ovis에 없는 설정: {keys}",
+  "The config sets nothing.": "이 설정에는 지정된 값이 없습니다.",
+  "Read {files}.": "읽은 파일: {files}",
+  "Terminal font: {value}": "터미널 글꼴: {value}",
+  "Terminal text size: {value}": "터미널 글자 크기: {value}",
+  "Scrollback: {n} MB": "스크롤백: {n} MB",
+  "Colors of the Ghostty theme: {value}": "Ghostty 테마의 색: {value}",
+  "Not a number: {detail}": "숫자가 아닙니다: {detail}",
+  "Not a color written #rrggbb: {detail}": "#rrggbb 형식의 색이 아닙니다: {detail}",
+  "No font name Ovis can use: {detail}": "Ovis가 쓸 수 있는 글꼴 이름이 없습니다: {detail}",
+  "herdr keeps this PC's terminal history itself.": "이 PC의 터미널 기록은 herdr가 직접 보관합니다.",
+  "Read once already: {detail}": "이미 한 번 읽었습니다: {detail}",
+  "Too many files, not read: {detail}": "파일이 너무 많아 읽지 않았습니다: {detail}",
+  "Ovis has no cursor setting: the program in the pane sets its cursor.": "Ovis에는 커서 설정이 없습니다. 커서는 창 안의 프로그램이 정합니다.",
+  "herdr's copy_on_select decides this.": "herdr의 copy_on_select가 정합니다.",
+  "Ovis draws this from the theme's colors.": "Ovis는 이 색을 테마의 색으로 그립니다.",
+  "Ovis has no place for palette colors {detail}: only 1–6 and 8 become the theme's colors.": "팔레트 색 {detail}: Ovis에는 쓸 곳이 없습니다. 1–6번과 8번만 테마의 색이 됩니다.",
+  "Ovis draws bold and italic from the terminal font.": "Ovis는 굵게와 기울임을 터미널 글꼴로 그립니다.",
+  "Write the path from / or ~/.": "경로는 / 또는 ~/로 시작해 쓰세요.",
+  "This device can only watch, so it cannot read this PC's files.": "이 기기는 보기만 할 수 있어 이 PC의 파일을 읽을 수 없습니다.",
+  "Ovis on this PC cannot read a Ghostty config yet. Update Ovis on it.": "이 PC의 Ovis는 아직 Ghostty 설정을 읽을 수 없습니다. 그 PC의 Ovis를 업데이트하세요.",
+  "The Ghostty config could not be read.": "Ghostty 설정을 읽지 못했습니다.",
+  "Not a readable file: {detail}": "읽을 수 있는 파일이 아닙니다: {detail}",
+  "No readable Ghostty config was found on this PC at {paths}.": "이 PC의 {paths}에서 읽을 수 있는 Ghostty 설정을 찾지 못했습니다.",
+  "That is not a readable Ghostty config on this PC.": "이 PC에서 읽을 수 있는 Ghostty 설정이 아닙니다.",
+  "Ovis here reads no Ghostty config: this PC's files are on another machine.": "여기의 Ovis는 Ghostty 설정을 읽지 않습니다. 이 PC의 파일은 다른 기기에 있습니다.",
+  "And {count} more.": "그 밖에 {count}개가 더 있습니다.",
+  "{count} lines are no Ghostty setting and were not read.": "Ghostty 설정이 아닌 {count}줄은 읽지 않았습니다.",
+};
