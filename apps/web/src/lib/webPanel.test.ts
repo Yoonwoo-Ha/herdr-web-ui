@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { localPageAddress, ownAddress, pageAddress, pageLabel, panelUrl, pcPage, pcPageOf, shouldOpenWebPage, shownAddress, wantsPanel, webPage } from "./webPanel.ts";
+import { localPageAddress, ownAddress, pageAddress, pageLabel, panelUrl, pcPage, pcPageOf, shouldOpenWebPage, shownAddress, siteOf, sitePage, wantsPanel, webPage } from "./webPanel.ts";
 
 const lan = { protocol: "http:", hostname: "100.123.228.51", origin: "http://100.123.228.51:7317" };
 const local = { protocol: "http:", hostname: "localhost", origin: "http://localhost:7317" };
@@ -61,6 +61,25 @@ describe("a page of another PC", () => {
       "pc:desk:javascript:alert(1)", "pc:desk:", "pc:%E0%A4%A:http://localhost:5173/"]) {
       expect(pcPageOf(page)).toBeNull();
     }
+  });
+});
+
+describe("a site", () => {
+  it("shows only where the server keeps it, on this PC, in a form no window frames, and is kept and named by its own address", () => {
+    const page = webPage("https://example.com/a?b=1", "local", lan, true)!;
+    expect(page).toBe("site:https://example.com/a?b=1");
+    expect(panelUrl(page, lan)).toBeNull();
+    expect(siteOf(page)).toBe("https://example.com/a?b=1");
+    expect(pageAddress(page)).toBe("https://example.com/a?b=1");
+    expect(shownAddress(pageAddress(page), "local", lan)).toBe("https://example.com/a?b=1");
+    expect(webPage("https://example.com/", "local", lan, false)).toBeNull();
+    expect(webPage("https://example.com/", "desk", lan, true)).toBeNull();
+  });
+
+  it("is no localhost page, no other scheme and no key of another form", () => {
+    expect(sitePage("http://localhost:5173/")).toBeNull();
+    expect(sitePage("javascript:alert(1)")).toBeNull();
+    for (const page of ["https://example.com/", "site:http://localhost:5173/", "site:file:///etc/passwd", "pc:desk:http://localhost:5173/"]) expect(siteOf(page)).toBeNull();
   });
 });
 

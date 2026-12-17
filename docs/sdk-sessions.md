@@ -242,6 +242,26 @@ Pick a row with resume data. For Claude Code, pass the source pane to history an
 listing again. It returns a matching open pane or requests a new tab using the listed launch
 arguments. On a new tab, check `agent_started` and `error`. Resume leaves the original pane open.
 
+## Open and drive a web page
+
+`browser.open` shows any http(s) address as a browser panel, beside the agent's pane by default. `place` puts it
+beside a new pane split off that pane (`"split"`), in a new tab of its workspace (`"tab"`), or beside a pane or the
+focused pane of a tab it names (`{ "paneId" }`, `{ "tabId" }`). The answer names the panel and the tab and pane it
+stands beside, in that pane's own panel. A page on a PC's `localhost` is framed by each window that shows it; any
+other site opens on this PC and is drawn by the agent browser while an agent drives it.
+
+`browser.control` starts driving the page for an agent in a pane of this PC, from this PC itself; the panel shows
+what the agent does, and the person's input there pauses it. The agent browser keeps one profile in Ovis's state
+folder, so sign-ins last from one control to the next; `fresh` gives a control an empty profile of its own.
+
+```sh
+ovis sdk call browser.open --input '{"paneId":"w1:p1","url":"https://example.com/","place":"split"}'
+ovis sdk call browser.control --input '{"panelId":"bp_...","paneId":"w1:p1"}'
+ovis sdk call browser.read --input '{"panelId":"bp_...","controlKey":"..."}'
+```
+
+The [ovis-workspace skill](../skills/ovis-workspace/SKILL.md#drive-a-page) walks an agent through it, refusals included.
+
 ## Connect another tool
 
 `ovis mcp --stdio --only 'sessions.*'` exposes session tools except the two prompt tools.

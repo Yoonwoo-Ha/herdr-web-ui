@@ -1,29 +1,28 @@
 /**
- * An agent's control of a browser panel's page (packages/protocol/browser-panel.ts): an agent in a pane of the tab
- * that holds the panel drives the page, by reading it, clicking, typing, scrolling and taking screenshots, through
- * the server (apps/host/services/browser/browser-control.ts). No one is asked first: an agent of the panel's own tab
- * may drive it, and the person sees what it does in the panel and takes the page over by using it.
+ * An agent's control of a browser panel's page (packages/protocol/browser-panel.ts): an agent in a pane of this PC
+ * drives the page, by reading it, clicking, typing, scrolling and taking screenshots, through the server
+ * (apps/host/services/browser/browser-control.ts). No one is asked first: the person sees what the agent does in the
+ * panel and takes the page over by using it.
  *
  * What a control is, stated on every record:
- * - `runs_in: "pc"`: the page the agent drives is a headless browser the server starts on the PC that serves the
- *   page, not the window that shows the panel. The panel shows that browser's page while the control lasts.
- * - `profile: "agent"`: that browser starts with an empty profile of its own, kept by the server and gone with the
- *   control. Neither the viewer's cookies and sign-ins nor the PC user's own browser profile are used, and the agent
- *   never reaches another tab: one control is one page (`target_id`).
+ * - `runs_in: "pc"`: the page the agent drives is a headless browser the server runs on this PC, not the window that
+ *   shows the panel. The panel shows that browser's page while the control lasts, a site that refuses to be framed
+ *   included.
+ * - `profile`: `agent`, the agent browser's own profile, one per PC in Ovis's state folder: what an agent signs in to
+ *   stays signed in for the next control. `fresh`: an empty profile asked for at the start, gone with the control.
+ *   Neither the viewer's cookies and sign-ins nor the PC user's own browser profile are used, and the agent never
+ *   reaches another tab: one control is one page (`target_id`).
  * - `agent`: the pane that started it. Only the key that start returned drives it (the server keeps its sha256).
  * - `holder`: who acts now. `person` from the moment the person uses the page in the panel until they hand it back
  *   or leave it alone for `PERSON_HOLD_MS`; the agent's actions are refused meanwhile, none is queued for later.
- * The control ends with that pane, with its tab's hold on the panel, with the panel, or when the agent ends it.
+ * The control ends with that pane, with the panel, or when the agent ends it. One agent drives a page at a time.
  *
  * Who may do what:
  * - The agent's side (start, act, end) is answered only for a caller on this PC: its own loopback, not forwarded,
  *   not through the relay (`browser_control_elsewhere`), as agents run here. The pane it names is taken at its word,
  *   as everywhere in Ovis; the key ties every later action to the start.
- * - The page stays on this PC's loopback: `navigate` takes only such an address (`browser_wrong_pc`, B1's rule), and the
- *   browser sends no request off this PC at all, from its page or any window that page opens (by a link, a redirect, a
- *   frame, an image or a script): every HTTP(S) or WebSocket request goes to a proxy port that refuses it, and WebRTC
- *   sends no UDP. A page's own requests elsewhere (a CDN, an outside API) fail too. Not covered: the name of an outside
- *   address a page asks for is still looked up on this PC's DNS resolver.
+ * - The page may be any web page: `navigate` takes any http(s) address without a user name or password
+ *   (`browser_not_web` for any other), and the page follows links, redirects and the windows it opens anywhere.
  * - The person's side (input, hand-back) is answered only for a request with an Origin header, as an Ovis window's
  *   are, or one through the relay, and never one that carries the agent's key (`browser_control_person_only`). The
  *   SDK and the CLI send no Origin; a program that forges one is not told apart from a window. A device that
@@ -80,7 +79,7 @@ export interface BrowserControl {
   panel_id: string;
   machine_id: string;
   runs_in: "pc";
-  profile: "agent";
+  profile: "agent" | "fresh";
   agent: ControlAgent;
   /** the one page (a CDP target) the control drives */
   target_id: string;
@@ -107,8 +106,11 @@ export interface ControlState {
   frame: ControlFrame | null;
 }
 
-/** POST `<panel>/control` asks for the agent's pane; the key comes back once and is needed for every action. */
-export interface StartControlRequest { pane_id: string }
+/**
+ * POST `<panel>/control` asks for the agent's pane, and `fresh` for an empty profile instead of the agent profile; the
+ * key comes back once and is needed for every action.
+ */
+export interface StartControlRequest { pane_id: string; fresh?: boolean }
 export interface ControlStarted { control: BrowserControl; key: string }
 
 /** An element a read found that can be clicked or typed into; `selector` names it to `click` and `type`. */
@@ -166,7 +168,7 @@ const isSelector = (value: unknown): value is string => isText(value, MAX_SELECT
 const record = (value: unknown): Record<string, unknown> | null => typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
 const only = (value: Record<string, unknown>, keys: readonly string[]): boolean => Object.keys(value).every((key) => keys.includes(key));
 
-/** An address the agent may open: one of this PC's own, as a panel's page is (browserPanelUrl). */
+/** An address the agent may open: any web page, as a panel's page is (browserPanelUrl). */
 export const controlUrl = (given: unknown): string | null => typeof given === "string" ? browserPanelUrl(given) : null;
 
 /** The action as the wire carries it, or null for anything else. */

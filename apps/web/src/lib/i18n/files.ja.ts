@@ -24,7 +24,6 @@ export const FILES_JA: Record<string, string> = {
   "Show as a popup": "ポップアップで表示",
   "Close files": "ファイルを閉じる",
   "Showing the first {shown} of {total}.": "{total} 件中、最初の {shown} 件を表示しています。",
-  "Open in a new tab": "新しいタブで開く",
   "Open raw file": "元のファイルを開く",
   "Copy file": "ファイルをコピー",
   "File copied": "ファイルをコピーしました",

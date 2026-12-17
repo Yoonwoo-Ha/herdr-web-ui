@@ -44,5 +44,6 @@ export const BROWSER_ZH: Record<string, string> = {
   "Let the agent continue": "交还给智能体",
   "The agent's page. Click, scroll or type here to take it over.": "智能体的页面。在此点击、滚动或输入即可接管。",
   "Starting the agent's browser…": "正在启动智能体的浏览器…",
-  "A browser Ovis started on {pc} for the agent, with an empty profile: not this browser's cookies or sign-ins": "Ovis 为智能体在 {pc} 上启动的浏览器，使用空的配置文件，不使用此浏览器的 Cookie 和登录信息",
+  "The agent's browser on {pc}, with a profile of its own: not this browser's cookies or sign-ins": "{pc} 上的智能体浏览器，使用自己的配置文件，不使用此浏览器的 Cookie 和登录信息",
+  "The agent's browser on {pc} shows this site while an agent drives it.": "智能体操作此网站时，由 {pc} 上的智能体浏览器显示。",
 };

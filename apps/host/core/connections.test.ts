@@ -433,6 +433,24 @@ it("sends no client a PC's own agent_refs, so none restores a row or a value thi
   }
 });
 
+it("tells a client of a change of the browser panels only when it said it reads them again, never an older one", () => {
+  const listeners = new Set<() => void>();
+  const machineEvents: MachineEventDocument = {
+    manager: { subscribe: () => () => {}, list: () => [] },
+    browserPanels: { subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; } },
+  };
+  for (const [wire, told] of [[UNASKED_ROSTER_WIRE, []], [COMPACT, []], [{ ...COMPACT, browserPanels: true }, [{ type: "machine-event", event: { type: "browser-panels" } }, { type: "machine-event", event: { type: "browser-panels" } }]]] as const) {
+    const { client } = harness({ machineEvents });
+    const sent: unknown[] = [];
+    Object.assign(client, { send: (raw: string) => { sent.push(JSON.parse(raw)); return raw.length; } });
+    setMachineEvents(client, true, wire);
+    for (const listener of [...listeners]) listener();
+    expect(sent).toEqual([...told]);
+    setMachineEvents(client, false);
+  }
+  expect(listeners.size).toBe(0);
+});
+
 it("sends a PC's snapshot without agents to a compact client as it came, rather than nothing", () => {
   const { agents: _agents, ...partial }: SessionSnapshot = { version: "test", protocol: 22, workspaces: [], tabs: [], layouts: [], panes: [], agents: [] };
   const event = { type: "machines", machines: [{ id: "remote", name: "Away", kind: "ssh", enabled: true, state: "connected", error: null, snapshot: partial }] } as unknown as MachineEvent;

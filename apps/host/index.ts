@@ -34,7 +34,7 @@ import { CodexServers, codexSession } from "./approvals/codex-servers.ts";
 import { SeenStore } from "./services/notify/seen.ts";
 import { BrowserControls } from "./services/browser/browser-control.ts";
 import { BrowserPanels } from "./services/browser/browser-panels.ts";
-import { openHeadlessPage } from "./services/browser/headless-page.ts";
+import { AGENT_BROWSER_DIR, AgentBrowser } from "./services/browser/headless-page.ts";
 import type { SeenFinish } from "../../packages/protocol/seen.ts";
 import { TailnetIdentitySource } from "./services/access/tailscale.ts";
 import { SHELL_AGENTS, ShellAgentLocator } from "./agents/shell-agents.ts";
@@ -764,9 +764,10 @@ export function createServer(
     forward: (id, remotePort, bind, signal) => machines.forwardWebPort(id, remotePort, bind, server.port ?? DEFAULT_PORT, signal, "panel"),
     release: (id, remotePort, bind) => machines.releaseWebPort(id, remotePort, bind),
   }) : null;
-  // an agent's control of a panel's page goes with its pane, its tab's hold and the panel (BrowserControls.observe)
+  // an agent's control of a panel's page goes with its pane and the panel (BrowserControls.observe); its page is a tab
+  // of the agent's browser, on the agent profile kept in this server's state folder
   const browserControls = browserPanels && machines
-    ? new BrowserControls({ panels: browserPanels, machines: () => machines.list(), localSnapshot: core.passiveSnapshot, openPage: openHeadlessPage }) : null;
+    ? new BrowserControls({ panels: browserPanels, machines: () => machines.list(), localSnapshot: core.passiveSnapshot, openPage: new AgentBrowser(join(stateDir, AGENT_BROWSER_DIR)).openPage }) : null;
   if (browserPanels) machines?.subscribe((event) => {
     if (event.type !== "machines") return;
     browserPanels.observe(event.machines);

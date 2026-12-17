@@ -113,9 +113,12 @@ export function useFilePanels({ settings, filePanelAvailable, selectedPaneId, se
   }, [webPage, rememberClosedPanel, closeWebPanel]);
   const selected = useRef({ selectedPaneId, selectedMachineId });
   selected.current = { selectedPaneId, selectedMachineId };
-  /** The page shown in the window's own place: the panel beside the pane column, or a popup on a narrow window. */
+  /**
+   * The page shown in the window's own place: the panel beside the pane column, or a popup on a narrow window. A page
+   * shown again (`reopening`) is one the server keeps, or kept: a site among them.
+   */
   const showWebPage = useCallback((uri: string, shiftKey: boolean, machineId: string, reopening = false) => {
-    const kept = keptFor(machineId, selected.current);
+    const kept = keptFor(machineId, selected.current) || (reopening && machineId === LOCAL_MACHINE);
     if (!openWebPanel(uri, shiftKey, machineId, viewing !== null && fileDocked ? releaseFile : undefined, reopening, kept)) return false;
     const held = browserPanels.shown();
     if (held !== null && held.page !== pageFor(uri, machineId, window.location, kept)) browserPanels.letGoShown(held.page);
@@ -135,8 +138,9 @@ export function useFilePanels({ settings, filePanelAvailable, selectedPaneId, se
   }, [settings.webLinks, openInSplit, showWebPage]);
   /**
    * The panel the server keeps for `tabId`, put where this window's layout places pages (`place`, lib/useBrowserPanel.ts).
-   * True where it stands in the panel of the pane the server names as its owner: it does already, or, where Open files
-   * is In a split, from now on. A page that stood there with no panel known of it is that panel from now on.
+   * True where it stands in the panel of the pane the server names as its owner: it does already, or from now on where
+   * Open files is In a split or an agent placed it there (`placement`). A page that stood there with no panel known of
+   * it is that panel from now on.
    */
   const placeBrowserPanel = useCallback((panel: BrowserPanel, tabId: string): boolean => {
     if (!filePanelAvailable || findPane === undefined) return false;
@@ -146,7 +150,7 @@ export function useFilePanels({ settings, filePanelAvailable, selectedPaneId, se
     if (pane === undefined || pane.tab_id !== tabId || url === null) return false;
     const doc: PanelDocument = { kind: "web", url, panelId: panel.id };
     const stands = docPanels.of(panel.machine_id, pane)?.tabs.some((tab) => sameDocument(tab.doc, doc)) === true;
-    return (stands || splitOn) && docPanels.add(panel.machine_id, pane, doc);
+    return (stands || splitOn || owner?.placement === "pane") && docPanels.add(panel.machine_id, pane, doc);
   }, [filePanelAvailable, findPane, splitOn]);
   const openFile = useCallback((preview: Parameters<typeof openPreview>[0], replace = false) => {
     const docks = filePanelAvailable && (preview.presentation ?? openPresentation(preview.path, settings.fileOpen)) === "panel";

@@ -154,7 +154,7 @@ export const machineEventsQueuedBytes = (): number => {
   return total;
 };
 
-interface MachineRequestOptions extends Pick<MachineEventDocument, "preferences" | "herdrSidebar" | "seen" | "pairings"> {
+interface MachineRequestOptions extends Pick<MachineEventDocument, "preferences" | "herdrSidebar" | "seen" | "browserPanels" | "pairings"> {
   readonly onRevoke?: ((close: () => void) => () => void) | undefined;
   readonly relayBudget?: EventStreamBudget | undefined;
   readonly readOnly?: boolean;
@@ -167,7 +167,7 @@ interface MachineRequestOptions extends Pick<MachineEventDocument, "preferences"
 }
 
 export async function handleMachineRequest(request: Request, manager: MachineManager, options: MachineRequestOptions = {}): Promise<Response> {
-  const { onRevoke, preferences, herdrSidebar, seen, pairings, relayBudget, readOnly = false, owner = false,
+  const { onRevoke, preferences, herdrSidebar, seen, browserPanels, pairings, relayBudget, readOnly = false, owner = false,
     accountOpensAll = false, source, ovisPort, ownWindow = false } = options;
   const url = new URL(request.url);
   const route = options.target?.pathname === url.pathname ? options.target : machineRoute(url.pathname);
@@ -309,7 +309,8 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
             retell();
           };
           const wire = rosterWire(url.searchParams);
-          stop = subscribeMachineEvents({ manager, preferences, herdrSidebar, seen, pairings, ...visibility },
+          // `browser-panels` only to a stream that asked for it (browser_panels=1): an older client would not know it
+          stop = subscribeMachineEvents({ manager, preferences, herdrSidebar, seen, browserPanels: wire.browserPanels ? browserPanels : undefined, pairings, ...visibility },
             (event) => send(`data: ${JSON.stringify(wireMachineEvent(event, wire))}\n\n`));
           if (closed) { stop(); return; }
           // Named SSE event so EventSource clients can observe liveness via addEventListener("heartbeat")

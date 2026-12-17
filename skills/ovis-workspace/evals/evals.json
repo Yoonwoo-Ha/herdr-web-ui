@@ -52,6 +52,7 @@
     { "file": "packages/protocol/browser-panel.ts", "contains": "browser_control_paused:" },
     { "file": "packages/protocol/browser-panel.ts", "contains": "browser_action_failed:" },
     { "file": "packages/protocol/browser-panel.ts", "contains": "browser_wrong_pc:" },
+    { "file": "packages/protocol/browser-panel.ts", "contains": "browser_not_web:" },
     { "file": "packages/protocol/browser-panel.ts", "contains": "browser_control_elsewhere:" },
     { "file": "packages/protocol/browser-control.ts", "contains": "PERSON_HOLD_MS = 10_000" },
     { "file": "apps/host/services/browser/headless-page.ts", "contains": "--remote-debugging-pipe" }

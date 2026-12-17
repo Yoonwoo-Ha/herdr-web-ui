@@ -36,6 +36,7 @@ import { APP_NAMES_JA } from "./i18n/app-names.ts";
  * in English. Placeholders in braces keep their English names.
  */
 const BASE: Record<string, string> = {
+  "Open in a new tab": "新しいタブで開く",
   "Device {number}": "デバイス {number}",
   "Last used {date}": "最終使用日 {date}",
   "Last use unknown": "使用履歴なし",

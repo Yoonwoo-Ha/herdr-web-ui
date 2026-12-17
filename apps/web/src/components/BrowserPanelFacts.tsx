@@ -1,11 +1,13 @@
 /**
  * What a browser panel says about itself (packages/protocol/browser-panel.ts): the PC that serves the page, the
  * window and profile it is drawn in, the tab that holds it and what closing it ends. And the one sentence drawn in
- * the page's place while there is no page to frame: it is being opened, or the server said why it cannot be shown.
+ * the page's place while there is no page to frame: it is being opened, the server said why it cannot be shown, or it
+ * is a site, which only the agent's browser draws.
  */
 import { Info } from "lucide-react";
 
 import type { PanelFailure } from "../lib/browserPanels.ts";
+import { ExternalLink } from "../lib/externalLink.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { UiPopover, UiPopoverContent, UiPopoverTrigger } from "./ui/Popover.tsx";
 
@@ -19,6 +21,8 @@ export interface PanelFacts {
   tab: { name: string; workspace: string | null } | null;
   /** an agent drives it: the panel shows the agent's own browser on that PC, not this window's page */
   agent?: boolean;
+  /** a site, not a page the PC serves: only the agent's browser on that PC draws it */
+  site?: boolean;
 }
 
 function closing(t: Translate, { forwarded, tab }: PanelFacts): string {
@@ -30,7 +34,7 @@ function closing(t: Translate, { forwarded, tab }: PanelFacts): string {
 
 export function BrowserPanelDetails({ facts, className, modal }: { facts: PanelFacts; className: string; modal: boolean }) {
   const t = useT();
-  const { address, pc, forwarded, tab, agent = false } = facts;
+  const { address, pc, forwarded, tab, agent = false, site = false } = facts;
   const label = t("About this page");
   return (
     <UiPopover>
@@ -40,8 +44,8 @@ export function BrowserPanelDetails({ facts, className, modal }: { facts: PanelF
         className="browser-panel-facts flex w-[min(var(--popover-w),calc(100vw-var(--space-4)))] flex-col gap-[var(--space-2)] px-[var(--space-3)] pt-[var(--space-2)] pb-[var(--space-3)] text-xs leading-[var(--lh-base)] whitespace-normal">
         <header className="browser-panel-facts-head truncate text-sm font-semibold text-text-strong">{address}</header>
         <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-[var(--space-3)] gap-y-[var(--space-1-5)] [&_dd]:m-0 [&_dd]:wrap-anywhere [&_dd]:text-text [&_dt]:text-text-dim">
-          <dt>{t("Served by")}</dt><dd>{forwarded ? t("{pc}, over SSH", { pc }) : pc}</dd>
-          <dt>{t("Shown in")}</dt><dd>{agent ? t("A browser Ovis started on {pc} for the agent, with an empty profile: not this browser's cookies or sign-ins", { pc }) : t("This window, with this browser's own cookies and sign-ins")}</dd>
+          {!site && <><dt>{t("Served by")}</dt><dd>{forwarded ? t("{pc}, over SSH", { pc }) : pc}</dd></>}
+          <dt>{t("Shown in")}</dt><dd>{agent || site ? t("The agent's browser on {pc}, with a profile of its own: not this browser's cookies or sign-ins", { pc }) : t("This window, with this browser's own cookies and sign-ins")}</dd>
           <dt>{t("Held by tab")}</dt>
           <dd>{tab === null ? t("None: this window alone shows it") : tab.workspace === null ? tab.name : t("{tab} in {workspace}", { tab: tab.name, workspace: tab.workspace })}</dd>
           <dt>{t("Closing it")}</dt><dd>{closing(t, facts)}</dd>
@@ -68,6 +72,7 @@ function refusal(t: Translate, failure: PanelFailure, pc: string): string {
     case "owner_only": return t("Only the owner's own signed-in or paired devices can open a page of an SSH PC.");
     case "read_only": return t("This device can only watch.");
     case "unoffered": return t("Update Ovis to open pages of other PCs.");
+    case "browser_not_web":
     case "browser_wrong_pc":
     case "browser_profile_not_shared":
     case "browser_control_unavailable":
@@ -80,6 +85,17 @@ function refusal(t: Translate, failure: PanelFailure, pc: string): string {
     case "browser_action_failed":
     case "unanswered": return t("The page could not be opened.");
   }
+}
+
+/** In a site's place while no agent drives it: no window frames a site, the agent's browser on `pc` draws it. */
+export function BrowserSiteNotice({ url, pc }: { url: string; pc: string }) {
+  const t = useT();
+  return (
+    <div className="web-panel-notice m-auto flex max-w-[var(--popover-w)] flex-col items-center gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-6)] text-center text-sm text-text-dim" data-site="">
+      <p className="m-0" role="status">{t("The agent's browser on {pc} shows this site while an agent drives it.", { pc })}</p>
+      <ExternalLink kind="link" className="btn" href={url}>{t("Open in a new tab")}</ExternalLink>
+    </div>
+  );
 }
 
 export function BrowserPanelNotice({ address, pc, failure, onRetry }: { address: string; pc: string; failure: PanelFailure | null; onRetry: () => void }) {

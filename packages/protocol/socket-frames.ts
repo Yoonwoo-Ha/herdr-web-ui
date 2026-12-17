@@ -85,8 +85,10 @@ export type ClientMessage =
    * "machine-events-notify"): each roster comes as its revision (machines-changed) for the client to read with GET
    * /api/machines, never whole; the other documents still come whole. An older server ignores it and sends the roster.
    * `actions`: the PC actions this client words (MACHINE_ACTIONS, as a roster read's `actions=`); an older server ignores it.
+   * `browser_panels`: this client reads the browser panels again when told (`browser-panels` events, as the event
+   * stream's `browser_panels=1`); a client that does not say so is never sent one.
    */
-  | { type: "machine-events"; enabled: boolean; compact_agents?: boolean; notify?: boolean; actions?: readonly MachineAction[] }
+  | { type: "machine-events"; enabled: boolean; compact_agents?: boolean; notify?: boolean; actions?: readonly MachineAction[]; browser_panels?: boolean }
   /** the typing lease (feature `typing-lease`, typing-lease.ts) */
   | LeaseClientFrame
   /** keep_size: the grid is covered (the chat lens), so the attach leaves the shared pty's size as it is */

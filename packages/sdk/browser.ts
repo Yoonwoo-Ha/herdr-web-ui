@@ -1,30 +1,52 @@
-import type { BrowserPanel, BrowserPanelDisplay } from "../protocol/browser-panel.ts";
+import { BROWSER_REFUSALS, browserPanelUrl, isLocalhostPage, type BrowserPanel, type BrowserPanelDisplay, type BrowserRefusal } from "../protocol/browser-panel.ts";
+import { machinePath } from "../protocol/machines.ts";
 import type { ActionResult, AgentAction, BrowserControl, ControlState, PageRead } from "../protocol/browser-control.ts";
 import { browserRequests } from "./browser-requests.ts";
 import { OvisError, assertKnownKeys } from "./errors.ts";
-import { type OvisTransport, assertValidMachineId, requestJson } from "./transport.ts";
+import { type OvisTransport, assertValidMachineId, readSnapshot, requestJson, sendJson } from "./transport.ts";
+import { createWorkspacesApi } from "./workspaces.ts";
 
 export interface BrowserPanelOptions {
   readonly signal?: AbortSignal | undefined;
 }
 
+/**
+ * Where `open` puts the page, from the pane it is opened for: `beside` that pane (the default); `split`, beside a new
+ * pane split off it to the right; `tab`, beside the pane of a new tab in its workspace; `{ paneId }`, beside another
+ * pane of the same PC; `{ tabId }`, beside the focused pane of a tab of the same PC.
+ */
+export type BrowserPlace = "beside" | "split" | "tab" | { readonly paneId: string } | { readonly tabId: string };
+
 export interface OpenBrowserPanelOptions extends BrowserPanelOptions {
-  /** `viewer`, the only profile there is: the page uses the profile of the browser that shows it. */
+  /** The page's own profile, as the panel says it (`viewer` for a localhost page, `agent` for a site); another is refused. */
   readonly profile?: string | undefined;
+  readonly place?: BrowserPlace | undefined;
+}
+
+/** The panel opened, and the tab and the pane it stands beside, in that pane's own panel. */
+export interface BrowserPanelPlaced {
+  readonly panel: BrowserPanel;
+  readonly tabId: string;
+  readonly paneId: string;
+}
+
+export interface ControlOptions extends BrowserPanelOptions {
+  /** An empty profile for this control alone, gone with it, instead of the agent profile and its sign-ins. */
+  readonly fresh?: boolean | undefined;
 }
 
 /**
- * An agent's control of one panel's page (packages/protocol/browser-control.ts): the page is a headless browser on the
- * panel's PC with an empty profile, and every call names the key the control started with. While the person uses the
- * page in the panel, a call that would change it is refused with `browser_control_paused`; `read` and `screenshot`
- * still answer. Once the control has ended (its pane, its tab's hold or the panel is gone) every call is refused with
- * `browser_control_ended`.
+ * An agent's control of one panel's page (packages/protocol/browser-control.ts): the page is a tab of the agent's
+ * browser on this PC, on the agent profile (or a fresh one), and every call names the key the control started with.
+ * While the person uses the page in the panel, a call that would change it is refused with `browser_control_paused`;
+ * `read` and `screenshot` still answer. Once the control has ended (its pane or the panel is gone) every call is
+ * refused with `browser_control_ended`.
  */
 export interface BrowserDriver {
   readonly panelId: string;
   /** Needed for every call; keep it to this task, never in a file or a log. */
   readonly key: string;
-  /** Opens another address of this PC's own (`localhost`, `127.0.0.1` and a port); any other is `browser_wrong_pc`. */
+  /** Opens another web page, any http(s) address; any other scheme is `browser_not_web`. */
   navigate(url: string, options?: BrowserPanelOptions): Promise<ActionResult>;
   /** The page's text and its clickable or typable elements, each with a selector for `click` and `type`. */
   read(options?: BrowserPanelOptions & { readonly selector?: string | undefined }): Promise<PageRead>;
@@ -47,27 +69,31 @@ export interface CloseBrowserPanelOptions extends BrowserPanelOptions {
 }
 
 /**
- * A PC's browser panels (packages/protocol/browser-panel.ts): pages that PC serves on its own localhost, each shown
- * as a panel of the tab it was opened from. The panel is drawn by the app's own window, in that browser's profile;
- * `list`, `open`, `get`, `display` and `close` open, read and close what the server keeps and start no browser.
- * `control` is the one that does: a headless browser on the panel's PC for an agent there to drive (BrowserDriver).
- * A refusal rejects with an OvisError under the protocol's own code (`BrowserRefusal`), as `browser_wrong_pc` for an
- * address of another computer.
+ * A PC's browser panels (packages/protocol/browser-panel.ts): web pages shown as panels of its tabs. A page that PC
+ * serves on its own localhost is drawn by the app's own window, in that browser's profile; any other site is drawn by
+ * the agent's browser on this PC while an agent drives it. `list`, `open`, `get`, `display` and `close` open, read and
+ * close what the server keeps and start no browser. `control` is the one that does: a tab of the agent's browser on
+ * this PC for an agent here to drive (BrowserDriver). A refusal rejects with an OvisError under the protocol's own
+ * code (`BrowserRefusal`), as `browser_not_web` for an address that is no web page.
  */
 export interface BrowserApi {
   list(options?: BrowserPanelOptions): Promise<BrowserPanel[]>;
-  /** Opens `url`, an address of the pane's own PC such as `http://localhost:5173/`, as a panel of that pane's tab. */
-  open(paneId: string, url: string, options?: OpenBrowserPanelOptions): Promise<BrowserPanel>;
+  /**
+   * Opens `url`, any http(s) address (a site opens on this PC alone), as a panel standing in the own panel of the pane
+   * `place` names, beside `paneId` by default. `split` and `tab` make that pane first, as `workspaces.split` and
+   * `workspaces.createTab` do.
+   */
+  open(paneId: string, url: string, options?: OpenBrowserPanelOptions): Promise<BrowserPanelPlaced>;
   get(panelId: string, options?: BrowserPanelOptions): Promise<BrowserPanel>;
   /** The address a window on the server's own PC frames; for a page of an SSH PC, a port the server forwards to it. */
   display(panelId: string, options?: BrowserPanelOptions): Promise<BrowserPanelDisplay>;
   /** Null once no tab holds the panel: it is gone, and so is the port the server forwarded for it. */
   close(panelId: string, options?: CloseBrowserPanelOptions): Promise<BrowserPanel | null>;
   /**
-   * Starts the control of a panel's page for the agent in `paneId`, a pane of a tab that holds the panel. No one is
-   * asked: the person sees the page and what is done to it in the panel, and takes it over by using it.
+   * Starts the control of a panel's page for the agent in `paneId`, a pane of this PC. No one is asked: the person sees
+   * the page and what is done to it in the panel, and takes it over by using it.
    */
-  control(panelId: string, paneId: string, options?: BrowserPanelOptions): Promise<{ control: BrowserControl; driver: BrowserDriver }>;
+  control(panelId: string, paneId: string, options?: ControlOptions): Promise<{ control: BrowserControl; driver: BrowserDriver }>;
   /** The driver of a control started earlier, from its key. */
   driver(panelId: string, key: string): BrowserDriver;
   /** Who holds the panel's page and what was last done, without the image. */
@@ -75,7 +101,8 @@ export interface BrowserApi {
 }
 
 const SIGNAL_KEYS = ["signal"] as const;
-const OPEN_KEYS = ["profile", "signal"] as const;
+const OPEN_KEYS = ["profile", "place", "signal"] as const;
+const CONTROL_KEYS = ["fresh", "signal"] as const;
 const CLOSE_KEYS = ["tabId", "signal"] as const;
 const READ_KEYS = ["selector", "signal"] as const;
 const TYPE_KEYS = ["selector", "submit", "signal"] as const;
@@ -93,9 +120,45 @@ function checked<T extends object>(options: T | undefined, keys: readonly string
   return options;
 }
 
+function placeOf(place: unknown): BrowserPlace {
+  if (place === "beside" || place === "split" || place === "tab") return place;
+  if (typeof place === "object" && place !== null && !Array.isArray(place)) {
+    const keys = Object.keys(place);
+    const [key] = keys;
+    const value = (place as Record<string, unknown>)[key ?? ""];
+    if (keys.length === 1 && (key === "paneId" || key === "tabId") && typeof value === "string" && value.trim() !== "") return { [key]: value } as BrowserPlace;
+  }
+  throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "browser.open takes place as beside, split, tab, { paneId } or { tabId }." });
+}
+
 export function createBrowserApi(transport: OvisTransport, machineId = "local"): BrowserApi {
   const pc = assertValidMachineId(machineId);
   const requests = browserRequests((url, init) => requestJson(transport, url, init));
+  const workspaces = createWorkspacesApi(transport, pc);
+  /** The pane the page is to stand beside; `made` for one made for it (`split`, `tab`), which goes again if the page is refused. */
+  const paneFor = async (paneId: string, place: BrowserPlace, signal?: AbortSignal): Promise<{ pane: string; made: boolean }> => {
+    if (place === "beside") return { pane: paneId, made: false };
+    if (place === "split") return { pane: (await workspaces.split(paneId, "right", { signal })).pane.pane_id, made: true };
+    if (typeof place === "object" && "paneId" in place) return { pane: place.paneId, made: false };
+    const { panes } = await readSnapshot(transport, pc, { signal });
+    if (place === "tab") {
+      const own = panes.find((pane) => pane.pane_id === paneId);
+      if (own === undefined) throw new OvisError({ kind: "not_found", code: "pane_not_found", message: "This pane is closed." });
+      return { pane: (await workspaces.createTab(own.workspace_id, { signal })).pane_id, made: true };
+    }
+    const inTab = panes.filter((pane) => pane.tab_id === place.tabId);
+    const front = inTab.find((pane) => pane.focused) ?? inTab[0];
+    if (front === undefined) throw new OvisError({ kind: "not_found", code: "tab_not_found", message: "No tab of this PC has that ID." });
+    return { pane: front.pane_id, made: false };
+  };
+  /** What the server would refuse of the page whatever pane it stands beside, said before a pane is made for it. */
+  const refusal = (url: string, profile: string | undefined): BrowserRefusal | null => {
+    const address = browserPanelUrl(url);
+    if (address === null) return "browser_not_web";
+    const local = isLocalhostPage(address);
+    if (profile !== undefined && profile !== (local ? "viewer" : "agent")) return "browser_profile_not_shared";
+    return !local && pc !== "local" ? "browser_wrong_pc" : null;
+  };
   const driver = (panelId: string, key: string): BrowserDriver => {
     requireText(panelId, "panelId", "browser.driver");
     requireText(key, "key", "browser.driver");
@@ -135,8 +198,22 @@ export function createBrowserApi(transport: OvisTransport, machineId = "local"):
     async open(paneId, url, options) {
       requireText(paneId, "paneId", "browser.open");
       requireText(url, "url", "browser.open");
-      const { profile, signal } = checked(options, OPEN_KEYS, "browser.open") ?? {};
-      return requests.open({ machine_id: pc, pane_id: paneId, url, ...(profile !== undefined ? { profile } : {}) }, signal);
+      const { profile, place, signal } = checked(options, OPEN_KEYS, "browser.open") ?? {};
+      const where = place === undefined ? "beside" : placeOf(place);
+      const refused = refusal(url, profile);
+      if (refused !== null) throw new OvisError({ kind: BROWSER_REFUSALS[refused].status === 403 ? "forbidden" : "usage", code: refused, message: BROWSER_REFUSALS[refused].message });
+      const { pane: beside, made } = await paneFor(paneId, where, signal);
+      let panel: BrowserPanel;
+      try {
+        panel = await requests.open({ machine_id: pc, pane_id: beside, url, placement: "pane", ...(profile !== undefined ? { profile } : {}) }, signal);
+      } catch (error) {
+        // the split or tab made for a page the server refused is no one's: it goes, and the refusal is told
+        if (made) await sendJson(transport, "POST", machinePath(pc, "pane/close"), { pane_id: beside }).catch(() => undefined);
+        throw error;
+      }
+      const owner = panel.owners.find((held) => held.pane_id === beside);
+      if (owner === undefined) throw new OvisError({ kind: "protocol", code: "unexpected_response", message: "browser.open got no tab back for the pane." });
+      return { panel, tabId: owner.tab_id, paneId: owner.pane_id };
     },
     async get(panelId, options) {
       requireText(panelId, "panelId", "browser.get");
@@ -154,7 +231,9 @@ export function createBrowserApi(transport: OvisTransport, machineId = "local"):
     async control(panelId, paneId, options) {
       requireText(panelId, "panelId", "browser.control");
       requireText(paneId, "paneId", "browser.control");
-      const { control, key } = await requests.startControl(panelId, paneId, checked(options, SIGNAL_KEYS, "browser.control")?.signal);
+      const { fresh, signal } = checked(options, CONTROL_KEYS, "browser.control") ?? {};
+      if (fresh !== undefined && typeof fresh !== "boolean") throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "browser.control takes fresh as true or false." });
+      const { control, key } = await requests.startControl(panelId, paneId, signal, fresh === true);
       return { control, driver: driver(panelId, key) };
     },
     driver,

@@ -24,7 +24,6 @@ export const FILES_KO: Record<string, string> = {
   "Show as a popup": "팝업으로 표시",
   "Close files": "파일 닫기",
   "Showing the first {shown} of {total}.": "전체 {total} 중 처음 {shown}만 보입니다.",
-  "Open in a new tab": "새 탭에서 열기",
   "Open raw file": "원본 파일 열기",
   "Copy file": "파일 복사",
   "File copied": "파일 복사됨",

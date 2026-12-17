@@ -1003,7 +1003,7 @@ export const OVIS_SDK_SURFACE: readonly OvisSurfaceEntry[] = [
     category: "browser",
     access: "read",
     readOnly: true,
-    description: "List the browser panels the host keeps: pages a PC serves on its localhost, each held by tabs.",
+    description: "List the browser panels the host keeps: web pages, each held by tabs, a PC's localhost pages and sites alike.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1016,13 +1016,20 @@ export const OVIS_SDK_SURFACE: readonly OvisSurfaceEntry[] = [
     name: "browser.open",
     category: "browser",
     access: "write",
-    description: "Open a page the pane's own PC serves on its localhost (http://localhost:<port>/...) as a browser panel of that pane's tab.",
+    description: "Open any web page (http or https) as a browser panel standing beside a pane: beside paneId (place beside, the default), beside a new pane split off it (split), in a new tab of its workspace (tab), or beside { paneId } or the focused pane of { tabId }. Returns the panel, its tabId and paneId.",
     inputSchema: {
       type: "object",
       properties: {
         ...MACHINE_ID_PROP,
         paneId: { type: "string", minLength: 1 },
         url: { type: "string", minLength: 1 },
+        place: {
+          anyOf: [
+            { type: "string", enum: ["beside", "split", "tab"] },
+            { type: "object", properties: { paneId: { type: "string", minLength: 1 } }, required: ["paneId"], additionalProperties: false },
+            { type: "object", properties: { tabId: { type: "string", minLength: 1 } }, required: ["tabId"], additionalProperties: false },
+          ],
+        },
       },
       required: ["paneId", "url"],
       additionalProperties: false,
@@ -1047,12 +1054,13 @@ export const OVIS_SDK_SURFACE: readonly OvisSurfaceEntry[] = [
     name: "browser.control",
     category: "browser",
     access: "write",
-    description: "Start driving a browser panel's page as the agent in paneId (a pane of a tab that holds the panel), from this PC. Returns the control and its key.",
+    description: "Start driving a browser panel's page as the agent in paneId (a pane of this PC), from this PC, in the agent browser's own profile (sign-ins kept) or, with fresh, an empty one gone with the control. Returns the control and its key.",
     inputSchema: {
       type: "object",
       properties: {
         panelId: { type: "string", minLength: 1, description: "Browser panel id from browser.list or browser.open." },
         paneId: { type: "string", minLength: 1 },
+        fresh: { type: "boolean" },
       },
       required: ["panelId", "paneId"],
       additionalProperties: false,
@@ -1077,7 +1085,7 @@ export const OVIS_SDK_SURFACE: readonly OvisSurfaceEntry[] = [
     name: "browser.navigate",
     category: "browser",
     access: "write",
-    description: "Open another page of this PC's own (http://localhost:<port>/... or 127.0.0.1) in the controlled page; any other address is refused (browser_wrong_pc).",
+    description: "Open another web page (any http or https address) in the controlled page; any other scheme is refused (browser_not_web).",
     inputSchema: {
       type: "object",
       properties: {

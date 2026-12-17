@@ -1,4 +1,4 @@
-import type { BrowserApi } from "./browser.ts";
+import type { BrowserApi, BrowserPlace } from "./browser.ts";
 import type { Json, JsonObject } from "../fap-link/link.ts";
 import type { PaneDirection, SplitPaneDirection } from "../protocol/pane-layout.ts";
 import type { ReadFormat, ReadSource } from "../protocol/runtime-api.ts";
@@ -923,11 +923,11 @@ export async function invokeSurface(
     case "browser.list":
       return target.browser.list({ signal });
     case "browser.open":
-      return target.browser.open(readString(args, "paneId", toolName, true), readString(args, "url", toolName, true), { signal });
+      return target.browser.open(readString(args, "paneId", toolName, true), readString(args, "url", toolName, true), { place: ownValue(args, "place") as BrowserPlace | undefined, signal });
     case "browser.close":
       return { panel: await target.browser.close(readString(args, "panelId", toolName, true), { tabId: readString(args, "tabId", toolName), signal }) };
     case "browser.control": {
-      const { control, driver } = await target.browser.control(readString(args, "panelId", toolName, true), readString(args, "paneId", toolName, true), { signal });
+      const { control, driver } = await target.browser.control(readString(args, "panelId", toolName, true), readString(args, "paneId", toolName, true), { fresh: readBoolean(args, "fresh", toolName), signal });
       return { control, controlKey: driver.key };
     }
     case "browser.state":

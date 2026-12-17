@@ -176,7 +176,7 @@ export class OvisChannel {
   setMachineEvents(enabled: boolean, notify = false): boolean {
     if (!this.machineEventsAvailable) return false;
     return this.send({
-      type: "machine-events", enabled, compact_agents: true, actions: MACHINE_ACTIONS,
+      type: "machine-events", enabled, compact_agents: true, actions: MACHINE_ACTIONS, browser_panels: true,
       ...(notify && this.machineEventsNotify ? { notify: true } : {}),
     });
   }

@@ -46,7 +46,9 @@ function server(kept: BrowserPanel[] = []) {
       return panel.owners.length === 0 ? null : structuredClone(panel);
     }),
   });
-  return { store, calls, kept, refuses, busy: () => pending.size > 0, idle: async () => { while (pending.size > 0) await Promise.allSettled([...pending]); } };
+  /** something other than this window (an agent) changed what the server keeps, and the server says so (lib/useMachineRoster.ts) */
+  const change = (): void => store.changedOnServer();
+  return { store, calls, kept, refuses, change, busy: () => pending.size > 0, idle: async () => { while (pending.size > 0) await Promise.allSettled([...pending]); } };
 }
 
 const unchanging = (): (() => void) => () => {};
@@ -126,6 +128,50 @@ it("has the server keep a page opened from a pane as the panel of that pane's ta
   expect(backend.calls).toEqual(["list", "open local t1:p1 http://localhost:5173/app"]);
   expect(mounted.panel).toMatchObject({ servedBy: "local", address: "http://localhost:5173/app", held: { panelId: "panel-1", tabId: "t1" }, remote: null });
   expect(mounted.shown).toBe("http://127.0.0.1:5173/app");
+});
+
+it("shows a site an agent opened for the tab in front once the server says its list changed, with no reload", async () => {
+  const backend = server();
+  const mounted = await mount(backend);
+  expect(backend.calls).toEqual(["list"]);
+  backend.kept.push(own("bp_agent", "t1", "https://example.com/"));
+  await act(async () => { backend.change(); });
+  await mounted.settle();
+  expect(backend.calls).toEqual(["list", "list"]);
+  expect(mounted.opened).toEqual(["site:https://example.com/"]);
+  expect(mounted.panel).toMatchObject({ servedBy: "local", address: "https://example.com/", held: { panelId: "bp_agent", tabId: "t1" }, remote: null });
+});
+
+it("has the server keep a site shown again in the window's own place at once, with no frame to load first", async () => {
+  const backend = server();
+  const mounted = await mount(backend, { page: "site:https://example.com/", drawn: false });
+  expect(backend.calls).toEqual(["list", "open local t1:p1 https://example.com/"]);
+  expect(mounted.panel?.held).toMatchObject({ panelId: "panel-1", tabId: "t1" });
+});
+
+it("places each page its tab holds where the layout puts pages, while the window's own place shows another page", async () => {
+  const backend = server([{ ...own("bp_agent", "t1", "https://example.com/"), owners: [{ tab_id: "t1", pane_id: "t1:p1", placement: "pane" }] }]);
+  const placed: string[] = [];
+  await mount(backend, { page: "http://127.0.0.1:5173/app", place: (panel) => { placed.push(panel.id); return true; } });
+  expect(placed).toContain("bp_agent");
+});
+
+it("waits for the pane an agent placed a page beside, rather than showing it in the window's own place, and places it once the roster shows that pane", async () => {
+  const backend = server([{ ...own("bp_split", "t1", "https://example.com/"), owners: [{ tab_id: "t1", pane_id: "t1:p9", placement: "pane" }] }]);
+  const placed: string[] = [];
+  let roster = ["t1:p1"];
+  const mounted = await mount(backend, { machines: pcs(roster), place: (panel) => {
+    const pane = panel.owners[0]!.pane_id;
+    if (!roster.includes(pane)) return false;
+    placed.push(pane);
+    return true;
+  } });
+  expect(mounted.opened).toEqual([]);
+  expect(placed).toEqual([]);
+  roster = ["t1:p1", "t1:p9"];
+  await mounted.set({ machines: pcs(roster) });
+  expect(placed).toContain("t1:p9");
+  expect(mounted.opened).toEqual([]);
 });
 
 it("draws a page of this PC first and tells the server once it has loaded; another PC's page is asked for at once", async () => {

@@ -22,11 +22,11 @@ import { NO_ROUTE, type RouteAnswer, type RouteRequest } from "./route-request.t
 
 const NO_STORE = { "cache-control": "no-store" };
 const fail = (code: string, message: string, status: number): Response => jsonResponse({ error: { code, message } }, status, NO_STORE);
-const OPEN_FIELDS = new Set(["machine_id", "pane_id", "url", "profile"]);
+const OPEN_FIELDS = new Set(["machine_id", "pane_id", "url", "profile", "placement"]);
 
 /**
  * `<id>/control[/act|/input|/hand-back]`: an agent's control of the panel's page. Starting and acting need no one's
- * approval: the agent's pane must be in a tab that holds the panel, and each action carries the key the start returned.
+ * approval: the agent names its pane on this PC, and each action carries the key the start returned.
  */
 async function control(route: RouteRequest, controls: BrowserControls, id: string, rest: readonly string[]): Promise<Response> {
   const { request, url, ctx, loopback, forwarded, permissions } = route;
@@ -58,10 +58,11 @@ async function control(route: RouteRequest, controls: BrowserControls, id: strin
     if (method === "POST") {
       agentHere();
       const given = await body();
-      if (given === null || Object.keys(given).some((field) => field !== "pane_id") || typeof given["pane_id"] !== "string" || given["pane_id"] === "") {
-        return fail("invalid_body", "Expected { pane_id }", 400);
+      if (given === null || Object.keys(given).some((field) => field !== "pane_id" && field !== "fresh") || typeof given["pane_id"] !== "string" || given["pane_id"] === ""
+        || (given["fresh"] !== undefined && typeof given["fresh"] !== "boolean")) {
+        return fail("invalid_body", "Expected { pane_id } and, optionally, fresh", 400);
       }
-      return jsonResponse(await controls.start(id, given["pane_id"]) satisfies ControlStarted, 200, NO_STORE);
+      return jsonResponse(await controls.start(id, given["pane_id"], given["fresh"] === true) satisfies ControlStarted, 200, NO_STORE);
     }
     if (method !== "DELETE") return fail("method_not_allowed", "Use GET, POST or DELETE", 405);
     agentHere();
@@ -98,10 +99,12 @@ async function answer(route: RouteRequest, panels: BrowserPanels, controls: Brow
     const body: unknown = await request.json().catch(() => null);
     if (!isJsonObject(body) || Object.keys(body).some((key) => !OPEN_FIELDS.has(key)) || typeof body["pane_id"] !== "string" || body["pane_id"] === ""
       || typeof body["url"] !== "string" || (body["machine_id"] !== undefined && (typeof body["machine_id"] !== "string" || body["machine_id"] === ""))
-      || (body["profile"] !== undefined && typeof body["profile"] !== "string")) {
-      return fail("invalid_body", "Expected { pane_id, url } and, optionally, machine_id and profile", 400);
+      || (body["profile"] !== undefined && typeof body["profile"] !== "string") || (body["placement"] !== undefined && body["placement"] !== "pane")) {
+      return fail("invalid_body", "Expected { pane_id, url } and, optionally, machine_id, profile and placement", 400);
     }
-    const panel = await panels.open({ machineId: body["machine_id"] ?? LOCAL_MACHINE, paneId: body["pane_id"], url: body["url"], profile: body["profile"] });
+    const panel = await panels.open({
+      machineId: body["machine_id"] ?? LOCAL_MACHINE, paneId: body["pane_id"], url: body["url"], profile: body["profile"], placement: body["placement"],
+    });
     return jsonResponse({ panel } satisfies BrowserPanelOpened, 200, NO_STORE);
   }
   const id = rest[0]!;

@@ -290,7 +290,10 @@ export {
   type BrowserApi,
   type BrowserDriver,
   type BrowserPanelOptions,
+  type BrowserPanelPlaced,
+  type BrowserPlace,
   type CloseBrowserPanelOptions,
+  type ControlOptions,
   type OpenBrowserPanelOptions,
 } from "./browser.ts";
 

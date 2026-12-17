@@ -74,9 +74,10 @@ const post = (body: unknown): RequestInit => ({ method: "POST", headers: { "cont
 
 it("keeps a page of this PC as the panel of the pane's tab, for the SDK and the app alike, until the tab lets go", () =>
   served(async ({ sdk, app }) => {
-    const panel = await sdk.browser.open("t1", PAGE);
-    expect(panel).toMatchObject({ machine_id: "local", url: PAGE, runs_in: "viewer", profile: "viewer", owners: [{ tab_id: "original", pane_id: "t1" }] });
-    expect(await sdk.browser.open("t1", PAGE, { profile: "viewer" })).toEqual(panel);
+    const { panel, tabId, paneId } = await sdk.browser.open("t1", PAGE);
+    expect(panel).toMatchObject({ machine_id: "local", url: PAGE, runs_in: "viewer", profile: "viewer", owners: [{ tab_id: "original", pane_id: "t1", placement: "pane" }] });
+    expect([tabId, paneId]).toEqual(["original", "t1"]);
+    expect((await sdk.browser.open("t1", PAGE, { profile: "viewer" })).panel).toEqual(panel);
     expect(await app.browser.list()).toEqual([panel]);
     expect(await app.browser.list("local")).toEqual([panel]);
     expect(await app.browser.list("desk")).toEqual([]);
@@ -91,12 +92,12 @@ it("keeps a page of this PC as the panel of the pane's tab, for the SDK and the 
     await expect(sdk.browser.close(panel.id)).rejects.toMatchObject({ kind: "not_found", code: "browser_panel_closed" });
   }));
 
-it("refuses another PC's address, a closed pane, a profile that is not shared and a request it cannot read, and keeps nothing of them", () =>
+it("refuses an address that is no web page, a closed pane, a profile that is not shared and a request it cannot read, and keeps nothing of them", () =>
   served(async ({ sdk, ask }) => {
     const id = "bp_0123456789abcdef01234567";
     expect(await Promise.all([
-      ask(BROWSER_PANELS_PATH, post({ pane_id: "t1", url: "http://192.168.1.20:3000/" })),
-      ask(BROWSER_PANELS_PATH, post({ pane_id: "t1", url: "https://example.com/" })),
+      ask(BROWSER_PANELS_PATH, post({ pane_id: "t1", url: "file:///etc/passwd" })),
+      ask(BROWSER_PANELS_PATH, post({ pane_id: "t1", url: "javascript:alert(1)" })),
       ask(BROWSER_PANELS_PATH, post({ pane_id: "t9", url: PAGE })),
       ask(BROWSER_PANELS_PATH, post({ pane_id: "t1", url: PAGE, profile: "default" })),
       ask(BROWSER_PANELS_PATH, post({ machine_id: "gone", pane_id: "t1", url: PAGE })),
@@ -111,7 +112,7 @@ it("refuses another PC's address, a closed pane, a profile that is not shared an
       ask(`${BROWSER_PANELS_PATH}/short`),
       ask(`${BROWSER_PANELS_PATH}/${id}/display/more`),
     ])).toEqual([
-      { status: 400, code: "browser_wrong_pc" }, { status: 400, code: "browser_wrong_pc" }, { status: 404, code: "pane_not_found" },
+      { status: 400, code: "browser_not_web" }, { status: 400, code: "browser_not_web" }, { status: 404, code: "pane_not_found" },
       { status: 403, code: "browser_profile_not_shared" }, { status: 404, code: "machine_not_found" },
       { status: 400, code: "invalid_body" }, { status: 400, code: "invalid_body" }, { status: 400, code: "invalid_body" },
       { status: 405, code: "method_not_allowed" }, { status: 405, code: "method_not_allowed" }, { status: 405, code: "method_not_allowed" },
@@ -119,17 +120,36 @@ it("refuses another PC's address, a closed pane, a profile that is not shared an
       { status: 404, code: "not_found" }, { status: 404, code: "not_found" },
     ]);
     expect(await sdk.browser.list()).toEqual([]);
-    await expect(sdk.browser.open("t1", "http://192.168.1.20:3000/")).rejects.toMatchObject({ kind: "usage", code: "browser_wrong_pc" });
+    await expect(sdk.browser.open("t1", "file:///etc/passwd")).rejects.toMatchObject({ kind: "usage", code: "browser_not_web" });
   }));
 
 it("keeps the panel of a tab made a moment ago through the roster reads that catch up with that tab", () =>
   served(async ({ sdk, rosterShows }) => {
     const made = await sdk.workspaces.createTab("w", { label: "build" });
-    const panel = await sdk.browser.open(made.pane_id, "http://localhost:3000/");
+    const { panel } = await sdk.browser.open(made.pane_id, "http://localhost:3000/");
     expect(panel.owners).toMatchObject([{ pane_id: made.pane_id }]);
     await rosterShows("t1");
     await rosterShows(made.pane_id);
     expect(await sdk.browser.list()).toEqual([panel]);
+  }));
+
+it("opens a site beside the agent's pane, in a split and in a new tab, each in that pane's own panel", () =>
+  served(async ({ sdk }) => {
+    const site = "https://example.com/";
+    const beside = await sdk.browser.open("t1", site);
+    expect(beside).toMatchObject({ tabId: "original", paneId: "t1", panel: { url: site, runs_in: "pc", profile: "agent" } });
+    const split = await sdk.browser.open("t1", "https://example.com/split", { place: "split" });
+    expect(split.tabId).toBe("original");
+    expect(split.paneId).not.toBe("t1");
+    const tab = await sdk.browser.open("t1", "https://example.com/tab", { place: "tab" });
+    expect(tab.tabId).not.toBe("original");
+    const there = await sdk.browser.open("t1", "https://example.com/there", { place: { tabId: tab.tabId } });
+    expect([there.tabId, there.paneId]).toEqual([tab.tabId, tab.paneId]);
+    const onPane = await sdk.browser.open("t1", "https://example.com/pane", { place: { paneId: split.paneId } });
+    expect([onPane.tabId, onPane.paneId]).toEqual(["original", split.paneId]);
+    for (const opened of [beside, split, tab, there, onPane]) expect(opened.panel.owners).toEqual([expect.objectContaining({ tab_id: opened.tabId, pane_id: opened.paneId, placement: "pane" })]);
+    await expect(sdk.browser.open("t1", site, { place: "elsewhere" as never })).rejects.toMatchObject({ kind: "usage", code: "invalid_arguments" });
+    await expect(sdk.browser.open("t1", site, { place: { tabId: "no-such-tab" } })).rejects.toMatchObject({ code: "tab_not_found" });
   }));
 
 /** Who asks where an SSH PC's page is framed. What a case leaves out is the owner's own app, in a window on this PC. */
@@ -215,7 +235,7 @@ it("drives a panel's page for the agent of its tab with the key alone, gives it 
       return { status: response.status, body: await response.json() as Record<string, unknown> };
     };
     const code = (answer: { status: number; body: Record<string, unknown> }): string => `${answer.status} ${(answer.body["error"] as { code?: string } | undefined)?.code ?? "ok"}`;
-    const panel = await sdk.browser.open("t1", PAGE);
+    const { panel } = await sdk.browser.open("t1", PAGE);
     const at = `${BROWSER_PANELS_PATH}/${panel.id}/control`;
 
     expect(code(await call(at, { method: "POST", body: { pane_id: "t1" }, as: `Device ${watcher.token}` }))).toBe("403 read_only");
@@ -257,7 +277,7 @@ it("drives a panel's page for the agent of its tab with the key alone, gives it 
 
 it("has an agent's control routes on the server as it is made, refusing what names no control or no pane", () =>
   served(async ({ sdk, ask }) => {
-    const panel = await sdk.browser.open("t1", PAGE);
+    const { panel } = await sdk.browser.open("t1", PAGE);
     const at = `${BROWSER_PANELS_PATH}/${panel.id}/control`;
     expect(await sdk.browser.controlState(panel.id)).toMatchObject({ control: null, frame: null });
     expect(await Promise.all([
@@ -303,7 +323,7 @@ it("keeps an agent's control to this PC and its loopback, the page's frames to d
       return { status: response.status, body: await response.json() as Record<string, unknown> };
     };
     const code = (answer: { status: number; body: Record<string, unknown> }): string => `${answer.status} ${(answer.body["error"] as { code?: string } | undefined)?.code ?? "ok"}`;
-    const panel = await sdk.browser.open("t1", PAGE);
+    const { panel } = await sdk.browser.open("t1", PAGE);
     const at = `${BROWSER_PANELS_PATH}/${panel.id}/control`;
     const start = { method: "POST", body: { pane_id: "t1" } };
 
@@ -316,12 +336,14 @@ it("keeps an agent's control to this PC and its loopback, the page's frames to d
     expect(code(await call(`${at}/act`, relay, { method: "POST", body: { action: { kind: "read" } }, key }))).toBe("403 browser_control_elsewhere");
     expect(code(await call(at, relay, { method: "DELETE", key }))).toBe("403 browser_control_elsewhere");
 
-    // H1: the page stays on this PC's loopback
-    for (const url of ["http://192.168.1.20:3000/", "http://169.254.169.254/latest/meta-data/", "http://100.64.0.9:8080/", "https://example.com/"]) {
-      expect(code(await call(`${at}/act`, {}, { method: "POST", body: { action: { kind: "navigate", url } }, key }))).toBe("400 browser_wrong_pc");
+    // the page goes to any web page, and to nothing that is not one
+    for (const url of ["file:///etc/passwd", "javascript:alert(1)", "chrome://settings/"]) {
+      expect(code(await call(`${at}/act`, {}, { method: "POST", body: { action: { kind: "navigate", url } }, key }))).toBe("400 browser_not_web");
     }
-    expect(code(await call(`${at}/act`, {}, { method: "POST", body: { action: { kind: "navigate", url: "http://localhost:5173/next" } }, key }))).toBe("200 ok");
-    expect(navigated).toEqual([PAGE, "http://localhost:5173/next"]);
+    for (const url of ["https://example.com/", "http://localhost:5173/next"]) {
+      expect(code(await call(`${at}/act`, {}, { method: "POST", body: { action: { kind: "navigate", url } }, key }))).toBe("200 ok");
+    }
+    expect(navigated).toEqual([PAGE, "https://example.com/", "http://localhost:5173/next"]);
 
     // M1: frames to a device that drives, through the relay too; never to one that only watches
     frame!({ data: `data:image/jpeg;base64,${"A".repeat(120_000)}`, width: 1280, height: 800 });

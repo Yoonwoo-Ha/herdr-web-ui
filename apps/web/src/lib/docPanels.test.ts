@@ -137,8 +137,13 @@ describe("a page among a pane's documents", () => {
     expect(parsed.state === "ok" && parsed.panel.tabs[0]!.doc).toEqual({ kind: "web", url: PAGE });
   });
 
+  it("is a site's page as well as a PC's own, by the address it is kept at", () => {
+    const parsed = parseDocPanel(JSON.stringify({ v: 2, tabs: [{ id: "a", kind: "web", url: "https://example.com/", panel_id: "bp_site" }] }));
+    expect(parsed.state === "ok" && parsed.panel.tabs[0]!.doc).toEqual({ kind: "web", url: "https://example.com/", panelId: "bp_site" });
+  });
+
   it.each([
-    ["another computer's address", "https://example.com/"],
+    ["no web address", "file:///etc/passwd"],
     ["an address with a sign-in in it", "http://me:secret@localhost:5173/"],
     ["no address", 5173],
   ])("is no document where a record names %s", (_what, url) => {

@@ -12,7 +12,7 @@ import { pane, roster } from "./ssh-pc.test-helpers.ts";
 /** A page that records, in one list for every page, each input it was sent; `hold` keeps its next call of a kind pending. */
 function pages() {
   const sent: string[] = [];
-  const opened: (ControlledPage & { closed: boolean; frame(frame: ControlFrame): void; crash(): void })[] = [];
+  const opened: (ControlledPage & { closed: boolean; fresh: boolean; frame(frame: ControlFrame): void; crash(): void })[] = [];
   const held = new Map<string, { gate: PromiseWithResolvers<void>; began: PromiseWithResolvers<void> }>();
   const step = async (kind: string, record: string): Promise<void> => {
     const hold = held.get(kind);
@@ -21,11 +21,11 @@ function pages() {
     hold?.began.resolve();
     await hold?.gate.promise;
   };
-  const open: OpenPage = async ({ onFrame, onExit }) => {
+  const open: OpenPage = async ({ onFrame, onExit }, options) => {
     const n = opened.length + 1;
     let url = "";
     const page = {
-      targetId: `target-${n}`, closed: false,
+      targetId: `target-${n}`, closed: false, fresh: options?.fresh === true,
       url: () => url, title: () => "Test page",
       navigate: async (to: string, signal?: AbortSignal) => {
         const stopped = new Promise<never>((_, reject) => signal?.addEventListener("abort", () => reject(new Error("wait stopped")), { once: true }));
@@ -117,10 +117,25 @@ describe("starting a control", () => {
     expect(kept).toContain(createHash("sha256").update(key).digest("hex"));
   }));
 
-  it("is refused for a pane whose tab does not hold the panel, a closed pane, a closed panel and a PC it cannot drive", () => withTempDir("ovis-control-", async (dir) => {
+  it("is the agent's in any pane of this PC, whichever tabs hold the panel", () => withTempDir("ovis-control-", async (dir) => {
+    const fake = pages();
+    const { controls, panelId } = await setup(dir, fake.open);
+    const { control } = await controls.start(panelId, "w1:p3");
+    expect(control.agent).toEqual({ tab_id: "w1:t3", pane_id: "w1:p3", terminal_id: "term-c" });
+    expect(fake.opened).toHaveLength(1);
+  }));
+
+  it("runs on the agent profile, or on an empty one of its own when asked for a fresh one", () => withTempDir("ovis-control-", async (dir) => {
+    const fake = pages();
+    const { controls, panelId } = await setup(dir, fake.open);
+    expect((await controls.start(panelId, "w1:p1")).control.profile).toBe("agent");
+    expect((await controls.start(panelId, "w1:p1", true)).control.profile).toBe("fresh");
+    expect(fake.opened.map((page) => page.fresh)).toEqual([false, true]);
+  }));
+
+  it("is refused for a closed pane, a closed panel and a PC it cannot drive", () => withTempDir("ovis-control-", async (dir) => {
     const fake = pages();
     const { controls, panels, panelId } = await setup(dir, fake.open);
-    await refused(controls.start(panelId, "w1:p3"), "browser_control_not_yours");
     await refused(controls.start(panelId, "w9:p9"), "pane_not_found");
     await refused(controls.start("bp_missing00", "w1:p1"), "browser_panel_closed");
     const failing = new BrowserControls({ panels, machines: () => [pc(TWO_TABS)], openPage: async () => { throw new Error("no Chrome here"); } });
@@ -258,7 +273,7 @@ describe("the person takes over", () => {
 });
 
 describe("the control ends", () => {
-  it("with the agent's pane, with its tab's hold on the panel, and with the server", () => withTempDir("ovis-control-", async (dir) => {
+  it("with the agent's pane, with the panel, and with the server; not with a tab's hold while the panel stays", () => withTempDir("ovis-control-", async (dir) => {
     const fake = pages();
     const { controls, panels, panelId, roster } = await setup(dir, fake.open);
     const first = await controls.start(panelId, "w1:p1");
@@ -268,7 +283,12 @@ describe("the control ends", () => {
     await refused(controls.act(panelId, first.key, { kind: "read" }), "browser_control_ended");
 
     const second = await controls.start(panelId, "w1:p2");
+    await panels.open({ machineId: "local", paneId: "w1:p3", url: "http://localhost:5173/" });
     await panels.close(panelId, "w1:t2");
+    controls.observe();
+    expect(fake.opened[1]!.closed).toBe(false);
+    expect(await controls.act(panelId, second.key, { kind: "read" })).toMatchObject({ kind: "read" });
+    await panels.close(panelId);
     controls.observe();
     expect(fake.opened[1]!.closed).toBe(true);
     await refused(controls.act(panelId, second.key, { kind: "read" }), "browser_control_ended");
@@ -366,14 +386,14 @@ describe("review round 1", () => {
     expect(fake.sent.at(-1)).toBe("1 press Tab");
   }));
 
-  it("a start that waited for the roster is refused once its tab let go of the panel meanwhile", () => withTempDir("ovis-control-", async (dir) => {
+  it("a start that waited for the roster is refused once the panel closed meanwhile", () => withTempDir("ovis-control-", async (dir) => {
     const fake = pages();
     const rosterRead = Promise.withResolvers<SessionSnapshot>();
     const { controls, panels, panelId } = await setup(dir, fake.open, () => rosterRead.promise);
     const starting = controls.start(panelId, "w1:p9").then(() => null, (error: unknown) => error);
-    await panels.close(panelId, "w1:t1");
+    await panels.close(panelId);
     rosterRead.resolve(roster([...TWO_TABS, pane("w1:p9", "w1:t1", "term-new")]));
-    expect(await starting).toMatchObject({ code: "browser_control_not_yours" });
+    expect(await starting).toMatchObject({ code: "browser_panel_closed" });
     expect(fake.opened).toHaveLength(0);
   }));
 
@@ -442,13 +462,25 @@ describe("review round 2", () => {
     loading.release();
   }));
 
-  it("opens no address but this PC's own", () => withTempDir("ovis-control-", async (dir) => {
+  it("opens any web page, and nothing that is not one", () => withTempDir("ovis-control-", async (dir) => {
     const fake = pages();
     const { controls, panelId } = await setup(dir, fake.open);
     const { key } = await controls.start(panelId, "w1:p1");
-    for (const url of ["http://192.168.1.20:3000/", "http://169.254.169.254/latest/meta-data/", "http://100.64.0.9:8080/", "https://example.com/", "file:///etc/passwd", "http://user:pw@localhost:1/"]) {
-      await refused(controls.act(panelId, key, { kind: "navigate", url }), "browser_wrong_pc");
+    for (const url of ["file:///etc/passwd", "chrome://settings/", "javascript:alert(1)", "data:text/html,x", "http://user:pw@example.com/"]) {
+      await refused(controls.act(panelId, key, { kind: "navigate", url }), "browser_not_web");
     }
-    expect(await controls.act(panelId, key, { kind: "navigate", url: "http://127.0.0.1:4000/x" })).toMatchObject({ kind: "done", url: "http://127.0.0.1:4000/x" });
+    for (const url of ["https://example.com/", "http://192.168.1.20:3000/", "http://127.0.0.1:4000/x"]) {
+      expect(await controls.act(panelId, key, { kind: "navigate", url })).toMatchObject({ kind: "done", url });
+    }
+  }));
+
+  it("drives a panel of a site", () => withTempDir("ovis-control-", async (dir) => {
+    const fake = pages();
+    const { controls, panels } = await setup(dir, fake.open);
+    const site = await panels.open({ machineId: "local", paneId: "w1:p3", url: "https://example.com/" });
+    const { control, key } = await controls.start(site.id, "w1:p3");
+    expect(control).toMatchObject({ url: "https://example.com/", runs_in: "pc" });
+    await controls.act(site.id, key, { kind: "click", selector: "a" });
+    expect(fake.sent).toEqual(["1 click 40,60"]);
   }));
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { browserPanelPort, browserPanelUrl, forwardedPanelUrl, ownersLeft, type BrowserPanelOwner } from "./browser-panel.ts";
+import { browserPanelPort, browserPanelUrl, forwardedPanelUrl, isLocalhostPage, ownersLeft, type BrowserPanelOwner } from "./browser-panel.ts";
 
 describe("browserPanelUrl", () => {
   it.each([
@@ -10,24 +10,41 @@ describe("browserPanelUrl", () => {
     ["http://0.0.0.0:3000/", "http://0.0.0.0:3000/"],
     ["http://[::1]:3000/", "http://[::1]:3000/"],
     ["http://localhost/", "http://localhost/"],
-  ])("takes the PC's own loopback address %p", (given, kept) => {
+  ])("takes the PC's own loopback address %p, as a localhost page", (given, kept) => {
     expect(browserPanelUrl(given)).toBe(kept);
+    expect(isLocalhostPage(kept)).toBe(true);
   });
 
   it.each([
-    "http://192.168.1.20:3000/",
-    "http://desk.example.ts.net:3000/",
-    "https://example.com/",
-    "http://localhost.example.com:3000/",
-    "http://user:secret@localhost:3000/",
+    ["https://example.com", "https://example.com/"],
+    ["http://192.168.1.20:3000/", "http://192.168.1.20:3000/"],
+    ["http://desk.example.ts.net:3000/a?b=1", "http://desk.example.ts.net:3000/a?b=1"],
+    ["http://localhost.example.com:3000/", "http://localhost.example.com:3000/"],
+  ])("takes any other web address %p, as a site", (given, kept) => {
+    expect(browserPanelUrl(given)).toBe(kept);
+    expect(isLocalhostPage(kept)).toBe(false);
+  });
+
+  it.each([
+    "http://user:secret@example.com/",
     "http://user@localhost:3000/",
     "ftp://localhost:3000/",
+    "file:///etc/passwd",
+    "chrome://settings",
     "javascript:alert(1)",
+    "data:text/html,<p>x</p>",
     "localhost:3000",
     "http://",
-    `http://localhost:3000/${"a".repeat(2048)}`,
-  ])("refuses %p, which is not the pane's own PC", (given) => {
+    `https://example.com/${"a".repeat(2048)}`,
+  ])("refuses %p, which is no web page a panel shows to everyone who sees it", (given) => {
     expect(browserPanelUrl(given)).toBeNull();
+  });
+
+  it("measures an address as it is kept, so one it takes reads back as itself after a restart", () => {
+    expect(browserPanelUrl(`http://localhost:5173/${"é".repeat(400)}`)).toBeNull();
+    const kept = browserPanelUrl(`http://localhost:5173/${"é".repeat(300)}`);
+    expect(kept).not.toBeNull();
+    expect(browserPanelUrl(kept!)).toBe(kept);
   });
 
 });

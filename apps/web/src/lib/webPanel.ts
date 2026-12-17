@@ -1,6 +1,6 @@
 import { createContext } from "react";
 
-import { browserPanelUrl, isLoopbackHost } from "../../../../packages/protocol/browser-panel.ts";
+import { browserPanelUrl, isLocalhostPage, isLoopbackHost } from "../../../../packages/protocol/browser-panel.ts";
 import { LOCAL_MACHINE } from "../../../../packages/protocol/machines.ts";
 
 export const WEB_LINK_TARGETS = ["tab", "panel"] as const;
@@ -57,6 +57,25 @@ export function ownAddress(framed: string): string {
   return url.href;
 }
 
+const SITE_PAGE = "site:";
+
+/**
+ * A site a panel the server keeps shows (packages/protocol/browser-panel.ts), as the web panel keeps it: any web
+ * address but a PC's localhost. No window frames it; the agent's browser draws it (components/BrowserPanelSlot.tsx),
+ * so it never has the form of an address this window frames.
+ */
+export function sitePage(uri: string): string | null {
+  const address = browserPanelUrl(uri);
+  return address === null || isLocalhostPage(address) ? null : `${SITE_PAGE}${address}`;
+}
+
+/** The site a page of the web panel is (`sitePage`), by its address, or null for any other page. */
+export function siteOf(page: string): string | null {
+  if (!page.startsWith(SITE_PAGE)) return null;
+  const address = browserPanelUrl(page.slice(SITE_PAGE.length));
+  return address === null || isLocalhostPage(address) ? null : address;
+}
+
 /** A page's address without its scheme, as its panel and its tab name it: `localhost:5173/app`. */
 export function pageLabel(address: string): string {
   const { host, pathname, search } = new URL(address);
@@ -64,6 +83,12 @@ export function pageLabel(address: string): string {
 }
 
 const PC_PAGE = /^pc:([^:]+):(https?:\/\/.+)$/i;
+
+/** A page another PC serves on its own localhost, as that PC names it; a site is never another PC's (sitePage). */
+function pcAddress(uri: string): string | null {
+  const address = browserPanelUrl(uri);
+  return address !== null && isLocalhostPage(address) ? address : null;
+}
 
 /**
  * A page another PC serves on its own localhost, as the web panel keeps it: that PC and the page's address there.
@@ -77,7 +102,7 @@ export function pcPageOf(page: string): { machineId: string; address: string } |
   if (match === null) return null;
   let machineId: string;
   try { machineId = decodeURIComponent(match[1]!); } catch { return null; }
-  const address = browserPanelUrl(match[2]!);
+  const address = pcAddress(match[2]!);
   return address === null || machineId === "" || machineId === LOCAL_MACHINE ? null : { machineId, address };
 }
 
@@ -85,7 +110,7 @@ export function pcPageOf(page: string): { machineId: string; address: string } |
  * A page the web panel shows, as its PC names it: the form the server keeps a panel's page in (lib/browserPanels.ts),
  * and a pane's own panel the page that stands in it (lib/docPanels.ts).
  */
-export const pageAddress = (page: string): string => pcPageOf(page)?.address ?? ownAddress(page);
+export const pageAddress = (page: string): string => pcPageOf(page)?.address ?? siteOf(page) ?? ownAddress(page);
 
 /**
  * The address a window names a kept page by (`pageAddress`), as the page's own header does: a page of this PC under the
@@ -96,12 +121,12 @@ export const shownAddress = (address: string, machineId: string, app: AppLocatio
 
 /**
  * What the web panel shows for `uri` opened from a pane of `machineId`, or null where it shows nothing: a page of
- * this PC by the address this window frames (panelUrl); a page of another PC, where the server keeps it as a panel
- * (`kept`), by pcPage.
+ * this PC by the address this window frames (panelUrl); where the server keeps it as a panel (`kept`), a site by
+ * sitePage and a page of another PC by pcPage.
  */
 export function webPage(uri: string, machineId: string, app: AppLocation, kept: boolean): string | null {
-  if (machineId === LOCAL_MACHINE) return panelUrl(uri, app);
-  const address = kept ? browserPanelUrl(uri) : null;
+  if (machineId === LOCAL_MACHINE) return panelUrl(uri, app) ?? (kept ? sitePage(uri) : null);
+  const address = kept ? pcAddress(uri) : null;
   return address === null ? null : pcPage(machineId, address);
 }
 

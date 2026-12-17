@@ -94,7 +94,7 @@ export function pcRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAnswer
       ctx.timeout(request, target.timeoutSeconds);
       const { issuedKey, pairings } = eventSubscription(route, pathname === "/api/machines/events");
       const response = await handleMachineRequest(request, machines, {
-        target, preferences, herdrSidebar, seen, pairings, relayBudget: ctx.relayBodyBudget,
+        target, preferences, herdrSidebar, seen, browserPanels: ctx.services.browserPanels ?? undefined, pairings, relayBudget: ctx.relayBodyBudget,
         readOnly: permissions.readOnly, owner: permissions.owner, ownWindow: windowCredential,
         onRevoke: permissions.streamLifetime(devices), accountOpensAll: devices.opensAll(), source: devices, ovisPort: ctx.port,
       });
@@ -167,7 +167,7 @@ async function terminalSocket(route: RouteRequest, machineId: string | null): Pr
   const events = useMachineEvents ? eventSubscription(route, true) : undefined;
   if (events?.issuedKey) headers.append("set-cookie", streamCookie(events.issuedKey, isSecureRequest(request)));
   const machineEvents = machines && events ? {
-    manager: machines, preferences, herdrSidebar, seen, pairings: events.pairings,
+    manager: machines, preferences, herdrSidebar, seen, browserPanels: ctx.services.browserPanels ?? undefined, pairings: events.pairings,
     ...machineVisibility(machines, windowCredential),
   } : undefined;
   const managedReceipts = options.bridgeOnly === true && ctx.peer.kind !== "relay" && bearerMatches(request, token);

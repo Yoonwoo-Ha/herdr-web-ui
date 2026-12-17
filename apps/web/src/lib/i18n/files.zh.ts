@@ -24,7 +24,6 @@ export const FILES_ZH: Record<string, string> = {
   "Show as a popup": "以弹窗显示",
   "Close files": "关闭文件",
   "Showing the first {shown} of {total}.": "显示 {total} 项中的前 {shown} 项。",
-  "Open in a new tab": "在新标签页中打开",
   "Open raw file": "打开原始文件",
   "Copy file": "复制文件",
   "File copied": "文件已复制",

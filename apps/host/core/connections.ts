@@ -186,7 +186,8 @@ export function setMachineEvents(client: Client, enabled: boolean, wire: RosterW
     }
     notice();
   };
-  stop = subscribeMachineEvents(machineEvents, tell);
+  // a client that did not say it reads the browser panels again on `browser-panels` is never sent one: it would not know it
+  stop = subscribeMachineEvents(wire.browserPanels ? machineEvents : { ...machineEvents, browserPanels: undefined }, tell);
   if (notify) { const unsubscribe = stop; stop = () => { unsubscribe(); state.pendingNotice = undefined; clearTimeout(quiet); quiet = undefined; }; }
   if (state.closing) stop();
   else if (overflowed) end();

@@ -1,5 +1,5 @@
 // An agent drives a test page through the SDK on a stack of this run's own (a herdr-core and an Ovis host, the web
-// app in headless Chromium): the page runs in the host's own headless Chrome, the app's panel shows it, the person
+// app in headless Chromium): the page runs in the host's agent browser, the app's panel shows it, the person
 // takes it over in the panel in the middle of the agent's scroll, and the control ends with the agent's pane.
 // It also times the terminal's key echo with the panel shown, while the agent is idle and while it drives the page,
 // the two taking turns round by round.
@@ -54,10 +54,10 @@ const code = async (run: Promise<unknown>): Promise<string> => run.then(() => "o
 process.env["OVIS_CHROME_PATH"] ||= chromePath();
 // the test boxes are containers, where Chrome's sandbox cannot start (headless-page.ts)
 process.env["OVIS_BROWSER_NO_SANDBOX"] ||= "1";
-// on every address of this machine: its LAN address answers with a page of its own, the one the agent must never load
+// on every address of this machine: its LAN address answers with a page of its own, one the agent opens like any site
 const lanAddress = Object.values(networkInterfaces()).flat().find((one) => one !== undefined && one.family === "IPv4" && !one.internal)?.address;
 let lanUrl = "";
-/** every request that reached the LAN address: the agent's browser must send none */
+/** every request that reached the LAN address */
 const lanHits: string[] = [];
 /** `/slow` answers once this is released (a dev server still starting), or after 20 s */
 let slowAsked = Promise.withResolvers<void>();
@@ -90,7 +90,7 @@ const report = await withBrowser(undefined, (browser) => withScene({ browser, tr
   const panes = (await stack.snapshot()).panes;
   const paneA = panes.find((pane) => pane.tab_id === scene.tabA)!.pane_id;
   const paneB = panes.find((pane) => pane.tab_id === scene.tabB)!.pane_id;
-  const panel = await sdk.browser.open(paneA, pageUrl);
+  const { panel } = await sdk.browser.open(paneA, pageUrl);
   const { control, driver } = await sdk.browser.control(panel.id, paneA);
   // the page's own log of what reached it, read through the control: a read is allowed while the person holds the page
   const pageEvents = async (): Promise<{ type: string; trusted: boolean }[]> => {
@@ -121,30 +121,24 @@ const report = await withBrowser(undefined, (browser) => withScene({ browser, tr
     const shot = await driver.screenshot();
     assert.equal(Buffer.from(shot.data, "base64").subarray(1, 4).toString(), "PNG");
   });
-  console.error("[b2] check: the page stays on this PC's loopback: an address, a redirect and a link to the LAN all fail");
-  await check("the page stays on this PC's loopback: an address, a redirect and a link to the LAN all fail", async () => {
+  console.error("[b2] check: the page goes anywhere: an address, a redirect and a link off this PC all load; no other scheme does");
+  await check("the page goes anywhere: an address, a redirect and a link off this PC all load; no other scheme does", async () => {
     assert.ok(lanAddress, "the machine has a LAN address");
     const lan = lanUrl;
-    assert.match(await (await fetch(lan)).text(), /LAN_ONLY_PAGE/, "the LAN address answers this script");
-    assert.equal(await code(driver.navigate(lan)), "browser_wrong_pc");
-    assert.equal(await code(driver.navigate(`${pageUrl}away`)), "browser_action_failed");
-    assert.doesNotMatch((await driver.read()).text, /LAN_ONLY_PAGE/);
+    for (const go of [() => driver.navigate(lan), () => driver.navigate(`${pageUrl}away`), async () => { await driver.navigate(pageUrl); await driver.click("#out"); }]) {
+      await go();
+      assert.match((await driver.read()).text, /LAN_ONLY_PAGE/);
+    }
+    for (const url of ["file:///etc/passwd", "javascript:alert(1)", "chrome://settings/"]) assert.equal(await code(driver.navigate(url)), "browser_not_web");
     await driver.navigate(pageUrl);
-    await driver.click("#out").catch(() => undefined);
-    const after = await driver.read();
-    assert.doesNotMatch(after.text, /LAN_ONLY_PAGE/);
-    await driver.navigate(pageUrl);
-    return `refused ${lan} directly, by redirect and by link`;
+    return `loaded ${lan} directly, by redirect and by link (${lanHits.length} requests there)`;
   });
-  console.error("[b2] check: a pane of a tab that does not hold the panel cannot drive it, and a second agent waits for the first");
-  await check("a pane of a tab that does not hold the panel cannot drive it, and a second agent waits for the first", async () => {
-    assert.equal(await code(sdk.browser.control(panel.id, paneB)), "browser_control_not_yours");
-    await sdk.browser.open(paneB, pageUrl);
+  console.error("[b2] check: an agent in any pane may drive the page, but a second one waits for the first");
+  await check("an agent in any pane may drive the page, but a second one waits for the first", async () => {
     assert.equal(await code(sdk.browser.control(panel.id, paneB)), "browser_control_held");
   });
 
-  // the panel in the app: shown for the tab in front once the window reads the server's panels again
-  await page.reload();
+  // the panel in the app: the window hears of it from the server, with no reload
   await page.locator(".browser-control-page img").waitFor({ timeout: 30_000 });
   const statusText = await page.locator(".browser-control-status").innerText();
   console.error("[b2] check: the app's panel shows the agent's page and what it did");
@@ -308,7 +302,8 @@ const report = await withBrowser(undefined, (browser) => withScene({ browser, tr
       if (found.exitCode !== 0 && found.exitCode !== 1) throw new Error(`pgrep failed (${found.exitCode})`);
       return found.stdout.toString().trim();
     };
-    for (let tries = 0; tries < 50 && children() !== ""; tries++) await Bun.sleep(100);
+    // the browser is asked to close and has up to 5 s to write its profile out (headless-page.ts)
+    for (let tries = 0; tries < 100 && children() !== ""; tries++) await Bun.sleep(100);
     assert.equal(children(), "", "browser processes still under the host");
   });
 

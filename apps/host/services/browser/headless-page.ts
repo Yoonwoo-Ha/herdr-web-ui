@@ -1,18 +1,21 @@
 /**
- * The page an agent's control drives (browser-control.ts): a headless Chrome this server starts for that control alone,
- * with an empty profile in a folder of its own that is deleted when the control ends. The server speaks the Chrome
- * DevTools Protocol to it over the pipe Chrome opens on its file descriptors 3 and 4 (`--remote-debugging-pipe`), so no
- * port is opened that another program on this PC could reach. One Chrome is one control: the browser never sees the PC
- * user's own browser, profile or tabs, nor another control's. The agent drives its one page; a window that page opens
- * stays inside this browser, reaches this PC alone (offThisPc), and ends with it.
+ * The page an agent's control drives (browser-control.ts): a tab of the agent's browser, a headless Chrome this server
+ * runs on this PC (AgentBrowser). The server speaks the Chrome DevTools Protocol to it over the pipe Chrome opens on its
+ * file descriptors 3 and 4 (`--remote-debugging-pipe`), so no port is opened that another program on this PC could
+ * reach. The page may be any web page, and goes wherever its links, redirects and windows take it.
+ *
+ * The browser keeps one profile, the agent profile, in a folder of Ovis's state (AGENT_BROWSER_DIR), never the PC
+ * user's own browser profile: what an agent signs in to there stays signed in for the next control. A control may ask
+ * for a fresh profile instead: its page then opens in a browser context of its own (`Target.createBrowserContext`),
+ * empty, kept in memory and gone with the control. The browser runs while a control has a page in it, and is asked to
+ * close (SIGTERM, so it writes its profile out) once the last one ends. The agent drives its one page; a window that
+ * page opens stays inside this browser, the page is brought back in front of it, and it is closed with the page.
  *
  * Chrome's sandbox stays on. Where it cannot start (a container, a distribution that restricts user namespaces), the
  * control is refused unless the person running Ovis set OVIS_BROWSER_NO_SANDBOX=1.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { CONTROL_VIEWPORT, type ControlFrame } from "../../../../packages/protocol/browser-control.ts";
@@ -37,54 +40,20 @@ export interface ControlledPage {
 export interface PageEvents {
   /** each frame the browser draws of the page */
   readonly onFrame: (frame: ControlFrame) => void;
-  /** the browser ended without being closed */
+  /** the page or its browser ended without being closed */
   readonly onExit: () => void;
 }
 
-/** Only for a script that checks what the browser sends: a proxy that counts what reaches it. */
-export interface PageTestSeam {
-  readonly proxy?: string | undefined;
+export interface PageOptions {
+  /** an empty profile of the page's own, gone with it, instead of the agent profile */
+  readonly fresh?: boolean | undefined;
 }
 
-export type OpenPage = (events: PageEvents, test?: PageTestSeam) => Promise<ControlledPage>;
+export type OpenPage = (events: PageEvents, options?: PageOptions) => Promise<ControlledPage>;
 
+/** The agent profile's folder, in Ovis's state folder. */
+export const AGENT_BROWSER_DIR = "agent-browser";
 const LOAD_WAIT_MS = 30_000;
-/** This PC's own addresses, the ones a panel's page may have (browserPanelUrl): only these go direct. */
-const LOOPBACK_BYPASS = ["localhost", "*.localhost", "127.0.0.0/8", "[::1]", "0.0.0.0", "[::]"];
-
-/**
- * The page reaches this PC and nothing else, whichever page or window of it asks, by an address, a link, a redirect, a
- * frame, an image or a script. Set on the browser as it starts, so no window it opens is ever out of reach of it:
- * - every request is sent to `proxy`, a port that refuses it, except those to this PC's own addresses, listed here
- *   rather than left to Chrome's own default;
- * - WebRTC is held to the proxy by the profile's own preferences (webrtcPreferences): Chrome reads that policy there.
- * Not covered: a request to an outside name has that name looked up on this PC's resolver before it fails at the
- * proxy. A host-resolver map was tried and left out: it stopped [::1] from loading, and its loopback exceptions are
- * name globs that an outside name can match.
- */
-function offThisPc(proxy: string): string[] {
-  return [
-    `--proxy-server=${proxy}`, `--proxy-bypass-list=${LOOPBACK_BYPASS.join(";")}`,
-  ];
-}
-
-/** WebRTC sends no UDP but through the proxy, which refuses it: no STUN or TURN packet leaves this PC. */
-function webrtcPreferences(profile: string): void {
-  mkdirSync(join(profile, "Default"));
-  writeFileSync(join(profile, "Default", "Preferences"), JSON.stringify({
-    webrtc: { ip_handling_policy: "disable_non_proxied_udp", multiple_routes_enabled: false, nonproxied_udp_enabled: false },
-  }));
-}
-
-/**
- * A port of this PC's loopback that Ovis holds for the control and refuses every connection on: the proxy every request
- * off this PC is sent to. Held, so no other program can take its place while the browser lives.
- */
-async function refusingProxy(): Promise<{ url: string; close(): void }> {
-  const server = createServer((socket) => socket.destroy());
-  await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", () => resolve()); });
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, close: () => { server.close(); } };
-}
 /**
  * The least time between two frames of the page. Chrome sends no frame before the last one is acknowledged, so a page
  * that scrolls or animates is shown at about 10 frames a second: at its own rate (up to 60) the frames' decoding, here
@@ -92,6 +61,8 @@ async function refusingProxy(): Promise<{ url: string; close(): void }> {
  */
 const FRAME_GAP_MS = 100;
 const CALL_WAIT_MS = 30_000;
+/** How long a browser asked to close has to write its profile out before it is killed. */
+const CLOSE_WAIT_MS = 5_000;
 
 /** Where Chrome, Chromium, Edge or Brave is on this PC: OVIS_CHROME_PATH when set, else the usual places. */
 export function findChrome(env: NodeJS.ProcessEnv = process.env): string | null {
@@ -120,16 +91,17 @@ const KEYS: Record<string, { code: string; keyCode: number; text?: string }> = {
 };
 
 interface Message { id?: number; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: { message: string }; sessionId?: string }
+type Listener = (params: Record<string, unknown>) => void;
 
-/** The DevTools Protocol over Chrome's pipe: messages are JSON, each ended by a NUL byte. */
+/** The DevTools Protocol over Chrome's pipe: messages are JSON, each ended by a NUL byte; an event is heard by its session. */
 class Pipe {
   private next = 0;
   private buffer = "";
   private readonly waiting = new Map<number, { resolve(result: Record<string, unknown>): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
-  private readonly listeners = new Map<string, Set<(params: Record<string, unknown>) => void>>();
+  private readonly listeners = new Map<string, Set<Listener>>();
   private ended: Error | null = null;
 
-  constructor(private readonly output: Writable, input: Readable, private readonly sessionId: () => string | undefined) {
+  constructor(private readonly output: Writable, input: Readable) {
     input.setEncoding("utf8");
     input.on("data", (chunk: string) => {
       this.buffer += chunk;
@@ -154,14 +126,14 @@ class Pipe {
       else call.resolve(message.result ?? {});
       return;
     }
-    if (message.method === undefined || (message.sessionId !== undefined && message.sessionId !== this.sessionId())) return;
-    for (const listener of this.listeners.get(message.method) ?? []) listener(message.params ?? {});
+    if (message.method === undefined) return;
+    for (const listener of [...this.listeners.get(`${message.sessionId ?? ""}\n${message.method}`) ?? []]) listener(message.params ?? {});
   }
 
-  call(method: string, params: Record<string, unknown> = {}, browser = false): Promise<Record<string, unknown>> {
+  /** A call to the browser, or with `sessionId` to that page. */
+  call(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<Record<string, unknown>> {
     if (this.ended) return Promise.reject(this.ended);
     const id = ++this.next;
-    const sessionId = browser ? undefined : this.sessionId();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.waiting.delete(id);
@@ -172,13 +144,14 @@ class Pipe {
     });
   }
 
-  on(method: string, listener: (params: Record<string, unknown>) => void): () => void {
-    const set = this.listeners.get(method) ?? new Set();
+  /** The browser's events, or with `sessionId` that page's. */
+  on(method: string, listener: Listener, sessionId?: string): () => void {
+    const key = `${sessionId ?? ""}\n${method}`;
+    const set = this.listeners.get(key) ?? new Set();
     set.add(listener);
-    this.listeners.set(method, set);
+    this.listeners.set(key, set);
     return () => set.delete(listener);
   }
-
 
   end(error: Error): void {
     this.ended ??= error;
@@ -191,10 +164,10 @@ class Pipe {
 }
 
 /** The page's own events for one load: resolves at its `load`, rejects when it did not load. */
-function loaded(pipe: Pipe, signal?: AbortSignal): { promise: Promise<void>; stop(): void } {
+function loaded(pipe: Pipe, sessionId: string, signal?: AbortSignal): { promise: Promise<void>; stop(): void } {
   const { promise, resolve, reject } = Promise.withResolvers<void>();
   const timer = setTimeout(() => reject(new Error("the page did not finish loading")), LOAD_WAIT_MS);
-  const off = pipe.on("Page.loadEventFired", () => resolve());
+  const off = pipe.on("Page.loadEventFired", () => resolve(), sessionId);
   const abort = (): void => reject(new Error("the wait for the page was stopped"));
   signal?.addEventListener("abort", abort, { once: true });
   if (signal?.aborted) abort();
@@ -203,19 +176,27 @@ function loaded(pipe: Pipe, signal?: AbortSignal): { promise: Promise<void>; sto
   return { promise, stop };
 }
 
-export const openHeadlessPage: OpenPage = async ({ onFrame, onExit }, test) => {
+/** The agent's browser while it runs: its pipe, and the end of each page in it, heard when the browser ends on its own. */
+interface Running {
+  readonly pipe: Pipe;
+  readonly gone: Promise<void>;
+  readonly exits: Set<() => void>;
+  /** asks it to close, and kills it if it has not within CLOSE_WAIT_MS */
+  close(): void;
+}
+
+async function startBrowser(profile: string): Promise<Running> {
   const chrome = findChrome();
   if (chrome === null) throw new Error("no Chrome, Chromium, Edge or Brave found (set OVIS_CHROME_PATH)");
-  const held = test?.proxy === undefined ? await refusingProxy() : null;
-  const profile = mkdtempSync(join(tmpdir(), "ovis-agent-browser-"));
-  webrtcPreferences(profile);
+  // the profile holds the agent's sign-ins: this user's alone, a folder made by an earlier release or by hand included
+  mkdirSync(profile, { recursive: true, mode: 0o700 });
+  if (process.platform !== "win32") chmodSync(profile, 0o700);
   const args = [
     "--headless=new", "--remote-debugging-pipe", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check",
     "--disable-extensions", "--disable-background-networking", "--disable-sync", "--disable-component-update", "--mute-audio",
-    // the agent's page stays a page in front, whatever windows it opens: none of its input or drawing is held back
+    // every agent's page stays a page in front, whatever windows it opens: none of its input or drawing is held back
     "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "--disable-background-timer-throttling",
     `--window-size=${CONTROL_VIEWPORT.width},${CONTROL_VIEWPORT.height}`,
-    ...offThisPc(test?.proxy ?? held!.url),
     ...(process.env["OVIS_BROWSER_NO_SANDBOX"] === "1" ? ["--no-sandbox"] : []),
     "about:blank",
   ];
@@ -226,85 +207,118 @@ export const openHeadlessPage: OpenPage = async ({ onFrame, onExit }, test) => {
   const [output, input] = [child.stdio[3], child.stdio[4]];
   if (output === null || output === undefined || input === null || input === undefined) {
     await gone;
-    held?.close();
-    rmSync(profile, { recursive: true, force: true });
     throw new Error(`the browser could not be started (${failed?.code ?? "no pipe"})`, { cause: failed });
   }
   let said = "";
   child.stderr?.setEncoding("utf8");
   child.stderr?.on("data", (chunk: string) => { said = (said + chunk).slice(-4_000); });
-  let sessionId: string | undefined;
-  const pipe = new Pipe(output as Writable, input as Readable, () => sessionId);
+  const pipe = new Pipe(output as Writable, input as Readable);
+  const exits = new Set<() => void>();
   let closing = false;
-  /** the browser answered and the page is open: only its end after that is the control's to hear */
-  let running = false;
   void gone.then(() => {
     pipe.end(new Error("the browser ended"));
-    held?.close();
-    rmSync(profile, { recursive: true, force: true });
-    if (!closing && running) onExit();
+    if (!closing) for (const exit of [...exits]) exit();
   });
   const close = (): void => {
     if (closing) return;
     closing = true;
-    child.kill("SIGKILL");
+    child.kill("SIGTERM");
+    const killer = setTimeout(() => child.kill("SIGKILL"), CLOSE_WAIT_MS);
+    killer.unref();
+    void gone.then(() => clearTimeout(killer));
   };
   try {
-    const started = await Promise.race([pipe.call("Target.getTargets", {}, true), gone.then(() => null)]);
+    const started = await Promise.race([pipe.call("Target.getTargets"), gone.then(() => null)]);
     if (started === null) {
       throw new Error(/No usable sandbox/.test(said)
         ? "Chrome has no usable sandbox here; set OVIS_BROWSER_NO_SANDBOX=1 to run the agent's browser without one"
         : "the browser ended as it started");
     }
-    // this Chrome's own first tab: the one page it has
-    const target = (started["targetInfos"] as { targetId: string; type: string }[]).find((info) => info.type === "page");
-    const targetId = target?.targetId ?? (await pipe.call("Target.createTarget", { url: "about:blank" }, true))["targetId"] as string;
-    sessionId = (await pipe.call("Target.attachToTarget", { targetId, flatten: true }, true))["sessionId"] as string;
+    await pipe.call("Target.setDiscoverTargets", { discover: true });
+  } catch (error) {
+    close();
+    await gone;
+    throw error;
+  }
+  return { pipe, gone, exits, close };
+}
+
+/** A tab of the running browser for one control; `released` is told once it is closed. */
+async function openTab(running: Running, { onFrame, onExit }: PageEvents, fresh: boolean, released: () => void): Promise<ControlledPage> {
+  const { pipe } = running;
+  const offs: (() => void)[] = [];
+  /** the windows the page opened, and theirs: closed with it */
+  const opened = new Set<string>();
+  let context: string | undefined;
+  let targetId = "";
+  let sessionId = "";
+  let closed = false;
+  const exit = (): void => { if (!closed) onExit(); };
+  const teardown = (): void => {
+    if (closed) return;
+    closed = true;
+    running.exits.delete(exit);
+    for (const off of offs) off();
+    for (const id of [...opened, ...(targetId === "" ? [] : [targetId])]) void pipe.call("Target.closeTarget", { targetId: id }).catch(() => undefined);
+    if (context !== undefined) void pipe.call("Target.disposeBrowserContext", { browserContextId: context }).catch(() => undefined);
+  };
+  try {
+    if (fresh) context = (await pipe.call("Target.createBrowserContext"))["browserContextId"] as string;
+    targetId = (await pipe.call("Target.createTarget", { url: "about:blank", ...(context === undefined ? {} : { browserContextId: context }) }))["targetId"] as string;
     // a window the page opens comes in front of it; the agent's page is brought back, as the one it drives
-    pipe.on("Target.targetCreated", (params) => {
-      const info = params["targetInfo"] as { targetId: string; type: string };
-      if (info.type === "page" && info.targetId !== targetId) void pipe.call("Page.bringToFront").catch(() => undefined);
-    });
-    await pipe.call("Target.setDiscoverTargets", { discover: true }, true);
-    await pipe.call("Page.enable");
-    await pipe.call("Emulation.setFocusEmulationEnabled", { enabled: true });
-    await pipe.call("Emulation.setDeviceMetricsOverride", { ...CONTROL_VIEWPORT, deviceScaleFactor: 1, mobile: false });
+    offs.push(pipe.on("Target.targetCreated", (params) => {
+      const info = params["targetInfo"] as { targetId: string; type: string; openerId?: string };
+      if (info.type !== "page" || info.openerId === undefined || (info.openerId !== targetId && !opened.has(info.openerId))) return;
+      opened.add(info.targetId);
+      void pipe.call("Page.bringToFront", {}, sessionId).catch(() => undefined);
+    }));
+    // the page closed itself or crashed: there is no page left to drive
+    const ended = (params: Record<string, unknown>): void => {
+      opened.delete(params["targetId"] as string);
+      if (params["targetId"] === targetId) exit();
+    };
+    offs.push(pipe.on("Target.targetDestroyed", ended), pipe.on("Target.targetCrashed", ended));
+    sessionId = (await pipe.call("Target.attachToTarget", { targetId, flatten: true }))["sessionId"] as string;
+    const call = (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => pipe.call(method, params, sessionId);
+    await call("Page.enable");
+    await call("Emulation.setFocusEmulationEnabled", { enabled: true });
+    await call("Emulation.setDeviceMetricsOverride", { ...CONTROL_VIEWPORT, deviceScaleFactor: 1, mobile: false });
     let url = "about:blank";
     let title = "";
     const look = async (): Promise<void> => {
-      const answer = await pipe.call("Runtime.evaluate", { expression: "[location.href, document.title]", returnByValue: true });
+      const answer = await call("Runtime.evaluate", { expression: "[location.href, document.title]", returnByValue: true });
       [url, title] = (answer["result"] as { value: [string, string] }).value;
     };
-    pipe.on("Page.screencastFrame", (params) => {
+    offs.push(pipe.on("Page.screencastFrame", (params) => {
       const metadata = params["metadata"] as { deviceWidth: number; deviceHeight: number };
       onFrame({ data: `data:image/jpeg;base64,${params["data"] as string}`, width: metadata.deviceWidth, height: metadata.deviceHeight });
-      setTimeout(() => void pipe.call("Page.screencastFrameAck", { sessionId: params["sessionId"] }).catch(() => undefined), FRAME_GAP_MS);
-    });
-    await pipe.call("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth: CONTROL_VIEWPORT.width, maxHeight: CONTROL_VIEWPORT.height });
-    running = true;
-    const mouse = (type: string, x: number, y: number, extra: Record<string, unknown> = {}) => pipe.call("Input.dispatchMouseEvent", { type, x, y, ...extra });
+      setTimeout(() => void call("Page.screencastFrameAck", { sessionId: params["sessionId"] }).catch(() => undefined), FRAME_GAP_MS);
+    }, sessionId));
+    await call("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth: CONTROL_VIEWPORT.width, maxHeight: CONTROL_VIEWPORT.height });
+    running.exits.add(exit);
+    const mouse = (type: string, x: number, y: number, extra: Record<string, unknown> = {}) => call("Input.dispatchMouseEvent", { type, x, y, ...extra });
     const key = async (pressed: string): Promise<void> => {
       const named = KEYS[pressed];
       const down = named === undefined
         ? { key: pressed, text: pressed, unmodifiedText: pressed }
         : { key: pressed === "Space" ? " " : pressed, code: named.code, windowsVirtualKeyCode: named.keyCode, ...(named.text === undefined ? {} : { text: named.text, unmodifiedText: named.text }) };
-      await pipe.call("Input.dispatchKeyEvent", { type: down.text === undefined ? "rawKeyDown" : "keyDown", ...down });
-      await pipe.call("Input.dispatchKeyEvent", { type: "keyUp", ...down, text: undefined, unmodifiedText: undefined });
+      await call("Input.dispatchKeyEvent", { type: down.text === undefined ? "rawKeyDown" : "keyDown", ...down });
+      await call("Input.dispatchKeyEvent", { type: "keyUp", ...down, text: undefined, unmodifiedText: undefined });
     };
     return {
       targetId,
       url: () => url,
       title: () => title,
       async navigate(to, signal) {
-        const load = loaded(pipe, signal);
+        const load = loaded(pipe, sessionId, signal);
         // the person took the page: the load is stopped, and its answer (a slow server's headers) is not waited for
         const stopped = new Promise<never>((_, reject) => {
-          const stop = (): void => { void pipe.call("Page.stopLoading").catch(() => undefined); reject(new Error("the wait for the page was stopped")); };
+          const stop = (): void => { void call("Page.stopLoading").catch(() => undefined); reject(new Error("the wait for the page was stopped")); };
           if (signal?.aborted) stop();
           else signal?.addEventListener("abort", stop, { once: true });
         });
         stopped.catch(() => undefined);
-        const asked = pipe.call("Page.navigate", { url: to });
+        const asked = call("Page.navigate", { url: to });
         asked.catch(() => undefined);
         const answer = await Promise.race([asked, stopped]).catch((error: unknown) => { load.stop(); throw error; });
         if (typeof answer["errorText"] === "string" && answer["errorText"] !== "") {
@@ -318,7 +332,7 @@ export const openHeadlessPage: OpenPage = async ({ onFrame, onExit }, test) => {
         await look();
       },
       async evaluate(script) {
-        const answer = await pipe.call("Runtime.evaluate", { expression: script, returnByValue: true, awaitPromise: true });
+        const answer = await call("Runtime.evaluate", { expression: script, returnByValue: true, awaitPromise: true });
         if (answer["exceptionDetails"] !== undefined) throw new Error("the page's script failed");
         return (answer["result"] as { value?: unknown }).value;
       },
@@ -330,7 +344,7 @@ export const openHeadlessPage: OpenPage = async ({ onFrame, onExit }, test) => {
         await look().catch(() => undefined);
       },
       async type(text) {
-        await pipe.call("Input.insertText", { text });
+        await call("Input.insertText", { text });
       },
       async press(pressed) {
         await key(pressed);
@@ -340,13 +354,58 @@ export const openHeadlessPage: OpenPage = async ({ onFrame, onExit }, test) => {
         await mouse("mouseWheel", CONTROL_VIEWPORT.width / 2, CONTROL_VIEWPORT.height / 2, { deltaX: dx, deltaY: dy });
       },
       async screenshot() {
-        return (await pipe.call("Page.captureScreenshot", { format: "png" }))["data"] as string;
+        return (await call("Page.captureScreenshot", { format: "png" }))["data"] as string;
       },
-      close,
+      close() {
+        if (closed) return;
+        teardown();
+        released();
+      },
     };
   } catch (error) {
-    close();
-    await gone;
+    teardown();
     throw error;
   }
-};
+}
+
+/**
+ * The agent's browser on this PC, on the agent profile in `profile`: started for the first page asked of it and closed
+ * once no page is left in it. A browser being closed is waited for before the next one starts, as both would take
+ * the same profile.
+ */
+export class AgentBrowser {
+  private current: Promise<Running> | null = null;
+  private previous: Promise<void> = Promise.resolve();
+  /** the pages open or being opened, in whichever browser */
+  private pages = 0;
+
+  constructor(private readonly profile: string) {}
+
+  private running(): Promise<Running> {
+    if (this.current === null) {
+      const starting = this.previous.then(() => startBrowser(this.profile));
+      this.current = starting;
+      // a browser that ended on its own, or never started, is not asked again
+      void starting.then((running) => running.gone, () => undefined).then(() => { if (this.current === starting) this.current = null; });
+    }
+    return this.current;
+  }
+
+  private release(): void {
+    this.pages -= 1;
+    if (this.pages > 0 || this.current === null) return;
+    const closing = this.current;
+    this.current = null;
+    this.previous = closing.then((running) => { running.close(); return running.gone; }, () => undefined);
+  }
+
+  readonly openPage: OpenPage = async (events, options) => {
+    this.pages += 1;
+    try {
+      return await openTab(await this.running(), events, options?.fresh === true, () => this.release());
+    } catch (error) {
+      this.release();
+      throw error;
+    }
+  };
+}

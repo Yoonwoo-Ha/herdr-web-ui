@@ -89,19 +89,20 @@ export function expandSnapshot(snapshot: SessionSnapshot | CompactSnapshot): Ses
 }
 
 /** What a client asked of the roster's form: compact agents, and the actions it words (knownMachineActions). */
-export interface RosterWire { readonly compact: boolean; readonly actions: ReadonlySet<MachineAction> }
+/** `browserPanels`: the client takes `browser-panels` events (packages/protocol/browser-panel.ts); older clients do not. */
+export interface RosterWire { readonly compact: boolean; readonly actions: ReadonlySet<MachineAction>; readonly browserPanels: boolean }
 
 /** A POST answer's one PC row: never compact, with the actions the body named (`actions`, MACHINE_ACTIONS_QUERY). */
 export function postedWire(body: Record<string, unknown>): RosterWire & { compact: false } {
-  return { compact: false, actions: knownMachineActions(body["actions"]) };
+  return { compact: false, actions: knownMachineActions(body["actions"]), browserPanels: false };
 }
 
 /** A client that asked nothing of the form: full agents, and only the actions every client words. */
-export const UNASKED_ROSTER_WIRE: RosterWire = { compact: false, actions: knownMachineActions(null) };
+export const UNASKED_ROSTER_WIRE: RosterWire = { compact: false, actions: knownMachineActions(null), browserPanels: false };
 
-/** A roster read's or event stream's query: `compact_agents=1` and `actions=`. */
+/** A roster read's or event stream's query: `compact_agents=1`, `actions=` and `browser_panels=1`. */
 export function rosterWire(query: URLSearchParams): RosterWire {
-  return { compact: query.get("compact_agents") === "1", actions: knownMachineActions(query.get("actions")) };
+  return { compact: query.get("compact_agents") === "1", actions: knownMachineActions(query.get("actions")), browserPanels: query.get("browser_panels") === "1" };
 }
 
 /**

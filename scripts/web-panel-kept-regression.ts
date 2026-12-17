@@ -150,10 +150,10 @@ await withLiveBrowser({ tempPrefix: "ovis-web-panel-kept-" }, async (live) => {
     assert.deepEqual(await kept(), [], "its last owner closed it: the server keeps nothing");
     assert.deepEqual(await ask("GET", `${BROWSER_PANELS_PATH}/${closedId}`), { status: 404, code: "browser_panel_closed" });
     assert.deepEqual(await ask("POST", `${BROWSER_PANELS_PATH}/${closedId}/display`), { status: 404, code: "browser_panel_closed" });
-    assert.deepEqual(await ask("POST", BROWSER_PANELS_PATH, { pane_id: pane.pane_id, url: "http://192.168.0.9:5173/" }), { status: 400, code: "browser_wrong_pc" });
+    assert.deepEqual(await ask("POST", BROWSER_PANELS_PATH, { pane_id: pane.pane_id, url: "file:///etc/passwd" }), { status: 400, code: "browser_not_web" });
     assert.deepEqual(await ask("POST", BROWSER_PANELS_PATH, { pane_id: pane.pane_id, url: address, profile: "work" }), { status: 403, code: "browser_profile_not_shared" });
     assert.deepEqual(await kept(), [], "a refusal keeps nothing");
-    console.log("PASS closing it ends it on the server, and a closed panel, another computer's address and a profile not shared are refused");
+    console.log("PASS closing it ends it on the server, and a closed panel, an address that is no web page and a profile not shared are refused");
 
     for (let round = 0; round < 10; round++) {
       const opened = answered(page, "POST");

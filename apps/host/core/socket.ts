@@ -86,7 +86,9 @@ export function createSocket({ typingLease = () => false, clients, present, stop
         send(client, { type: "error", code: "invalid_subscription", message: "enabled must be a boolean" });
         return;
       }
-      setMachineEvents(client, message.enabled, { compact: message.compact_agents === true, actions: knownMachineActions(message.actions) }, message.notify === true && rosterNotify());
+      setMachineEvents(client, message.enabled, {
+        compact: message.compact_agents === true, actions: knownMachineActions(message.actions), browserPanels: message.browser_panels === true,
+      }, message.notify === true && rosterNotify());
     },
     ping(client: Client, message: Frame<"ping">): void {
       if (!Number.isSafeInteger(message.id)) {

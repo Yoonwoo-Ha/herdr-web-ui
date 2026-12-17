@@ -10,6 +10,8 @@ import { withHeaders } from "../../platform/websocket.test-helpers.ts";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { expandMachine, expandMachineEvent, type WireMachine, type WireMachineEvent } from "../../../../packages/protocol/compact-agents.ts";
+import type { MachineEvent } from "../../../../packages/protocol/machines.ts";
+import { subscribeMachineEvents } from "./machine-events.ts";
 
 async function connection(base: string, open?: (url: string) => WebSocket) {
   const frames: ServerMessage[] = [];
@@ -282,4 +284,18 @@ it("tells a watch device's machine-event socket that no relay pairing waits for 
     await server.stop();
     rmSync(stateDir, { recursive: true, force: true });
   }
+});
+
+it("tells each change of the browser panels, and once as it opens for what a reconnect missed, and nothing once it ends", () => {
+  const listeners = new Set<() => void>();
+  const sent: MachineEvent[] = [];
+  const stop = subscribeMachineEvents({
+    manager: { subscribe: () => () => {}, list: () => [] },
+    browserPanels: { subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; } },
+  }, (event) => sent.push(event));
+  expect(sent).toEqual([{ type: "browser-panels" }]);
+  for (const listener of [...listeners]) listener();
+  expect(sent).toEqual([{ type: "browser-panels" }, { type: "browser-panels" }]);
+  stop();
+  expect(listeners.size).toBe(0);
 });

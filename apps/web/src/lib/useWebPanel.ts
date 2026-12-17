@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { WEB_PANEL_KEY as HISTORY_KEY, WEB_PANEL_DOCKED_KEY as DOCKED_KEY, WEB_PANEL_BELOW_KEY as BELOW_KEY, SHEET_HISTORY_KEY, sheetStep, webPagesBelow, withoutWebPanel } from "./historyKeys.ts";
 import { backUnderCurrentEntry } from "./historyNavigation.ts";
 import { outsideSettings, settingsEntry } from "./settingsHistory.ts";
-import { panelUrl, pcPageOf, wantsPanel, webPage as pageFor } from "./webPanel.ts";
+import { panelUrl, pcPageOf, siteOf, wantsPanel, webPage as pageFor } from "./webPanel.ts";
 import type { Settings } from "./settings-model.ts";
 
 function webPanelFromState(state: unknown): string | null {
@@ -12,7 +12,7 @@ function webPanelFromState(state: unknown): string | null {
   if (entry === null || typeof entry !== "object") return null;
   const url = (entry as Record<string, unknown>).url;
   if (typeof url !== "string") return null;
-  return pcPageOf(url) === null ? panelUrl(url, window.location) : url;
+  return pcPageOf(url) !== null || siteOf(url) !== null ? url : panelUrl(url, window.location);
 }
 
 function isDocked(state: unknown): boolean {

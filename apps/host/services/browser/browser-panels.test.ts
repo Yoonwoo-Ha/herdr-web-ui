@@ -67,14 +67,53 @@ describe("opening a panel", () => {
     expect((await panels.open({ machineId: "local", paneId: "w1:p1", url: "http://localhost:5173/other" })).id).not.toBe(first.id);
   }));
 
-  it("refuses an address that is not the pane's own PC", () => withTempDir("ovis-panels-", async (dir) => {
+  it("opens any site on this PC, drawn by the agent's browser in its own profile", () => withTempDir("ovis-panels-", async (dir) => {
+    const { panels } = registry(dir, here());
+    for (const url of ["https://example.com/", "http://192.168.1.20:3000/", "http://desk:3000/"]) {
+      expect(await panels.open({ machineId: "local", paneId: "w1:p1", url })).toMatchObject({ machine_id: "local", url, runs_in: "pc", profile: "agent" });
+    }
+    await refused(panels.open({ machineId: "local", paneId: "w1:p1", url: "https://example.com/", profile: "viewer" }), "browser_profile_not_shared");
+    await refused(panels.open({ machineId: "local", paneId: "w1:p1", url: "http://localhost:5173/", profile: "agent" }), "browser_profile_not_shared");
+    expect(panels.list()).toHaveLength(3);
+  }));
+
+  it("refuses an address that is no web page, and a site for an SSH PC, which has no agent browser", () => withTempDir("ovis-panels-", async (dir) => {
     const { panels } = registry(dir, withDesk());
     for (const machineId of ["local", "desk"]) {
-      for (const url of ["http://192.168.1.20:3000/", "https://example.com/", "http://desk:3000/", "http://local:3000/", "file:///etc/passwd"]) {
-        await refused(panels.open({ machineId, paneId: "w1:p1", url }), "browser_wrong_pc");
+      for (const url of ["file:///etc/passwd", "chrome://settings", "javascript:alert(1)", "data:text/html,x", "http://user:pw@example.com/"]) {
+        await refused(panels.open({ machineId, paneId: "w1:p1", url }), "browser_not_web");
       }
     }
+    for (const url of ["http://192.168.1.20:3000/", "https://example.com/", "http://desk:3000/"]) {
+      await refused(panels.open({ machineId: "desk", paneId: "w1:p1", url }), "browser_wrong_pc");
+    }
     expect(panels.list()).toEqual([]);
+  }));
+
+  it("keeps where an agent placed the page beside its pane, over a restart", () => withTempDir("ovis-panels-", async (dir) => {
+    const { panels } = registry(dir, here());
+    await panels.open({ machineId: "local", paneId: "w1:p1", url: "http://localhost:5173/" });
+    const placed = await panels.open({ machineId: "local", paneId: "w1:p2", url: "http://localhost:5173/", placement: "pane" });
+    expect(placed.owners).toEqual([
+      { tab_id: "w1:t1", pane_id: "w1:p1", terminal_id: "term-a" },
+      { tab_id: "w1:t2", pane_id: "w1:p2", terminal_id: "term-b", placement: "pane" },
+    ]);
+    expect(registry(dir, here()).panels.list()).toEqual([placed]);
+  }));
+
+  it("tells its listeners each time a page is opened or closed, and not for an open that changes nothing", () => withTempDir("ovis-panels-", async (dir) => {
+    const { panels } = registry(dir, here());
+    let told = 0;
+    const stop = panels.subscribe(() => { told += 1; });
+    const panel = await panels.open({ machineId: "local", paneId: "w1:p1", url: "https://example.com/" });
+    expect(told).toBe(1);
+    await panels.open({ machineId: "local", paneId: "w1:p1", url: "https://example.com/" });
+    expect(told).toBe(1);
+    await panels.close(panel.id);
+    expect(told).toBe(2);
+    stop();
+    await panels.open({ machineId: "local", paneId: "w1:p1", url: "https://example.com/" });
+    expect(told).toBe(2);
   }));
 
   it("refuses a PC it cannot show a page of, a pane that is closed and a profile that is not shared", () => withTempDir("ovis-panels-", async (dir) => {
@@ -339,6 +378,21 @@ describe("browser-panels.json", () => {
     expect(after.panels.list()).toEqual([remote]);
   }));
 
+  it("is version 2 only while it holds a site or a placement, which a reader of version 1 would drop, and reads both", () => withTempDir("ovis-panels-", async (dir) => {
+    const path = join(dir, BROWSER_PANELS_FILE);
+    const { panels } = registry(dir, here());
+    const page = await panels.open({ machineId: "local", paneId: "w1:p1", url: "http://localhost:5173/" });
+    expect(JSON.parse(readFileSync(path, "utf8")).v).toBe(1);
+    const site = await panels.open({ machineId: "local", paneId: "w1:p1", url: "https://example.com/" });
+    expect(JSON.parse(readFileSync(path, "utf8")).v).toBe(2);
+    expect(registry(dir, here()).panels.list()).toEqual([page, site]);
+    await panels.close(site.id);
+    expect(JSON.parse(readFileSync(path, "utf8")).v).toBe(1);
+    await panels.open({ machineId: "local", paneId: "w1:p2", url: "http://localhost:5173/", placement: "pane" });
+    expect(JSON.parse(readFileSync(path, "utf8")).v).toBe(2);
+    expect(registry(dir, here()).panels.list()[0]!.owners.map((owner) => owner.placement)).toEqual([undefined, "pane"]);
+  }));
+
   it("starts empty over a damaged file and keeps it beside the next one written", () => withTempDir("ovis-panels-", async (dir) => {
     silenced = spyOn(console, "error").mockImplementation(() => {});
     const path = join(dir, BROWSER_PANELS_FILE);
@@ -369,7 +423,7 @@ describe("browser-panels.json", () => {
   it("never writes over a file a newer Ovis wrote", () => withTempDir("ovis-panels-", async (dir) => {
     silenced = spyOn(console, "error").mockImplementation(() => {});
     const path = join(dir, BROWSER_PANELS_FILE);
-    const newer = JSON.stringify({ v: 2, panels: [{ id: "panel-9999", runs_in: "pc" }] });
+    const newer = JSON.stringify({ v: 3, panels: [{ id: "panel-9999", runs_in: "pc" }] });
     writeFileSync(path, newer);
     const { panels } = registry(dir, here());
     expect(panels.list()).toEqual([]);

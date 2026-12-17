@@ -89,7 +89,7 @@ export function keepStreamOrReads(source: RosterSource, handlers: RosterReadHand
     void poll();
     return () => { stopped = true; endPoll(); stopShown?.(); };
   }
-  const stopStream = keepEventStream(rosterPath({ compact: true, actions: true }, true), {
+  const stopStream = keepEventStream(rosterPath({ compact: true, actions: true, browserPanels: true }, true), {
     ...handlers,
     opened: () => { endPoll(); handlers.opened(); },
     lost: () => { if (!read) handlers.lost(); },

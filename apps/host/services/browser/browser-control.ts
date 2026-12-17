@@ -1,14 +1,14 @@
 /**
- * Agents' control of browser panels (packages/protocol/browser-control.ts). An agent in a pane of the tab that holds a
- * panel of this PC starts a control: the server opens the panel's page in a headless browser of its own
- * (headless-page.ts) and answers with a key, of which it keeps only the sha256. Every action names that key.
+ * Agents' control of browser panels (packages/protocol/browser-control.ts). An agent in a pane of this PC starts a
+ * control of a panel of this PC: the server opens the panel's page in the agent's browser (headless-page.ts) and
+ * answers with a key, of which it keeps only the sha256. Every action names that key.
  *
  * The person comes first. Their input in the panel makes the page theirs at once, before it is sent to the page; an
  * agent action is checked against that right before each thing it sends (a click, a part of the text typed, a step of
  * a scroll), with no await in between, so once the person has the page the agent sends nothing more to it. Actions
  * run one at a time per page, the person's included, in the order they came.
  *
- * A control ends with its agent's pane, with that tab's hold on the panel, with the panel and with this server.
+ * A control ends with its agent's pane, with the panel and with this server.
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import {
@@ -40,6 +40,8 @@ export interface BrowserControlsOptions {
 interface Control {
   readonly panelId: string;
   readonly agent: ControlAgent;
+  /** an empty profile of its own instead of the agent profile */
+  readonly fresh: boolean;
   readonly keyHash: Buffer;
   readonly startedAt: number;
   page: ControlledPage | null;
@@ -107,28 +109,26 @@ export class BrowserControls {
     return { tab_id: pane.tab_id, pane_id: pane.pane_id, ...(pane.terminal_id ? { terminal_id: pane.terminal_id } : {}) };
   }
 
-  /** Whether the agent's pane is still on this PC's roster, in a tab that still holds the panel. Unknown counts as yes. */
+  /** Whether the panel or the agent's pane is gone from this PC's roster. A roster not read counts as still there. */
   private agentLeft(control: Control): boolean {
-    let panel;
-    try { panel = this.options.panels.get(control.panelId); } catch { return true; }
+    try { this.options.panels.get(control.panelId); } catch { return true; }
     const local = this.local();
     const panes = local?.state === "connected" ? local.snapshot?.panes : undefined;
     if (panes === undefined) return false;
-    const pane = panes.find((candidate) => sameAgent(control.agent, { tab_id: candidate.tab_id, pane_id: candidate.pane_id, ...(candidate.terminal_id ? { terminal_id: candidate.terminal_id } : {}) }));
-    return pane === undefined || !panel.owners.some((owner) => owner.tab_id === pane.tab_id);
+    return !panes.some((candidate) => sameAgent(control.agent, { tab_id: candidate.tab_id, pane_id: candidate.pane_id, ...(candidate.terminal_id ? { terminal_id: candidate.terminal_id } : {}) }));
   }
 
   /**
-   * Starts the agent's control of the panel, for the agent in `paneId`, which must be in a tab that holds it. Another
-   * agent's live control is not taken over; the same agent starting again gets a new key and the old one ends.
+   * Starts the agent's control of the panel, for the agent in `paneId`, any pane of this PC; `fresh` gives the page an
+   * empty profile of its own instead of the agent profile. Another agent's live control is not taken over; the same
+   * agent starting again gets a new key and the old one ends.
    */
-  async start(panelId: string, paneId: string): Promise<ControlStarted> {
+  async start(panelId: string, paneId: string, fresh = false): Promise<ControlStarted> {
     if (this.options.panels.get(panelId).machine_id !== LOCAL_MACHINE) throw new BrowserPanelRefused("browser_control_unavailable");
     const agent = await this.pane(paneId);
     if (this.stopped) throw new BrowserPanelRefused("browser_control_unavailable");
-    // read again after the wait for the roster: the panel, or this tab's hold on it, may be gone by now
+    // read again after the wait for the roster: the panel may be gone by now
     const panel = this.options.panels.get(panelId);
-    if (!panel.owners.some((owner) => owner.tab_id === agent.tab_id)) throw new BrowserPanelRefused("browser_control_not_yours");
     const held = this.controls.get(panelId);
     if (held !== undefined) {
       if (!sameAgent(held.agent, agent) && !this.agentLeft(held)) throw new BrowserPanelRefused("browser_control_held");
@@ -136,7 +136,7 @@ export class BrowserControls {
     }
     const key = this.newKey();
     const control: Control = {
-      panelId, agent, keyHash: hash(key), startedAt: this.now(), page: null, holder: "agent", personUntil: 0, lastAction: null,
+      panelId, agent, fresh, keyHash: hash(key), startedAt: this.now(), page: null, holder: "agent", personUntil: 0, lastAction: null,
       lane: Promise.resolve(), turn: 0, inflight: null, ended: false, release: undefined,
     };
     // kept before the first await: a second agent asking meanwhile finds it held
@@ -150,9 +150,9 @@ export class BrowserControls {
           this.watch(panelId).frame = frame;
           this.changed(panelId);
         },
-        // the browser crashed or was killed: there is no page left to drive
+        // the page or its browser crashed or was killed: there is no page left to drive
         onExit: () => this.end(control),
-      });
+      }, { fresh });
     } catch (error) {
       if (this.controls.get(panelId) === control) this.end(control);
       console.warn(`Could not start a browser for an agent's control: ${error instanceof Error ? error.message : String(error)}`);
@@ -179,7 +179,7 @@ export class BrowserControls {
   private shown(control: Control): BrowserControl {
     this.lapse(control);
     return {
-      panel_id: control.panelId, machine_id: LOCAL_MACHINE, runs_in: "pc", profile: "agent", agent: control.agent,
+      panel_id: control.panelId, machine_id: LOCAL_MACHINE, runs_in: "pc", profile: control.fresh ? "fresh" : "agent", agent: control.agent,
       target_id: control.page?.targetId ?? "", holder: control.holder,
       ...(control.holder === "person" ? { person_until: control.personUntil } : {}),
       url: control.page?.url() ?? "", title: control.page?.title() ?? "", last_action: control.lastAction, started_at: control.startedAt,
@@ -223,8 +223,8 @@ export class BrowserControls {
 
   async act(panelId: string, key: string, action: AgentAction): Promise<ActionResult> {
     const control = this.keyed(panelId, key);
-    // the page stays on this PC's own loopback, as a panel's page does (the browser refuses any other load itself)
-    if (action.kind === "navigate" && controlUrl(action.url) === null) throw new BrowserPanelRefused("browser_wrong_pc");
+    // any web page, as a panel's page is; never a file, a browser page or a script
+    if (action.kind === "navigate" && controlUrl(action.url) === null) throw new BrowserPanelRefused("browser_not_web");
     const looks = action.kind === "read" || action.kind === "screenshot";
     const turn = control.turn;
     // the person's page is not changed, but the agent may still look at what they do
@@ -414,7 +414,7 @@ export class BrowserControls {
     return { seq: watched.seq, control: shown, frame: control === undefined ? null : watched.frame };
   }
 
-  /** Ends each control whose panel, tab hold or agent pane is gone. */
+  /** Ends each control whose panel or agent pane is gone. */
   observe(): void {
     for (const control of [...this.controls.values()]) if (this.agentLeft(control)) this.end(control);
   }
