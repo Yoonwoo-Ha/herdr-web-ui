@@ -375,6 +375,9 @@ export type ServedTurn = { readonly turn: "started"; readonly over: Promise<bool
  */
 export type TurnShape = { readonly skill: { readonly name: string; readonly path: string } } | { readonly review: Json };
 
+/** A review Codex answered with an error, which its review/start gives only before the review starts: `refused` is its message. */
+export type Refused = { readonly refused: string };
+
 /**
  * Whether a thread runs a turn, as its status says: null for one that says neither. A turn that failed leaves
  * `systemError` until its own turn/completed (measured on 0.171.0, codex-app-server-turn-ends-0.171.0.json).

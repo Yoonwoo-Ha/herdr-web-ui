@@ -1606,7 +1606,7 @@ describe("Ovis on the pane's Codex server", () => {
         expect(review["params"]).toEqual(recorded);
         codex.send({ id: review["id"], result: response });
         const answer = await sent;
-        if (typeof answer === "string" || answer.over === undefined) throw new Error(`the review was not taken: ${JSON.stringify(answer)}`);
+        if (typeof answer === "string" || "refused" in answer || answer.over === undefined) throw new Error(`the review was not taken: ${JSON.stringify(answer)}`);
         const [toReviewer, after] = aroundReviewer(heard);
         for (const message of toReviewer) codex.send(message);
         expect(await soFar(codex, answer.over)).toBe("pending");
@@ -2216,6 +2216,15 @@ describe("Ovis on the pane's Codex server", () => {
       expect(review["params"]).toEqual({ threadId: "t1", target: { type: "uncommittedChanges" }, delivery: "inline" });
       codex.send({ id: review["id"], result: { turn: { id: "elsewhere" }, reviewThreadId: "t2" } });
       expect(await sent).toBe("unknown");
+    });
+
+    it("counts a review Codex answers with an error as refused, with Codex's reason", async () => {
+      const { codex, connection } = await atRest();
+      const sent = connection.command({ agent: "codex", kind: "review", instructions: "" }, () => true);
+      const review = await request(codex, "review/start");
+      // review_start answers an error only before the review starts (codex-rs turn_processor.rs at rust-v0.177.4)
+      codex.send({ id: review["id"], error: { code: -32600, message: "thread not found: t1" } });
+      expect(await sent).toEqual({ refused: "thread not found: t1" });
     });
 
     it("renames by Codex's own answer, leaves a refusal to the terminal, and never types a rename whose answer was lost", async () => {

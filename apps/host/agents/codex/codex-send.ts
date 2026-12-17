@@ -110,6 +110,8 @@ export const codexCommands = {
       const answer = await connection.command(route, mayWrite, confirm);
       if (answer === "unsent") return null;
       if (answer === "changed") throw targetChanged();
+      // nothing ran, wherever the pane went since: Chat says why, and nothing is typed instead
+      if (typeof answer !== "string" && "refused" in answer) throw new HerdrError("agent_refused", `Codex refused the review: ${answer.refused}`);
       if (answer === "unknown" || connection.selection() !== selected) throw unanswered();
       return { at, ran: true, ...(answer.text === undefined ? {} : { resultText: answer.text }), ...(answer.over === undefined ? {} : { over: answer.over }) };
     }

@@ -34,7 +34,7 @@ import { modelPage, type CodexModel } from "./codex-models.ts";
 import type { PaneModelState } from "../../../packages/protocol/pane-model.ts";
 import type { ApprovalHub } from "./hub.ts";
 import { publishConversationDelta } from "../agents/common/conversation-delta.ts";
-import { APPROVAL_METHODS, codexAnswer, codexCard, COMMAND_MS, COMPLETED_KEPT, isObject, MODEL_PAGES, runsTurn, SOURCE, supportsCodexServer, tellOutside, text, type FileChange, type Json, type ServedTurn, type ThreadBinding, type TurnEnd, type TurnShape } from "./codex-server-wire.ts";
+import { APPROVAL_METHODS, codexAnswer, codexCard, COMMAND_MS, COMPLETED_KEPT, isObject, MODEL_PAGES, runsTurn, SOURCE, supportsCodexServer, tellOutside, text, type FileChange, type Json, type Refused, type ServedTurn, type ThreadBinding, type TurnEnd, type TurnShape } from "./codex-server-wire.ts";
 import type { CodexServers } from "./codex-servers.ts";
 import { socketHandler } from "../platform/socket-handler.ts";
 import { executeCommand, type CommandAnswer } from "../agents/codex/codex-command.ts";
@@ -425,9 +425,12 @@ export class Connection {
    * message calls, or makes the turn a review (review/start, which runs on the same thread). Only while that thread is the
    * pane's, idle, waits on no question or approval, and is selected by the viewer or loaded alone besides subagents.
    * Losing the thread before writing returns `changed`. A proven thread can still be busy (`running`) or decline the
-   * request before the write (`unsent`). After the write, only a reply naming the turn confirms delivery.
+   * request before the write (`unsent`). After the write, only a reply naming the turn confirms delivery, and only a
+   * review can be `refused`.
    */
-  async startTurn(threadId: string, input: string, clientId: string, mayWrite: () => boolean, confirm?: () => Promise<boolean>, shape?: TurnShape): Promise<"unsent" | "changed" | "unknown" | ServedTurn> {
+  startTurn(threadId: string, input: string, clientId: string, mayWrite: () => boolean, confirm?: () => Promise<boolean>): Promise<"unsent" | "changed" | "unknown" | ServedTurn>;
+  startTurn(threadId: string, input: string, clientId: string, mayWrite: () => boolean, confirm: (() => Promise<boolean>) | undefined, shape: TurnShape): Promise<"unsent" | "changed" | "unknown" | ServedTurn | Refused>;
+  async startTurn(threadId: string, input: string, clientId: string, mayWrite: () => boolean, confirm?: () => Promise<boolean>, shape?: TurnShape): Promise<"unsent" | "changed" | "unknown" | ServedTurn | Refused> {
     const selected = this.selection();
     const own = (): boolean => selected?.threadId === threadId && this.selection() === selected;
     const quiet = (): boolean => this.waitsOnNone() || (this.fresh === threadId && this.questions().length === 0);
@@ -451,6 +454,9 @@ export class Connection {
         { type: "text", text: input, text_elements: [] }, ...(shape && "skill" in shape ? [{ type: "skill", ...shape.skill }] : []),
       ] });
     if (reply === "unknown") return "unknown";
+    // Codex's review_start answers an error only before the review starts (turn_processor.rs at rust-v0.177.4): nothing ran
+    const refusal = reply["error"];
+    if (review !== null && isObject(refusal) && typeof refusal["message"] === "string") return { refused: refusal["message"] };
     const result = isObject(reply["result"]) ? reply["result"] : {};
     const turn = result["turn"];
     if (!isObject(turn) || typeof turn["id"] !== "string") return "unknown";

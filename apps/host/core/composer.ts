@@ -897,7 +897,11 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
             refused ??= writerRefusal() ?? changedTarget();
             return false;
           } : undefined;
-          const viaData = await sendCommandAsData(pane, route, mayWrite, options.openCodeStateDir, confirmData);
+          const viaData = await sendCommandAsData(pane, route, mayWrite, options.openCodeStateDir, confirmData).catch((error: unknown) => {
+            // the agent refused the command in its answer: nothing ran, so the send is no uncertain one
+            if (error instanceof HerdrError && error.code === "agent_refused") writeStarted = false;
+            throw error;
+          });
           if (viaData) {
             sending.path = "live";
             noteSubmitted(paneId, text, recorded(command), viaData.at);

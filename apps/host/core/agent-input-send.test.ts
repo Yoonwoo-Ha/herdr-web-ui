@@ -86,11 +86,11 @@ function shownBy(source: unknown): string {
   return source === "visible" ? shown.visible : shown.live ?? stripVTControlCharacters(shown.visible);
 }
 
-const submit = (target?: string, currentLifetime?: () => string, text = "hello") => createSubmitText({
+const submit = (target?: string, currentLifetime?: () => string, text = "hello", afterWriteFailure?: () => void) => createSubmitText({
   ...(currentLifetime && { currentLifetime }),
   options: { submitDelayMs: 0 }, lastTyped: new Map(), attachments: new Map(), terminalAttach: async () => false,
   SUBMIT_DEADLINE_MS: 20_000, TYPED_SETTLE_MS: 0, DRAFT_CLEAR_WAIT_MS: 0, DRAFT_CLEAR_POLL_MS: 0, SUBMIT_DELAY_MS: 0,
-})("w:p1", text, text, Date.now(), false, undefined, { agentOnly: target !== undefined, expectedTarget: target });
+})("w:p1", text, text, Date.now(), false, undefined, { agentOnly: target !== undefined, expectedTarget: target, afterWriteFailure });
 
 const prompted = (): boolean => calls.some((call) => call.method === "agent.prompt");
 
@@ -218,9 +218,10 @@ it("ends a Codex command on its own server's answer, has the queue wait for a tu
   screens.visible = recorded("codex-0.167.0/composer-ultra-empty-100.ansi");
   const chosen = { threadId: "thread", selection: "first" };
   const over = Promise.resolve(true);
-  const answers: CommandAnswer[] = [{ text: "State: idle" }, { over }, "unknown", "changed", "unsent"];
+  const answers: CommandAnswer[] = [{ text: "State: idle" }, { over }, "unknown", { refused: "thread not found: thread" }, "changed", "unsent"];
   const taken: string[] = [];
-  const send = (text: string) => submit(undefined, undefined, text);
+  let uncertain = 0;
+  const send = (text: string) => submit(undefined, undefined, text, () => { uncertain++; });
   const status = spyOn(codex, "servedStatus").mockReturnValue({ threadId: "thread", model: null, context: null });
   const selected = spyOn(codex, "servedSelection").mockReturnValue(chosen);
   const connection = spyOn(codex, "servedConnection").mockReturnValue({
@@ -238,11 +239,17 @@ it("ends a Codex command on its own server's answer, has the queue wait for a tu
     // a bare /review has no bare form in the plain catalog: it still goes to the server, never to the TUI's picker
     expect(await send("/review")).toEqual({ over });
     await expect(send("/rename mine")).rejects.toMatchObject({ code: "timeout" });
+    expect(uncertain).toBe(1);
+    // Codex refused it: nothing ran, so it is neither typed nor left uncertain, and its reason is said
+    const refused = await send("/review").catch((error: unknown) => error);
+    expect(refused).toMatchObject({ code: "agent_refused" });
+    expect(String((refused as Error).message)).toContain("thread not found: thread");
+    expect(uncertain).toBe(1);
     await expect(send("/goal clear")).rejects.toMatchObject({ code: "pending_target_changed" });
     expect(prompted()).toBe(false);
     await send("/rename mine");
     expect(prompted()).toBe(true);
-    expect(taken).toEqual(["status", "review", "rename", "goal", "rename"]);
+    expect(taken).toEqual(["status", "review", "rename", "review", "goal", "rename"]);
   } finally {
     status.mockRestore();
     selected.mockRestore();

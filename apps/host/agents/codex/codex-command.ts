@@ -9,7 +9,7 @@
  * request can move the TUI.
  */
 import { isAbsolute } from "node:path";
-import { isObject, text, type Json, type ServedTurn, type TurnShape } from "../../approvals/codex-server-wire.ts";
+import { isObject, text, type Json, type Refused, type ServedTurn, type TurnShape } from "../../approvals/codex-server-wire.ts";
 import type { CodexCommand, CodexReadCommand } from "../common/command-driver.ts";
 
 /** The commands that only read: Chat lists them where the pane's own server answers them (codex-send.ts). */
@@ -51,18 +51,21 @@ export function codexCommand(name: string, input: string): CodexCommand | null {
  */
 type Failure = "unsent" | "changed" | "unknown";
 
-/** `text`: what Chat shows as the command's answer. `over`: the end of the turn it started, for the pane's queue. */
-export type CommandAnswer = { readonly text?: string; readonly over?: Promise<boolean> } | Failure;
+/**
+ * `text`: what Chat shows as the command's answer. `over`: the end of the turn it started, for the pane's queue.
+ * `refused`: Codex refused a review before it ran, for the reason it gave, so nothing is typed and Chat says why.
+ */
+export type CommandAnswer = { readonly text?: string; readonly over?: Promise<boolean> } | Failure | Refused;
 
 export interface CommandIo {
   /** One request of the thread's server. `write`: it changes something, so a lost answer is `unknown`, not `unsent`. */
   ask(method: string, params: Json, write?: true): Promise<Json | Failure>;
-  turn(input: string, shape: TurnShape): Promise<Failure | ServedTurn>;
+  turn(input: string, shape: TurnShape): Promise<Failure | ServedTurn | Refused>;
 }
 
 /** A thread that runs a turn takes the command in its terminal, as it did before. */
-function started(turn: Failure | ServedTurn): CommandAnswer {
-  if (typeof turn === "string") return turn;
+function started(turn: Failure | ServedTurn | Refused): CommandAnswer {
+  if (typeof turn === "string" || "refused" in turn) return turn;
   return turn.turn === "started" ? { over: turn.over } : "unsent";
 }
 

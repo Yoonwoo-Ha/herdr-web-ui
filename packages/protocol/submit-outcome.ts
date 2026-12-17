@@ -49,6 +49,8 @@ export function submitNotTyped(code: string): boolean {
     // Claude Code's rewind dialog was on screen: nothing went into it
     "rewind_dialog_open",
     "held_input",
+    // the agent's own server refused a command sent as data before it ran (a Codex review), with its reason
+    "agent_refused",
     "not_transmitted",
     "capabilities_unknown",
     // a message for an agent alone was not sent to a bridge that cannot keep that rule (HerdrSocket)

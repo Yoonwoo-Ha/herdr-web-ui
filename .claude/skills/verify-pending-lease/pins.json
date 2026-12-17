@@ -2,7 +2,7 @@
   "apps/host/terminal/input-guard.ts#pendingLease": "410fb0c7bcaf4b133bbe9e31e4b56124077b727bf88e02063772fcf34fecb92d",
   "apps/host/panes/pending-input.ts#lease": "22c740408d2d9370bbc144a83fc63915a3874121f99cdbee1d10215bc2e9c99b",
   "apps/host/core/connections.ts#lease": "c39ec1a998c4495442c0aa16636ab29d3c0900fb874547afbf70082b2d318397",
-  "apps/host/approvals/codex.ts#write": "ac770f021c61315d17a95f800885d792353c6c19b3a92cc032e9dfd0c392422b",
+  "apps/host/approvals/codex.ts#write": "c3a2320d877b1e2ca67318d604de5876c9e2820a2f6b724308e8cbab849aa955",
   "apps/host/core/composer.ts#lease": "cc89150ba52b6769e0522384ae84d57cf2d1aa5e7afd3eb63c9e327560fe6176",
   "apps/host/agents/opencode/opencode-skill-attach.ts#lease": "779bdcfb198a6d6f119d8e33ef0942143226c6f43a26e66d33f161b84c5c176c",
   "apps/host/core/input.ts#serialize": "5a19063395476d450f7b0db6b26979c7bf50fa1be2a3b733d1f54dcf5d345504",

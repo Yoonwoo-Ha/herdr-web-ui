@@ -71,10 +71,12 @@ That thread is the one the pane shows when the send reaches the PC. A command do
 conversation Chat displayed, as a plain message and `/plan` do (`expected_target`): a send that
 names a conversation is refused when it cannot go as data, and these commands are typed instead.
 
-A command ends one of three ways when it does not run. Nothing that changes the thread went (a
-refusal from Codex, a skill Codex does not list once under that name, a thread that runs a turn, a
-goal Codex would ask before replacing): the command is typed as before, under the same checks of
-the pane as any typed message. The pane no longer shows the thread it was sent for: nothing is
+A command ends one of four ways when it does not run. Nothing that changes the thread went (a
+refusal from Codex other than a review's, a skill Codex does not list once under that name, a thread
+that runs a turn, a goal Codex would ask before replacing): the command is typed as before, under
+the same checks of the pane as any typed message. Codex refused a review (`review/start` answers an
+error only before the review starts): nothing is typed, and the chat says it was not sent, with
+Codex's reason (`agent_refused`). The pane no longer shows the thread it was sent for: nothing is
 typed and the chat keeps the text. A request that changes the thread went and its answer was lost:
 nothing is typed, and the chat says to check the terminal. A Codex pane with no server of Ovis's
 own types every command as before.
