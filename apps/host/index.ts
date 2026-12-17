@@ -5,7 +5,7 @@ import { claimServerState, machineEngine, machineFailure, machineHerdrBinary, ma
 import { ProfileFolderError, profileFolderRefusal } from "./platform/profile-marker.ts";
 import { holdForLife, OwnerGuardBusy } from "./platform/owner-guard.ts";
 import { fleetPreview } from "./platform/preview.ts";
-import { createCore, type SocketData } from "./core/index.ts";
+import { createCore, serverPorts, StoppedSessions, type SocketData } from "./core/index.ts";
 import { ClientConnectionLog } from "./routes/client-connection-log.ts";
 import { RequestLog } from "./routes/request-log.ts";
 import { AuditLog } from "./services/access/audit-log.ts";
@@ -776,7 +776,11 @@ export function createServer(
     browserPanels.observe(event.machines);
     browserControls?.observe();
   }, { internal: true });
+  // what a restart of the runtime stops is recorded from the first roster on, so it can be offered after the next one
+  const stoppedSessions = new StoppedSessions(serverPorts(stateDir, core));
+  stoppedSessions.start();
   const services: RequestServices = {
+    stoppedSessions,
     runtimeMove: options.runtimeService ? moveService({
       stateDir, port: server.port ?? DEFAULT_PORT, serving: runtime, facts: () => options.runtimeService?.facts(),
       lock: { path: moveLockPath(herdrSocketPath()) },
@@ -918,6 +922,7 @@ export function createServer(
     },
     stop() {
       services.runtimeMove?.stop();
+      stoppedSessions.stop();
       // here, not in stopHost: a failed listen stops the host before the panels exist
       browserPanels?.stop();
       browserControls?.stop();

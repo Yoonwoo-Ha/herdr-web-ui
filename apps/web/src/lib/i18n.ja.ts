@@ -22,6 +22,7 @@ import { RELAY_JA } from "./i18n/relay.ja.ts";
 import { DASHBOARD_JA } from "./i18n/dashboard.ja.ts";
 import { RUNTIME_MOVE_JA } from "./i18n/runtime-move.ja.ts";
 import { MOVE_SUGGESTION_JA } from "./i18n/move-suggestion.ja.ts";
+import { STOPPED_SESSIONS_JA } from "./i18n/stopped-sessions.ja.ts";
 import { BROWSER_JA } from "./i18n/browser.ja.ts";
 import { APP_NAMES_JA } from "./i18n/app-names.ts";
 
@@ -150,6 +151,7 @@ const BASE: Record<string, string> = {
   "{current} of {total}": "{total}件中{current}件目",
   "Recent folders": "最近のフォルダー",
   "Dismiss": "閉じる",
+  "Restore": "復元",
   "OK": "OK",
   "Input line": "入力欄",
   "Settings": "設定",
@@ -795,6 +797,7 @@ export const JA_PARTS: Record<string, Record<string, string>> = {
   dashboard: DASHBOARD_JA,
   "runtime-move": RUNTIME_MOVE_JA,
   "move-suggestion": MOVE_SUGGESTION_JA,
+  "stopped-sessions": STOPPED_SESSIONS_JA,
   browser: BROWSER_JA,
 };
 

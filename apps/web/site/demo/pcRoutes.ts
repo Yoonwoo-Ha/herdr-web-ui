@@ -250,6 +250,8 @@ const STATIC_ROUTES: Record<string, (paneId: string) => Response> = {
   "/api/telemetry": () => noStore({ error: { code: "not_found", message: "This server sends no telemetry" } }, 404),
   // the demo keeps no browser panels, as a server that manages no PCs: a page opened here is this window's own
   "/api/browser-panels": () => noStore({ error: { code: "not_found", message: "The demo keeps no browser panels" } }, 404),
+  // the demo's PCs never restart: nothing was stopped, and a restore has nothing to start
+  "/api/sessions/stopped": () => noStore({ restart: null, sessions: [] }),
   "/api/herdr/update": () => noStore({ supported: false, phase: "idle", server_version: null, binary_version: null, stale: false, output: null, finished_at: null }),
   "/api/portal": () => noStore(demoPortal()),
   "/api/relay": () => noStore(demoRelayStatus()),

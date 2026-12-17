@@ -7,6 +7,7 @@ import { useT } from "../lib/i18n.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
 import { useOwnPcRow } from "./PagePcs.tsx";
 import { pcWordText } from "./relayPcState.tsx";
+import { StoppedPaneBanner } from "./StoppedSessionsNotice.tsx";
 
 function TerminalInputStatus({ waiting, resumeHeld, showPcFailure }: { waiting: boolean; resumeHeld: boolean; showPcFailure: boolean }) {
   const t = useT();
@@ -95,6 +96,7 @@ export function PaneTerminalBanners({ paneId, chatView, presented, shown, notice
   const t = useT();
   return (
       <div className="terminal-banners">
+        {paneId !== null && !observing && <StoppedPaneBanner paneId={paneId} />}
         {paneId !== null && held && !noticesDocked && (
           <div className="terminal-banner terminal-banner-warning" role="status">
             <span>{t("Another app has this pane open. It connects here as soon as that app lets go.")}</span>

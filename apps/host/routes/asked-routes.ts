@@ -22,6 +22,8 @@ import { ConversationNotStarted, ConversationUnavailable } from "../agents/commo
 import { catalogLocate, handleSideQuestionRequest } from "../panes/side-question.ts";
 import { paneContext } from "../agents/common/pane-context.ts";
 import { handleSessionHistoryRequest, handleSessionResumeRequest, SESSION_HISTORY_PATH, SESSION_RESUME_PATH } from "./session-history-routes.ts";
+import { handleStoppedSessionsRequest } from "./stopped-sessions-routes.ts";
+import { STOPPED_SESSIONS_PATH } from "../../../packages/protocol/stopped-sessions.ts";
 import { setRequestRoute } from "../platform/http.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
 import { handlePaneModelRequest } from "../panes/pane-model.ts";
@@ -124,6 +126,11 @@ export async function askedRoutes(route: RouteRequest): Promise<RouteAnswer> {
     setRequestRoute(SESSION_RESUME_PATH);
     // agent.start can legitimately take a minute; Bun's default idle timeout is shorter
     return handleSessionResumeRequest(request, { readOnly, agents, stores: { codexHome: options.codexHome, opencodeDb: options.opencodeDb, hermesHome: options.hermesHome }, holdOpen: (seconds) => ctx.timeout(request, seconds) });
+  }
+
+  if (pathname === STOPPED_SESSIONS_PATH) {
+    setRequestRoute(STOPPED_SESSIONS_PATH);
+    return handleStoppedSessionsRequest(request, { readOnly, service: ctx.services.stoppedSessions, holdOpen: (seconds) => ctx.timeout(request, seconds) });
   }
 
   const interaction = agents.interaction({

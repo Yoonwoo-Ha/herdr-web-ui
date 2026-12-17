@@ -152,13 +152,13 @@ export async function interruptedStatus(stateDir: string, port: JournalKey, fact
  * Codes for a start herdr or this server refused before anything was typed: the agent was not started. Any other failure
  * (the connection closed, a timeout) may follow keys herdr took, so that start stays unconfirmed.
  */
-const REFUSED = new Set(["session_in_use", "resume_in_progress", "other_machine", "cancelled", "connect_failed", "agent_pane_busy", "agent_name_taken", "agent_not_found", "agent_pane_unsupported", "pane_not_found", "invalid_params"]);
+export const START_REFUSED: ReadonlySet<string> = new Set(["session_in_use", "resume_in_progress", "other_machine", "cancelled", "connect_failed", "agent_pane_busy", "agent_name_taken", "agent_not_found", "agent_pane_unsupported", "pane_not_found", "invalid_params"]);
 
 /**
  * The person's ask to reopen the agents `shown` of the move `move`, with the journal's lock (takeJournalLock) held by the
  * caller throughout, so no other writer sets it aside or replaces it meanwhile: only those of them still offered now
  * (interruptedView), never one more; each claimed in the journal before its start, so none is started twice, and each
- * write made only over this move's own journal. A start refused (REFUSED) is `failed`; one whose answer was lost stays
+ * write made only over this move's own journal. A start refused (START_REFUSED) is `failed`; one whose answer was lost stays
  * `claimed`, shown as unconfirmed. `changed` when the move is no longer that one or none shown is offered any more, and
  * then nothing is written; `not_owner` when the move came from another herdr socket, or this server does not serve herdr.
  */
@@ -187,7 +187,7 @@ export async function reopenAgents(stateDir: string, port: JournalKey, move: str
       entry.reopen = "started";
       done.reopened++;
     } catch (error) {
-      if (!(error instanceof HerdrError && REFUSED.has(error.code))) { done.unconfirmed++; continue; }
+      if (!(error instanceof HerdrError && START_REFUSED.has(error.code))) { done.unconfirmed++; continue; }
       entry.reopen = `failed: ${error.message}`;
       done.failed++;
     }

@@ -1,5 +1,5 @@
 import { machineFailure, machineLayoutReason } from "../services/machines/machine-profile.ts";
-import type { createCore, SocketData } from "../core/index.ts";
+import type { createCore, SocketData, StoppedSessions } from "../core/index.ts";
 import { isSecureRequest } from "../services/access/auth.ts";
 import type { TailnetNodes } from "../services/access/tailnet-nodes.ts";
 import type { AgentInstaller } from "../panes/agent-catalog-install.ts";
@@ -64,6 +64,8 @@ type PortalStartup = { ok: true } | { ok: false; error: unknown };
 
 export interface RequestServices {
   readonly runtimeMove: MoveService | null;
+  /** the agents a restart of this PC's runtime stopped; null where the server keeps no record of them */
+  readonly stoppedSessions: StoppedSessions | null;
   readonly relay: RelayService;
   readonly relayReceiptIds: RelayReceiptIds;
   /** this server's route table (handleRequest), which a relay session hands each request it does not refuse itself */

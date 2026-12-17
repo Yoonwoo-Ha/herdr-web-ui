@@ -22,6 +22,7 @@ import { RELAY_ZH } from "./i18n/relay.zh.ts";
 import { DASHBOARD_ZH } from "./i18n/dashboard.zh.ts";
 import { RUNTIME_MOVE_ZH } from "./i18n/runtime-move.zh.ts";
 import { MOVE_SUGGESTION_ZH } from "./i18n/move-suggestion.zh.ts";
+import { STOPPED_SESSIONS_ZH } from "./i18n/stopped-sessions.zh.ts";
 import { BROWSER_ZH } from "./i18n/browser.zh.ts";
 import { APP_NAMES_ZH } from "./i18n/app-names.ts";
 
@@ -152,6 +153,7 @@ const BASE: Record<string, string> = {
   "{current} of {total}": "第 {current} 个，共 {total} 个",
   "Recent folders": "最近的文件夹",
   "Dismiss": "关闭",
+  "Restore": "恢复",
   "OK": "确定",
   "Input line": "输入框",
   "Settings": "设置",
@@ -800,6 +802,7 @@ export const ZH_PARTS: Record<string, Record<string, string>> = {
   dashboard: DASHBOARD_ZH,
   "runtime-move": RUNTIME_MOVE_ZH,
   "move-suggestion": MOVE_SUGGESTION_ZH,
+  "stopped-sessions": STOPPED_SESSIONS_ZH,
   browser: BROWSER_ZH,
 };
 

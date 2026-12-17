@@ -87,6 +87,53 @@ pi approvals. Command Code can wait for a reply from a connected Chat client.
 Review these behaviors separately when changing an adapter so terminal users keep
 their approval choices.
 
+## After a restart
+
+A reboot, or herdr's or herdr-core's server going down, ends every agent. herdr and
+herdr-core bring each pane back with a shell in its folder, and resume the agents they
+can themselves (herdr's `resume_agents_on_restore`, herdr-core's OSC 7577 reports). Ovis
+leaves those panes alone. Nothing is offered until 5 seconds after the restart is found,
+and only for panes still in the same folder with no agent in them.
+
+While the runtime runs, the host records the agents in this PC's panes every 10 seconds:
+kind and folder. The record is `stopped-sessions-<hash>.json` in the state folder, one
+per runtime socket, so it outlives the server. When the host finds the runtime under a new
+`herdr_lifetime`, these agents are the restart's:
+
+- the agents of the last record;
+- those that ended at most 30 seconds before it;
+- any agent an earlier restart left offered without an answer, for up to a week.
+
+The app shows one line, "N agent sessions were stopped by the restart", with **Restore
+all**, **Choose…** and **Not now**. Each such pane also shows **Restore** over its
+terminal, with when the agent was last seen running. Nothing starts until the person
+presses one.
+
+A restore starts the agent new, the same harness through the same launch Ovis uses for
+it, in its own pane and folder. Options typed by hand when it was first started are not
+carried over.
+
+Ovis never resumes a conversation on its own. No reading of a running agent tells for
+sure which conversation it showed the moment the runtime stopped: a `/clear`, `/resume`
+or a crash between two looks, or a record the agent removes as it exits, would make a
+guess wrong. **Earlier sessions…** beside each offer opens the picker for that pane's
+folder, where the person picks the conversation to reopen, and the picker checks it as it
+checks any resume.
+
+Before each start the host checks again that the pane's shell is in front, in that
+folder, under the same runtime. Where the runtime cannot say what is in front of the shell
+(Windows), nothing is started and the pane says to start the agent from its terminal.
+
+Each pane is answered once for every Ovis server of the runtime. A claim file in
+`ovis-stopped-sessions/` beside the runtime's socket is made before anything is typed, so
+a pane one server restored or set aside is offered by none. On Windows a named pipe has no
+folder, so the claims are kept in the state folder and only servers sharing it agree.
+Claims older than a week are removed. A server that stops between the claim and the start
+leaves the pane answered, so it is not offered again; start the agent from its terminal. A
+start refused before anything was typed is offered again. Any other failure,
+`agent_start_failed` included, is not: herdr-core answers it after typing the line when the
+agent is slow to come up.
+
 ## How a message reaches the agent
 
 1. The [web client](../apps/web/src/lib/host.ts) gives `createHostClient` from

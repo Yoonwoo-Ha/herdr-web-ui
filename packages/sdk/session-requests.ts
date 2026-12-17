@@ -2,6 +2,7 @@ import { machinePath } from "../protocol/machines.ts";
 import type { PaneModelChange, PaneModelChanged, PaneModelState } from "../protocol/pane-model.ts";
 import type { SessionHistoryAgent, SessionHistoryResponse, SessionResumeRequest, SessionResumeResponse } from "../protocol/session-history.ts";
 import type { SlashCommand } from "../protocol/slash-commands.ts";
+import type { StoppedSessionsOutcome, StoppedSessionsRequest, StoppedSessionsResponse } from "../protocol/stopped-sessions.ts";
 import type { CreateTabRequest, TabCreated } from "../protocol/workspace-lifecycle.ts";
 
 type Read<T> = (url: string, init: RequestInit) => Promise<T>;
@@ -71,6 +72,15 @@ export function sessionHistory(read: Read<SessionHistoryResponse>, machineId: st
 
 export function resumeSession(post: Post<SessionResumeResponse>, machineId: string, request: SessionResumeRequest, signal?: AbortSignal): Promise<SessionResumeResponse> {
   return post(machinePath(machineId, "sessions/resume"), request, signal);
+}
+
+/** The agents a restart of the PC's runtime stopped, offered to start again (protocol/stopped-sessions.ts). */
+export function stoppedSessions(read: Read<StoppedSessionsResponse>, machineId: string, signal?: AbortSignal): Promise<StoppedSessionsResponse> {
+  return read(machinePath(machineId, "sessions/stopped"), { method: "GET", cache: "no-store", ...(signal && { signal }) });
+}
+
+export function actOnStoppedSessions(post: Post<StoppedSessionsOutcome>, machineId: string, request: StoppedSessionsRequest, signal?: AbortSignal): Promise<StoppedSessionsOutcome> {
+  return post(machinePath(machineId, "sessions/stopped"), request, signal);
 }
 
 export function createTab(post: Post<TabCreated>, machineId: string, request: CreateTabRequest, signal?: AbortSignal): Promise<TabCreated> {

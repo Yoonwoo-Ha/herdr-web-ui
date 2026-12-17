@@ -4,3 +4,4 @@ export { AgentController, FirstMessageInterrupted, type AgentLaunch, type AgentS
 export { SessionManager } from "./session-manager.ts";
 export { confirmedTargets, targetRefusals } from "./session-targets.ts";
 export { workspaceFolder, resumeTimedOut, type HistoryFault, type PaneProcesses, type StoreOptions } from "./session-history.ts";
+export { serverPorts, StoppedSessions } from "./stopped-sessions.ts";

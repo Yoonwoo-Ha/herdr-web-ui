@@ -2,7 +2,8 @@ import { workspaceRequests } from "./workspace-requests.ts";
 import { machinePath } from "../protocol/machines.ts";
 import type { CodexHistoryView } from "../protocol/session-history.ts";
 import type { WorkspaceMoved, CreateTabRequest, MoveTabRequest, MoveTabToWorkspaceRequest, TabMoved, TabMovedToWorkspace, OpenWorktreeRequest, SessionHistoryAgent, SessionHistoryResponse, SessionResumeRequest, SessionResumeResponse, TabCreated, WorktreeInventory, WorktreeOpened } from "../protocol/protocol.ts";
-import { createTab as requestTab, historyUrl, resumeSession as requestResume, sessionHistory } from "./session-requests.ts";
+import { actOnStoppedSessions, createTab as requestTab, historyUrl, resumeSession as requestResume, sessionHistory, stoppedSessions } from "./session-requests.ts";
+import type { StoppedSessionsOutcome, StoppedSessionsRequest, StoppedSessionsResponse } from "../protocol/stopped-sessions.ts";
 import { ApiError, routeMissing, type HostHttp } from "./host-http.ts";
 
 export function createWorkspacesRequests(http: HostHttp) {
@@ -53,6 +54,14 @@ export function createWorkspacesRequests(http: HostHttp) {
     }
   }
 
+  function fetchStoppedSessions(machineId = "local", signal?: AbortSignal): Promise<StoppedSessionsResponse> {
+    return stoppedSessions(getJson, machineId, signal);
+  }
+
+  function restoreStoppedSessions(request: StoppedSessionsRequest, machineId = "local"): Promise<StoppedSessionsOutcome> {
+    return actOnStoppedSessions(postJson, machineId, request);
+  }
+
   function createTab(request: CreateTabRequest, machineId = "local"): Promise<TabCreated> {
     return requestTab(postJson, machineId, request);
   }
@@ -93,7 +102,7 @@ export function createWorkspacesRequests(http: HostHttp) {
 
   return {
     createWorkspace, createWorktree, listWorktrees, readWorktreeInventory, openWorktree, fetchSessionHistory, fetchCodexHistoryView,
-    resumeSession, sessionHistoryOffered, createTab, renameTab, moveTab, moveTabToWorkspace, closeTab,
+    resumeSession, sessionHistoryOffered, fetchStoppedSessions, restoreStoppedSessions, createTab, renameTab, moveTab, moveTabToWorkspace, closeTab,
     renameWorkspace, moveWorkspace, closeWorkspace, removeWorktree,
   };
 }
