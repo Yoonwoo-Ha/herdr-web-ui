@@ -6,6 +6,7 @@ import { rosterPanes } from "./dagPane.ts";
 import type { ViewedScope } from "./lastViewedPane.ts";
 import { machineOnline } from "./relay/pcSession.ts";
 import { splitPinnedGroups, type WorkspaceGroup } from "./sidebarPins.ts";
+import { pinnedFirst } from "./tabPins.ts";
 import { splitBackgroundGroups } from "./workspaceOrder.ts";
 
 type Roster = Pick<SessionSnapshot, "workspaces" | "tabs" | "panes" | "layouts">;
@@ -24,24 +25,25 @@ function step<T>(items: readonly T[], index: number, direction: -1 | 1): T | und
   return items[(index + direction + items.length) % items.length];
 }
 
-export function adjacentTabPane(roster: Roster, selectedPaneId: string | null, direction: -1 | 1, viewed: ViewedPane): string | null {
-  const strip = tabStrip(roster, selectedPaneId);
+/** `pinned`: the tabs the row draws first (lib/tabPins.ts). Next tab and a tab's number go by the row as it is drawn. */
+export function adjacentTabPane(roster: Roster, selectedPaneId: string | null, direction: -1 | 1, viewed: ViewedPane, pinned: ReadonlySet<string>): string | null {
+  const strip = tabStrip(roster, selectedPaneId, pinned);
   if (!strip || strip.tabs.length < 2) return null;
   const next = step(strip.tabs, strip.tabs.findIndex((tab) => tab.tab_id === strip.selected.tab_id), direction);
   return next ? tabPane(roster, strip.panes, next.tab_id, viewed) : null;
 }
 
-export function numberedTabPane(roster: Roster, selectedPaneId: string | null, number: number, viewed: ViewedPane): string | null {
-  const strip = tabStrip(roster, selectedPaneId);
+export function numberedTabPane(roster: Roster, selectedPaneId: string | null, number: number, viewed: ViewedPane, pinned: ReadonlySet<string>): string | null {
+  const strip = tabStrip(roster, selectedPaneId, pinned);
   const tab = strip?.tabs[number - 1];
   return strip && tab ? tabPane(roster, strip.panes, tab.tab_id, viewed) : null;
 }
 
-function tabStrip(roster: Roster, selectedPaneId: string | null) {
+function tabStrip(roster: Roster, selectedPaneId: string | null, pinned: ReadonlySet<string>) {
   const selected = roster.panes.find((pane) => pane.pane_id === selectedPaneId);
   if (!selected) return null;
   const panes = rosterPanes(roster.panes.filter((pane) => pane.workspace_id === selected.workspace_id), selectedPaneId);
-  const tabs = roster.tabs.filter((tab) => tab.workspace_id === selected.workspace_id && panes.some((pane) => pane.tab_id === tab.tab_id));
+  const tabs = pinnedFirst(roster.tabs.filter((tab) => tab.workspace_id === selected.workspace_id && panes.some((pane) => pane.tab_id === tab.tab_id)), pinned);
   return { selected, panes, tabs };
 }
 

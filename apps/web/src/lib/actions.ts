@@ -78,6 +78,13 @@ export interface AppActions {
    */
   closeTab: (() => void) | null;
   /**
+   * The palette's Close other tabs and Close tabs to the right: the open tab's own bulk closes, as its row's menu has
+   * them (TabStrip), with the same question, and the same tabs left open: a pinned tab, a tab holding a locked agent.
+   * null where Close tab is
+   */
+  closeOtherTabs: (() => void) | null;
+  closeTabsToRight: (() => void) | null;
+  /**
    * A sidebar agent row's Rename tab and Close tab: they select the row's pane, then ask its tab row (or the pane's
    * menu where the tab has no row) as the palette's Rename tab and Close tab do, with the same inline rename,
    * confirmation and lock check. null where that cannot be asked: a watching device or during the setup guide

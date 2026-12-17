@@ -151,7 +151,7 @@ async function checkDesktop(browser: Browser, origin: string, first: string, sec
     await tabMenu.waitFor();
     await tabMenuFocused();
     assert.deepEqual((await tabMenu.getByRole("menuitem").allTextContents()).filter((item) => item !== "Clear pane name"),
-      ["Rename pane", "Split right", "Split down", "Bring pane here…", "Zoom pane", "Close pane", "New tab with agent…", "Rename tab", "Close tab"], "the button's menu carries the open pane's actions and the tab's (the + is a shell tab, so the agent's dialog stays here)");
+      ["Rename pane", "Split right", "Split down", "Bring pane here…", "Zoom pane", "Close pane", "New tab with agent…", "Rename tab", "Pin tab", "Close tab"], "the button's menu carries the open pane's actions and the tab's (the + is a shell tab, so the agent's dialog stays here)");
     await page.keyboard.press("Escape");
     await tabMenu.waitFor({ state: "detached" });
     assert.equal(await tab.evaluate((node) => node === document.activeElement), true, "the button's menu returns focus to the tab");
@@ -200,7 +200,7 @@ async function checkDesktop(browser: Browser, origin: string, first: string, sec
     await stripMenu.waitFor({ state: "hidden" });
     await tab.click({ button: "right" });
     await tabMenu.waitFor();
-    assert.deepEqual(await tabMenu.getByRole("menuitem").allTextContents(), ["New tab with agent…", "Rename tab", "Close tab"], "right-click keeps the full tab menu: only tab actions");
+    assert.deepEqual(await tabMenu.getByRole("menuitem").allTextContents(), ["New tab with agent…", "Rename tab", "Pin tab", "Close tab"], "right-click keeps the full tab menu: only tab actions, and no bulk close for a workspace's one tab");
     assert.equal(await tabMenu.locator(".layout-map").count(), 0, "the canvas replaces the miniature pane picker");
     await page.keyboard.press("Escape");
     await tabMenu.waitFor({ state: "detached" });
@@ -209,7 +209,7 @@ async function checkDesktop(browser: Browser, origin: string, first: string, sec
       await tab.focus();
       await page.keyboard.press(key);
       await tabMenu.waitFor();
-      assert.deepEqual(await tabMenu.getByRole("menuitem").allTextContents(), ["New tab with agent…", "Rename tab", "Close tab"]);
+      assert.deepEqual(await tabMenu.getByRole("menuitem").allTextContents(), ["New tab with agent…", "Rename tab", "Pin tab", "Close tab"]);
       await page.keyboard.press("Escape");
       await tabMenu.waitFor({ state: "detached" });
       assert.equal(await tab.evaluate((node) => node === document.activeElement), true, `${key}: dismissal returns focus to the tab`);
@@ -225,8 +225,8 @@ async function checkDesktop(browser: Browser, origin: string, first: string, sec
     await tabMenuFocused();
     const narrowItems = await tabMenu.getByRole("menuitem").allTextContents();
     assert.deepEqual(narrowItems.slice(0, 2).sort(), ["canvas-first", "canvas-second"], "a narrow window's tab menu lists the tab's panes first");
-    assert.deepEqual(narrowItems.slice(-3), ["New tab with agent…", "Rename tab", "Close tab"], "the strip's + is a shell tab: the menu keeps the agent's dialog");
-    assert.deepEqual(narrowItems.slice(2, -3).filter((item) => item !== "Clear pane name"),
+    assert.deepEqual(narrowItems.slice(-4), ["New tab with agent…", "Rename tab", "Pin tab", "Close tab"], "the strip's + is a shell tab: the menu keeps the agent's dialog");
+    assert.deepEqual(narrowItems.slice(2, -4).filter((item) => item !== "Clear pane name"),
       ["Rename pane", "Close pane"], "the touch menu carries the open pane's actions but no split or zoom, between its panes and the tab's");
     await page.setViewportSize({ width: 1280, height: 800 });
     await tabMenu.waitFor({ state: "detached" });
@@ -702,7 +702,7 @@ async function checkTouchTablet(browser: Browser, origin: string, first: string,
     await menu.waitFor();
     const tabletItems = await menu.getByRole("menuitem").allTextContents();
     assert.deepEqual(tabletItems.filter((item) => item !== "Clear pane name"),
-      ["Rename pane", "Split right", "Split down", "Bring pane here…", "Zoom pane", "Close pane", "New tab with agent…", "Rename tab", "Close tab"], "a wide touch canvas keeps split and zoom in its menu");
+      ["Rename pane", "Split right", "Split down", "Bring pane here…", "Zoom pane", "Close pane", "New tab with agent…", "Rename tab", "Pin tab", "Close tab"], "a wide touch canvas keeps split and zoom in its menu");
     await screenshot(page, "tablet-menu");
     await page.keyboard.press("Escape");
     await menu.waitFor({ state: "detached" });

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from "bun:test";
 
 import type { Machine } from "../../../../packages/protocol/machines.ts";
-import { adjacentAgent, agentStepOrder, clearAgentStep, drawnAgentList, publishAgentRows, stepAgent, syncAgentStep, zoomedAway, type AgentTarget, type DrawnAgentList } from "./adjacentTarget.ts";
+import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
+import { adjacentAgent, adjacentTabPane, agentStepOrder, clearAgentStep, drawnAgentList, numberedTabPane, publishAgentRows, stepAgent, syncAgentStep, zoomedAway, type AgentTarget, type DrawnAgentList } from "./adjacentTarget.ts";
 import { sidebarPinKey } from "./sidebarPins.ts";
 
 const a: AgentTarget = { machineId: "local", paneId: "w1-1" };
@@ -194,6 +195,32 @@ describe("agentStepOrder", () => {
 
   it("is empty with no agent anywhere", () => {
     expect(agentStepOrder([machine("local", "connected", [{ pane_id: "p2", workspace_id: "w1" }])], [])).toEqual([]);
+  });
+});
+
+describe("Next tab and a tab's number", () => {
+  const ids = ["t1", "t2", "t3"];
+  const roster: Pick<SessionSnapshot, "workspaces" | "tabs" | "panes" | "layouts"> = {
+    workspaces: [], layouts: [],
+    tabs: ids.map((id, index) => ({ tab_id: id, workspace_id: "w1", label: "", number: index + 1, pane_count: 1, focused: false, agent_status: "idle" })),
+    panes: ids.map((id) => ({ pane_id: `${id}:p`, workspace_id: "w1", tab_id: id, terminal_id: `${id}:term`, revision: 1, focused: false, agent_status: "idle" })),
+  };
+  const neverViewed = (): undefined => undefined;
+
+  it("go by herdr's order where no tab is pinned", () => {
+    const none: ReadonlySet<string> = new Set();
+    expect(adjacentTabPane(roster, "t1:p", 1, neverViewed, none)).toBe("t2:p");
+    expect(adjacentTabPane(roster, "t1:p", -1, neverViewed, none)).toBe("t3:p");
+    expect(numberedTabPane(roster, "t1:p", 1, neverViewed, none)).toBe("t1:p");
+  });
+
+  it("go by the row as it is drawn, pinned tabs first", () => {
+    const pinned: ReadonlySet<string> = new Set(["t2"]);
+    expect(adjacentTabPane(roster, "t1:p", 1, neverViewed, pinned)).toBe("t3:p");
+    expect(adjacentTabPane(roster, "t1:p", -1, neverViewed, pinned)).toBe("t2:p");
+    expect(adjacentTabPane(roster, "t3:p", 1, neverViewed, pinned)).toBe("t2:p");
+    expect(numberedTabPane(roster, "t1:p", 1, neverViewed, pinned)).toBe("t2:p");
+    expect(numberedTabPane(roster, "t1:p", 2, neverViewed, pinned)).toBe("t1:p");
   });
 });
 

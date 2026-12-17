@@ -255,6 +255,8 @@ export const SETTINGS_KO: Record<string, string> = {
   "maximize fullscreen full screen focus": "최대화 전체 화면 집중",
   "kill stop end remove pane split": "종료 중지 끝내기 제거 패널 분할",
   "kill stop end remove tab": "종료 중지 끝내기 제거 탭",
+  "kill stop end remove all other tabs but this": "종료 중지 끝내기 제거 다른 나머지 모두 탭",
+  "kill stop end remove tabs right after following": "종료 중지 끝내기 제거 오른쪽 뒤 다음 탭",
   "lens chat terminal conversation": "보기 채팅 터미널 대화",
   "panel drawer hide show": "패널 서랍 숨기기 보기",
   "search find narrow sidebar": "검색 찾기 좁히기 사이드바",

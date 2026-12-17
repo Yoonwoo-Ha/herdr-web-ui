@@ -4,7 +4,7 @@ import type { TelemetryAction } from "../../../../packages/protocol/telemetry.ts
 import { moveDestinations } from "../lib/layoutTargets.ts";
 import { useAppLayout, MachineContext, useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { ArrowDownAZ, Bell, Columns2, CornerLeftUp, Folder, FolderInput, FolderOpen, FolderSearch, GitBranch, Globe, History, ListFilter, LoaderCircle, Maximize2, MessageSquarePlus, Minimize2, Monitor, PanelLeft, Pencil, Pin, Plus, Puzzle, RefreshCw, RotateCcw, Rows2, Search, Settings, SunMoon, SwitchCamera, TextSearch, X } from "lucide-react";
+import { ArrowDownAZ, ArrowRightToLine, Bell, Columns2, CopyX, CornerLeftUp, Folder, FolderInput, FolderOpen, FolderSearch, GitBranch, Globe, History, ListFilter, LoaderCircle, Maximize2, MessageSquarePlus, Minimize2, Monitor, PanelLeft, Pencil, Pin, Plus, Puzzle, RefreshCw, RotateCcw, Rows2, Search, Settings, SunMoon, SwitchCamera, TextSearch, X } from "lucide-react";
 
 import "./CommandPalette.css";
 import { MENU_HEADING_CLS, menuItemClasses } from "./ui/menuClasses.ts";
@@ -22,6 +22,8 @@ import { actionAliases, rankByTitle, requestSettingsPage, settingsPageEntries } 
 import { Ownership, runPluginActionToEnd } from "../lib/pluginRun.ts";
 import { modalOpenBesides, shortcutDisplayKeys, formatKeys, type ShortcutId } from "../lib/shortcuts.ts";
 import { useSettings } from "../lib/settings.ts";
+import { usePaneLocked } from "../lib/paneLocks.ts";
+import { tabsToBulkClose, type TabCloseScope } from "../lib/tabBulkClose.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { displayPaneTitle, StatusBadge } from "./SidebarParts.tsx";
 import { useSettingsPages } from "../lib/settingsPages.ts";
@@ -201,6 +203,7 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
   const { settings } = useSettings();
   const firstLines = useSyncExternalStore(subscribeTabLabels, shownTabLabels, shownTabLabels);
   const machineId = useMachineId();
+  const paneLocked = usePaneLocked(machineId);
   const api = useMachineApi();
   const touch = useMediaQuery("(pointer: coarse)");
   const settingsPages = useSettingsPages();
@@ -340,6 +343,10 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
   const selectedPane = snapshot?.panes.find((pane) => pane.pane_id === selectedPaneId);
   const browseStart = selectedPane && panePath(selectedPane) ? panePath(selectedPane) : null;
   const tabShown = selectedPane !== undefined;
+  // the open tab's bulk closes, only where its row's menu would close a tab too (lib/tabBulkClose.ts), and never on a PC this device only watches
+  const bulkCloses = (scope: TabCloseScope): boolean => !watching && !!snapshot && selectedTab !== null && tabsToBulkClose(snapshot, machineId, selectedTab, scope, settings.pinnedTabs, paneLocked).length > 0;
+  const closesOthers = bulkCloses("others");
+  const closesRight = bulkCloses("right");
   const { repositoryWorkspaces } = useRepositoryWorkspaces({ machineId, snapshot, online, watching, offered: worktreesOffered, listWorktrees: api.listWorktrees, readWorktreeInventory: api.readWorktreeInventory });
   const selectedWorkspaceInfo = snapshot?.workspaces.find((workspace) => workspace.workspace_id === selectedPane?.workspace_id);
   const startsWorktrees = selectedWorkspaceInfo !== undefined && (selectedWorkspaceInfo.worktree ? !selectedWorkspaceInfo.worktree.is_linked_worktree : repositoryWorkspaces.has(selectedWorkspaceInfo.workspace_id));
@@ -367,6 +374,8 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
     ...(zoomPane && zoom && tabPanes > 1 ? [{ id: "zoom", label: t(zoom === "off" ? "Unzoom pane" : "Zoom pane"), icon: zoom === "off" ? Minimize2 : Maximize2, shortcut: "zoom-pane" as const, run: () => zoomPane(zoom) }] : []),
     ...(actions.closePane && !overDialog ? [{ id: "close-pane", label: t("Close pane"), icon: X, shortcut: "close-pane" as const, run: () => { if (!modalOpenBesides(surface.current)) { tally(() => actions.counted?.("close_pane", "palette")); actions.closePane?.(); } } }] : []),
     ...(actions.closeTab && !overDialog ? [{ id: "close-tab", label: t("Close tab"), icon: X, shortcut: "close-tab" as const, run: () => { if (!modalOpenBesides(surface.current)) actions.closeTab?.(); } }] : []),
+    ...(actions.closeOtherTabs && !overDialog && closesOthers ? [{ id: "close-other-tabs", label: t("Close other tabs"), icon: CopyX, run: () => { if (!modalOpenBesides(surface.current)) actions.closeOtherTabs?.(); } }] : []),
+    ...(actions.closeTabsToRight && !overDialog && closesRight ? [{ id: "close-tabs-right", label: t("Close tabs to the right"), icon: ArrowRightToLine, run: () => { if (!modalOpenBesides(surface.current)) actions.closeTabsToRight?.(); } }] : []),
     { id: "view", label: t(view === "chat" ? "Switch to terminal" : "Switch to chat"), icon: SwitchCamera, shortcut: "toggle-view", run: () => actions.toggleView("palette") },
     ...(actions.searchConversation ? [{ id: "search-conversation", label: t("Search conversation"), icon: TextSearch, run: actions.searchConversation }] : []),
     { id: "sidebar", label: t("Toggle sidebar"), icon: PanelLeft, shortcut: "toggle-sidebar", run: actions.toggleSidebar },
@@ -381,7 +390,7 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
     ...(online ? [{ id: "browse-folders", label: t("Browse folders"), icon: FolderSearch, keepOpen: true, run: () => browseTo(browseStart ?? home ?? "~") }] : []),
     ...(actions.openLocalPage ? [{ id: "local-page", label: t("Open a page on this PC…"), icon: Globe, keepOpen: true, run: () => { setQuery("localhost:"); setFilter("all"); setSelection(NO_SELECTION); inputRef.current?.focus(); } }] : []),
     { id: "refresh", label: t("Refresh"), icon: RefreshCw, run: actions.refresh },
-  ], [actions, overDialog, surface, splitPane, zoomPane, tabPanes, zoom, view, t, selectedPaneId, tabShown, renameOffered, worktreeHere, historyHere, sortWorkspaces, machineId, online, browseTo, browseStart, home]);
+  ], [actions, overDialog, surface, splitPane, zoomPane, tabPanes, zoom, view, t, selectedPaneId, tabShown, renameOffered, closesOthers, closesRight, worktreeHere, historyHere, sortWorkspaces, machineId, online, browseTo, browseStart, home]);
 
   const settingsActions = useMemo(() => {
     const icons = new Map(settingsPages.map(({ id, icon }) => [id, icon]));

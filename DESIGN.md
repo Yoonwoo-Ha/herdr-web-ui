@@ -291,6 +291,7 @@ Comfortable values are `:root`; the Compact column is the complete `[data-densit
 | `--tab-h` | `calc(var(--control-h) - 5px)` | — | Desktop header tab height |
 | `--tab-min-w` | `120px` | — | Minimum tab width in the header strip |
 | `--tab-max-w` | `220px` | — | Maximum tab width in the header strip and in a pane's document panel |
+| `--tab-pinned-w` | `44px` | — | A pinned tab's width in every tab row: its icon and status alone, as wide as `--touch-target` so a finger reaches it |
 | `--tab-more-w` | `52px` | — | Tab overflow button width |
 | `--status-bar-h` | `28px` | — | Desktop status bar height |
 | `--pane-bar-h` | `28px` | — | Split pane header bar height, and the tab row of a pane's document panel |

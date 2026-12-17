@@ -284,8 +284,8 @@ export async function checkMobileTabs(browser: Browser, origin: string): Promise
 
       const tabs = await openTabs(page);
       assert.equal(await page.locator(".app-header .header-tabs-sheet").getAttribute("aria-expanded"), "true", "the chevron says its list is open");
-      assert.deepEqual(await tabs.locator(".row-sheet-item .row-sheet-label").allTextContents(), ["Tab 1", ...TAB_LABELS, "Move tab right", "New terminal", "New tab with agent…"],
-        "the list holds the workspace's tabs in order, the first tab's one move, and New terminal and New tab with agent…");
+      assert.deepEqual(await tabs.locator(".row-sheet-item .row-sheet-label").allTextContents(), ["Tab 1", ...TAB_LABELS, "Move tab right", "Pin tab", "Close other tabs", "Close tabs to the right", "New terminal", "New tab with agent…"],
+        "the list holds the workspace's tabs in order, the first tab's one move, its pin and bulk closes, and New terminal and New tab with agent…");
       assert.equal(await tabs.locator('.row-sheet-item[aria-current="true"]').textContent(), "Tab 1", "the open tab is marked");
       assert.deepEqual(await tabs.locator(".row-sheet-aside").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label"))),
         ["Close Tab 1", ...TAB_LABELS.map((label) => `Close ${label}`)], "each tab has its own Close, named for it");

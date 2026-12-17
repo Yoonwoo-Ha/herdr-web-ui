@@ -58,6 +58,8 @@ export function actionAliases(t: Translate): Readonly<Record<string, string>> {
     zoom: t("maximize fullscreen full screen focus"),
     "close-pane": t("kill stop end remove pane split"),
     "close-tab": t("kill stop end remove tab"),
+    "close-other-tabs": t("kill stop end remove all other tabs but this"),
+    "close-tabs-right": t("kill stop end remove tabs right after following"),
     view: t("lens chat terminal conversation"),
     sidebar: t("panel drawer hide show"),
     "filter-sidebar": t("search find narrow sidebar"),

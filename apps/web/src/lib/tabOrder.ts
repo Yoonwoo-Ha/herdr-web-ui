@@ -24,3 +24,30 @@ export function tabDropBoundary(rects: readonly { left: number; right: number }[
   const before = rects.findIndex((rect) => x < (rect.left + rect.right) / 2);
   return before < 0 ? rects.length : before;
 }
+
+/**
+ * The row draws its first `lead` tabs as a group of their own (the pinned tabs, lib/tabPins.ts), and a tab moves only
+ * among its own group: a boundary outside the group becomes the group's nearest edge.
+ */
+export function groupTabBoundary(drawn: readonly string[], lead: number, tabId: string, boundary: number): number {
+  const [first, last] = drawn.indexOf(tabId) < lead ? [0, lead] : [lead, drawn.length];
+  return Math.min(last, Math.max(first, boundary));
+}
+
+/**
+ * The row draws pinned tabs first while herdr keeps its own order, so a move asked for in the drawn row is told to
+ * herdr in its order: the boundary there (counted before removing the tab, as herdr counts) that puts the tab beside
+ * the same neighbour of its group. null when the drawn row would not change, or the tab would leave its group.
+ */
+export function herdrTabBoundary(order: readonly string[], drawn: readonly string[], lead: number, tabId: string, boundary: number): number | null {
+  const asked = movedTabOrder(drawn, tabId, boundary);
+  if (asked === null) return null;
+  const leading = (id: string | undefined): boolean | null => id === undefined ? null : drawn.indexOf(id) < lead;
+  const at = asked.indexOf(tabId);
+  const group = leading(tabId);
+  if (group !== at < lead) return null;
+  const after = asked[at + 1];
+  const before = asked[at - 1];
+  const told = leading(after) === group ? order.indexOf(after!) : leading(before) === group ? order.indexOf(before!) + 1 : null;
+  return told !== null && movedTabOrder(order, tabId, told) !== null ? told : null;
+}

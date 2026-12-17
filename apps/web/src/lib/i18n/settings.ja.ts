@@ -255,6 +255,8 @@ export const SETTINGS_JA: Record<string, string> = {
   "maximize fullscreen full screen focus": "最大化 フルスクリーン 全画面 フォーカス",
   "kill stop end remove pane split": "終了 停止 削除 ペイン 分割",
   "kill stop end remove tab": "終了 停止 削除 タブ",
+  "kill stop end remove all other tabs but this": "終了 停止 削除 ほか 他 残り すべて タブ",
+  "kill stop end remove tabs right after following": "終了 停止 削除 右 右側 後ろ 以降 タブ",
   "lens chat terminal conversation": "表示 チャット ターミナル 会話",
   "panel drawer hide show": "パネル ドロワー 非表示 表示",
   "search find narrow sidebar": "検索 探す 絞り込み サイドバー",

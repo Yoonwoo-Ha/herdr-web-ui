@@ -6,9 +6,10 @@ import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/p
 import { AppLayoutContext, appLayoutOf, type LayoutOffer } from "../lib/machineContext.tsx";
 import { isLayoutResizing } from "../lib/resizeHold.ts";
 import { RosterContext, RosterStore } from "../lib/rosterStore.ts";
-import { SettingsProvider } from "../lib/settings.ts";
+import { PINNED_TABS_STORAGE_KEY, SettingsProvider } from "../lib/settings.ts";
 import { BACK_QUERY } from "../lib/sheetHistory.ts";
 import { setSidebarPins } from "../lib/sidebarPins.ts";
+import { tabPinKey } from "../lib/tabPins.ts";
 import { usageCounters } from "../lib/usageCounters.ts";
 import type { RowMenuItem } from "./RowMenu.tsx";
 
@@ -352,6 +353,44 @@ describe("the pane canvas on a PC the Herdr app lays out", () => {
       // the pressed Close holds the focus before the confirmation opens, so Cancel hands it back there (Safari focuses no clicked button)
       expect(pressedFocus).toBe(1);
       await page.render(null);
+    }
+  });
+
+  it("asks before Close pane takes the last pane of a pinned tab, and closes the last pane of another tab at once", async () => {
+    // two tabs of one pane each: a tab closes with its last pane
+    const two: SessionSnapshot = {
+      ...snapshot, layouts: [],
+      tabs: ["t1", "t2"].map((tab_id, index) => ({ ...snapshot.tabs[0]!, tab_id, number: index + 1, pane_count: 1, focused: index === 0 })),
+      panes: [pane("p1", "named"), { ...pane("p2"), tab_id: "t2" }],
+    };
+    page.window.localStorage.setItem(PINNED_TABS_STORAGE_KEY, JSON.stringify([tabPinKey("local", two.panes[0]!)]));
+    const bodies: unknown[] = [];
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/pane/close") && typeof init?.body === "string") bodies.push(JSON.parse(init.body));
+      return Response.json({});
+    }, { preconnect: globalThis.fetch.preconnect }));
+    try {
+      await draw(TUI, two);
+      const closeOf = (target: HerdrPane) => actionsRef.current!(target, { counted: false }).find((item) => item.id === "close")!;
+      await act(async () => { closeOf(two.panes[0] as HerdrPane).run(); });
+      expect(bodies).toEqual([]);
+      expect(asking()).toHaveLength(1);
+      const saidOfPinned = asking()[0]!.querySelector("p")?.textContent;
+      await page.render(null);
+      await draw(TUI, two);
+      await act(async () => { closeOf(two.panes[1] as HerdrPane).run(); });
+      expect(bodies).toEqual([{ pane_id: "p2" }]);
+      expect(asking()).toHaveLength(0);
+      // the question of a pane at work, in a tab that is not pinned, says another thing: it closes no pinned tab
+      await page.render(null);
+      const atWork: SessionSnapshot = { ...two, panes: [two.panes[0]!, { ...two.panes[1]!, agent_status: "working" }] };
+      await draw(TUI, atWork);
+      await act(async () => { closeOf(atWork.panes[1] as HerdrPane).run(); });
+      expect(asking()).toHaveLength(1);
+      expect(asking()[0]!.querySelector("p")?.textContent).not.toBe(saidOfPinned);
+    } finally {
+      fetch.mockRestore();
     }
   });
 

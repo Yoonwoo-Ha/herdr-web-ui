@@ -14,7 +14,6 @@ export const SIDEBAR_KO: Record<string, string> = {
   "Alerts muted": "알림 꺼짐",
   "Pin workspace": "워크스페이스 고정",
   "Unpin workspace": "워크스페이스 고정 해제",
-  "Pinned": "고정됨",
   "Background agents": "백그라운드 에이전트",
   "+{n} background": "+{n} 백그라운드",
   "+{n} ready": "+{n} 준비됨",

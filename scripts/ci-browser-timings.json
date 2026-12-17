@@ -131,6 +131,7 @@
   "scripts/deep-link-part2-demo-regression.ts": 24,
   "scripts/chat-virtual-part3-browser-qa.ts": 24,
   "scripts/relay-new-pc-press-regression.ts": 24,
+  "scripts/tab-pins-regression.ts": 24,
   "scripts/pwa-update-browser-qa.ts": 23,
   "scripts/markdown-outline-browser-qa.ts": 23,
   "scripts/virtual-source-browser-qa.ts": 23,

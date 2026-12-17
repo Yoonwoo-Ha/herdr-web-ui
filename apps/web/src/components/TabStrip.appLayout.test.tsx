@@ -110,7 +110,7 @@ describe("the tab strip on a PC the Herdr app lays out", () => {
   it("offers a TUI PC's tab its moves and rename, by menu, keys and a double-click", async () => {
     await withFetch(async () => {
       await draw(TUI);
-      expect(await menuOf()).toEqual(["move-right", "move-workspace", "new-agent-tab", "rename-tab", "close-tab"]);
+      expect(await menuOf()).toEqual(["move-right", "move-workspace", "new-agent-tab", "rename-tab", "pin-tab", "close-tab", "close-others", "close-right"]);
       expect(tab().getAttribute("aria-keyshortcuts")).toBe("Shift+F10 Alt+Shift+ArrowLeft Alt+Shift+ArrowRight");
       await doubleClick();
       expect(renameFields()).toBe(1);
@@ -127,7 +127,7 @@ describe("the tab strip on a PC the Herdr app lays out", () => {
   it("keeps a core PC's tab as the Herdr app names and orders it: New tab with agent and Close stay", async () => {
     await withFetch(async () => {
       await draw(APP_CORE);
-      expect(await menuOf()).toEqual(["new-agent-tab", "close-tab"]);
+      expect(await menuOf()).toEqual(["new-agent-tab", "pin-tab", "close-tab", "close-others", "close-right"]);
       expect(tab().getAttribute("aria-keyshortcuts")).toBe("Shift+F10");
       await doubleClick();
       expect(renameFields()).toBe(0);
@@ -145,7 +145,7 @@ describe("the tab strip on a PC the Herdr app lays out", () => {
     try {
       await withFetch(async () => {
         await draw(TUI);
-        expect(await menuOf()).toEqual(["move-right", "move-workspace", "new-agent-tab", "rename-tab"]);
+        expect(await menuOf()).toEqual(["move-right", "move-workspace", "new-agent-tab", "rename-tab", "pin-tab", "close-others", "close-right"]);
         await keyDown("Delete");
         await mouse(tab(), "auxclick", { button: 1 });
         expect(requested).toEqual([]);
@@ -176,7 +176,7 @@ describe("the tab strip on a PC the Herdr app lays out", () => {
   it("renames, reorders and moves a core PC's tab to another workspace where Ovis keeps its layout", async () => {
     await withFetch(async () => {
       await draw(OVIS_CORE);
-      expect(await menuOf()).toEqual(["move-right", "move-workspace", "new-agent-tab", "rename-tab", "close-tab"]);
+      expect(await menuOf()).toEqual(["move-right", "move-workspace", "new-agent-tab", "rename-tab", "pin-tab", "close-tab", "close-others", "close-right"]);
       await keyDown("F2");
       expect(renameFields()).toBe(1);
     });
@@ -293,7 +293,7 @@ describe("the tab strip on a PC the Herdr app lays out", () => {
     expect(marks()).toBe(0);
     await mouse(tab(), "click", { detail: 1 });
     expect(menuIds())
-      .toEqual(["pane:w1:t1:p", "pane:w1:t1:q", "rename", "move-right", "new-agent-tab", "rename-tab", "close-tab"]);
+      .toEqual(["pane:w1:t1:p", "pane:w1:t1:q", "rename", "move-right", "new-agent-tab", "rename-tab", "pin-tab", "close-tab", "close-others", "close-right"]);
     await pressMenu("pane:w1:t1:p");
     await mouse(tab(), "click", { detail: 1 });
     expect(picked).toEqual(["w1:t1:p"]);

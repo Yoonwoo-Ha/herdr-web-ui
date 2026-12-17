@@ -105,6 +105,8 @@ export interface Settings {
   /** hc 0.1.23's restore_screen: a terminal hc brings back after a loss shows the screen it lost (apps/host/herdr-core/restore-screen.ts) */
   restoreLostScreen: boolean;
   lockedAgents: string[];
+  /** the tabs every browser of the server draws pinned, by key (lib/tabPins.ts) */
+  pinnedTabs: string[];
   agentNamedGroups: boolean;
   agentGroupNames: string[];
   agentGroupOf: Record<string, string>;
@@ -285,6 +287,7 @@ export const DEFAULT_SETTINGS: Settings = {
   restoreReplacedServer: false,
   restoreLostScreen: false,
   lockedAgents: [],
+  pinnedTabs: [],
   agentNamedGroups: false,
   agentGroupNames: [],
   agentGroupOf: {},

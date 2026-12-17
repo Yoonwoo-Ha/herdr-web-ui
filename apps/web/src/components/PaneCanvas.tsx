@@ -30,6 +30,7 @@ import type { RenameRequest } from "../lib/useRenameRequest.ts";
 import { paneLifetimes } from "../lib/paneLifetime.ts";
 import { usePaneLocked } from "../lib/paneLocks.ts";
 import { sidebarPinKey } from "../lib/sidebarPins.ts";
+import { pinnedTabIds } from "../lib/tabPins.ts";
 import { optimisticRoster, useOptimisticSnapshot } from "../lib/optimisticRoster.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { displayPaneTitle } from "./SidebarParts.tsx";
@@ -351,7 +352,8 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
     if (tab) setRenamingTab(tab);
   }, [renameRequest]);
   useLayoutEffect(() => {
-    if (closeTabRequest === null || !loneRowHidden || tabsInHeader || !presented || watching) return;
+    // a close asked for several tabs is the tab row's (TabStrip): a lone tab with no row has no other tab to close
+    if (closeTabRequest === null || closeTabRequest.scope !== undefined || !loneRowHidden || tabsInHeader || !presented || watching) return;
     rowItems(presented)?.tab.find((item) => item.id === "close-tab" && !item.disabled)?.run();
   }, [closeTabRequest]);
   useEffect(() => { if (menu && !snapshot?.panes.some((item) => item.pane_id === menu.paneId)) setMenu(null); }, [snapshot, menu]);
@@ -435,11 +437,16 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
       },
     );
   };
+  const lastInWorkspace = (target: HerdrPane): boolean => (snapshot?.panes.filter((item) => item.workspace_id === target.workspace_id).length ?? 1) === 1;
+  // a tab closes with its last pane: a pinned tab's asks first, as the tab's own Close does (TabStrip)
+  const endsPinnedTab = (target: HerdrPane): boolean => {
+    const inTab = snapshot?.panes.filter((item) => item.tab_id === target.tab_id) ?? [];
+    return inTab.length === 1 && pinnedTabIds(settings.pinnedTabs, machineId, inTab).has(target.tab_id);
+  };
   const requestClose = (pane: HerdrPane): void => {
     const target = store.pane(machineId, pane);
     if (closingIn.current.has(target.workspace_id)) return;
-    const inWorkspace = snapshot?.panes.filter((item) => item.workspace_id === target.workspace_id).length ?? 1;
-    if (inWorkspace === 1 || target.agent_status === "working" || target.agent_status === "blocked") setClosing(target);
+    if (lastInWorkspace(target) || endsPinnedTab(target) || target.agent_status === "working" || target.agent_status === "blocked") setClosing(target);
     else closePaneOptimistic(target);
   };
   const zoom = (target: HerdrPane): void => run(async () => {
@@ -928,7 +935,9 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
         closeTabOptimistic(target);
       }} />}
     {closing && <ConfirmDialog title={t("Close pane {name}?", { name: displayPaneTitle(closing) })}
-      body={t("The pane's running processes will stop. Closing its last pane also closes the workspace.")}
+      body={endsPinnedTab(closing) && !lastInWorkspace(closing)
+        ? t("The pane's running processes will stop. It is the last pane of a pinned tab, which closes with it.")
+        : t("The pane's running processes will stop. Closing its last pane also closes the workspace.")}
       confirmLabel={t("Close pane")} onClose={() => setClosing(null)} onConfirm={() => { const target = closing; setClosing(null); closePaneOptimistic(target); }} />}
   </div></PaneFindContext.Provider></PaneSubmitContext.Provider>;
 }

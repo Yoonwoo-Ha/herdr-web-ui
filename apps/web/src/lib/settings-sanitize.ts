@@ -14,6 +14,7 @@ import { PREDICTIVE_ECHO_CHOICES, type PredictiveEcho } from "./terminalInput/pr
 import { RENDERER_CHOICES } from "./ghostty/rendererPick.ts";
 import { sanitizeShortcutOverrides } from "./shortcutBindings.ts";
 import { sanitizeGroupNames, sanitizeGroupOf } from "./namedAgentGroups.ts";
+import { sanitizeTabPins } from "./tabPins.ts";
 import { WEB_LINK_TARGETS } from "./webPanel.ts";
 import { FILE_OPEN_TARGETS } from "./filePresentation.ts";
 import { CLAUDE_EFFORTS, CLAUDE_LAUNCH_MODES, CODEX_EFFORTS, CODEX_LAUNCH_MODES, launchChoiceFault, sanitizeAgentModels, sanitizeAgentPermissions } from "./agentLaunchMode.ts";
@@ -104,6 +105,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     lockedAgents: Array.isArray(record["lockedAgents"])
       ? [...new Set(record["lockedAgents"].filter((key): key is string => typeof key === "string" && key.length > 0))].slice(0, MAX_PINS)
       : [...DEFAULT_SETTINGS.lockedAgents],
+    pinnedTabs: sanitizeTabPins(record["pinnedTabs"]),
     agentNamedGroups: typeof record["agentNamedGroups"] === "boolean" ? record["agentNamedGroups"] : DEFAULT_SETTINGS.agentNamedGroups,
     agentGroupNames: sanitizeGroupNames(record["agentGroupNames"]),
     agentGroupOf: sanitizeGroupOf(record["agentGroupOf"]),

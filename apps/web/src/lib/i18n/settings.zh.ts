@@ -255,6 +255,8 @@ export const SETTINGS_ZH: Record<string, string> = {
   "maximize fullscreen full screen focus": "最大化 全屏 专注",
   "kill stop end remove pane split": "结束 停止 关闭 移除 窗格 面板 拆分",
   "kill stop end remove tab": "结束 停止 关闭 移除 标签页",
+  "kill stop end remove all other tabs but this": "结束 停止 关闭 移除 其他 其余 所有 标签页",
+  "kill stop end remove tabs right after following": "结束 停止 关闭 移除 右侧 右边 之后 后面 标签页",
   "lens chat terminal conversation": "视图 聊天 终端 对话",
   "panel drawer hide show": "侧边栏 抽屉 隐藏 显示",
   "search find narrow sidebar": "搜索 查找 缩小 侧边栏",

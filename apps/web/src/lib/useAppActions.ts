@@ -14,6 +14,7 @@ import { rosterPanes } from "./dagPane.ts";
 import { adjacentTabPane, adjacentWorkspacePane, agentStepOrder, drawnAgentList, numberedTabPane, drawnWorkspaceRows, sidebarWorkspaceSteps, stepAgent, zoomedAway, type AgentTarget, type ViewedPane } from "./adjacentTarget.ts";
 import { lastViewedPane } from "./lastViewedPane.ts";
 import { currentSidebarPins, pinnedWorkspaceIds } from "./sidebarPins.ts";
+import { pinnedTabIds } from "./tabPins.ts";
 import { sortWorkspacesByName } from "./workspaceOrder.ts";
 import type { AppActions, PaneView, PaneControls } from "./actions.ts";
 import { selectionStill } from "./selectionMark.ts";
@@ -22,7 +23,7 @@ import { appCounted, closeFromPaneMenu, type AppCountingState } from "./appCount
 import { catchTypeAhead } from "./typeAhead.ts";
 import { optimisticRoster } from "./optimisticRoster.ts";
 import type { appLayoutOf } from "./machineContext.tsx";
-import type { useSettings } from "./settings.ts";
+import { useSettingsRef, type useSettings } from "./settings.ts";
 import type { usePaneLocked } from "./paneLocks.ts";
 import type { useAccessState } from "./useAccess.ts";
 import type { useMachinesRef, useRosterLoader } from "./useMachineRoster.ts";
@@ -118,6 +119,7 @@ export function useAppActions({
   setAddPcPreset, setMachineDialog, auth, canSignOut, lock, bell, enableNotifications, revealFiles, canReopenPanel, reopenClosedPanel, openWebPage, selectedSearchable,
   requestSearch, split, soloSlot, guideShown, paneLocked
 }: AppActionInputs): AppActions {
+  const latestSettings = useSettingsRef();
   const newTabTarget = (target?: { machineId: string; workspaceId: string }) => {
     const machineId = target?.machineId ?? selectionRef.current.machineId;
     const roster = machinesRef.current.find((m) => m.id === machineId)?.snapshot;
@@ -165,13 +167,13 @@ export function useAppActions({
       selectAdjacentTab: (direction) => {
         const roster = snapshotRef.current;
         const viewed: ViewedPane = (scope, id) => lastViewedPane(scope, selectedMachineId, id);
-        const next = roster ? adjacentTabPane(roster, selectedPaneId, direction, viewed) : null;
+        const next = roster ? adjacentTabPane(roster, selectedPaneId, direction, viewed, pinnedTabIds(latestSettings.current.pinnedTabs, selectedMachineId, roster.panes)) : null;
         if (next) selectPane(next);
       },
       selectTabNumber: (number) => {
         const roster = snapshotRef.current;
         const viewed: ViewedPane = (scope, id) => lastViewedPane(scope, selectedMachineId, id);
-        const next = roster ? numberedTabPane(roster, selectedPaneId, number, viewed) : null;
+        const next = roster ? numberedTabPane(roster, selectedPaneId, number, viewed, pinnedTabIds(latestSettings.current.pinnedTabs, selectedMachineId, roster.panes)) : null;
         if (next) selectPane(next);
       },
       selectAdjacentWorkspace: (direction) => {
@@ -357,6 +359,8 @@ export function useAppActions({
         if (target) closeFromPaneMenu(paneActionsRef.current, target);
       },
       closeTab: !tabCloseOffered ? null : () => requestCloseTab(selectedMachineId, selectedPaneId!),
+      closeOtherTabs: !tabCloseOffered ? null : () => requestCloseTab(selectedMachineId, selectedPaneId!, "others"),
+      closeTabsToRight: !tabCloseOffered ? null : () => requestCloseTab(selectedMachineId, selectedPaneId!, "right"),
       // the row's menu offers Rename only on a PC whose layout renames, and the tab row checks that and the lock again, as for the palette
       renameTabOf: auth?.role === "watch" || guideShown ? null : askTabOf(requestRename),
       closeTabOf: auth?.role === "watch" || guideShown ? null : askTabOf(requestCloseTab),

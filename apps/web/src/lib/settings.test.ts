@@ -23,6 +23,7 @@ import { sanitizeSettings as oldSanitizeSettings, saveSettings as oldSaveSetting
 import { themeFor } from "./themeFor.ts";
 import { RENDERER_KEY } from "./ghostty/rendererPick.ts";
 import { readStoredAppearance, storedAppearance } from "./themeBoot.ts";
+import { tabPinKey } from "./tabPins.ts";
 
 describe("saved theme migration", () => {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
@@ -347,6 +348,19 @@ describe("saved theme migration", () => {
     expect(loadSettings().phoneTabs).toBe("row");
     records.set("ovis:phone-tabs", "not json");
     expect(loadSettings().phoneTabs).toBe("row");
+  });
+
+  it("keeps the pinned tabs in a key of their own, out of an old tab's whole-record save", () => {
+    const key = tabPinKey("local", { tab_id: "w1:t1", terminal_id: "term-1" });
+    expect(loadSettings().pinnedTabs).toEqual([]);
+    saveSettings(sanitizeSettings({ pinnedTabs: [key] }));
+    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("pinnedTabs");
+    expect(records.get("ovis:pinned-tabs")).toBe(JSON.stringify([key]));
+    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
+    expect(loadSettings().pinnedTabs).toEqual([key]);
+    expect(loadSettings().terminalFontSize).toBe(18);
+    records.set("ovis:pinned-tabs", "not json");
+    expect(loadSettings().pinnedTabs).toEqual([]);
   });
 
   it("keeps Chat Markdown style in its own key, out of an old tab's whole-record save", () => {
@@ -1886,6 +1900,15 @@ describe("shared settings", () => {
     expect(SETTING_SCOPE.lockedAgents).toBe("shared");
     expect(sanitizeSettings({ lockedAgents: ["local:p1", 3, "", "local:p1", "pc:w1:p2"] }).lockedAgents).toEqual(["local:p1", "pc:w1:p2"]);
     expect(sanitizeSettings({ lockedAgents: "local:p1" }).lockedAgents).toEqual([]);
+  });
+
+  it("pins no tab until one is pinned, shares the pins with every browser, and keeps only well-formed keys", () => {
+    const key = tabPinKey("local", { tab_id: "w1:t1", terminal_id: "term-1" });
+    expect(DEFAULT_SETTINGS.pinnedTabs).toEqual([]);
+    expect(SETTING_SCOPE.pinnedTabs).toBe("shared");
+    expect(sanitizeSettings({ pinnedTabs: [key, 3, "", key, "local:p1"] }).pinnedTabs).toEqual([key]);
+    expect(sanitizeSettings({ pinnedTabs: key }).pinnedTabs).toEqual([]);
+    expect("pinnedTabs" in telemetrySettingsSnapshot({ ...DEFAULT_SETTINGS, pinnedTabs: [key] })).toBe(false);
   });
 
   it("draws no named agent group until one is turned on, shared by every browser (#2431)", () => {

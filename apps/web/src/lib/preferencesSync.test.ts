@@ -1,10 +1,16 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { handlePreferencesRequest, PreferenceStore } from "../../../host/services/preferences.ts";
+import type { PreferencesChange, SharedPreferences } from "../../../../packages/protocol/preferences.ts";
 import { sharedSettings } from "./settings.ts";
 import { DEFAULT_SETTINGS, type Settings } from "./settings-model.ts";
 import { sanitizeSettings } from "./settings-sanitize.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
 import { prunePaneMutes } from "./paneMutes.ts";
 import { preferencesChange, takePreferences, type Baseline, type Local } from "./preferencesSync.ts";
+import { tabPinKey } from "./tabPins.ts";
 
 const base = (settings: Settings, pins: readonly string[] | null, muted: readonly string[] | null = null): Baseline => ({ settings: sharedSettings(settings), pins, muted });
 const local = (settings: Settings, pins: readonly string[], muted: readonly string[] | null = null): Local => ({ settings, pins, muted });
@@ -263,5 +269,55 @@ describe("preferences sync", () => {
     expect(prunePaneMutes(keys, [connected("local", ["w1:p1"]), connected("pc-2", ["w1:p1"])])).toEqual(["w1:p1", theirs, third]);
     expect(prunePaneMutes(keys, [connected("pc-2", ["w1:p1"])])).toEqual(["w1:p1", "w1:gone", theirs, third]);
     expect(prunePaneMutes([paneStorageId("pc", "w1:p1"), theirs], [connected("pc", [])])).toEqual([theirs]);
+  });
+});
+
+describe("pinned tabs between the devices of one server", () => {
+  const first = tabPinKey("local", { tab_id: "w1:t1", terminal_id: "term-1" });
+  const second = tabPinKey("local", { tab_id: "w1:t2", terminal_id: "term-2" });
+  const pinning = (keys: string[]): Settings => ({ ...DEFAULT_SETTINGS, pinnedTabs: keys });
+  let dir: string;
+  let store: PreferenceStore;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "ovis-tab-pins-"));
+    store = new PreferenceStore(dir);
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  const put = async (change: PreferencesChange | Record<string, unknown>): Promise<SharedPreferences> => {
+    const answer = await handlePreferencesRequest(new Request("http://x/api/preferences", { method: "PUT", body: JSON.stringify(change) }), store);
+    expect(answer.status).toBe(200);
+    return await answer.json() as SharedPreferences;
+  };
+
+  it("sends a pin made on one device, and a device that had none takes it", async () => {
+    const change = preferencesChange(base(DEFAULT_SETTINGS, []), local(pinning([first]), []));
+    expect(change?.settings).toEqual({ pinnedTabs: [first] });
+    const saved = await put(change!);
+    const taken = takePreferences(base(DEFAULT_SETTINGS, []), local(DEFAULT_SETTINGS, []), saved, null);
+    expect(taken.patch.pinnedTabs).toEqual([first]);
+    expect(preferencesChange(taken.base, local(pinning([first]), []))).toBeNull();
+  });
+
+  it("keeps both pins when two devices pin different tabs at once", async () => {
+    const saved = await put({ settings: { pinnedTabs: [first] } });
+    const taken = takePreferences(base(DEFAULT_SETTINGS, []), local(pinning([second]), []), saved, null);
+    expect(taken.patch.pinnedTabs).toEqual([first, second]);
+    expect(preferencesChange(taken.base, local(pinning([first, second]), []))?.settings).toEqual({ pinnedTabs: [first, second] });
+  });
+
+  it("takes an unpin made on another device", async () => {
+    await put({ settings: { pinnedTabs: [first, second] } });
+    const saved = await put({ settings: { pinnedTabs: [second] } });
+    const taken = takePreferences(base(pinning([first, second]), []), local(pinning([first, second]), []), saved, null);
+    expect(taken.patch.pinnedTabs).toEqual([second]);
+  });
+
+  it("keeps the pins through a save from a client that knows no pinned tabs, and through a restart", async () => {
+    await put({ settings: { pinnedTabs: [first] } });
+    const saved = await put({ settings: { language: "ko" }, pins: ["local:w1:p1"] });
+    expect(saved.settings.pinnedTabs).toEqual([first]);
+    expect(new PreferenceStore(dir).get().settings.pinnedTabs).toEqual([first]);
   });
 });

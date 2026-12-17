@@ -341,6 +341,7 @@
   --tab-h: calc(var(--control-h) - 5px);
   --tab-min-w: 120px;
   --tab-max-w: 220px;
+  --tab-pinned-w: 44px;
   --tab-more-w: 52px;
   --status-bar-h: 28px;
   --pane-bar-h: 28px;

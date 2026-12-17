@@ -6,7 +6,8 @@ import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { PaneInfo, SessionSnapshot, WorkspaceInfo } from "../../../../packages/protocol/protocol.ts";
 import type { AppActions } from "../lib/actions.ts";
 import { AppLayoutContext, appLayoutOf, type LayoutOffer } from "../lib/machineContext.tsx";
-import { SettingsProvider } from "../lib/settings.ts";
+import { PINNED_TABS_STORAGE_KEY, SettingsProvider } from "../lib/settings.ts";
+import { tabPinKey } from "../lib/tabPins.ts";
 import { CommandPalette } from "./CommandPalette.tsx";
 
 const TUI = appLayoutOf({ version: "0.9.5", protocol: 22 });
@@ -66,10 +67,10 @@ describe("the command palette on a PC the Herdr app lays out", () => {
     page.window.document.body.append(dialog);
   }
 
-  async function rows(offer: LayoutOffer, selectedPaneId: string, initialQuery: string, actions = actionsOf(offer), shown = snapshot, online = false): Promise<string[]> {
+  async function rows(offer: LayoutOffer, selectedPaneId: string, initialQuery: string, actions = actionsOf(offer), shown = snapshot, online = false, watching = false): Promise<string[]> {
     await page.render(null);
     await page.render(createElement(SettingsProvider, null, createElement(AppLayoutContext.Provider, { value: offer },
-      createElement(CommandPalette, { open: true, initialQuery, onClose: () => {}, machines, onSelect: () => {}, snapshot: shown, online, selectedPaneId, view: "chat", actions }))));
+      createElement(CommandPalette, { open: true, initialQuery, onClose: () => {}, machines, onSelect: () => {}, snapshot: shown, online, selectedPaneId, view: "chat", actions, watching }))));
     return listed();
   }
 
@@ -106,6 +107,44 @@ describe("the command palette on a PC the Herdr app lays out", () => {
     expect(await rows(TUI, "p1", ">close tab")).toEqual([]);
     addDialog();
     expect(await rows(TUI, "p1", ">close tab", closing)).toEqual([]);
+  });
+
+  const threeTabs: SessionSnapshot = {
+    ...snapshot, workspaces: [workspace("w1", 3)], layouts: [],
+    tabs: ["w1:t1", "w1:t2", "w1:t3"].map((tab_id, index) => ({ tab_id, workspace_id: "w1", label: "", number: index + 1, pane_count: 1, focused: index === 0, agent_status: "idle" })),
+    panes: [pane("first", "w1", "w1:t1"), pane("middle", "w1", "w1:t2"), pane("last", "w1", "w1:t3")],
+  };
+  const pressOnlyRow = () => act(async () => { oneInDoc<HTMLElement>('[class="menu-item-main"]').closest("button")!.click(); });
+
+  it("lists each bulk tab close where App offers it and it has a tab to close, and runs it", async () => {
+    const ran: string[] = [];
+    const closing = actionsOf(TUI, { closeOtherTabs: () => { ran.push("others"); }, closeTabsToRight: () => { ran.push("right"); } });
+    expect(await rows(TUI, "middle", ">close other tabs", closing, threeTabs)).toHaveLength(1);
+    await pressOnlyRow();
+    expect(await rows(TUI, "middle", ">close tabs right", closing, threeTabs)).toHaveLength(1);
+    await pressOnlyRow();
+    expect(ran).toEqual(["others", "right"]);
+    expect(await rows(TUI, "last", ">close tabs right", closing, threeTabs)).toEqual([]);
+    expect(await rows(TUI, "p3", ">close other tabs", closing)).toEqual([]);
+    const withheld = actionsOf(TUI, { closeOtherTabs: null, closeTabsToRight: null });
+    expect(await rows(TUI, "middle", ">close other tabs", withheld, threeTabs)).toEqual([]);
+    expect(await rows(TUI, "middle", ">close tabs right", withheld, threeTabs)).toEqual([]);
+    addDialog();
+    expect(await rows(TUI, "middle", ">close other tabs", closing, threeTabs)).toEqual([]);
+  });
+
+  it("lists no bulk tab close when every tab it would take is pinned", async () => {
+    const closing = actionsOf(TUI, { closeOtherTabs: () => {}, closeTabsToRight: () => {} });
+    page.window.localStorage.setItem(PINNED_TABS_STORAGE_KEY, JSON.stringify([threeTabs.panes[0]!, threeTabs.panes[2]!].map((pinned) => tabPinKey("local", pinned))));
+    expect(await rows(TUI, "middle", ">close other tabs", closing, threeTabs)).toEqual([]);
+    expect(await rows(TUI, "middle", ">close tabs right", closing, threeTabs)).toEqual([]);
+  });
+
+  it("lists no bulk tab close on a PC this device only watches, though App offers one", async () => {
+    const closing = actionsOf(TUI, { closeOtherTabs: () => {}, closeTabsToRight: () => {} });
+    expect(await rows(TUI, "middle", ">close other tabs", closing, threeTabs, false, true)).toEqual([]);
+    expect(await rows(TUI, "middle", ">close tabs right", closing, threeTabs, false, true)).toEqual([]);
+    expect(await rows(TUI, "middle", ">close other tabs", closing, threeTabs)).toHaveLength(1);
   });
 
   it("keeps Rename tab where a lone tab draws no row, whose dialog stands in for the row's field", async () => {
