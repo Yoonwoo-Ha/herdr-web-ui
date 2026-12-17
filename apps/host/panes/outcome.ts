@@ -98,7 +98,7 @@ export interface OutcomeObservation {
   readonly waitingSince?: number | undefined;
   readonly settledSince?: number | undefined;
   /** `named`: the agent named this very command (its hook), so a later send does not cut it off, only the window */
-  readonly evidence?: { readonly kind: "dialog" | "native" | "side-store"; readonly at: number; readonly catalogChanged?: true; readonly named?: true };
+  readonly evidence?: { readonly kind: "dialog" | "native" | "side-store"; readonly at: number; readonly catalogChanged?: true; readonly named?: true; readonly resultText?: string | undefined };
 }
 
 export const WINDOW_MS = 10 * 60_000;
@@ -609,7 +609,8 @@ export function commandOutcome(paneId: string, sent: CommandSend, observation: O
   const now = observation.now;
   const until = Math.min(sent.closedAt ?? Infinity, observation.nextAt ?? Infinity, sent.at + WINDOW_MS);
   const previous = sent.outcome;
-  const terminalOnly = sent.terminalRequired === true || (sent.agent === "omp" && sent.invocations[0]?.name.toLocaleLowerCase() === "btw");
+  // a command the agent took on its own channel opened no picker in the pane, whatever its row said as it was sent
+  const terminalOnly = (sent.terminalRequired === true && sent.path !== "live") || (sent.agent === "omp" && sent.invocations[0]?.name.toLocaleLowerCase() === "btw");
   let state: CommandOutcome["state"] = terminalOnly ? "terminal-required" : "accepted";
   let evidence = previous?.evidence ?? [];
   let catalogChanged = previous?.catalog_changed;
@@ -627,7 +628,7 @@ export function commandOutcome(paneId: string, sent: CommandSend, observation: O
       evidence = [{ kind: recorded !== null ? "transcript" : validExternal?.kind ?? "recognized-result",
         at: new Date(recorded ?? validExternal?.at ?? now).toISOString() }];
       catalogChanged = validExternal?.catalogChanged ?? result?.catalogChanged;
-      resultText = recorded === null && !validExternal ? result?.text.slice(0, 2000) : undefined;
+      resultText = recorded === null ? (validExternal ? validExternal.resultText : result?.text)?.slice(0, 2000) : undefined;
     } else if (sent.form?.interaction === "dialog" && previous?.state === "terminal-required") state = previous.state;
     else if (observation.nextAt !== undefined || now >= until) state = "unknown";
     else if (observation.dialog && (!sent.form?.dialog || sent.form.dialog === observation.dialog.reader)) state = "interaction-required";

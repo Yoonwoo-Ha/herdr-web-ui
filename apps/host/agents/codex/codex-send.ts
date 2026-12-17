@@ -1,9 +1,10 @@
 import { agentSessionKey, OVIS_CODEX_SOURCE, samePaneSession } from "../../../../packages/protocol/live-session.ts";
-import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
+import type { CommandForm, HerdrPane, SlashCommand } from "../../../../packages/protocol/protocol.ts";
 import { isPlainCodexText } from "../../../../packages/protocol/submit.ts";
 import { servedConnection, servedPlan, servedSelection, servedStatus, servedTurn, servesCommands } from "../../approvals/codex.ts";
 import { HerdrError, paneGet } from "../../herdr/client.ts";
 import { closeMention, type CommandDataRoute, type DataSent, type TextSent } from "../common/command-driver.ts";
+import { codexCommand, readCommands } from "./codex-command.ts";
 
 /** The app server can observe a switch away and back while a request awaits its last lookup. */
 export function codexSelectionCurrent(pane: Pick<HerdrPane, "agent_session" | "pane_id">): boolean {
@@ -61,24 +62,64 @@ async function shownThread(pane: HerdrPane, forUse?: "message"): Promise<string 
   return null;
 }
 
+const unanswered = () => new HerdrError("timeout", "Codex did not answer the command sent to its server; check the terminal before sending it again");
+
+const BARE: CommandForm = { match: "bare", interaction: "none" };
+
+/**
+ * The catalog of a pane on the Codex server Ovis started for it: `/plan` listed again, and, once that server named
+ * the thread the pane shows (`selected`), the commands it answers there: a bare `/review`, which reviews the
+ * uncommitted changes where the TUI would open its picker, and the commands that only read.
+ */
+export function servedCatalog(commands: SlashCommand[], selected: boolean): SlashCommand[] {
+  const builtin = (row: SlashCommand): boolean => row.source === "builtin" && (row.trigger ?? "/") === "/";
+  const offered = commands.map((row): SlashCommand => {
+    if (!builtin(row)) return row;
+    if (row.name === "plan") {
+      const { chatPaletteHidden: _, ...plan } = row;
+      return plan;
+    }
+    if (selected && row.name === "review" && !row.forms?.some((form) => form.match === "bare")) return { ...row, forms: [BARE, ...(row.forms ?? [])] };
+    return row;
+  });
+  if (!selected) return offered;
+  for (const [name, description] of Object.entries(readCommands)) {
+    if (offered.some((row) => builtin(row) && row.name === name)) continue;
+    offered.push({ name, description, source: "builtin", forms: [BARE], visibility: "offered", provenance: { transport: "static", verified: true } });
+  }
+  return offered;
+}
+
 export const codexCommands = {
   sessionBound: true as const,
-  // /compact stays typed. Compacting through the server aborts a turn Ovis may not have heard of yet.
   route(name: string, text: string): CommandDataRoute | null {
-    return name === "plan" && /^\/plan\s*$/u.test(text) ? { agent: "codex", kind: "plan" } : null;
+    return name === "plan" && /^\/plan\s*$/u.test(text) ? { agent: "codex", kind: "plan" } : codexCommand(name, text);
   },
-  offers(paneId: string, name: string): boolean {
-    return name === "plan" && servesCommands(paneId);
+  liveCatalog(paneId: string, commands: SlashCommand[]): SlashCommand[] {
+    return servesCommands(paneId) ? servedCatalog(commands, servedSelection(paneId) !== null) : commands;
   },
   async send({ pane, mayWrite, confirm }: { pane: HerdrPane; mayWrite: () => boolean; confirm?: (() => Promise<boolean>) | undefined }, route: CommandDataRoute): Promise<DataSent | null> {
     if (route.agent !== "codex") return null;
+    if (route.kind !== "plan") {
+      const connection = servedConnection(pane.pane_id);
+      const selected = connection?.selection() ?? null;
+      // no thread of Ovis's own server to address: typed as before, under the composer's own check of the target
+      if (!connection || !selected) return null;
+      if (!codexSelectionCurrent(pane) || await shownThread(pane) !== selected.threadId || connection.selection() !== selected) throw targetChanged();
+      const at = Date.now();
+      const answer = await connection.command(route, mayWrite, confirm);
+      if (answer === "unsent") return null;
+      if (answer === "changed") throw targetChanged();
+      if (answer === "unknown" || connection.selection() !== selected) throw unanswered();
+      return { at, ran: true, ...(answer.text === undefined ? {} : { resultText: answer.text }), ...(answer.over === undefined ? {} : { over: answer.over }) };
+    }
     const threadId = await shownThread(pane);
     if (threadId === null) return null;
     const at = Date.now();
     const answer = await servedPlan(pane.pane_id, threadId, mayWrite, confirm);
     if (answer === "unsent") return null;
     if (answer === "changed") throw targetChanged();
-    if (answer === "unknown") throw new HerdrError("timeout", "Codex did not answer the command sent to its server; check the terminal before sending it again");
+    if (answer === "unknown") throw unanswered();
     return { at, ran: true };
   },
 };

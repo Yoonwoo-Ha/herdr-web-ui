@@ -116,7 +116,8 @@ export function outcomeRows(turns: readonly ConversationTurn[], outcomes: readon
 }
 
 export function outcomeResultText(outcome: CommandOutcome, dismissed: boolean): string | null {
-  if (dismissed || outcome.state !== "result-observed" || outcome.evidence.at(-1)?.kind !== "recognized-result") return null;
+  const kind = outcome.evidence.at(-1)?.kind;
+  if (dismissed || outcome.state !== "result-observed" || !(kind === "recognized-result" || (kind === "native" && outcome.path === "live"))) return null;
   return outcome.result_text || null;
 }
 

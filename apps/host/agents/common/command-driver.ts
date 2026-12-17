@@ -1,10 +1,26 @@
 import type { TaskOutcome } from "../../../../packages/protocol/session-turn.ts";
 
-export type CommandDataRoute = { agent: "opencode"; kind: "compact" } | { agent: "opencode"; kind: "command"; name: string; text: string }
+/** The Codex commands that only read (agents/codex/codex-command.ts). */
+export type CodexReadCommand = "status" | "usage" | "mcp" | "skills";
+
+/** A Codex command Chat sends by the request Codex's own TUI makes for it (agents/codex/codex-command.ts). */
+export type CodexCommand = { readonly agent: "codex" } & (
+  | { readonly kind: CodexReadCommand }
+  | { readonly kind: "skill"; readonly name: string; readonly input: string }
+  | { readonly kind: "review"; readonly instructions: string }
+  | { readonly kind: "rename"; readonly name: string }
+  | { readonly kind: "goal"; readonly argument: string }
+);
+
+export type CommandDataRoute = CodexCommand | { agent: "opencode"; kind: "compact" } | { agent: "opencode"; kind: "command"; name: string; text: string }
   | { agent: "codex"; kind: "plan" } | { agent: "omo"; kind: "effort"; level: string };
 
-/** A command sent by data: when it went, and whether the answer itself shows it ran (an OpenCode command's callback, Codex's settings, OmO's control answer). */
-export interface DataSent { at: number; ran: boolean }
+/**
+ * A command sent by data: when it went, and whether the answer itself shows it ran (an OpenCode command's callback,
+ * Codex's settings, OmO's control answer). `resultText`: what the agent answered, for Chat to show under the command.
+ * `over`: the end of the turn the command started, as the agent's own server tells it (ServedTurn).
+ */
+export interface DataSent { at: number; ran: boolean; resultText?: string; over?: Promise<boolean> }
 
 /** The agent's own id for the turn a message became, and how that turn ended: `outcome_unknown` where the agent did not say. */
 export interface HarnessTask { readonly id: string; readonly outcome: Promise<TaskOutcome> }

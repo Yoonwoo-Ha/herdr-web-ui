@@ -1,11 +1,13 @@
 import { AGENT_SOURCES } from "../skills/index.ts";
 import { resolveAgent } from "../agents/common/pane-context.ts";
-import { expect, it, spyOn } from "bun:test";
+import { expect, it, mock, spyOn } from "bun:test";
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import { SUPPORTED_AGENT_KINDS } from "../../../packages/protocol/supported-agents.ts";
 import { storeAgentVersion } from "../agents/common/agent-version.ts";
 import { SESSION_HISTORY_AGENTS } from "../../../packages/protocol/session-history.ts";
 import { agentDriver, driverApprovals, transcriptReader } from "../agents/agent-driver.ts";
+import type { CommandAnswer } from "../agents/codex/codex-command.ts";
+import type { CodexCommand } from "../agents/common/command-driver.ts";
 import * as codex from "../approvals/codex.ts";
 import * as herdr from "../herdr/client.ts";
 import * as runtime from "../herdr-core/runtime.ts";
@@ -93,6 +95,49 @@ it("sends the command and the next turn only to the thread still shown, asking t
     status.mockRestore();
     plan.mockRestore();
     turn.mockRestore();
+  }
+});
+
+it("takes a Codex command's answer from the thread still shown, leaves one that never went to the terminal, and refuses one that may have run", async () => {
+  const target = { ...pane, agent: "codex", agent_session: { kind: "id", source: "herdr:codex", value: "thread", agent: "codex" } } satisfies HerdrPane;
+  const live = spyOn(herdr, "paneGet").mockResolvedValue(target);
+  const status = spyOn(codex, "servedStatus").mockReturnValue({ threadId: "thread", model: null, context: null });
+  const chosen = { threadId: "thread", selection: "choice" };
+  let selected: typeof chosen | null = chosen;
+  let answer: CommandAnswer = { text: "State: idle" };
+  const command = mock(async (_route: CodexCommand, _mayWrite: () => boolean): Promise<CommandAnswer> => answer);
+  const connection = spyOn(codex, "servedConnection").mockReturnValue({ selection: () => selected, command } as unknown as codex.Connection);
+  try {
+    const asked = route("codex", "/status")!;
+    expect(asked).toEqual({ agent: "codex", kind: "status" });
+    expect(await sendCommandAsData(target, asked, () => true)).toMatchObject({ ran: true, resultText: "State: idle" });
+    const over = Promise.resolve(true);
+    answer = { over };
+    const started = await sendCommandAsData(target, route("codex", "/review")!, () => true);
+    expect(started).toMatchObject({ ran: true, over });
+    expect(started).not.toHaveProperty("resultText");
+    answer = "unsent";
+    expect(await sendCommandAsData(target, asked, () => true)).toBeNull();
+    answer = "changed";
+    await expect(sendCommandAsData(target, asked, () => true)).rejects.toMatchObject({ code: "pending_target_changed" });
+    answer = "unknown";
+    await expect(sendCommandAsData(target, asked, () => true)).rejects.toMatchObject({ code: "timeout" });
+    // the TUI moved to another thread and back while the command was out: its answer is of no thread Chat chose
+    command.mockImplementationOnce(async () => { selected = { ...chosen }; return { text: "late" }; });
+    await expect(sendCommandAsData(target, asked, () => true)).rejects.toMatchObject({ code: "timeout" });
+    expect(command).toHaveBeenCalledTimes(6);
+    live.mockResolvedValue({ ...target, agent_session: { ...target.agent_session, value: "replacement" } });
+    await expect(sendCommandAsData(target, asked, () => true)).rejects.toMatchObject({ code: "pending_target_changed" });
+    live.mockResolvedValue(target);
+    selected = null;
+    expect(await sendCommandAsData(target, asked, () => true)).toBeNull();
+    connection.mockReturnValue(null);
+    expect(await sendCommandAsData(target, asked, () => true)).toBeNull();
+    expect(command).toHaveBeenCalledTimes(6);
+  } finally {
+    live.mockRestore();
+    status.mockRestore();
+    connection.mockRestore();
   }
 });
 

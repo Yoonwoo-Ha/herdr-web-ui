@@ -249,6 +249,12 @@ describe("outcomeResultText", () => {
   const printed = "Hermes CLI Status\n\nSession ID: fixture\nAgent Running: No";
   const recognized = outcome({ text: "/status", created_at: at, state: "result-observed", evidence: [{ kind: "recognized-result", at }], result_text: printed });
 
+  test("shows a live command's native answer until dismissed", () => {
+    const answer = outcome({ ...recognized, path: "live", evidence: [{ kind: "native", at }] });
+    expect(outcomeResultText(answer, false)).toBe(printed);
+    expect(outcomeResultText(answer, true)).toBeNull();
+  });
+
   test("shows a recognized result's text verbatim, line breaks kept, until it is dismissed here", () => {
     expect(outcomeResultText(recognized, false)).toBe(printed);
     expect(outcomeResultText(recognized, true)).toBeNull();

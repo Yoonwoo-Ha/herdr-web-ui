@@ -902,8 +902,9 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
             sending.path = "live";
             noteSubmitted(paneId, text, recorded(command), viaData.at);
             // evidence counts only after the send it belongs to (outcome.ts)
-            if (viaData.ran) noteCommandEvidence(paneId, command.id, { kind: "native", at: Math.max(Date.now(), viaData.at + 1) });
-            return;
+            if (viaData.ran) noteCommandEvidence(paneId, command.id, { kind: "native", at: Math.max(Date.now(), viaData.at + 1), resultText: viaData.resultText });
+            // a command that started a turn: the pane's queue waits for that turn's own end, as behind a message
+            return viaData.over ? { over: viaData.over } : undefined;
           }
           if (refused !== undefined) throw refused;
           // nothing reached the agent: what follows types it as before

@@ -17,18 +17,9 @@ export function commandDataRoute(command: CommandSend, text: string): CommandDat
   return agentDriver(command.agent).commands?.route(command.invocations[0]!.name, text) ?? null;
 }
 
-/**
- * A pane's catalog with the rows Chat leaves out of its palette for want of a result (`chatPaletteHidden`) offered again
- * where their command goes as data and its answer is the result: `/plan` of a Codex on Ovis's own server.
- */
+/** Offer forms with a native result only on the pane whose connection supplies it. */
 export function withDataRoutes(agent: string | null, paneId: string, commands: SlashCommand[]): SlashCommand[] {
-  const offers = agentDriver(agent).commands?.offers;
-  if (!offers) return commands;
-  return commands.map((command) => {
-    if (!command.chatPaletteHidden || command.source !== "builtin" || !offers(paneId, command.name)) return command;
-    const { chatPaletteHidden: _, ...offered } = command;
-    return offered;
-  });
+  return agentDriver(agent).commands?.liveCatalog?.(paneId, commands) ?? commands;
 }
 
 /**

@@ -178,6 +178,20 @@ describe("evidence-only command outcomes", () => {
     expect(outcome({ ...send("/btw hi", "claude", [row("btw")]), terminalRequired: true }, { transcript: local("/btw") }).state).toBe("terminal-required");
     expect(outcome(send("/btw hi", "omp", [row("btw")])).state).toBe("terminal-required");
   });
+  it("shows what the agent answered a command it took on its own channel, never as terminal-required, and its own record over that answer", () => {
+    const review: SlashCommand = { name: "review", description: "", source: "builtin", forms: [{ match: "other", interaction: "none" }] };
+    const typed = { ...send("/review", "codex", [review]), terminalRequired: true as const };
+    const answered = { kind: "native", at: at + 1, resultText: "State: idle\nModel: gpt" } as const;
+    expect(outcome(typed, { evidence: answered }).state).toBe("terminal-required");
+    const live = { ...typed, path: "live" as const };
+    expect(outcome(live).state).toBe("accepted");
+    expect(outcome(live, { evidence: answered })).toMatchObject({ state: "result-observed", evidence: [{ kind: "native" }], result_text: answered.resultText, path: "live" });
+    expect(outcome(live, { evidence: { kind: "native", at: at + 1 } })).not.toHaveProperty("result_text");
+    const recorded = outcome(live, { evidence: answered, transcriptAt: at + 2 });
+    expect(recorded).toMatchObject({ state: "result-observed", evidence: [{ kind: "transcript" }] });
+    expect(recorded).not.toHaveProperty("result_text");
+    expect(outcome(live, { evidence: { ...answered, resultText: "x".repeat(2500) } }).result_text).toHaveLength(2000);
+  });
   it("marks a row with forms but no bare form terminal-required only when sent without an argument", () => {
     const pane = { pane_id: "picker", workspace_id: "w", tab_id: "t", terminal_id: "picker-terminal", focused: false, revision: 0, agent: "claude", agent_status: "idle" } as HerdrPane;
     const fast: SlashCommand = { name: "fast", description: "", source: "builtin", forms: claudeSource.forms?.fast };

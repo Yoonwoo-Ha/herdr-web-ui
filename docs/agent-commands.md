@@ -38,6 +38,52 @@ answer or a connection that never opened types the command; no answer after the 
 or agent picked in OpenCode's terminal but not yet sent there is not used by a routed command,
 where the TUI's own Enter would commit it first.
 
+### Codex on its own app server
+
+Codex has no request that runs a slash command by name. A pane Ovis started on a Codex app server
+of its own ([`OVIS_CODEX_APP_SERVER`](guide.md#configuration)) sends these commands by the
+request Codex's own TUI makes for each
+([`codex-command.ts`](../apps/host/agents/codex/codex-command.ts)):
+
+| Sent from Chat | Request | What Chat shows |
+| --- | --- | --- |
+| `$skill …`, at the start of the message | `skills/list` for the thread's folder, then `turn/start` with the text and the one enabled skill of that name | the turn, in the conversation |
+| `/review`, `/review <instructions>` | `review/start` on the same thread: the uncommitted changes, or the instructions | the review, in the conversation |
+| `/rename <name>` | `thread/name/set`, then `thread/read` | the name Codex kept |
+| `/goal`, `/goal <objective>`, `/goal pause`, `resume` or `clear` | `thread/goal/get`, `thread/goal/set`, `thread/goal/clear` | the goal and its state |
+| `/status` | `thread/read` | state, model, folder, session |
+| `/usage` | `account/usage/read`, `account/rateLimits/read` | this conversation's estimate and the limits |
+| `/mcp` | `mcpServerStatus/list` | each server, its state and tool count |
+| `/skills` | `skills/list` | the enabled skills |
+| `/plan` | `thread/settings/update` | nothing: the mode changed |
+
+The catalog lists `/status`, `/usage`, `/mcp` and `/skills`, and gives `/review` a bare form, only
+for a pane whose server has named the thread the pane shows.
+
+Every request names that thread, and goes only while it is still the one the pane shows: the
+selection, the sender's own check of the pane, the server's loaded threads and the sender's right
+to type are asked again right before each request, and the selection once more after its answer.
+A skill and a review start a turn through the same `Connection.startTurn` a plain message uses, so
+they start only on a thread at rest that waits on no question or approval, and the pane's queue
+waits for that turn's end.
+
+That thread is the one the pane shows when the send reaches the PC. A command does not carry the
+conversation Chat displayed, as a plain message and `/plan` do (`expected_target`): a send that
+names a conversation is refused when it cannot go as data, and these commands are typed instead.
+
+A command ends one of three ways when it does not run. Nothing that changes the thread went (a
+refusal from Codex, a skill Codex does not list once under that name, a thread that runs a turn, a
+goal Codex would ask before replacing): the command is typed as before, under the same checks of
+the pane as any typed message. The pane no longer shows the thread it was sent for: nothing is
+typed and the chat keeps the text. A request that changes the thread went and its answer was lost:
+nothing is typed, and the chat says to check the terminal. A Codex pane with no server of Ovis's
+own types every command as before.
+
+These stay typed: `/compact`, because `thread/compact/start` takes a thread id alone and cannot be
+made to refuse a turn that started meanwhile; `/new`, `/resume` and `/fork`, because no request
+moves the thread the TUI shows; a bare `/rename`, `/goal edit`, `/mcp login` and `/usage daily`,
+which the TUI answers on its own screen.
+
 ## How Ovis chooses an agent driver
 
 The host resolves the running agent before `AgentController` looks up its
@@ -101,7 +147,8 @@ seconds, which marks it `terminal-required`.
 Some listed commands only work with an argument: their row has forms, none of them `bare`
 (Claude's `/fast`, Codex's `/review`, Hermes' `/new`, cmd's `/model`). Sent without one, the agent
 opens its own picker in the pane, so the send is marked `terminal-required` from the start
-([`commandSendFrom`](../apps/host/panes/command-sends.ts)). It still goes to the agent.
+([`commandSendFrom`](../apps/host/panes/command-sends.ts)). It still goes to the agent. A send the
+agent took as data opened no picker, and is never `terminal-required`.
 
 Chat picks the argument of some commands itself. A row with a `picker` (Antigravity's `/model`
 and `/effort`) names a part of the pane's model switch
@@ -143,7 +190,8 @@ send. Commands show a chip under their bubble ([`apps/web/src/lib/outcomeChip.ts
 - `recognized-result`: a reader of kind `result` matched a complete, recorded layout that appeared
   after this send's own echo and was not on screen when it was sent.
 - `native`: the agent's own event stream or API answer, including the answer to a command sent as
-  data.
+  data. What that answer said shows under the chip (`result_text`), until the agent's own record of
+  the command takes its place.
 - `side-store`: reserved for an agent's own side store; nothing produces it.
 
 A screen that changed after the send folds under the chip as an unconfirmed preview, only inside

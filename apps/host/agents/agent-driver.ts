@@ -1,5 +1,5 @@
 import { isCmdProcess, SHELL_AGENT_KINDS } from "../../../packages/hc/agent-identity.ts";
-import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
+import type { HerdrPane, SlashCommand } from "../../../packages/protocol/protocol.ts";
 import type { PaneProcessInfoProcess } from "../../../packages/protocol/runtime-api.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
 import type { SessionHistoryAgent } from "../../../packages/protocol/session-history.ts";
@@ -55,7 +55,7 @@ interface CommandDriver {
   /** The request sent to the agent names the selected conversation. */
   readonly sessionBound?: true;
   route(name: string, text: string): CommandDataRoute | null;
-  readonly offers?: (paneId: string, name: string) => boolean;
+  readonly liveCatalog?: (paneId: string, commands: SlashCommand[]) => SlashCommand[];
   send(context: OpenCodeCommandContext & { omoSocket(): Promise<string | null>; confirm?: (() => Promise<boolean>) | undefined }, route: CommandDataRoute): Promise<DataSent | null>;
 }
 

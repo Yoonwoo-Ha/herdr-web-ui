@@ -1551,6 +1551,74 @@ describe("Ovis on the pane's Codex server", () => {
       expect(await sent).toMatchObject({ turn: "started" });
     });
 
+    describe("while Codex 0.177.4 reviews the pane's own thread", () => {
+      /** What Codex's server told a subscribed client while a review ran, started by another client and by that client. */
+      const REVIEW = JSON.parse(readFileSync(join(import.meta.dir, "..", "fixtures", "codex-app-server-review-0.177.4.json"), "utf8")) as {
+        byOther: { request: { threadId: string }; heard: Message[] };
+        startedHere: { request: { threadId: string }; response: Message; heard: Message[] };
+      };
+      /** `heard` as far as the turn Codex starts for the reviewer, and what it told after. */
+      const aroundReviewer = (heard: Message[]): [Message[], Message[]] => {
+        const at = heard.findIndex((message) => message["method"] === "turn/started") + 1;
+        return [heard.slice(0, at), heard.slice(at)];
+      };
+
+      it("keeps the thread the pane's own through a review started in its terminal, and tells the review's end as the turn's", async () => {
+        const { request: { threadId }, heard } = REVIEW.byOther;
+        const codex = await atRest([threadId], "0.177.4");
+        const chosen = servedSelection("w1:p1");
+        expect(chosen?.threadId).toBe(threadId);
+        const [toReviewer, after] = aroundReviewer(heard);
+        for (const message of toReviewer) codex.send(message);
+        await read(codex);
+        // the reviewer's turn names the review's as its root, as a subagent's names its parent's
+        expect(servedSelection("w1:p1")).toBe(chosen);
+        const behind = await servedTurn("w1:p1", threadId, "next", crypto.randomUUID(), () => true);
+        if (typeof behind === "string" || behind.turn !== "running") throw new Error(`the review was not met as a running turn: ${JSON.stringify(behind)}`);
+        expect(await soFar(codex, behind.over)).toBe("pending");
+        for (const message of after) codex.send(message);
+        expect(await behind.over).toBe(true);
+        expect(servedSelection("w1:p1")).toBe(chosen);
+        expect(servedTurnEnd("w1:p1")).toBe("answered");
+        expect(codex.received.filter((message) => message["method"] === "turn/start")).toEqual([]);
+      });
+
+      it("keeps a thread's review apart from one another thread enters meanwhile", async () => {
+        const { request: { threadId }, heard } = REVIEW.byOther;
+        const codex = await atRest([threadId], "0.177.4");
+        const chosen = servedSelection("w1:p1");
+        expect(chosen?.threadId).toBe(threadId);
+        const [toReviewer] = aroundReviewer(heard);
+        for (const message of toReviewer.slice(0, -1)) codex.send(message);
+        codex.send({ method: "item/started", params: { threadId: "another-thread", turnId: "its-review", item: { type: "enteredReviewMode", id: "its-item" } } });
+        codex.send(toReviewer.at(-1)!);
+        await read(codex);
+        expect(servedSelection("w1:p1")).toBe(chosen);
+      });
+
+      it("has the queue wait for the whole of a review Chat started, sends no steer into it, and keeps the thread after it", async () => {
+        const { request: recorded, response, heard } = REVIEW.startedHere;
+        const codex = await atRest([recorded.threadId], "0.177.4");
+        const connection = servedConnection("w1:p1")!;
+        const chosen = connection.selection();
+        const sent = connection.command({ agent: "codex", kind: "review", instructions: "look at the tests" }, () => true);
+        const review = await request(codex, "review/start");
+        expect(review["params"]).toEqual(recorded);
+        codex.send({ id: review["id"], result: response });
+        const answer = await sent;
+        if (typeof answer === "string" || answer.over === undefined) throw new Error(`the review was not taken: ${JSON.stringify(answer)}`);
+        const [toReviewer, after] = aroundReviewer(heard);
+        for (const message of toReviewer) codex.send(message);
+        expect(await soFar(codex, answer.over)).toBe("pending");
+        // Codex steers no review (the fixture's steer.reviewTurn): a Send now is the terminal's, as on a thread at rest
+        expect(await connection.steer(recorded.threadId, "now", crypto.randomUUID(), async () => {}, () => {})).toBe("unsent");
+        expect(codex.received.filter((message) => message["method"] === "turn/steer")).toEqual([]);
+        for (const message of after) codex.send(message);
+        expect(await answer.over).toBe(true);
+        expect(connection.selection()).toBe(chosen);
+      });
+    });
+
     async function fresh() {
       const { codex } = launched("0.171.0", [THREAD]);
       codex.refuseResume(THREAD);
@@ -2065,6 +2133,123 @@ describe("Ovis on the pane's Codex server", () => {
       said(first, FIRST, answer);
       expect(await lookup()).toBeNull();
       expect(codex.received.some((message) => message["method"] === "thread/read" && (message["params"] as Message)["threadId"] === NEW)).toBe(true);
+    });
+  });
+
+  describe("a Chat command for the pane's own thread", () => {
+    /** A thread at rest, and Ovis's connection to its server. */
+    async function atRest(threads: Parameters<typeof launched>[2] = {}, loaded = ["t1"]) {
+      const { codex } = launched("0.177.4", loaded, threads);
+      await running(codex);
+      idle(codex);
+      await read(codex);
+      return { codex, connection: servedConnection("w1:p1")! };
+    }
+    const sentOf = (codex: ReturnType<typeof codexServer>, method: string) => codex.received.filter((message) => message["method"] === method);
+
+    it("starts a skill's turn as the TUI does, with the path Codex lists for the thread's own folder, and has the next message wait for it", async () => {
+      const cwd = root();
+      const { codex, connection } = await atRest({ t1: { thread: { id: "t1", cwd } } });
+      const sent = connection.command({ agent: "codex", kind: "skill", input: "$probe hello", name: "probe" }, () => true);
+      const list = await request(codex, "skills/list");
+      expect(list["params"]).toEqual({ cwds: [cwd], forceReload: true });
+      const path = join(cwd, "probe", "SKILL.md");
+      codex.send({ id: list["id"], result: { data: [{ cwd, errors: [], skills: [{ name: "probe", enabled: true, path }] }] } });
+      const turn = await request(codex, "turn/start");
+      expect(turn["params"]).toMatchObject({ threadId: "t1", input: [
+        { type: "text", text: "$probe hello", text_elements: [] }, { type: "skill", name: "probe", path },
+      ] });
+      codex.send({ id: turn["id"], result: { turn: { id: "skill-turn" } } });
+      expect(await sent).toHaveProperty("over");
+      expect(await servedTurn("w1:p1", "t1", "next", crypto.randomUUID(), () => true)).toMatchObject({ turn: "running" });
+      expect(sentOf(codex, "turn/start")).toHaveLength(1);
+    });
+
+    it("leaves a skill two enabled paths share to the terminal", async () => {
+      const cwd = root();
+      const { codex, connection } = await atRest({ t1: { thread: { id: "t1", cwd } } });
+      const sent = connection.command({ agent: "codex", kind: "skill", input: "$probe", name: "probe" }, () => true);
+      const list = await request(codex, "skills/list");
+      const skills = ["a", "b"].map((dir) => ({ name: "probe", enabled: true, path: join(cwd, dir, "SKILL.md") }));
+      codex.send({ id: list["id"], result: { data: [{ cwd, errors: [], skills }] } });
+      expect(await sent).toBe("unsent");
+      expect(sentOf(codex, "turn/start")).toEqual([]);
+    });
+
+    it("holds a skill when Codex starts another thread while its skills are listed", async () => {
+      const cwd = root();
+      const { codex, connection } = await atRest({ t1: { thread: { id: "t1", cwd } } });
+      const sent = connection.command({ agent: "codex", kind: "skill", input: "$probe", name: "probe" }, () => true);
+      const list = await request(codex, "skills/list");
+      codex.send({ method: "thread/started", params: { thread: { id: "t2", parentThreadId: null, ephemeral: false } } });
+      codex.send({ id: list["id"], result: { data: [{ cwd, errors: [], skills: [{ name: "probe", enabled: true, path: join(cwd, "SKILL.md") }] }] } });
+      expect(await sent).toBe("changed");
+      expect(sentOf(codex, "turn/start")).toEqual([]);
+    });
+
+    it("starts a review as a turn of the thread, only while it is at rest, and has the next message wait for it", async () => {
+      const { codex } = launched("0.177.4", ["t1"]);
+      await running(codex);
+      await read(codex);
+      const connection = servedConnection("w1:p1")!;
+      // running(): the thread runs a turn, where the TUI refuses /review too
+      expect(await connection.command({ agent: "codex", kind: "review", instructions: "" }, () => true)).toBe("unsent");
+      expect(sentOf(codex, "review/start")).toEqual([]);
+      idle(codex);
+      await read(codex);
+      let asked = 0;
+      const sent = connection.command({ agent: "codex", kind: "review", instructions: "look at the tests" }, () => { asked++; return true; });
+      const review = await request(codex, "review/start");
+      expect(review["params"]).toEqual({ threadId: "t1", target: { type: "custom", instructions: "look at the tests" }, delivery: "inline" });
+      expect(asked).toBe(1);
+      codex.send({ id: review["id"], result: { turn: { id: "review-turn", status: "inProgress" }, reviewThreadId: "t1" } });
+      expect(await sent).toHaveProperty("over");
+      expect(await servedTurn("w1:p1", "t1", "next", crypto.randomUUID(), () => true)).toMatchObject({ turn: "running" });
+      expect(sentOf(codex, "review/start")).toHaveLength(1);
+      expect(sentOf(codex, "turn/start")).toEqual([]);
+    });
+
+    it("counts a review Codex answers for another thread as not confirmed", async () => {
+      const { codex, connection } = await atRest();
+      const sent = connection.command({ agent: "codex", kind: "review", instructions: "" }, () => true);
+      const review = await request(codex, "review/start");
+      expect(review["params"]).toEqual({ threadId: "t1", target: { type: "uncommittedChanges" }, delivery: "inline" });
+      codex.send({ id: review["id"], result: { turn: { id: "elsewhere" }, reviewThreadId: "t2" } });
+      expect(await sent).toBe("unknown");
+    });
+
+    it("renames by Codex's own answer, leaves a refusal to the terminal, and never types a rename whose answer was lost", async () => {
+      let name: string | null = null;
+      const { codex, connection } = await atRest({ t1: () => ({ thread: { id: "t1", name } }) });
+      const rename = { agent: "codex", kind: "rename", name: "mine" } as const;
+      // a sender that may no longer type: nothing goes
+      expect(await connection.command(rename, () => false)).toBe("unsent");
+      expect(sentOf(codex, "thread/name/set")).toEqual([]);
+      const nth = (count: number) => codex.next(() => sentOf(codex, "thread/name/set").length === count).then(() => sentOf(codex, "thread/name/set")[count - 1]!);
+      const refused = connection.command(rename, () => true);
+      codex.send({ id: (await nth(1))["id"], error: { code: -32600, message: "thread is read only" } });
+      expect(await refused).toBe("unsent");
+      const taken = connection.command(rename, () => true);
+      const set = await nth(2);
+      expect(set["params"]).toEqual({ threadId: "t1", name: "mine" });
+      name = "mine";
+      codex.send({ id: set["id"], result: {} });
+      expect(await taken).toEqual({ text: expect.stringContaining("mine") });
+      const lost = connection.command(rename, () => true);
+      await nth(3);
+      codex.drop();
+      expect(await lost).toBe("unknown");
+    });
+
+    it("holds a rename when another main thread loads while the sender is asked again", async () => {
+      const loaded = ["t1"];
+      const { codex, connection } = await atRest({}, loaded);
+      const sent = connection.command({ agent: "codex", kind: "rename", name: "renamed" }, () => true, async () => {
+        loaded.push("t2");
+        return true;
+      });
+      expect(await sent).toBe("changed");
+      expect(sentOf(codex, "thread/name/set")).toEqual([]);
     });
   });
 

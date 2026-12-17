@@ -34,9 +34,11 @@ import { modelPage, type CodexModel } from "./codex-models.ts";
 import type { PaneModelState } from "../../../packages/protocol/pane-model.ts";
 import type { ApprovalHub } from "./hub.ts";
 import { publishConversationDelta } from "../agents/common/conversation-delta.ts";
-import { APPROVAL_METHODS, codexAnswer, codexCard, COMMAND_MS, COMPLETED_KEPT, isObject, MODEL_PAGES, runsTurn, SOURCE, supportsCodexServer, tellOutside, text, type FileChange, type Json, type ServedTurn, type ThreadBinding, type TurnEnd } from "./codex-server-wire.ts";
+import { APPROVAL_METHODS, codexAnswer, codexCard, COMMAND_MS, COMPLETED_KEPT, isObject, MODEL_PAGES, runsTurn, SOURCE, supportsCodexServer, tellOutside, text, type FileChange, type Json, type ServedTurn, type ThreadBinding, type TurnEnd, type TurnShape } from "./codex-server-wire.ts";
 import type { CodexServers } from "./codex-servers.ts";
 import { socketHandler } from "../platform/socket-handler.ts";
+import { executeCommand, type CommandAnswer } from "../agents/codex/codex-command.ts";
+import type { CodexCommand } from "../agents/common/command-driver.ts";
 
 /** The private TUI's own requests distinguish an idle /resume from the
  * observer's subscriptions. Keep only the pending RPC id and the last choice. */
@@ -102,6 +104,12 @@ export class Connection {
   private fresh: string | null = null;
   /** Threads that are not the pane's own: subagents, and the ephemeral ones Codex runs aside (it titles a thread in one). */
   private readonly subagents = new Set<string>();
+  /**
+   * The review each thread last entered, by the turn it runs as (its `enteredReviewMode` item names both). Codex then
+   * starts a turn for the reviewer on that same thread, with the review's turn as its root; the turn's end goes by the
+   * review's own turn, and Codex steers no review (0.177.4, codex-app-server-review-0.177.4.json).
+   */
+  private readonly reviews = new Map<string, string>();
   private readonly changes = new Map<string, FileChange[]>();
   private readonly asks = new Map<string, CodexAsk>();
   private following: ThreadBinding | null = null;
@@ -209,6 +217,34 @@ export class Connection {
     this.socket.onmessage = socketHandler((event: MessageEvent) => this.receive(String(event.data)), failed);
     this.socket.onclose = socketHandler(() => this.end(), failed);
     this.socket.onerror = socketHandler(() => this.end(), failed);
+  }
+
+  /**
+   * A Chat command for the pane's own thread, by the requests Codex's own TUI makes for it (codex-command.ts). Each
+   * request goes only while the thread it was sent for is still the one the pane shows: the selection, the sender's
+   * `confirm`, the loaded threads and `mayWrite` are asked again right before it, and the selection once more after
+   * its answer. A command that starts a turn (a skill, a review) goes through startTurn, as a plain message does.
+   */
+  async command(route: CodexCommand, mayWrite: () => boolean, confirm?: () => Promise<boolean>): Promise<CommandAnswer> {
+    const selected = this.selection();
+    if (!selected) return "changed";
+    const { threadId } = selected;
+    const own = (): boolean => this.selection() === selected;
+    return executeCommand(route, threadId, {
+      ask: async (method, params, write) => {
+        if (!own()) return "changed";
+        if (confirm && !await confirm()) return "changed";
+        if (!own() || !await this.stillLoadedForViewer(threadId) || !own()) return "changed";
+        if (!mayWrite()) return "unsent";
+        const answer = await this.within(method, params);
+        if (!own()) return write ? "unknown" : "changed";
+        if (answer === "unknown") return write ? "unknown" : "unsent";
+        // Codex's refusal ran nothing
+        if (answer["error"] !== undefined) return "unsent";
+        return isObject(answer["result"]) ? answer["result"] : write ? "unknown" : "unsent";
+      },
+      turn: (input, shape) => this.startTurn(threadId, input, crypto.randomUUID(), mayWrite, confirm, shape),
+    });
   }
 
   private call(method: string, params: Json): Promise<Json> {
@@ -352,12 +388,12 @@ export class Connection {
     }
   }
 
-  /** Only a proven thread without a steerable turn may fall back to typing. */
+  /** Only a proven thread without a steerable turn may fall back to typing: one at rest, or one Codex reviews. */
   async steer(threadId: string, input: string, clientId: string, checkPane: () => Promise<void>, writing: () => void): Promise<"accepted" | "unsent" | "changed" | "unknown"> {
     const turn = this.turnId;
     const selected = this.selection();
     if (selected?.threadId !== threadId) return "changed";
-    const ready = () => turn !== null && turn === this.turnId
+    const ready = () => turn !== null && turn === this.turnId && this.reviews.get(threadId) !== turn
       && this.turn === "running" && this.runs !== false && this.waitsOnNone() && this.held.size === 0;
     const steerable = ready();
     if (steerable) await checkPane();
@@ -385,12 +421,13 @@ export class Connection {
 
   /**
    * A chat message as a new turn of the pane's own thread `threadId` (turn/start), as the TUI's own Enter would start
-   * it: the TUI shows it and its answer, and its input box keeps whatever is typed there. Only while that thread is the
+   * it: the TUI shows it and its answer, and its input box keeps whatever is typed there. `shape` names the skill the
+   * message calls, or makes the turn a review (review/start, which runs on the same thread). Only while that thread is the
    * pane's, idle, waits on no question or approval, and is selected by the viewer or loaded alone besides subagents.
    * Losing the thread before writing returns `changed`. A proven thread can still be busy (`running`) or decline the
    * request before the write (`unsent`). After the write, only a reply naming the turn confirms delivery.
    */
-  async startTurn(threadId: string, input: string, clientId: string, mayWrite: () => boolean, confirm?: () => Promise<boolean>): Promise<"unsent" | "changed" | "unknown" | ServedTurn> {
+  async startTurn(threadId: string, input: string, clientId: string, mayWrite: () => boolean, confirm?: () => Promise<boolean>, shape?: TurnShape): Promise<"unsent" | "changed" | "unknown" | ServedTurn> {
     const selected = this.selection();
     const own = (): boolean => selected?.threadId === threadId && this.selection() === selected;
     const quiet = (): boolean => this.waitsOnNone() || (this.fresh === threadId && this.questions().length === 0);
@@ -407,10 +444,18 @@ export class Connection {
     if (!mayWrite()) return "unsent";
     // the shortcut of a thread as Codex announced it holds for one request: whatever comes back, a turn may run now
     this.fresh = null;
-    const reply = await this.within("turn/start", { threadId, clientUserMessageId: clientId, input: [{ type: "text", text: input, text_elements: [] }] });
+    const review = shape && "review" in shape ? shape.review : null;
+    const reply = review !== null
+      ? await this.within("review/start", { threadId, target: review, delivery: "inline" })
+      : await this.within("turn/start", { threadId, clientUserMessageId: clientId, input: [
+        { type: "text", text: input, text_elements: [] }, ...(shape && "skill" in shape ? [{ type: "skill", ...shape.skill }] : []),
+      ] });
     if (reply === "unknown") return "unknown";
-    const turn = isObject(reply["result"]) ? reply["result"]["turn"] : null;
+    const result = isObject(reply["result"]) ? reply["result"] : {};
+    const turn = result["turn"];
     if (!isObject(turn) || typeof turn["id"] !== "string") return "unknown";
+    // a review Codex ran on another thread is no turn of this one
+    if (review !== null && result["reviewThreadId"] !== threadId) return "unknown";
     const id = turn["id"];
     // `over` lets the queue go on, however the turn ended: how it ended is only what its own turn/completed said
     const started = (over: Promise<boolean>): ServedTurn => ({ turn: "started", over, task: { id, outcome: over.then(() => this.completed.get(id) ?? "outcome_unknown") } });
@@ -757,8 +802,11 @@ export class Connection {
       }
       case "turn/started": {
         const turn = isObject(params["turn"]) ? params["turn"] : {};
+        const root = typeof turn["rootTurnId"] === "string" && turn["rootTurnId"] !== turn["id"] ? turn["rootTurnId"] : null;
+        // the reviewer's turn of a review this very thread entered: the thread's own turn, known by the review's
+        const reviewed = root !== null && threadId !== null && this.reviews.get(threadId) === root ? root : null;
         // a subagent's turn names the parent's turn it runs under as its root (0.171.0)
-        if (threadId !== null && typeof turn["rootTurnId"] === "string" && turn["rootTurnId"] !== turn["id"]) this.subagents.add(threadId);
+        if (threadId !== null && root !== null && reviewed === null) this.subagents.add(threadId);
         if (threadId === null || this.subagents.has(threadId)) break;
         if (this.viewer && this.selection()?.threadId !== threadId) break;
         this.own(threadId, true);
@@ -766,7 +814,7 @@ export class Connection {
         const before = this.turnId;
         this.turn = "running";
         this.runs = true;
-        this.turnId = typeof turn["id"] === "string" ? turn["id"] : null;
+        this.turnId = reviewed ?? (typeof turn["id"] === "string" ? turn["id"] : null);
         this.runningTurn = this.turnId;
         // a thread's turns come one after another: one that starts is the end of every other one waited for, also
         // where that one's own turn/completed never came
@@ -865,6 +913,7 @@ export class Connection {
           // its turn came first and was taken for the pane's: the parent, which runs a turn now, is
           if (this.thread === item["agentThreadId"] && threadId !== null) { this.own(threadId, true); this.turn = "running"; }
         }
+        if (item["type"] === "enteredReviewMode" && threadId !== null && typeof params["turnId"] === "string") this.reviews.set(threadId, params["turnId"]);
         if (item["type"] !== "fileChange" || typeof item["id"] !== "string" || !Array.isArray(item["changes"])) break;
         const edits = item["changes"].flatMap((change): FileChange[] => {
           if (!isObject(change) || typeof change["path"] !== "string" || typeof change["diff"] !== "string") return [];
