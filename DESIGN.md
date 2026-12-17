@@ -290,10 +290,10 @@ Comfortable values are `:root`; the Compact column is the complete `[data-densit
 | `--bar-control-h` | `28px` | — | Header pills, lens switch and tab overflow control |
 | `--tab-h` | `calc(var(--control-h) - 5px)` | — | Desktop header tab height |
 | `--tab-min-w` | `120px` | — | Minimum tab width in the header strip |
-| `--tab-max-w` | `220px` | — | Maximum tab width in the header strip |
+| `--tab-max-w` | `220px` | — | Maximum tab width in the header strip and in a pane's document panel |
 | `--tab-more-w` | `52px` | — | Tab overflow button width |
 | `--status-bar-h` | `28px` | — | Desktop status bar height |
-| `--pane-bar-h` | `28px` | — | Split pane header bar height |
+| `--pane-bar-h` | `28px` | — | Split pane header bar height, and the tab row of a pane's document panel |
 | `--split-hit-w` | `8px` | — | Split divider hit band |
 | `--segmented-inset` | `6px` | — | What the segmented track takes from `--control-h` above and below an option (its `2px` padding and the hairline, both sides): an option is `--control-h` less this, and on a coarse pointer so is the pill inside its `--touch-target` hit box |
 | `--touch-target` | `44px` | — | Coarse-pointer minimum: every control a finger can reach is at least this in both dimensions |

@@ -229,6 +229,7 @@ export const SETTINGS_ZH: Record<string, string> = {
   "Settings can't be shown.": "无法显示设置。",
   "Open files": "打开文件",
   "In a popup": "以弹窗",
+  "In a split": "在拆分中",
   "Web links": "网页链接",
   "Beside the pane": "在窗格旁",
   "In a new tab": "在新标签页中",

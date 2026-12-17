@@ -1,9 +1,9 @@
 import { Menu } from "@base-ui/react/menu";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
-import { Braces, Check, Code, Copy, Download, Ellipsis, ExternalLink as ExternalLinkIcon, Link2, Maximize2, PanelRight, Pencil, TableOfContents, TriangleAlert, X } from "lucide-react";
+import { Braces, Check, Code, Copy, Download, Ellipsis, ExternalLink as ExternalLinkIcon, FileLock, FileX, Link2, Maximize2, PanelRight, Pencil, TableOfContents, TriangleAlert, X } from "lucide-react";
 
 import "./FileViewer.css";
-import { segmentedClasses } from "./ui/segmented.ts";
+import { segmentedClasses, TOOLBAR_SEGMENT_CLASS } from "./ui/segmented.ts";
 import { DirectoryBrowser } from "./DirectoryBrowser.tsx";
 import { FileGlyph } from "./FileGlyph.tsx";
 import { useHighlightedLines } from "./HighlightedCode.tsx";
@@ -14,7 +14,8 @@ import { usePageFocusGuard } from "../lib/usePageFocusGuard.ts";
 import { hasDraft, TextFileEditor } from "./TextFileEditor.tsx";
 import { TextFileView } from "./TextFileView.tsx";
 import { MarkdownImageContext } from "./Markdown.tsx";
-import { MarkdownOutline, OUTLINE_COLUMN_MIN_PX, useWideEnough } from "./MarkdownOutline.tsx";
+import { MarkdownOutline, OUTLINE_COLUMN_MIN_PX } from "./MarkdownOutline.tsx";
+import { Button } from "./ui/Button.tsx";
 import { UiDialog } from "./ui/Dialog.tsx";
 import { renderMenuButton, UiMenu, UiMenuTrigger } from "./ui/Menu.tsx";
 import { cn } from "./ui/cn.ts";
@@ -53,6 +54,7 @@ import { RelayResourceTooLargeError } from "../lib/relay/resources.ts";
 import { fileFailure, fileFailureText, type FileFailure } from "../lib/fileFailure.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
+import { useWideEnough } from "../lib/useWideEnough.ts";
 import PdfView from "./PdfView.tsx";
 
 type Preview = { status: "none" | "pending" | "failed" } | { status: "ready"; blocks: MarkdownBlock[] };
@@ -90,7 +92,18 @@ export interface FileViewerProps {
   onOpen?: (path: string) => void;
   page?: boolean;
   docked?: boolean;
+  /**
+   * A tab of the pane's document panel (components/DocPanel.tsx): the docked viewer's toolbar and body with no frame,
+   * name or close of their own, which the panel's tab row has. It is not a history entry, so Escape does not close it.
+   */
+  pane?: boolean;
   panelStart?: ReactNode;
+  /** the file's full path, once the PC has named it */
+  onLocated?: (path: string) => void;
+  /** why the file could not be read, each time a read ends that way */
+  onFailure?: (failure: FileFailure) => void;
+  /** a new value reads the file again */
+  revision?: number;
   onKind?: (presentation: FilePresentation) => void;
   onTogglePresentation?: (() => void) | undefined;
   /** this browser drives the PC (not a watching device, a Portal visitor or an open LAN window): with Settings → Edit text files on, a text file can be edited */
@@ -107,8 +120,6 @@ const NOTE_BASE_CLASS =
   "file-viewer-note mt-[var(--space-3)] mx-0 mb-0 text-text-dim text-sm pointer-coarse:text-dense-row text-center [&>p]:mt-0 [&>p]:mx-0 [&>p]:mb-[var(--space-2)]";
 const NOTE_HINT_BASE_CLASS =
   "file-viewer-note file-viewer-note-hint mt-[var(--space-1)] mx-0 mb-0 text-text-dim text-sm pointer-coarse:text-dense-row text-center";
-const TOOLBAR_MODE_BUTTON_CLASS =
-  "h-[calc(var(--control-h)-var(--space-4))] px-[var(--space-2)] py-0 text-xs hover:text-text-strong pointer-coarse:h-[var(--bar-control-h)] pointer-fine:relative pointer-fine:before:content-[''] pointer-fine:before:absolute pointer-fine:before:inset-y-[calc((var(--control-h)-var(--space-4)-var(--pointer-target))/2)] pointer-fine:before:inset-x-0";
 
 /**
  * When nothing copies it (no clipboard API on plain-HTTP LAN, and the browser's copy command
@@ -159,6 +170,22 @@ function CopyLinkButton({ href, menuItem = false, className, onDone }: { href: s
     </button>;
 }
 
+/**
+ * What a tab of the document panel shows where its file cannot be read: the reason in one sentence, the path it was
+ * looked for at, and the one thing to do. A tab outlives the read that filled it (it comes back after a reload), so
+ * its file may have been moved or deleted since, or the PC may refuse it now.
+ */
+function FileGone({ failure, path, onRetry }: { failure: FileFailure; path: string; onRetry: () => void }) {
+  const t = useT();
+  const Glyph = failure === "missing" ? FileX : failure === "forbidden" || failure === "signed-out" ? FileLock : TriangleAlert;
+  return <div className="file-viewer-gone flex flex-col items-center gap-[var(--space-3)] my-auto py-[var(--space-6)] px-[var(--space-4)] max-w-[var(--popover-w)] text-center" role="alert" data-failure={failure}>
+    <Glyph aria-hidden="true" className="flex-none w-[var(--avatar-size)] h-[var(--avatar-size)] text-text-dim" />
+    <p className="m-0 text-text-strong text-md">{failure === "missing" ? t("No file at this path. It may have been moved or deleted.") : fileFailureText(failure, t)}</p>
+    <p className="file-viewer-gone-path m-0 text-text-dim font-mono text-xs [overflow-wrap:anywhere] select-text" dir="ltr">{path}</p>
+    <Button className="pointer-coarse:min-h-[var(--touch-target)]" onClick={onRetry}>{failure === "offline" ? t("Check again") : t("Try again")}</Button>
+  </div>;
+}
+
 function selectSource(element: HTMLElement): void {
   if (element instanceof HTMLTextAreaElement) { element.focus(); element.select(); }
   else selectContents(element);
@@ -166,8 +193,9 @@ function selectSource(element: HTMLElement): void {
 
 const failedSave = (error: unknown) => error instanceof FileSaveTooLargeError ? "too-large" : "failed";
 
-export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActive = true, page = false, docked = false, panelStart, onKind, onTogglePresentation, editable = false }: FileViewerProps) {
+export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActive = true, page = false, docked = false, pane = false, panelStart, onLocated, onFailure, revision = 0, onKind, onTogglePresentation, editable = false }: FileViewerProps) {
   const t = useT();
+  const beside = docked || pane;
   const { settings } = useSettings();
   const [editing, setEditing] = useState(false);
   const [editChanged, setEditChanged] = useState(false);
@@ -232,6 +260,21 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
   useEffect(() => { setEditing(false); setEditChanged(false); }, [path]);
   useEffect(() => setSource(target.line !== null), [path, target.line]);
 
+  // A tab that keeps the full path the PC named its file by (onLocated) hands that path back as the one to show. It
+  // is the file already on its way or shown, so nothing is read again for it, while every later read asks by that path
+  // and no longer depends on the folder the first spelling was read from. Any other path is another file: what was
+  // read of the last one goes before anything is drawn or told of this one (onKind would tell the last file's kind).
+  const [readFor, setReadFor] = useState(target.path);
+  const [reads, setReads] = useState(0);
+  if (readFor !== target.path) {
+    setReadFor(target.path);
+    if (info?.path !== target.path) {
+      setReads((count) => count + 1);
+      setInfo(null);
+      setDirectory(null);
+    }
+  }
+
   useEffect(() => {
     let cancelled = false;
     const abort = new AbortController();
@@ -285,7 +328,7 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
       setError(fileFailure(reason));
     });
     return () => { cancelled = true; clearTimeout(deadline); abort.abort(); };
-  }, [target.path, paneId, fetchFileInfo, fileUrl, fetchDirectories, remote, saves, saveRoute]);
+  }, [reads, paneId, fetchFileInfo, fileUrl, fetchDirectories, remote, saves, saveRoute, revision]);
 
   useEffect(() => {
     if ((info === null && directory === null) || reportedKind.current === path) return;
@@ -293,11 +336,19 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
     onKind?.(info?.kind === "text" ? "panel" : "popup");
   }, [info, directory, path, onKind]);
 
+  const locatedPath = info?.path ?? null;
+  const onLocatedRef = useRef(onLocated);
+  onLocatedRef.current = onLocated;
+  useEffect(() => { if (locatedPath !== null) onLocatedRef.current?.(locatedPath); }, [locatedPath]);
+  const onFailureRef = useRef(onFailure);
+  onFailureRef.current = onFailure;
+  useEffect(() => { if (error !== null) onFailureRef.current?.(error); }, [error]);
+
   const mediaKind = info?.kind === "video" || info?.kind === "audio" ? info.kind : null;
   useEffect(() => {
-    if (page || docked || mediaKind === null) return;
+    if (page || beside || mediaKind === null) return;
     if (document.activeElement === bodyRef.current) mediaRef.current?.focus({ preventScroll: true });
-  }, [mediaKind, page, docked]);
+  }, [mediaKind, page, beside]);
 
   useLayoutEffect(() => {
     if (!page || surface.current?.contains(document.activeElement)) return;
@@ -348,7 +399,7 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
   const pageUrl = `${url}&render=1`;
   const pageScripts = htmlPage && !source && scriptsFor === info.path;
   // beside the pane the app stays in reach, so a page with scripts must not take its keys; the popup holds the focus itself
-  const guard = usePageFocusGuard(pageFrame, docked && pageScripts, () => {
+  const guard = usePageFocusGuard(pageFrame, beside && pageScripts, () => {
     // at once, not at the next render: only taking the frame away gives the keys back
     flushSync(() => { setScriptsFor(null); setStopped(info?.path ?? null); });
   });
@@ -425,20 +476,20 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
       if (result === "saved" || result === "failed" || result === "too-large") note(result);
     });
   };
-  const actionClass = docked ? ACTION_DOCKED_CLASS : ACTION_MODAL_CLASS;
-  const wideActionClass = cn(actionClass, "file-viewer-wide", !docked && "[@media(max-width:600px)]:hidden");
-  const noteClass = cn(NOTE_BASE_CLASS, docked && "px-[var(--space-3)]");
-  const noteHintClass = cn(NOTE_HINT_BASE_CLASS, docked && "px-[var(--space-3)]");
+  const actionClass = beside ? ACTION_DOCKED_CLASS : ACTION_MODAL_CLASS;
+  const wideActionClass = cn(actionClass, "file-viewer-wide", !beside && "[@media(max-width:600px)]:hidden", pane && "[@container_file-panel_(max-width:480px)]:hidden");
+  const noteClass = cn(NOTE_BASE_CLASS, beside && "px-[var(--space-3)]");
+  const noteHintClass = cn(NOTE_HINT_BASE_CLASS, beside && "px-[var(--space-3)]");
   const shownSaveNote = saveNote !== null && saveNote.path === savePath ? saveNote.state : null;
   const saveNoteLine = shownSaveNote === null ? null : shownSaveNote === "saved"
     ? <p className={`${noteClass} is-done`} role="status">{t("Saved to Downloads.")}</p>
     : <p className={noteClass} role="alert">{shownSaveNote === "update" ? t("Update the Ovis app to download files.")
       : shownSaveNote === "too-large" ? t("Too large to save on the phone - download on the PC") : t("Couldn't save the file.")}</p>;
-  const modes = <div className={docked
+  const modes = <div className={beside
     ? segmentedClasses("file-viewer-modes flex-none self-center m-0", { surface: "transparent", padding: "px" })
     : segmentedClasses("file-viewer-modes flex-none self-start mb-[var(--space-2)]")} role="group" aria-label={t("Show the HTML file as")}>
-    <button type="button" className={docked ? TOOLBAR_MODE_BUTTON_CLASS : undefined} aria-pressed={!source} onClick={() => setSource(false)}>{t("Page")}</button>
-    <button type="button" className={docked ? TOOLBAR_MODE_BUTTON_CLASS : undefined} aria-pressed={source} onClick={() => setSource(true)}>{t("Source")}</button>
+    <button type="button" className={beside ? TOOLBAR_SEGMENT_CLASS : undefined} aria-pressed={!source} onClick={() => setSource(false)}>{t("Page")}</button>
+    <button type="button" className={beside ? TOOLBAR_SEGMENT_CLASS : undefined} aria-pressed={source} onClick={() => setSource(true)}>{t("Source")}</button>
   </div>;
   const textFile = info?.kind === "text";
   const language = languageForPath(info?.path ?? target.path);
@@ -517,16 +568,18 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
     && (info === null || (info.kind === "text" && (!htmlPage || source) && (loaded === null || (view === "markdown" && preview.status !== "ready"))));
   const openingWords = useAnnouncedText(opening ? t("Opening…") : null);
   const openingNote = <p className={openingWords === null ? "visually-hidden" : noteClass} role="status">{openingWords}</p>;
-  const mediaClass = docked
+  const mediaClass = beside
     ? "file-viewer-media flex-none min-w-0 my-auto max-w-full max-h-full rounded-none object-contain"
     : "file-viewer-media flex-none min-w-0 my-auto max-w-full max-h-[78dvh] pointer-coarse:max-h-[max(0px,calc(var(--app-height,100dvh)-120px))] rounded-md object-contain";
   const body = (() => {
     if (directory !== null) return <DirectoryBrowser key={directory} start={directory} onOpenFile={onOpen ?? setPath} />;
-    if (error !== null) return <>
-      <p className={noteClass} role="alert">{fileFailureText(error, t)}</p>
-      {error === "unreadable" && <p className={noteHintClass}>{t("Download it or open the raw file.")}</p>}
-    </>;
-    if (candidates !== null) return <div className={cn("file-viewer-choices", docked && "px-[var(--space-3)]")}>
+    if (error !== null) return pane
+      ? <FileGone failure={error} path={shownPath} onRetry={() => setSaves((count) => count + 1)} />
+      : <>
+        <p className={noteClass} role="alert">{fileFailureText(error, t)}</p>
+        {error === "unreadable" && <p className={noteHintClass}>{t("Download it or open the raw file.")}</p>}
+      </>;
+    if (candidates !== null) return <div className={cn("file-viewer-choices", beside && "px-[var(--space-3)]")}>
       <p className={noteClass}>{t("Several files are named {name}:", { name: target.path.split("/").pop() ?? target.path })}</p>
       <ul className="mt-[var(--space-3)] mx-0 mb-0 p-0 list-none">{candidates.map((candidate) => <li key={candidate}><button type="button" className="btn btn-ghost max-w-full h-auto min-h-[var(--control-h)] font-mono text-xs text-left whitespace-normal [overflow-wrap:anywhere]" onClick={() => setPath(candidate + path.slice(target.path.length))}>{candidate}</button></li>)}</ul>
     </div>;
@@ -544,25 +597,25 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
           ? <p className={noteClass}>{t("This image is {size}; download it to view.", { size: formatBytes(info.size) })}</p>
           : <img className={mediaClass} src={imageSrc ?? undefined} alt={info.name} />;
       case "video":
-        return <video ref={(node) => { mediaRef.current = node; }} className={cn(mediaClass, docked && "w-full")} src={urlSrc ?? undefined} controls playsInline preload="metadata" />;
+        return <video ref={(node) => { mediaRef.current = node; }} className={cn(mediaClass, beside && "w-full")} src={urlSrc ?? undefined} controls playsInline preload="metadata" />;
       case "audio":
-        return <audio ref={(node) => { mediaRef.current = node; }} className={docked ? "file-viewer-audio my-auto w-[min(calc(100%-var(--space-6)),480px)]" : "file-viewer-audio my-auto w-[min(100%,480px)]"} src={urlSrc ?? undefined} controls preload="metadata" />;
+        return <audio ref={(node) => { mediaRef.current = node; }} className={beside ? "file-viewer-audio my-auto w-[min(calc(100%-var(--space-6)),480px)]" : "file-viewer-audio my-auto w-[min(100%,480px)]"} src={urlSrc ?? undefined} controls preload="metadata" />;
       case "pdf":
-        if (builtInPdf) return <iframe className={docked
+        if (builtInPdf) return <iframe className={beside
           ? "file-viewer-pdf flex-auto w-full h-auto min-h-0 border-0 rounded-none bg-[var(--pdf-page)]"
           : "file-viewer-pdf w-full h-[78dvh] pointer-coarse:h-[max(0px,calc(var(--app-height,100dvh)-120px))] border-0 rounded-md bg-[var(--pdf-page)]"} src={urlSrc ?? undefined} title={info.name} />;
         return urlSrc === null ? <p className={noteClass}>{t("Opening…")}</p>
           : <PdfView key={`${info.path}:${info.modified}:${info.size}`} src={urlSrc} title={info.name} />;
       case "text":
-        if (editing && paneId !== null) return <TextFileEditor path={info.path} paneId={paneId} name={info.name} docked={docked} onChanged={setEditChanged}
+        if (editing && paneId !== null) return <TextFileEditor path={info.path} paneId={paneId} name={info.name} docked={beside} onChanged={setEditChanged}
           onDone={(saved) => { setEditing(false); setEditChanged(false); if (saved) setSaves((count) => count + 1); }} />;
         if (htmlPage && !source) return <>
-          {!docked && modes}
+          {!beside && modes}
           {/* The line stays in the document while the scripts run, clipped and without words: a status line that
               appears together with its words is not announced, and "took the keyboard" has to be. */}
           <div className={pageScripts
             ? "visually-hidden"
-            : docked
+            : beside
               ? "file-viewer-scripts flex items-center justify-between gap-[var(--space-3)] flex-none self-stretch m-0 py-[var(--space-2)] px-[var(--space-3)] text-text-dim text-sm"
               : "file-viewer-scripts flex items-center justify-between gap-[var(--space-3)] flex-none self-stretch mb-[var(--space-2)] text-text-dim text-sm"}>
             <span role="status">{pageScripts ? null : stopped === info.path ? t("This page took the keyboard, so its scripts are off again.") : t("Scripts in this page are off.")}</span>
@@ -573,18 +626,18 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
           {/* A press inside a frame is not seen from here. While the page with scripts does not have the focus by the
               person's doing, its frame takes no pointer (`data-page-shield`), so the press comes to this box instead and
               puts the focus in the page (usePageFocusGuard); the next press is the page's. */}
-          <div className={docked
+          <div className={beside
             ? "file-viewer-page-frame flex flex-col flex-auto h-auto min-h-0 w-full rounded-none data-[page-shield]:[&>.file-viewer-page]:pointer-events-none"
             : "file-viewer-page-frame flex flex-col flex-none w-full data-[page-shield]:[&>.file-viewer-page]:pointer-events-none"} data-page-shield={guard.shield ? "" : undefined} onClick={guard.shield ? guard.enter : undefined}>
-            {relay ? <RelayRenderedPage key={pageScripts ? "scripts" : "static"} path={pageUrl} title={info.name} scripts={pageScripts} frame={pageFrame} docked={docked} />
-              : <iframe key={pageScripts ? "scripts" : "static"} ref={pageFrame} className={docked
+            {relay ? <RelayRenderedPage key={pageScripts ? "scripts" : "static"} path={pageUrl} title={info.name} scripts={pageScripts} frame={pageFrame} docked={beside} />
+              : <iframe key={pageScripts ? "scripts" : "static"} ref={pageFrame} className={beside
                 ? "file-viewer-page flex-auto w-full h-auto min-h-0 border-0 rounded-none bg-[var(--pdf-page)]"
                 : "file-viewer-page flex-none w-full h-[78dvh] pointer-coarse:h-[max(0px,calc(var(--app-height,100dvh)-170px))] border-0 rounded-md bg-[var(--pdf-page)]"} src={pageSrc ?? undefined} sandbox={pageScripts ? "allow-scripts" : ""}
                 data-page-scripts={pageScripts ? "on" : "off"} title={info.name} />}
           </div>
         </>;
         return <>
-          {htmlPage && !docked && modes}
+          {htmlPage && !beside && modes}
           {loaded === null || (view === "markdown" && preview.status !== "ready")
           ? null
           : <RenderBoundary key={view} resetKey={loaded} fallback={() => view === "markdown"
@@ -593,7 +646,7 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
               <button type="button" className="btn btn-ghost" onClick={() => setChosen({ path, mode: "code" })}>{t("Show source")}</button>
             </div>
             : <p className={noteClass} role="alert">{t("The file could not be opened.")}</p>}>
-            <MarkdownImageContext.Provider value={imagePreview}><TextFileView path={info.path} blocks={view === "markdown" && preview.status === "ready" ? preview.blocks : null} lines={code.lines} virtual={virtual} selectable={selectable} onOpen={onOpen ?? setPath} sourceRef={sourceRef} markedLine={request?.kind === "shown" ? request.line : null} docked={docked} page={page} /></MarkdownImageContext.Provider>
+            <MarkdownImageContext.Provider value={imagePreview}><TextFileView path={info.path} blocks={view === "markdown" && preview.status === "ready" ? preview.blocks : null} lines={code.lines} virtual={virtual} selectable={selectable} onOpen={onOpen ?? setPath} sourceRef={sourceRef} markedLine={request?.kind === "shown" ? request.line : null} docked={beside} page={page} /></MarkdownImageContext.Provider>
           </RenderBoundary>}
         </>;
       case "binary":
@@ -606,8 +659,10 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
   const locationTitle = remote ? `${machineId} · ${shownPath}` : shownPath;
   const meta = <p className={cn(
     "file-viewer-meta m-0 flex gap-[var(--space-2)] text-text-dim font-mono text-xs whitespace-nowrap",
-    docked && "flex-auto min-w-0",
-    !docked && !noticed && "[@media(max-width:600px)]:hidden",
+    beside && "flex-auto min-w-0",
+    // a narrow tab of a pane's panel keeps its room for the controls: the size and folder go, a notice stays
+    pane && "overflow-hidden [@container_file-panel_(max-width:360px)]:[&>:not(.file-viewer-notice)]:hidden",
+    !beside && !noticed && "[@media(max-width:600px)]:hidden",
   )} title={locationTitle}>
     {info && (noticed
       ? <span className="file-viewer-notice flex-none inline-flex items-center gap-[var(--space-1)] cursor-help text-notice font-medium [&_svg]:flex-none [&_svg]:w-[1.1em] [&_svg]:h-[1.1em]" title={notes.join("\n")}>
@@ -637,7 +692,7 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
       : <a className={wideActionClass} href={downloadHref ?? undefined} download={info?.name ?? true} aria-label={t("Download")} title={t("Download")}><Download aria-hidden="true" /></a>}
     {canEdit && !editing && <button type="button" className={actionClass} aria-label={t("Edit file")} title={t("Edit file")} onClick={() => setEditing(true)}><Pencil aria-hidden="true" /></button>}
     {copyable && !editing && <CopyFileButton text={loaded.text} sourceRef={sourceRef} onShowSource={showSourceToSelect} className={actionClass} />}
-    {!docked && <div className="file-viewer-more hidden relative [@media(max-width:600px)]:block" ref={moreRef}>
+    {(!beside || pane) && <div className={cn("file-viewer-more hidden relative", pane ? "[@container_file-panel_(max-width:480px)]:block" : "[@media(max-width:600px)]:block")} ref={moreRef}>
       <UiMenu
         open={moreOpen}
         onOpenChange={(next, details) => {
@@ -718,20 +773,25 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
       </div>
       {closeButton}
     </header>;
-  const toolbar = docked && directory === null && <div className="file-viewer-toolbar flex-none flex items-center gap-[var(--space-3)] min-h-[calc(var(--control-h)-var(--space-1))] pr-[var(--space-2)] pl-[var(--space-3)] py-0 border-b border-border">
+  const toolbar = beside && directory === null && (!pane || error === null) && <div className={cn(
+    "file-viewer-toolbar flex-none flex items-center gap-[var(--space-3)] min-h-[calc(var(--control-h)-var(--space-1))] pr-[var(--space-2)] pl-[var(--space-3)] py-0 border-b border-border",
+    // a pane's panel can be far narrower than the panel beside the pane column: its controls then take a second row
+    pane && "flex-wrap justify-end gap-y-[var(--space-1)] [@container_file-panel_(max-width:360px)]:gap-x-[var(--space-1)]",
+  )}>
     {meta}
     {textFile && previewable && !editing && <div className={segmentedClasses("file-viewer-modes flex-none self-center m-0", { surface: "transparent", padding: "px" })} role="group" aria-label={t("Show the Markdown file as")}>
-      <button type="button" className={TOOLBAR_MODE_BUTTON_CLASS} aria-pressed={mode === "preview"} onClick={() => setChosen({ path, mode: "preview" })}>{t("Preview")}</button>
-      <button type="button" className={TOOLBAR_MODE_BUTTON_CLASS} aria-pressed={mode === "code"} onClick={() => setChosen({ path, mode: "code" })}>{t("Source")}</button>
+      <button type="button" className={TOOLBAR_SEGMENT_CLASS} aria-pressed={mode === "preview"} onClick={() => setChosen({ path, mode: "preview" })}>{t("Preview")}</button>
+      <button type="button" className={TOOLBAR_SEGMENT_CLASS} aria-pressed={mode === "code"} onClick={() => setChosen({ path, mode: "code" })}>{t("Source")}</button>
     </div>}
     {outlineButton}
     {htmlPage && modes}
+    {pane && <div className="file-viewer-actions flex items-center flex-none gap-[var(--space-1)]">{fileActions}</div>}
   </div>;
   const bodyClass = cn(
     "file-viewer-body min-w-0 min-h-0 flex flex-col items-center overscroll-contain [scrollbar-color:var(--scrollbar-thumb)_var(--scrollbar-track)] bg-surface-canvas focus:not-focus-visible:outline-none focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)]",
     outlined ? "flex-1 basis-0" : "flex-auto",
     virtual !== null && view === "code" ? "file-viewer-body-virtual overflow-hidden" : "overflow-auto",
-    docked ? "p-0" : "p-[var(--space-3)]",
+    beside ? "p-0" : "p-[var(--space-3)]",
     page && "file-reader-body",
   );
   if (page) return (
@@ -740,6 +800,14 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
       {saveNoteLine}
       {withOutline(<div ref={bodyRef} className={bodyClass} tabIndex={-1}>{body}{openingNote}</div>)}
     </main>
+  );
+
+  if (pane) return (
+    <section className="file-viewer file-viewer-docked file-viewer-pane flex-auto w-full max-w-none min-w-0 min-h-0 max-h-none flex flex-col @container/file-panel" aria-label={info?.name ?? path} ref={setSurface}>
+      {toolbar}
+      {saveNoteLine}
+      {withOutline(<div ref={bodyRef} className={bodyClass}>{body}{openingNote}</div>)}
+    </section>
   );
 
   if (docked) return (

@@ -5,7 +5,8 @@ import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { RenderBoundary } from "./RenderBoundary.tsx";
 import { UiDialog } from "./ui/Dialog.tsx";
 
-export type LazySurfaceMode = "docked" | "modal" | "page" | "sheet";
+/** `pane`: a tab of a pane's document panel (components/DocPanel.tsx), which fills the tab and is no layer over the app. */
+export type LazySurfaceMode = "docked" | "modal" | "page" | "sheet" | "pane";
 
 /** Escape closes the surface while its chunk loads or after it failed, as the surface itself would once drawn. */
 function useEscapeClose(onClose: (() => void) | undefined): void {
@@ -53,7 +54,7 @@ interface FallbackProps {
 function LazyLoadError({ mode, label, hidden, onClose }: FallbackProps) {
   const t = useT();
   // a hidden surface keeps its failure for when it is shown again
-  useEscapeClose(hidden ? undefined : onClose);
+  useEscapeClose(hidden || mode === "pane" ? undefined : onClose);
   if (hidden) return null;
 
   const message = t("Ovis could not load. Check your connection, then try again.");
@@ -69,6 +70,7 @@ function LazyLoadError({ mode, label, hidden, onClose }: FallbackProps) {
 
   if (mode === "docked") return <aside className="file-panel relative flex flex-col w-[var(--file-panel-shown-w,min(42vw,var(--dialog-w)))] flex-[0_0_var(--file-panel-shown-w,min(42vw,var(--dialog-w)))] min-w-0 min-h-0 border-l border-border bg-surface-canvas @container/file-panel">{card}</aside>;
   if (mode === "page") return <main className="file-reader h-full flex flex-col min-w-0">{card}</main>;
+  if (mode === "pane") return <div className="doc-panel-fallback flex-auto min-w-0 min-h-0 overflow-auto">{card}</div>;
   return <ModalFallback mode={mode} label={label ?? message} onClose={onClose}>{card}</ModalFallback>;
 }
 
@@ -90,6 +92,13 @@ function LazyLoading({ mode, label, hidden, onClose }: FallbackProps) {
       <main className="file-reader h-full flex flex-col min-w-0">
         <p className={noteClass} role="status">{t("Opening…")}</p>
       </main>
+    );
+  }
+  if (mode === "pane") {
+    return (
+      <div className="doc-panel-fallback flex-auto min-w-0 min-h-0" role="status" aria-busy="true">
+        <p className={`${noteClass} px-[var(--space-3)]`}>{t("Opening…")}</p>
+      </div>
     );
   }
   return (

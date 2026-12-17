@@ -229,6 +229,7 @@ export const SETTINGS_KO: Record<string, string> = {
   "Settings can't be shown.": "설정을 표시할 수 없습니다.",
   "Open files": "파일 열기",
   "In a popup": "팝업으로",
+  "In a split": "분할해서",
   "Web links": "웹 링크",
   "Beside the pane": "패널 옆에",
   "In a new tab": "새 탭에서",

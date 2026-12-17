@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { PaneLayoutSnapshot } from "../../../../packages/protocol/protocol.ts";
-import { layoutCells, previewSplitLayout } from "./layoutMap.ts";
+import { besideCells, layoutCells, previewSplitLayout } from "./layoutMap.ts";
 
 const nestedLayout: PaneLayoutSnapshot = {
   tab_id: "t1",
@@ -93,5 +93,26 @@ describe("previewSplitLayout", () => {
     expect(cells[1]!.left + cells[1]!.width).toBeCloseTo(90, 5);
     expect(cells[2]!.left).toBeCloseTo(cells[1]!.left + cells[1]!.width, 5);
     expect(cells[2]!.left + cells[2]!.width).toBeCloseTo(100, 5);
+  });
+});
+
+describe("besideCells", () => {
+  it("cuts only the cell of a pane that has a document panel: the pane keeps its share and the panel takes the rest, to its right", () => {
+    const whole = layoutCells(nestedLayout);
+    const { cells, panels } = besideCells(whole, new Map([["p3", 0.4]]));
+    const byPane = Object.fromEntries(cells.map((cell) => [cell.paneId, cell]));
+    expect(byPane["p1"]).toBe(whole.find((cell) => cell.paneId === "p1")!);
+    expect(byPane["p2"]).toBe(whole.find((cell) => cell.paneId === "p2")!);
+    expect(byPane["p3"]).toMatchObject({ left: 50, top: 50, height: 50 });
+    expect(byPane["p3"]!.width).toBeCloseTo(20, 5);
+    expect(panels).toHaveLength(1);
+    expect(panels[0]).toMatchObject({ paneId: "p3", top: 50, height: 50 });
+    expect(panels[0]!.left).toBeCloseTo(70, 5);
+    expect(panels[0]!.width).toBeCloseTo(30, 5);
+  });
+
+  it("leaves a tab with no panel as it was", () => {
+    const whole = layoutCells(nestedLayout);
+    expect(besideCells(whole, new Map())).toEqual({ cells: whole, panels: [] });
   });
 });

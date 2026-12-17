@@ -4,7 +4,7 @@
  * components/TextFileView.tsx, components/TextFileEditor.tsx, components/FilePathLink.tsx, components/FilePanelResizer.tsx,
  * components/HighlightedCode.tsx, components/RepoDiffViewer.tsx, components/RepoChanges.tsx,
  * components/RepoDiff.tsx, lib/repoDiff.ts, lib/diffLineNotes.ts, components/WebPanel.tsx,
- * components/PullRequestPanel.tsx, lib/pullRequest.ts, components/MarkdownOutline.tsx.
+ * components/PullRequestPanel.tsx, lib/pullRequest.ts, components/MarkdownOutline.tsx, components/DocPanel.tsx.
  * Register and fixed terms follow ../i18n.zh.ts; a key another feature also uses goes there.
  */
 export const FILES_ZH: Record<string, string> = {
@@ -30,6 +30,10 @@ export const FILES_ZH: Record<string, string> = {
   "File copied": "文件已复制",
   "Close file": "关闭文件",
   "No readable file at this path.": "此路径下没有可读取的文件。",
+  "No file at this path. It may have been moved or deleted.": "此路径下没有文件，可能已被移动或删除。",
+  "Close {name}": "关闭 {name}",
+  "Close documents": "关闭文档",
+  "Documents beside {name}": "{name} 旁的文档",
   "Scripts in this page are off.": "此页面的脚本已关闭。",
   "Run scripts": "运行脚本",
   "This page took the keyboard, so its scripts are off again.": "此页面抢占了键盘输入，脚本已再次关闭。",

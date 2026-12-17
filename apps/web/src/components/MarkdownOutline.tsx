@@ -11,18 +11,6 @@ function headingsIn(scroller: HTMLElement): NodeListOf<HTMLElement> {
   return scroller.querySelectorAll<HTMLElement>(".file-viewer-markdown > h3");
 }
 
-export function useWideEnough(element: HTMLElement | null, min: number): boolean {
-  const [wide, setWide] = useState(false);
-  useLayoutEffect(() => {
-    if (element === null) return;
-    setWide(element.clientWidth >= min);
-    const observer = new ResizeObserver(() => setWide(element.clientWidth >= min));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [element, min]);
-  return wide;
-}
-
 export interface MarkdownOutlineProps {
   id: string;
   entries: readonly OutlineEntry[];
@@ -86,7 +74,7 @@ export function MarkdownOutline({ id, entries, scroller, drawer, toggle, onClose
     };
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== "Escape" || event.isComposing) return;
-      const viewer = list.current?.closest("[role=dialog], .file-panel, .file-reader");
+      const viewer = list.current?.closest("[role=dialog], .file-panel, .file-reader, .doc-panel");
       if (!viewer?.contains(document.activeElement)) return;
       if (document.activeElement?.closest("[role=menu]")) return;
       event.stopPropagation();

@@ -13,7 +13,7 @@ import type { StatusIndicators } from "./status.ts";
 import type { PredictiveEcho } from "./terminalInput/predict.ts";
 import type { RendererChoice } from "./ghostty/rendererPick.ts";
 import type { WebLinkTarget } from "./webPanel.ts";
-import type { FilePresentation } from "./filePresentation.ts";
+import type { FileOpenTarget } from "./filePresentation.ts";
 import type { CLAUDE_EFFORTS, CODEX_EFFORTS, AgentModels, AgentPermissions, ClaudeLaunchMode, CodexLaunchMode } from "./agentLaunchMode.ts";
 
 export type Density = "compact" | "comfortable";
@@ -225,7 +225,7 @@ export interface Settings {
   editTextFiles: boolean;
   reopenFileOnReturn: boolean;
   diffStyle: DiffStyle;
-  fileOpen: FilePresentation;
+  fileOpen: FileOpenTarget;
   filesPanel: boolean;
   webLinks: WebLinkTarget;
   reuseExternalLinkTab: boolean;

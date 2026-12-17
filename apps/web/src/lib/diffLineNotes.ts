@@ -88,12 +88,14 @@ export type NoteBlock = "no-pane" | "pc-offline" | "pane-gone" | "watching" | "p
 
 /**
  * Why the diff's own pane cannot take a note, or null when it can. Only that pane ever does: never
- * one on another PC, nor whichever is selected now.
+ * one on another PC, nor whichever is selected now. `terminal` is the terminal the diff was opened from, where
+ * that was kept: a diff in a pane's document panel (lib/docPanels.ts) may stand beside another pane by now, and a
+ * pane that does not show that terminal is not the diff's own, whatever its ID.
  */
-export function noteBlock({ paneId, pane, watching, observing = false, mounted = true, reachable = true }: { paneId: string | null; reachable?: boolean; mounted?: boolean; pane: { agent?: string | null | undefined; agent_status: AgentStatus } | undefined; watching: boolean; observing?: boolean }): NoteBlock | null {
+export function noteBlock({ paneId, pane, terminal, watching, observing = false, mounted = true, reachable = true }: { paneId: string | null; reachable?: boolean; mounted?: boolean; pane: { terminal_id?: string | undefined; agent?: string | null | undefined; agent_status: AgentStatus } | undefined; terminal: string | undefined; watching: boolean; observing?: boolean }): NoteBlock | null {
   if (paneId === null) return "no-pane";
   if (!reachable) return "pc-offline";
-  if (pane === undefined) return "pane-gone";
+  if (pane === undefined || (terminal !== undefined && pane.terminal_id !== terminal)) return "pane-gone";
   if (watching) return "watching";
   // a pane this window shows no terminal of: whether it may type there is not known yet
   if (!mounted) return "pane-not-open";

@@ -5,7 +5,7 @@ import { RenderBoundary } from "./RenderBoundary.tsx";
 import { Skeleton } from "./Skeleton.tsx";
 import { Button } from "./ui/Button.tsx";
 import { cn } from "./ui/cn.ts";
-import { segmentedClasses } from "./ui/segmented.ts";
+import { segmentedClasses, TOOLBAR_SEGMENT_CLASS } from "./ui/segmented.ts";
 import { UiDialog } from "./ui/Dialog.tsx";
 
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
@@ -27,6 +27,7 @@ import { SHEET_QUERY } from "../lib/sheets.ts";
 import { skeletonRows } from "../lib/skeleton.ts";
 import { focusInOtherModal, nativeModalOver } from "../lib/useFocusTrap.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
+import { useWideEnough } from "../lib/useWideEnough.ts";
 
 const RepoDiff = lazy(() => import("./RepoDiff.tsx"));
 
@@ -36,6 +37,14 @@ export interface RepoDiffViewerProps {
   onOpenFile: (path: string) => void;
   keyboardActive?: boolean;
   note?: { machine: string; blocked: string | null };
+  /**
+   * A tab of the pane's document panel (components/DocPanel.tsx): the same viewer with no dialog around it and no name
+   * or close of its own, which the panel's tab row has. It takes keys only while the focus is in it, and decides its
+   * one-column layout by its own width, not the window's.
+   */
+  pane?: boolean;
+  /** a new value reads the patch again */
+  revision?: number;
 }
 
 interface Writing { line: DiffFindLine; quote: string }
@@ -116,6 +125,9 @@ type Shown = { kind: "patch" | "path"; text: string };
 
 const ACTION_CLASS =
   "icon-button repo-diff-action flex-none text-text-dim hover:enabled:text-text-strong aria-pressed:bg-hover aria-pressed:text-accent [@media(pointer:coarse)]:w-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)]";
+const ACTION_PANE_CLASS = `${ACTION_CLASS} w-[var(--bar-control-h)] h-[var(--bar-control-h)] rounded-sm [&_svg]:w-[var(--icon-size-md)] [&_svg]:h-[var(--icon-size-md)]`;
+/** The width under which a diff drawn in a pane shows one column, as a window under the sheet width does. */
+const PANE_SPLIT_MIN_PX = 640;
 const NOTE_CLASS = "repo-diff-note m-0 mt-3 text-text-dim text-sm text-center";
 
 function statusBadgeClass(status: RepoDiffFilePatch["file"]["status"]): string {
@@ -131,7 +143,7 @@ function statusBadgeClass(status: RepoDiffFilePatch["file"]["status"]): string {
   }
 }
 
-function CopyButton({ text, label, doneLabel, icon, onShowText }: { text: string | null; label: string; doneLabel: string; icon: ReactNode; onShowText: (text: string) => void }) {
+function CopyButton({ text, label, doneLabel, icon, onShowText, className = ACTION_CLASS }: { text: string | null; label: string; doneLabel: string; icon: ReactNode; onShowText: (text: string) => void; className?: string }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -144,7 +156,7 @@ function CopyButton({ text, label, doneLabel, icon, onShowText }: { text: string
     if (await copyText(text)) setCopied(true);
     else onShowText(text);
   };
-  return <button type="button" className={ACTION_CLASS} aria-label={name} title={name} disabled={text === null} onClick={() => void copy()}>
+  return <button type="button" className={className} aria-label={name} title={name} disabled={text === null} onClick={() => void copy()}>
     {copied ? <Check aria-hidden="true" /> : icon}
   </button>;
 }
@@ -195,12 +207,16 @@ function DiffSkeleton({ label }: { label: string }) {
   </div>;
 }
 
-export function RepoDiffViewer({ target, onClose, onOpenFile, keyboardActive = true, note }: RepoDiffViewerProps) {
+export function RepoDiffViewer({ target, onClose, onOpenFile, keyboardActive = true, note, pane = false, revision = 0 }: RepoDiffViewerProps) {
   const t = useT();
   const { settings, update, resolvedEntry } = useSettings();
   const { fetchRepoDiffFile } = useMachineApi();
   const surface = useRef<HTMLDivElement>(null);
-  const narrow = useMediaQuery(SHEET_QUERY);
+  const [frame, setFrame] = useState<HTMLDivElement | null>(null);
+  const setPaneFrame = useCallback((node: HTMLDivElement | null) => { surface.current = node; setFrame(node); }, []);
+  const sheet = useMediaQuery(SHEET_QUERY);
+  const roomy = useWideEnough(pane ? frame : null, PANE_SPLIT_MIN_PX);
+  const narrow = pane ? !roomy : sheet;
   const [load, setLoad] = useState<Load>(PENDING);
   const [folded, setFolded] = useState(false);
   const [shown, setShown] = useState<Shown | null>(null);
@@ -247,7 +263,7 @@ export function RepoDiffViewer({ target, onClose, onOpenFile, keyboardActive = t
       (error: unknown) => { if (live) setLoad({ status: "failed", error }); },
     );
     return () => { live = false; };
-  }, [fetchRepoDiffFile, paneId, directory, scope, base, head, comparison, path, oldPath]);
+  }, [fetchRepoDiffFile, paneId, directory, scope, base, head, comparison, path, oldPath, revision]);
 
   const patchText = load.status === "ready" ? load.answer.patch : null;
   useEffect(() => {
@@ -279,6 +295,7 @@ export function RepoDiffViewer({ target, onClose, onOpenFile, keyboardActive = t
     if (!keyboardActive) return;
     const onKey = (event: KeyboardEvent): void => {
       if (event.isComposing || event.keyCode === 229 || nativeModalOver(surface.current) || focusInOtherModal(surface.current)) return;
+      if (pane && surface.current?.contains(document.activeElement) !== true) return;
       // Ctrl/Cmd+F is this dialog's: the browser's own find cannot reach the rows not mounted
       if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") {
         const focused = document.activeElement;
@@ -301,7 +318,7 @@ export function RepoDiffViewer({ target, onClose, onOpenFile, keyboardActive = t
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [keyboardActive, patchText, openFind, closeFind]);
+  }, [keyboardActive, patchText, openFind, closeFind, pane]);
 
   useLayoutEffect(() => {
     if (shown === null) return;
@@ -423,6 +440,128 @@ export function RepoDiffViewer({ target, onClose, onOpenFile, keyboardActive = t
     </RenderBoundary>;
   })();
 
+  const action = pane ? ACTION_PANE_CLASS : ACTION_CLASS;
+  const meta = (
+    <p className="repo-diff-meta m-0 flex items-center gap-2 text-text-dim font-mono text-xs whitespace-nowrap [@media(max-width:600px)]:flex-wrap [@media(max-width:600px)]:gap-y-1" title={oldPath === null ? path : t("Renamed from {path}", { path: oldPath })}>
+      {load.status === "pending" && <>
+        <Skeleton className="repo-diff-skeleton-status w-[6em] h-[var(--chip-h)] rounded-sm" />
+        <Skeleton className="repo-diff-skeleton-counts w-[4em]" />
+      </>}
+      {file !== null && <span className={cn("repo-diff-status flex-none inline-flex items-center h-[var(--chip-h)] px-2 border rounded-sm font-ui font-semibold tracking-[var(--tracking-caps)] uppercase", statusBadgeClass(file.status))} data-status={file.status}>{statusWord(t, file.status)}</span>}
+      {file !== null && file.additions !== null && file.deletions !== null && <span className="repo-diff-counts flex-none inline-flex gap-1 tabular-nums">
+        <span className="repo-diff-added text-[var(--syntax-inserted)]">+{file.additions.toLocaleString()}</span>
+        <span className="repo-diff-deleted text-[var(--syntax-deleted)]">−{file.deletions.toLocaleString()}</span>
+      </span>}
+      {file?.binary === true && <span className="repo-diff-binary flex-none font-ui">{t("Binary")}</span>}
+      {notes.length > 0 && <span className="repo-diff-notice flex-none inline-flex items-center gap-1 cursor-help text-notice font-ui font-medium [&_svg]:flex-none [&_svg]:w-[1.1em] [&_svg]:h-[1.1em]" title={notes.join("\n")}>
+        <TriangleAlert aria-hidden="true" />
+        <span>{notes[0]}</span>
+        <span className="visually-hidden">{notes.join(". ")}</span>
+      </span>}
+      <span className="repo-diff-compare flex-none font-ui">{comparisonWord(t, target)}</span>
+      {folder !== "" && <span className="repo-diff-path @container flex-[1_1_0] min-w-0 overflow-hidden [direction:rtl] text-left text-ellipsis [@media(max-width:600px)]:basis-full"><span dir="ltr" className="[@container(max-width:64px)]:invisible">{folder}</span></span>}
+    </p>
+  );
+  const viewedButton = (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={viewed}
+      className={cn(
+        "btn repo-diff-viewed flex-none gap-1 px-2 text-xs font-medium [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)] [@media(max-width:600px)]:[grid-area:viewed] [@media(pointer:coarse)]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)]",
+        pane ? "h-[var(--bar-control-h)]" : "h-[var(--control-h)]",
+        viewed
+          ? "border-status-done bg-status-done-tint text-status-done [&_svg]:visible"
+          : "text-text-dim [&_svg]:invisible",
+      )}
+      data-viewed={viewed || undefined}
+      disabled={file === null}
+      aria-label={viewed ? t("Mark {path} unviewed", { path: `${stem}${extension}` }) : t("Mark {path} viewed", { path: `${stem}${extension}` })}
+      title={viewed ? t("Viewed") : t("Mark as viewed")}
+      onClick={toggleViewed}
+    >
+      <Check aria-hidden="true" />
+      <span>{t("Viewed")}</span>
+    </button>
+  );
+  const styles = (
+    <div className={pane
+      ? segmentedClasses("repo-diff-styles flex-none self-center m-0 [&>button:disabled]:opacity-55 [&>button:disabled]:cursor-default", { surface: "transparent", padding: "px" })
+      : segmentedClasses("repo-diff-styles [&>button:disabled]:opacity-55 [&>button:disabled]:cursor-default [@media(max-width:380px)]:[&.repo-diff-styles]:gap-0 [@media(max-width:380px)]:[&.repo-diff-styles]:p-0")} role="group" aria-label={t("Diff layout")}>
+      <button type="button" className={pane ? TOOLBAR_SEGMENT_CLASS : undefined} aria-pressed={style === "unified"} title={t("Unified")} onClick={() => update({ diffStyle: "unified" })}><Rows3 aria-hidden="true" /><span className={cn("repo-diff-style-word [@media(max-width:600px)]:sr-only", pane && "sr-only")}>{t("Unified")}</span></button>
+      <button type="button" className={pane ? TOOLBAR_SEGMENT_CLASS : undefined} aria-pressed={style === "split"} disabled={narrow} title={narrow ? t("Split view needs a wider screen") : t("Split")} onClick={() => update({ diffStyle: "split" })}><Columns2 aria-hidden="true" /><span className={cn("repo-diff-style-word [@media(max-width:600px)]:sr-only", pane && "sr-only")}>{t("Split")}</span></button>
+    </div>
+  );
+  const tools = (
+    <div className="repo-diff-group flex items-center gap-1 [@media(max-width:380px)]:[&.repo-diff-group]:gap-0">
+      <button ref={findButton} type="button" className={action} aria-pressed={finding} aria-label={t("Find in diff")} title={patch === null && !finding ? t("There is no loaded patch to search.") : t("Find in diff")} disabled={patch === null && !finding} onClick={() => (finding ? closeFind() : openFind())}><Search aria-hidden="true" /></button>
+      <button type="button" className={action} aria-pressed={folded} aria-label={t("Fold context")} title={folded ? t("Showing one line around each change") : t("Fold context")} disabled={patch === null} onClick={() => setFolded((value) => !value)}><FoldVertical aria-hidden="true" /></button>
+      <button type="button" className={action} aria-label={t("Open file")} title={t("Open file")} disabled={!openable} onClick={() => answer !== null && onOpenFile(repositoryFilePath(answer.repository.root, path))}><FileText aria-hidden="true" /></button>
+      {shown === null && <>
+        <CopyButton text={path} label={t("Copy path")} doneLabel={t("Path copied")} icon={<CopySlash aria-hidden="true" />} className={action} onShowText={(text) => setShown({ kind: "path", text })} />
+        {(load.status === "pending" || patch !== null) && <CopyButton text={patch} label={t("Copy patch")} doneLabel={t("Patch copied")} icon={<Copy aria-hidden="true" />} className={action} onShowText={(text) => setShown({ kind: "patch", text })} />}
+      </>}
+    </div>
+  );
+  const header = pane ? (
+    <header className="repo-diff-header repo-diff-header-pane flex-none flex flex-wrap items-center min-w-0 gap-x-[var(--space-3)] gap-y-[var(--space-1)] min-h-[calc(var(--control-h)-var(--space-1))] py-[var(--space-1)] pr-[var(--space-2)] pl-[var(--space-3)] border-b border-border">
+      <div className="repo-diff-title flex-auto min-w-0">{meta}</div>
+      {viewedButton}
+      <div className="repo-diff-actions flex-none flex items-center gap-[var(--space-2)]">{styles}{tools}</div>
+    </header>
+  ) : (
+    <header className="modal-header repo-diff-header flex-none flex items-center min-w-0 gap-4 px-5 py-4 border-b border-border [@media(max-width:600px)]:grid [@media(max-width:600px)]:grid-cols-[minmax(0,1fr)_auto_auto] [@media(max-width:600px)]:[grid-template-areas:'title_viewed_close'_'actions_actions_actions'] [@media(max-width:600px)]:gap-2 [@media(max-width:380px)]:[&.repo-diff-header]:px-1">
+      <div className="repo-diff-title flex-auto min-w-0 [@media(max-width:600px)]:[grid-area:title]">
+        <h2 className="modal-title m-0 flex flex-1 min-w-0 whitespace-nowrap text-lg font-semibold text-text-strong"><span className="repo-diff-stem min-w-0 overflow-hidden text-ellipsis">{stem}</span>{extension}</h2>
+        {meta}
+      </div>
+      {viewedButton}
+      <div className="repo-diff-actions flex-none flex items-center gap-4 [@media(max-width:600px)]:[grid-area:actions] [@media(max-width:600px)]:gap-2 [@media(max-width:600px)]:min-w-0 [@media(max-width:600px)]:flex-wrap [@media(max-width:600px)]:justify-between [@media(max-width:380px)]:[&.repo-diff-actions]:gap-0">{styles}{tools}</div>
+      <button type="button" className={cn(ACTION_CLASS, "repo-diff-close [@media(max-width:600px)]:[grid-area:close] [@media(max-width:600px)]:self-start")} aria-label={t("Close diff")} title={t("Close diff")} onClick={onClose}><X aria-hidden="true" /></button>
+    </header>
+  );
+  const content = <>
+    {header}
+    {finding && <form className="find-bar repo-diff-find flex-none py-[var(--space-2)] px-[var(--space-3)] bg-panel border-b [border-bottom-width:var(--hairline)] border-border" role="search" aria-label={t("Find in diff")} onSubmit={(event) => { event.preventDefault(); step(1); }}>
+      <div className="find-bar-controls flex items-center gap-2 [@media(max-width:480px)]:flex-wrap">
+        <label className="find-bar-query flex items-center gap-[var(--space-2)] flex-auto min-w-0 text-text-dim [&>svg]:flex-none [@media(max-width:480px)]:basis-full">
+          <Search size={16} aria-hidden="true" />
+          <span className="repo-diff-find-label flex-none whitespace-nowrap text-md [@media(max-width:600px)]:text-chat">{t("Find in diff")}</span>
+          <input ref={findInput} className="input w-full min-w-0 [@media(min-width:641px)]:[--field-fs:var(--fs-md)] [@media(min-width:641px)]:[&:not([data-armed])]:text-md [@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)]" type="search" value={query} maxLength={DIFF_FIND_MAX_QUERY} disabled={patch === null} spellCheck={false}
+            onChange={(event) => { setQuery(event.target.value); setActiveIndex(0); setCursor(null); }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+              if (event.key === "Enter") { event.preventDefault(); step(event.shiftKey ? -1 : 1); }
+            }} />
+        </label>
+        <span className="find-bar-count inline-flex flex-none flex-wrap gap-x-2 me-2 text-text-dim text-md tabular-nums [@media(max-width:600px)]:text-chat [@media(max-width:480px)]:mr-auto" role="status">
+          {findCount}
+          {activeMatch !== null && <span className="repo-diff-find-place text-text">{matchPlace(t, activeMatch)}</span>}
+        </span>
+        <button className={ACTION_CLASS} type="button" aria-label={t("Previous match")} title={t("Previous match")} disabled={matches.length === 0} onClick={() => step(-1)}><ArrowUp size={16} aria-hidden="true" /></button>
+        <button className={ACTION_CLASS} type="button" aria-label={t("Next match")} title={t("Next match")} disabled={matches.length === 0} onClick={() => step(1)}><ArrowDown size={16} aria-hidden="true" /></button>
+        <button className={ACTION_CLASS} type="button" aria-label={t("Close search")} title={t("Close search")} onClick={closeFind}><X size={16} aria-hidden="true" /></button>
+      </div>
+      <p className="find-bar-hint mt-[var(--space-1)] mb-0 text-text-dim text-md [@media(max-width:600px)]:text-chat">{patch === null ? t("There is no loaded patch to search.") : t("Searches this loaded patch, including context. Content outside the patch is not searched.")}</p>
+    </form>}
+    <div className="repo-diff-body flex-auto min-w-0 min-h-0 flex flex-col overflow-hidden p-3 bg-bg focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[calc(var(--ring-offset)*-1)]" ref={bodyRef} onKeyDown={moveCursor}
+      {...(note !== undefined && patch !== null && shown === null ? { tabIndex: 0, "aria-label": t("Diff lines: the arrow keys pick a line, Enter adds a note on it") } : {})}>{body}</div>
+    {note !== undefined && patch !== null && shown === null && writing === null && <div className="repo-diff-line-bar flex-none flex items-center gap-3 min-w-0 py-2 px-3 border-t border-border bg-elevated">
+      <p className="repo-diff-line-place flex-auto min-w-0 m-0 text-text-dim text-sm" role="status">
+        {noteAdded ? t("Note added. It goes first in the next message you send from this pane's Chat (not with a slash command, a ! line or an answer to a question).")
+          : blocked !== null ? blocked
+          : pointed !== null ? matchPlace(t, pointed)
+          : t("Pick a line to add a note.")}
+      </p>
+      <button type="button" className="btn repo-diff-line-note-open flex-none gap-1 [@media(pointer:coarse)]:min-h-[var(--touch-target)]" disabled={pointed === null || blocked !== null} title={blocked ?? undefined}
+        onClick={() => pointed !== null && beginNote(pointed)}>
+        <MessageSquarePlus aria-hidden="true" />{t("Add a note")}
+      </button>
+    </div>}
+    {writing !== null && <DiffNoteForm writing={writing} path={path} text={noteText} error={noteError ?? blocked} disabled={blocked !== null}
+      onText={updateNoteText} onSave={saveNote} onCancel={closeNote} />}
+  </>;
+  if (pane) return <div ref={setPaneFrame} className="repo-diff-viewer repo-diff-pane flex-auto flex flex-col w-full min-w-0 min-h-0" role="group" aria-label={t("Changes to {name}", { name: `${stem}${extension}` })}>{content}</div>;
   return (
     <UiDialog
       open
@@ -436,103 +575,7 @@ export function RepoDiffViewer({ target, onClose, onOpenFile, keyboardActive = t
       scrimClassName="repo-diff-scrim [@media(pointer:coarse)]:[&.repo-diff-scrim]:p-0 [@media(pointer:coarse)]:[&.repo-diff-scrim]:bottom-auto [@media(pointer:coarse)]:[&.repo-diff-scrim]:h-[var(--app-height,100dvh)] [@media(pointer:coarse)]:[&.repo-diff-scrim]:items-stretch"
       className="repo-diff-viewer w-[min(96vw,var(--dialog-w-xl))] max-w-full min-w-0 h-[min(92dvh,100%)] [@media(pointer:coarse)]:[&.repo-diff-viewer]:w-full [@media(pointer:coarse)]:[&.repo-diff-viewer]:max-h-full [@media(pointer:coarse)]:[&.repo-diff-viewer]:h-full [@media(pointer:coarse)]:[&.repo-diff-viewer]:rounded-none [@media(pointer:coarse)]:[&.repo-diff-viewer]:pt-[env(safe-area-inset-top,0px)] [@media(pointer:coarse)]:[&.repo-diff-viewer]:pr-[env(safe-area-inset-right,0px)] [@media(pointer:coarse)]:[&.repo-diff-viewer]:pb-[env(safe-area-inset-bottom,0px)] [@media(pointer:coarse)]:[&.repo-diff-viewer]:pl-[env(safe-area-inset-left,0px)]"
     >
-      <header className="modal-header repo-diff-header flex-none flex items-center min-w-0 gap-4 px-5 py-4 border-b border-border [@media(max-width:600px)]:grid [@media(max-width:600px)]:grid-cols-[minmax(0,1fr)_auto_auto] [@media(max-width:600px)]:[grid-template-areas:'title_viewed_close'_'actions_actions_actions'] [@media(max-width:600px)]:gap-2 [@media(max-width:380px)]:[&.repo-diff-header]:px-1">
-        <div className="repo-diff-title flex-auto min-w-0 [@media(max-width:600px)]:[grid-area:title]">
-          <h2 className="modal-title m-0 flex flex-1 min-w-0 whitespace-nowrap text-lg font-semibold text-text-strong"><span className="repo-diff-stem min-w-0 overflow-hidden text-ellipsis">{stem}</span>{extension}</h2>
-          <p className="repo-diff-meta m-0 flex items-center gap-2 text-text-dim font-mono text-xs whitespace-nowrap [@media(max-width:600px)]:flex-wrap [@media(max-width:600px)]:gap-y-1" title={oldPath === null ? path : t("Renamed from {path}", { path: oldPath })}>
-            {load.status === "pending" && <>
-              <Skeleton className="repo-diff-skeleton-status w-[6em] h-[var(--chip-h)] rounded-sm" />
-              <Skeleton className="repo-diff-skeleton-counts w-[4em]" />
-            </>}
-            {file !== null && <span className={cn("repo-diff-status flex-none inline-flex items-center h-[var(--chip-h)] px-2 border rounded-sm font-ui font-semibold tracking-[var(--tracking-caps)] uppercase", statusBadgeClass(file.status))} data-status={file.status}>{statusWord(t, file.status)}</span>}
-            {file !== null && file.additions !== null && file.deletions !== null && <span className="repo-diff-counts flex-none inline-flex gap-1 tabular-nums">
-              <span className="repo-diff-added text-[var(--syntax-inserted)]">+{file.additions.toLocaleString()}</span>
-              <span className="repo-diff-deleted text-[var(--syntax-deleted)]">−{file.deletions.toLocaleString()}</span>
-            </span>}
-            {file?.binary === true && <span className="repo-diff-binary flex-none font-ui">{t("Binary")}</span>}
-            {notes.length > 0 && <span className="repo-diff-notice flex-none inline-flex items-center gap-1 cursor-help text-notice font-ui font-medium [&_svg]:flex-none [&_svg]:w-[1.1em] [&_svg]:h-[1.1em]" title={notes.join("\n")}>
-              <TriangleAlert aria-hidden="true" />
-              <span>{notes[0]}</span>
-              <span className="visually-hidden">{notes.join(". ")}</span>
-            </span>}
-            <span className="repo-diff-compare flex-none font-ui">{comparisonWord(t, target)}</span>
-            {folder !== "" && <span className="repo-diff-path @container flex-[1_1_0] min-w-0 overflow-hidden [direction:rtl] text-left text-ellipsis [@media(max-width:600px)]:basis-full"><span dir="ltr" className="[@container(max-width:64px)]:invisible">{folder}</span></span>}
-          </p>
-        </div>
-        <button
-          type="button"
-          role="checkbox"
-          aria-checked={viewed}
-          className={cn(
-            "btn repo-diff-viewed flex-none gap-1 h-[var(--control-h)] px-2 text-xs font-medium [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)] [@media(max-width:600px)]:[grid-area:viewed] [@media(pointer:coarse)]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)]",
-            viewed
-              ? "border-status-done bg-status-done-tint text-status-done [&_svg]:visible"
-              : "text-text-dim [&_svg]:invisible",
-          )}
-          data-viewed={viewed || undefined}
-          disabled={file === null}
-          aria-label={viewed ? t("Mark {path} unviewed", { path: `${stem}${extension}` }) : t("Mark {path} viewed", { path: `${stem}${extension}` })}
-          title={viewed ? t("Viewed") : t("Mark as viewed")}
-          onClick={toggleViewed}
-        >
-          <Check aria-hidden="true" />
-          <span>{t("Viewed")}</span>
-        </button>
-        <div className="repo-diff-actions flex-none flex items-center gap-4 [@media(max-width:600px)]:[grid-area:actions] [@media(max-width:600px)]:gap-2 [@media(max-width:600px)]:min-w-0 [@media(max-width:600px)]:flex-wrap [@media(max-width:600px)]:justify-between [@media(max-width:380px)]:[&.repo-diff-actions]:gap-0">
-          <div className={segmentedClasses("repo-diff-styles [&>button:disabled]:opacity-55 [&>button:disabled]:cursor-default [@media(max-width:380px)]:[&.repo-diff-styles]:gap-0 [@media(max-width:380px)]:[&.repo-diff-styles]:p-0")} role="group" aria-label={t("Diff layout")}>
-            <button type="button" aria-pressed={style === "unified"} title={t("Unified")} onClick={() => update({ diffStyle: "unified" })}><Rows3 aria-hidden="true" /><span className="repo-diff-style-word [@media(max-width:600px)]:sr-only">{t("Unified")}</span></button>
-            <button type="button" aria-pressed={style === "split"} disabled={narrow} title={narrow ? t("Split view needs a wider screen") : t("Split")} onClick={() => update({ diffStyle: "split" })}><Columns2 aria-hidden="true" /><span className="repo-diff-style-word [@media(max-width:600px)]:sr-only">{t("Split")}</span></button>
-          </div>
-          <div className="repo-diff-group flex items-center gap-1 [@media(max-width:380px)]:[&.repo-diff-group]:gap-0">
-            <button ref={findButton} type="button" className={ACTION_CLASS} aria-pressed={finding} aria-label={t("Find in diff")} title={patch === null && !finding ? t("There is no loaded patch to search.") : t("Find in diff")} disabled={patch === null && !finding} onClick={() => (finding ? closeFind() : openFind())}><Search aria-hidden="true" /></button>
-            <button type="button" className={ACTION_CLASS} aria-pressed={folded} aria-label={t("Fold context")} title={folded ? t("Showing one line around each change") : t("Fold context")} disabled={patch === null} onClick={() => setFolded((value) => !value)}><FoldVertical aria-hidden="true" /></button>
-            <button type="button" className={ACTION_CLASS} aria-label={t("Open file")} title={t("Open file")} disabled={!openable} onClick={() => answer !== null && onOpenFile(repositoryFilePath(answer.repository.root, path))}><FileText aria-hidden="true" /></button>
-            {shown === null && <>
-              <CopyButton text={path} label={t("Copy path")} doneLabel={t("Path copied")} icon={<CopySlash aria-hidden="true" />} onShowText={(text) => setShown({ kind: "path", text })} />
-              {(load.status === "pending" || patch !== null) && <CopyButton text={patch} label={t("Copy patch")} doneLabel={t("Patch copied")} icon={<Copy aria-hidden="true" />} onShowText={(text) => setShown({ kind: "patch", text })} />}
-            </>}
-          </div>
-        </div>
-        <button type="button" className={cn(ACTION_CLASS, "repo-diff-close [@media(max-width:600px)]:[grid-area:close] [@media(max-width:600px)]:self-start")} aria-label={t("Close diff")} title={t("Close diff")} onClick={onClose}><X aria-hidden="true" /></button>
-      </header>
-      {finding && <form className="find-bar repo-diff-find flex-none py-[var(--space-2)] px-[var(--space-3)] bg-panel border-b [border-bottom-width:var(--hairline)] border-border" role="search" aria-label={t("Find in diff")} onSubmit={(event) => { event.preventDefault(); step(1); }}>
-        <div className="find-bar-controls flex items-center gap-2 [@media(max-width:480px)]:flex-wrap">
-          <label className="find-bar-query flex items-center gap-[var(--space-2)] flex-auto min-w-0 text-text-dim [&>svg]:flex-none [@media(max-width:480px)]:basis-full">
-            <Search size={16} aria-hidden="true" />
-            <span className="repo-diff-find-label flex-none whitespace-nowrap text-md [@media(max-width:600px)]:text-chat">{t("Find in diff")}</span>
-            <input ref={findInput} className="input w-full min-w-0 [@media(min-width:641px)]:[--field-fs:var(--fs-md)] [@media(min-width:641px)]:[&:not([data-armed])]:text-md [@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)]" type="search" value={query} maxLength={DIFF_FIND_MAX_QUERY} disabled={patch === null} spellCheck={false}
-              onChange={(event) => { setQuery(event.target.value); setActiveIndex(0); setCursor(null); }}
-              onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-                if (event.key === "Enter") { event.preventDefault(); step(event.shiftKey ? -1 : 1); }
-              }} />
-          </label>
-          <span className="find-bar-count inline-flex flex-none flex-wrap gap-x-2 me-2 text-text-dim text-md tabular-nums [@media(max-width:600px)]:text-chat [@media(max-width:480px)]:mr-auto" role="status">
-            {findCount}
-            {activeMatch !== null && <span className="repo-diff-find-place text-text">{matchPlace(t, activeMatch)}</span>}
-          </span>
-          <button className={ACTION_CLASS} type="button" aria-label={t("Previous match")} title={t("Previous match")} disabled={matches.length === 0} onClick={() => step(-1)}><ArrowUp size={16} aria-hidden="true" /></button>
-          <button className={ACTION_CLASS} type="button" aria-label={t("Next match")} title={t("Next match")} disabled={matches.length === 0} onClick={() => step(1)}><ArrowDown size={16} aria-hidden="true" /></button>
-          <button className={ACTION_CLASS} type="button" aria-label={t("Close search")} title={t("Close search")} onClick={closeFind}><X size={16} aria-hidden="true" /></button>
-        </div>
-        <p className="find-bar-hint mt-[var(--space-1)] mb-0 text-text-dim text-md [@media(max-width:600px)]:text-chat">{patch === null ? t("There is no loaded patch to search.") : t("Searches this loaded patch, including context. Content outside the patch is not searched.")}</p>
-      </form>}
-      <div className="repo-diff-body flex-auto min-w-0 min-h-0 flex flex-col overflow-hidden p-3 bg-bg focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[calc(var(--ring-offset)*-1)]" ref={bodyRef} onKeyDown={moveCursor}
-        {...(note !== undefined && patch !== null && shown === null ? { tabIndex: 0, "aria-label": t("Diff lines: the arrow keys pick a line, Enter adds a note on it") } : {})}>{body}</div>
-      {note !== undefined && patch !== null && shown === null && writing === null && <div className="repo-diff-line-bar flex-none flex items-center gap-3 min-w-0 py-2 px-3 border-t border-border bg-elevated">
-        <p className="repo-diff-line-place flex-auto min-w-0 m-0 text-text-dim text-sm" role="status">
-          {noteAdded ? t("Note added. It goes first in the next message you send from this pane's Chat (not with a slash command, a ! line or an answer to a question).")
-            : blocked !== null ? blocked
-            : pointed !== null ? matchPlace(t, pointed)
-            : t("Pick a line to add a note.")}
-        </p>
-        <button type="button" className="btn repo-diff-line-note-open flex-none gap-1 [@media(pointer:coarse)]:min-h-[var(--touch-target)]" disabled={pointed === null || blocked !== null} title={blocked ?? undefined}
-          onClick={() => pointed !== null && beginNote(pointed)}>
-          <MessageSquarePlus aria-hidden="true" />{t("Add a note")}
-        </button>
-      </div>}
-      {writing !== null && <DiffNoteForm writing={writing} path={path} text={noteText} error={noteError ?? blocked} disabled={blocked !== null}
-        onText={updateNoteText} onSave={saveNote} onCancel={closeNote} />}
+      {content}
     </UiDialog>
   );
 }

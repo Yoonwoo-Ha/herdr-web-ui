@@ -4,7 +4,7 @@
  * components/TextFileView.tsx, components/TextFileEditor.tsx, components/FilePathLink.tsx, components/FilePanelResizer.tsx,
  * components/HighlightedCode.tsx, components/RepoDiffViewer.tsx, components/RepoChanges.tsx,
  * components/RepoDiff.tsx, lib/repoDiff.ts, lib/diffLineNotes.ts, components/WebPanel.tsx,
- * components/PullRequestPanel.tsx, lib/pullRequest.ts, components/MarkdownOutline.tsx.
+ * components/PullRequestPanel.tsx, lib/pullRequest.ts, components/MarkdownOutline.tsx, components/DocPanel.tsx.
  * Register and fixed terms follow ../i18n.ja.ts; a key another feature also uses goes there.
  */
 export const FILES_JA: Record<string, string> = {
@@ -30,6 +30,10 @@ export const FILES_JA: Record<string, string> = {
   "File copied": "ファイルをコピーしました",
   "Close file": "ファイルを閉じる",
   "No readable file at this path.": "このパスに読み取り可能なファイルはありません。",
+  "No file at this path. It may have been moved or deleted.": "このパスにファイルがありません。移動または削除された可能性があります。",
+  "Close {name}": "{name} を閉じる",
+  "Close documents": "ドキュメントを閉じる",
+  "Documents beside {name}": "{name} の横のドキュメント",
   "Scripts in this page are off.": "このページのスクリプトはオフです。",
   "Run scripts": "スクリプトを実行",
   "This page took the keyboard, so its scripts are off again.": "このページがキーボード入力を奪ったため、スクリプトを再びオフにしました。",

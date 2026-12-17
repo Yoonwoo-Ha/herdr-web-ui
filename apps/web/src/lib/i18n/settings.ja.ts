@@ -229,6 +229,7 @@ export const SETTINGS_JA: Record<string, string> = {
   "Settings can't be shown.": "設定を表示できません。",
   "Open files": "ファイルを開く",
   "In a popup": "ポップアップで",
+  "In a split": "分割して",
   "Web links": "Web リンク",
   "Beside the pane": "ペインの横",
   "In a new tab": "新しいタブ",

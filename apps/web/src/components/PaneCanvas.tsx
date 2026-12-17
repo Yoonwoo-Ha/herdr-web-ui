@@ -13,7 +13,8 @@ import { keepPressedButtonClick } from "../lib/pressedButton.ts";
 import { PaneCachedContext, PanePresentedContext, PaneShownContext, PaneSubmitContext, PaneWatchedContext } from "../lib/paneSubmitContext.ts";
 import { cachedPaneCells, orderedPaneCells, visitPaneTab } from "../lib/paneTabCache.ts";
 import { routeMissing } from "@ovis/sdk/host";
-import { layoutCells, previewSplitLayout, zoomMode } from "../lib/layoutMap.ts";
+import { besideCells, layoutCells, previewSplitLayout, zoomMode, type PanelCell } from "../lib/layoutMap.ts";
+import { clampDocRatio, DOC_RATIO_STEP, docPanels, MAX_DOC_RATIO, MIN_DOC_RATIO, type DocPanel } from "../lib/docPanels.ts";
 import { beginLayoutResize } from "../lib/resizeHold.ts";
 import { CRAMPED_QUERY, layoutTopology, paneContextPress, paneFieldTarget, paneInput, SOLO_PANE_QUERY, soloPane, splitPath, splitRatioAt, tabRowHidden } from "../lib/paneCanvas.ts";
 import { RosterPane, useRosterSnapshot, useRosterStore } from "../lib/rosterStore.ts";
@@ -54,6 +55,11 @@ interface Props {
   onSelect: (paneId: string, focusInput?: boolean) => void;
   onChanged: () => void;
   renderPane: (pane: HerdrPane | null, active: boolean, split: boolean) => ReactNode;
+  /**
+   * What stands inside the document panel of a pane (lib/docPanels.ts), where this browser may draw one: a pane that
+   * has a panel then shares its cell with it. Without it no panel is drawn and every pane keeps its whole cell.
+   */
+  renderDocPanel?: ((pane: HerdrPane, panel: DocPanel, shown: boolean) => ReactNode) | undefined;
   actionsRef?: MutableRefObject<PaneActions | null> | undefined;
   onOpenInHalf?: ((paneId: string, side: SplitSide) => void) | undefined;
   mirrored?: boolean;
@@ -180,7 +186,7 @@ function paneCardStyle(left: number, top: number, width: number, height: number)
   };
 }
 
-export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged, renderPane, actionsRef, onOpenInHalf, mirrored = false, onRecoverUnsent, onSearchConversation, onNewTab, onNewTerminal, onMoveToWorkspace, renameRequest = null, closeTabRequest = null, tabsInHeader = false, headInMore = false, watching = false }: Props) {
+export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged, renderPane, renderDocPanel, actionsRef, onOpenInHalf, mirrored = false, onRecoverUnsent, onSearchConversation, onNewTab, onNewTerminal, onMoveToWorkspace, renameRequest = null, closeTabRequest = null, tabsInHeader = false, headInMore = false, watching = false }: Props) {
   const t = useT();
   const { settings, update: updateSettings } = useSettings();
   const narrowScreen = useMediaQuery(MIRROR_WRAP_QUERY);
@@ -199,6 +205,10 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
   const [submits] = useState(() => new PaneSubmitRetention());
   const retainedIds = useSyncExternalStore(submits.subscribe, submits.snapshot, submits.snapshot);
   const lastCells = useRef(new Map<string, ReturnType<typeof layoutCells>[number]>());
+  const lastPanelCells = useRef(new Map<string, PanelCell>());
+  useSyncExternalStore(docPanels.subscribe, docPanels.snapshot, docPanels.snapshot);
+  const [docDrag, setDocDrag] = useState<{ paneId: string; ratio: number } | null>(null);
+  const docDragging = useRef<{ paneId: string; pointerId: number; left: number; width: number; ratio: number; release: () => void } | null>(null);
   const paneOrder = useRef<readonly string[]>([]);
   const visitedTabs = useRef<readonly string[]>([]);
   useEffect(() => {
@@ -281,7 +291,12 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
   cancelDragRef.current = cancelDrag;
   useEffect(() => {
     alive.current = true;
-    return () => { alive.current = false; cancelDragRef.current(); };
+    return () => {
+      alive.current = false;
+      cancelDragRef.current();
+      docDragging.current?.release();
+      docDragging.current = null;
+    };
   }, []);
   useEffect(() => {
     cancelDragRef.current();
@@ -657,7 +672,7 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
       });
     }
   };
-  const cells = activeLayout ? layoutCells(activeLayout) : pane ? [{ paneId: pane.pane_id, left: 0, top: 0, width: 100, height: 100, focused: true }] : [];
+  const wholeCells = activeLayout ? layoutCells(activeLayout) : pane ? [{ paneId: pane.pane_id, left: 0, top: 0, width: 100, height: 100, focused: true }] : [];
   // a menu or dialog opened on a tab names it as the snapshot does now: a rename that lands after it opened shows
   const liveTab = (tab: HerdrTab): HerdrTab => snapshot?.tabs.find((entry) => entry.tab_id === tab.tab_id) ?? tab;
   const shownMovingTab = movingTab && liveTab(movingTab.tab);
@@ -665,7 +680,26 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
   const shownRenamingTab = renamingTab && liveTab(renamingTab);
   const closingTabPanes = closingTab ? snapshot?.panes.filter((item) => item.tab_id === closingTab.tab_id) ?? [] : [];
   const closingTabWhat = closingTabPanes.length === 1 && closingTabPanes[0] ? displayPaneTitle(closingTabPanes[0]) : t("{n} panes", { n: closingTabPanes.length });
-  const alone = soloPane(layout, cells.map((cell) => cell.paneId), selectedPaneId, narrow);
+  const alone = soloPane(layout, wholeCells.map((cell) => cell.paneId), selectedPaneId, narrow);
+  // a document panel takes its share of its pane's cell while the tab draws every pane; a pane shown alone keeps all of it
+  const drawnPanels = new Map<string, { owner: HerdrPane; panel: DocPanel }>();
+  if (renderDocPanel && alone === null) {
+    for (const cell of wholeCells) {
+      const owner = snapshot?.panes.find((item) => item.pane_id === cell.paneId);
+      const panel = owner ? docPanels.of(machineId, owner) : null;
+      if (owner && panel) drawnPanels.set(cell.paneId, { owner, panel });
+    }
+  }
+  const { cells, panels: panelCells } = besideCells(wholeCells, new Map([...drawnPanels].map(([paneId, { panel }]) => [paneId, docDrag?.paneId === paneId ? docDrag.ratio : panel.ratio])));
+  // a divider that goes while it is dragged (its panel closed in another window, the window turned too narrow for
+  // one) hears no pointer up or cancel: the drag ends with it, and the terminals are let to fit again
+  const dragLost = docDrag !== null && !drawnPanels.has(docDrag.paneId);
+  useEffect(() => {
+    if (!dragLost) return;
+    docDragging.current?.release();
+    docDragging.current = null;
+    setDocDrag(null);
+  }, [dragLost]);
   const dividersShown = alone === null && appLayout.arrange && (activeLayout?.splits.length ?? 0) > 0;
   useEffect(() => {
     if (!dividersShown) { cancelDragRef.current(); setActivePreview(null); }
@@ -692,6 +726,24 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
   paneOrder.current = mountedCells.map((cell) => cell.paneId);
   const mountedIds = new Set(mountedCells.map((cell) => cell.paneId));
   for (const id of lastCells.current.keys()) if (!mountedIds.has(id)) lastCells.current.delete(id);
+  // a panel of a pane kept mounted behind what is drawn (another tab's, or one a zoom covers) stays mounted with it,
+  // where it last stood, so coming back finds the document as it was left
+  for (const cell of panelCells) lastPanelCells.current.set(cell.paneId, cell);
+  const docFrames = panelCells.map((cell) => ({ cell, ...drawnPanels.get(cell.paneId)!, hidden: false }));
+  for (const [paneId, cell] of lastPanelCells.current) {
+    if (drawnPanels.has(paneId)) continue;
+    const owner = mountedIds.has(paneId) && renderDocPanel ? snapshot?.panes.find((item) => item.pane_id === paneId) : undefined;
+    const panel = owner ? docPanels.of(machineId, owner) : null;
+    if (owner && panel) docFrames.push({ cell, owner, panel, hidden: true });
+    else lastPanelCells.current.delete(paneId);
+  }
+  const endDocDrag = (): void => {
+    const current = docDragging.current;
+    if (!current) return;
+    docDragging.current = null;
+    setDocDrag(null);
+    current.release();
+  };
   return <PaneSubmitContext.Provider value={submits}><PaneFindContext.Provider value={reportFindBar}><div className={cn("pane-canvas", !pane && presented && "is-pending pointer-events-none")} ref={canvas} aria-busy={!pane && presented ? true : undefined}>
     {cells.length === 0 && renderPane(pane, true, false)}
     {mountedCells.map((cell) => {
@@ -701,7 +753,7 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
       const offTab = cell.retained || cell.cached;
       const active = !offTab && item.pane_id === selectedPaneId;
       const hidden = offTab || (alone !== null && alone !== item.pane_id);
-      const single = offTab ? cell.width === 100 && cell.height === 100 : cells.length === 1 || (alone === item.pane_id && !zoomable);
+      const single = offTab ? cell.width === 100 && cell.height === 100 : (cells.length === 1 && panelCells.length === 0) || (alone === item.pane_id && !zoomable);
       const zoomedHere = alone === item.pane_id && layout?.zoomed === true;
       const hasFrameHead = !single;
       const hasFindBar = findOpenPanes.has(item.pane_id);
@@ -761,9 +813,51 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
             // a double click's second press may land on the neighbour that took this corner: only a first press closes
             onClick={(event) => { if (event.detail > 1) return; event.currentTarget.focus({ preventScroll: true }); tally(() => usageCounters.paneUse("close_pane_by_button", machineId)); requestClose(item); }}><X aria-hidden="true" /></button>}
         </div>}
-        <div className="pane-frame-body relative flex-1 min-w-0 min-h-0"><PaneCachedContext.Provider value={cell.cached && !cell.retained}><PaneWatchedContext.Provider value={cell.cached && !cell.retained && watchedTabs.has(item.tab_id)}><PanePresentedContext.Provider value={!offTab}><PaneShownContext.Provider value={!hidden}>{renderPane(item, active, alone === null && cells.length > 1)}</PaneShownContext.Provider></PanePresentedContext.Provider></PaneWatchedContext.Provider></PaneCachedContext.Provider></div>
+        <div className="pane-frame-body relative flex-1 min-w-0 min-h-0"><PaneCachedContext.Provider value={cell.cached && !cell.retained}><PaneWatchedContext.Provider value={cell.cached && !cell.retained && watchedTabs.has(item.tab_id)}><PanePresentedContext.Provider value={!offTab}><PaneShownContext.Provider value={!hidden}>{renderPane(item, active, alone === null && (cells.length > 1 || panelCells.length > 0))}</PaneShownContext.Provider></PanePresentedContext.Provider></PaneWatchedContext.Provider></PaneCachedContext.Provider></div>
       </section>;
       }}</RosterPane>;
+    })}
+    {renderDocPanel && docFrames.map(({ cell, owner, panel, hidden }) => <section key={`docs:${cell.paneId}`} data-doc-panel={cell.paneId}
+      className={cn("doc-panel", hidden && "is-hidden")} aria-hidden={hidden || undefined} inert={hidden || undefined}
+      style={paneCardStyle(cell.left, cell.top, cell.width, cell.height)}
+      onPointerDownCapture={(event) => { if (event.button === 0 && !paneContextPress(event, apple) && owner.pane_id !== selectedPaneId) onSelect(owner.pane_id, false); }}>
+      {renderDocPanel(owner, panel, !hidden)}
+    </section>)}
+    {panelCells.map((cell) => {
+      const found = drawnPanels.get(cell.paneId);
+      const beside = cells.find((item) => item.paneId === cell.paneId);
+      if (!found || !beside) return null;
+      const ratio = docDrag?.paneId === cell.paneId ? docDrag.ratio : found.panel.ratio;
+      return <div key={`docs-divider:${cell.paneId}`} role="separator" tabIndex={0} aria-label={t("Resize split")} aria-orientation="vertical"
+        aria-valuemin={Math.round(MIN_DOC_RATIO * 100)} aria-valuemax={Math.round(MAX_DOC_RATIO * 100)} aria-valuenow={Math.round(ratio * 100)}
+        className="pane-divider is-vertical doc-panel-divider" style={{ left: `${cell.left}%`, top: `${cell.top}%`, height: `${cell.height}%` }}
+        onPointerDown={(event) => {
+          if (event.button !== 0 || docDragging.current !== null || !canvas.current) return;
+          event.preventDefault(); event.stopPropagation();
+          const box = canvas.current.getBoundingClientRect();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          docDragging.current = { paneId: cell.paneId, pointerId: event.pointerId, left: box.left + box.width * beside.left / 100, width: box.width * (beside.width + cell.width) / 100, ratio, release: beginLayoutResize() };
+          setDocDrag({ paneId: cell.paneId, ratio });
+        }}
+        onPointerMove={(event) => {
+          const current = docDragging.current;
+          if (!current || current.pointerId !== event.pointerId) return;
+          current.ratio = clampDocRatio((event.clientX - current.left) / Math.max(1, current.width));
+          setDocDrag({ paneId: current.paneId, ratio: current.ratio });
+        }}
+        onPointerUp={(event) => {
+          const current = docDragging.current;
+          if (!current || current.pointerId !== event.pointerId) return;
+          docPanels.resize(machineId, found.owner, current.ratio);
+          endDocDrag();
+        }}
+        onPointerCancel={endDocDrag} onLostPointerCapture={endDocDrag}
+        onKeyDown={(event) => {
+          const step = event.key === "ArrowLeft" ? -DOC_RATIO_STEP : event.key === "ArrowRight" ? DOC_RATIO_STEP : 0;
+          if (!step || docDragging.current !== null) return;
+          event.preventDefault(); event.stopPropagation();
+          docPanels.resize(machineId, found.owner, found.panel.ratio + step);
+        }} />;
     })}
     {dividersShown && activeLayout?.splits.map((item) => {
       const vertical = item.direction === "right";

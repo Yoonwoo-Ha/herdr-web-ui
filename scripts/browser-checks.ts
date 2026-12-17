@@ -87,9 +87,9 @@ export const BROWSER_SURFACES: readonly BrowserSurface[] = [
   },
   {
     id: "files",
-    summary: "Files dialog and docked panel, Markdown/source/media viewer, in-app text editor and local web panel",
-    sources: /^(?:apps\/web\/src\/components\/(?:Files|FileViewer|DirectoryBrowser|TextFile|HighlightedCode|MarkdownOutline)|apps\/web\/src\/lib\/(?:file|saveImage|sourcePreview|textPreview|highlight|i18n\/files)|server\/(?:(?:platform|herdr-host|terminal|agents|panes|services|routes)\/(?:[\w-]+\/)*)?(?:fs|files)[^/]*$|packages\/protocol\/files)/,
-    scripts: /^scripts\/(?:files-|file-viewer-|file-preview-|markdown-outline-|file-text-size-|text-file-edit-|docked-file-link-|web-panel-|palette-local-page-|artifacts-browser-|virtual-source-)/,
+    summary: "Files dialog and docked panel, a pane's document panel, Markdown/source/media viewer, in-app text editor and local web panel",
+    sources: /^(?:apps\/web\/src\/components\/(?:Files|FileViewer|DocPanel|DirectoryBrowser|TextFile|HighlightedCode|MarkdownOutline)|apps\/web\/src\/lib\/(?:file|docPanels|saveImage|sourcePreview|textPreview|highlight|i18n\/files)|server\/(?:(?:platform|herdr-host|terminal|agents|panes|services|routes)\/(?:[\w-]+\/)*)?(?:fs|files)[^/]*$|packages\/protocol\/files)/,
+    scripts: /^scripts\/(?:files-|file-viewer-|doc-panel-|file-preview-|markdown-outline-|file-text-size-|text-file-edit-|docked-file-link-|web-panel-|palette-local-page-|artifacts-browser-|virtual-source-)/,
   },
   {
     id: "diff",

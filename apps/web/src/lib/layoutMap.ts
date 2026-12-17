@@ -31,6 +31,32 @@ export function layoutCells(layout: PaneLayoutSnapshot): LayoutCell[] {
     .sort((a, b) => a.top - b.top || a.left - b.left);
 }
 
+/** A document panel's place in a tab: the right part of the cell its pane stood in alone. */
+export interface PanelCell {
+  paneId: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * The tab's cells with a document panel standing beside some panes (lib/docPanels.ts): such a pane keeps `share` of
+ * its cell's width and its panel takes the rest, to its right. herdr's own splits and their ratios are not touched:
+ * the cut is this browser's, inside one cell.
+ */
+export function besideCells(cells: readonly LayoutCell[], shares: ReadonlyMap<string, number>): { cells: LayoutCell[]; panels: PanelCell[] } {
+  const panels: PanelCell[] = [];
+  const cut = cells.map((cell) => {
+    const share = shares.get(cell.paneId);
+    if (share === undefined) return cell;
+    const width = cell.width * share;
+    panels.push({ paneId: cell.paneId, left: cell.left + width, top: cell.top, width: cell.width - width, height: cell.height });
+    return { ...cell, width };
+  });
+  return { cells: cut, panels };
+}
+
 /** herdr zooms its focused pane. */
 export function zoomedPaneId(layout: PaneLayoutSnapshot): string | null {
   return layout.zoomed ? layout.focused_pane_id : null;
