@@ -1,19 +1,25 @@
 /**
- * The documents a pane shows beside it, inside its tab's layout: files and repository diffs, as the tabs of one
- * panel that stands right of the pane (Settings > Chat > Open files > In a split). The panel is this browser's
- * own, as the pane's lens is: it is kept under the pane's ID behind the herdr fence (lib/paneLifetime.ts), so it
- * comes back after a reload or a reconnect and goes with the herdr that gave the ID out. It holds no terminal
- * and starts none: closing it, or its pane closing, ends nothing in the other.
+ * The documents a pane shows beside it, inside its tab's layout: files, repository diffs and pages the pane's PC
+ * serves on its localhost, as the tabs of one panel that stands right of the pane (Settings > Chat > Open files >
+ * In a split). The panel is this browser's own, as the pane's lens is: it is kept under the pane's ID behind the
+ * herdr fence (lib/paneLifetime.ts), so it comes back after a reload or a reconnect and goes with the herdr that gave
+ * the ID out. It holds no terminal and starts none: closing it, or its pane closing, ends nothing in the other.
  *
- * The record is versioned: one a newer Ovis wrote is neither drawn nor written over.
+ * The record is versioned: one a newer Ovis wrote is neither drawn nor written over. A record that holds a page is
+ * written as version 2, which an Ovis from before a page was a document reads as a newer one's: it knows no such tab,
+ * and its next write would take the page out for every window of this browser.
  */
+import { browserPanelUrl } from "../../../../packages/protocol/browser-panel.ts";
 import { paneStorageId, type Machine } from "../../../../packages/protocol/machines.ts";
 import type { HerdrPane, RepoBranchComparison, RepoDiffScope } from "../../../../packages/protocol/protocol.ts";
 import { fileLineTarget } from "./filePaths.ts";
 import { PANE_DOCS_PREFIX, paneLifetimes, paneStateKey } from "./paneLifetime.ts";
 import { REPO_DIFF_SCOPES } from "./repoDiff.ts";
 
-export const DOC_PANEL_VERSION = 1;
+/** The newest record this release reads, and what it writes a panel that holds a page as. */
+export const DOC_PANEL_VERSION = 2;
+/** What a panel without a page is written as: every release reads it. */
+const PAGELESS_VERSION = 1;
 export const MAX_DOC_TABS = 8;
 export const MIN_DOC_RATIO = 0.2;
 export const MAX_DOC_RATIO = 0.8;
@@ -34,7 +40,15 @@ export interface DiffDocument {
   oldPath: string | null;
   terminal?: string;
 }
-export type PanelDocument = FileDocument | DiffDocument;
+/**
+ * A page the pane's own PC serves on its localhost, by the address that PC knows it by (`pageAddress`, lib/webPanel.ts).
+ * Where it stands is this browser's to keep, as for every document; that the pane's tab holds the page is the server's
+ * (packages/protocol/browser-panel.ts). `panelId` is the panel the server keeps it as, once it does: the page stands
+ * here for as long as the server keeps that panel, and a window with no record of it places it from what the server
+ * keeps (lib/useBrowserPanel.ts).
+ */
+export interface WebDocument { kind: "web"; url: string; panelId?: string }
+export type PanelDocument = FileDocument | DiffDocument | WebDocument;
 
 /** `reused`: the tab the next file opened from the pane takes over, as an editor's preview tab is. */
 export interface DocTab { id: string; doc: PanelDocument; reused: boolean }
@@ -51,6 +65,16 @@ export interface DocPanel {
 }
 
 export type ParsedDocPanel = { state: "none" } | { state: "newer" } | { state: "ok"; panel: DocPanel };
+
+/** One pane's record as another window wrote it: what the browser's `storage` event says of the write. */
+export interface OutsideWrite { key: string; before: string | null; after: string | null }
+/** A document another window took out of the panel beside `paneId`, which no panel of that pane's tab holds any more. */
+export interface LeftDocument { machineId: string; paneId: string; tabId: string; doc: PanelDocument }
+/**
+ * A page a pane's panel holds: the tab it is (`id`), the tab its record last saw the pane in, and whether this window
+ * asked for it and has not heard the server keep it since (`open`, `kept`).
+ */
+export interface PlacedPage { machineId: string; paneId: string; tabId: string | null; id: string; doc: WebDocument; asked: boolean }
 
 type Anchor = Pick<HerdrPane, "pane_id" | "tab_id" | "terminal_id">;
 
@@ -75,6 +99,11 @@ function documentOf(record: Record<string, unknown>): PanelDocument | null {
     const path = record["path"];
     if (typeof path !== "string" || path === "") return null;
     return { kind: "file", path, ...(typeof record["from"] === "string" && record["from"] !== "" ? { from: record["from"] } : {}) };
+  }
+  if (record["kind"] === "web") {
+    const url = typeof record["url"] === "string" ? browserPanelUrl(record["url"]) : null;
+    const panelId = record["panel_id"];
+    return url === null ? null : { kind: "web", url, ...(typeof panelId === "string" && panelId !== "" ? { panelId } : {}) };
   }
   if (record["kind"] !== "diff") return null;
   const scope = REPO_DIFF_SCOPES.find((known) => known === record["scope"]);
@@ -115,27 +144,31 @@ function tabRecord(tab: DocTab): Record<string, unknown> {
   const { doc } = tab;
   const own = doc.kind === "file"
     ? { kind: doc.kind, path: doc.path, ...(doc.from === undefined ? {} : { from: doc.from }) }
+    : doc.kind === "web" ? { kind: doc.kind, url: doc.url, ...(doc.panelId === undefined ? {} : { panel_id: doc.panelId }) }
     : { kind: doc.kind, directory: doc.directory, scope: doc.scope, base: doc.base, head: doc.head, comparison: doc.comparison, path: doc.path, old_path: doc.oldPath, ...(doc.terminal === undefined ? {} : { terminal: doc.terminal }) };
   return { id: tab.id, ...own, ...(tab.reused ? { reused: true } : {}) };
 }
 
 export function serializeDocPanel(panel: DocPanel): string {
-  return JSON.stringify({ v: DOC_PANEL_VERSION, ratio: panel.ratio, active: panel.active, tab_id: panel.tabId, terminal_id: panel.terminalId, tabs: panel.tabs.map(tabRecord) });
+  const v = panel.tabs.some((tab) => tab.doc.kind === "web") ? DOC_PANEL_VERSION : PAGELESS_VERSION;
+  return JSON.stringify({ v, ratio: panel.ratio, active: panel.active, tab_id: panel.tabId, terminal_id: panel.terminalId, tabs: panel.tabs.map(tabRecord) });
 }
 
 const stem = (path: string): string => fileLineTarget(path).path;
 const lineOf = (path: string): string => path.slice(stem(path).length);
 
-/** Whether two tabs would show the same document: one file whatever line it is asked at, one comparison of one path. */
+/** Whether two tabs would show the same document: one file whatever line it is asked at, one comparison of one path, one page whichever panel the server keeps it as. */
 export function sameDocument(open: PanelDocument, asked: PanelDocument): boolean {
   if (open.kind === "file") return asked.kind === "file" && (stem(open.path) === stem(asked.path) || (open.from !== undefined && stem(open.from) === stem(asked.path)));
+  if (open.kind === "web") return asked.kind === "web" && open.url === asked.url;
   return asked.kind === "diff" && open.scope === asked.scope && open.base === asked.base && open.head === asked.head && open.directory === asked.directory && open.path === asked.path;
 }
 
 /**
- * The panel with `doc` open and in front. A document it already holds comes to the front, at the line now asked for.
- * Else one opened from the pane (`reuse`) takes the place of the last one opened that way, and one opened from the
- * app's own lists takes a tab of its own. Past MAX_DOC_TABS the oldest tab not in front goes.
+ * The panel with `doc` open and in front. A document it already holds comes to the front, at the line now asked for;
+ * a page it holds stays the panel the server keeps it as. Else one opened from the pane (`reuse`) takes the place of
+ * the last one opened that way, and one opened from the app's own lists takes a tab of its own. Past MAX_DOC_TABS the
+ * oldest tab not in front goes.
  *
  * A file found only by the spelling its tab was first asked for by keeps that tab but is asked for again: the pane's
  * folder may have changed since, and the same spelling may name another file there.
@@ -144,7 +177,8 @@ export function withDocument(panel: DocPanel | null, doc: PanelDocument, reuse: 
   const current: DocPanel = panel ?? { tabs: [], active: "", ratio: DEFAULT_RATIO, tabId: anchor.tab_id, terminalId: anchor.terminal_id || null };
   const open = current.tabs.find((tab) => sameDocument(tab.doc, doc));
   if (open) {
-    const shown: PanelDocument = open.doc.kind === "file" && doc.kind === "file" && stem(open.doc.path) === stem(doc.path) ? { ...open.doc, path: `${stem(open.doc.path)}${lineOf(doc.path)}` } : doc;
+    const shown: PanelDocument = open.doc.kind === "file" && doc.kind === "file" && stem(open.doc.path) === stem(doc.path) ? { ...open.doc, path: `${stem(open.doc.path)}${lineOf(doc.path)}` }
+      : open.doc.kind === "web" ? open.doc : doc;
     return { ...current, active: open.id, tabs: current.tabs.map((tab) => tab === open ? { ...tab, doc: shown, reused: tab.reused && reuse } : tab) };
   }
   const taken = reuse ? current.tabs.find((tab) => tab.reused) : undefined;
@@ -212,6 +246,10 @@ export class DocPanels {
   private readonly held = new Map<string, Set<string>>();
   private readonly scanned = new Map<string, string | null>();
   private readonly listeners = new Set<() => void>();
+  private readonly leavers = new Set<(machineId: string, pane: Anchor, doc: PanelDocument) => void>();
+  private readonly outsiders = new Set<(left: readonly LeftDocument[]) => void>();
+  /** the tabs of the pages opened in this window (`open`) that the server was not yet heard to keep (`kept`) */
+  private readonly wanted = new Set<string>();
   private version = 0;
 
   constructor({ storage = paneLifetimes.paneStorage, generation = (machineId) => paneLifetimes.generation(machineId), storedKeys = localKeys, newId = () => crypto.randomUUID() }: DocPanelsOptions = {}) {
@@ -223,6 +261,44 @@ export class DocPanels {
 
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   snapshot = (): number => this.version;
+
+  /**
+   * Hears of each document an edit made in this window took out of a pane's panel: one closed, or one another document
+   * pushed out. A panel that went with its pane or its herdr, or that another window changed, takes none out.
+   */
+  onLeft = (listener: (machineId: string, pane: Anchor, doc: PanelDocument) => void): (() => void) => { this.leavers.add(listener); return () => { this.leavers.delete(listener); }; };
+
+  /**
+   * Hears of a write another window made to a panel, once what is kept was read again for it (`outside`), with the
+   * documents that write took out of a tab's panels.
+   */
+  onOutside = (listener: (left: readonly LeftDocument[]) => void): (() => void) => { this.outsiders.add(listener); return () => { this.outsiders.delete(listener); }; };
+
+  /**
+   * Another window of this browser wrote a panel, as the browser's `storage` event says: what is kept is read again,
+   * so this window draws it at once, and whoever keeps something beside the panels is told what that write closed.
+   * A write of which the event says nothing more (the storage was cleared) names no document.
+   */
+  outside = (write?: OutsideWrite): void => {
+    this.invalidate();
+    const left = write === undefined ? [] : this.leftBy(write);
+    for (const listener of [...this.outsiders]) listener(left);
+  };
+
+  private leftBy({ key, before, after }: OutsideWrite): LeftDocument[] {
+    const owner = paneStateKey(key);
+    if (owner === null) return [];
+    const now = parseDocPanel(after);
+    if (now.state === "ok") this.hold(owner.machineId, owner.paneId);
+    const was = parseDocPanel(before);
+    if (was.state !== "ok" || now.state === "newer") return [];
+    const { tabId } = was.panel;
+    if (tabId === null) return [];
+    const kept = now.state === "ok" ? now.panel.tabs : [];
+    return was.panel.tabs
+      .filter((tab) => !kept.some((held) => sameDocument(held.doc, tab.doc)) && !this.holds(owner.machineId, tabId, tab.doc))
+      .map((tab) => ({ machineId: owner.machineId, paneId: owner.paneId, tabId, doc: tab.doc }));
+  }
 
   /**
    * What is kept may read differently now: a PC's herdr was replaced or proven (lib/paneLifetime.ts), or another window
@@ -286,19 +362,102 @@ export class DocPanels {
     return terminalId !== null && pane.terminal_id !== "" && terminalId !== pane.terminal_id ? null : parsed.panel;
   }
 
+  /** Whether a panel beside some pane of `tabId` holds `doc`, by the tab each record last saw its pane in. */
+  holds(machineId: string, tabId: string, doc: PanelDocument): boolean {
+    for (const paneId of this.held.get(machineId) ?? []) {
+      const parsed = this.load(machineId, paneId);
+      if (parsed.state === "ok" && parsed.panel.tabId === tabId && parsed.panel.tabs.some((tab) => sameDocument(tab.doc, doc))) return true;
+    }
+    return false;
+  }
+
   private edit(machineId: string, pane: Anchor, change: (panel: DocPanel | null) => DocPanel | null): boolean {
     const parsed = this.load(machineId, pane.pane_id);
     if (parsed.state === "newer") return false;
     const before = parsed.state === "ok" && (parsed.panel.terminalId === null || pane.terminal_id === "" || parsed.panel.terminalId === pane.terminal_id) ? parsed.panel : null;
     const after = change(before);
-    if (after !== before) this.store(machineId, pane.pane_id, after);
+    if (after === before) return true;
+    this.store(machineId, pane.pane_id, after);
+    for (const tab of before?.tabs ?? []) {
+      if (after?.tabs.some((kept) => sameDocument(kept.doc, tab.doc))) continue;
+      for (const listener of [...this.leavers]) listener(machineId, pane, tab.doc);
+    }
     return true;
   }
 
-  /** false where the pane's record is a newer Ovis's: nothing is written, and the caller opens the document elsewhere. */
+  /**
+   * false where the pane's record is a newer Ovis's: nothing is written, and the caller opens the document elsewhere.
+   * A page opened this way was asked for in this window (`asked`): only such a page is the server told to keep.
+   */
   open(machineId: string, pane: Anchor, doc: PanelDocument, reuse: boolean): boolean {
     const asked: PanelDocument = doc.kind === "diff" && pane.terminal_id !== "" ? { ...doc, terminal: pane.terminal_id } : doc;
-    return this.edit(machineId, pane, (panel) => withDocument(panel, asked, reuse, pane, this.newId));
+    return this.edit(machineId, pane, (panel) => {
+      const opened = withDocument(panel, asked, reuse, pane, this.newId);
+      if (doc.kind === "web") this.wanted.add(opened.active);
+      return opened;
+    });
+  }
+
+  /**
+   * `doc` beside the pane as `open` puts one there, unless the panel holds it already: what is in front there then
+   * stays in front. For a document nobody asked for in this window, such as the page the server keeps for the pane's
+   * tab: one that stood there unkept is that panel from now on, and one the layout knows as a panel stays that panel.
+   */
+  add(machineId: string, pane: Anchor, doc: PanelDocument): boolean {
+    return this.edit(machineId, pane, (panel) => {
+      const open = panel?.tabs.find((tab) => sameDocument(tab.doc, doc));
+      if (panel === null || open === undefined) return withDocument(panel, doc, false, pane, this.newId);
+      if (open.doc.kind !== "web" || doc.kind !== "web" || open.doc.panelId !== undefined || doc.panelId === undefined) return panel;
+      return { ...panel, tabs: panel.tabs.map((tab) => tab === open ? { ...tab, doc } : tab) };
+    });
+  }
+
+  /** Whether the page beside the pane was asked for in this window (`open`) and the server was not heard to keep it since (`kept`). */
+  asked(machineId: string, paneId: string, url: string): boolean {
+    const parsed = this.load(machineId, paneId);
+    return parsed.state === "ok" && parsed.panel.tabs.some((tab) => tab.doc.kind === "web" && tab.doc.url === url && this.wanted.has(tab.id));
+  }
+
+  /**
+   * The server keeps `url` for `tabId` as that panel, as it answered what this window asked for the page beside
+   * `paneId`: that pane's panel, and every panel beside a pane of that tab that holds the page, knows it as that panel
+   * from now on, and the page is asked for no longer.
+   */
+  kept(machineId: string, paneId: string, tabId: string, url: string, panelId: string): void {
+    for (const beside of [...this.held.get(machineId) ?? []]) {
+      const parsed = this.load(machineId, beside);
+      if (parsed.state !== "ok" || (beside !== paneId && parsed.panel.tabId !== tabId)) continue;
+      const tabs = parsed.panel.tabs.map((tab): DocTab => {
+        if (tab.doc.kind !== "web" || tab.doc.url !== url) return tab;
+        this.wanted.delete(tab.id);
+        return tab.doc.panelId === panelId ? tab : { ...tab, doc: { ...tab.doc, panelId } };
+      });
+      if (tabs.some((tab, at) => tab !== parsed.panel.tabs[at])) this.store(machineId, beside, { ...parsed.panel, tabs });
+    }
+  }
+
+  /** Every page a pane's panel holds, of the PCs whose panels were read or found in storage (`observe`). */
+  pages(): PlacedPage[] {
+    const found: PlacedPage[] = [];
+    for (const [machineId, panes] of this.held) {
+      for (const paneId of panes) {
+        const parsed = this.load(machineId, paneId);
+        if (parsed.state !== "ok") continue;
+        for (const tab of parsed.panel.tabs) if (tab.doc.kind === "web") found.push({ machineId, paneId, tabId: parsed.panel.tabId, id: tab.id, doc: tab.doc, asked: this.wanted.has(tab.id) });
+      }
+    }
+    return found;
+  }
+
+  /**
+   * The page in that tab leaves the pane's panel because the server keeps it no longer. No edit of this window took it
+   * out, so nobody is told to let go of it (`onLeft`): there is nothing left to let go of.
+   */
+  dropped(machineId: string, paneId: string, id: string): void {
+    const parsed = this.load(machineId, paneId);
+    if (parsed.state !== "ok") return;
+    const left = withoutTab(parsed.panel, id);
+    if (left !== parsed.panel) this.store(machineId, paneId, left);
   }
 
   closeTab(machineId: string, pane: Anchor, tabId: string): void {
@@ -390,6 +549,8 @@ export const docPanels = new DocPanels();
 paneLifetimes.onRetire(docPanels.invalidate);
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
-    if (event.key === null || event.key.startsWith(PANE_DOCS_PREFIX) || event.key.startsWith("ovis:pane-lifetime:")) docPanels.invalidate();
+    if (event.key === null) docPanels.outside();
+    else if (event.key.startsWith(PANE_DOCS_PREFIX)) docPanels.outside({ key: event.key, before: event.oldValue, after: event.newValue });
+    else if (event.key.startsWith("ovis:pane-lifetime:")) docPanels.invalidate();
   });
 }

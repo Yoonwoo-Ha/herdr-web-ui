@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { ExternalLink as ExternalLinkIcon, Globe, RotateCw, X } from "lucide-react";
 import { useT } from "../lib/i18n.ts";
+import { pageLabel } from "../lib/webPanel.ts";
 import { nativeModalOver, useFocusTrap } from "../lib/useFocusTrap.ts";
 import { useSheetSwipe } from "../lib/sheets.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
@@ -43,19 +44,41 @@ const MODAL_ACTION_CLASS =
   "icon-button file-viewer-action flex-none text-text-dim hover:text-text-strong pointer-coarse:w-[max(44px,var(--touch-target))] pointer-coarse:h-[max(44px,var(--touch-target))]";
 const SOURCE_DOCKED_CLASS = "web-panel-source flex-none max-w-[50%] truncate pl-[var(--space-1-5)] text-text-dim font-[var(--fw-regular)]";
 const SOURCE_MODAL_CLASS = "web-panel-source min-w-0 truncate text-sm text-text-dim font-[var(--fw-regular)]";
+/** The row under a document panel's tabs, as a file's tab has it (components/FileViewer.tsx): what the tab shows, then its controls. */
+const TAB_TOOLBAR_CLASS =
+  "file-viewer-toolbar flex-none flex items-center gap-[var(--space-3)] min-h-[calc(var(--control-h)-var(--space-1))] pr-[var(--space-2)] pl-[var(--space-3)] py-0 border-b border-border";
+const TAB_ADDRESS_CLASS = "file-viewer-meta flex-auto min-w-0 m-0 flex gap-[var(--space-2)] overflow-hidden text-text-dim font-mono text-xs whitespace-nowrap";
+
+/**
+ * Set around a page that stands as a tab of a pane's document panel (components/DocPanel.tsx). The panel's tab row
+ * names the page, closes it and reloads it (`reloads` counts those), so the page is drawn with no frame, name, Close
+ * or Reload of its own: its address and its other controls take the row a file's tab has under the tabs.
+ */
+export const WebPanelTabContext = createContext<{ reloads: number } | null>(null);
 
 /**
  * A page served by this PC in the file panel's place. A narrow window presents it as a closable
  * popup. The frame is cross-origin (another port), so its scripts and storage are its own; the
  * sandbox still keeps it from navigating this window. A page of another PC is named by its address
  * there (`url`) and framed where the server forwards it (`frame`, components/BrowserPanelSlot.tsx).
+ * Placed in a pane's own tab, it is a tab of that pane's document panel (`WebPanelTabContext`).
  *
  * Keeps a single in-place DOM tree across `docked` transitions instead of portaling through
  * `UiDialog` so resizing across the dock threshold does not reparent and reload the `<iframe>`.
  */
 export function WebPanel({ url, onClose, docked = true, panelStart, covered = false, frame: framed = url, source, notice, details, onReload, onLoad }: WebPanelProps) {
   const t = useT();
+  const tab = useContext(WebPanelTabContext);
+  const tabbed = docked && tab !== null;
   const [loads, setLoads] = useState(0);
+  // the panel's own Reload: the page is loaded again, and where it is framed asked again, as this header's Reload does
+  const reloads = tab?.reloads ?? 0;
+  const reloaded = useRef(reloads);
+  useEffect(() => {
+    if (reloaded.current === reloads) return;
+    reloaded.current = reloads;
+    onReload?.();
+  }, [reloads, onReload]);
   const body = useRef<HTMLDivElement>(null);
   const surface = useFocusTrap<HTMLElement>(!docked, { initialFocus: body, paused: covered });
   useSheetSwipe(surface, docked || covered ? null : onClose);
@@ -73,19 +96,31 @@ export function WebPanel({ url, onClose, docked = true, panelStart, covered = fa
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [docked, covered, onClose, surface]);
-  const { host, pathname, search } = new URL(url);
-  const label = `${host}${pathname === "/" ? "" : pathname}${search}`;
+  const label = pageLabel(url);
   const actionClass = docked ? DOCKED_ACTION_CLASS : MODAL_ACTION_CLASS;
-  const frame = framed === null ? notice : <iframe key={`${framed}#${loads}`} className="file-viewer-page web-panel-page flex-auto w-full min-h-0 h-auto border-0 rounded-none bg-[var(--pdf-page)]" src={framed} title={label} onLoad={onLoad}
+  const frame = framed === null ? notice : <iframe key={`${framed}#${loads + reloads}`} className="file-viewer-page web-panel-page flex-auto w-full min-h-0 h-auto border-0 rounded-none bg-[var(--pdf-page)]" src={framed} title={label} onLoad={onLoad}
     sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads" />;
-  const actions = <div className={docked
+  const actions = <div className={tabbed ? "file-viewer-actions flex items-center flex-none gap-[var(--space-1)]" : docked
     ? "file-viewer-actions flex items-center flex-none gap-[var(--space-1)] [@container_file-panel_(max-width:300px)]:[&>:not(:first-child)]:hidden"
     : "file-viewer-actions flex items-center flex-none gap-[var(--space-4)] [@media(max-width:600px)]:[grid-area:actions] [@media(max-width:600px)]:gap-0"}>
-    {framed !== null && <button type="button" className={actionClass} aria-label={t("Reload page")} title={t("Reload page")} onClick={() => { setLoads((count) => count + 1); onReload?.(); }}><RotateCw aria-hidden="true" /></button>}
+    {framed !== null && !tabbed && <button type="button" className={actionClass} aria-label={t("Reload page")} title={t("Reload page")} onClick={() => { setLoads((count) => count + 1); onReload?.(); }}><RotateCw aria-hidden="true" /></button>}
     {framed !== null && <ExternalLink kind="link" className={actionClass} href={framed} aria-label={t("Open in a new tab")} title={t("Open in a new tab")}><ExternalLinkIcon aria-hidden="true" /></ExternalLink>}
     {details?.(actionClass, !docked)}
   </div>;
   const close = <button type="button" className={cn(actionClass, "file-viewer-close", !docked && "[@media(max-width:600px)]:[grid-area:close]")} aria-label={t("Close page")} title={t("Close page")} onClick={onClose}><X aria-hidden="true" /></button>;
+  const page = <div ref={body} className="file-viewer-body web-panel-body flex-auto min-w-0 min-h-0 flex flex-col items-center overflow-auto overscroll-contain [scrollbar-color:var(--scrollbar-thumb)_var(--scrollbar-track)] p-0 bg-surface-canvas focus:not-focus-visible:outline-none focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)]" tabIndex={-1}>{frame}</div>;
+  if (tabbed) return (
+    <section ref={surface} className="web-panel web-panel-tab file-viewer file-viewer-docked flex-auto w-full max-w-none min-w-0 min-h-0 max-h-none flex flex-col" aria-label={label} tabIndex={-1}>
+      <div className={TAB_TOOLBAR_CLASS}>
+        <p className={TAB_ADDRESS_CLASS} title={url}>
+          <span className="web-panel-address min-w-0 overflow-hidden text-ellipsis">{url}</span>
+          {source !== undefined && <span className="web-panel-source flex-none max-w-[50%] truncate">{`· ${source}`}</span>}
+        </p>
+        {actions}
+      </div>
+      {page}
+    </section>
+  );
   return (
     <div className={docked ? FILE_PANEL_CLASS : MODAL_SCRIM_CLASS} onMouseDown={(event) => { if (!docked && event.target === event.currentTarget) onClose(); }}>
       {docked ? panelStart : null}
@@ -102,7 +137,7 @@ export function WebPanel({ url, onClose, docked = true, panelStart, covered = fa
           {actions}
           {close}
         </header>
-        <div ref={body} className="file-viewer-body web-panel-body flex-auto min-w-0 min-h-0 flex flex-col items-center overflow-auto overscroll-contain [scrollbar-color:var(--scrollbar-thumb)_var(--scrollbar-track)] p-0 bg-surface-canvas focus:not-focus-visible:outline-none focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)]" tabIndex={-1}>{frame}</div>
+        {page}
       </section>
     </div>
   );

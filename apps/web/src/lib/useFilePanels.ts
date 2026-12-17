@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { browserPanelUrl, type BrowserPanel } from "../../../../packages/protocol/browser-panel.ts";
 import { LOCAL_MACHINE } from "../../../../packages/protocol/machines.ts";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
-import { docPanels, type PanelDocument } from "./docPanels.ts";
+import { docPanels, sameDocument, type PanelDocument } from "./docPanels.ts";
 import { filePresentation, openPresentation, type FilePresentation } from "./filePresentation.ts";
 import { sheetStep } from "./historyKeys.ts";
 import { backUnderCurrentEntry } from "./historyNavigation.ts";
@@ -12,7 +13,7 @@ import { useFileViewer } from "./useFileViewer.ts";
 import { useRepoDiffViewer } from "./useRepoDiffViewer.ts";
 import { useWebPanel } from "./useWebPanel.ts";
 import { browserPanels } from "./browserPanels.ts";
-import { pcPageOf, webPage as pageFor } from "./webPanel.ts";
+import { pageAddress, pcPageOf, wantsPanel, webPage as pageFor } from "./webPanel.ts";
 import type { Settings } from "./settings-model.ts";
 
 export interface FilePanelsParams {
@@ -28,6 +29,14 @@ type Preview = Parameters<ReturnType<typeof useFileViewer>["openFile"]>[0];
 const LEFT_FILES_KEPT = 10;
 const CLOSED_PANELS_KEPT = 10;
 const paneKey = (machineId: string, paneId: string): string => `${machineId}\n${paneId}`;
+/** A page of another PC shows only as that PC's panel, opened from one of its panes (lib/browserPanels.ts). */
+const keptFor = (machineId: string, front: { selectedPaneId: string | null; selectedMachineId: string }): boolean =>
+  machineId !== LOCAL_MACHINE && machineId === front.selectedMachineId && front.selectedPaneId !== null && browserPanels.offered() !== false;
+/**
+ * The address a page stands in a pane's own panel by (lib/docPanels.ts). Null for no page, and for one whose address
+ * the record would not read back: it would stand there until the next reload and be gone after it.
+ */
+const placedAddress = (page: string | null): string | null => page === null ? null : browserPanelUrl(pageAddress(page));
 
 type ClosedPanel =
   | { readonly kind: "file"; readonly preview: Preview }
@@ -104,14 +113,41 @@ export function useFilePanels({ settings, filePanelAvailable, selectedPaneId, se
   }, [webPage, rememberClosedPanel, closeWebPanel]);
   const selected = useRef({ selectedPaneId, selectedMachineId });
   selected.current = { selectedPaneId, selectedMachineId };
-  const openWebPage = useCallback((uri: string, shiftKey: boolean, machineId: string, reopening = false) => {
-    // a page of another PC shows only as that PC's panel, opened from one of its panes (lib/browserPanels.ts)
-    const kept = machineId !== LOCAL_MACHINE && machineId === selected.current.selectedMachineId && selected.current.selectedPaneId !== null && browserPanels.offered() !== false;
+  /** The page shown in the window's own place: the panel beside the pane column, or a popup on a narrow window. */
+  const showWebPage = useCallback((uri: string, shiftKey: boolean, machineId: string, reopening = false) => {
+    const kept = keptFor(machineId, selected.current);
     if (!openWebPanel(uri, shiftKey, machineId, viewing !== null && fileDocked ? releaseFile : undefined, reopening, kept)) return false;
     const held = browserPanels.shown();
     if (held !== null && held.page !== pageFor(uri, machineId, window.location, kept)) browserPanels.letGoShown(held.page);
     return true;
   }, [openWebPanel, viewing, fileDocked, releaseFile]);
+  /**
+   * A page asked for from a pane, the palette or Reopen. Where Open files is In a split it stands in the tab of the
+   * pane in front, as a tab of its own in that pane's panel (lib/docPanels.ts), when that pane is of the PC that
+   * serves the page. Any other page takes the window's own place.
+   */
+  const openWebPage = useCallback((uri: string, shiftKey: boolean, machineId: string, reopening = false) => {
+    if (machineId === selected.current.selectedMachineId && (reopening || wantsPanel(settings.webLinks, shiftKey))) {
+      const url = placedAddress(pageFor(uri, machineId, window.location, keptFor(machineId, selected.current)));
+      if (url !== null && openInSplit(machineId, selected.current.selectedPaneId, { kind: "web", url }, false)) return true;
+    }
+    return showWebPage(uri, shiftKey, machineId, reopening);
+  }, [settings.webLinks, openInSplit, showWebPage]);
+  /**
+   * The panel the server keeps for `tabId`, put where this window's layout places pages (`place`, lib/useBrowserPanel.ts).
+   * True where it stands in the panel of the pane the server names as its owner: it does already, or, where Open files
+   * is In a split, from now on. A page that stood there with no panel known of it is that panel from now on.
+   */
+  const placeBrowserPanel = useCallback((panel: BrowserPanel, tabId: string): boolean => {
+    if (!filePanelAvailable || findPane === undefined) return false;
+    const owner = panel.owners.find((held) => held.tab_id === tabId);
+    const pane = owner === undefined ? undefined : findPane(panel.machine_id, owner.pane_id);
+    const url = placedAddress(pageFor(panel.url, panel.machine_id, window.location, true));
+    if (pane === undefined || pane.tab_id !== tabId || url === null) return false;
+    const doc: PanelDocument = { kind: "web", url, panelId: panel.id };
+    const stands = docPanels.of(panel.machine_id, pane)?.tabs.some((tab) => sameDocument(tab.doc, doc)) === true;
+    return (stands || splitOn) && docPanels.add(panel.machine_id, pane, doc);
+  }, [filePanelAvailable, findPane, splitOn]);
   const openFile = useCallback((preview: Parameters<typeof openPreview>[0], replace = false) => {
     const docks = filePanelAvailable && (preview.presentation ?? openPresentation(preview.path, settings.fileOpen)) === "panel";
     paneAsked.current = null;
@@ -282,5 +318,5 @@ export function useFilePanels({ settings, filePanelAvailable, selectedPaneId, se
     stack.pop();
     setCanReopenPanel(stack.length > 0);
   }, [openFile, openDiff, openWebPage, filesDocked]);
-  return { filesOpen, setFilesOpen, filesDocked, filesCovered, revealFiles, viewing, openFile, openPaneFile, closeFile, setPresentation, releaseFile, hideFile, leaveFile, restoreFile, fileFromPop, forgetLeftFiles, diffViewing, openDiff, closeDiff, releaseDiff, presentation, fileDocked, webPage, closeWebPage, openWebPage, collapsing, presentFile, openDiffFile, reportFileKind, toggleFilePresentation, viewFile, canReopenPanel, reopenClosedPanel };
+  return { filesOpen, setFilesOpen, filesDocked, filesCovered, revealFiles, viewing, openFile, openPaneFile, closeFile, setPresentation, releaseFile, hideFile, leaveFile, restoreFile, fileFromPop, forgetLeftFiles, diffViewing, openDiff, closeDiff, releaseDiff, presentation, fileDocked, webPage, closeWebPage, openWebPage, showWebPage, placeBrowserPanel, collapsing, presentFile, openDiffFile, reportFileKind, toggleFilePresentation, viewFile, canReopenPanel, reopenClosedPanel };
 }

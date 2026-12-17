@@ -57,6 +57,12 @@ export function ownAddress(framed: string): string {
   return url.href;
 }
 
+/** A page's address without its scheme, as its panel and its tab name it: `localhost:5173/app`. */
+export function pageLabel(address: string): string {
+  const { host, pathname, search } = new URL(address);
+  return `${host}${pathname === "/" ? "" : pathname}${search}`;
+}
+
 const PC_PAGE = /^pc:([^:]+):(https?:\/\/.+)$/i;
 
 /**
@@ -74,6 +80,19 @@ export function pcPageOf(page: string): { machineId: string; address: string } |
   const address = browserPanelUrl(match[2]!);
   return address === null || machineId === "" || machineId === LOCAL_MACHINE ? null : { machineId, address };
 }
+
+/**
+ * A page the web panel shows, as its PC names it: the form the server keeps a panel's page in (lib/browserPanels.ts),
+ * and a pane's own panel the page that stands in it (lib/docPanels.ts).
+ */
+export const pageAddress = (page: string): string => pcPageOf(page)?.address ?? ownAddress(page);
+
+/**
+ * The address a window names a kept page by (`pageAddress`), as the page's own header does: a page of this PC under the
+ * host this window frames it at, another PC's as that PC names it.
+ */
+export const shownAddress = (address: string, machineId: string, app: AppLocation): string =>
+  machineId === LOCAL_MACHINE ? panelUrl(address, app) ?? address : address;
 
 /**
  * What the web panel shows for `uri` opened from a pane of `machineId`, or null where it shows nothing: a page of

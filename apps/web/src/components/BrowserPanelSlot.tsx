@@ -6,6 +6,7 @@
 import { useState, type ReactNode } from "react";
 
 import type { Machine } from "../../../../packages/protocol/machines.ts";
+import { pageLabel } from "../lib/webPanel.ts";
 import { useT } from "../lib/i18n.ts";
 import { tabLabel } from "../lib/tabName.ts";
 import { useBrowserPanel, type BrowserPanelOptions } from "../lib/useBrowserPanel.ts";
@@ -17,11 +18,6 @@ export interface BrowserPanelSlotProps extends Omit<BrowserPanelOptions, "machin
   covered: boolean;
   panelStart?: ReactNode;
 }
-
-const pageLabel = (address: string): string => {
-  const { host, pathname, search } = new URL(address);
-  return `${host}${pathname === "/" ? "" : pathname}${search}`;
-};
 
 export function BrowserPanelSlot({ covered, panelStart, ...options }: BrowserPanelSlotProps) {
   const t = useT();

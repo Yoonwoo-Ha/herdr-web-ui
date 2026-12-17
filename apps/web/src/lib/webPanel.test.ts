@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { localPageAddress, ownAddress, panelUrl, pcPage, pcPageOf, shouldOpenWebPage, wantsPanel, webPage } from "./webPanel.ts";
+import { localPageAddress, ownAddress, pageAddress, pageLabel, panelUrl, pcPage, pcPageOf, shouldOpenWebPage, shownAddress, wantsPanel, webPage } from "./webPanel.ts";
 
 const lan = { protocol: "http:", hostname: "100.123.228.51", origin: "http://100.123.228.51:7317" };
 const local = { protocol: "http:", hostname: "localhost", origin: "http://localhost:7317" };
@@ -70,6 +70,26 @@ describe("ownAddress", () => {
     expect(ownAddress("https://pc.tail.ts.net:8443/")).toBe("https://localhost:8443/");
     expect(ownAddress("http://127.0.0.1:5173/")).toBe("http://localhost:5173/");
     expect(panelUrl(ownAddress(panelUrl("http://localhost:5173/a", lan)!), local)).toBe("http://localhost:5173/a");
+  });
+});
+
+describe("the address a page is kept and named by", () => {
+  it("is the one its PC knows it by, for a page of this PC and of another alike", () => {
+    expect(pageAddress(webPage("http://127.0.0.1:5173/app?x=1", "local", lan, false)!)).toBe("http://localhost:5173/app?x=1");
+    expect(pageAddress(webPage("http://127.0.0.1:5173/app", "desk", lan, true)!)).toBe("http://127.0.0.1:5173/app");
+  });
+
+  it("is shown under the host this window frames a page of this PC at, and as its PC names it for another PC's", () => {
+    expect(shownAddress("http://localhost:5173/app", "local", lan)).toBe("http://100.123.228.51:5173/app");
+    expect(shownAddress("http://localhost:5173/app", "local", local)).toBe("http://localhost:5173/app");
+    expect(shownAddress("http://localhost:5173/app", "desk", lan)).toBe("http://localhost:5173/app");
+    // an address this window cannot frame is still named, as it was kept
+    expect(shownAddress("http://localhost:7317/", "local", lan)).toBe("http://localhost:7317/");
+  });
+
+  it("is labelled without its scheme, and without the path of a page at the root", () => {
+    expect(pageLabel("http://localhost:5173/")).toBe("localhost:5173");
+    expect(pageLabel("https://100.123.228.51:8443/docs/a?x=1#top")).toBe("100.123.228.51:8443/docs/a?x=1");
   });
 });
 

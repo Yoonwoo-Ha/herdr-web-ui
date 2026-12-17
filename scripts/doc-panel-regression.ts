@@ -277,7 +277,8 @@ await withLiveBrowser({
     assert.equal(JSON.parse((await stored(page, key))!).v, 1, "the next document opened writes a record of this release over it");
     console.log("PASS a damaged record and one from before versions load as no panel, and the next document opened replaces them");
 
-    const newer = JSON.stringify({ v: 2, layout: { rows: [{ kind: "browser", url: "http://localhost:3000/" }] } });
+    // a version no release reads yet: the second is what a panel that holds a page is written as (apps/web/src/lib/docPanels.ts)
+    const newer = JSON.stringify({ v: 99, layout: { rows: [{ kind: "browser", url: "http://localhost:3000/" }] } });
     await page.evaluate(({ name, value }) => localStorage.setItem(name, value), { name: key, value: newer });
     await reloaded(page);
     await chatLink(page, "guide").waitFor();

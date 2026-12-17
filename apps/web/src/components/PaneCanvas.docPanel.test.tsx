@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act, createElement } from "react";
 import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
-import { docPanels } from "../lib/docPanels.ts";
+import { docPanels, type DocPanel } from "../lib/docPanels.ts";
 import { AppLayoutContext, appLayoutOf } from "../lib/machineContext.tsx";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { isLayoutResizing } from "../lib/resizeHold.ts";
@@ -74,7 +74,7 @@ describe("a pane's document panel in its tab's layout", () => {
       snapshot, pane: snapshot.panes.find((item) => item.pane_id === selectedPaneId) as HerdrPane, selectedPaneId, onChanged: () => {},
       onSelect: (paneId: string, focusInput?: boolean) => { selected.push([paneId, focusInput]); },
       renderPane: (item: HerdrPane | null, _active: boolean, split: boolean) => { if (item) splits.set(item.pane_id, split); return null; },
-      renderDocPanel: panels ? (owner: HerdrPane, panel: { tabs: readonly { doc: { path: string } }[] }) => createElement("p", { className: "probe" }, `${owner.pane_id}: ${panel.tabs.map((tab) => tab.doc.path).join(", ")}`) : undefined,
+      renderDocPanel: panels ? (owner: HerdrPane, panel: DocPanel) => createElement("p", { className: "probe" }, `${owner.pane_id}: ${panel.tabs.map((tab) => tab.doc.kind === "web" ? tab.doc.url : tab.doc.path).join(", ")}`) : undefined,
     }))));
   const frame = (id: string) => page.container.querySelector<HTMLElement>(`.pane-frame[data-layout-pane="${id}"]`)!;
   const panel = (id: string) => page.container.querySelector<HTMLElement>(`.doc-panel[data-doc-panel="${id}"]`);
@@ -117,6 +117,18 @@ describe("a pane's document panel in its tab's layout", () => {
     expect(frame("p2").style.width).toContain("25%");
     expect(panel("p2")!.style.left).toContain("75%");
     expect(panel("p1")).toBeNull();
+  });
+
+  it("places a page of the pane's PC as it places a file: in that pane's cell, among its documents, and beside no other pane", async () => {
+    await open(P2, "notes.txt");
+    await act(async () => { docPanels.open("local", P2, { kind: "web", url: "http://localhost:5173/" }, false); });
+    await draw(pair(false));
+    expect(panel("p2")!.textContent).toBe("p2: notes.txt, http://localhost:5173/");
+    expect(frame("p2").style.width).toContain("25%");
+    expect(panel("p2")!.style.left).toContain("75%");
+    expect(panel("p2")!.style.width).toContain("25%");
+    expect(panel("p1")).toBeNull();
+    expect(frame("p1").style.width).toContain("50%");
   });
 
   it("waits, kept and out of reach, behind a pane that herdr shows alone", async () => {

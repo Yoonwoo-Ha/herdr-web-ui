@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, it } from "bun:test";
 import { act, createElement } from "react";
 import { docPanels } from "./docPanels.ts";
-import { FILE_PREVIEW_KEY } from "./historyKeys.ts";
+import type { BrowserPanel } from "../../../../packages/protocol/browser-panel.ts";
+import { FILE_PREVIEW_KEY, WEB_PANEL_DOCKED_KEY, WEB_PANEL_KEY } from "./historyKeys.ts";
 import { openPage, type Page } from "./page.fixture.ts";
 import { DEFAULT_SETTINGS, type Settings } from "./settings-model.ts";
 import { useFilePanels, type FilePanelsParams } from "./useFilePanels.ts";
@@ -55,8 +56,21 @@ async function mount(over: Partial<FilePanelsParams> = {}, settings: Partial<Set
   await page.render(createElement(Probe));
 }
 
-const tabs = (): string[] => (docPanels.of("local", PANE)?.tabs ?? []).map((tab) => `${tab.doc.kind} ${tab.doc.path}${tab.reused ? " (reused)" : ""}`);
+const tabs = (): string[] => (docPanels.of("local", PANE)?.tabs ?? []).map((tab) => `${tab.doc.kind} ${tab.doc.kind === "web" ? tab.doc.url : tab.doc.path}${tab.reused ? " (reused)" : ""}`);
 const fileEntries = (): number => entries.filter((entry) => (entry as Record<string, unknown> | null)?.[FILE_PREVIEW_KEY] !== undefined).length;
+const pageEntries = (): number => entries.filter((entry) => { const state = entry as Record<string, unknown> | null; return state?.[WEB_PANEL_KEY] !== undefined || state?.[WEB_PANEL_DOCKED_KEY] !== undefined; }).length;
+const frontTab = (): string | undefined => {
+  const panel = docPanels.of("local", PANE);
+  const tab = panel?.tabs.find((candidate) => candidate.id === panel.active);
+  return tab === undefined ? undefined : tab.doc.kind === "web" ? tab.doc.url : tab.doc.path;
+};
+/** the panel of the server's each page beside the pane is known as */
+const knownAs = (): (string | undefined)[] => (docPanels.of("local", PANE)?.tabs ?? []).flatMap((tab) => tab.doc.kind === "web" ? [tab.doc.panelId] : []);
+const PAGES = { webLinks: "panel" as const };
+const kept = (over: Partial<BrowserPanel> = {}): BrowserPanel => ({
+  id: "bp_page", machine_id: "local", url: "http://localhost:5173/app", runs_in: "viewer", profile: "viewer", opened_at: 1,
+  owners: [{ tab_id: "t1", pane_id: "p1", terminal_id: "p1:term" }], ...over,
+});
 
 it("puts a file opened from the pane beside it, with no viewer over the app and no history entry", async () => {
   await mount();
@@ -170,4 +184,113 @@ it("shows a file its tab found to be no text as a popup, whatever its name says,
   await act(async () => { panels.reportFileKind("popup"); });
   expect(tabs()).toEqual([]);
   expect(panels.toggleFilePresentation).toBeUndefined();
+});
+
+it("puts a page opened beside the pane in that pane's own tab, as a tab of its own, with no page in the window's place and no history entry", async () => {
+  await mount({}, PAGES);
+  await act(async () => { panels.openPaneFile({ path: "docs/guide.md", paneId: "p1", machineId: "local" }); });
+  await act(async () => { expect(panels.openWebPage("http://127.0.0.1:5173/app", false, "local")).toBe(true); });
+  await act(async () => { panels.openPaneFile({ path: "src/app.ts", paneId: "p1", machineId: "local" }); });
+  expect(tabs()).toEqual(["file src/app.ts (reused)", "web http://localhost:5173/app"]);
+  expect(panels.webPage).toBeNull();
+  expect(pageEntries()).toBe(0);
+
+  await act(async () => { expect(panels.openWebPage("http://localhost:5173/app", false, "local")).toBe(true); });
+  expect(tabs()).toEqual(["file src/app.ts (reused)", "web http://localhost:5173/app"]);
+  expect(frontTab()).toBe("http://localhost:5173/app");
+});
+
+it("opens a page the other way on Shift, into the split too", async () => {
+  await mount({}, { webLinks: "tab" });
+  await act(async () => { expect(panels.openWebPage("http://localhost:5173/", false, "local")).toBe(false); });
+  expect(tabs()).toEqual([]);
+  await act(async () => { expect(panels.openWebPage("http://localhost:5173/", true, "local")).toBe(true); });
+  expect(tabs()).toEqual(["web http://localhost:5173/"]);
+
+  await mount({}, PAGES);
+  await act(async () => { expect(panels.openWebPage("http://localhost:3000/", true, "local")).toBe(false); });
+  expect(tabs()).toEqual(["web http://localhost:5173/"]);
+  expect(panels.webPage).toBeNull();
+});
+
+it.each([
+  ["Open files > In a popup", {}, { fileOpen: "popup" as const }],
+  ["Open files > Beside the pane", {}, { fileOpen: "panel" as const }],
+  ["a window too narrow for a panel", { filePanelAvailable: false }, {}],
+  ["a pane no roster holds", { findPane: () => undefined }, {}],
+  ["no pane in front", { selectedPaneId: null }, {}],
+  ["a pane of another PC in front", { selectedMachineId: "desk" }, {}],
+])("shows a page in the window's own place as before with %s", async (_what, over, settings) => {
+  await mount(over, { ...PAGES, ...settings });
+  await act(async () => { expect(panels.openWebPage("http://localhost:5173/app", false, "local")).toBe(true); });
+  expect(tabs()).toEqual([]);
+  expect(panels.webPage).toBe("http://localhost:5173/app");
+});
+
+it("opens no page of an address this window cannot frame, in the split as elsewhere", async () => {
+  await mount({}, PAGES);
+  await act(async () => {
+    expect(panels.openWebPage("https://example.com/", false, "local")).toBe(false);
+    expect(panels.openWebPage("http://localhost:7317/", false, "local")).toBe(false);
+  });
+  expect(tabs()).toEqual([]);
+  expect(panels.webPage).toBeNull();
+});
+
+it("places the panel the server keeps for a tab beside the pane it names, once: asked again, it leaves what is in front there in front", async () => {
+  await mount({}, PAGES);
+  await act(async () => { panels.openPaneFile({ path: "docs/guide.md", paneId: "p1", machineId: "local" }); });
+  await act(async () => { expect(panels.placeBrowserPanel(kept(), "t1")).toBe(true); });
+  expect(tabs()).toEqual(["file docs/guide.md (reused)", "web http://localhost:5173/app"]);
+  await act(async () => { panels.openPaneFile({ path: "src/app.ts", paneId: "p1", machineId: "local" }); });
+  await act(async () => { expect(panels.placeBrowserPanel(kept(), "t1")).toBe(true); });
+  expect(tabs()).toEqual(["file src/app.ts (reused)", "web http://localhost:5173/app"]);
+  expect(frontTab()).toBe("src/app.ts");
+  expect(panels.webPage).toBeNull();
+});
+
+it("places a panel under the address this browser keeps its page by, whichever name of the PC the server was given", async () => {
+  await mount({}, PAGES);
+  await act(async () => { expect(panels.placeBrowserPanel(kept({ url: "http://127.0.0.1:5173/app" }), "t1")).toBe(true); });
+  await act(async () => { expect(panels.openWebPage("http://localhost:5173/app", false, "local")).toBe(true); });
+  expect(tabs()).toEqual(["web http://localhost:5173/app"]);
+});
+
+it.each([
+  ["a tab the panel is not held by", {}, {}, kept(), "t2"],
+  ["an owner no roster holds", {}, {}, kept({ owners: [{ tab_id: "t1", pane_id: "p7" }] }), "t1"],
+  ["an owner the roster shows in another tab", { findPane: () => ({ ...PANE, tab_id: "t5" }) }, {}, kept(), "t1"],
+  ["an address this window cannot frame", {}, {}, kept({ url: "http://localhost:7317/" }), "t1"],
+  ["a window too narrow for a panel", { filePanelAvailable: false }, {}, kept(), "t1"],
+  ["Open files not In a split", {}, { fileOpen: "panel" as const }, kept(), "t1"],
+])("places no panel for %s, and says so", async (_what, over, settings, panel, tabId) => {
+  await mount(over, { ...PAGES, ...settings });
+  await act(async () => { expect(panels.placeBrowserPanel(panel, tabId)).toBe(false); });
+  expect(tabs()).toEqual([]);
+});
+
+it("says a panel stands in the layout where it does already, though Open files is no longer In a split", async () => {
+  await mount({}, PAGES);
+  await act(async () => { panels.openWebPage("http://localhost:5173/app", false, "local"); });
+  await mount({}, { ...PAGES, fileOpen: "panel" });
+  await act(async () => { expect(panels.placeBrowserPanel(kept(), "t1")).toBe(true); });
+  expect(tabs()).toEqual(["web http://localhost:5173/app"]);
+});
+
+it("knows a placed page as the panel the server keeps: one that stood there with none takes it, and one known as a panel stays that panel", async () => {
+  await mount({}, PAGES);
+  await act(async () => { panels.openWebPage("http://localhost:5173/app", false, "local"); });
+  expect(knownAs()).toEqual([undefined]);
+  await act(async () => { expect(panels.placeBrowserPanel(kept(), "t1")).toBe(true); });
+  expect(knownAs()).toEqual(["bp_page"]);
+  await act(async () => { expect(panels.placeBrowserPanel(kept({ id: "bp_other" }), "t1")).toBe(true); });
+  expect(knownAs()).toEqual(["bp_page"]);
+});
+
+it("shows a page whose address the layout would not read back in the window's own place: in the split a reload would lose it", async () => {
+  await mount({}, PAGES);
+  const long = `http://localhost:5173/?q=${"a".repeat(2048)}`;
+  await act(async () => { expect(panels.openWebPage(long, false, "local")).toBe(true); });
+  expect(tabs()).toEqual([]);
+  expect(panels.webPage).toBe(long);
 });
