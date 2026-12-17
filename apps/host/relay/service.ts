@@ -8,7 +8,7 @@ import { encodeOffer, rankOfferDirectCarriers, relayEndpoint } from "../../../pa
 import type { RelayOffer } from "../../../packages/mux/relay-offer.ts";
 import { parseRelayPass, relayPassAdmitsNewSessions } from "../../../packages/protocol/relay-pass.ts";
 import { GLOBAL_APP, GLOBAL_RELAY, REGIONAL_APPS, REGIONAL_RELAYS } from "../../../packages/protocol/relay-regions.ts";
-import type { AccountPairing, RelayErrorCode, RelayStatus } from "../../../packages/protocol/protocol.ts";
+import type { AccountPairing, RelayErrorCode, RelayStatus, RelayTraffic, RelayUsage } from "../../../packages/protocol/protocol.ts";
 import { PcInAccountError } from "../services/access/devices.ts";
 import type { RequestServices } from "../routes/dispatch.ts";
 import { isJsonObject } from "../platform/http.ts";
@@ -29,6 +29,7 @@ import { RelayPairCodes } from "./pair-code.ts";
 import { RelayPassKeeper, type RelayPassClock } from "./pass.ts";
 import { forgetIssuedSeq, pcSuites, signedSuiteRecord, suitesPath } from "./suites.ts";
 import type { RelayPassNotice } from "./link.ts";
+import { RelayUsageLog } from "./usage.ts";
 
 export const ACCOUNT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -181,8 +182,12 @@ export class RelayService {
   private readonly resumeTable = new ResumeTable<RelaySession>({ clock: relayClock });
   /** whether direct connections are on, read once from `relay/direct.json`: on unless turned off */
   private directOn: boolean | undefined;
+  /** what the relay links carried, the global and the regional one alike: never a direct carrier's, which passes no relay */
+  private readonly usageLog: RelayUsageLog;
+  private readonly countTraffic = (direction: keyof RelayTraffic, bytes: number): void => this.usageLog.count(direction, bytes);
 
   constructor(private readonly options: RelayServiceOptions) {
+    this.usageLog = new RelayUsageLog({ stateDir: options.stateDir });
     this.readSavedIdentity = savedIdentityReader(options.stateDir);
     // the pairing window outlives a restart (pairing-approvals.ts), so it is read from this PC's state
     this.approvals = new RelayPairingApprovals({ path: join(options.stateDir, "relay", "pairing-window.json") });
@@ -242,6 +247,9 @@ export class RelayService {
   }
 
   connections(): Map<string, DeviceConnection> { return this.signedIn.connections(); }
+
+  /** What this PC sent and received through the relay, as it counted itself (GET /api/relay/usage). */
+  usage(): RelayUsage { return this.usageLog.read(); }
 
   checkConnections(timeoutMs: number): Promise<void> { return this.signedIn.check(timeoutMs); }
 
@@ -535,6 +543,7 @@ export class RelayService {
         connect: this.options.connect, clock: this.options.clock, random: this.options.random, serverVersion: this.options.serverVersion,
         minSupportedClient: this.options.minSupportedClient,
         relayHints: () => this.relayHints(), directCarriers: (tailnet) => this.directCarriers(tailnet), sessions: this.signedIn, resumeTable: this.resumeTable,
+        onTraffic: this.countTraffic,
         onState: (phase) => { if (this.regionalLink === regional) this.regionalPhase = phase; },
       });
       this.regionalLink = regional;
@@ -599,6 +608,7 @@ export class RelayService {
         connect: this.options.connect, clock: this.options.clock, random: this.options.random, serverVersion: this.options.serverVersion,
         minSupportedClient: this.options.minSupportedClient,
         relayHints: () => this.relayHints(), directCarriers: (tailnet) => this.directCarriers(tailnet), sessions: this.signedIn, resumeTable: this.resumeTable,
+        onTraffic: this.countTraffic,
         onState: (phase, error, code) => { if (this.link === link) { this.phase = phase; this.error = error; this.errorCode = code ?? null; } },
       });
       this.link = link;
@@ -630,7 +640,10 @@ export class RelayService {
     this.pairCodes?.cancel();
     // every held session ends with the service, its secrets zeroed now: the links and carriers below hold no suspended one
     this.resumeTable.endAll();
-    this.ending = Promise.all([this.ending, link?.stop(), regional?.stop(), this.stopDirect()]).then(() => undefined);
+    // what was counted is saved before anything is awaited, as a server that is stopping may not live to see its
+    // sessions end; what their goodbyes carry is saved once they have
+    this.usageLog.flush();
+    this.ending = Promise.all([this.ending, link?.stop(), regional?.stop(), this.stopDirect()]).then(() => this.usageLog.flush());
     return this.ending;
   }
 

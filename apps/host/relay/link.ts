@@ -14,7 +14,7 @@ import { answerServerChallenge, PERMANENT_SERVER_PROOF_REFUSALS, SERVER_PROOF_CL
 import { RELAY_PASS_CLOSE, RELAY_PASS_HEADER, parseRelayPass, relayPassAdmitsNewSessions } from "../../../packages/protocol/relay-pass.ts";
 import { SignedInSessions } from "./admissions.ts";
 import type { ResumeTable } from "./resume.ts";
-import type { RelayErrorCode } from "../../../packages/protocol/protocol.ts";
+import type { RelayErrorCode, RelayTraffic } from "../../../packages/protocol/protocol.ts";
 import { startWakeDetector, type WakeDetector } from "../../../packages/mux/relay-wake.ts";
 import { socketHandler } from "../platform/socket-handler.ts";
 
@@ -69,6 +69,12 @@ export interface RelayLinkOptions {
   readonly resumeTable?: ResumeTable<RelaySession>;
   /** The suites this PC accepts, read once per connection as its hello arrives (suites.ts pcSuites); suite 1 alone without it. */
   readonly suites?: () => readonly number[];
+  /**
+   * Each frame this PC sent to a client, or received from one, on a data socket of this relay, by its size in bytes:
+   * the frames the relay passes on and counts itself (apps/relay/core.ts `count`), so neither a socket's proof nor its
+   * keepalive.
+   */
+  readonly onTraffic?: (direction: keyof RelayTraffic, bytes: number) => void;
 }
 
 export interface RelayPassNotice { readonly state: "ok" | "missing" | "invalid" | "expired"; readonly enforce_at: string | null; readonly mode?: "grace" | "enforce" }
@@ -101,6 +107,8 @@ interface DataConnection {
   /** Ends this data connection from this end: its owner retires it, its keys cleared, before its socket closes (relay-e2ee.ts retireCarrier). */
   readonly retire: (code?: number, reason?: string) => void;
 }
+
+const frameBytes = (frame: string | ArrayBuffer): number => typeof frame === "string" ? Buffer.byteLength(frame) : frame.byteLength;
 
 function boundConnection(frame: unknown): string | null {
   if (typeof frame !== "string" || frame.length > 128) return null;
@@ -408,9 +416,10 @@ export class RelayLink {
 
   private serveData(id: string, socket: WebSocket, proven: boolean): void {
     // Runs until the client signs in or pairs, not just until the protected channel opens.
+    const carried = this.options.onTraffic;
     const transport: Transport = {
       onmessage: null, onclose: null, onerror: null,
-      send: (data) => { socket.send(data); },
+      send: (data) => { socket.send(data); carried?.("sent", frameBytes(data)); },
       close: (code, reason) => socket.close(code, reason),
     };
     const retire = (code?: number, reason = "Relay data connection retired"): void =>
@@ -443,6 +452,7 @@ export class RelayLink {
       }
       if (event.data === '{"type":"pong"}') return;
       if (typeof event.data === "string" || event.data instanceof ArrayBuffer) {
+        carried?.("received", frameBytes(event.data));
         transport.onmessage?.({ data: event.data, isBinary: typeof event.data !== "string" });
       } else retire();
     }, failed);

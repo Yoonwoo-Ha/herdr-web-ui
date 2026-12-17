@@ -4,9 +4,10 @@ import { resumeConnectionTraces } from "./connectionTrace.ts";
 import type { SystemReport } from "../../../../packages/protocol/system.ts";
 import type { MovePlanResponse } from "../../../../packages/protocol/runtime-move.ts";
 import { parseSystemReport } from "./systemReport.ts";
+import { parseRelayUsage } from "./relayUsage.ts";
 import { otherPcServer } from "./relay/otherPcs.ts";
 import { LOCAL_MACHINE, machinePath } from "../../../../packages/protocol/machines.ts";
-import type { ConversationResponse, InteractivePrompt, DeviceKind, PaneDirection, PaneReadResult, SlashCommand, SplitPaneDirection } from "../../../../packages/protocol/protocol.ts";
+import type { ConversationResponse, InteractivePrompt, DeviceKind, PaneDirection, PaneReadResult, RelayUsage, SlashCommand, SplitPaneDirection } from "../../../../packages/protocol/protocol.ts";
 import type { TelemetryChange, TelemetryStatus } from "../../../../packages/protocol/telemetry.ts";
 import { MAX_ATTACHMENT_BYTES } from "../../../../packages/protocol/attachments.ts";
 import { uploadableImage } from "./composerImageMime.ts";
@@ -94,6 +95,13 @@ export async function fetchSystem(machineId = "local", signal?: AbortSignal): Pr
   const report = parseSystemReport(await host.settings.fetchSystem(machineId, signal));
   if (report === null) throw new ApiError(machinePath(machineId, "system"), 502, t("The other PC's answer could not be read"), "remote_response_invalid");
   return report;
+}
+
+/** What the PC `machineId` sent and received through the relay, as that PC counted itself. */
+export async function fetchRelayUsage(machineId = "local", signal?: AbortSignal): Promise<RelayUsage> {
+  const usage = parseRelayUsage(await host.access.fetchRelayUsage(machineId, signal));
+  if (usage === null) throw new ApiError(machinePath(machineId, "relay/usage"), 502, t("The other PC's answer could not be read"), "remote_response_invalid");
+  return usage;
 }
 
 /** PCs whose herdr rejected `recent_unwrapped`: an older herdr, read row by row from then on. */

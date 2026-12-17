@@ -42,6 +42,14 @@ connected and sessions, kept three months; no content, address or device identit
 it's run, not something you can check from outside, so assume that whoever runs a relay, and the
 network in front of it (Cloudflare, for `relay.ovis.sh`), can record everything above.
 
+A PC keeps a count of its own, on the PC: what it sent and received through the relay on each of its
+last seven days, in `relay/usage.json` of its state folder. Settings → PCs & devices → More settings →
+**Relay data** shows it for each PC in the list: since Ovis started there, today, and over the last seven
+days. It counts the frames the relay passes on, as the relay does, so what a phone sends the PC directly
+(the same Wi-Fi, Tailscale) adds nothing, and a PC that passed nothing through the relay is not listed.
+The sums stay on the PC: whoever is signed in to it reads them there (`GET /api/relay/usage`), and they are
+sent nowhere else.
+
 ### What the relay can't do
 
 - **Read the traffic.** The phone and the PC encrypt everything with a Noise handshake in Ovis's

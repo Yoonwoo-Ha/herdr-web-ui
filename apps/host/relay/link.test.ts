@@ -275,7 +275,7 @@ async function passFor(serverId: string, newSessions: boolean): Promise<string> 
   return signRelayPass(keys.privateKey, "0badc0de", serverId, Math.floor(Date.now() / 1000), undefined, { newSessions });
 }
 
-async function limitedLink(notice: Record<string, unknown> | null, options: Partial<Pick<RelayLinkOptions, "pass" | "honoredPass" | "now">> = {}) {
+async function limitedLink(notice: Record<string, unknown> | null, options: Partial<Pick<RelayLinkOptions, "pass" | "honoredPass" | "now" | "onTraffic">> = {}) {
   const fixture = relayFixture();
   fixtures.push(fixture);
   const identity = loadRelayIdentity(fixture.stateDir);
@@ -285,7 +285,10 @@ async function limitedLink(notice: Record<string, unknown> | null, options: Part
   const sockets: { control: WebSocket[]; data: WebSocket[] } = { control: [], data: [] };
   const sentOnControl: string[] = [];
   const awaited: { check: (frame: string) => boolean; resolve: () => void }[] = [];
+  /** every frame of the client's data socket, as this PC's own end of it sent or heard it */
+  const dataFrames: { from: "pc" | "relay"; frame: string | { readonly byteLength: number } }[] = [];
   let pong = deferred<void>();
+  let dataPong = deferred<void>();
   const dataProven = deferred<void>();
   const lost = deferred<void>();
   const closing = deferred<void>();
@@ -326,9 +329,17 @@ async function limitedLink(notice: Record<string, unknown> | null, options: Part
     onState: (phase) => { if (phase === "error") lost.resolve(); },
     connect: (address) => {
       const socket = new WebSocket(address);
-      if (new URL(address).searchParams.has("connection_id")) { sockets.data.push(socket); return socket; }
-      sockets.control.push(socket);
       const send = socket.send.bind(socket);
+      if (new URL(address).searchParams.has("connection_id")) {
+        sockets.data.push(socket);
+        socket.send = (data) => { dataFrames.push({ from: "pc", frame: data as string | ArrayBuffer }); send(data); };
+        socket.addEventListener("message", (event) => {
+          dataFrames.push({ from: "relay", frame: event.data as string | ArrayBuffer });
+          if (event.data === '{"type":"pong"}') dataPong.resolve();
+        });
+        return socket;
+      }
+      sockets.control.push(socket);
       socket.send = (data) => {
         if (typeof data === "string" && !data.includes('"server_proof"') && data !== '{"type":"ping"}') {
           sentOnControl.push(data);
@@ -345,12 +356,14 @@ async function limitedLink(notice: Record<string, unknown> | null, options: Part
   await bounded(dataProven.promise);
   const devices = fixture.app.context.services.devices;
   return {
-    link, clock, connectionId, sockets, sentOnControl, devices,
+    link, clock, connectionId, sockets, sentOnControl, devices, dataFrames,
     phone: () => relayPhone(transport, identity.public_key),
     keys: () => crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]),
     closing: () => bounded(closing.promise),
     async loseControl() { relayControl?.close(); await bounded(lost.promise); },
     async tenSeconds() { pong = deferred<void>(); clock.advance(10_000); await bounded(pong.promise); },
+    /** ten seconds pass, and the data socket's keepalive they bring is answered */
+    async dataKeepalive() { dataPong = deferred<void>(); clock.advance(10_000); await bounded(dataPong.promise); },
     passFor: (newSessions: boolean) => passFor(identity.server_id, newSessions),
   };
 }
@@ -465,6 +478,21 @@ it("holds a renewal that follows another within the relay's minute, then sends t
   pass = "pass-4";
   relay.link.renewPass(pass);
   expect(renewals()).toEqual(["pass-1", "pass-3", "pass-4"]);
+});
+
+it("counts the frames a client and this PC exchange on a relay data socket, and neither its proof nor its keepalive", async () => {
+  const counted = { sent: 0, received: 0 };
+  const relay = await limitedLink(null, { onTraffic: (direction, bytes) => { counted[direction] += bytes; } });
+  const phone = await relay.phone();
+  await phone.pair(relay.devices.startPairing().code, await relay.keys());
+  await bounded(phone.admitted);
+  await relay.dataKeepalive();
+  const outside = (frame: unknown): string | null => typeof frame === "string" ? /"(server_challenge|server_proof)"|^\{"type":"(ping|pong)"\}$/.exec(frame)?.slice(1).find(Boolean) ?? null : null;
+  const size = (frame: string | { readonly byteLength: number }): number => typeof frame === "string" ? Buffer.byteLength(frame) : frame.byteLength;
+  const carried = (from: "pc" | "relay"): number => relay.dataFrames.filter((entry) => entry.from === from && outside(entry.frame) === null).reduce((sum, entry) => sum + size(entry.frame), 0);
+  expect(relay.dataFrames.flatMap((entry) => outside(entry.frame) ?? [])).toEqual(["server_challenge", "server_proof", "ping", "pong"]);
+  expect(Math.min(carried("pc"), carried("relay"))).toBeGreaterThan(0);
+  expect(counted).toEqual({ sent: carried("pc"), received: carried("relay") });
 });
 
 it("redials immediately with reset backoff when wall time jumps ahead of monotonic time on OS wake", async () => {

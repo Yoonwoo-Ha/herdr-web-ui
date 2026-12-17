@@ -26,6 +26,11 @@ export async function handleRelayRequest(request: Request, pathname: string, con
       ...(own ? { server_id: service.serverId() ?? null, relay_account: service.savedRelayAccount() } : {}),
     });
   }
+  // to whoever reads the relay's state, a device through the relay too: sums of bytes, with nothing of who or what
+  if (pathname === "/api/relay/usage" && request.method === "GET") {
+    setRequestRoute("/api/relay/usage");
+    return reply(service.usage());
+  }
   const peer = context.peer;
   const approvalScope = () => peer.kind === "relay" ? context.services.devices.relayPairingApprovalScope(peer.device.id, peer.key) : null;
   const accountRequired = () => fail("account_required", "Approve pairings on this PC or from another device allowed to approve for it.", 403);

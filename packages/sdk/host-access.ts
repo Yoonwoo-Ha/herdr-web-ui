@@ -1,5 +1,5 @@
 import { TAILNET_NODE_ROUTES, type TailnetNodesAnswer } from "../protocol/tailnet-nodes.ts";
-import type { OwnJoinRequest, HerdrCoreFacts, HerdrIdentity, HerdrRuntimeFacts, PendingKey } from "../protocol/machines.ts";
+import { machinePath, type OwnJoinRequest, type HerdrCoreFacts, type HerdrIdentity, type HerdrRuntimeFacts, type PendingKey } from "../protocol/machines.ts";
 import type { DevicesRevokedAll, HealthAuth, LanExposure, DirectExposure, SecuritySummary, DeviceKind, PairedDevice, PairingCode, PushKey, PortalAuth, PortalInvite, PushSubscriptionStatus, PortalStatus, RelayStatus, RemoteAccess } from "../protocol/protocol.ts";
 import type { AlertPrefs } from "../protocol/notify-policy.ts";
 import { ApiError, type HostHttp } from "./host-http.ts";
@@ -95,6 +95,14 @@ export function createAccessRequests(http: HostHttp) {
   /** Settings → Phone & devices: the Ovis relay, through which paired phones reach this PC from anywhere. */
   function fetchRelay(): Promise<RelayStatus> {
     return getJson<RelayStatus>("/api/relay");
+  }
+
+  /**
+   * GET /api/relay/usage of the PC `machineId`: what that PC sent and received through the relay, as it counted itself
+   * (RelayUsage). Another PC's answer comes as it is, for the caller to check.
+   */
+  function fetchRelayUsage(machineId: string, signal?: AbortSignal): Promise<unknown> {
+    return getJson(machinePath(machineId, "relay/usage"), { cache: "no-store", ...(signal && { signal }) });
   }
 
   /**
@@ -336,7 +344,7 @@ export function createAccessRequests(http: HostHttp) {
 
   return {
     fetchRemoteAccess, serveOnTailscale, openTailscaleApp, fetchPortal, requestPortal, issuePortalInvite,
-    fetchRelay, requestRelay, requestRelayDirect, requestRelayOffer, requestRelayCode, cancelRelayCode,
+    fetchRelay, fetchRelayUsage, requestRelay, requestRelayDirect, requestRelayOffer, requestRelayCode, cancelRelayCode,
     requestRelayLink, closeRelayLink, fetchOwnJoins, fetchListReason, decideOwnJoin, decideRelayPairing,
     openConfirmPage, declinePendingKey, fetchHealth, authenticate, pairDevice, fetchDevices, startPairing,
     endPairing, renameDevice, markJoinSeen, fetchTailnetNodes, blockTailnetNodes, answerTailnetNode, revokeDevice,

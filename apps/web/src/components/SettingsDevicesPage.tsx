@@ -28,6 +28,7 @@ import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { createDeviceListStore, RelayOrbitMap, useOrbitSelection } from "./RelayOrbitMap.tsx";
 import { SignOutRow } from "./SignOutRow.tsx";
 import { openOwnOffer, RelayDirectRow, statusText } from "./RelayPanel.tsx";
+import { RelayUsageGroup } from "./RelayUsage.tsx";
 import { AccountSection, type AccountState } from "./AccountSection.tsx";
 import { AccountHead, HostedAccountGroup } from "./AccountHead.tsx";
 import { useAccountRowHint } from "../lib/account/accountRowHint.ts";
@@ -286,6 +287,7 @@ export function DevicesPage({ auth, security, onSignOut, onRevokedAll, machines,
           </SettingsRow>}
         </SettingsGroup>
         {relayOffered(relay) && !relayReadOnly && <RelayControls relay={relay} closesGate={closesGate} onReset={() => refreshOwnId(true)} />}
+        <RelayUsageGroup machines={machines} />
       </SettingsFold>
 
       {connecting && <ConnectPhoneDialog {...connectProps} onClose={closeConnect} />}

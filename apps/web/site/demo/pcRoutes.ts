@@ -4,7 +4,7 @@
  */
 import { pcLinks } from "../../../../packages/protocol/pc-links.ts";
 import { resolveHerdrKeys } from "../../../../packages/protocol/herdr-keys.ts";
-import type { DevicePairedEvent, DevicePairedSeenEvent, DevicesRevokedAll, HealthAuth, IntegrationsResponse, OmoActivity, PairedDevice, PairingCode, PluginActionsResponse, PortalStatus, RelayStatus, UsageReport, WorktreeEntry, WorktreeInventory, WorktreeListing, WorktreeOpened, WorktreeRemoved } from "../../../../packages/protocol/protocol.ts";
+import type { DevicePairedEvent, DevicePairedSeenEvent, DevicesRevokedAll, HealthAuth, IntegrationsResponse, OmoActivity, PairedDevice, PairingCode, PluginActionsResponse, PortalStatus, RelayStatus, RelayUsage, UsageReport, WorktreeEntry, WorktreeInventory, WorktreeListing, WorktreeOpened, WorktreeRemoved } from "../../../../packages/protocol/protocol.ts";
 import type { PushSubscriptionStatus, SessionHistoryAgent, SessionHistoryResponse, SessionResumeResponse } from "../../../../packages/protocol/protocol.ts";
 import type { GitResolveResponse, PullRequestsOverviewResponse, WorkspaceCloneResponse } from "../../../../packages/protocol/pull-request.ts";
 import type { SystemReport } from "../../../../packages/protocol/system.ts";
@@ -186,6 +186,20 @@ const demoRelayStatus = (): RelayStatus => {
     ...(pass ? { pass } : {}),
   };
 };
+/** Whether the demo PC used the relay before this page opened: its switch changes nothing of what was counted by then. */
+const DEMO_RELAY_USED = demoRelayOnline;
+/** What the demo PC counted of its relay traffic: nothing for one whose relay was never on. */
+function demoRelayUsage(): RelayUsage {
+  const mib = 1024 ** 2;
+  const seconds = 3 * 3600 + 5 * 60;
+  const none = { sent: 0, received: 0 };
+  if (!DEMO_RELAY_USED) return { session: { seconds, ...none }, today: none, last_7_days: none };
+  return {
+    session: { seconds, sent: 18 * mib, received: 640 * 1024 },
+    today: { sent: 212 * mib, received: 5 * mib },
+    last_7_days: { sent: 1331 * mib, received: 38 * mib },
+  };
+}
 function demoRelayOffer(): Response {
   if (!demoRelayOnline) return error("relay_off", "Start the relay before pairing.", 409);
   const pairing = activeDemoPairing() ?? startDemoPairing();
@@ -237,6 +251,7 @@ const STATIC_ROUTES: Record<string, (paneId: string) => Response> = {
   "/api/herdr/update": () => noStore({ supported: false, phase: "idle", server_version: null, binary_version: null, stale: false, output: null, finished_at: null }),
   "/api/portal": () => noStore(demoPortal()),
   "/api/relay": () => noStore(demoRelayStatus()),
+  "/api/relay/usage": () => noStore(demoRelayUsage()),
   // the demo is this PC's own window, with no account join waiting or Tailscale device kept out, nor one asking to get back in (apps/host/services/access/tailnet-nodes.ts)
   "/api/relay/joins": () => noStore({ joins: [] }),
   "/api/devices/tailnet-nodes": () => noStore({ pending: null, nodes: [] }),

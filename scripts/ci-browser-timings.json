@@ -191,6 +191,7 @@
   "scripts/grok-chat-browser-qa.ts": 7,
   "scripts/terminal-ime-echo-gap-regression.ts": 6,
   "scripts/relay-orbit-map-demo-regression.ts": 6,
+  "scripts/relay-usage-demo-regression.ts": 6,
   "scripts/terminal-resize-redraw-regression.ts": 5,
   "scripts/web-panel-mobile-regression.ts": 5,
   "scripts/tab-agent-mark-demo-regression.ts": 5,

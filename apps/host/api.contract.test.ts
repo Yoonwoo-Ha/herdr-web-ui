@@ -758,6 +758,26 @@ describe("system API", () => {
   });
 });
 
+describe("relay usage API", () => {
+  it("stays behind the token gate, and of the relay's routes takes the bridge token for this read alone", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ovis-relay-usage-contract-"));
+    const bridge = "b".repeat(64);
+    const gated = createServer({ port: 0, stateDir: dir, token: "relay-usage-test-token", bridgeToken: bridge });
+    const relay = `http://localhost:${gated.port}/api/relay`;
+    const asBridge = { authorization: `Bearer ${bridge}` };
+    try {
+      expect((await fetch(`${relay}/usage`)).status).toBe(401);
+      // another PC's app reads it through its bridge token, by GET only
+      const answered = await fetch(`${relay}/usage`, { headers: asBridge });
+      expect([answered.status, answered.headers.get("cache-control")]).toEqual([200, "no-store"]);
+      const none = { sent: 0, received: 0 };
+      expect(await answered.json()).toEqual({ session: { seconds: expect.any(Number) as unknown as number, ...none }, today: none, last_7_days: none });
+      expect((await fetch(`${relay}/usage`, { method: "POST", headers: asBridge })).status).toBe(401);
+      expect((await fetch(relay, { headers: asBridge })).status).toBe(401);
+    } finally { await gated.stop(); rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
 describe("voice API", () => {
   it("keeps the key on the server, refuses cross-site writes and streams a transcript", async () => {
     const voiceState = mkdtempSync(join(tmpdir(), "herdr-voice-contract-"));

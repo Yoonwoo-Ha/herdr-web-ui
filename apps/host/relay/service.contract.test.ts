@@ -25,7 +25,7 @@ import type { HttpRequest, SessionFrame } from "../../../packages/mux/relay-mux-
 import { decodeFrame, E2EE_SUITE, FrameType } from "../../../packages/mux/relay-mux.ts";
 import { verifySuiteRecord } from "../../../packages/crypto/suite-record.ts";
 import type { SessionError } from "../../../packages/mux/relay-mux.ts";
-import type { RelayStatus, ServerMessage } from "../../../packages/protocol/protocol.ts";
+import type { RelayStatus, RelayUsage, ServerMessage } from "../../../packages/protocol/protocol.ts";
 import { createServer } from "../index.ts";
 import { loadRelayIdentity, relayIdentityPath } from "./identity.ts";
 import { handleRelayRequest } from "./routes.ts";
@@ -849,6 +849,29 @@ it("resumes enabled state after restart", async () => {
   await f.restart();
   const after = await client(f, offer, false, before.device);
   expect(await (await after.http("/api/relay")).json()).toMatchObject({ phase: "online" });
+});
+
+it("answers what devices and this PC exchanged through the relay, keeps the days across a restart, and starts the run's count again", async () => {
+  const f = await fixture();
+  const usage = async () => await (await f.request("/usage")).json() as RelayUsage;
+  const none = { sent: 0, received: 0 };
+  expect(await usage()).toEqual({ session: { seconds: expect.any(Number) as unknown as number, ...none }, today: none, last_7_days: none });
+  await f.start();
+  const peer = await client(f, await f.offer());
+  // a device reads it through the relay itself, and what that read carried is counted by the next one
+  const read = await peer.http("/api/relay/usage");
+  expect([read.status, read.headers.get("cache-control")]).toEqual([200, "no-store"]);
+  const seen = await read.json() as RelayUsage;
+  expect(Math.min(seen.session.sent, seen.session.received)).toBeGreaterThan(0);
+  const before = await usage();
+  expect(before.session.sent).toBeGreaterThan(seen.session.sent);
+  expect(before.last_7_days).toEqual({ sent: before.session.sent, received: before.session.received });
+  await f.restart();
+  const after = await usage();
+  expect(after.session).toMatchObject(none);
+  expect(after.last_7_days.sent).toBeGreaterThanOrEqual(before.last_7_days.sent);
+  expect(after.last_7_days.received).toBeGreaterThanOrEqual(before.last_7_days.received);
+  expect((await f.request("/usage", "POST")).status).toBe(405);
 });
 
 it("refuses relay on a serve-only installation", async () => {
