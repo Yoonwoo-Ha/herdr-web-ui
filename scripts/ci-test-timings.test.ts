@@ -49,6 +49,15 @@ describe("the unit and integration file list", () => {
     expect(parts.every((part) => part.length > 0)).toBe(true);
     expect(suiteTestFiles(files, "unit", { timings })).toEqual(files);
   });
+
+  it("deals the unit file that type-checks the whole checkout to a part other than the first, which runs typecheck and lint", () => {
+    // short enough that the first part, the least loaded, would take it
+    const timings = { "long.test.ts": 100, "medium.test.ts": 70, "scripts/typecheck.test.ts": 10 };
+    const files = Object.keys(timings);
+    expect([1, 2, 3].map((i) => suiteTestFiles(files, "unit", { timings, shard: `${i}/3` })))
+      .toEqual([[], ["long.test.ts"], ["medium.test.ts", "scripts/typecheck.test.ts"]]);
+    expect(suiteTestFiles(files, "unit", { timings, shard: "1/1" })).toEqual(files);
+  });
 });
 
 it("refreshes file timings from every shard's latest attempt and from older unsharded runs", () => {

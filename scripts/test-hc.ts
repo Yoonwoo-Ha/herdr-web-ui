@@ -5,13 +5,14 @@
  * isolated (isolationProblem), the user's own core above all. A pid is killed only once it is proven
  * to still be the core or holder recorded for the test's own core (provenCore), so neither another
  * run's core under the same TMPDIR nor a process that got a recorded pid's number is ever touched;
- * a test's own command is signalled as a group only while it is not reaped (signalChildGroup).
+ * a test's own command is signalled as a group only while it is not reaped (signalChildGroup). A Codex that ran in a
+ * core's own folder leaves an app-server daemon of that folder's, which the stop ends too (stopCodexDaemon).
  *
  * hc is always run by the path the test gave: the installed `hc` may be a guard script that finds
  * the real program beside itself, which still works under a scratch HOME.
  */
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { coreSocket, userCore } from "../packages/hc/core-socket.ts";
@@ -48,12 +49,9 @@ export function isolatedHcEnv(root: string, extra: Record<string, string> = {}) 
  */
 export function isolationProblem(env: Record<string, string | undefined>, root?: string): string | null {
   const socket = env["HC_SOCKET"];
-  // resolved first: `${root}/../elsewhere` names the root but lies outside it
   const inside = (name: string) => {
     const path = env[name];
-    if (root === undefined || path === undefined) return false;
-    const rel = relative(resolve(root), resolve(path));
-    return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+    return root !== undefined && path !== undefined && within(root, path);
   };
   if (!socket || !env["HC_SESSION"]) return "it names no HC_SOCKET and HC_SESSION of its own (isolatedHcEnv sets both)";
   if (env["HC_SESSION"] === "default") return "its HC_SESSION is default";
@@ -63,6 +61,12 @@ export function isolationProblem(env: Record<string, string | undefined>, root?:
   if (!["HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"].every(inside)) return `HOME or an XDG folder is outside ${root}`;
   if (Buffer.byteLength(socket) > SOCKET_PATH_MAX) return `the socket path ${socket} is longer than ${SOCKET_PATH_MAX} bytes: use a shorter TMPDIR`;
   return null;
+}
+
+/** Whether `path` lies below `folder`, both resolved first: `${folder}/../elsewhere` names the folder but lies outside it. */
+function within(folder: string, path: string): boolean {
+  const rel = relative(resolve(folder), resolve(path));
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
 function refuseUnlessIsolated(env: Record<string, string>, root?: string): void {
@@ -298,7 +302,42 @@ export async function stopTestCores(bin: string, cores: TestCore[], waitMs = STO
     await settle(() => !ended.some(pidAlive), waitMs);
     if (unproven.length > unprovenBefore) break;
   }
+  for (const [at, core] of cores.slice(0, stopped.length).entries()) if (core.root !== undefined) await stopCodexDaemon(envs[at]!, core.root, waitMs);
   return { stopped, killed, unproven, socketsLeft: envs.map((env) => env["HC_SOCKET"]!).filter((socket) => existsSync(socket)) };
+}
+
+/**
+ * A Codex (0.157 and later) that ran logged in under a home keeps an app-server daemon for it: Codex installs it in the
+ * home's .codex/packages/app-server-daemon and starts it in a session of its own, so no pane's end and no core's stop
+ * ends it, and it outlives the folder it runs from (hundreds of them, each holding its files open, ran out of fds on a
+ * shared box). For a core whose environment is proven under its own folder (`root`: HOME, else the user's own Codex
+ * would be ended), and only for a Codex home under that folder too (CODEX_HOME, which isolationProblem does not
+ * check, may name one elsewhere), the daemon's own `app-server daemon stop` runs first, then whatever still runs from
+ * that package folder (the stop leaves its pid-update-loop) is killed, before the folder can be deleted. Only Linux
+ * names a process's program in /proc, by its real path (a TMPDIR reached through a link would match none of it);
+ * elsewhere the stop alone runs.
+ */
+async function stopCodexDaemon(env: Record<string, string>, root: string, waitMs: number): Promise<void> {
+  const packages = join(env["CODEX_HOME"] || join(env["HOME"]!, ".codex"), "packages", "app-server-daemon");
+  if (!within(root, packages) || !existsSync(packages)) return;
+  const codex = join(packages, "current", "bin", "codex");
+  if (existsSync(codex)) {
+    await Bun.spawn([codex, "app-server", "daemon", "stop"], { env, stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: STOP_WAIT_MS, killSignal: "SIGKILL" }).exited;
+  }
+  if (process.platform !== "linux") return;
+  const installed = realpathSync(packages);
+  const program = (pid: string): string | null => {
+    try { return readlinkSync(`/proc/${pid}/exe`); } catch { return null; }
+  };
+  const running = () => readdirSync("/proc").filter((pid) => /^\d+$/.test(pid) && within(installed, program(pid) ?? "/")).map(Number);
+  for (const pid of running()) {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // it ended after the listing
+    }
+  }
+  await settle(() => running().length === 0, waitMs);
 }
 
 /** What an IsolatedCore's stop found: whether anything had to be killed, and what is left. */
