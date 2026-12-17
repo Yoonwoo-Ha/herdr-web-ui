@@ -295,7 +295,7 @@ export function ChatTimeline<Row extends ChatTimelineRow>(given: ChatTimelinePro
   const selectionMark = useRef<Mark | null>(null);
   const anchor = useRef<{ key: string; mark: Mark; y: number; top: number } | null>(null);
   const room = useRef<string | null>(null);
-  // @legendapp/list 3.9.2 puts a row's shrink off to the next frame (scheduleWebShrinkMeasurement):
+  // @legendapp/list (since 3.9.2) puts a row's shrink off to the next frame (scheduleWebShrinkMeasurement):
   // a block folding above the held words inside their own row is heard only by watching that row.
   const observer = useRef<ResizeObserver | null>(null);
   const heldRow = useRef<Element | null>(null);

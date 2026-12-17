@@ -150,7 +150,7 @@ beforeEach(() => {
       const height = row === null ? laidOut.get(this) : rowHeights.get(row);
       if (height !== undefined) return new page.window.DOMRect(0, 0, scroller.clientWidth, height);
       // The list reads where the drawn transcript ends from the boxes of its content's children
-      // (scrollableMaxOffset, patches/@legendapp%2Flist@3.9.2.patch): with no layout here, each ends at the
+      // (scrollableMaxOffset, patches/@legendapp%2Flist@3.9.4.patch): with no layout here, each ends at the
       // simulated end, with no height of its own, so the sizes the list measures stay the ones a test feeds it.
       const content = this.parentElement;
       if (content?.classList.contains("chat-transcript-virtual") && content.parentElement !== null && isScroller(content.parentElement)) {

@@ -19,7 +19,7 @@ export function dropPendingListScroll(list: LegendListRef | null): void {
 
 /**
  * To hold the rows on screen where they were, the list pads the end of its content for a frame
- * (its ScrollAdjust appends a spacer to the content, marked by patches/@legendapp%2Flist@3.9.2.patch,
+ * (its ScrollAdjust appends a spacer to the content, marked by patches/@legendapp%2Flist@3.9.4.patch,
  * and removes it in the next frame). While it is there, the scroller's end lies past the list's: a
  * view put at the scroller's end is put in that room, and the list taking it back moves the view up.
  */
