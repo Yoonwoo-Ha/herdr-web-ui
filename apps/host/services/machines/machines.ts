@@ -34,7 +34,7 @@ import { MachineActionRequired, setupStepWords } from "./machine-setup.ts";
 import { type PrepareManager, prepareRun } from "./prepare-run.ts";
 import { type OwnUpdateManager, ownUpdateOffer, runOwnUpdate } from "./own-update.ts";
 import { MachineSetups, type SetupOptions, type SetupPorts } from "./machines-setup.ts";
-import { openWebForward } from "./port-forward.ts";
+import { closeWebForward, openWebForward, type ForwardHolder } from "./port-forward.ts";
 import { leftoverStopCommand, reachBridge } from "./bridge-proof.ts";
 import { BridgePins } from "./bridge-pins.ts";
 import { warmSshAddresses } from "./ssh-address.ts";
@@ -698,8 +698,12 @@ export class MachineManager {
   private tunnel(ssh: SshConnection, descriptor: BridgeDescriptor): Promise<{ url: string; token: string }> { return reachBridge(ssh, descriptor, this.sshRuntimes.get(ssh), this.pins, () => { this.persist(); this.emit(); }); }
   fallbackPcs(): string[] { return [...this.machines.values()].flatMap(({ machine }) => machine.bridge_fallback ? [machine.id] : []); } // PCs reached without the channel, until remote-v61
   /** A browser's local TCP forward is separate from the bridge and belongs to this SSH connection (port-forward.ts). */
-  forwardWebPort(id: string, remotePort: number, bind: string, ovisPort: number, signal: AbortSignal): Promise<number> {
-    return openWebForward(this.machines.get(id), id, remotePort, bind, ovisPort, signal);
+  forwardWebPort(id: string, remotePort: number, bind: string, ovisPort: number, signal: AbortSignal, holder?: ForwardHolder): Promise<number> {
+    return openWebForward(this.machines.get(id), id, remotePort, bind, ovisPort, signal, holder);
+  }
+  /** Ends a browser panel's forward once nothing shows its port; false where there is none to end (port-forward.ts closeWebForward). */
+  releaseWebPort(id: string, remotePort: number, bind: string): Promise<boolean> {
+    return closeWebForward(this.machines.get(id), remotePort, bind);
   }
   private pause(signal?: AbortSignal): Promise<void> {
     return new Promise((resolve) => {

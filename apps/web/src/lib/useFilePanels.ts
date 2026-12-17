@@ -9,6 +9,8 @@ import { useFocusReturn } from "./useFocusTrap.ts";
 import { useFileViewer } from "./useFileViewer.ts";
 import { useRepoDiffViewer } from "./useRepoDiffViewer.ts";
 import { useWebPanel } from "./useWebPanel.ts";
+import { browserPanels } from "./browserPanels.ts";
+import { pcPageOf, webPage as pageFor } from "./webPanel.ts";
 import type { Settings } from "./settings-model.ts";
 
 export interface FilePanelsParams {
@@ -74,11 +76,21 @@ export function useFilePanels({ settings, filePanelAvailable, selectedPaneId, se
   const { webPage, openWebPage: openWebPanel, closeWebPage: closeWebPanel, yieldEntry, holdsEntry } = useWebPanel({ settings, filePanelAvailable });
   const closeWebPage = useCallback((replace = false) => {
     if (!replace && webPage !== null) rememberClosedPanel({ kind: "web", uri: webPage });
+    // where the page was its tab's panel on the PC, the tab lets go of it, also when a docked file takes its place
+    // (as it always closed the page); a page that only left this window was forgotten first (lib/useBrowserPanel.ts)
+    browserPanels.letGoShown(webPage);
     closeWebPanel(replace);
   }, [webPage, rememberClosedPanel, closeWebPanel]);
-  const openWebPage = useCallback((uri: string, shiftKey: boolean, machineId: string, reopening = false) =>
-    openWebPanel(uri, shiftKey, machineId, viewing !== null && fileDocked ? releaseFile : undefined, reopening),
-  [openWebPanel, viewing, fileDocked, releaseFile]);
+  const selected = useRef({ selectedPaneId, selectedMachineId });
+  selected.current = { selectedPaneId, selectedMachineId };
+  const openWebPage = useCallback((uri: string, shiftKey: boolean, machineId: string, reopening = false) => {
+    // a page of another PC shows only as that PC's panel, opened from one of its panes (lib/browserPanels.ts)
+    const kept = machineId !== LOCAL_MACHINE && machineId === selected.current.selectedMachineId && selected.current.selectedPaneId !== null && browserPanels.offered() !== false;
+    if (!openWebPanel(uri, shiftKey, machineId, viewing !== null && fileDocked ? releaseFile : undefined, reopening, kept)) return false;
+    const held = browserPanels.shown();
+    if (held !== null && held.page !== pageFor(uri, machineId, window.location, kept)) browserPanels.letGoShown(held.page);
+    return true;
+  }, [openWebPanel, viewing, fileDocked, releaseFile]);
   const openFile = useCallback((preview: Parameters<typeof openPreview>[0], replace = false) => {
     const docks = filePanelAvailable && (preview.presentation ?? openPresentation(preview.path, settings.fileOpen)) === "panel";
     openPreview(preview, (docks && webPage !== null && yieldEntry()) || replace);
@@ -203,12 +215,14 @@ export function useFilePanels({ settings, filePanelAvailable, selectedPaneId, se
       case "diff":
         openDiff(entry.target);
         break;
-      case "web":
+      case "web": {
+        const pc = pcPageOf(entry.uri);
         // Restore a panel even if the original click had to override the normal tab preference.
-        if (!openWebPage(entry.uri, false, LOCAL_MACHINE, true)) return;
+        if (!openWebPage(pc?.address ?? entry.uri, false, pc?.machineId ?? LOCAL_MACHINE, true)) return;
         // The web popup cannot take focus while the Files dialog is also open.
         if (!filesDocked) setFilesOpen(false);
         break;
+      }
     }
     stack.pop();
     setCanReopenPanel(stack.length > 0);

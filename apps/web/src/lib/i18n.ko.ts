@@ -21,6 +21,7 @@ import { RELAY_KO } from "./i18n/relay.ko.ts";
 import { DASHBOARD_KO } from "./i18n/dashboard.ko.ts";
 import { RUNTIME_MOVE_KO } from "./i18n/runtime-move.ko.ts";
 import { MOVE_SUGGESTION_KO } from "./i18n/move-suggestion.ko.ts";
+import { BROWSER_KO } from "./i18n/browser.ko.ts";
 import { APP_NAMES_KO } from "./i18n/app-names.ts";
 
 /**
@@ -787,6 +788,7 @@ export const KO_PARTS: Record<string, Record<string, string>> = {
   dashboard: DASHBOARD_KO,
   "runtime-move": RUNTIME_MOVE_KO,
   "move-suggestion": MOVE_SUGGESTION_KO,
+  browser: BROWSER_KO,
 };
 
 export const KO: Record<string, string> = Object.assign({}, ...Object.values(KO_PARTS));

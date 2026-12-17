@@ -1,3 +1,4 @@
+import { createBrowserApi } from "./browser.ts";
 import { assertKnownKeys, OvisError } from "./errors.ts";
 import { openOvisEvents, type OvisEventsOptions, type TrackEventStream } from "./events.ts";
 import { createFilesApi } from "./files.ts";
@@ -24,6 +25,7 @@ export function createNativeClient(options: NativeClientOptions, machineId = "lo
     terminals,
     sessions: createSessionsApi(transport, terminals, id, track),
     workspaces: createWorkspacesApi(transport, id),
+    browser: createBrowserApi(transport, id),
     files: createFilesApi(transport, id),
     usage: createUsageApi(transport, id),
     events(options?: OvisEventsOptions) {
@@ -40,6 +42,8 @@ export type { LiveSession, ModelChangeOptions, SessionHandle, SessionReadOptions
 export type { SessionHistoryOptions } from "./session-requests.ts";
 export type { SessionResumeOptions } from "./session-history.ts";
 export type { SessionSendOptions, TerminalHandle, TerminalSendResult } from "./terminals.ts";
+export type { BrowserApi, BrowserPanelOptions, CloseBrowserPanelOptions, OpenBrowserPanelOptions } from "./browser.ts";
+export type { BrowserPanel, BrowserPanelDisplay, BrowserPanelOwner } from "../protocol/browser-panel.ts";
 export type { ConversationResponse } from "../protocol/conversation.ts";
 export type { PaneModelChanged, PaneModelState } from "../protocol/pane-model.ts";
 export type { SessionHistoryAgent, SessionHistoryResponse, SessionResumeResponse } from "../protocol/session-history.ts";

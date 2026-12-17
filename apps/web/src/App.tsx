@@ -100,7 +100,7 @@ import { RemotePairingPrompt } from "./components/RemotePairingPrompt.tsx";
 import { useOwnWindowPrompts } from "./lib/useOwnWindowPrompts.ts";
 import { TelemetryNotice } from "./components/TelemetryControls.tsx";
 import { folderQueryFor } from "./lib/paletteFolders.ts";
-import { WebPanel } from "./components/WebPanel.tsx";
+import { BrowserPanelSlot } from "./components/BrowserPanelSlot.tsx";
 import { WebPanelContext } from "./lib/webPanel.ts";
 import { directHostOf, useDirectNotice } from "./lib/directNotice.ts";
 import { relayNoticeOf, useRelayNotice } from "./lib/relayNotice.ts";
@@ -972,8 +972,9 @@ export function App() {
           <FileViewer key={fileViewerKey(viewing)} docked panelStart={<FilePanelResizer width={filePanelWidth} onResize={setFilePanelWidth} />} path={viewing.path} paneId={viewing.paneId} onClose={closeFile} onOpen={(path) => openFile({ ...viewing, path, presentation })} onKind={reportFileKind} onTogglePresentation={toggleFilePresentation} keyboardActive={!settingsOpen} editable={fileEditable} />
         </LazySurface></MachineContext.Provider>}
         {filesOpen && filesDocked && filesDialog(true)}
-        {webPage !== null && !(viewing !== null && fileDocked) &&
-          <WebPanel key={webPage} url={webPage} docked={filePanelAvailable} covered={webDialogCover} onClose={() => closeWebPage()} panelStart={filePanelAvailable ? <FilePanelResizer width={filePanelWidth} onResize={setFilePanelWidth} /> : undefined} />}
+        <BrowserPanelSlot page={webPage} hidden={viewing !== null && fileDocked} docked={filePanelAvailable} covered={webDialogCover} watching={auth?.role === "watch"} live={connected}
+          machines={machines} machineId={selectedMachineId} pane={selectedPane} open={openWebPage} close={closeWebPage}
+          panelStart={filePanelAvailable ? <FilePanelResizer width={filePanelWidth} onResize={setFilePanelWidth} /> : undefined} />
       </div>
       </PanePressContext.Provider>
 

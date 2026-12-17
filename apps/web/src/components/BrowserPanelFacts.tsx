@@ -1,0 +1,85 @@
+/**
+ * What a browser panel says about itself (packages/protocol/browser-panel.ts): the PC that serves the page, the
+ * window and profile it is drawn in, the tab that holds it and what closing it ends. And the one sentence drawn in
+ * the page's place while there is no page to frame: it is being opened, or the server said why it cannot be shown.
+ */
+import { Info } from "lucide-react";
+
+import type { PanelFailure } from "../lib/browserPanels.ts";
+import { useT, type Translate } from "../lib/i18n.ts";
+import { UiPopover, UiPopoverContent, UiPopoverTrigger } from "./ui/Popover.tsx";
+
+export interface PanelFacts {
+  /** the page as its PC names it, without the scheme: `localhost:5173/app` */
+  address: string;
+  pc: string;
+  /** a page of an SSH PC, reached through a port the server forwards while a tab holds it */
+  forwarded: boolean;
+  /** the tab that holds it on the server; null for a page of this window alone */
+  tab: { name: string; workspace: string | null } | null;
+}
+
+function closing(t: Translate, { forwarded, tab }: PanelFacts): string {
+  if (tab === null) return t("Closes the page in this window. What serves the page keeps running.");
+  return forwarded
+    ? t("Ends the page for that tab, and closes the SSH port Ovis opened for it once nothing else shows that port. What serves the page keeps running.")
+    : t("Ends the page for that tab. What serves the page keeps running.");
+}
+
+export function BrowserPanelDetails({ facts, className, modal }: { facts: PanelFacts; className: string; modal: boolean }) {
+  const t = useT();
+  const { address, pc, forwarded, tab } = facts;
+  const label = t("About this page");
+  return (
+    <UiPopover>
+      <UiPopoverTrigger type="button" className={className} aria-label={label} title={label}><Info aria-hidden="true" /></UiPopoverTrigger>
+      {/* region, not dialog: a read-only card holds no focus and must not count as a surface over the pane */}
+      <UiPopoverContent side="bottom" align="end" role="region" aria-label={label} initialFocus={false} finalFocus={false} overModal={modal}
+        className="browser-panel-facts flex w-[min(var(--popover-w),calc(100vw-var(--space-4)))] flex-col gap-[var(--space-2)] px-[var(--space-3)] pt-[var(--space-2)] pb-[var(--space-3)] text-xs leading-[var(--lh-base)] whitespace-normal">
+        <header className="browser-panel-facts-head truncate text-sm font-semibold text-text-strong">{address}</header>
+        <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-[var(--space-3)] gap-y-[var(--space-1-5)] [&_dd]:m-0 [&_dd]:wrap-anywhere [&_dd]:text-text [&_dt]:text-text-dim">
+          <dt>{t("Served by")}</dt><dd>{forwarded ? t("{pc}, over SSH", { pc }) : pc}</dd>
+          <dt>{t("Shown in")}</dt><dd>{t("This window, with this browser's own cookies and sign-ins")}</dd>
+          <dt>{t("Held by tab")}</dt>
+          <dd>{tab === null ? t("None: this window alone shows it") : tab.workspace === null ? tab.name : t("{tab} in {workspace}", { tab: tab.name, workspace: tab.workspace })}</dd>
+          <dt>{t("Closing it")}</dt><dd>{closing(t, facts)}</dd>
+        </dl>
+      </UiPopoverContent>
+    </UiPopover>
+  );
+}
+
+/** Failures another try can end: the request went unanswered, or the PC or its port was not there just then. */
+const RETRIED: ReadonlySet<PanelFailure> = new Set(["unanswered", "machine_offline", "machine_not_found", "browser_forward_failed"]);
+
+function refusal(t: Translate, failure: PanelFailure, pc: string): string {
+  switch (failure) {
+    case "browser_panel_closed": return t("This page was closed.");
+    case "browser_panels_full": return t("{pc} already keeps as many pages as Ovis shows for one PC. Close one first.", { pc });
+    case "browser_pc_unsupported": return t("Ovis shows pages of this PC and of PCs connected over SSH. {pc} is reached another way.", { pc });
+    case "browser_relay_unsupported": return t("A page on a PC's localhost cannot be shown through the relay. Open Ovis at the PC's own address.");
+    case "browser_viewer_elsewhere": return t("This page is forwarded to the PC that runs Ovis. Open Ovis on that PC to see it.");
+    case "browser_forward_failed": return t("Ovis could not open an SSH port to {pc} for this page.", { pc });
+    case "pane_not_found": return t("The pane this page was opened from is closed.");
+    case "machine_offline":
+    case "machine_not_found": return t("{pc} is disconnected.", { pc });
+    case "owner_only": return t("Only the owner's own signed-in or paired devices can open a page of an SSH PC.");
+    case "read_only": return t("This device can only watch.");
+    case "unoffered": return t("Update Ovis to open pages of other PCs.");
+    case "browser_wrong_pc":
+    case "browser_profile_not_shared":
+    case "unanswered": return t("The page could not be opened.");
+  }
+}
+
+export function BrowserPanelNotice({ address, pc, failure, onRetry }: { address: string; pc: string; failure: PanelFailure | null; onRetry: () => void }) {
+  const t = useT();
+  return (
+    <div className="web-panel-notice m-auto flex max-w-[var(--popover-w)] flex-col items-center gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-6)] text-center text-sm text-text-dim" data-failure={failure ?? undefined}>
+      {failure === null
+        ? <p className="m-0" role="status">{t("Opening {address} on {pc}…", { address, pc })}</p>
+        : <p className="m-0" role="alert">{refusal(t, failure, pc)}</p>}
+      {failure !== null && RETRIED.has(failure) && <button type="button" className="btn" onClick={onRetry}>{t("Try again")}</button>}
+    </div>
+  );
+}

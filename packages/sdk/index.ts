@@ -155,6 +155,7 @@ export function createOvisClient(options: OvisClientOptions): OvisClient {
     sessions: local.sessions,
     terminals: local.terminals,
     workspaces: local.workspaces,
+    browser: local.browser,
     files: local.files,
     usage: local.usage,
     events: options => local.events(options),
@@ -285,6 +286,14 @@ export {
 } from "./workspaces.ts";
 
 export {
+  createBrowserApi,
+  type BrowserApi,
+  type BrowserPanelOptions,
+  type CloseBrowserPanelOptions,
+  type OpenBrowserPanelOptions,
+} from "./browser.ts";
+
+export {
   DEFAULT_MAX_FILE_READ_BYTES,
   createFilesApi,
   encodeBase64,
@@ -370,6 +379,7 @@ export type {
   UsageLine,
 } from "../fap-link/link.ts";
 export type { FapSocketPath, SocketHello } from "../fap-link/socket.ts";
+export type { BrowserPanel, BrowserPanelDisplay, BrowserPanelOwner, BrowserRefusal } from "../protocol/browser-panel.ts";
 export type { ConversationSearchResponse } from "../protocol/conversation-search.ts";
 export type { EditableText, FileInfo } from "../protocol/files.ts";
 export { machinePath, type Machine, type MachineRoster } from "../protocol/machines.ts";

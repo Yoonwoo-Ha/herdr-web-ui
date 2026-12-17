@@ -21,6 +21,7 @@ import { RELAY_ZH } from "./i18n/relay.zh.ts";
 import { DASHBOARD_ZH } from "./i18n/dashboard.zh.ts";
 import { RUNTIME_MOVE_ZH } from "./i18n/runtime-move.zh.ts";
 import { MOVE_SUGGESTION_ZH } from "./i18n/move-suggestion.zh.ts";
+import { BROWSER_ZH } from "./i18n/browser.zh.ts";
 import { APP_NAMES_ZH } from "./i18n/app-names.ts";
 
 /**
@@ -794,6 +795,7 @@ export const ZH_PARTS: Record<string, Record<string, string>> = {
   dashboard: DASHBOARD_ZH,
   "runtime-move": RUNTIME_MOVE_ZH,
   "move-suggestion": MOVE_SUGGESTION_ZH,
+  browser: BROWSER_ZH,
 };
 
 export const ZH: Record<string, string> = Object.assign({}, ...Object.values(ZH_PARTS));

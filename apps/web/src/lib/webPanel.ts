@@ -1,5 +1,8 @@
 import { createContext } from "react";
 
+import { browserPanelUrl, isLoopbackHost } from "../../../../packages/protocol/browser-panel.ts";
+import { LOCAL_MACHINE } from "../../../../packages/protocol/machines.ts";
+
 export const WEB_LINK_TARGETS = ["tab", "panel"] as const;
 export type WebLinkTarget = (typeof WEB_LINK_TARGETS)[number];
 
@@ -21,8 +24,6 @@ export function shouldOpenWebPage(
     && (openWebPage?.(uri, event.shiftKey, machineId) ?? false);
 }
 
-const LOOPBACK = /^(?:localhost|[^.]+(?:\.[^.]+)*\.localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1?\])$/i;
-
 /**
  * Only a page served
  * by the PC this app runs on is framed, on another port than the app's: the app's policy
@@ -39,11 +40,50 @@ export function panelUrl(uri: string, app: AppLocation): string | null {
   } catch {
     return null;
   }
-  if (LOOPBACK.test(url.hostname)) url.hostname = app.hostname;
+  if (isLoopbackHost(url.hostname)) url.hostname = app.hostname;
   else if (url.hostname.toLowerCase() !== app.hostname.toLowerCase()) return null;
   if (url.origin === app.origin) return null;
   if (app.protocol === "https:" && url.protocol === "http:") return null;
   return url.href;
+}
+
+/**
+ * A page of this PC as that PC names it, from the address this window frames it at: under `localhost`, whichever
+ * name the window reached the PC by. The server keeps a panel's page in that form, so every window reads it alike.
+ */
+export function ownAddress(framed: string): string {
+  const url = new URL(framed);
+  url.hostname = "localhost";
+  return url.href;
+}
+
+const PC_PAGE = /^pc:([^:]+):(https?:\/\/.+)$/i;
+
+/**
+ * A page another PC serves on its own localhost, as the web panel keeps it: that PC and the page's address there.
+ * It is no address this window may frame as it stands (`localhost:5173` here is this window's own PC), so it never
+ * has the form of one: the server says where the page is framed (lib/browserPanels.ts).
+ */
+export const pcPage = (machineId: string, address: string): string => `pc:${encodeURIComponent(machineId)}:${address}`;
+
+export function pcPageOf(page: string): { machineId: string; address: string } | null {
+  const match = PC_PAGE.exec(page);
+  if (match === null) return null;
+  let machineId: string;
+  try { machineId = decodeURIComponent(match[1]!); } catch { return null; }
+  const address = browserPanelUrl(match[2]!);
+  return address === null || machineId === "" || machineId === LOCAL_MACHINE ? null : { machineId, address };
+}
+
+/**
+ * What the web panel shows for `uri` opened from a pane of `machineId`, or null where it shows nothing: a page of
+ * this PC by the address this window frames (panelUrl); a page of another PC, where the server keeps it as a panel
+ * (`kept`), by pcPage.
+ */
+export function webPage(uri: string, machineId: string, app: AppLocation, kept: boolean): string | null {
+  if (machineId === LOCAL_MACHINE) return panelUrl(uri, app);
+  const address = kept ? browserPanelUrl(uri) : null;
+  return address === null ? null : pcPage(machineId, address);
 }
 
 const LOCAL_PAGE = /^(?:(https?):\/\/)?(localhost|127(?:\.\d{1,3}){3}|\[::1\])?:(\d{1,5})([/?#]\S*)?$/i;

@@ -2,6 +2,7 @@ import { expect, it, spyOn } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { MAX_PANELS_PER_PC } from "../../../packages/protocol/browser-panel.ts";
 import type { Machine } from "../../../packages/protocol/machines.ts";
 import type { CompletionTracker } from "../panes/completion.ts";
 import { handleMachineRequest } from "./machine-api.ts";
@@ -99,6 +100,15 @@ it("reuses simultaneous and later requests, evicts the oldest at eight, and clos
   expect(f.masterClosed).toBe(true);
   expect(f.active.size).toBe(0);
   await refusal(f.send("desk/forward", "POST", { port: 5173 }), 503, "machine_offline");
+});
+
+it("refuses a port past the cap while a page shows each forwarded one, and closes none of them", async () => {
+  await using f = fixture();
+  const signal = new AbortController().signal;
+  for (let port = 3001; port <= 3000 + MAX_PANELS_PER_PC; port++) await f.manager.forwardWebPort("desk", port, "127.0.0.1", 7317, signal, "panel");
+  await refusal(f.send("desk/forward", "POST", { port: 4000 }), 409, "forward_full");
+  expect(f.closed).toEqual([]);
+  expect(f.active.size).toBe(MAX_PANELS_PER_PC);
 });
 
 it("removing a PC closes an in-flight forward without returning its address", async () => {

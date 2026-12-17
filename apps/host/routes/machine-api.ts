@@ -514,7 +514,7 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
         return jsonResponse({ url: `http://${bind}:${port}` } satisfies MachineForwardResponse);
       } catch (error) {
         if (!(error instanceof MachineForwardError)) throw error;
-        const status = { machine_not_found: 404, forward_failed: 502, machine_offline: 503, forward_not_ssh: 409, forward_busy: 409, forward_cancelled: 499 }[error.code];
+        const status = { machine_not_found: 404, forward_failed: 502, machine_offline: 503, forward_not_ssh: 409, forward_busy: 409, forward_full: 409, forward_cancelled: 499 }[error.code];
         return fail(error.code, error.message, status);
       } finally { unwatch?.(); }
     }

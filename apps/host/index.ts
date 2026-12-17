@@ -32,6 +32,7 @@ import { endLeftoverAcpKeepers } from "./services/acp-leftovers.ts";
 import { driverApprovals } from "./agents/agent-driver.ts";
 import { CodexServers, codexSession } from "./approvals/codex-servers.ts";
 import { SeenStore } from "./services/notify/seen.ts";
+import { BrowserPanels } from "./services/browser/browser-panels.ts";
 import type { SeenFinish } from "../../packages/protocol/seen.ts";
 import { TailnetIdentitySource } from "./services/access/tailscale.ts";
 import { SHELL_AGENTS, ShellAgentLocator } from "./agents/shell-agents.ts";
@@ -755,6 +756,13 @@ export function createServer(
       accountRows?.store()?.commitList(snapshot);
     },
   });
+  // a panel goes with its tab: each roster this server reads says which tabs are left (BrowserPanels.observe)
+  const browserPanels = machines ? new BrowserPanels({
+    stateDir, machines: () => machines.list(), localSnapshot: core.passiveSnapshot,
+    forward: (id, remotePort, bind, signal) => machines.forwardWebPort(id, remotePort, bind, server.port ?? DEFAULT_PORT, signal, "panel"),
+    release: (id, remotePort, bind) => machines.releaseWebPort(id, remotePort, bind),
+  }) : null;
+  if (browserPanels) machines?.subscribe((event) => { if (event.type === "machines") browserPanels.observe(event.machines); }, { internal: true });
   const services: RequestServices = {
     runtimeMove: options.runtimeService ? moveService({
       stateDir, port: server.port ?? DEFAULT_PORT, serving: runtime, facts: () => options.runtimeService?.facts(),
@@ -774,6 +782,7 @@ export function createServer(
     }) : null,
     options, relay: ovisRelay, relayReceiptIds: new RelayReceiptIds(), dispatch: handleRequest, hostname, token, windowSecret, bridgeToken, bootId, devices, joins, accountMailbox, accountHolds, accountRows, preferences, herdrSidebar, identityOf, serveOnly, tailnetNodes, whoisNode: (address: string) => tailnet.node(address), portalGuards, shellAgents, agentDetector, agentOffered, agentInstaller, openCodeState, approvals, cliProxyRoutes, usageLogin, usage, usageAccounts, peerUsageSync, systemSampler, fontsDir: join(stateDir, "fonts"), voice, browserSnapshot, core, seen, piReader, orderSequence, clientConnectionLog, requestLog, portalStartup,
     accountMove,
+    browserPanels,
     bridgeChannel: channelKey !== undefined,
     get localConfirms() { return devices.accountPolicyActive() ? localConfirms : undefined; },
     get pendingRedemptions() { return devices.accountPolicyActive() ? pendingRedemptions : undefined; },
@@ -895,6 +904,8 @@ export function createServer(
     },
     stop() {
       services.runtimeMove?.stop();
+      // here, not in stopHost: a failed listen stops the host before the panels exist
+      browserPanels?.stop();
       const stopped = stopHost(() => {
         void options.portal?.shutdown();
         registration?.close();

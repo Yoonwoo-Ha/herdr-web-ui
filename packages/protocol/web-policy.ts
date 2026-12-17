@@ -57,7 +57,8 @@ export const KEPT_SET_COOKIE = `${KEPT_COOKIE}=1; Path=/; Max-Age=34560000; Secu
  * - `frame-src 'self'`: the PDF viewer frames /api/fs/file, same-origin. With the request's
  *   origin known, also any port of the host the browser used for the app: the web panel
  *   (apps/web/src/lib/webPanel.ts) frames a page served by this PC, a dev server's localhost:5173 named
- *   under that host. No other host is framed.
+ *   under that host, or a port this PC forwards to such a page of an SSH PC (browser-panel.ts). No other
+ *   host is framed.
  * - `worker-src 'self'`: the service worker is /sw.js, same-origin.
  * - `object-src 'none'`: no <object>/<embed> in the app, and none may appear.
  * - `base-uri 'self'`: no <base>, and a tag that adds one changes what every relative URL

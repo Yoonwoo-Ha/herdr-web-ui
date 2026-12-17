@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { LOCAL_MACHINE } from "../../../../packages/protocol/machines.ts";
 import { WEB_PANEL_KEY as HISTORY_KEY, WEB_PANEL_DOCKED_KEY as DOCKED_KEY, WEB_PANEL_BELOW_KEY as BELOW_KEY, SHEET_HISTORY_KEY, sheetStep, webPagesBelow, withoutWebPanel } from "./historyKeys.ts";
 import { backUnderCurrentEntry } from "./historyNavigation.ts";
 import { outsideSettings, settingsEntry } from "./settingsHistory.ts";
-import { panelUrl, wantsPanel } from "./webPanel.ts";
+import { panelUrl, pcPageOf, wantsPanel, webPage as pageFor } from "./webPanel.ts";
 import type { Settings } from "./settings-model.ts";
 
 function webPanelFromState(state: unknown): string | null {
@@ -12,7 +11,8 @@ function webPanelFromState(state: unknown): string | null {
   const entry = (state as Record<string, unknown>)[HISTORY_KEY];
   if (entry === null || typeof entry !== "object") return null;
   const url = (entry as Record<string, unknown>).url;
-  return typeof url === "string" ? panelUrl(url, window.location) : null;
+  if (typeof url !== "string") return null;
+  return pcPageOf(url) === null ? panelUrl(url, window.location) : url;
 }
 
 function isDocked(state: unknown): boolean {
@@ -70,9 +70,9 @@ export function useWebPanel({ settings, filePanelAvailable }: { settings: Settin
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
-  const openWebPage = useCallback((uri: string, shiftKey: boolean, machineId: string, takeOver?: () => void, reopening = false) => {
-    if (machineId !== LOCAL_MACHINE || (!reopening && !wantsPanel(settings.webLinks, shiftKey))) return false;
-    const url = panelUrl(uri, window.location);
+  const openWebPage = useCallback((uri: string, shiftKey: boolean, machineId: string, takeOver?: () => void, reopening = false, kept = false) => {
+    if (!reopening && !wantsPanel(settings.webLinks, shiftKey)) return false;
+    const url = pageFor(uri, machineId, window.location, kept);
     if (url === null) return false;
     takeOver?.();
     const state = window.history.state;

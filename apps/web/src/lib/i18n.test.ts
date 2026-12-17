@@ -159,6 +159,7 @@ const PART_FILES: Record<string, string[]> = {
   dashboard: ["components/AddPcSheet.tsx", "components/relayPcState.tsx"],
   "runtime-move": ["components/RuntimeMove.tsx", "components/RuntimeMoveViews.tsx", "components/RuntimeMovePrevious.tsx", "lib/runtimeMove.ts"],
   "move-suggestion": ["components/MoveSuggestion.tsx", "components/MoveSuggestionConfirm.tsx"],
+  browser: ["components/BrowserPanelFacts.tsx"],
 };
 
 const PARTS = { Korean: [KO, KO_PARTS], Japanese: [JA, JA_PARTS], Chinese: [ZH, ZH_PARTS] } as const;

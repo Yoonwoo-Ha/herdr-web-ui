@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer } from "../apps/host/index.ts";
 import { herdrRpc } from "../apps/host/herdr/client.ts";
+import { BROWSER_PANELS_PATH, type BrowserPanelClosed, type BrowserPanelDisplay, type BrowserPanelList, type BrowserPanelOpened } from "../packages/protocol/browser-panel.ts";
 import type { Machine, MachineForwardResponse, SetupJob, SetupRequest } from "../packages/protocol/machines.ts";
 import type { ServerMessage, SessionSnapshot, WorkspaceCreated } from "../packages/protocol/protocol.ts";
 import { shellQuote } from "../apps/host/services/access/machine-security.ts";
@@ -187,6 +188,24 @@ try {
   const other = await api<{ read: { text: string } }>(secondPath + `/pane/read?pane_id=${encodeURIComponent(paneId)}&source=recent&format=text`);
   assert.ok(!other.read.text.includes("ssh-bridge-input-ok"), "equal pane IDs must not mix input");
   console.log("PASS equal pane ID isolation, remote terminal, observe, resize, input, image, conversation, files and prompts");
+  // A browser panel of the SSH PC: the page it serves on its own localhost is framed through a forward opened for the
+  // panel, and that forward has ended when the close of its last owner answers. Ten rounds leave no ssh running for it.
+  {
+    using web = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => new Response(new URL(request.url).pathname) });
+    const forwarding = (): string[] => Bun.spawnSync(["ps", "-A", "-o", "args="]).stdout.toString().split("\n").filter((line) => /\bssh\b/.test(line) && line.includes(`localhost:${web.port}`));
+    for (let round = 0; round < 10; round++) {
+      const { panel } = await api<BrowserPanelOpened>(BROWSER_PANELS_PATH, "POST", { machine_id: machineId, pane_id: paneId, url: `http://localhost:${web.port}/app` });
+      assert.deepEqual([panel.machine_id, panel.runs_in, panel.profile, panel.owners.map((owner) => owner.pane_id)], [machineId, "viewer", "viewer", [paneId]]);
+      const shown = await api<BrowserPanelDisplay>(`${BROWSER_PANELS_PATH}/${panel.id}/display`, "POST");
+      assert.notEqual(Number(new URL(shown.url).port), web.port, "the page is framed at the forward, not at the PC's own port");
+      assert.equal(await (await fetch(shown.url, { signal: AbortSignal.timeout(5_000) })).text(), "/app");
+      assert.deepEqual(await api<BrowserPanelClosed>(`${BROWSER_PANELS_PATH}/${panel.id}`, "DELETE"), { panel: null });
+      await assert.rejects(fetch(shown.url, { signal: AbortSignal.timeout(5_000) }), `round ${round + 1}: the forward still listens after its panel was closed`);
+      assert.deepEqual(forwarding(), [], `round ${round + 1}: an ssh still forwards the closed panel's port`);
+    }
+    assert.deepEqual(await api<BrowserPanelList>(BROWSER_PANELS_PATH), { panels: [] });
+  }
+  console.log("PASS a browser panel of the SSH PC is framed through a forward of its own, and ten opens and closes leave no forward");
   const slow = new WebSocket(`ws://127.0.0.1:${server.port}/ws?machine_id=${machineId}`); sockets.push(slow);
   let slowCode = 0; let slowBytes = 0;
   slow.onmessage = (e) => { const m = JSON.parse(String(e.data)); if (m.type === "pty-data") slowBytes += Buffer.byteLength(m.data); };

@@ -1,4 +1,5 @@
 import type { FapError } from "../fap-link/link.ts";
+import { BROWSER_REFUSALS } from "../protocol/browser-panel.ts";
 
 /** Structured error categories shared across HTTP host APIs, FAP agent links, and local hc connections. */
 export type OvisErrorKind =
@@ -68,6 +69,7 @@ const HOST_ERROR_CODES: ReadonlySet<string> = new Set([
   "submit_refused", "agent_not_ready", "agent_blocked", "pasted_not_sent", "submit_changed", "pending_target_changed", "session_target_unsupported",
   "prompt_changed", "invalid_answer", "reply_unconfirmed",
   "no_model_control", "model_in_terminal", "invalid_model_choice", "model_change_failed", "session_history_busy", "session_in_use",
+  ...Object.keys(BROWSER_REFUSALS),
 ]);
 
 /** An upstream code that is safe to show: one the protocol defines. A secret-shaped identifier never passes. */

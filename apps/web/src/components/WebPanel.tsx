@@ -12,6 +12,17 @@ export interface WebPanelProps {
   docked?: boolean;
   panelStart?: ReactNode;
   covered?: boolean;
+  /** what is framed where it is not `url` itself (a page reached at another address), or null while nothing is */
+  frame?: string | null;
+  /** the PC the page is on, named beside it where it is not this one */
+  source?: string | undefined;
+  /** drawn in the page's place while nothing is framed */
+  notice?: ReactNode;
+  /** one more action in the header, after the page's own, in the class those take */
+  details?: ((actionClass: string, modal: boolean) => ReactNode) | undefined;
+  onReload?: (() => void) | undefined;
+  /** the frame has loaded a page */
+  onLoad?: (() => void) | undefined;
 }
 
 const FILE_PANEL_CLASS =
@@ -30,16 +41,19 @@ const DOCKED_ACTION_CLASS =
   "icon-button file-viewer-action flex-none text-text-dim hover:text-text-strong w-[var(--bar-control-h)] h-[var(--bar-control-h)] rounded-sm [&_svg]:w-[var(--icon-size-md)] [&_svg]:h-[var(--icon-size-md)] pointer-coarse:w-[var(--touch-target)] pointer-coarse:h-[var(--touch-target)]";
 const MODAL_ACTION_CLASS =
   "icon-button file-viewer-action flex-none text-text-dim hover:text-text-strong pointer-coarse:w-[max(44px,var(--touch-target))] pointer-coarse:h-[max(44px,var(--touch-target))]";
+const SOURCE_DOCKED_CLASS = "web-panel-source flex-none max-w-[50%] truncate pl-[var(--space-1-5)] text-text-dim font-[var(--fw-regular)]";
+const SOURCE_MODAL_CLASS = "web-panel-source min-w-0 truncate text-sm text-text-dim font-[var(--fw-regular)]";
 
 /**
  * A page served by this PC in the file panel's place. A narrow window presents it as a closable
  * popup. The frame is cross-origin (another port), so its scripts and storage are its own; the
- * sandbox still keeps it from navigating this window.
+ * sandbox still keeps it from navigating this window. A page of another PC is named by its address
+ * there (`url`) and framed where the server forwards it (`frame`, components/BrowserPanelSlot.tsx).
  *
  * Keeps a single in-place DOM tree across `docked` transitions instead of portaling through
  * `UiDialog` so resizing across the dock threshold does not reparent and reload the `<iframe>`.
  */
-export function WebPanel({ url, onClose, docked = true, panelStart, covered = false }: WebPanelProps) {
+export function WebPanel({ url, onClose, docked = true, panelStart, covered = false, frame: framed = url, source, notice, details, onReload, onLoad }: WebPanelProps) {
   const t = useT();
   const [loads, setLoads] = useState(0);
   const body = useRef<HTMLDivElement>(null);
@@ -50,6 +64,8 @@ export function WebPanel({ url, onClose, docked = true, panelStart, covered = fa
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || nativeModalOver(surface.current)) return;
       if ([...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].some((dialog) => dialog !== surface.current && dialog.contains(document.activeElement))) return;
+      // a card open over the header (the page's details) closes first: the key is its own
+      if (surface.current?.querySelector('[aria-expanded="true"]')) return;
       event.preventDefault();
       event.stopPropagation();
       onClose();
@@ -60,13 +76,14 @@ export function WebPanel({ url, onClose, docked = true, panelStart, covered = fa
   const { host, pathname, search } = new URL(url);
   const label = `${host}${pathname === "/" ? "" : pathname}${search}`;
   const actionClass = docked ? DOCKED_ACTION_CLASS : MODAL_ACTION_CLASS;
-  const frame = <iframe key={`${url}#${loads}`} className="file-viewer-page web-panel-page flex-auto w-full min-h-0 h-auto border-0 rounded-none bg-[var(--pdf-page)]" src={url} title={label}
+  const frame = framed === null ? notice : <iframe key={`${framed}#${loads}`} className="file-viewer-page web-panel-page flex-auto w-full min-h-0 h-auto border-0 rounded-none bg-[var(--pdf-page)]" src={framed} title={label} onLoad={onLoad}
     sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads" />;
   const actions = <div className={docked
     ? "file-viewer-actions flex items-center flex-none gap-[var(--space-1)] [@container_file-panel_(max-width:300px)]:[&>:not(:first-child)]:hidden"
     : "file-viewer-actions flex items-center flex-none gap-[var(--space-4)] [@media(max-width:600px)]:[grid-area:actions] [@media(max-width:600px)]:gap-0"}>
-    <button type="button" className={actionClass} aria-label={t("Reload page")} title={t("Reload page")} onClick={() => setLoads((count) => count + 1)}><RotateCw aria-hidden="true" /></button>
-    <ExternalLink kind="link" className={actionClass} href={url} aria-label={t("Open in a new tab")} title={t("Open in a new tab")}><ExternalLinkIcon aria-hidden="true" /></ExternalLink>
+    {framed !== null && <button type="button" className={actionClass} aria-label={t("Reload page")} title={t("Reload page")} onClick={() => { setLoads((count) => count + 1); onReload?.(); }}><RotateCw aria-hidden="true" /></button>}
+    {framed !== null && <ExternalLink kind="link" className={actionClass} href={framed} aria-label={t("Open in a new tab")} title={t("Open in a new tab")}><ExternalLinkIcon aria-hidden="true" /></ExternalLink>}
+    {details?.(actionClass, !docked)}
   </div>;
   const close = <button type="button" className={cn(actionClass, "file-viewer-close", !docked && "[@media(max-width:600px)]:[grid-area:close]")} aria-label={t("Close page")} title={t("Close page")} onClick={onClose}><X aria-hidden="true" /></button>;
   return (
@@ -76,7 +93,11 @@ export function WebPanel({ url, onClose, docked = true, panelStart, covered = fa
         <header className={docked ? DOCKED_HEADER_CLASS : MODAL_HEADER_CLASS}>
           {docked && <Globe aria-hidden="true" className="file-viewer-glyph flex-none w-[calc(var(--icon-size)-2px)] h-[calc(var(--icon-size)-2px)] text-text-dim [@container_file-panel_(max-width:300px)]:hidden" />}
           <div className={docked ? "file-viewer-name flex-auto flex min-w-0 m-0 whitespace-nowrap text-text-strong text-sm font-medium leading-[var(--lh-tight)]" : "file-viewer-title flex-auto min-w-0 [@media(max-width:600px)]:[grid-area:title]"}>
-            <h2 className={docked ? "flex min-w-0 m-0 text-sm font-medium leading-[var(--lh-tight)]" : "modal-title m-0 flex-1 flex min-w-0 whitespace-nowrap text-lg font-semibold text-text-strong"} id="web-panel-title" title={url}><span className="file-viewer-stem min-w-0 overflow-hidden text-ellipsis">{label}</span></h2>
+            <h2 className={docked ? "flex min-w-0 m-0 text-sm font-medium leading-[var(--lh-tight)]" : cn("modal-title m-0 flex-1 flex min-w-0 whitespace-nowrap text-lg font-semibold text-text-strong", source !== undefined && "flex-col")} id="web-panel-title" title={url}>
+              <span className="file-viewer-stem min-w-0 overflow-hidden text-ellipsis">{label}</span>
+              {/* the PC keeps its name whole where the address is cut: beside it in the panel's one row, under it in a popup */}
+              {source !== undefined && <span className={docked ? SOURCE_DOCKED_CLASS : SOURCE_MODAL_CLASS}>{docked ? `· ${source}` : source}</span>}
+            </h2>
           </div>
           {actions}
           {close}
