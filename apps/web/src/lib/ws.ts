@@ -1,5 +1,6 @@
 import type { ClientMessage, ClientRole, PendingMessage, ServerMessage } from "../../../../packages/protocol/protocol.ts";
-import { receiptResumeId } from "./receiptResume.ts";
+import { newReceiptId, receiptResumeId } from "./receiptResume.ts";
+import { TaskReceipts } from "./taskReceipts.ts";
 import { ACCOUNT_OPENS_ALL_CAPABILITY } from "../../../../packages/protocol/account-devices-api.ts";
 import { OUTPUT_STALLED_CLOSE_CODE } from "../../../../packages/protocol/terminal-flow.ts";
 import { TERMINAL_ZSTD } from "../../../../packages/protocol/terminal-zstd.ts";
@@ -40,6 +41,11 @@ const CONNECT_TIMEOUT_MS = 8_000;
 const CONNECT_TIMEOUT_MAX_MS = 30_000;
 /** A completed handshake alone is not recovery: short-lived opens must keep the retry backoff. */
 const STABLE_CONNECTION_MS = 10_000;
+/**
+ * How long a submit that ended with no answer waits for the PC's word on it (recovered): a reconnect and its first
+ * frames on a link that just dropped. Past it the send is reported unconfirmed, as it was before receipts.
+ */
+const TASK_RECEIPT_WAIT_MS = 15_000;
 /**
  * How long after a page is shown again a 4008 still counts as the hidden page's. A frozen page
  * reads the close only after it resumes, and the server's 2 s stall clock can still run out while
@@ -85,6 +91,7 @@ export class HerdrSocket {
   private readonly conn = new SocketState();
   private readonly ports: SocketPorts;
   private readonly url: string;
+  private readonly tasks = new TaskReceipts();
   /** keys queued before the network went (an attach's resume, a new tab's catch) are held even when none is typed during it */
   private readonly onOffline = (): void => { this.conn.answeredOffline = false; this.noteNetwork(); };
   private readonly onWake = (event?: Event): void => {
@@ -329,7 +336,14 @@ export class HerdrSocket {
         // Even malformed traffic postpones the idle probe. Only a matching pong ends a probe.
         this.conn.lastFrameAt = Date.now();
       },
-      frame: message => dispatchFrame(this.conn, this.ports, link, message),
+      frame: message => {
+        const current = this.conn.socket === socket, known = this.conn.featuresKnown;
+        if (current && message.type === "task-receipt") this.tasks.receive(message);
+        dispatchFrame(this.conn, this.ports, link, message);
+        // a new connection asks what became of the sends whose answer the last one lost, once the PC said it answers:
+        // asked, never sent again
+        if (current && !known && this.answersLookups()) this.tasks.ask((id, pane) => this.lookupTask(id, pane));
+      },
       error: () => {
         this.trace.record("socket_error", { connection: epoch, socket_state: socket.readyState }, true);
         socket.close();
@@ -644,6 +658,15 @@ export class HerdrSocket {
       if (this.outputStopped || this.conn.disposed) return;
       this.connect();
     }, delay);
+  }
+
+  private lookupTask(request_id: string, pane_id: string): void {
+    this.conn.socket?.send({ type: "task-lookup", request_id, pane_id });
+  }
+
+  /** Whether the PC said, on this connection, that it answers a task-lookup from it. */
+  private answersLookups(): boolean {
+    return this.conn.featuresKnown && this.conn.features.has("task-receipts") && this.conn.mode === "interact";
   }
 
   private rawSend(message: ClientMessage): void {
@@ -1007,7 +1030,29 @@ export class HerdrSocket {
    * `clearDraft`: an immediate send over the draft an input_draft refusal named (ClientMessage `clear_draft`)
    * `sendAnyway`: an immediate send after a refusal that showed the box (ClientMessage `send_anyway`)
    * `holdOnly`: a hold that must never go on its own (the composer's Alt+Enter): refused, not queued, where the bridge cannot hold */
-  submit(paneId: string, text: string, payload: string, typed = false, delivery: SubmitDelivery = "immediate", clearDraft?: string, sendAnyway = false, resendId?: string, generation?: number, agentOnly = false, holdOnly = false, commandKey?: string, onSent?: () => void, selection?: SubmitSelection): Promise<SubmitResult> | null { return wsSubmit.submit(this.conn, this.ports, paneId, text, payload, typed, delivery, clearDraft, sendAnyway, resendId, generation, agentOnly, holdOnly, commandKey, onSent, selection); }
+  submit(paneId: string, text: string, payload: string, typed = false, delivery: SubmitDelivery = "immediate", clearDraft?: string, sendAnyway = false, resendId?: string, generation?: number, agentOnly = false, holdOnly = false, commandKey?: string, onSent?: () => void, selection?: SubmitSelection): Promise<SubmitResult> | null {
+    // where the PC keeps receipts, a chat send with no draft key of its own gets one, so it can be asked about too
+    const receipts = this.answersLookups();
+    const key = commandKey ?? (receipts && !typed && resendId === undefined ? newReceiptId() : undefined);
+    const sent = wsSubmit.submit(this.conn, this.ports, paneId, text, payload, typed, delivery, clearDraft, sendAnyway, resendId, generation, agentOnly, holdOnly, key, onSent, selection);
+    return sent === null || key === undefined || !receipts ? sent : sent.then((answer) => this.recovered(key, paneId, answer));
+  }
+
+  /**
+   * The answer of a send whose connection dropped before the PC answered: the next connection asks the PC what became
+   * of it (task-lookup) and sends nothing again. A message the PC took is answered as a replayed one is. Any other stays
+   * unconfirmed: one the PC refused or does not know, a queued one discarded before it went (its text was never sent),
+   * and one the PC says nothing of within TASK_RECEIPT_WAIT_MS. Past that wait the page asks no more.
+   */
+  private async recovered(key: string, paneId: string, answer: SubmitResult): Promise<SubmitResult> {
+    if (answer.ok || answer.code !== "disconnected") return answer;
+    // a socket closed for good connects no more
+    const told = this.tasks.answer(key, paneId, this.conn.connectionState === "closed" ? 0 : TASK_RECEIPT_WAIT_MS);
+    // a connection that came back before this wait began has asked already, without this send
+    if (this.answersLookups()) this.lookupTask(key, paneId);
+    const receipt = await told;
+    return receipt?.accepted_at !== undefined && receipt.state !== "cancelled" ? { ok: true, replayed: true } : answer;
+  }
 
   /** Explicitly steer or discard one server-owned pending item. Never queued or replayed. */
   pendingAction(paneId: string, pendingId: string, action: "steer" | "discard", generation?: number, withdrawalOnly = false, onSent?: () => void): Promise<SubmitResult> | null { return wsSubmit.pendingAction(this.conn, this.ports, paneId, pendingId, action, generation, withdrawalOnly, onSent); }
@@ -1086,6 +1131,7 @@ export class HerdrSocket {
     this.conn.socket?.dispose();
     this.conn.socket = null;
     wsSubmit.settleSubmits(this.conn, wsSubmit.DISCONNECTED);
+    this.tasks.close();
     this.conn.handlers.clear();
     this.conn.disconnectHandlers.clear();
     this.conn.beforeReplayHandlers.clear();

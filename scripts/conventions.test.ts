@@ -1743,6 +1743,7 @@ describe("demo transport", () => {
   const DEMO_IGNORES: Record<string, string> = {
     "pty-ack": "the demo has no output flow control to release; its switch's default branch drops it",
     "prompt-watch": "the demo does not advertise the prompt-watch feature, and the browser never sends it; its switch's default branch drops it",
+    "task-lookup": "the demo does not advertise the task-receipts feature, and the browser never sends it; its switch's default branch drops it",
   };
 
   it("answers every /api route the server handles", () => {
@@ -1775,7 +1776,7 @@ describe("demo transport", () => {
   });
 
   it("refuses a frame the demo does not handle unless DEMO_IGNORES excuses it, and takes out an entry the demo handles now", () => {
-    const frames = framesOf('export type ClientMessage =\n  | { type: "input"; data: string }\n  | { type: "resize"; cols: number }\n  | { type: "pty-ack" }\n  | { type: "prompt-watch" };\nexport type ServerFeature = "x";');
+    const frames = framesOf('export type ClientMessage =\n  | { type: "input"; data: string }\n  | { type: "resize"; cols: number }\n  | { type: "pty-ack" }\n  | { type: "prompt-watch" }\n  | { type: "task-lookup" };\nexport type ServerFeature = "x";');
     const cases = casesOf('switch (frame.type) { case "input": break; case "prompt-watch": break; }');
     expect(frameProblems(frames, cases)).toEqual({ unhandled: ["resize"], stale: ["prompt-watch"] });
   });

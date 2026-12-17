@@ -1533,8 +1533,8 @@ describe("Ovis on the pane's Codex server", () => {
       return turn;
     }
     /** What `over` has settled as by now, once everything sent before was read. */
-    async function soFar(codex: ReturnType<typeof codexServer>, over: Promise<boolean>): Promise<boolean | "pending"> {
-      let settled: boolean | "pending" = "pending";
+    async function soFar<T>(codex: ReturnType<typeof codexServer>, over: Promise<T>): Promise<T | "pending"> {
+      let settled: T | "pending" = "pending";
       void over.then((told) => { settled = told; });
       await read(codex);
       return settled;
@@ -1644,7 +1644,10 @@ describe("Ovis on the pane's Codex server", () => {
       codex.send({ method: "thread/status/changed", params: { threadId: THREAD, status: { type: "idle" } } });
       expect(await soFar(codex, turn.over)).toBe("pending");
       codex.send(ends(TURN_ID));
+      codex.send(ends(TURN_ID, "failed"));
       expect(await turn.over).toBe(true);
+      expect(turn.task?.id).toBe(TURN_ID);
+      expect(await turn.task?.outcome).toBe("finished");
     });
 
     it.each([["interrupted", "0.171.0"], ["failed", "0.171.0"], ["interrupted", "0.177.3"], ["failed", "0.177.3"]] as const)("takes a turn that ended %s as ended by its own turn/completed, as Codex %s told it", async (how, version) => {
@@ -1654,12 +1657,13 @@ describe("Ovis on the pane's Codex server", () => {
       const start = await request(codex, "turn/start");
       codex.send({ id: start["id"], result: response });
       const turn = await sent;
-      if (typeof turn === "string") throw new Error(`turn/start was not taken: ${turn}`);
+      if (typeof turn === "string" || turn.turn !== "started") throw new Error(`turn/start was not taken: ${JSON.stringify(turn)}`);
       // the thread stops running the turn first: it reads idle, or systemError for a turn that failed
       for (const message of told.slice(0, -1)) codex.send(message);
       expect(await soFar(codex, turn.over)).toBe("pending");
       codex.send(told.at(-1)!);
       expect(await turn.over).toBe(true);
+      expect(await turn.task?.outcome).toBe(how === "interrupted" ? "cancelled" : "failed");
     });
 
     it("takes a turn whose end came before its answer as ended", async () => {
@@ -1671,9 +1675,29 @@ describe("Ovis on the pane's Codex server", () => {
       const turn = await sent;
       expect(turn).toMatchObject({ turn: "started" });
       expect(typeof turn === "string" ? null : await turn.over).toBe(true);
+      expect(typeof turn === "string" || turn.turn !== "started" ? null : await turn.task?.outcome).toBe("finished");
     });
 
     const begins = (turn: string) => ({ method: "turn/started", params: { threadId: THREAD, turn: { id: turn, rootTurnId: turn } } });
+
+    it("ends a turn as its own turn/completed says, whatever a subagent's turn under it ended as", async () => {
+      const codex = await atRest();
+      const turn = await taken(codex);
+      codex.send(begins(TURN_ID));
+      codex.send({ method: "turn/started", params: { threadId: "sub", turn: { id: "v1", rootTurnId: TURN_ID } } });
+      codex.send(ends("v1", "failed", "sub"));
+      expect(await soFar(codex, turn.task!.outcome)).toBe("pending");
+      codex.send(ends(TURN_ID));
+      expect(await turn.task!.outcome).toBe("finished");
+    });
+
+    it("does not infer success when another turn opens the queue without a completion", async () => {
+      const codex = await atRest();
+      const turn = await taken(codex);
+      codex.send(begins("next"));
+      expect(await turn.over).toBe(true);
+      expect(await turn.task?.outcome).toBe("outcome_unknown");
+    });
 
     it("takes no turn/completed that names no turn for the end of the turn it waits for: that end can no longer be told", async () => {
       const codex = await atRest();

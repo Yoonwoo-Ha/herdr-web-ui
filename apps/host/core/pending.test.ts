@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { ServerMessage, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
+import type { TaskOutcome } from "../../../packages/protocol/session-turn.ts";
+import type { HarnessTask } from "../agents/common/command-driver.ts";
 import { foregroundChoice, forgetAbsentClaudePanes } from "../agents/claude/claude-selection.ts";
 import * as claudeSessions from "../agents/claude/claude-sessions.ts";
 import * as herdr from "../herdr/client.ts";
@@ -190,7 +192,7 @@ function clocks(wall: () => number, run: () => number = wall): { mockRestore: ()
   return { mockRestore: () => { date.mockRestore(); elapsed.mockRestore(); } };
 }
 
-function heldCopyBridge(submit: (text: string) => Promise<void> = async () => {}, sight: () => TerminalSighting = () => { throw new Error("a receipt replay takes no input lease"); }) {
+function heldCopyBridge(submit: (text: string) => Promise<void | { over: Promise<boolean>; task: HarnessTask }> = async () => {}, sight: () => TerminalSighting = () => { throw new Error("a receipt replay takes no input lease"); }) {
   const token = crypto.randomUUID(), frames = new Map<Client, ServerMessage[]>(), clients = new Set<Client>();
   const tab = (...panes: string[]): Client => {
     const output: ServerMessage[] = [];
@@ -204,7 +206,7 @@ function heldCopyBridge(submit: (text: string) => Promise<void> = async () => {}
   const delivery = createPendingDelivery({
     options: {}, clients, attachments: new Map(), serialize: (pane, task) => { const run = (turns.get(pane) ?? Promise.resolve()).then(task); turns.set(pane, run.then(() => {}, () => {})); return run; }, lastTyped: new Map(),
     sight,
-    submitText: async (pane: string, text: string) => { await submit(text); typed.push(pane); },
+    submitText: async (pane: string, text: string) => { const turn = await submit(text); typed.push(pane); return turn; },
     authorizeSocket: () => {},
     clientSnapshot: async () => ({ panes: ["p", "q"].map((pane) => ({ pane_id: pane, terminal_id: pane, agent: "codex", agent_status: "idle" })) }) as SessionSnapshot,
     omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
@@ -213,6 +215,11 @@ function heldCopyBridge(submit: (text: string) => Promise<void> = async () => {}
   const told = (to: Client) => frames.get(to)!.filter((frame) => frame.type === "pending-messages");
   return {
     tab, typed, delivery, identity, clients,
+    lookup(to: Client, request_id: string) {
+      delivery.pendingFrames["task-lookup"](to, { type: "task-lookup", pane_id: "p", request_id });
+      return frames.get(to)?.at(-1);
+    },
+    receipts: (to: Client) => frames.get(to)!.filter((frame) => frame.type === "task-receipt"),
     heldIds: (to: Client): string[] => told(to).flatMap((frame) => frame.type === "pending-messages" ? frame.held ?? [] : []),
     removed: (to: Client) => told(to).flatMap((frame) => frame.type === "pending-messages" ? frame.removed ?? [] : []),
     answer: (to: Client, id: number) => frames.get(to)!.find((frame) => frame.type === "submit-result" && frame.id === id),
@@ -278,6 +285,78 @@ it("replays a targeted chat send only for the same selection after reconnect", a
   expect(bridge.typed).toEqual(["p"]);
 });
 
+it("tells a page that reconnected the turn its send started and how it ended, and answers a retry from that receipt however long the turn ran", async () => {
+  let now = 0;
+  const clock = spyOn(performance, "now").mockImplementation(() => now);
+  try {
+    const ended = Promise.withResolvers<TaskOutcome>();
+    const bridge = heldCopyBridge(async () => ({ over: ended.promise.then(() => true), task: { id: "turn-1", outcome: ended.promise } }));
+    const first = bridge.tab(), key = crypto.randomUUID();
+    const frame = { type: "submit" as const, command_key: key, pane_id: "p", text: "long task", payload: "long task" };
+    first.send = () => 1; // the answer is lost with the connection
+    await bridge.delivery.pendingFrames.submit(first, { ...frame, id: 1 });
+    bridge.clients.delete(first);
+    bridge.delivery.closeConnection(first);
+    const next = bridge.tab();
+    expect(bridge.lookup(next, key)).toMatchObject({ request_id: key, state: "started", turn_id: "turn-1" });
+    now += 10 * 60_000 + 1;
+    await bridge.delivery.pendingFrames.submit(next, { ...frame, id: 2 });
+    expect(bridge.answer(next, 2)).toMatchObject({ ok: true, replayed: true });
+    ended.resolve("finished");
+    await ended.promise;
+    expect(bridge.receipts(next).at(-1)).toMatchObject({ state: "finished", turn_id: "turn-1", reported_at: expect.any(Number) });
+    now += 10 * 60_000 - 1;
+    await bridge.delivery.pendingFrames.submit(next, { ...frame, id: 3 });
+    expect(bridge.answer(next, 3)).toMatchObject({ ok: true, replayed: true });
+    expect(bridge.typed).toEqual(["p"]);
+    now += 2;
+    await bridge.delivery.pendingFrames.submit(next, { ...frame, id: 4 });
+    expect(bridge.answer(next, 4)).not.toHaveProperty("replayed");
+    expect(bridge.typed).toEqual(["p", "p"]);
+  } finally { clock.mockRestore(); }
+});
+
+it("finds a held send after a lost answer, tells its discard before it went as cancelled, and knows nothing of it for another device or after a restart", async () => {
+  const screen = spyOn(herdr, "paneRead").mockResolvedValue({ format: "text", source: "detection", pane_id: "p", tab_id: "t", workspace_id: "w", revision: 1, text: "", truncated: false });
+  try {
+    const bridge = heldCopyBridge(undefined, () => ({ origin: null, pty: null, claim: null, facts: () => READY, write: () => { throw new Error("unexpected write"); } }));
+    const first = bridge.tab(), key = crypto.randomUUID();
+    first.send = () => 1;
+    await bridge.delivery.pendingFrames.submit(first, { type: "submit", id: 1, pane_id: "p", text: "later", payload: "later", command_key: key, delivery: "hold" });
+    const next = bridge.tab();
+    expect(bridge.lookup(next, key)).toMatchObject({ request_id: key, state: "accepted" });
+    const other = bridge.tab();
+    other.data.deviceId = "different";
+    expect(bridge.lookup(other, key)).toMatchObject({ state: "outcome_unknown" });
+    const [row] = bridge.delivery.pending.list(first, "p");
+    await bridge.delivery.pendingFrames["pending-action"](first, { type: "pending-action", id: 2, pane_id: "p", pending_id: row!.id, action: "discard", withdrawal_only: true });
+    expect(bridge.lookup(next, key)).toMatchObject({ state: "cancelled" });
+    const restarted = heldCopyBridge(), returning = restarted.tab();
+    returning.data.commandBrowser = next.data.attached.get("p")!.receiptResumeId!;
+    expect(restarted.lookup(returning, key)).toMatchObject({ state: "outcome_unknown" });
+    expect(bridge.typed).toEqual([]);
+  } finally { screen.mockRestore(); }
+});
+
+it("ends the receipt of a held message once its page's copy is sent again by typing, with no turn to follow", async () => {
+  const screen = spyOn(herdr, "paneRead").mockResolvedValue({ format: "text", source: "detection", pane_id: "p", tab_id: "t", workspace_id: "w", revision: 1, text: "", truncated: false });
+  try {
+    const bridge = heldCopyBridge(undefined, () => ({ origin: null, pty: null, claim: null, facts: () => READY, write: () => {} }));
+    const first = bridge.tab(), key = crypto.randomUUID();
+    await bridge.delivery.pendingFrames.submit(first, { type: "submit", id: 1, pane_id: "p", text: "follow-up", payload: "follow-up", command_key: key, delivery: "hold" });
+    const [held] = bridge.delivery.pending.list(first, "p");
+    bridge.clients.delete(first);
+    bridge.delivery.closeConnection(first);
+    const next = bridge.tab();
+    bridge.delivery.attached(next, "p");
+    expect(bridge.lookup(next, key)).toMatchObject({ state: "accepted" });
+    await bridge.resend(next, 2, held!.id);
+    expect(bridge.answer(next, 2)).toMatchObject({ ok: true });
+    expect(bridge.typed).toEqual(["p"]);
+    expect(bridge.lookup(next, key)).toMatchObject({ state: "outcome_unknown", accepted_at: expect.any(Number) });
+  } finally { screen.mockRestore(); }
+});
+
 it("replays a held draft's acceptance, not its input or its lease, when the retry asks for immediate delivery", async () => {
   const screen = spyOn(herdr, "paneRead").mockResolvedValue({ format: "text", source: "detection", pane_id: "p", tab_id: "t", workspace_id: "w", revision: 1, text: "", truncated: false });
   try {
@@ -308,12 +387,17 @@ it("retries the same command after a transient identity lookup failed before the
     expect(bridge.answer(first, 1)).toMatchObject({ ok: false, code: "submit_failed" });
     expect(bridge.typed).toEqual([]);
   } finally { lookup.mockRestore(); }
+  // the refusal is told as one: nothing was accepted
+  expect(bridge.lookup(first, frame.command_key)).toMatchObject({ state: "failed" });
+  expect(bridge.lookup(first, frame.command_key)).not.toHaveProperty("accepted_at");
   bridge.clients.delete(first);
   bridge.delivery.closeConnection(first);
   const next = bridge.tab();
   await bridge.delivery.pendingFrames.submit(next, { ...frame, id: 2 });
   expect(bridge.typed).toEqual(["p"]);
   expect(bridge.answer(next, 2)).toMatchObject({ ok: true });
+  // typed into the terminal with no turn the agent names: taken, and how it ends is not the PC's to say
+  expect(bridge.lookup(next, frame.command_key)).toMatchObject({ state: "outcome_unknown", accepted_at: expect.any(Number) });
 });
 
 it("replays the uncertain result after a queued draft was pasted but lost its connection before Enter", async () => {
@@ -334,6 +418,8 @@ it("replays the uncertain result after a queued draft was pasted but lost its co
     await bridge.delivery.pendingFrames.submit(next, { ...frame, id: 2 });
     expect(writes).toEqual(["paste"]);
     expect(bridge.answer(next, 2)).toMatchObject({ ok: false, code: "submit_changed" });
+    expect(bridge.lookup(next, frame.command_key)).toMatchObject({ state: "outcome_unknown" });
+    expect(bridge.lookup(next, frame.command_key)).not.toHaveProperty("accepted_at");
   } finally { screen.mockRestore(); paste.mockRestore(); enter.mockRestore(); }
 });
 

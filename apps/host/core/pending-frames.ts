@@ -22,6 +22,8 @@ import { selectionCurrent } from "../panes/selection-current.ts";
 import { claudeGeneration, localClaude } from "../agents/claude/claude-selection.ts";
 import { sessionBinding } from "../../../packages/protocol/live-session.ts";
 import { RECEIPT_RESUME_ID } from "../../../packages/protocol/receipt-resume.ts";
+import { taskKey, TaskReceipts } from "./task-receipts.ts";
+import type { HarnessTask } from "../agents/common/command-driver.ts";
 import { AGENT_NOT_READY, type PendingContextRead, TARGET_CHANGED, type createPendingTextDispatch } from "./pending-dispatch.ts";
 import { isKnownShellForeground, isStandaloneCodexCommand, verifyAgyArrival, verifyCodexArrival, verifyOmoArrival, windowsShellIdle, type SubmittedTarget } from "./target-guard.ts";
 import type { MessageWriter, Asked, BrowserLease, FirstMessageOwner, Frame, PI_SESSION_UNKNOWN, PendingItem, PendingLease, PendingOwner, PiTypedReceipt, SubmitReply, createPendingDelivery } from "./pending.ts";
@@ -92,18 +94,58 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
     return selected && sessionBinding(pane, options.currentLifetime?.()) === target && selectionCurrent(pane);
   }
 
+  // What became of a send is told only to who could send it again: a connection that may type, in the scope its
+  // command keys have (submit, below). Any other is answered that the PC does not know the send.
+  const tasks = new TaskReceipts(clients, (client, paneId) => {
+    try { authorizeSocket(client); } catch { return undefined; }
+    return client.data.deviceId || client.data.bridge || client.data.managedReceipts ? resumeKey(client, paneId, client.data.commandBrowser) : undefined;
+  }, elapsed, PI_RESUME_MS, PI_RESUME_LIMIT, (key) => {
+    // a replay receipt counts from its send's last change: a retry after a turn longer than the window is not sent again
+    const command = commands.get(key);
+    if (!command) return;
+    commands.delete(key);
+    commands.set(key, { ...command, at: elapsed() });
+  });
   const pendingFrames = {
+    tasks,
+    "task-lookup"(client: Client, message: Frame<"task-lookup">): void {
+      if (typeof message.pane_id !== "string" || !message.pane_id || typeof message.request_id !== "string" || !RECEIPT_RESUME_ID.test(message.request_id)) {
+        send(client, { type: "error", code: "invalid_task_lookup", message: "pane_id must be a string and request_id a command key" });
+        return;
+      }
+      prunePi();
+      tasks.lookup(client, message.pane_id, message.request_id);
+    },
     async submit(client: Client, message: Frame<"submit">): Promise<void> {
       let claim: { key: string; hash: string } | undefined;
+      // a held copy sent again is the send its row was accepted under
+      const started = (task: HarnessTask): void => {
+        if (claim) tasks.started(claim.key, task);
+        else if (typeof message.resend_id === "string") tasks.dispatched(message.resend_id, task);
+      };
       let uncertain = false;
       const afterWriteFailure = (): void => { uncertain = true; };
       const result = (ok: boolean, code?: string, text?: string, accepted?: PendingMessage, draft?: string | null, box?: string | null, typedNow = false, sendingAt?: string) => {
         const fault = !ok && code && uncertain ? { code, message: text } : undefined;
         if ((ok || fault) && claim) {
-          if (commands.size >= PI_RESUME_LIMIT) commands.delete(commands.keys().next().value!);
+          if (commands.size >= PI_RESUME_LIMIT) {
+            // the receipt of a send the PC still works on is the last to make room
+            let spare: string | undefined;
+            for (const key of commands.keys()) {
+              spare ??= key;
+              if (!tasks.active(key)) { spare = key; break; }
+            }
+            commands.delete(spare!);
+          }
           const pending = accepted && { id: accepted.id, created_at: accepted.created_at, request_id: accepted.request_id, agent_only: accepted.agent_only,
             state: message.delivery === "hold" ? "held" as const : "queued" as const };
           commands.set(claim.key, { hash: claim.hash, at: elapsed(), pending, fault });
+        }
+        if (claim) {
+          if (accepted) tasks.accepted(claim.key, accepted.id, accepted.state === "held");
+          else if (ok) tasks.typed(claim.key);
+          // a refusal typed nothing; one after a write may have
+          else tasks.report(claim.key, fault ? "outcome_unknown" : "failed");
         }
         send(client, {
           type: "submit-result", id: message.id, pane_id: message.pane_id, ok, ...(accepted ? { pending: accepted } : {}), ...(typedNow ? { typed_now: true as const } : {}), ...(code ? { code, message: text } : {}),
@@ -207,10 +249,10 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
         }
         if (scope) {
           authorizeSocket(client);
-          const key = JSON.stringify([scope, message.pane_id, message.command_key]);
+          const key = taskKey(scope, message.pane_id, message.command_key!);
           const hash = new Bun.CryptoHasher("sha256").update(JSON.stringify([message.text, message.expected_target ?? message.pending_target])).digest("hex");
           const receipt = commands.get(key);
-          if (receipt && elapsed() - receipt.at < PI_RESUME_MS) {
+          if (receipt && (tasks.active(key) || elapsed() - receipt.at < PI_RESUME_MS)) {
             if (receipt.hash !== hash) throw new HerdrError("invalid_submit_id", "This command key belongs to another draft");
             if (receipt.fault) { result(false, receipt.fault.code, receipt.fault.message); return; }
             const copy = receipt.pending;
@@ -226,6 +268,7 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
           if (submitting.size >= PI_RESUME_LIMIT) throw new HerdrError("pending_limit", "Too many drafts are being submitted");
           submitting.add(key);
           claim = { key, hash };
+          tasks.begin(key, message.pane_id, message.command_key!);
         }
         if (waits) {
           const cold = !submittedClaude && !laneBusy(message.pane_id);
@@ -316,7 +359,7 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
               if (initialHold === undefined && message.delivery !== "hold" && !pending.waiting(message.pane_id, queue) && !typedDuringStart()) {
                 const sendingAt = new Date().toISOString();
                 const typed = await dispatchPendingText(client, message.pane_id, text, lease!, context.identity, false, arrivedAt,
-                  (working) => pending.typedAtOnce(message.pane_id, working), false, message.id, agentOnly, queue, { uncertain: afterWriteFailure });
+                  (working) => pending.typedAtOnce(message.pane_id, working), false, message.id, agentOnly, queue, { uncertain: afterWriteFailure, started });
                 if (typed.ok) return { ...typed, sending_at: sendingAt };
                 if (typed.code === "pending_wait") waited = true;
                 else if (!(native && (typed.code === "native_queue_unavailable" || (typed.code === "input_draft" && typed.refusal)))) return typed;
@@ -454,7 +497,7 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
               }
               // Use the queued writer's independently guarded paste, Enter and receipt even for Send now.
               const reply = await dispatchPendingText(client, message.pane_id, framed.text, arrived ?? pendingLease(client, message.pane_id),
-                current.identity, false, arrivedAt, undefined, false, message.id, agentOnly, false, { uncertain: afterWriteFailure });
+                current.identity, false, arrivedAt, undefined, false, message.id, agentOnly, false, { uncertain: afterWriteFailure, started });
               if (!reply.ok) throw new HerdrError(reply.code ?? TARGET_CHANGED.code, reply.message ?? TARGET_CHANGED.message);
               return;
             }
@@ -477,6 +520,7 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
             }), submittedClaude,
             agySelection: current?.identity.agySelection, agyBound: true, expectedTarget: message.expected_target ?? message.pending_target,
           });
+          if (turn?.task) started(turn.task);
           if (turn) behindCodexTurn(message.pane_id, turn.over);
         };
         if (message.resend_id !== undefined) {
@@ -531,10 +575,12 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
             if (sent.ok && (typedNow || held)) {
               if (!completed.some((entry) => entry.id === id && entry.outcome === "sent" && entry.paneId === now)) completed.push({ paneId: now, key: claim.key, id, outcome: "sent", at: elapsed(), hash });
               if (held) pushResumed(client, now, held.key, { removed: [{ id, outcome: "sent", resumed: true }] });
+              tasks.gone(id);
             } else if (!sent.ok && submitNotTyped(sent.code ?? "")) {
               restore();
-            } else if (!sent.ok && !completed.some((entry) => entry.id === id && entry.outcome === "uncertain" && entry.paneId === now)) {
-              completed.push({ paneId: now, key: claim.key, id, outcome: "uncertain", at: elapsed() });
+            } else if (!sent.ok) {
+              if (!completed.some((entry) => entry.id === id && entry.outcome === "uncertain" && entry.paneId === now)) completed.push({ paneId: now, key: claim.key, id, outcome: "uncertain", at: elapsed() });
+              tasks.gone(id);
             }
             prunePi();
             return sent;

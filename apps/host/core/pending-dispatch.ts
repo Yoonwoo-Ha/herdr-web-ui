@@ -9,7 +9,7 @@ import { agySelection } from "../panes/agy-selection.ts";
 import { claudeWriteTarget, localClaude } from "../agents/claude/claude-selection.ts";
 import { agentDriver } from "../agents/agent-driver.ts";
 import { codexDisagrees, confirmCodexMessage } from "../agents/codex/codex-send.ts";
-import { closeMention } from "../agents/common/command-driver.ts";
+import { closeMention, type HarnessTask } from "../agents/common/command-driver.ts";
 import { claudeInputReady, ClaudeDialogRefusal, closeBackslash, freeAgentInput, freeClaudeBox, freeHermesInput, InputDraftError, maskedPrompt, modelSwitchText, ompStartingUntil, pendingFault, refusedFirstWrite, untilOmpReported } from "./composer.ts";
 import { grokEcho, grokQueue, sendGrokQueuedNow } from "./grok-queue.ts";
 import type { Client } from "./connections.ts";
@@ -85,7 +85,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
   async function dispatchPendingText(owner: Client, paneId: string, text: string, lease: PendingLease, identity: PendingIdentity,
     automatic: boolean, arrivedAt: number, committing: (working: boolean, restarting?: boolean, readMark?: number) => void = () => {}, interruptWorkingCodex = false,
     requestId = 0, agentOnly = false, queue: false | "next-turn" | "native" = false,
-    row: { withdrawn?: () => boolean; waiting?: (waits: boolean) => void; uncertain?: () => void } = {}, nativeItem?: PendingItem): Promise<SubmitReply> {
+    row: { withdrawn?: () => boolean; waiting?: (waits: boolean) => void; uncertain?: () => void; started?: (task: HarnessTask) => void } = {}, nativeItem?: PendingItem): Promise<SubmitReply> {
     let currentPane: HerdrPane | undefined;
     const writer = messageWriter("pending", owner, paneId, identity, { agentOnly, pane: () => currentPane });
     const writerRefusal = () => writer.kind === "ovis" ? writer.targetGuard?.refusal?.() : undefined;
@@ -230,6 +230,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
           throw error;
         });
         if (viaData?.turn === "started") {
+          if (viaData.task) row.started?.(viaData.task);
           behindCodexTurn(paneId, viaData.over);
           noteSubmitted(paneId, text, undefined, viaData.at);
           return { ok: true };

@@ -105,7 +105,7 @@ export async function sendCodexTextAsData(pane: HerdrPane, text: string, mayWrit
   if (answer === "unsent") return null;
   if (answer === "changed") throw targetChanged();
   if (answer === "unknown") throw new HerdrError("submit_changed", "The message went to Codex's server, which did not confirm it. Check the terminal before sending again.");
-  return answer.turn === "started" ? { turn: "started", at, over: answer.over } : { turn: "running", over: answer.over };
+  return answer.turn === "started" ? { ...answer, at } : answer;
 }
 
 /** Whether herdr reports a Codex session in `pane` other than `threadId` (by its id, or by its rollout file's name). */

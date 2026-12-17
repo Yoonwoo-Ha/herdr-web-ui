@@ -147,6 +147,7 @@ export function createSocket({ typingLease = () => false, clients, present, stop
     if (terminalHistory()) features.push("terminal-history");
     if (terminalModes()) features.push("terminal-modes");
     if (typingLease()) features.push("typing-lease");
+    if (client.data.deviceId || client.data.bridge || client.data.managedReceipts) features.push("task-receipts");
     if (client.data.machineEvents) {
       features.push("machine-events");
       if (rosterNotify()) features.push("machine-events-notify");

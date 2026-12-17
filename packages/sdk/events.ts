@@ -57,7 +57,7 @@ export function eventScope(parent?: TrackEventStream) {
 }
 
 const SESSION_FRAMES = [
-  "pane-status", "pane-exited", "conversation-changed", "conversation-delta", "prompt-changed", "pending-messages", "error",
+  "pane-status", "pane-exited", "conversation-changed", "conversation-delta", "prompt-changed", "pending-messages", "task-receipt", "error",
 ] as const satisfies readonly ServerMessage["type"][];
 type SessionFrame = Extract<ServerMessage, { type: (typeof SESSION_FRAMES)[number] }> & { pane_id: string };
 const sessionFrames: ReadonlySet<string> = new Set(SESSION_FRAMES);

@@ -181,6 +181,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
     return typingGuards.pendingLease(sight(client, paneId).facts());
   });
   const pending = new PendingInputs<PendingOwner, PendingLease | null>((owner, paneId, messages, removed) => {
+    pendingFrames.tasks.queue(messages, removed);
     if (isClient(owner)) {
       for (const message of messages) if (message.state === "held" || message.state === "uncertain") releaseGrant(message.id);
       for (const entry of removed ?? []) releaseGrant(entry.id);
@@ -312,7 +313,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
   const prunePi = (): void => {
     for (const [key, receipt] of commands) {
       if (elapsed() - receipt.at < PI_RESUME_MS) break;
-      commands.delete(key);
+      if (!pendingFrames.tasks.active(key)) commands.delete(key);
     }
     const cutoff = Date.now() - PI_RESUME_MS;
     while (piCompleted.length && (piCompleted[0]!.at < cutoff || piCompleted.length > PI_RESUME_LIMIT)) piCompleted.shift();
@@ -930,7 +931,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
       const lease = item.lease ?? pendingLease(by, item.paneId);
       reply = await dispatchPendingText(by, item.paneId, item.message.text, lease, item.identity,
         automatic, arrivedAt, (working, restarting, readMark) => pending.committing(item, working, restarting, readMark), interruptWorkingCodex, item.message.request_id, item.message.agent_only === true, false,
-        { withdrawn: () => withdrawn.has(item), waiting: (waits) => pending.sendingWaitsFor(item, waits ? "omp_starting" : undefined) }, item);
+        { withdrawn: () => withdrawn.has(item), waiting: (waits) => pending.sendingWaitsFor(item, waits ? "omp_starting" : undefined), started: (task) => pendingFrames.tasks.dispatched(item.message.id, task) }, item);
     } catch (error) {
       reply = { ok: false, ...pendingFault(error, options.herdrFailure) };
     }
@@ -951,6 +952,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
     // only the user copies or discards it
     const { keepTurnGate, ...result } = reply;
     pending.settle(item, fault, keepTurnGate ? "preserve-turn" : reply.code === "submit_changed" || reply.code === "pasted_not_sent", retry && left === undefined);
+    pendingFrames.tasks.settled(item.message.id);
     // The messages queued behind one held for a screen of Codex's own are held with it, in the same step: tried one
     // by one, a later one would be typed ahead of it if the screen closed between two tries.
     if (automatic && reply.unannounced === true && fault !== undefined) pending.holdPane(item.paneId, fault);

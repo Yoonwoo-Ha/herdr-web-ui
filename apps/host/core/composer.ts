@@ -9,7 +9,7 @@ import { HerdrError, paneProcessInfo, paneRead, paneScrollInfo, type ProcessInfo
 import { claudeGeneration, claudeWriteTarget, localClaude, selectedPane as paneGet } from "../agents/claude/claude-selection.ts";
 import { ovisWriter, type Writer, admitted, inputController } from "../terminal/input-ledger.ts";
 import { mirrorInput } from "../terminal/mirror-input.ts";
-import { closeMention } from "../agents/common/command-driver.ts";
+import { closeMention, type HarnessTask } from "../agents/common/command-driver.ts";
 import { servedSelection, servesCommands } from "../approvals/codex.ts";
 import { capabilities } from "../runtime/capabilities.ts";
 import { agentDriver } from "../agents/agent-driver.ts";
@@ -581,11 +581,12 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
    * `sendAnyway`: the user saw the box a refusal naming no draft showed and chose to send: only into
    * the Claude terminal and session that refusal was for (`confirmation` with no draft), and only while
    * the box still shows what they saw or reads empty. Never typed instead of agent.prompt.
-   * Answers with the end of the turn the message became, where a Codex's own server took it as one (ServedTurn).
+   * Answers with the end of the turn the message became, and that turn (`task`), where a Codex's own server took it as
+   * one (ServedTurn).
    */
   async function submitText(paneId: string, text: string, payload: string, arrivedAt: number,
     fromTerminal = false, authorize: () => void = () => {}, submission: Submission = {},
-  ): Promise<{ readonly over: Promise<boolean> } | void> {
+  ): Promise<{ readonly over: Promise<boolean>; readonly task?: HarnessTask } | void> {
     const { clearDraft, confirmation, sendAnyway = false, agentOnly = false, sendNow = false,
       afterWriteFailure, writer = ovisWriter("composer"), expectedTarget } = submission;
     let activeWriter: Writer = writer;
@@ -985,7 +986,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           if (viaData?.turn === "started") {
             noteSubmitted(paneId, text, recorded(command), viaData.at);
             // the pane's queue waits for this turn's own end, as it does behind a queued message sent as a turn
-            return { over: viaData.over };
+            return viaData;
           }
           if (refused !== undefined) throw refused;
           writeStarted = false;

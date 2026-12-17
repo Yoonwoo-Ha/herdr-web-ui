@@ -27,6 +27,7 @@
  */
 import { watch, type FSWatcher } from "node:fs";
 import type { PaneContext } from "../../../packages/protocol/protocol.ts";
+import type { TaskOutcome } from "../../../packages/protocol/session-turn.ts";
 import { VIEW_CHOICE, parseViewerMessage, publishChoice, validViewerId, viewerSelection, type ViewerChoice } from "./codex-selection.ts";
 import { askOf, tokenContext, type CodexAsk, type ServedStatus, type ServedThreadSettings } from "./codex-status.ts";
 import { modelPage, type CodexModel } from "./codex-models.ts";
@@ -179,8 +180,8 @@ export class Connection {
   /** The turn the pane's own thread runs or ran last. */
   private turnId: string | null = null;
   private toldFailedTurn: string | null = null;
-  /** The turns of the pane's own thread the server said completed, oldest first (at most COMPLETED_KEPT). */
-  private readonly completed: string[] = [];
+  /** The turns of the pane's own thread the server said completed, oldest first (at most COMPLETED_KEPT), each with how it ended. */
+  private readonly completed = new Map<string, TaskOutcome>();
   private resumedActive = false;
   private context: PaneContext | null = null;
   private rerouted: { turnId: string; model: string } | null = null;
@@ -410,15 +411,18 @@ export class Connection {
     if (reply === "unknown") return "unknown";
     const turn = isObject(reply["result"]) ? reply["result"]["turn"] : null;
     if (!isObject(turn) || typeof turn["id"] !== "string") return "unknown";
+    const id = turn["id"];
+    // `over` lets the queue go on, however the turn ended: how it ended is only what its own turn/completed said
+    const started = (over: Promise<boolean>): ServedTurn => ({ turn: "started", over, task: { id, outcome: over.then(() => this.completed.get(id) ?? "outcome_unknown") } });
     // the connection ended, or the pane came to run another thread, while Codex answered: no end is told here any more
-    if (!own()) return { turn: "started", over: Promise.resolve(false) };
+    if (!own()) return started(Promise.resolve(false));
     // its end was told before its answer came, or another turn of the thread has started since the request went (the
     // thread ran none then): a thread's turns come one after another, so this one is over
-    if (this.completed.includes(turn["id"]) || (this.runningTurn !== null && this.runningTurn !== turn["id"])) return { turn: "started", over: Promise.resolve(true) };
+    if (this.completed.has(turn["id"]) || (this.runningTurn !== null && this.runningTurn !== turn["id"])) return started(Promise.resolve(true));
     // the turn runs from now on, though its turn/started may come later: a second send waits for it
     this.runs = true;
     this.runningTurn = turn["id"];
-    return { turn: "started", over: this.turnEnd(turn["id"]) };
+    return started(this.turnEnd(turn["id"]));
   }
 
   /**
@@ -840,8 +844,12 @@ export class Connection {
           // one that names no turn is no named turn's end: which turn ended can no longer be told
           if (id === null) this.tellTurnEnds(false);
           else {
-            this.completed.push(id);
-            this.completed.splice(0, this.completed.length - COMPLETED_KEPT);
+            // a turn's first turn/completed says how it ended: one told again changes nothing
+            if (!this.completed.has(id)) {
+              const status = turn["status"];
+              this.completed.set(id, status === "completed" ? "finished" : status === "interrupted" ? "cancelled" : status === "failed" ? "failed" : "outcome_unknown");
+              if (this.completed.size > COMPLETED_KEPT) this.completed.delete(this.completed.keys().next().value!);
+            }
             this.tellTurnEnds(true, (wanted) => wanted === id);
           }
           publishConversationDelta(this.paneId, { reset: true, final: true });

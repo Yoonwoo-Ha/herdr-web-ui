@@ -4,6 +4,7 @@ import type { WriteStamp } from "./input-ledger.ts";
 import type { LeaseClientFrame, LeaseServerFrame } from "./typing-lease.ts";
 import type { MachineAction, MachineEvent } from "./machines.ts";
 import type { CoreStatusTime, PaneContext, PlanSummary, SessionSnapshot } from "./protocol.ts";
+import type { TaskReceipt } from "./session-turn.ts";
 import type { AgentStatus } from "./runtime-api.ts";
 
 /** WebSocket at /ws
@@ -170,8 +171,9 @@ export type ClientMessage =
    * Older hosts ignore the hint and keep the message in the ordinary Ovis queue.
    * `command_key`: UUID of a draft send, kept across manual retries until edited or acknowledged.
    * The WebSocket upgrade's optional `receipt_resume_id` identifies the browser even before attach.
-   * A recent acceptance for this pane, device and browser answers `replayed`; an uncertain result
-   * repeats its refusal. Neither writes again. A replayed pending item is a copy, not a lease. */
+   * A recent acceptance for this pane, device and browser answers `replayed`, as does one whose message still waits in
+   * the queue or whose turn still runs (task-receipts); an uncertain result repeats its refusal. Neither writes again.
+   * A replayed pending item is a copy, not a lease. */
   | { type: "submit"; id: number; pane_id: string; text: string; payload: string; typed?: boolean; delivery?: "immediate" | "queue" | "hold"; queue_agent?: string; clear_draft?: string; send_anyway?: true; resend_id?: string; resend_generation?: number; agent_only?: true; command_key?: string; expected_target?: string; pending_target?: string }
   /** `withdrawal_only`: Edit's discard may withdraw only queued/held input; uncertain text stays
    * with its owner and returns pending_uncertain, rather than being dismissed. Older servers ignore
@@ -179,6 +181,10 @@ export type ClientMessage =
    * `launch_ended`: the client tells first_message_launch_ended apart; an older one, which would take that
    * unknown code as maybe typed, is answered pending_target_changed for it */
   | { type: "pending-action"; id: number; pane_id: string; pending_id: string; action: "steer" | "discard"; resend_generation?: number; launch_ended?: true; withdrawal_only?: true }
+  /** What became of the send whose `command_key` is `request_id` (feature "task-receipts"): answered with a
+   * task-receipt, and with each later one of that send while this connection lasts. It never sends input. Asked after
+   * a reconnect in place of sending the message again. */
+  | { type: "task-lookup"; pane_id: string; request_id: string }
   /** the terminal's input line typed into the pane without Enter (feature "terminal-insert"), answered
    * with an insert-result of the same id once herdr has the bytes. `text` is one line of the draft,
    * as written: a line break is refused (`unsafe_multiline`), since nothing reports whether the pane's
@@ -275,8 +281,10 @@ export interface ClientConnectionTrace {
  * `typing-lease`: the PC grants a pane's typing lease and holds every other Ovis writer at its write gate while it is
  * held (typing-lease.ts). Through another PC it holds only when each forwarding PC marked its hop in
  * `typing_lease_hops`.
+ * `task-receipts`: a `task-lookup` is answered (session-turn.ts). Listed only to a connection whose sends the PC can
+ * tell from another browser's: a paired device, or one behind a PC that names its browsers.
  */
-export type ServerFeature = typeof ACCOUNT_OPENS_ALL_CAPABILITY | "input-ledger" | "typing-lease" | "submit" | "pending-input" | "pending-hold" | "secret-input" | "input-ready" | "take-over" | "watch" | "conversation-watch" | "ping" | "terminal-insert" | "agent-only" | "session-target" | "pending-target" | "machine-events" | "machine-events-notify" | "terminal-history" | "terminal-modes" | "input-receipt" | "keys-receipt" | "conversation-search" | "conversation-watch-detached" | "prompt-watch" | "secret-prompts-2" | "secret-prompts-3";
+export type ServerFeature = typeof ACCOUNT_OPENS_ALL_CAPABILITY | "input-ledger" | "typing-lease" | "submit" | "pending-input" | "pending-hold" | "secret-input" | "input-ready" | "take-over" | "watch" | "conversation-watch" | "ping" | "terminal-insert" | "agent-only" | "session-target" | "pending-target" | "machine-events" | "machine-events-notify" | "terminal-history" | "terminal-modes" | "input-receipt" | "keys-receipt" | "conversation-search" | "conversation-watch-detached" | "prompt-watch" | "secret-prompts-2" | "secret-prompts-3" | "task-receipts";
 
 /** Where a connection's machine events go on once the PC ends them on its socket (machine-events-ended). */
 export type MachineEventsFallback = "sse" | "poll";
@@ -342,6 +350,8 @@ export type ServerMessage =
    * the message's turn is written after it on that clock. An older server never sends it. */
   | { type: "submit-result"; id: number; pane_id: string; ok: boolean; pending?: PendingMessage; replayed?: true; typed_now?: true; sending_at?: string; code?: string; message?: string | undefined; draft?: string; box?: string }
   | { type: "pending-result"; id: number; pane_id: string; pending_id: string; ok: boolean; code?: string; message?: string }
+  /** the answer to a task-lookup, and each later state of that send (session-turn.ts) */
+  | TaskReceipt
   /** ok once herdr accepted the inserted bytes (`pane.send_text` answered), never that the program
    * took or ran them; a refusal names why and nothing was typed, except `insert_failed`, whose bytes
    * may or may not have arrived. Older bridges never send it. */

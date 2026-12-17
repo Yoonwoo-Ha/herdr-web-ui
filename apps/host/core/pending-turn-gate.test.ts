@@ -17,6 +17,7 @@ import type { StatusCollectorDeps } from "../herdr-host/collector.ts";
 import * as gjc from "../agents/gjc/gjc-status.ts";
 import * as herdr from "../herdr/client.ts";
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
+import type { TaskOutcome } from "../../../packages/protocol/session-turn.ts";
 import { sessionBinding } from "../../../packages/protocol/live-session.ts";
 import { PendingInputs } from "../panes/pending-input.ts";
 import * as processStart from "../platform/process-start.ts";
@@ -255,6 +256,40 @@ it.each(["unchanged", "resumed", "unknown", "paste", "key", "learned before Ente
   const pasted = when === "key" || learned;
   expect(d.typed).toEqual(when === "unchanged" ? ["paste:follow-up", "Enter"] : pasted ? ["paste:follow-up"] : []);
   expect(d.rows()).toEqual(when === "unchanged" ? [] : [pasted ? "follow-up uncertain" : "follow-up held"]);
+});
+
+it("tells the receipt of a queued message the turn the queue started for it, and how that turn ended", async () => {
+  const d = pane();
+  d.page.data.deviceId = "device";
+  d.page.data.commandBrowser = crypto.randomUUID();
+  d.now.session = selectedThread("first");
+  spyOn(codexRuntime, "servedSelection").mockImplementation(() => ({ threadId: "thread", selection: "first" }));
+  spyOn(codexSend, "confirmCodexMessage").mockImplementation(async () => true);
+  spyOn(herdr, "paneGet").mockResolvedValue({ pane_id: "p", terminal_id: "p", agent: "codex", agent_session: d.now.session } as HerdrPane);
+  spyOn(codexRuntime, "servedStatus").mockReturnValue({ threadId: "thread", model: null, context: null });
+  const ended = Promise.withResolvers<TaskOutcome>();
+  spyOn(codexRuntime, "servedTurn").mockImplementation(async (_pane, _thread, _text, _id, mayWrite) => {
+    if (!mayWrite()) return "unsent";
+    d.typed.push("turn/start");
+    return { turn: "started", over: ended.promise.then(() => true), task: { id: "turn-7", outcome: ended.promise } };
+  });
+  const key = crypto.randomUUID();
+  const receipt = () => {
+    d.delivery.pendingFrames["task-lookup"](d.page as never, { type: "task-lookup", pane_id: "p", request_id: key });
+    return d.frames.findLast(frame => frame.type === "task-receipt");
+  };
+  d.event("working");
+  await d.delivery.pendingFrames.submit(d.page as never, { type: "submit", id: 1, pane_id: "p", text: "follow-up", payload: "follow-up", delivery: "queue", command_key: key });
+  expect(receipt()).toMatchObject({ state: "accepted" });
+  d.now.status = "idle";
+  d.event("idle");
+  await d.settled();
+  expect(d.typed).toEqual(["turn/start"]);
+  expect(d.rows()).toEqual([]);
+  expect(receipt()).toMatchObject({ state: "started", turn_id: "turn-7" });
+  ended.resolve("failed");
+  await ended.promise;
+  expect(receipt()).toMatchObject({ state: "failed", turn_id: "turn-7" });
 });
 
 it("cancels Send now if the Codex selection changes during the server's steer lookup", async () => {
