@@ -49,6 +49,10 @@ import { localHcConnection } from "./services/fap/native-hc.ts";
 import { coreConnection, coreRestoreScreen, coreSeenMarker, hcBin, hcMachine, heldCoreEndpoint, runtime, type RuntimeAgents, setRuntime, startCoreConfig, startRuntime, stopServedRuntime } from "./herdr-core/runtime.ts";
 import { platformProcesses, ResumeReports } from "./agents/resume-report.ts";
 import { ResumeLedger } from "./agents/resume-ledger.ts";
+import { classifyCandidate, ResumeCandidates } from "./agents/resume-candidates.ts";
+import { serveCandidates } from "./agents/resume-candidate-service.ts";
+import { teamHomesFile, useTeamHomes } from "./agents/codex/codex-launch-options.ts";
+import { agentLaunch } from "./panes/agent-launch.ts";
 import { serveSelfReports, type SelfReportSource } from "./agents/codex/codex-self-report.ts";
 import { SwitchMarks } from "./agents/codex/codex-switch-marks.ts";
 import { opencodeDatabasePath, opencodeRootSessions, opencodeSessionsTitled, opencodeTabsOn } from "./agents/opencode/opencode.ts";
@@ -169,7 +173,7 @@ export function herdrCoreInstaller(): HcInstaller {
 }
 
 /** local patch 15: the self reports served while herdr-core runs, with the ledger of what this server wrote (resume-report.ts) */
-let ownReports: (SelfReportSource & { ledger: ResumeLedger }) | null = null;
+let ownReports: (SelfReportSource & { ledger: ResumeLedger; candidates?: ResumeCandidates }) | null = null;
 
 /** what herdr-core reads off this PC's agents (herdr-core/runtime.ts RuntimeAgents) */
 export const herdrCoreAgents: RuntimeAgents = {
@@ -182,16 +186,24 @@ export const herdrCoreAgents: RuntimeAgents = {
   resumeReports: (hc, platform) => {
     const processes = platformProcesses(platform);
     // local patch 15: with the source served for this runtime (selfReports below), never writing over a Codex's own report
-    return processes === null ? null : new ResumeReports({ hc, processes, ...(ownReports === null ? {} : { own: ownReports }) });
+    if (processes === null) return null;
+    // local patch 26: the conversations no report brings back, kept for a person to resume (resume-candidates.ts)
+    const kept = ownReports?.candidates ?? null;
+    serveCandidates(kept === null ? null : { store: kept, hc, launch: (paneId, agent, exact) => agentLaunch(paneId, agent, undefined, undefined, { exact }) });
+    return new ResumeReports({ hc, processes, ...(ownReports === null ? {} : { own: ownReports }),
+      ...(kept === null ? {} : { candidates: { classify: classifyCandidate, observe: (listed, found, screens, reported) => kept.observe(listed, found, screens, reported), awaiting: (found) => kept.awaiting(found) } }) });
   },
   // local patch 15: hc's records of what this PC's programs reported, and this server's own ledger and switch marks
   selfReports: {
     start: (stateDir, words) => {
       const ledger = new ResumeLedger(join(stateDir, "resume-reports.json"));
-      ownReports = { read: () => words.read(), ovisWrote: (address, word, start) => ledger.wrote(address, word, start), ledger, marks: new SwitchMarks(join(stateDir, "codex-switches.json")) };
+      ownReports = { read: () => words.read(), ovisWrote: (address, word, start) => ledger.wrote(address, word, start), ledger, marks: new SwitchMarks(join(stateDir, "codex-switches.json")),
+        candidates: new ResumeCandidates(join(stateDir, "resume-candidates.json")) };
+      // local patch 26: the team homes a Codex is resumed in by itself; none listed, a person resumes them (resume-candidates.ts)
+      useTeamHomes(teamHomesFile(join(stateDir, "codex-team-homes.json")));
       serveSelfReports(ownReports);
     },
-    stop: () => { ownReports = null; serveSelfReports(null); },
+    stop: () => { ownReports = null; serveSelfReports(null); serveCandidates(null); },
   },
 };
 

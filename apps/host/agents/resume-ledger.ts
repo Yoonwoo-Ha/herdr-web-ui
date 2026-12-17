@@ -54,6 +54,16 @@ export class ResumeLedger {
       && entry.clear === (word.record === null) && entry.digest === reportDigest(word.record) && (entry.start === null || start === null || entry.start === start));
   }
 
+  /**
+   * local patch 26: whether the last report Ovis wrote into `address` for this process (`start`: its start in ticks) armed a
+   * command, one it has not taken back since; null where the ledger could not be read
+   */
+  armed(address: string, pid: number, start: number | null): boolean | null {
+    if (this.entries === null) return null;
+    const last = this.entries.filter((entry) => entry.address === address && entry.pid === pid).at(-1);
+    return last !== undefined && !last.clear && (last.start === null || start === null || last.start === start);
+  }
+
   /** a report written: the one before it for that terminal and process is replaced, as hc replaces it */
   record(entry: LedgerEntry): void {
     // a ledger not read stays unknown: what it held is not known to be gone

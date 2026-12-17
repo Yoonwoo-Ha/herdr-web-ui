@@ -8,6 +8,7 @@ import type { ConversationSearchResponse } from "../protocol/conversation-search
 import type { PaneModelChange, PaneModelChanged, PaneModelState } from "../protocol/pane-model.ts";
 import type { PaneDocuments } from "../protocol/files.ts";
 import { machinePath } from "../protocol/machines.ts";
+import type { ResumeCandidateView } from "../protocol/resume-candidates.ts";
 import type { AgentKind, AgentRenameRequest, CommandOutcome, FocusPaneRequest, IntegrationsResponse, InteractivePrompt, OmoActivity, ClaudeArtifact, OmpBtwHistory, SideQuestionAnswer, PaneBackgroundAgentDetail, PaneDirection, PaneInfo, PanePlan, PaneReadResult, PaneResized, PaneSwapped, PaneZoomed, PaneFindRequest, PaneFindResponse, PlanStep, PromptAnswer, ResizePaneRequest, SessionSnapshot, SetSplitRatioRequest, SlashCommand, SplitPaneDirection, SwapPaneRequest, MovePaneRequest, PaneMoved, PluginActionRequest, PluginActionResult, PluginActions, PluginActionsResponse, ZoomPaneRequest } from "../protocol/protocol.ts";
 import { SUPPORTED_AGENT_KINDS } from "../protocol/supported-agents.ts";
 import type { PaneScrollInfo } from "../protocol/runtime-api.ts";
@@ -31,6 +32,19 @@ export function createPanesRequests(http: HostHttp) {
 
   async function fetchPluginActions(machineId = "local"): Promise<PluginActions[]> {
     return (await getJson<PluginActionsResponse>(machinePath(machineId, "plugins/actions"))).plugins;
+  }
+
+  /** local patch 26: the conversations kept for a person to resume after a restart, and the resume or discard of one */
+  async function fetchResumeCandidates(machineId = "local"): Promise<ResumeCandidateView[]> {
+    return (await getJson<{ candidates: ResumeCandidateView[] }>(machinePath(machineId, "resume-candidates"))).candidates;
+  }
+
+  async function resumeKeptConversation(id: string, confirm: readonly ("executable" | "config")[], machineId = "local"): Promise<{ resumed: true; pane_id: string }> {
+    return postJson(machinePath(machineId, "resume-candidates/resume"), { id, confirm });
+  }
+
+  async function discardKeptConversation(id: string, machineId = "local"): Promise<{ discarded: true }> {
+    return postJson(machinePath(machineId, "resume-candidates/discard"), { id });
   }
 
   async function runPluginAction(request: PluginActionRequest, machineId = "local"): Promise<PluginActionResult> {
@@ -281,6 +295,7 @@ export function createPanesRequests(http: HostHttp) {
 
   return {
     shareSeen, fetchSession, searchPaneConversation, fetchPluginActions, runPluginAction, fetchPluginActionStatus,
+    fetchResumeCandidates, resumeKeptConversation, discardKeptConversation,
     fetchPaneScroll, scrollPane, findPane, fetchPaneSelection, closePane, focusPane, fetchPaneModel,
     fetchAgentModels, changePaneModel, renamePane, renameAgent, splitPane, zoomPane, swapPane, swapPaneWith,
     movePaneBeside, setSplitRatio, resizePane, clearPane, fetchAgentKinds, fetchAgentCatalog, startAgentInstall,

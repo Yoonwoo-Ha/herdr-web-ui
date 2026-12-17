@@ -1,5 +1,7 @@
-import type { ReactNode, RefObject } from "react";
-import { ArrowLeft, Eye, SendHorizontal, SquareTerminal, Trash2, TriangleAlert } from "lucide-react";
+import { useCallback, useEffect, useState, type ReactNode, type RefObject } from "react";
+import { ArrowLeft, Eye, History, SendHorizontal, SquareTerminal, Trash2, TriangleAlert } from "lucide-react";
+import type { ResumeCandidateView } from "../../../../packages/protocol/resume-candidates.ts";
+import { discardKeptConversation, fetchResumeCandidates, resumeKeptConversation } from "../lib/api.ts";
 import { useMachineId } from "../lib/machineContext.tsx";
 import { draftIsEmpty, type InputDraft } from "../lib/draft.ts";
 import type { TerminalPeek } from "../lib/terminalPeek.ts";
@@ -24,6 +26,80 @@ function TerminalInputStatus({ waiting, resumeHeld, showPcFailure }: { waiting: 
     <span role="status" aria-live="polite">{words}</span>
     {failed?.retryOpen && <Button size="bar" className="terminal-banner-action" onClick={failed.retryOpen}>{t("Check again")}</Button>}
   </div>;
+}
+
+/** local patch 26: how often a terminal looks again for a conversation kept for it (the server sweeps every 10 s) */
+const CANDIDATE_POLL_MS = 10_000;
+
+/**
+ * local patch 26: a conversation that ran in this terminal before a restart and that hc did not bring back by itself
+ * (Codex `--yolo`, or a team home Ovis may not report for), with what it was: title, folder, store (team mode) and
+ * permissions. Nothing starts until the person presses Resume; a changed program or config asks once more.
+ */
+export function ResumeCandidateBanner({ paneId }: { paneId: string }) {
+  const t = useT();
+  const machineId = useMachineId();
+  const [candidate, setCandidate] = useState<ResumeCandidateView | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      const candidates = await fetchResumeCandidates(machineId);
+      setCandidate(candidates.find((entry) => entry.pane_id === paneId && entry.state === "restorable") ?? null);
+    } catch { setCandidate(null); }
+  }, [machineId, paneId]);
+  useEffect(() => {
+    void load();
+    const timer = setInterval(() => void load(), CANDIDATE_POLL_MS);
+    return () => clearInterval(timer);
+  }, [load]);
+  if (candidate === null) return null;
+  const blocked = candidate.stale || candidate.missing.length > 0;
+  const changes = candidate.changed.map((what) => t(what === "executable" ? "program" : "config")).join(", ");
+  const act = async (run: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try { await run(); setCandidate(null); setConfirming(false); }
+    catch (failure) { setError(failure instanceof Error && "detail" in failure ? String((failure as { detail: unknown }).detail) : String(failure)); }
+    finally { setBusy(false); void load(); }
+  };
+  const resume = () => {
+    if (candidate.changed.length > 0 && !confirming) { setConfirming(true); return; }
+    void act(() => resumeKeptConversation(candidate.id, candidate.changed, machineId));
+  };
+  return (
+    <div className="terminal-banner terminal-banner-resume" role="group" aria-label={t("Resume the conversation that ran here?")}>
+      <div className="resume-candidate-head">
+        <History aria-hidden="true" />
+        <strong>{t("Resume the conversation that ran here?")}</strong>
+      </div>
+      <dl className="resume-candidate-facts">
+        <dt>{t("Conversation")}</dt>
+        <dd title={candidate.conversation}>{candidate.agent === "codex" ? "Codex" : "Agy"} · {candidate.title ?? t("Untitled conversation")}</dd>
+        <dt>{t("Folder")}</dt>
+        <dd className="resume-candidate-full"><code>{candidate.cwd}</code></dd>
+        {candidate.agent === "codex" && <>
+          <dt>{t("Mode")}</dt>
+          <dd className="resume-candidate-full">{candidate.team ? t("Team ({home})", { home: candidate.home ?? "" }) : t("Default store")}</dd>
+        </>}
+        <dt>{t("Permissions")}</dt>
+        <dd className={candidate.permission === "default" ? undefined : "resume-candidate-permission"}>{t(candidate.permission === "yolo" ? "YOLO: no approvals and no sandbox" : "Uses the permission policy in its config file")}</dd>
+        <dt>{t("Command")}</dt>
+        <dd className="resume-candidate-full"><code>{candidate.command.join(" ")}</code></dd>
+      </dl>
+      {candidate.stale && <span className="resume-candidate-note">{t("Kept too long ago to resume: discard it.")}</span>}
+      {candidate.missing.length > 0 && <span className="resume-candidate-note">{t("The folder or the conversation is gone.")}</span>}
+      {confirming && <span className="resume-candidate-note">{t("Changed since it ran: {what}. Resume anyway?", { what: changes })}</span>}
+      {error !== null && <span className="resume-candidate-note" role="alert">{error}</span>}
+      <span className="resume-candidate-actions">
+        <button type="button" className="btn btn-primary" disabled={busy || blocked} onClick={resume}>
+          {busy ? t("Resuming conversation…") : confirming ? t("Resume with the change") : t("Resume conversation")}
+        </button>
+        <button type="button" className="btn" disabled={busy} onClick={() => void act(() => discardKeptConversation(candidate.id, machineId))}>{t("Discard conversation")}</button>
+      </span>
+    </div>
+  );
 }
 
 /** What the stack shows with no pane: herdr's reason it could not restore one, or the ask to pick one. */
@@ -101,6 +177,7 @@ export function PaneTerminalBanners({ children, paneId, chatView, presented, sho
       <div className="terminal-banners">
         {children}
         {paneId !== null && !observing && <StoppedPaneBanner paneId={paneId} />}
+        {paneId !== null && !chatView && !observing && !viewOnly && !ended && <ResumeCandidateBanner paneId={paneId} />}
         {paneId !== null && held && !noticesDocked && (
           <div className="terminal-banner terminal-banner-interactive terminal-banner-warning" role="status">
             <span>{t("Another app has this pane open. It connects here as soon as that app lets go.")}</span>

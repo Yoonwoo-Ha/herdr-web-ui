@@ -51,7 +51,15 @@ export function readAgentAliases(read: (kind: string) => Promise<string | null>)
  * `socket`: the herdr every call of this launch goes to, in place of the one the server serves (a reopen bound to the herdr
  * it checked, runtime-move-reopen.ts); a shell-started agent, whose start cannot name a socket, is refused there.
  */
-export async function agentLaunch(paneId: string, agent: AgentPayload, launched?: (pid: number) => void, locator?: ShellAgentLocator, options: { platform?: string; settingsDir?: string; home?: string; codexStatuslineHome?: (() => string) | undefined; resumeLock?: ResumeLock; socket?: string; guard?: () => boolean; cwd?: string | null } = {}): Promise<{ agent_started: true } | { agent_started: false; error: { code: string; message: string } }> {
+export async function agentLaunch(paneId: string, agent: AgentPayload, launched?: (pid: number) => void, locator?: ShellAgentLocator, options: {
+  platform?: string; settingsDir?: string; home?: string; codexStatuslineHome?: (() => string) | undefined; resumeLock?: ResumeLock; socket?: string; guard?: () => boolean; cwd?: string | null;
+  /**
+   * local patch 26: the agent started as it ran before, for a conversation a person resumes (resume-candidates.ts): this
+   * `program` (absolute) with exactly these args, no approval hook or launcher added, and `env` (a store's path, never
+   * a secret) set for it alone through `/usr/bin/env`
+   */
+  exact?: { program: string; env?: Readonly<Record<string, string>> };
+} = {}): Promise<{ agent_started: true } | { agent_started: false; error: { code: string; message: string } }> {
   const kind = agent.kind as string;
   const { launch } = agentDriver(kind);
   let launcher: { program: string; abandon(): void } | undefined;
@@ -64,6 +72,8 @@ export async function agentLaunch(paneId: string, agent: AgentPayload, launched?
     const coreCmd = mod && capabilities().launcher;
     // another machine of the core: its path would be this PC's, and its start is never seen there (no pids)
     if (shell && hcMachine() !== null) return { agent_started: false, error: { code: "other_machine", message: `${kind} starts only on the PC that runs Ovis` } };
+    const exact = options.exact;
+    if (exact !== undefined && (shell || !capabilities().launcher || hcMachine() !== null)) return { agent_started: false, error: { code: "agent_pane_unsupported", message: `${kind} is resumed as it ran only in this PC's herdr-core` } };
     if (shell && !coreCmd && options.socket !== undefined) return { agent_started: false, error: { code: "agent_pane_unsupported", message: `${kind} starts only in the herdr this server serves` } };
     const { socket, guard } = options;
     const checkRuntime = () => { if (guard && !guard()) throw new HerdrError("cancelled", "herdr changed before the agent could start"); };
@@ -80,9 +90,9 @@ export async function agentLaunch(paneId: string, agent: AgentPayload, launched?
     const local = hcMachine() === null;
     const hasLauncher = capabilities().launcher;
     const platform = options.platform ?? process.platform;
-    const needsApproval = approvals !== null && approvals.hub.handles(kind) && local;
-    const needsCodexLauncher = !shell && !launch.shell && Boolean(launch.program) && Boolean(approvals?.codex) && hasLauncher && local && platform !== "win32";
-    const needsAlias = (!shell || coreCmd) && !mod && coreCmdProgram === null && hasLauncher && local;
+    const needsApproval = exact === undefined && approvals !== null && approvals.hub.handles(kind) && local;
+    const needsCodexLauncher = exact === undefined && !shell && !launch.shell && Boolean(launch.program) && Boolean(approvals?.codex) && hasLauncher && local && platform !== "win32";
+    const needsAlias = exact === undefined && (!shell || coreCmd) && !mod && coreCmdProgram === null && hasLauncher && local;
     const given = typeof agent.name === "string" && agent.name.length > 0 ? agent.name : null;
     const needsPreSnapshot = (!shell || coreCmd) && given === null && !hasLauncher;
     let probePromise: ReturnType<Probe> | undefined;
@@ -114,12 +124,16 @@ export async function agentLaunch(paneId: string, agent: AgentPayload, launched?
     }
     else {
       // on Windows a Claude Code's inline JSON --settings goes as a file's path (apps/host/agents/claude/claude-settings-file.ts)
-      const startArgs = !launch.shell && launch.args && args ? launch.args(kind, args, { platform: options.platform, dir: options.settingsDir }) : args;
+      const ownArgs = !launch.shell && launch.args && args && exact === undefined ? launch.args(kind, args, { platform: options.platform, dir: options.settingsDir }) : args;
+      // local patch 26: the program that ran, given its store's path on the same line: `/usr/bin/env CODEX_HOME=… <codex> …`
+      const envPairs = exact?.env === undefined ? [] : Object.entries(exact.env).map(([name, value]) => `${name}=${value}`);
+      const startArgs = exact === undefined ? ownArgs : envPairs.length > 0 ? [...envPairs, exact.program, ...(ownArgs ?? [])] : ownArgs;
       // an agent only an alias names (#3727) starts by that file where the start line quotes the name, which no shell
       // expands as an alias; herdr types the name as it is. Without the Codex launcher, which starts `codex` by name.
-      const aliased = launcher === undefined && coreCmdProgram === null && hasLauncher && local
-        ? (needsAlias ? preAliased : await aliasOf(kind))
-        : null;
+      const aliased = exact !== undefined ? (envPairs.length > 0 ? "/usr/bin/env" : exact.program)
+        : launcher === undefined && coreCmdProgram === null && hasLauncher && local
+          ? (needsAlias ? preAliased : await aliasOf(kind))
+          : null;
       if (needsCodexLauncher && aliased === null && !launch.shell && launch.program && approvals?.codex) {
         const version = (probe ?? await readProbe())?.version ?? null;
         checkRuntime();

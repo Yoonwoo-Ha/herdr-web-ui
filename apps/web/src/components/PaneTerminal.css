@@ -510,6 +510,80 @@
   color: var(--notice);
 }
 
+/* local patch 26: a conversation kept for a person to resume after a restart */
+.terminal-banner-resume {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+  max-width: min(44rem, 100%);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md, 10px);
+  border-color: var(--status-working);
+  color: var(--text);
+  pointer-events: auto;
+}
+
+.resume-candidate-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--fs-sm);
+}
+
+.resume-candidate-head svg {
+  width: 16px;
+  height: 16px;
+  color: var(--status-working);
+}
+
+.resume-candidate-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px var(--space-2);
+  margin: 0;
+}
+
+.resume-candidate-facts dt {
+  color: var(--text-dim);
+}
+
+.resume-candidate-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resume-candidate-facts code {
+  font-size: var(--fs-xs);
+}
+
+/* a folder and a command are shown whole, wrapped, never cut: the person checks what a resume runs */
+.resume-candidate-facts dd.resume-candidate-full {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.resume-candidate-permission {
+  color: var(--status-working);
+  font-weight: 600;
+}
+
+.resume-candidate-note {
+  color: var(--status-working);
+}
+
+.resume-candidate-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+
 .terminal-banner-action {
   pointer-events: auto;
 }

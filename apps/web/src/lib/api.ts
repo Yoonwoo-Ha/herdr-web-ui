@@ -46,6 +46,7 @@ export const {
 
 export const {
   fetchSession, searchPaneConversation, fetchPluginActions, runPluginAction, fetchPluginActionStatus,
+  fetchResumeCandidates, resumeKeptConversation, discardKeptConversation,
   fetchPaneScroll, scrollPane, findPane, fetchPaneSelection, closePane, focusPane, fetchPaneModel,
   fetchAgentModels, changePaneModel, renamePane, renameAgent, zoomPane, swapPane, setSplitRatio, resizePane,
   clearPane, fetchAgentKinds, fetchAgentCatalog, startAgentInstall, fetchIntegrations, fetchAgentSkills, changeAgentSkills, fetchAgentCommands,

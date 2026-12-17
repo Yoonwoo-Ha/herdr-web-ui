@@ -608,6 +608,12 @@ export async function route(url: URL, method: string, init: RequestInit | undefi
     const answer: SessionHistoryResponse = { workspace_id: workspaceId, agent: agent as SessionHistoryAgent, cwd, sessions };
     return json(answer, 200, { "cache-control": "no-store" });
   }
+  // local patch 26: the demo keeps no conversation for a person to resume after a restart
+  if (path === "/api/resume-candidates") return json({ candidates: [] }, 200, { "cache-control": "no-store" });
+  if (path === "/api/resume-candidates/resume" || path === "/api/resume-candidates/discard") {
+    if (method !== "POST") return error("method_not_allowed", "use POST", 400);
+    return error("candidate_not_found", "This conversation is no longer kept.", 404);
+  }
   if (path === "/api/sessions/resume") {
     if (method !== "POST") return error("method_not_allowed", "use POST", 400);
     const body = await bodyOf(init, input);

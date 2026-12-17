@@ -1,3 +1,4 @@
+import { handleResumeCandidateRequest } from "./resume-candidate-routes.ts";
 import { createAgentModelsHandler } from "../panes/agent-models.ts";
 import type { AgentDetector } from "../panes/agent-catalog-detect.ts";
 import { AGENT_CATALOG, catalogPlatform } from "../../../packages/protocol/agent-catalog.ts";
@@ -116,6 +117,10 @@ export async function askedRoutes(route: RouteRequest): Promise<RouteAnswer> {
     locate: catalogLocate(agentDetector),
   });
   if (sideQuestionResponse) return sideQuestionResponse;
+
+  // local patch 26: the conversations kept for a person to resume after a restart (resume-candidate-routes.ts)
+  const candidateResponse = await handleResumeCandidateRequest(request, pathname, { readOnly, holdOpen: (seconds) => ctx.timeout(request, seconds) });
+  if (candidateResponse) return candidateResponse;
 
   if (pathname === SESSION_HISTORY_PATH) {
     setRequestRoute(SESSION_HISTORY_PATH);
