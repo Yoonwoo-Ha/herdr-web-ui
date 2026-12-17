@@ -8,7 +8,10 @@
 //
 // Prints one JSON report; exits 1 when a check fails.
 import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
 import { networkInterfaces } from "node:os";
+import { join } from "node:path";
+import { AGENT_BROWSER_DIR } from "../apps/host/services/browser/headless-page.ts";
 import { createOvisClient } from "../packages/sdk/index.ts";
 import { withBrowser } from "./browser-page.ts";
 import { chromePath } from "./chrome-path.ts";
@@ -284,8 +287,8 @@ const report = await withBrowser(undefined, (browser) => withScene({ browser, tr
   await loop;
   await sampler.finish();
 
-  console.error("[b2] check: the control ends with the agent's pane, and no browser is left");
-  await check("the control ends with the agent's pane, and no browser is left", async () => {
+  console.error("[b2] check: the control ends with the agent's pane, and no browser is left, nor its lock on the agent profile");
+  await check("the control ends with the agent's pane, and no browser is left, nor its lock on the agent profile", async () => {
     const seen = await sdk.browser.controlState(panel.id);
     await sdk.terminals.get(paneA).close();
     let state = seen;
@@ -302,9 +305,13 @@ const report = await withBrowser(undefined, (browser) => withScene({ browser, tr
       if (found.exitCode !== 0 && found.exitCode !== 1) throw new Error(`pgrep failed (${found.exitCode})`);
       return found.stdout.toString().trim();
     };
+    // a browser that closed took its lock and socket off the profile itself; the host takes them off one it had to kill,
+    // a moment after that browser is gone. One a signal ended leaves them for the next start to judge
+    const locks = (): string[] => readdirSync(join(stack.stateDir, AGENT_BROWSER_DIR)).filter((name) => name.startsWith("Singleton"));
     // the browser is asked to close and has up to 5 s to write its profile out (headless-page.ts)
-    for (let tries = 0; tries < 100 && children() !== ""; tries++) await Bun.sleep(100);
+    for (let tries = 0; tries < 100 && (children() !== "" || locks().length > 0); tries++) await Bun.sleep(100);
     assert.equal(children(), "", "browser processes still under the host");
+    assert.deepEqual(locks(), [], "the closed browser's lock is still on the agent profile");
   });
 
   return {

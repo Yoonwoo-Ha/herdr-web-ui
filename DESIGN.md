@@ -395,6 +395,7 @@ Component behaviour lives in `apps/web/src/components/` and its tests.
 These checks hold rules that read as design:
 - The selected sidebar row is its `--bg-hover` fill alone, with no stroke: `scripts/sidebar-selection-contrast-demo-regression.ts`.
 - The model's name in the composer is never cut: `scripts/composer-fit-demo-regression.ts`.
+- The row over a page an agent drives breaks between its parts in a narrow panel and squeezes none: its sentence is never cut, and its button stays whole inside the panel: `scripts/browser-control-status-layout-regression.ts`.
 - The connection map in Settings → PCs & devices is always drawn, and it and the account row above it take their place before the read: `apps/web/src/components/SettingsDevicesPage.map.test.tsx`.
 - A PC's state reads the same on every surface: `apps/web/src/components/pcVocabulary.parity.test.tsx`.
 

@@ -14,6 +14,8 @@ export interface LiveStack {
   readonly hostPid: number;
   /** the folder new panes start in */
   readonly home: string;
+  /** the host's state folder */
+  readonly stateDir: string;
   /** whether the host has said it runs its terminals on the Rust PTY host; without one it mirrors herdr's, a slower path */
   ptyHost(): boolean;
   post<T>(path: string, body: unknown): Promise<T>;
@@ -68,7 +70,8 @@ export async function withLiveStack<T>(label: string, run: (stack: LiveStack) =>
   const home = folder.env["HOME"]!;
   writeFileSync(join(home, ".bashrc"), `PS1='${PROMPT}'\nPROMPT_COMMAND=''\n`);
   writeFileSync(join(home, ".bash_profile"), "source ~/.bashrc\n");
-  mkdirSync(join(scratch, "ovis-state"), { mode: 0o700 });
+  const stateDir = join(scratch, "ovis-state");
+  mkdirSync(stateDir, { mode: 0o700 });
   const core = new IsolatedCore(bin, folder);
   let host: Bun.Subprocess<"ignore", "pipe", "inherit"> | null = null;
   let left: string | null = null;
@@ -78,7 +81,7 @@ export async function withLiveStack<T>(label: string, run: (stack: LiveStack) =>
     host = Bun.spawn([process.execPath, join(tree, "apps", "host", "index.ts")], {
       cwd: tree, stdin: "ignore", stdout: "pipe", stderr: "inherit",
       env: {
-        ...core.env, TMPDIR: scratch, OVIS_STATE_DIR: join(scratch, "ovis-state"), OVIS_HC_BIN: bin, OVIS_RUNTIME: "herdr-core",
+        ...core.env, TMPDIR: scratch, OVIS_STATE_DIR: stateDir, OVIS_HC_BIN: bin, OVIS_RUNTIME: "herdr-core",
         OVIS_ASSETS: assetsFor(dist), OVIS_ACCOUNT_SERVICE_URL: "off", OVIS_TELEMETRY: "0", HOST: "127.0.0.1", PORT: "0",
         // the Chrome an agent's browser control starts, where the run names one (and runs it without a sandbox in a container)
         ...(process.env["OVIS_CHROME_PATH"] ? { OVIS_CHROME_PATH: process.env["OVIS_CHROME_PATH"] } : {}),
@@ -89,7 +92,7 @@ export async function withLiveStack<T>(label: string, run: (stack: LiveStack) =>
     const origin = await output.origin;
     const headers = { origin, "content-type": "application/json", "x-herdr-machine": "1" };
     const stack: LiveStack = {
-      origin, hostPid: host.pid, home,
+      origin, hostPid: host.pid, home, stateDir,
       ptyHost: () => output.said().includes("PTY host: Rust ("),
       async post<R>(path: string, body: unknown): Promise<R> {
         const response = await fetch(`${origin}${path}`, { method: "POST", headers, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) });

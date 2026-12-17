@@ -11,6 +11,7 @@ import { useRef, type KeyboardEvent, type PointerEvent, type WheelEvent } from "
 
 import { CONTROL_VIEWPORT, MAX_TYPED_TEXT, NAMED_KEYS, type ControlAction, type ControlState, type PersonInput } from "../../../../packages/protocol/browser-control.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
+import { cn } from "./ui/cn.ts";
 
 export interface BrowserControlViewProps {
   state: ControlState;
@@ -74,14 +75,19 @@ export function BrowserControlView({ state, onInput, onHandBack }: BrowserContro
     sendTyped();
     onInput({ kind: "press", key: event.key });
   };
+  const done = control.last_action === null ? null : said(t, control.last_action);
   return (
     <div className="browser-control flex w-full min-h-0 flex-col self-stretch" data-holder={control.holder}>
-      <div className="browser-control-status flex flex-none items-center gap-[var(--space-2)] border-b border-border px-[var(--space-3)] py-[var(--space-2)] text-sm" role="status">
-        <span className={person ? "text-text-strong font-medium" : "text-accent font-medium"}>
+      {/* A panel is as narrow as a split or a phone leaves it. The row breaks between its parts, and squeezes none of
+          them beside another: what was last done goes under the sentence once less than a short phrase's width is left
+          beside it, the button goes under them rather than out of the panel, and the sentence itself breaks only once
+          it has a line to itself. */}
+      <div className="browser-control-status flex flex-none flex-wrap items-center gap-x-[var(--space-2)] gap-y-[var(--space-1)] border-b border-border px-[var(--space-3)] py-[var(--space-2)] text-sm" role="status">
+        <span className={cn("browser-control-holder min-w-0 font-medium", person ? "text-text-strong" : "text-accent")}>
           {person ? t("You have this page. The agent waits.") : t("An agent is using this page")}
         </span>
-        {control.last_action !== null && <span className="browser-control-action min-w-0 flex-auto truncate text-text-dim">{said(t, control.last_action)}</span>}
-        {person && <button type="button" className="btn flex-none" onClick={onHandBack}>{t("Let the agent continue")}</button>}
+        {done !== null && <span className="browser-control-action min-w-0 flex-[1_1_8rem] truncate text-text-dim" title={done}>{done}</span>}
+        {person && <button type="button" className="btn browser-control-back ms-auto min-w-0 max-w-full" onClick={onHandBack}><span className="min-w-0 truncate">{t("Let the agent continue")}</span></button>}
       </div>
       <div className="browser-control-page relative w-full flex-none cursor-default overflow-hidden bg-[var(--pdf-page)] focus-within:[outline:var(--ring)]" data-remote-keys=""
         style={{ aspectRatio: `${CONTROL_VIEWPORT.width} / ${CONTROL_VIEWPORT.height}` }}
