@@ -14,7 +14,7 @@ import { capabilities } from "../runtime/capabilities.ts";
 import type { PendingInputs, FirstMessageAsk, PendingIdentity } from "../panes/pending-input.ts";
 import { canQueueText, isQueueAgent } from "../../../packages/protocol/submit.ts";
 import { submitNotTyped } from "../../../packages/protocol/submit-outcome.ts";
-import { submittedPi } from "./pi-target.ts";
+import { piBinding, submittedPi } from "./pi-target.ts";
 import type { PendingRequestBook } from "../panes/pending-requests.ts";
 import { codexConsumedReplay } from "../agents/codex/codex-consumed.ts";
 import { opencodeSessionOnScreen } from "../agents/opencode/opencode.ts";
@@ -491,10 +491,14 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
             if (waitsForOmp()) return queueForOmp();
             if (cold) throw new HerdrError(cold.code, cold.message);
             if (current.identity.agent === "pi" || (current.identity.agent === "opencode" && message.resend_id !== undefined)) {
-              current.identity.pendingTarget = message.pending_target;
-              if (message.expected_target !== undefined || message.clear_draft !== undefined || message.send_anyway) {
+              current.identity.pendingTarget = message.expected_target ?? message.pending_target;
+              // A target names the branch its list confirmed: the branch pinned as this frame came must be that one, and
+              // the writer asks again before the paste and before Enter (target-guard.ts).
+              if ((message.expected_target !== undefined && piBinding(current.pane, current.identity.piSession, options.currentLifetime?.()) !== message.expected_target)
+                || message.clear_draft !== undefined || message.send_anyway) {
                 throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
               }
+              if (message.expected_target !== undefined) current.identity.requireProgram = true;
               // Use the queued writer's independently guarded paste, Enter and receipt even for Send now.
               const reply = await dispatchPendingText(client, message.pane_id, framed.text, arrived ?? pendingLease(client, message.pane_id),
                 current.identity, false, arrivedAt, undefined, false, message.id, agentOnly, false, { uncertain: afterWriteFailure, started });

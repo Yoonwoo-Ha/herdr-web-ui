@@ -62,8 +62,9 @@ pane before trying again.
 ## Keep a selection across a delay
 
 If a person chooses a pane before a send, pass the selected row's `target`. The SDK checks
-the machine and pane. The host checks the runtime, terminal and reported conversation again
-after waiting for input. A target is a check against a stale selection. It grants no access.
+the machine and pane. The host checks the runtime, terminal and verified conversation again
+after waiting for input. For an agent it cannot verify itself, that is the conversation the
+runtime reported. A target is a check against a stale selection. It grants no access.
 
 ```ts
 const row = (await pc.sessions.list()).find(item => item.paneId === "w1:p1")
@@ -76,6 +77,20 @@ A missing runtime identity or an unconfirmed session gives `target: null`. This 
 terminals where the runtime only knows the last conversation it saw. A targeted send requires
 the `session-target` feature and a driver that can address the selected conversation directly.
 Examples include a Codex turn on a verified thread and commands bound to a specific session.
+
+For Claude Code and Pi, the host decides the target itself. For Claude Code, it checks the
+foreground process against its current session record. For Pi, the running extension must
+confirm the selected branch of a saved session file. A hook report or a file path alone is
+not enough, so an older host gives these two agents no target. Neither does a pane on a
+herdr-core machine bridge, a machine this PC's core reaches (`hc machine add`): its
+processes run there, where this host cannot look. The row's `session` still
+shows only what the runtime reported, and it can be empty beside a target. Treat the binding
+as opaque. The host checks the selection again before the paste and before Enter. A switch
+the host sees invalidates the old target, even after a return to the same conversation in
+the same terminal and process. The terminal applies the bytes to the pane, so a switch in
+the moment between that last check and the write is not seen. Read the conversation to
+confirm where a message landed. If Enter was withheld, inspect Terminal for an unsent draft
+before doing anything else.
 
 If the host or driver cannot enforce the target, the SDK returns `session_target_unsupported`
 without typing into the pane. Do not automatically retry without the target. If the target

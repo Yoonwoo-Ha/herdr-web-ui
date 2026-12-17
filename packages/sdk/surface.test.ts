@@ -239,7 +239,7 @@ describe("OVIS_SDK_SURFACE and invokeSurface", () => {
     const transport: OvisTransport = {
       async fetch(path) {
         seenHttpPaths.push(path);
-        if (path === "/api/session/passive") {
+        if (path === "/api/session/passive" || path === "/api/session/passive?targets=1") {
           return new Response(
             JSON.stringify({ snapshot: { protocol: 22, version: "1", workspaces: [], tabs: [], panes: [], agents: [], layouts: [] } }),
             { status: 200, headers: { "content-type": "application/json" } },
@@ -294,7 +294,7 @@ describe("OVIS_SDK_SURFACE and invokeSurface", () => {
     expect(await invokeSurface(client, "sessions.list", {}, { readOnly: true })).toEqual([]);
     expect(await invokeSurface(client, "terminals.list", {}, { readOnly: true })).toEqual([]);
     expect(await invokeSurface(client, "workspaces.list", {}, { readOnly: true })).toEqual([]);
-    expect(seenHttpPaths).toEqual(["/api/session/passive", "/api/session/passive", "/api/session/passive"]);
+    expect(seenHttpPaths).toEqual(["/api/session/passive?targets=1", "/api/session/passive", "/api/session/passive"]);
     expect(seenSocketPaths).toEqual([]);
 
     // Opening an operate link first, then invoking a readOnly agent tool must open a SEPARATE mode=read socket.

@@ -73,6 +73,19 @@ describe("native Ovis sessions", () => {
     for (const _ of invalid) expect((await sessions.list())[0]!.target).toBeNull();
   });
 
+  it("takes a Claude Code or Pi target from the host's own confirmation, never from a reported session", async () => {
+    const pane = (agent: string) => ({ pane_id: agent, workspace_id: "w", tab_id: "t", terminal_id: `term-${agent}`, agent_status: "idle", agent,
+      agent_session: { agent, kind: "id", value: "reported", source: `herdr:${agent}` } });
+    const roster = { ...snapshot, agents: [{ pane_id: "claude", agent: "claude" }, { pane_id: "pi", agent: "pi" }], panes: [pane("claude"), pane("pi")] };
+    // An older host answers the roster alone. A newer one names what it confirmed beside it.
+    const { transport } = httpHost(Response.json({ snapshot: roster }), Response.json({ snapshot: roster, targets: { claude: "confirmed", pi: 7 } }));
+    await using client = createOvisClient({ transport });
+    expect((await client.sessions.list()).map(row => row.target)).toEqual([null, null]);
+    const rows = await client.sessions.list();
+    expect(rows.map(row => row.target)).toEqual([{ machineId: "local", paneId: "claude", binding: "confirmed" }, null]);
+    expect(rows.map(row => row.session?.value)).toEqual(["reported", "reported"]);
+  });
+
   it("joins agents to panes like the sidebar and keeps the chat and terminal on the same machine", async () => {
     const { transport, calls } = nativeHost();
     await using client = createOvisClient({ transport });
@@ -88,7 +101,7 @@ describe("native Ovis sessions", () => {
     expect((await live.terminal.read()).text).toBe("terminal");
     expect((await live.commands())[0]).toMatchObject({ name: "review", trigger: "$" });
     expect(calls).toEqual([
-      "GET /api/machines/worker/session/passive",
+      "GET /api/machines/worker/session/passive?targets=1",
       "GET /api/machines/worker/pane/conversation?pane_id=p&before=a%2Fb&prompts=2",
       "GET /api/machines/worker/pane/read?pane_id=p",
       "GET /api/machines/worker/pane/commands?pane_id=p",

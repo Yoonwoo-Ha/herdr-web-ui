@@ -3,15 +3,16 @@ import { answerPrompt, promptState } from "./resource-requests.ts";
 import { sidebarAgents } from "../protocol/agent-roster.ts";
 import type { ConversationResponse } from "../protocol/conversation.ts";
 import { sessionBinding, type SessionTarget } from "../protocol/live-session.ts";
+import { machinePath } from "../protocol/machines.ts";
 import type { PaneModelChange, PaneModelChanged, PaneModelState } from "../protocol/pane-model.ts";
-import type { HerdrPane } from "../protocol/protocol.ts";
+import type { HerdrPane, SessionSnapshot } from "../protocol/protocol.ts";
 import type { SlashCommand } from "../protocol/slash-commands.ts";
 import { openSessionEvents, type OvisEventsOptions, type SessionEventStream, type TrackEventStream } from "./events.ts";
 import { assertKnownKeys, OvisError } from "./errors.ts";
 import { createSessionHistoryApi, type SessionHistoryApi } from "./session-history.ts";
 import { submitAgentMessageNow, type SessionSendOptions, type TerminalHandle, type TerminalsApi, type TerminalSendResult } from "./terminals.ts";
 import { conversationUrl, PAGE_KEYS, paneCommands, paneModel, readConversation, updatePaneModel, type ConversationPage } from "./session-requests.ts";
-import { readSnapshot, requestJson, sendSessionChange, type OvisTransport } from "./transport.ts";
+import { assertValidMachineId, requestJson, sendSessionChange, type OvisTransport } from "./transport.ts";
 
 export interface LiveSession {
   readonly target: SessionTarget | null;
@@ -125,10 +126,18 @@ export function createSessionsApi(transport: OvisTransport, terminals: Terminals
     get,
     async list(options = {}) {
       assertKnownKeys({ ...options }, ["signal"], "sessions.list");
-      const snapshot = await readSnapshot(transport, machineId, { signal: options.signal });
+      // The passive roster, and beside it the send targets the host confirmed itself. An older host names none.
+      const { snapshot, targets } = await requestJson<{ snapshot: SessionSnapshot; targets?: unknown }>(transport,
+        machinePath(assertValidMachineId(machineId), "session/passive?targets=1"), { method: "GET", ...(options.signal && { signal: options.signal }) });
       observe(snapshot.panes);
+      const confirmed = (paneId: string): string | null => {
+        const binding = typeof targets === "object" && targets !== null ? (targets as Record<string, unknown>)[paneId] : undefined;
+        return typeof binding === "string" && binding ? binding : null;
+      };
       return sidebarAgents(snapshot).map(({ pane, canonicalAgent, agentLabel }) => {
-        const binding = sessionBinding(pane, snapshot.herdr_lifetime);
+        // What a hook or a transcript path reports of Claude Code or Pi is the last conversation seen, never a target:
+        // only the host's own check of the process in front is.
+        const binding = canonicalAgent === "claude" || canonicalAgent === "pi" ? confirmed(pane.pane_id) : sessionBinding(pane, snapshot.herdr_lifetime);
         return {
           target: binding === null ? null : { machineId, paneId: pane.pane_id, binding },
           paneId: pane.pane_id, terminalId: pane.terminal_id, workspaceId: pane.workspace_id, tabId: pane.tab_id,

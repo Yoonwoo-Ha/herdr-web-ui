@@ -917,6 +917,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
 
   const messageWriter: MessageWriter = (source, owner, paneId, identity, targetOptions) =>
     createTargetWriter(source, owner.data.connectionId, paneId, identity, {
+      currentLifetime: options.currentLifetime,
       omoRequiresLivePin,
       omoSessionOf: (id) => omo.sessionOf(id),
       verifyLiveOmoOwner,

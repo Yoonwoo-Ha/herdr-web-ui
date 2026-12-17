@@ -1,4 +1,5 @@
 import { badRequest, jsonResponse, setRequestRoute } from "../platform/http.ts";
+import { confirmedTargets } from "../core/index.ts";
 import { errorResponse, wordedHeaders } from "../herdr/worded-errors.ts";
 import { readHerdrUi } from "../herdr-host/herdr-ui.ts";
 import { TAILSCALE_CONTROLS } from "./dispatch-routes.ts";
@@ -57,7 +58,9 @@ export function localRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAns
       const passive = pathname === SESSION_PASSIVE_PATH || route.url.searchParams.get("passive") === "1" || route.readOnly;
       // another Ovis server reading this PC (its bridge token) applies its own rows; a browser gets this server's
       const snapshot = await (passive ? passiveSnapshot() : clientSnapshot());
-      return jsonResponse({ snapshot: bridgeAuthorized ? snapshot : browserSnapshot(snapshot) }, 200, wordedHeaders());
+      // An SDK's list asks for the send targets beside the roster (`targets=1`): the roster's own rows stay as read.
+      const targets = pathname === SESSION_PASSIVE_PATH && route.url.searchParams.get("targets") === "1" ? { targets: await confirmedTargets(snapshot) } : {};
+      return jsonResponse({ snapshot: bridgeAuthorized ? snapshot : browserSnapshot(snapshot), ...targets }, 200, wordedHeaders());
     } catch (error) {
       return options.profile === "machine" ? machineReadError(error, options.machineEngine ?? "herdr", engineRefusal) : errorResponse(error);
     }
