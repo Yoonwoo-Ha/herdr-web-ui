@@ -119,6 +119,8 @@ export type ServerOptions = {
   pluginActionWaitMs?: number;
   submitDeadlineMs?: number;
   submitDelayMs?: number;
+  /** how a chat send waits out `submitDelayMs` between its paste and its own Enter (core/composer.ts); Bun.sleep unless a test holds it */
+  submitWait?: (ms: number) => Promise<void>;
   pendingStartTimeoutMs?: number;
   piReceiptLimit?: number;
   alertTiming?: Partial<AlertTiming>;

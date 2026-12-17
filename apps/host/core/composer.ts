@@ -538,7 +538,7 @@ interface Submission {
 
 export function createSubmitText({ currentLifetime, options, lastTyped, attachments, terminalAttach, SUBMIT_DEADLINE_MS, TYPED_SETTLE_MS, DRAFT_CLEAR_WAIT_MS, DRAFT_CLEAR_POLL_MS, SUBMIT_DELAY_MS }: {
   currentLifetime?: () => string | undefined;
-  options: { submitDeadlineMs?: number; submitDelayMs?: number; ompReportPollMs?: number; ompStartupMs?: number; openCodeStateDir?: string };
+  options: { submitDeadlineMs?: number; submitDelayMs?: number; submitWait?: ((ms: number) => Promise<void>) | undefined; ompReportPollMs?: number; ompStartupMs?: number; openCodeStateDir?: string };
   lastTyped: Map<string, number>;
   attachments: ReadonlyMap<string, { cols: number }>;
   terminalAttach: () => Promise<boolean>;
@@ -550,8 +550,9 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
 }) {
   async function settlePaste<T>(delivery: Promise<T>): Promise<T> {
     const result = await delivery;
+    const gap = options.submitDelayMs ?? SUBMIT_DELAY_MS;
     // fixed wait: a TUI busy with the paste takes an Enter in the same chunk for a newline (SUBMIT_DELAY_MS)
-    await Bun.sleep(options.submitDelayMs ?? SUBMIT_DELAY_MS);
+    await (options.submitWait ? options.submitWait(gap) : Bun.sleep(gap));
     return result;
   }
 
