@@ -10,6 +10,7 @@ import {
 } from "../../../../packages/protocol/pi-ask-bridge.ts";
 import type { SlashCommand } from "../../../../packages/protocol/protocol.ts";
 import { labelledAgent } from "../../../../packages/protocol/supported-agents.ts";
+import { agentSessionKey } from "../../../../packages/protocol/live-session.ts";
 import { registerCatalogSource } from "../common/catalog-sources.ts";
 import { agentGet, paneProcessInfo } from "../../herdr/client.ts";
 import { recentProcessTable, runsAgent } from "../common/agent-processes.ts";
@@ -55,10 +56,19 @@ export type PiTranscriptOptions = {
   environOf?: (pid: number) => readonly string[] | null;
   argvOf?: (pid: number) => readonly string[] | null;
   processesAfter?: () => Promise<readonly PiProcess[] | null>;
+  /** herdr's agent record read again before a write check's last extension read (agentGet by default). */
+  agentAfter?: () => Promise<Awaited<ReturnType<typeof agentGet>> | null>;
   /** Pending send: recheck a live extension after the foreground check. */
   confirmExtensionSession?: boolean;
   /** A writer must not switch agents while a foreground Pi bridge is still proving its branch. */
   onForegroundPi?: (() => void) | undefined;
+  /**
+   * The herdr agent records this lookup went by, each told as it arrives: its first read, and for a write check its last
+   * round's read, also when the lookup then confirms nothing (a caller keeping herdr's report as evidence needs both).
+   */
+  onAgent?: ((agent: Awaited<ReturnType<typeof agentGet>>) => void) | undefined;
+  /** A write check's last round is about to ask for herdr's record again: when it asked, for a caller that orders reads. */
+  onRound?: (() => void) | undefined;
   /** A file-only legacy bridge cannot identify the branch for Chat. */
   requireBranch?: boolean;
   /** The pane's pi processes this lookup went by, for a caller that names one of them alongside its answer. */
@@ -669,8 +679,12 @@ export async function piTranscriptPath(
   paneId: string,
   sessionDir = defaultPiSessionDir(),
   options: PiTranscriptOptions = {},
-): Promise<{ path: string; agentDir: string | null; identity: string; selection?: PiBranchSelection } | { unwritten: { id: string; path: string } } | null> {
+): Promise<{ path: string; agentDir: string | null; identity: string; selection?: PiBranchSelection;
+  /** a write check's: the file as the extension named it, as Pi wrote it (herdr's own report names exactly this) */
+  named?: string } | { unwritten: { id: string; path: string } } | null> {
   const agent = options.agent === undefined ? await agentGet(paneId).catch(() => null) : options.agent;
+  // every record herdr gave is told, also one this lookup then refuses (another label, another report)
+  if (agent) options.onAgent?.(agent);
   if (!agent || labelledAgent(agent.agent) !== "pi") return null;
   const session = agent.agent_session;
   const absent = session === undefined || session === null;
@@ -732,11 +746,28 @@ export async function piTranscriptPath(
   if (authorized !== null) {
     if (authorized.size === 0n) return null;
     if (options.confirmExtensionSession && bridge && live?.selection) {
-      // Authorizing the file also yields. End a write check on the extension, not a filesystem result.
-      const last = await bridgeState(bridge.socket, undefined, platform);
+      // One last round before a write: herdr's record (report and terminal), the pane's one Pi in front, and the extension's
+      // branch proof are read at once; then the file is authorized again without yielding. A change from before this round
+      // is seen. One during it is not: herdr cannot compare and write in one call, and this round is the window left.
+      options.onRound?.();
+      const [again, front, last] = await Promise.all([
+        (options.agentAfter ?? (() => agentGet(paneId)))().catch(() => null).then((record) => {
+          if (record) options.onAgent?.(record);
+          return record;
+        }),
+        bridge.still().catch(() => false),
+        bridgeState(bridge.socket, undefined, platform),
+      ]);
+      const before = agentSessionKey(session ?? null), after = agentSessionKey(again?.agent_session ?? null);
+      // A report that appeared meanwhile passes when it is herdr's own, of the extension's file.
+      const appeared = before === null && after !== null && again?.agent_session?.agent === "pi" && again.agent_session.source === "herdr:pi"
+        && again.agent_session.kind === "path" && again.agent_session.value === live.path;
+      if (!again || labelledAgent(again.agent) !== "pi" || again.terminal_id !== agent.terminal_id || (after !== before && !appeared) || !front) return null;
       if (last?.pid !== bridge.pid || last.sessionFile !== live.path || last.selection?.generation !== live.selection.generation
         || typeof last.selection.leaf !== "string" || !last.selection.leaf.trim() || last.selection.leaf.length > 256) return null;
-      return { path: authorized.path, agentDir, identity: authorized.identity, selection: last.selection };
+      const file = authorizedTranscript(reported, matches[0]!);
+      if (file?.path !== authorized.path || file.identity !== authorized.identity || file.size === 0n) return null;
+      return { path: authorized.path, named: reported, agentDir, identity: authorized.identity, selection: last.selection };
     }
     return { path: authorized.path, agentDir, identity: authorized.identity, ...(live?.selection ? { selection: live.selection } : {}) };
   }

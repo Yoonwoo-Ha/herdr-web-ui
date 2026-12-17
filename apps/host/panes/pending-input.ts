@@ -1,4 +1,5 @@
 import type { AgentStatus, PendingMessage } from "../../../packages/protocol/protocol.ts";
+import type { AgentSessionInfo } from "../../../packages/protocol/runtime-api.ts";
 import { submitNotTyped } from "../../../packages/protocol/submit-outcome.ts";
 
 export interface PendingIdentity {
@@ -23,13 +24,29 @@ export interface PendingIdentity {
   omoSessionHeld?: boolean | undefined;
   /** the session Claude's PID record names: it changes with /clear and /resume in the same process, hook or not */
   claudeSession?: string | null | undefined;
-  /** Pi discovery identified a different writer while the submitted message was waiting. */
+  /** Pi discovery identified a different writer, or a receipt lookup missed herdr's own Pi report, while the message was on its way. */
   piConflict?: boolean;
   /** A send admitted before Pi discovery finished requires this program at every handoff. */
   requireProgram?: true;
-  /** Pi can navigate within a file without changing the backend session or inode. */
-  piSession?: { readonly path: string; readonly fileIdentity: string | null; readonly selection?: string | undefined };
+  /**
+   * Pi can navigate within a file without changing the backend session or inode. `named`: the file as the extension named it,
+   * as Pi wrote it; herdr's own report of the pinned file names exactly that. `seenAt`/`missedAt`: herdr's report as evidence
+   * (pi-target.ts reportHolds), when the earliest read that named the file was answered and when the latest read that named
+   * nothing was asked. The pin is made once and never replaced; the two only move in place, so every copy of the message (its
+   * held receipt, a resend of it) keeps what any of them saw.
+   */
+  piSession?: { readonly path: string; readonly named: string; readonly fileIdentity: string | null; readonly selection?: string | undefined;
+    seenAt?: number; missedAt?: number;
+    /** when a read, of any send of the message, last showed the report lost: every send under way then is held */
+    lostAt?: number };
+  /** The pane snapshot this identity was read from, as a read of herdr's report (pending.ts currentIdentity). An unpinned Pi message keeps its latest for the pin a Send now makes. */
+  reportRead?: ReportRead;
+  /** When the send using this identity's Pi pin arrived (report-clock.ts): a loss found after it holds that send. */
+  piSince?: number;
 }
+
+/** One read of herdr's agent record for a pane: its report as herdr gave it, and when this process asked and had the answer (pi-target.ts piClock). */
+export type ReportRead = { readonly startedAt: number; readonly endedAt: number; readonly report: AgentSessionInfo | null };
 
 /** Whether two reads of a process's start name the same process. macOS allows a second: its birth was once read from
  * `ps`'s whole elapsed seconds, now from the kernel exactly. */
@@ -306,6 +323,11 @@ export class PendingInputs<Owner, Lease> {
   unverifiedLaunch(id: string): Fault | undefined { return this.records.get(id)?.identity.unverifiedLaunch; }
   resendTarget(id: string): string | undefined { return this.records.get(id)?.identity.pendingTarget; }
   resendAgySelection(id: string): string | undefined { return this.records.get(id)?.identity.agySelection; }
+  /** The identity a held Pi copy was pinned to (agent, terminal, process, herdr's report, branch), for a resend of that copy. */
+  resendPi(id: string): PendingIdentity | undefined {
+    const identity = this.records.get(id)?.identity;
+    return identity?.agent === "pi" ? { ...identity } : undefined;
+  }
 
   holds(paneId: string): boolean { return [...this.records.values()].some((item) => item.paneId === paneId); }
 

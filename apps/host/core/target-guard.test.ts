@@ -24,6 +24,7 @@ import * as omoMod from "../agents/omo/omo.ts";
 import * as omoControl from "../agents/omo/omo-control.ts";
 import * as omoPaneSocketMod from "../panes/omo-pane-socket.ts";
 import * as piMod from "../agents/pi/pi.ts";
+import { heldToPiLookup, piRecord } from "../agents/pi/pi-lookup.fake.ts";
 import { parsePrompt } from "../dialogs/live.ts";
 import { parsedByPublicPrompt } from "../dialogs/shared.ts";
 import { queuedQuestionCurrent, readKnownPrompt } from "../panes/prompt-read.ts";
@@ -31,7 +32,7 @@ import { agySteeringPending, interruptCodexSteering } from "../agents/codex/code
 import { connectionData } from "./connections.ts";
 import { createSubmitText } from "./composer.ts";
 import { createPendingDelivery } from "./pending.ts";
-import { captureSubmittedTarget, isKnownShellForeground, verifyAgyArrival, windowsShellIdle } from "./target-guard.ts";
+import { captureSubmittedTarget, createTargetWriter, isKnownShellForeground, verifyAgyArrival, windowsShellIdle } from "./target-guard.ts";
 
 afterEach(() => {
   mock.restore();
@@ -756,12 +757,16 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
 
   it("withholds Pi Enter if Pi switches branches on the same PID during the final foreground lookup", async () => {
     let branchGen = "gen-A";
-    spyOn(piMod, "piTranscriptPath").mockImplementation(async () => ({
-      path: "/tmp/pi-session.jsonl",
+    // a written session: the lookup authorizes only a file that exists
+    const sessionDir = mkdtempSync(join(tmpdir(), "ovis-guard-pi-"));
+    const sessionFile = join(sessionDir, "pi-session.jsonl");
+    writeFileSync(sessionFile, "{}\n");
+    spyOn(piMod, "piTranscriptPath").mockImplementation(async (_pane, _dir, options) => heldToPiLookup(options, async () => piRecord("p"), {
+      path: sessionFile,
       agentDir: null,
       identity: "dev:1",
-      selection: { generation: branchGen, leaf: branchGen, ancestry: new Set([branchGen]) },
-    }) as Awaited<ReturnType<typeof piMod.piTranscriptPath>>);
+      selection: { generation: branchGen, leaf: branchGen },
+    }));
     spyOn(processStart, "processStartedAtAsync").mockResolvedValue(1000);
     let pasted = false;
     let switchDuringEnterForeground = false;
@@ -802,6 +807,7 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
 
     expect(writes).toEqual(["paste:\u001b[200~for branch A\u001b[201~"]);
     expect(frames.find((f) => f.type === "submit-result" && f.id === 1)).toMatchObject({ ok: false, code: "submit_changed" });
+    rmSync(sessionDir, { recursive: true, force: true });
   });
 
   it("rejects a delayed OmO message when OmO exits to a shell while awaiting the serialized lane", async () => {
@@ -1494,5 +1500,29 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+// The synchronous gate a Pi write passes right before each paste and Enter (after the last asynchronous check, with nothing
+// awaited in between) reads the message's shared pin too: a loss another send recorded after this send arrived stops it.
+describe("the Pi write gate and the shared pin's loss", () => {
+  const gate = (since: number | undefined, lostAt: number) => {
+    const identity = { agent: "pi", terminalId: "p", session: null, ...(since === undefined ? {} : { piSince: since }),
+      piSession: { path: "/s.jsonl", named: "/s.jsonl", fileIdentity: "1:1", lostAt } };
+    const writer = createTargetWriter("pending", undefined, "p", identity, {
+      omoRequiresLivePin: () => false, omoSessionOf: () => null, verifyLiveOmoOwner: async () => true, stillInFront: async () => {},
+    });
+    const guard = writer.kind === "ovis" ? writer.targetGuard : undefined;
+    if (!guard?.stillCurrent) throw new Error("no write gate");
+    return { stillCurrent: guard.stillCurrent, refusal: guard.refusal };
+  };
+  it.each([
+    ["a send (Send now, or a resend) that arrived before the loss", 10, 20, false],
+    ["a queued write with no arrival of its own", undefined, 20, false],
+    ["a send that arrived after the loss", 30, 20, true],
+  ] as const)("%s: the gate lets it write only if it arrived after the loss", (_case, since, lostAt, passes) => {
+    const guard = gate(since, lostAt);
+    expect(guard.stillCurrent()).toBe(passes);
+    if (!passes) expect(guard.refusal?.()).toMatchObject({ code: "pending_target_changed" });
   });
 });

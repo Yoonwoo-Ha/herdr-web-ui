@@ -35,11 +35,15 @@ function fixture() {
   const processes = [{ pid: 42, argv: ["pi"] }];
   const agent = { agent: "pi", agent_status: "idle", pane_id: "p", terminal_id: "t", tab_id: "tab",
     workspace_id: "w", focused: true, revision: 1 } as const;
-  const resolve = (after?: () => void, reported?: string, requireBranch = false) => piTranscriptPath("p", undefined, {
-    agent: { ...agent, agent_session: reported ? { agent: "pi", source: "herdr:pi", kind: "path", value: reported } : null },
-    processes, environOf: () => [`PI_CODING_AGENT_DIR=${profile}`], confirmExtensionSession: true, requireBranch,
-    processesAfter: async () => { after?.(); return processes; },
-  });
+  const resolve = (after?: () => void, reported?: string, requireBranch = false) => {
+    // herdr's record for the pane, read again unchanged before the extension's last word
+    const record = { ...agent, agent_session: reported ? { agent: "pi", source: "herdr:pi", kind: "path", value: reported } : null };
+    return piTranscriptPath("p", undefined, {
+      agent: record, agentAfter: async () => record,
+      processes, environOf: () => [`PI_CODING_AGENT_DIR=${profile}`], confirmExtensionSession: true, requireBranch,
+      processesAfter: async () => { after?.(); return processes; },
+    });
+  };
   const start = (branch: readonly unknown[], file = path) => bridge.start({ hasUI: true,
     sessionManager: { getSessionFile: () => file, getBranch: () => branch } });
   return { path, start, resolve, socketPath, bus };

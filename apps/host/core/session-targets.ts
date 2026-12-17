@@ -17,7 +17,8 @@ export async function confirmedTargets(snapshot: SessionSnapshot): Promise<Recor
   // a machine bridge's panes run on the other PC: no process or extension here can confirm them
   const local = !process.env["OVIS_HC_MACHINE"];
   const looks = await Promise.all(snapshot.panes.map(async (pane) => {
-    if (pane.agent === "pi") return local ? { pane, pi: await piTarget(pane.pane_id) } : null;
+    // the pin the lookup confirmed (none when its own reads of herdr's report already disagree)
+    if (pane.agent === "pi") return local ? { pane, pi: (await piTarget(pane.pane_id)).seen } : null;
     // the reported session is dropped first: only this host's own look at the process in front names one here
     if (pane.agent === "claude") return { pane, claude: await selectedClaudePane({ ...pane, agent_session: null }).catch(() => null) };
     return null;

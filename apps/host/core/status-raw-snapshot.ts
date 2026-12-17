@@ -16,6 +16,7 @@ import type { OpencodeSubagentStatus } from "../agents/opencode/opencode-subagen
 import { readOmoSnapshot } from "../agents/gjc/gjc-status.ts";
 import { lettaTitleStatus } from "../agents/letta/letta-status.ts";
 import { HerdrError, sessionSnapshot, snapshotProcessInfo } from "../herdr/client.ts";
+import { noteReportsAnswered } from "../herdr/report-clock.ts";
 import { launchedAgents } from "../panes/launched-agents.ts";
 import type { OmoRest, OmoStatus } from "../agents/omo/omo-status.ts";
 import type { ownStatuses } from "../panes/own-status.ts";
@@ -33,7 +34,7 @@ export async function readRawSnapshot(hub: RawSnapshotHub, current = hub.lifetim
   const promptCheckpoint = options.openCodeState?.checkpoint();
   const read = hub.opencodeAgents.beginRead();
   const claudeEpoch = claudeObservationEpoch();
-  const snapshot = remoteHc ? await sessionSnapshot() : await readOmoSnapshot(sessionSnapshot, hub.omo, current);
+  const snapshot = remoteHc ? noteReportsAnswered(await sessionSnapshot()) : await readOmoSnapshot(sessionSnapshot, hub.omo, current);
   if (hub.stopped || !current()) return snapshot;
   if (!remoteHc) {
     if (titleRead > hub.titleApplied) forgetAbsentClaudePanes(snapshot.panes, claudeEpoch);

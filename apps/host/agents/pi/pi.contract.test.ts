@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { createServer } from "../../index.ts";
 import { FILE_POLICY } from "../../services/files/file-view.ts";
 import { forgetPiModels } from "./pi-models.ts";
-import { herdrRpc, sessionSnapshot, workspaceClose, workspaceCreate } from "../../herdr/client.ts";
+import { agentGet, herdrRpc, sessionSnapshot, workspaceClose, workspaceCreate } from "../../herdr/client.ts";
 import type { ConversationResponse } from "../../../../packages/protocol/protocol.ts";
 
 const root = mkdtempSync(join(tmpdir(), "ovis-pi-contract-"));
@@ -125,6 +125,17 @@ it.skipIf(process.platform !== "linux")("serves a fresh Pi session in its pane-o
   } finally {
     if (previous === undefined) delete process.env["PI_CODING_AGENT_DIR"]; else process.env["PI_CODING_AGENT_DIR"] = previous;
     forgetPiModels();
+  }
+});
+
+// A pending Pi write orders the pane snapshot and agent.get as reads of one report (apps/host/core/pi-target.ts reportHolds).
+it("carries the same Pi session report in the pane snapshot and agent.get, as Pi named the file", async () => {
+  for (const path of [join(slug, "other.jsonl"), transcript]) {
+    await reportSession(path);
+    const pane = (await sessionSnapshot()).panes.find((candidate) => candidate.pane_id === paneId);
+    const agent = await agentGet(paneId);
+    expect(agent.agent_session).toMatchObject({ agent: "pi", source: "herdr:pi", kind: "path", value: path });
+    expect(pane?.agent_session).toEqual(agent.agent_session);
   }
 });
 

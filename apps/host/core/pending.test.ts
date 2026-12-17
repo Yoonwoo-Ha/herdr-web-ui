@@ -10,6 +10,7 @@ import { foregroundChoice, forgetAbsentClaudePanes } from "../agents/claude/clau
 import * as claudeSessions from "../agents/claude/claude-sessions.ts";
 import * as herdr from "../herdr/client.ts";
 import * as pi from "../agents/pi/pi.ts";
+import { heldToPiLookup, linearPiFound, piRecord } from "../agents/pi/pi-lookup.fake.ts";
 import type { SightingFacts } from "../terminal/input-guard.ts";
 import { connectionData, type Client } from "./connections.ts";
 import { createPendingDelivery } from "./pending.ts";
@@ -62,13 +63,13 @@ await mock.module("../herdr/client.ts", () => ({
 }));
 await mock.module("../agents/pi/pi.ts", () => ({
   ...pi,
-  piTranscriptPath: async (paneId: string) => {
+  piTranscriptPath: async (paneId: string, _dir?: string, options?: pi.PiTranscriptOptions) => {
     if (paneId === "p" && lookup?.at === "transcript") {
       const held = lookup; lookup = null;
       held.entered(); await held.release;
     }
     const path = paths.get(paneId);
-    return path ? { path, identity: path } : null;
+    return heldToPiLookup(options, async () => piRecord(paneId), path ? linearPiFound(path) : null);
   },
 }));
 afterEach(() => { lookup = null; paths.clear(); piWrites.length = 0; processes.clear(); calls.length = 0; for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
