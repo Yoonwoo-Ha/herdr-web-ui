@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
-import { GitPullRequest, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, ChevronRight, ExternalLink as ExternalLinkIcon, GitPullRequest, X } from "lucide-react";
 
+import type { PullRequestOverviewItem } from "../../../../packages/protocol/pull-request.ts";
+import { ExternalLink } from "../lib/externalLink.ts";
 import { useT } from "../lib/i18n.ts";
 import type { WorkspacePrSelection } from "../lib/useSidebarPullRequests.ts";
 import { PullRequestPanel } from "./PullRequestPanel.tsx";
-import { aggregatePrimaryPr, prPresentation, prStateText } from "./WorkspacePrBadge.tsx";
+import { prPresentation, prStateText } from "./WorkspacePrBadge.tsx";
 import { cn } from "./ui/cn.ts";
 import { UiDialog, UiDialogBody, UiDialogHeader, UiDialogTitle } from "./ui/Dialog.tsx";
 
@@ -14,24 +16,46 @@ export interface WorkspacePullRequestsDialogProps {
   onClose: () => void;
 }
 
+function prKey(item: Pick<PullRequestOverviewItem, "repo" | "number">): string {
+  return `${item.repo}#${item.number}`;
+}
+
+function resolveInitialKey(target: WorkspacePrSelection): string | null {
+  if (target.initialPrNumber === undefined) return null;
+  const match = target.prs.find((item) => item.number === target.initialPrNumber);
+  return match ? prKey(match) : null;
+}
+
 /**
  * Focused PR dialog scoped exclusively to the clicked worktree:
- * - Shows a compact switcher of ONLY this worktree's PRs when multiple exist
- * - Displays the selected PR's live checks, review threads, Send to agent, and Merge controls
- *   without opening the full Files dialog or unrelated repository PRs.
+ * - Opens on a compact list of ONLY this worktree's PRs (without dumping CI checks immediately)
+ * - Clicking a PR drills into its live PullRequestPanel (CI checks, review threads, Send to agent, Merge)
+ *   with a Back button to return to the worktree's PR list.
  */
 export function WorkspacePullRequestsDialog({ target, machineName, onClose }: WorkspacePullRequestsDialogProps) {
   const t = useT();
-  const resolveInitial = (): number | undefined =>
-    target.initialPrNumber ?? aggregatePrimaryPr(target.prs)?.number ?? target.prs[0]?.number;
-  const [selectedNumber, setSelectedNumber] = useState<number | undefined>(resolveInitial);
+  const [selectedKey, setSelectedKey] = useState<string | null>(() => resolveInitialKey(target));
+  const rowRefs = useRef(new Map<string, HTMLButtonElement | null>());
+  const returnFocusKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    setSelectedNumber(target.initialPrNumber ?? aggregatePrimaryPr(target.prs)?.number ?? target.prs[0]?.number);
-  }, [target.machineId, target.paneId, target.checkoutPath, target.initialPrNumber, target.prs]);
+    setSelectedKey(resolveInitialKey(target));
+  }, [target]);
 
-  const selectedPr = target.prs.find((item) => item.number === selectedNumber) ?? target.prs[0];
-  const branch = selectedPr?.head_ref ?? target.branch;
+  useEffect(() => {
+    if (selectedKey !== null || returnFocusKeyRef.current === null) return;
+    const key = returnFocusKeyRef.current;
+    returnFocusKeyRef.current = null;
+    const frame = requestAnimationFrame(() => {
+      rowRefs.current.get(key)?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selectedKey]);
+
+  const selectedPr = selectedKey === null
+    ? null
+    : target.prs.find((item) => prKey(item) === selectedKey) ?? null;
+  const branch = selectedPr?.head_ref ?? target.branch ?? target.prs[0]?.head_ref;
 
   return (
     <UiDialog
@@ -40,22 +64,45 @@ export function WorkspacePullRequestsDialog({ target, machineName, onClose }: Wo
       className="workspace-pr-dialog w-[min(100%,var(--dialog-w))]"
     >
       <UiDialogHeader className="flex items-center gap-[var(--space-2)] border-b border-border px-[var(--space-5)] py-[var(--space-4)]">
-        <GitPullRequest className="h-4 w-4 flex-none text-text-dim" aria-hidden="true" />
+        {selectedPr ? (
+          <button
+            type="button"
+            className="workspace-pr-back icon-button flex-none"
+            aria-label={t("Back to pull requests")}
+            title={t("Back to pull requests")}
+            onClick={() => {
+              returnFocusKeyRef.current = prKey(selectedPr);
+              setSelectedKey(null);
+            }}
+          >
+            <ArrowLeft aria-hidden="true" />
+          </button>
+        ) : (
+          <GitPullRequest className="h-4 w-4 flex-none text-text-dim" aria-hidden="true" />
+        )}
         <UiDialogTitle className="m-0 min-w-0 flex-1 truncate text-base font-semibold text-text-strong">
           {target.workspaceTitle}
         </UiDialogTitle>
-        {branch && (
-          <span
-            className="hidden sm:inline-flex max-w-[200px] truncate rounded bg-elevated px-2 py-0.5 font-mono text-[11px] text-text-dim"
-            title={branch}
-            dir="ltr"
-          >
-            {branch}
+        {selectedPr ? (
+          <span className="flex-none rounded bg-elevated px-2 py-0.5 font-mono text-[11px] text-text-dim">
+            #{selectedPr.number}
           </span>
+        ) : (
+          <>
+            {branch && (
+              <span
+                className="hidden sm:inline-flex max-w-[200px] truncate rounded bg-elevated px-2 py-0.5 font-mono text-[11px] text-text-dim"
+                title={branch}
+                dir="ltr"
+              >
+                {branch}
+              </span>
+            )}
+            <span className="flex-none rounded-full bg-elevated px-2 py-0.5 font-mono text-[11px] text-text-dim">
+              {target.prs.length}
+            </span>
+          </>
         )}
-        <span className="flex-none rounded-full bg-elevated px-2 py-0.5 font-mono text-[11px] text-text-dim">
-          {target.prs.length}
-        </span>
         <button
           type="button"
           className="icon-button flex-none"
@@ -67,53 +114,84 @@ export function WorkspacePullRequestsDialog({ target, machineName, onClose }: Wo
         </button>
       </UiDialogHeader>
 
-      <UiDialogBody className="flex flex-col gap-3 min-h-[260px] max-h-[75dvh] overflow-hidden px-[var(--space-5)] py-[var(--space-4)]">
-        {target.prs.length > 1 && (
-          <div
-            className="workspace-pr-switcher flex-none flex flex-col gap-1.5 max-h-40 overflow-y-auto pr-0.5"
-            role="group"
+      <UiDialogBody
+        className={cn(
+          "flex flex-col gap-3 max-h-[75dvh] px-[var(--space-5)] py-[var(--space-4)]",
+          selectedPr === null ? "overflow-y-auto" : "min-h-[260px] overflow-hidden",
+        )}
+      >
+        {selectedPr === null ? (
+          <ul
+            className="workspace-pr-list m-0 flex flex-col gap-2 p-0 list-none"
             aria-label={t("Pull requests on this worktree")}
           >
             {target.prs.map((item) => {
+              const key = prKey(item);
               const p = prPresentation(item);
               const ItemIcon = p.Icon;
-              const active = selectedNumber === item.number;
+              const showChecksDetail = /\d/.test(item.checks_label);
               return (
-                <button
-                  key={`${item.repo}#${item.number}`}
-                  type="button"
-                  aria-pressed={active}
-                  className={cn(
-                    "flex w-full flex-none items-center gap-2 rounded-md border px-2.5 py-1.5 text-left cursor-pointer focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[calc(-1*var(--ring-offset))]",
-                    active
-                      ? "border-accent bg-accent-tint/40"
-                      : "border-border bg-surface-raised hover:bg-hover",
-                  )}
-                  onClick={() => setSelectedNumber(item.number)}
+                <li
+                  key={key}
+                  className="flex items-stretch overflow-hidden rounded-lg border border-border bg-surface-raised transition-colors hover:bg-hover"
                 >
-                  <ItemIcon className={cn("h-3.5 w-3.5 flex-none", p.iconClass)} aria-hidden />
-                  <span className="flex-none font-mono text-xs text-text-dim">#{item.number}</span>
-                  <span className="min-w-0 flex-1 truncate text-xs font-medium text-text-strong">
-                    {item.title}
-                  </span>
-                  <span className={cn("flex-none rounded px-1.5 py-0.5 font-mono text-[10.5px] font-medium", p.badgeClass)}>
-                    {prStateText(item, t)}
-                  </span>
-                </button>
+                  <button
+                    ref={(node) => {
+                      if (node) rowRefs.current.set(key, node);
+                      else rowRefs.current.delete(key);
+                    }}
+                    type="button"
+                    className="workspace-pr-row flex min-w-0 flex-1 items-start gap-2.5 border-0 bg-transparent px-3 py-2.5 text-left cursor-pointer focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[calc(-1*var(--ring-offset))]"
+                    onClick={() => setSelectedKey(key)}
+                  >
+                    <ItemIcon className={cn("mt-0.5 h-4 w-4 flex-none", p.iconClass)} aria-hidden />
+                    <span className="flex min-w-0 flex-1 flex-col gap-1">
+                      <span className="line-clamp-2 text-sm font-medium leading-snug text-text-strong">
+                        <span className="mr-1.5 font-mono text-xs text-text-dim">#{item.number}</span>
+                        {item.title}
+                      </span>
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-dim">
+                        <span className={cn("rounded px-1.5 py-0.5 font-mono text-[11px] font-medium", p.badgeClass)}>
+                          {prStateText(item, t)}
+                        </span>
+                        {showChecksDetail && (
+                          <span className="font-mono text-[11px]">{item.checks_label}</span>
+                        )}
+                        <span className="min-w-0 truncate font-mono text-[11px]" dir="ltr">
+                          {item.head_ref} → {item.base_ref}
+                        </span>
+                        {item.author && (
+                          <span className="font-mono text-[11px]">@{item.author}</span>
+                        )}
+                      </span>
+                    </span>
+                    <ChevronRight className="mt-1 h-4 w-4 flex-none text-text-dim" aria-hidden="true" />
+                  </button>
+                  <ExternalLink
+                    href={item.url}
+                    kind="link"
+                    className="flex w-10 flex-none items-center justify-center border-l border-border text-text-dim transition-colors hover:bg-elevated hover:text-text-strong focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[calc(-1*var(--ring-offset))]"
+                    aria-label={t("Open #{number} on GitHub", { number: item.number })}
+                    title={t("Open #{number} on GitHub", { number: item.number })}
+                  >
+                    <ExternalLinkIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                  </ExternalLink>
+                </li>
               );
             })}
+          </ul>
+        ) : (
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <PullRequestPanel
+              key={`${target.machineId}:${target.paneId}:${target.checkoutPath}:${selectedPr.repo}:${selectedPr.number}`}
+              paneId={target.paneId}
+              directory={target.checkoutPath}
+              prNumber={selectedPr.number}
+              prRepo={selectedPr.repo}
+              machineName={machineName}
+            />
           </div>
         )}
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <PullRequestPanel
-            key={`${target.machineId}:${target.paneId}:${target.checkoutPath}:${selectedPr?.repo ?? ""}:${selectedNumber ?? ""}`}
-            paneId={target.paneId}
-            directory={target.checkoutPath}
-            prNumber={selectedNumber}
-            prRepo={selectedPr?.repo}
-            machineName={machineName}
-          />
-        </div>
       </UiDialogBody>
     </UiDialog>
   );
