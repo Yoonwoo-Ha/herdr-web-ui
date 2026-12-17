@@ -18,13 +18,16 @@ export interface AgentRosterOptions {
   /** Activity the other way: an agent that needs you still first, then the oldest change first */
   reverse?: boolean;
   seqs(machineId: string): ReadonlyMap<string, number>;
+  /** the change time Activity orders several PCs' rows by (lib/sidebarActivity.tsx keeps a held row's); absent, the pane's own */
+  changedAt?: ((machineId: string, pane: SidebarAgent["pane"]) => number | undefined) | undefined;
   pinned: readonly string[];
 }
 
 /**
  * Agent rows as the list draws them: pinned first, then herdr's order or Activity. With agents on
  * more than one PC, Activity orders them across PCs by the hub's change times
- * (HerdrPane.changed_at), never by two PCs' own counters, which count from origins of their own;
+ * (HerdrPane.changed_at, or the time `changedAt` keeps for a row held at work), never by two PCs' own counters, which
+ * count from origins of their own;
  * rows with no time yet keep their PC's Activity order after the dated ones, and helpers stay
  * right under their agent.
  */
@@ -36,7 +39,8 @@ export function agentRoster(machines: readonly Machine[], options: AgentRosterOp
   });
   const keyOf = ({ machine, entry }: AgentRow): string => sidebarPinKey(machine.id, entry.pane.pane_id);
   if (!options.byActivity || new Set(rows.map((row) => row.machine.id)).size < 2) return splitPinnedRows(rows, options.pinned, keyOf);
-  const changedAt = new Map(rows.flatMap((row) => row.entry.pane.changed_at === undefined ? [] : [[keyOf(row), row.entry.pane.changed_at] as const]));
+  const timeOf = ({ machine, entry }: AgentRow): number | undefined => options.changedAt ? options.changedAt(machine.id, entry.pane) : entry.pane.changed_at;
+  const changedAt = new Map(rows.flatMap((row) => { const at = timeOf(row); return at === undefined ? [] : [[keyOf(row), at] as const]; }));
   const ordered = nestRows(byActivity(rows, (row) => ({ pane_id: keyOf(row), agent_status: row.entry.pane.agent_status }), changedAt),
     keyOf, ({ machine, entry }) => entry.pane.parent_pane_id === undefined ? undefined : sidebarPinKey(machine.id, entry.pane.parent_pane_id));
   return splitPinnedRows(ordered, options.pinned, keyOf);

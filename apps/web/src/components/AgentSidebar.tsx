@@ -532,7 +532,7 @@ export const AgentSidebar = memo(function AgentSidebar({ machines: rawStructure,
   const reverse = settings.agentSort.reverse;
   const oneLineTitles = settings.sidebarRows === "one";
   const roster = useMemo(() => {
-    const ordered = agentRoster(machines, { byActivity, reverse: byActivity && reverse, seqs: activity.seqs, pinned });
+    const ordered = agentRoster(machines, { byActivity, reverse: byActivity && reverse, seqs: activity.seqs, changedAt: activity.changedAt, pinned });
     return byName ? { pinned: ordered.pinned, rest: nameOrder(ordered.rest, (row) => agentRowTitle(row, oneLineTitles, autoLabels).drawn, reverse) } : ordered;
   }, [machines, byActivity, byName, reverse, oneLineTitles, autoLabels, activity, pinned]);
   const allRows = useMemo(() => [...roster.pinned, ...roster.rest], [roster]);
