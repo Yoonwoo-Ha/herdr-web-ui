@@ -4,6 +4,7 @@ import type { ObservedIngress } from "../../../packages/protocol/protocol.ts";
 import type { DeviceMatch } from "../services/access/devices.ts";
 import type { JoinViewer } from "../services/access/join-notices.ts";
 import { tailscaleBinary } from "../services/access/tailscale.ts";
+import type { AuditActor } from "../services/access/audit-log.ts";
 import type { ServerContext } from "./dispatch.ts";
 
 /** A route group's answer when none of its routes is the one asked: the dispatcher asks the next group. */
@@ -41,6 +42,8 @@ export interface RouteRequest extends Pick<PermissionManager, "access" | "ownWin
   readonly profileRoster: boolean;
   readonly engineRefusal: string | null | undefined;
   readonly vouchedPeerDevice: DeviceMatch | null;
+  /** who the remote action log names for this request; null for the owner at this PC's own screen */
+  readonly actor: AuditActor | null;
 }
 
 /** the tailscale CLI this server reads and, for its own window, runs: the one it was handed (tests), else this PC's */

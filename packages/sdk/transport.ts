@@ -50,8 +50,20 @@ export interface OvisTransport {
 export type OvisWebSocketConstructor = new (url: string, options?: unknown) => OvisWebSocketLike;
 export type OvisEventSourceConstructor = new (url: string) => OvisEventSourceLike;
 
+/**
+ * How a program names itself to the host it drives: the host's remote action log (docs/remote-audit.md) records the
+ * name, and the tool it was running when there is one. A name is 1-64 letters, digits and `._:/@+-`; the host drops
+ * anything else. It changes no permission.
+ */
+export interface OvisCaller {
+  readonly name: string;
+  readonly tool?: string | undefined;
+}
+
 export interface HttpTransportOptions {
   readonly url: string;
+  /** sent with each request and socket as `x-ovis-client` (and `x-ovis-tool`); a function is asked at each request */
+  readonly client?: string | OvisCaller | (() => OvisCaller | undefined) | undefined;
   readonly token?: string | undefined;
   readonly deviceToken?: string | undefined;
   readonly origin?: string | undefined;
@@ -63,6 +75,7 @@ export interface HttpTransportOptions {
 
 const HTTP_TRANSPORT_OPTION_KEYS = [
   "url",
+  "client",
   "token",
   "deviceToken",
   "origin",
@@ -171,9 +184,17 @@ export function createHttpTransport(options: HttpTransportOptions): OvisTranspor
     : options.deviceToken !== undefined
       ? `Device ${options.deviceToken}`
       : undefined;
+  const callerHeaders = (): Record<string, string> => {
+    const caller = typeof options.client === "function" ? options.client() : typeof options.client === "string" ? { name: options.client } : options.client;
+    // the host keeps only plain names, and a header refuses anything outside ASCII: neither may fail the request
+    const plain = (label: string | undefined): label is string => label !== undefined && /^[A-Za-z0-9._:/@+-]{1,64}$/.test(label);
+    if (caller === undefined || !plain(caller.name)) return {};
+    return { "x-ovis-client": caller.name, ...(plain(caller.tool) ? { "x-ovis-tool": caller.tool } : {}) };
+  };
 
   const buildHeaders = (target: URL, sameOrigin: boolean, input?: RequestInit["headers"]): Headers => {
     const headers = new Headers(input);
+    if (sameOrigin) for (const [name, value] of Object.entries(callerHeaders())) if (!headers.has(name)) headers.set(name, value);
     if (sameOrigin && authHeader !== undefined && !headers.has("authorization")) {
       headers.set("authorization", authHeader);
     }
@@ -228,6 +249,7 @@ export function createHttpTransport(options: HttpTransportOptions): OvisTranspor
     if (sameOrigin) {
       socketHeaders["Origin"] = origin;
       if (authHeader !== undefined) socketHeaders["Authorization"] = authHeader;
+      Object.assign(socketHeaders, callerHeaders());
     }
     // Browsers interpret the second WebSocket constructor argument as subprotocols, not headers.
     const isBrowserGlobal = options.WebSocketImpl === undefined && typeof globalThis === "object" && "window" in globalThis;

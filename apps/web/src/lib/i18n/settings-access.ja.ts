@@ -39,4 +39,11 @@ export const SETTINGS_ACCESS_JA: Record<string, string> = {
   "{shown} of {total} shown": "{total}台のうち{shown}台を表示",
   "Relay off": "リレー オフ",
   "connection map orbit topology network relay direct": "接続 マップ オービット トポロジー ネットワーク リレー 直接接続",
+  "Remote action log": "リモート操作の記録",
+  "What other devices, PCs and MCP or SDK clients do on this PC is written to a file on it that only you can read, and is never sent anywhere. Typed text, messages and file contents are left out, and so is what you do at this PC's own screen.": "ほかのデバイス、PC、MCP・SDK クライアントがこの PC で行った操作を、この PC 上のあなただけが読めるファイルに書き込み、どこにも送りません。入力した文字、メッセージ、ファイルの内容は含めず、この PC の画面で自分で行った操作も含めません。",
+  "Run ovis audit on that PC to see it.": "見るには、その PC で ovis audit を実行してください。",
+  "Always on": "常にオン",
+  "audit security log history": "監査 セキュリティ ログ 記録 履歴",
+  "Its last write failed ({code}), so actions are not being logged.": "最後の書き込みに失敗したため ({code})、操作は記録されていません。",
+  "Not writing": "書き込みできません",
 };

@@ -237,6 +237,8 @@ const STATIC_ROUTES: Record<string, (paneId: string) => Response> = {
   "/api/runtime/move-suggestion": () => noStore({ answered: true, tried: false }),
   "/api/session": () => json({ snapshot: readSnapshot(local) }),
   "/api/agents": () => json(agentsFixture),
+  // Settings → Devices and access → Remote action log: a fictional path, as this PC's own window is told it
+  "/api/audit": () => noStore({ path: "/home/demo/.local/state/ovis/remote-actions.jsonl", files: 1, bytes: 2048, limit_bytes: 3 * 1024 * 1024, last_write_at: null, last_error: null }),
   "/api/agent-catalog": () => noStore(demoAgentCatalog()),
   "/api/agent-catalog/install": () => error("demo", "The demo installs nothing. Install agents on your own PC.", 409),
   "/api/integrations": () => json({ integrations: integrationsFixture } satisfies IntegrationsResponse),

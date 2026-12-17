@@ -67,6 +67,20 @@ function jsonResp(body: unknown, status = 200): Response {
 }
 
 describe("createHttpTransport", () => {
+  it("sends a caller's labels only where they are plain names, and never fails a request over one", async () => {
+    const seen: Headers[] = [];
+    const fetchImpl = (async (_input: string | URL | Request, init?: RequestInit) => {
+      seen.push(new Headers(init?.headers));
+      return jsonResp({ ok: true });
+    }) as typeof fetch;
+    for (const client of ["日本語", { name: "ovis-sdk", tool: "도구" }, { name: "bad name", tool: "terminals.send" }, { name: "mcp:claude-code", tool: "terminals.send" }]) {
+      await createHttpTransport({ url: "https://host.example:4190", client, fetchImpl }).fetch("/api/session");
+    }
+    expect(seen.map((headers) => [headers.get("x-ovis-client"), headers.get("x-ovis-tool")])).toEqual([
+      [null, null], ["ovis-sdk", null], [null, null], ["mcp:claude-code", "terminals.send"],
+    ]);
+  });
+
   it("attaches Bearer or Device auth, Origin, and X-Herdr-Machine: 1 for machine paths", async () => {
     const seen: { url: string; headers: Headers }[] = [];
     const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {

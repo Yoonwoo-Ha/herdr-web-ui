@@ -57,6 +57,7 @@ function makeSessionRoute(
     authenticated: true,
     profileRoster: false,
     engineRefusal: undefined,
+    actor: null,
     readOnly: permissions.readOnly,
     loginOwner: permissions.loginOwner,
     vouchedPeerDevice: null,

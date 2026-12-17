@@ -135,6 +135,7 @@ ovis logout    # take this PC out of its account: Revoke all (code-paired device
 ovis pair      # a pairing code (--relay: the relay's code, renewed until Ctrl+C)
 ovis approve   # approve or decline the devices that wait to pair, or type the six digits a new phone shows
 ovis status    # whether the app runs, where, its account and its version (--json: one object for a script or an agent)
+ovis audit     # the remote action log: where it is, its size, its last write error (--tail <n>: its last lines)
 ovis --help    # every command; ovis <command> --help for one
 ```
 

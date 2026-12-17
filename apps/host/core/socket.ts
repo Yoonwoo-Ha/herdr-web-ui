@@ -10,6 +10,7 @@ import { type Client, connectionOf, presenceOf, relayClient, send, drainMachineE
 import { type AttachmentView, validGeometry } from "./terminals.ts";
 import type { TelemetryIngress, TelemetrySurface } from "../../../packages/protocol/telemetry.ts";
 import { knownMachineActions } from "../../../packages/protocol/machines.ts";
+import { connectionAudit } from "../services/access/audit-log.ts";
 
 const SERVER_FEATURES: ServerFeature[] = ["submit", "pending-input", "pending-hold", "secret-input", "input-ready", "take-over", "watch", "conversation-watch", "ping", "terminal-insert", "agent-only", "session-target", "pending-target", "input-receipt", "keys-receipt", "conversation-search", "conversation-watch-detached", "prompt-watch", "secret-prompts-2", "secret-prompts-3", "input-ledger"];
 
@@ -224,7 +225,9 @@ export function createSocket({ typingLease = () => false, clients, present, stop
         try {
           const frame = typeof message.type === "string" && Object.hasOwn(handlers, message.type)
             ? handlers[message.type as keyof FrameHandlers] as (client: Client, message: ClientMessage) => void | Promise<void> : undefined;
+          const observing = connectionOf(client).mode === "observe";
           await frame?.(client, message);
+          connectionAudit(client.data)?.(message, false, observing);
           if (message.type === "conversation-watch" && !message.detached) {
             const attached = client.data.attached.get(message.pane_id);
             if (attached) attached.visibleCards = message.enabled && message.visible_cards === true;
@@ -232,6 +235,7 @@ export function createSocket({ typingLease = () => false, clients, present, stop
           if (message.type === "detach" || (message.type === "role" && message.mode === "observe")
             || ((message.type === "conversation-watch" || message.type === "prompt-watch") && !message.enabled)) chatLeft?.();
         } catch (error) {
+          connectionAudit(client.data)?.(message, true);
           const code = error instanceof HerdrError ? error.code : "command_failed";
           // an attach that could not start names its pane: the panes of a PC share this connection, and one
           // without a pane would end every terminal on it

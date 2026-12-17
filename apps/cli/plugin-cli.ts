@@ -9,7 +9,7 @@
 import { mcpHelp } from "./mcp-server.ts";
 import { sdkHelp } from "./sdk-cmd.ts";
 
-export type Command = "start" | "stop" | "status" | "pair" | "link" | "logout" | "phone" | "phone-setup" | "tui" | "sdk" | "mcp" | "skill";
+export type Command = "start" | "stop" | "status" | "audit" | "pair" | "link" | "logout" | "phone" | "phone-setup" | "tui" | "sdk" | "mcp" | "skill";
 
 export type Parsed =
   | { readonly kind: "help"; readonly text: string }
@@ -86,6 +86,16 @@ const SPECS: Readonly<Record<string, Spec>> = {
     usage: "ovis status [--json]",
     flags: [["--json", "One JSON object: version, running, server id, relay, account, waiting for Add"]],
   },
+  audit: {
+    command: "audit",
+    summary: "Show the log of what other devices, PCs and MCP or SDK clients did here",
+    usage: "ovis audit [--tail <n>] [--json]",
+    flags: [
+      ["--tail <n>", "Print the last n lines of the log (JSON, one action per line)"],
+      ["--json", "The log's status as one JSON object: path, size, last write, last write error"],
+    ],
+    more: "Kept on this PC only, readable by you alone, and never sent anywhere: when, who, what, its target and the\noutcome, never the text typed or sent, file contents or tokens. Your own actions at this PC's screen are not in it.",
+  },
   start: { command: "start", summary: "Start Ovis on this PC", usage: "ovis start" },
   // --if-down: Ovis for Windows' Start, which leaves alone a server that answers once the stop has its turn
   stop: { command: "stop", summary: "Stop Ovis on this PC", usage: "ovis stop", hidden: ["--if-down"] },
@@ -119,7 +129,7 @@ const SPECS: Readonly<Record<string, Spec>> = {
 
 const GROUPS: readonly (readonly [string, readonly string[]])[] = [
   ["Connect", ["login", "logout", "pair", "approve", "phone"]],
-  ["Run", ["status", "start", "stop", "tui"]],
+  ["Run", ["status", "start", "stop", "audit", "tui"]],
   ["Tools", ["sdk", "mcp", "skill"]],
 ];
 

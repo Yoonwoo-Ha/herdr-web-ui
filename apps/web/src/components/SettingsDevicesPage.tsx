@@ -276,6 +276,7 @@ export function DevicesPage({ auth, security, onSignOut, onRevokedAll, machines,
           {/* strict mode: one row with its switch; what it ends is said when it is turned on */}
           <div className="settings-item" ref={setDevicesMore} />
           {onSignOut && <SignOutRow viaPortal={auth?.via === "portal"} oidc={auth?.portal?.method === "oidc"} onSignOut={onSignOut} label={t("Sign out of this PC")} />}
+          <RemoteActionLogRow />
         </SettingsGroup>
         <SettingsGroup title={t("This device")} section="phone-more">
           <SettingsRow label={t("Keep screen on")} description={<>{t("Keeps this device's screen from turning off while a terminal or chat pane is open and the app is in front.")}{wakeLockProblem !== null && <span className="settings-condition">{wakeLockProblem}</span>}</>}>
@@ -292,6 +293,35 @@ export function DevicesPage({ auth, security, onSignOut, onRevokedAll, machines,
 
       {connecting && <ConnectPhoneDialog {...connectProps} onClose={closeConnect} />}
     </>
+  );
+}
+
+/**
+ * The remote action log (docs/remote-audit.md) is always on: this row says so, and where its file is, which the PC tells
+ * its own window alone (GET /api/audit). Another device is told to read it on the PC.
+ */
+export function RemoteActionLogRow() {
+  const t = useT();
+  // undefined while asked; null where this PC tells only its own window
+  const [log, setLog] = useState<{ path: string; failure: string | null } | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    apiFetch("/api/audit").then(async (response) => {
+      const body = response.ok ? await response.json() as { path?: unknown; last_error?: { code?: unknown } | null } : null;
+      const failure = typeof body?.last_error?.code === "string" ? body.last_error.code : null;
+      if (live) setLog(typeof body?.path === "string" ? { path: body.path, failure } : null);
+    }).catch(() => { if (live) setLog(null); });
+    return () => { live = false; };
+  }, []);
+  return (
+    <SettingsRow label={t("Remote action log")} keywords={t("audit security log history")}
+      description={t("What other devices, PCs and MCP or SDK clients do on this PC is written to a file on it that only you can read, and is never sent anywhere. Typed text, messages and file contents are left out, and so is what you do at this PC's own screen.")}
+      condition={log === undefined ? undefined : <span className="settings-condition" role="status">
+        {log === null ? t("Run ovis audit on that PC to see it.") : <code className="[overflow-wrap:anywhere]">{log.path}</code>}
+        {log?.failure != null && <>{" "}{t("Its last write failed ({code}), so actions are not being logged.", { code: log.failure })}</>}
+      </span>}>
+      <span className="text-text-dim">{log?.failure != null ? t("Not writing") : t("Always on")}</span>
+    </SettingsRow>
   );
 }
 

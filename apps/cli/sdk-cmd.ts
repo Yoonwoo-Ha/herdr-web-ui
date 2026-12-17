@@ -14,6 +14,7 @@ import {
   isSurfaceEntryReadOnly,
   toOvisError,
   toSafeErrorPayload,
+  type HttpTransportOptions,
   type OvisClient,
   type OvisClientHttpOptions,
   type OvisSurfaceEntry,
@@ -49,11 +50,12 @@ export interface SdkCommandDeps {
  * to it that closes or fails, has it asked again. A shape check, not a proof: it keeps the token from another program on
  * a port named by mistake, not from one that answers as an Ovis, nor from one that took the port between two requests.
  */
-export async function commandClient(flags: ConnectionFlagInput, deps: SdkCommandDeps, readOnly?: boolean): Promise<OvisClient> {
+export async function commandClient(flags: ConnectionFlagInput, deps: SdkCommandDeps, readOnly?: boolean, caller?: HttpTransportOptions["client"]): Promise<OvisClient> {
   const env = deps.env ?? process.env;
   const named = flags.url !== undefined || (env["OVIS_URL"]?.trim() ?? "") !== "";
   const host = named ? undefined : await deps.ownHost?.();
-  const connection = resolveOvisConnection(flags, env, host?.origin);
+  // the name the host's remote action log records for this command (docs/remote-audit.md)
+  const connection = { ...resolveOvisConnection(flags, env, host?.origin), ...(caller === undefined ? {} : { client: caller }) };
   const mode = readOnly ? { fapMode: "read" as const } : {};
   const desktop = host?.desktop ?? null;
   const given = flags.token !== undefined || flags.tokenEnv !== undefined || flags.deviceToken !== undefined || flags.deviceTokenEnv !== undefined;
@@ -895,7 +897,7 @@ async function handleCall(args: readonly string[], deps: SdkCommandDeps, stdout:
   }
 
   const parsed = parseCallArgs(args);
-  const client = await commandClient(parsed.connectionFlags, deps, parsed.readOnly);
+  const client = await commandClient(parsed.connectionFlags, deps, parsed.readOnly, { name: "ovis-sdk", tool: parsed.toolName });
   try {
     const surface = createSurface(client, { readOnly: parsed.readOnly });
     const result = await surface.call(parsed.toolName, parsed.input, deps.signal);

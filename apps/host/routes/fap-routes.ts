@@ -4,6 +4,7 @@ import { sameOrigin } from "../services/access/machine-security.ts";
 import { type Bridge, hostBridge } from "../services/fap/bridge.ts";
 import { FAP_SOCKET_PATH } from "../services/fap/ops.ts";
 import { createSession, type SessionMode } from "../services/fap/session.ts";
+import { type AuditActor, type AuditLog, auditedLink } from "../services/access/audit-log.ts";
 import { jsonResponse } from "../platform/http.ts";
 
 export { FAP_SOCKET_PATH };
@@ -16,6 +17,8 @@ export interface FapSocketOptions {
   readonly bridge?: Bridge;
   readonly fapDisabled?: boolean;
   readonly localFiles?: boolean;
+  /** the remote action log and who this socket is: each write op it calls is logged; none for the owner's own */
+  readonly audit?: { readonly log: AuditLog; readonly actor: AuditActor };
 }
 
 function isBridge(value: Bridge | FapSocketOptions | undefined): value is Bridge {
@@ -71,7 +74,7 @@ export function handleFapSocket(
   if (open >= MAX_SESSIONS) return jsonResponse({ error: { code: "busy", message: "Too many agent link sockets are open" } }, 503);
   const mode = fapSessionMode(access, url) ?? "read";
   const bridge = options.bridge ?? hostBridge();
-  const session = createSession(bridge, { mode });
+  const session = createSession(options.audit === undefined ? bridge : auditedLink(bridge, options.audit.log, options.audit.actor), { mode });
   open += 1;
   let counted = true;
   const owner = {

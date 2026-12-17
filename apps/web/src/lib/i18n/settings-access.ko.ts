@@ -39,4 +39,11 @@ export const SETTINGS_ACCESS_KO: Record<string, string> = {
   "{shown} of {total} shown": "{total}대 중 {shown}대 표시",
   "Relay off": "릴레이 꺼짐",
   "connection map orbit topology network relay direct": "연결 맵 오빗 토폴로지 네트워크 릴레이 직접 연결",
+  "Remote action log": "원격 작업 기록",
+  "What other devices, PCs and MCP or SDK clients do on this PC is written to a file on it that only you can read, and is never sent anywhere. Typed text, messages and file contents are left out, and so is what you do at this PC's own screen.": "다른 기기, PC, MCP·SDK 클라이언트가 이 PC에서 한 작업을 이 PC의 파일에 기록합니다. 이 파일은 나만 읽을 수 있고 어디로도 보내지 않습니다. 입력한 글, 메시지, 파일 내용은 기록하지 않으며, 이 PC 화면에서 직접 한 작업도 기록하지 않습니다.",
+  "Run ovis audit on that PC to see it.": "보려면 그 PC에서 ovis audit를 실행하세요.",
+  "Always on": "항상 켜짐",
+  "audit security log history": "감사 보안 기록 로그 내역",
+  "Its last write failed ({code}), so actions are not being logged.": "마지막 기록에 실패해서({code}) 작업이 기록되지 않고 있습니다.",
+  "Not writing": "기록 안 됨",
 };

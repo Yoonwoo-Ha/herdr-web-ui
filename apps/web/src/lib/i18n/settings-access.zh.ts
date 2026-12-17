@@ -39,4 +39,11 @@ export const SETTINGS_ACCESS_ZH: Record<string, string> = {
   "{shown} of {total} shown": "显示 {shown}/{total}",
   "Relay off": "中继已关闭",
   "connection map orbit topology network relay direct": "连接 拓扑图 轨道 网络 中继 直连",
+  "Remote action log": "远程操作记录",
+  "What other devices, PCs and MCP or SDK clients do on this PC is written to a file on it that only you can read, and is never sent anywhere. Typed text, messages and file contents are left out, and so is what you do at this PC's own screen.": "其他设备、PC 以及 MCP 或 SDK 客户端在这台 PC 上的操作会写入这台 PC 上只有你能读取的文件，不会发送到任何地方。不记录输入的文字、消息和文件内容，也不记录你在这台 PC 屏幕上的操作。",
+  "Run ovis audit on that PC to see it.": "要查看，请在那台 PC 上运行 ovis audit。",
+  "Always on": "始终开启",
+  "audit security log history": "审计 安全 日志 记录 历史",
+  "Its last write failed ({code}), so actions are not being logged.": "上次写入失败（{code}），操作没有被记录。",
+  "Not writing": "未在写入",
 };

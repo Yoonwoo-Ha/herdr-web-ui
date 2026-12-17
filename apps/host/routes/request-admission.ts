@@ -20,6 +20,7 @@ import { RUNTIME_MOVE_ROUTE } from "../services/machines/runtime-move.ts";
 import { SESSION_HISTORY_PATH, SESSION_RESUME_PATH } from "./session-history-routes.ts";
 import { sameOrigin } from "../services/access/machine-security.ts";
 import { FAP_SOCKET_PATH } from "./fap-routes.ts";
+import { auditActor } from "../services/access/audit-log.ts";
 
 /** Authenticate the transport first, then check the request against that grant before any handler can run. */
 export async function admitRequest(request: Request, headers: Headers, ctx: ServerContext): Promise<RouteRequest | Response> {
@@ -233,9 +234,14 @@ export async function admitRequest(request: Request, headers: Headers, ctx: Serv
     setRequestRoute(route);
     return jsonResponse({ error: { code, message } }, 403);
   }
+  // who the remote action log names for what this request does (apps/host/services/access/audit-log.ts)
+  const actor = auditActor({
+    access, ownWindow, bridge: bridgeAuthorized || channelPeer, vouchedPeer: vouchedPeerDevice !== null,
+    address: ip?.address ?? null, node, headers: request.headers,
+  });
   return {
     request, url, pathname, headers, ctx, target, permissions, access, relayPeer, bridgeAuthorized, bridgeUpdatePath,
     loopback, forwarded, funnel, requestHost, client, pairedDevice, requestIngress, ownWindow, windowCredential,
-    joinViewer, tailscaleControl, authenticated, profileRoster, engineRefusal, readOnly, loginOwner, vouchedPeerDevice,
+    joinViewer, tailscaleControl, authenticated, profileRoster, engineRefusal, readOnly, loginOwner, vouchedPeerDevice, actor,
   };
 }

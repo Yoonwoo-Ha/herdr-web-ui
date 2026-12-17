@@ -197,6 +197,7 @@ export {
   transportFetch,
   wsEventsPath,
   type HttpTransportOptions,
+  type OvisCaller,
   type OvisEventSourceConstructor,
   type OvisEventSourceLike,
   type OvisSocketCloseEvent,

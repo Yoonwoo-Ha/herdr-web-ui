@@ -1,6 +1,6 @@
-import { closeSync, constants, fchmodSync, fstatSync, mkdirSync, openSync, renameSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { requestIdContext } from "../platform/http.ts";
+import { errorCode, JsonlFile } from "../platform/jsonl-file.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
 
 const FILE_BYTES = 1024 * 1024;
@@ -11,47 +11,31 @@ export const clientRequestId = (value: string | null): string | undefined => val
 export const requestMethod = (value: string): string => METHODS.has(value) ? value : "OTHER";
 
 export class RequestLog {
-  private fd: number | undefined;
-  private warned = false;
-  private readonly path: string;
+  private readonly file: JsonlFile;
+  /** a log that failed once, or was closed, stays off until the next start (a failure with its one warning) */
+  private disabled = false;
 
   constructor(stateDir: string) {
-    this.path = join(stateDir, "http-requests.jsonl");
+    this.file = new JsonlFile(join(stateDir, "http-requests.jsonl"), { fileBytes: FILE_BYTES, files: 2 });
     try {
-      mkdirSync(stateDir, { recursive: true, mode: 0o700 });
-      this.open();
+      this.file.open();
     } catch (error) {
       this.disable(error);
     }
   }
 
-  private open(): void {
-    this.fd = openSync(this.path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0), 0o600);
-    const stat = fstatSync(this.fd);
-    if (!stat.isFile()) {
-      this.disable({ code: "NOT_REGULAR_FILE" });
-      return;
-    }
-    fchmodSync(this.fd, 0o600);
-  }
-
   private disable(error: unknown): void {
-    this.close();
-    if (this.warned) return;
-    this.warned = true;
-    const code = typeof error === "object" && error !== null && "code" in error
-      && typeof error.code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(error.code) ? error.code : "UNKNOWN";
+    this.file.close();
+    if (this.disabled) return;
+    this.disabled = true;
     try {
-      console.warn(`Request log disabled: http-requests.jsonl (${code})`);
+      console.warn(`Request log disabled: http-requests.jsonl (${errorCode(error)})`);
     } catch { /* A diagnostic failure must not change the response or recurse. */ }
   }
 
   close(): void {
-    const fd = this.fd;
-    this.fd = undefined;
-    if (fd !== undefined) {
-      try { closeSync(fd); } catch { /* Best-effort telemetry must not break a response or shutdown. */ }
-    }
+    this.disabled = true;
+    this.file.close();
   }
 
   async handle(request: Request, dispatch: (headers: Headers) => Promise<Response | undefined>): Promise<Response | undefined> {
@@ -88,20 +72,8 @@ export class RequestLog {
         latency_ms: Math.round((performance.now() - started) * 1000) / 1000,
       }) + "\n";
       try {
-        if (this.fd !== undefined && line.length <= 1024) {
-          const bytes = Buffer.from(line);
-          if (bytes.length <= 1024) {
-            if (fstatSync(this.fd).size + bytes.length > FILE_BYTES) {
-              this.close();
-              renameSync(this.path, `${this.path}.1`);
-              this.open();
-            }
-            if (this.fd !== undefined) {
-              let written = 0;
-              while (written < bytes.length) written += writeSync(this.fd, bytes, written);
-            }
-          }
-        }
+        const bytes = Buffer.from(line);
+        if (!this.disabled && bytes.length <= 1024) this.file.append(bytes);
       } catch (error) {
         // Never change the answer or recursively log a writer failure.
         this.disable(error);

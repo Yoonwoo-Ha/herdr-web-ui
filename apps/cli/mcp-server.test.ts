@@ -33,6 +33,7 @@ import {
   createMcpHandler,
   isAllowedLoopbackHost,
   isLoopbackOrigin,
+  mcpCaller,
   parseMcpArgs,
   runMcpCommand,
   serveMcpStdio,
@@ -203,6 +204,28 @@ describe("MCP security primitives & arg validation", () => {
 });
 
 describe("MCP JSON-RPC 2.0 handler & surface filtering", () => {
+  it("names its MCP client and the tool a call runs to the host, for its remote action log", async () => {
+    const caller = mcpCaller();
+    const sent: Headers[] = [];
+    const client = createOvisClient({
+      url: "http://127.0.0.1:17421", client: caller.current,
+      fetchImpl: (async (_input: string | URL | Request, init?: RequestInit) => {
+        sent.push(new Headers(init?.headers));
+        return Response.json({ machines: [] });
+      }) as typeof fetch,
+    });
+    const handler = createMcpHandler({ client, caller });
+    await handler.handleMessage({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", clientInfo: { name: "claude-code", version: "2" } } });
+    await handler.handleMessage({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "machines.list", arguments: {} } });
+    expect(sent.map((headers) => [headers.get("x-ovis-client"), headers.get("x-ovis-tool")])).toEqual([["mcp:claude-code", "machines.list"]]);
+    expect(caller.current()).toEqual({ name: "mcp:claude-code", tool: undefined });
+    caller.named("Visual Studio Code");
+    expect(caller.current().name).toBe("mcp:Visual-Studio-Code");
+    caller.named("evil\"name\n");
+    expect(caller.current().name).toBe("mcp:Visual-Studio-Code");
+    await client.close();
+  });
+
   it("handles initialize, notifications/initialized, ping, tools/list, and tools/call", async () => {
     const client = makeFakeClient((url) => {
       if (url.includes("/api/machines")) {
