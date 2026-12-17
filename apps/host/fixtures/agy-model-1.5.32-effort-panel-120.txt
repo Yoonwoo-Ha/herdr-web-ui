@@ -1,0 +1,19 @@
+
+      ▄▀▀▄        Antigravity CLI 1.5.32
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 3.1 Pro (Low)
+   ▄▀▀    ▀▀▄     /home/user/projects/new-app
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Set Effort
+
+  ◂            ◉──────────────────────○            ▸
+              low                   high          
+    Faster responses, lighter reasoning — great for simpler tasks  (current)
+
+Keyboard: ←/→ Effort  enter Select  esc Go Back
+
+                                                                                                    Gemini 3.1 Pro · low

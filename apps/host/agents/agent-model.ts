@@ -16,6 +16,7 @@ export interface ModelHost {
   omo(socket: string, mayWrite: MayWrite, bind: (id: string | null, path: string | null) => string): ModelControl;
   pi(paneId: string, front: () => Promise<PiForegroundBridge | null>, changeMs: number | undefined, mayWrite: MayWrite): ModelControl;
   claude(): Promise<ModelControl | null>;
+  agy(): Promise<ModelControl | null>;
 }
 
 /**

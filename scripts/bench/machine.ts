@@ -1,9 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
-import { cpus, hostname, loadavg, platform, release, totalmem } from "node:os";
-import { resolve } from "node:path";
+import { cpus, homedir, hostname, loadavg, platform, release, totalmem } from "node:os";
+import { join, resolve } from "node:path";
 
 export const repo = resolve(import.meta.dir, "../..");
+
+/** Where the herdr-core the live dimensions start their host on is looked for: named for the run, on PATH, or a box's own copy. It may not exist. */
+export const coreBin = (): string =>
+  process.env["OVIS_HC_BIN"] || process.env["OVIS_TEST_HC_BIN"] || Bun.which("hc") || Bun.which("herdr-core") || join(homedir(), "ovis-remote", "bin", "herdr-core");
 
 export interface Commit {
   readonly sha: string;

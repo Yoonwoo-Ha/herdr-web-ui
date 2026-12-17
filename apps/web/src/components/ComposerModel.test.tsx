@@ -147,6 +147,15 @@ describe("the composer's model switch", () => {
     expect(checks(models())).toEqual([["axwith/gpt-6-luna", "true"], ["Opus 5.5", "false"], ["Sonnet 5", "false"]]);
   });
 
+  it("shows a model the conversation reports by the agent's own name for it under the id the agent lists, and any other report as received", async () => {
+    agent = { ...agent, via: "agy", models: [{ id: "gemini-4-neon", label: "Gemini 4 Neon" }, { id: "gemini-4-carbon", label: "Gemini 4 Carbon" }, { id: "twin-a", label: "Twin" }, { id: "twin-b", label: "Twin" }] };
+    for (const [reported, shown] of [["Gemini 4 Carbon", "gemini-4-carbon"], ["gemini-4-neon", "gemini-4-neon"], ["Twin", "Twin"], ["Gemini 9", "Gemini 9"]]) {
+      reports = { model: reported!, reasoning_effort: "high" };
+      await show("idle", "agy");
+      expect(pill().textContent).toBe(`${shown} high`);
+    }
+  });
+
   it("draws the words alone, with nothing to press, once the agent leaves nothing to choose", async () => {
     await show();
     agent = { ...agent, models: [{ id: "opus", label: "Opus 5.5" }], efforts: [] };

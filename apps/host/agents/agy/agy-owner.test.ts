@@ -9,7 +9,7 @@ import { paneConversation } from "../../panes/conversation.ts";
 import { forgetTranscriptState } from "../../panes/transcript-state.ts";
 import { holdForLife } from "../../platform/owner-guard.ts";
 import * as presence from "./agy-presence.ts";
-import { agyOwnsPane, agyStoreFromLocks, agyVisit, resolveAgyStore } from "./agy-store.ts";
+import { agyOwnsPane, agyShown, agyStoreFromLocks, agyVisit, resolveAgyStore } from "./agy-store.ts";
 import { agySelection } from "../../panes/agy-selection.ts";
 
 const pane = {
@@ -179,3 +179,29 @@ for (const scenario of ["left behind", "open only", "shared", "two locks", "redi
     }
   }));
 }
+
+it.skipIf(process.platform !== "linux" && process.platform !== "darwin")("names the conversation of the one lock the Agy in front holds, none where it holds none, and nothing where that cannot be told", () =>
+  withTempDir("agy-shown-", async (dir) => {
+    const first = conversation(dir, 1), second = conversation(dir, 2);
+    let owners = [{ pid: process.pid, name: "agy", argv: ["agy"] }];
+    const front = spyOn(herdr, "paneProcessInfo").mockImplementation(async () => ({ pane_id: pane.pane_id, foreground_processes: owners }));
+    const started = presence.processIdentity(process.pid)!.started;
+    const held: (() => void)[] = [];
+    try {
+      expect(await agyShown(pane)).toEqual({ pid: process.pid, started, session: null });
+      held.push(holdForLife(first.lock, "exclusive"));
+      expect(await agyShown(pane)).toEqual({ pid: process.pid, started, session: first.session });
+      // a second lock, a second Agy in front, no Agy in front, another agent: none of them names one conversation
+      held.push(holdForLife(second.lock, "exclusive"));
+      expect(await agyShown(pane)).toBeUndefined();
+      held.pop()!();
+      owners = [...owners, { pid: process.ppid, name: "agy", argv: ["agy"] }];
+      expect(await agyShown(pane)).toBeUndefined();
+      owners = [];
+      expect(await agyShown(pane)).toBeUndefined();
+      expect(await agyShown({ ...pane, agent: "claude" })).toBeUndefined();
+    } finally {
+      front.mockRestore();
+      for (const release of held) release();
+    }
+  }));

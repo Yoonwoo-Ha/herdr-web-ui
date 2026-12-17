@@ -12,6 +12,8 @@ import * as omoControl from "../agents/omo/omo-control.ts";
 import * as pi from "../agents/pi/pi.ts";
 import * as runtime from "../herdr-core/runtime.ts";
 import * as conversation from "../panes/conversation.ts";
+import * as agyStore from "../agents/agy/agy-store.ts";
+import * as agyModel from "./agy-model.ts";
 import * as claude from "./claude-model.ts";
 import { useTerminalCommandDeps } from "./type-command.ts";
 import { PI_BRIDGE_MODEL_VERSION } from "../../../packages/protocol/pi-ask-bridge.ts";
@@ -579,5 +581,153 @@ describe("a model change at the pane's write gate", () => {
     const before = inputLedger.mark(paneId);
     await expect(control.change({ effort: "high" })).rejects.toThrow("The agent in this pane changed: pick again from its list");
     expect(inputLedger.mark(paneId)).toBe(before);
+  });
+});
+
+describe("Antigravity's model switch: its own /model and /effort, typed for the Agy the terminal names", () => {
+  const LISTED = [
+    { id: "gemini-4-neon-high", label: "Gemini 4 Neon (High)" }, { id: "gemini-4-neon-low", label: "Gemini 4 Neon (Low)" },
+    { id: "gemini-4-carbon-medium", label: "Gemini 4 Carbon (Medium)" },
+  ];
+  /**
+   * An Agy at its prompt on herdr-core: the process the terminal names and the one Agy's lock scan names (agyShown),
+   * the conversation it shows, and the status row of its live screen. A line typed into it is answered by `send`.
+   */
+  function agyTerminal(send: (text: string, agy: { row: string | null; session: string | null }) => void = (text, agy) => {
+    if (text === "/model gemini-4-carbon") agy.row = "Gemini 4 Carbon · medium";
+    if (text === "/effort high") agy.row = "Gemini 4 Neon · high";
+  }) {
+    const agy = { pid: 7, front: 7 as number | null, started: "boot:100", session: "a" as string | null, row: "Gemini 4 Neon · low" as string | null, listed: LISTED as typeof LISTED | null };
+    const sent: string[] = [];
+    useTerminalCommandDeps({ heldApprovals: () => [], freeInput: async () => {}, inputEmpty: async () => true });
+    restores.push(() => useTerminalCommandDeps(null));
+    spy(runtime, "coreConnection", (() => ({
+      call: async (method: string, params: { text: string }, _timeout?: number, _cancel?: AbortSignal, beforeWrite?: () => void) => {
+        if (method === "terminal.get") return { foreground: { pid: agy.pid }, created_ms: 123, status: { state: "idle" } };
+        if (method === "terminal.send") {
+          beforeWrite?.();
+          sent.push(params.text);
+          send(params.text, agy);
+          return {};
+        }
+        throw new Error(method);
+      },
+    })) as unknown as typeof runtime.coreConnection);
+    spy(agyModel, "agyModelList", async () => agy.listed);
+    spy(agyStore, "agyShown", async () => agy.front === null ? undefined : { pid: agy.front, started: agy.started, session: agy.session });
+    spy(herdr, "paneRead", (async () => ({
+      text: ["> /effort", "  ⎿  Effort set to low", "", "─".repeat(60), ">", "─".repeat(60), agy.row === null ? "~/work · main · 42%" : `? for shortcuts${" ".repeat(12)}${agy.row}`].join("\n"),
+    })) as unknown as typeof herdr.paneRead);
+    return { agy, sent };
+  }
+  const TERMINAL = { status: 404, body: { error: { code: "model_in_terminal", message: "Ovis could not read Antigravity's models or its status row: pick one in its terminal with /model" } } };
+
+  it("lists Agy's models as its status row names them, and types the slug of a pick once, confirmed by that row", async () => {
+    const paneId = freshPane();
+    panes({ [paneId]: { agent: "agy" } });
+    const { sent } = agyTerminal();
+    const listed = await json(await route(paneId));
+    expect(listed).toEqual({ status: 200, body: {
+      via: "agy", binding: expect.any(String), models: [{ id: "gemini-4-neon", label: "Gemini 4 Neon" }, { id: "gemini-4-carbon", label: "Gemini 4 Carbon" }],
+      efforts: [{ id: "low", label: "low" }, { id: "high", label: "high" }], current: { model: "gemini-4-neon", effort: "low" },
+    } });
+    const { binding } = listed.body;
+    expect(await json(await route(paneId, { binding, effort: "high" }))).toMatchObject({ status: 200, body: { binding, applied: true, current: { model: "gemini-4-neon", effort: "high" } } });
+    expect(await json(await route(paneId, { binding, model: "gemini-4-carbon" }))).toMatchObject({
+      status: 200, body: { binding, applied: true, current: { model: "gemini-4-carbon", effort: "medium" }, efforts: [{ id: "medium", label: "medium" }] },
+    });
+    // a level the model in force does not list is refused before anything is typed
+    expect((await route(paneId, { binding, effort: "high" }))!.status).toBe(409);
+    expect(sent).toEqual(["/effort high", "/model gemini-4-carbon"]);
+  });
+
+  it.each(["process", "birth", "conversation", "front"])("types nothing for a pick listed before the %s changed", async (changed) => {
+    const paneId = freshPane();
+    panes({ [paneId]: { agent: "agy" } });
+    const { agy, sent } = agyTerminal();
+    const binding = (await json(await route(paneId))).body["binding"];
+    expect(binding).toBeString();
+    const before = inputLedger.mark(paneId);
+    if (changed === "process") { agy.pid = 8; agy.front = 8; }
+    if (changed === "birth") agy.started = "boot:200";
+    if (changed === "conversation") agy.session = "b";
+    // the terminal still names the process, but another Agy than it is in front of the pane
+    if (changed === "front") agy.front = 9;
+    expect(await json(await route(paneId, { binding, model: "gemini-4-carbon" }))).toMatchObject({ status: 409, body: { error: { code: "model_change_failed" } } });
+    expect([sent, inputLedger.mark(paneId)]).toEqual([[], before]);
+    if (changed === "front") return;
+    // the list read again is bound to what the pane shows now
+    const fresh = (await json(await route(paneId))).body["binding"];
+    expect(fresh).toBeString();
+    expect(fresh).not.toBe(binding);
+    expect((await route(paneId, { binding: fresh, model: "gemini-4-carbon" }))!.status).toBe(200);
+    expect(sent).toEqual(["/model gemini-4-carbon"]);
+  });
+
+  it("types nothing where Agy came to show another conversation while the pick waited for a typing lease", async () => {
+    const paneId = freshPane();
+    panes({ [paneId]: { agent: "agy" } });
+    const { agy, sent } = agyTerminal();
+    const binding = (await json(await route(paneId))).body["binding"];
+    const lease = leaseHeld(paneId);
+    const changing = route(paneId, { binding, model: "gemini-4-carbon" });
+    await lease.revoked;
+    agy.session = "b";
+    lease.ack();
+    expect((await changing)!.status).toBe(409);
+    expect(sent).toEqual([]);
+  });
+
+  it("types nothing where a new process came to show a first conversation of someone else's while the pick waited for a typing lease", async () => {
+    const paneId = freshPane();
+    panes({ [paneId]: { agent: "agy" } });
+    const { agy, sent } = agyTerminal();
+    agy.session = null;
+    const binding = (await json(await route(paneId))).body["binding"];
+    const lease = leaseHeld(paneId);
+    const changing = route(paneId, { binding, model: "gemini-4-carbon" });
+    await lease.revoked;
+    // the lease's holder sent the process its first prompt: that conversation is not one this pick's own command opened
+    agy.session = "theirs";
+    lease.ack();
+    expect((await changing)!.status).toBe(409);
+    expect(sent).toEqual([]);
+  });
+
+  it("lets a process that showed no conversation take up the one its first command opens, and refuses the list from before it", async () => {
+    const paneId = freshPane();
+    panes({ [paneId]: { agent: "agy" } });
+    // Agy 1.5.32 takes its lock, and so names its conversation, with the first command of a new process
+    const { agy, sent } = agyTerminal((text, shown) => {
+      shown.session = "first";
+      if (text === "/effort high") shown.row = "Gemini 4 Neon · high";
+      if (text === "/model gemini-4-carbon") shown.row = "Gemini 4 Carbon · medium";
+    });
+    agy.session = null;
+    const binding = (await json(await route(paneId))).body["binding"];
+    const changed = await json(await route(paneId, { binding, effort: "high" }));
+    expect(changed).toMatchObject({ status: 200, body: { applied: true, current: { effort: "high" } } });
+    expect(changed.body["binding"]).not.toBe(binding);
+    expect((await route(paneId, { binding, model: "gemini-4-carbon" }))!.status).toBe(409);
+    expect((await route(paneId, { binding: changed.body["binding"], model: "gemini-4-carbon" }))!.status).toBe(200);
+    expect(sent).toEqual(["/effort high", "/model gemini-4-carbon"]);
+  });
+
+  it("leaves the pick to Agy's terminal where the Agy in front, its conversation, its status row or its list cannot be read", async () => {
+    const paneId = freshPane();
+    panes({ [paneId]: { agent: "agy" } });
+    const { agy, sent } = agyTerminal();
+    const binding = (await json(await route(paneId))).body["binding"];
+    for (const unread of [() => { agy.front = null; }, () => { agy.row = null; }, () => { agy.listed = null; }]) {
+      const was = { ...agy };
+      unread();
+      expect(await json(await route(paneId))).toEqual(TERMINAL);
+      expect((await route(paneId, { binding, model: "gemini-4-carbon" }))!.status).toBe(409);
+      expect(await json(await route(paneId, { model: "gemini-4-carbon" }))).toEqual(TERMINAL);
+      Object.assign(agy, was);
+    }
+    expect(sent).toEqual([]);
+    useTerminalCommandDeps(null);
+    expect(await json(await route(paneId))).toEqual({ status: 404, body: { error: { code: "model_in_terminal", message: "Ovis types /model for Antigravity only on herdr-core: pick one in its terminal" } } });
   });
 });

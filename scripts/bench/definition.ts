@@ -57,7 +57,7 @@ export const METRICS: readonly MetricDefinition[] = [
   },
   {
     id: "chat.declared_share.{harness}", dimension: "chat", unit: "percent", direction: "higher", target: { kind: "exact", value: 100 },
-    procedure: "The harness's built-in command catalog as the host builds it for an empty home and folder: the share of commands whose form typed without an argument has an ending Chat knows (sent as data on the agent's own channel, an effect the host reads back, a dialog shown as a card, or a dialog Chat opens itself in place of sending, as Earlier sessions for /resume). This is what the catalog declares, not an executed result.",
+    procedure: "The harness's built-in command catalog as the host builds it for an empty home and folder: the share of commands whose form typed without an argument has an ending Chat knows (sent as data on the agent's own channel, an effect the host reads back, a dialog shown as a card, or a dialog Chat opens itself in place of sending: Earlier sessions for /resume, and the pane's model switch for a command whose row names it as its picker, where the scored host has that switch. A switch that types the agent's own command exists only on a herdr-core and not on Windows, so it counts only where this machine has the herdr-core the live dimensions run on). This is what the catalog declares, not an executed result.",
     why: "A command the user must finish in the terminal breaks the promise that a conversation can be driven from Chat.",
   },
   {

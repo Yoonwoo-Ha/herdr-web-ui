@@ -20,6 +20,13 @@ export interface SlashCommand {
   visibility?: "offered" | "agent-hidden";
   /** Omit this ordinary live control from Chat suggestions without changing how typed commands run. */
   readonly chatPaletteHidden?: true;
+  /**
+   * The argument Chat picks itself where the command is sent without one: in place of sending it, Chat opens the
+   * pane's model switch (GET /api/pane/model) at its models or its reasoning levels, and the pick goes to the agent as
+   * that switch sends it (Antigravity's `/model` and `/effort`). Only where the pane has the switch and something to
+   * choose there; elsewhere, and from a client that does not know this field, the command is sent as typed.
+   */
+  readonly picker?: "model" | "effort";
   /** where this row came from, and whether it was checked against the running agent version */
   provenance?: {
     /** how the row was found: `scan` read from disk, `static` shipped with the bridge, `native` asked of the agent */

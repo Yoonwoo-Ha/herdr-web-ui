@@ -29,6 +29,8 @@ import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { userErrorMessage } from "../lib/userError.ts";
 
 type Change = { model: string } | { effort: string };
+/** the part of the switch a command's argument is picked in (SlashCommand.picker) */
+export type ModelPart = "model" | "effort";
 
 /** Whether the id an agent gives a model and the one a conversation reports are one model's: the same, or the agent's `<provider>/<id>` (OmO's) and that id alone. */
 const sameModel = (agents: string | null, conversations: string | null): boolean => agents !== null && conversations !== null && (agents === conversations || agents.endsWith(`/${conversations}`));
@@ -43,6 +45,17 @@ export function reportedModelName(id: string, offered: readonly PaneModelChoice[
   if (known.named) return known;
   const spelled = offered.filter((choice) => sameModel(choice.id, id));
   return spelled.length === 1 ? { text: spelled[0]!.label, named: spelled[0]!.label !== id } : known;
+}
+
+/**
+ * The model a conversation reports, by the id the agent lists it under: Antigravity's conversation names its model as
+ * its status row does ("Gemini 4 Carbon"), which is the name of one choice of its list, not that choice's id. A report
+ * that is a listed id, or the name of no single choice, stands as received.
+ */
+function listedAs(reported: string, offered: readonly PaneModelChoice[]): string {
+  if (offered.some((choice) => choice.id === reported)) return reported;
+  const named = offered.filter((choice) => choice.label === reported);
+  return named.length === 1 ? named[0]!.id : reported;
 }
 
 /** The id a conversation will give the model an agent answered with: OmO and a plain pi name a model `<provider>/<id>` (apps/host/pane-models/omo-model.ts, pi-model.ts) and their conversation reports that id alone; any other agent's id is the same in both. */
@@ -85,6 +98,8 @@ export function usePaneModel(paneId: string, agent: string | null, metadata: Con
   const [answered, setAnswered] = useState<{ effort: string | null; model: string | null; reported: string } | null>(null);
   const reported = `${scope}\0${metadata?.model ?? ""}\0${metadata?.reasoning_effort ?? ""}`;
   const [again, setAgain] = useState(0);
+  /** opens the switch at one of its parts, where its button is drawn and no change is out; false where it did not open */
+  const opener = useRef<((part: ModelPart) => boolean) | null>(null);
   /** counts the changes sent: a read that went out before one would put back what the change replaced */
   const changes = useRef(0);
   const now = useRef(scope);
@@ -161,11 +176,17 @@ export function usePaneModel(paneId: string, agent: string | null, metadata: Con
   const settle = useCallback(() => setPhase((now) => now.kind === "failed" ? { kind: "idle" } : now), []);
   const readAgain = useCallback(() => setAgain((count) => count + 1), []);
 
-  const told = { model: metadata?.model ?? state?.current.model ?? null, effort: metadata?.reasoning_effort ?? state?.current.effort ?? null };
+  const reportedModel = metadata?.model ?? null;
+  const told = { model: reportedModel === null ? state?.current.model ?? null : listedAs(reportedModel, state?.models ?? []), effort: metadata?.reasoning_effort ?? state?.current.effort ?? null };
   const held = answered !== null && answered.reported === reported ? answered : null;
   const shown = held === null ? told
     : { model: held.model === null || sameModel(held.model, told.model) ? told.model : held.model, effort: held.effort };
-  return { agent, state, trouble, phase, shown, change, settle, readAgain };
+  return { agent, state, trouble, phase, shown, change, settle, readAgain, opener };
+}
+
+/** Whether the switch has that part of a command's argument to choose: more than one model, or more than one level. */
+export function offersPart(state: PaneModelState | null, part: ModelPart): boolean {
+  return state !== null && (part === "model" ? listedModels(state).length > 1 : state.efforts.length > 1);
 }
 
 /** The models the panel lists: the agent's own and, before them, the one it runs where its list does not name it, by its id. */
@@ -217,11 +238,22 @@ function ModelButton({ control, children }: ModelSwitchProps) {
   const paneShown = useContext(PaneShownContext);
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const { phase, change, settle, trouble } = control;
-  const close = useCallback(() => { setOpen(false); settle(); }, [settle]);
+  /** the part a command opened the panel for, which takes the focus there; null once the button opened it */
+  const [start, setStart] = useState<ModelPart | null>(null);
+  const { phase, change, settle, trouble, opener } = control;
+  const close = useCallback(() => { setOpen(false); setStart(null); settle(); }, [settle]);
   useEffect(() => { if (!paneShown) setOpen(false); }, [paneShown]);
 
   const changing = phase.kind === "changing";
+  useEffect(() => {
+    opener.current = (part) => {
+      if (changing || !paneShown) return false;
+      setStart(part);
+      setOpen(true);
+      return true;
+    };
+    return () => { opener.current = null; };
+  }, [opener, changing, paneShown]);
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     if (!changing) { setSlow(false); return; }
@@ -261,7 +293,7 @@ function ModelButton({ control, children }: ModelSwitchProps) {
         </span>
         {says !== null && <span className="visually-hidden">{says}</span>}
       </button>
-      {visible && anchor.current && <ModelMenu anchor={anchor.current} agent={control.agent} state={control.state} trouble={trouble} refused={refused}
+      {visible && anchor.current && <ModelMenu anchor={anchor.current} agent={control.agent} state={control.state} trouble={trouble} refused={refused} start={start}
         onChange={change} onClose={close} onRetry={control.readAgain} />}
     </>
   );
@@ -300,6 +332,8 @@ interface ModelMenuProps {
   trouble: ModelTrouble | null;
   /** why the agent did not take the last change, said over the lists; null where it took it */
   refused: string | null;
+  /** the part the panel was opened for (`/effort` sent alone: the levels), which takes the focus; null for the models */
+  start: ModelPart | null;
   onChange: (wanted: Change) => void;
   onClose: () => void;
   onRetry: () => void;
@@ -311,7 +345,7 @@ interface ModelMenuProps {
  * only where the list is long enough to need one (more than seven), with Show more past the sixth. Under them the
  * reasoning levels as one segmented row, the level in force chosen. Over the lists the cause of a refused change, or
  * why there are none (picked in the agent's terminal, or a read that failed, with Try again); under them, for Claude
- * Code, that it keeps the pick for its new sessions too. A popover hanging from the pill
+ * Code and Antigravity, that it keeps the pick for its new sessions too. A popover hanging from the pill
  * on a wide screen, the app's bottom sheet on a phone. What is already in force is picked without a request.
  */
 const POPOVER_GAP = 4;
@@ -347,7 +381,7 @@ const MODEL_LONG_CLASS = "h-[var(--model-box)] min-h-[min(calc(var(--model-pitch
 const NOTE_ROW_CLASS =
   "flex flex-none items-start gap-[var(--space-2)] m-0 py-[var(--space-2-5)] text-md leading-[var(--lh-base)] [overflow-wrap:anywhere] select-text [&_span]:flex-auto [&_span]:min-w-0 [&_svg]:flex-none [&_svg]:w-[var(--icon-size-md)] [&_svg]:h-[var(--icon-size-md)] [&_svg]:mt-[calc((1lh-var(--icon-size-md))/2)]";
 
-function ModelMenu({ anchor, agent, state, trouble, refused, onChange, onClose, onRetry }: ModelMenuProps) {
+function ModelMenu({ anchor, agent, state, trouble, refused, start, onChange, onClose, onRetry }: ModelMenuProps) {
   const t = useT();
   const id = useId();
   const surface = useRef<HTMLDivElement>(null);
@@ -419,11 +453,13 @@ function ModelMenu({ anchor, agent, state, trouble, refused, onChange, onClose, 
   const initialFocus = useCallback((): HTMLElement | boolean => {
     const panel = surface.current;
     if (panel === null) return false;
+    const level = start === "effort" ? panel.querySelector<HTMLElement>('.composer-model-efforts [tabindex="0"]') : null;
+    if (level !== null) return level;
     // a finger gets no keyboard it did not ask for: the field waits for a tap there
     const field = window.matchMedia?.("(pointer: coarse)").matches === true ? null : panel.querySelector<HTMLElement>("input");
     // a panel with nothing to press (why the agent is picked in its terminal) takes the focus itself, so a sheet holds it
     return field ?? panel.querySelector<HTMLElement>('[role="menu"] [tabindex="0"], .composer-model-retry') ?? panel;
-  }, []);
+  }, [start]);
   useLayoutEffect(() => {
     if (surfaceNode === null) return;
     if (document.activeElement && surfaceNode.contains(document.activeElement)) return;
@@ -624,7 +660,7 @@ function ModelMenu({ anchor, agent, state, trouble, refused, onChange, onClose, 
           <div className={segmentedClasses("composer-model-levels flex-wrap", { display: "flex" })} role="menu" aria-labelledby={`${id}-effort`}>{levelRows}</div>
         </div>
       )}
-      {state?.via === "claude" && <p className={cn("composer-model-foot flex-none m-0 py-[var(--space-2)] [border-top:var(--hairline)_solid_var(--border)] text-text-dim text-xs leading-[var(--lh-base)]", sheet ? "px-0" : "px-[var(--space-3)]")}>{t("Claude Code may also keep what you pick as its default for new sessions.")}</p>}
+      {(state?.via === "claude" || state?.via === "agy") && <p className={cn("composer-model-foot flex-none m-0 py-[var(--space-2)] [border-top:var(--hairline)_solid_var(--border)] text-text-dim text-xs leading-[var(--lh-base)]", sheet ? "px-0" : "px-[var(--space-3)]")}>{state.via === "claude" ? t("Claude Code may also keep what you pick as its default for new sessions.") : t("Antigravity also keeps what you pick as its default for new sessions.")}</p>}
     </>
   );
   const described = refused !== null ? `${id}-refused` : trouble !== null ? `${id}-trouble` : undefined;

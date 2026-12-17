@@ -325,6 +325,31 @@ export async function agyFreshSession(pane: Pick<HerdrPane, "agent" | "pane_id">
   } catch { return null; }
 }
 
+/**
+ * The Agy in front of the pane and the conversation it shows, for a control bound to both (pane-control.ts): the
+ * session of the one lock its process holds, or null where it provably holds none (it has shown no conversation yet).
+ * Undefined where that cannot be told: no single Agy in front, more than one lock, a lock that cannot be read, a
+ * process replaced during the read, or a platform whose locks are not read this way.
+ */
+export async function agyShown(pane: Pick<HerdrPane, "agent" | "pane_id">): Promise<{ pid: number; started: string; session: string | null } | undefined> {
+  if (pane.agent !== "agy" || (process.platform !== "linux" && process.platform !== "darwin")) return undefined;
+  try {
+    const owner = await agyPaneProcess(pane.pane_id);
+    if (!owner) return undefined;
+    const before = processIdentity(owner.pid);
+    if (!before) return undefined;
+    // As in readAgyStore: the pane must still name this process, asked before its locks are read.
+    const current = await agyPaneProcess(pane.pane_id);
+    if (current?.pid !== owner.pid) return undefined;
+    const paths = await heldPaths(owner.pid);
+    if (paths === null) return undefined;
+    const store = paths.length === 0 ? null : agyStoreFromLocks(paths);
+    if (paths.length > 0 && store === null) return undefined;
+    const after = processIdentity(owner.pid);
+    return before.started === after?.started ? { pid: owner.pid, started: before.started, session: store?.session ?? null } : undefined;
+  } catch { return undefined; }
+}
+
 export function sameAgyStore(a: AgyStore, b: AgyStore | null): boolean {
   return b !== null && a.pid === b.pid && a.started === b.started && a.path === b.path
     && a.ledgerIdentity === b.ledgerIdentity;

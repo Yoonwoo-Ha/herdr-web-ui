@@ -93,6 +93,8 @@ it("lists the Chat-usable 1.5.30 builtins and omits terminal-only screens and re
   ].sort());
   expect(commands.every(({ source }) => source === "builtin")).toBeTrue();
   expect(commands.filter(({ chatPaletteHidden }) => chatPaletteHidden)).toEqual([]);
+  // Chat picks these two commands' argument in the pane's model switch
+  expect(commands.flatMap(({ name, picker }) => picker ? [[name, picker]] : [])).toEqual([["effort", "effort"], ["model", "model"]]);
   for (const name of ["fast", "planning", "teamwork-preview", "config", "settings", "permissions", "agents", "hooks", "mcp", "voice", "record",
     "keybindings", "usage", "quota", "credits", "context", "changelog", "artifact", "diff", "help", "tasks", "rewind", "undo",
     "feedback", "logout", "codesearch", "cs", "search", "switch", "conversation"]) {

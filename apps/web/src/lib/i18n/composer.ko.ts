@@ -295,6 +295,7 @@ export const COMPOSER_KO: Record<string, string> = {
   "The agent did not answer in time. Check its terminal.": "에이전트가 제때 답하지 않았습니다. 터미널을 확인하세요.",
   "Could not read the agent's models: {reason}": "에이전트의 모델 목록을 읽지 못했습니다: {reason}",
   "Claude Code may also keep what you pick as its default for new sessions.": "Claude Code는 고른 값을 새 세션의 기본값으로도 저장할 수 있습니다.",
+  "Antigravity also keeps what you pick as its default for new sessions.": "Antigravity는 고른 값을 새 세션의 기본값으로도 저장합니다.",
   "Changing the reasoning level…": "추론 수준 바꾸는 중…",
   "A side question can't carry files or comments.": "곁가지 질문에는 파일이나 코멘트를 붙일 수 없습니다.",
   "Write your question after /btw.": "/btw 뒤에 질문을 쓰세요.",

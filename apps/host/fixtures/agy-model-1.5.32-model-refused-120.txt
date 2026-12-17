@@ -1,0 +1,37 @@
+
+      ▄▀▀▄        Antigravity CLI 1.5.32
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Carbon (Medium)
+   ▄▀▀    ▀▀▄     /home/user/projects/new-app
+  ▄▀▀      ▀▀▄
+
+> /effort
+  ⎿  Exited /effort command
+
+> /effort
+  ⎿  Effort set to high
+
+> /model
+  ⎿  Exited /model command
+
+> /model
+  ⎿  Model set to Gemini 4 Neon (Medium)
+
+> /model
+  ⎿  Model already set to Gemini 4 Neon (Medium)
+
+> /model
+  ⎿  Model set to Gemini 4 Carbon (Medium)
+
+> /model
+  ⎿  Invalid model "nosuchmodel" (available: gemini-4-neon-high, gemini-4-neon-xhigh, gemini-4-neon-medium,
+     gemini-4-neon-low, gemini-4-carbon-high, gemini-4-carbon-medium, gemini-4-carbon-low, gemini-4-hydrogen-high,
+     gemini-4-hydrogen-xhigh, gemini-4-hydrogen-medium, gemini-4-hydrogen-low, gemini-4-argon-high,
+     gemini-4-argon-medium, gemini-4-argon-low, gemini-3.8-flash-high, gemini-3.8-flash-medium, gemini-3.8-flash-low,
+     gemini-3.7-flash-high, gemini-3.7-flash-medium, gemini-3.7-flash-low, gemini-3.6-flash-high,
+     gemini-3.6-flash-medium, gemini-3.6-flash-low, gemini-3.1-pro-high, gemini-3.1-pro-low)
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                                 Gemini 4 Carbon · medium

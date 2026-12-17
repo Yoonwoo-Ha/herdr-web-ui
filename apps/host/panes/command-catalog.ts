@@ -36,6 +36,7 @@ function sourceBuiltins(source: AgentCommandSource, version?: string | null): Sl
   return builtinNames.map((name) => ({
     name, description: source.descriptions?.[name] ?? DESCRIPTIONS[name] ?? `Run /${name}`, source: "builtin",
     forms: [...(source.forms?.[name] ?? UNKNOWN_FORMS)], visibility: visibility(source, name), provenance: { transport: "static", verified },
+    ...(source.pickers && Object.hasOwn(source.pickers, name) && { picker: source.pickers[name]! }),
   }));
 }
 

@@ -29,7 +29,7 @@ const descriptions = {
   goal: "Run autonomously until the goal is verified complete",
   "grill-me": "Have the agent interview you one question at a time before it starts work",
   learn: "Capture session corrections as persistent rules or skills",
-  model: "Run a single prompt on another model",
+  model: "Set a model, or run a single prompt on another model",
   open: "Open the path inside your default system editor",
   plan: "Explore the codebase, clarify requirements, and draft a reviewable implementation plan",
   plugin: "Install, uninstall, enable, disable, or list plugins", plugins: "Install, uninstall, enable, disable, or list plugins",
@@ -52,7 +52,7 @@ const forms: Record<string, CommandForm[]> = {
   ...Object.fromEntries(["agy-customizations", "antigravity-guide", "compact", "copy", "fork", "branch", "grill-me", "learn", "plan",
     "remote-control", "title"].map((name) => [name, OPTIONAL])),
   // bare /btw reopens the last side answer as a card above agy's own prompt; bare /effort, /model, /plugin,
-  // /skills and /statusline open a TUI panel
+  // /skills and /statusline open a TUI panel. Chat picks /model's and /effort's argument itself (pickers below)
   ...Object.fromEntries(["add-dir", "boost", "browser", "btw", "effort", "goal", "model", "open", "rename", "schedule", "swarm",
     "teamwork"].map((name) => [name, REQUIRED])),
   plugin, plugins: plugin,
@@ -66,6 +66,8 @@ export const source: AgentCommandSource = {
   builtins: Object.keys(descriptions),
   descriptions,
   forms,
+  // `/model <slug>` and `/effort <level>` set it without the panel (recorded on 1.5.32: pane-models/agy-model.ts)
+  pickers: { model: "model", effort: "effort" },
   // the 1.5.30 command table the builtin list, descriptions and forms were checked against
   pin: "1.5.30",
   discover({ home, cwd, repoRoot }) {

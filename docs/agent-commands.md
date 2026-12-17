@@ -47,6 +47,16 @@ syntax the agent supports. A custom agent without those capabilities keeps the o
 terminal path. [Pane controls](../apps/host/pane-models/) check the live connection or
 process when a request arrives. An agent name alone cannot authorize a write.
 
+Claude Code and Antigravity take a model or effort change only as their own typed command
+([`typed-model.ts`](../apps/host/pane-models/typed-model.ts)): `/model` with the id or slug their
+own list gives, or `/effort` with a level. The line goes through the same write gate as any typed
+command ([`type-command.ts`](../apps/host/pane-models/type-command.ts)), only while the agent is
+at rest at an empty prompt, and it counts once the agent reports the value back: Claude Code in
+its transcript, Antigravity on the status row under its input box. A pick is bound to the
+terminal, the process in front of it and the conversation that process shows. When one of them
+changed since the list was read, nothing is typed and the picker reads the list again. Where the
+report cannot be read, the terminal is the place to pick.
+
 Chat, the CLI and MCP use the [native SDK](native-sessions.md). The browser keeps its
 connection for typing and acknowledgements. A script can open a connection for a single
 submit. Both use [OvisChannel](../packages/sdk/channel.ts) and the
@@ -92,6 +102,16 @@ Some listed commands only work with an argument: their row has forms, none of th
 (Claude's `/fast`, Codex's `/review`, Hermes' `/new`, cmd's `/model`). Sent without one, the agent
 opens its own picker in the pane, so the send is marked `terminal-required` from the start
 ([`commandSendFrom`](../apps/host/panes/command-sends.ts)). It still goes to the agent.
+
+Chat picks the argument of some commands itself. A row with a `picker` (Antigravity's `/model`
+and `/effort`) names a part of the pane's model switch
+([`pane-model.ts`](../packages/protocol/pane-model.ts)): its models or its reasoning levels. Sent
+without an argument from a pane whose switch has that part to choose, the command is not sent.
+Chat opens the switch there, and the pick goes to the agent as the switch sends it. Where the pane
+has no switch, and from an app that does not know the field, the command is sent as typed and
+ends as before, `terminal-required`. Claude Code's `/model` and `/effort` keep their own dialogs
+as cards: those offer a pick for this session only and Ultracode's switch, which the model switch
+does not.
 
 Chat opens **Earlier sessions** for a bare `/resume` and never sends it. An app of 0.5.16 or older
 (the Android 1.0.13 shell bundles one) still sends it as plain text, because it only caught

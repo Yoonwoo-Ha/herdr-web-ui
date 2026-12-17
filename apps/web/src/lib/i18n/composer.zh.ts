@@ -295,6 +295,7 @@ export const COMPOSER_ZH: Record<string, string> = {
   "The agent did not answer in time. Check its terminal.": "代理未及时响应。请查看其终端。",
   "Could not read the agent's models: {reason}": "无法读取代理的模型列表：{reason}",
   "Claude Code may also keep what you pick as its default for new sessions.": "Claude Code 可能也会把所选内容保存为新会话的默认值。",
+  "Antigravity also keeps what you pick as its default for new sessions.": "Antigravity 也会把所选内容保存为新会话的默认值。",
   "Changing the reasoning level…": "正在更改推理级别…",
   "A side question can't carry files or comments.": "旁支问题不能附带文件或评论。",
   "Write your question after /btw.": "请在 /btw 后写下问题。",

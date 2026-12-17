@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { assetsFor, ensureBuiltClient } from "../built-client.ts";
 import { IsolatedCore, coreFolder, stoppedCleanly } from "../test-hc.ts";
-import { repo } from "./machine.ts";
+import { coreBin, repo } from "./machine.ts";
 
 export const PROMPT = "OVIS_BENCH> ";
 
@@ -28,7 +27,7 @@ export interface Snapshot {
 }
 
 function hcBin(): string {
-  const found = process.env["OVIS_HC_BIN"] || process.env["OVIS_TEST_HC_BIN"] || Bun.which("hc") || Bun.which("herdr-core") || join(homedir(), "ovis-remote", "bin", "herdr-core");
+  const found = coreBin();
   assert.ok(existsSync(found), `no herdr-core executable (${found}): set OVIS_HC_BIN`);
   return found;
 }

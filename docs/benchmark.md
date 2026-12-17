@@ -58,7 +58,12 @@ another.
 The catalog the host builds for an empty home and folder is read with no agent running. A command typed without an
 argument has a known ending when it goes as data on the agent's own channel, when its effect is one the host reads
 back, when it opens a dialog the catalog names, or when Chat opens a dialog of its own in place of sending it (Earlier
-sessions for `/resume`). This scores what the catalog declares. It does not run the commands.
+sessions for `/resume`; the pane's model switch for a command whose row names it as its picker, where the harness has
+that switch on the scored host). Claude Code's and Antigravity's switch types the agent's own command, which an Ovis
+host does only on herdr-core and not on Windows. So such a command counts only where this machine has the herdr-core
+the other dimensions start their host on, and ends in the terminal elsewhere, as it does for a PC on herdr. The
+result's details record which it was (`typesCommands`). This scores what the catalog declares. It does not run the
+commands.
 
 ### Speed
 

@@ -75,6 +75,11 @@ export interface AgentDriver {
   readonly models?: ModelProbe;
   /** Model and reasoning controls bound to the process occupying this pane. */
   readonly model?: (pane: HerdrPane, host: ModelHost) => ModelControl | null | Promise<ModelControl | null>;
+  /**
+   * `model` types the agent's own command into its terminal (pane-models/typed-model.ts), so a host that types no
+   * commands has no such control (type-command.ts canTypeTerminalCommand: a local herdr-core, not on Windows).
+   */
+  readonly typedModel?: true;
   readonly terminalModelReason?: (canType: boolean) => string;
   readonly launch: ShellLaunch | NativeLaunch;
   readonly resume?: ReturnType<typeof sessionResume>;
@@ -103,7 +108,7 @@ const drivers = {
     approval: { ...claudeApprovals, selection: claudeHookSelection, generation: claudeGeneration },
     prompt: dialogs("claude", { suggestion: parseClaudeSuggestion }),
     stream: streamReaders.claude, resume: sessionResume("claude", "-r"),
-    model: (_pane, host) => host.claude(), backslashContinuesLine: true, launch: { projectSettings: true, args: agentStartArgs },
+    model: (_pane, host) => host.claude(), typedModel: true, backslashContinuesLine: true, launch: { projectSettings: true, args: agentStartArgs },
     terminalModelReason: (canType) => canType
       ? "Ovis could not read Claude Code's models: pick one in its terminal with /model"
       : "Ovis types /model for Claude Code only on herdr-core: pick one in its terminal",
@@ -160,7 +165,13 @@ const drivers = {
   devin: { models: cliProbe("devin"), prompt: ownDialogs("devin"), page: pageReaders.devin, resume: sessionResume("devin") },
   hermes: { prompt: dialogs("hermes", { approval: recordedApproval("hermes") }), page: pageReaders.hermes, resume: sessionResume("hermes") },
   grok: { models: cliProbe("grok"), stream: streamReaders.grok, resume: sessionResume("grok") },
-  agy: { models: cliProbe("agy"), prompt: ownDialogs("agy", recordedApproval("agy")), stream: streamReaders.agy, resume: sessionResume("agy") },
+  agy: {
+    models: cliProbe("agy"), prompt: ownDialogs("agy", recordedApproval("agy")), stream: streamReaders.agy, resume: sessionResume("agy"),
+    model: (_pane, host) => host.agy(), typedModel: true,
+    terminalModelReason: (canType) => canType
+      ? "Ovis could not read Antigravity's models or its status row: pick one in its terminal with /model"
+      : "Ovis types /model for Antigravity only on herdr-core: pick one in its terminal",
+  },
   letta: { models: cliProbe("letta"), prompt: ownDialogs("letta"), stream: streamReaders.letta },
   kiro: { prompt: ownDialogs("kiro", recordedApproval("kiro")), page: pageReaders.kiro },
   "prime-agent": { models: cliProbe("prime-agent"), stream: streamReaders.pi },

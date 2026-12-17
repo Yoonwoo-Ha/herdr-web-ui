@@ -1,9 +1,11 @@
 import { describe, expect, it } from "bun:test";
+import type { HerdrPane, SlashCommand } from "../../packages/protocol/protocol.ts";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { definitionOf, DIMENSIONS, METRICS, metricIds, meetsTarget, type Dimension, type DimensionRecord, type Pair } from "./definition.ts";
 import recorded from "./baseline.json";
+import { endingOf } from "./chat.ts";
 import { parseDimension, printDimension, sameFolder } from "./dimension.ts";
 import { loadRecord, overLoaded, runningTasks, steadyPair } from "./machine.ts";
 import { baselineOf, pairedNoise, stable, summaryMarkdown, type BenchResult } from "./report.ts";
@@ -22,6 +24,22 @@ function result(dimensions: Partial<Record<Dimension, DimensionRecord>>, highest
     dimensions: { ...skipped(), ...dimensions },
   };
 }
+
+describe("chat completeness", () => {
+  const pane = (agent: string) => ({ pane_id: "bench", terminal_id: "bench", agent }) as HerdrPane;
+  const row = (picker?: SlashCommand["picker"]): SlashCommand => ({
+    name: "model", description: "", source: "builtin", forms: [{ match: "other", interaction: "unknown" }], ...(picker && { picker }),
+  });
+
+  it("counts a command whose argument Chat picks in the pane's model switch as ending in Chat, sent bare", () => {
+    expect([endingOf("agy", row(), [row()], pane("agy"), true), endingOf("agy", row("model"), [row("model")], pane("agy"), true)]).toEqual(["terminal", "dialog"]);
+  });
+
+  it("leaves that command in the terminal where the host types no commands and the switch is a typed one, not where it is asked as data", () => {
+    const ending = (agent: "agy" | "codex") => endingOf(agent, row("model"), [row("model")], pane(agent), false);
+    expect([ending("agy"), ending("codex")]).toEqual(["terminal", "dialog"]);
+  });
+});
 
 describe("the definition", () => {
   it("gives every metric a unit, a direction, a target, a procedure and a reason", () => {

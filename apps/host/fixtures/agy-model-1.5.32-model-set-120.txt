@@ -1,0 +1,29 @@
+
+      ▄▀▀▄        Antigravity CLI 1.5.32
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Carbon (Medium)
+   ▄▀▀    ▀▀▄     /home/user/projects/new-app
+  ▄▀▀      ▀▀▄
+
+> /effort
+  ⎿  Exited /effort command
+
+> /effort
+  ⎿  Effort set to high
+
+> /model
+  ⎿  Exited /model command
+
+> /model
+  ⎿  Model set to Gemini 4 Neon (Medium)
+
+> /model
+  ⎿  Model already set to Gemini 4 Neon (Medium)
+
+> /model
+  ⎿  Model set to Gemini 4 Carbon (Medium)
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                                 Gemini 4 Carbon · medium

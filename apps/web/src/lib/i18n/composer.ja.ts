@@ -295,6 +295,7 @@ export const COMPOSER_JA: Record<string, string> = {
   "The agent did not answer in time. Check its terminal.": "エージェントが時間内に応答しませんでした。ターミナルを確認してください。",
   "Could not read the agent's models: {reason}": "エージェントのモデル一覧を読み取れませんでした: {reason}",
   "Claude Code may also keep what you pick as its default for new sessions.": "Claude Code は選んだ値を新しいセッションの既定にも保存することがあります。",
+  "Antigravity also keeps what you pick as its default for new sessions.": "Antigravity は選んだ値を新しいセッションの既定にも保存します。",
   "Changing the reasoning level…": "推論レベルを変更中…",
   "A side question can't carry files or comments.": "サイド質問にはファイルやコメントを付けられません。",
   "Write your question after /btw.": "/btw の後に質問を書いてください。",

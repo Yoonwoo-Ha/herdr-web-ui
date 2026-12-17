@@ -1,3 +1,4 @@
+import { AGENT_SOURCES } from "../skills/index.ts";
 import { resolveAgent } from "../agents/common/pane-context.ts";
 import { expect, it, spyOn } from "bun:test";
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
@@ -124,12 +125,21 @@ it("exposes only implemented operations and keeps unsupported sends off native c
   for (const name of SUPPORTED_AGENT_KINDS) {
     const driver = agentDriver(name);
     expect(Boolean(driver.stream) !== Boolean(driver.page), name).toBe(true);
-    expect(Boolean(driver.model), name).toBe(["claude", "codex", "pi", "omo"].includes(name));
+    expect(Boolean(driver.model), name).toBe(["claude", "codex", "pi", "omo", "agy"].includes(name));
   }
   for (const name of ["constructor", "__proto__", "toString", "other"]) {
     expect(agentDriver(name).resume).toBeUndefined();
     expect(agentDriver(name).model).toBeUndefined();
     expect(agentDriver(name).text).toBeUndefined();
+  }
+});
+
+it("names a model-switch picker only on a builtin of an agent whose driver has that switch", () => {
+  const named = Object.entries(AGENT_SOURCES).flatMap(([agent, source]) => Object.keys(source.pickers ?? {}).map((name) => ({ agent, name, source })));
+  expect(named.map(({ agent }) => agent)).toContain("agy");
+  for (const { agent, name, source } of named) {
+    expect(source.builtins, `${agent} /${name}`).toContain(name);
+    expect(agentDriver(agent).model, `${agent} /${name}`).toBeDefined();
   }
 });
 

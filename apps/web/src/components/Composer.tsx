@@ -67,7 +67,7 @@ import {
 import { composerFull, formatChars } from "../lib/composerLength.ts";
 import { ImageLabels, type BoxEdit } from "../lib/imageLabels.ts";
 import { paneStatus } from "../lib/status.ts";
-import { reportedModelName, usePaneModel } from "./ComposerModel.tsx";
+import { offersPart, reportedModelName, usePaneModel } from "./ComposerModel.tsx";
 import { activeTrigger, applyCompletion, type ActiveTrigger } from "../lib/mentions.ts";
 import { resolveComposerMenuActiveItemId } from "../lib/composerMenuHighlight.ts";
 import { enterSendsOn, quickReplyButtons, useSettings } from "../lib/settings.ts";
@@ -274,6 +274,8 @@ export function Composer({
   /** the restored text the box was filled with: only that fill is ever cleared, never the user's own typing */
   const filledFrom = useRef<string | null>(null);
   const commands = usePaneCommands(paneId, agent);
+  const paneModel = usePaneModel(paneId, agent, metadata, !viewOnly && agent !== null, agentStatus, codexTarget);
+  const { state: modelState, opener: openModelSwitch } = paneModel;
   const [files, setFiles] = useState<string[]>([]);
   /** the file list could not be read: said in the menu, never drawn as "no matches" */
   const [filesFailed, setFilesFailed] = useState(false);
@@ -604,6 +606,20 @@ export function Composer({
       return false;
     }
     if (/^\/resume$/iu.test(text.trim()) && onOpenHistory && commands.some((row) => commandListed(row) && (row.trigger ?? "/") === "/" && row.source === "builtin" && row.name === "resume")) { setMenuDismissed(true); onOpenHistory(); return true; }
+    // `/model` or `/effort` alone, where the pane's model switch has that to choose: the switch opens in place of the
+    // agent's own picker in its terminal. Anywhere else the command is sent as typed
+    const part = carried.length > 0 || attachments.length > 0 ? undefined
+      : commands.find((row) => commandListed(row) && (row.trigger ?? "/") === "/" && row.source === "builtin" && text.trim().toLowerCase() === `/${row.name}`)?.picker;
+    if (part !== undefined && offersPart(modelState, part) && openModelSwitch.current !== null) {
+      // a change still out keeps the switch closed: the command stays in the box, never sent beside that change
+      if (!openModelSwitch.current(part)) return false;
+      setMenuDismissed(true);
+      replaceText("");
+      setCaret(0);
+      caretRef.current = 0;
+      setNote(null);
+      return true;
+    }
     // `/btw <question>` asks beside the conversation and never enters it; OMP answers its own /btw in its terminal
     const side = agent !== null && kind !== "omp" ? sideQuestionOf(text) : null;
     if (side !== null) {
@@ -705,7 +721,7 @@ export function Composer({
     return underSendLock(draftKey, () => {
       try { return claim(); } finally { release(); }
     });
-  }, [agent, askSideQuestion, attachments, boxed, closeSideQuestion, carried, commands, commentsKey, connected, dictation.forget, draftKey, drafted, forgetErased, kind, machineId, movePlaces, onClaim, onOpenHistory, onSend, origin, paneId, releasePreview, replaceText, roomless, sending, syncPlaces, t, text, thread, uploading, viewOnly]);
+  }, [agent, askSideQuestion, attachments, boxed, closeSideQuestion, carried, commands, commentsKey, connected, dictation.forget, draftKey, drafted, forgetErased, kind, machineId, modelState, movePlaces, onClaim, onOpenHistory, onSend, openModelSwitch, origin, paneId, releasePreview, replaceText, roomless, sending, syncPlaces, t, text, thread, uploading, viewOnly]);
   /** a side question's answer put in the box, quoted, after what is there: the person sends it, or not */
   const addToMessage = useCallback((quoted: string) => {
     const current = textRef.current.trimEnd();
@@ -868,7 +884,6 @@ export function Composer({
   const dictating = dictation.voice.state === "starting" || dictation.voice.state === "recording";
   useEffect(() => { if (dictating) tally(() => usageCounters.paneUse("composer_voice", machineId)); }, [dictating, machineId]);
   const hint = composerStatusHint({ uploading, connected, text: outgoing, noRoom: roomless !== undefined });
-  const paneModel = usePaneModel(paneId, agent, metadata, !viewOnly && agent !== null, agentStatus, codexTarget);
   const { model: shownModel, effort: shownEffort } = paneModel.shown;
   const listedModel = paneModel.state?.models.find((choice) => choice.id === shownModel);
   const model = !shownModel ? null : listedModel ? { text: listedModel.label, named: listedModel.label !== shownModel } : reportedModelName(shownModel, paneModel.state?.models ?? []);

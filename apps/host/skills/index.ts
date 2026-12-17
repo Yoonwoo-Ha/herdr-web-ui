@@ -41,6 +41,8 @@ export interface AgentCommandSource {
   readonly forms?: Record<string, CommandForm[]>;
   readonly agentHidden?: readonly string[];
   readonly chatPaletteHidden?: readonly string[];
+  /** the builtins whose argument Chat picks in the pane's model switch (SlashCommand.picker) */
+  readonly pickers?: Readonly<Record<string, NonNullable<SlashCommand["picker"]>>>;
   readonly pin?: string | readonly string[];
   readonly skillsOverrideBuiltins?: boolean;
 }
