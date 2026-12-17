@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Terminal } from "../../../packages/hc/hc-api.generated.ts";
-import { type PreviousBoot, readRebootPolicy, rebootRefusal, resumeAfterReboot } from "./resume-auto.ts";
+import { type PreviousBoot, previousBootFromJournal, readRebootPolicy, rebootRefusal, resumeAfterReboot } from "./resume-auto.ts";
 import type { CandidateService } from "./resume-candidate-service.ts";
 import { type CandidateLaunch, type Fingerprint, ResumeCandidates } from "./resume-candidates.ts";
 import { type FrontedTerminal, ResumeReports } from "./resume-report.ts";
@@ -12,7 +12,7 @@ const THREAD = "019a7c2e-1b2c-7d3e-8f40-5a6b7c8d9e0f";
 const CODEX = "/opt/codex/bin/codex";
 const BOOT_A = "11111111-1111-1111-1111-111111111111";
 const BOOT_B = "22222222-2222-2222-2222-222222222222";
-const PRIOR: PreviousBoot = { id: "11111111111111111111111111111111", endMs: 1_000_000 };
+const PRIOR: PreviousBoot = { id: "11111111111111111111111111111111", endMs: 1_000_000, clean: true };
 const ON = { codexYolo: true, codexTeamYolo: true, agySkipPermissions: true };
 
 function terminal(pid: number, front: { pid: number; argv: string[] }, more: Partial<Terminal> = {}): Terminal {
@@ -290,7 +290,48 @@ describe("26B2 regressions", () => {
 describe("the time a record was last seen running", () => {
   it("holds a record seen after the previous boot's last journal entry, or later than now: its clock cannot be trusted", () => {
     expect(rebootRefusal(kept(null, { seenMs: PRIOR.endMs + 5_000 }).store.list()[0]!, BOOT_B, PRIOR)).toBe("clock_untrusted");
-    expect(rebootRefusal(kept(null, { seenMs: PRIOR.endMs + 1_000 }).store.list()[0]!, BOOT_B, PRIOR, PRIOR.endMs + 2_000)).toBeNull();
     expect(rebootRefusal(kept(null, { seenMs: PRIOR.endMs - 1_000 }).store.list()[0]!, BOOT_B, PRIOR, PRIOR.endMs - 60_000)).toBe("clock_untrusted");
+  });
+});
+
+describe("the previous boot's end, as its journal tells it", () => {
+  const ID = "11111111111111111111111111111111";
+  // a boot that ended in a power cut (2026-12-17): its last entry a network daemon's, ten seconds after the one before,
+  // and the only targets PID 1 reached the ones of its start (ids, names and messages anonymized)
+  const cut = {
+    last: { _BOOT_ID: ID, __REALTIME_TIMESTAMP: "1797491675891339", SYSLOG_IDENTIFIER: "netd", _PID: "1076" },
+    targets: [
+      { _BOOT_ID: ID, UNIT: "network-online.target", __REALTIME_TIMESTAMP: "1797491521000000" },
+      { _BOOT_ID: ID, UNIT: "multi-user.target", __REALTIME_TIMESTAMP: "1797491522000000" },
+    ],
+  };
+  // a boot powered off by the system (2026-12-17 morning): System Power Off reached, then the journal stopped last
+  const off = {
+    last: { _BOOT_ID: ID, __REALTIME_TIMESTAMP: "1797472401623347", SYSLOG_IDENTIFIER: "systemd-journald", MESSAGE_ID: "d93fb3c9c24d451a97cea615ce59c00b" },
+    targets: [
+      { _BOOT_ID: ID, UNIT: "multi-user.target", __REALTIME_TIMESTAMP: "1797462000000000" },
+      { _BOOT_ID: ID, UNIT: "poweroff.target", __REALTIME_TIMESTAMP: "1797472401583449" },
+    ],
+  };
+
+  it("takes only a boot that reached a final target and whose journal stopped last for one that shut down", () => {
+    expect(previousBootFromJournal(cut.last, cut.targets)).toEqual({ id: ID, endMs: 1797491675891, clean: false });
+    expect(previousBootFromJournal(off.last, off.targets)).toEqual({ id: ID, endMs: 1797472401623, clean: true });
+    expect(previousBootFromJournal({ ...off.last, MESSAGE_ID: undefined }, off.targets)?.clean).toBe(false);
+    expect(previousBootFromJournal(off.last, off.targets.slice(0, 1))?.clean).toBe(false);
+    expect(previousBootFromJournal(null, [])).toBeNull();
+  });
+
+  it("holds a record of a boot with no shutdown, however close to its last entry it was seen", () => {
+    const prior = previousBootFromJournal(cut.last, cut.targets)!;
+    const { store } = kept(null, { seenMs: prior.endMs - 10_000 });
+    expect(rebootRefusal(store.list()[0]!, BOOT_B, prior, prior.endMs + 60_000)).toBe("unclean_shutdown");
+    const clean = previousBootFromJournal(off.last, off.targets)!;
+    expect(rebootRefusal(kept(null, { seenMs: clean.endMs - 10_000 }).store.list()[0]!, BOOT_B, clean, clean.endMs + 60_000)).toBeNull();
+  });
+
+  it("allows no record seen after the journal stopped, not even by a millisecond", () => {
+    expect(rebootRefusal(kept(null, { seenMs: PRIOR.endMs + 1 }).store.list()[0]!, BOOT_B, PRIOR, PRIOR.endMs + 60_000)).toBe("clock_untrusted");
+    expect(rebootRefusal(kept(null, { seenMs: PRIOR.endMs }).store.list()[0]!, BOOT_B, PRIOR, PRIOR.endMs + 60_000)).toBeNull();
   });
 });

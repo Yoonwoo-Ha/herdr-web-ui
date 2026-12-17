@@ -63,21 +63,45 @@ export function policyMode(entry: Pick<ResumeCandidate, "agent" | "permission" |
   return entry.home === null ? "codexYolo" : "codexTeamYolo";
 }
 
-/** the boot before this one, as the journal tells it: its id and the time of its last entry */
-export interface PreviousBoot { id: string; endMs: number }
+/**
+ * the boot before this one, as the journal tells it: its id, the time of its last entry, and whether it shut down: PID 1
+ * reached a final target (power off, reboot, halt, kexec) and the journal's own "Journal stopped" is its last entry. A
+ * power cut, a crash or a held power key leaves neither: what ran then cannot be told to have run until the end.
+ */
+export interface PreviousBoot { id: string; endMs: number; clean: boolean }
+
+/** "Journal stopped" (systemd's catalog) and "Reached target" */
+const JOURNAL_STOPPED = "d93fb3c9c24d451a97cea615ce59c00b";
+const TARGET_REACHED = "39f53479d3a045ac8e11786248231fbf";
+const FINAL_TARGETS = new Set(["poweroff.target", "reboot.target", "halt.target", "kexec.target"]);
+type JournalEntry = Record<string, string | undefined>;
+
+/** The previous boot from its last journal entry and the targets PID 1 reached in it (journalctl -o json fields). */
+export function previousBootFromJournal(last: JournalEntry | null, targets: readonly JournalEntry[]): PreviousBoot | null {
+  const id = last?._BOOT_ID;
+  const micros = Number(last?.__REALTIME_TIMESTAMP);
+  if (id === undefined || !/^[0-9a-f]{32}$/.test(id) || !Number.isSafeInteger(micros)) return null;
+  const final = targets.some((entry) => entry._BOOT_ID === id && FINAL_TARGETS.has(entry.UNIT ?? "") && Number(entry.__REALTIME_TIMESTAMP) <= micros);
+  return { id, endMs: Math.floor(micros / 1000), clean: final && last!.MESSAGE_ID === JOURNAL_STOPPED };
+}
+
+async function journal(args: string[]): Promise<JournalEntry[] | null> {
+  const child = Bun.spawn(["journalctl", "-b", "-1", "-o", "json", "--no-pager", ...args], { stdout: "pipe", stderr: "ignore", timeout: 10_000 });
+  const text = await new Response(child.stdout).text();
+  if (await child.exited !== 0) return null;
+  return text.split("\n").filter((line) => line.trim() !== "").map((line) => JSON.parse(line) as JournalEntry);
+}
 
 let previous: Promise<PreviousBoot | null> | null = null;
 /** read once per server: the boot before this one does not change while it runs */
 export function previousBoot(): Promise<PreviousBoot | null> {
   previous ??= (async () => {
     try {
-      const child = Bun.spawn(["journalctl", "-b", "-1", "-n", "1", "-o", "json", "--output-fields=_BOOT_ID,__REALTIME_TIMESTAMP", "--no-pager"], { stdout: "pipe", stderr: "ignore", timeout: 10_000 });
-      const text = await new Response(child.stdout).text();
-      if (await child.exited !== 0) return null;
-      const entry = JSON.parse(text.trim().split("\n")[0] ?? "") as { _BOOT_ID?: unknown; __REALTIME_TIMESTAMP?: unknown };
-      const id = typeof entry._BOOT_ID === "string" && /^[0-9a-f]{32}$/.test(entry._BOOT_ID) ? entry._BOOT_ID : null;
-      const micros = typeof entry.__REALTIME_TIMESTAMP === "string" ? Number(entry.__REALTIME_TIMESTAMP) : NaN;
-      return id !== null && Number.isFinite(micros) ? { id, endMs: Math.floor(micros / 1000) } : null;
+      const [last, targets] = await Promise.all([
+        journal(["-n", "1", "--output-fields=_BOOT_ID,__REALTIME_TIMESTAMP,MESSAGE_ID"]),
+        journal(["_PID=1", `MESSAGE_ID=${TARGET_REACHED}`, "--output-fields=_BOOT_ID,__REALTIME_TIMESTAMP,UNIT"]),
+      ]);
+      return last === null || targets === null ? null : previousBootFromJournal(last.at(-1) ?? null, targets);
     } catch { return null; }
   })();
   return previous;
@@ -94,13 +118,6 @@ export const journalBootId = (boot: string): string => boot.replaceAll("-", "").
  */
 export const LIVE_MS = 30_000;
 
-/**
- * How far past the previous boot's last journal entry a record may be seen: none but rounding (the journal counts in
- * microseconds, the record in milliseconds). The journal outlives this user's session at shutdown (its last entries
- * follow the session's end), so a record seen after them was written by a clock that cannot be trusted.
- */
-export const CLOCK_SLACK_MS = 2_000;
-
 /** why the candidate is not resumed by itself after this reboot; null: it may be */
 export function rebootRefusal(entry: ResumeCandidate, boot: string, prior: PreviousBoot | null, now = Date.now()): string | null {
   const reboot = entry.reboot;
@@ -108,8 +125,12 @@ export function rebootRefusal(entry: ResumeCandidate, boot: string, prior: Previ
   if (journalBootId(reboot.to) !== journalBootId(boot)) return "not_rebooted";
   if (prior === null) return "boot_unknown";
   if (journalBootId(reboot.from) !== prior.id) return "not_previous_boot";
+  // no shutdown on record (a power cut, a crash, a held power key): it cannot be told the agent ran until then
+  if (!prior.clean) return "unclean_shutdown";
   if (reboot.gone > 0) return "ended_before_reboot";
-  if (reboot.seenMs > prior.endMs + CLOCK_SLACK_MS || reboot.seenMs > now) return "clock_untrusted";
+  // the record is seen before Ovis stops, which is before the journal stops, on the same clock: no later, not by a
+  // millisecond (an integer time before the end is no later than the end rounded down to milliseconds)
+  if (reboot.seenMs > prior.endMs || reboot.seenMs > now) return "clock_untrusted";
   if (prior.endMs - reboot.seenMs > LIVE_MS) return "stale_record";
   return null;
 }

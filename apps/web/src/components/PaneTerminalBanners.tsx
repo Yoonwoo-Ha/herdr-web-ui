@@ -62,7 +62,7 @@ export function ResumeCandidateBanner({ paneId }: { paneId: string }) {
     : held.startsWith("policy_") ? t("the resume policy file cannot be trusted")
       : held === "record_unsaved" || held === "candidates_untrusted" ? t("its record could not be saved or trusted")
         : held === "home_not_listed" || held === "home_unverified" ? t("its team home is not listed or not the same folder")
-      : ["boot_unknown", "not_previous_boot", "ended_before_reboot", "stale_record", "clock_untrusted", "not_rebooted"].includes(held) ? t("it could not be told that it ran until the reboot")
+      : ["boot_unknown", "not_previous_boot", "ended_before_reboot", "stale_record", "clock_untrusted", "unclean_shutdown", "not_rebooted"].includes(held) ? t("it could not be told that it ran until the reboot")
         : held === "candidate_changed" ? t("the program, its config or its hooks changed")
           : held === "session_in_use" ? t("the conversation is open in another terminal")
             : ["candidate_missing", "terminal_changed", "cwd_changed", "pane_busy"].includes(held) ? t("the folder, the conversation or the terminal changed")
