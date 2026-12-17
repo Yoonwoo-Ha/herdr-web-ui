@@ -8,26 +8,37 @@
   <link rel="stylesheet" href="connect.css">
 </head>
 <body>
-  <!-- data-ko: the element's Korean text, put in by connect.js when the system language is Korean -->
+  <!-- the words are main's, in the app's language (connect.js, main.ts ScreenWords): English here until the first status -->
   <main>
-    <img class="logo" src="ovis-logo.png" alt="Ovis" width="152" height="54">
-    <h1 id="title" data-ko="Ovis를 시작하는 중…">Starting Ovis…</h1>
+    <!-- both marks are copied in by scripts/build.ts stage: apps/mobile's, and apps/web's logo-light.png for the light theme -->
+    <picture>
+      <source srcset="ovis-logo-light.png" media="(prefers-color-scheme: light)">
+      <img class="logo" src="ovis-logo.png" alt="Ovis" width="152" height="54">
+    </picture>
+    <h1 id="title">Starting Ovis…</h1>
     <ul class="steps">
       <li id="core" data-state="pending">
         <span class="mark" aria-hidden="true"></span>
-        <span class="name"><span data-ko="터미널">Terminals</span> <span class="version" id="hc-version"></span></span>
+        <span class="name"><span id="terminals">Terminals</span> <span class="version" id="hc-version"></span></span>
         <span class="state" id="core-state"></span>
       </li>
       <li id="server" data-state="pending">
         <span class="mark" aria-hidden="true"></span>
-        <span class="name" data-ko="Ovis 서버">Ovis server</span>
+        <span class="name" id="server-name">Ovis server</span>
         <span class="state" id="server-state"></span>
       </li>
     </ul>
+    <!-- a failed start (main.ts, startFailure.ts): one sentence and one action, in the app's words; its raw words behind Details -->
+    <p class="sentence" id="sentence" role="alert" hidden></p>
+    <div class="row">
+      <button type="button" class="primary" id="action" hidden></button>
+      <button type="button" id="quit" hidden></button>
+      <button type="button" class="link" id="details" aria-expanded="false" aria-controls="detail" hidden></button>
+    </div>
     <pre class="detail" id="detail" hidden></pre>
     <div class="row">
-      <button type="button" class="primary" id="retry" hidden data-ko="다시 시도">Try again</button>
-      <button type="button" id="logs" data-ko="로그 보기">Show logs</button>
+      <button type="button" id="retry" hidden></button>
+      <button type="button" id="logs" hidden></button>
     </div>
     <!-- a downloaded update, in the app's own words (apps/web/src/text.ts): also when the server here cannot start -->
     <div class="update" id="update" role="status" hidden>

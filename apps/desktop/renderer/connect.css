@@ -1,4 +1,8 @@
-:root { color-scheme: dark; --bg: #12100e; --panel: #181613; --border: #2d2924; --text: #d8d0c3; --dim: #9b9183; --strong: #f2ebdf; --primary: #f0a830; --primary-text: #1b1407; --ok: #7fc97f; --danger: #ff7b70; }
+:root { color-scheme: dark light; --bg: #12100e; --panel: #181613; --border: #2d2924; --text: #d8d0c3; --dim: #9b9183; --strong: #f2ebdf; --primary: #f0a830; --primary-text: #1b1407; --ok: #7fc97f; --danger: #ff7b70; }
+/* DESIGN.md's light column (amber) */
+@media (prefers-color-scheme: light) {
+  :root { --bg: #eeeae2; --panel: #faf8f3; --border: #dcd4c6; --text: #2a251f; --dim: #685e52; --strong: #16120d; --primary: #8c5000; --primary-text: #faf8f3; --ok: #2f6317; --danger: #a82323; }
+}
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 15px/1.45 -apple-system, system-ui, sans-serif; }
 body { display: flex; align-items: center; justify-content: center; }
@@ -19,8 +23,15 @@ li[data-state="failed"] .mark, li[data-state="stopped"] .mark { background: var(
 li[data-state="failed"] .state, li[data-state="stopped"] .state { color: var(--danger); }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { li[data-state="pending"] .mark { animation: none; } }
+.sentence { margin: 1rem 0 0; color: var(--strong); }
+.sentence[hidden], .row button[hidden] { display: none; }
+button.link { background: transparent; border-color: transparent; color: var(--dim); padding-left: .4rem; padding-right: .4rem; }
+button.link:hover { color: var(--strong); }
+#details::after { content: " ▾"; }
+#details[aria-expanded="true"]::after { content: " ▴"; }
 .detail { margin: 1rem 0 0; padding: .75rem .9rem; max-height: 14rem; overflow: auto; white-space: pre-wrap; word-break: break-word; font: .8rem/1.4 ui-monospace, monospace; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: .6rem; }
-.row { display: flex; gap: .6rem; margin-top: 1.25rem; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: 1.25rem; }
+.row button { white-space: nowrap; }
 button { font: inherit; border-radius: .6rem; padding: .6rem 1rem; border: 1px solid var(--border); background: var(--panel); color: var(--strong); cursor: pointer; }
 button.primary { background: var(--primary); color: var(--primary-text); border-color: var(--primary); font-weight: 600; }
 button:disabled { opacity: .6; cursor: default; }

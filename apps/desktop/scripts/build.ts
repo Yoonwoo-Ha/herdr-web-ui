@@ -118,6 +118,9 @@ async function stageAll(): Promise<void> {
   for (const file of ["LICENSE", "THIRD_PARTY_NOTICES.md"]) cpSync(join(repo, file), join(stage, file));
   writeFileSync(join(stage, "versions.json"), JSON.stringify({ hc: HC_VERSION, bun: BUN_VERSION }));
   cpSync(join(repo, "apps", "mobile", "web", "ovis-logo.png"), join(here, "renderer", "ovis-logo.png"));
+  // the connection screen's mark in the system's light theme (connect.html), at twice the 152x54 it is drawn at; its few
+  // colours fit a palette, a third of the full-colour file in app.asar
+  await Bun.write(join(here, "renderer", "ovis-logo-light.png"), await Bun.file(join(repo, "ovis-site", "assets", "logo-light.png")).image().resize(304, 108).png({ palette: true, compressionLevel: 9 }).bytes());
   console.log(`staged herdr-core ${HC_VERSION}, Bun ${BUN_VERSION} and the Ovis server for ${target} in ${stage}`);
 }
 

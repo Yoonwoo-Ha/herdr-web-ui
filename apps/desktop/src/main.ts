@@ -1,5 +1,5 @@
 /** The core and its terminals keep running, as for every hc client. */
-import { app, autoUpdater as squirrel, BrowserWindow, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray, type MenuItemConstructorOptions } from "electron";
+import { app, autoUpdater as squirrel, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray, type MenuItemConstructorOptions } from "electron";
 import { accessSync, appendFileSync, constants, existsSync, mkdirSync, readFileSync, rmSync, type WriteStream } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -7,7 +7,8 @@ import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readSaved } from "../../../packages/protocol/desktop-command-listener.ts";
 import { isFile, processStartSync } from "../../../packages/protocol/desktop-process.ts";
-import { choosePort, coreEnv, endLeftover, layout, openLog, processCommand, serverEnv, settleLaunch, startAppCore, startServer, stopServer, writeSaved, type RunningServer } from "./children.ts";
+import { choosePort, coreEnv, endLeftover, layout, openLog, portFree, processCommand, repairCore, serverEnv, settleLaunch, startAppCore, startServer, stopServer, writeSaved, type RunningServer } from "./children.ts";
+import { classifyStart, failureWords, portHolder, quitPrompt, refusalWords, requestedAction, runStartAction, withHolder, type StartAction, type StartActionHost, type StartCause, type StartFailure, type StartStage } from "./startFailure.ts";
 import { accountServiceOf, startLoopbackSignIn, type LoopbackSignIn } from "./accountSignIn.ts";
 import { awakeLabel, DESKTOP_ACTIVITY_FILE, holdAwake, readAwakeSettings, readWorking, writeAwakeSettings, type AwakeSettings } from "./awake.ts";
 import { readUpdateChannel, type UpdateChannel } from "../../../packages/protocol/update.ts";
@@ -19,7 +20,7 @@ import { hideWindow, windowClosePolicy } from "./windowClose.ts";
 import { rendererGone } from "./rendererGone.ts";
 import { desktopRelays, onPcPage, serverFrame, serverRequest, widenedHeaders } from "./relayPages.ts";
 import { argvLinkQuery, LINK_SCHEME, openLinkQuery, tellsLink } from "./openLink.ts";
-import { openOutside } from "./openOutside.ts";
+import { openOutside, opensOutside } from "./openOutside.ts";
 import { choosableLinkBrowser, findBrowsers, linkBrowserChoices, readLinkBrowser, webAddress, writeLinkBrowser, type FoundBrowsers, type LinkBrowser } from "./browsers.ts";
 import { homedir, userInfo } from "node:os";
 import { commandState, installCommand, READ_TERMINAL_PATH, readMacShellPath, SHELL_PATH_SCRIPT, shellPath, writeLauncher, type CommandHost } from "./terminalCommand.ts";
@@ -29,10 +30,36 @@ import { chosenSession, probeCore, sessionState, switchSession, type Choice, typ
 import { WINDOW_SECRET_HEADER } from "../../../packages/protocol/machines.ts";
 
 type StepState = "pending" | "ok" | "failed";
+/** a failed start as the connection screen draws it: its coded cause and action, in the app's words (startFailure.ts) */
+export interface ShownFailure {
+  cause: StartCause;
+  action: StartAction;
+  sentence: string;
+  label: string;
+  /** the second button, quitting the busy port's holder: its label and the pid the click sends back (startFailure.ts requestedAction) */
+  quit: { label: string; pid: number } | null;
+  details: string;
+  retry: string;
+  logs: string;
+}
+/** every word of the connection screen, in the app's language (text.ts) */
+export interface ScreenWords {
+  lang: string;
+  starting: string;
+  opening: string;
+  failed: string;
+  stopped: string;
+  terminals: string;
+  server: string;
+  states: { pending: string; ok: string; failed: string; stopped: string };
+}
 export interface Status {
   core: StepState;
   server: StepState | "stopped";
+  /** the failing step's own words, behind Details */
   detail: string;
+  failure: ShownFailure | null;
+  words: ScreenWords;
   versions: { hc: string; bun: string } | null;
 }
 export interface UpdateLine {
@@ -113,7 +140,9 @@ let notices = readUpdateNotices(noticesPath);
 /** held so its click still arrives: a notification nothing holds is collected, and its click with it */
 let updateNotification: Notification | null = null;
 let handedToNotify: string | null = null;
-let status: Status = { core: "pending", server: "pending", detail: "", versions };
+let status: Status = { core: "pending", server: "pending", detail: "", failure: null, words: screenWords("en", desktopText("en")), versions };
+/** the failed start the connection screen shows, whose action `ovis:act` runs */
+let startFailure: StartFailure | null = null;
 const awakePath = join(app.getPath("userData"), "awake.json");
 let awake = readAwakeSettings(awakePath);
 let awakeBlocker: number | null = null;
@@ -191,11 +220,86 @@ function serverPage(frame: Electron.WebFrameMain | null | undefined): boolean {
   return serverFrame(frame, serverOrigin());
 }
 
+function screenWords(lang: string, say: typeof text): ScreenWords {
+  return {
+    lang,
+    starting: say("Starting Ovis…"),
+    opening: say("Opening Ovis…"),
+    failed: say("Ovis could not start"),
+    stopped: say("Ovis stopped"),
+    terminals: say("Terminals"),
+    server: say("Ovis server"),
+    states: { pending: say("Starting…"), ok: say("Running"), failed: say("Failed"), stopped: say("Stopped") },
+  };
+}
+
 function setStatus(next: Partial<Status>): void {
-  status = { ...status, ...next };
+  status = { ...status, ...next, words: screenWords(desktopLocale(app.isReady() ? app.getLocale() : "en"), text) };
   window?.webContents.send("ovis:status", status);
   rebuildTrayMenu();
 }
+
+function showFailure(failure: StartFailure, next: Partial<Status>, sentence?: string): void {
+  startFailure = failure;
+  const words = failureWords(failure, text);
+  const quit = words.quit !== null && failure.holder !== null ? { label: words.quit, pid: failure.holder.pid } : null;
+  setStatus({ ...next, failure: { cause: failure.cause, action: failure.action, sentence: sentence ?? words.sentence, label: words.action, quit, details: text("Details"), retry: text("Try again"), logs: text("Show logs") } });
+}
+
+/**
+ * A start that failed at `stage`: its cause and one action on the connection screen, its own words behind Details and
+ * in the log. A busy port's holder is looked up after and offered to be quit on a second button once found; the action
+ * stays Try again, which starts on another port.
+ */
+function failStart(stage: StartStage, detail: string, steps: Pick<Partial<Status>, "core" | "server">): void {
+  const found = classifyStart(stage, detail);
+  updateLog(`Ovis did not start (${found.cause}): ${detail}`);
+  const shown = withHolder(found, null);
+  showFailure(shown, { ...steps, detail });
+  if (found.cause !== "port-in-use" || found.port === null) return;
+  void portHolder(found.port).then((holder) => {
+    if (holder !== null && startFailure === shown) showFailure(withHolder(found, holder), {});
+  }, (error: unknown) => updateLog(`Looking up what holds port ${found.port} failed: ${message(error)}`));
+}
+
+function startActionHost(): StartActionHost {
+  return {
+    retry: () => server ? restart() : start(),
+    // the same addresses openOutside hands over, with whether the system took it: a failure is said on the screen
+    openExternal: async (url) => {
+      if (!opensOutside(url)) return false;
+      try { await shell.openExternal(url); return true; }
+      catch (error) {
+        updateLog(`Opening ${url} outside the app failed: ${message(error)}`);
+        return false;
+      }
+    },
+    openLogs: () => void shell.openPath(logs),
+    reinstallCore: () => repairCore(programs.hc, join(app.getPath("userData"), "bin"), process.env),
+    holderOf: (port) => portHolder(port),
+    confirmQuit: async (holder) => {
+      const prompt = quitPrompt(holder, text, process.platform);
+      const options = { type: "warning" as const, message: prompt.message, detail: prompt.detail, buttons: [prompt.confirm, prompt.cancel], defaultId: 1, cancelId: 1, noLink: true };
+      const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options);
+      return response === 0;
+    },
+    quit: (pid) => process.kill(pid, "SIGTERM"),
+    portFreed: async (port) => {
+      const deadline = Date.now() + 5_000;
+      while (!await portFree(port)) {
+        if (Date.now() > deadline) return false;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      return true;
+    },
+    lastFailure: () => startFailure,
+    stillShown: (failure) => startFailure === failure,
+    facts: { version: app.getVersion(), platform: process.platform, home: homedir() },
+  };
+}
+
+/** an action of the start failure under way: a second click meanwhile runs nothing (two issues, two browser tabs) */
+let acting = false;
 
 function showConnect(): void {
   if (window && !window.webContents.getURL().startsWith("file:")) void window.loadFile(connectPage);
@@ -262,7 +366,7 @@ async function switchSessions(): Promise<SwitchResult> {
   const to = offer === "shared" ? SHARED_SESSION : APP_SESSION;
   const served = async (session: Choice): Promise<string | null> => {
     await launch(session);
-    return server !== null ? null : status.detail || "the Ovis server did not start";
+    return server !== null ? null : status.failure?.sentence || status.detail || "the Ovis server did not start";
   };
   // the switch's own answer; a lifecycle already under way runs none, and says so
   let answer: (result: SwitchResult) => void = () => {};
@@ -300,16 +404,17 @@ async function switchSessions(): Promise<SwitchResult> {
  * Every start goes through here, Try again's included: one that rejects says so on the connection screen.
  */
 function launch(session?: Choice): Promise<void> {
-  return settleLaunch(() => launchOnce(session), (reason) => setStatus({ ...(status.core === "pending" ? { core: "failed" } : {}), server: "failed", detail: reason }));
+  return settleLaunch(() => launchOnce(session), (reason) => failStart("launch", reason, { ...(status.core === "pending" ? { core: "failed" } : {}), server: "failed" }));
 }
 
 async function launchOnce(session?: Choice): Promise<void> {
-  setStatus({ core: "pending", server: "pending", detail: "" });
+  startFailure = null;
+  setStatus({ core: "pending", server: "pending", detail: "", failure: null });
   showConnect();
   let log: WriteStream | null = null;
   try {
     if (!isFile(programs.serverBinary) || !isFile(programs.hc)) {
-      setStatus({ core: "failed", detail: `This build has no bundled herdr-core and Ovis server in ${resources}. Build it with \`bun scripts/build.ts stage\` in apps/desktop.` });
+      failStart("bundle", `This build has no bundled herdr-core and Ovis server in ${resources}. Build it with \`bun scripts/build.ts stage\` in apps/desktop.`, { core: "failed" });
       return;
     }
     // Probe alongside core startup; a slow profile need not add its full wait to the server start.
@@ -321,7 +426,7 @@ async function launchOnce(session?: Choice): Promise<void> {
       hc = await startAppCore(programs.hc, app.getPath("userData"), coreEnv(process.env, chosen), log);
       setStatus({ core: "ok" });
     } catch (error) {
-      setStatus({ core: "failed", detail: message(error) });
+      failStart("core", message(error), { core: "failed" });
       return;
     }
     const saved = readSaved(savedPath);
@@ -356,14 +461,14 @@ async function launchOnce(session?: Choice): Promise<void> {
         writeSaved(savedPath, { port, server: null });
         if (quitting) return;
         const how = code !== null ? `exit code ${code}` : `signal ${running.child.signalCode ?? "unknown"}`;
-        setStatus({ server: "stopped", detail: `The Ovis server stopped (${how}). Its output is in the logs.` });
+        failStart("stopped", `The Ovis server stopped (${how}). Its output is in the logs.`, { server: "stopped" });
         showConnect();
       });
       setStatus({ server: "ok" });
     } catch (error) {
       spawning = null;
       writeSaved(savedPath, { port, server: null });
-      setStatus({ server: "failed", detail: message(error) });
+      failStart("server", message(error), { server: "failed" });
     }
   } finally {
     if (log && !server) log.end();
@@ -916,6 +1021,38 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.handle("ovis:status", () => status);
   ipcMain.on("ovis:retry", (event) => {
     if (event.senderFrame?.url.startsWith("file:")) void (server ? restart() : start());
+  });
+  // the failed start's action the page showed (and, for a quit, the pid it named): one the screen no longer shows runs
+  // nothing and the screen is drawn again; none runs while a start, a stop or another action is under way
+  ipcMain.on("ovis:act", (event, request: unknown) => {
+    const failure = startFailure;
+    if (!event.senderFrame?.url.startsWith("file:") || failure === null || busy !== null || acting) return;
+    const requested = requestedAction(failure, request);
+    if (requested === null) {
+      setStatus({});
+      return;
+    }
+    const detail = status.detail;
+    acting = true;
+    void runStartAction(failure, requested, detail, startActionHost()).then((refusal) => {
+      // a reinstall that did not fix it is said on the failure its retry left
+      const shown = startFailure;
+      if (refusal === null || shown === null) return;
+      const why = refusal.refused === "reinstall-failed" ? refusal.reason
+        : refusal.refused === "reinstall-no-help" ? "herdr-core still does not start after it was put back"
+        : refusal.refused === "port-held" ? `${refusal.name} still holds port ${failure.port}`
+        : refusal.refused === "open-failed" ? "the system did not open the address"
+        : `port ${failure.port} is held by ${refusal.holder.name} (pid ${refusal.holder.pid}) now, not the program the dialog named`;
+      updateLog(`The start failure's action ${requested} did not go through: ${why}`);
+      // another holder by now: named on the second button, for the user to look at and ask again
+      const next = refusal.refused === "holder-changed" ? withHolder(shown, refusal.holder) : shown;
+      showFailure(next, { detail: refusal.refused === "reinstall-failed" ? `${refusal.reason}\n\n${status.detail}` : status.detail }, refusalWords(refusal, text));
+    }, (error: unknown) => {
+      updateLog(`The start failure's action ${requested} failed: ${message(error)}`);
+      // said on the failure still shown, its reason behind Details
+      const shown = startFailure;
+      if (shown !== null) showFailure(shown, { detail: `${message(error)}\n\n${status.detail}` }, text("That did not work. Its reason is under Details."));
+    }).finally(() => { acting = false; });
   });
   ipcMain.on("ovis:logs", (event) => {
     if (event.senderFrame?.url.startsWith("file:")) void shell.openPath(logs);

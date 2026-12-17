@@ -6,7 +6,8 @@ no herdr, no plugin, no Bun on the PATH. Linux, macOS and Windows (x64).
 
 The app runs its terminals on an hc core and starts the same Ovis server the installer runs, on
 `127.0.0.1` with its own state folder (`<user data>/server`). Quitting the app leaves hc, its
-terminals and their agents running. The logs are in `<user data>/logs/ovis.log`.
+terminals and their agents running. The logs are in `<user data>/logs/ovis.log`. A start that fails shows its
+cause in one sentence with one button that acts on it (`src/startFailure.ts`), its raw words behind Details and in the log.
 
 A new install uses hc's shared session (`default`), the one hc's command line and the Herdr app use,
 so their terminals show in the app too. An install from before keeps the app's own session (`ovis`)

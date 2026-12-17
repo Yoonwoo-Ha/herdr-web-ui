@@ -35,6 +35,9 @@ if (isConnectionScreen) {
       ipcRenderer.on("ovis:status", (_event, status: unknown) => listener(status));
     },
     retry: () => ipcRenderer.send("ovis:retry"),
+    // a failed start's action the page showed ({ action }, or { action: "free-port", pid }): main runs it only while its
+    // own status still offers exactly that (startFailure.ts requestedAction)
+    act: (request: unknown) => ipcRenderer.send("ovis:act", request),
     showLogs: () => ipcRenderer.send("ovis:logs"),
   });
 } else {

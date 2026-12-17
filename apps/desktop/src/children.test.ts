@@ -9,7 +9,7 @@ import { processStart, processStartSync, runProcess, windowsProcessQuery, withou
 import { RENAMED } from "../../host/platform/legacy-env.ts";
 import { HC_POINTER, selectedHc } from "../../../packages/hc/app-hc.ts";
 import { sessionSocket } from "../../../packages/hc/core-socket.ts";
-import { choosePort, compareVersions, coreEnv, endLeftover, installCore, layout, openLog, portFree, processCommand, serverEnv, settleLaunch, startAppCore, startCore, startServer, stopServer, writeSaved } from "./children.ts";
+import { choosePort, compareVersions, coreEnv, endLeftover, installCore, layout, openLog, portFree, processCommand, repairCore, serverEnv, settleLaunch, startAppCore, startCore, startServer, stopServer, writeSaved } from "./children.ts";
 
 const dirs: string[] = [];
 const listeners: Server[] = [];
@@ -328,6 +328,39 @@ describe("installCore", () => {
     rmSync(join(root, "bundle"), { recursive: true });
     expect(await installCore(bundle(root, "0.1.18"), bin, process.env, log)).toBe(older);
     expect({ pointer: pointer(bin), selected: selectedHc(bin, "herdr-core") }).toEqual({ pointer: before, selected: older });
+    await new Promise<void>((resolve) => log.end(resolve));
+  });
+
+  it.skipIf(!posix)("repairCore puts back the files the bundled hc's set lost, changing none it still has, so the next start runs from it", async () => {
+    const root = tempDir();
+    const bundled = bundle(root, "0.1.17");
+    const bin = join(root, "data", "bin");
+    const log = openLog(join(root, "ovis.log"));
+    const installed = await installCore(bundled, bin, process.env, log);
+    const set = dirname(installed);
+    rmSync(installed);
+    rmSync(join(set, "conpty", "x64", "OpenConsole.exe"));
+    writeFileSync(join(set, "conpty", "conpty.dll"), "in use");
+    await expect(installCore(bundled, bin, process.env, log)).rejects.toThrow("holds another hc");
+    await repairCore(bundled, bin, process.env);
+    expect(files(set)).toEqual({ "herdr-core": readFileSync(bundled, "utf8"), "conpty/conpty.dll": "in use", "conpty/x64/OpenConsole.exe": "0.1.17" });
+    expect(await installCore(bundled, bin, process.env, log)).toBe(installed);
+    await new Promise<void>((resolve) => log.end(resolve));
+  });
+
+  it.skipIf(!posix)("repairCore replaces a damaged hc in the bundled hc's set with the bundled one, checked byte for byte", async () => {
+    const root = tempDir();
+    const bundled = bundle(root, "0.1.17");
+    const bin = join(root, "data", "bin");
+    const log = openLog(join(root, "ovis.log"));
+    const installed = await installCore(bundled, bin, process.env, log);
+    writeFileSync(installed, "#!/bin/sh\necho 'hc 0.1.17' # damaged\n");
+    chmodSync(installed, 0o644);
+    rmSync(join(bin, HC_POINTER));
+    await expect(installCore(bundled, bin, process.env, log)).rejects.toThrow("holds another hc");
+    await repairCore(bundled, bin, process.env);
+    expect(readFileSync(installed, "utf8")).toBe(readFileSync(bundled, "utf8"));
+    expect(await installCore(bundled, bin, process.env, log)).toBe(installed);
     await new Promise<void>((resolve) => log.end(resolve));
   });
 

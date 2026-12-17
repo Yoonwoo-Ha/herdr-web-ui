@@ -1,5 +1,6 @@
 import type { SetupErrorCode, SetupStepCode } from "../../../../packages/protocol/machines.ts";
 import { LINE_BREAK_RE } from "../../../../packages/protocol/ssh-failure.ts";
+import { DISK_FULL, NO_PERMISSION } from "../../../../packages/protocol/failure-causes.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { t, type Translate } from "./i18n.ts";
 
@@ -21,8 +22,8 @@ export interface UserFailure {
 const NETWORK_FAILURE = /failed to fetch|networkerror|network request failed|load failed/i;
 
 const NAMED_CAUSES: ReadonlyArray<[RegExp, () => string]> = [
-  [/\bENOSPC\b|disk full|no space left/i, () => t("PC disk is full")],
-  [/\bEACCES\b|\bEPERM\b|permission denied/i, () => t("No permission on the PC")],
+  [DISK_FULL, () => t("PC disk is full")],
+  [NO_PERMISSION, () => t("No permission on the PC")],
 ];
 
 const SENTENCE_BY_CODE: Readonly<Record<string, () => string>> = {
