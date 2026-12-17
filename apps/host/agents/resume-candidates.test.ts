@@ -167,7 +167,7 @@ describe("ResumeCandidates", () => {
     // no token, key or environment in the file: ids, paths and flags only
     const saved = readFileSync(file, "utf8");
     expect(saved).not.toContain("OSC7577_TOKEN");
-    expect(Object.keys(JSON.parse(saved)[0]).sort()).toEqual(["agent", "args", "config", "configPrint", "conversation", "cwd", "executable", "executablePrint", "gone", "home", "id", "owner", "permission", "recordedMs", "seenMs", "shell", "state", "team", "terminal", "title"]);
+    expect(Object.keys(JSON.parse(saved)[0]).sort()).toEqual(["agent", "args", "config", "configPrint", "conversation", "cwd", "executable", "executablePrint", "gone", "home", "homeIdentity", "id", "owner", "permission", "reboot", "recordedMs", "seenMs", "shell", "state", "team", "terminal", "title"]);
   });
 
   it("keeps it running while its own process is still in front, a lookup that failed this sweep", () => {

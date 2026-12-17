@@ -56,6 +56,17 @@ export function ResumeCandidateBanner({ paneId }: { paneId: string }) {
   }, [load]);
   if (candidate === null) return null;
   const blocked = candidate.stale || candidate.missing.length > 0;
+  // local patch 26B: why Ovis did not resume it by itself after this reboot (resume-auto.ts); nothing while that is off
+  const held = candidate.auto?.outcome === "held" ? candidate.auto.code : null;
+  const heldNote = held === null || held === "policy_off" ? null
+    : held.startsWith("policy_") ? t("the resume policy file cannot be trusted")
+      : held === "record_unsaved" || held === "candidates_untrusted" ? t("its record could not be saved or trusted")
+        : held === "home_not_listed" || held === "home_unverified" ? t("its team home is not listed or not the same folder")
+      : ["boot_unknown", "not_previous_boot", "ended_before_reboot", "stale_record", "clock_untrusted", "not_rebooted"].includes(held) ? t("it could not be told that it ran until the reboot")
+        : held === "candidate_changed" ? t("the program, its config or its hooks changed")
+          : held === "session_in_use" ? t("the conversation is open in another terminal")
+            : ["candidate_missing", "terminal_changed", "cwd_changed", "pane_busy"].includes(held) ? t("the folder, the conversation or the terminal changed")
+              : t("it could not be started");
   const changes = candidate.changed.map((what) => t(what === "executable" ? "program" : "config")).join(", ");
   const act = async (run: () => Promise<unknown>) => {
     setBusy(true);
@@ -88,6 +99,7 @@ export function ResumeCandidateBanner({ paneId }: { paneId: string }) {
         <dt>{t("Command")}</dt>
         <dd className="resume-candidate-full"><code>{candidate.command.join(" ")}</code></dd>
       </dl>
+      {heldNote !== null && <span className="resume-candidate-note">{t("Not resumed automatically: {why}", { why: heldNote })}</span>}
       {candidate.stale && <span className="resume-candidate-note">{t("Kept too long ago to resume: discard it.")}</span>}
       {candidate.missing.length > 0 && <span className="resume-candidate-note">{t("The folder or the conversation is gone.")}</span>}
       {confirming && <span className="resume-candidate-note">{t("Changed since it ran: {what}. Resume anyway?", { what: changes })}</span>}

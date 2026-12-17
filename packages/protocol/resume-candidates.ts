@@ -25,4 +25,6 @@ export interface ResumeCandidateView {
   missing: ("cwd" | "conversation")[];
   recorded_ms: number;
   seen_ms: number;
+  /** local patch 26B: what Ovis did with it by itself after this boot's reboot: started, or held for a person (code: why) */
+  auto: { outcome: "starting" | "started" | "held"; code: string | null } | null;
 }

@@ -51,6 +51,7 @@ export function candidateView(service: CandidateService, entry: ResumeCandidate)
     changed: restorable ? (service.changed ?? changedPrints)(entry) : [],
     missing: restorable ? [...(folder(entry.cwd) ? [] : ["cwd" as const]), ...(kept(entry) ? [] : ["conversation" as const])] : [],
     recorded_ms: entry.recordedMs, seen_ms: entry.seenMs,
+    auto: entry.auto !== undefined && entry.auto.boot === service.store.bootNow() ? { outcome: entry.auto.outcome, code: entry.auto.code } : null,
   };
 }
 

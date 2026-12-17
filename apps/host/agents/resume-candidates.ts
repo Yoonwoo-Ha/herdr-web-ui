@@ -16,9 +16,9 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { Database } from "bun:sqlite";
-import { closeSync, existsSync, openSync, readFileSync, readlinkSync, readSync, realpathSync, statSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, openSync, readFileSync, readlinkSync, readSync, realpathSync, statSync, type Stats } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import type { Terminal } from "../../../packages/hc/hc-api.generated.ts";
 import { readStateDocument, writeStateDocument } from "../platform/state-document.ts";
 import { processStartIdentity } from "../platform/process-start.ts";
@@ -46,6 +46,8 @@ export interface CandidateLaunch {
   executable: string;
   /** the config that decides where and how it runs (Codex: the home's config.toml; Agy: settings.json) */
   config: string | null;
+  /** local patch 26B: the hooks file it runs (Codex: the home's hooks.json), checked as its config is */
+  hooks?: string | null;
 }
 
 /** One running process, told from a later one with its pid by the boot it ran in and its start. */
@@ -69,10 +71,26 @@ export interface ResumeCandidate extends CandidateLaunch {
   state: CandidateState;
   /** sweeps in a row that saw its shell alive with the agent gone */
   gone: number;
+  /** local patch 26B: the hooks file's print, as it was when the process was first seen */
+  hooksPrint?: Fingerprint | null;
+  /** local patch 26B: the store folder it ran in (CODEX_HOME), as the file system told it when the process was first seen */
+  homeIdentity?: string | null;
+  /**
+   * local patch 26B: its terminal came back in another boot than the one it ran in: which boots, when it was last seen
+   * running and how many sweeps had seen it gone before (resume-auto.ts decides from these whether it ran until a reboot)
+   */
+  reboot?: { from: string; to: string; seenMs: number; gone: number };
+  /** local patch 26B: what Ovis did with it by itself in this boot: started, or held for a person with the reason */
+  auto?: { boot: string; outcome: "starting" | "started" | "held"; code: string | null };
 }
 
 /** How long a kept conversation is offered: older ones can only be discarded. */
 export const CANDIDATE_STALE_MS = 14 * 24 * 60 * 60 * 1000;
+/**
+ * local patch 26B: how often a running candidate's last-seen time is saved when nothing else of it changed: every sweep
+ * (10 s), so a reboot is told from an older record by it (resume-auto.ts LIVE_MS)
+ */
+const HEARTBEAT_MS = 9_000;
 /** Sweeps in a row that must see the same shell without the agent before that counts as an end. */
 const ENDED_AFTER = 2;
 const MAX_CANDIDATES = 64;
@@ -100,7 +118,7 @@ export async function codexCandidate(terminal: FrontedTerminal, read: Pick<Conve
   const id = thread.toLowerCase();
   return {
     agent: "codex", conversation: id, cwd: front.cwd, home: team ? home : null, permission: options.yolo ? "yolo" : "default",
-    args: options.yolo ? ["resume", id, "--yolo"] : ["resume", id], executable, config: join(home, "config.toml"),
+    args: options.yolo ? ["resume", id, "--yolo"] : ["resume", id], executable, config: join(home, "config.toml"), hooks: join(home, "hooks.json"),
   };
 }
 
@@ -157,12 +175,14 @@ export function fingerprint(path: string | null): Fingerprint | null {
 }
 
 /** What changed since the conversation ran: its executable or its config (path, content). */
-export function changedPrints(candidate: Pick<ResumeCandidate, "executable" | "config" | "executablePrint" | "configPrint">, print = fingerprint): ("executable" | "config")[] {
+export function changedPrints(candidate: Pick<ResumeCandidate, "executable" | "config" | "executablePrint" | "configPrint" | "hooks" | "hooksPrint">, print = fingerprint): ("executable" | "config")[] {
   const changed: ("executable" | "config")[] = [];
   const executable = print(candidate.executable);
   if (executable === null || candidate.executablePrint === null || executable.path !== candidate.executablePrint.path || executable.digest !== candidate.executablePrint.digest) changed.push("executable");
   const config = print(candidate.config);
-  if ((config?.digest ?? null) !== (candidate.configPrint?.digest ?? null) || (config?.path ?? null) !== (candidate.configPrint?.path ?? null)) changed.push("config");
+  const hooks = candidate.hooks === undefined ? undefined : print(candidate.hooks);
+  const differs = (now: Fingerprint | null | undefined, then: Fingerprint | null | undefined) => (now?.digest ?? null) !== (then?.digest ?? null) || (now?.path ?? null) !== (then?.path ?? null);
+  if (differs(config, candidate.configPrint) || (hooks !== undefined && differs(hooks, candidate.hooksPrint))) changed.push("config");
   return changed;
 }
 
@@ -191,12 +211,35 @@ export function conversationKept(launch: Pick<CandidateLaunch, "agent" | "conver
   return false;
 }
 
+/** local patch 26B: a folder's identity, the device and inode of its real path; null where it cannot be read */
+export function folderIdentity(path: string): string | null {
+  try { const real = statSync(realpathSync(path)); return real.isDirectory() ? `${real.dev}:${real.ino}` : null; } catch { return null; }
+}
+
+/**
+ * local patch 26B: whether this PC or this user's session is shutting down (systemd: "stopping"). Asked only when an
+ * agent a record holds is no longer seen; unknown is no.
+ */
+export function shuttingDown(): boolean {
+  for (const scope of [[], ["--user"]]) {
+    try {
+      const answer = Bun.spawnSync(["systemctl", ...scope, "is-system-running"], { stdout: "pipe", stderr: "ignore", timeout: 2000 });
+      if (answer.stdout.toString().trim() === "stopping") return true;
+    } catch {}
+  }
+  return false;
+}
+
 /** This boot's id: a pid and start of another boot is another process. */
 export function bootId(): string {
   try { return readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim(); } catch { return "unknown"; }
 }
 
 export interface CandidateDeps {
+  /** local patch 26B: a folder's identity (device and inode of its real path); null where it cannot be read */
+  identity?: (path: string) => string | null;
+  /** local patch 26B: whether this PC or this user's session is shutting down now: what the shutdown takes is no end */
+  stopping?: () => boolean;
   now: () => number;
   boot: () => string;
   started: (pid: number) => number | null;
@@ -204,7 +247,7 @@ export interface CandidateDeps {
   title: (launch: CandidateLaunch) => string | null;
 }
 
-const realDeps: CandidateDeps = { now: Date.now, boot: bootId, started: processStartIdentity, print: fingerprint, title: (launch) => conversationTitle(launch) };
+const realDeps: CandidateDeps = { now: Date.now, boot: bootId, started: processStartIdentity, print: fingerprint, title: (launch) => conversationTitle(launch), identity: folderIdentity, stopping: shuttingDown };
 
 const ESC = String.fromCharCode(27);
 const ANSI = new RegExp(`${ESC}\\[[0-9;?]*[A-Za-z]`, "g");
@@ -258,6 +301,7 @@ const sameMark = (a: ProcessMark | null, b: ProcessMark | null): boolean | null 
 export class ResumeCandidates {
   private candidates: ResumeCandidate[] = [];
   private readonly resuming = new Set<string>();
+  private savedMs = 0;
   private readonly deps: CandidateDeps;
 
   constructor(private readonly path: string | null, deps: Partial<CandidateDeps> = {}) {
@@ -300,7 +344,7 @@ export class ResumeCandidates {
       // the process, not the conversation, is what a home and prints belong to: a /new or /resume in it keeps them
       const origin = [existing, before].find((entry) => entry !== undefined && sameMark(entry.owner, owner) === true);
       const same = origin !== undefined;
-      const kept = origin !== undefined ? { home: origin.home, config: origin.config, executable: origin.executable } : {};
+      const kept = origin !== undefined ? { home: origin.home, config: origin.config, executable: origin.executable, ...(origin.hooks === undefined ? {} : { hooks: origin.hooks }) } : {};
       const next: ResumeCandidate = {
         ...launch,
         ...kept,
@@ -309,6 +353,8 @@ export class ResumeCandidates {
         team: (origin?.home ?? (same ? null : launch.home)) !== null,
         executablePrint: origin !== undefined ? origin.executablePrint : this.deps.print(launch.executable),
         configPrint: origin !== undefined ? origin.configPrint : this.deps.print(launch.config),
+        ...((origin?.home ?? launch.home) === null ? {} : { homeIdentity: origin !== undefined ? origin.homeIdentity ?? null : (this.deps.identity ?? folderIdentity)(launch.home!) }),
+        ...((origin?.hooks ?? launch.hooks) === undefined ? {} : { hooksPrint: origin !== undefined ? origin.hooksPrint ?? null : this.deps.print(launch.hooks ?? null) }),
         terminal: { address: terminal.address, created: typeof terminal.created_ms === "number" ? terminal.created_ms : null },
         owner,
         shell: mark(terminal.pid),
@@ -329,23 +375,60 @@ export class ResumeCandidates {
       if (entry.state === "restorable") continue;
       // its own process still in front: a lookup that failed this sweep, not an end
       if (sameTerminal && terminal.state === "live" && sameMark(entry.owner, mark(terminal.foreground?.pid)) === true) continue;
+      // local patch 26B: a terminal of another boot not listed yet (the core is still bringing them back): kept as it was
+      if (terminal === undefined && entry.owner.boot !== boot) continue;
+      // local patch 26B: while this PC shuts down, an agent, a shell or a terminal going is the shutdown's doing, never a
+      // person's end or a crash: the record stays as it was last seen running (a person's exit lines still drop it)
+      const shuttingDown = this.deps.stopping?.() === true;
       if (!sameTerminal || terminal.state !== "live") {
+        if (shuttingDown) continue;
         // closed, or its address now names another terminal: what ran there is not coming back to it
         if (++entry.gone >= ENDED_AFTER) this.drop(entry);
         changed = true;
         continue;
       }
       const same = sameMark(entry.shell, mark(terminal.pid));
-      if (same === false) { entry.state = "restorable"; entry.gone = 0; changed = true; continue; }
+      if (same === false) {
+        // local patch 26B: another boot brought its terminal back: what is known of its last running moments, for resume-auto.ts
+        if (entry.shell !== null && entry.shell.boot !== boot) entry.reboot = { from: entry.owner.boot, to: boot, seenMs: entry.seenMs, gone: entry.gone };
+        entry.state = "restorable"; entry.gone = 0; changed = true; continue;
+      }
       // the same shell is back in front: an end a person made shows its agent's resume line; a crash or a kill shows
       // none, and neither does a screen that could not be read: kept for a person to resume
       const screen = screens.get(entry.terminal.address);
       if (same === true && screen !== undefined && endedByPerson(entry, screen)) this.drop(entry);
+      else if (shuttingDown) continue;
       else if (++entry.gone >= ENDED_AFTER) { entry.state = "restorable"; entry.gone = 0; }
       changed = true;
     }
     if (this.candidates.length > MAX_CANDIDATES) { this.candidates.sort((a, b) => b.seenMs - a.seenMs).length = MAX_CANDIDATES; changed = true; }
-    if (changed) this.save();
+    // local patch 26B: a running one's last-seen time, saved at least once a minute
+    if (changed || (found.length > 0 && now - this.savedMs >= HEARTBEAT_MS)) this.save();
+  }
+
+  /** local patch 26B: this boot, as the records name it */
+  bootNow(): string { return this.deps.boot(); }
+
+  /** local patch 26B: what Ovis did by itself with a candidate in this boot, saved before and after it starts; false: not saved */
+  setAuto(id: string, auto: NonNullable<ResumeCandidate["auto"]>): boolean {
+    const entry = this.get(id);
+    if (entry === undefined) return false;
+    entry.auto = auto;
+    return this.save();
+  }
+
+  /**
+   * local patch 26B: whether the file these records were read from can be trusted for a resume no one confirms: a
+   * regular file (no link) of this user that no one else can write, in a folder of this user no one else can write
+   */
+  trusted(uid = process.getuid?.() ?? -1): boolean {
+    if (this.path === null) return true;
+    try {
+      const unsafe = (stat: Stats) => stat.uid !== uid || (stat.mode & 0o022) !== 0;
+      const folder = lstatSync(dirname(this.path));
+      const file = lstatSync(this.path);
+      return folder.isDirectory() && !unsafe(folder) && file.isFile() && !unsafe(file);
+    } catch { return false; }
   }
 
   /** Taken out by a person (discarded) or once resumed. */
@@ -371,9 +454,11 @@ export class ResumeCandidates {
     if (index >= 0) this.candidates.splice(index, 1);
   }
 
-  private save(): void {
-    if (this.path === null) return;
-    try { writeStateDocument(this.path, `${JSON.stringify(this.candidates, null, 1)}\n`, false); }
-    catch (error) { console.error(`resume candidates: cannot save ${this.path}: ${error instanceof Error ? error.message : String(error)}`); }
+  /** false where the records could not be written (local patch 26B: a resume Ovis makes by itself needs its try saved first) */
+  private save(): boolean {
+    this.savedMs = this.deps.now();
+    if (this.path === null) return true;
+    try { writeStateDocument(this.path, `${JSON.stringify(this.candidates, null, 1)}\n`, false); return true; }
+    catch (error) { console.error(`resume candidates: cannot save ${this.path}: ${error instanceof Error ? error.message : String(error)}`); return false; }
   }
 }

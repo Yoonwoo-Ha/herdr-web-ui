@@ -25,6 +25,7 @@ import { isAgyProcessName, readAgyStore } from "./agy/agy-store.ts";
 import { darwinProcess, darwinTerminal } from "../platform/darwin-process.ts";
 import { envEntry, readLinuxEnviron } from "../platform/process-env.ts";
 import type { HcConnection } from "../../../packages/hc/connection.ts";
+import { openEventStream } from "../../../packages/hc/event-stream.ts";
 import type { Foreground, Terminal } from "../../../packages/hc/hc-api.generated.ts";
 import { onOtherMachine } from "../../../packages/hc/snapshot.ts";
 import { processStartedAt, processStartIdentity } from "../platform/process-start.ts";
@@ -34,6 +35,8 @@ import type { CandidateLaunch } from "./resume-candidates.ts";
 
 /** How often the terminals are looked at again: an agent's conversation changes with its /clear or /resume. */
 export const RESUME_SWEEP_MS = 10_000;
+/** local patch 26B: how long after hc tells a front changed the look runs, so one change of several events is one look */
+const FRONT_SETTLE_MS = 300;
 
 /** The protocol's own token shape; hc's is 32 hex digits. */
 const TOKEN = /^[A-Za-z0-9_-]{22,64}$/;
@@ -432,6 +435,8 @@ export interface ResumeReportsOptions {
     observe: (listed: readonly Terminal[], found: readonly { terminal: FrontedTerminal; launch: CandidateLaunch }[], screens: ReadonlyMap<string, string>, reported: ReadonlySet<string>) => void;
     /** the terminals whose screen tells whether their agent was ended by a person or died */
     awaiting: (found: readonly { terminal: FrontedTerminal; launch: CandidateLaunch }[]) => string[];
+    /** local patch 26B: what follows a sweep's look: the resumes after a reboot a person let Ovis make (resume-auto.ts) */
+    settle?: () => Promise<void>;
   };
 }
 
@@ -448,6 +453,7 @@ export class ResumeReports {
   private sweeping: Promise<void> | null = null;
   private failed: string | null = null;
   private stopped = false;
+  private closeFronts: (() => void) | null = null;
   private readonly resumeOf: (terminal: FrontedTerminal, environ: readonly string[] | null) => Promise<AgentResume | null>;
   private readonly processes: ResumeProcesses;
   private readonly now: () => number;
@@ -463,11 +469,37 @@ export class ResumeReports {
     void this.sweep();
     this.timer = setInterval(() => void this.sweep(), everyMs);
     this.timer.unref?.();
+    void this.watchFronts();
+  }
+
+  /**
+   * local patch 26B: a look as soon as hc tells a program in front of a terminal changed, not up to a sweep later: an
+   * agent a person ends just before the PC shuts down is then told from one the shutdown took (resume-candidates.ts).
+   * Only where candidates are kept and the core streams its events; the sweeps go on as before without it.
+   */
+  private async watchFronts(): Promise<void> {
+    const hc = this.options.hc as Partial<Pick<HcConnection, "open">>;
+    if (this.options.candidates === undefined || hc.open === undefined) return;
+    let soon: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const { channel } = await openEventStream(hc as Pick<HcConnection, "open">, {
+        event: (event) => {
+          if (event.type !== "foreground" || soon !== null || this.stopped) return;
+          soon = setTimeout(() => { soon = null; void this.sweep(); }, FRONT_SETTLE_MS);
+          soon.unref?.();
+        },
+        resync: () => {}, tooLong: () => {},
+      });
+      if (this.stopped) { void channel.close(); return; }
+      this.closeFronts = () => { if (soon !== null) clearTimeout(soon); void channel.close(); };
+    } catch { /* the sweeps still run every RESUME_SWEEP_MS */ }
   }
 
   /** No report is written after this, a sweep still running included; settled once that sweep asks the core nothing more. */
   stop(): Promise<void> {
     this.stopped = true;
+    this.closeFronts?.();
+    this.closeFronts = null;
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
     return this.sweeping ?? Promise.resolve();
@@ -531,6 +563,7 @@ export class ResumeReports {
       // a terminal whose agent a report brings back now holds no candidate (one Ovis turned to report again)
       const reported = new Set(lookups.flatMap(({ terminal, resume }) => resume !== null && typeof resume === "object" ? [terminal.address] : []));
       candidates.observe(local, found, screens, reported);
+      if (!this.stopped) await candidates.settle?.().catch((error: unknown) => console.warn(`[herdr-core] resume after reboot: ${error instanceof Error ? error.message : String(error)}`));
     }
   }
 

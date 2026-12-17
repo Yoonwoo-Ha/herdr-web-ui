@@ -196,4 +196,14 @@ export const TERMINAL_ZH: Record<string, string> = {
   "Resume conversation": "恢复",
   "Discard conversation": "丢弃",
   "Uses the permission policy in its config file": "使用配置文件中的权限策略",
+// local patch 26B: why a kept conversation was not resumed by itself after a reboot
+  "Not resumed automatically: {why}": "已暂停自动恢复:{why}",
+  "the resume policy file cannot be trusted": "无法信任恢复策略文件",
+  "it could not be told that it ran until the reboot": "无法确认重启前是否仍在运行",
+  "the program, its config or its hooks changed": "可执行文件、配置或钩子已更改",
+  "the conversation is open in another terminal": "此对话已在其他终端中打开",
+  "the folder, the conversation or the terminal changed": "工作目录、对话或终端已更改",
+  "it could not be started": "无法启动",
+  "its record could not be saved or trusted": "无法保存或信任恢复记录",
+  "its team home is not listed or not the same folder": "团队主目录不在允许列表中或不是同一文件夹",
 };

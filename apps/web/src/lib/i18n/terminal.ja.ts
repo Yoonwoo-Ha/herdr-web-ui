@@ -196,4 +196,14 @@ export const TERMINAL_JA: Record<string, string> = {
   "Resume conversation": "再開",
   "Discard conversation": "破棄",
   "Uses the permission policy in its config file": "設定ファイルの権限ポリシーを使用",
+// local patch 26B: why a kept conversation was not resumed by itself after a reboot
+  "Not resumed automatically: {why}": "自動再開を保留: {why}",
+  "the resume policy file cannot be trusted": "再開ポリシーファイルを信頼できません",
+  "it could not be told that it ran until the reboot": "再起動の直前まで実行中だったか確認できません",
+  "the program, its config or its hooks changed": "実行ファイル・設定・フックが変更されました",
+  "the conversation is open in another terminal": "別の画面でこの会話が開かれています",
+  "the folder, the conversation or the terminal changed": "作業フォルダー・会話・画面が変更されました",
+  "it could not be started": "起動できませんでした",
+  "its record could not be saved or trusted": "再開の記録を保存できないか信頼できません",
+  "its team home is not listed or not the same folder": "チームホームが許可リストにないか同じフォルダーではありません",
 };

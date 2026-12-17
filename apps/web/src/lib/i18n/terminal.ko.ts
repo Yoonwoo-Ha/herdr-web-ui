@@ -196,4 +196,14 @@ export const TERMINAL_KO: Record<string, string> = {
   "Resume conversation": "복구",
   "Discard conversation": "폐기",
   "Uses the permission policy in its config file": "설정 파일의 권한 정책 사용",
+// local patch 26B: why a kept conversation was not resumed by itself after a reboot
+  "Not resumed automatically: {why}": "자동 복구 보류: {why}",
+  "the resume policy file cannot be trusted": "복구 정책 파일을 신뢰할 수 없음",
+  "it could not be told that it ran until the reboot": "재부팅 직전까지 실행 중이었는지 확인할 수 없음",
+  "the program, its config or its hooks changed": "실행 파일·설정·훅이 변경됨",
+  "the conversation is open in another terminal": "다른 창에서 이 대화가 열려 있음",
+  "the folder, the conversation or the terminal changed": "작업 디렉터리·대화·창이 변경됨",
+  "it could not be started": "실행하지 못함",
+  "its record could not be saved or trusted": "복구 기록을 저장하거나 신뢰할 수 없음",
+  "its team home is not listed or not the same folder": "팀 홈이 허용 목록에 없거나 같은 폴더가 아님",
 };
