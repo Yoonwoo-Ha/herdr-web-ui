@@ -74,7 +74,9 @@ await selected.send("Review the last commit", { target: row.target })
 ```
 
 A missing runtime identity or an unconfirmed session gives `target: null`. This includes
-terminals where the runtime only knows the last conversation it saw. A targeted send requires
+terminals where the runtime only knows the last conversation it saw. When the host knows why
+it can offer no target, the row's `targetRefusal` gives a `code` and a `message`; otherwise
+it is `null`. Show the message to the person choosing, and use Terminal for that pane. A targeted send requires
 the `session-target` feature and a driver that can address the selected conversation directly.
 Examples include a Codex turn on a verified thread and commands bound to a specific session.
 
@@ -128,7 +130,9 @@ If you save `config.toml` at the instant Ovis replaces it, Ovis keeps the displa
 file as `$CODEX_HOME/.ovis-config-<uuid>.bak`. Compare it with `config.toml` to
 recover any settings you changed.
 
-On Windows, run `/statusline` in local Codex and enable `thread-id` to show the ID.
+On Windows, Ovis cannot confirm which conversation a local Codex terminal shows, so
+`sessions.list()` gives it no target. Its row has `targetRefusal.code` `platform_unsupported`.
+Run `/statusline` in local Codex and enable `thread-id` to show the ID.
 When two panes show the same answer, Chat can use the visible ID to find the matching
 conversation. With `/side` open, Chat checks which editor has focus. A new thread
 may have no saved history until the first message.

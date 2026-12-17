@@ -86,6 +86,25 @@ describe("native Ovis sessions", () => {
     expect(rows.map(row => row.session?.value)).toEqual(["reported", "reported"]);
   });
 
+  it("names the host's reason for a row it can give no target, and never beside a target", async () => {
+    const refusal = { code: "platform_unsupported", message: "why" };
+    const roster = { ...snapshot, panes: [{ ...snapshot.panes[1], agent_session: null }] };
+    const malformed = [null, "why", { code: "platform_unsupported" }, { code: "", message: "why" }];
+    const { transport } = httpHost(
+      // An older host names no reason. A newer one names it beside the roster.
+      Response.json({ snapshot: roster, targets: {} }),
+      Response.json({ snapshot: roster, targets: {}, refusals: { p: refusal } }),
+      Response.json({ snapshot, targets: {}, refusals: { p: refusal } }),
+      ...malformed.map(bad => Response.json({ snapshot: roster, targets: {}, refusals: { p: bad } })),
+    );
+    await using client = createOvisClient({ transport });
+    const row = async () => (await client.sessions.list())[0]!;
+    expect(await row()).toMatchObject({ target: null, targetRefusal: null });
+    expect(await row()).toMatchObject({ target: null, targetRefusal: refusal });
+    expect(await row()).toMatchObject({ target: { paneId: "p" }, targetRefusal: null });
+    for (const _ of malformed) expect(await row()).toMatchObject({ target: null, targetRefusal: null });
+  });
+
   it("joins agents to panes like the sidebar and keeps the chat and terminal on the same machine", async () => {
     const { transport, calls } = nativeHost();
     await using client = createOvisClient({ transport });

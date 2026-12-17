@@ -2,7 +2,7 @@ import type { PanePromptResponse, PromptAnswer } from "../protocol/pane-prompt.t
 import { answerPrompt, promptState } from "./resource-requests.ts";
 import { sidebarAgents } from "../protocol/agent-roster.ts";
 import type { ConversationResponse } from "../protocol/conversation.ts";
-import { sessionBinding, type SessionTarget } from "../protocol/live-session.ts";
+import { sessionBinding, type SessionTarget, type TargetRefusal } from "../protocol/live-session.ts";
 import { machinePath } from "../protocol/machines.ts";
 import type { PaneModelChange, PaneModelChanged, PaneModelState } from "../protocol/pane-model.ts";
 import type { HerdrPane, SessionSnapshot } from "../protocol/protocol.ts";
@@ -16,6 +16,8 @@ import { assertValidMachineId, requestJson, sendSessionChange, type OvisTranspor
 
 export interface LiveSession {
   readonly target: SessionTarget | null;
+  /** Why the host can offer no target for this pane, when it names a reason (`target` is then null). */
+  readonly targetRefusal: TargetRefusal | null;
   readonly paneId: string;
   readonly terminalId: string;
   readonly workspaceId: string;
@@ -127,12 +129,18 @@ export function createSessionsApi(transport: OvisTransport, terminals: Terminals
     async list(options = {}) {
       assertKnownKeys({ ...options }, ["signal"], "sessions.list");
       // The passive roster, and beside it the send targets the host confirmed itself. An older host names none.
-      const { snapshot, targets } = await requestJson<{ snapshot: SessionSnapshot; targets?: unknown }>(transport,
+      const { snapshot, targets, refusals } = await requestJson<{ snapshot: SessionSnapshot; targets?: unknown; refusals?: unknown }>(transport,
         machinePath(assertValidMachineId(machineId), "session/passive?targets=1"), { method: "GET", ...(options.signal && { signal: options.signal }) });
       observe(snapshot.panes);
       const confirmed = (paneId: string): string | null => {
         const binding = typeof targets === "object" && targets !== null ? (targets as Record<string, unknown>)[paneId] : undefined;
         return typeof binding === "string" && binding ? binding : null;
+      };
+      const refusal = (paneId: string): TargetRefusal | null => {
+        const reason = typeof refusals === "object" && refusals !== null ? (refusals as Record<string, unknown>)[paneId] : undefined;
+        if (typeof reason !== "object" || reason === null) return null;
+        const { code, message } = reason as Record<string, unknown>;
+        return typeof code === "string" && code && typeof message === "string" && message ? { code, message } : null;
       };
       return sidebarAgents(snapshot).map(({ pane, canonicalAgent, agentLabel }) => {
         // What a hook or a transcript path reports of Claude Code or Pi is the last conversation seen, never a target:
@@ -140,6 +148,7 @@ export function createSessionsApi(transport: OvisTransport, terminals: Terminals
         const binding = canonicalAgent === "claude" || canonicalAgent === "pi" ? confirmed(pane.pane_id) : sessionBinding(pane, snapshot.herdr_lifetime);
         return {
           target: binding === null ? null : { machineId, paneId: pane.pane_id, binding },
+          targetRefusal: binding === null ? refusal(pane.pane_id) : null,
           paneId: pane.pane_id, terminalId: pane.terminal_id, workspaceId: pane.workspace_id, tabId: pane.tab_id,
           agent: canonicalAgent, label: agentLabel, status: pane.agent_status, session: pane.agent_session,
         };

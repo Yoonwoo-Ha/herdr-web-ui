@@ -42,6 +42,12 @@ export interface SessionTarget {
   readonly binding: string;
 }
 
+/** Why a host can offer no send target for a pane, as it names it beside the roster (GET /api/session/passive?targets=1). */
+export interface TargetRefusal {
+  readonly code: string;
+  readonly message: string;
+}
+
 /** A saved session can move to a different terminal, and a replacement runtime can reuse pane IDs. */
 export function sessionBinding(pane: Occupant & Pick<PaneInfo, "pane_id">, lifetime?: string): string | null {
   const session = pane.agent_session;
