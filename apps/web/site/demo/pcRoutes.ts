@@ -8,6 +8,7 @@ import type { DevicePairedEvent, DevicePairedSeenEvent, DevicesRevokedAll, Healt
 import type { PushSubscriptionStatus, SessionHistoryAgent, SessionHistoryResponse, SessionResumeResponse } from "../../../../packages/protocol/protocol.ts";
 import type { GitResolveResponse, PullRequestsOverviewResponse, WorkspaceCloneResponse } from "../../../../packages/protocol/pull-request.ts";
 import type { SystemReport } from "../../../../packages/protocol/system.ts";
+import type { AgentSkillsResponse } from "../../../../packages/protocol/agent-skills.ts";
 import { VOICE_DEFAULTS, type VoiceStatus } from "../../../../packages/protocol/voice.ts";
 import { ALERT_WEBHOOK_PRESETS, type AlertWebhookSave, type AlertWebhookView } from "../../../../packages/protocol/alert-webhook.ts";
 import { DEFAULT_ALERTS } from "../../../../packages/protocol/notify-policy.ts";
@@ -342,6 +343,14 @@ export async function route(url: URL, method: string, init: RequestInit | undefi
     return json({ machines: roster });
   }
   if (path === "/api/seen") return method === "POST" ? noContent() : noStore({ finishes: [] });
+  // the demo's skills are current, and it writes none to the visitor's PC
+  if (path === "/api/agent-skills") {
+    if (method === "POST") return error("demo", "The demo installs nothing. Ovis keeps its skills on your own PC.", 409);
+    return noStore({ app_version: __APP_VERSION__, removed: false, outdated: false, skills: ["ovis-workspace", "ovis-setup"].map((name) => ({ name, copies: [
+      { place: "agents" as const, path: `~/.agents/skills/${name}/SKILL.md`, state: "installed" as const, version: __APP_VERSION__ },
+      { place: "claude" as const, path: `~/.claude/skills/${name}/SKILL.md`, state: "installed" as const, version: __APP_VERSION__ },
+    ] })) } satisfies AgentSkillsResponse);
+  }
   if (path === "/api/preferences") {
     if (method === "GET") return noStore(preferences);
     if (method !== "PUT") return error("method_not_allowed", "Use GET or PUT /api/preferences", 405);

@@ -21,7 +21,24 @@ yours (an **Add**, a code, a number), and never uses `sudo`.
 
 ## Keeping the skill at hand
 
-An agent that reads skills from a folder finds it there by itself, so "set up Ovis on this PC" is enough:
+On a PC that runs Ovis, Ovis keeps this skill and the [ovis-workspace skill](../skills/ovis-workspace/SKILL.md) in
+`~/.agents/skills` (Codex, OpenCode, pi, Gemini CLI and other agents read it) and, where Claude Code's folder exists,
+in its skills folder (`CLAUDE_CONFIG_DIR`, else `~/.claude/skills`). It installs them on every start and after every
+update, so each copy matches the running `ovis`, with that version in its frontmatter (`metadata.version`) and a
+`.ovis-skill.json` record beside it. Only a copy with that record is Ovis's: one you edited, linked or put there
+yourself (with the curl below, too) stays as it is, as does a skills folder linked out of your home, and Settings →
+Agents says it is customized. When two Ovis of different versions run on one PC (the desktop app and the herdr
+plugin), the later one's copy stays. Settings → Agents shows each skill's version beside the app's, with Install or
+Update and Remove; in a terminal:
+
+```bash
+ovis skill status   # each copy, its version, and this Ovis's
+ovis skill install  # install or update them now (and undo a remove)
+ovis skill remove   # remove Ovis's copies; every Ovis of this PC keeps them removed until you install them again
+```
+
+On a PC without Ovis yet, put the skill there yourself. An agent that reads skills from a folder finds it there by
+itself, so "set up Ovis on this PC" is enough:
 
 ```bash
 # Claude Code

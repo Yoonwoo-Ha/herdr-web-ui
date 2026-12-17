@@ -2,6 +2,7 @@ import { workspaceRequests } from "./workspace-requests.ts";
 import type { SeenFinish, SeenPresentation } from "../protocol/seen.ts";
 import { paneCommands, paneModel, readConversation, updatePaneModel } from "./session-requests.ts";
 import type { AgentCatalogResponse, AgentTabStarted } from "../protocol/agent-catalog.ts";
+import type { AgentSkillsChange, AgentSkillsResponse } from "../protocol/agent-skills.ts";
 import { AGENT_MODELS_MISSING_CODES, AGENT_MODELS_PATH, type AgentModels, type AgentModelsMissing } from "../protocol/agent-models.ts";
 import type { ConversationSearchResponse } from "../protocol/conversation-search.ts";
 import type { PaneModelChange, PaneModelChanged, PaneModelState } from "../protocol/pane-model.ts";
@@ -166,6 +167,15 @@ export function createPanesRequests(http: HostHttp) {
     return (await getJson<IntegrationsResponse>(machinePath(machineId, "integrations"))).integrations;
   }
 
+  /** This PC's agent skills (GET /api/agent-skills): what Ovis installed for coding agents, and each copy's state. */
+  async function fetchAgentSkills(): Promise<AgentSkillsResponse> {
+    return getJson<AgentSkillsResponse>("/api/agent-skills");
+  }
+
+  async function changeAgentSkills(action: AgentSkillsChange["action"]): Promise<AgentSkillsResponse> {
+    return postJson("/api/agent-skills", { action } satisfies AgentSkillsChange);
+  }
+
   async function fetchAgentCommands(agent: string, cwd: string | null, machineId = "local"): Promise<SlashCommand[]> {
     const query = new URLSearchParams({ agent, ...(cwd === null || cwd.trim() === "" ? {} : { cwd }) });
     return (await getJson<{ commands: SlashCommand[] }>(`${machinePath(machineId, "agent/commands")}?${query.toString()}`)).commands;
@@ -274,7 +284,7 @@ export function createPanesRequests(http: HostHttp) {
     fetchPaneScroll, scrollPane, findPane, fetchPaneSelection, closePane, focusPane, fetchPaneModel,
     fetchAgentModels, changePaneModel, renamePane, renameAgent, splitPane, zoomPane, swapPane, swapPaneWith,
     movePaneBeside, setSplitRatio, resizePane, clearPane, fetchAgentKinds, fetchAgentCatalog, startAgentInstall,
-    fetchIntegrations, fetchAgentCommands, fetchPaneOmoActivity, fetchPaneBackgroundAgent, fetchPaneArtifacts,
+    fetchIntegrations, fetchAgentSkills, changeAgentSkills, fetchAgentCommands, fetchPaneOmoActivity, fetchPaneBackgroundAgent, fetchPaneArtifacts,
     fetchPaneBtw, askSideQuestion, closeSideQuestion, fetchPanePlan, fetchPaneFiles, fetchPaneDocuments,
     fetchPanePromptState, answerPanePrompt, fetchPaneCommands, readTranscript, uploadAttachment, readPage,
   };

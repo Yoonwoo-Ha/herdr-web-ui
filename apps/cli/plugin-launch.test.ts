@@ -323,7 +323,7 @@ if (process.argv[2] === "status") console.log(pid === null ? "down" : \`running 
       writeFileSync(join(dir, ".ovis", "server", "source-build"), `${stamp}\n`);
     }
     if (git) {
-      for (const folder of ["server", "apps/host", "packages/hc", "packages/protocol", "packages/crypto", "packages/mux", "packages/ghostty-wasm"]) {
+      for (const folder of ["server", "apps/host", "packages/hc", "skills", "packages/protocol", "packages/crypto", "packages/mux", "packages/ghostty-wasm"]) {
         mkdirSync(join(dir, folder), { recursive: true });
         writeFileSync(join(dir, folder, "index.ts"), "export {};\n");
       }

@@ -77,4 +77,10 @@ export const SETUP_JA: Record<string, string> = {
   "Sign in to {agent} to see its models": "{agent} にサインインするとモデル一覧が表示されます",
   "Apply": "適用",
   "Groups accounts by provider and orders each provider's accounts by saved order, most remaining, or most used.": "プロバイダーごとにアカウントをまとめ、各グループ内を保存順・残量が多い順・使用量が多い順で並べ替えます。",
+  "Agent skills": "エージェントスキル",
+  "Installed {version} · this Ovis {app}": "インストール済み {version} · この Ovis {app}",
+  "Your copy is customized, so Ovis leaves it as it is: {path}": "変更されたコピーのため、Ovis はそのままにします: {path}",
+  "Ovis keeps these skills in ~/.agents/skills and Claude Code's skills folder, current with this version, so an agent in its terminals can use Ovis. A copy you edited or linked stays as it is.": "Ovis はこれらのスキルを ~/.agents/skills と Claude Code のスキルフォルダーにこのバージョンに合わせて置き、ターミナルのエージェントが Ovis を使えるようにします。編集またはリンクしたコピーはそのままです。",
+  "Removed: Ovis installs none until you install them again.": "削除済み: もう一度インストールするまで Ovis はインストールしません。",
+  "Update to {version}": "{version} に更新",
 };

@@ -20,6 +20,9 @@ describe("the public names", () => {
     [["phone-setup"], "phone-setup", []],
     [["tui", "--session", "work"], "tui", ["--session", "work"]],
     [["status", "--json"], "status", ["--json"]],
+    [["skill"], "skill", []],
+    [["skill", "install"], "skill", ["install"]],
+    [["skill", "status", "--json"], "skill", ["status", "--json"]],
   ] as const)("%j runs %s %j, the names every release speaks", (words, command, args) => {
     expect(parseCommand(words, ON)).toEqual({ kind: "run", command, args });
   });
@@ -38,7 +41,7 @@ describe("help and version", () => {
     expect(parseCommand([word], ON)).toEqual({ kind: "version" });
   });
 
-  it.each(["stop", "start", "pair", "phone", "login", "logout", "tui"])("%s --help comes before it runs", (word) => {
+  it.each(["stop", "start", "pair", "phone", "login", "logout", "tui", "skill"])("%s --help comes before it runs", (word) => {
     const parsed = parseCommand([word, "--help"], ON);
     expect(parsed.kind).toBe("help");
     expect(parseCommand([word, "-h"], ON)).toEqual(parsed);

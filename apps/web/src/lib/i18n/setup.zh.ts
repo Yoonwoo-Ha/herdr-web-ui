@@ -77,4 +77,10 @@ export const SETUP_ZH: Record<string, string> = {
   "Sign in to {agent} to see its models": "登录 {agent} 后即可看到模型列表",
   "Apply": "应用",
   "Groups accounts by provider and orders each provider's accounts by saved order, most remaining, or most used.": "按订阅提供商分组账号，并在每组内按默认顺序、剩余最多或用量最高排序。",
+  "Agent skills": "智能体技能",
+  "Installed {version} · this Ovis {app}": "已安装 {version} · 此 Ovis {app}",
+  "Your copy is customized, so Ovis leaves it as it is: {path}": "该副本已被修改，Ovis 不会改动它：{path}",
+  "Ovis keeps these skills in ~/.agents/skills and Claude Code's skills folder, current with this version, so an agent in its terminals can use Ovis. A copy you edited or linked stays as it is.": "Ovis 会将这些技能按当前版本保存在 ~/.agents/skills 和 Claude Code 的技能文件夹中，让终端里的智能体可以使用 Ovis。你修改或链接的副本保持不变。",
+  "Removed: Ovis installs none until you install them again.": "已移除：在你重新安装前，Ovis 不会安装。",
+  "Update to {version}": "更新到 {version}",
 };

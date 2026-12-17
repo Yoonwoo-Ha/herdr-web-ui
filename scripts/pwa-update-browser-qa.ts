@@ -88,7 +88,8 @@ try {
   assert.ok(process.env.HERDR_SOCKET, "the test-herdr preload must select the test socket before any workspace is created");
   console.log(`PWA isolated socket: ${process.env.HERDR_SOCKET}`);
   mkdirSync(app);
-  for (const folder of ["apps/host", "server", "packages", "apps/telemetry"]) {
+  // skills/: the agent skills the server embeds (apps/host/services/agent-skills.ts), as a release's checkout has them
+  for (const folder of ["apps/host", "server", "packages", "apps/telemetry", "skills"]) {
     cpSync(join(repo, folder), join(app, folder), { recursive: true, filter: (path) => !path.endsWith(".test.ts") });
   }
   for (const file of ["package.json", "tsconfig.json"]) copyFileSync(join(repo, file), join(app, file));

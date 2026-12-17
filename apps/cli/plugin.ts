@@ -51,7 +51,7 @@ import { forgetServer, liveProcess, provedServer, recordedPid, recordedServer, t
 import { type AppHealth, appHealth, bridgeHealth, health, healthError, profileRecord, serverFetch, type ShownDevice, stateDirWayOut } from "./plugin-server.ts";
 import { stop, stopDependencies, stopSpawned } from "./plugin-stop.ts";
 import { pair, phone } from "./plugin-pair.ts";
-import { handOn, linkCommand, phoneSetup } from "./plugin-commands.ts";
+import { handOn, linkCommand, phoneSetup, skillCommand } from "./plugin-commands.ts";
 
 // a setting the shell still holds under its name from before the rename: this run reads it under its name now, and nothing it
 // starts (`ovis tui`'s terminals, the server) is handed the old one; renameLegacySettings below writes it to the settings files
@@ -882,6 +882,7 @@ export async function runPlugin(): Promise<void> {
     case "tui": process.exit(await runTui(args));
     case "sdk": process.exit(await (await import("./sdk-cmd.ts")).runSdkCommand(args));
     case "mcp": process.exit(await (await import("./mcp-server.ts")).runMcpCommand(args));
+    case "skill": process.exit(await skillCommand(args));
   }
 }
 

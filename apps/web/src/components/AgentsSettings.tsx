@@ -1,7 +1,8 @@
 import { Fragment, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUpDown, CalendarClock, Check, ChevronDown, ChevronRight, ChevronUp, Compass, Eye, EyeOff, Gauge, History, KeyRound, Network, Plus, RotateCw, Shield, ShieldCheck, SquareTerminal, Users } from "lucide-react";
+import { ArrowUpDown, BookOpen, CalendarClock, Check, ChevronDown, ChevronRight, ChevronUp, Compass, Eye, EyeOff, Gauge, History, KeyRound, Network, Plus, RotateCw, Shield, ShieldCheck, SquareTerminal, Users } from "lucide-react";
 
 import type { AgentCatalogRow } from "../../../../packages/protocol/agent-catalog.ts";
+import type { AgentSkill, AgentSkillsChange, AgentSkillsResponse } from "../../../../packages/protocol/agent-skills.ts";
 import type { AgentModelChoice, AgentModelsMissing } from "../../../../packages/protocol/agent-models.ts";
 import type { AgentIntegration, CLIProxyStatus, ProviderUsage, UsageProviderId } from "../../../../packages/protocol/protocol.ts";
 import type { UsageLoginRequest } from "../../../../packages/protocol/usage-login.ts";
@@ -10,7 +11,7 @@ type FollowedSignIn = Extract<UsageLoginRequest, { provider: "claude" | "codex" 
 import { agentsPage, signInState, type AgentsPageRow } from "../lib/agentsPage.ts";
 import { CLAUDE_LAUNCH_MODES, CODEX_LAUNCH_MODES, claudeModeName, codexModeName, launchChoiceFault, modelDraftAfterSync, modelSuggestions, type ClaudeLaunchMode, type CodexLaunchMode } from "../lib/agentLaunchMode.ts";
 import { ApiError } from "@ovis/sdk/host";
-import { cliProxyRequest, fetchAgentCatalog } from "../lib/api.ts";
+import { changeAgentSkills, cliProxyRequest, fetchAgentCatalog, fetchAgentSkills } from "../lib/api.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { useT } from "../lib/i18n.ts";
 import { loadIntegrations, outcomeFor, type IntegrationsResult } from "../lib/integrations.ts";
@@ -198,6 +199,64 @@ function IntegrationRow({ integration, label }: { integration: AgentIntegration;
         <button type="button" className="btn" aria-label={t("Copy the command for {name}", { name })} onClick={() => void copy()}>{t(copied ? "Copied" : "Copy")}</button>
       </span>
     </SettingsRow>
+  );
+}
+
+function AgentSkillRow({ skill, appVersion }: { skill: AgentSkill; appVersion: string }) {
+  const t = useT();
+  const versions = [...new Set(skill.copies.flatMap((copy) => copy.state === "installed" ? [copy.version ?? "?"] : []))];
+  const customized = skill.copies.filter((copy) => copy.state === "customized");
+  return (
+    <SettingsRow icon={BookOpen} label={skill.name} keywords={t("Agent skills")}
+      description={versions.length === 0 ? t("Not installed") : t("Installed {version} · this Ovis {app}", { version: versions.join(", "), app: appVersion })}
+      condition={customized.length > 0 ? <span className="settings-condition">{customized.map((copy) => t("Your copy is customized, so Ovis leaves it as it is: {path}", { path: copy.path })).join(" ")}</span> : undefined}>
+      <span />
+    </SettingsRow>
+  );
+}
+
+/**
+ * The skills this PC's Ovis keeps current for coding agents (apps/host/services/agent-skills.ts): installed by itself on
+ * every start, with Install or Update and Remove here, as `ovis skill` does in a terminal. This PC's only.
+ */
+function AgentSkillsGroup({ watching }: { watching: boolean }) {
+  const t = useT();
+  const [status, setStatus] = useState<AgentSkillsResponse | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const failed = (cause: unknown) => setProblem(cause instanceof Error ? cause.message : String(cause));
+  useEffect(() => {
+    let live = true;
+    fetchAgentSkills().then((read) => { if (live) setStatus(read); }, (cause: unknown) => { if (live) failed(cause); });
+    return () => { live = false; };
+  }, []);
+  const change = (action: AgentSkillsChange["action"]): void => {
+    setBusy(true);
+    // a change can fail part way: what is there now is read again, under the change's own error
+    changeAgentSkills(action).then((changed) => { setStatus(changed); setProblem(null); }, (cause: unknown) => {
+      failed(cause);
+      return fetchAgentSkills().then(setStatus, () => undefined);
+    }).finally(() => setBusy(false));
+  };
+  if (status === null && problem === null) return null;
+  const copies = status?.skills.flatMap((skill) => skill.copies) ?? [];
+  const missing = copies.some((copy) => copy.state === "missing");
+  const ours = copies.some((copy) => copy.state === "installed");
+  return (
+    <section className="settings-section" data-section="agent-skills" tabIndex={-1} aria-label={t("Agent skills")}>
+      <SettingsGroup>
+        <SettingsRow icon={BookOpen} label={t("Agent skills")} wide
+          description={t("Ovis keeps these skills in ~/.agents/skills and Claude Code's skills folder, current with this version, so an agent in its terminals can use Ovis. A copy you edited or linked stays as it is.")}
+          condition={status?.removed ? <span className="settings-condition">{t("Removed: Ovis installs none until you install them again.")}</span> : undefined}>
+          {!watching && status !== null ? <span className="flex flex-wrap gap-2">
+            {(missing || status.outdated || status.removed) && <button type="button" className="btn" disabled={busy} onClick={() => change("install")}>{status.outdated && !status.removed ? t("Update to {version}", { version: status.app_version }) : t("Install")}</button>}
+            {ours && <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => change("remove")}>{t("Remove")}</button>}
+          </span> : <span />}
+        </SettingsRow>
+        {status?.skills.map((skill) => <AgentSkillRow key={skill.name} skill={skill} appVersion={status.app_version} />)}
+      </SettingsGroup>
+      {problem !== null && <p className="settings-hint agents-note mt-2 mb-0 text-status-blocked" role="alert">{problem}</p>}
+    </section>
   );
 }
 
@@ -532,6 +591,7 @@ export function AgentsSettings({ watching, onLocalLogin, onOpenPane, onOpenGuide
           </div>)}
       </details>}
 
+      {local && <AgentSkillsGroup watching={watching} />}
       </>}
 
       {accountsView && <section className="settings-section" data-section="other-accounts" tabIndex={-1} aria-label={t("Other accounts")}>

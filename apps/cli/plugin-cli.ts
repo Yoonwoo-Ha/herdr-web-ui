@@ -9,7 +9,7 @@
 import { mcpHelp } from "./mcp-server.ts";
 import { sdkHelp } from "./sdk-cmd.ts";
 
-export type Command = "start" | "stop" | "status" | "pair" | "link" | "logout" | "phone" | "phone-setup" | "tui" | "sdk" | "mcp";
+export type Command = "start" | "stop" | "status" | "pair" | "link" | "logout" | "phone" | "phone-setup" | "tui" | "sdk" | "mcp" | "skill";
 
 export type Parsed =
   | { readonly kind: "help"; readonly text: string }
@@ -106,6 +106,13 @@ const SPECS: Readonly<Record<string, Spec>> = {
     summary: "Run the Ovis MCP server over stdio or loopback HTTP",
     usage: "ovis mcp [--stdio | --http --port <n> --token-env <ENV>] [options]",
   },
+  skill: {
+    command: "skill", passThrough: true,
+    summary: "Show, install or remove the Ovis skills for coding agents",
+    usage: "ovis skill [status | install | remove] [--json]",
+    flags: [["--json", "One JSON object: this Ovis's version and each skill's copies"]],
+    more: "Ovis keeps its skills (ovis-workspace, ovis-setup) in ~/.agents/skills and Claude Code's skills folder,\ncurrent with this version from every start. A copy you edited or linked is yours: Ovis leaves it as it is.\nremove keeps them removed until you run install.",
+  },
   // herdr's Phone setup pane runs this; it is not typed
   "phone-setup": { command: "phone-setup", summary: "", usage: "ovis phone-setup" },
 };
@@ -113,7 +120,7 @@ const SPECS: Readonly<Record<string, Spec>> = {
 const GROUPS: readonly (readonly [string, readonly string[]])[] = [
   ["Connect", ["login", "logout", "pair", "approve", "phone"]],
   ["Run", ["status", "start", "stop", "tui"]],
-  ["Tools", ["sdk", "mcp"]],
+  ["Tools", ["sdk", "mcp", "skill"]],
 ];
 
 export const GUIDE = "https://github.com/ovis-sh/ovis/blob/main/docs/guide.md";

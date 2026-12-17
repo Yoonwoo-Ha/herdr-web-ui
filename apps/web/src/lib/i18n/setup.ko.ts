@@ -77,4 +77,10 @@ export const SETUP_KO: Record<string, string> = {
   "Sign in to {agent} to see its models": "{agent}에 로그인하면 모델 목록이 보여요",
   "Apply": "적용",
   "Groups accounts by provider and orders each provider's accounts by saved order, most remaining, or most used.": "구독 제공업체별로 계정을 묶고, 각 그룹 안의 계정을 기본 순서·여유 순·사용량 순으로 정렬합니다.",
+  "Agent skills": "에이전트 스킬",
+  "Installed {version} · this Ovis {app}": "설치됨 {version} · 이 Ovis {app}",
+  "Your copy is customized, so Ovis leaves it as it is: {path}": "직접 고친 사본이라 Ovis가 그대로 둡니다: {path}",
+  "Ovis keeps these skills in ~/.agents/skills and Claude Code's skills folder, current with this version, so an agent in its terminals can use Ovis. A copy you edited or linked stays as it is.": "Ovis는 이 스킬을 ~/.agents/skills와 Claude Code의 스킬 폴더에 이 버전에 맞게 넣어 두어, 터미널의 에이전트가 Ovis를 쓸 수 있게 합니다. 직접 고치거나 링크한 사본은 그대로 둡니다.",
+  "Removed: Ovis installs none until you install them again.": "제거됨: 다시 설치할 때까지 Ovis가 설치하지 않습니다.",
+  "Update to {version}": "{version} 버전으로 업데이트",
 };

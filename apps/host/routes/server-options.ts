@@ -66,6 +66,8 @@ export type ServerOptions = {
   openCodeStateDir?: string;
   devinDbPath?: string;
   hermesHome?: string;
+  /** whose agent skill folders Settings → Agents shows and changes (agent-skills.ts); unset, this account's home and environment. Tests pass a throwaway one. */
+  agentSkillsUser?: { home: string; env: Readonly<Record<string, string | undefined>> };
   updates?: UpdateService | undefined;
   herdrUpdate?: HerdrUpdater | undefined;
   herdrCoreFacts?: (() => HerdrCoreFacts | undefined) | undefined;

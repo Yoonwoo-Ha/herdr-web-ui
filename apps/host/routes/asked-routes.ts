@@ -4,6 +4,9 @@ import { AGENT_CATALOG, catalogPlatform } from "../../../packages/protocol/agent
 import { handleAgentsRequest } from "./agents-routes.ts";
 import { handleAgentCatalogRequest } from "./agent-catalog-routes.ts";
 import { handleIntegrationsRequest } from "./integrations-routes.ts";
+import { handleAgentSkillsRequest } from "./agent-skills-routes.ts";
+import { appBuild } from "../services/updates/app-revision.ts";
+import { homedir } from "node:os";
 import { handleFileRequest } from "./file-routes.ts";
 import { handleWorkspaceRequest } from "./workspace-routes.ts";
 import { defaultStateDir } from "../platform/update-state.ts";
@@ -53,6 +56,11 @@ export async function askedRoutes(route: RouteRequest): Promise<RouteAnswer> {
 
   const integrationsResponse = await handleIntegrationsRequest(request, pathname);
   if (integrationsResponse) return integrationsResponse;
+
+  const agentSkillsResponse = await handleAgentSkillsRequest(request, pathname, () => ({
+    ...options.agentSkillsUser ?? { home: homedir(), env: process.env }, version: appBuild.version(),
+  }));
+  if (agentSkillsResponse) return agentSkillsResponse;
 
   const fileScope: FileSafetyScope = {
     stateDir: options.stateDir ?? defaultStateDir(),

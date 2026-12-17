@@ -312,6 +312,7 @@ const restricted = [
   "/api/runtime/move/stop", "/api/runtime/move/stop-all", "/api/runtime/move/end-previous", "/api/runtime/move/reopen", "/api/runtime/move/start", "/api/runtime/move/cancel",
   "/api/portal", "/api/portal/start", "/api/relay/direct", "/api/machines", "/api/pc-links", "/api/machines/ssh-candidates",
   "/api/fleet/machines", "/api/fleet/invites", "/api/fleet/restore/confirm", "/api/bridge", "/api/devices/pair/start",
+  "/api/agent-skills",
 ];
 it.each(restricted)("refuses %s even to an owner in the machine profile", async (path) => {
   const stateDir = scratch();

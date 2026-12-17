@@ -96,7 +96,8 @@ import { UsageLoginService } from "./services/usage/usage-login.ts";
 import { UsageAccountList } from "./services/usage/usage-account-list.ts";
 import { PeerUsageSync } from "./services/usage/usage-peer.ts";
 import { VoiceService } from "./services/voice.ts";
-import { hostname as hostName } from "node:os";
+import { homedir, hostname as hostName } from "node:os";
+import { installAgentSkills } from "./services/agent-skills.ts";
 import { loopbackRelay, registerBridge, relayTarget } from "./services/machines/bridge.ts";
 import { cameThroughChannel, newBridgeKey, serveBridgeChannel } from "./services/machines/bridge-channel.ts";
 import { exportPublicKey, type KeyPair } from "../../packages/crypto/vendor/paseo-e2ee/e2ee.ts";
@@ -1081,6 +1082,12 @@ async function startServing(): Promise<void> {
   }
   // named after any fallback above, so the line says what this server serves
   if (!profile) console.log(`Runtime: ${choice.runtime} (${choice.reason})`);
+  // the skills an agent in this PC's terminals drives Ovis with, current with this version from every start, an update's
+  // included, unless the person removed them; here, not in createServer, so tests never write to the home folder
+  if (!profile) {
+    try { installAgentSkills({ home: homedir(), env: process.env, version: appBuild.version() }, { automatic: true }); }
+    catch (error) { console.error(`Agent skills: ${error instanceof Error ? error.message : String(error)}`); }
+  }
   const updates = connectUpdater(LAUNCHED_BY_RUST ? launcherUpdates() : undefined);
   const telemetry = new Telemetry({ stateDir, stateFolderHold, version: appBuild.version(), env: process.env, fetch, previousVersion: () => updates.installed().previous_version, runtime: herdrCore === null ? "herdr" : "herdr-core" });
   const portal = profile ? undefined : new PortalService({ stateDir });

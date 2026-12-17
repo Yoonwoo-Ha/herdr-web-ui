@@ -261,6 +261,8 @@ ovis sdk call browser.read --input '{"panelId":"bp_...","controlKey":"..."}'
 ```
 
 The [ovis-workspace skill](../skills/ovis-workspace/SKILL.md#drive-a-page) walks an agent through it, refusals included.
+Ovis installs that skill for the agents on its PC and keeps it current with the running version
+([Keeping the skill at hand](agent-setup.md#keeping-the-skill-at-hand), `ovis skill status`).
 
 ## Connect another tool
 
