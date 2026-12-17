@@ -87,6 +87,7 @@ GitHub、Google、Apple のいずれかで Ovis アカウントにサインイ�
 - **[ユーザーガイド](docs/guide.md)：** [クイックスタート](docs/guide.md#quick-start) · [対応エージェント](docs/guide.md#supported-agents) · [スマートフォン](docs/guide.md#on-your-phone) · [リモート PC](docs/remote-pcs.md) · [ターミナル画面（`ovis tui`）](docs/tui.md) · [設定](docs/guide.md#configuration) · [よくある質問](docs/guide.md#faq)
 - **[INSTALL.md](INSTALL.md)：** 1 行のインストールを手順を追って説明しています。
 - **[コーディングエージェントで PC をセットアップ](docs/agent-setup.md)：** 貼り付ける 1 文と、エージェントが Ovis をインストールして PC をアカウントに追加するときに従う[スキル](skills/ovis-setup/SKILL.md)。
+- **[Ovis ワークスペーススキル](skills/ovis-workspace/SKILL.md)：** Ovis のターミナル内のエージェントが `ovis sdk call` で自分のペインを見つけ、開いているものを一覧し、タブを開いてペインを分割します。あなたが開いたタブには触れません。
 - **[デモ](https://ovis.sh/demo/)** · **[変更履歴](CHANGELOG.md)**
 
 ドキュメントは英語で書かれています。

@@ -87,6 +87,7 @@ Ovis 运行在智能体所在的那台电脑上，手机或任意浏览器都可
 - **[用户指南](docs/guide.md)：** [快速入门](docs/guide.md#quick-start) · [支持的智能体](docs/guide.md#supported-agents) · [手机](docs/guide.md#on-your-phone) · [远程电脑](docs/remote-pcs.md) · [终端界面（`ovis tui`）](docs/tui.md) · [配置](docs/guide.md#configuration) · [常见问题](docs/guide.md#faq)
 - **[INSTALL.md](INSTALL.md)：** 一行安装命令的分步说明。
 - **[用编程智能体设置电脑](docs/agent-setup.md)：** 一句可直接粘贴的话，以及智能体安装 Ovis 并把电脑加入你账户时遵循的 [Skill](skills/ovis-setup/SKILL.md)。
+- **[Ovis 工作区 Skill](skills/ovis-workspace/SKILL.md)：** 在 Ovis 终端里运行的智能体用 `ovis sdk call` 找到自己的窗格、列出已打开的内容、打开标签页并拆分窗格，不会动你打开的标签页。
 - **[演示](https://ovis.sh/demo/)** · **[更新日志](CHANGELOG.md)**
 
 文档以英文撰写。
