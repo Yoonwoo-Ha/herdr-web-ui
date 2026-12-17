@@ -2,12 +2,20 @@ import {
   BROWSER_PANELS_PATH,
   type BrowserPanel, type BrowserPanelClosed, type BrowserPanelDisplay, type BrowserPanelList, type BrowserPanelOpened, type OpenBrowserPanelRequest,
 } from "../protocol/browser-panel.ts";
+import {
+  ACT_SEGMENT, CONTROL_SEGMENT, HAND_BACK_SEGMENT, INPUT_SEGMENT, KEY_HEADER,
+  type ActionResult, type AgentAction, type BrowserControl, type ControlStarted, type ControlState, type PersonInput,
+} from "../protocol/browser-control.ts";
 
 type Ask = <T>(url: string, init: RequestInit) => Promise<T>;
 
 const FROM_APP = { "x-herdr-machine": "1" };
 const one = (id: string, rest = ""): string => `${BROWSER_PANELS_PATH}/${encodeURIComponent(id)}${rest}`;
 const read = (signal?: AbortSignal): RequestInit => ({ method: "GET", cache: "no-store", ...(signal && { signal }) });
+const post = (body: unknown, headers: Record<string, string>, signal?: AbortSignal): RequestInit => ({
+  method: "POST", headers: { ...FROM_APP, ...headers, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+  ...(body === undefined ? {} : { body: JSON.stringify(body) }), ...(signal && { signal }),
+});
 
 /**
  * The browser panel routes (packages/protocol/browser-panel.ts) as wire values. They are asked of the server the
@@ -37,6 +45,29 @@ export function browserRequests(ask: Ask) {
     async close(id: string, tabId?: string, signal?: AbortSignal): Promise<BrowserPanel | null> {
       const query = tabId === undefined ? "" : `?tab_id=${encodeURIComponent(tabId)}`;
       return (await ask<BrowserPanelClosed>(one(id, query), { method: "DELETE", headers: FROM_APP, ...(signal && { signal }) })).panel;
+    },
+    /**
+     * The panel's control and, with `frame`, its newest frame; with `after`, once they differ from the state numbered
+     * `after` (or ~25 s). Without `frame` the image (about 100 KB) is left out.
+     */
+    controlState(id: string, after?: number, signal?: AbortSignal, frame = true): Promise<ControlState> {
+      const query = [...(after === undefined ? [] : [`after=${after}`]), ...(frame ? [] : ["frame=0"])].join("&");
+      return ask<ControlState>(one(id, `/${CONTROL_SEGMENT}${query === "" ? "" : `?${query}`}`), read(signal));
+    },
+    startControl(id: string, paneId: string, signal?: AbortSignal): Promise<ControlStarted> {
+      return ask<ControlStarted>(one(id, `/${CONTROL_SEGMENT}`), post({ pane_id: paneId }, {}, signal));
+    },
+    async act(id: string, key: string, action: AgentAction, signal?: AbortSignal): Promise<ActionResult> {
+      return (await ask<{ result: ActionResult }>(one(id, `/${CONTROL_SEGMENT}/${ACT_SEGMENT}`), post({ action }, { [KEY_HEADER]: key }, signal))).result;
+    },
+    async endControl(id: string, key: string, signal?: AbortSignal): Promise<void> {
+      await ask<unknown>(one(id, `/${CONTROL_SEGMENT}`), { method: "DELETE", headers: { ...FROM_APP, [KEY_HEADER]: key }, ...(signal && { signal }) });
+    },
+    async input(id: string, input: PersonInput, signal?: AbortSignal): Promise<BrowserControl> {
+      return (await ask<{ control: BrowserControl }>(one(id, `/${CONTROL_SEGMENT}/${INPUT_SEGMENT}`), post({ input }, {}, signal))).control;
+    },
+    async handBack(id: string, signal?: AbortSignal): Promise<BrowserControl> {
+      return (await ask<{ control: BrowserControl }>(one(id, `/${CONTROL_SEGMENT}/${HAND_BACK_SEGMENT}`), post(undefined, {}, signal))).control;
     },
   };
 }

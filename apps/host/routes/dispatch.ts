@@ -22,6 +22,7 @@ import { compressResponse } from "./compress.ts";
 import type { ShellAgentLocator } from "../agents/shell-agents.ts";
 import type { AgentDetector } from "../panes/agent-catalog-detect.ts";
 import type { MoveService } from "../services/machines/runtime-move-service.ts";
+import type { BrowserControls } from "../services/browser/browser-control.ts";
 import type { BrowserPanels } from "../services/browser/browser-panels.ts";
 import type { OpenCodePromptState } from "../agents/opencode/opencode-prompt.ts";
 import type { ApprovalHub } from "../approvals/hub.ts";
@@ -117,6 +118,8 @@ export interface RequestServices {
   readonly seen: SeenStore;
   /** the browser panels kept for this server's PCs; null on a server that manages none */
   readonly browserPanels: BrowserPanels | null;
+  /** agents' control of those panels' pages; null where there are no panels */
+  readonly browserControls: BrowserControls | null;
   readonly piReader: PiSessionReader;
   readonly orderSequence: OrderSequence;
   readonly clientConnectionLog: ClientConnectionLog;

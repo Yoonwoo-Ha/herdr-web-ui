@@ -1,6 +1,6 @@
 /**
  * Japanese for the keys only the browser panel files use:
- * components/BrowserPanelFacts.tsx.
+ * components/BrowserPanelFacts.tsx and components/BrowserControlView.tsx.
  * Register and fixed terms follow ../i18n.ja.ts; a key another feature also uses goes there.
  */
 export const BROWSER_JA: Record<string, string> = {
@@ -28,4 +28,21 @@ export const BROWSER_JA: Record<string, string> = {
   "Only the owner's own signed-in or paired devices can open a page of an SSH PC.": "SSH PC のページを開けるのは、所有者自身がサインインまたはペアリングしたデバイスだけです。",
   "Update Ovis to open pages of other PCs.": "ほかの PC のページを開くには Ovis をアップデートしてください。",
   "The page could not be opened.": "ページを開けませんでした。",
+  "Opened {address}": "{address} を開きました",
+  "Read the page": "ページを読みました",
+  "Clicked the page": "ページをクリックしました",
+  "Clicked “{name}”": "「{name}」をクリックしました",
+  "Typed {count} characters": "{count} 文字を入力しました",
+  "Typed {count} characters into “{name}”": "「{name}」に {count} 文字を入力しました",
+  "Pressed {key}": "{key} を押しました",
+  "Scrolled the page": "ページをスクロールしました",
+  "Took a screenshot": "スクリーンショットを撮りました",
+  "You took over the page": "ページを引き継ぎました",
+  "You handed the page back": "ページをエージェントに戻しました",
+  "You have this page. The agent waits.": "このページは今あなたが使っています。エージェントは待機中です。",
+  "An agent is using this page": "エージェントがこのページを使っています",
+  "Let the agent continue": "エージェントに戻す",
+  "The agent's page. Click, scroll or type here to take it over.": "エージェントのページです。ここでクリック、スクロール、入力すると引き継ぎます。",
+  "Starting the agent's browser…": "エージェントのブラウザを起動中…",
+  "A browser Ovis started on {pc} for the agent, with an empty profile: not this browser's cookies or sign-ins": "Ovis がエージェントのために {pc} で起動したブラウザ。空のプロファイルを使い、このブラウザの Cookie やログイン情報は使いません",
 };

@@ -1,3 +1,4 @@
+import type { BrowserApi } from "./browser.ts";
 import type { Json, JsonObject } from "../fap-link/link.ts";
 import type { PaneDirection, SplitPaneDirection } from "../protocol/pane-layout.ts";
 import type { ReadFormat, ReadSource } from "../protocol/runtime-api.ts";
@@ -58,6 +59,7 @@ export interface OvisSurfaceClient {
   readonly workspaces: WorkspacesApi;
   readonly files: FilesApi;
   readonly usage: UsageApi;
+  readonly browser: BrowserApi;
 }
 
 const SURFACE_BY_NAME: ReadonlyMap<string, OvisSurfaceEntry> = new Map(
@@ -916,6 +918,53 @@ export async function invokeSurface(
         expectedGitId: readString(args, "expectedGitId", toolName),
         signal,
       });
+
+    // browser.*
+    case "browser.list":
+      return target.browser.list({ signal });
+    case "browser.open":
+      return target.browser.open(readString(args, "paneId", toolName, true), readString(args, "url", toolName, true), { signal });
+    case "browser.close":
+      return { panel: await target.browser.close(readString(args, "panelId", toolName, true), { tabId: readString(args, "tabId", toolName), signal }) };
+    case "browser.control": {
+      const { control, driver } = await target.browser.control(readString(args, "panelId", toolName, true), readString(args, "paneId", toolName, true), { signal });
+      return { control, controlKey: driver.key };
+    }
+    case "browser.state":
+      return target.browser.controlState(readString(args, "panelId", toolName, true), { signal });
+    case "browser.navigate":
+    case "browser.read":
+    case "browser.click":
+    case "browser.type":
+    case "browser.press":
+    case "browser.scroll":
+    case "browser.screenshot":
+    case "browser.end": {
+      const driver = target.browser.driver(readString(args, "panelId", toolName, true), readString(args, "controlKey", toolName, true));
+      switch (toolName) {
+        case "browser.navigate": return driver.navigate(readString(args, "url", toolName, true), { signal });
+        case "browser.read": return driver.read({ selector: readString(args, "selector", toolName), signal });
+        case "browser.click": {
+          const selector = readString(args, "selector", toolName);
+          const x = readNumber(args, "x", toolName), y = readNumber(args, "y", toolName);
+          if ((selector === undefined) === (x === undefined || y === undefined)) {
+            throw new OvisError({ kind: "usage", code: "invalid_arguments", message: `${toolName} takes either selector or both x and y.` });
+          }
+          return driver.click(selector ?? { x: x!, y: y! }, { signal });
+        }
+        case "browser.type": return driver.type(readString(args, "text", toolName, true), { selector: readString(args, "selector", toolName), submit: readBoolean(args, "submit", toolName), signal });
+        case "browser.press": return driver.press(readString(args, "key", toolName, true), { signal });
+        case "browser.scroll": {
+          const dy = readNumber(args, "dy", toolName);
+          if (dy === undefined) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: `${toolName} requires dy.` });
+          return driver.scroll(dy, { dx: readNumber(args, "dx", toolName), signal });
+        }
+        case "browser.screenshot": return driver.screenshot({ signal });
+        case "browser.end":
+          await driver.end({ signal });
+          return { ended: true };
+      }
+    }
 
     // files.*
     case "files.stat":

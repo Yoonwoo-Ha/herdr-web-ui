@@ -1,7 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import { createHostClient } from "@ovis/sdk/host";
 import { BROWSER_REFUSALS, type BrowserPanel, type BrowserRefusal } from "../protocol/browser-panel.ts";
+import { KEY_HEADER } from "../protocol/browser-control.ts";
 import { createNativeClient } from "./core.ts";
+import { createOvisClient } from "./index.ts";
+import { invokeSurface } from "./surface.ts";
 import { toSafeErrorPayload, type OvisError } from "./errors.ts";
 
 const PANEL: BrowserPanel = {
@@ -85,6 +88,85 @@ describe("the app's host client", () => {
     await expect(app.display(PANEL.id)).rejects.toMatchObject({ status: 501, code: "browser_viewer_elsewhere" });
     expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
       "GET /api/browser-panels", `DELETE /api/browser-panels/${PANEL.id}?tab_id=w1%3At1`, `POST /api/browser-panels/${PANEL.id}/display`,
+    ]);
+  });
+});
+
+describe("client.browser control", () => {
+  const CONTROL = {
+    panel_id: PANEL.id, machine_id: "local", runs_in: "pc", profile: "agent", agent: { tab_id: "w1:t1", pane_id: "w1:p1" }, target_id: "t-1",
+    holder: "agent", url: "http://localhost:5173/", title: "App", last_action: null, started_at: 1,
+  };
+  const DONE = { result: { kind: "done", url: "http://localhost:5173/", title: "App" } };
+
+  function wire(...answers: Response[]) {
+    const calls: { path: string; method: string; body: unknown; key: string | null }[] = [];
+    const fetch = async (path: string, init?: RequestInit): Promise<Response> => {
+      calls.push({ path, method: init?.method ?? "GET", body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined, key: new Headers(init?.headers).get(KEY_HEADER) });
+      const response = answers.shift();
+      if (!response) throw new Error(`Unexpected request ${path}`);
+      return response;
+    };
+    const transport = { fetch, openSocket(): never { throw new Error("HTTP only"); } };
+    return { calls, transport, browser: createNativeClient({ transport }).browser };
+  }
+
+  it("names the control's key in its header alone, never in an address or a body", async () => {
+    const { calls, browser } = wire(
+      Response.json({ control: CONTROL, key: "k-secret" }), Response.json(DONE), Response.json({ result: { kind: "read", page: { url: "u", title: "t", text: "x", cut: false, elements: [] } } }),
+      Response.json(DONE), Response.json(DONE), Response.json(DONE), Response.json(DONE), Response.json({ result: { kind: "screenshot", mime: "image/png", data: "AA==" } }),
+      Response.json({ seq: 3, control: CONTROL, frame: null }), Response.json({ ended: true }),
+    );
+    const { control, driver } = await browser.control(PANEL.id, "w1:p1");
+    expect(control).toEqual(CONTROL as never);
+    expect(driver.key).toBe("k-secret");
+    await driver.navigate("http://localhost:5173/next");
+    expect((await driver.read({ selector: "main" })).text).toBe("x");
+    await driver.click("#go");
+    await driver.click({ x: 3, y: 4 });
+    await driver.type("hi", { selector: "#name", submit: true });
+    await driver.scroll(200, { dx: -10 });
+    expect(await driver.screenshot()).toEqual({ mime: "image/png", data: "AA==" });
+    expect((await driver.state()).seq).toBe(3);
+    await driver.end();
+    const at = `/api/browser-panels/${PANEL.id}/control`;
+    expect(calls).toEqual([
+      { path: at, method: "POST", body: { pane_id: "w1:p1" }, key: null },
+      { path: `${at}/act`, method: "POST", body: { action: { kind: "navigate", url: "http://localhost:5173/next" } }, key: "k-secret" },
+      { path: `${at}/act`, method: "POST", body: { action: { kind: "read", selector: "main" } }, key: "k-secret" },
+      { path: `${at}/act`, method: "POST", body: { action: { kind: "click", selector: "#go" } }, key: "k-secret" },
+      { path: `${at}/act`, method: "POST", body: { action: { kind: "click", x: 3, y: 4 } }, key: "k-secret" },
+      { path: `${at}/act`, method: "POST", body: { action: { kind: "type", text: "hi", selector: "#name", submit: true } }, key: "k-secret" },
+      { path: `${at}/act`, method: "POST", body: { action: { kind: "scroll", dy: 200, dx: -10 } }, key: "k-secret" },
+      { path: `${at}/act`, method: "POST", body: { action: { kind: "screenshot" } }, key: "k-secret" },
+      { path: `${at}?frame=0`, method: "GET", body: undefined, key: null },
+      { path: at, method: "DELETE", body: undefined, key: "k-secret" },
+    ]);
+    expect(JSON.stringify(calls.map(({ path, body }) => ({ path, body })))).not.toContain("k-secret");
+  });
+
+  it("passes a refusal on under its own code", async () => {
+    const { browser } = wire(Response.json({ error: { code: "browser_control_paused", message: "The person is using this page." } }, { status: 409 }));
+    await expect(browser.driver(PANEL.id, "k").click("#go")).rejects.toMatchObject({ kind: "conflict", code: "browser_control_paused" });
+  });
+
+  it("is reached from the surface, which hands back the key as controlKey and keeps the writes out of read-only mode", async () => {
+    const { calls, transport } = wire(Response.json({ control: CONTROL, key: "k-secret" }), Response.json(DONE), Response.json({ seq: 1, control: null, frame: null }));
+    await using client = createOvisClient({ transport });
+    expect(await invokeSurface(client, "browser.control", { panelId: PANEL.id, paneId: "w1:p1" })).toEqual({ control: CONTROL, controlKey: "k-secret" });
+    await invokeSurface(client, "browser.click", { panelId: PANEL.id, controlKey: "k-secret", x: 1, y: 2 });
+    await expect(invokeSurface(client, "browser.click", { panelId: PANEL.id, controlKey: "k-secret", selector: "#go", x: 1, y: 2 })).rejects.toMatchObject({ code: "invalid_arguments" });
+    await expect(invokeSurface(client, "browser.click", { panelId: PANEL.id, controlKey: "k-secret" })).rejects.toMatchObject({ code: "invalid_arguments" });
+    const keyed = { panelId: PANEL.id, controlKey: "k" };
+    for (const [tool, input] of [
+      ["browser.control", { panelId: PANEL.id, paneId: "w1:p1" }], ["browser.open", { paneId: "w1:p1", url: "http://localhost:1/" }],
+      ["browser.navigate", { ...keyed, url: "http://localhost:1/" }], ["browser.read", keyed], ["browser.type", { ...keyed, text: "x" }], ["browser.end", keyed],
+    ] as const) {
+      await expect(invokeSurface(client, tool, input, { readOnly: true })).rejects.toMatchObject({ kind: "forbidden", code: "read_only" });
+    }
+    expect(await invokeSurface(client, "browser.state", { panelId: PANEL.id }, { readOnly: true })).toEqual({ seq: 1, control: null, frame: null });
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+      `POST /api/browser-panels/${PANEL.id}/control`, `POST /api/browser-panels/${PANEL.id}/control/act`, `GET /api/browser-panels/${PANEL.id}/control?frame=0`,
     ]);
   });
 });

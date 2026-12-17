@@ -15,6 +15,8 @@ const EXPECTED_PASSIVE_READ_ONLY_TOOLS = [
   "agents.harnesses",
   "agents.list",
   "agents.read",
+  "browser.list",
+  "browser.state",
   "files.search_conversation",
   "machines.list",
   "sessions.list",

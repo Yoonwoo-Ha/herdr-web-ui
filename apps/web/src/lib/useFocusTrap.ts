@@ -189,6 +189,8 @@ export function useFocusTrap<T extends HTMLElement>(open: boolean, options: Focu
     openTraps.push(trap);
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== "Tab" || openTraps.at(-1) !== trap || typeAheadFocused()) return;
+      // a surface that hands its keys to another page keeps Tab (components/BrowserControlView.tsx)
+      if (document.activeElement?.closest("[data-remote-keys]")) return;
       const node = surface.current;
       if (!node || nativeModalOver(node)) return;
       const holder = document.activeElement;

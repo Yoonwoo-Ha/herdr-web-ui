@@ -86,6 +86,8 @@ export function WebPanel({ url, onClose, docked = true, panelStart, covered = fa
     if (docked || covered) return;
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || nativeModalOver(surface.current)) return;
+      // a page an agent drives keeps its own keys (components/BrowserControlView.tsx)
+      if (event.target instanceof Element && event.target.closest("[data-remote-keys]") !== null) return;
       if ([...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].some((dialog) => dialog !== surface.current && dialog.contains(document.activeElement))) return;
       // a card open over the header (the page's details) closes first: the key is its own
       if (surface.current?.querySelector('[aria-expanded="true"]')) return;

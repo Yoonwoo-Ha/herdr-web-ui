@@ -42,7 +42,7 @@ export type { LiveSession, ModelChangeOptions, SessionHandle, SessionReadOptions
 export type { SessionHistoryOptions } from "./session-requests.ts";
 export type { SessionResumeOptions } from "./session-history.ts";
 export type { SessionSendOptions, TerminalHandle, TerminalSendResult } from "./terminals.ts";
-export type { BrowserApi, BrowserPanelOptions, CloseBrowserPanelOptions, OpenBrowserPanelOptions } from "./browser.ts";
+export type { BrowserApi, BrowserDriver, BrowserPanelOptions, CloseBrowserPanelOptions, OpenBrowserPanelOptions } from "./browser.ts";
 export type { BrowserPanel, BrowserPanelDisplay, BrowserPanelOwner } from "../protocol/browser-panel.ts";
 export type { ConversationResponse } from "../protocol/conversation.ts";
 export type { PaneModelChanged, PaneModelState } from "../protocol/pane-model.ts";

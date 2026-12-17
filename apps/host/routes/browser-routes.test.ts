@@ -2,12 +2,16 @@ import { expect, it } from "bun:test";
 import { join } from "node:path";
 import { HcConnection } from "../../../packages/hc/connection.ts";
 import { FakeHcCore } from "../../../packages/hc/core.fake.ts";
+import { KEY_HEADER, type ControlFrame } from "../../../packages/protocol/browser-control.ts";
 import { BROWSER_PANELS_PATH } from "../../../packages/protocol/browser-panel.ts";
 import { withEnv, withTempDir } from "../../../packages/protocol/fs-test-helpers.ts";
 import { createHttpTransport, createNativeClient, type NativeClient } from "../../../packages/sdk/core.ts";
 import { createHostClient, routeMissing } from "../../../packages/sdk/host.ts";
+import { invokeSurface } from "../../../packages/sdk/surface.ts";
 import { startCoreWire } from "../herdr-core/core-wire.ts";
 import { withTestServer } from "../server-test-helpers.ts";
+import { BrowserControls } from "../services/browser/browser-control.ts";
+import type { ControlledPage } from "../services/browser/headless-page.ts";
 import { sshPc } from "../services/browser/ssh-pc.test-helpers.ts";
 import { handleRequest, type ServerContext } from "./dispatch.ts";
 
@@ -183,3 +187,166 @@ it("has no such routes on a server that manages no PCs", () =>
     expect(routeMissing(await app.browser.list().catch((error: unknown) => error))).toBe(true);
     await expect(sdk.browser.open("t1", PAGE)).rejects.toMatchObject({ kind: "not_found", code: "not_found" });
   }, false));
+
+/** A control's routes, answered by the server's dispatcher over the server's own panels, with pages that only record. */
+it("drives a panel's page for the agent of its tab with the key alone, gives it to the person on their input, and ends it with the panel", () =>
+  served(async ({ origin, token, context, sdk }) => {
+    const sent: string[] = [];
+    const page = (): ControlledPage => ({
+      targetId: "target-1", url: () => PAGE, title: () => "App",
+      navigate: async () => undefined, evaluate: async () => ({ url: PAGE, title: "App", text: "", cut: false, elements: [] }),
+      click: async (x, y) => { sent.push(`click ${x},${y}`); }, type: async (text) => { sent.push(`type ${text}`); },
+      press: async (key) => { sent.push(`press ${key}`); }, scroll: async (dx, dy) => { sent.push(`scroll ${dx},${dy}`); },
+      screenshot: async () => "", close: () => { sent.push("closed"); },
+    });
+    const { browserPanels, core } = context.services;
+    const controls = new BrowserControls({ panels: browserPanels!, machines: () => core.machines!.list(), localSnapshot: core.passiveSnapshot, openPage: async () => page() });
+    const asked: ServerContext = { ...context, requestIP: () => ({ address: "127.0.0.1" }), services: { ...context.services, browserControls: controls } };
+    const { devices } = context.services;
+    const watcher = devices.pair(devices.startPairing().code, "Viewer", "watch");
+    if (watcher === null) throw new Error("the watching device did not pair");
+    const call = async (path: string, init: { method?: string; body?: unknown; key?: string; as?: string } = {}): Promise<{ status: number; body: Record<string, unknown> }> => {
+      const headers = new Headers({ host: new URL(origin).host, origin, authorization: init.as ?? `Bearer ${token}`, "x-herdr-machine": "1" });
+      if (init.key !== undefined) headers.set(KEY_HEADER, init.key);
+      if (init.body !== undefined) headers.set("content-type", "application/json");
+      const request = new Request(`${origin}${path}`, { method: init.method ?? "GET", headers, ...(init.body === undefined ? {} : { body: typeof init.body === "string" ? init.body : JSON.stringify(init.body) }) });
+      const response = await handleRequest(request, asked);
+      if (response === undefined) throw new Error("the dispatcher answered nothing");
+      return { status: response.status, body: await response.json() as Record<string, unknown> };
+    };
+    const code = (answer: { status: number; body: Record<string, unknown> }): string => `${answer.status} ${(answer.body["error"] as { code?: string } | undefined)?.code ?? "ok"}`;
+    const panel = await sdk.browser.open("t1", PAGE);
+    const at = `${BROWSER_PANELS_PATH}/${panel.id}/control`;
+
+    expect(code(await call(at, { method: "POST", body: { pane_id: "t1" }, as: `Device ${watcher.token}` }))).toBe("403 read_only");
+    const started = await call(at, { method: "POST", body: { pane_id: "t1" } });
+    expect(started.body["control"]).toMatchObject({ panel_id: panel.id, runs_in: "pc", profile: "agent", holder: "agent", agent: { pane_id: "t1", tab_id: "original" } });
+    const key = started.body["key"] as string;
+    const click = { action: { kind: "click", x: 10, y: 20 } };
+    expect(await Promise.all([
+      call(`${at}/act`, { method: "POST", body: click }),
+      call(`${at}/act`, { method: "POST", body: click, key: "not-the-key" }),
+      call(at, { method: "POST", body: { pane_id: "t1", extra: 1 } }),
+      call(`${at}/act`, { method: "POST", body: { action: { kind: "evaluate", script: "1" } }, key }),
+      call(`${at}/act`, { method: "POST", body: { action: { kind: "click", x: 5_000, y: 1 } }, key }),
+      call(`${at}/input`, { method: "POST", body: { input: { kind: "text", text: "" } } }),
+      call(`${at}?after=soon`),
+      call(at, { method: "PUT" }),
+      call(`${at}/act`, { key }),
+      call(`${at}/elsewhere`, { method: "POST" }),
+    ]).then((answers) => answers.map(code))).toEqual([
+      "403 browser_control_not_yours", "403 browser_control_not_yours", "400 invalid_body", "400 invalid_body", "400 invalid_body", "400 invalid_body",
+      "400 invalid_query", "405 method_not_allowed", "405 method_not_allowed", "404 not_found",
+    ]);
+    expect(sent).toEqual([]);
+
+    expect(code(await call(`${at}/act`, { method: "POST", body: click, key }))).toBe("200 ok");
+    expect(code(await call(`${at}/input`, { method: "POST", body: { input: { kind: "click", x: 1, y: 2 } }, as: `Device ${watcher.token}` }))).toBe("403 read_only");
+    expect((await call(`${at}/input`, { method: "POST", body: { input: { kind: "click", x: 1, y: 2 } } })).body["control"]).toMatchObject({ holder: "person" });
+    expect(code(await call(`${at}/act`, { method: "POST", body: click, key }))).toBe("409 browser_control_paused");
+    expect((await call(`${at}/hand-back`, { method: "POST" })).body["control"]).toMatchObject({ holder: "agent" });
+    expect(code(await call(`${at}/act`, { method: "POST", body: { action: { kind: "type", text: "hi", submit: true } }, key }))).toBe("200 ok");
+    expect(sent).toEqual(["click 10,20", "click 1,2", "type hi", "press Enter"]);
+    expect((await call(at)).body).toMatchObject({ control: { holder: "agent", last_action: { by: "agent", kind: "type", chars: 2 } } });
+
+    expect(code(await call(`${BROWSER_PANELS_PATH}/${panel.id}`, { method: "DELETE" }))).toBe("200 ok");
+    expect(sent.at(-1)).toBe("closed");
+    expect(code(await call(`${at}/act`, { method: "POST", body: click, key }))).toBe("404 browser_control_ended");
+    expect(code(await call(at))).toBe("404 browser_panel_closed");
+  }));
+
+it("has an agent's control routes on the server as it is made, refusing what names no control or no pane", () =>
+  served(async ({ sdk, ask }) => {
+    const panel = await sdk.browser.open("t1", PAGE);
+    const at = `${BROWSER_PANELS_PATH}/${panel.id}/control`;
+    expect(await sdk.browser.controlState(panel.id)).toMatchObject({ control: null, frame: null });
+    expect(await Promise.all([
+      ask(`${at}/act`, { ...post({ action: { kind: "read" } }), headers: { "content-type": "application/json", "x-herdr-machine": "1", [KEY_HEADER]: "k" } }),
+      ask(at, { ...post({ pane_id: "t9" }), headers: { "content-type": "application/json", "x-herdr-machine": "1" } }),
+      ask(`${at}/hand-back`, { method: "POST", headers: { "x-herdr-machine": "1" } }),
+    ])).toEqual([
+      { status: 404, code: "browser_control_ended" }, { status: 404, code: "pane_not_found" }, { status: 403, code: "browser_control_person_only" },
+    ]);
+  }));
+
+it("keeps an agent's control to this PC and its loopback, the page's frames to devices that drive, and the hold to the person", () =>
+  served(async ({ origin, token, context, sdk }) => {
+    const navigated: string[] = [];
+    let frame: ((shown: ControlFrame) => void) | null = null;
+    const page = (): ControlledPage => ({
+      targetId: "target-1", url: () => PAGE, title: () => "App",
+      navigate: async (to) => { navigated.push(to); }, evaluate: async () => ({ url: PAGE, title: "App", text: "", cut: false, elements: [] }),
+      click: async () => undefined, type: async () => undefined, press: async () => undefined, scroll: async () => undefined,
+      screenshot: async () => "", close: () => undefined,
+    });
+    const { browserPanels, core, devices } = context.services;
+    const controls = new BrowserControls({ panels: browserPanels!, machines: () => core.machines!.list(), localSnapshot: core.passiveSnapshot,
+      openPage: async ({ onFrame }) => { frame = onFrame; return page(); } });
+    const watcher = devices.pair(devices.startPairing().code, "Viewer", "watch");
+    if (watcher === null) throw new Error("the watching device did not pair");
+    const relayed: ServerContext["peer"] = { kind: "relay", device: { id: "aaaaaaaaaaaaaaaa", label: "Phone", role: "drive" }, sessionId: "s", serverId: "0123456789abcdef0123456789abcdef", key: "" };
+    interface Who { readonly address?: string | null; readonly peer?: ServerContext["peer"]; readonly auth?: string | null; readonly window?: boolean; readonly forwardedFor?: string }
+    const relay: Who = { address: null, peer: relayed, auth: null };
+    const call = async (path: string, who: Who, init: { method?: string; body?: unknown; key?: string } = {}) => {
+      const headers = new Headers({ host: new URL(origin).host, "x-herdr-machine": "1" });
+      if (who.window === true) headers.set("origin", origin);
+      if (who.auth !== null) headers.set("authorization", who.auth ?? `Bearer ${token}`);
+      if (who.forwardedFor !== undefined) headers.set("x-forwarded-for", who.forwardedFor);
+      if (init.key !== undefined) headers.set(KEY_HEADER, init.key);
+      if (init.body !== undefined) headers.set("content-type", "application/json");
+      const asked: ServerContext = {
+        ...context, services: { ...context.services, browserControls: controls },
+        requestIP: () => (who.address === null ? null : { address: who.address ?? "127.0.0.1" }), ...(who.peer === undefined ? {} : { peer: who.peer }),
+      };
+      const response = await handleRequest(new Request(`${origin}${path}`, { method: init.method ?? "GET", headers, ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }) }), asked);
+      if (response === undefined) throw new Error("the dispatcher answered nothing");
+      return { status: response.status, body: await response.json() as Record<string, unknown> };
+    };
+    const code = (answer: { status: number; body: Record<string, unknown> }): string => `${answer.status} ${(answer.body["error"] as { code?: string } | undefined)?.code ?? "ok"}`;
+    const panel = await sdk.browser.open("t1", PAGE);
+    const at = `${BROWSER_PANELS_PATH}/${panel.id}/control`;
+    const start = { method: "POST", body: { pane_id: "t1" } };
+
+    // H2: the agent's side answers only a caller on this PC
+    expect(await Promise.all([call(at, relay, start), call(at, { address: "100.64.0.7" }, start), call(at, { forwardedFor: "100.64.0.7" }, start)]).then((all) => all.map(code)))
+      .toEqual(["403 browser_control_elsewhere", "403 browser_control_elsewhere", "403 browser_control_elsewhere"]);
+    const started = await call(at, {}, start);
+    expect(code(started)).toBe("200 ok");
+    const key = started.body["key"] as string;
+    expect(code(await call(`${at}/act`, relay, { method: "POST", body: { action: { kind: "read" } }, key }))).toBe("403 browser_control_elsewhere");
+    expect(code(await call(at, relay, { method: "DELETE", key }))).toBe("403 browser_control_elsewhere");
+
+    // H1: the page stays on this PC's loopback
+    for (const url of ["http://192.168.1.20:3000/", "http://169.254.169.254/latest/meta-data/", "http://100.64.0.9:8080/", "https://example.com/"]) {
+      expect(code(await call(`${at}/act`, {}, { method: "POST", body: { action: { kind: "navigate", url } }, key }))).toBe("400 browser_wrong_pc");
+    }
+    expect(code(await call(`${at}/act`, {}, { method: "POST", body: { action: { kind: "navigate", url: "http://localhost:5173/next" } }, key }))).toBe("200 ok");
+    expect(navigated).toEqual([PAGE, "http://localhost:5173/next"]);
+
+    // M1: frames to a device that drives, through the relay too; never to one that only watches
+    frame!({ data: `data:image/jpeg;base64,${"A".repeat(120_000)}`, width: 1280, height: 800 });
+    const framed = (answer: { body: Record<string, unknown> }): number | undefined => (answer.body["frame"] as ControlFrame | null)?.data.length;
+    expect(framed(await call(at, relay))).toBe(120_023);
+    expect(framed(await call(at, { auth: `Device ${watcher.token}` }))).toBeUndefined();
+    expect((await call(at, { auth: `Device ${watcher.token}` })).body["control"]).toMatchObject({ holder: "agent" });
+    expect(framed(await call(`${at}?frame=0`, {}))).toBeUndefined();
+
+    // M3: only the person's side takes the page and hands it back
+    const click = { method: "POST", body: { input: { kind: "click", x: 1, y: 1 } } };
+    expect(code(await call(`${at}/input`, {}, click))).toBe("403 browser_control_person_only");
+    expect(code(await call(`${at}/input`, { window: true }, { ...click, key }))).toBe("403 browser_control_person_only");
+    expect(code(await call(`${at}/input`, relay, click))).toBe("200 ok");
+    expect(code(await call(`${at}/act`, {}, { method: "POST", body: { action: { kind: "press", key: "a" } }, key }))).toBe("409 browser_control_paused");
+    expect(code(await call(`${at}/hand-back`, {}, { method: "POST" }))).toBe("403 browser_control_person_only");
+    expect(code(await call(`${at}/hand-back`, { window: true }, { method: "POST", key }))).toBe("403 browser_control_person_only");
+    expect(code(await call(`${at}/act`, {}, { method: "POST", body: { action: { kind: "press", key: "a" } }, key }))).toBe("409 browser_control_paused");
+    expect(code(await call(`${at}/hand-back`, { window: true }, { method: "POST" }))).toBe("200 ok");
+    expect(code(await call(`${at}/act`, {}, { method: "POST", body: { action: { kind: "press", key: "a" } }, key }))).toBe("200 ok");
+
+    // M2: the state the CLI and MCP hand an agent carries no image
+    (context.services as unknown as { browserControls: BrowserControls }).browserControls = controls;
+    const surfaced = await invokeSurface(sdk as never, "browser.state", { panelId: panel.id }) as { frame: ControlFrame | null };
+    expect(surfaced.frame).toBeNull();
+    expect(JSON.stringify(surfaced).length).toBeLessThan(2_000);
+    controls.stop();
+  }));

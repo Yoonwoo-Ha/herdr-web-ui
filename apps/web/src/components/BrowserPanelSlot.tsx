@@ -9,7 +9,9 @@ import type { Machine } from "../../../../packages/protocol/machines.ts";
 import { pageLabel } from "../lib/webPanel.ts";
 import { useT } from "../lib/i18n.ts";
 import { tabLabel } from "../lib/tabName.ts";
+import { useBrowserControl } from "../lib/useBrowserControl.ts";
 import { useBrowserPanel, type BrowserPanelOptions } from "../lib/useBrowserPanel.ts";
+import { BrowserControlView } from "./BrowserControlView.tsx";
 import { BrowserPanelDetails, BrowserPanelNotice, type PanelFacts } from "./BrowserPanelFacts.tsx";
 import { WebPanel } from "./WebPanel.tsx";
 
@@ -26,6 +28,8 @@ export function BrowserPanelSlot({ covered, panelStart, ...options }: BrowserPan
   const [loaded, setLoaded] = useState<string | null>(null);
   if (loaded !== null && (loaded !== page || hidden)) setLoaded(null);
   const panel = useBrowserPanel({ ...options, drawn: loaded === page });
+  // a page of this PC the server keeps may be driven by an agent of its tab: while it is, its page takes the frame's place
+  const driven = useBrowserControl(page !== null && panel !== null && panel.remote === null && !hidden ? panel.held?.panelId ?? null : null);
   if (page === null || panel === null || hidden) return null;
   const { servedBy, held, remote, reload } = panel;
   const machine = machines.find((candidate) => candidate.id === servedBy);
@@ -38,6 +42,11 @@ export function BrowserPanelSlot({ covered, panelStart, ...options }: BrowserPan
     },
   };
   const details = (className: string, modal: boolean): ReactNode => <BrowserPanelDetails facts={facts} className={className} modal={modal} />;
+  if (remote === null && driven.state?.control) {
+    const agentDetails = (className: string, modal: boolean): ReactNode => <BrowserPanelDetails facts={{ ...facts, agent: true }} className={className} modal={modal} />;
+    return <WebPanel key={page} url={page} details={agentDetails} docked={docked} covered={covered} onClose={() => close()} panelStart={panelStart} frame={null}
+      notice={<BrowserControlView state={driven.state} onInput={driven.input} onHandBack={driven.handBack} />} />;
+  }
   if (remote === null) {
     return <WebPanel key={page} url={page} details={details} docked={docked} covered={covered} onClose={() => close()} onLoad={() => setLoaded(page)} panelStart={panelStart} />;
   }

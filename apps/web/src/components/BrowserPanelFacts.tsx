@@ -17,6 +17,8 @@ export interface PanelFacts {
   forwarded: boolean;
   /** the tab that holds it on the server; null for a page of this window alone */
   tab: { name: string; workspace: string | null } | null;
+  /** an agent drives it: the panel shows the agent's own browser on that PC, not this window's page */
+  agent?: boolean;
 }
 
 function closing(t: Translate, { forwarded, tab }: PanelFacts): string {
@@ -28,7 +30,7 @@ function closing(t: Translate, { forwarded, tab }: PanelFacts): string {
 
 export function BrowserPanelDetails({ facts, className, modal }: { facts: PanelFacts; className: string; modal: boolean }) {
   const t = useT();
-  const { address, pc, forwarded, tab } = facts;
+  const { address, pc, forwarded, tab, agent = false } = facts;
   const label = t("About this page");
   return (
     <UiPopover>
@@ -39,7 +41,7 @@ export function BrowserPanelDetails({ facts, className, modal }: { facts: PanelF
         <header className="browser-panel-facts-head truncate text-sm font-semibold text-text-strong">{address}</header>
         <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-[var(--space-3)] gap-y-[var(--space-1-5)] [&_dd]:m-0 [&_dd]:wrap-anywhere [&_dd]:text-text [&_dt]:text-text-dim">
           <dt>{t("Served by")}</dt><dd>{forwarded ? t("{pc}, over SSH", { pc }) : pc}</dd>
-          <dt>{t("Shown in")}</dt><dd>{t("This window, with this browser's own cookies and sign-ins")}</dd>
+          <dt>{t("Shown in")}</dt><dd>{agent ? t("A browser Ovis started on {pc} for the agent, with an empty profile: not this browser's cookies or sign-ins", { pc }) : t("This window, with this browser's own cookies and sign-ins")}</dd>
           <dt>{t("Held by tab")}</dt>
           <dd>{tab === null ? t("None: this window alone shows it") : tab.workspace === null ? tab.name : t("{tab} in {workspace}", { tab: tab.name, workspace: tab.workspace })}</dd>
           <dt>{t("Closing it")}</dt><dd>{closing(t, facts)}</dd>
@@ -68,6 +70,14 @@ function refusal(t: Translate, failure: PanelFailure, pc: string): string {
     case "unoffered": return t("Update Ovis to open pages of other PCs.");
     case "browser_wrong_pc":
     case "browser_profile_not_shared":
+    case "browser_control_unavailable":
+    case "browser_control_not_yours":
+    case "browser_control_held":
+    case "browser_control_elsewhere":
+    case "browser_control_person_only":
+    case "browser_control_paused":
+    case "browser_control_ended":
+    case "browser_action_failed":
     case "unanswered": return t("The page could not be opened.");
   }
 }

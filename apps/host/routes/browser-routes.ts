@@ -7,9 +7,14 @@ import {
   BROWSER_PANEL_ID, BROWSER_PANELS_PATH,
   type BrowserPanelClosed, type BrowserPanelDisplay, type BrowserPanelList, type BrowserPanelOpened,
 } from "../../../packages/protocol/browser-panel.ts";
+import {
+  ACT_SEGMENT, CONTROL_SEGMENT, HAND_BACK_SEGMENT, INPUT_SEGMENT, KEY_HEADER, agentAction, personInput,
+  type ActionResult, type BrowserControl, type ControlStarted, type ControlState,
+} from "../../../packages/protocol/browser-control.ts";
 import { LOCAL_MACHINE } from "../../../packages/protocol/machines.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
 import { isJsonObject, jsonResponse, setRequestRoute } from "../platform/http.ts";
+import { ActionFailed, type BrowserControls } from "../services/browser/browser-control.ts";
 import { BrowserPanelRefused, type BrowserPanels } from "../services/browser/browser-panels.ts";
 import { MachineForwardError } from "../services/machines/port-forward.ts";
 import { updateRequestAllowed } from "../services/updates/update-api.ts";
@@ -19,7 +24,71 @@ const NO_STORE = { "cache-control": "no-store" };
 const fail = (code: string, message: string, status: number): Response => jsonResponse({ error: { code, message } }, status, NO_STORE);
 const OPEN_FIELDS = new Set(["machine_id", "pane_id", "url", "profile"]);
 
-async function answer(route: RouteRequest, panels: BrowserPanels, rest: readonly string[]): Promise<Response> {
+/**
+ * `<id>/control[/act|/input|/hand-back]`: an agent's control of the panel's page. Starting and acting need no one's
+ * approval: the agent's pane must be in a tab that holds the panel, and each action carries the key the start returned.
+ */
+async function control(route: RouteRequest, controls: BrowserControls, id: string, rest: readonly string[]): Promise<Response> {
+  const { request, url, ctx, loopback, forwarded, permissions } = route;
+  const { method } = request;
+  const key = request.headers.get(KEY_HEADER) ?? "";
+  const relay = ctx.peer.kind === "relay";
+  // the agent's side: agents run on this PC, so only a caller here (B1's test for a page of this PC's loopback)
+  const agentHere = (): void => { if (!loopback || forwarded || relay) throw new BrowserPanelRefused("browser_control_elsewhere"); };
+  // the person's side: an Ovis window (its page's Origin, which admission checked) or the relay, never the agent's key
+  const person = (): void => {
+    const agentLike = request.headers.has(KEY_HEADER) || (!relay && !request.headers.has("origin"));
+    if (agentLike) throw new BrowserPanelRefused("browser_control_person_only");
+  };
+  const body = async (): Promise<Record<string, unknown> | null> => {
+    const value: unknown = await request.json().catch(() => null);
+    return isJsonObject(value) ? value : null;
+  };
+  if (rest.length === 0) {
+    setRequestRoute(`${BROWSER_PANELS_PATH}/:id/${CONTROL_SEGMENT}`);
+    if (method === "GET") {
+      const after = url.searchParams.get("after");
+      const seq = after === null ? undefined : Number(after);
+      if (seq !== undefined && !Number.isSafeInteger(seq)) return fail("invalid_query", "after is a whole number", 400);
+      const state = await controls.state(id, seq, request.signal);
+      // a device that only watches sees who holds the page and what was done, never the page
+      const framed = url.searchParams.get("frame") !== "0" && !permissions.readOnly;
+      return jsonResponse((framed ? state : { ...state, frame: null }) satisfies ControlState, 200, NO_STORE);
+    }
+    if (method === "POST") {
+      agentHere();
+      const given = await body();
+      if (given === null || Object.keys(given).some((field) => field !== "pane_id") || typeof given["pane_id"] !== "string" || given["pane_id"] === "") {
+        return fail("invalid_body", "Expected { pane_id }", 400);
+      }
+      return jsonResponse(await controls.start(id, given["pane_id"]) satisfies ControlStarted, 200, NO_STORE);
+    }
+    if (method !== "DELETE") return fail("method_not_allowed", "Use GET, POST or DELETE", 405);
+    agentHere();
+    controls.endByAgent(id, key);
+    return jsonResponse({ ended: true }, 200, NO_STORE);
+  }
+  if (rest.length > 1 || ![ACT_SEGMENT, INPUT_SEGMENT, HAND_BACK_SEGMENT].includes(rest[0]!)) return fail("not_found", "not found", 404);
+  setRequestRoute(`${BROWSER_PANELS_PATH}/:id/${CONTROL_SEGMENT}/${rest[0]}`);
+  if (method !== "POST") return fail("method_not_allowed", "Use POST", 405);
+  if (rest[0] === HAND_BACK_SEGMENT) {
+    person();
+    return jsonResponse({ control: controls.handBack(id) } satisfies { control: BrowserControl }, 200, NO_STORE);
+  }
+  const given = await body();
+  if (rest[0] === INPUT_SEGMENT) {
+    person();
+    const input = personInput(given?.["input"]);
+    if (input === null || Object.keys(given ?? {}).length !== 1) return fail("invalid_body", "Expected { input }", 400);
+    return jsonResponse({ control: await controls.input(id, input) } satisfies { control: BrowserControl }, 200, NO_STORE);
+  }
+  agentHere();
+  const action = agentAction(given?.["action"]);
+  if (action === null || Object.keys(given ?? {}).length !== 1) return fail("invalid_body", "Expected { action }", 400);
+  return jsonResponse({ result: await controls.act(id, key, action) } satisfies { result: ActionResult }, 200, NO_STORE);
+}
+
+async function answer(route: RouteRequest, panels: BrowserPanels, controls: BrowserControls | null, rest: readonly string[]): Promise<Response> {
   const { request, url, ctx, permissions, loopback, forwarded } = route;
   const { method } = request;
   if (rest.length === 0) {
@@ -36,7 +105,9 @@ async function answer(route: RouteRequest, panels: BrowserPanels, rest: readonly
     return jsonResponse({ panel } satisfies BrowserPanelOpened, 200, NO_STORE);
   }
   const id = rest[0]!;
-  if (!BROWSER_PANEL_ID.test(id) || rest.length > 2 || (rest.length === 2 && rest[1] !== "display")) return fail("not_found", "not found", 404);
+  if (!BROWSER_PANEL_ID.test(id)) return fail("not_found", "not found", 404);
+  if (rest[1] === CONTROL_SEGMENT && controls !== null) return control(route, controls, id, rest.slice(2));
+  if (rest.length > 2 || (rest.length === 2 && rest[1] !== "display")) return fail("not_found", "not found", 404);
   if (rest.length === 2) {
     setRequestRoute(`${BROWSER_PANELS_PATH}/:id/display`);
     if (method !== "POST") return fail("method_not_allowed", "Use POST", 405);
@@ -47,7 +118,10 @@ async function answer(route: RouteRequest, panels: BrowserPanels, rest: readonly
   setRequestRoute(`${BROWSER_PANELS_PATH}/:id`);
   if (method === "GET") return jsonResponse({ panel: panels.get(id) } satisfies BrowserPanelOpened, 200, NO_STORE);
   if (method !== "DELETE") return fail("method_not_allowed", "Use GET or DELETE", 405);
-  return jsonResponse({ panel: await panels.close(id, url.searchParams.get("tab_id") ?? undefined) } satisfies BrowserPanelClosed, 200, NO_STORE);
+  const closed = await panels.close(id, url.searchParams.get("tab_id") ?? undefined);
+  // the tab that let go may be the one its agent drives from, and a panel no tab holds has no page to drive
+  controls?.observe();
+  return jsonResponse({ panel: closed } satisfies BrowserPanelClosed, 200, NO_STORE);
 }
 
 export function browserRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAnswer> {
@@ -55,8 +129,9 @@ export function browserRoutes(route: RouteRequest): RouteAnswer | Promise<RouteA
   if (pathname !== BROWSER_PANELS_PATH && !pathname.startsWith(`${BROWSER_PANELS_PATH}/`)) return NO_ROUTE;
   const panels = route.ctx.services.browserPanels;
   if (panels === null) return NO_ROUTE;
-  return answer(route, panels, pathname === BROWSER_PANELS_PATH ? [] : pathname.slice(BROWSER_PANELS_PATH.length + 1).split("/")).catch((error: unknown) => {
+  return answer(route, panels, route.ctx.services.browserControls, pathname === BROWSER_PANELS_PATH ? [] : pathname.slice(BROWSER_PANELS_PATH.length + 1).split("/")).catch((error: unknown) => {
     if (error instanceof BrowserPanelRefused) return fail(error.code, error.message, error.status);
+    if (error instanceof ActionFailed) return fail("browser_action_failed", error.message, 422);
     if (error instanceof MachineForwardError) return fail(error.code, error.message, 499);
     return errorResponse(error);
   });

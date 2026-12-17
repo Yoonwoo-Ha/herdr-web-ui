@@ -1,6 +1,6 @@
 /**
  * Korean for the keys only the browser panel files use:
- * components/BrowserPanelFacts.tsx.
+ * components/BrowserPanelFacts.tsx and components/BrowserControlView.tsx.
  * Register and fixed terms follow ../i18n.ko.ts; a key another feature also uses goes there.
  */
 export const BROWSER_KO: Record<string, string> = {
@@ -28,4 +28,21 @@ export const BROWSER_KO: Record<string, string> = {
   "Only the owner's own signed-in or paired devices can open a page of an SSH PC.": "SSH PC의 페이지는 소유자가 직접 로그인했거나 페어링한 기기에서만 열 수 있습니다.",
   "Update Ovis to open pages of other PCs.": "다른 PC의 페이지를 열려면 Ovis를 업데이트하세요.",
   "The page could not be opened.": "페이지를 열지 못했습니다.",
+  "Opened {address}": "{address} 열기",
+  "Read the page": "페이지 읽기",
+  "Clicked the page": "페이지 클릭",
+  "Clicked “{name}”": "“{name}” 클릭",
+  "Typed {count} characters": "{count}자 입력",
+  "Typed {count} characters into “{name}”": "“{name}”에 {count}자 입력",
+  "Pressed {key}": "{key} 키 누름",
+  "Scrolled the page": "페이지 스크롤",
+  "Took a screenshot": "스크린샷 찍음",
+  "You took over the page": "페이지를 넘겨받았습니다",
+  "You handed the page back": "페이지를 에이전트에게 돌려줬습니다",
+  "You have this page. The agent waits.": "지금은 내가 이 페이지를 쓰는 중입니다. 에이전트는 기다립니다.",
+  "An agent is using this page": "에이전트가 이 페이지를 쓰는 중입니다",
+  "Let the agent continue": "에이전트에게 돌려주기",
+  "The agent's page. Click, scroll or type here to take it over.": "에이전트의 페이지입니다. 여기서 클릭, 스크롤, 입력하면 넘겨받습니다.",
+  "Starting the agent's browser…": "에이전트 브라우저 시작 중…",
+  "A browser Ovis started on {pc} for the agent, with an empty profile: not this browser's cookies or sign-ins": "Ovis가 에이전트를 위해 {pc}에서 실행한 브라우저. 빈 프로필을 쓰며 이 브라우저의 쿠키와 로그인 정보는 쓰지 않습니다",
 };
