@@ -16,6 +16,7 @@ import type {
   WorkspaceCloneResponse,
 } from "../../../../packages/protocol/pull-request.ts";
 import { expandedPath } from "./directories.ts";
+import type { SessionPullRequestRef } from "./session-prs.ts";
 
 export class GitStartError extends Error {
   constructor(readonly code: string, message: string, readonly status: number) {
@@ -29,6 +30,8 @@ export interface OpenWorkspaceContext {
   cwd: string;
   pane_id: string | null;
   is_linked_worktree: boolean;
+  /** PRs referenced by active agent conversations in this workspace (e.g. sessions on main). */
+  session_prs?: readonly SessionPullRequestRef[];
 }
 
 const CLI_DEADLINE_MS = 20_000;
@@ -540,14 +543,53 @@ export async function fetchRefInRepo(cwd: string, fetchRef: string): Promise<voi
   }
 }
 
+type MappedPrItem = Omit<PullRequestOverviewItem, "workspace_id" | "pane_id" | "repo_workspace_id">;
+
 interface CachedRepoPrs {
   at: number;
-  items: Omit<PullRequestOverviewItem, "workspace_id" | "pane_id" | "repo_workspace_id">[];
+  items: MappedPrItem[];
+}
+
+interface CachedSinglePr {
+  at: number;
+  item: MappedPrItem | null;
 }
 
 const BRANCH_PR_CACHE_TTL_MS = 60_000;
+const SINGLE_PR_CACHE_MAX = 200;
+const MAX_SESSION_PR_FETCHES = 12;
+const SESSION_PR_CONCURRENCY = 4;
+const SESSION_ENRICHMENT_BUDGET_MS = 12_000;
 const repoPrCache = new Map<string, CachedRepoPrs>();
 const branchPrCache = new Map<string, CachedRepoPrs>();
+const singlePrCache = new Map<string, CachedSinglePr>();
+let sessionPrRotation = 0;
+
+function prMapKey(repo: string, number: number): string {
+  return `${repo.toLowerCase()}#${number}`;
+}
+
+function linkWorkspaceToPr(item: PullRequestOverviewItem, workspaceId: string, paneId: string | null): void {
+  if (item.workspace_id === null) {
+    item.workspace_id = workspaceId;
+    if (paneId !== null) item.pane_id = paneId;
+    return;
+  }
+  if (item.workspace_id === workspaceId) return;
+  const linked = item.linked_workspace_ids ?? [];
+  if (!linked.includes(workspaceId)) {
+    item.linked_workspace_ids = [...linked, workspaceId];
+  }
+}
+
+function cacheSinglePr(key: string, entry: CachedSinglePr): void {
+  if (singlePrCache.has(key)) singlePrCache.delete(key);
+  singlePrCache.set(key, entry);
+  if (singlePrCache.size > SINGLE_PR_CACHE_MAX) {
+    const oldest = singlePrCache.keys().next().value;
+    if (oldest !== undefined) singlePrCache.delete(oldest);
+  }
+}
 
 function normalizePrState(raw: unknown): "open" | "merged" | "closed" {
   if (typeof raw !== "string") return "open";
@@ -612,7 +654,8 @@ export async function listOpenPullRequests(workspaces: readonly OpenWorkspaceCon
     }
   }
 
-  if (repoMainWs.size === 0) {
+  const hasSessionPrs = workspaces.some((ws) => (ws.session_prs?.length ?? 0) > 0);
+  if (repoMainWs.size === 0 && !hasSessionPrs) {
     return { items: [], repos_checked: 0, cli_warning: null };
   }
 
@@ -649,7 +692,7 @@ export async function listOpenPullRequests(workspaces: readonly OpenWorkspaceCon
 
     for (const item of rawItems) {
       const matched = branchToWs.get(`${repo}:${item.head_ref}`) ?? null;
-      itemsByKey.set(`${repo}#${item.number}`, {
+      itemsByKey.set(prMapKey(repo, item.number), {
         ...item,
         workspace_id: matched?.workspace_id ?? null,
         pane_id: matched?.pane_id ?? null,
@@ -683,17 +726,146 @@ export async function listOpenPullRequests(workspaces: readonly OpenWorkspaceCon
       }
       const repoWorkspaceId = repoMainWs.get(entry.repo)?.workspace_id ?? entry.workspace_id;
       for (const item of branchItems) {
-        const key = `${entry.repo}#${item.number}`;
-        if (!itemsByKey.has(key)) {
+        const key = prMapKey(entry.repo, item.number);
+        const existing = itemsByKey.get(key);
+        if (!existing) {
           itemsByKey.set(key, {
             ...item,
             workspace_id: entry.workspace_id,
             pane_id: entry.pane_id,
             repo_workspace_id: repoWorkspaceId,
           });
+        } else {
+          linkWorkspaceToPr(existing, entry.workspace_id, entry.pane_id);
         }
       }
     }));
+  }
+
+  // Also link PRs referenced in active agent conversations (so `main` sessions show the PRs they created or discussed)
+  if (!cliWarning) {
+    const missingByKey = new Map<string, { ref: SessionPullRequestRef; workspaces: Array<{ workspace_id: string; pane_id: string | null }> }>();
+
+    for (const ws of workspaces) {
+      for (const ref of ws.session_prs ?? []) {
+        const parts = ref.repo.split("/");
+        if (
+          parts.length !== 2
+          || !OWNER_SEG.test(parts[0]!)
+          || !REPO_SEG.test(parts[1]!)
+          || parts[0]!.startsWith("-")
+          || parts[1]!.startsWith("-")
+          || parts[0]!.includes("..")
+          || parts[1]!.includes("..")
+          || !Number.isSafeInteger(ref.number)
+          || ref.number <= 0
+        ) continue;
+        const key = prMapKey(ref.repo, ref.number);
+        const existing = itemsByKey.get(key);
+        if (existing) {
+          linkWorkspaceToPr(existing, ws.workspace_id, ws.pane_id);
+          continue;
+        }
+        const entry = missingByKey.get(key);
+        if (entry) {
+          if (!entry.workspaces.some((w) => w.workspace_id === ws.workspace_id)) {
+            entry.workspaces.push({ workspace_id: ws.workspace_id, pane_id: ws.pane_id });
+          }
+        } else {
+          missingByKey.set(key, { ref, workspaces: [{ workspace_id: ws.workspace_id, pane_id: ws.pane_id }] });
+        }
+      }
+    }
+
+    const attachResolvedPr = (
+      key: string,
+      ref: SessionPullRequestRef,
+      mapped: MappedPrItem,
+      wsRefs: readonly { workspace_id: string; pane_id: string | null }[],
+    ): void => {
+      const existing = itemsByKey.get(key);
+      if (existing) {
+        for (const wsRef of wsRefs) linkWorkspaceToPr(existing, wsRef.workspace_id, wsRef.pane_id);
+        return;
+      }
+      const primaryWs = wsRefs[0]!;
+      const repoWorkspaceId = repoMainWs.get(ref.repo)?.workspace_id ?? primaryWs.workspace_id;
+      const item: PullRequestOverviewItem = {
+        ...mapped,
+        workspace_id: primaryWs.workspace_id,
+        pane_id: primaryWs.pane_id,
+        repo_workspace_id: repoWorkspaceId,
+      };
+      for (let i = 1; i < wsRefs.length; i += 1) {
+        linkWorkspaceToPr(item, wsRefs[i]!.workspace_id, wsRefs[i]!.pane_id);
+      }
+      itemsByKey.set(key, item);
+    };
+
+    // Process fresh cache entries without consuming the uncached fetch budget.
+    const uncachedEntries: Array<[string, { ref: SessionPullRequestRef; workspaces: Array<{ workspace_id: string; pane_id: string | null }> }]> = [];
+    for (const entry of missingByKey.entries()) {
+      const [key, { ref, workspaces: wsRefs }] = entry;
+      const cached = !refresh ? singlePrCache.get(key) : undefined;
+      if (cached && now - cached.at < BRANCH_PR_CACHE_TTL_MS) {
+        if (cached.item) attachResolvedPr(key, ref, cached.item, wsRefs);
+        continue;
+      }
+      uncachedEntries.push(entry);
+    }
+
+    // Rotate deferred uncached references across calls so large backlogs advance instead of starving tail items.
+    const startOffset = uncachedEntries.length > MAX_SESSION_PR_FETCHES
+      ? sessionPrRotation % uncachedEntries.length
+      : 0;
+    const rotated = startOffset === 0
+      ? uncachedEntries
+      : [...uncachedEntries.slice(startOffset), ...uncachedEntries.slice(0, startOffset)];
+    const toResolve = rotated.slice(0, MAX_SESSION_PR_FETCHES);
+    if (uncachedEntries.length > MAX_SESSION_PR_FETCHES) {
+      sessionPrRotation = (startOffset + toResolve.length) % uncachedEntries.length;
+    } else if (uncachedEntries.length === 0) {
+      sessionPrRotation = 0;
+    }
+
+    const enrichmentDeadline = Date.now() + SESSION_ENRICHMENT_BUDGET_MS;
+    let cursor = 0;
+    const worker = async (): Promise<void> => {
+      while (cursor < toResolve.length) {
+        if (cliWarning) return;
+        const remainingMs = enrichmentDeadline - Date.now();
+        if (remainingMs <= 500) return;
+        const [key, { ref, workspaces: wsRefs }] = toResolve[cursor++]!;
+        const res = await runCmd([
+          gh, "pr", "view", String(ref.number), "--repo", ref.repo,
+          "--json", "number,title,url,headRefName,baseRefName,state,isDraft,author,statusCheckRollup,reviewDecision",
+        ], homedir(), Math.min(CLI_DEADLINE_MS, remainingMs));
+        if (res.code !== 0) {
+          if (res.code === 4 || /gh auth login|not logged into/i.test(res.stderr)) {
+            cliWarning = { code: "gh_signed_out", message: "gh on this PC is not signed in to GitHub. Run `gh auth login` in a terminal to see pull requests." };
+            return;
+          }
+          // Avoid caching transient timeouts so they can retry on the next poll.
+          if (!/timed out/i.test(res.stderr)) {
+            cacheSinglePr(key, { at: now, item: null });
+          }
+          continue;
+        }
+        try {
+          const parsed = JSON.parse(res.stdout) as Record<string, unknown>;
+          const repoName = ref.repo.split("/").pop() ?? ref.repo;
+          const mapped = mapGhPrRow(ref.repo, repoName, parsed);
+          cacheSinglePr(key, { at: now, item: mapped });
+          attachResolvedPr(key, ref, mapped, wsRefs);
+        } catch {
+          cacheSinglePr(key, { at: now, item: null });
+        }
+      }
+    };
+
+    if (toResolve.length > 0) {
+      await Promise.all(Array.from({ length: Math.min(SESSION_PR_CONCURRENCY, toResolve.length) }, () => worker()));
+    }
   }
 
   const items = [...itemsByKey.values()];

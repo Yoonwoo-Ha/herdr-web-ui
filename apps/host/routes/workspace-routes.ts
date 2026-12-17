@@ -20,6 +20,7 @@ import { badRequest, conflictResponse, isJsonObject, jsonResponse, readJsonObjec
 import { errorResponse, wordedHeaders } from "../herdr/worded-errors.ts";
 import { paneContext } from "../agents/common/pane-context.ts";
 import { GitStartError, cloneRepository, fetchRefInRepo, listOpenPullRequests, resolveGitTarget, type OpenWorkspaceContext } from "../services/files/git-start.ts";
+import { readWorkspaceSessionPrRefs, type SessionConversationReader } from "../services/files/session-prs.ts";
 import { PullRequestError, isValidPullRequestRepo, mergeInputOf, mergePullRequest, pullRequestLog, pullRequestView } from "../services/files/pull-request.ts";
 import { repoDiffResponse } from "../services/files/repo-diff.ts";
 import { repoLogResponse } from "../services/files/repo-log.ts";
@@ -72,20 +73,23 @@ function envFault(env: unknown): string | null {
   return null;
 }
 
-async function readOpenWorkspaces(): Promise<OpenWorkspaceContext[]> {
+async function readOpenWorkspaces(readConversation?: SessionConversationReader): Promise<OpenWorkspaceContext[]> {
   try {
     const snap = await sessionSnapshot();
+    const sessionPrs = readConversation ? await readWorkspaceSessionPrRefs(snap, readConversation).catch(() => null) : null;
     return snap.workspaces.map((ws) => {
       const pane = snap.panes.find((p) => p.workspace_id === ws.workspace_id) ?? null;
       const cwd = ws.worktree?.checkout_path ?? pane?.cwd ?? "";
+      const linked = sessionPrs?.get(ws.workspace_id);
       return {
         workspace_id: ws.workspace_id,
         label: ws.label,
         cwd,
         pane_id: pane?.pane_id ?? null,
         is_linked_worktree: ws.worktree?.is_linked_worktree === true,
+        ...(linked && linked.length > 0 ? { session_prs: linked } : {}),
       };
-    }).filter((ws) => ws.cwd !== "");
+    }).filter((ws) => ws.cwd !== "" || (ws.session_prs?.length ?? 0) > 0);
   } catch {
     return [];
   }
@@ -202,7 +206,7 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
     if (request.method !== "GET") return badRequest("method_not_allowed", "use GET");
     if (request.headers.get("sec-fetch-site") === "cross-site") return jsonResponse({ error: { code: "cross_site", message: "Pull requests are read from this app" } }, 403);
     try {
-      const openWorkspaces = await readOpenWorkspaces();
+      const openWorkspaces = await readOpenWorkspaces((paneId) => agents.conversation(paneId, {}));
       const overview = await listOpenPullRequests(openWorkspaces, url.searchParams.get("refresh") === "1");
       return jsonResponse(overview, 200, { "cache-control": "private, no-store" });
     } catch (error) {

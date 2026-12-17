@@ -149,6 +149,8 @@ export interface PullRequestOverviewItem {
   checks_label: string;
   review_decision: string | null;
   workspace_id: string | null;
+  /** additional workspaces whose active agent session referenced this PR (optional for older servers) */
+  linked_workspace_ids?: string[];
   pane_id: string | null;
   repo_workspace_id: string | null;
 }

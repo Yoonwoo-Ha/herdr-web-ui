@@ -17,12 +17,13 @@ export interface WorkspacePullRequestsDialogProps {
 }
 
 function prKey(item: Pick<PullRequestOverviewItem, "repo" | "number">): string {
-  return `${item.repo}#${item.number}`;
+  return `${item.repo.toLowerCase()}#${item.number}`;
 }
 
 function resolveInitialKey(target: WorkspacePrSelection): string | null {
-  if (target.initialPrNumber === undefined) return null;
-  const match = target.prs.find((item) => item.number === target.initialPrNumber);
+  if (!target.initialPr) return null;
+  const wanted = prKey(target.initialPr);
+  const match = target.prs.find((item) => prKey(item) === wanted);
   return match ? prKey(match) : null;
 }
 

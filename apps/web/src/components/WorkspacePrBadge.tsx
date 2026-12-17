@@ -98,7 +98,7 @@ export interface WorkspacePrBadgeProps {
   prs: readonly PullRequestOverviewItem[];
   twoLine: boolean;
   menuOpen: boolean;
-  onOpenPanel: (prNumber?: number) => void;
+  onOpenPanel: (pr?: { repo: string; number: number }) => void;
 }
 
 /**
@@ -208,7 +208,7 @@ export function WorkspacePrBadge({ prs, twoLine, menuOpen, onOpenPanel }: Worksp
                   onClick={(event) => {
                     event.stopPropagation();
                     setOpen(false);
-                    onOpenPanel(item.number);
+                    onOpenPanel({ repo: item.repo, number: item.number });
                   }}
                 >
                   <ItemIcon className={cn("mt-0.5 h-3.5 w-3.5 flex-none", p.iconClass)} aria-hidden />

@@ -12,7 +12,7 @@ export interface WorkspacePrSelection {
   branch?: string | undefined;
   checkoutPath: string;
   prs: readonly PullRequestOverviewItem[];
-  initialPrNumber?: number | undefined;
+  initialPr?: { repo: string; number: number } | undefined;
 }
 
 export interface SidebarPullRequestsContextValue {
@@ -32,11 +32,22 @@ export function isPrNeedingAttention(item: PullRequestOverviewItem): boolean {
 
 export function indexPrsByWorkspace(data: PullRequestsOverviewResponse | null): ReadonlyMap<string, PullRequestOverviewItem[]> {
   const map = new Map<string, PullRequestOverviewItem[]>();
+  const add = (workspaceId: string, item: PullRequestOverviewItem): void => {
+    const list = map.get(workspaceId);
+    if (!list) {
+      map.set(workspaceId, [item]);
+      return;
+    }
+    const key = `${item.repo.toLowerCase()}#${item.number}`;
+    if (!list.some((existing) => `${existing.repo.toLowerCase()}#${existing.number}` === key)) {
+      list.push(item);
+    }
+  };
   for (const item of data?.items ?? []) {
-    if (!item.workspace_id) continue;
-    const list = map.get(item.workspace_id);
-    if (list) list.push(item);
-    else map.set(item.workspace_id, [item]);
+    if (item.workspace_id) add(item.workspace_id, item);
+    for (const linkedId of item.linked_workspace_ids ?? []) {
+      if (linkedId) add(linkedId, item);
+    }
   }
   return map;
 }
