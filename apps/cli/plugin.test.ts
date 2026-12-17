@@ -1588,8 +1588,9 @@ describe("ovis sdk and ovis mcp in a terminal of an Ovis", () => {
     } finally { await server.stop(true); }
   });
 
+  const BRIDGE_HEALTH = { ok: true, auth: { required: false, authenticated: true }, bridge_protocol: 1, web_ui: { boot_id: "boot-1" } };
+
   it("sends a token to a port it found only once that port answers as an Ovis, and straight to it, never through a proxy", async () => {
-    const BRIDGE_HEALTH = { ok: true, auth: { required: false, authenticated: true }, bridge_protocol: 1, web_ui: { boot_id: "boot-1" } };
     const sent: string[] = [];
     const note = (who: string, request: Request) => {
       const url = new URL(request.url);
@@ -1604,16 +1605,141 @@ describe("ovis sdk and ovis mcp in a terminal of an Ovis", () => {
     const token = { OVIS_TOKEN: "SENTINEL_TOKEN" };
     try {
       const sdk = await run("sdk", { ...token, PORT: String(stray.port) }, { args: LIST });
-      const mcp = await run("mcp", { ...token, PORT: String(stray.port) }, { stdin: "" });
+      const mcp = await run("mcp", { ...token, PORT: String(stray.port) }, { stdin: `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "workspaces.list", arguments: {} } })}\n` });
       expect(sent.filter((line) => !line.endsWith(" none"))).toEqual([]);
-      expect([sdk.exitCode, mcp.exitCode]).toEqual([1, 1]);
-      expect([JSON.parse(sdk.err).error.code, JSON.parse(mcp.err).error.code]).toEqual(["host_unverified", "host_unverified"]);
+      expect([sdk.exitCode, mcp.exitCode]).toEqual([1, 0]);
+      expect(JSON.parse(sdk.err).error.code).toBe("host_unverified");
+      expect(JSON.parse(JSON.parse(mcp.out).result.content[0].text).error.code).toBe("host_unverified");
       sent.length = 0;
       const proxy = { HTTP_PROXY: stray.url.origin, http_proxy: stray.url.origin, NO_PROXY: "", no_proxy: "" };
       const trusted = await run("sdk", { ...token, ...proxy, PORT: String(ovis.port) }, { args: LIST });
       expect(trusted.exitCode, trusted.err).toBe(0);
       expect(sent).toEqual(["ovis /api/health?scope=bridge none", "ovis /api/session/passive Bearer SENTINEL_TOKEN"]);
     } finally { await stray.stop(true); await ovis.stop(true); }
+  });
+
+  const LIST_CALL = { name: "workspaces.list", arguments: {} };
+  const AGENTS_CALL = { name: "agents.list", arguments: {} };
+  const FAP_HELLO = { link: 1, wire: 1, vocabularies: [1, 2], ops: ["thread_list"], access: "operate", preset_ceiling: "auto" };
+
+  /**
+   * A server on `port` that writes down each request as `who path auth`: an Ovis (the bridge health, the session, and a
+   * FAP link that greets and answers its calls), or another program whose every answer is JSON that says ok.
+   */
+  const hostAt = (who: "ovis" | "stray", port: number, sent: string[]) => serveOffRealPorts({
+    hostname: "127.0.0.1", port,
+    fetch(request, server) {
+      const url = new URL(request.url);
+      sent.push(`${who} ${url.pathname}${url.search} ${request.headers.get("authorization") ?? "none"}`);
+      if (who === "stray") return Response.json({ ok: true });
+      if (url.pathname === "/ws/fap") return server.upgrade(request) ? undefined : new Response(null, { status: 400 });
+      return Response.json(url.pathname === "/api/health" ? BRIDGE_HEALTH : EMPTY_SNAPSHOT);
+    },
+    websocket: {
+      message(socket, data) {
+        const frame = JSON.parse(String(data)) as { id?: number; method?: string };
+        if (frame.method === "hello") socket.send(JSON.stringify({ jsonrpc: "2.0", id: frame.id, result: FAP_HELLO }));
+        else if (frame.method === "call") socket.send(JSON.stringify({ jsonrpc: "2.0", id: frame.id, result: { kind: "ok", threads: [] } }));
+      },
+    },
+  });
+
+  /** `ovis mcp` kept running over stdio: `call` sends one request and waits for its reply */
+  function liveMcp(env: Record<string, string | undefined>) {
+    const child = Bun.spawn(["bun", "apps/cli/plugin.ts", "mcp"], { cwd: ROOT, env: launchEnv(env), stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+    const lines = (async function* () {
+      let rest = "";
+      for await (const chunk of child.stdout) {
+        rest += new TextDecoder().decode(chunk);
+        for (let at = rest.indexOf("\n"); at >= 0; at = rest.indexOf("\n")) {
+          yield rest.slice(0, at);
+          rest = rest.slice(at + 1);
+        }
+      }
+    })();
+    let nextId = 1;
+    const call = async (method: string, params: object = {}) => {
+      const id = nextId++;
+      await child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+      await child.stdin.flush();
+      for (;;) {
+        const next = await lines.next();
+        if (next.done) throw new Error(`ovis mcp ended before it answered ${id}: ${await new Response(child.stderr).text()}`);
+        const reply = JSON.parse(next.value);
+        if (reply.id === id) return reply;
+      }
+    };
+    const end = async () => {
+      await child.stdin.end();
+      return child.exited;
+    };
+    return { child, call, end };
+  }
+
+  it("starts `ovis mcp` with a token while its Ovis is down, and sends that Ovis the token once it answers as one", async () => {
+    const port = quietPort();
+    const sent: string[] = [];
+    const mcp = liveMcp({ PORT: String(port), OVIS_TOKEN: "SENTINEL_TOKEN" });
+    let ovis: ReturnType<typeof Bun.serve> | undefined;
+    try {
+      // answered only once the client is made, with nothing on the port yet
+      expect((await mcp.call("ping")).result).toEqual({});
+      const early = await mcp.call("tools/call", LIST_CALL);
+      expect(early.result.isError, JSON.stringify(early)).toBe(true);
+      expect(JSON.parse(early.result.content[0].text).error.code).toBe("host_unverified");
+      ovis = hostAt("ovis", port, sent);
+      const later = await mcp.call("tools/call", LIST_CALL);
+      expect(later.result.isError, JSON.stringify(later)).toBeFalsy();
+      expect(later.result.content[0].text).toBe("[]");
+      expect(sent).toEqual(["ovis /api/health?scope=bridge none", "ovis /api/session/passive Bearer SENTINEL_TOKEN"]);
+      expect(await mcp.end()).toBe(0);
+    } finally {
+      mcp.child.kill();
+      await ovis?.stop(true);
+    }
+  });
+
+  it("opens a found Ovis's link (agents.*) once it answered as an Ovis, for `ovis sdk` and the first call of `ovis mcp`", async () => {
+    const sent: string[] = [];
+    const ovis = hostAt("ovis", 0, sent);
+    const env = { PORT: String(ovis.port), OVIS_TOKEN: "SENTINEL_TOKEN" };
+    let mcp: ReturnType<typeof liveMcp> | undefined;
+    try {
+      const sdk = await run("sdk", env, { args: ["call", "agents.list"] });
+      expect(sdk.exitCode, sdk.err).toBe(0);
+      expect(sent).toEqual(["ovis /api/health?scope=bridge none", "ovis /ws/fap Bearer SENTINEL_TOKEN"]);
+      sent.length = 0;
+      mcp = liveMcp(env);
+      const first = await mcp.call("tools/call", AGENTS_CALL);
+      expect(first.result.isError, JSON.stringify(first)).toBeFalsy();
+      expect(sent).toEqual(["ovis /api/health?scope=bridge none", "ovis /ws/fap Bearer SENTINEL_TOKEN"]);
+      expect(await mcp.end()).toBe(0);
+    } finally {
+      mcp?.child.kill();
+      await ovis.stop(true);
+    }
+  });
+
+  it("asks a found host again after its link ended, so a program that takes the port next gets no token over a link", async () => {
+    const port = quietPort();
+    const sent: string[] = [];
+    let host = hostAt("ovis", port, sent);
+    const mcp = liveMcp({ PORT: String(port), OVIS_TOKEN: "SENTINEL_TOKEN" });
+    try {
+      expect((await mcp.call("tools/call", LIST_CALL)).result.isError).toBeFalsy();
+      expect((await mcp.call("tools/call", AGENTS_CALL)).result.isError).toBeFalsy();
+      await host.stop(true);
+      // answered only after the command saw its link to the stopped Ovis end
+      expect((await mcp.call("tools/call", AGENTS_CALL)).result.isError).toBe(true);
+      sent.length = 0;
+      host = hostAt("stray", port, sent);
+      expect((await mcp.call("tools/call", AGENTS_CALL)).result.isError).toBe(true);
+      expect(sent).toEqual(["stray /api/health?scope=bridge none"]);
+      expect(await mcp.end()).toBe(0);
+    } finally {
+      mcp.child.kill();
+      await host.stop(true);
+    }
   });
 
   it("asks the desktop app's live server for the app's own command, and none while the app is closed", async () => {

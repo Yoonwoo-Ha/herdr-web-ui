@@ -8,11 +8,11 @@ an Ovis host and no separate agent service.
 
 In a terminal of the desktop app, `ovis sdk` reaches that app, on whatever port it picked; elsewhere
 it asks the address `ovis status` reports, and sends the environment's `OVIS_TOKEN` or
-`OVIS_DEVICE_TOKEN` there only once that address answers as an Ovis (`host_unverified` otherwise). For any other host (for example an Ovis whose port is set
-only in its own service environment), set `OVIS_URL`, with the usual `OVIS_TOKEN` or
-`OVIS_DEVICE_TOKEN`, or pass `--url`. `OVIS_URL` and `--url` always win. A `--url` on another origin
-than `OVIS_URL` takes no token from the environment: name it with `--token-env OVIS_TOKEN` or
-`--device-token-env OVIS_DEVICE_TOKEN`.
+`OVIS_DEVICE_TOKEN` there only after that address answers as an Ovis (`host_unverified` otherwise).
+For any other host (for example an Ovis whose port is set only in its own service environment), set
+`OVIS_URL`, with the usual `OVIS_TOKEN` or `OVIS_DEVICE_TOKEN`, or pass `--url`. `OVIS_URL` and
+`--url` always win. A `--url` on another origin than `OVIS_URL` takes no token from the environment:
+name it with `--token-env OVIS_TOKEN` or `--device-token-env OVIS_DEVICE_TOKEN`.
 Use the pane ID from the list in subsequent commands. Add `--machine-id` to target a connected PC.
 
 ```sh
