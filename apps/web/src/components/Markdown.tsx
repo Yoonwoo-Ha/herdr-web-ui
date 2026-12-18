@@ -17,6 +17,8 @@ import { shouldOpenWebPage, WebPanelContext } from "../lib/webPanel.ts";
 import { MachineContext } from "../lib/machineContext.tsx";
 import { CHAT_HIGHLIGHT_LIMIT, languageForFence } from "../lib/highlight.ts";
 import { HighlightedCode } from "./HighlightedCode.tsx";
+import { DIAGRAM_CODE_CLS, DiagramCode } from "./DiagramCode.tsx";
+import { isDiagram } from "../lib/diagramGrid.ts";
 import { showFoldedBlock, useFindableTail } from "../lib/textFold.ts";
 import { useT } from "../lib/i18n.ts";
 import { useResourceUrlState } from "../lib/useResourceUrl.ts";
@@ -459,8 +461,10 @@ function CodeBlock({ language, value, state }: { language: string; value: string
   const [wrapped, setWrapped] = useState(false);
   const fenceLang = parsedLang || "text";
   const lineCount = value.length === 0 ? 0 : value.replace(/\n$/, "").split("\n").length;
+  // a picture an agent drew in a plain block keeps the terminal's grid it was drawn on (lib/diagramGrid.ts)
+  const diagram = (plain || grammar === null) && isDiagram(shown);
   return (
-    <div className={`markdown-code${wrapped ? " is-wrapped [&_.hl-code]:whitespace-pre-wrap [&_.hl-code]:wrap-anywhere [&_.hl-code_code]:whitespace-pre-wrap [&_.hl-code_code]:wrap-anywhere" : ""} w-full mb-[var(--space-3)] overflow-hidden border-[length:var(--hairline)] border-solid border-border-hairline-active rounded-xl bg-[color-mix(in_srgb,var(--bg-panel)_60%,var(--bg))] bg-clip-padding shadow-[var(--surface-highlight)] [.chat-bubble_&]:bg-panel text-text [&_.hl-note]:select-none [&_.hl-code]:px-[var(--space-4)] [&_.hl-code]:py-[var(--space-3)] [&_.hl-code]:text-sm [&_.hl-code]:leading-[var(--lh-code)] [.chat-compact-text_&_.hl-code]:text-xs [.chat-compact-text_&_.hl-code]:leading-[var(--lh-base)]`} ref={block} data-state={state}>
+    <div className={`markdown-code${wrapped ? " is-wrapped [&_.hl-code]:whitespace-pre-wrap [&_.hl-code]:wrap-anywhere [&_.hl-code_code]:whitespace-pre-wrap [&_.hl-code_code]:wrap-anywhere" : ""} w-full mb-[var(--space-3)] overflow-hidden border-[length:var(--hairline)] border-solid border-border-hairline-active rounded-xl bg-[color-mix(in_srgb,var(--bg-panel)_60%,var(--bg))] bg-clip-padding shadow-[var(--surface-highlight)] [.chat-bubble_&]:bg-panel text-text [&_.hl-note]:select-none [&_.hl-code]:px-[var(--space-4)] [&_.hl-code]:py-[var(--space-3)] [&_.hl-code]:text-sm ${diagram ? DIAGRAM_CODE_CLS : "[&_.hl-code]:leading-[var(--lh-code)] [.chat-compact-text_&_.hl-code]:leading-[var(--lh-base)]"} [.chat-compact-text_&_.hl-code]:text-xs`} ref={block} data-state={state}>
       <div className="markdown-code-header min-h-[calc(var(--control-h)-var(--space-1))] py-[var(--space-1)] pr-[var(--space-2)] pl-[var(--space-3)] flex items-center justify-between gap-[var(--space-2)] border-b-[length:var(--hairline)] border-b-border-hairline bg-[color-mix(in_srgb,var(--bg-elevated)_60%,var(--bg-panel))] text-text-dim font-mono text-2xs select-none motion-reduce:transition-none">
         <span className="markdown-code-meta inline-flex items-center gap-[var(--space-2)] min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
           <span>{fenceTitle ?? fenceLang}</span>
@@ -480,7 +484,7 @@ function CodeBlock({ language, value, state }: { language: string; value: string
       {copyFailed && <p className="markdown-code-error m-0 pt-[var(--space-2)] px-[var(--space-3)] text-danger-text text-xs select-none" role="alert">{t("Couldn't copy. Select the text and copy it manually.")}</p>}
       {images !== null && named.some((piece) => typeof piece !== "string")
         ? <pre className="hl-code"><code>{named.map((piece, index) => typeof piece === "string" ? <Fragment key={index}>{linkFilePaths(piece, plain ? open : null)}</Fragment> : <ImageChip key={index} mention={piece} onOpen={images.open} />)}</code></pre>
-        : <HighlightedCode code={shown} language={grammar} limit={CHAT_HIGHLIGHT_LIMIT} open={plain ? open : null} />}
+        : diagram ? <DiagramCode code={shown} open={plain ? open : null} /> : <HighlightedCode code={shown} language={grammar} limit={CHAT_HIGHLIGHT_LIMIT} open={plain ? open : null} />}
       {folded && tail.findable && <span ref={tail.ref} className="markdown-code-tail block">{typed(value.slice(fold.head.length))}</span>}
       {fold !== null && (
         <button type="button" className={CHAT_CODE_MORE_CLS} aria-expanded={expanded} onClick={toggle}>
