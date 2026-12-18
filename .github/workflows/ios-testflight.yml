@@ -1,6 +1,7 @@
 name: iOS TestFlight
 # Builds the iOS app from a published release tag (vX.Y.Z), carrying that tag's attested dist-shell.tar.gz,
-# and uploads it to TestFlight via App Store Connect API signing (apps/mobile/store/ios.md).
+# signs it by hand with the Apple Distribution certificate and its App Store profiles, and uploads it to TestFlight
+# (apps/mobile/store/ios.md).
 #
 # Job isolation:
 # 1. verify (ubuntu-24.04, no secrets, no checkout): verifies main, the published tag, dist-shell SHA-256,
@@ -8,8 +9,10 @@ name: iOS TestFlight
 # 2. prepare (macos-15, no secrets): checks out the verified SHA, selects Xcode 26, runs Swift tests,
 #    installs packages, syncs the verified shell, and (on upload=false) runs an unsigned archive check.
 # 3. upload (macos-15, environment: ios-release): holds App Store Connect credentials strictly after
-#    verify + prepare, never runs bun install or Swift test code, checks for duplicate builds, archives,
-#    verifies every bundled shell file and provenance field, and uploads to TestFlight.
+#    verify + prepare, never runs bun install or Swift test code, picks the version and build number, fetches the
+#    App Store profiles, archives with manual signing set in this checkout only, verifies every bundled shell file
+#    and provenance field, and uploads to TestFlight. Its App Store Connect and signing scripts come from this
+#    workflow's own commit (github.sha), so a tag cut before them can still be shipped.
 on:
   workflow_dispatch:
     inputs:
@@ -18,12 +21,12 @@ on:
         required: true
         type: string
       version:
-        description: 'Marketing version override (X.Y.Z); leave empty to use the tag project version'
+        description: "Marketing version override (X.Y.Z, above the live one); leave empty for the tag project's, its patch raised past App Store Connect's"
         required: false
         type: string
         default: ''
       build_number:
-        description: 'Build number override (positive integer); leave empty to use the tag project build'
+        description: 'Build number override (positive integer); leave empty for one above the highest build on App Store Connect'
         required: false
         type: string
         default: ''
@@ -34,8 +37,9 @@ on:
         default: true
 permissions:
   contents: read
+# one group for the app, whatever the tag: two runs would pick the same version and build number on App Store Connect
 concurrency:
-  group: ios-testflight-${{ inputs.tag }}
+  group: ios-testflight
   cancel-in-progress: false
 jobs:
   verify:
@@ -92,6 +96,16 @@ jobs:
               process.exit(1);
             }
           ' "$meta" "$RELEASE_TAG"
+          # an older release's store build would go out as an update over the newer one's: only the newest one ships
+          newest=$(gh release list --repo "$GH_REPO" --exclude-drafts --exclude-pre-releases --limit 5000 --json tagName --jq '.[].tagName' | bun -e '
+            const key = (tag: string) => tag.slice(1).split(".").map(Number);
+            const tags = (await Bun.stdin.text()).split("\n").filter((tag) => /^v\d+\.\d+\.\d+$/.test(tag));
+            console.log(tags.sort((a, b) => key(a)[0]! - key(b)[0]! || key(a)[1]! - key(b)[1]! || key(a)[2]! - key(b)[2]!).at(-1) ?? "");
+          ')
+          if [ "$newest" != "$RELEASE_TAG" ]; then
+            echo "::error::$RELEASE_TAG is not the newest release ($newest): its store build would replace $newest's. Ship $newest instead." >&2
+            exit 1
+          fi
           ref_json=$(gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG")
           ref_type=$(bun -e 'console.log(JSON.parse(process.argv[1]).object.type)' "$ref_json")
           ref_sha=$(bun -e 'console.log(JSON.parse(process.argv[1]).object.sha)' "$ref_json")
@@ -157,7 +171,6 @@ jobs:
     outputs:
       mobile_root: ${{ steps.mobile.outputs.root }}
       version: ${{ steps.meta.outputs.version }}
-      build_number: ${{ steps.meta.outputs.build_number }}
     steps:
       - name: Select Xcode 26 and verify iOS SDK
         run: |
@@ -465,6 +478,17 @@ jobs:
         with:
           bun-version: 1.4.4
           no-cache: true
+      # the App Store Connect and signing scripts of this workflow's own commit, which a tag cut before them lacks
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: store-tools
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/app-store-connect.ts
+            scripts/ios-manual-signing.ts
+            scripts/store-api.ts
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ios-prepared-bundle
@@ -487,23 +511,29 @@ jobs:
               process.exit(1);
             }
           '
-      - name: Prepare App Store Connect credentials and check build number
+      - name: Prepare signing keychain, build number and App Store profiles
         id: asc
         env:
           IOS_ASC_KEY_P8: ${{ secrets.IOS_ASC_KEY_P8 }}
           IOS_ASC_KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
           IOS_ASC_ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-          IOS_DEV_CERT_P12: ${{ secrets.IOS_DEV_CERT_P12 }}
-          IOS_DEV_CERT_P12_PASSWORD: ${{ secrets.IOS_DEV_CERT_P12_PASSWORD }}
           IOS_DIST_CERT_P12: ${{ secrets.IOS_DIST_CERT_P12 }}
           IOS_DIST_CERT_P12_PASSWORD: ${{ secrets.IOS_DIST_CERT_P12_PASSWORD }}
-          APP_VERSION: ${{ needs.prepare.outputs.version }}
-          APP_BUILD: ${{ needs.prepare.outputs.build_number }}
+          APP_VERSION: ${{ inputs.version }}
+          PROJECT_VERSION: ${{ needs.prepare.outputs.version }}
+          APP_BUILD: ${{ inputs.build_number }}
+          # the public release list, read again as a re-run of this job alone skips verify
+          RELEASE_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [ -z "$IOS_ASC_KEY_P8" ] || [ -z "$IOS_ASC_KEY_ID" ] || [ -z "$IOS_ASC_ISSUER_ID" ]; then
             echo "::error::Missing App Store Connect credentials in the ios-release environment: set IOS_ASC_KEY_P8, IOS_ASC_KEY_ID and IOS_ASC_ISSUER_ID (apps/mobile/store/ios.md)." >&2
+            exit 1
+          fi
+          if [ -z "$IOS_DIST_CERT_P12" ] || [ -z "$IOS_DIST_CERT_P12_PASSWORD" ]; then
+            echo "::error::Missing the Apple Distribution certificate in the ios-release environment: set IOS_DIST_CERT_P12 and IOS_DIST_CERT_P12_PASSWORD (apps/mobile/store/ios.md)." >&2
             exit 1
           fi
           team_id="${APPLE_TEAM_ID:-5987KT43TJ}"
@@ -526,75 +556,37 @@ jobs:
             echo "::error::IOS_ASC_KEY_P8 did not decode to a PEM private key." >&2
             exit 1
           fi
-          # Fail fast if credentials are rejected or if APP_BUILD already exists on App Store Connect
-          ASC_KEY_PATH="$key_path" bun -e '
-            import { createPrivateKey, sign } from "node:crypto";
-            import { readFileSync } from "node:fs";
-            const b64u = (v: Buffer | string) => Buffer.from(v).toString("base64url");
-            const now = Math.floor(Date.now() / 1000);
-            const head = b64u(JSON.stringify({ alg: "ES256", kid: process.env.IOS_ASC_KEY_ID, typ: "JWT" }));
-            const body = b64u(JSON.stringify({ iss: process.env.IOS_ASC_ISSUER_ID, iat: now, exp: now + 600, aud: "appstoreconnect-v1" }));
-            const key = createPrivateKey(readFileSync(process.env.ASC_KEY_PATH!, "utf8"));
-            const sig = sign("sha256", Buffer.from(`${head}.${body}`), { key, dsaEncoding: "ieee-p1363" });
-            const jwt = `${head}.${body}.${b64u(sig)}`;
-            const api = async (path: string) => {
-              const res = await fetch(`https://api.appstoreconnect.apple.com${path}`, { headers: { Authorization: `Bearer ${jwt}` } });
-              if (!res.ok) throw new Error(`App Store Connect API ${path} returned HTTP ${res.status}: ${await res.text()}`);
-              return res.json() as Promise<{ data?: Array<{ id: string; attributes?: { version?: string } }> }>;
-            };
-            const q = (params: Record<string, string>) => new URLSearchParams(params).toString();
-            const apps = await api(`/v1/apps?${q({ "filter[bundleId]": "sh.ovis.app", limit: "1" })}`);
-            const appId = apps.data?.[0]?.id;
-            if (!appId) throw new Error("No App Store Connect app found for bundleId sh.ovis.app");
-            const builds = await api(`/v1/builds?${q({
-              "filter[app]": appId,
-              "filter[preReleaseVersion.platform]": "IOS",
-              "filter[preReleaseVersion.version]": process.env.APP_VERSION!,
-              "filter[version]": process.env.APP_BUILD!,
-              limit: "1",
-            })}`);
-            if ((builds.data?.length ?? 0) > 0) {
-              console.error(`::error::Build ${process.env.APP_VERSION} (${process.env.APP_BUILD}) already exists on App Store Connect for sh.ovis.app. Pass a higher build_number input.`);
-              process.exit(1);
-            }
-            console.log(`Verified App Store Connect credentials and confirmed build ${process.env.APP_VERSION} (${process.env.APP_BUILD}) is unused.`);
-          '
           keychain="$RUNNER_TEMP/ovis-ios-build.keychain-db"
-          need_keychain=false
-          if [ -n "$IOS_DEV_CERT_P12" ] || [ -n "$IOS_DEV_CERT_P12_PASSWORD" ]; then
-            if [ -z "$IOS_DEV_CERT_P12" ] || [ -z "$IOS_DEV_CERT_P12_PASSWORD" ]; then
-              echo "::error::Set both IOS_DEV_CERT_P12 and IOS_DEV_CERT_P12_PASSWORD, or leave both unset." >&2
-              exit 1
-            fi
-            need_keychain=true
-          fi
-          if [ -n "$IOS_DIST_CERT_P12" ] || [ -n "$IOS_DIST_CERT_P12_PASSWORD" ]; then
-            if [ -z "$IOS_DIST_CERT_P12" ] || [ -z "$IOS_DIST_CERT_P12_PASSWORD" ]; then
-              echo "::error::Set both IOS_DIST_CERT_P12 and IOS_DIST_CERT_P12_PASSWORD, or leave both unset." >&2
-              exit 1
-            fi
-            need_keychain=true
-          fi
-          if [ "$need_keychain" = true ]; then
-            keychain_pass=$(openssl rand -hex 24)
-            security create-keychain -p "$keychain_pass" "$keychain"
-            security set-keychain-settings -lut 21600 "$keychain"
-            security unlock-keychain -p "$keychain_pass" "$keychain"
-            if [ -n "$IOS_DEV_CERT_P12" ]; then
-              (umask 077 && printf '%s' "$IOS_DEV_CERT_P12" | base64 --decode > "$key_dir/dev-cert.p12")
-              security import "$key_dir/dev-cert.p12" -P "$IOS_DEV_CERT_P12_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
-              rm -f "$key_dir/dev-cert.p12"
-            fi
-            if [ -n "$IOS_DIST_CERT_P12" ]; then
-              (umask 077 && printf '%s' "$IOS_DIST_CERT_P12" | base64 --decode > "$key_dir/dist-cert.p12")
-              security import "$key_dir/dist-cert.p12" -P "$IOS_DIST_CERT_P12_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
-              rm -f "$key_dir/dist-cert.p12"
-            fi
-            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_pass" "$keychain"
-            security list-keychains -d user -s "$keychain" login.keychain-db
-          fi
+          keychain_pass=$(openssl rand -hex 24)
+          security create-keychain -p "$keychain_pass" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_pass" "$keychain"
+          (umask 077 && printf '%s' "$IOS_DIST_CERT_P12" | base64 --decode > "$key_dir/dist-cert.p12")
+          security import "$key_dir/dist-cert.p12" -P "$IOS_DIST_CERT_P12_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          rm -f "$key_dir/dist-cert.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_pass" "$keychain"
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          security find-certificate -a -c "Distribution" -p "$keychain" > "$key_dir/dist-cert.pem"
+          # the version (the input, else the project's with its patch raised past App Store Connect's), the build
+          # number (the input, else one above App Store Connect's highest) and the active App Store profiles of the
+          # app and its extension that hold this certificate, fetched now instead of named here
+          ASC_KEY_P8="$IOS_ASC_KEY_P8" ASC_KEY_ID="$IOS_ASC_KEY_ID" ASC_ISSUER_ID="$IOS_ASC_ISSUER_ID" \
+          DIST_CERT_PEM="$key_dir/dist-cert.pem" PROFILE_DIR="$key_dir/profiles" \
+            bun store-tools/scripts/app-store-connect.ts prepare
+          for dir in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$dir"
+            cp "$key_dir"/profiles/*.mobileprovision "$dir/"
+          done
           echo "key_path=$key_path" >> "$GITHUB_OUTPUT"
           echo "team_id=$team_id" >> "$GITHUB_OUTPUT"
+          echo "keychain=$keychain" >> "$GITHUB_OUTPUT"
+      - name: Sign the Release configurations by hand in this checkout
+        env:
+          MOBILE_ROOT: ${{ needs.prepare.outputs.mobile_root }}
+          TEAM_ID: ${{ steps.asc.outputs.team_id }}
+          APP_PROFILE: ${{ steps.asc.outputs.app_profile }}
+          NOTIFICATIONS_PROFILE: ${{ steps.asc.outputs.notifications_profile }}
+        run: bun store-tools/scripts/ios-manual-signing.ts "$MOBILE_ROOT/ios/App/App.xcodeproj/project.pbxproj" "$RUNNER_TEMP/ExportOptions.plist"
       - name: Archive iOS app and verify archived shell
         id: archive
         env:
@@ -602,15 +594,13 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
           SHELL_SHA256: ${{ needs.verify.outputs.shell_sha256 }}
           EXPECTED_SHA: ${{ needs.verify.outputs.sha }}
-          APP_VERSION: ${{ needs.prepare.outputs.version }}
-          APP_BUILD: ${{ needs.prepare.outputs.build_number }}
-          TEAM_ID: ${{ steps.asc.outputs.team_id }}
-          KEY_PATH: ${{ steps.asc.outputs.key_path }}
-          KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
-          ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
+          APP_VERSION: ${{ steps.asc.outputs.version }}
+          APP_BUILD: ${{ steps.asc.outputs.build_number }}
+          KEYCHAIN: ${{ steps.asc.outputs.keychain }}
         run: |
           set -euo pipefail
           archive_path="$RUNNER_TEMP/Ovis.xcarchive"
+          # manual signing from the patched Release configurations: no development profile, so no registered device
           args=(
             archive
             -project "$MOBILE_ROOT/ios/App/App.xcodeproj"
@@ -621,11 +611,7 @@ jobs:
             -onlyUsePackageVersionsFromResolvedFile
             "MARKETING_VERSION=$APP_VERSION"
             "CURRENT_PROJECT_VERSION=$APP_BUILD"
-            "DEVELOPMENT_TEAM=$TEAM_ID"
-            -allowProvisioningUpdates
-            -authenticationKeyPath "$KEY_PATH"
-            -authenticationKeyID "$KEY_ID"
-            -authenticationKeyIssuerID "$ISSUER_ID"
+            "OTHER_CODE_SIGN_FLAGS=--keychain $KEYCHAIN"
           )
           xcodebuild "${args[@]}"
           app_dir="$archive_path/Products/Applications/App.app"
@@ -675,44 +661,24 @@ jobs:
       - name: Upload to TestFlight
         env:
           ARCHIVE_PATH: ${{ steps.archive.outputs.path }}
-          TEAM_ID: ${{ steps.asc.outputs.team_id }}
           KEY_PATH: ${{ steps.asc.outputs.key_path }}
           KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
           ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
         run: |
           set -euo pipefail
-          export_plist="$RUNNER_TEMP/ExportOptions.plist"
-          cat > "$export_plist" <<EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>destination</key>
-            <string>upload</string>
-            <key>manageAppVersionAndBuildNumber</key>
-            <false/>
-            <key>method</key>
-            <string>app-store-connect</string>
-            <key>signingStyle</key>
-            <string>automatic</string>
-            <key>teamID</key>
-            <string>${TEAM_ID}</string>
-          </dict>
-          </plist>
-          EOF
+          # ExportOptions.plist (scripts/ios-manual-signing.ts): upload, app-store-connect, the same profiles by hand
           xcodebuild -exportArchive \
             -archivePath "$ARCHIVE_PATH" \
             -exportPath "$RUNNER_TEMP/export" \
-            -exportOptionsPlist "$export_plist" \
-            -allowProvisioningUpdates \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
             -authenticationKeyPath "$KEY_PATH" \
             -authenticationKeyID "$KEY_ID" \
             -authenticationKeyIssuerID "$ISSUER_ID"
       - name: Write build summary
         env:
           RELEASE_TAG: ${{ inputs.tag }}
-          APP_VERSION: ${{ needs.prepare.outputs.version }}
-          APP_BUILD: ${{ needs.prepare.outputs.build_number }}
+          APP_VERSION: ${{ steps.asc.outputs.version }}
+          APP_BUILD: ${{ steps.asc.outputs.build_number }}
           SHELL_SHA256: ${{ needs.verify.outputs.shell_sha256 }}
         run: |
           {
@@ -724,6 +690,12 @@ jobs:
       - name: Clean up signing credentials
         if: always()
         run: |
+          for profile in "$RUNNER_TEMP"/asc/profiles/*.mobileprovision; do
+            [ -e "$profile" ] || continue
+            name=$(basename "$profile")
+            rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/$name" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$name"
+          done
           rm -rf "$RUNNER_TEMP/asc"
           security delete-keychain "$RUNNER_TEMP/ovis-ios-build.keychain-db" 2>/dev/null || true
           rm -f "$RUNNER_TEMP/ovis-ios-build.keychain-db"
+
