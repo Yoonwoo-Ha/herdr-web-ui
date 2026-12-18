@@ -1055,18 +1055,47 @@ describe("a commit waiting for its echo", () => {
     commit("\uc548");
     compose("\u3134");
     expect(e.sent).toEqual(["\uc548"]);
-    expect(held()).toBe("\uc548");
+    // the jamo being composed is drawn in the rows after it
+    expect(held()).toBe("\uc548\u3134");
     expect([column(), [...patch().rows.keys()]]).toEqual([4, [2]]);
     expect(e.view.style.left).toBe("60px");
     // parsed but not drawn yet: nothing moves
     parsed(6);
-    expect([held(), e.view.style.left]).toEqual(["\uc548", "60px"]);
+    expect([held(), e.view.style.left]).toEqual(["\uc548\u3134", "60px"]);
     at(300);
     frame();
     at(699);
-    expect(held()).toBe("\uc548");
+    expect(held()).toBe("\uc548\u3134");
     at(701);
-    expect(held()).toBe("");
+    expect([held(), column()]).toEqual(["\u3134", 6]);
+  });
+
+  it("draws the preedit in the rows, where its commit will be drawn, and leaves it to the view where the rows cannot", () => {
+    const { e, compose, parsed, scrollBack, patch, held, column } = korean();
+    const drawn = () => e.view.hasAttribute("data-drawn");
+    // whether the view was transparent each time a frame was asked for: it shows a new preedit until that frame draws it
+    const asked: boolean[] = [];
+    e.host.requestFrame = () => { asked.push(drawn()); };
+    compose("\ud55c");
+    expect([asked.length > 0, asked.some(Boolean)]).toEqual([true, false]);
+    expect([held(), column(), patch().cursor, drawn()]).toEqual(["\ud55c", 4, { x: 6, y: 2 }, true]);
+    // rows folded to the view's width, a masked prompt, no room left in the row, a view scrolled back
+    e.host.rowsShown = () => false;
+    expect([held(), drawn()]).toEqual(["", false]);
+    e.host.rowsShown = () => true;
+    e.host.secretUp = () => true;
+    expect([held(), drawn()]).toEqual(["", false]);
+    e.host.secretUp = () => false;
+    parsed(79);
+    expect([held(), drawn()]).toEqual(["", false]);
+    parsed(78);
+    expect([held(), column(), drawn()]).toEqual(["\ud55c", 78, true]);
+    scrollBack();
+    expect([patch().rows.size, drawn()]).toEqual([0, false]);
+    // committed, the syllable stays in the same cells until its echo, and the view is gone
+    parsed(4);
+    dispatch(e.term.textarea, "compositionend", { data: "\ud55c" });
+    expect([held(), column(), drawn(), e.view.classList.contains("active")]).toEqual(["\ud55c", 4, false, false]);
   });
 
   it("draws the syllable from compositionend on, and holds what its commit sent from that send, not from compositionend", () => {

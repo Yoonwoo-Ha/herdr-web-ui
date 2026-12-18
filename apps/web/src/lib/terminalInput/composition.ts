@@ -194,6 +194,7 @@ export class CompositionHelper {
     this._compositionView.textContent = '';
     this._compositionView.classList.remove('active');
     this._compositionView.style.display = 'none';
+    this._preeditChanged();
     this._dropEcho();
   }
 
@@ -343,6 +344,7 @@ export class CompositionHelper {
     const before = this._compositionView.textContent;
     this._compositionPosition.end = Math.max(start, this._textarea.selectionEnd ?? this._textarea.value.length);
     this._compositionView.textContent = this._textarea.value.substring(start, this._compositionPosition.end);
+    this._preeditChanged();
     // An unchanged replacement is the input method committing the preedit, not an applied key:
     // Safari 27 then passes Backspace on (keyCode 8) to delete the last jamo, which must happen.
     // Dictation has no key of its own to wait for: a Backspace after it is the user's.
@@ -355,6 +357,7 @@ export class CompositionHelper {
       this._isComposing = false;
       this._compositionView.classList.remove('active');
       this._compositionView.style.display = 'none';
+      this._preeditChanged();
     }
     return true;
   }
@@ -501,6 +504,7 @@ export class CompositionHelper {
     this._dataAlreadySent = '';
     this._compositionView.classList.add('active');
     this._compositionView.style.display = 'flex';
+    this._preeditChanged();
   }
 
   /**
@@ -563,6 +567,7 @@ export class CompositionHelper {
   private _drawPreedit(): void {
     const taken = this._placed ? this._recomposed : this._takenText(false);
     this._compositionView.textContent = this._preedit.startsWith(taken) ? this._preedit.slice(taken.length) : '';
+    this._preeditChanged();
   }
 
   /**
@@ -657,6 +662,7 @@ export class CompositionHelper {
     const shown = this._compositionView.textContent ?? '';
     // what was composed is sent: the hidden view keeps none of it (a password typed at a prompt included)
     this._compositionView.textContent = '';
+    this._preeditChanged();
     this._isComposing = false;
     const recomposed = this._recomposed;
     this._recomposed = '';
@@ -962,15 +968,24 @@ export class CompositionHelper {
   }
 
   /**
-   * What waits for its echo, as the cells the frame being drawn paints over the screen from where it was typed (the
-   * renderer's own glyphs, so nothing changes on the screen when the echo takes its place), and the cursor after it.
+   * What waits for its echo, then the preedit being composed, as the cells the frame being drawn paints over the screen
+   * from where it was typed, and the cursor after them. They are the renderer's own glyphs and colours, so a syllable
+   * looks the same while it is composed, once it is committed and once its echo takes its place. The composition view
+   * drawn over the cursor was DOM text, the GPU renderer's glyphs never match it, and each syllable changed look as it
+   * committed. The view now only places the input method's window (`data-drawn`, PaneTerminal.css), and shows the
+   * preedit itself where the rows cannot (_drawnPreedit). `live`: the frame shows the cursor's row; on no other is
+   * anything drawn.
    */
-  public heldCells(): { readonly y: number; readonly cells: readonly PredictedCell[]; readonly cursor: { readonly x: number; readonly y: number } } | undefined {
+  public heldCells(live = true): { readonly y: number; readonly cells: readonly PredictedCell[]; readonly cursor: { readonly x: number; readonly y: number } } | undefined {
     const echo = this._echo;
-    if (!echo) return undefined;
+    const held = echo ? textOf(echo.sent) + textOf(echo.provisional) : '';
+    const start = !live ? null : echo ? { x: echo.x, y: echo.y } : this.host.cursor();
+    const preedit = start ? this._drawnPreedit(start.x + displayWidth(held)) : '';
+    this._compositionView.toggleAttribute('data-drawn', preedit !== '');
+    if (!start || (!echo && !preedit)) return undefined;
     const cells: PredictedCell[] = [];
-    let x = echo.x;
-    for (const character of graphemes(textOf(echo.sent) + textOf(echo.provisional))) {
+    let x = start.x;
+    for (const character of graphemes(held + preedit)) {
       const width = displayWidth(character);
       const last = cells[cells.length - 1];
       // a mark that takes no column of its own is drawn with the character before it
@@ -978,7 +993,26 @@ export class CompositionHelper {
       else if (width > 0) cells.push(width === 2 ? { x, text: character, wide: true, held: true } : { x, text: character, held: true });
       x += width;
     }
-    return { y: echo.y, cells, cursor: { x, y: echo.y } };
+    return { y: start.y, cells, cursor: { x, y: start.y } };
+  }
+
+  /**
+   * The preedit the rows draw from column `x`: none where the composition view shows it instead, as it did before: rows
+   * folded to the view's width, a masked prompt, a preedit past the row's end, with a control in it, or with a mark that
+   * stands alone (a cell drawn from it would not be what the input method shows).
+   */
+  private _drawnPreedit(x: number): string {
+    const view = this._compositionView;
+    const text = view.classList.contains('active') ? view.textContent ?? '' : '';
+    if (!text || CONTROL.test(text) || this.host.rowsShown?.() === false || this.host.secretUp?.()) return '';
+    if (graphemes(text).some((character) => displayWidth(character) === 0)) return '';
+    return x + displayWidth(text) <= this.host.cols() ? text : '';
+  }
+
+  /** The preedit changed or closed: its view shows it until the next frame draws it in the rows (heldCells). */
+  private _preeditChanged(): void {
+    this._compositionView.toggleAttribute('data-drawn', false);
+    this.host.requestFrame?.();
   }
 
   /** Where input goes next: after the text still waiting for its echo, where the pty's cursor will be once it is drawn. */

@@ -152,6 +152,12 @@
   justify-content: flex-end;
 }
 
+/* the rows draw the preedit in its cells (CompositionHelper.heldCells): the view only places the input method's window */
+.pane-terminal .xterm .composition-view[data-drawn] {
+  color: transparent;
+  background: transparent;
+}
+
 .pane-terminal .xterm .composition-echo {
   background: var(--term-bg);
   color: var(--term-fg);
