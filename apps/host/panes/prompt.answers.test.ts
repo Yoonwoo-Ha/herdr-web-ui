@@ -593,6 +593,45 @@ ${questions[question]!.options.map((label, index) => `│  ${cursor === index ? 
     });
   });
 
+  test.each(["option", "custom"])("answers a queued Codex question while Codex works on, its clocks redrawn and its rollout written each read: %s", async scenario => {
+    const said = "The training data is split by date, so the evaluation never sees a later example.";
+    let seconds = 40;
+    const working = () => `• Working (${seconds}s • esc to interrupt) · 1 background terminal running\n`;
+    const collapsed = () => `• ${said}\n${working()}• Queued follow-up inputs\n  ? 1 question · ${seconds - 5}s\n    alt+↑ to answer\n› Ask Codex to do anything\n`;
+    const open = (at: number, draft = "Other") => `• ${said}\n${working()}• Queued follow-up inputs\n  Which split?\n  ${at === 0 ? "›" : " "} 1. train\n  ${at === 1 ? "›" : " "} 2. test\n  ${at === 2 ? "›" : " "} 3. ${draft}\n  enter submit   ctrl+] skip   alt+↓ main prompt\n`;
+    await withPane("codex", "working", collapsed(), async pane => {
+      const home = join(pane.root, "codex");
+      pane.cwd = pane.root;
+      mkdirSync(join(home, "sessions"), { recursive: true });
+      const path = join(home, "sessions", "rollout.jsonl");
+      writeFileSync(path, [
+        { type: "session_meta", payload: { id: "original", source: "cli" } },
+        { type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: said }] } },
+        { type: "response_item", payload: { type: "function_call", name: "request_user_input_async", call_id: "first", arguments: JSON.stringify({ questions: [{ title: "Which split?", options: ["train", "test"] }] }) } },
+      ].map(entry => JSON.stringify(entry)).join("\n") + "\n");
+      pane.rollout = path;
+      const queued = (await card(home))!;
+      let at = 0, draft = "Other", shown: "collapsed" | "open" | "answered" = "collapsed";
+      const redraw = () => { pane.screen = shown === "collapsed" ? collapsed() : shown === "open" ? open(at, draft) : `${working()}› Ask Codex to do anything\n`; };
+      // every read sees a second later, and Codex has written more of its own bookkeeping into the rollout
+      pane.onRead = () => {
+        seconds += 1;
+        appendFileSync(path, JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { total_tokens: seconds * 100 } } } }) + "\n");
+        redraw();
+      };
+      pane.onSent = key => {
+        if (key === "alt+up") shown = "open";
+        if (key === "down") at += 1;
+        if (key === "text:private") draft = "private";
+        if (key === "enter") shown = "answered";
+        redraw();
+      };
+      const response = await answer(queued.id, scenario === "custom" ? { custom_text: "private" } : { option_index: 1 }, { codexHome: home });
+      expect(response.status).toBe(200);
+      expect(pane.sent).toEqual(scenario === "custom" ? ["alt+up", "down", "down", "text:private", "enter"] : ["alt+up", "down", "enter"]);
+    });
+  });
+
   test.each(["cursor", "same-label skip", "custom", "edited input", "unpainted arrow key"])(
     "verifies the Codex menu after the final conversation lookup: %s", async scenario => {
       const said = "The training data is split by date, so the evaluation never sees a later example.";
