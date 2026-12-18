@@ -600,6 +600,64 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
       } finally { read.mockRestore(); }
     });
 
+    it("reads it on under a draft of several rows on an idle Codex, where upstream's read refuses it (local patch 29R)", async () => {
+      const typed = (id: string, text: string) => ["• A long answer.", "", `› ${text}`, "", "  " + status(id)].join("\n");
+      const { shown, read, display, id } = await bound();
+      try {
+        for (const text of ["first\n  second", "one\n  two\n  three", "첫 줄\n  둘째 줄"]) {
+          shown.text = typed(main, text);
+          expect((await display())?.history_id, text).toBe(id);
+        }
+        shown.text = typed(other, "first\n  second");
+        expect(await display()).toBeNull();
+        shown.text = typed(main, "first\n  second");
+        expect(await display()).toBeNull();
+      } finally { read.mockRestore(); }
+    });
+
+    for (const [what, status] of [
+      ["another id beside its own", `gpt-5.4 default · ${main} · ${other} · Context 90% left`],
+      ["its own id twice", `gpt-5.4 default · ${main} · ${main} · Context 90% left`],
+      ["another thread's id alone", `gpt-5.4 default · ${other} · Context 90% left · /work`],
+    ] as const) it(`ends under the queue hint where the status line, of another shape now, holds ${what} (local patch 29R)`, async () => {
+      const hinted = (line: string) => ["• A long answer.", "", "› first", "  second", "", "  " + line, "  tab to queue message"].join("\n");
+      const { shown, read, display, id } = await bound();
+      try {
+        shown.text = hinted(`gpt-5.4 default · ${main} · Context 90% left · /work`);
+        expect((await display())?.history_id).toBe(id);
+        shown.text = hinted(status);
+        expect(await display()).toBeNull();
+        shown.text = draftOver(main);
+        expect(await display()).toBeNull();
+      } finally { read.mockRestore(); }
+    });
+
+    it("reads the status line from its own first row under the queue hint: wrapped with a second id it ends, past a draft copying it it keeps (local patch 29R)", async () => {
+      const hinted = (body: string[], status: string[]) => ["• A long answer.", "", "› first", ...body, "", ...status, "  tab to queue message"].join("\n");
+      const { shown, read, display, id } = await bound();
+      try {
+        shown.text = hinted([`  gpt-5.4 default · ${other} · Context 90% left`], [`  gpt-5.4 default · ${main} ·`, "  Context 90% left"]);
+        expect((await display())?.history_id).toBe(id);
+        shown.text = hinted(["  second"], [`  gpt-5.4 default · ${main} · ${other} ·`, "  Context 90% left"]);
+        expect(await display()).toBeNull();
+        shown.text = draftOver(main);
+        expect(await display()).toBeNull();
+      } finally { read.mockRestore(); }
+    });
+
+    for (const [what, beside] of [["another id", other], ["the same id again", main], ["an id cut short", `${other.slice(0, 19)}…`]] as const) it(`ends under a draft of several rows whose status line holds ${what} at its confirmed shape (local patch 29R)`, async () => {
+      const typed = (status: string) => ["• A long answer.", "", "› first", "  second", "", "  " + status].join("\n");
+      const { shown, read, display, id } = await bound();
+      try {
+        shown.text = typed(`gpt-5.4 default · ${main} · Context 90% left`);
+        expect((await display())?.history_id).toBe(id);
+        shown.text = typed(`gpt-5.4 default · ${main} · ${beside}`);
+        expect(await display()).toBeNull();
+        shown.text = typed(`gpt-5.4 default · ${main} · Context 90% left`);
+        expect(await display()).toBeNull();
+      } finally { read.mockRestore(); }
+    });
+
     it("ends at once for another thread under a draft, a slash command or a screen with no passing state, and never comes back from them", async () => {
       for (const screen of [draftOver(other), draftOver(main, "/resume"), ["• Pick a session", "  › 1. One", "    2. Two"].join("\n")]) {
         const { shown, read, display } = await bound();

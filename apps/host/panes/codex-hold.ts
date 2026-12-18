@@ -15,13 +15,14 @@ import { codexColumns } from "../agents/codex/codex-display-screen.ts";
 import { codexStartScreenUnused, codexStartScreenUnusedBelowHeader } from "../agents/common/start-screen.ts";
 import { codexDisplayStatus } from "../agents/codex/codex-display-status.ts";
 import { codexProcessesOf } from "../agents/codex/codex-processes.ts";
+import { MODEL_ROW } from "../agents/codex/codex-steering.ts";
 import { UUID } from "../agents/codex/codex-transcript-parser.ts";
 import { parsePrompt } from "../dialogs/live.ts";
 import { paneRead } from "../herdr/client.ts";
 import { processStartIdentity } from "../platform/process-start.ts";
 
 /** `layout`: where the thread stands among the status line's items, as the confirmed read showed them (statusItems) */
-type Confirmed = { history: string; process: string; thread: string | null; layout: { count: number; index: number } | null };
+type Confirmed = { history: string; process: string; thread: string | null; layout: StatusLayout | null };
 const confirmed = new Map<string, Confirmed>();
 /** the latest note begun for each pane: an older one finishing after it writes nothing */
 const notes = new Map<string, number>();
@@ -59,36 +60,69 @@ const HINT = /^(?:← for agents\b.*|tab to queue message\b.*|.*\? for shortcuts
  * shape a confirmed read saw counts (`layout`), so a draft's last rows or an answer are never taken for it.
  */
 function statusItems(screen: string): string[][] {
+  return statusRows(screen).map((_, at, rows) => split(rows.slice(rows.length - 1 - at)));
+}
+
+/** as codexDisplayStatus reads it: rows joined as they wrap (inside an id, or at a separator whose spaces the wrap ate) */
+const split = (wrapped: string[]): string[] => wrapped.map((row) => row.trim()).join("").split("·").map((item) => item.trim());
+
+/** the indented rows right above the hint row (or the screen's end), below the editor: one to four, top to bottom */
+function statusRows(screen: string): string[] {
   const rows = screen.trimEnd().split("\n").map((row) => row.trimEnd());
   let editor = -1;
   for (let at = rows.length - 1; at >= 0; at -= 1) if (/^[›»]/.test(rows[at]!)) { editor = at; break; }
   if (editor < 0) return [];
   const hint = HINT.test(rows.at(-1)!.trim()) ? rows.length - 1 : rows.length;
-  const indented = (row: string | undefined) => row !== undefined && /^  \S/.test(row);
-  // as codexDisplayStatus reads it: rows joined as they wrap (inside an id, or at a separator whose spaces the wrap ate)
-  const split = (wrapped: string[]) => wrapped.map((row) => row.trim()).join("").split("·").map((item) => item.trim());
-  const readings: string[][] = [];
-  for (let count = 1; count <= 4 && hint - count > editor && indented(rows[hint - count]); count += 1) readings.push(split(rows.slice(hint - count, hint)));
-  return readings;
+  let top = hint;
+  while (hint - top < 4 && top - 1 > editor && /^  \S/.test(rows[top - 1]!)) top -= 1;
+  return rows.slice(top, hint);
 }
 
 /**
- * The thread at the confirmed layout's place in the status line, read past a draft: one row or two Codex wrapped,
- * both naming the same thread being one reading. Undefined where none reads so; null where two readings name two
- * threads (a draft's last row joined to the status line can read so), which no hold rests on.
+ * local patch 29R: the status line itself, as one list of items: from the lowest of those rows that begins as the
+ * confirmed read's did (`head`, its first item: the model, or the id where it comes first) or as Codex's model item does
+ * (MODEL_ROW: the model switched since, or no read was confirmed), down to the hint,
+ * so a draft's rows above it, whatever they show, are no part of it; the last row alone where none begins either way.
+ * Null where there is no such row at all.
  */
-export function threadAt(screen: string, layout: { count: number; index: number }): string | null | undefined {
-  const ids = new Set(statusItems(screen).filter((items) => items.length === layout.count && UUID.test(items[layout.index] ?? ""))
-    .map((items) => items[layout.index]!.toLowerCase()));
-  if (ids.size === 0) return undefined;
-  return ids.size === 1 ? [...ids][0]! : null;
+function statusLine(screen: string, head: string | undefined): string[] | null {
+  const rows = statusRows(screen);
+  if (rows.length === 0) return null;
+  const lowest = (begins: (row: string) => boolean): number => {
+    for (let at = rows.length - 1; at >= 0; at -= 1) if (begins(rows[at]!.trim())) return at;
+    return -1;
+  };
+  // the lower of the two: a draft's row above may begin either way, the status line is always the lowest (a wrapped
+  // one goes on below its first row with the rest of an id or of its items, which begins neither way)
+  const start = Math.max(head === undefined ? -1 : lowest((row) => row.startsWith(head)), lowest((row) => MODEL_ROW.test(row)));
+  return split(rows.slice(start < 0 ? rows.length - 1 : start));
 }
 
+/**
+ * The thread the status line names, read past a draft (statusLine, as the confirmed read's `layout` began it), for the
+ * conversation of `thread` last seen: null where it cannot be told which (two ids, the same one twice, or one cut
+ * short), which no hold rests on; another thread's id wherever it stands; `thread` only at the very place the confirmed
+ * read saw it (an id alone, or at another place, may be anything typed: upstream's rule); undefined otherwise.
+ * local patch 29R: one reading of the status line alone, whatever its shape now.
+ */
+export function threadAt(screen: string, layout: StatusLayout | null, thread: string | null): string | null | undefined {
+  const items = statusLine(screen, layout?.head) ?? [];
+  const ids = items.filter(idLike);
+  if (ids.length === 0) return undefined;
+  if (ids.length > 1 || !UUID.test(ids[0]!)) return null;
+  const id = ids[0]!.toLowerCase();
+  const placed = layout !== null && items.length === layout.count && items[layout.index]!.toLowerCase() === id;
+  return id !== thread || placed ? id : undefined;
+}
+
+/** an item that is an id, or begins as one (a thread id or Codex's MCP marker, whole or cut) */
+const idLike = (item: string): boolean => UUID.test(item) || /^(?:[0-9a-f]{8}-|ov#)/i.test(item);
+
 /** Where `thread` stands among the status line's items on `screen` (statusItems), where one reading of one id shows it. */
-export type StatusLayout = { count: number; index: number };
+export type StatusLayout = { count: number; index: number; head: string };
 export function statusLayout(screen: string, thread: string): StatusLayout | null {
   const items = statusItems(screen).filter((list) => list.filter((item) => UUID.test(item)).length === 1 && list.includes(thread));
-  return items.length === 1 ? { count: items[0]!.length, index: items[0]!.indexOf(thread) } : null;
+  return items.length === 1 ? { count: items[0]!.length, index: items[0]!.indexOf(thread), head: items[0]![0]! } : null;
 }
 
 /**
@@ -99,16 +133,15 @@ export function statusLayout(screen: string, thread: string): StatusLayout | nul
 export function screenKeeps(screen: string, thread: string | null, layout: StatusLayout | null): CodexHold["why"] | null {
   const shown = statusThread(screen);
   if (typeof shown === "string" && shown !== thread) return null;
-  // a draft hides the status line from codexDisplayStatus: read at the place the confirmed read saw the thread
-  const underDraft = layout === null ? undefined : threadAt(screen, layout);
-  if (underDraft === null || (underDraft !== undefined && underDraft !== thread)) return null;
+  // a draft hides the status line from codexDisplayStatus: read it past the draft (threadAt). One it cannot tell ends
+  // the hold; so does another thread than the one a confirmed read named (with none named, there is none to differ)
+  const underDraft = threadAt(screen, layout, thread);
+  if (underDraft === null || (thread !== null && underDraft !== undefined && underDraft !== thread)) return null;
   const why = passingState(screen);
-  // Ordinary drafts go through upstream's status parser. Keep the fallback for the
-  // queue hint and for narrow grids where the confirmed status wraps across rows.
-  if (why === "draft" && !/\n  tab to queue message\s*$/.test(screen)) {
-    const wrapped = underDraft && !screen.includes(underDraft) && screen.trimEnd().split("\n").slice(-2).every(row => /^  \S/.test(row));
-    if (!wrapped) return null;
-  }
+  // local patch 29R: upstream's status parser takes a draft of one row; one of more rows (a line break typed, or a long
+  // line Codex wraps) and a status line wrapped on a narrow grid it leaves unread. Such a draft keeps only the thread
+  // the confirmed read saw, at the very place it saw it; a draft over no readable thread there keeps nothing.
+  if (why === "draft" && !/\n  tab to queue message\s*$/.test(screen) && underDraft !== thread) return null;
   return why;
 }
 

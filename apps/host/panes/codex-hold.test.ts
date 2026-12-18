@@ -203,6 +203,182 @@ describe("codexHold reading a draft of many rows and a status line Codex wrapped
   });
 });
 
+describe("codexHold under a draft of several rows on an idle Codex (local patch 29R)", () => {
+  // Codex at rest with a draft: no hint row, a blank row between the editor's last row and the status line (Codex 0.178)
+  const typed = (id: string, text: string) => `• An answer.\n\n› ${text}\n\n  GPT-6.3-Astra medium · ${id} · Context 96% left\n`;
+  const kept = async (p: ReturnType<typeof pane>, screen: string) => { p.state.screen = screen; return (await p.hold())?.why ?? null; };
+  const ROWS = [
+    ["one row", "first line"],
+    ["two rows", "first line\n  second line"],
+    ["five rows", "one\n  two\n  three\n  four\n  five"],
+    ["a long line Codex wrapped", `${"a long sentence that goes on ".repeat(3)}\n  ${"and on past the edge ".repeat(3)}`],
+    ["Korean", "첫 줄 한글 입력\n  둘째 줄도 한글"],
+    ["a paste Codex folded", "[Pasted Content 1834 chars]\n  and a line after it"],
+  ] as const;
+
+  for (const [name, text] of ROWS) it(`keeps the conversation under ${name} over its own thread, and ends it over another`, async () => {
+    const p = pane(`r29-${name}`);
+    p.state.screen = idle(A);
+    await p.note();
+    expect(await kept(p, typed(A, text))).toBe("draft");
+    expect(await kept(p, typed(B, text))).toBeNull();
+    expect(await kept(p, typed(A, text))).toBeNull();
+  });
+
+  it("reads it under rows of a draft on a narrow screen whose status line Codex wrapped", async () => {
+    const narrow = (id: string, editor: string) => `• OK\n\n› ${editor}\n\n  GPT-6.3-Astra medium · ${id.slice(0, 19)}\n  ${id.slice(19)} · Context 100% left · /\n  home/rise/work\n`;
+    const p = pane("r29-narrow");
+    p.state.screen = narrow(A, "Ask Codex to do anything") + "  ← for agents · ? for shortcuts\n";
+    await p.note();
+    expect(await kept(p, narrow(A, "one\n  two\n  three"))).toBe("draft");
+    expect(await kept(p, narrow(B, "one\n  two\n  three"))).toBeNull();
+  });
+
+  it("connects nothing typed: ids typed over its status line keep only its own thread, and another id typed where the status line was read ends it", async () => {
+    const p = pane("r29-mimic");
+    p.state.screen = idle(A);
+    await p.note();
+    // a draft that copies a status line naming another thread: the real one, below it, still names this one
+    expect(await kept(p, typed(A, `look\n\n  GPT-6.3-Astra medium · ${B} · Context 96% left`))).toBe("draft");
+    expect(await kept(p, typed(A, `${B}\n  ${B}`))).toBe("draft");
+    // no status line drawn under the draft: what is typed in its place may at most keep the thread already shown
+    p.state.screen = `• An answer.\n\n› look\n  GPT-6.3-Astra medium · ${B} · Context 96% left\n`;
+    expect(await p.hold()).toBeNull();
+    expect(await kept(p, typed(A, "first\n  second"))).toBeNull();
+  });
+
+  it("keeps nothing where the place the confirmed read saw names no thread, or two", async () => {
+    const p = pane("r29-none");
+    p.state.screen = idle(A);
+    await p.note();
+    expect(await kept(p, `• An answer.\n\n› one\n  two\n\n  GPT-6.3-Astra medium · Context 96% left\n`)).toBeNull();
+    const q = pane("r29-two");
+    q.state.screen = idle(A);
+    await q.note();
+    expect(await kept(q, `• An answer.\n\n› one\n  two\n\n  GPT-6.3-Astra medium · ${A} · ${B} · Context 96% left\n`)).toBeNull();
+  });
+
+  it("ends where the status line at its confirmed shape holds a second id, the same one again, or one cut short", async () => {
+    const status = (third: string) => `GPT-6.3-Astra medium · ${A} · ${third}`;
+    const under = (third: string, rows: string, tail = "") => `• An answer.\n\n› ${rows}\n\n  ${status(third)}\n${tail}`;
+    for (const third of [B, A, A.toUpperCase(), `${B.slice(0, 19)}…`, `${B.slice(0, 13)}…`, "ov#0123456789abcdef0123"]) {
+      for (const [shape, screen] of [["two rows", under(third, "one\n  two")], ["queue hint", `• An answer.\n\n› hello\n  ${status(third)}\n  tab to queue message\n`]] as const) {
+        const p = pane(`r29-dup-${third.slice(0, 6)}-${shape}`);
+        p.state.screen = idle(A);
+        await p.note();
+        expect(await kept(p, screen), `${shape} ${third}`).toBeNull();
+        expect(await kept(p, typed(A, "one\n  two")), `${shape} ${third} after`).toBeNull();
+      }
+    }
+    // the same shape with no id beside it still keeps, and so do ids in the draft's own rows
+    const q = pane("r29-dup-control");
+    q.state.screen = idle(A);
+    await q.note();
+    expect(await kept(q, under("Context 96% left", "one\n  two"))).toBe("draft");
+    expect(await kept(q, under("Context 96% left", `${B} · ${A}\n  ${A} · ${B}`))).toBe("draft");
+  });
+
+  it("ends under the queue hint where the status line's row, of another shape now, holds two ids, one twice, or another thread's", async () => {
+    const hinted = (status: string, rows = "first\n  second") => `• An answer.\n\n› ${rows}\n\n  ${status}\n  tab to queue message\n`;
+    for (const status of [
+      `gpt-5.4 default · ${A} · ${B} · Context 96% left`, `gpt-5.4 default · ${A} · ${A} · Context 96% left`,
+      `gpt-5.4 default · ${B} · Context 96% left · /work`, `gpt-5.4 default · ${A} · ${B.slice(0, 13)}… · Context 96% left`,
+    ]) {
+      const p = pane(`r29-hint-${status.slice(18, 30)}-${status.length}`);
+      p.state.screen = idle(A);
+      await p.note();
+      expect(await kept(p, hinted(status)), status).toBeNull();
+    }
+    // ids in the draft's own rows, and a status line of another shape naming this thread alone, keep it
+    const q = pane("r29-hint-keep");
+    q.state.screen = idle(A);
+    await q.note();
+    expect(await kept(q, hinted(`gpt-5.4 default · ${A} · Context 96% left · /work`, `see ${B}\n  and ${A} · ${B}`))).toBe("draft");
+    // a pane whose status line names no thread keeps its queue-hint draft, as before
+    const r = pane("r29-hint-noid");
+    r.state.screen = idle(null);
+    await r.note();
+    expect(await kept(r, hinted("gpt-5.4 default · Context 96% left"))).toBe("draft");
+  });
+
+  it("reads the status line from the row it begins on, as the confirmed read began it: wrapped under the queue hint, of another shape, past a draft that copies it", async () => {
+    const confirmedAt = `• An answer.\n\n› Ask Codex to do anything\n\n  gpt-5.4 default · ${A} · Context 96% left\n  ← for agents · ? for shortcuts\n`;
+    const hinted = (body: string, status: string) => `• An answer.\n\n› ${body}\n${status}\n  tab to queue message\n`;
+    for (const status of [
+      `\n  gpt-5.4 default · ${A} · ${B} ·\n  Context 96% left`, `\n  gpt-5.4 default · ${B} · /work ·\n  Context 96% left`,
+      `\n  gpt-5.4 default · ${A} ·\n  ${A} · Context 96% left`, `  gpt-5.4 default · ${A.slice(0, 19)}\n  ${A.slice(19)} · ${B.slice(0, 13)}…`,
+    ]) {
+      const p = pane(`r29-line-${status.length}-${status.slice(20, 26)}`);
+      p.state.screen = confirmedAt;
+      await p.note();
+      expect(await kept(p, hinted("first\n  second", status)), status).toBeNull();
+    }
+    for (const [body, status] of [
+      ["first\n  second", `\n  gpt-5.4 default · ${A} ·\n  Context 96% left · /work`],
+      [`first\n  gpt-5.4 default · ${B} · Context 96% left`, `  gpt-5.4 default · ${A} · Context 96% left`],
+      [`first\n  see ${B} · ${A}`, `  gpt-5.4 default · ${A} ·\n  Context 96% left`],
+    ] as const) {
+      const p = pane(`r29-line-keep-${body.length}-${status.length}`);
+      p.state.screen = confirmedAt;
+      await p.note();
+      expect(await kept(p, hinted(body, status)), `${body} / ${status}`).toBe("draft");
+    }
+  });
+
+  it("reads it from the lowest row that begins with a model item once the model switched, past a draft that copies one", async () => {
+    const confirmedAt = `• An answer.\n\n› Ask Codex to do anything\n\n  gpt-5.4 default · ${A} · Context 96% left\n  ← for agents · ? for shortcuts\n`;
+    const hinted = (body: string, status: string) => `• An answer.\n\n› ${body}\n${status}\n  tab to queue message\n`;
+    for (const status of [`\n  gpt-5.4 high · ${B} · /work ·\n  Context 96% left`, `\n  gpt-5.4 high · ${A} · ${B} ·\n  Context 96% left`, `\n  gpt-5.4 high · ${A} ·\n  ${A} · Context 96% left`]) {
+      const p = pane(`r29-model-${status.length}-${status.slice(18, 24)}`);
+      p.state.screen = confirmedAt;
+      await p.note();
+      expect(await kept(p, hinted("first\n  second", status)), status).toBeNull();
+    }
+    for (const [body, status] of [
+      ["first\n  second", `\n  gpt-5.4 high · ${A} ·\n  Context 96% left`],
+      [`first\n  gpt-5.4 high · ${B} · Context 96% left`, `  gpt-5.4 high · ${A} · Context 96% left`],
+      // a draft's row that begins as the confirmed read did, above the real one of the switched model: the lower is it
+      [`first\n  gpt-5.4 default · ${B} · Context 96% left`, `  gpt-5.4 high · ${A} · Context 96% left`],
+      [`first\n  gpt-5.4 default · ${B} · Context 96% left`, `  gpt-5.4 high · ${A.slice(0, 19)}\n  ${A.slice(19)} · Context 96% left`],
+    ] as const) {
+      const p = pane(`r29-model-keep-${body.length}-${status.length}`);
+      p.state.screen = confirmedAt;
+      await p.note();
+      expect(await kept(p, hinted(body, status)), `${body} / ${status}`).toBe("draft");
+    }
+  });
+
+  it("ends where a status line Codex wrapped on a narrow screen holds a second id", async () => {
+    const narrow = (third: string) => `• OK\n\n› one\n  two\n\n  GPT-6.3-Astra medium · ${A.slice(0, 19)}\n  ${A.slice(19)} · ${third}\n`;
+    const p = pane("r29-dup-narrow");
+    p.state.screen = `• OK\n\n› Ask Codex to do anything\n\n  GPT-6.3-Astra medium · ${A.slice(0, 19)}\n  ${A.slice(19)} · Context 100% left\n  ← for agents · ? for shortcuts\n`;
+    await p.note();
+    expect(await kept(p, narrow("Context 100% left"))).toBe("draft");
+    expect(await kept(p, narrow(B))).toBeNull();
+  });
+
+  for (const editor of ["/new", "/resume", "/fork"]) it(`ends for ${editor} typed with more rows, and no draft over the old thread brings it back`, async () => {
+    const p = pane(`r29-${editor}`);
+    p.state.screen = idle(A);
+    await p.note();
+    expect(await kept(p, typed(A, `${editor}\n  more`))).toBeNull();
+    expect(await kept(p, typed(A, "first\n  second"))).toBeNull();
+  });
+
+  it("ends for another process, and once another thread was seen no draft over the old one brings it back", async () => {
+    const p = pane("r29-process");
+    p.state.screen = idle(A);
+    await p.note();
+    p.state.process = "200:9";
+    expect(await kept(p, typed(A, "first\n  second"))).toBeNull();
+    const q = pane("r29-switch");
+    q.state.screen = idle(A);
+    await q.note();
+    expect(await kept(q, idle(B))).toBeNull();
+    expect(await kept(q, typed(A, "first\n  second"))).toBeNull();
+  });
+});
+
 describe("a note begun before the record was ended (local patch 29)", () => {
   function slowProcess(paneId: string) {
     const state = { process: "100:7", screen: idle() };

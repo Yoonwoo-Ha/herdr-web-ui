@@ -126,7 +126,7 @@ function observeScreen(paneId: string, screen: string): boolean {
   if (last?.thread != null && switchedFrom(screen, last.thread)) { observe(paneId, typeof shown === "string" && shown !== last.thread ? shown : null); return true; }
   if (typeof shown === "string") { observe(paneId, shown, statusLayout(screen, shown)); return true; }
   if (last?.thread == null) return false;
-  const under = last.layout === null ? undefined : threadAt(screen, last.layout);
+  const under = last.layout === null ? undefined : threadAt(screen, last.layout, last.thread);
   if (typeof under === "string") { observe(paneId, under); return true; }
   if (under === null) { observe(paneId, null); return true; }
   return false;
