@@ -331,4 +331,6 @@ export const CHAT_JA: Record<string, string> = {
   "This agent is unavailable on the current host.": "このホストではこのエージェントを開けません。",
   "Delegated tasks": "依頼したタスク",
   "Opens the other pane": "相手のペインを開きます",
+  // local patch 29: a Codex conversation kept on screen while its screen passes through a draft, a question or work
+  "Checking the conversation — Codex's screen is changing": "会話を確認中 — Codex の画面が変化しています",
 };

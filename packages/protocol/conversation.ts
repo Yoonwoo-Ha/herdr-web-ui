@@ -191,6 +191,9 @@ export interface SideQuestionAnswer {
  * GET /api/pane/conversation: native conversation with settings, or scrollback fallback.
  * A refresh may echo history_id as a query parameter to identify the view it would retain on failure.
  */
+/** local patch 29: see ConversationResponse.codex_hold */
+export interface CodexHold { history_id: string; why: "draft" | "question" | "working" }
+
 export interface ConversationResponse {
   /** Grok/Agy latest native turn; display feedback only, never input-delivery authority. */
   activity?: "thinking" | "working" | "idle";
@@ -234,6 +237,13 @@ export interface ConversationResponse {
    * and that integration is not installed on this PC. Absent for any other reason, and from older bridges.
    */
   unavailable?: "not_found" | "no_reader" | "unreadable" | "no_folder" | "no_integration";
+  /**
+   * local patch 29: on a scrollback answer for a Codex pane, that the conversation last read for it (`history_id`) may
+   * still be the one in front: the same Codex process is, no other thread shows in its status line, and its screen
+   * differs from the rollout for a passing reason (`why`). The chat may keep that conversation shown, marked as being
+   * checked, and only while each answer says so again; nothing else (an action, a send) rests on it.
+   */
+  codex_hold?: CodexHold;
   /**
    * Where the first turn sits in the transcript: pass it as `before` for the page
    * of turns before these (with `since`, never reaching back past that cursor), or

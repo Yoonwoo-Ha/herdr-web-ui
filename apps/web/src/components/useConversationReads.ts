@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
+import { codexHeld } from "../lib/codexHold.ts";
 import { loadChatTimeline, loadedChatTimeline } from "./chatTimelineLoader.ts";
 import { continuesHistory } from "../lib/chatRows.ts";
 import { applyConversationDelta, needsLiveStreamSync, reconcileLiveStreamOverlay } from "../lib/conversationStream.ts";
@@ -31,7 +32,10 @@ export function useConversationReads({
   setNewMessages, setOlder, setOlderState, setPollKey, setPrompt, setPromptPollKey, setReadPendingWaits, setReadPresentation, setReplyRead,
   setStale, setState, showAnswer, showAnswerDetails, slotsHistory, stale, state, stickToBottom, validatedPresentation,
   visible, wasConnected, workStatus, workStatusRef
-}: Pick<ChatViewScope, "activity" | "agent" | "agentSession" | "agentStatus" | "autoTabNames" | "burnUnclaimedSyntheticSlot" | "canAnnounce" | "canAnnounceRef" | "connected" | "conversationPushes" | "conversationRefresh" | "covered" | "dropOlder" | "ended" | "enteredMoves" | "fetchPaneConversation" | "fetchPaneTranscript" | "finishRef" | "firstReplyKey" | "heldFrom" | "history" | "invalidationKey" | "lastAnswer" | "liveStreamRef" | "loadingOlder" | "machineId" | "moveMade" | "navigated" | "newestFailed" | "olderCount" | "olderGeneration" | "onConversationDelta" | "onConversationWatch" | "onTerminalOutput" | "outcomesNow" | "pagePrompts" | "pagingAway" | "paneId" | "pollKey" | "presentationKey" | "presentationRef" | "refreshKey" | "renderedState" | "restoring" | "screenRead" | "seenConnected" | "seenInvalidation" | "seenSession" | "seenStatus" | "setAway" | "setError" | "setErrorStatus" | "setFailures" | "setReadPendingWaits" | "readPending" | "setHistoryId" | "setHistoryMove" | "setLiveStream" | "setLoaded" | "setNewMessages" | "setOlder" | "setOlderState" | "setPollKey" | "setPrompt" | "setPromptPollKey" | "setReadPresentation" | "setReplyRead" | "setStale" | "setState" | "showAnswer" | "showAnswerDetails" | "slotsHistory" | "stale" | "state" | "stickToBottom" | "validatedPresentation" | "visible" | "wasConnected" | "workStatus" | "workStatusRef">): void {
+}: Pick<ChatViewScope, "activity" | "agent" | "agentSession" | "agentStatus" | "autoTabNames" | "burnUnclaimedSyntheticSlot" | "canAnnounce" | "canAnnounceRef" | "connected" | "conversationPushes" | "conversationRefresh" | "covered" | "dropOlder" | "ended" | "enteredMoves" | "fetchPaneConversation" | "fetchPaneTranscript" | "finishRef" | "firstReplyKey" | "heldFrom" | "history" | "invalidationKey" | "lastAnswer" | "liveStreamRef" | "loadingOlder" | "machineId" | "moveMade" | "navigated" | "newestFailed" | "olderCount" | "olderGeneration" | "onConversationDelta" | "onConversationWatch" | "onTerminalOutput" | "outcomesNow" | "pagePrompts" | "pagingAway" | "paneId" | "pollKey" | "presentationKey" | "presentationRef" | "refreshKey" | "renderedState" | "restoring" | "screenRead" | "seenConnected" | "seenInvalidation" | "seenSession" | "seenStatus" | "setAway" | "setError" | "setErrorStatus" | "setFailures" | "setReadPendingWaits" | "readPending" | "setHistoryId" | "setHistoryMove" | "setLiveStream" | "setLoaded" | "setNewMessages" | "setOlder" | "setOlderState" | "setPollKey" | "setPrompt" | "setPromptPollKey" | "setReadPresentation" | "setReplyRead" | "setStale" | "setState" | "showAnswer" | "showAnswerDetails" | "slotsHistory" | "stale" | "state" | "stickToBottom" | "validatedPresentation" | "visible" | "wasConnected" | "workStatus" | "workStatusRef">): ReturnType<typeof codexHeld> {
+  // local patch 29: why the conversation shown is being checked (codexHold.ts), and since when; null while it is not
+  const [codexHold, setCodexHold] = useState<ReturnType<typeof codexHeld>>(null);
+  const holdSince = useRef<number | null>(null);
   useEffect(() => {
     const seen = seenStatus.current;
     seenStatus.current = { pane: paneId, status: agentStatus };
@@ -110,6 +114,16 @@ export function useConversationReads({
           }
         }
         if (cancelled || generation !== olderGeneration.current) return;
+        // local patch 29: a Codex conversation the server says may still be in front, for a passing reason (codexHold.ts):
+        // kept as shown, nothing of it replaced, read again on the usual schedule; any other answer ends the run
+        const holding = codexHeld(lastAnswer.current, conversation, holdSince.current, performance.now());
+        if (holding !== null) {
+          readPending.end();
+          holdSince.current ??= performance.now();
+          setCodexHold(holding); setLoaded(true); setError(null); setErrorStatus(null); setFailures(0); setReadPresentation(undefined);
+          return;
+        }
+        holdSince.current = null; setCodexHold(null);
         // a pending run ends only with a read that is whole: a newest page whose gap read is pending is still pending
         if (conversation.recovery === "waiting" && lastAnswer.current?.source === "copilot-transcript") {
           readPending.end();
@@ -372,4 +386,5 @@ export function useConversationReads({
     if (!reconnect && conversationRefresh.reading) return;
     conversationRefresh.restart();
   }, [connected, visible, conversationRefresh]);
+  return codexHold;
 }

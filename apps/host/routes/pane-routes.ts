@@ -21,6 +21,7 @@ import { PasteImageError, readImageBody, savePaneImage } from "../services/files
 import { CLAUDE_REWIND_OPEN_MESSAGE } from "../dialogs/claude.ts";
 import { expandedDirectory } from "../services/files/directories.ts";
 import { ConversationDiagnostics } from "../panes/conversation-diagnostics.ts";
+import { codexHold, noteCodexConversation } from "../panes/codex-hold.ts";
 import type { ApprovalHub } from "../approvals/hub.ts";
 
 const conversationDiagnostics = new ConversationDiagnostics();
@@ -433,6 +434,8 @@ export async function handlePaneRequest(request: Request, url: URL, pathname: st
     try {
       const { version, ...conversation } = await agents.conversation(paneId, page);
       conversationDiagnostics.recovered(paneId, requestIdContext.getStore()?.id);
+      // local patch 29: the conversation and the Codex process it was read with, for a passing failure to come (codex-hold.ts)
+      if (conversation.source === "codex-transcript") await noteCodexConversation(paneId, conversation.history_id).catch(() => undefined);
       // The live extension knows the current window and fill, which the session file does not record together.
       // Only read omp's status bar if its extension has never reported. An unknown sample leaves the file as-is.
       const kind = conversation.source === "omp-transcript" ? "omp" : conversation.source === "omo-transcript" ? "omo"
@@ -463,7 +466,8 @@ export async function handlePaneRequest(request: Request, url: URL, pathname: st
         conversationDiagnostics.unavailable(paneId, error, requestIdContext.getStore()?.id);
         const recovery = page.history_id !== undefined && copilotRecoverable(error.diagnostic) ? { recovery: "waiting" } : {};
         const unavailable = await paneReason(paneId, unavailableReason(error));
-        return jsonResponse({ source: "scrollback", turns: [], ...recovery, ...(error.hint ? { hint: error.hint } : {}), ...(unavailable ? { unavailable } : {}), ...(error.screen ? { metadata: error.screen, screen: true } : {}) });
+        const hold = unavailable === "not_found" ? await codexHold(paneId).catch(() => null) : null;
+        return jsonResponse({ source: "scrollback", turns: [], ...recovery, ...(error.hint ? { hint: error.hint } : {}), ...(unavailable ? { unavailable } : {}), ...(error.screen ? { metadata: error.screen, screen: true } : {}), ...(hold ? { codex_hold: hold } : {}) });
       }
       return errorResponse(error);
     }

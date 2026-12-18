@@ -331,4 +331,6 @@ export const CHAT_KO: Record<string, string> = {
   "This agent is unavailable on the current host.": "현재 호스트에서 이 에이전트를 열 수 없습니다.",
   "Delegated tasks": "맡긴 작업",
   "Opens the other pane": "상대 패널을 엽니다",
+  // local patch 29: a Codex conversation kept on screen while its screen passes through a draft, a question or work
+  "Checking the conversation — Codex's screen is changing": "대화 확인 중 — Codex 화면이 바뀌는 중이에요",
 };

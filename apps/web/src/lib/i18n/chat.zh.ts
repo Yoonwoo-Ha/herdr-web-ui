@@ -331,4 +331,6 @@ export const CHAT_ZH: Record<string, string> = {
   "This agent is unavailable on the current host.": "当前主机无法打开此智能体。",
   "Delegated tasks": "委托的任务",
   "Opens the other pane": "打开另一个窗格",
+  // local patch 29: a Codex conversation kept on screen while its screen passes through a draft, a question or work
+  "Checking the conversation — Codex's screen is changing": "正在确认对话 — Codex 的屏幕正在变化",
 };

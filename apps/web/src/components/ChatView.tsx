@@ -439,7 +439,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
     if (goingCancel !== null && pendingRows.some((row) => row.id === goingCancel.id && row.state !== "sending")) setGoingCancel(null);
   }, [goingCancel, pendingRows]);
 
-  useConversationReads({
+  const codexHold = useConversationReads({
     activity, agent, agentSession, agentStatus, autoTabNames, burnUnclaimedSyntheticSlot, canAnnounce, canAnnounceRef,
     connected, conversationPushes, conversationRefresh, covered, dropOlder, ended, enteredMoves, fetchPaneConversation,
     fetchPaneTranscript, finishRef, firstReplyKey, heldFrom, history, invalidationKey, lastAnswer, liveStreamRef,
@@ -891,7 +891,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
     if (sentWaiting.length < lastWaitingCount.current) pendingBubbleRemovedAt.current = performance.now();
     lastWaitingCount.current = sentWaiting.length;
   }, [sentWaiting.length]);
-  const turnsRead = loaded && error === null && !stale && state.source === "conversation";
+  const turnsRead = loaded && error === null && !stale && codexHold === null && state.source === "conversation";
   const lastAnnounced = useRef<{ scope: string; key: string | null } | null>(null);
   const [replyAnnouncement, setReplyAnnouncement] = useState<{ scope: string; key: string; text: string } | null>(null);
   const replyWords = useReplyAnnouncement({
@@ -922,6 +922,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
         ? <p className="chat-inline-state chat-inline-error" role="alert">{t("locked — the token gate is asking again")}</p>
         : <FailureLine action={t("Couldn't load the conversation")} failure={error} onRetry={retryRead} />)}
       {stale && error === null && <p className="chat-inline-state" role="status">{t("Updates paused — waiting for the agent's next activity")}</p>}
+      {codexHold !== null && error === null && <p className="chat-inline-state" role="status">{t("Checking the conversation — Codex's screen is changing")}</p>}
       {loaded && error === null && agent === "grok" && state.source !== "conversation" && state.unavailable === undefined && <p className="chat-inline-state" role="status">{t("Grok chat is unavailable. Open Terminal to see activity and tool calls.")}</p>}
       {loaded && error === null && agent === "agy" && state.source !== "conversation" && state.unavailable === undefined && <p className="chat-inline-state" role="status">{t("Antigravity chat is unavailable. Open Terminal to see activity and tool calls.")}</p>}
       {loaded && error === null && agent === "copilot" && state.source === "scrollback" && state.hint === "copilot_ui_server" && <p className="chat-inline-state" role="status">{t("Copilot chat is unavailable. On Linux, starting Copilot with copilot --ui-server --port=0 may help. Its local API has no authentication: any program on this PC can control that session.")}</p>}
@@ -954,8 +955,8 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
       </dl>}
       {ended && <p className="chat-endcap self-center m-0 text-text-dim text-xs w-full flex items-center gap-[var(--space-2)] before:content-[''] before:flex-1 before:border-t-[length:var(--hairline)] before:border-t-border after:content-[''] after:flex-1 after:border-t-[length:var(--hairline)] after:border-t-border">{t("terminal ended")}</p>}
   </>, [paneId, waitWords, sentWaiting, state.source, state.unavailable, waitKey, agent, workStatus, openTerminal, error,
-    waiting, errorStatus, retryRead, loaded, stale, showActivity, activity, workBlockLive, activityClass,
-    activityReserved, answerOnlyLive, showBackgroundWait, showHermesWait, empty, prompt, greeted, blank,
+    waiting, errorStatus, retryRead, loaded, stale, codexHold, showActivity, activity, workBlockLive, activityClass,
+    activityReserved, answerOnlyLive, showBackgroundWait, empty, prompt, greeted, blank,
     ended, agentSessionLastSeen, agentSession, state.openCodeSession, interactive, watching, visible, recap, t]);
   const transcript = useMemo(() => ChatTimeline === null ? null : <ChatTimeline
     rows={listRows}
