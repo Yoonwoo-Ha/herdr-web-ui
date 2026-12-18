@@ -247,6 +247,10 @@ async function startBrowser(profile: string): Promise<Running> {
     // every agent's page stays a page in front, whatever windows it opens: none of its input or drawing is held back
     "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "--disable-background-timer-throttling",
     `--window-size=${CONTROL_VIEWPORT.width},${CONTROL_VIEWPORT.height}`,
+    // On Linux Chrome asks the desktop keyring for the key it locks cookies with, and starts no request until it has an
+    // answer: a keyring that is locked, or that no one can unlock on a PC with no screen, held every page at about:blank
+    // with each read and load timing out. The key is then Chrome's own, and the profile folder (0700) is what guards it.
+    ...(process.platform === "linux" ? ["--password-store=basic"] : []),
     ...(process.env["OVIS_BROWSER_NO_SANDBOX"] === "1" ? ["--no-sandbox"] : []),
     "about:blank",
   ];

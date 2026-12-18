@@ -33,10 +33,10 @@ it("refuses at once a browser that cannot be started, rather than waiting on it,
  * socket in a folder of the temp folder while it runs, takes both away when it is asked to close or its pipe ends, and
  * leaves both behind when a signal ends it. A lock an earlier one left gives way to its own, unless it names another
  * PC or a process that runs on this one: the browser then ends as it starts, with Chrome's code for a profile that
- * another browser has (21). It writes what it found of an earlier browser as it started, each call it heard and a
- * SIGTERM to `heard.log` beside the profile. OVIS_FAKE_BROWSER: `no-sandbox` and `leaves` end it as it starts, whatever
- * lock is there; `hangs` keeps it running when it is asked to close or sent a SIGTERM; a call's name ends it at that
- * call, as a crash would.
+ * another browser has (21). It writes the arguments it was started with, what it found of an earlier browser as it
+ * started, each call it heard and a SIGTERM to `heard.log` beside the profile. OVIS_FAKE_BROWSER: `no-sandbox` and
+ * `leaves` end it as it starts, whatever lock is there; `hangs` keeps it running when it is asked to close or sent a
+ * SIGTERM; a call's name ends it at that call, as a crash would.
  */
 const FAKE_BROWSER = String.raw`
 const { appendFileSync, createReadStream, mkdtempSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync, writeSync } = require("node:fs");
@@ -46,6 +46,7 @@ const profile = process.argv.find((arg) => arg.startsWith("--user-data-dir=")).s
 const how = process.env.OVIS_FAKE_BROWSER;
 const note = (line) => appendFileSync(join(dirname(profile), "heard.log"), line + "\n");
 const links = ["SingletonLock", "SingletonSocket", "SingletonCookie"];
+note("args " + JSON.stringify(process.argv.slice(2)));
 note("found " + JSON.stringify({ profile: readdirSync(profile).filter((name) => links.includes(name)), temp: readdirSync(process.env.TMPDIR) }));
 if (how === "no-sandbox") { process.stderr.write("[1:1:FATAL:zygote_host_impl_linux.cc(128)] No usable sandbox!\n"); process.exit(1); }
 if (how === "leaves") process.exit(0);
@@ -178,6 +179,14 @@ it.skipIf(process.platform === "win32")("kills a browser that does not close whe
   expect(performance.now() - asked).toBeGreaterThanOrEqual(4_000);
   expect(found()[1]).toEqual({ profile: [], temp: [] });
 }), 30_000);
+
+it.skipIf(process.platform !== "linux")("starts Chrome on Linux with a key of its own for the profile's cookies, never waiting on the desktop keyring", () => withFakeBrowser("", async ({ browser, heard, gone }) => {
+  (await browser.openPage(EVENTS)).close();
+  await gone();
+  const started = heard().filter((line) => line.startsWith("args ")).map((line) => JSON.parse(line.slice("args ".length)) as string[]);
+  expect(started.length).toBeGreaterThan(0);
+  for (const args of started) expect(args).toContain("--password-store=basic");
+}));
 
 it.skipIf(process.platform === "win32")("names the setting that runs the browser without a sandbox where Chrome said it has none", () => withFakeBrowser("no-sandbox", async ({ browser }) => {
   const failure = await browser.openPage(EVENTS).then(() => null, (error: unknown) => error as Error);

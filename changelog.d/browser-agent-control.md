@@ -6,7 +6,9 @@
   installed on this PC that Ovis runs with a profile of its own, never your browser's cookies or
   sign-ins. That profile is kept in Ovis's state folder, so what an agent signs in to stays
   signed in for its next control; an agent can ask for an empty profile instead, gone when its
-  control ends. The browser runs only while an agent drives a page in it. The agent drives that
+  control ends. On Linux that profile's cookies are locked with Chrome's own key, not your
+  desktop keyring, so a locked keyring cannot hold the agent's pages; the folder is readable by
+  your user alone. The browser runs only while an agent drives a page in it. The agent drives that
   one page only. While the agent drives it, the panel shows its page and what it last did.
   Clicking, scrolling or typing in the panel takes the page over at once: the agent's actions stop
   until you press **Let the agent continue** or leave the page alone for 10 seconds. The control
