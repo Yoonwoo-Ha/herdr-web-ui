@@ -452,6 +452,22 @@ it("Send it sends the named draft over itself, only at once and never as an answ
   expect(calls).toEqual([["fix the tests", "immediate", "fix the tests"], ["my new message", "hold", undefined]]);
 });
 
+it("Send it and Take it back on a withheld paste are never an answer to an open menu, and keep their way out after a refusal", async () => {
+  const calls: unknown[][] = [], answers: unknown[] = [];
+  const prompt: InteractivePrompt = {
+    id: "menu", agent: "claude", kind: "question", title: "Question", question: "?", body: null,
+    options: [{ label: "Yes", description: null }], multi_select: false, custom_option_index: null,
+  };
+  const submitComposerMessage = ((...args: unknown[]) => { calls.push(args); return Promise.resolve({ ok: false, code: "agent_blocked", message: "Claude is waiting for an answer in the terminal." } as const); }) as ComposerSendsDeps["submitComposerMessage"];
+  for (const action of ["send", "take_back"] as const) {
+    const result = await sends("withheld-open", { ok: true }, [], { answering: prompt, answerPanePrompt: async (answer) => { answers.push(answer); }, submitComposerMessage, t: (text) => text })
+      .composerSend("1", undefined, false, false, false, false, action);
+    expect(result).toMatchObject({ withheld: "1" });
+  }
+  expect(answers).toEqual([]);
+  expect(calls.map((call) => [call[0], call[1], call[10]])).toEqual([["1", "immediate", "send"], ["1", "immediate", "take_back"]]);
+});
+
 // Alt+Enter: held in the queued list for its row's Send now, whatever automatic sending says and also at rest;
 // the socket refuses it on a PC that cannot hold one, never queuing it to go on its own
 it.each([

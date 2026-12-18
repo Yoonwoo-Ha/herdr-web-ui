@@ -2,6 +2,7 @@ import { basename } from "node:path";
 import { matchesCodexStatusMarker } from "../../../../packages/protocol/codex-statusline.ts";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { codexHistorySegments, rolloutThread } from "./codex.ts";
+import { daemonListener, type SharedDisplayWriters } from "./codex-display-locks.ts";
 import type { CodexStatus } from "./codex-display-status.ts";
 import { heldThreadIds, windowsThreadHolder } from "./codex-held-threads.ts";
 import { openCodexStore } from "./codex-home.ts";
@@ -11,7 +12,7 @@ import { record, string, UUID } from "./codex-transcript-parser.ts";
 
 export interface LoadedView { path: string; parent: string | null; writer: number; loadedAt: number; statusKey?: string }
 interface ThreadRow { rollout_path: string; thread_source: string | null }
-interface StatusRead { status: CodexStatus; pane: HerdrPane; hint: string | undefined; requireName: boolean }
+interface StatusRead { status: CodexStatus; pane: HerdrPane; hint: string | undefined; writers: SharedDisplayWriters | null }
 
 const LABEL_BATCH_SIZE = 32;
 
@@ -27,8 +28,8 @@ function statusId(item: string, ids: string[], now: number): string | null {
 }
 
 /** A status item can be an ordinary folder or title even if it looks exactly like an ID. */
-function labelsMatch(db: ReturnType<typeof openCodexStore>["db"], columns: Set<string>, ids: string[], request: StatusRead) {
-  const { pane, status, requireName } = request;
+function labelsMatch(db: ReturnType<typeof openCodexStore>["db"], columns: Set<string>, ids: string[], request: StatusRead, requireName: boolean) {
+  const { pane, status } = request;
   const title = pane.terminal_title?.trimEnd();
   if (requireName) {
     if (status.focus !== "single" || !UUID.test(status.main) || !pane.foreground_cwd
@@ -38,7 +39,9 @@ function labelsMatch(db: ReturnType<typeof openCodexStore>["db"], columns: Set<s
       if (id && !status.main.startsWith(id)) return false;
     }
   }
-  const inTitle = (value: unknown) => typeof value === "string" && value.trim() !== "" && title?.startsWith(value + " | ");
+  const workingTitle = pane.agent_status === "working" ? title?.replace(/^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] /, "") : undefined;
+  const inTitle = (value: unknown) => typeof value === "string" && value.trim() !== ""
+    && (title?.startsWith(value + " | ") || workingTitle?.startsWith(value + " | "));
   const conflicts = (value: unknown) => typeof value === "string"
     && (inTitle(value) || inTitle(asCodexTitle(value)) || inTitle(asCodexTitle(value, true)));
   let matched = false;
@@ -86,11 +89,18 @@ export async function loadedCodexView(home: string, request: string | StatusRead
     const threadId = side ?? main;
     const lock = held.get(threadId);
     if (!lock || lock.exec || lock.unverified) return null;
+    const writers = typeof request === "string" ? null : request.writers;
+    const writer = status?.focus === "side" ? lock : root;
+    if (writers && writer.pid === displayPid) return null;
+    const listener = writers && !writers.births.has(writer.pid) ? await daemonListener(home, writer.pid) : undefined;
+    if (listener === null) return null;
+    const requireName = writers?.requireName || listener !== undefined;
+    let view: LoadedView;
     const { db, settled } = openCodexStore(home);
     try {
-      if (typeof request !== "string" && request.requireName) db.exec("BEGIN");
+      if (requireName) db.exec("BEGIN");
       const columns = new Set(db.query<{ name: string }, []>("SELECT name FROM pragma_table_info('threads')").all().map(row => row.name));
-      if (typeof request !== "string" && (request.hint && request.hint !== main || !labelsMatch(db, columns, ids, request))) return null;
+      if (typeof request !== "string" && (request.hint && request.hint !== main || !labelsMatch(db, columns, ids, request, requireName))) return null;
       const lookup = db.query<ThreadRow, [string]>(
         `SELECT rollout_path, ${columns.has("thread_source") ? "thread_source" : "NULL AS thread_source"} FROM threads
          WHERE id = ? AND archived = 0 AND agent_role IS NULL AND source IN ('cli','vscode') LIMIT 2`,
@@ -128,9 +138,10 @@ export async function loadedCodexView(home: string, request: string | StatusRead
       const session = request.pane.agent_session;
       if (session && (session.agent !== "codex" || session.selection !== undefined ||
         (session.kind === "id" ? session.value !== main : session.kind !== "path" || storeRolloutPath(session.value, home) !== mainPath))) return null;
-      const writer = parent === null ? root : lock;
-      const statusKey = [request.status.focus, main, root.pid, root.windowsStart, root.loadedAt, side, lock.pid, lock.windowsStart, lock.loadedAt].join(":");
-      return { path, parent, writer: writer.pid, loadedAt: writer.loadedAt, statusKey };
+      const statusKey = [request.status.focus, main, root.pid, root.windowsStart, root.loadedAt, side, lock.pid, lock.windowsStart, lock.loadedAt, listener].join(":");
+      view = { path, parent, writer: writer.pid, loadedAt: writer.loadedAt, statusKey };
     } finally { db.close(); }
+    if (listener && await daemonListener(home, writer.pid) !== listener) return null;
+    return view;
   } catch { return null; }
 }

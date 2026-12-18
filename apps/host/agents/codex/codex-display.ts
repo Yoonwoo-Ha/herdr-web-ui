@@ -99,13 +99,12 @@ async function displayRollout(pane: HerdrPane, hint: CodexResumeHint | null, lau
     const status = codexDisplayStatus(live, columns, pane.grid?.cols);
     if (status !== undefined) {
       if (!status || !statusConfigured(home, args, status)) return null;
-      const view = await loadedCodexView(home, { status, pane, hint: hint?.threadId, requireName: writers?.requireName ?? false }, pid);
+      const view = await loadedCodexView(home, { status, pane, hint: hint?.threadId, writers }, pid);
       if (!view || processStartIdentity(pid) !== birth) return null;
       if (writers) {
         const current = sharedDisplayWriters(home, pid);
         if (!current || current.requireName && !writers.requireName) return null;
-        const writerBirth = writers.births.get(view.writer);
-        if (writerBirth === undefined || current.births.get(view.writer) !== writerBirth) return null;
+        if (current.births.get(view.writer) !== writers.births.get(view.writer)) return null;
       }
       return { ...owner, path: view.path, view, editor: columns ? columns[columns.focus] : live };
     }

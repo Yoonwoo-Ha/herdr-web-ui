@@ -1,5 +1,5 @@
-import { describe, expect, it } from "bun:test";
-import { ConnectionDiagnostics, transportFailureCode } from "./connection-diagnostics.ts";
+import { describe, expect, it, spyOn } from "bun:test";
+import { ConnectionDiagnostics, logSubmitRefused, transportFailureCode } from "./connection-diagnostics.ts";
 
 function fixture() {
   let now = Date.parse("2026-10-19T00:00:00Z");
@@ -132,5 +132,28 @@ describe("connection diagnostics", () => {
     expect(transportFailureCode("server_unavailable")).toBe("server_unavailable");
     expect(transportFailureCode("pane_not_found")).toBeNull();
     expect(transportFailureCode("private-secret")).toBeNull();
+  });
+});
+
+describe("submit refusal log", () => {
+  it("logs the code, the check, the agent and the delivery, and nothing else", () => {
+    const info = spyOn(console, "info").mockImplementation(() => {});
+    try {
+      logSubmitRefused("pending_target_changed", "claude-selection-changed", "claude", "queue");
+      logSubmitRefused("submit_failed", undefined, undefined, "now");
+      logSubmitRefused("Not sent: /home/me/secret", "has spaces and text", undefined, "now");
+      const lines = info.mock.calls.map((call) => JSON.parse(String(call[0])));
+      expect(lines).toEqual([
+        { time: expect.any(String), event: "submit.refused", code: "pending_target_changed", check: "claude-selection-changed", agent: "claude", delivery: "queue" },
+        { time: expect.any(String), event: "submit.refused", code: "submit_failed", check: "untagged", delivery: "now" },
+        { time: expect.any(String), event: "submit.refused", code: "other", check: "untagged", delivery: "now" },
+      ]);
+    } finally { info.mockRestore(); }
+  });
+
+  it("never throws into delivery", () => {
+    const info = spyOn(console, "info").mockImplementation(() => { throw new Error("sink closed"); });
+    try { expect(() => logSubmitRefused("pending_target_changed", "x", undefined, "now")).not.toThrow(); }
+    finally { info.mockRestore(); }
   });
 });

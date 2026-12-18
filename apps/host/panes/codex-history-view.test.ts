@@ -48,7 +48,7 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
   let restore: () => void;
   let changed: boolean;
   let foreground: number;
-  let lockState: () => Promise<void>;
+  let daemon: (command: "state" | "listen" | "close") => Promise<void>;
   const agents = () => new AgentController({ codexHome: home } as never, { captureLifetime: () => () => true } as never);
   const file = (id: string) => join(home, "sessions", "2026", "12", "15", `rollout-2026-12-15T01-00-00-${id}.jsonl`);
   const turn = (message: string) => [
@@ -82,15 +82,24 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
         "python3",
         "-c",
         [
-          "import sys,fcntl,os",
+          "import sys,fcntl,os,socket",
           "locks=[open(f,'a') for f in sys.argv[1:]]",
           "for f in locks: fcntl.flock(f,fcntl.LOCK_EX)",
           "print('ready',flush=True)",
-          "input()",
-          "db = open(os.path.join(os.environ['CODEX_HOME'], 'state_5.sqlite'))",
-          "fcntl.lockf(db, fcntl.LOCK_SH, 510, 1073741826)",
-          "print('ready',flush=True)",
-          "sys.stdin.read()",
+          "home = os.environ['CODEX_HOME']",
+          "db = open(os.path.join(home, 'state_5.sqlite'))",
+          "path = os.path.join(home, 'app-server-control', 'app-server-control.sock')",
+          "for command in sys.stdin:",
+          "  if command.strip() == 'state':",
+          "    fcntl.lockf(db, fcntl.LOCK_SH, 510, 1073741826)",
+          "  elif command.strip() == 'listen':",
+          "    fcntl.lockf(db, fcntl.LOCK_UN, 510, 1073741826)",
+          "    if os.path.exists(path): os.unlink(path)",
+          "    listener = socket.socket(socket.AF_UNIX)",
+          "    listener.bind(path)",
+          "    listener.listen()",
+          "  else: listener.close()",
+          "  print('ready',flush=True)",
         ].join("\n"),
         ...[main, side].map(id => join(home, "thread-writer-locks", id + ".lock")),
       ],
@@ -99,8 +108,8 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
     child = running;
     const reader = running.stdout.getReader();
     expect((await reader.read()).done).toBe(false);
-    lockState = async () => {
-      await running.stdin.write("state\n");
+    daemon = async command => {
+      await running.stdin.write(command + "\n");
       await running.stdin.flush();
       expect((await reader.read()).done).toBe(false);
     };
@@ -233,7 +242,7 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
       expect(await display()).toBeNull();
       writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
       expect(await display()).toBeNull();
-      await lockState();
+      await daemon("state");
       expect(await display()).toMatchObject({ screen: true, turns: [{ role: "user" }, { role: "assistant" }] });
       expect(await codexDisplayProcess(pane, home)).toBeNull();
       expect(await codexDisplayProcess(pane, home, { threadId: side, hint: null })).toBeNull();
@@ -314,7 +323,7 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
     };
     try {
       expect((await reader.read()).done).toBe(false);
-      await lockState();
+      await daemon("state");
       const before = await display();
       expect(before?.turns).toHaveLength(2);
       read.mockResolvedValueOnce(screen).mockImplementationOnce(async () => {
@@ -357,6 +366,78 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
       expect((await display())?.history_id).toBe(before!.history_id);
       await advance();
       expect(await display()).toBeNull();
+    } finally {
+      snapshot.mockRestore();
+      read.mockRestore();
+      tui.kill();
+      await tui.exited;
+    }
+  });
+
+  it.skipIf(process.platform !== "linux" || process.getuid?.() === 0)("keeps the named thread when its daemon drops the state lock but still owns the control listener", async () => {
+    mkdirSync(join(home, "app-server-control"));
+    const socket = join(home, "app-server-control", "app-server-control.sock");
+    writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
+    db.exec("ALTER TABLE threads ADD COLUMN cwd TEXT; ALTER TABLE threads ADD COLUMN name TEXT");
+    db.query("UPDATE threads SET cwd = ?, name = 'Fix bug' WHERE id = ?").run(home, main);
+    const base = await herdr.sessionSnapshot();
+    const pane = { ...base.panes[0]!, foreground_cwd: home, terminal_title: "Fix bug | Codex" };
+    const snapshot = spyOn(herdr, "sessionSnapshot").mockResolvedValue({ ...base, panes: [pane] });
+    const screen = { text: footer(main), truncated: false } as never;
+    const read = spyOn(herdr, "paneRead").mockResolvedValue(screen);
+    const display = (current = pane) => codexDisplayPage(current, {}, home, herdr.herdrSocketPath());
+    const { tui } = hiddenTui();
+    try {
+      expect((await tui.stdout.getReader().read()).done).toBe(false);
+      await daemon("state");
+      const before = await display();
+      expect(before?.turns).toHaveLength(2);
+      await daemon("listen");
+      const listFiles = fs.readdirSync;
+      const withClosedFd = spyOn(fs, "readdirSync").mockImplementation(new Proxy(listFiles, {
+        apply(target, receiver, args) {
+          const names = Reflect.apply(target, receiver, args);
+          return args[0] === `/proc/${child.pid}/fd` ? ["9999", ...names] : names;
+        },
+      }));
+      try {
+        expect((await display())?.history_id).toBe(before!.history_id);
+      } finally { withClosedFd.mockRestore(); }
+      db.exec("BEGIN; SELECT * FROM threads");
+      expect((await display())?.history_id).toBe(before!.history_id);
+      expect((await readCodexHistoryView("t1", main, {}, home))?.turns).toHaveLength(2);
+      expect(await readCodexHistoryView("t1", side, {}, home)).toBeNull();
+      expect(await codexDisplayProcess(pane, home)).toBeNull();
+      expect(await display({ ...pane, terminal_title: "Someone else | Codex" })).toBeNull();
+      expect(await display({ ...pane, foreground_cwd: "/other" })).toBeNull();
+      db.exec("ROLLBACK");
+      const working = { ...pane, terminal_title: "⠧ Fix bug | Codex" };
+      expect((await display(working))?.history_id).toBe(before!.history_id);
+      expect(await display({ ...working, agent_status: "idle" })).toBeNull();
+      for (const prefix of ["⠧  ", "⠧", "⣿ ", "⠧ Other "]) {
+        expect(await display({ ...pane, terminal_title: prefix + pane.terminal_title })).toBeNull();
+      }
+      db.query("UPDATE threads SET cwd = ?, name = 'Fix bug' WHERE id = ?").run(home, side);
+      expect(await display(working)).toBeNull();
+      expect(await display()).toBeNull();
+      db.query("UPDATE threads SET name = '⠧ Fix bug' WHERE id = ?").run(side);
+      expect(await display(working)).toBeNull();
+      db.query("UPDATE threads SET name = 'Other' WHERE id = ?").run(side);
+      read.mockResolvedValueOnce(screen).mockImplementationOnce(async () => {
+        await daemon("listen");
+        return screen;
+      });
+      expect(await display()).toBeNull();
+      expect((await display())?.history_id).toBe(before!.history_id);
+      await daemon("close");
+      expect(await display()).toBeNull();
+      fs.unlinkSync(socket);
+      const peer = Bun.listen({ unix: socket, socket: { data() {} } });
+      try {
+        expect(await display()).toBeNull();
+        await daemon("listen");
+        expect(await display()).toBeNull();
+      } finally { peer.stop(true); }
     } finally {
       snapshot.mockRestore();
       read.mockRestore();

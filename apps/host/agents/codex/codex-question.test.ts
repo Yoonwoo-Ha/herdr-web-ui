@@ -8,6 +8,7 @@ import type { InteractivePrompt } from "../../../../packages/protocol/protocol.t
 import { onServedStatus } from "../../approvals/codex.ts";
 import { CodexServers } from "../../approvals/codex-servers.ts";
 import { ApprovalHub } from "../../approvals/hub.ts";
+import { codexOwnScreenOpen } from "../../dialogs/codex.ts";
 import { servedAnswers } from "./codex-question.ts";
 import { handlePromptRequest } from "../../panes/prompt.ts";
 
@@ -15,7 +16,7 @@ import { handlePromptRequest } from "../../panes/prompt.ts";
  * Codex 0.171.0 asking one question with request_user_input, recorded in an isolated CODEX_HOME and herdr-core: the
  * request its server sent Ovis, and the TUI's screen for it (`hc read`).
  */
-const REQUEST = JSON.parse(readFileSync(join(import.meta.dir, "../../fixtures/codex-question-0.171.0.json"), "utf8")) as { id: number; method: string; params: { threadId: string } };
+const REQUEST = JSON.parse(readFileSync(join(import.meta.dir, "../../fixtures/codex-question-0.171.0.json"), "utf8")) as { id: number; method: string; params: { threadId: string; questions: [Message] } };
 const SCREEN = readFileSync(join(import.meta.dir, "../../fixtures/codex-question-0.171.0.txt"), "utf8");
 
 type Message = Record<string, unknown>;
@@ -73,7 +74,7 @@ async function herdr(onInput: (input: string, screen: string) => string = (_, sc
 }
 
 /** The Codex server Ovis started in the pane, waiting on the recorded question: what Ovis sends it is kept. */
-async function codex() {
+async function codex(request: Message = REQUEST) {
   const hub = new ApprovalHub(join(root(), "h"), [], {});
   const servers = new CodexServers(hub, { tmp: root() });
   cleanups.push(() => { servers.stop(); hub.stop(); });
@@ -115,7 +116,7 @@ async function codex() {
   await connected.promise;
   await next((message) => message["method"] === "thread/loaded/list");
   send({ method: "thread/started", params: { thread: { id: REQUEST.params.threadId, parentThreadId: null, ephemeral: false } } });
-  send(REQUEST);
+  send(request);
   await read();
   const answers = () => received.filter((message) => message["id"] === REQUEST.id && "result" in message);
   return { send, read, answers, drop: () => client!.close() };
@@ -130,6 +131,91 @@ async function answer(promptId: string, choice: Record<string, unknown>): Promis
   const url = new URL("http://127.0.0.1/api/pane/prompt/answer");
   return (await handlePromptRequest(new Request(url, { method: "POST", body: JSON.stringify({ pane_id: "p_1", prompt_id: promptId, ...choice }) }), url, {}))!.status;
 }
+
+// Codex 0.179's progress lines (openai/codex#67985) with the recorded question and choices.
+const wide = "Question 1/1 (1 unanswered) · page 1/2 (⌥pgup/⌥pgdn)";
+const narrow = "page 2/2 · Q1/1";
+const first = "Please pick the color we should use";
+const last = "for all future runs. Which color do you choose?";
+const choice = (header: string, visible: string) => SCREEN.slice(SCREEN.lastIndexOf("  Question "))
+  .replace("Question 1/1 (1 unanswered)", header).replace("Which color do you choose?", visible);
+const fullQuestion = first + " " + last;
+const pagedRequest = { ...REQUEST, params: { ...REQUEST.params, questions: [{ ...REQUEST.params.questions[0], question: fullQuestion }] } };
+
+test("keeps all wrapped lines of an unpaged Codex question", async () => {
+  await herdr(undefined, choice("Question 1/1 (1 unanswered)", first + "\n  " + last));
+  expect((await card()).question).toBe(fullQuestion);
+});
+
+test.each([
+  choice(wide, first),
+  choice(wide, "Question 1/2: Which environment?\n  Should we deploy?"),
+  choice(narrow, "Question 1/1 (1 unanswered)\n  Should we deploy?"),
+  choice(wide, first).replace("esc to interrupt", "f12 to interrupt"),
+  choice(narrow, last).replace("tab to add notes", "⌥pgup/⌥pgdn to page\n  tab to add notes"),
+  "page 2/10 · Q1/1\n+ proposed line 09\n› Type your answer (optional)\n⌥pgup/⌥pgdn to page\nenter to submit answer\nesc to interrupt",
+  wide + "\n+ proposed line 01\n› 1. Option 1\n  2. Option 2\n› Add notes\ntab or esc to clear notes | enter to submit answer",
+])("leaves a paged question without a verified request to Terminal (%#)", async screen => {
+  const pane = await herdr(undefined, screen);
+  expect(await card()).toBeNull();
+  expect(codexOwnScreenOpen(screen)).toBe(true);
+  expect(codexOwnScreenOpen(screen + "\n› Ask Codex to do anything\n  gpt-5 default · ~")).toBe(false);
+  expect(pane.sent).toEqual([]);
+});
+
+test.each([[wide, first], [narrow, last]] as const)("shows all of a paged choice on the selected server and answers only its request (%s)", async (header, visible) => {
+  const pane = await herdr(undefined, choice(header, visible));
+  const server = await codex(pagedRequest);
+  const prompt = await card();
+  expect(prompt.question).toBe(fullQuestion);
+  expect(prompt.custom_option_index).toBeNull();
+  expect(await answer(prompt.id, { option_index: 1 })).toBe(200);
+  await server.read();
+  expect(server.answers()).toEqual([{ id: REQUEST.id, result: { answers: { color: { answers: ["Blue"] } } } }]);
+  expect(pane.sent).toEqual([]);
+});
+
+test("a paged pick can omit the extra notes choice only when the server omits it", async () => {
+  const pane = await herdr(undefined, choice(wide, first).replace(/ +3\. None of the above.*/, ""));
+  const server = await codex({ ...pagedRequest, params: { ...pagedRequest.params, questions: [{ ...pagedRequest.params.questions[0], isOther: false }] } });
+  const prompt = await card();
+  expect(prompt?.question).toBe(fullQuestion);
+  expect(await answer(prompt.id, { option_index: 0 })).toBe(200);
+  await server.read();
+  expect(server.answers()).toEqual([{ id: REQUEST.id, result: { answers: { color: { answers: ["Red (Recommended)"] } } } }]);
+  expect(pane.sent).toEqual([]);
+});
+
+test("never falls back to keys for a paged choice if the answer is not a direct pick", async () => {
+  const pane = await herdr(undefined, choice(wide, first));
+  const server = await codex(pagedRequest);
+  const prompt = await card();
+  expect(await answer(prompt.id, { option_index: 0, draft: {} })).toBe(409);
+  await server.read();
+  expect([server.answers(), pane.sent]).toEqual([[], []]);
+});
+
+test("a resolved page never answers a replacement request with identical text", async () => {
+  const pane = await herdr(undefined, choice(wide, first));
+  const server = await codex(pagedRequest);
+  const prompt = await card();
+  server.send({ method: "serverRequest/resolved", params: { threadId: REQUEST.params.threadId, requestId: REQUEST.id } });
+  server.send({ ...pagedRequest, id: 73 });
+  await server.read();
+  expect(await answer(prompt.id, { option_index: 1 })).toBe(409);
+  expect(pane.sent).toEqual([]);
+});
+
+test("a different visible page or two pending requests cannot authorize an answer", async () => {
+  const pane = await herdr(undefined, choice(wide, first));
+  const server = await codex();
+  expect(await card()).toBeNull();
+  server.send({ ...pagedRequest, id: 72 });
+  server.send({ ...pagedRequest, id: 73 });
+  await server.read();
+  expect(await card()).toBeNull();
+  expect(pane.sent).toEqual([]);
+});
 
 test("answers a question its Codex server waits on as data, with no key, and only once", async () => {
   const pane = await herdr();

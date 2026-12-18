@@ -10,6 +10,9 @@ export const NO_AGENT_MESSAGE = "No agent is in front of this pane now; nothing 
 /** The fallback paste finished, but the bridge deliberately did not send its separate Enter. */
 export const FALLBACK_ENTER_WITHHELD_MESSAGE = "The message was pasted, but the terminal menu could not be ruled out before Enter. Check the terminal before sending again.";
 
+export const WITHHELD_WORKING_MESSAGE = "Claude is working, and Esc would stop its turn, so nothing was pressed. Take it back once Claude is done.";
+export const WITHHELD_CHANGED_MESSAGE = "Ovis could not verify the pasted message in Claude Code. Check the terminal.";
+
 /**
  * The bridge's `submit_changed` message when Send now queued its message in a working Grok and pressed nothing more
  * (apps/host/core/grok-queue.ts): Grok's screen showed the message queued, but not as the one row of a queue empty before
@@ -55,6 +58,10 @@ export function submitNotTyped(code: string): boolean {
     "capabilities_unknown",
     // a message for an agent alone was not sent to a bridge that cannot keep that rule (HerdrSocket)
     "agent_only_unsupported", "session_target_unsupported",
+    // Send it or Take it back was not sent to a PC that would paste the message again (wsSubmit)
+    "withheld_unsupported",
     // a hold that must never go on its own was not sent to a bridge that cannot hold one (HerdrSocket)
-    "pending_hold_unsupported"].includes(code);
+    "pending_hold_unsupported",
+    // Send it or Take it back on a withheld message found Claude Code's box changed, and pressed nothing
+    "input_changed"].includes(code);
 }

@@ -223,8 +223,8 @@ export type ParsedPrompt = InteractivePrompt & {
   /** the pending request in the agent's own record whose command the card shows (dialogs/record.ts), checked again before each key */
   record?: RecordRequest;
   copilotAsk?: RecordRequest;
-  /** the JSON-RPC id of the question the pane's own Codex server waits on that the card shows (codex-question.ts) */
-  servedAsk?: string;
+  /** A Codex request bound to this card. A paged question can only be answered on the same live selection, never by keys. */
+  servedAsk?: { key: string; pageSelection?: string | undefined };
   lettaSearch?: string;
   lettaTab?: string;
   lettaTabs?: string[];

@@ -1,0 +1,56 @@
+{
+  "recorded": "Codex 0.179.0 on Linux, 2026-12-18. Same TUI and second client as the turn/start recording. A read-only sandbox with granular approvals and a prompt rule for touch. The first accept ran inside the sandbox. Cancelling the retry interrupted the turn. Only the working directory was replaced. The dialogs are the final rows of the TUI at 134 columns, with trailing whitespace removed.",
+  "first": {
+    "method": "item/commandExecution/requestApproval",
+    "id": 0,
+    "params": {
+      "kind": "command",
+      "threadId": "01a28866-516a-7133-895b-fa78eea33d9c",
+      "turnId": "01a28866-5619-7170-bf01-f2062749643b",
+      "itemId": "call_probe_4",
+      "startedAtMs": 1797584737867,
+      "environmentId": "local",
+      "reason": "`/bin/bash -c 'touch ovis-probe.txt'` requires approval by policy",
+      "command": "/bin/bash -c 'touch ovis-probe.txt'",
+      "cwd": "/home/user/work",
+      "commandActions": [
+        {
+          "type": "unknown",
+          "command": "touch ovis-probe.txt"
+        }
+      ],
+      "availableDecisions": [
+        "accept",
+        "cancel"
+      ]
+    }
+  },
+  "retry": {
+    "method": "item/commandExecution/requestApproval",
+    "id": 1,
+    "params": {
+      "kind": "command",
+      "threadId": "01a28866-516a-7133-895b-fa78eea33d9c",
+      "turnId": "01a28866-5619-7170-bf01-f2062749643b",
+      "itemId": "call_probe_4",
+      "startedAtMs": 1797584738384,
+      "approvalId": "sandbox-retry:a773a02f-a257-4abc-873c-7f7e0d5b7ef4",
+      "environmentId": "local",
+      "reason": "command failed; retry without sandbox?",
+      "command": "/bin/bash -c 'touch ovis-probe.txt'",
+      "cwd": "/home/user/work",
+      "commandActions": [
+        {
+          "type": "unknown",
+          "command": "touch ovis-probe.txt"
+        }
+      ],
+      "availableDecisions": [
+        "accept",
+        "cancel"
+      ]
+    }
+  },
+  "firstScreen": "  Would you like to run the following command?\n\n  Environment: local\n\n  Reason: `/bin/bash -c 'touch ovis-probe.txt'` requires approval by policy\n\n  $ touch ovis-probe.txt\n\n\n› 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel",
+  "retryScreen": "  Would you like to run the following command?\n\n  Environment: local\n\n  Reason: command failed; retry without sandbox?\n\n  $ touch ovis-probe.txt\n\n\n› 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel"
+}

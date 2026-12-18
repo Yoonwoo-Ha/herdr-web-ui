@@ -14,6 +14,7 @@ import { claudeInputReady, ClaudeDialogRefusal, closeBackslash, freeAgentInput, 
 import { grokEcho, grokQueue, sendGrokQueuedNow } from "./grok-queue.ts";
 import type { Client } from "./connections.ts";
 import type { AgentStatus, HerdrPane } from "../../../packages/protocol/protocol.ts";
+import { withCheck } from "../herdr/channel.ts";
 import { HerdrError, paneRead, type ProcessInfo } from "../herdr/client.ts";
 import { admitted, inputController } from "../terminal/input-ledger.ts";
 import { bindCommandProcess, noteSubmitted, piRunsCommand, piListsTemplate, prepareCommandSend } from "../panes/command-sends.ts";
@@ -48,6 +49,8 @@ export class CodexOwnScreenRefusal extends HerdrError {
 }
 export const AGENT_NOT_READY = { code: "agent_not_ready", message: NO_AGENT_MESSAGE };
 export const TARGET_CHANGED = { code: "pending_target_changed", message: "The pane's terminal or agent session changed; review the message before sending it again" };
+/** The refusal for a changed target, naming the check that made it (see HerdrError.check). */
+export const targetChanged = (check: string): HerdrError => withCheck(new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message), check);
 /** What pendingContext reads of a pane before a write: its pane, the agent in front, and whether that agent may take input. */
 export type PendingContextRead = { pane: HerdrPane; identity: PendingIdentity; working: boolean; screen: string; processes: ProcessInfo | undefined; held: { pid: number; started: number | null } | null; collapsed: boolean; agentInFront: boolean; cardBlocked: boolean };
 /** What dispatchPendingText reads of the delivery that made it: the same values and functions, handed over once. */
@@ -134,7 +137,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
       };
       const requireSelection = () => {
         if (changed || !currentCodex() || claude?.current() === false || identity.piConflict) {
-          throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+          throw targetChanged("send-selection-changed");
         }
       };
       requireSelection();
@@ -275,7 +278,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
             steerMark = pending.mark(paneId);
             const current = await pendingContext(owner, paneId, lease, identity, false, true);
             if (!current.working || current.collapsed || codexDisagrees(current.pane, target.threadId))
-              throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+              throw targetChanged("codex-steer-target-changed");
             await noMaskedPrompt(paneId, lease.cols(), identity);
           }, () => {
             authorizePending(owner, paneId, lease);
@@ -334,7 +337,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
       const notTyped = (): void => {
         authorizePending(owner, paneId, lease);
         requireSelection();
-        if (omoChanged) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+        if (omoChanged) throw targetChanged("omo-session-changed");
         if (!inTime()) throw new HerdrError("submit_timeout", "The pending message waited too long; nothing was typed");
       };
       // Keep the final key here so a disconnect, pane switch or new menu can cancel it.
@@ -461,7 +464,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
         .catch((error: unknown) => {
           if (refused) refuseResumed();
           if (refusedPi) enterRefused(refusedPi);
-          if (omoChanged || identity.piConflict) enterRefused(new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message));
+          if (omoChanged || identity.piConflict) enterRefused(targetChanged("omo-or-pi-conflict"));
           const targetRefusal = writerRefusal();
           if (targetRefusal) enterRefused(targetRefusal);
           throw error;
@@ -534,7 +537,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
           const sampled = agyAnchor.observedSize > agyAnchor.size;
           const accepted = await agyDeliveryAccepted(steeringContext.pane, agyAnchor, closeMention(sent));
           authorizePending(owner, paneId, lease);
-          if (agyVisit(paneId) !== agyAnchor.visit) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+          if (agyVisit(paneId) !== agyAnchor.visit) throw targetChanged("agy-visit-lost");
           if (sampled && agyAnchor.rejected) throw new Error("Agy receipt could not be verified");
           return accepted;
         } : undefined,

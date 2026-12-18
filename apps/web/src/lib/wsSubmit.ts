@@ -16,7 +16,7 @@ export const DISCONNECTED: SubmitResult = { ok: false, code: "disconnected", mes
 const NOT_TRANSMITTED: SubmitResult = { ok: false, code: "not_transmitted", message: "the connection dropped before this message was sent" };
 const CAPABILITIES_UNKNOWN: SubmitResult = { ok: false, code: "capabilities_unknown", message: "this PC has not said yet what it supports; nothing was sent" };
 
-export function submit(conn: SocketState, ports: SocketPorts, paneId: string, text: string, payload: string, typed = false, delivery: SubmitDelivery = "immediate", clearDraft?: string, sendAnyway = false, resendId?: string, generation?: number, agentOnly = false, holdOnly = false, commandKey?: string, onSent?: () => void, selection?: SubmitSelection): Promise<SubmitResult> | null {
+export function submit(conn: SocketState, ports: SocketPorts, paneId: string, text: string, payload: string, typed = false, delivery: SubmitDelivery = "immediate", clearDraft?: string, sendAnyway = false, resendId?: string, generation?: number, agentOnly = false, holdOnly = false, commandKey?: string, onSent?: () => void, selection?: SubmitSelection, withheld?: "send" | "take_back"): Promise<SubmitResult> | null {
   const socket = conn.socket;
   if (!ports.connected() || socket === null || conn.mode === "observe") return null;
   if (resendId !== undefined && sendAnyway) return Promise.resolve({ ok: false, code: "invalid_delivery", message: "Use a held-copy resend id only for an immediate chat message" });
@@ -29,6 +29,8 @@ export function submit(conn: SocketState, ports: SocketPorts, paneId: string, te
     // message as raw typed input, past every check it makes before typing (#1591), so nothing is sent
     if (!conn.featuresKnown) return CAPABILITIES_UNKNOWN;
     if (selection && !selection.current()) return { ok: false, code: "pending_target_changed", message: "The selected conversation changed. Nothing was sent." };
+    // an older PC ignores `withheld` and would paste the message a second time
+    if (withheld !== undefined && (!conn.features.has("submit") || !conn.features.has("withheld-enter"))) return { ok: false, code: "withheld_unsupported", message: "Update this PC to send or take back a withheld message. Nothing was pressed." };
     if (delivery === "hold" && !ports.canHoldMessages()) {
       if (holdOnly) return { ok: false, code: "pending_hold_unsupported", message: "Update this PC to hold messages. Nothing was sent." };
       delivery = "queue";
@@ -37,7 +39,7 @@ export function submit(conn: SocketState, ports: SocketPorts, paneId: string, te
     if (typeof delivery === "object") delivery = "queue";
     const options = {
       delivery: delivery === "immediate" ? undefined : delivery, queueAgent,
-      payload, typed, clearDraft, sendAnyway, resendId, generation, commandKey,
+      payload, typed, clearDraft, sendAnyway, resendId, generation, commandKey, withheld,
       agentOnly: agentOnly || queueAgent !== undefined || (selection?.expectedTarget !== undefined && !selection.openCode),
       expectedTarget: delivery === "immediate" && resendId === undefined ? selection?.expectedTarget : undefined,
       pendingTarget: delivery !== "immediate" || resendId !== undefined ? selection?.expectedTarget : undefined,

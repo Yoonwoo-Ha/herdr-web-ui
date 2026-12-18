@@ -18,10 +18,14 @@ export interface ComposerNoteLineProps {
   onSendDraft: (draft: string) => void;
   /** `clearDraft` and `sendAnyway` as Composer's send takes them */
   onSendOver: (clearDraft?: string, sendAnyway?: boolean) => void;
+  /** Send it on a withheld note: Enter, only while Claude Code's box holds exactly the message */
+  onSendWithheld: (message: string) => void;
+  /** Take it back on a withheld note: Claude Code's box cleared, the message kept here */
+  onTakeBack: (message: string) => void;
 }
 
 /** Why the message in the box did not go: on the box's top edge, read with it, its one way on beside it. */
-export function ComposerNoteLine({ note, attachments, connected, sending, cannotSend, onRetry, onPasteAsText, onSendDraft, onSendOver }: ComposerNoteLineProps) {
+export function ComposerNoteLine({ note, attachments, connected, sending, cannotSend, onRetry, onPasteAsText, onSendDraft, onSendOver, onSendWithheld, onTakeBack }: ComposerNoteLineProps) {
   const t = useT();
   const failed = note !== null && typeof note === "object" && "failure" in note ? note : null;
   const pastedNote = note !== null && typeof note === "object" && "pastedAttachment" in note ? note : null;
@@ -70,6 +74,11 @@ export function ComposerNoteLine({ note, attachments, connected, sending, cannot
           ? <button type="button" className={COMPOSER_NOTE_ACTION_CLS} onClick={() => onPasteAsText(note.pastedFallback)}>{t("Paste as text")}</button>
         : "pastedAttachment" in note
           ? <button type="button" className={COMPOSER_NOTE_ACTION_CLS} onClick={() => onPasteAsText(note)}>{t("Paste as text")}</button>
+        : "withheld" in note
+          ? <div className="composer-note-actions flex gap-[var(--space-2)] ml-auto">
+            <button type="button" className={COMPOSER_NOTE_ACTION_CLS} disabled={!connected || sending} onClick={() => onSendWithheld(note.withheld)}>{t("Send it")}</button>
+            <button type="button" className={COMPOSER_NOTE_ACTION_CLS} disabled={!connected || sending} onClick={() => onTakeBack(note.withheld)}>{t("Take it back")}</button>
+          </div>
         : <div className="composer-note-actions flex gap-[var(--space-2)] ml-auto">
           {"draft" in note && <button type="button" className={COMPOSER_NOTE_ACTION_CLS} disabled={!connected || sending} onClick={() => onSendDraft(note.draft)}>{t("Send it")}</button>}
           <button type="button" className={COMPOSER_NOTE_ACTION_CLS} disabled={cannotSend}

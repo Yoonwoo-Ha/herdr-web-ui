@@ -1,0 +1,28 @@
+{
+  "recorded": "Codex 0.179.0 on Linux, 2026-12-18. A second client submitted this turn to the idle thread after thread/resume on a private Unix socket shared with the real --remote TUI. Isolated CODEX_HOME and local model stub.",
+  "request": {
+    "threadId": "01a28866-516a-7133-895b-fa78eea33d9c",
+    "clientUserMessageId": "9690ef6d-b084-4412-ba97-3478a75e3ad1",
+    "input": [
+      {
+        "type": "text",
+        "text": "SECOND",
+        "text_elements": []
+      }
+    ]
+  },
+  "response": {
+    "turn": {
+      "id": "01a28866-55dd-77a3-8164-d9b22df82f77",
+      "clientTurnId": null,
+      "rootTurnId": "01a28866-55dd-77a3-8164-d9b22df82f77",
+      "items": [],
+      "itemsView": "notLoaded",
+      "status": "inProgress",
+      "error": null,
+      "startedAt": null,
+      "completedAt": null,
+      "durationMs": null
+    }
+  }
+}

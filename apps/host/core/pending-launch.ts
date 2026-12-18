@@ -1,6 +1,6 @@
 import { HerdrError, type ProcessInfo } from "../herdr/client.ts";
 import { samePendingIdentity, type PendingIdentity } from "../panes/pending-input.ts";
-import { TARGET_CHANGED } from "./pending-dispatch.ts";
+import { TARGET_CHANGED, targetChanged as targetChangedBy } from "./pending-dispatch.ts";
 import type { PendingItem } from "./pending.ts";
 import { piSnapshotHolds } from "./pi-target.ts";
 
@@ -86,13 +86,13 @@ export function createLaunchBinding({ launchBound, launchedNames, launchBoundIn,
     if (launchGone(item, identity, shellPid, processes)) return "ended";
     // A mismatch here must end the attempt, not just prevent learn() from overwriting the original.
     if (item.identity.agySelection !== undefined && item.identity.agySelection !== identity.agySelection) {
-      throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+      throw targetChangedBy("launch-agy-selection-changed");
     }
-    if (learn(item, identity, shellPid, processes, held)) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+    if (learn(item, identity, shellPid, processes, held)) throw targetChangedBy("launch-identity-learned");
     if (identity.terminalId === item.identity.terminalId && identity.agent === null) return "wait";
     // another Pi target is no binding: the send would otherwise go on with what an earlier read learned (a cold Claude
     // first message still differs here until Send now adopts its selection)
-    if (item.identity.agent === "pi" && targetChanged(item, identity)) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+    if (item.identity.agent === "pi" && targetChanged(item, identity)) throw targetChangedBy("launch-pi-target-changed");
     return "bound";
   }
   function launchReportLost(item: PendingItem, identity: PendingIdentity): boolean {

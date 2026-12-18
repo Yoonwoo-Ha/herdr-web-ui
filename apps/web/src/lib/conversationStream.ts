@@ -25,6 +25,7 @@ export interface LiveStreamOverlay {
   readonly thinking: string;
   readonly textItemId?: string | undefined;
   readonly thinkingItemId?: string | undefined;
+  readonly retired?: Partial<Record<"text" | "thinking", readonly string[]>> | undefined;
   readonly settling: boolean;
   readonly recoverText?: boolean | undefined;
   readonly recoverThinking?: boolean | undefined;
@@ -58,6 +59,12 @@ function baseContextOf(lastTurn: ConversationTurn | undefined, stepFloor = 0) {
   };
 }
 
+// IDs are opaque. Keep only recent replacements within this stream, separately for text and reasoning.
+const RETIRED_PER_KIND = 32;
+function retire(prior: readonly string[] = [], id?: string): readonly string[] {
+  return id === undefined ? prior : [id, ...prior.slice(0, RETIRED_PER_KIND - 1)];
+}
+
 export function applyConversationDelta(
   previous: LiveStreamOverlay | null,
   frame: ConversationDeltaFrame,
@@ -83,7 +90,7 @@ export function applyConversationDelta(
       ...baseContextOf(context.lastTurn), text, thinking: "", settling: false,
     };
   }
-  const current = previous?.preview === undefined ? previous : null;
+  const current = previous?.preview === undefined && previous?.historyId === context.historyId ? previous : null;
   if (frame.reset === true) {
     // A socket drop may omit any part of either item. Keep each suffix off screen
     // until a snapshot supplies its prefix; a normal lifecycle reset still clears it.
@@ -91,29 +98,41 @@ export function applyConversationDelta(
       historyId: context.historyId, baseTurnCount: context.turnCount,
       ...baseContextOf(context.lastTurn),
       text: "", thinking: "", settling: false, recoverText: true, recoverThinking: true,
+      retired: current?.retired, textItemId: current?.textItemId, thinkingItemId: current?.thinkingItemId,
     };
     if (current === null) return null;
     if (frame.final === true) {
       if (current.text === "" && current.thinking === "") return null;
-      return current.settling ? current : { ...current, settling: true };
+      return current.settling ? current : {
+        ...current, settling: true,
+        retired: {
+          text: retire(current.retired?.text, current.textItemId),
+          thinking: retire(current.retired?.thinking, current.thinkingItemId),
+        },
+      };
     }
     if (frame.kind === undefined) return null;
+    const remaining = { ...current.retired };
+    delete remaining[frame.kind];
     if (frame.kind === "text") {
-      return current.thinking === "" ? null : { ...current, text: "", textItemId: undefined };
+      return current.thinking === "" ? null : { ...current, retired: remaining, text: "", textItemId: undefined };
     }
-    return current.text === "" ? null : { ...current, thinking: "", thinkingItemId: undefined };
+    return current.text === "" ? null : { ...current, retired: remaining, thinking: "", thinkingItemId: undefined };
   }
 
   const delta = frame.delta;
   const kind = frame.kind;
   if (typeof delta !== "string" || delta === "" || (kind !== "text" && kind !== "thinking")) return current;
 
-  if (current === null || current.settling || current.historyId !== context.historyId) {
-    const follows = current?.settling && current.historyId === context.historyId && frame.item_id !== undefined
-      && (context.lastTurn?.role !== "user" || context.turnCount === current.baseTurnCount);
+  const follows = current?.settling && frame.item_id !== undefined
+    && (context.lastTurn?.role !== "user" || context.turnCount === current.baseTurnCount);
+  const retired = current?.settling && !follows ? undefined : current?.retired;
+  if (frame.item_id !== undefined && retired?.[kind]?.includes(frame.item_id)) return current;
+  if (current === null || current.settling) {
     return {
       historyId: context.historyId,
       baseTurnCount: context.turnCount,
+      retired,
       ...baseContextOf(context.lastTurn, follows ? (current.step ?? 0) + 1 : 0),
       text: kind === "text" ? delta : "",
       thinking: kind === "thinking" ? delta : "",
@@ -123,20 +142,14 @@ export function applyConversationDelta(
     };
   }
 
-  if (kind === "text") {
-    const newItem = frame.item_id !== undefined && current.textItemId !== undefined && frame.item_id !== current.textItemId;
-    return {
-      ...current,
-      text: newItem ? delta : current.text + delta,
-      textItemId: frame.item_id ?? current.textItemId,
-    };
-  }
-
-  const newItem = frame.item_id !== undefined && current.thinkingItemId !== undefined && frame.item_id !== current.thinkingItemId;
+  const active = kind === "text" ? current.textItemId : current.thinkingItemId;
+  const newItem = frame.item_id !== undefined && active !== undefined && frame.item_id !== active;
+  const text = newItem ? delta : current[kind] + delta;
+  const id = frame.item_id ?? active;
   return {
     ...current,
-    thinking: newItem ? delta : current.thinking + delta,
-    thinkingItemId: frame.item_id ?? current.thinkingItemId,
+    ...(newItem && { retired: { ...retired, [kind]: retire(retired?.[kind], active) } }),
+    ...(kind === "text" ? { text, textItemId: id } : { thinking: text, thinkingItemId: id }),
   };
 }
 

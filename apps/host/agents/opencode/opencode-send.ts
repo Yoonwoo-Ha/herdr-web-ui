@@ -1,5 +1,6 @@
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { samePaneSession } from "../../../../packages/protocol/live-session.ts";
+import { withCheck } from "../../herdr/channel.ts";
 import { HerdrError, paneGet } from "../../herdr/client.ts";
 import { openCodeTuiCommand } from "../../skills/opencode.ts";
 import type { CommandDataRoute, DataSent } from "../common/command-driver.ts";
@@ -32,7 +33,7 @@ export async function sendOpenCodeCommand({ pane, mayWrite, openCode }: OpenCode
   if (!bound || !openCodePermissionsRead(bound.service.version) || bound.sessionID !== opencodeSessionOnScreen(pane)) return null;
   const current = await paneGet(pane.pane_id);
   if (!samePaneSession(pane, current) || opencodeSessionOnScreen(current) !== bound.sessionID) {
-    throw new HerdrError("pending_target_changed", "The OpenCode terminal or session changed before the command was sent");
+    throw withCheck(new HerdrError("pending_target_changed", "The OpenCode terminal or session changed before the command was sent"), "opencode-session-changed-command");
   }
   const at = Date.now();
   const answer = route.kind === "compact"

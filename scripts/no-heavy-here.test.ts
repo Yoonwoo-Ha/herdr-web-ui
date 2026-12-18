@@ -87,6 +87,7 @@ describe("the refusal on a marked PC", () => {
     ["this Ovis test script", [process.execPath, "scripts/ui-regression.ts"]],
     ["scripts/ci-browser.sh", ["bash", "scripts/ci-browser.sh"]],
     ["bun run test:ui", [process.execPath, "run", "test:ui"]],
+    ["bun run test:send", [process.execPath, "run", "test:send"]],
   ] as const) {
     it(`stops ${what} before it builds or starts anything`, () => {
       const result = run([...argv], {});

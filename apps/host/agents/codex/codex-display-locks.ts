@@ -1,6 +1,7 @@
-import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { processStartIdentity } from "../../platform/process-start.ts";
+import { controlSocketTarget } from "./codex-daemon.ts";
 import { linuxLockKey } from "./codex-held-threads.ts";
 
 export interface SharedDisplayWriters { births: Map<number, number>; requireName: boolean }
@@ -45,13 +46,42 @@ export function sharedDisplayWriters(home: string, pid: number): SharedDisplayWr
       if (birth !== null && directory(`/proc/${owner}`)) writers.set(owner, birth);
     }
   }
-  if (launchers.size !== 1 || !writers.size) return null;
+  if (launchers.size !== 1) return null;
   for (const name of readdirSync(folder)) {
     if (!/^codex-arg0[A-Za-z0-9]{6}$/.test(name)) continue;
     const path = join(folder, name);
     if (!directory(path)) continue;
     const lock = key(join(path, ".lock"));
     if (lock && launchers.has(lock)) return { births: writers, requireName: !holdsLogs };
+  }
+  return null;
+}
+
+// A shared daemon can release its SQLite lock while it still owns the thread.
+export async function daemonListener(home: string, writer: number): Promise<string | null> {
+  const birth = processStartIdentity(writer);
+  if (birth === null || lstatSync(`/proc/${writer}`).uid !== process.geteuid?.()) return null;
+  const path = await controlSocketTarget(home);
+  let listener: string | undefined;
+  for (const line of readFileSync("/proc/net/unix", "utf8").split("\n")) {
+    const stream = /^\S+:\s+\S+\s+\S+\s+00010000\s+0001\s+01\s+(\d+)\s+(\/.*)$/.exec(line);
+    if (!stream || stream[2] !== path) continue;
+    if (listener) return null;
+    listener = stream[1];
+  }
+  if (!listener) return null;
+  const directory = `/proc/${writer}/fd`;
+  const descriptors = readdirSync(directory);
+  if (descriptors.length > 512) return null;
+  const target = `socket:[${listener}]`;
+  for (const fd of descriptors) {
+    try {
+      if (readlinkSync(`${directory}/${fd}`) !== target) continue;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      return null;
+    }
+    return processStartIdentity(writer) === birth ? `${birth}:${listener}` : null;
   }
   return null;
 }

@@ -1,6 +1,6 @@
 import type { DialogReader } from "./registry.ts";
 import { type InteractivePrompt } from "../../../packages/protocol/protocol.ts";
-import { dialogReader, plainLines, type AnswerStep, KEY, NUMBERED_OPTION_RE, type ParsedPrompt, cleanLine, findLastIndex, finishPrompt, isDivider, own, keySteps, listNames, listRows, menuRows, navigationKeys, nearestQuestion, normalizeText, parseNumberedRows, sequentialRows, wrapped } from "./shared.ts";
+import { dialogReader, plainLines, type AnswerStep, KEY, NUMBERED_OPTION_RE, type ParsedPrompt, cleanLine, findLastIndex, finishPrompt, isDivider, joinWrapped, own, keySteps, listNames, listRows, menuRows, navigationKeys, nearestQuestion, normalizeText, parseNumberedRows, screenWidth, sequentialRows, wrapped } from "./shared.ts";
 import { stepsPickerInteraction } from "./interaction-plan.ts";
 
 // the last of several questions submits them all
@@ -53,26 +53,68 @@ function parseCodexContinueMenu(screen: string): ParsedPrompt | null {
   });
 }
 
-function parseCodexQuestion(screen: string): ParsedPrompt | null {
-  const lines = plainLines(screen);
-  const hintIndex = findLastIndex(lines, (_, index) => CODEX_ASK_HINT_RE.test(wrapped(lines, index)));
-  return readCodexQuestion(lines, hintIndex, CODEX_NAVIGATE_RE.test(wrapped(lines, hintIndex)));
+const QUESTION_PROGRESS = /^Question (\d+)\/(\d+)(?=$| \(\d+ unanswered\)| · )/;
+const QUESTION_PAGE = /(?:^| · )page (\d+)\/(\d+)\b/;
+
+function progressRow(lines: string[], before: number): number {
+  let progress = -1;
+  for (let i = before - 1; i >= Math.max(0, before - 48); i--) {
+    const line = cleanLine(lines[i]!);
+    // A question can itself quote a progress row. Never let it hide the page indicator.
+    const question = QUESTION_PROGRESS.test(line);
+    if ((question || line.startsWith("page ")) && QUESTION_PAGE.test(line)) return i;
+    if (progress < 0 && question) progress = i;
+  }
+  return progress;
 }
 
-function readCodexQuestion(lines: string[], hintIndex: number, canNavigate: boolean): ParsedPrompt | null {
+// Codex 0.179 moves the page number to the start of the progress row on narrow screens.
+// An editor can show a page too. Its generic fallback keys must stay in Terminal.
+export function codexPagedQuestionOpen(screen: string): boolean {
+  if (!screen.includes("page ")) return false;
+  const lines = plainLines(screen.trimEnd());
+  const header = progressRow(lines, lines.length);
+  if (header < 0 || !QUESTION_PAGE.test(cleanLine(lines[header]!))) return false;
+  const footer = lines.slice(-4).map(cleanLine).join(" ");
+  return /to submit (?:answer|all)/i.test(footer) && /(?:to interrupt|to submit (?:answer|all)|to navigate questions|change question)$/i.test(footer);
+}
+
+interface PagedChoice { question: string; isOther: boolean }
+
+export function parseCodexQuestion(screen: string, whole?: PagedChoice): ParsedPrompt | null {
+  const lines = plainLines(screen.trimEnd());
+  if (whole !== undefined && !CODEX_ASK_HINT_RE.test(lines.slice(-3).map(cleanLine).join(" "))) return null;
+  const hintIndex = findLastIndex(lines, (_, index) => CODEX_ASK_HINT_RE.test(wrapped(lines, index)));
+  return readCodexQuestion(lines, hintIndex, CODEX_NAVIGATE_RE.test(wrapped(lines, hintIndex)), whole);
+}
+
+function readCodexQuestion(lines: string[], hintIndex: number, canNavigate: boolean, whole?: PagedChoice): ParsedPrompt | null {
   if (hintIndex < 0) return null;
   const rows = menuRows(lines, Math.max(0, hintIndex - 48), hintIndex);
   if (!sequentialRows(rows) || rows.filter((row) => row.selected).length !== 1) return null;
   const customIndex = rows.findIndex((row) => /^None of the above\b/i.test(row.label));
-  if (customIndex !== rows.length - 1 || customIndex < 1) return null;
-  const question = nearestQuestion(lines, rows[0]!.lineIndex);
-  if (!question) return null;
-  const options = rows.slice(0, customIndex).map((row) => {
+  if (whole?.isOther === false ? customIndex !== -1 : customIndex !== rows.length - 1 || customIndex < 1) return null;
+  const first = rows[0]!.lineIndex;
+  const header = progressRow(lines, first);
+  const line = cleanLine(lines[header] ?? "");
+  const progress = QUESTION_PROGRESS.exec(line);
+  const page = QUESTION_PAGE.exec(line);
+  const visible = header < 0 ? nearestQuestion(lines, first) : joinWrapped(lines.slice(header + 1, first), screenWidth(lines));
+  if (!visible) return null;
+  if (page) {
+    if (!whole || !/^(?:Question 1\/1\b|page \d+\/\d+ · Q1\/1$)/.test(line)) return null;
+    const at = Number(page[1]), count = Number(page[2]);
+    const text = normalizeText(whole.question);
+    if (count < 2 || at < 1 || at > count || text.length <= visible.length) return null;
+    const start = text.indexOf(visible);
+    if (start < 0 || start !== text.lastIndexOf(visible)
+      || (start === 0) !== (at === 1) || text.endsWith(visible) !== (at === count)) return null;
+  } else if (whole !== undefined) return null;
+  const question = whole?.question ?? visible;
+  const options = rows.slice(0, customIndex < 0 ? rows.length : customIndex).map((row) => {
     const [label, ...description] = row.label.split(/\s{2,}/);
     return { label: label!, description: description.length ? description.join(" ") : null };
   });
-  const progress = lines.slice(Math.max(0, rows[0]!.lineIndex - 6), rows[0]!.lineIndex)
-    .map(cleanLine).map((line) => line.match(/^Question (\d+)\/(\d+)/)).find(Boolean);
   const title = progress && progress[2] !== "1" ? own("Question {n} of {total}", { n: progress[1]!, total: progress[2]! }) : own("Question");
   // several questions, and the hint says ←/→ move between them without answering: the card's Back and Next
   const at = progress ? Number(progress[1]) - 1 : 0;
@@ -80,12 +122,12 @@ function readCodexQuestion(lines: string[], hintIndex: number, canNavigate: bool
   const navigates = canNavigate && total > 1 && at < total;
   return finishPrompt("codex", {
     kind: "question", title, question, body: null, options,
-    multi_select: false, custom_option_index: options.length,
+    multi_select: false, custom_option_index: page ? null : options.length,
     ...(navigates ? { can_step_back: at > 0, can_step_next: at < total - 1 } : {}),
   }, {
     ...(navigates ? { nativeSteps: { identity: `codex:${total}`, index: at, count: total, next: KEY.right, previous: KEY.left } } : {}),
     responder: "codex-question", menuLabels: rows.map((row) => row.label),
-    selectedIndex: rows.findIndex((row) => row.selected), customMenuIndex: customIndex,
+    selectedIndex: rows.findIndex((row) => row.selected), customMenuIndex: page ? null : customIndex,
   }, { can_step_back: undefined, can_step_next: undefined });
 }
 
@@ -429,6 +471,7 @@ const CODEX_FOOTER_ROWS = 3;
  * status line under it.
  */
 export function codexOwnScreenOpen(screen: string): boolean {
+  if (codexPagedQuestionOpen(screen)) return true;
   const rows = plainLines(screen, true);
   const filled = rows.map((row, at) => ({ text: row.trim(), at })).filter(({ text }) => text !== "");
   if (filled.length === 0) return false;
@@ -501,7 +544,7 @@ function parseCodexModel(screen: string): ParsedPrompt | null {
 
 export const readers: readonly DialogReader[] = [
   dialogReader("codex-menu", ["codex"], 10, parseCodexContinueMenu),
-  dialogReader("codex-question", ["codex"], 20, parseCodexQuestion),
+  dialogReader("codex-question", ["codex"], 20, (screen) => parseCodexQuestion(screen)),
   dialogReader("codex-async-question", ["codex"], 30, (screen) => parseCodexAsyncQuestion(screen)),
   dialogReader("codex-approval", ["codex"], 40, parseCodexApproval),
   dialogReader("codex-model", ["codex"], 50, parseCodexModel, {

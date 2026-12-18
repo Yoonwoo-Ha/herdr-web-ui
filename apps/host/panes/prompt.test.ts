@@ -2866,7 +2866,7 @@ describe("Claude's suggested next prompt", () => {
   });
 
   test("a truecolor foreground is not dim: its 2 is the color mode", () => {
-    expect(parseClaudeSuggestion(screen("❯ \u001b[38;2;153;153;153mnot a suggestion\u001b[0m"))).toBeNull();
+    expect(parseClaudeSuggestion(screen("❯ \u001b[38;2;215;119;87mnot a suggestion\u001b[0m"))).toBeNull();
   });
 
   test("only the input box: not a ❯ line without its rules, nor a box of several lines", () => {
@@ -2905,6 +2905,20 @@ describe("Claude's suggested next prompt", () => {
     // a named session labels its rule
     expect(draft(screen("❯ typed", "──── my-session ─"))).toBe(true);
     expect(draft("❯ loose text\nmore")).toBe(false);
+  });
+
+  test("Claude's tip and suggestion in a grey foreground (Claude Code 2.1.350) are no draft; typed words are", () => {
+    // the input row as herdr's ANSI read gave it on 2.1.350: the tip in 38;2;95;95;95, not dim
+    const draft = (ansi: string) => claudeInputDraft(ansi.replace(ANSI_RE, ""), ansi);
+    expect(draft(screen('\u276f\u00a0\u001b[0m\u001b[38;2;95;95;95mTry "fix typecheck errors"\u001b[0m'))).toBe(false);
+    expect(draft(screen("\u276f \u001b[38;5;244mrun the tests\u001b[39m"))).toBe(false);
+    expect(draft(screen("\u276f \u001b[90mrun the tests\u001b[0m"))).toBe(false);
+    expect(parseClaudeSuggestion(screen("\u276f \u001b[38;2;153;153;153mrun the tests\u001b[0m"))).toBe("run the tests");
+    // typed text: default foreground, a color that is not grey, or grey only up to a reset
+    expect(draft(screen('\u276f Try "fix typecheck errors"'))).toBe(true);
+    expect(draft(screen("\u276f \u001b[38;2;255;255;255mtyped\u001b[0m"))).toBe(true);
+    expect(draft(screen("\u276f \u001b[38;2;95;95;96mtyped\u001b[0m"))).toBe(true);
+    expect(draft(screen("\u276f \u001b[38;2;95;95;95mgrey\u001b[39m typed"))).toBe(true);
   });
 
   test("Claude's tip drawn without colors (NO_COLOR, #926) is no draft; other plain words are", () => {

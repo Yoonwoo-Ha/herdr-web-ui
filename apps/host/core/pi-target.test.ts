@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 import type { PendingIdentity, ReportRead } from "../panes/pending-input.ts";
-import { reportHolds } from "./pi-target.ts";
+import { checkPiTarget, reportHolds } from "./pi-target.ts";
 
 type Pin = NonNullable<PendingIdentity["piSession"]>;
 const named = "/home/me/.pi/sessions/s.jsonl";
@@ -58,4 +58,10 @@ it("changes nothing when the same reads are merged twice", () => {
 
 it("never holds on misses when no read ever saw the report (hc, or herdr's Pi integration silent)", () => {
   expect(reportHolds(pin(), [missed(1, 2), missed(3, 4), missed(5, 6)])).toBe(false);
+});
+
+it("names the check behind a refused Pi target", () => {
+  const refusal = (() => { try { checkPiTarget({ agent: "pi", terminalId: "t", session: null, piSession: pin() } as PendingIdentity, { seen: undefined, reads: [] }); } catch (error) { return error; } })();
+  expect(refusal).toMatchObject({ code: "pending_target_changed", check: "pi-pin-lost" });
+  expect(Object.keys(refusal as object)).not.toContain("check");
 });

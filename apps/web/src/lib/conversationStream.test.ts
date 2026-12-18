@@ -105,6 +105,51 @@ describe("conversationStream", () => {
     expect(applyConversationDelta(dropped, codexPreview("Whole reply"), readingCodex)?.text).toBe("Whole reply");
   });
 
+  it.each(["text", "thinking"] as const)("ignores late %s from a superseded Codex item, even while settling", (kind) => {
+    const frame = { type: "conversation-delta", pane_id: "p1", kind } as const;
+    const first = { ...frame, item_id: "a", delta: "First" };
+    const replacement = { ...frame, item_id: "b", delta: "Replacement" };
+    const late = { ...first, delta: " late fragment" };
+    let live = applyConversationDelta(null, first, readingCodex);
+    live = applyConversationDelta(live, replacement, readingCodex);
+    live = applyConversationDelta(live, late, readingCodex);
+    live = applyConversationDelta(live, { ...replacement, delta: "!" }, readingCodex);
+    expect(mergeLiveStreamTail(prompt, live, null).turn?.parts).toEqual([{ kind, text: "Replacement!" }]);
+    live = applyConversationDelta(live, { type: "conversation-delta", pane_id: "p1", reset: true, final: true }, readingCodex);
+    live = applyConversationDelta(live, late, readingCodex);
+    expect(mergeLiveStreamTail(prompt, live, null).turn?.parts).toEqual([{ kind, text: "Replacement!" }]);
+    expect(applyConversationDelta(live, first, { ...readingCodex, historyId: "h2" })?.[kind]).toBe("First");
+  });
+
+  it("tracks replacement items separately for text and thinking and forgets them when a new turn starts", () => {
+    const frame = { type: "conversation-delta", pane_id: "p1" } as const;
+    const first = { ...frame, kind: "text", item_id: "a", delta: "First" } as const;
+    let live = applyConversationDelta(null, first, readingCodex);
+    live = applyConversationDelta(live, { ...first, item_id: "b", delta: "Second" }, readingCodex);
+    live = applyConversationDelta(live, { ...first, kind: "thinking", delta: "Reason" }, readingCodex);
+    expect(mergeLiveStreamTail(prompt, live, null).turn?.parts).toEqual([
+      { kind: "thinking", text: "Reason" }, { kind: "text", text: "Second" },
+    ]);
+    const cleared = applyConversationDelta(live, { ...frame, reset: true, kind: "text" }, readingCodex);
+    expect(applyConversationDelta(cleared, first, readingCodex)?.text).toBe("First");
+    live = applyConversationDelta(live, { ...frame, reset: true }, readingCodex);
+    expect(applyConversationDelta(live, first, readingCodex)?.text).toBe("First");
+  });
+
+  it("keeps late fragments out of the replacement while recovering its prefix after a dropped delta", () => {
+    const frame = { type: "conversation-delta", pane_id: "p1" } as const;
+    const first = { ...frame, kind: "text", item_id: "a", delta: "First" } as const;
+    let live = applyConversationDelta(null, first, readingCodex);
+    live = applyConversationDelta(live, { ...first, item_id: "b", delta: "New" }, readingCodex);
+    live = applyConversationDelta(live, { ...frame, reset: true, resync: true }, readingCodex);
+    live = applyConversationDelta(live, { ...first, item_id: "b", delta: " reply" }, readingCodex);
+    live = applyConversationDelta(live, first, readingCodex);
+    const answer: ConversationTurn = { role: "assistant", ts: "2", parts: [{ kind: "text", text: "New long reply" }] };
+    live = reconcileLiveStreamOverlay(live, { historyId: "h1", turns: [prompt, answer], liveStatus: true });
+    live = applyConversationDelta(live, { ...first, item_id: "b", delta: "!" }, { historyId: "h1", turnCount: 2, lastTurn: answer });
+    expect(mergeLiveStreamTail(answer, live, null).turn?.parts).toEqual([{ kind: "text", text: "New long reply!" }]);
+  });
+
   it("shows Codex previews after work without mistaking them for a partial recorded message", () => {
     const work: ConversationTurn["parts"] = [
       { kind: "text", text: "Checking", phase: "commentary" },

@@ -11,8 +11,9 @@
  */
 import { createHash } from "node:crypto";
 import type { PromptAnswer } from "../../../../packages/protocol/protocol.ts";
-import { answerServedQuestion, servedAnswered, servedQuestions, servedWaitsOnNone } from "../../approvals/codex.ts";
+import { answerServedQuestion, servedAnswered, servedQuestions, servedSelection, servedWaitsOnNone } from "../../approvals/codex.ts";
 import type { CodexAsk } from "../../approvals/codex-status.ts";
+import { parseCodexQuestion } from "../../dialogs/codex.ts";
 import type { ParsedPrompt } from "../../dialogs/shared.ts";
 
 /** Whether `ask` is the one question `card` shows whole: not secret, the same words, the same options in the same order. */
@@ -32,15 +33,36 @@ export function withServedAsk(paneId: string, card: ParsedPrompt): ParsedPrompt 
   if (!isQuestion(card) || card.nativeSteps !== undefined) return card;
   const waiting = servedQuestions(paneId).filter((ask) => shows(card, ask));
   if (waiting.length !== 1) return card;
-  const [ask] = waiting as [CodexAsk];
-  const id = createHash("sha256").update(JSON.stringify({ card: card.id, thread: ask.threadId, request: ask.key })).digest("hex").slice(0, 12);
-  return { ...card, id, servedAsk: ask.key };
+  return bindAsk(card, waiting[0]!);
+}
+
+function bindAsk(card: ParsedPrompt, ask: CodexAsk, pageSelection?: string): ParsedPrompt {
+  const servedAsk = { key: ask.key, pageSelection };
+  const id = createHash("sha256").update(JSON.stringify({ card: card.id, thread: ask.threadId, turn: ask.turnId, item: ask.itemId, servedAsk })).digest("hex").slice(0, 12);
+  return { ...card, id, servedAsk };
+}
+
+/** A page alone cannot authorize keys. Offer only picks bound to the pane's single live request. */
+export function servedPagedQuestion(paneId: string, screen: string): ParsedPrompt | null {
+  const [ask, other] = servedQuestions(paneId);
+  const selected = servedSelection(paneId);
+  if (!ask || other || !selected || ask.threadId !== selected.threadId) return null;
+  const [question] = ask.questions;
+  if (!question?.options || question.isSecret || ask.questions.length !== 1) return null;
+  const card = parseCodexQuestion(screen, question);
+  if (!card || !shows(card, ask) || question.options.some((option, i) => option.description !== (card.options[i]?.description ?? ""))) return null;
+  return bindAsk(card, ask, selected.selection);
 }
 
 /** Whether the pane's Codex server says the question `card` shows takes no answer any more: no key may answer it. */
 export function questionClosed(paneId: string, card: ParsedPrompt): boolean {
   if (!isQuestion(card)) return false;
-  if (card.servedAsk !== undefined) return !servedQuestions(paneId).some((ask) => ask.key === card.servedAsk);
+  const bound = card.servedAsk;
+  if (bound !== undefined) {
+    const waiting = servedQuestions(paneId);
+    if (bound.pageSelection !== undefined && (waiting.length !== 1 || servedSelection(paneId)?.selection !== bound.pageSelection)) return true;
+    return !waiting.some((ask) => ask.key === bound.key);
+  }
   return servedWaitsOnNone(paneId) || (card.nativeSteps === undefined && servedAnswered(paneId).some((ask) => shows(card, ask)));
 }
 
@@ -60,8 +82,8 @@ export function servedAnswers(ask: CodexAsk, body: PromptAnswer): Record<string,
  */
 export function answerServed(paneId: string, card: ParsedPrompt, body: PromptAnswer): "sent" | "gone" | null {
   if (questionClosed(paneId, card)) return "gone";
-  const ask = card.servedAsk === undefined ? undefined : servedQuestions(paneId).find((waiting) => waiting.key === card.servedAsk);
+  const ask = card.servedAsk === undefined ? undefined : servedQuestions(paneId).find((waiting) => waiting.key === card.servedAsk?.key);
   const answers = ask === undefined ? null : servedAnswers(ask, body);
-  if (answers === null) return null;
+  if (answers === null) return card.servedAsk?.pageSelection === undefined ? null : "gone";
   return answerServedQuestion(paneId, ask!.key, answers) ? "sent" : "gone";
 }

@@ -1,6 +1,7 @@
 import type { AgentStatus, PendingMessage } from "../../../packages/protocol/protocol.ts";
 import type { AgentSessionInfo } from "../../../packages/protocol/runtime-api.ts";
 import { submitNotTyped } from "../../../packages/protocol/submit-outcome.ts";
+import type { CodexResumeHint } from "../agents/codex/codex-resume-hint.ts";
 
 export interface PendingIdentity {
   agent: string | null;
@@ -8,6 +9,8 @@ export interface PendingIdentity {
   session: string | null;
   /** Undefined is unbound, null an unproven binding. A known selection never follows a new thread. */
   codexSelection?: string | null | undefined;
+  /** A clear and return can repeat the same UUID and timestamp. Keep the report object as a veto only. */
+  readonly codexReport?: CodexResumeHint | undefined;
   requireEmptyCodexEditor?: true;
   agySelection?: string | undefined;
   agyVisit?: string | undefined;
@@ -89,7 +92,7 @@ export interface PendingRecord<Owner, Lease> {
   inFlight: boolean;
 }
 type Fault = { code: string; message: string };
-interface HeldCopyReply { ok: boolean; code?: string; message?: string }
+interface HeldCopyReply { ok: boolean; code?: string; message?: string; check?: string }
 type Removed = { id: string; outcome: "sent" | "discarded" | "consumed" | "dismissed" };
 /**
  * `joined`: until then a ready status may be the end of the turn a Send now's Enter joined, or of one that ended just

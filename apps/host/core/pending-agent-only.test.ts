@@ -11,6 +11,7 @@ import { sessionBinding } from "../../../packages/protocol/live-session.ts";
 import { OPENCODE_LAST_SEEN_SOURCE } from "../../../packages/protocol/opencode-session.ts";
 import { connectionData } from "./connections.ts";
 import { createPendingDelivery } from "./pending.ts";
+import { WithheldEnterError } from "./composer.ts";
 import { GROK_QUEUED_MESSAGE, GROK_SEND_UNCONFIRMED_MESSAGE, grokQueuedBehindMessage } from "../../../packages/protocol/submit-outcome.ts";
 import { grokScreen } from "./grok-screen.fake.ts";
 
@@ -20,7 +21,7 @@ const COLLAPSED = "• WAITING\n• Queued follow-up inputs\n  ? 2 questions · 
 type Frame = { type: string; [key: string]: unknown };
 
 function delivery(foreground: { pid: number; name: string; argv0?: string; argv?: string[] }, status: string, afterPaste?: string, agent = "codex", currentLifetime: () => string | undefined = () => "test") {
-  const writes: string[] = [], frames: Frame[] = [], submitted: string[] = [];
+  const writes: string[] = [], frames: Frame[] = [], submitted: string[] = [], submissions: Record<string, unknown>[] = [];
   let screen = "› Ask Codex to do anything\n";
   const front = { now: foreground, next: [] as typeof foreground[] };
   const count = { reads: 0, atPaste: -1, atEnter: -1 };
@@ -46,7 +47,7 @@ function delivery(foreground: { pid: number; name: string; argv0?: string; argv?
   const serialize = <T,>(_pane: string, run: () => T | Promise<T>): Promise<T> => { const next = tail.catch(() => {}).then(run); tail = next; return next; };
   const pending = createPendingDelivery({
     options: { submitDelayMs: 0, currentLifetime }, clients: new Set([owner]), attachments: new Map(), sight: (() => ({ facts: () => facts, write: () => {} })), serialize,
-    lastTyped: new Map(), submitText: async (_pane: string, text: string) => { submitted.push(text); hooks.submitText?.(); }, authorizeSocket: () => {},
+    lastTyped: new Map(), submitText: async (_pane: string, text: string, ...rest: unknown[]) => { submitted.push(text); submissions.push(rest[4] as Record<string, unknown>); hooks.submitText?.(); }, authorizeSocket: () => {},
     clientSnapshot: async () => ({ panes: [{ ...pane }] }), omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 1000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
   } as unknown as Parameters<typeof createPendingDelivery>[0]);
   const submit = (id: number, delivery: "immediate" | "queue" | "hold", text = "> backup.txt\nkeep it", extra: Record<string, unknown> = {}) => pending.pendingFrames.submit(owner as never,
@@ -54,7 +55,7 @@ function delivery(foreground: { pid: number; name: string; argv0?: string; argv?
   const sendNow = (id: number, pendingId: string) => pending.pendingFrames["pending-action"](owner as never, { type: "pending-action", id, pane_id: "p", pending_id: pendingId, action: "steer" } as never);
   const result = (type: string, id: number) => frames.find((frame) => frame.type === type && frame.id === id);
   const setStatus = (next: string) => { pane.agent_status = next; pending.pending.status("p", next as never); pending.drainPending("p"); };
-  return { writes, submitted, submit, sendNow, result, front, count, setStatus, hooks, pane, frames, screen: (text: string) => { screen = text; }, settled: () => tail };
+  return { writes, submitted, submissions, submit, sendNow, result, front, count, setStatus, hooks, pane, frames, screen: (text: string) => { screen = text; }, settled: () => tail };
 }
 
 it("refuses malformed pending targets and targets on the wrong delivery path", async () => {
@@ -77,6 +78,52 @@ it("refuses a target on any path that cannot check it at delivery", async () => 
   }
   expect(d.submitted).toEqual([]);
   expect(d.writes).toEqual([]);
+});
+
+it("refuses Send it or Take it back on any path but an immediate send of the message itself", async () => {
+  const d = delivery({ pid: 41001, name: "codex" }, "idle");
+  for (const [index, [kind, extra]] of ([["immediate", { withheld: "now" }], ["queue", {}], ["hold", {}], ["immediate", { clear_draft: "old" }],
+    ["immediate", { send_anyway: true }], ["immediate", { resend_id: "old-copy" }], ["immediate", { expected_target: "target" }], ["immediate", { typed: true }]] as const).entries()) {
+    await d.submit(index, kind, undefined, { withheld: "send", ...extra });
+    expect(d.result("submit-result", index)).toMatchObject({ ok: false, code: "invalid_delivery" });
+  }
+  expect(d.submitted).toEqual([]);
+});
+
+it("answers Send it and Take it back only for the message whose Enter was withheld, on its pane, once it went", async () => {
+  // a Claude behind hc, so the arrival needs no local Claude record; submitText checks the paste's own Claude
+  process.env["OVIS_HC_MACHINE"] = "test";
+  try {
+    const d = delivery({ pid: 41000, name: "2.1.302", argv0: "Claude", argv: ["Claude"] }, "idle", undefined, "claude");
+    const identity = { agent: "claude", terminalId: "p", session: "s1" };
+    await d.submit(1, "immediate", "hello", { payload: "hello", withheld: "send" });
+    expect(d.result("submit-result", 1)).toMatchObject({ ok: false, code: "pending_target_changed" });
+    expect(d.submitted).toEqual([]);
+    d.hooks.submitText = () => { throw new WithheldEnterError(identity as never, "hello "); };
+    await d.submit(2, "immediate", "hello", { payload: "hello" });
+    expect(d.result("submit-result", 2)).toMatchObject({ ok: false, code: "submit_partial" });
+    delete d.hooks.submitText;
+    await d.submit(3, "immediate", "another", { payload: "another", withheld: "send" });
+    expect(d.result("submit-result", 3)).toMatchObject({ ok: false, code: "pending_target_changed" });
+    await d.submit(4, "immediate", "hello", { payload: "hello", withheld: "take_back" });
+    expect(d.result("submit-result", 4)).toMatchObject({ ok: true });
+    expect(d.submissions.at(-1)?.["withheld"]).toEqual({ action: "take_back", identity, pasted: "hello " });
+    await d.submit(5, "immediate", "hello", { payload: "hello", withheld: "send" });
+    expect(d.result("submit-result", 5)).toMatchObject({ ok: false, code: "pending_target_changed" });
+    expect(d.submitted).toEqual(["hello", "hello"]);
+  } finally {
+    delete process.env["OVIS_HC_MACHINE"];
+  }
+});
+
+it("never lets Pi take Send it or Take it back, which are for the Claude the paste went to", async () => {
+  const d = delivery({ pid: 41001, name: "node", argv: ["node", "/usr/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js"] }, "idle", undefined, "pi");
+  for (const [id, action] of [[1, "send"], [2, "take_back"]] as const) {
+    await d.submit(id, "immediate", "hello", { payload: "hello", withheld: action });
+    expect(d.result("submit-result", id)).toMatchObject({ ok: false, code: "pending_target_changed" });
+  }
+  expect(d.writes).toEqual([]);
+  expect(d.submitted).toEqual([]);
 });
 
 // #511: herdr can keep naming an agent that has exited; the pane's own shell in front is no agent for a message
@@ -231,6 +278,22 @@ it.each(["current", "last seen", "missing", "changed", "no target"])("only queue
   await d.submit(1, "queue", "follow up", { queue_agent: "opencode", pending_target: scenario === "no target" ? undefined : d.target });
   expect(d.writes).toEqual(scenario === "current" ? [nativePaste, "ctrl+x,Enter"] : []);
   if (scenario !== "current") expect(d.result("submit-result", 1)).toMatchObject({ ok: false, code: "pending_target_changed" });
+});
+
+it("logs which check refused a Chat send, and never its text", async () => {
+  const d = openCodeDelivery();
+  d.show("ses_B");
+  const info = spyOn(console, "info").mockImplementation(() => {});
+  try {
+    await d.submit(1, "queue", "follow up private words", { queue_agent: "opencode", pending_target: d.target });
+    expect(d.result("submit-result", 1)).toMatchObject({ ok: false, code: "pending_target_changed" });
+    expect(d.result("submit-result", 1)).not.toHaveProperty("check");
+    const lines = info.mock.calls.map((call) => String(call[0]));
+    const refused = lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["event"] === "submit.refused");
+    expect(refused).toEqual([{ time: expect.any(String), event: "submit.refused", code: "pending_target_changed", check: expect.stringMatching(/^[a-z][a-z-]+$/), agent: "opencode", delivery: "queue" }]);
+    expect(refused[0]!["check"]).not.toBe("untagged");
+    expect(lines.join("\n")).not.toContain("private words");
+  } finally { info.mockRestore(); }
 });
 
 it("does not wait for the legacy OpenCode target lookup in other agents", async () => {

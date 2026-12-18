@@ -1233,10 +1233,56 @@ test.each(["extend", "append"] as const)("a streaming delta can %s the live repl
   }
 });
 
+function drawRows<Row extends ChatTimelineRow>(props: ChatTimelineProps<Row>) {
+  return <>{props.rows.map((row, index) => <Fragment key={row.key}>{props.renderRow(row, index)}</Fragment>)}</>;
+}
+
+test("after a socket reconnect Chat waits for Codex's missing prefix and ignores a replaced reply", async () => {
+  const loader = spyOn(timelineLoader, "useChatTimeline").mockReturnValue(drawRows);
+  const paneId = "reconnect-codex";
+  let history = "first";
+  let listener: ((frame: ConversationDeltaFrame) => void) | null = null;
+  const listen = (cb: typeof listener) => { listener = cb; };
+  const stream = (item_id: string, delta: string) => act(async () => {
+    listener?.({ type: "conversation-delta", pane_id: paneId, kind: "text", item_id, delta });
+  });
+  const turns = [{ role: "user", ts: "1", parts: [{ kind: "text", text: "Check" }] }];
+  fetchSpy.mockImplementation(Object.assign(async (input: RequestInfo | URL) =>
+    (typeof input === "string" ? input : input instanceof URL ? input.href : input.url).includes("pane/conversation?")
+      ? Response.json({ source: "codex-transcript", history_id: history, turns })
+      : Response.json({ commands: [], prompt: null, outcomes: [] }), { preconnect: globalThis.fetch.preconnect }));
+  const render = (connected: boolean, refreshKey = 0) => page.render(<SettingsProvider>
+    <ChatView paneId={paneId} refreshKey={refreshKey} connected={connected} ended={false}
+      agent="codex" agentStatus="working" onConversationDelta={listen} />
+  </SettingsProvider>);
+  try {
+    await render(true);
+    await stream("a", "Old reply");
+    await stream("b", "Current");
+    expect(page.container.textContent).toContain("Current");
+    await render(false);
+    await render(true);
+    await stream("b", " suffix");
+    expect(page.container.textContent).not.toContain("suffix");
+    await stream("a", "discarded");
+    expect(page.container.textContent).not.toContain("discarded");
+    turns.push({ role: "assistant", ts: "2", parts: [{ kind: "text", text: "Current missing suffix" }] });
+    await render(true, 1);
+    await stream("b", "!");
+    expect(page.container.textContent).toContain("Current missing suffix!");
+    expect(page.container.querySelectorAll(".chat-turn-agent")).toHaveLength(1);
+
+    await render(false, 1);
+    history = "other";
+    turns.pop();
+    await render(true, 2);
+    await stream("a", "Other answer");
+    expect(page.container.textContent).toContain("Other answer");
+    expect(page.container.textContent).not.toContain("Current");
+  } finally { loader.mockRestore(); }
+});
+
 test("an answer is marked as arriving only when it lands after the chat was opened", async () => {
-  function drawRows<Row extends ChatTimelineRow>(props: ChatTimelineProps<Row>) {
-    return <>{props.rows.map((row, index) => <Fragment key={row.key}>{props.renderRow(row, index)}</Fragment>)}</>;
-  }
   const loader = spyOn(timelineLoader, "useChatTimeline").mockReturnValue(drawRows);
   const paneId = "arriving-answer";
   const turns = [

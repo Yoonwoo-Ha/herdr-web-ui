@@ -13,7 +13,7 @@ checks off and no account where it could run without one.
 - `<agent>/draft-*`: an agent's own input box for the chat send's draft check (`packages/protocol/input-row.ts`
   `typedDraft`): `draft-empty` at rest, `draft-typed` with `leftover draft` typed, `draft-slash` with
   `/mo` typed and the command list open, and for some agents `draft-lines` or `draft-multiline`.
-  `kilo/draft-session-*` are Kilo's box under its first answer. `pi/powerline-*-200.ansi` keep only
+  `kilo/draft-session-*` and `opencode/draft-session-*` are the box under the first answer. `pi/powerline-*-200.ansi` keep only
   the last 20 rows (the pi-powerline-footer status bar and the editor).
 
 Redaction keeps every value at its original width so the layout is unchanged: account emails read

@@ -1,0 +1,25 @@
+{
+  "method": "item/commandExecution/requestApproval",
+  "id": 0,
+  "params": {
+    "kind": "command",
+    "threadId": "01a28866-d3f4-7f71-ba8a-c81a4daae0e1",
+    "turnId": "01a28866-d8b0-7732-8e5c-303b0c2df5fc",
+    "itemId": "call_probe_4",
+    "startedAtMs": 1797584771296,
+    "environmentId": "local",
+    "reason": "`/bin/bash -c 'touch ovis-probe.txt'` requires approval by policy",
+    "command": "/bin/bash -c 'touch ovis-probe.txt'",
+    "cwd": "/home/user/work",
+    "commandActions": [
+      {
+        "type": "unknown",
+        "command": "touch ovis-probe.txt"
+      }
+    ],
+    "availableDecisions": [
+      "accept",
+      "cancel"
+    ]
+  }
+}

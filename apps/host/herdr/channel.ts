@@ -53,6 +53,8 @@ export class HerdrError extends Error {
   declare readonly fromReply: boolean;
   declare readonly failedCall?: true;
   declare readonly outcome?: string;
+  /** A code-owned name for the check that made this refusal, for the log only (never sent to a client). */
+  declare readonly check?: string;
 
   constructor(code: string, message: string, fromReply = false, failedCall = false, outcome?: string) {
     super(message);
@@ -62,6 +64,12 @@ export class HerdrError extends Error {
     if (failedCall) markFailedCall(this);
     if (outcome !== undefined) Object.defineProperty(this, "outcome", { value: outcome, enumerable: false });
   }
+}
+
+/** Names the check that raised a refusal (short kebab-case, owned by the code that checks): logged with `submit.refused`, never sent. */
+export function withCheck<E extends HerdrError>(error: E, check: string | undefined): E {
+  if (check !== undefined) Object.defineProperty(error, "check", { value: check, enumerable: false, configurable: true });
+  return error;
 }
 
 export function markFailedCall(error: HerdrError): void { Object.defineProperty(error, "failedCall", { value: true, enumerable: false }); }

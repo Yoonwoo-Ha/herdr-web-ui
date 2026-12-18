@@ -343,9 +343,17 @@ export function useConversationReads({
   useEffect(() => {
     if (connected && !ended) return;
     burnUnclaimedSyntheticSlot();
-    liveStreamRef.current = null;
-    setLiveStream(null);
-  }, [connected, ended]);
+    const current = liveStreamRef.current;
+    const turns = renderedState.current?.turns ?? [];
+    // After reconnect the next Codex delta may be only the tail of an item we saw before the socket dropped.
+    const next = !ended && agent === "codex" && current?.historyId !== undefined && current.historyId === history.current
+      && !current.settling && (current.textItemId !== undefined || current.thinkingItemId !== undefined)
+      ? applyConversationDelta(current, { type: "conversation-delta", pane_id: paneId, reset: true, resync: true },
+          { historyId: history.current, turnCount: turns.length, lastTurn: turns.at(-1) })
+      : null;
+    liveStreamRef.current = next;
+    setLiveStream(next);
+  }, [connected, ended, agent, paneId]);
 
   useEffect(() => {
     if ((state.source !== "scrollback" && !screenRead && !stale) || !visible || onTerminalOutput === undefined) return;

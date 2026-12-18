@@ -51,6 +51,7 @@ interface SubmitOptions {
   resendId?: string | undefined;
   generation?: number | undefined;
   commandKey?: string | undefined;
+  withheld?: "send" | "take_back" | undefined;
 }
 
 export function submitFrame(id: number, paneId: string, text: string, options: SubmitOptions): SubmitFrame {
@@ -67,6 +68,7 @@ export function submitFrame(id: number, paneId: string, text: string, options: S
     ...(options.sendAnyway ? { send_anyway: true } : {}),
     ...(options.resendId !== undefined ? { resend_id: options.resendId, resend_generation: options.generation ?? 0 } : {}),
     ...(options.commandKey !== undefined ? { command_key: options.commandKey } : {}),
+    ...(options.withheld !== undefined ? { withheld: options.withheld } : {}),
   };
 }
 

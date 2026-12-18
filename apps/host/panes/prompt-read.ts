@@ -26,7 +26,8 @@ import { opencodeSessionId } from "../agents/opencode/opencode.ts";
 import { agentPickerWaits, registry, SCREEN_READ_AGENTS } from "../dialogs/registry.ts";
 import { ANSI_RE, KEY, type OmoAsk, type ParsedPrompt, type PromptDraft, cleanLine, findLastIndex, finishPrompt, isDivider, own, parsedByPublicPrompt, publicPrompt } from "../dialogs/shared.ts";
 import { liveScreen, parsePrompt } from "../dialogs/live.ts";
-import { codexAsyncAnswerMatches } from "../dialogs/codex.ts";
+import { servedPagedQuestion } from "../agents/codex/codex-question.ts";
+import { codexAsyncAnswerMatches, codexPagedQuestionOpen } from "../dialogs/codex.ts";
 import { agyCardPending } from "../dialogs/agy.ts";
 import { sameText } from "../dialogs/omo.ts";
 import { OMP_REVIEW_HINT_RE, OMP_TABS_HINT_RE } from "../dialogs/omp.ts";
@@ -508,6 +509,10 @@ export async function readKnownPrompt(
     if (card) return { prompt: publicPrompt(piAskUserPrompt(paneId, piTranscript.path, card)) };
   }
   let screen = await liveScreen(paneId);
+  if (agent === "codex" && codexPagedQuestionOpen(screen)) {
+    const card = servedPagedQuestion(paneId, screen);
+    return { prompt: card && publicPrompt(card), screen, suppressFallback: true };
+  }
   const question = dialogs?.question;
   const call = question?.shown(screen) ? await recordRequest(paneId, question.record) : null;
   if (question && !call) return { prompt: null };

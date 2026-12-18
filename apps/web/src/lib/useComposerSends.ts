@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, type MutableRefObject } from "react";
 import { ApiError } from "@ovis/sdk/host";
 import { answerFromText, answerRefusal, needsConfirmation, type TypedAnswer } from "./promptAnswer.ts";
-import { composerDelivery, composerMessage, pendingActionUncertain, submitNote, submitNotTyped, submitRefusal, type DraftRefusal } from "./compose.ts";
+import { composerDelivery, composerMessage, pendingActionUncertain, submitNote, submitNotTyped, submitRefusal, withheldRefusal, type DraftRefusal } from "./compose.ts";
 import type { PaneSubmitRetention } from "./paneSubmitRetention.ts";
 import { pendingMessages, UNCONFIRMED_SEND } from "./pendingMessages.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
@@ -53,7 +53,7 @@ export interface ComposerSendsDeps {
   stillOpenNote: (open: { pane: string; agent: string; command: string; named: boolean; history: string | undefined }) => string;
   stillOpenNotedRef: MutableRefObject<boolean>;
   stillOpenRef: MutableRefObject<{ pane: string; agent: string; command: string; named: boolean; history: string | undefined } | null>;
-  submitComposerMessage: (text: string, delivery: SubmitDelivery, clearDraft?: string, sendAnyway?: boolean, pendingId?: string, resendGeneration?: number, agentOnly?: boolean, holdOnly?: boolean, commandKey?: string, selection?: SubmitSelection) => Promise<SubmitResult> | null;
+  submitComposerMessage: (text: string, delivery: SubmitDelivery, clearDraft?: string, sendAnyway?: boolean, pendingId?: string, resendGeneration?: number, agentOnly?: boolean, holdOnly?: boolean, commandKey?: string, selection?: SubmitSelection, withheld?: "send" | "take_back") => Promise<SubmitResult> | null;
   submitRetention: PaneSubmitRetention | null;
   t: Translate;
 }
@@ -88,7 +88,8 @@ export function useComposerSends(deps: ComposerSendsDeps) {
 
   const composerSend = useCallback(
     // `hold`: Alt+Enter, kept in the queued list for its Send now alone, whatever automatic sending or the agent's state says
-    (text: string, clearDraft?: string, sendAnyway = false, agentOnly = false, now = false, hold = false): boolean | string | DraftRefusal | Promise<boolean | string | DraftRefusal> => {
+    // `withheld`: Send it or Take it back on `text`, whose Enter into Claude Code the PC withheld (withheldRefusal)
+    (text: string, clearDraft?: string, sendAnyway = false, agentOnly = false, now = false, hold = false, withheld?: "send" | "take_back"): boolean | string | DraftRefusal | Promise<boolean | string | DraftRefusal> => {
       const started = performance.now();
       const pane = paneRef.current;
       const selected = agent === "codex" || agent === "claude" || agent === "opencode";
@@ -105,7 +106,8 @@ export function useComposerSends(deps: ComposerSendsDeps) {
       const asDraft = clearDraft !== undefined && text === clearDraft;
       if (pane !== null && asDraft && answering !== null) return submitNote("agent_blocked", "");
       // a hold is typed into nothing now: it is never an answer, and its Send now checks the menu then
-      if (pane !== null && answering !== null && !hold) {
+      // Send it and Take it back are never an answer: the PC refuses them while a menu is open
+      if (pane !== null && answering !== null && !hold && withheld === undefined) {
         // never typed into the agent's menu: only as one of its options, or its own reply row
         const choice = answerFromText(answering, text);
         if (choice === null) return answerRefusal(answering);
@@ -116,6 +118,24 @@ export function useComposerSends(deps: ComposerSendsDeps) {
         return sendAnswer(pane, answering, choice);
       }
       if (!socketRef.current?.connected || heldRef.current || secretRef.current !== null) return false;
+      // the PC checks Claude's box holds exactly this paste, and that it is the same Claude, before it presses anything
+      if (withheld !== undefined) {
+        const sentAt = Date.now(), sentAfter = pane === null ? null : waitingBaseline(waitingKey(machineId, pane));
+        const result = submitComposerMessage(text, "immediate", undefined, false, undefined, undefined, false, false, undefined, { expectedTarget: undefined, current }, withheld);
+        return result === null ? false : result.then((answer) => {
+          if (!answer.ok) {
+            // the paste stays in Claude's box after any other refusal, and so does the way out of it, unless the Claude it went to is gone
+            if (answer.code === "pending_target_changed") return submitRefusal(answer.code, answer.message, answer.draft, answer.box, agent);
+            return withheldRefusal(text, answer.code === "input_changed" ? undefined : submitNote(answer.code, answer.message, agent), answer.code === "input_changed");
+          }
+          if (withheld === "send" && pane !== null && current()) {
+            setChatLocalSend((now) => ({ key: now.key + 1, navigationGeneration: chatNavigation.current }));
+            rememberWaitingSend(waitingKey(machineId, pane), text, sentAt, stampedBaseline(sentAfter, answer.sendingAt, sentAt), timingPaint("send", started));
+            noteSent(pane, text);
+          }
+          return true;
+        });
+      }
       // A screen a peek left open in the terminal would take the message: Send says so and keeps it,
       // and the note's Send anyway sends it once (the recognizer may be wrong), as a plain send: it
       // answers this guard, never a box the server showed
@@ -172,6 +192,7 @@ export function useComposerSends(deps: ComposerSendsDeps) {
           if (draftKey !== null && command !== undefined && answer.code === "submit_partial" && answer.message === FALLBACK_ENTER_WITHHELD_MESSAGE) {
             composerDrafts.forgetCommand(draftKey, command);
           }
+          if (agent === "claude" && answer.code === "submit_partial" && answer.message === FALLBACK_ENTER_WITHHELD_MESSAGE && socket?.withheldEnter()) return withheldRefusal(text);
           return submitRefusal(answer.code, answer.message, answer.draft, answer.box, agent);
         }
         if (selection && !selection.current()) return true;

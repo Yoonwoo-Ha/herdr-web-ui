@@ -305,6 +305,18 @@ it("numbers typing for a bridge that gives input receipts, never xterm's own rep
   } finally { receipts.client.close(); older.client.close(); }
 });
 
+it.each(["send", "take_back"] as const)("never repeats a withheld paste for %s when either feature is missing", async (action) => {
+  for (const features of [["submit"], ["withheld-enter"], []]) {
+    const { client, socket } = ready(features);
+    try {
+      const before = socket.sent.length;
+      const result = await client.submit("w1:p1", "text", "payload", false, "immediate", undefined, false, undefined, undefined, false, false, undefined, undefined, undefined, action);
+      expect(result).toMatchObject({ ok: false, code: "withheld_unsupported" });
+      expect(socket.sent.slice(before)).toEqual([]);
+    } finally { client.close(); }
+  }
+});
+
 it("never sends an agent-only message as raw input when submit is absent", async () => {
   const { client, socket } = ready(["agent-only"]);
   try {

@@ -6,7 +6,7 @@
  * GitHub Actions (GITHUB_ACTIONS=true), where the PC's CI runner containers keep working. A VM has no marker.
  * OVIS_NO_HEAVY_MARKER names one more marker path (tests plant one there); it can add a refusal, never lift one.
  * Entry points that refuse: check.ts, the bun test preload, scripts/ci-tests.ts, the browser lanes (ci-browser.sh and
- * `bun run test:ui` before they build, ci-browser-parallel.ts, browser-checks.ts --run and the command it suggests) and
+ * `bun run test:ui` and `bun run test:send` before they build, ci-browser-parallel.ts, browser-checks.ts --run and the command it suggests) and
  * every script that imports test-herdr.ts or own-herdr.ts.
  */
 import { existsSync } from "node:fs";

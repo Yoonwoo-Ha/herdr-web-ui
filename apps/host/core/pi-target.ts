@@ -3,6 +3,7 @@ import { piTranscriptPath, piUnwrittenHeaderId, type PiTranscriptOptions } from 
 import { sessionBinding } from "../../../packages/protocol/live-session.ts";
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import type { AgentInfo, AgentSessionInfo } from "../../../packages/protocol/runtime-api.ts";
+import { withCheck } from "../herdr/channel.ts";
 import { HerdrError } from "../herdr/client.ts";
 import { reportAnsweredAt, reportClock } from "../herdr/report-clock.ts";
 import { samePendingIdentity, type PendingIdentity, type ReportRead } from "../panes/pending-input.ts";
@@ -13,7 +14,7 @@ type Seen = Pin & { readonly terminalId: string };
 /** One confirmed lookup: what piTranscriptPath found, the pin it makes when it confirmed one, and every read of herdr's record it made. */
 type Look = { readonly found: Awaited<ReturnType<typeof piTranscriptPath>>; readonly seen: Seen | undefined; readonly reads: readonly ReportRead[] };
 
-const piChanged = () => new HerdrError("pending_target_changed", "Pi changed conversations. Review the message before sending it again.");
+const piChanged = (check: string) => withCheck(new HerdrError("pending_target_changed", "Pi changed conversations. Review the message before sending it again."), check);
 
 /** herdr's own report of the pinned file: its Pi path report of the file the extension named, as Pi wrote it. */
 const namesPin = (report: AgentSessionInfo, pin: Pin): boolean =>
@@ -125,7 +126,7 @@ export function checkPiTarget(pinned: PendingIdentity, { seen, reads }: Pick<Loo
   const pin = pinned.piSession;
   if (!pin || reportHolds(pin, reads) || piPinLost(pinned) || !seen || seen.path !== pin.path || seen.selection !== pin.selection
     || (pin.fileIdentity !== null && seen.fileIdentity !== pin.fileIdentity) || seen.terminalId !== pinned.terminalId) {
-    throw piChanged();
+    throw piChanged("pi-pin-lost");
   }
 }
 
@@ -143,7 +144,7 @@ export function pinPiTarget(identity: PendingIdentity, { seen, reads }: Look): b
   const all = identity.reportRead === undefined ? reads : [identity.reportRead, ...reads];
   delete identity.reportRead;
   if (seen) checkPiTarget(identity, { seen, reads: all });
-  else if (reportHolds(identity.piSession, all) || piPinLost(identity)) throw piChanged();
+  else if (reportHolds(identity.piSession, all) || piPinLost(identity)) throw piChanged("pi-report-lost");
   return seen !== undefined;
 }
 
@@ -164,7 +165,7 @@ export function piSnapshotHolds(identity: PendingIdentity, snapshot: PendingIden
  * the resend's own capture can only strengthen (pinPiTarget).
  */
 export function adoptHeldPiPin(current: PendingIdentity, held: PendingIdentity): void {
-  if (!samePendingIdentity(held, current) || (held.session != null && current.session == null)) throw piChanged();
+  if (!samePendingIdentity(held, current) || (held.session != null && current.session == null)) throw piChanged("pi-held-pin-changed");
   if (!held.piSession) return;
   current.piSession = held.piSession;
   if (held.piSince !== undefined) current.piSince = held.piSince;
@@ -251,8 +252,8 @@ export function submittedPi(paneId: string, atArrival?: Promise<AgentInfo | null
       for (const read of answered) keepRead(identity, read);
     },
     watchNonPi(identity: PendingIdentity) {
-      if (openCode && identity.agent !== "opencode") throw new HerdrError("pending_target_changed", "OpenCode was in front when the message was submitted.");
-      if (foreground) throw new HerdrError("pending_target_changed", "Pi was in front when the message was submitted.");
+      if (openCode && identity.agent !== "opencode") throw withCheck(new HerdrError("pending_target_changed", "OpenCode was in front when the message was submitted."), "opencode-in-front");
+      if (foreground) throw withCheck(new HerdrError("pending_target_changed", "Pi was in front when the message was submitted."), "pi-in-front-submitted");
       if (!settled) {
         writer = identity;
         // Finishing discovery later cannot excuse a lost foreground match between paste and Enter.

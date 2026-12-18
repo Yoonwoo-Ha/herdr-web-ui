@@ -7,6 +7,7 @@ import { mergeCatalogSources } from "../agents/common/catalog-sources.ts";
 import { paneContext, resolveAgent } from "../agents/common/pane-context.ts";
 import { openCodeFlagVersion, openCodeInstalledVersion } from "../agents/opencode/opencode-service.ts";
 import { SHELL_AGENTS, type ShellAgentLocator } from "../agents/shell-agents.ts";
+import { withCheck } from "../herdr/channel.ts";
 import { agentManifests, agentRename, HerdrError, paneProcessInfo, paneRead } from "../herdr/client.ts";
 import { hcMachine } from "../herdr-core/runtime.ts";
 import { requestFault } from "../herdr/worded-errors.ts";
@@ -271,7 +272,7 @@ export class AgentController {
       if (!allowed()) throw new HerdrError("cancelled", "The side question is no longer current");
       const now = await this.transcript(paneId).catch(() => null);
       if (now?.source !== "agy-transcript" || !("agy" in now) || now.agy?.session !== session) {
-        throw new HerdrError("pending_target_changed", "The pane no longer runs that Antigravity conversation");
+        throw withCheck(new HerdrError("pending_target_changed", "The pane no longer runs that Antigravity conversation"), "agy-conversation-changed");
       }
       return undefined;
     }, () => inputController.promptAgent(writer, paneId, text, allowed)));

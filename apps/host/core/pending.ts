@@ -52,7 +52,7 @@ import { rememberCodexConsumed } from "../agents/codex/codex-consumed.ts";
 import { codexOpenRollout, paneCodexHomePlaced } from "../agents/codex/codex.ts";
 import type { OmoStatus } from "../agents/common/line-status.ts";
 import { heldOmoProcess, omoForegroundSession, type OmoForegroundSession } from "../agents/omo/omo.ts";
-import { AGENT_NOT_READY, CodexOwnScreenRefusal, createPendingTextDispatch, type PendingContextRead, TARGET_CHANGED } from "./pending-dispatch.ts";
+import { AGENT_NOT_READY, CodexOwnScreenRefusal, createPendingTextDispatch, type PendingContextRead, TARGET_CHANGED, targetChanged } from "./pending-dispatch.ts";
 import { createPendingFrames } from "./pending-frames.ts";
 import type { DeviceStore } from "../services/access/devices.ts";
 import { captureSubmittedTarget, createTargetWriter, isKnownShellForeground, type TargetWriterOptions, windowsShellIdle } from "./target-guard.ts";
@@ -77,7 +77,7 @@ const PANE_GONE = "pane_not_found";
 const isClient = (owner: PendingOwner): owner is Client => owner !== FIRST_MESSAGE_OWNER;
 /** a first message's lease is the delivering connection's, taken at each attempt: none is kept on the record */
 export type PendingItem = PendingRecord<PendingOwner, PendingLease | null>;
-export type SubmitReply = { ok: boolean; pending?: PendingMessage; sending_at?: string; code?: string; message?: string; refusal?: { draft: string | null; box: string | null; identity: PendingIdentity };
+export type SubmitReply = { ok: boolean; pending?: PendingMessage; sending_at?: string; code?: string; message?: string; /** the code-owned name of the check that refused (log only; never sent) */ check?: string; refusal?: { draft: string | null; box: string | null; identity: PendingIdentity };
   unannounced?: true; keepTurnGate?: true };
 /**
  * A picker of the agent's own that has the input of an agent no reader knows (registry agentPickerWaits: Devin's or
@@ -380,7 +380,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
       if (!confirmed) await submitted.target;
       if (identity.agent === null && (!isKnownShellForeground(processes, identity.processPid)
         || !await windowsShellIdle(identity.processPid, processes))) {
-        throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+        throw targetChanged("shell-not-idle");
       }
       submitted.watchNonPi(identity);
       return undefined;
@@ -620,7 +620,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
     const info = await paneProcessInfo(paneId);
     if (agent !== "pi" && info?.foreground_processes?.some(entry => runsAgentProgram(entry, "pi")
       || (!entry.argv?.length && typeof entry.pid === "number" && isPiProcess(processArgv(entry.pid) ?? [])))) {
-      throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+      throw targetChanged("pi-in-front");
     }
     return info;
   }
@@ -655,7 +655,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
     if (pinned) piSnapshotHolds(pinned, base);
     if (base.agent === "agy") {
       const selection = await agySelection(paneId);
-      if (!selection) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+      if (!selection) throw targetChanged("agy-selection-missing");
       base.agySelection = selection;
       base.agyVisit = agyVisit(paneId);
     }
@@ -738,10 +738,10 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
         // A foreground PID can now run a shell or another program (#511). OpenCode can switch sessions at the same PID.
         const now = await currentIdentity(paneId, pid ?? null, null, pinned ?? undefined);
         livePane = now.pane;
-        if (pinned && piSnapshotHolds(pinned, now.identity)) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+        if (pinned && piSnapshotHolds(pinned, now.identity)) throw targetChanged("pi-snapshot-lost");
         if (pinned && needsMatch && (pid == null || now.identity.processPid !== pid || !now.recognized
           || !samePendingIdentity(pinned, now.identity) || (pinned.session !== null && now.identity.session === null))) {
-          throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+          throw targetChanged("identity-changed");
         }
         if (pid == null || now.identity.processPid !== pid || !agentRuns(now.identity, now.recognized)) throw new HerdrError(AGENT_NOT_READY.code, AGENT_NOT_READY.message);
         return now.processes?.foreground_processes ?? [];
@@ -752,7 +752,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
       const matches = pinned?.agent === null
         ? isKnownShellForeground(info, pid) && (process.platform !== "win32" || !info?.other_machine)
         : pid == null || foreground.some((entry) => entry.pid === pid);
-      if (!matches) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+      if (!matches) throw targetChanged("foreground-process-changed");
       return foreground;
     };
     // /clear and /resume switch Claude's session in the same process, so its PID in front says nothing of the
@@ -765,11 +765,11 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
     let foreground = await inFront();
     if (session !== null) {
       const live = localClaude(pinned?.agent) ? (await foregroundChoice(paneId))?.value : await claudeForegroundSession(foreground);
-      if (live !== session) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+      if (live !== session) throw targetChanged("claude-foreground-stamp");
       foreground = await inFront();
     }
     if (checkOmo) {
-      if (!hasVerifiedOmoPin(pinned)) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+      if (!hasVerifiedOmoPin(pinned)) throw targetChanged("omo-pin-unverified");
       const omoPane = livePane ?? ({ pane_id: paneId, cwd: omo.sessionOf(paneId)?.cwd ?? null } as HerdrPane);
       const ownsPinned = async (procs: NonNullable<ProcessInfo["foreground_processes"]>): Promise<boolean> => {
         const live = await omoForegroundSession(omoPane, procs, undefined, pid ?? null);
@@ -780,22 +780,22 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
       };
       if (!(await ownsPinned(foreground))) {
         foreground = await inFront();
-        if (!(await ownsPinned(foreground))) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+        if (!(await ownsPinned(foreground))) throw targetChanged("omo-pin-not-owned-recheck");
       }
       foreground = await inFront();
-      if (!(await ownsPinned(foreground))) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+      if (!(await ownsPinned(foreground))) throw targetChanged("omo-pin-not-owned");
     }
     await sameStart(pinned);
     if (openCodeTarget !== undefined) {
       const shown = await paneGet(paneId);
-      if (sessionBinding(shown, options.currentLifetime?.()) !== openCodeTarget) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+      if (sessionBinding(shown, options.currentLifetime?.()) !== openCodeTarget) throw targetChanged("opencode-session-changed");
     }
   }
   /** Refuse a reused PID or a previously known start time that can no longer be read. */
   async function sameStart(pinned: PendingIdentity | null): Promise<void> {
     if (pinned?.processPid == null || pinned.processBirth == null) return;
     const birth = await processStartedAtAsync(pinned.processPid);
-    if (!samePendingIdentity(pinned, { ...pinned, processBirth: birth })) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+    if (!samePendingIdentity(pinned, { ...pinned, processBirth: birth })) throw targetChanged("process-birth-changed");
   }
   /**
    * The screen once more, right before a write: a masked prompt that came up while the other checks were
@@ -823,7 +823,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
       return screen;
     }
     if (pinned?.agySelection !== undefined && pinned.agySelection !== await agySelection(paneId)) {
-      throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+      throw targetChanged("agy-selection-changed");
     }
     await sameStart(pinned);
     // /tree can leave and return to the same leaf during either read without changing the PID.
@@ -861,7 +861,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
     // a read of herdr's report too, kept before any rule refuses it: a Pi pin judges it, an unpinned Pi message keeps it for the pin a Send now makes
     const reportLost = identity !== undefined && piSnapshotHolds(identity, current);
     if (identity && (reportLost || !samePendingIdentity(identity, current) || lost || lostSession || omoMismatch || (identity.requireProgram && !recognized))) {
-      throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+      throw targetChanged("pending-identity-changed");
     }
     if (identity) {
       identity.session ??= current.session;
