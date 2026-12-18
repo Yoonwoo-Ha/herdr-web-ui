@@ -829,7 +829,7 @@ export function App() {
 
   return (
     <RosterContext.Provider value={store}>
-    <PagePcs machines={machines} onAdded={actions.connectPc} desktopMode={desktopPcMode} desktopAccountVisible={desktopAccountVisible} shown={pcListShown} watching={auth?.role === "watch"} carrierLost={carrierLost !== null} terminal={machineSessions.peek("local")?.socket}>
+    <PagePcs browserDrive={auth?.role === "drive" && auth.via !== "portal" && auth.via !== "open"} machines={machines} onAdded={actions.connectPc} desktopMode={desktopPcMode} desktopAccountVisible={desktopAccountVisible} shown={pcListShown} watching={auth?.role === "watch"} carrierLost={carrierLost !== null} terminal={machineSessions.peek("local")?.socket}>
     <RosterActivity listed={machines} shown={sidebarMachines} selectedMachineId={selectedMachineId} selectedPaneId={selectedPaneId}
       presentedPaneId={presentedPaneId} panePresence={panePresence}
       onOpen={onRosterOpen}>

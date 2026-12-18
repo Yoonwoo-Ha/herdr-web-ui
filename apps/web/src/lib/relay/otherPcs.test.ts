@@ -4,7 +4,7 @@ import { openPage } from "../page.fixture.ts";
 import { bounded } from "../../../../host/relay/test-helpers.ts";
 import type { Machine } from "../../../../../packages/protocol/machines.ts";
 import { MuxProtocolError } from "../../../../../packages/mux/relay-mux.ts";
-import { ACCOUNT_REREAD_MS, FOLD_CLOSE_MS, NO_ROSTER_MS, OtherPcs, otherPcId, RETRY_MS, useAccountOtherPcs, type AccountOtherPc, type OtherPcEvents, type OtherPcsDeps, type OtherPcTransport } from "./otherPcs.ts";
+import { ACCOUNT_REREAD_MS, FOLD_CLOSE_MS, NO_ROSTER_MS, OtherPcs, otherPcId, RETRY_MS, useAccountOtherPcs, type AccountOtherPc, type OtherPcCandidate, type OtherPcEvents, type OtherPcsDeps, type OtherPcTransport } from "./otherPcs.ts";
 
 it("reads the account's PCs again each minute while the list is in sight in a shown window, and stops once it is out of sight", async () => {
   let reads = 0;
@@ -44,7 +44,7 @@ it("reads the account's PCs again each minute while the list is in sight in a sh
 });
 
 /** A list whose timers the test runs, and whose sessions to `pc1` open at once and stay silent until the test speaks for them. */
-function silentSessions() {
+function silentSessions(browser?: OtherPcCandidate["browser"]) {
   let now = 0;
   const timers: { at: number; run: () => void; off: boolean }[] = [];
   // each session's events attach once its open settles: what a test waits for, never a turn of the event loop
@@ -77,8 +77,8 @@ function silentSessions() {
     }
     now = end;
   };
-  pcs.setCandidates([{ server_id: "pc1", name: "Desk", relay: "wss://relay.ovis.sh" }]);
-  pcs.setInUse(otherPcId("pc1"));
+  pcs.setCandidates([{ server_id: "pc1", name: "Desk", relay: "wss://relay.ovis.sh", ...(browser && { browser }) }]);
+  if (!browser) pcs.setInUse(otherPcId("pc1"));
   const setHidden = (hidden: boolean) => { hiddenNow = hidden; visibility?.(); };
   return { pcs, sessions, attached, advance, setHidden, row: () => pcs.rows().find((row) => row.id === otherPcId("pc1")) };
 }
@@ -379,4 +379,49 @@ it("does not replace the current sidebar role with health from a closed connecti
     unsubscribe();
     pcs.dispose();
   }
+});
+
+const browser = { account: "account", signInId: "first", serverPublicKey: "verified" };
+
+it("a browser account PC opens on expand and stays up while selected, then releases its idle session", async () => {
+  const { pcs, sessions, attached, advance } = silentSessions(browser);
+  const id = otherPcId("pc1");
+  try {
+    expect(pcs.folded(id)).toBe(true);
+    expect(sessions).toHaveLength(0);
+    pcs.setFolded(id, false);
+    await attached(0);
+    sessions[0]!.events!.machines([desk]);
+    pcs.setInUse(id);
+    pcs.setFolded(id, true);
+    await advance(FOLD_CLOSE_MS);
+    expect(sessions[0]!.closed).toBe(0);
+    pcs.setInUse(null);
+    await advance(FOLD_CLOSE_MS - 1);
+    expect(sessions[0]!.closed).toBe(0);
+    await advance(1);
+    expect(sessions[0]!.closed).toBe(1);
+    expect(pcs.transportOf(id)).toBeUndefined();
+  } finally { pcs.dispose(); }
+});
+
+it("the same PC after a change of browser sign-in has no previous transport or terminal snapshot", async () => {
+  const { pcs, sessions, attached, row } = silentSessions(browser);
+  const id = otherPcId("pc1");
+  try {
+    pcs.setFolded(id, false);
+    await attached(0);
+    const previous = sessions[0]!.events!;
+    const snapshot = { panes: [], workspaces: [], tabs: [], agents: [], layouts: [], version: "test", protocol: 1 };
+    previous.machines([{ ...desk, snapshot }]);
+    expect(row()?.snapshot).toBe(snapshot);
+    pcs.setCandidates([{ server_id: "pc1", name: "Desk", relay: "wss://relay.ovis.sh", browser: { ...browser, signInId: "second" } }]);
+    expect(sessions[0]!.closed).toBe(1);
+    await attached(1);
+    previous.machines([{ ...desk, snapshot }]);
+    expect(row()?.snapshot).toBeNull();
+    pcs.setCandidates([]);
+    expect(sessions[1]!.closed).toBe(1);
+    expect(pcs.rows()).toHaveLength(0);
+  } finally { pcs.dispose(); }
 });

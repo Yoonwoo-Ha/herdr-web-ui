@@ -5,6 +5,7 @@
  * and the Ovis link page where the service has it, else the provider's device flow.
  */
 import { useCallback, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
+import { usePagePcs } from "./PagePcs.tsx";
 import type { AccountLimits } from "../../../../packages/protocol/protocol.ts";
 import { keepAddPcWaiting, thisPcInNoAccount } from "../lib/account/addThisPc.ts";
 import { deleteAccount, holdingSessionStore, installSignInAgain } from "../lib/account/deleteAccount.ts";
@@ -174,6 +175,7 @@ export function AccountSection({ onAccount, recheck = 0, opensAll, withdrawn, si
   const searching = useContext(SettingsQuery).length > 0;
   /** the account Manage account's sheet was opened for (the ways in, the plan and Delete account); null while it is shut */
   const [managedAccount, setManagedAccount] = useState<string | null>(null);
+  const { accountCheck } = usePagePcs();
   const bridge = desktopAccount();
   const pcService = pcServiceHere();
   const ownRedirect = useOwnWindowRedirect(bridge === null && pcService !== null);
@@ -759,6 +761,12 @@ export function AccountSection({ onAccount, recheck = 0, opensAll, withdrawn, si
         <>
           {/* who is signed in, on one line: the account's id is shown nowhere (G-106) */}
           <AccountHead provider={view.provider} plan={searching ? plan : null} onSignOut={signOut} {...(searching ? {} : { onManage: () => setManagedAccount(view.account) })} />
+          {accountCheck?.pcs.browserSignInId === null && accountCheck.account === view.account && !watching && (
+            <div className="settings-item">
+              <p>{t("Sign in again to connect to your other PCs.")}</p>
+              <button className="btn btn-primary" type="button" onClick={() => signIn(view.provider)}>{t("Sign in again")}</button>
+            </div>
+          )}
           {/* while a search runs the account's rows are the group's own; otherwise they wait in Manage account's sheet */}
           {searching && <>{methodsPart}{deleteParts}</>}
           {managing && (

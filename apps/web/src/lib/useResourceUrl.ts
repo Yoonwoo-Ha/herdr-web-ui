@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { revokeResourceUrl } from "./relay/resources.ts";
-import { getTransport, serverResourceUrl } from "./transport.ts";
+import { getTransport, serverResourceUrl, usesRelay } from "./transport.ts";
 
 export interface ResourceUrlState {
   readonly url: string | null;
@@ -14,7 +14,7 @@ export interface ResourceUrlState {
 export function useResourceUrlState(path: string | null, retry = 0): ResourceUrlState {
   const transport = getTransport();
   const target = useMemo(() => ({ path, transport }), [path, transport, retry]);
-  const direct = path === null || !path.startsWith("/api/") || transport.kind === "native";
+  const direct = path === null || !path.startsWith("/api/") || !usesRelay(path, transport);
   const [resolved, setResolved] = useState<{ target: typeof target; state: ResourceUrlState } | null>(null);
   useEffect(() => {
     const path = target.path;

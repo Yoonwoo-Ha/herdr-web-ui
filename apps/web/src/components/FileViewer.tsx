@@ -48,7 +48,7 @@ import { readFilePreviewText, SOURCE_PREVIEW_LINES, type FilePreviewText } from 
 import { readerHref } from "../lib/fileReader.ts";
 import type { FilePresentation } from "../lib/filePresentation.ts";
 import { apiFetch } from "../lib/host.ts";
-import { getTransport } from "../lib/transport.ts";
+import { getTransport, usesRelay } from "../lib/transport.ts";
 import { useResourceUrl, useResourceUrlState } from "../lib/useResourceUrl.ts";
 import { RelayResourceTooLargeError } from "../lib/relay/resources.ts";
 import { fileFailure, fileFailureText, type FileFailure } from "../lib/fileFailure.ts";
@@ -403,7 +403,7 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
     // at once, not at the next render: only taking the frame away gives the keys back
     flushSync(() => { setScriptsFor(null); setStopped(info?.path ?? null); });
   });
-  const relay = getTransport().kind === "relay";
+  const relay = usesRelay(url);
   const resource = useResourceUrlState(info !== null && info.kind !== "text" && info.kind !== "image" ? url : null);
   const urlSrc = relay ? resource.url : url;
   const pageSrc = useResourceUrl(!relay && htmlPage && !source ? pageUrl : null);
@@ -419,7 +419,7 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
   // views (a touch screen) draw only the first page there. The desktop app's window says for itself
   // whether it has the viewer (pdfViewerEnabled).
   const touch = useMediaQuery("(pointer: coarse)");
-  const builtInPdf = navigator.pdfViewerEnabled === true && !touch;
+  const builtInPdf = navigator.pdfViewerEnabled === true && !touch && (!relay || getTransport().kind === "relay");
   const download = useResourceUrlState(savedHere || info === null || mediaDownload ? null : fileUrl(info.path, paneId, true));
   const downloadHref = mediaDownload ? resource.url : download.url;
   // Where a download link saves nothing (the Android app's WebView drops it) or would load the file

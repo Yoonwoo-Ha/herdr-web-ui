@@ -11,7 +11,7 @@ const WASM = Buffer.concat([Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x0
 async function fixture(check: (serve: (path: string, encoding?: string | null) => Promise<Response>, distDir: string) => Promise<void>) {
   const root = mkdtempSync(join(tmpdir(), "herdr-static-encoding-"));
   // each copy sits where it sits in the repository, so the imports between them hold
-  for (const file of ["apps/host/routes/static.ts", "apps/host/platform/entries.ts", "packages/protocol/web-policy.ts", "packages/protocol/render-host.ts"]) {
+  for (const file of ["apps/host/routes/static.ts", "apps/host/platform/entries.ts", "packages/protocol/web-policy.ts", "packages/protocol/render-host.ts", "packages/protocol/relay-regions.ts"]) {
     mkdirSync(dirname(join(root, file)), { recursive: true });
     writeFileSync(join(root, file), readFileSync(join(import.meta.dir, "../../..", file)));
   }

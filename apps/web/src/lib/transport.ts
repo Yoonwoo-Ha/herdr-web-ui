@@ -33,6 +33,8 @@ export interface Transport {
   openSocket(url: string): WebSocketLike;
   openEventSource(url: string): EventSourceLike;
   resourceUrl(path: string, signal?: AbortSignal): string | Promise<string>;
+  /** A PC-served page may route only some of its resources over device sessions. */
+  usesRelay?(path: string): boolean;
   /** The carrier a relay transport has up now; undefined while it reconnects. */
   readonly route?: "relay" | "direct" | undefined;
   /** While a relay transport reconnects: `pc`, the relay has nobody for the PC; `relay`, no relay was reached. */
@@ -148,4 +150,8 @@ export function setTransport(transport: Transport): void {
 
 export function serverResourceUrl(path: string, transport: Transport = current, signal?: AbortSignal): string | Promise<string> {
   return path.startsWith("/api/") ? transport.resourceUrl(path, signal) : path;
+}
+
+export function usesRelay(path: string, transport: Transport = current): boolean {
+  return transport.kind === "relay" || transport.usesRelay?.(path) === true;
 }

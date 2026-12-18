@@ -11,7 +11,7 @@ import { actualSizeFactor, arrowAction, wrapIndex, zoomPercent, type GalleryImag
 import { imageFile, saveInApp, saveRoute, shareFile } from "../lib/saveImage.ts";
 import { nativeModalOver } from "../lib/useFocusTrap.ts";
 import { useResourceUrl } from "../lib/useResourceUrl.ts";
-import { getTransport } from "../lib/transport.ts";
+import { usesRelay } from "../lib/transport.ts";
 import { FIT, MAX_ZOOM, MIN_ZOOM, PAN_STEP, STEP, zoomAt, type View } from "./MermaidLightbox.tsx";
 import { cn } from "./ui/cn.ts";
 import { UiDialog } from "./ui/Dialog.tsx";
@@ -93,7 +93,7 @@ export function ImageLightbox({ images, index, onClose, filmstrip = true }: {
   // saves those same bytes to Downloads
   const [route] = useState(saveRoute);
   const viaShare = route !== "link";
-  const download = useResourceUrl(viaShare ? null : image?.src.startsWith("/api/") && getTransport().kind === "relay"
+  const download = useResourceUrl(viaShare ? null : image?.src.startsWith("/api/") && usesRelay(image.src)
     ? `${image.src}${image.src.includes("?") ? "&" : "?"}download=1` : image?.src ?? null);
   const many = count > 1;
   const showStrip = filmstrip && many;

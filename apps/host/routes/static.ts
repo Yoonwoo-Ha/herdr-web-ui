@@ -9,6 +9,7 @@ import type { BunFile } from "bun";
 import { existsSync } from "node:fs";
 import { join, normalize, resolve, sep } from "node:path";
 import { accountServiceOrigin, CSP_DIRECTIVES, DEFAULT_ACCOUNT_SERVICE, IMMUTABLE_CACHE, pagePolicy, parseFrameAncestors, REVALIDATE, shellContentSecurityPolicy } from "../../../packages/protocol/web-policy.ts";
+import { GLOBAL_RELAY, REGIONAL_RELAYS } from "../../../packages/protocol/relay-regions.ts";
 import { RENDER_HOST_HTML, RENDER_HOST_PATH } from "../../../packages/protocol/render-host.ts";
 import { ASSETS } from "../platform/entries.ts";
 
@@ -59,14 +60,28 @@ export const CONTENT_SECURITY_POLICY = CSP_DIRECTIVES.join("; ");
 /** A host name or bracketed IPv6 address, nothing that could end or add a directive. */
 const FRAMEABLE_HOST = /^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*|\[[0-9a-f:.]+\])$/i;
 
+/** A directory entry never extends the page policy. Only configured and built-in relay origins do. */
+function browserRelays(): string {
+  const relays = new Set([GLOBAL_RELAY, ...REGIONAL_RELAYS]);
+  const configured = process.env["OVIS_RELAY_URL"];
+  if (configured) {
+    try {
+      const url = new URL(configured);
+      if (url.protocol === "wss:" && !url.username && !url.password && FRAMEABLE_HOST.test(url.hostname)) relays.add(url.origin);
+    } catch { /* a malformed setting adds nothing */ }
+  }
+  return [...relays].join(" ");
+}
+
 const cspCache = new Map<string, string>();
 const warnedFrameAncestors = new Set<string>();
 
 /** The policy for a request from `origin` (requestOrigin): its host's other ports may be framed. */
 export function contentSecurityPolicy(origin?: string, options?: { allowFrameAncestors?: boolean }): string {
   const account = accountServiceOrigin(process.env["OVIS_ACCOUNT_SERVICE_URL"] ?? DEFAULT_ACCOUNT_SERVICE);
+  const relays = account === null ? "" : browserRelays();
   const rawAncestors = options?.allowFrameAncestors === false ? "" : (process.env["OVIS_FRAME_ANCESTORS"] ?? "");
-  const key = `${origin ?? ""}\0${account ?? ""}\0${rawAncestors}`;
+  const key = `${origin ?? ""}\0${account ?? ""}\0${relays}\0${rawAncestors}`;
   const cached = cspCache.get(key);
   if (cached !== undefined) return cached;
   let host: string | null = null;
@@ -84,7 +99,8 @@ export function contentSecurityPolicy(origin?: string, options?: { allowFrameAnc
   }
   const policy = CSP_DIRECTIVES.map((directive) => {
     if (directive === "frame-src 'self'" && frameable) return `frame-src 'self' http://${host}:* https://${host}:*`;
-    if (directive === "connect-src 'self'" && account !== null) return `connect-src 'self' ${account}`;
+    if (directive === "connect-src 'self'" && account !== null) return `connect-src 'self' ${account} ${relays}`;
+    if (directive === "media-src 'self'" && account !== null) return "media-src 'self' blob:";
     if (directive === "frame-ancestors 'none'" && ancestors.origins.length > 0) return `frame-ancestors 'self' ${ancestors.origins.join(" ")}`;
     return directive;
   }).join("; ");

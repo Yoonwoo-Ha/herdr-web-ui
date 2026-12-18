@@ -246,11 +246,11 @@ server's bridge token, which asks for its own install by revision.
 The request must also come from this app's own page: the `X-Herdr-Update: 1` header, same origin,
 no query. Anything else gets 403 `forbidden`. The app sends the header on every PC request.
 
-Adding a PC of the account ([account.md](account.md#adding-a-pc-of-your-account)) follows the same
-table. A PC added that way admits this server as a device that only watches it: one row for every
-device of this PC, which that PC could not revoke one by one, so it answers every write that comes
-through here, adding PCs there included, with 403 `read_only` until this PC tells it which device
-asks (a later change).
+Saved server connections to a PC of the account ([account.md](account.md#adding-a-pc-of-your-account)) follow the same
+table. A signed-in browser can also open that PC from the sidebar with its own device permissions.
+A saved server connection provides read-only access. The destination sees one device for the whole
+server and cannot revoke individual clients of that server. It rejects terminal input and requests
+to add another PC over the shared connection with 403 `read_only`.
 
 ### Installing Ovis on a PC over SSH
 

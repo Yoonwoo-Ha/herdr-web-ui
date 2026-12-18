@@ -6,6 +6,7 @@ import "./Machines.css";
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore } from "../../../../packages/account/store.ts";
 import { CheckOpenAgain, AddBack, usePagePcs, type PageAccountRow } from "./PagePcs.tsx";
 import { StatusDot } from "./StatusDot.tsx";
+import { relayFailureText } from "./relayFailureText.ts";
 import { pcWordText } from "./relayPcState.tsx";
 import { useT } from "../lib/i18n.ts";
 import { pcRemoval, useRemovals } from "../lib/relay/removedPcs.ts";
@@ -18,7 +19,16 @@ interface SidebarAccountProps {
 
 /** Account rows are visible without a relay connection. Only a joined PC can add a ready peer. */
 export function SidebarAccountPcs(props: SidebarAccountProps) {
-  const { accountCheck } = usePagePcs();
+  const { accountCheck, accountPcs } = usePagePcs();
+  const t = useT();
+  // A browser opens its own tree. While it is being listed, or if opening failed, never offer a
+  // second, permanent server pairing as the retry for a device sign-in.
+  if (accountCheck && accountCheck.pcs.browserSignInId !== undefined && !accountCheck.autoLink) {
+    return <>{accountPcs.map(({ pc, row }) =>
+      <AccountPcRow key={pc.server_id} row={row} pc={pc} tail={props.tails?.get(`pc:${pc.server_id}`)}
+        pcs={accountCheck.pcs} declined={false} hidden={props.hidden === true} onAdd={undefined}
+        failedWith={row.failure ? relayFailureText(t, row.failure, pc.name).copy : undefined} />)}</>;
+  }
   return accountCheck && <SidebarAccountRows key={accountCheck.account} {...props} check={accountCheck} />;
 }
 

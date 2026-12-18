@@ -1123,6 +1123,9 @@ export class RelayTransport implements Transport {
 
   get server(): RelayServerInfo | undefined { return this.known; }
 
+  /** AUTH_OK already names the device's rights before the first roster or health read arrives. */
+  get role(): RelayChannel["role"] | undefined { return this.channel?.role; }
+
   /** The PC's row this session signed in, or was admitted, as: the one its channel saved. Undefined while none is open. */
   get deviceId(): string | null | undefined { return this.channel?.device.device_id; }
 

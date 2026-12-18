@@ -1,3 +1,8 @@
+import { ensureBuiltClient, runClientDir } from "./built-client.ts";
+import { paneRead, workspaceClose, workspaceCreate } from "../apps/host/herdr/client.ts";
+import { paneStorageId } from "../packages/protocol/machines.ts";
+import { shownRow } from "./shown-rows.ts";
+import { openSettingsPage } from "./settings-page.ts";
 import { visitPcList } from "./relay-qa-list.ts";
 /**
  * A signed-in device opening a PC newly admitted by an old account service, in a real
@@ -30,13 +35,16 @@ import { fulfillFromPages, loadPagesSite, type PagesSite } from "./pages-static.
 import { relayBrowserSocket } from "./relay-browser-bridge.ts";
 import { closeMarked, whileOpen } from "./relay-qa-teardown.ts";
 
+await ensureBuiltClient("relay-new-pc-press-regression");
+await import("./test-herdr.ts");
+
 const APP = "https://app.ovis.sh";
 const ACCOUNT_SERVICE = "https://account.ovis.sh";
 const RELAY = "wss://relay.test";
 const PHONE = { width: 390, height: 844 } as const;
 const DESK = { width: 1440, height: 900 } as const;
 type Size = typeof PHONE | typeof DESK;
-type Way = "address" | "row" | "launch";
+type Way = "address" | "row" | "launch" | "sidebar";
 const evidence = ensureEvidenceDir();
 const cleanup: (() => unknown)[] = [];
 const fake = new FakeAccountService();
@@ -54,7 +62,7 @@ const relayUrl = (url: string): string => { const target = new URL(url); return 
  * add over SSH end. One a device, so no join or row of another device is in its way (a PC asks the account service about
  * a join at most once in 10 seconds).
  */
-async function newPc(account: string) {
+async function newPc(account: string, label = "Desk") {
   const dir = mkdtempSync(join(tmpdir(), "ovis-relay-new-pc-press-"));
   const synced = deferred<void>();
   const relayService = new RelayService({ stateDir: dir, relay: RELAY, connect: (url) => {
@@ -62,8 +70,8 @@ async function newPc(account: string) {
     socket.addEventListener("message", (event) => { if (typeof event.data === "string" && event.data.includes('"sync"')) synced.resolve(); });
     return socket;
   } });
-  const pc = createServer({ port: 0, hostname: "127.0.0.1", stateDir: dir, token: "", tailscaleOwner: null, sidecar: false, registerBridge: false,
-    relay: relayService, accountService: { url: ACCOUNT_SERVICE, fetch: (request) => fake.fetch(request) }, usage: new UsageService(undefined, []),
+  const pc = createServer({ distDir: runClientDir(), port: 0, hostname: "127.0.0.1", stateDir: dir, token: "", tailscaleOwner: null, sidecar: false, registerBridge: false,
+    relayPcSocket: url => new WebSocket(relayUrl(url)), relay: relayService, accountService: { url: ACCOUNT_SERVICE, fetch: (request) => fake.fetch(request) }, usage: new UsageService(undefined, []),
     tailnetPcs: { readStatus: async () => null }, sshCandidates: { sshDir: join(dir, "no-ssh"), readStatus: async () => null } });
   let stopped = false;
   const stop = async (): Promise<void> => { if (stopped) return; stopped = true; await relayService.shutdown(); await pc.stop(); rmSync(dir, { recursive: true, force: true }); };
@@ -83,7 +91,7 @@ async function newPc(account: string) {
   const call = (path: string, method: string, body: unknown) => fake.fetch(new Request(`${ACCOUNT_SERVICE}${path}`, {
     method, headers: { authorization: `Bearer ${owner}`, "content-type": "application/json" }, body: JSON.stringify(body),
   }));
-  const listed = await call(`/v1/pcs/${identity.server_id}`, "PUT", { label: "Desk", public_key: Buffer.from(importPublicKey(identity.public_key)).toString("hex"), relay: RELAY });
+  const listed = await call(`/v1/pcs/${identity.server_id}`, "PUT", { label, public_key: Buffer.from(importPublicKey(identity.public_key)).toString("hex"), relay: RELAY });
   assert.ok(listed.ok, `the PC is listed: ${listed.status} ${await listed.text()}`);
   const admitted = await call(`/v1/pcs/${identity.server_id}/admit`, "POST", {});
   assert.ok(admitted.ok, `the PC is admitted: ${admitted.status} ${await admitted.text()}`);
@@ -96,7 +104,7 @@ async function newPc(account: string) {
     assert.equal(answer.status, 200, "the PC's own window lists its joins");
     return (await answer.json() as { joins: unknown[] }).joins;
   };
-  return { id: identity.server_id, joins, stop };
+  return { id: identity.server_id, origin, joins, stop, sessions: () => relayService.status().sessions, mailbox: pc.context.services.accountMailbox };
 }
 
 /**
@@ -105,6 +113,7 @@ async function newPc(account: string) {
 async function device(browser: Browser, site: PagesSite, size: Size, way: Way): Promise<void> {
   const name = `${size.width}-${way}`;
   const account = `acct_${name.replaceAll("-", "_")}`;
+  const host = way === "sidebar" ? await newPc(account, "Host PC") : null;
   const pc = await newPc(account);
   // the provider's sign-in is that account's
   fake.signInAs("github", account);
@@ -118,7 +127,7 @@ async function device(browser: Browser, site: PagesSite, size: Size, way: Way): 
   await context.route(/^https:\/\/account\.ovis\.sh\//, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    const cors = { "access-control-allow-origin": APP, "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, PUT, DELETE" };
+    const cors = { "access-control-allow-origin": host?.origin ?? APP, "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, PUT, DELETE" };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
     if (path === "/v1/admissions" && request.method() === "POST") admissionPosts++;
     // The sign-in's key goes in the account's device list.
@@ -137,7 +146,8 @@ async function device(browser: Browser, site: PagesSite, size: Size, way: Way): 
     }
     return route.fulfill({ status: answer.status, headers: { ...Object.fromEntries(answer.headers), ...cors }, body: Buffer.from(await answer.arrayBuffer()) });
   });
-  await context.routeWebSocket(/^wss:\/\/relay\.test\//, (ws) => relayBrowserSocket(ws, () => relayUrl(ws.url())));
+  const closed = deferred<void>();
+  await context.routeWebSocket(/^wss:\/\/relay\.test\//, (ws) => relayBrowserSocket(ws, () => relayUrl(ws.url()), undefined, undefined, undefined, () => closed.resolve()));
   const page = await context.newPage();
   page.setDefaultTimeout(30_000);
   const errors: string[] = [], said: string[] = [], went: string[] = [];
@@ -145,6 +155,83 @@ async function device(browser: Browser, site: PagesSite, size: Size, way: Way): 
   page.on("console", (message) => { if (message.type() === "warning" || message.type() === "error") said.push(message.text()); });
   page.on("framenavigated", (frame) => { if (frame === page.mainFrame()) went.push(frame.url()); });
   const where = async (): Promise<string> => `at ${page.url()}, relay state ${await page.locator("main[data-relay-state]").first().getAttribute("data-relay-state").catch(() => "none")}, sheet ${await page.locator("[data-add-pc-phase]").first().getAttribute("data-add-pc-phase").catch(() => "none")}; went ${went.join(" -> ")}; console ${said.join(" | ") || "quiet"}`;
+
+  if (host) {
+    // A PC-served browser has a sign-in and no key yet. Only the account service is a fixture.
+    const registration = deferred<void>();
+    page.on("response", response => {
+      if (response.url() === `${ACCOUNT_SERVICE}/v1/devices` && response.request().method() === "POST" && response.ok()) registration.resolve();
+    });
+    const pairRequests: string[] = [];
+    page.on("request", request => {
+      const path = new URL(request.url()).pathname;
+      if (/^\/api\/machines\/relay\/account\/(start|pair)$/.test(path)) pairRequests.push(path);
+    });
+    await page.goto(`${host.origin}/api/health`);
+    await page.evaluate(({ service, account, token }) => new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open("ovis-account", 1);
+      request.onupgradeneeded = () => { request.result.createObjectStore("account"); };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const tx = request.result.transaction("account", "readwrite");
+        tx.objectStore("account").put({ service, account, sign_in_id: "fixture", provider: "github", access_token: token,
+          refresh_token: "fixture-refresh", expires_at: Date.now() + 3_600_000 }, "session");
+        tx.oncomplete = () => { request.result.close(); resolve(); };
+        tx.onabort = () => reject(tx.error);
+      };
+    }), { service: ACCOUNT_SERVICE, account, token: fake.issueToken(account) });
+    try {
+      await page.goto(host.origin, { waitUntil: "domcontentloaded" });
+      await bounded(registration.promise, 12_000, "browser sign-in key registration");
+      await pc.mailbox.readSnapshot();
+      const header = page.getByRole("button", { name: "Expand Desk", exact: true });
+      await header.waitFor({ timeout: 12_000 });
+      assert.equal(pc.sessions(), 0);
+      assert.equal(await page.getByText("Add to this PC", { exact: true }).count(), 0);
+      const workspace = await workspaceCreate({ cwd: tmpdir(), label: "browser-pc-account" });
+      cleanup.push(() => workspaceClose(workspace.workspace.workspace_id));
+      await header.click();
+      const opened = page.getByRole("button", { name: "Collapse Desk", exact: true });
+      const group = page.locator(".machine-group").filter({ has: opened });
+      const workspaceRow = group.locator(`.workspace-group[data-workspace=${JSON.stringify(workspace.workspace.workspace_id)}] .workspace-select`).first();
+      await workspaceRow.waitFor({ timeout: 15_000 });
+      assert.equal(pc.sessions(), 1);
+      assert.equal(await group.getByText("View only", { exact: true }).count(), 0);
+      assert.equal(await group.getByRole("button", { name: "New workspace · Desk" }).count(), 1);
+      assert.deepEqual(pairRequests, []);
+      assert.equal(admissionPosts, 0);
+      assert.deepEqual(errors, []);
+      await opened.click();
+      await header.waitFor();
+      await header.click();
+      await opened.waitFor();
+      assert.equal(pc.sessions(), 1);
+      await workspaceRow.click();
+      const paneId = workspace.root_pane.pane_id;
+      const terminal = `.terminal-stack[data-pane-owner=${JSON.stringify(paneStorageId(`shell-pc-${pc.id}`, paneId))}]`;
+      const rows = shownRow(terminal);
+      await page.waitForFunction(rows => [...document.querySelectorAll(rows)].some(el => el.textContent?.trim()), rows);
+      await page.locator(`${terminal} .xterm-screen`).click();
+      await page.keyboard.type("echo device-tree-ok");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(rows => [...document.querySelectorAll(rows)].some(el => el.textContent?.trim() === "device-tree-ok"), rows);
+      assert.match((await paneRead({ paneId })).text, /^device-tree-ok\s*$/m);
+      await page.keyboard.press("ControlOrMeta+Shift+Comma");
+      await openSettingsPage(page, "PCs & devices");
+      await page.getByRole("button", { name: "Sign out of GitHub", exact: true }).click();
+      await bounded(closed.promise, 5_000, "peer session close after sign-out");
+      await page.locator('.machine-group[aria-label="PC Desk"]').waitFor({ state: "detached", timeout: 5_000 });
+      assert.deepEqual(errors, []);
+      console.log("PASS browser account tree: expand, type in the peer terminal, reuse the session and close on sign-out");
+    } catch (error) {
+      console.error("Browser tree state", await page.locator(".machine-list").innerText({ timeout: 1_000 }).catch(() => "no sidebar"), errors, said.slice(-6));
+      throw error;
+    }
+    await closeMarked(context);
+    await pc.stop();
+    await host.stop();
+    return;
+  }
 
   // a new tab signs in, which registers its key; its sign-in's launch is the launch this runs `way` "launch" by
   const joinsBefore = (await pc.joins()).length;
@@ -186,6 +273,9 @@ try {
   const browser = await launchBrowser();
   cleanup.push(() => closeMarked(browser));
   for (const [size, way] of [[PHONE, "address"], [DESK, "address"], [PHONE, "row"], [DESK, "row"], [PHONE, "launch"], [DESK, "launch"]] as const) await device(browser, site, size, way);
+  process.env["OVIS_RELAY_URL"] = RELAY;
+  process.env["OVIS_ACCOUNT_SERVICE_URL"] = ACCOUNT_SERVICE;
+  await device(browser, site, DESK, "sidebar");
   console.log("PASS relay account-key open: at 390 and 1440, the address, My PCs row, launch and reload open without pressing or asking for approval");
 } catch (error) {
   code = 1;

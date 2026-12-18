@@ -370,7 +370,17 @@ export function MachineSidebar(props: Props) {
   // another PC the page opens itself is driven or watched as that PC admitted this device, whatever the page's PC did
   const group = (machine: Machine, neighbours: readonly Machine[], offlineFolded = false) => <MachineGroup key={machine.id} {...props} agentOwnItems={(paneId) => { const row = ownMenu.rowOf(machine.id, paneId); return row === undefined ? [] : ownMenu.items(row, { listed: !hideAgentsList }); }} watching={otherPcServer(machine.id) === null ? props.watching || machine.view_only === true : machine.view_only === true} machine={machine} headerless={headerless && machine.id === loneHost} offlineFolded={offlineFolded} canHide={canHideMachine(roster, hiddenIds, machine.id)} onHide={() => hideMachine(machine.id)} tail={tails.get(machine.id)} arrange={offlineFolded ? null : pcArrange(machine.id, neighbours)} />;
   // One keyed row list: a recovering PC moves up without remounting, so Check again can return focus to its header.
-  const signInNotice = keyPcs?.removedSignIn !== undefined
+  const browserNeedsKey = page.accountCheck?.pcs.browserSignInId === null && page.accountCheck.joined
+    && page.accountCheck.pcs.pcs?.some(pc => !ownListed.some(machine => !machine.view_only && (machine.server_id === pc.server_id || machine.relay?.server_id === pc.server_id)));
+  const signInNotice = browserNeedsKey ? (
+    <div className="update-notice" role="status">
+      <span>{t("Sign in again to connect to your other PCs.")}</span>
+      <button type="button" className="btn" onClick={() => {
+        requestSettingsPage({ page: "environments" });
+        props.actions.openSettings();
+      }}>{t("Sign in again")}</button>
+    </div>
+  ) : keyPcs?.removedSignIn !== undefined
     // a signed-out desktop signs in on Add a connection's relay tab (AccountSection signInElsewhere), not in an account group
     ? <DesktopSignInAgain key={keyPcs.removedSignIn.sign_in_id} removed={keyPcs.removedSignIn} onSignIn={() => {
         requestSettingsPage({ page: "environments" });
@@ -663,8 +673,8 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
   useEffect(() => {
     if (!newOnceOnline || !online) return;
     setNewOnceOnline(false);
-    onNew(machine.id);
-  }, [newOnceOnline, online, onNew, machine.id]);
+    if (canCreate) onNew(machine.id);
+  }, [newOnceOnline, online, canCreate, onNew, machine.id]);
   const newHere = canCreate ? () => props.onNew(machine.id)
     // the PC's own fold, not a filter's view of it: that is what connects it
     : otherPc && !props.watching ? () => { if (collapsed) toggleCollapsed(); setNewOnceOnline(true); } : undefined;

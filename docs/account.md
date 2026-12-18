@@ -72,7 +72,16 @@ A PC joins the account with one press of **Add this PC to my account** on its ow
 page is signed in to the account. The PC proves its relay key to the account service, the service
 lists it, and the account's devices open it from then on. From a terminal, `ovis add` does the same.
 
-**Add to this PC** adds a [view-only connection](remote-pcs.md) to the PC serving the page.
+On a PC's own web page, expand another PC in the sidebar to open it with the browser's registered
+sign-in key. The browser checks the directory key against the PC's ID. It connects to the PC over
+the relay, and that PC decides what this device may do. The page keeps at most three such sessions
+open. Folding an unused PC releases its session after two minutes. Hiding the page closes them,
+and a sign-out drops the browser's trees. A PC that the host already controls keeps its route.
+An existing shared view-only connection stays saved and the browser's own tree takes its place
+in the list while available.
+
+**Add to this PC** in earlier versions saved a [view-only connection](remote-pcs.md) on the PC serving the page.
+Servers with `OVIS_SIDEBAR_AUTO_LINK_ACCOUNT_PCS=1` still use this form of automatic linking.
 For example, if you open your workstation's page in a laptop browser and add a Mac, the
 workstation can now show the Mac's sessions. The green dot means the Mac answered a check.
 The sidebar shows a failed connection's reason below the Mac's name.

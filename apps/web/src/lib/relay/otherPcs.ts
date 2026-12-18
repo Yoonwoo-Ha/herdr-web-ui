@@ -67,6 +67,8 @@ export interface OtherPcCandidate {
   readonly relay: string;
   /** the last finished check's finding object: a failed open is tried again only after a newer one that answered */
   readonly check?: { readonly kind: string } | undefined;
+  /** On a PC-served page only this browser sign-in and this verified directory route can open the row. */
+  readonly browser?: { readonly account: string; readonly signInId: string; readonly serverPublicKey: string };
 }
 
 /**
@@ -89,7 +91,7 @@ export interface AccountOtherPc {
 }
 
 /** A session to one PC: what routedTransport sends that PC's requests through. */
-export type OtherPcTransport = Transport & { close(): void };
+export type OtherPcTransport = Transport & { close(): void; readonly role?: "watch" | "drive" | undefined };
 
 export interface OtherPcEvents {
   /** the PC's roster pushed, or read again (its own entry is this row's) */
@@ -107,7 +109,7 @@ export interface OtherPcsDeps {
    * Opens a session with this device's saved key for the PC; rejects when it cannot (off, revoked, gone). `fatal`: the
    * PC turned this device away after it was in, so no later attempt can do better.
    */
-  open(serverId: string, signal: AbortSignal, fatal: (error: Error) => void): Promise<OtherPcTransport>;
+  open(serverId: string, signal: AbortSignal, fatal: (error: Error) => void, candidate: OtherPcCandidate): Promise<OtherPcTransport>;
   /** subscribes to the PC's machine events over its session, for the row `machineId` */
   events(machineId: string, transport: OtherPcTransport, events: OtherPcEvents): () => void;
   readonly hidden: () => boolean;
@@ -352,6 +354,21 @@ export class OtherPcs {
 
   /** The PCs this device may list as trees: the front page's off ones stay its links, as do ones that failed to open. */
   setCandidates(candidates: readonly OtherPcCandidate[]): void {
+    // Never carry a browser's transport, retry or cached terminal roster across sign-ins or unlisting.
+    for (const prior of this.candidates) {
+      if (!prior.browser) continue;
+      const next = candidates.find(pc => pc.server_id === prior.server_id);
+      if (next?.browser?.signInId === prior.browser.signInId && next.browser.account === prior.browser.account
+        && next.browser.serverPublicKey === prior.browser.serverPublicKey && next.relay === prior.relay) continue;
+      const id = otherPcId(prior.server_id);
+      this.lastSelf.delete(id);
+      this.herdrOf.delete(id);
+      this.watched.delete(id);
+      this.retries.get(id)?.cancel?.();
+      this.retries.delete(id);
+      this.close(id);
+      this.forgetFailure(prior.server_id);
+    }
     for (const [serverId, check] of this.failed) {
       const now = candidates.find((candidate) => candidate.server_id === serverId)?.check;
       // a PC that sent no roster answers its checks all the same: only Check again offers it again
@@ -475,7 +492,8 @@ export class OtherPcs {
       this.reconcile();
       for (const listener of this.listeners) listener();
     };
-    connection.opening = this.deps.open(serverId, connection.abort.signal, (error) => failed(error, true));
+    const candidate = this.candidates.find(pc => pc.server_id === serverId)!;
+    connection.opening = this.deps.open(serverId, connection.abort.signal, (error) => failed(error, true), candidate);
     connection.opening.then((transport) => {
       if (this.connections.get(machineId) !== connection) { transport.close(); return; }
       connection.transport = transport;
@@ -494,7 +512,8 @@ export class OtherPcs {
         const health = (await response.json()) as { herdr?: HerdrIdentity; auth?: { role?: string } };
         // asked once the body is in: a connection closed while it came (its row reopened) says nothing of the new one
         if (this.connections.get(machineId) !== connection) return;
-        if (health.auth?.role === "watch") this.watched.add(machineId); else this.watched.delete(machineId);
+        if (health.auth?.role === "watch") this.watched.add(machineId);
+        else if (health.auth?.role === "drive") this.watched.delete(machineId);
         const herdr = health.herdr;
         if (typeof herdr?.version === "string" && Number.isInteger(herdr.protocol)) this.herdrOf.set(machineId, herdr);
         this.publish();
@@ -586,7 +605,7 @@ export class OtherPcs {
         // reached, the PC says how its own herdr is (an error keeps its last workspaces, greyed)
         error: up ? self!.error : unusable ? away!.error : null,
         state: up ? self!.state : unusable ? "error" : connection === undefined ? (retrying ? "connecting" : "disconnected") : connection.self !== null ? "reconnecting" : "connecting",
-        ...(this.watched.has(id) ? { view_only: true as const } : {}),
+        ...(connection?.transport?.role === "watch" || this.watched.has(id) ? { view_only: true as const } : {}),
         snapshot: self?.snapshot ?? null,
         ...(this.herdrOf.has(id) ? { herdr: this.herdrOf.get(id)! } : self?.herdr === undefined ? {} : { herdr: self.herdr }),
         ...(self?.runtime === undefined ? {} : { runtime: self.runtime }),
@@ -640,7 +659,7 @@ let installed: OtherPcs | null = null;
 const NO_ROWS: readonly Machine[] = [];
 const noSubscription = (): (() => void) => () => {};
 
-/** The hosted app's list for the PC whose page this is, set before its app renders; null anywhere else. */
+/** Browser-owned PC trees, installed before the app renders. */
 export function installOtherPcs(pcs: OtherPcs | null): void {
   if (installed !== pcs) installed?.dispose();
   installed = pcs;
@@ -835,6 +854,7 @@ export function routedTransport(base: Transport, pcs: Pick<OtherPcs, "transportO
   };
   return {
     kind: base.kind,
+    usesRelay: (path) => resolve(path).transport.kind === "relay",
     get route() { return base.route; },
     get unreached() { return base.unreached; },
     get security() { return base.security; },

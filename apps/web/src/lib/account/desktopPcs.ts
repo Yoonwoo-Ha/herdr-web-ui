@@ -18,8 +18,8 @@ import { thisDeviceLabel } from "../phone.ts";
 import { useWindowPcTunnels } from "./windowPcTunnels.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT, myPcs } from "./myPcs.ts";
 import { accountNow, indexedAccountService, type AccountService } from "../../../../../packages/account/service.ts";
-import { AccountServiceError, SIGN_IN_AGAIN_CODES, SignedOutError } from "../../../../../packages/account/service-wire.ts";
-import { signInKey } from "./signInKey.ts";
+import { SignedOutError } from "../../../../../packages/account/service-wire.ts";
+import { pcListKey } from "./signInKey.ts";
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore, type AccountSession, type AccountStore, type LinkSignIn, type ListedPcName } from "../../../../../packages/account/store.ts";
 
 /** A PC is checked again at most this often by a read, and the list is read again this often while shown; Check again asks at once. */
@@ -42,31 +42,15 @@ export type KeyPcsRead =
   | { readonly kind: "no-key"; readonly session: AccountSession }
   | { readonly kind: "listed"; readonly pcs: readonly AccountTarget[]; readonly publicKey?: string; readonly account?: string };
 
-/** The sign-ins whose key the service refused in this page: refused once, not asked on every read. */
-const refused = new Set<string>();
-
 export async function readKeyPcs(deps: Omit<KeyPcsDeps, "check">, label: string, keyReady?: (publicKey: string) => void): Promise<KeyPcsRead> {
   const session = await deps.service.session();
   if (session === undefined || session.sign_in_id === undefined) {
     const removed = await deps.store.get("removed_signin");
     return removed === undefined ? { kind: "signed-out" } : { kind: "removed", account: removed.account, sign_in_id: removed.sign_in_id, ...(removed.pcs === undefined ? {} : { pcs: removed.pcs }) };
   }
-  let key = await deps.store.get("signin_key");
-  if (key === undefined || key.account !== session.account || key.sign_in_id !== session.sign_in_id || key.no === null) {
-    const signIn = `${session.account} ${session.sign_in_id}`;
-    if (refused.has(signIn)) return { kind: "no-key", session };
-    // only a refusal a sign-in again answers ends here; any other failure (a service that could not be reached or
-    // answered 5xx or 429, a sign-in that ended meanwhile) throws, and the next read asks again
-    try {
-      // a service without device keys yet (G5): nothing to open by key, and signing in again would not change that
-      key = (await signInKey(deps.store, deps.service, session, label)) ?? undefined;
-      if (key === undefined) return { kind: "listed", pcs: [] };
-    } catch (error) {
-      if (!(error instanceof AccountServiceError && SIGN_IN_AGAIN_CODES.includes(error.code))) throw error;
-      refused.add(signIn);
-      return { kind: "no-key", session };
-    }
-  }
+  const key = await pcListKey(deps.store, deps.service, session, label);
+  if (key === null) return { kind: "no-key", session };
+  if (key === undefined) return { kind: "listed", pcs: [] };
   // Renew this key's signs stream before a slow directory read can cost the server its live tunnels.
   // The stream alone authorizes no opens or signatures.
   keyReady?.(key.key.public_spki);

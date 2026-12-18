@@ -7,7 +7,7 @@
  */
 import { newKey, type AccountSession, type AccountStore, type SignInKey } from "../../../../../packages/account/store.ts";
 import type { AccountService } from "../../../../../packages/account/service.ts";
-import { AccountServiceError, AccountServiceUnreachableError, sameSignIn, SignedOutError } from "../../../../../packages/account/service-wire.ts";
+import { AccountServiceError, AccountServiceUnreachableError, SIGN_IN_AGAIN_CODES, sameSignIn, SignedOutError } from "../../../../../packages/account/service-wire.ts";
 
 export const SIGN_IN_KEY_REGISTERED_EVENT = "ovis:sign-in-key-registered";
 
@@ -71,4 +71,29 @@ export async function trySignInKey(store: AccountStore, service: AccountService,
     if (error instanceof AccountServiceError || error instanceof AccountServiceUnreachableError || error instanceof SignedOutError) return null;
     throw error;
   }
+}
+
+/** The sign-ins whose key the service refused in this page: refused once, not asked on every read. */
+const refused = new Set<string>();
+
+/** A registered key for opening this device's PC list. Null asks for a fresh sign-in, undefined means an older service. */
+export async function pcListKey(store: AccountStore, service: AccountService, session: AccountSession, label: string): Promise<SignInKey | null | undefined> {
+  if (session.sign_in_id === undefined) return null;
+  let key = await store.get("signin_key");
+  if (key === undefined || key.account !== session.account || key.sign_in_id !== session.sign_in_id || key.no === null) {
+    const signIn = `${session.account} ${session.sign_in_id}`;
+    if (refused.has(signIn)) return null;
+    // only a refusal a sign-in again answers ends here; any other failure (a service that could not be reached or
+    // answered 5xx or 429, a sign-in that ended meanwhile) throws, and the next read asks again
+    try {
+      // a service without device keys yet (G5): nothing to open by key, and signing in again would not change that
+      key = (await signInKey(store, service, session, label)) ?? undefined;
+      if (key === undefined) return undefined;
+    } catch (error) {
+      if (!(error instanceof AccountServiceError && SIGN_IN_AGAIN_CODES.includes(error.code))) throw error;
+      refused.add(signIn);
+      return null;
+    }
+  }
+  return key;
 }
