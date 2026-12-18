@@ -85,6 +85,7 @@ What Google Play has:
 
 | Version (versionCode) | Built from | Where it went |
 |---|---|---|
+| 1.0.14 (22) | tag `v0.5.17` | live on Google Play since 2026-12-17 (production, every country) |
 | 1.0.13 (21) | tag `v0.5.16` | internal testing |
 | 1.0.12 (20) | tag `v0.5.15` | internal testing |
 | 1.0.11 (19) | tag `v0.5.14` | internal testing |
@@ -92,8 +93,8 @@ What Google Play has:
 | 1.0.9 (17) | tag `v0.5.12` | internal testing |
 | 1.0.8 (16) | tag `v0.5.11` | not recorded |
 | 1.0.7 (15) | tag `v0.5.10` | internal testing only (2026-11-26), not sent to review |
-| 1.0.6 (14) | main at `ab037b30` | internal testing, and sent to production review on 2026-11-21 |
-| 1.0.5 (13) | main at `d30527fd` | live on Google Play |
+| 1.0.6 (14) | main at `ab037b30` | internal testing, sent to production review on 2026-11-21, then live on Google Play until 1.0.14 |
+| 1.0.5 (13) | main at `d30527fd` | live on Google Play from 2026-11-21 until 1.0.6 |
 
 ## 3. Store listing
 

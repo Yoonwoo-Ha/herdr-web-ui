@@ -1,8 +1,10 @@
 {
   "android": [
-    { "version": "1.0.5", "build": 13, "live_since": "2026-11-21", "client": null }
+    { "version": "1.0.5", "build": 13, "live_since": "2026-11-21", "client": null },
+    { "version": "1.0.14", "build": 22, "live_since": "2026-12-17", "client": "0.5.17" }
   ],
   "ios": [
-    { "version": "1.0.2", "build": 11, "live_since": "2026-11-20", "client": null }
+    { "version": "1.0.2", "build": 11, "live_since": "2026-11-20", "client": null },
+    { "version": "1.0.8", "build": 17, "live_since": "2026-12-17", "client": "0.5.17" }
   ]
 }

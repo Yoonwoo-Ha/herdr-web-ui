@@ -66,12 +66,13 @@ What App Store Connect has:
 
 | Version (build) | Built from | Where it went |
 |---|---|---|
+| 1.0.8 (17) | tag `v0.5.17` | approved, on sale since 2026-12-17 |
 | 1.0.7 (16) | tag `v0.5.15` | internal TestFlight testing only |
 | 1.0.6 (15) | tag `v0.5.14` | internal TestFlight testing only |
 | 1.0.5 (14) | tag `v0.5.13` | internal TestFlight testing only |
 | 1.0.4 (13) | tag `v0.5.12` | internal TestFlight testing only |
 | 1.0.3 (12) | tag `v0.5.11` (`ba4d41e3`) | internal TestFlight testing only, not submitted for review |
-| 1.0.2 (11) | main at `d30527fd` | approved, on sale since 2026-11-20 |
+| 1.0.2 (11) | main at `d30527fd` | approved, on sale from 2026-11-20 until 1.0.8 |
 | build 10 | `0c4f0673` | the build before build 11 |
 
 Check App Store Connect for a later build before uploading. The App and OvisNotifications targets
