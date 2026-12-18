@@ -914,9 +914,9 @@ export class Connection {
       }
       case "item/started": {
         const item = isObject(params["item"]) ? params["item"] : {};
-        // a subagent Codex starts is told on the parent's thread before its own thread runs; a client that did not
-        // start it gets no thread/started for it (0.171.0)
-        if (item["type"] === "subAgentActivity" && typeof item["agentThreadId"] === "string" && item["agentThreadId"] !== threadId) {
+        // Codex 0.171.0 omits the child's thread/started for observers. An interaction can name the parent.
+        if (item["type"] === "subAgentActivity" && item["kind"] === "started"
+          && typeof item["agentThreadId"] === "string" && item["agentThreadId"] !== threadId) {
           this.subagents.add(item["agentThreadId"]);
           // its turn came first and was taken for the pane's: the parent, which runs a turn now, is
           if (this.thread === item["agentThreadId"] && threadId !== null) { this.own(threadId, true); this.turn = "running"; }
