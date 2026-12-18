@@ -11,6 +11,7 @@ import { drawsNoDroplet } from "./draws-no-droplet.ts";
 import { sheetsSettled } from "./sheets-settled.ts";
 import type { Machine } from "../packages/protocol/protocol.ts";
 import { routeDrained } from "./drained-route.ts";
+import { machineEventTold } from "./machine-event-wait.ts";
 import { recordHistory, tracedWait } from "./history-trace.ts";
 import type { FileViewerShared } from "./file-viewer-regression.ts";
 import type { FileViewerReader } from "./file-viewer-reader-regression.ts";
@@ -73,6 +74,10 @@ export async function fileViewerTransitions(m: FileViewerShared, a: FileViewerRe
       await readerContext.close();
     }
   }
+  // A part that starts with these units has read nothing of the server yet, which may still be on its first read of
+  // herdr: the roster names this PC before it holds its session. Its machine events say when it does.
+  await machineEventTold(origin, (event) => event.type === "machines" && Boolean(event.machines.find((machine) => machine.id === "local")?.snapshot),
+    "the server held this PC's session", 15_000);
   const roster: { machines: Machine[] } = await (await context.request.get(`${origin}/api/machines`)).json();
   const local = roster.machines.find((machine) => machine.id === "local");
   assert.ok(local?.snapshot);
@@ -265,6 +270,8 @@ export async function fileViewerTransitions(m: FileViewerShared, a: FileViewerRe
     const contents = page.getByRole("dialog", { name: "toc.html", exact: true });
     for (const close of ["Close file", "scrim"]) {
       await contentsLink.tap();
+      // a press on the sheet while it still rises can come up beside the button it went down on, which clicks nothing
+      await sheetsSettled(page);
       await contents.getByRole("button", { name: "Run scripts", exact: true }).click();
       await frame.getByText("contents ran", { exact: true }).waitFor();
       // the sheet is still rising when the page shows: a click aimed into the frame meanwhile lands beside the anchor
@@ -315,7 +322,23 @@ export async function fileViewerTransitions(m: FileViewerShared, a: FileViewerRe
       const mediaLink = page.getByRole("button", { name: "page media", exact: true });
       const mediaPage = page.getByRole("dialog", { name: "page-media.html", exact: true });
       const recording = mediaPage.frameLocator(".file-viewer-page").locator("#take");
-      const loads = (query: string | null = null) => recording.evaluate((element: HTMLAudioElement, query) => new Promise<string>((done) => {
+      // Each wait on the recording's events is bounded and says where the recording stood: two CI runs waited out the
+      // lane's bound (which is not run again) for a play and a refused address that never answered.
+      const answered = async <T>(what: string, answer: Promise<T>): Promise<T> => {
+        let timer: Timer | undefined;
+        // the page's state is read with a bound of its own: a page that answers nothing still lets the failure through
+        const stood = async (): Promise<string> => {
+          const read = recording.evaluate((element: HTMLAudioElement) => ({ networkState: element.networkState, readyState: element.readyState,
+            error: element.error?.code ?? null, paused: element.paused, currentTime: element.currentTime, src: element.currentSrc }))
+            .then((state) => JSON.stringify(state), (reason: unknown) => `unreadable (${String(reason)})`);
+          return await Promise.race([read, Bun.sleep(5_000).then(() => "unread: the page did not answer within 5 s")]);
+        };
+        const unanswered = new Promise<never>((_, fail) => {
+          timer = setTimeout(() => void stood().then((state) => fail(new Error(`${what}: no answer in 20 s; the recording: ${state}; page media descriptors open: ${live.size}`))), 20_000);
+        });
+        try { return await Promise.race([answer, unanswered]); } finally { clearTimeout(timer); }
+      };
+      const loads = (query: string | null = null) => answered(`the recording's ${query ?? "first"} load`, recording.evaluate((element: HTMLAudioElement, query) => new Promise<string>((done) => {
         if (query === null && element.readyState >= 1) return done("loaded");
         if (query === null && element.error !== null) return done("error");
         const settle = (outcome: string) => () => {
@@ -332,7 +355,7 @@ export async function fileViewerTransitions(m: FileViewerShared, a: FileViewerRe
           address.search = `?${query}`;
           element.src = address.href;
         }
-      }), query);
+      }), query));
       const openPage = async () => {
         await mediaLink.tap();
         await mediaPage.getByRole("button", { name: "Run scripts", exact: true }).click();
@@ -346,7 +369,7 @@ export async function fileViewerTransitions(m: FileViewerShared, a: FileViewerRe
         await mediaPage.waitFor({ state: "hidden" });
       };
       const first = await openPage();
-      const played = await recording.evaluate((element: HTMLAudioElement) => new Promise<number>((done, fail) => {
+      const played = await answered("the recording's play", recording.evaluate((element: HTMLAudioElement) => new Promise<number>((done, fail) => {
         const start = element.currentTime;
         const moved = () => {
           if (element.currentTime <= start) return;
@@ -356,13 +379,13 @@ export async function fileViewerTransitions(m: FileViewerShared, a: FileViewerRe
         };
         element.addEventListener("timeupdate", moved);
         element.play().catch(fail);
-      }));
+      })));
       assert.ok(played > 0, "the recording plays");
-      const seeked = await recording.evaluate((element: HTMLAudioElement) => new Promise<number>((done, fail) => {
+      const seeked = await answered("the recording's seek", recording.evaluate((element: HTMLAudioElement) => new Promise<number>((done, fail) => {
         element.addEventListener("seeked", () => done(element.currentTime), { once: true });
         element.addEventListener("error", () => fail(new Error(`media error ${element.error?.code}`)), { once: true });
         element.currentTime = 900;
-      }));
+      })));
       assert.equal(Math.round(seeked), 900, "the recording seeks");
       assert.equal(await loads("again"), "loaded", "its address answers again");
       // lapsed: past its lifetime the address is dropped, and the page's next ask is refused
@@ -392,13 +415,18 @@ export async function fileViewerTransitions(m: FileViewerShared, a: FileViewerRe
     imagePage.on("pageerror", (error) => imageErrors.push(error.message));
     await imagePage.addInitScript(() => {
       new MutationObserver(() => {
-        for (const image of document.querySelectorAll<HTMLImageElement>('img.markdown-image[alt="Chat broken inline"]')) image.loading = "eager";
+        for (const image of document.querySelectorAll<HTMLImageElement>("img.markdown-image")) image.loading = "eager";
       }).observe(document, { childList: true, subtree: true });
     });
     const brokenImage = imagePage.getByRole("button", { name: "Chat broken inline", exact: true }).and(imagePage.locator(".markdown-file"));
     const brokenFallback = brokenImage.waitFor({ state: "attached", timeout: 10_000 });
     await imagePage.goto(`${origin}/?pane=${encodeURIComponent(pane)}&view=chat`);
     await brokenFallback;
+    // Every picture of the chat drawn before a press on it or beside it: a picture whose size is not yet known holds a
+    // slot of its own shape, and drawn under a press it moves what lies under the pointer between the press's down and
+    // its up, so the click lands on neither
+    await imagePage.waitForFunction(() => document.querySelector(".chat-transcript .image-slot.is-loading") === null
+      && [...document.querySelectorAll<HTMLImageElement>(".chat-transcript img.markdown-image")].every((image) => image.complete));
     await brokenImage.click({ trial: true });
     assert.equal(await imagePage.locator(".markdown-image-open button, .markdown-image-open a").count(), 0);
     assert.equal(await imagePage.getByRole("button", { name: "Chat broken inline", exact: true }).count(), 1);
@@ -406,6 +434,7 @@ export async function fileViewerTransitions(m: FileViewerShared, a: FileViewerRe
     const brokenFile = imagePage.getByRole("dialog", { name: "broken.png", exact: true });
     await brokenFile.waitFor();
     assert.equal(await imagePage.getByRole("dialog", { name: "Image viewer", exact: true }).count(), 0);
+    await sheetsSettled(imagePage);
     await brokenFile.getByRole("button", { name: "Close file", exact: true }).click();
     await brokenFile.waitFor({ state: "detached" });
     console.log("PASS a failed inline Markdown image has one file action and never opens the image viewer");
@@ -428,6 +457,7 @@ export async function fileViewerTransitions(m: FileViewerShared, a: FileViewerRe
     assert.equal(await markdownThumb.evaluate((node) => node === document.activeElement), true);
     await imagePage.keyboard.press("Space");
     await markdownGallery.waitFor();
+    await sheetsSettled(imagePage);
     await markdownGallery.getByRole("button", { name: "Close", exact: true }).click();
     await markdownGallery.waitFor({ state: "detached" });
     assert.equal(await markdownThumb.evaluate((node) => node === document.activeElement), true);

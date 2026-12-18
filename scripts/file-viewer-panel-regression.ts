@@ -481,6 +481,8 @@ export async function fileViewerPanel(m: FileViewerShared, a: FileViewerReader) 
     await linked.waitFor();
     assert.doesNotMatch(await linked.locator(".file-viewer-meta").getAttribute("title") ?? "", /\/docs\//);
     console.log("PASS A link in a Markdown preview opens the file it names");
+    // the linked file's viewer rises anew: a press while it rises can come up beside the button and click nothing
+    await sheetsSettled(page);
     await page.getByRole("button", { name: "Close file", exact: true }).click();
     await page.locator(".file-viewer").waitFor({ state: "hidden" });
 
