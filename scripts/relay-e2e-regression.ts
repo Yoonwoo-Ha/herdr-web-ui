@@ -308,7 +308,18 @@ async function main(): Promise<void> {
 
     const roster = await workspaceCreate({ cwd: desk.dir, label: "relay-e2e-roster" });
     workspaces.push(roster.workspace.workspace_id);
-    await page.locator(`.workspace-group[data-workspace=${JSON.stringify(roster.workspace.workspace_id)}]`).waitFor();
+    // the row comes with the roster read the PC's notice asks for (machines-changed, lib/machineEventStream.ts), an HTTP
+    // stream the page's relay mux opens only while its OPEN budget allows (CLIENT_OPEN_RATE, refilled on the page's
+    // clock): once the steps above spent that budget the read waits for page time, which this frozen clock gives only
+    // when run. It runs frame by frame until the row shows, never onto the roster's own backstop read (STREAM_BACKSTOP_MS,
+    // lib/useMachineRoster.ts: every 30 s of page time from the first roster, read at the paused T0 + 1 s), so the row
+    // is the notice's; a read let out may still be on its way, so the row is then waited for in wall time
+    const rosterRow = page.locator(`.workspace-group[data-workspace=${JSON.stringify(roster.workspace.workspace_id)}]`);
+    const backstopFrom = T0.getTime() + 1000;
+    const rosterAsked = await page.evaluate(() => Date.now());
+    const nextBackstop = backstopFrom + (Math.floor((rosterAsked - backstopFrom) / 30_000) + 1) * 30_000;
+    for (let at = rosterAsked; at + 16 < nextBackstop && !(await rosterRow.isVisible()); at += 16) await page.clock.runFor(16);
+    await rosterRow.waitFor();
     note(`roster: workspace ${roster.workspace.workspace_id} created in herdr -> its sidebar row arrived over the relay's event stream`);
 
     const enrolled = desk.devices.list(null).length;
