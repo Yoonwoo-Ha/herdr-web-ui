@@ -837,6 +837,7 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
     const draggingRow = dragWorkspaceId === workspace.workspace_id;
     const liftedRow = touchDrag?.source === workspace.workspace_id;
     const workspacePrs = prByWorkspace.get(workspace.workspace_id) ?? [];
+    const hasPrBadge = workspacePrs.length > 0 && !editingWorkspace && Boolean(prContext);
     return <li
       className={cn(
         "workspace workspace-group pane-item relative flex flex-col rounded-md transition-opacity duration-[var(--dur-fast)] ease-out motion-reduce:transition-none",
@@ -970,31 +971,18 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
           </span>
         </div>;
         }}</RosterPanes>
-        {workspacePrs.length > 0 && !editingWorkspace && prContext && (
-          <WorkspacePrBadge
-            prs={workspacePrs}
-            twoLine={twoLine}
-            menuOpen={menuOpen}
-            onOpenPanel={(pr) => prContext.onOpenWorkspacePr({
-              machineId,
-              paneId: initialPane.pane_id,
-              workspaceTitle: rowTitle,
-              branch: workspacePrs[0]?.head_ref,
-              checkoutPath: workspace.worktree?.checkout_path ?? initialPane.cwd ?? "",
-              prs: workspacePrs,
-              initialPr: pr,
-            })}
-          />
-        )}
         <div className={cn(
           "workspace-actions items-center flex-none",
           editingWorkspace ? "hidden" : "flex",
-          !editingWorkspace && !twoLine && "[@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:absolute [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:inset-y-0 [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:right-[var(--space-6)] [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:w-[var(--space-6)] [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:[&_.sidebar-row-action]:w-full",
+          !editingWorkspace && !twoLine && (hasPrBadge
+            ? "[@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:relative [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:z-[1] [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:self-stretch [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:w-[var(--space-6)] [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:-ml-[var(--space-6)] [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:[&_.sidebar-row-action]:w-full"
+            : "[@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:absolute [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:inset-y-0 [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:right-[var(--space-6)] [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:w-[var(--space-6)] [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:[&_.sidebar-row-action]:w-full"),
           !editingWorkspace && (menuOpen
             ? cn("overflow-visible opacity-100 visible", twoLine ? "w-auto" : "w-auto [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:w-[var(--space-6)]")
             : cn(
                 "w-0 overflow-hidden opacity-0 invisible group-focus-within/wh:w-auto group-focus-within/wh:overflow-visible group-focus-within/wh:opacity-100 group-focus-within/wh:visible group-hover/wh:w-auto group-hover/wh:overflow-visible group-hover/wh:opacity-100 group-hover/wh:visible [@media(pointer:coarse)]:w-auto [@media(pointer:coarse)]:overflow-visible [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:visible",
                 !twoLine && "group-focus-within/wh:[@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:w-[var(--space-6)] group-hover/wh:[@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:w-[var(--space-6)]",
+                !twoLine && hasPrBadge && "[@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:pointer-events-none group-focus-within/wh:[@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:pointer-events-auto group-hover/wh:[@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:pointer-events-auto",
                 selected && "[@media(max-width:768px)]:w-auto [@media(max-width:768px)]:overflow-visible [@media(max-width:768px)]:opacity-100 [@media(max-width:768px)]:visible",
               )),
         )}>
@@ -1017,6 +1005,20 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
             <Ellipsis aria-hidden="true" />
           </button>
         </div>
+        {hasPrBadge && prContext && (
+          <WorkspacePrBadge
+            prs={workspacePrs}
+            onOpenPanel={(pr) => prContext.onOpenWorkspacePr({
+              machineId,
+              paneId: initialPane.pane_id,
+              workspaceTitle: rowTitle,
+              branch: workspacePrs[0]?.head_ref,
+              checkoutPath: workspace.worktree?.checkout_path ?? initialPane.cwd ?? "",
+              prs: workspacePrs,
+              initialPr: pr,
+            })}
+          />
+        )}
       </div>
       {inlineError?.workspaceId === workspace.workspace_id && <p className={INLINE_ERROR_CLASS} role="alert">{inlineError.message}{inlineError.detail !== null && <><br /><code>{inlineError.detail}</code></>}</p>}
       {/* the worktrees drawn under it go on from the same branch: the last agent is a tee, not an elbow */}

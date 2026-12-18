@@ -96,8 +96,6 @@ export function prStateText(item: PullRequestOverviewItem, t: ReturnType<typeof 
 
 export interface WorkspacePrBadgeProps {
   prs: readonly PullRequestOverviewItem[];
-  twoLine: boolean;
-  menuOpen: boolean;
   onOpenPanel: (pr?: { repo: string; number: number }) => void;
 }
 
@@ -106,9 +104,9 @@ export interface WorkspacePrBadgeProps {
  * - Single PR: icon + `#number`
  * - Multiple PRs: aggregate icon + `+N`
  * - Hovering opens an interactive mini-list of up to 8 PRs (titles, statuses, direct GitHub links)
- * - Clicking the badge jumps straight to this worktree's native PullRequestPanel.
+ * - Clicking the badge opens this worktree's focused PR list dialog.
  */
-export function WorkspacePrBadge({ prs, twoLine, menuOpen, onOpenPanel }: WorkspacePrBadgeProps) {
+export function WorkspacePrBadge({ prs, onOpenPanel }: WorkspacePrBadgeProps) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -155,9 +153,7 @@ export function WorkspacePrBadge({ prs, twoLine, menuOpen, onOpenPanel }: Worksp
         delay={160}
         closeDelay={180}
         className={cn(
-          "workspace-pr-badge inline-flex flex-none items-center gap-1 rounded px-1.5 py-[1px] mr-[var(--space-1)] border-0 font-mono text-[11px] font-semibold leading-tight cursor-pointer transition-[margin,opacity] duration-[var(--dur-fast)] hover:opacity-85 focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]",
-          !twoLine && "[@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:group-hover/wh:mr-[var(--space-6)] [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:group-focus-within/wh:mr-[var(--space-6)]",
-          !twoLine && menuOpen && "[@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:mr-[var(--space-6)]",
+          "workspace-pr-badge inline-flex flex-none items-center gap-1 rounded px-1.5 py-[1px] ml-[var(--space-1)] mr-[var(--space-1)] border-0 font-mono text-[11px] font-semibold leading-tight cursor-pointer transition-opacity duration-[var(--dur-fast)] hover:opacity-85 focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]",
           presentation.badgeClass,
         )}
         aria-label={label}
