@@ -1,5 +1,6 @@
 import { forwardKind, machineRoute, nonCanonicalPath, type MachineRoute } from "../services/machines/machine-routing.ts";
 import { forwardMachineRequest } from "../services/machines/machine-proxy.ts";
+import { DELEGATION_REFUSALS } from "../../../packages/protocol/delegation.ts";
 import { ACCOUNT_OWNER_ONLY, ACCOUNT_PC_OWNER_ONLY, mutatingMethod, proxyReadNeedsDrive } from "../services/access/permission-manager.ts";
 import { machineVisibility, shownPairings, subscribeMachineEvents, type MachineEventDocument } from "../services/machines/machine-events.ts";
 import { postedWire, rosterWire, wireMachine, wireMachineEvent, type WireMachine } from "../../../packages/protocol/compact-agents.ts";
@@ -192,6 +193,10 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
   // routes (its panes, workspaces and files, MACHINE_PROXY_PATH) are driven as this PC's are, and keep their rules
   const visibility = machineVisibility(manager, ownWindow);
   const forwarding = forwardKind(route, request.method, manager, accountOpensAll, ownWindow);
+  // a task is made and cancelled on the PC both panes run on: through this one, the asker's device would not go along
+  if (!route.localAlias && (route.path === "delegations/create" || route.path === "delegations/cancel")) {
+    return fail("delegation_remote_unsupported", DELEGATION_REFUSALS.remote_unsupported, 409);
+  }
   if (forwarding === "account-records" && !owner) return fail("owner_only", ACCOUNT_OWNER_ONLY, 403);
   if (forwarding === "account-pc" && !owner) return fail("owner_only", ACCOUNT_PC_OWNER_ONLY, 403);
   const managing = mutatingMethod(request.method) && (forwarding === null || forwarding === "move");

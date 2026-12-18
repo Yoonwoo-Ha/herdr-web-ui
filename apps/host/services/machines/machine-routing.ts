@@ -12,7 +12,9 @@ const WINDOW_PC_PATH = /^\/api\/machines\/relay\/account\/(open|close|signs|sign
 /**
  * Worktree creation and session resume may wait for an agent to start. A move install gets 200 s.
  */
-export const slowMachinePath = (path: string): boolean => path === "worktree/create" || path === "workspace/clone" || path === "sessions/resume" || path === "sessions/stopped" || path === "runtime/move/install" || path === "pane/side-question";
+export const slowMachinePath = (path: string): boolean => path === "worktree/create" || path === "workspace/clone" || path === "sessions/resume" || path === "sessions/stopped" || path === "runtime/move/install" || path === "pane/side-question"
+  // a read of the delegated tasks may wait for a change
+  || path === "delegations";
 
 /**
  * A path no route is spelled as: an empty segment (`//`, or a trailing `/`) or an encoded separator.
@@ -22,9 +24,9 @@ export const nonCanonicalPath = (pathname: string): boolean => pathname.includes
 // account/status: a Disconnect here has that PC read its account now (removeDevice.ts refreshConnectedPcs), as the hosted
 // list does over its own session; read-only, and refused to a watching device below as that PC refuses one (account/routes.ts)
 // relay/usage: what that PC counted of its own relay traffic, read there by GET alone; nothing else of its relay is forwarded
-export const MACHINE_PROXY_PATH = /^(?:session(?:\/passive)?|account\/status|sessions\/(?:history|resume|stopped)|agents(?:\/models)?|agent-catalog(?:\/install)?|integrations|system|relay\/usage|usage\/statusline|pane\/(?:read|scroll|find|selection|conversation(?:\/image|\/tool-output)?|summary|commands|files|docs|omo-tasks|background-agent|plan|artifacts|btw|side-question(?:\/close)?|model|prompt|prompt\/answer|input|keys|close|rename|image|split|zoom|swap|move|resize|clear|focus)|workspace\/(?:create|rename|move|close|directories|git-resolve|clone|prs|diff\/files|diff\/file|diff\/refs|git\/log|git\/branches|git\/show|pr|pr\/log|pr\/merge)|worktree\/(?:create|list|inventory|open|remove)|tab\/(?:create|rename|close|move|move-to-workspace)|layout\/ratio|agent\/(?:rename|commands)|plugins\/actions|plugin\/action|fs\/(?:stat|file|favicon|text))$/;
+export const MACHINE_PROXY_PATH = /^(?:session(?:\/passive)?|delegations|account\/status|sessions\/(?:history|resume|stopped)|agents(?:\/models)?|agent-catalog(?:\/install)?|integrations|system|relay\/usage|usage\/statusline|pane\/(?:read|scroll|find|selection|conversation(?:\/image|\/tool-output)?|summary|commands|files|docs|omo-tasks|background-agent|plan|artifacts|btw|side-question(?:\/close)?|model|prompt|prompt\/answer|input|keys|close|rename|image|split|zoom|swap|move|resize|clear|focus)|workspace\/(?:create|rename|move|close|directories|git-resolve|clone|prs|diff\/files|diff\/file|diff\/refs|git\/log|git\/branches|git\/show|pr|pr\/log|pr\/merge)|worktree\/(?:create|list|inventory|open|remove)|tab\/(?:create|rename|close|move|move-to-workspace)|layout\/ratio|agent\/(?:rename|commands)|plugins\/actions|plugin\/action|fs\/(?:stat|file|favicon|text))$/;
 
-const LOCAL_API = /^\/api\/(session|agents|agent-catalog$|agent-catalog\/install$|integrations|pane\/|workspace\/|worktree\/|tab\/|layout\/ratio$|agent\/(?:rename|commands)$|plugins\/actions$|plugin\/action$|sessions\/(?:history|resume|stopped)$)/;
+const LOCAL_API = /^\/api\/(session|delegations(?:\/create|\/cancel)?$|agents|agent-catalog$|agent-catalog\/install$|integrations|pane\/|workspace\/|worktree\/|tab\/|layout\/ratio$|agent\/(?:rename|commands)$|plugins\/actions$|plugin\/action$|sessions\/(?:history|resume|stopped)$)/;
 
 /** Keep the original machine segment for admission. A local alias is translated only after admission. */
 export interface MachineRoute {

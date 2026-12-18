@@ -626,6 +626,35 @@ export async function invokeSurface(
         },
       });
     }
+    case "sessions.delegate": {
+      const expected = readObject(args, "target", toolName);
+      return target.sessions.delegate({
+        from: readString(args, "from", toolName, true),
+        to: readString(args, "to", toolName, true),
+        message: readString(args, "message", toolName, true),
+        key: readString(args, "key", toolName, true),
+        target: expected && {
+          machineId: readString(expected, "machineId", toolName, true),
+          paneId: readString(expected, "paneId", toolName, true),
+          binding: readString(expected, "binding", toolName, true),
+        },
+        signal,
+      });
+    }
+    case "sessions.delegations":
+      return target.sessions.delegations({
+        paneId: readString(args, "paneId", toolName),
+        id: readString(args, "id", toolName),
+        since: readNumber(args, "since", toolName),
+        waitMs: readNumber(args, "waitMs", toolName),
+        signal,
+      });
+    case "sessions.cancel_delegation":
+      return target.sessions.cancelDelegation(readString(args, "id", toolName, true), {
+        by: readString(args, "by", toolName, true),
+        takeBack: readBoolean(args, "takeBack", toolName),
+        signal,
+      });
     case "sessions.history":
     case "sessions.resume": {
       const source = {

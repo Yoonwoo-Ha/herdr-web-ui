@@ -264,6 +264,56 @@ The [ovis-workspace skill](../skills/ovis-workspace/SKILL.md#drive-a-page) walks
 Ovis installs that skill for the agents on its PC and keeps it current with the running version
 ([Keeping the skill at hand](agent-setup.md#keeping-the-skill-at-hand), `ovis skill status`).
 
+## Hand a task to another agent
+
+An agent in an Ovis pane can give a task to the agent in another open pane. Pass your own pane as `from`, the
+target pane as `to`, and a key of your own. The host both panes run on makes the task whole: it pins the target's
+conversation, sends the task once as a Chat send bound to that conversation, and answers once that send ended. A
+`target` from `sessions.list` is optional: with one, a pane that shows another conversation by now is refused
+(`pending_target_changed`). For a new agent, open its tab first (`tabs.create`) and delegate once
+`sessions.list` confirms its target.
+
+```ts
+const task = await pc.sessions.delegate({ from: "w1:p1", to: "w1:p2", message: "Add a test for parse()", key: crypto.randomUUID() })
+const [now] = await pc.sessions.delegations({ id: task.id, since: task.updated_at, waitMs: 60_000 })
+await pc.sessions.cancelDelegation(task.id, { by: "w1:p1", takeBack: true })
+```
+
+The host knows panes by their terminals, which herdr keeps when it moves a pane. The same key with the same request,
+from the same delegating terminal, answers that task and never sends again, also after a lost answer, a
+conversation switch or a move of either pane since. It remembers a key for 24 hours after its task ended (at most
+4096 keys, the oldest going first); another request under it is refused (`delegation_key_reused`). A task back to
+its delegator, directly or through other panes, is refused by terminal too (`delegation_loop`).
+
+The task's `state` follows that send's own task receipt: `sent`, `accepted`, `working`, then `done`, `failed`,
+`cancelled`, `released` or `unknown`. Codex names its turn, so its task ends as the turn does. Claude Code and Pi
+name none: their task follows the pane's status, and ends `unknown` when that turn is over. Read the target's
+conversation for the result. `waiting` means the target asks its person something. A task left without a change
+ends `unknown` after ten minutes (two hours while it runs); a target pane that closes or exits ends its tasks.
+
+Only Codex, Claude Code and Pi take a task: their plain Chat text can be bound to one conversation. Any other pane
+(OpenCode, agy, a shell), or one with no confirmed conversation, is refused before anything is sent
+(`delegation_target_required`): use its Terminal.
+
+The send carries the asker's own access: a device revoked, or no longer allowed to drive, before the paste or Enter
+types nothing. A delegator that closes before its task was typed takes the task along (`cancelled`).
+
+A cancel never touches the target. A task not typed yet is stopped where it is (`cancelled`: nothing was typed).
+A task already typed is `released`: the delegator stops waiting on it, while the target goes on; its person, or the
+target agent itself, ends that turn in its terminal. A cancel that lands between the paste and Enter may leave the
+text in the target's input box: the task then ends `unknown`.
+
+A delegated task restricts no input to either pane: a person, another agent or a script may still type, answer or
+send there. Only the delegator's pane (`by`) or a person's page may cancel a task (`delegation_not_delegator`); the
+SDK names itself to the host with the `x-ovis-client` header, and `from` and `by` are panes the caller names
+itself, so this check keeps honest agents apart and proves nothing. Both panes' Chat show the task as a card with
+Cancel until it is over. A task is made and cancelled only on the PC both panes run on: a machine-scoped client
+(`createNativeClient(..., machineId)`) reads another PC's tasks, and its delegate and cancel are refused
+(`delegation_remote_unsupported`), also when another PC passes them on. Right before a task is recorded or cancelled
+the host checks the caller's access again (a device revoked or made watch only meanwhile changes nothing:
+`delegation_access`) and that the delegating pane is still open (`delegation_closed`). The host keeps tasks in memory,
+and runs nothing while there is none.
+
 ## Connect another tool
 
 `ovis mcp --stdio --only 'sessions.*'` exposes session tools except the two prompt tools.

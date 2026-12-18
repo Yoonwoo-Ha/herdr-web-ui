@@ -5,6 +5,7 @@ import type { LeaseClientFrame, LeaseServerFrame } from "./typing-lease.ts";
 import type { MachineAction, MachineEvent } from "./machines.ts";
 import type { CoreStatusTime, PaneContext, PlanSummary, SessionSnapshot } from "./protocol.ts";
 import type { TaskReceipt } from "./session-turn.ts";
+import type { DelegationsFrame } from "./delegation.ts";
 import type { AgentStatus } from "./runtime-api.ts";
 
 /** WebSocket at /ws
@@ -396,6 +397,8 @@ export type ServerMessage =
   | { type: "terminals-lost" }
   /** session structure changed (pane created/closed): refetch /api/session */
   | { type: "session-changed" }
+  /** every delegated task the PC keeps, whole, after each change (delegation.ts); never sent while there is none */
+  | DelegationsFrame
   /**
    * herdr moved pane `from` to another workspace under the new ID `to`, wherever the move was made. Sent
    * before the `session-changed` of that move. The server's own state follows it: pending messages are

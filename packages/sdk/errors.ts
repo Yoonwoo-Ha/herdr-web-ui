@@ -1,5 +1,6 @@
 import type { FapError } from "../fap-link/link.ts";
 import { BROWSER_REFUSALS } from "../protocol/browser-panel.ts";
+import { DELEGATION_REFUSALS } from "../protocol/delegation.ts";
 
 /** Structured error categories shared across HTTP host APIs, FAP agent links, and local hc connections. */
 export type OvisErrorKind =
@@ -70,6 +71,7 @@ const HOST_ERROR_CODES: ReadonlySet<string> = new Set([
   "prompt_changed", "invalid_answer", "reply_unconfirmed",
   "no_model_control", "model_in_terminal", "invalid_model_choice", "model_change_failed", "session_history_busy", "session_in_use",
   ...Object.keys(BROWSER_REFUSALS),
+  ...Object.keys(DELEGATION_REFUSALS).map((code) => `delegation_${code}`),
 ]);
 
 /** An upstream code that is safe to show: one the protocol defines. A secret-shaped identifier never passes. */

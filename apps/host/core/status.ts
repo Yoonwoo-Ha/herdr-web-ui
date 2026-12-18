@@ -91,7 +91,7 @@ const VERSION_RETRY_MS = 60 * 60_000;
 const CARD_READ_MS = 1000;
 const CARD_UNWATCHED_EVERY = 3;
 
-export function createStatusHub<Owner, Lease>({ options, sessions, devices, preferences, clients, present, pending, drainPending, holdPendingPane, paneMoved, usage, usageLogin }: {
+export function createStatusHub<Owner, Lease>({ options, sessions, devices, preferences, clients, present, pending, drainPending, holdPendingPane, paneMoved, observed, paneGone: paneEnded, usage, usageLogin }: {
   options: {
     stateDir?: string;
     codexHome?: string;
@@ -133,6 +133,10 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
   drainPending: (paneId: string) => void;
   holdPendingPane: (paneId: string, fault: { code: string; message: string }) => void;
   paneMoved?: (from: string, to: string) => void;
+  /** each frame the hub tells every page, as it tells it (delegations.ts follows its targets' statuses, moves and exits) */
+  observed?: (message: ServerMessage) => void;
+  /** a pane exited or closed (a close tells its pages nothing: delegations.ts ends the tasks it ran by this) */
+  paneGone?: (paneId: string) => void;
   usage: UsageService;
   usageLogin: UsageLoginService;
 }) {
@@ -757,6 +761,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
 
   function broadcastAll(message: ServerMessage): void {
     if (message.type === "pane-status" || message.type === "pane-exited" || message.type === "session-changed") desktopActivity?.changed();
+    observed?.(message);
     machines?.localMessage(message);
     broadcastMessage(clients, message);
   }
@@ -1253,6 +1258,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
 
   let verification: StatusVerification = lifetime.store(() => new StatusVerification(), next => { verification = next; });
   function paneGone(paneId: string): void {
+    paneEnded?.(paneId);
     copilotActivity.forget(paneId);
     cards.forget(paneId);
     forgetPromptAsking(paneId);

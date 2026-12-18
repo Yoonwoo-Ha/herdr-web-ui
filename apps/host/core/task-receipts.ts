@@ -29,6 +29,7 @@ export const taskKey = (scope: string, paneId: string, requestId: string): strin
 export class TaskReceipts {
   private readonly entries = new Map<string, Entry>();
   private readonly rows = new Map<string, string>();
+  private readonly watchers = new Set<(receipt: TaskReceipt, key: string) => void>();
 
   constructor(
     private readonly clients: ReadonlySet<Client>,
@@ -40,6 +41,15 @@ export class TaskReceipts {
     /** a receipt changed: its send's replay window starts again */
     private readonly changed: (key: string) => void,
   ) {}
+
+  /**
+   * Tells `watcher` each later state of every send that has a receipt, with its key: the sender's scope, the pane and
+   * the command key (delegations.ts follows its own sends by that key, never by the command key alone).
+   */
+  watch(watcher: (receipt: TaskReceipt, key: string) => void): () => void {
+    this.watchers.add(watcher);
+    return () => { this.watchers.delete(watcher); };
+  }
 
   /**
    * Whether the PC still works on the send: it answers the request, keeps its message queued, or awaits its turn's end.
@@ -76,12 +86,19 @@ export class TaskReceipts {
     entry.receipt = receipt;
     entry.at = this.elapsed();
     this.changed(key);
+    for (const watcher of this.watchers) watcher(receipt, key);
     if (entry.viewers === undefined) return;
     for (const client of this.clients) {
       if (!entry.viewers.has(client)) continue;
       const scope = this.scope(client, receipt.pane_id);
       if (scope !== undefined && taskKey(scope, receipt.pane_id, receipt.request_id) === key) send(client, receipt);
     }
+  }
+
+  /** The key a send of `client` to `paneId` under command key `requestId` has its receipts by, when it has any. */
+  keyOf(client: Client, paneId: string, requestId: string): string | undefined {
+    const scope = this.scope(client, paneId);
+    return scope === undefined ? undefined : taskKey(scope, paneId, requestId);
   }
 
   /** A submit is taken up. Whatever an earlier one under its key left is replaced: that one was refused or forgotten. */

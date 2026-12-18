@@ -300,4 +300,13 @@ export const CHAT_JA: Record<string, string> = {
   "Warning": "警告",
   "Caution": "注意",
   "{n} lines": "{n} 行",
+  "Sending": "送信中",
+  "Waiting for approval": "承認待ち",
+  "Delegated to {agent}": "{agent} に依頼",
+  "Task from {agent}": "{agent} からの依頼",
+  "Ended · check its reply": "終了 · 返答を確認してください",
+  "Released · no longer waiting": "手放しました · 待ちません",
+  "Could not cancel the task": "タスクをキャンセルできませんでした",
+  "Delegated tasks": "依頼したタスク",
+  "Opens the other pane": "相手のペインを開きます",
 };

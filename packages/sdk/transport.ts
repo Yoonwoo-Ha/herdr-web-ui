@@ -1,4 +1,5 @@
 import { isMachinePath, machinePath, wsEventsPath as socketPath } from "../protocol/machines.ts";
+import { SDK_CLIENT_HEADER } from "../protocol/delegation.ts";
 import type { SessionSnapshot } from "../protocol/protocol.ts";
 import { OvisError, assertKnownKeys, fromHttpError } from "./errors.ts";
 
@@ -201,6 +202,8 @@ export function createHttpTransport(options: HttpTransportOptions): OvisTranspor
     if (sameOrigin && !headers.has("origin")) {
       headers.set("origin", origin);
     }
+    // a client that names itself nothing still says it is one (a delegated pane's approvals stay with its person)
+    if (sameOrigin && options.client === undefined && !headers.has(SDK_CLIENT_HEADER)) headers.set(SDK_CLIENT_HEADER, "sdk");
     if (sameOrigin && isMachinePath(target.pathname) && !headers.has("x-herdr-machine")) {
       headers.set("x-herdr-machine", "1");
     }

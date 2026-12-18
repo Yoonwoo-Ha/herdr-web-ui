@@ -3,7 +3,7 @@ import { answerPrompt, promptState } from "./resource-requests.ts";
 import { sidebarAgents } from "../protocol/agent-roster.ts";
 import type { ConversationResponse } from "../protocol/conversation.ts";
 import { sessionBinding, type SessionTarget, type TargetRefusal } from "../protocol/live-session.ts";
-import { machinePath } from "../protocol/machines.ts";
+import { LOCAL_MACHINE, machinePath } from "../protocol/machines.ts";
 import type { PaneModelChange, PaneModelChanged, PaneModelState } from "../protocol/pane-model.ts";
 import type { HerdrPane, SessionSnapshot } from "../protocol/protocol.ts";
 import type { SlashCommand } from "../protocol/slash-commands.ts";
@@ -12,6 +12,7 @@ import { assertKnownKeys, OvisError } from "./errors.ts";
 import { createSessionHistoryApi, type SessionHistoryApi } from "./session-history.ts";
 import { submitAgentMessageNow, type SessionSendOptions, type TerminalHandle, type TerminalsApi, type TerminalSendResult } from "./terminals.ts";
 import { conversationUrl, PAGE_KEYS, paneCommands, paneModel, readConversation, updatePaneModel, type ConversationPage } from "./session-requests.ts";
+import { DELEGATION_REFUSALS, type DelegateAccepted, type Delegation } from "../protocol/delegation.ts";
 import { assertValidMachineId, requestJson, sendSessionChange, type OvisTransport } from "./transport.ts";
 
 export interface LiveSession {
@@ -53,10 +54,52 @@ export interface SessionHandle {
   send(message: string, options?: SessionSendOptions): Promise<TerminalSendResult>;
 }
 
+/**
+ * A task for another agent's open pane (packages/protocol/delegation.ts), made whole by the host both panes run on: it
+ * pins the target's conversation, sends the task once and answers once that send ended. `from` is the delegator's own
+ * pane; with the row's `target` from sessions.list, a pane that shows another conversation by now is refused. `key`
+ * makes the call idempotent: the same key and request, from the same delegating terminal, answer the task it made and
+ * never send again, for 24 hours after that task ended. For a new agent, open its tab first (sessions, tabs) and
+ * delegate once sessions.list confirms its target.
+ */
+export interface DelegateOptions extends RequestOptions {
+  readonly from: string;
+  readonly to: string;
+  readonly message: string;
+  readonly key: string;
+  readonly target?: SessionTarget | undefined;
+}
+
+/** `since` with `waitMs`: the answer waits until a listed task changed after `since` (a task's `updated_at`). */
+export interface DelegationsOptions extends RequestOptions {
+  readonly paneId?: string | undefined;
+  readonly id?: string | undefined;
+  readonly since?: number | undefined;
+  readonly waitMs?: number | undefined;
+}
+
+/**
+ * `by`: the delegator's pane, which an agent must name. `takeBack`: the delegator takes the task over again. A task not
+ * typed yet ends `cancelled`; one already typed ends `released`, its target untouched.
+ */
+export interface CancelDelegationOptions extends RequestOptions {
+  readonly by?: string | undefined;
+  readonly takeBack?: boolean | undefined;
+}
+
 export interface SessionsApi extends SessionHistoryApi {
   list(options?: RequestOptions): Promise<LiveSession[]>;
   get(paneId: string): SessionHandle;
+  delegate(options: DelegateOptions): Promise<Delegation>;
+  delegations(options?: DelegationsOptions): Promise<Delegation[]>;
+  cancelDelegation(id: string, options?: CancelDelegationOptions): Promise<Delegation>;
 }
+
+const invalidDelegation = (message: string) => new OvisError({ kind: "usage", code: "invalid_delegation", message });
+/** A task is made and cancelled on the PC both panes run on, never through another PC: nothing is sent. */
+const remoteDelegation = () => new OvisError({ kind: "unsupported", code: "delegation_remote_unsupported", message: DELEGATION_REFUSALS.remote_unsupported,
+  hint: "Run the delegating agent on the PC its target runs on." });
+const filled = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 
 export function createSessionsApi(transport: OvisTransport, terminals: TerminalsApi, machineId = "local", track?: TrackEventStream): SessionsApi {
   const readJson = <T>(url: string, init: RequestInit) => requestJson<T>(transport, url, { cache: "no-store", ...init });
@@ -122,10 +165,44 @@ export function createSessionsApi(transport: OvisTransport, terminals: Terminals
   }
 
   const { history, resume, observe } = createSessionHistoryApi(transport, machineId);
-  return {
+  const post = <T>(url: string, body: unknown, signal?: AbortSignal) => sendSessionChange<T>(transport, url, body, signal);
+
+  async function delegations(options: DelegationsOptions = {}): Promise<Delegation[]> {
+    assertKnownKeys({ ...options }, ["paneId", "id", "since", "waitMs", "signal"], "sessions.delegations");
+    const query = new URLSearchParams();
+    if (options.paneId !== undefined) query.set("pane_id", options.paneId);
+    if (options.id !== undefined) query.set("id", options.id);
+    if (options.since !== undefined) query.set("since", String(options.since));
+    if (options.waitMs !== undefined) query.set("wait_ms", String(options.waitMs));
+    const search = query.toString();
+    const path = machinePath(assertValidMachineId(machineId), `delegations${search ? `?${search}` : ""}`);
+    return (await readJson<{ delegations: Delegation[] }>(path, { method: "GET", ...(options.signal && { signal: options.signal }) })).delegations;
+  }
+
+  const sessions: SessionsApi = {
     history,
     resume,
     get,
+    delegations,
+    async delegate(options) {
+      assertKnownKeys({ ...options }, ["from", "to", "message", "key", "target", "signal"], "sessions.delegate");
+      if (machineId !== LOCAL_MACHINE) throw remoteDelegation();
+      const { from, to, message, key, target } = options;
+      if (!filled(from) || !filled(to) || !filled(message) || !filled(key)) throw invalidDelegation("sessions.delegate requires from, to, message and key.");
+      if (target !== undefined && (target.machineId !== machineId || target.paneId !== to || !filled(target.binding))) {
+        throw new OvisError({ kind: "conflict", code: "pending_target_changed", message: "Use a target from sessions.list on this machine and pane." });
+      }
+      const body = { from, to, message, key, ...(target === undefined ? {} : { target: target.binding }) };
+      // one request: the host pins, sends and answers. Asked again under the same key, it answers that task, never sending twice
+      return (await post<DelegateAccepted>(machinePath(assertValidMachineId(machineId), "delegations/create"), body, options.signal)).delegation;
+    },
+    async cancelDelegation(id, options = {}) {
+      assertKnownKeys({ ...options }, ["by", "takeBack", "signal"], "sessions.cancelDelegation");
+      if (machineId !== LOCAL_MACHINE) throw remoteDelegation();
+      if (!filled(id)) throw invalidDelegation("Pass the delegated task's id.");
+      return (await post<{ delegation: Delegation }>(machinePath(assertValidMachineId(machineId), "delegations/cancel"),
+        { id, ...(options.by === undefined ? {} : { by: options.by }), ...(options.takeBack ? { take_back: true } : {}) }, options.signal)).delegation;
+    },
     async list(options = {}) {
       assertKnownKeys({ ...options }, ["signal"], "sessions.list");
       // The passive roster, and beside it the send targets the host confirmed itself. An older host names none.
@@ -155,4 +232,5 @@ export function createSessionsApi(transport: OvisTransport, terminals: Terminals
       });
     },
   };
+  return sessions;
 }

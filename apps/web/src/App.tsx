@@ -137,7 +137,7 @@ import { useNotificationState, useNotificationSwitch } from "./lib/useNotificati
 import { alertsBell } from "./lib/alertsBell.ts";
 import { type SplitTarget } from "./lib/split.ts";
 import { paneMoveNotice, useLayoutNotice, useLayoutRefused, useMoveRefused } from "./lib/useLayoutNotice.ts";
-import { PanePressContext } from "./lib/paneSubmitContext.ts";
+import { PaneOpenContext, PanePressContext } from "./lib/paneSubmitContext.ts";
 import { CrashProbe, RegionCrash } from "./components/AppCrash.tsx";
 import { RenderBoundary } from "./components/RenderBoundary.tsx";
 import { usePaneLens, usePaneLensState, usePaneViewPicks } from "./lib/usePaneLens.ts";
@@ -856,6 +856,7 @@ export function App() {
         onOpenPullRequests={selectedMachine?.state === "connected" ? () => setPrOverviewOpen(true) : undefined} />
 
       <PanePressContext.Provider value={pressPane}>
+      <PaneOpenContext.Provider value={onRosterOpen}>
       <div className="app-body flex flex-auto min-h-0">
         {wideScreen && sidebarCollapsed && (
           <SidebarRail
@@ -988,6 +989,7 @@ export function App() {
           machines={machines} machineId={selectedMachineId} pane={selectedPane} open={showWebPage} close={closeWebPage} place={placeBrowserPanel}
           panelStart={filePanelAvailable ? <FilePanelResizer width={filePanelWidth} onResize={setFilePanelWidth} /> : undefined} />
       </div>
+      </PaneOpenContext.Provider>
       </PanePressContext.Provider>
 
       <AppDialogs

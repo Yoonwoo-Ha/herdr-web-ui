@@ -31,6 +31,8 @@ import { createStatusHub } from "./status.ts";
 import { ATTACH_HELD_RETRY_MS, ATTACH_HOLD_MS, ATTACH_RELOOKUP_FOR_MS, ATTACH_RETRY_FOR_MS } from "./terminal-process.ts";
 import { createTerminalRegistry } from "./terminals.ts";
 import { onConversationDelta } from "../agents/common/conversation-delta.ts";
+import { DelegationBook } from "./delegations.ts";
+import { sendDelegatedTask } from "./delegation-send.ts";
 
 type CoreOptions = Parameters<typeof createTerminalRegistry>[0]["options"] & ConstructorParameters<typeof AgentController>[0] & Parameters<typeof createStatusHub>[0]["options"] & {
     herdrIdentity?: () => string | null;
@@ -100,11 +102,33 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
   // the one Ovis on its runtime: this server holds its herdr-core's lock (S3). On herdr, or a core another Ovis holds, none
   const leaseAuthority = () => heldCoreEndpoint() !== null;
   const leaseFrames = createLeaseFrames({ authority: leaseAuthority, clients, sight, mayType: (client) => mayType(client) });
+  // the tasks agents hand each other (delegations.ts): their sends' receipts, their targets' statuses and the book's own
+  // deadlines move them; with no task it runs nothing
+  const delegations = new DelegationBook({
+    waiting: (paneId) => status.cards.waiting(paneId),
+    // one more connection of this host's own socket handlers, sending as a page does (delegation-send.ts)
+    send: (order) => sendDelegatedTask({
+      open: (client) => socketHandlers.open(client as Parameters<typeof socketHandlers.open>[0]),
+      message: (client, raw) => socketHandlers.message(client as Parameters<typeof socketHandlers.message>[0], raw),
+      close: (client, code, reason) => socketHandlers.close(client as Parameters<typeof socketHandlers.close>[0], code, reason),
+      scopeOf: (client, paneId, requestId) => pendingFrames.tasks.keyOf(client, paneId, requestId),
+    }, order),
+    publish: (frame) => status.broadcastAll(frame),
+    now: () => Date.now(),
+    newId: () => crypto.randomUUID(),
+    schedule: (at, run) => {
+      const timer = setTimeout(run, Math.max(0, at - Date.now()));
+      timer.unref();
+      return () => clearTimeout(timer);
+    },
+  });
+  pendingFrames.tasks.watch((receipt, key) => delegations.receipt(receipt, key));
   const status = createStatusHub({ options, sessions, devices, preferences, clients, present, pending, drainPending, holdPendingPane, usage, usageLogin,
     // the messages first: the old ID's terminal closing holds what it still leases
-    paneMoved: (from, to) => { movePendingPane(from, to); paneMoved(from, to); } });
+    paneMoved: (from, to) => { movePendingPane(from, to); paneMoved(from, to); },
+    observed: (message) => delegations.observe(message), paneGone: (paneId) => delegations.paneGone(paneId) });
   // the hub's one herdr lifetime: a pane ID the herdr before used names no pane of the next one
-  sessions.lifetime.onReplace(() => { watchedOpenCode = new OpenCodePromptState(); watchedOmp = new Map(); promptWatch.replaced(); });
+  sessions.lifetime.onReplace(() => { watchedOpenCode = new OpenCodePromptState(); watchedOmp = new Map(); promptWatch.replaced(); delegations.runtimeReplaced(); });
   const { push, alertWebhook, currentHerdrLifetime, countVisit, machines, broadcastAll, logPushError, collector, waitTimer, hookTurn, contextChanged } = status;
   function batchUntilReadStarts(read: () => Promise<SessionSnapshot>) {
     let queued: Promise<SessionSnapshot> | undefined;
@@ -118,6 +142,7 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
   const passiveSnapshot = batchUntilReadStarts(status.passiveSnapshot);
   const socketHandlers = createSocket({
     chatLeft: options.chatLeft,
+    delegations: () => delegations.list(),
     typingLease: leaseAuthority,
     herdrFailure: options.herdrFailure,
     accountEnabled: options.accountOpensAll,
@@ -163,7 +188,7 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
 
   return {
     readPaneServices: () => { sessions.lifetime.observe(); return status; },
-    sessions, agents, sidecar, serialize, settleAfterTyping, personTyped, push, alertWebhook, logPushError, clientSnapshot, passiveSnapshot, machines, broadcastAll, collector, websocket, queueFirstMessage, askFirstMessage, hookTurn,
+    sessions, agents, delegations, sidecar, serialize, settleAfterTyping, personTyped, push, alertWebhook, logPushError, clientSnapshot, passiveSnapshot, machines, broadcastAll, collector, websocket, queueFirstMessage, askFirstMessage, hookTurn,
     chatConnected,
     /**
      * Readies an agent's input box before typing a command (such as Claude Code's `/model` switch).

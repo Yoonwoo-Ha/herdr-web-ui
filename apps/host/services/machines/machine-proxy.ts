@@ -1,4 +1,5 @@
 import type { PanePromptResponse, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
+import { fromSdkCaller, SDK_CLIENT_HEADER } from "../../../../packages/protocol/delegation.ts";
 import type { MachineManager } from "./machines.ts";
 import type { MachineEventDocument } from "./machine-events.ts";
 import { slowMachinePath, type ForwardKind } from "./machine-routing.ts";
@@ -77,6 +78,8 @@ export async function forwardMachineRequest(manager: Pick<MachineManager, "endpo
   if (contentType) headers.set("content-type", contentType);
   const ifNoneMatch = request.headers.get("if-none-match");
   if (ifNoneMatch) headers.set("if-none-match", ifNoneMatch);
+  // an SDK caller stays one on the receiving PC: a delegated pane's approvals there stay with its person
+  if (fromSdkCaller(request.headers)) headers.set(SDK_CLIENT_HEADER, request.headers.get(SDK_CLIENT_HEADER)!);
   // The receiver's app mutation markers; this server has already checked the caller.
   if (movePath || accountPc) headers.set("x-herdr-update", "1");
   if (accountRecords || accountPc) headers.set("x-herdr-machine", "1");

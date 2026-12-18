@@ -12,3 +12,5 @@ export const PaneShownContext = createContext(true);
  *  pty, and this half draws its screen at that grid instead of taking it (lib/split.ts) */
 export const PaneFollowContext = createContext(false);
 export const PanePressContext = createContext<((machineId: string, paneId: string) => void) | null>(null);
+/** opens a pane as a row of the roster opens it (App.tsx onRosterOpen): Chat's link to the other pane of a delegated task */
+export const PaneOpenContext = createContext<((machineId: string, paneId: string) => void) | null>(null);

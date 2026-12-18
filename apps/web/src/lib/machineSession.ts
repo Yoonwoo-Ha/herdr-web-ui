@@ -1,4 +1,5 @@
 import type { PendingMessage, ServerMessage } from "../../../../packages/protocol/protocol.ts";
+import type { Delegation } from "../../../../packages/protocol/delegation.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
 import { afterSend, afterSettled, greetingMemory, rememberGreeting } from "./greeting.ts";
 import { paneLifetimes } from "./paneLifetime.ts";
@@ -39,6 +40,8 @@ export class MachineSession {
   private resumedReceipts: Array<{ paneId: string; lifetime: string; removal: Removal }> = [];
   private readonly going = new Map<string, { at: number; after: WaitingBaseline | null }>();
   private role: RoleAck | null = null;
+  /** the PC's delegated tasks as it last told them (packages/protocol/delegation.ts): each connection tells them anew */
+  private tasks: readonly Delegation[] = [];
   private readonly handlers = new Set<Handler>();
   private readonly offMessage: () => void;
   private readonly offDisconnect: () => void;
@@ -58,7 +61,10 @@ export class MachineSession {
         this.announcedLifetime = message.herdr_lifetime; setPasteFolder(this.machineId, message.paste_dir);
         this.offset = undefined;
         this.noteClock(message.server_time);
+        // a connection's first frame: the PC tells its tasks after the snapshot, and none when it keeps none
+        this.tasks = [];
       }
+      if (message.type === "delegations") this.tasks = message.delegations;
       if (message.type === "pending-messages") this.noteClock(message.server_time);
       if (message.type === "snapshot") paneLifetimes.observe([{ id: this.machineId, snapshot: message.snapshot }]);
       const told = message.type === "snapshot" || (message.type === "features" && this.knownHerdr(message.herdr_lifetime));
@@ -122,6 +128,7 @@ export class MachineSession {
   get scope(): string | null { return this.currentScope; }
   get connection(): string | null { return this.currentConnection; }
   get epoch(): number { return this.currentEpoch; }
+  get delegations(): readonly Delegation[] { return this.tasks; }
 
   private disconnected(): void {
     if (this.currentScope !== null) this.store.suspendScope(this.currentScope);

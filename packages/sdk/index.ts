@@ -168,6 +168,7 @@ export function createOvisClient(options: OvisClientOptions): OvisClient {
 export { createNativeClient, type NativeClient, type NativeClientOptions } from "./core.ts";
 export type {
   LiveSession, ModelChangeOptions, SessionHandle, SessionReadOptions, SessionSendOptions, SessionsApi,
+  CancelDelegationOptions, DelegateOptions, Delegation, DelegationState, DelegationsOptions,
   SessionHistoryOptions, SessionResumeOptions, ConversationResponse, PaneModelChanged,
   PaneModelState, SessionHistoryAgent, SessionHistoryResponse, SessionResumeResponse, SlashCommand,
 } from "./core.ts";

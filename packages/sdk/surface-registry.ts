@@ -204,6 +204,63 @@ export const OVIS_SDK_SURFACE: readonly OvisSurfaceEntry[] = [
     },
   },
   {
+    name: "sessions.delegate",
+    category: "sessions",
+    access: "write",
+    description: "Hand a task to the agent in another open pane of this PC (to + its target from sessions.list). "
+      + "A pane with no target is refused before anything is sent: offer its Terminal. The same key never sends a task twice (kept 24 hours after the task ends).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        from: { type: "string", minLength: 1, description: "Your own pane id: the delegator." },
+        message: { type: "string", minLength: 1, description: "The task, as the target agent should read it." },
+        key: { type: "string", minLength: 1, maxLength: 128, description: "A key of your own for this task (a UUID). Retry with the same key." },
+        to: { type: "string", minLength: 1, description: "The target pane id, from sessions.list." },
+        target: {
+          type: "object", description: "The target row's target from sessions.list.",
+          properties: { machineId: { type: "string" }, paneId: { type: "string" }, binding: { type: "string", minLength: 1 } },
+          required: ["machineId", "paneId", "binding"], additionalProperties: false,
+        },
+      },
+      required: ["from", "to", "message", "key"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "sessions.delegations",
+    category: "sessions",
+    access: "read",
+    readOnly: false,
+    description: "List the delegated tasks of this PC, of one pane (paneId) or one task (id). With since and waitMs, wait until one changed.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...MACHINE_ID_PROP,
+        paneId: { type: "string", minLength: 1 },
+        id: { type: "string", minLength: 1 },
+        since: { type: "number", description: "The updated_at you last saw." },
+        waitMs: { type: "integer", minimum: 0, maximum: 60_000 },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "sessions.cancel_delegation",
+    category: "sessions",
+    access: "write",
+    description: "Cancel a task you delegated (by: your pane id). Not typed yet: it is stopped (cancelled). Already typed: it is released, you stop waiting and the target is not touched. takeBack: you take the task over again.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", minLength: 1 },
+        by: { type: "string", minLength: 1, description: "Your own pane id: the delegator." },
+        takeBack: { type: "boolean" },
+      },
+      required: ["id", "by"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "sessions.history",
     category: "sessions",
     access: "read",

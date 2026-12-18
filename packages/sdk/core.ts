@@ -38,7 +38,8 @@ export function createNativeClient(options: NativeClientOptions, machineId = "lo
 export { OvisError, isOvisError, toSafeErrorPayload } from "./errors.ts";
 export { createHttpTransport, type HttpTransportOptions, type OvisTransport } from "./transport.ts";
 export type { OvisEvent, OvisEventStream, OvisEventsOptions, SessionEvent, SessionEventStream } from "./events.ts";
-export type { LiveSession, ModelChangeOptions, SessionHandle, SessionReadOptions, SessionsApi } from "./sessions.ts";
+export type { CancelDelegationOptions, DelegateOptions, DelegationsOptions, LiveSession, ModelChangeOptions, SessionHandle, SessionReadOptions, SessionsApi } from "./sessions.ts";
+export type { Delegation, DelegationState } from "../protocol/delegation.ts";
 export type { SessionHistoryOptions } from "./session-requests.ts";
 export type { SessionResumeOptions } from "./session-history.ts";
 export type { SessionSendOptions, TerminalHandle, TerminalSendResult } from "./terminals.ts";
