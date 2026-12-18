@@ -198,6 +198,19 @@ describe("client.browser control", () => {
     expect(JSON.stringify(calls.map(({ path, body }) => ({ path, body })))).not.toContain("k-secret");
   });
 
+  it("hands the page's DevTools Protocol on with the key in its header, and on the surface names the header beside controlKey", async () => {
+    const cdp = { url: `ws://127.0.0.1:41000/cdp/${PANEL.id}`, header: KEY_HEADER };
+    const { browser, transport } = wire(Response.json({ control: CONTROL, key: "k-secret", cdp }), Response.json({ control: CONTROL, key: "k-secret", cdp }), Response.json({ control: CONTROL, key: "k-2" }));
+    const { driver } = await browser.control(PANEL.id, "w1:p1");
+    expect(driver.cdp).toEqual({ url: cdp.url, headers: { [KEY_HEADER]: "k-secret" } });
+    // a driver made from a key alone knows no address
+    expect(browser.driver(PANEL.id, "k-secret").cdp).toBeNull();
+    await using client = createOvisClient({ transport });
+    expect(await invokeSurface(client, "browser.control", { panelId: PANEL.id, paneId: "w1:p1" })).toEqual({ control: CONTROL, controlKey: "k-secret", cdp });
+    // a server that offers none
+    expect(await invokeSurface(client, "browser.control", { panelId: PANEL.id, paneId: "w1:p1" })).toEqual({ control: CONTROL, controlKey: "k-2" });
+  });
+
   it("passes a refusal on under its own code", async () => {
     const { browser } = wire(Response.json({ error: { code: "browser_control_paused", message: "The person is using this page." } }, { status: 409 }));
     await expect(browser.driver(PANEL.id, "k").click("#go")).rejects.toMatchObject({ kind: "conflict", code: "browser_control_paused" });

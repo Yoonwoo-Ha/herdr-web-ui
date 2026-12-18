@@ -28,6 +28,16 @@
  *   SDK and the CLI send no Origin; a program that forges one is not told apart from a window. A device that
  *   drives this PC, through the relay or over the network too, sees the page's frames and may take it over, as it may
  *   type into its terminals; a device that only watches sees who holds the page and what was done, never the page.
+ *
+ * The agent may also speak the Chrome DevTools Protocol to its page, for a tool that drives a browser by it
+ * (Playwright's `connectOverCDP`): the start answers `cdp`, a WebSocket address on this PC's loopback, a listener of
+ * the server's own that neither the relay nor any other device reaches. It is let in as the agent's side is, from
+ * this PC itself, with the key in KEY_HEADER and no Origin. The connection sees one browser holding one page, the
+ * control's, on a session of its own beside the server's (apps/host/services/browser/agent-cdp.ts): its cookie reads
+ * are refused and network events reach it without cookies (a script it runs in the page sees what `document.cookie`
+ * shows), it sends no file, opens no other page and keeps the page's CONTROL_VIEWPORT, and while the person holds the
+ * page a command that acts on it is answered with an error naming `browser_control_paused`. It closes when the control
+ * ends.
  */
 import { browserPanelUrl } from "./browser-panel.ts";
 
@@ -111,7 +121,17 @@ export interface ControlState {
  * key comes back once and is needed for every action.
  */
 export interface StartControlRequest { pane_id: string; fresh?: boolean }
-export interface ControlStarted { control: BrowserControl; key: string }
+export interface ControlStarted {
+  control: BrowserControl;
+  key: string;
+  /** the page's own DevTools Protocol; absent where the server could not listen for it */
+  cdp?: ControlCdp;
+}
+
+/** `ws://127.0.0.1:<port>/cdp/<panel>`: the page's DevTools Protocol, for the key sent in `header` (KEY_HEADER). */
+export interface ControlCdp { url: string; header: typeof KEY_HEADER }
+/** The path of a panel's DevTools Protocol on the server's own loopback listener, before the panel's ID. */
+export const CDP_PATH = "/cdp/";
 
 /** An element a read found that can be clicked or typed into; `selector` names it to `click` and `type`. */
 export interface PageElement {

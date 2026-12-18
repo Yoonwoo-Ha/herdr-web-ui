@@ -2,7 +2,9 @@ import { expect, it } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
+import type { ControlFrame } from "../../../../packages/protocol/browser-control.ts";
 import { withEnv, withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
+import { AgentCdp } from "./agent-cdp.ts";
 import { AgentBrowser } from "./headless-page.ts";
 
 it("refuses at once a browser that cannot be started, rather than waiting on it, and tries again for the next page", () => withTempDir("ovis-headless-", async (dir) => {
@@ -34,7 +36,9 @@ it("refuses at once a browser that cannot be started, rather than waiting on it,
  * leaves both behind when a signal ends it. A lock an earlier one left gives way to its own, unless it names another
  * PC or a process that runs on this one: the browser then ends as it starts, with Chrome's code for a profile that
  * another browser has (21). It writes the arguments it was started with, what it found of an earlier browser as it
- * started, each call it heard and a SIGTERM to `heard.log` beside the profile. OVIS_FAKE_BROWSER: `no-sandbox` and
+ * started, each call it heard (with the session it named) and a SIGTERM to `heard.log` beside the profile. Each attach
+ * opens a session of its own, whose events (a screencast's frames, Runtime.enable's context) come with its ID.
+ * OVIS_FAKE_BROWSER: `no-sandbox` and
  * `leaves` end it as it starts, whatever lock is there; `hangs` keeps it running when it is asked to close or sent a
  * SIGTERM; a call's name ends it at that call, as a crash would.
  */
@@ -67,18 +71,32 @@ const closed = () => {
   process.exit(0);
 };
 process.on("SIGTERM", () => { note("SIGTERM"); if (how !== "hangs") process.exit(0); });
-const answers = { "Target.createTarget": { targetId: "page-1" }, "Target.attachToTarget": { sessionId: "session-1" } };
+const answers = {
+  "Target.createTarget": { targetId: "page-1" },
+  "Target.getTargetInfo": { targetInfo: { targetId: "page-1", type: "page", title: "", url: "about:blank", attached: true, browserContextId: "context-1" } },
+  "Browser.getVersion": { protocolVersion: "1.3", product: "HeadlessChrome/140.0.7339.0", revision: "@1", userAgent: "HeadlessChrome/140.0.7339.0", jsVersion: "14.0" },
+};
+let sessions = 0;
+const send = (message) => writeSync(4, JSON.stringify(message) + "\0");
 let buffer = "";
 const input = createReadStream(null, { fd: 3, encoding: "utf8" });
 input.on("data", (chunk) => {
   buffer += chunk;
   for (let at = buffer.indexOf("\0"); at >= 0; at = buffer.indexOf("\0")) {
-    const { id, method } = JSON.parse(buffer.slice(0, at));
+    const { id, method, params, sessionId } = JSON.parse(buffer.slice(0, at));
     buffer = buffer.slice(at + 1);
-    note(method);
+    // a call on a session names it, and a detach the session it ends
+    note(method + (sessionId ? " @" + sessionId : "") + (method === "Target.detachFromTarget" ? " " + params.sessionId : ""));
     if (method === how) process.kill(process.pid, "SIGKILL");
     if (method === "Browser.close" && how === "hangs") continue;
-    writeSync(4, JSON.stringify({ id, result: answers[method] ?? {} }) + "\0");
+    // each session's events come with its ID: a frame for a screencast, a context for Runtime.enable before its answer
+    if (method === "Runtime.enable" && sessionId) send({ method: "Runtime.executionContextCreated", params: { context: { id: 1 } }, sessionId });
+    // a call Chrome leaves unanswered, as a promise that never settles leaves Runtime.awaitPromise
+    if (method === "Runtime.awaitPromise") continue;
+    send({ id, result: method === "Target.attachToTarget" ? { sessionId: "session-" + ++sessions } : answers[method] ?? {} });
+    // a navigation of any session changes the page's target: its address, and the title of the page it opened
+    if (method === "Page.navigate") send({ method: "Target.targetInfoChanged", params: { targetInfo: { targetId: "page-1", type: "page", url: params.url, title: "Opened " + params.url, attached: true } } });
+    if (method === "Page.startScreencast" && sessionId) send({ method: "Page.screencastFrame", params: { data: Buffer.from(sessionId).toString("base64"), sessionId: 1, metadata: { deviceWidth: 1280, deviceHeight: 800 } }, sessionId });
     if (method === "Browser.close") closed();
   }
 });
@@ -140,6 +158,67 @@ it.skipIf(process.platform === "win32")("closes the browser over its pipe, with 
   await gone();
   expect(heard().filter((line) => line === "Browser.close" || line === "SIGTERM")).toEqual(["Browser.close", "Browser.close"]);
   expect(left()).toEqual({ profile: [], temp: [] });
+}));
+
+it.skipIf(process.platform === "win32")("gives an agent's own connection a session of its own on the page: it hears none of the panel's frames, and the panel none of its events", () => withFakeBrowser("", async ({ browser, heard, gone }) => {
+  const frames: ControlFrame[] = [];
+  const page = await browser.openPage({ onFrame: (frame) => frames.push(frame), onExit: () => undefined });
+  const sent: { id?: number; method?: string; sessionId?: string; result?: unknown; error?: { code: number } }[] = [];
+  const agent = new AgentCdp(page.wire, { refusal: () => null, did: () => undefined }, { send: (text) => sent.push(JSON.parse(text)), close: () => undefined });
+  /** waits, for at most 2 s, until `done` says the agent was sent what it waits for */
+  const told = async (done: () => boolean): Promise<void> => {
+    for (let tries = 0; tries < 200 && !done(); tries++) await Bun.sleep(10);
+  };
+  const answered = (id: number) => told(() => sent.some((message) => message.id === id));
+  agent.handle(JSON.stringify({ id: 1, method: "Target.setAutoAttach", params: { autoAttach: true, waitForDebuggerOnStart: true, flatten: true } }));
+  await answered(1);
+  // the server's own session is the first; the agent's is another
+  const own = sent.find((message) => message.method === "Target.attachedToTarget") as { params: { sessionId: string; targetInfo: { browserContextId: string } } } | undefined;
+  expect(own?.params.sessionId).toBe("session-2");
+  expect(own?.params.targetInfo.browserContextId).toBe("context-1");
+  agent.handle(JSON.stringify({ id: 2, method: "Runtime.enable", sessionId: "session-2" }));
+  agent.handle(JSON.stringify({ id: 3, method: "Page.startScreencast", params: { format: "jpeg" }, sessionId: "session-2" }));
+  agent.handle(JSON.stringify({ id: 4, method: "Page.stopScreencast", sessionId: "session-1" }));
+  await answered(3);
+  await told(() => sent.some((message) => message.method === "Page.screencastFrame"));
+  // the server's session is refused at once; the agent's own answers come in their place among its events
+  expect(sent.map((message) => message.id ?? `${message.method} ${message.sessionId ?? ""}`)).toEqual([
+    "Target.attachedToTarget ", 1, 4, "Runtime.executionContextCreated session-2", 2, 3, "Page.screencastFrame session-2",
+  ]);
+  expect(sent.find((message) => message.id === 4)?.error?.code).toBe(-32001);
+  // the panel's frames are the server's session's alone
+  expect(frames.map((frame) => frame.data)).toEqual([`data:image/jpeg;base64,${Buffer.from("session-1").toString("base64")}`]);
+  agent.close();
+  page.close();
+  await gone();
+  const calls = heard().filter((line) => !line.startsWith("args ") && !line.startsWith("found "));
+  expect(calls).toContain("Page.startScreencast @session-2");
+  expect(calls).toContain("Target.detachFromTarget session-2");
+  expect(calls).not.toContain("Page.stopScreencast @session-1");
+}));
+
+it.skipIf(process.platform === "win32")("follows the page's address and title as Chrome tells of them, after a navigation of an agent's own connection too", () => withFakeBrowser("", async ({ browser, gone }) => {
+  const page = await browser.openPage(EVENTS);
+  const session = await page.wire.attach();
+  const answered = Promise.withResolvers<void>();
+  page.wire.forward("Page.navigate", { url: "https://example.com/next" }, session, () => answered.resolve());
+  await answered.promise;
+  for (let tries = 0; tries < 200 && page.url() !== "https://example.com/next"; tries++) await Bun.sleep(10);
+  expect([page.url(), page.title()]).toEqual(["https://example.com/next", "Opened https://example.com/next"]);
+  page.close();
+  await gone();
+}));
+
+it.skipIf(process.platform === "win32")("drops an agent's call it was told to cancel: no answer comes for it, not even the browser's end", () => withFakeBrowser("", async ({ browser, gone }) => {
+  const page = await browser.openPage(EVENTS);
+  const session = await page.wire.attach();
+  const heard: string[] = [];
+  const cancel = page.wire.forward("Runtime.awaitPromise", { promiseObjectId: "1" }, session, () => heard.push("cancelled"));
+  page.wire.forward("Runtime.awaitPromise", { promiseObjectId: "2" }, session, (reply) => heard.push("error" in reply ? reply.error.message : "answered"));
+  cancel();
+  page.close();
+  await gone();
+  expect(heard).toEqual(["the browser ended"]);
 }));
 
 it.skipIf(process.platform === "win32")("takes away the lock and the socket folder a browser that ended on its own left behind, before it says that the page is gone", () => withFakeBrowser("Page.captureScreenshot", async ({ browser, left }) => {

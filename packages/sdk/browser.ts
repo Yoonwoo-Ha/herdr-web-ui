@@ -1,6 +1,6 @@
 import { BROWSER_REFUSALS, browserPanelUrl, isLocalhostPage, type BrowserPanel, type BrowserPanelDisplay, type BrowserRefusal } from "../protocol/browser-panel.ts";
 import { machinePath } from "../protocol/machines.ts";
-import type { ActionResult, AgentAction, BrowserControl, ControlState, PageRead } from "../protocol/browser-control.ts";
+import { KEY_HEADER, type ActionResult, type AgentAction, type BrowserControl, type ControlState, type PageRead } from "../protocol/browser-control.ts";
 import { browserRequests } from "./browser-requests.ts";
 import { OvisError, assertKnownKeys } from "./errors.ts";
 import { type OvisTransport, assertValidMachineId, readSnapshot, requestJson, sendJson } from "./transport.ts";
@@ -36,6 +36,19 @@ export interface ControlOptions extends BrowserPanelOptions {
 }
 
 /**
+ * Where a tool that speaks the Chrome DevTools Protocol connects to the controlled page, on this PC's loopback:
+ * `chromium.connectOverCDP(cdp.url, { headers: cdp.headers })` in Playwright. The connection sees one browser holding
+ * this one page; its cookie reads are refused (a script it runs in the page sees what `document.cookie` shows), it
+ * sends no file, opens no other page and keeps the page's 1280x800 view, and while the person uses the page a command
+ * that acts on it fails with `browser_control_paused`. It closes when the control ends.
+ */
+export interface BrowserCdp {
+  readonly url: string;
+  /** the key in its header: keep it to this task, as the key itself */
+  readonly headers: Readonly<Record<string, string>>;
+}
+
+/**
  * An agent's control of one panel's page (packages/protocol/browser-control.ts): the page is a tab of the agent's
  * browser on this PC, on the agent profile (or a fresh one), and every call names the key the control started with.
  * While the person uses the page in the panel, a call that would change it is refused with `browser_control_paused`;
@@ -46,6 +59,8 @@ export interface BrowserDriver {
   readonly panelId: string;
   /** Needed for every call; keep it to this task, never in a file or a log. */
   readonly key: string;
+  /** The page's own DevTools Protocol, from the start's answer; null for a driver made from a key (`driver`), or a server that offers none. */
+  readonly cdp: BrowserCdp | null;
   /** Opens another web page, any http(s) address; any other scheme is `browser_not_web`. */
   navigate(url: string, options?: BrowserPanelOptions): Promise<ActionResult>;
   /** The page's text and its clickable or typable elements, each with a selector for `click` and `type`. */
@@ -159,12 +174,12 @@ export function createBrowserApi(transport: OvisTransport, machineId = "local"):
     if (profile !== undefined && profile !== (local ? "viewer" : "agent")) return "browser_profile_not_shared";
     return !local && pc !== "local" ? "browser_wrong_pc" : null;
   };
-  const driver = (panelId: string, key: string): BrowserDriver => {
+  const driver = (panelId: string, key: string, cdpUrl: string | null = null): BrowserDriver => {
     requireText(panelId, "panelId", "browser.driver");
     requireText(key, "key", "browser.driver");
     const act = (action: AgentAction, signal?: AbortSignal): Promise<ActionResult> => requests.act(panelId, key, action, signal);
     return {
-      panelId, key,
+      panelId, key, cdp: cdpUrl === null ? null : { url: cdpUrl, headers: { [KEY_HEADER]: key } },
       navigate: (url, options) => act({ kind: "navigate", url: requireText(url, "url", "browser.navigate") }, checked(options, SIGNAL_KEYS, "browser.navigate")?.signal),
       async read(options) {
         const { selector, signal } = checked(options, READ_KEYS, "browser.read") ?? {};
@@ -233,10 +248,10 @@ export function createBrowserApi(transport: OvisTransport, machineId = "local"):
       requireText(paneId, "paneId", "browser.control");
       const { fresh, signal } = checked(options, CONTROL_KEYS, "browser.control") ?? {};
       if (fresh !== undefined && typeof fresh !== "boolean") throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "browser.control takes fresh as true or false." });
-      const { control, key } = await requests.startControl(panelId, paneId, signal, fresh === true);
-      return { control, driver: driver(panelId, key) };
+      const { control, key, cdp } = await requests.startControl(panelId, paneId, signal, fresh === true);
+      return { control, driver: driver(panelId, key, cdp?.url ?? null) };
     },
-    driver,
+    driver: (panelId, key) => driver(panelId, key),
     async controlState(panelId, options) {
       requireText(panelId, "panelId", "browser.controlState");
       return requests.controlState(panelId, undefined, checked(options, SIGNAL_KEYS, "browser.controlState")?.signal, false);

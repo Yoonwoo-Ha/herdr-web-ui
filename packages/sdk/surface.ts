@@ -1,6 +1,7 @@
 import type { BrowserApi, BrowserPlace } from "./browser.ts";
 import type { Json, JsonObject } from "../fap-link/link.ts";
 import type { PaneDirection, SplitPaneDirection } from "../protocol/pane-layout.ts";
+import { KEY_HEADER } from "../protocol/browser-control.ts";
 import type { ReadFormat, ReadSource } from "../protocol/runtime-api.ts";
 import type { SessionHistoryAgent } from "../protocol/session-history.ts";
 import type { UsageProviderId } from "../protocol/usage.ts";
@@ -957,7 +958,8 @@ export async function invokeSurface(
       return { panel: await target.browser.close(readString(args, "panelId", toolName, true), { tabId: readString(args, "tabId", toolName), signal }) };
     case "browser.control": {
       const { control, driver } = await target.browser.control(readString(args, "panelId", toolName, true), readString(args, "paneId", toolName, true), { fresh: readBoolean(args, "fresh", toolName), signal });
-      return { control, controlKey: driver.key };
+      // the key once, as controlKey: the DevTools Protocol's address names the header it goes in
+      return { control, controlKey: driver.key, ...(driver.cdp === null ? {} : { cdp: { url: driver.cdp.url, header: KEY_HEADER } }) };
     }
     case "browser.state":
       return target.browser.controlState(readString(args, "panelId", toolName, true), { signal });

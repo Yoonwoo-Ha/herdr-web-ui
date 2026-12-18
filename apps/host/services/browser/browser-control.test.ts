@@ -1,18 +1,23 @@
 import { describe, expect, it } from "bun:test";
 import { createHash } from "node:crypto";
-import { PERSON_HOLD_MS, type ControlFrame } from "../../../../packages/protocol/browser-control.ts";
+import { connect } from "node:net";
+import { KEY_HEADER, PERSON_HOLD_MS, type ControlFrame } from "../../../../packages/protocol/browser-control.ts";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
+import { CLOSE_ENDED, fromElsewhere } from "./agent-cdp-server.ts";
 import { BrowserControls } from "./browser-control.ts";
 import { BrowserPanels, type PanelRefusal } from "./browser-panels.ts";
 import type { ControlledPage, OpenPage } from "./headless-page.ts";
+import { fakeWire } from "./page-wire.test-helpers.ts";
 import { pane, roster } from "./ssh-pc.test-helpers.ts";
 
 /** A page that records, in one list for every page, each input it was sent; `hold` keeps its next call of a kind pending. */
 function pages() {
   const sent: string[] = [];
   const opened: (ControlledPage & { closed: boolean; fresh: boolean; frame(frame: ControlFrame): void; crash(): void })[] = [];
+  /** each page's DevTools Protocol, as an agent's own connection meets it */
+  const wires: ReturnType<typeof fakeWire>[] = [];
   const held = new Map<string, { gate: PromiseWithResolvers<void>; began: PromiseWithResolvers<void> }>();
   const step = async (kind: string, record: string): Promise<void> => {
     const hold = held.get(kind);
@@ -24,8 +29,10 @@ function pages() {
   const open: OpenPage = async ({ onFrame, onExit }, options) => {
     const n = opened.length + 1;
     let url = "";
+    const wired = fakeWire(`target-${n}`);
+    wires.push(wired);
     const page = {
-      targetId: `target-${n}`, closed: false, fresh: options?.fresh === true,
+      targetId: `target-${n}`, wire: wired.wire, closed: false, fresh: options?.fresh === true,
       url: () => url, title: () => "Test page",
       navigate: async (to: string, signal?: AbortSignal) => {
         const stopped = new Promise<never>((_, reject) => signal?.addEventListener("abort", () => reject(new Error("wait stopped")), { once: true }));
@@ -59,18 +66,18 @@ function pages() {
     held.set(kind, { gate, began });
     return { began: began.promise, release: () => gate.resolve() };
   };
-  return { open, sent, opened, hold };
+  return { open, sent, opened, hold, wires };
 }
 
 const pc = (panes: HerdrPane[]): Machine => ({ id: "local", name: "local", kind: "local", enabled: true, state: "connected", error: null, snapshot: roster(panes) });
 const TWO_TABS = [pane("w1:p1", "w1:t1", "term-a"), pane("w1:p2", "w1:t2", "term-b"), pane("w1:p3", "w1:t3", "term-c")];
 
-async function setup(dir: string, open: OpenPage, localSnapshot?: () => Promise<SessionSnapshot>) {
+async function setup(dir: string, open: OpenPage, localSnapshot?: () => Promise<SessionSnapshot>, cdp = false) {
   let machines = [pc(TWO_TABS)];
   let clock = 1_000;
   let keys = 0;
   const panels = new BrowserPanels({ stateDir: dir, machines: () => machines, forward: async () => 0, release: async () => undefined, now: () => clock });
-  const controls = new BrowserControls({ panels, machines: () => machines, openPage: open, now: () => clock, newKey: () => `key-${++keys}-secret`, localSnapshot });
+  const controls = new BrowserControls({ panels, machines: () => machines, openPage: open, now: () => clock, newKey: () => `key-${++keys}-secret`, localSnapshot, cdp });
   const page = await panels.open({ machineId: "local", paneId: "w1:p1", url: "http://localhost:5173/" });
   await panels.open({ machineId: "local", paneId: "w1:p2", url: "http://localhost:5173/" });
   return {
@@ -482,5 +489,249 @@ describe("review round 2", () => {
     expect(control).toMatchObject({ url: "https://example.com/", runs_in: "pc" });
     await controls.act(site.id, key, { kind: "click", selector: "a" });
     expect(fake.sent).toEqual(["1 click 40,60"]);
+  }));
+});
+
+interface CdpMessage { id?: number; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: { code: number; message: string; data?: string }; sessionId?: string }
+
+/** A tool's connection to a control's page over its DevTools Protocol, opened as Playwright opens one: the key in its header. */
+async function tool(url: string, key: string) {
+  const socket = new WebSocket(url, { headers: { [KEY_HEADER]: key } } as unknown as string[]);
+  const messages: CdpMessage[] = [];
+  const waiting = new Map<number, (message: CdpMessage) => void>();
+  const closed = Promise.withResolvers<{ code: number; reason: string }>();
+  socket.addEventListener("message", (event) => {
+    const message = JSON.parse(String(event.data)) as CdpMessage;
+    messages.push(message);
+    if (message.id !== undefined) waiting.get(message.id)?.(message);
+  });
+  socket.addEventListener("close", (event) => closed.resolve({ code: event.code, reason: event.reason }));
+  await new Promise<void>((resolve, reject) => {
+    socket.addEventListener("open", () => resolve(), { once: true });
+    socket.addEventListener("error", () => reject(new Error("the connection was refused")), { once: true });
+  });
+  let next = 0;
+  const call = (method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<CdpMessage> => {
+    const id = ++next;
+    const { promise, resolve } = Promise.withResolvers<CdpMessage>();
+    waiting.set(id, resolve);
+    socket.send(JSON.stringify({ id, method, params, ...(sessionId === undefined ? {} : { sessionId }) }));
+    return promise;
+  };
+  /** the page's session, as the tool gets it when it connects */
+  const attached = async (): Promise<string> => {
+    await call("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+    return messages.find((message) => message.method === "Target.attachedToTarget")?.params?.["sessionId"] as string;
+  };
+  return { call, attached, messages, closed: closed.promise, close: () => socket.close() };
+}
+
+/** A WebSocket handshake to `url` as raw HTTP, for one that is refused: its status and its JSON body. */
+function handshake(url: string, headers: Record<string, string>): Promise<{ status: number; body: unknown }> {
+  const { hostname, port, pathname } = new URL(url);
+  const fields = { host: `${hostname}:${port}`, connection: "Upgrade", upgrade: "websocket", "sec-websocket-version": "13", "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==", ...headers };
+  const request = [`GET ${pathname} HTTP/1.1`, ...Object.entries(fields).map(([name, value]) => `${name}: ${value}`), "", ""].join("\r\n");
+  return new Promise((resolve, reject) => {
+    let text = "";
+    const socket = connect({ host: hostname, port: Number(port) }, () => socket.write(request));
+    socket.setEncoding("utf8");
+    socket.on("error", reject);
+    socket.on("data", (chunk: string) => {
+      text += chunk;
+      const end = text.indexOf("\r\n\r\n");
+      if (end < 0) return;
+      const length = Number(/content-length: *(\d+)/i.exec(text.slice(0, end))?.[1] ?? 0);
+      if (text.length < end + 4 + length) return;
+      socket.destroy();
+      resolve({ status: Number(text.split(" ")[1]), body: length === 0 ? null : JSON.parse(text.slice(end + 4, end + 4 + length)) });
+    });
+  });
+}
+
+/** Waits a little for what a closed socket's other end does next. */
+async function soon(done: () => boolean): Promise<void> {
+  for (let tries = 0; tries < 100 && !done(); tries++) await Bun.sleep(10);
+}
+
+describe("an agent's own DevTools Protocol connection", () => {
+  it("is named by the start, on this PC's loopback, and reaches the control's page on a session of its own", () => withTempDir("ovis-control-", async (dir) => {
+    const fake = pages();
+    const { controls, panelId } = await setup(dir, fake.open, undefined, true);
+    try {
+      const { cdp, key } = await controls.start(panelId, "w1:p1");
+      expect(cdp).toEqual({ url: expect.stringMatching(new RegExp(`^ws://127\\.0\\.0\\.1:\\d+/cdp/${panelId}$`)), header: KEY_HEADER });
+      const agent = await tool(cdp!.url, key);
+      expect((await agent.call("Browser.getVersion")).result).toMatchObject({ product: expect.stringContaining("HeadlessChrome") });
+      const session = await agent.attached();
+      expect(fake.wires[0]!.attached).toEqual([session]);
+      expect((await agent.call("Page.navigate", { url: "https://example.com/" }, session)).result).toEqual({ method: "Page.navigate" });
+      expect(fake.wires[0]!.forwarded.map((one) => [one.method, one.sessionId])).toEqual([["Page.navigate", session]]);
+      // the panel says what the agent did, as it says an action's
+      expect((await controls.state(panelId)).control?.last_action).toMatchObject({ by: "agent", kind: "navigate", target: "https://example.com/" });
+      agent.close();
+      await soon(() => fake.wires[0]!.listening() === 0);
+      expect(fake.wires[0]!.detached).toEqual([session]);
+    } finally {
+      controls.stop();
+    }
+  }));
+
+  it("is offered only where the server listens for it", () => withTempDir("ovis-control-", async (dir) => {
+    const { controls, panelId } = await setup(dir, pages().open);
+    expect((await controls.start(panelId, "w1:p1")).cdp).toBeUndefined();
+  }));
+
+  it("is let in for the control's key alone, from this PC itself, with no page's Origin", () => withTempDir("ovis-control-", async (dir) => {
+    const fake = pages();
+    const { controls, panels, panelId } = await setup(dir, fake.open, undefined, true);
+    try {
+      const { cdp, key } = await controls.start(panelId, "w1:p1");
+      const url = cdp!.url;
+      const refusal = (code: string) => ({ body: { error: { code } } });
+      expect(await handshake(url, { [KEY_HEADER]: "a guess" })).toMatchObject({ status: 403, ...refusal("browser_control_not_yours") });
+      expect(await handshake(url, {})).toMatchObject({ status: 403, ...refusal("browser_control_not_yours") });
+      // a page of a site sends its Origin; a proxy its own headers; a name rebound to this PC its own Host
+      for (const headers of [{ origin: "https://example.com" }, { origin: "http://127.0.0.1:7317" }, { "x-forwarded-for": "100.64.0.9" }, { forwarded: "for=100.64.0.9" }, { host: "evil.example:80" }]) {
+        expect(await handshake(url, { [KEY_HEADER]: key, ...headers })).toMatchObject({ status: 403, ...refusal("browser_control_elsewhere") });
+      }
+      expect(await handshake(url.replace(panelId, "bp_0000000000000000"), { [KEY_HEADER]: key })).toMatchObject({ status: 404, ...refusal("browser_control_ended") });
+      expect(await handshake(url.replace(`/cdp/${panelId}`, "/json/version"), { [KEY_HEADER]: key })).toMatchObject({ status: 404 });
+      // a caller on another PC is no loopback peer, whatever it says of itself
+      const here = new Headers({ host: "127.0.0.1:9" });
+      for (const address of ["192.168.1.20", "100.64.0.9", "::ffff:10.0.0.2", "fe80::1", null]) expect(fromElsewhere(address, here)).toBe(true);
+      expect(fromElsewhere("127.0.0.1", here)).toBe(false);
+      expect(fromElsewhere("::1", new Headers({ host: "[::1]:9" }))).toBe(false);
+      expect(fake.wires[0]!.listening()).toBe(0);
+      (await tool(url, key)).close();
+      // an ended control's key opens nothing while another control keeps the listener
+      const site = await panels.open({ machineId: "local", paneId: "w1:p3", url: "https://example.com/" });
+      await controls.start(site.id, "w1:p3");
+      controls.endByAgent(panelId, key);
+      expect(await handshake(url, { [KEY_HEADER]: key })).toMatchObject({ status: 404, ...refusal("browser_control_ended") });
+    } finally {
+      controls.stop();
+    }
+  }));
+
+  it("acts on the page only while the agent holds it: the person's hold refuses what acts, naming browser_control_paused, and reads still answer", () => withTempDir("ovis-control-", async (dir) => {
+    const fake = pages();
+    const { controls, panelId, tick } = await setup(dir, fake.open, undefined, true);
+    try {
+      const { cdp, key } = await controls.start(panelId, "w1:p1");
+      const agent = await tool(cdp!.url, key);
+      const session = await agent.attached();
+      const press = { type: "mousePressed", x: 5, y: 5, button: "left", clickCount: 1 };
+      await controls.input(panelId, { kind: "click", x: 1, y: 1 });
+      const paused = await agent.call("Input.dispatchMouseEvent", press, session);
+      expect(paused.error).toMatchObject({ code: -32000, data: "browser_control_paused" });
+      expect(paused.error?.message).toContain("browser_control_paused");
+      const script = await agent.call("Runtime.evaluate", { expression: "location.href = 'https://example.org/'" }, session);
+      expect(script.result).toMatchObject({ exceptionDetails: { exception: { description: expect.stringContaining("browser_control_paused") } } });
+      expect((await agent.call("Page.captureScreenshot", {}, session)).result).toEqual({ method: "Page.captureScreenshot" });
+      controls.handBack(panelId);
+      expect((await agent.call("Input.dispatchMouseEvent", press, session)).result).toEqual({ method: "Input.dispatchMouseEvent" });
+      // and once the person has left the page alone long enough
+      await controls.input(panelId, { kind: "press", key: "Tab" });
+      expect((await agent.call("Input.dispatchMouseEvent", press, session)).error?.data).toBe("browser_control_paused");
+      tick(PERSON_HOLD_MS);
+      expect((await agent.call("Input.dispatchMouseEvent", press, session)).result).toEqual({ method: "Input.dispatchMouseEvent" });
+      expect(fake.wires[0]!.forwarded.map((one) => one.method)).toEqual(["Page.captureScreenshot", "Input.dispatchMouseEvent", "Input.dispatchMouseEvent"]);
+      expect(fake.sent).toEqual(["1 click 1,1", "1 press Tab"]);
+      agent.close();
+    } finally {
+      controls.stop();
+    }
+  }));
+
+  it("closes when the control ends: by the agent, on a new start, with the agent's pane, with the page and with the server", () => withTempDir("ovis-control-", async (dir) => {
+    const fake = pages();
+    const { controls, panelId, roster } = await setup(dir, fake.open, undefined, true);
+    const ended = { code: CLOSE_ENDED, reason: "browser_control_ended" };
+    const connected = async (paneId: string) => {
+      const { cdp, key } = await controls.start(panelId, paneId);
+      const agent = await tool(cdp!.url, key);
+      return { agent, key, session: await agent.attached(), wire: fake.wires.at(-1)! };
+    };
+    try {
+      const first = await connected("w1:p1");
+      controls.endByAgent(panelId, first.key);
+      expect(await first.agent.closed).toEqual(ended);
+      await soon(() => first.wire.listening() === 0);
+      expect(first.wire.detached).toEqual([first.session]);
+
+      const second = await connected("w1:p1");
+      const third = await connected("w1:p1");
+      expect(await second.agent.closed).toEqual(ended);
+
+      roster(TWO_TABS.filter((candidate) => candidate.pane_id !== "w1:p1"));
+      expect(await third.agent.closed).toEqual(ended);
+
+      const fourth = await connected("w1:p2");
+      fake.opened.at(-1)!.crash();
+      expect(await fourth.agent.closed).toEqual(ended);
+
+      const fifth = await connected("w1:p2");
+      controls.stop();
+      expect(await fifth.agent.closed).toEqual(ended);
+      for (const each of [second, third, fourth, fifth]) await soon(() => each.wire.listening() === 0);
+      expect(fake.wires.map((wire) => wire.listening())).toEqual([0, 0, 0, 0, 0]);
+    } finally {
+      controls.stop();
+    }
+  }));
+});
+
+describe("review round 3", () => {
+  it("ends with its panel when the panels let go of it on their own, with no roster change told to the controls", () => withTempDir("ovis-control-", async (dir) => {
+    const fake = pages();
+    const { controls, panels, panelId } = await setup(dir, fake.open, undefined, true);
+    try {
+      const { cdp, key } = await controls.start(panelId, "w1:p1");
+      const agent = await tool(cdp!.url, key);
+      // the panels' own recheck reads a roster without the panel's tabs: only the panels hear of it
+      panels.observe([pc([pane("w1:p3", "w1:t3", "term-c")])]);
+      expect(panels.list().map((panel) => panel.id)).not.toContain(panelId);
+      expect(fake.opened[0]!.closed).toBe(true);
+      await refused(controls.act(panelId, key, { kind: "press", key: "Enter" }), "browser_control_ended");
+      expect((await agent.closed).reason).toBe("browser_control_ended");
+    } finally {
+      controls.stop();
+    }
+  }));
+
+  it("listens no more once the last control has ended, and again, on a port of its own, for the next one", () => withTempDir("ovis-control-", async (dir) => {
+    const fake = pages();
+    const { controls, panelId } = await setup(dir, fake.open, undefined, true);
+    try {
+      const first = await controls.start(panelId, "w1:p1");
+      controls.endByAgent(panelId, first.key);
+      let answer = "";
+      for (let tries = 0; tries < 50 && answer !== "ECONNREFUSED"; tries++) {
+        answer = await handshake(first.cdp!.url, { [KEY_HEADER]: first.key }).then(() => "answered", (error: { code?: string }) => error.code ?? "failed");
+        if (answer !== "ECONNREFUSED") await Bun.sleep(20);
+      }
+      expect(answer).toBe("ECONNREFUSED");
+      const second = await controls.start(panelId, "w1:p1");
+      const agent = await tool(second.cdp!.url, second.key);
+      expect((await agent.call("Browser.getVersion")).result).toMatchObject({ protocolVersion: "1.3" });
+      agent.close();
+    } finally {
+      controls.stop();
+    }
+  }));
+
+  it("shows a reload in the panel as opening the page's own address", () => withTempDir("ovis-control-", async (dir) => {
+    const fake = pages();
+    const { controls, panelId } = await setup(dir, fake.open, undefined, true);
+    try {
+      const { cdp, key } = await controls.start(panelId, "w1:p1");
+      const agent = await tool(cdp!.url, key);
+      const session = await agent.attached();
+      await agent.call("Page.reload", {}, session);
+      expect((await controls.state(panelId)).control?.last_action).toMatchObject({ by: "agent", kind: "navigate", target: "http://localhost:5173/" });
+      agent.close();
+    } finally {
+      controls.stop();
+    }
   }));
 });

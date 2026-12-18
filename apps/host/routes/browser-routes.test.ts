@@ -12,6 +12,7 @@ import { startCoreWire } from "../herdr-core/core-wire.ts";
 import { withTestServer } from "../server-test-helpers.ts";
 import { BrowserControls } from "../services/browser/browser-control.ts";
 import type { ControlledPage } from "../services/browser/headless-page.ts";
+import { fakeWire } from "../services/browser/page-wire.test-helpers.ts";
 import { sshPc } from "../services/browser/ssh-pc.test-helpers.ts";
 import { handleRequest, type ServerContext } from "./dispatch.ts";
 
@@ -213,7 +214,7 @@ it("drives a panel's page for the agent of its tab with the key alone, gives it 
   served(async ({ origin, token, context, sdk }) => {
     const sent: string[] = [];
     const page = (): ControlledPage => ({
-      targetId: "target-1", url: () => PAGE, title: () => "App",
+      targetId: "target-1", wire: fakeWire("target-1").wire, url: () => PAGE, title: () => "App",
       navigate: async () => undefined, evaluate: async () => ({ url: PAGE, title: "App", text: "", cut: false, elements: [] }),
       click: async (x, y) => { sent.push(`click ${x},${y}`); }, type: async (text) => { sent.push(`type ${text}`); },
       press: async (key) => { sent.push(`press ${key}`); }, scroll: async (dx, dy) => { sent.push(`scroll ${dx},${dy}`); },
@@ -294,7 +295,7 @@ it("keeps an agent's control to this PC and its loopback, the page's frames to d
     const navigated: string[] = [];
     let frame: ((shown: ControlFrame) => void) | null = null;
     const page = (): ControlledPage => ({
-      targetId: "target-1", url: () => PAGE, title: () => "App",
+      targetId: "target-1", wire: fakeWire("target-1").wire, url: () => PAGE, title: () => "App",
       navigate: async (to) => { navigated.push(to); }, evaluate: async () => ({ url: PAGE, title: "App", text: "", cut: false, elements: [] }),
       click: async () => undefined, type: async () => undefined, press: async () => undefined, scroll: async () => undefined,
       screenshot: async () => "", close: () => undefined,

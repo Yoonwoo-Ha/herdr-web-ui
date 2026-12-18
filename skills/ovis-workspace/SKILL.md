@@ -145,7 +145,8 @@ Do steps 1 and 2 first: you need your own `pane_id`.
    No one is asked: the person sees the page and each of your actions in the panel. The page runs in the agent
    browser on this PC, never the person's own browser: its profile is kept between controls, so what you sign in
    to there stays signed in. Add `"fresh":true` for an empty profile that is gone when the control ends. The
-   answer's `controlKey` drives this one page and nothing else: put it in each call below, and nowhere else.
+   answer's `controlKey` drives this one page and nothing else: put it in each call below, and nowhere else. Its
+   `cdp` is the same page for Playwright ([below](#drive-it-with-playwright)).
 3. **Read, then act.** Every call takes `"panelId"` and `"controlKey"`:
 
    ```sh
@@ -179,6 +180,32 @@ one unless the person gave it to you for that page. A key you hold drives only t
 | `browser_not_web` | The address is no `http` or `https` page, or carries a user name or password. Ask the person for the page's address. |
 | `browser_wrong_pc` | A site was asked for on another PC. Open it on this PC (leave out `machineId`). |
 | `browser_control_elsewhere` | Your call did not come from this PC itself (`OVIS_URL` points elsewhere, or through a forward). Use this terminal's own Ovis (step 1). |
+
+### Drive it with Playwright
+
+Only when the calls above cannot do the task: many steps in one script, waiting on the network, a test the person
+wrote. The `browser.control` answer's `cdp.url` is the same page's DevTools Protocol on this PC's loopback, and
+Playwright connects to it with the key in the `x-ovis-browser-key` header (`cdp.header`). Give the script the key in
+an environment variable, never written in the script or passed as its argument:
+
+```js
+// drive.mjs, with playwright installed (with playwright-core alone, import from "playwright-core")
+import { chromium } from "playwright";
+const browser = await chromium.connectOverCDP(process.env.OVIS_CDP_URL, {
+  headers: { "x-ovis-browser-key": process.env.OVIS_BROWSER_KEY },
+});
+const page = browser.contexts()[0].pages()[0];
+console.log(await page.title());
+await browser.close(); // ends this connection only: the page and your control stay
+```
+
+```sh
+OVIS_CDP_URL='CDP_URL' OVIS_BROWSER_KEY='KEY' node drive.mjs
+```
+
+The one page there is the panel's, at 1280x800. A new page, another size, cookie reads and file uploads are
+refused. While the person holds the page, a click, a key, a navigation or `page.evaluate` fails with
+`browser_control_paused`: stop, and do step 4. The connection closes when your control ends.
 
 ## Hand a task to another agent
 

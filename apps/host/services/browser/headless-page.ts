@@ -10,7 +10,8 @@
  * empty, kept in memory and gone with the control. The browser runs while a control has a page in it, and is asked to
  * close over that pipe (`Browser.close`, so it writes its profile out and takes its lock off it) once the last one
  * ends. The agent drives its one page; a window that page opens stays inside this browser, the page is brought back in
- * front of it, and it is closed with the page.
+ * front of it, and it is closed with the page. An agent's own DevTools Protocol connection (agent-cdp.ts) gets sessions
+ * of its own on its page (PageWire), beside the one the server draws the panel's frames on.
  *
  * Chrome's sandbox stays on. Where it cannot start (a container, a distribution that restricts user namespaces), the
  * control is refused unless the person running Ovis set OVIS_BROWSER_NO_SANDBOX=1.
@@ -22,8 +23,36 @@ import { basename, dirname, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { CONTROL_VIEWPORT, type ControlFrame } from "../../../../packages/protocol/browser-control.ts";
 
+/** A message of the DevTools Protocol that answers nothing: an event of the browser, or with `sessionId` of a session. */
+export interface CdpEvent { readonly method: string; readonly params: Record<string, unknown>; readonly sessionId?: string }
+/** Chrome's answer to a call, as it gave it. */
+export type CdpReply = { readonly result: Record<string, unknown> } | { readonly error: { readonly code: number; readonly message: string; readonly data?: unknown } };
+
+/**
+ * The page's DevTools Protocol for an agent's own connection to it (agent-cdp.ts, which decides what goes through):
+ * sessions of the agent's own on the page, apart from the one this server draws the panel's frames on.
+ */
+export interface PageWire {
+  readonly targetId: string;
+  /** a new flat session on the page; its events come with its ID */
+  attach(): Promise<string>;
+  detach(sessionId: string): void;
+  /**
+   * A call on a session; `answer` hears Chrome's reply in its place among the events, before the next one is heard. The
+   * function returned cancels it: no answer is heard for it after that.
+   */
+  forward(method: string, params: Record<string, unknown>, sessionId: string, answer: (reply: CdpReply) => void): () => void;
+  /** hears every event of the browser, those of this server's own session included: the listener keeps its own */
+  listen(listener: (event: CdpEvent) => void): () => void;
+  /** the browser's `Browser.getVersion` */
+  version(): Promise<Record<string, unknown>>;
+  /** the page's `Target.getTargetInfo` */
+  info(): Promise<Record<string, unknown>>;
+}
+
 export interface ControlledPage {
   readonly targetId: string;
+  readonly wire: PageWire;
   url(): string;
   title(): string;
   /** waits for the page's load, unless `signal` ends the wait first (the person took the page) */
@@ -63,6 +92,8 @@ const LOAD_WAIT_MS = 30_000;
  */
 const FRAME_GAP_MS = 100;
 const CALL_WAIT_MS = 30_000;
+/** How long an agent's own call waits (agent-cdp.ts): its tool sets its own waits, which may be longer than this server's. */
+const AGENT_CALL_WAIT_MS = 10 * 60_000;
 /** How long a browser asked to close has to write its profile out before it is killed. */
 const CLOSE_WAIT_MS = 5_000;
 /** How long the last words of a browser that ended as it started are waited for: they say why it did. */
@@ -103,15 +134,17 @@ const KEYS: Record<string, { code: string; keyCode: number; text?: string }> = {
   PageUp: { code: "PageUp", keyCode: 33 }, PageDown: { code: "PageDown", keyCode: 34 },
 };
 
-interface Message { id?: number; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: { message: string }; sessionId?: string }
+interface Message { id?: number; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: { code?: number; message: string; data?: unknown }; sessionId?: string }
 type Listener = (params: Record<string, unknown>) => void;
 
 /** The DevTools Protocol over Chrome's pipe: messages are JSON, each ended by a NUL byte; an event is heard by its session. */
 class Pipe {
   private next = 0;
   private buffer = "";
-  private readonly waiting = new Map<number, { resolve(result: Record<string, unknown>): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
+  private readonly waiting = new Map<number, { answer(message: Message): void; timer: ReturnType<typeof setTimeout> }>();
   private readonly listeners = new Map<string, Set<Listener>>();
+  /** what hears every event, whatever its session (PageWire.listen) */
+  private readonly taps = new Set<(event: CdpEvent) => void>();
   private ended: Error | null = null;
 
   constructor(private readonly output: Writable, input: Readable) {
@@ -138,26 +171,62 @@ class Pipe {
       if (call === undefined) return;
       this.waiting.delete(message.id);
       clearTimeout(call.timer);
-      if (message.error) call.reject(new Error(message.error.message));
-      else call.resolve(message.result ?? {});
+      call.answer(message);
       return;
     }
     if (message.method === undefined) return;
-    for (const listener of [...this.listeners.get(`${message.sessionId ?? ""}\n${message.method}`) ?? []]) listener(message.params ?? {});
+    const params = message.params ?? {};
+    if (this.taps.size > 0) {
+      const event: CdpEvent = message.sessionId === undefined ? { method: message.method, params } : { method: message.method, params, sessionId: message.sessionId };
+      for (const tap of [...this.taps]) tap(event);
+    }
+    for (const listener of [...this.listeners.get(`${message.sessionId ?? ""}\n${message.method}`) ?? []]) listener(params);
+  }
+
+  /** Sends a call; `answer` hears its answer, or the error that stands for one, as soon as it comes. Its number, or null. */
+  private send(method: string, params: Record<string, unknown>, sessionId: string | undefined, waitMs: number, answer: (message: Message) => void): number | null {
+    if (this.ended) {
+      answer({ error: { message: this.ended.message } });
+      return null;
+    }
+    const id = ++this.next;
+    const timer = setTimeout(() => {
+      this.waiting.delete(id);
+      answer({ error: { message: `${method} got no answer` } });
+    }, waitMs);
+    this.waiting.set(id, { answer, timer });
+    this.output.write(`${JSON.stringify({ id, method, params, ...(sessionId === undefined ? {} : { sessionId }) })}\0`);
+    return id;
   }
 
   /** A call to the browser, or with `sessionId` to that page. */
   call(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<Record<string, unknown>> {
-    if (this.ended) return Promise.reject(this.ended);
-    const id = ++this.next;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.waiting.delete(id);
-        reject(new Error(`${method} got no answer`));
-      }, CALL_WAIT_MS);
-      this.waiting.set(id, { resolve, reject, timer });
-      this.output.write(`${JSON.stringify({ id, method, params, ...(sessionId === undefined ? {} : { sessionId }) })}\0`);
-    });
+    return new Promise((resolve, reject) => this.send(method, params, sessionId, CALL_WAIT_MS, (message) => {
+      if (message.error) reject(new Error(message.error.message));
+      else resolve(message.result ?? {});
+    }));
+  }
+
+  /**
+   * An agent's own call (PageWire.forward): Chrome's answer as it gave it, heard before the events that follow it, as
+   * a client of Chrome's own would hear them. The function returned drops the call, its wait with it.
+   */
+  forward(method: string, params: Record<string, unknown>, sessionId: string, answer: (reply: CdpReply) => void): () => void {
+    const id = this.send(method, params, sessionId, AGENT_CALL_WAIT_MS, ({ error, result }) => answer(error
+      ? { error: { code: error.code ?? -32000, message: error.message, ...(error.data === undefined ? {} : { data: error.data }) } }
+      : { result: result ?? {} }));
+    return () => {
+      const call = id === null ? undefined : this.waiting.get(id);
+      if (id === null || call === undefined) return;
+      clearTimeout(call.timer);
+      this.waiting.delete(id);
+    };
+  }
+
+  /** Every event, whatever its session. */
+  tap(listener: (event: CdpEvent) => void): () => void {
+    this.taps.add(listener);
+    return () => this.taps.delete(listener);
   }
 
   /** The browser's events, or with `sessionId` that page's. */
@@ -173,8 +242,8 @@ class Pipe {
     this.ended ??= error;
     for (const [id, call] of this.waiting) {
       clearTimeout(call.timer);
-      call.reject(error);
       this.waiting.delete(id);
+      call.answer({ error: { message: error.message } });
     }
   }
 }
@@ -360,6 +429,14 @@ async function openTab(running: Running, { onFrame, onExit }: PageEvents, fresh:
       const answer = await call("Runtime.evaluate", { expression: "[location.href, document.title]", returnByValue: true });
       [url, title] = (answer["result"] as { value: [string, string] }).value;
     };
+    // the browser tells of each change of the page's address and title (setDiscoverTargets), whoever made it: an agent's
+    // own DevTools Protocol connection, or the page itself
+    offs.push(pipe.on("Target.targetInfoChanged", (params) => {
+      const info = params["targetInfo"] as { targetId: string; url?: unknown; title?: unknown };
+      if (info.targetId !== targetId) return;
+      if (typeof info.url === "string") url = info.url;
+      if (typeof info.title === "string") title = info.title;
+    }));
     offs.push(pipe.on("Page.screencastFrame", (params) => {
       const metadata = params["metadata"] as { deviceWidth: number; deviceHeight: number };
       onFrame({ data: `data:image/jpeg;base64,${params["data"] as string}`, width: metadata.deviceWidth, height: metadata.deviceHeight });
@@ -376,8 +453,18 @@ async function openTab(running: Running, { onFrame, onExit }: PageEvents, fresh:
       await call("Input.dispatchKeyEvent", { type: down.text === undefined ? "rawKeyDown" : "keyDown", ...down });
       await call("Input.dispatchKeyEvent", { type: "keyUp", ...down, text: undefined, unmodifiedText: undefined });
     };
+    const wire: PageWire = {
+      targetId,
+      attach: async () => (await pipe.call("Target.attachToTarget", { targetId, flatten: true }))["sessionId"] as string,
+      detach: (session) => void pipe.call("Target.detachFromTarget", { sessionId: session }).catch(() => undefined),
+      forward: (method, params, session, answer) => pipe.forward(method, params, session, answer),
+      listen: (listener) => pipe.tap(listener),
+      version: () => pipe.call("Browser.getVersion"),
+      info: async () => (await pipe.call("Target.getTargetInfo", { targetId }))["targetInfo"] as Record<string, unknown>,
+    };
     return {
       targetId,
+      wire,
       url: () => url,
       title: () => title,
       async navigate(to, signal) {

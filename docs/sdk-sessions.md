@@ -260,6 +260,14 @@ ovis sdk call browser.control --input '{"panelId":"bp_...","paneId":"w1:p1"}'
 ovis sdk call browser.read --input '{"panelId":"bp_...","controlKey":"..."}'
 ```
 
+The `browser.control` answer's `cdp` is the same page's Chrome DevTools Protocol, a WebSocket on this PC's loopback
+that takes the control's key in the `x-ovis-browser-key` header, for Playwright's
+`chromium.connectOverCDP(url, { headers })` and other tools that speak it (`driver.cdp` in the SDK, with the header
+filled in). The tool sees one browser that holds that one page: its cookie reads are refused and the cookies requests
+carry are left out of the network events it hears (a script it runs in the page still sees what `document.cookie`
+shows), it sends no file, opens no other page and keeps the page's 1280x800 view, and while the person holds the page
+its input, navigations and scripts fail with `browser_control_paused`. The connection closes when the control ends.
+
 The [ovis-workspace skill](../skills/ovis-workspace/SKILL.md#drive-a-page) walks an agent through it, refusals included.
 Ovis installs that skill for the agents on its PC and keeps it current with the running version
 ([Keeping the skill at hand](agent-setup.md#keeping-the-skill-at-hand), `ovis skill status`).
