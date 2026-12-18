@@ -422,6 +422,10 @@ export async function route(url: URL, method: string, init: RequestInit | undefi
     const removed = report.providers.filter((account) => removedUsageAccounts.has(account.key));
     return noStore({ ...report, providers: report.providers.filter((account) => !removedUsageAccounts.has(account.key)), ...(removed.length > 0 ? { removed } : {}) });
   }
+  if (path === "/api/usage/shared") {
+    const report = usageReport();
+    return noStore({ ...report, providers: report.providers.filter((account) => !removedUsageAccounts.has(account.key)).map(({ statusline_offer: _offer, ...account }) => account) });
+  }
   if (path === "/api/usage/accounts") {
     if (method !== "DELETE" && method !== "POST") return error("method_not_allowed", "Use DELETE or POST /api/usage/accounts", 405);
     if (demoAuth.role === "watch") return readOnly();

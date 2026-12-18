@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ProviderUsage, StatuslineState, UsageCredits, UsageProviderId, UsageRecorded, UsageRecorder, UsageReport, UsageWindow } from "../../../../packages/protocol/protocol.ts";
 import { isSharedUsageKey, RECORDED_STALE_AFTER_MS } from "../../../../packages/protocol/usage.ts";
+import { LOCAL_MACHINE } from "../../../../packages/protocol/machines.ts";
 import { ApiError } from "@ovis/sdk/host";
-import { fetchStatusline, fetchUsage, setStatusline } from "./api.ts";
+import { fetchSharedUsage, fetchStatusline, fetchUsage, setStatusline } from "./api.ts";
 import type { UsageCount, UsageGlance, UsageSort } from "./settings-model.ts";
 import { currentLocale, t } from "./i18n.ts";
 import { lastSeen } from "./lastSeen.ts";
@@ -425,6 +426,12 @@ export function visibleUsageAccounts(
 
 /** The PC this page is, as its health names it: its relay ID and name. Null until known, or where the PC has no relay ID. */
 export interface UsagePc { readonly id: string; readonly name: string }
+export interface UsageMachine { readonly id: string; readonly name: string; readonly state: string }
+export type UsageFallbackReason = "offline" | "disabled" | "unsupported" | "unreachable";
+export type UsageSourceStatus =
+  | { readonly kind: "local" }
+  | { readonly kind: "remote"; readonly machineId: string; readonly name: string }
+  | { readonly kind: "fallback"; readonly machineId: string; readonly name: string; readonly reason: UsageFallbackReason };
 
 /** Only the numbers: no account name or sign-in state is kept on the device. */
 type KeptUsage = Pick<ProviderUsage, "id" | "plan" | "windows" | "resets" | "credits" | "recorded">;
@@ -436,6 +443,8 @@ const KEPT_FOR_MS = 7 * 24 * 60 * 60_000;
 
 let usagePc: UsagePc | null = null;
 const pcListeners = new Set<() => void>();
+let usageMachines: readonly UsageMachine[] = [];
+const machinesListeners = new Set<() => void>();
 
 export function setUsagePc(pc: UsagePc | null): void {
   if (usagePc?.id === pc?.id && usagePc?.name === pc?.name) return;
@@ -443,8 +452,41 @@ export function setUsagePc(pc: UsagePc | null): void {
   for (const listener of pcListeners) listener();
 }
 
+export function setUsageMachines(machines: readonly UsageMachine[]): void {
+  if (usageMachines.length === machines.length && usageMachines.every((machine, index) => {
+    const next = machines[index]!;
+    return machine.id === next.id && machine.name === next.name && machine.state === next.state;
+  })) return;
+  usageMachines = machines.map(({ id, name, state }) => ({ id, name, state }));
+  for (const listener of machinesListeners) listener();
+}
+
 function useUsagePc(): UsagePc | null {
   return useSyncExternalStore((listener) => { pcListeners.add(listener); return () => pcListeners.delete(listener); }, () => usagePc);
+}
+
+function useUsageMachines(): readonly UsageMachine[] {
+  return useSyncExternalStore((listener) => { machinesListeners.add(listener); return () => machinesListeners.delete(listener); }, () => usageMachines);
+}
+
+function usageSourceFallbackReason(error: unknown): UsageFallbackReason {
+  if (error instanceof ApiError) {
+    if (error.code === "usage_disabled" || error.status === 403) return "disabled";
+    if (error.status === 404) return "unsupported";
+    if (error.code === "machine_offline" || (error.status === 503 && error.code !== "usage_unavailable")) return "offline";
+  }
+  return "unreachable";
+}
+
+export function usageSourceNote(status: UsageSourceStatus): string | null {
+  if (status.kind === "local") return null;
+  if (status.kind === "remote") return t("Reading from {pc}", { pc: status.name });
+  switch (status.reason) {
+    case "offline": return t("{pc} is offline. Showing this PC.", { pc: status.name });
+    case "disabled": return t("Plan limits are off on {pc}. Showing this PC.", { pc: status.name });
+    case "unsupported": return t("Update Ovis on {pc} to read its usage. Showing this PC.", { pc: status.name });
+    case "unreachable": return t("Could not read usage from {pc}. Showing this PC.", { pc: status.name });
+  }
 }
 
 function readStored<T>(key: string): Record<string, T> {
@@ -664,9 +706,20 @@ const sameShownReport = (a: UsageReport, b: UsageReport): boolean => {
   });
 };
 
-export function useUsage(enabled: boolean) {
+interface HeldSourceReport {
+  readonly data: HeldReport;
+  readonly status: UsageSourceStatus;
+}
+
+export function useUsage(enabled: boolean, source = "") {
   const pc = useUsagePc();
-  const [held, setHeld] = useState<HeldReport | null>(null);
+  const machines = useUsageMachines();
+  const sourceId = source && source !== LOCAL_MACHINE ? source : "";
+  const sourceMachine = sourceId ? machines.find((machine) => machine.id === sourceId) : undefined;
+  const sourceName = sourceMachine?.name ?? sourceId;
+  const sourceOffline = sourceMachine !== undefined && sourceMachine.state !== "connected";
+  const [held, setHeld] = useState<HeldSourceReport | null>(null);
+  const [emptyStatus, setEmptyStatus] = useState<UsageSourceStatus>(() => ({ kind: "local" }));
   const [loading, setLoading] = useState(false);
   const [storageVersion, setStorageVersion] = useState(0);
   const [silence, setSilence] = useState<{ readonly since: number; readonly at: DeviceTime; readonly from: DeviceTime }>(() => { const opened = deviceTime(); return { since: 0, at: opened, from: opened }; });
@@ -680,14 +733,55 @@ export function useUsage(enabled: boolean) {
     const askedAt = deviceTime();
     setSilence((before) => ({ since: Math.max(before.since + Math.max(0, askedAt.running - before.at.running), goneBy(before.from, askedAt)), at: askedAt, from: before.from }));
     try {
+      if (sourceId !== "") {
+        let fallbackReason: UsageFallbackReason | null = sourceOffline ? "offline" : null;
+        if (fallbackReason === null) {
+          try {
+            const next = await fetchSharedUsage(sourceId, refresh);
+            if (current === generation.current) {
+              const heardAt = deviceTime();
+              const status: UsageSourceStatus = { kind: "remote", machineId: sourceId, name: sourceName };
+              setHeld((previous) => ({ data: heldReport(previous?.status.kind === "remote" && previous.status.machineId === sourceId ? previous.data : null, next, heardAt), status }));
+              setEmptyStatus(status);
+              setSilence({ since: 0, at: heardAt, from: heardAt });
+            }
+            return;
+          } catch (error) {
+            fallbackReason = usageSourceFallbackReason(error);
+          }
+        }
+        const fallbackStatus: UsageSourceStatus = { kind: "fallback", machineId: sourceId, name: sourceName, reason: fallbackReason };
+        try {
+          const localNext = await fetchUsage(refresh);
+          if (current === generation.current) {
+            const heardAt = deviceTime();
+            setHeld((previous) => ({ data: heldReport(previous && previous.status.kind !== "remote" ? previous.data : null, localNext, heardAt), status: fallbackStatus }));
+            setEmptyStatus(fallbackStatus);
+            setSilence({ since: 0, at: heardAt, from: heardAt });
+          }
+        } catch {
+          if (current === generation.current) {
+            // Never label a previously held remote report as local fallback when the local read also fails.
+            setHeld((previous) => previous && previous.status.kind !== "remote" ? { ...previous, status: fallbackStatus } : null);
+            setEmptyStatus(fallbackStatus);
+          }
+        }
+        return;
+      }
       const next = await fetchUsage(refresh);
-      if (current === generation.current) { const heardAt = deviceTime(); setHeld((previous) => heldReport(previous, next, heardAt)); setSilence({ since: 0, at: heardAt, from: heardAt }); }
+      if (current === generation.current) {
+        const heardAt = deviceTime();
+        const status: UsageSourceStatus = { kind: "local" };
+        setHeld((previous) => ({ data: heldReport(previous && previous.status.kind !== "remote" ? previous.data : null, next, heardAt), status }));
+        setEmptyStatus(status);
+        setSilence({ since: 0, at: heardAt, from: heardAt });
+      }
     } catch {}
     finally { if (current === generation.current) setLoading(false); }
-  }, []);
+  }, [sourceId, sourceName, sourceOffline]);
 
   useEffect(() => {
-    if (!enabled) { generation.current++; setHeld(null); setLoading(false); lastReport.current = null; return; }
+    if (!enabled) { generation.current++; setHeld(null); setEmptyStatus({ kind: "local" }); setLoading(false); lastReport.current = null; return; }
     if (!visible) return;
     void load(false);
     const timer = setInterval(() => void load(false), POLL_MS);
@@ -711,15 +805,22 @@ export function useUsage(enabled: boolean) {
   }, [enabled]);
 
   const refresh = useCallback(() => { if (enabled) void load(true); }, [enabled, load]);
-  useEffect(() => { if (held !== null && pc !== null) rememberReadings(held, pc); }, [held, pc]);
+  useEffect(() => { if (held !== null && held.status.kind !== "remote" && pc !== null) rememberReadings(held.data, pc); }, [held, pc]);
+  const sourceStatus = useMemo<UsageSourceStatus>(() => {
+    const active = held?.status ?? emptyStatus;
+    if (active.kind === "local") return active;
+    const liveName = machines.find((machine) => machine.id === active.machineId)?.name ?? active.name;
+    return active.name === liveName ? active : { ...active, name: liveName };
+  }, [held, emptyStatus, machines]);
   const report = useMemo(() => {
     if (held === null) { lastReport.current = null; return null; }
-    const next = agedReport({ ...held, report: sharedReport(held.report, held, pc) }, silence.since);
+    const normalized = sharedReport(held.data.report, held.data, held.status.kind === "remote" ? null : pc);
+    const next = agedReport({ ...held.data, report: normalized }, silence.since);
     if (lastReport.current !== null && sameShownReport(lastReport.current, next)) return lastReport.current;
     lastReport.current = next;
     return next;
   }, [held, silence.since, pc, storageVersion]);
-  return { report, loading, refresh };
+  return { report, loading, refresh, sourceStatus };
 }
 
 const STATUSLINE_CHANGED = "herdr-statusline-changed";

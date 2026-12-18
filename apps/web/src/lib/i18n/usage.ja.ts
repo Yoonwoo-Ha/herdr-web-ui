@@ -107,4 +107,9 @@ export const USAGE_JA: Record<string, string> = {
   "Open terminal": "ターミナルを開く",
   "Reset since last read": "前回の読み取り後にリセット済み",
   "This PC's sign-in expired. Showing limits from the hub.": "この PC のログインは期限切れです。ハブから読み取った制限を表示しています。",
+  "Reading from {pc}": "{pc} から読み取り中",
+  "{pc} is offline. Showing this PC.": "{pc} がオフラインのため、この PC の使用量を表示しています。",
+  "Plan limits are off on {pc}. Showing this PC.": "{pc} ではプラン上限がオフのため、この PC の使用量を表示しています。",
+  "Update Ovis on {pc} to read its usage. Showing this PC.": "使用量を読み取るには {pc} の Ovis を更新してください。この PC の使用量を表示しています。",
+  "Could not read usage from {pc}. Showing this PC.": "{pc} から使用量を読み取れなかったため、この PC の使用量を表示しています。",
 };

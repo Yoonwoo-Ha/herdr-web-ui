@@ -265,7 +265,7 @@ it("does not re-render a kept-alive sibling Composer when typing into another pa
     settings: { ...DEFAULT_SETTINGS, showUsage: true, showQuickReplies: false, shortcutOverrides },
     resolvedLanguage: "en",
   }) as ReturnType<typeof settingsModule.useSettings>);
-  spyOn(usageModule, "useUsage").mockReturnValue({ report: usageReport, loading: false, refresh: () => {} });
+  spyOn(usageModule, "useUsage").mockReturnValue({ report: usageReport, loading: false, refresh: () => {}, sourceStatus: { kind: "local" } });
   let rendersA = 0, rendersB = 0;
   const base: Omit<ComposerProps, "paneId" | "active"> = {
     agent: "claude", agentStatus: "idle", connected: true, autoFocus: false,
@@ -325,7 +325,7 @@ it("clears an expired usage pill across a reset boundary even while the usage re
     settings: { ...DEFAULT_SETTINGS, showUsage: true, showQuickReplies: false, shortcutOverrides },
     resolvedLanguage: "en",
   }) as ReturnType<typeof settingsModule.useSettings>);
-  const usageSpy = spyOn(usageModule, "useUsage").mockReturnValue({ report: usageReport, loading: false, refresh: () => {} });
+  const usageSpy = spyOn(usageModule, "useUsage").mockReturnValue({ report: usageReport, loading: false, refresh: () => {}, sourceStatus: { kind: "local" } });
   try {
     await page.render(
       <Composer

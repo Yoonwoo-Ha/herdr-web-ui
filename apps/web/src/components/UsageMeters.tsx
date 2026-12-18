@@ -6,7 +6,7 @@ import { useT, type Translate } from "../lib/i18n.ts";
 import { useSettings } from "../lib/settings.ts";
 import type { UsageCount, UsageGlance, UsageSort } from "../lib/settings-model.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
-import { canSignInAgain, creditsText, formatPercent, formatResetAt, formatResetIn, glanceWindow, HIGH_PERCENT, isHubAccount, meterPercent, meterText, PROVIDER_MARK, PROVIDER_NAME, recordedNote, startedOver, usageName, useStatuslineSwitch, useUsage, visibleUsageAccounts, windowLabel, type ShownUsage } from "../lib/usage.ts";
+import { canSignInAgain, creditsText, formatPercent, formatResetAt, formatResetIn, glanceWindow, HIGH_PERCENT, isHubAccount, meterPercent, meterText, PROVIDER_MARK, PROVIDER_NAME, recordedNote, startedOver, usageName, usageSourceNote, useStatuslineSwitch, useUsage, visibleUsageAccounts, windowLabel, type ShownUsage } from "../lib/usage.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { UiPopover, UiPopoverContent, UiPopoverTrigger } from "./ui/Popover.tsx";
 import { UsageSignInAgain } from "./UsageLocalLogin.tsx";
@@ -175,7 +175,7 @@ export function UsageWindowRows({ usage, now, count, compact = false }: { usage:
   );
 }
 
-function Provider({ usage, now, count, onLocalLogin, onFollow, watching }: { usage: ShownUsage; now: number; count: UsageCount; onLocalLogin: ((paneId: string) => void) | undefined; onFollow: (request: Extract<UsageLoginRequest, { provider: "claude" | "codex" }>) => void; watching: boolean }) {
+function Provider({ usage, now, count, onLocalLogin, onFollow, watching, remoteOriginName }: { usage: ShownUsage; now: number; count: UsageCount; onLocalLogin: ((paneId: string) => void) | undefined; onFollow: (request: Extract<UsageLoginRequest, { provider: "claude" | "codex" }>) => void; watching: boolean; remoteOriginName?: string | undefined }) {
   const t = useT();
   const statusline = useStatuslineSwitch(false);
   const name = PROVIDER_NAME[usage.id];
@@ -183,7 +183,7 @@ function Provider({ usage, now, count, onLocalLogin, onFollow, watching }: { usa
   const problem = problemText(t, usage, offered);
   const recorded = recordedNote(usage, now);
   const sourceLabel = usage.mergedSources === "local+hub"
-    ? `${t("This PC")} · ${t("Hub")}`
+    ? `${remoteOriginName ?? t("This PC")} · ${t("Hub")}`
     : isHubAccount(usage) ? t("Hub") : null;
   return (
     <section className={`usage-provider${usage.recorded?.stale ? " is-stale" : ""} flex flex-col gap-2 pt-2 border-t border-border`} aria-label={usageName(usage)}>
@@ -214,12 +214,14 @@ function Provider({ usage, now, count, onLocalLogin, onFollow, watching }: { usa
 export function UsageMeters({ onLocalLogin, watching = false }: { /** opens a sign-in tab; a watching device has none */ readonly onLocalLogin?: ((paneId: string) => void) | undefined; readonly watching?: boolean | undefined }) {
   const t = useT();
   const { settings, update } = useSettings();
-  const { report, loading, refresh } = useUsage(settings.showUsage);
+  const { report, loading, refresh, sourceStatus } = useUsage(settings.showUsage, settings.usageSource);
+  const remoteSource = sourceStatus?.kind === "remote";
+  const sourceNote = sourceStatus ? usageSourceNote(sourceStatus) : null;
   const [open, setOpen] = useState(false);
   const [following, setFollowing] = useState<Extract<UsageLoginRequest, { provider: "claude" | "codex" }> | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const { groups, accounts: shown } = report
-    ? visibleUsageAccounts(report.providers, settings.usageOrder, settings.usageHidden, settings.usageSort, settings.usageGlance, now)
+    ? visibleUsageAccounts(report.providers, remoteSource ? [] : settings.usageOrder, remoteSource ? [] : settings.usageHidden, settings.usageSort, settings.usageGlance, now)
     : { groups: [], accounts: [] };
   const showGroups = groups.some((group) => group.accounts.length > 1);
   const drawn = settings.showUsage && shown.length > 0;
@@ -307,6 +309,7 @@ export function UsageMeters({ onLocalLogin, watching = false }: { /** opens a si
               <RefreshCw aria-hidden="true" className={loading ? "is-spinning animate-[boot-spin_0.8s_steps(8)_infinite] motion-reduce:animate-none" : undefined} />
             </button>
           </header>
+          {sourceNote && <p className="usage-note usage-source-note m-0 text-text-dim text-xs" role="status">{sourceNote}</p>}
           {showGroups && (
             <div className="usage-sort-bar grid grid-cols-3 gap-[2px] p-[2px] rounded-md border border-border bg-bg" role="group" aria-label={t("Sort accounts")}>
               {([
@@ -337,7 +340,7 @@ export function UsageMeters({ onLocalLogin, watching = false }: { /** opens a si
                   <span className="font-mono font-normal tabular-nums">{group.accounts.length}</span>
                 </div>
               )}
-              {group.accounts.map((usage) => <Provider key={usage.key} usage={usage} now={now} count={count} watching={watching} onLocalLogin={onLocalLogin && ((paneId) => { setOpen(false); onLocalLogin(paneId); })}
+              {group.accounts.map((usage) => <Provider key={usage.key} usage={usage} now={now} count={count} watching={watching || remoteSource} remoteOriginName={sourceStatus?.kind === "remote" ? sourceStatus.name : undefined} onLocalLogin={remoteSource ? undefined : onLocalLogin && ((paneId) => { setOpen(false); onLocalLogin(paneId); })}
                 onFollow={(request) => { setOpen(false); setFollowing(request); }} />)}
             </Fragment>
           ))}

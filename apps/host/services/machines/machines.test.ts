@@ -401,6 +401,8 @@ describe("machine boundaries", () => {
     // what a PC counted of its own relay traffic; nothing else of its relay, which is controlled on that PC alone
     expect(MACHINE_PROXY_PATH.test("relay/usage")).toBe(true);
     for (const path of ["relay", "relay/usage/extra", "relay/usages", "relay/start", "relay/stop", "relay/offer", "relay/code", "relay/pairings", "relay/reset-identity"]) expect(MACHINE_PROXY_PATH.test(path)).toBe(false);
+    expect(MACHINE_PROXY_PATH.test("usage/shared")).toBe(true);
+    for (const path of ["usage", "usage/peer", "usage/accounts", "usage/login", "usage/shared/extra"]) expect(MACHINE_PROXY_PATH.test(path)).toBe(false);
     for (const path of ["auth", "push", "updates/install", "machines/setup", "bridge", "../auth", "pane/../../auth", "pane/prompt/answer/extra", "pane/rewind", "tab/move/extra", "tab/close/extra"]) expect(MACHINE_PROXY_PATH.test(path)).toBe(false);
     for (const path of ["session", "agents", "integrations", "pane/files", "pane/find", "pane/image", "pane/prompt/answer", "pane/omo-tasks", "pane/background-agent", "pane/btw", "pane/input", "workspace/create", "tab/create", "tab/rename", "tab/close"]) expect(MACHINE_PROXY_PATH.test(path)).toBe(true);
     for (const path of ["session", "agents", "integrations", "pane/files", "pane/find", "pane/image", "pane/prompt/answer", "pane/split", "pane/zoom", "pane/swap", "pane/resize", "pane/clear", "workspace/create", "tab/create", "tab/rename", "tab/close"]) expect(MACHINE_PROXY_PATH.test(path)).toBe(true);

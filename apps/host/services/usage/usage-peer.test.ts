@@ -1894,6 +1894,23 @@ describe("HTTP routes /api/usage and /api/usage/peer authorization and isolation
     });
     expect(bridgeGetUsage.status).toBe(401);
 
+    // Bridge token CAN read consent-gated GET /api/usage/shared when showUsage is ON, and gets 403 when OFF
+    const bridgeSharedOn = await fetch(`http://127.0.0.1:${serverB.port}/api/usage/shared?providers=claude`, {
+      headers: { authorization: `Bearer ${bridgeTokenB}` },
+    });
+    expect(bridgeSharedOn.status).toBe(200);
+    expect(((await bridgeSharedOn.json()) as UsageReport).providers[0]).toMatchObject({ key: "claude:acct-1", problem: "expired" });
+    expect((await fetch(`http://127.0.0.1:${serverB.port}/api/usage/shared`, {
+      method: "POST", headers: { authorization: `Bearer ${bridgeTokenB}` },
+    })).status).toBe(401);
+    serverB.context.services.preferences.set({ settings: { showUsage: false } });
+    const bridgeSharedOff = await fetch(`http://127.0.0.1:${serverB.port}/api/usage/shared?providers=claude`, {
+      headers: { authorization: `Bearer ${bridgeTokenB}` },
+    });
+    expect(bridgeSharedOff.status).toBe(403);
+    expect(await bridgeSharedOff.json()).toMatchObject({ error: { code: "usage_disabled" } });
+    serverB.context.services.preferences.set({ settings: { showUsage: true } });
+
     // Unauthenticated /api/usage/peer -> 401; missing x-herdr-machine -> 403
     expect((await fetch(`http://127.0.0.1:${serverB.port}/api/usage/peer`, { method: "POST", body: "{}" })).status).toBe(401);
     expect((await fetch(`http://127.0.0.1:${serverB.port}/api/usage/peer`, {

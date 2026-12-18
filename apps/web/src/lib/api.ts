@@ -22,7 +22,7 @@ export const { getJson, postJson, sendJson, errorFrom } = host.http;
 
 export const {
   fetchUsageLoginProviders, fetchUsageLoginAccounts, followUsageLogin, fetchUsageLoginPrompt, sendUsageLoginCode,
-  cancelUsageLogin, startUsageLogin, fetchUsage, removeUsageAccount, restoreUsageAccount, fetchStatusline,
+  cancelUsageLogin, startUsageLogin, fetchUsage, fetchSharedUsage, removeUsageAccount, restoreUsageAccount, fetchStatusline,
   setStatusline, cliProxyRequest, fetchUpdateStatus, fetchUpdateNotes, fetchInstalledNotes, requestUpdate,
   fetchHerdrUpdate, switchRuntime, fetchMoveSuggestion, answerMoveSuggestion, startMove, stopMovePane,
   prepareStopAll, confirmStopAll, prepareEndPrevious, confirmEndPrevious, reopenMoveAgents, installHerdrCore,

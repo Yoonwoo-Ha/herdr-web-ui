@@ -5,6 +5,7 @@ import type { ProviderUsage } from "../../../../packages/protocol/protocol.ts";
 import { openPage } from "../lib/page.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { SETTINGS_STORAGE_KEY } from "../lib/themeBoot.ts";
+import { setUsageMachines } from "../lib/usage.ts";
 import { UsagePage } from "./SettingsAgentTopics.tsx";
 
 const HOUR = 3600_000;
@@ -46,6 +47,7 @@ test("Settings → Usage says an account's sign-in expired, and dashes a limit t
     expect(opus!.querySelector(".usage-row-value")?.textContent).toBe("60% left");
     expect(opus!.querySelector(".usage-row-reset")?.getAttribute("title")).toBeTruthy();
   } finally {
+    setUsageMachines([]);
     try { await page.close(); } finally {
       fetch.mockRestore();
       if (resizeObserver) Object.defineProperty(globalThis, "ResizeObserver", resizeObserver);
@@ -104,6 +106,7 @@ test("Settings → Usage merges matching local and hub accounts, labels hub-only
     expect(accounts[1]!.querySelector(".usage-account")?.textContent).toBe("hub@example.com");
     expect(accounts[1]!.querySelector(".usage-read-on")?.textContent).toBe("Hub");
   } finally {
+    setUsageMachines([]);
     try { await page.close(); } finally {
       fetch.mockRestore();
       if (resizeObserver) Object.defineProperty(globalThis, "ResizeObserver", resizeObserver);
@@ -173,6 +176,71 @@ test("Settings → Usage groups accounts by provider and re-sorts within each pr
     await act(async () => { mostUsed.click(); });
     expect(listedAccounts()).toEqual(["local@example.com", "spare@example.com", "high@example.com", "low@example.com", "failed@example.com"]);
   } finally {
+    setUsageMachines([]);
+    try { await page.close(); } finally {
+      fetch.mockRestore();
+      if (resizeObserver) Object.defineProperty(globalThis, "ResizeObserver", resizeObserver);
+      else Reflect.deleteProperty(globalThis, "ResizeObserver");
+    }
+  }
+});
+
+test("lets UsagePage pick a connected PC as the usage source and shows its limits and status note", async () => {
+  const now = Date.now();
+  const machines = [
+    { id: "local", name: "MacBook", kind: "local" as const, state: "connected" as const, enabled: true, workspaces: 1, agents: 0, waiting: 0, unread: 0, working: 0 },
+    { id: "home-server", name: "Home Server", kind: "ssh" as const, state: "connected" as const, enabled: true, workspaces: 2, agents: 1, waiting: 0, unread: 0, working: 0 },
+  ];
+  let resolveFetch: (() => void) | null = null;
+  const nextFetch = () => new Promise<void>((resolve) => { resolveFetch = resolve; });
+  const page = openPage();
+  page.window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ showUsage: true, usageHidden: ["antigravity@remote"] }));
+  const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request) => {
+    const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const url = new URL(rawUrl, "http://localhost");
+    switch (url.pathname) {
+      case "/api/usage":
+        queueMicrotask(() => resolveFetch?.());
+        return Response.json({
+          server_time: new Date(now).toISOString(),
+          providers: [{ id: "antigravity", key: "antigravity@local", account: null, plan: null, problem: null, checked_at: new Date(now).toISOString(), windows: [{ kind: "week", scope: null, used_percent: 15, resets_at: null, starts_at: null }] }],
+        });
+      case "/api/machines/home-server/usage/shared":
+        queueMicrotask(() => resolveFetch?.());
+        return Response.json({
+          server_time: new Date(now).toISOString(),
+          providers: [{ id: "antigravity", key: "antigravity@remote", account: null, plan: null, problem: null, checked_at: new Date(now).toISOString(), windows: [{ kind: "week", scope: null, used_percent: 61, resets_at: null, starts_at: null }] }],
+        });
+      case "/api/usage/statusline":
+        return Response.json({ supported: false, installed: false });
+      default:
+        throw new Error(`Unexpected request: ${rawUrl}`);
+    }
+  }, { preconnect: globalThis.fetch.preconnect }));
+  const resizeObserver = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
+  Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: page.window.ResizeObserver });
+  try {
+    setUsageMachines(machines);
+    let done = nextFetch();
+    await page.render(<SettingsProvider><UsagePage watching={false} machines={machines} /></SettingsProvider>);
+    await act(async () => { await done; });
+    const select = page.container.querySelector<HTMLSelectElement>("#settings-usage-source")!;
+    expect(select).not.toBeNull();
+    expect(select.value).toBe("");
+    expect(page.container.textContent).toContain("85% left");
+
+    done = nextFetch();
+    await act(async () => {
+      Reflect.set(page.window.HTMLSelectElement.prototype, "value", "home-server", select);
+      select.dispatchEvent(new page.window.Event("change", { bubbles: true }) as unknown as Event);
+      await done;
+    });
+    expect(page.container.querySelector(".usage-source-note")?.textContent).toBe("Reading from Home Server");
+    // Remote Antigravity account shows 39% left even though its key was in local usageHidden
+    expect(page.container.textContent).toContain("39% left");
+    expect(page.container.querySelector(".usage-read-on")?.textContent).toBe("Home Server");
+  } finally {
+    setUsageMachines([]);
     try { await page.close(); } finally {
       fetch.mockRestore();
       if (resizeObserver) Object.defineProperty(globalThis, "ResizeObserver", resizeObserver);

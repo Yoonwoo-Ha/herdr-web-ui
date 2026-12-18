@@ -53,7 +53,7 @@ export function showsWorkspaceTree(settings: Pick<Settings, "sidebarListSwitch" 
  * Settings field in the projection makes a new field require an explicit collection decision. */
 type TelemetrySourceSettings = Omit<Settings,
   "keyBarExtras" | "keyBarItems" | "keyBarCustomItems" | "keyBarOwnKeys" | "keyBarRevision" | "keyBarCustomStyle" | "shortcutOverrides" | "herdrPrefixKeys" | "terminalFontFamily" | "chatFontFamily" | "uiFontFamily"
-  | "quickReplies" | "agentLocks" | "lockedAgents" | "pinnedTabs" | "opencodeParentEnds" | "ompHeldFiles" | "restoreReplacedServer" | "restoreLostScreen" | "agentNamedGroups" | "agentGroupNames" | "agentGroupOf" | "usageSort" | "usageOrder" | "usageHidden" | "fileOpen" | "filesPanel" | "webLinks" | "reuseExternalLinkTab" | "claudeLaunchMode" | "codexLaunchMode"
+  | "quickReplies" | "agentLocks" | "lockedAgents" | "pinnedTabs" | "opencodeParentEnds" | "ompHeldFiles" | "restoreReplacedServer" | "restoreLostScreen" | "agentNamedGroups" | "agentGroupNames" | "agentGroupOf" | "usageSort" | "usageSource" | "usageOrder" | "usageHidden" | "fileOpen" | "filesPanel" | "webLinks" | "reuseExternalLinkTab" | "claudeLaunchMode" | "codexLaunchMode"
   | "claudeLaunchModel" | "claudeLaunchEffort" | "codexLaunchModel" | "codexLaunchEffort"
   | "piApprovals" | "agentPermissions" | "agentModels"
   | "followHerdrFocus" | "sidebarPeek" | "sidebarBackgroundWorkspaces" | "codexDrag" | "composerArtifacts" | "composerPasteSend" | "composerAttachLongPaste" | "composerBtw" | "terminalMirrorWrap" | "sidebarFilter" | "sidebarContext" | "sidebarAgentTree" | "sidebarHideAgentsList" | "sidebarListSwitch" | "sidebarLists" | "foldHelpers" | "pcLoad"
@@ -128,7 +128,7 @@ export const SETTING_SCOPE = {
   theme: "shared", palette: "shared", darkTheme: "shared", lightTheme: "shared", markdownStyle: "shared", language: "shared", sidebarRows: "shared", agentOrder: "shared",
   agentMarks: "shared", agentLocks: "shared", lockedAgents: "shared", pinnedTabs: "shared", opencodeParentEnds: "shared", ompHeldFiles: "shared", restoreReplacedServer: "shared", restoreLostScreen: "shared", agentNamedGroups: "shared", agentGroupNames: "shared", agentGroupOf: "shared", autoSendQueued: "shared", autoTabNames: "shared", showThinking: "shared", quickReplies: "shared",
   showQuickReplies: "shared", showUsage: "shared", usageCount: "shared",
-  usageGlance: "shared", usageSort: "shared", usageOrder: "shared", usageHidden: "shared", defaultView: "device", suggestionChip: "device",
+  usageGlance: "shared", usageSort: "shared", usageSource: "shared", usageOrder: "shared", usageHidden: "shared", defaultView: "device", suggestionChip: "device",
   terminalInputMode: "device", keyBarExtras: "device", keyBarItems: "device", keyBarCustomItems: "device", keyBarOwnKeys: "device", keyBarRevision: "device", keyBarCustomStyle: "device", shortcutOverrides: "device", herdrPrefixKeys: "device", density: "device", phoneTabs: "device",
   terminalFontSize: "device",
   terminalWheelSpeed: "device", terminalFontFamily: "device", paneClipboard: "device", releasePaneAway: "device",
@@ -311,6 +311,7 @@ export const SIDEBAR_LISTS_STORAGE_KEY = "ovis:sidebar-lists";
 /** the pinned tabs (lib/tabPins.ts), in a key of their own: a tab opened before them saves ovis:settings whole, and would save them away */
 export const PINNED_TABS_STORAGE_KEY = "ovis:pinned-tabs";
 export const USAGE_SORT_STORAGE_KEY = "ovis:usage-sort";
+export const USAGE_SOURCE_STORAGE_KEY = "ovis:usage-source";
 /**
  * Settings are saved whole, so `enterSends: true` in ovis:settings was written by any change at all,
  * not chosen; only its `false` was a choice (the old default was true), and it counts while this key holds none.
@@ -419,6 +420,7 @@ const SEPARATE_STORAGE_KEYS: readonly (readonly [keyof Settings, string])[] = [
   ["agentGroupSort", AGENT_GROUP_SORT_STORAGE_KEY],
   ["agentSort", AGENT_SORT_STORAGE_KEY],
   ["usageSort", USAGE_SORT_STORAGE_KEY],
+  ["usageSource", USAGE_SOURCE_STORAGE_KEY],
   ["fileFontSize", FILE_FONT_SIZE_STORAGE_KEY],
   ["composerArtifacts", COMPOSER_ARTIFACTS_STORAGE_KEY],
   ["expandThinking", EXPAND_THINKING_STORAGE_KEY],
@@ -475,10 +477,11 @@ export function loadSettings(): Settings {
   const barInMain = typeof main === "object" && main !== null && (Array.isArray((main as Record<string, unknown>)["keyBarItems"]) || Array.isArray((main as Record<string, unknown>)["keyBarExtras"]));
   const merged = stored.themes === null ? settings : sanitizeSettings({ ...settings, ...stored.themes });
   const voiceLanguage = readStorageJson(VOICE_LANGUAGE_STORAGE_KEY);
-  const { agentGroups, agentGroupSort, agentSort, usageSort, phoneTabs, workingStyle, keyBarCustomStyle, voiceEngine, sidebarLists, terminalScrollbackMb, predictiveEcho } = sanitizeSettings({
+  const { agentGroups, agentGroupSort, agentSort, usageSort, usageSource, phoneTabs, workingStyle, keyBarCustomStyle, voiceEngine, sidebarLists, terminalScrollbackMb, predictiveEcho } = sanitizeSettings({
     agentGroups: readStorageJson(AGENT_GROUPS_STORAGE_KEY),
     agentSort: readStorageJson(AGENT_SORT_STORAGE_KEY),
     usageSort: readStorageJson(USAGE_SORT_STORAGE_KEY) ?? merged.usageSort,
+    usageSource: readStorageJson(USAGE_SOURCE_STORAGE_KEY) ?? merged.usageSource,
     sidebarLists: readStorageJson(SIDEBAR_LISTS_STORAGE_KEY),
     agentGroupSort: readStorageJson(AGENT_GROUP_SORT_STORAGE_KEY),
     phoneTabs: readStorageJson(PHONE_TABS_STORAGE_KEY),
@@ -504,6 +507,7 @@ export function loadSettings(): Settings {
     agentGroupSort,
     agentSort,
     usageSort,
+    usageSource,
     sidebarLists,
     ...readFileFont(),
     composerArtifacts: readBool(COMPOSER_ARTIFACTS_STORAGE_KEY, DEFAULT_SETTINGS.composerArtifacts),

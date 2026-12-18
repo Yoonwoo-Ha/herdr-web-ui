@@ -61,6 +61,10 @@ export function createSettingsRequests(http: HostHttp) {
     return getJson<UsageReport>(`/api/usage?${USAGE_PROVIDERS_QUERY}${refresh ? "&refresh=1" : ""}`);
   }
 
+  function fetchSharedUsage(machineId: string, refresh = false): Promise<UsageReport> {
+    return getJson<UsageReport>(`${machinePath(machineId, "usage/shared")}?${USAGE_PROVIDERS_QUERY}${refresh ? "&refresh=1" : ""}`, { cache: "no-store" });
+  }
+
   async function removeUsageAccount(account: string): Promise<void> {
     await sendJson("/api/usage/accounts", "DELETE", { account } satisfies UsageAccountRemoval);
   }
@@ -266,7 +270,7 @@ export function createSettingsRequests(http: HostHttp) {
 
   return {
     fetchUsageLoginProviders, fetchUsageLoginAccounts, followUsageLogin, fetchUsageLoginPrompt,
-    sendUsageLoginCode, cancelUsageLogin, startUsageLogin, fetchUsage, removeUsageAccount, restoreUsageAccount,
+    sendUsageLoginCode, cancelUsageLogin, startUsageLogin, fetchUsage, fetchSharedUsage, removeUsageAccount, restoreUsageAccount,
     fetchStatusline, setStatusline, cliProxyRequest, fetchUpdateStatus, fetchUpdateNotes, fetchInstalledNotes,
     requestUpdate, fetchHerdrUpdate, switchRuntime, fetchMoveSuggestion, answerMoveSuggestion, startMove,
     stopMovePane, prepareStopAll, confirmStopAll, prepareEndPrevious, confirmEndPrevious, reopenMoveAgents,

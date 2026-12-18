@@ -5,7 +5,7 @@ import { handleSeenRequest } from "../services/notify/seen.ts";
 import { handleSystemRequest } from "../services/system-stats.ts";
 import { USER_FONTS_PATH } from "../../../packages/protocol/user-fonts.ts";
 import { handleUserFontsRequest } from "../services/user-fonts.ts";
-import { handleStatuslineRequest, handleUsageRequest, legacyGrokPlaceKey } from "../services/usage/usage.ts";
+import { handleSharedUsageRequest, handleStatuslineRequest, handleUsageRequest, legacyGrokPlaceKey } from "../services/usage/usage.ts";
 import { bearerMatches } from "../services/access/auth.ts";
 import { NO_ROUTE, type RouteAnswer, type RouteRequest } from "./route-request.ts";
 
@@ -79,6 +79,18 @@ export function usageRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAns
         if (migrated) {
           try { preferences.set({ settings: { usageHidden: nextHidden } }); } catch {}
         }
+      },
+    });
+  }
+  if (pathname === "/api/usage/shared") {
+    setRequestRoute(pathname);
+    return handleSharedUsageRequest(request, url, ctx.services.usageAccounts, {
+      peerSync: ctx.services.peerUsageSync,
+      isEnabled: () => preferences.get().settings.showUsage === true,
+      excludedKeys: () => ctx.services.usageAccounts.peerExcludedKeys(preferences.get().settings.usageHidden),
+      order: () => {
+        const saved = preferences.get().settings.usageOrder;
+        return Array.isArray(saved) ? saved.filter((key): key is string => typeof key === "string") : [];
       },
     });
   }

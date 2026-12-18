@@ -140,6 +140,7 @@ export async function forwardMachineRequest(manager: Pick<MachineManager, "endpo
     target.searchParams.delete("recheck");
     target.searchParams.set("profile-recheck", "0");
   }
+  if (readOnly && path === "usage/shared") target.searchParams.delete("refresh");
   // a read of that PC's account now only for a Disconnect, which waits for that PC's gap between reads; any other
   // fresh read would have it ask the account service at once, as often as asked (account/mailbox.ts freshen)
   if (path === "account/status" && target.searchParams.get("reason") !== "disconnect") target.searchParams.delete("fresh");

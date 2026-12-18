@@ -12,7 +12,7 @@ import { SUPPORTED_AGENT_KINDS } from "../../../../packages/protocol/supported-a
 import { AgentMark } from "./AgentMark.tsx";
 import { ClaudePermissionRow, CodexPermissionRow, LaunchDefaultRow, PiApprovalsRow, PlanLimits } from "./AgentsSettings.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
-import { isHubAccount, PROVIDER_MARK, useUsage, visibleUsageAccounts } from "../lib/usage.ts";
+import { isHubAccount, PROVIDER_MARK, usageSourceNote, useUsage, visibleUsageAccounts, type UsageMachine } from "../lib/usage.ts";
 import { UsageProblemNote, UsageWindowRows } from "./UsageMeters.tsx";
 import { PROVIDER_NAME } from "../lib/usage-provider-names.ts";
 import { SettingsBare, SettingsGroup, SettingsRow, SettingsSelect, Toggle } from "./SettingsControls.tsx";
@@ -158,10 +158,12 @@ export function ModelsPage() {
  * PC that read it (the device keeps every PC's latest reading of an account, #4997), then each agent Ovis has no usage
  * source for, greyed. The meters' own settings (Plan limits) head the page.
  */
-export function UsagePage({ watching }: { watching: boolean }) {
+export function UsagePage({ watching, machines = [] }: { watching: boolean; machines?: readonly UsageMachine[] }) {
   const t = useT();
   const { settings } = useSettings();
-  const usage = useUsage(settings.showUsage);
+  const usage = useUsage(settings.showUsage, settings.usageSource);
+  const remoteSource = usage.sourceStatus?.kind === "remote";
+  const sourceNote = usage.sourceStatus ? usageSourceNote(usage.sourceStatus) : null;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!settings.showUsage) return;
@@ -170,13 +172,14 @@ export function UsagePage({ watching }: { watching: boolean }) {
     return () => clearInterval(tick);
   }, [settings.showUsage]);
   const { groups, accounts: providers } = settings.showUsage && usage.report
-    ? visibleUsageAccounts(usage.report.providers, settings.usageOrder, settings.usageHidden, settings.usageSort, settings.usageGlance, now)
+    ? visibleUsageAccounts(usage.report.providers, remoteSource ? [] : settings.usageOrder, remoteSource ? [] : settings.usageHidden, settings.usageSort, settings.usageGlance, now)
     : { groups: [], accounts: [] };
   const showGroups = groups.some((group) => group.accounts.length > 1);
   return (
     <SettingsBare.Provider value="rows">
-      <PlanLimits watching={watching} />
+      <PlanLimits watching={watching} machines={machines} />
       {settings.showUsage && <SettingsGroup section="usage-accounts">
+        {sourceNote && <p className="settings-item settings-hint usage-source-note" role="status">{sourceNote}</p>}
         {providers.length === 0
           ? <p className="settings-item settings-hint" role="status">{usage.loading ? t("Loading…") : t("No accounts yet.")}</p>
           // each account grouped by provider and ordered by settings.usageSort, with its name, plan, source, and limit bars
@@ -189,11 +192,12 @@ export function UsagePage({ watching }: { watching: boolean }) {
                 </div>
               )}
               {group.accounts.map((entry) => {
+                const originLabel = usage.sourceStatus?.kind === "remote" ? usage.sourceStatus.name : t("this PC");
                 const readOnLabel = entry.readOn !== undefined
                   ? entry.readOn.pc
                   : entry.mergedSources === "local+hub"
-                    ? `${t("this PC")} · ${t("Hub")}`
-                    : isHubAccount(entry) ? t("Hub") : t("this PC");
+                    ? `${originLabel} · ${t("Hub")}`
+                    : isHubAccount(entry) ? t("Hub") : originLabel;
                 return (
                   <section key={entry.key} className={`settings-item usage-provider usage-settings-account${entry.recorded?.stale ? " is-stale" : ""} flex flex-col gap-[var(--space-1-5)] m-0 pt-2 first:border-t-0`} aria-label={entry.account === null ? PROVIDER_NAME[entry.id] : `${PROVIDER_NAME[entry.id]} · ${entry.account}`}>
                     <header className="usage-provider-head flex items-center gap-2 min-w-0">

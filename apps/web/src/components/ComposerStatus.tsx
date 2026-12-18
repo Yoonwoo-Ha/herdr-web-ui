@@ -24,11 +24,12 @@ import { cn } from "./ui/cn.ts";
 /** The plan meter of the pane's agent, read again when a window it shows resets. */
 export function useComposerUsage(usageEnabled: boolean, kind: string | null, provider: string | undefined, settings: Settings, resolvedLanguage: string) {
   const t = useT();
-  const { report: usageReport } = useUsage(usageEnabled);
+  const { report: usageReport, sourceStatus } = useUsage(usageEnabled, settings.usageSource);
+  const remoteSource = sourceStatus?.kind === "remote";
   const [usageNow, setUsageNow] = useState(() => Date.now());
   const usage = useMemo(
-    () => usageEnabled && usageReport !== null ? composerUsage(usageReport.providers, kind, settings.usageOrder, settings.usageHidden, provider, settings.usageSort, settings.usageGlance, usageNow) : undefined,
-    [usageEnabled, usageReport, kind, settings.usageOrder, settings.usageHidden, provider, settings.usageSort, settings.usageGlance, usageNow],
+    () => usageEnabled && usageReport !== null ? composerUsage(usageReport.providers, kind, remoteSource ? [] : settings.usageOrder, remoteSource ? [] : settings.usageHidden, provider, settings.usageSort, settings.usageGlance, usageNow) : undefined,
+    [usageEnabled, usageReport, kind, remoteSource, settings.usageOrder, settings.usageHidden, provider, settings.usageSort, settings.usageGlance, usageNow],
   );
   const usageWindows = useMemo(() => (usage === undefined ? [] : statusWindows(usage)), [usage]);
   const resetSourceWindows = useMemo(() => {

@@ -468,7 +468,7 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
       case "permissions": return <PermissionsPage watching={auth?.role === "watch"} />;
       case "models": return <ModelsPage />;
       case "usage": return <>
-        <UsagePage watching={auth?.role === "watch"} />
+        <UsagePage watching={auth?.role === "watch"} machines={machines} />
         <AgentsSettings view="accounts" watching={auth?.role === "watch"} onLocalLogin={onUsageLogin} onOpenPane={onOpenPane} onOpenGuide={onClose} />
       </>;
       case "experimental": return <ExperimentalPage />;

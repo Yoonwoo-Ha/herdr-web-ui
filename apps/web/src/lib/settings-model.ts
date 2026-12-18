@@ -214,6 +214,8 @@ export interface Settings {
   usageCount: UsageCount;
   usageGlance: UsageGlance;
   usageSort: UsageSort;
+  /** connected PC id whose plan limits this server displays instead of its own; "" reads this PC */
+  usageSource: string;
   defaultView: DefaultView;
   usageOrder: string[];
   usageHidden: string[];
@@ -352,6 +354,7 @@ export const DEFAULT_SETTINGS: Settings = {
   usageCount: "left",
   usageGlance: "session",
   usageSort: "manual",
+  usageSource: "",
   defaultView: "auto",
   usageOrder: [],
   usageHidden: [],

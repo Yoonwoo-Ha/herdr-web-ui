@@ -107,4 +107,9 @@ export const USAGE_ZH: Record<string, string> = {
   "Open terminal": "打开终端",
   "Reset since last read": "上次读取后已重置",
   "This PC's sign-in expired. Showing limits from the hub.": "这台电脑的登录已过期。正在显示从中心读取的限额。",
+  "Reading from {pc}": "正在从 {pc} 读取",
+  "{pc} is offline. Showing this PC.": "{pc} 已离线，当前显示此 PC 的用量。",
+  "Plan limits are off on {pc}. Showing this PC.": "{pc} 未开启套餐限额，当前显示此 PC 的用量。",
+  "Update Ovis on {pc} to read its usage. Showing this PC.": "请更新 {pc} 上的 Ovis 以读取其用量，当前显示此 PC 的用量。",
+  "Could not read usage from {pc}. Showing this PC.": "无法从 {pc} 读取用量，当前显示此 PC 的用量。",
 };

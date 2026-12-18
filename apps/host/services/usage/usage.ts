@@ -757,6 +757,78 @@ export async function handleUsageRequest(
   } satisfies UsageReport, 200, { "cache-control": "no-store" });
 }
 
+export interface SharedUsageRequestOptions extends UsageRequestPeerOptions {
+  readonly isEnabled: () => boolean;
+  readonly excludedKeys: () => ReadonlySet<string> | null;
+  readonly order?: () => readonly string[];
+}
+
+/**
+ * GET /api/usage/shared: read-only, consent-gated snapshot of this PC's visible plan limits for
+ * another connected PC that chose this PC as its usage source. Never reads credentials when Plan
+ * limits (`showUsage`) is off or when `usage-removed.json` cannot be read reliably; excludes hidden
+ * and removed accounts, applies this PC's saved account order, and strips local-only management fields.
+ */
+export async function handleSharedUsageRequest(
+  request: Request,
+  url: URL,
+  service: Pick<UsageService, "report"> & { reportWithStatus?(refresh?: boolean): Promise<{ readonly report: UsageReport; readonly removedReadable: boolean }> },
+  options: SharedUsageRequestOptions,
+): Promise<Response> {
+  if (request.method !== "GET") return jsonResponse({ error: { code: "method_not_allowed", message: "Use GET /api/usage/shared" } }, 405, { allow: "GET" });
+  if (!options.isEnabled()) {
+    return jsonResponse({ error: { code: "usage_disabled", message: "Plan limits are turned off on this PC." } }, 403, { "cache-control": "no-store" });
+  }
+  const excludedBefore = options.excludedKeys();
+  if (excludedBefore === null) {
+    return jsonResponse({ error: { code: "usage_unavailable", message: "Plan limits could not be read reliably on this PC." } }, 503, { "cache-control": "no-store" });
+  }
+  const known = knownUsageProviders(url.searchParams);
+  const refresh = url.searchParams.get("refresh") === "1";
+  const fetched = service.reportWithStatus
+    ? await service.reportWithStatus(refresh)
+    : { report: await service.report(refresh), removedReadable: true };
+  if (!options.isEnabled()) {
+    return jsonResponse({ error: { code: "usage_disabled", message: "Plan limits are turned off on this PC." } }, 403, { "cache-control": "no-store" });
+  }
+  const excludedAfter = options.excludedKeys();
+  if (!fetched.removedReadable || excludedAfter === null) {
+    return jsonResponse({ error: { code: "usage_unavailable", message: "Plan limits could not be read reliably on this PC." } }, 503, { "cache-control": "no-store" });
+  }
+  options.onReport?.(fetched.report);
+  const merged = options.peerSync
+    ? await options.peerSync.merge(fetched.report, {
+      refresh,
+      includeWindowPcs: false,
+      isEnabled: options.isEnabled,
+      excludedKeys: options.excludedKeys,
+    })
+    : fetched.report;
+  if (!options.isEnabled()) {
+    return jsonResponse({ error: { code: "usage_disabled", message: "Plan limits are turned off on this PC." } }, 403, { "cache-control": "no-store" });
+  }
+  const excludedFinal = options.excludedKeys();
+  if (excludedFinal === null) {
+    return jsonResponse({ error: { code: "usage_unavailable", message: "Plan limits could not be read reliably on this PC." } }, 503, { "cache-control": "no-store" });
+  }
+  const order = options.order?.() ?? [];
+  const rank = new Map(order.map((key, index) => [key, index]));
+  const providers = merged.providers
+    .filter((account) => known.has(account.id) && !excludedFinal.has(account.key))
+    .map(({ statusline_offer: _offer, ...account }): ProviderUsage => account)
+    .sort((a, b) => {
+      const left = rank.get(a.key);
+      const right = rank.get(b.key);
+      if (left !== undefined && right !== undefined) return left - right;
+      if (left !== undefined || right !== undefined) return left !== undefined ? -1 : 1;
+      return 0;
+    });
+  return jsonResponse({
+    ...(merged.server_time !== undefined ? { server_time: merged.server_time } : {}),
+    providers,
+  } satisfies UsageReport, 200, { "cache-control": "no-store" });
+}
+
 /**
  * GET /api/usage/statusline: whether Claude's limits are read from its status line on this PC.
  * POST /api/usage/statusline `{ "enabled": boolean }`: turns that on or off. The body names nothing

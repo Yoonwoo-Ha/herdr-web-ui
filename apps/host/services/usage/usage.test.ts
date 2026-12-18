@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writ
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { UsageReport } from "../../../../packages/protocol/protocol.ts";
-import { handleStatuslineRequest, handleUsageRequest, MIN_REFRESH_MS, RETRY_MS, sameAccountTag, USAGE_PROVIDERS, UsageService } from "./usage.ts";
+import { handleSharedUsageRequest, handleStatuslineRequest, handleUsageRequest, MIN_REFRESH_MS, RETRY_MS, sameAccountTag, USAGE_PROVIDERS, UsageService } from "./usage.ts";
 import { runCommand } from "./usage-system.ts";
 import { FRESH_MS, MAX_READ_BYTES, UsageHttpError, type KeychainRead, type UsageContext, type UsageProvider } from "./usage-read.ts";
 import { installStatusline } from "../../agents/claude/statusline-install.ts";
@@ -2596,5 +2596,100 @@ describe("accounts across reads (review fixes)", () => {
     expect(sameHub?.same_account).toBe(matchedTag);
     // Different workspace under the same email must never receive a shared tag
     expect(teamHub?.same_account).toBeUndefined();
+  });
+
+  it("handleSharedUsageRequest enforces consent and removal-list reliability, filters hidden rows, orders accounts, and strips local management fields", async () => {
+    let reportCalls = 0;
+    const sampleReport: UsageReport = {
+      server_time: new Date(NOW).toISOString(),
+      providers: [
+        {
+          id: "antigravity", key: "antigravity@abcdef012345", account: null, plan: null, problem: null,
+          checked_at: new Date(NOW).toISOString(),
+          windows: [{ kind: "week", scope: null, used_percent: 61, resets_at: new Date(NOW + HOUR).toISOString(), starts_at: null }],
+        },
+        {
+          id: "claude", key: "claude:acct-visible", account: "visible@example.com", plan: "max", problem: null,
+          checked_at: new Date(NOW).toISOString(), statusline_offer: true,
+          windows: [{ kind: "session", scope: null, used_percent: 25, resets_at: new Date(NOW + HOUR).toISOString(), starts_at: null }],
+        },
+        {
+          id: "claude", key: "claude:acct-hidden", account: "hidden@example.com", plan: "pro", problem: null,
+          checked_at: new Date(NOW).toISOString(),
+          windows: [{ kind: "session", scope: null, used_percent: 90, resets_at: new Date(NOW + HOUR).toISOString(), starts_at: null }],
+        },
+      ],
+      removed: [{ id: "codex", key: "codex:removed", account: "removed@example.com", plan: null, problem: null, checked_at: null, windows: [] }],
+      missing_commands: [{ provider: "antigravity", command: "secret-tool" }],
+    };
+    const service = {
+      report: async () => { reportCalls += 1; return sampleReport; },
+      reportWithStatus: async () => { reportCalls += 1; return { report: sampleReport, removedReadable: true }; },
+    };
+
+    // Non-GET refused without reading credentials
+    const postRes = await handleSharedUsageRequest(new Request("http://x/api/usage/shared", { method: "POST" }), new URL("http://x/api/usage/shared"), service, {
+      isEnabled: () => true, excludedKeys: () => new Set(),
+    });
+    expect(postRes.status).toBe(405);
+    expect(reportCalls).toBe(0);
+
+    // Plan limits disabled -> 403 usage_disabled without reading credentials
+    const offRes = await handleSharedUsageRequest(new Request("http://x/api/usage/shared"), new URL("http://x/api/usage/shared?providers=claude,antigravity"), service, {
+      isEnabled: () => false, excludedKeys: () => new Set(),
+    });
+    expect(offRes.status).toBe(403);
+    expect(await offRes.json()).toMatchObject({ error: { code: "usage_disabled" } });
+    expect(reportCalls).toBe(0);
+
+    // Corrupt removal list -> 503 usage_unavailable without reading credentials
+    const corruptRes = await handleSharedUsageRequest(new Request("http://x/api/usage/shared"), new URL("http://x/api/usage/shared?providers=claude,antigravity"), service, {
+      isEnabled: () => true, excludedKeys: () => null,
+    });
+    expect(corruptRes.status).toBe(503);
+    expect(await corruptRes.json()).toMatchObject({ error: { code: "usage_unavailable" } });
+    expect(reportCalls).toBe(0);
+
+    // Enabled -> excludes hidden/removed, orders by saved order, strips removed/missing_commands/statusline_offer, preserves place-keyed Antigravity
+    const okRes = await handleSharedUsageRequest(new Request("http://x/api/usage/shared"), new URL("http://x/api/usage/shared?providers=claude,antigravity"), service, {
+      isEnabled: () => true,
+      excludedKeys: () => new Set(["claude:acct-hidden"]),
+      order: () => ["claude:acct-visible", "antigravity@abcdef012345"],
+    });
+    expect(okRes.status).toBe(200);
+    expect(reportCalls).toBe(1);
+    const body = (await okRes.json()) as UsageReport;
+    expect(body.providers.map((p) => p.key)).toEqual(["claude:acct-visible", "antigravity@abcdef012345"]);
+    expect(body.providers[0]).not.toHaveProperty("statusline_offer");
+    expect(body.removed).toBeUndefined();
+    expect(body.missing_commands).toBeUndefined();
+
+    // Consent disabled while peerSync.merge is in flight -> 403 usage_disabled
+    let enabled = true;
+    const disabledMidMerge = await handleSharedUsageRequest(new Request("http://x/api/usage/shared"), new URL("http://x/api/usage/shared?providers=claude,antigravity"), service, {
+      isEnabled: () => enabled,
+      excludedKeys: () => new Set(),
+      peerSync: { merge: async (report) => { enabled = false; return report; } },
+    });
+    expect(disabledMidMerge.status).toBe(403);
+
+    // Account hidden while peerSync.merge is in flight -> filtered out with fresh exclusions
+    let hidden: ReadonlySet<string> | null = new Set();
+    const hiddenMidMerge = await handleSharedUsageRequest(new Request("http://x/api/usage/shared"), new URL("http://x/api/usage/shared?providers=claude,antigravity"), service, {
+      isEnabled: () => true,
+      excludedKeys: () => hidden,
+      peerSync: { merge: async (report) => { hidden = new Set(["claude:acct-visible", "claude:acct-hidden"]); return report; } },
+    });
+    expect(hiddenMidMerge.status).toBe(200);
+    expect(((await hiddenMidMerge.json()) as UsageReport).providers.map((p) => p.key)).toEqual(["antigravity@abcdef012345"]);
+
+    // Removal list becomes unreliable while peerSync.merge is in flight -> 503 usage_unavailable
+    let reliableExclusions: ReadonlySet<string> | null = new Set();
+    const corruptMidMerge = await handleSharedUsageRequest(new Request("http://x/api/usage/shared"), new URL("http://x/api/usage/shared?providers=claude,antigravity"), service, {
+      isEnabled: () => true,
+      excludedKeys: () => reliableExclusions,
+      peerSync: { merge: async (report) => { reliableExclusions = null; return report; } },
+    });
+    expect(corruptMidMerge.status).toBe(503);
   });
 });

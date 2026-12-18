@@ -83,4 +83,6 @@ export const SETUP_ZH: Record<string, string> = {
   "Ovis keeps these skills in ~/.agents/skills and Claude Code's skills folder, current with this version, so an agent in its terminals can use Ovis. A copy you edited or linked stays as it is.": "Ovis 会将这些技能按当前版本保存在 ~/.agents/skills 和 Claude Code 的技能文件夹中，让终端里的智能体可以使用 Ovis。你修改或链接的副本保持不变。",
   "Removed: Ovis installs none until you install them again.": "已移除：在你重新安装前，Ovis 不会安装。",
   "Update to {version}": "更新到 {version}",
+  "Read usage from": "用量来源 PC",
+  "Show another connected PC's plan limits here so every PC displays the same usage. Falls back to this PC while offline.": "在此显示另一台已连接 PC 的套餐限额，使每台 PC 显示相同的用量。离线时回退到此 PC。",
 };
