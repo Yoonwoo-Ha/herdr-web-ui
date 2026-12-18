@@ -149,9 +149,9 @@ export function createMachinesRequests(http: HostHttp) {
   /** POST /api/machines/relay/account/start: the key this PC would hold for that PC, for the admission to name; ApiError `account_pc_outdated` for an older one. */
   const startAccountPc = (pc: AccountPcEntry) => machineRequest<{ ticket: string; key: string; label: string }>("/relay/account/start", "POST", { pc });
   /**
-   * POST /api/machines/relay/account/pair: asks that PC through the relay, `onWaiting` told once that PC took the request
-   * and waits for a member of the account to approve it on another device, and resolves with the PC once one did. Aborting
-   * `signal` cancels it on this PC's server too. ApiError `account_pc_<failure>` otherwise.
+   * POST /api/machines/relay/account/pair calls `onWaiting` after sending the server proof and confirmation.
+   * It resolves with the PC after admission or throws ApiError `account_pc_<failure>` on refusal.
+   * Aborting `signal` cancels the request on this PC's server too.
    */
   async function pairAccountPc(ticket: string, onWaiting: () => void, signal: AbortSignal): Promise<Machine> {
     const url = "/api/machines/relay/account/pair";

@@ -228,8 +228,9 @@ type AccountPcFailure = { server_id: string; message: string; code?: string; sig
 /** What a row says of an add that failed, in the page's language: the PC's server says it in English only. */
 function failureWords(error: unknown, t: ReturnType<typeof useT>): string {
   switch (error instanceof ApiError ? error.code : null) {
-    case "account_pc_refused": return t("That PC did not take the request. Only a device of your account that is paired with that PC can let another PC in there.");
-    case "account_pc_declined": case "account_pc_unanswered": return t("Not approved");
+    case "account_pc_refused": return t("That PC did not take the request. Check account access and the Ovis version on that PC.");
+    case "account_pc_declined": return t("Not approved");
+    case "account_pc_unanswered": return t("That PC did not respond in time. Try again.");
     case "account_pc_outdated": return t("Update Ovis on that PC");
     case "account_pc_offline": return t("Can't reach the PC");
     case null:
@@ -239,9 +240,8 @@ function failureWords(error: unknown, t: ReturnType<typeof useT>): string {
 
 /**
  * `enabled` gates the directory read. With `canCheck`, each eligible peer is asked whether it would pair, so a
- * PC slow to answer (offline) holds no other row on Checking…. Add has this PC's server pair with it through the relay
- * once a member of the account approves it on another device (docs/remote-pcs.md, "Through the relay"), then
- * hands the new PC to `onAdded`. With `expect`, only that account's PCs are kept, and a press asks nothing once this page
+ * PC slow to answer (offline) holds no other row on Checking…. Add uses the page's sign-in to admit this PC's key,
+ * then hands the paired PC to `onAdded`. With `expect`, only that account's PCs are kept, and a press asks nothing once this page
  * is signed in to another account or none. Reading the directory doesn't need this PC's relay; losing permission to
  * check ends a pairing under way without losing the directory.
  */

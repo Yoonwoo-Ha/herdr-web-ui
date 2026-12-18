@@ -13,7 +13,8 @@ import type { InstallPlan } from "./pc-install.ts";
 import type { WebForwards } from "./port-forward.ts";
 import type { BridgeDescriptor } from "./bridge.ts";
 import { AccountPcError } from "./account-pc-offer.ts";
-import { MuxProtocolError } from "../../../../packages/mux/relay-mux.ts";
+import { RelayAdmissionTimeoutError } from "../../../../packages/mux/relay-channel.ts";
+import { MuxProtocolError, PAIR_PC_INELIGIBLE } from "../../../../packages/mux/relay-mux.ts";
 import { type RelayPcKey, RelayPcOutdated, RelayPcRefused, type RelayPcTunnel, type RouteProbes, type WindowRelayPcKey } from "./relay-pc.ts";
 import { importPublicKey } from "../../../../packages/mux/relay-e2ee.ts";
 import { deriveServerId } from "../../../../packages/crypto/relay-server-proof.ts";
@@ -294,23 +295,26 @@ export function snapshotAfterStatus(snapshot: SessionSnapshot, message: Extract<
   }) };
 }
 
-/**
- * Why adding another PC of the account failed (pairAccountPc). Once the request was shown there, the PC closing it at its
- * deadline (`timeout`, apps/host/relay/session.ts) is nobody answering, kept apart from a member's Deny: a page remembers a
- * Deny, never an unanswered request.
- */
-export function accountPcFailure(error: unknown, { shown, aborted }: { shown: boolean; aborted: boolean }): AccountPcError {
+export function accountPcFailure(error: unknown, { confirmationSent, aborted }: { confirmationSent: boolean; aborted: boolean }): AccountPcError {
   if (aborted) return new AccountPcError("cancelled", "Cancelled. Nothing was added.", { cause: error });
   if (error instanceof RelayPcOutdated) return new AccountPcError("outdated", error.message, { cause: error });
-  if (shown) {
+  if (confirmationSent) {
     for (let at: unknown = error; at instanceof Error; at = at.cause) {
-      if (at instanceof MuxProtocolError && at.code === "timeout") return new AccountPcError("unanswered", "That PC did not finish adding this one in time. Nothing was added.", { cause: error });
+      if (at instanceof MuxProtocolError && at.code === "resource_exhausted") {
+        return new AccountPcError("throttled", "Too many connections right now. Try again shortly.", { cause: error });
+      }
+      if (at instanceof RelayAdmissionTimeoutError || (at instanceof MuxProtocolError && at.code === "timeout")) {
+        return new AccountPcError("unanswered", "That PC did not finish adding this one in time. Nothing was added.", { cause: error });
+      }
+      if (at instanceof MuxProtocolError && (at.code === "auth_failed" || at.code === "auth_revoked")) {
+        if (at.code === "auth_failed" && at.message === PAIR_PC_INELIGIBLE) {
+          return new AccountPcError("refused", "That PC can no longer accept the connection. Check account access and try again.", { cause: error });
+        }
+        return new AccountPcError("declined", "That PC did not let this one in. Nothing was added.", { cause: error });
+      }
     }
-    return new AccountPcError("declined", "That PC did not let this one in. Nothing was added.", { cause: error });
   }
-  // most often a PC of the account that no device of the account was paired at: nobody there may approve another PC
-  // (apps/host/relay/session.ts accountJoin), however often it is asked
-  if (error instanceof RelayPcRefused) return new AccountPcError("refused", "That PC did not take the request. Only a device of your account that is paired with that PC can let another PC in there.", { cause: error });
+  if (error instanceof RelayPcRefused) return new AccountPcError("refused", "That PC did not take the request. Check account access and the Ovis version on that PC.", { cause: error });
   return new AccountPcError("offline", `That PC could not be reached through the relay: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
 }
 

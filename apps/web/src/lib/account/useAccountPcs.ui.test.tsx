@@ -539,6 +539,44 @@ it("starts no sidebar PC link until a press, which starts and completes exactly 
   }
 }, 2000);
 
+it.each(["manual", "automatic"])("shows why %s Add failed on an online PC until a retry", async (mode) => {
+  const pc = { server_id: OTHER_ID, server_public_key: "key", relay: "wss://relay-ap.ovis.sh", name: "Desk" };
+  const source = { store: memoryAccountStore(), account: async () => "acct", list: async () => ({ account: "acct", pcs: [pc] }), admit: async () => {} };
+  const added = mock((_machine: Machine) => {});
+  autoLink = mode === "automatic" ? true : undefined;
+  nextState = "ready";
+  customPair = async () => { throw new ApiError("/pair", 409, "private diagnostic", "account_pc_refused"); };
+  const saved = globalThis.fetch;
+  globalThis.fetch = Object.assign(async () => Response.json({ account: "acct" }), { preconnect: saved.preconnect });
+  try {
+    await page.render(<SettingsProvider><SidebarPage machines={[LOCAL_MACHINE]} source={source} onAdded={added} /></SettingsProvider>);
+    const add = () => act(async () => { page.one<HTMLButtonElement>(".account-pc-add").click(); });
+    if (mode === "manual") await add();
+    const row = page.one(".account-pc-group");
+    expect(row.getAttribute("data-pc-state")).toBe("ready");
+    const message = () => row.querySelector('[role="alert"]:not(.visually-hidden)')?.textContent ?? "";
+    expect(message()).toContain("That PC did not take the request.");
+    expect(row.textContent).not.toContain("private diagnostic");
+    expect(added).not.toHaveBeenCalled();
+
+    customPair = null;
+    await act(async () => {
+      page.window.dispatchEvent(new page.window.Event("blur"));
+      page.window.dispatchEvent(new page.window.Event("focus"));
+    });
+    if (mode === "manual") {
+      expect(message()).toContain("That PC did not take the request.");
+      expect(added).not.toHaveBeenCalled();
+      await add();
+    }
+    expect(added).toHaveBeenCalledTimes(1);
+    expect(page.container.querySelector('[role="alert"]')).toBeNull();
+  } finally {
+    globalThis.fetch = saved;
+    customPair = null;
+  }
+});
+
 it("keeps manual Add but never auto-links another PC with unreadable denials", async () => {
   const rows = [OTHER_ID, "c".repeat(32)].map((server_id) => ({ server_id, server_public_key: "key", relay: "wss://relay-ap.ovis.sh", name: server_id }));
   const db = memoryAccountStore();
@@ -587,6 +625,8 @@ it("clearing every cache never asks again for a declined sidebar link", async ()
       if (visit === 3) { page.window.localStorage.clear(); page.window.sessionStorage.clear(); }
       await page.render(createElement(SettingsProvider, { children: createElement(SidebarPage, { key: visit, source, machines: [LOCAL_MACHINE], onAdded: () => {} }) }));
       expect(page.one("[data-pc-state]").getAttribute("data-pc-state")).toBe("ready");
+      expect(page.container.querySelector('.account-pc-group :is([role="alert"], [role="status"]):not(.visually-hidden)')?.textContent).toBe("Not approved");
+      expect(page.container.querySelector(".account-pc-add")).toBeNull();
       expect(starts).toEqual([OTHER_ID]);
     }
   } finally {

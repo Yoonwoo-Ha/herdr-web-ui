@@ -342,7 +342,7 @@ export class MachineAccountPcs {
     const cancel = (): void => comparison.abort();
     signal.addEventListener("abort", cancel, { once: true });
     if (signal.aborted) cancel();
-    let shown = false;
+    let confirmationSent = false;
     let tunnel: RelayPcTunnel;
     let ended = (): void => {};
     held.running = { comparison, done: new Promise<void>((resolve) => { ended = resolve; }) };
@@ -351,12 +351,12 @@ export class MachineAccountPcs {
       const identity = savedIdentityReader(this.ports.stateDir())();
       if (!identity) throw new RelayPcRefused("This PC has no server identity");
       tunnel = await openRelayPcTunnel(offer, key, { ...this.ports.tunnelOptions(runtime, runtime.generation), pairing: {
-        identity, waiting: () => { shown = true; onWaiting(); }, signal: comparison.signal,
+        identity, waiting: () => { confirmationSent = true; onWaiting(); }, signal: comparison.signal,
       } });
     } catch (error) {
       removeRelayPcKey(keyPath);
       if (key.paired && this.state.accountPcs.get(serverId) === held) this.state.accountPcs.delete(serverId);
-      throw accountPcFailure(error, { shown, aborted: comparison.signal.aborted });
+      throw accountPcFailure(error, { confirmationSent, aborted: comparison.signal.aborted });
     } finally {
       this.pairing.delete(id);
       signal.removeEventListener("abort", cancel);

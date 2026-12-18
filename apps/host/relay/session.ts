@@ -14,7 +14,7 @@ import type { ResumeHost, ResumeRegistration } from "./resume.ts";
 import type { HttpStream, MuxClock, SessionFrame, WsStream } from "../../../packages/mux/relay-mux-engine.ts";
 import { ACCOUNT_FEATURE, ACCOUNT_LISTING_ERRORS, ACCOUNT_OPENS_ALL_FEATURE, DIRECT_CARRIER, DIRECT_TAILNET, E2EE_REKEY, E2EE_RESUME, E2EE_SUITE, FrameType, KEY_PROOF_FEATURE, LARGE_WS_MESSAGES, LIMITS_V1, MuxProtocolError, PAIR_INTENT_ACCOUNT, PAIR_INTENT_PC, PAIR_INTENT_VOUCHED, PAIR_PC_PROOF, PAIR_SAS_FEATURE, RELAY_HINTS, RELAY_PROTOCOL, RESPONSE_HEADERS, SERVER_TIME_HEADER, WS_CONTINUATION_CAPACITY } from "../../../packages/mux/relay-mux.ts";
 import type { SessionError } from "../../../packages/mux/relay-mux.ts";
-import { PC_CODE_ACCOUNT_ONLY } from "../../../packages/mux/relay-mux.ts";
+import { PAIR_PC_INELIGIBLE, PC_CODE_ACCOUNT_ONLY } from "../../../packages/mux/relay-mux.ts";
 import type { BlockReceipt } from "../../../packages/protocol/account-devices-api.ts";
 import { PairingRateLimitedError, type DeviceMatch, type PairingPath } from "../services/access/devices.ts";
 import { joinVerdict } from "./join-verdict.ts";
@@ -602,15 +602,16 @@ export class RelaySession implements ResumeHost {
         if (!sas.membersOnly && this.options.services.relay.approvals.closes !== sas.closes) { this.close("auth_failed"); return; }
         // a pause that began while this phone held its reveal still keeps its prompt off the owner's screen
         this.options.services.devices.assertRelayPairing(this.path);
-        if (proof && (!this.vouchedEligible(sas.publicKey) || !this.options.services.relay.approvals.takeAccountJoin())) { this.close("auth_failed"); return; }
         if (proof) {
+          if (!this.vouchedEligible(sas.publicKey)) { this.failPairing(PAIR_PC_INELIGIBLE); return; }
+          if (!this.options.services.relay.approvals.takeAccountJoin()) { this.close("resource_exhausted"); return; }
           // another PC of the account, its server proven and its key admitted by the account: let in on the account's word
           // alone, as an account device is, with nobody asked (docs/account.md, "Adding a PC"). It joins
           // this PC alone, once it confirms and the account still lists this PC (finishPairing). It still takes one of the
           // places a waiting approval takes, shown nowhere, and from here on its end without a device counts as a failed
           // vouched pairing, as one a member was asked about did (endPairing)
           const withdraw = this.options.services.relay.approvals.hold();
-          if (!withdraw) { this.close("auth_failed"); return; }
+          if (!withdraw) { this.close("resource_exhausted"); return; }
           sas.withdraw = withdraw;
           this.state = "pair-wait";
           sas.approved = true;
@@ -697,7 +698,7 @@ export class RelaySession implements ResumeHost {
     const { devices } = this.options.services;
     // The PC may have joined an account after the pick. A PC-only approval is never a member's word.
     if (sas.approvedBy?.scope === "pc" && devices.account() !== null) { this.close("auth_failed"); return; }
-    if (this.intent === "vouched" && !this.vouchedEligible(sas.publicKey)) { this.close("auth_failed"); return; }
+    if (this.intent === "vouched" && !this.vouchedEligible(sas.publicKey)) { this.failPairing(PAIR_PC_INELIGIBLE); return; }
     const verdict = joinVerdict(this.options.services, sas.publicKey, sas.approvedBy === undefined ? undefined : { by: sas.approvedBy.id, id });
     if (verdict.lets === "out") {
       // an account join the account service admitted with that key (membersOnly) hears why. A
@@ -735,26 +736,24 @@ export class RelaySession implements ResumeHost {
     if (!counted && (this.intent !== "vouched" || sas.withdraw)) this.options.services.devices.noteRelayFailure(this.path);
   }
 
+  private hasAccountPcDriver(): boolean {
+    const { devices, accountMailbox } = this.options.services;
+    return devices.hasAccountPcDriver(key => accountMailbox.listHeld(key));
+  }
+
   /** A plain tap never promotes an existing row, bypasses a denial, or outlives its exact admission. */
   private vouchedEligible(key: string): boolean {
     const { devices, accountMailbox, accountRows } = this.options.services;
-    return devices.hasAccountApprover() && devices.accountError === null && devices.admits(key) && !devices.isTombstoned(key)
+    return this.hasAccountPcDriver() && devices.accountError === null && devices.admits(key) && !devices.isTombstoned(key)
       && !devices.hasKey(key) && !accountRows?.rowsByKey(key).length && !accountMailbox.gates().held(key) && accountMailbox.currentAdmission(key);
   }
 
-  /**
-   * An account join outside the pairing window (docs/account.md, design 5.3), or another PC of the account
-   * vouched for: only with the account or vouched intent, on a PC in an account with a member to approve, for a
-   * key the account service has a fresh admission for, at most 5 a minute between them. Never counted as a
-   * failed pairing: nobody was asked. On a PC with no member yet (added in one press), an account join is a first
-   * join, which this PC's own window alone allows; a PC vouched for still needs a member.
-   */
-  private async accountJoin(key: string): Promise<"members" | "first" | "unanswered" | null> {
+  private async accountJoin(key: string): Promise<"members" | "vouched" | "first" | "unanswered" | null> {
     const { devices, relay, accountMailbox } = this.options.services;
-    const allowed = (): "members" | "first" | null => {
+    const allowed = (): "members" | "vouched" | "first" | null => {
       if ((this.intent !== "account" && this.intent !== "vouched") || devices.account() === null) return null;
-      if (devices.hasAccountApprover()) return "members";
-      return this.intent === "account" ? "first" : null;
+      if (this.intent === "vouched") return this.hasAccountPcDriver() ? "vouched" : null;
+      return devices.hasAccountApprover() ? "members" : "first";
     };
     if (allowed() === null) return null;
     this.mux.extendSetup(PAIR_APPROVAL_MS + 1_000);
@@ -764,7 +763,7 @@ export class RelaySession implements ResumeHost {
     // decided again once admitted: a member who joined meanwhile approves it as ever
     const joined = allowed();
     // counted only once admitted, so refused strangers cannot spend the PC's joins
-    return joined !== null && (this.intent === "vouched" || relay.approvals.takeAccountJoin()) ? joined : null;
+    return joined !== null && (joined === "vouched" || relay.approvals.takeAccountJoin()) ? joined : null;
   }
 
   /**

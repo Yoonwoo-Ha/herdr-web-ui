@@ -174,7 +174,7 @@ export function MachineSidebar(props: Props) {
   ]), [props.machines, shellPcs.pcs, page.accountPcs]);
   // the lone host goes unnamed only while it is drawn without its header: beside other PCs its name is shown, and found
   // a lost carrier is told on the PC's row, so the lone PC keeps it while it lasts
-  const headerless = loneHost !== null && shellPcs.pcs.length === 0 && !props.carrierLost;
+  const headerless = loneHost !== null && shellPcs.pcs.length === 0 && page.accountPcs.length === 0 && !props.carrierLost;
   const unnamed = useMemo(() => new Set(headerless ? [loneHost] : []), [headerless, loneHost]);
   const { settings, update: updateSettings } = useSettings();
   const agentTree = showsWorkspaceTree(settings);

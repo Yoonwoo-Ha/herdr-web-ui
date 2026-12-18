@@ -16,7 +16,8 @@ import { SERVER_ID_PATTERN } from "../../../packages/protocol/relay-id.ts";
 import { TargetAccountPcError } from "../../../packages/mux/relay-channel.ts";
 import { TailnetPcError } from "../services/machines/tailnet-pcs.ts";
 import { canSendSecret, sameOrigin } from "../services/access/machine-security.ts";
-import { isJsonObject, jsonResponse, setRequestRoute } from "../platform/http.ts";
+import { isJsonObject, jsonResponse, requestIdContext, setRequestRoute } from "../platform/http.ts";
+import { logAccess } from "../platform/connection-diagnostics.ts";
 import { updateRequestAllowed } from "../services/updates/update-api.ts";
 import { crossSiteFileRead } from "../services/files/file-view.ts";
 import { withoutHiddenTokens } from "../herdr-host/herdr-sidebar.ts";
@@ -398,14 +399,16 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
         catch (error) { return refused(error); }
       }
       if (parts[2] === "pair") {
+        const requestId = requestIdContext.getStore()?.id;
         const encoder = new TextEncoder();
         const stream = new ReadableStream<Uint8Array>({
           start(controller) {
             const line = (value: unknown): void => { try { controller.enqueue(encoder.encode(`${JSON.stringify(value)}\n`)); } catch {} };
             void manager.pairAccountPc(body.ticket, () => line({ waiting: true }), request.signal)
               .then((machine) => line({ machine }), (error: unknown) => {
-                if (error instanceof AccountPcError) line({ error: { code: `account_pc_${error.failure}`, message: error.message } });
-                else line({ error: { code: "internal_error", message: error instanceof Error ? error.message : String(error) } });
+                const code = error instanceof AccountPcError ? `account_pc_${error.failure}` as const : "internal_error";
+                logAccess({ event: "relay.account_pc.failed", code, request_id: requestId });
+                line({ error: { code, message: error instanceof Error ? error.message : String(error) } });
               })
               .finally(() => { try { controller.close(); } catch {} });
           },

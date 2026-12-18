@@ -6,7 +6,7 @@ import { bounded, deferred, relayFixture, relayPhone, TestClock } from "./test-h
 import { serverChallenge, SERVER_PROOF_CLOSE, SERVER_PROOF_REQUIRED } from "../../../packages/crypto/relay-server-proof.ts";
 import { importPublicKey } from "../../../packages/mux/relay-e2ee.ts";
 import type { Transport } from "../../../packages/mux/relay-e2ee.ts";
-import { signRelayPass } from "../../../packages/protocol/relay-pass.ts";
+import { RELAY_PASS_CLOSE, signRelayPass } from "../../../packages/protocol/relay-pass.ts";
 
 const fixtures: ReturnType<typeof relayFixture>[] = [];
 const stops: (() => Promise<unknown>)[] = [];
@@ -101,6 +101,52 @@ it("reconnects linearly from one to thirty seconds with twenty percent jitter an
   expect(attempts).toHaveLength(36);
   expect(clock.tasks.size).toBe(0);
 });
+
+for (const stall of ["opening", "heartbeat"]) {
+  it(`retries a stalled control ${stall} without waiting for a close event`, async () => {
+    const fixture = relayFixture();
+    fixtures.push(fixture);
+    const identity = loadRelayIdentity(fixture.stateDir);
+    const clock = new TestClock();
+    const sockets: WebSocket[] = [];
+    const closed: WebSocket[] = [];
+    const states: string[] = [];
+    const link = new RelayLink({
+      relay: "wss://relay.example", identity, services: fixture.app.context.services, port: fixture.app.port,
+      clock, random: () => 0.5, onState: (phase, _error, code) => states.push(code ?? phase),
+      connect: () => {
+        const socket = { send() {}, close() { closed.push(socket); } } as unknown as WebSocket;
+        sockets.push(socket);
+        return socket;
+      },
+    });
+    stops.push(() => link.stop());
+    link.start();
+    const first = sockets[0]!;
+    if (stall === "heartbeat") {
+      first.onopen?.(new Event("open"));
+      const challenge = serverChallenge(importPublicKey(identity.public_key), { server_id: identity.server_id, role: "control", connection_id: null });
+      first.onmessage?.(new MessageEvent("message", { data: challenge.frame }));
+      first.onmessage?.(new MessageEvent("message", { data: '{"type":"sync","connection_ids":[]}' }));
+      expect(states.at(-1)).toBe("online");
+    }
+    clock.advance(stall === "opening" ? 15_000 : 30_000);
+    expect(closed).toEqual([first]);
+    expect(states.at(-1)).toBe("relay_unreachable");
+    clock.advance(999);
+    expect(sockets).toHaveLength(1);
+    clock.advance(1);
+    expect(sockets).toHaveLength(2);
+    first.onclose?.(new CloseEvent("close", { code: RELAY_PASS_CLOSE }));
+    expect(states.at(-1)).toBe("connecting");
+    sockets[1]!.onclose?.(new CloseEvent("close", { code: RELAY_PASS_CLOSE }));
+    expect(states.at(-1)).toBe("pass_required");
+    clock.advance(60_000);
+    expect(sockets).toHaveLength(2);
+    await link.stop();
+    expect(clock.tasks.size).toBe(0);
+  });
+}
 
 for (const warm of [false, true]) {
   it(`opens a warm socket only when the relay's sync says it takes one (${warm ? "it does" : "an older relay"})`, async () => {

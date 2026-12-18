@@ -476,6 +476,21 @@ describe("the number a row admitted now carries (admitted) and the approver it n
     expect(store.originOf(paired.id)).toBeNull();
   });
 
+  it("counts only usable drivers of this account for peer PCs without recording a sign-in", async () => {
+    const k = await key();
+    const listed = { listed: ACCOUNT, listedKeys: [k] };
+    const { store, rows } = world(ACCOUNT, () => [], listed);
+    expect(store.hasAccountPcDriver(() => false)).toBe(true);
+    expect(store.hasAccountPcDriver(key => key === k.spki)).toBe(false);
+    expect(rows!.rows()[0]!.last_signin_day).toBeNull();
+    expect(store.hasAccountApprover()).toBe(false);
+    expect(world(ACCOUNT, () => [], { ...listed, listed: OTHER }).store.hasAccountPcDriver(() => false)).toBe(false);
+    expect(world(ACCOUNT, () => [], { listed: ACCOUNT, heldKeys: [k] }).store.hasAccountPcDriver(() => false)).toBe(false);
+    expect(world(ACCOUNT, () => [], { ...listed, accountBlocked: "unreadable" }).store.hasAccountPcDriver(() => false)).toBe(false);
+    const watch = world(ACCOUNT, () => [row(I.M, k, 1, { role: "watch", account: ACCOUNT })], listed);
+    expect(watch.store.hasAccountPcDriver(() => false)).toBe(false);
+  });
+
   it("names the account approvers: drive members that may speak, each only with its own current key", async () => {
     const w = await accountWorld();
     const s = w.store;

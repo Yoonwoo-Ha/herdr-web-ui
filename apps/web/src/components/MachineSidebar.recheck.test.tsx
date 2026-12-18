@@ -314,6 +314,19 @@ it("opens a PC's menu on Ctrl+click, where no contextmenu comes, without folding
   expect(title.getAttribute("aria-expanded")).toBe(folded);
 });
 
+it("names the host beside account PCs even before the first connection is added", async () => {
+  const machines = [{ ...local, server_id: "a".repeat(32) }];
+  await mount(machines);
+  expect(page.container.querySelector(".machine-header")).toBeNull();
+  const office = { server_id: "b".repeat(32), server_public_key: "key", relay: "wss://relay.ovis.sh", name: "Office" };
+  const source = { account: async () => "acct", list: async () => ({ account: "acct", pcs: [office] }), admit: async () => {} };
+  await page.render(<SettingsProvider><PagePcs shown watching accountSource={source} machines={machines}>{createElement(MachineSidebar, {
+    machines, selectedMachineId: "local", selectedPaneId: null, activity, actions,
+    onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
+  })}</PagePcs></SettingsProvider>);
+  expect([...page.container.querySelectorAll(".machine-header .machine-name")].map(el => el.textContent)).toEqual(["Desk", "Office"]);
+});
+
 it("says on the desktop's link row why an account PC that answers could not be opened, and checks it again through the window's list", async () => {
   const officeId = deriveServerId(generateKeyPair().publicKey);
   const asked: string[] = [];

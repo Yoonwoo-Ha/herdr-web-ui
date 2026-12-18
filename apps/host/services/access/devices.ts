@@ -564,6 +564,16 @@ export class DeviceStore {
     return this.isPcPairingApprover(id) ? "pc" : null;
   }
 
+  /** A signed-in device can drive this PC without a local pairing. It counts for a vouched PC join only. */
+  hasAccountPcDriver(held: (key: string) => boolean): boolean {
+    if (this.hasAccountApprover()) return true;
+    const binding = this.pc?.binding();
+    const rows = this.joinedRows;
+    if (!binding || binding.pending || (binding.service && binding.listing_id === undefined)) return false;
+    if (!rows || rows.missing() || rows.account?.() !== binding.account) return false;
+    return rows.rows().some(row => this.listsAccountRow(row.id) && this.canSpeak(row.id) && !held(row.key));
+  }
+
   hasAccountApprover(): boolean { return this.admission.hasAccountApprover(); }
   isAccountApprover(id: string): boolean { return this.admission.isAccountApprover(id); }
   private approverAccount(id: string): string | null { return this.admission.approverAccount(id); }

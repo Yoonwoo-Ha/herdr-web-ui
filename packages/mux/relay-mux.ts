@@ -51,13 +51,11 @@ export const PC_CODE_ACCOUNT_ONLY = "pc-code-account-only-1";
 export const ACCOUNT_FEATURE = "account";
 export const PAIR_INTENT_PC = "pair-intent-pc";
 export const PAIR_INTENT_ACCOUNT = "pair-intent-account";
-/**
- * A PC's server pairing with another PC of its account, vouched for by a signed-in device's admission
- * (docs/relay.md, "Who gets in"): taken only under the account join's gates, shown to the
- * account's members as "pair this PC", and it makes a plain row there, never an account member.
- */
+/** An account admission and server proof let a peer join for viewing only. */
 export const PAIR_INTENT_VOUCHED = "pair-intent-pc-vouched";
 export const PAIR_PC_PROOF = "pair-pc-proof";
+/** SESSION_ERROR auth_failed detail when eligibility changes before the PC join finishes. */
+export const PAIR_PC_INELIGIBLE = "pc_join_ineligible";
 /**
  * Which PC a comparison waits on when the PC itself approves it on its own screen (an account join on a PC with no
  * member, docs/account.md design 5.3), named by its system so the phone can say where to press. A value a phone does

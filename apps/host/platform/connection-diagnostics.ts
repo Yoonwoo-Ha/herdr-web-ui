@@ -6,6 +6,7 @@ import type { SessionError } from "../../../packages/mux/relay-mux.ts";
 export type ClearReason = "revoke_all" | "identity_reset" | "unlisted";
 
 type AccessEvent =
+  | { event: "relay.account_pc.failed"; code: `account_pc_${string}` | "internal_error"; request_id: string | undefined }
   | { event: "relay.session.accepted"; origin: "local-pairing" | "account"; role: DeviceRole; device_no: number | null }
   /** `carrier_lost`: nothing ended the session, its channel went away (the device's side closed, or the relay link dropped). */
   | { event: "relay.session.closed"; reason: SessionError | "carrier_lost" }

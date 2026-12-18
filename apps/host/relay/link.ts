@@ -173,17 +173,21 @@ export class RelayLink {
     if (!this.control && !this.cancelRetry) return;
     this.cancelRetry?.();
     this.cancelRetry = undefined;
+    this.detachControl()?.close();
+    this.attempts = 0;
+    this.openControl();
+  }
+
+  private detachControl(): WebSocket | undefined {
+    const socket = this.control;
+    this.control = undefined;
+    this.proven = undefined;
     this.cancelKeepalive?.();
     this.cancelKeepalive = undefined;
     this.cancelRenewal?.();
     this.cancelRenewal = undefined;
     this.endWarm();
-    const stale = this.control;
-    this.control = undefined;
-    if (this.proven === stale) this.proven = undefined;
-    stale?.close();
-    this.attempts = 0;
-    this.openControl();
+    return socket;
   }
 
   private socket(connectionId?: string, warm?: string): WebSocket {
@@ -241,7 +245,14 @@ export class RelayLink {
     this.control = socket;
     let proofAnswered = false;
     let lastPong = this.clock.now();
-    this.cancelKeepalive = this.clock.setTimeout(() => socket.close(), 15_000);
+    // The closing handshake can outlast the retry deadline.
+    const timeout = () => {
+      if (this.control !== socket) return;
+      this.detachControl();
+      this.retry();
+      socket.close();
+    };
+    this.cancelKeepalive = this.clock.setTimeout(timeout, 15_000);
     const failed = () => socket.close();
     socket.onopen = socketHandler(() => {
       if (this.stopped || this.control !== socket) { socket.close(); return; }
@@ -249,7 +260,7 @@ export class RelayLink {
       lastPong = this.clock.now();
       const heartbeat = () => {
         if (this.stopped || this.control !== socket) return;
-        if (this.clock.now() - lastPong >= 30_000) { socket.close(); return; }
+        if (this.clock.now() - lastPong >= 30_000) { timeout(); return; }
         if (proofAnswered) socket.send('{"type":"ping"}');
         this.cancelKeepalive = this.clock.setTimeout(heartbeat, 10_000);
       };
@@ -290,12 +301,7 @@ export class RelayLink {
     socket.onerror = socketHandler(() => socket.close(), failed);
     socket.onclose = socketHandler((event: CloseEvent) => {
       if (this.control !== socket) return;
-      this.control = undefined;
-      if (this.proven === socket) this.proven = undefined;
-      this.cancelRenewal?.();
-      this.cancelRenewal = undefined;
-      this.cancelKeepalive?.();
-      this.endWarm();
+      this.detachControl();
       // The relay also uses 4401 for late answers. Only an explicit key mismatch is permanent.
       if (event.code === SERVER_PROOF_CLOSE && PERMANENT_SERVER_PROOF_REFUSALS.includes(event.reason)) {
         this.stopWake();
@@ -570,11 +576,7 @@ export class RelayLink {
     this.stopped = true;
     this.stopWake();
     this.cancelRetry?.();
-    this.cancelKeepalive?.();
-    this.cancelRenewal?.();
-    this.endWarm();
-    const control = this.control;
-    this.control = undefined;
+    const control = this.detachControl();
     // decided before anything is closed or awaited: every session last carried by this relay ends, held or live
     const ending = [...this.owned].map((session) => session.shutdown("Relay stopped"));
     // their last stream data, then their GOAWAY, drain on their live carriers; then every connection goes. Each session

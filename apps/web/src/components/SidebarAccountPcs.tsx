@@ -110,7 +110,6 @@ function SidebarAccountRows({ check, hidden = false, tails }: SidebarAccountProp
     passing.current.clear();
     for (const serverId of again) retried.current.add(serverId);
     setTried((current) => new Map([...current].filter(([serverId]) => !again.includes(serverId))));
-    setFailures((current) => new Map([...current].filter(([serverId]) => !again.includes(serverId))));
   }, [reads]);
   // Track the exact listing (including empty `""` vs unread `null`) so removing and re-adding the only PC with the
   // same tuple still resets `tried` and `failures` and retries Add once any prior pairing settles.
@@ -151,23 +150,22 @@ function SidebarAccountRows({ check, hidden = false, tails }: SidebarAccountProp
       return new Map([...current].filter(([id]) => accountPcs.stateOf(id) !== undefined || failures.has(id) || accountPcs.pairing?.server_id === id));
     });
   }, [accountPcs, failures]);
-  const next = joined && autoLink && accountPcs.pairing === null ? waiting.flatMap(({ pc, row }) => row.actions.add && "server_public_key" in pc && readyToAdd(pc) ? [pc] : [])[0] : undefined;
-  const nextSig = next === undefined ? undefined : targetSig(next);
-  useEffect(() => {
-    if (next === undefined || nextSig === undefined) return;
-    setTried((current) => new Map(current).set(next.server_id, nextSig));
-    void accountPcs.add(next);
-  }, [next?.server_id, nextSig]);
-  if (waiting.length === 0) return null;
   const add = (pc: ListedAccountPc): void => {
     setTried((current) => new Map(current).set(pc.server_id, targetSig(pc)));
     setFailures((current) => {
+      if (!current.has(pc.server_id)) return current;
       const remaining = new Map(current);
       remaining.delete(pc.server_id);
       return remaining;
     });
     void accountPcs.add(pc);
   };
+  const next = joined && autoLink && accountPcs.pairing === null ? waiting.flatMap(({ pc, row }) => row.actions.add && "server_public_key" in pc && readyToAdd(pc) ? [pc] : [])[0] : undefined;
+  const nextSig = next === undefined ? undefined : targetSig(next);
+  useEffect(() => {
+    if (next !== undefined) add(next);
+  }, [next?.server_id, nextSig]);
+  if (waiting.length === 0) return null;
   return <>{waiting.map(({ pc, row }) => <AccountPcRow row={row} key={pc.server_id} pc={pc} tail={tails?.get(`pc:${pc.server_id}`)} pcs={accountPcs} declined={joined && declined(pc)} failedWith={joined ? failures.get(pc.server_id) : undefined} hidden={hidden} onAdd={joined && "server_public_key" in pc && denials !== undefined && (!autoLink || denials === null) ? () => add(pc) : undefined} />)}</>;
 }
 
@@ -176,11 +174,11 @@ export function AccountPcRow({ pc, row, tail, hidden, declined, failedWith, onAd
   const t = useT();
   const state = stateOf(pc.server_id);
   const adding = pairing?.server_id === pc.server_id;
-  const failed = !adding && failedWith !== undefined;
-  const refused = !adding && !failed && declined;
+  const addError = adding ? undefined : failedWith ?? (declined ? t("Not approved") : undefined);
   const canAdd = row.actions.add && onAdd !== undefined && !declined;
-  const away = row.dot === "offline" || row.dot === "failed" || row.dot === "needs-you" || failed || refused;
-  const words = [pcWordText(row.word, t), failed ? failedWith : refused ? t("Not approved") : undefined].filter(Boolean).join(" · ");
+  const away = row.dot === "offline" || row.dot === "failed" || row.dot === "needs-you" || addError !== undefined;
+  const word = pcWordText(row.word, t);
+  const words = [word, addError].filter(Boolean).join(" · ");
   return (
     <section hidden={hidden && !adding} className={`machine-group account-pc-group${away ? " is-offline" : ""} [&:not([hidden])]:pb-2`} aria-label={t("PC {name}", { name: pc.name })} data-pc-state={row.failure ? row.word : state ?? row.word}>
       <header className="machine-header relative flex items-center px-[var(--side-gutter)] select-none [-webkit-touch-callout:none]">
@@ -191,7 +189,8 @@ export function AccountPcRow({ pc, row, tail, hidden, declined, failedWith, onAd
           {row.dot && <span className="account-pc-dot ms-2 inline-flex" title={words}><StatusDot state={row.dot} size="inline" /></span>}
         </div>
       </header>
-      <p className={row.retryOpen ? "machine-state m-0 flex flex-col gap-[calc(var(--hairline)*2)] pt-0 pr-[var(--side-gutter)] pb-2 pl-[var(--machine-indent)] text-xs leading-[var(--lh-tight)]" : "machine-state visually-hidden p-0"} role={failed ? "alert" : "status"}>{words}</p>
+      <p className={row.retryOpen ? "machine-state m-0 flex flex-col gap-[calc(var(--hairline)*2)] pt-0 pr-[var(--side-gutter)] pb-2 pl-[var(--machine-indent)] text-xs leading-[var(--lh-tight)]" : "machine-state visually-hidden p-0"} role="status">{word}</p>
+      {addError && <p className="machine-error m-0 pr-[var(--side-gutter)] pb-2 pl-[var(--machine-indent)] text-xs leading-[var(--lh-base)] wrap-anywhere text-status-blocked select-text" role={failedWith !== undefined ? "alert" : "status"}>{addError}</p>}
       {(row.retryOpen || canAdd || row.addBack) && <div className="account-pc-line flex flex-wrap items-center gap-2 pt-0 pr-[var(--side-gutter)] pb-1 pl-[var(--machine-indent)] text-xs leading-[var(--lh-tight)]">
         <CheckOpenAgain retry={row.retryOpen} />
         <AddBack run={row.addBack} />

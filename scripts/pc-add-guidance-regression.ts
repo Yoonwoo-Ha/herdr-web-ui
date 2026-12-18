@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { createServer } from "../apps/host/index.ts";
-import { PcAccountState } from "../apps/host/account/pc-binding.ts";
+import { pressInto } from "../apps/host/account/listed-pc.test-helpers.ts";
 import { RelayService } from "../apps/host/relay/service.ts";
 import { startBunRelay } from "../apps/relay/bun.ts";
 import { FakeAccountService } from "../packages/mux/account-service-fake.ts";
@@ -22,7 +22,6 @@ const serviceUrl = "https://account.fixture.test";
 process.env["OVIS_ACCOUNT_SERVICE_URL"] = serviceUrl;
 const account = new FakeAccountService();
 account.opensAll = true;
-PcAccountState.open(dir).migrate("acct_guidance", true);
 const relay = startBunRelay({ port: 0, limiters: {
   perAddress: { async limit() { return { success: true }; } }, global: { async limit() { return { success: true }; } },
 } });
@@ -37,6 +36,7 @@ const base = `http://127.0.0.1:${app.port}`;
 const browser = await chromium.launch({ headless: true, executablePath: chromePath(), args: ["--no-sandbox"] });
 try {
   assert.equal((await fetch(`${base}/api/relay/start`, { method: "POST", headers: { origin: base, "x-herdr-update": "1" } })).status, 200);
+  await pressInto(account, app.context.services, "acct_guidance");
   for (const language of ["en", "ko"] as const) for (const width of [390, 1440]) for (const theme of ["light", "dark"] as const) {
     const context = await browser.newContext({ viewport: { width, height: 1000 }, colorScheme: theme });
     try {

@@ -12,6 +12,7 @@ import { fromBase64Url, PAIR_APPROVAL_MS, pairCommitment, pairDigits, randomPair
 import type { RelayPairingRequest, RemotePairingRequest, RemotePairingsEvent } from "../../../packages/protocol/machines.ts";
 import { readDeviceRegistry } from "../services/access/device-registry.ts";
 import { remotePairingEvents } from "../routes/machine-pairing-events.ts";
+import { phone as accountPhone } from "../account/pairing.test-helpers.ts";
 import { registerSnapshotPc } from "../account/listed-pc.test-helpers.ts";
 import { FakeAccountService } from "../../../packages/mux/account-service-fake.ts";
 import { rotateRelayIdentity } from "./identity.ts";
@@ -890,7 +891,7 @@ test("a PC vouched for takes one of the places waiting approvals take, shown to 
   for (let index = 0; index < 3; index++) expect(approvals.ask("Phone", "123456", Date.now() + 90_000, { intent: "pc", key: `k${index}`, deviceId: `d${index}` })).not.toBeNull();
   const { p, refused } = await vouched(f, (key) => admit(key));
   expect(refused).toBeUndefined();
-  expect(await bounded(sessionError(p))).toBe("auth_failed");
+  expect(await bounded(sessionError(p))).toBe("resource_exhausted");
   expect(f.app.context.services.devices.hasKey(p.publicKey)).toBe(false);
   // refused for want of a place, before anything was taken: nothing counted
   for (let index = 0; index < 19; index++) f.app.context.services.devices.noteRelayFailure("vouched");
@@ -950,6 +951,24 @@ test("a PC vouched for is refused by a PC with no drive account member to approv
   expect((await vouched(f, (key) => admit(key))).refused).toBe("auth_failed");
 });
 
+test("a vouched PC loses admission if the last listed driver leaves before confirmation", async () => {
+  const { f, member, service, admit } = await joinFixture(Date.now, true);
+  const { devices, accountMailbox } = f.app.context.services;
+  devices.update(member.id, { role: "watch" });
+  const { spki } = await accountPhone();
+  service.registerDevice("acct_1", spki, "Laptop");
+  expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
+  const taken = placeTaken(f);
+  const { p, refused } = await vouched(f, key => admit(key));
+  expect(refused).toBeUndefined();
+  await taken;
+  service.removeDevice("acct_1", spki);
+  expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
+  await confirm(p);
+  expect(await sessionError(p)).toBe("auth_failed");
+  expect(devices.hasKey(p.publicKey)).toBe(false);
+});
+
 test("a PC vouched for is let in once it confirms, with nothing to approve: a watch row nobody added, shown to nobody", async () => {
   const { f, admit } = await joinFixture(Date.now, true);
   const approvals = f.app.context.services.relay.approvals;
@@ -995,7 +1014,7 @@ test("PCs vouched for share the account joins' five a minute", async () => {
   const { f, admit } = await joinFixture(Date.now, true);
   for (let index = 0; index < 5; index++) expect(f.app.context.services.relay.approvals.takeAccountJoin()).toBe(true);
   const { p } = await vouched(f, key => admit(key));
-  expect(await sessionError(p)).toBe("auth_failed");
+  expect(await sessionError(p)).toBe("resource_exhausted");
 });
 
 async function memberSocket(f: Fixture, device: Awaited<ReturnType<typeof relayDevice>>) {

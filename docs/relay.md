@@ -378,7 +378,10 @@ asks nobody and shows no digits, so it gives a relay no tries: the PC takes one 
 device signed in to the account named in a fresh admission, from a peer that proves its own server
 key on this channel, at most one at a time, and lets it in only once the account still lists this PC.
 Once its proof holds it spends one of the five account joins a minute and takes one of the three places
-waiting approvals take, shown to nobody; one abandoned while it holds that place counts toward 20
+waiting approvals take, shown to nobody. If either limit is full, the PC returns `resource_exhausted`
+so the caller can retry after a pause. If eligibility changes during confirmation, the PC sends
+`auth_failed` with the detail `pc_join_ineligible`. The requesting PC can retry on the same listing
+when eligibility returns. A request abandoned while it holds that place counts toward 20
 failures of its own, while a refused request before its proof, or one whose listing the account
 refuses or cannot answer, gives the place back and counts nothing. The PC asking holds the
 other's key from the account's directory, checked against its id, so a relay cannot stand in for
@@ -929,8 +932,10 @@ it, and the identity reset is refused.
    Only a control-socket `4401` with `server key does not match server_id` or `invalid server key`
    stops the PC retrying, and its relay status shows that error. A refused data
    socket only ends that phone's connection: the status stays online and gives no reason (`packages/crypto/relay-server-proof.ts`,
-   [the relay's side](../apps/relay/README.md#what-it-answers)). The PC then sends a keepalive every 10 seconds
-   and counts the relay gone after 30 seconds without an answer. It reconnects after 1 second, then
+   [the relay's side](../apps/relay/README.md#what-it-answers)). The PC allows 15 seconds for the control
+   socket to open. It sends a keepalive every 10 seconds and counts the relay gone after 30 seconds
+   without an answer. Either timeout starts the retry timer immediately, even if the old socket is
+   still closing. The PC reconnects after 1 second, then
    1 second longer each time up to 30 seconds, each wait varied by up to 20%. A wall-clock vs
    monotonic-clock wake detector ([`packages/mux/relay-wake.ts`](../packages/mux/relay-wake.ts)) watches for OS
    sleep/wake jumps and drops half-open control/warm sockets to redial immediately without waiting
@@ -1324,7 +1329,7 @@ app whose `HELLO` offered `account-opens-all-1`: an older one hears `auth_failed
 | `auth_revoked` | the device was revoked |
 | `auth_changed` | the device's role changed while it was connected; its terminal sockets close with 1008 and the app reconnects by itself with the new role. Also when a link moved the device's row to another key (every session of the old key but the linking one ends), and when a revoke left the row in place. Renaming a device ends no session |
 | `flow_control_error` | data past a stream's window |
-| `resource_exhausted` | too many new streams or frames a second, or a queue over its limit |
+| `resource_exhausted` | too many new streams or frames a second, a queue over its limit, or a verified peer PC reaching the account join or approval limit |
 | `timeout` | admission or a keepalive took too long, or a comparison of digits was not finished in 90 seconds |
 | `internal_error` | something failed on the other side |
 | `held`, `catching_up` | the PC keeps this device waiting (older PCs); the app shows a neutral waiting line and retries |
@@ -1522,6 +1527,11 @@ Whenever `GET /api/relay` has an `error`, it also has an `error_code`, one of a 
 can put the reason in its own words (`error` stays English for logs) and know whether to wait or
 ask the user to act. The codes, each with what happened and whether the PC tries again by itself, are
 `RelayErrorCode` in [`packages/protocol/protocol.ts`](../packages/protocol/protocol.ts). It is null while nothing is wrong, and absent from a server older than this field.
+
+When **Add to this PC** fails after the pairing stream opens, the HTTP request can still show
+`200`. The last line of the stream carries the result. On failure, the PC serving the page logs
+`relay.account_pc.failed` with the error code and the request ID from `http-requests.jsonl`.
+The event omits the ticket, device names, keys and error text.
 
 ## Operations
 
