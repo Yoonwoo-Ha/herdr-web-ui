@@ -189,6 +189,25 @@ for (const enterSends of [false, true]) {
   });
 }
 
+// the agent's grey suggestion in the empty box: Tab takes it, and a bare → as in Claude Code's terminal; with text or a
+// modifier, → is the box's own caret key and the suggestion stays offered
+it.each([
+  ["Tab", "Tab", {}, "", true],
+  ["→", "ArrowRight", {}, "", true],
+  ["→ with text in the box", "ArrowRight", {}, "ru", false],
+  ["Shift+→", "ArrowRight", { shiftKey: true }, "", false],
+  ["Alt+→", "ArrowRight", { altKey: true }, "", false],
+  ["Ctrl+→", "ArrowRight", { ctrlKey: true }, "", false],
+  ["Cmd+→", "ArrowRight", { metaKey: true }, "", false],
+] as const)("%s and the suggestion", async (_name, key, keys, draft, takes) => {
+  const props: ComposerProps = { paneId: pane, agent: "claude", agentStatus: "idle", connected: true, autoFocus: false, suggestion: "run the tests", onSend: () => true, onAbort() {}, onUploadImage: async () => "" };
+  composerDrafts.set(draftKey, draft, "replace");
+  await page.render(<Composer {...props} />);
+  prevented = await keyDown(keys, key);
+  expect(composerDrafts.read(draftKey).text).toBe(takes ? "run the tests" : draft);
+  expect(prevented).toBe(takes);
+});
+
 it("keeps the draft and says why when a hold is refused", async () => {
   const calls: unknown[][] = [];
   const refusal = "Update this PC to hold messages. Your draft stayed here.";

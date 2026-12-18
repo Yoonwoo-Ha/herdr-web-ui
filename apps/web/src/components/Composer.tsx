@@ -844,7 +844,9 @@ export function Composer({
         onAbort();
         return;
       }
-      if (event.key === "Tab" && !event.shiftKey && offered !== null && textRef.current === "") {
+      // a bare → takes it too, as in Claude Code's terminal; with a modifier or text it stays the box's caret key
+      const bareRight = event.key === "ArrowRight" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
+      if ((bareRight || (event.key === "Tab" && !event.shiftKey)) && offered !== null && textRef.current === "") {
         event.preventDefault();
         acceptSuggestion();
         return;
