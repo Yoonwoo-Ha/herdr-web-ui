@@ -16,8 +16,14 @@ import { isAbsolute, join, posix } from "node:path";
 import { claudeResumeArgv } from "./claude/claude-argv.ts";
 import { claudeForegroundSession, isClaudeProcess } from "./claude/claude-sessions.ts";
 import { codexShownRollout, codexTranscriptPath, defaultCodexHome, rolloutThread } from "./codex/codex.ts";
+import { codexRolloutPath } from "./codex/codex-rollout-paths.ts";
+import { lastLine } from "./codex/codex-steering.ts";
+import { codexDisplayStatus, statusConfigured } from "./codex/codex-display-status.ts";
+import { codexColumns } from "./codex/codex-display-screen.ts";
+import { UUID } from "./codex/codex-transcript-parser.ts";
 import { paneRead } from "../herdr/client.ts";
 import { arg0LockedHome, runningStoreServers } from "./codex/codex-home.ts";
+import { codexProcessesOf } from "./codex/codex-processes.ts";
 import { codexLaunchOptions, isDefaultCodexHome, listedTeamHomes, teamAutoResumeRefusal } from "./codex/codex-launch-options.ts";
 import { codexResumeArgv } from "../approvals/codex-server-wire.ts";
 import { codexConversationMode } from "../herdr-core/codex-executable.ts";
@@ -103,30 +109,78 @@ export interface ConversationReaders {
 }
 
 async function localCodexThread(terminal: FrontedTerminal, home: string): Promise<string | null> {
-  const shown = await codexTranscriptPath(terminal.address, terminal.foreground.cwd, home).catch(() => null);
-  const told = shown === null ? null : rolloutThread(shown.path);
-  // the thread Codex itself shows in its status line (`thread-id`, where the user's config puts it there): after a
-  // /new or /resume it is the one shown, which the thread its command line resumed no longer is
-  const screen = await paneRead({ paneId: terminal.address, source: "visible", stripAnsi: true }).then((read) => read.text, () => null);
-  const footer = screen === null ? [] : screen.split("\n").filter((line) => line.trim() !== "").slice(-4)
-    .filter((line) => line.includes(" \u00b7 ")).flatMap((line) => line.match(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi) ?? []);
-  const own = [...new Set(footer.map((id) => id.toLowerCase()))].filter((id) => hasRollout(home, id));
-  if (own.length === 1) return own[0]!;
-  return own.length === 0 ? told : null;
+  const transcript = await codexTranscriptPath(terminal.address, terminal.foreground.cwd, home).catch(() => null);
+  const thread = transcript === null ? null : rolloutThread(transcript.path);
+  const told = thread === null ? null : { thread, proven: transcript!.how !== "inferred" };
+  // the thread Codex itself shows in its status line: after a /new or /resume it is the one shown, which the thread its
+  // command line resumed no longer is; the two naming different threads tell neither
+  const shown = await shownThread(terminal.address, home, terminal.foreground.argv.slice(1));
+  return agreedThread(told, shown.kind === "shown" ? shown : null);
 }
 
-/** whether `home`'s store holds a rollout of thread `id` */
-function hasRollout(home: string, id: string): boolean {
+/**
+ * local patch 26, 27: the thread the Codex in front of a pane names in its status line, read as Chat reads it
+ * (codexDisplayStatus: only the rows between its empty editor and its shortcuts, a wrapped id joined; a draft, an
+ * answer, a tool's output or a quote never counts) and only where the user put `thread-id` there (statusConfigured).
+ * "shown": one thread, `held` whether `home`'s store holds its rollout. "absent": the screen shows no id where a status
+ * line could (none configured, or nothing under an editor at all: an open queue covers it), `screen` as read.
+ * "unknown": something is there that cannot be told (a draft over it, two ids, a side thread, an id the user did not
+ * configure, an unread screen); never a reason to keep an earlier reading.
+ */
+export type ShownThread = { kind: "shown"; thread: string; held: boolean } | { kind: "absent"; screen: string } | { kind: "unknown" };
+
+export async function shownThread(paneId: string, home: string, args: readonly string[]): Promise<ShownThread> {
+  const screen = await paneRead({ paneId, source: "visible", stripAnsi: true }).then((read) => read.text, () => null);
+  if (screen === null) return { kind: "unknown" };
+  const status = codexDisplayStatus(screen, codexColumns(screen));
+  if (status === undefined) return { kind: "absent", screen };
+  if (status === null || status.focus !== "single" || !UUID.test(status.main) || !statusConfigured(home, args, status)) return { kind: "unknown" };
+  // Upstream accepts drafts and the shortcuts overlay for display. Neither chooses a queue or a resume target.
+  const rows = screen.trimEnd().split("\n");
+  const editor = rows[lastLine(rows, row => /^[›»]/.test(row))];
+  if (editor === undefined || !/^[›»] Ask Codex to do anything$/.test(editor.trimEnd()) || rows.at(-1)?.trim() === "? / esc close") return { kind: "unknown" };
+  return { kind: "shown", thread: status.main, held: threadRollout(home, status.main) !== null };
+}
+
+/**
+ * local patch 26, 27: the thread of a pane from Chat's reading (`told`; `proven` where the process holds that rollout
+ * or Codex itself named it, not where it was inferred) and its status line (`shown`). The status line telling nothing
+ * leaves Chat's; a thread it shows that the store does not hold is none. Where the two differ, a proven reading and the
+ * status line are both evidence, so neither; an inferred one gives way to what Codex itself shows (a /new, a /resume).
+ */
+export function agreedThread(told: { thread: string; proven: boolean } | null, shown: { thread: string; held: boolean } | null): string | null {
+  if (shown === null) return told?.thread ?? null;
+  if (!shown.held) return null;
+  return told === null || told.thread === shown.thread || !told.proven ? shown.thread : null;
+}
+
+/** local patch 26, 27: the one rollout of thread `id` in `home`'s store, as that store names it (codexRolloutPath); null for none or more */
+export function threadRollout(home: string, id: string): string | null {
+  const found: string[] = [];
   try {
-    for (const _path of new Bun.Glob(`**/rollout-*-${id}.jsonl`).scanSync({ cwd: join(home, "sessions"), onlyFiles: true, followSymlinks: true })) return true;
+    for (const path of new Bun.Glob(`**/rollout-*-${id}.jsonl`).scanSync({ cwd: join(home, "sessions"), onlyFiles: true, followSymlinks: true })) {
+      const canonical = codexRolloutPath(join(home, "sessions", path), home);
+      if (canonical !== null && !found.includes(canonical)) found.push(canonical);
+    }
   } catch {}
-  return false;
+  return found.length === 1 ? found[0]! : null;
 }
 
 /** local patch 26: the stores a local Codex may run with: the default one and each running app server's. */
 export async function codexHomeOf(pid: number): Promise<string | null> {
   const homes = new Set([defaultCodexHome(), ...listedTeamHomes(), ...((await runningStoreServers()) ?? []).flatMap((server) => server.home === null ? [] : [server.home])]);
   return arg0LockedHome(pid, [...homes]);
+}
+
+/**
+ * local patch 27: the local Codex in front of a pane, the first as paneCodexHomePlaced weighs it: its arguments and
+ * the CODEX_HOME the folder it locks there tells (codexHomeOf), where neither its environment nor a database lock tells
+ * it (a TUI with a home of its own that joined a daemon another TUI started, `codex --team`); null for none.
+ */
+export async function paneLocalCodex(paneId: string): Promise<{ pid: number; home: string | null; args: string[] } | null> {
+  const [first] = (await codexProcessesOf(paneId)).list;
+  if (first === undefined || codexConversationMode(first.argv) !== "local") return null;
+  return { pid: first.pid, home: await codexHomeOf(first.pid), args: (first.argv ?? []).slice(1) };
 }
 
 export const conversationReaders: ConversationReaders = {

@@ -40,7 +40,7 @@ import { omoPaneSocket } from "./omo-pane-socket.ts";
 import { chatSent, heldCandidates, noteCommandEvidence } from "./command-sends.ts";
 import { answersUnderWay, answerTurns, type Asking, askingAnswered, askingByPublicPrompt, askingEnded, askings, contentId, defaultOpenCodeState, formAnswered, noteAsking, openCodePaneOn, promptAskingId, queueFronts, trustsAnswered } from "./prompt-askings.ts";
 import { answerKeys, beforeKey, dshAsks, DshNotAsking, InvalidAnswer, KeyRefused, logAnswer, MoveLapsed, OmpCallChanged, ompCallStillOpen, PiNotInFront, piOwnsInput, RecordChanged, singleLineInlineEditor, untilAborted } from "./prompt-answer-keys.ts";
-import { answeringListeners, type AnswerWay, approvalDialog, claudeCardTarget, claudeStepStill, closeOpenQuestion, closeQueue, formMovedOn, heldOnly, heldRequestOf, openQueuedQuestion, promptChanged as refusal, queuedQuestionCurrent, type PromptRequestOptions, readFromRecord, readKnownPrompt, readPrompt, sameContent, SETTLE_MS, waitingKindOf, withPlanFile } from "./prompt-read.ts";
+import { answeringListeners, type AnswerWay, approvalDialog, claudeCardTarget, claudeStepStill, closeOpenQuestion, closeQueue, formMovedOn, heldOnly, heldRequestOf, openQueuedQuestion, promptChanged as refusal, releaseQueueOpening, queuedQuestionCurrent, type PromptRequestOptions, readFromRecord, readKnownPrompt, readPrompt, sameContent, SETTLE_MS, waitingKindOf, withPlanFile } from "./prompt-read.ts";
 
 export async function answerPrompt(request: Pick<Request, "signal">, body: PromptAnswer, options: PromptRequestOptions): Promise<Response> {
   /** the answer's own text reached a Codex queued question's field (or its write's reply was lost): a refusal from then
@@ -1052,6 +1052,8 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
         answersUnderWay.delete(body.pane_id);
         answerTurns.set(body.pane_id, (answerTurns.get(body.pane_id) ?? 0) + 1);
         if (queued && queueOpened && !answered) await closeOpenQuestion(body.pane_id, selected, queued, parsedByPublicPrompt.get(target)).catch(() => undefined);
+        // local patch 27: an answer not given ends its opening here; one given, once its queue closed again (below)
+        if (queued && !answered) releaseQueueOpening(body.pane_id, queued);
         if (committed) {
           if (waitedOn && delivered !== null) askingAnswered(body.pane_id, matchedEntry, parsedPrompt, contentId(target));
           else askingEnded(body.pane_id);
@@ -1072,8 +1074,10 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
       // the main prompt (where a message typed in the chat goes) has the input back
       if (parsedByPublicPrompt.get(target)?.responder === "codex-async-question") {
         queueFronts.delete(body.pane_id);
-        await closeQueue(body.pane_id, contentId(target)!, selected, queued);
+        try { await closeQueue(body.pane_id, contentId(target)!, selected, queued); }
+        finally { if (queued) releaseQueueOpening(body.pane_id, queued); }
       }
+      if (queued) releaseQueueOpening(body.pane_id, queued);
       const responder = parsedByPublicPrompt.get(target)?.responder;
       if (responder === "omo-question" || responder === "omo-review" || responder === "omo-typing" || responder === "omo-pending"
         || responder === "pi-ask-question" || responder === "pi-ask-submit"

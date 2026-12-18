@@ -8,7 +8,7 @@ import { OVIS_CODEX_SOURCE } from "../../../packages/protocol/live-session.ts";
 import { labelledAgent } from "../../../packages/protocol/supported-agents.ts";
 import { ompTranscriptPath, paneRunsOmo } from "./transcript-paths.ts";
 import { ConversationNotStarted } from "../agents/common/conversation-shared.ts";
-import { codexTranscriptPath, paneCodexHomePlaced } from "../agents/codex/codex.ts";
+import { codexTranscriptPath, paneCodexHomePlaced, rolloutThread } from "../agents/codex/codex.ts";
 import { type QueuedQuestion, unansweredCodexQuestions } from "../agents/codex/codex-questions.ts";
 import { HerdrError, paneRead, paneScrollInfo } from "../herdr/client.ts";
 import { ovisWriter, admitted, inputController, inputLedger } from "../terminal/input-ledger.ts";
@@ -45,6 +45,8 @@ import { SUGGESTION_READ_MS, claudeHeldIsGrey, claudeInputBoxContent, viewportSh
 import { OMO_FORM_RE, omoAskOf, omoAsksFor } from "../agents/omo/omo-questions.ts";
 import type { AnswerClock } from "./answer-time.ts";
 import { codexQueuedPrompt, queuedQuestionCount, queueSources } from "../agents/codex/codex-queue.ts";
+import { agreedThread, paneLocalCodex, shownThread, threadRollout } from "../agents/resume-report.ts";
+import { processStartIdentity } from "../platform/process-start.ts";
 import { rolloutHeader } from "../agents/codex/codex-rollout-paths.ts";
 import { agySelection } from "./agy-selection.ts";
 import { selectionCurrent } from "./selection-current.ts";
@@ -259,10 +261,68 @@ async function withOmpMarkdown(paneId: string, cwd: string, prompt: InteractiveP
   return { prompt: markdown ? ompMarkdownPrompt(bound, open) : bound, unverified: unverified ?? called.unverified, rebind };
 }
 
-async function queuePath(paneId: string, cwd: string, codexHome?: string): Promise<string | null> {
+/** local patch 27: the thread each pane's Codex process last showed in its status line (queuePath) */
+/**
+ * local patch 27: a queue Ovis opens itself (openQueuedQuestion) hides the status line its card was read by, until it
+ * closes again. Only for that card's own checks, only for OPENING_MS, only for the same Codex process (pid and start,
+ * both known) and home, and only while that open queue is what the screen shows, the thread the status line showed as
+ * Ovis opened it stands. It ends with the request (a failed or cancelled opening, an answer done) or once the status
+ * line shows again after its menu opened.
+ */
+type Opening = { card: ParsedPrompt; armed: number; opened: boolean; seen?: { owner: string; home: string; shown: { thread: string; held: boolean } } };
+const openings = new Map<string, Opening>();
+const OPENING_MS = 15_000;
+
+/** Told by openQueuedQuestion before its look and its key, for the card it opens; released by the request that opened it. */
+export function armQueueOpening(paneId: string, card: ParsedPrompt): { release(): void } {
+  const opening: Opening = { card, armed: Date.now(), opened: false };
+  remember(openings, paneId, opening);
+  return { release: () => { if (openings.get(paneId) === opening) openings.delete(paneId); } };
+}
+
+/** The opening of `card` in `paneId`, ended (the answer to it is done, or it failed): no check of any card uses it again. */
+export function releaseQueueOpening(paneId: string, card: ParsedPrompt): void {
+  if (openings.get(paneId)?.card === card) openings.delete(paneId);
+}
+function remember<V>(map: Map<string, V>, key: string, value: V): void {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > 64) map.delete(map.keys().next().value!);
+}
+
+async function queuePath(paneId: string, cwd: string, codexHome?: string, card?: ParsedPrompt): Promise<string | null> {
   const store = await paneCodexHomePlaced(paneId, codexHome);
-  if (!store.placed) return null;
-  return (await codexTranscriptPath(paneId, cwd, store.home, undefined, false, !codexHome))?.path ?? null;
+  // local patch 27: a Codex on a daemon another TUI started (codex --team) is often found by neither its environment,
+  // a database lock nor an open rollout: its home then from the folder it locks there, its thread from its status line
+  // where Chat's reading finds none (agreedThread); the two naming different threads, none
+  const front = await paneLocalCodex(paneId).catch(() => null);
+  const home = store.placed ? store.home : front?.home ?? null;
+  if (home === null) return null;
+  const transcript = await codexTranscriptPath(paneId, cwd, home, undefined, false, store.placed && !codexHome);
+  const started = front === null ? null : processStartIdentity(front.pid);
+  const owner = front === null || started === null ? null : `${front.pid}:${started}`;
+  const read = front === null ? null : await shownThread(paneId, home, front.args);
+  let shown: { thread: string; held: boolean } | null = read?.kind === "shown" ? read : null;
+  const opening = openings.get(paneId);
+  const mine = opening !== undefined && card !== undefined && opening.card === card && Date.now() - opening.armed < OPENING_MS;
+  if (read?.kind === "shown") {
+    // the status line back after the menu opened: the menu closed, and the opening with it
+    if (opening?.opened) openings.delete(paneId);
+    else if (mine && owner !== null) opening.seen = { owner, home, shown: read };
+  } else if (read?.kind === "absent" && mine && opening.seen && owner !== null && opening.seen.owner === owner && opening.seen.home === home
+    && parsePrompt("codex", read.screen)?.responder === "codex-async-question") {
+    opening.opened = true;
+    shown = opening.seen.shown;
+  } else if (opening !== undefined && read?.kind !== "absent") {
+    // a draft, two ids, a side thread or an unread screen ends what the opening saw: it is not looked at again
+    openings.delete(paneId);
+  }
+  if (read?.kind === "unknown" && transcript === null) return null;
+  if (shown === null) return transcript?.path ?? null;
+  const toldThread = transcript === null ? null : rolloutThread(transcript.path);
+  const thread = agreedThread(toldThread === null ? null : { thread: toldThread, proven: transcript!.how !== "inferred" }, shown);
+  if (thread === null) return null;
+  return toldThread === thread ? transcript!.path : threadRollout(home, thread);
 }
 
 type QueueTarget = "collapsed" | { menu: ParsedPrompt; cursor: number; draft?: string | undefined; answered?: boolean };
@@ -271,7 +331,7 @@ type QueueTarget = "collapsed" | { menu: ParsedPrompt; cursor: number; draft?: s
 export async function queuedQuestionCurrent(paneId: string, queued: ParsedPrompt, target: QueueTarget): Promise<boolean> {
   const source = queueSources.get(queued);
   if (!source) return false;
-  const rollout = () => queuePath(paneId, source.cwd, source.home);
+  const rollout = () => queuePath(paneId, source.cwd, source.home, queued);
   const matchesScreen = (screen: string): boolean => {
     if (target === "collapsed") return queuedQuestionCount(screen) === source.count;
     // with a draft in its field, the question is read with it, so rows of a draft of several lines (or a
@@ -784,10 +844,25 @@ export async function closeQueue(paneId: string, answered: string, current: () =
  * guess behind), and the queue is closed again.
  */
 export async function openQueuedQuestion(paneId: string, queued: ParsedPrompt, current: () => boolean, opens: (open: boolean) => void): Promise<InteractivePrompt | null> {
+  // local patch 27: the opening this request arms is its own; it fails, is cancelled or throws: released at once
+  let opening: { release(): void } | undefined;
+  try {
+    const opened = await openQueue(paneId, queued, current, opens, (armed) => { opening = armed; });
+    if (opened === null) opening?.release();
+    return opened;
+  } catch (error) {
+    opening?.release();
+    throw error;
+  }
+}
+
+async function openQueue(paneId: string, queued: ParsedPrompt, current: () => boolean, opens: (open: boolean) => void,
+  armed: (opening: { release(): void }) => void): Promise<InteractivePrompt | null> {
   // the look that lets the queue open, and what follows, under one admission at the pane's write gate
   return await admitted(paneId, ovisWriter("card"), async () => queuedQuestionCount(await liveScreen(paneId)) === 0 || !current() ? null : undefined, async () => {
   // told before the key goes: it may be pressed and its reply still be lost
   opens(true);
+  armed(armQueueOpening(paneId, queued));
   const collapsed = () => queuedQuestionCurrent(paneId, queued, "collapsed");
   await inputController.sendKeys(ovisWriter("card"), paneId, [KEY.openQueue], { guard: current, confirm: collapsed });
   let correction: ParsedPrompt | undefined;
