@@ -140,8 +140,8 @@ async function check(browser: Browser, origin: string, width: number, theme: "da
     assert.equal(remount.heightJump, 0, `${label}: the row keeps the height it came back with`);
     if (evidence !== null) await page.screenshot({ path: join(evidence, `chat-mermaid-remount-${theme}-${width}.png`) });
 
-    // Mermaid's own themes: the default one fills nodes #ECECFF, the dark one #1f2020
-    const fills = { dark: "#1f2020", light: "#ECECFF" };
+    // the app's palette (lib/mermaidTheme.ts): nodes are filled with Codex's --bg-elevated, #262626 dark and #f3f3f3 light
+    const fills = { dark: "fill:#262626", light: "fill:#f3f3f3" };
     const other = theme === "dark" ? "light" : "dark";
     const drawnIn = (fill: string) => page.waitForFunction(({ selector, fill, count }) => {
       const svgs = [...document.querySelectorAll(`${selector} .markdown-mermaid svg`)];

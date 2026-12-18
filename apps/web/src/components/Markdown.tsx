@@ -27,6 +27,8 @@ import { imageSlotStyle, standaloneImage } from "../lib/imageBox.ts";
 import { formatBytes } from "../lib/bridgeProgress.ts";
 import { MermaidLightbox } from "./MermaidLightbox.tsx";
 import { drawnMermaid } from "../lib/mermaidCache.ts";
+import { mermaidThemeVariables, narrowFlowchart, type MermaidThemeVariables } from "../lib/mermaidTheme.ts";
+import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { useDarkTheme, useThemeKey } from "../lib/documentTheme.ts";
 import { svgFigurePalette, svgFigureUrl } from "../lib/svgFigure.ts";
 import { copyText } from "../lib/clipboard.ts";
@@ -110,33 +112,52 @@ type MermaidRender = typeof import("../lib/mermaid.ts").renderMermaid;
 
 const loadMermaid: () => Promise<MermaidRender> = lazyChunk(() => import("../lib/mermaid.ts").then((module) => module.renderMermaid));
 
-function MermaidDiagram({ value }: { value: string }) {
-  const t = useT();
+/** A phone held upright, where a flowchart drawn across is drawn top-down (narrowFlowchart). */
+const NARROW_DIAGRAM = "(max-width: 600px)";
+
+/** The app's palette as Mermaid's theme (lib/mermaidTheme.ts), the same object until a value in it changes. */
+function useMermaidTheme(): { variables: MermaidThemeVariables; key: string } {
   const dark = useDarkTheme();
+  const themeKey = useThemeKey();
+  const next = useMemo(() => {
+    const style = getComputedStyle(document.documentElement);
+    const variables = mermaidThemeVariables((property) => style.getPropertyValue(property), dark);
+    return { variables, key: JSON.stringify(variables) };
+  }, [themeKey, dark]);
+  const stable = useRef(next);
+  if (stable.current.key !== next.key) stable.current = next;
+  return stable.current;
+}
+
+function MermaidDiagram({ value: written }: { value: string }) {
+  const t = useT();
+  const { variables, key: theme } = useMermaidTheme();
+  const narrow = useMediaQuery(NARROW_DIAGRAM);
+  const value = narrow ? narrowFlowchart(written) : written;
   // a diagram drawn before is drawn at once, so the chat list mounting it again keeps its height
-  const [shown, setShown] = useState<{ value: string; dark: boolean; svg: string | null; failed?: true }>(() => ({ value, dark, svg: drawnMermaid(value, dark) }));
+  const [shown, setShown] = useState<{ value: string; theme: string; svg: string | null; failed?: true }>(() => ({ value, theme, svg: drawnMermaid(value, theme) }));
   const [zoomed, setZoomed] = useState(false);
   useEffect(() => {
     // runs again when what is shown changes too: a render for another source that lands late is replaced
-    if (shown.value === value && shown.dark === dark && (shown.svg !== null || shown.failed)) return;
-    const drawn = drawnMermaid(value, dark);
+    if (shown.value === value && shown.theme === theme && (shown.svg !== null || shown.failed)) return;
+    const drawn = drawnMermaid(value, theme);
     if (drawn !== null) {
-      setShown({ value, dark, svg: drawn });
+      setShown({ value, theme, svg: drawn });
       return;
     }
     let live = true;
     const timer = window.setTimeout(() => {
-      loadMermaid().then((render) => render(value, dark)).then(
-        (markup) => { if (live) setShown({ value, dark, svg: markup }); },
-        () => { if (live) setShown({ value, dark, svg: null, failed: true }); },
+      loadMermaid().then((render) => render(value, variables, theme)).then(
+        (markup) => { if (live) setShown({ value, theme, svg: markup }); },
+        () => { if (live) setShown({ value, theme, svg: null, failed: true }); },
       );
     }, 300);
     return () => { live = false; window.clearTimeout(timer); };
-  }, [value, dark, shown]);
+  }, [value, theme, variables, shown]);
   const { svg } = shown;
   // a diagram shown as its code says whether a render is still to come or failed for this source
-  const failed = shown.failed === true && shown.value === value && shown.dark === dark;
-  if (svg === null) return <CodeBlock language="mermaid" value={value} state={failed ? "failed" : "loading"} />;
+  const failed = shown.failed === true && shown.value === value && shown.theme === theme;
+  if (svg === null) return <CodeBlock language="mermaid" value={written} state={failed ? "failed" : "loading"} />;
   return (
     <div className="markdown-mermaid-frame relative mb-[var(--space-3)]">
       <div className="markdown-mermaid flex justify-center overflow-clip cursor-zoom-in [&_svg]:max-w-full [&_svg]:max-h-[var(--chat-image-max-h,24rem)] [&_svg]:h-auto [&_img]:max-w-full [&_img]:max-h-[var(--chat-image-max-h,24rem)] [&_img]:h-auto" onClick={() => setZoomed(true)} dangerouslySetInnerHTML={{ __html: svg }} />

@@ -1,7 +1,7 @@
 import { SizedCache } from "./sizedCache.ts";
 
 /**
- * Diagrams Mermaid drew, by theme and source, so one the chat list mounts again (scrolled back to)
+ * Diagrams Mermaid drew, by theme (lib/mermaidTheme.ts, as one string) and source, so one the chat list mounts again (scrolled back to)
  * is drawn at once at its own height instead of as code for as long as a new render takes. Kept
  * apart from lib/mermaid.ts, which loads Mermaid itself. Capped by count and by size: the diagram
  * drawn or shown longest ago goes first.
@@ -12,7 +12,7 @@ type Drawn = { svg: string; ids: RegExp | null };
 const drawn = new SizedCache<Drawn>(MAX_BYTES, 64);
 let copies = 0;
 
-const keyOf = (source: string, dark: boolean): string => `${dark ? "dark" : "light"}\n${source}`;
+const keyOf = (source: string, theme: string): string => `${theme}\n${source}`;
 // UTF-16, as the page holds the strings
 const sizeOf = (key: string, svg: string): number => 2 * (key.length + svg.length);
 const TAGS = /<style[^>]*>[\s\S]*?<\/style>|<[^>]*>/g;
@@ -31,8 +31,8 @@ function idNames(svg: string): RegExp | null {
  * copy in a hidden pane earlier in the page would otherwise lend the shown one its hidden markers.
  * Only tags and styles are renamed, never the text of a label.
  */
-export function drawnMermaid(source: string, dark: boolean): string | null {
-  const entry = drawn.get(keyOf(source, dark));
+export function drawnMermaid(source: string, theme: string): string | null {
+  const entry = drawn.get(keyOf(source, theme));
   if (entry === undefined) return null;
   const { ids } = entry;
   if (ids === null) return entry.svg;
@@ -40,10 +40,10 @@ export function drawnMermaid(source: string, dark: boolean): string | null {
   return entry.svg.replace(TAGS, (markup) => markup.replace(ids, (_, before: string, id: string) => `${before}${id}-${copy}`));
 }
 
-export function keepMermaid(source: string, dark: boolean, svg: string): void {
+export function keepMermaid(source: string, theme: string, svg: string): void {
   // a Gantt chart draws today's line and fits the page's width as it is drawn: it is drawn anew each time
   if (/^\s*gantt\b/m.test(source)) return;
-  const key = keyOf(source, dark);
+  const key = keyOf(source, theme);
   const size = sizeOf(key, svg);
   if (size > MAX_BYTES) return;
   drawn.set(key, { svg, ids: idNames(svg) }, size);

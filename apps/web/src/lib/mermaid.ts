@@ -1,5 +1,6 @@
 import mermaid from "mermaid";
 import { keepMermaid } from "./mermaidCache.ts";
+import { MERMAID_THEME_CSS, type MermaidThemeVariables } from "./mermaidTheme.ts";
 
 /**
  * HTML a label may carry past Mermaid's own sanitizer is dropped before the label is laid out in the
@@ -9,16 +10,16 @@ import { keepMermaid } from "./mermaidCache.ts";
  */
 const LABEL_FORBID_TAGS = ["style", "form", "input", "button", "select", "option", "optgroup", "textarea", "label", "fieldset", "legend", "output", "datalist", "meter", "progress", "dialog", "img", "picture", "source", "track", "video", "audio", "object", "embed", "iframe", "frame", "frameset", "link", "meta", "base"];
 
-let theme: "dark" | "default" | null = null;
+let theme: string | null = null;
 let serial = 0;
 let initialized = 0;
 
-export async function renderMermaid(source: string, dark: boolean): Promise<string> {
-  const wanted = dark ? "dark" : "default";
-  if (theme !== wanted) {
+/** `themeKey` is `themeVariables` as one string (lib/mermaidTheme.ts): the drawing is kept under it. */
+export async function renderMermaid(source: string, themeVariables: MermaidThemeVariables, themeKey: string): Promise<string> {
+  if (theme !== themeKey) {
     // "strict" keeps Mermaid's own sanitizer on: no click handlers, no raw HTML in labels
-    mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: wanted, dompurifyConfig: { FORBID_TAGS: LABEL_FORBID_TAGS } });
-    theme = wanted;
+    mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "base", themeVariables, themeCSS: MERMAID_THEME_CSS, dompurifyConfig: { FORBID_TAGS: LABEL_FORBID_TAGS } });
+    theme = themeKey;
     initialized += 1;
   }
   const configured = initialized;
@@ -28,7 +29,7 @@ export async function renderMermaid(source: string, dark: boolean): Promise<stri
     // Mermaid caps the svg at its natural width inline; the stylesheet sizes it instead (inline and zoomed)
     const markup = svg.replace(/^(<svg[^>]*?)\sstyle="[^"]*"/, "$1");
     // Mermaid queues renders but takes a new theme at once: one that changed meanwhile may have drawn this
-    if (initialized === configured) keepMermaid(source, dark, markup);
+    if (initialized === configured) keepMermaid(source, themeKey, markup);
     return markup;
   } finally {
     // a failed render can leave its error graphic appended to <body>
