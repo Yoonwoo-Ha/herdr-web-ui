@@ -17,6 +17,7 @@ import { transcriptPage } from "./transcript-pages.ts";
 import { forgets, forgottenSince, rememberCodexPreviewTarget, rememberPaneRead } from "./transcript-state.ts";
 import { pageFile, readSettled, transcriptStream } from "./transcript-stream.ts";
 import { rolloutHeader } from "../agents/codex/codex-rollout-paths.ts";
+import { beginDisplayRead, keptDisplay, noteKeptRead, noteStatusShown, observeShown } from "./codex-display-bind.ts";
 
 export { loadedCodexView };
 
@@ -118,29 +119,62 @@ function displayGuard(paneId: string, terminalId: string, socket: string) {
   const live = () => hint !== null && capabilities().attach === runtime && herdrSocketPath() === socket && !forgottenSince(paneId, since)
     && observed() === hint && !servesCommands(paneId) && hcMachine() === null;
   const accepts = (pid: number) => !(hint?.threadId === null && hint.pid === pid && (processStartedAt(pid) ?? 0) < (hint.time + 1) * 1000);
-  return { live, accepts, hint: hint?.threadId ? hint : null };
+  return { live, accepts, observation: hint, hint: hint?.threadId ? hint : null };
 }
 
 /** Keep this fallback out of paneTranscript, which selects files for prompts and command outcomes. */
 export async function codexDisplayPage(pane: HerdrPane, page: ConversationPage, home: string | undefined, socket: string): Promise<RecognizedConversation | null> {
   const { pane_id: paneId, terminal_id: terminalId } = pane;
-  const { live, accepts, hint } = displayGuard(paneId, terminalId, socket);
+  const { live, accepts, hint, observation } = displayGuard(paneId, terminalId, socket);
   if (terminalId.includes("/") || !live()) return null;
   let first = true;
   let selected: { home: string; path: string } | undefined;
-  const answer = await checkedPage(paneId, page, live, async () => {
-    const current = first ? pane : (await sessionSnapshot()).panes.find(p => p.pane_id === paneId);
-    first = false;
-    if (!current || current.terminal_id !== terminalId || current.agent_session?.source === OVIS_CODEX_SOURCE || !live()) return null;
-    const match = await codexDisplayRollout(current, hint, home);
-    if (!match || !live() || !accepts(match.pid)) return null;
-    selected = match;
-    if (match.view) return { ...match, ...match.view, terminal: terminalId };
-    if (!match.side) return { ...match, terminal: terminalId, parent: null };
-    const side = await loadedCodexView(match.home, match.side);
-    if (!side?.parent || side.path !== match.path) return null;
-    return { ...match, ...side, terminal: terminalId };
-  });
+  // local patch 31: the pane's ended bindings as this read begins, and what its status line named (codex-display-bind.ts),
+  // recorded only once the whole page read stands
+  const reading = beginDisplayRead(paneId);
+  let keptThread: string | undefined;
+  let shown: { pane: HerdrPane; owner: { pid: number; birth: number; home: string }; path: string; view: LoadedView; screen: string | undefined;
+    seen: { thread: string; at: number } } | undefined;
+  let answer: Awaited<ReturnType<typeof checkedPage>>;
+  try {
+    answer = await checkedPage(paneId, page, live, async () => {
+      shown = undefined;
+      keptThread = undefined;
+      const current = first ? pane : (await sessionSnapshot()).panes.find(p => p.pane_id === paneId);
+      first = false;
+      if (!current || current.terminal_id !== terminalId || current.agent_session?.source === OVIS_CODEX_SOURCE || !live()) return null;
+      const match = await codexDisplayRollout(current, hint, home);
+      if (!live()) return null;
+      if (!match) {
+        // local patch 31: the status line names nothing now (a draft, a question, Codex at work): the conversation it named
+        // last, where all it was proven by still holds; display only
+        const kept = await keptDisplay(current, observation, home, reading.since);
+        if (!kept || !live() || !accepts(kept.pid)) return null;
+        selected = kept;
+        keptThread = kept.thread;
+        return { ...kept, terminal: terminalId, parent: null, statusKey: `kept:${kept.thread}:${kept.writer}:${kept.loadedAt}` };
+      }
+      selected = match;
+      if (!accepts(match.pid)) return null;
+      if (match.view) {
+        if (match.view.parent === null && match.view.statusKey?.startsWith("single:")) {
+          const seen = observeShown(paneId, match.path, match.editor);
+          if (seen) shown = { pane: current, owner: match, path: match.path, view: match.view, screen: match.editor, seen };
+        }
+        return { ...match, ...match.view, terminal: terminalId };
+      }
+      if (!match.side) return { ...match, terminal: terminalId, parent: null };
+      const side = await loadedCodexView(match.home, match.side);
+      if (!side?.parent || side.path !== match.path) return null;
+      return { ...match, ...side, terminal: terminalId };
+    });
+    // what this read rests on no longer stands (another thread seen since, a switch, an end): what it read is not shown,
+    // recorded, nor taken for the preview's target. A read of the status line holds to what it saw; any other, to the
+    // pane as it began
+    if (shown ? !reading.shownStill(shown.seen) : !reading.stands()) answer = null;
+    if (answer && shown && live() && await noteStatusShown(shown.pane, shown.owner, shown.path, shown.view, shown.screen, shown.seen, reading.since) === "stale") answer = null;
+    if (answer && keptThread !== undefined && live()) noteKeptRead(paneId, keptThread, reading.since);
+  } finally { reading.done(); }
   if (answer && selected) rememberCodexPreviewTarget(paneId, terminalId, socket, selected.home, selected.path, answer);
   return answer && { ...answer, screen: true, version: answerVersion(answer.version, "codex-screen") };
 }

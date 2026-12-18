@@ -12,6 +12,7 @@
  */
 import type { CodexHold } from "../../../packages/protocol/conversation.ts";
 import { codexColumns } from "../agents/codex/codex-display-screen.ts";
+import { codexStartScreenUnused, codexStartScreenUnusedBelowHeader } from "../agents/common/start-screen.ts";
 import { codexDisplayStatus } from "../agents/codex/codex-display-status.ts";
 import { codexProcessesOf } from "../agents/codex/codex-processes.ts";
 import { UUID } from "../agents/codex/codex-transcript-parser.ts";
@@ -43,7 +44,7 @@ const realDeps: HoldDeps = {
 };
 
 /** The thread the status line names: undefined where it names none, null where what it shows cannot be told. */
-function statusThread(screen: string): string | null | undefined {
+export function statusThread(screen: string): string | null | undefined {
   const status = codexDisplayStatus(screen, codexColumns(screen));
   if (status === undefined) return undefined;
   return status !== null && status.focus === "single" && UUID.test(status.main) ? status.main.toLowerCase() : null;
@@ -76,11 +77,53 @@ function statusItems(screen: string): string[][] {
  * both naming the same thread being one reading. Undefined where none reads so; null where two readings name two
  * threads (a draft's last row joined to the status line can read so), which no hold rests on.
  */
-function threadAt(screen: string, layout: { count: number; index: number }): string | null | undefined {
+export function threadAt(screen: string, layout: { count: number; index: number }): string | null | undefined {
   const ids = new Set(statusItems(screen).filter((items) => items.length === layout.count && UUID.test(items[layout.index] ?? ""))
     .map((items) => items[layout.index]!.toLowerCase()));
   if (ids.size === 0) return undefined;
   return ids.size === 1 ? [...ids][0]! : null;
+}
+
+/** Where `thread` stands among the status line's items on `screen` (statusItems), where one reading of one id shows it. */
+export type StatusLayout = { count: number; index: number };
+export function statusLayout(screen: string, thread: string): StatusLayout | null {
+  const items = statusItems(screen).filter((list) => list.filter((item) => UUID.test(item)).length === 1 && list.includes(thread));
+  return items.length === 1 ? { count: items[0]!.length, index: items[0]!.indexOf(thread) } : null;
+}
+
+/**
+ * Whether `screen` may still show the conversation of `thread` (its status line at `layout` when last seen) though the
+ * status line cannot be read now: no other thread in the status line, nor at its place under a draft, and a passing
+ * state (passingState). Null where it may not.
+ */
+export function screenKeeps(screen: string, thread: string | null, layout: StatusLayout | null): CodexHold["why"] | null {
+  const shown = statusThread(screen);
+  if (typeof shown === "string" && shown !== thread) return null;
+  // a draft hides the status line from codexDisplayStatus: read at the place the confirmed read saw the thread
+  const underDraft = layout === null ? undefined : threadAt(screen, layout);
+  if (underDraft === null || (underDraft !== undefined && underDraft !== thread)) return null;
+  const why = passingState(screen);
+  // Ordinary drafts go through upstream's status parser. Keep the fallback for the
+  // queue hint and for narrow grids where the confirmed status wraps across rows.
+  if (why === "draft" && !/\n  tab to queue message\s*$/.test(screen)) {
+    const wrapped = underDraft && !screen.includes(underDraft) && screen.trimEnd().split("\n").slice(-2).every(row => /^  \S/.test(row));
+    if (!wrapped) return null;
+  }
+  return why;
+}
+
+/**
+ * local patch 31: whether `screen` shows, for certain, that the pane moved off the conversation of `thread`: another
+ * thread in its status line, a slash command in its editor (/new, /resume, /fork…), or a new session's start screen.
+ * Anything else (a screen it cannot tell, a passing state) is no switch.
+ */
+export function switchedFrom(screen: string, thread: string): boolean {
+  const shown = statusThread(screen);
+  if (typeof shown === "string" && shown !== thread) return true;
+  if (codexStartScreenUnused(screen) || codexStartScreenUnusedBelowHeader(screen)) return true;
+  const rows = screen.trimEnd().split("\n").map((row) => row.trimEnd());
+  for (let at = rows.length - 1; at >= 0; at -= 1) if (/^[›»](?: |$)/.test(rows[at]!)) return /^[›»] \//.test(rows[at]!);
+  return false;
 }
 
 /** Why the screen differs from the rollout for now: a draft, an open question, Codex at work; null for none of those. */
@@ -121,8 +164,7 @@ export async function noteCodexConversation(paneId: string, history: string | un
     if (!latest()) return;
     const shown = screen === null ? undefined : statusThread(screen);
     thread = typeof shown === "string" ? shown : null;
-    const items = thread === null || screen === null ? [] : statusItems(screen).filter((list) => list.filter((item) => UUID.test(item)).length === 1 && list.includes(thread!));
-    layout = items.length === 1 ? { count: items[0]!.length, index: items[0]!.indexOf(thread!) } : null;
+    layout = thread === null || screen === null ? null : statusLayout(screen, thread);
   }
   confirmed.delete(paneId);
   confirmed.set(paneId, { history, process, thread, layout });
@@ -149,11 +191,6 @@ export async function codexHold(paneId: string, deps: HoldDeps = realDeps): Prom
   const screen = await deps.screen(paneId);
   if (!current()) return null;
   if (screen === null) return null;
-  const shown = statusThread(screen);
-  if (typeof shown === "string" && shown !== was.thread) return end();
-  // a draft hides the status line from codexDisplayStatus: read at the place the confirmed read saw the thread
-  const underDraft = was.layout === null ? undefined : threadAt(screen, was.layout);
-  if (underDraft === null || (underDraft !== undefined && underDraft !== was.thread)) return end();
-  const why = passingState(screen);
+  const why = screenKeeps(screen, was.thread, was.layout);
   return why === null ? end() : { history_id: was.history, why };
 }

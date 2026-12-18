@@ -21,7 +21,7 @@ import { record } from "./codex-transcript-parser.ts";
 import { tipStripped } from "./tip/codex-tip.ts";
 
 /** Windows tells a process's start through its own handle (process-start.ts answers null there). */
-const processStartIdentity = (pid: number) => process.platform === "win32" ? windowsProcessStarted(pid) ?? null : unixProcessStartIdentity(pid);
+export const processStartIdentity = (pid: number) => process.platform === "win32" ? windowsProcessStarted(pid) ?? null : unixProcessStartIdentity(pid);
 
 type CodexDisplayProcess = { home: string; birth: number; pid: number };
 type DisplayLaunch = { owner: CodexDisplayProcess; args: string[]; writers: SharedDisplayWriters | null };

@@ -47,6 +47,7 @@ import { servedConnection, servedStatus } from "../approvals/codex.ts";
 import type { ServedThreadSettings } from "../approvals/codex-status.ts";
 import { codexFreshSession, codexHistorySegments, defaultCodexHome, readRange, rolloutThread } from "../agents/codex/codex.ts";
 import { codexDisplayPage } from "./codex-history-view.ts";
+import { endDisplayBinding } from "./codex-display-bind.ts";
 import { finish } from "../agents/common/codex-images.ts";
 import { opencodeDatabasePath, opencodeFreshSession, opencodeReadKey, opencodeToolOutput } from "../agents/opencode/opencode.ts";
 import { DevinHistoryUnavailable } from "../agents/devin/devin.ts";
@@ -287,6 +288,8 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
       paneTranscript(paneId, codexHome, snapshot, devinDbPath, opencodeDb, hermesHome, grokHome, museData, known, page.history_id),
     );
     launchedAgents.forget(paneId);
+    // local patch 31: found by its own evidence: the display binding of its status line is no longer what it stands on
+    endDisplayBinding(paneId);
   } catch (error) {
     if (error instanceof ConversationNotStarted) { launchedAgents.forget(paneId); return await onNotStarted(error); }
     if (!(error instanceof ConversationUnavailable)) throw error;

@@ -18,6 +18,8 @@ import * as runtime from "../runtime/capabilities.ts";
 import { resumeReport } from "../agents/resume-report.ts";
 import { watchCodexResume } from "../agents/codex/codex-resume-hint.ts";
 import { paneProcessStore } from "../agents/codex/codex-home.ts";
+import { DISPLAY_BOUND_MS, displayGeneration, endDisplayBinding, noteStatusShown } from "./codex-display-bind.ts";
+import * as transcriptState from "./transcript-state.ts";
 import * as locks from "../agents/codex/codex-held-threads.ts";
 
 const main = "01a278c8-a4d8-7bb3-8f99-82628e04046f";
@@ -568,6 +570,495 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
       draft + warning.replace("f2 to view", "esc to cancel"),
       help.replace("esc close", "esc close or enter to confirm"),
     ]) expect(await display(), screen).toBeNull();
+  });
+
+  describe("the conversation the status line named, kept while it names nothing (local patch 31)", () => {
+    // the bindings live for the module: each test begins with pane t1 bound to nothing
+    afterEach(() => endDisplayBinding("t1"));
+    const other = "01a278c8-bbbb-7000-8000-000000000001";
+    const draftOver = (id: string, text = "hello there") => ["• A long answer.", "", `› ${text}`, "  gpt-5.4 default · " + id + " · Context 90% left", "  tab to queue message"].join("\n");
+    const question = ["• Queued follow-up inputs", "  Which run?", "  › 1. val first", "    2. train now", "    3. Other", "  enter submit   ^] skip   shift+→ main prompt"].join("\n");
+    const status = (id: string) => "gpt-5.4 default · " + id + " · Context 90% left";
+    async function bound() {
+      writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
+      const pane = (await herdr.sessionSnapshot()).panes[0]!;
+      const shown = { text: footer(status(main)) };
+      const read = spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: shown.text, truncated: false }) as never);
+      const display = () => codexDisplayPage(pane, {}, home, herdr.herdrSocketPath());
+      const first = await display();
+      expect(first?.history_id).toBeDefined();
+      return { pane, shown, read, display, id: first!.history_id };
+    }
+
+    it("reads it on under a draft and an open question, as upstream's read did not", async () => {
+      const { shown, read, display, id } = await bound();
+      try {
+        for (const screen of [draftOver(main), draftOver(main, "first\n  second"), question]) {
+          shown.text = screen;
+          expect((await display())?.history_id).toBe(id);
+        }
+      } finally { read.mockRestore(); }
+    });
+
+    it("ends at once for another thread under a draft, a slash command or a screen with no passing state, and never comes back from them", async () => {
+      for (const screen of [draftOver(other), draftOver(main, "/resume"), ["• Pick a session", "  › 1. One", "    2. Two"].join("\n")]) {
+        const { shown, read, display } = await bound();
+        try {
+          shown.text = screen;
+          expect(await display()).toBeNull();
+          shown.text = draftOver(main);
+          expect(await display()).toBeNull();
+        } finally { read.mockRestore(); }
+      }
+    });
+
+    it("ends once the status line named it longer ago than DISPLAY_BOUND_MS", async () => {
+      const { shown, read, display, id } = await bound();
+      const start = Date.now();
+      const clock = spyOn(Date, "now");
+      try {
+        shown.text = draftOver(main);
+        clock.mockReturnValue(start + DISPLAY_BOUND_MS - 1_000);
+        expect((await display())?.history_id).toBe(id);
+        clock.mockReturnValue(start + DISPLAY_BOUND_MS + 1_000);
+        expect(await display()).toBeNull();
+      } finally { clock.mockRestore(); read.mockRestore(); }
+    });
+
+    for (const [what, theirs] of [["shows it in its status line", footer(status(main))], ["cannot be read", null]] as const) it(`binds nothing where another Codex pane ${what}`, async () => {
+      {
+        const snap = spyOn(herdr, "sessionSnapshot");
+        const base = await herdr.sessionSnapshot();
+        snap.mockResolvedValue({ ...base, panes: [...base.panes, { ...base.panes[0]!, pane_id: "t9", terminal_id: "t9" }] });
+        writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
+        const pane = base.panes[0]!;
+        const shown = { text: footer(status(main)) };
+        const read = spyOn(herdr, "paneRead").mockImplementation(async (request) => {
+          if ((request as { paneId: string }).paneId === "t9") { if (theirs === null) throw new Error("unread"); return { text: theirs, truncated: false } as never; }
+          return { text: shown.text, truncated: false } as never;
+        });
+        const processes = spyOn(herdr, "paneProcessInfo").mockImplementation(async (paneId) =>
+          ({ foreground_processes: [{ pid: paneId === "t9" ? process.pid : child.pid, argv: ["codex", "--yolo"] }] }) as never);
+        try {
+          expect(await codexDisplayPage(pane, {}, home, herdr.herdrSocketPath())).not.toBeNull();
+          shown.text = draftOver(main);
+          expect(await codexDisplayPage(pane, {}, home, herdr.herdrSocketPath())).toBeNull();
+        } finally { read.mockRestore(); snap.mockRestore(); processes.mockRestore(); }
+      }
+    });
+
+
+    it("binds nothing where a pane herdr does not call codex runs a Codex that resumed the thread", async () => {
+      const snap = spyOn(herdr, "sessionSnapshot");
+      const base = await herdr.sessionSnapshot();
+      snap.mockResolvedValue({ ...base, panes: [...base.panes, { ...base.panes[0]!, pane_id: "t9", terminal_id: "t9", agent: null }] });
+      writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
+      const shown = { text: footer(status(main)) };
+      const read = spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: shown.text, truncated: false }) as never);
+      const processes = spyOn(herdr, "paneProcessInfo").mockImplementation(async (paneId) =>
+        ({ foreground_processes: [paneId === "t9" ? { pid: process.pid, argv: ["codex", "resume", main, "--yolo"] } : { pid: child.pid, argv: ["codex", "--yolo"] }] }) as never);
+      try {
+        expect(await codexDisplayPage(base.panes[0]!, {}, home, herdr.herdrSocketPath())).not.toBeNull();
+        shown.text = draftOver(main);
+        expect(await codexDisplayPage(base.panes[0]!, {}, home, herdr.herdrSocketPath())).toBeNull();
+      } finally { read.mockRestore(); snap.mockRestore(); processes.mockRestore(); }
+    });
+
+    it("lets no read begun before an end make the binding again", async () => {
+      const { pane, shown, read, display } = await bound();
+      try {
+        const before = displayGeneration("t1");
+        shown.text = draftOver(main, "/new");
+        expect(await display()).toBeNull();
+        const writer = (await locks.heldThreadIds(home, child.pid))!.get(main)!;
+        await noteStatusShown(pane, { pid: child.pid, birth: 0, home }, file(main), { writer: writer.pid, loadedAt: writer.loadedAt }, footer(status(main)), { thread: main, at: before });
+        shown.text = draftOver(main);
+        expect(await display()).toBeNull();
+      } finally { read.mockRestore(); }
+    });
+
+    it("lets no read begun before a second end bring the binding back, across ends and bindings again", async () => {
+      const { pane, shown, read, display, id } = await bound();
+      try {
+        shown.text = draftOver(main, "/new");
+        expect(await display()).toBeNull();
+        shown.text = footer(status(main));
+        expect((await display())?.history_id).toBe(id);
+        const before = displayGeneration("t1");
+        shown.text = draftOver(main, "/new");
+        expect(await display()).toBeNull();
+        expect(displayGeneration("t1")).toBeGreaterThan(before);
+        const writer = (await locks.heldThreadIds(home, child.pid))!.get(main)!;
+        await noteStatusShown(pane, { pid: child.pid, birth: processStart.processStartIdentity(child.pid)!, home }, file(main), { writer: writer.pid, loadedAt: writer.loadedAt }, footer(status(main)), { thread: main, at: before });
+        shown.text = draftOver(main);
+        expect(await display()).toBeNull();
+      } finally { read.mockRestore(); }
+    });
+
+    it("records nothing from a page read that did not stand: its status line seen, then a draft before it ended", async () => {
+      writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
+      const pane = (await herdr.sessionSnapshot()).panes[0]!;
+      const screens = [footer(status(main))];
+      const read = spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: screens.shift() ?? draftOver(main), truncated: false }) as never);
+      try {
+        expect(await codexDisplayPage(pane, {}, home, herdr.herdrSocketPath())).toBeNull();
+        expect(await codexDisplayPage(pane, {}, home, herdr.herdrSocketPath())).toBeNull();
+      } finally { read.mockRestore(); }
+    });
+
+    it("takes no file written over in place for an append: neither while a page is read nor between reads", async () => {
+      writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
+      const pane = (await herdr.sessionSnapshot()).panes[0]!;
+      const over = () => writeFileSync(file(main), lines(main, ["parent changed", "and more"]));
+      let reads = 0;
+      let change: () => void = () => undefined;
+      const shown = { text: footer(status(main)) };
+      const read = spyOn(herdr, "paneRead").mockImplementation(async () => { reads += 1; if (reads === 2) change(); return { text: shown.text, truncated: false } as never; });
+      const page = async (next: () => void) => { reads = 0; change = next; return codexDisplayPage(pane, {}, home, herdr.herdrSocketPath()); };
+      const inode = fs.statSync(file(main)).ino;
+      try {
+        expect(await page(over)).toBeNull();
+        expect(fs.statSync(file(main)).ino).toBe(inode);
+        writeFileSync(file(main), rootText());
+        expect(await page(() => undefined)).not.toBeNull();
+        writeFileSync(file(main), lines(main, ["parent changed", "and more", "and more again"]));
+        shown.text = draftOver(main);
+        expect(await page(() => undefined)).toBeNull();
+      } finally { read.mockRestore(); }
+    });
+
+    it("lets a read in flight make no first binding once the pane's conversation was found otherwise, and counts no end where there is nothing to end", async () => {
+      writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
+      const pane = (await herdr.sessionSnapshot()).panes[0]!;
+      const idle = displayGeneration("t1");
+      endDisplayBinding("t1");
+      expect(displayGeneration("t1")).toBe(idle);
+      let reads = 0;
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((open) => { release = open; });
+      let arrived: () => void = () => undefined;
+      const atGate = new Promise<void>((open) => { arrived = open; });
+      const shown = { text: footer(status(main)) };
+      const read = spyOn(herdr, "paneRead").mockImplementation(async () => {
+        reads += 1;
+        if (reads === 2) { arrived(); await gate; }
+        return { text: shown.text, truncated: false } as never;
+      });
+      try {
+        const inFlight = codexDisplayPage(pane, {}, home, herdr.herdrSocketPath());
+        await atGate;
+        endDisplayBinding("t1");
+        release();
+        expect(await inFlight).toBeNull();
+        shown.text = draftOver(main);
+        expect(await codexDisplayPage(pane, {}, home, herdr.herdrSocketPath())).toBeNull();
+      } finally { read.mockRestore(); }
+    });
+
+    for (const editor of ["/new", "/resume", "/fork"]) it(`lets a switch (${editor}) shown while a first binding is being made end it: that read shows nothing, records nothing, and a question later shows nothing`, async () => {
+      writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
+      const base = await herdr.sessionSnapshot();
+      const pane = base.panes[0]!;
+      const shown = { text: footer(status(main)) };
+      const read = spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: shown.text, truncated: false }) as never);
+      // the first read's second look takes the snapshot once; its look for another pane's claim, the second time, waits
+      let snapshots = 0;
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((open) => { release = open; });
+      let arrived: () => void = () => undefined;
+      const atClaim = new Promise<void>((open) => { arrived = open; });
+      const snap = spyOn(herdr, "sessionSnapshot").mockImplementation(async () => {
+        snapshots += 1;
+        if (snapshots === 2) { arrived(); await gate; }
+        return base;
+      });
+      const preview = spyOn(transcriptState, "rememberCodexPreviewTarget");
+      try {
+        const first = codexDisplayPage(pane, {}, home, herdr.herdrSocketPath());
+        await atClaim;
+        shown.text = draftOver(main, editor);
+        expect(await codexDisplayPage(pane, {}, home, herdr.herdrSocketPath())).toBeNull();
+        release();
+        expect(await first).toBeNull();
+        expect(preview).not.toHaveBeenCalled();
+        shown.text = question;
+        expect(await codexDisplayPage(pane, {}, home, herdr.herdrSocketPath())).toBeNull();
+      } finally { read.mockRestore(); snap.mockRestore(); preview.mockRestore(); }
+    });
+
+    describe("reads of a first binding in flight, in their order (local patch 31)", () => {
+      const second = "01a278c8-cccc-7000-8000-000000000002";
+      /** a second conversation the same Codex holds, and the pane's reads gated where a read looks for another pane's claim */
+      async function twoThreads({ claimedBy }: { claimedBy?: string } = {}) {
+        writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
+        writeFileSync(file(second), lines(second, ["second first"]));
+        db.query("INSERT INTO threads VALUES (?, ?, 'vscode', 'user', NULL, 0)").run(second, file(second));
+        child.kill(); await child.exited;
+        const running = Bun.spawn(["python3", "-c", "import sys,fcntl\nlocks=[open(f,'a') for f in sys.argv[1:]]\nfor f in locks: fcntl.flock(f,fcntl.LOCK_EX)\nprint('ready',flush=True)\nsys.stdin.read()",
+          ...[main, side, second].map(id => join(home, "thread-writer-locks", id + ".lock"))], { env: { ...process.env, CODEX_HOME: home }, stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+        child = running;
+        expect((await running.stdout.getReader().read()).done).toBe(false);
+        const processes = spyOn(herdr, "paneProcessInfo").mockImplementation(async (paneId) =>
+          ({ foreground_processes: [{ pid: paneId === "t9" ? process.pid : running.pid, argv: ["codex", "--yolo"] }] }) as never);
+        const own = await herdr.sessionSnapshot();
+        // another Codex pane, whose status line names `claimedBy`
+        const base = claimedBy === undefined ? own : { ...own, panes: [...own.panes, { ...own.panes[0]!, pane_id: "t9", terminal_id: "t9" }] };
+        const pane = base.panes[0]!;
+        const shown = { text: footer(status(main)) };
+        const read = spyOn(herdr, "paneRead").mockImplementation(async (request) =>
+          ({ text: (request as { paneId: string }).paneId === "t9" ? footer(status(claimedBy ?? "")) : shown.text, truncated: false }) as never);
+        // the gated look: the n-th snapshot taken, which is a read's look for another pane's claim once its page stood
+        let snapshots = 0;
+        const gates = new Map<number, { open: () => void; arrived: Promise<void> }>();
+        const gate = (nth: number) => {
+          let open: () => void = () => undefined, reached: () => void = () => undefined;
+          const opened = new Promise<void>((resolve) => { open = resolve; });
+          const arrived = new Promise<void>((resolve) => { reached = resolve; });
+          gates.set(nth, { open, arrived });
+          return { open, arrived, opened, reached };
+        };
+        const waiting = new Map<number, { opened: Promise<void>; reached: () => void }>();
+        const snap = spyOn(herdr, "sessionSnapshot").mockImplementation(async () => {
+          snapshots += 1;
+          const wait = waiting.get(snapshots);
+          if (wait) { wait.reached(); await wait.opened; }
+          return base;
+        });
+        const hold = (nth: number) => { const g = gate(nth); waiting.set(nth, { opened: g.opened, reached: g.reached }); return g; };
+        const display = () => codexDisplayPage(pane, {}, home, herdr.herdrSocketPath());
+        const restore = () => { read.mockRestore(); snap.mockRestore(); processes.mockRestore(); };
+        return { shown, display, hold, restore, snapshots: () => snapshots };
+      }
+
+      it("A then B: B's read, made and recorded first, is not overwritten by A's read finishing after it", async () => {
+        const run = await twoThreads();
+        try {
+          const a = run.hold(2);
+          const first = run.display();
+          await a.arrived;
+          run.shown.text = footer(status(second));
+          const b = await run.display();
+          expect(b?.history_id).toBeDefined();
+          a.open();
+          expect(await first).toBeNull();
+          run.shown.text = question;
+          expect((await run.display())?.history_id).toBe(b!.history_id);
+        } finally { run.restore(); }
+      });
+
+      it("A then a draft over B: A's read is let go, and a question later shows nothing", async () => {
+        const run = await twoThreads();
+        try {
+          const a = run.hold(2);
+          const first = run.display();
+          await a.arrived;
+          run.shown.text = draftOver(second);
+          expect(await run.display()).toBeNull();
+          a.open();
+          expect(await first).toBeNull();
+          run.shown.text = question;
+          expect(await run.display()).toBeNull();
+        } finally { run.restore(); }
+      });
+
+      it("A, B, then A again: only the later read of A binds, not the first one finishing last", async () => {
+        const run = await twoThreads();
+        try {
+          const a = run.hold(2);
+          const first = run.display();
+          await a.arrived;
+          run.shown.text = footer(status(second));
+          expect(await run.display()).not.toBeNull();
+          run.shown.text = footer(status(main));
+          const again = await run.display();
+          expect(again?.history_id).toBeDefined();
+          a.open();
+          expect(await first).toBeNull();
+          run.shown.text = question;
+          expect((await run.display())?.history_id).toBe(again!.history_id);
+        } finally { run.restore(); }
+      });
+
+      describe("with A bound already", () => {
+        async function boundA(options: { claimedBy?: string } = {}) {
+          const run = await twoThreads(options);
+          const a = await run.display();
+          expect(a?.history_id).toBeDefined();
+          return { run, a: a! };
+        }
+
+        it("A to B: a question while B's read looks for a claim keeps neither A's ground nor A, and B stands once made", async () => {
+          const { run, a } = await boundA();
+          try {
+            run.shown.text = footer(status(second));
+            const gate = run.hold(run.snapshots() + 2);
+            const b = run.display();
+            await gate.arrived;
+            run.shown.text = question;
+            expect(await run.display()).toBeNull();
+            gate.open();
+            const shownB = await b;
+            expect(shownB?.history_id).toBeDefined();
+            expect(shownB!.history_id).not.toBe(a.history_id);
+            const last = await run.display();
+            expect(last?.history_id).toBe(shownB!.history_id);
+          } finally { run.restore(); }
+        });
+
+        it("A to B where another pane holds B: B is not bound, A is not shown again, the chat holds", async () => {
+          const { run } = await boundA({ claimedBy: second });
+          try {
+            run.shown.text = footer(status(second));
+            await run.display();
+            run.shown.text = question;
+            expect(await run.display()).toBeNull();
+          } finally { run.restore(); }
+        });
+
+        it("A, B, then A again while B's read looks: only the later A stands", async () => {
+          const { run, a } = await boundA();
+          try {
+            run.shown.text = footer(status(second));
+            const gate = run.hold(run.snapshots() + 2);
+            const b = run.display();
+            await gate.arrived;
+            run.shown.text = footer(status(main));
+            expect((await run.display())?.history_id).toBe(a.history_id);
+            gate.open();
+            expect(await b).toBeNull();
+            run.shown.text = question;
+            expect((await run.display())?.history_id).toBe(a.history_id);
+          } finally { run.restore(); }
+        });
+
+        for (const [what, screen, stands] of [
+          ["a draft over B", () => draftOver(second), "b"],
+          ["a draft over A again", () => draftOver(main), "none"],
+          ["Codex at work, its status line on B", () => ["• Working (12s • esc to interrupt)", "", footer(status(second))].join("\n"), "b"],
+        ] as const) it(`A to B with ${what} while B's read looks`, async () => {
+          const { run, a } = await boundA();
+          try {
+            run.shown.text = footer(status(second));
+            const gate = run.hold(run.snapshots() + 2);
+            const b = run.display();
+            await gate.arrived;
+            run.shown.text = screen();
+            const between = await run.display();
+            if (between !== null) expect(between.history_id).not.toBe(a.history_id);
+            gate.open();
+            const shownB = await b;
+            run.shown.text = question;
+            const last = await run.display();
+            if (stands === "b") { expect(shownB).not.toBeNull(); expect(last?.history_id).toBe(shownB!.history_id); }
+            else { expect(shownB).toBeNull(); expect(last).toBeNull(); }
+          } finally { run.restore(); }
+        });
+      });
+
+      it("two reads of the same thread at once both stand", async () => {
+        const run = await twoThreads();
+        try {
+          const a = run.hold(2);
+          const first = run.display();
+          await a.arrived;
+          const other = await run.display();
+          expect(other).not.toBeNull();
+          a.open();
+          expect((await first)?.history_id).toBe(other!.history_id);
+          run.shown.text = question;
+          expect((await run.display())?.history_id).toBe(other!.history_id);
+        } finally { run.restore(); }
+      });
+
+      it("A begun first, B begun after it: whichever finishes first, B is what stands", async () => {
+        const run = await twoThreads();
+        try {
+          const a = run.hold(2);
+          const first = run.display();
+          await a.arrived;
+          run.shown.text = footer(status(second));
+          const b = run.hold(4);
+          const later = run.display();
+          await b.arrived;
+          a.open();
+          expect(await first).toBeNull();
+          b.open();
+          const shownB = await later;
+          expect(shownB).not.toBeNull();
+          run.shown.text = question;
+          expect((await run.display())?.history_id).toBe(shownB!.history_id);
+        } finally { run.restore(); }
+      });
+    });
+
+    it("ends no first binding in the making on a screen that tells no switch", async () => {
+      writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
+      const base = await herdr.sessionSnapshot();
+      const pane = base.panes[0]!;
+      const shown = { text: footer(status(main)) };
+      let unread = false;
+      const read = spyOn(herdr, "paneRead").mockImplementation(async () => { if (unread) throw new Error("unread"); return { text: shown.text, truncated: false } as never; });
+      let snapshots = 0;
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((open) => { release = open; });
+      let arrived: () => void = () => undefined;
+      const atClaim = new Promise<void>((open) => { arrived = open; });
+      const snap = spyOn(herdr, "sessionSnapshot").mockImplementation(async () => {
+        snapshots += 1;
+        if (snapshots === 2) { arrived(); await gate; }
+        return base;
+      });
+      try {
+        const first = codexDisplayPage(pane, {}, home, herdr.herdrSocketPath());
+        await atClaim;
+        shown.text = draftOver(main);
+        expect(await codexDisplayPage(pane, {}, home, herdr.herdrSocketPath())).toBeNull();
+        unread = true;
+        expect(await codexDisplayPage(pane, {}, home, herdr.herdrSocketPath())).toBeNull();
+        unread = false;
+        release();
+        expect(await first).not.toBeNull();
+        expect((await codexDisplayPage(pane, {}, home, herdr.herdrSocketPath()))?.history_id).toBeDefined();
+      } finally { read.mockRestore(); snap.mockRestore(); }
+    });
+
+    it("holds the binding to the rollout as last read through it: a file cut back to its size when bound is told", async () => {
+      const { shown, read, display, id } = await bound();
+      const boundSize = fs.statSync(file(main)).size;
+      try {
+        shown.text = draftOver(main);
+        fs.appendFileSync(file(main), JSON.stringify({ type: "event_msg", payload: { type: "agent_message", message: "more" } }) + "\n");
+        expect((await display())?.history_id).toBe(id);
+        fs.truncateSync(file(main), boundSize);
+        expect(await display()).toBeNull();
+      } finally { read.mockRestore(); }
+    });
+
+    it("keeps nothing where no thread-id is configured, as before", async () => {
+      const pane = (await herdr.sessionSnapshot()).panes[0]!;
+      const shown = { text: footer(status(main)) };
+      const read = spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: shown.text, truncated: false }) as never);
+      try {
+        expect(await codexDisplayPage(pane, {}, home, herdr.herdrSocketPath())).toBeNull();
+        shown.text = draftOver(main);
+        expect(await codexDisplayPage(pane, {}, home, herdr.herdrSocketPath())).toBeNull();
+      } finally { read.mockRestore(); }
+    });
+
+    it("reads a page on as Codex appends to its rollout, and not across a replaced or cut file", async () => {
+      writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
+      const pane = (await herdr.sessionSnapshot()).panes[0]!;
+      let reads = 0;
+      let change: () => void = () => undefined;
+      // the second look of one page read is the one after the rollout was read: the change lands between them
+      const read = spyOn(herdr, "paneRead").mockImplementation(async () => { reads += 1; if (reads === 2) change(); return { text: footer(status(main)), truncated: false } as never; });
+      const page = async (next: () => void) => { reads = 0; change = next; return codexDisplayPage(pane, {}, home, herdr.herdrSocketPath()); };
+      try {
+        expect(await page(() => fs.appendFileSync(file(main), JSON.stringify({ type: "event_msg", payload: { type: "agent_message", message: "more" } }) + "\n"))).not.toBeNull();
+        expect(await page(() => { const text = fs.readFileSync(file(main), "utf8"); fs.rmSync(file(main)); writeFileSync(file(main), text + "\n"); })).toBeNull();
+        expect(await page(() => fs.truncateSync(file(main), 40))).toBeNull();
+      } finally { read.mockRestore(); }
+    });
   });
 
   it("reads a wrapped Codex status ID when the first lines of the answer have scrolled away", async () => {
