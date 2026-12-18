@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { act, createElement, useCallback, useRef, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MACHINE_ACTIONS_QUERY, type Machine, type MachineEvent, type PendingKey } from "../../../../packages/protocol/machines.ts";
@@ -7,6 +7,7 @@ import { memberRow, pairingPc, phone } from "../../../host/account/pairing.test-
 import { bounded } from "../../../host/relay/test-helpers.ts";
 import { PendingKeys } from "../components/PendingKeys.tsx";
 import { declinePendingKey } from "./api.ts";
+import { browserPanels } from "./browserPanels.ts";
 import { observePaneSessions, paneSessionEvents } from "./liveSessions.ts";
 import type { MachineEventSocket } from "./machineEventStream.ts";
 import type { MachineSessionRegistry } from "./machineSession.ts";
@@ -615,6 +616,17 @@ describe("roster and health polling beside the event stream", () => {
     expect(said).toBe("reconnecting");
     await stream("opened");
     expect(said).toBe("connected");
+  });
+
+  it("has every paired PC's own browser panels read again when the stream opens anew: a change told while it was down is not lost", async () => {
+    const told = spyOn(browserPanels, "changedOnPcs");
+    try {
+      await healthyStream();
+      const before = told.mock.calls.length;
+      await stream("lost");
+      await stream("opened");
+      expect(told.mock.calls.length).toBe(before + 1);
+    } finally { told.mockRestore(); }
   });
 
   it("says nothing of a stream the PC turns away while its roster reads work in its place", async () => {

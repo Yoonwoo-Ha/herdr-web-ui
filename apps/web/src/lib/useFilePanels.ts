@@ -13,7 +13,7 @@ import { useFileViewer } from "./useFileViewer.ts";
 import { useRepoDiffViewer } from "./useRepoDiffViewer.ts";
 import { useWebPanel } from "./useWebPanel.ts";
 import { browserPanels } from "./browserPanels.ts";
-import { pageAddress, pcPageOf, wantsPanel, webPage as pageFor } from "./webPanel.ts";
+import { keptPage, pageAddress, pcPageOf, wantsPanel, webPage as pageFor } from "./webPanel.ts";
 import type { Settings } from "./settings-model.ts";
 
 export interface FilePanelsParams {
@@ -146,7 +146,7 @@ export function useFilePanels({ settings, filePanelAvailable, selectedPaneId, se
     if (!filePanelAvailable || findPane === undefined) return false;
     const owner = panel.owners.find((held) => held.tab_id === tabId);
     const pane = owner === undefined ? undefined : findPane(panel.machine_id, owner.pane_id);
-    const url = placedAddress(pageFor(panel.url, panel.machine_id, window.location, true));
+    const url = placedAddress(keptPage(panel.url, panel.machine_id, window.location));
     if (pane === undefined || pane.tab_id !== tabId || url === null) return false;
     const doc: PanelDocument = { kind: "web", url, panelId: panel.id };
     const stands = docPanels.of(panel.machine_id, pane)?.tabs.some((tab) => sameDocument(tab.doc, doc)) === true;

@@ -6,6 +6,7 @@ import { createPanesRequests } from "./host-panes.ts";
 import { createFilesRequests } from "./host-files.ts";
 import { createWorkspacesRequests } from "./host-workspaces.ts";
 import { browserRequests } from "./browser-requests.ts";
+import { machinePath } from "../protocol/machines.ts";
 
 export type { OvisTransport } from "./transport.ts";
 export { ApiError, routeMissing, createHostHttp, type HostHttpOptions } from "./host-http.ts";
@@ -29,5 +30,7 @@ export function createHostClient(options: HostHttpOptions) {
     files: createFilesRequests(http),
     workspaces: createWorkspacesRequests(http),
     browser: browserRequests(http.getJson),
+    /** the browser panels a paired PC's own Ovis keeps (relay, address), asked through this server in that PC's own words */
+    pcBrowser: (machineId: string) => browserRequests(http.getJson, machinePath(machineId, "browser-panels")),
   };
 }

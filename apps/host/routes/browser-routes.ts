@@ -11,8 +11,10 @@ import {
   ACT_SEGMENT, CONTROL_SEGMENT, HAND_BACK_SEGMENT, INPUT_SEGMENT, KEY_HEADER, agentAction, personInput,
   type ActionResult, type BrowserControl, type ControlStarted, type ControlState,
 } from "../../../packages/protocol/browser-control.ts";
+import { fromSdkCaller } from "../../../packages/protocol/delegation.ts";
 import { LOCAL_MACHINE } from "../../../packages/protocol/machines.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
+import { deviceAuthorizationValue } from "../services/access/auth.ts";
 import { isJsonObject, jsonResponse, setRequestRoute } from "../platform/http.ts";
 import { ActionFailed, type BrowserControls } from "../services/browser/browser-control.ts";
 import { BrowserPanelRefused, type BrowserPanels } from "../services/browser/browser-panels.ts";
@@ -25,6 +27,21 @@ const fail = (code: string, message: string, status: number): Response => jsonRe
 const OPEN_FIELDS = new Set(["machine_id", "pane_id", "url", "profile", "placement"]);
 
 /**
+ * Whether a request may be the person's side of a control (input, hand-back), never one that carries the agent's key:
+ * an Ovis window's (its page's Origin, which admission checked), one through the relay, or one a paired device signs
+ * with its own credential and names no SDK caller, as another Ovis that added this PC by its address passes on its
+ * window's input (apps/host/services/machines/pc-browser-panels.ts). A program that forges one is not told apart.
+ * `device: false`: the Ovis that passes the input on asks the window or the relay of its own callers, never a device
+ * credential alone.
+ */
+export function personCaller({ request, ctx, pairedDevice }: Pick<RouteRequest, "request" | "ctx" | "pairedDevice">, { device = true } = {}): boolean {
+  const { headers } = request;
+  if (headers.has(KEY_HEADER)) return false;
+  if (ctx.peer.kind === "relay" || headers.has("origin")) return true;
+  return device && pairedDevice !== null && deviceAuthorizationValue(request) !== undefined && !fromSdkCaller(headers);
+}
+
+/**
  * `<id>/control[/act|/input|/hand-back]`: an agent's control of the panel's page. Starting and acting need no one's
  * approval: the agent names its pane on this PC, and each action carries the key the start returned.
  */
@@ -35,11 +52,7 @@ async function control(route: RouteRequest, controls: BrowserControls, id: strin
   const relay = ctx.peer.kind === "relay";
   // the agent's side: agents run on this PC, so only a caller here (B1's test for a page of this PC's loopback)
   const agentHere = (): void => { if (!loopback || forwarded || relay) throw new BrowserPanelRefused("browser_control_elsewhere"); };
-  // the person's side: an Ovis window (its page's Origin, which admission checked) or the relay, never the agent's key
-  const person = (): void => {
-    const agentLike = request.headers.has(KEY_HEADER) || (!relay && !request.headers.has("origin"));
-    if (agentLike) throw new BrowserPanelRefused("browser_control_person_only");
-  };
+  const person = (): void => { if (!personCaller(route)) throw new BrowserPanelRefused("browser_control_person_only"); };
   const body = async (): Promise<Record<string, unknown> | null> => {
     const value: unknown = await request.json().catch(() => null);
     return isJsonObject(value) ? value : null;

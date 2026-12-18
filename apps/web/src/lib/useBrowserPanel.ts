@@ -25,11 +25,16 @@
  * places the ones a tab holds that this browser's layout does not show yet, takes out of the layout what the server
  * keeps no longer, tells the server what the layout let go of, and takes a page another window closed for closed,
  * whichever of the two the server hears of first.
+ *
+ * A paired PC's own Ovis keeps the panels its agents open there (lib/browserPanels.ts). The window's own panel reads
+ * each such PC's list when it connects and places its panels beside their panes as it places the server's; it never
+ * shows one in its own place. Such a page is framed by no window: the agent's browser on that PC draws it while an
+ * agent drives it (`keeper`, components/BrowserPanelSlot.tsx), and closing it lets go of it on that PC.
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { isLoopbackHost, type BrowserPanel } from "../../../../packages/protocol/browser-panel.ts";
-import { LOCAL_MACHINE, type Machine } from "../../../../packages/protocol/machines.ts";
+import { LOCAL_MACHINE, pairedPc, type Machine } from "../../../../packages/protocol/machines.ts";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { browserPanels, panelFailure, type BrowserPanelStore, type PanelFailure, type ShownPanel } from "./browserPanels.ts";
 import { docPanels, type DocPanels } from "./docPanels.ts";
@@ -46,7 +51,8 @@ export interface BrowserPanelOptions {
   watching: boolean;
   /** the connection to the server is up: its panels are read again each time it comes back */
   live: boolean;
-  machines: readonly Pick<Machine, "id" | "state" | "snapshot">[];
+  /** `kind`: a paired PC's own Ovis keeps its panels (lib/browserPanels.ts); a row without one is not such a PC */
+  machines: readonly (Pick<Machine, "id" | "state" | "snapshot"> & Partial<Pick<Machine, "kind">>)[];
   /** the selected pane and its PC: the tab in front */
   machineId: string;
   pane: Pick<HerdrPane, "pane_id" | "tab_id"> | null;
@@ -79,6 +85,13 @@ export interface BrowserPanelState {
    * server is asked. Null for a page of this PC, which is framed as it stands.
    */
   remote: { frame: string | null; failure: PanelFailure | null } | null;
+  /**
+   * The paired PC whose own Ovis keeps the panel (lib/browserPanels.ts): its control is asked of that PC, and no window
+   * frames its page, a localhost page of that PC included (`remote` is null). Null for a panel the server keeps.
+   */
+  keeper: string | null;
+  /** that PC is connected now: its control is read only then (components/BrowserPanelSlot.tsx) */
+  keeperLive: boolean;
   /** Asks the server again where the page is framed: after a refusal another try can end, and with every reload. */
   reload: () => void;
 }
@@ -118,12 +131,37 @@ export function useBrowserPanel({ page, hidden, drawn, docked, watching, live, m
   const heldPanel = held?.panelId ?? null;
   // opened in this window, and not yet heard to be kept: only such a placed page is asked of the server
   const asked = placed && address !== null && frontPane !== null && layout.asked(servedBy, frontPane, address);
+  // the paired PCs, whose own Ovis keeps their panels, as the roster names them, and those connected now: each one's
+  // list is read when it connects, as the server's is on every connect of this window
+  const pairedIds = machines.flatMap(({ id, kind }) => kind !== undefined && pairedPc({ kind }) ? [id] : []).sort();
+  const paired = pairedIds.join("\n");
+  const pairedLive = machines.filter((machine) => pairedIds.includes(machine.id) && machine.state === "connected").map((machine) => machine.id).sort().join("\n");
+  const listed = machines.map((machine) => machine.id).sort().join("\n");
+  // the PCs any roster named since this window started: one named no more was removed, one never named may be still unread
+  const seen = useRef(new Set<string>());
+  for (const machine of machines) seen.current.add(machine.id);
+  // a placed page the layout knows as a panel of a paired PC is that PC's own Ovis's, which the server neither keeps nor
+  // frames, whatever this window asked for meanwhile (that PC's link opened again in its pane). A page no panel is
+  // known of is the server's to answer, as before. A page of a PC no roster named yet waits for it (`known`)
+  const keeper = placed && pc !== null && panelId !== undefined && (pairedIds.includes(servedBy) || panels.keptByPc(servedBy)) ? servedBy : null;
+  const known = servedBy === LOCAL_MACHINE || machines.some((machine) => machine.id === servedBy);
+  useEffect(() => {
+    if (!placed) panels.trackPcs(paired === "" ? [] : paired.split("\n"), listed === "" ? [] : listed.split("\n"));
+  }, [panels, paired, listed, placed]);
+  // that PC's panel is had already: the link opened again asks nothing of the server, and the layout knows the page as that panel
+  useEffect(() => {
+    if (keeper !== null && asked && frontPane !== null && frontTab !== null && address !== null && panelId !== undefined) layout.kept(keeper, frontPane, frontTab, address, panelId);
+  }, [layout, keeper, asked, frontPane, frontTab, address, panelId]);
 
   // read on every connect; a change on the server (an agent opened a page) is read again as the server tells it
   // (lib/useMachineRoster.ts)
   useEffect(() => {
     if (live && !watching && !placed) void panels.refresh();
   }, [panels, live, watching, placed]);
+  useEffect(() => {
+    if (!live || watching || placed || pairedLive === "") return;
+    for (const id of pairedLive.split("\n")) void panels.refreshPc(id);
+  }, [panels, live, watching, placed, pairedLive, paired]);
 
   // a page an edit made here took out of a pane's panel: that pane's tab lets go of the panel the server keeps it as,
   // unless the page still stands beside another pane of that tab, which holds it once for both. A page the server
@@ -131,7 +169,7 @@ export function useBrowserPanel({ page, hidden, drawn, docked, watching, live, m
   useEffect(() => {
     if (placed) return;
     return layout.onLeft((servedOn, from, doc) => {
-      if (doc.kind === "web" && doc.panelId !== undefined && !layout.holds(servedOn, from.tab_id, doc)) panels.letGo(doc.panelId, from.tab_id);
+      if (doc.kind === "web" && doc.panelId !== undefined && !layout.holds(servedOn, from.tab_id, doc)) panels.letGo(doc.panelId, from.tab_id, servedOn);
     });
   }, [panels, layout, placed]);
 
@@ -140,31 +178,36 @@ export function useBrowserPanel({ page, hidden, drawn, docked, watching, live, m
   useEffect(() => {
     if (placed) return;
     return layout.onOutside((left) => {
-      let closed = false;
-      for (const { tabId, doc } of left) {
+      // the lists to read again: the server's (undefined), or a paired PC's own, by the PC whose page it was
+      const closed = new Set<string | undefined>();
+      for (const { machineId: servedOn, tabId, doc } of left) {
         if (doc.kind !== "web" || doc.panelId === undefined) continue;
-        panels.endedElsewhere(doc.panelId, tabId);
-        closed = true;
+        panels.endedElsewhere(doc.panelId, tabId, servedOn);
+        closed.add(panels.keptByPc(servedOn) ? servedOn : undefined);
       }
-      if (closed && live && !watching) void panels.readAgain();
+      if (live && !watching) for (const keeper of closed) void panels.readAgain(keeper);
     });
   }, [panels, layout, placed, watching, live]);
 
   // a panel whose tab a roster no longer shows is gone on the server too (it goes with its tab): its list is read
-  // again, once for each such set of tabs
+  // again, once for each such set of tabs; a paired PC's panel, that PC's own list
   const gone = useRef("");
   useEffect(() => {
     if (watching || placed) return;
-    const missing = panels.list().flatMap((panel) => {
+    const stale = new Set<string | undefined>();
+    const missing = panels.all().flatMap((panel) => {
       const roster = machines.find((machine) => machine.id === panel.machine_id);
-      if (roster === undefined) return [`${panel.id}:`];
+      const keeper = panels.keptByPc(panel.machine_id) ? panel.machine_id : undefined;
+      if (roster === undefined) { stale.add(keeper); return [`${panel.machine_id}/${panel.id}:`]; }
       const panes = roster.state === "connected" ? roster.snapshot?.panes : undefined;
       if (panes === undefined) return [];
-      return panel.owners.filter((owner) => !panes.some((candidate) => candidate.tab_id === owner.tab_id)).map((owner) => `${panel.id}:${owner.tab_id}`);
+      const left = panel.owners.filter((owner) => !panes.some((candidate) => candidate.tab_id === owner.tab_id)).map((owner) => `${panel.machine_id}/${panel.id}:${owner.tab_id}`);
+      if (left.length > 0) stale.add(keeper);
+      return left;
     }).join(" ");
     if (missing === gone.current) return;
     gone.current = missing;
-    if (missing !== "") void panels.refresh();
+    for (const keeper of stale) void (keeper === undefined ? panels.refresh() : panels.refreshPc(keeper));
   }, [panels, machines, version, watching, placed]);
 
   // A page the layout knows as a panel the server keeps no longer leaves the layout: its tab let go of it on another
@@ -172,27 +215,35 @@ export function useBrowserPanel({ page, hidden, drawn, docked, watching, live, m
   // this window's list does, where another window of this browser had it kept a moment ago. A page still asked for is
   // the server's to answer, and one no panel is known of is this browser's own: both stay. A pane that changed tabs
   // took its page along, whichever of the two this window hears of first: the panel is still held for that pane
+  // The list that says so is the one that keeps the page's panel: the server's, or a paired PC's own, each once read
   const doubted = useRef<ReadonlyMap<string, number>>(new Map());
   useEffect(() => {
-    if (placed || watching || !live || panels.offered() !== true) return;
-    const read = panels.reads();
+    if (placed || watching || !live) return;
     const missing = new Map<string, number>();
-    let ask = false;
+    // the lists to read again: the server's (undefined), or a paired PC's own
+    const ask = new Set<string | undefined>();
     for (const stands of layout.pages()) {
       const { panelId } = stands.doc;
       if (panelId === undefined || stands.asked) continue;
-      if (panels.list().some((panel) => panel.id === panelId && panel.owners.some((owner) => owner.tab_id === stands.tabId || owner.pane_id === stands.paneId))) continue;
-      const key = `${stands.id}\n${panelId}`;
+      const keeper = panels.keptByPc(stands.machineId) ? stands.machineId : undefined;
+      const key = `${stands.machineId}\n${stands.id}\n${panelId}`;
       const since = doubted.current.get(key);
+      // a list not read yet says nothing, nor one of a PC no roster named yet, which may be one that keeps its own: what
+      // was found missing before waits for it. A PC a roster named and names no more was removed: the server's list,
+      // which keeps nothing of it, says its pages are gone
+      const unknown = stands.machineId !== LOCAL_MACHINE && !seen.current.has(stands.machineId);
+      if (unknown || panels.offered(keeper) !== true) { if (since !== undefined) missing.set(key, since); continue; }
+      const read = panels.reads(keeper);
+      if (panels.list(keeper).some((panel) => panel.id === panelId && panel.owners.some((owner) => owner.tab_id === stands.tabId || owner.pane_id === stands.paneId))) continue;
       if (since !== undefined && read > since) { layout.dropped(stands.machineId, stands.paneId, stands.id); continue; }
       missing.set(key, since ?? read);
       if (since !== undefined) continue;
       // the layout shows again what another window had closed: that close is past, and the list is taken as it is answered
-      if (stands.tabId !== null) panels.reopened(panelId, stands.tabId);
-      ask = true;
+      if (stands.tabId !== null) panels.reopened(panelId, stands.tabId, keeper);
+      ask.add(keeper);
     }
     doubted.current = missing;
-    if (ask) void panels.readAgain();
+    for (const keeper of ask) void panels.readAgain(keeper);
   }, [panels, layout, machines, frontTab, version, watching, live, placed]);
 
   useEffect(() => {
@@ -220,9 +271,10 @@ export function useBrowserPanel({ page, hidden, drawn, docked, watching, live, m
     }
     // Each page the tab in front holds stands in its pane's own panel where the layout places pages, whatever the
     // window's own place shows. One an agent placed beside a pane waits for that pane, which this window's roster may
-    // show only after the list, rather than taking the window's place meanwhile
+    // show only after the list, rather than taking the window's place meanwhile. A paired PC's own panel stands only
+    // beside a pane: the window's own place shows pages the server keeps
     const unplaced = placed || !docked || frontTab === null ? [] : panels.forTab(machineId, frontTab)
-      .filter((kept) => act.current.place?.(kept, frontTab) !== true && !besidePane(kept, frontTab));
+      .filter((kept) => act.current.place?.(kept, frontTab) !== true && !besidePane(kept, frontTab) && !panels.keptByPc(kept.machine_id));
     if (page === null) {
       if (placed || !docked || hidden || frontTab === null) return;
       // The one opened last of those placed nowhere is shown in the window's free place, whatever Web links is set to
@@ -235,7 +287,7 @@ export function useBrowserPanel({ page, hidden, drawn, docked, watching, live, m
     }
     if (showing !== null || address === null || openedFrom === null || openedFrom.machineId !== servedBy || panels.offered() === false) return;
     // a placed page the layout brought is kept already, or not at all: the server is asked for none of them from here
-    if (placed && !asked) return;
+    if (placed && (!asked || keeper !== null)) return;
     // this PC's page is framed as it stands: the server hears of it after the page is there, not before. A site is
     // framed by no window, and is the server's to keep at once
     if (servedBy === LOCAL_MACHINE && !drawn && siteOf(page) === null) return;
@@ -249,18 +301,19 @@ export function useBrowserPanel({ page, hidden, drawn, docked, watching, live, m
       // a page of this PC shows all the same, as this window's alone; another PC's has nowhere to be framed
       if (servedBy !== LOCAL_MACHINE && shownPage.current === page) setAnswer({ page, tries, failure: panelFailure(error) });
     });
-  }, [panels, layout, page, address, servedBy, docked, hidden, drawn, watching, machineId, frontTab, openedFrom, tries, version, placed, asked]);
+  }, [panels, layout, page, address, servedBy, docked, hidden, drawn, watching, machineId, frontTab, openedFrom, tries, version, placed, asked, keeper]);
 
-  // a page placed beside a pane the roster did not show yet is placed once it does
+  // a page placed beside a pane the roster did not show yet is placed once it does; so is a paired PC's own panel,
+  // which stands nowhere else
   useEffect(() => {
     if (placed || !docked || frontTab === null) return;
-    for (const kept of panels.forTab(machineId, frontTab)) if (besidePane(kept, frontTab)) act.current.place?.(kept, frontTab);
+    for (const kept of panels.forTab(machineId, frontTab)) if (besidePane(kept, frontTab) || panels.keptByPc(kept.machine_id)) act.current.place?.(kept, frontTab);
   }, [panels, version, machines, placed, docked, machineId, frontTab]);
 
   const reachable = machines.find((machine) => machine.id === servedBy)?.state === "connected";
   // asked again when its PC or this window's own connection comes back: what failed while either was away is tried anew
   useEffect(() => {
-    if (page === null || servedBy === LOCAL_MACHINE || heldPanel === null || !live) return;
+    if (page === null || servedBy === LOCAL_MACHINE || heldPanel === null || !live || keeper !== null || !known) return;
     let asked = true;
     panels.display(heldPanel).then((url) => {
       if (!asked) return;
@@ -272,11 +325,12 @@ export function useBrowserPanel({ page, hidden, drawn, docked, watching, live, m
       if (asked) setAnswer({ page, tries, failure: panelFailure(error) });
     });
     return () => { asked = false; };
-  }, [panels, page, servedBy, heldPanel, tries, reachable, live]);
+  }, [panels, page, servedBy, heldPanel, tries, reachable, live, keeper, known]);
 
   if (page === null || address === null) return null;
   const reload = (): void => setTries((count) => count + 1);
-  if (pc === null) return { servedBy, address, held, remote: null, reload };
+  const keeperLive = keeper !== null && machines.find((machine) => machine.id === keeper)?.state === "connected";
+  if (pc === null || keeper !== null) return { servedBy, address, held, remote: null, keeper, keeperLive, reload };
   const said = answer !== null && answer.page === page && answer.tries === tries ? answer : null;
   // nothing the server could keep it for: this device only watches, the server keeps no panels, or the pane it was
   // opened from is another PC's. And a placed page no panel is known of, which nobody here asked for: it was closed
@@ -287,5 +341,5 @@ export function useBrowserPanel({ page, hidden, drawn, docked, watching, live, m
     : openedFrom !== null && openedFrom.machineId !== servedBy ? "pane_not_found"
     : placed && !asked ? "browser_panel_closed"
     : null;
-  return { servedBy, address, held, remote: { frame: failure === null && said !== null && "frame" in said ? said.frame : null, failure }, reload };
+  return { servedBy, address, held, remote: { frame: failure === null && said !== null && "frame" in said ? said.frame : null, failure }, keeper, keeperLive, reload };
 }

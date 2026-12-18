@@ -404,6 +404,12 @@ export type ServerMessage =
   /** every delegated task the PC keeps, whole, after each change (delegation.ts); never sent while there is none */
   | DelegationsFrame
   /**
+   * The browser panels this PC's own Ovis keeps changed (browser-panel.ts): a window that shows them through another
+   * Ovis, one this PC is paired with, reads them again there. It says nothing of what changed. Older PCs never send it;
+   * older clients ignore it.
+   */
+  | { type: "browser-panels" }
+  /**
    * herdr moved pane `from` to another workspace under the new ID `to`, wherever the move was made. Sent
    * before the `session-changed` of that move. The server's own state follows it: pending messages are
    * under `to` (held for an explicit send), and a terminal attached as `from` ended (`pty-exit`): attach

@@ -27,6 +27,7 @@ export const BROWSER_KO: Record<string, string> = {
   "{pc} is disconnected.": "{pc} 연결이 끊겼습니다.",
   "Only the owner's own signed-in or paired devices can open a page of an SSH PC.": "SSH PC의 페이지는 소유자가 직접 로그인했거나 페어링한 기기에서만 열 수 있습니다.",
   "Update Ovis to open pages of other PCs.": "다른 PC의 페이지를 열려면 Ovis를 업데이트하세요.",
+  "A page on {pc}'s own localhost shows here while an agent there drives it. Open Ovis at {pc}'s own address to see it at other times.": "{pc}의 localhost 페이지는 그 PC의 에이전트가 조작하는 동안 여기에 보입니다. 다른 때에 보려면 {pc}의 자체 주소로 Ovis를 여세요.",
   "The page could not be opened.": "페이지를 열지 못했습니다.",
   "Opened {address}": "{address} 열기",
   "Read the page": "페이지 읽기",

@@ -52,9 +52,10 @@ export interface DocPanelProps {
   /**
    * What stands in a tab that shows a page of the pane's PC: the browser panel of the pane's tab
    * (components/BrowserPanelSlot.tsx), or nothing for an address this window cannot frame, which the tab then says
-   * in the page's place. `close` takes the tab out of the panel.
+   * in the page's place. `close` takes the tab out of the panel. `inView`: the tab is the panel's front one and the
+   * panel is shown; a page stays mounted behind another tab, but a paired PC's frames are read only while it is in view.
    */
-  renderPage?: ((doc: WebDocument, close: () => void) => ReactNode) | undefined;
+  renderPage?: ((doc: WebDocument, close: () => void, inView: boolean) => ReactNode) | undefined;
 }
 
 const HEAD_BUTTON = "icon-button doc-panel-action flex-none w-[var(--pointer-target)] h-[var(--pointer-target)] rounded-sm text-inherit [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)] pointer-coarse:w-[var(--touch-target)] pointer-coarse:h-[var(--touch-target)]";
@@ -201,7 +202,7 @@ export function DocPanel({ pane, panel, shown, editable, watching, reachable, ma
       {panel.tabs.map((tab) => (
         <UiTabsPanel key={tab.id} value={tab.id} keepMounted className="doc-panel-view flex-auto min-w-0 min-h-0 flex flex-col [&[hidden]]:hidden">
           {opened.has(tab.id) && tab.doc.kind === "web" && <PageTab reloads={revisions.get(tab.id) ?? 0}>
-            {renderPage?.(tab.doc, () => closeTab(tab.id)) ?? <BrowserPanelNotice address={nameOf(tab, machineId)} pc={machineName} failure="browser_wrong_pc" onRetry={() => reload(tab.id)} />}
+            {renderPage?.(tab.doc, () => closeTab(tab.id), shown && tab.id === panel.active) ?? <BrowserPanelNotice address={nameOf(tab, machineId)} pc={machineName} failure="browser_wrong_pc" onRetry={() => reload(tab.id)} />}
           </PageTab>}
           {opened.has(tab.id) && tab.doc.kind !== "web" && <LazySurface mode="pane" onClose={() => closeTab(tab.id)} resetKey={tab.id}>
             {tab.doc.kind === "file"

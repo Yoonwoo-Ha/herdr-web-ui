@@ -19,10 +19,19 @@
  *   SSH PC's port forward). Nothing else is ended: the server the page comes from and the tab's panes run on.
  */
 
+import { LOCAL_MACHINE } from "./machines.ts";
+
 /**
  * GET lists, POST opens; `/<id>` reads or closes one; `/<id>/display` names the address a window frames. Every change
  * of the list is told to the windows as a `browser-panels` machine event (packages/protocol/machines.ts), on the socket
- * they already hold: an agent opens and closes pages with no window asking.
+ * they already hold: an agent opens and closes pages with no window asking. Each change is also a `browser-panels`
+ * frame to every socket of this PC (socket-frames.ts), so an Ovis this PC is paired with hears it on its status socket.
+ *
+ * A PC paired with another Ovis as one of its devices (machines.ts `pairedPc`: relay, address) runs its own Ovis, which
+ * keeps the panels its agents open, its own pages under `local`. The Ovis it is paired with (the hub) keeps none for
+ * it, and passes its windows that PC's own reads and closes and the person's side of a control
+ * (`/api/machines/<id>/browser-panels`, apps/host/services/machines/pc-browser-panels.ts). A panel's ID names a panel
+ * of the Ovis that keeps it alone: a window keeps such a panel apart from its own server's (`pcPanels`).
  */
 export const BROWSER_PANELS_PATH = "/api/browser-panels";
 /**
@@ -169,4 +178,13 @@ export function ownersLeft(owners: readonly BrowserPanelOwner[], lifetime: strin
     left.push({ tab_id: heir.tab_id, pane_id: heir.pane_id, ...(heir.terminal_id === "" ? {} : { terminal_id: heir.terminal_id }), ...(owner.placement === undefined ? {} : { placement: owner.placement }) });
   }
   return left;
+}
+
+/**
+ * A paired PC's own list (its `GET /api/browser-panels`) as a window of the hub knows that PC: its own pages, `local`
+ * there, under its machine ID here. A panel it keeps for a PC of its own (an SSH PC of that PC's) is left out: only a
+ * window of that PC's own Ovis reaches the port it forwards.
+ */
+export function pcPanels(machineId: string, listed: readonly BrowserPanel[]): BrowserPanel[] {
+  return listed.flatMap((panel) => panel.machine_id === LOCAL_MACHINE ? [{ ...panel, machine_id: machineId }] : []);
 }

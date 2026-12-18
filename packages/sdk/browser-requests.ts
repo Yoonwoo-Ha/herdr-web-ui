@@ -10,7 +10,6 @@ import {
 type Ask = <T>(url: string, init: RequestInit) => Promise<T>;
 
 const FROM_APP = { "x-herdr-machine": "1" };
-const one = (id: string, rest = ""): string => `${BROWSER_PANELS_PATH}/${encodeURIComponent(id)}${rest}`;
 const read = (signal?: AbortSignal): RequestInit => ({ method: "GET", cache: "no-store", ...(signal && { signal }) });
 const post = (body: unknown, headers: Record<string, string>, signal?: AbortSignal): RequestInit => ({
   method: "POST", headers: { ...FROM_APP, ...headers, ...(body === undefined ? {} : { "content-type": "application/json" }) },
@@ -19,17 +18,20 @@ const post = (body: unknown, headers: Record<string, string>, signal?: AbortSign
 
 /**
  * The browser panel routes (packages/protocol/browser-panel.ts) as wire values. They are asked of the server the
- * caller talks to, which keeps the panels of all its PCs: a PC is named in the request, never in the path.
+ * caller talks to, which keeps the panels of all its PCs: a PC is named in the request, never in the path. `base` is
+ * another Ovis's routes reached through it, a paired PC's own (`/api/machines/<id>/browser-panels`): that PC answers
+ * in its own words, its own pages as `local`.
  */
-export function browserRequests(ask: Ask) {
+export function browserRequests(ask: Ask, base: string = BROWSER_PANELS_PATH) {
+  const one = (id: string, rest = ""): string => `${base}/${encodeURIComponent(id)}${rest}`;
   return {
     async list(machineId?: string, signal?: AbortSignal): Promise<BrowserPanel[]> {
-      const url = machineId === undefined ? BROWSER_PANELS_PATH : `${BROWSER_PANELS_PATH}?machine_id=${encodeURIComponent(machineId)}`;
+      const url = machineId === undefined ? base : `${base}?machine_id=${encodeURIComponent(machineId)}`;
       return (await ask<BrowserPanelList>(url, read(signal))).panels;
     },
     async open(request: OpenBrowserPanelRequest, signal?: AbortSignal): Promise<BrowserPanel> {
       const init = { method: "POST", headers: { ...FROM_APP, "content-type": "application/json" }, body: JSON.stringify(request), ...(signal && { signal }) };
-      return (await ask<BrowserPanelOpened>(BROWSER_PANELS_PATH, init)).panel;
+      return (await ask<BrowserPanelOpened>(base, init)).panel;
     },
     async get(id: string, signal?: AbortSignal): Promise<BrowserPanel> {
       return (await ask<BrowserPanelOpened>(one(id), read(signal))).panel;

@@ -5,6 +5,7 @@ import { bearerMatches, isSecureRequest, unauthorizedJson } from "../services/ac
 import { newStreamKey, streamCookie, streamKeys } from "../services/access/devices.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
 import { handleMachineRequest, windowPcOnly } from "./machine-api.ts";
+import { personCaller } from "./browser-routes.ts";
 import type { MachineRelay } from "../services/machines/machine-relay.ts";
 import { badRequest, jsonResponse, setRequestRoute } from "../platform/http.ts";
 import { sameOrigin } from "../services/access/machine-security.ts";
@@ -98,6 +99,7 @@ export function pcRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAnswer
         target, preferences, herdrSidebar, seen, browserPanels: ctx.services.browserPanels ?? undefined, pairings, relayBudget: ctx.relayBodyBudget,
         readOnly: permissions.readOnly, owner: permissions.owner, ownWindow: windowCredential,
         onRevoke: permissions.streamLifetime(devices), accountOpensAll: devices.opensAll(), source: devices, ovisPort: ctx.port,
+        person: personCaller(route, { device: false }),
       });
       response.headers.set("cache-control", "no-store");
       if (issuedKey !== null && response.ok) response.headers.append("set-cookie", streamCookie(issuedKey, isSecureRequest(request)));

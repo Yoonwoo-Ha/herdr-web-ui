@@ -41,7 +41,8 @@ export interface DiffDocument {
   terminal?: string;
 }
 /**
- * A page the pane's own PC serves on its localhost, by the address that PC knows it by (`pageAddress`, lib/webPanel.ts).
+ * A page the pane's own PC serves on its localhost, or any page a paired PC's own Ovis keeps beside that pane
+ * (lib/browserPanels.ts), by the address that PC knows it by (`pageAddress`, lib/webPanel.ts).
  * Where it stands is this browser's to keep, as for every document; that the pane's tab holds the page is the server's
  * (packages/protocol/browser-panel.ts). `panelId` is the panel the server keeps it as, once it does: the page stands
  * here for as long as the server keeps that panel, and a window with no record of it places it from what the server

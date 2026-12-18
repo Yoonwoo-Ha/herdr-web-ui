@@ -72,6 +72,7 @@ function refusal(t: Translate, failure: PanelFailure, pc: string): string {
     case "owner_only": return t("Only the owner's own signed-in or paired devices can open a page of an SSH PC.");
     case "read_only": return t("This device can only watch.");
     case "unoffered": return t("Update Ovis to open pages of other PCs.");
+    case "pc_page": return t("A page on {pc}'s own localhost shows here while an agent there drives it. Open Ovis at {pc}'s own address to see it at other times.", { pc });
     case "browser_not_web":
     case "browser_wrong_pc":
     case "browser_profile_not_shared":

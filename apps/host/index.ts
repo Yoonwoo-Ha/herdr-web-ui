@@ -776,6 +776,9 @@ export function createServer(
     browserPanels.observe(event.machines);
     browserControls?.observe();
   }, { internal: true });
+  // every socket hears that its panels changed: an Ovis this PC is paired with hears it on its status socket and has
+  // its own windows read this PC's panels again (packages/protocol/browser-panel.ts)
+  browserPanels?.subscribe(() => core.broadcastAll({ type: "browser-panels" }));
   // what a restart of the runtime stops is recorded from the first roster on, so it can be offered after the next one
   const stoppedSessions = new StoppedSessions(serverPorts(stateDir, core));
   stoppedSessions.start();

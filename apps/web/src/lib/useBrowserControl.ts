@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@ovis/sdk/host";
 import type { ControlState, PersonInput } from "../../../../packages/protocol/browser-control.ts";
 import { host } from "./host.ts";
+import { usePageVisible } from "./visibility.ts";
 
 type Requests = Pick<typeof host.browser, "controlState" | "input" | "handBack">;
 
@@ -23,33 +24,45 @@ export interface BrowserControlView {
   handBack: () => void;
 }
 
-export function useBrowserControl(panelId: string | null, requests: Requests = host.browser): BrowserControlView {
+/**
+ * `pauseHidden`: nothing is read while this window is hidden (minimized, another browser tab in front), as for a paired
+ * PC's page, whose frames cross the relay. What was read is forgotten whenever reading stops, and once the panel is
+ * closed: the page shows, and takes input, only as a read made since answers it.
+ */
+export function useBrowserControl(panelId: string | null, requests: Requests = host.browser, pauseHidden = false): BrowserControlView {
   const [read, setRead] = useState<{ panelId: string; state: ControlState } | null>(null);
+  const visible = usePageVisible();
+  const reading = visible || !pauseHidden ? panelId : null;
   // the wheel steps added up while one is on its way, for one panel: a buffer that another panel or a hand-back
   // replaced sends nothing more
   const wheel = useRef<Wheel>(newWheel());
   useEffect(() => {
-    if (panelId === null) return;
+    if (reading === null) return;
     const stop = new AbortController();
     let retry: ReturnType<typeof setTimeout> | undefined;
     const next = (after?: number): void => {
-      requests.controlState(panelId, after, stop.signal).then((state) => {
+      requests.controlState(reading, after, stop.signal).then((state) => {
         if (stop.signal.aborted) return;
-        setRead({ panelId, state });
+        setRead({ panelId: reading, state });
         next(state.seq);
       }, (error: unknown) => {
+        if (stop.signal.aborted) return;
         // a closed panel has no control to read; the panel itself leaves through the panel store
-        if (stop.signal.aborted || (error instanceof ApiError && error.code === "browser_panel_closed")) return;
+        if (error instanceof ApiError && error.code === "browser_panel_closed") { setRead(null); return; }
         retry = setTimeout(() => next(after), RETRY_MS);
       });
     };
     next();
     wheel.current = newWheel();
-    return () => { stop.abort(); clearTimeout(retry); wheel.current.live = false; };
-  }, [panelId, requests]);
+    return () => { stop.abort(); clearTimeout(retry); wheel.current.live = false; setRead(null); };
+  }, [reading, requests]);
 
+  // the page as a read made since reading last started answered it: input goes to no page that is not shown
+  const shown = read !== null && read.panelId === reading ? read : null;
+  const target = shown?.panelId ?? null;
   const input = useCallback((given: PersonInput): void => {
-    if (panelId === null) return;
+    if (target === null) return;
+    const panelId = target;
     if (given.kind !== "scroll") {
       void requests.input(panelId, given).catch(() => undefined);
       return;
@@ -69,15 +82,15 @@ export function useBrowserControl(panelId: string | null, requests: Requests = h
       });
     };
     send();
-  }, [panelId, requests]);
+  }, [target, requests]);
 
   const handBack = useCallback((): void => {
-    if (panelId === null) return;
+    if (target === null) return;
     // wheel steps still waiting would take the page straight back
     wheel.current.live = false;
     wheel.current = newWheel();
-    void requests.handBack(panelId).catch(() => undefined);
-  }, [panelId, requests]);
+    void requests.handBack(target).catch(() => undefined);
+  }, [target, requests]);
 
-  return { state: read !== null && read.panelId === panelId ? read.state : null, input, handBack };
+  return { state: shown?.state ?? null, input, handBack };
 }

@@ -15,6 +15,7 @@ import type { RelayOffer } from "../../../../packages/mux/relay-offer.ts";
 import { bounded, deferred } from "../../relay/test-helpers.ts";
 import type { UpdateService } from "../updates/update-api.ts";
 import { noInstalledNotes, noUpdateNotes, unmanagedUpdateStatus, type UpdateStatus, INSTALL_ID } from "../../../../packages/protocol/update.ts";
+import { expectPcPanelsThroughHub, withFakeRoster } from "./pc-browser-panels.test-helpers.ts";
 
 const cleanup: (() => void | Promise<void>)[] = [];
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); });
@@ -1019,3 +1020,13 @@ it("dials no direct address that refused for a changed offer when LAN discovery 
   await bounded(asked.promise);
   expect({ route: tunnel.route, dialed }).toEqual({ route: "relay", dialed: [] });
 }, 60_000);
+
+it("shows the hub a panel an agent opened on a relay PC, tells it each change, and passes on its frames, takeover and close", () =>
+  withFakeRoster("relay-pc-panels-", async () => {
+    const { bBase, link, startA } = await twoPcs();
+    const a = startA();
+    const { machine } = await (await addRelayPc(a.base, link)).json() as { machine: Machine };
+    await machineWhen(a.base, (pc) => pc.id === machine.id && pc.state === "connected" && pc.snapshot !== null);
+    await expectPcPanelsThroughHub({ hub: a.base, pc: bBase, machineId: machine.id, hubPanels: a.app.context.services.browserPanels! });
+    await a.stop();
+  }), 60_000);

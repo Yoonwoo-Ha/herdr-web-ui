@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { localPageAddress, ownAddress, pageAddress, pageLabel, panelUrl, pcPage, pcPageOf, shouldOpenWebPage, shownAddress, siteOf, sitePage, wantsPanel, webPage } from "./webPanel.ts";
+import { keptPage, localPageAddress, ownAddress, pageAddress, pageLabel, panelUrl, pcPage, pcPageOf, shouldOpenWebPage, shownAddress, siteOf, sitePage, wantsPanel, webPage } from "./webPanel.ts";
 
 const lan = { protocol: "http:", hostname: "100.123.228.51", origin: "http://100.123.228.51:7317" };
 const local = { protocol: "http:", hostname: "localhost", origin: "http://localhost:7317" };
@@ -56,11 +56,20 @@ describe("a page of another PC", () => {
     expect(webPage("http://localhost:5173/", "local", lan, true)).toBe("http://100.123.228.51:5173/");
   });
 
-  it("reads no key that names this PC, no PC, or an address that is not a PC's own localhost", () => {
-    for (const page of ["http://localhost:5173/", "pc:local:http://localhost:5173/", "pc::http://localhost:5173/", "pc:desk:http://192.168.0.10:5173/",
-      "pc:desk:javascript:alert(1)", "pc:desk:", "pc:%E0%A4%A:http://localhost:5173/"]) {
+  it("reads no key that names this PC, no PC, or no web page", () => {
+    for (const page of ["http://localhost:5173/", "pc:local:http://localhost:5173/", "pc::http://localhost:5173/",
+      "pc:desk:javascript:alert(1)", "pc:desk:", "pc:%E0%A4%A:http://localhost:5173/", "pc:desk:http://user:pw@localhost:5173/"]) {
       expect(pcPageOf(page)).toBeNull();
     }
+  });
+
+  it("is any page a paired PC's own Ovis keeps, a site too, while a link to a site of another PC is still no panel's", () => {
+    expect(keptPage("https://example.com/a", "desk", local)).toBe(pcPage("desk", "https://example.com/a"));
+    expect(pcPageOf(keptPage("https://example.com/a", "desk", local)!)).toEqual({ machineId: "desk", address: "https://example.com/a" });
+    expect(keptPage("http://localhost:5173/", "desk", local)).toBe(webPage("http://localhost:5173/", "desk", local, true));
+    expect(keptPage("http://localhost:5173/", "local", lan)).toBe(webPage("http://localhost:5173/", "local", lan, true));
+    expect(keptPage("javascript:alert(1)", "desk", local)).toBeNull();
+    expect(webPage("https://example.com/a", "desk", local, true)).toBeNull();
   });
 });
 

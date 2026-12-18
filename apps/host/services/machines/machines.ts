@@ -754,6 +754,8 @@ export class MachineManager {
   }
   /** a PC the own window opened (openAccountPc): only that window drives it, and only that window is shown it */
   ownWindowDrives(id: string): boolean { return this.machines.get(id)?.windowKey !== undefined; }
+  /** how a PC of this server's is reached, without reading the roster; undefined for none of them (this PC included) */
+  kindOf(id: string): Machine["kind"] | undefined { return this.machines.get(id)?.machine.kind; }
   trackTerminal(id: string, close: () => void): () => void {
     const runtime = this.machines.get(id);
     runtime?.terminals.add(close);
@@ -867,7 +869,12 @@ export class MachineManager {
     const runtime = this.machines.get(id);
     if (runtime?.moveWatch && runtime.machine.state === "connected" && !this.stopped) this.watchMove(runtime, runtime.generation);
   }
-  private openObserver(runtime: Runtime, generation: number): void {
+  /**
+   * `replaced`: it takes the place of a socket of a PC still connected (`moved`). What that PC said between the two is
+   * lost: its own browser panels may have changed meanwhile, so the windows here are told to read them again once the
+   * new socket is open (packages/protocol/browser-panel.ts).
+   */
+  private openObserver(runtime: Runtime, generation: number, replaced = false): void {
     // one status socket per PC: one left open would handle every frame twice and outlive disconnect()
     const previous = runtime.observer;
     if (previous) { previous.onclose = null; previous.onerror = null; previous.onmessage = null; previous.close(); }
@@ -879,6 +886,7 @@ export class MachineManager {
       if (generation !== runtime.generation || this.stopped) return;
       this.remoteDiagnostics.recovered(runtime.machine.id, { operation: "bridge", machine_id: runtime.machine.id });
       ws.send(JSON.stringify({ type: "role", mode: "observe" }));
+      if (replaced) this.emit({ type: "machine-message", machine_id: runtime.machine.id, message: { type: "browser-panels" } });
     }, lost);
     ws.onmessage = socketHandler((event: MessageEvent) => {
       if (generation !== runtime.generation || this.stopped) return;
@@ -928,7 +936,7 @@ export class MachineManager {
   }
   private moved(runtime: Runtime, generation: number): void {
     if (generation !== runtime.generation || this.stopped || !runtime.tunnel || runtime.machine.state !== "connected") return;
-    this.openObserver(runtime, generation);
+    this.openObserver(runtime, generation, true);
     routeFrom(runtime.machine, runtime.tunnel);
     void this.refresh(runtime).catch((e) => this.lost(runtime, generation, e));
     this.emit();

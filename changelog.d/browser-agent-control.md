@@ -13,3 +13,8 @@
   Clicking, scrolling or typing in the panel takes the page over at once: the agent's actions stop
   until you press **Let the agent continue** or leave the page alone for 10 seconds. The control
   ends with the agent's pane or with the panel.
+  The same holds for a PC another Ovis added through the relay or by its address: an agent there
+  drives its page in that PC's own agent browser, and the Ovis it was added to shows that panel
+  beside the agent's pane with its frames and control row, and passes your takeover on to that PC.
+  Closing it there lets its tab go of it on that PC, which closes the page once no tab holds it.
+  Its frames cross only while a window shows the panel.

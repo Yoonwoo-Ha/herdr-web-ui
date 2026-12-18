@@ -27,6 +27,7 @@ export const BROWSER_ZH: Record<string, string> = {
   "{pc} is disconnected.": "{pc} 已断开连接。",
   "Only the owner's own signed-in or paired devices can open a page of an SSH PC.": "只有所有者自己登录或配对的设备才能打开 SSH 电脑上的页面。",
   "Update Ovis to open pages of other PCs.": "更新 Ovis 后才能打开其他电脑上的页面。",
+  "A page on {pc}'s own localhost shows here while an agent there drives it. Open Ovis at {pc}'s own address to see it at other times.": "{pc} localhost 上的页面在那台电脑的智能体操作它时显示在这里。其他时候请用 {pc} 自己的地址打开 Ovis 查看。",
   "The page could not be opened.": "无法打开页面。",
   "Opened {address}": "打开了 {address}",
   "Read the page": "读取了页面",

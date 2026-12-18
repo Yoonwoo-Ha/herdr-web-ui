@@ -93,7 +93,8 @@ function pcAddress(uri: string): string | null {
 /**
  * A page another PC serves on its own localhost, as the web panel keeps it: that PC and the page's address there.
  * It is no address this window may frame as it stands (`localhost:5173` here is this window's own PC), so it never
- * has the form of one: the server says where the page is framed (lib/browserPanels.ts).
+ * has the form of one: the server says where the page is framed (lib/browserPanels.ts). A paired PC's own Ovis keeps
+ * sites too, which the agent's browser there draws: such a panel's page has this form as well (`keptPage`).
  */
 export const pcPage = (machineId: string, address: string): string => `pc:${encodeURIComponent(machineId)}:${address}`;
 
@@ -102,8 +103,19 @@ export function pcPageOf(page: string): { machineId: string; address: string } |
   if (match === null) return null;
   let machineId: string;
   try { machineId = decodeURIComponent(match[1]!); } catch { return null; }
-  const address = pcAddress(match[2]!);
+  const address = browserPanelUrl(match[2]!);
   return address === null || machineId === "" || machineId === LOCAL_MACHINE ? null : { machineId, address };
+}
+
+/**
+ * The page a panel a server keeps shows, by its address and PC (lib/browserPanels.ts): as `webPage` for a kept page of
+ * this PC; for another PC, any address its panel names, as only a paired PC's own Ovis keeps a site for it. Never asked
+ * for a link a pane shows: such a site of another PC is no panel's (`webPage`).
+ */
+export function keptPage(url: string, machineId: string, app: AppLocation): string | null {
+  if (machineId === LOCAL_MACHINE) return webPage(url, machineId, app, true);
+  const address = browserPanelUrl(url);
+  return address === null ? null : pcPage(machineId, address);
 }
 
 /**

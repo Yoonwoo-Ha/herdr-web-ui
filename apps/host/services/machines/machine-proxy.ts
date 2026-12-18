@@ -68,7 +68,9 @@ export async function forwardMachineRequest(manager: Pick<MachineManager, "endpo
   const passiveRoster = path === "session/passive" || (path === "session" && (readOnly || url.searchParams.get("passive") === "1"));
   const endpoint = manager.endpoint(id);
   if (!endpoint) {
-    if (!windowLinks && !readOnly && !passiveRoster) manager.retryNow(id);
+    // nor does a read of its browser panels, which a shown panel's control asks again every few seconds
+    const panelRead = request.method === "GET" && path.startsWith("browser-panels");
+    if (!windowLinks && !readOnly && !passiveRoster && !panelRead) manager.retryNow(id);
     return fail("machine_offline", "This PC is disconnected", 503);
   }
   // Explicit header allowlist: cookies, browser Authorization, forwarded headers
@@ -135,6 +137,8 @@ export async function forwardMachineRequest(manager: Pick<MachineManager, "endpo
   const watchedPrompt = readOnly && path === "pane/prompt";
   const target = new URL(`${endpoint.url}/api/${passiveRoster ? "session/passive" : path}${url.search}`);
   if (watchedPrompt) target.searchParams.set("plan", "0");
+  // nor a browser panel's page: only who holds it and what was done there (packages/protocol/browser-control.ts)
+  if (readOnly && /^browser-panels\/[^/]+\/control$/.test(path)) target.searchParams.set("frame", "0");
   // nor has it the PC run its shell profile again: the PC sees this server's full token, not the watch
   if (readOnly && (path === "agent-catalog" || path === "agents")) {
     target.searchParams.delete("recheck");
