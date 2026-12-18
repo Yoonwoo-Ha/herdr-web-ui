@@ -1,27 +1,58 @@
 import { expect, test } from "bun:test";
-import { selectionSpans, shownCells, wideGlyph } from "./cells.ts";
+import { backgroundPieces, coveredFrom, overhangGlyph, selectionSpans, shownCells, wideGlyph } from "./cells.ts";
 
-const near = (box: ReturnType<typeof wideGlyph>, want: ReturnType<typeof wideGlyph>) => {
-  expect([box.left, box.width]).toEqual([want.left, want.width]);
-  expect(box.sourceLeft).toBeCloseTo(want.sourceLeft, 6);
-  expect(box.source).toBeCloseTo(want.source, 6);
-};
-
-test("a wide glyph narrower than its two cells is widened by its fractional advance and centred in them, its whole ink read", () => {
-  // 13.4px of ink widened 1.5 times is 20.1px, centred in 28px: from 3.95 to 24.05; all 13.4px of the source are read,
-  // so ink in its last, partly covered texel is kept
-  near(wideGlyph(13.4, { scale: 1, stretch: 1.5 }, 28, 28), { left: 4, width: 20, sourceLeft: 0, source: 13.4 });
-  near(wideGlyph(13.4, { scale: 1, stretch: 1.2 }, 20, 20), { left: 2, width: 16, sourceLeft: 0, source: 13.4 });
-  near(wideGlyph(10, { scale: 1.2, stretch: 1.25 }, 28, 28), { left: 7, width: 15, sourceLeft: 0, source: 10 });
+test("a wide glyph drawn at its fitted size is centred in its two cells on a whole pixel and reads its slot texel for pixel", () => {
+  // 20.1px of fitted ink in a 21px slot, centred in 28px: from 3.95, so from pixel 4, all 21 texels of the slot read
+  expect(wideGlyph(20.1, 21, 28, 28)).toEqual({ left: 4, width: 21, sourceLeft: 0 });
+  expect(wideGlyph(16.08, 17, 20, 20)).toEqual({ left: 2, width: 17, sourceLeft: 0 });
+  // a slot wider than the ink (the font's advance over two cells) is clipped to the cells, never stretched into them
+  expect(wideGlyph(15, 30, 28, 28)).toEqual({ left: 7, width: 21, sourceLeft: 0 });
 });
 
 test("a wide glyph wider than its two cells stays centred, as the DOM row centres it, and is cropped to them on both sides", () => {
-  near(wideGlyph(34, { scale: 1, stretch: 1 }, 28, 28), { left: 0, width: 28, sourceLeft: 3, source: 28 });
+  expect(wideGlyph(34, 34, 28, 28)).toEqual({ left: 0, width: 28, sourceLeft: 3 });
+  // a fractional overhang starts on a whole texel of the slot
+  expect(wideGlyph(33.4, 34, 28, 28)).toEqual({ left: 0, width: 28, sourceLeft: 3 });
 });
 
 test("a wide glyph on the last column is laid out over its two cells and clipped to the one shown", () => {
-  near(wideGlyph(20, { scale: 1, stretch: 1 }, 28, 14), { left: 4, width: 10, sourceLeft: 0, source: 10 });
-  near(wideGlyph(34, { scale: 1, stretch: 1 }, 28, 14), { left: 0, width: 14, sourceLeft: 3, source: 14 });
+  expect(wideGlyph(20, 20, 28, 14)).toEqual({ left: 4, width: 10, sourceLeft: 0 });
+  expect(wideGlyph(34, 34, 28, 14)).toEqual({ left: 0, width: 14, sourceLeft: 3 });
+});
+
+test("a leaning italic letter is drawn with its whole slot, past its cell into the next, and clipped to the grid alone", () => {
+  // a 16px cell at 32: the slot holds 2px of ink left of the origin and 4px past the advance
+  expect(overhangGlyph(32, 2, 22, 1280)).toEqual({ at: 30, width: 22, sourceLeft: 0 });
+  // on the first column the ink left of the grid is left out, from the texel the grid starts at
+  expect(overhangGlyph(0, 2, 22, 1280)).toEqual({ at: 0, width: 20, sourceLeft: 2 });
+  // on the last column the ink past the grid's edge is left out
+  expect(overhangGlyph(1264, 0, 20, 1280)).toEqual({ at: 1264, width: 16, sourceLeft: 0 });
+});
+
+test("a later piece's own background covers an italic letter's lean, its own piece's and an unpainted column do not", () => {
+  const cell = { wide: false };
+  // run 0: an italic d at column 0, no background; run 1: a red space at column 1; run 2: a wide cell at 3, no background
+  const runs = [{ x: 0, cells: [cell] }, { x: 1, cells: [cell, cell] }, { x: 3, cells: [{ wide: true }] }];
+  const cover = new Int32Array(6);
+  backgroundPieces(runs, 6, null, (run) => run === 1, cover);
+  expect([...cover]).toEqual([-1, 2, 2, -1, -1, -1]);
+  // the d (piece 0) leans into column 1, which run 1 paints: cut there
+  expect(coveredFrom(cover, 0, 1, 2)).toBe(1);
+  // an italic letter of run 1 at column 1 leans into its own run's column 2: drawn
+  expect(coveredFrom(cover, 2, 2, 3)).toBe(-1);
+  // a lean into a column no piece paints: drawn
+  expect(coveredFrom(cover, 4, 3, 5)).toBe(-1);
+});
+
+test("the selection cuts a run in two pieces, and a selected piece paints no background where its paint leaves it out", () => {
+  const cell = { wide: false };
+  const cover = new Int32Array(4);
+  backgroundPieces([{ x: 0, cells: [cell, cell, cell, cell] }], 4, [2, 4], (_run, inside) => !inside, cover);
+  expect([...cover]).toEqual([0, 0, -1, -1]);
+  backgroundPieces([{ x: 0, cells: [cell, cell, cell, cell] }], 4, [2, 4], () => true, cover);
+  // the selected piece is a box of its own, after the first: it covers the first piece's lean
+  expect([...cover]).toEqual([0, 0, 1, 1]);
+  expect(coveredFrom(cover, 0, 1, 3)).toBe(2);
 });
 
 test("a cell inside the grid shows all its columns", () => {

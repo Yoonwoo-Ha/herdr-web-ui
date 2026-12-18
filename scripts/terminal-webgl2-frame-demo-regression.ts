@@ -457,12 +457,13 @@ await withDemoBrowser({
       "\x1b[2J\x1b[H\uD55C\uAD6D \u6F22\u5B57",
       "\x1b[2;1H\x1b[38;2;120;120;120;48;2;100;100;100mLOWCONTRAST\x1b[0m",
       "\x1b[3;1H\x1b[38;2;0;128;255;48;2;40;40;40mA\x1b[38;2;40;40;40;48;2;0;128;255m\ue0b0\x1b[0m \uf07c",
+      "\x1b[4;1H\x1b[3md\x1b[0m\x1b[4;11H\x1b[3md\x1b[0;48;2;200;0;0m \x1b[0m",
       `\x1b[5;1H\x1b_Gf=100,a=T,i=41,c=4,r=2,z=0;${png([0, 200, 0])}\x1b\\`,
       `\x1b[5;11H\x1b]1337;File=inline=1;width=4;height=2;preserveAspectRatio=0:${png([0, 0, 220])}\x07`,
       `\x1b[5;21H${sixel}`,
       "\x1b[12;1H",
     ].join("");
-    type Look = { cjk: number[]; ink: number[]; powerline: { height: number; amount: number }; icon: number[]; pictures: number[][]; ime: boolean };
+    type Look = { cjk: number[]; ink: number[]; powerline: { height: number; amount: number }; icon: number[]; italic: number[]; covered: number; pictures: number[][]; ime: boolean };
     const look = async (renderer: string, screen: typeof DESKTOP, name: string): Promise<Look> => {
       const page = await open(browser, port, prefix, renderer, screen);
       assert.equal(await kind(page), renderer, `R-04 ${name}: the pane draws with ${renderer}`);
@@ -487,6 +488,10 @@ await withDemoBrowser({
       const powerline = { height: reached / lines, amount: separator.pixels.filter(isInk).length / separator.pixels.length };
       // a Nerd icon (1em wide) fitted to its cell: ink in it, none spilt into the next one
       const icon = [inked(await cellPixels(page, 3, 2)), inked(await cellPixels(page, 4, 2))];
+      // an italic d, whose ascender leans over the next cell: its ink there, not cut at the cell's edge
+      const italic = [inked(await cellPixels(page, 0, 3)), inked(await cellPixels(page, 1, 3))];
+      // the same d before a red space: the red box is drawn over its lean, so the red cell holds none of its ink
+      const covered = (await cellPixels(page, 11, 3)).filter((pixel) => differs(pixel, [200, 0, 0])).length;
       const pictures = [centre(await cellPixels(page, 1, 4)), centre(await cellPixels(page, 11, 4)), centre(await cellPixels(page, 20, 4))];
       await page.screenshot(evidence ? { path: join(evidence, `webgl2-r04-${name}-${renderer}.png`) } : {});
       // an IME composition at the cursor: drawn above the text and the hit target there
@@ -503,7 +508,7 @@ await withDemoBrowser({
       await cdp.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
       assert.equal(await drawnBy(), `${renderer}/`, `R-04 ${name}: still drawn with ${renderer} after the composition`);
       await page.context().close();
-      return { cjk, ink, powerline, icon, pictures, ime };
+      return { cjk, ink, powerline, icon, italic, covered, pictures, ime };
     };
     for (const [name, screen] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
       const dom = await look("dom", screen, name), gl = await look("webgl2", screen, name);
@@ -515,11 +520,16 @@ await withDemoBrowser({
       assert.ok(gl.powerline.height >= dom.powerline.height - 0.1, `${at}: the Powerline separator reaches as much of the row's height as DOM's (${JSON.stringify({ gl: gl.powerline, dom: dom.powerline })})`);
       assert.ok(Math.abs(gl.powerline.amount - dom.powerline.amount) <= 0.2, `${at}: the Powerline separator fills its cell as DOM's does (${JSON.stringify({ gl: gl.powerline, dom: dom.powerline })})`);
       assert.ok(gl.icon[0]! >= 3 && gl.icon[0]! >= dom.icon[0]! / 2 && gl.icon[0]! <= dom.icon[0]! * 2 && gl.icon[1]! <= dom.icon[1]! + 3, `${at}: a Nerd icon is fitted to its cell as DOM's is (${gl.icon.join("/")} vs ${dom.icon.join("/")})`);
+      // the lean is a pixel or two wide at a desktop's scale, where hinting can move it: the DOM row must show it on the
+      // phone's (twice the pixels), and wherever it does, WebGL2 shows as much; where it does not, WebGL2 adds none
+      if (screen.deviceScaleFactor > 1) assert.ok(dom.italic[1]! >= 3, `${at}: DOM draws an italic d's ascender over the next cell (${dom.italic.join("/")})`);
+      assert.ok(dom.italic[1]! >= 3 ? gl.italic[1]! >= dom.italic[1]! / 2 && gl.italic[1]! <= dom.italic[1]! * 2 : gl.italic[1]! <= dom.italic[1]! + 3, `${at}: an italic d's ascender leans into the next cell as DOM's does (${gl.italic.join("/")} vs ${dom.italic.join("/")})`);
+      assert.ok(gl.covered <= dom.covered + 2, `${at}: a later cell's own background covers an italic d's lean as DOM's does (${gl.covered} vs ${dom.covered} pixels of ink in the red cell)`);
       for (const [i, expected] of [[0, 200, 0], [0, 0, 220], [255, 0, 255]].entries()) {
         assert.ok(gl.pictures[i]!.every((value, j) => Math.abs(value - expected[j]!) <= 8) && gl.pictures[i]!.every((value, j) => Math.abs(value - dom.pictures[i]![j]!) <= 8), `${at}: picture ${i} (Kitty, iTerm2, sixel) shows its colour (${gl.pictures[i]!.join(",")} vs DOM ${dom.pictures[i]!.join(",")})`);
       }
       assert.ok(gl.ime && dom.ime, `${at}: the IME composition is above the text and takes the pointer (webgl2 ${gl.ime}, dom ${dom.ime})`);
-      console.log(`PASS WebGL2 R-04 ${name}: CJK ink ${gl.cjk.join("/")} vs ${dom.cjk.join("/")}, contrast ink ${gl.ink.join(",")} vs ${dom.ink.join(",")}, Powerline height ${gl.powerline.height.toFixed(2)} vs ${dom.powerline.height.toFixed(2)} and fill ${gl.powerline.amount.toFixed(2)} vs ${dom.powerline.amount.toFixed(2)}, pictures and IME as DOM`);
+      console.log(`PASS WebGL2 R-04 ${name}: CJK ink ${gl.cjk.join("/")} vs ${dom.cjk.join("/")}, italic ink ${gl.italic.join("/")} vs ${dom.italic.join("/")}, covered ${gl.covered} vs ${dom.covered}, contrast ink ${gl.ink.join(",")} vs ${dom.ink.join(",")}, Powerline height ${gl.powerline.height.toFixed(2)} vs ${dom.powerline.height.toFixed(2)} and fill ${gl.powerline.amount.toFixed(2)} vs ${dom.powerline.amount.toFixed(2)}, pictures and IME as DOM`);
     }
   }
   {
