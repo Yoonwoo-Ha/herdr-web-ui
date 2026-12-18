@@ -78,6 +78,7 @@ try {
   const page = await context.newPage();
   await page.addInitScript((id) => {
     localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" }));
+    localStorage.setItem("ovis:fold-work", "false");
     localStorage.setItem(`ovis:view:${id}`, "chat");
   }, paneId);
   const errors: string[] = [];
@@ -132,15 +133,17 @@ try {
   console.log("PASS the running turn's work is open, stays open under a reader working inside it, and is not opened again once it ended on its answer");
   assert.equal(await work.getAttribute("aria-expanded"), "false", "a settled turn folds its work: only a running turn is open");
   assert.equal(await log.locator(".work-block.is-folded").count(), 1);
+  assert.equal(await log.getByText("I am checking the transcript.", { exact: true }).isVisible(), true, "the update stays visible when the commands fold");
   assert.match(await work.innerText(), /Worked for 7s/);
   await work.click();
   assert.equal(await work.getAttribute("aria-expanded"), "true");
   const row = log.getByRole("button", { name: "Ran git status", exact: true });
   assert.equal(await row.getAttribute("title"), "exec_command · git status");
   assert.equal(await row.locator(".work-row-caret").isVisible(), true);
-  assert.equal(await row.locator(".work-row-icon, .work-row-sep").count(), 0);
+  assert.equal(await row.locator(".work-row-icon.is-run").isVisible(), true);
+  assert.equal(await row.locator(".work-row-sep").count(), 0);
   const failedRow = log.getByRole("button", { name: "Ran bun test failed", exact: true });
-  assert.equal(await failedRow.evaluate((node) => node.lastElementChild?.className), "work-row-failed");
+  assert.equal(await failedRow.locator(".work-row-failed").innerText(), "failed");
   assert.equal(await failedRow.getAttribute("title"), "exec_command · bun test");
   if (await row.getAttribute("aria-expanded") !== "true") await row.click();
   assert.equal(await log.locator(".work-row-detail > :first-child").innerText(), "exec_command");
@@ -156,9 +159,9 @@ try {
   add(message("assistant", "Checking the second request.", "commentary"), 21); persist();
   await log.getByText("Checking the second request.", { exact: true }).waitFor();
   assert.equal(await work.first().getAttribute("aria-expanded"), "false", "manual folding is preserved");
-  assert.equal(await work.nth(1).getAttribute("aria-expanded"), "true", "a settled turn that ends in commentary keeps its text in view");
+  assert.equal(await work.count(), 1, "a standalone update needs no extra work group");
   assert.equal(await log.locator(".chat-agent-meta").count(), 1, "commentary is not a final answer");
-  console.log("PASS manual state persists, commentary stays inside work and stays visible when the turn has no answer");
+  console.log("PASS manual state persists and Codex updates stay visible outside folded commands");
 
   records.push({ type: "turn_context", payload: { model: "codex-updated-model", effort: "low" } }); persist();
   await modelInfo.getByText("codex-updated-model", { exact: true }).waitFor();

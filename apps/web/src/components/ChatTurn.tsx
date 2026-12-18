@@ -721,24 +721,32 @@ export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, liv
   const { answer } = splitTurn(turn.parts);
   const answerText = answer.filter((part) => !requestDetails || part.failed !== true).map((part) => part.text).join("\n\n");
   const goal = turnGoal(turn.parts);
-  const segments = turnSegments(turn.parts);
+  const segments = turnSegments(turn.parts, agent);
   const runs = segments.filter((segment): segment is WorkSegment => segment.kind === "work");
-  const head = runs.filter((run) => visibleWorkParts(run.parts, showThinking).length > 0).at(-1) ?? runs.at(-1);
   const work = turnWork(turn.parts, rowKey);
   const drawn = (run: WorkSegment): boolean => visibleWorkParts(run.parts, showThinking).length > 0;
+  const head = runs.filter(drawn).at(-1) ?? runs.at(-1);
   const names = runNames(runs, work.at, memory?.runs ?? new Map(), drawn, memory?.dormant ?? new Map());
   const partNames = (shown: boolean) => new Map(runs.flatMap((run, index) => drawn(run) === shown ? run.parts.map((part) => [work.at.get(part)!, names[index]!] as const) : []));
   named.current = { runs: partNames(true), dormant: partNames(false) };
   // the words still arriving: a running turn's last part, not one waiting on the user (its words have stopped).
   // Narration is left alone: Codex commentary, the only kind, is recorded whole
   const streaming = live && !waiting ? turn.parts.at(-1) : undefined;
+  const last = segments.at(-1);
+  const lastVisible = last?.kind === "work" && !drawn(last) ? segments.at(-2) : last;
+  const afterUpdate = live && lastVisible?.kind === "commentary";
   const block = (run: WorkSegment | null) => {
-    const isHead = run === null || run === head;
+    if (run === null && afterUpdate && waiting) {
+      return <div role="status" className="work-block is-live is-waiting text-sm text-text-dim">
+        <span className="work-block-title-text">{t("Needs you")}</span>
+      </div>;
+    }
+    const isHead = run === null || (!afterUpdate && run === head);
     const key = run === null ? `work:${turn.parts.length}` : names[runs.indexOf(run)]!;
     return <WorkBlockView key={key} paneId={paneId} parts={run?.parts ?? []} work={work} memoryKey={key}
       duration={isHead ? formatWorkDuration(turn.ts, turn.end_ts ?? null) : null} startedAt={isHead ? turn.ts : null} live={live && isHead} waiting={waiting && isHead}
-      defaultOpen={workBlockStartsOpen({ live: live && isHead, waiting: waiting && isHead, last: run !== null && run === segments.at(-1) }, turn.parts, foldWork)}
-      showThinking={showThinking} expandThinking={expandThinking} pendingHead={isHead && answer.length === 0} />;
+      defaultOpen={workBlockStartsOpen({ live: live && isHead, waiting: waiting && isHead, last: run !== null && run === last }, run?.parts ?? [], foldWork)}
+      showThinking={showThinking} expandThinking={expandThinking} pendingHead={isHead && (afterUpdate || answer.length === 0)} />;
   };
   const agentName = agent ? agentDisplayLabel(agent) : null;
   const hasTools = !live && answer.length > 0 && turn.parts.some((part) => part.kind === "tool" && part.error !== true);
@@ -749,12 +757,12 @@ export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, liv
     </div>}
     <SkillActivityList parts={turn.parts} />
     {goal !== null && <GoalActivity goal={goal} />}
-    {/* the pending head stands only above no answer: one above words would leave a gap when the turn ends */}
-    {head === undefined && live && answer.length === 0 && block(null)}
     {segments.map((segment) => segment.kind === "work" ? block(segment)
+      : segment.kind === "commentary" ? segment.parts.map(part => <Markdown key={`update:${work.at.get(part)}`}>{part.text}</Markdown>)
       : answerItems(segment.parts, requestDetails).map((item) => item.kind === "text"
         ? <Markdown key={`answer:${work.at.get(item.part)}`} skills={skills} visualizations streaming={item.part === streaming} seen={seen.current}>{item.part.text}</Markdown>
         : <FailedRequests key={`failed:${work.at.get(item.parts[0]!)}`} at={work.at.get(item.parts[0]!)!} parts={item.parts} followed={work.at.get(item.parts.at(-1)!)! < turn.parts.length - 1} live={live} />))}
+    {(afterUpdate || (head === undefined && live && answer.length === 0)) && block(null)}
     {hasTools && <TurnFilesSummary parts={turn.parts} />}
     {answerText.length > 0 && <div className={`${CHAT_AGENT_META_BASE_CLS}${touchHide}`}>
       {/* a mouse reads one copy glyph and the words "Plain text"; touch reads the two formats */}

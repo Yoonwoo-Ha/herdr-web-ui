@@ -44,7 +44,7 @@ describe("live elapsed time", () => {
 const text = (value: string): ConversationPart => ({ kind: "text", text: value });
 const tool = (command: string): ConversationPart => ({ kind: "tool", name: "Bash", summary: command, input: JSON.stringify({ command }), output: "" });
 
-type Folds = { showThinking?: boolean; expandThinking?: boolean; foldWork?: boolean; requestDetails?: boolean };
+type Folds = { agent?: string; showThinking?: boolean; expandThinking?: boolean; foldWork?: boolean; requestDetails?: boolean };
 
 const render = (parts: ConversationPart[], state: { live: boolean; waiting?: boolean; arrived?: boolean }, role: ConversationTurn["role"] = "assistant", folds: Folds = {}, memory?: ChatRowMemory): string => {
   const turn: ConversationTurn = { role, ts: "2026-01-01T12:00:00Z", end_ts: "2026-01-01T12:01:00Z", parts };
@@ -138,6 +138,56 @@ describe("an agent turn's work blocks", () => {
 
 describe("the folds Settings → Chat starts a turn with", () => {
   const commentary = (value: string): ConversationPart => ({ kind: "text", text: value, phase: "commentary" });
+
+  it("keeps Codex updates visible between groups of commands while only the latest group runs", () => {
+    const parts = [commentary("Checking **inputs**."), tool("ls"), tool("pwd"), commentary("Testing next."), tool("bun test")];
+    const running = render(parts, { live: true }, "assistant", { agent: "codex" });
+    expect(titles(running)).toEqual(["Worked", "Working…"]);
+    expect(expanded(running)).toEqual([false, true]);
+    expect(running).toContain("2 commands");
+    expect(running).not.toContain("chat-agent-meta");
+    const folded = render(parts, { live: true }, "assistant", { agent: "codex", foldWork: true });
+    expect(expanded(folded)).toEqual([false, false]);
+    expect(expanded(render(parts, { live: false }, "assistant", { agent: "codex" }))).toEqual([false, false]);
+    const settled = render([...parts, text("Done.")], { live: false }, "assistant", { agent: "codex" });
+    for (const html of [running, folded, settled]) {
+      const order = ["Checking ", "2 commands", "Testing next.", "1 command"].map(word => html.indexOf(word));
+      expect(order.every((pos, i) => pos >= 0 && (!i || pos > order[i - 1]!))).toBe(true);
+      expect(html).not.toContain("work-narration");
+    }
+    expect(titles(settled)).toEqual(["Worked", "Worked for 1m"]);
+    expect(expanded(settled)).toEqual([false, false]);
+    expect(titles(render(parts, { live: true }, "assistant", { agent: "claude" }))).toEqual(["Working…"]);
+  });
+
+  it("moves the activity indicator below the latest Codex update when no new tool has started", () => {
+    const parts = [tool("ls"), commentary("Next step.")];
+    for (const tail of [[], [reasoning]]) {
+      const html = render([...parts, ...tail], { live: true }, "assistant", { agent: "codex" });
+      expect(titles(html)).toEqual(["Worked", "Working…"]);
+      expect(expanded(html)).toEqual([false]);
+      expect(html.indexOf("Next step.")).toBeLessThan(html.indexOf("Working…"));
+    }
+    const shown = render([...parts, reasoning], { live: true }, "assistant", { agent: "codex", showThinking: true });
+    expect(titles(shown)).toEqual(["Worked", "Working…"]);
+    expect(expanded(shown)).toEqual([false, true]);
+  });
+
+  it("leaves a standalone Codex update visible without an empty work group or answer controls", () => {
+    const html = render([commentary("Still looking.")], { live: false }, "assistant", { agent: "codex", foldWork: true });
+    expect(html).toContain("Still looking.");
+    expect(titles(html)).toEqual([]);
+    expect(html).not.toContain("chat-agent-meta");
+  });
+
+  it("keeps the wait visible below a Codex update before the next call appears", () => {
+    for (const previous of [[], [tool("ls")]]) {
+      const html = render([...previous, commentary("I need your approval.")], { live: true, waiting: true }, "assistant", { agent: "codex" });
+      expect(titles(html)).toEqual(previous.length ? ["Worked", "Needs you"] : ["Needs you"]);
+      expect(html.indexOf("Needs you")).toBeGreaterThan(html.indexOf("I need your approval."));
+      expect(html).not.toContain("work-block-wool");
+    }
+  });
 
   it("starts every work block folded with Collapse work on, including running and waiting ones", () => {
     const parts = [tool("ls"), tool("cat a")];

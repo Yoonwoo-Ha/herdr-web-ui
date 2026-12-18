@@ -20,14 +20,20 @@ export function splitTurn(parts: ConversationPart[]): SplitTurn {
   return { work: parts.filter(isWork), answer: parts.filter(isAnswer) };
 }
 
-export type TurnSegment = { kind: "work"; start: number; parts: ConversationPart[] } | { kind: "answer"; start: number; parts: TextPart[] };
+export type TurnSegment =
+  | { kind: "work"; start: number; parts: ConversationPart[] }
+  | { kind: "commentary"; start: number; parts: TextPart[] }
+  | { kind: "answer"; start: number; parts: TextPart[] };
 export type WorkSegment = Extract<TurnSegment, { kind: "work" }>;
 
-export function turnSegments(parts: ConversationPart[]): TurnSegment[] {
+export function turnSegments(parts: ConversationPart[], agent?: string | null): TurnSegment[] {
   const segments: TurnSegment[] = [];
   parts.forEach((part, index) => {
     const last = segments.at(-1);
-    if (isAnswer(part)) {
+    if (agent === "codex" && isProse(part) && part.phase === "commentary") {
+      if (last?.kind === "commentary") last.parts.push(part);
+      else segments.push({ kind: "commentary", start: index, parts: [part] });
+    } else if (isAnswer(part)) {
       if (last?.kind === "answer") last.parts.push(part);
       else segments.push({ kind: "answer", start: index, parts: [part] });
     } else if (isWork(part)) {
@@ -77,7 +83,7 @@ export function foldedRequestsMatch(turn: ConversationTurn, match: string): numb
   const part = index === undefined ? undefined : turn.parts[index];
   if (turn.role === "user" || part?.kind !== "text" || part.failed !== true) return null;
   for (const segment of turnSegments(turn.parts)) {
-    if (segment.kind === "work") continue;
+    if (segment.kind !== "answer") continue;
     const row = answerItems(segment.parts, true).find((item) => item.kind === "failed" && item.parts.includes(part));
     if (row?.kind === "failed") return turn.parts.indexOf(row.parts[0]!);
   }
