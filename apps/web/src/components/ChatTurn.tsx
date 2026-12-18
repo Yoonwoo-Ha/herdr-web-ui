@@ -734,7 +734,11 @@ export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, liv
   const streaming = live && !waiting ? turn.parts.at(-1) : undefined;
   const last = segments.at(-1);
   const lastVisible = last?.kind === "work" && !drawn(last) ? segments.at(-2) : last;
-  const afterUpdate = live && lastVisible?.kind === "commentary";
+  // Codex's words still arriving come with no phase yet (its live preview), as often a report as its answer: the work
+  // under way stays below them, as below a report, rather than above them and then below once they are recorded
+  const unrecorded = agent === "codex" && live && !waiting && lastVisible?.kind === "answer"
+    && lastVisible.parts.at(-1) === turn.parts.at(-1) && lastVisible.parts.every((part) => part.phase === undefined);
+  const afterUpdate = live && (lastVisible?.kind === "commentary" || unrecorded);
   const block = (run: WorkSegment | null) => {
     if (run === null && afterUpdate && waiting) {
       return <div role="status" className="work-block is-live is-waiting text-sm text-text-dim">

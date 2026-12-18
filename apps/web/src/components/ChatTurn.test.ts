@@ -139,6 +139,54 @@ describe("an agent turn's work blocks", () => {
 describe("the folds Settings → Chat starts a turn with", () => {
   const commentary = (value: string): ConversationPart => ({ kind: "text", text: value, phase: "commentary" });
 
+  describe("Codex's words still arriving with no phase", () => {
+    const text = (value: string): ConversationPart => ({ kind: "text", text: value });
+    const before = (html: string, first: string, second: string) => {
+      const at = html.indexOf(first), then = html.lastIndexOf(second);
+      expect(at, first).toBeGreaterThanOrEqual(0);
+      expect(then, second).toBeGreaterThanOrEqual(0);
+      return at < then;
+    };
+    const working = (html: string) => html.match(/Working…/g)?.length ?? 0;
+
+    it("keeps the work under way below them, drawn once", () => {
+      const html = render([commentary("Starting."), tool("ls"), text("Next step arriving")], { live: true }, "assistant", { agent: "codex" });
+      expect(before(html, "Next step arriving", "Working…")).toBe(true);
+      expect(working(html)).toBe(1);
+    });
+
+    it("keeps it there once they are recorded as a report", () => {
+      const html = render([commentary("Starting."), tool("ls"), commentary("Next step arriving")], { live: true }, "assistant", { agent: "codex" });
+      expect(before(html, "Next step arriving", "Working…")).toBe(true);
+      expect(working(html)).toBe(1);
+    });
+
+    it("draws none below them once they are the final answer of a turn that ended", () => {
+      const html = render([commentary("Starting."), tool("ls"), { kind: "text", text: "All done.", phase: "final_answer" }], { live: false }, "assistant", { agent: "codex" });
+      expect(html).toContain("All done.");
+      expect(working(html)).toBe(0);
+    });
+
+    it("leaves a final answer Codex has recorded where it was while the turn still runs: the work above it", () => {
+      const html = render([commentary("Starting."), tool("ls"), { kind: "text", text: "All done.", phase: "final_answer" }], { live: true }, "assistant", { agent: "codex" });
+      expect(before(html, "Working…", "All done.")).toBe(true);
+      expect(working(html)).toBe(1);
+    });
+
+    it("leaves a turn waiting on the person with its run as the head that says so", () => {
+      const html = render([commentary("Starting."), tool("ls"), text("A question for you")], { live: true, waiting: true }, "assistant", { agent: "codex" });
+      expect(html).toContain("A question for you");
+      expect(working(html)).toBe(0);
+      expect(html).toContain("Needs you");
+    });
+
+    it("leaves other agents as they were: the work above their streaming words", () => {
+      const html = render([tool("ls"), text("Streaming words")], { live: true }, "assistant", { agent: "claude" });
+      expect(before(html, "Working…", "Streaming words")).toBe(true);
+      expect(working(html)).toBe(1);
+    });
+  });
+
   it("keeps Codex updates visible between groups of commands while only the latest group runs", () => {
     const parts = [commentary("Checking **inputs**."), tool("ls"), tool("pwd"), commentary("Testing next."), tool("bun test")];
     const running = render(parts, { live: true }, "assistant", { agent: "codex" });
