@@ -796,9 +796,13 @@ export function PaneTerminal({
     const socket = socketRef.current;
     if (socket) socket.takeOver(pane, socket.offersWindowsFit(pane) ? fitRef.current?.proposeDimensions() : undefined);
   };
+  // a refused answer whose text may have been typed (PromptCard, or a typed answer from the composer): the PC and pane it
+  // was sent to, taken when it was sent, so a refusal coming late never lands on another PC's pane of the same id
+  const [answerLeft, setAnswerLeft] = useState<{ owner: string; at: number } | null>(null);
+  const noteAnswerLeft = useCallback((machine: string, pane: string) => setAnswerLeft({ owner: paneStorageId(machine, pane), at: Date.now() }), []);
   const noticesDocked = presented && paneId !== null && chatView && !secretActive && !observing && !ended;
   const canTakeOver = socketRef.current?.canTakeOver() === true;
-  const noticeItems = paneNoticeItems({ paneId, machineId, observing, canTakeOver, onOpenHere: openHere, held, outputError, ended, connected, draft, secretActive, sendDraft, discardDraft, clipboardNote, stillOpen, showStillOpen, t });
+  const noticeItems = paneNoticeItems({ paneId, machineId, observing, canTakeOver, onOpenHere: openHere, held, outputError, ended, connected, draft, secretActive, sendDraft, discardDraft, clipboardNote, stillOpen, showStillOpen, answerLeft, t });
   const settledNotices = settleDismissed(dismissedNotices, noticeItems);
   if (settledNotices !== dismissedNotices) setDismissedNotices(settledNotices);
   const shownNotices = noticesDocked ? arrangeNotices(noticeItems, settledNotices) : [];
@@ -814,7 +818,7 @@ export function PaneTerminal({
   const noteSent = useCallback((pane: string, text: string) => {
     if (autoTabNamesRef.current) learnFromSend(machineIdRef.current, pane, agentRef.current, text);
   }, []);
-  const { composerSend, actOnPending, waitingAnswer } = useComposerSends({ agent, agentStatus, codexTarget, claudeTarget, openCodeTarget, answerPanePrompt, answering, answerPending, draftHeldForRef, dropSecondEscape, ended, heldByOpenQueue, heldRef, inputAtRest, observeRef, paneId, paneRef, pendingAnswer, pendingScopeRef, queueOwner, queueStore, machineId, secretRef, setPendingAnswer, setPromptRefresh, settings, noteSent, socketRef, stillOpenNote, stillOpenNotedRef, stillOpenRef, submitComposerMessage, submitRetention, t, chatNavigation, setChatLocalSend, sessionRef });
+  const { composerSend, actOnPending, waitingAnswer } = useComposerSends({ onAnswerMayRemain: noteAnswerLeft, agent, agentStatus, codexTarget, claudeTarget, openCodeTarget, answerPanePrompt, answering, answerPending, draftHeldForRef, dropSecondEscape, ended, heldByOpenQueue, heldRef, inputAtRest, observeRef, paneId, paneRef, pendingAnswer, pendingScopeRef, queueOwner, queueStore, machineId, secretRef, setPendingAnswer, setPromptRefresh, settings, noteSent, socketRef, stillOpenNote, stillOpenNotedRef, stillOpenRef, submitComposerMessage, submitRetention, t, chatNavigation, setChatLocalSend, sessionRef });
 
   // Capture the owner's pane for the entire upload batch, even across a pane switch.
   const uploadImage = useCallback(async (file: Blob) => {
@@ -938,6 +942,7 @@ export function PaneTerminal({
             pageScroll={pageScroll}
             refreshKey={chatRefresh}
             invalidationKey={chatInvalidation}
+            onAnswerMayRemain={noteAnswerLeft}
             onConversationWatch={onConversationWatch}
             onConversationDelta={onConversationDelta}
             conversationPushes={conversationPushes && !released && chatView}

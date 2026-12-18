@@ -27,11 +27,13 @@ export interface PaneNoticeInputs {
   clipboardNote: string | null;
   stillOpen: StillOpen | null;
   showStillOpen: () => void;
+  /** an answer refused after its text was typed into the agent (`owner`: the pane, paneStorageId; `at`: when) */
+  answerLeft: { owner: string; at: number } | null;
   t: Translate;
 }
 
 /** The rows the chat lens docks over its composer in place of the terminal's banners. */
-export function paneNoticeItems({ paneId, machineId, observing, canTakeOver, onOpenHere, held, outputError, ended, connected, draft, secretActive, sendDraft, discardDraft, clipboardNote, stillOpen, showStillOpen, t }: PaneNoticeInputs): ComposerNoticeRow[] {
+export function paneNoticeItems({ paneId, machineId, observing, canTakeOver, onOpenHere, held, outputError, ended, connected, draft, secretActive, sendDraft, discardDraft, clipboardNote, stillOpen, showStillOpen, answerLeft, t }: PaneNoticeInputs): ComposerNoticeRow[] {
   const noticeItems: ComposerNoticeRow[] = [];
   if (paneId !== null) {
     const owner = paneStorageId(machineId, paneId);
@@ -63,6 +65,11 @@ export function paneNoticeItems({ paneId, machineId, observing, canTakeOver, onO
       id: `${owner}:still-open`, priority: "urgent", revision: stillOpen.named ? stillOpen.command : "", warning: false, mark: <SquareTerminal />,
       text: stillOpen.named ? t("{command} is still open in the terminal", { command: stillOpen.command }) : t("A screen is still open in the terminal"),
       actions: <button type="button" className={COMPOSER_NOTICE_ACTION_CLASS} onClick={showStillOpen}>{t("Show terminal")}</button>,
+    });
+    // a refused answer whose text was typed first: it may stand in the agent's input, where the next message would join it
+    if (answerLeft !== null && answerLeft.owner === owner) noticeItems.push({
+      id: `${owner}:answer-left`, priority: "urgent", revision: String(answerLeft.at), warning: true, mark: <TriangleAlert />,
+      text: t("The answer could not be confirmed as sent. A draft may be left in Codex's input: check it before you send anything next."),
     });
   }
   return noticeItems;

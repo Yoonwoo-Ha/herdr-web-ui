@@ -385,6 +385,8 @@ const BASE: Record<string, string> = {
   "{h}h {m}m": "{h}시간 {m}분",
 
   "The question on screen changed; check it and answer again.": "화면의 질문이 바뀌었습니다. 확인하고 다시 답하세요.",
+  "The answer could not be confirmed as sent.": "답변 전송을 확인할 수 없습니다.",
+  "The answer could not be confirmed as sent. A draft may be left in Codex's input: check it before you send anything next.": "답변 전송을 확인할 수 없습니다. Codex 입력창에 초안이 남아 있을 수 있으니 다음 전송 전에 확인하세요.",
   "Reconnect": "다시 연결",
   "Discard": "버리기",
   "Undo": "되돌리기",

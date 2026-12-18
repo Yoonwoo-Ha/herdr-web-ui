@@ -636,6 +636,8 @@ ${questions[question]!.options.map((label, index) => `│  ${cursor === index ? 
         const response = await answer(queued.id, custom ? { custom_text: "private" } : { option_index: 1 }, { codexHome: home, beforeKey });
         if (scenario === "unpainted arrow key") expect(typed).toBe(true);
         expect(response.status).toBe(scenario === "custom" ? 200 : 409);
+        // the refusal says whether the answer's own text went to Codex first: only after it was typed, the code unchanged
+        if (response.status === 409) expect(response).toEqual({ status: 409, code: "prompt_changed", answerTyped: scenario === "edited input" ? true : undefined });
         const expected = custom ? ["alt+up", "down", "down", "text:private"] : ["alt+up", "down"];
         if (scenario === "custom") expected.push("enter");
         expect(pane.sent).toEqual(expected);
@@ -686,7 +688,10 @@ ${questions[question]!.options.map((label, index) => `│  ${cursor === index ? 
         };
         const beforeKey = async () => { if (scenario === "switch before Enter") pane.rollout = path("b"); };
         const choice = custom ? { custom_text: "private answer" } : { option_index: move ? 1 : 0 };
-        expect(await answer(queued.id, choice, { codexHome: home, beforeKey })).toEqual({ status: 409, code: "prompt_changed" });
+        const refused = await answer(queued.id, choice, { codexHome: home, beforeKey });
+        expect(refused).toEqual({ status: 409, code: "prompt_changed" });
+        // refused before its text was written: nothing of it can be in the editor, and the refusal does not say it may be
+        expect(refused.answerTyped).toBeUndefined();
         expect(pane.sent).toEqual(scenario === "replacement call" ? [] : move ? ["alt+up", "down"]
           : custom ? ["alt+up", "down", "down"] : ["alt+up"]);
       });

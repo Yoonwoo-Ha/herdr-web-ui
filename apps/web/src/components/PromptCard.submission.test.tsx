@@ -156,6 +156,71 @@ async function withFailingCard(prompt: InteractivePrompt, run: (card: { sent: Pr
   }
 }
 
+describe("an answer refused after its text was typed into the agent (answer_typed)", () => {
+  const prompt: InteractivePrompt = { id: "async", agent: "codex", kind: "question", title: "Question", question: "Any note?", body: null,
+    options: [{ label: "Type something", description: null }], multi_select: false, custom_option_index: 0 };
+  const shortWords = "The answer could not be confirmed as sent.";
+  const typedWords = "The answer could not be confirmed as sent. A draft may be left in Codex's input: check it before you send anything next.";
+  const changedWords = "The question on screen changed; check it and answer again.";
+  const refusal = (answerTyped: boolean, status = 409, code = "prompt_changed") => new ApiError("/api/pane/prompt/answer", status, "changed", code, null, false, answerTyped);
+  const sendTyped = async (root: () => HTMLElement) => {
+    await page.type(page.one<HTMLInputElement>("input"), "my own words");
+    const send = [...root().querySelectorAll("button")].filter((node) => node.textContent?.trim() === "Send");
+    expect(send).toHaveLength(1);
+    await act(async () => { send[0]!.click(); });
+  };
+
+  for (const answerTyped of [true, false]) it(`says so and tells the pane ${answerTyped ? "once typed" : "never before typing"}, sending nothing more`, async () => {
+    const told: number[] = [];
+    let kept = "";
+    await withFailingCard(prompt, async ({ sent, root, settle, update }) => {
+      await update({ onAnswerMayRemain: () => told.push(1), onTextChange: (text) => { kept = text; } });
+      await sendTyped(root);
+      await settle(refusal(answerTyped));
+      expect(sent).toHaveLength(1);
+      expect(told).toHaveLength(answerTyped ? 1 : 0);
+      expect(kept).toBe("my own words");
+      // the pane's notice says what to check: the card says only that the answer is unconfirmed, the long words once
+      const text = root().textContent ?? "";
+      expect(text.includes(shortWords)).toBe(answerTyped);
+      expect(text.includes(typedWords)).toBe(false);
+      expect(text.includes(changedWords)).toBe(!answerTyped);
+    });
+  });
+
+  it("keeps the whole warning on a card that has no notice to show it", async () => {
+    await withFailingCard(prompt, async ({ root, settle }) => {
+      await sendTyped(root);
+      await settle(refusal(true));
+      expect(root().textContent).toContain(typedWords);
+    });
+  });
+
+  it("reads answer_typed only on a 409 prompt_changed: a 400 invalid_answer carrying it warns of nothing typed", async () => {
+    const told: number[] = [];
+    await withFailingCard(prompt, async ({ root, settle, update }) => {
+      await update({ onAnswerMayRemain: () => told.push(1) });
+      await sendTyped(root);
+      await settle(refusal(true, 400, "invalid_answer"));
+      expect(told).toEqual([]);
+      expect(root().textContent).toContain(changedWords);
+      expect(root().textContent).not.toContain(shortWords);
+    });
+  });
+
+  it("tells the pane the answer was sent from, though the card was given another one before the refusal came", async () => {
+    const sentFrom: string[] = [];
+    await withFailingCard(prompt, async ({ root, settle, update }) => {
+      await update({ onAnswerMayRemain: () => sentFrom.push("m1:p1") });
+      await page.type(page.one<HTMLInputElement>("input"), "my own words");
+      await act(async () => { [...root().querySelectorAll("button")].find((node) => node.textContent?.trim() === "Send")!.click(); });
+      await update({ onAnswerMayRemain: () => sentFrom.push("m2:p1") });
+      await settle(refusal(true));
+      expect(sentFrom).toEqual(["m1:p1"]);
+    });
+  });
+});
+
 describe("a failed answer's Retry never sends a selection the user has since changed", () => {
   const buttonWith = (root: HTMLElement, className: string) => root.querySelectorAll<HTMLButtonElement>(`button.${className}`);
   const checkboxes = (root: HTMLElement) => root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');

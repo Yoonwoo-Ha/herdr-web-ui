@@ -390,6 +390,8 @@ const BASE: Record<string, string> = {
   "{h}h {m}m": "{h} 小时 {m} 分",
 
   "The question on screen changed; check it and answer again.": "屏幕上的问题已变化。请查看后重新回答。",
+  "The answer could not be confirmed as sent.": "无法确认回答已发送。",
+  "The answer could not be confirmed as sent. A draft may be left in Codex's input: check it before you send anything next.": "无法确认回答已发送。Codex 输入框中可能留有草稿，下次发送前请先检查。",
   "Reconnect": "重新连接",
   "Discard": "丢弃",
   "Undo": "撤销",

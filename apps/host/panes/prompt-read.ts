@@ -851,8 +851,15 @@ export type AnswerWay = "native" | "record" | "screen";
 export const readFromRecord = (parsed: ParsedPrompt): boolean =>
   parsed.omoQuestion !== undefined || parsed.ompCall !== undefined || parsed.copilotAsk !== undefined || parsed.record !== undefined || parsed.responder.startsWith("pi-questionnaire-");
 
-export function promptChanged(): Response {
-  return jsonResponse({ error: { code: "prompt_changed", message: "The interactive prompt changed; reopen it and try again." } }, 409);
+/**
+ * The answer's refusal. `answerTyped`: the answer's own text was written to the terminal (or its write's reply was lost)
+ * before the refusal, so it may stand in the agent's input now; said as `answer_typed`, the code unchanged. Why the
+ * prompt changed, and whether the text is still there, is not told: neither is known.
+ */
+export function promptChanged(answerTyped = false): Response {
+  return jsonResponse({ error: { code: "prompt_changed", message: answerTyped
+    ? "The answer could not be confirmed as sent; its text may be left in the agent's input."
+    : "The interactive prompt changed; reopen it and try again.", ...(answerTyped ? { answer_typed: true } : {}) } }, 409);
 }
 
 export interface PromptRequestOptions {
