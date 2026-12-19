@@ -13,8 +13,6 @@ export type RecordRefusal = "record_invalid" | "signature_invalid" | "account_mi
 
 /** What holds an `add` back on this PC (mailbox.ts `gates`). */
 export interface AddGates {
-  /** A flag-on mailbox keeps signed adds pending until its whole snapshot commits. */
-  readonly deferAdd?: (record: AccountRecord) => boolean;
   /** the PC waits for the member that linked it first to hand it the account's devices */
   enrolling(): boolean;
   /** T36: a self-leave is not held by a queued remove for its own key. */

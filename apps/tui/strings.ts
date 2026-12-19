@@ -50,7 +50,6 @@ export const STRINGS = {
   dotEmpty: "○",
 
   // Mode bar labels
-  modeTerminal: "TERMINAL",
   modePrefix: "PREFIX",
   modeNavigate: "NAVIGATE",
   modeResize: "RESIZE",
@@ -65,8 +64,6 @@ export const STRINGS = {
   offlineDetail: (code: string | null): string => `${STRINGS.offlineTitle}: ${STRINGS.offlineCommand}${code ? ` (${code})` : ""}`,
   offlinePaneBanner: (): string => `${STRINGS.offlineTitle} · ${STRINGS.offlineCommand}`,
   appOwnedCore: "the Herdr app arranges this core",
-  emptyCoreTitle: "No workspaces yet",
-  emptyCoreOffer: (folder: string, key: string | null): string => `New workspace in ${folder}${key === null ? "" : ` (${key})`}`,
 
 
   // Pane states & border notices

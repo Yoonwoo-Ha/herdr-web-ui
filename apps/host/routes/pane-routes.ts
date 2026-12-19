@@ -49,12 +49,6 @@ function summaryStoreFor(agents: AgentController): SummaryStore {
   return store;
 }
 
-export function clearPaneSummaryCacheForTests(agents: AgentController): void {
-  const store = summaryStores.get(agents);
-  store?.reads.clear();
-  store?.cache.clear();
-}
-
 function invalidatePaneSummary(agents: AgentController, paneId: string): void {
   summaryStores.get(agents)?.cache.delete(paneId);
 }

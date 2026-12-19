@@ -54,10 +54,6 @@ export function claudeArtifacts(path: string): ClaudeArtifact[] {
   return [...state.pages.values()].reverse();
 }
 
-export function forgetArtifacts(): void {
-  reads.clear();
-}
-
 function artifactLine(read: Read, line: string): void {
   if (!line.includes('"name":"Artifact"') && !(read.calls.size > 0 && line.includes('"tool_result"'))) return;
   let entry: Row | null;
