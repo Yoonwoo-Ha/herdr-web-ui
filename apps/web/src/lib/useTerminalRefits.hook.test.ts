@@ -54,19 +54,25 @@ describe("useTerminalRefits", () => {
   });
 
   const ref = <T,>(current: T): RefObject<T> => ({ current });
-  function Probe({ chatView = false }: { chatView?: boolean }) {
+  let reattaches = 0;
+  let fits = 0;
+  function Probe({ chatView = false, keepWidth = false }: { chatView?: boolean; keepWidth?: boolean }) {
+    const keepWidthRef = ref(keepWidth);
     const deps: TerminalRefitsDeps = {
       activeRef: ref(false), autoSelected: false, baseFontRef: ref(13), pinchingRef: ref(false), fontSettledRef: ref(fontSettled()),
-      chatView, chatViewRef: ref(chatView), coarseRef: ref(false), findOpenRef: ref(false), fitRef: ref(null), fittedRef: ref(() => {}),
-      fixedGridRef: ref(false), follow: false, followCursorRef: ref(() => {}), keyboardHoldsRef: ref(() => false),
+      chatView, chatViewRef: ref(chatView), coarseRef: ref(false), findOpenRef: ref(false),
+      fitRef: ref({ fit: () => { fits += 1; }, proposeDimensions: () => undefined } as unknown as NonNullable<TerminalRefitsDeps["fitRef"]["current"]>),
+      fittedRef: ref(() => {}),
+      fixedGridRef: ref(false), follow: false, keepWidth, keepWidthRef, reattachRef: ref(() => { reattaches += 1; }), retireOutputRef: ref(() => {}),
+      followCursorRef: ref(() => {}), keyboardHoldsRef: ref(() => false),
       observeRef: ref(false), colors: COLORS, paneRef: ref(PANE), peekRef: ref(null),
-      sharedGridRef: ref(null), shown: true, sizesPty: () => true, socketRef: ref(client), termRef, terminalFontFamily: "", terminalFontSize: 13,
+      sharedGridRef: ref(null), shown: true, sizesPty: () => !keepWidthRef.current, socketRef: ref(client), termRef, terminalFontFamily: "", terminalFontSize: 13,
     };
     useTerminalRefits(deps);
     return null;
   }
-  const draw = async (chatView = false): Promise<void> => {
-    await page.render(createElement(Probe, { chatView }));
+  const draw = async (chatView = false, keepWidth = false): Promise<void> => {
+    await page.render(createElement(Probe, { chatView, keepWidth }));
   };
 
   it("takes the history the browser keeps to its newest rows once as the chat stops covering the grid, and not under a selection", async () => {
@@ -83,5 +89,24 @@ describe("useTerminalRefits", () => {
     await draw(true);
     await draw(false);
     expect(bottoms).toBe(1);
+  });
+
+  it("releases size and reattaches when switching to original width, then refits and resizes when returning to fit", async () => {
+    Object.defineProperty(page.window.document, "visibilityState", { configurable: true, value: "visible" });
+    Object.defineProperty(page.window.document, "hasFocus", { configurable: true, value: () => true });
+    reattaches = 0;
+    fits = 0;
+    termRef.current = { cols: 45, rows: 30, options: {}, hasSelection: () => false, scrollToBottom: () => {} } as unknown as GhosttyTerminal;
+    await draw(false, false);
+    const from = FakeSocket.last.sent.length;
+    await draw(false, true);
+    expect(reattaches).toBe(1);
+    expect(FakeSocket.last.sent.slice(from).map((frame) => frame.type)).toEqual(["release-size", "detach"]);
+    client.attach(PANE, 120, 30, true, true);
+    const fitsBeforeReturn = fits;
+    const beforeFit = FakeSocket.last.sent.length;
+    await draw(false, false);
+    expect(fits - fitsBeforeReturn).toBe(1);
+    expect(FakeSocket.last.sent.slice(beforeFit)).toEqual([{ type: "resize", pane_id: PANE, cols: 45, rows: 30 }]);
   });
 });

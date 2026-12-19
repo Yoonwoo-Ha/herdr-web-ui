@@ -12,6 +12,10 @@ ARG GH_SHA256=bb766f710eef8ede859c18578c72c327597cd4c8a85b06001b1f3843c6019386
 ARG PLAYWRIGHT_VERSIONS="1.63.0 1.65.2"
 ARG BUN_VERSION=1.4.4
 ARG BUN_SHA256=bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c
+# Other Bun releases a job may ask for (setup-ci's bun-version), each "<version>:<SHA-256 of bun-linux-x64.zip>", under
+# /opt/bun/<version>; scripts/ci-preinstalled-tools.sh puts the one asked for first on PATH. A bump lists the new
+# release here first and moves BUN_VERSION to it last, as older checkouts check BUN_VERSION only (README "Bun bump").
+ARG BUN_MORE_VERSIONS="1.4.5:94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb"
 ARG NODE_VERSION=22.23.3
 ARG NODE_SHA256=1084aa36196bba4c3a5e69a1ee388a6e4ff729dad09445fbcd434b28fe3c24af
 ARG HERDR_VERSION=0.9.3
@@ -40,6 +44,17 @@ RUN curl -fsSL -o /tmp/bun.zip \
  && install -m 0755 /tmp/bun-linux-x64/bun /usr/local/bin/bun \
  && ln -s /usr/local/bin/bun /usr/local/bin/bunx \
  && rm -rf /tmp/bun.zip /tmp/bun-linux-x64
+
+RUN for pin in ${BUN_MORE_VERSIONS}; do \
+      version="${pin%%:*}"; sha="${pin#*:}"; \
+      curl -fsSL -o /tmp/bun.zip "https://github.com/oven-sh/bun/releases/download/bun-v${version}/bun-linux-x64.zip" \
+      && echo "${sha}  /tmp/bun.zip" | sha256sum -c - \
+      && unzip -q /tmp/bun.zip -d /tmp \
+      && install -D -m 0755 /tmp/bun-linux-x64/bun "/opt/bun/${version}/bun" \
+      && ln -s bun "/opt/bun/${version}/bunx" \
+      && [ "$("/opt/bun/${version}/bun" --version)" = "${version}" ] \
+      && rm -rf /tmp/bun.zip /tmp/bun-linux-x64 || exit 1; \
+    done
 
 RUN curl -fsSL -o /tmp/node.tar.gz \
       "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz" \

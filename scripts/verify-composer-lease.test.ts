@@ -6,10 +6,9 @@ import { composerLeaseSlice, drift } from "./verify-composer-lease.ts";
 const procedure = `Composer send-lease code changed. Before recording new pins:
 1. Walk the changed declarations and their callers against .claude/skills/verify-composer-lease/ComposerLease.tla.
    Update affected actions, bounds and view.ts. A synchronous task reads one ordered prefix; do not split its reads into steps.
-2. From the repo root, set TLA2TOOLS_JAR to the absolute jar path. Copy the skill outside the checkout and run every config:
-   export TMPDIR="$HOME/.cache/ovis-tmp/composer-lease"
-   mkdir -p "$TMPDIR" && dir=$(mktemp -d "$TMPDIR/tlc-XXXXXX") && cp -R .claude/skills/verify-composer-lease/. "$dir/" && cd "$dir"
-   for cfg in *.cfg; do java -Djava.io.tmpdir="$TMPDIR" -cp "$TLA2TOOLS_JAR" tlc2.TLC -workers 8 -config "$cfg" -metadir "meta-\${cfg%.cfg}" ComposerLease.tla > "\${cfg%.cfg}.log" 2>&1; done
+2. From the repo root, run every config with tla-ts (no Java needed):
+   bun run verify:tla composer
+   (To cross-check with official Java TLC instead, set TLA2TOOLS_JAR and pass --engine tlc.)
 3. ComposerLease.cfg and passing-* must exhaust. Each finding-* and broken-* must violate its named rule.
    Compare with README.md and validate new traces against the actual code. When a finding is fixed,
    restore its timing to the main run; do not weaken an invariant or simply record new pins.

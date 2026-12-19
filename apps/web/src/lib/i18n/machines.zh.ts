@@ -124,6 +124,7 @@ export const MACHINES_ZH: Record<string, string> = {
   "Update this PC's Ovis": "更新此 PC 的 Ovis",
   "Update this PC's Ovis on that PC": "请在那台 PC 上更新 Ovis",
   "It is older than this app and runs on its own, so it cannot be updated from here.": "它比本应用旧且独立运行，无法从这里更新。",
+  "Open {name} in Ovis in a new tab": "在新标签页中打开 {name} 的 Ovis",
   "Open that PC's Ovis": "打开那台 PC 的 Ovis",
   "Open it on that PC or through its own tailnet address:": "在那台 PC 上打开，或通过它自己的 tailnet 地址打开：",
   "{name}'s own Ovis needs an update to reconnect{others}.": "{name} 的 Ovis 需要更新才能重新连接{others}。",

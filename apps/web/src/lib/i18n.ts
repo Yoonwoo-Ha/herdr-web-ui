@@ -10,7 +10,7 @@ import { useMemo } from "react";
 import { DICTIONARIES } from "./i18n/dictionaries.ts";
 import type { Language, LanguageSetting } from "./i18n/language.ts";
 import { currentLanguage, LOCALE_TAGS } from "./i18n/current.ts";
-import { useSettings } from "./settings.ts";
+import { useResolvedLanguage } from "./settingsSelectors.ts";
 
 export { languageLoaded, loadLanguage } from "./i18n/dictionaries.ts";
 export { LANGUAGE_SETTINGS, resolveLanguage, type Language, type LanguageSetting } from "./i18n/language.ts";
@@ -32,11 +32,11 @@ export function t(key: string, vars?: Vars): string {
 export type Translate = (key: string, vars?: Vars) => string;
 
 export function useT(): Translate {
-  const { resolvedLanguage } = useSettings();
+  const resolvedLanguage = useResolvedLanguage();
   return useMemo<Translate>(() => (key, vars) => translate(resolvedLanguage, key, vars), [resolvedLanguage]);
 }
 
 export function useLocale(): string {
-  const { resolvedLanguage } = useSettings();
+  const resolvedLanguage = useResolvedLanguage();
   return LOCALE_TAGS[resolvedLanguage];
 }

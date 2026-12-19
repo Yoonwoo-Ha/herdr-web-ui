@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { closeSync, openSync, readSync, statSync, type Stats } from "node:fs";
+import type { Stats } from "node:fs";
+import { open, stat } from "node:fs/promises";
 import type { HerdrPane, InteractivePrompt, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { agentDriver } from "../agents/agent-driver.ts";
 import { OVIS_CODEX_SOURCE } from "../../../packages/protocol/live-session.ts";
@@ -282,20 +283,19 @@ export async function queuedQuestionCurrent(paneId: string, queued: ParsedPrompt
     const beforeServed = servedSelection(paneId)?.selection;
     const beforeInput = inputLedger.mark(paneId);
     if (await rollout() !== source.path) return false;
-    const before = statSync(source.path);
+    const before = await stat(source.path);
     if (rolloutHeader(source.path)?.id !== source.thread) return false;
     const answered = target !== "collapsed" && target.answered === true;
     // the unanswered questions as the lookup starts, all of them in order, and the rollout's last bytes they were read from
     let asked: string | null = null;
-    let tail: Buffer | null = null;
     if (!answered) {
       const unanswered = await unansweredCodexQuestions(source.path);
       // Skipping writes no reply. A new call can replace the current question even after a cursor move.
       if (unanswered.at(-1)?.key !== source.latest || !unanswered.some(question => question.key === source.key)) return false;
-      if (!sameStat(before, statSync(source.path))) return false;
       asked = questionKeys(unanswered);
-      tail = rolloutEnd(source.path, before.size);
     }
+    const tail = await rolloutEnd(source.path, before.size);
+    if (!sameStat(before, await stat(source.path))) return false;
     // Resolve the owner after each viewport. Two conversations can show identical menus.
     const ownedScreen = async () => {
       const screen = await liveScreen(paneId);
@@ -309,20 +309,18 @@ export async function queuedQuestionCurrent(paneId: string, queued: ParsedPrompt
       const again = screen === null ? null : await ownedScreen();
       if (screen === null || again === null || withoutCodexClocks(again) !== withoutCodexClocks(screen)) return false;
     } else if (!matchesScreen(await liveScreen(paneId))) return false;
-    const after = statSync(source.path);
+    const after = await stat(source.path);
     if (before.ino !== after.ino) return false;
-    if (answered || asked === null || tail === null) {
-      if (!sameStat(before, after)) return false;
-    } else {
-      // Codex at work appends to its rollout all the time. Only an append is let through: a shorter file, one written
-      // over at the same length, or one whose old end changed is refused. Then the conversation and every unanswered
-      // question, in order, must be what they were: a reply to any of them, or a new one, changes that
-      if (after.size < before.size || (after.size === before.size && after.mtimeMs !== before.mtimeMs)) return false;
-      if (!rolloutEnd(source.path, before.size).equals(tail)) return false;
-      if (rolloutHeader(source.path)?.id !== source.thread) return false;
+    // Codex at work appends to its rollout all the time. Only an append is let through: a shorter file, one written
+    // over at the same length, or one whose old end changed is refused.
+    if (after.size < before.size || (after.size === before.size && after.mtimeMs !== before.mtimeMs)) return false;
+    if (!(await rolloutEnd(source.path, before.size)).equals(tail)) return false;
+    if (rolloutHeader(source.path)?.id !== source.thread) return false;
+    if (!answered) {
+      // Then every unanswered question, in order, must be what it was: a reply to any of them, or a new one, changes that
       const unanswered = await unansweredCodexQuestions(source.path);
       // read again had the rollout moved while its questions were read: no answer on a half-read file
-      if (!sameStat(after, statSync(source.path)) || questionKeys(unanswered) !== asked) return false;
+      if (asked === null || !sameStat(after, await stat(source.path)) || questionKeys(unanswered) !== asked) return false;
     }
     // Another Ovis client's key can precede its repaint.
     return servedSelection(paneId)?.selection === beforeServed && inputLedger.mark(paneId) === beforeInput;
@@ -1080,10 +1078,15 @@ const sameStat = (one: Stats, other: Stats): boolean => one.ino === other.ino &&
 const questionKeys = (questions: readonly { key: string }[]): string => questions.map(question => question.key).join("\n");
 
 /** the rollout's last bytes up to `size` (4 KiB at most), to tell an append from a file written over */
-function rolloutEnd(path: string, size: number): Buffer {
+async function rolloutEnd(path: string, size: number): Promise<Buffer> {
   const length = Math.min(size, 4096);
+  if (length === 0) return Buffer.alloc(0);
   const bytes = Buffer.alloc(length);
-  const fd = openSync(path, "r");
-  try { readSync(fd, bytes, 0, length, size - length); } finally { closeSync(fd); }
-  return bytes;
+  const fh = await open(path, "r");
+  try {
+    const { bytesRead } = await fh.read(bytes, 0, length, size - length);
+    return bytesRead === length ? bytes : bytes.subarray(0, bytesRead);
+  } finally {
+    await fh.close();
+  }
 }

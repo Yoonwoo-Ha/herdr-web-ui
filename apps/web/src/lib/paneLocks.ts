@@ -6,7 +6,7 @@
  */
 
 import { useCallback, useMemo, useSyncExternalStore } from "react";
-import { useSettings } from "./settings.ts";
+import { useSettingsSelector } from "./settingsSelectors.ts";
 import { currentSidebarPins, sidebarPinKey, subscribeSidebarPins } from "./sidebarPins.ts";
 
 export function lockedPinKeys(locks: readonly string[], pins: readonly string[], enabled = true): ReadonlySet<string> {
@@ -33,7 +33,8 @@ export function locksAfterPinToggle(locks: readonly string[], pins: readonly str
 
 export function usePaneLocked(machineId: string): (paneId: string) => boolean {
   const pins = useSyncExternalStore(subscribeSidebarPins, currentSidebarPins, currentSidebarPins);
-  const { settings } = useSettings();
-  const locked = useMemo(() => lockedPinKeys(settings.lockedAgents, pins, settings.agentLocks), [settings.lockedAgents, pins, settings.agentLocks]);
+  const lockedAgents = useSettingsSelector((settings) => settings.lockedAgents);
+  const agentLocks = useSettingsSelector((settings) => settings.agentLocks);
+  const locked = useMemo(() => lockedPinKeys(lockedAgents, pins, agentLocks), [lockedAgents, pins, agentLocks]);
   return useCallback((paneId: string) => locked.has(sidebarPinKey(machineId, paneId)), [locked, machineId]);
 }

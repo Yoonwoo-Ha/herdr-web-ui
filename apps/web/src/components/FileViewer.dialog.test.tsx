@@ -157,4 +157,36 @@ describe("FileViewer and FilesDialog UiDialog & UiMenu behavior", () => {
     await dispatchKey("Escape", document.activeElement ?? dialog);
     expect(closes).toBe(1);
   });
+  it("offers the Pull request tab only while Show pull requests is on, and leaves it for Browse when turned off", async () => {
+    setTransport({
+      ...nativeTransport,
+      fetch: async (input) => String(input instanceof Request ? input.url : input).includes("/workspace/pr")
+        ? Response.json({ error: "gh_missing" }, { status: 409 })
+        : Response.json({ path: "/w", home: "/home/u", parent: "/", directories: [], files: [], truncated: false }),
+    });
+    const renderFiles = (pullRequestTab: boolean) =>
+      page.render(createElement(SettingsProvider, null, createElement(FilesDialog, {
+        start: "/w",
+        paneId: "pane-1",
+        viewing: false,
+        phoneBackOwned: true,
+        pullRequestTab,
+        onOpenFile: () => {},
+        onOpenDiff: () => {},
+        onBrowseFolders: () => {},
+        onClose: () => {},
+      })));
+
+    await renderFiles(true);
+    const prTab = document.querySelector<HTMLButtonElement>("#files-dialog-tab-pr")!;
+    expect(prTab).not.toBeNull();
+    await act(async () => { prTab.click(); });
+    expect(document.querySelector("#files-dialog-tab-pr")?.getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector("#files-dialog-panel-pr")).not.toBeNull();
+
+    await renderFiles(false);
+    expect(document.querySelector("#files-dialog-tab-pr")).toBeNull();
+    expect(document.querySelector("#files-dialog-panel-pr")).toBeNull();
+    expect(document.querySelector("#files-dialog-tab-browse")?.getAttribute("aria-pressed")).toBe("true");
+  });
 });

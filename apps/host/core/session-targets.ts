@@ -1,7 +1,7 @@
 /**
  * The send targets this host confirmed itself for a roster's panes, by pane ID: what an SDK's list asks for beside the
  * roster (GET /api/session/passive?targets=1). A Claude Code pane gets one from the session record of the process in
- * front, a Pi pane from the branch its running extension confirms. A session a runtime or a hook reported never makes
+ * front, Pi from its extension's current branch and Antigravity from its foreground owner and visit. A session a runtime or a hook reported never makes
  * one, and the roster's own rows are left as they were read. A send bound to one is checked against the same two
  * sources again before its paste and before its Enter (pending-frames.ts, target-guard.ts). Beside them, the reason
  * for a pane this host can never bind (targetRefusals), so an SDK names it rather than a bare `target: null`.
@@ -10,6 +10,7 @@ import { OVIS_CLAUDE_SOURCE, sessionBinding, type TargetRefusal } from "../../..
 import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { claudeSelectionCurrent, selectedClaudePane } from "../agents/claude/claude-selection.ts";
 import { piBinding, piTarget } from "./pi-target.ts";
+import { agyBinding, agySelection } from "../panes/agy-selection.ts";
 
 export async function confirmedTargets(snapshot: SessionSnapshot): Promise<Record<string, string>> {
   const lifetime = snapshot.herdr_lifetime;
@@ -19,6 +20,7 @@ export async function confirmedTargets(snapshot: SessionSnapshot): Promise<Recor
   const local = !process.env["OVIS_HC_MACHINE"];
   const looks = await Promise.all(snapshot.panes.map(async (pane) => {
     // the pin the lookup confirmed (none when its own reads of herdr's report already disagree)
+    if (pane.agent === "agy") return local ? { pane, agy: await agySelection(pane.pane_id).catch(() => null) } : null;
     if (pane.agent === "pi") return local ? { pane, pi: (await piTarget(pane.pane_id)).seen } : null;
     // the reported session is dropped first: only this host's own look at the process in front names one here
     if (pane.agent === "claude") return { pane, claude: await selectedClaudePane({ ...pane, agent_session: null }).catch(() => null) };
@@ -28,7 +30,8 @@ export async function confirmedTargets(snapshot: SessionSnapshot): Promise<Recor
   for (const look of looks) {
     if (look === null) continue;
     // asked after every look: a switch seen during another pane's look has already replaced this Claude's selection
-    const binding = "pi" in look ? piBinding(look.pane, look.pi, lifetime)
+    const binding = "agy" in look ? agyBinding(look.pane, look.agy, lifetime)
+      : "pi" in look ? piBinding(look.pane, look.pi, lifetime)
       : look.claude?.agent_session?.source === OVIS_CLAUDE_SOURCE && claudeSelectionCurrent(look.claude) ? sessionBinding(look.claude, lifetime) : null;
     if (binding !== null) targets.push([look.pane.pane_id, binding]);
   }

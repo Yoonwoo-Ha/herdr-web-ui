@@ -54,6 +54,43 @@ describe("agent-only chat submit", () => {
     expect(paths).toEqual(["/ws?machine_id=east"]);
   });
 
+  it("launches remotely without a prompt on HTTP and submits through a bound socket on the same PC", async () => {
+    const { transport, sent, receive, paths } = fixture();
+    const attached = Promise.withResolvers<void>();
+    const open = transport.openSocket.bind(transport);
+    transport.openSocket = path => { const ws = open(path); attached.resolve(); return ws; };
+    transport.fetch = async (path, init) => {
+      expect(path).toBe("/api/machines/east/commands/worker");
+      expect(JSON.parse(typeof init?.body === "string" ? init.body : "")).toEqual({ workspaceId: "w", agent: "claude" });
+      return Response.json({ workspaceId: "w", agent: "claude", paneId: pane, terminalId: "t3", binding: "original" });
+    };
+    await using client = createOvisClient({ transport });
+    const answer = createSurface(client).call("sessions.spawn", {
+      machineId: "east", workspaceId: "w", agent: "claude", prompt: "Review the change",
+    });
+    await attached.promise;
+    receive({ type: "features", features: [...features, "session-target"] });
+    receive(ready);
+    expect(paths).toEqual(["/ws?machine_id=east"]);
+    expect(sent[1]).toMatchObject({ expected_target: "original", agent_only: true, pane_id: pane, text: "Review the change" });
+    receive(receipt);
+    expect(await answer).toMatchObject({ machineId: "east", terminalId: "t3", receipt: { ok: true } });
+  });
+
+  it("holds remote input when the launch produced no confirmed target or the wrong workspace", async () => {
+    const { transport, paths, sent } = fixture();
+    const opened = { paneId: pane, workspaceId: "w", agent: "agy", terminalId: "t3", binding: null };
+    transport.fetch = async () => Response.json(opened);
+    await using client = createOvisClient({ transport });
+    const sessions = client.machine("east").sessions;
+    const request = { workspaceId: "w", agent: "agy", prompt: "Review" } as const;
+    expect(await sessions.spawn(request)).toMatchObject({ target: null, reason: "task_target_unconfirmed" });
+    opened.workspaceId = "other";
+    await expect(sessions.spawn(request)).rejects.toMatchObject({ kind: "outcome_unknown" });
+    expect(paths).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
   it("forwards the selected session binding from the shared tool surface", async () => {
     const { transport, paths, sent, receive } = fixture();
     await using client = createOvisClient({ transport });

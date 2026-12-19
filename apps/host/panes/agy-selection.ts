@@ -1,10 +1,17 @@
 import { createHash } from "node:crypto";
 import { lstatSync } from "node:fs";
+import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import { paneRead } from "../herdr/client.ts";
 import { writtenSessions } from "./transcript-state.ts";
 import { FileBusyError } from "../platform/file-pool.ts";
 import { agyCatalogOffThread, agyDatabasePath, AgyUnavailable } from "../agents/agy/agy.ts";
 import { agyFreshSession, agyVisit, resolveAgyStore, sameAgyStore } from "../agents/agy/agy-store.ts";
+
+/** An opaque send guard. A stale transcript or a runtime's last session report is insufficient. */
+export function agyBinding(pane: Pick<HerdrPane, "pane_id" | "agent" | "terminal_id">, selection: string | undefined | null, lifetime?: string): string | null {
+  return pane.agent === "agy" && pane.terminal_id && lifetime && selection && !process.env["OVIS_HC_MACHINE"]
+    ? JSON.stringify(["agy", lifetime, pane.pane_id, pane.terminal_id, selection]) : null;
+}
 
 /** Private generation for pane writes and card IDs. Not a session-addressable transport. */
 export async function agySelection(paneId: string): Promise<string | null> {

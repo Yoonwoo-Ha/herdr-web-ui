@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useSettings } from "./settings.ts";
+import { useSettingsSelector } from "./settingsSelectors.ts";
 import { bindingChord, FIXED_SHORTCUT_IDS, formatExactChord, isMacPlatform, parseExactChord, type ExactChord, type ShortcutOverrides } from "./shortcutBindings.ts";
 import { physicalKey } from "./keys.ts";
 import { inDesktopApp, inMacApp } from "./nativeApp.ts";
@@ -286,14 +286,14 @@ const SHORTCUT_ACTIONS: Partial<Record<ShortcutId, TelemetryAction>> = {
 const SETTINGS_MENU_EVENT = "ovis:open-settings";
 
 export function useShortcuts(actions: AppActions, enabled: boolean): void {
-  const { settings } = useSettings();
+  const shortcutOverrides = useSettingsSelector((settings) => settings.shortcutOverrides);
   useEffect(() => {
     if (!enabled) return;
     loadKeyboardLayout();
     const platformIsMac = isMacPlatform();
     const onKeyDown = (event: KeyboardEvent): void => {
       if (recordingShortcut) return;
-      const shortcut = matchShortcut(event, platformIsMac, settings.shortcutOverrides);
+      const shortcut = matchShortcut(event, platformIsMac, shortcutOverrides);
       if (shortcut === null || shortcut === "quote-chat") return;
       if (keepsKeyForText(event, shortcut)) return;
       const closeStep = shortcut === "close-pane" || shortcut === "close-tab" ? closePaneKeyStep(event, modalOpenBesides(null)) : null;
@@ -395,5 +395,5 @@ export function useShortcuts(actions: AppActions, enabled: boolean): void {
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener(SETTINGS_MENU_EVENT, onSettingsMenu);
     };
-  }, [actions, enabled, settings.shortcutOverrides]);
+  }, [actions, enabled, shortcutOverrides]);
 }

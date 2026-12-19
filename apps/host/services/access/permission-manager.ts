@@ -17,7 +17,7 @@ export const mutatingMethod = (method: string): boolean => !["GET", "HEAD", "OPT
 // History includes first prompts. Command rows, document paths, worktrees and plugin logs expose repository data.
 // The PC proxy checks these again when borrowing the other PC's credential.
 const PRIVATE_READS = new Set([
-  "sessions/history", "agent/commands", "pane/commands", "pane/files", "pane/docs",
+  "native-tasks", "sessions/history", "agent/commands", "pane/commands", "pane/files", "pane/docs",
   "plugin/action", "worktree/list", "worktree/inventory",
 ]);
 
@@ -25,7 +25,7 @@ export const proxyReadNeedsDrive = (path: string): boolean => path === "account/
 
 function readNeedsDrive(path: string): boolean {
   return PRIVATE_READS.has(path) || path === "agents/models" || path.startsWith("fs/") || path === "workspace/directories"
-    || /^workspace\/(?:diff|git)\//.test(path) || /^workspace\/pr(?:\/|$)/.test(path);
+    || /^workspace\/(?:diff|git|github)\//.test(path) || /^workspace\/pr(?:\/|$)/.test(path);
 }
 
 export interface PermissionRefusal {

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DeviceStore } from "../access/devices.ts";
 import { createServer } from "../../index.ts";
 import { MACHINE_PROXY_PATH } from "../machines/machine-routing.ts";
-import { PullRequestError, clearPullRequestCache, mergePullRequest, pullRequestLog, pullRequestView, setPullRequestCacheTtl } from "./pull-request.ts";
+import { PullRequestError, clearPullRequestCache, githubCliStatus, mergePullRequest, pullRequestLog, pullRequestView, setPullRequestCacheTtl, signedInAccounts } from "./pull-request.ts";
 import { PULL_REQUEST_LOG_LINES } from "../../../../packages/protocol/pull-request.ts";
 
 /** A process's command line, from /proc or, without it, from ps; "" when neither tells. */
@@ -210,6 +210,69 @@ describe("merging", () => {
   });
 });
 
+describe("the PC's GitHub sign-in, for Settings → GitHub", () => {
+  it("reads each signed-in account and which one gh uses, and never a token line", () => {
+    const report = [
+      "github.com",
+      "  ✓ Logged in to github.com account octo (keyring)",
+      "  - Active account: true",
+      "  - Git operations protocol: https",
+      "  - Token: gho_************************************",
+      "  ✓ Logged in to github.com account octo-work (keyring)",
+      "  - Active account: false",
+      "ghe.example.com",
+      "  ✓ Logged in to ghe.example.com account octo-ent (GH_ENTERPRISE_TOKEN)",
+      "  - Active account: true",
+    ].join("\n");
+    expect(signedInAccounts(report)).toEqual([
+      { host: "github.com", login: "octo", active: true },
+      { host: "github.com", login: "octo-work", active: false },
+      { host: "ghe.example.com", login: "octo-ent", active: true },
+    ]);
+    // gh before 2.40 says "as" and names no active account
+    expect(signedInAccounts("github.com\n  ✓ Logged in to github.com as octo (/home/u/.config/gh/hosts.yml)\n  ✓ Token: *******************")).toEqual([
+      { host: "github.com", login: "octo", active: false },
+    ]);
+    expect(signedInAccounts("You are not logged into any GitHub hosts. To log in, run: gh auth login")).toEqual([]);
+    // an entry gh failed with keeps its own "Active account" line: the healthy entry above it stays inactive
+    expect(signedInAccounts([
+      "github.com",
+      "  ✓ Logged in to github.com account octo (keyring)",
+      "  - Active account: true",
+      "  ✓ Logged in to github.com account octo-work (keyring)",
+      "  - Active account: false",
+      "ghe.example.com",
+      "  X Timeout trying to log in to ghe.example.com account octo-ent (keyring)",
+      "  - Active account: true",
+    ].join("\n"))).toEqual([
+      { host: "github.com", login: "octo", active: true },
+      { host: "github.com", login: "octo-work", active: false },
+    ]);
+    expect(signedInAccounts("  ✓ Logged in to bad_host! account octo (keyring)")).toEqual([]);
+  });
+
+  it("tells a PC without gh, one signed in to nothing, and one signed in", async () => {
+    expect(await githubCliStatus({ gh: [join(scratch, "no-such-gh")] })).toEqual({ gh: "missing" });
+    const out = fakeGh({ "auth status": { code: 1, stderr: "You are not logged into any GitHub hosts. To log in, run: gh auth login\n" } });
+    expect(await githubCliStatus({ gh: out.gh })).toEqual({ gh: "found", accounts: [] });
+    const signedIn = fakeGh({ "auth status": { stdout: "github.com\n  ✓ Logged in to github.com account octo (keyring)\n  - Active account: true\n" } });
+    expect(await githubCliStatus({ gh: signedIn.gh })).toEqual({ gh: "found", accounts: [{ host: "github.com", login: "octo", active: true }] });
+    expect(signedIn.calls()).toEqual([["auth", "status"]]);
+    // one account's expired token makes gh exit 1 with its sign-in advice: the healthy account still shows
+    const partly = fakeGh({ "auth status": { code: 1, stderr: [
+      "github.com",
+      "  ✓ Logged in to github.com account octo (keyring)",
+      "  - Active account: true",
+      "ghe.example.com",
+      "  X Failed to log in to ghe.example.com account octo-ent (keyring)",
+      "  - Active account: true",
+      "  - The token in keyring is invalid.",
+      "  - To re-authenticate, run: gh auth login -h ghe.example.com",
+    ].join("\n") } });
+    expect(await githubCliStatus({ gh: partly.gh })).toEqual({ gh: "found", accounts: [{ host: "github.com", login: "octo", active: true }] });
+  });
+});
+
 describe("the /api/workspace/pr routes", () => {
   let server: ReturnType<typeof createServer>;
   let base: string;
@@ -229,6 +292,27 @@ describe("the /api/workspace/pr routes", () => {
   it("reaches another PC's pull request through its route", () => {
     for (const path of ["workspace/pr", "workspace/pr/log", "workspace/pr/merge"]) expect([path, MACHINE_PROXY_PATH.test(path)]).toEqual([path, true]);
     expect(MACHINE_PROXY_PATH.test("workspace/pr/other")).toBe(false);
+    for (const path of ["workspace/github/status", "workspace/github/sign-in"]) expect([path, MACHINE_PROXY_PATH.test(path)]).toEqual([path, true]);
+    expect(MACHINE_PROXY_PATH.test("workspace/github/other")).toBe(false);
+  });
+
+  it("shows a PC's GitHub accounts and starts a sign-in only for a device that may drive it", async () => {
+    for (const [method, path] of [["GET", "workspace/github/status"], ["GET", "machines/pc1/workspace/github/status"], ["POST", "workspace/github/sign-in"], ["POST", "machines/pc1/workspace/github/sign-in"]] as const) {
+      const response = await fetch(`${base}/api/${path}`, { method, headers: { cookie: watchCookie, "content-type": "application/json", "x-herdr-machine": "1" }, ...(method === "POST" ? { body: "{}" } : {}) });
+      expect([path, response.status]).toEqual([path, 403]);
+      expect(((await response.json()) as { error: { code: string } }).error.code).toBe("read_only");
+    }
+  });
+
+  it("refuses a sign-in into a workspace it cannot name, and a sign-in asked with GET", async () => {
+    for (const workspace_id of ["", "  ", 7]) {
+      const response = await fetch(`${base}/api/workspace/github/sign-in`, { method: "POST", headers: { ...owner, "content-type": "application/json", "x-herdr-machine": "1" }, body: JSON.stringify({ workspace_id }) });
+      expect([workspace_id, response.status]).toEqual([workspace_id, 400]);
+      expect(((await response.json()) as { error: { code: string } }).error.code).toBe("invalid_workspace_id");
+    }
+    const asGet = await fetch(`${base}/api/workspace/github/sign-in`, { headers: owner });
+    expect(asGet.status).toBe(400);
+    expect(((await asGet.json()) as { error: { code: string } }).error.code).toBe("method_not_allowed");
   });
 
   it("is closed to a device that can only watch, on this PC and through a PC's route", async () => {

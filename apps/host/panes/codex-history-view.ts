@@ -1,4 +1,5 @@
-import { fstatSync, statSync } from "node:fs";
+import { fstatSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import { OVIS_CODEX_SOURCE } from "../../../packages/protocol/live-session.ts";
 import { servesCommands } from "../approvals/codex.ts";
@@ -54,7 +55,8 @@ async function checkedPage(paneId: string, page: ConversationPage, live: () => b
   const { file, answer } = read.value;
   if (now.editor && page.before === undefined && page.from === undefined && page.since === undefined
     && statusContradicts(now.editor, answer.turns)) return null;
-  const after = statSync(now.path);
+  const after = await stat(now.path);
+  if (!live()) return null;
   return after.dev === file.dev && after.ino === file.ino && after.size === file.size && after.ctimeMs === file.ctimeMs ? answer : null;
 }
 

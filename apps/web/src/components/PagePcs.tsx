@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { SERVER_ID_PATTERN } from "../../../../packages/protocol/relay-id.ts";
 import { isWindowPc, pcServerId, windowPcId, type Machine } from "../../../../packages/protocol/machines.ts";
 import { usePageAccountCheck, type ListedAccountPc, type AccountPcsSource } from "../lib/account/useAccountPcs.ts";
 import { useBrowserTrees } from "../lib/account/browserPcs.ts";
@@ -6,7 +7,7 @@ import { useLiveAnswers } from "../lib/account/liveAnswers.ts";
 import { useDesktopKeyPcs, type DesktopKeyPcs } from "../lib/account/desktopPcs.ts";
 import { currentOtherPcs, otherPcId, otherPcServer, useAccountOtherPcs, useAccountPcsSettled, useOtherPcFailures, type AccountOtherPc, type OtherPcs } from "../lib/relay/otherPcs.ts";
 import { accountRowFacts, pcRow, sameMachine, type PcRow, type PcRowFacts } from "../lib/relay/pcRow.ts";
-import { connectedPcSessions, pcSession, sshRouteUp } from "../lib/relay/pcSession.ts";
+import { connectedPcSessions, machineOnline, pcSession, sshRouteUp } from "../lib/relay/pcSession.ts";
 import { forgetAnswer, forgetOpenFailure, keepOpenFailure, keptOpenFailure, onKeptPcFacts } from "../lib/relay/keptPcFacts.ts";
 import { NO_ROSTER_MS } from "../lib/relay/pcHub.ts";
 import type { PcOpenReason } from "../lib/relay/pcOpenability.ts";
@@ -74,6 +75,10 @@ export interface PageAccountRoster {
 }
 const empty: ShellPcsView = { pcs: [], status: new Map(), found: new Map(), accountOff: new Set(), recheck: () => {} };
 const PageContext = createContext<PagePcsView>({ ...empty, ownId: null, refreshOwnId: () => {}, accountPcs: [], directoryRows: new Map(), accountCheck: null, refreshAccount: () => {}, addDemand: () => () => {}, relayPage: false, ownPc: null, reopenOwn: false, hosted: empty, others: null, account: [], failures: new Map(), reasons: new Map(), accountAnswers: new Map(), watching: false, owns: () => false, removed: () => false, removedBy: () => undefined, addBack: () => undefined, reached: new Set(), carrierLost: false });
+function liveWatchRoute(machine: Pick<Machine, "id" | "state"> & Partial<Pick<Machine, "kind" | "view_only">>, carrierLost: boolean): boolean {
+  return !carrierLost && machine.kind === "relay" && machine.view_only === true && machineOnline(machine) && otherPcServer(machine.id) === null && !isWindowPc(machine.id);
+}
+
 const NO_ROWS: readonly Machine[] = [];
 const noSubscription = () => () => {};
 
@@ -163,8 +168,11 @@ export function PagePcs({ browserDrive = false, machines = NO_ROWS, onAdded = ()
   const listed = new Set([...machines.flatMap(machine => [machine.server_id, machine.relay?.server_id]),
     ...pageLinks(facts, machines).map(pc => pc.server_id)]);
   const live = connectedPcSessions(machines, carrierLost);
-  // the account PCs this host reaches up right now over its own SSH or address registration, another route than a relay open
-  const sshUp = new Set(machines.flatMap(m => sshRouteUp(m, carrierLost) && m.server_id !== undefined ? [m.server_id] : []));
+  // Include a saved watch connection when it is still up after the browser's own open failed.
+  const hostRoutes = new Set(machines.flatMap(machine => {
+    const id = pcServerId(machine);
+    return id && (sshRouteUp(machine, carrierLost) || liveWatchRoute(machine, carrierLost)) ? [id] : [];
+  }));
   const checking = new Map(accountCheck?.pcs.pcs?.map(pc => [pc.server_id, pc]));
   // A reread makes new objects, but a changed key or relay must earn its own check.
   const checkedNow = (pc: ListedAccountPc) => {
@@ -185,7 +193,7 @@ export function PagePcs({ browserDrive = false, machines = NO_ROWS, onAdded = ()
     const session = live.get(pc.server_id);
     return { pc, row: pagePcRow(page, pc.server_id, {
       ...(session && { session }),
-      ...(sshUp.has(pc.server_id) ? { otherRouteUp: true } : {}),
+      ...(hostRoutes.has(pc.server_id) ? { otherRouteUp: true } : {}),
       // a PC that never checked in has the account's answer only while it stands (accountAnswers, which lapses as the
       // list's does), so this row, which the map and every route of the PC read, says what the list says after that;
       // a check still asking, or this page adding that PC now, is not a lapsed answer
@@ -249,6 +257,15 @@ function useSessionLossCheck(others: OtherPcs | null, check: (serverId: string) 
 }
 
 export const usePagePcs = () => useContext(PageContext);
+
+/** A code sign-in cannot register a browser key. Send only the verified PC id to the configured Ovis app. */
+export function hostedPcHref(page: PagePcsView, id: string | undefined): string | undefined {
+  const app = page.accountCheck?.hostedApp;
+  if (!app || !id || !SERVER_ID_PATTERN.test(id) || page.watching || page.removed(id)) return undefined;
+  const pc = page.directoryRows.get(id)?.pc;
+  if (!pc || !("joined" in pc) || !pc.joined || !pc.join) return undefined;
+  return app + serverScopePath(id);
+}
 
 /** Register a surface only while its PC state is visible (several menus or a map may coexist). */
 export function usePagePcDemand(shown: boolean): void {
@@ -357,7 +374,7 @@ export function useMachineRow() {
       // a removal is this device's own way to the PC: a tree another PC's server holds to it is that server's connection
       ...(otherPcServer(machine.id) === null && !isWindowPc(machine.id) ? { removed: false } : {}),
       // its own session up over SSH or an address is another route than a relay open the page kept a failure of
-      ...(sshRouteUp(machine, page.carrierLost) ? { otherRouteUp: true } : {}),
+      ...(sshRouteUp(machine, page.carrierLost) || liveWatchRoute(machine, page.carrierLost) ? { otherRouteUp: true } : {}),
       ...facts,
     });
     // this PC itself is the one machine no account row speaks for here; a PC no account row lists that another PC reaches

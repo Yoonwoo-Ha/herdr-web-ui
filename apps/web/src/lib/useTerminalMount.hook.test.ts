@@ -878,4 +878,45 @@ describe("useTerminalMount deferred layout resize refit", () => {
       Object.defineProperty(window, "clearTimeout", { configurable: true, value: origClearTimeout });
     }
   });
+
+  it("pans sideways in original-width display mode and folds rows in wrap-to-screen mode without resizing the PTY", async () => {
+    const { host, box, ws, followCursorRef, receivePty, deps } = await mountTerminal({
+      keepWidth: true,
+      mirrorWrap: false,
+      cols: 120,
+      rows: 20,
+      hostBox: { clientWidth: 360, clientHeight: 400 },
+    });
+
+    await receivePty("0123456789".repeat(12) + "\r\n");
+    followCursorRef.current();
+    expect(host.hasAttribute("data-adopted-grid")).toBe(true);
+    expect(host.hasAttribute("data-folded")).toBe(false);
+    expect(ws.sent.some((frame) => frame.type === "resize")).toBe(false);
+
+    // Sideways touch drag pans host.scrollLeft in Original width mode even when grid fits vertically.
+    box.scrollHeight = box.clientHeight;
+    dispatchTouch(host, "touchstart", 280, 120, 100);
+    dispatchTouch(host, "touchmove", 180, 122, 120);
+    dispatchTouch(host, "touchend", 180, 122, 140);
+    expect(host.scrollLeft).toBeGreaterThan(0);
+
+    // With mouse reporting on (e.g. herdr attach), horizontal wheel pans keep native scrolling (not canceled),
+    // while vertical wheels at the grid boundary still forward mouse wheel reports.
+    await receivePty("\x1b[?1000h\x1b[?1006h");
+    const wheelTarget = host.querySelector<HTMLElement>(".xterm") ?? host;
+    const horiz = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaX: 40, deltaY: 0, clientX: 40, clientY: 40 });
+    wheelTarget.dispatchEvent(horiz);
+    expect(horiz.defaultPrevented).toBe(false);
+    const vert = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaX: 0, deltaY: -40, clientX: 40, clientY: 40 });
+    wheelTarget.dispatchEvent(vert);
+    expect(vert.defaultPrevented).toBe(true);
+
+    // Switching to Wrap to screen folds wide rows onto the screen width without resizing the PTY.
+    deps.mirrorWrapRef.current = true;
+    followCursorRef.current();
+    expect(host.hasAttribute("data-folded")).toBe(true);
+    expect(host.scrollLeft).toBe(0);
+    expect(ws.sent.some((frame) => frame.type === "resize")).toBe(false);
+  });
 });

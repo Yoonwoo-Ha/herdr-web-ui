@@ -1575,7 +1575,7 @@ describe("the Pi write gate and the shared pin's loss", () => {
     const identity = { agent: "pi", terminalId: "p", session: null, ...(since === undefined ? {} : { piSince: since }),
       piSession: { path: "/s.jsonl", named: "/s.jsonl", fileIdentity: "1:1", lostAt } };
     const writer = createTargetWriter("pending", undefined, "p", identity, {
-      omoRequiresLivePin: () => false, omoSessionOf: () => null, verifyLiveOmoOwner: async () => true, stillInFront: async () => {},
+      omoSessionOf: () => null, verifyLiveOmoOwner: async () => true, stillInFront: async () => {},
     });
     const guard = writer.kind === "ovis" ? writer.targetGuard : undefined;
     if (!guard?.stillCurrent) throw new Error("no write gate");

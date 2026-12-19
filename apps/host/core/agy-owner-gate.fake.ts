@@ -94,7 +94,7 @@ function queueFor(pane: PaneInfo, snapshot: SessionSnapshot) {
       await new Promise<void>(resolve => setImmediate(resolve));
     } while (previous !== tail);
   };
-  const timing = { options: { submitDelayMs: 0 }, lastTyped: new Map<string, number>(), attachments: new Map(),
+  const timing = { options: { submitDelayMs: 0, currentLifetime: () => "runtime" }, lastTyped: new Map<string, number>(), attachments: new Map(),
     SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0 };
   const submitText = createSubmitText({ ...timing, terminalAttach: async () => false, DRAFT_CLEAR_WAIT_MS: 0, DRAFT_CLEAR_POLL_MS: 0 });
   const delivery = createPendingDelivery({

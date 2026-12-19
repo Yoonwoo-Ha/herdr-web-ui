@@ -67,12 +67,13 @@ describe("usePaneAttach", () => {
   const nothing = (): void => {};
   const settled = fontSettled();
   settled.settle();
-  function Probe({ paneId, mirrored = false, presented = false, cached = false }: { paneId: string; mirrored?: boolean | null; presented?: boolean; cached?: boolean }) {
+  function Probe({ paneId, mirrored = false, presented = false, cached = false, keepWidth = false }: { paneId: string; mirrored?: boolean | null; presented?: boolean; cached?: boolean; keepWidth?: boolean }) {
     paneRef.current = paneId;
+    const keepWidthRef = ref(keepWidth);
     const shared = { activeRef: ref(false), autoSelected: false, coarseRef: ref(false), findOpenRef: ref(false), fitRef: ref(null), fittedRef: ref(nothing), fixedGridRef: ref(false), followCursorRef: ref(nothing), keyboardHoldsRef: ref(() => false), observeRef: ref(false), sharedGridRef: ref(null), socketRef: ref(client), termRef, chatViewRef: ref(false), fontSettledRef: ref(settled) };
     useTerminalRefits({
-      ...shared, baseFontRef: ref(13), pinchingRef: ref(false), chatView: false, follow: false,
-      colors: COLORS, paneRef, peekRef: ref(null), shown: true, sizesPty: () => true, terminalFontFamily: "", terminalFontSize: 13,
+      ...shared, baseFontRef: ref(13), pinchingRef: ref(false), chatView: false, follow: false, keepWidth, keepWidthRef,
+      colors: COLORS, paneRef, peekRef: ref(null), shown: true, sizesPty: () => !keepWidthRef.current, terminalFontFamily: "", terminalFontSize: 13,
     });
     const attach: PaneAttachDeps = {
       ...shared, cached, watched: false, deferAttachRef: ref(() => false), draftPaneRef: ref(null), frameGateRef: ref({ reset: nothing }),
@@ -80,12 +81,12 @@ describe("usePaneAttach", () => {
       presentationRef, releaseRef: ref(nothing), releasedRef, retireOutputRef: ref(nothing), secretRef: ref(null), setDraft: nothing,
       setComposing: nothing, setEnded: nothing, setHeld: nothing, setInputError: nothing, setInputReady: nothing, setOutputError: nothing, setOutputReady: nothing,
       setReleased: nothing, setSecret: nothing, setUnsupported: nothing, setWatching: nothing, stalledRef: ref(false), terminalId: null, cancelLeaveRef: ref(nothing),
-      cachedRef, watchingRef: ref(false), followRef: ref(false), leaveRef: ref(nothing), shownRef: ref(true), typeAheadRef: ref(nothing), scrollbackBytesRef,
+      cachedRef, watchingRef: ref(false), followRef: ref(false), keepWidthRef, leaveRef: ref(nothing), shownRef: ref(true), typeAheadRef: ref(nothing), scrollbackBytesRef,
     };
     usePaneAttach(attach);
     return null;
   }
-  const draw = async (props: { paneId: string; mirrored?: boolean | null; presented?: boolean; cached?: boolean }): Promise<void> => {
+  const draw = async (props: { paneId: string; mirrored?: boolean | null; presented?: boolean; cached?: boolean; keepWidth?: boolean }): Promise<void> => {
     await page.render(createElement(Probe, props));
   };
   const sizing = (from: number) => socket.sent.slice(from).filter((frame) => ["attach", "resize", "release-size"].includes(frame.type));
@@ -97,6 +98,14 @@ describe("usePaneAttach", () => {
     const from = socket.sent.length;
     await draw({ paneId: AFTER });
     expect(sizing(from)).toEqual([{ type: "attach", pane_id: AFTER, cols: 100, rows: 30, flow_control: "ack", compress: "zstd", receipt_resume_id: expect.any(String), windows_fit: true }]);
+  });
+
+  it("attaches with keep_size when keeping the PC's original terminal width", async () => {
+    await draw({ paneId: BEFORE, keepWidth: true });
+    layOut();
+    const from = socket.sent.length;
+    await draw({ paneId: AFTER, keepWidth: true });
+    expect(sizing(from)).toEqual([{ type: "attach", pane_id: AFTER, cols: 100, rows: 30, flow_control: "ack", compress: "zstd", keep_size: true, receipt_resume_id: expect.any(String), windows_fit: true }]);
   });
 
   it("gives a pane that comes to the slot this device's scrollback as it is now, and none to a terminal that keeps none", async () => {

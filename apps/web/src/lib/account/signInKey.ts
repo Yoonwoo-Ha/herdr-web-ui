@@ -77,10 +77,12 @@ export async function trySignInKey(store: AccountStore, service: AccountService,
 const refused = new Set<string>();
 
 /** A registered key for opening this device's PC list. Null asks for a fresh sign-in, undefined means an older service. */
-export async function pcListKey(store: AccountStore, service: AccountService, session: AccountSession, label: string): Promise<SignInKey | null | undefined> {
+export async function pcListKey(store: AccountStore, service: AccountService, session: AccountSession, label: string, canRegister = true): Promise<SignInKey | null | undefined> {
   if (session.sign_in_id === undefined) return null;
   let key = await store.get("signin_key");
   if (key === undefined || key.account !== session.account || key.sign_in_id !== session.sign_in_id || key.no === null) {
+    // A device-code page may reuse a registered key, but the service never registers one for a code.
+    if (!canRegister) return null;
     const signIn = `${session.account} ${session.sign_in_id}`;
     if (refused.has(signIn)) return null;
     // only a refusal a sign-in again answers ends here; any other failure (a service that could not be reached or

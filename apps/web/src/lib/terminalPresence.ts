@@ -14,7 +14,7 @@ const USER_EVENTS = ["keydown", "beforeinput", "paste", "compositionstart", "com
  */
 export function createPresence(m: TerminalMount) {
   const { host, term, fit, socket, promptReads, keepsCoreGrid, mirrorOnly, keyboardHolds, fitted, writeOutput, retireOutput, syncHistory, invalidateArrowModes, recovery, failResume, startResume, adoptTypeAhead, noteActivity, armIdle } = m;
-  const { cachedRef, watchedRef, cachedReleaseRef, cancelLeaveRef, cancelTouchRef, chatViewRef, coarseRef, composingRef, compositionCommitPendingRef, deferAttachRef, endedRef, findOpenRef, fixedGridRef, followCursorRef, followRef, frameGateRef, heldRef, leaveRef, machineId, mirroredRef, modifyOtherKeysRef, observeRef, paneRef, pendingEpochRef, pendingScopeRef, pendingSubmissionsRef, presentationRef, presentedRef, reassertIfStaleRef, reattachRef, releaseAwayRef, idleReleaseRef, setIdleView, releaseRef, releasedRef, secretRef, setEnded, setHeld, setInputReady, setOutputError, setOutputReady, setReleased, setWatching, setViewHeld, sharedGridRef, shownRef, sizesPty, stackRef, stalledRef, submitRetention, tRef, watchingRef } = m.deps;
+  const { cachedRef, watchedRef, cachedReleaseRef, cancelLeaveRef, cancelTouchRef, chatViewRef, coarseRef, composingRef, compositionCommitPendingRef, deferAttachRef, endedRef, findOpenRef, fixedGridRef, followCursorRef, followRef, keepWidthRef, frameGateRef, heldRef, leaveRef, machineId, mirroredRef, modifyOtherKeysRef, observeRef, paneRef, pendingEpochRef, pendingScopeRef, pendingSubmissionsRef, presentationRef, presentedRef, reassertIfStaleRef, reattachRef, releaseAwayRef, idleReleaseRef, setIdleView, releaseRef, releasedRef, secretRef, setEnded, setHeld, setInputReady, setOutputError, setOutputReady, setReleased, setWatching, setViewHeld, sharedGridRef, shownRef, sizesPty, stackRef, stalledRef, submitRetention, tRef, watchingRef } = m.deps;
   let viewPane: string | null = null;
   let offBeforeReplay: (() => void) | null = null;
   let offResizeSent: (() => void) | null = null;
@@ -223,7 +223,8 @@ export function createPresence(m: TerminalMount) {
     m.unreadyRetainStretch = null;
     setInputReady(false);
     setOutputReady(false);
-    if (!observeRef.current && !chatViewRef.current && shownRef.current && !keyboardHolds(true)) {
+    const keepingWidth = keepWidthRef?.current === true;
+    if (!observeRef.current && !chatViewRef.current && shownRef.current && !keepingWidth && !keyboardHolds(true)) {
       try {
         fit.fit();
         fitted();
@@ -233,7 +234,7 @@ export function createPresence(m: TerminalMount) {
     const away = !inUse();
     adoptTypeAhead(current);
     syncHistory();
-    socket.attach(current, term.cols, term.rows, chatViewRef.current || away || !shownRef.current || followRef.current || m.keyboardHeld, true);
+    socket.attach(current, term.cols, term.rows, chatViewRef.current || away || !shownRef.current || followRef.current || keepingWidth || m.keyboardHeld, true);
     if (away) leave();
   };
   const leave = (): void => {
@@ -403,7 +404,7 @@ export function createPresence(m: TerminalMount) {
         }
         else if (paneRef.current && !watchingRef.current) watch(paneRef.current);
       } else if (presentedRef.current && inUse() && paneRef.current && !observeRef.current) {
-        socket.keepSize(paneRef.current, !shownRef.current);
+        socket.keepSize(paneRef.current, !shownRef.current || keepWidthRef?.current === true);
         refit();
       }
     };

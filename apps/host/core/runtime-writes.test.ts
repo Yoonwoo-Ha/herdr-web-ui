@@ -10,7 +10,7 @@ import { launchedAgents } from "../panes/launched-agents.ts";
 import { AgentController } from "./agent-controller.ts";
 import { SessionManager } from "./session-manager.ts";
 
-const created = { tab: { workspace_id: "w", tab_id: "t" }, root_pane: { pane_id: "p" } };
+const created = { tab: { workspace_id: "w", tab_id: "t" }, root_pane: { pane_id: "p", terminal_id: "term-p" } };
 
 function serve(call: HerdrWire["call"]) {
   const saved = process.env["HERDR_SOCKET"];
@@ -40,7 +40,7 @@ it.each(["workspace", "tab"])("distinguishes a cancelled %s creation from a stal
   expect(calls).toEqual([]);
   await expect(sessions.create(target)).rejects.toMatchObject({ code: "connect_failed" });
   expect(calls).toEqual([`${kind}.create`]);
-  expect(await sessions.create(target)).toEqual({ workspace_id: "w", pane_id: "p" });
+  expect(await sessions.create(target)).toEqual({ workspace_id: "w", pane_id: "p", terminal_id: "term-p" });
 });
 
 it("checks all queued closes at dispatch and keeps a confirmed workspace close", async () => {

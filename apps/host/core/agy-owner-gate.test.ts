@@ -63,6 +63,34 @@ async function switchOnConnect(f: Fixture, method: string, send: () => Promise<v
 const message = { type: "submit", id: 1, text: "for-A", payload: "for-A" } as const;
 
 describe.if(process.platform === "linux")("agy conversation ownership on one foreground PID", () => {
+  const sendTargeted = async (f: Fixture, expected: string) => {
+    await f.delivery.pendingFrames.submit(f.connect(), { ...message, pane_id: f.id, delivery: "immediate", agent_only: true, expected_target: expected });
+    await f.settle();
+  };
+  const binding = async (f: Fixture) => selection.agyBinding(f.pane, await selection.agySelection(f.id), "runtime")!;
+
+  it("accepts a task for the confirmed Agy visit using the guarded paste and Enter", () => withOwner(async f => {
+    await sendTargeted(f, await binding(f));
+    expect(f.writes).toEqual(["A:pane.send_text:for-A", "A:pane.send_keys:Enter"]);
+  }));
+
+  it("holds a bound task after a switch away and back", () => withOwner(async f => {
+    const previous = await binding(f);
+    f.move("B");
+    await binding(f);
+    f.move("A");
+    await sendTargeted(f, previous);
+    expect(f.writes).toEqual([]);
+  }));
+
+  for (const method of ["pane.send_text", "pane.send_keys"]) {
+    it(`guards the target on a task's ${method} connection`, () => withOwner(async f => {
+      const expected = await binding(f);
+      await switchOnConnect(f, method, () => sendTargeted(f, expected));
+      expect(f.writes).toEqual(method === "pane.send_text" ? [] : ["A:pane.send_text:for-A"]);
+    }));
+  }
+
   it("a delayed submission cannot release a newer Agy visit", () => withOwner(async f => {
     const capture = () => captureSubmittedTarget(f.id, false, () => null, false);
     const old = capture();

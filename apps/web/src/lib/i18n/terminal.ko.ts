@@ -119,8 +119,6 @@ export const TERMINAL_KO: Record<string, string> = {
   "Close pane {name}?": "{name} 패널을 닫을까요?",
   "The pane's running processes will stop. Closing its last pane also closes the workspace.": "패널에서 실행 중인 프로세스가 종료됩니다. 마지막 패널을 닫으면 워크스페이스도 닫힙니다.",
   "The pane's running processes will stop. It is the last pane of a pinned tab, which closes with it.": "패널에서 실행 중인 프로세스가 종료됩니다. 고정된 탭의 마지막 패널이라, 탭도 함께 닫힙니다.",
-  "Wrap to screen": "화면 폭에 맞춰 줄바꿈",
-  "Original width": "원래 폭으로 보기",
   "Move tab left": "탭을 왼쪽으로 이동",
   "Move tab right": "탭을 오른쪽으로 이동",
   "Pin tab": "탭 고정",

@@ -5,6 +5,9 @@ const SLOP = 8;
 /** how long after a held press opened the menu the click its lift may still send is the press's, not the row's */
 const LIFT_CLICK_MS = 600;
 
+// A nested link owns its native context menu, modified clicks and held touches.
+const nativeTarget = (target: EventTarget) => (target as Element).closest("input, a[href]") !== null;
+
 export type OpenPressMenu = (anchor: HTMLElement, point: { x: number; y: number } | undefined) => void;
 
 /**
@@ -29,7 +32,7 @@ export function usePressMenu(open: OpenPressMenu) {
   };
   return {
     onContextMenu(event: MouseEvent<HTMLElement>) {
-      if ((event.target as HTMLElement).closest("input")) return;
+      if (nativeTarget(event.target)) return;
       event.preventDefault();
       const pressed = held.current;
       // Android sends its own contextmenu for a held touch, before or after the timer: one of them opens the menu, once
@@ -44,11 +47,11 @@ export function usePressMenu(open: OpenPressMenu) {
     },
     // the right button would move the focus out of a field the row holds (its rename) and close the menu it opens
     onMouseDown(event: MouseEvent<HTMLElement>) {
-      if ((event.button === 2 || (event.button === 0 && event.ctrlKey)) && !(event.target as HTMLElement).closest("input")) event.preventDefault();
+      if ((event.button === 2 || (event.button === 0 && event.ctrlKey)) && !nativeTarget(event.target)) event.preventDefault();
     },
     onPointerDown(event: PointerEvent<HTMLElement>) {
       cancel();
-      if (event.pointerType === "mouse" || (event.target as HTMLElement).closest("input")) return;
+      if (event.pointerType === "mouse" || nativeTarget(event.target)) return;
       const anchor = event.currentTarget;
       const pressed = { x: event.clientX, y: event.clientY, fired: false, until: Infinity, timer: 0 };
       held.current = pressed;
@@ -65,9 +68,10 @@ export function usePressMenu(open: OpenPressMenu) {
     onPointerUp: lift,
     onPointerCancel: lift,
     // the lift of a held press sends no mouse events or click: the focus they move would close the menu it opened
-    onTouchEnd(event: TouchEvent<HTMLElement>) { if (held.current?.fired) event.preventDefault(); },
+    onTouchEnd(event: TouchEvent<HTMLElement>) { if (!nativeTarget(event.target) && held.current?.fired) event.preventDefault(); },
     onClickCapture(event: MouseEvent<HTMLElement>) {
-      if (event.ctrlKey && event.button === 0 && !(event.target as HTMLElement).closest("input")) {
+      if (nativeTarget(event.target)) return;
+      if (event.ctrlKey && event.button === 0) {
         event.preventDefault();
         event.stopPropagation();
         if (performance.now() - ctrlMenuAt.current > LIFT_CLICK_MS) open(event.currentTarget, event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined);
@@ -83,7 +87,7 @@ export function usePressMenu(open: OpenPressMenu) {
     },
     onKeyDown(event: KeyboardEvent<HTMLElement>) {
       if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) return;
-      if ((event.target as HTMLElement).closest("input")) return;
+      if (nativeTarget(event.target)) return;
       event.preventDefault();
       if (event.repeat) return;
       const box = event.currentTarget.getBoundingClientRect();

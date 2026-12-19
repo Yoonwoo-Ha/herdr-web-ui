@@ -47,7 +47,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
           node: 'true'
           cache: none
       - run: bun install --frozen-lockfile

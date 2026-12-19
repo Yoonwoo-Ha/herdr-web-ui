@@ -247,7 +247,7 @@ function AgentSkillsGroup({ watching }: { watching: boolean }) {
     <section className="settings-section" data-section="agent-skills" tabIndex={-1} aria-label={t("Agent skills")}>
       <SettingsGroup>
         <SettingsRow icon={BookOpen} label={t("Agent skills")} wide
-          description={t("Ovis keeps these skills in ~/.agents/skills and Claude Code's skills folder, current with this version, so an agent in its terminals can use Ovis. A copy you edited or linked stays as it is.")}
+          description={t("Ovis updates these skills in ~/.agents/skills and in the skills folders of Claude Code and Antigravity when present. Copies you edited or linked stay as they are.")}
           condition={status?.removed ? <span className="settings-condition">{t("Removed: Ovis installs none until you install them again.")}</span> : undefined}>
           {!watching && status !== null ? <span className="flex flex-wrap gap-2">
             {(missing || status.outdated || status.removed) && <button type="button" className="btn" disabled={busy} onClick={() => change("install")}>{status.outdated && !status.removed ? t("Update to {version}", { version: status.app_version }) : t("Install")}</button>}

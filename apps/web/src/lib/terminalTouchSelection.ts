@@ -18,7 +18,7 @@ import type { TerminalMount, Cell } from "./terminalMountContext.ts";
  * selection's ends, and the lift offers it to quote or copy; two fingers pinch the text size.
  */
 export function createTouchSelection(m: TerminalMount) {
-  const { host, term, fit, fold, socket, viewRef, adopted, scrollableMirror, usesNativeScroll, fitted, saidNow, visibleSelection, cellAt, cellHeight } = m;
+  const { host, term, fit, fold, socket, viewRef, adopted, interactiveAdopted, scrollableMirror, usesNativeScroll, fitted, saidNow, visibleSelection, cellAt, cellHeight } = m;
   const { agentRef, baseFontRef, pinchingRef, cancelTouchRef, chatViewRef, heldRef, lineScroll, noteClipboard, observeRef, paneRef, pinchBadgeRef, pinchStatusRef, releasedRef, setSelectionQuote, setTouchHandles, touchHandleDragRef, captureNativeSelectTextRef, sizesPty, tRef, updateSettings, watchingRef, wheelStateRef } = m.deps;
   // Touch screens never emit wheel events and xterm.js has no touch scrolling:
   // translate a single-finger drag on the terminal into wheel events, so the
@@ -156,7 +156,10 @@ export function createTouchSelection(m: TerminalMount) {
     baseFontRef.current = size;
     term.options.fontSize = size;
     fitLineHeight(term);
-    if (adopted() || chatViewRef.current) return;
+    if (adopted() || chatViewRef.current) {
+      if (adopted()) fold.sync();
+      return;
+    }
     try {
       fit.fit();
       fitted();
@@ -348,8 +351,10 @@ export function createTouchSelection(m: TerminalMount) {
     const across = touchX - first.clientX;
     touchX = first.clientX;
     touchY = first.clientY;
-    const edged = scrollableMirror() || (fold.active && !adopted());
-    if ((adopted() || fold.active) && (!edged || canPanTerminalGrid(host, delta))) {
+    const interactiveWide = interactiveAdopted();
+    const edged = scrollableMirror() || interactiveWide || (fold.active && !adopted());
+    if ((adopted() || fold.active) && (!edged || canPanTerminalGrid(host, delta)
+      || (!fold.active && Math.abs(across) > Math.abs(delta) && host.scrollWidth > host.clientWidth + 1))) {
       touchPixels = 0;
       touchTravel = 0;
       touchVelocity.reset();
@@ -358,7 +363,7 @@ export function createTouchSelection(m: TerminalMount) {
       host.scrollBy(fold.active ? 0 : across, delta);
       return;
     }
-    if (scrollableMirror() && !fold.active && across !== 0) host.scrollBy(across, 0);
+    if ((scrollableMirror() || interactiveWide) && !fold.active && across !== 0) host.scrollBy(across, 0);
     const state = touchScrollState();
     if (state.mode !== touchMode || (!state.ownHistory && (touchPane === null || !socket.canInput(touchPane)))) {
       touchMode = state.mode;
@@ -398,7 +403,7 @@ export function createTouchSelection(m: TerminalMount) {
     const clientY = screen ? screen.top + 1.5 * screen.height / term.rows : touchY;
     touchPacer.push(steps, {
       allowed: () => !m.disposed && paneRef.current === pane && generation === m.outputGeneration
-        && !chatViewRef.current && !observeRef.current && !heldRef.current && !releasedRef.current && !adopted() && socket.canInput(pane)
+        && !chatViewRef.current && !observeRef.current && !heldRef.current && !releasedRef.current && (!adopted() || interactiveAdopted()) && socket.canInput(pane)
         && mode === touchScrollMode(),
       emit: (sign) => {
         m.touchWheelDispatching = true;
@@ -427,7 +432,7 @@ export function createTouchSelection(m: TerminalMount) {
       commitTouchSelection();
       return;
     }
-    if (!usesNativeScroll() && tracking && event.type === "touchend" && !pinchStroke && (!adopted() || scrollableMirror()) && touchMode === touchScrollMode()) {
+    if (!usesNativeScroll() && tracking && event.type === "touchend" && !pinchStroke && (!adopted() || scrollableMirror() || interactiveAdopted()) && touchMode === touchScrollMode()) {
       const velocity = touchVelocity.release(event.timeStamp);
       const pane = touchPane;
       const generation = touchGeneration;
@@ -445,7 +450,7 @@ export function createTouchSelection(m: TerminalMount) {
       // (sendTouchWheels' pacer checks them too)
       const current = (): boolean => !m.disposed && pane !== null && paneRef.current === pane && generation === m.outputGeneration
         && viewRef.current.changes === view && !chatViewRef.current
-        && !observeRef.current && !heldRef.current && !releasedRef.current && (!adopted() || scrollableMirror()) && socket.canInput(pane);
+        && !observeRef.current && !heldRef.current && !releasedRef.current && (!adopted() || scrollableMirror() || interactiveAdopted()) && socket.canInput(pane);
       host.dataset.touchFling = "";
       touchFling.start(velocity, (pixels) => {
         const state = touchScrollState();

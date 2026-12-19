@@ -118,7 +118,7 @@ export class SessionManager {
   async create({ workspaceId, ...options }: NewPane, current = this.captureLifetime()) {
     const created = workspaceId === undefined ? await workspaceCreate(options, undefined, current) : await tabCreate({ ...options, workspaceId }, undefined, current);
     if (!current()) throw new HerdrError("connect_failed", "The previous herdr created a pane, but its IDs are no longer current");
-    return { workspace_id: created.tab.workspace_id, pane_id: created.root_pane.pane_id };
+    return { workspace_id: created.tab.workspace_id, pane_id: created.root_pane.pane_id, terminal_id: created.root_pane.terminal_id };
   }
 
   /** A workspace close has no per-pane exit. The collector announces pane and tab closures itself. */

@@ -25,6 +25,8 @@ export const SETTINGS_JA: Record<string, string> = {
   "Direct typing": "直接入力",
   "Microphone permission was denied": "マイクの使用が許可されませんでした",
   "Terminal input mode": "端末入力モード",
+  "Terminal display mode": "端末の表示モード",
+  "How a terminal pane fits this screen: Fit to screen resizes the terminal to this screen's width, Wrap to screen keeps the PC's width and wraps long lines to fit, and Original width keeps the PC's width to pan sideways.": "このデバイスの画面にターミナルをどう合わせるかを選びます。画面に合わせるはこの画面の幅に合わせてターミナルのサイズを変更し、画面の幅で折り返すは PC の元の幅を保ったまま長い行を折り返して表示し、元の幅で表示は PC の元の幅のまま左右にスクロールして見ます。",
   "Password field": "パスワード欄",
   "When a terminal asks for a password, type it in a masked field instead of the terminal, so a phone keyboard does not learn it. On by default on a touch screen; Input line always uses it.": "端末がパスワードを尋ねたとき、端末ではなく伏せ字の欄に入力して、スマートフォンのキーボードに覚えられないようにします。タッチ画面では最初からオンで、入力欄モードでは常に使います。",
   "Reset shortcuts": "ショートカットをリセット",

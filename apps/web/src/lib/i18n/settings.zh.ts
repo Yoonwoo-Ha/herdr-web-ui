@@ -25,6 +25,8 @@ export const SETTINGS_ZH: Record<string, string> = {
   "Direct typing": "直接输入",
   "Microphone permission was denied": "麦克风权限已被拒绝",
   "Terminal input mode": "终端输入模式",
+  "Terminal display mode": "终端显示模式",
+  "How a terminal pane fits this screen: Fit to screen resizes the terminal to this screen's width, Wrap to screen keeps the PC's width and wraps long lines to fit, and Original width keeps the PC's width to pan sideways.": "选择终端窗格如何适应此设备屏幕：适应屏幕会按此屏幕宽度调整终端尺寸，按屏幕宽度换行会保持电脑原本宽度并将长行自动换行显示，按原始宽度显示会保持电脑原本宽度并支持左右拖动查看。",
   "Password field": "密码输入框",
   "When a terminal asks for a password, type it in a masked field instead of the terminal, so a phone keyboard does not learn it. On by default on a touch screen; Input line always uses it.": "终端询问密码时，在单独的隐藏输入框里输入，而不是直接输入终端，避免手机键盘记住密码。触摸屏上默认开启；输入框模式始终使用。",
   "Reset shortcuts": "重置快捷键",

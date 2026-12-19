@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { act, createElement, StrictMode } from "react";
+import { act, createElement, memo, StrictMode } from "react";
 import { openPage, type Page } from "./page.fixture.ts";
 import { COMPOSER_ARTIFACTS_STORAGE_KEY, ENTER_SENDS_STORAGE_KEY, enterSendsOn, KEY_BAR_CUSTOM_STYLE_STORAGE_KEY, KEY_BAR_OWN_STORAGE_KEY, KEY_BAR_REVISION_STORAGE_KEY, KEY_BAR_STORAGE_KEY, PHONE_TABS_STORAGE_KEY, SettingsProvider, SIDEBAR_LIST_SWITCH_STORAGE_KEY, SIDEBAR_LISTS_STORAGE_KEY, useSettings, VOICE_ENGINE_STORAGE_KEY } from "./settings.ts";
+import { shallowEqual, useResolvedLanguage, useSettingsSelector, useSettingsStore } from "./settingsSelectors.ts";
+import { useLocale, useT } from "./i18n.ts";
 import { DEFAULT_SETTINGS, type Settings } from "./settings-model.ts";
 import { SETTINGS_STORAGE_KEY } from "./themeBoot.ts";
 import { RENDERER_KEY, settingsRenderer } from "./ghostty/rendererPick.ts";
@@ -358,5 +360,79 @@ describe("settings across tabs", () => {
     await storage("ovis:unrelated");
 
     expect(settings.shortcutOverrides).toEqual({});
+  });
+
+  it("skips re-rendering language, store, and selector consumers when unrelated settings change", async () => {
+    const renders = { lang: 0, i18n: 0, store: 0, font: 0, custom: 0 };
+    let seenFont = 0;
+    let seenRows = "";
+    let storeUpdate!: (patch: Partial<Settings>) => void;
+
+    const LangConsumer = memo(function LangConsumer() {
+      renders.lang += 1;
+      useResolvedLanguage();
+      return null;
+    });
+    const I18nConsumer = memo(function I18nConsumer() {
+      renders.i18n += 1;
+      useT();
+      useLocale();
+      return null;
+    });
+    const StoreConsumer = memo(function StoreConsumer() {
+      renders.store += 1;
+      storeUpdate = useSettingsStore().update;
+      return null;
+    });
+    const FontConsumer = memo(function FontConsumer() {
+      renders.font += 1;
+      seenFont = useSettingsSelector((s) => s.terminalFontSize);
+      return null;
+    });
+    const CustomEqConsumer = memo(function CustomEqConsumer() {
+      renders.custom += 1;
+      const slice = useSettingsSelector(
+        (s) => ({ rows: s.sidebarRows }),
+        (a, b) => a.rows === b.rows,
+      );
+      seenRows = slice.rows;
+      return null;
+    });
+
+    await page.render(
+      createElement(
+        SettingsProvider,
+        null,
+        createElement(LangConsumer),
+        createElement(I18nConsumer),
+        createElement(StoreConsumer),
+        createElement(FontConsumer),
+        createElement(CustomEqConsumer),
+      ),
+    );
+    expect(renders).toEqual({ lang: 1, i18n: 1, store: 1, font: 1, custom: 1 });
+    expect(seenFont).toBe(DEFAULT_SETTINGS.terminalFontSize);
+    expect(seenRows).toBe(DEFAULT_SETTINGS.sidebarRows);
+
+    // Updating an unrelated operational setting must not re-render any of the narrow consumers.
+    await act(async () => { storeUpdate({ lockedAgents: ["pc:w1:p1"], usageHidden: ["codex:1"] }); });
+    expect(renders).toEqual({ lang: 1, i18n: 1, store: 1, font: 1, custom: 1 });
+
+    // Updating terminalFontSize re-renders only FontConsumer.
+    await act(async () => { storeUpdate({ terminalFontSize: 22 }); });
+    expect(renders).toEqual({ lang: 1, i18n: 1, store: 1, font: 2, custom: 1 });
+    expect(seenFont).toBe(22);
+
+    // Updating sidebarRows to a different value re-renders only CustomEqConsumer.
+    const nextRows = DEFAULT_SETTINGS.sidebarRows === "one" ? "two" : "one";
+    await act(async () => { storeUpdate({ sidebarRows: nextRows }); });
+    expect(renders).toEqual({ lang: 1, i18n: 1, store: 1, font: 2, custom: 2 });
+    expect(seenRows).toBe(nextRows);
+  });
+
+  it("compares shallow selector slices accurately via shallowEqual", () => {
+    expect(shallowEqual({ a: 1, b: "x" }, { a: 1, b: "x" })).toBe(true);
+    expect(shallowEqual({ a: 1, b: "x" }, { a: 2, b: "x" })).toBe(false);
+    expect(shallowEqual({ a: 1 }, { a: 1, b: undefined } as Record<string, unknown>)).toBe(false);
   });
 });

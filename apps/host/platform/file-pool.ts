@@ -184,22 +184,31 @@ function runTask(task: PoolTask, signal?: AbortSignal, onRun?: () => void): Prom
   });
 }
 
+const BACKGROUND_OPS: ReadonlySet<FileOpName> = new Set(["commands", "claude-tasks", "documents", "letta-output"]);
+
 function mayRun(task: PoolTask): boolean {
-  if (task.op === "documents") return ![...threads].some((thread) => thread.pending?.task.op === "documents");
-  // a Letta transcript's scan (GET /api/pane/conversation/tool-output) reads up to 256 MiB, and past its
-  // deadline keeps its thread until it returns: one at a time, so long ones hold a single thread (#3326).
-  // With it the capped kinds can hold every thread of a pool of four at once (two scans, a Markdown
-  // listing and this one), where one was always left before: that takes three stalled disks at a time,
-  // and this scan stops reading at its own time limit (file-tasks.ts)
-  if (task.op === "letta-output") return ![...threads].some((thread) => thread.pending?.task.op === "letta-output");
-  if (task.op !== "commands" && task.op !== "claude-tasks") return true;
+  if (!BACKGROUND_OPS.has(task.op)) return true;
+  let background = 0;
+  let documents = 0;
+  let letta = 0;
   let scanning = 0;
   let taskScanning = 0;
   for (const thread of threads) {
     const op = thread.pending?.task.op;
-    if (op === "commands" || op === "claude-tasks") scanning += 1;
-    if (op === "claude-tasks") taskScanning += 1;
+    if (op === undefined || !BACKGROUND_OPS.has(op)) continue;
+    background += 1;
+    if (op === "documents") documents += 1;
+    else if (op === "letta-output") letta += 1;
+    else if (op === "commands" || op === "claude-tasks") {
+      scanning += 1;
+      if (op === "claude-tasks") taskScanning += 1;
+    }
   }
+  // Reserve at least one thread for interactive file routes (`info`, `open`, `named`, etc.) whenever the pool
+  // has multiple threads, so simultaneous background scans, listings and transcript reads cannot starve them.
+  if (options.workers >= 2 && background >= options.workers - 1) return false;
+  if (task.op === "documents") return documents === 0;
+  if (task.op === "letta-output") return letta === 0;
   return scanning < options.scans && (task.op !== "claude-tasks" || taskScanning < options.taskScans);
 }
 
