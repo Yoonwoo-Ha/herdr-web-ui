@@ -39,6 +39,7 @@ export interface PendingIdentity {
    * held receipt, a resend of it) keeps what any of them saw.
    */
   piSession?: { readonly path: string; readonly named: string; readonly fileIdentity: string | null; readonly selection?: string | undefined;
+    readonly agentDir?: string | undefined;
     seenAt?: number; missedAt?: number;
     /** when a read, of any send of the message, last showed the report lost: every send under way then is held */
     lostAt?: number };
