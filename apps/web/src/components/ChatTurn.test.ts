@@ -155,6 +155,27 @@ describe("the folds Settings → Chat starts a turn with", () => {
       expect(working(html)).toBe(1);
     });
 
+    it("keeps the work under way below them when preceded only by commentary", () => {
+      const html = render([commentary("Starting."), text("Next step arriving")], { live: true }, "assistant", { agent: "codex" });
+      expect(before(html, "Next step arriving", "Working…")).toBe(true);
+      expect(working(html)).toBe(1);
+    });
+
+    it("defers to ChatView's footer when the turn has no visible work yet", () => {
+      const html = render([text("First words arriving")], { live: true }, "assistant", { agent: "codex" });
+      expect(html).toContain("First words arriving");
+      expect(working(html)).toBe(0);
+    });
+
+    it("defers to ChatView's footer when thinking is hidden, and owns Working… below them when thinking is shown", () => {
+      const hidden = render([reasoning, text("First words arriving")], { live: true }, "assistant", { agent: "codex", showThinking: false });
+      expect(hidden).toContain("First words arriving");
+      expect(working(hidden)).toBe(0);
+      const shown = render([reasoning, text("First words arriving")], { live: true }, "assistant", { agent: "codex", showThinking: true });
+      expect(before(shown, "First words arriving", "Working…")).toBe(true);
+      expect(working(shown)).toBe(1);
+    });
+
     it("keeps it there once they are recorded as a report", () => {
       const html = render([commentary("Starting."), tool("ls"), commentary("Next step arriving")], { live: true }, "assistant", { agent: "codex" });
       expect(before(html, "Next step arriving", "Working…")).toBe(true);
