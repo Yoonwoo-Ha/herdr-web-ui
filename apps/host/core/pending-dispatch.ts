@@ -32,6 +32,7 @@ import { agySteeringPending, interruptCodexSteering } from "../agents/codex/code
 import { agyDeliveryAccepted, agyLogStillAtProbe, captureAgyDelivery, checkAgyDeliveryStart } from "../agents/agy/agy-delivery.ts";
 import { agyVisit } from "../agents/agy/agy-store.ts";
 import { withFinalConfirm } from "./target-guard.ts";
+import { omoRequiresLivePin } from "./omo-target.ts";
 import { startOpenCodeWatch, openCodeSkillsToType, type OpenCodeWatch, skillsNotAttached } from "../panes/opencode-native.ts";
 import { herdrSkillAttachIo, type PromptPiece, type SkillAttachIo, typeWithSkills } from "../agents/opencode/opencode-skill-attach.ts";
 import type { MessageWriter, createPendingDelivery, PendingItem, PendingLease, PendingOwner, SubmitReply } from "./pending.ts";
@@ -321,7 +322,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
         return !changed;
       };
       let omoChanged = false;
-      const confirmFor = (pane?: HerdrPane) => identity.agent === "omo" && process.platform !== "win32"
+      const confirmFor = (pane?: HerdrPane) => omoRequiresLivePin(identity.agent)
         ? async () => {
           const ok = await confirmOmo(paneId, identity, pane).catch(() => false);
           if (!ok) omoChanged = true;

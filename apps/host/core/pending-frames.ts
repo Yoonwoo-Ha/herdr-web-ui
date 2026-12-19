@@ -29,6 +29,7 @@ import { taskKey, TaskReceipts } from "./task-receipts.ts";
 import type { HarnessTask } from "../agents/common/command-driver.ts";
 import { AGENT_NOT_READY, type PendingContextRead, TARGET_CHANGED, targetChanged, type createPendingTextDispatch } from "./pending-dispatch.ts";
 import { isKnownShellForeground, isStandaloneCodexCommand, verifyAgyArrival, verifyCodexArrival, verifyOmoArrival, windowsShellIdle, type SubmittedTarget } from "./target-guard.ts";
+import { omoSwitchedFrom } from "./omo-target.ts";
 import type { MessageWriter, Asked, BrowserLease, FirstMessageOwner, Frame, PI_SESSION_UNKNOWN, PendingItem, PendingLease, PendingOwner, PiTypedReceipt, SubmitReply, createPendingDelivery } from "./pending.ts";
 
 /** What pendingFrames reads of the delivery that made it: the same values and functions, handed over once. */
@@ -355,8 +356,7 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
               throw new HerdrError(AGENT_NOT_READY.code, AGENT_NOT_READY.message);
             }
             const noPiSession = await pinPiSession(submitted, context.identity, context.agentInFront, context.processes);
-            const omoArrivalMismatch = arrival.omoDisplayedSession !== null && context.identity.omoSession !== arrival.omoDisplayedSession ? TARGET_CHANGED : undefined;
-            const initialHold = noPiSession ?? omoUnpinnedFault(context.identity) ?? omoArrivalMismatch;
+            const initialHold = noPiSession ?? omoUnpinnedFault(context.identity) ?? (omoSwitchedFrom(arrival.omoDisplayedSession, context.identity) ? TARGET_CHANGED : undefined);
             if (Date.now() - arrivedAt > (options.submitDeadlineMs ?? SUBMIT_DEADLINE_MS)) throw new HerdrError("submit_timeout", "This pending message waited too long; nothing was typed");
             if (agentOnly && !context.agentInFront) throw new HerdrError(AGENT_NOT_READY.code, AGENT_NOT_READY.message);
             const held = queueHeld(message.pane_id, false);
@@ -473,8 +473,7 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
             typedDuringStart();
             const queued = await requestBook(client).run(message.id, fingerprint, async (): Promise<SubmitReply> => {
               const noPiSession = await pinPiSession(submitted, context.identity, context.agentInFront, context.processes);
-              const omoArrivalMismatch = arrival.omoDisplayedSession !== null && context.identity.omoSession !== arrival.omoDisplayedSession ? TARGET_CHANGED : undefined;
-              const fault = typedDuringStart() ? TYPED_WHILE_WAITING : noPiSession ?? omoUnpinnedFault(context.identity) ?? omoArrivalMismatch;
+              const fault = typedDuringStart() ? TYPED_WHILE_WAITING : noPiSession ?? omoUnpinnedFault(context.identity) ?? (omoSwitchedFrom(arrival.omoDisplayedSession, context.identity) ? TARGET_CHANGED : undefined);
               return { ok: true, pending: pending.enqueue(client, message.pane_id, message.id, pendingText(message.text), lease, context.identity, false, agentOnly, fault).message };
             });
             behind = queued.pending;

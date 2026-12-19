@@ -2,6 +2,7 @@ import { HerdrError, type ProcessInfo } from "../herdr/client.ts";
 import { samePendingIdentity, type PendingIdentity } from "../panes/pending-input.ts";
 import { TARGET_CHANGED, targetChanged as targetChangedBy } from "./pending-dispatch.ts";
 import type { PendingItem } from "./pending.ts";
+import { hasVerifiedOmoPin, omoRequiresLivePin } from "./omo-target.ts";
 import { piSnapshotHolds } from "./pi-target.ts";
 
 export const LAUNCH_GONE = { code: "first_message_launch_ended", message: "The agent started for this message has ended; review the message before sending it" };
@@ -14,7 +15,7 @@ type Read = { identity: PendingIdentity; shellPid: number | null; processes: Pro
  * teaches the message, and when one holds it. Every snapshot is a read of herdr's report too, kept on the message's Pi pin
  * before anything else is decided from it (currentIdentity's `pinned`, pi-target.ts).
  */
-export function createLaunchBinding({ launchBound, launchedNames, launchBoundIn, holdFor, processName, currentIdentity, runsOtherProgram, omoRequiresLivePin, hasVerifiedOmoPin }: {
+export function createLaunchBinding({ launchBound, launchedNames, launchBoundIn, holdFor, processName, currentIdentity, runsOtherProgram }: {
   launchBound: WeakSet<PendingItem>;
   launchedNames: WeakMap<PendingItem, string>;
   launchBoundIn: (paneId: string) => PendingItem[];
@@ -22,8 +23,6 @@ export function createLaunchBinding({ launchBound, launchedNames, launchBoundIn,
   processName: (processes: ProcessInfo | undefined, pid: number | null | undefined) => string | undefined;
   currentIdentity: (paneId: string, bound: number | null, kind: string | null, pinned?: PendingIdentity) => Promise<Read>;
   runsOtherProgram: (entry: Entry, agent: string | null) => boolean;
-  omoRequiresLivePin: (agent: string | null | undefined) => boolean;
-  hasVerifiedOmoPin: (identity: PendingIdentity) => boolean;
 }) {
   const read = (item: PendingItem, paneId = item.paneId): Promise<Read> =>
     currentIdentity(paneId, item.identity.processPid ?? null, item.identity.agent === "pi" ? "pi" : null, item.identity);
