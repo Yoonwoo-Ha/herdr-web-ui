@@ -626,7 +626,9 @@ export async function invokeSurface(
       });
       if (toolName === "tasks.start") return target.tasks.start({ ...task, agent: agent as TaskAgent, label: readString(args, "label", toolName) });
       const expected = readObject(args, "target", toolName, true);
-      return target.tasks.assign({ ...task, agent: agent as TaskAgent, to: readString(args, "to", toolName, true), target: {
+      const borrow = readString(args, "borrow", toolName);
+      if (borrow !== undefined && borrow !== "full-access") throw new OvisError({ kind: "usage", code: "invalid_task", message: "Choose full-access only for an explicitly selected terminal." });
+      return target.tasks.assign({ ...task, ...(borrow && { borrow }), agent: agent as TaskAgent, to: readString(args, "to", toolName, true), target: {
         machineId: readString(expected, "machineId", toolName, true),
         paneId: readString(expected, "paneId", toolName, true),
         binding: readString(expected, "binding", toolName, true),

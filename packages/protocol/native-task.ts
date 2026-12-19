@@ -120,6 +120,8 @@ export function validBackgroundTask(value: unknown): value is BackgroundTaskStar
 
 /** Keep an existing worker's conversation and permissions. Never open a replacement tab. */
 export interface TaskAssign extends Omit<TaskStart, "label"> {
+  /** Explicitly use the local FAP owner for this one assignment, accepting the running CLI's permissions. */
+  readonly borrow?: "full-access" | undefined;
   readonly to: string;
   readonly target: SessionTarget;
 }

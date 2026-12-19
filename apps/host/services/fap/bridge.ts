@@ -1,3 +1,4 @@
+import { nativeBridge, nativeEnabled } from "./native-sdk.ts";
 import type { Delivered, FapError, Json, Link, Result, StopSignal, SubscribeParams } from "../../../../packages/fap-link/link.ts";
 import { type ChildPipe, linkServeCommand, spawnLinkServe, type Command, type Unavailable } from "./link-serve.ts";
 import { RETRY } from "./ops.ts";
@@ -335,6 +336,6 @@ let shared: Bridge | undefined;
 
 /** This host process's one bridge, made on first use: its child lives only while there is work. */
 export function hostBridge(): Bridge {
-  shared ??= createBridge();
+  shared ??= nativeEnabled() ? nativeBridge() : createBridge();
   return shared;
 }

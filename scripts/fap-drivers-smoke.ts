@@ -1,8 +1,11 @@
 /** Loaded only by the isolated child of scripts/fap-drivers.ts smoke. */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { spawnHcConnect } from "../apps/host/herdr-core/hc-connect.ts";
+import { NativeHcConnection } from "../apps/host/services/fap/native-hc.ts";
+import { runBorrowedTask } from "../apps/host/services/fap/borrowed-worker.ts";
 import { hostBridge } from "../apps/host/services/fap/bridge.ts";
 import { OFFERED, READ_OFFERED, RETRY } from "../apps/host/services/fap/ops.ts";
 import { isJsonObject } from "../packages/sdk/agents.ts";
@@ -195,15 +198,74 @@ export async function withSmokeSession(own: (check: () => Promise<void>) => Prom
   if (terminating) throw new Error("The FAP task check was stopped.");
 }
 
+/** Exercise the actual installed SDK and a real, disposable core. No model or user's shell is involved. */
+async function checkBorrowed(bin: string) {
+  const socket = join(root, "hc.sock");
+  assert.equal(process.env["HC_SOCKET"], socket);
+  assert.ok(process.env["HC_SESSION"]?.startsWith("ovis-test-") && !existsSync(socket));
+  writeFileSync(join(homedir(), ".config/fap-drivers/access.json"), JSON.stringify({ access: "operate", preset_ceiling: "full-access" }));
+  const env = { ...process.env, SHELL: "/bin/bash" };
+  const core = new NativeHcConnection(() => spawnHcConnect(bin, env), socket, () => false);
+  try {
+    const hello = await core.hello();
+    const report = (state: string) => `printf '\\033]7501;state=${state}:app=agy\\033\\\\'`;
+    const program = `stty -echo; ${report("idle")}; while IFS= read -r input; do echo "received $input"; done`;
+    const started = await core.call("terminal.run", { argv: ["/bin/bash", "-c", program], cwd: input.cwd });
+    const target = { terminal: started.address };
+    const inspect = async () => ({ core_id: hello.core.id, conversation: "fixture", harness: "agy" as const,
+      terminal: await core.call("terminal.get", target) });
+    const deadline = Date.now() + 30_000;
+    // HC reports foreground metadata separately from the CLI's first idle event.
+    // Let the fixture reach a verified selection before taking the initial pin.
+    let original = (await inspect()).terminal;
+    while (original.status?.state !== "idle" || !original.foreground?.pid) {
+      if (Date.now() > deadline) throw new Error("Timed out waiting for the HC fixture");
+      await Bun.sleep(40);
+      original = (await inspect()).terminal;
+    }
+    const attach = await core.open("terminal.attach", { ...target, cols: 80, rows: 24 }, { onData() {}, onClose() {} });
+    try {
+      for (let index = 1; index <= 2; index++) {
+        const message = "review-" + index;
+        let deliveries = 0;
+        await runBorrowedTask(crypto.randomUUID(), message, {
+          inspect,
+          async dispatch(request) {
+            assert.equal(request.terminal.pid, original.pid);
+            request.signal.throwIfAborted();
+            deliveries++;
+            attach.channel.write(request.message + "\r");
+            const reply = "received " + message;
+            while (!(await core.call("terminal.read", target)).text.includes(reply)) { if (Date.now() > deadline) throw new Error("Timed out waiting for the HC fixture"); await Bun.sleep(40); }
+            return reply;
+          },
+        });
+        assert.equal(deliveries, 1);
+        const after = (await inspect()).terminal;
+        assert.equal(after.pid, original.pid);
+        assert.deepEqual(after.labels, original.labels);
+        assert.equal(after.state, "live");
+      }
+    } finally { await attach.channel.close(); }
+    console.log("PASS two borrowed assignments and releases kept the same HC terminal, process and labels");
+  } finally {
+    core.close();
+    if (existsSync(socket)) assert.equal(Bun.spawnSync([bin, "server", "stop"], { env, timeout: 10_000 }).exitCode, 0);
+  }
+}
+
 async function run(): Promise<void> {
   refuseHeavyHere("the public FAP host check");
   assert.equal(homedir(), join(root, "home"));
   for (const [name] of pairs) assert.equal(Bun.which(name), join(root, "bin", name), `Expected the isolated ${name} fixture`);
   checkOperations();
-  if (!process.env["OVIS_HERDR_BIN"]) return checkHost(false);
-  const { runOnOwnHerdr } = await import("./own-herdr.ts");
-  await withSmokeSession(check => runOnOwnHerdr("the public FAP task check", check),
-    () => import("./test-herdr.ts"), () => checkHost(true));
+  if (!process.env["OVIS_HERDR_BIN"]) await checkHost(false);
+  else {
+    const { runOnOwnHerdr } = await import("./own-herdr.ts");
+    await withSmokeSession(check => runOnOwnHerdr("the public FAP task check", check),
+      () => import("./test-herdr.ts"), () => checkHost(true));
+  }
+  if (process.env["OVIS_FAP_NATIVE"] === "1" && process.env["OVIS_HC_BIN"]) await checkBorrowed(process.env["OVIS_HC_BIN"]);
 }
 
 if (import.meta.main) {

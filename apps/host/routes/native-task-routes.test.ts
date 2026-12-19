@@ -13,6 +13,10 @@ import * as agy from "../panes/agy-selection.ts";
 import { NativeTasks } from "../core/native-tasks.ts";
 import { DelegationBook } from "../core/delegations.ts";
 import { nativeTaskRoutes } from "./native-task-routes.ts";
+import * as runtime from "../herdr-core/runtime.ts";
+import * as caps from "../runtime/capabilities.ts";
+import * as sdk from "../services/fap/native-sdk.ts";
+import * as borrower from "../services/fap/borrowed-worker.ts";
 import * as background from "../services/fap/task-worker.ts";
 import { privateStateFs } from "../platform/private-state.ts";
 
@@ -387,6 +391,59 @@ describe("background task lifecycle", () => {
     expect(book.backgroundUpdate(before, finished)).toMatchObject(finished);
     expect(book.backgroundUpdate(progress, { state: "working", waiting: false })).toMatchObject(finished);
     book.stop();
+  });
+});
+
+describe("borrowed worker lifecycle", () => {
+  it("refuses a missing SDK or untrusted caller without sending a native fallback", async () => {
+    const { client, state, orders } = host(undefined, "codex", "agy");
+    const request = { ...assignment, borrow: "full-access" as const };
+    spyOn(sdk, "nativeEnabled").mockReturnValue(false);
+    await expect(client.tasks.assign(request)).rejects.toMatchObject({ code: "task_access" });
+    state.owner = false;
+    await expect(client.tasks.assign(request)).rejects.toMatchObject({ code: "task_access" });
+    expect(orders).toEqual([]);
+  });
+
+  it("tracks one verified assignment through the native task report, keeping its key and worker", async () => {
+    const { client, state, orders, accepted, nativeTasks } = host(undefined, "codex", "agy");
+    spyOn(caps, "capabilities").mockReturnValue(caps.HERDR_CORE);
+    spyOn(runtime, "heldCoreEndpoint").mockReturnValue("/isolated");
+    spyOn(runtime, "hcMachine").mockReturnValue(null);
+    spyOn(sdk, "nativeEnabled").mockReturnValue(true);
+    spyOn(runtime, "coreConnection").mockReturnValue({
+      hello: async () => ({ core: { id: "here" } }),
+      call: async () => ({ address: "terminal-B", pid: 456, created_ms: 1, state: "live", labels: {}, cwd: "/work" }),
+    } as never);
+    const report = Promise.withResolvers<string>();
+    const selection = Promise.withResolvers<() => Promise<borrower.BorrowSelection | undefined>>();
+    const thread = crypto.randomUUID();
+    spyOn(borrower, "runBorrowedTask").mockImplementation(async (_id, message, owner) => {
+      const target = await owner.inspect();
+      if (!target) throw new Error("missing target");
+      selection.resolve(() => owner.inspect());
+      report.resolve(owner.dispatch({ ...target, message, thread, turn_id: "t0001", signal: new AbortController().signal }));
+      await report.promise;
+    });
+    const request = { ...assignment, borrow: "full-access" as const };
+    const task = await invokeSurface(client, "tasks.assign", request) as NativeTask;
+    await accepted;
+    expect(await client.tasks.assign(request)).toMatchObject({ id: task.id, surface: "terminal-borrowed", threadId: thread });
+    await expect(client.tasks.assign(assignment)).rejects.toMatchObject({ code: "task_key_reused" });
+    const inspect = await selection.promise;
+    state.session = "written";
+    const proof = spyOn(agy, "agyFirstTask").mockResolvedValue({ request: "unrelated", bindings: [assignment.target.binding] });
+    expect(await inspect()).toBeUndefined();
+    proof.mockResolvedValue({ request: orders[0]!, bindings: [assignment.target.binding] });
+    expect((await inspect())?.conversation).toBe(assignment.target.binding);
+    await client.tasks.report(task.id, { by: "B", outcome: "completed", summary: "reviewed" });
+    expect(await report.promise).toBe("reviewed");
+    await nativeTasks.awaitReturn(task.id);
+    expect((await inspect())?.conversation).toBe(assignment.target.binding);
+    state.session = "replacement";
+    expect(await inspect()).toBeUndefined();
+    expect(orders).toHaveLength(1);
+    nativeTasks.stop();
   });
 });
 

@@ -93,7 +93,8 @@ function TaskBranch({ node, actions }: { node: Branch; actions: Actions }) {
   const fap = task.backend === "fap";
   const target = fap ? task.threadId : task.to;
   const stopping = actions.confirming === task.id;
-  const stopLabel = fap ? t("Stop turn") : t("Stop waiting");
+  const borrowed = task.surface === "terminal-borrowed";
+  const stopLabel = borrowed ? t("Take back control") : fap ? t("Stop turn") : t("Stop waiting");
   const attention = task.waiting || task.state === "needs_terminal" || task.state === "failed" ||
     report?.outcome === "blocked" || report?.outcome === "failed";
   const complete = report?.outcome === "completed" || task.state === "done";
@@ -102,7 +103,7 @@ function TaskBranch({ node, actions }: { node: Branch; actions: Actions }) {
       <div className="flex flex-col gap-1 rounded-md border border-border bg-panel px-3 py-2">
         <div className="flex min-w-0 items-center flex-wrap gap-2">
           <strong className="text-text-strong [overflow-wrap:anywhere]">{agentDisplayName(task.agent)}</strong>
-          <span className="text-text-dim text-xs">{fap ? t("Background") : t("Terminal")}</span>
+          <span className="text-text-dim text-xs">{borrowed ? t("Shared with FAP") : fap ? t("Background") : t("Terminal")}</span>
           <span className={cn("rounded-pill text-xs px-2 py-0.5",
             attention ? "text-status-blocked bg-status-blocked-tint" :
               complete ? "text-status-done bg-status-done-tint" :
@@ -117,7 +118,7 @@ function TaskBranch({ node, actions }: { node: Branch; actions: Actions }) {
             )}
             {target && (
               <button type="button" className={control} onClick={() => actions.open(task)} disabled={actions.busy} title={target}>
-                {actions.opening === task.id ? t("Opening…") : fap ? t("Open thread") : t("Open pane")}
+                {actions.opening === task.id ? t("Opening…") : fap ? t("Open agent") : t("Open pane")}
                 <ArrowUpRight aria-hidden="true" size={14} />
               </button>
             )}
@@ -130,8 +131,8 @@ function TaskBranch({ node, actions }: { node: Branch; actions: Actions }) {
         {actions.failed.has(task.id) && <p role="alert" className="m-0 text-xs text-status-blocked">{t("The change was not confirmed. Refresh to check this task.")}</p>}
         {stopping && actions.stop && (
           <div className="flex flex-wrap items-center gap-2 mt-1 text-xs">
-            <span className="flex-auto">{!fap ? t("Stop waiting for this task? The agent and its tab will stay open.")
-              : t("Remove this turn from the queue or interrupt it if running? The thread will stay open.")}</span>
+            <span className="flex-auto">{borrowed ? t("Return control to the terminal? Work already sent may continue.") : !fap ? t("Stop waiting for this task? The agent and its tab will stay open.")
+              : t("Remove this request from the queue or interrupt it if running? The conversation will stay open.")}</span>
             <button type="button" className={control} disabled={actions.busy} onClick={() => actions.request(null)}>{t("Cancel")}</button>
             <button type="button" className={cn(control, "text-status-blocked")} disabled={actions.busy} onClick={() => actions.stop?.(task)}>{stopLabel}</button>
           </div>
@@ -300,7 +301,7 @@ function WorkspaceTasks({ workspaceId, transport = getTransport(), owner, onThre
       <div className="min-h-0 overflow-y-auto p-3">
         {failed && <p role="alert" className="text-danger-text bg-danger-tint p-2 rounded-md">
           {failed === "pane" ? t("Worker terminal unavailable") :
-            failed === "open" ? t("This thread is unavailable on the current host.") : t("Refresh and try again.")}
+            failed === "open" ? t("This agent is unavailable on the current host.") : t("Refresh and try again.")}
         </p>}
         {loading && <p role="status" className="text-text-dim">{t("Loading…")}</p>}
         {!loading && !failed && !tasks.length && <p role="status" className="text-text-dim">{t("No delegated tasks in this workspace.")}</p>}

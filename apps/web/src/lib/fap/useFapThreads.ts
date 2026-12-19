@@ -109,7 +109,7 @@ export function parseFapThreadList(result: JsonObject): FapThreadSummary[] {
       out.push({ id, title: id });
       continue;
     }
-    if (!isRecord(item)) continue;
+    if (!isRecord(item) || item["surface"] === "terminal-borrowed") continue;
     const id = nonEmptyString(item["thread"]) ?? nonEmptyString(item["thread_id"]) ?? nonEmptyString(item["id"]);
     if (id === undefined || seen.has(id)) continue;
     seen.add(id);
@@ -367,7 +367,7 @@ export function useFapThreads(options: UseFapThreadsOptions): UseFapThreadsResul
             })
             .catch((err) => {
               if (cancelled || controller.signal.aborted) return;
-              setError(err instanceof Error && err.message.length > 0 ? err.message : "Failed to list threads.");
+              setError(err instanceof Error && err.message.length > 0 ? err.message : "Failed to list agents.");
             }),
         );
       }
@@ -421,7 +421,7 @@ export function useFapThreads(options: UseFapThreadsOptions): UseFapThreadsResul
       if (result.status === "rejected") throw result.reason;
       if (setup === setupRef.current && result.value) setThreads(parseFapThreadList(result.value));
     } catch (err) {
-      if (setup === setupRef.current) setError(err instanceof Error && err.message.length > 0 ? err.message : "Failed to refresh threads.");
+      if (setup === setupRef.current) setError(err instanceof Error && err.message.length > 0 ? err.message : "Failed to refresh agents.");
     } finally {
       if (setup === setupRef.current) {
         loadingRef.current = false;
@@ -464,7 +464,7 @@ export function useFapThreads(options: UseFapThreadsOptions): UseFapThreadsResul
         return { threadId: created.thread.id, harness: nonEmptyString(view["harness"]) ?? harness.id,
           title: nonEmptyString(view["name"]) ?? nameChoice };
       } catch (err) {
-        if (setup === setupRef.current) setError(err instanceof Error && err.message.length > 0 ? err.message : "Failed to create thread.");
+        if (setup === setupRef.current) setError(err instanceof Error && err.message.length > 0 ? err.message : "Failed to start agent.");
         return undefined;
       } finally {
         if (setup === setupRef.current) {

@@ -14,7 +14,6 @@ export const SIDEBAR_JA: Record<string, string> = {
   "Alerts muted": "通知ミュート中",
   "Pin workspace": "ワークスペースを固定",
   "Unpin workspace": "ワークスペースの固定を解除",
-  "Background agents": "バックグラウンドのエージェント",
   "+{n} background": "+{n} バックグラウンド",
   "+{n} ready": "+{n} 準備完了",
   "Background workspaces": "バックグラウンドのワークスペース",

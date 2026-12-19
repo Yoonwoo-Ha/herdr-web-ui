@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
+import { WorkspaceAgents } from "./WorkspaceAgents.tsx";
 import { Columns2, ListChecks, Maximize2, MessagesSquare, MonitorPlay, X } from "lucide-react";
 import type { FapSurfaceLink } from "../lib/fapSurface.ts";
 import { useT } from "../lib/i18n.ts";
@@ -10,6 +12,8 @@ import { FapThreadView, type FapThreadViewProps } from "./FapThreadView.tsx";
 
 export interface FapWorkspaceProps extends Omit<FapThreadViewProps, "threadId" | "harness" | "onThreadChange"> {
   readonly link: FapSurfaceLink;
+  readonly snapshot?: SessionSnapshot | null | undefined;
+  readonly from?: string | null | undefined;
   readonly tabs: readonly FapTab[];
   readonly workspaceId?: string | undefined;
   readonly readOnly: boolean;
@@ -25,7 +29,7 @@ const control = "inline-flex shrink-0 items-center justify-center gap-[var(--spa
 const icon = cn(control, "w-[var(--bar-control-h)] pointer-coarse:w-[var(--touch-target-header)] px-0");
 
 /** Only the foreground thread holds a stream. Switching panels or dismissing a tab never stops the worker. */
-export function FapWorkspace({ link, tabs, workspaceId, readOnly, owner, docked, onToggleDock, onNavigate, onDismiss, onOpenPane, ...view }: FapWorkspaceProps) {
+export function FapWorkspace({ link, tabs, workspaceId, snapshot, from, readOnly, owner, docked, onToggleDock, onNavigate, onDismiss, onOpenPane, ...view }: FapWorkspaceProps) {
   const t = useT();
   const selected = useRef<HTMLButtonElement>(null);
   const [monitor, setMonitor] = useState(false);
@@ -40,12 +44,12 @@ export function FapWorkspace({ link, tabs, workspaceId, readOnly, owner, docked,
   }, [link.threadId, showTasks, docked]);
 
   return (
-    <section aria-label={t("Background threads")} className="flex flex-auto min-w-0 min-h-0 flex-col bg-bg text-text">
-      <nav className="flex items-center gap-[var(--space-1)] py-[var(--space-1)] px-[var(--space-2)] border-b border-border bg-nav" aria-label={t("Background threads")}>
+    <section aria-label={t("Agents")} className="flex flex-auto min-w-0 min-h-0 flex-col bg-bg text-text">
+      <nav className="flex items-center gap-[var(--space-1)] py-[var(--space-1)] px-[var(--space-2)] border-b border-border bg-nav" aria-label={t("Agents")}>
         <div className="flex flex-auto min-w-0 items-center gap-[var(--space-1)] overflow-x-auto overscroll-x-contain">
           <button type="button" data-testid="fap-directory-tab" className={control} ref={!showTasks && !link.threadId ? selected : null}
             aria-pressed={!live && !showTasks && !link.threadId} onClick={() => navigate(undefined)}>
-            <MessagesSquare aria-hidden="true" />{t("Threads")}
+            <MessagesSquare aria-hidden="true" />{t("Agents")}
           </button>
           {workspaceId && (
             <button type="button" data-testid="fap-tasks-tab" className={control} ref={showTasks ? selected : null}
@@ -80,7 +84,11 @@ export function FapWorkspace({ link, tabs, workspaceId, readOnly, owner, docked,
         </button>}
       </nav>
       <div className="flex flex-col flex-auto min-w-0 min-h-0">
-        <FapThreadView {...view} suspended={showTasks || live} threadId={link.threadId} harness={link.harness} onThreadChange={onNavigate} />
+        <FapThreadView {...view} workspaceAgents={workspaceId && snapshot && from ? (
+          <WorkspaceAgents key={JSON.stringify([workspaceId, view.bootId, snapshot.herdr_lifetime, from, owner, readOnly])}
+            snapshot={snapshot} workspace={workspaceId} from={from} owner={owner && !readOnly} transport={view.transport}
+            onOpen={onOpenPane} onAssigned={() => navigate(undefined, undefined, undefined, true)} />
+        ) : null} suspended={showTasks || live} threadId={link.threadId} harness={link.harness} onThreadChange={onNavigate} />
         {live && view.bootId && <FapLiveViews key={JSON.stringify([view.bootId, workspaceId])} bootId={view.bootId}
           client={view.client} transport={view.transport} tabs={tabs} selected={link.threadId} onBack={() => setMonitor(false)}
           onThread={tab => navigate(tab.id, tab.harness, tab.title)} onShowTerminal={view.onShowTerminal} />}

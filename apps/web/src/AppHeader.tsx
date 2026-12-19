@@ -409,8 +409,8 @@ export function AppHeader({
           <button
             type="button"
             className={`${HEADER_TEXT_BTN_CLS} is-icon w-[var(--bar-control-h)] p-0 justify-center aria-pressed:bg-accent-tint aria-pressed:text-accent`}
-            title={t("Background threads")}
-            aria-label={t("Background threads")}
+            title={t("Agents")}
+            aria-label={t("Agents")}
             data-testid="fap-toggle-btn"
             aria-pressed={fapOpen}
             onClick={onToggleFap}

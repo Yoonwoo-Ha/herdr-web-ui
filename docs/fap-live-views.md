@@ -1,6 +1,6 @@
 # Live worker views · local experiment
 
-Enable **Live views** in **Background threads** with the private socket described below. Open one or more local
+Enable **Live views** in **Agents** with the private socket described below. Open one or more local
 threads, then select **Live views**. The current thread and up to three other open
 threads appear together. Select a title to resume reading a thread. The Terminal
 button checks the terminal again before switching. Closing the monitor leaves its
@@ -25,7 +25,7 @@ bun scripts/fap-views-lab.ts "$HOME/.agents/skills/fap-drivers"
 ```
 
 The check uses two Chromium contexts and a synthetic display stream. The interactive
-demo prints a URL. Open it, choose **Threads**, select **claude-demo**, then select
+demo prints a URL. Open it, choose **Agents**, select **claude-demo**, then select
 **Live views**. Both pages advance through their checklists. Click either page to
 take it over. Use **Let the agent continue** to hand it back, or leave the page idle
 for ten seconds. Stop the demo with Ctrl+C. Set `OVIS_LAB_PORT` before launch to
@@ -69,7 +69,7 @@ to its previously verified revision.
   share. The mobile layout works as a viewer. A secure context is needed to share.
 - **Report.** When one tracked FAP task on this host matches the thread, the card
   can show its report and any declared artifact paths. It does not open files. A
-  thread launched directly through Threads may have no tracked task.
+  thread launched directly through Agents may have no tracked task.
 
 ## Boundaries
 

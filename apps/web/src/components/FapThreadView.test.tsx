@@ -1227,7 +1227,7 @@ describe("FapThreadView", () => {
     const render = (bootId: string) => page!.render(createElement(FapThreadView, { bootId, harness: "codex", support }));
 
     await render("boot-1");
-    expect(page.container.querySelector(".fap-thread-title")?.textContent).toBe("Agent Link on this PC");
+    expect(page.container.querySelector(".fap-thread-title")?.textContent).toBe("Agents on this PC");
     const launcher = sockets[0]!;
     const hello = await launcher.next();
     await act(async () => {

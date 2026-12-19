@@ -365,6 +365,13 @@ If a new Agy launch ends with `task_folder_trust`, Ovis has sent no task. Once y
 trust the folder, check the tab again and select it with `tasks.assign` and a new key. An
 approval during a delivered task is different. Respond in the worker tab and follow the original ID.
 
+On an owner-operated host using the [local SDK](fap-drivers.md#use-the-local-sdk), add
+`borrow: "full-access"` to the same `tasks.assign` request only when you choose FAP tracking
+for the existing tab. This applies to Claude Code, Codex and Antigravity. It explicitly
+accepts the running agent's own permissions. The tab stays in place. A single native task
+ID tracks the assignment and its report. Use `tasks.cancel(id, { by: own.paneId })` to
+return control. The terminal may continue work that was already delivered.
+
 ### Run a tracked background review
 
 Choose FAP explicitly for a new background thread. A running terminal keeps its own backend and

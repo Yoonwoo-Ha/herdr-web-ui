@@ -178,7 +178,7 @@ function Worker({ tab, call, identity, onShowTerminal, onThread }: Source & Pick
     <div className="flex items-center gap-[var(--space-2)] p-[var(--space-2)]">
       <AppWindow size={16} className="shrink-0 text-text-dim" />
       <button className="min-w-0 flex-auto cursor-pointer truncate border-0 bg-transparent text-start text-sm font-medium hover:underline" type="button"
-        onClick={() => onThread(tab)}>{tab.title || state?.name || tab.harness || t("Threads")}
+        onClick={() => onThread(tab)}>{tab.title || state?.name || tab.harness || t("Agents")}
         {!tab.title?.endsWith(tab.id.slice(-6)) && <span className="text-text-dim"> · {tab.id.slice(-6)}</span>}</button>
       {state?.terminal && onShowTerminal && <button type="button" className={button} onClick={() => void open()}>
         <Terminal size={14} />{t("Terminal")}</button>}
@@ -215,7 +215,7 @@ export function FapLiveViews({ bootId, tabs, selected, client, transport, onBack
     <div className="mb-[var(--space-3)] flex flex-wrap items-center gap-[var(--space-2)]">
       <button className={button} type="button" onClick={onBack}><ArrowLeft size={15}/>{t("Back")}</button>
       <MonitorPlay className="text-accent" size={18}/><h2 className="text-sm font-semibold">{t("Live views")}</h2>
-      <span className="text-xs text-text-dim">{t("Up to four open threads")}</span>
+      <span className="text-xs text-text-dim">{t("Up to four agents")}</span>
     </div>
     {host === null && <p className={info}>{t("Worker view unavailable")}</p>}
     <div className="grid gap-[var(--space-3)]" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 26rem), 1fr))" }}>

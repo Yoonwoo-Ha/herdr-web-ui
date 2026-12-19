@@ -77,15 +77,19 @@ export function createTasksApi(transport: OvisTransport, machineId: string, back
     async assign(options) {
       local();
       nativeBackend(options.backend);
-      assertKnownKeys({ ...options }, ["from", "agent", "key", "to", "target", "prompt", "signal", "parentId", "backend"], "tasks.assign");
-      const { from, agent, key, to, target, prompt, parentId, signal } = options;
+      assertKnownKeys({ ...options }, ["from", "agent", "key", "to", "target", "prompt", "signal", "parentId", "backend", "borrow"], "tasks.assign");
+      const { from, agent, key, to, target, prompt, parentId, signal, borrow } = options;
+      if (borrow !== undefined) {
+        backgroundWrite();
+        if (borrow !== "full-access" || agent === "pi") throw new OvisError({ kind: "usage", code: "invalid_task", message: "Borrowing needs a running Claude, Codex or agy and its native permissions." });
+      }
       checkParent(parentId);
       required(from, "source pane"); required(to, "worker pane"); required(key, "key"); required(prompt, "prompt");
       if (!TASK_AGENTS.includes(agent)) throw new OvisError({ kind: "usage", code: "invalid_task_agent", message: "Choose a native task agent." });
       if (target?.machineId !== machineId || target.paneId !== to) {
         throw new OvisError({ kind: "conflict", code: "pending_target_changed", message: "Use the selected pane's target from sessions.list on this PC." });
       }
-      return post("assign", { from, agent, key, to, target: required(target.binding, "worker binding"), prompt, parentId } satisfies TaskAssignRequest, signal);
+      return post("assign", { from, agent, key, to, target: required(target.binding, "worker binding"), prompt, parentId, ...(borrow && { borrow }) } satisfies TaskAssignRequest, signal);
     },
     async list(options = {}) {
       assertKnownKeys({ ...options }, ["signal"], "tasks.list");

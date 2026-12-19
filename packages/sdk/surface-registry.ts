@@ -160,7 +160,7 @@ export const OVIS_SDK_SURFACE: readonly OvisSurfaceEntry[] = [
     ...TASK_WRITE, name: "tasks.assign",
     description: "Reuse the person's chosen idle agent with its current permissions. For each new assignment verify the workspace, terminal and intended conversation using sessions.list. A first agy turn can change the binding. If unsure, stop. Use the verified row's paneId as to and copy its full target. Follow the ID with tasks.wait.",
     inputSchema: { type: "object", additionalProperties: false, required: ["from", "agent", "key", "prompt", "to", "target"], properties: {
-      ...TASK_FIELDS, to: { type: "string", minLength: 1, description: "The selected worker pane ID." }, target: DELEGATE_TARGET,
+      ...TASK_FIELDS, borrow: { type: "string", enum: ["full-access"], description: "Only with explicit user approval. Ask the local FAP host to borrow this conversation for one task while keeping its native permissions." }, to: { type: "string", minLength: 1, description: "The selected worker pane ID." }, target: DELEGATE_TARGET,
     } },
   },
   {

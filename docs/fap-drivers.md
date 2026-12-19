@@ -3,20 +3,20 @@
 Ovis starts a native terminal by default. For a worker in an existing tab, choose
 [`tasks.assign`](sdk-sessions.md#reuse-a-worker-with-its-current-permissions) to keep its conversation and permissions.
 Choose FAP explicitly for a background thread. Ovis talks to the separately installed
-[reference host](https://github.com/sisyphuslabs/fap-drivers/tree/28922e9730ca1f120a2ebe991cafc0ff7db3f5af)
+[reference host](https://github.com/sisyphuslabs/fap-drivers/tree/a0773849d78db2f6fbf7f8a40df985afed7bef61)
 through `/ws/fap`. This works without OmO.
 
 ## Open a worker
 
-On the local PC, open **Background threads** from the header. On a phone, use **More → Background threads**.
+On the local PC, open **Agents** from the header. On a phone, use **More → Agents**.
 Choose a harness, execution method and permissions. Unavailable methods show the reason supplied
-by the agent host. On wide screens, expand the panel or keep it beside Terminal. Closing a thread
+by the agent host. On wide screens, expand the panel or keep it beside Terminal. Closing an agent
 tab hides its view and leaves the worker running.
 
 **Tasks** groups tracked native and background assignments by workspace. Open a task to read the
 thread or visit its pane. Refresh to check an updated report. Stopping a native handoff after
 delivery releases the caller and leaves the agent running. Stopping a background turn requires
-confirmation and targets only the recorded turn. A thread created directly from **Threads** has
+confirmation and targets only the recorded turn. A conversation created directly from **Agents** has
 no Ovis task record.
 
 **Show worker terminal** is available when the host publishes a verified herdr-core reference.
@@ -29,6 +29,33 @@ bypass. An earlier host without terminal references still shows thread events.
 For an unattended worker, choose an ordinary background method and select the desired
 permission level. With explicit full access, the preset can answer tool requests immediately.
 The older `terminal` method can disable approvals and is excluded from tracked background launches.
+
+## Reuse an open tab
+
+Open **Agents** from the tab that will receive the report. Under **Agents in this workspace**,
+select **Assign task** beside another idle agent, enter the task and choose **Send task**.
+The host verifies the conversation before sending. **Tasks** shows the assignment and its
+report. The ordinary path keeps working without a FAP installation.
+
+The local owner can opt into **Track this task with FAP** on a supported native SDK host.
+This grants one assignment using the permissions already selected in Claude Code,
+Codex or Antigravity. The host must permit the full-access ceiling. The agent may still
+ask a native question. Answer it in the original terminal. **Take back control** cancels a
+pending send or stops waiting for delivered work. The original program and tab stay open.
+The host never creates a new tab or repeats a send when a borrow cannot be confirmed.
+
+## Use the local SDK
+
+With the pinned driver installed, set `OVIS_FAP_NATIVE=1` on the Ovis host and restart it.
+Only enable this for an installation and driver configuration you trust. The SDK and its
+driver modules run in the Ovis process. A custom `OVIS_FAP_LINK_COMMAND` always takes
+precedence and uses the separate command. Unset the flag and restart to restore the
+default pipe. Browser access still passes through the existing authenticated WebSocket.
+
+On a local Linux or macOS herdr-core this mode uses the driver's HC client for ordinary
+RPCs, terminal streams and status events. Ovis keeps the startup handshake and the
+specialized path for per-request cancellation and last-moment write checks. Remote and
+Windows terminals keep their existing transport. Runtime selection stays unchanged.
 
 ## Check the host PC
 
@@ -65,6 +92,11 @@ It prints the new source directory under `~/.local/share/ovis` and links it at
 `~/.agents/skills/fap-drivers`. The link also makes the skill discoverable to agents that
 use this folder. The installer leaves any existing skill, broken link, command override,
 credentials and driver settings untouched. It installs no Ovis dependencies.
+
+To update an existing Ovis-managed link, run `bun scripts/fap-drivers.ts update`. The script
+verifies the new archive, switches the link and leaves the old directory available for
+rollback. It refuses a custom command, a regular directory or an independently managed
+link. Restart Ovis after switching.
 
 For an independently managed installation, the service can instead set
 `OVIS_FAP_LINK_COMMAND` to an array such as
@@ -107,14 +139,17 @@ Run on a disposable Linux test VM with the checkout's dependencies installed.
 ```sh
 bun scripts/fap-drivers.ts smoke
 bun scripts/fap-drivers.ts smoke --tasks
+OVIS_FAP_NATIVE=1 bun scripts/fap-drivers.ts smoke --tasks
 ```
 
+The third command exercises the SDK and checks two assignments to a single disposable
+HC terminal using a shell fixture. It needs herdr-core on PATH or OVIS_HC_BIN.
 The second command includes the first check and needs `herdr` on PATH or `OVIS_HERDR_BIN`.
 On a development PC that delegates tests to VMs, use
 `dori heavy public-fap -- bun scripts/fap-drivers.ts smoke --tasks`.
 
 Each run downloads a fresh, checksum-verified public host and
-[operation schema](https://github.com/sisyphuslabs/fap/blob/c9b8dc698613c1a220a1eb111556cabcbcd84928/schema/ops.json).
+[operation schema](https://github.com/sisyphuslabs/fap/blob/2b7c5e74772d26a0bc75677ec998aa243874b28b/schema/ops.json).
 A temporary home, isolated Ovis server and the driver's recorded test executables exercise
 the actual SDK and WebSocket path. The check compares allowed operations and retry rules,
 checks that all three harnesses advertise interactive terminals as an explicit choice,

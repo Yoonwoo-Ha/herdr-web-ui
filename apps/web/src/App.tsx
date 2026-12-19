@@ -614,7 +614,7 @@ export function App() {
     ...(foldFind && more ? [{ id: "find-group", label: t("Find…"), icon: TextSearch, run: () => openMoreGroup("find", more.anchor) }] : findInTerminal),
     ...(selectedPane && !wideScreen ? [{ id: "files", label: t("Browse files"), icon: FolderOpen, run: moreFilesRun(actions.counted, () => setFilesOpen(true)) }] : []),
     ...(!wideScreen && (selectedMachineId === LOCAL_MACHINE || fapOpen) ? [
-      { id: "background-threads", label: t("Background threads"), icon: MessagesSquare, checked: fapOpen, run: toggleFapSurface },
+      { id: "background-threads", label: t("Agents"), icon: MessagesSquare, checked: fapOpen, run: toggleFapSurface },
     ] : []),
     ...(!wideScreen && settings.showPullRequests && selectedMachine?.state === "connected" ? [{ id: "pull-requests", label: t("Pull requests"), icon: GitPullRequest, run: () => setPrOverviewOpen(true) }] : []),
     { id: "copy-link", label: t("Copy link"), icon: Link, run: () => void copyText(window.location.href).then((ok) => { if (ok) setHeaderNote("copied"); }) },
@@ -879,7 +879,7 @@ export function App() {
             ? "absolute inset-y-0 right-0 w-[var(--file-panel-shown-w)] border-l border-border" : "flex-auto")}
             data-testid="fap-surface" data-docked={fapDocked}>
             <LazySurface mode="page" onClose={closeFapSurface} resetKey={fapLink.threadId ?? "list"}>
-              <FapWorkspace link={fapLink} tabs={fapTabs} workspaceId={localWorkspace} bootId={fapBoot}
+              <FapWorkspace link={fapLink} tabs={fapTabs} workspaceId={localWorkspace} bootId={fapBoot} snapshot={localSnapshot} from={selectedPaneId}
                 cwd={fapLink.cwd ?? (localWorkspace ? selectedPane?.foreground_cwd ?? selectedPane?.cwd ?? undefined : undefined)}
                 terminalConnected={fapHostConnected} readOnly={viewOnly(LOCAL_MACHINE)}
                 owner={auth?.authenticated === true && auth.role === "drive" && auth.via !== undefined && auth.via !== "open" && auth.via !== "portal" && !viewOnly(LOCAL_MACHINE)}

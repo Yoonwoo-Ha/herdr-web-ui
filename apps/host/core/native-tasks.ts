@@ -70,6 +70,8 @@ export class NativeTasks {
   private readonly temporary = new Map<string, readonly WorkerArtifact[]>();
   /** An Agy that creates its conversation on the first send can prove that turn only on this host run. */
   private readonly agyRequests = new WeakMap<RecordEntry, string>();
+  // A cancel of a borrowed worker only returns control once the SDK has drained and released it.
+  private readonly borrows = new Map<string, Promise<void>>();
   private stopped = false;
   private pending = false;
   constructor(stateDir?: string, private readonly now = Date.now) {
@@ -208,10 +210,10 @@ export class NativeTasks {
 
   get(id: string): NativeTask { return this.row(id).task; }
 
-  async wait(id: string, signal: AbortSignal): Promise<NativeTask> {
+  async wait(id: string, signal: AbortSignal, throughQuestions = false): Promise<NativeTask> {
     while (!this.stopped && !signal.aborted) {
       const task = this.get(id);
-      if (taskNeedsAttention(task) || (task.backend === "fap" && task.threadId)) return task;
+      if (taskNeedsAttention(throughQuestions ? { ...task, waiting: false } : task) || (task.backend === "fap" && task.threadId)) return task;
       if (this.waiters.size >= MAX_WAITERS) throw new NativeTaskError("task_busy", "Too many task readers.", 429);
       await new Promise<void>(resolve => {
         const wake = () => { this.waiters.delete(wake); signal.removeEventListener("abort", wake); resolve(); };
@@ -230,7 +232,7 @@ export class NativeTasks {
     }
     // Keep the original start digest valid across upgrades. Only a digest of the caller's selection is saved.
     const identity = "target" in input
-      ? ["assign", input.from, input.agent, input.prompt, input.to, input.target]
+      ? [input.borrow ? "borrow" : "assign", input.from, input.agent, input.prompt, input.to, input.target]
       : input.backend === "fap"
         ? ["background", input.from, input.agent, input.prompt, input.label, input.surface, input.permission, input.model]
         : [input.from, input.agent, input.prompt, input.label];
@@ -254,6 +256,7 @@ export class NativeTasks {
     if (input.backend === "fap" && this.backgroundFile && !existsSync(this.backgroundFile)) this.writeJournal("fap");
     const time = this.now();
     const task: NativeTask = { id: crypto.randomUUID(), agent: input.agent, from: input.from, ...("to" in input && { to: input.to }),
+      ...("borrow" in input && input.borrow && { surface: "terminal-borrowed", permission: input.borrow }),
       ...(input.backend === "fap" && { backend: "fap", surface: input.surface, permission: input.permission }),
       state: "opening", createdAt: time, updatedAt: time };
     rows.push({ task, key, request });
@@ -263,10 +266,22 @@ export class NativeTasks {
       this.writeJournal("native");
       if (input.backend === "fap") this.writeJournal("fap");
     } catch (error) { rows.pop(); throw error; }
-    void run(task.id).catch(error => {
+    const started = run(task.id);
+    if ("borrow" in input && input.borrow) this.borrows.set(task.id, started);
+    void started.catch(error => {
       this.opening(task.id, { state: "unknown", reason: error instanceof NativeTaskError ? error.code : "launch_unconfirmed" });
-    });
+    }).finally(() => this.borrows.delete(task.id));
     return task;
+  }
+
+  async awaitReturn(id: string): Promise<void> {
+    const active = this.borrows.get(id);
+    if (!active) return;
+    const expired = Promise.withResolvers<void>();
+    const timer = setTimeout(() => expired.reject(new NativeTaskError("borrow_unconfirmed", "Check the terminal before sending again.")), 10_000);
+    try { await Promise.race([active, expired.promise]); }
+    catch { throw new NativeTaskError("borrow_unconfirmed", "Check the terminal before sending again."); }
+    finally { clearTimeout(timer); }
   }
 
   private update(row: RecordEntry, patch: Partial<NativeTask>): NativeTask {
@@ -353,11 +368,11 @@ export class NativeTasks {
     return true;
   }
 
-  attach(id: string, binding: string, delegation: Delegation, message: string): void {
+  attach(id: string, binding: string, delegation: Delegation, message: string, borrowedThread?: string): void {
     const row = this.row(id);
     row.targetHash = digest(binding);
     if (row.task.agent === "agy") this.agyRequests.set(row, digest(delegatedText(message)));
-    this.update(row, { delegationId: delegation.id, state: delegation.state });
+    this.update(row, { delegationId: delegation.id, state: delegation.state, ...(borrowedThread && { threadId: borrowedThread }) });
     this.observe([delegation]);
   }
 
@@ -391,13 +406,18 @@ export class NativeTasks {
     return this.agyRequests.has(row) && row.targetHash !== digest(binding);
   }
 
+  matchesTarget(id: string, by: string, binding: string,
+    first?: { request: string; bindings: (string | null)[] } | null): boolean {
+    const row = this.row(id);
+    return row.task.to === by && !!(row.targetHash === digest(binding) || (first && this.agyRequests.get(row) === digest(first.request)
+      && first.bindings.some(original => original && digest(original) === row.targetHash)));
+  }
+
   report(id: string, by: string, binding: string, report: TaskReport, uploads: readonly WorkerArtifact[] = [],
     first?: { request: string; bindings: (string | null)[] } | null): NativeTask {
     const row = this.row(id);
     const task = row.task;
-    const matches = row.targetHash === digest(binding) || (first && this.agyRequests.get(row) === digest(first.request)
-      && first.bindings.some(original => original && digest(original) === row.targetHash));
-    if (task.to !== by || !matches || !["accepted", "working", "done", "unknown"].includes(task.state)) {
+    if (!this.matchesTarget(id, by, binding, first) || !["accepted", "working", "done", "unknown"].includes(task.state)) {
       throw new NativeTaskError("task_target_changed", "Only the originally selected conversation can report this task.");
     }
     if (task.report) {

@@ -64,3 +64,26 @@ it.skipIf(process.platform === "win32")("lets the smoke child finish owned sessi
   expect(code, stderr).toBe(1);
   expect(stdout.trim()).toBe("session stopped\nThe FAP task check was stopped.");
 }, 6000);
+
+it.skipIf(process.platform === "win32")("changes only a managed skill and keeps it when verification fails", () =>
+  withTempDir("fap-update-", async home => {
+    const link = join(home, ".agents/skills/fap-drivers");
+    mkdirSync(dirname(link), { recursive: true });
+    const custom = join(home, "other");
+    mkdirSync(custom);
+    symlinkSync(custom, link);
+    let downloads = 0;
+    const changed = async () => { downloads++; return new Response("changed"); };
+    await expect(install(home, {}, changed, "1.5.0", true)).rejects.toThrow("Ovis-managed");
+    expect(downloads).toBe(0);
+    expect(readlinkSync(link)).toBe(custom);
+    const previous = join(home, ".local/share/ovis/fap-drivers-" + "a".repeat(40) + "-old");
+    mkdirSync(previous, { recursive: true });
+    const { unlinkSync } = await import("node:fs");
+    unlinkSync(link);
+    symlinkSync(previous, link);
+    await expect(install(home, {}, changed, "1.5.0", true)).rejects.toThrow("Checksum mismatch");
+    expect(downloads).toBe(1);
+    expect(readlinkSync(link)).toBe(previous);
+    expect(existsSync(previous)).toBe(true);
+  }));

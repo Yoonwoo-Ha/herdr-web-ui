@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowLeft, Plus, RefreshCw, Square } from "lucide-react";
 import { FapTerminalJump, type ShowFapTerminal } from "./FapTerminalJump.tsx";
 
@@ -97,6 +97,7 @@ export interface FapThreadViewProps extends Omit<UseFapThreadOptions, "threadId"
   readonly onShowTerminal?: ShowFapTerminal | undefined;
   /** Keep drafts in memory while another panel is open, without holding a stream or starting a link. */
   readonly suspended?: boolean | undefined;
+  readonly workspaceAgents?: ReactNode;
   readonly threadId?: string | undefined;
   /** This PC's server lifetime, once its health has said it: undefined until then. */
   readonly bootId?: string | undefined;
@@ -386,6 +387,7 @@ interface FapThreadLauncherProps extends Omit<FapThreadViewProps, "threadId" | "
 }
 
 function FapThreadLauncher({
+  workspaceAgents,
   className,
   hostName,
   cwd: initialCwd,
@@ -475,7 +477,7 @@ function FapThreadLauncher({
     <div className={cn(FAP_THREAD_ROOT, className)} data-testid="fap-launcher">
       <header className={FAP_HEADER}>
         <div className={FAP_HEADER_IDENTITY}>
-          <span className={FAP_THREAD_TITLE}>{t("Agent Link on {pc}", { pc: hostName ?? t("this PC") })}</span>
+          <span className={FAP_THREAD_TITLE}>{t("Agents on {pc}", { pc: hostName ?? t("this PC") })}</span>
           <span className={fapStatusPillClass(statusTag)} data-status={statusTag}>
             {statusLabel}
           </span>
@@ -509,7 +511,7 @@ function FapThreadLauncher({
 
       {directory.readOnly && (
         <div className={cn(FAP_BANNER_BASE, "fap-banner-readonly bg-elevated text-text-dim")} role="status" data-testid="fap-readonly-banner">
-          <span>{t("Read-only sessions cannot create threads.")}</span>
+          <span>{t("Read-only sessions cannot start agents.")}</span>
         </div>
       )}
 
@@ -523,6 +525,7 @@ function FapThreadLauncher({
       )}
 
       <main className={FAP_TIMELINE}>
+        {workspaceAgents}
         {directory.connectionStatus === "unavailable" ? (
           <FapUnavailableCard
             why={directory.unavailable}
@@ -619,7 +622,7 @@ function FapThreadLauncher({
                 disabled={createDisabled}
               >
                 <Plus size={13} aria-hidden="true" />
-                <span>{directory.creating ? t("Creating…") : t("New Thread")}</span>
+                <span>{directory.creating ? t("Creating…") : t("Start agent")}</span>
               </button>
               {preset === "full-access" && (
                 <label className="flex w-full items-start gap-[var(--space-2)] text-xs text-notice">
@@ -632,12 +635,12 @@ function FapThreadLauncher({
                   />
                   <span>{interactive
                     ? t("I allow the full access ceiling for this terminal. The agent uses its own permissions. Review prompts in Terminal.")
-                    : t("I allow full access for this thread. This agent may run commands and change files without asking.")}</span>
+                    : t("I allow this agent to run commands and change files without asking.")}</span>
                 </label>
               )}
               {!directory.loading && !directory.readOnly && (!choices.length || !directory.canCreate) && (
                 <span className="w-full text-xs text-text-dim" role="status">
-                  {directory.canCreate ? t("No agent is available. Check the installation on this PC and refresh.") : t("This host does not offer thread creation.")}
+                  {directory.canCreate ? t("No agent is available. Check the installation on this PC and refresh.") : t("This host cannot start agents.")}
                 </span>
               )}
             </form>
@@ -652,9 +655,9 @@ function FapThreadLauncher({
               </details>
             )}
 
-            <section className="fap-launcher-list flex flex-col gap-[var(--space-2)]" aria-label={t("Agent threads")} data-testid="fap-thread-list">
+            <section className="fap-launcher-list flex flex-col gap-[var(--space-2)]" aria-label={t("Background agents")} data-testid="fap-thread-list">
               <div className="fap-launcher-list-head flex items-center gap-[var(--space-2)]">
-                <h2 className="fap-launcher-heading m-0 text-text-strong text-sm font-semibold">{t("Threads")}</h2>
+                <h2 className="fap-launcher-heading m-0 text-text-strong text-sm font-semibold">{t("Background agents")}</h2>
                 <span className="fap-launcher-count py-[1px] px-[var(--space-2)] rounded-pill bg-elevated text-text-dim font-mono text-2xs">{directory.threads.length}</span>
               </div>
 
@@ -663,7 +666,7 @@ function FapThreadLauncher({
                   {t("Loading…")}
                 </div>
               ) : directory.threads.length === 0 ? (
-                <div className={FAP_EMPTY}>{t("No active threads.")}</div>
+                <div className={FAP_EMPTY}>{t("No background agents.")}</div>
               ) : (
                 <div className="fap-thread-rows flex flex-col gap-[var(--space-1-5)]">
                   {directory.threads.map((item) => (
@@ -723,6 +726,7 @@ function FapActiveThreadView({
   onBackToThreads,
   ...options
 }: FapActiveThreadViewProps) {
+  const t = useT();
   const thread = useFapThread(options);
   const { state } = thread;
   const [draft, setDraft] = useState(initialDraft);
@@ -816,7 +820,7 @@ function FapActiveThreadView({
               onClick={onBackToThreads}
             >
               <ArrowLeft size={13} aria-hidden="true" />
-              <span>Threads</span>
+              <span>{t("Agents")}</span>
             </button>
           )}
           {options.harness !== undefined && <span className={FAP_HARNESS_BADGE}>{options.harness}</span>}
@@ -948,7 +952,7 @@ function FapActiveThreadView({
 
             {state.timeline.length === 0 && state.pendingRequests.length === 0 && (
               <div className={FAP_EMPTY}>
-                {thread.connectionStatus === "connecting" ? "Connecting to agent thread..." : "No events yet."}
+                {thread.connectionStatus === "connecting" ? t("Connecting to agent…") : t("No events yet.")}
               </div>
             )}
 
@@ -1141,6 +1145,7 @@ function fileDraftsUnder(shelf: DraftShelf, bootId: string | undefined): void {
  * request cards, and optimistic interrupt controls.
  */
 export function FapThreadView({
+  workspaceAgents,
   suspended,
   threadId,
   harness,
@@ -1220,6 +1225,7 @@ export function FapThreadView({
     return (
       <FapThreadLauncher
         {...rest}
+        workspaceAgents={workspaceAgents}
         bootId={shelf.boot}
         hostName={hostName}
         harness={activeHarness}
