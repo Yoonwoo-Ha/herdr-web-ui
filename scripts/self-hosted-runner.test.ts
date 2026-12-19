@@ -3875,4 +3875,63 @@ describe("self-hosted runner image", () => {
     expect(lockVersion).toBeDefined();
     expect(imageVersions).toContain(lockVersion);
   });
+
+  // Self-hosted jobs never download Bun either (scripts/ci-preinstalled-tools.sh): setup-ci's bun-version is the
+  // image's own Bun or one of the others it carries, each pinned by the checksum of its release archive.
+  it("carries the Bun setup-ci asks for", () => {
+    const dockerfile = readFileSync(fileURLToPath(new URL("./self-hosted-runner/Dockerfile", import.meta.url)), "utf8");
+    const setupCi = readFileSync(fileURLToPath(new URL("../.github/actions/setup-ci/action.yml", import.meta.url)), "utf8");
+    const own = dockerfile.match(/^ARG BUN_VERSION=(\S+)$/m)?.[1];
+    const more = dockerfile.match(/^ARG BUN_MORE_VERSIONS="([^"]*)"$/m)?.[1].split(" ").filter(Boolean);
+    const asked = setupCi.match(/bun-version:\n(?: {4}.*\n)*? {4}default: '([^']+)'/)?.[1];
+    expect(own).toBeDefined();
+    expect(more).toBeDefined();
+    for (const pin of more!) expect(pin).toMatch(/^\d+\.\d+\.\d+:[0-9a-f]{64}$/);
+    expect(more!.map((pin) => pin.split(":")[0])).not.toContain(own);
+    expect(asked).toBeDefined();
+    expect([own, ...more!.map((pin) => pin.split(":")[0])]).toContain(asked);
+  });
+
+  // a bash script, with POSIX executables for its fake Bun, as on the Linux runners it serves
+  describe.skipIf(process.platform === "win32")("ci-preinstalled-tools.sh's Bun", () => {
+    const script = fileURLToPath(new URL("./ci-preinstalled-tools.sh", import.meta.url));
+    const fakeBun = (dir: string, version: string) => {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "bun"), `#!/bin/sh\necho ${version}\n`);
+      chmodSync(join(dir, "bun"), 0o755);
+    };
+    const run = (expected: string, more: Record<string, string>) => {
+      const root = mkdtempSync(join(tmpdir(), "ci-tools-"));
+      try {
+        fakeBun(join(root, "bin"), "1.4.4");
+        for (const [folder, version] of Object.entries(more)) fakeBun(join(root, "more", folder), version);
+        const githubPath = join(root, "github-path");
+        writeFileSync(githubPath, "");
+        const result = spawnSync("bash", [script], {
+          encoding: "utf8",
+          env: { PATH: `${join(root, "bin")}${delimiter}/usr/bin${delimiter}/bin`, RUNNER_OS: "Linux", RUNNER_ARCH: "X64", EXPECTED_BUN_VERSION: expected, CI_MORE_BUN_DIR: join(root, "more"), GITHUB_PATH: githubPath },
+        });
+        return { status: result.status, stderr: result.stderr, path: readFileSync(githubPath, "utf8").replaceAll(root, "<root>") };
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    };
+
+    it("takes the image's own Bun as it is", () => {
+      expect(run("1.4.4", { "1.4.5": "1.4.5" })).toEqual({ status: 0, stderr: "", path: "" });
+    });
+
+    it("puts another Bun the image carries first on PATH", () => {
+      expect(run("1.4.5", { "1.4.5": "1.4.5" })).toEqual({ status: 0, stderr: "", path: "<root>/more/1.4.5\n" });
+    });
+
+    it("refuses a Bun the image does not carry, or one that says another version", () => {
+      for (const more of [{}, { "1.4.5": "1.4.6" }]) {
+        const result = run("1.4.5", more);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain("The runner image must provide Bun 1.4.5.");
+        expect(result.path).toBe("");
+      }
+    });
+  });
 });

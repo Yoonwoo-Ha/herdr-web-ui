@@ -11,8 +11,15 @@ fail() {
   fail "The prepared CI image requires Linux x64."
 : "${EXPECTED_BUN_VERSION:?EXPECTED_BUN_VERSION is required}"
 
-[[ "$(bun --version)" == "$EXPECTED_BUN_VERSION" ]] ||
-  fail "The runner image must provide Bun $EXPECTED_BUN_VERSION."
+# The image's own Bun, or another release it carries under /opt/bun/<version> (BUN_MORE_VERSIONS in
+# scripts/self-hosted-runner/Dockerfile), put first on PATH for the job's later steps
+if [[ "$(bun --version)" != "$EXPECTED_BUN_VERSION" ]]; then
+  more="${CI_MORE_BUN_DIR:-/opt/bun}/$EXPECTED_BUN_VERSION"
+  [[ -x "$more/bun" && "$("$more/bun" --version)" == "$EXPECTED_BUN_VERSION" ]] ||
+    fail "The runner image must provide Bun $EXPECTED_BUN_VERSION."
+  echo "$more" >> "${GITHUB_PATH:?GITHUB_PATH is required}"
+  echo "Using Bun $EXPECTED_BUN_VERSION from $more"
+fi
 
 if [[ "${NEED_NODE:-false}" == true ]]; then
   [[ "$(node --version)" == v22.* ]] ||
