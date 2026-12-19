@@ -164,7 +164,7 @@ test("Settings → Usage groups accounts by provider and re-sorts within each pr
     await act(async () => { await answer; });
     const listedAccounts = () => [...page.container.querySelectorAll<HTMLElement>(".usage-settings-account .usage-account")].map((el) => el.textContent);
     const groupHeaders = () => [...page.container.querySelectorAll<HTMLElement>(".usage-group-head")].map((el) => el.textContent);
-    expect(groupHeaders()).toEqual(["Codex2", "Claude3"]);
+    expect(groupHeaders()).toEqual(["Codex", "Claude"]);
     expect(listedAccounts()).toEqual(["local@example.com", "spare@example.com", "failed@example.com", "high@example.com", "low@example.com"]);
 
     const sortButtons = [...page.container.querySelectorAll<HTMLButtonElement>('[aria-label="Sort accounts"] button')];

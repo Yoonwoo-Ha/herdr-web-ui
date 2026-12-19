@@ -124,7 +124,7 @@ function Chip({ usage, count, glance, now, accountCount }: { usage: ShownUsage; 
     <span className={`usage-chip${lv}${problem ? " has-problem opacity-55" : ""}${recorded ? " is-recorded" : ""}${stale ? " is-stale [&_.agent-mark]:opacity-55" : ""} relative inline-flex flex-none items-center ${accountCount > 1 ? "gap-[4px]" : "gap-[3px]"} h-[var(--chip-h)] px-[3px] pb-[2px]`}>
       <span className="relative inline-flex shrink-0 items-center justify-center">
         <AgentMark agent={PROVIDER_MARK[usage.id]} size={14} />
-        {accountCount > 1 && <span className="usage-chip-count pointer-events-none absolute -top-[4px] -right-[5px] inline-flex items-center justify-center min-w-[11px] h-[11px] px-[2px] rounded-full bg-bg-panel border border-border-strong font-mono text-[8px] font-semibold tabular-nums leading-none text-text-strong">{accountCount}</span>}
+        {accountCount > 1 && <span className="usage-chip-count pointer-events-none absolute -top-[4px] -right-[5px] inline-flex items-center justify-center min-w-[11px] h-[11px] px-[2px] rounded-pill bg-panel border border-border-strong font-mono text-[8px] font-semibold tabular-nums leading-none text-text-strong">{accountCount}</span>}
       </span>
       <span className={`usage-chip-value font-mono text-2xs tabular-nums leading-none whitespace-nowrap ${valueColor}`}>{window && !startedOver(window, now) ? formatPercent(value) : "—"}</span>
       <span className={`usage-chip-bar absolute right-[3px] bottom-0 left-[3px] h-[2px] rounded-pill ${barFill}${recorded ? " [-webkit-mask-image:repeating-linear-gradient(to_right,var(--text)_0_2px,transparent_2px_4px)] [mask-image:repeating-linear-gradient(to_right,var(--text)_0_2px,transparent_2px_4px)]" : ""}${stale ? " opacity-55" : ""}`} style={{ "--fill": `${value}%` } as CSSProperties} />
@@ -137,22 +137,22 @@ function rowClasses(compact: boolean, stale: boolean, severity: WindowSeverity) 
   const warn = severity === "warn";
   const over = severity === "over";
   const row = compact
-    ? "grid grid-cols-[minmax(0,1fr)_auto_auto] [@media(max-width:340px)]:grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-1.5 gap-y-[2.5px] text-[11px] leading-[1.25]"
-    : "grid grid-cols-[minmax(0,1fr)_auto_auto] [@media(max-width:480px)]:grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 gap-y-1 text-xs";
+    ? "grid grid-cols-[minmax(0,1fr)_auto_auto] [@media(max-width:340px)]:grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 gap-y-1.5 text-[12px] leading-[1.25]"
+    : "grid grid-cols-[minmax(0,1fr)_auto_auto] [@media(max-width:480px)]:grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 gap-y-1.5 text-xs";
   const label = compact
-    ? `col-start-1 row-start-1 min-w-0 truncate ${stale ? "text-text-dim" : "text-text"}`
-    : `min-w-0 [overflow-wrap:break-word] [@media(max-width:480px)]:col-start-1 [@media(max-width:480px)]:row-start-1 ${stale ? "text-text-dim" : "text-text"}`;
+    ? `col-start-1 row-start-1 min-w-0 truncate text-[11.5px] font-medium ${stale ? "text-text-dim" : "text-text"}`
+    : `min-w-0 font-medium [overflow-wrap:break-word] [@media(max-width:480px)]:col-start-1 [@media(max-width:480px)]:row-start-1 ${stale ? "text-text-dim" : "text-text"}`;
   const reset = compact
-    ? "col-start-2 row-start-1 min-w-0 text-right text-text-dim text-[10px] leading-none whitespace-nowrap [@media(max-width:340px)]:col-span-full [@media(max-width:340px)]:row-start-auto [@media(max-width:340px)]:order-2 [@media(max-width:340px)]:justify-self-start [@media(max-width:340px)]:text-left [@media(max-width:340px)]:whitespace-normal"
+    ? "col-start-2 row-start-1 min-w-0 mr-0.5 text-right text-text-dim/85 text-[10.5px] tabular-nums leading-none whitespace-nowrap [@media(max-width:340px)]:col-span-full [@media(max-width:340px)]:row-start-auto [@media(max-width:340px)]:order-2 [@media(max-width:340px)]:mr-0 [@media(max-width:340px)]:justify-self-start [@media(max-width:340px)]:text-left [@media(max-width:340px)]:whitespace-normal"
     : "text-text-dim whitespace-nowrap [@media(max-width:480px)]:col-span-full [@media(max-width:480px)]:order-2 [@media(max-width:480px)]:justify-self-start [@media(max-width:480px)]:text-2xs [@media(max-width:480px)]:leading-[var(--lh-tight)] [@media(max-width:480px)]:whitespace-normal [@media(max-width:480px)]:[overflow-wrap:break-word]";
   const valueColor = stale || over ? "text-text-dim" : high ? "text-status-blocked" : warn ? "text-notice" : "text-text-strong";
   const value = compact
-    ? `col-start-3 row-start-1 min-w-0 justify-self-end text-right font-ui font-medium tabular-nums whitespace-nowrap [@media(max-width:340px)]:col-start-2 ${valueColor}`
-    : `col-start-3 min-w-[var(--usage-value-min)] text-right font-ui font-medium tabular-nums whitespace-nowrap [@media(max-width:480px)]:col-start-2 [@media(max-width:480px)]:row-start-1 [@media(max-width:480px)]:min-w-0 [@media(max-width:480px)]:justify-self-end ${valueColor}`;
+    ? `col-start-3 row-start-1 min-w-0 justify-self-end text-right font-ui font-semibold tracking-[-0.01em] tabular-nums whitespace-nowrap [@media(max-width:340px)]:col-start-2 ${valueColor}`
+    : `col-start-3 min-w-[var(--usage-value-min)] text-right font-ui font-semibold tabular-nums whitespace-nowrap [@media(max-width:480px)]:col-start-2 [@media(max-width:480px)]:row-start-1 [@media(max-width:480px)]:min-w-0 [@media(max-width:480px)]:justify-self-end ${valueColor}`;
   const bar = compact
-    ? `col-span-full order-1 h-[4px] overflow-hidden rounded-pill bg-border-strong/80${stale ? " opacity-55" : ""}`
-    : `col-span-full h-[5px] overflow-hidden rounded-pill bg-border-strong/80 [@media(max-width:480px)]:order-1${stale ? " opacity-55" : ""}`;
-  const fill = `block h-full rounded-[inherit] transition-[width] duration-200 ${stale ? "bg-text-dim" : high ? "bg-status-blocked" : warn ? "bg-notice" : "bg-text/55"}`;
+    ? `col-span-full order-1 h-[5px] overflow-hidden rounded-pill bg-[color-mix(in_srgb,var(--text)_10%,transparent)] shadow-[inset_0_1px_1px_color-mix(in_srgb,var(--bg)_45%,transparent)]${stale ? " opacity-55" : ""}`
+    : `col-span-full h-[5px] overflow-hidden rounded-pill bg-[color-mix(in_srgb,var(--text)_10%,transparent)] [@media(max-width:480px)]:order-1${stale ? " opacity-55" : ""}`;
+  const fill = `block h-full rounded-[inherit] transition-[width] duration-200 ease-out ${stale ? "bg-text-dim" : high ? "bg-status-blocked" : warn ? "bg-notice" : "bg-[color-mix(in_srgb,var(--primary)_72%,transparent)]"}`;
   return { row, label, reset, value, bar, fill };
 }
 
@@ -221,7 +221,7 @@ function WindowRow({
   );
 }
 
-function CreditsRow({ credits, count, compact, stale }: { credits: UsageCredits; count: UsageCount; compact: boolean; stale: boolean }) {
+function CreditsRow({ credits, count, compact, stale, divided = false }: { credits: UsageCredits; count: UsageCount; compact: boolean; stale: boolean; divided?: boolean }) {
   const t = useT();
   const label = credits.kind === "spend" ? t("Usage credits") : t("Credits");
   const text = creditsText(credits);
@@ -230,7 +230,7 @@ function CreditsRow({ credits, count, compact, stale }: { credits: UsageCredits;
   const severity: WindowSeverity = used !== null && used >= HIGH_PERCENT ? "high" : used !== null && used >= WARN_PERCENT ? "warn" : "ok";
   const cls = rowClasses(compact, stale, severity);
   return (
-    <div className={`usage-row${severity === "high" ? " is-high" : severity === "warn" ? " is-warn" : ""} ${cls.row}`}>
+    <div className={`usage-row${severity === "high" ? " is-high" : severity === "warn" ? " is-warn" : ""} ${cls.row}${divided ? " pt-2 border-t border-border-hairline" : ""}`}>
       <span className={`usage-row-label ${cls.label}`}>{label}</span>
       <span className={`usage-row-value ${cls.value}`}>{text}</span>
       {value !== null && <MeterBar label={label} value={value} text={text} barClass={cls.bar} fillClass={cls.fill} />}
@@ -254,28 +254,29 @@ export function UsageWindowRows({ usage, now, count, compact = false }: { usage:
   const secondarySummary = secondary
     .map((window) => `${secondaryScopeName(window, t)} ${startedOver(window, now) ? "—" : formatPercent(shownPercent(window, count, now))}`)
     .join(" · ");
+  const hasWindows = primary.length > 0 || secondary.length > 0;
   return (
     <div
-      className={`usage-rows flex flex-col [--usage-value-min:5.5em] data-[usage-count=left]:[--usage-value-min:7em] ${compact ? "gap-[5px]" : "gap-[var(--space-1-5)] [@media(max-width:480px)]:gap-[var(--space-2-5)]"}`}
+      className={`usage-rows flex flex-col [--usage-value-min:5.5em] data-[usage-count=left]:[--usage-value-min:7em] ${compact ? "gap-2.5" : "gap-[var(--space-2)] [@media(max-width:480px)]:gap-[var(--space-2-5)]"}`}
       data-usage-count={count}
     >
       {primary.map((window, index) => (
         <WindowRow key={`p-${index}`} window={window} now={now} count={count} compact={compact} stale={stale} />
       ))}
       {secondary.length > 0 && (
-        <div className="usage-secondary flex flex-col gap-1">
+        <div className="usage-secondary flex flex-col gap-1.5 pt-1.5 border-t border-border-hairline">
           <button
             type="button"
             aria-expanded={showSecondary}
             aria-label={t("Model limits")}
             onClick={() => setShowSecondary((open) => !open)}
-            className="usage-secondary-toggle flex items-center gap-0.5 min-w-0 w-full px-0 py-0 border-0 bg-transparent text-left text-[10px] leading-tight text-text-dim hover:text-text cursor-pointer"
+            className="usage-secondary-toggle flex items-center gap-1 min-w-0 -mx-1 px-1 py-0.5 rounded-sm border-0 bg-transparent text-left text-[11px] leading-tight text-text-dim hover:text-text hover:bg-hover/60 transition-colors cursor-pointer"
           >
-            {showSecondary ? <ChevronDown size={11} aria-hidden="true" className="shrink-0 opacity-75" /> : <ChevronRight size={11} aria-hidden="true" className="shrink-0 opacity-75" />}
+            {showSecondary ? <ChevronDown size={12} aria-hidden="true" className="shrink-0 opacity-75" /> : <ChevronRight size={12} aria-hidden="true" className="shrink-0 opacity-75" />}
             <span className="truncate">{showSecondary ? t("Model limits") : secondarySummary}</span>
           </button>
           {showSecondary && (
-            <div className="usage-secondary-rows flex flex-col gap-[5px] pl-2 border-l border-border/80">
+            <div className="usage-secondary-rows flex flex-col gap-2 pl-2.5 ml-0.5 border-l-2 border-border-hairline">
               {secondary.map((window, index) => (
                 <WindowRow key={`s-${index}`} window={window} now={now} count={count} compact={compact} stale={stale} shortLabel={secondaryScopeName(window, t)} />
               ))}
@@ -283,14 +284,15 @@ export function UsageWindowRows({ usage, now, count, compact = false }: { usage:
           )}
         </div>
       )}
-      {usage.credits && <CreditsRow credits={usage.credits} count={count} compact={compact} stale={stale} />}
+      {usage.credits && <CreditsRow credits={usage.credits} count={count} compact={compact} stale={stale} divided={compact && hasWindows} />}
       {usage.resets && (() => {
         const expires = formatResetIn(usage.resets.expires_at, now);
+        const divided = compact && hasWindows && !usage.credits;
         return (
-          <div className={`usage-row ${resetsCls.row}`}>
+          <div className={`usage-row ${resetsCls.row}${divided ? " pt-2 border-t border-border-hairline" : ""}`}>
             <span className={`usage-row-label ${resetsCls.label}`}>{t("Limit resets")}</span>
             {expires && (compact
-              ? <span className={`usage-row-reset ${resetsCls.reset} inline-flex items-center justify-end gap-[2.5px]`} title={t("Expires in {time}", { time: expires })}>
+              ? <span className={`usage-row-reset ${resetsCls.reset} inline-flex items-center justify-end gap-[3px]`} title={t("Expires in {time}", { time: expires })}>
                 <RotateCw size={9} aria-hidden="true" className="opacity-65 shrink-0" />
                 <span>{expires}</span>
               </span>
@@ -307,7 +309,6 @@ function Provider({
   usage,
   now,
   count,
-  grouped,
   onLocalLogin,
   onFollow,
   watching,
@@ -316,7 +317,6 @@ function Provider({
   usage: ShownUsage;
   now: number;
   count: UsageCount;
-  grouped: boolean;
   onLocalLogin: ((paneId: string) => void) | undefined;
   onFollow: (request: Extract<UsageLoginRequest, { provider: "claude" | "codex" }>) => void;
   watching: boolean;
@@ -324,7 +324,6 @@ function Provider({
 }) {
   const t = useT();
   const statusline = useStatuslineSwitch(false);
-  const name = PROVIDER_NAME[usage.id];
   const offered = onLocalLogin !== undefined && canSignInAgain(usage);
   const problem = problemText(t, usage, offered);
   const recorded = recordedNote(usage, now);
@@ -333,56 +332,45 @@ function Provider({
     : usage.mergedSources === "local+hub"
       ? `${remoteOriginName ?? t("This PC")} · ${t("Hub")}`
       : isHubAccount(usage) ? t("Hub") : null;
+  const hasHeader = usage.account !== null || usage.plan !== null || sourceLabel !== null;
   return (
     <section
-      className={`usage-provider${usage.recorded?.stale ? " is-stale" : ""} flex flex-col gap-1 ${
-        grouped
-          ? "px-2 py-1.5"
-          : "pt-1.5 first:pt-0 border-t first:border-t-0 border-border/60"
-      }`}
+      className={`usage-provider${usage.recorded?.stale ? " is-stale" : ""} flex flex-col gap-2.5 rounded-cta border border-[var(--control-border)] bg-[var(--control-bg)] shadow-[var(--control-shadow)] px-3 py-2.5`}
       aria-label={usageName(usage)}
     >
-      <header className="usage-provider-head flex items-center gap-1 min-w-0">
-        {grouped ? (
-          <>
-            <span className="usage-account min-w-0 flex-1 overflow-hidden text-text-strong text-[11px] font-medium leading-tight text-ellipsis whitespace-nowrap" title={usage.account ?? undefined}>{usage.account ?? name}</span>
-            {usage.plan && <span className="usage-plan inline-flex items-center h-[15px] px-1 border border-border rounded-pill text-text-dim font-mono text-[9.5px] leading-none capitalize shrink-0">{usage.plan}</span>}
-            {sourceLabel && <span className="usage-source inline-flex items-center h-[15px] px-1 border border-border rounded-pill text-text-dim font-mono text-[9.5px] leading-none whitespace-nowrap shrink-0">{sourceLabel}</span>}
-          </>
-        ) : (
-          <>
-            <AgentMark agent={PROVIDER_MARK[usage.id]} size={13} />
-            <span className="usage-provider-name text-text-strong text-[11px] font-semibold leading-tight shrink-0">{name}</span>
-            {usage.plan && <span className="usage-plan inline-flex items-center h-[15px] px-1 border border-border rounded-pill text-text-dim font-mono text-[9.5px] leading-none capitalize shrink-0">{usage.plan}</span>}
-            {sourceLabel && <span className="usage-source inline-flex items-center h-[15px] px-1 border border-border rounded-pill text-text-dim font-mono text-[9.5px] leading-none whitespace-nowrap shrink-0">{sourceLabel}</span>}
-            {usage.account && <span className="usage-account flex-auto min-w-0 overflow-hidden text-text-dim text-[10px] leading-tight text-right text-ellipsis whitespace-nowrap" title={usage.account}>{usage.account}</span>}
-          </>
-        )}
-      </header>
-      {recorded && <p className="usage-note usage-recorded m-0 text-text-dim text-[10px] leading-tight [&>span]:block">{recorded.map((line) => <span key={line}>{line}</span>)}</p>}
+      {hasHeader && (
+        <header className="usage-provider-head flex items-center gap-1.5 min-w-0">
+          {usage.account !== null && (
+            <span className="usage-account min-w-0 flex-1 overflow-hidden text-text-strong text-[12px] font-medium tracking-[-0.005em] leading-snug text-ellipsis whitespace-nowrap" title={usage.account}>{usage.account}</span>
+          )}
+          {usage.plan && <span className="usage-plan inline-flex items-center h-[18px] px-1.5 rounded-[5px] bg-[color-mix(in_srgb,var(--text)_8%,transparent)] text-text font-medium text-[10px] leading-none capitalize shrink-0">{usage.plan}</span>}
+          {sourceLabel && <span className="usage-source inline-flex items-center h-[18px] px-1.5 rounded-[5px] bg-[color-mix(in_srgb,var(--text)_4.5%,transparent)] text-text-dim text-[10px] leading-none whitespace-nowrap shrink-0">{sourceLabel}</span>}
+        </header>
+      )}
+      {recorded && <p className="usage-note usage-recorded m-0 text-text-dim text-[11px] leading-snug [&>span]:block">{recorded.map((line) => <span key={line}>{line}</span>)}</p>}
       <UsageProblemNote usage={usage} offered={offered} />
       {offered && <UsageSignInAgain usage={usage} onStarted={onLocalLogin} onFollow={onFollow} />}
       {/* Claude's endpoint refused (a 403 to a token that has not expired), limited or failed: the status line can stand in */}
       {usage.statusline_offer && !watching && <button type="button" className="btn btn-ghost usage-offer justify-self-start text-xs" disabled={statusline.busy} onClick={() => void statusline.set(true)}>
         {t("Read from Claude's status line instead")}
       </button>}
-      {statusline.error && <p className="usage-note is-problem m-0 text-status-blocked text-[11px]" role="alert">{statusline.error}</p>}
+      {statusline.error && <p className="usage-note is-problem m-0 text-status-blocked text-[11.5px]" role="alert">{statusline.error}</p>}
       {/* turned on here, the numbers come once Claude next draws its line: say so instead of leaving "expired" alone */}
-      {statusline.state?.installed && usage.problem !== null && !usage.statusline_offer && <p className="usage-note m-0 text-text-dim text-[11px]" role="status">{t("On. Claude's limits show once Claude Code next draws its status line.")}</p>}
+      {statusline.state?.installed && usage.problem !== null && !usage.statusline_offer && <p className="usage-note m-0 text-text-dim text-[11.5px]" role="status">{t("On. Claude's limits show once Claude Code next draws its status line.")}</p>}
       <UsageWindowRows usage={usage} now={now} count={count} compact />
-      {usage.windows.length === 0 && !usage.credits && !usage.resets && !problem && <p className="usage-note m-0 text-text-dim text-[11px]">{t("No limits reported")}</p>}
+      {usage.windows.length === 0 && !usage.credits && !usage.resets && !problem && <p className="usage-note m-0 text-text-dim text-[11.5px]">{t("No limits reported")}</p>}
     </section>
   );
 }
 
 function LoadingSkeleton() {
   return (
-    <div className="usage-loading flex flex-col gap-3 py-1" role="status" aria-busy="true">
+    <div className="usage-loading flex flex-col gap-3" role="status" aria-busy="true">
       {[0, 1].map((row) => (
-        <div key={row} className="flex flex-col gap-1.5 pt-2 first:pt-0 border-t first:border-t-0 border-border/60 animate-pulse motion-reduce:animate-none">
+        <div key={row} className="flex flex-col gap-2 rounded-cta border border-[var(--control-border)] bg-[var(--control-bg)] px-3 py-2.5 animate-pulse motion-reduce:animate-none">
           <div className="flex items-center justify-between gap-2">
-            <span className="h-3 w-24 rounded-sm bg-border/80" />
-            <span className="h-3 w-16 rounded-sm bg-border/60" />
+            <span className="h-3 w-28 rounded-sm bg-border/80" />
+            <span className="h-3 w-12 rounded-sm bg-border/60" />
           </div>
           <span className="h-[5px] w-full rounded-pill bg-border/70" />
           <span className="h-[5px] w-4/5 rounded-pill bg-border/50" />
@@ -512,122 +500,117 @@ export function UsageMeters({ onLocalLogin, watching = false }: { /** opens a si
         <UiPopoverContent
           side="top"
           align="end"
-          sideOffset={4}
+          sideOffset={6}
           role="dialog"
           aria-label={t("Subscription usage")}
           initialFocus={false}
           finalFocus={stripRef}
-          className="usage-popover flex flex-col gap-1.5 w-[min(360px,calc(100vw-24px))] [scrollbar-width:thin] [&::-webkit-scrollbar]:w-[5px] [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border-strong max-h-[min(calc(var(--app-height,100dvh)-160px),var(--available-height))] overflow-y-auto overscroll-contain pt-2 px-2.5 pb-2 [background:var(--bg-panel)]"
+          className="usage-popover flex flex-col overflow-hidden p-0 w-[min(380px,calc(100vw-24px))] max-h-[min(calc(var(--app-height,100dvh)-160px),var(--available-height))] bg-panel"
         >
-          <header className="usage-popover-head flex items-center gap-1 min-w-0">
-            <span className="shrink-0 text-text-strong text-[11px] font-semibold">{t("Subscription usage")}</span>
-            {selectable && (
-              <UiMenu>
-                <UiMenuTrigger
-                  disabled={watching}
-                  aria-label={`${t("Read usage from")} · ${sourceName}`}
-                  title={sourceName}
-                  className="usage-source-trigger inline-flex items-center gap-1 min-w-0 max-w-[148px] h-[22px] px-1.5 rounded-md border border-border bg-bg/80 text-[10.5px] font-medium text-text cursor-pointer hover:bg-hover data-[popup-open]:bg-hover focus-visible:outline-2 focus-visible:outline-offset-1 disabled:opacity-60 [@media(pointer:coarse)]:min-h-8"
+          <div className="usage-popover-chrome shrink-0 flex flex-col gap-2 px-3 pt-2.5 pb-2.5 border-b border-border-hairline bg-panel">
+            <header className="usage-popover-head flex items-center gap-1.5 min-w-0">
+              <span className="shrink-0 text-text-strong text-[13px] font-semibold tracking-[-0.01em] leading-none">{t("Subscription usage")}</span>
+              <div className="ml-auto flex items-center gap-1 min-w-0">
+                {selectable && (
+                  <UiMenu>
+                    <UiMenuTrigger
+                      disabled={watching}
+                      aria-label={`${t("Read usage from")} · ${sourceName}`}
+                      title={sourceName}
+                      className="usage-source-trigger inline-flex items-center gap-1 min-w-0 max-w-[136px] h-[24px] px-2 rounded-sm border border-border-hairline bg-[var(--control-bg)] shadow-[var(--surface-highlight)] text-[11px] font-medium text-text cursor-pointer hover:bg-hover data-[popup-open]:bg-hover transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 disabled:opacity-60 [@media(pointer:coarse)]:min-h-8"
+                    >
+                      <SourceIcon size={11} aria-hidden="true" className="shrink-0 text-text-dim" />
+                      <span className="truncate flex-1 text-left">{sourceName}</span>
+                      <ChevronDown size={10} aria-hidden="true" className="shrink-0 text-text-dim" />
+                    </UiMenuTrigger>
+                    <UiMenuContent overModal side="bottom" align="end" sideOffset={4} aria-label={t("Read usage from")}
+                      className="w-[max(180px,var(--anchor-width))] max-w-[calc(100vw-24px)] [scrollbar-width:thin]">
+                      <UiMenuRadioGroup value={selectedSourceValue} onValueChange={(id) => update({ usageSource: id })}>
+                        {sources.map(({ id, label, kind }) => (
+                          <UiMenuRadioItem closeOnClick key={id || "__local__"} value={id} className="w-full aria-checked:bg-hover [@media(pointer:coarse)]:min-h-11">
+                            {kind === "all" ? <Layers aria-hidden="true" /> : kind === "remote" ? <Server aria-hidden="true" /> : <Monitor aria-hidden="true" />}
+                            <span className="flex-1 truncate" title={label}>{label}</span>
+                            {selectedSourceValue === id && <Check aria-hidden="true" />}
+                          </UiMenuRadioItem>
+                        ))}
+                      </UiMenuRadioGroup>
+                    </UiMenuContent>
+                  </UiMenu>
+                )}
+                <button
+                  type="button"
+                  className="usage-count-toggle shrink-0 inline-flex items-center h-[24px] px-2 rounded-sm border border-border-hairline bg-transparent text-[11px] font-medium text-text-dim hover:text-text hover:bg-hover transition-colors cursor-pointer whitespace-nowrap"
+                  onClick={() => update({ usageCount: count === "left" ? "used" : "left" })}
                 >
-                  <SourceIcon size={11} aria-hidden="true" className="shrink-0 text-text-dim" />
-                  <span className="truncate flex-1 text-left">{sourceName}</span>
-                  <ChevronDown size={10} aria-hidden="true" className="shrink-0 text-text-dim" />
-                </UiMenuTrigger>
-                <UiMenuContent overModal side="bottom" align="start" sideOffset={4} aria-label={t("Read usage from")}
-                  className="w-[max(180px,var(--anchor-width))] max-w-[calc(100vw-24px)] [scrollbar-width:thin]">
-                  <UiMenuRadioGroup value={selectedSourceValue} onValueChange={(id) => update({ usageSource: id })}>
-                    {sources.map(({ id, label, kind }) => (
-                      <UiMenuRadioItem closeOnClick key={id || "__local__"} value={id} className="w-full aria-checked:bg-hover [@media(pointer:coarse)]:min-h-11">
-                        {kind === "all" ? <Layers aria-hidden="true" /> : kind === "remote" ? <Server aria-hidden="true" /> : <Monitor aria-hidden="true" />}
-                        <span className="flex-1 truncate" title={label}>{label}</span>
-                        {selectedSourceValue === id && <Check aria-hidden="true" />}
-                      </UiMenuRadioItem>
-                    ))}
-                  </UiMenuRadioGroup>
-                </UiMenuContent>
-              </UiMenu>
+                  {count === "left" ? t("Remaining") : t("Used")}
+                </button>
+                {/* busy, not disabled: a disabled button drops focus, and Escape with it */}
+                <button type="button" className="icon-button shrink-0 w-[24px] h-[24px]" aria-label={t("Refresh")} title={t("Refresh")} aria-busy={loading} onClick={() => { if (!loading) refresh(); }}>
+                  <RefreshCw size={12} aria-hidden="true" className={loading ? "is-spinning animate-[boot-spin_0.8s_steps(8)_infinite] motion-reduce:animate-none" : undefined} />
+                </button>
+              </div>
+            </header>
+            {sourceNote && (
+              <p className="usage-note usage-source-note m-0 flex items-center gap-1.5 px-2 py-1 rounded-sm bg-[color-mix(in_srgb,var(--text)_5%,transparent)] text-text-dim text-[11px] leading-snug" role="status">
+                <span aria-hidden="true" className="w-[5px] h-[5px] rounded-pill bg-text-dim/70 shrink-0" />
+                <span className="min-w-0 truncate" title={sourceNote}>{sourceNote}</span>
+              </p>
             )}
-            <div className="ml-auto flex items-center gap-0.5 shrink-0">
-              <button
-                type="button"
-                className="usage-count-toggle inline-flex items-center h-[22px] px-1.5 rounded-md border border-border/80 bg-transparent text-[10.5px] font-medium text-text-dim hover:text-text hover:bg-hover cursor-pointer whitespace-nowrap"
-                onClick={() => update({ usageCount: count === "left" ? "used" : "left" })}
-              >
-                {count === "left" ? t("Remaining") : t("Used")}
-              </button>
-              {/* busy, not disabled: a disabled button drops focus, and Escape with it */}
-              <button type="button" className="icon-button w-[22px] h-[22px]" aria-label={t("Refresh")} title={t("Refresh")} aria-busy={loading} onClick={() => { if (!loading) refresh(); }}>
-                <RefreshCw size={12} aria-hidden="true" className={loading ? "is-spinning animate-[boot-spin_0.8s_steps(8)_infinite] motion-reduce:animate-none" : undefined} />
-              </button>
-            </div>
-          </header>
-          {sourceNote && <p className="usage-note usage-source-note m-0 px-1.5 py-[3px] rounded-md border border-border/70 bg-bg/60 text-text-dim text-[10.5px] leading-snug" role="status">{sourceNote}</p>}
-          {showGroups && (
-            <div className="usage-sort-bar grid grid-cols-3 gap-[2px] p-[1.5px] rounded-md border border-border/80 bg-bg/70" role="group" aria-label={t("Sort accounts")}>
-              {([
-                { value: "manual", label: t("Saved order") },
-                { value: "remaining", label: t("Most left") },
-                { value: "used", label: t("Most used") },
-              ] as const satisfies readonly { readonly value: UsageSort; readonly label: string }[]).map((option) => {
-                const active = settings.usageSort === option.value;
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    aria-pressed={active}
-                    className={`usage-sort-option px-1.5 py-[2px] border-0 rounded-sm font-ui text-[10.5px] leading-tight font-medium cursor-pointer truncate ${active ? "bg-elevated text-text-strong shadow-[inset_0_0_0_1px_var(--border-strong)]" : "bg-transparent text-text-dim hover:text-text"}`}
-                    onClick={() => update({ usageSort: option.value })}
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          {report === null && loading ? (
-            <LoadingSkeleton />
-          ) : groups.length === 0 ? (
-            <p className="usage-note m-0 py-2.5 text-center text-text-dim text-xs" role="status">{t("No accounts yet.")}</p>
-          ) : (
-            <div className="usage-list flex flex-col gap-1.5">
-              {groups.map((group) => group.accounts.length > 1 ? (
-                <div key={group.id} className="usage-group flex flex-col gap-1 pt-1.5 first:pt-0 border-t first:border-t-0 border-border/60">
-                  <div className="usage-group-head flex items-center gap-1 text-text-strong text-[11px] font-semibold leading-tight">
-                    <AgentMark agent={PROVIDER_MARK[group.id]} size={13} />
-                    <span>{PROVIDER_NAME[group.id]}</span>
-                    <span className="ml-auto font-mono text-[10px] font-normal text-text-dim tabular-nums">{group.accounts.length}</span>
+            {showGroups && (
+              <div className="usage-sort-bar grid grid-cols-3 gap-[2px] p-[2px] rounded-md border border-border-hairline bg-[var(--segmented-track-input-bg)] shadow-inset" role="group" aria-label={t("Sort accounts")}>
+                {([
+                  { value: "manual", label: t("Saved order") },
+                  { value: "remaining", label: t("Most left") },
+                  { value: "used", label: t("Most used") },
+                ] as const satisfies readonly { readonly value: UsageSort; readonly label: string }[]).map((option) => {
+                  const active = settings.usageSort === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={active}
+                      className={`usage-sort-option px-2 py-[4px] border-0 rounded-sm font-ui text-[11px] leading-none cursor-pointer truncate transition-[background-color,color,box-shadow] duration-150 ${active ? "bg-[var(--control-bg)] text-text-strong font-medium shadow-[var(--control-shadow)]" : "bg-transparent text-text-dim hover:text-text"}`}
+                      onClick={() => update({ usageSort: option.value })}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+          <div className="usage-popover-body flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-3 [scrollbar-width:thin] [&::-webkit-scrollbar]:w-[5px] [&::-webkit-scrollbar-thumb]:rounded-pill [&::-webkit-scrollbar-thumb]:bg-border-strong bg-[color-mix(in_srgb,var(--bg)_55%,var(--bg-panel))] light:bg-elevated">
+            {report === null && loading ? (
+              <LoadingSkeleton />
+            ) : groups.length === 0 ? (
+              <p className="usage-note m-0 py-4 text-center text-text-dim text-xs" role="status">{t("No accounts yet.")}</p>
+            ) : (
+              <div className="usage-list flex flex-col gap-4">
+                {groups.map((group) => (
+                  <div key={group.id} className="usage-group flex flex-col gap-2">
+                    <div className="usage-group-head flex items-center gap-1.5 px-0.5 text-text-strong text-[12px] font-semibold tracking-[-0.01em] leading-none">
+                      <AgentMark agent={PROVIDER_MARK[group.id]} size={15} />
+                      <span>{PROVIDER_NAME[group.id]}</span>
+                    </div>
+                    <div className="flex flex-col gap-2.5">
+                      {group.accounts.map((usage) => (
+                        <Provider
+                          key={usage.key}
+                          usage={usage}
+                          now={now}
+                          count={count}
+                          watching={watching || remoteSource}
+                          remoteOriginName={sourceStatus?.kind === "remote" ? sourceStatus.name : undefined}
+                          onLocalLogin={remoteSource ? undefined : onLocalLogin && ((paneId) => { setOpen(false); onLocalLogin(paneId); })}
+                          onFollow={(request) => { setOpen(false); setFollowing(request); }}
+                        />
+                      ))}
+                    </div>
                   </div>
-                  <div className="flex flex-col rounded-md border border-border/65 bg-bg/45 divide-y divide-border/55 overflow-hidden">
-                    {group.accounts.map((usage) => (
-                      <Provider
-                        key={usage.key}
-                        usage={usage}
-                        now={now}
-                        count={count}
-                        grouped
-                        watching={watching || remoteSource}
-                        remoteOriginName={sourceStatus?.kind === "remote" ? sourceStatus.name : undefined}
-                        onLocalLogin={remoteSource ? undefined : onLocalLogin && ((paneId) => { setOpen(false); onLocalLogin(paneId); })}
-                        onFollow={(request) => { setOpen(false); setFollowing(request); }}
-                      />
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <Provider
-                  key={group.accounts[0]!.key}
-                  usage={group.accounts[0]!}
-                  now={now}
-                  count={count}
-                  grouped={false}
-                  watching={watching || remoteSource}
-                  remoteOriginName={sourceStatus?.kind === "remote" ? sourceStatus.name : undefined}
-                  onLocalLogin={remoteSource ? undefined : onLocalLogin && ((paneId) => { setOpen(false); onLocalLogin(paneId); })}
-                  onFollow={(request) => { setOpen(false); setFollowing(request); }}
-                />
-              ))}
-            </div>
-          )}
+                ))}
+              </div>
+            )}
+          </div>
         </UiPopoverContent>
       </UiPopover>
       {following && onLocalLogin && <UsageSignInDialog request={following} onOpenTerminal={(paneId) => { setFollowing(null); onLocalLogin(paneId); }}
