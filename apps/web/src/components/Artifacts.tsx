@@ -9,7 +9,7 @@ import { UiPopover, UiPopoverContent, UiPopoverTrigger } from "./ui/Popover.tsx"
 import { formatChatTimestamp } from "../lib/chatTimestamp.ts";
 import { useLocale, useT } from "../lib/i18n.ts";
 import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
-import { useSettings } from "../lib/settings.ts";
+import { useSettingsSelector } from "../lib/settingsSelectors.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { PaneShownContext } from "../lib/paneSubmitContext.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
@@ -22,8 +22,8 @@ import type { AgentStatus, ClaudeArtifact } from "../../../../packages/protocol/
  * shown, when its status changes and when the list opens; the chip shows only once there is a page.
  */
 export function Artifacts(props: { paneId: string; status: AgentStatus | undefined }) {
-  const { settings } = useSettings();
-  return settings.composerArtifacts ? <ArtifactsChip {...props} /> : null;
+  const composerArtifacts = useSettingsSelector((settings) => settings.composerArtifacts);
+  return composerArtifacts ? <ArtifactsChip {...props} /> : null;
 }
 
 function usePaneArtifacts(paneId: string, refresh: unknown): ClaudeArtifact[] {

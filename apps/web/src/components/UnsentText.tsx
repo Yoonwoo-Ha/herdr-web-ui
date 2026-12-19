@@ -13,7 +13,7 @@ import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { useT } from "../lib/i18n.ts";
 import { paneLifetimes, type UnsentText } from "../lib/paneLifetime.ts";
-import { useSettings } from "../lib/settings.ts";
+import { useResolvedLanguage } from "../lib/settingsSelectors.ts";
 import { displayPaneTitle } from "./SidebarParts.tsx";
 import { Button } from "./ui/Button.tsx";
 import { cn } from "./ui/cn.ts";
@@ -29,7 +29,7 @@ interface Props {
 
 export function UnsentTextDialog({ machines, target, canRecover, onRecover, onClose }: Props) {
   const t = useT();
-  const { resolvedLanguage } = useSettings();
+  const resolvedLanguage = useResolvedLanguage();
   const closeButton = useRef<HTMLButtonElement>(null);
   const items = useSyncExternalStore(paneLifetimes.subscribe, paneLifetimes.unsent);
   const undoable = useSyncExternalStore(paneLifetimes.subscribe, paneLifetimes.undoable);

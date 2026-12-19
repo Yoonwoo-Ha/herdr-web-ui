@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { X } from "lucide-react";
 import { flickVelocity, onDismissBlockedDroplet, onDroplet, type PressSample, type QueuedDroplet } from "../lib/droplet.ts";
 import { useT } from "../lib/i18n.ts";
-import { useSettings } from "../lib/settings.ts";
+import { useSettingsSelector } from "../lib/settingsSelectors.ts";
 import { STATUS_WORD } from "../lib/status.ts";
 import { StatusMark } from "./StatusMark.tsx";
 import { AgentMark } from "./AgentMark.tsx";
@@ -32,7 +32,7 @@ function reducedMotion(): boolean {
 
 export function Droplet({ onOpen }: { onOpen: (machineId: string, paneId: string) => void }) {
   const t = useT();
-  const { settings } = useSettings();
+  const statusIndicators = useSettingsSelector((settings) => settings.statusIndicators);
   const [current, setCurrent] = useState<QueuedDroplet | null>(null);
   const [phase, setPhase] = useState<Phase>("in");
   const [drag, setDrag] = useState(0);
@@ -224,7 +224,7 @@ export function Droplet({ onOpen }: { onOpen: (machineId: string, paneId: string
           <span className="droplet-detail overflow-hidden text-xs leading-[var(--lh-tight)] whitespace-nowrap text-ellipsis text-[var(--droplet-tone)] [@media(max-width:768px)]:flex-none [@media(max-width:768px)]:text-sm">{detail}</span>
         </span>
         {current.kind === "blocked" || current.kind === "done"
-          ? <span className="droplet-dot droplet-state inline-flex items-center justify-center w-auto min-w-2 h-auto rounded-none bg-transparent text-[var(--droplet-tone)] [&>.sidebar-status-glyph]:text-inherit [@media(max-width:768px)]:hidden" data-status={current.kind} aria-hidden="true"><StatusMark status={current.kind} indicators={settings.statusIndicators} /></span>
+          ? <span className="droplet-dot droplet-state inline-flex items-center justify-center w-auto min-w-2 h-auto rounded-none bg-transparent text-[var(--droplet-tone)] [&>.sidebar-status-glyph]:text-inherit [@media(max-width:768px)]:hidden" data-status={current.kind} aria-hidden="true"><StatusMark status={current.kind} indicators={statusIndicators} /></span>
           : <span className="droplet-dot w-2 h-2 rounded-pill bg-[var(--droplet-tone)] [@media(max-width:768px)]:hidden" aria-hidden="true" />}
       </button>
       <button

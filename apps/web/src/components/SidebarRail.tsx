@@ -4,7 +4,7 @@ import { rosterPanes } from "../lib/dagPane.ts";
 import { useT } from "../lib/i18n.ts";
 import { machineOnline } from "../lib/relay/pcSession.ts";
 import { useRosterMachines } from "../lib/rosterStore.ts";
-import { useSettings } from "../lib/settings.ts";
+import { useSettingsSelector } from "../lib/settingsSelectors.ts";
 import { useSidebarActivity, type SidebarActivity } from "../lib/sidebarActivity.tsx";
 import { knownStatus } from "../lib/status.ts";
 import { AgentMark } from "./AgentMark.tsx";
@@ -74,7 +74,7 @@ export function SidebarRail({
   onSettings,
 }: SidebarRailProps) {
   const t = useT();
-  const { settings } = useSettings();
+  const statusIndicators = useSettingsSelector((settings) => settings.statusIndicators);
   const liveMachines = useRosterMachines(machines);
   const contextActivity = useSidebarActivity();
   const resolvedActivity = activity ?? contextActivity;
@@ -171,7 +171,7 @@ export function SidebarRail({
                 data-status={entry.status}
                 aria-hidden="true"
               >
-                <StatusMark status={entry.status} indicators={settings.statusIndicators} />
+                <StatusMark status={entry.status} indicators={statusIndicators} />
               </span>
             )}
           </button>

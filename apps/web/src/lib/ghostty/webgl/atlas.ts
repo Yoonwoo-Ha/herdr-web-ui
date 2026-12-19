@@ -2,6 +2,13 @@ import { isMacPlatform } from "../../shortcutBindings.ts";
 import { ShelfPacker, type Slot } from "./packer.ts";
 
 export const ATLAS_SIZE = 2048;
+export const MAX_ATLAS_SIZE = 4096;
+
+/** Pick the largest supported square atlas page up to 4096px (4x capacity for CJK/emoji on desktop GPUs), or 0 if below 2048px. */
+export function chooseAtlasSize(maxTextureSize: number): number {
+  if (!Number.isFinite(maxTextureSize) || maxTextureSize < ATLAS_SIZE) return 0;
+  return maxTextureSize >= MAX_ATLAS_SIZE ? MAX_ATLAS_SIZE : ATLAS_SIZE;
+}
 
 /** what the atlas's glyphs are drawn with, the same for every pane of a page; a change of any part starts it over */
 export interface AtlasFont {
@@ -39,7 +46,8 @@ const quantize = (scale: number): number => Math.round(scale * SCALE_STEP) / SCA
  */
 export class GlyphAtlas {
   epoch = 0;
-  private readonly packer = new ShelfPacker(ATLAS_SIZE, 1);
+  readonly size: number;
+  private readonly packer: ShelfPacker;
   /** by bold, italic, cells and whether the slot keeps the glyph's overhang */
   private readonly slotsByStyle = Array.from({ length: 16 }, () => new Map<string, GlyphSlot>());
   /** each glyph's own advance by bold and italic (`natural`), measured without drawing it */
@@ -56,7 +64,10 @@ export class GlyphAtlas {
   private refused: string | null = null;
 
   /** `onFace` is told when a face this atlas asked for has arrived: glyphs drawn before it are drawn again (host.ts) */
-  constructor(private readonly gl: WebGL2RenderingContext, readonly texture: WebGLTexture, private readonly onFace: () => void) {}
+  constructor(private readonly gl: WebGL2RenderingContext, readonly texture: WebGLTexture, private readonly onFace: () => void, size = ATLAS_SIZE) {
+    this.size = size;
+    this.packer = new ShelfPacker(size, 1);
+  }
 
   refuseForTest(text: string): void { this.refused = text; }
 

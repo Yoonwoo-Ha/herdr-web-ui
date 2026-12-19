@@ -7,7 +7,7 @@ import { FileNameLookupContext } from "../lib/fileNameLookup.ts";
 import { OpenFileContext } from "../lib/filePaths.ts";
 import { useT } from "../lib/i18n.ts";
 import { useMachineApi } from "../lib/machineContext.tsx";
-import { useSettings } from "../lib/settings.ts";
+import { shallowEqual, useSettingsSelector } from "../lib/settingsSelectors.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { Turn } from "./ChatTurn.tsx";
 import { ChatHistoryContext, ChatPaneContext, ToolPathRootContext } from "./ChatWork.tsx";
@@ -34,7 +34,10 @@ function sanitizeHistoryTurn(turn: ConversationTurn): { turn: ConversationTurn; 
 
 export function CodexHistoryDialog({ paneId, onClose }: { paneId: string; onClose: () => void }) {
   const t = useT();
-  const { settings } = useSettings();
+  const { showThinking, expandThinking, foldWork } = useSettingsSelector(
+    (s) => ({ showThinking: s.showThinking, expandThinking: s.expandThinking, foldWork: s.foldWork }),
+    shallowEqual,
+  );
   const { fetchCodexHistoryView } = useMachineApi();
   const [value, setValue] = useState("");
   const [page, setPage] = useState<ConversationResponse | null>(null);
@@ -155,9 +158,9 @@ export function CodexHistoryDialog({ paneId, onClose }: { paneId: string; onClos
                                         rowKey={rowKey}
                                         live={false}
                                         waiting={false}
-                                        showThinking={settings.showThinking}
-                                        expandThinking={settings.expandThinking}
-                                        foldWork={settings.foldWork}
+                                        showThinking={showThinking}
+                                        expandThinking={expandThinking}
+                                        foldWork={foldWork}
                                         requestDetails
                                       />
                                     )}

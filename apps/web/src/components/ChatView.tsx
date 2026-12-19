@@ -30,7 +30,8 @@ import type { GalleryImage } from "../lib/imageViewer.ts";
 import { useMachineApi } from "../lib/machineContext.tsx";
 import { endedOnAnswer, isLiveWorkTurn, isWaitingWorkTurn, splitTurn, visibleWorkParts } from "../lib/workBlocks.ts";
 import { publishSessionStats, sessionStats } from "../lib/sessionStats.ts";
-import { HISTORY_PROMPTS, useSettings } from "../lib/settings.ts";
+import { HISTORY_PROMPTS } from "../lib/settings.ts";
+import { shallowEqual, useSettingsSelector } from "../lib/settingsSelectors.ts";
 import { PAGE_OVERLAP_ROWS, pageScrollDistance } from "../lib/pageScroll.ts";
 import { dropPendingListScroll, listEndPadded } from "../lib/followScroll.ts";
 import { paneStatus } from "../lib/status.ts";
@@ -175,10 +176,13 @@ const NO_ROWS: readonly Pick<PendingMessage, "id" | "state">[] = [];
 export const ChatView = memo(function ChatView({ paneId, presentationKey, finishEpoch, finishId, active = true, visible: paneVisible = true, pageScroll, refreshKey, invalidationKey = 0, onConversationWatch, onConversationDelta, conversationPushes = false, onTerminalOutput, sentKey = 0, unsentKey = 0, pendingRows = NO_ROWS, localSend, navigation, connected, ended, agent, agentStatus, backgroundWait = false, backgroundWaitLine = false, agentSession = null, agentSessionLastSeen = false, onMetadata, onRead, greeted = false, onPrompt, onSuggestion, onRestored, promptRefreshKey = 0, approvalReflowRevision = 0, approvalReflowPromptId, refreshingApproval = false, onApprovalReflowRead, pendingAnswer = null, onPendingAnswerDone, promptDock = null, onPromptAnswered, title = null, onOpenTerminal, covered = false, interactive = false, watching = false, quotable = false, cwd = null, promptContext = null, onCloseSearch }: ChatViewProps) {
   const t = useT();
   const { fetchPaneConversation, peekPaneConversation, fetchPanePromptState, fetchPaneTranscript } = useMachineApi();
-  const { settings } = useSettings();
+  const { showThinking, expandThinking, foldWork, autoTabNames: autoTabNamesSetting } = useSettingsSelector(
+    (s) => ({ showThinking: s.showThinking, expandThinking: s.expandThinking, foldWork: s.foldWork, autoTabNames: s.autoTabNames }),
+    shallowEqual,
+  );
   const pagePrompts = HISTORY_PROMPTS;
-  const autoTabNames = useRef(settings.autoTabNames);
-  autoTabNames.current = settings.autoTabNames;
+  const autoTabNames = useRef(autoTabNamesSetting);
+  autoTabNames.current = autoTabNamesSetting;
   const machineId = useMachineId();
   useEffect(() => {
     pinPaneConversation(paneId, machineId);
@@ -711,7 +715,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
     return () => window.clearTimeout(timer);
   }, [answerWait, awaitedPage]);
   const lastSplit = lastShownTurn !== undefined && (isLiveWorkTurn(lastShownTurn, true, workStatus, finishedBeforeSend) || liveStreamActive) ? splitTurn(lastShownTurn.parts) : null;
-  const workBlockLive = lastSplit !== null && (visibleWorkParts(lastSplit.work, settings.showThinking).length > 0 || lastSplit.answer.length === 0);
+  const workBlockLive = lastSplit !== null && (visibleWorkParts(lastSplit.work, showThinking).length > 0 || lastSplit.answer.length === 0);
   const answerOnlyLive = lastSplit !== null && !workBlockLive;
   const answeredRow = lastShownTurn?.role === "assistant" && endedOnAnswer(lastShownTurn) ? slots.current.rows[shownTurns.length - 1]?.key ?? null : null;
   const restedUnder = useRef<string | null>(null);
@@ -836,10 +840,10 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
     const opened = openedWithRef.current;
     const arrived = isLast && opened !== null && opened.scope === timelineScope && row.key !== opened.lastKey;
     return <RenderBoundary resetKey={live ? turn : turnRevision(turn, true)} fallback={() => <p className="chat-inline-state chat-inline-error" data-pane-content-error>{t("This message can't be shown here. The terminal has it.")}</p>}>
-      <Turn paneId={paneId} agent={agent} turn={turn} rowKey={row.key} live={live} waiting={isWaitingWorkTurn(live, agentStatus)} showThinking={settings.showThinking}
-        expandThinking={settings.expandThinking} foldWork={settings.foldWork} requestDetails skills={skillMatcher} userSkills={skillMatcher} outcome={row.outcome} outcomeActions={outcomeActions} arrived={arrived} />
+      <Turn paneId={paneId} agent={agent} turn={turn} rowKey={row.key} live={live} waiting={isWaitingWorkTurn(live, agentStatus)} showThinking={showThinking}
+        expandThinking={expandThinking} foldWork={foldWork} requestDetails skills={skillMatcher} userSkills={skillMatcher} outcome={row.outcome} outcomeActions={outcomeActions} arrived={arrived} />
     </RenderBoundary>;
-  }, [liveStreamActive, timelineScope, workStatus, finishedBeforeSend, t, paneId, agent, agentStatus, settings.showThinking, settings.expandThinking, settings.foldWork, skillMatcher, outcomeActions]);
+  }, [liveStreamActive, timelineScope, workStatus, finishedBeforeSend, t, paneId, agent, agentStatus, showThinking, expandThinking, foldWork, skillMatcher, outcomeActions]);
   const renderTurn = useCallback((row: ChatRow) => row.turn === null
     ? <OutcomeRow outcome={row.outcome} actions={outcomeActions} skills={skillMatcher} />
     : <ChatTranscriptRow row={row} tail={row.index === lastShownIndex ? liveTail : null} render={renderTranscriptTurn} />,

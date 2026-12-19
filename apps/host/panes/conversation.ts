@@ -29,6 +29,7 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, fstatSync, readFileSync, realpathSync, statSync, type Stats } from "node:fs";
+import { stat as statAsync } from "node:fs/promises";
 import { readStatuslineContext } from "../agents/claude/statusline.ts";
 import nodePath from "node:path";
 import { agentDriver } from "../agents/agent-driver.ts";
@@ -156,16 +157,21 @@ const AGY_WRITE_RACE_MS = 5000;
  * What an Agy ledger and its conversation database (with its write-ahead log) hold, by file, size and times, or null
  * when one cannot be looked at: two that differ tell that Agy wrote between the looks.
  */
-function agyWriteStamp(path: string): string | null {
-  const catalog = agyDatabasePath(path);
-  const stamps: string[] = [];
-  for (const file of [path, catalog, `${catalog}-wal`]) {
-    try {
-      const stat = statSync(file, { throwIfNoEntry: false });
-      stamps.push(stat === undefined ? "" : `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`);
-    } catch { return null; }
+async function statOptional(path: string): Promise<Stats | undefined> {
+  try {
+    return await statAsync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
   }
-  return stamps.join("\0");
+}
+
+async function agyWriteStamp(path: string): Promise<string | null> {
+  const catalog = agyDatabasePath(path);
+  try {
+    const stats = await Promise.all([path, catalog, `${catalog}-wal`].map((file) => statOptional(file)));
+    return stats.map((info) => (info === undefined ? "" : `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`)).join("\0");
+  } catch { return null; }
 }
 
 /**
@@ -375,7 +381,7 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
   let ledger = undefined as { dev: number; ino: number } | undefined;
   let answer: RecognizedConversation;
   // what Agy had written before its page is read: a stop its screen shows later is told only if it has written nothing since
-  const agyWritten = transcript.source === "agy-transcript" ? agyWriteStamp(transcript.path) : null;
+  const agyWritten = transcript.source === "agy-transcript" ? await agyWriteStamp(transcript.path) : null;
   try {
     const settled = await readSettled({ path: transcript.path, checkWindow: transcript.source === "muse-transcript", live, noLinks: transcript.source === "agy-transcript" }, () => {
       rememberPaneRead(paneId, transcript.path);
@@ -404,7 +410,7 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
       let writing = false;
       for (const file of [catalog, `${catalog}-wal`]) {
         try {
-          const stat = statSync(file, { throwIfNoEntry: false });
+          const stat = await statOptional(file);
           if (stat === undefined) continue;
           bytes += stat.size;
           const age = Date.now() - stat.mtimeMs;
@@ -419,7 +425,7 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
         throw paged ? new HistoryChanged() : new ConversationUnavailable("no_session_path");
       }
       let stat: Stats | undefined;
-      try { stat = statSync(resolved.path, { throwIfNoEntry: false }); } catch {}
+      try { stat = await statOptional(resolved.path); } catch {}
       if (!stat?.isFile()) throw paged ? new HistoryChanged() : error;
       const agyPrefix = `${stat.dev.toString(36)}-${stat.ino.toString(36)}-agy-`;
       if ([page.before, page.since, page.from].some((cursor) => cursor !== undefined && !cursor.startsWith(agyPrefix))) {
@@ -500,7 +506,7 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
   if (resolved.source === "grok-transcript" && answer.turns.length === 0 && page.before === undefined
     && (status === "working" || status === "blocked")) {
     let revision: string | null = null;
-    try { revision = grokProjection(resolved.path, statSync(resolved.path)).revision; } catch {}
+    try { revision = grokProjection(resolved.path, await statAsync(resolved.path)).revision; } catch {}
     if (revision === null || revision === "0") throw new ConversationUnavailable("transcript_missing");
   }
   // The ledger records the model only with the next message. The live status row names it at once,
@@ -537,7 +543,7 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
   }
   // A prompt or a rewind Agy wrote since its page was read is not on that page, and a screen read before Agy drew it
   // still shows the stop: the page then keeps its own activity, and a turn still working is read again.
-  if (agyStopped && (agyWritten === null || agyWriteStamp(resolved.path) !== agyWritten)) agyStopped = false;
+  if (agyStopped && (agyWritten === null || (await agyWriteStamp(resolved.path)) !== agyWritten)) agyStopped = false;
   if (identity !== null) { writtenSessions.add(`${resolved.source}\0${identity}`); rememberPaneSession(paneId, `${resolved.source}\0${identity}`); }
   // a Claude Ovis started tells its permission mode with each hook, also between the prompts its transcript records it
   // with: only for the session this transcript is (another one, resumed or cleared to, has its own)
@@ -581,7 +587,7 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
     };
   }
   if (resolved.source === "grok-transcript") {
-    try { return { ...answer, activity: grokProjection(resolved.path, statSync(resolved.path)).activity }; }
+    try { return { ...answer, activity: grokProjection(resolved.path, await statAsync(resolved.path)).activity }; }
     catch { throw new ConversationUnavailable("transcript_missing"); }
   }
   if (prefix !== null && resolved.source === "copilot-transcript") {

@@ -3,7 +3,7 @@ import { Eye, EyeOff } from "lucide-react";
 import type { CLIProxyStatus } from "../../../../packages/protocol/protocol.ts";
 import { cliProxyRequest, fetchUsage } from "../lib/api.ts";
 import { useT } from "../lib/i18n.ts";
-import { useSettings } from "../lib/settings.ts";
+import { useSettingsSelector } from "../lib/settingsSelectors.ts";
 
 export function UsageHubConnect({ hub, onConnected, onDone }: {
   readonly hub: CLIProxyStatus | null;
@@ -11,7 +11,7 @@ export function UsageHubConnect({ hub, onConnected, onDone }: {
   readonly onDone: () => void;
 }) {
   const t = useT();
-  const { settings } = useSettings();
+  const showUsage = useSettingsSelector((settings) => settings.showUsage);
   const [url, setUrl] = useState(hub?.url ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,7 +33,7 @@ export function UsageHubConnect({ hub, onConnected, onDone }: {
     }).then(async (status) => {
       onConnected(status);
       if (!status.ok) { setError(status.problem ?? t("Check the hub connection")); return; }
-      if (!settings.showUsage) { setConnected({ count: null }); return; }
+      if (!showUsage) { setConnected({ count: null }); return; }
       const report = await fetchUsage(true);
       setConnected({ count: report.providers.filter((usage) => usage.key.startsWith(`${usage.id}:cliproxy:`)).length });
     }).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : t("Hub request failed")))

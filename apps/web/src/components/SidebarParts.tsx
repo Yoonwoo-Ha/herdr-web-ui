@@ -8,7 +8,7 @@ import { StatusMark } from "./StatusMark.tsx";
 import { shortPathTitle, stripPaneChrome, tabTitle } from "../lib/paneName.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { contextLeftPercent, formatTokens } from "../lib/compose.ts";
-import { useSettings } from "../lib/settings.ts";
+import { useSettingsSelector } from "../lib/settingsSelectors.ts";
 import { cn } from "./ui/cn.ts";
 
 const ROW_BADGE_CLASS = "inline-flex items-center flex-none gap-[var(--space-1)] ml-[var(--space-2)] font-mono text-meta tabular-nums [&_svg]:w-[var(--space-3)] [&_svg]:h-[var(--space-3)]";
@@ -99,7 +99,7 @@ export function statusDescription(status: AgentStatus | undefined, t: Translate)
 
 export function StatusBadge({ status, compact = false, detail = null, label: said }: { status?: AgentStatus | undefined; compact?: boolean; detail?: string | null; label?: string }) {
   const t = useT();
-  const { settings } = useSettings();
+  const statusIndicators = useSettingsSelector((settings) => settings.statusIndicators);
   const value = knownStatus(status);
   const label = t(STATUS_WORD[value]);
   const stateWords = statusDescription(value, t);
@@ -112,7 +112,7 @@ export function StatusBadge({ status, compact = false, detail = null, label: sai
       aria-label={compact ? description : undefined}
       title={description}
     >
-      {compact && <StatusMark status={value} indicators={settings.statusIndicators} />}
+      {compact && <StatusMark status={value} indicators={statusIndicators} />}
       <span className={compact ? "visually-hidden" : undefined}>{said ?? label}</span>
     </span>
   );

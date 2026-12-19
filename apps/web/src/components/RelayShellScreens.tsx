@@ -5,7 +5,7 @@ import { STORE_PAGES } from "../lib/appShell.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { useT } from "../lib/i18n.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
-import { useSettings } from "../lib/settings.ts";
+import { useResolvedLanguage } from "../lib/settingsSelectors.ts";
 import type { KeyMismatch, RelayShellState } from "../lib/relay/shellState.ts";
 import { serverScopePath } from "../lib/shellMode.ts";
 import { describeUpdate } from "../lib/updateProgress.ts";
@@ -193,7 +193,7 @@ export interface RelayShellCardContentProps {
 /** What continuing agrees to: Ovis's privacy policy (ovis.sh/privacy, in English and Korean), linked. */
 function AgreementLine() {
   const t = useT();
-  const { resolvedLanguage } = useSettings();
+  const resolvedLanguage = useResolvedLanguage();
   const privacy = resolvedLanguage === "ko" ? "https://ovis.sh/ko/privacy/" : "https://ovis.sh/privacy/";
   const [before = "", after = ""] = t("By continuing, you agree to the {privacy}.").split("{privacy}");
   return <p className="relay-shell-agreement mt-5 mb-0 text-center text-sm leading-[var(--lh-base)] text-balance text-text-dim [&_a]:text-accent">{before}<ExternalLink kind="ovis" href={privacy}>{t("Privacy Policy")}</ExternalLink>{after}</p>;

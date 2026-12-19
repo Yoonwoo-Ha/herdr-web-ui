@@ -6,6 +6,19 @@ import * as settingsModule from "./settings.ts";
 
 const NOOP_SUBSCRIBE = () => () => {};
 
+/** Shallow structural equality for plain selector objects returned by `useSettingsSelector`. */
+export function shallowEqual<T extends Record<string, unknown>>(a: T, b: T): boolean {
+  if (Object.is(a, b)) return true;
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (let i = 0; i < keysA.length; i += 1) {
+    const key = keysA[i]!;
+    if (!Object.prototype.hasOwnProperty.call(b, key) || !Object.is(a[key], b[key])) return false;
+  }
+  return true;
+}
+
 /** Falls back to `settingsModule.useSettings()` when a component test mocks `useSettings` without mounting `SettingsProvider`. */
 function readFallbackSettings(): ReturnType<typeof settingsModule.useSettings> {
   return settingsModule.useSettings();
