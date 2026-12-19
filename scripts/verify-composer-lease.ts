@@ -1,8 +1,9 @@
 /** Pin the declarations and critical sections represented by ComposerLease.tla, not whole files. */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import ts from "typescript-api";
+import * as ts from "typescript/ast";
 import { fail, read, repo } from "./source-scan.ts";
+import { parseSourceFile, printNode } from "./ts-api.ts";
 
 export const pinsFile = ".claude/skills/verify-composer-lease/pins.json";
 const draft = "apps/web/src/lib/composerDraft.ts";
@@ -12,11 +13,9 @@ const declarations = new Set(["SEND_LEASE_MS", "SENDING_PREFIX", "DRAFT_PREFIX",
   "composerDraftKey", "agentOnlyKey", "sendLease", "underSendLock", "storageEventDraft", "onDraftStorage"]);
 const members = new Set(["read", "inFlight", "refresh", "set", "restorePending", "markAgentOnly", "adoptMark",
   "isAgentOnly", "claim", "begin", "sendOf", "settle", "end", "move"]);
-const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
 
 export function composerLeaseSlice(file: string, code: string): string {
-  const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true,
-    file === composer ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const sf = parseSourceFile(file, code, file === composer ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const parts: string[] = [];
   function visit(node: ts.Node, insideSend = false): void {
     const name = (ts.isVariableDeclaration(node) || ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node))
@@ -31,7 +30,7 @@ export function composerLeaseSlice(file: string, code: string): string {
       || (file === mover && call === "underSendLock")
       || (file === composer && insideSend && (["draft", "message", "sentComments", "claim", "ended", "acknowledged"].includes(name)
         || call === "underSendLock"))) {
-      parts.push(printer.printNode(ts.EmitHint.Unspecified, node, sf));
+      parts.push(printNode(node));
       return;
     }
     // a send's settle callback, up to the acknowledgement: whatever runs before it decides whether it runs at all
@@ -39,10 +38,10 @@ export function composerLeaseSlice(file: string, code: string): string {
       && ts.isArrowFunction(node.initializer) && ts.isBlock(node.initializer.body) ? node.initializer.body.statements : undefined;
     if (body) {
       const end = body.findIndex(statement => /\bconst acknowledged\b/.test(statement.getText(sf)));
-      for (const statement of end < 0 ? body : body.slice(0, end + 1)) parts.push(printer.printNode(ts.EmitHint.Unspecified, statement, sf));
+      for (const statement of end < 0 ? body : body.slice(0, end + 1)) parts.push(printNode(statement));
       return;
     }
-    ts.forEachChild(node, child => visit(child, insideSend || name === "send"));
+    node.forEachChild(child => visit(child, insideSend || name === "send"));
   }
   visit(sf);
   return parts.join("\n");

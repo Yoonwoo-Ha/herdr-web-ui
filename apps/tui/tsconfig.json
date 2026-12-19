@@ -54,6 +54,7 @@
     "../../scripts/ratchets/roots.json",
     "../../scripts/server-artifact.ts",
     "../../scripts/source-scan.ts",
-    "../../scripts/test-hc.ts"
+    "../../scripts/test-hc.ts",
+    "../../scripts/ts-api.ts"
   ]
 }

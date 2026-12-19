@@ -2271,9 +2271,9 @@ main() {
 
   if [ "$binary" = 0 ] && command -v bun >/dev/null 2>&1; then
     bun_version=$(bun --version)
-    if ! at_least 1.4.0 "$bun_version"; then
+    if ! at_least 1.5.0 "$bun_version"; then
       say "updating Bun $bun_version to the latest"
-      bun upgrade </dev/null || fail "could not update Bun $bun_version; update it to 1.4 or newer and run this again"
+      bun upgrade </dev/null || fail "could not update Bun $bun_version; update it to 1.5 or newer and run this again"
     fi
   elif [ "$binary" = 0 ]; then
     need unzip

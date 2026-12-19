@@ -1,22 +1,22 @@
-// The lint script: oxlint on the folders package.json names, with each file's diagnostics of a ceiling category (an
-// oxlint category .oxlintrc.json turned on with old violations left) held to its count in that category's record. A
-// file above its ceiling, a file the record leaves out with any, and every diagnostic of another rule fail the run.
-// The records are ceilings: tighten.ts lowers them, and only a move raises one: a file's entry may rise by the
-// violations it took in from files whose counts and entries fell by as many in the same change (count-moves.ts).
+// The lint script: `bun lint` (reading .oxlintrc.json) on the folders package.json names, with each file's diagnostics
+// of a ceiling category (a category .oxlintrc.json turned on with old violations left) held to its count in that
+// category's record. A file above its ceiling, a file the record leaves out with any, and every diagnostic of another
+// rule fail the run. The records are ceilings: tighten.ts lowers them, and only a move raises one: a file's entry may
+// rise by the violations it took in from files whose counts and entries fell by as many in the same change
+// (count-moves.ts).
 //
-//   bun scripts/ratchets/lint.ts <oxlint flags> <folders>   what package.json's lint script runs
+//   bun scripts/ratchets/lint.ts <lint flags> <folders>     what package.json's lint script runs
 //   bun scripts/ratchets/lint.ts --measure <category>       prints each file's count in that category, as a record is written
 //   bun scripts/ratchets/lint.ts --moves                    writes into each record the violations moved since the ratchets' base
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, posix, relative, sep } from "node:path";
-import { DECLARATION_BUILD, TSC, tscEnv } from "../declarations.ts";
 import { repo } from "../source-scan.ts";
 import { type CountChanges, GitError, atBase, carried, changedSince, fileText, movesInto, raisedAbove } from "./count-moves.ts";
 import { LINT_CORRECTNESS, codeIn, lintArguments, lintFolderList } from "./measure.ts";
 
 export type Diagnostic = { code: string; filename: string; message: string; severity: string; labels?: { span: { line: number; column: number; offset?: number; length?: number } }[] };
-export type Rule = { scope: string; value: string; category: string };
+export type Rule = { scope: string; value: string; category: string | null };
 export type Ceiling = { record: string; category: string };
 
 /** The categories held by a record, each with the record that holds it. */
@@ -183,13 +183,12 @@ function baseModules(root: string, at: string): void {
 }
 
 /**
- * oxlint with `flags` on each of `files` that the commit `base` has, in a checkout of that commit of its own: a fresh
- * folder in `parent` that `git archive` fills from the checkout at `root`, taken out again whether the run passes or
- * throws. Its imports and its project's settings are the base's. A type-aware rule reads the base's packages and
- * declarations: the base shares `root`'s installed packages only when its bun.lock is the same, its workspace packages
- * its own (baseModules), and builds its declarations as
- * typecheck.ts does; when either cannot be had, the run leaves --type-aware out and says why in `note`, so no violation
- * of a type-aware rule is found there to be moved.
+ * `bun lint` with `flags` on each of `files` that the commit `base` has, in a checkout of that commit of its own: a
+ * fresh folder in `parent` that `git archive` fills from the checkout at `root`, taken out again whether the run passes
+ * or throws. Its imports and its project's settings are the base's. A type-aware rule reads the base's packages and
+ * source files directly through Bun's built-in type checker: the base shares `root`'s installed packages only when its
+ * bun.lock is the same, its workspace packages its own (baseModules); when that cannot be had, the run leaves
+ * --type-aware out and says why in `note`, so no violation of a type-aware rule is found there to be moved.
  */
 export function lintAtBase(base: string, root: string, flags: readonly string[], files: readonly string[], parent: string = tmpdir()): BaseLint {
   const at = mkdtempSync(join(parent, "ovis-lint-base-"));
@@ -203,20 +202,9 @@ export function lintAtBase(base: string, root: string, flags: readonly string[],
     if (flags.includes("--type-aware")) {
       const lock = (folder: string): string | null => existsSync(join(folder, "bun.lock")) ? readFileSync(join(folder, "bun.lock"), "utf8") : null;
       if (lock(at) !== lock(root)) note = "bun.lock changed since the ratchets' base, so the base's packages are not these";
-      else {
-        baseModules(root, at);
-        if (existsSync(join(at, "tsconfig.build.json"))) {
-          try {
-            buildDeclarations(at);
-          } catch (error) {
-            if (!(error instanceof LintSetupError)) throw error;
-            note = `at the base, ${error.message}`;
-          }
-        }
-      }
+      else baseModules(root, at);
     }
     const used = note === undefined ? flags : flags.filter((flag) => flag !== "--type-aware");
-    // built above, or left out with --type-aware: lintDiagnostics would only run the build again
     return { found: texts.size > 0 ? oxlintReport([...used, ...texts.keys()], at) : [], texts, ...note === undefined ? {} : { note } };
   } finally {
     rmSync(at, { recursive: true, force: true });
@@ -259,41 +247,42 @@ export class LintSetupError extends Error {}
 
 export type OxlintRun = { stdout: string; stderr: string; exitCode: number | null; signalCode: string | null };
 
-/** The oxlint the checkout at `root` installs: lint runs from the repository's own node_modules. */
+/** Runs Bun's built-in linter (`bun lint --no-script --flavor=oxlint`) in `cwd`. */
 function oxlint(args: readonly string[], cwd: string): OxlintRun {
-  const bin = Bun.which("oxlint", { PATH: join(repo, "node_modules", ".bin") });
-  if (bin === null) throw new LintSetupError("no oxlint in node_modules/.bin: run bun install");
-  const run = Bun.spawnSync([bin, ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+  const run = Bun.spawnSync([process.execPath, "lint", "--no-script", "--flavor=oxlint", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
   return { stdout: run.stdout.toString(), stderr: run.stderr.toString(), exitCode: run.exitCode, signalCode: run.signalCode ? String(run.signalCode) : null };
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const ended = (run: Pick<OxlintRun, "exitCode" | "signalCode">): string => run.signalCode ? `signal ${run.signalCode}` : `exit ${run.exitCode}`;
 
-/** Every rule oxlint knows, with its category, from a `--rules --format json` run that exited 0 with a list of rules. */
+/** Every rule `bun lint` knows, with its category (or null for uncategorized built-in rules), from `--rules --format json`. */
 export function readRules(run: OxlintRun): Rule[] {
-  if (run.signalCode || run.exitCode !== 0) throw new LintSetupError(`oxlint --rules failed (${ended(run)}):\n${run.stderr}`);
+  if (run.signalCode || run.exitCode !== 0) throw new LintSetupError(`bun lint --rules failed (${ended(run)}):\n${run.stderr}`);
   let rules: unknown;
   try {
     rules = JSON.parse(run.stdout);
   } catch {
-    throw new LintSetupError(`oxlint --rules printed no list of rules:\n${run.stdout.slice(0, 2000)}`);
+    throw new LintSetupError(`bun lint --rules printed no list of rules:\n${run.stdout.slice(0, 2000)}`);
   }
-  if (!Array.isArray(rules) || rules.length === 0 || !rules.every((rule) => isObject(rule) && ["scope", "value", "category"].every((key) => typeof rule[key] === "string")))
-    throw new LintSetupError("oxlint --rules gave no list of rules, each with its scope, name and category");
+  if (!Array.isArray(rules) || rules.length === 0 || !rules.every((rule) =>
+    isObject(rule) && typeof rule["scope"] === "string" && typeof rule["value"] === "string"
+    && (typeof rule["category"] === "string" || rule["category"] === null),
+  ))
+    throw new LintSetupError("bun lint --rules gave no list of rules, each with its scope, name and category");
   return rules as Rule[];
 }
 
 export const oxlintRules = (): Rule[] => readRules(oxlint(["--rules", "--format", "json"], repo));
 
 /**
- * The diagnostics of a finished `--format json` run. oxlint exits 0 with no error and 1 with findings; any other end
+ * The diagnostics of a finished `--format json` run. `bun lint` exits 0 with no error and 1 with findings; any other end
  * (a signal, another code, 1 with nothing found, 0 with an error found) and a report that is not whole (no file read,
  * a diagnostic without its file, rule or message) throw, though the report holds diagnostics a ceiling allows.
  */
 export function readReport(run: OxlintRun): Diagnostic[] {
-  const fail = (why: string): never => { throw new LintSetupError(`oxlint did not finish its run (${ended(run)}): ${why}\n${run.stderr}`); };
-  if (run.signalCode || (run.exitCode !== 0 && run.exitCode !== 1)) fail("that is no end oxlint gives for a lint run");
+  const fail = (why: string): never => { throw new LintSetupError(`bun lint did not finish its run (${ended(run)}): ${why}\n${run.stderr}`); };
+  if (run.signalCode || (run.exitCode !== 0 && run.exitCode !== 1)) fail("that is no end bun lint gives for a lint run");
   let report: unknown;
   try {
     report = JSON.parse(run.stdout);
@@ -311,18 +300,8 @@ export function readReport(run: OxlintRun): Diagnostic[] {
 }
 
 /**
- * Builds the declarations of the checkout at `root` as `bun run typecheck` does (scripts/declarations.ts), into
- * .tsbuild/ and the vendor's dist/: the type-aware rules read them, and without them see an error type wherever a file
- * imports a built project, and report it. `tsc -b` rebuilds only what changed, so after a typecheck it does nothing. A
- * build that fails throws, in one line: no type rule is judged over declarations that are not there.
- */
-export function buildDeclarations(root: string = repo): void {
-  mustCompile([...TSC, ...DECLARATION_BUILD], root, tscEnv(), `the declarations the type-aware rules read did not build (tsc ${DECLARATION_BUILD.join(" ")})`);
-}
-
-/**
  * Runs `command`, a type check lint needs done first, in the checkout at `root`. One that fails throws, in one line:
- * `what`, how it ended, and its first error (tsc's `error TS`), or its first line when it names none.
+ * `what`, how it ended, and its first error (`error TS`), or its first line when it names none.
  */
 function mustCompile(command: readonly string[], root: string, env: Record<string, string | undefined>, what: string): void {
   const run = Bun.spawnSync([...command], { cwd: root, env, stdout: "pipe", stderr: "pipe" });
@@ -332,15 +311,15 @@ function mustCompile(command: readonly string[], root: string, env: Record<strin
   throw new LintSetupError(`${what} (${ended({ exitCode: run.exitCode, signalCode: run.signalCode ? String(run.signalCode) : null })}): ${first}`);
 }
 
-/** The diagnostics of a finished oxlint run with `args` in the checkout at `root` (readReport), building nothing first. */
+/** The diagnostics of a finished `bun lint` run with `args` in the checkout at `root` (readReport). */
 const oxlintReport = (args: readonly string[], root: string): Diagnostic[] => readReport(oxlint([...args, "--format", "json"], root));
 
 /**
- * oxlint's diagnostics for `args` in the checkout at `root`, from a run that finished (readReport). A type-aware run
- * builds the declarations first (buildDeclarations), in a checkout that has a declaration build (tsconfig.build.json).
+ * `bun lint`'s diagnostics for `args` in the checkout at `root`, from a run that finished (readReport).
+ * Type-aware rules read referenced projects directly from source through Bun's built-in checker without needing
+ * emitted declaration files.
  */
 export function lintDiagnostics(args: readonly string[], root: string = repo): Diagnostic[] {
-  if (args.includes("--type-aware") && existsSync(join(root, "tsconfig.build.json"))) buildDeclarations(root);
   return oxlintReport(args, root);
 }
 
@@ -547,7 +526,7 @@ export function carryMoves(root: string, since: string, diagnostics: readonly Di
  * the tighten measure): after the checkout's whole typecheck (scripts/typecheck.ts). Its projects reach files the
  * declaration build leaves out, the scripts and the tests among them, where a type the checker cannot resolve is an
  * error type the type-aware rules would count into a record. A typecheck that fails throws, in one line, and nothing is
- * written. A plain lint only judges, and builds the declarations alone (lintDiagnostics).
+ * written. A plain lint only judges (lintDiagnostics).
  */
 function typedDiagnostics(root: string): Diagnostic[] {
   mustCompile([process.execPath, join("scripts", "typecheck.ts")], root, process.env, "typecheck failed, so lint writes no record (bun scripts/typecheck.ts)");

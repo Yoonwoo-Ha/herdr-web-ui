@@ -1,8 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
 import { join, posix } from "node:path";
-import ts from "typescript-api";
+import * as ts from "typescript/ast";
 import { HOME, SOURCE_EXTENSIONS, fail, folders, importClosure, isTestCode, lineOf, ofRoles, read, relativeImports, repo, staleEntries, stripComments, under, within } from "../../scripts/source-scan.ts";
+import { parseSourceFile } from "../../scripts/ts-api.ts";
 
 // The top-level folders, by role (scripts/ratchets/roots.json), each named by its home: a move of a folder changes
 // roots.json and nothing here. A file of a role with several folders is found with within().
@@ -318,17 +319,17 @@ describe("herdr socket", () => {
     const inner = callee(expression);
     if (ts.isIdentifier(inner)) return inner.text;
     if (ts.isPropertyAccessExpression(inner)) return inner.name.text;
-    if (ts.isElementAccessExpression(inner) && ts.isStringLiteralLike(inner.argumentExpression)) return inner.argumentExpression.text;
+    if (ts.isElementAccessExpression(inner) && ts.isStringLiteralLikeNode(inner.argumentExpression)) return inner.argumentExpression.text;
     return "";
   };
   const calledName = (called: ts.Expression): { name: string; on: string | null } | null => {
     if (ts.isIdentifier(called)) return { name: called.text, on: null };
     if (ts.isPropertyAccessExpression(called)) return { name: called.name.text, on: lastName(called.expression) };
-    if (ts.isElementAccessExpression(called) && ts.isStringLiteralLike(called.argumentExpression)) return { name: called.argumentExpression.text, on: lastName(called.expression) };
+    if (ts.isElementAccessExpression(called) && ts.isStringLiteralLikeNode(called.argumentExpression)) return { name: called.argumentExpression.text, on: lastName(called.expression) };
     return null;
   };
   const listens = (file: string, code: string): string[] => {
-    const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
+    const source = parseSourceFile(file, code);
     const found: string[] = [];
     const visit = (node: ts.Node): void => {
       if (ts.isCallExpression(node)) {
@@ -337,7 +338,7 @@ describe("herdr socket", () => {
           found.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}`);
         }
       }
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
     visit(source);
     return found;
@@ -585,7 +586,7 @@ describe("process.env writes", () => {
   const WRITE_CALL = /^(?:Object\.(?:assign|defineProperty|defineProperties)|Reflect\.(?:set|deleteProperty|defineProperty))$/;
   /** Each assignment to process.env (or Bun.env) or one of its keys, delete of a key, and Object.assign or Reflect write to it. */
   function envWrites(file: string, code: string): string[] {
-    const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest);
+    const source = parseSourceFile(file, code);
     const isEnv = (node: ts.Node): boolean =>
       ts.isPropertyAccessExpression(node) && node.name.text === "env" && ts.isIdentifier(node.expression) && /^(?:process|Bun)$/.test(node.expression.text);
     const inEnv = (node: ts.Node): boolean =>
@@ -613,7 +614,7 @@ describe("process.env writes", () => {
         || (ts.isCallExpression(node) && WRITE_CALL.test(node.expression.getText(source)) && node.arguments[0] !== undefined && isEnv(node.arguments[0]))) {
         found.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}: ${node.getText(source).slice(0, 120)}`);
       }
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
     visit(source);
     return found;
@@ -863,7 +864,7 @@ describe("a sink decides its write only once the write gate admitted it", () => 
     return null;
   };
   const undecided = (file: string, code: string, names: readonly string[]): string[] => {
-    const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
+    const source = parseSourceFile(file, code);
     const found: string[] = [];
     const admittedHere = (call: ts.CallExpression): boolean => {
       for (let node: ts.Node = call; node.parent !== undefined; node = node.parent) {
@@ -882,7 +883,7 @@ describe("a sink decides its write only once the write gate admitted it", () => 
         const name = nameOf(node.expression);
         if (name !== null && names.includes(name) && !admittedHere(node)) found.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}: ${name}`);
       }
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
     visit(source);
     return found;

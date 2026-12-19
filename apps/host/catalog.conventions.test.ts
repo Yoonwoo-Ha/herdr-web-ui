@@ -2,10 +2,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "bun:test";
-import ts from "typescript-api";
+import * as ts from "typescript/ast";
 import { readers } from "./dialogs/index.ts";
 import { AGENT_SOURCES } from "./skills/index.ts";
 import { HOME, files, ofRoles, read, under, within } from "../../scripts/source-scan.ts";
+import { parseSourceFile } from "../../scripts/ts-api.ts";
 
 // The top-level folders by role (scripts/ratchets/roots.json), so a move of one changes roots.json and nothing here.
 const { host, hc, web, shared, scripts, docs, tui } = HOME;
@@ -27,7 +28,7 @@ function parse(source: string, fileName = "source.ts"): ts.SourceFile {
     : fileName.endsWith(".js") || fileName.endsWith(".mjs")
       ? ts.ScriptKind.JS
       : ts.ScriptKind.TS;
-  return ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, scriptKind);
+  return parseSourceFile(fileName, source, scriptKind);
 }
 
 function stripExpr(expression: ts.Expression): ts.Expression {
@@ -36,7 +37,7 @@ function stripExpr(expression: ts.Expression): ts.Expression {
     ts.isAsExpression(expression) ||
     ts.isSatisfiesExpression(expression) ||
     ts.isNonNullExpression(expression) ||
-    ts.isTypeAssertionExpression(expression)
+    ts.isTypeAssertion(expression)
   ) {
     return stripExpr(expression.expression);
   }
@@ -52,7 +53,7 @@ function forbiddenDeclarations(source: string, fileName?: string): string[] {
       }
     } else {
       for (const element of name.elements) {
-        if (ts.isBindingElement(element)) checkBinding(element.name);
+        if (ts.isBindingElement(element) && element.name !== undefined) checkBinding(element.name);
       }
     }
   };
@@ -60,7 +61,7 @@ function forbiddenDeclarations(source: string, fileName?: string): string[] {
     if (ts.isVariableDeclaration(node)) {
       checkBinding(node.name);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(parse(source, fileName));
   return violations;
@@ -80,7 +81,7 @@ const OPENCODE_COMMAND = { file: `${host}/agents/opencode/opencode-service.ts`, 
 function forbiddenBoundaryLiterals(source: string, fileName?: string, screen = tui): string[] {
   const violations: string[] = [];
   const visit = (node: ts.Node): void => {
-    const text = ts.isStringLiteralLike(node)
+    const text = ts.isStringLiteralLikeNode(node)
       ? node.text
       : ts.isTemplateExpression(node)
         ? node.head.text + node.templateSpans.map((span) => "${}" + span.literal.text).join("")
@@ -98,7 +99,7 @@ function forbiddenBoundaryLiterals(source: string, fileName?: string, screen = t
         violations.push(text);
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(parse(source, fileName));
   return violations;
@@ -108,7 +109,7 @@ function forbiddenProcessOperations(source: string, fileName?: string): string[]
   const violations: string[] = [];
   const isProcessModule = (node: ts.Expression | undefined): boolean =>
     node !== undefined &&
-    ts.isStringLiteralLike(node) &&
+    ts.isStringLiteralLikeNode(node) &&
     (node.text === "node:child_process" || node.text === "child_process");
   const isBun = (expression: ts.Expression): boolean => {
     const node = stripExpr(expression);
@@ -122,7 +123,7 @@ function forbiddenProcessOperations(source: string, fileName?: string): string[]
         ts.isIdentifier(node.expression) &&
         node.expression.text === "globalThis" &&
         node.argumentExpression !== undefined &&
-        ts.isStringLiteralLike(node.argumentExpression) &&
+        ts.isStringLiteralLikeNode(node.argumentExpression) &&
         node.argumentExpression.text === "Bun")
     );
   };
@@ -133,19 +134,19 @@ function forbiddenProcessOperations(source: string, fileName?: string): string[]
     }
     if (ts.isElementAccessExpression(node) && isBun(node.expression) && node.argumentExpression !== undefined) {
       const argument = stripExpr(node.argumentExpression);
-      if (ts.isStringLiteralLike(argument)) return argument.text;
+      if (ts.isStringLiteralLikeNode(argument)) return argument.text;
     }
     return undefined;
   };
   const hasSpawnBinding = (name: ts.BindingName): string[] => {
     if (ts.isIdentifier(name)) return [];
     return name.elements.flatMap((element) => {
-      if (!ts.isBindingElement(element)) return [];
+      if (!ts.isBindingElement(element) || element.name === undefined) return [];
       const property = element.propertyName ?? element.name;
       let propertyName: string | undefined;
-      if (ts.isIdentifier(property) || ts.isStringLiteralLike(property)) {
+      if (ts.isIdentifier(property) || ts.isStringLiteralLikeNode(property)) {
         propertyName = property.text;
-      } else if (ts.isComputedPropertyName(property) && ts.isStringLiteralLike(property.expression)) {
+      } else if (ts.isComputedPropertyName(property) && ts.isStringLiteralLikeNode(property.expression)) {
         propertyName = property.expression.text;
       }
       const found = propertyName === "spawn" || propertyName === "spawnSync" ? [propertyName] : [];
@@ -179,7 +180,7 @@ function forbiddenProcessOperations(source: string, fileName?: string): string[]
     } else if (ts.isVariableDeclaration(node) && node.initializer !== undefined && isBun(node.initializer)) {
       violations.push(...hasSpawnBinding(node.name).map((member) => `Bun.${member} destructuring`));
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(parse(source, fileName));
   return violations;

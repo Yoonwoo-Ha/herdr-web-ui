@@ -2,8 +2,9 @@ import { describe, expect, it } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
-import ts from "typescript-api";
+import { ModuleKind, ModuleResolutionKind, ScriptTarget, SymbolFlags, type Symbol as TsSymbol } from "typescript/sync";
 import { HOME, SOURCE_EXTENSIONS, fail, folders, isTestCode, ofRoles, read, repo, resolveSource } from "../../scripts/source-scan.ts";
+import { getTsApi, parseSourceFile } from "../../scripts/ts-api.ts";
 import { workspaceImports } from "../../scripts/workspace-imports.ts";
 
 /**
@@ -37,27 +38,46 @@ function packageFolders(files: readonly string[]): Map<string, string> {
  * (`@ovis/host/…`): static, dynamic, `require`, `import.meta.resolve`, type-only, `import("…")` types and re-exports.
  */
 function generatedImports(file: string, code: string, known: ReadonlySet<string>, packages: ReadonlyMap<string, string>): string[] {
-  return workspaceImports(file, ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true), packages)
+  if (!/\b(?:import|export|require)\b/.test(code)) return [];
+  return workspaceImports(file, parseSourceFile(file, code), packages)
     .filter((use) => use.target !== undefined && (resolveSource(use.target, known) ?? use.target).endsWith(`/${GENERATED_NAME}`))
     .map((use) => `${file}:${use.line}: ${code.split("\n")[use.line - 1]!.trim().slice(0, 160)}`);
 }
 
 /** Each export of `files` (paths from `root`) whose declaration, followed through every re-export, is in a file named GENERATED_NAME. */
 function generatedExports(files: readonly string[], root: string = repo): string[] {
-  const program = ts.createProgram(files.map((file) => join(root, file)), {
-    noEmit: true, allowJs: true, allowImportingTsExtensions: true, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
-    target: ts.ScriptTarget.ESNext, skipLibCheck: true, types: [],
+  const api = getTsApi();
+  const fullPaths = files.map((file) => join(root, file));
+  using program = api.createProgram(fullPaths, {
+    noEmit: true, allowJs: true, allowImportingTsExtensions: true, module: ModuleKind.ESNext, moduleResolution: ModuleResolutionKind.Bundler,
+    target: ScriptTarget.ESNext, skipLibCheck: true, types: [],
   });
-  const checker = program.getTypeChecker();
-  return files.flatMap((file) => {
-    const source = program.getSourceFile(join(root, file));
-    const module = source && checker.getSymbolAtLocation(source);
-    if (!module) return [];
-    return checker.getExportsOfModule(module).flatMap((symbol) => {
-      const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-      return (target.declarations ?? []).some((declaration) => declaration.getSourceFile().fileName.endsWith(`/${GENERATED_NAME}`)) ? [`${file}: ${symbol.name}`] : [];
-    });
-  });
+  const checker = program.getProject().checker;
+  const modules = fullPaths.length > 0 ? checker.getSymbolOfSourceFile(fullPaths) : [];
+  const fileModules: { readonly file: string; readonly module: TsSymbol }[] = [];
+  for (let i = 0; i < files.length; i++) {
+    const mod = modules[i];
+    if (mod !== undefined) fileModules.push({ file: files[i]!, module: mod });
+  }
+  if (fileModules.length === 0) return [];
+  const exportsPerFile = api.batch(...fileModules.map(({ module }) => checker.getExportsOfModule.gen(module)));
+  const aliased = new Map<number, TsSymbol>();
+  for (const exports of exportsPerFile) {
+    for (const symbol of exports) {
+      if ((symbol.flags & SymbolFlags.Alias) !== 0 && !aliased.has(symbol.id)) aliased.set(symbol.id, symbol);
+    }
+  }
+  const aliasedList = [...aliased.values()];
+  const resolvedAliases = new Map<number, TsSymbol>();
+  if (aliasedList.length > 0) {
+    const resolved = api.batch(...aliasedList.map((symbol) => checker.getAliasedSymbol.gen(symbol)));
+    for (let i = 0; i < aliasedList.length; i++) resolvedAliases.set(aliasedList[i]!.id, resolved[i]!);
+  }
+  const suffix = `/${GENERATED_NAME}`;
+  return fileModules.flatMap(({ file }, i) => exportsPerFile[i]!.flatMap((symbol) => {
+    const target = (symbol.flags & SymbolFlags.Alias) !== 0 ? (resolvedAliases.get(symbol.id) ?? symbol) : symbol;
+    return target.declarations.some((declaration) => String(declaration.path).endsWith(suffix)) ? [`${file}: ${symbol.name}`] : [];
+  }));
 }
 
 describe("runtime types", () => {

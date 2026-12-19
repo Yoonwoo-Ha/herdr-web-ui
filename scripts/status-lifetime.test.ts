@@ -1,7 +1,8 @@
 import { expect, it } from "bun:test";
-import ts from "typescript-api";
+import * as ts from "typescript/ast";
 import { HerdrLifetime } from "../apps/host/herdr-host/herdr-lifetime.ts";
 import { read } from "./source-scan.ts";
+import { parseSourceFile } from "./ts-api.ts";
 
 // Server-wide facilities, not pane stores. A new constructor or factory is not exempt
 // by default, including a helper returning a Map under a type alias.
@@ -10,7 +11,7 @@ const serverFacilities = new Set(["createAlertWebhook", "preferences.subscribe",
   "startStatusCollector", "setInterval", "trackVerifiedOpenCodePanes"]);
 
 function unowned(code: string): string[] {
-  const source = ts.createSourceFile("status.ts", code, ts.ScriptTarget.Latest, true);
+  const source = parseSourceFile("status.ts", code);
   const hub = source.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === "createStatusHub");
   if (!hub?.body) throw new Error("Missing status hub");
   const rejected: string[] = [];
@@ -30,7 +31,7 @@ function unowned(code: string): string[] {
       rejected.push(`${name}: ${factory}`);
       return;
     }
-    ts.forEachChild(node, child => inspect(child, name));
+    node.forEachChild(child => inspect(child, name));
   }
   // Also inspect later assignments to a hub variable or a field of one, wherever they run (a lazily created store:
   // `cache = new Map()`, `cache ??= makeCache()`, `state.cache = makeCache()` in a callback). A name the hub's
@@ -48,11 +49,11 @@ function unowned(code: string): string[] {
       const mark = (inner: ts.Node): void => {
         const target = assigned(inner);
         if (target) reset.add(target.join("."));
-        ts.forEachChild(inner, mark);
+        inner.forEachChild(mark);
       };
       node.arguments.forEach(mark);
     }
-    ts.forEachChild(node, resets);
+    node.forEachChild(resets);
   }
   resets(hub.body);
   function assignments(node: ts.Node, shadowed: ReadonlySet<string>) {
@@ -66,7 +67,7 @@ function unowned(code: string): string[] {
     if (target && names.has(target[0]!) && !shadowed.has(target[0]!) && !target.some((_, end) => reset.has(target.slice(0, end + 1).join(".")))) {
       inspect((node as ts.BinaryExpression).right, target.join("."));
     }
-    ts.forEachChild(node, child => assignments(child, shadowed));
+    node.forEachChild(child => assignments(child, shadowed));
   }
   assignments(hub.body, new Set());
   return rejected;
@@ -91,12 +92,12 @@ function assigned(node: ts.Node): string[] | undefined {
 
 function bound(name: ts.BindingName): string[] {
   if (ts.isIdentifier(name)) return [name.text];
-  return name.elements.flatMap(element => ts.isOmittedExpression(element) ? [] : bound(element.name));
+  return name.elements.flatMap(element => ts.isOmittedExpression(element) || element.name === undefined ? [] : bound(element.name));
 }
 
 /** The names a function's parameters, a block or a loop header declare for the code inside it. */
 function declared(node: ts.Node): string[] {
-  const names = ts.isFunctionLike(node) ? node.parameters.flatMap(parameter => bound(parameter.name)) : [];
+  const names = ts.isFunctionLikeDeclaration(node) ? node.parameters.flatMap(parameter => bound(parameter.name)) : [];
   const lists = ts.isBlock(node) ? node.statements.filter(ts.isVariableStatement).map(stmt => stmt.declarationList)
     : (ts.isForStatement(node) || ts.isForOfStatement(node) || ts.isForInStatement(node)) && node.initializer && ts.isVariableDeclarationList(node.initializer) ? [node.initializer]
     : [];

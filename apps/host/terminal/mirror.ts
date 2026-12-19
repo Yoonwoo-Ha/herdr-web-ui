@@ -18,6 +18,22 @@
  */
 import { HerdrError } from "../herdr/client.ts";
 import type { Writer } from "./input-ledger.ts";
+import {
+  defaultMirrorScheduler,
+  MIRROR_MAX_CONCURRENT,
+  MirrorReadScheduler,
+  type MirrorReadHandle,
+  type MirrorReadOutcome,
+  type MirrorSchedulerOptions,
+} from "./mirror-scheduler.ts";
+export {
+  defaultMirrorScheduler,
+  MIRROR_MAX_CONCURRENT,
+  MirrorReadScheduler,
+  type MirrorReadHandle,
+  type MirrorReadOutcome,
+  type MirrorSchedulerOptions,
+};
 
 export const MIRROR_ACTIVE_MS = 80;
 export const MIRROR_IDLE_MS = 400;
@@ -26,213 +42,11 @@ export const MIRROR_WHOLE_MS = 10_000;
 export const MIRROR_QUIET_MS = 1000;
 /** how often the pane's size is asked for: herdr announces no layout change this server listens to */
 export const MIRROR_SIZE_MS = 2000;
-/** Maximum concurrent mirror `pane.read` RPCs across all sessions so mirroring cannot starve HTTP/WebSocket handlers (#5616). */
-export const MIRROR_MAX_CONCURRENT = 4;
 /** Mirror RPC duration above which adaptive backoff kicks in to relieve runtime congestion. */
 export const MIRROR_SLOW_MS = 200;
 /** Upper bound on adaptive backoff between mirror polls under congestion or transient failures. */
 export const MIRROR_MAX_BACKOFF_MS = 4_000;
 const MIRROR_FAILURES = 10;
-
-export interface MirrorSchedulerOptions {
-  /** Maximum concurrent in-flight mirror reads across all sessions (clamped >= 1). */
-  maxConcurrent?: number;
-  /** Yield a macrotask turn before dispatching queued reads so HTTP and WebSocket I/O are never starved. */
-  yieldBetweenDispatches?: boolean;
-}
-
-export type MirrorReadOutcome<T> = { cancelled: true } | { cancelled: false; value: T };
-
-export interface MirrorReadHandle<T> {
-  readonly promise: Promise<MirrorReadOutcome<T>>;
-  /** Cancels the read whether queued or in-flight; an already running work callback settles silently. */
-  cancel(): void;
-  /** Cancels only if still queued (not yet started). Returns true when cancelled before running. */
-  cancelQueued(): boolean;
-  /** Promotes a still-queued (not yet started) entry to urgent priority. Returns true if still queued. */
-  promote(): boolean;
-}
-
-interface SchedulerEntry {
-  readonly key: string | undefined;
-  urgent: boolean;
-  started: boolean;
-  cancelled: boolean;
-  readonly run: () => Promise<unknown>;
-  readonly resolve: (outcome: MirrorReadOutcome<unknown>) => void;
-  readonly reject: (error: unknown) => void;
-}
-
-/**
- * Shared bounded backpressure lane for mirror `pane.read` calls (#5616).
- *
- * Caps in-flight concurrency across all MirrorSessions, guarantees per-pane single-flight
- * (coalescing duplicate queued entries for the same pane key), prioritizes interactive pokes
- * and resumes, and yields a macrotask between queued dispatches so HTTP/WebSocket traffic
- * never starves behind a backlog of mirrored panes.
- */
-export class MirrorReadScheduler {
-  private readonly maxConcurrent: number;
-  private readonly yieldBetweenDispatches: boolean;
-  private running = 0;
-  private readonly activeKeys = new Set<string>();
-  private readonly urgentQueue: SchedulerEntry[] = [];
-  private readonly normalQueue: SchedulerEntry[] = [];
-  private drainTimer: ReturnType<typeof setTimeout> | undefined;
-
-  constructor(options: MirrorSchedulerOptions = {}) {
-    this.maxConcurrent = Math.max(1, Math.floor(options.maxConcurrent ?? MIRROR_MAX_CONCURRENT));
-    this.yieldBetweenDispatches = options.yieldBetweenDispatches ?? true;
-  }
-
-  get inFlight(): number { return this.running; }
-  get queued(): number { return this.urgentQueue.length + this.normalQueue.length; }
-  get capacity(): number { return this.maxConcurrent; }
-
-  enqueue<T>(work: () => Promise<T>, options: { key?: string | undefined; urgent?: boolean | undefined } = {}): MirrorReadHandle<T> {
-    const { promise, resolve, reject } = Promise.withResolvers<MirrorReadOutcome<T>>();
-    const key = options.key;
-    let urgent = options.urgent === true;
-
-    if (key !== undefined) {
-      // Coalesce any existing queued entry for the same pane key so a slow pane never stacks reads.
-      const existing = this.removeQueuedByKey(key);
-      if (existing) {
-        urgent = urgent || existing.urgent;
-        existing.cancelled = true;
-        existing.resolve({ cancelled: true });
-      }
-    }
-
-    const entry: SchedulerEntry = {
-      key,
-      urgent,
-      started: false,
-      cancelled: false,
-      run: work,
-      resolve: resolve as (outcome: MirrorReadOutcome<unknown>) => void,
-      reject,
-    };
-
-    const canStartImmediately = this.running < this.maxConcurrent
-      && (key === undefined || !this.activeKeys.has(key))
-      && this.queued === 0
-      && this.drainTimer === undefined;
-
-    if (canStartImmediately) {
-      this.start(entry);
-    } else {
-      (urgent ? this.urgentQueue : this.normalQueue).push(entry);
-      if (this.running < this.maxConcurrent) this.scheduleDrain();
-    }
-
-    const cancelQueued = (): boolean => {
-      if (entry.started || entry.cancelled) return false;
-      entry.cancelled = true;
-      this.removeFromQueues(entry);
-      entry.resolve({ cancelled: true });
-      return true;
-    };
-
-    const promote = (): boolean => {
-      if (entry.started || entry.cancelled) return false;
-      if (!entry.urgent) {
-        const index = this.normalQueue.indexOf(entry);
-        if (index !== -1) {
-          this.normalQueue.splice(index, 1);
-          entry.urgent = true;
-          this.urgentQueue.push(entry);
-        }
-      }
-      return true;
-    };
-
-    return {
-      promise,
-      cancelQueued,
-      promote,
-      cancel: () => {
-        if (cancelQueued()) return;
-        entry.cancelled = true;
-      },
-    };
-  }
-
-  private removeQueuedByKey(key: string): SchedulerEntry | undefined {
-    for (const queue of [this.urgentQueue, this.normalQueue]) {
-      const index = queue.findIndex((candidate) => candidate.key === key);
-      if (index !== -1) return queue.splice(index, 1)[0];
-    }
-    return undefined;
-  }
-
-  private removeFromQueues(entry: SchedulerEntry): void {
-    const queue = entry.urgent ? this.urgentQueue : this.normalQueue;
-    const index = queue.indexOf(entry);
-    if (index !== -1) queue.splice(index, 1);
-    if (this.queued === 0 && this.drainTimer !== undefined) {
-      clearTimeout(this.drainTimer);
-      this.drainTimer = undefined;
-    }
-  }
-
-  private nextEligible(): SchedulerEntry | undefined {
-    for (const queue of [this.urgentQueue, this.normalQueue]) {
-      const index = queue.findIndex((candidate) => !candidate.cancelled && (candidate.key === undefined || !this.activeKeys.has(candidate.key)));
-      if (index !== -1) return queue.splice(index, 1)[0];
-    }
-    return undefined;
-  }
-
-  private scheduleDrain(): void {
-    if (this.queued === 0 || this.running >= this.maxConcurrent) return;
-    if (!this.yieldBetweenDispatches) {
-      this.drain();
-      return;
-    }
-    if (this.drainTimer !== undefined) return;
-    this.drainTimer = setTimeout(() => {
-      this.drainTimer = undefined;
-      this.drain();
-    }, 0);
-    this.drainTimer.unref?.();
-  }
-
-  private drain(): void {
-    while (this.running < this.maxConcurrent) {
-      const next = this.nextEligible();
-      if (!next) break;
-      this.start(next);
-    }
-  }
-
-  private finish(entry: SchedulerEntry): void {
-    this.running--;
-    if (entry.key !== undefined) this.activeKeys.delete(entry.key);
-    if (this.queued > 0) this.scheduleDrain();
-  }
-
-  private start(entry: SchedulerEntry): void {
-    entry.started = true;
-    this.running++;
-    if (entry.key !== undefined) this.activeKeys.add(entry.key);
-    Promise.resolve()
-      .then(() => entry.run())
-      .then(
-        (value) => {
-          this.finish(entry);
-          entry.resolve(entry.cancelled ? { cancelled: true } : { cancelled: false, value });
-        },
-        (error: unknown) => {
-          this.finish(entry);
-          if (entry.cancelled) entry.resolve({ cancelled: true });
-          else entry.reject(error);
-        },
-      );
-  }
-}
-
-export const defaultMirrorScheduler = new MirrorReadScheduler();
 
 export interface MirrorOptions {
   /** Optional pane identifier used for per-pane single-flight scheduling. */

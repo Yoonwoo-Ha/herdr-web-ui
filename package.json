@@ -35,7 +35,7 @@
     "server": "bun run apps/host/index.ts",
     "start": "bun run build && bun run apps/host/managed.ts",
     "typecheck": "bun scripts/typecheck.ts",
-    "lint": "bun scripts/ratchets/lint.ts --type-aware --deny-warnings apps/cli apps/desktop apps/host apps/mobile apps/push-relay apps/relay apps/telemetry apps/tui apps/web packages server scripts",
+    "lint": "bun scripts/ratchets/lint.ts --type-aware --deny-warnings apps/cli apps/desktop apps/host apps/mobile apps/push-relay apps/relay apps/telemetry apps/tui apps/web packages server scripts formal",
     "check": "bun scripts/check.ts",
     "postinstall": "bun scripts/install-stamp.ts",
     "test": "bun test",
@@ -90,12 +90,9 @@
     "@vitejs/plugin-react": "6.3.1",
     "fast-check": "4.11.0",
     "happy-dom": "21.0.4",
-    "oxlint": "1.97.0",
-    "oxlint-tsgolint": "7.0.2009",
     "playwright-core": "1.65.2",
     "tailwindcss": "4.3.5",
-    "typescript": "7.0.2",
-    "typescript-api": "npm:typescript@6.0.3",
+    "typescript": "7.1.2",
     "vite": "8.4.2"
   },
   "patchedDependencies": {

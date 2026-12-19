@@ -1,8 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import ts from "typescript-api";
+import * as ts from "typescript/ast";
 import { fail, importClosure, isTestCode, read, repo, SOURCE_EXTENSIONS } from "./source-scan.ts";
+import { parseSourceFile } from "./ts-api.ts";
 import { scanWorkspaceFiles, workspaceImports, type WorkspaceImport } from "./workspace-imports.ts";
 
 /**
@@ -19,7 +20,7 @@ function hcSource(file: string): ts.SourceFile | undefined {
   const cached = hcTrees.get(file);
   if (cached) return cached;
   if (!existsSync(join(repo, file))) return undefined;
-  const source = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest);
+  const source = parseSourceFile(file, read(file));
   hcTrees.set(file, source);
   return source;
 }
@@ -37,7 +38,7 @@ function computedImports(file: string, source: ts.SourceFile): string[] {
         found.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}: an import with a computed name`);
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   return found;
@@ -73,7 +74,7 @@ describe("packages/hc", () => {
       "packages/protocol/protocol.ts": 'import "../crypto/account-records.ts";',
     };
     const entries = new Set(["packages/hc/a.ts", "packages/hc/b.ts"]);
-    const trees = new Map([...entries].map((file) => [file, ts.createSourceFile(file, graph[file] ?? "", ts.ScriptTarget.Latest)]));
+    const trees = new Map([...entries].map((file) => [file, parseSourceFile(file, graph[file] ?? "")]));
     expect(hcLeaks(entries, (path) => trees.get(path))).toEqual([
       "packages/hc/a.ts:2: ../../apps/host/panes/conversation.ts (apps/host/panes/conversation.ts)",
       "packages/hc/a.ts:4: ../mux/relay-mux.ts (packages/mux/relay-mux.ts)",
@@ -258,13 +259,22 @@ describe("the workspace graph", () => {
       // specifiers written out of literals, so the repository's own import rule does not read them as this file's imports
       const web = "../web", account = "@ovis/web/src/lib/account/service.ts", app = "@ovis/web/src/App.tsx", half = "../web/src/";
       const code = `import "${web}";\nimport "${account}";\nexport { App } from "${app}";\nexport const late = (name: string) => import("${half}" + name);\nimport "@other/pkg";\nimport type Service = require("${account}");\n`;
-      const source = ts.createSourceFile("apps/cli/main.ts", code, ts.ScriptTarget.Latest);
+      const source = parseSourceFile("apps/cli/main.ts", code);
       expect(workspaceImports("apps/cli/main.ts", source, new Map([["@ovis/web", "apps/web"]]))).toEqual([
         { file: "apps/cli/main.ts", line: 1, target: "apps/web" },
         { file: "apps/cli/main.ts", line: 2, target: "apps/web/src/lib/account/service.ts" },
         { file: "apps/cli/main.ts", line: 3, target: "apps/web/src/App.tsx" },
         { file: "apps/cli/main.ts", line: 4 },
         { file: "apps/cli/main.ts", line: 6, target: "apps/web/src/lib/account/service.ts" },
+      ]);
+    });
+
+    it("keeps prefiltering conservative when require uses unicode identifier escapes", () => {
+      const app = "../web/src/App.tsx";
+      const code = `requ\\u0069re("${app}");\n`;
+      const source = parseSourceFile("apps/cli/main.ts", code);
+      expect(workspaceImports("apps/cli/main.ts", source, new Map())).toEqual([
+        { file: "apps/cli/main.ts", line: 1, target: "apps/web/src/App.tsx" },
       ]);
     });
 

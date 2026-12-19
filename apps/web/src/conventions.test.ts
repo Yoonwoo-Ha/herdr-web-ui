@@ -1,8 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
-import ts from "typescript-api";
+import * as ts from "typescript/ast";
 import { HOME, fail, folders, lineOf, read, repo, stripComments, under } from "../../../scripts/source-scan.ts";
+import { parseSourceFile } from "../../../scripts/ts-api.ts";
 
 // The top-level folders by role (scripts/ratchets/roots.json), so a move of one changes roots.json and nothing here.
 const { web, host, shared, scripts, hc, native } = HOME;
@@ -261,7 +262,7 @@ function classExprStrings(node: ts.Node): string[] {
 function tsClasses(file: string, text: string): Set<string> {
   const into = new Set<string>();
   if (!HAS_CLASS_SITE.test(text)) return into;
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const source = parseSourceFile(file, text, file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const visit = (node: ts.Node): void => {
     if (ts.isJsxAttribute(node) && ts.isIdentifier(node.name) && (node.name.text === "className" || node.name.text === "class" || node.name.text.endsWith("ClassName"))) {
       if (node.initializer) {
@@ -284,7 +285,7 @@ function tsClasses(file: string, text: string): Set<string> {
         for (const piece of classExprStrings(node.arguments[0])) addSelectorClasses(into, piece);
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   return into;

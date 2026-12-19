@@ -1,12 +1,17 @@
 import { availableParallelism } from "node:os";
 import { posix } from "node:path";
-import ts from "typescript-api";
+import * as ts from "typescript/ast";
 import { read } from "./source-scan.ts";
+import { parseSourceFile } from "./ts-api.ts";
 
 export interface WorkspaceImport { readonly file: string; readonly line: number; readonly target?: string }
 
+// Conservative prefilter: allow unicode identifier escapes (e.g. `requ\u0069re(...)`) to reach AST parsing.
+const MAY_IMPORT = /\b(?:import|export|require)\b|\\u(?:\{[0-9a-fA-F]+\}|[0-9a-fA-F]{4})/;
+
 /** Each workspace import, with no target for a name computed at run time. */
 export function workspaceImports(file: string, source: ts.SourceFile, dirOf: ReadonlyMap<string, string>): WorkspaceImport[] {
+  if (!MAY_IMPORT.test(source.text)) return [];
   const found: WorkspaceImport[] = [];
   const at = (node: ts.Node): number => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
   const name = (node: ts.Node, specifier: string): void => {
@@ -31,14 +36,17 @@ export function workspaceImports(file: string, source: ts.SourceFile, dirOf: Rea
       const argument = node.arguments[0];
       if (loads && argument !== undefined) literal(argument) ? name(node, argument.text) : found.push({ file, line: at(node) });
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   return found;
 }
 
 export function scanWorkspaceBatch(files: readonly string[], dirOf: ReadonlyMap<string, string>): WorkspaceImport[] {
-  return files.flatMap((file) => workspaceImports(file, ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest), dirOf));
+  return files.flatMap((file) => {
+    const text = read(file);
+    return MAY_IMPORT.test(text) ? workspaceImports(file, parseSourceFile(file, text), dirOf) : [];
+  });
 }
 
 export async function scanWorkspaceFiles(

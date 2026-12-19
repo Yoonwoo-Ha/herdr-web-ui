@@ -1,9 +1,10 @@
 import { expect, it } from "bun:test";
-import ts from "typescript-api";
+import { join } from "node:path";
+import { ModuleKind, ModuleResolutionKind, ScriptTarget } from "typescript/sync";
 import type * as Herdr from "./herdr-api.generated.ts";
 import type * as Ovis from "../../../../packages/protocol/runtime-api.ts";
-import { join } from "node:path";
 import { repo } from "../../../../scripts/source-scan.ts";
+import { getTsApi } from "../../../../scripts/ts-api.ts";
 
 /** Whether A and B are one type, read both ways: a field added, dropped, made optional or narrowed on either side is not. */
 type Same<A, B> = (<X>() => X extends A ? 1 : 2) extends (<X>() => X extends B ? 1 : 2) ? true : false;
@@ -54,9 +55,12 @@ const SAME: Record<string, true> = {
 it("checks every type runtime-api.ts exports against herdr's", () => {
   // every name the module exports, however (a declaration, a re-export, an `export *`), as the checker sees them
   const file = join(repo, "packages/protocol/runtime-api.ts");
-  const program = ts.createProgram([file], { noEmit: true, allowImportingTsExtensions: true, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, target: ts.ScriptTarget.ESNext, skipLibCheck: true, types: [] });
-  const checker = program.getTypeChecker();
-  const module = checker.getSymbolAtLocation(program.getSourceFile(file)!);
+  using program = getTsApi().createProgram([file], {
+    noEmit: true, allowImportingTsExtensions: true, module: ModuleKind.ESNext, moduleResolution: ModuleResolutionKind.Bundler,
+    target: ScriptTarget.ESNext, skipLibCheck: true, types: [],
+  });
+  const checker = program.getProject().checker;
+  const module = checker.getSymbolOfSourceFile(file);
   const exported = module ? checker.getExportsOfModule(module).map((symbol) => symbol.name) : [];
   expect(exported.length).toBeGreaterThan(0);
   expect(Object.keys(SAME).sort()).toEqual(exported.sort());

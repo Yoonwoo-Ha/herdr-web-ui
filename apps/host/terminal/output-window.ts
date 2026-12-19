@@ -74,9 +74,11 @@ export function wireBytes(text: string): number {
 export type OutputVerdict = "flow" | "pause" | "stop";
 
 export class OutputWindow {
-  readonly id = crypto.randomUUID();
-  /** `zstd`: this stream's compression context, when its attach offered it */
-  constructor(readonly zstd?: OutputZstd) {}
+  readonly id: string;
+  /** `zstd`: this stream's compression context, when its attach offered it; `id`: optional deterministic stream id */
+  constructor(readonly zstd?: OutputZstd, id?: string) {
+    this.id = id ?? crypto.randomUUID();
+  }
 
   sent = 0;
   acknowledged = 0;

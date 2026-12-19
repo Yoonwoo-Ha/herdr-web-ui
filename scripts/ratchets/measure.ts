@@ -3,8 +3,9 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 import { scanImports } from "../layer-scan.ts";
-import ts from "typescript-api";
+import * as ts from "typescript/ast";
 import { HOME, SOURCE_EXTENSIONS, isTestCode, lineOf, read, repo, resolveSource, stripComments, under } from "../source-scan.ts";
+import { parseSourceFile } from "../ts-api.ts";
 
 const { web, host, shared, hc, relay, scripts } = HOME;
 
@@ -131,7 +132,7 @@ export function suppressions(code: string, file: string): { line: number; end: n
   // most files name no directive at all: only those that do are parsed
   if (!MENTIONS.test(code)) return [];
   // the kind follows the extension (.js, .jsx, .ts, .tsx and their m/c forms), as the compiler reads them
-  const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, false);
+  const source = parseSourceFile(file, code);
   // JSX text is no trivia, though a raw scan from an element's end reads "//" in it as a comment
   const jsxText: [number, number][] = [];
   const seen = new Map<number, { line: number; end: number; kind: string }>();

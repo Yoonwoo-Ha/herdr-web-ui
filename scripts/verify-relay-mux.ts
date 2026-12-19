@@ -1,7 +1,8 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import ts from "typescript-api";
+import * as ts from "typescript/ast";
 import { fail, read, repo } from "./source-scan.ts";
+import { parseSourceFile, printNode } from "./ts-api.ts";
 
 export const pinsPath = ".claude/skills/verify-relay-mux/pins.json";
 const engine = "packages/mux/relay-mux-engine.ts";
@@ -25,10 +26,9 @@ const slices = [
   [engine, "stream", "MuxStream.constructor MuxStream.live MuxStream.reset MuxStream.fail HttpStream.fail HttpStream.cancelSource WsStream.onMessage WsStream.reject WsStream.closedByPeer WsStream.peerClosed WsStream.discardIncoming"],
 ] as const;
 
-const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
 /** Every declaration under a name: a getter and its setter (or overloads) are all pinned, not the last one read. */
 function declarations(file: string, source: string): Map<string, ts.Node[]> {
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const sf = parseSourceFile(file, source);
   const nodes = new Map<string, ts.Node[]>();
   const add = (name: string, node: ts.Node): void => { nodes.set(name, [...nodes.get(name) ?? [], node]); };
   for (const stmt of sf.statements) {
@@ -37,7 +37,7 @@ function declarations(file: string, source: string): Map<string, ts.Node[]> {
     } else if (ts.isFunctionDeclaration(stmt) && stmt.name) add(stmt.name.text, stmt);
     else if (ts.isClassDeclaration(stmt) && stmt.name) {
       for (const member of stmt.members) {
-        const name = ts.isConstructorDeclaration(member) ? "constructor" : member.name?.getText(sf);
+        const name = ts.isConstructorDeclaration(member) ? "constructor" : ts.getNameOfDeclaration(member)?.getText(sf);
         if (name) add(`${stmt.name.text}.${name}`, member);
       }
     }
@@ -58,7 +58,7 @@ export function computePins(source = read): Record<string, string> {
     const parts = names.split(" ").map(name => {
       const found = files[file].get(name);
       // A removed method must trip the same pin test (with the procedure), not hash stale bytes.
-      return found ? found.map(node => printer.printNode(ts.EmitHint.Unspecified, node, node.getSourceFile())).join("\n") : `<absent ${name}>`;
+      return found ? found.map(node => printNode(node)).join("\n") : `<absent ${name}>`;
     });
     pins[`${file}#${group}`] = new Bun.CryptoHasher("sha256").update(parts.join("\n")).digest("hex");
   }

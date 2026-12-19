@@ -6,8 +6,8 @@
  * installer, which setup runs (apps/host/services/machines/remote-host.ts).
  */
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { chmodSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import { REMOTE_BUNDLE_VERSION } from "../packages/protocol/machines.ts";
 import { architectures, runsHere } from "./pty-sidecar.ts";
 import { BUNDLE_HERDR_VERSION, bundleHerdr } from "./remote-bundle-assets.ts";
@@ -37,8 +37,16 @@ async function archive(): Promise<void> {
   const filename = `herdr-web-ui-${platform}.tgz`;
   const archive = join(output, filename);
   const temporaryArchive = archive + ".tmp";
-  const tar = Bun.spawn(["tar", "czf", temporaryArchive, "-C", stage, "."], { env: process.env, stdout: "inherit", stderr: "inherit" });
-  if (await tar.exited !== 0) throw new Error("Bundle archive failed");
+  const entries = Object.fromEntries(
+    readdirSync(stage, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => {
+        const full = join(entry.parentPath, entry.name);
+        return [relative(stage, full).replaceAll("\\", "/"), Bun.file(full)] as const;
+      })
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
+  await Bun.Archive.write(temporaryArchive, entries, { compress: "gzip" });
   const sha256 = digest(readFileSync(temporaryArchive));
   renameSync(temporaryArchive, archive);
   const manifest = join(output, `manifest-${platform}.json`);

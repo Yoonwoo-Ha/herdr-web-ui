@@ -68,15 +68,11 @@ async function fetchRuntimes(): Promise<string> {
   const out = join(cache, "extracted");
   rmSync(out, { recursive: true, force: true });
   mkdirSync(join(out, "hc"), { recursive: true });
-  if (windows) {
-    // Windows' own tar opens zips; Git Bash's GNU tar, often first on the PATH there, cannot
-    const tar = join(process.env["SystemRoot"] || "C:\\Windows", "System32", "tar.exe");
-    await sh([tar, "-xf", hc, "-C", join(out, "hc")], out);
-    await sh([tar, "-xf", bun, "-C", out], out);
-  } else {
-    await sh(["tar", "-xzf", hc, "-C", join(out, "hc"), "herdr-core", "LICENSE", "THIRD-PARTY-NOTICES"], out);
-    await sh(["unzip", "-q", bun, "-d", out], out);
-  }
+  await new Bun.Archive(Bun.file(hc)).extract(
+    join(out, "hc"),
+    windows ? undefined : { glob: ["herdr-core", "LICENSE", "THIRD-PARTY-NOTICES", "THIRD-PARTY-NOTICES/**"] },
+  );
+  await new Bun.Archive(Bun.file(bun)).extract(out);
   cpSync(license, join(out, "bun-LICENSE.md"));
   return out;
 }

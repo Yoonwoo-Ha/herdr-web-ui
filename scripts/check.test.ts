@@ -1952,6 +1952,7 @@ describe("check CLI", () => {
         "generate:themes": noOp,
         typecheck: noOp,
         lint: noOp,
+        "verify:tla": noOp,
         build: fixtureBuild,
         "test:unit": noOp,
       },
@@ -1994,6 +1995,7 @@ describe("check CLI", () => {
         "generate:themes": noOp,
         typecheck: noOp,
         lint: noOp,
+        "verify:tla": noOp,
         build: fixtureBuild,
         "test:unit": "git init -q nested && node -e \"require('node:fs').writeFileSync('nested/source.txt','fixture')\"",
       },
@@ -2023,7 +2025,7 @@ describe("check CLI", () => {
     rmSync(join(cwd, "dist"), { recursive: true });
     writeFileSync(join(cwd, "package.json"), JSON.stringify({
       name: "check-cli-fixture",
-      scripts: { "generate:types": noOp, "generate:themes": noOp, typecheck: noOp, lint: noOp, build: noOp, "test:unit": noOp },
+      scripts: { "generate:types": noOp, "generate:themes": noOp, typecheck: noOp, lint: noOp, "verify:tla": noOp, build: noOp, "test:unit": noOp },
     }));
     const missingBuild = runCheck();
     expect(missingBuild.status).toBe(1);
@@ -2048,6 +2050,7 @@ describe("check CLI", () => {
         "generate:themes": noOp,
         typecheck: noOp,
         lint: noOp,
+        "verify:tla": noOp,
         build: 'node -e "const fs=require(\'node:fs\');fs.mkdirSync(\'dist\',{recursive:true});fs.writeFileSync(\'dist/index.html\',\'fixture\')"',
         "test:unit": noOp,
       },
@@ -2086,6 +2089,7 @@ describe("check CLI", () => {
         "generate:themes": noOp,
         typecheck: noOp,
         lint: noOp,
+        "verify:tla": noOp,
         build: 'node -e "const fs=require(\'node:fs\');fs.mkdirSync(\'dist\',{recursive:true});fs.writeFileSync(\'dist/index.html\',\'fixture\')"',
         "test:unit": 'node -e "require(\'node:fs\').writeFileSync(\'tracked.txt\',\'after\')"',
       },
@@ -2124,6 +2128,8 @@ describe("check CLI", () => {
         "generate:types": noOp,
         "generate:themes": noOp,
         typecheck: 'node -e "const fs=require(\'node:fs\');fs.writeFileSync(\'node_modules/pc-row-rule\',String(process.env.OVIS_PC_ROW_RULE));fs.readFileSync(\'node_modules/handshake\');process.exit(2)"',
+        lint: noOp,
+        "verify:tla": 'node -e "require(\'node:fs\').writeFileSync(\'node_modules/tla-args\',process.argv.slice(1).join(\' \'))" --',
         build: 'node -e "const fs=require(\'node:fs\');fs.mkdirSync(\'dist\',{recursive:true});fs.writeFileSync(\'dist/index.html\',\'fixture\')"',
         "test:unit": 'node -e "require(\'node:fs\').writeFileSync(\'node_modules/handshake\',\'unit tests started\')"',
       },
@@ -2141,10 +2147,50 @@ describe("check CLI", () => {
     const report = JSON.parse(readFileSync(join(cwd, ".check", "report.json"), "utf8")) as { steps: { name: string; status: string; exitCode: number | null }[]; errors: string[] };
     const step = (name: string) => report.steps.find((candidate) => candidate.name === name);
     expect(step("typecheck")).toMatchObject({ status: "failure", exitCode: 2 });
+    expect(step("tla verification")).toMatchObject({ status: "success", exitCode: 0 });
     expect(step("build")).toMatchObject({ status: "success" });
     expect(step("unit tests")).toMatchObject({ status: "success" });
     expect(report.errors).toEqual(["typecheck exited with code 2"]);
     expect(readFileSync(join(cwd, "node_modules", "pc-row-rule"), "utf8"), "a check run asks typecheck for the PC row rule").toBe("1");
+    expect(readFileSync(join(cwd, "node_modules", "tla-args"), "utf8"), "fast mode runs verify:tla --fast").toBe("--fast");
+  }, 60_000);
+
+  it.skipIf(process.platform !== "linux" || process.arch !== "x64")("fails fast mode when tla verification fails and skips it on later unit shards", () => {
+    const cwd = scratch();
+    git(cwd, "init", "-q");
+    git(cwd, "config", "user.name", "check test");
+    git(cwd, "config", "user.email", "check@example.invalid");
+    writeFileSync(join(cwd, ".gitignore"), "node_modules/\n.check/\ndist/\n");
+    const noOp = 'node -e "process.exit(0)" --';
+    writeFileSync(join(cwd, "package.json"), JSON.stringify({
+      name: "check-cli-fixture",
+      scripts: {
+        "generate:types": noOp,
+        "generate:themes": noOp,
+        typecheck: noOp,
+        lint: noOp,
+        "verify:tla": 'node -e "process.exit(3)" --',
+        build: 'node -e "const fs=require(\'node:fs\');fs.mkdirSync(\'dist\',{recursive:true});fs.writeFileSync(\'dist/index.html\',\'fixture\')"',
+        "test:unit": noOp,
+      },
+    }));
+    git(cwd, "add", ".gitignore", "package.json");
+    git(cwd, "commit", "-qm", "fixture");
+    const script = checkWithActionlintFixture(cwd);
+    const baseEnv: Record<string, string | undefined> = { ...process.env, CHECK_DIR: ".check" };
+    for (const name of ["CHECK_REPORT", "GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH", "UNIT_SHARD"]) delete baseEnv[name];
+
+    const first = spawnSync(process.execPath, [script, "fast"], { cwd, env: baseEnv, encoding: "utf8", timeout: 30_000 });
+    expect(first.status).toBe(3);
+    const firstReport = JSON.parse(readFileSync(join(cwd, ".check", "report.json"), "utf8")) as { steps: { name: string; status: string; exitCode: number | null }[]; errors: string[] };
+    expect(firstReport.steps.find((candidate) => candidate.name === "tla verification")).toMatchObject({ status: "failure", exitCode: 3 });
+    expect(firstReport.errors).toEqual(["tla verification exited with code 3"]);
+
+    const second = spawnSync(process.execPath, [script, "fast"], { cwd, env: { ...baseEnv, UNIT_SHARD: "2/3" }, encoding: "utf8", timeout: 30_000 });
+    expect(second.status).toBe(0);
+    const secondReport = JSON.parse(readFileSync(join(cwd, ".check", "report.json"), "utf8")) as { steps: { name: string; status: string }[] };
+    expect(secondReport.steps.find((candidate) => candidate.name === "tla verification")).toMatchObject({ status: "skipped" });
+    expect(secondReport.steps.find((candidate) => candidate.name === "unit tests")).toMatchObject({ status: "success" });
   }, 60_000);
 });
 

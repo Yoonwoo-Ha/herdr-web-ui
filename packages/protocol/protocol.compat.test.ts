@@ -1,6 +1,7 @@
 import { expect, it } from "bun:test";
 import { join } from "node:path";
-import ts from "typescript-api";
+import { ModuleKind, ModuleResolutionKind, ScriptTarget, SymbolFlags, type Symbol as TsSymbol } from "typescript/sync";
+import { getTsApi } from "../../scripts/ts-api.ts";
 import type * as Protocol from "./protocol.ts";
 import { DEFAULT_PORT, STREAM_COOKIE_PREFIX } from "./protocol.ts";
 
@@ -247,12 +248,26 @@ const RECORDED: Record<string, true> = {
 it("still exports every name protocol.ts exported before its parts moved out", () => {
   // every name the module exports, declared or re-exported, as the checker resolves it: a re-export whose part
   // dropped the name resolves to no declaration and does not count
+  const api = getTsApi();
   const file = join(import.meta.dir, "protocol.ts");
-  const program = ts.createProgram([file], { noEmit: true, allowImportingTsExtensions: true, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, target: ts.ScriptTarget.ESNext, skipLibCheck: true, types: [] });
-  const checker = program.getTypeChecker();
-  const module = checker.getSymbolAtLocation(program.getSourceFile(file)!);
-  const resolved = (symbol: ts.Symbol): ts.Symbol => (symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol);
-  const names = new Set(module ? checker.getExportsOfModule(module).filter((symbol) => (resolved(symbol).declarations?.length ?? 0) > 0).map((symbol) => symbol.name) : []);
+  using program = api.createProgram([file], {
+    noEmit: true, allowImportingTsExtensions: true, module: ModuleKind.ESNext, moduleResolution: ModuleResolutionKind.Bundler,
+    target: ScriptTarget.ESNext, skipLibCheck: true, types: [],
+  });
+  const checker = program.getProject().checker;
+  const module = checker.getSymbolOfSourceFile(file);
+  const exported = module ? checker.getExportsOfModule(module) : [];
+  const aliases = exported.filter((symbol) => (symbol.flags & SymbolFlags.Alias) !== 0);
+  const resolvedAliases = aliases.length > 0 ? api.batch(...aliases.map((symbol) => checker.getAliasedSymbol.gen(symbol))) : [];
+  const aliasTarget = new Map<number, TsSymbol>(aliases.map((symbol, i) => [symbol.id, resolvedAliases[i]!]));
+  const names = new Set(
+    exported
+      .filter((symbol) => {
+        const target = (symbol.flags & SymbolFlags.Alias) !== 0 ? aliasTarget.get(symbol.id)! : symbol;
+        return !checker.isUnknownSymbol(target) && target.declarations.length > 0;
+      })
+      .map((symbol) => symbol.name),
+  );
   expect(names.size).toBeGreaterThan(0);
   expect(Object.keys(RECORDED).filter((name) => !names.has(name))).toEqual([]);
 });

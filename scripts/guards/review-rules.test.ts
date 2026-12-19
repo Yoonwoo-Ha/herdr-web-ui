@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import ts from "typescript-api";
+import * as ts from "typescript/ast";
 import { testFiles } from "../ci-test-timings.ts";
 import { read, repo } from "../source-scan.ts";
+import { parseSourceFile } from "../ts-api.ts";
 
 /**
  * .coderabbit.yaml gives reviewers prose rules per path. Each sentence of them is either held by named tests or marked
@@ -65,7 +66,7 @@ function testCall(callee: ts.Expression, empty: (table: ts.Expression | undefine
  */
 function testNames(source: string, fileName: string): Map<string, string[]> {
   const names = new Map<string, string[]>();
-  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
+  const file = parseSourceFile(fileName, source);
   const bare = (node: ts.Expression): ts.Expression =>
     ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) ? bare(node.expression) : node;
   const noRows = (node: ts.Expression | undefined): boolean => {
@@ -82,14 +83,14 @@ function testNames(source: string, fileName: string): Map<string, string[]> {
     } else if (ts.isIdentifier(node) && !(ts.isVariableDeclaration(node.parent) && node.parent.name === node) && !asTable(node)) {
       emptyConsts.set(node.text, false);
     }
-    ts.forEachChild(node, scan);
+    node.forEachChild(scan);
   };
   scan(file);
   const empty = (table: ts.Expression | undefined): boolean => noRows(table) || (table !== undefined && ts.isIdentifier(table) && emptyConsts.get(table.text) === true);
   const statements = (body: ts.Node | undefined): readonly ts.Statement[] =>
     body && (ts.isArrowFunction(body) || ts.isFunctionExpression(body)) && ts.isBlock(body.body) ? body.body.statements : [];
   const exits = (node: ts.Node): boolean =>
-    ts.isReturnStatement(node) || ts.isThrowStatement(node) || (!ts.isFunctionLike(node) && !ts.isClassLike(node) && ts.forEachChild(node, (child) => exits(child) || undefined) === true);
+    ts.isReturnStatement(node) || ts.isThrowStatement(node) || (!ts.isFunctionLike(node) && !ts.isClassLikeDeclaration(node) && node.forEachChild((child) => exits(child) || undefined) === true);
   const visit = (list: readonly ts.Statement[], under: string[], before: string): void => {
     let disabled = before;
     for (const statement of list) {

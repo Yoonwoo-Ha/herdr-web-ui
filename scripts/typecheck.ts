@@ -1,14 +1,12 @@
-import { DECLARATION_BUILD, TSC, TYPECHECK_PROJECTS, tscEnv } from "./declarations.ts";
+import { BUN_CHECK, DECLARATION_BUILD, TYPECHECK_PROJECTS } from "./declarations.ts";
 import { pcRowOffenders } from "./pc-row-convention.ts";
 
 export {};
 
-const env = tscEnv();
+const run = async (args: readonly string[]): Promise<number> =>
+  Bun.spawn([...BUN_CHECK, ...args], { stdin: "inherit", stdout: "inherit", stderr: "inherit" }).exited;
 
-const run = async (args: string[]): Promise<number> =>
-  Bun.spawn([...TSC, ...args], { env, stdin: "inherit", stdout: "inherit", stderr: "inherit" }).exited;
-
-// One composite project per environment, built with `tsc -b` into .tsbuild/ (tsconfig.build.json lists them). The
+// One composite project per environment, checked with `bun check -b` (tsconfig.build.json lists them). The
 // browser code (apps/web/tsconfig.web.json) has no Bun or Node types: what runs in a browser must not call them; its
 // ES2024.Promise is Promise.withResolvers, which apps/web/src/lib/builtins.ts fills in where Safari lacks it. The
 // server (tsconfig.server.json) and the terminal screen (apps/tui/tsconfig.json) have no DOM library: what runs on Bun
@@ -25,34 +23,30 @@ const run = async (args: string[]): Promise<number> =>
 // line (apps/cli/tsconfig.json) runs on Bun but reaches the browser's packages/account through its plugin: it has both
 // the DOM and Bun's types, as tsconfig.json does, and reads the server, the terminal screen and account through their
 // projects (the terminal screen's own project keeps the four plugin files it starts).
-// The build starts with the vendor boundary, so importing it does not recheck upstream sources with the application's
-// noUncheckedIndexedAccess policy. Declarations only: the vendor's own config emits JavaScript, and the build cache
-// (scripts/build-cache.ts) accepts nothing but declarations in its dist/.
-const declCode = await run(DECLARATION_BUILD);
-if (declCode !== 0) process.exit(declCode);
-
+// The vendor boundary (packages/crypto/vendor/paseo-e2ee) keeps its own config so importing it does not recheck upstream
+// sources with the application's noUncheckedIndexedAccess policy. `bun check` reads referenced projects directly from
+// source and never emits JavaScript or .d.ts files (only .bun-check.tsbuildinfo caches in .tsbuild/ and vendor dist/,
+// which scripts/build-cache.ts accepts).
+//
 // The tests, fixtures, fakes and test helpers of every root run on Bun beside the DOM, and reach into the code under
-// test, so tsconfig.json checks them with the sources (a built declaration drops a private member's type).
-// tsconfig.tools.json checks the scripts and the command line's tests, and reads the command line's and the terminal
-// screen's sources through their built declarations (apps/cli/tsconfig.json and apps/tui/tsconfig.json check them).
-// tsconfig.json cannot read them so: a declaration-only reference would turn the server's sources its tests read into
-// declarations too. So apps/cli/plugin-port.ts, which a server test reaches through scripts/quiet-port.ts, is checked
-// there as well as in the terminal screen's project. Each keeps
-// what it learned in .tsbuild/, so a run after a small change rechecks only what the change can reach.
-// Both projects are read-only (--noEmit) with disjoint .tsbuildinfo files, so they run in parallel once declarations are built.
-const projectCodes = await Promise.all(
-  TYPECHECK_PROJECTS.map(([project, name]) =>
-    run(["-p", project, "--noEmit", "--incremental", "--tsBuildInfoFile", `.tsbuild/${name}.tsbuildinfo`]),
+// test, so tsconfig.json checks them with the sources. tsconfig.tools.json checks the scripts and the command line's
+// tests, and reads the command line's and the terminal screen's sources through their projects. formal/tsconfig.json
+// checks the TLA-ts formal models in formal/. Each keeps what it learned in disjoint .tsbuild/*.bun-check.tsbuildinfo
+// files, so all checks run in parallel.
+const codes = await Promise.all([
+  run(DECLARATION_BUILD),
+  ...TYPECHECK_PROJECTS.map(([project, name]) =>
+    run(["-p", project, "--incremental", "--tsBuildInfoFile", `.tsbuild/${name}.tsbuildinfo`]),
   ),
-);
-const failedCode = projectCodes.find((code) => code !== 0);
+]);
+const failedCode = codes.find((code) => code !== 0);
 if (failedCode !== undefined) process.exit(failedCode);
 
 // The PC row rule asks the type checker about every PC surface (scripts/pc-row-convention.ts): it runs here, once the
 // types are known to be sound, and not as a unit test, where its few seconds of type work raced a test's time limit
-// on a busy runner. Its fixture tests stay in scripts/conventions.test.ts. It builds its own program (the native tsc
-// above cannot lend it one), about 6 s, so `bun run check` (and CI, which runs it) asks for it; a bare typecheck says
-// it was left out.
+// on a busy runner. Its fixture tests stay in scripts/conventions.test.ts. It builds its own program via the TS 7.1
+// programmatic API (`bun check` above cannot lend it one), about 2 s, so `bun run check` (and CI, which runs it) asks
+// for it; a bare typecheck says it was left out.
 if (process.env["OVIS_PC_ROW_RULE"] !== "1") {
   console.log("PC-row rule: run by bun run check");
   process.exit(0);

@@ -620,13 +620,11 @@ function readTail(path: string, where: string, stat: { size: number; mtimeMs: nu
   const end = chunk.lastIndexOf(0x0a) + 1;
   const start = from === 0 ? 0 : chunk.indexOf(0x0a) + 1;
   let decisive = false;
-  let lines = 0;
   if (end > start) {
     for (const line of chunk.subarray(start, end).toString("utf8").split("\n")) {
       let entry: Row | null;
       try { entry = row(JSON.parse(line)); } catch { continue; }
       if (entry === null) continue;
-      lines += 1;
       const at = stamp(entry["timestamp"]);
       if (at !== null) { if (from === 0) tail.firstAt ??= at; tail.lastAt = at; }
       if (at !== null && isDispatch(entry)) tail.dispatchAt = at;

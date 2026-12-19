@@ -9,8 +9,8 @@
  *                                                 naming what does not match. A consumer passes the version it asked for:
  *                                                 the signature alone does not stop an older release being offered
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import { companionManifestText, LAUNCHER } from "./release-assets.ts";
 import { DIST_ARCHIVE, generateKeyPair, KEY_FILE, publicKeyOf, RELEASE_PUBLIC_KEY, releaseFile, SERVER_PLATFORMS, type ServerPlatform, SIGNING_KEY_VARIABLE, signManifest, sourceTrees, verifyRelease, writeManifest } from "./server-manifest.ts";
 
@@ -57,8 +57,17 @@ async function main(args: string[]): Promise<void> {
     }
     if (!existsSync(join(root, "dist", "index.html"))) fail("Run bun run build first: the release carries the built client (dist/) as ovis-dist.tar.gz");
     const archive = join(out, `.${DIST_ARCHIVE}.tmp`);
-    const tar = Bun.spawnSync(["tar", "-czf", archive, "-C", join(root, "dist"), "."], { stderr: "pipe" });
-    if (tar.exitCode !== 0) fail(`Could not pack dist/: ${tar.stderr.toString().trim()}`);
+    const dist = join(root, "dist");
+    const entries = Object.fromEntries(
+      readdirSync(dist, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => {
+          const full = join(entry.parentPath, entry.name);
+          return [relative(dist, full).replaceAll("\\", "/"), Bun.file(full)] as const;
+        })
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    );
+    await Bun.Archive.write(archive, entries, { compress: "gzip" });
     renameSync(archive, join(out, DIST_ARCHIVE));
   } else if (verb === "manifest" && rest.length === 0) {
     const sources = sourceTrees();

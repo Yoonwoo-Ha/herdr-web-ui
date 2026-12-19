@@ -23,9 +23,6 @@ export interface OvisServer {
   removeWorktree(workspace: string, target?: WorktreeTarget): Promise<ServerAnswer<{ readonly path: string }>>;
 }
 
-/** A request's options with Bun's `proxy: false` (no proxy the environment names), which Bun's types do not list. */
-type DirectInit = RequestInit & { readonly proxy: false };
-
 /** How long a call may take: git can take a while on a large repository (the routes allow 75 s) */
 const CALL_MS = 80_000;
 
@@ -36,7 +33,7 @@ function fields(value: unknown): value is Record<string, unknown> {
 /** The server at `given`, or none. A desktop launcher also pins calls to the listener it verified at startup. */
 export function ovisServer(
   given: string | null,
-  send: (url: string, init: DirectInit) => Promise<Response> = (url, init) => fetch(url, init),
+  send: (url: string, init: BunFetchRequestInit) => Promise<Response> = (url, init) => fetch(url, init),
   env: Readonly<Record<string, string | undefined>> = {},
 ): OvisServer {
   const origin = given === null ? null : loopbackOrigin(given);
@@ -46,7 +43,7 @@ export function ovisServer(
     if (record !== undefined && identity === undefined) return { ok: false, code: "ovis_desktop_not_running", message: "" };
     if (given === null) return { ok: false, code: "no_server", message: "" };
     if (origin === null) return { ok: false, code: "server_not_loopback", message: given };
-    const init: DirectInit = {
+    const init: BunFetchRequestInit = {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(CALL_MS), redirect: "manual", proxy: false,
     };
     if (record !== undefined) {

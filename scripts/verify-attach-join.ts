@@ -1,11 +1,11 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import ts from "typescript-api";
+import * as ts from "typescript/ast";
 import { fail, read, repo } from "./source-scan.ts";
+import { parseSourceFile, printNode } from "./ts-api.ts";
 import { processFile, registryFile } from "../.claude/skills/verify-attach-join/mutants.ts";
 
 export const pinPath = ".claude/skills/verify-attach-join/pins.json";
-const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
 const owners: Record<string, readonly string[]> = {
   [registryFile]: ["attach", "ensureAttachment", "joinCoreScreen", "detach", "closeAttachment", "dropOutput", "reconcileOutput", "sendOutput", "requestRepaint", "drivePty", "resizePty", "resize", "pty-ack"],
   [processFile]: ["MAX_REPLAY_BYTES", "paneGrid", "terminalInfoFor", "spawnAttachment"],
@@ -17,30 +17,29 @@ const owners: Record<string, readonly string[]> = {
 /** Named slices in traversal order. In spawnAttachment omit only the positive mirror branch,
  * retaining its guard and the position of its branch relative to PTY creation. */
 export function slices(file: string, text: string): Record<string, string> {
-  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const sf = parseSourceFile(file, text);
   const parts: Record<string, string[]> = {};
-  const print = (n: ts.Node) => printer.printNode(ts.EmitHint.Unspecified, n, sf);
   function visit(node: ts.Node) {
     if (ts.isVariableStatement(node) && ts.isSourceFile(node.parent)) {
       for (const decl of node.declarationList.declarations) {
         if (ts.isIdentifier(decl.name) && owners[file]?.includes(decl.name.text))
-          (parts[decl.name.text] ??= []).push(print(decl));
+          (parts[decl.name.text] ??= []).push(printNode(decl));
       }
     } else if (ts.isConstructorDeclaration(node) && ts.isClassDeclaration(node.parent)) {
       const name = `${node.parent.name?.text}.constructor`;
-      if (owners[file]?.includes(name)) (parts[name] ??= []).push(print(node));
+      if (owners[file]?.includes(name)) (parts[name] ??= []).push(printNode(node));
     } else if (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node) || ts.isMethodDeclaration(node)) {
       const name = node.name && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) ? node.name.text : "";
       if (owners[file]?.includes(name)) {
         const body = name === "spawnAttachment" && ts.isFunctionDeclaration(node) && node.body
           ? node.body.statements.map(s => ts.isIfStatement(s) && ts.isIdentifier(s.expression) && s.expression.text === "mirrored" && !s.elseStatement
-            ? "if (mirrored) <mirror>" : print(s)).join("\n")
-          : print(node);
+            ? "if (mirrored) <mirror>" : printNode(s)).join("\n")
+          : printNode(node);
         (parts[name] ??= []).push(body);
         return;
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   }
   visit(sf);
   return Object.fromEntries((owners[file] ?? []).map(name => {

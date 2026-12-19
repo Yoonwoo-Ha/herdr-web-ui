@@ -47,7 +47,6 @@
     "apps/telemetry",
     "apps/push-relay",
     "apps/relay",
-    "apps/web/vite.config.ts",
-    "apps/tui/emulator/wasm.d.ts"
+    "apps/web/vite.config.ts"
   ]
 }

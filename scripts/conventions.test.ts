@@ -3,7 +3,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix, relative } from "node:path";
-import ts from "typescript-api";
+import * as ts from "typescript/ast";
+import { flattenDiagnosticMessage } from "typescript/sync";
 import { demoLaunchCounts, demoLaunches, directContextKeys, directContexts, directContextScopeOf } from "./direct-contexts.ts";
 import { fixedSleeps, isTurnWaitFile, markedWaits, turnWaitCounts, turnWaitFiles, turnWaits } from "./fixed-sleeps.ts";
 import { INSTEAD, pendingTable, say, scanImports, serverCode, unplaced, wrongWay } from "./layer-scan.ts";
@@ -12,6 +13,7 @@ import { type MovedInto, type MoveRule, atBase, claimedTwice, gitIn, raisedAbove
 import { AGENT_FOLDERS, AGENTS, CYCLES, LONG_FILES, type LongFiles, VIOLATIONS, agentFolderCrossings, agentFolderImports, countByFile, cycleGraph, fileLengths, importCycles, specifiersIn, suppressionFiles, suppressions, valueImports } from "./ratchets/measure.ts";
 import { DIRECT_CONTEXTS, FIXED_SLEEPS, FIXED_WAITS, type MovedCount, SUPPRESSION_COUNTS, countMoves } from "./ratchets/moves.ts";
 import { FOLDERS, HOME, fail, files, folderOf, folders, importClosure, isTestCode, lineOf, named, read, repo, roleOf, staleEntries, stripComments, under, within } from "./source-scan.ts";
+import { getTsApi, parseSourceFile } from "./ts-api.ts";
 
 // The top-level folders, by role, each named by its home (ratchets/roots.json gives a role one folder or a list, its
 // home first). Every path in this file is written from them (the last describe holds it to that), so a move of a
@@ -837,6 +839,24 @@ describe("server layers", () => {
     expect(found.testCode).toEqual([{ from: `${host}/platform/low.ts`, to: `${host}/platform/low.fake.ts`, line: 2 }]);
   });
 
+  it("finds test and upward imports even with another string on the same line or escaped relative prefixes", () => {
+    const sample: Record<string, string> = {
+      [`${host}/platform/same-line.ts`]: 'import "./low.fake.ts"; const label = "ok";\nexport const x = label;',
+      [`${host}/platform/escaped.ts`]: 'import "\\x2e/low.fake.ts";\nimport "\\u002e\\u002e/panes/high.tsx";',
+      [`${host}/platform/low.fake.ts`]: "export const fake = 1;",
+      [`${host}/panes/high.tsx`]: "export const high = 1;",
+    };
+    const code = [`${host}/platform/same-line.ts`, `${host}/platform/escaped.ts`, `${host}/panes/high.tsx`];
+    const found = scanImports(code, (file) => sample[file]!, Object.keys(sample));
+    expect(found.testCode).toEqual([
+      { from: `${host}/platform/same-line.ts`, to: `${host}/platform/low.fake.ts`, line: 1 },
+      { from: `${host}/platform/escaped.ts`, to: `${host}/platform/low.fake.ts`, line: 1 },
+    ]);
+    expect(found.wrongWay.map(say)).toEqual([
+      `${host}/platform/escaped.ts:2 (platform) imports ${host}/panes/high.tsx (panes)`,
+    ]);
+  });
+
   it("keeps any file but a test off the top level unless a table names it", () => {
     const top = [`${host}/index.ts`, `${host}/index.test.ts`, `${host}/stray-fake.ts`, `${host}/stray.mts`, `${host}/notes.md`];
     expect(unplaced([], () => true, top).filter((problem) => problem.startsWith(`${host}/`) && !problem.startsWith(`${host}/layers.ts`)).map((problem) => problem.split(":")[0]))
@@ -1264,9 +1284,10 @@ describe("import cycles", () => {
 /** The files the project at `project` checks, as paths from `root`: tsc's own reading of its include, exclude and extends. */
 const checked = (project: string, root: string = repo): string[] => {
   const file = join(root, project);
-  const { config, error } = ts.readConfigFile(file, ts.sys.readFile);
-  if (error) throw new Error(`${project}: ${ts.flattenDiagnosticMessageText(error.messageText, "\n")}`);
-  return ts.parseJsonConfigFileContent(config, ts.sys, posix.dirname(file), undefined, file).fileNames.map((name) => relative(root, name).split("\\").join("/"));
+  const { fileNames, errors } = getTsApi().parseConfigFile(file);
+  const error = errors.find((diagnostic) => diagnostic.code !== 18003);
+  if (error) throw new Error(`${project}: ${flattenDiagnosticMessage(error, "\n")}`);
+  return fileNames.map((name) => relative(root, name).split("\\").join("/"));
 };
 
 describe("the tools typecheck", () => {
@@ -1457,8 +1478,8 @@ const packageProjects = (projects: readonly string[]) => {
 };
 /** The config at `project` (from `root`) as tsc reads it: JSONC, so a comment or a trailing comma is read; one it cannot read fails, naming it. */
 const readProject = (project: string, root: string = repo): Record<string, unknown> => {
-  const { config, error } = ts.readConfigFile(join(root, project), (path) => ts.sys.readFile(path));
-  if (error) throw new Error(`${project}: ${ts.flattenDiagnosticMessageText(error.messageText, "\n")}`);
+  const { config, error } = getTsApi().readConfigFile(join(root, project));
+  if (error) throw new Error(`${project}: ${flattenDiagnosticMessage(error, "\n")}`);
   return config as Record<string, unknown>;
 };
 const BUILT_PACKAGES = packageProjects(reachedProjects("tsconfig.build.json", (project) => readProject(project)));
@@ -1473,12 +1494,12 @@ const builds = (project: string, options: Record<string, unknown> = {}): void =>
 };
 
 describe("the build", () => {
-  it("is what bun run typecheck builds, before it checks the tests and the scripts", () => {
+  it("is what bun run typecheck checks alongside the tests and the scripts", () => {
     expect(build.files, "tsconfig.build.json checks nothing of its own: it lists the projects.").toEqual([]);
     const text = read(`${scripts}/typecheck.ts`);
-    expect(read(`${scripts}/declarations.ts`), "bun run typecheck builds tsconfig.build.json, declarations only: the vendor's own config emits JavaScript, and the build cache takes nothing but declarations in its dist/.").toContain('["-b", "tsconfig.build.json", "--emitDeclarationOnly"]');
-    expect(text, `bun run typecheck runs that declaration build (${scripts}/declarations.ts) first.`).toContain("await run(DECLARATION_BUILD);");
-    expect(read(`${scripts}/declarations.ts`), "bun run typecheck checks the tests (tsconfig.json) and the scripts (tsconfig.tools.json).").toContain('TYPECHECK_PROJECTS = [["tsconfig.json", "base"], ["tsconfig.tools.json", "tools"]]');
+    expect(read(`${scripts}/declarations.ts`), "bun run typecheck checks tsconfig.build.json with bun check -b (no emit).").toContain('["-b", "tsconfig.build.json"]');
+    expect(text, `bun run typecheck runs that project build check (${scripts}/declarations.ts).`).toContain("run(DECLARATION_BUILD)");
+    expect(read(`${scripts}/declarations.ts`), "bun run typecheck checks the tests (tsconfig.json), the scripts (tsconfig.tools.json) and the formal models (formal/tsconfig.json).").toContain('TYPECHECK_PROJECTS = [["tsconfig.json", "base"], ["tsconfig.tools.json", "tools"], ["formal/tsconfig.json", "formal"]]');
     expect(text, `bun run typecheck checks each of those projects (${scripts}/declarations.ts).`).toContain("TYPECHECK_PROJECTS.map(([project, name]) =>");
   });
 });
@@ -1853,11 +1874,11 @@ describe("the top-level folders", () => {
   const namingFolders = (file: string, code: string, folders: readonly string[]): string[] => {
     const any = folders.map((folder) => folder.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
     const named = new RegExp(`(?:^|[^\\w.@/-])(?:\\.\\.?/)*(?:${any})/|^(?::?!)?(?:${any})$|[{,|(:](?:${any})[,}|]|[,|](?:${any})\\)`);
-    const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
+    const source = parseSourceFile(file, code);
     const specifier = (node: ts.Node): boolean => ts.isStringLiteral(node) && (ts.isImportDeclaration(node.parent) || ts.isExportDeclaration(node.parent)
       || (ts.isCallExpression(node.parent) && node.parent.expression.kind === ts.SyntaxKind.ImportKeyword));
     const binds = (name: ts.BindingName, text: string): boolean => ts.isIdentifier(name) ? name.text === text
-      : name.elements.some((element) => !ts.isOmittedExpression(element) && binds(element.name, text));
+      : name.elements.some((element) => !ts.isOmittedExpression(element) && element.name !== undefined && binds(element.name, text));
     const declares = (list: ts.VariableDeclarationList, text: string, from?: (initializer: ts.Expression) => boolean): boolean =>
       list.declarations.some((declaration) => binds(declaration.name, text) && (from === undefined || (declaration.initializer !== undefined && from(declaration.initializer))));
     // the name stands for the role only where it comes from `const { role } = HOME` at the top, not from a parameter or local of that name
@@ -1867,7 +1888,7 @@ describe("the top-level folders", () => {
     };
     const redeclared = (value: ts.Identifier): boolean => {
       for (let node: ts.Node = value.parent; !ts.isSourceFile(node); node = node.parent) {
-        if (ts.isFunctionLike(node) && node.parameters.some((parameter) => binds(parameter.name, value.text))) return true;
+        if (ts.isFunctionLikeDeclaration(node) && node.parameters.some((parameter) => binds(parameter.name, value.text))) return true;
         if ((ts.isBlock(node) || ts.isCaseClause(node) || ts.isDefaultClause(node)) && node.statements.some((statement) => ts.isVariableStatement(statement) && declares(statement.declarationList, value.text))) return true;
         if ((ts.isForStatement(node) || ts.isForOfStatement(node) || ts.isForInStatement(node)) && node.initializer !== undefined && ts.isVariableDeclarationList(node.initializer) && declares(node.initializer, value.text)) return true;
         if (ts.isCatchClause(node) && node.variableDeclaration !== undefined && binds(node.variableDeclaration.name, value.text)) return true;
@@ -1889,7 +1910,7 @@ describe("the top-level folders", () => {
         : ts.isRegularExpressionLiteral(node) ? node.text.slice(1, node.text.lastIndexOf("/")).replaceAll("\\/", "/")
         : null;
       if (text !== null && named.test(text)) found.push(`${file}:${lineOf(code, node.getStart(source))}: ${node.getText(source)}`);
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
     visit(source);
     return found;

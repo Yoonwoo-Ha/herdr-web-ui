@@ -1,7 +1,8 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import ts from "typescript-api";
+import * as ts from "typescript/ast";
 import { fail, read, repo } from "./source-scan.ts";
+import { parseSourceFile, printNode } from "./ts-api.ts";
 
 export const pinsFile = ".claude/skills/verify-status-collector/pins.json";
 const declarations = {
@@ -14,14 +15,13 @@ const declarations = {
 };
 
 export function collectorPins(source = read) {
-  const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
   const pins: Record<string, string> = {};
   for (const [file, names] of Object.entries(declarations)) {
-    const sf = ts.createSourceFile(file, source(file), ts.ScriptTarget.Latest, true);
+    const sf = parseSourceFile(file, source(file));
     for (const name of names) {
       const decl = sf.statements.find(s => (ts.isFunctionDeclaration(s) || ts.isClassDeclaration(s)) && s.name?.text === name);
       if (!decl) continue; // the missing key is drift too; the sync test prints the same procedure
-      const code = printer.printNode(ts.EmitHint.Unspecified, decl, sf);
+      const code = printNode(decl);
       pins[`${file}#${name}`] = new Bun.CryptoHasher("sha256").update(code).digest("hex");
     }
   }

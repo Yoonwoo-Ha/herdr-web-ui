@@ -10,7 +10,7 @@ fail=0
 if command -v bun >/dev/null 2>&1; then
   version=$(bun --version 2>/dev/null || echo unknown)
   case "$version" in
-    0.*|1.[0-3].*)
+    0.*|1.[0-4].*)
       # a Homebrew bun is updated by Homebrew, not by `bun upgrade`: follow the bun on PATH link by
       # link (plain readlink, or ls where there is none) and look at each path on the way
       update="bun upgrade"
@@ -33,7 +33,7 @@ if command -v bun >/dev/null 2>&1; then
         case "$target" in /*) bun_path=$target ;; *) bun_path=${bun_path%/*}/$target ;; esac
         hops=$((hops + 1))
       done
-      echo "Ovis needs Bun 1.4 or newer; this is Bun $version. Update it with: $update"; fail=1 ;;
+      echo "Ovis needs Bun 1.5 or newer; this is Bun $version. Update it with: $update"; fail=1 ;;
   esac
 else
   echo "Ovis needs Bun, and 'bun' is not on the PATH of the shell that started herdr."

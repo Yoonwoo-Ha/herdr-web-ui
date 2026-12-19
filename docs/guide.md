@@ -88,7 +88,7 @@ bun install
 bun run start
 ```
 
-You need herdr 0.9.0+, running, and Bun 1.4+, and for attached terminals the Rust PTY host (`cargo build --release --manifest-path crates/pty-sidecar/Cargo.toml`, or `bun scripts/pty-sidecar.ts install` on a release tag); without it, panes are mirrored. It talks to `~/.config/herdr/herdr.sock` unless `HERDR_SOCKET` says otherwise.
+You need herdr 0.9.0+, running, and Bun 1.5+, and for attached terminals the Rust PTY host (`cargo build --release --manifest-path crates/pty-sidecar/Cargo.toml`, or `bun scripts/pty-sidecar.ts install` on a release tag); without it, panes are mirrored. It talks to `~/.config/herdr/herdr.sock` unless `HERDR_SOCKET` says otherwise.
 
 </details>
 

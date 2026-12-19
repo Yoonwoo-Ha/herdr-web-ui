@@ -75,6 +75,6 @@ it("herdr loads the Phone setup entrypoint and keeps its QR and code visible in 
   } finally {
     if (workspace) await workspaceClose(workspace, socket).catch(() => undefined);
     if (daemon) { daemon.kill(); await daemon.exited; }
-    app.stop(true);
+    await app.stop(true);
   }
 }, 15_000);

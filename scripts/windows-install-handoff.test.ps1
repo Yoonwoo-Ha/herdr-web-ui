@@ -42,7 +42,7 @@ function herdr {
 }
 function bun {
     $global:LASTEXITCODE = 0
-    if ($args[0] -eq '--version') { return '1.4.4' }
+    if ($args[0] -eq '--version') { return '1.5.0' }
     if ($args[-1] -eq 'stop' -and $env:HERDR_PLUGIN_STATE_DIR -eq $pluginState -and $state.new) {
         $state.new = $false
         $state.births.Remove(4202)

@@ -791,6 +791,7 @@ export async function main(groupSeams: GroupSeams & {
     specs.push({ name: "generated themes are fresh", command: [bun, "run", "generate:themes", "--check"] });
     specs.push({ name: "typecheck", command: [bun, "run", "typecheck"] });
     specs.push({ name: "lint", command: [bun, "run", "lint"] });
+    specs.push({ name: "tla verification", command: [bun, "run", "verify:tla", "--fast"] });
     specs.push({ name: "build", command: [bun, "run", "build"] });
     specs.push({ name: "unit tests", command: [bun, "run", "test:unit"] });
   }
@@ -1199,7 +1200,7 @@ export async function main(groupSeams: GroupSeams & {
     // later part only its share of the unit files, so nothing runs twice
     const laterUnitPart = todo.fast && /^([2-9]|[1-9]\d+)\/\d+$/.test(process.env["UNIT_SHARD"]?.trim() ?? "");
     if (laterUnitPart) {
-      for (const label of ["workflow syntax", "generated types are fresh", "generated themes are fresh", "typecheck", "lint", "build"]) {
+      for (const label of ["workflow syntax", "generated types are fresh", "generated themes are fresh", "typecheck", "lint", "tla verification", "build"]) {
         skip(label, `UNIT_SHARD ${process.env["UNIT_SHARD"]!.trim()}: the first part runs it`);
       }
       code = await run("unit tests", [bun, "run", "test:unit"], plain);
@@ -1214,15 +1215,15 @@ export async function main(groupSeams: GroupSeams & {
         code = await run(label, [...command], plain);
       }
       if (code === 0 && !ending) {
-        // beside build and the unit tests, which neither read nor write what it checks; a type error
-        // still fails the run, once they have ended
-        // lint's type-aware rules read the vendor declarations typecheck builds, so it runs once typecheck passed
-        const typecheck = run("typecheck", [bun, "run", "typecheck"], { ...plain, OVIS_PC_ROW_RULE: "1" })
-          .then((typed) => typed === 0 && !ending ? run("lint", [bun, "run", "lint"], plain) : typed);
+        // typecheck, lint, and tla verification do not write to dist/, so all three run concurrently
+        // beside build and the unit tests; any error still fails the run once they end
+        const typecheck = run("typecheck", [bun, "run", "typecheck"], { ...plain, OVIS_PC_ROW_RULE: "1" });
+        const lint = run("lint", [bun, "run", "lint"], plain);
+        const tla = run("tla verification", [bun, "run", "verify:tla", "--fast"], plain);
         code = await build(plain);
         if (todo.fast && code === 0 && !ending) code = await run("unit tests", [bun, "run", "test:unit"], plain);
-        const typecheckCode = await typecheck;
-        if (code === 0) code = typecheckCode;
+        const [typecheckCode, lintCode, tlaCode] = await Promise.all([typecheck, lint, tla]);
+        if (code === 0) code = typecheckCode !== 0 ? typecheckCode : lintCode !== 0 ? lintCode : tlaCode;
       }
     }
     if (todo.concurrent && code === 0 && !ending) {
@@ -1401,8 +1402,13 @@ async function actionlint(
   }
   const dir = mkdtempSync(join(dirname(actionlintArchive), "run-"));
   try {
-    const unpacked = await run("unpack actionlint", ["tar", "xzf", actionlintArchive, "-C", dir, "actionlint"], env);
-    if (unpacked !== 0) return unpacked;
+    try {
+      const extracted = await new Bun.Archive(Bun.file(actionlintArchive)).extract(dir, { glob: "actionlint" });
+      if (extracted === 0) throw new Error(`actionlint archive ${actionlintArchive} contained no actionlint binary`);
+    } catch (error) {
+      fail(error instanceof Error ? error.message : String(error));
+      return 1;
+    }
     return await run("workflow syntax", [join(dir, "actionlint"), "-shellcheck="], env);
   } finally {
     rmSync(dir, { recursive: true, force: true });

@@ -1,8 +1,9 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join, posix } from "node:path";
-import ts from "typescript-api";
+import * as ts from "typescript/ast";
 import { FILE_LAYER, FOLDERS, LAYERS, ONE_BY_ONE, PENDING, TOP_LEVEL, type Layer } from "../apps/host/layers.ts";
 import { HOME, folderOf, folders, isTestCode, read, relativeImports, repo, resolveSource, under } from "./source-scan.ts";
+import { parseDiagnostics, parseSourceFile } from "./ts-api.ts";
 
 const { host, scripts } = HOME;
 /** The server's folders: its home holds layers.ts, and each holds the layer folders and the entries at its top. */
@@ -62,14 +63,14 @@ export function scanImports(code: readonly string[] = serverCode(), source: (fil
     return toLayer !== null && rank(toLayer) > rank(from) ? toLayer : null;
   };
   const found = { wrongWay: [] as WrongWay[], testCode: [] as TestImport[] };
+  // Skip files with neither import/export/require keywords nor unicode identifier escapes; everything else goes
+  // straight through the TypeScript 7.1 AST parser in relativeImports so escaped specifiers and same-line literals
+  // can never bypass the check.
+  const mayImport = /\b(?:import|export|require)\b|\\u(?:\{[0-9a-fA-F]+\}|[0-9a-fA-F]{4})/;
   for (const from of code) {
     const fromLayer = layerOf(from);
     const text = source(from);
-    // TypeScript's import scanner finds the same imports as a full parse in a quarter of the time; the parse then
-    // gives the lines and the types of the few files it flags
-    const targets = ts.preProcessFile(text, true, true).importedFiles.filter(({ fileName }) => fileName.startsWith("."))
-      .map(({ fileName }) => loads(posix.normalize(posix.join(posix.dirname(from), fileName.replace(/\?.*$/, "")))));
-    if (!targets.some((to) => isTestCode(to) || (fromLayer !== null && above(fromLayer, to) !== null))) continue;
+    if (!mayImport.test(text)) continue;
     for (const { target, line, typeOnly, typeExpression } of relativeImports(from, text)) {
       const to = loads(target);
       const toLayer = fromLayer === null ? null : above(fromLayer, to);
@@ -135,11 +136,10 @@ export interface PendingRow { path: string; folder: string; start: number; end: 
  * comments, with where each sits; `unread` lists what in it is no `"file": "folder"` row, and what does not parse.
  */
 export function pendingTable(text: string): { rows: PendingRow[]; unread: string[] } {
-  const source = ts.createSourceFile(`${host}/layers.ts`, text, ts.ScriptTarget.Latest, true);
+  const source = parseSourceFile(`${host}/layers.ts`, text);
   const lineAt = (at: number): number => source.getLineAndCharacterOfPosition(at).line + 1;
-  // SourceFile carries parser diagnostics at runtime, but its public type omits them.
-  const unread = (source as ts.SourceFile & { readonly parseDiagnostics: readonly ts.DiagnosticWithLocation[] }).parseDiagnostics
-    .map((diagnostic) => `line ${lineAt(diagnostic.start)}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")}`);
+  const unread = parseDiagnostics(`${host}/layers.ts`, text, source)
+    .map((diagnostic) => `line ${diagnostic.line}: ${diagnostic.message}`);
   const rows: PendingRow[] = [];
   for (const statement of source.statements) {
     if (!ts.isVariableStatement(statement)) continue;
@@ -149,7 +149,7 @@ export function pendingTable(text: string): { rows: PendingRow[]; unread: string
       while (ts.isAsExpression(value) || ts.isSatisfiesExpression(value) || ts.isParenthesizedExpression(value)) value = value.expression;
       if (!ts.isObjectLiteralExpression(value)) { unread.push(`line ${lineAt(value.getStart(source))}: PENDING is no object literal`); continue; }
       for (const row of value.properties) {
-        if (ts.isPropertyAssignment(row) && (ts.isStringLiteral(row.name) || ts.isIdentifier(row.name)) && ts.isStringLiteralLike(row.initializer))
+        if (ts.isPropertyAssignment(row) && (ts.isStringLiteral(row.name) || ts.isIdentifier(row.name)) && ts.isStringLiteralLikeNode(row.initializer))
           rows.push({ path: row.name.text, folder: row.initializer.text, start: row.getStart(source), end: row.getEnd() });
         else unread.push(`line ${lineAt(row.getStart(source))}: ${row.getText(source)}`);
       }

@@ -14,7 +14,7 @@ $originalConfigHome = $env:XDG_CONFIG_HOME
 $originalRuntime = $env:OVIS_RUNTIME
 $originalHcBin = $env:OVIS_HC_BIN
 $env:OVIS_RUNTIME = 'herdr'
-$state = @{ installed = $false; installs = 0; uninstalls = 0; ref = ''; running = $true; started = $false; failInstall = $false; bunVersion = '1.4.2'; failBun = $false; windowsRelease = $true; refId = 'devswha.ovis'; installedId = ''; manifestBlocked = $false; startedLegacy = $false; legacyInstalled = $false; stopStateDirs = @(); handStarted = $false; pluginSource = ''; launcherCalls = @(); failBuild = $false; cutBuild = $null; annotated = @(); moved = @(); offline = $false; releaseDown = $false; noGit = $false; serverRecord = ''; builtUnderServer = $false; gitPrefix = ''; badBinary = $false; headMoves = $false; gitFails = $false }
+$state = @{ installed = $false; installs = 0; uninstalls = 0; ref = ''; running = $true; started = $false; failInstall = $false; bunVersion = '1.5.0'; failBun = $false; windowsRelease = $true; refId = 'devswha.ovis'; installedId = ''; manifestBlocked = $false; startedLegacy = $false; legacyInstalled = $false; stopStateDirs = @(); handStarted = $false; pluginSource = ''; launcherCalls = @(); failBuild = $false; cutBuild = $null; annotated = @(); moved = @(); offline = $false; releaseDown = $false; noGit = $false; serverRecord = ''; builtUnderServer = $false; gitPrefix = ''; badBinary = $false; headMoves = $false; gitFails = $false }
 $global:herdrInstallOpened = @()
 $star = @{ asked = 0; answer = ''; failAsk = $false }
 $ghStandIn = Join-Path ([IO.Path]::GetTempPath()) "herdr-installer-gh-$PID"
@@ -344,15 +344,15 @@ exit /b 1
         Assert (-not (Test-Path Function:\Run-Tool)) 'The one-line installer must keep helper functions in its own scope'
     }
 
-    $state.bunVersion = '1.3.0'
+    $state.bunVersion = '1.4.2'
     & $installer -Ref ''
     Assert ($state.bunVersion -eq '1.5.0') 'An old Bun must be updated through its installer'
     Assert ($env:PATH.EndsWith($originalPath)) "Bun's installer must not leave the session without the machine PATH"
-    $state.bunVersion = '1.3.0'; $state.failBun = $true
+    $state.bunVersion = '1.4.2'; $state.failBun = $true
     $failed = $false
-    try { & $installer -Ref '' } catch { $failed = $_.Exception.Message -match 'Needs Bun' }
+    try { & $installer -Ref '' } catch { $failed = $_.Exception.Message -match 'Needs Bun 1\.5' }
     Assert $failed 'An unsuccessful Bun bootstrap must stop installation'
-    $state.bunVersion = '1.4.2'; $state.failBun = $false
+    $state.bunVersion = '1.5.0'; $state.failBun = $false
 
     $state.installed = $false; $state.running = $false; $state.started = $false; $state.herdrStarts = @()
     & $installer -Ref 'feat/windows-install'

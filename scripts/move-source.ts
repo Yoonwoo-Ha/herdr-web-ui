@@ -1,7 +1,8 @@
 import { posix } from "node:path";
-import ts from "typescript-api";
+import * as ts from "typescript/ast";
 import type { MoveTree } from "./move-map.ts";
 import { isTestCode, resolveSource } from "./source-scan.ts";
+import { parseSourceFile } from "./ts-api.ts";
 
 /** Uses of a moved file's own place that a person read and found right after the move: file, a piece of the line, why. */
 const CHECKED: readonly (readonly [string, string, string])[] = [
@@ -100,7 +101,7 @@ export function sourceEdits({ moves, trackedSet, dirs, split, entries, formTo, a
 
   return function editsOf(file: string, code: string): Edit[] {
     const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : /\.(?:mjs|js|cjs)$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
-    const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, kind);
+    const source = parseSourceFile(file, code, kind);
     const edits: Edit[] = [];
     const handled = new Set<ts.Node>();
     const lineOf = (node: ts.Node): number => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
@@ -116,7 +117,7 @@ export function sourceEdits({ moves, trackedSet, dirs, split, entries, formTo, a
       if (ts.isTemplateExpression(node)) return { text: node.head.text, start: node.head.getStart(source) + 1, end: node.head.getEnd() - 2, whole: false };
       return null;
     };
-    const plain = (node: ts.Node): node is ts.StringLiteral => ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
+    const plain = (node: ts.Node): node is ts.StringLiteralLikeNode => ts.isStringLiteralLikeNode(node);
     // A directory in a staging list or under a computed base can describe the installed layout.
     // Preserve the literal for the later text pass too; only the caller knows its contract.
     const keepPiece = (node: ts.Node, path: string): void => {
@@ -151,7 +152,7 @@ export function sourceEdits({ moves, trackedSet, dirs, split, entries, formTo, a
         if (!plain(args[first]!) || handled.has(args[first]!)) { first++; continue; }
         let last = first;
         while (last + 1 < args.length && plain(args[last + 1]!)) last++;
-        const run = args.slice(first, last + 1) as ts.StringLiteral[];
+        const run = args.slice(first, last + 1) as ts.StringLiteralLikeNode[];
         const path = posix.normalize(run.map((arg) => arg.text).join("/"));
         if (repoMode && split.has(path)) {
           flag(call, `joins the split folder ${path}: choose the subtree(s) this caller needs`);
@@ -278,7 +279,7 @@ export function sourceEdits({ moves, trackedSet, dirs, split, entries, formTo, a
         for (const [, climb, tail] of relativeName === null ? [] : node.text.matchAll(relativeName))
           if (staleRelative(file, climb!, tail!)) flag(node, `a string holds "${climb}${tail}", a relative path to a moved file's name, which this tool does not rewrite`);
       }
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
     visit(source);
     return edits;

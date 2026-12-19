@@ -325,6 +325,23 @@ describe("TypingLeases: lifecycle", () => {
     expect(successor.enter("p", typingOf("d"))).not.toBeNull();
   });
 
+  test("a write waiting on a holder revoke still waits for a fence installed before the holder releases", async () => {
+    const { gate, time, hold } = leases();
+    const seq = hold("a");
+    const waiting = gate.admit("p", typingOf("b"));
+    expect(settled(waiting)).toBe(false);
+    gate.fence();
+    gate.release("p", "a", seq);
+    expect(settled(waiting)).toBe(false);
+    expect(gate.opens("p", typingOf("b"))).toBe(false);
+    time.advance(SURELY_OVER - 1);
+    expect(settled(waiting)).toBe(false);
+    time.advance(1);
+    expect(settled(waiting)).toBe(true);
+    (await waiting).leave();
+    expect(gate.opens("p", typingOf("b"))).toBe(true);
+  });
+
   test("a request's id comes back on its answer, so a late answer is never timed from a later renewal", () => {
     const { gate, told, tell } = leases();
     gate.request("p", "c", tell("c"), 7);

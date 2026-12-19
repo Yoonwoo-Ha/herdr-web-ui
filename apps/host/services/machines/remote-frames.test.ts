@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import ts from "typescript-api";
+import * as ts from "typescript/ast";
+import { parseSourceFile } from "../../../../scripts/ts-api.ts";
 import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { CompletionTracker } from "../../panes/completion.ts";
 import { HerdrProfileState } from "./herdr-profile-state.ts";
@@ -36,10 +37,10 @@ function kindOf(type: ts.TypeNode): FieldKind {
 
 /** The fields of `name` (an interface, or a type that adds a literal to one) in `file`, by kind. */
 function fieldsOf(file: string, name: string): Record<string, FieldKind> {
-  const source = ts.createSourceFile(file, readFileSync(join(protocol, file), "utf8"), ts.ScriptTarget.Latest, true);
+  const source = parseSourceFile(file, readFileSync(join(protocol, file), "utf8"));
   const fields: Record<string, FieldKind> = {};
   const take = (members: ts.NodeArray<ts.TypeElement>) => {
-    for (const member of members) if (ts.isPropertySignature(member) && member.type && ts.isIdentifier(member.name)) fields[member.name.text] = kindOf(member.type);
+    for (const member of members) if (ts.isPropertySignatureDeclaration(member) && member.type && ts.isIdentifier(member.name)) fields[member.name.text] = kindOf(member.type);
   };
   source.forEachChild((node) => {
     if (ts.isInterfaceDeclaration(node) && node.name.text === name) take(node.members);

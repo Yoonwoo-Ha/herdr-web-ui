@@ -3,10 +3,16 @@ export class HerdrLifetime {
   private last: string | null;
   private observed: string | null;
   private batch: string | null | undefined;
-  private generation = crypto.randomUUID();
+  private generation: string;
   private readonly stores = new Set<() => void>();
 
-  constructor(private readonly identify: () => string | null) { this.observed = this.last = identify(); }
+  constructor(
+    private readonly identify: () => string | null,
+    private readonly newEpoch: () => string = () => crypto.randomUUID(),
+  ) {
+    this.observed = this.last = identify();
+    this.generation = newEpoch();
+  }
 
   observe(): string | null {
     if (this.batch !== undefined) return this.batch;
@@ -14,7 +20,7 @@ export class HerdrLifetime {
     if (now !== null && now !== this.last) {
       // Anonymous observations are not a baseline for the first identified server either.
       this.last = now;
-      this.generation = crypto.randomUUID();
+      this.generation = this.newEpoch();
       this.batch = now;
       try { for (const reset of this.stores) reset(); } finally { this.batch = undefined; }
     }

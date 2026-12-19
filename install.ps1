@@ -1455,7 +1455,7 @@ if (-not $binaryDone -and $runtime -eq 'herdr-core') {
 }
 if (-not $binaryDone) {
 $bun = Get-Command bun -ErrorAction SilentlyContinue
-if (-not $bun -or [version]((Run-Tool bun @('--version')) -replace '-.*$', '') -lt [version]'1.4.0') {
+if (-not $bun -or [version]((Run-Tool bun @('--version')) -replace '-.*$', '') -lt [version]'1.5.0') {
     Write-Host 'Ovis: installing Bun 1.5.0 for your user'
     # The same stable runtime as CI; use Bun's official installer rather than a second downloader.
     # It leaves this session with the user's PATH alone: without the machine's, neither this script nor herdr finds git.
@@ -1465,7 +1465,7 @@ if (-not $bun -or [version]((Run-Tool bun @('--version')) -replace '-.*$', '') -
 }
 if (-not (Get-Command bun -ErrorAction SilentlyContinue)) { throw 'Bun did not install. See https://bun.sh.' }
 $bunVersion = Run-Tool bun @('--version')
-if ([version]($bunVersion -replace '-.*$', '') -lt [version]'1.4.0') { throw "Needs Bun 1.4 or newer; this is $bunVersion." }
+if ([version]($bunVersion -replace '-.*$', '') -lt [version]'1.5.0') { throw "Needs Bun 1.5 or newer; this is $bunVersion." }
 
 $move = $true
 if (-not (Find-Plugin)) {

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { actionlintArchive } from "./actionlint-asset.ts";
@@ -65,7 +65,7 @@ linux("two downloads can use the job token without passing it to a child", () =>
   expect(f.seen()).toEqual(["after-download:"]);
 });
 
-linux("the bundle's archive child does not inherit the job token", () => {
+linux("the bundle archives in-process without spawning tar or leaking the job token", () => {
   using f = fixture();
   const script = f.copy("scripts/build-remote-bundle.ts");
   f.copy("scripts/release-asset.ts");
@@ -74,7 +74,7 @@ linux("the bundle's archive child does not inherit the job token", () => {
   f.write("packages/protocol/machines.ts", "export const REMOTE_BUNDLE_VERSION = 1;");
   f.write("dist/index.html", "");
   f.write("package.json", '{"version":"1.0.0"}');
-  // No compiler or external download is needed to exercise the real bundle archive spawn.
+  // No compiler or external download is needed to exercise the real bundle archive creation.
   f.write("scripts/server-artifact.ts", `
     import { mkdirSync } from "node:fs";
     export const binaryName = () => "server";
@@ -84,7 +84,8 @@ linux("the bundle's archive child does not inherit the job token", () => {
   const ran = f.run([bin, script, "win32-x64"]);
   expect(ran.stderr.toString()).toBe("");
   expect(ran.exitCode).toBe(0);
-  expect(f.seen()).toEqual(["bundle-tar:"]);
+  expect(existsSync(join(f.dir, "remote-bundles/herdr-web-ui-win32-x64.tgz"))).toBe(true);
+  expect(f.seen()).toEqual([""]);
 });
 
 linux("the CI bundle rechecks its prefetched herdr before starting the build", () => {

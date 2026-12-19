@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
-import ts from "typescript-api";
+import { ModuleKind, ScriptTarget } from "typescript/sync";
+import { getTsApi } from "../../../scripts/ts-api.ts";
 import { processFile, registryFile, variant, type Mutation } from "./mutants.ts";
 import * as connections from "../../../apps/host/core/connections.ts";
 import * as flow from "../../../apps/host/terminal/output-window.ts";
@@ -45,8 +46,8 @@ export function compile(mutation?: Mutation) {
   const files = ["apps/host/agents/codex/codex-resume-hint.ts", "apps/host/core/attach-batch.ts", processFile, registryFile];
   const compiled = files.map(file => {
     const text = readFileSync(new URL(`../../../${file}`, import.meta.url), "utf8");
-    const js = ts.transpileModule(variant(file, text, mutation), {
-      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+    const js = getTsApi().transpileModule(variant(file, text, mutation), {
+      compilerOptions: { target: ScriptTarget.ES2022, module: ModuleKind.CommonJS },
     }).outputText;
     return new Function("require", "exports", "setTimeout", "clearTimeout", "Date", "Bun", "console", `${js}\n//# sourceURL=attach-check/${file}`);
   });

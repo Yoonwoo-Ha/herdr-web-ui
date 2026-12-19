@@ -99,7 +99,7 @@ async function pluginInstall(): Promise<void> {
     await asUser("curl -fsSL https://herdr.dev/install.sh | sh >/dev/null 2>&1; curl -fsSL https://bun.sh/install | bash >/dev/null 2>&1");
     const versions = await asUser("herdr --version; bun --version");
     assert.match(versions, /herdr \d/, "herdr on the PATH of a terminal shell");
-    assert.match(versions, /^1\.[4-9]|^[2-9]\./m, "Bun 1.4+ on the PATH of a terminal shell");
+    assert.match(versions, /^1\.[5-9]|^[2-9]\./m, "Bun 1.5+ on the PATH of a terminal shell");
   });
   await step("a headless herdr", async () => {
     await asUser("setsid nohup herdr server > ~/herdr-server.log 2>&1 < /dev/null & sleep 3; herdr status server");

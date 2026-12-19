@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import ts from "typescript-api";
+import * as ts from "typescript/ast";
 import { HOME, fail, isTestCode, ofRoles, read, stripComments } from "../../scripts/source-scan.ts";
+import { parseSourceFile } from "../../scripts/ts-api.ts";
 
 /**
  * Bun ends the whole process when a handler of a WebSocket it opened as a client throws or rejects (Bun 1.4.4: a
@@ -21,7 +22,7 @@ const isGuarded = (node: ts.Expression | undefined): boolean =>
 /** The handlers `code` sets on WebSocket clients without socketHandler, as `file:line: text`. */
 function unguardedHandlers(file: string, code: string): string[] {
   if (!OPENS_CLIENT.test(stripComments(code))) return [];
-  const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const source = parseSourceFile(file, code, file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const offenders: string[] = [];
   const offend = (node: ts.Node): void => {
     const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line;
@@ -33,9 +34,9 @@ function unguardedHandlers(file: string, code: string): string[] {
       && node.right.kind !== ts.SyntaxKind.NullKeyword && !isGuarded(node.right)) offend(node);
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "addEventListener") {
       const [event, listener] = node.arguments;
-      if (event !== undefined && ts.isStringLiteralLike(event) && EVENTS.has(event.text) && !isGuarded(listener)) offend(node);
+      if (event !== undefined && ts.isStringLiteralLikeNode(event) && EVENTS.has(event.text) && !isGuarded(listener)) offend(node);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   return offenders;

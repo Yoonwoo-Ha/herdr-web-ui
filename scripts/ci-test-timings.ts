@@ -14,9 +14,9 @@ const repo = join(import.meta.dir, "..");
 const TABLE = "scripts/ci-test-timings.json";
 const BUILD_AND_RELEASE_GUARDS_WORKER_SECONDS = 150;
 /**
- * The unit files that type-check the whole checkout themselves (several full `tsc` builds, about 4 GiB each), which
- * run in a part other than Fast checks' first: that part runs `bun run typecheck` and `bun run lint` (tsgolint, about
- * 5 GiB) beside its unit files, and both with this file outgrew a 12 GiB runner, whose kernel then killed a type
+ * The unit files that type-check the whole checkout themselves (several full typecheck builds), which
+ * run in a part other than Fast checks' first: that part runs `bun run typecheck` and `bun run lint`
+ * beside its unit files, and both with this file outgrew a 12 GiB runner, whose kernel then killed a type
  * checker (run 50141694393).
  */
 const WHOLE_CHECKOUT_TYPE_CHECKS: ReadonlySet<string> = new Set(["scripts/typecheck.test.ts"]);

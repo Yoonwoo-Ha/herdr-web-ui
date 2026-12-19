@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
-import ts from "typescript-api";
+import * as ts from "typescript/ast";
 import roots from "./ratchets/roots.json";
+import { parseDiagnostics, parseSourceFile } from "./ts-api.ts";
 
 export const repo = join(import.meta.dir, "..");
 
@@ -205,13 +206,9 @@ export const lineOf = (text: string, index: number): number => text.slice(0, ind
  * `typeExpression` marks an `import("./y.ts")` used in a type, which compiles away.
  */
 export function relativeImports(file: string, code: string | ts.SourceFile) {
-  const source = typeof code === "string" ? ts.createSourceFile(file, code, ts.ScriptTarget.Latest) : code;
-  // SourceFile carries parser diagnostics at runtime, but its public type omits them.
-  const diagnostic = (source as ts.SourceFile & { readonly parseDiagnostics: readonly ts.DiagnosticWithLocation[] }).parseDiagnostics[0];
-  if (diagnostic) {
-    const line = source.getLineAndCharacterOfPosition(diagnostic.start).line + 1;
-    throw new Error(`${file}:${line}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")}`);
-  }
+  const source = typeof code === "string" ? parseSourceFile(file, code) : code;
+  const diagnostic = parseDiagnostics(file, source.text, source)[0];
+  if (diagnostic) throw new Error(`${file}:${diagnostic.line}: ${diagnostic.message}`);
   const imports: { target: string; line: number; specifier: string; start: number; end: number; typeOnly: boolean; typeExpression: boolean }[] = [];
   function visit(node: ts.Node): void {
     let module: ts.Node | undefined;
@@ -221,7 +218,7 @@ export function relativeImports(file: string, code: string | ts.SourceFile) {
       module = node.moduleSpecifier;
       const clause = node.importClause;
       // Only declaration-level named and namespace type imports qualify for the exception.
-      typeOnly = clause?.isTypeOnly === true && clause.name === undefined && clause.namedBindings !== undefined;
+      typeOnly = clause?.phaseModifier === ts.SyntaxKind.TypeKeyword && clause.name === undefined && clause.namedBindings !== undefined;
     } else if (ts.isExportDeclaration(node)) {
       module = node.moduleSpecifier;
       typeOnly = node.isTypeOnly;
@@ -230,13 +227,13 @@ export function relativeImports(file: string, code: string | ts.SourceFile) {
     } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
       module = node.argument.literal;
     }
-    if (module && ts.isStringLiteralLike(module) && module.text.startsWith(".")) {
+    if (module && ts.isStringLiteralLikeNode(module) && module.text.startsWith(".")) {
       const specifier = module.text;
       const target = posix.normalize(posix.join(posix.dirname(file), specifier.replace(/\?.*$/, "")));
       const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
       imports.push({ target, line, specifier, start: module.getStart(source) + 1, end: module.getEnd() - 1, typeOnly, typeExpression });
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   }
   visit(source);
   return imports;

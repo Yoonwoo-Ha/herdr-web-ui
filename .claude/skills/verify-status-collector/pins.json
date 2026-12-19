@@ -1,12 +1,12 @@
 {
-  "apps/host/herdr-host/herdr-lifetime.ts#HerdrLifetime": "30c07d4f4cb2a45761cf5bcee2288a0cb6914baa4f5b62531b71756458a5c0ca",
-  "apps/host/herdr-host/collector.ts#parseStatusFrame": "2f63bfe840f203f71213781b2ee547244d9935c370515b7f797c903ea9a2a29a",
-  "apps/host/herdr-host/collector.ts#parseStructureFrame": "af0e0079f3460aa8c3f310ce2c496f9e05418761208bbf4481dc51893af9f7e0",
-  "apps/host/herdr-host/collector.ts#collectorLifetime": "043efab87f676732f2f617a61acc8504d851899ad81802e01f440b8d3a5da15f",
-  "apps/host/herdr-host/collector.ts#resilientSubscription": "d1007f46f758cf6f89110a9a823da340714d49b2df5d343f8726256a43f4d5a8",
-  "apps/host/herdr-host/collector.ts#startStatusCollector": "32984caef4780642879503ecee0250f54955120dfc1a99725b6f115745875e1f",
+  "apps/host/herdr-host/herdr-lifetime.ts#HerdrLifetime": "246dd83800eeb65bec48b5ff69fd3e3a2145b42d737279bf74b835298bf07a48",
+  "apps/host/herdr-host/collector.ts#parseStatusFrame": "7b256f8d89c43f8133dc49baaab3eb6450ffb4e5ed786c9fcef8b195dff23b14",
+  "apps/host/herdr-host/collector.ts#parseStructureFrame": "d895b83310eddf2d5d04e05bb8eb914286fd12eb3eaa2c79337a6e6a84995cbe",
+  "apps/host/herdr-host/collector.ts#collectorLifetime": "bf4618b572a79729ebfb03c5892f35e3f0b45118eeb14972ea5c8530b2f7fc1c",
+  "apps/host/herdr-host/collector.ts#resilientSubscription": "f1788a6543c5f433b6aec469c0095b0b2476f2eede22e792d009d1e686d19c61",
+  "apps/host/herdr-host/collector.ts#startStatusCollector": "88077b19d5f29d1458660f65a79ca9acbebb436005c9f9c359ce81553a44103e",
   "apps/host/herdr/client.ts#subscribeEvents": "ab2e11ca4a7622fa26b9bc4a84238d35a1d226ff771c96be2c6b813e0e042b7e",
   "apps/host/herdr/runtime-select.ts#subscribeRuntime": "7e105d08d3efec2f97d16180666566c1bfee43399b23b6929606fc6b01856bb1",
-  "apps/host/herdr/wire.ts#wireSubscription": "d983e7659138d50f112ea026692e443f04af908a249807b7a4c7467eb6b3df92",
-  "apps/host/herdr/legacy/socket.ts#socketSubscribe": "f6e3a89eafb14e31072ca6f44df658b37a1190245b9a783befc86b734ca2e006"
+  "apps/host/herdr/wire.ts#wireSubscription": "779f7519b0fa8210f7343085ccbf5281d20c6f079c64e12dcee25f2bb263ba41",
+  "apps/host/herdr/legacy/socket.ts#socketSubscribe": "4d4d10a25ca514dfbf0b3c56be901ac4f8e762418ab4c53372bfe9740ad2d42b"
 }

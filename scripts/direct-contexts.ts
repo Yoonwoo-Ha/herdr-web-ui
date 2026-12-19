@@ -22,8 +22,9 @@
  */
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
-import ts from "typescript-api";
+import * as ts from "typescript/ast";
 import { HOME, read, repo, under } from "./source-scan.ts";
+import { parseSourceFile } from "./ts-api.ts";
 
 // The scripts by their role (ratchets/roots.json), so a move of one of its folders changes roots.json and nothing here.
 const { scripts } = HOME;
@@ -43,7 +44,7 @@ function inner(node: ts.Expression): ts.Expression {
 function method(call: ts.CallExpression): { name: string; at: ts.Node; on: ts.Expression } | null {
   const callee = inner(call.expression);
   if (ts.isPropertyAccessExpression(callee)) return { name: callee.name.text, at: callee.name, on: callee.expression };
-  if (ts.isElementAccessExpression(callee) && ts.isStringLiteralLike(callee.argumentExpression)) return { name: callee.argumentExpression.text, at: callee.argumentExpression, on: callee.expression };
+  if (ts.isElementAccessExpression(callee) && ts.isStringLiteralLikeNode(callee.argumentExpression)) return { name: callee.argumentExpression.text, at: callee.argumentExpression, on: callee.expression };
   return null;
 }
 
@@ -77,7 +78,7 @@ function callKey(call: ts.CallExpression, source: ts.SourceFile): string {
   const literals: ts.Node[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateExpression(node)) literals.push(node);
-    else ts.forEachChild(node, visit);
+    else node.forEachChild(visit);
   };
   visit(call);
   const trimmed = (text: string): string => text.split("\n").map((line) => line.trim()).join("\n");
@@ -96,7 +97,7 @@ function scan(file: string, text: string): Found {
   if (last?.text === text) return last.found;
   // Bun runs every script as a module, where a top-level `await (…)` is an await; a file with no import or export
   // would be parsed as a script, where it is a call of a function named await: the export at the end makes it a module
-  const source = ts.createSourceFile(file, `${text}\nexport {};`, ts.ScriptTarget.Latest);
+  const source = parseSourceFile(file, `${text}\nexport {};`);
   const lines = text.split("\n");
   const where = (node: ts.Node): string => {
     const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
@@ -117,20 +118,20 @@ function scan(file: string, text: string): Found {
     if (ts.isArrayBindingPattern(binding)) return;
     for (const element of binding.elements) {
       const exported = element.propertyName ?? element.name;
-      if (ts.isIdentifier(element.name) && (ts.isIdentifier(exported) || ts.isStringLiteral(exported)) && names.includes(exported.text)) launchers.add(element.name.text);
+      if (element.name !== undefined && exported !== undefined && ts.isIdentifier(element.name) && (ts.isIdentifier(exported) || ts.isStringLiteral(exported)) && names.includes(exported.text)) launchers.add(element.name.text);
     }
   };
   const visit = (node: ts.Node): void => {
-    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier !== undefined && ts.isStringLiteralLike(node.moduleSpecifier)) {
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier !== undefined && ts.isStringLiteralLikeNode(node.moduleSpecifier)) {
       setsUpDemo ||= isDemoSetup(file, node.moduleSpecifier.text);
       if (ts.isImportDeclaration(node)) bind(node.moduleSpecifier.text, node.importClause?.namedBindings);
     } else if (ts.isVariableDeclaration(node) && node.initializer !== undefined) {
       const init = inner(node.initializer);
       const [first] = ts.isCallExpression(init) ? init.arguments : [];
-      if (ts.isCallExpression(init) && init.expression.kind === ts.SyntaxKind.ImportKeyword && first !== undefined && ts.isStringLiteralLike(first)) bind(first.text, node.name);
+      if (ts.isCallExpression(init) && init.expression.kind === ts.SyntaxKind.ImportKeyword && first !== undefined && ts.isStringLiteralLikeNode(first)) bind(first.text, node.name);
     } else if (ts.isCallExpression(node)) {
       const [first] = node.arguments;
-      if (node.expression.kind === ts.SyntaxKind.ImportKeyword && first !== undefined && ts.isStringLiteralLike(first)) setsUpDemo ||= isDemoSetup(file, first.text);
+      if (node.expression.kind === ts.SyntaxKind.ImportKeyword && first !== undefined && ts.isStringLiteralLikeNode(first)) setsUpDemo ||= isDemoSetup(file, first.text);
       const called = method(node);
       const callee = inner(node.expression);
       if (ts.isIdentifier(callee) && launchers.has(callee.text)) found.launches.push(where(callee));
@@ -145,7 +146,7 @@ function scan(file: string, text: string): Found {
         if (name === "launch" || name === "launchPersistentContext") found.launches.push(where(called.at));
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   // a unit test that drives the factory or the harness from a browser of its own is not a demo script

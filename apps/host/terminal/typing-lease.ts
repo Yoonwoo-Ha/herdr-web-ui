@@ -226,19 +226,22 @@ export class TypingLeases {
     // held from now, the holder's own included: no one else is granted the lease while these bytes wait or go
     const pass = this.pass(paneId, writer);
     const { promise, resolve } = Promise.withResolvers<Pass>();
-    const fenced = this.fenced;
-    if (fenced === null) this.past(paneId, writer, () => resolve(pass));
-    else fenced.waiters.push(() => this.past(paneId, writer, () => resolve(pass)));
+    this.past(paneId, writer, () => resolve(pass));
     return promise;
   }
 
-  /** Lets `writer` past the pane's lease (`go`): at once, or once its holder's exclusion ended. */
+  /** Lets `writer` past any active fence and the pane's lease (`go`): at once, or once exclusion ended. */
   private past(paneId: string, writer: Writer, go: () => void): void {
+    if (this.fenced !== null) {
+      this.fenced.waiters.push(() => this.past(paneId, writer, go));
+      return;
+    }
     const holder = this.gates.get(paneId)?.holder;
     if (holder == null || ownWrite(writer, holder.connection)) { go(); return; }
     const first = holder.revoke === null;
-    // the waiter first: telling the holder can drop it at once (its socket closes), and that must let this write go
-    (holder.revoke ??= { waiters: [] }).waiters.push(go);
+    // the waiter first: telling the holder can drop it at once (its socket closes), and that must let this write go;
+    // re-checking `past` ensures a fence installed before `end()` still holds the writer until the fence expires.
+    (holder.revoke ??= { waiters: [] }).waiters.push(() => this.past(paneId, writer, go));
     if (first) holder.tell({ type: "lease-revoke", pane_id: paneId, seq: holder.seq });
   }
 

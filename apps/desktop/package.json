@@ -14,7 +14,7 @@
     "stage": "bun scripts/build.ts stage",
     "start": "bun scripts/build.ts bundle && electron .",
     "dist": "bun scripts/build.ts",
-    "typecheck": "tsc --noEmit -p .",
+    "typecheck": "bun check --no-script -p .",
     "test": "bun test"
   },
   "devDependencies": {
@@ -25,6 +25,6 @@
     "electron": "45.6.1",
     "electron-builder": "26.18.0",
     "electron-updater": "6.8.11",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   }
 }

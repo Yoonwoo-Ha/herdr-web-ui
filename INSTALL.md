@@ -158,7 +158,7 @@ and check the PC with `ovis status --json`.
 
 ## 3. From a source checkout (developers)
 
-A checkout is for developing Ovis, not for a user's install. It needs Bun 1.4 or newer and git.
+A checkout is for developing Ovis, not for a user's install. It needs Bun 1.5 or newer and git.
 
 ```bash
 git clone https://github.com/ovis-sh/ovis.git

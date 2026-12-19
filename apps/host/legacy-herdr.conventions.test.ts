@@ -1,8 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
 import { join, posix } from "node:path";
-import ts from "typescript-api";
+import * as ts from "typescript/ast";
 import { HOME, SOURCE_EXTENSIONS, fail, folders, isTestCode, read, repo, resolveSource, within } from "../../scripts/source-scan.ts";
+import { parseSourceFile } from "../../scripts/ts-api.ts";
 import { workspaceImports } from "../../scripts/workspace-imports.ts";
 
 /**
@@ -38,7 +39,7 @@ const parsed = new Map<string, ts.SourceFile>();
 function sourceOf(file: string, code: string): ts.SourceFile {
   const cached = parsed.get(file);
   if (cached?.text === code) return cached;
-  const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
+  const source = parseSourceFile(file, code);
   parsed.set(file, source);
   return source;
 }
@@ -97,9 +98,9 @@ function legacyStrings(file: string, code: string, stems: readonly string[], kno
     return (resolveSource(target, known) ?? target).startsWith(folder);
   };
   const visit = (node: ts.Node): void => {
-    const text = ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node) ? node.text : null;
+    const text = ts.isStringLiteralLikeNode(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node) ? node.text : null;
     if (text !== null && intoLegacy(text)) found.add(source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1);
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   return [...found].map((line) => `${file}:${line}: ${code.split("\n")[line - 1]!.trim().slice(0, 160)}`);

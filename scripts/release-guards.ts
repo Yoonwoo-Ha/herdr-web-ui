@@ -13,7 +13,8 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import ts from "typescript-api";
+import * as ts from "typescript/ast";
+import { parseSourceFile } from "./ts-api.ts";
 import { releaseNotes } from "./release-notes.ts";
 import { SUMMARIES_FILE } from "../apps/host/services/updates/release-notes.ts";
 import { discard, readCappedJson, REMOTE_LIMITS, RemoteResponseInvalid, RemoteResponseTooLarge } from "../apps/host/platform/remote-json.ts";
@@ -131,17 +132,17 @@ export const DEPLOYED_FILE = "apps/telemetry/deployed.json";
  * Only real module specifiers are read, from the syntax tree; import-looking text inside a string counts as written.
  */
 function relativeImportsAsNames(source: string): string {
-  const file = ts.createSourceFile("source.ts", source, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
+  const file = parseSourceFile("source.ts", source, ts.ScriptKind.TS);
   const edits: { start: number; end: number; text: string }[] = [];
   const visit = (node: ts.Node): void => {
     let specifier: ts.Node | undefined;
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) specifier = node.moduleSpecifier;
     else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) specifier = node.arguments[0];
     else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) specifier = node.argument.literal;
-    if (specifier !== undefined && ts.isStringLiteralLike(specifier) && /^\.\.?\//.test(specifier.text)) {
+    if (specifier !== undefined && ts.isStringLiteralLikeNode(specifier) && /^\.\.?\//.test(specifier.text)) {
       edits.push({ start: specifier.getStart(file) + 1, end: specifier.getEnd() - 1, text: `./${specifier.text.slice(specifier.text.lastIndexOf("/") + 1)}` });
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(file);
   return edits.sort((a, b) => b.start - a.start).reduce((text, edit) => text.slice(0, edit.start) + edit.text + text.slice(edit.end), source);

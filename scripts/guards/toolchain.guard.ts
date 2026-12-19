@@ -103,9 +103,9 @@ export const oneBunVersion: Guard<Toolchain> = {
   },
 };
 
-// bun.lock resolves @types/bun and the patched bun-types (patches/bun-types@X.Y.Z.patch) together, so the patch level
-// moves with them in its own change; a different major.minor means the types describe another Bun.
-const TYPES_FIX = "Pin @types/bun to the major.minor of the Bun in packageManager, moving it together with patches/bun-types@X.Y.Z.patch.";
+// bun.lock resolves @types/bun and bun-types together, so the patch level moves with them in its own change; a
+// different major.minor means the types describe another Bun.
+const TYPES_FIX = "Pin @types/bun to the major.minor of the Bun in packageManager.";
 export const typesBunVersion: Guard<Toolchain> = {
   name: "@types/bun is pinned to the same Bun major.minor as packageManager",
   fix: TYPES_FIX,

@@ -118,7 +118,7 @@ describe("an oxlint run that did not finish", () => {
   it("fails a crash, a signal or an unknown exit code, though the report holds only a diagnostic the ceiling allows", () => {
     expect(() => readReport(run({ exitCode: 101 }))).toThrow(LintSetupError);
     expect(() => readReport(run({ exitCode: null, signalCode: "SIGKILL" }))).toThrow("signal SIGKILL");
-    expect(() => readReport(run({ exitCode: 2 }))).toThrow("no end oxlint gives");
+    expect(() => readReport(run({ exitCode: 2 }))).toThrow("no end bun lint gives");
   });
 
   it("fails a report cut short or not whole, and an exit code the report does not bear out", () => {
@@ -131,8 +131,11 @@ describe("an oxlint run that did not finish", () => {
   });
 
   it("fails a list of rules from a run that failed or printed none", () => {
-    const rules = JSON.stringify([{ scope: "eslint", value: "no-control-regex", category: "correctness" }]);
-    expect(readRules({ stdout: rules, stderr: "", exitCode: 0, signalCode: null })).toHaveLength(1);
+    const rules = JSON.stringify([
+      { scope: "eslint", value: "no-control-regex", category: "correctness" },
+      { scope: "bun", value: "format", category: null },
+    ]);
+    expect(readRules({ stdout: rules, stderr: "", exitCode: 0, signalCode: null })).toHaveLength(2);
     expect(() => readRules({ stdout: rules, stderr: "", exitCode: 1, signalCode: null })).toThrow(LintSetupError);
     expect(() => readRules({ stdout: "[]", stderr: "", exitCode: 0, signalCode: null })).toThrow(LintSetupError);
   });
