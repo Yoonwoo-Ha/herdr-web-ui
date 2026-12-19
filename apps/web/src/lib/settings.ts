@@ -7,6 +7,7 @@ import type { TelemetrySettings } from "../../../../packages/protocol/telemetry.
 import { SHARED_SETTING_KEYS, type SharedSettingKey } from "../../../../packages/protocol/preferences.ts";
 import { TERMINAL_SCROLLBACK_BYTES } from "../../../../packages/protocol/terminal-flow.ts";
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ResolvedLanguageContext, SettingsStoreContext, type SettingsStore } from "./settings-context.ts";
 import { terminalColors, themeColor as themeTableColor, type DrawnTheme } from "./themes.ts";
 import { bootRows, drawnTheme, sanitizeCustomThemes, type CustomThemes } from "./customThemes.ts";
 import { resolveLanguage, type Language } from "./i18n/language.ts";
@@ -668,17 +669,11 @@ export function applyToDocument(settings: Settings, entry: DrawnTheme, language:
   else root.style.setProperty("--font-chat", chatFont);
 }
 
-interface SettingsContextValue {
+interface SettingsContextValue extends SettingsStore {
   settings: Settings;
   resolvedTheme: ResolvedTheme;
   resolvedEntry: DrawnTheme;
   resolvedLanguage: Language;
-  /** this tab's settings as of now, a change React has not drawn yet included: what runs outside a render (a document from the server, a save's answer) judges against this, never against the last render */
-  own: () => Settings;
-  /** `changed` is called at once after each change to this tab's settings, before React draws it; the result stops it */
-  watch: (changed: () => void) => () => void;
-  /** a function is handed what is stored now (another tab's saved change included) */
-  update: (patch: Partial<Settings> | ((current: Settings) => Partial<Settings>)) => void;
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
@@ -799,8 +794,17 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     return () => { watchers.current.delete(changed); };
   }, []);
 
+  const store = useMemo<SettingsStore>(() => ({ own, watch, update }), [own, watch, update]);
   const value = useMemo(() => ({ settings, resolvedTheme, resolvedEntry, resolvedLanguage, own, watch, update }), [settings, resolvedTheme, resolvedEntry, resolvedLanguage, own, watch, update]);
-  return createElement(SettingsRefContext.Provider, { value: held }, createElement(SettingsContext.Provider, { value }, children));
+  return createElement(
+    SettingsStoreContext.Provider,
+    { value: store },
+    createElement(
+      ResolvedLanguageContext.Provider,
+      { value: resolvedLanguage },
+      createElement(SettingsRefContext.Provider, { value: held }, createElement(SettingsContext.Provider, { value }, children)),
+    ),
+  );
 }
 
 export function useSettings(): SettingsContextValue {

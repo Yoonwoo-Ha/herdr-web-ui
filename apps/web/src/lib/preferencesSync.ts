@@ -9,7 +9,8 @@ import { ApiError, PreferencesConflictError } from "@ovis/sdk/host";
 import { fetchPreferences, savePreferences } from "./api.ts";
 import { rebasePreferenceList } from "./preferencesList.ts";
 import { DEFAULT_THEME } from "./themes.ts";
-import { sharedSettings, useSettings } from "./settings.ts";
+import { sharedSettings } from "./settings.ts";
+import { useSettingsStore } from "./settingsSelectors.ts";
 import type { Settings } from "./settings-model.ts";
 import { sanitizeSettings } from "./settings-sanitize.ts";
 import { currentPaneMutes, setPaneMutes, subscribePaneMutes } from "./paneMutes.ts";
@@ -223,7 +224,7 @@ export interface PreferencesSync {
 }
 
 export function usePreferencesSync(enabled: boolean): PreferencesSync {
-  const { own, watch, update } = useSettings();
+  const { own, watch, update } = useSettingsStore();
   const pins = useSyncExternalStore(subscribeSidebarPins, currentSidebarPins, currentSidebarPins);
   const muted = useSyncExternalStore(subscribePaneMutes, currentPaneMutes, currentPaneMutes);
   const tabLabels = useSyncExternalStore(subscribeTabLabels, currentTabLabels, currentTabLabels);

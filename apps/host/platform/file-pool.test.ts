@@ -250,6 +250,29 @@ describe("file threads", () => {
     expect(await Promise.all([stuck, second])).toEqual(["the call's output", "the call's output"]);
   });
 
+  it("reserves at least one fast-lane thread even when scans, documents and letta-output arrive together", async () => {
+    setUp({ workers: 4, waiting: 4, deadlineMs: 30_000, longDeadlineMs: 30_000, scanDeadlineMs: 30_000, scans: 2, taskScans: 1 });
+    const transcript = join(root, "transcript.jsonl");
+    writeFileSync(transcript, `${JSON.stringify({ kind: "tool_call", resultText: "reserved lane ok", captured_at: "2026-10-29T01:00:00.000Z", source_line_id: "Bash-1-2" })}\n`);
+    const { dev, ino } = statSync(transcript);
+    const listing = (): DocumentsOperation["request"] => ({ op: "documents", cwd: root, paths: null });
+    const output = (): LettaOutputOperation["request"] => ({ op: "letta-output", path: transcript, ref: "Bash-1-2", file: { dev, ino }, max: 2_000_000 });
+    const hold = gate();
+    const bg = [
+      fileTask(held(scan(), hold.buffer)),
+      fileTask(held(scan(), hold.buffer)),
+      fileTask(held(listing(), hold.buffer)),
+      fileTask(output()),
+    ];
+    expect(filePoolSize()).toEqual({ threads: 3, idle: 0, waiting: 1 });
+    // Fast interactive file route must still run immediately on the reserved 4th thread.
+    expect(await fileTask({ op: "info", path: file })).toMatchObject({ name: "notes.txt", size: 5 });
+    expect(filePoolSize()).toEqual({ threads: 4, idle: 1, waiting: 1 });
+    hold.release();
+    const results = await Promise.all(bg);
+    expect(results[3]).toBe("reserved lane ok");
+  });
+
   it("gives a commands scan a deadline of its own, longer than a folder walk's", async () => {
     setUp({ workers: 2, waiting: 0, deadlineMs: 150, longDeadlineMs: 150, scanDeadlineMs: 30_000 });
     const hold = gate();
