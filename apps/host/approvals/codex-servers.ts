@@ -8,7 +8,7 @@ import { basename, dirname, join } from "node:path";
 import { parseVersion } from "../../../packages/protocol/agent-catalog.ts";
 import type { ApprovalHub } from "./hub.ts";
 import { CONNECT_MS, LAUNCH_PREFIX, launchFolder, PLAIN_PATH, privateFolder, serverSocket, SOCKET_LOOK_MS, SOCKET_NAME, supportsCodexServer, tellOutside, type TurnEnd } from "./codex-server-wire.ts";
-import { codexArgsAt } from "../agents/codex/codex-executable.ts";
+import { codexArgsAt } from "../herdr-core/codex-executable.ts";
 import { isCodexShellLaunch, writeCodexLauncher } from "./codex-shell.ts";
 import { OVIS_CODEX_SOURCE } from "../../../packages/protocol/live-session.ts";
 import type { AgentSessionInfo } from "../../../packages/protocol/runtime-api.ts";

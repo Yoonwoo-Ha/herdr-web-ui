@@ -18,7 +18,7 @@ import { claudeResumeArgv } from "./claude/claude-argv.ts";
 import { claudeForegroundSession, isClaudeProcess } from "./claude/claude-sessions.ts";
 import { codexShownRollout, rolloutThread } from "./codex/codex.ts";
 import { codexResumeArgv } from "../approvals/codex-server-wire.ts";
-import { codexConversationMode } from "./codex/codex-executable.ts";
+import { codexConversationMode } from "../herdr-core/codex-executable.ts";
 import { isAgyProcessName, readAgyStore } from "./agy/agy-store.ts";
 import { darwinProcess, darwinTerminal } from "../platform/darwin-process.ts";
 import { envEntry, readLinuxEnviron } from "../platform/process-env.ts";

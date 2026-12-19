@@ -9,7 +9,7 @@ import { linuxChildren } from "../../platform/foreground-job.ts";
 import { processStartIdentity } from "../../platform/process-start.ts";
 import { windowsFileUsers } from "../../platform/windows-restart-manager.ts";
 import { envEntry, psEnvironmentLine, readLinuxEnviron } from "../../platform/process-env.ts";
-import { codexAppServerSocket, codexConversationMode } from "./codex-executable.ts";
+import { codexAppServerSocket, codexConversationMode } from "../../herdr-core/codex-executable.ts";
 import { record, string } from "./codex-transcript-parser.ts";
 import { linuxLockKey, windowsHolderBirth, WRITER_LOCK } from "./codex-held-threads.ts";
 import { rolloutMetaLine, codexRolloutPath } from "./codex-rollout-paths.ts";

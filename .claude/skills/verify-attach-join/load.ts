@@ -9,7 +9,7 @@ import * as negotiation from "../../../packages/protocol/terminal-zstd.ts";
 import * as output from "../../../apps/host/terminal/attach-output.ts";
 import * as core from "../../../apps/host/herdr-core/attach-session.ts";
 import { onOtherMachine } from "../../../packages/hc/snapshot.ts";
-import { isCodexExecutable } from "../../../apps/host/agents/codex/codex-executable.ts";
+import { isCodexExecutable } from "../../../apps/host/herdr-core/codex-executable.ts";
 import { UUID } from "../../../apps/host/agents/codex/codex-transcript-parser.ts";
 import * as receipts from "../../../packages/protocol/receipt-resume.ts";
 import * as ledger from "../../../apps/host/terminal/input-ledger.ts";
@@ -57,7 +57,7 @@ export function compile(mutation?: Mutation) {
       "apps/host/terminal/output-zstd.ts": compression, "packages/protocol/terminal-zstd.ts": negotiation,
       "apps/host/herdr-core/attach-session.ts": core, "packages/protocol/receipt-resume.ts": receipts,
       "packages/hc/snapshot.ts": { onOtherMachine },
-      "apps/host/agents/codex/codex-executable.ts": { isCodexExecutable },
+      "apps/host/herdr-core/codex-executable.ts": { isCodexExecutable },
       "apps/host/agents/codex/codex-transcript-parser.ts": { UUID },
       // a ledger of its own per schedule: the stamps a schedule's frames carry never depend on the one before
       "apps/host/terminal/input-ledger.ts": { ...ledger, inputLedger: new ledger.InputLedger() },

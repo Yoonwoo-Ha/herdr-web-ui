@@ -119,9 +119,13 @@ export function promptTailIsActive(prompt: ParsedPrompt, screen: string): boolea
   if (prompt.responder === "codex-async-question") return cleanLines.slice(-4).some((line) => CODEX_ASYNC_ASK_HINT_RE.test(line)) || ends(CODEX_ASYNC_ASK_HINT_RE);
   if (prompt.responder === "claude-question") return ends(CLAUDE_ASK_HINT_RE) || ends(CLAUDE_ASK_KEYS_RE);
   if (prompt.responder === "claude-submit") return CLAUDE_SUBMIT_TAIL_RE.test(last) || (CLAUDE_ASK_KEYS_RE.test(last) && CLAUDE_SUBMIT_TAIL_RE.test(shown.at(-2) ?? ""));
-  // Codex's folder trust prompt ends "enter continue · esc back" or, from 0.163, "· esc quit".
-  // Only those two: its update prompt ends "· esc skip" and must not read as an approval.
-  if (prompt.responder === "codex-approval") return ends(/press enter to confirm|esc to cancel|enter continue\s*·\s*esc (?:back|quit)$|^(?:[›>❯]\s*)?\d+\.\s+(?:No|Reject|Cancel|Deny)\b/i);
+  if (prompt.responder === "codex-approval") {
+    // 0.177.4 added the quit chord to startup folder trust, not to tool approvals or the update menu.
+    if (prompt.title === "Trust this folder?" && prompt.menuLabels.length === 2 && prompt.menuLabels[0] === "Trust and continue"
+      && /^(?:Back to Agent Command Center$|Go back to\s+\S)/i.test(prompt.menuLabels[1] ?? "")
+      && ends(/^enter\s+continue\s*·\s*esc\s+back\s*·\s*\^c\s+quit$/i)) return true;
+    return ends(/press enter to confirm|esc to cancel|enter continue\s*·\s*esc (?:back|quit)$|^(?:[›>❯]\s*)?\d+\.\s+(?:No|Reject|Cancel|Deny)\b/i);
+  }
   // the panel (with 18.13's composer under it), or the older Approve/Deny menu's rows
   if (prompt.responder === "omp-approval") return ompApprovalPanelShown(screen) || ends(/^(?:[›>❯•]\s*)?(?:Approve|Deny)$|esc.*cancel/i);
   if (prompt.responder === "kiro-approval") return ends(KIRO_APPROVAL_HINT_RE);

@@ -24,29 +24,29 @@ const readProc = (file: string) => readFileSync(file, "utf8");
 function parseStat(text: string) {
   const close = text.lastIndexOf(") ");
   const fields = text.slice(close + 2).split(" ");
-  return { name: text.slice(text.indexOf("(") + 1, close), parent: Number(fields[1]), group: Number(fields[2]),
+  return { name: text.slice(text.indexOf("(") + 1, close), state: fields[0], parent: Number(fields[1]), group: Number(fields[2]),
     session: Number(fields[3]), tty: Number(fields[4]), front: Number(fields[5]), birth: Number(fields[19]) };
 }
 
 /** hc can omit the foreground while Codex is running. A launcher can sit
  * between the terminal's shell and the leader of its foreground process group. */
-export function linuxForegroundJob(shell: number, read = readProc): JobProcess | null {
+export function linuxForegroundJob(shell: number, read = readProc): (JobProcess & { identity: string }) | null {
   const stat = (pid: number) => parseStat(read(`/proc/${pid}/stat`));
   if (!Number.isSafeInteger(shell) || shell <= 1) return null;
   try {
     const owner = stat(shell);
     const pid = owner.front;
-    if (!Number.isSafeInteger(pid) || pid <= 1 || !owner.tty || !owner.birth || owner.session !== shell) return null;
-    const child = stat(pid);
-    const matches = (job: typeof child) => job.parent === child.parent && job.group === pid && job.front === pid
+    const ownsTty = (p: typeof owner) => p.state !== "Z" && p.birth === owner.birth && p.front === pid && p.tty === owner.tty && p.session === shell;
+    if (!Number.isSafeInteger(pid) || pid <= 1 || !owner.tty || !(owner.birth > 0) || !ownsTty(owner)) return null;
+    const child = pid === shell ? owner : stat(pid);
+    const matches = (job: typeof child) => job.state !== "Z" && job.parent === child.parent && job.group === pid && job.front === pid
       && job.session === shell && job.tty === owner.tty && job.birth >= owner.birth && job.birth === child.birth && job.name === child.name;
     if (!matches(child)) return null;
     const argv = read(`/proc/${pid}/cmdline`).split("\0");
     if (argv.at(-1) === "") argv.pop();
-    if (!argv[0] || !matches(stat(pid))) return null;
-    const after = stat(shell);
-    if (after.birth !== owner.birth || after.front !== pid || after.tty !== owner.tty || after.session !== shell) return null;
-    return { pid, name: child.name, argv };
+    const after = stat(pid);
+    if (!argv[0] || !matches(after) || !ownsTty(pid === shell ? after : stat(shell))) return null;
+    return { pid, name: child.name, argv, identity: `${shell}:${owner.birth}/${pid}:${child.birth}` };
   } catch { return null; }
 }
 

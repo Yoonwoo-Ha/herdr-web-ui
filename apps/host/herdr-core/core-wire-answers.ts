@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { rename, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { linuxCodexStartup } from "./codex-startup.ts";
 import { descendantProcesses, windowsProcessTable } from "../platform/windows-processes.ts";
 import { jobProcessesBelow, linuxForegroundJob } from "../platform/foreground-job.ts";
 import { PAINT_END } from "./attach-session.ts";
@@ -39,8 +40,10 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
   const processTable = options.processTable ?? windowsProcessTable;
   /** A Windows pane's programs are read off this PC's process table, which says nothing of another machine's. */
   const programsUnseen = platform === "win32" && options.otherMachine === true;
-  const needsJob = (t: HcTerminal) => !options.otherMachine && platform === "linux" && t.state === "live"
-    && !t.foreground && t.status?.app === "codex" && t.pid != null;
+  const localLinux = !options.otherMachine && platform === "linux";
+  const missingJob = (t: HcTerminal) => localLinux && t.state === "live" && !onOtherMachine(t.address) && !t.foreground && t.pid != null;
+  const needsJob = (t: HcTerminal) => missingJob(t) && t.status?.app === "codex";
+  const startupJob = (t: HcTerminal) => missingJob(t) && !t.status?.app ? linuxCodexStartup(t.pid!) : null;
   function withJob(t: HcTerminal): HcTerminal {
     if (!needsJob(t)) return t;
     const foreground = linuxForegroundJob(t.pid!);
@@ -56,7 +59,8 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
         if (arg === "--remote" || arg.startsWith("--remote=") || NON_INTERACTIVE_CODEX.has(arg)) return t;
       }
     }
-    return { ...t, foreground };
+    const { pid, name, argv } = foreground;
+    return { ...t, foreground: { pid, name, argv } };
   }
   /** Where a shell starts in place of `folder`: hc refuses a folder since removed (a deleted worktree) with `spawn_failed`, so this PC's home instead; another machine's folders are not on this disk, so they go as they are. */
   const startFolder = (folder: string | undefined): string | undefined => options.otherMachine ? folder : (folder && existsSync(folder) ? folder : homedir());
@@ -567,8 +571,22 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       return { version: hello.version, protocol: HERDR_PROTOCOL, capabilities: { direct_terminal_attach: true, runtime: "herdr-core", layout: { rename: own, split: arrange, move: own, arrange, worktrees: own && !options.otherMachine }, ...(restoreScreen ? { restore_screen: true } : {}) } };
     },
     async "session.snapshot"() {
-      const { shown, processInfos } = await read();
-      return processInfos ? { snapshot: shown, process_infos: processInfos } : { snapshot: shown };
+      const { shown, terminals, processInfos } = await read();
+      // A TUI can wait for folder trust before hc has a foreground or status report. Show it in
+      // the roster, but leave the adapter's internal panes, process facts and conversation bindings alone.
+      let snapshot = shown;
+      if (localLinux) {
+        const byAddress = new Map(terminals.map((t) => [t.address, t]));
+        let changed = false;
+        const panes = shown.panes.map((pane) => {
+          const t = byAddress.get(pane.pane_id);
+          if (pane.agent || !t || startupJob(t) === null) return pane;
+          changed = true;
+          return { ...pane, agent: "codex" };
+        });
+        if (changed) snapshot = { ...shown, panes, agents: panes.filter((pane) => pane.agent).map(agentInfoOf) };
+      }
+      return processInfos ? { snapshot, process_infos: processInfos } : { snapshot };
     },
     async "pane.get"(params) {
       return { pane: await paneOf(paneIdOf(params)) };
@@ -646,6 +664,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       // the look at the shell runs once the write gate admitted the line, the admission held until it is typed: another
       // connection's typing lease can hold it at the gate, and its holder may start a program in that shell meanwhile
       let line = "";
+      let launching: Awaited<ReturnType<typeof terminal>> | undefined;
       await inTurn(paneId, () => decided(hand, async () => {
         const ready = await terminal(paneId);
         if (programsUnseen) throw new AdapterError("agent_pane_unsupported", `pane ${paneId} is on another machine, whose programs this PC cannot see`);
@@ -670,6 +689,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
           if (programs === null) throw new AdapterError("agent_pane_busy", `what runs in pane ${paneId} could not be read`);
           if (programs.length > 0) throw new AdapterError("agent_pane_busy", `pane ${paneId} has no idle shell in front`);
         }
+        if (localLinux && kind === "codex") launching = ready;
         return undefined;
       }, () => type(paneId, line, hand, false, beforeWrite)));
       // started means the agent itself came up in front (hc samples it about twice a second), or
@@ -694,10 +714,26 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
         } finally { clearTimeout(timer); }
       };
       const poll = () => remoteCodex ? beforeDeadline((signal) => terminal(paneId, "agent_start_failed", signal)) : terminal(paneId);
+      const sameLaunch = (t: Awaited<ReturnType<typeof terminal>>) => launching?.address === t.address
+        && launching.pid === t.pid && launching.created_ms === t.created_ms && launching.identity === t.identity;
       let left = false;
       for (;;) {
         // a table that could not be read answers neither way
         const sampled = await poll();
+        if (launching) {
+          if (!sameLaunch(sampled)) throw failed();
+          const job = startupJob(sampled);
+          if (job !== null) {
+            const now = await beforeDeadline((signal) => terminal(paneId, "agent_start_failed", signal));
+            if (!sameLaunch(now)) throw failed();
+            if (startupJob(now) === job) {
+              // hc did not report this transition, so ask listeners for a fresh roster.
+              invalidatePlaces(false);
+              layoutChanged();
+              return { type: "agent_started", pane_id: paneId };
+            }
+          }
+        }
         const record = withJob(sampled);
         if (remoteCodex && !record.foreground && record.pid != null && (!record.status?.app || record.status.app === "codex")) {
           const job = await remoteCodexJob(record.pid, async (argv) => {

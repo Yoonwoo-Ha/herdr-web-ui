@@ -7,7 +7,7 @@ import { lstatSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { meetsMinVersion, parseVersion } from "../../../packages/protocol/agent-catalog.ts";
 import { terminalWire } from "../../../packages/protocol/agent-descriptions.ts";
-import { codexArgsAt } from "../agents/codex/codex-executable.ts";
+import { codexArgsAt } from "../herdr-core/codex-executable.ts";
 import type { HarnessTask } from "../agents/common/command-driver.ts";
 import { shellCommandLine } from "../platform/shell-quote.ts";
 import type { ApprovalDecision, ApprovalRequest, ApprovalSource } from "./hub.ts";

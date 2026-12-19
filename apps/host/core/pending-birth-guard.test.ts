@@ -16,6 +16,7 @@ import * as composer from "./composer.ts";
 import { connectionData, type Client } from "./connections.ts";
 import { createPendingDelivery } from "./pending.ts";
 import { withTempDir } from "../../../packages/protocol/fs-test-helpers.ts";
+import { CODEX_STARTUP_TRUST } from "../fixtures/codex-startup-trust.ts";
 
 const sessionDirs: string[] = [];
 afterEach(() => {
@@ -85,7 +86,7 @@ async function drain({ after = () => {}, afterPaste = () => {}, mode = "gjc", ta
     }
   });
 
-  const agent = mode === "skill" || mode === "missing" ? "gjc" : mode === "codex-queued" ? "codex" : mode === "devin-queued" ? "devin" : mode === "kiro-queued" ? "kiro" : mode;
+  const agent = mode === "skill" || mode === "missing" ? "gjc" : mode === "codex-queued" || mode === "codex-first" ? "codex" : mode === "devin-queued" ? "devin" : mode === "kiro-queued" ? "kiro" : mode;
   const pane = {
     pane_id: "p", terminal_id: "p", workspace_id: "w", tab_id: "t", agent, agent_status: "working", cwd: "/tmp", focused: false, revision: 0,
     ...(mode === "pi" ? { agent_session: { agent: "pi", source: "herdr:pi", kind: "path", value: path } } : {}),
@@ -109,7 +110,13 @@ async function drain({ after = () => {}, afterPaste = () => {}, mode = "gjc", ta
     await foregroundChoice("p");
   }
   const text = mode === "skill" ? "@effect" : "FOLLOWUP";
-  await delivery.pendingFrames.submit(owner, { type: "submit", id: 1, pane_id: "p", text, payload: text, delivery: mode === "codex" ? "hold" : "queue" });
+  if (mode === "codex-first") {
+    shown.foreground = [];
+    pane.agent_status = "unknown";
+    await delivery.queueFirstMessage("p", text, "codex", owner.data.connectionId);
+  } else {
+    await delivery.pendingFrames.submit(owner, { type: "submit", id: 1, pane_id: "p", text, payload: text, delivery: mode === "codex" ? "hold" : "queue" });
+  }
   if (mode === "codex") {
     const held = frames.flatMap((frame) => frame.type === "submit-result" && frame.pending ? [frame.pending] : [])[0]!;
     beforeDrain(shown);
@@ -134,7 +141,7 @@ async function drain({ after = () => {}, afterPaste = () => {}, mode = "gjc", ta
 let told: ServerMessage[] = [];
 const listed = (): Array<[string, string | undefined, string | undefined]> => told.flatMap((frame) => frame.type === "pending-messages" ? [frame.messages] : []).at(-1)
   ?.map((message) => [message.state, message.error?.code, message.error?.message]) ?? [];
-type Mode = "gjc" | "claude" | "pi" | "codex" | "codex-queued" | "devin-queued" | "kiro-queued" | "skill" | "missing";
+type Mode = "gjc" | "claude" | "pi" | "codex" | "codex-queued" | "codex-first" | "devin-queued" | "kiro-queued" | "skill" | "missing";
 interface Pane { birth: number | null; screen: string; foreground: Array<{ pid: number; name: string; argv: string[] }>; onProcessRead?: () => void; onScreenRead?: () => void }
 
 it("holds a queued message rather than pasting it over text typed in GJC's box (composer.ts freeAgentInput)", async () => {
@@ -249,11 +256,17 @@ it("queues a message again when such a prompt comes up during the last checks be
     afterDrain: async (pane, turn) => { expect(listed()).toEqual([["queued", undefined, undefined]]); pane.screen = CODEX_COMPOSER; await turn(); } })).toEqual(["paste", "Enter"]);
 });
 
-it("holds a message when the turn ends on the folder question while herdr reports Codex at rest, as it does on a narrow pane", async () => {
-  // the folder question as Codex 0.167 draws it at 40 columns, where herdr 0.9.5 says idle: answering it brings no status event
-  const asked = readFileSync(join(import.meta.dir, "../../web/src/lib/fixtures-input-rows/codex-0.167.0/trust-40.txt"), "utf8");
+it.each(["0.167.0 at 40 columns", "0.177.4 at startup"])("holds a message when the folder question opens while herdr reports Codex at rest (%s)", async (version) => {
+  // At rest there is no status event when the person answers this screen.
+  const asked = version === "0.177.4 at startup" ? CODEX_STARTUP_TRUST
+    : readFileSync(join(import.meta.dir, "../../web/src/lib/fixtures-input-rows/codex-0.167.0/trust-40.txt"), "utf8");
   expect(await drain({ mode: "codex-queued", screen: CODEX_COMPOSER, beforeDrain: (pane) => { pane.screen = asked; },
     afterDrain: async (pane, turn) => { pane.screen = CODEX_COMPOSER; await turn(); } })).toEqual([]);
+  expect(listed()).toEqual(HELD_FOR_SCREEN);
+});
+
+it("holds the first message without typing when Codex is on the roster at trust but has no verified input target", async () => {
+  expect(await drain({ mode: "codex-first", screen: CODEX_STARTUP_TRUST, herdrStatus: "unknown" })).toEqual([]);
   expect(listed()).toEqual(HELD_FOR_SCREEN);
 });
 

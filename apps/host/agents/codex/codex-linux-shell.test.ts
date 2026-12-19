@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { paneCodexHomePlaced } from "./codex.ts";
-import { codexProcessesOf, linuxShellCodex, type LinuxProcReader } from "./codex-processes.ts";
+import { linuxShellCodex, type LinuxProcReader } from "../../herdr-core/codex-startup.ts";
+import { codexProcessesOf } from "./codex-processes.ts";
 
 interface FakeProcEntry {
   pid: number;

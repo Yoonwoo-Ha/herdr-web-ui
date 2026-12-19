@@ -1,4 +1,4 @@
-import { isCodexExecutable } from "./codex-executable.ts";
+import { isCodexExecutable } from "../../herdr-core/codex-executable.ts";
 import { UUID } from "./codex-transcript-parser.ts";
 
 /** Unverified OSC 7577 output. A side conversation can retain its parent's recovery command. */

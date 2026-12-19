@@ -8,7 +8,7 @@ import type { ProcessInfo } from "../../herdr/client.ts";
 import type { TerminalProcess } from "./kiro-terminal.ts";
 import { processStartIdentity } from "../../platform/process-start.ts";
 import { darwinArgv } from "../../platform/darwin-process.ts";
-import { codexAppServerSocket, codexConversationMode, type CodexConversationMode, isCodexExecutable, isCodexInterpreter, optionValue } from "./codex-executable.ts";
+import { codexAppServerSocket, codexConversationMode, type CodexConversationMode, isCodexExecutable, isCodexInterpreter, optionValue } from "../../herdr-core/codex-executable.ts";
 
 const TMUX = /(?:^|\/)tmux$/;
 

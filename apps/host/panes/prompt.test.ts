@@ -19,6 +19,7 @@ import { noteSubmitted, lastChatSubmitted } from "./command-sends.ts";
 import { answerKeys } from "./prompt-answer-keys.ts";
 import { codexQuestionsCollapsed, parseInteractivePrompt, waitingKindOf } from "./prompt-read.ts";
 import { handlePromptRequest } from "./prompt.ts";
+import { CODEX_STARTUP_TRUST } from "../fixtures/codex-startup-trust.ts";
 
 import { agentPickerWaits, registry } from "../dialogs/registry.ts";
 import { parseFallbackPrompt } from "../dialogs/fallback.ts";
@@ -960,6 +961,18 @@ Enter to select · ↑/↓ to navigate · Esc to cancel
     expect(trust).toMatchObject({ kind: "approval", title: "Trust this folder?" });
     expect(labels(trust)).toEqual(["Trust and continue", "Open restricted"]);
     expect(answerKeys(trust!, { option_index: 0 })).toEqual([{ keys: ["enter"] }]);
+  });
+
+  test.each([CODEX_STARTUP_TRUST, CODEX_STARTUP_TRUST.replace("Back to Agent Command Center", "Go back to Agent Command Center")
+    .replace("esc back · ^c quit", "esc back\n  · ^C quit")])("recognizes the Codex 0.177.4 trust footer and no stale copy", (screen) => {
+    const trust = parseInteractivePrompt("codex", screen);
+    expect(trust).toMatchObject({ kind: "approval", title: "Trust this folder?" });
+    expect(waitingKindOf(trust!)).toBe("permission");
+    expect(answerKeys(trust!, { option_index: 0 })).toEqual([{ keys: ["enter"] }]);
+    expect(answerKeys(trust!, { option_index: 1 })).toEqual([{ keys: ["down"] }, { keys: ["enter"] }]);
+    expect(parseInteractivePrompt("codex", screen + "\n› Ask Codex to do anything\n")).toBeNull();
+    expect(parseInteractivePrompt("codex", screen.replace("Trust this folder?", "Would you like to run the following command?"))).toBeNull();
+    expect(parseInteractivePrompt("codex", screen.replace("Trust and continue", "Apply changes"))).toBeNull();
   });
 
   test("does not read Codex's update prompt as an approval under a question-like line", () => {
