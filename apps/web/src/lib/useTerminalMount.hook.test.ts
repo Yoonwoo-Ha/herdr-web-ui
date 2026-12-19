@@ -1,6 +1,8 @@
 import { describe, expect, it, spyOn } from "bun:test";
+import { readFileSync } from "node:fs";
 import { act } from "react";
 import { SUPPORTED_AGENT_KINDS } from "../../../../packages/protocol/supported-agents.ts";
+import { SETTLE_FALLBACK_MS } from "./ghostty/settledCursor.ts";
 import { viewRows } from "./terminalScreen.ts";
 import { dispatchTouch, PANE, terminalMountHarness, type LayoutBox } from "./useTerminalMount.fixture.ts";
 import { predictionStatus } from "./predictionStatus.ts";
@@ -292,6 +294,49 @@ describe("useTerminalMount follow-cursor typing re-engagement (#3329)", () => {
     // Subsequent echoed output moving cursor down to row 28 continues following vertically (panned stayed false).
     await receivePty("\r\n\r\n\r\nnext");
     expect(host.scrollTop).toBeGreaterThan(trackedTop);
+  });
+
+  it("follows the settled cursor, not the one a redraw parks at the top while its synchronized update is open", async () => {
+    const { host, receivePty } = await mountTerminal({ fixed: true, mirrorWrap: false, cols: 120, rows: 30 });
+    await receivePty("\x1b[26;1H$ ");
+    const settledTop = host.scrollTop;
+    expect(settledTop).toBeGreaterThan(0);
+
+    // a redraw that erases, homes and repaints in parts, as agy does, with the cursor hidden until the input row
+    await receivePty("\x1b[?2026h\x1b[?25l\x1b[2J\x1b[1;1H");
+    expect(host.scrollTop).toBe(settledTop);
+    await receivePty("\x1b[1;1Hheader\x1b[2;1Hbody");
+    expect(host.scrollTop).toBe(settledTop);
+    await receivePty("\x1b[26;1H$ \x1b[?25h\x1b[?2026l");
+    expect(host.scrollTop).toBe(settledTop);
+  });
+
+  it("follows a cursor a program hides, once it shows it again, and anyway after a bounded wait", async () => {
+    const { host, receivePty } = await mountTerminal({ fixed: true, mirrorWrap: false, cols: 120, rows: 30 });
+    await receivePty("\x1b[26;1H$ ");
+    const settledTop = host.scrollTop;
+    await receivePty("\x1b[?25l\x1b[1;1Hx");
+    expect(host.scrollTop).toBe(settledTop);
+    await receivePty("\x1b[26;3H\x1b[?25h");
+    expect(host.scrollTop).toBe(settledTop);
+    // a TUI that never shows its cursor is followed after the wait
+    await receivePty("\x1b[?25l\x1b[1;1Hy");
+    expect(host.scrollTop).toBe(settledTop);
+    const deadline = Date.now() + SETTLE_FALLBACK_MS * 5;
+    while (host.scrollTop !== 0 && Date.now() < deadline) await Bun.sleep(25);
+    expect(host.scrollTop).toBe(0);
+  });
+
+  it("keeps the viewport and history of the primary buffer through a full-screen erase and repaint", async () => {
+    const { term, receivePty } = await mountTerminal({ fixed: true, mirrorWrap: false, cols: 120, rows: 30 });
+    const frames = readFileSync(new URL("./fixtures-input-rows/agy/model-40.frames.jsonl", import.meta.url), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { data: string });
+    await receivePty("\x1b[26;1H$ ");
+    const before = viewRows(term);
+    const base = { baseY: before.baseY, viewportY: before.viewportY };
+    for (const frame of frames) await receivePty(frame.data);
+    await receivePty("\x1b[?2026h\x1b[?25l\x1b[2J\x1b[1;1Hrepaint\x1b[26;1H$ \x1b[?25h\x1b[?2026l");
+    const after = viewRows(term);
+    expect({ baseY: after.baseY, viewportY: after.viewportY }).toEqual(base);
   });
 
   it("re-engages vertical follow-cursor when IME composition starts after a manual pan", async () => {
