@@ -21,7 +21,7 @@
     "@ovis/hc": "workspace:*",
     "@ovis/host": "workspace:*",
     "@ovis/protocol": "workspace:*",
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.5.0",
     "electron": "45.6.1",
     "electron-builder": "26.18.0",
     "electron-updater": "6.8.11",

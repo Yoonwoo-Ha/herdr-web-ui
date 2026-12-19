@@ -14,7 +14,7 @@ import { join } from "node:path";
 export const RECORD = "scripts/deps-audit.json";
 export type AuditRecord = { about: string; accepted: { [id: string]: { package: string; reason: string } } };
 export type Found = { id: string; package: string; title: string; severity: string; url: string };
-export type Child = { exitCode: number; stdout: string; stderr: string };
+export type Child = { exitCode: number | null; stdout: string; stderr: string };
 
 const ADVISORY_URL = /^https:\/\/github\.com\/advisories\/(GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4})$/;
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);

@@ -109,7 +109,7 @@ async function writeInOtherTab(...values: string[]): Promise<void> {
   });
 }
 async function compose(phase: "start" | "end"): Promise<void> {
-  if (phase === "end") jest.useFakeTimers();
+  if (phase === "end") jest.useFakeTimers({ doNotFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
   try {
     await act(async () => {
       const field = box();

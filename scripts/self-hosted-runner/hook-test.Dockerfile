@@ -4,7 +4,7 @@
 # and the marker that hook-test-harness.sh's container guard requires: /opt/runner-hooks/ovis-runner-image, a regular
 # file owned by root, mode 0444, in a root-owned directory, which the tests' user cannot write. The guard also needs
 # docker-init as PID 1: the container is started with `docker run --init`.
-FROM oven/bun:1.4.5-debian@sha256:3dddea58e1f8f2240eca906b023fedb944f9a8352515a35309fd0c879fe00aaa
+FROM oven/bun:1.5.0-debian@sha256:5093ee12bc622d7a9bff71ead39a6f248e68d4161646ed6a208daa9464464709
 
 USER root
 RUN apt-get update \

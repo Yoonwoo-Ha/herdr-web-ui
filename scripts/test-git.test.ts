@@ -11,7 +11,7 @@ writeFileSync(signer, "#!/bin/sh\necho 'agent refused operation' >&2\nexit 1\n",
 writeFileSync(join(home, ".gitconfig"), `[user]\n\tname = account\n\temail = account@example.invalid\n\tsigningkey = ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOvisTestKeyThatNoAgentHolds\n[commit]\n\tgpgsign = true\n[tag]\n\tgpgSign = true\n[gpg]\n\tformat = ssh\n[gpg "ssh"]\n\tprogram = ${signer}\n`);
 
 /** A process that starts with that account's environment, as a test or a browser script run on that VM does. */
-function asTheAccount(argv: string[]): { exit: number; out: string; err: string } {
+function asTheAccount(argv: string[]): { exit: number | null; out: string; err: string } {
   const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
   // the test herdr session stays the one this run uses: its socket is under the config folder, not under HOME
   const config = process.env["XDG_CONFIG_HOME"] || join(homedir(), ".config");

@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 
 export const HC_VERSION = "0.1.23";
-export const BUN_VERSION = "1.4.5";
+export const BUN_VERSION = "1.5.0";
 
 export type Target = "linux-x64" | "linux-arm64" | "darwin-x64" | "darwin-arm64" | "win32-x64";
 export const TARGETS: readonly Target[] = ["linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64", "win32-x64"];
@@ -27,19 +27,19 @@ export const HC: Record<Target, Pinned> = {
   "win32-x64": { url: hcFile("windows-x86_64", "zip"), sha256: "453e31fdb4827b087ae0e8e596e73882fe66be0d6c9e9d27afe4a90f8b31d723" },
 };
 
-// oven-sh/bun bun-v1.4.5 SHASUMS256.txt; the same Bun as CI (.github/actions/setup-ci) and the remote bundles
+// oven-sh/bun bun-v1.5.0 SHASUMS256.txt; the same Bun as CI (.github/actions/setup-ci) and the remote bundles
 const bunFile = (name: string) => `https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/${name}.zip`;
 export const BUN: Record<Target, Pinned & { folder: string }> = {
-  "linux-x64": { url: bunFile("bun-linux-x64"), folder: "bun-linux-x64", sha256: "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb" },
-  "linux-arm64": { url: bunFile("bun-linux-aarch64"), folder: "bun-linux-aarch64", sha256: "18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84" },
-  "darwin-x64": { url: bunFile("bun-darwin-x64"), folder: "bun-darwin-x64", sha256: "a4972e778cce4b6a194d7d289f326aa61576d71d80b7a53e9da2f3739566e5fd" },
-  "darwin-arm64": { url: bunFile("bun-darwin-aarch64"), folder: "bun-darwin-aarch64", sha256: "b5d6bc2e13caf14e57c89661e89efd073ff16165b41bfe43882616410609cd10" },
-  "win32-x64": { url: bunFile("bun-windows-x64"), folder: "bun-windows-x64", sha256: "815ab45ec7f549abf87e6869584b506eab088e24225683957b7e150b47d6de30" },
+  "linux-x64": { url: bunFile("bun-linux-x64"), folder: "bun-linux-x64", sha256: "a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e" },
+  "linux-arm64": { url: bunFile("bun-linux-aarch64"), folder: "bun-linux-aarch64", sha256: "24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159" },
+  "darwin-x64": { url: bunFile("bun-darwin-x64"), folder: "bun-darwin-x64", sha256: "02fc11bf84ae4fc0ff8b63e744f4e25599a277109e144f65b0e2f491bc9e29d5" },
+  "darwin-arm64": { url: bunFile("bun-darwin-aarch64"), folder: "bun-darwin-aarch64", sha256: "f194c2c97c18cf3b1e55b5be86bcc6f31d8fb614e196da266986df44027e6e67" },
+  "win32-x64": { url: bunFile("bun-windows-x64"), folder: "bun-windows-x64", sha256: "a0d14cdac6a3b97cb232fa0786fd371f2634241067e3e6b7f0ed73dcb3054511" },
 };
 /** Bun's license, which its release archives do not carry */
 export const BUN_LICENSE: Pinned = {
   url: `https://raw.githubusercontent.com/oven-sh/bun/bun-v${BUN_VERSION}/LICENSE.md`,
-  sha256: "362fe32c954ec829240bd7429c53d705eef08c6bfa45ffc2d02005f857cba4dd",
+  sha256: "16f24303cf09bbea532339982d76693e126fc8baa86238279419fa86926eb1ff",
 };
 
 export function hostTarget(platform: string = process.platform, arch: string = process.arch): Target {

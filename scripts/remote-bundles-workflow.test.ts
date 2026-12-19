@@ -146,7 +146,7 @@ describe("remote-bundles.yml", () => {
     // the verdict reads the results of exactly the jobs it needs
     expect(step.env?.["RESULTS"]).toBe("${{ join(needs.*.result, ' ') }}");
     expect([step.if, step["continue-on-error"], aggregate["continue-on-error"]]).toEqual([undefined, undefined, undefined]);
-    const verdict = (results: string): number => Bun.spawnSync(["bash", "-c", step.run!], { env: { ...process.env, RESULTS: results }, stdout: "ignore" }).exitCode;
+    const verdict = (results: string): number | null => Bun.spawnSync(["bash", "-c", step.run!], { env: { ...process.env, RESULTS: results }, stdout: "ignore" }).exitCode;
     expect(verdict("success success success")).toBe(0);
     for (const results of ["success skipped success", "success failure success", "success cancelled success", "failure skipped success", "success success skipped"]) expect([results, verdict(results)]).toEqual([results, 1]);
   });

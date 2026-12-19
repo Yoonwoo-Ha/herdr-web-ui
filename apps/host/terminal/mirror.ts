@@ -170,6 +170,10 @@ export class MirrorReadScheduler {
     const queue = entry.urgent ? this.urgentQueue : this.normalQueue;
     const index = queue.indexOf(entry);
     if (index !== -1) queue.splice(index, 1);
+    if (this.queued === 0 && this.drainTimer !== undefined) {
+      clearTimeout(this.drainTimer);
+      this.drainTimer = undefined;
+    }
   }
 
   private nextEligible(): SchedulerEntry | undefined {

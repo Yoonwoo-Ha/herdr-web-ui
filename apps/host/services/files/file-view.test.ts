@@ -1010,7 +1010,7 @@ describe("page files read through the descriptor that was validated", () => {
       try {
         const full = await fetch(url);
         expect(full.status).toBe(200);
-        // Bun sends a body of more than one chunk as chunked, whatever length it was given; HEAD and a one-chunk range keep it
+        // Bun sends an async ReadableStream body as chunked (in 1.4 only multi-chunk, in 1.5 any async pull); HEAD keeps Content-Length
         expect(full.headers.get("accept-ranges")).toBe("bytes");
         expect(full.headers.get("content-type")).toBe("video/mp4");
         expect(full.headers.get("content-security-policy")).toBe("sandbox; default-src 'none'");
@@ -1025,7 +1025,9 @@ describe("page files read through the descriptor that was validated", () => {
           const part = await fetch(url, { headers: { range } });
           expect(part.status).toBe(206);
           expect(part.headers.get("content-range")).toBe(`bytes ${start}-${end}/${BIG}`);
-          if (end - start < 256 * 1024) expect(part.headers.get("content-length")).toBe(String(end - start + 1));
+          const contentLength = part.headers.get("content-length");
+          if (contentLength !== null) expect(contentLength).toBe(String(end - start + 1));
+          else expect(part.headers.get("transfer-encoding")).toBe("chunked");
           expect(Buffer.from(await part.arrayBuffer()).equals(bytes.subarray(start, end + 1))).toBe(true);
           await closing(opened.at(-1)!);
         }

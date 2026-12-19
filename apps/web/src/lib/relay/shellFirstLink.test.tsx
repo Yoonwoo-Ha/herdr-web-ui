@@ -51,7 +51,7 @@ describe("the admission before a first link", () => {
   const transports: RelayTransport[] = [];
   const setTimer = globalThis.setTimeout;
   beforeEach(() => { browser = createShellTestPage(); browser.setVisibility("hidden"); });
-  afterEach(() => { globalThis.setTimeout = setTimer; jest.useRealTimers(); for (const transport of transports.splice(0)) transport.close(); setTransport(nativeTransport); browser.dispose(); waiting = []; });
+  afterEach(() => { jest.useRealTimers(); globalThis.setTimeout = setTimer; for (const transport of transports.splice(0)) transport.close(); setTransport(nativeTransport); browser.dispose(); waiting = []; });
 
   interface Options {
     /** the offer carries `admission: 1` (a code whose PC checks new devices with the account service) */
@@ -453,8 +453,8 @@ describe("the admission before a first link", () => {
   });
 
   it("sends the same link again on the same session after the wait a 503 account_unavailable named, and pairs once", async () => {
-    const run = await pairing({ mark: true, listed: true, hold: true, links: [() => Response.json({ error: { code: "account_unavailable" } }, { status: 503, headers: { "retry-after": "3" } }), () => Response.json({})] });
     jest.useFakeTimers();
+    const run = await pairing({ mark: true, listed: true, hold: true, links: [() => Response.json({ error: { code: "account_unavailable" } }, { status: 503, headers: { "retry-after": "3" } }), () => Response.json({})] });
     run.press();
     run.admissionGate.resolve();
     await run.armed(3_000, 1);
@@ -509,8 +509,8 @@ describe("the admission before a first link", () => {
   // a hung account service holds a marked pairing no longer than its bound, and nothing reaches the PC
   for (const [hung, failure, options] of [["admission", "admission-unanswered", { listed: true }]] as const) {
     it(`with the mark, stops at the bound when the account service never answers the ${hung}, and sends no PAIR`, async () => {
-      const run = await pairing({ mark: true, hold: true, neverAnswers: hung, ...options });
       jest.useFakeTimers();
+      const run = await pairing({ mark: true, hold: true, neverAnswers: hung, ...options });
       run.press();
       // the post's bound is armed with the post itself
       await until(() => run.posted.length === 1);
@@ -524,8 +524,8 @@ describe("the admission before a first link", () => {
 
   // a PC that keeps answering account_unavailable gets the link a bounded number of times, each after a bounded wait
   it("with the mark, sends the link five times to a PC that keeps answering account_unavailable, then records the enrollment as failed", async () => {
-    const run = await pairing({ mark: true, listed: true, hold: true, links: [() => Response.json({ error: { code: "account_unavailable" } }, { status: 503 })] });
     jest.useFakeTimers();
+    const run = await pairing({ mark: true, listed: true, hold: true, links: [() => Response.json({ error: { code: "account_unavailable" } }, { status: 503 })] });
     run.press();
     run.admissionGate.resolve();
     // the PC named no wait: each link but the last waits three seconds before the next
@@ -539,8 +539,8 @@ describe("the admission before a first link", () => {
   });
 
   it("waits no longer than its cap before sending the link again, whatever wait the PC names", async () => {
-    const run = await pairing({ mark: true, listed: true, hold: true, links: [() => Response.json({ error: { code: "account_unavailable" } }, { status: 503, headers: { "retry-after": "3600" } }), () => Response.json({})] });
     jest.useFakeTimers();
+    const run = await pairing({ mark: true, listed: true, hold: true, links: [() => Response.json({ error: { code: "account_unavailable" } }, { status: 503, headers: { "retry-after": "3600" } }), () => Response.json({})] });
     run.press();
     run.admissionGate.resolve();
     await run.armed(LINK_RETRY_MAX_MS, 1);
@@ -551,8 +551,8 @@ describe("the admission before a first link", () => {
   // without the mark a link goes as before: once, unless the PC named a wait
   for (const [what, headers] of [["names no wait", {}], ["names a wait", { "retry-after": "1" }]] as const) {
     it(`without the mark, sends the link again only when the PC ${what}`, async () => {
-      const run = await pairing({ hold: true, links: [() => Response.json({ error: { code: "account_unavailable" } }, { status: 503, headers }), () => Response.json({})] });
       jest.useFakeTimers();
+      const run = await pairing({ hold: true, links: [() => Response.json({ error: { code: "account_unavailable" } }, { status: 503, headers }), () => Response.json({})] });
       run.press();
       if (what === "names a wait") {
         await run.armed(1_000, 1);
@@ -663,8 +663,8 @@ describe("the admission before a first link", () => {
   });
 
   it("with the mark, sends the link no more once the stored sign-in changed while it waited to send it again", async () => {
-    const run = await pairing({ mark: true, listed: true, hold: true, links: [() => Response.json({ error: { code: "account_unavailable" } }, { status: 503, headers: { "retry-after": "2" } }), () => Response.json({})] });
     jest.useFakeTimers();
+    const run = await pairing({ mark: true, listed: true, hold: true, links: [() => Response.json({ error: { code: "account_unavailable" } }, { status: 503, headers: { "retry-after": "2" } }), () => Response.json({})] });
     run.press();
     run.admissionGate.resolve();
     await run.armed(2_000, 1);
@@ -728,8 +728,8 @@ describe("the admission before a first link", () => {
   }
 
   it("with the mark, sends no link again and records nothing after a Cancel while a link waits to be sent again", async () => {
-    const run = await pairing({ mark: true, listed: true, hold: true, links: [() => Response.json({ error: { code: "account_unavailable" } }, { status: 503, headers: { "retry-after": "2" } }), () => Response.json({})] });
     jest.useFakeTimers();
+    const run = await pairing({ mark: true, listed: true, hold: true, links: [() => Response.json({ error: { code: "account_unavailable" } }, { status: 503, headers: { "retry-after": "2" } }), () => Response.json({})] });
     run.press();
     run.admissionGate.resolve();
     await run.armed(2_000, 1);
@@ -779,8 +779,8 @@ describe("the admission before a first link", () => {
   });
 
   it("with the mark, keeps the connecting screen and its Cancel while the first link waits for the time the PC named, and opens the PC once it passes", async () => {
-    const run = await pairing({ mark: true, listed: true, hold: true, links: [() => Response.json({ error: { code: "account_unavailable" } }, { status: 503, headers: { "retry-after": "15" } }), () => Response.json({})] });
     jest.useFakeTimers();
+    const run = await pairing({ mark: true, listed: true, hold: true, links: [() => Response.json({ error: { code: "account_unavailable" } }, { status: 503, headers: { "retry-after": "15" } }), () => Response.json({})] });
     run.press();
     run.admissionGate.resolve();
     await run.armed(LINK_RETRY_MAX_MS, 1);

@@ -3774,7 +3774,7 @@ it("records the missed-heartbeat path and distinguishes a late old-socket close,
     client.wake();
     jest.advanceTimersByTime(3000);
     expect(reports[0]!.events.map((event) => event.kind)).toContain("probe_retry");
-    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    for (let i = 0; i < 8; i++) await Promise.resolve();
     jest.advanceTimersByTime(3000);
     const fresh = FakeSocket.last;
     expect(fresh).not.toBe(socket);

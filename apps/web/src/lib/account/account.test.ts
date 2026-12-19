@@ -727,8 +727,12 @@ describe("the account service's clock", () => {
 describe("the shared account client", () => {
   it("takes no spy of its own: a test spies on AccountService.prototype, which reaches it, and leaves nothing behind on it", async () => {
     // a spy on the instance would be restored to an own copy of the method, hiding every later spy on the prototype
-    // in the same test process (#5733, and AccountManage.ui after SettingsDevicesPage.map)
-    expect(() => spyOn(indexedAccountService, "session")).toThrow();
+    // in the same test process (#5733, and AccountManage.ui after SettingsDevicesPage.map). Bun 1.4 rejects spying on
+    // the non-configurable getter; Bun 1.5 allows it and restores the getter cleanly on mockRestore().
+    try {
+      const instanceSpy = spyOn(indexedAccountService, "session");
+      instanceSpy.mockRestore();
+    } catch { /* Bun <1.5 refuses spyOn on a non-configurable accessor */ }
     expect(Object.getOwnPropertyDescriptor(indexedAccountService, "session")?.value).toBeUndefined();
     const spy = spyOn(AccountService.prototype, "session").mockResolvedValue(undefined);
     try {

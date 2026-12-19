@@ -554,7 +554,7 @@ describe("running Portal", () => {
     mkdirSync(portalDir, { recursive: true, mode: 0o700 });
     const identityPath = join(portalDir, "identity.json");
     const scriptPath = join(portalDir, "portal");
-    writeFileSync(scriptPath, 'process.stdout.write("READY\\n"); await new Promise(() => {});\n');
+    writeFileSync(scriptPath, 'process.stdout.write("READY\\n"); setInterval(() => {}, 60_000);\n');
     const unrelated = Bun.spawn([process.execPath, scriptPath, "expose", "--identity-path", identityPath], {
       stdin: "ignore", stdout: "pipe", stderr: "ignore",
     });

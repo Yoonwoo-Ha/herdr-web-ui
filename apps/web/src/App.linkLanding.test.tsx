@@ -3,6 +3,7 @@ import { act } from "react";
 
 import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { indexedAccountStore } from "../../../packages/account/store.ts";
+import { SettingsDialog } from "./components/lazySurfaces.ts";
 import { DeviceNoticeWire, NOTICE_SNAPSHOT } from "./lib/deviceNoticeWire.fixture.ts";
 import { GhosttyTerminal } from "./lib/ghostty/terminal.ts";
 import * as targets from "./lib/notificationTarget.ts";
@@ -88,6 +89,7 @@ async function withSettingsOpen(check: (desk: Desk) => Promise<void>): Promise<v
   install("WebSocket", DeviceNoticeWire);
   install("EventSource", class extends EventTarget { close() {} });
   install("__HERDR_TEST_HOOKS__", false);
+  install("__APP_VERSION__", "0.5.17");
   const terminal = spyOn(GhosttyTerminal.prototype, "open").mockImplementation(() => {});
   const account = spyOn(indexedAccountStore, "get").mockResolvedValue(undefined);
   const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: RequestInfo | URL) => {
@@ -112,6 +114,7 @@ async function withSettingsOpen(check: (desk: Desk) => Promise<void>): Promise<v
   };
   try {
     storeSelection("local", "p1");
+    await SettingsDialog.preload();
     await page.render(<SettingsProvider><App /></SettingsProvider>);
     await desk.press('button[aria-label="Settings"]');
     expect([desk.dialogs(), desk.tabsOf()]).toEqual([["Settings"], ["Tabs of Alpha"]]);

@@ -10,7 +10,7 @@ const ROOT = resolve(import.meta.dir, "../..");
 let home: string;
 
 /** `ovis skill ...` as a terminal runs it, in a home and settings of its own. */
-function ovisSkill(args: string[], extra: Record<string, string> = {}): { code: number; out: string; err: string } {
+function ovisSkill(args: string[], extra: Record<string, string> = {}): { code: number | null; out: string; err: string } {
   const env: Record<string, string> = {
     PATH: process.env["PATH"] ?? "", HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, ".config"),
     OVIS_STATE_DIR: join(home, "state"), HERDR_PLUGIN_CONFIG_DIR: join(home, "plugin-config"), ...extra,

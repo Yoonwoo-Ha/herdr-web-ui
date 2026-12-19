@@ -17,7 +17,9 @@ function compressed(text: string) {
   try {
     for (let i = 0; i < text.length; i += 40960) {
       const data = text.slice(i, i + 40960);
-      frames.push({ zstd: server.compressBase64(data), offset: i + data.length });
+      const zstd = server.compressBase64(data);
+      assert.ok(zstd !== undefined, "benchmark frame must produce a compressed payload");
+      frames.push({ zstd, offset: i + data.length });
     }
     return { frames, bytes: text.length };
   } finally {

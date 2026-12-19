@@ -12,6 +12,14 @@ interface Engine {
 }
 
 /**
+ * fzstd 0.1.1 buffers the opening push of a stream until it receives at least 18 bytes (the maximum zstd frame header
+ * size). Bun 1.5's Zig zstd can emit a 17-byte opening frame for a single-byte run (e.g. "=".repeat(256)), which would
+ * decode to 0 bytes on arrival and disconnect existing clients. Keep an opening frame shorter than this plain and reset
+ * the compressor so the next qualifying frame still opens a valid stream.
+ */
+const FZSTD_MIN_FIRST_BYTES = 18;
+
+/**
  * One attachment stream's zstd context (packages/protocol/terminal-zstd.ts has the app's end). Each frame is flushed, so it decodes
  * on arrival and later frames still refer back to it. node:zlib has no synchronous call that keeps a context between
  * frames (its sync path closes the engine after one chunk), and an asynchronous one would let a later frame (an exit, a
@@ -19,14 +27,19 @@ interface Engine {
  * (packages/protocol/terminal-zstd.test.ts fails if a Bun upgrade moves it).
  */
 export class OutputZstd {
-  private readonly engine: ZstdCompress;
+  private engine: ZstdCompress;
+  private started = false;
   private readonly out = Buffer.allocUnsafe(OUT_BYTES);
 
   constructor() {
-    this.engine = createZstdCompress({ params: { [constants.ZSTD_c_compressionLevel]: LEVEL, [constants.ZSTD_c_windowLog]: WINDOW_LOG } });
+    this.engine = this.openEngine();
   }
 
-  compressBase64(text: string): string {
+  private openEngine(): ZstdCompress {
+    return createZstdCompress({ params: { [constants.ZSTD_c_compressionLevel]: LEVEL, [constants.ZSTD_c_windowLog]: WINDOW_LOG } });
+  }
+
+  compressBase64(text: string): string | undefined {
     const { _handle: handle, _writeState: state } = this.engine as unknown as Engine;
     const input = Buffer.from(text);
     const parts: Buffer[] = [];
@@ -40,7 +53,14 @@ export class OutputZstd {
       left = inLeft!;
       if (outLeft !== 0 && left === 0) break;
     }
-    return (parts.length === 1 ? parts[0]! : Buffer.concat(parts)).toString("base64");
+    const wire = parts.length === 1 ? parts[0]! : Buffer.concat(parts);
+    if (!this.started && wire.length < FZSTD_MIN_FIRST_BYTES) {
+      this.engine.close();
+      this.engine = this.openEngine();
+      return undefined;
+    }
+    this.started = true;
+    return wire.toString("base64");
   }
 
   close(): void {

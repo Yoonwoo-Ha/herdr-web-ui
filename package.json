@@ -82,7 +82,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.5.0",
     "@types/markdown-it": "14.2.0",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
@@ -101,13 +101,12 @@
   "patchedDependencies": {
     "@capacitor/barcode-scanner@3.1.5": "apps/mobile/patches/@capacitor%2Fbarcode-scanner@3.1.5.patch",
     "@legendapp/list@3.9.4": "patches/@legendapp%2Flist@3.9.4.patch",
-    "@tanstack/highlight@1.2.12": "patches/@tanstack%2Fhighlight@1.2.12.patch",
-    "bun-types@1.4.5": "patches/bun-types@1.4.5.patch"
+    "@tanstack/highlight@1.2.12": "patches/@tanstack%2Fhighlight@1.2.12.patch"
   },
   "trustedDependencies": [
     "electron"
   ],
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "overrides": {
     "dompurify": "3.5.1",
     "katex": "0.19.1",

@@ -788,7 +788,7 @@ test("a minimap row jump still waiting for the list to settle lands on its row a
   ]).flat();
   // the list's timers run only when the test runs them, as its frames do: a slow runner runs whichever came due
   // at the end of the step it is in
-  jest.useFakeTimers();
+  jest.useFakeTimers({ doNotFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
   let count = 8;
   await loadChatTimeline();
   fetchSpy.mockImplementation(Object.assign(async () => Response.json({ source: "grok-transcript", turns: turnsOf(count) }), { preconnect: globalThis.fetch.preconnect }));

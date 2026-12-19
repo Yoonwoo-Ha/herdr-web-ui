@@ -56,8 +56,9 @@ export function createShellTestPage() {
     location: { href: "https://app.ovis.sh/", search: "", hash: "", origin: "https://app.ovis.sh", pathname: "/" },
     history: { state: { ovisRoute: { visited: true } }, replaceState(state: unknown) { Object.assign(this, { state }); } },
     matchMedia, innerWidth: 1440,
-    // a browser window's own timers, the page's (cleared at dispose): a sidebar tree's deadlines read them there
-    setTimeout: pageSetTimeout, clearTimeout: pageClearTimeout,
+    // a browser window's own timers, delegated through globalThis so both dispose tracking and jest.useFakeTimers() apply
+    get setTimeout() { return globalThis.setTimeout; },
+    get clearTimeout() { return globalThis.clearTimeout; },
     addEventListener: events.addEventListener.bind(events), removeEventListener: events.removeEventListener.bind(events), dispatchEvent: events.dispatchEvent.bind(events),
   } });
   Object.defineProperty(globalThis, "document", { configurable: true, value: {

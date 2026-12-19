@@ -67,7 +67,7 @@ function trusting(script: string, publicKey: string): string {
   return copy;
 }
 
-function runAttach(prepare: (dir: string, privateKeyPem: string) => void, trust = true, replaced?: string): { code: number; attached: string[]; err: string } {
+function runAttach(prepare: (dir: string, privateKeyPem: string) => void, trust = true, replaced?: string): { code: number | null; attached: string[]; err: string } {
   const temp = mkdtempSync(join(tmpdir(), "ovis-attach-step-"));
   try {
     const { publicKey, privateKeyPem } = signedFolder(temp);
@@ -131,7 +131,7 @@ test("publish refuses server files signed for another version than the one it re
   expect(attached).toEqual([]);
 });
 
-function runSignStep(key: string, trust?: string): { code: number; err: string; dir: string } {
+function runSignStep(key: string, trust?: string): { code: number | null; err: string; dir: string } {
   const temp = mkdtempSync(join(tmpdir(), "ovis-sign-step-"));
   const dir = join(temp, "server-binary");
   mkdirSync(dir);

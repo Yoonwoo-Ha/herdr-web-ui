@@ -64,7 +64,7 @@ export function git(root: string, ...args: string[]): string {
   return run.stdout.toString();
 }
 
-export function move(root: string, ...folders: string[]): { code: number; out: string } {
+export function move(root: string, ...folders: string[]): { code: number | null; out: string } {
   const run = Bun.spawnSync([process.execPath, MOVER, ...folders, "--root", root], { stdout: "pipe", stderr: "pipe" });
   return { code: run.exitCode, out: run.stdout.toString() + run.stderr.toString() };
 }

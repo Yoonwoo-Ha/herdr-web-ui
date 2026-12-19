@@ -68,7 +68,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
           node: 'true'
           cache: none
       - run: bun install --frozen-lockfile
@@ -107,7 +107,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
           node: 'true'
           cache: none
       - run: bun install --frozen-lockfile
@@ -165,7 +165,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
           no-cache: true
       - run: bun install --frozen-lockfile
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -201,7 +201,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
           no-cache: true
       - run: bun install --frozen-lockfile
       - run: bun run typecheck && bun run build
@@ -222,7 +222,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
           no-cache: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -252,7 +252,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
           no-cache: true
       # read-only, and release waits for this job: the tag's commit holds no pending gate's first half without its rest
       # (scripts/release-gates-workflow.test.ts). Here rather than in a job of its own, whose Bun pin would count as a
