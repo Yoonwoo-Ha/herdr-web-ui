@@ -24,6 +24,7 @@ import { ChatPage } from "./SettingsChatPage.tsx";
 import { TerminalPage } from "./SettingsTerminalPage.tsx";
 import { AlertsPage } from "./SettingsAlertsPage.tsx";
 import { ExperimentalPage } from "./SettingsExperimentalPage.tsx";
+import { GitHubPage } from "./SettingsGitHubPage.tsx";
 import { ShortcutsPage } from "./SettingsShortcutsPage.tsx";
 import { DEVICES_SECTION, DevicesPage } from "./SettingsDevicesPage.tsx";
 import { AboutPage } from "./SettingsAboutPage.tsx";
@@ -403,7 +404,7 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
   }, [surface]);
   const setPortal = useKeepPortalTabStops();
   useSheetSwipe(surface, onClose);
-  const label = (id: SettingsPage): string => t(id === "appearance" ? "Appearance" : id === "chat" ? "Chat" : id === "terminal" ? "Terminal" : id === "alerts" ? "Alerts" : id === "agents" ? "Agents" : id === "shortcuts" ? "Shortcuts" : id === "runtime" ? "Runtime" : id === "environments" ? "PCs & devices" : id === "permissions" ? "Permissions" : id === "models" ? "Models" : id === "usage" ? "Usage" : id === "experimental" ? "Experimental" : "About");
+  const label = (id: SettingsPage): string => t(id === "appearance" ? "Appearance" : id === "chat" ? "Chat" : id === "terminal" ? "Terminal" : id === "alerts" ? "Alerts" : id === "agents" ? "Agents" : id === "shortcuts" ? "Shortcuts" : id === "runtime" ? "Runtime" : id === "environments" ? "PCs & devices" : id === "github" ? "GitHub" : id === "permissions" ? "Permissions" : id === "models" ? "Models" : id === "usage" ? "Usage" : id === "experimental" ? "Experimental" : "About");
   const openPage = (id: SettingsPage): void => { setKeyBarOpen(false); setChosen(id); };
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -471,6 +472,7 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
         <UsagePage watching={auth?.role === "watch"} machines={machines} />
         <AgentsSettings view="accounts" watching={auth?.role === "watch"} onLocalLogin={onUsageLogin} onOpenPane={onOpenPane} onOpenGuide={onClose} />
       </>;
+      case "github": return <GitHubPage />;
       case "experimental": return <ExperimentalPage />;
       case "about": return <AboutPage updates={updates} herdrVersion={herdrVersion} herdrRuntime={herdrRuntime} herdrRuntimeFacts={herdrRuntimeFacts} bridgesFollow={pcSettings?.auto_update_bridges === true} />;
       default: return null;

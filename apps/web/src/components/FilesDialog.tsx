@@ -32,17 +32,20 @@ export interface FilesDialogProps {
   covered?: boolean;
   machineName?: string | undefined;
   phoneBackOwned?: boolean;
+  /** Settings → GitHub → Show pull requests: without it the Pull request tab is not offered */
+  pullRequestTab?: boolean;
 }
 
 type Tab = "browse" | "changes" | "pr" | "docs";
 
-export function FilesDialog({ start, paneId, viewing, onOpenFile, onOpenDiff, onBrowseFolders, onReopenPanel, onClose, docked = false, panelStart, covered = false, machineName, phoneBackOwned = false }: FilesDialogProps) {
+export function FilesDialog({ start, paneId, viewing, onOpenFile, onOpenDiff, onBrowseFolders, onReopenPanel, onClose, docked = false, panelStart, covered = false, machineName, phoneBackOwned = false, pullRequestTab = true }: FilesDialogProps) {
   const t = useT();
   const machineId = useMachineId();
   const phone = useMediaQuery("(max-width: 480px)");
   const dockedSurface = useRef<HTMLElement>(null);
   const [chosenTab, setTab] = useState<Tab>("browse");
-  const tab: Tab = chosenTab;
+  // the tab goes when Show pull requests is turned off, on this device or another, while it is open
+  const tab: Tab = chosenTab === "pr" && !pullRequestTab ? "browse" : chosenTab;
   const [changesVisited, setChangesVisited] = useState(false);
   const [prVisited, setPrVisited] = useState(false);
   const [docsVisited, setDocsVisited] = useState(false);
@@ -77,7 +80,7 @@ export function FilesDialog({ start, paneId, viewing, onOpenFile, onOpenDiff, on
   const tabs: readonly { id: Tab; label: string }[] = [
     { id: "browse", label: t("Browse") },
     { id: "changes", label: t("Changes") },
-    { id: "pr", label: t("Pull request") },
+    ...(pullRequestTab ? [{ id: "pr" as const, label: t("Pull request") }] : []),
     { id: "docs", label: t("Documents") },
   ];
   const onTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number): void => {
@@ -143,7 +146,7 @@ export function FilesDialog({ start, paneId, viewing, onOpenFile, onOpenDiff, on
       : "modal-body min-h-[calc(var(--control-h)*8)] flex-1 px-[var(--space-5)] py-[var(--space-4)] flex flex-col overflow-y-hidden"}>
       <div id="files-dialog-panel-browse" className={panelClass(tab === "browse")} role="region" aria-labelledby="files-dialog-tab-browse" hidden={tab !== "browse"}><DirectoryBrowser key={`${machineId}:${paneId}`} start={start} onOpenFile={onOpenFile} onFolder={(path) => { folder.current = { pane: paneId, path }; }} /></div>
       {changesVisited && <div id="files-dialog-panel-changes" className={panelClass(tab === "changes")} role="region" aria-labelledby="files-dialog-tab-changes" hidden={tab !== "changes"}><RepoChanges paneId={paneId} directory={start} onOpenDiff={onOpenDiff} /></div>}
-      {prVisited && <div id="files-dialog-panel-pr" className={panelClass(tab === "pr")} role="region" aria-labelledby="files-dialog-tab-pr" hidden={tab !== "pr"}><PullRequestPanel key={`${machineId}:${paneId}`} paneId={paneId} directory={start} machineName={machineName} /></div>}
+      {prVisited && pullRequestTab && <div id="files-dialog-panel-pr" className={panelClass(tab === "pr")} role="region" aria-labelledby="files-dialog-tab-pr" hidden={tab !== "pr"}><PullRequestPanel key={`${machineId}:${paneId}`} paneId={paneId} directory={start} machineName={machineName} /></div>}
       {docsVisited && <div id="files-dialog-panel-docs" className={panelClass(tab === "docs")} role="region" aria-labelledby="files-dialog-tab-docs" hidden={tab !== "docs"}><MarkdownDocuments key={`${machineId}:${paneId}`} paneId={paneId} onOpenFile={onOpenFile} /></div>}
     </div>
   </>;

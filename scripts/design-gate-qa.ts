@@ -336,7 +336,7 @@ const pcLoad = (on: boolean): Surface => ({
   },
 });
 
-const SETTINGS_PAGES = ["appearance", "chat", "terminal", "alerts", "shortcuts", "agents", "permissions", "models", "usage", "environments", "devices", "experimental", "about"] as const;
+const SETTINGS_PAGES = ["appearance", "chat", "terminal", "alerts", "shortcuts", "agents", "permissions", "models", "usage", "environments", "devices", "github", "experimental", "about"] as const;
 
 const SURFACES: Surface[] = [
   {

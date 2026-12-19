@@ -177,6 +177,7 @@ export function sanitizeSettings(raw: unknown): Settings {
       : [...DEFAULT_SETTINGS.quickReplies],
     showQuickReplies: typeof record["showQuickReplies"] === "boolean" ? record["showQuickReplies"] : DEFAULT_SETTINGS.showQuickReplies,
     showUsage: typeof record["showUsage"] === "boolean" ? record["showUsage"] : DEFAULT_SETTINGS.showUsage,
+    showPullRequests: typeof record["showPullRequests"] === "boolean" ? record["showPullRequests"] : DEFAULT_SETTINGS.showPullRequests,
     usageCount: record["usageCount"] === "used" || record["usageCount"] === "left" ? record["usageCount"] : DEFAULT_SETTINGS.usageCount,
     usageGlance: record["usageGlance"] === "week" || record["usageGlance"] === "session" ? record["usageGlance"] : DEFAULT_SETTINGS.usageGlance,
     usageSort: record["usageSort"] === "manual" || record["usageSort"] === "remaining" || record["usageSort"] === "used" ? record["usageSort"] : DEFAULT_SETTINGS.usageSort,

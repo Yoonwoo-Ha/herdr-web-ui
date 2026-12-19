@@ -833,6 +833,15 @@ it("keeps a tab's pane while out of use until this device turns the pause on", (
   expect(sanitizeSettings({ releasePaneAway: "true" }).releasePaneAway).toBe(false);
 });
 
+it("shows pull requests until turned off, and shares that choice with every device", () => {
+  expect(DEFAULT_SETTINGS.showPullRequests).toBe(true);
+  expect(sanitizeSettings({}).showPullRequests).toBe(true);
+  expect(sanitizeSettings({ showPullRequests: false }).showPullRequests).toBe(false);
+  expect(sanitizeSettings({ showPullRequests: "false" }).showPullRequests).toBe(true);
+  expect(SETTING_SCOPE.showPullRequests).toBe("shared");
+  expect(SHARED_SETTING_KEYS as readonly string[]).toContain("showPullRequests");
+});
+
 it("leaves herdr's focus alone until this device asks to follow it, and keeps that choice its own", () => {
   expect(DEFAULT_SETTINGS.followHerdrFocus).toBe(false);
   expect(sanitizeSettings({}).followHerdrFocus).toBe(false);

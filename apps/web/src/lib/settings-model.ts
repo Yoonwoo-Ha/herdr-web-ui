@@ -217,6 +217,8 @@ export interface Settings {
   showQuickReplies: boolean;
   /** the plan meters beside Settings in the sidebar (GET /api/usage); off until chosen, as it sends this PC's sign-ins out */
   showUsage: boolean;
+  /** pull requests from each PC's gh: the sidebar's PR badges, the header's Pull requests button and the Files dialog's Pull request tab; on until turned off */
+  showPullRequests: boolean;
   usageCount: UsageCount;
   usageGlance: UsageGlance;
   usageSort: UsageSort;
@@ -358,6 +360,7 @@ export const DEFAULT_SETTINGS: Settings = {
   quickReplies: ["continue", "yes", "no", "commit and push", "retry"],
   showQuickReplies: false,
   showUsage: false,
+  showPullRequests: true,
   usageCount: "left",
   usageGlance: "session",
   usageSort: "manual",
