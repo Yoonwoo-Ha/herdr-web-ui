@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeEach, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -370,12 +370,21 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
 
   describe("the VM runners first (CI_VM_FIRST)", () => {
     const vmLabels = ["self-hosted", "ovis-vm"];
-    const now = Math.floor(Date.now() / 1000);
-    // the heartbeat CI_VM_RUNNERS: ten VM runners online, all of them idle, seen 30 s ago
+    let now: number;
+    let vm: Record<string, string>;
+    let pr: Record<string, string>;
+    let first: Record<string, string>;
+    let queueFirst: Record<string, string>;
     const runners = (online: number, idle: number, ago = 30) => `${now - ago} ${online} ${idle}`;
-    const vm = { VM_LABELS: JSON.stringify(vmLabels), VM_SEEN: String(now - 30), VM_RUNNERS: runners(10, 10), ROUTE_NOW: String(now) };
-    const pr = { EVENT_NAME: "pull_request", HEAD_REPO: repo, ...vm };
-    const first = { ...pr, VM_FIRST: "true" };
+    // running() timestamps jobs during the test. A heartbeat captured at collection can predate
+    // even a two-minute-old job once earlier tests have taken 90 seconds.
+    beforeEach(() => {
+      now = Math.floor(Date.now() / 1000);
+      vm = { VM_LABELS: JSON.stringify(vmLabels), VM_SEEN: String(now - 30), VM_RUNNERS: runners(10, 10), ROUTE_NOW: String(now) };
+      pr = { EVENT_NAME: "pull_request", HEAD_REPO: repo, ...vm };
+      first = { ...pr, VM_FIRST: "true" };
+      queueFirst = { ...first, EVENT_NAME: "merge_group", REF: "refs/heads/gh-readonly-queue/main/pr-1-0123abc", QUEUE_SELF_HOSTED: "true" };
+    });
     // the outputs that move: the browser jobs (linux), Fast checks, Integration tests and herdr-core live contract (hc)
     const moved = (env: Record<string, string>): unknown[] => {
       const { linux, fast, integration, hc } = allOutputs(env);
@@ -417,8 +426,6 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
       expect(moved({ ...first, VM_RUNNERS: runners(10, 9), FAKE_GH: actions({}) })).toEqual([vmLabels, ovis, ovis, hosted]);
     });
 
-    // a merge queue run, the only one that takes the CI-only runners
-    const queueFirst = { ...first, EVENT_NAME: "merge_group", REF: "refs/heads/gh-readonly-queue/main/pr-1-0123abc", QUEUE_SELF_HOSTED: "true" };
     const ciLabels = ["self-hosted", "ovis-vm-ci"];
 
     it("sends a merge queue run's batch the CI-only VMs (CI_VM_CI_LABELS) can take alone to their label, with no runner kept free, and any other batch to the shared VMs under the reserve", () => {
@@ -774,14 +781,15 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
       expect(moved({ ...first, FAKE_GH: actions({ queued: { 2: waiting(1, 90, vmLabels) } }) })).toEqual([hosted, ovis, ovis, hosted]);
     });
 
-    const states: [string, Parameters<typeof actions>[0]][] = [
-      ["a quiet pool", {}],
-      ["six pool jobs running", { in_progress: { 1: running(6) } }],
-      ["a pool job waiting", { in_progress: { 1: running(1) }, queued: { 2: waiting(1, 90) } }],
-      ["VM jobs running", { in_progress: { 1: [...running(6), ...running(3, vmLabels)] } }],
+    const states: [string, () => Parameters<typeof actions>[0]][] = [
+      ["a quiet pool", () => ({})],
+      ["six pool jobs running", () => ({ in_progress: { 1: running(6) } })],
+      ["a pool job waiting", () => ({ in_progress: { 1: running(1) }, queued: { 2: waiting(1, 90) } })],
+      ["VM jobs running", () => ({ in_progress: { 1: [...running(6), ...running(3, vmLabels)] } })],
     ];
-    for (const [name, state] of states) {
+    for (const [name, makeState] of states) {
       it(`changes nothing unless the variable is exactly "true": ${name}`, () => {
+        const state = makeState();
         const without = route({ ...pr, FAKE_GH: actions(state) }).stdout;
         expect(without).toContain('\nhc="ubuntu-24.04"\n');
         for (const value of ["", "false", "TRUE", " true"]) expect(route({ ...pr, VM_FIRST: value, FAKE_GH: actions(state) }).stdout).toBe(without);
