@@ -300,7 +300,8 @@ key to the same host using the same identity. A different request with that key 
 this PC. For a worker already open, use [tasks.assign](#reuse-a-worker-with-its-current-permissions).
 
 By default, `tasks.start` accepts `codex`, `claude`, `agy` and `pi`. It opens one ordinary tab in the
-source workspace and starts the agent with its existing permissions. Once the host can
+source workspace using the harness defaults. It does not copy another tab's launch choices
+or read a browser's saved permission selection. Once the host can
 confirm the target conversation, it sends the prompt through the normal delegation path.
 A short instruction appended to the prompt tells the worker to report the result.
 If the host cannot confirm the conversation, the task ends in `needs_terminal`. Inspect
@@ -332,10 +333,16 @@ is `unknown`. Check Terminal before taking another action. Recovery does not sta
 
 ### Reuse a worker with its current permissions
 
-Open an ordinary Antigravity tab in the same workspace, choose its permissions and review the
-folder trust prompt yourself. Select that tab for subsequent reviews. The process keeps its
-conversation, model and permission choices. Antigravity can still ask about individual operations.
-Use the selected pane ID and the complete target from the same `sessions.list` row.
+Open an ordinary Antigravity tab in the same workspace. If you want the agent to run commands
+without asking, choose **Run without asking** when launching that tab. Use this only in a
+workspace you trust. Auto can still request approval for commands such as `tasks.report`.
+Project trust is a separate decision. Select the same running tab for subsequent reviews.
+It keeps its conversation, model and permissions. Changing launch settings later leaves the
+running process alone.
+
+For each new assignment, verify the same terminal and conversation again. Antigravity can
+move from its empty start screen to a saved conversation during the first turn. Use the
+selected pane ID and the complete current target from the same `sessions.list` row.
 
 ```ts
 const worker = (await pc.sessions.list()).find(row => row.paneId === selectedPaneId)

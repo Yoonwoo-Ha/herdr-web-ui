@@ -27,6 +27,7 @@ function fixture(root: string, mode = "") {
   let worker = session("worker", "agy");
   let cwd = "";
   let sent = false;
+  let selected = false;
   let value = "";
   const ports: MatrixPorts = {
     installed: agent => agent !== "claude" || mode !== "missing",
@@ -39,6 +40,7 @@ function fixture(root: string, mode = "") {
         terminals: { list: async () => [] },
         workspaces: { async create(input) {
           events.push("launch");
+          selected = false;
           cwd = input!.cwd!;
           const agent = input!.agent!;
           if (mode === "launch_failed") return { workspace_id: "w1", pane_id: "source", agent_started: false };
@@ -48,13 +50,27 @@ function fixture(root: string, mode = "") {
             worker = session("worker", input?.label?.split(" ").at(-1) ?? "");
           } else expect(agent).toEqual({ kind: "codex" });
           return { workspace_id: "w1", pane_id: "source", agent_started: true };
+        }, async createTab(id, input) {
+          events.push("prepare");
+          expect(id).toBe("w1");
+          expect(input!.cwd).toBe(cwd);
+          expect(input!.agent).toEqual({ kind: "agy" });
+          selected = true;
+          return { workspace_id: id, pane_id: mode === "self" ? "source" : "worker", agent_started: mode !== "tab_failed" };
         } },
         sessions: {
           async list() {
             if (mode === "wrong_target") return [{ ...caller, target: { ...caller.target!, paneId: "other" } }];
             if (mode === "ambiguous") return [caller, caller];
             if (mode === "caller_blocked") return [{ ...caller, status: "blocked" }];
+            if (!sent && selected) {
+              if (mode === "busy") return [caller, { ...worker, status: "working" }];
+              if (mode === "duplicate") return [caller, worker, worker];
+              if (mode === "unrelated") return [caller, { ...worker, workspaceId: "elsewhere" }];
+              return [caller, worker];
+            }
             if (!sent) return [caller];
+            if (mode === "replaced") return [caller, { ...worker, terminalId: "replacement" }];
             if (mode === "worker_blocked") return [caller, { ...worker, status: "blocked" }];
             if (mode === "unbound_caller") return [{ ...caller, target: null }, worker];
             if (mode === "lost_caller") return [{ ...caller, terminalId: "changed" }, worker];
@@ -62,8 +78,11 @@ function fixture(root: string, mode = "") {
             return [caller, worker];
           },
           get: id => ({
-            async send(_message, options) {
+            async send(message, options) {
               events.push("send");
+              expect(message).toContain(selected ? "tasks.assign" : "tasks.start");
+              expect(message).not.toContain(forbidden);
+              if (selected) expect(message).toContain("pane worker");
               expect(id).toBe("source");
               expect(options?.target).toEqual(caller.target!);
               if (mode === "lost_send") throw new Error(forbidden);
@@ -82,6 +101,7 @@ function fixture(root: string, mode = "") {
           if (!sent) return mode === "dirty" ? [task] : [];
           const result: NativeTask = {
             ...task, agent: worker.agent!, waiting: mode === "waiting", ...(mode === "fap" && { backend: "fap" }),
+            ...(mode === "redirected" && { to: "elsewhere" }),
             ...(mode === "failed" && { state: "failed" }),
             report: { outcome: "completed", summary: mode === "wrong_report" ? "wrong" : value, artifacts: [] },
           };
@@ -147,6 +167,31 @@ it("can exercise the nine ordered pairs without any network, agent or account", 
     expect(await run(["--live"])).toBe(0);
     expect(events).toEqual(["connect", ...Array.from({ length: 9 }, () => ["launch", "send"]).flat()]);
     expect(rows.at(-1)).toMatchObject({ mode: "summary", pairsRun: 9, passed: 9, failed: 0, skipped: 0 });
+  }));
+
+it("prepares only ordinary agy tabs and verifies one handoff per pair without a retry", () =>
+  withTempDir("matrix-reuse-", async root => {
+    const { run, rows, events } = fixture(root, "all");
+    expect(await run(["--reuse-agy"])).toBe(0);
+    expect(rows[0]).toMatchObject({ reuseAgy: true, pairsRun: 0 });
+    expect(events).toEqual([]);
+    expect(await run(["--reuse-agy", "--live"])).toBe(0);
+    const group = ["launch", "send", "launch", "send", "launch", "prepare", "send"];
+    expect(events).toEqual(["connect", ...group, ...group, ...group]);
+    expect(rows.at(-1)).toMatchObject({ pairsRun: 9, passed: 9, failed: 0, skipped: 0 });
+  }));
+
+it("stops on the wrong selection, a failed launch or a replacement without opening another worker", () =>
+  withTempDir("matrix-selection-", async root => {
+    for (const mode of ["self", "tab_failed", "busy", "duplicate", "unrelated", "replaced", "redirected"]) {
+      const { run, events } = fixture(root, mode);
+      expect(await run(["--live", "--reuse-agy", ...pair]), mode).toBe(1);
+      expect(events).toEqual(["connect", "launch", "prepare", ...(["replaced", "redirected"].includes(mode) ? ["send"] : [])]);
+    }
+    const { run, events } = fixture(root);
+    expect(await run(["--live", "--reuse-agy", "--reuse-agy"])).toBe(2);
+    expect(await run(["--live", "--reuse-agy", "--caller", "agy", "--worker", "codex"])).toBe(2);
+    expect(events).toEqual([]);
   }));
 
 it("holds unverified targets and approvals even when a simulated result appears valid", () =>

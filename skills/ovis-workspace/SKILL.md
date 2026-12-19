@@ -43,10 +43,17 @@ Use steps 1 and 2 below to identify your own pane before starting, reporting or 
 Run only work the person requested. For a new worker, pick one of `codex`, `claude`, `agy`, `pi`.
 Use a different UUID per task. Keep the UUID and reuse exactly the same input if the response is lost.
 
-When the person asks to reuse a tab, keep its conversation and permissions. Use `sessions.list` and
-pick only the requested idle or done pane in your workspace. If the match is ambiguous, busy, or has
-no `target`, stop and offer Terminal. Never start a replacement. Copy its entire `target` object into
-`tasks.assign` as described in `ovis sdk guide agents`. Use `tasks.wait` on the returned ID.
+For repeated assignments to an Antigravity tab the person selected, keep that tab and its permissions.
+**Run without asking** is a launch choice for the ordinary tab. An Auto session may still ask about
+commands. A new `tasks.start` does not inherit another tab's choice. Never add approval flags or
+answer prompts to make a task run unattended.
+
+For each assignment, read `sessions.list` and match the selected pane, terminal, agent and workspace.
+Require an idle or done worker with a verified `target`. The first agy turn can change a fresh
+target into a saved conversation. Recheck the selection before the next assignment. If the match
+is unclear, busy, or a different conversation, stop and offer Terminal. Never start a replacement.
+Use a JSON encoder to copy the entire current `target` into `tasks.assign`. Use a fresh key per
+assignment and `tasks.wait` on the returned ID. See `ovis sdk guide agents` for the input shape.
 
 For a **new** tab, use `tasks.start`.
 

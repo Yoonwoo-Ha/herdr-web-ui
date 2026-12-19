@@ -63,11 +63,13 @@ Only when the person asks you to have another agent do something. Use your own v
 
 ### Reuse a worker with its permissions
 
-For example, the person can open Antigravity in a normal tab, choose its permissions and decide
-whether to trust this project. Keep that process and conversation for further assignments. The agent
-can still ask for permission under its own rules. Never change those rules or answer for the person.
+The person can open Antigravity in a normal tab and choose **Run without asking** if they want
+the agent to run commands without repeated approvals. Auto can still ask about tool calls. Project
+trust is a separate decision. Keep that process and conversation for further assignments. Never
+change its permissions or answer prompts for the person. If the person asks to keep permissions
+but has not identified the tab, ask which tab to use.
 
-Run `ovis sdk call sessions.list`. Match the selected pane, workspace and agent. Require an idle or done
+Run `ovis sdk call sessions.list`. Match the selected pane, workspace, terminal, conversation and agent. Require an idle or done
 status and a non-null target. Set `to` to that pane ID and use the exact `target` object in the same row.
 
 ```sh
@@ -75,7 +77,11 @@ ovis sdk call tasks.assign --input '{"from":"PANE_ID","to":"TARGET_PANE","agent"
 ovis sdk call tasks.wait --input '{"id":"TASK_ID","waitMs":60000}'
 ```
 
-Use a JSON encoder for the binding, which can contain quotes. Keep this key for retries. If the worker
+Use a JSON encoder for the binding, which can contain quotes. For each new assignment, verify the
+same terminal and conversation again, read its current target and use a new key. A fresh agy tab can
+gain a saved conversation on its first turn. If the person switched conversations or the transition
+cannot be confirmed, stop and offer Terminal. Keep the original
+key and identical request to recover a lost response. If the worker
 is busy, the conversation changed or the selection cannot be confirmed, tell the person and leave the tab
 alone. Do not launch a replacement. If a permission request interrupts a delivered task, wait for the
 person to respond and check the same task ID again.
