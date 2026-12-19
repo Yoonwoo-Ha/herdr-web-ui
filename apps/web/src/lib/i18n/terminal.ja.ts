@@ -119,8 +119,6 @@ export const TERMINAL_JA: Record<string, string> = {
   "Close pane {name}?": "ペイン{name}を閉じますか？",
   "The pane's running processes will stop. Closing its last pane also closes the workspace.": "ペインで実行中のプロセスが停止します。最後のペインを閉じるとワークスペースも閉じます。",
   "The pane's running processes will stop. It is the last pane of a pinned tab, which closes with it.": "ペインで実行中のプロセスが停止します。固定されたタブの最後のペインなので、タブも一緒に閉じます。",
-  "Wrap to screen": "画面の幅で折り返す",
-  "Original width": "元の幅で表示",
   "Move tab left": "タブを左に移動",
   "Move tab right": "タブを右に移動",
   "Pin tab": "タブを固定",

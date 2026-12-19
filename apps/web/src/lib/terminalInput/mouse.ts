@@ -2,6 +2,7 @@
 // Adapted for Ovis.
 
 import { C0 } from "./controls.ts";
+import { wheelPansGrid } from "../terminalWheel.ts";
 import type { TerminalInputHost, TerminalInputModes, TerminalWheelHandler } from "./input.ts";
 import type { InputPlatform } from "./platform.ts";
 
@@ -172,6 +173,7 @@ export class TerminalMouse {
           this.report(ev, Button.WHEEL, ev.deltaY < 0 ? Action.UP : Action.DOWN, this.host.modes(), point);
         }
       }
+      if (policy === false && wheelPansGrid(ev)) return;
       this.cancel(ev, true);
       return;
     }

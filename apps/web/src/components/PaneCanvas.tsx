@@ -20,7 +20,7 @@ import { CRAMPED_QUERY, layoutTopology, paneContextPress, paneFieldTarget, paneI
 import { RosterPane, useRosterSnapshot, useRosterStore } from "../lib/rosterStore.ts";
 import { rosterPanes } from "../lib/dagPane.ts";
 import { useT } from "../lib/i18n.ts";
-import { useSettings } from "../lib/settings.ts";
+import { terminalWrapsWide, useSettings } from "../lib/settings.ts";
 import { MIRROR_WRAP_QUERY, wideGridKey, wideGrids } from "../lib/terminalFold.ts";
 import { userErrorMessage, type UserError } from "../lib/userError.ts";
 import { paneMoveNotice } from "../lib/useLayoutNotice.ts";
@@ -191,7 +191,7 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
   const t = useT();
   const { settings, update: updateSettings } = useSettings();
   const narrowScreen = useMediaQuery(MIRROR_WRAP_QUERY);
-  const mirrorWraps = settings.terminalMirrorWrap ?? narrowScreen;
+  const mirrorWraps = terminalWrapsWide(settings, narrowScreen);
   const wideGrid = useSyncExternalStore(wideGrids.subscribe, wideGrids.snapshot, wideGrids.snapshot);
   const machineId = useMachineId();
   // the Herdr app's window owns this PC's splits (lib/machineContext.tsx): its panes are not named, swapped, split, zoomed or resized here
@@ -557,7 +557,9 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
       ...layoutItems(target, use),
       ...(mirrored || wideGrid.has(wideGridKey(machineId, target.pane_id)) ? [{ id: "mirror-width", label: t(mirrorWraps ? "Original width" : "Wrap to screen"),
         icon: mirrorWraps ? MoveHorizontal : TextWrap,
-        run: () => updateSettings({ terminalMirrorWrap: !mirrorWraps }) }] : []),
+        run: () => updateSettings(settings.terminalDisplayMode === "fit"
+          ? { terminalMirrorWrap: !mirrorWraps }
+          : { terminalDisplayMode: mirrorWraps ? "original" : "wrap" }) }] : []),
       ...(onRecoverUnsent && paneLifetimes.unsent().length > 0 ? [{ id: "recover-unsent", label: t("Recover unsent text"), icon: ArchiveRestore, run: () => onRecoverUnsent(target) }] : []),
       ...(paneLocked(target.pane_id)
         ? [{ id: "unlock", label: t("Unlock agent"), icon: LockOpen, disabled: watching, run: () => {

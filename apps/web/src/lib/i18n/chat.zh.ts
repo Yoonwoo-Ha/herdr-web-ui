@@ -47,7 +47,6 @@ export const CHAT_ZH: Record<string, string> = {
   "Diagram": "图表",
   "Zoom in": "放大",
   "Zoom out": "缩小",
-  "Fit to screen": "适应屏幕",
   "More than one could be picked": "可多选",
   "Code copied": "已复制代码",
   "Copy code": "复制代码",

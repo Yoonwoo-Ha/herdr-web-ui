@@ -54,6 +54,8 @@ export function isDictationLanguage(value: unknown): value is DictationLanguage 
 }
 
 export type DefaultView = "auto" | "chat" | "terminal";
+export const TERMINAL_DISPLAY_MODES = ["fit", "wrap", "original"] as const;
+export type TerminalDisplayMode = (typeof TERMINAL_DISPLAY_MODES)[number];
 export const WORKING_STYLES = ["wool", "spark", "minimal", "dot"] as const;
 export type WorkingStyle = (typeof WORKING_STYLES)[number];
 export interface FileFontBase { size: number; chat: number; ui: number }
@@ -163,6 +165,10 @@ export interface Settings {
    *  the grid at its original width, panned sideways. The name and its `ovis:mirror-wrap` key are kept from
    *  when only mirrors folded, so a choice made then still holds. */
   terminalMirrorWrap: boolean | null;
+  /** How a terminal pane fits this screen: "fit" resizes the shared pty to this screen's width; "wrap" keeps
+   *  the pane's original width on the PC and folds long rows to fit this screen; "original" keeps the pane's
+   *  original width and pans sideways to view. Kept in a key of its own (TERMINAL_DISPLAY_MODE_STORAGE_KEY). */
+  terminalDisplayMode: TerminalDisplayMode;
   /** a desktop tab out of use for a moment detaches its pane (PaneTerminal's release) and only watches it, so herdr's own
    *  window keeps the pane at its size; paused where the server cannot watch. */
   releasePaneAway: boolean;
@@ -319,6 +325,7 @@ export const DEFAULT_SETTINGS: Settings = {
   keyBarHaptics: false,
   terminalSecretField: null,
   terminalMirrorWrap: null,
+  terminalDisplayMode: "fit",
   releasePaneAway: false,
   followHerdrFocus: false,
   codexDrag: false,

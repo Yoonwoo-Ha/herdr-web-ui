@@ -1,8 +1,9 @@
 import { useContext, type RefObject } from "react";
-import { AppWindow, ClipboardCopy, Cpu, History, Image as ImageIcon, Keyboard, LockKeyhole, Mouse, PanelBottom, TextCursorInput } from "lucide-react";
+import { AppWindow, ClipboardCopy, Cpu, History, Image as ImageIcon, Keyboard, LockKeyhole, Mouse, MoveHorizontal, PanelBottom, TextCursorInput } from "lucide-react";
 import { RENDERER_CHOICES } from "../lib/ghostty/rendererPick.ts";
 
 import { secretFieldOn, terminalScrollbackBytes, useSettings } from "../lib/settings.ts";
+import type { TerminalDisplayMode } from "../lib/settings-model.ts";
 import { TERMINAL_SCROLLBACK_MB_CHOICES, TERMINAL_WHEEL_SPEED_MAX, TERMINAL_WHEEL_SPEED_MIN } from "../lib/settings-sanitize.ts";
 import { useT } from "../lib/i18n.ts";
 import { PredictiveEchoSetting } from "./PredictiveEchoSetting.tsx";
@@ -31,6 +32,9 @@ export function TerminalPage({ keyBarButtonRef, onEditKeyBar, picturesByDefault,
         <SettingsSelect id="terminal-input-mode" value={settings.terminalInputMode === "line" ? "line" : "direct"} onChange={(event) => update({ terminalInputMode: event.target.value as "line" | "direct" })}>
           <option value="direct">{t("Direct typing")}</option><option value="line">{t("Input line")}</option>
         </SettingsSelect>
+      </SettingsRow>
+      <SettingsRow label={t("Terminal display mode")} description={t("How a terminal pane fits this screen: Fit to screen resizes the terminal to this screen's width, Wrap to screen keeps the PC's width and wraps long lines to fit, and Original width keeps the PC's width to pan sideways.")} icon={MoveHorizontal} wide reset={["terminalDisplayMode"]}>
+        <Segmented<TerminalDisplayMode> label={t("Terminal display mode")} value={settings.terminalDisplayMode} onChange={(terminalDisplayMode) => update({ terminalDisplayMode })} options={[{ value: "fit", label: t("Fit to screen") }, { value: "wrap", label: t("Wrap to screen") }, { value: "original", label: t("Original width") }]} />
       </SettingsRow>
       <SettingsRow label={t("Password field")} description={t("When a terminal asks for a password, type it in a masked field instead of the terminal, so a phone keyboard does not learn it. On by default on a touch screen; Input line always uses it.")} icon={LockKeyhole} reset={["terminalSecretField"]}>
         <Toggle label={t("Password field")} checked={secretFieldOn(settings, touch)} onChange={(terminalSecretField) => update({ terminalSecretField })} />

@@ -25,6 +25,8 @@ export const SETTINGS_KO: Record<string, string> = {
   "Direct typing": "직접 입력",
   "Microphone permission was denied": "마이크 권한이 거부되었습니다",
   "Terminal input mode": "터미널 입력 방식",
+  "Terminal display mode": "터미널 표시 방식",
+  "How a terminal pane fits this screen: Fit to screen resizes the terminal to this screen's width, Wrap to screen keeps the PC's width and wraps long lines to fit, and Original width keeps the PC's width to pan sideways.": "이 기기 화면에 터미널을 맞추는 방식입니다. 화면에 맞춤은 터미널을 이 화면 너비로 조절하고, 화면 폭에 맞춰 줄바꿈은 PC의 원래 너비를 유지한 채 긴 줄만 화면 폭에 맞춰 줄바꿈하며, 원래 폭으로 보기는 PC의 원래 너비를 그대로 두고 좌우로 드래그해 봅니다.",
   "Password field": "비밀번호 칸",
   "When a terminal asks for a password, type it in a masked field instead of the terminal, so a phone keyboard does not learn it. On by default on a touch screen; Input line always uses it.": "터미널이 비밀번호를 물으면 터미널 대신 가려진 칸에 입력해, 폰 키보드가 비밀번호를 배우지 않게 합니다. 터치 화면에서는 기본으로 켜져 있고, 입력창 방식에서는 항상 씁니다.",
   "Reset shortcuts": "단축키 초기화",

@@ -773,6 +773,9 @@ const BASE: Record<string, string> = {
   "Most used": "사용량 순",
   "Draft": "초안",
   "Pull requests": "풀 리퀘스트",
+  "Fit to screen": "화면에 맞춤",
+  "Wrap to screen": "화면 폭에 맞춰 줄바꿈",
+  "Original width": "원래 폭으로 보기",
 };
 
 export const KO_PARTS: Record<string, Record<string, string>> = {

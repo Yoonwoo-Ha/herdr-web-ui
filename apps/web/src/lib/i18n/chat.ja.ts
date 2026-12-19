@@ -47,7 +47,6 @@ export const CHAT_JA: Record<string, string> = {
   "Diagram": "図",
   "Zoom in": "拡大",
   "Zoom out": "縮小",
-  "Fit to screen": "画面に合わせる",
   "More than one could be picked": "複数選択可",
   "Code copied": "コードをコピーしました",
   "Copy code": "コードをコピー",

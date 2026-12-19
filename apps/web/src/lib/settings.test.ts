@@ -15,7 +15,7 @@ import { NOTICE_VERSION } from "../../../../packages/protocol/telemetry-notice.t
 import { SETTING_SCOPE, telemetrySettingsSnapshot, alertPrefs, CHAT_LANE_MAX_REM, CHAT_LANE_MIN, chatFontSize, chatLaneLength, quickReplyButtons, terminalScrollbackBytes, terminalTheme, forgetPaneViews, wantsVoiceInput } from "./settings.ts";
 import { CHAT_WIDTHS, DEFAULT_SETTINGS, DICTATION_LANGUAGES, VOICE_BUTTONS, VOICE_ENGINES } from "./settings-model.ts";
 import { CHAT_FONT_MAX, CHAT_FONT_MIN, QUICK_REPLIES_MAX, QUICK_REPLY_MAX_CHARS, sanitizeSettings } from "./settings-sanitize.ts";
-import { applyToDocument, KEY_BAR_REVISION_STORAGE_KEY, KEY_BAR_STORAGE_KEY, loadSettings, pcLoadOn, saveBootRows, saveSettings, secretFieldOn, TERMINAL_SECRET_FIELD_STORAGE_KEY, WORKING_STYLE_STORAGE_KEY } from "./settings.ts";
+import { applyToDocument, KEY_BAR_REVISION_STORAGE_KEY, KEY_BAR_STORAGE_KEY, loadSettings, pcLoadOn, saveBootRows, saveSettings, secretFieldOn, TERMINAL_DISPLAY_MODE_STORAGE_KEY, TERMINAL_SECRET_FIELD_STORAGE_KEY, terminalKeepsWidth, terminalWrapsWide, WORKING_STYLE_STORAGE_KEY } from "./settings.ts";
 import { WORKING_STYLES } from "./settings-model.ts";
 import { customRow, NO_CUSTOM_THEMES, readThemeFile, withTheme } from "./customThemes.ts";
 import { CUSTOM_ROWS_STORAGE_KEY, CUSTOM_THEMES_STORAGE_KEY } from "./themeBoot.ts";
@@ -388,6 +388,31 @@ describe("saved theme migration", () => {
     saveSettings({ ...loadSettings(), terminalMirrorWrap: null });
     expect(loadSettings().terminalMirrorWrap).toBeNull();
     expect(sanitizeSettings({ terminalMirrorWrap: "yes" }).terminalMirrorWrap).toBeNull();
+  });
+
+  it("keeps terminalDisplayMode on this device in its own key and derives width and wrap flags cleanly", () => {
+    expect(SETTING_SCOPE.terminalDisplayMode).toBe("device");
+    expect(loadSettings().terminalDisplayMode).toBe("fit");
+    saveSettings(sanitizeSettings({ terminalDisplayMode: "original" }));
+    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("terminalDisplayMode");
+    expect(records.get(TERMINAL_DISPLAY_MODE_STORAGE_KEY)).toBe("\"original\"");
+    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
+    expect(loadSettings().terminalDisplayMode).toBe("original");
+    saveSettings({ ...loadSettings(), terminalDisplayMode: "wrap" });
+    expect(loadSettings().terminalDisplayMode).toBe("wrap");
+    expect(sanitizeSettings({ terminalDisplayMode: "wide" }).terminalDisplayMode).toBe("fit");
+    records.set(TERMINAL_DISPLAY_MODE_STORAGE_KEY, "not json");
+    expect(loadSettings().terminalDisplayMode).toBe("fit");
+
+    expect(terminalKeepsWidth({ terminalDisplayMode: "fit" })).toBe(false);
+    expect(terminalKeepsWidth({ terminalDisplayMode: "wrap" })).toBe(true);
+    expect(terminalKeepsWidth({ terminalDisplayMode: "original" })).toBe(true);
+
+    expect(terminalWrapsWide({ terminalDisplayMode: "original", terminalMirrorWrap: true }, true)).toBe(false);
+    expect(terminalWrapsWide({ terminalDisplayMode: "wrap", terminalMirrorWrap: false }, false)).toBe(true);
+    expect(terminalWrapsWide({ terminalDisplayMode: "fit", terminalMirrorWrap: null }, true)).toBe(true);
+    expect(terminalWrapsWide({ terminalDisplayMode: "fit", terminalMirrorWrap: null }, false)).toBe(false);
+    expect(terminalWrapsWide({ terminalDisplayMode: "fit", terminalMirrorWrap: false }, true)).toBe(false);
   });
 
   it("leaves the sidebar filter out until it is turned on, kept in its own key, out of an old tab's whole-record save", () => {

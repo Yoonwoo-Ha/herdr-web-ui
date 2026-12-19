@@ -47,7 +47,6 @@ export const CHAT_KO: Record<string, string> = {
   "Diagram": "다이어그램",
   "Zoom in": "확대",
   "Zoom out": "축소",
-  "Fit to screen": "화면에 맞춤",
   "More than one could be picked": "여러 개를 고를 수 있었음",
   "Code copied": "코드 복사됨",
   "Copy code": "코드 복사",

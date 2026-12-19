@@ -775,6 +775,9 @@ const BASE: Record<string, string> = {
   "Most used": "使用量が多い順",
   "Draft": "ドラフト",
   "Pull requests": "プルリクエスト",
+  "Fit to screen": "画面に合わせる",
+  "Wrap to screen": "画面の幅で折り返す",
+  "Original width": "元の幅で表示",
 };
 
 export const JA_PARTS: Record<string, Record<string, string>> = {

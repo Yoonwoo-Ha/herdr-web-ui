@@ -780,6 +780,9 @@ const BASE: Record<string, string> = {
   "Most used": "用量最高",
   "Draft": "草稿",
   "Pull requests": "拉取请求",
+  "Fit to screen": "适应屏幕",
+  "Wrap to screen": "按屏幕宽度换行",
+  "Original width": "按原始宽度显示",
 };
 
 export const ZH_PARTS: Record<string, Record<string, string>> = {
