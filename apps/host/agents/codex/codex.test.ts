@@ -460,7 +460,7 @@ describe("Codex queued questions (request_user_input_async)", () => {
     let intercepted = false;
     const fileSpy = spyOn(Bun, "file").mockImplementation(((...args: Parameters<typeof Bun.file>) => {
       const file = realFile(...args);
-      if (!intercepted && args[0] === path) {
+      if (!intercepted && (args[0] as unknown) === path) {
         intercepted = true;
         const realSlice = file.slice.bind(file);
         file.slice = ((...sliceArgs: Parameters<typeof file.slice>) => {

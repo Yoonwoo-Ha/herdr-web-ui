@@ -637,7 +637,7 @@ ${questions[question]!.options.map((label, index) => `│  ${cursor === index ? 
     let seconds = 40;
     const working = () => `• Working (${seconds}s • esc to interrupt) · 1 background terminal running\n`;
     const collapsed = (count: number) => `• ${said}\n${working()}• Queued follow-up inputs\n  ? ${count} question${count === 1 ? "" : "s"} · ${seconds - 5}s\n    alt+↑ to answer\n› Ask Codex to do anything\n`;
-    const open = (title: string, at: number) => `• ${said}\n${working()}• Queued follow-up inputs\n  ${title}\n  ${at === 0 ? "›" : " "} 1. train\n  ${at === 1 ? "›" : " "} 2. test\n    3. Other\n  enter submit   ctrl+] skip   alt+↓ main prompt\n`;
+    const open = (title: string, at: number, pos?: string) => `• ${said}\n${working()}• Queued follow-up inputs\n${pos ? `  ${pos}\n` : ""}  ${title}\n  ${at === 0 ? "›" : " "} 1. train\n  ${at === 1 ? "›" : " "} 2. test\n    3. Other\n  enter submit   ctrl+] skip   alt+↓ main prompt\n`;
     await withPane("codex", "working", collapsed(2), async pane => {
       const home = join(pane.root, "codex");
       pane.cwd = pane.root;
@@ -646,14 +646,15 @@ ${questions[question]!.options.map((label, index) => `│  ${cursor === index ? 
       writeFileSync(path, [
         { type: "session_meta", payload: { id: "original", source: "cli" } },
         { type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: said }] } },
-        { type: "response_item", payload: { type: "function_call", name: "request_user_input_async", call_id: "first", arguments: JSON.stringify({ questions: [{ title: "Which split?", options: ["train", "test"] }, { title: "Which seed?", options: ["train", "test"] }] }) } },
+        { type: "response_item", payload: { type: "function_call", name: "request_user_input_async", call_id: "first", arguments: JSON.stringify({ questions: [{ title: "Which split?", options: ["train", "test"] }] }) } },
+        { type: "response_item", payload: { type: "function_call", name: "request_user_input_async", call_id: "second", arguments: JSON.stringify({ questions: [{ title: "Which seed?", options: ["train", "test"] }] }) } },
       ].map(entry => JSON.stringify(entry)).join("\n") + "\n");
       pane.rollout = path;
       const queued = (await card(home))!;
       let at = 0, shown: "collapsed2" | "open1" | "open2" | "collapsed1" = "collapsed2";
       const redraw = () => {
         pane.screen = shown === "collapsed2" ? collapsed(2)
-          : shown === "open1" ? open("Which split?", at)
+          : shown === "open1" ? open("Which split?", at, "1 of 2")
           : shown === "open2" ? open("Which seed?", 0)
           : collapsed(1);
       };
