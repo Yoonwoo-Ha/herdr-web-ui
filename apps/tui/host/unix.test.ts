@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { ZERO_SIZE_LOOK_MS, ZERO_SIZE_LOOKS } from "../model/deadlines.ts";
 import { createUnixHost } from "./unix.ts";
 
 // The real host's wiring over stand-ins for stdin, stdout and the process: never this test's own
@@ -17,7 +18,7 @@ class Emitter {
   count(event: string) { return this.listeners.get(event)?.size ?? 0; }
 }
 
-function standIns(options: { stdinTTY?: boolean; stdoutTTY?: boolean; env?: Record<string, string>; parentStopping?: boolean | boolean[] } = {}) {
+function standIns(options: { stdinTTY?: boolean; stdoutTTY?: boolean; env?: Record<string, string>; parentStopping?: boolean | boolean[]; manualTimers?: boolean } = {}) {
   const log: string[] = [];
   const waiting: Buffer[] = [];
   const stdin = Object.assign(new Emitter(), {
@@ -48,9 +49,16 @@ function standIns(options: { stdinTTY?: boolean; stdoutTTY?: boolean; env?: Reco
   // the launcher's states, read in turn; the last one stays
   const readings = [options.parentStopping ?? true].flat();
   const stopping = (pid: number) => { log.push(`stopping ${pid}?`); return readings.length > 1 ? readings.shift()! : readings[0]!; };
-  const host = createUnixHost({ stdin, stdout, process: proc, env: options.env ?? {}, writeSync, pause: () => { refuse.pauses++; }, stop, stopping });
+  // the timers armed, fired by the test in turn (manualTimers), each with its delay
+  const timers: { ms: number; fire: () => void }[] = [];
+  const timer = (ms: number, fire: () => void) => {
+    const entry = { ms, fire };
+    timers.push(entry);
+    return () => { const at = timers.indexOf(entry); if (at !== -1) timers.splice(at, 1); };
+  };
+  const host = createUnixHost({ stdin, stdout, process: proc, env: options.env ?? {}, writeSync, pause: () => { refuse.pauses++; }, stop, stopping, ...(options.manualTimers ? { timer } : {}) });
   const written = () => log.filter((entry) => entry.startsWith("write ")).map((entry) => entry.slice(8)).join("");
-  return { host, log, waiting, stdin, stdout, proc, failures, refuse, written, settledOnce };
+  return { host, log, waiting, stdin, stdout, proc, failures, refuse, written, settledOnce, timers };
 }
 
 describe("the unix host", () => {
@@ -238,6 +246,56 @@ describe("the unix host", () => {
     stdout.emit("resize");
     expect(sizes).toEqual([{ cols: 100, rows: 30 }]);
     expect(written()).toBe(`${ENTER}${ESC}[?1004h${ESC}[?2004h${ESC}[?1002h${ESC}[?1003h${ESC}[?1006h${ESC}[=1;1u`);
+  });
+
+  it("reads a resize of no columns or no rows again a while apart, keeps the size it had meanwhile, and tells the resize once the grid is back", () => {
+    const { host, stdout, timers } = standIns({ manualTimers: true });
+    const sizes: unknown[] = [];
+    host.onResize((size) => sizes.push(size));
+    host.enter();
+    expect(host.size()).toEqual({ cols: 120, rows: 40 });
+    Object.assign(stdout, { columns: 0, rows: 0 });
+    stdout.emit("resize");
+    expect(sizes).toEqual([]);
+    expect(host.size()).toEqual({ cols: 120, rows: 40 });
+    expect(timers.map(({ ms }) => ms)).toEqual([ZERO_SIZE_LOOK_MS]);
+    Object.assign(stdout, { columns: 100, rows: 0 });
+    timers.shift()!.fire();
+    expect([sizes, host.size(), timers.length]).toEqual([[], { cols: 120, rows: 40 }, 1]);
+    Object.assign(stdout, { columns: 100, rows: 30 });
+    timers.shift()!.fire();
+    expect([sizes, host.size(), timers.length]).toEqual([[{ cols: 100, rows: 30 }], { cols: 100, rows: 30 }, 0]);
+  });
+
+  it("stops reading a zero grid again after its limit, at the next resize and when it leaves", () => {
+    const { host, stdout, timers } = standIns({ manualTimers: true });
+    const sizes: unknown[] = [];
+    host.onResize((size) => sizes.push(size));
+    host.enter();
+    Object.assign(stdout, { columns: 0, rows: 0 });
+    stdout.emit("resize");
+    for (let look = 1; look < ZERO_SIZE_LOOKS; look++) timers.shift()!.fire();
+    expect(timers.length).toBe(1);
+    timers.shift()!.fire();
+    expect([sizes, timers.length, host.size()]).toEqual([[], 0, { cols: 120, rows: 40 }]);
+    // a resize to a grid while a look waits: told at once, the look dropped
+    stdout.emit("resize");
+    Object.assign(stdout, { columns: 90, rows: 20 });
+    stdout.emit("resize");
+    expect([sizes, timers.length]).toEqual([[{ cols: 90, rows: 20 }], 0]);
+    Object.assign(stdout, { columns: 0, rows: 20 });
+    stdout.emit("resize");
+    expect(timers.length).toBe(1);
+    host.leave();
+    expect([timers.length, stdout.count("resize")]).toEqual([0, 0]);
+  });
+
+  it("at startup, before any grid was read, a missing side is 80 columns or 24 rows", () => {
+    const { host, stdout } = standIns();
+    Object.assign(stdout, { columns: 0, rows: 0 });
+    expect(host.size()).toEqual({ cols: 80, rows: 24 });
+    Object.assign(stdout, { columns: 132, rows: undefined });
+    expect(host.size()).toEqual({ cols: 132, rows: 24 });
   });
 
   it("takes the colour depth from COLORTERM", () => {

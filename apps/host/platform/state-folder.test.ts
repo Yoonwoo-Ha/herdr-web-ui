@@ -8,7 +8,7 @@ import { type RuntimeAgents, setRuntime, startRuntime } from "../herdr-core/runt
 import { claimServerState } from "../services/machines/machine-profile.ts";
 import { Telemetry } from "../services/telemetry.ts";
 import { guardLibrary, holdForLife, pinFolder } from "./owner-guard.ts";
-import { claimStateFolder, holdStateFolder, StateFolderRefusal, stateFolderRefusal } from "./state-folder.ts";
+import { claimStateFolder, holdStateFolder, StateFolderRefusal, stateFolderRefusal, stateSubfolder } from "./state-folder.ts";
 
 let cleanup = () => {};
 /** herdr-core's start points HERDR_SOCKET at its adapter: put back for the files that run after these */
@@ -422,4 +422,15 @@ it.skipIf(process.platform !== "win32")("on Windows this server's own herdr-core
     symlinkSync(other, above, "junction");
     expect(() => claimStateFolder(join(above, "state"), { heldHere: held })).toThrow(StateFolderRefusal);
   } finally { held(); }
+});
+
+it("stateSubfolder rejects colons, path separators and dot segments, and makes plain subfolders", () => {
+  const parent = join(scratch(), "state");
+  mkdirSync(parent, { mode: 0o700 });
+  for (const bad of ["", ".", "..", "a/b", "a\\b", "net:0123456789abcdef", "c:drive", "foo:stream"]) {
+    expect(() => stateSubfolder(parent, bad)).toThrow(StateFolderRefusal);
+  }
+  const ok = stateSubfolder(parent, "core-abc_123");
+  expect(ok).toBe(join(parent, "core-abc_123"));
+  expect(statSync(ok).isDirectory()).toBe(true);
 });

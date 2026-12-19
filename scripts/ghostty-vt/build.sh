@@ -8,11 +8,14 @@
 # erase-ends-wrap.patch makes an erase from a row's first column (EL 0 there, EL 2, ED 0 there) and a line
 # feed onto a row end the soft wrap that led into the row. ED 1 and DECSED 1 end the wrap into the
 # next row when they clear the cursor's whole row, matching how xterm joins a pane's lines.
+# cursor-hyperlink-page-replace.patch keeps an open OSC 8 hyperlink alive when a cursor move onto
+# another page grows or splits that page during style migration (herdr e97c344, herdr#5296):
+# upstream frees the link and leaves its id set, so the next endHyperlink traps.
 #
-#   ZIG=/path/to/zig-0.17.1/zig scripts/ghostty-vt/build.sh
+#   ZIG=/path/to/zig-0.17.0/zig scripts/ghostty-vt/build.sh
 #
-# Expected output sha256 (zig 0.17.1, x86_64-linux):
-#   ef5b5329666ce5b9dd4b56b1bb620966b186e2aa56946893546036ea04305468
+# Expected output sha256 (zig 0.17.0, x86_64-linux):
+#   eded74b1ac46cc72fc0c841012597ec3799940ca88045316b048482ddcda8a32
 set -euo pipefail
 GHOSTTY_COMMIT=e95bed63330cc921f3cf2fe3d14e024396b09d43
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -26,6 +29,7 @@ git -C "$work/ghostty" checkout -q FETCH_HEAD
 git -C "$work/ghostty" apply "$here/kitty-on-wasm.patch"
 git -C "$work/ghostty" apply "$here/screen-generation.patch"
 git -C "$work/ghostty" apply "$here/erase-ends-wrap.patch"
+git -C "$work/ghostty" apply "$here/cursor-hyperlink-page-replace.patch"
 (cd "$work/ghostty" && "$zig" build -Demit-lib-vt -Dtarget=wasm32-freestanding -Doptimize=ReleaseSmall --prefix "$work/out")
 cp "$work/out/bin/ghostty-vt.wasm" "$repo/packages/ghostty-wasm/ghostty-vt.wasm"
 sha256sum "$repo/packages/ghostty-wasm/ghostty-vt.wasm"

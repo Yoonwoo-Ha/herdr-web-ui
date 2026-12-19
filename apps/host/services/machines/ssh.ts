@@ -42,6 +42,21 @@ export async function sweepSshDirs(root = SSH_DIR_ROOT, maxAgeMs = 60 * 60_000, 
 }
 
 /**
+ * How a POSIX script goes over SSH without the remote login shell rewriting it (herdr 77a176e, 65da135): OpenSSH for
+ * Windows hands the command argument to a WSL login shell inside double quotes, which expands `$`, backticks and `"`
+ * even inside single quotes, and tcsh rejects newlines inside single quotes. Without a stdin payload (`hasInput` false)
+ * the script goes on `sh -s`'s stdin untouched; with one, it goes base64-encoded on a single line free of `$`,
+ * backticks and double quotes, and the outer `sh` hands the original stdin to the script on fd 0 through fd 3.
+ */
+export function posixRunCommand(script: string, hasInput: boolean): { command: string; stdin?: Uint8Array } {
+  const body = script.endsWith("\n") ? script : `${script}\n`;
+  if (!hasInput) return { command: "sh -s", stdin: new TextEncoder().encode(body) };
+  // compound command: `sh -s` reads the whole `{ ... } <&3 3<&-` before redirecting fd 0 to the caller's stream
+  const encoded = Buffer.from(`{\n${body}} <&3 3<&-\n`, "utf8").toString("base64");
+  return { command: `sh -c 'exec 3<&0; echo ${encoded} | (base64 --decode 2>/dev/null || base64 -d 2>/dev/null || base64 -D 2>/dev/null) | sh -s'` };
+}
+
+/**
  * A local path as the value of an ssh option. OpenSSH splits option values like a shell and
  * reads `\` as an escape, so a Windows path goes with forward slashes (which Windows accepts).
  */
@@ -559,8 +574,9 @@ export class SshConnection {
   /** `maxOutput`: bytes its stdout and its stderr may each send; past that the command is stopped and fails */
   async run(script: string, input?: Uint8Array | StreamInput, timeout = 90_000, maxOutput?: number): Promise<string> {
     if (this.closed) throw new Error("SSH connection closed");
+    const { command, stdin } = posixRunCommand(script, input !== undefined);
     // BatchMode prevents an expired master from unexpectedly opening a new password prompt.
-    return this.exec([...(this.multiplexed ? [...this.base(), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes"] : this.direct()), "-T", this.target.destination, "sh -c " + shellQuote(script)], input, timeout, maxOutput);
+    return this.exec([...(this.multiplexed ? [...this.base(), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes"] : this.direct()), "-T", this.target.destination, command], input ?? stdin, timeout, maxOutput);
   }
   /**
    * A script for a Windows host. OpenSSH there hands the command to cmd or PowerShell,

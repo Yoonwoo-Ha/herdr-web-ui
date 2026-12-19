@@ -2698,13 +2698,78 @@ describe("herdr-core adapter, agents on Windows", () => {
     await starting;
   });
 
-  it("offers and starts no agent on another machine: this PC's table says nothing of its shell, whichever it runs", async () => {
+  it("checks hc's foreground on local Windows before scanning the process table, falling back when foreground is missing", async () => {
+    let polls = 0;
+    const shell = { pid: 10, name: "powershell.exe", argv: [POWERSHELL, ...HC_SHELL.slice(1)] };
+    const frontClaude = { pid: 11, name: "Claude.exe", argv: ["C:\\Users\\u\\.local\\bin\\Claude.exe", "--model", "x"] };
+    const record = terminal("t1", { cwd: "C:\\work", pid: 10, argv: HC_SHELL, foreground: shell });
+    const holder: { cores: FakeCore[] } = { cores: [] };
+    const ready = await setup([record], {
+      "terminal.get": () => ({ ...record, foreground: holder.cores[0]?.typed.length ? frontClaude : shell }),
+    }, undefined, undefined, {
+      platform: "win32",
+      processTable: async () => { polls += 1; return idle; },
+    });
+    holder.cores = ready.cores;
+    await agentStart({ name: "claude-1", kind: "claude", paneId: "t1" }, ready.socket);
+    // once to check the idle shell before typing; never again while polling once hc reports Claude in front
+    expect(polls).toBe(1);
+    expect(ready.cores[0]!.typed.map((w) => w.text).join("")).toBe("& 'claude'\r");
+
+    // when foreground is null after launch (older hc or nested shim), falls back to the process table
+    let fallbackPolls = 0;
+    const holder2: { cores: FakeCore[] } = { cores: [] };
+    const fallback = await setup([record], {
+      "terminal.get": () => ({ ...record, foreground: holder2.cores[0]?.typed.length ? null : shell }),
+    }, undefined, undefined, {
+      platform: "win32",
+      processTable: async () => { fallbackPolls += 1; return holder2.cores[0]?.typed.length ? [...idle, claude] : idle; },
+    });
+    holder2.cores = fallback.cores;
+    await agentStart({ name: "claude-2", kind: "claude", paneId: "t1" }, fallback.socket);
+    expect(fallbackPolls).toBe(2);
+  });
+
+  it("offers and starts agents on another machine from Windows when its core is supported, and refuses remote cores below 0.1.23", async () => {
     let reads = 0;
-    for (const [argv, name] of [[HC_SHELL, "powershell.exe"], [["/bin/bash"], "bash"]] as const) {
-      const { socket, cores } = await setup([terminal("lab/t1", { pid: 41, argv: [...argv], foreground: { pid: 41, name } })], {}, undefined, "lab", { platform: "win32", processTable: async () => { reads += 1; return idle; } });
-      expect((await agentManifests(socket)).manifests).toEqual([]);
-      await expect(agentStart({ name: "x", kind: "claude", paneId: "t1" }, socket)).rejects.toMatchObject({ code: "agent_pane_unsupported" });
-      await expect(agentStart({ name: "x", kind: "claude", paneId: "t9" }, socket)).rejects.toMatchObject({ code: "pane_not_found" });
+    // remote POSIX machine reached from a Windows host: uses POSIX quoting and remote foreground, never this PC's table
+    {
+      const shell = { pid: 41, name: "bash" };
+      const record = terminal("lab/t1", { cwd: "/home/u", pid: 41, argv: ["/bin/bash"], foreground: shell });
+      const holder: { cores: FakeCore[] } = { cores: [] };
+      const { socket, cores } = await setup([record], {
+        "terminal.get": () => ({ ...record, foreground: holder.cores[0]?.typed.length ? { pid: 42, name: "claude" } : shell }),
+      }, undefined, "lab", { platform: "win32", processTable: async () => { reads += 1; return idle; } });
+      holder.cores = cores;
+      const kinds = (await agentManifests(socket)).manifests.map((m) => m.agent);
+      expect(kinds).toContain("claude");
+      expect(kinds).toContain("codex");
+      expect(kinds).not.toContain("cmd");
+      await agentStart({ name: "x", kind: "claude", paneId: "t1" }, socket);
+      expect(cores[0]!.typed.map((w) => w.text).join("")).toBe("\u0015'claude'\r");
+    }
+    // remote Windows machine on hc >= 0.1.23: uses PowerShell quoting and remote foreground, never this PC's table
+    {
+      const shell = { pid: 41, name: "powershell.exe", argv: [POWERSHELL, ...HC_SHELL.slice(1)] };
+      const record = terminal("lab/t1", { cwd: "C:\\work", pid: 41, argv: HC_SHELL, foreground: shell });
+      const holder: { cores: FakeCore[] } = { cores: [] };
+      const { socket, cores } = await setup([record], {
+        "machine.list": () => ({ machines: [{ name: "lab", id: "lab-id", host: "lab", state: "connected", target: "lab", version: "0.1.23" }] }),
+        "terminal.get": () => ({ ...record, foreground: holder.cores[0]?.typed.length ? { pid: 42, name: "Claude.exe", argv: ["C:\\bin\\Claude.exe"] } : shell }),
+      }, undefined, "lab", { platform: "win32", processTable: async () => { reads += 1; return idle; } });
+      holder.cores = cores;
+      await expect(agentStart({ name: "x", kind: "cmd", paneId: "t1" }, socket)).rejects.toMatchObject({ code: "invalid_params" });
+      await agentStart({ name: "x", kind: "claude", paneId: "t1" }, socket);
+      expect(cores[0]!.typed.map((w) => w.text).join("")).toBe("& 'claude'\r");
+    }
+    // remote Windows machine below the hc 0.1.23 floor: refused at the remote core check without typing or scanning this PC's table
+    {
+      const shell = { pid: 41, name: "powershell.exe", argv: [POWERSHELL, ...HC_SHELL.slice(1)] };
+      const record = terminal("lab/t1", { cwd: "C:\\work", pid: 41, argv: HC_SHELL, foreground: shell });
+      const { socket, cores } = await setup([record], {
+        "machine.list": () => ({ machines: [{ name: "lab", id: "lab-id", host: "lab", state: "connected", target: "lab", version: "0.1.22" }] }),
+      }, undefined, "lab", { platform: "win32", processTable: async () => { reads += 1; return idle; } });
+      await expect(agentStart({ name: "x", kind: "claude", paneId: "t1" }, socket)).rejects.toThrow("herdr-core 0.1.23 or newer");
       expect(cores.flatMap((core) => core.typed)).toEqual([]);
     }
     expect(reads).toBe(0);
@@ -3255,6 +3320,7 @@ describe("another machine of the core, as its own PC (#2497)", () => {
     expect(snapshot.workspaces.map((w) => w.label)).toEqual(["lab work"]);
     expect(snapshot.panes.map((p) => [p.pane_id, p.cwd, p.parent_pane_id ?? null])).toEqual([["t1", "/there", null], ["t2", "/home/u", "t1"]]);
     expect(cores[0]!.calls.filter((call) => call.method === "doc.get").map((call) => call.params["on"])).toEqual(["lab-id", "lab-id"]);
+    expect(cores[0]!.calls.filter((call) => call.method === "terminal.list").map((call) => call.params["on"])).toEqual(["lab-id"]);
   });
 
   const remoteShell = terminal("lab/t1", { pid: 41, argv: ["/bin/bash"], foreground: { pid: 41, name: "bash" } });

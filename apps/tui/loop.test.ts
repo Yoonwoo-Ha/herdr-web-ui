@@ -656,3 +656,27 @@ describe("the loop", () => {
     expect(run.host.bytes().length).toBe(writtenBeforeIdle);
   }, TEST_MS);
 });
+
+// a colour-scheme notice makes the screen ask the host's colours again (host.refreshDisplay): the OSC 11 answer comes after the start probe
+it("follows the host's background colour after the start probe: light chrome on a light background, dark again on a dark one", async () => {
+  const run = await start({ fixture: demo, answerFirst: "\x1b]11;rgb:0000/0000/0000\x1b\\" });
+  await run.live();
+  expect(run.loop.report().theme).toBe("dark");
+  const dark = run.host.bytes().length;
+  run.type("\x1b]11;rgb:ffff/ffff/ffff\x1b\\");
+  await run.advance(FRAME_PASS_MS);
+  await run.settle();
+  expect(run.loop.report().theme).toBe("light");
+  expect(run.host.bytes().length).toBeGreaterThan(dark);
+  const light = run.host.bytes().length;
+  run.type("\x1b]11;rgb:f0f0/f0f0/f0f0\x07");
+  await run.advance(FRAME_PASS_MS);
+  await run.settle();
+  expect(run.loop.report().theme).toBe("light");
+  expect(run.host.bytes().length).toBe(light);
+  run.type("\x1b]11;#101010\x07");
+  await run.advance(FRAME_PASS_MS);
+  await run.settle();
+  expect(run.loop.report().theme).toBe("dark");
+  expect(run.host.bytes().length).toBeGreaterThan(light);
+}, TEST_MS);

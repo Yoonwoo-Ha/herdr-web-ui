@@ -3,7 +3,7 @@ import { type HerdrWire, serveWire } from "../herdr/wire.ts";
 import type { ProcessRow } from "../platform/windows-processes.ts";
 import { type HcConnection, HcError } from "../../../packages/hc/connection.ts";
 import { OPENCODE_UNTITLED_TITLE, paneSession } from "../../../packages/hc/agent-identity.ts";
-import { agentOfStatus, type CoreHost, coreHost, type FirstTurn, opencodeRecords, type SessionOf, type HcStatus } from "../../../packages/hc/snapshot.ts";
+import { agentOfStatus, type CoreHost, coreHost, effectiveStatus, type FirstTurn, opencodeRecords, type SessionOf, type HcStatus } from "../../../packages/hc/snapshot.ts";
 import { type CoreChange, coreModel, type SessionNote } from "../../../packages/hc/core-model.ts";
 import { EVENT_LINE_BYTES, openEventStream } from "../../../packages/hc/event-stream.ts";
 import { PanePlaces, REMOTE_PANE_READ_SNAPSHOT_MS } from "./core-wire-parts.ts";
@@ -174,12 +174,13 @@ export function coreWire(hc: HcConnection, observeSeen?: SeenObserver, options: 
       const selected = options.codexSession(terminal.address, front?.pid ?? 0, front?.argv ?? []);
       if (selected) return selected;
     }
-    const named = noteSession(terminal.address, terminal.status, terminal.records, terminal.labels);
+    const status = effectiveStatus(terminal.status, terminal.records);
+    const named = noteSession(terminal.address, status, terminal.records, terminal.labels);
     const titled = named.length === 0 || !terminal.title || !options.opencodeTitled ? [] : options.opencodeTitled(terminal.title);
     const ambiguous = terminal.title === OPENCODE_UNTITLED_TITLE || titled.length > 1;
     const roots = ambiguous && named.length > 0 && !severalNamed.has(terminal.address) && options.opencodeRoots
       ? options.opencodeRoots(named, front?.pid ?? null) : [];
-    return paneSession(agentOfStatus(terminal.status), { named, titled, pending: opencodeRecords(terminal.records), roots });
+    return paneSession(agentOfStatus(status), { named, titled, pending: opencodeRecords(terminal.records), roots });
   };
   const forgetTurns = (live: ReadonlySet<string>) => {
     for (const address of firstTurns.keys()) if (!live.has(address)) firstTurns.delete(address);

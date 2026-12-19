@@ -51,6 +51,13 @@ export const WRITE_AGAIN_PAUSE_MS = 1;
 export const LAUNCHER_STOP_LOOK_MS = 1;
 /** ...for this long at most; then the job counts as continued already, and the screen does not stop. */
 export const LAUNCHER_STOP_WAIT_MS = 2_000;
+/**
+ * A resize that reads no columns or no rows (a window drag can report a zero grid for a moment) is read again this
+ * often, and reported once the grid has both again (herdr 143bf5f)...
+ */
+export const ZERO_SIZE_LOOK_MS = 50;
+/** ...this many times at most; then the screen keeps the size it had, and the next resize reads it again. */
+export const ZERO_SIZE_LOOKS = 40;
 
 export const NO_DEADLINES: Deadlines = new Map();
 

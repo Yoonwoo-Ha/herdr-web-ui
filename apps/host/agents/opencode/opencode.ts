@@ -76,6 +76,8 @@ export function opencodeSessionOnScreen(pane: Pick<HerdrPane, "agent_session">):
  * Whether OpenCode 2's TUI keeps its session tabs on, run with this environment: `tabs.mode` in its `cli.json`, with
  * `OPENCODE_CLI_CONFIG_CONTENT` laid over it, is "on", or its default "auto" outside herdr and hc (no `HERDR_ENV=1`,
  * no `HC_TERMINAL_ID`), as 2.4.5 decides it. A part OpenCode cannot parse leaves its defaults, so it does here too.
+ * The `cli.json` of `OPENCODE_CONFIG_DIR`, when set, is read before the one under `XDG_CONFIG_HOME` (herdr 2713feb):
+ * the folder OpenCode is pointed at, as its commands are read (apps/host/skills/opencode.ts).
  */
 export function opencodeTabsOn(env: Record<string, string | undefined> = process.env, home = env["HOME"] || homedir()): boolean {
   // each layer's older `enabled` is read as its `mode` before the layers merge, as OpenCode's config does
@@ -86,7 +88,9 @@ export function opencodeTabsOn(env: Record<string, string | undefined> = process
     } catch { return undefined; }
   };
   const overlay = env["OPENCODE_CLI_CONFIG_CONTENT"];
+  const configDir = env["OPENCODE_CONFIG_DIR"];
   const mode = (overlay === undefined ? undefined : modeOf(() => overlay))
+    ?? (configDir ? modeOf(() => readConfigText(join(configDir, "cli.json"), 65_536)) : undefined)
     ?? modeOf(() => readConfigText(join(env["XDG_CONFIG_HOME"] || join(home, ".config"), "opencode", "cli.json"), 65_536))
     ?? "auto";
   return mode === "on" || (mode === "auto" && env["HERDR_ENV"] !== "1" && !env["HC_TERMINAL_ID"]);

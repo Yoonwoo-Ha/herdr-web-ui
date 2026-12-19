@@ -12,7 +12,7 @@ import { foreignLayout, OVIS_LAYOUT_DOC, type PaneDirection } from "../../../pac
 import { AGENT_LABELS, isCmdProcess, isHermesInstalledLauncher, SHELL_AGENT_KINDS } from "../../../packages/hc/agent-identity.ts";
 import { AGENT_INPUT_DRAFT_MESSAGE } from "../../../packages/protocol/submit-outcome.ts";
 import { isRecord } from "../../../packages/hc/record.ts";
-import { agentInfoOf, agyPlanReview, coreHost, type FirstTurn, type SessionOf, type HcTerminal, hcKeyName, HERDR_PROTOCOL, keyBytes, LAYOUT_DOC, onOtherMachine, OTHER_WORKSPACE_ID, paneOf as buildPane, processInfoOf, runsCommandString, SPACE_LABEL, TAB_LABEL, WORKSPACE_NAME_LABEL } from "../../../packages/hc/snapshot.ts";
+import { agentInfoOf, agyPlanReview, coreHost, effectiveStatus, type FirstTurn, type SessionOf, type HcTerminal, hcKeyName, HERDR_PROTOCOL, keyBytes, LAYOUT_DOC, onOtherMachine, OTHER_WORKSPACE_ID, paneOf as buildPane, processInfoOf, runsCommandString, SPACE_LABEL, TAB_LABEL, terminalPlatform, WORKSPACE_NAME_LABEL } from "../../../packages/hc/snapshot.ts";
 import { AdapterError } from "../../../packages/hc/errors.ts";
 import { decided, type HandOff, handOverAs, handOverHeld, HerdrError, UNNAMED } from "../herdr/channel.ts";
 import { layoutCalls, LayoutStore, moveBesideEdit, newLayoutId, ownsLayout, ratioEdit, readCore, RESIZE_STEP, resizeEdit, swapEdit, zoomEdit } from "../../../packages/hc/layout-ops.ts";
@@ -37,12 +37,12 @@ const CODEX_VALUE_FLAGS = new Set(["-c", "--config", "--enable", "--disable", "-
 export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurns: (live: ReadonlySet<string>) => void, options: AdapterOptions, layoutChanged: () => void, places: PanePlaces, sessionOf?: SessionOf): (request: Request) => Promise<Reply> {
   const platform = options.platform ?? process.platform;
   const processTable = options.processTable ?? windowsProcessTable;
-  /** A Windows pane's programs are read off this PC's process table, which says nothing of another machine's. */
-  const programsUnseen = platform === "win32" && options.otherMachine === true;
   const localLinux = !options.otherMachine && platform === "linux";
   const missingJob = (t: HcTerminal) => localLinux && t.state === "live" && !onOtherMachine(t.address) && !t.foreground && t.pid != null;
-  const needsJob = (t: HcTerminal) => missingJob(t) && t.status?.app === "codex";
-  const startupJob = (t: HcTerminal) => missingJob(t) && !t.status?.app ? linuxCodexStartup(t.pid!) : null;
+  /** the app a terminal's shown report names (snapshot.ts `effectiveStatus`): its root report's, else a blocked child record's */
+  const reportedApp = (t: HcTerminal) => effectiveStatus(t.status, t.records)?.app;
+  const needsJob = (t: HcTerminal) => missingJob(t) && reportedApp(t) === "codex";
+  const startupJob = (t: HcTerminal) => missingJob(t) && !reportedApp(t) ? linuxCodexStartup(t.pid!) : null;
   function withJob(t: HcTerminal): HcTerminal {
     if (!needsJob(t)) return t;
     const foreground = linuxForegroundJob(t.pid!);
@@ -422,11 +422,9 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
    * child, and the shell was in front): there it is what is below the shell in this PC's process
    * table, in lower case as Windows takes a name in any.
    */
-  const running = async (record: HcTerminal, timeoutMs: number): Promise<string[][] | null> => {
-    if (platform !== "win32") {
-      const front = record.foreground;
-      return front && front.pid !== record.pid ? [[front.name, ...(front.argv ?? []).slice(0, 2)].flatMap((part) => part.split("/"))] : [];
-    }
+  const running = async (record: HcTerminal, timeoutMs: number, on: NodeJS.Platform = platform): Promise<string[][] | null> => {
+    // another machine's programs are in no table of this PC's: hc names them there, on Windows from 0.1.21 (`programPlatform`)
+    if (on !== "win32" || options.otherMachine) return inFront(record, on) ?? [];
     if (!record.pid) return null;
     const rows = await processTable(timeoutMs);
     // a PC runs hundreds of processes: none at all is a table that could not be read
@@ -434,6 +432,29 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
     return descendantProcesses(rows, record.pid).filter((entry) => !CONSOLE_HOSTS.has(windowsProgram(entry.argv[0] ?? "")))
       .map((entry) => entry.argv.slice(0, 2).flatMap((word) => word.toLowerCase().split(/[\\/]/)));
   };
+
+  /**
+   * The program hc names in front of a pane's shell, by the parts of the words that name it, as `running` reads them;
+   * null for the shell itself or none. On Windows hc names the shell in front whatever it runs before 0.1.21, and from
+   * then the newest program the shell started (herdr-core windows_foreground.rs, a0f3347): a program below it that was
+   * started through a shim (a `.cmd` running node) may still be named by the shim only.
+   */
+  const inFront = (record: HcTerminal, on: NodeJS.Platform): string[][] | null => {
+    const front = record.foreground;
+    if (!front || front.pid === record.pid) return null;
+    const words = [front.name, ...(front.argv ?? []).slice(0, 2)];
+    return [on === "win32" ? words.flatMap((word) => word.toLowerCase().split(/[\\/]/)) : words.flatMap((part) => part.split("/"))];
+  };
+  /**
+   * The platform a pane's programs run on, which its start line is typed for and what runs in it is read on: this PC's
+   * for its own core. Another machine's is read off its folder (snapshot.ts `terminalPlatform`), POSIX unless that
+   * shows Windows. Its programs are in no table of this PC's, and a Windows core names the program its shell runs only
+   * from hc 0.1.21 (`inFront`): null for an older one, or one whose version machine.list no longer tells.
+   */
+  // Every supported remote core is >= 0.1.23 (MachineScopedConnection enforces that floor before calls run), so
+  // remote Windows cores already report foreground children (herdr-core a0f3347).
+  const programPlatform = (record: HcTerminal): NodeJS.Platform =>
+    !options.otherMachine ? platform : terminalPlatform(record.foreground?.cwd || record.cwd, "elsewhere") === "windows" ? "win32" : "linux";
 
   /** A remote Linux hc can omit the foreground for Codex 0.176+. Read only the native process's argv[0]:
    * Linux also gives a shell script named codex the command name "codex". */
@@ -632,7 +653,6 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
     // agent.start here so the adapter checks for an idle shell. Its resolved executable is local, and
     // `cmd` is cmd.exe on Windows; neither Windows nor a machine-scoped adapter offers Command Code.
     async "server.agent_manifests"() {
-      if (programsUnseen) return { manifests: [] };
       const manifests = Object.keys(AGENT_LABELS).filter((agent) => agent === "cmd" ? platform !== "win32" && !options.otherMachine : !SHELL_AGENT_KINDS.some((kind) => kind === agent))
         .map((agent) => ({ agent, source: "herdr-core", source_kind: "herdr-core", local_override_shadowing_remote: false }));
       return { manifests };
@@ -642,7 +662,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       const kind = params["kind"];
       if (typeof kind !== "string" || !/^[a-z][a-z0-9-]*$/.test(kind)) throw new AdapterError("invalid_params", "kind is required");
       // Command Code's command `cmd` is cmd.exe here, which would answer as a started agent
-      if (platform === "win32" && kind === "cmd") throw new AdapterError("invalid_params", "Command Code's command is cmd.exe on Windows");
+      if (!options.otherMachine && platform === "win32" && kind === "cmd") throw new AdapterError("invalid_params", "Command Code's command is cmd.exe on Windows");
       const args = Array.isArray(params["args"]) ? params["args"].filter((arg): arg is string => typeof arg === "string") : [];
       // a control character could end the quoted line early and type something else
       if (args.some((arg) => /[\u0000-\u001f\u007f]/.test(arg))) throw new AdapterError("invalid_params", "an argument holds a control character");
@@ -662,14 +682,17 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       // connection's typing lease can hold it at the gate, and its holder may start a program in that shell meanwhile
       let line = "";
       let launching: Awaited<ReturnType<typeof terminal>> | undefined;
+      /** the platform the pane's programs run on (`programPlatform`) */
+      let on: NodeJS.Platform = platform;
       await inTurn(paneId, () => decided(hand, async () => {
         const ready = await terminal(paneId);
-        if (programsUnseen) throw new AdapterError("agent_pane_unsupported", `pane ${paneId} is on another machine, whose programs this PC cannot see`);
+        on = programPlatform(ready);
+        if (on === "win32" && kind === "cmd") throw new AdapterError("invalid_params", "Command Code's command is cmd.exe on Windows");
         // the terminal's own program must be a plain shell: one the app started as a program (`claude`)
         // is in front of itself too, and `sh -c claude` (a template, a line) runs it under dash's pid.
         // Such a pane never takes a start: no retry
         const own = ready.argv ?? [];
-        const shell = startShellOf(own, platform);
+        const shell = startShellOf(own, on);
         if (shell === null) throw new AdapterError("agent_pane_unsupported", `pane ${paneId} runs no shell of its own to start an agent in`);
         // fish reads a backslash inside single quotes as an escape: the argument would change
         const front = ready.foreground;
@@ -679,9 +702,10 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
         const agentArgs = program === undefined || kind === "cmd" ? args : [];
         line = startLine(shell, run, agentArgs);
         // and a plain shell in front now: a program it runs, or one it `exec`ed (same pid, `exec bash -c …` too), would take the line
-        if (!ready.pid || front?.pid !== ready.pid || startShellOf(frontArgv, platform) === null) throw new AdapterError("agent_pane_busy", `pane ${paneId} has no idle shell in front`);
-        // on Windows the shell is in front whatever it runs: what it runs is below it
-        if (platform === "win32") {
+        if (!ready.pid || front?.pid !== ready.pid || startShellOf(frontArgv, on) === null) throw new AdapterError("agent_pane_busy", `pane ${paneId} has no idle shell in front`);
+        // on Windows the shell is in front whatever it runs before hc 0.1.21, and hc samples what is in front only twice a
+        // second: what it runs is below it in this PC's table. Another machine's is not in it: hc's foreground says
+        if (on === "win32" && !options.otherMachine) {
           const programs = await running(ready, AGENT_START_MS);
           if (programs === null) throw new AdapterError("agent_pane_busy", `what runs in pane ${paneId} could not be read`);
           if (programs.length > 0) throw new AdapterError("agent_pane_busy", `pane ${paneId} has no idle shell in front`);
@@ -695,7 +719,8 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       // command-not-found handler runs in front too, and then the shell is back
       const deadline = Date.now() + AGENT_START_MS;
       const runName = basename(run);
-      const remoteCodex = options.otherMachine && kind === "codex";
+      const remotePoll = Boolean(options.otherMachine);
+      const remoteCodex = remotePoll && on !== "win32" && kind === "codex";
       const failed = () => new AdapterError("agent_start_failed", `${kind} did not come up in pane ${paneId}`);
       // A shorter hc transport timeout can drop every attach. Cancel just this read and do not wait for the cancellation reply.
       const beforeDeadline = async <T>(read: (signal: AbortSignal) => Promise<T>): Promise<T> => {
@@ -710,7 +735,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
           return value;
         } finally { clearTimeout(timer); }
       };
-      const poll = () => remoteCodex ? beforeDeadline((signal) => terminal(paneId, "agent_start_failed", signal)) : terminal(paneId);
+      const poll = () => remotePoll ? beforeDeadline((signal) => terminal(paneId, "agent_start_failed", signal)) : terminal(paneId);
       const sameLaunch = (t: Awaited<ReturnType<typeof terminal>>) => launching?.address === t.address
         && launching.pid === t.pid && launching.created_ms === t.created_ms && launching.identity === t.identity;
       let left = false;
@@ -732,7 +757,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
           }
         }
         const record = withJob(sampled);
-        if (remoteCodex && !record.foreground && record.pid != null && (!record.status?.app || record.status.app === "codex")) {
+        if (remoteCodex && !record.foreground && record.pid != null && (!reportedApp(record) || reportedApp(record) === "codex")) {
           const job = await remoteCodexJob(record.pid, async (argv) => {
             const ran = await beforeDeadline((signal) => hc.call("machine.exec", { argv, timeout: 1 }, undefined, signal).catch(() => null));
             return ran?.code === 0 && !ran.timed_out && !ran.truncated ? Buffer.from(ran.stdout, "base64").toString("utf8") : null;
@@ -740,24 +765,29 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
           if (job) {
             const now = await poll();
             if (now.address !== sampled.address || now.pid !== sampled.pid || now.created_ms !== sampled.created_ms || now.identity !== sampled.identity
-              || (now.status?.app && now.status.app !== "codex")
+              || (reportedApp(now) && reportedApp(now) !== "codex")
               || (now.foreground && (now.foreground.pid !== job.pid || now.foreground.name !== job.name))) throw failed();
             return { type: "agent_started", pane_id: paneId };
           }
         }
-        const programs = await running(record, Math.max(500, deadline - Date.now()));
+        // hc 0.1.21+ names the agent in front of a Windows shell itself: this PC's whole table is read only when it does not
+        const named = on === "win32" ? inFront(record, on) : null;
+        const programs = named && namesAgent(named.flat(), kind) ? named : await running(record, Math.max(500, deadline - Date.now()), on);
         if (programs?.length) {
-          const installedHermes = kind === "hermes" && platform !== "win32" && isHermesInstalledLauncher(record.foreground?.argv ?? []);
+          const installedHermes = kind === "hermes" && on !== "win32" && isHermesInstalledLauncher(record.foreground?.argv ?? []);
           const front = record.foreground;
           const started = kind === "cmd"
             ? !!front && isCmdProcess(front.argv?.length ? front.argv : [front.name])
             : installedHermes || namesAgent(programs.flat(), kind);
-          if (started) return { type: "agent_started", pane_id: paneId };
+          if (started) {
+            if (remotePoll && Date.now() >= deadline) throw failed();
+            return { type: "agent_started", pane_id: paneId };
+          }
           // a shell still reading its rc files puts programs of its own in front (conda, brew, a prompt's git) before
           // it reads the typed line (#5061): only one the line ran, or a command-not-found handler named for it
           // (`… -- amp`, `command not found: amp`), ends the start. A word naming the kind whole (`claude`,
           // `claude.exe`), not one only starting with it (`claude-tools`)
-          left ||= platform === "win32" || [front?.name ?? "", ...(front?.argv ?? [])].some((word) => word === run
+          left ||= on === "win32" || [front?.name ?? "", ...(front?.argv ?? [])].some((word) => word === run
             || word.split(/[\\/\s:]/).some((part) => part === runName || part.toLowerCase() === command || part.toLowerCase().startsWith(`${command}.`)));
         } else if (programs && left) throw new AdapterError("agent_start_failed", `${kind} did not start in pane ${paneId}`);
         const remaining = deadline - Date.now();
@@ -803,7 +833,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
         const pane = await paneOf(paneId, "agent_not_found");
         const current = await terminal(paneId, "agent_not_found");
         if (!pane.agent) throw new AdapterError("agent_not_found", `no agent in pane ${paneId}`);
-        const force = agyPlanReview(current.status);
+        const force = agyPlanReview(effectiveStatus(current.status, current.records));
         // past hc's quiet pause, a send it still holds waits for a draft typed in the terminal (hc 0.1.20+), which the
         // person cannot send or clear from Ovis while this message holds the pane: hc is asked to drop it, and only
         // its own `cancelled` says nothing was typed. A send it had begun typing answers as usual

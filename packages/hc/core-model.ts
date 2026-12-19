@@ -9,7 +9,7 @@ import type { CoreStatusTime } from "../protocol/protocol.ts";
 import { titleStatus } from "./agent-identity.ts";
 import { OVIS_LAYOUT_DOC } from "./layout-doc.ts";
 import { isRecord } from "./record.ts";
-import { agentOf, agentStatusOf, type CoreHost, coreStatusTime, type FirstTurn, foregroundOf, type HcForeground, type HcStatus, LAYOUT_DOC, onOtherMachine, reportedFacts, shownStatusOf } from "./snapshot.ts";
+import { agentOf, agentStatusOf, type CoreHost, coreStatusTime, effectiveStatus, type FirstTurn, foregroundOf, type HcForeground, type HcStatus, LAYOUT_DOC, onOtherMachine, reportedFacts, shownStatusOf } from "./snapshot.ts";
 
 /**
  * What of a status the rows draw beyond its state, as `coreModel` compares reports: the kind and
@@ -41,6 +41,17 @@ function statusOf(reported: unknown): HcStatus | null {
   if (!isRecord(reported) || typeof reported["state"] !== "string") return null;
   const { app, kind, msg } = reported;
   return { state: reported["state"], ...(typeof app === "string" ? { app } : {}), ...(typeof kind === "string" ? { kind } : {}), ...(typeof msg === "string" ? { msg } : {}) };
+}
+
+/**
+ * The report a record or a `status` event is shown by (snapshot.ts `effectiveStatus`): its root report as hc sent it,
+ * else its first blocked child record, and the time its state changed, which only a root report dates on every core.
+ */
+function shownReport(reported: unknown, records: unknown, ms: unknown): { raw: unknown; status: HcStatus | null; time: CoreStatusTime | undefined } {
+  const root = statusOf(reported);
+  if (root) return { raw: reported, status: root, time: coreStatusTime(root, ms) };
+  const child = effectiveStatus(null, records);
+  return { raw: child, status: statusOf(child), time: undefined };
 }
 
 /** A terminal's labels as hc sends them, its string values only. */
@@ -105,12 +116,12 @@ export function coreModel({ firstTurn, host, observeSeen, noteSession }: CoreMod
   let early: HcEvent[] | null = [];
   const remember = (record: unknown) => {
     if (!isRecord(record) || typeof record["address"] !== "string") return;
-    const status = statusOf(record["status"]);
+    const { status, time } = shownReport(record["status"], record["records"], record["status_ms"]);
     const turn = typeof record["turn"] === "number" ? record["turn"] : 0;
     const labels = labelsOf(record["labels"]);
     const first = firstTurn({ address: record["address"], turn });
     noteSession?.(record["address"], status, record["records"], labels);
-    known.set(record["address"], { status, time: coreStatusTime(status, record["status_ms"]), front: foregroundOf(record["foreground"]), cwd: typeof record["cwd"] === "string" ? record["cwd"] : undefined, argv: Array.isArray(record["argv"]) && record["argv"].every((word) => typeof word === "string") ? record["argv"] : undefined, pid: typeof record["pid"] === "number" ? record["pid"] : null, title: typeof record["title"] === "string" ? record["title"] : null, turn, first, labels, shown: shownStatusOf(status, turn, labels, first) });
+    known.set(record["address"], { status, time, front: foregroundOf(record["foreground"]), cwd: typeof record["cwd"] === "string" ? record["cwd"] : undefined, argv: Array.isArray(record["argv"]) && record["argv"].every((word) => typeof word === "string") ? record["argv"] : undefined, pid: typeof record["pid"] === "number" ? record["pid"] : null, title: typeof record["title"] === "string" ? record["title"] : null, turn, first, labels, shown: shownStatusOf(status, turn, labels, first) });
     observeSeen?.(record["address"], turn, labels);
   };
   const told = (paneId: string, status: HcStatus | null, shown: AgentStatus, time = known.get(paneId)?.time): CoreChange => ({ type: "status", terminal: paneId, status, shown, agent: agentNow(status, known.get(paneId)), ...(time ? { core_status_time: time } : {}) });
@@ -134,16 +145,14 @@ export function coreModel({ firstTurn, host, observeSeen, noteSession }: CoreMod
     switch (event.type) {
       case "status": {
         if (!paneId) return [];
-        const report = event.data?.["status"];
+        const { raw, status, time } = shownReport(event.data?.["status"], event.data?.["records"], event.data?.["status_ms"]);
         // a new kind, message or progress step (or one gone) reaches the rows through a fresh snapshot
-        const facts = shownFacts(report);
+        const facts = shownFacts(raw);
         const before = reported.get(paneId) ?? NO_FACTS;
         reported.set(paneId, facts);
         const changes = facts !== before ? [changed("updated", paneId)] : [];
-        const status = statusOf(report);
         noteSession?.(paneId, status, event.data?.["records"], known.get(paneId)?.labels);
         const entry = known.get(paneId);
-        const time = coreStatusTime(status, event.data?.["status_ms"]);
         if (!entry) return [...changes, told(paneId, status, agentStatusOf(status), time)];
         const was = entry.status?.state;
         entry.status = status;
@@ -222,7 +231,7 @@ export function coreModel({ firstTurn, host, observeSeen, noteSession }: CoreMod
     const here = (Array.isArray(terminals) ? terminals : []).filter((terminal) => !isRecord(terminal) || typeof terminal["address"] !== "string" || !onOtherMachine(terminal["address"]));
     for (const terminal of here) {
       if (!isRecord(terminal) || typeof terminal["address"] !== "string" || reported.has(terminal["address"])) continue;
-      reported.set(terminal["address"], shownFacts(terminal["status"]));
+      reported.set(terminal["address"], shownFacts(shownReport(terminal["status"], terminal["records"], undefined).raw));
     }
     for (const record of here) remember(record);
     const waiting = early ?? [];

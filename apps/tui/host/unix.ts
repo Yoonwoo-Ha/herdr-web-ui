@@ -1,10 +1,10 @@
 import { FFIType } from "bun:ffi";
 import { readdirSync, readFileSync, writeSync } from "node:fs";
 import { constants } from "node:os";
-import { LAUNCHER_STOP_LOOK_MS, LAUNCHER_STOP_WAIT_MS, WRITE_AGAIN_LIMIT, WRITE_AGAIN_PAUSE_MS } from "../model/deadlines.ts";
+import { LAUNCHER_STOP_LOOK_MS, LAUNCHER_STOP_WAIT_MS, WRITE_AGAIN_LIMIT, WRITE_AGAIN_PAUSE_MS, ZERO_SIZE_LOOK_MS, ZERO_SIZE_LOOKS } from "../model/deadlines.ts";
 import { guardedHost, type HostHooks } from "./guard.ts";
 import { openHold, SCREEN_HOLD } from "./hold.ts";
-import type { Host } from "./index.ts";
+import type { Host, HostSize } from "./index.ts";
 import { openLibc } from "./libc.ts";
 
 type Listener = () => void;
@@ -155,7 +155,14 @@ export interface UnixHostParts {
   stop: (giveBack: () => void, decide: (settle: (continued: boolean) => void) => void) => void;
   /** whether a process is stopped, or about to stop (`stopping`) */
   stopping: (pid: number) => boolean;
+  /** arms a one-shot timer and returns its cancel (setTimeout by default) */
+  timer: (ms: number, fire: () => void) => () => void;
 }
+
+const timeout = (ms: number, fire: () => void) => {
+  const timer = setTimeout(fire, ms);
+  return () => clearTimeout(timer);
+};
 
 const pauseCell = new Int32Array(new SharedArrayBuffer(4));
 /** a synchronous wait that does not spin: writes are synchronous, so the retry must be too */
@@ -176,6 +183,7 @@ export function createUnixHost(parts: Partial<UnixHostParts> = {}): Host {
   const env = parts.env ?? process.env;
   const write = parts.writeSync ?? writeSync;
   const pause = parts.pause ?? pauseSync;
+  const timer = parts.timer ?? timeout;
   const signalLibc = openSignal();
   // A process group that leads its session (a pty's entry run on its own, with no job-control shell above it) is
   // orphaned: the system drops SIGTSTP's default stop there, and only SIGSTOP stops it. No shell's `fg` comes there.
@@ -191,6 +199,15 @@ export function createUnixHost(parts: Partial<UnixHostParts> = {}): Host {
   // the launcher's file, when a launcher started this screen: opened now, so that saying what is held is one write
   const hold = env[SCREEN_HOLD] ? openHold(env[SCREEN_HOLD]) : null;
   let sink: ((bytes: Uint8Array) => void) | null = null;
+  // the last grid read with both columns and rows: a zero read mid-drag keeps it instead of turning into 80x24
+  let known: HostSize | null = null;
+  const sample = (): HostSize | null => {
+    const { columns = 0, rows = 0 } = stdout;
+    return columns > 0 && rows > 0 ? { cols: columns, rows } : null;
+  };
+  // the looks again after a zero resize, until a grid or their limit: cancelled at the next resize and at unhook
+  let zeroLook: (() => void) | null = null;
+  const stopZeroLook = () => { zeroLook?.(); zeroLook = null; };
 
   const readAll = () => {
     for (let chunk = stdin.read(); chunk !== null; chunk = stdin.read()) {
@@ -216,7 +233,11 @@ export function createUnixHost(parts: Partial<UnixHostParts> = {}): Host {
         }
       }
     },
-    size: () => ({ cols: stdout.columns || 80, rows: stdout.rows || 24 }),
+    size: () => {
+      known = sample() ?? known;
+      // nothing read yet (at startup): a missing side is the classic 80x24's
+      return known ?? { cols: stdout.columns || 80, rows: stdout.rows || 24 };
+    },
     startReading(onBytes) {
       sink = onBytes;
       stdin.on("readable", readAll);
@@ -229,22 +250,36 @@ export function createUnixHost(parts: Partial<UnixHostParts> = {}): Host {
       // a paused stdin still holds the loop open in Bun; unref lets the process end, and fd 0 stays open
       stdin.unref?.();
     },
-    timer(ms, fire) {
-      const timer = setTimeout(fire, ms);
-      return () => clearTimeout(timer);
-    },
+    timer,
     now: () => performance.now(),
     hook(hooks: HostHooks) {
+      known = sample() ?? known;
       const signals = SIGNALS.map((name) => [name, () => hooks.signal(name)] as const);
+      // A window drag can report a grid of no columns or no rows for a moment (herdr 143bf5f): that read is no size
+      // to lay the screen out at. It is read again a while apart, and the resize told once both sides are back.
+      const resized = () => {
+        stopZeroLook();
+        if (sample()) { hooks.resize(); return; }
+        let looks = 0;
+        const look = () => {
+          zeroLook = timer(ZERO_SIZE_LOOK_MS, () => {
+            zeroLook = null;
+            if (sample()) hooks.resize();
+            else if (++looks < ZERO_SIZE_LOOKS) look();
+          });
+        };
+        look();
+      };
       for (const [name, listener] of signals) proc.on(name, listener);
       proc.on("exit", hooks.exit);
-      stdout.on("resize", hooks.resize);
+      stdout.on("resize", resized);
       proc.on("SIGTSTP", hooks.stop);
       proc.on("SIGCONT", hooks.cont);
       return () => {
+        stopZeroLook();
         for (const [name, listener] of signals) proc.off(name, listener);
         proc.off("exit", hooks.exit);
-        stdout.off("resize", hooks.resize);
+        stdout.off("resize", resized);
         proc.off("SIGTSTP", hooks.stop);
         proc.off("SIGCONT", hooks.cont);
       };

@@ -11,7 +11,7 @@ import { BRIDGE_PORT_TAKEN } from "./machine-setup.ts";
 import type { CompletionTracker } from "../../panes/completion.ts";
 import { MachineManager } from "./machines.ts";
 import type { PushService } from "../notify/push-payload.ts";
-import { forwardSaysReady, forwardUsesStderrFile, isLocalForwardBindFailure, MAX_FORWARD_PORT_RETRIES, refusalHint, SshConnection, sshClient, sshVerboseLine, stdioSocketForward, sweepSshDirs } from "./ssh.ts";
+import { forwardSaysReady, forwardUsesStderrFile, isLocalForwardBindFailure, MAX_FORWARD_PORT_RETRIES, posixRunCommand, refusalHint, SshConnection, sshClient, sshVerboseLine, stdioSocketForward, sweepSshDirs } from "./ssh.ts";
 import { posixHost, type HostInspection } from "./remote-host.ts";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 
@@ -200,7 +200,7 @@ describe.skipIf(process.platform === "win32")("SSH without connection sharing", 
     expect(await ssh.run("true")).toBe("ran\n");
     expect(prompts).toEqual([]);
     expect(ssh.usedSecret).toBe(false);
-    const run = calls().find((line) => line.endsWith("sh -c 'true'"))!;
+    const run = calls().find((line) => line.endsWith("sh -s"))!;
     expect(run).toContain("BatchMode=yes");
     expect(run).toContain("StrictHostKeyChecking=yes");
     expect(ssh.connected()).toBe(true);
@@ -219,7 +219,7 @@ describe.skipIf(process.platform === "win32")("SSH without connection sharing", 
     const { root, ssh, calls, ask } = fixture({}, { onPath: false });
     await ssh.start(ask("unused"));
     expect(await ssh.run("true")).toBe("ran\n");
-    expect(calls().some((line) => line.endsWith("sh -c 'true'"))).toBe(true);
+    expect(calls().some((line) => line.endsWith("sh -s"))).toBe(true);
     // the sftp beside it, told to start that ssh rather than its own build's
     await ssh.upload(join(root, "calls"), String.raw`C:\Users\pc\bundle`);
     expect(calls().some((line) => line.startsWith(`sftp -S ${join(root, "bin", "ssh")} `))).toBe(true);
@@ -249,7 +249,7 @@ describe.skipIf(process.platform === "win32")("SSH without connection sharing", 
     expect(await ssh.run("true")).toBe("ran\n");
     expect(prompts).toEqual([{ prompt: "Enter passphrase for key 'k': ", hostKey: false }]);
     expect(ssh.usedSecret).toBe(true);
-    expect(calls().filter((line) => line.endsWith("sh -c 'true'")).every((line) => line.includes("BatchMode=no"))).toBe(true);
+    expect(calls().filter((line) => line.endsWith("sh -s")).every((line) => line.includes("BatchMode=no"))).toBe(true);
     // a keyboard-interactive prompt is the server's text, and cmd would parse it as a command line
     expect(calls().filter((line) => !line.includes("PreferredAuthentications=none") && !line.includes(" -G ")).every((line) => line.includes("KbdInteractiveAuthentication=no"))).toBe(true);
   });
@@ -719,5 +719,43 @@ describe("which OpenSSH runs", () => {
   it("stays the one on PATH without Git, and on other systems", () => {
     expect(sshClient({ platform: "win32", env: programFiles, which: () => null, registry: noRegistry, exists: () => false })).toEqual(plain);
     expect(sshClient({ platform: "linux", env: {}, which: () => "/usr/bin/git", registry: () => "/opt/git", exists: () => true })).toEqual(plain);
+  });
+});
+
+describe("how a POSIX script goes over SSH", () => {
+  const script = "set -eu\nval=\"$OVIS_SSH_TEST\"\nprintf '%s:%s\\n' \"$val\" \"$(cat)\"";
+
+  it("sends a script without a stdin payload on sh -s's stdin, and keeps $, backticks, double quotes and newlines off the command line when stdin carries a payload", () => {
+    const plain = posixRunCommand(script, false);
+    expect(plain.command).toBe("sh -s");
+    expect(new TextDecoder().decode(plain.stdin)).toBe(`${script}\n`);
+
+    const streamed = posixRunCommand(script, true);
+    expect(streamed.stdin).toBeUndefined();
+    expect(streamed.command).not.toMatch(/[$`"\r\n]/);
+  });
+
+  it.skipIf(process.platform === "win32")("runs both forms intact under a POSIX shell and hands a payload stream to the script on fd 0", async () => {
+    const plain = posixRunCommand("printf '%s\\n' \"$OVIS_SSH_TEST\"\nprintf 'second\\n'", false);
+    const plainProc = Bun.spawn(["/bin/sh", "-c", plain.command], {
+      stdin: new Blob([new Uint8Array(plain.stdin!)]), stdout: "pipe", stderr: "pipe",
+      env: { ...process.env, OVIS_SSH_TEST: "from-stdin" },
+    });
+    expect(await plainProc.exited).toBe(0);
+    expect(await new Response(plainProc.stdout).text()).toBe("from-stdin\nsecond\n");
+
+    const streamed = posixRunCommand(script, true);
+    // double-quoted around the command as Windows OpenSSH hands it to a WSL login shell: nothing inside expands
+    const streamedProc = Bun.spawn(["/bin/sh", "-c", `eval "${streamed.command}"`], {
+      stdin: new Blob(["payload-bytes"]), stdout: "pipe", stderr: "pipe",
+      env: { ...process.env, OVIS_SSH_TEST: "from-base64" },
+    });
+    expect(await streamedProc.exited).toBe(0);
+    expect(await new Response(streamedProc.stdout).text()).toBe("from-base64:payload-bytes\n");
+
+    const failed = posixRunCommand("set -eu\nfalse\necho unreachable", true);
+    const failedProc = Bun.spawn(["/bin/sh", "-c", failed.command], { stdin: new Blob(["x"]), stdout: "pipe", stderr: "pipe" });
+    expect(await failedProc.exited).toBe(1);
+    expect(await new Response(failedProc.stdout).text()).toBe("");
   });
 });

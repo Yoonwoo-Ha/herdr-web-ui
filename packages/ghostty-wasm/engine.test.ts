@@ -1200,4 +1200,52 @@ describe("the engine's row reading, search and key encoding", () => {
     });
     expect(seen).toEqual(cases.map(([name]) => ({ name, trap: true, marked: true, by: true, browserTrap: true, browserMarked: false })));
   });
+
+  it("cursor move onto a page whose style table is full keeps an open OSC 8 hyperlink alive without corrupting memory", () => {
+    const module = new GhosttyModule(instantiate());
+    const { engine } = screenEngine(10, 3, { scrollbackBytes: 10_000_000 }, module);
+    const { engine: peerA } = screenEngine(10, 3, { scrollbackBytes: 10_000_000 }, module);
+    const { engine: peerB } = screenEngine(10, 3, { scrollbackBytes: 10_000_000 }, module);
+    try {
+      // Populate the 32-byte hyperlink size-class freelist so freeing a null pointer on an unpatched
+      // ReleaseSmall build visibly writes the freelist head into low linear memory (bytes 28..31).
+      engine.write(bytesOf("\x1b]8;id=a;https://a.example\x1b\\"));
+      peerA.write(bytesOf("\x1b]8;id=b;https://b.example\x1b\\"));
+      peerB.write(bytesOf("\x1b]8;id=c;https://c.example\x1b\\"));
+      engine.write(bytesOf("\x1b]8;;\x1b\\"));
+      peerA.write(bytesOf("\x1b]8;;\x1b\\"));
+      peerB.write(bytesOf("\x1b]8;;\x1b\\"));
+
+      // Fill the first page's 128-slot style set (103 distinct non-default styles with load factor 0.8125),
+      // then scroll across the 4223-row page boundary onto a second page while row 1 of the viewport stays on page 1.
+      let setup = "";
+      for (let i = 1; i <= 103; i++) setup += `\x1b[48;2;0;0;${i}mx`;
+      setup += `\x1b[0m${"\r\n".repeat(4223 - 10)}`;
+      engine.write(bytesOf(setup));
+
+      const lowBefore = [...new Uint8Array(module.exports.memory.buffer, 0, 64)];
+      // Move back onto the full page with both a non-default style and an open OSC 8 hyperlink:
+      // style migration replaces the destination page; the hyperlink must survive and close cleanly.
+      engine.write(bytesOf("\x1b[1m\x1b]8;id=keep;https://example.com/5296\x1b\\\x1b[1;1Hy\x1b]8;;\x1b\\z\x1b[0m"));
+      const lowAfter = [...new Uint8Array(module.exports.memory.buffer, 0, 64)];
+
+      expect(module.trap).toBeNull();
+      expect(lowAfter).toEqual(lowBefore);
+      const top = engine.history().total - 3;
+      const row = engine.rowText(top);
+      expect(row && { codes: [...row.codes].slice(0, 3), hyperlinks: [...row.hyperlinks] }).toEqual({
+        codes: [121, 122, 0],
+        hyperlinks: [[0, "https://example.com/5296"]],
+      });
+      const cells = engine.rowCells(top);
+      expect(cells?.slice(0, 2).map((cell) => ({ text: cell.text, flags: cell.flags }))).toEqual([
+        { text: "y", flags: 1 },
+        { text: "z", flags: 1 },
+      ]);
+    } finally {
+      peerB.dispose();
+      peerA.dispose();
+      engine.dispose();
+    }
+  });
 });

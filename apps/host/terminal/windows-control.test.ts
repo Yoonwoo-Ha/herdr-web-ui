@@ -1,5 +1,23 @@
 import { expect, it } from "bun:test";
-import { controlCommands, sendCommands } from "./windows-control.ts";
+import { controlCommands, knownWindowsControl, sendCommands } from "./windows-control.ts";
+
+const daemon = (version: string, protocol = 22) => ({ version, protocol });
+
+it("takes the control CLI of herdr 0.9.3 and later, a preview of a later release too", () => {
+  for (const version of ["0.9.3", "0.9.5", "0.9.5-preview.47171967debc", "0.9.6", "0.10.0", "1.0.0"]) {
+    expect(knownWindowsControl("win32", daemon(version), `herdr ${version}\n`)).toBe(true);
+  }
+  for (const version of ["0.9.2", "0.9.0", "0.8.9", "0.9", "0.9.5preview", "", "herdr"]) {
+    expect(knownWindowsControl("win32", daemon(version), `herdr ${version}`)).toBe(false);
+  }
+});
+
+it("refuses a control CLI that is not the daemon's own, another protocol, a runtime, or another platform", () => {
+  expect(knownWindowsControl("win32", daemon("0.9.6"), "herdr 0.9.5")).toBe(false);
+  expect(knownWindowsControl("win32", daemon("0.9.6", 23), "herdr 0.9.6")).toBe(false);
+  expect(knownWindowsControl("win32", { ...daemon("0.9.6"), runtime: "wsl" }, "herdr 0.9.6")).toBe(false);
+  expect(knownWindowsControl("linux", daemon("0.9.6"), "herdr 0.9.6")).toBe(false);
+});
 
 const scroll = (direction: string, column: number, row: number) => ({ type: "terminal.scroll", direction, lines: 3, source: "wheel", column, row });
 

@@ -63,8 +63,8 @@ export function refuseStateFolderEntry(stateDir: string, platform: NodeJS.Platfo
  * checked as the state folder is (refuseStateFolderEntry), so nothing is made or written through a link planted there.
  */
 export function stateSubfolder(parent: string, name: string, platform: NodeJS.Platform = process.platform): string {
-  // one plain name: a separator or a dot segment would name a folder elsewhere
-  if (name === "" || name === "." || name === ".." || /[\\/]/.test(name)) throw new StateFolderRefusal(`${JSON.stringify(name)} is not a folder name this server makes in ${parent}`);
+  // one plain name: a separator or a dot segment would name a folder elsewhere, and `:` a drive or a file's stream on Windows
+  if (name === "" || name === "." || name === ".." || /[\\/:]/.test(name)) throw new StateFolderRefusal(`${JSON.stringify(name)} is not a folder name this server makes in ${parent}`);
   const dir = join(parent, name);
   if (lstatSync(dir, { throwIfNoEntry: false }) === undefined) mkdirSync(dir, { mode: 0o700 });
   refuseStateFolderEntry(dir, platform);

@@ -61,10 +61,42 @@ export function agyPlanReview(status: HcStatus | null | undefined): boolean {
   return status?.app === "antigravity" && status.state === "blocked" && status.kind === "permission" && status.msg === "Approve plan";
 }
 
+/**
+ * A status report hc keeps under a terminal's `records` (a child report, OSC 7501 with an id), as a status: its words
+ * of the shape hc sends, nothing else. Null for one with no state word.
+ */
+function recordStatus(record: unknown): HcStatus | null {
+  if (!isRecord(record) || typeof record["state"] !== "string") return null;
+  const { app, title, msg, kind, progress } = record;
+  return {
+    state: record["state"],
+    ...(typeof app === "string" ? { app } : {}),
+    ...(typeof title === "string" ? { title } : {}),
+    ...(typeof msg === "string" ? { msg } : {}),
+    ...(typeof kind === "string" || kind === null ? { kind } : {}),
+    ...(typeof progress === "number" || progress === null ? { progress } : {}),
+  };
+}
+
+/**
+ * The report a terminal is shown by, as hc reads it (herdr-core status.rs `active`, `event_state`): its root report,
+ * else the first child record that is blocked (a startup trust dialog before the main session reports). Read alike from
+ * every hc: an older core (0.1.23) sends the same records, and only itself counted such a terminal as running. Its
+ * `status_ms` there still dates the root state only, so a time is read with a root report alone (`paneOf`).
+ */
+export function effectiveStatus(status: HcStatus | null | undefined, records: unknown): HcStatus | null {
+  if (status) return status;
+  if (!isRecord(records)) return null;
+  for (const record of Object.values(records)) {
+    const child = recordStatus(record);
+    if (child?.state === "blocked") return child;
+  }
+  return null;
+}
+
 export function agentStatusOf(status: HcStatus | null | undefined): AgentStatus {
   return agyPlanReview(status) ? "done" : reportedStatus(status?.state);
 }
-
 export function coreStatusTime(status: HcStatus | null | undefined, ms: unknown): CoreStatusTime | undefined {
   // Agy can move between a prompt and plan review without changing hc's raw state or its timestamp.
   if (status?.app === "antigravity" && status.state === "blocked") return undefined;
@@ -101,10 +133,10 @@ export function terminalPlatform(cwd: string | undefined, host: CoreHost): Progr
   return cwd.startsWith("/") ? "posix" : null;
 }
 
-export function agentOf(terminal: Pick<HcTerminal, "status" | "foreground"> & { cwd?: string | undefined; argv?: readonly string[] | undefined; pid?: number | null | undefined }, host: CoreHost): string | null {
+export function agentOf(terminal: Pick<HcTerminal, "status" | "records" | "foreground"> & { cwd?: string | undefined; argv?: readonly string[] | undefined; pid?: number | null | undefined }, host: CoreHost): string | null {
   const front = terminal.foreground;
   const platform = terminalPlatform(front?.cwd || terminal.cwd, host);
-  return paneAgent({ reported: terminal.status?.app, foreground: front?.argv?.length ? front.argv : front?.name ? [front.name] : null, foregroundPid: front?.pid ?? null, launcher: terminal.argv?.length ? { argv: terminal.argv, pid: terminal.pid ?? null } : null }, platform);
+  return paneAgent({ reported: effectiveStatus(terminal.status, terminal.records)?.app, foreground: front?.argv?.length ? front.argv : front?.name ? [front.name] : null, foregroundPid: front?.pid ?? null, launcher: terminal.argv?.length ? { argv: terminal.argv, pid: terminal.pid ?? null } : null }, platform);
 }
 
 /** hc's record of the process in front of a terminal (a record's `foreground`, a `foreground` event's data); null for none or another shape. */
@@ -387,20 +419,21 @@ export function reportedFacts(status: HcStatus | null | undefined): Pick<HerdrPa
 export function paneOf(terminal: HcTerminal, workspaceId: string, tabId: string, shown: ReadonlySet<string>, host: CoreHost, firstTurn?: FirstTurn, sessionOf?: SessionOf): HerdrPane {
   const cwd = terminal.foreground?.cwd ?? terminal.cwd;
   const session = sessionOf?.(terminal) ?? null;
-  const time = coreStatusTime(terminal.status, terminal.status_ms);
+  const status = effectiveStatus(terminal.status, terminal.records);
+  const time = terminal.status ? coreStatusTime(status, terminal.status_ms) : undefined;
   return {
     ...(time ? { core_status_time: time } : {}),
     ...(session ? { agent_session: session } : {}),
     ...(terminal.parent && terminal.parent !== terminal.address && shown.has(terminal.parent) ? { parent_pane_id: terminal.parent } : {}),
     ...(terminal.labels?.[SPACE_LABEL] === workspaceId && terminal.labels?.[TAB_LABEL] === tabId ? {} : { own_tab: true as const }),
-    ...reportedFacts(terminal.status),
+    ...reportedFacts(status),
     pane_id: terminal.address,
     terminal_id: terminal.address,
     grid: { cols: terminal.cols, rows: terminal.rows },
     workspace_id: workspaceId,
     tab_id: tabId,
     agent: agentOf(terminal, host),
-    agent_status: shownStatusOf(terminal.status, terminal.turn, terminal.labels, firstTurn?.(terminal)),
+    agent_status: shownStatusOf(status, terminal.turn, terminal.labels, firstTurn?.(terminal)),
     cwd,
     foreground_cwd: cwd,
     title: terminal.title ?? null,

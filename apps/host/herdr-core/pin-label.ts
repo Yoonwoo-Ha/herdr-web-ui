@@ -5,7 +5,7 @@ import { MAX_PINS, type PreferencesChange, type SharedPreferences } from "../../
 import { readStateDocument, writeStateDocument } from "../platform/state-document.ts";
 import type { HcConnection } from "../../../packages/hc/connection.ts";
 import { isRecord } from "../../../packages/hc/record.ts";
-import { onOtherMachine } from "../../../packages/hc/snapshot.ts";
+import { effectiveStatus, onOtherMachine } from "../../../packages/hc/snapshot.ts";
 
 /**
  * Pinned agents, shared by every Herdr client (herdr-app docs/labels.md): present and non-empty,
@@ -193,6 +193,8 @@ export function bridgePins(hc: Hc, store: PinStore, machineId: string, stateDir:
   const pinnedIn = (labels: unknown) => isRecord(labels) && typeof labels[PINNED_LABEL] === "string" && labels[PINNED_LABEL] !== "";
   const agents = new Set<string>();
   const isAgent = (status: unknown) => isRecord(status) && typeof status["app"] === "string" && status["app"] !== "";
+  /** the report a record or a `status` event shows (snapshot.ts `effectiveStatus`): its root's, else a blocked child record's */
+  const reportIn = (value: { status?: unknown; records?: unknown }): unknown => isRecord(value.status) ? value.status : effectiveStatus(null, value.records);
   const agentIs = (address: string, status: unknown) => {
     const agent = isAgent(status);
     if (agent) {
@@ -210,7 +212,7 @@ export function bridgePins(hc: Hc, store: PinStore, machineId: string, stateDir:
   const record = (value: unknown) => {
     if (!isRecord(value) || typeof value["address"] !== "string" || value["state"] !== "live") return;
     live.set(value["address"], pinnedIn(value["labels"]));
-    agentIs(value["address"], value["status"]);
+    agentIs(value["address"], reportIn(value));
     heard(value["address"], pinnedIn(value["labels"]));
   };
   const gone = (address: string) => {
@@ -267,7 +269,7 @@ export function bridgePins(hc: Hc, store: PinStore, machineId: string, stateDir:
       switch (params["type"]) {
         case "created": record(data); return;
         case "labels": if (live.has(params["terminal"])) heard(params["terminal"], pinnedIn(data["labels"]), true); return;
-        case "status": if (live.has(params["terminal"])) agentIs(params["terminal"], data["status"]); return;
+        case "status": if (live.has(params["terminal"])) agentIs(params["terminal"], reportIn(data)); return;
         case "finished":
         case "removed": gone(params["terminal"]); return;
         default: return;
@@ -298,7 +300,7 @@ export function bridgePins(hc: Hc, store: PinStore, machineId: string, stateDir:
       for (const terminal of terminals) {
         if (terminal.state !== "live") continue;
         live.set(terminal.address, pinnedIn(terminal.labels));
-        if (isAgent(terminal.status)) agents.add(terminal.address);
+        if (isAgent(reportIn(terminal))) agents.add(terminal.address);
       }
       for (const terminal of terminals) record(terminal);
       const waiting = early;

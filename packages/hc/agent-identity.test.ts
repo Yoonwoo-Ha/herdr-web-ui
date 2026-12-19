@@ -48,6 +48,49 @@ describe("which agent a pane runs", () => {
     const [program, isolate, inline, source] = hermesLauncherArgv;
     const diagnostic = source.replace("import os, re, sys\n", "import os, re, sys\nif '--check-python' in sys.argv:\n    print(sys.version)\n    sys.exit(0)\n");
     expect(paneAgent({ foreground: [program, isolate, inline, diagnostic, "--check-python"] }, "linux")).toBeNull();
+    const afterInsert = source.replace(
+      "sys.path.insert(0, '/home/u/.hermes/hermes-agent')\n",
+      "sys.path.insert(0, '/home/u/.hermes/hermes-agent')\nif '--check-python' in sys.argv:\n    print(sys.version)\n    sys.exit(0)\n",
+    );
+    expect(paneAgent({ foreground: [program, isolate, inline, afterInsert, "--check-python"] }, "linux")).toBeNull();
+  });
+
+  // herdr 43b36b6 (detect/mod.rs `hermes_installer_agent_name`): structural match survives launcher recovery edits
+  it("matches newer Hermes installer variants structurally while rejecting tampered sources", () => {
+    const [program, isolate, inline, source] = hermesLauncherArgv;
+    const python = [program, isolate, inline];
+    const adapted = source
+      .replace("/home/u/.hermes/hermes-agent", "/opt/another install/hermes-agent")
+      .replace(
+        "import contextlib, hashlib, io, pathlib, shutil, subprocess",
+        "import contextlib, hashlib, io, pathlib, shutil, subprocess, warnings",
+      )
+      .replace("sys._hermes_pin_default_home = True", "sys._hermes_pin_default_home = True\n_new_helper()");
+    expect(paneAgent({ foreground: [...python, adapted, "--resume", "session-id"] }, "macos")).toBe("hermes");
+
+    const topLevelBootstrap = adapted.replace("    import hermes_bootstrap", "import hermes_bootstrap");
+    expect(paneAgent({ foreground: [...python, topLevelBootstrap] }, "linux")).toBe("hermes");
+
+    const movedEarlier = earlierHermesLauncher.replaceAll("/home/u/.hermes/hermes-agent", "/opt/hermes-agent");
+    expect(paneAgent({ foreground: [...python, movedEarlier, "--profile", "p"] }, "linux")).toBe("hermes");
+
+    for (const rejected of [
+      "print('hermes_cli.main')",
+      `'''${source}'''`,
+      source.split("\n").map((line) => `# ${line}`).join("\n"),
+      source.replace("from hermes_cli.main import main", "from unrelated.main import main"),
+      source.replace("sys.exit(main())", "sys.exit(0)"),
+      source.replace("import hermes_bootstrap", "import unrelated_bootstrap"),
+      source.replace("/home/u/.hermes/hermes-agent", "/home/u/has\\escape"),
+      source.replace("/home/u/.hermes/hermes-agent", "/home/u/has'quote"),
+      source.replace("/home/u/.hermes/hermes-agent", "relative/hermes-agent"),
+      earlierHermesLauncher.replace("/home/u/.hermes/hermes-agent", "/opt/mismatched"),
+    ]) {
+      expect(paneAgent({ foreground: [...python, rejected] }, "linux")).toBeNull();
+    }
+    expect(paneAgent({ foreground: [program, "-m", inline, source] }, "linux")).toBeNull();
+    expect(paneAgent({ foreground: [...python, adapted, "--run-module", "m"] }, "linux")).toBeNull();
+    expect(paneAgent({ foreground: [...python, adapted, "--print-runtime-command"] }, "linux")).toBeNull();
   });
 
   it("names nothing a platform would decide when it is unknown, and no shim off Windows", () => {

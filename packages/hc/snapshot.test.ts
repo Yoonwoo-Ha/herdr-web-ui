@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { HerdrPane } from "../protocol/protocol.ts";
 import type { ProgramPlatform } from "./agent-identity.ts";
-import { agentOf, buildSnapshot, type HcTerminal, keyBytes, opencodeRecords, OTHER_WORKSPACE_ID, terminalPlatform } from "./snapshot.ts";
+import { agentOf, buildSnapshot, effectiveStatus, type HcTerminal, keyBytes, opencodeRecords, OTHER_WORKSPACE_ID, terminalPlatform } from "./snapshot.ts";
 
 function terminal(address: string, extra: Partial<HcTerminal> = {}): HcTerminal {
   return { address, cols: 120, rows: 40, cwd: "/home/u", state: "live", ...extra };
@@ -530,6 +530,48 @@ describe("buildSnapshot, what herdr-core reports beyond placement", () => {
       ["t4", undefined, undefined, undefined],
       ["t5", undefined, undefined, undefined],
     ]);
+  });
+});
+
+// herdr-core 74d904e (status.rs `active`): a terminal with no root report is blocked while a child record is, as a
+// startup trust dialog reports before the main session does
+describe("a blocked child record with no root report", () => {
+  const trust = { app: "claude-code", state: "blocked", kind: "permission", msg: "Trust this folder?", progress: 10, title: "Claude" };
+
+  it("is the report a terminal shows, its own words only, and only while no root report is there", () => {
+    expect(effectiveStatus(null, { "startup/trust": trust })).toEqual(trust);
+    expect(effectiveStatus(undefined, { "startup/trust": { ...trust, extra: 1, kind: null } })).toEqual({ ...trust, kind: null });
+    // the root report wins, whatever a child says (status.rs `active`)
+    expect(effectiveStatus({ state: "working", app: "codex" }, { "startup/trust": trust })).toEqual({ state: "working", app: "codex" });
+    // the first blocked one, in hc's order of records
+    expect(effectiveStatus(null, { a: { state: "working" }, b: { state: "blocked", app: "b" }, c: { state: "blocked", app: "c" } })).toEqual({ state: "blocked", app: "b" });
+  });
+
+  it("is no report while no child is blocked, or records are not hc's shape", () => {
+    expect(effectiveStatus(null, { a: { state: "working" }, b: { state: "idle" } })).toBeNull();
+    expect(effectiveStatus(null, { a: "blocked", b: { app: "x" }, c: { state: 3 } })).toBeNull();
+    expect(effectiveStatus(null, undefined)).toBeNull();
+    expect(effectiveStatus(null, null)).toBeNull();
+    expect(effectiveStatus(undefined, [{ state: "blocked" }])).toBeNull();
+    expect(effectiveStatus(undefined, "blocked")).toBeNull();
+  });
+
+  it("shows a pane blocked with the child's kind, message and agent, and no time a 0.1.23 core dates by the root alone", () => {
+    const snapshot = buildSnapshot([
+      terminal("t1", { status: null, records: { "startup/trust": trust }, status_ms: 1_000 }),
+      terminal("t2", { status: { app: "codex", state: "working" }, records: { sub: { app: "claude-code", state: "blocked", kind: "question", msg: "Which?" } } }),
+      terminal("t3", { records: { sub: { app: "claude-code", state: "working", progress: 50 } } }),
+    ], null, "0.1.23");
+    const panes = snapshot.panes.map((p) => {
+      const pane = p as HerdrPane;
+      return [pane.pane_id, pane.agent_status, pane.agent, pane.agent_kind, pane.agent_message, pane.agent_progress, pane.core_status_time];
+    });
+    expect(panes).toEqual([
+      ["t1", "blocked", "claude", "permission", "Trust this folder?", 10, undefined],
+      ["t2", "working", "codex", undefined, undefined, undefined, undefined],
+      ["t3", "unknown", null, undefined, undefined, undefined, undefined],
+    ]);
+    expect(snapshot.agents.map((agent) => [agent.pane_id, agent.agent_status])).toEqual([["t1", "blocked"], ["t2", "working"]]);
   });
 });
 

@@ -6,7 +6,7 @@ import { MAX_PINS } from "../../../packages/protocol/preferences.ts";
 import { PreferenceStore } from "../services/preferences.ts";
 import { bridgePins } from "./pin-label.ts";
 
-type Held = { address: string; state: string; labels: Record<string, string>; status?: { app: string; state: string } | null };
+type Held = { address: string; state: string; labels: Record<string, string>; status?: { app: string; state: string } | null; records?: Record<string, { app?: string; state: string }> };
 
 const AGENT = { app: "claude-code", state: "idle" };
 
@@ -1049,5 +1049,21 @@ describe("bridgePins", () => {
     await pins.idle();
     expect(core.written).toEqual([]);
     expect(preferences.get().pins).toBeUndefined();
+  });
+
+  it("treats a terminal with a rootless blocked child record as an agent for pinning", async () => {
+    const dir = stateDir();
+    const preferences = store(dir);
+    const core = fakeCore([
+      { address: "t1", state: "live", labels: { "herdr.pinned": "1" }, status: null, records: { "startup/trust": { app: "claude-code", state: "blocked" } } },
+      { address: "t2", state: "live", labels: { "herdr.pinned": "1" }, status: null, records: {} },
+    ]);
+    const pins = bridge(core, preferences, dir);
+    await core.opened();
+    await pins.idle();
+    expect(preferences.get().pins).toEqual(["local:t1"]);
+    core.tell({ type: "status", terminal: "t2", data: { status: null, records: { "startup/trust": { app: "codex", state: "blocked" } } } });
+    await pins.idle();
+    expect(preferences.get().pins).toEqual(["local:t1", "local:t2"]);
   });
 });

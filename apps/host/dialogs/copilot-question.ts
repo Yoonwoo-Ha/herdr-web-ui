@@ -3,6 +3,21 @@ import { KEY, SOLID_RULE_RE, finishPrompt, keySteps, navigationKeys, own, type D
 const hint = "↑/↓ select · enter accept · ctrl+d decline · esc cancel";
 const other = "Other (type your answer)";
 const editing = "Other (type your answer below)";
+/** A narrow pane wraps the hint over a few rows: 56 columns at 14 a row. */
+const HINT_ROWS_MOST = 4;
+const squeezed = (text: string) => text.replace(/\s+/g, "");
+
+/**
+ * Where the footer hint starts that ends on the row above `end`, after a blank row: one row, or a narrow pane's wrap of
+ * it over a few, between words or within one (herdr e1f538c, 4717196: Copilot's hints wrap even in the middle of a
+ * word). -1: no hint ends there.
+ */
+function hintStart(lines: readonly string[], end: number): number {
+  for (let start = end - 1; start >= Math.max(1, end - HINT_ROWS_MOST) && lines[start] !== ""; start--) {
+    if (lines[start - 1] === "" && squeezed(lines.slice(start, end).join("")) === squeezed(hint)) return start;
+  }
+  return -1;
+}
 
 export const readers: readonly DialogReader[] = [{
   id: "copilot-question", agents: ["copilot"], priority: 20, reread: "each-move", list: "none",
@@ -13,9 +28,12 @@ export const readers: readonly DialogReader[] = [{
 /** The detection frame has no editor-buffer metadata: placeholder and typed text can be identical. */
 export function copilotOtherEditor(screen: string): boolean {
   const lines = Bun.stripANSI(screen).trimEnd().split(/\r?\n/).map(line => line.trimEnd());
-  const footer = lines.map(line => line.trim()).lastIndexOf(hint);
-  return footer >= 2 && (lines[footer - 2] === ` ❯ ${editing}` || lines[footer - 2] === ` ❯ ${other}`) && lines[footer - 1] === ""
-    && SOLID_RULE_RE.test(lines[footer + 1]?.trim() ?? "") && SOLID_RULE_RE.test(lines.at(-1)?.trim() ?? "");
+  if (!SOLID_RULE_RE.test(lines.at(-1)?.trim() ?? "")) return false;
+  let footer = -1;
+  for (let end = lines.length - 1; end > 0 && footer < 0; end--) {
+    if (SOLID_RULE_RE.test(lines[end]!.trim())) footer = hintStart(lines, end);
+  }
+  return footer >= 2 && (lines[footer - 2] === ` ❯ ${editing}` || lines[footer - 2] === ` ❯ ${other}`);
 }
 
 /**
@@ -26,7 +44,11 @@ export function copilotOtherEditor(screen: string): boolean {
  */
 export function copilotQuestion(screen: string, call: string): ParsedPrompt | null {
   const lines = Bun.stripANSI(screen).trimEnd().split(/\r?\n/).map(line => line.trimEnd());
-  if (!SOLID_RULE_RE.test(lines.pop()?.trim() ?? "") || lines.pop()?.trim() !== hint || lines.pop() !== "") return null;
+  if (!SOLID_RULE_RE.test(lines.at(-1)?.trim() ?? "")) return null;
+  const footer = hintStart(lines, lines.length - 1);
+  if (footer < 0) return null;
+  // the panel ends at the blank row above the hint
+  lines.length = footer - 1;
   const header = lines.lastIndexOf(" Copilot needs information.");
   if (header < 1 || !SOLID_RULE_RE.test(lines[header - 1]!.trim())) return null;
   const panel = lines.slice(header + 1);

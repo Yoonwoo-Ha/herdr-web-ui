@@ -8,7 +8,9 @@ import type { LogoutWarning } from "../../../packages/protocol/protocol.ts";
 
 /**
  * Another machine this PC's core reaches (`hc machine add`), as machine.list tells it. A temporary
- * one (a sandbox for a task) is not a PC: it is left out.
+ * one (a sandbox for a task) is not a PC: it is left out. Nor is a member of the core's network
+ * (`herdr network`) it cannot call: a blocked one, or one that only calls in (herdr-core network/rpc.rs),
+ * listed under its network key (`net:<key>`) until its core is known.
  */
 export interface HcMachine {
   /** the other core's permanent id: the PC's id, which a rename keeps */
@@ -20,9 +22,30 @@ export interface HcMachine {
   logoutWarning?: LogoutWarning;
 }
 
+/** the states of a network member this core cannot call (herdr-core network/rpc.rs) */
+const UNCALLABLE = new Set(["blocked", "inbound_only"]);
+
+/**
+ * A machine id its server's state folder may be named by (`hc-machines/<id>`): a core's permanent id. A network
+ * member whose core is not known yet stands under its key (`net:<64 hex>`), which changes to its core's id once it is,
+ * and `:` names a stream of a file on Windows: such an id, or one holding any character a folder name on Windows or
+ * POSIX cannot, makes no folder.
+ */
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+export function callableId(id: string): boolean {
+  return id !== "" && id !== "." && id !== ".." && !id.startsWith("net:") && !hasControlChar(id) && !/[\\/:*?"<>|]/u.test(id) && !/[. ]$/u.test(id);
+}
+
 export async function listHcMachines(hc: Pick<HcConnection, "call">): Promise<HcMachine[]> {
   const { machines } = await hc.call("machine.list", {});
-  return machines.filter((machine) => machine.temporary !== true)
+  return machines.filter((machine) => machine.temporary !== true && !UNCALLABLE.has(machine.state) && callableId(machine.id))
     .map((machine) => {
       const supported = supportedHcVersion(machine.version);
       if (machine.state === "connected" && !supported) return { id: machine.id, name: machine.name, connected: false, why: HC_UPDATE_REQUIRED };
@@ -54,6 +77,7 @@ const STOP_MS = 3_000;
  * `stateDir`; it ends with this server (it holds the stdin this one keeps open).
  */
 export async function startMachineBridge(machine: Pick<HcMachine, "id" | "name">, stateDir: string, signal?: AbortSignal): Promise<MachineBridge> {
+  if (!callableId(machine.id)) throw new Error(`The server for ${machine.name} was not started: its id ${JSON.stringify(machine.id)} names no core this PC can keep a folder for yet`);
   // made under this server's own checked folder one level at a time, never through a link planted on the way
   const dir = stateSubfolder(stateSubfolder(stateDir, "hc-machines"), machine.id);
   // the machine's own folder is checked as a server checks its state folder (its child serves from it) before home is

@@ -26,6 +26,7 @@ import { CoreWorld } from "./core/world.ts";
 import { errorCode } from "./crash.ts";
 import { effectBytes, osc52 } from "./host/effects.ts";
 import type { Host, HostEnd } from "./host/index.ts";
+import { emptyProbe, withReply } from "./host/probe.ts";
 import type { InputEvent } from "./input/decode.ts";
 import { Framer } from "./input/framer.ts";
 import type { LoopEnd } from "./loop-end.ts";
@@ -100,6 +101,8 @@ export interface LoopReport {
   leaveError: string | null;
   /** the core link's state as data: what the chrome shows (Offline and its code, NoCore, Incompatible) */
   link: { kind: LinkState["kind"]; code: string | null };
+  /** the chrome's theme: the host's background colour, at the start probe and as the host reports it later */
+  theme: TuiThemeMode;
 }
 
 export interface Loop {
@@ -801,6 +804,18 @@ export function startLoop(options: LoopOptions): Loop {
     passOwed = true;
   }
 
+  /**
+   * A background colour (OSC 11) the host reports after the start probe, the answer to a colour-scheme notice: the
+   * chrome follows the terminal's light or dark theme as the start probe set it, and the next frame redraws every cell.
+   */
+  function displayTheme(reply: Extract<InputEvent, { type: "reply" }>): void {
+    const next = withReply(emptyProbe(), reply).theme;
+    if (next === null || next === theme) return;
+    theme = next;
+    painter?.invalidate();
+    owePass();
+  }
+
   /** Bytes read from the host: events, each through the state core at once. */
   function read(bytes: Uint8Array): void {
     const events: InputEvent[] = framer.feed(bytes, clock.now());
@@ -815,7 +830,10 @@ export function startLoop(options: LoopOptions): Loop {
         seen.input(event);
         if (event.type === "reply") {
           if (event.kind === "scheme") host.refreshDisplay();
-          else panes.displayReply(event);
+          else {
+            panes.displayReply(event);
+            displayTheme(event);
+          }
         }
         if (event.type === "focus") {
           panes.hostFocus(event.focused);
@@ -1137,6 +1155,7 @@ export function startLoop(options: LoopOptions): Loop {
         grids: [...grids].map(([pane, { grid }]) => ({ pane, cols: grid.grid.cols, rows: grid.grid.rows })),
         mode: { name: state.mode.name, locked: state.locked, armed: state.armed, overlays: state.overlays.map((overlay) => overlay.kind), ...(notice === null ? {} : { notice }) },
         link: { kind: link.state.kind, code: "code" in link.state ? link.state.code : null },
+        theme,
       };
     },
   };
