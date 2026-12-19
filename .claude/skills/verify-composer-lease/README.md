@@ -92,5 +92,7 @@ Find the code named on each action. Identify the task boundary, its single read 
 ordered writes and any lock handoff. Reject a trace that needs an update to land **inside**
 one tab's synchronous task or a later write to arrive without its predecessor. A two-store
 replay must reproduce the relevant tab views, not just share a map and interrupt getters.
-`view.ts` labels actions for `/statechart`. When a pin drifts,
-`bun test scripts/verify-composer-lease.test.ts` prints how to run every config.
+`view.ts` labels actions for `/statechart`. Run `bun run verify:tla composer` to check every config
+with `tla-ts` (no Java required; pass `--engine tlc` with `TLA2TOOLS_JAR` to cross-check against
+official Java TLC). When a pin drifts, `bun test scripts/verify-composer-lease.test.ts` prints the
+full verification procedure.

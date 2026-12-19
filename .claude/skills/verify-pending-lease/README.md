@@ -23,10 +23,12 @@ ordering of the modeled events, including a disconnect or revocation during a wr
 
 ## Run the check
 
-The model is `PendingLease.tla` in this folder. `scripts/verify-pending-lease.test.ts` prints how
-to run TLC on `PendingLease.cfg` and every `broken-*.cfg`, and what each must say, when the covered
-code changes. Each `broken-*` config breaks the code one rule guards and names that rule alone; one
-that stops breaking means the model no longer checks that rule.
+The model is `PendingLease.tla` in this folder. Run `bun run verify:tla pending` to check
+`PendingLease.cfg` and every `broken-*.cfg` with `tla-ts` (no Java required; pass `--engine tlc`
+with `TLA2TOOLS_JAR` to cross-check against official Java TLC). `scripts/verify-pending-lease.test.ts`
+prints the full verification procedure when the covered code changes. Each `broken-*` config breaks
+the code one rule guards and names that rule alone; one that stops breaking means the model no
+longer checks that rule.
 
 ## Tell a real bug from a wrong model
 
