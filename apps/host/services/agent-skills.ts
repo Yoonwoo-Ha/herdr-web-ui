@@ -11,13 +11,14 @@
  * person removed the skills, and the folders an install made (~/.config/ovis/agent-skills.json). A start installs or
  * updates the skills unless they were removed, and an Ovis older than a copy leaves that copy alone.
  */
-import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { linkSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, relative, isAbsolute } from "node:path";
 import workspaceSkill from "../../../skills/ovis-workspace/SKILL.md" with { type: "text" };
 import setupSkill from "../../../skills/ovis-setup/SKILL.md" with { type: "text" };
 import type { AgentSkillCopy, AgentSkillPlace, AgentSkillsResponse } from "../../../packages/protocol/agent-skills.ts";
 import { readJsonSync } from "../platform/fs-json.ts";
+import { exchangeFiles } from "../platform/exchange-files.ts";
 
 export const AGENT_SKILL_NAMES = ["ovis-workspace", "ovis-setup"] as const;
 export type AgentSkillName = typeof AGENT_SKILL_NAMES[number];
@@ -102,12 +103,14 @@ export function renderAgentSkill(name: AgentSkillName, version: string | null): 
 }
 
 /** Ovis's record of a copy: the version and hash it wrote, and the hash of the copy it replaced, for a write that stopped between the two files. */
-interface Marker { version: string; sha256: string; replaces: string | null }
+interface Marker { version: string; sha256: string; replaces: string | null; superseded?: string[] }
 
 function readMarker(folder: string): Marker | null {
   const marker = readJsonSync<Partial<Marker>>(join(folder, MARKER));
   if (typeof marker?.version !== "string" || typeof marker.sha256 !== "string") return null;
-  return { version: marker.version, sha256: marker.sha256, replaces: typeof marker.replaces === "string" ? marker.replaces : null };
+  const superseded = Array.isArray(marker.superseded)
+    ? marker.superseded.filter((item): item is string => typeof item === "string" && /^[a-f0-9]{64}$/.test(item)) : [];
+  return { version: marker.version, sha256: marker.sha256, replaces: typeof marker.replaces === "string" ? marker.replaces : null, superseded };
 }
 
 /**
@@ -152,24 +155,74 @@ function find(name: AgentSkillName, { place, dir, base }: Root): Found {
 
 const found = (places: AgentSkillPlaces) => AGENT_SKILL_NAMES.map((name) => ({ name, copies: roots(places).map((root) => find(name, root)) }));
 
-/** An Ovis copy a start of this version would write: one of an older version, or of a write that stopped. */
-const updatable = (copy: AgentSkillCopy, version: string): boolean =>
-  copy.state === "installed" && copy.version !== version && (copy.version === null || !laterVersion(copy.version, version));
+/** Preview builds can ship different skills under one version. Compare the installed bytes only after
+ * find() has confirmed Ovis owns them. Keep a later release's copy even if a write was interrupted. */
+function updatable(name: AgentSkillName, { copy, hash, marker }: Found, version: string): boolean {
+  if (copy.state !== "installed" || !marker || laterVersion(marker.version, version)) return false;
+  if (marker.version !== version) return true;
+  const wanted = sha256(renderAgentSkill(name, version));
+  // Two previews can share a version and a skill folder. Never put a retired bundle back.
+  return wanted !== marker.replaces && !marker.superseded?.includes(wanted) && (copy.version === null || hash !== wanted);
+}
 
 function writeAtomic(path: string, text: string): void {
-  const temporary = `${path}.${process.pid}.tmp`;
-  writeFileSync(temporary, text, { mode: 0o644 });
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  writeFileSync(temporary, text, { mode: 0o644, flag: "wx" });
   try { renameSync(temporary, path); }
   catch (error) { rmSync(temporary, { force: true }); throw error; }
 }
 
+function matches(path: string, hash: string): boolean {
+  return lstatSync(path, { throwIfNoEntry: false })?.isFile() === true && sha256(readFileSync(path, "utf8")) === hash;
+}
+
+/** The lock coordinates installers. An editor outside the lock can still save just before publication.
+ * Never discard a displaced edit, including a second edit made while recovering the first. */
+function publishSkill(path: string, text: string, previous: string | null): void {
+  const staged = join(dirname(path), `.ovis-skill-${randomUUID()}.bak`);
+  writeFileSync(staged, text, { flag: "wx", mode: 0o644 });
+  let cleanup = true;
+  try {
+    if (previous === null) {
+      linkSync(staged, path);
+      return;
+    }
+    if (!matches(path, previous)) return;
+    if (process.platform === "win32") {
+      // Windows has no rename exchange. Move the actual file aside and publish only into a vacant name.
+      const displaced = staged + ".old";
+      renameSync(path, displaced);
+      try {
+        if (matches(displaced, previous)) linkSync(staged, path);
+        else linkSync(displaced, path);
+      } catch (error) {
+        try { linkSync(displaced, path); } catch { throw new Error(`Concurrent edit retained at ${displaced}`, { cause: error }); }
+        throw error;
+      }
+      rmSync(displaced);
+      return;
+    }
+    exchangeFiles(staged, path);
+    cleanup = false;
+    if (matches(staged, previous)) { cleanup = true; return; }
+    const published = sha256(text);
+    if (matches(path, published)) {
+      exchangeFiles(staged, path);
+      if (matches(staged, published)) { cleanup = true; return; }
+    }
+    throw new Error(`Concurrent edit retained at ${staged}`);
+  } finally {
+    if (cleanup) rmSync(staged, { force: true });
+  }
+}
+
 export function agentSkillsStatus(places: AgentSkillPlaces): AgentSkillsResponse {
-  const skills = found(places).map(({ name, copies }) => ({ name, copies: copies.map(({ copy }) => copy) }));
+  const bundled = found(places);
   return {
     app_version: places.version,
     removed: readRecord(places).removed,
-    outdated: skills.some((skill) => skill.copies.some((copy) => updatable(copy, places.version))),
-    skills,
+    outdated: bundled.some(({ name, copies }) => copies.some(item => updatable(name, item, places.version))),
+    skills: bundled.map(({ name, copies }) => ({ name, copies: copies.map(({ copy }) => copy) })),
   };
 }
 
@@ -253,20 +306,28 @@ export function installAgentSkills(places: AgentSkillPlaces, { automatic }: { au
   const record = readRecord(places);
   if (automatic && record.removed) return agentSkillsStatus(places);
   const created = new Set<string>();
-  const stays = (copy: AgentSkillCopy) => copy.state === "customized" || (copy.state === "installed" && !updatable(copy, places.version));
+  const stays = (name: AgentSkillName, item: Found) => item.copy.state === "customized"
+    || (item.copy.state === "installed" && !updatable(name, item, places.version));
   try {
-    eachCopy(places, (name, root, { copy }) => {
-      if (stays(copy)) return;
-      const folder = dirname(copy.path);
+    eachCopy(places, (name, root, item) => {
+      if (stays(name, item)) return;
+      const folder = dirname(item.copy.path);
       const made = mkdirSync(folder, { recursive: true });
       if (made !== undefined) created.add(made);
-      underLock(folder, name, root, { wait: false }, ({ copy: now, marker, hash }) => {
+      underLock(folder, name, root, { wait: false }, current => {
         // a removal recorded since this start began wins: Remove records it before it takes any copy, each under its lock
-        if (stays(now) || (automatic && readRecord(places).removed)) return;
+        if (stays(name, current) || (automatic && readRecord(places).removed)) return;
+        const { copy: now, marker, hash } = current;
         const text = renderAgentSkill(name, places.version);
+        const replaces = hash ?? marker?.sha256 ?? null;
+        const history = new Set(marker?.version === places.version ? marker.superseded : []);
+        if (marker?.version === places.version && marker.replaces) history.add(marker.replaces);
+        if (marker?.version === places.version && hash) history.add(hash);
+        const next: Marker = { version: places.version, sha256: sha256(text), replaces,
+          ...(history.size && { superseded: [...history] }) };
         // the record first: a stop before the skill leaves the old copy, which the record still names (replaces)
-        writeAtomic(join(folder, MARKER), `${JSON.stringify({ version: places.version, sha256: sha256(text), replaces: hash ?? marker?.sha256 ?? null } satisfies Marker)}\n`);
-        writeAtomic(now.path, text);
+        writeAtomic(join(folder, MARKER), `${JSON.stringify(next)}\n`);
+        publishSkill(now.path, text, hash);
       });
     });
   } finally {

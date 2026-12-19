@@ -23,7 +23,7 @@ export interface AgentSkillsResponse {
   app_version: string;
   /** the person removed the skills, in any Ovis of this PC: a start or an update installs none until they install them again */
   removed: boolean;
-  /** an Ovis copy is older than this version, so an install updates it (a copy a later Ovis wrote is not) */
+  /** A managed copy needs new contents, an updated version, or recovery from an interrupted write. */
   outdated: boolean;
   skills: AgentSkill[];
 }
