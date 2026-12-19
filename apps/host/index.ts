@@ -98,6 +98,7 @@ import { UsageAccountList } from "./services/usage/usage-account-list.ts";
 import { PeerUsageSync } from "./services/usage/usage-peer.ts";
 import { VoiceService } from "./services/voice.ts";
 import { homedir, hostname as hostName } from "node:os";
+import { startViewBroker } from "./services/fap/view-broker.ts";
 import { installAgentSkills } from "./services/agent-skills.ts";
 import { loopbackRelay, registerBridge, relayTarget } from "./services/machines/bridge.ts";
 import { cameThroughChannel, newBridgeKey, serveBridgeChannel } from "./services/machines/bridge-channel.ts";
@@ -783,7 +784,12 @@ export function createServer(
   // what a restart of the runtime stops is recorded from the first roster on, so it can be offered after the next one
   const stoppedSessions = new StoppedSessions(serverPorts(stateDir, core));
   stoppedSessions.start();
+  const workerViews = options.fapDisabled || options.localFiles === false || options.profile === "machine" ? undefined : startViewBroker({
+    browser: id => browserControls?.forTerminal(id) ?? null,
+    tasks: () => core.nativeTasks.list(),
+  });
   const services: RequestServices = {
+    workerViews,
     stoppedSessions,
     runtimeMove: options.runtimeService ? moveService({
       stateDir, port: server.port ?? DEFAULT_PORT, serving: runtime, facts: () => options.runtimeService?.facts(),
@@ -928,6 +934,7 @@ export function createServer(
       services.runtimeMove?.stop();
       stoppedSessions.stop();
       // here, not in stopHost: a failed listen stops the host before the panels exist
+      workerViews?.stop();
       browserPanels?.stop();
       browserControls?.stop();
       const stopped = stopHost(() => {

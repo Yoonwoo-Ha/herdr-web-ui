@@ -40,27 +40,35 @@ export async function fapTerminalRoute(route: RouteRequest): Promise<RouteAnswer
     if (!allowed() || result.kind !== "ok") return absent();
     const view = result["thread"];
     if (!isJsonObject(view) || view["thread"] !== thread || view["status"] === "archived") return absent();
-    const ref = view["terminal_ref"];
-    if (!isJsonObject(ref)) {
-      // A custom terminal driver can name its only surface "default" before first session creation.
-      return view["status"] === "running" && (view["surface"] === "terminal" || view["surface"] === "terminal-interactive"
-        || (view["surface"] === "default" && view["session_id"] === undefined))
-        ? reply({ terminal: null, starting: true }) : absent();
-    }
-    const terminalId = ref["terminal_id"];
-    const instanceId = ref["instance_id"];
-    if (ref["provider"] !== HC_REFERENCE_PROVIDER || (ref["ownership"] !== "owned" && ref["ownership"] !== "borrowed")
-      || typeof terminalId !== "string" || !/^t[a-z0-9]{1,64}$/.test(terminalId)
-      || typeof instanceId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(instanceId)) return absent();
-    const roster = await core.passiveSnapshot();
-    if (!allowed() || !roster.herdr_lifetime) return absent();
-    const matches = roster.panes.filter(pane => pane.terminal_id === terminalId);
-    if (matches.length !== 1) return absent();
-    const terminal = await coreConnection().call("terminal.get", { terminal: terminalId }, 3_000, signal);
-    if (!allowed() || terminal.state !== "live" || terminal.address !== terminalId
-      || terminal.labels["fap.thread"] !== thread || terminal.labels["fap.instance"] !== instanceId) return absent();
-    return reply({ terminal: { paneId: matches[0]!.pane_id, terminalId, instanceId, lifetime: roster.herdr_lifetime } });
+    return reply(await verifiedTerminal(route, view, thread, signal, allowed));
   } catch {
     return absent();
   }
+}
+
+/** A thread reference alone is never enough to show a pane or a page. */
+export async function verifiedTerminal(route: RouteRequest, view: Record<string, unknown>, thread: string,
+  signal: AbortSignal, allowed: () => boolean): Promise<FapTerminalResult> {
+  const { core } = route.ctx.services;
+  if (!heldCoreEndpoint() || capabilities().spawner !== "core" || hcMachine() !== null) return { terminal: null };
+  const ref = view["terminal_ref"];
+  if (!isJsonObject(ref)) {
+    // A custom terminal driver can name its only surface "default" before first session creation.
+    return view["status"] === "running" && (view["surface"] === "terminal" || view["surface"] === "terminal-interactive"
+      || (view["surface"] === "default" && view["session_id"] === undefined))
+      ? { terminal: null, starting: true } : { terminal: null };
+  }
+  const terminalId = ref["terminal_id"];
+  const instanceId = ref["instance_id"];
+  if (ref["provider"] !== HC_REFERENCE_PROVIDER || (ref["ownership"] !== "owned" && ref["ownership"] !== "borrowed")
+    || typeof terminalId !== "string" || !/^t[a-z0-9]{1,64}$/.test(terminalId)
+    || typeof instanceId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(instanceId)) return { terminal: null };
+  const roster = await core.passiveSnapshot();
+  if (!allowed() || !roster.herdr_lifetime) return { terminal: null };
+  const matches = roster.panes.filter(pane => pane.terminal_id === terminalId);
+  if (matches.length !== 1) return { terminal: null };
+  const terminal = await coreConnection().call("terminal.get", { terminal: terminalId }, 3_000, signal);
+  if (!allowed() || terminal.state !== "live" || terminal.address !== terminalId
+    || terminal.labels["fap.thread"] !== thread || terminal.labels["fap.instance"] !== instanceId) return { terminal: null };
+  return { terminal: { paneId: matches[0]!.pane_id, terminalId, instanceId, lifetime: roster.herdr_lifetime } };
 }

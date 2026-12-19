@@ -46,6 +46,7 @@ export interface BrowserControlsOptions {
 }
 
 interface Control {
+  readonly id: string;
   readonly panelId: string;
   readonly agent: ControlAgent;
   /** an empty profile of its own instead of the agent profile */
@@ -156,7 +157,7 @@ export class BrowserControls {
     }
     const key = this.newKey();
     const control: Control = {
-      panelId, agent, fresh, keyHash: hash(key), startedAt: this.now(), page: null, holder: "agent", personUntil: 0, lastAction: null,
+      id: crypto.randomUUID(), panelId, agent, fresh, keyHash: hash(key), startedAt: this.now(), page: null, holder: "agent", personUntil: 0, lastAction: null,
       lane: Promise.resolve(), turn: 0, inflight: null, ended: false, release: undefined, cdp: new Set(),
     };
     // kept before the first await: a second agent asking meanwhile finds it held
@@ -195,6 +196,14 @@ export class BrowserControls {
     this.changed(panelId);
     const cdp = this.cdp?.url(panelId) ?? null;
     return { control: this.shown(control), key, ...(cdp === null ? {} : { cdp: { url: cdp, header: KEY_HEADER } }) };
+  }
+
+  /** A live panel of this exact terminal. A second page is ambiguous. Never return the control key. */
+  forTerminal(terminalId: string) {
+    const matches = [...this.controls.values()].filter(c => !c.ended && c.page && c.agent.terminal_id === terminalId);
+    const only = matches[0];
+    if (matches.length !== 1 || !only || this.agentLeft(only)) return null;
+    return { panelId: only.panelId, controlId: only.id, paneId: only.agent.pane_id };
   }
 
   private shown(control: Control): BrowserControl {
@@ -349,9 +358,13 @@ export class BrowserControls {
    * The person's input in the panel. The page is theirs from this call on, before anything is sent: an agent action
    * still running sends nothing after this, and the input goes to the page once that action has stopped.
    */
-  async input(panelId: string, input: PersonInput): Promise<BrowserControl> {
+  async input(panelId: string, input: PersonInput, allowed?: () => boolean): Promise<BrowserControl> {
     const control = this.controls.get(panelId);
     if (control === undefined || control.page === null) throw new BrowserPanelRefused("browser_control_ended");
+    const check = () => {
+      if (control.ended || (allowed && !allowed())) throw new BrowserPanelRefused("browser_control_ended");
+    };
+    check();
     const page = control.page;
     const took = control.holder !== "person" || this.now() >= control.personUntil;
     control.holder = "person";
@@ -366,15 +379,16 @@ export class BrowserControls {
     this.changed(panelId);
     try {
       await this.turn(control, async () => {
-        if (control.ended) throw new BrowserPanelRefused("browser_control_ended");
+        check();
         try {
           switch (input.kind) {
-            case "click": await page.click(input.x, input.y); break;
+            case "click": await page.click(input.x, input.y, check); break;
             case "scroll": await page.scroll(input.dx, input.dy); break;
             case "press": await page.press(input.key); break;
             case "text": await page.type(input.text); break;
           }
-        } catch {
+        } catch (error) {
+          if (error instanceof BrowserPanelRefused) throw error;
           throw control.ended ? new BrowserPanelRefused("browser_control_ended") : new ActionFailed("The page did not take the input.");
         }
       });

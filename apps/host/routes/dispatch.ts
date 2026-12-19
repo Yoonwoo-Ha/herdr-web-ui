@@ -55,6 +55,8 @@ import { localRoutes } from "./local-routes.ts";
 import { askedRoutes } from "./asked-routes.ts";
 import { browserRoutes } from "./browser-routes.ts";
 import { delegationRoutes } from "./delegation-routes.ts";
+import type { ViewBroker } from "../services/fap/view-broker.ts";
+import { workerViewRoute } from "./fap-views.ts";
 import { fapTerminalRoute } from "./fap-terminal.ts";
 import { machineExecRoute } from "./machine-exec.ts";
 import { nativeTaskRoutes } from "./native-task-routes.ts";
@@ -127,6 +129,7 @@ export interface RequestServices {
   readonly browserPanels: BrowserPanels | null;
   /** agents' control of those panels' pages; null where there are no panels */
   readonly browserControls: BrowserControls | null;
+  readonly workerViews?: ViewBroker | undefined;
   readonly piReader: PiSessionReader;
   readonly orderSequence: OrderSequence;
   readonly clientConnectionLog: ClientConnectionLog;
@@ -182,7 +185,7 @@ export interface ServerContext {
 /** the route groups in the order handleRequest asks them */
 const ROUTE_GROUPS: readonly ((route: RouteRequest) => RouteAnswer | Promise<RouteAnswer>)[] = [
   pcRoutes, deviceRoutes, updateRoutes, accountRoutes, serviceRoutes, usageRoutes, notifyRoutes, healthRoutes, runtimeRoutes, moveSuggestionRoutes,
-  browserRoutes, auditRoutes, delegationRoutes, fapTerminalRoute, nativeTaskRoutes, machineExecRoute, localRoutes, askedRoutes,
+  browserRoutes, auditRoutes, delegationRoutes, fapTerminalRoute, workerViewRoute, nativeTaskRoutes, machineExecRoute, localRoutes, askedRoutes,
 ];
 
 export async function handleRequest(request: Request, ctx: ServerContext): Promise<Response | undefined> {

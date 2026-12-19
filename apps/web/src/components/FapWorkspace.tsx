@@ -1,9 +1,10 @@
-import { useEffect, useRef } from "react";
-import { Columns2, ListChecks, Maximize2, MessagesSquare, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Columns2, ListChecks, Maximize2, MessagesSquare, MonitorPlay, X } from "lucide-react";
 import type { FapSurfaceLink } from "../lib/fapSurface.ts";
 import { useT } from "../lib/i18n.ts";
 import type { FapTab } from "../lib/useFapSurface.ts";
 import { cn } from "./ui/cn.ts";
+import { FapLiveViews, useViewsAvailable } from "./FapLiveViews.tsx";
 import { FapTaskTree } from "./FapTaskTree.tsx";
 import { FapThreadView, type FapThreadViewProps } from "./FapThreadView.tsx";
 
@@ -20,14 +21,19 @@ export interface FapWorkspaceProps extends Omit<FapThreadViewProps, "threadId" |
   readonly onOpenPane: (paneId: string) => boolean;
 }
 
-const control = "inline-flex shrink-0 items-center justify-center gap-[var(--space-1-5)] h-[var(--bar-control-h)] pointer-coarse:h-[var(--touch-target-header)] rounded-md px-[var(--space-2)] text-text-dim text-xs cursor-pointer hover:text-text-strong hover:bg-hover aria-pressed:bg-elevated aria-pressed:text-text-strong [&_svg]:size-[var(--icon-size-sm)]";
+const control = "inline-flex shrink-0 items-center justify-center gap-[var(--space-1-5)] h-[var(--bar-control-h)] pointer-coarse:h-[var(--touch-target-header)] rounded-md border-0 bg-transparent px-[var(--space-2)] text-text-dim text-xs cursor-pointer hover:text-text-strong hover:bg-hover aria-pressed:bg-elevated aria-pressed:text-text-strong [&_svg]:size-[var(--icon-size-sm)]";
 const icon = cn(control, "w-[var(--bar-control-h)] pointer-coarse:w-[var(--touch-target-header)] px-0");
 
 /** Only the foreground thread holds a stream. Switching panels or dismissing a tab never stops the worker. */
 export function FapWorkspace({ link, tabs, workspaceId, readOnly, owner, docked, onToggleDock, onNavigate, onDismiss, onOpenPane, ...view }: FapWorkspaceProps) {
   const t = useT();
   const selected = useRef<HTMLButtonElement>(null);
-  const showTasks = link.tasks === true;
+  const [monitor, setMonitor] = useState(false);
+  const offered = useViewsAvailable(owner && !readOnly && tabs.length > 0 ? view.bootId : undefined, view);
+  const live = offered && monitor;
+  const showTasks = link.tasks === true && !live;
+  useEffect(() => { setMonitor(false); }, [view.bootId, workspaceId, link.threadId, link.tasks, offered]);
+  const navigate: typeof onNavigate = (...args) => { setMonitor(false); onNavigate(...args); };
   const dockAction = docked ? t("Expand background panel") : t("Show next to the terminal");
   useEffect(() => {
     selected.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
@@ -38,22 +44,22 @@ export function FapWorkspace({ link, tabs, workspaceId, readOnly, owner, docked,
       <nav className="flex items-center gap-[var(--space-1)] py-[var(--space-1)] px-[var(--space-2)] border-b border-border bg-nav" aria-label={t("Background threads")}>
         <div className="flex flex-auto min-w-0 items-center gap-[var(--space-1)] overflow-x-auto overscroll-x-contain">
           <button type="button" data-testid="fap-directory-tab" className={control} ref={!showTasks && !link.threadId ? selected : null}
-            aria-pressed={!showTasks && !link.threadId} onClick={() => onNavigate(undefined)}>
+            aria-pressed={!live && !showTasks && !link.threadId} onClick={() => navigate(undefined)}>
             <MessagesSquare aria-hidden="true" />{t("Threads")}
           </button>
           {workspaceId && (
             <button type="button" data-testid="fap-tasks-tab" className={control} ref={showTasks ? selected : null}
-              aria-pressed={showTasks} onClick={() => onNavigate(undefined, undefined, undefined, true)}>
+              aria-pressed={showTasks} onClick={() => navigate(undefined, undefined, undefined, true)}>
               <ListChecks aria-hidden="true" />{t("Tasks")}
             </button>
           )}
           {tabs.map(tab => {
-            const active = link.threadId === tab.id;
+            const active = !live && link.threadId === tab.id;
             const name = tab.title || (tab.harness ? `${tab.harness} · ${tab.id.slice(-6)}` : tab.id);
             return (
               <div key={tab.id} className={cn("flex shrink-0 items-center rounded-md", active && "bg-elevated shadow-[var(--tab-open-shadow)]")}>
                 <button type="button" className={control} ref={active ? selected : null} title={name} aria-pressed={active}
-                  data-thread-tab={tab.id} onClick={() => onNavigate(tab.id, tab.harness, tab.title)}>
+                  data-thread-tab={tab.id} onClick={() => navigate(tab.id, tab.harness, tab.title)}>
                   <span className="truncate max-w-[18ch]">{name}</span>
                 </button>
                 <button type="button" className={icon} aria-label={t("Close {name} tab", { name })} title={t("Close tab")}
@@ -64,6 +70,8 @@ export function FapWorkspace({ link, tabs, workspaceId, readOnly, owner, docked,
             );
           })}
         </div>
+        {offered && <button type="button" className={control} title={t("Live views")} aria-label={t("Live views")} data-testid="fap-live-toggle"
+          aria-pressed={live} onClick={() => setMonitor(value => !value)}><MonitorPlay aria-hidden="true" />{!docked && t("Live views")}</button>}
         {onToggleDock && <button type="button" className={icon} title={dockAction} aria-label={dockAction} data-testid="fap-dock" onClick={onToggleDock}>
           {docked ? <Maximize2 aria-hidden="true" /> : <Columns2 aria-hidden="true" />}
         </button>}
@@ -72,7 +80,10 @@ export function FapWorkspace({ link, tabs, workspaceId, readOnly, owner, docked,
         </button>}
       </nav>
       <div className="flex flex-col flex-auto min-w-0 min-h-0">
-        <FapThreadView {...view} suspended={showTasks} threadId={link.threadId} harness={link.harness} onThreadChange={onNavigate} />
+        <FapThreadView {...view} suspended={showTasks || live} threadId={link.threadId} harness={link.harness} onThreadChange={onNavigate} />
+        {live && view.bootId && <FapLiveViews key={JSON.stringify([view.bootId, workspaceId])} bootId={view.bootId}
+          client={view.client} transport={view.transport} tabs={tabs} selected={link.threadId} onBack={() => setMonitor(false)}
+          onThread={tab => navigate(tab.id, tab.harness, tab.title)} onShowTerminal={view.onShowTerminal} />}
         {showTasks && (workspaceId && view.bootId
           ? <FapTaskTree key={JSON.stringify([view.bootId, workspaceId, owner, readOnly])} owner={owner} workspaceId={workspaceId} bootId={view.bootId} readOnly={readOnly} transport={view.transport}
               onThreadChange={onNavigate} onOpenPane={onOpenPane} />
