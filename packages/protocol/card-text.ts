@@ -29,6 +29,8 @@ const CARD_TEXT = [
   "Submit your answers?",
   "The message waits in its input. Send it as it is now?",
   "No goal set",
+  "The question is out of view in the terminal.",
+  "Show the question",
   "Set effort for this session",
   "Turn Ultracode on",
   "Turn Ultracode off",

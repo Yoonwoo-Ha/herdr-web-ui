@@ -806,3 +806,28 @@ describe("the preview Claude draws for the option under its cursor (#1212)", () 
     expect(plain?.option_preview).toBeUndefined();
   });
 });
+
+describe("Claude Code question scrolled out of view", () => {
+  const fixture = (name: string) => readFileSync(new URL(`../fixtures/claude-ask-2.1.352-${name}-110.txt`, import.meta.url), "utf8");
+  // Windows draws the pill as `(ctrl+end) ↓`, over a row's text, and a named session's rule follows it
+  const windows = fixture("scrolled")
+    .replace("Waiting for your answer · fn+↓ to scroll", "Waiting for your answer (ctrl+end) ↓ /18)")
+    + `${"─".repeat(90)} LECTURE-[261211] ─\n`;
+
+  test.each([["macOS", fixture("scrolled")], ["Windows", windows]])("offers the key that brings the dialog back (%s)", (_, screen) => {
+    const card = parseInteractivePrompt("claude", screen)!;
+    expect(card.kind).toBe("menu");
+    expect(card.options.map((option) => option.label)).toEqual(["Show the question"]);
+    expect(answerKeys(card, { option_index: 0 })).toEqual([{ text: "\u001b[1;5F" }]);
+  });
+
+  test("the dialog in view gets its own card", () => {
+    const card = parseInteractivePrompt("claude", fixture("one"))!;
+    expect(card.question).toBe("Pick A or B?");
+    expect(card.options.map((option) => option.label)).toEqual(["A", "B"]);
+  });
+
+  test("the words alone in the transcript are no pill", () => {
+    expect(parseInteractivePrompt("claude", "● Waiting for your answer · fn+↓ to scroll, as Claude Code says\n\n❯ \n")).toBeNull();
+  });
+});

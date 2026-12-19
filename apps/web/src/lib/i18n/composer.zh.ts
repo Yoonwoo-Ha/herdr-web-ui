@@ -207,6 +207,8 @@ export const COMPOSER_ZH: Record<string, string> = {
   "Submit your answers?": "提交你的答案吗？",
   "The message waits in its input. Send it as it is now?": "消息还在输入框中等待。按现在的内容发送吗？",
   "No goal set": "未设置目标",
+  "The question is out of view in the terminal.": "问题在终端中不可见的位置。",
+  "Show the question": "显示问题",
   "Set effort for this session": "设置此会话的推理强度",
   "Turn Ultracode on": "开启 Ultracode",
   "Turn Ultracode off": "关闭 Ultracode",

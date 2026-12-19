@@ -135,6 +135,8 @@ export function promptTailIsActive(prompt: ParsedPrompt, screen: string): boolea
   if (prompt.responder === "claude-approval") return ends(/esc to cancel.*(?:tab|ctrl\+e)|ctrl\+e to explain|^esc to cancel(?:\s*·\s*ctrl\+x ctrl\+k twice to stop background agents)?$|^(?:❯\s*)?\d+\.\s+No, and tell Claude what to do differently \(esc\)$/i);
   if (prompt.responder === "claude-confirm") return ends(CLAUDE_CONFIRM_HINT_RE);
   if (prompt.responder === "claude-held") return true;
+  // its reader takes the pill only among the screen's last rows
+  if (prompt.responder === "claude-scrolled") return true;
   if (prompt.responder === "omp-handoff") return true;
   if (prompt.responder === "claude-goal") return ends(/esc to dismiss$/i);
   if (prompt.responder === "claude-model") return claudeModelListWaits(screen);

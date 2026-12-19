@@ -181,6 +181,33 @@ describe("an answer and the menu it was made for (4/4)", () => {
     });
   });
 
+  test("reveals a scrolled-off Claude question without marking the wait answered, and waits for the pill to move on", async () => {
+    const scrolled = readFileSync(new URL("../fixtures/claude-ask-2.1.352-scrolled-110.txt", import.meta.url), "utf8");
+    const question = readFileSync(new URL("../fixtures/claude-ask-2.1.352-one-110.txt", import.meta.url), "utf8");
+    await withPane("claude", "blocked", scrolled, async (pane) => {
+      const told: [string, boolean, string | undefined][] = [];
+      const stop = onPromptAnswering((paneId) => (delivered, asking) => { told.push([paneId, delivered, asking]); });
+      let readsAfterSend = 0;
+      let sentAt = false;
+      pane.onSent = (sent) => { if (sent === "text:\u001b[1;5F") sentAt = true; };
+      pane.onRead = () => {
+        if (!sentAt) return;
+        readsAfterSend += 1;
+        // reveal the dialog on a later poll so formMovedOn must wait for the pill to disappear
+        if (readsAfterSend === 2) pane.screen = question;
+      };
+      try {
+        const prompt = (await card())!;
+        expect(labels(prompt)).toEqual(["Show the question"]);
+        expect(await answer(prompt.id, { option_index: 0 })).toEqual({ status: 200, code: undefined });
+        expect(pane.sent).toEqual(["text:\u001b[1;5F"]);
+        expect(readsAfterSend).toBeGreaterThanOrEqual(2);
+        expect(told).toEqual([["p_1", false, undefined]]);
+        expect((await card())?.question).toBe("Pick A or B?");
+      } finally { stop(); }
+    });
+  });
+
   test("presses no Enter into a menu that took the place of the card's under its moves", async () => {
     await withPane("codex", "blocked", menu(RESUME), async (pane) => {
       const prompt = (await card())!;

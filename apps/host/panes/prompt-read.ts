@@ -986,7 +986,7 @@ export async function shownPromptText(pane: HerdrPane, panes: HerdrPane[], optio
  * which only stands for a status someone reported. pi is not read here (shownPromptText).
  */
 const WAITING_RESPONDERS: ReadonlySet<string> = new Set([
-  "claude-approval", "claude-confirm", "claude-plan", "claude-question", "claude-submit", "cmd-question",
+  "claude-approval", "claude-confirm", "claude-plan", "claude-question", "claude-scrolled", "claude-submit", "cmd-question",
   "codex-approval", "codex-question", "codex-async-question", "codex-queued-question", "codex-menu",
   "agy-question", "agy-approval", "agy-trust", "devin-trust", "hermes-approval", "hermes-question", "hermes-input", "kiro-approval", "omo-question", "omo-review", "omo-pending",
   "omp-approval", "omp-form", "omp-question", "omp-submit", "opencode-v1-question", "opencode-question", "opencode-permission",

@@ -207,6 +207,8 @@ export const COMPOSER_JA: Record<string, string> = {
   "Submit your answers?": "回答を送信しますか?",
   "The message waits in its input. Send it as it is now?": "メッセージが入力欄で待っています。今のまま送信しますか?",
   "No goal set": "目標は未設定",
+  "The question is out of view in the terminal.": "質問はターミナルの見えない位置にあります。",
+  "Show the question": "質問を表示",
   "Set effort for this session": "このセッションの推論レベルを設定",
   "Turn Ultracode on": "Ultracode をオンにする",
   "Turn Ultracode off": "Ultracode をオフにする",

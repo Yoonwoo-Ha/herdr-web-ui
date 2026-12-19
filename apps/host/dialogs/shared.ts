@@ -104,6 +104,7 @@ type Responder =
   | "claude-confirm"
   | "claude-held"
   | "claude-goal"
+  | "claude-scrolled"
   | "claude-model"
   | "claude-effort"
   | "codex-model"

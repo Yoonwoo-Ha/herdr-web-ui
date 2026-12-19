@@ -12,6 +12,7 @@ const snapshot: Record<string, readonly [DialogReader["reread"], DialogReader["l
   "claude-model": ["before-commit", "letter-window"],
   "claude-effort": ["before-commit", "slider"],
   "claude-held": ["none", "none"],
+  "claude-scrolled": ["none", "none"],
   "claude-goal": ["before-commit", "none"],
   "codex-menu": ["none", "none"],
   "codex-question": ["none", "none"],
@@ -98,7 +99,7 @@ test("keeps fallback readers last for known and unknown agents", () => {
 const order: Record<string, readonly string[]> = {
   "": ["omo-model", "omo-question", "omo-typing", "omo-review", "omo-pending", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
   agy: ["agy-question", "agy-approval", "agy-trust", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
-  claude: ["claude-goal", "claude-question", "claude-submit", "claude-approval", "claude-plan", "claude-confirm", "claude-model", "claude-effort", "claude-held", "omo-model", "omo-question", "omo-typing", "omo-review", "omo-pending", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
+  claude: ["claude-goal", "claude-question", "claude-submit", "claude-approval", "claude-plan", "claude-confirm", "claude-model", "claude-effort", "claude-held", "claude-scrolled", "omo-model", "omo-question", "omo-typing", "omo-review", "omo-pending", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
   cmd: ["cmd-question", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
   "dsh-tui": ["dsh-question", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
   devin: ["devin-trust", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],

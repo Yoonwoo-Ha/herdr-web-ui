@@ -38,6 +38,13 @@ describe("which cards are an agent waiting for its user", () => {
     expect(waitingKindOf(card!)).toBeNull();
   });
 
+  it("reads Claude Code's scrolled-off question pill as waiting, with no kind of its own", () => {
+    const screen = readFileSync(join(import.meta.dir, "../fixtures/claude-ask-2.1.352-scrolled-110.txt"), "utf8");
+    const card = parseInteractivePrompt("claude", screen);
+    expect(card).toMatchObject({ kind: "menu", title: "Waiting for your answer" });
+    expect(waitingKindOf(card!)).toBeNull();
+  });
+
   it("reads Codex's collapsed question as waiting on a question", () => {
     const card = codexQueuedPrompt(fixture("codex-question-queued-0.167.0.txt"), [{ key: "k1", title: "Which color?", options: ["red", "blue"] }]);
     expect(card).toMatchObject({ kind: "question", question: "Which color?", queued: "collapsed" });
