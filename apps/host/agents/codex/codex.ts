@@ -9,7 +9,7 @@ import { paneRead, sessionSnapshot, type ProcessInfo } from "../../herdr/client.
 import { resolveAgent } from "../common/pane-context.ts";
 import { codexStartScreenUnused } from "../common/start-screen.ts";
 import { windowsHeldFile } from "../../platform/windows-held-file.ts";
-import { type RecordValue, record, string, UUID, contentText, parseCodexTranscript } from "./codex-transcript-parser.ts";
+import { type RecordValue, record, string, UUID, parseCodexTranscript } from "./codex-transcript-parser.ts";
 import { normalizeDisplay, promptKey, markedDisplay, codexScreenParts, answerAnchor, collapsed, completedAnswerMatches, idleTurnFooter, footedAnswer, stampOf, type Candidate, lastTurnOf, footedView, turnless, shownBlocks, type Anchor, spoken, answersOf, turnsOf, saidText, type Said, mayShowWords, cutAtLinkTargets, newestAnswersShown } from "./codex-screen-match.ts";
 import { renderedCodexAnswer, verifyRenderedCodexMatch } from "./codex-rendered.ts";
 import { orWithoutTip, retriedWithoutTip, tipStripped, tipStrippedFor, tipView, withoutCodexTip } from "./tip/codex-tip.ts";
@@ -25,6 +25,8 @@ import { type CodexThreadRow, SHORT_THREAD_LIMIT, safeShortThreads, withoutOther
 import { footedAnswerMatches, footedTailTranscript, footedShortTranscript, footedTurnOwner } from "./codex-footed.ts";
 import { titledCandidate } from "./codex-titles.ts";
 import { codexSidebarVisible } from "./codex-display-screen.ts";
+import { forgetAllCodexQuestionScans, forgetCodexQuestionScanFor, type QueuedQuestion, unansweredCodexQuestions } from "./codex-questions.ts";
+export { type QueuedQuestion, unansweredCodexQuestions };
 
 /**
  * A launcher can start Codex with its own CODEX_HOME (a
@@ -65,76 +67,6 @@ export function readRange(path: string, start: number, end: number): string {
   } finally { closeSync(fd); }
 }
 
-export interface QueuedQuestion { key: string; title: string; options: string[] }
-
-const QUESTION_SCAN_BYTES = 4 * 1024 * 1024;
-const questionScans = new Map<string, { ino: number; size: number; cut: boolean; asked: QueuedQuestion[]; answered: Set<string> }>();
-
-/**
- * The questions a rollout asked with request_user_input_async and holds no answer for,
- * oldest first. A question skipped in the TUI leaves no record, so a caller takes as
- * many of the newest as the TUI shows waiting. Only bytes appended since the last call
- * are read (the first call reads the last 4MB, without blocking), and only lines naming
- * the tool parsed.
- */
-export function unansweredCodexQuestions(path: string): Promise<QueuedQuestion[]> {
-  const running = questionScansInFlight.get(path);
-  if (running) return running;
-  const scan = scanQuestions(path).finally(() => questionScansInFlight.delete(path));
-  questionScansInFlight.set(path, scan);
-  return scan;
-}
-
-const questionScansInFlight = new Map<string, Promise<QueuedQuestion[]>>();
-
-async function scanQuestions(path: string): Promise<QueuedQuestion[]> {
-  const stat = statSync(path);
-  const known = questionScans.get(path);
-  const scan = known && known.ino === stat.ino && stat.size >= known.size
-    ? { ...known, asked: [...known.asked], answered: new Set(known.answered) }
-    : { ino: stat.ino, size: Math.max(0, stat.size - QUESTION_SCAN_BYTES), cut: stat.size > QUESTION_SCAN_BYTES, asked: [] as QueuedQuestion[], answered: new Set<string>() };
-  if (stat.size > scan.size) {
-    const bytes = Buffer.from(await Bun.file(path).slice(scan.size, stat.size).arrayBuffer());
-    const end = bytes.lastIndexOf(0x0a) + 1;
-    let text = bytes.subarray(0, end).toString("utf8");
-    if (scan.cut && end > 0) { text = text.slice(text.indexOf("\n") + 1); scan.cut = false; }
-    for (const line of text.split("\n")) {
-      if (!line.includes("request_user_input_async")) continue;
-      let entry: RecordValue;
-      try { entry = record(JSON.parse(line)); } catch { continue; }
-      if (entry.type !== "response_item") continue;
-      const payload = record(entry.payload);
-      if (payload.type === "function_call" && payload.name === "request_user_input_async") {
-        let args: RecordValue = {};
-        try { args = record(JSON.parse(string(payload.arguments))); } catch { continue; }
-        const questions = Array.isArray(args.questions) ? args.questions.map(record) : [];
-        questions.forEach((question, index) => scan.asked.push({
-          key: `${string(payload.call_id)}:${index}`,
-          title: string(question.title) || string(question.question),
-          options: Array.isArray(question.options)
-            ? question.options.map((option) => typeof option === "string" ? option : string(record(option).label)).filter(Boolean)
-            : [],
-        }));
-      } else if (payload.type === "message" && payload.role === "user") {
-        const reply = contentText(payload.content).trim().match(/^<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_user_message_question_reply>$/);
-        let items: unknown = [];
-        try { items = JSON.parse(reply?.[1] ?? "[]"); } catch { continue; }
-        for (const item of Array.isArray(items) ? items : []) {
-          // questionItemId: ["request_user_input_async", call id, question index]
-          let id: unknown;
-          try { id = JSON.parse(string(record(item).questionItemId)); } catch { continue; }
-          if (Array.isArray(id) && typeof id[1] === "string" && Number.isInteger(id[2])) scan.answered.add(`${id[1]}:${id[2]}`);
-        }
-      }
-    }
-    scan.size += end;
-  }
-  questionScans.delete(path);
-  questionScans.set(path, scan);
-  if (questionScans.size > 16) questionScans.delete(questionScans.keys().next().value!);
-  return scan.asked.filter((question) => !scan.answered.has(question.key));
-}
-
 const readdir = (path: string): string[] => { try { return readdirSync(path); } catch { return []; } };
 
 export interface HistorySegment { path: string; end: number; identity?: FileIdentity }
@@ -152,14 +84,12 @@ export function forgetHistoryChain(path: string): void {
 
 export function forgetCodexStateFor(path: string): void {
   historyChains.delete(path);
-  questionScans.delete(path);
-  questionScansInFlight.delete(path);
+  forgetCodexQuestionScanFor(path);
 }
 
 export function forgetAllCodexState(): void {
   historyChains.clear();
-  questionScans.clear();
-  questionScansInFlight.clear();
+  forgetAllCodexQuestionScans();
   linesBeforeCut.clear();
 }
 

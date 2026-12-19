@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
-import { stat } from "node:fs/promises";
+import type { Stats } from "node:fs";
+import { open, stat } from "node:fs/promises";
 import type { HerdrPane, InteractivePrompt, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { agentDriver } from "../agents/agent-driver.ts";
 import { OVIS_CODEX_SOURCE } from "../../../packages/protocol/live-session.ts";
 import { labelledAgent } from "../../../packages/protocol/supported-agents.ts";
 import { ompTranscriptPath, paneRunsOmo } from "./transcript-paths.ts";
 import { ConversationNotStarted } from "../agents/common/conversation-shared.ts";
-import { codexTranscriptPath, paneCodexHomePlaced, unansweredCodexQuestions } from "../agents/codex/codex.ts";
+import { codexTranscriptPath, paneCodexHomePlaced } from "../agents/codex/codex.ts";
+import { unansweredCodexQuestions } from "../agents/codex/codex-questions.ts";
 import { HerdrError, paneRead, paneScrollInfo } from "../herdr/client.ts";
 import { ovisWriter, admitted, inputController, inputLedger } from "../terminal/input-ledger.ts";
 import { piTranscriptPath } from "../agents/pi/pi.ts";
@@ -284,11 +286,17 @@ export async function queuedQuestionCurrent(paneId: string, queued: ParsedPrompt
     if (await rollout() !== source.path) return false;
     const before = await stat(source.path);
     if (rolloutHeader(source.path)?.id !== source.thread) return false;
-    if (target === "collapsed" || !target.answered) {
+    const answered = target !== "collapsed" && target.answered === true;
+    // the unanswered questions as the lookup starts, all of them in order, and the rollout's last bytes they were read from
+    let asked: string | null = null;
+    if (!answered) {
       const unanswered = await unansweredCodexQuestions(source.path);
       // Skipping writes no reply. A new call can replace the current question even after a cursor move.
       if (unanswered.at(-1)?.key !== source.latest || !unanswered.some(question => question.key === source.key)) return false;
+      asked = questionKeys(unanswered);
     }
+    const tail = await rolloutEnd(source.path, before.size);
+    if (!sameStat(before, await stat(source.path))) return false;
     // Resolve the owner after each viewport. Two conversations can show identical menus.
     const ownedScreen = async () => {
       const screen = await liveScreen(paneId);
@@ -296,12 +304,25 @@ export async function queuedQuestionCurrent(paneId: string, queued: ParsedPrompt
     };
     if (await ownedScreen() === null) return false;
     if (beforeServed === undefined) {
-      // Without a selection token, require a stable viewport across the lookup too.
+      // Without a selection token, require a stable viewport across the lookup too: all but the clocks Codex redraws
+      // every second while it works (withoutCodexClocks); the editor, the cursor, the queue and the rest compared as they are
       const screen = await ownedScreen();
-      if (screen === null || await ownedScreen() !== screen) return false;
+      const again = screen === null ? null : await ownedScreen();
+      if (screen === null || again === null || withoutCodexClocks(again) !== withoutCodexClocks(screen)) return false;
     } else if (!matchesScreen(await liveScreen(paneId))) return false;
     const after = await stat(source.path);
-    if (before.ino !== after.ino || before.size !== after.size || before.mtimeMs !== after.mtimeMs) return false;
+    if (before.ino !== after.ino) return false;
+    // Codex at work appends to its rollout all the time. Only an append is let through: a shorter file, one written
+    // over at the same length, or one whose old end changed is refused.
+    if (after.size < before.size || (after.size === before.size && after.mtimeMs !== before.mtimeMs)) return false;
+    if (!(await rolloutEnd(source.path, before.size)).equals(tail)) return false;
+    if (rolloutHeader(source.path)?.id !== source.thread) return false;
+    if (!answered) {
+      // Then every unanswered question, in order, must be what it was: a reply to any of them, or a new one, changes that
+      const unanswered = await unansweredCodexQuestions(source.path);
+      // read again had the rollout moved while its questions were read: no answer on a half-read file
+      if (asked === null || !sameStat(after, await stat(source.path)) || questionKeys(unanswered) !== asked) return false;
+    }
     // Another Ovis client's key can precede its repaint.
     return servedSelection(paneId)?.selection === beforeServed && inputLedger.mark(paneId) === beforeInput;
   } catch { return false; }
@@ -1030,4 +1051,50 @@ export const answeringListeners = new Set<AnsweringListener>();
 export function onPromptAnswering(listener: AnsweringListener): () => void {
   answeringListeners.add(listener);
   return () => { answeringListeners.delete(listener); };
+}
+
+/**
+ * A Codex screen without the two clocks it redraws while it works, and nothing else:
+ * - its status row, the last "• <what> (<time> • esc to interrupt)" row at the left edge, followed only by its "└"
+ *   detail rows and blank rows down to the queue's header or the editor ("Working (1m 5s • …", "Compacting context (0s • …")
+ * - the age of its queued questions, the row right under "• Queued follow-up inputs" ("  ? 2 questions · 11s")
+ * Every other row, spaces included, and the same text in the editor, an answer, a question, its options or a code block
+ * are compared as they are.
+ */
+const CLOCK = String.raw`(?:\d+h )?(?:\d+m )?\d+s`;
+const STATUS_ROW = new RegExp(String.raw`^(• [^\s(][^(]*\()${CLOCK}( • esc to interrupt\)(?: · .*)?)$`);
+const QUEUE_HEADER = /^• Queued follow-up inputs$/;
+const QUEUE_AGE = new RegExp(String.raw`^(  \? \d+ questions? · )${CLOCK}$`);
+
+function withoutCodexClocks(screen: string): string {
+  const rows = screen.split("\n");
+  const last = (test: (row: string) => boolean) => { for (let at = rows.length - 1; at >= 0; at -= 1) if (test(rows[at]!)) return at; return -1; };
+  const header = last(row => QUEUE_HEADER.test(row.trimEnd()));
+  const age = rows[header + 1];
+  if (header >= 0 && age !== undefined && QUEUE_AGE.test(age.trimEnd())) rows[header + 1] = age.trimEnd().replace(QUEUE_AGE, "$1");
+  const status = last(row => STATUS_ROW.test(row.trimEnd()));
+  if (status >= 0) {
+    let next = status + 1;
+    while (next < rows.length && (rows[next]!.trim() === "" || rows[next]!.startsWith("  └ "))) next += 1;
+    const below = rows[next]?.trimEnd();
+    if (below !== undefined && (QUEUE_HEADER.test(below) || /^[›»]/.test(below))) rows[status] = rows[status]!.trimEnd().replace(STATUS_ROW, "$1$2");
+  }
+  return rows.join("\n");
+}
+
+const sameStat = (one: Stats, other: Stats): boolean => one.ino === other.ino && one.size === other.size && one.mtimeMs === other.mtimeMs;
+const questionKeys = (questions: readonly { key: string }[]): string => questions.map(question => question.key).join("\n");
+
+/** the rollout's last bytes up to `size` (4 KiB at most), to tell an append from a file written over */
+async function rolloutEnd(path: string, size: number): Promise<Buffer> {
+  const length = Math.min(size, 4096);
+  if (length === 0) return Buffer.alloc(0);
+  const bytes = Buffer.alloc(length);
+  const fh = await open(path, "r");
+  try {
+    const { bytesRead } = await fh.read(bytes, 0, length, size - length);
+    return bytesRead === length ? bytes : bytes.subarray(0, bytesRead);
+  } finally {
+    await fh.close();
+  }
 }
