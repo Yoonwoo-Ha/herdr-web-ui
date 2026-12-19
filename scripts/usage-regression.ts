@@ -519,8 +519,8 @@ async function checkFailures(browser: Browser, origin: string): Promise<void> {
       assert.deepEqual((await popover.locator(".usage-note.is-problem").allTextContents()).sort(), [
         "Claude is busy or down. Try again later.",
         "Codex took too long to answer.",
+        "Could not read GitHub Copilot's usage.",
         "Cursor sent an answer Ovis cannot read.",
-        "GitHub Copilot could not be reached.",
         "Hub could not read this account.",
         "This PC could not connect to Grok.",
       ]);

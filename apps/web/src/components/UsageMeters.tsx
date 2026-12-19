@@ -81,7 +81,7 @@ function failureText(t: Translate, usage: ProviderUsage, name: string): string {
     case "bad_response": return t("{name} sent an answer Ovis cannot read.", { name });
     case "network": return t("This PC could not connect to {name}.", { name });
     case "hub": return t("Hub could not read this account.");
-    case undefined: return t("{name} could not be reached.", { name });
+    case undefined: return t("Could not read {name}'s usage.", { name });
   }
 }
 

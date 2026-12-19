@@ -59,7 +59,7 @@ export const USAGE_JA: Record<string, string> = {
   "Sign-in expired.": "サインインの有効期限が切れました。",
   "Sign in again to {name}": "{name} にもう一度サインイン",
   "{name} asked to slow down. These are the last numbers.": "{name} からリクエストの制限を受けました。最後に取得した値です。",
-  "{name} could not be reached.": "{name} に接続できませんでした。",
+  "Could not read {name}'s usage.": "{name} の使用量を読み取れませんでした。",
   "{name} is busy or down. Try again later.": "{name} が混雑しているか停止しています。しばらくしてからもう一度お試しください。",
   "{name} took too long to answer.": "{name} からの応答がタイムアウトしました。",
   "{name} sent an answer Ovis cannot read.": "{name} から Ovis が読み取れない応答が返りました。",

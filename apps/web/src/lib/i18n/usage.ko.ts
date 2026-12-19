@@ -59,7 +59,7 @@ export const USAGE_KO: Record<string, string> = {
   "Sign-in expired.": "로그인이 만료되었습니다.",
   "Sign in again to {name}": "{name}에 다시 로그인",
   "{name} asked to slow down. These are the last numbers.": "{name}에서 요청 속도 제한을 걸었습니다. 마지막으로 읽은 값입니다.",
-  "{name} could not be reached.": "{name}에 연결하지 못했습니다.",
+  "Could not read {name}'s usage.": "{name} 사용량을 읽지 못했습니다.",
   "{name} is busy or down. Try again later.": "{name} 서버가 바쁘거나 멈췄습니다. 잠시 뒤 다시 시도하세요.",
   "{name} took too long to answer.": "{name} 응답 시간이 초과되었습니다.",
   "{name} sent an answer Ovis cannot read.": "{name}에서 Ovis가 읽을 수 없는 응답이 왔습니다.",

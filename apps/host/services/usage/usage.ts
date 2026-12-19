@@ -505,13 +505,18 @@ export class UsageService {
         id: provider.id, ...identity(reading.account), plan: reading.plan ?? signIn.plan ?? null, windows, ...extras(reading), problem: null, checked_at: new Date(now).toISOString(),
       }, wait);
     } catch (error) {
+      const settledAt = this.ctx.now();
       const wait = Math.max(RETRY_MS, error instanceof UsageHttpError ? error.retryAfterMs ?? FRESH_MS : 0);
-      if (error instanceof UsageHttpError && error.status === 429) this.backoffs.set(backoff, now + wait);
-      const refused = error instanceof UsageHttpError && error.status === 403 && (signIn.expiresAt === null || signIn.expiresAt > now);
-      if (refused && fallback) this.refusals.set(backoff, now + STALE_MS);
+      if (error instanceof UsageHttpError && error.status === 429) this.backoffs.set(backoff, settledAt + wait);
+      const refused = error instanceof UsageHttpError && error.status === 403 && (signIn.expiresAt === null || signIn.expiresAt > settledAt);
+      if (refused && fallback) this.refusals.set(backoff, settledAt + STALE_MS);
       if (fallback) return fromLocal(fallback);
       if (error instanceof UsageHttpError && (error.status === 401 || error.status === 403)) {
         // a 403 for a token that has not expired is a refusal, not an expiry: the status line can stand in
+        if (refused && provider.id === "claude") {
+          const retryWait = signIn.expiresAt === null ? RETRY_MS : Math.min(RETRY_MS, Math.max(0, signIn.expiresAt - now));
+          return keep("failed", signIn.plan ?? null, retryWait, offer());
+        }
         return keep("expired", signIn.plan ?? null, RETRY_MS, refused ? offer() : {});
       }
       if (error instanceof UsageHttpError && error.status === 429) return keep("rate_limited", signIn.plan ?? null, Math.min(wait, FRESH_MS), offer());

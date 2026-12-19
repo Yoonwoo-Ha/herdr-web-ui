@@ -59,7 +59,7 @@ export const USAGE_ZH: Record<string, string> = {
   "Sign-in expired.": "登录已过期。",
   "Sign in again to {name}": "重新登录 {name}",
   "{name} asked to slow down. These are the last numbers.": "{name} 要求降低请求频率。显示的是上次读取的数值。",
-  "{name} could not be reached.": "无法连接 {name}。",
+  "Could not read {name}'s usage.": "无法读取 {name} 的用量。",
   "{name} is busy or down. Try again later.": "{name} 繁忙或已停止服务。请稍后重试。",
   "{name} took too long to answer.": "{name} 响应超时。",
   "{name} sent an answer Ovis cannot read.": "{name} 返回了 Ovis 无法读取的响应。",
