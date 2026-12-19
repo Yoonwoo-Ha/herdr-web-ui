@@ -106,3 +106,20 @@ it.each(["a second finger", "touchcancel"])("resets a long drag interrupted by %
   touch(row, "touchend");
   expect(dismissals).toBe(1);
 });
+
+it("cancels only the scrim's own animations on drag and leaves child spinner animations running", async () => {
+  await page.render(<Sheet />);
+  const row = page.one('[data-testid="row"]');
+  const surface = sheet();
+  const scrim = surface.parentElement!;
+  let scrimCancelled = 0;
+  let childCancelled = 0;
+  const scrimBeforeAnim = { effect: { target: scrim, pseudoElement: "::before" }, cancel: () => { scrimCancelled++; } };
+  const childSpinnerAnim = { effect: { target: row, pseudoElement: null }, cancel: () => { childCancelled++; } };
+  scrim.getAnimations = (() => [scrimBeforeAnim, childSpinnerAnim]) as unknown as typeof scrim.getAnimations;
+  surface.getAnimations = (() => []) as unknown as typeof surface.getAnimations;
+
+  strokeDown(row, 60);
+  expect(scrimCancelled).toBe(1);
+  expect(childCancelled).toBe(0);
+});

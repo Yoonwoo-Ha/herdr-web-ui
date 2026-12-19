@@ -7,6 +7,7 @@
  * looks as it did.
  */
 import { useEffect, useRef, type MutableRefObject, type RefObject } from "react";
+import { DRAWER_EASE, prefersReducedMotion, settleDurationMs, smoothVelocity } from "./drawerMotion.ts";
 
 export const SHEET_QUERY = "(max-width: 640px)";
 
@@ -49,27 +50,20 @@ function ownsStroke(target: EventTarget | null, surface: HTMLElement): boolean {
   return false;
 }
 
-function fadedScrim(color: string, keep: number): string | null {
-  const parts = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+)(%?))?\s*\)$/.exec(color);
-  if (!parts) return null;
-  const alpha = parts[4] === undefined ? 1 : Number(parts[4]) / (parts[5] === "%" ? 100 : 1);
-  return `rgba(${parts[1]}, ${parts[2]}, ${parts[3]}, ${Math.max(0, alpha * keep)})`;
-}
-
 export function useSheetSwipe(surface: RefObject<HTMLElement | null>, onDismiss: (() => void) | null): void {
   const dismiss = useLatest(onDismiss);
   useEffect(() => {
     const sheets = media(SHEET_QUERY);
     if (!sheets) return;
     let stroke: { x: number; y: number; scrolled: number; node: HTMLElement } | null = null;
-    let drag: { scrim: HTMLElement; color: string; height: number; offset: number; at: number; speed: number } | null = null;
+    let drag: { scrim: HTMLElement; height: number; offset: number; at: number; speed: number } | null = null;
 
     const onStart = (event: TouchEvent): void => {
       const node = surface.current;
       const touch = event.touches[0];
       // a second finger makes it a pinch, the page's zoom: a sheet being dragged springs back, and
       // no later move of this gesture is held from the browser
-      if (drag !== null && stroke !== null) settle(stroke.node, drag.scrim);
+      if (drag !== null && stroke !== null) settle(stroke.node, drag.scrim, drag.offset, 0);
       stroke = null;
       drag = null;
       if (!node || !touch || event.touches.length !== 1 || !sheets.matches || dismiss.current === null) return;
@@ -87,20 +81,23 @@ export function useSheetSwipe(surface: RefObject<HTMLElement | null>, onDismiss:
         if (verdict === "pending") return;
         const scrim = stroke.node.parentElement;
         if (verdict === "ignore" || !scrim) { stroke = null; return; }
-        for (const animation of [...stroke.node.getAnimations(), ...scrim.getAnimations()]) animation.cancel();
-        drag = { scrim, color: getComputedStyle(scrim).backgroundColor, height: stroke.node.getBoundingClientRect().height, offset: 0, at: event.timeStamp, speed: 0 };
+        const ownScrimAnimations = scrim
+          .getAnimations({ subtree: true })
+          .filter((animation) => (animation.effect as KeyframeEffect | null)?.target === scrim);
+        for (const animation of [...stroke.node.getAnimations(), ...ownScrimAnimations]) animation.cancel();
+        drag = { scrim, height: stroke.node.getBoundingClientRect().height, offset: 0, at: event.timeStamp, speed: 0 };
         stroke.node.style.transition = "none";
         scrim.style.transition = "none";
       }
       event.preventDefault();
       const offset = Math.max(0, dy);
       const elapsed = event.timeStamp - drag.at;
-      if (elapsed > 0) drag.speed = (offset - drag.offset) / elapsed;
+      if (elapsed > 0) drag.speed = smoothVelocity(drag.speed, (offset - drag.offset) / elapsed);
       drag.offset = offset;
       drag.at = event.timeStamp;
       stroke.node.style.transform = `translateY(${offset}px)`;
-      const faded = fadedScrim(drag.color, 1 - Math.min(1, offset / Math.max(1, drag.height)));
-      if (faded !== null) drag.scrim.style.backgroundColor = faded;
+      const keep = Math.max(0, 1 - Math.min(1, offset / Math.max(1, drag.height)));
+      drag.scrim.style.setProperty("--scrim-opacity", String(keep));
     };
 
     const onEnd = (event: TouchEvent): void => {
@@ -112,11 +109,14 @@ export function useSheetSwipe(surface: RefObject<HTMLElement | null>, onDismiss:
       if (event.timeStamp - was.at > REST_MS) was.speed = 0;
       const close = dismiss.current;
       if (event.type === "touchend" && close !== null && sheetDismisses(was.offset, was.height, was.speed)) {
+        const remaining = Math.max(0, was.height - was.offset);
+        const exitMs = settleDurationMs(remaining, was.speed, 110, 240);
+        if (exitMs > 0) was.scrim.style.setProperty("--dur-sheet-out", `${exitMs}ms`);
         close();
-        requestAnimationFrame(() => requestAnimationFrame(() => { if (node.isConnected && !was.scrim.classList.contains("is-leaving")) settle(node, was.scrim); }));
+        requestAnimationFrame(() => requestAnimationFrame(() => { if (node.isConnected && !was.scrim.classList.contains("is-leaving")) settle(node, was.scrim, was.offset, was.speed); }));
         return;
       }
-      settle(node, was.scrim);
+      settle(node, was.scrim, was.offset, was.speed);
     };
 
     document.addEventListener("touchstart", onStart, { capture: true, passive: true });
@@ -132,15 +132,21 @@ export function useSheetSwipe(surface: RefObject<HTMLElement | null>, onDismiss:
   }, [surface, dismiss]);
 }
 
-function settle(node: HTMLElement, scrim: HTMLElement): void {
-  const reduced = media("(prefers-reduced-motion: reduce)")?.matches === true;
-  const timing = reduced ? "none" : "transform var(--dur-sheet) var(--ease-spring)";
-  node.style.transition = timing;
-  scrim.style.transition = reduced ? "none" : "background-color var(--dur-sheet) var(--ease-out)";
+function settle(node: HTMLElement, scrim: HTMLElement, offset: number, speed: number): void {
+  const reduced = prefersReducedMotion();
+  const ms = reduced ? 0 : settleDurationMs(offset, speed, 140, 280);
+  node.style.transition = ms > 0 ? `transform ${ms}ms ${DRAWER_EASE}` : "none";
+  if (ms > 0) scrim.style.setProperty("--dur-scrim-settle", `${ms}ms`);
+  else scrim.style.removeProperty("--dur-scrim-settle");
   node.style.transform = "";
-  scrim.style.backgroundColor = "";
-  const clear = (): void => { node.style.transition = ""; scrim.style.transition = ""; };
-  if (reduced) clear();
+  scrim.style.removeProperty("--scrim-opacity");
+  scrim.style.removeProperty("--dur-sheet-out");
+  const clear = (): void => {
+    node.style.transition = "";
+    scrim.style.transition = "";
+    scrim.style.removeProperty("--dur-scrim-settle");
+  };
+  if (ms <= 0) clear();
   else node.addEventListener("transitionend", clear, { once: true });
 }
 
@@ -218,6 +224,12 @@ export function watchSheetExits(): () => void {
     if (event.animationName !== "scrim-in" || !(scrim instanceof HTMLElement)) return;
     if (open.size === 0) observer.observe(document.body, { childList: true, subtree: true });
     open.add(scrim);
+    // Pre-warm the adopted stylesheet cache off the critical path so the first sheet close never stalls.
+    if (pageRules?.count !== document.styleSheets.length) {
+      const warm = (): void => { pageStyles(); };
+      if (typeof requestIdleCallback === "function") requestIdleCallback(warm, { timeout: 600 });
+      else window.setTimeout(warm, 420);
+    }
   };
   document.addEventListener("animationstart", onStart, true);
   document.addEventListener("scroll", onScroll, { capture: true, passive: true });

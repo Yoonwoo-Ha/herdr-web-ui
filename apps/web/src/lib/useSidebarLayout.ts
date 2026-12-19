@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import type { AppLink } from "./deepLink.ts";
-import { watchDrawerSwipe } from "./edgeSwipe.ts";
+import { cancelDrawerSwipeSettle, watchDrawerSwipe } from "./edgeSwipe.ts";
 import { FILE_PANEL_DOCK_QUERY, filePanel, sidebar, storedWidth } from "./panelWidth.ts";
 import { useMediaQuery } from "./useMediaQuery.ts";
 
@@ -15,12 +15,16 @@ export interface SidebarLayoutParams {
 }
 
 export function useSidebarLayout({ initialLink }: SidebarLayoutParams) {
-  const [drawerOpen, setDrawerOpen] = useState(() => initialLink?.sidebar === "shown" && window.matchMedia?.("(min-width: 769px)").matches !== true);
+  const [drawerOpen, setDrawerOpenRaw] = useState(() => initialLink?.sidebar === "shown" && window.matchMedia?.("(min-width: 769px)").matches !== true);
+  const setDrawerOpen = useCallback<Dispatch<SetStateAction<boolean>>>((next) => {
+    cancelDrawerSwipeSettle(typeof next === "boolean" ? next : undefined);
+    setDrawerOpenRaw(next);
+  }, []);
   const drawerOpenRef = useRef(drawerOpen); drawerOpenRef.current = drawerOpen;
   const wideScreen = useMediaQuery("(min-width: 769px)");
-  useEffect(() => { if (wideScreen) setDrawerOpen(false); }, [wideScreen]);
+  useEffect(() => { if (wideScreen) setDrawerOpen(false); }, [wideScreen, setDrawerOpen]);
   // on a phone the drawer follows a swipe in from the left edge, and a swipe back (lib/edgeSwipe.ts)
-  useEffect(() => watchDrawerSwipe(() => drawerOpenRef.current, setDrawerOpen,
+  useEffect(() => watchDrawerSwipe(() => drawerOpenRef.current, setDrawerOpenRaw,
     () => document.getElementById("workspace-drawer") !== null), []);
   const drawerOpenedAt = useRef<number | null>(null);
   const toggleDrawerByButton = useCallback((at: number) => {

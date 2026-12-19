@@ -2266,7 +2266,38 @@ button {
 
 @media (max-width: 640px) {
   .modal-scrim {
+    /* styles.css is wrapped in @layer legacy; !important overrides Tailwind's bg-scrim utility
+       so the GPU-composited ::before layer is the only backdrop on phones. */
+    background: transparent !important;
+    isolation: isolate;
+  }
+
+  .modal-scrim::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: var(--scrim);
+    opacity: var(--scrim-opacity, 1);
+    pointer-events: none;
+    will-change: opacity;
+    transition: opacity var(--dur-scrim-settle, 0s) cubic-bezier(0.22, 1, 0.36, 1);
     animation: scrim-in var(--dur-sheet) var(--ease-out);
+  }
+
+  .modal-scrim.image-lightbox-scrim {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .modal-scrim.image-lightbox-scrim::before {
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+
+  .modal-scrim.mermaid-lightbox-scrim::before {
+    background: var(--bg);
   }
 
   .modal-scrim > :not([data-base-ui-focus-guard]) {
@@ -2304,6 +2335,9 @@ button {
 
   .modal-scrim.is-leaving {
     pointer-events: none;
+  }
+
+  .modal-scrim.is-leaving::before {
     animation: scrim-out var(--dur-sheet-out) var(--ease-out) forwards;
   }
 
@@ -2312,21 +2346,29 @@ button {
   }
 }
 
+@media (max-width: 640px) and (prefers-contrast: more) {
+  .modal-scrim.image-lightbox-scrim::before {
+    background: var(--bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
 @keyframes scrim-in {
-  from { background-color: transparent; }
+  from { opacity: 0; }
 }
 
 @keyframes scrim-out {
-  to { background-color: transparent; }
+  to { opacity: 0; }
 }
 
 @keyframes sheet-in {
-  from { transform: translateY(100%); }
+  from { transform: translate3d(0, 100%, 0); }
 }
 
 /* no `from`: a sheet let go mid-drag drops from where the finger left it */
 @keyframes sheet-out {
-  to { transform: translateY(100%); }
+  to { transform: translate3d(0, 100%, 0); }
 }
 
 /* A phone's keyboard is up (lib/viewport.ts): the scrim ends where the keyboard begins, as the
@@ -2616,6 +2658,7 @@ time {
   }
 
   .modal-scrim,
+  .modal-scrim::before,
   .modal-scrim > * {
     animation: none;
   }
