@@ -3,6 +3,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as codexMod from "../agents/codex/codex.ts";
+import * as codexQuestionsMod from "../agents/codex/codex-questions.ts";
 import * as herdr from "../herdr/client.ts";
 import { parsedByPublicPrompt } from "../dialogs/shared.ts";
 import { parsePrompt } from "../dialogs/live.ts";
@@ -118,9 +119,9 @@ describe("a queued Codex question checked while Codex is at work", () => {
 
   it("fails when the rollout moves while its questions are read the last time", async () => {
     const { queued, rollout } = await card([collapsed(51), collapsed(52), collapsed(53)]);
-    const real = codexMod.unansweredCodexQuestions;
+    const real = codexQuestionsMod.unansweredCodexQuestions;
     let calls = 0;
-    spyOn(codexMod, "unansweredCodexQuestions").mockImplementation(async (path: string) => {
+    spyOn(codexQuestionsMod, "unansweredCodexQuestions").mockImplementation(async (path: string) => {
       const found = await real(path);
       calls += 1;
       if (calls === 2) appendFileSync(rollout, item({ type: "message", role: "assistant", content: [{ type: "output_text", text: "meanwhile" }] }));
