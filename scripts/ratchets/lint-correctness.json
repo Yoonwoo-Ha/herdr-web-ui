@@ -495,7 +495,6 @@
   "scripts/copilot-chat-browser-qa.ts": 3,
   "scripts/core-history-scroll-demo-regression.ts": 2,
   "scripts/core-kept-grid-demo-regression.ts": 1,
-  "scripts/design-gate-qa.ts": 2,
   "scripts/device-security-demo-regression.ts": 2,
   "scripts/devsys-metrics.ts": 2,
   "scripts/docs.test.ts": 1,

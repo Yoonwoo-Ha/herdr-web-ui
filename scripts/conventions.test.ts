@@ -1639,7 +1639,6 @@ describe("the demo app's file server", () => {
     [`${scripts}/boot-loading-demo-regression.ts`]: "sends the page's CSP header",
     [`${scripts}/chat-tool-paths-demo-regression.ts`]: "answers /pane/conversation and /pane/commands",
     [`${scripts}/cliproxy-settings-regression.ts`]: "passes /api to a real server",
-    [`${scripts}/design-gate-qa.ts`]: "serves the root icons and manifest beside the app",
     [`${scripts}/diff-find-demo-regression.ts`]: "serves /icons/ beside the app",
     [`${scripts}/diff-line-notes-demo-regression.ts`]: "serves /icons/ beside the app",
     [`${scripts}/droplet-demo-regression.ts`]: "rewrites the CSS safe-area inset",

@@ -11,8 +11,7 @@
  * html handling, which answers `x.html` with a 308 to `x` (`/index.html` with one to `/`) and serves
  * `x` from x.html; a missing file is the nearest 404.html on the way up from the path as a 404, else
  * index.html as a 200 (Pages' single-page-app mode), else a bare 404; any 404 carries
- * `Cache-Control: no-store` in place of whatever the rules set. scripts/pages-dev-check.ts
- * holds this to `wrangler pages dev` on the built shell.
+ * `Cache-Control: no-store` in place of whatever the rules set.
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, normalize } from "node:path";

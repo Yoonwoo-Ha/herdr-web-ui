@@ -16,9 +16,13 @@ import { ZH } from "../apps/web/src/lib/i18n.zh.ts";
 import { terminalTheme, VOICE_LANGUAGE_STORAGE_KEY } from "../apps/web/src/lib/settings.ts";
 import { rowFor, THEME_IDS, type ThemeId } from "../apps/web/src/lib/themes.ts";
 import baseline from "../apps/web/src/lib/themes.legacy-baseline.json";
-import { comboKey, LEGACY_COMBOS } from "./theme-baseline.ts";
 import { openLens } from "./header-lens.ts";
 import { checkChromeTmpdir } from "./chrome-path.ts";
+
+type LegacyMode = "dark" | "light";
+type LegacyPalette = "amber" | "charcoal" | "catppuccin";
+const LEGACY_COMBOS = (["amber", "charcoal", "catppuccin"] as const).flatMap((palette) => (["dark", "light"] as const).map((mode) => ({ palette, mode })));
+const comboKey = (palette: LegacyPalette, mode: LegacyMode): string => `${palette}/${mode}`;
 
 // All files and HTTP traffic stay in this disposable, loopback-only app; no herdr session is opened.
 const app = mkdtempSync(join(tmpdir(), "herdr-settings-demo-"));

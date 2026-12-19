@@ -143,7 +143,7 @@ export const BROWSER_SURFACES: readonly BrowserSurface[] = [
     id: "themes",
     summary: "Built-in themes, custom Base16/Ovis theme files, first-paint bootstrap and contrast gates",
     sources: /^(?:apps\/web\/src\/styles\.css$|apps\/web\/src\/theme-bootstrap\.ts$|apps\/web\/src\/lib\/(?:themes|themeBoot)|scripts\/(?:generate-themes|herdr-theme))/,
-    scripts: /^scripts\/(?:theme-|design-gate-)/,
+    scripts: /^scripts\/theme-/,
   },
   {
     id: "updates",
