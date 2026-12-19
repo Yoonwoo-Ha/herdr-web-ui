@@ -171,11 +171,14 @@ export async function windowsHeldPaths(
   return scan.complete && !moved ? held : [];
 }
 
-/** The macOS herdr-core foreground name can differ from the pane's already-normalized agent name. */
+/**
+ * The foreground name can differ from the pane's already-normalized agent name: the Antigravity CLI's package (Homebrew's
+ * cask on macOS and on Linux) puts `agy` on PATH as a wrapper that starts a binary named `antigravity`, which is what runs in front.
+ */
 export function isAgyProcessName(name: unknown, platform = process.platform): boolean {
   if (typeof name !== "string") return false;
   if (platform === "win32") return /(?:^|[\\/])agy(?:\.exe)?$/i.test(name);
-  return name === "agy" || (platform === "darwin" && name === "antigravity");
+  return name === "agy" || name === "antigravity";
 }
 
 /**

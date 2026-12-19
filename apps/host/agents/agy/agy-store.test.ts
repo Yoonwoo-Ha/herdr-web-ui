@@ -242,13 +242,14 @@ it("recognizes the agent's process name as herdr reports it on this platform", (
   expect(isAgyProcessName("/usr/local/bin/agy")).toBe(win32);
 });
 
-it("recognizes the exact Antigravity foreground process alias only on macOS", () => {
-  expect(isAgyProcessName("antigravity", "darwin")).toBe(true);
-  expect(isAgyProcessName("agy", "darwin")).toBe(true);
-  for (const name of ["Antigravity", "antigravity-helper", "antigravity.exe", "/Applications/Antigravity"]) {
-    expect(isAgyProcessName(name, "darwin")).toBe(false);
+it("recognizes the exact Antigravity foreground process alias on macOS and Linux, not on Windows", () => {
+  for (const platform of ["darwin", "linux"] as const) {
+    expect(isAgyProcessName("antigravity", platform)).toBe(true);
+    expect(isAgyProcessName("agy", platform)).toBe(true);
+    for (const name of ["Antigravity", "antigravity-helper", "antigravity.exe", "/Applications/Antigravity"]) {
+      expect(isAgyProcessName(name, platform)).toBe(false);
+    }
   }
-  expect(isAgyProcessName("antigravity", "linux")).toBe(false);
   expect(isAgyProcessName("antigravity", "win32")).toBe(false);
   expect(isAgyProcessName("agy.exe", "win32")).toBe(true);
 });
@@ -454,8 +455,8 @@ it.skipIf(process.platform === "win32")("answers a store only while the pane sti
     answers(names([agy.pid]), names([agy.pid]));
     expect(await resolveAgyStore(pane)).toMatchObject({ root, session, pid: agy.pid, path: transcript(session) });
     expect(asked()).toBe(2);
-    if (process.platform === "darwin") {
-      // Report the macOS herdr-core foreground name while the test process holds a real lock.
+    {
+      // Report the foreground name Antigravity's package runs under (macOS and Linux) while the stand-in holds a real lock.
       const alias = names([agy.pid], ["agy"], "antigravity");
       answers(alias, alias);
       expect(await resolveAgyStore(pane)).toMatchObject({ session, pid: agy.pid, path: transcript(session) });
