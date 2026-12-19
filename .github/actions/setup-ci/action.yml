@@ -4,7 +4,7 @@ inputs:
   bun-version:
     description: Bun version for ci.yml, pages.yml and release.yml; the one place it is set.
     required: false
-    default: '1.4.4'
+    default: '1.4.5'
   node:
     description: "'true' installs Node 22 (some test fixtures and tools are Node programs)."
     required: false
