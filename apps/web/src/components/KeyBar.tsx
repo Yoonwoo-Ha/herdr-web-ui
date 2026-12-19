@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { BookOpen, ClipboardPaste, CornerDownLeft, Delete, Ellipsis, Eraser, History, Keyboard, KeyboardOff, Lock, Move, Paperclip, TextCursorInput, TextQuote, Trash2 } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardPaste, CornerDownLeft, Delete, Ellipsis, Eraser, History, Keyboard, KeyboardOff, Lock, Move, Paperclip, TextCursorInput, TextQuote, Trash2, type LucideIcon } from "lucide-react";
 
 import "./KeyBar.css";
 
@@ -276,19 +276,12 @@ export function LineKeysButton({ open, onToggle }: { open: boolean; onToggle: ()
 
 type Direction = "up" | "down" | "left" | "right";
 
-const CHEVRON: Record<Direction, string> = {
-  up: "M5 12.5l5-5 5 5",
-  down: "M5 7.5l5 5 5-5",
-  left: "M12.5 5l-5 5 5 5",
-  right: "M7.5 5l5 5-5 5",
-};
+const CHEVRON: Record<Direction, LucideIcon> = { up: ChevronUp, down: ChevronDown, left: ChevronLeft, right: ChevronRight };
 
+// 2.1 on lucide's 24-unit box is the 1.75 on 20 units these keys were drawn with
 function Chevron({ direction }: { direction: Direction }) {
-  return (
-    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={CHEVRON[direction]} />
-    </svg>
-  );
+  const Icon = CHEVRON[direction];
+  return <Icon strokeWidth={2.1} aria-hidden="true" />;
 }
 
 export const ARROWS: ReadonlyArray<{ key: KeyBarKey; label: string; direction: Direction }> = [

@@ -1,4 +1,3 @@
-import { stripVTControlCharacters } from "node:util";
 import { ConnectionDiagnostics, transportFailureCode } from "../platform/connection-diagnostics.ts";
 import type {
   AgentIntegration,
@@ -472,7 +471,7 @@ export async function paneRead(options: PaneReadOptions, socketPath?: string): P
   const params: Record<string, unknown> = { pane_id: paneId, source, format: passiveText ? "ansi" : format, strip_ansi: strip };
   if (lines !== undefined) params["lines"] = lines;
   const result = await herdrRpc<{ read: PaneReadResult }>("pane.read", params, socketPath, timeoutMs);
-  return passiveText ? { ...result.read, format, text: strip ? stripVTControlCharacters(result.read.text) : result.read.text } : result.read;
+  return passiveText ? { ...result.read, format, text: strip ? Bun.stripANSI(result.read.text) : result.read.text } : result.read;
 }
 
 /** A cell in a pane's whole history: rows count from the top of the scrollback. */

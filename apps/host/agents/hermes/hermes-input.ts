@@ -1,7 +1,7 @@
 import { HERMES_RULE_RE, HERMES_SPINNER_RULE_RE, HERMES_STATUS_BAR, hermesInputLine } from "../../dialogs/hermes.ts";
 import { ANSI_RE } from "../../dialogs/shared.ts";
 
-const plainRow = (row: string): string => row.replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "").replace(ANSI_RE, "");
+const plainRow = (row: string): string => Bun.stripANSI(row);
 
 const IDLE_RULE = /^(?:─{8,}|─+ .+ ─)$/u;
 const IDLE_PROMPT = /^ *(?:[a-z0-9][a-z0-9_-]{0,63} )?❯ /u;

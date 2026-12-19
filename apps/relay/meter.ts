@@ -12,6 +12,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { relayFlags, type RelayFlag } from "./bun-limits.ts";
 import type { ClientChannel, RoomMeter } from "./core.ts";
 
 export const DEFAULT_CONTROL_BURST_BYTES = 32 * 1024 * 1024;
@@ -62,11 +63,8 @@ function parsePositiveInt(raw: string, flag: string): number {
 
 /** Parses optional metering settings from CLI flags or environment; returns undefined when metering is off. */
 export function relayMeterFromArgs(args: readonly string[], env: Readonly<Record<string, string | undefined>>): RelayMeterOptions | undefined {
-  const read = (flag: string, variable: string): string | undefined => {
-    const index = args.indexOf(`--${flag}`);
-    if (index >= 0 && args[index + 1] === undefined) throw new Error(`--${flag} needs a value`);
-    return index >= 0 ? args[index + 1] : env[variable];
-  };
+  const flags = relayFlags(args);
+  const read = (flag: RelayFlag, variable: string): string | undefined => flags[flag] ?? env[variable];
   const capRaw = read("max-bytes-per-pc", "RELAY_MAX_BYTES_PER_PC");
   const burstRaw = read("control-burst-bytes", "RELAY_CONTROL_BURST_BYTES");
   const rateRaw = read("control-rate-bytes-per-sec", "RELAY_CONTROL_RATE_BYTES_PER_SEC");

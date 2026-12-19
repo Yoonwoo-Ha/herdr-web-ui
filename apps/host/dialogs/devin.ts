@@ -1,5 +1,5 @@
 import type { DialogReader } from "./registry.ts";
-import { ANSI_RE, type ParsedPrompt, cleanLine, joinWrapped, screenWidth } from "./shared.ts";
+import { type ParsedPrompt, cleanLine, joinWrapped, screenWidth } from "./shared.ts";
 import { folderTrustPrompt, trustRows } from "./trust.ts";
 
 /**
@@ -36,7 +36,7 @@ function lastShown(lines: readonly string[], from: number): number {
 }
 
 export function parseDevinTrust(screen: string): ParsedPrompt | null {
-  const raw = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const raw = Bun.stripANSI(screen).split(/\r?\n/);
   const lines = raw.map(cleanLine);
   const last = lastShown(lines, lines.length - 1);
   if (last < 0) return null;

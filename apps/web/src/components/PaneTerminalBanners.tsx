@@ -41,11 +41,7 @@ export function PanePlaceholder({ restoreError }: { restoreError: string | null 
       {restoreError === null && (
         <div className="terminal-placeholder">
           <div className="terminal-placeholder-inner">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect x="2.5" y="4" width="19" height="16" rx="2.5" />
-              <path d="M7 9l3 3-3 3" />
-              <path d="M12.5 15h4.5" />
-            </svg>
+            <SquareTerminal strokeWidth={1.5} aria-hidden="true" />
             <span>{t("Select a pane to open its terminal")}</span>
           </div>
         </div>

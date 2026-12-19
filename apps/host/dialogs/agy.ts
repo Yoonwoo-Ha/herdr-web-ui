@@ -1,7 +1,6 @@
 import type { DialogReader } from "./registry.ts";
 import { startScreenMetadata, stripAgyFooterSuffixes } from "../agents/common/start-screen.ts";
 import {
-  ANSI_RE,
   CARD_BODY_MAX,
   KEY,
   PROMPT_LINE_RE,
@@ -86,7 +85,7 @@ const AGY_STATUS_TWO_SEPS_RE = /\S [·|│•] \S.* [·|│•] \S/u;
 const AGY_STATUS_PERCENT_RE = /\b\d+(?:\.\d+)?%/u;
 
 function isNativeAgyFooter(raw: string): boolean {
-  const row = stripAgyFooterSuffixes(raw.replace(ANSI_RE, ""));
+  const row = stripAgyFooterSuffixes(Bun.stripANSI(raw));
   return /^esc to cancel *$/.test(row)
     || (AGY_FOOTER_RE.test(row) && startScreenMetadata("agy-transcript", row).model !== null);
 }
@@ -97,7 +96,7 @@ function isNativeAgyFooter(raw: string): boolean {
  * prompts after `agy` exited, transcript rows, dividers, and stray prose/errors still reject stale dialogs.
  */
 export function isCustomAgyStatusRow(raw: string): boolean {
-  const row = raw.replace(ANSI_RE, "");
+  const row = Bun.stripANSI(raw);
   if (/^(?: {2,}|\t)/.test(row)) return false;
   const trimmed = cleanLine(row);
   if (!trimmed || isDivider(row) || PROMPT_LINE_RE.test(trimmed) || AGY_SHELL_PROMPT_RE.test(trimmed) || AGY_TRANSCRIPT_ROW_RE.test(trimmed) || AGY_DIAGNOSTIC_ROW_RE.test(trimmed)) {
@@ -154,7 +153,7 @@ function isNativeAgyBoxStatus(raw: string): boolean {
  * answer either with keys that are not the question's; `ask` may also be a question no frame of which is read whole.
  */
 export function agyCardPending(screen: string): "box" | "ask" | null {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const lines = Bun.stripANSI(screen).split(/\r?\n/);
   const hintIndex = findLastIndex(lines, (_, index) => AGY_ASK_HINT_RE.test(wrapped(lines, index)));
   if (hintIndex >= 0 && agyHintEndsScreen(lines, hintIndex, AGY_ASK_HINT_RE)) return "ask";
   const box = findLastIndex(lines, (line, index) => /^>(?:\s|$)/.test(line.trim()) && SOLID_RULE_RE.test(cleanLine(lines[index - 1] ?? "")));
@@ -179,7 +178,7 @@ export function agyCardPending(screen: string): "box" | "ask" | null {
  * An answer of 1.5.19's that starts with `>` looks like 1.5.6's mark, so such a field has both readings.
  */
 function agyWriteInEditor(screen: string): { lines: string[]; answerIndex: number; readings: string[][] } | null {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const lines = Bun.stripANSI(screen).split(/\r?\n/);
   const shown = lines.map(cleanLine).filter(Boolean);
   if (!shown.slice(-6).some((_, at, tail) => AGY_WRITE_IN_HINT_RE.test(tail.slice(at, at + 3).join(" ")))) return null;
   const hintIndex = findLastIndex(lines, (_, index) => AGY_WRITE_IN_HINT_RE.test(wrapped(lines, index)));
@@ -238,7 +237,7 @@ export function agyCustomEditorMatches(screen: string, expected: ParsedPrompt, c
 }
 
 export function parseAgyQuestion(screen: string): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const lines = Bun.stripANSI(screen).split(/\r?\n/);
   const shown = lines.map(cleanLine).filter(Boolean);
   if (!shown.slice(-6).some((_, at, tail) => AGY_ASK_HINT_RE.test(tail.slice(at, at + 3).join(" ")))) return null;
   const hintIndex = findLastIndex(lines, (_, index) => AGY_ASK_HINT_RE.test(wrapped(lines, index)));
@@ -263,7 +262,7 @@ export function parseAgyQuestion(screen: string): ParsedPrompt | null {
 
   let questionEnd = questionStart + 1;
   while (questionEnd < hintIndex) {
-    const raw = lines[questionEnd]!.replace(ANSI_RE, "");
+    const raw = Bun.stripANSI(lines[questionEnd]!);
     const line = cleanLine(raw);
     if (!line || isDivider(raw) || AGY_ROW_RE.test(raw)) break;
     questionEnd += 1;
@@ -277,7 +276,7 @@ export function parseAgyQuestion(screen: string): ParsedPrompt | null {
   const rows: { selected: boolean; box: boolean; checked: boolean; answered: boolean; rawLines: string[] }[] = [];
   let optionsEnd = optionsStart;
   for (; optionsEnd < hintIndex; optionsEnd += 1) {
-    const raw = lines[optionsEnd]!.replace(ANSI_RE, "");
+    const raw = Bun.stripANSI(lines[optionsEnd]!);
     const clean = cleanLine(raw);
     if (!clean) break;
     if (isDivider(raw)) return null;
@@ -436,13 +435,13 @@ function agyCutFileDialog(lines: string[]): { title: string; whole: boolean } | 
   return null;
 }
 function restoreAgyFileHeader(screen: string): string {
-  const cut = agyCutFileDialog(screen.replace(ANSI_RE, "").split(/\r?\n/));
+  const cut = agyCutFileDialog(Bun.stripANSI(screen).split(/\r?\n/));
   return cut?.whole ? `${cut.title}\n${"─".repeat(40)}\n${screen}` : screen;
 }
 
 function readAgyApproval(shown: string): ParsedAgyApproval | null {
   const screen = restoreAgyFileHeader(shown);
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const lines = Bun.stripANSI(screen).split(/\r?\n/);
   const hintIndex = agyApprovalHintIndex(lines);
   if (hintIndex < 0) return null;
 
@@ -457,7 +456,7 @@ function readAgyApproval(shown: string): ParsedAgyApproval | null {
   // Locate the start of the numbered options (`1. ...`) above the hint, allowing wrapped option labels.
   let firstOptionIndex = -1;
   for (let index = optionsEnd; index > headerIndex + 1; index -= 1) {
-    const raw = lines[index]!.replace(ANSI_RE, "");
+    const raw = Bun.stripANSI(lines[index]!);
     if (isDivider(raw)) break;
     const match = raw.match(AGY_ROW_RE);
     if (match && Number.parseInt(match[2]!, 10) === 1) {
@@ -469,7 +468,7 @@ function readAgyApproval(shown: string): ParsedAgyApproval | null {
 
   const rows: { selected: boolean; rawLines: string[] }[] = [];
   for (let index = firstOptionIndex; index <= optionsEnd; index += 1) {
-    const raw = lines[index]!.replace(ANSI_RE, "");
+    const raw = Bun.stripANSI(lines[index]!);
     const clean = cleanLine(raw);
     if (!clean) return null;
     if (isDivider(raw)) return null;
@@ -524,7 +523,7 @@ function readAgyApproval(shown: string): ParsedAgyApproval | null {
  * pressing Enter into the approval menu.
  */
 export function agyApprovalWaits(shown: string): boolean {
-  const lines = restoreAgyFileHeader(shown).replace(ANSI_RE, "").split(/\r?\n/);
+  const lines = Bun.stripANSI(restoreAgyFileHeader(shown)).split(/\r?\n/);
   const hintIndex = agyApprovalHintIndex(lines);
   if (hintIndex < 0) return false;
   return findAgyApprovalHeader(lines, hintIndex) >= 0 || AGY_APPROVAL_COMMAND_HINT_RE.test(wrapped(lines, hintIndex)) || agyCutFileDialog(lines) !== null;
@@ -538,7 +537,7 @@ export function agyApprovalWaits(shown: string): boolean {
 export function agyApprovalLeftToTerminal(screen: string): boolean {
   const parsed = readAgyApproval(screen);
   if (parsed !== null) return parsed.truncated;
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const lines = Bun.stripANSI(screen).split(/\r?\n/);
   if (agyCutFileDialog(lines) !== null) return true;
   const hintIndex = agyApprovalHintIndex(lines);
   if (hintIndex < 0) return false;
@@ -592,7 +591,7 @@ const AGY_TRUST_HINT_RE = /^↑\/↓\s+Navigate\s*·\s*enter\s+Confirm$/i;
 const AGY_TRUST_QUESTION_RE = /^Do you trust\b/i;
 
 export function parseAgyTrust(screen: string): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const lines = Bun.stripANSI(screen).split(/\r?\n/);
   const hintIndex = findLastIndex(lines, (line) => /^↑\/↓\s+Navigate\b/i.test(cleanLine(line)));
   // the whole hint, on one row or wrapped onto a second, at a space or inside a word
   const [first, second] = [cleanLine(lines[hintIndex] ?? ""), cleanLine(lines[hintIndex + 1] ?? "")];

@@ -291,5 +291,6 @@ describe("herdr's own words", () => {
 
   it("drops what herdr prints for a terminal", () => {
     expect(plainOutput("\u001b[1mchecking\u001b[0m stable channel...\r\n\r\n\r\n\r\ndownloading 0.9.4...   \r\n")).toBe("checking stable channel...\n\ndownloading 0.9.4...");
+    expect(plainOutput("see \u001b]8;;https://example.com\u0007notes\u001b]8;;\u0007\u001bP1$r0m\u001b\\ done\u001b(B")).toBe("see notes done");
   });
 });

@@ -25,9 +25,6 @@ The MIT license text below applies, with these copyright notices:
 - `base64-js` 1.5.1: `Copyright (c) 2014 Jameson Little`
 - `jsonc-parser` 3.3.1: `Copyright (c) Microsoft`
 
-It also bundles `tweetnacl` 1.0.3, which its authors released into the public domain (the
-Unlicense).
-
 ## NIST ACVP ML-KEM-768 test vectors
 
 `packages/crypto/fixtures/acvp-ml-kem-768.json` holds the ML-KEM-768 test cases of NIST's

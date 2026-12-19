@@ -1,13 +1,11 @@
-import { stripVTControlCharacters } from "node:util";
-
 import type { UsageLoginPromptText } from "../../../../packages/protocol/usage-login.ts";
 
 /**
- * A private login's PTY output as the text it shows: OSC sequences go whole (a hyperlink's hidden target
- * would otherwise stay beside its visible text), then every other escape, and lines end in \n.
+ * A private login's PTY output as the text it shows: every escape goes whole, OSC included (a hyperlink's
+ * hidden target would otherwise stay beside its visible text), and lines end in \n.
  */
 export function screenText(raw: string): string {
-  return stripVTControlCharacters(raw.replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "")).replace(/\r\n?/g, "\n");
+  return Bun.stripANSI(raw).replace(/\r\n?/g, "\n");
 }
 
 export type PromptProvider = "claude" | "codex";

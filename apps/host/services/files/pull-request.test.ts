@@ -165,6 +165,12 @@ describe("a failing check's log", () => {
     expect(fake.calls()[0]).toEqual(["api", "repos/{owner}/{repo}/actions/jobs/103/logs"]);
   });
 
+  it("drops a log line's DCS string and link target whole, and its bare control characters", async () => {
+    const fake = fakeGh({ log: { stdout: "\u001bP1$r0m\u001b\\a\u0007b \u001b]8;;https://example.com\u0007text\u001b]8;;\u0007\n" } });
+    const log = await pullRequestLog(scratch, "104", "github.com", { gh: fake.gh });
+    expect(log.text).toBe("ab text");
+  });
+
   it("asks an Enterprise pull request's own host, never github.com", async () => {
     const fake = fakeGh({ log: { stdout: "first\n" } });
     await pullRequestLog(scratch, "7", "ghe.example.test", { gh: fake.gh });

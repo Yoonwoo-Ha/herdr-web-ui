@@ -87,6 +87,7 @@ describe("OVIS_APP_NAME", () => {
   it("escapes the name in the shell", () => {
     const renamed = renameShell(shell, `a"b<c>&$1 $&`);
     expect(renamed).toContain('content="a&quot;b&lt;c&gt;&amp;$1 $&amp;"');
+    expect(renameShell(shell, "O's")).toContain('content="O&#x27;s"');
   });
 });
 
@@ -257,4 +258,29 @@ it("serves a build named by a relative path from where the server started", asyn
   try {
     expect(await (await site("/sw.js")).text()).toBe("// fixture worker\n");
   } finally { rmSync(parent, { recursive: true, force: true }); }
+});
+
+it("serves static assets with expected Content-Type headers", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ovis-static-mime-"));
+  try {
+    mkdirSync(join(dir, "assets"), { recursive: true });
+    writeFileSync(join(dir, "index.html"), "<html></html>");
+    writeFileSync(join(dir, "sw.js"), "// sw\n");
+    writeFileSync(join(dir, "assets", "a.css"), "body{}");
+    writeFileSync(join(dir, "data.json"), "{}");
+    writeFileSync(join(dir, "notes.md"), "# hi");
+    writeFileSync(join(dir, "manifest.webmanifest"), '{"name":"Ovis"}');
+    writeFileSync(join(dir, "icon.svg"), "<svg/>");
+    writeFileSync(join(dir, "assets", "mod.wasm"), "");
+    writeFileSync(join(dir, "raw"), "bytes");
+    const site = staticSite(dir);
+    expect((await site("/sw.js")).headers.get("content-type")).toBe("text/javascript; charset=utf-8");
+    expect((await site("/assets/a.css")).headers.get("content-type")).toBe("text/css; charset=utf-8");
+    expect((await site("/data.json")).headers.get("content-type")).toBe("application/json; charset=utf-8");
+    expect((await site("/notes.md")).headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect((await site("/manifest.webmanifest")).headers.get("content-type")).toBe("application/manifest+json; charset=utf-8");
+    expect((await site("/icon.svg")).headers.get("content-type")).toBe("image/svg+xml");
+    expect((await site("/assets/mod.wasm")).headers.get("content-type")).toBe("application/wasm");
+    expect((await site("/raw")).headers.get("content-type")).toBe("application/octet-stream");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

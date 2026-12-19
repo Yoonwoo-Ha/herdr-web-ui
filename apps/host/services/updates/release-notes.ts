@@ -1,4 +1,5 @@
 import { readSummary, RELEASES_LIMIT, type ReleaseNote, type ReleaseSummary, type UpdateNotes } from "../../../../packages/protocol/update.ts";
+import { compareReleaseTriples, isReleaseTriple } from "../../platform/semver.ts";
 
 const SECTION = /^## \[(\d+\.\d+\.\d+)\](?:\s+-\s+(\S+))?\s*$/;
 const BOUNDARY = /^## \[(?:unreleased|\d+\.\d+\.\d+[^\]]*)\]/i;
@@ -6,18 +7,8 @@ const LINK_DEFINITION = /^\[[^\]]+\]:\s/;
 export const NOTES_BUDGET = 48_000;
 export const SUMMARIES_FILE = "release-summaries.json";
 
-function triple(version: string): [number, number, number] | null {
-  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
-}
-
-function compare(a: [number, number, number], b: [number, number, number]): number {
-  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
-}
-
 export function compareVersions(a: string, b: string): number | null {
-  const first = triple(a), second = triple(b);
-  return first && second ? compare(first, second) : null;
+  return compareReleaseTriples(a, b);
 }
 
 /**
@@ -32,7 +23,7 @@ export function releaseSummaries(text: string): Map<string, ReleaseSummary> {
   try { written = JSON.parse(text); } catch { return found; }
   if (typeof written !== "object" || written === null || Array.isArray(written)) return found;
   for (const [version, entry] of Object.entries(written)) {
-    const summary = triple(version) ? readSummary(entry) : undefined;
+    const summary = isReleaseTriple(version) ? readSummary(entry) : undefined;
     if (summary) found.set(version, summary);
   }
   return found;
@@ -64,18 +55,17 @@ export function releaseNotes(
   changelog: string, current: string | null, latest: string, budget = NOTES_BUDGET,
   summaries: ReadonlyMap<string, ReleaseSummary> = new Map(),
 ): Omit<UpdateNotes, "revision"> {
-  const to = triple(latest);
-  if (!to) return { releases: [], omitted: 0 };
-  const from = current === null ? null : triple(current);
+  if (!isReleaseTriple(latest)) return { releases: [], omitted: 0 };
+  const from = current !== null && isReleaseTriple(current) ? current : null;
   const seen = new Set<string>();
   const wanted = sections(changelog)
     .filter((section) => {
-      const version = triple(section.version)!;
-      if (section.notes === "" || compare(version, to) > 0 || seen.has(section.version)) return false;
+      const toLatest = compareReleaseTriples(section.version, latest);
+      if (section.notes === "" || toLatest === null || toLatest > 0 || seen.has(section.version)) return false;
       seen.add(section.version);
-      return from ? compare(version, from) > 0 : compare(version, to) === 0;
+      return from !== null ? (compareReleaseTriples(section.version, from) ?? 0) > 0 : toLatest === 0;
     })
-    .sort((a, b) => compare(triple(b.version)!, triple(a.version)!))
+    .sort((a, b) => compareReleaseTriples(b.version, a.version)!)
     .map((section) => {
       const summary = summaries.get(section.version);
       return summary ? { ...section, summary } : section;

@@ -1,5 +1,5 @@
 import type { DialogReader } from "./registry.ts";
-import { ANSI_RE, CARD_BODY_MAX, type MenuRow, type ParsedPrompt, cleanLine, finishPrompt, isDivider } from "./shared.ts";
+import { CARD_BODY_MAX, type MenuRow, type ParsedPrompt, cleanLine, finishPrompt, isDivider } from "./shared.ts";
 
 // Kiro V3's footer, whole:
 // 1. Wide default (`O$n`): `esc to close · ↑↓ to navigate · ↵ to select` (+ optional `· Tab to edit`)
@@ -85,7 +85,7 @@ interface ParsedKiroApproval {
 }
 
 function readKiroApproval(screen: string): ParsedKiroApproval | null {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const lines = Bun.stripANSI(screen).split(/\r?\n/);
   const hintIndex = hintStart(lines);
   if (hintIndex < 0) return null;
   let index = hintIndex - 1;
@@ -176,7 +176,7 @@ function readKiroApproval(screen: string): ParsedKiroApproval | null {
 export function kiroApprovalLeftToTerminal(screen: string): boolean {
   const parsed = readKiroApproval(screen);
   if (parsed !== null) return parsed.truncated || parsed.ambiguous;
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const lines = Bun.stripANSI(screen).split(/\r?\n/);
   const hintIndex = hintStart(lines);
   if (hintIndex < 0) return false;
   for (let at = hintIndex - 1; at >= 0; at -= 1) {
@@ -191,7 +191,7 @@ export function kiroApprovalLeftToTerminal(screen: string): boolean {
  * into the menu.
  */
 export function kiroApprovalWaits(screen: string): boolean {
-  return hintStart(screen.replace(ANSI_RE, "").split(/\r?\n/)) >= 0;
+  return hintStart(Bun.stripANSI(screen).split(/\r?\n/)) >= 0;
 }
 
 /**

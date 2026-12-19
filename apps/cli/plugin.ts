@@ -35,6 +35,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, chmodSync, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, hostname, platform } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
+import { parseArgs } from "node:util";
 import { DEFAULT_PORT } from "../../packages/protocol/protocol.ts";
 // No application package (node_modules) is loaded with this file: `stop` and `status` must work in a checkout whose
 // install was cut off, so a server that runs from it can be stopped.
@@ -806,9 +807,10 @@ async function audit(args: readonly string[]): Promise<number> {
   // handed to the OS before the command exits, however slowly the pipe it goes to is read
   const print = (text: string) => new Promise<void>((resolve) => { process.stdout.write(text, () => resolve()); });
   const stateDir = runningStateDir(APP_STATE_DIR);
-  const tailAt = args.findIndex((arg) => arg === "--tail" || arg.startsWith("--tail="));
-  if (tailAt >= 0) {
-    const raw = args[tailAt]!.includes("=") ? args[tailAt]!.slice("--tail=".length) : args[tailAt + 1] ?? "";
+  // parseCommand (plugin-cli.ts) has refused any other flag, a stray word and a --tail without its number
+  const { values } = parseArgs({ args: [...args], options: { tail: { type: "string" }, json: { type: "boolean" } } });
+  if (values.tail !== undefined) {
+    const raw = values.tail;
     const count = Number(raw);
     if (!Number.isSafeInteger(count) || count < 1 || count > 100_000) {
       process.stderr.write(`ovis audit: --tail takes a number of lines from 1 to 100000, not ${raw}\n`);
@@ -818,7 +820,7 @@ async function audit(args: readonly string[]): Promise<number> {
     return 0;
   }
   const status = auditStatus(stateDir);
-  if (args.includes("--json")) {
+  if (values.json === true) {
     await print(`${JSON.stringify(status)}\n`);
     return 0;
   }

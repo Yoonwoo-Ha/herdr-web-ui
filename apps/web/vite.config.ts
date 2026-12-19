@@ -64,11 +64,32 @@ function legacyCssLayer(): Plugin {
   };
 }
 
+// Mermaid registers its ELK layouts (elkjs, 1.6 MB) beside dagre, and no diagram the app draws asks for one. With them
+// unregistered, a diagram that does (`layout: elk`, `flowchart-elk`) falls back to dagre through Mermaid's own
+// getRegisteredLayoutAlgorithm, as in Mermaid's tiny build, and no elkjs chunk is built. Both edits must apply: a
+// Mermaid whose registration reads otherwise fails the build instead of shipping elkjs again.
+function mermaidWithoutElk(): Plugin {
+  return {
+    name: "ovis-mermaid-without-elk",
+    apply: "build",
+    enforce: "pre",
+    transform(code, id) {
+      if (!id.replaceAll("\\", "/").includes("/node_modules/mermaid/dist/") || !code.includes("elkLayoutLoaders")) return null;
+      const loader = /import\("\.\/elk-[A-Za-z0-9_-]+\.mjs"\)/g;
+      const registration = "...elkLayoutLoaders()";
+      if (code.match(loader)?.length !== 1 || code.split(registration).length !== 2) {
+        this.error(`Mermaid's ELK layout registration changed in ${id}: update mermaidWithoutElk in apps/web/vite.config.ts`);
+      }
+      return { code: code.replace(registration, "").replace(loader, 'Promise.reject(new Error("ELK layout is not bundled"))'), map: null };
+    },
+  };
+}
+
 export default defineConfig(async ({ mode }) => ({
   root: web,
   envDir: repo,
   // the theme boot script is emitted before compressedAssets and serviceWorkerBuild read the bundle
-  plugins: [legacyCssLayer(), tailwindcss(), react(), thirdPartyNotices, pdfjsAssets(), buildRevision, themeBootstrapBuild(), compressedAssets(), serviceWorkerBuild(mode === "shell"),
+  plugins: [legacyCssLayer(), mermaidWithoutElk(), tailwindcss(), react(), thirdPartyNotices, pdfjsAssets(), buildRevision, themeBootstrapBuild(), compressedAssets(), serviceWorkerBuild(mode === "shell"),
     ...(mode === "shell" ? [(await import("../../scripts/shell-build.ts")).shellBuild()] : [])],
   define: {
     __APP_REVISION__: JSON.stringify(revision),

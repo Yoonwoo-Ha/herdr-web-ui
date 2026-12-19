@@ -12,6 +12,10 @@ describe("screenText", () => {
     const linked = "visit: \u001b]8;;https://claude.com/x?a=1\u0007https://claude.com/x?a=1\u001b]8;;\u0007\r\n";
     expect(screenText(linked)).toBe("visit: https://claude.com/x?a=1\n");
   });
+
+  it("drops a link closed by ST and a DCS string whole", () => {
+    expect(screenText("\u001b]8;;https://example.com\u001b\\text\u001b]8;;\u001b\\\u001bP1$r0m\u001b\\\r\n")).toBe("text\n");
+  });
 });
 
 describe("loginPrompt", () => {

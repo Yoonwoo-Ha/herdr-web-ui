@@ -1,23 +1,59 @@
 import { registerCustomTheme } from "@pierre/diffs";
-import { createCssVariablesTheme } from "shiki/core";
 
 export const SOURCE_THEME = "herdr-source";
 // A TextMate theme for Shiki: Pierre's own createCSSVariablesTheme builds its TextMate rules when the
-// theme resolves, from options alone, so the heading rule below could not ride along.
-registerCustomTheme(SOURCE_THEME, async () => {
-  const theme = createCssVariablesTheme({
-    name: SOURCE_THEME,
-    variablePrefix: "--herdr-code-",
-    fontStyle: false,
-  });
-  return {
-    ...theme,
-    tokenColors: [...(theme.tokenColors ?? []), {
+// theme resolves, from options alone, so the heading rule below could not ride along. The rules before
+// it are what Shiki 4.6.1's createCssVariablesTheme({ variablePrefix: "--herdr-code-", fontStyle: false })
+// returns, written out so the app needs no direct Shiki dependency.
+registerCustomTheme(SOURCE_THEME, async () => ({
+  name: SOURCE_THEME,
+  type: "dark" as const,
+  colors: {
+    "editor.foreground": "var(--herdr-code-foreground)",
+    "editor.background": "var(--herdr-code-background)",
+    "terminal.ansiBlack": "var(--herdr-code-ansi-black)",
+    "terminal.ansiRed": "var(--herdr-code-ansi-red)",
+    "terminal.ansiGreen": "var(--herdr-code-ansi-green)",
+    "terminal.ansiYellow": "var(--herdr-code-ansi-yellow)",
+    "terminal.ansiBlue": "var(--herdr-code-ansi-blue)",
+    "terminal.ansiMagenta": "var(--herdr-code-ansi-magenta)",
+    "terminal.ansiCyan": "var(--herdr-code-ansi-cyan)",
+    "terminal.ansiWhite": "var(--herdr-code-ansi-white)",
+    "terminal.ansiBrightBlack": "var(--herdr-code-ansi-bright-black)",
+    "terminal.ansiBrightRed": "var(--herdr-code-ansi-bright-red)",
+    "terminal.ansiBrightGreen": "var(--herdr-code-ansi-bright-green)",
+    "terminal.ansiBrightYellow": "var(--herdr-code-ansi-bright-yellow)",
+    "terminal.ansiBrightBlue": "var(--herdr-code-ansi-bright-blue)",
+    "terminal.ansiBrightMagenta": "var(--herdr-code-ansi-bright-magenta)",
+    "terminal.ansiBrightCyan": "var(--herdr-code-ansi-bright-cyan)",
+    "terminal.ansiBrightWhite": "var(--herdr-code-ansi-bright-white)",
+  },
+  tokenColors: [
+    { scope: ["keyword.operator.accessor", "meta.group.braces.round.function.arguments", "meta.template.expression", "markup.fenced_code meta.embedded.block"], settings: { foreground: "var(--herdr-code-foreground)" } },
+    { scope: "emphasis", settings: {} },
+    { scope: ["strong", "markup.heading.markdown", "markup.bold.markdown"], settings: {} },
+    { scope: ["markup.italic.markdown"], settings: {} },
+    { scope: "meta.link.inline.markdown", settings: { foreground: "var(--herdr-code-token-link)" } },
+    { scope: ["string", "markup.fenced_code", "markup.inline"], settings: { foreground: "var(--herdr-code-token-string)" } },
+    { scope: ["comment", "string.quoted.docstring.multi"], settings: { foreground: "var(--herdr-code-token-comment)" } },
+    { scope: ["constant.numeric", "constant.language", "constant.other.placeholder", "constant.character.format.placeholder", "variable.language.this", "variable.other.object", "variable.other.class", "variable.other.constant", "meta.property-name", "meta.property-value", "support"], settings: { foreground: "var(--herdr-code-token-constant)" } },
+    { scope: ["keyword", "storage.modifier", "storage.type", "storage.control.clojure", "entity.name.function.clojure", "entity.name.tag.yaml", "support.function.node", "support.type.property-name.json", "punctuation.separator.key-value", "punctuation.definition.template-expression"], settings: { foreground: "var(--herdr-code-token-keyword)" } },
+    { scope: "variable.parameter.function", settings: { foreground: "var(--herdr-code-token-parameter)" } },
+    { scope: ["support.function", "entity.name.type", "entity.other.inherited-class", "meta.function-call", "meta.instance.constructor", "entity.other.attribute-name", "entity.name.function", "constant.keyword.clojure"], settings: { foreground: "var(--herdr-code-token-function)" } },
+    { scope: ["entity.name.tag", "string.quoted", "string.regexp", "string.interpolated", "string.template", "string.unquoted.plain.out.yaml", "keyword.other.template"], settings: { foreground: "var(--herdr-code-token-string-expression)" } },
+    { scope: ["punctuation.definition.arguments", "punctuation.definition.dict", "punctuation.separator", "meta.function-call.arguments"], settings: { foreground: "var(--herdr-code-token-punctuation)" } },
+    { scope: ["markup.underline.link", "punctuation.definition.metadata.markdown"], settings: { foreground: "var(--herdr-code-token-link)" } },
+    { scope: ["beginning.punctuation.definition.list.markdown"], settings: { foreground: "var(--herdr-code-token-string)" } },
+    { scope: ["punctuation.definition.string.begin.markdown", "punctuation.definition.string.end.markdown", "string.other.link.title.markdown", "string.other.link.description.markdown"], settings: { foreground: "var(--herdr-code-token-keyword)" } },
+    { scope: ["markup.inserted", "meta.diff.header.to-file", "punctuation.definition.inserted"], settings: { foreground: "var(--herdr-code-token-inserted)" } },
+    { scope: ["markup.deleted", "meta.diff.header.from-file", "punctuation.definition.deleted"], settings: { foreground: "var(--herdr-code-token-deleted)" } },
+    { scope: ["markup.changed", "punctuation.definition.changed"], settings: { foreground: "var(--herdr-code-token-changed)" } },
+    {
       scope: ["markup.heading", "punctuation.definition.heading", "punctuation.definition.list.begin.markdown"],
       settings: { foreground: "var(--herdr-code-token-link)" },
-    }],
-  };
-});
+    },
+  ],
+}));
 
 /**
  * The app's tokens for the rows inside the virtualizer's shadow root, where the document's rules do

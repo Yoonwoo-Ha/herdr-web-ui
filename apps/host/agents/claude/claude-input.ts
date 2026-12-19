@@ -1,6 +1,6 @@
 import { displayWidth, firstGraphemeWidth } from "../../../../packages/protocol/secret-prompt.ts";
 import type { InteractivePrompt } from "../../../../packages/protocol/protocol.ts";
-import { ANSI_RE, SOLID_RULE_RE, normalizeText, parsedByPublicPrompt } from "../../dialogs/shared.ts";
+import { SOLID_RULE_RE, normalizeText, parsedByPublicPrompt } from "../../dialogs/shared.ts";
 import { claudeRewindPanelBelow } from "../../dialogs/claude.ts";
 import { paneRead } from "../../herdr/client.ts";
 
@@ -87,7 +87,7 @@ export function parseClaudeSuggestion(ansi: string): string | null {
  */
 function claudeGreyInput(ansi: string): string | null {
   const lines = ansi.split("\n").map((line) => line.replace(/\r$/, ""));
-  const plain = lines.map((line) => line.replace(ANSI_RE, "").replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, ""));
+  const plain = lines.map((line) => Bun.stripANSI(line));
   let index = plain.length - 1;
   while (index >= 0 && !SOLID_RULE_RE.test(plain[index]!.trim())) index--;
   index--;
@@ -125,7 +125,7 @@ function claudeGreyInput(ansi: string): string | null {
  */
 const BOX_LABELED_RULE_RE = /^─{2,}\s.*─$/;
 
-const boxRowText = (line: string) => line.replace(ANSI_RE, "").replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "");
+const boxRowText = (line: string) => Bun.stripANSI(line);
 
 /**
  * Claude Code's input box: the rows between the screen's last two rules (a named session labels
@@ -422,7 +422,7 @@ export function sameAnsiBottom(a: string, b: string, from: number | null): boole
   if (from === null || from <= 0) return false;
   const trim = (s: string): string[] => {
     const rows = s.split(/\r?\n/).map((line) => line.trimEnd());
-    while (rows.length > 0 && rows.at(-1)!.replace(ANSI_RE, "").trim() === "") rows.pop();
+    while (rows.length > 0 && Bun.stripANSI(rows.at(-1)!).trim() === "") rows.pop();
     return rows;
   };
   const la = trim(a), lb = trim(b);
@@ -447,7 +447,7 @@ export function claudeBoxRows(screen: string): number | null {
   return start < 0 ? null : plain.length - start;
 }
 
-const screenLines = (text: string): string => text.replace(ANSI_RE, "").replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "")
+const screenLines = (text: string): string => Bun.stripANSI(text)
   .split(/\r?\n/).map((line) => line.trimEnd()).join("\n").trimEnd();
 
 /**

@@ -30,10 +30,9 @@ type PiModel = { id?: unknown; contextWindow?: unknown };
 type PiProvider = { models?: unknown; modelOverrides?: unknown };
 type PiCatalog = { providers?: Record<string, PiProvider> };
 
-/** pi strips a BOM and `//` comments before parsing this file, so a commented file still loads. */
+/** pi strips a BOM and comments before parsing this file, so a commented JSONC file still loads. */
 function parse(text: string): unknown {
-  const stripped = text.replace(/^\uFEFF/, "").replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*/g, (match) => (match[0] === '"' ? match : "")).replace(/"(?:\\.|[^"\\])*"|,(\s*[}\]])/g, (match, tail: string | undefined) => tail ?? (match[0] === '"' ? match : ""));
-  try { return JSON.parse(stripped); } catch { return null; }
+  try { return Bun.JSONC.parse(text); } catch { return null; }
 }
 
 /**

@@ -151,7 +151,7 @@ export async function githubCliStatus(options: PullRequestOptions = {}): Promise
 
 /** gh's first line of complaint, as one plain line: shown in the view, so no control characters */
 function firstLine(stderr: string): string {
-  return (stderr.split("\n").find((line) => line.trim() !== "") ?? "").replace(/[\u0000-\u001f\u007f]/g, "").replace(/^X\s+/, "").trim().slice(0, 300);
+  return Bun.stripANSI(stderr.split("\n").find((line) => line.trim() !== "") ?? "").replace(/[\u0000-\u001f\u007f]/g, "").replace(/^X\s+/, "").trim().slice(0, 300);
 }
 
 const NO_GITHUB_REMOTE = /none of the git remotes|no git remotes/i;
@@ -377,8 +377,6 @@ export async function pullRequestView(cwd: string, options: PullRequestOptions =
 
 /** GitHub's log line prefix: an ISO time, then a space */
 const TIMESTAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ?/;
-/** terminal escapes: links and titles (OSC), colours and moves (CSI), and the two-byte ones (`ESC(B`) */
-const ESCAPES = /\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b[ -/]*[0-~]/g;
 /** a sent message holds no control character but tab and newline (packages/protocol/protocol.ts) */
 const CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f]/g;
 
@@ -392,7 +390,7 @@ export async function pullRequestLog(cwd: string, jobId: string, host: string, o
   // gh api goes to github.com unless told: an Enterprise repository's path and the github.com token must not
   const run = await runGh(cwd, ["api", ...(host === "github.com" ? [] : ["--hostname", host]), `repos/${repoPath}/actions/jobs/${jobId}/logs`], options, true);
   if (run.code !== 0) throw failure(run.stderr, "gh could not read that job's log");
-  const lines = run.stdout.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n").map((line) => line.replace(TIMESTAMP, "").replace(ESCAPES, "").replace(CONTROLS, ""));
+  const lines = run.stdout.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n").map((line) => Bun.stripANSI(line.replace(TIMESTAMP, "")).replace(CONTROLS, ""));
   if (run.overflow) lines.shift();
   while (lines.length > 0 && lines.at(-1)!.trim() === "") lines.pop();
   let kept = lines.slice(-PULL_REQUEST_LOG_LINES);

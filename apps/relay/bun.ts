@@ -7,7 +7,7 @@ import type { ServerWebSocket } from "bun";
 import { hostMatchesPublicOrigin, resolveClientAddress, sourceTag, type PublicOrigin, type TrustedProxy } from "./address.ts";
 import { CLOSE, MAX_MESSAGE_BYTES, Room, admit, type Limiters, type RoomAuthorization, type RoomMeter, type SocketInfo, type SocketRequest } from "./core.ts";
 import { PairRoom, PAIR_GUEST_GAP_MS, type PairInfo, type PairSocketRequest } from "./pair-room.ts";
-import { memoryLimiters, relayLimits, relayLimitsFromArgs, relayPassFromArgs, relayPublicOriginFromArgs, relayTrustedProxiesFromArgs, type BunRelayLimits } from "./bun-limits.ts";
+import { memoryLimiters, relayFlags, relayLimits, relayLimitsFromArgs, relayPassFromArgs, relayPublicOriginFromArgs, relayTrustedProxiesFromArgs, type BunRelayLimits } from "./bun-limits.ts";
 import { RelayMeter, relayMeterFromArgs } from "./meter.ts";
 import { passPolicy, type PassPolicy } from "./pass.ts";
 
@@ -265,13 +265,11 @@ export function startBunRelay(options: BunRelayOptions = {}): BunRelay {
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  const option = (name: string) => {
-    const index = args.indexOf(`--${name}`);
-    return index >= 0 ? args[index + 1] : undefined;
-  };
-  const port = Number(option("port") ?? process.env["PORT"] ?? 8787);
+  // every flag is checked here first: an unknown one or one without its value stops the relay before it listens
+  const flags = relayFlags(args);
+  const port = Number(flags.port ?? process.env["PORT"] ?? 8787);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Usage: bun apps/relay/bun.ts [--port N] [--hostname H]");
-  const hostname = option("hostname") ?? "127.0.0.1";
+  const hostname = flags.hostname ?? "127.0.0.1";
   const meterConfig = relayMeterFromArgs(args, process.env);
   const meter = meterConfig ? new RelayMeter(meterConfig) : undefined;
   const trustedProxies = relayTrustedProxiesFromArgs(args, process.env);

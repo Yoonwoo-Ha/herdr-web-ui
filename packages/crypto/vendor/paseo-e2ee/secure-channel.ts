@@ -1,4 +1,4 @@
-// Ovis fork of getpaseo/paseo@1aef1ec6 packages/relay/src/secure-channel.ts (Apache-2.0), modified by Ovis: enableRekey() and epochs() on the channel, strict transport cipher states, a failing protected channel clears its cipher states and then closes its transport with the failure's code before its close callbacks run, the split's resume key handed to onResumeKey (or zeroed, with the split's keys, when the hook throws or returns anything), never handed over once the daemon's opener rejected, a client or daemon its hook closed stays closed, an abandoned client or daemon handshake destroyed, every client end committed (closed, handshake destroyed, retry stopped) before outside code runs, a daemon opener cancelled by a close requested through its transport, openKeyedSecureChannel() for a protected channel from given keys, a protected channel whose transport refuses its callbacks clears both states and stays closed, close() closes the transport even when a close callback throws, a keyed channel drops records undecrypted once its owner cancels it, and the hybrid suite 2 (NKhfs) beside NK: the dual offer under `ovis`, its selection and refusals, payload version 2, suite() and handshakeHash() on the channel, and handshake secrets wiped on every path, a failed construction or send included, and a `prologue` option that replaces the classical handshake's prologue on both ends.
+// Ovis fork of getpaseo/paseo@1aef1ec6 packages/relay/src/secure-channel.ts (Apache-2.0), modified by Ovis: enableRekey() and epochs() on the channel, strict transport cipher states, a failing protected channel clears its cipher states and then closes its transport with the failure's code before its close callbacks run, the split's resume key handed to onResumeKey (or zeroed, with the split's keys, when the hook throws or returns anything), never handed over once the daemon's opener rejected, a client or daemon its hook closed stays closed, an abandoned client or daemon handshake destroyed, every client end committed (closed, handshake destroyed, retry stopped) before outside code runs, a daemon opener cancelled by a close requested through its transport, openKeyedSecureChannel() for a protected channel from given keys, a protected channel whose transport refuses its callbacks clears both states and stays closed, close() closes the transport even when a close callback throws, a keyed channel drops records undecrypted once its owner cancels it, and the hybrid suite 2 (NKhfs) beside NK: the dual offer under `ovis`, its selection and refusals, payload version 2, suite() and handshakeHash() on the channel, and handshake secrets wiped on every path, a failed construction or send included, and a `prologue` option that replaces the classical handshake's prologue on both ends; and the legacy mode removed with encrypted-channel.ts: Transport, TransportMessage and the events type live here, a hello still carries the routing `key` older peers read, and a legacy-only peer is always refused, the daemon with PROTECTED_MODE_REQUIRED_CLOSE_CODE.
 /// <reference lib="dom" />
 /**
  * Endpoint security for relay-carried daemon sessions.
@@ -8,17 +8,16 @@
  * negotiated security mode. Relay adapters own routing and physical I/O;
  * daemon admission owns credentials and authorization.
  *
- * Two modes exist during migration:
+ * The one mode is "protected": conforming Noise_NK_25519_ChaChaPoly_SHA256
+ * bound to the daemon's static key, with authenticated record framing.
+ * Handshake messages travel byte-exact (base64) inside the existing
+ * `e2ee_hello` / `e2ee_ready` JSON envelopes under `protected`.
  *
- * - "protected": conforming Noise_NK_25519_ChaChaPoly_SHA256 bound to the
- *   daemon's static key, with authenticated record framing. Handshake
- *   messages travel byte-exact (base64) inside the existing `e2ee_hello` /
- *   `e2ee_ready` JSON envelopes under `protected`.
- * - "legacy": the pre-existing ephemeral-static box construction in
- *   `encrypted-channel.ts`. It has no replay protection. Chosen only when the
- *   peer omits `protected` (an older peer) and policy allows it.
- *
- * A present but invalid `protected` field never falls back to legacy.
+ * Ovis: upstream's "legacy" mode (the ephemeral-static box construction of
+ * `encrypted-channel.ts`, with no replay protection) is removed. A peer that
+ * omits `protected` (an older peer) is refused whatever `minimumMode` says,
+ * and a present but invalid `protected` field fails the handshake. The hello
+ * still carries a fresh X25519 public key under `key`, as older peers expect.
  *
  * Ovis: beside `protected`, a client may offer suite 2, Noise_NKhfs_25519+MLKEM768_ChaChaPoly_SHA256, under
  * `ovis` (`{ v: 2, suites, m2 }`), and a daemon that runs it answers `ovis` (`{ v: 2, suite: 2, m2 }`) instead of
@@ -32,15 +31,6 @@
  */
 
 import {
-  EncryptedChannel,
-  base64EncryptedWireByteLength,
-  maxBase64EncryptedPlaintextByteLength,
-  type EncryptedChannelEvents,
-  type Transport,
-  type TransportMessage,
-} from "./encrypted-channel.js";
-import {
-  deriveSharedKey,
   exportPublicKey,
   generateKeyPair,
   importPublicKey,
@@ -63,9 +53,31 @@ import {
   protectedRecordByteLength,
 } from "./protected-records.js";
 
-export type SecurityMode = "legacy" | "protected";
+export interface Transport {
+  send(data: string | ArrayBuffer): void | Promise<void>;
+  close(code?: number, reason?: string): void;
+  onmessage: ((message: TransportMessage) => void) | null;
+  onclose: ((code: number, reason: string) => void) | null;
+  onerror: ((error: Error) => void) | null;
+}
 
-export type SecureChannelEvents = EncryptedChannelEvents;
+export interface TransportMessage {
+  data: string | ArrayBuffer;
+  isBinary: boolean;
+}
+
+export interface SecureChannelEvents {
+  onopen?: () => void;
+  onmessage?: (data: string | ArrayBuffer) => void;
+  onclose?: (code: number, reason: string) => void;
+  onerror?: (error: Error) => void;
+}
+
+/** Upstream's name for {@link SecureChannelEvents}, from the removed legacy channel. */
+export type EncryptedChannelEvents = SecureChannelEvents;
+
+/** A channel only ever opens "protected"; "legacy" remains as a `minimumMode` value, which refuses the same peers. */
+export type SecurityMode = "legacy" | "protected";
 
 export interface SecureChannel {
   send(data: string | ArrayBuffer): Promise<void>;
@@ -83,8 +95,8 @@ export interface SecureChannel {
   /** Rekeys done in each direction. */
   epochs(): { send: number; receive: number };
   /**
-   * The Noise suite of a protected channel: 1 for NK, 2 for NKhfs. Undefined in legacy mode, before open, and on a
-   * keyed channel, which ran no handshake.
+   * The Noise suite of a protected channel: 1 for NK, 2 for NKhfs. Undefined before open, and on a keyed channel, which
+   * ran no handshake.
    */
   suite(): number | undefined;
   /** A copy of the Noise handshake hash of a protected channel. Undefined where {@link suite} is. */
@@ -95,7 +107,7 @@ export interface SecureChannel {
 
 export interface ClientSecureChannelOptions {
   daemonPublicKeyB64: string;
-  /** Lowest mode this client accepts. "protected" refuses a daemon that only offers legacy. */
+  /** Ovis: no effect. Legacy endpoint security is removed, so a daemon that only offers it is always refused. */
   minimumMode?: SecurityMode;
   /** Offer suite 2 beside the classical message (`ovis`). Off by default: the hello is then upstream's. */
   hybrid?: boolean;
@@ -109,9 +121,8 @@ export interface ClientSecureChannelOptions {
 export interface DaemonSecureChannelOptions {
   daemonKeyPair: KeyPair;
   /**
-   * Lowest mode this daemon admits. "protected" refuses a client that only
-   * offers legacy. A function is evaluated when the hello arrives so a policy
-   * change applies to every admission from that moment on.
+   * Ovis: no effect. Legacy endpoint security is removed, so a client that only offers it is always refused with
+   * {@link PROTECTED_MODE_REQUIRED_CLOSE_CODE}, and a function given here is never called.
    */
   minimumMode?: SecurityMode | (() => SecurityMode);
   /**
@@ -250,7 +261,6 @@ export async function openClientSecureChannel(
   options: ClientSecureChannelOptions,
 ): Promise<SecureChannel> {
   const events = options.events ?? {};
-  const minimumMode = options.minimumMode ?? "legacy";
   const daemonPublicKey = importPublicKey(options.daemonPublicKeyB64);
 
   const { channel, helloText } = startClient(
@@ -258,7 +268,6 @@ export async function openClientSecureChannel(
     events,
     options.hybrid === true,
     daemonPublicKey,
-    minimumMode,
     options.onResumeKey,
     options.prologue ?? NOISE_PROLOGUE,
   );
@@ -293,7 +302,6 @@ function startClient(
   events: SecureChannelEvents,
   hybrid: boolean,
   daemonPublicKey: Uint8Array,
-  minimumMode: SecurityMode,
   onResumeKey: ((key: Uint8Array) => undefined) | undefined,
   prologue: Uint8Array,
 ): { channel: ClientSecureChannel; helloText: string } {
@@ -302,7 +310,6 @@ function startClient(
   let noise: NoiseHandshake | null = null;
   let hybridNoise: NoiseHandshake | null = null;
   let legacySecret: Uint8Array | null = null;
-  let legacySharedKey: Uint8Array | null = null;
   try {
     noise = createNoiseInitiator({ remoteStatic: daemonPublicKey, prologue });
     const msg1 = noise.writeMessage(encodeParams(offered));
@@ -310,12 +317,11 @@ function startClient(
       ? createNoiseInitiator({ remoteStatic: daemonPublicKey, prologue: hybridPrologue(suites, msg1), pattern: "NKhfs" })
       : null;
     const hybridMsg1 = hybridNoise?.writeMessage(encodeParams(offered, PARAMS_VERSION_HYBRID));
-    // Separate ephemeral keys per protocol: the legacy box key is routing and
+    // Separate ephemeral keys per protocol: the hello's `key` is routing and
     // compatibility input only; the Noise ephemeral lives inside the handshake.
-    // Only a client that may fall back to legacy keeps the box's shared key, and no client keeps its secret half.
+    // Ovis: nothing derives from it since the legacy mode went, and no client keeps its secret half.
     const legacyKeyPair = generateKeyPair();
     legacySecret = legacyKeyPair.secretKey;
-    legacySharedKey = minimumMode === "protected" ? null : deriveSharedKey(legacySecret, daemonPublicKey);
     const hello: HelloEnvelope = {
       type: "e2ee_hello",
       key: exportPublicKey(legacyKeyPair.publicKey),
@@ -327,18 +333,15 @@ function startClient(
     };
     const helloText = JSON.stringify(hello);
     const channel = new ClientSecureChannel(transport, events, {
-      minimumMode,
       noise,
       hybrid: hybridNoise,
       offered,
-      legacySharedKey,
       onResumeKey,
     });
     return { channel, helloText };
   } catch (error) {
     noise?.destroy();
     hybridNoise?.destroy();
-    legacySharedKey?.fill(0);
     throw error;
   } finally {
     legacySecret?.fill(0);
@@ -346,19 +349,16 @@ function startClient(
 }
 
 interface ClientHandshakeState {
-  minimumMode: SecurityMode;
   noise: NoiseHandshake;
   /** Suite 2's handshake, when this client offered it. */
   hybrid: NoiseHandshake | null;
   offered: NegotiatedParams;
-  /** Kept only by a client that may fall back to legacy; handed to the legacy channel, or wiped. */
-  legacySharedKey: Uint8Array | null;
   onResumeKey: ((key: Uint8Array) => undefined) | undefined;
 }
 
 /**
- * Client channel: waits for the daemon's ready, selects the mode, then
- * delegates records to the mode's implementation.
+ * Client channel: waits for the daemon's ready, selects the suite, then
+ * delegates records to the protected channel.
  */
 class ClientSecureChannel implements SecureChannel {
   private state: "handshaking" | "open" | "closed" = "handshaking";
@@ -407,7 +407,8 @@ class ClientSecureChannel implements SecureChannel {
       } else if (ready.protected !== undefined) {
         this.openProtected(ready.protected);
       } else {
-        this.openLegacy(ready);
+        // Ovis: a ready without either is a daemon that only offers legacy, which no client accepts any more.
+        throw new Error("daemon offered only legacy endpoint security");
       }
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));
@@ -457,20 +458,6 @@ class ClientSecureChannel implements SecureChannel {
         failureCloseCode: PROTECTED_RECORD_FAILED_CLOSE_CODE,
       }, { suite, handshakeHash }),
     );
-  }
-
-  private openLegacy(ready: ReadyEnvelope): void {
-    const handshake = this.handshake!;
-    if (handshake.minimumMode === "protected") {
-      throw new Error("daemon offered only legacy endpoint security");
-    }
-    const legacy = new EncryptedChannel(this.transport, handshake.legacySharedKey!, this.events, {
-      binaryCiphertext: ready.capabilities?.binaryCiphertext === true,
-    });
-    // the legacy channel owns the key from here: endHandshake() must not wipe it
-    handshake.legacySharedKey = null;
-    legacy.setState("open");
-    this.becomeOpen(new LegacyInner(legacy));
   }
 
   // Every way this client ends or opens follows one rule: its own state is committed first (closed or open, the
@@ -577,13 +564,11 @@ class ClientSecureChannel implements SecureChannel {
   /**
    * Ends the handshake however it ends: a bad ready, a transport close or error, a callback that throws, a close, or
    * the open. Both Noise states are destroyed, so this side's ephemeral and KEM secrets, chaining keys and handshake
-   * ciphers are zeroed and nothing can split them any more (after a split this changes nothing for that suite), and a
-   * legacy box key no legacy channel took is wiped.
+   * ciphers are zeroed and nothing can split them any more (after a split this changes nothing for that suite).
    */
   private endHandshake(): void {
     this.handshake?.noise.destroy();
     this.handshake?.hybrid?.destroy();
-    this.handshake?.legacySharedKey?.fill(0);
     this.handshake = null;
   }
 
@@ -615,12 +600,9 @@ class ClientSecureChannel implements SecureChannel {
 
   outboundWireByteLength(data: string | ArrayBuffer): number {
     if (this.inner) return this.inner.outboundWireByteLength(data);
-    // Mode unknown while handshaking: report the larger of the two so callers stay within limits.
+    // Parameters unknown while handshaking: report the base64 text record, the larger form, so callers stay within limits.
     const plaintextBytes = typeof data === "string" ? utf8ByteLength(data) : data.byteLength;
-    return Math.max(
-      base64EncryptedWireByteLength(plaintextBytes),
-      4 * Math.ceil(protectedRecordByteLength(plaintextBytes) / 3),
-    );
+    return 4 * Math.ceil(protectedRecordByteLength(plaintextBytes) / 3);
   }
 
   onTransitionToOpen(cb: () => void): void {
@@ -652,10 +634,6 @@ export async function openDaemonSecureChannel(
   options: DaemonSecureChannelOptions,
 ): Promise<SecureChannel> {
   const events = options.events ?? {};
-  const minimumMode = (): SecurityMode =>
-    typeof options.minimumMode === "function"
-      ? options.minimumMode()
-      : (options.minimumMode ?? "legacy");
   return new Promise((resolve, reject) => {
     const buffered: TransportMessage[] = [];
     // The opener is cancelled once its transport reported a close or an error, or once a close was requested through
@@ -734,13 +712,7 @@ export async function openDaemonSecureChannel(
                   opener,
                   options.prologue ?? NOISE_PROLOGUE,
                 )
-            : await acceptLegacyHello(
-                transport,
-                events,
-                options.daemonKeyPair,
-                parsed,
-                minimumMode(),
-              );
+            : refuseLegacyHello();
 
         // A close requested or reported while the channel was awaited: it is closed, never opened.
         if (cancelled) throw new Error("handshake ended before the channel opened");
@@ -914,35 +886,13 @@ export function openKeyedSecureChannel(transport: Transport, options: KeyedSecur
   return new ProtectedChannel(transport, events, sender, receiver, { binaryCiphertext }, { retry: null, failureCloseCode, cancelled });
 }
 
-async function acceptLegacyHello(
-  transport: Transport,
-  events: SecureChannelEvents,
-  daemonKeyPair: KeyPair,
-  hello: HelloEnvelope,
-  minimumMode: SecurityMode,
-): Promise<SecureChannel> {
-  if (minimumMode === "protected") {
-    throw new SecureChannelRejectedError(
-      "client offered only legacy endpoint security",
-      PROTECTED_MODE_REQUIRED_CLOSE_CODE,
-      PROTECTED_MODE_REQUIRED_CLOSE_REASON,
-    );
-  }
-  const clientPublicKey = importPublicKey(hello.key);
-  const sharedKey = deriveSharedKey(daemonKeyPair.secretKey, clientPublicKey);
-  const binaryCiphertext = hello.capabilities?.binaryCiphertext === true;
-  await transport.send(
-    JSON.stringify({
-      type: "e2ee_ready",
-      ...(binaryCiphertext ? { capabilities: { binaryCiphertext: true } } : {}),
-    } satisfies ReadyEnvelope),
+/** Ovis: a hello without `protected` only offers legacy endpoint security, which is removed: it is always refused. */
+function refuseLegacyHello(): never {
+  throw new SecureChannelRejectedError(
+    "client offered only legacy endpoint security",
+    PROTECTED_MODE_REQUIRED_CLOSE_CODE,
+    PROTECTED_MODE_REQUIRED_CLOSE_REASON,
   );
-  const legacy = new EncryptedChannel(transport, sharedKey, events, {
-    daemonKeyPair,
-    binaryCiphertext,
-  });
-  legacy.setState("open");
-  return new LegacyInner(legacy);
 }
 
 // ---------------------------------------------------------------------------
@@ -951,44 +901,6 @@ async function acceptLegacyHello(
 
 interface InnerChannel extends SecureChannel {
   readonly mode: SecurityMode;
-}
-
-class LegacyInner implements InnerChannel {
-  readonly mode = "legacy" as const;
-  constructor(readonly legacy: EncryptedChannel) {}
-  send(data: string | ArrayBuffer): Promise<void> {
-    return this.legacy.send(data);
-  }
-  close(code?: number, reason?: string): void {
-    this.legacy.close(code, reason);
-  }
-  isOpen(): boolean {
-    return this.legacy.isOpen();
-  }
-  securityMode(): SecurityMode {
-    return this.mode;
-  }
-  outboundWireByteLength(data: string | ArrayBuffer): number {
-    return this.legacy.outboundWireByteLength(data);
-  }
-  enableRekey(): void {
-    throw new Error("rekey needs protected endpoint security");
-  }
-  epochs(): { send: number; receive: number } {
-    return { send: 0, receive: 0 };
-  }
-  suite(): undefined {
-    return undefined;
-  }
-  handshakeHash(): undefined {
-    return undefined;
-  }
-  onTransitionToOpen(cb: () => void): void {
-    this.legacy.onTransitionToOpen(cb);
-  }
-  onClose(cb: () => void): void {
-    this.legacy.onClose(cb);
-  }
 }
 
 interface DaemonRetryTranscript {
@@ -1196,20 +1108,6 @@ class ProtectedChannel implements InnerChannel {
   onClose(cb: () => void): void {
     this.onCloseCallbacks.push(cb);
   }
-}
-
-/**
- * Largest plaintext that fits in `wireBytes` as a base64 text frame in either
- * mode. Callers size payloads before the mode is known, so take the tighter bound.
- */
-export function maxSecuredPlaintextByteLength(wireBytes: number): number {
-  const legacy = maxBase64EncryptedPlaintextByteLength(wireBytes);
-  const base64Capacity = Math.floor(wireBytes / 4) * 3;
-  let protectedBound = base64Capacity;
-  while (protectedBound > 0 && protectedRecordByteLength(protectedBound) > base64Capacity) {
-    protectedBound = base64Capacity - (protectedRecordByteLength(protectedBound) - protectedBound);
-  }
-  return Math.max(0, Math.min(legacy, protectedBound));
 }
 
 // ---------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-import { ANSI_RE, KEY, SOLID_RULE_RE, finishPrompt, keySteps, navigationKeys, own, type DialogReader, type ParsedPrompt } from "./shared.ts";
+import { KEY, SOLID_RULE_RE, finishPrompt, keySteps, navigationKeys, own, type DialogReader, type ParsedPrompt } from "./shared.ts";
 
 const hint = "↑/↓ select · enter accept · ctrl+d decline · esc cancel";
 const other = "Other (type your answer)";
@@ -12,7 +12,7 @@ export const readers: readonly DialogReader[] = [{
 
 /** The detection frame has no editor-buffer metadata: placeholder and typed text can be identical. */
 export function copilotOtherEditor(screen: string): boolean {
-  const lines = screen.replace(ANSI_RE, "").trimEnd().split(/\r?\n/).map(line => line.trimEnd());
+  const lines = Bun.stripANSI(screen).trimEnd().split(/\r?\n/).map(line => line.trimEnd());
   const footer = lines.map(line => line.trim()).lastIndexOf(hint);
   return footer >= 2 && (lines[footer - 2] === ` ❯ ${editing}` || lines[footer - 2] === ` ❯ ${other}`) && lines[footer - 1] === ""
     && SOLID_RULE_RE.test(lines[footer + 1]?.trim() ?? "") && SOLID_RULE_RE.test(lines.at(-1)?.trim() ?? "");
@@ -25,7 +25,7 @@ export function copilotOtherEditor(screen: string): boolean {
  * another row (" ✓ Red" above " ❯ Blue").
  */
 export function copilotQuestion(screen: string, call: string): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, "").trimEnd().split(/\r?\n/).map(line => line.trimEnd());
+  const lines = Bun.stripANSI(screen).trimEnd().split(/\r?\n/).map(line => line.trimEnd());
   if (!SOLID_RULE_RE.test(lines.pop()?.trim() ?? "") || lines.pop()?.trim() !== hint || lines.pop() !== "") return null;
   const header = lines.lastIndexOf(" Copilot needs information.");
   if (header < 1 || !SOLID_RULE_RE.test(lines[header - 1]!.trim())) return null;

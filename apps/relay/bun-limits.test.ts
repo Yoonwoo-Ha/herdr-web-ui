@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { DEFAULT_RELAY_LIMITS, memoryLimiters, relayLimits, relayLimitsFromArgs, relayPublicOriginFromArgs, relayTrustedProxiesFromArgs } from "./bun-limits.ts";
+import { DEFAULT_RELAY_LIMITS, memoryLimiters, relayFlags, relayLimits, relayLimitsFromArgs, relayPassFromArgs, relayPublicOriginFromArgs, relayTrustedProxiesFromArgs } from "./bun-limits.ts";
 import { parsePublicOrigin, parseTrustedProxies } from "./address.ts";
 import { startBunRelay } from "./bun.ts";
 import { admit, CLOSE, MAX_PENDING } from "./core.ts";
@@ -64,6 +64,28 @@ test("flags override environment values and invalid budgets fail startup", () =>
     expect(() => relayLimitsFromArgs(["--max-queued-per-address-bytes", value], {})).toThrow();
   }
   expect(() => relayLimitsFromArgs(["--max-rooms"], {})).toThrow();
+});
+
+test("flags take --flag value or --flag=value, and an unknown flag, a stray word or a flag without its value fails startup", () => {
+  expect(relayLimitsFromArgs(["--max-sockets=9", "--max-rooms", "3"], {})).toMatchObject({ maxSockets: 9, maxRooms: 3 });
+  expect(relayPassFromArgs(["--pass-mode=enforce", "--pass-keys=0badc0de:00"], {})).toMatchObject({ RELAY_PASS_MODE: "enforce", RELAY_PASS_KEYS: "0badc0de:00" });
+  expect(relayTrustedProxiesFromArgs(["--trusted-proxy=127.0.0.1"], {})).toHaveLength(1);
+  expect(relayPublicOriginFromArgs(["--public-origin=https://relay-ap.ovis.sh"], {})?.host).toBe("relay-ap.ovis.sh");
+  // the first of a flag given twice, as before
+  expect(relayFlags(["--port=1", "--hostname", "h", "--port", "2"])).toEqual({ port: "1", hostname: "h" });
+  // a value starting with a dash is still the flag's value, and fails its own check
+  expect(relayFlags(["--max-sockets", "-1"])).toEqual({ "max-sockets": "-1" });
+  for (const [args, message] of [
+    [["--max-socket", "9"], 'Unknown relay argument "--max-socket"'],
+    [["--max-sockets=9", "stray"], 'Unknown relay argument "stray"'],
+    [["-p", "1"], 'Unknown relay argument "-p"'],
+    [["--", "--port", "1"], 'Unknown relay argument "--"'],
+    [["--port"], "--port needs a value"],
+    [["--hostname", "h", "--meter-state"], "--meter-state needs a value"],
+  ] as const) {
+    expect(() => relayFlags(args)).toThrow(message);
+    expect(() => relayLimitsFromArgs(args, {})).toThrow(message);
+  }
 });
 
 test("Bun starts with default rate limiting and ignores spoofed forwarding addresses", async () => {

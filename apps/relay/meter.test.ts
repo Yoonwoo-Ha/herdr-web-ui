@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { RelayMeter, relayMeterFromArgs } from "./meter.ts";
+import { DEFAULT_CONTROL_BURST_BYTES, DEFAULT_CONTROL_RATE_BYTES_PER_SEC, RelayMeter, relayMeterFromArgs } from "./meter.ts";
 
 const SERVER_ID = "0123456789abcdef0123456789abcdef";
 const OTHER_ID = "fedcba9876543210fedcba9876543210";
@@ -71,5 +71,10 @@ describe("relay monthly meter and control/metered separation", () => {
     expect(fromFlags).toEqual({ maxBytesPerPc: 1048576, controlBurstBytes: 65536, controlRateBytesPerSec: 4096 });
     expect(() => relayMeterFromArgs(["--max-bytes-per-pc", "-1"], {})).toThrow();
     expect(() => relayMeterFromArgs(["--control-burst-bytes", "0", "--max-bytes-per-pc", "100"], {})).toThrow();
+    expect(relayMeterFromArgs(["--max-bytes-per-pc=1048576", "--meter-state= /tmp/meter.json "], {})).toEqual({
+      maxBytesPerPc: 1048576, controlBurstBytes: DEFAULT_CONTROL_BURST_BYTES, controlRateBytesPerSec: DEFAULT_CONTROL_RATE_BYTES_PER_SEC, statePath: "/tmp/meter.json",
+    });
+    expect(() => relayMeterFromArgs(["--max-bytes-per-pc"], {})).toThrow("--max-bytes-per-pc needs a value");
+    expect(() => relayMeterFromArgs(["--max-byte-per-pc", "100"], {})).toThrow('Unknown relay argument "--max-byte-per-pc"');
   });
 });

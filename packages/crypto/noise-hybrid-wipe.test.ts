@@ -3,20 +3,19 @@ import * as curves from "@noble/curves/ed25519.js";
 import * as hmacModule from "@noble/hashes/hmac.js";
 import * as mlKem from "@noble/post-quantum/ml-kem.js";
 import * as legacyCrypto from "./vendor/paseo-e2ee/crypto.ts";
-import * as legacyChannel from "./vendor/paseo-e2ee/encrypted-channel.ts";
 
 // Copied before mocking: Bun swaps a mocked module's exports in place, so these names would point at the wrappers.
-const real = { curves: { ...curves }, hmac: { ...hmacModule }, kem: { ...mlKem }, legacy: { ...legacyCrypto }, channel: { ...legacyChannel } };
+const real = { curves: { ...curves }, hmac: { ...hmacModule }, kem: { ...mlKem }, legacy: { ...legacyCrypto } };
 const realX = real.curves.x25519;
 const realKem = real.kem.ml_kem768;
 
 // Every secret the handshake code is handed, the same arrays it holds: each must read zero once it is done with them.
 const seen = { ephemerals: [] as Uint8Array[], dh: [] as Uint8Array[], kemSecrets: [] as Uint8Array[], kemShared: [] as Uint8Array[],
-  legacySecrets: [] as Uint8Array[], legacyShared: [] as Uint8Array[], hmacOut: [] as Uint8Array[], hmacIn: [] as Uint8Array[] };
-// What a test makes fail: a DH, KEM or legacy call itself, the HKDF call that mixes a DH or KEM output in, the n-th HMAC
-// from now (`hmacAt`), or the legacy channel's construction.
+  legacySecrets: [] as Uint8Array[], hmacOut: [] as Uint8Array[], hmacIn: [] as Uint8Array[] };
+// What a test makes fail: a DH or KEM call or the hello's routing key, the HKDF call that mixes a DH or KEM output in, or
+// the n-th HMAC from now (`hmacAt`).
 const fail = { keygen: false, encapsulate: false, mixAfterDh: 0, mixAfterKem: false, armed: false, hmacAt: 0,
-  routingKey: false, boxKey: false, legacyChannel: false };
+  routingKey: false };
 
 const x25519 = {
   ...realX,
@@ -71,20 +70,7 @@ await mock.module("./vendor/paseo-e2ee/crypto.ts", () => ({
     seen.legacySecrets.push(pair.secretKey);
     return pair;
   },
-  deriveSharedKey: (secret: Uint8Array, pub: Uint8Array) => {
-    if (fail.boxKey) throw new Error("box key made to fail");
-    const key = real.legacy.deriveSharedKey(secret, pub);
-    seen.legacyShared.push(key);
-    return key;
-  },
 }));
-class FailingEncryptedChannel extends real.channel.EncryptedChannel {
-  constructor(...args: ConstructorParameters<typeof real.channel.EncryptedChannel>) {
-    if (fail.legacyChannel) throw new Error("legacy channel made to fail");
-    super(...args);
-  }
-}
-await mock.module("./vendor/paseo-e2ee/encrypted-channel.ts", () => ({ ...real.channel, EncryptedChannel: FailingEncryptedChannel }));
 const { openClientSecureChannel, openDaemonSecureChannel, exportPublicKey } = await import("./vendor/paseo-e2ee/e2ee.ts");
 const { SymmetricState } = await import("./vendor/paseo-e2ee/noise/symmetric-state.ts");
 type Transport = import("./vendor/paseo-e2ee/e2ee.ts").Transport;
@@ -94,18 +80,17 @@ afterAll(async () => {
   await mock.module("@noble/post-quantum/ml-kem.js", () => real.kem);
   await mock.module("@noble/hashes/hmac.js", () => real.hmac);
   await mock.module("./vendor/paseo-e2ee/crypto.ts", () => real.legacy);
-  await mock.module("./vendor/paseo-e2ee/encrypted-channel.ts", () => real.channel);
 });
 
 afterEach(() => {
   for (const list of Object.values(seen)) list.length = 0;
   Object.assign(fail, { keygen: false, encapsulate: false, mixAfterDh: 0, mixAfterKem: false, armed: false, hmacAt: 0,
-    routingKey: false, boxKey: false, legacyChannel: false });
+    routingKey: false });
 });
 
 const zero = (bytes: Uint8Array): boolean => bytes.every((byte) => byte === 0);
 /** Every secret array the handshake was handed, by kind, that does not read zero. */
-const unwiped = (kinds: readonly (keyof typeof seen)[] = ["ephemerals", "dh", "kemSecrets", "kemShared", "legacySecrets", "legacyShared"]) =>
+const unwiped = (kinds: readonly (keyof typeof seen)[] = ["ephemerals", "dh", "kemSecrets", "kemShared", "legacySecrets"]) =>
   Object.fromEntries(kinds.map((kind) => [kind, seen[kind].filter((bytes) => !zero(bytes)).length]).filter(([, count]) => count !== 0));
 
 /** The PC's static key pair, made apart from the recorded calls, and a copy to check it is never wiped. */
@@ -158,14 +143,11 @@ describe("hybrid handshake secrets are wiped on every path", () => {
     expect(unwiped()).toEqual({});
   });
 
-  test.each([
-    ["the routing key", { routingKey: true }, 0],
-    ["the box key", { boxKey: true }, 1],
-  ] as const)("a throw at %s, after both offers were written, leaves no secret", async (_, step, legacySecrets) => {
-    Object.assign(fail, step);
+  test("a throw at the routing key, after both offers were written, leaves no secret", async () => {
+    fail.routingKey = true;
     const { keys } = pcKeys();
     expect(await settle(clientOf(joined().client, keys.publicKey))).toBeInstanceOf(Error);
-    expect([seen.ephemerals.length, seen.kemSecrets.length, seen.legacySecrets.length]).toEqual([2, 1, legacySecrets]);
+    expect([seen.ephemerals.length, seen.kemSecrets.length, seen.legacySecrets.length]).toEqual([2, 1, 0]);
     expect(unwiped()).toEqual({});
   });
 
@@ -179,19 +161,19 @@ describe("hybrid handshake secrets are wiped on every path", () => {
       const { keys } = pcKeys();
       expect(await settle(clientOf(joined().client, keys.publicKey))).toBeInstanceOf(Error);
     } finally { encode.mockRestore(); }
-    expect([seen.ephemerals.length, seen.kemSecrets.length, seen.legacySecrets.length, seen.legacyShared.length]).toEqual([2, 1, 1, 1]);
+    expect([seen.ephemerals.length, seen.kemSecrets.length, seen.legacySecrets.length]).toEqual([2, 1, 1]);
     expect(unwiped()).toEqual({});
   });
 
-  test("a legacy channel whose construction throws leaves the box key it was to own wiped", async () => {
-    fail.legacyChannel = true;
+  test("a client refusing a legacy-only ready wipes both handshakes and the routing secret", async () => {
     const { keys } = pcKeys();
     const { client, pc } = joined((data) => typeof data === "string" ? JSON.stringify({ type: "e2ee_ready" }) : data);
     void settle(openDaemonSecureChannel(pc, { daemonKeyPair: keys }));
     const { ended } = await clientOf(client, keys.publicKey);
     expect(await ended).toBe("closed");
-    expect(seen.legacyShared).toHaveLength(1);
-    expect(unwiped(["legacyShared", "legacySecrets", "kemSecrets"])).toEqual({});
+    expect(seen.legacySecrets).toHaveLength(1);
+    expect(unwiped(["legacySecrets", "kemSecrets"])).toEqual({});
+    expect(seen.ephemerals.slice(0, 2).every(zero)).toBe(true);
   });
 
   test.each([
@@ -210,10 +192,10 @@ describe("hybrid handshake secrets are wiped on every path", () => {
       expect(() => client.close(1006, "gone")).toThrow();
     }
     expect(seen.ephemerals.slice(0, 2).every(zero)).toBe(true);
-    expect(unwiped(["kemSecrets", "legacySecrets", "legacyShared"])).toEqual({});
+    expect(unwiped(["kemSecrets", "legacySecrets"])).toEqual({});
   });
 
-  test("a PC that answers suite 1 leaves the client nothing of suite 2, nor the legacy box key, and keeps its static key", async () => {
+  test("a PC that answers suite 1 leaves the client nothing of suite 2, nor the routing secret, and keeps its static key", async () => {
     const { keys, copy } = pcKeys();
     const { client, pc } = joined();
     const daemon = openDaemonSecureChannel(pc, { daemonKeyPair: keys });
@@ -222,8 +204,8 @@ describe("hybrid handshake secrets are wiped on every path", () => {
     expect(channel.suite()).toBe(1);
     await daemon;
     expect(seen.kemSecrets).toHaveLength(1);
-    expect(seen.legacyShared).toHaveLength(1);
-    expect(unwiped(["kemSecrets", "dh", "legacySecrets", "legacyShared"])).toEqual({});
+    expect(seen.legacySecrets).toHaveLength(1);
+    expect(unwiped(["kemSecrets", "dh", "legacySecrets"])).toEqual({});
     // all three ephemerals, the client's suite 2 one among them, wiped with the state that was not chosen
     expect(seen.ephemerals).toHaveLength(3);
     expect(seen.ephemerals.filter(zero)).toHaveLength(3);
@@ -245,7 +227,7 @@ describe("hybrid handshake secrets are wiped on every path", () => {
     void settle(openDaemonSecureChannel(pc, { daemonKeyPair: keys, hybrid: true }));
     const { ended } = await clientOf(client, keys.publicKey);
     expect(await ended).toBe("closed");
-    expect(unwiped(["kemSecrets", "legacySecrets", "legacyShared", "dh"])).toEqual({});
+    expect(unwiped(["kemSecrets", "legacySecrets", "dh"])).toEqual({});
     expect(seen.ephemerals.slice(0, 2).every(zero)).toBe(true);
     expect(keys.secretKey).toEqual(copy);
   });

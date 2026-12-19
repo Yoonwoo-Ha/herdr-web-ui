@@ -3,7 +3,6 @@
  * prompt sends the top queued row now, cancelling the turn at work. What Grok's live screen shows of that queue is read
  * here from the screens recorded in apps/web/src/lib/fixtures-input-rows/grok-1.0.77 (README there).
  */
-import { stripVTControlCharacters } from "node:util";
 import { inputRowState, screenFromAnsi } from "../../../packages/protocol/input-row.ts";
 import { GROK_QUEUED_MESSAGE, GROK_SEND_NOW_UNCONFIRMED_MESSAGE, GROK_SEND_UNCONFIRMED_MESSAGE, grokQueuedBehindMessage } from "../../../packages/protocol/submit-outcome.ts";
 import { HerdrError } from "../herdr/client.ts";
@@ -23,7 +22,7 @@ const OUTPUT_ROW = /^ {5}\S/;
 
 /** null: neither layout is on the screen, or the queue pane holds the focus and frames its rows. */
 export function grokQueue(screen: string): GrokQueue | null {
-  const rows = stripVTControlCharacters(screen).split("\n").map((row) => row.trimEnd());
+  const rows = Bun.stripANSI(screen).split("\n").map((row) => row.trimEnd());
   const last = rows.filter((row) => row.trim() !== "").at(-1) ?? "";
   const input = rows.map((row) => /^\s*│ ❯/.test(row)).lastIndexOf(true);
   if (input < 0) {
@@ -73,7 +72,7 @@ const MINIMAL_ECHO_MORE = /^ {2}\S/;
 export type GrokEcho = { readonly text: string; readonly echoes: number };
 
 export function grokEcho(screen: string): GrokEcho | null {
-  const rows = stripVTControlCharacters(screen).split("\n").map((row) => row.replace(/\s+█$/, "").trimEnd());
+  const rows = Bun.stripANSI(screen).split("\n").map((row) => row.replace(/\s+█$/, "").trimEnd());
   const box = rows.map((row) => /^\s*╭/.test(row)).lastIndexOf(true);
   const minimal = box < 0 && grokQueue(screen)?.mode === "minimal";
   const [echoRow, echoMore] = minimal ? [MINIMAL_ECHO_ROW, MINIMAL_ECHO_MORE] : [ECHO_ROW, ECHO_MORE];

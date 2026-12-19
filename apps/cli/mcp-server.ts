@@ -5,6 +5,7 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { parseArgs } from "node:util";
 import {
   createSurface,
   type SurfaceFilter,
@@ -755,26 +756,48 @@ function isMcpFlagToken(token: string): boolean {
   return token === "--" || token === "-h" || token.startsWith("--");
 }
 
-function readNextFlagValue(args: readonly string[], index: number, flag: string, inlineValue?: string): { value: string; nextIndex: number } {
-  if (inlineValue !== undefined) {
-    return { value: inlineValue, nextIndex: index };
-  }
-  const next = args[index + 1];
-  if (next === undefined) {
+/** The flags of `ovis mcp`: a string flag takes `--flag value` or `--flag=value`, a boolean one no value. */
+const MCP_FLAGS = {
+  stdio: { type: "boolean" },
+  http: { type: "boolean" },
+  host: { type: "string" },
+  port: { type: "string" },
+  "token-env": { type: "string" },
+  url: { type: "string" },
+  "ovis-token-env": { type: "string" },
+  "ovis-device-token-env": { type: "string" },
+  "read-only": { type: "boolean" },
+  "no-read-only": { type: "boolean" },
+  only: { type: "string" },
+  exclude: { type: "string" },
+} as const;
+
+/**
+ * The value parseArgs took for a string flag: the word after it, or its `=value`. A following word that is itself a flag
+ * is refused rather than swallowed (`--exclude --read-only` must not drop --read-only); `=` passes a flag-shaped value.
+ */
+function mcpFlagValue(flag: string, value: string | undefined, inlineValue: boolean | undefined): string {
+  if (value === undefined) {
     throw new OvisError({
       kind: "usage",
       code: "missing_argument",
       message: `Flag ${flag} requires a value.`,
     });
   }
-  if (isMcpFlagToken(next)) {
+  if (inlineValue !== true && isMcpFlagToken(value)) {
     throw new OvisError({
       kind: "usage",
       code: "missing_argument",
-      message: `Flag ${flag} requires a value (got option "${next}"). Use ${flag}=${next} for a literal flag-shaped value.`,
+      message: `Flag ${flag} requires a value (got option "${value}"). Use ${flag}=${value} for a literal flag-shaped value.`,
     });
   }
-  return { value: next, nextIndex: index + 1 };
+  return value;
+}
+
+function mcpNoValue(flag: string, value: string | undefined): void {
+  if (value !== undefined) {
+    throw new OvisError({ kind: "usage", code: "invalid_arguments", message: `${flag} does not take a value.` });
+  }
 }
 
 function splitCsvPatterns(raw: string, flag: string): string[] {
@@ -807,64 +830,44 @@ export function parseMcpArgs(argv: readonly string[], env: CliEnv = process.env)
   const only: string[] = [];
   const exclude: string[] = [];
 
-  for (let i = 0; i < argv.length; i++) {
-    const token = argv[i]!;
-    const eq = token.indexOf("=");
-    const name = eq > 0 ? token.slice(0, eq) : token;
-    const inlineValue = eq > 0 ? token.slice(eq + 1) : undefined;
+  // Visit tokens in order so the first bad word is the one reported; a short flag, a word or `--` is unknown.
+  const { tokens } = parseArgs({ args: [...argv], options: MCP_FLAGS, strict: false, allowPositionals: true, tokens: true });
+  for (const token of tokens) {
+    const known = token.kind === "option" && Object.hasOwn(MCP_FLAGS, token.name) && token.rawName === `--${token.name}`;
+    const name = known ? token.rawName : "";
+    const value = token.kind === "option" ? token.value : undefined;
+    const inlineValue = token.kind === "option" ? token.inlineValue : undefined;
 
     switch (name) {
       case "--stdio":
-        if (inlineValue !== undefined) {
-          throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "--stdio does not take a value." });
-        }
+        mcpNoValue(name, value);
         stdio = true;
         break;
       case "--http":
-        if (inlineValue !== undefined) {
-          throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "--http does not take a value." });
-        }
+        mcpNoValue(name, value);
         http = true;
         break;
-      case "--host": {
-        const res = readNextFlagValue(argv, i, "--host", inlineValue);
-        host = res.value;
-        i = res.nextIndex;
+      case "--host":
+        host = mcpFlagValue(name, value, inlineValue);
         break;
-      }
-      case "--port": {
-        const res = readNextFlagValue(argv, i, "--port", inlineValue);
-        portRaw = res.value;
-        i = res.nextIndex;
+      case "--port":
+        portRaw = mcpFlagValue(name, value, inlineValue);
         break;
-      }
-      case "--token-env": {
-        const res = readNextFlagValue(argv, i, "--token-env", inlineValue);
-        tokenEnv = res.value;
-        i = res.nextIndex;
+      case "--token-env":
+        tokenEnv = mcpFlagValue(name, value, inlineValue);
         break;
-      }
-      case "--url": {
-        const res = readNextFlagValue(argv, i, "--url", inlineValue);
-        url = res.value;
-        i = res.nextIndex;
+      case "--url":
+        url = mcpFlagValue(name, value, inlineValue);
         break;
-      }
-      case "--ovis-token-env": {
-        const res = readNextFlagValue(argv, i, "--ovis-token-env", inlineValue);
-        ovisTokenEnv = res.value;
-        i = res.nextIndex;
+      case "--ovis-token-env":
+        ovisTokenEnv = mcpFlagValue(name, value, inlineValue);
         break;
-      }
-      case "--ovis-device-token-env": {
-        const res = readNextFlagValue(argv, i, "--ovis-device-token-env", inlineValue);
-        ovisDeviceTokenEnv = res.value;
-        i = res.nextIndex;
+      case "--ovis-device-token-env":
+        ovisDeviceTokenEnv = mcpFlagValue(name, value, inlineValue);
         break;
-      }
       case "--read-only": {
-        if (inlineValue !== undefined) {
-          if (inlineValue === "false" || inlineValue === "0") {
+        if (value !== undefined) {
+          if (value === "false" || value === "0") {
             if (readOnlySetting === true) {
               throw new OvisError({
                 kind: "usage",
@@ -876,7 +879,7 @@ export function parseMcpArgs(argv: readonly string[], env: CliEnv = process.env)
             readOnly = false;
             break;
           }
-          if (inlineValue === "true" || inlineValue === "1") {
+          if (value === "true" || value === "1") {
             if (readOnlySetting === false) {
               throw new OvisError({
                 kind: "usage",
@@ -891,7 +894,7 @@ export function parseMcpArgs(argv: readonly string[], env: CliEnv = process.env)
           throw new OvisError({
             kind: "usage",
             code: "invalid_arguments",
-            message: `--read-only expects a boolean value or no value, got "${inlineValue}".`,
+            message: `--read-only expects a boolean value or no value, got "${value}".`,
           });
         }
         if (readOnlySetting === false) {
@@ -906,9 +909,7 @@ export function parseMcpArgs(argv: readonly string[], env: CliEnv = process.env)
         break;
       }
       case "--no-read-only": {
-        if (inlineValue !== undefined) {
-          throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "--no-read-only does not take a value." });
-        }
+        mcpNoValue(name, value);
         if (readOnlySetting === true) {
           throw new OvisError({
             kind: "usage",
@@ -920,23 +921,17 @@ export function parseMcpArgs(argv: readonly string[], env: CliEnv = process.env)
         readOnly = false;
         break;
       }
-      case "--only": {
-        const res = readNextFlagValue(argv, i, "--only", inlineValue);
-        only.push(...splitCsvPatterns(res.value, "--only"));
-        i = res.nextIndex;
+      case "--only":
+        only.push(...splitCsvPatterns(mcpFlagValue(name, value, inlineValue), name));
         break;
-      }
-      case "--exclude": {
-        const res = readNextFlagValue(argv, i, "--exclude", inlineValue);
-        exclude.push(...splitCsvPatterns(res.value, "--exclude"));
-        i = res.nextIndex;
+      case "--exclude":
+        exclude.push(...splitCsvPatterns(mcpFlagValue(name, value, inlineValue), name));
         break;
-      }
       default:
         throw new OvisError({
           kind: "usage",
           code: "unknown_option",
-          message: `Unknown argument "${token}" for ovis mcp.`,
+          message: `Unknown argument "${argv[token.index]}" for ovis mcp.`,
           hint: "Run `ovis mcp --help` for supported flags.",
         });
     }

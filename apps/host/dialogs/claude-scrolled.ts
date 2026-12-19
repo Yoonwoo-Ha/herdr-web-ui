@@ -1,5 +1,5 @@
 import type { DialogReader } from "./registry.ts";
-import { ANSI_RE, findLastIndex, finishPrompt, own, type ParsedPrompt } from "./shared.ts";
+import { findLastIndex, finishPrompt, own, type ParsedPrompt } from "./shared.ts";
 
 /**
  * Claude Code's fullscreen view scrolled up while a dialog waits below it (a question, an approval): no reader sees the
@@ -12,7 +12,7 @@ const CLAUDE_SCROLLED_ASK_RE = /Waiting for your answer (?:· \S+ to scroll|\(\S
 
 /** the card for a dialog scrolled out of view: its one option brings the dialog back, and the dialog's own card follows */
 export function parseClaudeScrolledAsk(screen: string): ParsedPrompt | null {
-  const shown = screen.replace(ANSI_RE, "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const shown = Bun.stripANSI(screen).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   // the pill's row ends the screen, under it a rule at most: an input box or anything else under it is no scrolled view
   const pill = findLastIndex(shown, (line) => !/^─.*─$/.test(line));
   if (pill < 0 || pill < shown.length - 2 || !CLAUDE_SCROLLED_ASK_RE.test(shown[pill]!)) return null;

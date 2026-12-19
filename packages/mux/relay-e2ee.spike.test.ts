@@ -12,7 +12,6 @@ import {
   SecureChannelRejectedError, PROTECTED_MODE_REQUIRED_CLOSE_CODE,
   type KeyPair, type SecureChannel, type Transport, type TransportMessage,
 } from "./relay-e2ee.ts";
-import { createClientChannel, createDaemonChannel } from "../crypto/vendor/paseo-e2ee/encrypted-channel.ts";
 import {
   createNoiseInitiator, createNoiseResponder, NOISE_NK_PROTOCOL_NAME,
 } from "../crypto/vendor/paseo-e2ee/noise/index.ts";
@@ -27,7 +26,7 @@ const keyPair = (text: string) => {
 };
 
 const PASEO_FILES = [
-  "e2ee.ts", "secure-channel.ts", "protected-records.ts", "encrypted-channel.ts",
+  "e2ee.ts", "secure-channel.ts", "protected-records.ts",
   "crypto.ts", "base64.ts", "noise/index.ts", "noise/cipher-state.ts",
   "noise/symmetric-state.ts", "noise/fixtures/nk-25519-chachapoly-sha256.json",
   "LICENSE", "tsconfig.json",
@@ -156,6 +155,41 @@ function firstDelivery(transport: MemoryTransport): Promise<void> {
   return handled.promise;
 }
 
+/**
+ * A daemon from before protected mode, as the removed legacy channel answered: a hello gets a ready with no `protected`,
+ * and a close before that ready was sent fails it.
+ */
+function legacyDaemon(transport: Transport): Promise<void> {
+  return new Promise((resolve, reject) => {
+    Object.assign(transport, {
+      onmessage: async (message: TransportMessage) => {
+        try {
+          const text = typeof message.data === "string" ? message.data : new TextDecoder().decode(message.data);
+          const hello = JSON.parse(text) as { type?: unknown; capabilities?: { binaryCiphertext?: unknown } };
+          if (hello.type !== "e2ee_hello") throw new Error("Invalid hello message");
+          const binaryCiphertext = hello.capabilities?.binaryCiphertext === true;
+          await transport.send(JSON.stringify({ type: "e2ee_ready", ...(binaryCiphertext ? { capabilities: { binaryCiphertext } } : {}) }));
+          resolve();
+        } catch (error) {
+          reject(error);
+        }
+      },
+      onerror: (error: Error) => reject(error),
+      onclose: (code: number, reason: string) => reject(new Error(`Connection closed during handshake: ${code} ${reason}`)),
+    });
+  });
+}
+
+/** A client from before protected mode, as the removed legacy channel greeted: a hello with no `protected`, open on a ready. */
+async function legacyClient(transport: Transport): Promise<{ isOpen(): boolean }> {
+  let open = false;
+  transport.onmessage = (message) => {
+    if (typeof message.data === "string" && (JSON.parse(message.data) as { type?: unknown }).type === "e2ee_ready") open = true;
+  };
+  await transport.send(JSON.stringify({ type: "e2ee_hello", key: exportPublicKey(generateKeyPair().publicKey), capabilities: { binaryCiphertext: true } }));
+  return { isOpen: () => open };
+}
+
 function pair() {
   const client = new MemoryTransport();
   const daemon = new MemoryTransport();
@@ -206,7 +240,7 @@ it("refuses a legacy-only daemon when the client omits minimumMode", async () =>
   const link = pair();
   const keys = generateKeyPair();
   const received: (string | ArrayBuffer)[] = [];
-  const daemonOpening = createDaemonChannel(link.daemon, keys).then(
+  const daemonOpening = legacyDaemon(link.daemon).then(
     (channel) => ({ channel, error: undefined }),
     (error: unknown) => ({ channel: undefined, error }),
   );
@@ -228,7 +262,7 @@ it("refuses a legacy-only client when the daemon omits minimumMode", async () =>
   const keys = generateKeyPair();
   const opening = openDaemonSecureChannel(link.daemon, { daemonKeyPair: keys })
     .catch((error: unknown) => error);
-  const client = await createClientChannel(link.client, exportPublicKey(keys.publicKey));
+  const client = await legacyClient(link.client);
   const result = await opening;
   expect(result).toBeInstanceOf(SecureChannelRejectedError);
   if (!(result instanceof SecureChannelRejectedError)) throw new Error("Expected rejection");

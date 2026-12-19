@@ -1,6 +1,6 @@
 import type { DialogReader } from "./registry.ts";
 import { piAskTabs } from "./pi-ask-tabs.ts";
-import { ANSI_RE, KEY, type AnswerStep, type OmoAsk, type ParsedPrompt, cleanLine, findLastIndex, finishPrompt, keySteps, navigationKeys, normalizeText, own, toggleMultiSelectKeys } from "./shared.ts";
+import { KEY, type AnswerStep, type OmoAsk, type ParsedPrompt, cleanLine, findLastIndex, finishPrompt, keySteps, navigationKeys, normalizeText, own, toggleMultiSelectKeys } from "./shared.ts";
 
 // rpiv-ask-user-question uses ui.custom, not Pi's native select widget. Its numbered
 // rows are cursor positions, NOT numeric shortcuts.
@@ -13,13 +13,13 @@ const OTHER = "Type something.";
 interface Frame { lines: string[]; rawLines: string[]; hint: string; top: number; bottom: number; hintIndex: number }
 
 function formTabs(frame: Frame) {
-  const raw = frame.rawLines.slice(frame.top + 1, frame.bottom).find(line => /^\s*←.*✓ Submit\s*→$/.test(line.replace(ANSI_RE, "")));
+  const raw = frame.rawLines.slice(frame.top + 1, frame.bottom).find(line => /^\s*←.*✓ Submit\s*→$/.test(Bun.stripANSI(line)));
   return raw ? piAskTabs(raw) : null;
 }
 
 function frame(screen: string): Frame | null {
   const rawLines = screen.replace(CURSOR_APC_RE, "").split(/\r?\n/).map(line => line.trimEnd());
-  const lines = rawLines.map(line => line.replace(ANSI_RE, ""));
+  const lines = rawLines.map(line => Bun.stripANSI(line));
   const hintIndex = findLastIndex(lines, line => HINT_RE.test(line.trim()));
   if (hintIndex < 0) return null;
   const tail = lines.slice(hintIndex + 1).map(line => line.trim()).filter(Boolean);

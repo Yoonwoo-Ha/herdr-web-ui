@@ -18,6 +18,7 @@ import workspaceSkill from "../../../skills/ovis-workspace/SKILL.md" with { type
 import setupSkill from "../../../skills/ovis-setup/SKILL.md" with { type: "text" };
 import type { AgentSkillCopy, AgentSkillPlace, AgentSkillsResponse } from "../../../packages/protocol/agent-skills.ts";
 import { readJsonSync } from "../platform/fs-json.ts";
+import { laterOvisVersion } from "../platform/semver.ts";
 import { exchangeFiles } from "../platform/exchange-files.ts";
 
 export const AGENT_SKILL_NAMES = ["ovis-workspace", "ovis-setup"] as const;
@@ -74,11 +75,7 @@ const tagOf = (version: string): string => version.includes("-beta.") ? `beta/v$
 
 /** Whether `a` is a later Ovis than `b`, a release later than its betas; a version that is neither is later than nothing. */
 export function laterVersion(a: string, b: string): boolean {
-  const parse = (version: string) => /^(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/.exec(version)?.slice(1).map((part) => part === undefined ? Infinity : Number(part));
-  const first = parse(a), second = parse(b);
-  if (first === undefined || second === undefined) return false;
-  for (let index = 0; index < 4; index++) if (first[index] !== second[index]) return first[index]! > second[index]!;
-  return false;
+  return laterOvisVersion(a, b);
 }
 
 /**

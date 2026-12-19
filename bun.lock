@@ -27,8 +27,6 @@
         "qrcode-generator": "2.0.4",
         "react": "19.3.1",
         "react-dom": "19.3.1",
-        "shiki": "4.6.1",
-        "tweetnacl": "1.0.3",
         "web-push": "3.6.7",
       },
       "devDependencies": {
@@ -43,6 +41,7 @@
         "happy-dom": "21.0.4",
         "playwright-core": "1.65.2",
         "tailwindcss": "4.3.5",
+        "tweetnacl": "1.0.3",
         "typescript": "7.1.2",
         "vite": "8.4.2",
       },
@@ -161,7 +160,6 @@
         "@noble/curves": "2.5.0",
         "@noble/hashes": "2.5.0",
         "base64-js": "1.5.1",
-        "tweetnacl": "1.0.3",
       },
     },
     "packages/fap-link": {

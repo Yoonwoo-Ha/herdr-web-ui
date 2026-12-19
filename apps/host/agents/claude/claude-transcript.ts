@@ -136,38 +136,16 @@ function saidByOtherKind(turn: ConversationTurn | undefined, text: string, ts: s
 
 /**
  * The text of terminal output without its escape codes (colours, links, cursor moves, charset
- * switches) and other controls, in one pass: a sequence cut off by the end swallows the rest,
- * and malformed input never makes it rescan what follows.
+ * switches, by Bun.stripANSI) and other controls but tab and newline: a sequence cut off by the
+ * end swallows the rest. One pass each, no regular expression: a malformed answer never costs
+ * more than its length.
  */
 function stripTerminalControls(input: string): string {
+  const text = Bun.stripANSI(input);
   let out = "";
-  let i = 0;
-  while (i < input.length) {
-    const code = input.charCodeAt(i);
-    if (code !== 0x1b) {
-      if (code === 0x09 || code === 0x0a || (code >= 0x20 && code !== 0x7f)) out += input[i];
-      i++;
-      continue;
-    }
-    const kind = input[i + 1];
-    if (kind === "]" || kind === "P" || kind === "X" || kind === "^" || kind === "_") {
-      // a string (OSC, DCS, SOS, PM, APC) ends at BEL or ST; another ESC ends it too
-      i += 2;
-      while (i < input.length && input.charCodeAt(i) !== 0x07 && input.charCodeAt(i) !== 0x1b) i++;
-      if (input.charCodeAt(i) === 0x07) i++;
-      else if (input[i + 1] === "\\") i += 2;
-    } else if (kind === "[") {
-      // CSI: parameters, intermediates, one final byte
-      i += 2;
-      while (i < input.length && input.charCodeAt(i) >= 0x30 && input.charCodeAt(i) <= 0x3f) i++;
-      while (i < input.length && input.charCodeAt(i) >= 0x20 && input.charCodeAt(i) <= 0x2f) i++;
-      if (i < input.length && input.charCodeAt(i) >= 0x40 && input.charCodeAt(i) <= 0x7e) i++;
-    } else {
-      // ESC, intermediates (as in ESC ( B), then one final byte
-      i++;
-      while (i < input.length && input.charCodeAt(i) >= 0x20 && input.charCodeAt(i) <= 0x2f) i++;
-      if (i < input.length && input.charCodeAt(i) >= 0x30 && input.charCodeAt(i) <= 0x7e) i++;
-    }
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code === 0x09 || code === 0x0a || (code >= 0x20 && code !== 0x7f)) out += text[i];
   }
   return out;
 }

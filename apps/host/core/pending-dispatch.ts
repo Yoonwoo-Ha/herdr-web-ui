@@ -20,7 +20,6 @@ import { admitted, inputController } from "../terminal/input-ledger.ts";
 import { bindCommandProcess, noteSubmitted, piRunsCommand, piListsTemplate, prepareCommandSend } from "../panes/command-sends.ts";
 import { CODEX_OWN_SCREEN_MESSAGE } from "../dialogs/codex.ts";
 import { agentPickerWaits } from "../dialogs/registry.ts";
-import { ANSI_RE } from "../dialogs/shared.ts";
 import type { PendingInputs, PendingIdentity } from "../panes/pending-input.ts";
 import { copilotAfterPaste, nativeQueueInput } from "./native-queue.ts";
 import { piFollowUpKey } from "../agents/pi/pi-keys.ts";
@@ -39,7 +38,6 @@ import { herdrSkillAttachIo, type PromptPiece, type SkillAttachIo, typeWithSkill
 import type { MessageWriter, createPendingDelivery, PendingItem, PendingLease, PendingOwner, SubmitReply } from "./pending.ts";
 
 const AGY_SEND_NOW_QUEUED_MESSAGE = "Agy did not show this message to send now. If Agy queued it, it sends it when it is ready.";
-const withoutEscapes = (screen: string): string => screen.replace(ANSI_RE, "");
 /**
  * `agent_blocked` for one of Codex's own screens (dialogs/codex.ts codexOwnScreenOpen). herdr reports Codex at rest
  * under it and says nothing when it closes. So a queued message refused for it is held with this reason, for its
@@ -360,7 +358,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
         };
         // the skill-accept key goes on a screen read after revalidate: no masked prompt on it, and still the bound process
         const beforeKey = async (screen: string): Promise<void> => {
-          if (maskedPrompt(withoutEscapes(screen), lease.cols())) {
+          if (maskedPrompt(Bun.stripANSI(screen), lease.cols())) {
             throw new HerdrError("agent_blocked", "The terminal is waiting for masked input; answer it with the secret-input form first");
           }
           await noMaskedPrompt(paneId, lease.cols(), identity);

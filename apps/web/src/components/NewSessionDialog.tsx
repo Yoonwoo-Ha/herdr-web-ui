@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { Tabs } from "@base-ui/react/tabs";
 import { FolderOpen, GitBranch, X } from "lucide-react";
 
 import type { AgentKind, SlashCommand } from "../../../../packages/protocol/protocol.ts";
@@ -124,6 +125,9 @@ export function clearNewSessionDrafts(): void {
 
 /** how long the fields rest before the address follows them: Safari refuses a burst of history writes */
 const DRAFT_MS = 400;
+
+const SOURCE_TAB_CLASS =
+  "inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-md border-0 px-2.5 text-xs font-medium cursor-pointer transition-colors bg-transparent text-text-dim hover:text-text aria-selected:bg-elevated aria-selected:text-text-strong aria-selected:shadow-xs aria-selected:hover:text-text-strong";
 
 function directoryBasename(value: string): string {
   const trimmed = value.replace(/\\/g, "/").replace(/\/+$/, "");
@@ -707,36 +711,21 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
           </div>
         ) : (
           <div className="field">
-            <div className="mb-1.5 grid grid-cols-2 gap-1 rounded-lg border border-border bg-bg p-0.5" role="tablist" aria-label={t("Workspace source")}>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={sourceMode === "folder"}
-                disabled={fieldsDisabled}
-                className={cn(
-                  "inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-md border-0 px-2.5 text-xs font-medium cursor-pointer transition-colors",
-                  sourceMode === "folder" ? "bg-elevated text-text-strong shadow-xs" : "bg-transparent text-text-dim hover:text-text",
-                )}
-                onClick={() => setSourceMode("folder")}
-              >
-                <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                {t("Folder on PC")}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={sourceMode === "git"}
-                disabled={fieldsDisabled}
-                className={cn(
-                  "inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-md border-0 px-2.5 text-xs font-medium cursor-pointer transition-colors",
-                  sourceMode === "git" ? "bg-elevated text-text-strong shadow-xs" : "bg-transparent text-text-dim hover:text-text",
-                )}
-                onClick={() => { setSourceMode("git"); setBrowsing(false); window.setTimeout(() => gitFieldRef.current?.focus(), 0); }}
-              >
-                <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
-                {t("Git / Issue / PR")}
-              </button>
-            </div>
+            <Tabs.Root className="mb-1.5" value={sourceMode} onValueChange={(mode) => {
+              if (mode === "folder") setSourceMode("folder");
+              else if (mode === "git") { setSourceMode("git"); setBrowsing(false); window.setTimeout(() => gitFieldRef.current?.focus(), 0); }
+            }}>
+              <Tabs.List className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-bg p-0.5" aria-label={t("Workspace source")}>
+                <Tabs.Tab value="folder" disabled={fieldsDisabled} className={SOURCE_TAB_CLASS}>
+                  <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t("Folder on PC")}
+                </Tabs.Tab>
+                <Tabs.Tab value="git" disabled={fieldsDisabled} className={SOURCE_TAB_CLASS}>
+                  <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t("Git / Issue / PR")}
+                </Tabs.Tab>
+              </Tabs.List>
+            </Tabs.Root>
 
             {sourceMode === "folder" ? (
               <>

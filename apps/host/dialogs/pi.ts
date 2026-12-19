@@ -1,5 +1,5 @@
 import type { DialogReader } from "./registry.ts";
-import { ANSI_RE, dialogReader, onePerPass, plainLines, PI_MODEL_HINT_RE, PI_ROW_RE, type ParsedPrompt, cleanLine, findLastIndex, finishPrompt, isDivider, own, piModelRows, wrapped } from "./shared.ts";
+import { dialogReader, onePerPass, plainLines, PI_MODEL_HINT_RE, PI_ROW_RE, type ParsedPrompt, cleanLine, findLastIndex, finishPrompt, isDivider, own, piModelRows, wrapped } from "./shared.ts";
 import { menuPickerInteraction } from "./interaction-plan.ts";
 
 /**
@@ -63,7 +63,7 @@ function piDialogRows(lines: string[], hintIndex: number): { rows: { line: strin
   while (index >= 0 && !cleanLine(lines[index]!)) index -= 1;
   let rest: string[] = [];
   for (; index >= 0; index -= 1) {
-    const raw = lines[index]!.replace(ANSI_RE, "");
+    const raw = Bun.stripANSI(lines[index]!);
     const line = cleanLine(raw);
     if (!line || isDivider(line)) break;
     if (PI_WRAPPED_REST_RE.test(raw)) { rest.unshift(line); continue; }

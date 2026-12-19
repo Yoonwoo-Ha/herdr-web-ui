@@ -1,4 +1,4 @@
-import { ANSI_RE, cleanLine, findLastIndex, finishPrompt, normalizeText, parseNumberedRows, sequentialRows, type ParsedPrompt } from "./shared.ts";
+import { cleanLine, findLastIndex, finishPrompt, normalizeText, parseNumberedRows, sequentialRows, type ParsedPrompt } from "./shared.ts";
 
 const TITLE = "Switch model?";
 const COST = "Your next response will be slower and use more tokens";
@@ -10,7 +10,7 @@ const HINT = "Enter to confirm · Esc to cancel";
  * Claude draws under an open dialog (claude.ts withoutClaudeTasks: its rule and task list), which is not the dialog's.
  */
 export function parseClaudeModelSwitch(screen: string, withoutFooter: (lines: string[]) => string[]): ParsedPrompt | null {
-  const lines = withoutFooter(screen.replace(ANSI_RE, "").split(/\r?\n/).map(cleanLine).filter(Boolean));
+  const lines = withoutFooter(Bun.stripANSI(screen).split(/\r?\n/).map(cleanLine).filter(Boolean));
   const head = findLastIndex(lines, (line) => line === TITLE);
   if (head < 1 || !/^▔{3,}/.test(lines[head - 1] ?? "")) return null;
   const hint = lines.findIndex((line, index) => index > head && line.startsWith("Enter to confirm"));

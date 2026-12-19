@@ -1103,6 +1103,8 @@ describe("parseClaudeTranscript", () => {
     expect(notices([local("<local-command-stdout>done \u001b]8;;https://example.test/?token=hidden</local-command-stdout>")])).toEqual(["done"]);
     // ESC ( B is one sequence: no stray B
     expect(notices([local("<local-command-stdout>\u001b(Bplain\u001b[m text</local-command-stdout>")])).toEqual(["plain text"]);
+    // a DCS string goes whole, payload and all
+    expect(notices([local("<local-command-stdout>\u001bP1$r0m\u001b\\dcs \u001b]8;;https://example.com\u0007text\u001b]8;;\u0007</local-command-stdout>")])).toEqual(["dcs text"]);
     expect(notices([local("<local-command-stdout>out</local-command-stdout>\n<local-command-stderr>err</local-command-stderr>")])).toEqual(["out\nerr"]);
     expect(notices([local("<local-command-stdout>Use </local-command-stdout> in this example.</local-command-stdout>")])).toEqual(["Use </local-command-stdout> in this example."]);
     expect(notices([local("<local-command-stdout>a </local-command-stdout> b</local-command-stdout>\n<local-command-stderr>err</local-command-stderr>")])).toEqual(["a </local-command-stdout> b\nerr"]);

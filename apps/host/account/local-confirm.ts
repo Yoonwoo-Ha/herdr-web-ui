@@ -358,8 +358,6 @@ const PAGE_HEADERS = {
   "x-content-type-options": "nosniff",
 };
 
-const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
-
 /**
  * The local confirm listener: a page on 127.0.0.1 of its own, opened only where the system names the user behind a
  * connection (Linux), and taking only that user. It answers a request only when no proxy shows in it, its Host is
@@ -377,7 +375,7 @@ export function openConfirmListener(confirms: LocalConfirms, options: {
   if (platform !== "linux" || ownUid === undefined) return null;
   const peerUid = options.peerUid ?? peerUidOnLinux;
   const nonces = new Map<string, string>();
-  const refuse = (message: string, retry = false) => new Response(`<!doctype html><title>Ovis</title>${retry ? LIST_REFRESH : ""}<p>${escapeHtml(message)}</p>`, { status: 403, headers: PAGE_HEADERS });
+  const refuse = (message: string, retry = false) => new Response(`<!doctype html><title>Ovis</title>${retry ? LIST_REFRESH : ""}<p>${Bun.escapeHTML(message)}</p>`, { status: 403, headers: PAGE_HEADERS });
   const server = Bun.serve({
     hostname: "127.0.0.1", port: 0, maxRequestBodySize: 4096,
     async fetch(request, bun): Promise<Response> {
@@ -444,18 +442,18 @@ export function openOnDesktop(url: string, env: NodeJS.ProcessEnv = process.env,
 }
 
 function listPage(open: readonly OpenConfirm[]): string {
-  const items = open.map((entry) => `<li><a href="/confirm/${entry.id}">${escapeHtml(entry.shown.title)}</a></li>`).join("");
+  const items = open.map((entry) => `<li><a href="/confirm/${entry.id}">${Bun.escapeHTML(entry.shown.title)}</a></li>`).join("");
   return `<!doctype html><title>Ovis: confirm on this PC</title>${LIST_REFRESH}<h1>Waiting for this PC</h1>${items === "" ? "<p>Nothing is waiting.</p>" : `<ul>${items}</ul>`}`;
 }
 
 function confirmPage(open: OpenConfirm, nonce: string): string {
-  const lines = open.shown.lines.map((line) => `<p>${escapeHtml(line)}</p>`).join("");
-  const fingerprint = open.shown.fingerprint === undefined ? "" : `<p>Key fingerprint: <strong>${escapeHtml(open.shown.fingerprint)}</strong></p>`;
-  return `<!doctype html><title>Ovis: ${escapeHtml(open.shown.title)}</title><h1>${escapeHtml(open.shown.title)}</h1>${lines}${fingerprint}`
+  const lines = open.shown.lines.map((line) => `<p>${Bun.escapeHTML(line)}</p>`).join("");
+  const fingerprint = open.shown.fingerprint === undefined ? "" : `<p>Key fingerprint: <strong>${Bun.escapeHTML(open.shown.fingerprint)}</strong></p>`;
+  return `<!doctype html><title>Ovis: ${Bun.escapeHTML(open.shown.title)}</title><h1>${Bun.escapeHTML(open.shown.title)}</h1>${lines}${fingerprint}`
     + `<form method="post"><input type="hidden" name="nonce" value="${nonce}">`
     + `<button name="answer" value="approve">Approve</button> <button name="answer" value="decline">Decline</button></form>`;
 }
 
 function donePage(message: string): string {
-  return `<!doctype html><title>Ovis</title><p>${escapeHtml(message)}</p><p><a href="/">Back</a></p>`;
+  return `<!doctype html><title>Ovis</title><p>${Bun.escapeHTML(message)}</p><p><a href="/">Back</a></p>`;
 }

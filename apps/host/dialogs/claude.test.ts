@@ -8,7 +8,7 @@ import { withoutClaudeSidePanel } from "./claude.ts";
 import { executeInteractionPlan } from "./interaction-plan.ts";
 import { parsePrompt, promptTailIsActive } from "./live.ts";
 import { registry } from "./registry.ts";
-import { ANSI_RE, parsedByPublicPrompt, type AnswerStep } from "./shared.ts";
+import { ANSI_RE, cleanLine, parsedByPublicPrompt, plainLines, type AnswerStep } from "./shared.ts";
 
 const fixture = (state: string, width: number): string =>
   readFileSync(new URL(`../fixtures/claude-goal-2.1.304-${state}-${width}.txt`, import.meta.url), "utf8");
@@ -829,5 +829,19 @@ describe("Claude Code question scrolled out of view", () => {
 
   test("the words alone in the transcript are no pill", () => {
     expect(parseInteractivePrompt("claude", "● Waiting for your answer · fn+↓ to scroll, as Claude Code says\n\n❯ \n")).toBeNull();
+  });
+});
+
+describe("screen text without escapes", () => {
+  const link = "\u001b]8;;https://example.com\u0007text\u001b]8;;\u0007";
+  const dcs = "\u001bP1$r0m\u001b\\";
+
+  test("drops an OSC 8 link's target and a DCS string whole, as well as colors", () => {
+    expect(plainLines(`\u001b[1m❯ 1.\u001b[0m ${link}${dcs}\r\n│ ${dcs}Yes ${link} │`)).toEqual(["❯ 1. text", "│ Yes text │"]);
+    expect(cleanLine(`│ ${link} \u001b[2mdim\u001b[0m │`)).toBe("text dim");
+  });
+
+  test("ANSI_RE, which offsets are mapped by, still matches CSI sequences alone", () => {
+    expect(`\u001b[31m${link}${dcs}`.replace(ANSI_RE, "")).toBe(`${link}${dcs}`);
   });
 });

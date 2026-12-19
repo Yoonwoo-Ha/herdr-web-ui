@@ -3,7 +3,7 @@ import { paneRead, paneScrollInfo } from "../herdr/client.ts";
 import { badRequest, jsonResponse, setRequestRoute } from "../platform/http.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
 import { cmdCard, cmdPending } from "../approvals/cmd-card.ts";
-import { ANSI_RE, parsedByPublicPrompt } from "../dialogs/shared.ts";
+import { parsedByPublicPrompt } from "../dialogs/shared.ts";
 import { SUGGESTION_READ_MS, claudeInputDraft, claudeRestoredDraft, viewportShowsLive } from "../agents/claude/claude-input.ts";
 import { agentDriver } from "../agents/agent-driver.ts";
 import { chatSent, commandOutcomes, lastChatSubmitted } from "./command-sends.ts";
@@ -17,7 +17,7 @@ import { answerPrompt } from "./prompt-answer.ts";
 async function restoredOnLiveScreen(paneId: string, viewport: string): Promise<string | null> {
   // the last chat send remains owned when Claude puts a cancelled send back in its input box
   const sent = lastChatSubmitted(paneId);
-  const plain = (text: string): string => text.replace(ANSI_RE, "").replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "");
+  const plain = (text: string): string => Bun.stripANSI(text);
   if (claudeRestoredDraft(plain(viewport), viewport, sent) === null) return null;
   const detection = async (): Promise<string> => (await paneRead({ paneId, source: "detection", format: "text", timeoutMs: SUGGESTION_READ_MS })).text;
   const before = await detection();

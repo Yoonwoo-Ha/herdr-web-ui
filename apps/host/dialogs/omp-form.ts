@@ -1,7 +1,7 @@
 import type { AskedQuestion } from "../../../packages/protocol/askQuestions.ts";
 import type { DialogReader } from "./registry.ts";
 import type { InteractivePromptAnswer, InteractivePromptStep } from "../../../packages/protocol/protocol.ts";
-import { ANSI_RE, KEY, type AnswerStep, type CardWords, type OmpFormChoices, type OmpFormChoiceWindow, type ParsedPrompt, type PromptDraft, type PromptInternal, finishPrompt, findLastIndex, keySteps, navigationKeys, own } from "./shared.ts";
+import { KEY, type AnswerStep, type CardWords, type OmpFormChoices, type OmpFormChoiceWindow, type ParsedPrompt, type PromptDraft, type PromptInternal, finishPrompt, findLastIndex, keySteps, navigationKeys, own } from "./shared.ts";
 import { formChoiceGroups } from "./omp-form-html.ts";
 
 /**
@@ -76,7 +76,7 @@ interface ChoiceOption {
 }
 
 function formBox(screen: string): FormBox | null {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/u);
+  const lines = Bun.stripANSI(screen).split(/\r?\n/u);
   while (lines.length > 0 && lines.at(-1)!.trim() === "") lines.pop();
   const top = findLastIndex(lines, (line) => TOP_RE.test(line));
   if (top < 0) return null;

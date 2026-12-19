@@ -1,7 +1,6 @@
 import { agentSessionKey, OVIS_CLAUDE_SOURCE, OVIS_CODEX_SOURCE, sessionBinding } from "../../../packages/protocol/live-session.ts";
 import { agySelection } from "../panes/agy-selection.ts";
 import { withoutTrailingBreaks } from "../../../packages/protocol/launch-rules.ts";
-import { stripVTControlCharacters } from "node:util";
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import { displayWidth, secretPrompt } from "../../../packages/protocol/secret-prompt.ts";
 import { AGENT_INPUT_DRAFT_MESSAGE, CLAUDE_FOLDED_DRAFT_MESSAGE, FALLBACK_ENTER_WITHHELD_MESSAGE, GROK_SEND_UNCONFIRMED_MESSAGE, NO_AGENT_MESSAGE, submitNotTyped, WITHHELD_CHANGED_MESSAGE, WITHHELD_WORKING_MESSAGE } from "../../../packages/protocol/submit-outcome.ts";
@@ -306,7 +305,7 @@ export function showsLive(colors: string, live: string): boolean {
   return shown.length <= current.length && shown.length >= current.length - 2 && current.slice(current.length - shown.length).join("\n") === shown.join("\n");
 }
 
-const screenText = (text: string): string => stripVTControlCharacters(text).split(/\r?\n/).map((line) => line.trimEnd()).join("\n").trimEnd();
+const screenText = (text: string): string => Bun.stripANSI(text).split(/\r?\n/).map((line) => line.trimEnd()).join("\n").trimEnd();
 /** pi-powerline-footer's working border (packages/protocol/input-row.ts POWERLINE_WORKING_RULE) is the same screen whichever frame its
     braille spinner shows. Every other row is compared as drawn, the box's own and plain pi's border included: no box is read under that one */
 const spinnerless = (text: string): string => text.split("\n")
@@ -363,7 +362,7 @@ export async function claudeBoxReads(paneId: string): Promise<[string, string | 
     // accepted with Tab keeps its words), so any change across the reads refuses as a draft does.
     const colorsAfter = await recent();
     if (historyEndShowsLive(colors, colorsAfter, [before, live])) return [live, colors];
-    if (claudeRewindOpen(stripVTControlCharacters(colorsAfter))) throw new HerdrError("rewind_dialog_open", CLAUDE_REWIND_OPEN_MESSAGE);
+    if (claudeRewindOpen(Bun.stripANSI(colorsAfter))) throw new HerdrError("rewind_dialog_open", CLAUDE_REWIND_OPEN_MESSAGE);
     throw new ClaudeBoxMovedError(null, undefined, claudeSendAnywayBox(live), claudeRefusalMessage(live));
   }
   const colors = (await paneRead({ paneId, source: "visible", format: "ansi" })).text;
@@ -397,7 +396,7 @@ async function claudeBoxLive(paneId: string, screen: string): Promise<boolean> {
   if (claudeInputBoxContent(screen) === null) return false;
   const rows = (await paneScrollInfo(paneId).catch(() => null))?.viewport_rows;
   // claudeBoxRows counts to the last row with text: the blank rows under it are on the live screen too
-  const lines = stripVTControlCharacters(screen).split(/\r?\n/);
+  const lines = Bun.stripANSI(screen).split(/\r?\n/);
   let blank = 0;
   while (blank < lines.length && lines[lines.length - 1 - blank]!.trim() === "") blank++;
   return rows === undefined || (claudeBoxRows(screen) ?? 0) + blank <= rows;
@@ -981,7 +980,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           let current = pane;
           // as the queued path does (pending.ts): no key goes into a masked prompt that came up on the live screen
           const noMaskedPrompt = async (screen?: string): Promise<void> => {
-            if ((screen !== undefined && maskedPromptAtAnyWidth(stripVTControlCharacters(screen)))
+            if ((screen !== undefined && maskedPromptAtAnyWidth(Bun.stripANSI(screen)))
               || maskedPromptAtAnyWidth((await paneRead({ paneId, source: "detection", format: "text" })).text)) {
               throw new HerdrError("agent_blocked", "The terminal is waiting for masked input; answer it with the secret-input form first");
             }

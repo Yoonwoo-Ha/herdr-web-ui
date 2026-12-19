@@ -42,14 +42,14 @@ function parseOmpRows(lines: string[], startDivider: number, endDivider: number)
   const rows: MenuRow[] = [];
   const marker = OMP_MARKERS;
   const selectedRows = lines.slice(startDivider + 1, endDivider).map((line, index) => {
-    const raw = line.replace(ANSI_RE, "").replace(/^\s*│/, "").replace(/│\s*$/, "");
+    const raw = Bun.stripANSI(line).replace(/^\s*│/, "").replace(/│\s*$/, "");
     const match = raw.match(OMP_CURSOR_MARKER_RE);
     return match ? { raw, lineIndex: startDivider + 1 + index, markerColumn: match[0].search(OMP_MARKER_RE) } : null;
   }).filter((row): row is { raw: string; lineIndex: number; markerColumn: number } => row !== null);
   if (selectedRows.length !== 1) return null;
   const markerColumn = selectedRows[0]!.markerColumn;
   for (let index = startDivider + 1; index < endDivider; index += 1) {
-    const raw = lines[index]!.replace(ANSI_RE, "").replace(/^\s*│/, "").replace(/│\s*$/, "");
+    const raw = Bun.stripANSI(lines[index]!).replace(/^\s*│/, "").replace(/│\s*$/, "");
     const prefix = raw.slice(0, markerColumn);
     const glyph = raw[markerColumn] ?? "";
     const option = marker.includes(glyph) && (/^\s*$/.test(prefix) || OMP_CURSOR_PREFIX_RE.test(prefix));
@@ -115,12 +115,12 @@ function isOmpSubmitTabRow(rawLine: string): boolean {
 }
 
 function ompTabRowText(rawLine: string): string {
-  return rawLine.replace(ANSI_RE, "").replace(/^\s*│/, "").replace(/│\s*$/, "");
+  return Bun.stripANSI(rawLine).replace(/^\s*│/, "").replace(/│\s*$/, "");
 }
 
 function ompSteps(screen: string, before: number) {
   const lines = screen.split(/\r?\n/);
-  const top = findLastIndex(lines, (line, index) => index < before && /^\s*╭/.test(line.replace(ANSI_RE, "")));
+  const top = findLastIndex(lines, (line, index) => index < before && /^\s*╭/.test(Bun.stripANSI(line)));
   if (top < 0) return null;
   const strip: string[] = [];
   for (let at = top + 1; at < before; at++) {
@@ -214,7 +214,7 @@ function parseOmpSubmit(screen: string): ParsedPrompt | null {
 
 function ompRowsHaveAlignedMarkers(lines: string[], rows: MenuRow[]): boolean {
   const markerColumn = (lineIndex: number): number | null => {
-    let line = lines[lineIndex]?.replace(ANSI_RE, "") ?? "";
+    let line = Bun.stripANSI(lines[lineIndex] ?? "");
     if (line.startsWith("│")) line = line.slice(1);
     const match = OMP_OPTION_MARKER_RE.exec(line);
     return match ? match[1]!.length + (match[0].length - match[1]!.length - match[2]!.length) : null;
@@ -237,7 +237,7 @@ function findMenuDividers(lines: string[], hintIndex: number): [number, number] 
 
 /** Other opens a HookEditor panel in place of Ask, with the active question in its title. */
 export function ompCustomEditorMatches(screen: string, { prompt, text }: TypedEditorAnswer): boolean {
-  const lines = screen.replace(ANSI_RE, "").trimEnd().split(/\r?\n/u);
+  const lines = Bun.stripANSI(screen).trimEnd().split(/\r?\n/u);
   const tail = lines.at(-1)?.trim() ?? "";
   if (/^(?:[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] \S+|π) · /u.test(tail)) lines.pop();
   while (lines.at(-1)?.trim() === "") lines.pop();

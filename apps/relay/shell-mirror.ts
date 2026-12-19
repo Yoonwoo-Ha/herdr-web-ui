@@ -13,6 +13,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { parseArgs } from "node:util";
 import { SHELL_POLICY_FILES, shellPoliciesOf } from "../../packages/protocol/web-policy.ts";
 
 export const APP = "https://app.ovis.sh";
@@ -190,9 +191,15 @@ function prune(dir: string, releases: string, current: string): void {
 }
 
 if (import.meta.main) {
-  const at = process.argv.indexOf("--dir");
-  const dir = at === -1 ? undefined : process.argv[at + 1];
-  if (!dir) throw new Error("Usage: bun apps/relay/shell-mirror.ts --dir <folder>");
+  const usage = "Usage: bun apps/relay/shell-mirror.ts --dir <folder> (or --dir=<folder>)";
+  let dir: string | undefined;
+  // strict: an unknown flag, a stray word or --dir without its folder is refused, never ignored
+  try {
+    ({ dir } = parseArgs({ args: process.argv.slice(2), options: { dir: { type: "string" } } }).values);
+  } catch (error) {
+    throw new Error(`${error instanceof Error ? error.message : String(error)}\n${usage}`);
+  }
+  if (!dir) throw new Error(usage);
   const result = await mirrorOnce({ dir });
   console.log(result.kind === "current" ? `current: ${result.revision}` : `updated to ${result.tag} (${result.revision})`);
 }

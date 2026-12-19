@@ -16,6 +16,16 @@ describe("the entry's arguments", () => {
       expect(parseArgs(argv).kind).toBe("bad");
     }
   });
+
+  it("names the first wrong word, short flags and `--` included, and the session problem in words", () => {
+    expect(parseArgs(["--session", "a", "x"])).toEqual({ kind: "bad", message: 'unknown argument "x"' });
+    expect(parseArgs(["-s", "a"])).toEqual({ kind: "bad", message: 'unknown argument "-s"' });
+    expect(parseArgs(["--", "a"])).toEqual({ kind: "bad", message: 'unknown argument "--"' });
+    expect(parseArgs(["--sessions=a"])).toEqual({ kind: "bad", message: 'unknown argument "--sessions=a"' });
+    expect(parseArgs(["--session"])).toEqual({ kind: "bad", message: "--session needs a name" });
+    expect(parseArgs(["--session=a", "--session", "b"])).toEqual({ kind: "bad", message: "--session is given twice" });
+    expect(parseArgs(["--session", "a/b"])).toEqual({ kind: "bad", message: '--session "a/b" is not a session name (letters, digits, _ . -)' });
+  });
 });
 
 describe("which core the screen joins", () => {

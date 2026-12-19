@@ -11,6 +11,7 @@ import { safeAreaInsets } from "../lib/safeArea.ts";
 import { SHEET_QUERY, useSheetSwipe } from "../lib/sheets.ts";
 import { BACK_QUERY, useSheetHistory } from "../lib/sheetHistory.ts";
 import { typeAheadFocused } from "../lib/typeAhead.ts";
+import { useCloseWhenAnchorHidden } from "./anchorHidden.ts";
 import { cn } from "./ui/cn.ts";
 import { MENU_ITEM_HINT_CLS, MENU_ITEM_MAIN_CLS, menuItemClasses, menuSurfaceClasses } from "./ui/menuClasses.ts";
 
@@ -64,27 +65,6 @@ export function rowMenuAnchor(node: Element): HTMLElement | null {
   return surface === null ? null : anchors.get(surface) ?? null;
 }
 
-function isAnchorHidden(anchor: HTMLElement, clips: readonly { readonly parent: HTMLElement; readonly x: boolean; readonly y: boolean }[]): boolean {
-  if (!anchor.isConnected) return true;
-  const rect = anchor.getBoundingClientRect();
-  let left = Math.max(0, rect.left), right = Math.min(window.innerWidth, rect.right);
-  let top = Math.max(0, rect.top), bottom = Math.min(window.innerHeight, rect.bottom);
-  for (const { parent, x, y } of clips) {
-    const bounds = parent.getBoundingClientRect();
-    if (x) {
-      const edge = bounds.left + parent.clientLeft;
-      left = Math.max(left, edge);
-      right = Math.min(right, edge + parent.clientWidth);
-    }
-    if (y) {
-      const edge = bounds.top + parent.clientTop;
-      top = Math.max(top, edge);
-      bottom = Math.min(bottom, edge + parent.clientHeight);
-    }
-  }
-  return left >= right || top >= bottom;
-}
-
 export function RowMenu({ anchor, point, restoreFocusTo, title, subtitle, alert, detail, header, items, align = "end", onClose, variant, choice = false }: Props) {
   const t = useT();
   const sheet = useMediaQuery(SHEET_QUERY);
@@ -135,27 +115,7 @@ export function RowMenu({ anchor, point, restoreFocusTo, title, subtitle, alert,
     if (node !== null) anchors.set(node, anchor);
   }, [anchor]);
 
-  // Close a desktop popover when its anchor detaches or scrolls outside a clipping ancestor.
-  useLayoutEffect(() => {
-    if (sheet) return;
-    if (!anchor.isConnected) { closeOnce(); return; }
-    const origin = anchor.getBoundingClientRect();
-    const hasGeometry = origin.width > 0 || origin.height > 0 || origin.left !== 0 || origin.top !== 0;
-    const clips: { readonly parent: HTMLElement; readonly x: boolean; readonly y: boolean }[] = [];
-    for (let parent = anchor.parentElement; parent && parent !== document.documentElement; parent = parent.parentElement) {
-      const { overflowX, overflowY } = getComputedStyle(parent);
-      const x = overflowX !== "visible";
-      const y = overflowY !== "visible";
-      if (x || y) clips.push({ parent, x, y });
-    }
-    let frame = 0;
-    const watch = (): void => {
-      if (!anchor.isConnected || (hasGeometry && isAnchorHidden(anchor, clips))) { closeOnce(); return; }
-      frame = window.requestAnimationFrame(watch);
-    };
-    frame = window.requestAnimationFrame(watch);
-    return () => window.cancelAnimationFrame(frame);
-  }, [anchor, closeOnce, sheet]);
+  useCloseWhenAnchorHidden(anchor, closeOnce, !sheet);
 
   // Intercept Escape at window capture so window-level Escape shortcuts (e.g. sidebar selection clear) stay behind the menu.
   useEffect(() => {

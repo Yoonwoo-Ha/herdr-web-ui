@@ -72,8 +72,7 @@ export function parseHerdrStatus(text: string): HerdrVersions | null {
 
 /** herdr prints progress for a terminal: its colors and cursor moves are not for the app. */
 export function plainOutput(text: string): string {
-  return text
-    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
+  return Bun.stripANSI(text)
     .replace(/\r\n?/g, "\n")
     .split("\n").map((line) => line.trimEnd()).join("\n")
     .replace(/\n{3,}/g, "\n\n")

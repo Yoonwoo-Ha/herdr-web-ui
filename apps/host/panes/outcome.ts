@@ -1,7 +1,7 @@
 import type { CommandForm, CommandOutcome, SlashCommand } from "../../../packages/protocol/protocol.ts";
 import { skillSyntax } from "../../../packages/protocol/skill-syntax.ts";
 import { withoutClaudeSidePanel } from "../dialogs/claude.ts";
-import { ANSI_RE, cleanLine, type DialogReader, type ParsedPrompt } from "../dialogs/shared.ts";
+import { cleanLine, type DialogReader, type ParsedPrompt } from "../dialogs/shared.ts";
 
 export interface CommandInvocation {
   readonly name: string;
@@ -317,7 +317,7 @@ function transcriptEvidence(sent: CommandSend, records: readonly CommandTranscri
   return null;
 }
 
-const screenLines = (screen: string): string[] => screen.replace(ANSI_RE, "").split(/\r?\n/u).map((line) => line.trimEnd());
+const screenLines = (screen: string): string[] => Bun.stripANSI(screen).split(/\r?\n/u).map((line) => line.trimEnd());
 /**
  * Screens read against each other, as lines. Claude's are read on the session's side of a fullscreen side panel, as
  * parsePrompt reads its cards, only when every one of them shows the panel: a table's divider can pass for the panel's
@@ -589,7 +589,7 @@ function blockBelow(fullLines: readonly string[], lines: readonly string[], echo
 
 function resultBelow(sent: CommandSend, below: string, reader: DialogReader): { text: string; catalogChanged?: true } | null {
   const parsed = reader.parse(below, { agent: sent.agent, omoAsk: null, omoTrusted: false, omoOpen: [], sent: sent.text, working: false });
-  const block = parsed?.resultText?.replace(ANSI_RE, "").replace(/\r\n/gu, "\n");
+  const block = parsed?.resultText !== undefined ? Bun.stripANSI(parsed.resultText).replace(/\r\n/gu, "\n") : undefined;
   if (!block || !below.includes(block) || below.slice(0, below.indexOf(block)).trim()) return null;
   return { text: block, ...(parsed?.catalogChanged ? { catalogChanged: true as const } : {}) };
 }
@@ -638,7 +638,7 @@ export function commandOutcome(paneId: string, sent: CommandSend, observation: O
     else if (observation.waitingSince !== undefined && now - observation.waitingSince >= 2000) state = "terminal-required";
   }
   const preview = state !== "result-observed" && sent.screen !== "" && now < until && observation.screen !== undefined && observation.screen !== sent.screen
-    ? observation.screen.replace(ANSI_RE, "").slice(-2000) : undefined;
+    ? Bun.stripANSI(observation.screen).slice(-2000) : undefined;
   const changed = previous?.state !== state || previous.preview !== preview || previous.catalog_changed !== catalogChanged;
   return {
     id: sent.id, pane_id: paneId, text: sent.text, state, evidence,

@@ -815,6 +815,7 @@ describe("SSH output during setup", () => {
     const lines = Array.from({ length: 20 }, (_, i) => `line ${i}`).join("\n");
     expect(recentSshOutput(lines).split("\n")).toEqual(["line 12", "line 13", "line 14", "line 15", "line 16", "line 17", "line 18", "line 19"]);
     expect(recentSshOutput("\x1b[31mred\x1b[0m\r\n\n  \nspinner\rdone\x07\n")).toBe("red\nspinner\ndone");
+    expect(recentSshOutput("visit \x1b]8;;https://example.com\x07https://example.com\x1b]8;;\x07\x1bP1$r0m\x1b\\\x00\n")).toBe("visit https://example.com");
     expect(recentSshOutput("x".repeat(5000)).length).toBe(2048);
     expect(recentSshOutput("")).toBe("");
   });

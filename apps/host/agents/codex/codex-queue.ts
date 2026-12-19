@@ -1,6 +1,6 @@
 import type { QueuedQuestion } from "./codex.ts";
 import type { InteractivePrompt } from "../../../../packages/protocol/protocol.ts";
-import { ANSI_RE, cleanLine, findLastIndex, finishPrompt, isDivider, normalizeText, own, publicPrompt, type ParsedPrompt } from "../../dialogs/shared.ts";
+import { cleanLine, findLastIndex, finishPrompt, isDivider, normalizeText, own, publicPrompt, type ParsedPrompt } from "../../dialogs/shared.ts";
 import { CODEX_ASYNC_ASK_HINT_RE, CODEX_QUEUE_HEADER_RE } from "../../dialogs/codex.ts";
 import { sameText } from "../../dialogs/omo.ts";
 
@@ -13,7 +13,7 @@ const CODEX_QUEUE_COUNT_RE = /^\?\s*(\d+)\s+questions?\b/;
  */
 export function queuedQuestionCount(screen: string): number {
   // without a background colour to draw its composer on, Codex rules it above and below: the rule is not a row of its own
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/).map(cleanLine).filter((line) => line && !isDivider(line));
+  const lines = Bun.stripANSI(screen).split(/\r?\n/).map(cleanLine).filter((line) => line && !isDivider(line));
   const header = findLastIndex(lines, (line) => CODEX_QUEUE_HEADER_RE.test(line));
   // the queue sits right above the main prompt and its status line
   if (header < 0 || lines.length - header > 16) return 0;

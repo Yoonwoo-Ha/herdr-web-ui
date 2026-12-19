@@ -14,6 +14,7 @@ import { segmentedClasses } from "./ui/segmented.ts";
 import type { ConversationMetadata } from "../../../../packages/protocol/protocol.ts";
 import type { PaneModelChoice, PaneModelState, PaneModelVia } from "../../../../packages/protocol/pane-model.ts";
 import { AgentMark } from "./AgentMark.tsx";
+import { useCloseWhenAnchorHidden } from "./anchorHidden.ts";
 import { UiPopover, UiPopoverContent } from "./ui/Popover.tsx";
 import { cn } from "./ui/cn.ts";
 import { ApiError } from "@ovis/sdk/host";
@@ -351,27 +352,6 @@ interface ModelMenuProps {
 const POPOVER_GAP = 4;
 const POPOVER_EDGE = 8;
 
-function isAnchorHidden(anchor: HTMLElement, clips: readonly { readonly parent: HTMLElement; readonly x: boolean; readonly y: boolean }[]): boolean {
-  if (!anchor.isConnected) return true;
-  const rect = anchor.getBoundingClientRect();
-  let left = Math.max(0, rect.left), right = Math.min(window.innerWidth, rect.right);
-  let top = Math.max(0, rect.top), bottom = Math.min(window.innerHeight, rect.bottom);
-  for (const { parent, x, y } of clips) {
-    const bounds = parent.getBoundingClientRect();
-    if (x) {
-      const edge = bounds.left + parent.clientLeft;
-      left = Math.max(left, edge);
-      right = Math.min(right, edge + parent.clientWidth);
-    }
-    if (y) {
-      const edge = bounds.top + parent.clientTop;
-      top = Math.max(top, edge);
-      bottom = Math.min(bottom, edge + parent.clientHeight);
-    }
-  }
-  return left >= right || top >= bottom;
-}
-
 const MODEL_ROW_CLASS = menuItemClasses(
   "min-h-[var(--model-row)] text-md leading-[var(--lh-tight)] focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)] focus-visible:bg-hover focus-visible:text-text-strong aria-checked:bg-hover aria-checked:text-text-strong aria-checked:[font-weight:var(--fw-selected)]",
   { minHeight: "custom", text: "custom" },
@@ -416,27 +396,7 @@ function ModelMenu({ anchor, agent, state, trouble, refused, start, onChange, on
   usePhoneSheetBack(onClose);
   useSheetSwipe(surface, sheet ? onClose : null);
 
-  // Close a desktop popover when its anchor detaches or scrolls outside a clipping ancestor.
-  useLayoutEffect(() => {
-    if (sheet) return;
-    if (!anchor.isConnected) { onClose(); return; }
-    const origin = anchor.getBoundingClientRect();
-    const hasGeometry = origin.width > 0 || origin.height > 0 || origin.left !== 0 || origin.top !== 0;
-    const clips: { readonly parent: HTMLElement; readonly x: boolean; readonly y: boolean }[] = [];
-    for (let parent = anchor.parentElement; parent && parent !== document.documentElement; parent = parent.parentElement) {
-      const { overflowX, overflowY } = getComputedStyle(parent);
-      const x = overflowX !== "visible";
-      const y = overflowY !== "visible";
-      if (x || y) clips.push({ parent, x, y });
-    }
-    let frame = 0;
-    const watch = (): void => {
-      if (!anchor.isConnected || (hasGeometry && isAnchorHidden(anchor, clips))) { onClose(); return; }
-      frame = window.requestAnimationFrame(watch);
-    };
-    frame = window.requestAnimationFrame(watch);
-    return () => window.cancelAnimationFrame(frame);
-  }, [anchor, onClose, sheet]);
+  useCloseWhenAnchorHidden(anchor, onClose, !sheet);
 
   const long = offered.length > SHOWN + 1;
   const terms = query.toLocaleLowerCase().split(/\s+/u).filter(Boolean);

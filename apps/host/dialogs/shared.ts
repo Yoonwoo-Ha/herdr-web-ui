@@ -8,9 +8,9 @@ import type { PiAskUserForm } from "../agents/pi/pi-ask-bridge.ts";
 import type { NativeSteps } from "./step-navigate.ts";
 import type { RecordRequest } from "./record.ts";
 
-/** Strips ANSI sequences and splits a terminal screen into lines. */
+/** Strips terminal escapes (Bun.stripANSI) and splits a terminal screen into lines. */
 export function plainLines(screen: string, trimEnd = false): string[] {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const lines = Bun.stripANSI(screen).split(/\r?\n/);
   return trimEnd ? lines.map((line) => line.trimEnd()) : lines;
 }
 
@@ -61,6 +61,11 @@ export interface DialogReader {
   interaction?(parsed: ParsedPrompt): InteractionPlan;
 }
 
+/**
+ * One CSI sequence (colours, cursor moves). Strip with Bun.stripANSI, which also takes OSC links, DCS and
+ * the two-byte escapes; this is for code that reads the SGR codes or maps offsets between a colored line
+ * and the same line without its CSI sequences (piActiveTab's markers).
+ */
 export const ANSI_RE = /\u001b\[[0-?]*[ -/]*[@-~]/g;
 
 export const SELECTED_RE = /^[❯›>]\s*/;
@@ -296,7 +301,7 @@ export type NumberedRow = MenuRow & { number: number };
 export const parsedByPublicPrompt = new WeakMap<InteractivePrompt, ParsedPrompt>();
 
 export function cleanLine(rawLine: string): string {
-  let line = rawLine.replace(ANSI_RE, "").trim();
+  let line = Bun.stripANSI(rawLine).trim();
   if (line.startsWith("│")) line = line.slice(1).trimStart();
   if (line.endsWith("│")) line = line.slice(0, -1).trimEnd();
   return line.trim();
@@ -335,7 +340,7 @@ export function nearestQuestion(lines: string[], beforeIndex: number): string | 
 export function parseNumberedRows(lines: string[], start: number, end: number): NumberedRow[] {
   const rows: NumberedRow[] = [];
   for (let index = start; index < end; index += 1) {
-    const match = lines[index]!.replace(ANSI_RE, "").trim().match(NUMBERED_OPTION_RE);
+    const match = Bun.stripANSI(lines[index]!).trim().match(NUMBERED_OPTION_RE);
     if (!match) continue;
     let label = match[3]!.trim();
     // Claude Code 2.1.296 ticks a row with ✔, older ones with ✓
@@ -364,7 +369,7 @@ export function parseNumberedRows(lines: string[], start: number, end: number): 
  */
 export function menuRows(lines: string[], start: number, end: number): NumberedRow[] {
   const rows = parseNumberedRows(lines, start, end);
-  const column = (row: NumberedRow): number => lines[row.lineIndex]!.replace(ANSI_RE, "").search(/\d/);
+  const column = (row: NumberedRow): number => Bun.stripANSI(lines[row.lineIndex]!).search(/\d/);
   const anchor = [...rows].reverse().find((row) => row.selected) ?? rows.at(-1);
   const menu = anchor === undefined ? rows : rows.filter((row) => column(row) === column(anchor));
   return menu.slice(Math.max(0, menu.map((row) => row.number).lastIndexOf(1)));
@@ -639,7 +644,7 @@ export function piModelRows(lines: string[], startIndex: number, minRows = 2): {
   // rules the tail out: pi separates what it means as its own line with a blank.
   const block: string[] = [];
   for (let index = start; index < lines.length; index += 1) {
-    const raw = lines[index]!.replace(ANSI_RE, "");
+    const raw = Bun.stripANSI(lines[index]!);
     const line = cleanLine(raw);
     const previous = block.at(-1);
     if (previous !== undefined && cleanLine(previous) && !PI_MODEL_PROVIDER_RE.test(cleanLine(previous))

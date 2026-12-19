@@ -14,7 +14,7 @@ import { resolvePiRuns } from "./pi-subagents.ts";
 import * as herdr from "../../herdr/client.ts";
 import { lockWindowsOwnerOnlyAcl } from "../../platform/windows-private-acl.ts";
 import type { ProcessRow } from "../../platform/windows-processes.ts";
-import { piAgentDir } from "./pi-models.ts";
+import { piAgentDir, piContextWindow } from "./pi-models.ts";
 import { piTranscriptImage } from "../../panes/transcript-images.ts";
 import { transcriptPage } from "../../panes/transcript-pages.ts";
 import { turnStarts } from "../../panes/transcript-turns.ts";
@@ -195,6 +195,17 @@ describe("pi transcripts render as chat", () => {
     expect(second.metadata.context).toEqual({ used: 50_000, window: 200_000 });
     expect(second.version).not.toBe(first.version);
     expect(transcriptPage("pi-transcript", path, {}, undefined, dirs[0]).metadata.context).toEqual({ used: 50_000, window: 100_000 });
+  });
+
+  it("parses models.json with block comments, line comments, BOM, and trailing commas", () => {
+    const dir = join(root, "agent-jsonc");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "models.json"), `\uFEFF/* custom pi catalog */\n{\n  // provider entry\n  "providers": {\n    "lwsa": { /* inline */ "models": [{ "id": "qwen-jsonc", "contextWindow": 131072, },], },\n  },\n}\n`);
+    expect(piContextWindow("qwen-jsonc", "lwsa", dir)).toBe(131072);
+    const bad = join(root, "agent-jsonc-bad");
+    mkdirSync(bad, { recursive: true });
+    writeFileSync(join(bad, "models.json"), "{ invalid");
+    expect(piContextWindow("qwen-jsonc", "lwsa", bad)).toBeNull();
   });
 
   it("shows a failed request instead of a prompt with no answer", () => {

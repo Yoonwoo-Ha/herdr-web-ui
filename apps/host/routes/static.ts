@@ -18,19 +18,10 @@ export { accountServiceOrigin, DEFAULT_ACCOUNT_SERVICE, IMMUTABLE_CACHE, parseFr
 // A URL's pathname is not a file path: on Windows it is `/C:/...`, and spaces come percent-encoded.
 const DIST_DIR = join(ASSETS, "dist");
 
-const MIME: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
+/** Bun's built-in MIME table serves .md as text/markdown and omits charset on .webmanifest. */
+const MIME_OVERRIDES: Record<string, string> = {
   ".md": "text/plain; charset=utf-8",
   ".webmanifest": "application/manifest+json; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".ico": "image/x-icon",
-  ".woff": "font/woff",
-  ".woff2": "font/woff2",
-  ".wasm": "application/wasm",
 };
 
 /** Files whose URL never changes but whose contents decide what the app becomes. */
@@ -38,10 +29,13 @@ const REVALIDATED_PATHS = new Set(["/sw.js", "/manifest.webmanifest", "/index.ht
 
 const SHORT_CACHE = "public, max-age=86400";
 
-function contentTypeFor(path: string): string {
+function contentTypeFor(path: string, file: BunFile): string {
   const dot = path.lastIndexOf(".");
-  if (dot === -1) return "application/octet-stream";
-  return MIME[path.slice(dot)] ?? "application/octet-stream";
+  if (dot !== -1) {
+    const override = MIME_OVERRIDES[path.slice(dot)];
+    if (override !== undefined) return override;
+  }
+  return (file.type || "application/octet-stream").replace(";charset=", "; charset=");
 }
 
 function cacheControlFor(pathname: string): string {
@@ -168,7 +162,7 @@ const APPLE_TITLE = /(<meta name="apple-mobile-web-app-title" content=")[^"]*(")
 
 /** The shell under another name: an iOS home-screen install takes its label from this meta. */
 export function renameShell(html: string, name: string): string {
-  const content = name.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const content = Bun.escapeHTML(name);
   return html.replace(APPLE_TITLE, (_, start: string, end: string) => `${start}${content}${end}`);
 }
 
@@ -239,7 +233,7 @@ export function staticSite(named = DIST_DIR): (pathname: string, acceptEncoding?
         if (hasIdentity) {
           // Only immutable JS/CSS/WebAssembly get build-time sidecars (scripts/compressed-assets.ts).
           // Never compress user/API data, the service worker, or the shell on a request's hot path.
-          const contentType = contentTypeFor(candidate);
+          const contentType = contentTypeFor(candidate, file);
           for (const encoding of encodings(acceptEncoding)) {
             const bodyFile = encoding === "identity" ? file : encoding === "br" ? (hasBr ? brCandidate : null) : (hasGz ? gzCandidate : null);
             if (bodyFile === null) continue;
@@ -251,7 +245,7 @@ export function staticSite(named = DIST_DIR): (pathname: string, acceptEncoding?
       } else if (await isRegularFile(file)) {
         const kind = pathname === "/manifest.webmanifest" ? "manifest" : candidate === indexPath ? "shell" : null;
         return new Response(await body(file, kind, origin), {
-          headers: { "content-type": contentTypeFor(candidate), "cache-control": cacheControlFor(pathname), ...cspHeader(origin) },
+          headers: { "content-type": contentTypeFor(candidate, file), "cache-control": cacheControlFor(pathname), ...cspHeader(origin) },
         });
       }
     }

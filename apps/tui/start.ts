@@ -6,6 +6,7 @@
  */
 
 import { join } from "node:path";
+import { parseArgs as parseFlags } from "node:util";
 import { plainSession } from "../../packages/hc/core-socket.ts";
 import type { LoopEnd } from "./loop-end.ts";
 
@@ -27,12 +28,12 @@ export function parseArgs(argv: readonly string[]): Args {
   if (argv.length === 1 && (argv[0] === "-h" || argv[0] === "--help")) return { kind: "help" };
   if (argv.length === 1 && (argv[0] === "-V" || argv[0] === "--version")) return { kind: "version" };
   let session: string | null = null;
-  for (let at = 0; at < argv.length; at++) {
-    const word = argv[at]!;
-    const [flag, inline] = word.startsWith("--session=") ? ["--session", word.slice("--session=".length)] : [word, undefined];
-    if (flag !== "--session") return { kind: "bad", message: `unknown argument ${JSON.stringify(word)}` };
+  // in order, so the first wrong word is the one named; a short flag, a word or `--` is unknown
+  const { tokens } = parseFlags({ args: [...argv], options: { session: { type: "string" } }, strict: false, allowPositionals: true, tokens: true });
+  for (const token of tokens) {
+    if (token.kind !== "option" || token.rawName !== "--session") return { kind: "bad", message: `unknown argument ${JSON.stringify(argv[token.index])}` };
     if (session !== null) return { kind: "bad", message: "--session is given twice" };
-    const value = inline ?? argv[++at];
+    const value = token.value;
     if (value === undefined) return { kind: "bad", message: "--session needs a name" };
     if (plainSession(value) === null) return { kind: "bad", message: `--session ${JSON.stringify(value)} is not a session name (letters, digits, _ . -)` };
     session = value;

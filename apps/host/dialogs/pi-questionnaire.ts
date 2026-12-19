@@ -27,7 +27,7 @@ const piStatus = (lines: string[], at: number): boolean => process.platform !== 
   && !PROMPT_LINE_RE.test(lines[at]!.trim()) && piStats(lines[at - 1] ?? "") && piFolder(lines[at - 2] ?? "");
 
 export function isPiQuestionnaireScreen(screen: string): boolean {
-  const lines = screen.slice(-8192).replace(ANSI_RE, "").split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const lines = Bun.stripANSI(screen.slice(-8192)).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   if (piStatus(lines, lines.length - 1)) lines.pop();
   const last = lines.at(-1) ?? "";
   if (/\d+(?:\.\d+)?%\/\d/.test(last) && !/^[>›❯]/.test(last)
@@ -80,7 +80,7 @@ export function parsePiQuestionnaire(screen: string, source?: PiQuestionnaire): 
   if (!source || screen.length > MAX_QUESTIONNAIRE_SCREEN_CHARS) return null;
   const raw = screen.replace(/\u001b_pi:[^\u0007]*\u0007/g, "").split(/\r?\n/).map(line => line.trimEnd());
   if (raw.length > MAX_QUESTIONNAIRE_SCREEN_LINES) return null;
-  const lines = raw.map(line => line.replace(ANSI_RE, ""));
+  const lines = raw.map(line => Bun.stripANSI(line));
   let bottom = lines.length - 1;
   while (bottom >= 0 && !lines[bottom]) bottom--;
   // Pi's own two-line footer is allowed, and an extension's status under it, never a composer or

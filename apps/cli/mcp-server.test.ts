@@ -134,6 +134,33 @@ describe("MCP security primitives & arg validation", () => {
     expect(ok.filter).toEqual({ readOnly: true, only: ["agents.*", "terminals.read"] });
   });
 
+  it("takes --flag=value as well as --flag value, and names the first unknown word or misused flag", () => {
+    const inline = parseMcpArgs(
+      ["--http", "--port=0", "--token-env=MCP_TOKEN", "--host=127.0.0.1", "--only=sessions.*", "--exclude=sessions.prompt", "--url=http://127.0.0.1:4190"],
+      { MCP_TOKEN: "secret-token" },
+    );
+    expect(inline).toMatchObject({ mode: "http", host: LOOPBACK_HOST, port: 0, httpToken: "secret-token", filter: { readOnly: false, only: ["sessions.*"], exclude: ["sessions.prompt"] } });
+    expect(inline.connection.url).toBe("http://127.0.0.1:4190");
+    // `=` passes a flag-shaped value; --only and --exclude add up
+    expect(parseMcpArgs(["--only=--odd", "--only", "a,b"], {}).filter).toEqual({ readOnly: false, only: ["--odd", "a", "b"] });
+
+    const unknown: [string[], string][] = [
+      [["--bogus"], "--bogus"],
+      [["--only=a", "--bogus=1"], "--bogus=1"],
+      [["--stdio", "stray"], "stray"],
+      [["-hx"], "-hx"],
+      [["--", "--stdio"], "--"],
+      [["--codex-statusline"], "--codex-statusline"],
+    ];
+    for (const [argv, word] of unknown) expect(() => parseMcpArgs(argv, {})).toThrow(`Unknown argument "${word}" for ovis mcp.`);
+    expect(() => parseMcpArgs(["--stdio=1"], {})).toThrow("--stdio does not take a value.");
+    expect(() => parseMcpArgs(["--no-read-only="], {})).toThrow("--no-read-only does not take a value.");
+    expect(() => parseMcpArgs(["--read-only=maybe"], {})).toThrow('--read-only expects a boolean value or no value, got "maybe".');
+    expect(() => parseMcpArgs(["--url"], {})).toThrow("Flag --url requires a value.");
+    expect(() => parseMcpArgs(["--url", "--stdio"], {})).toThrow('Flag --url requires a value (got option "--stdio"). Use --url=--stdio for a literal flag-shaped value.');
+    expect(() => parseMcpArgs(["--only="], {})).toThrow("--only requires at least one non-empty tool name or prefix pattern.");
+  });
+
   it("rejects missing option values before --read-only and conflicting read-only flags before creating a client", async () => {
     // Missing value followed by recognized option MUST fail rather than swallowing --read-only!
     expect(() => parseMcpArgs(["--exclude", "--read-only"], {})).toThrow(/requires a value/);

@@ -26,7 +26,7 @@ import { cmdPending } from "../approvals/cmd-card.ts";
 import { listPendingPermissions, listPendingQuestionForms, openCodePermissionsRead, openCodeService, withShellInput } from "../agents/opencode/opencode-service.ts";
 import { opencodeSessionId } from "../agents/opencode/opencode.ts";
 import { agentPickerWaits, registry, SCREEN_READ_AGENTS } from "../dialogs/registry.ts";
-import { ANSI_RE, KEY, type OmoAsk, type ParsedPrompt, type PromptDraft, cleanLine, findLastIndex, finishPrompt, isDivider, own, parsedByPublicPrompt, publicPrompt } from "../dialogs/shared.ts";
+import { KEY, type OmoAsk, type ParsedPrompt, type PromptDraft, cleanLine, findLastIndex, finishPrompt, isDivider, own, parsedByPublicPrompt, publicPrompt } from "../dialogs/shared.ts";
 import { liveScreen, parsePrompt } from "../dialogs/live.ts";
 import { servedPagedQuestion } from "../agents/codex/codex-question.ts";
 import { codexAsyncAnswerMatches, codexPagedQuestionOpen } from "../dialogs/codex.ts";
@@ -85,7 +85,7 @@ let claudeReads = 0;
  * between two rules, or a dialog drawn under the box, is no input box.
  */
 function claudeInputBoxEndsScreen(screen: string): boolean {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const lines = Bun.stripANSI(screen).split(/\r?\n/);
   const bottom = findLastIndex(lines, (line) => isDivider(line));
   const footer = lines.slice(bottom + 1).map(cleanLine).filter(Boolean);
   if (bottom < 0 || footer.length > 8 || footer.some((line) => line.startsWith("❯"))) return false;
@@ -545,7 +545,7 @@ export async function readKnownPrompt(
   const claudeTabs = agent === "claude" && (/^\s*\u2190\s+[\u2610\u2612\u2611\u2714].*\u2192\s*$/m.test(screen) || /^\s*Ask {2,}\S.*\s{2,}Submit\s*$/m.test(screen));
   let inputUnverified: true | undefined;
   const ompTabs = agent === "omp" && (OMP_TABS_HINT_RE.test(screen) || OMP_REVIEW_HINT_RE.test(screen));
-  const plain = (value: string): string => value.replace(ANSI_RE, "").replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "")
+  const plain = (value: string): string => Bun.stripANSI(value)
     .split(/\r?\n/).map(line => line.trimEnd()).join("\n").trimEnd();
   if (piTabs || claudeTabs || ompTabs) {
     // Detection text has no styles. Background or neutral-vs-dim/green text identifies
@@ -596,8 +596,8 @@ export async function readKnownPrompt(
           return parsed ? [{ parsed, again: (drawn: string) => parsePiAsk(drawn, ask) }] : [];
         });
         if (matches.length === 1) ({ parsed: piNative, again: piNativeAgain } = matches[0]!);
-        else screen = screen.replace(ANSI_RE, ""); // no unambiguous call binding: labels, not navigation
-      } catch { screen = screen.replace(ANSI_RE, ""); }
+        else screen = Bun.stripANSI(screen); // no unambiguous call binding: labels, not navigation
+      } catch { screen = Bun.stripANSI(screen); }
     }
   }
   const held = agent === "claude" ? heldCandidate(paneId) : null;

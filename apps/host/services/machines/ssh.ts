@@ -237,7 +237,7 @@ export function waitsOnTailscale(text: string | null | undefined): boolean {
  * Control characters go (a terminal's colours and cursor moves mean nothing in a dialog).
  */
 export function recentSshOutput(text: string, maxLines = 8, maxBytes = 2048): string {
-  const lines = text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\r\n?/g, "\n").replace(/[\x00-\x09\x0b-\x1f\x7f]/g, "").split("\n").map((line) => line.trimEnd()).filter((line) => line !== "");
+  const lines = Bun.stripANSI(text).replace(/\r\n?/g, "\n").replace(/[\x00-\x09\x0b-\x1f\x7f]/g, "").split("\n").map((line) => line.trimEnd()).filter((line) => line !== "");
   const tail = lines.slice(-maxLines).join("\n");
   return tail.length > maxBytes ? tail.slice(-maxBytes) : tail;
 }

@@ -37,6 +37,7 @@ import { checkEntry, checkPortalAuth, NO_PORTAL_AUTH, PORTAL_AUTH_PROBLEMS, PORT
 import type { DeviceRole, PortalStatus } from "../../../../packages/protocol/protocol.ts";
 import { hostName } from "./access.ts";
 import { isJsonObject, jsonResponse, setRequestRoute } from "../../platform/http.ts";
+import { semverAtLeast, tripleAtLeast } from "../../platform/semver.ts";
 import { errorResponse } from "../../herdr/worded-errors.ts";
 import { chunksOf } from "../machines/remote-bundle.ts";
 import { updateRequestAllowed } from "../updates/update-api.ts";
@@ -110,36 +111,15 @@ export interface PortalServiceOptions {
   recheckMs?: number;
 }
 
-function parseVersion(text: string): [number, number, number] | null {
-  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(text.trim());
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+function parseVersion(text: string): string | null {
+  const match = /^v?(\d+\.\d+\.\d+)/.exec(text.trim());
+  return match ? match[1]! : null;
 }
 
 export function atLeast(version: string, minimum: string): boolean {
   const have = parseVersion(version);
   const need = parseVersion(minimum);
-  if (have === null || need === null) return false;
-  for (let i = 0; i < 3; i++) if (have[i] !== need[i]) return have[i]! > need[i]!;
-  return true;
-}
-
-/**
- * A whole semver version with an optional leading v: no leading zeros, at most 9 digits a part (so
- * each is a safe integer), dot-separated pre-release identifiers that are neither empty nor
- * zero-led numbers, and build identifiers that are not empty.
- */
-const SEMVER = /^v?(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
-
-/**
- * Whether `version` is the release `minimum` or later by semver: a pre-release comes before its
- * release, build metadata counts for nothing, and anything that is not a whole semver version is too old.
- */
-function releaseAtLeast(version: string, minimum: string): boolean {
-  const have = SEMVER.exec(version);
-  const need = SEMVER.exec(minimum);
-  if (have === null || need === null) return false;
-  for (let i = 1; i <= 3; i++) if (Number(have[i]) !== Number(need[i])) return Number(have[i]) > Number(need[i]);
-  return have[4] === undefined;
+  return have !== null && need !== null && tripleAtLeast(have, need);
 }
 
 /** A relay as the user gave it, as an https origin; null for anything with a path, a query, credentials or a second host. */
@@ -462,7 +442,7 @@ export class PortalService {
     const read = await this.version();
     const version = "tag" in read ? read.tag : null;
     const usable = version !== null && atLeast(version, PORTAL_VERSION);
-    const methods = usable && releaseAtLeast(version, SIGN_IN_VERSION) ? await this.signIns() : [];
+    const methods = usable && semverAtLeast(version, SIGN_IN_VERSION) ? await this.signIns() : [];
     return {
       supported: true,
       version,
@@ -679,7 +659,7 @@ export class PortalService {
     const version = read.tag;
     if (!atLeast(version, PORTAL_VERSION)) throw new Error(`This PC has Portal ${version}; the app needs ${PORTAL_VERSION} or later.`);
     if (auth.method !== "none") {
-      if (!releaseAtLeast(version, SIGN_IN_VERSION)) throw new Error(`This PC has Portal ${version}; a sign-in needs Portal ${SIGN_IN_VERSION} or later. Update Portal, or start without a sign-in.`);
+      if (!semverAtLeast(version, SIGN_IN_VERSION)) throw new Error(`This PC has Portal ${version}; a sign-in needs Portal ${SIGN_IN_VERSION} or later. Update Portal, or start without a sign-in.`);
       const offered = await this.signIns(true);
       if (!this.isCurrentStart(operation)) return;
       if (!offered.includes(auth.method)) throw new Error(`The Portal on this PC does not support --auth ${auth.method} yet. Update it, or choose another sign-in.`);
@@ -791,7 +771,7 @@ export class PortalService {
   }
 
   private line(raw: string, child: Child): void {
-    const line = raw.replace(/\x1b\[[0-9;]*m/g, "").trim();
+    const line = Bun.stripANSI(raw).trim();
     if (line === "" || this.child !== child) return;
     this.lines = [...this.lines, line].slice(-OUTPUT_LINES);
     const url = readyUrl(line);

@@ -1,3 +1,4 @@
+import { parseArgs } from "node:util";
 import { parsePublicOrigin, parseTrustedProxies, type PublicOrigin, type TrustedProxy } from "./address.ts";
 import type { Limiters, RateLimiter } from "./core.ts";
 import type { PassSettings } from "./pass.ts";
@@ -30,12 +31,47 @@ export function relayLimits(overrides: Partial<BunRelayLimits> = {}): BunRelayLi
   return limits;
 }
 
+/** Every flag of `bun apps/relay/bun.ts` (bun.ts, the functions below and meter.ts relayMeterFromArgs), each with a value. */
+export const RELAY_FLAGS = [
+  "port", "hostname",
+  "per-address-per-minute", "global-per-minute", "max-sockets", "max-rooms", "max-pair-rooms", "max-addresses",
+  "max-sockets-per-address", "max-backpressure-bytes", "max-queued-bytes", "max-queued-per-address-bytes",
+  "pass-mode", "pass-enforce-at", "pass-keys", "pass-revoked",
+  "trusted-proxy", "public-origin",
+  "max-bytes-per-pc", "control-burst-bytes", "control-rate-bytes-per-sec", "meter-state",
+] as const;
+
+export type RelayFlag = (typeof RELAY_FLAGS)[number];
+
+const RELAY_FLAG_OPTIONS = Object.fromEntries(RELAY_FLAGS.map((flag) => [flag, { type: "string" as const }]));
+const isRelayFlag = (name: string): name is RelayFlag => Object.hasOwn(RELAY_FLAG_OPTIONS, name);
+
+/**
+ * The relay's command line: each flag's value, given as `--flag value` or `--flag=value` (the first, where one is given
+ * twice). A flag with no value, or any word that is not one of RELAY_FLAGS, fails startup, so a misspelt limit never
+ * leaves its default in place unnoticed.
+ */
+export function relayFlags(args: readonly string[]): Partial<Record<RelayFlag, string>> {
+  const { tokens } = parseArgs({ args: [...args], options: RELAY_FLAG_OPTIONS, strict: false, allowPositionals: true, tokens: true });
+  const values: Partial<Record<RelayFlag, string>> = {};
+  for (const token of tokens) {
+    // a short flag, a stray word or `--` is no relay flag either
+    const name = token.kind === "option" && token.rawName === `--${token.name}` ? token.name : "";
+    if (!isRelayFlag(name)) {
+      throw new Error(`Unknown relay argument "${args[token.index]}". Usage: bun apps/relay/bun.ts [--port N] [--hostname H] [--flag value | --flag=value]... (apps/relay/README.md)`);
+    }
+    const value = token.kind === "option" ? token.value : undefined;
+    if (value === undefined) throw new Error(`--${name} needs a value`);
+    values[name] ??= value;
+  }
+  return values;
+}
+
 /** CLI flags override environment; invalid or missing values fail closed at startup. */
 export function relayLimitsFromArgs(args: readonly string[], env: Readonly<Record<string, string | undefined>>): BunRelayLimits {
-  const value = (flag: string, variable: string, fallback: number) => {
-    const index = args.indexOf(`--${flag}`);
-    const input = index >= 0 ? args[index + 1] : env[variable];
-    if (index >= 0 && input === undefined) throw new Error(`--${flag} needs a value`);
+  const flags = relayFlags(args);
+  const value = (flag: RelayFlag, variable: string, fallback: number) => {
+    const input = flags[flag] ?? env[variable];
     return input === undefined ? fallback : Number(input);
   };
   return relayLimits({
@@ -54,11 +90,8 @@ export function relayLimitsFromArgs(args: readonly string[], env: Readonly<Recor
 
 /** The relay pass settings (pass.ts) from `--pass-mode`, `--pass-enforce-at`, `--pass-keys` and `--pass-revoked`, else the environment. */
 export function relayPassFromArgs(args: readonly string[], env: Readonly<Record<string, string | undefined>>): PassSettings {
-  const value = (flag: string, variable: keyof PassSettings) => {
-    const index = args.indexOf(`--${flag}`);
-    if (index >= 0 && args[index + 1] === undefined) throw new Error(`--${flag} needs a value`);
-    return index >= 0 ? args[index + 1] : env[variable];
-  };
+  const flags = relayFlags(args);
+  const value = (flag: RelayFlag, variable: keyof PassSettings) => flags[flag] ?? env[variable];
   return {
     RELAY_PASS_MODE: value("pass-mode", "RELAY_PASS_MODE"),
     RELAY_PASS_ENFORCE_AT: value("pass-enforce-at", "RELAY_PASS_ENFORCE_AT"),
@@ -69,17 +102,13 @@ export function relayPassFromArgs(args: readonly string[], env: Readonly<Record<
 
 /** Trusted reverse proxies (`--trusted-proxy` / `RELAY_TRUSTED_PROXY`): empty by default, ignoring forwarding headers. */
 export function relayTrustedProxiesFromArgs(args: readonly string[], env: Readonly<Record<string, string | undefined>>): TrustedProxy[] {
-  const index = args.indexOf("--trusted-proxy");
-  if (index >= 0 && args[index + 1] === undefined) throw new Error("--trusted-proxy needs a value");
-  const raw = index >= 0 ? args[index + 1] : env["RELAY_TRUSTED_PROXY"];
+  const raw = relayFlags(args)["trusted-proxy"] ?? env["RELAY_TRUSTED_PROXY"];
   return raw === undefined ? [] : parseTrustedProxies(raw);
 }
 
 /** Optional expected public origin (`--public-origin` / `RELAY_PUBLIC_ORIGIN`) enforced pre-upgrade with 421. */
 export function relayPublicOriginFromArgs(args: readonly string[], env: Readonly<Record<string, string | undefined>>): PublicOrigin | undefined {
-  const index = args.indexOf("--public-origin");
-  if (index >= 0 && args[index + 1] === undefined) throw new Error("--public-origin needs a value");
-  const raw = index >= 0 ? args[index + 1] : env["RELAY_PUBLIC_ORIGIN"];
+  const raw = relayFlags(args)["public-origin"] ?? env["RELAY_PUBLIC_ORIGIN"];
   return raw === undefined || raw.trim() === "" ? undefined : parsePublicOrigin(raw);
 }
 

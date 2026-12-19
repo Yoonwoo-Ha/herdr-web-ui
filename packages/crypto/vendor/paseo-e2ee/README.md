@@ -11,17 +11,21 @@ modified file starts with a notice saying what Ovis changed (Apache-2.0 section 
 `packages/mux/relay-e2ee.spike.test.ts` holds the files to the table and runs the Noise NK
 reference vectors against them.
 
+Ovis removed upstream's `encrypted-channel.ts` (SHA-256
+`2b0d31520917d24993644fc30f065be4d46d3517475f8821388a2263ced3e6a6`), the legacy box channel with no
+replay protection, and with it the legacy mode and tweetnacl: `crypto.ts` makes its key pairs with
+`@noble/curves`, and `secure-channel.ts` refuses a peer that offers only legacy.
+
 `tsconfig.json` keeps upstream's compiler policy, with rootDir/include/exclude adapted to the
 flattened layout and composite enabled so the root project consumes declarations instead of
 applying its stricter indexing policy.
 
 | File | Upstream SHA-256 | Ovis |
 | --- | --- | --- |
-| `e2ee.ts` | `70504448f5e6f685dba572a31d2fa5e87cd7dbd88a2bcba797fb13c6409475f2` | identical |
-| `secure-channel.ts` | `82baf0c15de951ec574329a61115d87c848ed98dff09b320395f9d9087074ae7` | `ff16bd0fa957649b3712228b6ce845662997150df7839d7afcd642e7d295ffcb` |
+| `e2ee.ts` | `70504448f5e6f685dba572a31d2fa5e87cd7dbd88a2bcba797fb13c6409475f2` | `143c1a7107a9a1c4f2e69505d84cd90b3c87328b6231bf4d241ec502ddff05ae` |
+| `secure-channel.ts` | `82baf0c15de951ec574329a61115d87c848ed98dff09b320395f9d9087074ae7` | `9245293432b356820f6934590b8941499506225ab635b0b3d59eedfec0bbf849` |
 | `protected-records.ts` | `4405226de9f052df471370c79a5bae89b7d6040eafcff740f7a4689f2c63bdd7` | identical |
-| `encrypted-channel.ts` | `2b0d31520917d24993644fc30f065be4d46d3517475f8821388a2263ced3e6a6` | identical |
-| `crypto.ts` | `309d5cb94ceb236ced93a188d0a0bc3b42a0e347815b4dbe6679374d810db845` | identical |
+| `crypto.ts` | `309d5cb94ceb236ced93a188d0a0bc3b42a0e347815b4dbe6679374d810db845` | `ec383dfa8154c63b3db6cbde82f2135f3a93a3d0f6f267aa79b8991a956159c7` |
 | `base64.ts` | `74d69461af9727aa3fb70b37ee50ae54e467e1eebf26fb0356453557094137e7` | identical |
 | `noise/index.ts` | `24faa17b926bf7b994ce4370f3d36d15f95c135c32fb479fc38f00e62c5f858e` | `a74d562f232c376451333520d8f0222c1e311cf35514d8e587705b1f678be6a4` |
 | `noise/cipher-state.ts` | `51283ef7f08e427f5bd5c28e3168e61e2f32e57c479af80d9cfe3d1340357aaf` | `9f0fa784e6e80b9088aad2bff937965838bb5c71b578eac808e4b0b23a554891` |
