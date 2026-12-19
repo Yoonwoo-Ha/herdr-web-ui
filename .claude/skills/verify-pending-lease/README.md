@@ -23,10 +23,12 @@ ordering of the modeled events, including a disconnect or revocation during a wr
 
 ## Run the check
 
-The model is `PendingLease.tla` in this folder. `scripts/verify-pending-lease.test.ts` prints how
-to run TLC on `PendingLease.cfg` and every `broken-*.cfg`, and what each must say, when the covered
-code changes. Each `broken-*` config breaks the code one rule guards and names that rule alone; one
-that stops breaking means the model no longer checks that rule.
+The model is `PendingLease.tla` in this folder. Run `bun run verify:tla pending` to check
+`PendingLease.cfg` and every `broken-*.cfg` with `tla-ts` (no Java required; pass `--engine tlc`
+with `TLA2TOOLS_JAR` to cross-check against official Java TLC). `scripts/verify-pending-lease.test.ts`
+prints the full verification procedure when the covered code changes. Each `broken-*` config breaks
+the code one rule guards and names that rule alone; one that stops breaking means the model no
+longer checks that rule.
 
 ## Tell a real bug from a wrong model
 
@@ -130,10 +132,12 @@ differently, say so to the maintainer first.
   pane that ends or moves, beyond its attachment closing (`holdPendingPane`, `movePendingPane`).
   Discard. A chat message sent at once to a pane that was not ready as its frame came, and is then
   queued behind a starting omp (`way = askFirstMessage(client.data.connectionId)` notes a leave
-  meanwhile via `way.left`, then takes its first lease in the lane). A message sent at once and a
-  held copy's resend (`resend_id`): both are a present
-  user's own send, typed under `authorizeSocket` alone with no lease, by design; the resend also
-  ends the record with that id as sent. A page that
+  meanwhile via `way.left`, then takes its first lease in the lane). Immediate sends and a
+  held copy's resend (`resend_id`) are outside this queue model. The guarded immediate path
+  for Pi and targeted Antigravity messages uses `dispatchPendingText` with the current
+  connection's lease. The Antigravity visit is checked again at paste and Enter. See
+  `apps/host/core/agy-owner-gate.test.ts` for a switch during either connection. The other
+  immediate paths have their own authorization checks. A page that
   switches to watching and back while the server still reads its create request's body: the
   request counts from when the route has read it. Pi receipts and Codex transcript reconciliation
   (`reconcileCodexDeliveries` / `confirmRecorded`, which only consumes an already-uncertain row).

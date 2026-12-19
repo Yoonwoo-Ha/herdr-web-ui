@@ -215,11 +215,25 @@ describe("settings search landing and copy (#3459)", () => {
   it("lands on the matching group rather than the page tab for previously unnamed groups", async () => {
     await mount();
     expect((await searchAndOpen("Terminal input mode", "Open Terminal"))?.dataset["section"]).toBe("terminal");
+    expect((await searchAndOpen("Terminal display mode", "Open Terminal"))?.dataset["section"]).toBe("terminal");
     expect((await searchAndOpen("Alert sound", "Open Alerts"))?.dataset["section"]).toBe("alerts");
     expect((await searchAndOpen("webhook", "Open Alerts"))?.dataset["section"]).toBe("alert-webhook");
     expect((await searchAndOpen("Language", "Open Appearance"))?.dataset["section"]).toBe("interface");
     expect((await searchAndOpen("Theme", "Open Appearance"))?.dataset["section"]).toBe("theme");
     expect((await searchAndOpen("Named agent groups", "Open Experimental"))?.dataset["section"]).toBe("experimental");
+  });
+
+  it("lets the user switch Terminal display mode in Settings -> Terminal", async () => {
+    await mount();
+    await searchAndOpen("Terminal display mode", "Open Terminal");
+    const group = document.querySelector<HTMLElement>('[role="group"][aria-label="Terminal display mode"]');
+    expect(group).not.toBeNull();
+    const option = (label: string) => [...group!.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === label);
+    expect(option("Fit to screen")?.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => { option("Original width")?.click(); });
+    expect(option("Original width")?.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => { option("Wrap to screen")?.click(); });
+    expect(option("Wrap to screen")?.getAttribute("aria-pressed")).toBe("true");
   });
 
   it("lands on the matched About section instead of unrelated hidden Updates", async () => {

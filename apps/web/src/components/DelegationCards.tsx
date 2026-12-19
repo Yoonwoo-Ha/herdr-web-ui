@@ -3,7 +3,8 @@ import { ArrowUpRight, Forward } from "lucide-react";
 
 import { DELEGATION_ENDED, type Delegation } from "../../../../packages/protocol/delegation.ts";
 import { LOCAL_MACHINE, machinePath } from "../../../../packages/protocol/machines.ts";
-import { postJson } from "../lib/api.ts";
+import { getJson, postJson } from "../lib/api.ts";
+import { TASK_PATH, type NativeTask, type TaskReport } from "../../../../packages/protocol/native-task.ts";
 import { agentDisplayLabel } from "../lib/compose.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { useMachineId } from "../lib/machineContext.tsx";
@@ -39,6 +40,34 @@ function stateLabel(task: Delegation, t: Translate): string {
   }
 }
 
+/** Read on demand, only for a driver. A worker's text and paths are untrusted display data. */
+function WorkerReport({ id, delegation }: { id: string; delegation: string }) {
+  const t = useT();
+  const [report, setReport] = useState<TaskReport | "loading" | "missing" | "error" | null>(null);
+  const load = async () => {
+    setReport("loading");
+    try {
+      const result = await getJson<NativeTask>(`${TASK_PATH}?id=${encodeURIComponent(id)}`);
+      if (result.id !== id || result.delegationId !== delegation) return setReport("error");
+      setReport(result.report ?? "missing");
+    } catch { setReport("error"); }
+  };
+  const visible = report !== null && typeof report === "object";
+  return <div className="basis-full min-w-0 text-sm">
+    <button type="button" className={CHAT_OUTCOME_ACTION_CLS} disabled={report === "loading"} aria-expanded={visible}
+      onClick={() => visible ? setReport(null) : void load()}>
+      {visible ? t("Hide worker report") : t("View worker report")}
+    </button>
+    {report === "missing" && <span role="status" className="ml-2 text-text-muted">{t("No worker report yet")}</span>}
+    {report === "error" && <span role="alert" className="ml-2 text-danger">{t("Could not read the worker report")}</span>}
+    {visible && <div className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
+      <strong>{report.outcome === "completed" ? t("Reported complete") : report.outcome === "blocked" ? t("Reported blocked") : t("Reported failure")}</strong>
+      <p className="my-1">{report.summary}</p>
+      {report.artifacts.map((path, index) => <code className="block text-text-muted" key={index}>{path}</code>)}
+    </div>}
+  </div>;
+}
+
 /**
  * A small card per delegated task, on both of its panes: which agent it went to or came from, how it goes, the other
  * pane, and Cancel while it is not over, in a pane the page drives, on this PC's own tasks (a PC reached through this
@@ -63,7 +92,7 @@ export function DelegationCards({ paneId, interactive }: { paneId: string; inter
       const other = outgoing ? task.to : task.from;
       const agent = agentDisplayLabel(outgoing ? task.to_agent : task.from_agent);
       const cancellable = interactive && machineId === LOCAL_MACHINE && !DELEGATION_ENDED.has(task.state);
-      return <div key={task.id} className="chat-delegation flex items-center gap-[var(--space-2)] min-w-0 px-[var(--space-2)] py-[var(--space-1)] rounded-md border border-border text-sm"
+      return <div key={task.id} className="chat-delegation flex flex-wrap items-center gap-[var(--space-2)] min-w-0 px-[var(--space-2)] py-[var(--space-1)] rounded-md border border-border text-sm"
         data-state={task.waiting ? "waiting" : task.state}>
         <Forward aria-hidden="true" className={`shrink-0 size-4 ${outgoing ? "" : "-scale-x-100"}`} />
         <span className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap" title={task.summary}>
@@ -74,6 +103,8 @@ export function DelegationCards({ paneId, interactive }: { paneId: string; inter
           {t("Open pane")}<ArrowUpRight aria-hidden="true" className="size-3" />
         </button>}
         {cancellable && <button type="button" className={CHAT_OUTCOME_ACTION_CLS} onClick={() => cancel(task)}>{t("Cancel")}</button>}
+        {interactive && machineId === LOCAL_MACHINE && task.task_id &&
+          <WorkerReport id={task.task_id} delegation={task.id} key={task.task_id} />}
       </div>;
     })}
     {failed && <p className="m-0 text-sm text-danger" role="alert">{failed}</p>}

@@ -2,7 +2,7 @@
  * The agent skills this Ovis ships (skills/<name>/SKILL.md, embedded in every build so a copy always matches the
  * running ovis), installed where coding agents read a person's skills: ~/.agents/skills, which Codex, OpenCode, pi,
  * Gemini CLI, omo, omp, Copilot, Grok and Hermes read (apps/host/skills/*.ts), and Claude Code's own skills folder
- * (CLAUDE_CONFIG_DIR, else ~/.claude), which it reads instead, where Claude Code's folder exists.
+ * (CLAUDE_CONFIG_DIR, else ~/.claude), where Claude Code's folder exists. Antigravity uses ~/.gemini/config/skills.
  *
  * Each copy is stamped with the app's version (metadata.version), and .ovis-skill.json beside it names that version and
  * the copy's sha256. Only a copy with that record and its hash is Ovis's: any other (edited, linked, written there by
@@ -41,8 +41,12 @@ interface Root { place: AgentSkillPlace; dir: string; base: string }
 /** Where the skills go, each with the folder no link may lead it out of; Claude Code's only where its folder exists. */
 function roots({ home, env }: AgentSkillPlaces): readonly Root[] {
   const claude = env["CLAUDE_CONFIG_DIR"] || join(home, ".claude");
+  const agy = join(home, ".gemini", "config");
+  const hasAgy = lstatSync(join(home, ".gemini"), { throwIfNoEntry: false })?.isDirectory()
+    && lstatSync(agy, { throwIfNoEntry: false })?.isDirectory();
   return [
     { place: "agents", dir: join(home, ".agents", "skills"), base: home },
+    ...(hasAgy ? [{ place: "agy" as const, dir: join(agy, "skills"), base: home }] : []),
     ...lstatSync(claude, { throwIfNoEntry: false }) === undefined ? [] : [{ place: "claude" as const, dir: join(claude, "skills"), base: env["CLAUDE_CONFIG_DIR"] ? claude : home }],
   ];
 }

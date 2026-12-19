@@ -37,6 +37,20 @@ describe("installAgentSkills", () => {
     expect(status.outdated).toBe(false);
   });
 
+  it("keeps Antigravity skills in an existing config, including the worker's reporting instructions", () => {
+    const config = join(home(), ".gemini", "config");
+    installAgentSkills(places, { automatic: true });
+    expect(existsSync(config)).toBe(false);
+    mkdirSync(config, { recursive: true });
+    const result = installAgentSkills(places, { automatic: true });
+    expect(copies(result).filter(copy => copy.place === "agy")).toHaveLength(AGENT_SKILL_NAMES.length);
+    const file = join(config, "skills", "ovis-workspace", "SKILL.md");
+    expect(readFileSync(file, "utf8")).toContain("tasks.report");
+    removeAgentSkills(places);
+    expect(existsSync(file)).toBe(false);
+    expect(existsSync(config)).toBe(true);
+  });
+
   it("follows CLAUDE_CONFIG_DIR for Claude Code's copy", () => {
     const config = join(root, "claude-config");
     mkdirSync(config);

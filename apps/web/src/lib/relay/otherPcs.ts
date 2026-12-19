@@ -315,11 +315,14 @@ export class OtherPcs {
 
 
   /** Whether a row is folded: a PC's row is folded until it is unfolded here (and stays as it was left). */
-  folded = (machineId: string): boolean => {
+  folded = (machineId: string, savedId = machineId): boolean => {
     const known = this.folds.get(machineId);
     if (known !== undefined) return known;
     let stored: string | null = null;
-    try { stored = this.deps.storage?.getItem(this.deps.foldKey(machineId)) ?? null; } catch { /* no storage: folded */ }
+    try {
+      stored = this.deps.storage?.getItem(this.deps.foldKey(machineId)) ?? null;
+      if (stored === null && machineId !== savedId) stored = this.deps.storage?.getItem(this.deps.foldKey(savedId)) ?? null;
+    } catch { /* no storage: folded */ }
     const folded = stored !== "0";
     this.folds.set(machineId, folded);
     if (!folded) this.unfolded.push(machineId);
@@ -587,7 +590,8 @@ export class OtherPcs {
   }
 
   private publish(): void {
-    const rows = this.candidates.filter((candidate) => this.listed(otherPcId(candidate.server_id))).map((candidate): Machine => {
+    // Hosted pages fall back to their link on failure. A PC-served page keeps its retry in the same tree.
+    const rows = this.candidates.filter((candidate) => candidate.browser || this.listed(otherPcId(candidate.server_id))).map((candidate): Machine => {
       const id = otherPcId(candidate.server_id);
       const connection = this.connections.get(id);
       const self = connection?.self ?? this.lastSelf.get(id) ?? null;

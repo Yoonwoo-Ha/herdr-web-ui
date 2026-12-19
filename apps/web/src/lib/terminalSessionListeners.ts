@@ -19,7 +19,7 @@ declare const __HERDR_TEST_HOOKS__: boolean;
  */
 export function createSessionListeners(m: TerminalMount) {
   const { host, term, fit, fold, session, socket, secretScreen, promptReads, waitList, syncInputViewport, adopted, followCursor, keyboardHolds, fitted, cancelCopy, writeOutput, watchedPrompt, showSecret, syncHistory, invalidateArrowModes, recovery, failResume, noteInputReady, refit, resume } = m;
-  const { baseFontRef, cancelTouchRef, chatMountedRef, chatOutputRef, chatDeltaRef, chatViewRef, clearModifiers, commitPendingText, draftHeldForRef, draftPaneRef, fixedGridRef, frameGateRef, heldRef, modifyOtherKeysRef, observeRef, onChatSuggestion, onInputRowFrameRef, onRoleAckRef, onServerMessageRef, outputTargetRef, paneRef, pendingEpochRef, pendingScopeRef, presentedRef, reattachRef, redrawGreeting, releasedRef, retireOutputRef, secretRef, setChatInvalidation, setChatRefresh, setChatSent, setConnected, setConversationPushes, setDraft, setEnded, setHeld, setInputError, setInputReady, setObserving, setOutputError, setOutputReady, setParsedTarget, setUnsupported, setWatching, sharedGridRef, sizesPty, stalledRef, t, tRef, watchingRef } = m.deps;
+  const { baseFontRef, cancelTouchRef, chatMountedRef, chatOutputRef, chatDeltaRef, chatViewRef, clearModifiers, commitPendingText, draftHeldForRef, draftPaneRef, fixedGridRef, frameGateRef, heldRef, keepWidthRef, modifyOtherKeysRef, observeRef, onChatSuggestion, onInputRowFrameRef, onRoleAckRef, onServerMessageRef, outputTargetRef, paneRef, pendingEpochRef, pendingScopeRef, presentedRef, reattachRef, redrawGreeting, releasedRef, retireOutputRef, secretRef, setChatInvalidation, setChatRefresh, setChatSent, setConnected, setConversationPushes, setDraft, setEnded, setHeld, setInputError, setInputReady, setObserving, setOutputError, setOutputReady, setParsedTarget, setUnsupported, setWatching, sharedGridRef, sizesPty, stalledRef, t, tRef, watchingRef } = m.deps;
   let rereadHerdrUi = false;
   let failedScreen: string | null = null;
   let gridRevision = 0;
@@ -231,7 +231,7 @@ export function createSessionListeners(m: TerminalMount) {
         syncStdin();
         onRoleAckRef.current?.(message.mode);
         const fitting = paneRef.current && socket.offersWindowsFit(paneRef.current);
-        if (!nowObserving && (!fixedGridRef.current || (promoted && fitting)) && !chatViewRef.current && inUse() && !keyboardHolds(true)) {
+        if (!nowObserving && (!fixedGridRef.current || (promoted && fitting)) && !chatViewRef.current && keepWidthRef?.current !== true && inUse() && !keyboardHolds(true)) {
           try {
             fit.fit();
             fitted();

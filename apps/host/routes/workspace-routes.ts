@@ -4,6 +4,7 @@
  * and the disk; the dispatcher in index.ts runs the access gate first.
  */
 import type { ServerContext } from "./dispatch.ts";
+import { homedir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 import { MAX_LABEL_CHARS } from "../../../packages/protocol/labels.ts";
 import { MAX_INVENTORY_WORKSPACES, type WorktreeInventoryEntry } from "../../../packages/protocol/workspace-lifecycle.ts";
@@ -15,13 +16,15 @@ import { agentFault, type AgentPayload } from "../panes/agent-launch.ts";
 import { createDirectory, expandedDirectory, listDirectories } from "../services/files/directories.ts";
 import { scopeToPolicy, type FileSafetyScope } from "../services/files/file-view.ts";
 import { FileSafetyError } from "../services/files/fs-safety.ts";
-import { HerdrError, sessionSnapshot, tabMove, tabRename, workspaceMove, workspaceRename, worktreeCreate, worktreeList, worktreeOpen, worktreeRemove } from "../herdr/client.ts";
+import { HerdrError, paneClose, sessionSnapshot, tabCreate, tabMove, tabRename, workspaceCreate, workspaceMove, workspaceRename, worktreeCreate, worktreeList, worktreeOpen, worktreeRemove } from "../herdr/client.ts";
 import { badRequest, conflictResponse, isJsonObject, jsonResponse, readJsonObject, setRequestRoute } from "../platform/http.ts";
 import { errorResponse, wordedHeaders } from "../herdr/worded-errors.ts";
 import { paneContext } from "../agents/common/pane-context.ts";
 import { GitStartError, cloneRepository, fetchRefInRepo, listOpenPullRequests, resolveGitTarget, type OpenWorkspaceContext } from "../services/files/git-start.ts";
 import { readWorkspaceSessionPrRefs, type SessionConversationReader } from "../services/files/session-prs.ts";
-import { PullRequestError, isValidPullRequestRepo, mergeInputOf, mergePullRequest, pullRequestLog, pullRequestView } from "../services/files/pull-request.ts";
+import { PullRequestError, githubCliStatus, isValidPullRequestRepo, mergeInputOf, mergePullRequest, pullRequestLog, pullRequestView } from "../services/files/pull-request.ts";
+import { GITHUB_SIGN_IN_COMMAND, type GitHubSignInStarted } from "../../../packages/protocol/pull-request.ts";
+import { inputController, ovisWriter } from "../terminal/input-ledger.ts";
 import { repoDiffResponse } from "../services/files/repo-diff.ts";
 import { repoLogResponse } from "../services/files/repo-log.ts";
 
@@ -261,6 +264,59 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
         ? await pullRequestLog(cwd, url.searchParams.get("job_id") ?? "", url.searchParams.get("host") ?? "github.com", prOptions)
         : await pullRequestView(cwd, prOptions);
       return jsonResponse(body, 200, { "cache-control": "private, no-store" });
+    } catch (error) {
+      if (error instanceof PullRequestError) return jsonResponse({ error: { code: error.code, message: error.message } }, error.status);
+      return errorResponse(error);
+    }
+  }
+
+  // Settings → GitHub: whether this PC has gh and which accounts it is signed in to, never a token
+  if (pathname === "/api/workspace/github/status") {
+    setRequestRoute(pathname);
+    if (request.method !== "GET") return badRequest("method_not_allowed", "use GET");
+    if (request.headers.get("sec-fetch-site") === "cross-site") return jsonResponse({ error: { code: "cross_site", message: "GitHub's sign-in is read from this app" } }, 403);
+    // gh checks each token with GitHub, which can outlast Bun's default idle timeout; gh itself stops at 20 s
+    bunServer.timeout(request, 30);
+    try {
+      return jsonResponse(await githubCliStatus(), 200, { "cache-control": "private, no-store" });
+    } catch (error) {
+      if (error instanceof PullRequestError) return jsonResponse({ error: { code: error.code, message: error.message } }, error.status);
+      return errorResponse(error);
+    }
+  }
+
+  // A sign-in is gh's own, in a terminal tab the person answers: this server holds no GitHub token (terminal first)
+  if (pathname === "/api/workspace/github/sign-in") {
+    setRequestRoute(pathname);
+    if (request.method !== "POST") return badRequest("method_not_allowed", "use POST");
+    if (request.headers.get("sec-fetch-site") === "cross-site") return jsonResponse({ error: { code: "cross_site", message: "A GitHub sign-in starts from this app" } }, 403);
+    const payload = await readJsonObject<{ workspace_id?: unknown }>(request);
+    if (payload instanceof Response) return payload;
+    const workspaceId = payload.workspace_id ?? null;
+    if (workspaceId !== null && (typeof workspaceId !== "string" || workspaceId.trim() === "")) return badRequest("invalid_workspace_id", "workspace_id must be a workspace's id");
+    // gh's check (up to 20 s) and then herdr's new tab
+    bunServer.timeout(request, 45);
+    try {
+      const status = await githubCliStatus();
+      if (status.gh === "missing") return conflictResponse("gh_missing", "GitHub CLI (gh) is not installed on this PC");
+      // a shell tab with no agent and no first message, made as Usage's sign-in tabs are (services/usage/usage-login.ts)
+      const options = { cwd: homedir(), label: "GitHub sign-in" };
+      const created = workspaceId === null ? await workspaceCreate(options) : await tabCreate({ ...options, workspaceId });
+      const paneId = created.root_pane.pane_id;
+      broadcastAll({ type: "session-changed" });
+      try {
+        if (process.platform === "win32") {
+          await inputController.sendText(ovisWriter("agent"), paneId, GITHUB_SIGN_IN_COMMAND);
+          await inputController.sendKeys(ovisWriter("agent"), paneId, ["Enter"]);
+        } else {
+          await inputController.sendText(ovisWriter("agent"), paneId, `${GITHUB_SIGN_IN_COMMAND}\r`);
+        }
+      } catch (error) {
+        // a tab the command never reached is no sign-in: it goes, so a retry does not leave one more behind
+        await paneClose(paneId).catch((closeError: unknown) => console.warn("Could not close a GitHub sign-in tab whose command was not typed", closeError));
+        throw error;
+      }
+      return jsonResponse({ pane_id: paneId, workspace_id: created.tab.workspace_id } satisfies GitHubSignInStarted);
     } catch (error) {
       if (error instanceof PullRequestError) return jsonResponse({ error: { code: error.code, message: error.message } }, error.status);
       return errorResponse(error);

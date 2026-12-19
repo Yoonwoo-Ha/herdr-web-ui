@@ -5,6 +5,8 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { AppActions } from "../lib/actions.ts";
 import { SettingsProvider } from "../lib/settings.ts";
+import { usePressMenu } from "../lib/usePressMenu.ts";
+import { HostedPcLink } from "./MachineHeader.tsx";
 import { PagePcs } from "./PagePcs.tsx";
 import { MachineActionBanner, MachineSidebar } from "./MachineSidebar.tsx";
 import { RECHECK_HOLD_MS } from "./MachineOffLine.tsx";
@@ -302,6 +304,26 @@ it("names the PC Remove PC asks about with the tail that tells it from another P
   await act(async () => { title.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true }) as unknown as Event); });
   await act(async () => { document.querySelector<HTMLElement>('[data-item="remove"]')!.click(); });
   expect(document.querySelector('[role="alertdialog"]')!.textContent).toStartWith("Remove PC Box · 29c6?");
+});
+
+it("leaves the hosted link's context menu and modified click to the browser", async () => {
+  let opened = 0;
+  function Header() {
+    const handlers = usePressMenu(() => { opened++; });
+    return <header {...handlers}><HostedPcLink name="Desk" href="https://app.ovis.sh/" /></header>;
+  }
+  await page.render(<SettingsProvider><Header /></SettingsProvider>);
+  const target = page.one("a svg");
+  const mouse = (type: string, button: number, ctrlKey = false) =>
+    new page.window.MouseEvent(type, { bubbles: true, cancelable: true, button, ctrlKey }) as unknown as Event;
+  expect(target.dispatchEvent(mouse("mousedown", 2))).toBe(true);
+  expect(target.dispatchEvent(mouse("contextmenu", 2))).toBe(true);
+  expect(target.dispatchEvent(new page.window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "F10", shiftKey: true }) as unknown as Event)).toBe(true);
+  let reached = false;
+  target.addEventListener("click", event => { reached = !event.defaultPrevented; event.preventDefault(); }, { once: true });
+  target.dispatchEvent(mouse("click", 0, true));
+  expect(reached).toBe(true);
+  expect(opened).toBe(0);
 });
 
 it("opens a PC's menu on Ctrl+click, where no contextmenu comes, without folding the PC", async () => {

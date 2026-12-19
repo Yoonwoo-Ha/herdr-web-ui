@@ -561,7 +561,7 @@ const OWN: Record<string, Record<string, string>> = {
   "/api/worktree/create-checked": { expected_core: "c1", expected_repo: "/repo/.git" },
   "/api/worktree/remove-checked": { expected_core: "c1", expected_repo: "/repo/.git", expected_checkout: "/checkout", expected_git_id: "1:2:3" },
 };
-const NOT_WALKED = /^(?:(?:GET|POST|PUT) \/api\/(?:usage\/login|agent-catalog\/(?:install|sign-in)|fs\/favicon|workspace\/directories|agent\/commands)|PUT \/api\/fs\/text|POST \/api\/(?:layout\/ratio|pane\/image|pane\/prompt\/answer|pane\/scroll|pane\/swap|tab\/move|workspace\/move|workspace\/pr\/merge|workspace\/clone|workspace\/git-resolve|worktree\/create|worktree\/open|tab\/create|workspace\/create|sessions\/resume)|(?:GET|POST|PUT) \/api\/pane\/(?:selection|conversation\/image)|GET \/api\/plugin\/action)(?:$|\?|\/)/;
+const NOT_WALKED = /^(?:(?:GET|POST|PUT) \/api\/(?:usage\/login|workspace\/github\/(?:status|sign-in)|agent-catalog\/(?:install|sign-in)|fs\/favicon|workspace\/directories|agent\/commands)|PUT \/api\/fs\/text|POST \/api\/(?:layout\/ratio|pane\/image|pane\/prompt\/answer|pane\/scroll|pane\/swap|tab\/move|workspace\/move|workspace\/pr\/merge|workspace\/clone|workspace\/git-resolve|worktree\/create|worktree\/open|tab\/create|workspace\/create|sessions\/resume)|(?:GET|POST|PUT) \/api\/pane\/(?:selection|conversation\/image)|GET \/api\/plugin\/action)(?:$|\?|\/)/;
 
 async function walk(ask: (path: string, init: RequestInit) => Promise<Response>, calls: () => number) {
   const answers: { route: string; status: number; code: string | null; text: string; headers: string; reached: boolean }[] = [];
@@ -569,8 +569,9 @@ async function walk(ask: (path: string, init: RequestInit) => Promise<Response>,
     for (const method of ["GET", "POST", "PUT"]) {
       const before = calls();
       const own = OWN[path] ?? {};
+      const body = path === "/api/commands/jobs" ? { action: "list" } : path === "/api/commands/exec" ? { argv: ["pwd"], cwd: root } : { ...walkBody, ...own };
       const response = await ask(`${path}${walkQuery}&${new URLSearchParams(own).toString()}`, { method, headers: { ...headers, origin: "http://localhost", "content-type": "application/json" },
-        ...(method === "GET" ? {} : { body: JSON.stringify({ ...walkBody, ...own }) }), signal: AbortSignal.timeout(10_000) });
+        ...(method === "GET" ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(10_000) });
       const text = await response.text();
       let code: string | null = null;
       try { code = (JSON.parse(text) as { error?: { code?: string } }).error?.code ?? null; } catch {}
@@ -579,7 +580,9 @@ async function walk(ask: (path: string, init: RequestInit) => Promise<Response>,
   }
   return answers;
 }
-const answeredFirst = (answer: { status: number; code: string | null }) => answer.code === "machine_profile" || answer.code === "not_found" && answer.status === 404 || answer.code === "method_not_allowed" || answer.status === 405;
+const answeredFirst = (answer: { route: string; status: number; code: string | null }) =>
+  (answer.route === "POST /api/commands/exec" || answer.route === "POST /api/commands/jobs") && answer.status === 409 && answer.code === "exec_unsupported"
+  || answer.code === "machine_profile" || answer.code === "not_found" && answer.status === 404 || answer.code === "method_not_allowed" || answer.status === 405;
 
 it.each(["refusing every call", "answering only its snapshot and panes", "not listening"])("answers every failed herdr call with its own words while herdr is %s", async (mode) => {
   const dir = state();
@@ -594,6 +597,9 @@ it.each(["refusing every call", "answering only its snapshot and panes", "not li
   const server = launch(dir, { XDG_CONFIG_HOME: config, HERDR_REMOTE_SOCKET: "", HERDR_REMOTE_SESSION: "a" });
   await bounded(server.ready, 20_000);
   const answers = await walk((path, init) => owner(dir, path, init), calls);
+  // Only herdr-core has machine.exec. A legacy herdr profile must refuse a valid command locally.
+  expect(answers.find(answer => answer.route === "POST /api/commands/exec")).toMatchObject({ status: 409, code: "exec_unsupported" });
+  expect(answers.find(answer => answer.route === "POST /api/commands/jobs")).toMatchObject({ status: 409, code: "exec_unsupported" });
   const shown = answers.filter((answer) => [marker, socket, dirname(socket), realpathSync(dir)].some((text) => answer.text.includes(text) || answer.headers.includes(text)));
   expect(shown.map((answer) => `${answer.route} ${answer.status} ${answer.text.slice(0, 160)}`)).toEqual([]);
   if (mode !== "not listening") {

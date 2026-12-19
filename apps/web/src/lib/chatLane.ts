@@ -1,6 +1,7 @@
 import { useLayoutEffect, type RefObject } from "react";
 
-import { chatLaneLength, useSettings } from "./settings.ts";
+import { chatLaneLength } from "./settings.ts";
+import { useSettingsSelector } from "./settingsSelectors.ts";
 
 /**
  * A percentage would resolve against each column's own box and leave them a gutter apart. The lane's
@@ -8,11 +9,11 @@ import { chatLaneLength, useSettings } from "./settings.ts";
  * moves Wide's 72rem.
  */
 function useLaneOf(target: RefObject<HTMLElement | null>, locate: () => HTMLElement | null, key: string | null): void {
-  const { settings } = useSettings();
+  const chatWidth = useSettingsSelector((settings) => settings.chatWidth);
   useLayoutEffect(() => {
     const surface = target.current;
     if (!surface) return;
-    const pane = settings.chatWidth === "default" ? locate() : null;
+    const pane = chatWidth === "default" ? locate() : null;
     if (!pane) {
       surface.style.removeProperty("--chat-w");
       return;
@@ -25,7 +26,7 @@ function useLaneOf(target: RefObject<HTMLElement | null>, locate: () => HTMLElem
     const observer = new ResizeObserver(apply);
     observer.observe(pane);
     return () => observer.disconnect();
-  }, [target, key, settings.chatWidth]);
+  }, [target, key, chatWidth]);
 }
 
 export function usePaneLane(stack: RefObject<HTMLElement | null>): void {

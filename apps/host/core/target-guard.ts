@@ -17,12 +17,13 @@ import { servedSelection, servesCommands } from "../approvals/codex.ts";
 import { withCheck } from "../herdr/channel.ts";
 import { HerdrError, type ProcessInfo } from "../herdr/client.ts";
 import { CONSOLE_HOSTS, startShellOf, windowsProgram } from "../herdr-core/core-wire-parts.ts";
-import { agySelection } from "../panes/agy-selection.ts";
+import { agyBinding, agySelection } from "../panes/agy-selection.ts";
 import type { PendingIdentity } from "../panes/pending-input.ts";
 import { plainPosixShell } from "../platform/shell-quote.ts";
 import * as windowsProcesses from "../platform/windows-processes.ts";
 import { ovisWriter, type OvisSource, type Writer, type WriteTargetGuard } from "../terminal/input-ledger.ts";
 import { checkPiTarget, piBinding, piPinLost, piTarget, submittedPi } from "./pi-target.ts";
+import { omoRequiresLivePin, omoSwitchedFrom } from "./omo-target.ts";
 
 export const TARGET_CHANGED_FAULT = {
   code: "pending_target_changed",
@@ -134,7 +135,7 @@ export function verifyOmoArrival(
   if (identity.agent !== "omo") {
     throw withCheck(new HerdrError(TARGET_CHANGED_FAULT.code, TARGET_CHANGED_FAULT.message), "omo-arrival-agent-changed");
   }
-  if (!allowSameAgentHold && identity.omoSession !== submitted.omoDisplayedSession) {
+  if (!allowSameAgentHold && omoSwitchedFrom(submitted.omoDisplayedSession, identity)) {
     throw withCheck(new HerdrError(TARGET_CHANGED_FAULT.code, TARGET_CHANGED_FAULT.message), "omo-arrival-session-changed");
   }
 }
@@ -195,7 +196,6 @@ export async function windowsShellIdle(
 
 export interface TargetWriterDeps {
   readonly currentLifetime?: (() => string | undefined) | undefined;
-  readonly omoRequiresLivePin: (agent: string | null | undefined) => boolean;
   readonly omoSessionOf: (paneId: string) => { sessionId: string } | null | undefined;
   readonly verifyLiveOmoOwner: (paneId: string, pinned: PendingIdentity, pane?: HerdrPane) => Promise<boolean>;
   readonly stillInFront: (paneId: string, current: number | null | undefined, pinned?: PendingIdentity | null, agentOnly?: boolean, pane?: HerdrPane) => Promise<void>;
@@ -259,6 +259,8 @@ export function createTargetWriter(
     // a loss any send of the message recorded on the shared Pi pin after this one arrived (pi-target.ts), read without awaiting
     if (identity.piConflict || piPinLost(identity)) return fail(targetChanged("pi-pin-lost"));
     const pane = livePane();
+    if (identity.agent === "agy" && identity.pendingTarget !== undefined &&
+        (!pane || agyBinding(pane, identity.agySelection, deps.currentLifetime?.()) !== identity.pendingTarget)) return fail(targetChanged("agy-binding-changed"));
     if (identity.agent === "pi" && identity.pendingTarget !== undefined &&
         (!pane || piBinding(pane, identity.piSession, deps.currentLifetime?.()) !== identity.pendingTarget)) return fail(targetChanged("pi-binding-changed"));
     if (identity.codexSelection !== undefined || identity.agent === "codex") {
@@ -281,7 +283,7 @@ export function createTargetWriter(
     if (expectedAgyVisit !== undefined && agyVisit(paneId) !== expectedAgyVisit) {
       return fail(targetChanged("agy-visit-changed-before-write"));
     }
-    if (identity.agent === "omo" && !deps.omoRequiresLivePin(identity.agent) && identity.omoSession != null) {
+    if (identity.agent === "omo" && !omoRequiresLivePin(identity.agent) && identity.omoSession != null) {
       if (deps.omoSessionOf(paneId)?.sessionId !== identity.omoSession) {
         return fail(targetChanged("omo-session-changed"));
       }
@@ -300,7 +302,7 @@ export function createTargetWriter(
         if (!proven) return fail(targetChanged("codex-unproven"));
       }
     }
-    if (deps.omoRequiresLivePin(identity.agent)) {
+    if (omoRequiresLivePin(identity.agent)) {
       const proven = await deps.verifyLiveOmoOwner(paneId, identity, pane).catch(() => false);
       if (!proven) return fail(targetChanged("omo-owner-unproven"));
     }

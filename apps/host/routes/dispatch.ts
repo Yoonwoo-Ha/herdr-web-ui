@@ -55,6 +55,8 @@ import { localRoutes } from "./local-routes.ts";
 import { askedRoutes } from "./asked-routes.ts";
 import { browserRoutes } from "./browser-routes.ts";
 import { delegationRoutes } from "./delegation-routes.ts";
+import { machineExecRoute } from "./machine-exec.ts";
+import { nativeTaskRoutes } from "./native-task-routes.ts";
 import { handlePortalRequest } from "../services/access/portal.ts";
 import { handleAccountRequest } from "../account/routes.ts";
 import { handleRelayRequest } from "../relay/routes.ts";
@@ -179,7 +181,7 @@ export interface ServerContext {
 /** the route groups in the order handleRequest asks them */
 const ROUTE_GROUPS: readonly ((route: RouteRequest) => RouteAnswer | Promise<RouteAnswer>)[] = [
   pcRoutes, deviceRoutes, updateRoutes, accountRoutes, serviceRoutes, usageRoutes, notifyRoutes, healthRoutes, runtimeRoutes, moveSuggestionRoutes,
-  browserRoutes, auditRoutes, delegationRoutes, localRoutes, askedRoutes,
+  browserRoutes, auditRoutes, delegationRoutes, nativeTaskRoutes, machineExecRoute, localRoutes, askedRoutes,
 ];
 
 export async function handleRequest(request: Request, ctx: ServerContext): Promise<Response | undefined> {

@@ -124,6 +124,7 @@ export const MACHINES_JA: Record<string, string> = {
   "Update this PC's Ovis": "この PC の Ovis を更新",
   "Update this PC's Ovis on that PC": "その PC で Ovis を更新してください",
   "It is older than this app and runs on its own, so it cannot be updated from here.": "このアプリより古いバージョンが単独で動いているため、ここからは更新できません。",
+  "Open {name} in Ovis in a new tab": "新しいタブで {name} の Ovis を開く",
   "Open that PC's Ovis": "その PC の Ovis を開く",
   "Open it on that PC or through its own tailnet address:": "その PC 上で、またはその PC の tailnet アドレスで開いてください:",
   "{name}'s own Ovis needs an update to reconnect{others}.": "{name} の Ovis を更新すると再接続できます{others}。",

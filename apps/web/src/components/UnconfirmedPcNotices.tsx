@@ -7,7 +7,7 @@ import { ACCOUNT_SIGN_OUT_EVENT, indexedAccountService, type AccountService } fr
 import { AccountServiceError, SignedOutError, type DirectoryPc } from "../../../../packages/account/service-wire.ts";
 import type { AccountProvider, AccountSession } from "../../../../packages/account/store.ts";
 import { useT } from "../lib/i18n.ts";
-import { useSettings } from "../lib/settings.ts";
+import { useResolvedLanguage } from "../lib/settingsSelectors.ts";
 import { refusal, type Problem } from "./pcAddRefusals.ts";
 import { usePcRemoval } from "./usePcRemoval.tsx";
 
@@ -155,7 +155,7 @@ function UnconfirmedPcNotice({ pc, session, service, now, retry, onSignInAgain, 
   readonly onClose: () => void;
 }) {
   const t = useT();
-  const { resolvedLanguage } = useSettings();
+  const resolvedLanguage = useResolvedLanguage();
   const added = Date.parse(pc.added_at);
   // the account service names a window only for a listing that asks to join; null or absent, the card is as it was
   const [toldExpired, setToldExpired] = useState(false);

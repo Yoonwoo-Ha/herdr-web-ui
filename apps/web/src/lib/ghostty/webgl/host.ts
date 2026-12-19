@@ -1,5 +1,5 @@
 import { autoRenderer, forcedRenderer, probeGpu, RENDERER_KEY, settingsRenderer, type AutoPick, type GpuProbe } from "../rendererPick.ts";
-import { ATLAS_SIZE, GlyphAtlas } from "./atlas.ts";
+import { ATLAS_SIZE, chooseAtlasSize, GlyphAtlas } from "./atlas.ts";
 import { LINES_PER_CELL } from "./lines.ts";
 import { GLYPH_FLOATS, GLYPH_FRAGMENT, GLYPH_VERTEX, RECT_FLOATS, RECT_FRAGMENT, RECT_VERTEX } from "./shaders.ts";
 
@@ -89,17 +89,18 @@ function instanced(gl: WebGL2RenderingContext, quad: WebGLBuffer, buffer: WebGLB
 const ATTRIBUTES: Readonly<Record<Pass, readonly number[]>> = { under: [4, 4], glyphs: [4, 4, 4, 1], over: [4, 4] };
 
 function build(gl: WebGL2RenderingContext, onFace: () => void): Programs {
+  const atlasSize = chooseAtlasSize(gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) || ATLAS_SIZE;
   const quad = gl.createBuffer()!;
   gl.bindBuffer(gl.ARRAY_BUFFER, quad);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
   const texture = gl.createTexture()!;
   gl.bindTexture(gl.TEXTURE_2D, texture);
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, ATLAS_SIZE, ATLAS_SIZE);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, atlasSize, atlasSize);
   for (const param of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, param, gl.NEAREST);
   for (const param of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, param, gl.CLAMP_TO_EDGE);
   const rect = compile(gl, RECT_VERTEX, RECT_FRAGMENT), glyph = compile(gl, GLYPH_VERTEX, GLYPH_FRAGMENT);
   return {
-    rect, glyph, quad, atlas: new GlyphAtlas(gl, texture, onFace),
+    rect, glyph, quad, atlas: new GlyphAtlas(gl, texture, onFace, atlasSize),
     rectSize: gl.getUniformLocation(rect, "size")!, glyphSize: gl.getUniformLocation(glyph, "size")!,
     rectPlaces: gl.getUniformLocation(rect, "places")!, rectPerSlot: gl.getUniformLocation(rect, "perSlot")!,
     glyphPlaces: gl.getUniformLocation(glyph, "places")!, glyphPerSlot: gl.getUniformLocation(glyph, "perSlot")!,
@@ -223,7 +224,7 @@ export class GlHost {
     // The buffer is kept: a pane draws only when it changed, and every other pane's text must stay on the backdrop
     const gl = canvas.getContext("webgl2", CONTEXT);
     if (!gl) return null;
-    if ((gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) < ATLAS_SIZE) return null;
+    if (chooseAtlasSize(gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) === 0) return null;
     try {
       return new GlHost(canvas, gl);
     } catch {
@@ -450,7 +451,7 @@ export class GlHost {
       if (pass === "glyphs") {
         gl.useProgram(p.glyph);
         gl.uniform2f(p.glyphSize, width, height);
-        gl.uniform2f(p.atlasSize, ATLAS_SIZE, ATLAS_SIZE);
+        gl.uniform2f(p.atlasSize, p.atlas.size, p.atlas.size);
         gl.uniform1i(p.glyphPlaces, 1);
         gl.uniform1i(p.glyphPerSlot, perSlot);
         gl.bindTexture(gl.TEXTURE_2D, p.atlas.texture);

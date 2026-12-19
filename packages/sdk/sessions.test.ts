@@ -56,6 +56,21 @@ function httpHost(...answers: Response[]) {
 }
 
 describe("native Ovis sessions", () => {
+  it("resolves only an unambiguous local pane with matching terminal and folder, independently of focus", async () => {
+    const own = { pane_id: "p", terminal_id: "t", workspace_id: "w", tab_id: "edit", cwd: "/repo" };
+    const answer = (...panes: unknown[]) => Response.json({ snapshot: { panes } });
+    const { calls, transport } = httpHost(answer({ ...own, pane_id: "other", terminal_id: "other", focused: true }, own),
+      answer(own, own), answer(own), answer(own));
+    const pc = createNativeClient({ transport });
+    expect(await pc.sessions.self({ terminalId: "t", cwd: "/link", physicalCwd: "/repo" }))
+      .toEqual({ paneId: "p", terminalId: "t", workspaceId: "w", tabId: "edit" });
+    await expect(pc.sessions.self({ terminalId: "t", cwd: "/repo" })).rejects.toMatchObject({ code: "self_unconfirmed" });
+    await expect(pc.sessions.self({ paneId: "p", cwd: "/other" })).rejects.toMatchObject({ code: "self_unconfirmed" });
+    await expect(pc.sessions.self({ paneId: "p", terminalId: "other", cwd: "/repo" })).rejects.toMatchObject({ code: "self_unconfirmed" });
+    await expect(pc.sessions.self({ cwd: "/repo" })).rejects.toMatchObject({ code: "invalid_self" });
+    expect(calls.map(call => call.path)).toEqual(Array(4).fill("/api/session/passive"));
+  });
+
   it("binds a remote target to the observed selection and leaves an unconfirmed Codex thread untargetable", async () => {
     const reported = (selection: unknown) => {
       const agent_session = { agent: "codex", kind: "id", value: "thread", source: "ovis:codex", selection };

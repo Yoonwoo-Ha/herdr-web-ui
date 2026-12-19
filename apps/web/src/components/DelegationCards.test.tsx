@@ -100,3 +100,33 @@ it("offers no Cancel in a pane the page only watches, nor for a PC reached throu
   expect(buttons(page.one('[data-case="other-pc"] .chat-delegation'))).not.toContain("Cancel");
   expect(buttons(page.one('[data-case="own"] .chat-delegation'))).toContain("Cancel");
 });
+
+it("loads a worker report on demand for the local driver, with untrusted paths displayed as text", async () => {
+  const { registry, tell } = fakeSessions();
+  const requests: string[] = [];
+  const row = task({ task_id: "worker-id" });
+  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (input: RequestInfo | URL) => {
+    requests.push(String(input instanceof Request ? input.url : input));
+    return Response.json({ id: row.task_id, delegationId: row.id, report: {
+      outcome: "completed", summary: "<strong>worker output</strong>", artifacts: ["report.txt"],
+    } });
+  }) as typeof fetch);
+  try {
+    page = openPage();
+    await page.render(createElement("div", null, shown(registry, [], "w1:p1"),
+      shown(registry, [], "w1:p2", { interactive: false }), shown(registry, [], "w1:p2", { machine: "other" })));
+    await tell([row]);
+    const all = [...page.container.querySelectorAll("button")].filter(button => button.textContent === "View worker report");
+    expect(all).toHaveLength(1);
+    expect(requests).toEqual([]);
+    await act(async () => { all[0]!.click(); });
+    expect(requests[0]).toEndWith("/api/native-tasks?id=worker-id");
+    const card = page.one('[data-pane="w1:p1"] .chat-delegation');
+    expect(card.textContent).toContain("Reported complete");
+    expect(card.textContent).toContain("<strong>worker output</strong>");
+    expect(card.textContent).toContain("report.txt");
+    expect(card.querySelectorAll("a")).toHaveLength(0);
+    await act(async () => { all[0]!.click(); });
+    expect(card.textContent).not.toContain("report.txt");
+  } finally { fetchSpy.mockRestore(); }
+});

@@ -80,6 +80,11 @@ and a sign-out drops the browser's trees. A PC that the host already controls ke
 An existing shared view-only connection stays saved and the browser's own tree takes its place
 in the list while available.
 
+A device-code sign-in cannot register a device key. If the browser has no registered key, a ↗
+opens that PC in the configured Ovis web app in a new tab. The URL contains only the verified
+PC ID. The web app uses its own sign-in, and the destination PC decides its permissions.
+A saved view-only row keeps its fold button beside the link.
+
 **Add to this PC** in earlier versions saved a [view-only connection](remote-pcs.md) on the PC serving the page.
 Servers with `OVIS_SIDEBAR_AUTO_LINK_ACCOUNT_PCS=1` still use this form of automatic linking.
 For example, if you open your workstation's page in a laptop browser and add a Mac, the

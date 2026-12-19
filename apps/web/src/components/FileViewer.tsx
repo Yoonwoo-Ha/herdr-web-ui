@@ -43,7 +43,7 @@ import { knownPreview, parsePreviewOffThread } from "../lib/markdownPreview.ts";
 import { outlineOf } from "../lib/markdownOutline.ts";
 import { hasPreview, type TextViewMode } from "../lib/textPreview.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
-import { useSettings } from "../lib/settings.ts";
+import { useSettingsSelector } from "../lib/settingsSelectors.ts";
 import { readFilePreviewText, SOURCE_PREVIEW_LINES, type FilePreviewText } from "../lib/filePreviewText.ts";
 import { readerHref } from "../lib/fileReader.ts";
 import type { FilePresentation } from "../lib/filePresentation.ts";
@@ -196,7 +196,7 @@ const failedSave = (error: unknown) => error instanceof FileSaveTooLargeError ? 
 export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActive = true, page = false, docked = false, pane = false, panelStart, onLocated, onFailure, revision = 0, onKind, onTogglePresentation, editable = false }: FileViewerProps) {
   const t = useT();
   const beside = docked || pane;
-  const { settings } = useSettings();
+  const editTextFiles = useSettingsSelector((settings) => settings.editTextFiles);
   const [editing, setEditing] = useState(false);
   const [editChanged, setEditChanged] = useState(false);
   const [saves, setSaves] = useState(0);
@@ -553,7 +553,7 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
   const noticed = notes.length > 0;
   const copyable = textFile && loaded !== null && !loaded.truncated;
   // shown as text (an HTML page as its source), in a pane's folder the server checks it lies in, and small enough
-  const canEdit = editable && settings.editTextFiles && !page && paneId !== null && textFile && (!htmlPage || source) && info.size <= MAX_EDITABLE_TEXT_BYTES;
+  const canEdit = editable && editTextFiles && !page && paneId !== null && textFile && (!htmlPage || source) && info.size <= MAX_EDITABLE_TEXT_BYTES;
   const draftWaits = canEdit && hasDraft(machineId, info.path);
   useEffect(() => { if (draftWaits) setEditing(true); }, [draftWaits]);
   const markdown = info?.kind === "text" && /\.(?:md|markdown)$/i.test(info.name);

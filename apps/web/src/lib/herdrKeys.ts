@@ -11,7 +11,7 @@ import type { AppActions } from "./actions.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { herdrKeys, loadHerdrUi } from "./herdrUi.ts";
 import { useT } from "./i18n.ts";
-import { useSettings } from "./settings.ts";
+import { useSettingsSelector } from "./settingsSelectors.ts";
 import { isAppShortcut, isRecordingShortcut, shortcutEventKey, type ShortcutEventLike } from "./shortcuts.ts";
 
 /**
@@ -127,9 +127,10 @@ function keepsKeys(target: EventTarget | null): boolean {
 }
 
 export function useHerdrPrefixKeys(actions: AppActions, enabled: boolean, notice: (text: string) => void): boolean {
-  const { settings } = useSettings();
+  const herdrPrefixKeys = useSettingsSelector((settings) => settings.herdrPrefixKeys);
+  const shortcutOverrides = useSettingsSelector((settings) => settings.shortcutOverrides);
   const t = useT();
-  const on = enabled && settings.herdrPrefixKeys;
+  const on = enabled && herdrPrefixKeys;
   const [armed, setArmed] = useState(false);
   useEffect(() => {
     setArmed(false);
@@ -141,7 +142,7 @@ export function useHerdrPrefixKeys(actions: AppActions, enabled: boolean, notice
       const keys = herdrKeys();
       const map = keys === null ? null : compileHerdrKeys(keys);
       if (map === null || isRecordingShortcut()) return;
-      if (keepsKeys(event.target) || isAppShortcut(event, settings.shortcutOverrides)) { if (waiting) disarm(); return; }
+      if (keepsKeys(event.target) || isAppShortcut(event, shortcutOverrides)) { if (waiting) disarm(); return; }
       const step = herdrKeyStep(map, waiting, event);
       if (step.kind === "ignore") return;
       if (step.kind === "pass") { if (waiting) disarm(); return; }
@@ -162,6 +163,6 @@ export function useHerdrPrefixKeys(actions: AppActions, enabled: boolean, notice
       window.removeEventListener("pointerdown", disarm, true);
       document.removeEventListener("visibilitychange", disarm);
     };
-  }, [on, actions, notice, t, settings.shortcutOverrides]);
+  }, [on, actions, notice, t, shortcutOverrides]);
   return armed;
 }

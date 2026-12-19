@@ -28,7 +28,8 @@ import { rosterPanes } from "../lib/dagPane.ts";
 import { useSidebarStatus } from "../lib/sidebarActivity.tsx";
 import { filterWorkspaceGroups, machineFilter } from "../lib/sidebarFilter.ts";
 import { useSidebarFilter } from "../lib/sidebarFilterContext.ts";
-import { showsWorkspaceTree, useSettings } from "../lib/settings.ts";
+import { showsWorkspaceTree } from "../lib/settings.ts";
+import { shallowEqual, useSettingsSelector } from "../lib/settingsSelectors.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { SHEET_QUERY } from "../lib/sheets.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
@@ -113,12 +114,17 @@ export interface SidebarProps {
 
 export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, selectedPaneId, actions, watching = false, agentOwnItems }: SidebarProps) {
   const t = useT();
-  const { settings } = useSettings();
-  const twoLine = settings.sidebarRows === "two";
+  const { twoLine, agentTree, backgroundApart, autoTabNames, sidebarContext } = useSettingsSelector(
+    (s) => ({
+      twoLine: s.sidebarRows === "two",
+      agentTree: showsWorkspaceTree(s),
+      backgroundApart: s.sidebarBackgroundWorkspaces,
+      autoTabNames: s.autoTabNames,
+      sidebarContext: s.sidebarContext,
+    }),
+    shallowEqual,
+  );
   const firstLines = useSyncExternalStore(subscribeTabLabels, shownTabLabels, shownTabLabels);
-  // Settings → Appearance → Agents under workspaces, and always with the sidebar switch's Workspaces: that list alone
-  // would show no agent at all, where Better Sidebar's Spaces tab lists what runs under each space
-  const agentTree = showsWorkspaceTree(settings);
   const machineId = useMachineId();
   const snapshot = useOptimisticSnapshot(machineId, rawSnapshot);
   const pressPane = useContext(PanePressContext);
@@ -146,7 +152,6 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
   }, [branches, machineId, reportBranches]);
   const [filterFolds, setFilterFolds] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const filtering = filtered !== null;
-  const backgroundApart = settings.sidebarBackgroundWorkspaces;
   const [backgroundCollapsed, setBackgroundCollapsed] = useState(() => storedBackgroundFolded(machineId));
   const [backgroundFilterFold, setBackgroundFilterFold] = useState<boolean | null>(null);
   useEffect(() => {
@@ -733,7 +738,7 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
     const singlePaneTab = (paneCountByTab.get(pane.tab_id) ?? 1) === 1;
     const ownTitle = pane.label?.trim() || agent?.title?.trim() || pane.title?.trim() || displayPaneTitle(pane);
     const hasLabel = Boolean(pane.label?.trim());
-    const learnedTitle = isAgent && !hasLabel && settings.autoTabNames ? learnedAgentTitle(pane, ownTitle, machineId, firstLines, entry.canonicalAgent) : null;
+    const learnedTitle = isAgent && !hasLabel && autoTabNames ? learnedAgentTitle(pane, ownTitle, machineId, firstLines, entry.canonicalAgent) : null;
     const hasOwnTitle = hasLabel || (isAgent && hasAgentConversationTitle(pane, ownTitle, machineId, entry.canonicalAgent));
     const tabDrivenTitle = isAgent && !hasLabel && distinctCustomTab !== null && (singlePaneTab || (!hasOwnTitle && learnedTitle === null)) ? distinctCustomTab : null;
     const title = tabDrivenTitle ?? learnedTitle ?? ownTitle;
@@ -772,7 +777,7 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
         <span className="workspace-agent-badges inline-flex flex-[0_1000_auto] items-center min-w-0 overflow-hidden">
           <BackgroundBadge count={online ? pane.background_tasks : 0} />
           <PlanBadge plan={online ? pane.plan : undefined} />
-          <ContextBadge context={online && settings.sidebarContext ? pane.context : undefined} />
+          <ContextBadge context={online && sidebarContext ? pane.context : undefined} />
         </span>
         <span className={PANE_META_CLASS}>{online && pane.restore_error ? <RestoreErrorBadge reason={pane.restore_error} /> : isAgent ? <StatusBadge compact status={online ? sidebarStatus(machineId, pane) : undefined} /> : null}</span>
       </button>
@@ -891,7 +896,7 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
           const activeCustomTab = activeTab ? customTabLabel(activeTab, activeTabPlace) : null;
           const activeSinglePaneTab = (paneCountByTab.get(pane.tab_id) ?? 1) === 1;
           const tabPaneOverride = paneEntry && !pane.label?.trim() && activeSinglePaneTab && activeCustomTab !== null && activeCustomTab !== workspace.label ? activeCustomTab : null;
-          const learnedPaneTitle = paneEntry && settings.autoTabNames
+          const learnedPaneTitle = paneEntry && autoTabNames
             ? learnedAgentTitle(pane, pane.title?.trim() || paneTitle(pane), machineId, firstLines, paneEntry.canonicalAgent)
             : null;
           const syncedPaneTitle = tabPaneOverride ?? learnedPaneTitle;

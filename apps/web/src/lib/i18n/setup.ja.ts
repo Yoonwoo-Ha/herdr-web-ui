@@ -80,7 +80,7 @@ export const SETUP_JA: Record<string, string> = {
   "Agent skills": "エージェントスキル",
   "Installed {version} · this Ovis {app}": "インストール済み {version} · この Ovis {app}",
   "Your copy is customized, so Ovis leaves it as it is: {path}": "変更されたコピーのため、Ovis はそのままにします: {path}",
-  "Ovis keeps these skills in ~/.agents/skills and Claude Code's skills folder, current with this version, so an agent in its terminals can use Ovis. A copy you edited or linked stays as it is.": "Ovis はこれらのスキルを ~/.agents/skills と Claude Code のスキルフォルダーにこのバージョンに合わせて置き、ターミナルのエージェントが Ovis を使えるようにします。編集またはリンクしたコピーはそのままです。",
+  "Ovis updates these skills in ~/.agents/skills and in the skills folders of Claude Code and Antigravity when present. Copies you edited or linked stay as they are.": "Ovis は ~/.agents/skills と、Claude Code や Antigravity のスキルフォルダーがあればそこでもスキルを更新します。編集またはリンクしたコピーはそのままです。",
   "Removed: Ovis installs none until you install them again.": "削除済み: もう一度インストールするまで Ovis はインストールしません。",
   "Update to {version}": "{version} に更新",
   "Read usage from": "使用量の取得元 PC",

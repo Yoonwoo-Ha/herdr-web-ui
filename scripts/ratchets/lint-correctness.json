@@ -393,7 +393,6 @@
   "apps/web/src/lib/relay/accountController.ts": 2,
   "apps/web/src/lib/relay/firstAccountOpen.test.ts": 1,
   "apps/web/src/lib/relay/otherPcsShell.order.test.ts": 1,
-  "apps/web/src/lib/relay/otherPcsShell.ts": 1,
   "apps/web/src/lib/relay/pcHub.conformance.test.ts": 2,
   "apps/web/src/lib/relay/pcLinks.test.ts": 3,
   "apps/web/src/lib/relay/pcSweep.test.ts": 2,

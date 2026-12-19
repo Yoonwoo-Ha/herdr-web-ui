@@ -30,6 +30,7 @@ export class CodexPreview {
     readonly target: CodexPreviewTarget,
     private readonly currentFile: () => boolean,
     private readonly emit: (frame: ConversationDeltaMessage) => void,
+    private readonly verifyFile?: () => Promise<boolean>,
   ) {}
 
   close(): void {
@@ -49,12 +50,18 @@ export class CodexPreview {
       && herdrSocketPath() === this.target.socket && !servesCommands(this.paneId) && hcMachine() === null;
   }
 
+  private async currentAsync(): Promise<boolean> {
+    if (!this.current()) return false;
+    if (this.verifyFile && !(await this.verifyFile())) return false;
+    return this.current();
+  }
+
   private async selected(): Promise<Owner | null> {
     const { home, path, terminal, threadId } = this.target;
     const { panes } = await sessionSnapshot();
     const pane = panes.find(item => item.pane_id === this.paneId);
     if (!pane || !pane.cwd || pane.terminal_id !== terminal || pane.agent_session?.source === OVIS_CODEX_SOURCE
-      || pane.agent !== "codex" || terminal.includes("/") || !this.current()) return null;
+      || pane.agent !== "codex" || terminal.includes("/") || !(await this.currentAsync())) return null;
     const report = codexResumeObservation(this.paneId, terminal);
     if (report === null || (report && report.threadId !== threadId)) return null;
     const owner = await codexDisplayProcess(pane, home, { threadId, hint: report?.threadId ? report : null });
@@ -62,7 +69,7 @@ export class CodexPreview {
     const match = await codexTranscriptPath(this.paneId, pane.cwd, home, panes);
     if (match ? match.path !== path || match.how === "served"
       : (await codexDisplayRollout(pane, report?.threadId ? report : null, home))?.path !== path) return null;
-    return this.current() && processStartIdentity(owner.pid) === owner.birth && codexResumeObservation(this.paneId, terminal) === report ? owner : null;
+    return (await this.currentAsync()) && processStartIdentity(owner.pid) === owner.birth && codexResumeObservation(this.paneId, terminal) === report ? owner : null;
   }
 
   private changed = (text: string | null): void => {
@@ -79,7 +86,7 @@ export class CodexPreview {
   }
 
   private async sample(): Promise<void> {
-    if (!this.current()) return this.invalidate();
+    if (!(await this.currentAsync())) return this.invalidate();
     if (!this.dispose) {
       const owner = await this.selected();
       if (!owner) return;

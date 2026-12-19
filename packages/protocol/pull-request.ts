@@ -160,3 +160,27 @@ export interface PullRequestsOverviewResponse {
   repos_checked: number;
   cli_warning: { code: string; message: string } | null;
 }
+
+/** One account `gh auth status` lists on the PC: never its token */
+export interface GitHubCliAccount {
+  host: string;
+  login: string;
+  /** the account gh uses for this host; an older gh that does not say is read as false */
+  active: boolean;
+}
+
+/**
+ * GET /api/workspace/github/status: whether the PC has the GitHub CLI (gh), and which accounts it is
+ * signed in to. An empty `accounts` means gh is there but signed in to none (or only with a broken token).
+ */
+export type GitHubCliStatus = { gh: "missing" } | { gh: "found"; accounts: GitHubCliAccount[] };
+
+/**
+ * POST /api/workspace/github/sign-in: a new tab on the PC runs `gh auth login` in its shell, in the workspace
+ * `workspace_id` names, or in a new workspace without one. The answer names the new pane to open.
+ */
+export interface GitHubSignInRequest { workspace_id?: string | null }
+export interface GitHubSignInStarted { pane_id: string; workspace_id: string }
+
+/** what the sign-in tab types into its shell: the browser flow, HTTPS for git, on github.com */
+export const GITHUB_SIGN_IN_COMMAND = "gh auth login --hostname github.com --git-protocol https --web";

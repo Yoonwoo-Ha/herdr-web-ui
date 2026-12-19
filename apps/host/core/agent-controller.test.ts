@@ -14,7 +14,7 @@ it.skipIf(process.platform !== "linux" && process.platform !== "darwin")("only s
   const host = join(root, "host");
   const sessions = new SessionManager(() => "runtime");
   const agents = new AgentController({ codexStatuslineHome: () => host }, sessions);
-  const create = spyOn(sessions, "create").mockResolvedValue({ workspace_id: "w", pane_id: "local-codex" });
+  const create = spyOn(sessions, "create").mockResolvedValue({ workspace_id: "w", pane_id: "local-codex", terminal_id: "local-codex" });
   const start = spyOn(herdr, "agentStart").mockResolvedValue({});
   const agent = { kind: "codex", name: "local-codex" };
   try {
@@ -40,7 +40,7 @@ for (const result of ["ready", "unavailable", "replaced", "queue failed", "repla
     const steps: string[] = [];
     const create = spyOn(sessions, "create").mockImplementation(async () => {
       steps.push("create");
-      return { workspace_id: "w", pane_id: "p" };
+      return { workspace_id: "w", pane_id: "p", terminal_id: "terminal" };
     });
     const launch = spyOn(launcher, "agentLaunch").mockImplementation(async (paneId, agent, launched) => {
       steps.push(`launch ${paneId} ${String(agent.kind)}`);

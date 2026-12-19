@@ -7,7 +7,7 @@ import { chatMathRangeText, chatSelectionClipboardPayload } from "../lib/markdow
 import { PaneShownContext } from "../lib/paneSubmitContext.ts";
 import { addedReplyComments, replyComments, type ReplyComment } from "../lib/replyComments.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
-import { useSettings } from "../lib/settings.ts";
+import { useSettingsSelector } from "../lib/settingsSelectors.ts";
 import { formatKeys, isMacPlatform, isRecordingShortcut, matchShortcut, modalOpenBesides, shortcutDisplayKeys } from "../lib/shortcuts.ts";
 import { cn } from "./ui/cn.ts";
 import { UiPopover, UiPopoverContent, UiPopoverTrigger } from "./ui/Popover.tsx";
@@ -176,8 +176,8 @@ function replyCommentWasSaved(key: string, words: string): void {
 
 export function ReplyCommentAction({ scroller, storageKey, paneKey }: { scroller: RefObject<HTMLDivElement | null>; storageKey: string; paneKey: string | null }) {
   const t = useT();
-  const { settings } = useSettings();
-  const quoteKeys = formatKeys(shortcutDisplayKeys("quote-chat", settings.shortcutOverrides)).join("+");
+  const shortcutOverrides = useSettingsSelector((settings) => settings.shortcutOverrides);
+  const quoteKeys = formatKeys(shortcutDisplayKeys("quote-chat", shortcutOverrides)).join("+");
   const layer = useRef<HTMLDivElement>(null);
   const [offer, setOffer] = useState<Placed | null>(null);
   const [form, setForm] = useState<(Placed & { docked: boolean }) | null>(null);
@@ -306,7 +306,7 @@ export function ReplyCommentAction({ scroller, storageKey, paneKey }: { scroller
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || isRecordingShortcut() || modalOpenBesides(null)
-        || matchShortcut(event, isMacPlatform(), settings.shortcutOverrides) !== "quote-chat") return;
+        || matchShortcut(event, isMacPlatform(), shortcutOverrides) !== "quote-chat") return;
       const target = event.target;
       if (target instanceof Element && (target.closest("input, textarea, [contenteditable]:not([contenteditable='false'])") !== null)) return;
       const root = scroller.current;
@@ -317,7 +317,7 @@ export function ReplyCommentAction({ scroller, storageKey, paneKey }: { scroller
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [fits, offer, quote, scroller, settings.shortcutOverrides]);
+  }, [fits, offer, quote, scroller, shortcutOverrides]);
   const updateComment = (value: string) => {
     if (form !== null) writeReplyCommentDraft(self, replyCommentDraftKey(storageKey, form.quote), value, copy.current ? comment : null);
     copy.current = false;

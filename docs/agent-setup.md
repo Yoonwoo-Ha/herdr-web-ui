@@ -21,9 +21,13 @@ yours (an **Add**, a code, a number), and never uses `sudo`.
 
 ## Keeping the skill at hand
 
+The workspace skill points to offline guides for the SDK, agents, machines, orchestration,
+browser control and recovery. Run `ovis sdk guide` to see the topics. The installed CLI
+provides the guide text without adding files to your skills directory.
+
 On a PC that runs Ovis, Ovis keeps this skill and the [ovis-workspace skill](../skills/ovis-workspace/SKILL.md) in
 `~/.agents/skills` (Codex, OpenCode, pi, Gemini CLI and other agents read it) and, where Claude Code's folder exists,
-in its skills folder (`CLAUDE_CONFIG_DIR`, else `~/.claude/skills`). It installs them on every start and after every
+in its skills folder (`CLAUDE_CONFIG_DIR`, else `~/.claude/skills`). With an existing Antigravity config it also installs them in `~/.gemini/config/skills`. It installs them on every start and after every
 update, so each copy matches the running `ovis`, with that version in its frontmatter (`metadata.version`) and a
 `.ovis-skill.json` record beside it. Only a copy with that record is Ovis's: one you edited, linked or put there
 yourself (with the curl below, too) stays as it is, as does a skills folder linked out of your home, and Settings →

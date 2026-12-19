@@ -64,6 +64,7 @@ export interface PaneAttachDeps {
   /** the bytes of history this device keeps for a herdr-core terminal (Settings > Terminal > Scrollback) */
   scrollbackBytesRef: RefObject<number>;
   followRef: RefObject<boolean>;
+  keepWidthRef?: RefObject<boolean>;
   followCursorRef: RefObject<() => void>;
   leaveRef: RefObject<() => void>;
   shownRef: RefObject<boolean>;
@@ -71,7 +72,7 @@ export interface PaneAttachDeps {
 }
 
 export function usePaneAttach(deps: PaneAttachDeps): void {
-  const { activeRef, autoSelected, cached, watched, coarseRef, deferAttachRef, fontSettledRef, draftPaneRef, findOpenRef, fitRef, fittedRef, fixedGridRef, frameGateRef, hyperlinksRef, hostRef, machineId, mirrored, modifyOtherKeysRef, observeRef, paneId, pending, presented, presentationRef, releaseRef, releasedRef, retireOutputRef, secretRef, setDraft, setComposing, setEnded, setHeld, setInputError, setInputReady, setOutputError, setOutputReady, setReleased, setSecret, setUnsupported, setWatching, sharedGridRef, socketRef, stalledRef, terminalId, termRef, chatViewRef, cancelLeaveRef, cachedRef, watchingRef, keyboardHoldsRef, followRef, followCursorRef, leaveRef, shownRef, typeAheadRef, scrollbackBytesRef } = deps;
+  const { activeRef, autoSelected, cached, watched, coarseRef, deferAttachRef, fontSettledRef, draftPaneRef, findOpenRef, fitRef, fittedRef, fixedGridRef, frameGateRef, hyperlinksRef, hostRef, machineId, mirrored, modifyOtherKeysRef, observeRef, paneId, pending, presented, presentationRef, releaseRef, releasedRef, retireOutputRef, secretRef, setDraft, setComposing, setEnded, setHeld, setInputError, setInputReady, setOutputError, setOutputReady, setReleased, setSecret, setUnsupported, setWatching, sharedGridRef, socketRef, stalledRef, terminalId, termRef, chatViewRef, cancelLeaveRef, cachedRef, watchingRef, keyboardHoldsRef, followRef, keepWidthRef, followCursorRef, leaveRef, shownRef, typeAheadRef, scrollbackBytesRef } = deps;
 
   // Reset on a pane or terminal replacement: a herdr restart can keep the pane ID.
   // Old composition timers must never see the new terminal.
@@ -91,7 +92,7 @@ export function usePaneAttach(deps: PaneAttachDeps): void {
     setUnsupported(false);
     fixedGridRef.current = false;
     sharedGridRef.current = null;
-    hostRef.current?.toggleAttribute("data-adopted-grid", observeRef.current);
+    hostRef.current?.toggleAttribute("data-adopted-grid", observeRef.current || keepWidthRef?.current === true);
     secretRef.current = null;
     setSecret(null);
     term.options.disableStdin = observeRef.current;
@@ -131,7 +132,8 @@ export function usePaneAttach(deps: PaneAttachDeps): void {
     if (presented) holdViews();
     const attach = (focusMoved = false): void => {
       const held = keyboardHoldsRef.current(true);
-      if (!held) {
+      const keepingWidth = keepWidthRef?.current === true;
+      if (!held && !keepingWidth) {
         try {
           fit?.fit();
           fittedRef.current();
@@ -142,7 +144,7 @@ export function usePaneAttach(deps: PaneAttachDeps): void {
       typeAheadRef.current(paneId);
       // a pane that comes to this terminal keeps as much history as Settings says now; one that keeps none stays so
       if ((term.options.scrollback ?? 0) > 0) term.options.scrollback = scrollbackBytesRef.current;
-      socket.attach(paneId, term.cols, term.rows, chatViewRef.current || away || !shownRef.current || followRef.current || held, true);
+      socket.attach(paneId, term.cols, term.rows, chatViewRef.current || away || !shownRef.current || followRef.current || keepingWidth || held, true);
       // no blur or hidden comes for a tab already out of use: it lets go of this pane after a moment too
       if (away) leaveRef.current();
       // the chat lens covers the grid and its composer takes the keyboard: focusing the hidden

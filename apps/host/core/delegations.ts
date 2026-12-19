@@ -81,7 +81,7 @@ interface Entry {
   sending?: Sending | undefined;
   /** settles once the send ended and its result is in the record */
   readonly sent: Promise<void>;
-  /** typed with no turn the agent names (Claude, Pi): the task follows the target's own status instead */
+  /** typed with no turn the agent names (Claude, Pi, Agy): the task follows the target's own status instead */
   untracked?: boolean;
   /** the cancel on its way: a second cancel answers what this one does */
   cancelling?: Promise<Delegation> | undefined;
@@ -185,7 +185,7 @@ export class DelegationBook {
    * keeps: a pane ID a move made new is the same pane here.
    */
   delegate(source: DelegationSource, to: string, message: string, key: string, request: unknown,
-    roster: { from: string | null; to: string | null; status?: string }, pin: DelegationPin): { delegation: Delegation; sent: Promise<void>; replayed: boolean } {
+    roster: { from: string | null; to: string | null; status?: string; taskId?: string }, pin: DelegationPin): { delegation: Delegation; sent: Promise<void>; replayed: boolean } {
     const replayed = this.replay(source, key, request);
     if (replayed) return replayed;
     const from = source.pane;
@@ -196,6 +196,7 @@ export class DelegationBook {
     const now = this.tick();
     const delegation: Delegation = {
       id: this.ports.newId(), from, from_agent: roster.from, to, to_agent: roster.to,
+      ...(roster.taskId && { task_id: roster.taskId }),
       summary: summaryOf(message), state: "sent", created_at: now, updated_at: now,
     };
     const sending = this.ports.send({ id: delegation.id, paneId: to, text: message, binding: pin.binding, grant: source.grant });

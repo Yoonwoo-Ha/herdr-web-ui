@@ -80,7 +80,7 @@ export const SETUP_ZH: Record<string, string> = {
   "Agent skills": "智能体技能",
   "Installed {version} · this Ovis {app}": "已安装 {version} · 此 Ovis {app}",
   "Your copy is customized, so Ovis leaves it as it is: {path}": "该副本已被修改，Ovis 不会改动它：{path}",
-  "Ovis keeps these skills in ~/.agents/skills and Claude Code's skills folder, current with this version, so an agent in its terminals can use Ovis. A copy you edited or linked stays as it is.": "Ovis 会将这些技能按当前版本保存在 ~/.agents/skills 和 Claude Code 的技能文件夹中，让终端里的智能体可以使用 Ovis。你修改或链接的副本保持不变。",
+  "Ovis updates these skills in ~/.agents/skills and in the skills folders of Claude Code and Antigravity when present. Copies you edited or linked stay as they are.": "Ovis 会在 ~/.agents/skills 和已有的 Claude Code 及 Antigravity 技能文件夹中更新这些技能。你修改或链接的副本保持不变。",
   "Removed: Ovis installs none until you install them again.": "已移除：在你重新安装前，Ovis 不会安装。",
   "Update to {version}": "更新到 {version}",
   "Read usage from": "用量来源 PC",

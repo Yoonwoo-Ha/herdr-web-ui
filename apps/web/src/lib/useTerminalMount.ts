@@ -88,6 +88,8 @@ export interface TerminalMountDeps {
   fixedGridRef: RefObject<boolean>;
   followCursorRef: RefObject<() => void>;
   followRef: RefObject<boolean>;
+  /** Settings -> Terminal -> Terminal display mode: keeps the pane's original width on the PC instead of resizing the pty */
+  keepWidthRef?: RefObject<boolean>;
   frameGateRef: RefObject<FrameGate>;
   heldRef: RefObject<boolean>;
   hostRef: RefObject<HTMLDivElement | null>;
@@ -200,7 +202,7 @@ export interface TerminalMountDeps {
 
 
 export function useTerminalMount(deps: TerminalMountDeps): void {
-  const { setTerminalHistory, scrollbackBytesRef, predictiveEchoRef, typeAheadRef, activeRef, baseFontRef, chatViewRef, clipboardTimerRef, coarseRef, commitPendingText, draftHeldForRef, findOpenRef, fitRef, fittedRef, fixedGridRef, followCursorRef, followRef, frameGateRef, heldRef, hostRef, keyboardHoldsRef, lineScroll, machineId, machineSessions, mirroredRef, mirrorWrapRef, observeRef, openFileRef, openWebRef, reuseExternalLinkTabRef, colors, paneRef, pendingEpochRef, pendingScopeRef, presentedRef, reassertIfStaleRef, secretRef, secretNowRef, sessionRef, setConnected, setConnectedBefore, setConversationPushes, setInputError, setInputReady, setResumeHeld, setTerminal, sharedGridRef, shownRef, sizesPty, socketRef, syncNativeScrollRef, tRef, termRef, terminalFontFamily = "", terminalFontSize, wheelStateRef } = deps;
+  const { setTerminalHistory, scrollbackBytesRef, predictiveEchoRef, typeAheadRef, activeRef, baseFontRef, chatViewRef, clipboardTimerRef, coarseRef, commitPendingText, draftHeldForRef, findOpenRef, fitRef, fittedRef, fixedGridRef, followCursorRef, followRef, keepWidthRef, frameGateRef, heldRef, hostRef, keyboardHoldsRef, lineScroll, machineId, machineSessions, mirroredRef, mirrorWrapRef, observeRef, openFileRef, openWebRef, reuseExternalLinkTabRef, colors, paneRef, pendingEpochRef, pendingScopeRef, presentedRef, reassertIfStaleRef, secretRef, secretNowRef, sessionRef, setConnected, setConnectedBefore, setConversationPushes, setInputError, setInputReady, setResumeHeld, setTerminal, sharedGridRef, shownRef, sizesPty, socketRef, syncNativeScrollRef, tRef, termRef, terminalFontFamily = "", terminalFontSize, wheelStateRef } = deps;
 
     // Where this terminal is: its pane, and whether it is active, presented, shown and not the chat view.
     // Counted on every commit that changes it: an explicit copy still waiting for herdr's text is
@@ -285,7 +287,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       const fit = term.fitter();
       const fitGrid = fit.fit.bind(fit);
       fit.fit = (): void => {
-        if (followRef.current) return;
+        if (followRef.current || keepWidthRef?.current) return;
         term.options.fontSize = baseFontRef.current;
         fitLineHeight(term);
         fitGrid();
@@ -351,6 +353,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         syncInputViewport: () => syncInputViewport(),
         keepsCoreGrid: () => keepsCoreGrid(),
         adopted: () => adopted(),
+        interactiveAdopted: () => interactiveAdopted(),
         mirrorOnly: (pane) => mirrorOnly(pane),
         scrollableMirror: () => scrollableMirror(),
         usesNativeScroll: () => usesNativeScroll(),
@@ -393,13 +396,19 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       entry.attach();
       attachTerminalWheel(term, wheelStateRef, {
         drag: (event) => mouse.wheel(event),
-        adopted: () => adopted(),
+        adopted: () => adopted() && !interactiveAdopted(),
         mirrored: () => scrollableMirror(),
         // A shell with local scrollback already scrolls through Ghostty or the browser.
         readHistory: () => host.hasAttribute("data-reading") && (term.options.scrollback === 0 || term.isAlternate || term.mouseTrackingMode !== "none"),
         oneRow: (mode) => oneRowWheel(deps.agentRef.current, socket.hasTerminalHistory(), term.isAlternate, mode),
         pan: (event) => {
-          if (!scrollableMirror() || !canPanTerminalGrid(host, event.deltaY)) return false;
+          const canInteractive = interactiveAdopted();
+          if (!(scrollableMirror() || canInteractive)) return false;
+          if (canInteractive && event.deltaY === 0) {
+            m.panned = true;
+            return true;
+          }
+          if (!canPanTerminalGrid(host, event.deltaY)) return false;
           m.panned = true;
           return true;
         },
@@ -414,7 +423,9 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       // the pty's grid: in its own, a wrapped row or a taller screen put each redraw in rows the program never drew, and
       // the old frames stayed on screen. A grid held under the soft keyboard is the keyboard's to give back (keyboardHolds).
       const keepsCoreGrid = (): boolean => !m.keyboardHeld && keptCoreGrid(socketRef.current, paneRef.current);
-      const adopted = (): boolean => observeRef.current || fixedGridRef.current || followRef.current || keepsCoreGrid();
+      const keepWidth = (): boolean => keepWidthRef?.current === true;
+      const adopted = (): boolean => observeRef.current || fixedGridRef.current || followRef.current || keepWidth() || keepsCoreGrid();
+      const interactiveAdopted = (): boolean => keepWidth() && !observeRef.current && !fixedGridRef.current && !followRef.current && !heldRef.current;
       const mirrorOnly = (pane: string | null) => mirroredRef.current && (pane === null || m.nativeFitPane !== pane);
       const scrollableMirror = (): boolean => (fixedGridRef.current || (!!paneRef.current && socket.offersWindowsFit(paneRef.current)))
         && !observeRef.current && !followRef.current && !heldRef.current;
@@ -443,7 +454,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       };
       const wideOwner = {};
       const fold = createTerminalFold(term, host, {
-        foreign: () => (fixedGridRef.current || observeRef.current || m.keyboardHeld || keepsCoreGrid()) && !followRef.current,
+        foreign: () => (fixedGridRef.current || observeRef.current || keepWidth() || m.keyboardHeld || keepsCoreGrid()) && !followRef.current,
         wrap: () => mirrorWrapRef.current,
         onWide: (wide) => {
           const current = paneRef.current;

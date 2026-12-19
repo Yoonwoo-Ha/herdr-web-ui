@@ -5,7 +5,7 @@ import { File, useVirtualizer, Virtualizer, type FileOptions } from "@pierre/dif
 import { DiffWorkerPool } from "./DiffWorkerPool.tsx";
 import { VIRTUAL_HIGHLIGHT_LINES } from "../lib/sourcePreview.ts";
 import { contentKey, keepEmptyRows, SCROLL_CONFIG, SHADOW_CSS, SOURCE_THEME } from "../lib/sourceTheme.ts";
-import { useSettings } from "../lib/settings.ts";
+import { shallowEqual, useSettingsSelector } from "../lib/settingsSelectors.ts";
 import "./VirtualSource.css";
 
 export interface VirtualSourceProps {
@@ -52,7 +52,10 @@ export default function VirtualSource({ name, text, colored, wrap, theme, marked
   markedRef.current = markedLine;
   // the row estimate is the host's line-height, measured when the file mounts and again when Settings → File text size
   // changes it: the metrics are read when the file mounts, so a new height mounts the file again (keyed on it below)
-  const { fileFontSize, chatFontSize, uiFontSize, density } = useSettings().settings;
+  const { fileFontSize, chatFontSize, uiFontSize, density } = useSettingsSelector(
+    (settings) => ({ fileFontSize: settings.fileFontSize, chatFontSize: settings.chatFontSize, uiFontSize: settings.uiFontSize, density: settings.density }),
+    shallowEqual,
+  );
   const [lineHeight, setLineHeight] = useState<number | null>(null);
   const lineHeightRef = useRef<number | null>(null);
   const measureLine = useCallback((): number | null => {

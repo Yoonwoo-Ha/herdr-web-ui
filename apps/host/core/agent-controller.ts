@@ -139,7 +139,8 @@ export class AgentController {
     try {
       const current = this.sessions.captureLifetime();
       const checkRuntime = () => { if (!current()) throw new HerdrError("connect_failed", "herdr changed while opening the pane"); };
-      const created = await this.sessions.create(target, current);
+      const { workspace_id, pane_id } = await this.sessions.create(target, current);
+      const created = { workspace_id, pane_id };
       checkRuntime();
       if (!agent) return { ...created, agent_started: false };
       const paneId = created.pane_id;

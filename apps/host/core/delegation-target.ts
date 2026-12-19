@@ -1,6 +1,6 @@
 /**
  * The target of a delegated task, pinned once on the host that runs it: the conversation binding a send to that pane
- * must still match (the same facts sessions.list gives an SDK: the host's own check for Claude Code and Pi, the
+ * must still match (the same facts sessions.list gives an SDK: the host's own check for Claude Code, Antigravity and Pi, the
  * runtime's report for Codex), the terminal and the agent's process in front. Only agents whose plain Chat text can be
  * bound to one conversation take a task; any other is refused before anything is recorded or sent.
  */
@@ -14,9 +14,9 @@ import { confirmedTargets } from "./session-targets.ts";
 
 /**
  * The agents whose plain Chat text takes a session target (pending-frames.ts matchesTarget, the Pi branch). OpenCode's
- * driver binds commands to a session, not plain text (composer.ts), and agy has no bound text at all.
+ * driver binds commands to a session, not plain text (composer.ts). Agy uses its live process and visit.
  */
-const BOUND_SENDS: ReadonlySet<string> = new Set(["codex", "claude", "pi"]);
+const BOUND_SENDS: ReadonlySet<string> = new Set(["codex", "claude", "pi", "agy"]);
 
 export interface PinnedTarget {
   readonly pin: DelegationPin;
@@ -31,7 +31,7 @@ export async function pinTarget(snapshot: SessionSnapshot, paneId: string): Prom
   const agent = row?.canonicalAgent ?? null;
   const pane = row?.pane;
   if (!pane || agent === null || !BOUND_SENDS.has(agent) || !pane.agent || !pane.terminal_id) return null;
-  const binding = agent === "claude" || agent === "pi" ? (await confirmedTargets(snapshot))[paneId] : sessionBinding(pane, snapshot.herdr_lifetime);
+  const binding = agent !== "codex" ? (await confirmedTargets({ ...snapshot, panes: [pane] }))[paneId] : sessionBinding(pane, snapshot.herdr_lifetime);
   if (!binding) return null;
   const front = agentProcessInFront(await paneProcessInfo(paneId).catch(() => undefined), pane.agent);
   return { pin: { binding, terminal: pane.terminal_id, agent: pane.agent, pid: front?.pid ?? null }, agent, status: pane.agent_status };
