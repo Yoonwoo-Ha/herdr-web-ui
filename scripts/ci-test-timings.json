@@ -42,7 +42,6 @@
   "apps/tui/model/ladder.property.test.ts": 18,
   "apps/host/conventions.test.ts": 17,
   "apps/host/panes/conversation-push.contract.test.ts": 17,
-  "scripts/server-move.test.ts": 16,
   "apps/host/services/machines/relay-pc.contract.test.ts": 16,
   "apps/host/agents/claude/claude-session.contract.test.ts": 16,
   "apps/host/account/account-move.contract.test.ts": 16,

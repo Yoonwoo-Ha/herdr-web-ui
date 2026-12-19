@@ -817,10 +817,9 @@ describe("server layers", () => {
     expect(serverCode().some((file) => file.endsWith(".test.ts"))).toBe(false);
   });
 
-  it("sends a file that needs a higher layer to a move by hand, since the mover leaves every file in the layer it is checked as", () => {
+  it("sends a file that needs a higher layer to a move by hand", () => {
     const moveUp = INSTEAD.split("\n").find((line) => line.includes("wrong folder"))!;
     expect(moveUp).toContain("by hand (git mv");
-    expect(moveUp).not.toContain(`move it up with \`bun ${scripts}/server-move.ts\``);
   });
 
   it("reads an import as Bun loads it, and finds one of test code", () => {

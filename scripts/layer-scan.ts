@@ -90,7 +90,7 @@ export const say = (edge: WrongWay): string =>
 export const INSTEAD = `A server file imports its own layer or a lower one (${LAYERS.join(" < ")}; ${host}/layers.ts says what each is). For each line below, do one of these:
   - move the function, constant or type it needs down into the importing file's layer (or lower), and import it from there on both sides;
   - or let the higher layer hand it in: take it as a parameter or an option where the higher file calls or builds this one;
-  - or, when the importing file really needs that layer, it is in the wrong folder: move it up by hand (git mv, then the imports that name it), and delete its PENDING row if it has one. \`bun ${scripts}/server-move.ts\` moves a file only to the folder its row names, which is the layer it is checked as already.
+  - or, when the importing file really needs that layer, it is in the wrong folder: move it up by hand (git mv, then the imports that name it), and delete its PENDING row if it has one.
 Never add to ${scripts}/ratchets/layer-violations.json, and never re-export through a third file.`;
 
 /** Every file directly in a folder of the server that is there, of any kind, but a hidden one. */
@@ -111,7 +111,7 @@ export function unplaced(code: readonly string[] = serverCode(), exists: (file: 
     problems.push(`${file}: the top level of ${posix.dirname(file)}/ holds entries only (${TOP_LEVEL.join(", ")}), and tests. ${isTestCode(file) ? "Put this test code beside the code it serves" : `Put this file in the folder of its layer, the highest layer it imports from (${host}/layers.ts says what each is)`}.`);
   }
   for (const [path, folder] of Object.entries(PENDING)) {
-    if (!inAnyFolder(path, exists)) problems.push(`${host}/layers.ts PENDING names ${path}, which is not there: delete the row (${scripts}/server-move.ts does when it moves a file).`);
+    if (!inAnyFolder(path, exists)) problems.push(`${host}/layers.ts PENDING names ${path}, which is not there: delete the row.`);
     if (folderLayer(folder) === null) problems.push(`${host}/layers.ts PENDING sends ${path} to ${folder}/, a folder no layer claims.`);
   }
   for (const path of Object.keys(FILE_LAYER)) {
