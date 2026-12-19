@@ -234,6 +234,9 @@ describe("MCP JSON-RPC 2.0 handler & surface filtering", () => {
     }
     expect(createMcpHandler({ client, only: ["machines.exec", "tasks.*"], readOnly: true }).tools).toEqual([]);
     expect(createMcpHandler({ client, only: ["jobs.*"] }).tools).toEqual([]);
+    expect(createMcpHandler({ client, only: ["tasks.*"] }).tools.some(tool => tool.name === "tasks.assign")).toBe(false);
+    expect(createMcpHandler({ client, only: ["tasks.assign"] }).tools.map(tool => tool.name)).toEqual(["tasks.assign"]);
+    expect(createMcpHandler({ client, only: ["tasks.assign"], readOnly: true }).tools).toEqual([]);
     expect(createMcpHandler({ client, only: ["sessions.*"] }).tools.some(tool => tool.name === "sessions.spawn")).toBe(false);
     expect(createMcpHandler({ client, only: ["jobs.wait"] }).tools.map(tool => tool.name)).toEqual(["jobs.wait"]);
     expect(createMcpHandler({ client, only: ["jobs.start", "jobs.read"], readOnly: true }).tools).toEqual([]);
@@ -273,7 +276,7 @@ describe("MCP JSON-RPC 2.0 handler & surface filtering", () => {
     const list = (await handler.handleMessage({ jsonrpc: "2.0", id: 2, method: "tools/list" })) as JsonRpcSuccessResponse;
     const listedTools = (list.result as { tools: Array<{ name: string; description: string; inputSchema: unknown }> }).tools;
     expect(listedTools.map((t) => t.name)).toEqual(OVIS_SDK_SURFACE.map((e) => e.name)
-      .filter(name => name !== "sessions.prompt" && name !== "sessions.answer" && name !== "machines.exec" && name !== "sessions.spawn" && name !== "tasks.artifact" && !name.startsWith("jobs.")));
+      .filter(name => name !== "sessions.prompt" && name !== "sessions.answer" && name !== "machines.exec" && name !== "sessions.spawn" && name !== "tasks.assign" && name !== "tasks.artifact" && !name.startsWith("jobs.")));
     for (const present of HOST_FILE_TOOLS) {
       expect(listedTools.some((t) => t.name === present)).toBe(true);
     }

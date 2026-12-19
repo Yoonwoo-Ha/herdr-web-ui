@@ -10,7 +10,7 @@ import { forgetTranscriptState } from "../../panes/transcript-state.ts";
 import { holdForLife } from "../../platform/owner-guard.ts";
 import * as presence from "./agy-presence.ts";
 import { agyOwnsPane, agyShown, agyStoreFromLocks, agyVisit, resolveAgyStore } from "./agy-store.ts";
-import { agySelection } from "../../panes/agy-selection.ts";
+import { agyBinding, agyFirstTask, agySelection } from "../../panes/agy-selection.ts";
 
 const pane = {
   pane_id: "left", terminal_id: "left", tab_id: "tab", workspace_id: "ws",
@@ -145,9 +145,47 @@ it.skipIf(process.platform === "win32")("pins the empty catalog before agy's fir
       const db = new Database(database);
       try { db.exec("INSERT INTO steps VALUES (0, 3)"); } finally { db.close(); }
       expect(await agySelection("left")).toBeNull();
-      writeFileSync(path, "{}\n");
-      expect(await agySelection("left")).not.toBe(next);
+      writeFileSync(path, JSON.stringify({ type: "USER_INPUT", step_index: 0, source: "USER_EXPLICIT", status: "DONE", content: "review" }) + "\n");
+      const written = await agySelection("left");
+      expect(written).not.toBe(next);
+      const proof = await agyFirstTask(pane, "runtime", agyBinding(pane, written, "runtime")!);
+      expect(proof?.request).toBe("review");
+      expect(proof?.bindings).toContain(agyBinding(pane, next, "runtime"));
+      expect(proof?.bindings).not.toContain(agyBinding(pane, first, "runtime"));
     } finally { release(); front.mockRestore(); }
+  }));
+
+it.skipIf(process.platform === "win32")("links an empty Agy only to its immediately following first request, losing proof on a switch", () =>
+  withTempDir("agy-empty-task-", async dir => {
+    const { lock, path } = conversation(dir, 1);
+    const here = { ...pane, pane_id: "empty-worker" };
+    const front = spyOn(herdr, "paneProcessInfo").mockResolvedValue({
+      pane_id: here.pane_id, foreground_processes: [{ pid: process.pid, name: "agy", argv: ["agy"] }],
+    });
+    const screen = spyOn(herdr, "paneRead").mockResolvedValue({ text: [
+      "       ▄▀▀▄         Antigravity CLI 1.4.4",
+      " ────────────────────────────────────────", " >", " ────────────────────────────────────────",
+      " ? for shortcuts   Gemini 3.8 Flash · high",
+    ].join("\n") } as never);
+    let release: (() => void) | undefined;
+    try {
+      const empty = agyBinding(here, await agySelection(here.pane_id), "r1");
+      expect(empty).toContain("unwritten:agy:");
+      release = holdForLife(lock, "exclusive");
+      writeFileSync(path, ["review", "unrelated"].map((content, step_index) =>
+        JSON.stringify({ type: "USER_INPUT", step_index, source: "USER_EXPLICIT", status: "DONE", content }) + "\n").join(""));
+      const written = agyBinding(here, await agySelection(here.pane_id), "r1")!;
+      const first = await agyFirstTask(here, "r1", written);
+      expect(first?.request).toBe("review");
+      expect(first?.bindings).toContain(empty);
+      expect(await agyFirstTask(here, "r2", written)).toBeNull();
+      release();
+      release = undefined;
+      await resolveAgyStore(here);
+      release = holdForLife(lock, "exclusive");
+      const next = agyBinding(here, await agySelection(here.pane_id), "r1")!;
+      expect((await agyFirstTask(here, "r1", next))?.bindings).not.toContain(empty);
+    } finally { release?.(); screen.mockRestore(); front.mockRestore(); }
   }));
 
 for (const scenario of ["left behind", "open only", "shared", "two locks", "redirected transcript"] as const) {

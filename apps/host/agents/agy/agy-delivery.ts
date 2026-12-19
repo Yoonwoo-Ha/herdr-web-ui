@@ -57,6 +57,31 @@ function entry(line: string): Record<string, unknown> {
   return record;
 }
 
+/** Check the first explicit request in a previously empty worker. Never search later turns for a match. */
+export async function agyFirstRequest(store: AgyStore): Promise<string | null> {
+  const deadline = Date.now() + READ_MS;
+  const file = await open(store.path, READ_FLAGS);
+  try {
+    const before = await file.stat({ bigint: true });
+    if (!before.isFile() || before.nlink !== 1n || store.ledgerIdentity !== `${before.dev}:${before.ino}`) return null;
+    const bytes = await bytesAt(file, 0, Math.min(Number(before.size), MAX_APPEND_BYTES), deadline);
+    if (!unchanged(before, await file.stat({ bigint: true })) || !unchanged(before, await lstat(store.path, { bigint: true }))) return null;
+    let start = 0;
+    for (let i = 0; i < MAX_LINES; i++) {
+      inTime(deadline);
+      const end = bytes.indexOf(10, start);
+      if (end < 0) return null;
+      const value = entry(utf8.decode(bytes.subarray(start, end)));
+      if (value.type === "USER_INPUT") {
+        return value.source === "USER_EXPLICIT" && value.status === "DONE" && typeof value.content === "string"
+          ? agyUserText(value.content) : null;
+      }
+      start = end + 1;
+    }
+    return null;
+  } finally { await file.close(); }
+}
+
 /** Returning to the same process and log starts a new visit. Only the pre-Enter visit can acknowledge this send. */
 export async function captureAgyDelivery(pane: HerdrPane): Promise<AgyDeliveryAnchor | null> {
   const deadline = Date.now() + READ_MS;

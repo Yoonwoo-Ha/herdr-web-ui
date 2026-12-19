@@ -1,4 +1,5 @@
 import type { DelegationState } from "./delegation.ts";
+import type { SessionTarget } from "./live-session.ts";
 
 /** A native task names one request, even when its tab moves or the submitting client disconnects. */
 export const TASK_AGENTS = ["codex", "claude", "agy", "pi"] as const;
@@ -60,6 +61,17 @@ export interface TaskStart {
   readonly agent: TaskAgent;
   readonly prompt: string;
   readonly label?: string | undefined;
+}
+
+/** Keep an existing worker's conversation and permissions. Never open a replacement tab. */
+export interface TaskAssign extends Omit<TaskStart, "label"> {
+  readonly to: string;
+  readonly target: SessionTarget;
+}
+
+/** POST /api/native-tasks/assign on the caller's PC. The SDK checks the machine and pane before sending the binding. */
+export interface TaskAssignRequest extends Omit<TaskAssign, "target"> {
+  readonly target: string;
 }
 
 export const TASK_WAIT_MS = 60_000;

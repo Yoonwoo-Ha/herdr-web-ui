@@ -1,4 +1,5 @@
 import type { SystemReport } from "../../packages/protocol/system.ts";
+import type { TaskAssignRequest } from "../../packages/protocol/protocol.ts";
 import { describe, expect, it, beforeAll, afterAll, afterEach, spyOn } from "bun:test";
 import { DEVICE_COOKIE_CLEARED } from "./services/access/auth.ts";
 import { Database } from "bun:sqlite";
@@ -1400,6 +1401,19 @@ describe("Portal API", () => {
 });
 
 describe("mutation body validation", () => {
+  it("requires an existing worker selection and refuses launch flags on a tracked assignment", async () => {
+    const task: TaskAssignRequest = {
+      from: "caller", to: "worker", agent: "agy", key: crypto.randomUUID(), prompt: "Review", target: "selection",
+    };
+    for (const body of [{ ...task, target: null }, { ...task, to: task.from }, { ...task, args: ["--mode", "auto"] }]) {
+      const response = await fetch(base() + "/api/native-tasks/assign", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(400);
+      expect((await response.json() as ApiError).error.code).toBe("invalid_task");
+    }
+  });
+
   it("rejects non-object JSON without touching herdr or losing the error envelope", async () => {
     for (const path of [
       "/api/workspace/create", "/api/tab/create", "/api/tab/rename", "/api/tab/close", "/api/tab/move", "/api/tab/move-to-workspace", "/api/workspace/rename", "/api/workspace/move", "/api/workspace/close",

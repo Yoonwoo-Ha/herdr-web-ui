@@ -297,7 +297,7 @@ console.log(latest.state, latest.report)
 Keep the key before starting. If the reply is lost, submit the identical request with the same
 key to the same host using the same identity. A different request with that key is refused.
 `tasks.list()` and `tasks.read(id)` recover past tasks. Both the caller and the new tab run on
-this PC. For an existing pane use [sessions.delegate](#hand-a-task-to-another-agent).
+this PC. For a worker already open, use [tasks.assign](#reuse-a-worker-with-its-current-permissions).
 
 `tasks.start` accepts `codex`, `claude`, `agy` and `pi`. It opens one ordinary tab in the
 source workspace and starts the agent with its existing permissions. Once the host can
@@ -326,6 +326,34 @@ The host keeps up to 256 task records. Finished tasks expire from lookups after 
 The private journal in the host state folder stores request digests, pane IDs, state and
 worker reports. Keep credentials out of reports. After a host restart, unfinished work is
 `unknown`. Check Terminal before taking another action. Recovery does not start workers.
+
+### Reuse a worker with its current permissions
+
+Open an ordinary Antigravity tab in the same workspace, choose its permissions and review the
+folder trust prompt yourself. Select that tab for subsequent reviews. The process keeps its
+conversation, model and permission choices. Antigravity can still ask about individual operations.
+Use the selected pane ID and the complete target from the same `sessions.list` row.
+
+```ts
+const worker = (await pc.sessions.list()).find(row => row.paneId === selectedPaneId)
+if (worker?.agent !== "agy" || worker.workspaceId !== own.workspaceId || !worker.target
+    || !["idle", "done"].includes(worker.status)) throw new Error("Check the selected tab in Terminal")
+const key = crypto.randomUUID()
+const task = await pc.tasks.assign({
+    from: own.paneId, to: worker.paneId, agent: worker.agent, target: worker.target, key,
+    prompt: "Review the diff without editing.",
+})
+const next = await pc.tasks.wait(task.id, { waitMs: 60000 })
+```
+
+`tasks.assign` checks the existing selection without launching an agent or sending approval keys.
+It returns a task ID just like `tasks.start`. Check the task for `needs_terminal` if the worker
+is busy or has changed. Reuse the same key and exact request after a lost response. For a plain
+reply without a worker report, use [sessions.delegate](#hand-a-task-to-another-agent).
+
+If a new Agy launch ends with `task_folder_trust`, Ovis has sent no task. Once you decide to
+trust the folder, check the tab again and select it with `tasks.assign` and a new key. An
+approval during a delivered task is different. Respond in the worker tab and follow the original ID.
 
 ### Publish a small result
 
@@ -436,7 +464,7 @@ The underlying terminal history follows herdr-core's own retention policy.
 
 `ovis sdk guide` lists the six guides built into the CLI. Use `ovis sdk guide machines` for
 command examples and `ovis sdk guide recovery` for a lost response. MCP grants for
-`sessions.spawn`, `tasks.artifact`, and each `jobs.*` tool require the exact tool names in
+`sessions.spawn`, `tasks.assign`, `tasks.artifact`, and each `jobs.*` tool require the exact tool names in
 `--only`. A wildcard alone will not enable them.
 
 `bun scripts/native-agents-live.ts` reports local prerequisites without launching agents.

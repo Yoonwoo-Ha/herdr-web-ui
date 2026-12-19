@@ -1,6 +1,6 @@
 ## Hand a task to another agent
 
-Choose a new native worker with `tasks.start` for a tracked assignment.
+For a tracked assignment, use `tasks.assign` to keep the worker the person chose, or `tasks.start` for a new tab.
 In the worker's own tab, call `tasks.report` before finishing. A report can include a list of
 artifact paths. Ovis opens none of these files. To publish a small result, send the bytes
 explicitly in `uploads`. Only publish non-sensitive files the person wanted shared.
@@ -18,6 +18,27 @@ workspace and report only the path.
 ## Existing panes
 
 Only when the person asks you to have another agent do something. Use your own verified pane for `PANE_ID`.
+
+### Reuse a worker with its permissions
+
+For example, the person can open Antigravity in a normal tab, choose its permissions and decide
+whether to trust this project. Keep that process and conversation for further assignments. The agent
+can still ask for permission under its own rules. Never change those rules or answer for the person.
+
+Run `ovis sdk call sessions.list`. Match the selected pane, workspace and agent. Require an idle or done
+status and a non-null target. Set `to` to that pane ID and use the exact `target` object in the same row.
+
+```sh
+ovis sdk call tasks.assign --input '{"from":"PANE_ID","to":"TARGET_PANE","agent":"agy","target":{"machineId":"local","paneId":"TARGET_PANE","binding":"BINDING"},"key":"UUID","prompt":"Review the diff without editing."}'
+ovis sdk call tasks.wait --input '{"id":"TASK_ID","waitMs":60000}'
+```
+
+Use a JSON encoder for the binding, which can contain quotes. Keep this key for retries. If the worker
+is busy, the conversation changed or the selection cannot be confirmed, tell the person and leave the tab
+alone. Do not launch a replacement. If a permission request interrupts a delivered task, wait for the
+person to respond and check the same task ID again.
+
+### Request a reply in the existing conversation
 
 1. **Pick the target.** `ovis sdk call sessions.list` lists the agent panes. Take the row of the pane the person
    named. Its `target` must not be `null`: with `null`, tell the person that pane cannot take a task through Ovis

@@ -5,12 +5,36 @@ import { paneRead } from "../herdr/client.ts";
 import { writtenSessions } from "./transcript-state.ts";
 import { FileBusyError } from "../platform/file-pool.ts";
 import { agyCatalogOffThread, agyDatabasePath, AgyUnavailable } from "../agents/agy/agy.ts";
-import { agyFreshSession, agyVisit, resolveAgyStore, sameAgyStore } from "../agents/agy/agy-store.ts";
+import { agyFreshSession, agyOpeningVisit, agyVisit, resolveAgyStore, sameAgyStore, type AgyStore } from "../agents/agy/agy-store.ts";
+import { agyFirstRequest } from "../agents/agy/agy-delivery.ts";
 
 /** An opaque send guard. A stale transcript or a runtime's last session report is insufficient. */
 export function agyBinding(pane: Pick<HerdrPane, "pane_id" | "agent" | "terminal_id">, selection: string | undefined | null, lifetime?: string): string | null {
   return pane.agent === "agy" && pane.terminal_id && lifetime && selection && !process.env["OVIS_HC_MACHINE"]
     ? JSON.stringify(["agy", lifetime, pane.pane_id, pane.terminal_id, selection]) : null;
+}
+
+function fileSelection(visit: string | undefined, store: AgyStore, path: string, file: { dev: bigint; ino: bigint }) {
+  return createHash("sha256").update(JSON.stringify([
+    visit, store.pid, store.started, store.session, path, String(file.dev), String(file.ino),
+  ])).digest("hex");
+}
+
+/** A first report must prove both the original empty selection and its exact task in the new ledger. */
+export async function agyFirstTask(pane: HerdrPane, lifetime: string, binding: string) {
+  const id = pane.pane_id;
+  const store = await resolveAgyStore(pane);
+  const visit = agyVisit(id);
+  if (!store?.ledgerIdentity || !visit) return null;
+  const request = await agyFirstRequest(store);
+  if (!request || agyBinding(pane, await agySelection(id), lifetime) !== binding || agyVisit(id) !== visit) return null;
+  const origins: string[] = [];
+  const empty = agyOpeningVisit(id);
+  if (empty) origins.push(`unwritten:agy:${id}:${store.pid}:${store.started}:${empty}`);
+  const path = agyDatabasePath(store.path);
+  const file = lstatSync(path, { throwIfNoEntry: false, bigint: true });
+  if (file?.isFile() && file.nlink === 1n) origins.push(fileSelection(visit, store, path, file));
+  return { request, bindings: origins.map(selection => agyBinding(pane, selection, lifetime)) };
 }
 
 /** Private generation for pane writes and card IDs. Not a session-addressable transport. */
@@ -38,9 +62,7 @@ export async function agySelection(paneId: string): Promise<string | null> {
       const current = stat(path);
       if (current?.dev !== file.dev || current.ino !== file.ino) return null;
     }
-    return createHash("sha256").update(JSON.stringify([
-      visit, store.pid, store.started, store.session, path, String(file.dev), String(file.ino),
-    ])).digest("hex");
+    return fileSelection(visit, store, path, file);
   }
   // A proven unused process may accept its first message, but never inherit a queued
   // message or answer from a conversation whose lock just disappeared.

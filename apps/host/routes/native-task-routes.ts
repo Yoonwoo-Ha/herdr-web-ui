@@ -1,10 +1,15 @@
 import { createHash } from "node:crypto";
 import {
   ARTIFACT_LIMIT, ARTIFACT_PATH, type WorkerArtifact, TASK_AGENTS, TASK_ARTIFACT_MAX, TASK_PATH, TASK_REPORT_MAX, TASK_WAIT_MS, WORKER_PATH, type WorkerLaunch, type WorkerOpened,
-  type TaskAgent, type TaskReport, type TaskStart,
+  type TaskAgent, type TaskAssignRequest, type TaskReport, type TaskStart,
 } from "../../../packages/protocol/native-task.ts";
+import { DELEGATION_ENDED } from "../../../packages/protocol/delegation.ts";
+import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { firstMessageFault, hasNoControlCharacters } from "../../../packages/protocol/launch-rules.ts";
 import { agentOf, DelegationRefused, NativeTaskError, pinTarget } from "../core/index.ts";
+import { agyFirstTask } from "../panes/agy-selection.ts";
+import { parseAgyTrust } from "../dialogs/agy.ts";
+import { paneRead } from "../herdr/client.ts";
 import { badRequest, isJsonObject, jsonResponse, setRequestRoute } from "../platform/http.ts";
 import { NO_ROUTE, stillDrives, type RouteAnswer, type RouteRequest } from "./route-request.ts";
 
@@ -14,10 +19,15 @@ const taskAgent = (value: unknown): value is TaskAgent => TASK_AGENTS.some(agent
 const answer = (body: unknown, status = 200) => jsonResponse(body, status, { "cache-control": "no-store" });
 const denied = () => answer({ error: { code: "task_access", message: "Drive this PC directly to use native tasks." } }, 403);
 
-function startInput(body: Record<string, unknown>): TaskStart | null {
-  const { from, key, agent, prompt, label } = body;
-  if (!only(body, ["from", "key", "agent", "prompt", "label"]) || !text(from) || !text(key) || key.length > 128
-    || !taskAgent(agent) || !text(prompt) || prompt.length > 19_000 || firstMessageFault(prompt, agent)
+function startInput(body: Record<string, unknown>, assign: boolean): TaskStart | TaskAssignRequest | null {
+  const { from, key, agent, prompt, label, to, target } = body;
+  if (!text(from) || !text(key) || key.length > 128 || !taskAgent(agent) || !text(prompt)
+    || prompt.length > 19_000 || firstMessageFault(prompt, agent)) return null;
+  if (assign) {
+    if (!only(body, ["from", "key", "agent", "prompt", "to", "target"]) || !text(to) || !text(target) || to === from) return null;
+    return { from, key, agent, prompt, to, target };
+  }
+  if (!only(body, ["from", "key", "agent", "prompt", "label"])
     || (label !== undefined && (!text(label) || label.length > 80 || !hasNoControlCharacters(label)))) return null;
   return { from, key, agent, prompt, label };
 }
@@ -68,7 +78,16 @@ async function openWorker(route: RouteRequest, input: WorkerLaunch, lifetime: st
     if (roster.herdr_lifetime !== lifetime || !pane || pane.workspace_id !== input.workspaceId
       || !terminal || terminal !== pane.terminal_id || (pane.agent && pane.agent !== input.agent)) break;
     const target = await pinTarget(roster, to);
-    if (!target) { await Bun.sleep(delay); continue; }
+    if (!target) {
+      if (pane.agent === "agy" && Date.now() + delay >= deadline && allowed()) {
+        const screen = await paneRead({ paneId: to, source: "detection", format: "text" }).catch(() => null);
+        if (screen && parseAgyTrust(screen.text)) {
+          return { to, terminal, failure: { state: "needs_terminal" as const, reason: "task_folder_trust" } };
+        }
+      }
+      await Bun.sleep(delay);
+      continue;
+    }
     if (target.agent === input.agent && allowed()) return { to, terminal, target };
     break;
   }
@@ -109,11 +128,22 @@ async function openOnPc(route: RouteRequest): Promise<Response> {
   } finally { leave?.(); }
 }
 
-/**
- * Only a new tab, in the requester's workspace. Never forward the prompt as argv, type a shell
- * command, or guess which conversation to use from an old launch or an unbound transcript.
- */
-async function launch(route: RouteRequest, input: TaskStart, id: string): Promise<void> {
+const available = (status: string) => status === "idle" || status === "done";
+
+/** Reuse only the selected conversation. A refusal never falls back to a new worker. */
+async function existingWorker(snapshot: SessionSnapshot, workspaceId: string, input: TaskAssignRequest) {
+  const { to } = input;
+  const pane = snapshot.panes.find(row => row.pane_id === to);
+  const target = pane?.workspace_id === workspaceId && pane.agent === input.agent ? await pinTarget(snapshot, to) : null;
+  if (!target || target.pin.binding !== input.target) {
+    return { failure: { state: "needs_terminal" as const, reason: "task_target_changed" } };
+  }
+  if (!available(target.status)) return { failure: { state: "needs_terminal" as const, reason: "task_worker_busy" } };
+  return { to, terminal: target.pin.terminal, target };
+}
+
+/** Both paths send through the guarded Chat handoff with the caller's own access. */
+async function handoff(route: RouteRequest, input: TaskStart | TaskAssignRequest, id: string): Promise<void> {
   const { nativeTasks: tasks, sessions, passiveSnapshot, delegations } = route.ctx.services.core;
   const leave = delegations.admit();
   try {
@@ -126,8 +156,10 @@ async function launch(route: RouteRequest, input: TaskStart, id: string): Promis
     }
     const allowed = () => lifetime() && tasks.isOpening(id) && stillDrives(route);
     if (!allowed()) throw new NativeTaskError("task_access", "The original launch is no longer allowed.");
-    const opened = await openWorker(route, { ...input, workspaceId: source.workspace_id }, snapshot.herdr_lifetime,
-      allowed, to => tasks.opening(id, { to }));
+    const opened = "target" in input
+      ? await existingWorker(snapshot, source.workspace_id, input)
+      : await openWorker(route, { ...input, workspaceId: source.workspace_id }, snapshot.herdr_lifetime,
+        allowed, to => tasks.opening(id, { to }));
     if (opened.failure) {
       tasks.opening(id, { state: opened.failure.state, reason: opened.failure.reason });
       return;
@@ -135,12 +167,19 @@ async function launch(route: RouteRequest, input: TaskStart, id: string): Promis
     const { target, to, terminal } = opened;
     const current = await passiveSnapshot();
     const parent = current.panes.find(row => row.terminal_id === source.terminal_id);
+    const worker = current.panes.find(row => row.pane_id === to && row.terminal_id === terminal);
     if (allowed() && parent && current.herdr_lifetime === snapshot.herdr_lifetime && target.agent === input.agent
-      && current.panes.some(row => row.pane_id === to && row.terminal_id === terminal && row.agent === input.agent)) {
+      && worker?.agent === input.agent && parent.workspace_id === source.workspace_id && worker.workspace_id === source.workspace_id) {
+      // Check again after pinning. Another request may have reserved this worker before its TUI shows activity.
+      if ("target" in input && (!available(worker.agent_status)
+        || delegations.list(to).some(d => d.to === to && !DELEGATION_ENDED.has(d.state)))) {
+        tasks.opening(id, { state: "needs_terminal", reason: "task_worker_busy" });
+        return;
+      }
       const message = input.prompt + "\n\nOvis task " + id + ". Before finishing, use the ovis-workspace skill to report the result with tasks.report. Include relative paths to any artifacts.";
       const made = delegations.delegate({ pane: parent.pane_id, terminal: source.terminal_id, grant: route.permissions.terminalGrant(false) },
-        to, message, id, ["native-task", id], { from: agentOf(current, parent.pane_id), to: target.agent, status: target.status, taskId: id }, target.pin);
-      tasks.attach(id, target.pin.binding, made.delegation);
+        to, message, id, ["native-task", id], { from: agentOf(current, parent.pane_id), to: target.agent, status: worker.agent_status, taskId: id }, target.pin);
+      tasks.attach(id, target.pin.binding, made.delegation, message);
       return;
     }
     tasks.opening(id, { state: "needs_terminal", reason: "task_target_unconfirmed" });
@@ -167,7 +206,7 @@ export async function nativeTaskRoutes(route: RouteRequest): Promise<RouteAnswer
   if (pathname === WORKER_PATH) return openOnPc(route);
   if (pathname !== TASK_PATH && !pathname.startsWith(TASK_PATH + "/")) return NO_ROUTE;
   const action = pathname.slice(TASK_PATH.length);
-  if (!["", "/start", "/cancel", "/report"].includes(action)) return NO_ROUTE;
+  if (!["", "/start", "/assign", "/cancel", "/report"].includes(action)) return NO_ROUTE;
   setRequestRoute(pathname);
   if (route.readOnly || route.bridgeAuthorized || ctx.peer.kind === "channel" || !stillDrives(route)) return denied();
   const { nativeTasks: tasks, delegations, passiveSnapshot } = ctx.services.core;
@@ -187,10 +226,11 @@ export async function nativeTaskRoutes(route: RouteRequest): Promise<RouteAnswer
     const body: unknown = await request.json().catch(() => null);
     if (!isJsonObject(body)) return badRequest("invalid_task", "Pass a JSON object.");
     if (!stillDrives(route)) return denied();
-    if (action === "/start") {
-      const input = startInput(body);
-      if (!input) return badRequest("invalid_task", "Pass from, agent, key, prompt and an optional tab label.");
-      return answer(tasks.start(route.loginOwner ?? "local", input, id => launch(route, input, id)), 202);
+    if (action === "/start" || action === "/assign") {
+      const input = startInput(body, action === "/assign");
+      if (!input) return badRequest("invalid_task", action === "/assign" ? "Pass from, agent, key, prompt and a different pane with its verified target."
+        : "Pass from, agent, key, prompt and an optional tab label.");
+      return answer(tasks.start(route.loginOwner ?? "local", input, id => handoff(route, input, id)), 202);
     }
     const { id, by } = body;
     if (!text(id) || !text(by)) return badRequest("invalid_task", "Pass id and your own pane as by.");
@@ -207,9 +247,14 @@ export async function nativeTaskRoutes(route: RouteRequest): Promise<RouteAnswer
     const report = reportInput(body);
     if (!report) return badRequest("invalid_report", "Pass an outcome, short summary and optional relative artifact paths.");
     if (by !== task.to) return denied();
-    const target = await pinTarget(await passiveSnapshot(), by);
+    const snapshot = await passiveSnapshot();
+    const target = await pinTarget(snapshot, by);
     if (!target || !stillDrives(route)) return denied();
-    return answer(tasks.report(id, by, target.pin.binding, report.report, report.uploads));
+    const pane = snapshot.panes.find(row => row.pane_id === by);
+    const first = pane?.agent === "agy" && snapshot.herdr_lifetime && tasks.needsFirstRequest(id, target.pin.binding)
+      ? await agyFirstTask(pane, snapshot.herdr_lifetime, target.pin.binding).catch(() => null) : null;
+    if (!stillDrives(route)) return denied();
+    return answer(tasks.report(id, by, target.pin.binding, report.report, report.uploads, first));
   } catch (error) {
     if (error instanceof NativeTaskError || error instanceof DelegationRefused) {
       return answer({ error: { code: error.code, message: error.message } }, error.status);

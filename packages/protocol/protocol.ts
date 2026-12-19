@@ -1,5 +1,6 @@
 import type { HerdrKeys } from "./herdr-keys.ts";
 import type { SignInMethod } from "./account-devices-api.ts";
+export type { TaskAssignRequest } from "./native-task.ts";
 export type { PcLinks } from "./pc-links.ts";
 /**
  * Ovis's own HTTP/WebSocket contract, shared by the Bun server and the React client.

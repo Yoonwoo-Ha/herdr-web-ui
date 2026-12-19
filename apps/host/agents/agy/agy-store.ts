@@ -212,10 +212,15 @@ export async function agyPaneProcess(
 
 // A read through Chat also counts as a visit. Returning to the same PID and file must not revive
 // a previous answer or pending send. Eviction forgets the visit, never reuses its identity.
-const visits = new Map<string, { store: AgyStore | null; id: string }>();
+const visits = new Map<string, { store: AgyStore | null; id: string; emptyVisit?: string }>();
 
 export function agyVisit(paneId: string): string | undefined {
   return visits.get(paneId)?.id;
+}
+
+/** Only for checking the first task's report. Never use an old visit to send input. */
+export function agyOpeningVisit(paneId: string): string | undefined {
+  return visits.get(paneId)?.emptyVisit;
 }
 
 /** Keep the visit until the owner exits or the PID belongs to another process. */
@@ -262,7 +267,7 @@ export async function resolveAgyStore(pane: Pick<HerdrPane, "agent" | "pane_id">
   }
   // An older lookup cannot replace a newer observation.
   if (before !== current) return null;
-  visits.set(id, { store, id: crypto.randomUUID() });
+  visits.set(id, { store, id: crypto.randomUUID(), ...(store && current?.store === null && { emptyVisit: current.id }) });
   if (visits.size > 4096) visits.delete(visits.keys().next().value!);
   return store;
 }

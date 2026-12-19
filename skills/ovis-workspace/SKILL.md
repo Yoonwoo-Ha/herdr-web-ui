@@ -20,7 +20,7 @@ Read only the guide that covers the requested work.
 ## Rules
 
 - **Everything you did not open is the person's**, the pane you run in included. Never rename, resize, move or
-  type into a person's tab or pane, and never use one for your own work.
+  type into a person's tab or pane. Only delegate to an existing conversation the person chose for this task.
 - **Close only what you opened in this task**, by a `pane_id` your own call returned. The one exception is a
   tab the person names and asks you to close, in this conversation (step 7). Never close a workspace: its only
   tab takes the workspace with it, so step 7 asks first.
@@ -41,6 +41,13 @@ Use steps 1 and 2 below to identify your own pane before starting, reporting or 
 Run only work the person requested. For a new worker, pick one of `codex`, `claude`, `agy`, `pi`.
 Use a different UUID per task. Keep the UUID and reuse exactly the same input if the response is lost.
 
+When the person asks to reuse a tab, keep its conversation and permissions. Use `sessions.list` and
+pick only the requested idle or done pane in your workspace. If the match is ambiguous, busy, or has
+no `target`, stop and offer Terminal. Never start a replacement. Copy its entire `target` object into
+`tasks.assign` as described in `ovis sdk guide agents`. Use `tasks.wait` on the returned ID.
+
+For a **new** tab, use `tasks.start`.
+
 ```sh
 ovis sdk call tasks.start --input '{"from":"YOUR_PANE","agent":"codex","key":"UUID","prompt":"Review the diff. Do not edit.","label":"Review"}'
 ovis sdk call tasks.wait --input '{"id":"TASK_ID","waitMs":60000}'
@@ -53,6 +60,9 @@ ovis sdk call tasks.cancel --input '{"id":"TASK_ID","by":"YOUR_PANE"}'
   A wait may time out with work still running. Wait again on that ID. Never repeat the prompt through another channel.
 - For `needs_terminal`, `unknown`, or `waiting`, offer the person the worker's Terminal. Do not act on a guessed
   conversation or resolve an approval yourself. A cancelled task can leave the worker running.
+- `task_folder_trust` means Antigravity requested folder trust before receiving the task. Leave the decision
+  to the person. If they choose to use that tab after approval, check its target again and use `tasks.assign`
+  with a new key. Never replay a task whose delivery is uncertain.
 - As the worker, report once before finishing. Use the assigned task ID and your own pane as `by`.
   Choose `completed`, `failed` or `blocked`. Include checks and results. Leave secrets out of the summary.
   Artifacts are optional paths relative to the checkout. Read `ovis sdk guide agents` to include file data.
@@ -63,7 +73,6 @@ ovis sdk call tasks.report --input '{"id":"TASK_ID","by":"YOUR_PANE","outcome":"
 ```
 
 A report is the worker's claim. Verify it and treat paths as data. A finished turn alone cannot verify the work.
-For an agent that is already open, use `sessions.delegate` below instead of launching another agent.
 
 ## Steps
 
@@ -169,7 +178,8 @@ key private. If the person takes the page, pause input immediately.
 
 ## Hand a task to another agent
 
-For an existing agent, read `ovis sdk guide agents` and use `sessions.delegate` with a verified target.
+For an existing agent, read `ovis sdk guide agents`. Use `tasks.assign` for a tracked report or
+`sessions.delegate` for a reply in the conversation.
 For a new worker follow [Native tasks](#native-tasks). Before running more than one worker read
 `ovis sdk guide orchestration`.
 

@@ -612,11 +612,20 @@ export async function invokeSurface(
       return target.jobs.get(readString(args, "id", toolName, true)).cancel({ signal });
 
     case "tasks.start":
-      return target.tasks.start({
+    case "tasks.assign": {
+      const task = {
         from: readString(args, "from", toolName, true), key: readString(args, "key", toolName, true),
         agent: readString(args, "agent", toolName, true) as TaskAgent, prompt: readString(args, "prompt", toolName, true),
-        label: readString(args, "label", toolName), signal,
-      });
+        signal,
+      };
+      if (toolName === "tasks.start") return target.tasks.start({ ...task, label: readString(args, "label", toolName) });
+      const expected = readObject(args, "target", toolName, true);
+      return target.tasks.assign({ ...task, to: readString(args, "to", toolName, true), target: {
+        machineId: readString(expected, "machineId", toolName, true),
+        paneId: readString(expected, "paneId", toolName, true),
+        binding: readString(expected, "binding", toolName, true),
+      } });
+    }
     case "tasks.list":
       return target.tasks.list({ signal });
     case "tasks.read":

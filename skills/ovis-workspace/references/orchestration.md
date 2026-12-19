@@ -1,8 +1,9 @@
 # Coordinating workers
 
 1. Identify the caller with `sessions.self`. Use the current checkout and the PC the person named.
-2. Choose the execution path. Use `sessions.delegate` for a verified open agent, `tasks.start`
-   for a new visible worker, `machines.exec` for a short command, or `jobs.start` for a long one.
+2. Use `tasks.assign` to reuse a selected idle worker with its current permissions and a tracked report.
+   Use `sessions.delegate` for a plain reply, `tasks.start` for a new visible worker, `machines.exec`
+   for a short command, or `jobs.start` for a long one.
 3. Give each worker a bounded assignment, the paths it can change and the checks to run.
    Start independent reviews together. Use separate worktrees for changes that overlap.
    Give only one worker the final edit to a shared file.

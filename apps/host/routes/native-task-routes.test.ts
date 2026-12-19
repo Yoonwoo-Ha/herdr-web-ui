@@ -17,12 +17,17 @@ import { nativeTaskRoutes } from "./native-task-routes.ts";
 afterEach(() => mock.restore());
 
 const input = { from: "A", key: "review-1", agent: "codex", prompt: "Private request text", label: "Review" } as const;
+const assignment = {
+  from: "A", to: "B", key: input.key, agent: "agy", prompt: input.prompt,
+  target: { machineId: "local", paneId: "B", binding: agy.agyBinding({ agent: "agy", pane_id: "B", terminal_id: "terminal-B" }, "first", "r1")! },
+} as const;
 
 const harnesses = ["claude", "codex", "agy"] as const;
 type Harness = typeof harnesses[number];
 function host(dir?: string, caller: Harness = "codex", worker: Harness = "codex") {
   const nativeTasks = new NativeTasks(dir);
-  const state = { drive: true, readOnly: false, agentStarted: true, replaceWorker: false, session: "first", runtime: "r1", creates: 0, launches: 0, bridge: false };
+  const state = { drive: true, readOnly: false, agentStarted: true, replaceWorker: false, session: "first", runtime: "r1", creates: 0, launches: 0, bridge: false,
+    workspace: "w", status: "idle", waiting: false };
   const orders: string[] = [];
   const agents = { launch: async (pane: string, launch: { kind: string }) => {
     expect([pane, launch.kind]).toEqual(["B", worker]);
@@ -40,8 +45,9 @@ function host(dir?: string, caller: Harness = "codex", worker: Harness = "codex"
     },
   };
   const accepted = Promise.withResolvers<void>();
+  const acceptedAgain = Promise.withResolvers<void>();
   const delegations = new DelegationBook({
-    waiting: () => false,
+    waiting: () => state.waiting,
     send(order) {
       orders.push(order.text);
       return { abort() {}, done: Promise.resolve({ sent: true }), scope: "scope" };
@@ -49,8 +55,9 @@ function host(dir?: string, caller: Harness = "codex", worker: Harness = "codex"
     publish: frame => {
       nativeTasks.observe(frame.delegations);
       if (frame.delegations.some(item => item.state === "accepted")) accepted.resolve();
+      if (frame.delegations.some(item => item.id === "delegation-2" && item.state === "accepted")) acceptedAgain.resolve();
     },
-    now: () => Date.now(), newId: () => "delegation", schedule: () => () => {},
+    now: () => Date.now(), newId: () => orders.length ? "delegation-" + (orders.length + 1) : "delegation", schedule: () => () => {},
   });
   spyOn(claude, "selectedClaudePane").mockImplementation(async pane => ({ ...pane, agent_session: {
     agent: "claude", kind: "id", value: state.session, selection: state.session, source: "ovis:claude",
@@ -60,7 +67,8 @@ function host(dir?: string, caller: Harness = "codex", worker: Harness = "codex"
   spyOn(herdr, "paneProcessInfo").mockImplementation(async id => ({ pane_id: id, shell_pid: 123,
     foreground_processes: [{ pid: 456, name: worker, argv: [worker] }] }) as never);
   const passiveSnapshot = async () => ({ herdr_lifetime: state.runtime, workspaces: [{ workspace_id: "w" }], tabs: [], agents: [], panes: ["A", "B"].map(id => ({
-    pane_id: id, terminal_id: id === "B" && state.replaceWorker ? "other" : "terminal-" + id, workspace_id: "w", tab_id: "tab-" + id, agent: id === "A" ? caller : worker, agent_status: "idle",
+    pane_id: id, terminal_id: id === "B" && state.replaceWorker ? "other" : "terminal-" + id, workspace_id: id === "B" ? state.workspace : "w",
+    tab_id: "tab-" + id, agent: id === "A" ? caller : worker, agent_status: id === "B" ? state.status : "idle",
     agent_session: (id === "A" ? caller : worker) !== "codex" ? null : { agent: "codex", kind: "id", value: state.session, selection: state.session, source: "ovis:codex" },
   })) });
   const core = { nativeTasks, sessions, agents, delegations, passiveSnapshot, broadcastAll() {} };
@@ -78,10 +86,131 @@ function host(dir?: string, caller: Harness = "codex", worker: Harness = "codex"
       return response;
     },
   } });
-  return { client, state, orders, created, delegations, nativeTasks, accepted: accepted.promise };
+  return { client, state, orders, created, delegations, nativeTasks, accepted: accepted.promise, acceptedAgain: acceptedAgain.promise };
 }
 
 describe("native task lifecycle", () => {
+  it("assigns to an existing Agy once with its current permissions and keeps a report across restart", () =>
+    withTempDir("task-assign-", async dir => {
+      const { client, state, orders, accepted, nativeTasks } = host(dir, "codex", "agy");
+      state.status = "done";
+      const task = await invokeSurface(client, "tasks.assign", assignment) as NativeTask;
+      await accepted;
+      expect(await client.tasks.assign(assignment)).toMatchObject({ id: task.id, to: "B", state: "accepted" });
+      expect(orders).toHaveLength(1);
+      expect(orders[0]).toContain(task.id);
+      const waiting = client.tasks.wait(task.id, { waitMs: 1000 });
+      await client.tasks.report(task.id, { by: "B", outcome: "completed", summary: "reviewed" });
+      expect(await waiting).toMatchObject({ report: { summary: "reviewed" } });
+      await expect(client.tasks.start({ ...input, agent: "agy" })).rejects.toMatchObject({ code: "task_key_reused" });
+      await expect(client.tasks.assign({ ...assignment, target: { ...assignment.target, binding: "other" } })).rejects.toMatchObject({ code: "task_key_reused" });
+      expect([state.creates, state.launches]).toEqual([0, 0]);
+      nativeTasks.stop();
+      expect(readFileSync(join(dir, "native-tasks-v1.json"), "utf8")).not.toContain("first");
+      const restored = host(dir, "codex", "agy");
+      expect(await restored.client.tasks.assign(assignment)).toMatchObject({ id: task.id, report: { summary: "reviewed" } });
+      expect(restored.orders).toHaveLength(0);
+    }));
+
+  it("never sends to a busy, blocked, unverified, moved or replaced worker and never starts a replacement", async () => {
+    for (const change of [{ status: "working" }, { status: "blocked" }, { status: "unknown" }, { waiting: true }, { session: "" },
+      { session: "second" }, { workspace: "other" }, { runtime: "r2" }, { replaceWorker: true }]) {
+      const { client, state, orders } = host(undefined, "codex", "agy");
+      Object.assign(state, change);
+      const task = await client.tasks.assign(assignment);
+      expect(await client.tasks.wait(task.id, { waitMs: 1000 })).toMatchObject({ state: "needs_terminal", to: "B" });
+      expect([state.creates, state.launches, orders.length]).toEqual([0, 0, 0]);
+    }
+  });
+
+  it("accepts at most one simultaneous assignment before the reused pane reports activity", async () => {
+    const { client, orders, accepted } = host(undefined, "codex", "agy");
+    const tasks = await Promise.all([client.tasks.assign(assignment), client.tasks.assign({ ...assignment, key: "another" })]);
+    await accepted;
+    const results = await Promise.all(tasks.map(task => client.tasks.read(task.id)));
+    expect(results.map(t => t.state).sort()).toEqual(["accepted", "needs_terminal"]);
+    expect(results.find(t => t.state === "needs_terminal")?.reason).toBe("task_worker_busy");
+    expect(orders).toHaveLength(1);
+  });
+
+  it("follows a human approval on the same ID, then reuses that Agy for a second review", async () => {
+    const { client, state, orders, accepted, acceptedAgain, delegations } = host(undefined, "codex", "agy");
+    const first = await client.tasks.assign(assignment);
+    await accepted;
+    const status = (agent_status: string) => {
+      state.status = agent_status;
+      delegations.observe({ type: "pane-status", pane_id: "B", agent_status });
+    };
+    delegations.receipt({ type: "task-receipt", pane_id: "B", state: "outcome_unknown", request_id: "delegation" }, "scope");
+    status("blocked");
+    expect(await client.tasks.wait(first.id, { waitMs: 1000 })).toMatchObject({ waiting: true });
+    status("working");
+    await client.tasks.report(first.id, { by: "B", outcome: "completed", summary: "first report" });
+    status("done");
+    const second = await client.tasks.assign({ ...assignment, key: "second", prompt: "Review the new diff" });
+    expect(second.id).not.toBe(first.id);
+    await acceptedAgain;
+    expect(await client.tasks.read(second.id)).toMatchObject({ to: "B", state: "accepted" });
+    await client.tasks.report(second.id, { by: "B", outcome: "completed", summary: "second report" });
+    expect(await client.tasks.read(first.id)).toMatchObject({ report: { summary: "first report" } });
+    expect([state.creates, state.launches, orders.length]).toEqual([0, 0, 2]);
+  });
+
+  it("names a folder trust gate and reuses that pane only after the person approves and selects it", async () => {
+    const { client, state, orders, created, accepted } = host(undefined, "codex", "agy");
+    const time = Date.now();
+    const clock = spyOn(Date, "now").mockReturnValue(time);
+    const selection = spyOn(agy, "agySelection").mockImplementation(async () => {
+      clock.mockReturnValue(time + 10_001);
+      return null;
+    });
+    spyOn(herdr, "paneRead").mockResolvedValue({ text: readFileSync(join(import.meta.dir, "../fixtures/agy-1.5.20-trust.txt"), "utf8") } as never);
+    created.resolve();
+    const open = await client.tasks.start({ ...input, agent: "agy" });
+    expect(await client.tasks.wait(open.id, { waitMs: 1000 })).toMatchObject({
+      state: "needs_terminal", to: "B", reason: "task_folder_trust",
+    });
+    expect(orders).toEqual([]);
+    selection.mockResolvedValue("first");
+    await client.tasks.assign({ ...assignment, key: "after-trust" });
+    await accepted;
+    expect([state.creates, state.launches, orders.length]).toEqual([1, 1, 1]);
+  });
+
+  it("requires the original selection and exact first message when Agy creates its ledger", async () => {
+    const { client, state, orders, accepted } = host(undefined, "codex", "agy");
+    const task = await client.tasks.assign({ ...assignment, prompt: "Review\r\nthis\rfile" });
+    await accepted;
+    const delivered = orders[0]!.replace("Review\r\nthis\rfile", "Review\nthis\nfile");
+    await expect(client.tasks.assign({ ...assignment, prompt: "Review\nthis\nfile" })).rejects.toMatchObject({ code: "task_key_reused" });
+    state.session = "written";
+    const result = { by: "B", outcome: "completed", summary: "ok" } as const;
+    const proof = spyOn(agy, "agyFirstTask").mockResolvedValue({ request: "other", bindings: [assignment.target.binding] });
+    await expect(client.tasks.report(task.id, result)).rejects.toMatchObject({ code: "task_target_changed" });
+    proof.mockResolvedValue({ request: delivered, bindings: ["wrong"] });
+    await expect(client.tasks.report(task.id, result)).rejects.toMatchObject({ code: "task_target_changed" });
+    proof.mockResolvedValue({ request: delivered, bindings: [assignment.target.binding] });
+    expect(await client.tasks.report(task.id, result)).toMatchObject({ report: { summary: "ok" } });
+    expect(await client.tasks.report(task.id, result)).toMatchObject({ report: { summary: "ok" } });
+    state.session = "replacement";
+    await expect(client.tasks.report(task.id, result)).rejects.toMatchObject({ code: "task_target_changed" });
+  });
+
+  it("refuses a missing selection, the wrong pane, a remote PC or an unapproved caller", async () => {
+    const { client, state, orders } = host(undefined, "codex", "agy");
+    await expect(invokeSurface(client, "tasks.assign", { ...assignment, target: null })).rejects.toMatchObject({ kind: "usage" });
+    await expect(client.tasks.assign({ ...assignment, to: "C" })).rejects.toMatchObject({ code: "pending_target_changed" });
+    await expect(client.tasks.assign({ ...assignment, target: { ...assignment.target, machineId: "far" } })).rejects.toMatchObject({ code: "pending_target_changed" });
+    const far = createNativeClient({ transport: client.transport }, "far");
+    await expect(far.tasks.assign(assignment)).rejects.toMatchObject({ code: "task_remote_unsupported" });
+    state.readOnly = true;
+    await expect(client.tasks.assign(assignment)).rejects.toMatchObject({ code: "task_access" });
+    state.readOnly = false;
+    state.bridge = true;
+    await expect(client.tasks.assign(assignment)).rejects.toMatchObject({ code: "task_access" });
+    expect(orders).toEqual([]);
+  });
+
   for (const caller of harnesses) for (const worker of harnesses) {
     it(`SDK and host with simulated ${caller} → ${worker}, from native tab creation to worker report`, async () => {
       const { client, created, accepted, orders, delegations } = host(undefined, caller, worker);

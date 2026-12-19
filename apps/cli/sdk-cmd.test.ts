@@ -367,10 +367,13 @@ describe("ovis sdk CLI", () => {
     });
     const start = { from: "w:p", key: "test", agent: "agy", prompt: "check" };
     expect((await runCaptured(["call", "tasks.start", "--input", JSON.stringify(start)], { createClient })).code).toBe(0);
+    const assign = { ...start, key: "reuse", to: "w:q", target: { machineId: "local", paneId: "w:q", binding: "current" } };
+    expect((await runCaptured(["call", "tasks.assign", "--input", JSON.stringify(assign)], { createClient })).code).toBe(0);
     expect((await runCaptured(["call", "tasks.wait", "--id", "x", "--wait-ms", "1200"], { createClient })).code).toBe(0);
     expect((await runCaptured(["call", "machines.exec", "--machine-id", "builder", "--cwd", "/app", "--argv", '["git","status"]'], { createClient })).code).toBe(0);
     expect(calls).toEqual([
       { path: "/api/native-tasks/start", input: start },
+      { path: "/api/native-tasks/assign", input: { ...assign, target: "current" } },
       { path: "/api/native-tasks?id=x&wait_ms=1200" },
       { path: "/api/machines/builder/commands/exec", input: { cwd: "/app", argv: ["git", "status"] } },
     ]);

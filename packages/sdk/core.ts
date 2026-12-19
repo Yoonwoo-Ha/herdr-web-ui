@@ -58,7 +58,7 @@ export type { MachineExecRequest, MachineExecResult } from "../protocol/machine-
 export type { JobHandle, JobsApi } from "./jobs.ts";
 export type { JobStart, JobResult, JobState, JobStatus } from "../protocol/machine-jobs.ts";
 export type { TasksApi } from "./native-tasks.ts";
-export { taskNeedsAttention, type NativeTask, type NativeTaskState, type TaskAgent, type TaskReport, type TaskStart, type WorkerArtifact } from "../protocol/native-task.ts";
+export { taskNeedsAttention, type NativeTask, type NativeTaskState, type TaskAgent, type TaskAssign, type TaskReport, type TaskStart, type WorkerArtifact } from "../protocol/native-task.ts";
 export type { CancelDelegationOptions, DelegateOptions, DelegationsOptions, LiveSession, ModelChangeOptions, SessionHandle, SessionReadOptions, SelfOptions, SpawnSessionOptions, SpawnedSession, SessionsApi } from "./sessions.ts";
 export type { Delegation, DelegationState } from "../protocol/delegation.ts";
 export type { SessionHistoryOptions } from "./session-requests.ts";

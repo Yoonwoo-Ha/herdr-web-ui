@@ -38,6 +38,9 @@ function grantOf(grant: unknown): SocketGrant {
 export const DELEGATION_SEND_MS = 60_000;
 const SUBMIT_ID = 1;
 
+/** The exact payload used by Chat and the first-turn report check. */
+export const delegatedText = (text: string) => withoutTrailingBreaks(text).replace(/\r\n?/g, "\n");
+
 export function sendDelegatedTask(hooks: ConnectionHooks, order: { id: string; paneId: string; text: string; binding: string; grant: unknown },
   deadlineMs = DELEGATION_SEND_MS): Sending {
   const ended = Promise.withResolvers<SendResult>();
@@ -47,7 +50,7 @@ export function sendDelegatedTask(hooks: ConnectionHooks, order: { id: string; p
   let rowState: string | undefined;
   let aborted = false;
   let open = true;
-  const text = withoutTrailingBreaks(order.text).replace(/\r\n?/g, "\n");
+  const text = delegatedText(order.text);
   const client: Client = {
     data: markHostConnection(connectionData({ ...grantOf(order.grant), managedReceipts: true, commandBrowser: crypto.randomUUID() })),
     get readyState() { return open ? 1 : 3; },

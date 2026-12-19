@@ -1,11 +1,12 @@
 import { machinePath } from "../protocol/machines.ts";
-import { ARTIFACT_PATH, type WorkerArtifact, TASK_AGENTS, TASK_PATH, TASK_WAIT_MS, type NativeTask, type TaskReport, type TaskStart } from "../protocol/native-task.ts";
+import { ARTIFACT_PATH, type WorkerArtifact, TASK_AGENTS, TASK_PATH, TASK_WAIT_MS, type NativeTask, type TaskAssign, type TaskAssignRequest, type TaskReport, type TaskStart } from "../protocol/native-task.ts";
 import { assertKnownKeys, OvisError } from "./errors.ts";
 import { requestJson, sendSessionChange, type OvisTransport } from "./transport.ts";
 
 interface Request { readonly signal?: AbortSignal | undefined }
 export interface TasksApi {
   start(input: TaskStart & Request): Promise<NativeTask>;
+  assign(input: TaskAssign & Request): Promise<NativeTask>;
   list(options?: Request): Promise<NativeTask[]>;
   read(id: string, options?: Request): Promise<NativeTask>;
   /** A bounded wait for a report, question or terminal state. A timeout returns the latest state. */
@@ -43,6 +44,17 @@ export function createTasksApi(transport: OvisTransport, machineId: string): Tas
       required(from, "source pane"); required(key, "key"); required(prompt, "prompt");
       if (!TASK_AGENTS.includes(agent)) throw new OvisError({ kind: "usage", code: "invalid_task_agent", message: "Choose a native task agent." });
       return post("start", { from, agent, key, label, prompt }, signal);
+    },
+    async assign(options) {
+      local();
+      assertKnownKeys({ ...options }, ["from", "agent", "key", "to", "target", "prompt", "signal"], "tasks.assign");
+      const { from, agent, key, to, target, prompt, signal } = options;
+      required(from, "source pane"); required(to, "worker pane"); required(key, "key"); required(prompt, "prompt");
+      if (!TASK_AGENTS.includes(agent)) throw new OvisError({ kind: "usage", code: "invalid_task_agent", message: "Choose a native task agent." });
+      if (target?.machineId !== machineId || target.paneId !== to) {
+        throw new OvisError({ kind: "conflict", code: "pending_target_changed", message: "Use the selected pane's target from sessions.list on this PC." });
+      }
+      return post("assign", { from, agent, key, to, target: required(target.binding, "worker binding"), prompt } satisfies TaskAssignRequest, signal);
     },
     async list(options = {}) {
       assertKnownKeys({ ...options }, ["signal"], "tasks.list");

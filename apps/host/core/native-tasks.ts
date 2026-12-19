@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import { readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DELEGATION_ENDED, type Delegation } from "../../../packages/protocol/delegation.ts";
-import { taskNeedsAttention, type NativeTask, type TaskReport, type TaskStart, type WorkerArtifact } from "../../../packages/protocol/native-task.ts";
+import { taskNeedsAttention, type NativeTask, type TaskAssignRequest, type TaskReport, type TaskStart, type WorkerArtifact } from "../../../packages/protocol/native-task.ts";
 import { readJsonOrUndefined } from "../platform/fs-json.ts";
 import { writePrivateState } from "../platform/private-state.ts";
+import { delegatedText } from "./delegation-send.ts";
 
 const RETENTION = 24 * 60 * 60_000;
 const MAX_RECORDS = 256;
@@ -34,6 +35,8 @@ export class NativeTasks {
   private readonly waiters = new Set<() => void>();
   private readonly file: string | undefined;
   private readonly temporary = new Map<string, readonly WorkerArtifact[]>();
+  /** An Agy that creates its conversation on the first send can prove that turn only on this host run. */
+  private readonly agyRequests = new WeakMap<RecordEntry, string>();
   private stopped = false;
   private pending = false;
   constructor(stateDir?: string, private readonly now = Date.now) {
@@ -140,10 +143,13 @@ export class NativeTasks {
     return this.get(id);
   }
 
-  start(owner: string, input: TaskStart, run: (id: string) => Promise<void>): NativeTask {
+  start(owner: string, input: TaskStart | TaskAssignRequest, run: (id: string) => Promise<void>): NativeTask {
     const rows = this.load();
     const key = digest([owner, input.key]);
-    const request = digest([input.from, input.agent, input.prompt, input.label]);
+    // Keep the original start digest valid across upgrades. Only a digest of the caller's selection is saved.
+    const request = digest("target" in input
+      ? ["assign", input.from, input.agent, input.prompt, input.to, input.target]
+      : [input.from, input.agent, input.prompt, input.label]);
     const old = rows.find(row => row.key === key);
     if (old) {
       if (old.request !== request) throw new NativeTaskError("task_key_reused", "Use a new key for a different native task.");
@@ -151,7 +157,8 @@ export class NativeTasks {
     }
     if (rows.length >= MAX_RECORDS) throw new NativeTaskError("task_limit", "This PC's native task journal is full.", 429);
     const time = this.now();
-    const task: NativeTask = { id: crypto.randomUUID(), agent: input.agent, from: input.from, state: "opening", createdAt: time, updatedAt: time };
+    const task: NativeTask = { id: crypto.randomUUID(), agent: input.agent, from: input.from, ...("to" in input && { to: input.to }),
+      state: "opening", createdAt: time, updatedAt: time };
     rows.push({ task, key, request });
     try { this.save(); } catch (error) { rows.pop(); throw error; }
     void run(task.id).catch(error => {
@@ -175,9 +182,10 @@ export class NativeTasks {
     return true;
   }
 
-  attach(id: string, binding: string, delegation: Delegation): void {
+  attach(id: string, binding: string, delegation: Delegation, message: string): void {
     const row = this.row(id);
     row.targetHash = digest(binding);
+    if (row.task.agent === "agy") this.agyRequests.set(row, digest(delegatedText(message)));
     this.update(row, { delegationId: delegation.id, state: delegation.state });
     this.observe([delegation]);
   }
@@ -207,10 +215,18 @@ export class NativeTasks {
     throw new NativeTaskError("artifact_missing", "The worker did not publish this artifact or it is unavailable.", 404);
   }
 
-  report(id: string, by: string, binding: string, report: TaskReport, uploads: readonly WorkerArtifact[] = []): NativeTask {
+  needsFirstRequest(id: string, binding: string): boolean {
+    const row = this.row(id);
+    return this.agyRequests.has(row) && row.targetHash !== digest(binding);
+  }
+
+  report(id: string, by: string, binding: string, report: TaskReport, uploads: readonly WorkerArtifact[] = [],
+    first?: { request: string; bindings: (string | null)[] } | null): NativeTask {
     const row = this.row(id);
     const task = row.task;
-    if (task.to !== by || row.targetHash !== digest(binding) || !["accepted", "working", "done", "unknown"].includes(task.state)) {
+    const matches = row.targetHash === digest(binding) || (first && this.agyRequests.get(row) === digest(first.request)
+      && first.bindings.some(original => original && digest(original) === row.targetHash));
+    if (task.to !== by || !matches || !["accepted", "working", "done", "unknown"].includes(task.state)) {
       throw new NativeTaskError("task_target_changed", "Only the originally selected conversation can report this task.");
     }
     if (task.report) {
@@ -221,12 +237,16 @@ export class NativeTasks {
       if (this.file) writePrivateState(this.artifactPath(id), uploads);
       else this.temporary.set(id, uploads);
     }
+    const original = row.targetHash;
+    row.targetHash = digest(binding);
     const updated = this.update(row, { report });
     try { this.save(); } catch (error) {
       row.task = task;
+      if (original) row.targetHash = original;
       if (uploads.length) this.discardArtifacts(id);
       throw error;
     }
+    this.agyRequests.delete(row);
     return updated;
   }
 }

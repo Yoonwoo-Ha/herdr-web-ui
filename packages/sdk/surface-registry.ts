@@ -32,10 +32,19 @@ const JOB_ID = { type: "string", minLength: 1, description: "The job ID returned
 const JOB_READ = { category: "jobs", access: "read", readOnly: false } as const;
 const JOB_BY_ID = { type: "object", required: ["id"], additionalProperties: false, properties: { ...MACHINE_ID_PROP, id: JOB_ID } } as const;
 
-const TASK_ID = { type: "string", minLength: 1, description: "Task ID from tasks.start." };
+const TASK_ID = { type: "string", minLength: 1, description: "Task ID from tasks.start or tasks.assign." };
 const TASK_PANE = { type: "string", minLength: 1, description: "Your own pane ID on this PC." };
 const TASK_READ = { category: "tasks", access: "read", readOnly: false } as const;
 const TASK_WRITE = { category: "tasks", access: "write" } as const;
+const TASK_FIELDS = {
+  from: TASK_PANE, agent: { type: "string", enum: TASK_AGENTS }, key: { type: "string", minLength: 1, maxLength: 128 },
+  prompt: { type: "string", minLength: 1, maxLength: 19000 },
+};
+const DELEGATE_TARGET = {
+  type: "object", description: "The target row's target from sessions.list.",
+  properties: { machineId: { type: "string" }, paneId: { type: "string" }, binding: { type: "string", minLength: 1 } },
+  required: ["machineId", "paneId", "binding"], additionalProperties: false,
+};
 
 const SESSION_PANE_SCHEMA = {
   type: "object",
@@ -130,8 +139,14 @@ export const OVIS_SDK_SURFACE: readonly OvisSurfaceEntry[] = [
     ...TASK_WRITE, name: "tasks.start",
     description: "Open a native agent in a new tab in your workspace and delegate once its conversation is verified. Reuse the same key on a lost response. Follow the ID with tasks.wait.",
     inputSchema: { type: "object", additionalProperties: false, required: ["from", "agent", "key", "prompt"], properties: {
-      from: TASK_PANE, agent: { type: "string", enum: TASK_AGENTS }, key: { type: "string", minLength: 1, maxLength: 128 },
-      prompt: { type: "string", minLength: 1, maxLength: 19000 }, label: { type: "string", minLength: 1, maxLength: 80 },
+      ...TASK_FIELDS, label: { type: "string", minLength: 1, maxLength: 80 },
+    } },
+  },
+  {
+    ...TASK_WRITE, name: "tasks.assign",
+    description: "Reuse the person's chosen idle agent in this workspace with its current permissions. Pass to and target from sessions.list. Never opens a tab. Follow the ID with tasks.wait.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["from", "agent", "key", "prompt", "to", "target"], properties: {
+      ...TASK_FIELDS, to: { type: "string", minLength: 1, description: "The selected worker pane ID." }, target: DELEGATE_TARGET,
     } },
   },
   {
@@ -326,11 +341,7 @@ export const OVIS_SDK_SURFACE: readonly OvisSurfaceEntry[] = [
         message: { type: "string", minLength: 1, description: "The task, as the target agent should read it." },
         key: { type: "string", minLength: 1, maxLength: 128, description: "A key of your own for this task (a UUID). Retry with the same key." },
         to: { type: "string", minLength: 1, description: "The target pane id, from sessions.list." },
-        target: {
-          type: "object", description: "The target row's target from sessions.list.",
-          properties: { machineId: { type: "string" }, paneId: { type: "string" }, binding: { type: "string", minLength: 1 } },
-          required: ["machineId", "paneId", "binding"], additionalProperties: false,
-        },
+        target: DELEGATE_TARGET,
       },
       required: ["from", "to", "message", "key"],
       additionalProperties: false,
