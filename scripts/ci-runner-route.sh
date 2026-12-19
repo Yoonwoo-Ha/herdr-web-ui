@@ -60,7 +60,7 @@ vm_queue_limit=120
 # deleting it is the way back) the VMs come first instead: a same-repository pull request's or an opted-in merge queue
 # run's browser jobs (vm_run_jobs of them: ui-regression and six parts) go there whenever that many VM runners can take
 # them now and vm_reserve more stay free, busy pool or not, and herdr-core live contract (hc=) goes there instead of
-# GitHub-hosted when its vm_hc_jobs (one a supported hc version) fit so as well. The free runners come from the heartbeat CI_VM_RUNNERS (vm_free_runners below): a
+# GitHub-hosted when one more job fits. The free runners come from the heartbeat CI_VM_RUNNERS (vm_free_runners below): a
 # VM a lane's remote check holds offers no runner, and a job sent to more VMs than are listening is never taken (seen
 # 2026-12-06: six parts and the live contract for five free runners). vm_reserve keeps VMs free for the lanes' remote
 # checks (dori heavy takes a VM whose runner has no job, and waits while none has). VMs no lane uses carry a label of
@@ -73,7 +73,6 @@ vm_queue_limit=120
 vm_first=false
 if [[ "${VM_FIRST:-}" == true ]]; then vm_first=true; fi
 vm_run_jobs=7
-vm_hc_jobs=3
 vm_reserve=2
 
 # One label list the self-hosted runners can take, compacted, or nothing.
@@ -433,11 +432,7 @@ route_pull_request() {
   elif [[ "$vm_first" != true ]]; then
     echo "linux=$pool"
   fi
-  if [[ "$vm_first" == true && -n "$free" ]]; then hc_vm=$(vm_batch "$vm_hc_jobs"); fi
-  # the live contract's jobs on the CI-only label, or on the common one, which they may take as well
-  if [[ -n "$hc_vm" && "$hc_vm" == "$vm_ci_labels" ]] || [[ -z "$hc_vm" && "$linux_labels" != '[]' ]]; then
-    ci_free=$(( ci_free > vm_hc_jobs ? ci_free - vm_hc_jobs : 0 ))
-  fi
+  if [[ "$vm_first" == true && -n "$free" ]]; then hc_vm=$(vm_batch 1); fi
   # Hook kill tests: a CI-only VM's Docker API of its own (scripts/self-hosted-runner/hook-docker-proxy.ts) when
   # CI_HOOK_VM_LABELS opts in and one of those runners was free (taken above, before this run's other jobs);
   # GitHub-hosted else, as before
@@ -448,7 +443,7 @@ route_pull_request() {
     echo "Hook kill tests: ubuntu-24.04 (CI_HOOK_VM_LABELS: no CI-only runner free)" >&2
   fi
   if [[ -n "$hc_vm" ]]; then
-    echo "herdr-core live contract: self-hosted $hc_vm (CI_VM_FIRST, $free VM runners free after this run's browser jobs, $ci_free CI-only and $shared_free shared, for its $vm_hc_jobs jobs)" >&2
+    echo "herdr-core live contract: self-hosted $hc_vm (CI_VM_FIRST, $free VM runners free after this run's browser jobs, $ci_free CI-only and $shared_free shared)" >&2
     echo "hc=$hc_vm"
   elif [[ "$linux_labels" != '[]' ]]; then
     echo "herdr-core live contract: self-hosted $linux_labels when not the fastest machines' (CI_LINUX_COMMON_LABELS)" >&2
@@ -644,9 +639,9 @@ fi
 echo "fast=$fast"
 echo "$rust_line"
 echo "integration=$(prefer "Integration tests" CI_INTEGRATION_SELF_HOSTED_LABELS "${INTEGRATION_LABELS:-}" 6)"
-# herdr-core live contract (a job for each supported hc) takes the fastest machines' labels like Integration tests, but
+# The herdr-core live contract takes the fastest machines' labels like Integration tests, but
 # only while none of their jobs runs or waits: the workflow token cannot count their runners, and this run's own Fast
-# checks and Integration tests may already fill them. Otherwise it takes the VM runners when its jobs fit there
+# checks and Integration tests may already fill them. Otherwise it takes a free VM runner
 # (hc_line), else GitHub-hosted. It never takes the shared pool, where it took a slot of every run.
 hc=$(prefer "herdr-core live contract" CI_INTEGRATION_SELF_HOSTED_LABELS "${INTEGRATION_LABELS:-}" 6)
 if [[ "$hc" != "$linux" ]]; then

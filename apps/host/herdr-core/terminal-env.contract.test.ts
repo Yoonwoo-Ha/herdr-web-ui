@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { corePids, isolatedHcEnv, stopTestCores } from "../../../scripts/test-hc.ts";
 import { workspaceCreate } from "../herdr/client.ts";
 import { resetPtyHostForTests, rustSidecar } from "../pty/host.ts";
-import { atLeast } from "../services/access/portal.ts";
 import { coreDestination } from "../services/machines/runtime-move-service.ts";
 import { hcVersion } from "./discovery.ts";
 import { hcEnv, type RuntimeAgents, startRuntime } from "./runtime.ts";
@@ -19,8 +18,7 @@ const reservedCore = (): string => coreEndpoint(coreSocket({ env: hcEnv() ?? pro
 const noAgents: RuntimeAgents = { adapter: { opencodeTitled: () => [], opencodeRoots: () => [] }, resumeReports: () => null };
 
 /**
- * Terminals Ovis starts on a real hc whose core an agent's shell started first (herdr-core#86): before hc 0.1.23
- * that core has the agent's environment, colour off and none of the tokens the user's profile exports.
+ * A terminal on a core started by an agent's shell still gets the user's login environment (herdr-core#86).
  */
 const bin = process.env["OVIS_TEST_HC_BIN"];
 const TEST_MS = 60_000;
@@ -79,12 +77,10 @@ describe.skipIf(!bin || process.platform === "win32")("terminals Ovis starts on 
     return Object.fromEntries(readFileSync(out, "utf8").split("\n").filter((line) => line.includes("=")).map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
   }
 
-  // hc before 0.1.23 hands every terminal the agent's NO_COLOR, which Ovis sets empty; 0.1.23 starts the core from the
-  // login's environment (its CHANGELOG, herdr-core#86), so there is none to turn back, and an empty one would turn colour off
+  // The shipped core starts from the login environment. Even an empty NO_COLOR would disable colour.
   const colour = (env: Record<string, string>) => {
-    const loginCore = atLeast(version, "0.1.23");
-    expect(env).toMatchObject({ GH_TOKEN: "from-profile", TERM: "xterm-256color", COLORTERM: "truecolor", ...(loginCore ? {} : { NO_COLOR: "" }) });
-    if (loginCore) expect(env["NO_COLOR"]).toBeUndefined();
+    expect(env).toMatchObject({ GH_TOKEN: "from-profile", TERM: "xterm-256color", COLORTERM: "truecolor" });
+    expect(env["NO_COLOR"]).toBeUndefined();
   };
 
   it("gives the move's panes the user's login environment in colour", async () => {

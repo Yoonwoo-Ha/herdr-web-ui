@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { TEST_HC_VERSION } from "../../packages/hc/core.fake.ts";
 import { cleanUpAll, coreStops } from "../../scripts/test-cleanup.ts";
 import { coreFolder, IsolatedCore } from "../../scripts/test-hc.ts";
 import { buildBinary } from "../../scripts/server-artifact.ts";
@@ -320,7 +321,7 @@ function noCore(): Pick<Scene, "project" | "env" | "record"> & { root: string } 
   for (const sub of ["home", "run", "settings", "project"]) mkdirSync(join(root, sub));
   const record = join(root, "hc-started");
   const standIn = join(root, "hc");
-  writeFileSync(standIn, `#!/bin/sh\ncase "$1" in\n  --version) echo 'hc 0.1.18' ;;\n  server) : > '${record}'; exit 7 ;;\n  *) exit 9 ;;\nesac\n`);
+  writeFileSync(standIn, `#!/bin/sh\ncase "$1" in\n  --version) echo 'hc ${TEST_HC_VERSION}' ;;\n  server) : > '${record}'; exit 7 ;;\n  *) exit 9 ;;\nesac\n`);
   chmodSync(standIn, 0o755);
   writeFileSync(join(root, "settings", "env"), `OVIS_HC_BIN=${standIn}\n`);
   return {

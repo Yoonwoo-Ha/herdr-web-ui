@@ -3,7 +3,7 @@ import { readdirSync, writeFileSync } from "node:fs";
 import { constants } from "node:os";
 import { join } from "node:path";
 import { IsolatedCore, stoppedCleanly } from "../../scripts/test-hc.ts";
-import { AUTOMATIC_INPUT_FEATURE, FRAME_AUTOMATIC_INPUT, FRAME_DATA, FRAME_FOCUS, FRAME_RESIZE } from "../../packages/hc/connection.ts";
+import { FRAME_AUTOMATIC_INPUT, FRAME_DATA, FRAME_RESIZE } from "../../packages/hc/connection.ts";
 import { MAX_OSC52_BYTES } from "../../packages/protocol/osc52.ts";
 import { fresh, HOST_ANSWERS, RESTORE, visibleGrid } from "./testing/entry-pty.ts";
 import { detach, fidelityScene, livePane } from "./testing/fidelity-scene.ts";
@@ -243,33 +243,19 @@ describe.skipIf(!bin || process.platform === "win32")("terminal fidelity through
     expect(await detach(run)).toBe(0);
   }, TIMEOUT);
 
-  it("M2: 0.1.18 switches send automatic focus; 0.1.17 delays focus-in to a key and sends FOCUS 0 on tab hide", async () => {
-    const modern = (await scene.hc.hello()).features.includes(AUTOMATIC_INPUT_FEATURE);
+  it("M2: switching panes sends automatic focus without changing the terminal size", async () => {
     const left = await scene.seed("FOCUS", `${CSI}?1004h`);
     const right = await scene.seed("NEIGHBOR");
-    await scene.seed("OTHER", "", "two");
     const run = scene.screen();
     await livePane(run, left.name);
     await run.until(`${right.name}-READY`);
     const size = await left.nextSize();
-    if (modern) {
-      expect(asText(await left.received(3))).toBe(`${CSI}I`);
-      await action(run, "\x02l");
-      await action(run, "\x02h");
-      expect(asText(await left.received(9))).toBe(`${CSI}I${CSI}O${CSI}I`);
-      expect(scene.wire.frames.filter(({ kind }) => kind === FRAME_AUTOMATIC_INPUT).map(({ payload }) => asText(payload))).toEqual([`${CSI}I`, `${CSI}O`, `${CSI}I`]);
-    } else {
-      await action(run, "\x02l");
-      await action(run, "\x02h");
-      expect(left.input()).toHaveLength(0);
-      run.type("x");
-      expect(asText(await left.received(4))).toBe(`${CSI}Ix`);
-      run.type("\x022");
-      await run.until("OTHER-READY");
-      expect(asText(await left.received(7))).toBe(`${CSI}Ix${CSI}O`);
-      expect(scene.wire.frames.filter(({ kind }) => kind === FRAME_FOCUS).map(({ payload }) => [...payload])).toEqual([[1], [0]]);
-    }
-    if (modern) expect(await left.nextSize()).toEqual(size);
+    expect(asText(await left.received(3))).toBe(`${CSI}I`);
+    await action(run, "\x02l");
+    await action(run, "\x02h");
+    expect(asText(await left.received(9))).toBe(`${CSI}I${CSI}O${CSI}I`);
+    expect(scene.wire.frames.filter(({ kind }) => kind === FRAME_AUTOMATIC_INPUT).map(({ payload }) => asText(payload))).toEqual([`${CSI}I`, `${CSI}O`, `${CSI}I`]);
+    expect(await left.nextSize()).toEqual(size);
     expect(await detach(run)).toBe(0);
   }, TIMEOUT);
 
@@ -393,8 +379,7 @@ describe.skipIf(!bin || process.platform === "win32")("terminal fidelity through
     expect(await detach(again)).toBe(0);
   }, TIMEOUT);
 
-  it("E1: 0.1.18 sends emulator replies as AUTOMATIC_INPUT and 0.1.17 as DATA once driving; neither duplicates DA1", async () => {
-    const modern = (await scene.hc.hello()).features.includes(AUTOMATIC_INPUT_FEATURE);
+  it("E1: emulator replies use AUTOMATIC_INPUT and do not duplicate DA1", async () => {
     const pane = await scene.seed("REPLIES");
     const run = scene.screen();
     await livePane(run, pane.name);
@@ -406,7 +391,7 @@ describe.skipIf(!bin || process.platform === "win32")("terminal fidelity through
     const da = asText(await pane.received(1 + 6));
     expect(da).toMatch(/^X\x1b\[\?[\d;]+c$/);
     expect(scene.wire.frames.slice(from).filter(({ kind }) => kind === FRAME_DATA || kind === FRAME_AUTOMATIC_INPUT)).toEqual([]);
-    // Both tested cores intercept terminal queries (including mode and palette queries). Put
+    // The core intercepts terminal queries (including mode and palette queries). Put
     // one query on the real viewer channel, downstream of the core, to test the viewer answer.
     const paint = scene.wire.received.find(({ kind, payload }) => kind === FRAME_DATA && payload[0] === 0x18);
     if (!paint) throw new Error("did not observe the initial attach paint");
@@ -416,7 +401,7 @@ describe.skipIf(!bin || process.platform === "win32")("terminal fidelity through
     expect(received.match(/\x1b\[\?[\d;]+c/g)).toHaveLength(1);
     expect(received).toBe(`${da}${CSI}?2004;2$y`);
     expect(scene.wire.frames.slice(from).filter(({ kind }) => kind === FRAME_DATA || kind === FRAME_AUTOMATIC_INPUT)
-      .map(({ kind, payload }) => [kind, asText(payload)])).toEqual([[modern ? FRAME_AUTOMATIC_INPUT : FRAME_DATA, `${CSI}?2004;2$y`]]);
+      .map(({ kind, payload }) => [kind, asText(payload)])).toEqual([[FRAME_AUTOMATIC_INPUT, `${CSI}?2004;2$y`]]);
     expect(await detach(run)).toBe(0);
   }, TIMEOUT);
 

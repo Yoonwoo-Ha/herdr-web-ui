@@ -3,7 +3,7 @@
  * test that runs the real entry), typed against hc's schema. Test tooling only: no product file
  * imports it.
  *
- * What it carries is what hc 0.1.17 and 0.1.18 do, as core.fake.live.test.ts checks against a real hc:
+ * core.fake.live.test.ts checks these defaults against the hc Ovis ships:
  * - Size: the terminal takes the advertised size of the non-observer viewer with the latest
  *   activity stamp; a viewer without one ranks lowest, and among those the newest attach wins; with
  *   no viewer it runs at 200x120. A stamp is an attach without `resumed`, DATA, any RESIZE (also to
@@ -12,7 +12,7 @@
  *   sends one `size` event, and no viewer ever gets a RESIZE frame. The event for a size an attach
  *   itself set goes out after that attach's reply, never before it: behind the first bytes of its
  *   stream, or ahead of them when the attaching line's event stream has carried nothing yet (a
- *   screen's first attach on a new line), as both real cores send it (core.fake.live.test.ts, "k2").
+ *   screen's first attach on a new line), as the real core sends it (core.fake.live.test.ts, "k2").
  *   The event for an earlier change is out before that reply here, unless `late` holds it back. A
  *   real core lets the reply of a line's attach overtake the event of a change another viewer made
  *   just before it. How often is the core's timing and depends on who else listens to its events:
@@ -29,9 +29,8 @@
  *   follows the mark may share its frame; 256 KiB of credit, chunks of at most 16 KiB, nothing past
  *   the credit; a program's CLOSE waits behind its output; a viewer's own CLOSE is answered at once.
  * - A core that is stopped (`hc server stop`): each live terminal finishes with reason `server_stop`
- *   (signal 1), its viewers' streams hear that CLOSE first and the `finished` event after it (from
- *   0.1.23 on, which sends the two apart in either order, this fake sends the event first), and then
- *   every line ends; the event stream gets no CLOSE of its own (core.fake.live.test.ts, every version).
+ *   (signal 1). The terminal's `finished` event and stream CLOSE can arrive in either order.
+ *   The fake sends the event first by default. Every line ends without a separate event stream CLOSE.
  * - Calls and errors in hc's shapes (codes, `data.kind`, `hint`), as an isolated core answered them.
  *
  * Not modelled: plain mode past hello, observers' `resize_notifications` repaints, the 4 MiB
@@ -50,23 +49,24 @@ export const HEADLESS = { cols: 200, rows: 120 } as const;
 /** what a stream may send before the viewer credits it */
 export const CREDIT_WINDOW = 256 * 1024;
 const CHUNK_BYTES = 16 * 1024;
-/** hello's `features` of the two supported releases, as their cores answered */
-export const FEATURES_0_1_17: readonly string[] = ["framed", "attach", "events", "status", "shell", "resize_notifications"];
-export const FEATURES_0_1_18: readonly string[] = [...FEATURES_0_1_17, AUTOMATIC_INPUT_FEATURE];
+// Keep the default hello in step with the bundled core. Exercise a missing capability explicitly.
+export const TEST_HC_VERSION = "0.1.23";
+const FEATURES = ["framed", "attach", "events", "status", "shell", "resize_notifications", AUTOMATIC_INPUT_FEATURE, "restart_environment", "put_chunks"];
+export const NO_AUTOMATIC_INPUT = { features: FEATURES.filter((feature) => feature !== AUTOMATIC_INPUT_FEATURE) } as const;
 /** the frames a viewer sends as its user's (or its terminal's) input: what "nothing was sent" counts */
 export const INPUT_KINDS: readonly number[] = [FRAME_DATA, FRAME_RESIZE, FRAME_FOCUS, FRAME_FACTS, FRAME_AUTOMATIC_INPUT];
 
 const ANSWERED = ["hello", "terminal.list", "terminal.get", "terminal.run", "terminal.kill", "terminal.rm", "terminal.label", "terminal.attach", "doc.get", "doc.set", "events.subscribe", "machine.list", "machine.exec", "server.status"] as const satisfies readonly HcMethod[];
 type Answered = Exclude<(typeof ANSWERED)[number], "hello">;
-/** what the fake answers a method with: hc's result type, except that a 0.1.17-like core leaves `automatic_input` out of the attach reply, as 0.1.17 does */
+/** A core without automatic input can omit that field from its attach reply. */
 type Reply<M extends HcMethod> = M extends "terminal.attach" ? Omit<AttachResult, "automatic_input"> & { automatic_input?: boolean } : HcMethods[M]["result"];
 interface Answer<M extends HcMethod> { result: Reply<M>; after?: () => void }
 const NAME = /^[a-z0-9][a-z0-9._-]{0,31}$/;
 
 export interface FakeCoreOptions {
-  /** hello's `version` (default 0.1.18) */
+  /** Override the bundled version for a version-specific test. */
   version?: string;
-  /** hello's `features`: leave `automatic_input` out for a core like 0.1.17 (default FEATURES_0_1_18) */
+  /** Override hello's advertised features, e.g. NO_AUTOMATIC_INPUT. */
   features?: readonly string[];
   /** hello's `methods`; a method the fake answers but this list leaves out is an unknown method */
   methods?: readonly string[];
@@ -304,8 +304,8 @@ export class FakeHcCore {
   private readonly refusedFolders = new Set<string>();
 
   constructor(options: FakeCoreOptions = {}) {
-    this.version = options.version ?? "0.1.18";
-    this.features = options.features ?? FEATURES_0_1_18;
+    this.version = options.version ?? TEST_HC_VERSION;
+    this.features = options.features ?? FEATURES;
     this.exec = options.exec;
     this.corePid = options.pid;
     this.methods = options.methods ?? ANSWERED.filter(method => (method !== "machine.exec" || this.exec !== undefined) && (method !== "server.status" || this.corePid !== undefined));
@@ -354,16 +354,10 @@ export class FakeHcCore {
     this.seq = 0;
   }
 
-  /**
-   * The core is stopped: every live terminal finishes with reason `server_stop`, and then every line
-   * ends. Before hc 0.1.23 each of its streams closes with that reason before the `finished` event
-   * goes out; from 0.1.23 on the two go out apart, in either order, and here the event comes first.
-   */
-  stop(): void {
-    const [major = 0, minor = 0, patch = 0] = this.version.split(".").map(Number);
-    const closeFirst = major === 0 && (minor < 1 || (minor === 1 && patch < 23));
+  /** The shipped hc can deliver a stream's CLOSE on either side of the finished event. */
+  stop(order: "finished-first" | "close-first" = "finished-first"): void {
     for (const held of this.terminals.values()) {
-      if (held.terminal.state === "live") this.finish(held, { exit_code: null, reason: "server_stop", signal: 1 }, closeFirst);
+      if (held.terminal.state === "live") this.finish(held, { exit_code: null, reason: "server_stop", signal: 1 }, order === "close-first");
     }
     this.restart();
   }
@@ -495,8 +489,8 @@ export class FakeHcCore {
   }
 
   /**
-   * A status written by a pane is also present in the next snapshot. A report that leaves `working` ends a turn, as hc
-   * 0.1.17 and 0.1.18 count them: the record's turn rises and a `turn` event with the new state follows the `status`.
+   * A report that leaves `working` ends a turn. The next snapshot includes the new status and turn,
+   * and a `turn` event with the new state follows the `status`.
    */
   reportStatus(terminal: string, status: Status): void {
     const { terminal: record } = this.held(terminal);
@@ -615,7 +609,7 @@ export class FakeHcCore {
         if (held.program.focusReports) held.program.deliver(Buffer.from(frame.payload[0] === 1 ? "\x1b[I" : "\x1b[O", "latin1"));
         return;
       case FRAME_AUTOMATIC_INPUT:
-        // a core that does not name the feature drops the frame and its bytes, as 0.1.17 does
+        // A core that does not name the feature drops the frame and its bytes.
         if (this.features.includes(AUTOMATIC_INPUT_FEATURE)) held.program.deliver(frame.payload);
         return;
       default:
@@ -849,14 +843,13 @@ export class FakeHcCore {
     announce(() => this.emit("size", held.terminal.address, { cols, rows }));
   }
 
-  /** A terminal ends: the `finished` event, then its streams' CLOSE; a core before 0.1.23 that stops (`closeFirst`) closes the streams first. */
   private finish(held: Held, end: { exit_code: number | null; reason: string; signal: number | null }, closeFirst = false): void {
     const payload = { exit_code: end.exit_code, finished_ms: Date.now(), reason: end.reason, signal: end.signal };
     Object.assign(held.terminal, payload, { state: "finished" });
     const close = () => { for (const viewer of held.viewers.splice(0)) viewer.stream.end(payload); };
     if (closeFirst) close();
     this.emit("finished", held.terminal.address, payload);
-    close();
+    if (!closeFirst) close();
   }
 
   private setDoc(params: DocSetParams): { version: number } {

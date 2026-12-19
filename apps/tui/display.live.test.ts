@@ -207,19 +207,12 @@ describe.skipIf(!bin || process.platform === "win32")("terminal display queries 
 
   it("C3 refuses Kitty in one reply and does not advertise sixel in DA1", async () => {
     await scene(async ({ run, frames, ask, receive, version }) => {
-      const old = version === "0.1.17";
-      // DATA counts as typing on 0.1.17, so first make ourselves the driver there.
-      const prefix = old ? "A" : "";
-      if (old) {
-        run.type(prefix);
-        await receive(prefix.length);
-      }
       ask(kitty);
-      const graphics = await receive(prefix.length + refusal.length);
+      const graphics = await receive(refusal.length);
       console.log(version, "graphics input", graphics.toString("hex"));
       expect(run.output()).not.toContain(kitty);
-      expect(graphics.toString()).toBe(prefix + refusal);
-      expect(frames.filter(({ payload }) => Buffer.from(payload).includes(refusal)).map(({ kind }) => kind)).toEqual([old ? FRAME_DATA : FRAME_AUTOMATIC_INPUT]);
+      expect(graphics.toString()).toBe(refusal);
+      expect(frames.filter(({ payload }) => Buffer.from(payload).includes(refusal)).map(({ kind }) => kind)).toEqual([FRAME_AUTOMATIC_INPUT]);
       ask(da1);
       const attributes = (await receive(graphics.length + 5)).subarray(graphics.length).toString();
       expect(attributes).toMatch(/^\x1b\[\?\d+(?:;\d+)*c$/);

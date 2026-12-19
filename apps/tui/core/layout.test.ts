@@ -46,7 +46,7 @@ const created = (core: FakeHcCore, address: string) => core.terminal(address).cr
 async function snapshotOf(core: FakeHcCore) {
   const hc = new HcConnection(() => core.transport());
   const list = await hc.call("terminal.list", {});
-  return buildSnapshot(list.terminals, core.docs.get(LAYOUT_DOC)?.value ?? null, "0.1.18", () => 0, core.docs.get(OVIS_LAYOUT_DOC)?.value ?? null);
+  return buildSnapshot(list.terminals, core.docs.get(LAYOUT_DOC)?.value ?? null, (await hc.hello()).version, () => 0, core.docs.get(OVIS_LAYOUT_DOC)?.value ?? null);
 }
 
 const runs: Run[] = [];

@@ -4,7 +4,7 @@ import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { encodeFrame, FRAME_CLOSE, FRAME_DATA, HcError, type HcTransport, makeFrameReader } from "../../../packages/hc/connection.ts";
-import { FakeHcCore } from "../../../packages/hc/core.fake.ts";
+import { FakeHcCore, TEST_HC_VERSION } from "../../../packages/hc/core.fake.ts";
 import { LINE_SILENCE_MS, LINE_STABLE_MS, RECONNECT_FIRST_MS, RECONNECT_MOST_MS } from "../model/deadlines.ts";
 import type { CoreLink, LinkNotice, LinkOptions } from "./link.ts";
 
@@ -23,7 +23,7 @@ const NAMED = ["EOF", "missed", "stale socket", "incompatible names the methods"
 
 /** every method a fake core answers, for a core that leaves some out */
 const ANSWERED = ["terminal.list", "terminal.get", "terminal.run", "terminal.kill", "terminal.rm", "terminal.label", "terminal.attach", "doc.get", "doc.set", "events.subscribe", "machine.list"];
-const HELLO = { generation: 1, framed: true, version: "0.1.18", core: { id: "s1", name: "scripted" }, methods: ANSWERED, features: [] };
+const HELLO = { generation: 1, framed: true, version: TEST_HC_VERSION, core: { id: "s1", name: "scripted" }, methods: ANSWERED, features: [] };
 /** what a scripted core's handler answers to keep a call waiting */
 const HOLD = Symbol("hold");
 

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { FRAME_CLOSE, FRAME_DATA, FRAME_FACTS, FRAME_FOCUS, FRAME_RESIZE } from "../../../packages/hc/connection.ts";
-import { type FakeCoreOptions, FakeHcCore, FEATURES_0_1_17, HEADLESS } from "../../../packages/hc/core.fake.ts";
+import { type FakeCoreOptions, FakeHcCore, NO_AUTOMATIC_INPUT, HEADLESS } from "../../../packages/hc/core.fake.ts";
 import { REATTACH_SETTLE_MS, RESIZE_SETTLE_MS } from "../model/deadlines.ts";
 import { type Screen, Stage } from "../testing/pane-harness.ts";
 import type { PaneView } from "./pane.ts";
@@ -24,7 +24,7 @@ async function scene(options: FakeCoreOptions & { terminals?: number } = {}) {
   return { core, stage, screen, t: terminals[0]!, terminals };
 }
 
-const OLD = { version: "0.1.17", features: FEATURES_0_1_17 } as const;
+const INPUT_MODES = [{}, NO_AUTOMATIC_INPUT] as const;
 const SIZE_FRAMES = [FRAME_RESIZE, FRAME_FOCUS, FRAME_FACTS, FRAME_DATA];
 /** the attaches, CLOSE frames, RESIZE frames and `size` events the core has seen so far */
 const traffic = (core: FakeHcCore) => ({
@@ -109,7 +109,7 @@ describe("the size rules of a pane", () => {
 
   it("take order", async () => {
     // a core without automatic input: the focus-in travels with the user's first input
-    const old = await scene({ ...OLD, terminals: 2 });
+    const old = await scene({ ...NO_AUTOMATIC_INPUT, terminals: 2 });
     const [, p2] = old.terminals;
     await old.stage.live(old.screen, [old.t, 80, 24], [p2!, 80, 24]);
     // another viewer takes the terminal; the pane repaints at that size and advertises it
@@ -175,7 +175,7 @@ describe("the size rules of a pane", () => {
     expect([screen.sent(p1!), screen.sent(p2!)]).toEqual([["AUTOMATIC_INPUT 1b5b4f"], ["AUTOMATIC_INPUT 1b5b49", "AUTOMATIC_INPUT 1b5b4f"]]);
 
     // a core without automatic input: the switch sends no bytes, and the focus-in comes with the first key, once
-    const old = await scene({ ...OLD, terminals: 2 });
+    const old = await scene({ ...NO_AUTOMATIC_INPUT, terminals: 2 });
     const [o1, o2] = old.terminals;
     await old.stage.live(old.screen, [o1!, 80, 24], [o2!, 80, 24]);
     old.core.program(o1!).output("\x1b[?1004h");
@@ -340,7 +340,7 @@ describe("the size rules of a pane", () => {
   });
 
   it("take during a waiting reattach advertises first", async () => {
-    const { core, stage, screen, t } = await scene(OLD);
+    const { core, stage, screen, t } = await scene(NO_AUTOMATIC_INPUT);
     await stage.live(screen, [t, 80, 24]);
     const driver = stage.rival();
     await driver.attach(t, 120, 40);
@@ -361,7 +361,7 @@ describe("the size rules of a pane", () => {
   });
 
   it("same size is not ownership", async () => {
-    for (const options of [{}, OLD]) {
+    for (const options of INPUT_MODES) {
       const { core, stage, screen, terminals: [t, elsewhere] } = await scene({ ...options, terminals: 2 });
       // a second viewer drives the terminal at exactly the pane's rectangle
       const browser = stage.rival();
@@ -387,7 +387,7 @@ describe("the size rules of a pane", () => {
   });
 
   it("focus pass-through takes nothing", async () => {
-    for (const options of [{}, OLD]) {
+    for (const options of INPUT_MODES) {
       const { core, stage, screen, terminals } = await scene({ ...options, terminals: 3 });
       // another viewer drives the middle terminal
       const browser = stage.rival();
@@ -423,7 +423,7 @@ describe("the size rules of a pane", () => {
     expect(screen.sent(t)).toEqual(["AUTOMATIC_INPUT 1b5b4f", "AUTOMATIC_INPUT 1b5b49"]);
     expect([core.size(t), screen.attaches.length]).toEqual(["120x40", 1]);
 
-    const old = await scene(OLD);
+    const old = await scene(NO_AUTOMATIC_INPUT);
     const other = old.stage.rival();
     await other.attach(old.t, 120, 40);
     other.type("x");
@@ -436,8 +436,8 @@ describe("the size rules of a pane", () => {
     expect([old.screen.sent(old.t), old.core.size(old.t)]).toEqual([[], "120x40"]);
   });
 
-  it("sends changed FACTS without another key or a size take on both cores", async () => {
-    for (const options of [{}, OLD]) {
+  it("sends changed FACTS without another key or a size take with or without automatic input", async () => {
+    for (const options of INPUT_MODES) {
       const { core, stage, screen, t } = await scene(options);
       screen.panes.setDisplay({ fg: "#123456", bg: "#abcdef", cell: [9, 20] });
       await stage.live(screen, [t, 80, 24]);
@@ -474,7 +474,7 @@ describe("the size rules of a pane", () => {
 
 describe("a pane forgets what no longer waits", () => {
   it("a rectangle that came back inside the wait leaves nothing behind", async () => {
-    for (const options of [{}, OLD]) {
+    for (const options of INPUT_MODES) {
       const { core, stage, screen, t } = await scene(options);
       await stage.live(screen, [t, 80, 24]);
       screen.show([t, 90, 24]);
@@ -493,7 +493,7 @@ describe("a pane forgets what no longer waits", () => {
   });
 
   it("two idle screens settle after a rectangle flickered", async () => {
-    for (const options of [{}, OLD]) {
+    for (const options of INPUT_MODES) {
       const { core, stage, screen: first, t } = await scene(options);
       const second = await stage.screen();
       second.panes.focus(t);
@@ -513,7 +513,7 @@ describe("a pane forgets what no longer waits", () => {
   });
 
   it("a take inside the wait leaves nothing behind", async () => {
-    for (const options of [{}, OLD]) {
+    for (const options of INPUT_MODES) {
       const { core, stage, screen, t } = await scene(options);
       await stage.live(screen, [t, 80, 24]);
       screen.show([t, 100, 30]);
@@ -666,7 +666,7 @@ describe("a repaint changes no terminal's size", () => {
   };
 
   it("the other viewer took the pane's own size and left: nothing is repainted, and the terminal keeps what this attach advertises", async () => {
-    for (const options of [{}, OLD]) {
+    for (const options of INPUT_MODES) {
       const { core, stage, screen, t } = await scene(options);
       await stage.live(screen, [t, 80, 24]);
       // another client drives the terminal at 120x40: the pane repaints once and advertises that size
@@ -687,12 +687,12 @@ describe("a repaint changes no terminal's size", () => {
       expect([core.events(t, "size").includes(`size ${headless}`), screen.sent(t, SIZE_FRAMES)]).toEqual([false, []]);
       // drawn clipped at the size the other viewer chose, until the user types here
       expect([screen.state(t), ...sizes(screen.view(t))]).toEqual(["Live", big, big, big]);
-      await takesBack(stage, core, screen, t, "version" in options);
+      await takesBack(stage, core, screen, t, options === NO_AUTOMATIC_INPUT);
     }
   });
 
   it("two idle screens, one takes the other's size and leaves: the one left repaints nothing", async () => {
-    for (const options of [{}, OLD]) {
+    for (const options of INPUT_MODES) {
       const { core, stage, screen: a, t } = await scene(options);
       const b = await stage.screen();
       b.panes.focus(t);
@@ -708,12 +708,12 @@ describe("a repaint changes no terminal's size", () => {
       expect(await alone(stage, core, t)).toEqual(Array(10).fill("4/120x40/1"));
       expect([asked(a, t), core.events(t, "size")]).toEqual([["80x24", "120x40"], ["size 80x24", "size 120x40", "size 80x24", "size 120x40"]]);
       expect([a.state(t), ...sizes(a.view(t))]).toEqual(["Live", big, big, big]);
-      await takesBack(stage, core, a, t, "version" in options);
+      await takesBack(stage, core, a, t, options === NO_AUTOMATIC_INPUT);
     }
   });
 
   it("the other viewer resized and left while the pane was under a zoom: nothing waits when the zoom ends", async () => {
-    for (const options of [{}, OLD]) {
+    for (const options of INPUT_MODES) {
       const { core, stage, screen, t } = await scene(options);
       await stage.live(screen, [t, 80, 24]);
       const rival = stage.rival();
@@ -732,12 +732,12 @@ describe("a repaint changes no terminal's size", () => {
       expect(await alone(stage, core, t)).toEqual(Array(10).fill("3/120x40/1"));
       expect([asked(screen, t), core.events(t, "size")]).toEqual([["80x24", "120x40"], ["size 80x24", "size 120x40", "size 100x30", "size 120x40"]]);
       expect([screen.state(t), ...sizes(screen.view(t))]).toEqual(["Live", big, big, big]);
-      await takesBack(stage, core, screen, t, "version" in options);
+      await takesBack(stage, core, screen, t, options === NO_AUTOMATIC_INPUT);
     }
   });
 
   it("a repaint by the only viewer left puts the terminal back where it was when the repaint was decided", async () => {
-    for (const options of [{}, OLD]) {
+    for (const options of INPUT_MODES) {
       const { core, stage, screen, t } = await scene(options);
       await stage.live(screen, [t, 80, 24]);
       const rival = stage.rival();
@@ -757,7 +757,7 @@ describe("a repaint changes no terminal's size", () => {
       expect(await alone(stage, core, t)).toEqual(Array(10).fill("3/120x40/1"));
       expect([asked(screen, t), core.events(t, "size")]).toEqual([["80x24", "120x40"], ["size 80x24", "size 120x40", `size ${headless}`, "size 120x40"]]);
       expect([screen.state(t), ...sizes(screen.view(t)), screen.sent(t, SIZE_FRAMES)]).toEqual(["Live", big, big, big, []]);
-      await takesBack(stage, core, screen, t, "version" in options);
+      await takesBack(stage, core, screen, t, options === NO_AUTOMATIC_INPUT);
     }
   });
 
@@ -845,7 +845,7 @@ describe("a repaint advertises the size the last viewer chose", () => {
   };
 
   it("two idle screens, one window changes twice 150 ms apart: the terminal rests at its last rectangle, whichever screen acts first", async () => {
-    for (const options of [{}, OLD]) {
+    for (const options of INPUT_MODES) {
       for (const order of ["the changing screen fires first", "the repainting screen fires first"]) {
         const core = new FakeHcCore(options);
         const stage = new Stage(core);
@@ -878,7 +878,7 @@ describe("a repaint advertises the size the last viewer chose", () => {
   });
 
   it("an idle viewer attaches again with a new size inside the pane's gap: that size stays", async () => {
-    for (const options of [{}, OLD]) {
+    for (const options of INPUT_MODES) {
       const { core, stage, screen, t, rival } = await inGap(options, true);
       await rival.detach();
       await rival.attach(t, 100, 30, true);
@@ -895,7 +895,7 @@ describe("a repaint advertises the size the last viewer chose", () => {
   });
 
   it("a viewed size heard inside the gap is not awaited as the repaint's own event: the other viewer taking another size and leaving makes nothing attach again", async () => {
-    for (const options of [{}, OLD]) {
+    for (const options of INPUT_MODES) {
       const { core, stage, screen, t, rival } = await inGap(options, true);
       // the other viewer chooses 110x35 inside the gap, and the pane's repaint advertises it: an attach that changes nothing
       await rival.detach();
@@ -920,7 +920,7 @@ describe("a repaint advertises the size the last viewer chose", () => {
   });
 
   it("a driving viewer's resize inside the gap stays, and the repaint advertises it", async () => {
-    for (const options of [{}, OLD]) {
+    for (const options of INPUT_MODES) {
       const { core, stage, screen, t, rival } = await inGap(options, false);
       rival.resize(100, 30);
       await stage.settle();
@@ -933,7 +933,7 @@ describe("a repaint advertises the size the last viewer chose", () => {
   });
 
   it("a viewer that resizes and leaves inside the gap: the terminal ends at the size it chose last", async () => {
-    for (const options of [{}, OLD]) {
+    for (const options of INPUT_MODES) {
       const { core, stage, screen, t, rival } = await inGap(options, false);
       rival.resize(100, 30);
       await rival.detach();
@@ -953,7 +953,7 @@ describe("a repaint advertises the size the last viewer chose", () => {
   });
 
   it("a size chosen while the repaint was on its way is heard before its reply: the repaint is made again at once, with that size", async () => {
-    for (const options of [{}, OLD]) {
+    for (const options of INPUT_MODES) {
       const { core, stage, screen, t } = await scene(options);
       await stage.live(screen, [t, 80, 24]);
       const rival = stage.rival();
@@ -978,7 +978,7 @@ describe("a repaint advertises the size the last viewer chose", () => {
   });
 
   it("another screen that repainted at the size a repaint is taking back does not make that repaint copy it", async () => {
-    for (const options of [{}, OLD]) {
+    for (const options of INPUT_MODES) {
       const { core, stage, screen, t } = await scene(options);
       await stage.live(screen, [t, 80, 24]);
       const rival = stage.rival();
@@ -1011,7 +1011,7 @@ describe("a repaint advertises the size the last viewer chose", () => {
   });
 
   it("a repaint that left a terminal nobody viewed hears a newer choice only behind its reply: made again at once", async () => {
-    for (const options of [{}, OLD]) {
+    for (const options of INPUT_MODES) {
       const { core, stage, screen, t, rival } = await inGap(options, true);
       // the other idle viewer leaves inside the gap, which the pane hears, and attaches again at 100x30, which it hears late
       await rival.detach();
@@ -1032,7 +1032,7 @@ describe("a repaint advertises the size the last viewer chose", () => {
   });
 
   it("a choice newer still, heard behind the repaint's own event before its reply was handed over, is the one the repaint is made again with", async () => {
-    for (const options of [{}, OLD]) {
+    for (const options of INPUT_MODES) {
       const { core, stage, screen, t, rival } = await inGap(options, true);
       await rival.detach();
       await stage.settle();
@@ -1059,7 +1059,7 @@ describe("a repaint advertises the size the last viewer chose", () => {
   });
 
   it("another viewer that comes and goes while a repaint is not shown yet makes nothing happen again", async () => {
-    for (const options of [{}, OLD]) {
+    for (const options of INPUT_MODES) {
       const { core, stage, screen, t, rival } = await inGap(options, true);
       screen.release();
       await stage.settle();
@@ -1107,7 +1107,7 @@ describe("a repaint advertises the size the last viewer chose", () => {
   });
 
   it("the size of a terminal nobody views is not chosen when it is heard behind a lone repaint's reply", async () => {
-    for (const options of [{}, OLD]) {
+    for (const options of INPUT_MODES) {
       const { core, stage, screen, t, rival } = await inGap(options, false);
       // the other viewer leaves in the gap, and the event of it reaches the pane only after its repaint's reply
       screen.faults.holdSizes = true;
@@ -1271,7 +1271,7 @@ describe("three screens on one terminal: what holds when two of them repaint in 
 
   for (const [order, rests] of [["ACB", "110x35"], ["CAB", "100x30"], ["CBA", "100x30"]] as const) {
     it(`fired ${order}: the terminal rests at ${owner(rests)}'s rectangle ${rests}, never at the size of a terminal nobody views; the wire stays as it is; each screen's next key gives its rectangle back`, async () => {
-      for (const options of [{}, OLD]) {
+      for (const options of INPUT_MODES) {
         const { core, stage, t, a, b, c } = await three(options, order);
         // the row's sentence holds in the orders where A fires after another screen: A attached with its rectangle last, 100x30.
         // Where A fires first, B takes C's repaint at B's older 110x35 for a choice and is made again with it: the limit pinned here

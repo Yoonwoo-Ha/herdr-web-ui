@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { HC_RELEASE } from "../apps/host/herdr-core/install.ts";
+import { TEST_HC_VERSION } from "../packages/hc/core.fake.ts";
 import { root } from "./shell-workflow-rules.ts";
 
 /**
@@ -9,6 +11,7 @@ import { root } from "./shell-workflow-rules.ts";
  * fails. Every such file is named in that job.
  */
 const HC_BIN = "OVIS_TEST_HC_BIN";
+const ciWorkflow = readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8");
 
 /** The text of ci.yml's herdr-core-live job, from its key to the next job's, without its comments: a path named only in one runs nothing. */
 function liveJob(workflow: string): string {
@@ -27,6 +30,21 @@ function unnamedHcTests(files: ReadonlyMap<string, string>, workflow: string): s
 }
 
 describe("the tests that need a real hc", () => {
+  it("use the same release as the installer, generated types, fake and runner image", () => {
+    const ci = Bun.YAML.parse(ciWorkflow) as { jobs: Record<string, { env: Record<string, string>; strategy?: unknown }> };
+    const job = ci.jobs["herdr-core-live"]!;
+    const schema = JSON.parse(readFileSync(join(root, "scripts", "hc-schema.json"), "utf8")) as { info: { version: string } };
+    const image = readFileSync(join(root, "scripts", "self-hosted-runner", "Dockerfile"), "utf8");
+    const version = HC_RELEASE.version;
+    const sha = HC_RELEASE.targets["linux-x64"]!.sha256;
+    expect(job.strategy).toBeUndefined();
+    expect(job.env).toMatchObject({ HC_VERSION: version, HC_SHA256: sha });
+    expect(schema.info.version).toBe(version);
+    expect(TEST_HC_VERSION).toBe(version);
+    expect(image.match(/^ARG HC_VERSION=(\S+)$/m)?.[1]).toBe(version);
+    expect(image.match(/^ARG HC_SHA256=(\S+)$/m)?.[1]).toBe(sha);
+  });
+
   it("are all named in CI's herdr-core live contract job", () => {
     const listed = Bun.spawnSync(["git", "ls-files", "-z", "--", "*.test.ts", "*.test.tsx"], { cwd: root });
     expect(listed.exitCode).toBe(0);
@@ -35,7 +53,7 @@ describe("the tests that need a real hc", () => {
     const readers = [...files].filter(([, text]) => text.includes(HC_BIN));
     // this file names the variable too, and is no hc test: the rest are
     expect(readers.length).toBeGreaterThan(1);
-    expect(unnamedHcTests(new Map(readers.filter(([path]) => path !== "scripts/hc-live-files.test.ts")), readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8"))).toEqual([]);
+    expect(unnamedHcTests(new Map(readers.filter(([path]) => path !== "scripts/hc-live-files.test.ts")), ciWorkflow)).toEqual([]);
   });
 
   it("names a file that reads the hc and is not in the live job, counting neither another job nor a comment", () => {

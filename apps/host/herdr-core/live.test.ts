@@ -23,13 +23,6 @@ import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 const bin = process.env["OVIS_TEST_HC_BIN"];
 
 const WAIT_MS = 5000;
-
-/** whether release `a` is older than release `b`, both `major.minor.patch` */
-const olderThan = (a: string, b: string): boolean => {
-  const [left, right] = [a, b].map((version) => version.split(".").map(Number));
-  for (let at = 0; at < 3; at++) if (left![at] !== right![at]) return (left![at] ?? 0) < (right![at] ?? 0);
-  return false;
-};
 const TEST_MS = 30_000;
 
 interface Waiter { check: () => boolean; resolve: () => void }
@@ -81,22 +74,15 @@ describe.skipIf(!bin)("hc client against a real hc", () => {
     expect({ stopped, killed, unproven, socketsLeft }).toEqual({ stopped: bin && env ? [0] : [], killed: [], unproven: [], socketsLeft: [] });
   }, TEST_MS);
 
-  it("publishes the schema hc-api.generated.ts was made from, or what the types rely on in an older hc", async () => {
+  it("publishes the exact schema used to generate hc-api.generated.ts", async () => {
     const proc = Bun.spawn([bin!, "schema"], { env: env!, stdout: "pipe", stderr: "ignore" });
-    const schema = JSON.parse(await new Response(proc.stdout).text()) as { info: { version: string }; methods: { name: string }[] };
+    const schema: unknown = JSON.parse(await new Response(proc.stdout).text());
     expect(await proc.exited).toBe(0);
-    const stored = JSON.parse(readFileSync(join(import.meta.dir, "../../../scripts/hc-schema.json"), "utf8")) as typeof schema;
+    const stored = JSON.parse(readFileSync(join(import.meta.dir, "../../../scripts/hc-schema.json"), "utf8")) as { info: { version: string } };
     const hello = await hc.hello();
-    expect([hello.version, stored.info.version].filter((version) => !/^\d+\.\d+\.\d+$/.test(version)), "a release of hc names itself major.minor.patch: name a release in OVIS_TEST_HC_BIN").toEqual([]);
-    if (!olderThan(hello.version, stored.info.version)) {
-      // the hc the types were made from, or a newer one: refresh with OVIS_HC_BIN=<it> bun run generate:types --refresh-hc
-      expect(schema).toEqual(stored);
-    } else {
-      // an older supported hc publishes another schema; what the types and the client call must still be there
-      expect(schema.methods.map((method) => method.name)).toEqual(expect.arrayContaining([...HC_METHODS]));
-      expect(hello.methods).toEqual(expect.arrayContaining([...HC_METHODS]));
-      expect(hello.features).toEqual(expect.arrayContaining(["framed", "attach", "events", "resize_notifications"]));
-    }
+    expect(hello.version).toBe(stored.info.version);
+    expect(schema).toEqual(stored);
+    expect(hello.methods).toEqual(expect.arrayContaining([...HC_METHODS]));
   }, TEST_MS);
 
   it("speaks generation 1 in framed mode", async () => {
@@ -162,7 +148,7 @@ describe.skipIf(!bin)("hc client against a real hc", () => {
     await subscription.channel.close();
   }, TEST_MS);
 
-  it("gets a reply the viewer's terminal made itself to the program, whether or not hc confirms automatic input", async () => {
+  it("delivers the viewer's automatic reply to the program", async () => {
     const hello = await hc.hello();
     const record = await hc.call("terminal.run", { argv: ["bash", "-c", "stty -echo; IFS= read -r line; echo \"got:$line\"; exit 3"] });
     let screen = "";
@@ -177,12 +163,10 @@ describe.skipIf(!bin)("hc client against a real hc", () => {
       onExit: (code) => exit.resolve(code),
     });
     await until("first paint", () => screen.length > 0);
-    // a core without the feature must get it as DATA: AUTOMATIC_INPUT it does not know would be dropped
+    expect(hello.features).toContain("automatic_input");
     session.write("auto\r", true);
     expect(await exit.promise).toBe(3);
     expect(screen).toContain("got:auto");
-    // what the pinned core says, for whoever raises the pin: hc 0.1.14 to 0.1.17 do not name the feature
-    console.info(`hc ${hello.version} automatic_input: ${hello.features.includes("automatic_input")}`);
     await hc.call("terminal.rm", { terminal: record.address });
   }, TEST_MS);
 

@@ -21,7 +21,6 @@ const split = (names: string[]): string[] => names.flatMap((name) => {
     case ONE_JOB: return [1, 2, 3].map((part) => `${ONE_JOB.slice(0, -1)} ${part}/3)`);
     case "Fast checks": return ["Fast checks (1/3)", "Fast checks (2/3)", "Fast checks (3/3)"];
     case "Integration tests": return ["Integration tests (1/3)", "Integration tests (2/3)", "Integration tests (3/3)"];
-    case "herdr-core live contract": return ["herdr-core live contract (0.1.17)", "herdr-core live contract (0.1.18)", "herdr-core live contract (0.1.23)"];
     default: return [name];
   }
 });
@@ -693,10 +692,10 @@ describe("ci.yml", () => {
       const matrix = job.strategy?.matrix;
       // The route-dependent browser matrix is checked separately below.
       if (matrix === undefined || id === "browser-other") return [job.name ?? id];
-      const parts = matrix["include"] ?? matrix["shard"];
+      const parts = matrix["shard"];
       if (!Array.isArray(parts)) throw new Error(`Unrecognized CI matrix for ${id}`);
       return parts.map((part) => evaluateValue(job.name ?? id, {
-        matrix: matrix["include"] === undefined ? { shard: part } : part, strategy: { "job-total": parts.length },
+        matrix: { shard: part }, strategy: { "job-total": parts.length },
       }));
     });
     expect(names.sort(), UPDATE).toEqual([...CI_JOBS, CI_MATRIX_JOB].sort());

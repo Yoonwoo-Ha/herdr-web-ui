@@ -5,8 +5,8 @@
  *   bun run scripts/generate-protocol-types.ts --refresh   # re-read the schema from `herdr api schema --json`
  *                                                           (OVIS_HERDR_BIN picks the herdr binary)
  *   bun run scripts/generate-protocol-types.ts --refresh-hc  # re-read herdr-core's from `hc schema`
- *                                                           (OVIS_HC_BIN picks the hc binary; use the
- *                                                           newest version in the matrix of ci.yml's herdr-core-live job)
+ *                                                           (OVIS_HC_BIN picks the hc binary; use the release
+ *                                                           pinned in ci.yml's herdr-core-live job)
  *
  * - String enums become unions widened with `(string & {})`. herdr gives no
  *   stability guarantee, so a value from a future version must still flow through

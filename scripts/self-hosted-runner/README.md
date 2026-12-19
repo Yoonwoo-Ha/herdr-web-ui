@@ -160,7 +160,7 @@ gh variable set CI_FAST_SELF_HOSTED_LABELS --body '["self-hosted","self-hosted-o
 gh variable delete CI_INTEGRATION_SELF_HOSTED_LABELS   # Integration tests back on the pool
 ```
 
-herdr-core live contract runs GitHub-hosted by default, one job per supported hc version. `gh variable set CI_HC_LIVE_LABELS --body '["self-hosted","self-hosted-ovis"]'` moves it to the pool (a fork's run stays hosted); `gh variable delete CI_HC_LIVE_LABELS` returns it. Without that variable, `CI_VM_FIRST` ([Cloud VM runners](#cloud-vm-runners)) sends its jobs to free VMs, one each.
+The herdr-core live contract runs once against the hc Ovis ships. Its version and archive checksum in the Dockerfile must match the job in `ci.yml` (`scripts/hc-live-files.test.ts`). `gh variable set CI_HC_LIVE_LABELS --body '["self-hosted","self-hosted-ovis"]'` moves it to the pool (a fork's run stays hosted); `gh variable delete CI_HC_LIVE_LABELS` returns it. Without that variable, `CI_VM_FIRST` ([Cloud VM runners](#cloud-vm-runners)) can send it to a free VM.
 
 ### The Rust PTY host job
 

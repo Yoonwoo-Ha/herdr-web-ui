@@ -1,13 +1,13 @@
 import { expect, it } from "bun:test";
 import { FRAME_CLOSE, FRAME_DATA, FRAME_FOCUS, FRAME_RESIZE } from "../../../packages/hc/connection.ts";
-import { type FakeCoreOptions, type FakeEntry, FakeHcCore, FEATURES_0_1_17, HEADLESS } from "../../../packages/hc/core.fake.ts";
+import { type FakeCoreOptions, type FakeEntry, FakeHcCore, NO_AUTOMATIC_INPUT, HEADLESS } from "../../../packages/hc/core.fake.ts";
 import { typedKey } from "../input/decode.ts";
 import { PANE_REOPEN_LIMIT, RESIZE_SETTLE_MS } from "../model/deadlines.ts";
 import { type AttachRecord, type ChannelCall, type EmulatorRecord, type Rival, type Screen, Stage } from "../testing/pane-harness.ts";
 import type { PaneInput } from "./pane.ts";
 
 /**
- * The pane machine under random runs: each sequence is a fake core (like hc 0.1.18 or 0.1.17), one
+ * The pane machine under random runs: each sequence is a fake core (with or without automatic input), one
  * screen with real emulators, a rival viewer, and a run of random steps: panes shown, hidden, covered
  * and resized, focus moves, input of every kind with fresh and stale stamps, program output cut
  * anywhere, the clock, frame passes, another client attaching, typing and resizing, programs ending,
@@ -100,7 +100,7 @@ async function sequence(seed: number, totals: Totals, deep: boolean): Promise<vo
   const random = mulberry(seed);
   const chance = (share: number) => random() < share;
   const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
-  const options: FakeCoreOptions = chance(0.4) ? { version: "0.1.17", features: FEATURES_0_1_17 } : {};
+  const options: FakeCoreOptions = chance(0.4) ? NO_AUTOMATIC_INPUT : {};
   const stage = new Stage(new FakeHcCore(options));
   let terminals = [1, 2, 3].map(() => stage.core.spawn().address);
   const screen: Screen = await stage.screen();
@@ -783,7 +783,7 @@ async function sequence(seed: number, totals: Totals, deep: boolean): Promise<vo
       await reconnect();
       await turns(2);
       const heard = stage.core.program(pane).receivedHex();
-      const report = options.features ? "" : "1b5b49";
+      const report = options === NO_AUTOMATIC_INPUT ? "" : "1b5b49";
       if (!livePane(pane) || heard !== report) broken.push(`I6 a new core: the pane is ${screen.state(pane)} and its program heard "${heard}", the focus contract says "${report}"`);
       check("a new core");
 
@@ -834,7 +834,7 @@ async function pair(seed: number, totals: PairTotals): Promise<void> {
   const three = variant() < THREE_SHARE;
   const lateOrder = variant() < LATE_SHARE;
   const held = mulberry(seed ^ 0x1a_7e_1a);
-  const options: FakeCoreOptions = chance(0.4) ? { version: "0.1.17", features: FEATURES_0_1_17 } : {};
+  const options: FakeCoreOptions = chance(0.4) ? NO_AUTOMATIC_INPUT : {};
   const core = new FakeHcCore(lateOrder ? { ...options, late: () => { const hold = held() < 0.5; if (hold) totals.heldEvents++; return hold; } } : options);
   const stage = new Stage(core);
   const t = core.spawn().address;

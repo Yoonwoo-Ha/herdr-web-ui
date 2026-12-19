@@ -491,9 +491,9 @@ async function appCoreServed(options: { noColor: boolean; next: string; gate?: b
   const env = (options.noColor ? "PATH=/usr/bin:/bin\\0NO_COLOR=1\\0" : "PATH=/usr/bin:/bin\\0");
   const script = join(dir, "core.ts");
   writeFileSync(script, [
-    `import { FakeHcCore, FEATURES_0_1_18 } from ${JSON.stringify(join(import.meta.dir, "..", "..", "..", "packages", "hc", "core.fake.ts"))};`,
+    `import { FakeHcCore } from ${JSON.stringify(join(import.meta.dir, "..", "..", "..", "packages", "hc", "core.fake.ts"))};`,
     `const stdout = Buffer.from("${env}").toString("base64");`,
-    `const core = new FakeHcCore({ pid: process.pid, version: "0.1.23", features: [...FEATURES_0_1_18, "restart_environment"], exec: () => ({ code: 0, ms: 1, stderr: "", stdout, timed_out: false, truncated: false }) });`,
+    `const core = new FakeHcCore({ pid: process.pid, exec: () => ({ code: 0, ms: 1, stderr: "", stdout, timed_out: false, truncated: false }) });`,
     `await core.listen(process.env.HC_SOCKET!);`,
     `process.on("SIGTERM", () => process.stdout.write(JSON.stringify(core.calls().map((call) => call.method)) + "\\n", () => process.exit(0)));`,
     `console.log("up");`,

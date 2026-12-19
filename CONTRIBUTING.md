@@ -78,6 +78,13 @@ bun scripts/browser-checks.ts
 bun scripts/verify-ui.ts
 ```
 
+The **herdr-core live contract** job runs once against the hc Ovis ships. To run a live test
+locally, set `OVIS_TEST_HC_BIN` to that release's `herdr-core` executable. On a version bump,
+replace the version and Linux checksum in [CI](.github/workflows/ci.yml) and the
+[runner image](scripts/self-hosted-runner/Dockerfile) alongside the installer and desktop pins.
+Refresh the schema with `OVIS_HC_BIN=/path/to/herdr-core bun run generate:types --refresh-hc`
+and check the fake's default version and features against the new core.
+
 Blocks tagged `from-zero` run in order, as written, on a fresh runner every night
 ([.github/workflows/from-zero.yml](.github/workflows/from-zero.yml)): keep them working from a clean clone.
 

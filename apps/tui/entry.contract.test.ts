@@ -4,7 +4,7 @@ import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildBinary } from "../../scripts/server-artifact.ts";
 import { coreFolder, IsolatedCore, stoppedCleanly } from "../../scripts/test-hc.ts";
-import { FakeHcCore } from "../../packages/hc/core.fake.ts";
+import { FakeHcCore, TEST_HC_VERSION } from "../../packages/hc/core.fake.ts";
 import { PANE_NAME_LABEL, SPACE_LABEL, TAB_LABEL } from "../../packages/hc/snapshot.ts";
 import { DETACH, entryEnv, entryPty, fresh, RESTORE, SOURCE_OVIS, visibleGrid } from "./testing/entry-pty.ts";
 import { stopAllPtyRuns, type SupervisedRun } from "./testing/pty.ts";
@@ -88,7 +88,7 @@ describe.skipIf(unsupported)("the source and packaged Ovis launchers in a real P
       const startLog = join(folder.root, "start.log");
       const standIn = join(folder.root, "hc");
       writeFileSync(standIn, `#!/bin/sh
-if [ "$1" = --version ]; then echo 'hc 0.1.18'; exit 0; fi
+if [ "$1" = --version ]; then echo 'hc ${TEST_HC_VERSION}'; exit 0; fi
 printf '%s\\n' "$*" > '${startLog}'
 exit 3
 `, { mode: 0o700 });

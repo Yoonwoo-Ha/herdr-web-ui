@@ -34,7 +34,11 @@ function place(): { dir: string; bin: string } {
 
 async function fake(socket: string, pid: number): Promise<{ close: () => Promise<void>; core: FakeHcCore }> {
   rmSync(socket, { force: true });
-  const core = new FakeHcCore({ pid });
+  const core = new FakeHcCore({
+    pid,
+    // A shell start reads the core's environment via machine.exec. Return an empty environment.
+    exec: () => ({ code: 0, ms: 1, stderr: "", stdout: "", timed_out: false, truncated: false }),
+  });
   const listening = await core.listen(socket);
   undo.push(() => listening.close());
   return { ...listening, core };
@@ -121,9 +125,11 @@ it.skipIf(process.platform === "win32")("keeps the next server out until an adap
   if (!adapter) throw new Error("runtime did not start");
   undo.push(async () => { environment.resolve({}); await adapter.stop(); });
   const line = coreConnection();
-  // a shell start through the adapter reads the core's environment first (server.status), then waits for the terminals'
+  // Wait until the adapter has handed the environment read to hc, before the new shell can run.
   const reading = Promise.withResolvers<void>();
-  core.heard = (method) => { if (method === "server.status") reading.resolve(); };
+  core.heard = (method, params) => {
+    if (method === "machine.exec" && Array.isArray(params["argv"]) && params["argv"][0] === "/usr/bin/env") reading.resolve();
+  };
   const creating = workspaceCreate({ cwd: dir, label: "held" }, adapter.socketPath);
   await reading.promise;
   const stopping = adapter.stop();

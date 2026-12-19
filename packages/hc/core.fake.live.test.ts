@@ -9,9 +9,9 @@ import { connectCoreSocket } from "./socket-transport.ts";
 
 /**
  * Keeps the fake honest: one script of viewer actions (cases c2, c4-c8, 3a-3c and k1: what
- * a lone viewer's close and attach do to the size) runs against an isolated real hc and against the fake configured like it (its
- * version and hello features, so a 0.1.17 has no automatic input), and both must give the same
- * terminal sizes, `size` events per viewer, attach replies, CLOSE payloads and bytes the program
+ * a lone viewer's close and attach do to the size) runs against an isolated real hc and the default
+ * fake. Both must give the same terminal sizes, `size` events per viewer, attach replies, CLOSE
+ * payloads and bytes the program
  * saw; k2 compares the order in which one line hears its attach's reply, its stream's first bytes
  * and the `size` events; k3 holds the order a line hears beside another viewer's attach written in the
  * same turn, and reports how often the real core sent the form the fake sends only with its `late`
@@ -215,8 +215,7 @@ describe.skipIf(!bin)("the fake herdr-core against a real hc", () => {
       },
       read: (_terminal, label) => [...logged(label).matchAll(/^IN:([0-9a-f]*)$/gm)].map((match) => match[1]).join(""),
     };
-    const hello = await withLine(core.socket, (hc) => hc.hello());
-    fake = new FakeHcCore({ version: hello.version, features: hello.features });
+    fake = new FakeHcCore();
     fake.onStart = (program) => {
       programs.set(program.address, program);
       program.onResize = (cols, rows) => program.output(`SIZE ${cols}x${rows}\r\n`);
@@ -282,6 +281,14 @@ describe.skipIf(!bin)("the fake herdr-core against a real hc", () => {
       hc.close();
     }
   }
+
+  it("the default fake advertises the shipped core's version and features", async () => {
+    const hello = (target: Target) => withLine(target.socket, async (hc) => {
+      const { version, features } = await hc.hello();
+      return { version, features: [...features].sort() };
+    });
+    expect(await hello(faked)).toEqual(await hello(real));
+  });
 
   async function play(target: Target, scenario: Scenario, label: string): Promise<Outcome> {
     const opened: HcConnection[] = [];
@@ -752,8 +759,7 @@ describe.skipIf(!bin)("the fake herdr-core against a real hc", () => {
     own.push(stopped);
     await stopped.start();
     const onReal = await stopOutcome(stopped.socket, async () => { expect(stoppedCleanly(await stopped.stop())).toBe(true); });
-    const { version, features } = await withLine(real.socket, (hc) => hc.hello());
-    const stand = new FakeHcCore({ version, features });
+    const stand = new FakeHcCore();
     const server = await stand.listen(join(fakeDir, "stop.sock"));
     try {
       const onFake = await stopOutcome(join(fakeDir, "stop.sock"), async () => stand.stop());

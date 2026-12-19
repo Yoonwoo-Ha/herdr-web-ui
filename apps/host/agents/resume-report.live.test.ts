@@ -1,16 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { meetsMinVersion } from "../../../packages/protocol/agent-catalog.ts";
 import { IsolatedCore, stoppedCleanly } from "../../../scripts/test-hc.ts";
 import { HcConnection } from "../../../packages/hc/connection.ts";
 import { spawnHcConnect } from "../herdr-core/hc-connect.ts";
-import { platformProcesses, RESUME_REPORT_MIN_VERSION, type ResumeProcesses, ResumeReports } from "./resume-report.ts";
+import { platformProcesses, type ResumeProcesses, ResumeReports } from "./resume-report.ts";
 
 /**
  * A report Ovis writes into a kept terminal's pty, against a real hc in a core of its own: from 0.1.23 hc takes it, and
  * after its holder is killed (as the OOM killer ended every terminal of one) brings the terminal back running the
- * reported command; an older hc is reported nothing. Linux and macOS, where Ovis reports (platformProcesses); runs where
+ * reported command. Runs on Linux and macOS, where Ovis reports (platformProcesses), when
  * OVIS_TEST_HC_BIN names an hc.
  */
 const bin = process.env["OVIS_TEST_HC_BIN"];
@@ -85,7 +84,7 @@ describe.skipIf(!bin || pc === null)("resume reports against a real hc", () => {
     if (core) expect(stoppedCleanly(await core.stop())).toBe(true);
   }, TEST_MS);
 
-  it("brings a lost kept terminal back on the reported command, from 0.1.23 only", async () => {
+  it("brings a lost kept terminal back on the reported command", async () => {
     const { address } = await hc.call("terminal.run", { argv: ["sh", "-c", `exec ${IDLE}`], keep: true });
     await until("foreground", () => events.some((event) => event.terminal === address && event.type === "foreground"));
     const written: number[] = [];
@@ -101,11 +100,6 @@ describe.skipIf(!bin || pc === null)("resume reports against a real hc", () => {
     });
     const before = await hc.call("terminal.get", { terminal: address });
     await reports.sweep();
-    const { version } = await hc.hello();
-    if (!meetsMinVersion(version, RESUME_REPORT_MIN_VERSION)) {
-      expect(written).toEqual([]);
-      return;
-    }
     expect(written).toEqual([before.foreground!.pid]);
     await waitForSavedReport(core, address, before.foreground!.pid);
 

@@ -419,40 +419,22 @@ jobs:
         if: needs.changes.outputs.draft != 'true'
         run: bun test ./apps/host/pty/session.test.ts
   herdr-core-live:
-    # hc is pinned by version and sha256 from herdr-core's
-    # release server, and only this job sees it: a failed download or checksum fails the job.
-    # Every supported hc runs in a job of its own, on its own runner: the oldest (0.1.17), 0.1.18, and the newest (0.1.23,
-    # what the installer and the desktop app ship and the generated types come from). scripts/release-ci-reuse.ts looks
-    # each version's job up by name (CI_JOBS), so a version added here is added there too.
-    name: herdr-core live contract (${{ matrix.version }})
+    # Test the hc shipped by the installers and desktop app. Keep the job name stable across
+    # upgrades so scripts/release-ci-reuse.ts can identify it without a second version list.
+    name: herdr-core live contract
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.server != 'false'
     # Never the shared self-hosted pool, where it took a slot of every run. The repository variable CI_HC_LIVE_LABELS (a
     # self-hosted label list) moves it; without it the route's hc: the fastest machines' labels while their queue is
-    # short, else the VM runners while CI_VM_FIRST is "true" and one for each version is free, else GitHub-hosted
+    # short, else the VM runners while CI_VM_FIRST is "true" and one is free, else GitHub-hosted
     # (scripts/ci-runner-route.sh). Fork pull requests stay GitHub-hosted whatever either says
     # (scripts/light-runner-workflow.test.ts)
     runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(vars.CI_HC_LIVE_LABELS || needs.changes.outputs.hc || '"ubuntu-24.04"') }}
-    # every version runs and names its failed files, whichever version failed first
-    strategy:
-      fail-fast: false
-      matrix:
-        # a new hc is added by adding its version and the sha256 of its linux-x86_64 archive
-        include:
-          - version: '0.1.17'
-            sha256: 82ec44043f6894bfdb716b979b87cda43fd7fa46b0104e7b7bd93e64d1a9b877
-          - version: '0.1.18'
-            sha256: 5b2f97cb4b2a9d7a6b2cc5942628203ed9fbb7cc0c2b4b09ad8a6f5648e246b7
-          - version: '0.1.23'
-            sha256: c2779a183d8dae5183e08a3492b7fcb24e95d5da26386428365a884a9c02066d
-    # a hang guard sized to the measured runtime, not a pass gate: one hc's files took 184-189 s on GitHub-hosted and
-    # 170-173 s on a VM, and the job's setup about 30 s more. The step prints each file's time, so a slowdown shows
-    # there before it eats the margin
     timeout-minutes: 6
     env:
       HERDR_TEST_MODE: unit
-      HC_VERSION: ${{ matrix.version }}
-      HC_SHA256: ${{ matrix.sha256 }}
+      HC_VERSION: '0.1.23'
+      HC_SHA256: c2779a183d8dae5183e08a3492b7fcb24e95d5da26386428365a884a9c02066d
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -476,7 +458,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/hc-archives
-          key: hc-linux-x86_64-${{ matrix.version }}-${{ matrix.sha256 }}
+          key: hc-linux-x86_64-${{ env.HC_VERSION }}-${{ env.HC_SHA256 }}
       - name: Download hc
         if: needs.changes.outputs.draft != 'true' && steps.hc-cache.outputs.cache-hit != 'true'
         run: |
