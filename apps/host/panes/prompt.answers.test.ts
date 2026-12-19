@@ -632,6 +632,49 @@ ${questions[question]!.options.map((label, index) => `│  ${cursor === index ? 
     });
   });
 
+  test("closes the next queued Codex question while Codex keeps appending rollout bookkeeping on every read", async () => {
+    const said = "The training data is split by date, so the evaluation never sees a later example.";
+    let seconds = 40;
+    const working = () => `• Working (${seconds}s • esc to interrupt) · 1 background terminal running\n`;
+    const collapsed = (count: number) => `• ${said}\n${working()}• Queued follow-up inputs\n  ? ${count} question${count === 1 ? "" : "s"} · ${seconds - 5}s\n    alt+↑ to answer\n› Ask Codex to do anything\n`;
+    const open = (title: string, at: number) => `• ${said}\n${working()}• Queued follow-up inputs\n  ${title}\n  ${at === 0 ? "›" : " "} 1. train\n  ${at === 1 ? "›" : " "} 2. test\n    3. Other\n  enter submit   ctrl+] skip   alt+↓ main prompt\n`;
+    await withPane("codex", "working", collapsed(2), async pane => {
+      const home = join(pane.root, "codex");
+      pane.cwd = pane.root;
+      mkdirSync(join(home, "sessions"), { recursive: true });
+      const path = join(home, "sessions", "rollout.jsonl");
+      writeFileSync(path, [
+        { type: "session_meta", payload: { id: "original", source: "cli" } },
+        { type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: said }] } },
+        { type: "response_item", payload: { type: "function_call", name: "request_user_input_async", call_id: "first", arguments: JSON.stringify({ questions: [{ title: "Which split?", options: ["train", "test"] }, { title: "Which seed?", options: ["train", "test"] }] }) } },
+      ].map(entry => JSON.stringify(entry)).join("\n") + "\n");
+      pane.rollout = path;
+      const queued = (await card(home))!;
+      let at = 0, shown: "collapsed2" | "open1" | "open2" | "collapsed1" = "collapsed2";
+      const redraw = () => {
+        pane.screen = shown === "collapsed2" ? collapsed(2)
+          : shown === "open1" ? open("Which split?", at)
+          : shown === "open2" ? open("Which seed?", 0)
+          : collapsed(1);
+      };
+      pane.onRead = () => {
+        seconds += 1;
+        appendFileSync(path, JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { total_tokens: seconds * 100 } } } }) + "\n");
+        redraw();
+      };
+      pane.onSent = key => {
+        if (key === "alt+up") shown = "open1";
+        if (key === "down") at += 1;
+        if (key === "enter") shown = "open2";
+        if (key === "alt+down") shown = "collapsed1";
+        redraw();
+      };
+      const response = await answer(queued.id, { option_index: 1 }, { codexHome: home });
+      expect(response.status).toBe(200);
+      expect(pane.sent).toEqual(["alt+up", "down", "enter", "alt+down"]);
+    });
+  });
+
   test.each(["cursor", "same-label skip", "custom", "edited input", "unpainted arrow key"])(
     "verifies the Codex menu after the final conversation lookup: %s", async scenario => {
       const said = "The training data is split by date, so the evaluation never sees a later example.";

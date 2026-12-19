@@ -58,6 +58,20 @@ describe("a queued Codex question checked while Codex is at work", () => {
     expect(await queuedQuestionCurrent("t9", queued, "collapsed")).toBe(true);
   });
 
+  it("holds for answered: true (closeQueue) across rollout bookkeeping appends, while still refusing overwrites", async () => {
+    const { queued, shown, rollout } = await card([collapsed(51, undefined, 2)], ["Which run?", "Which seed?"]);
+    const nextMenu = open(60).replace("Which run?", "Which seed?");
+    const menu = { menu: parsePrompt("codex", nextMenu)!, cursor: 0, answered: true };
+    shown.at = 0;
+    shown.list = [nextMenu, open(61).replace("Which run?", "Which seed?"), open(62).replace("Which run?", "Which seed?")];
+    shown.write = () => appendFileSync(rollout, JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { total_tokens: 42 } } } }) + "\n");
+    expect(await queuedQuestionCurrent("t9", queued, menu), "append-only bookkeeping").toBe(true);
+    shown.at = 0;
+    let once = true;
+    shown.write = () => { if (!once) return; once = false; const text = readFileSync(rollout, "utf8"); writeFileSync(rollout, text.replace("val first", "VAL FIRST")); };
+    expect(await queuedQuestionCurrent("t9", queued, menu), "same-length overwrite").toBe(false);
+  });
+
   it("still fails once the question is answered, its rollout replaced, or the pane follows another conversation", async () => {
     let { queued, shown, rollout } = await card([collapsed(51), collapsed(52), collapsed(53)]);
     shown.write = () => appendFileSync(rollout, reply("call_1"));

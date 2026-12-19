@@ -448,6 +448,47 @@ describe("Codex queued questions (request_user_input_async)", () => {
     expect((await unansweredCodexQuestions(path)).map((question) => question.title)).toEqual(["First?", "Second?"]);
   });
 
+  it("does not return a stale in-flight scan when a reply is appended before a concurrent caller starts", async () => {
+    dir = mkdtempSync(join(tmpdir(), "ovis-codex-questions-"));
+    const path = join(dir, "rollout.jsonl");
+    writeFileSync(path, `${jsonl(message("user", "go"), ask("call_x", [{ title: "First?", options: ["a"] }]))}\n`);
+    let pause!: () => void;
+    let entered!: () => void;
+    const paused = new Promise<void>((resolve) => { pause = resolve; });
+    const started = new Promise<void>((resolve) => { entered = resolve; });
+    const realFile = Bun.file.bind(Bun);
+    let intercepted = false;
+    const fileSpy = spyOn(Bun, "file").mockImplementation(((...args: Parameters<typeof Bun.file>) => {
+      const file = realFile(...args);
+      if (!intercepted && args[0] === path) {
+        intercepted = true;
+        const realSlice = file.slice.bind(file);
+        file.slice = ((...sliceArgs: Parameters<typeof file.slice>) => {
+          const sliced = realSlice(...sliceArgs);
+          const realArrayBuffer = sliced.arrayBuffer.bind(sliced);
+          sliced.arrayBuffer = async () => {
+            entered();
+            await paused;
+            return realArrayBuffer();
+          };
+          return sliced;
+        }) as typeof file.slice;
+      }
+      return file;
+    }) as typeof Bun.file);
+    try {
+      const first = unansweredCodexQuestions(path);
+      await started;
+      appendFileSync(path, `${jsonl(reply({ callId: "call_x", index: 0, question: "First?", answer: "a" }))}\n`);
+      const second = unansweredCodexQuestions(path);
+      pause();
+      expect((await first).map((question) => question.key)).toEqual(["call_x:0"]);
+      expect(await second).toEqual([]);
+    } finally {
+      fileSpy.mockRestore();
+    }
+  });
+
   it("lists the questions still unanswered, reading only what the rollout appends", async () => {
     dir = mkdtempSync(join(tmpdir(), "ovis-codex-questions-"));
     const path = join(dir, "rollout.jsonl");

@@ -1,6 +1,7 @@
 /** Native Codex rollouts contain both display events and model context. */
 import { Database } from "bun:sqlite";
 import { closeSync, readdirSync, readSync, realpathSync, statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import nodePath, { join } from "node:path";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { processStartedAt, processStartLowerBound, processStartUpperBound } from "../../platform/process-start.ts";
@@ -68,7 +69,28 @@ export function readRange(path: string, start: number, end: number): string {
 export interface QueuedQuestion { key: string; title: string; options: string[] }
 
 const QUESTION_SCAN_BYTES = 4 * 1024 * 1024;
-const questionScans = new Map<string, { ino: number; size: number; cut: boolean; asked: QueuedQuestion[]; answered: Set<string> }>();
+const questionScans = new Map<string, { ino: number; size: number; fileSize: number; mtimeMs: number; cut: boolean; asked: QueuedQuestion[]; answered: Set<string> }>();
+
+interface QuestionScanResult {
+  ino: number;
+  size: number;
+  mtimeMs: number;
+  questions: QueuedQuestion[];
+}
+
+interface QuestionScanFlight {
+  seq: number;
+  promise: Promise<QuestionScanResult>;
+}
+
+let questionScanSeq = 0;
+let questionScanEpoch = 0;
+const questionScansInFlight = new Map<string, QuestionScanFlight>();
+
+function scanCovers(scanned: QuestionScanResult, target: { ino: number; size: number; mtimeMs: number }): boolean {
+  return scanned.ino === target.ino
+    && (scanned.size > target.size || (scanned.size === target.size && scanned.mtimeMs === target.mtimeMs));
+}
 
 /**
  * The questions a rollout asked with request_user_input_async and holds no answer for,
@@ -77,24 +99,40 @@ const questionScans = new Map<string, { ino: number; size: number; cut: boolean;
  * are read (the first call reads the last 4MB, without blocking), and only lines naming
  * the tool parsed.
  */
-export function unansweredCodexQuestions(path: string): Promise<QueuedQuestion[]> {
-  const running = questionScansInFlight.get(path);
-  if (running) return running;
-  const scan = scanQuestions(path).finally(() => questionScansInFlight.delete(path));
-  questionScansInFlight.set(path, scan);
-  return scan;
+export async function unansweredCodexQuestions(path: string): Promise<QueuedQuestion[]> {
+  const target = await stat(path);
+  const afterTargetSeq = ++questionScanSeq;
+  for (;;) {
+    const running = questionScansInFlight.get(path);
+    if (running) {
+      let settled: QuestionScanResult | undefined;
+      try { settled = await running.promise; } catch {}
+      if (settled && (running.seq > afterTargetSeq || scanCovers(settled, target))) return settled.questions;
+      continue;
+    }
+    const seq = ++questionScanSeq;
+    const epoch = questionScanEpoch;
+    const flight: QuestionScanFlight = { seq, promise: scanQuestions(path, epoch) };
+    questionScansInFlight.set(path, flight);
+    try {
+      return (await flight.promise).questions;
+    } finally {
+      if (questionScansInFlight.get(path) === flight) questionScansInFlight.delete(path);
+    }
+  }
 }
 
-const questionScansInFlight = new Map<string, Promise<QueuedQuestion[]>>();
-
-async function scanQuestions(path: string): Promise<QueuedQuestion[]> {
-  const stat = statSync(path);
+async function scanQuestions(path: string, epoch: number): Promise<QuestionScanResult> {
+  const fileStat = await stat(path);
   const known = questionScans.get(path);
-  const scan = known && known.ino === stat.ino && stat.size >= known.size
-    ? { ...known, asked: [...known.asked], answered: new Set(known.answered) }
-    : { ino: stat.ino, size: Math.max(0, stat.size - QUESTION_SCAN_BYTES), cut: stat.size > QUESTION_SCAN_BYTES, asked: [] as QueuedQuestion[], answered: new Set<string>() };
-  if (stat.size > scan.size) {
-    const bytes = Buffer.from(await Bun.file(path).slice(scan.size, stat.size).arrayBuffer());
+  const sameFile = known !== undefined && known.ino === fileStat.ino && fileStat.size >= known.size
+    && (fileStat.size > known.fileSize || (fileStat.size === known.fileSize && fileStat.mtimeMs === known.mtimeMs));
+  const scan = sameFile
+    ? { ...known, fileSize: fileStat.size, mtimeMs: fileStat.mtimeMs, asked: [...known.asked], answered: new Set(known.answered) }
+    : { ino: fileStat.ino, size: Math.max(0, fileStat.size - QUESTION_SCAN_BYTES), fileSize: fileStat.size, mtimeMs: fileStat.mtimeMs, cut: fileStat.size > QUESTION_SCAN_BYTES, asked: [] as QueuedQuestion[], answered: new Set<string>() };
+  const unchanged = sameFile && fileStat.size === known.fileSize && fileStat.mtimeMs === known.mtimeMs;
+  if (!unchanged && fileStat.size > scan.size) {
+    const bytes = Buffer.from(await Bun.file(path).slice(scan.size, fileStat.size).arrayBuffer());
     const end = bytes.lastIndexOf(0x0a) + 1;
     let text = bytes.subarray(0, end).toString("utf8");
     if (scan.cut && end > 0) { text = text.slice(text.indexOf("\n") + 1); scan.cut = false; }
@@ -129,10 +167,17 @@ async function scanQuestions(path: string): Promise<QueuedQuestion[]> {
     }
     scan.size += end;
   }
-  questionScans.delete(path);
-  questionScans.set(path, scan);
-  if (questionScans.size > 16) questionScans.delete(questionScans.keys().next().value!);
-  return scan.asked.filter((question) => !scan.answered.has(question.key));
+  if (epoch === questionScanEpoch) {
+    questionScans.delete(path);
+    questionScans.set(path, scan);
+    if (questionScans.size > 16) questionScans.delete(questionScans.keys().next().value!);
+  }
+  return {
+    ino: fileStat.ino,
+    size: fileStat.size,
+    mtimeMs: fileStat.mtimeMs,
+    questions: scan.asked.filter((question) => !scan.answered.has(question.key)),
+  };
 }
 
 const readdir = (path: string): string[] => { try { return readdirSync(path); } catch { return []; } };
@@ -151,12 +196,14 @@ export function forgetHistoryChain(path: string): void {
 }
 
 export function forgetCodexStateFor(path: string): void {
+  questionScanEpoch += 1;
   historyChains.delete(path);
   questionScans.delete(path);
   questionScansInFlight.delete(path);
 }
 
 export function forgetAllCodexState(): void {
+  questionScanEpoch += 1;
   historyChains.clear();
   questionScans.clear();
   questionScansInFlight.clear();
