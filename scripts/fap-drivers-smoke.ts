@@ -140,7 +140,15 @@ async function checkHost(tasks: boolean) {
     const list = (await client.agents.harnesses({ signal: timeout() })).harnesses;
     assert.ok(Array.isArray(list));
     for (const [harness, surface] of pairs) {
-      assert.ok(list.some(entry => isJsonObject(entry) && entry.id === harness && entry.available === true), `Unavailable fixture: ${harness}`);
+      const row = object(list.find(entry => isJsonObject(entry) && entry.id === harness));
+      assert.equal(row.available, true, `Unavailable fixture: ${harness}`);
+      // The smoke VM does not need a running core. The catalog still has to describe this opt-in method.
+      assert.ok(Array.isArray(row.surfaces));
+      const interactive = object(row.surfaces.find(method => isJsonObject(method) && method.id === "terminal-interactive"));
+      const capabilities = object(interactive.capabilities);
+      assert.equal(capabilities.interactive_terminal, true);
+      assert.deepEqual(capabilities.presets, ["full-access"]);
+      assert.notEqual(object(row.capabilities).interactive_terminal, true);
       await checkWorker(client, harness, surface);
     }
     await checkApproval(client);
@@ -152,6 +160,25 @@ async function checkHost(tasks: boolean) {
   }
 }
 
+/** The parent's timeout sends SIGTERM to this process. Let the owned session stop before exiting. */
+export async function withSmokeSession(own: (check: () => Promise<void>) => Promise<void>, start: () => Promise<unknown>,
+  check: () => Promise<void>): Promise<void> {
+  const stopped = Promise.withResolvers<void>();
+  let terminating = false;
+  const stop = () => { terminating = true; stopped.resolve(); };
+  process.on("SIGTERM", stop);
+  try {
+    await own(async () => {
+      // The server is started by the import. Do not race its creation against its own teardown.
+      await start();
+      if (!terminating) await Promise.race([check(), stopped.promise]);
+    });
+  } finally {
+    process.off("SIGTERM", stop);
+  }
+  if (terminating) throw new Error("The FAP task check was stopped.");
+}
+
 async function run(): Promise<void> {
   refuseHeavyHere("the public FAP host check");
   assert.equal(homedir(), join(root, "home"));
@@ -159,10 +186,13 @@ async function run(): Promise<void> {
   checkOperations();
   if (!process.env["OVIS_HERDR_BIN"]) return checkHost(false);
   const { runOnOwnHerdr } = await import("./own-herdr.ts");
-  await runOnOwnHerdr("the public FAP task check", async () => {
-    await import("./test-herdr.ts");
-    await checkHost(true);
-  });
+  await withSmokeSession(check => runOnOwnHerdr("the public FAP task check", check),
+    () => import("./test-herdr.ts"), () => checkHost(true));
 }
 
-if (import.meta.main) await run();
+if (import.meta.main) {
+  try { await run(); } catch (error) {
+    console.error(error);
+    process.exit(1);
+  }
+}

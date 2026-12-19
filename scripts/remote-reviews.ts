@@ -55,9 +55,13 @@ async function readReview(pc: PC, destination: Destination, receipt: Receipt, si
   const parts = page.turns[user]?.parts;
   if (parts?.length !== 1 || parts[0]?.kind !== "text" || parts[0].text !== destination.prompt) return { state: "needs_terminal" };
   const reply = page.turns.at(-1);
-  const text = reply?.role === "assistant" ? reply.parts.at(-1) : undefined;
+  if (reply?.role !== "assistant") return { state: "needs_terminal" };
+  const text = reply.parts.at(-1);
   if (text?.kind !== "text" || text.failed || text.phase === "commentary" || !text.text.trim()) return { state: "needs_terminal" };
-  return { state: "reply", text: text.text };
+  // Claude can record a single answer in several blocks. Earlier unmarked text may describe work in progress.
+  const answer = reply.parts.flatMap(part =>
+    part.kind === "text" && part.phase === "final_answer" && !part.failed ? [part.text] : []);
+  return { state: "reply", text: text.phase === "final_answer" ? answer.join("\n") : text.text };
 }
 
 export async function runRemoteReviews(plan: Plan, machine: (id: string) => PC, origin: string, root: string) {

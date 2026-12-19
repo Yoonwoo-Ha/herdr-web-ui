@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, jest } from "bun:test";
 import { act } from "react";
 import { FAP_TERMINAL_PATH } from "../../../../packages/protocol/fap-terminal.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
@@ -32,6 +32,55 @@ function fixture() {
 }
 
 describe("worker terminal navigation", () => {
+  it("retains the manual check after empty and failed lookups without restarting the timer", async () => {
+    const { calls, render, click, visits, state } = fixture();
+    jest.useFakeTimers();
+    try {
+      state.read = async () => Response.json({ terminal: null, starting: true });
+      await render();
+      for (let i = 0; i < 3; i++) await act(async () => { jest.advanceTimersByTime(2_000); });
+      for (const result of [Response.json({ terminal: null }), new Response(null, { status: 503 })]) {
+        state.read = async () => result;
+        await act(async () => { click(); });
+        expect(page.container.querySelector('[role="status"]')?.textContent).toBe("Worker terminal unavailable");
+        expect(page.container.querySelector("button")?.textContent).toContain("Check again");
+        await act(async () => { jest.advanceTimersByTime(60_000); });
+      }
+      expect(calls).toHaveLength(6);
+      state.read = async () => Response.json({ terminal: target });
+      await act(async () => { click(); });
+      expect(page.container.querySelector('[role="status"]')).toBeNull();
+      expect(page.container.textContent).toContain("Show worker terminal");
+      expect(visits).toEqual([]);
+    } finally { jest.useRealTimers(); }
+  });
+
+  it("offers a manual check when startup outlasts the automatic attempts, then verifies again before navigation", async () => {
+    const { calls, render, click, visits, state } = fixture();
+    jest.useFakeTimers();
+    try {
+      state.read = async () => Response.json({ terminal: null, starting: true });
+      await render();
+      for (let i = 0; i < 3; i++) {
+        expect(page.container.querySelector("button")).toBeNull();
+        await act(async () => { jest.advanceTimersByTime(2_000); });
+      }
+      expect(page.container.textContent).toContain("Check again");
+      await act(async () => { jest.advanceTimersByTime(60_000); });
+      expect(calls).toHaveLength(4);
+      await act(async () => { click(); });
+      expect(page.container.textContent).toContain("Check again");
+      expect(calls).toHaveLength(5);
+      state.read = async () => Response.json({ terminal: target });
+      await act(async () => { click(); });
+      expect(page.container.textContent).toContain("Show worker terminal");
+      expect(visits).toEqual([]);
+      await act(async () => { click(); });
+      expect(calls).toHaveLength(7);
+      expect(visits).toEqual([["p1", "t42", "r1"]]);
+    } finally { jest.useRealTimers(); }
+  });
+
   it("checks again on click and passes the verified pane, terminal and lifetime", async () => {
     const { calls, render, click, visits } = fixture();
     await render();

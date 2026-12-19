@@ -209,7 +209,7 @@ export async function nativeTaskRoutes(route: RouteRequest): Promise<RouteAnswer
   if (pathname === WORKER_PATH) return openOnPc(route);
   if (pathname !== TASK_PATH && !pathname.startsWith(TASK_PATH + "/")) return NO_ROUTE;
   const action = pathname.slice(TASK_PATH.length);
-  if (!["", "/start", "/assign", "/background", "/cancel", "/report"].includes(action)) return NO_ROUTE;
+  if (!["", "/start", "/assign", "/background", "/cancel", "/release", "/report"].includes(action)) return NO_ROUTE;
   setRequestRoute(pathname);
   if (route.readOnly || route.bridgeAuthorized || ctx.peer.kind === "channel" || !stillDrives(route)) return denied();
   const { nativeTasks: tasks, delegations, passiveSnapshot } = ctx.services.core;
@@ -249,11 +249,13 @@ export async function nativeTaskRoutes(route: RouteRequest): Promise<RouteAnswer
     if (!text(id) || !text(by)) return badRequest("invalid_task", "Pass id and your own pane as by.");
     const task = tasks.get(id);
     if (task.backend === "fap") {
-      if (action !== "/cancel" || !only(body, ["id", "by", "backend"]) || body["backend"] !== "fap"
+      if ((action !== "/cancel" && action !== "/release") || !only(body, ["id", "by", "backend"]) || body["backend"] !== "fap"
         || task.from !== by || !backgroundAccess(route)) return denied();
+      if (action === "/release") return answer(tasks.releaseBackground(id));
       const result = await backgroundResult(route, id, 0, true);
       return backgroundAccess(route) ? answer(result) : denied();
     }
+    if (action === "/release") return denied();
     if (action === "/cancel") {
       if (!only(body, ["id", "by"]) || by !== task.from) return denied();
       if (tasks.opening(id, { state: "cancelled" })) return answer(tasks.get(id));

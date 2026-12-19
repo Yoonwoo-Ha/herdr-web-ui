@@ -7,13 +7,13 @@ import { dirname, join } from "node:path";
 import { linkServeCommand } from "../apps/host/services/fap/link-serve.ts";
 import { refuseHeavyHere } from "./no-heavy-here.ts";
 
-const REVISION = "8c580710ccd1467ca13e7ef100ea236e7e0ddc13";
+const REVISION = "33b0081ec018a6f6935847ead074c75b6276c66a";
 const ARCHIVE = {
   url: `https://codeload.github.com/sisyphuslabs/fap-drivers/tar.gz/${REVISION}`,
-  sha256: "b9478711e3f6de197c0097114a3c28eb6e093f3e56a93fd7f84a1e830c5366a6",
+  sha256: "e7fec775b3e190b51118c5d58038f7a3b525334ca2696298562b819dee6bff47",
 };
 const SCHEMA = {
-  url: "https://raw.githubusercontent.com/sisyphuslabs/fap/7d2dbad32fd8273f1f330140e63fa8c3fb0b8914/schema/ops.json",
+  url: "https://raw.githubusercontent.com/sisyphuslabs/fap/c9b8dc698613c1a220a1eb111556cabcbcd84928/schema/ops.json",
   sha256: "73dcb21cf99a74ba08a35520c85170648568c649c06276855f54dd157ffbbd57",
 };
 

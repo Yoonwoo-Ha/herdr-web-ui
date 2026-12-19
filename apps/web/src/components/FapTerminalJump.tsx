@@ -17,7 +17,7 @@ export function FapTerminalJump({ thread, bootId, hostId, turn, client, transpor
   const t = useT();
   const latest = useRef(show);
   latest.current = show;
-  const [offer, setOffer] = useState<{ follow(): Promise<void> } | null>(null);
+  const [offer, setOffer] = useState<{ kind: "show" | "retry"; follow(): Promise<void> } | null>(null);
   const [checking, setChecking] = useState(false);
   const [changed, setChanged] = useState(false);
   useEffect(() => {
@@ -58,20 +58,37 @@ export function FapTerminalJump({ thread, bootId, hostId, turn, client, transpor
       setChanged(true);
       setOffer(null);
     };
+    // One manual lookup per click. Even a temporary failure can look like an absent
+    // terminal. Keep the retry until a fresh target is available for a separate click.
+    const checkAgain = async () => {
+      if (signal.aborted || busy) return;
+      busy = true;
+      setChecking(true);
+      const target = (await read())?.terminal;
+      if (signal.aborted) return;
+      busy = false;
+      setChecking(false);
+      setChanged(!target);
+      if (target) setOffer({ kind: "show", follow: () => follow(target) });
+    };
     const inspect = async (remaining: number) => {
       const result = await read();
       if (!result || signal.aborted) return;
       const target = result.terminal;
-      if (target) setOffer({ follow: () => follow(target) });
-      else if (result.starting && remaining) retry = setTimeout(() => void inspect(remaining - 1), 2_000);
+      if (target) setOffer({ kind: "show", follow: () => follow(target) });
+      else if (result.starting !== true) setOffer(null);
+      else if (remaining) retry = setTimeout(() => void inspect(remaining - 1), 2_000);
+      else setOffer({ kind: "retry", follow: checkAgain });
     };
     void inspect(3);
     return () => { controller.abort(); clearTimeout(retry); };
   }, [thread, bootId, hostId, turn, client, transport]);
-  if (changed) return <span role="status">{t("Worker terminal unavailable")}</span>;
-  return offer && (
-    <button type="button" className={className} disabled={checking} onClick={() => void offer.follow()}>
-      {checking ? t("Checking terminal…") : t("Show worker terminal")}
-    </button>
-  );
+  return <>
+    {changed && <span role="status">{t("Worker terminal unavailable")}</span>}
+    {offer && (
+      <button type="button" className={className} disabled={checking} onClick={() => void offer.follow()}>
+        {checking ? t("Checking terminal…") : offer.kind === "retry" ? `${t("Terminal")} · ${t("Check again")}` : t("Show worker terminal")}
+      </button>
+    )}
+  </>;
 }

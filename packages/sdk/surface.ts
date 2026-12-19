@@ -643,6 +643,8 @@ export async function invokeSurface(
       return target.tasks.cancel(readString(args, "id", toolName, true), {
         by: readString(args, "by", toolName, true), ...(toolName === "tasks.interrupt" && { backend: "fap" as const }), signal,
       });
+    case "tasks.release":
+      return target.tasks.release(readString(args, "id", toolName, true), { by: readString(args, "by", toolName, true), signal });
     case "tasks.artifact":
       return target.tasks.artifact(readString(args, "id", toolName, true), readString(args, "path", toolName, true), { signal });
     case "tasks.report":

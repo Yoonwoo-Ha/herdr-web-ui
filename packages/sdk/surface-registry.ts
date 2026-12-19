@@ -191,6 +191,11 @@ export const OVIS_SDK_SURFACE: readonly OvisSurfaceEntry[] = [
     inputSchema: TASK_CANCEL,
   },
   {
+    ...TASK_WRITE, name: "tasks.release",
+    description: "Only after the owner confirms abandonment, release an unknown FAP task from local tracking. The worker may still run. The retry key expires after 24 hours.",
+    inputSchema: TASK_CANCEL,
+  },
+  {
     ...TASK_WRITE, name: "tasks.report",
     description: "Report your result once, from the assigned worker pane. Artifact paths are relative to the checkout.",
     inputSchema: { type: "object", additionalProperties: false, required: ["id", "by", "outcome", "summary"], properties: {

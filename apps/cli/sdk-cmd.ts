@@ -402,6 +402,7 @@ export function sdkHelp(subcommand?: string): string {
         "Inspect and invoke SDK tools on an existing Ovis host.",
         "Use tasks.start for a new native tab or tasks.assign for a selected agent pane.",
         "Use tasks.background for a tracked FAP task and tasks.interrupt for its recorded turn.",
+        "With the owner's confirmation, tasks.release ends local tracking of an unknown FAP task. The worker may still run.",
         "Background tasks require owner access to this PC and an explicit surface and permission preset.",
         "Use sessions.* for native Ovis agent panes and agents.* for FAP threads.",
         "",

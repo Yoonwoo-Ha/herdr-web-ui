@@ -35,3 +35,25 @@ it.skipIf(process.platform === "win32")("refuses a changed archive before unpack
     expect(existsSync(join(home, ".agents"))).toBe(false);
     expect(existsSync(join(home, ".local"))).toBe(false);
   }));
+
+it.skipIf(process.platform === "win32")("lets the smoke child finish owned session cleanup when the parent times it out", async () => {
+  const helper = join(import.meta.dir, "fap-drivers-smoke.ts");
+  const program = `
+    const { withSmokeSession } = await import(${JSON.stringify(helper)});
+    const own = async check => {
+      try { await check(); }
+      finally { await Bun.sleep(25); console.log("session stopped"); }
+    };
+    await withSmokeSession(own, async () => {}, async () => {
+      process.kill(process.pid, "SIGTERM");
+      await Bun.sleep(5000);
+    }).catch(error => {
+      console.log(error.message);
+      process.exit(1);
+    });
+  `;
+  const child = Bun.spawn([process.execPath, "-e", program], { stdout: "pipe", stderr: "pipe", timeout: 3000 });
+  const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+  expect(code, stderr).toBe(1);
+  expect(stdout.trim()).toBe("session stopped\nThe FAP task check was stopped.");
+}, 6000);

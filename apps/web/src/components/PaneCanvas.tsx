@@ -131,8 +131,8 @@ interface SplitWriteQueue {
   sentRatios: number[];
 }
 
-// Machine-scoped write queues survive PaneCanvas unmounts (e.g. switching machines while a POST is
-// in flight) so completed resize gestures still flush in order without touching unmounted state.
+// Machine-scoped write queues survive PaneCanvas unmounts so completed gestures still flush in order.
+// React retains local state under a hidden Activity and ignores updates after a real unmount.
 const splitWriteQueues = new Map<string, SplitWriteQueue>();
 
 function scheduleSplitWrite(key: string, task: SplitWriteTask): readonly number[] {
@@ -345,7 +345,14 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
     window.addEventListener("keydown", onEscape, true);
     return () => window.removeEventListener("keydown", onEscape, true);
   }, [draggingSplit]);
-  useEffect(() => { setMenu(null); setRenaming(null); setRenamingTab(null); setMovingTab(null); setBringing(null); setClosingTab(null); setClosing(null); setError(null); renameDrafts.current.clear(); }, [presented?.tab_id]);
+  const draftScope = JSON.stringify([machineId, snapshot?.herdr_lifetime, presented?.tab_id, watching]);
+  const lastDraftScope = useRef(draftScope);
+  useEffect(() => {
+    setMenu(null); setRenaming(null); setRenamingTab(null); setMovingTab(null); setBringing(null); setClosingTab(null); setClosing(null); setError(null);
+    // React restarts effects when uncovering the same tab. Preserve only its drafts, never a pending dialog.
+    if (lastDraftScope.current !== draftScope) renameDrafts.current.clear();
+    lastDraftScope.current = draftScope;
+  }, [draftScope]);
   useLayoutEffect(() => {
     if (renameRequest === null || !loneRowHidden || !appLayout.rename || !presented) return;
     const tab = snapshot?.tabs.find((entry) => entry.tab_id === presented.tab_id);
@@ -595,11 +602,9 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
       send: api.setSplitRatio,
       canDispatch: () => tabTopology(task.tabId) === task.topology,
       onSuperseded: () => {
-        if (!alive.current) return;
         setPendingSplits((prev) => prev.filter((entry) => entry.owner !== task.owner));
       },
       onSettled: () => {
-        if (!alive.current) return;
         const liveRatio = latestLayouts.current
           .find((item) => item.tab_id === task.tabId)
           ?.splits.find((split) => split.id === task.splitId)?.ratio ?? null;
@@ -608,10 +613,9 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
           if (liveRatio !== null && Math.abs(liveRatio - entry.ratio) < 1e-3) return [];
           return [{ ...entry, resolved: true, baseAfterResolve: liveRatio }];
         }));
-        onChanged();
+        if (alive.current) onChanged();
       },
       onFailed: (reason) => {
-        if (!alive.current) return;
         setPendingSplits((prev) => prev.filter((entry) => entry.owner !== task.owner));
         if (latest.current.tabId === task.tabId) fail(reason);
       },

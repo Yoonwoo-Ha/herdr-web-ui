@@ -3,7 +3,7 @@
 Ovis starts a native terminal by default. For a worker in an existing tab, choose
 [`tasks.assign`](sdk-sessions.md#reuse-a-worker-with-its-current-permissions) to keep its conversation and permissions.
 Choose FAP explicitly for a background thread. Ovis talks to the separately installed
-[reference host](https://github.com/sisyphuslabs/fap-drivers/tree/8c580710ccd1467ca13e7ef100ea236e7e0ddc13)
+[reference host](https://github.com/sisyphuslabs/fap-drivers/tree/33b0081ec018a6f6935847ead074c75b6276c66a)
 through `/ws/fap`. This works without OmO.
 
 ## Open a worker
@@ -21,11 +21,14 @@ no Ovis task record.
 
 **Show worker terminal** is available when the host publishes a verified herdr-core reference.
 Ovis checks the terminal address, thread and instance on the current runtime before navigating.
-The pinned reference host predates this optional field and the `terminal-interactive` surface.
-You can still follow background events and handle supported requests in the thread view.
-When a newer host offers `terminal-interactive`, the full-access ceiling acknowledges the native
-agent's own permissions. Review its prompts in Terminal. The older `terminal` surface can
-disable approvals and is excluded from tracked background launches.
+The pinned host supports `terminal-interactive` for Antigravity, Claude Code and Codex on
+herdr-core. Choose it when a person will be present to review prompts. This mode requires an
+explicit full-access ceiling because the agent starts with its own settings. It adds no approval
+bypass. An earlier host without terminal references still shows thread events.
+
+For an unattended worker, choose an ordinary background method and select the desired
+permission level. With explicit full access, the preset can answer tool requests immediately.
+The older `terminal` method can disable approvals and is excluded from tracked background launches.
 
 ## Check the host PC
 
@@ -110,9 +113,10 @@ On a development PC that delegates tests to VMs, use
 `dori heavy public-fap -- bun scripts/fap-drivers.ts smoke --tasks`.
 
 Each run downloads a fresh, checksum-verified public host and
-[operation schema](https://github.com/sisyphuslabs/fap/blob/7d2dbad32fd8273f1f330140e63fa8c3fb0b8914/schema/ops.json).
+[operation schema](https://github.com/sisyphuslabs/fap/blob/c9b8dc698613c1a220a1eb111556cabcbcd84928/schema/ops.json).
 A temporary home, isolated Ovis server and the driver's recorded test executables exercise
 the actual SDK and WebSocket path. The check compares allowed operations and retry rules,
+checks that all three harnesses advertise interactive terminals as an explicit choice,
 runs two turns for Claude Code print, Codex exec and Antigravity, verifies duplicate
 requests and replay, and declines a synthetic ACP permission request. A missing fixture
 fails the check. The task check also starts its own herdr session, runs the three

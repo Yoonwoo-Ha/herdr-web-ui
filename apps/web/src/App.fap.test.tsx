@@ -6,6 +6,7 @@ import { indexedAccountStore } from "../../../packages/account/store.ts";
 import { App } from "./App.tsx";
 import { DeviceNoticeWire, NOTICE_SNAPSHOT } from "./lib/deviceNoticeWire.fixture.ts";
 import { fapSocketPath } from "./lib/fap/link.ts";
+import { canShowFapPane, useFapSurface } from "./lib/useFapSurface.ts";
 import { GhosttyTerminal } from "./lib/ghostty/terminal.ts";
 import { holdIntervals, openPage, type Page } from "./lib/page.fixture.ts";
 import { SettingsProvider } from "./lib/settings.ts";
@@ -345,6 +346,59 @@ describe("App FAP surface integration", () => {
     });
   }
 
+  it("refuses a worker hidden by zoom or missing from the layout without rejecting a visible worker", () => {
+    const pane = { ...baseSnapshot.panes[0]!, restore_error: null };
+    const rect = { x: 0, y: 0, width: 80, height: 24 };
+    const layout = { workspace_id: "w1", tab_id: "t1", focused_pane_id: "other", zoomed: true,
+      area: rect, panes: [{ pane_id: "p1", rect, focused: false }], splits: [] };
+    const snapshot = { ...baseSnapshot, panes: [pane], layouts: [layout] };
+    expect(canShowFapPane(snapshot, "p1", "new", "term1")).toBe(false);
+    expect(canShowFapPane(snapshot, "p1", "new", undefined, "w1")).toBe(false);
+    layout.zoomed = false;
+    expect(canShowFapPane(snapshot, "p1", "new", "term1")).toBe(true);
+    expect(canShowFapPane(snapshot, "p1", "new", undefined, "w1")).toBe(true);
+    expect(canShowFapPane(snapshot, "p1", "new", undefined, "w2")).toBe(false);
+    expect(canShowFapPane(snapshot, "p1", "old", "term1")).toBe(false);
+    expect(canShowFapPane(snapshot, "p1", "new", "replaced")).toBe(false);
+    layout.panes[0]!.pane_id = "other";
+    expect(canShowFapPane(snapshot, "p1", "new", "term1")).toBe(false);
+  });
+
+  it("keeps an unbound deep link until landing and clears a bound thread when the last workspace closes", async () => {
+    let tabs!: ReturnType<typeof useFapSurface>;
+    function Probe({ scope }: { scope?: string }) {
+      tabs = useFapSurface(scope, false);
+      return null;
+    }
+    page.window.history.replaceState({}, "", "/?fap_thread=first&other=1");
+    await page.render(<Probe />);
+    expect(tabs.open).toBe(true);
+    await page.render(<Probe scope="first-workspace" />);
+    expect(tabs.tabs[0]?.id).toBe("first");
+    await page.render(<Probe />);
+    expect(tabs.open).toBe(false);
+    expect(tabs.tabs).toEqual([]);
+    expect(page.window.location.search).toBe("?other=1");
+  });
+
+  it("preserves titles and siblings on same-workspace history navigation and isolates a new workspace landing", async () => {
+    let tabs!: ReturnType<typeof useFapSurface>;
+    function Probe({ scope }: { scope: string }) {
+      tabs = useFapSurface(scope, false);
+      return null;
+    }
+    await page.render(<Probe scope="one" />);
+    await act(async () => { tabs.toggle(); tabs.navigate("a", "agy", "First"); tabs.navigate("b", "claude", "Second"); });
+    await act(async () => { tabs.pop("?pane=second&fap_thread=b"); });
+    expect(tabs.tabs.map(tab => tab.title)).toEqual(["First", "Second"]);
+    await act(async () => { tabs.pop("?pane=first&fap_thread=a"); });
+    expect(tabs.link.threadId).toBe("a");
+    expect(tabs.tabs.map(tab => tab.title)).toEqual(["First", "Second"]);
+    await act(async () => { tabs.pop("?pane=third&fap_thread=c"); await page.render(<Probe scope="two" />); });
+    expect(tabs.open).toBe(true);
+    expect(tabs.tabs.map(tab => tab.id)).toEqual(["c"]);
+  });
+
   it("offers threads without connecting until opened, and routes FAP popstate through useAddressBar", async () => {
     await mountApp("http://localhost:4884/", async ({ fapSockets, nextFapSocket }) => {
       await waitForDom(
@@ -408,6 +462,11 @@ describe("App FAP surface integration", () => {
       expect(page.window.location.search).toContain("fap=1");
       await act(async () => { dock.click(); });
       expect(document.querySelector('[data-testid="fap-surface"]')?.getAttribute("data-docked")).toBe("false");
+      expect(document.querySelector(".pane-split")).toBe(pane);
+      expect((pane as HTMLElement).style.display).toBe("none");
+      await act(async () => { dock.click(); });
+      expect(document.querySelector(".pane-split")).toBe(pane);
+      expect((pane as HTMLElement).style.display).not.toBe("none");
       expect(fapSockets).toHaveLength(1);
       await act(async () => { toggle.click(); });
       expect(document.querySelector('[data-testid="fap-surface"]')).toBeNull();

@@ -393,9 +393,12 @@ describe("ovis sdk CLI", () => {
     expect((await runCaptured(["call", "tasks.start", ...flags], { createClient })).code).not.toBe(0);
     expect((await runCaptured(["call", "tasks.background", ...flags], { createClient })).code).toBe(0);
     expect((await runCaptured(["call", "tasks.interrupt", "--id", "task", "--by", "w:p"], { createClient })).code).toBe(0);
+    expect((await runCaptured(["call", "tasks.release", "--id", "task", "--by", "w:p", "--read-only"], { createClient })).code).not.toBe(0);
+    expect((await runCaptured(["call", "tasks.release", "--id", "task", "--by", "w:p"], { createClient })).code).toBe(0);
     expect(calls).toEqual([
       { path: "/api/native-tasks/background", body: { ...input, backend: "fap", surface: "acp-v1", permission: "read-only" } },
       { path: "/api/native-tasks/cancel", body: { id: "task", by: "w:p", backend: "fap" } },
+      { path: "/api/native-tasks/release", body: { id: "task", by: "w:p", backend: "fap" } },
     ]);
   });
 

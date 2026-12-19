@@ -181,11 +181,27 @@ export function createBridge({ command = linkServeCommand, spawn = (argv) => spa
     return opened;
   };
 
+  /** A call can leave a shared startup early. Balance its take when the new pipe eventually arrives. */
+  const openForCall = async (signal?: StopSignal): Promise<Pipe | FapError> => {
+    if (!signal) return open();
+    const aborted = linkFailure("aborted", "not_reached", "The call was stopped before it was sent.");
+    if (signal.aborted) return aborted;
+    const stopped = Promise.withResolvers<FapError>();
+    const stop = () => stopped.resolve(aborted);
+    signal.addEventListener("abort", stop, { once: true });
+    try {
+      const opening = open();
+      const result = await Promise.race([opening, stopped.promise]);
+      if (result === aborted) void opening.then(late => { if ("link" in late) settle(late); }, () => {});
+      return result;
+    } finally { signal.removeEventListener("abort", stop); }
+  };
+
   const call = async (op: string, params: Json, limits: Parameters<PipeLink["call"]>[2], resent: boolean): Promise<Result> => {
     // checked before a child is opened: a call the pipe would refuse starts nothing
     const checked = preflight(params);
     if ("error" in checked) return { kind: "error", error: checked.error };
-    const pipe = await open();
+    const pipe = await openForCall(limits?.signal);
     if (!("link" in pipe)) return { kind: "error", error: pipe };
     let answer: Result;
     try {

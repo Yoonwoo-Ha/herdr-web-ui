@@ -1,4 +1,5 @@
 import { expect, it } from "bun:test";
+import type { ConversationPart } from "../packages/protocol/conversation.ts";
 import { withTempDir } from "../packages/protocol/fs-test-helpers.ts";
 import { remotePlan, runRemoteReviews } from "./remote-reviews.ts";
 
@@ -8,7 +9,7 @@ const relay = "http://127.0.0.1:7317";
 const launch = () => remotePlan([...args, "--live", run]);
 const inspect = () => remotePlan([...args, "--read", run]);
 
-function machines() {
+function machines(answer?: ConversationPart[]) {
   const calls: string[] = [];
   const changes = { loseReply: false, stale: false, switched: false, wrongPrompt: false, missing: false, paused: false };
   const bothStarted = Promise.withResolvers<void>();
@@ -47,7 +48,7 @@ function machines() {
             changed = changes.switched;
             return { source: "codex-transcript", turns: [
               { role: "user", ts: null, parts: [{ kind: "text", text: changes.wrongPrompt ? "different" : prompt }] },
-              { role: "assistant", ts: null, parts: [{ kind: "text", text: "answer on " + id }] },
+              { role: "assistant", ts: null, parts: answer ?? [{ kind: "text", text: "answer on " + id }] },
             ] };
           } };
         },
@@ -79,6 +80,26 @@ it("starts both PCs concurrently and reads only the original recipients when pan
     await expect(runRemoteReviews(inspect(), lookup, "http://127.0.0.1:7777", dir)).rejects.toThrow();
     await expect(runRemoteReviews(launch(), lookup, relay, dir)).rejects.toThrow();
     expect(calls).toHaveLength(4);
+  }));
+
+it("preserves final answer blocks in order and holds an unfinished or failed reply", () =>
+  withTempDir("remote-answer-", async dir => {
+    const answer: ConversationPart[] = [
+      { kind: "text", text: "working" },
+      { kind: "text", phase: "commentary", text: "checking" },
+      { kind: "text", phase: "final_answer", text: "first finding" },
+      { kind: "text", phase: "final_answer", text: "second finding" },
+    ];
+    const { lookup } = machines(answer);
+    await runRemoteReviews(launch(), lookup, relay, dir);
+    const results = await runRemoteReviews(inspect(), lookup, relay, dir);
+    expect(results[0]).toMatchObject({ state: "reply", text: "first finding\nsecond finding" });
+    for (const tail of [{ kind: "text", text: "failed", failed: true }, { kind: "text", text: "checking", phase: "commentary" }] as const) {
+      answer.push(tail);
+      const held = await runRemoteReviews(inspect(), lookup, relay, dir);
+      expect(held[0]?.state).toBe("needs_terminal");
+      answer.pop();
+    }
   }));
 
 it("holds when a conversation switches before or during a read, blocks, or no longer shows this request", () =>

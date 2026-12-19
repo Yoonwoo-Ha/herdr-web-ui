@@ -175,7 +175,7 @@ export function mcpHelp(): string {
     "  --read-only                   List and allow only passive reads",
     "  --only <csv>                  Allow only matching tools or prefixes (e.g. sessions.*,terminals.read)",
     "                                Name sessions.prompt, sessions.answer, sessions.spawn, tasks.assign, tasks.artifact,",
-    "                                tasks.background, tasks.interrupt, machines.exec and each jobs tool explicitly",
+    "                                tasks.background, tasks.interrupt, tasks.release, machines.exec and each jobs tool explicitly",
     "  --exclude <csv>               Exclude matching tools or prefixes (e.g. workspaces.*,files.upload_image)",
     "",
     "Other:",
@@ -288,7 +288,7 @@ export function createMcpHandler({ caller, ...options }: McpHandlerOptions): Mcp
   // Existing wildcard grants must not gain the ability to answer approvals or run programs on a PC.
   const named = new Set(options.only?.map(pattern => pattern.trim()));
   const implicit = [
-    "sessions.prompt", "sessions.answer", "sessions.spawn", "tasks.assign", "tasks.artifact", "tasks.background", "tasks.interrupt",
+    "sessions.prompt", "sessions.answer", "sessions.spawn", "tasks.assign", "tasks.artifact", "tasks.background", "tasks.interrupt", "tasks.release",
     "machines.exec", "jobs.start", "jobs.list", "jobs.read", "jobs.wait", "jobs.cancel",
   ].filter(name => !named.has(name));
   const surface = createSurface(options.client, { ...options, exclude: [...(options.exclude ?? []), ...implicit] });

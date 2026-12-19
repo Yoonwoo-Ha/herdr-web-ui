@@ -85,6 +85,7 @@ describe("tracked background tasks", () => {
     for (const pc of [sdk, sdk.machine("local"), sdk.machines.get("local")]) {
       await expect(pc.tasks.start(background)).rejects.toMatchObject({ code: "read_only" });
       await expect(pc.tasks.cancel("id", { by: "A", backend: "fap" })).rejects.toMatchObject({ code: "read_only" });
+      await expect(pc.tasks.release("id", { by: "A" })).rejects.toMatchObject({ code: "read_only" });
     }
     await expect(sdk.tasks.read("task")).resolves.toEqual(result);
     expect(calls.map(call => call.method)).toEqual(["GET"]);
@@ -96,6 +97,7 @@ describe("tracked background tasks", () => {
     const remote = sdk.machine("away");
     await expect(remote.tasks.start(background)).rejects.toMatchObject({ code: "task_remote_unsupported" });
     await expect(remote.tasks.cancel("id", { by: "A", backend: "fap" })).rejects.toMatchObject({ code: "task_remote_unsupported" });
+    await expect(remote.tasks.release("id", { by: "A" })).rejects.toMatchObject({ code: "task_remote_unsupported" });
     for (const invalid of [
       { ...native, backend: "unknown" }, { ...native, parentId: "unverified" },
       { ...background, surface: "" }, { ...background, permission: undefined }, { ...background, permission: "unspecified" },
@@ -105,6 +107,16 @@ describe("tracked background tasks", () => {
     }
     await expect(sdk.tasks.start(background)).rejects.toMatchObject({ kind: "not_found" });
     expect(calls.map(call => call.path)).toEqual(["/api/native-tasks/background"]);
+  });
+
+  it("releases an unknown FAP task through one local request and never interrupts its worker", async () => {
+    const released = { ...result, state: "released" } as const;
+    const { calls, transport } = httpHost(Response.json(released));
+    await using sdk = createOvisClient({ transport, fapMode: "operate" });
+    await expect(sdk.tasks.release("task", { by: "" })).rejects.toMatchObject({ kind: "usage" });
+    await expect(sdk.tasks.release("task", { by: "A", backend: "native" } as never)).rejects.toMatchObject({ kind: "usage" });
+    await expect(sdk.tasks.release("task", { by: "A" })).resolves.toEqual(released);
+    expect(calls).toEqual([{ path: "/api/native-tasks/release", body: { id: "task", by: "A", backend: "fap" }, method: "POST" }]);
   });
 
   it("distinguishes a pending task from a lost interrupt without retrying either write", async () => {

@@ -44,7 +44,7 @@ afterEach(async () => {
   dirs = []; bridges = []; children = [];
 });
 
-function setup(env: Record<string, string> = {}, options: { timer?: Timer; callMs?: number; helloMs?: number; command?: () => Command } = {}) {
+function setup(env: Record<string, string> = {}, options: { timer?: Timer; callMs?: number; helloMs?: number; command?: () => Command; beforeHello?: (start: number) => Promise<void> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "fap-bridge-"));
   dirs.push(dir);
   const record = join(dir, "record.ndjson");
@@ -52,7 +52,16 @@ function setup(env: Record<string, string> = {}, options: { timer?: Timer; callM
     command: options.command ?? (() => ({ argv: [process.execPath, fake] })),
     spawn: (argv) => {
       const child = spawnLinkServe(argv, { env: { ...process.env, FAKE_RECORD: record, FAKE_STATE: join(dir, "starts"), ...env }, cwd: dir });
-      if (!("reason" in child)) children.push(child);
+      if (!("reason" in child)) {
+        const start = children.push(child);
+        if (options.beforeHello) return {
+          ...child,
+          async write(line) {
+            if (line.includes('"method":"hello"')) await options.beforeHello?.(start);
+            await child.write(line);
+          },
+        };
+      }
       return child;
     },
     ...(options.timer ? { timer: options.timer } : {}),
@@ -115,6 +124,30 @@ describe("the bridge to link serve", () => {
   it("sends a read the pipe lost once more on a fresh pipe", async () => {
     const { bridge } = setup({ FAKE_FIRST: "stall" }, { callMs: 300 });
     expect(await bridge.call("thread_list", {})).toMatchObject({ kind: "ok", start: 2 });
+  });
+
+  it("releases an aborted read during replacement hello without dropping another reader or dispatching late", async () => {
+    const clock = manualTimer();
+    const opening = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const { bridge, sent } = setup({ FAKE_OPS: JSON.stringify(["thread_read", "thread_list"]), FAKE_FIRST: "stall" }, {
+      timer: clock.timer, callMs: 300,
+      async beforeHello(start) {
+        if (start === 2) { opening.resolve(); await resume.promise; }
+      },
+    });
+    const stop = new AbortController();
+    const read = bridge.callOnHost(HOST, "thread_read", { thread: UUID }, { signal: stop.signal });
+    await opening.promise;
+    const other = bridge.call("thread_list", {});
+    stop.abort();
+    try {
+      expect(await read).toMatchObject({ kind: "error", error: { details: { reason: "aborted", link: { phase: "not_reached" } } } });
+      expect(bridge.status().state).toBe("starting");
+    } finally { resume.resolve(); }
+    expect(await other).toMatchObject({ kind: "ok", start: 2 });
+    expect(sent().filter(line => line.includes("thread_read"))).toHaveLength(1);
+    expect(clock.waiting(QUIET_MS)).toBe(1);
   });
 
   it("answers a write the pipe lost as delivery_unknown and sends it once", async () => {

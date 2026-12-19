@@ -15,7 +15,7 @@ export interface FapTaskTreeProps {
   readonly readOnly: boolean;
   readonly owner?: boolean | undefined;
   readonly onThreadChange: (id: string, harness?: string, title?: string) => void;
-  readonly onOpenPane: (paneId: string) => void;
+  readonly onOpenPane: (paneId: string) => boolean;
 }
 
 interface Branch {
@@ -186,7 +186,7 @@ function WorkspaceTasks({ workspaceId, transport = getTransport(), owner, onThre
   const [attempt, setAttempt] = useState(0);
   const [data, setData] = useState<{ transport: Transport; tasks: NativeTask[] }>();
   const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState<"open" | "list" | null>(null);
+  const [failed, setFailed] = useState<"open" | "pane" | "list" | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
@@ -256,7 +256,7 @@ function WorkspaceTasks({ workspaceId, transport = getTransport(), owner, onThre
     const current = active.current;
     if (!current || loading || opening !== null || current.posting) return;
     if (task.backend !== "fap") {
-      if (task.to) onOpenPane(task.to);
+      setFailed(task.to && onOpenPane(task.to) ? null : "pane");
       return;
     }
     if (!task.threadId || !task.hostId || !FAP_WHOLE_THREAD.test(task.threadId)) {
@@ -299,7 +299,8 @@ function WorkspaceTasks({ workspaceId, transport = getTransport(), owner, onThre
       </header>
       <div className="min-h-0 overflow-y-auto p-3">
         {failed && <p role="alert" className="text-danger-text bg-danger-tint p-2 rounded-md">
-          {failed === "open" ? t("This thread is unavailable on the current host.") : t("Refresh and try again.")}
+          {failed === "pane" ? t("Worker terminal unavailable") :
+            failed === "open" ? t("This thread is unavailable on the current host.") : t("Refresh and try again.")}
         </p>}
         {loading && <p role="status" className="text-text-dim">{t("Loading…")}</p>}
         {!loading && !failed && !tasks.length && <p role="status" className="text-text-dim">{t("No delegated tasks in this workspace.")}</p>}

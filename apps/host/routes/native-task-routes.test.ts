@@ -14,6 +14,7 @@ import { NativeTasks } from "../core/native-tasks.ts";
 import { DelegationBook } from "../core/delegations.ts";
 import { nativeTaskRoutes } from "./native-task-routes.ts";
 import * as background from "../services/fap/task-worker.ts";
+import { privateStateFs } from "../platform/private-state.ts";
 
 afterEach(() => mock.restore());
 
@@ -121,7 +122,11 @@ describe("background task lifecycle", () => {
       expect((await restored.client.tasks.read(one.id)).reason).toBeUndefined();
       expect(read).toHaveBeenCalledTimes(2);
       expect(start).toHaveBeenCalledTimes(1);
-      expect(readFileSync(join(dir, "native-tasks-v1.json"), "utf8")).not.toContain(input.prompt);
+      expect(readFileSync(join(dir, "background-tasks-v1.json"), "utf8")).not.toContain(input.prompt);
+      const compatibility = readFileSync(join(dir, "native-tasks-v1.json"), "utf8");
+      expect(compatibility).not.toContain(one.id);
+      expect(compatibility).not.toContain(ref.threadId);
+      expect(compatibility).not.toContain("results");
       restored.nativeTasks.stop();
     }));
 
@@ -204,6 +209,152 @@ describe("background task lifecycle", () => {
     expect(await client.tasks.wait(refused.id, { waitMs: 500 })).toMatchObject({ state: "failed", reason: "task_parent_unconfirmed" });
     expect(start).toHaveBeenCalledTimes(1);
     expect(state.creates).toBe(1);
+  });
+
+  it("accepts a confirmed result after a racing read went unknown only for the original turn", () => {
+    const book = new NativeTasks();
+    const { id } = book.start("local", request, async () => {});
+    book.backgroundStarted(id, ref);
+    const before = book.get(id);
+    const unknown = book.backgroundUpdate(before, { state: "unknown", waiting: false, reason: "fap_unavailable" });
+    expect(book.backgroundUpdate({ ...before, turnId: "t0002" }, finished)).toBe(unknown);
+    expect(book.backgroundUpdate(before, { state: "working", waiting: false })).toBe(unknown);
+    const confirmed = book.backgroundUpdate(before, finished);
+    expect(confirmed).toMatchObject(finished);
+    expect(confirmed.reason).toBeUndefined();
+    expect(book.backgroundUpdate(unknown, { state: "failed", waiting: false })).toBe(confirmed);
+    book.stop();
+  });
+
+  it("keeps unresolved remote-owned turns across restarts and starts retention when their end is confirmed", () =>
+    withTempDir("fap-retention-", dir => {
+      const day = 86_400_000;
+      let now = 1;
+      const initial = new NativeTasks(dir, () => now);
+      const { id } = initial.start("owner", request, async () => {});
+      initial.backgroundStarted(id, ref);
+      initial.stop();
+      now += 3 * day;
+      const restored = new NativeTasks(dir, () => now);
+      expect(restored.start("owner", request, async () => { throw new Error("unexpected replay"); })).toMatchObject({ id, ...ref, state: "unknown" });
+      restored.backgroundUpdate(restored.get(id), { state: "unknown", reason: "fap_unavailable", waiting: false });
+      restored.stop();
+      now += 2 * day;
+      const again = new NativeTasks(dir, () => now);
+      expect(again.get(id)).toMatchObject({ ...ref, state: "unknown" });
+      again.backgroundUpdate(again.get(id), finished);
+      now += day - 1;
+      expect(again.get(id)).toMatchObject(finished);
+      now += 2;
+      expect(again.list()).toEqual([]);
+      again.stop();
+    }));
+
+  it("separates a mixed development journal on the next write without exposing new reports on rollback", () =>
+    withTempDir("fap-split-", dir => {
+      const native = join(dir, "native-tasks-v1.json");
+      const backgroundFile = join(dir, "background-tasks-v1.json");
+      const first = new NativeTasks(dir);
+      const { id } = first.start("owner", request, async () => {});
+      first.backgroundStarted(id, ref);
+      first.backgroundUpdate(first.get(id), finished);
+      first.stop();
+      const legacy = readFileSync(backgroundFile, "utf8");
+      writeFileSync(native, legacy);
+      // Both copies can be present after a crash between the two commits.
+      const recovered = new NativeTasks(dir);
+      expect(recovered.list()).toHaveLength(1);
+      expect(readFileSync(native, "utf8")).toBe(legacy);
+      const local = recovered.start("owner", { ...input, key: "local" }, async () => {});
+      recovered.stop();
+      const rolledBack = readFileSync(native, "utf8");
+      expect(rolledBack).toContain(local.id);
+      for (const field of [id, ref.threadId, ref.hostId, finished.report.summary]) expect(rolledBack).not.toContain(field);
+      expect(new NativeTasks(dir).get(id)).toMatchObject(finished);
+    }));
+
+  it("allows a native assignment even when a full background journal is still awaiting reconciliation", () => {
+    const book = new NativeTasks();
+    for (let i = 0; i < 256; i++) book.start("owner", { ...request, key: String(i) }, async () => {});
+    expect(() => book.start("owner", request, async () => {})).toThrow("background task journal is full");
+    expect(book.start("owner", input, async () => {}).state).toBe("opening");
+    book.stop();
+  });
+
+  it("finishes migration before admitting a start and retains only opaque retry guards for older hosts", () =>
+    withTempDir("background-reserve-", dir => {
+      const native = join(dir, "native-tasks-v1.json");
+      const file = join(dir, "background-tasks-v1.json");
+      const original = new NativeTasks(dir);
+      original.start("owner", request, async () => {});
+      original.stop();
+      writeFileSync(native, readFileSync(file, "utf8"));
+      const next = { ...request, key: "new" };
+      const rename = privateStateFs.renameSync;
+      const writer = spyOn(privateStateFs, "renameSync").mockImplementation((from, to) => {
+        if (to === native) throw new Error("No space left");
+        return rename(from, to);
+      });
+      const run = mock(async () => {});
+      try {
+        expect(() => new NativeTasks(dir).start("owner", next, run)).toThrow("No space left");
+        expect(run).not.toHaveBeenCalled();
+        expect(JSON.parse(readFileSync(file, "utf8"))).toHaveLength(1);
+      } finally { writer.mockRestore(); }
+      const restart = new NativeTasks(dir);
+      const task = restart.start("owner", next, run);
+      expect(run).toHaveBeenCalledTimes(1);
+      const saved = JSON.parse(readFileSync(file, "utf8")).find((entry: { task: NativeTask }) => entry.task.id === task.id);
+      const guards = JSON.parse(readFileSync(native, "utf8"));
+      const guard = guards.find((entry: { key: string }) => entry.key === saved.key);
+      expect(guard.request).not.toBe(saved.request);
+      expect(guard.task.id).not.toBe(task.id);
+      expect(new NativeTasks(dir).start("owner", next, run).id).toBe(task.id);
+      expect(run).toHaveBeenCalledTimes(1);
+      restart.stop();
+    }));
+
+  it("isolates a corrupt background file from native control and leaves the file and key reserved", () =>
+    withTempDir("background-corrupt-", dir => {
+      const file = join(dir, "background-tasks-v1.json");
+      const first = new NativeTasks(dir);
+      const worker = first.start("owner", request, async () => {});
+      first.stop();
+      const saved = readFileSync(file);
+      writeFileSync(file, "broken");
+      const local = new NativeTasks(dir);
+      expect(local.list()).toEqual([]);
+      expect(() => local.start("owner", request, async () => {})).toThrow("Restore the background");
+      expect(() => local.start("owner", input, async () => {})).toThrow("Restore the background");
+      const other = local.start("owner", { ...input, key: "native" }, async () => {});
+      expect(local.opening(other.id, { state: "cancelled" })).toBe(true);
+      local.stop();
+      expect(readFileSync(file, "utf8")).toBe("broken");
+      writeFileSync(file, saved);
+      const recovered = new NativeTasks(dir);
+      expect(recovered.get(other.id).state).toBe("cancelled");
+      expect(recovered.get(worker.id).state).toBe("unknown");
+    }));
+
+  it("releases only an owner's unresolved task without contacting or cancelling its worker", async () => {
+    const { client, state } = host();
+    spyOn(background, "startFapTask").mockResolvedValue(ref);
+    const read = spyOn(background, "readFapTask").mockResolvedValueOnce({ state: "working", waiting: false })
+      .mockResolvedValueOnce({ state: "unknown", reason: "fap_target_changed", waiting: false });
+    const cancel = spyOn(background, "cancelFapTask").mockRejectedValue(new Error("unexpected interrupt"));
+    const task = await client.tasks.start(request);
+    expect((await client.tasks.wait(task.id, { waitMs: 500 })).state).toBe("working");
+    await expect(client.tasks.release(task.id, { by: "A" })).rejects.toMatchObject({ code: "task_unconfirmed" });
+    expect((await client.tasks.read(task.id)).state).toBe("unknown");
+    state.owner = false;
+    await expect(client.tasks.release(task.id, { by: "A" })).rejects.toMatchObject({ code: "task_access" });
+    state.owner = true;
+    await expect(client.tasks.release(task.id, { by: "B" })).rejects.toMatchObject({ code: "task_access" });
+    expect(await client.tasks.release(task.id, { by: "A" })).toMatchObject({ state: "released", ...ref });
+    expect((await client.tasks.cancel(task.id, { by: "A", backend: "fap" })).state).toBe("released");
+    expect((await client.tasks.start(request)).state).toBe("released");
+    expect(cancel).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledTimes(2);
   });
 
   it("preserves a final report across racing reads and keeps an interrupt slot free for a busy host", () => {

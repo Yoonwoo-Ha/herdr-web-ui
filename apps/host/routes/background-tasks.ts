@@ -79,7 +79,7 @@ export async function backgroundResult(route: RouteRequest, id: string, ms: numb
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(ms || 15_000)]);
   if (cancel && tasks.opening(id, { state: "cancelled" })) return tasks.get(id);
   const task = ms ? await tasks.wait(id, signal) : tasks.get(id);
-  if (signal.aborted || task.report || task.state === "cancelled" || task.state === "failed" || task.state === "done") return task;
+  if (signal.aborted || task.report || ["cancelled", "released", "failed", "done"].includes(task.state)) return task;
   if (!task.threadId || !task.hostId || !task.turnId) {
     if (cancel) throw new NativeTaskError("task_unconfirmed", "The host has not confirmed a turn to interrupt. Check this task again.");
     return task;

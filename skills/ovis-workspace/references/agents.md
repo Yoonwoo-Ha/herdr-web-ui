@@ -49,6 +49,10 @@ from a different pane or treat a successful turn as evidence that the work was c
 If the person wants to interrupt this background turn, verify the task and original caller first.
 Use `tasks.interrupt` once and check the resulting state. It leaves the thread open.
 
+Only when the owner explicitly wants to abandon tracking of an unreachable `unknown` FAP turn,
+use `tasks.release` with its task ID and the original caller's pane as `by`. The turn can still be
+running. Never take release as evidence that it is safe to repeat work.
+
 ```sh
 ovis sdk call tasks.interrupt --input '{"id":"TASK_ID","by":"PANE_ID"}'
 ```

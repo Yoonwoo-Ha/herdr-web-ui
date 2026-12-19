@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { readFapLink, stripFapParams, writeFapParams, type FapSurfaceLink } from "./fapSurface.ts";
 import { pageAddress, pageSearch } from "./pageQuery.ts";
 
@@ -13,10 +14,26 @@ interface Surface {
   readonly scope?: string | undefined;
   readonly open: boolean;
   readonly tabs: readonly FapTab[];
+  /** Back/Forward is read before the corresponding pane selection lands. */
+  readonly previous?: { readonly scope: string; readonly tabs: readonly FapTab[] };
+}
+
+/** Mirror useSelectedLayout's visibility check before navigating. Herdr may have zoomed a different pane. */
+export function canShowFapPane(snapshot: SessionSnapshot, paneId: string, lifetime: string, terminalId?: string, workspaceId?: string): boolean {
+  const pane = snapshot.panes.find(row => row.pane_id === paneId);
+  if (!pane || pane.restore_error || !lifetime || snapshot.herdr_lifetime !== lifetime
+    || (terminalId !== undefined ? !terminalId || pane.terminal_id !== terminalId : !workspaceId || pane.workspace_id !== workspaceId)) return false;
+  const layout = snapshot.layouts.find(row => row.tab_id === pane.tab_id);
+  return (!layout?.zoomed || layout.focused_pane_id === paneId)
+    && (!layout?.panes.length || layout.panes.some(row => row.pane_id === paneId));
+}
+
+function includeTab(tabs: readonly FapTab[], id?: string, harness?: string, title?: string): readonly FapTab[] {
+  return !id || tabs.some(tab => tab.id === id) ? tabs : [...tabs, { id, harness, title }];
 }
 
 function fromAddress(link: FapSurfaceLink | null): Surface {
-  return { link: link ?? {}, open: link !== null, tabs: link?.threadId ? [{ id: link.threadId, harness: link.harness }] : [] };
+  return { link: link ?? {}, open: link !== null, tabs: includeTab([], link?.threadId, link?.harness) };
 }
 
 function replaceAddress(link: FapSurfaceLink | null) {
@@ -34,12 +51,16 @@ export function useFapSurface(scope: string | undefined, locked: boolean | null)
     setSurface(next);
     if (write) replaceAddress(next.open ? next.link : null);
   }, []);
-  const changed = surface.scope !== undefined && scope !== undefined && surface.scope !== scope;
+  const changed = surface.scope !== undefined && surface.scope !== scope;
   const open = surface.open && !changed;
   useEffect(() => {
     if (surface !== last.current) return;
-    if (changed || (locked === true && surface.scope !== undefined)) publish(fromAddress(null), surface.open);
-    else if (open && scope && !surface.scope) publish({ ...surface, scope }, false);
+    if (changed || (locked === true && (surface.scope || surface.previous))) publish(fromAddress(null), surface.open);
+    else if (open && scope && !surface.scope) {
+      const { link, previous } = surface;
+      const tabs = previous?.scope === scope ? includeTab(previous.tabs, link.threadId, link.harness) : surface.tabs;
+      publish({ open, scope, link, tabs }, false);
+    }
   }, [surface, open, scope, changed, locked, publish]);
 
   const close = useCallback(() => {
@@ -55,8 +76,7 @@ export function useFapSurface(scope: string | undefined, locked: boolean | null)
     const current = last.current;
     if (!current.open || (current.scope && current.scope !== scope)) return;
     const link = { cwd: current.link.cwd, threadId, harness: harness ?? current.link.harness, ...(tasks && { tasks: true as const }) };
-    const tabs = !threadId || current.tabs.some(tab => tab.id === threadId) ? current.tabs
-      : [...current.tabs, { id: threadId, harness, title }];
+    const tabs = includeTab(current.tabs, threadId, harness, title);
     publish({ link, open: true, scope, tabs });
   }, [scope, publish]);
   const dismiss = useCallback((id: string) => {
@@ -71,8 +91,11 @@ export function useFapSurface(scope: string | undefined, locked: boolean | null)
   }, [scope, publish]);
   const pop = useCallback((search: string) => {
     const link = readFapLink(search);
-    if (link) publish(fromAddress(link), false);
-    else if (last.current.open) publish({ ...last.current, open: false }, false);
+    const current = last.current;
+    if (link) {
+      const previous = current.scope ? { scope: current.scope, tabs: current.tabs } : current.previous;
+      publish({ ...fromAddress(link), ...(previous && { previous }) }, false);
+    } else if (current.open) publish({ ...current, open: false }, false);
   }, [publish]);
 
   return { open, link: surface.link, tabs: surface.tabs, close, toggle, navigate, dismiss, pop };

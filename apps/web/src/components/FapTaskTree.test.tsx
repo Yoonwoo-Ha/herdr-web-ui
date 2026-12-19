@@ -58,7 +58,7 @@ function setup(tasks: readonly NativeTask[], host = "host") {
   const props: FapTaskTreeProps = {
     workspaceId: "w1", bootId: "boot", transport, readOnly: false,
     onThreadChange: (id, agent) => { navigated.push({ id, agent }); },
-    onOpenPane: paneId => { navigated.push({ paneId }); },
+    onOpenPane: paneId => { navigated.push({ paneId }); return true; },
   };
   const render = (options: Partial<FapTaskTreeProps> = {}) =>
     page.render(createElement(SettingsProvider, { children: createElement(FapTaskTree, { ...props, ...options }) }));
@@ -90,6 +90,19 @@ it("groups verified workspace assignments, reports paths as text, and opens the 
   await click(`button[title="${thread}"]`);
   expect(navigated).toEqual([{ paneId: "worker" }, { id: thread, agent: "codex" }]);
   expect(frames).toEqual([fapSocketPath(undefined, "read"), "hello"]);
+});
+
+it("reports a native pane that disappeared after listing and clears the warning on a successful jump", async () => {
+  const { render, click, frames, calls } = setup([native]);
+  let available = false;
+  await render({ onOpenPane: id => available && id === "worker" });
+  await click('button[title="worker"]');
+  expect(page.one('[role="alert"]').textContent).toContain("Worker terminal unavailable");
+  available = true;
+  await click('button[title="worker"]');
+  expect(page.container.querySelector('[role="alert"]')).toBeNull();
+  expect(calls).toEqual(["GET /api/native-tasks"]);
+  expect(frames).toEqual([]);
 });
 
 it("does not send a request as a watcher, with an unverified workspace, or before a boot ID is known", async () => {

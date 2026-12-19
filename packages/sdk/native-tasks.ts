@@ -17,6 +17,8 @@ export interface TasksApi {
   wait(id: string, options?: Request & { readonly waitMs?: number | undefined }): Promise<NativeTask>;
   /** A native cancellation releases the worker. A FAP interrupt must opt in and targets the recorded turn. */
   cancel(id: string, options: Request & { readonly by: string; readonly backend?: "native" | "fap" | undefined }): Promise<NativeTask>;
+  /** Acknowledge abandonment of an unknown FAP task locally. The worker may continue running. */
+  release(id: string, options: Request & { readonly by: string }): Promise<NativeTask>;
   artifact(id: string, path: string, options?: Request): Promise<WorkerArtifact>;
   report(id: string, options: Request & Omit<TaskReport, "artifacts" | "uploads"> & {
     readonly uploads?: readonly WorkerArtifact[] | undefined;
@@ -105,6 +107,11 @@ export function createTasksApi(transport: OvisTransport, machineId: string, back
       if (backend === "fap") backgroundWrite();
       else nativeBackend(backend);
       return post("cancel", { id: required(id, "task id"), by: required(by, "delegating pane"), ...(backend === "fap" && { backend }) }, signal);
+    },
+    async release(id, options) {
+      backgroundWrite();
+      assertKnownKeys({ ...options }, ["by", "signal"], "tasks.release");
+      return post("release", { id: required(id, "task id"), by: required(options.by, "delegating pane"), backend: "fap" }, options.signal);
     },
     async artifact(id, path, options = {}) {
       assertKnownKeys({ ...options }, ["signal"], "tasks.artifact");

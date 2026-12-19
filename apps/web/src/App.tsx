@@ -1,7 +1,7 @@
 import { RosterContext, useRosterMachines } from "./lib/rosterStore.ts";
 import { cn } from "./components/ui/cn.ts";
 import { PagePcs } from "./components/PagePcs.tsx";
-import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Activity, type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Bell, CircleHelp, FolderOpen, GitPullRequest, Link, MessagesSquare, PanelsTopLeft, Search, TextSearch } from "lucide-react";
 
 import type { HerdrPane, PaneDirection } from "../../../packages/protocol/protocol.ts";
@@ -151,7 +151,7 @@ import { sessionMenuLines, sizeWords, useSessionStats, workedWords } from "./lib
 import { LazyFilesHost, LazySurface } from "./components/LazySurface.tsx";
 import { FapWorkspace, FilesDialog, SettingsDialog, SetupGuide } from "./components/lazySurfaces.ts";
 import { FileViewer } from "./components/lazyViewers.ts";
-import { useFapSurface } from "./lib/useFapSurface.ts";
+import { canShowFapPane, useFapSurface } from "./lib/useFapSurface.ts";
 
 import { AppHeader, AppStarting } from "./AppHeader.tsx";
 import { AppPaneSlots } from "./AppPaneSlots.tsx";
@@ -714,9 +714,8 @@ export function App() {
   // The terminal jump already checked the driver's instance label. Re-read the local roster before changing the view.
   const openFapPane = (paneId: string, terminalId?: string, lifetime = localSnapshot?.herdr_lifetime): boolean => {
     const now = machinesRef.current.find(machine => machine.id === LOCAL_MACHINE)?.snapshot;
-    const pane = now?.panes.find(row => row.pane_id === paneId);
-    if (!pane || !lifetime || now?.herdr_lifetime !== lifetime || selectedMachineRef.current !== LOCAL_MACHINE
-      || (terminalId ? pane.terminal_id !== terminalId : !localWorkspace || pane.workspace_id !== localWorkspace)) return false;
+    if (!now || !lifetime || selectedMachineRef.current !== LOCAL_MACHINE
+      || !canShowFapPane(now, paneId, lifetime, terminalId, localWorkspace)) return false;
     closeFapSurface();
     selectTarget(LOCAL_MACHINE, paneId, terminalId ? "terminal" : undefined);
     return true;
@@ -891,7 +890,8 @@ export function App() {
             </LazySurface>
           </div>
         )}
-        {fapCoversPane || guideShown ? null :
+        {/* Keep the native pane's local UI state while covered. Activity tears down its terminal effects. */}
+        {!guideShown && <Activity mode={fapCoversPane ? "hidden" : "visible"}>
         <AppPaneSlots
           apple={apple} terminalFontSize={settings.terminalFontSize} terminalWheelSpeed={settings.terminalWheelSpeed} terminalFontFamily={settings.terminalFontFamily} terminalColors={resolvedEntry.terminal} auth={auth} machines={machines} selectedMachineId={selectedMachineId}
           selectedMachine={selectedMachine} snapshot={snapshot} viewOnly={viewOnly} selectedPaneId={selectedPaneId} terminalPeek={terminalPeek}
@@ -906,7 +906,8 @@ export function App() {
           activateSlot={activateSlot} closeSlot={closeSlot} selectInSlot={selectInSlot} dockSide={dockSide} splitDragOn={splitDragOn} paneDragOver={paneDragOver}
           paneDragLeave={paneDragLeave} paneDrop={paneDrop} dividers={dividers} resizeDivider={resizeDivider} gridPreview={gridPreview} actions={actions}
           tabsInHeader={tabsInHeader} tabSheet={tabSheet} closeTabSheet={closeTabSheet} classicStripInHeader={classicStripInHeader} paneHeadInMore={paneHeadInMore}
-          paneSplit={paneSplit} />}
+          paneSplit={paneSplit} />
+        </Activity>}
         <NoticeSlot>
           <SecurityNotice machineId={selectedMachineId} pc={selectedMachine?.name} row={selectedMachine} />
           <RestoreNotice />

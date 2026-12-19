@@ -550,7 +550,7 @@ function FapThreadLauncher({
                   }}
                 >
                   {!selectedAgent && <option disabled value="">{t("Harness")}</option>}
-                  {directory.harnesses.map((option) => (
+                  {choices.map(({ id: option }) => (
                     <option key={option} value={option}>{option}</option>
                   ))}
                 </select>

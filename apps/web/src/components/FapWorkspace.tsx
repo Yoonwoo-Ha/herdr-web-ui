@@ -17,7 +17,7 @@ export interface FapWorkspaceProps extends Omit<FapThreadViewProps, "threadId" |
   readonly onToggleDock?: (() => void) | undefined;
   readonly onNavigate: (threadId: string | undefined, harness?: string, title?: string, tasks?: boolean) => void;
   readonly onDismiss: (threadId: string) => void;
-  readonly onOpenPane: (paneId: string) => void;
+  readonly onOpenPane: (paneId: string) => boolean;
 }
 
 const control = "inline-flex shrink-0 items-center justify-center gap-[var(--space-1-5)] h-[var(--bar-control-h)] pointer-coarse:h-[var(--touch-target-header)] rounded-md px-[var(--space-2)] text-text-dim text-xs cursor-pointer hover:text-text-strong hover:bg-hover aria-pressed:bg-elevated aria-pressed:text-text-strong [&_svg]:size-[var(--icon-size-sm)]";
