@@ -36,7 +36,6 @@ import {
   useUsagePc,
   visibleUsageAccounts,
   windowLabel,
-  windowPacePercent,
   windowSeverity,
   WARN_PERCENT,
   type ShownUsage,
@@ -138,21 +137,21 @@ function rowClasses(compact: boolean, stale: boolean, severity: WindowSeverity) 
   const warn = severity === "warn";
   const over = severity === "over";
   const row = compact
-    ? "grid grid-cols-[minmax(0,1fr)_auto_auto] [@media(max-width:340px)]:grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 gap-y-1 text-xs"
+    ? "grid grid-cols-[minmax(0,1fr)_auto_auto] [@media(max-width:340px)]:grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-1.5 gap-y-[2.5px] text-[11px] leading-[1.25]"
     : "grid grid-cols-[minmax(0,1fr)_auto_auto] [@media(max-width:480px)]:grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 gap-y-1 text-xs";
   const label = compact
     ? `col-start-1 row-start-1 min-w-0 truncate ${stale ? "text-text-dim" : "text-text"}`
     : `min-w-0 [overflow-wrap:break-word] [@media(max-width:480px)]:col-start-1 [@media(max-width:480px)]:row-start-1 ${stale ? "text-text-dim" : "text-text"}`;
   const reset = compact
-    ? "col-start-2 row-start-1 min-w-0 text-right text-text-dim text-2xs leading-[var(--lh-tight)] whitespace-nowrap [@media(max-width:340px)]:col-span-full [@media(max-width:340px)]:row-start-auto [@media(max-width:340px)]:order-2 [@media(max-width:340px)]:justify-self-start [@media(max-width:340px)]:text-left [@media(max-width:340px)]:whitespace-normal"
+    ? "col-start-2 row-start-1 min-w-0 text-right text-text-dim text-[10px] leading-none whitespace-nowrap [@media(max-width:340px)]:col-span-full [@media(max-width:340px)]:row-start-auto [@media(max-width:340px)]:order-2 [@media(max-width:340px)]:justify-self-start [@media(max-width:340px)]:text-left [@media(max-width:340px)]:whitespace-normal"
     : "text-text-dim whitespace-nowrap [@media(max-width:480px)]:col-span-full [@media(max-width:480px)]:order-2 [@media(max-width:480px)]:justify-self-start [@media(max-width:480px)]:text-2xs [@media(max-width:480px)]:leading-[var(--lh-tight)] [@media(max-width:480px)]:whitespace-normal [@media(max-width:480px)]:[overflow-wrap:break-word]";
   const valueColor = stale || over ? "text-text-dim" : high ? "text-status-blocked" : warn ? "text-notice" : "text-text-strong";
   const value = compact
     ? `col-start-3 row-start-1 min-w-0 justify-self-end text-right font-ui font-medium tabular-nums whitespace-nowrap [@media(max-width:340px)]:col-start-2 ${valueColor}`
     : `col-start-3 min-w-[var(--usage-value-min)] text-right font-ui font-medium tabular-nums whitespace-nowrap [@media(max-width:480px)]:col-start-2 [@media(max-width:480px)]:row-start-1 [@media(max-width:480px)]:min-w-0 [@media(max-width:480px)]:justify-self-end ${valueColor}`;
   const bar = compact
-    ? `relative col-span-full order-1 h-[5px] rounded-pill bg-border-strong/80${stale ? " opacity-55" : ""}`
-    : `relative col-span-full h-[5px] rounded-pill bg-border-strong/80 [@media(max-width:480px)]:order-1${stale ? " opacity-55" : ""}`;
+    ? `col-span-full order-1 h-[4px] overflow-hidden rounded-pill bg-border-strong/80${stale ? " opacity-55" : ""}`
+    : `col-span-full h-[5px] overflow-hidden rounded-pill bg-border-strong/80 [@media(max-width:480px)]:order-1${stale ? " opacity-55" : ""}`;
   const fill = `block h-full rounded-[inherit] transition-[width] duration-200 ${stale ? "bg-text-dim" : high ? "bg-status-blocked" : warn ? "bg-notice" : "bg-text/55"}`;
   return { row, label, reset, value, bar, fill };
 }
@@ -161,33 +160,18 @@ function MeterBar({
   label,
   value,
   text,
-  pace,
-  elapsed,
   barClass,
   fillClass,
 }: {
   readonly label: string;
   readonly value: number;
   readonly text: string;
-  readonly pace: number | null;
-  readonly elapsed: number | null;
   readonly barClass: string;
   readonly fillClass: string;
 }) {
-  const t = useT();
-  const paceTitle = elapsed === null ? undefined : t("Elapsed time: {percent}", { percent: formatPercent(elapsed) });
   return (
-    <span className={`usage-bar ${barClass}`} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} aria-valuetext={text} title={paceTitle}>
-      <span className="block relative w-full h-full overflow-hidden rounded-[inherit]">
-        <span className={`usage-bar-fill ${fillClass}`} style={{ width: value > 0 ? `max(4px, ${value}%)` : 0 }} />
-      </span>
-      {pace !== null && (
-        <span
-          aria-hidden="true"
-          className="usage-bar-pace pointer-events-none absolute top-[-1.5px] bottom-[-1.5px] w-[1.5px] -translate-x-1/2 rounded-pill bg-text-strong/80 shadow-[0_0_0_1px_var(--bg-panel)]"
-          style={{ left: `${pace}%` }}
-        />
-      )}
+    <span className={`usage-bar ${barClass}`} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} aria-valuetext={text}>
+      <span className={`usage-bar-fill ${fillClass}`} style={{ width: value > 0 ? `max(4px, ${value}%)` : 0 }} />
     </span>
   );
 }
@@ -218,8 +202,6 @@ function WindowRow({
   const cls = rowClasses(compact, stale, severity);
   const fullLabel = windowLabel(window);
   const shownLabel = shortLabel ?? fullLabel;
-  const pace = over || stale ? null : windowPacePercent(window, count, now);
-  const elapsed = over || stale ? null : windowPacePercent(window, "used", now);
   const resetTooltip = reset
     ? `${t("Resets in {time}", { time: reset })}${resetAt ? ` · ${resetAt}` : ""}`
     : resetAt ?? undefined;
@@ -228,13 +210,13 @@ function WindowRow({
       <span className={`usage-row-label ${cls.label}`} title={shownLabel !== fullLabel ? fullLabel : undefined}>{shownLabel}</span>
       {over ? <span className={`usage-row-reset ${cls.reset}`}>{t("Reset since last read")}</span>
         : reset && (compact
-          ? <span className={`usage-row-reset ${cls.reset} inline-flex items-center justify-end gap-[3px]`} title={resetTooltip} aria-label={t("Resets in {time}", { time: reset })}>
-            <RotateCw size={10} aria-hidden="true" className="opacity-65 shrink-0" />
+          ? <span className={`usage-row-reset ${cls.reset} inline-flex items-center justify-end gap-[2.5px]`} title={resetTooltip} aria-label={t("Resets in {time}", { time: reset })}>
+            <RotateCw size={9} aria-hidden="true" className="opacity-65 shrink-0" />
             <span>{reset}</span>
           </span>
           : <span className={`usage-row-reset ${cls.reset}`} title={resetAt ?? undefined}>{t("Resets in {time}", { time: reset })}</span>)}
       <span className={`usage-row-value ${cls.value}`}>{text}</span>
-      <MeterBar label={fullLabel} value={value} text={text} pace={pace} elapsed={elapsed} barClass={cls.bar} fillClass={cls.fill} />
+      <MeterBar label={fullLabel} value={value} text={text} barClass={cls.bar} fillClass={cls.fill} />
     </div>
   );
 }
@@ -251,7 +233,7 @@ function CreditsRow({ credits, count, compact, stale }: { credits: UsageCredits;
     <div className={`usage-row${severity === "high" ? " is-high" : severity === "warn" ? " is-warn" : ""} ${cls.row}`}>
       <span className={`usage-row-label ${cls.label}`}>{label}</span>
       <span className={`usage-row-value ${cls.value}`}>{text}</span>
-      {value !== null && <MeterBar label={label} value={value} text={text} pace={null} elapsed={null} barClass={cls.bar} fillClass={cls.fill} />}
+      {value !== null && <MeterBar label={label} value={value} text={text} barClass={cls.bar} fillClass={cls.fill} />}
     </div>
   );
 }
@@ -274,26 +256,26 @@ export function UsageWindowRows({ usage, now, count, compact = false }: { usage:
     .join(" · ");
   return (
     <div
-      className={`usage-rows flex flex-col [--usage-value-min:5.5em] data-[usage-count=left]:[--usage-value-min:7em] ${compact ? "gap-[var(--space-2)]" : "gap-[var(--space-1-5)] [@media(max-width:480px)]:gap-[var(--space-2-5)]"}`}
+      className={`usage-rows flex flex-col [--usage-value-min:5.5em] data-[usage-count=left]:[--usage-value-min:7em] ${compact ? "gap-[5px]" : "gap-[var(--space-1-5)] [@media(max-width:480px)]:gap-[var(--space-2-5)]"}`}
       data-usage-count={count}
     >
       {primary.map((window, index) => (
         <WindowRow key={`p-${index}`} window={window} now={now} count={count} compact={compact} stale={stale} />
       ))}
       {secondary.length > 0 && (
-        <div className="usage-secondary flex flex-col gap-1.5">
+        <div className="usage-secondary flex flex-col gap-1">
           <button
             type="button"
             aria-expanded={showSecondary}
             aria-label={t("Model limits")}
             onClick={() => setShowSecondary((open) => !open)}
-            className="usage-secondary-toggle flex items-center gap-1 min-w-0 w-full px-0 py-0.5 border-0 bg-transparent text-left text-2xs text-text-dim hover:text-text cursor-pointer"
+            className="usage-secondary-toggle flex items-center gap-0.5 min-w-0 w-full px-0 py-0 border-0 bg-transparent text-left text-[10px] leading-tight text-text-dim hover:text-text cursor-pointer"
           >
-            {showSecondary ? <ChevronDown size={12} aria-hidden="true" className="shrink-0 opacity-75" /> : <ChevronRight size={12} aria-hidden="true" className="shrink-0 opacity-75" />}
+            {showSecondary ? <ChevronDown size={11} aria-hidden="true" className="shrink-0 opacity-75" /> : <ChevronRight size={11} aria-hidden="true" className="shrink-0 opacity-75" />}
             <span className="truncate">{showSecondary ? t("Model limits") : secondarySummary}</span>
           </button>
           {showSecondary && (
-            <div className="usage-secondary-rows flex flex-col gap-[var(--space-2)] pl-2.5 border-l border-border/80">
+            <div className="usage-secondary-rows flex flex-col gap-[5px] pl-2 border-l border-border/80">
               {secondary.map((window, index) => (
                 <WindowRow key={`s-${index}`} window={window} now={now} count={count} compact={compact} stale={stale} shortLabel={secondaryScopeName(window, t)} />
               ))}
@@ -308,8 +290,8 @@ export function UsageWindowRows({ usage, now, count, compact = false }: { usage:
           <div className={`usage-row ${resetsCls.row}`}>
             <span className={`usage-row-label ${resetsCls.label}`}>{t("Limit resets")}</span>
             {expires && (compact
-              ? <span className={`usage-row-reset ${resetsCls.reset} inline-flex items-center justify-end gap-[3px]`} title={t("Expires in {time}", { time: expires })}>
-                <RotateCw size={10} aria-hidden="true" className="opacity-65 shrink-0" />
+              ? <span className={`usage-row-reset ${resetsCls.reset} inline-flex items-center justify-end gap-[2.5px]`} title={t("Expires in {time}", { time: expires })}>
+                <RotateCw size={9} aria-hidden="true" className="opacity-65 shrink-0" />
                 <span>{expires}</span>
               </span>
               : <span className={`usage-row-reset ${resetsCls.reset}`}>{t("Expires in {time}", { time: expires })}</span>)}
@@ -353,42 +335,42 @@ function Provider({
       : isHubAccount(usage) ? t("Hub") : null;
   return (
     <section
-      className={`usage-provider${usage.recorded?.stale ? " is-stale" : ""} flex flex-col gap-1.5 ${
+      className={`usage-provider${usage.recorded?.stale ? " is-stale" : ""} flex flex-col gap-1 ${
         grouped
-          ? "rounded-lg border border-border/70 bg-bg/55 px-2.5 py-2"
-          : "pt-2.5 first:pt-0 border-t first:border-t-0 border-border/70"
+          ? "px-2 py-1.5"
+          : "pt-1.5 first:pt-0 border-t first:border-t-0 border-border/60"
       }`}
       aria-label={usageName(usage)}
     >
-      <header className="usage-provider-head flex items-center gap-1.5 min-w-0">
+      <header className="usage-provider-head flex items-center gap-1 min-w-0">
         {grouped ? (
           <>
-            <span className="usage-account min-w-0 flex-1 overflow-hidden text-text-strong text-xs font-medium text-ellipsis whitespace-nowrap" title={usage.account ?? undefined}>{usage.account ?? name}</span>
-            {usage.plan && <span className="usage-plan inline-flex items-center h-[18px] px-1.5 border border-border rounded-pill text-text-dim font-mono text-[10px] capitalize shrink-0">{usage.plan}</span>}
-            {sourceLabel && <span className="usage-source inline-flex items-center h-[18px] px-1.5 border border-border rounded-pill text-text-dim font-mono text-[10px] whitespace-nowrap shrink-0">{sourceLabel}</span>}
+            <span className="usage-account min-w-0 flex-1 overflow-hidden text-text-strong text-[11px] font-medium leading-tight text-ellipsis whitespace-nowrap" title={usage.account ?? undefined}>{usage.account ?? name}</span>
+            {usage.plan && <span className="usage-plan inline-flex items-center h-[15px] px-1 border border-border rounded-pill text-text-dim font-mono text-[9.5px] leading-none capitalize shrink-0">{usage.plan}</span>}
+            {sourceLabel && <span className="usage-source inline-flex items-center h-[15px] px-1 border border-border rounded-pill text-text-dim font-mono text-[9.5px] leading-none whitespace-nowrap shrink-0">{sourceLabel}</span>}
           </>
         ) : (
           <>
-            <AgentMark agent={PROVIDER_MARK[usage.id]} size={15} />
-            <span className="usage-provider-name text-text-strong text-xs font-semibold shrink-0">{name}</span>
-            {usage.plan && <span className="usage-plan inline-flex items-center h-[18px] px-1.5 border border-border rounded-pill text-text-dim font-mono text-[10px] capitalize shrink-0">{usage.plan}</span>}
-            {sourceLabel && <span className="usage-source inline-flex items-center h-[18px] px-1.5 border border-border rounded-pill text-text-dim font-mono text-[10px] whitespace-nowrap shrink-0">{sourceLabel}</span>}
-            {usage.account && <span className="usage-account flex-auto min-w-0 overflow-hidden text-text-dim text-2xs text-right text-ellipsis whitespace-nowrap" title={usage.account}>{usage.account}</span>}
+            <AgentMark agent={PROVIDER_MARK[usage.id]} size={13} />
+            <span className="usage-provider-name text-text-strong text-[11px] font-semibold leading-tight shrink-0">{name}</span>
+            {usage.plan && <span className="usage-plan inline-flex items-center h-[15px] px-1 border border-border rounded-pill text-text-dim font-mono text-[9.5px] leading-none capitalize shrink-0">{usage.plan}</span>}
+            {sourceLabel && <span className="usage-source inline-flex items-center h-[15px] px-1 border border-border rounded-pill text-text-dim font-mono text-[9.5px] leading-none whitespace-nowrap shrink-0">{sourceLabel}</span>}
+            {usage.account && <span className="usage-account flex-auto min-w-0 overflow-hidden text-text-dim text-[10px] leading-tight text-right text-ellipsis whitespace-nowrap" title={usage.account}>{usage.account}</span>}
           </>
         )}
       </header>
-      {recorded && <p className="usage-note usage-recorded m-0 text-text-dim text-2xs [&>span]:block">{recorded.map((line) => <span key={line}>{line}</span>)}</p>}
+      {recorded && <p className="usage-note usage-recorded m-0 text-text-dim text-[10px] leading-tight [&>span]:block">{recorded.map((line) => <span key={line}>{line}</span>)}</p>}
       <UsageProblemNote usage={usage} offered={offered} />
       {offered && <UsageSignInAgain usage={usage} onStarted={onLocalLogin} onFollow={onFollow} />}
       {/* Claude's endpoint refused (a 403 to a token that has not expired), limited or failed: the status line can stand in */}
       {usage.statusline_offer && !watching && <button type="button" className="btn btn-ghost usage-offer justify-self-start text-xs" disabled={statusline.busy} onClick={() => void statusline.set(true)}>
         {t("Read from Claude's status line instead")}
       </button>}
-      {statusline.error && <p className="usage-note is-problem m-0 text-status-blocked text-xs" role="alert">{statusline.error}</p>}
+      {statusline.error && <p className="usage-note is-problem m-0 text-status-blocked text-[11px]" role="alert">{statusline.error}</p>}
       {/* turned on here, the numbers come once Claude next draws its line: say so instead of leaving "expired" alone */}
-      {statusline.state?.installed && usage.problem !== null && !usage.statusline_offer && <p className="usage-note m-0 text-text-dim text-xs" role="status">{t("On. Claude's limits show once Claude Code next draws its status line.")}</p>}
+      {statusline.state?.installed && usage.problem !== null && !usage.statusline_offer && <p className="usage-note m-0 text-text-dim text-[11px]" role="status">{t("On. Claude's limits show once Claude Code next draws its status line.")}</p>}
       <UsageWindowRows usage={usage} now={now} count={count} compact />
-      {usage.windows.length === 0 && !usage.credits && !usage.resets && !problem && <p className="usage-note m-0 text-text-dim text-xs">{t("No limits reported")}</p>}
+      {usage.windows.length === 0 && !usage.credits && !usage.resets && !problem && <p className="usage-note m-0 text-text-dim text-[11px]">{t("No limits reported")}</p>}
     </section>
   );
 }
@@ -535,21 +517,21 @@ export function UsageMeters({ onLocalLogin, watching = false }: { /** opens a si
           aria-label={t("Subscription usage")}
           initialFocus={false}
           finalFocus={stripRef}
-          className="usage-popover flex flex-col gap-2 w-[min(416px,calc(100vw-24px))] [scrollbar-width:thin] [&::-webkit-scrollbar]:w-[5px] [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border-strong max-h-[min(calc(var(--app-height,100dvh)-160px),var(--available-height))] overflow-y-auto overscroll-contain pt-2.5 px-3 pb-3 [background:var(--bg-panel)]"
+          className="usage-popover flex flex-col gap-1.5 w-[min(360px,calc(100vw-24px))] [scrollbar-width:thin] [&::-webkit-scrollbar]:w-[5px] [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border-strong max-h-[min(calc(var(--app-height,100dvh)-160px),var(--available-height))] overflow-y-auto overscroll-contain pt-2 px-2.5 pb-2 [background:var(--bg-panel)]"
         >
-          <header className="usage-popover-head flex items-center gap-1.5 min-w-0">
-            <span className="shrink-0 text-text-strong text-xs font-semibold">{t("Subscription usage")}</span>
+          <header className="usage-popover-head flex items-center gap-1 min-w-0">
+            <span className="shrink-0 text-text-strong text-[11px] font-semibold">{t("Subscription usage")}</span>
             {selectable && (
               <UiMenu>
                 <UiMenuTrigger
                   disabled={watching}
                   aria-label={`${t("Read usage from")} · ${sourceName}`}
                   title={sourceName}
-                  className="usage-source-trigger inline-flex items-center gap-1 min-w-0 max-w-[168px] h-6 px-2 rounded-md border border-border bg-bg/80 text-2xs font-medium text-text cursor-pointer hover:bg-hover data-[popup-open]:bg-hover focus-visible:outline-2 focus-visible:outline-offset-1 disabled:opacity-60 [@media(pointer:coarse)]:min-h-8"
+                  className="usage-source-trigger inline-flex items-center gap-1 min-w-0 max-w-[148px] h-[22px] px-1.5 rounded-md border border-border bg-bg/80 text-[10.5px] font-medium text-text cursor-pointer hover:bg-hover data-[popup-open]:bg-hover focus-visible:outline-2 focus-visible:outline-offset-1 disabled:opacity-60 [@media(pointer:coarse)]:min-h-8"
                 >
-                  <SourceIcon size={12} aria-hidden="true" className="shrink-0 text-text-dim" />
+                  <SourceIcon size={11} aria-hidden="true" className="shrink-0 text-text-dim" />
                   <span className="truncate flex-1 text-left">{sourceName}</span>
-                  <ChevronDown size={11} aria-hidden="true" className="shrink-0 text-text-dim" />
+                  <ChevronDown size={10} aria-hidden="true" className="shrink-0 text-text-dim" />
                 </UiMenuTrigger>
                 <UiMenuContent overModal side="bottom" align="start" sideOffset={4} aria-label={t("Read usage from")}
                   className="w-[max(180px,var(--anchor-width))] max-w-[calc(100vw-24px)] [scrollbar-width:thin]">
@@ -565,23 +547,23 @@ export function UsageMeters({ onLocalLogin, watching = false }: { /** opens a si
                 </UiMenuContent>
               </UiMenu>
             )}
-            <div className="ml-auto flex items-center gap-1 shrink-0">
+            <div className="ml-auto flex items-center gap-0.5 shrink-0">
               <button
                 type="button"
-                className="usage-count-toggle inline-flex items-center h-6 px-1.5 rounded-md border border-border/80 bg-transparent text-2xs font-medium text-text-dim hover:text-text hover:bg-hover cursor-pointer whitespace-nowrap"
+                className="usage-count-toggle inline-flex items-center h-[22px] px-1.5 rounded-md border border-border/80 bg-transparent text-[10.5px] font-medium text-text-dim hover:text-text hover:bg-hover cursor-pointer whitespace-nowrap"
                 onClick={() => update({ usageCount: count === "left" ? "used" : "left" })}
               >
                 {count === "left" ? t("Remaining") : t("Used")}
               </button>
               {/* busy, not disabled: a disabled button drops focus, and Escape with it */}
-              <button type="button" className="icon-button w-6 h-6" aria-label={t("Refresh")} title={t("Refresh")} aria-busy={loading} onClick={() => { if (!loading) refresh(); }}>
-                <RefreshCw size={13} aria-hidden="true" className={loading ? "is-spinning animate-[boot-spin_0.8s_steps(8)_infinite] motion-reduce:animate-none" : undefined} />
+              <button type="button" className="icon-button w-[22px] h-[22px]" aria-label={t("Refresh")} title={t("Refresh")} aria-busy={loading} onClick={() => { if (!loading) refresh(); }}>
+                <RefreshCw size={12} aria-hidden="true" className={loading ? "is-spinning animate-[boot-spin_0.8s_steps(8)_infinite] motion-reduce:animate-none" : undefined} />
               </button>
             </div>
           </header>
-          {sourceNote && <p className="usage-note usage-source-note m-0 px-2 py-1 rounded-md border border-border/70 bg-bg/60 text-text-dim text-2xs" role="status">{sourceNote}</p>}
+          {sourceNote && <p className="usage-note usage-source-note m-0 px-1.5 py-[3px] rounded-md border border-border/70 bg-bg/60 text-text-dim text-[10.5px] leading-snug" role="status">{sourceNote}</p>}
           {showGroups && (
-            <div className="usage-sort-bar grid grid-cols-3 gap-[2px] p-[2px] rounded-md border border-border/80 bg-bg/70" role="group" aria-label={t("Sort accounts")}>
+            <div className="usage-sort-bar grid grid-cols-3 gap-[2px] p-[1.5px] rounded-md border border-border/80 bg-bg/70" role="group" aria-label={t("Sort accounts")}>
               {([
                 { value: "manual", label: t("Saved order") },
                 { value: "remaining", label: t("Most left") },
@@ -593,7 +575,7 @@ export function UsageMeters({ onLocalLogin, watching = false }: { /** opens a si
                     key={option.value}
                     type="button"
                     aria-pressed={active}
-                    className={`usage-sort-option px-1.5 py-[3px] border-0 rounded-sm font-ui text-2xs font-medium cursor-pointer truncate ${active ? "bg-elevated text-text-strong shadow-[inset_0_0_0_1px_var(--border-strong)]" : "bg-transparent text-text-dim hover:text-text"}`}
+                    className={`usage-sort-option px-1.5 py-[2px] border-0 rounded-sm font-ui text-[10.5px] leading-tight font-medium cursor-pointer truncate ${active ? "bg-elevated text-text-strong shadow-[inset_0_0_0_1px_var(--border-strong)]" : "bg-transparent text-text-dim hover:text-text"}`}
                     onClick={() => update({ usageSort: option.value })}
                   >
                     {option.label}
@@ -605,17 +587,17 @@ export function UsageMeters({ onLocalLogin, watching = false }: { /** opens a si
           {report === null && loading ? (
             <LoadingSkeleton />
           ) : groups.length === 0 ? (
-            <p className="usage-note m-0 py-3 text-center text-text-dim text-xs" role="status">{t("No accounts yet.")}</p>
+            <p className="usage-note m-0 py-2.5 text-center text-text-dim text-xs" role="status">{t("No accounts yet.")}</p>
           ) : (
-            <div className="usage-list flex flex-col gap-2.5">
+            <div className="usage-list flex flex-col gap-1.5">
               {groups.map((group) => group.accounts.length > 1 ? (
-                <div key={group.id} className="usage-group flex flex-col gap-1.5 pt-2.5 first:pt-0 border-t first:border-t-0 border-border/70">
-                  <div className="usage-group-head flex items-center gap-1.5 text-text-strong text-xs font-semibold">
-                    <AgentMark agent={PROVIDER_MARK[group.id]} size={15} />
+                <div key={group.id} className="usage-group flex flex-col gap-1 pt-1.5 first:pt-0 border-t first:border-t-0 border-border/60">
+                  <div className="usage-group-head flex items-center gap-1 text-text-strong text-[11px] font-semibold leading-tight">
+                    <AgentMark agent={PROVIDER_MARK[group.id]} size={13} />
                     <span>{PROVIDER_NAME[group.id]}</span>
-                    <span className="ml-auto font-mono text-2xs font-normal text-text-dim tabular-nums">{group.accounts.length}</span>
+                    <span className="ml-auto font-mono text-[10px] font-normal text-text-dim tabular-nums">{group.accounts.length}</span>
                   </div>
-                  <div className="flex flex-col gap-1.5">
+                  <div className="flex flex-col rounded-md border border-border/65 bg-bg/45 divide-y divide-border/55 overflow-hidden">
                     {group.accounts.map((usage) => (
                       <Provider
                         key={usage.key}

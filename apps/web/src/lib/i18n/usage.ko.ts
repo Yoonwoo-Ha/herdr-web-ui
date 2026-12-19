@@ -113,6 +113,5 @@ export const USAGE_KO: Record<string, string> = {
   "Update Ovis on {pc} to read its usage. Showing this PC.": "{pc}의 Ovis를 업데이트해야 사용량을 읽을 수 있어 이 PC의 사용량을 표시합니다.",
   "Could not read usage from {pc}. Showing this PC.": "{pc}에서 사용량을 읽지 못해 이 PC의 사용량을 표시합니다.",
   "Model limits": "모델별 한도",
-  "Elapsed time: {percent}": "경과 시간 {percent}",
   "Offline or unavailable: {pcs}": "오프라인 또는 사용 불가: {pcs}",
 };

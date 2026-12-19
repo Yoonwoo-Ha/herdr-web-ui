@@ -232,23 +232,10 @@ export function windowSeverity(window: UsageWindow, now: number): WindowSeverity
   return "ok";
 }
 
-/**
- * Where the current clock sits inside the window's span, aligned with the meter bar direction:
- * elapsed % in `used` mode, remaining time % in `left` mode. Null when `starts_at` or `resets_at`
- * is missing or `now` lies outside `(starts_at, resets_at)`.
- */
-export function windowPacePercent(window: UsageWindow, count: UsageCount, now: number): number | null {
-  if (window.starts_at === null || window.resets_at === null) return null;
-  const start = Date.parse(window.starts_at);
-  const reset = Date.parse(window.resets_at);
-  if (!Number.isFinite(start) || !Number.isFinite(reset) || reset <= start) return null;
-  if (now <= start || now >= reset) return null;
-  const elapsed = (now - start) / (reset - start);
-  return Math.round((count === "left" ? 1 - elapsed : elapsed) * 1000) / 10;
-}
+const ALWAYS_PRIMARY_SCOPE = /^fable(?:\b|\s|$)/i;
 
 /**
- * Splits an account's windows into primary (plan-wide or already high) vs foldable secondary
+ * Splits an account's windows into primary (plan-wide, Fable, or already high) vs foldable secondary
  * model-scoped limits. Accounts that only report scoped windows keep all of them primary.
  */
 export function splitUsageWindows(
@@ -259,7 +246,11 @@ export function splitUsageWindows(
   const primary: UsageWindow[] = [];
   const secondary: UsageWindow[] = [];
   for (const window of windows) {
-    if (window.scope === null || (!startedOver(window, now) && window.used_percent >= HIGH_PERCENT)) {
+    if (
+      window.scope === null
+      || ALWAYS_PRIMARY_SCOPE.test(window.scope.trim())
+      || (!startedOver(window, now) && window.used_percent >= HIGH_PERCENT)
+    ) {
       primary.push(window);
     } else {
       secondary.push(window);

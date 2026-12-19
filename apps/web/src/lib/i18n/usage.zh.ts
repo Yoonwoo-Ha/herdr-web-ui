@@ -113,6 +113,5 @@ export const USAGE_ZH: Record<string, string> = {
   "Update Ovis on {pc} to read its usage. Showing this PC.": "请更新 {pc} 上的 Ovis 以读取其用量，当前显示此 PC 的用量。",
   "Could not read usage from {pc}. Showing this PC.": "无法从 {pc} 读取用量，当前显示此 PC 的用量。",
   "Model limits": "模型限额",
-  "Elapsed time: {percent}": "已过时间 {percent}",
   "Offline or unavailable: {pcs}": "离线或不可用：{pcs}",
 };

@@ -113,6 +113,5 @@ export const USAGE_JA: Record<string, string> = {
   "Update Ovis on {pc} to read its usage. Showing this PC.": "使用量を読み取るには {pc} の Ovis を更新してください。この PC の使用量を表示しています。",
   "Could not read usage from {pc}. Showing this PC.": "{pc} から使用量を読み取れなかったため、この PC の使用量を表示しています。",
   "Model limits": "モデル別上限",
-  "Elapsed time: {percent}": "経過時間 {percent}",
   "Offline or unavailable: {pcs}": "オフラインまたは利用不可: {pcs}",
 };
