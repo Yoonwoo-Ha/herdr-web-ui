@@ -37,7 +37,7 @@ import { TerminalViewportTools, type TerminalSearchState } from "./TerminalViewp
 import { PanePlaceholder, PaneTerminalBanners } from "./PaneTerminalBanners.tsx";
 import { TerminalSelectionHandles, TerminalSelectionRow } from "./TerminalSelectionParts.tsx";
 import { HeldQueue, heldRowNotes } from "./HeldQueue.tsx";
-import { paneNoticeItems } from "./paneNotices.tsx";
+import { answerLeftFor, clearAnswerLeft, noteAnswerLeft, paneNoticeItems, subscribeAnswerLeft } from "./paneNotices.tsx";
 import type { TouchSelectionHandles } from "../lib/touchSelection.ts";
 import { SecretInput } from "./SecretInput.tsx";
 import "./ChatView.css";
@@ -227,6 +227,7 @@ export function PaneTerminal({
   openFileRef.current = openFile;
   const openWebPage = useContext(WebPanelContext);
   const machineId = useMachineId();
+  const machineIdRef = useRef(machineId); machineIdRef.current = machineId;
   const openWebRef = useRef((uri: string, shiftKey: boolean) => openWebPage?.(uri, shiftKey, machineId) ?? false);
   openWebRef.current = (uri, shiftKey) => openWebPage?.(uri, shiftKey, machineId) ?? false;
   const machineSessions = useMachineSessions();
@@ -320,7 +321,11 @@ export function PaneTerminal({
   const [parsedTarget, setParsedTarget] = useState<string>();
   const [ended, setEndedState] = useState(false);
   const endedRef = useRef(false);
-  const setEnded = useCallback((next: boolean) => { endedRef.current = next; setEndedState(next); }, []);
+  const setEnded = useCallback((next: boolean) => {
+    endedRef.current = next;
+    setEndedState(next);
+    if (next && paneRef.current !== null) clearAnswerLeft(paneStorageId(machineIdRef.current, paneRef.current));
+  }, []);
   const [inputError, setInputError] = useState<string | null>(null);
   const [inputReady, setInputReady] = useState(false);
   const [outputError, setOutputError] = useState<string | null>(null);
@@ -482,7 +487,6 @@ export function PaneTerminal({
   // a ref, the chat's callback keeps its identity, so the conversation is not drawn again for another pane
   const onOpenTerminalRef = useRef(onOpenTerminal); onOpenTerminalRef.current = onOpenTerminal;
   const onEndPeekRef = useRef(onEndPeek); onEndPeekRef.current = onEndPeek;
-  const machineIdRef = useRef(machineId); machineIdRef.current = machineId;
   const agentRef = useRef(agent); agentRef.current = agent;
   // the agent the pane runs, for reading its screen: herdr's label stays the one shown
   const kindRef = useRef(labelledAgent(agent)); kindRef.current = labelledAgent(agent);
@@ -799,10 +803,15 @@ export function PaneTerminal({
     const socket = socketRef.current;
     if (socket) socket.takeOver(pane, !keepWidthRef.current && socket.offersWindowsFit(pane) ? fitRef.current?.proposeDimensions() : undefined);
   };
-  // a refused answer whose text may have been typed (PromptCard, or a typed answer from the composer): the PC and pane it
-  // was sent to, taken when it was sent, so a refusal coming late never lands on another PC's pane of the same id
-  const [answerLeft, setAnswerLeft] = useState<{ owner: string; at: number } | null>(null);
-  const noteAnswerLeft = useCallback((machine: string, pane: string) => setAnswerLeft({ owner: paneStorageId(machine, pane), at: Date.now() }), []);
+  // a refused answer whose text may have been typed (PromptCard, or a typed answer from the composer): stored at page
+  // lifetime by PC and pane so late refusals, warnings and dismissals survive machine switches and tab-cache eviction
+  const answerLeftOwner = paneId === null ? null : paneStorageId(machineId, paneId);
+  const answerLeftAt = useSyncExternalStore(
+    subscribeAnswerLeft,
+    () => answerLeftFor(answerLeftOwner),
+    () => answerLeftFor(answerLeftOwner),
+  );
+  const answerLeft = answerLeftOwner !== null && answerLeftAt !== null ? { owner: answerLeftOwner, at: answerLeftAt } : null;
   const noticesDocked = presented && paneId !== null && chatView && !secretActive && !observing && !ended;
   const canTakeOver = socketRef.current?.canTakeOver() === true;
   const noticeItems = paneNoticeItems({ paneId, machineId, observing, canTakeOver, onOpenHere: openHere, held, outputError, ended, connected, draft, secretActive, sendDraft, discardDraft, clipboardNote, stillOpen, showStillOpen, answerLeft, t });
@@ -812,6 +821,7 @@ export function PaneTerminal({
   const composerNotices = shownNotices.length > 0
     ? <ComposerNotices notices={shownNotices} onDismiss={(notice) => {
       if (notice.id.endsWith(":still-open")) { setStillOpen(null); return; }
+      if (notice.id.endsWith(":answer-left")) { clearAnswerLeft(notice.id.slice(0, -":answer-left".length)); return; }
       setDismissedNotices((dismissed) => dismissNotice(dismissed, notice));
     }} />
     : null;

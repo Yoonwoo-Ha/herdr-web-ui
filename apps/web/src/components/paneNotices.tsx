@@ -6,6 +6,46 @@ import type { Translate } from "../lib/i18n.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
 import { COMPOSER_NOTICE_ACTION_CLASS, type ComposerNoticeRow } from "./ComposerNotices.tsx";
 
+// Page-lifetime store of refused answers whose text may have been typed into Codex's input,
+// keyed by paneStorageId(machineId, paneId) with a monotonic counter so same-ms refusals
+// get distinct revisions and warnings/dismissals survive machine switches and tab eviction.
+const answerLeftByPane = new Map<string, number>();
+const answerLeftListeners = new Set<() => void>();
+let answerLeftSeq = 0;
+
+function notifyAnswerLeft(): void {
+  for (const listener of answerLeftListeners) listener();
+}
+
+export function noteAnswerLeft(machineId: string, paneId: string): void {
+  const owner = paneStorageId(machineId, paneId);
+  answerLeftByPane.delete(owner);
+  answerLeftByPane.set(owner, ++answerLeftSeq);
+  if (answerLeftByPane.size > 128) answerLeftByPane.delete(answerLeftByPane.keys().next().value!);
+  notifyAnswerLeft();
+}
+
+export function clearAnswerLeft(owner: string): void {
+  if (!answerLeftByPane.delete(owner)) return;
+  notifyAnswerLeft();
+}
+
+export function answerLeftFor(owner: string | null): number | null {
+  if (owner === null) return null;
+  return answerLeftByPane.get(owner) ?? null;
+}
+
+export function subscribeAnswerLeft(listener: () => void): () => void {
+  answerLeftListeners.add(listener);
+  return () => { answerLeftListeners.delete(listener); };
+}
+
+export function resetAnswerLeftForTest(): void {
+  answerLeftByPane.clear();
+  answerLeftSeq = 0;
+  notifyAnswerLeft();
+}
+
 function reconnectHref(machineId: string, paneId: string): string {
   return pageAddress(window.location.pathname, `?machine=${encodeURIComponent(machineId)}&pane=${encodeURIComponent(paneId)}`, "");
 }

@@ -645,6 +645,45 @@ ${questions[question]!.options.map((label, index) => `│  ${cursor === index ? 
     },
   );
 
+  test("returns 409 prompt_changed with answer_typed when sendText loses its reply on a Codex queued question, and keeps 502 before typing", async () => {
+    const said = "The training data is split by date, so the evaluation never sees a later example.";
+    const collapsed = `• ${said}\n• WAITING\n• Queued follow-up inputs\n  ? 1 question · 8s\n    alt+↑ to answer\n› Ask Codex to do anything\n`;
+    const open = (at: number, draft = "Other") => `• ${said}\n• Queued follow-up inputs\n  Which split?\n  ${at === 0 ? "›" : " "} 1. train\n  ${at === 1 ? "›" : " "} 2. test\n  ${at === 2 ? "›" : " "} 3. ${draft}\n  enter submit   ctrl+] skip   alt+↓ main prompt\n`;
+    const ask = (id: string) => ({ type: "response_item", payload: { type: "function_call", name: "request_user_input_async", call_id: id,
+      arguments: JSON.stringify({ questions: [{ title: "Which split?", options: ["train", "test"] }] }) } });
+    for (const lostOn of ["text:private", "down"] as const) {
+      await withPane("codex", "working", collapsed, async pane => {
+        const home = join(pane.root, "codex");
+        pane.cwd = pane.root;
+        mkdirSync(join(home, "sessions"), { recursive: true });
+        const path = join(home, "sessions", "rollout.jsonl");
+        writeFileSync(path, [
+          { type: "session_meta", payload: { id: "original", source: "cli" } },
+          { type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: said }] } },
+          ask("first"),
+        ].map(entry => JSON.stringify(entry)).join("\n") + "\n");
+        pane.rollout = path;
+        const queued = (await card(home))!;
+        let at = 0;
+        pane.replyLostOn = lostOn;
+        pane.onSent = key => {
+          if (key === "alt+up") pane.screen = open(0);
+          if (key === "down") pane.screen = open(++at);
+          if (key === "text:private") pane.screen = open(at, "private");
+        };
+        const response = await answer(queued.id, { custom_text: "private" }, { codexHome: home });
+        if (lostOn === "text:private") {
+          expect(response).toEqual({ status: 409, code: "prompt_changed", answerTyped: true });
+          expect(pane.sent).toEqual(["alt+up", "down", "down", "text:private", "alt+down"]);
+        } else {
+          expect(response.status).toBe(502);
+          expect(response.answerTyped).toBeUndefined();
+          expect(pane.sent).toEqual(["alt+up", "down", "alt+down"]);
+        }
+      });
+    }
+  });
+
   test.each(["replacement call", "call during open", "call after move", "switch after moving", "switch before typing", "switch before Enter", "missing history"])(
     "refuses a stale collapsed Codex answer with identical labels: %s", async scenario => {
       const said = "The training data is split by date, so the evaluation never sees a later example.";

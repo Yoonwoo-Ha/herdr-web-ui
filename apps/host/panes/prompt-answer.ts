@@ -799,7 +799,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
             } catch (error) {
               // the text went to herdr and its reply was lost: it may stand in the editor. Refused or never connected: it is not
               const unwritten = error instanceof HerdrError && (error.code === "connect_failed" || error.code === "cancelled");
-              if (step.text !== undefined && responder === "codex-async-question" && !unwritten) answerTyped = true;
+              if (step.text !== undefined && responder === "codex-async-question" && error instanceof HerdrError && !unwritten) answerTyped = true;
               // herdr was never reached, or the write was cancelled, so nothing was pressed: the card is still to be answered
               if (first && error instanceof HerdrError && (error.code === "connect_failed" || error.code === "cancelled")) committed = false;
               // the question ended while the write was on its way: nothing was pressed, and the card has changed
@@ -1034,7 +1034,8 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
         }
       } catch (error) {
         if (error instanceof InvalidAnswer) return badRequest("invalid_answer", error.message);
-        if (error instanceof KeyRefused || (queued && error instanceof HerdrError && error.code === "cancelled")) return promptChanged();
+        if (error instanceof KeyRefused || (queued && error instanceof HerdrError && error.code === "cancelled")
+          || (answerTyped && error instanceof HerdrError)) return promptChanged();
         throw error;
       } finally {
         answersUnderWay.delete(body.pane_id);
