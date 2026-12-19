@@ -81,7 +81,9 @@ export class FakeHerdr {
 
   startLifecycle() {
     const c = [...this.connections].find(c => c.types.includes("pane.created"));
-    if (!c) throw new Error("missing lifecycle subscription");
+    if (!c || !c.types.includes("pane.focused") || !c.types.includes("pane.exited")) {
+      throw new Error("focus and pane exits must share the lifecycle subscription");
+    }
     this.start(c);
   }
 

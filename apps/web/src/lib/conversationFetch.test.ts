@@ -1302,7 +1302,21 @@ describe("screen cancellation across press and session reads", () => {
   });
 });
 
-it("cancels a terminal fallback's pending read with its screen without retrying a wrapped read", async () => {
+it("surfaces an invalid transcript request once and keeps reading unwrapped lines on the same PC", async () => {
+  const sources: (string | null)[] = [];
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(input instanceof Request ? input.url : input, "http://localhost");
+    sources.push(url.searchParams.get("source"));
+    if (sources.length === 1) return Response.json({ error: { code: "invalid_request", message: "bad request" } }, { status: 400 });
+    return Response.json({ read: { text: "complete line", truncated: false } });
+  }) as typeof fetch;
+  await expect(fetchPaneTranscript("bad", 100, "pc1")).rejects.toMatchObject({ code: "invalid_request" });
+  expect(sources).toEqual(["recent_unwrapped"]);
+  expect((await fetchPaneTranscript("ok", 100, "pc1")).text).toBe("complete line");
+  expect(sources).toEqual(["recent_unwrapped", "recent_unwrapped"]);
+});
+
+it("cancels a terminal fallback's pending read with its screen", async () => {
   const late = Promise.withResolvers<Response>();
   const started = Promise.withResolvers<void>();
   let transport: AbortSignal | undefined, reads = 0;

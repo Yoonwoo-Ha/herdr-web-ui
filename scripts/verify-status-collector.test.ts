@@ -23,6 +23,12 @@ it("ignores comments inside a guard but catches a change to the replay decision"
   expect(edited("if (before === undefined")).not.toEqual(pins);
 });
 
+it("pins the focus parser that now runs on every lifecycle frame", () => {
+  const file = "apps/host/herdr-host/collector.ts";
+  const edited = collectorPins(path => path === file ? read(path).replace('=== "pane_focused"', '=== "pane_closed"') : read(path));
+  expect(edited[file + "#parseFocusFrame"]).not.toBe(collectorPins()[file + "#parseFocusFrame"]);
+});
+
 // A separate process owns the virtual globals and loads a fresh, unmocked collector.
 for (const run of runs.filter(r => r.name === "tiny" || r.variant)) {
   it(`checks ${run.name} on the real module or its single-edit copy`, async () => {

@@ -12,7 +12,7 @@ import { focusFromMove, HerdrError, sessionSnapshot, subscribeEvents, type Event
  * - Workspace, tab, pane and layout lifecycle events subscribe globally (no pane_id)
  *   and coalesce structure broadcasts and authoritative pane-set reconciliation.
  *   `pane.moved` changes pane IDs without emitting close/create events.
- * - `pane.focused` subscribes globally too, and fires for a tab or workspace brought to the
+ * - `pane.focused` shares the global lifecycle subscription and fires for a tab or workspace brought to the
  *   front as well (`{event:"pane_focused", data:{type, pane_id, workspace_id}}`).
  *
  * - herdr (0.9.2+) closes a subscription that fell behind, after an `events_lost` error
@@ -305,7 +305,6 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
   const deps: StatusCollectorDeps = { ...DEFAULT_DEPS, ...overrides };
   const ready = Promise.withResolvers<void>();
   const structureStarted = Promise.withResolvers<void>();
-  const focusStarted = Promise.withResolvers<void>();
   let stopped = false;
   let statusSubscription: Subscription | null = null;
   let subscribedPaneIds = new Set<string>();
@@ -314,8 +313,6 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
   let reconcileTimer: ReturnType<typeof setTimeout> | null = null;
   let structureTimer: ReturnType<typeof setTimeout> | null = null;
   let backstopTimer: ReturnType<typeof setInterval> | null = null;
-  let lifecycleSubscription: { close: () => void } | null = null;
-  let focusSubscription: { close: () => void } | null = null;
   let recovering = false;
   let replacementBaseline = false;
   let statusGeneration = 0;
@@ -353,7 +350,8 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
    */
   const displayAgents = new Map<string, string | null>();
 
-  const STRUCTURE_SUBSCRIPTIONS = [
+  const onFocus = handlers.onFocus;
+  const subscriptions = [
     { type: "workspace.created" },
     { type: "workspace.updated" },
     { type: "workspace.metadata_updated" },
@@ -374,7 +372,8 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
     { type: "pane.updated" },
     { type: "pane.moved" },
     { type: "layout.updated" },
-  ] as const;
+    ...(onFocus ? [{ type: "pane.focused" }] : []),
+  ];
 
   function closeStatusSubscription(): void {
     statusStarted = false;
@@ -613,10 +612,21 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
     }, deps.debounceMs);
   }
 
-  lifecycleSubscription = resilientSubscription(
+  const lifecycleSubscription = resilientSubscription(
     streams,
-    [...STRUCTURE_SUBSCRIPTIONS],
+    subscriptions,
     (frame) => {
+      const paneId = parseFocusFrame(frame);
+      if (paneId !== null && onFocus) {
+        const passing = focusFromMove(paneId);
+        if (!passing) {
+          focusedAt.set(paneId, ++statusEvents);
+          const told = heard.get(paneId);
+          if (told !== undefined && told.status !== "working" && told.status !== "blocked") heard.delete(paneId);
+        }
+        onFocus(paneId, passing);
+        return;
+      }
       const parsed = parseStructureFrame(frame);
       if (!parsed) return;
       if (parsed.kind === "pane-ended") {
@@ -688,36 +698,13 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
     },
   );
 
-  // Its own connection: a focus type an older herdr refuses must not cost pane exits.
-  const onFocus = handlers.onFocus;
-  if (onFocus !== undefined) {
-    focusSubscription = resilientSubscription(
-      streams,
-      [{ type: "pane.focused" }],
-      (frame) => {
-        const paneId = parseFocusFrame(frame);
-        if (paneId === null) return;
-        const passing = focusFromMove(paneId);
-        if (!passing) {
-          focusedAt.set(paneId, ++statusEvents);
-          const told = heard.get(paneId);
-          if (told !== undefined && told.status !== "working" && told.status !== "blocked") heard.delete(paneId);
-        }
-        onFocus(paneId, passing);
-      },
-      () => focusStarted.resolve(),
-      () => stopped,
-      () => focusStarted.resolve(),
-    );
-  } else focusStarted.resolve();
-
   void reconcile();
   backstopTimer = setInterval(() => void reconcile(), deps.backstopMs);
 
   return {
     ready: ready.promise,
     structureReady: structureStarted.promise,
-    focusReady: focusStarted.promise,
+    focusReady: onFocus ? structureStarted.promise : Promise.resolve(),
     trackPane(paneId) {
       lifetime.current();
       trackedPanes.set(paneId, ++statusEvents);
@@ -730,8 +717,7 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
       if (reconcileTimer !== null) clearTimeout(reconcileTimer);
       if (structureTimer !== null) clearTimeout(structureTimer);
       if (backstopTimer !== null) clearInterval(backstopTimer);
-      lifecycleSubscription?.close();
-      focusSubscription?.close();
+      lifecycleSubscription.close();
       closeStatusSubscription();
     },
   };

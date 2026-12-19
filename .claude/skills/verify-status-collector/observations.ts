@@ -36,6 +36,7 @@ export class Observations {
 
   readonly handlers: StatusCollectorHandlers = {
     onStructureChange() {},
+    onFocus() {},
     onPaneEnded() {},
     onBaseline: (panes, newer) => {
       for (const p of panes) if (!newer.has(p.pane_id)) {

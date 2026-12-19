@@ -29,7 +29,9 @@ until then no status events are queued. `pane_not_found` is possible only for a 
 a vanished pane, before start. An established connection may instead be lost without an error
 frame. Local close never calls `onClose`; unread frames on a closed connection cannot be
 delivered. Each live stream has an independent FIFO; a change not covered by any subscription
-produces no later event. The structure connection starts before the first choice.
+produces no later event. The structure connection starts before the first choice. The fake
+checks that this connection also subscribes to focus and pane exits. Focus delivery and
+reconnection are exercised separately in the collector tests.
 
 **Independent evidence:** `observations.ts` reads neither `heard`, generation counters nor any
 other collector field. COL-1 honors `newer` on the callback just as a consumer must. COL-2

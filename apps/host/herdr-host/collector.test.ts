@@ -186,6 +186,36 @@ describe("lifecycle invalidations", () => {
     } finally { stale.resolve({ panes: [] }); collector.stop(); }
   });
 
+  it("subscribes to focus and pane exits together, including after reconnecting", async () => {
+    const herdr = fakeHerdr([]);
+    const events: string[] = [];
+    const { handlers } = recorder();
+    const collector = startStatusCollector({
+      ...handlers,
+      onFocus: (pane) => events.push("focus " + pane),
+      onPaneEnded: (pane) => events.push("exit " + pane),
+    }, herdr.deps);
+    try {
+      await collector.ready;
+      for (const round of [1, 2]) {
+        const stream = herdr.lifecycle();
+        expect(herdr.subscriptions).toHaveLength(round);
+        expect(stream.types).toContain("pane.focused");
+        expect(stream.types).toContain("pane.exited");
+        stream.start();
+        await Promise.all([collector.structureReady, collector.focusReady]);
+        stream.emit({ data: { type: "pane_focused", pane_id: "p1" } });
+        stream.emit({ data: { type: "pane_exited", pane_id: "p1" } });
+        if (round === 1) {
+          stream.drop("socket_error");
+          await until(() => herdr.lifecycles().length === 2, "the shared subscription to reopen");
+          stream.emit({ data: { type: "pane_focused", pane_id: "stale" } });
+        }
+      }
+      expect(events).toEqual(["focus p1", "exit p1", "focus p1", "exit p1"]);
+    } finally { collector.stop(); }
+  });
+
   it.each(["new", null])("ignores a late focus when the herdr identity becomes %s", async (next) => {
     const herdr = fakeHerdr([]);
     let identity: string | null = "old";
@@ -310,12 +340,10 @@ describe("lifecycle invalidations", () => {
       await herdr.firstStatus;
       herdr.status()!.start();
       await collector.ready;
-      const focus = herdr.subscriptions.find((sub) => sub.types.includes("pane.focused"))!;
-      focus.start();
-      focus.emit({ data: { type: "pane_focused", pane_id: "w1:p1" } });
       const applied = Promise.withResolvers<void>();
       handlers.onReconciled = () => applied.resolve();
       herdr.lifecycle().start();
+      herdr.lifecycle().emit({ data: { type: "pane_focused", pane_id: "w1:p1" } });
       await applied.promise;
       expect(log.structure).toBe(0);
     } finally { collector.stop(); }
@@ -1133,7 +1161,7 @@ describe("startStatusCollector recovery", () => {
     herdr.status()!.start();
     await elapse(20);
     herdr.lifecycle().emit({ event: "pane_exited", data: { type: "pane_exited", pane_id: "w1:p1" } });
-    herdr.subscriptions.find((s) => s.types[0] === "pane.focused")!.emit({ event: "pane_focused", data: { type: "pane_focused", pane_id: "w1:p2" } });
+    herdr.lifecycle().emit({ event: "pane_focused", data: { type: "pane_focused", pane_id: "w1:p2" } });
     herdr.answerAll();
     await elapse();
     expect(log.statuses).toEqual([]);
@@ -1147,7 +1175,7 @@ describe("startStatusCollector recovery", () => {
     await elapse();
     herdr.status()!.start();
     await elapse(20);
-    herdr.subscriptions.find((s) => s.types[0] === "pane.focused")!.emit({ event: "pane_focused", data: { type: "pane_focused", pane_id: "w1:p1" } });
+    herdr.lifecycle().emit({ event: "pane_focused", data: { type: "pane_focused", pane_id: "w1:p1" } });
     herdr.setPanes([paneOf("w1:p1", "working"), paneOf("w1:p2", "working"), paneOf("w2:p1", "idle")]);
     herdr.lifecycle().emit({ event: "pane_created", data: { type: "pane_created", pane_id: "w2:p1" } });
     await elapse(20);
@@ -1186,7 +1214,7 @@ describe("startStatusCollector recovery", () => {
     await elapse();
     herdr.status()!.start();
     await elapse(20);
-    herdr.subscriptions.find((s) => s.types[0] === "pane.focused")!.emit({ event: "pane_focused", data: { type: "pane_focused", pane_id: "w1:p1" } });
+    herdr.lifecycle().emit({ event: "pane_focused", data: { type: "pane_focused", pane_id: "w1:p1" } });
     herdr.setPanes([paneOf("w1:p1", "working"), paneOf("w2:p1", "idle")]);
     herdr.lifecycle().emit({ event: "pane_created", data: { type: "pane_created", pane_id: "w2:p1" } });
     await elapse(30);
@@ -1205,7 +1233,7 @@ describe("startStatusCollector recovery", () => {
     herdr.status()!.start();
     await elapse(20);
     const live = herdr.status()!;
-    herdr.subscriptions.find((s) => s.types[0] === "pane.focused")!.emit({ event: "pane_focused", data: { type: "pane_focused", pane_id: "w1:p1" } });
+    herdr.lifecycle().emit({ event: "pane_focused", data: { type: "pane_focused", pane_id: "w1:p1" } });
     herdr.setPanes([paneOf("w1:p1", "idle"), paneOf("w2:p1", "idle")]);
     herdr.lifecycle().emit({ event: "pane_created", data: { type: "pane_created", pane_id: "w2:p1" } });
     await elapse(20);
@@ -1334,7 +1362,7 @@ describe("startStatusCollector recovery", () => {
     herdr.hold();
     herdr.status()!.start();
     await elapse();
-    herdr.subscriptions.find((s) => s.types[0] === "pane.focused")!.emit({ event: "pane_focused", data: { type: "pane_focused", pane_id: "w1:p1" } });
+    herdr.lifecycle().emit({ event: "pane_focused", data: { type: "pane_focused", pane_id: "w1:p1" } });
     herdr.lifecycle().emit({ event: "pane_exited", data: { type: "pane_exited", pane_id: "w1:p2" } });
     herdr.answerAll();
     await elapse(20);
