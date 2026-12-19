@@ -4,8 +4,8 @@ import { Monitor } from "lucide-react";
 import "./Machines.css";
 
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore } from "../../../../packages/account/store.ts";
-import { CheckOpenAgain, AddBack, usePagePcs, type PageAccountRow } from "./PagePcs.tsx";
-import { StatusDot } from "./StatusDot.tsx";
+import { CheckOpenAgain, AddBack, hostedPcHref, usePagePcs, type PageAccountRow } from "./PagePcs.tsx";
+import { AccountPcDot, HostedPcLink, machineTitleClass } from "./MachineHeader.tsx";
 import { relayFailureText } from "./relayFailureText.ts";
 import { pcWordText } from "./relayPcState.tsx";
 import { useT } from "../lib/i18n.ts";
@@ -13,26 +13,28 @@ import { pcRemoval, useRemovals } from "../lib/relay/removedPcs.ts";
 import type { AccountPcRow as ListedAccountPc, AccountPcs } from "../lib/account/useAccountPcs.ts";
 
 interface SidebarAccountProps {
+  readonly compact?: boolean | undefined;
   readonly hidden?: boolean;
   readonly tails?: ReadonlyMap<string, string>;
 }
 
 /** Account rows are visible without a relay connection. Only a joined PC can add a ready peer. */
 export function SidebarAccountPcs(props: SidebarAccountProps) {
-  const { accountCheck, accountPcs } = usePagePcs();
+  const page = usePagePcs();
+  const { accountCheck, accountPcs } = page;
   const t = useT();
   // A browser opens its own tree. While it is being listed, or if opening failed, never offer a
   // second, permanent server pairing as the retry for a device sign-in.
   if (accountCheck && accountCheck.pcs.browserSignInId !== undefined && !accountCheck.autoLink) {
     return <>{accountPcs.map(({ pc, row }) =>
-      <AccountPcRow key={pc.server_id} row={row} pc={pc} tail={props.tails?.get(`pc:${pc.server_id}`)}
+      <AccountPcRow compact={props.compact} href={hostedPcHref(page, pc.server_id)} key={pc.server_id} row={row} pc={pc} tail={props.tails?.get(`pc:${pc.server_id}`)}
         pcs={accountCheck.pcs} declined={false} hidden={props.hidden === true} onAdd={undefined}
         failedWith={row.failure ? relayFailureText(t, row.failure, pc.name).copy : undefined} />)}</>;
   }
   return accountCheck && <SidebarAccountRows key={accountCheck.account} {...props} check={accountCheck} />;
 }
 
-function SidebarAccountRows({ check, hidden = false, tails }: SidebarAccountProps & { check: NonNullable<ReturnType<typeof usePagePcs>["accountCheck"]> }) {
+function SidebarAccountRows({ check, hidden = false, tails, compact }: SidebarAccountProps & { check: NonNullable<ReturnType<typeof usePagePcs>["accountCheck"]> }) {
   const { account, asking, reads, source, joined, autoLink, pcs: accountPcs } = check;
   const { accountPcs: waiting } = usePagePcs();
   // automatic Add runs once per target tuple (key + relay + listing time). A member's Deny is kept in this
@@ -176,11 +178,11 @@ function SidebarAccountRows({ check, hidden = false, tails }: SidebarAccountProp
     if (next !== undefined) add(next);
   }, [next?.server_id, nextSig]);
   if (waiting.length === 0) return null;
-  return <>{waiting.map(({ pc, row }) => <AccountPcRow row={row} key={pc.server_id} pc={pc} tail={tails?.get(`pc:${pc.server_id}`)} pcs={accountPcs} declined={joined && declined(pc)} failedWith={joined ? failures.get(pc.server_id) : undefined} hidden={hidden} onAdd={joined && "server_public_key" in pc && denials !== undefined && (!autoLink || denials === null) ? () => add(pc) : undefined} />)}</>;
+  return <>{waiting.map(({ pc, row }) => <AccountPcRow compact={compact} row={row} key={pc.server_id} pc={pc} tail={tails?.get(`pc:${pc.server_id}`)} pcs={accountPcs} declined={joined && declined(pc)} failedWith={joined ? failures.get(pc.server_id) : undefined} hidden={hidden} onAdd={joined && "server_public_key" in pc && denials !== undefined && (!autoLink || denials === null) ? () => add(pc) : undefined} />)}</>;
 }
 
 /** One account-only PC. Adding it is a sidebar action, not a different state word. */
-export function AccountPcRow({ pc, row, tail, hidden, declined, failedWith, onAdd, pcs: { stateOf, pairing } }: PageAccountRow & { tail: string | undefined; hidden: boolean; declined: boolean; failedWith: string | undefined; onAdd: (() => void) | undefined; pcs: AccountPcs }) {
+export function AccountPcRow({ pc, row, compact = false, href, tail, hidden, declined, failedWith, onAdd, pcs: { stateOf, pairing } }: PageAccountRow & { compact?: boolean | undefined; href?: string | undefined; tail: string | undefined; hidden: boolean; declined: boolean; failedWith: string | undefined; onAdd: (() => void) | undefined; pcs: AccountPcs }) {
   const t = useT();
   const state = stateOf(pc.server_id);
   const adding = pairing?.server_id === pc.server_id;
@@ -189,19 +191,22 @@ export function AccountPcRow({ pc, row, tail, hidden, declined, failedWith, onAd
   const away = row.dot === "offline" || row.dot === "failed" || row.dot === "needs-you" || addError !== undefined;
   const word = pcWordText(row.word, t);
   const words = [word, addError].filter(Boolean).join(" · ");
+  const title = <>
+    <span className="sidebar-mark" aria-hidden="true"><Monitor /></span>
+    <span className="machine-name min-w-0 truncate" title={pc.name}>{pc.name}</span>
+    {tail !== undefined && <span className="machine-kind ml-2 flex-none text-xs font-normal text-text-dim">· {tail}</span>}
+    <AccountPcDot dot={row.dot} title={words} />
+  </>;
+  const details = !href && (row.retryOpen || row.addBack || addError || canAdd);
   return (
-    <section hidden={hidden && !adding} className={`machine-group account-pc-group${away ? " is-offline" : ""} [&:not([hidden])]:pb-2`} aria-label={t("PC {name}", { name: pc.name })} data-pc-state={row.failure ? row.word : state ?? row.word}>
-      <header className="machine-header relative flex items-center px-[var(--side-gutter)] select-none [-webkit-touch-callout:none]">
-        <div className="machine-title m-0 flex min-h-[var(--side-row)] min-w-0 flex-auto cursor-pointer items-center rounded-sm border-0 bg-transparent p-0 text-left text-sm leading-[var(--lh-tight)] font-semibold text-text-strong [.machine-group.is-offline>.machine-header_&]:opacity-50">
-          <span className="sidebar-mark" aria-hidden="true"><Monitor /></span>
-          <span className="machine-name min-w-0 truncate" title={pc.name}>{pc.name}</span>
-          {tail !== undefined && <span className="machine-kind ml-2 flex-none text-xs font-normal text-text-dim">· {tail}</span>}
-          {row.dot && <span className="account-pc-dot ms-2 inline-flex" title={words}><StatusDot state={row.dot} size="inline" /></span>}
-        </div>
+    <section hidden={hidden && !adding} className={`machine-group account-pc-group${away ? " is-offline" : ""}${details ? " [&:not([hidden])]:pb-2" : " is-folded"}`} aria-label={t("PC {name}", { name: pc.name })} data-pc-state={row.failure ? row.word : state ?? row.word}>
+      <header className={`machine-header${compact ? " is-compact" : ""} relative flex items-center px-[var(--side-gutter)] select-none [-webkit-touch-callout:none]`}>
+        {href ? <HostedPcLink href={href} name={pc.name} className={machineTitleClass(compact)}>{title}</HostedPcLink>
+          : <div className={`${machineTitleClass(compact)} cursor-default`}>{title}</div>}
       </header>
-      <p className={row.retryOpen ? "machine-state m-0 flex flex-col gap-[calc(var(--hairline)*2)] pt-0 pr-[var(--side-gutter)] pb-2 pl-[var(--machine-indent)] text-xs leading-[var(--lh-tight)]" : "machine-state visually-hidden p-0"} role="status">{word}</p>
-      {addError && <p className="machine-error m-0 pr-[var(--side-gutter)] pb-2 pl-[var(--machine-indent)] text-xs leading-[var(--lh-base)] wrap-anywhere text-status-blocked select-text" role={failedWith !== undefined ? "alert" : "status"}>{addError}</p>}
-      {(row.retryOpen || canAdd || row.addBack) && <div className="account-pc-line flex flex-wrap items-center gap-2 pt-0 pr-[var(--side-gutter)] pb-1 pl-[var(--machine-indent)] text-xs leading-[var(--lh-tight)]">
+      <p className={!href && row.retryOpen ? "machine-state m-0 flex flex-col gap-[calc(var(--hairline)*2)] pt-0 pr-[var(--side-gutter)] pb-2 pl-[var(--machine-indent)] text-xs leading-[var(--lh-tight)]" : "machine-state visually-hidden p-0"} role="status">{word}</p>
+      {!href && addError && <p className="machine-error m-0 pr-[var(--side-gutter)] pb-2 pl-[var(--machine-indent)] text-xs leading-[var(--lh-base)] wrap-anywhere text-status-blocked select-text" role={failedWith !== undefined ? "alert" : "status"}>{addError}</p>}
+      {!href && (row.retryOpen || canAdd || row.addBack) && <div className="account-pc-line flex flex-wrap items-center gap-2 pt-0 pr-[var(--side-gutter)] pb-1 pl-[var(--machine-indent)] text-xs leading-[var(--lh-tight)]">
         <CheckOpenAgain retry={row.retryOpen} />
         <AddBack run={row.addBack} />
         {canAdd && <button type="button" className="btn account-pc-add [@media(pointer:coarse)]:min-h-[var(--touch-target)]" disabled={pairing !== null} onClick={onAdd}>{t("Add to this PC")}</button>}

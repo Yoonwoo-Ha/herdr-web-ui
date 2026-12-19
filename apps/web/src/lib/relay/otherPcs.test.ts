@@ -425,3 +425,23 @@ it("the same PC after a change of browser sign-in has no previous transport or t
     expect(pcs.rows()).toHaveLength(0);
   } finally { pcs.dispose(); }
 });
+
+it("keeps a browser tree in place through a failed open and retry", async () => {
+  const { pcs, sessions, attached, advance, row } = silentSessions(browser);
+  const id = otherPcId("pc1");
+  try {
+    pcs.setFolded(id, false);
+    await attached(0);
+    await advance(6 * NO_ROSTER_MS + RETRY_MS[0] + RETRY_MS[1]);
+    expect(pcs.failure("pc1")).toBe("pc-unresponsive");
+    expect(row()?.id).toBe(id);
+    expect(pcs.folded(id)).toBe(false);
+    expect(pcs.transportOf(id)).toBeUndefined();
+    pcs.retry("pc1");
+    await attached(3);
+    sessions[3]!.events!.live(true);
+    sessions[3]!.events!.machines([desk]);
+    expect(row()).toMatchObject({ id, state: "connected" });
+    expect(pcs.failure("pc1")).toBeUndefined();
+  } finally { pcs.dispose(); }
+});

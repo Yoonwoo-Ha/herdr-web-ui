@@ -23,12 +23,12 @@ import { shownTabLabels, subscribeTabLabels } from "../lib/tabLabels.ts";
 import { UsageMeters } from "./UsageMeters.tsx";
 import { SidebarAccountPcs } from "./SidebarAccountPcs.tsx";
 import { rowReach, ShellPcs, unlistedShellPcs } from "./ShellPcs.tsx";
-import { otherPcServer } from "../lib/relay/otherPcs.ts";
+import { otherPcId, otherPcServer } from "../lib/relay/otherPcs.ts";
 import { ROSTER_POLL_MS } from "../lib/rosterFeed.ts";
 import { DesktopSignInAgain } from "./DesktopSignInAgain.tsx";
 import { askAddConnection } from "../lib/addConnectionRequest.ts";
 import { requestSettingsPage } from "../lib/paletteSettings.ts";
-import { keepRemovedHere, useLinkPcs, useMachineRow, usePagePcs } from "./PagePcs.tsx";
+import { hostedPcHref, keepRemovedHere, useLinkPcs, useMachineRow, usePagePcs } from "./PagePcs.tsx";
 import { relayFailureText } from "./relayFailureText.ts";
 import { nameTails, tailedName } from "../lib/pcNames.ts";
 import { RowMenu, rowMenuAnchor, type RowMenuItem } from "./RowMenu.tsx";
@@ -162,7 +162,11 @@ export function MachineSidebar(props: Props) {
     }));
   });
   const { rowOf: linkRow, ...shellPcs } = useLinkPcs(listedPcs);
-  const [offMachines, otherMachines] = splitPcRows(props.machines, machine => machineRow(machine).word === "off");
+  // A browser tree or its saved watch row stays where the user left it through a failed check.
+  const [offMachines, otherMachines] = splitPcRows(props.machines, machine => {
+    if (page.others && !relayPage && (otherPcServer(machine.id) !== null || (machine.view_only && machine.relay))) return false;
+    return machineRow(machine).word === "off";
+  });
   const [offLinks, otherLinks] = splitPcRows(shellPcs.pcs, pc => linkRow(pc.server_id).word === "off");
   const offCount = offMachines.length + offLinks.length;
   const [offOpen, setOffOpen] = useState(false);
@@ -370,17 +374,7 @@ export function MachineSidebar(props: Props) {
   // another PC the page opens itself is driven or watched as that PC admitted this device, whatever the page's PC did
   const group = (machine: Machine, neighbours: readonly Machine[], offlineFolded = false) => <MachineGroup key={machine.id} {...props} agentOwnItems={(paneId) => { const row = ownMenu.rowOf(machine.id, paneId); return row === undefined ? [] : ownMenu.items(row, { listed: !hideAgentsList }); }} watching={otherPcServer(machine.id) === null ? props.watching || machine.view_only === true : machine.view_only === true} machine={machine} headerless={headerless && machine.id === loneHost} offlineFolded={offlineFolded} canHide={canHideMachine(roster, hiddenIds, machine.id)} onHide={() => hideMachine(machine.id)} tail={tails.get(machine.id)} arrange={offlineFolded ? null : pcArrange(machine.id, neighbours)} />;
   // One keyed row list: a recovering PC moves up without remounting, so Check again can return focus to its header.
-  const browserNeedsKey = page.accountCheck?.pcs.browserSignInId === null && page.accountCheck.joined
-    && page.accountCheck.pcs.pcs?.some(pc => !ownListed.some(machine => !machine.view_only && (machine.server_id === pc.server_id || machine.relay?.server_id === pc.server_id)));
-  const signInNotice = browserNeedsKey ? (
-    <div className="update-notice" role="status">
-      <span>{t("Sign in again to connect to your other PCs.")}</span>
-      <button type="button" className="btn" onClick={() => {
-        requestSettingsPage({ page: "environments" });
-        props.actions.openSettings();
-      }}>{t("Sign in again")}</button>
-    </div>
-  ) : keyPcs?.removedSignIn !== undefined
+  const signInNotice = keyPcs?.removedSignIn !== undefined
     // a signed-out desktop signs in on Add a connection's relay tab (AccountSection signInElsewhere), not in an account group
     ? <DesktopSignInAgain key={keyPcs.removedSignIn.sign_in_id} removed={keyPcs.removedSignIn} onSignIn={() => {
         requestSettingsPage({ page: "environments" });
@@ -391,7 +385,7 @@ export function MachineSidebar(props: Props) {
   const pcRows = [
     ...otherMachines.map((machine) => group(machine, otherMachines)),
     <Fragment key="other-pcs">
-      <SidebarAccountPcs hidden={filter.active} tails={tails} />
+      <SidebarAccountPcs compact={settings.sidebarRows === "one"} hidden={filter.active} tails={tails} />
       <p className={loadingWords === null ? "visually-hidden" : "tree-state"} role="status">{loadingWords}</p>
       <ShellPcs {...shellPcs} pcs={otherLinks} tails={tails} failures={failures} reasons={accountReasons} />
       {!agentsOnly && signInNotice}
@@ -526,7 +520,12 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
   const compact = useSettings().settings.sidebarRows === "one";
   const drawer = useMediaQuery(DRAWER_QUERY);
   const sheet = useMediaQuery(SHEET_QUERY);
-  const [collapsed, toggleCollapsed] = useMachineFold(machine.id);
+  const page = usePagePcs();
+  const browserPeer = page.others && !page.relayPage && (machine.view_only || otherPcServer(machine.id) !== null)
+    ? machine.relay?.server_id : undefined;
+  const hostedHref = machine.view_only ? hostedPcHref(page, browserPeer) : undefined;
+  // The server and the browser use different transport IDs for the same PC. Share only its fold.
+  const [collapsed, toggleCollapsed] = useMachineFold(machine.id, browserPeer ? otherPcId(browserPeer) : undefined);
   const [menu, setMenu] = useState<{ anchor: HTMLElement; point: { x: number; y: number } | undefined } | null>(null);
   const pressMenu = usePressMenu((anchor, point) => setMenu({ anchor, point }));
   const found = useUnreached();
@@ -545,7 +544,6 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
   const resting = session.resting;
   const noticed = Boolean(machine.action_required || machine.updating);
   const machineRow = useMachineRow();
-  const page = usePagePcs();
   // a PC this page's server keeps trying on its own (`away`) is asked to try now; a relay PC the relay found off too
   const canAskServer = !props.watching && !otherPc && !(machine.id === "local" && page.relayPage) && session.away !== null;
   const row = machineRow(machine, props.watching || canAskServer ? { canRecheck: canAskServer } : {});
@@ -611,7 +609,8 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
   const routeWords = pcRouteText(row.route, row.routeWay ?? pcWay(machine), t);
   const reason = routeWords === null ? failedWords : [routeWords, failedWords].filter(Boolean).join(" · ");
   // a removed PC's tree says so with its one way back, Add back, where another would offer Check again
-  const showRecheckLine = (quiet ? row.word === "off" || failed : away !== null) || row.retryOpen !== undefined || row.addBack !== undefined;
+  const showRecheckLine = (!browserPeer || !collapsed) &&
+    ((quiet ? row.word === "off" || failed : away !== null) || row.retryOpen !== undefined || row.addBack !== undefined);
   const quietWords = reason ? `${words} · ${reason}` : words;
   const closeMenu = useCallback(() => setMenu(null), []);
   const endRename = (save: boolean) => {
@@ -643,6 +642,8 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
   const sortByName = props.actions.sortWorkspacesByName;
   const menuItems = (): RowMenuItem[] => [
     { id: "new", disabled: !canCreate, label: createTitle, icon: Plus, run: () => props.onNew(machine.id) },
+    ...(browserPeer && !otherPc && !page.watching && page.failures.has(browserPeer)
+      ? [{ id: "retry-browser", label: t("Check again"), icon: RefreshCw, run: () => page.recheck(browserPeer) }] : []),
     ...(sortByName !== null && canCreate && (props.appLayout?.(machine.id) ?? FULL_LAYOUT).arrange && (machine.snapshot?.workspaces.length ?? 0) > 1
       ? [{ id: "sort-workspaces", label: t("Sort workspaces by name"), icon: ArrowDownAZ, run: () => sortByName(machine.id) }] : []),
     // another PC's own row is that PC's: only this device's view of it (hide) is changed here
@@ -660,6 +661,7 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
   const context = filtered !== null && !matched;
   const toggle = () => {
     if (filtered !== null) { setFilterFold(!folded); return; }
+    if (collapsed && browserPeer && row.retryOpen && otherPc) { row.retryOpen(); return; }
     toggleCollapsed();
   };
   const current = props.selectedMachineId === machine.id;
@@ -677,7 +679,7 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
   }, [newOnceOnline, online, canCreate, onNew, machine.id]);
   const newHere = canCreate ? () => props.onNew(machine.id)
     // the PC's own fold, not a filter's view of it: that is what connects it
-    : otherPc && !props.watching ? () => { if (collapsed) toggleCollapsed(); setNewOnceOnline(true); } : undefined;
+    : otherPc && !props.watching && !row.failure ? () => { if (collapsed) toggleCollapsed(); setNewOnceOnline(true); } : undefined;
   const createTitle = props.watching ? `${t("New workspace")} · ${t("View only")}` : t("New workspace");
   const renameField = renaming ? <input
           className="input machine-rename-input -ml-1 h-[calc(var(--control-h)-var(--space-2))] min-w-0 flex-auto py-0 pr-2 pl-[calc(var(--space-1)-var(--hairline))] font-semibold focus-visible:outline-offset-[var(--ring-inset-offset)]"
@@ -700,9 +702,10 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
     /> : undefined;
   return <section className={`machine-group${current ? " is-current" : ""}${online || resting ? "" : " is-offline"}${context ? " is-filter-context" : ""}${headerless ? " is-headerless" : ""}${folded ? " is-folded" : ""}${compact ? "" : " is-two-line"}${arrange?.dragging ? " is-dragging [&>.machine-header]:opacity-50" : ""}${!folded ? " [&:not([hidden])]:pb-2" : ""} data-[drop=after]:shadow-[inset_0_calc(-2*var(--hairline))_0_var(--accent)] data-[drop=before]:shadow-[inset_0_calc(2*var(--hairline))_0_var(--accent)]`} hidden={offlineFolded || (hidden && lostWords === null)} aria-label={t("PC {name}", { name: machine.name })}
     data-drop={arrange?.drop} onDragOver={arrange?.onDragOver} onDragLeave={arrange?.onDragLeave} onDrop={arrange?.onDrop}>
-    {!headerless && <MachineHeader machine={machine} folded={folded} onToggle={toggle} compact={compact || machine.own_window_drives === true} current={current} name={renameField} tail={tail} titleRef={titleButton}
+    {!headerless && <MachineHeader machine={machine} hostedHref={hostedHref}
+      accountStatus={browserPeer && !machine.polling ? { dot: dot ?? undefined, title: quietWords } : undefined} folded={folded} onToggle={toggle} compact={compact || machine.own_window_drives === true} current={current} name={renameField} tail={tail} titleRef={titleButton}
       // connected with its roster read every few seconds (relay/otherPcs.ts polling): a ring, not the live stream's nothing
-      dot={online && !row.retryOpen && machine.polling ? { state: "polling", title: t("{state} · updated every {seconds} s", { state: words, seconds: ROSTER_POLL_MS / 1000 }) } : ((online || resting) && !row.retryOpen) || lostWords !== null || dot === null ? null : { state: machineDotState(dot, row.word), title: quiet ? quietWords : stateWords }}
+      dot={online && !row.retryOpen && machine.polling ? { state: "polling", title: t("{state} · updated every {seconds} s", { state: words, seconds: ROSTER_POLL_MS / 1000 }) } : browserPeer || ((online || resting) && !row.retryOpen) || lostWords !== null || dot === null ? null : { state: machineDotState(dot, row.word), title: quiet ? quietWords : stateWords }}
       actions={lostWords !== null ? <button type="button" className="sidebar-row-action machine-lost w-[var(--side-action)]" aria-label={lostWords.word} title={lostWords.word} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={lostMenu !== null} onClick={(event) => setLostMenu(lostMenu === null ? event.currentTarget : null)}><span className="machine-dot is-error ml-0 size-[var(--dot-size)] flex-none rounded-pill bg-status-blocked" aria-hidden="true" /></button> : null}
       menu={{ handlers: pressMenu, open: menu !== null, sheet, onOpen: (anchor) => setMenu({ anchor, point: undefined }) }}
       arrange={arrange === null ? undefined : { onDragStart: arrange.onDragStart, onDragEnd: arrange.onDragEnd, onMove: movePc }}

@@ -44,7 +44,7 @@ const RELAY = "wss://relay.test";
 const PHONE = { width: 390, height: 844 } as const;
 const DESK = { width: 1440, height: 900 } as const;
 type Size = typeof PHONE | typeof DESK;
-type Way = "address" | "row" | "launch" | "sidebar";
+type Way = "address" | "row" | "launch" | "sidebar" | "code";
 const evidence = ensureEvidenceDir();
 const cleanup: (() => unknown)[] = [];
 const fake = new FakeAccountService();
@@ -104,7 +104,7 @@ async function newPc(account: string, label = "Desk") {
     assert.equal(answer.status, 200, "the PC's own window lists its joins");
     return (await answer.json() as { joins: unknown[] }).joins;
   };
-  return { id: identity.server_id, origin, joins, stop, sessions: () => relayService.status().sessions, mailbox: pc.context.services.accountMailbox };
+  return { id: identity.server_id, origin, joins, stop, own, offer: { server_id: identity.server_id, server_public_key: identity.public_key, name: label, relay: RELAY }, sessions: () => relayService.status().sessions, mailbox: pc.context.services.accountMailbox };
 }
 
 /**
@@ -113,23 +113,34 @@ async function newPc(account: string, label = "Desk") {
 async function device(browser: Browser, site: PagesSite, size: Size, way: Way): Promise<void> {
   const name = `${size.width}-${way}`;
   const account = `acct_${name.replaceAll("-", "_")}`;
-  const host = way === "sidebar" ? await newPc(account, "Host PC") : null;
+  const host = way === "sidebar" || way === "code" ? await newPc(account, "Host PC") : null;
+  // Only the exact 127.0.0.1 redirect gets a local sign-in. localhost uses a code, like a tailnet URL.
+  const origin = way === "code" ? host!.origin.replace("127.0.0.1", "localhost") : host?.origin ?? APP;
   const pc = await newPc(account);
   // the provider's sign-in is that account's
   fake.signInAs("github", account);
   const mobile = size.width < 600;
   const context = await browser.newContext({ viewport: size, deviceScaleFactor: mobile ? 3 : 1, isMobile: mobile, hasTouch: mobile, serviceWorkers: "block", locale: "en-US" });
   cleanup.push(() => closeMarked(context));
-  await context.addInitScript(() => { if (localStorage.getItem("ovis:settings") === null) localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" })); });
+  await context.addInitScript(compact => {
+    if (localStorage.getItem("ovis:settings") === null) localStorage.setItem("ovis:settings", JSON.stringify({
+      language: "en", ...(compact ? { theme: "dark", sidebarRows: "one" } : {}),
+    }));
+  }, way === "code" && !mobile);
   await context.route(/^https:\/\/app\.ovis\.sh\//, whileOpen(context, (route) => fulfillFromPages(route, site)));
   const keys: string[] = [];
-  let admissionPosts = 0;
+  let admissionPosts = 0, codeChallenges = 0;
   await context.route(/^https:\/\/account\.ovis\.sh\//, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    const cors = { "access-control-allow-origin": host?.origin ?? APP, "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, PUT, DELETE" };
+    const clientOrigin = request.headers()["origin"] === APP ? APP : origin;
+    const cors = { "access-control-allow-origin": clientOrigin, "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, PUT, DELETE" };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
     if (path === "/v1/admissions" && request.method() === "POST") admissionPosts++;
+    if (way === "code" && clientOrigin === origin && path === "/v1/devices/challenge") {
+      codeChallenges++;
+      return route.fulfill({ status: 403, headers: cors, json: { error: { code: "own_sign_in_required" } } });
+    }
     // The sign-in's key goes in the account's device list.
     if (path === "/v1/devices/challenge") return route.fulfill({ status: 200, headers: cors, json: { challenge_id: "12".repeat(16), challenge: "register-this-sign-in" } });
     if (path === "/v1/devices" && request.method() === "POST") {
@@ -167,7 +178,7 @@ async function device(browser: Browser, site: PagesSite, size: Size, way: Way): 
       const path = new URL(request.url()).pathname;
       if (/^\/api\/machines\/relay\/account\/(start|pair)$/.test(path)) pairRequests.push(path);
     });
-    await page.goto(`${host.origin}/api/health`);
+    await page.goto(`${origin}/api/health`);
     await page.evaluate(({ service, account, token }) => new Promise<void>((resolve, reject) => {
       const request = indexedDB.open("ovis-account", 1);
       request.onupgradeneeded = () => { request.result.createObjectStore("account"); };
@@ -179,9 +190,79 @@ async function device(browser: Browser, site: PagesSite, size: Size, way: Way): 
         tx.oncomplete = () => { request.result.close(); resolve(); };
         tx.onabort = () => reject(tx.error);
       };
-    }), { service: ACCOUNT_SERVICE, account, token: fake.issueToken(account) });
+    }), { service: ACCOUNT_SERVICE, account, token: fake.issueToken(account, { device: way === "code" }) });
     try {
-      await page.goto(host.origin, { waitUntil: "domcontentloaded" });
+      if (way === "code") {
+        // Seed an existing watch link. A directory-only peer and a saved PC share one row style.
+        const watched = await newPc(account, "Long-standing workstation");
+        const driver = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+        fake.registerDevice(account, Buffer.from(await crypto.subtle.exportKey("spki", driver.publicKey)).toString("base64url"), "Owner");
+        await watched.mailbox.readSnapshot();
+        const asking = await host.own("/api/machines/relay/account/start", { pc: watched.offer });
+        assert.equal(asking.status, 200);
+        const { key, ticket } = await asking.json() as { key: string; ticket: string };
+        const admit = await fake.fetch(new Request(`${ACCOUNT_SERVICE}/v1/admissions`, { method: "POST",
+          headers: { authorization: `Bearer ${fake.issueToken(account)}`, "content-type": "application/json" },
+          body: JSON.stringify({ server_id: watched.id, label: "Browser test host", key }) }));
+        assert.equal(admit.status, 200);
+        const pairing = await host.own("/api/machines/relay/account/pair", { ticket });
+        assert.match(await pairing.text(), /"view_only":true/);
+        await page.goto(origin, { waitUntil: "domcontentloaded" });
+        const showSidebar = async () => {
+          await page.locator(".conn-live").waitFor({ state: "attached" });
+          if (mobile && !await page.locator("#workspace-drawer.is-open").count()) await page.locator("#drawer-toggle").tap();
+        };
+        await showSidebar();
+        const link = page.getByRole("link", { name: "Open Desk in Ovis in a new tab" });
+        const watch = page.getByRole("link", { name: "Open Long-standing workstation in Ovis in a new tab" });
+        await link.waitFor({ timeout: 12_000 });
+        await watch.waitFor({ timeout: 12_000 });
+        assert.equal(await link.getAttribute("href"), `${APP}/s/${pc.id}/`);
+        assert.equal(await watch.getAttribute("href"), `${APP}/s/${watched.id}/`);
+        assert.equal(await link.getAttribute("target"), "_blank");
+        assert.equal(await page.getByText("Sign in again", { exact: true }).count(), 0);
+        assert.equal(await page.getByText("View only", { exact: true }).count(), 1);
+        const measure = () => page.locator(".machine-list .machine-header").evaluateAll(headers => headers.map(header => {
+          const name = header.querySelector(".machine-name")!;
+          const style = getComputedStyle(name);
+          return { name: name.textContent, height: header.getBoundingClientRect().height, size: style.fontSize, weight: style.fontWeight };
+        }));
+        const before = await measure();
+        assert.equal(before.length, 3);
+        assert.equal(new Set(before.map(row => row.height)).size, 1);
+        assert.equal(new Set(before.map(row => row.size)).size, 1);
+        assert.equal(before[1]!.weight, before[2]!.weight);
+        assert.equal(await page.locator(".machine-list .machine-header").evaluateAll(rows => rows.every(row => row.scrollWidth <= row.clientWidth)), true);
+        await saveEvidence(page.locator(".machine-list").first(), evidence, `code-sidebar-${size.width}.png`);
+        await page.getByRole("button", { name: "Expand Long-standing workstation", exact: true }).click();
+        const expanded = page.getByRole("button", { name: "Collapse Long-standing workstation", exact: true });
+        await expanded.waitFor();
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await showSidebar();
+        await link.waitFor();
+        await watch.waitFor();
+        await expanded.waitFor({ timeout: 5_000 });
+        assert.deepEqual(await measure(), before);
+        const opened = context.waitForEvent("page");
+        await link.click();
+        const peerPage = await opened;
+        await peerPage.locator(".account-provider").first().click({ timeout: 12_000 });
+        await peerPage.locator(".conn-live").waitFor({ state: "attached", timeout: 20_000 });
+        assert.equal(new URL(peerPage.url()).pathname, `/s/${pc.id}/`);
+        assert.equal(new URL(page.url()).origin, origin);
+        assert.equal(await expanded.count(), 1);
+        assert.equal(codeChallenges, 0);
+        assert.deepEqual(pairRequests, []);
+        assert.equal(admissionPosts, 0);
+        assert.deepEqual(errors, []);
+        await closeMarked(context);
+        await watched.stop();
+        await pc.stop();
+        await host.stop();
+        console.log("PASS code sign-in sidebar: stable rows and a hosted sign-in that returns to the requested PC");
+        return;
+      }
+      await page.goto(origin, { waitUntil: "domcontentloaded" });
       await bounded(registration.promise, 12_000, "browser sign-in key registration");
       await pc.mailbox.readSnapshot();
       const header = page.getByRole("button", { name: "Expand Desk", exact: true });
@@ -276,6 +357,7 @@ try {
   process.env["OVIS_RELAY_URL"] = RELAY;
   process.env["OVIS_ACCOUNT_SERVICE_URL"] = ACCOUNT_SERVICE;
   await device(browser, site, DESK, "sidebar");
+  for (const size of [DESK, PHONE]) await device(browser, site, size, "code");
   console.log("PASS relay account-key open: at 390 and 1440, the address, My PCs row, launch and reload open without pressing or asking for approval");
 } catch (error) {
   code = 1;

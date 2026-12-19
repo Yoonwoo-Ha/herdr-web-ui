@@ -761,7 +761,7 @@ export function AccountSection({ onAccount, recheck = 0, opensAll, withdrawn, si
         <>
           {/* who is signed in, on one line: the account's id is shown nowhere (G-106) */}
           <AccountHead provider={view.provider} plan={searching ? plan : null} onSignOut={signOut} {...(searching ? {} : { onManage: () => setManagedAccount(view.account) })} />
-          {accountCheck?.pcs.browserSignInId === null && accountCheck.account === view.account && !watching && (
+          {ownRedirect && accountCheck?.pcs.browserSignInId === null && accountCheck.account === view.account && !watching && (
             <div className="settings-item">
               <p>{t("Sign in again to connect to your other PCs.")}</p>
               <button className="btn btn-primary" type="button" onClick={() => signIn(view.provider)}>{t("Sign in again")}</button>

@@ -1,7 +1,9 @@
 import { useState, useSyncExternalStore, type DragEvent, type HTMLAttributes, type KeyboardEvent, type ReactNode, type Ref } from "react";
-import { Monitor, Plus } from "lucide-react";
+import { ArrowUpRight, Monitor, Plus } from "lucide-react";
 
 import type { Machine } from "../../../../packages/protocol/machines.ts";
+import { ExternalLink } from "../lib/externalLink.ts";
+import { StatusDot, type StatusDotState } from "./StatusDot.tsx";
 import { useT } from "../lib/i18n.ts";
 import { pcWay, usePcWayWord } from "../lib/pcWay.ts";
 import { serverIdOfPath, shellMode } from "../lib/shellMode.ts";
@@ -23,11 +25,11 @@ const noSubscription = (): (() => void) => () => {};
  * A PC's fold, one for the sidebar and the agent inbox alike: folded in one, it is folded in the other. The hosted app's
  * other PCs keep theirs in their list (relay/otherPcs.ts), which connects a PC as it is unfolded.
  */
-export function useMachineFold(machineId: string): [collapsed: boolean, toggle: () => void] {
-  const [others] = useState(() => (otherPcServer(machineId) === null ? null : currentOtherPcs()));
-  const otherFolded = useSyncExternalStore(others?.subscribe ?? noSubscription, () => others?.folded(machineId) ?? false);
+export function useMachineFold(machineId: string, treeId = machineId): [collapsed: boolean, toggle: () => void] {
+  const others = otherPcServer(treeId) === null ? null : currentOtherPcs();
+  const otherFolded = useSyncExternalStore(others?.subscribe ?? noSubscription, () => others?.folded(treeId, machineId) ?? false);
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(collapsedKey(machineId)) === "1"; } catch { return false; } });
-  if (others !== null) return [otherFolded, () => others.setFolded(machineId, !otherFolded)];
+  if (others !== null) return [otherFolded, () => others.setFolded(treeId, !otherFolded)];
   const toggle = (): void => {
     setCollapsed(!collapsed);
     try { localStorage.setItem(collapsedKey(machineId), collapsed ? "0" : "1"); } catch {}
@@ -35,7 +37,30 @@ export function useMachineFold(machineId: string): [collapsed: boolean, toggle: 
   return [collapsed, toggle];
 }
 
+/** PC titles have one size and weight in each sidebar density, including PCs without an open session. */
+export function machineTitleClass(compact: boolean, current = false, menuOpen = false): string {
+  return `machine-title m-0 flex min-h-[var(--side-row)] min-w-0 flex-auto cursor-pointer items-center rounded-sm border-0 p-0 text-left font-[inherit] leading-[var(--lh-tight)] [.machine-group.is-offline>.machine-header_&]:opacity-50 ${menuOpen ? "bg-[var(--side-hover)]" : "bg-transparent"} ${compact ? `text-xs font-normal text-text-dim${current ? " [.machine-list:has(.machine-group:nth-of-type(2))_&]:font-[var(--fw-selected)] [.machine-list:has(.machine-group:nth-of-type(2))_&]:text-text" : ""}` : `text-sm font-semibold text-text-strong${current ? "" : " [.machine-list:has(.machine-group:nth-of-type(2))_&]:font-medium [.machine-list:has(.machine-group:nth-of-type(2))_&]:text-text"}`}`;
+}
+
+export function AccountPcDot({ dot, title }: { dot: StatusDotState | undefined; title: string }) {
+  return <span className="account-pc-dot ms-auto inline-flex shrink-0 items-center ps-2" title={title}>
+    {dot && <StatusDot state={dot} size="inline" />}
+  </span>;
+}
+
+/** The name is the link on a directory row. A saved watch row keeps the name as its fold button. */
+export function HostedPcLink({ href, name, children, className }: { href: string; name: string; children?: ReactNode; className?: string }) {
+  const t = useT();
+  const title = t("Open {name} in Ovis in a new tab", { name });
+  return <ExternalLink kind="ovis" href={href} title={title} aria-label={title}
+    className={`${className ?? "inline-flex min-h-[var(--side-row)] shrink-0 items-center text-text-dim"} no-underline hover:text-accent focus-visible:outline-offset-[calc(var(--ring-offset)*-1)]`}>
+    {children}<span className="inline-flex w-[var(--side-box)] shrink-0 items-center justify-center" aria-hidden="true"><ArrowUpRight className="size-[var(--icon-size)]" /></span>
+  </ExternalLink>;
+}
+
 export interface MachineHeaderProps {
+  hostedHref?: string | undefined;
+  accountStatus?: { dot: StatusDotState | undefined; title: string } | undefined;
   machine: Machine;
   folded: boolean;
   onToggle(): void;
@@ -60,7 +85,7 @@ export interface MachineHeaderProps {
   onNew?: (() => void) | undefined;
 }
 
-export function MachineHeader({ machine, folded, onToggle, compact, dot, current = false, name, tail, titleRef, actions, menu, arrange, onNew }: MachineHeaderProps) {
+export function MachineHeader({ machine, hostedHref, accountStatus, folded, onToggle, compact, dot, current = false, name, tail, titleRef, actions, menu, arrange, onNew }: MachineHeaderProps) {
   const t = useT();
   const wayWord = usePcWayWord();
   const way = pcWay(machine);
@@ -83,8 +108,9 @@ export function MachineHeader({ machine, folded, onToggle, compact, dot, current
     {name === undefined && tail !== undefined && <span className="machine-kind ml-2 flex-none text-xs font-normal text-text-dim">· {tail}</span>}
     {name === undefined && <MachineLogoutMark text={warning} />}
     {machine.kind === "local" && <span className="machine-kind ml-2 flex-none text-xs font-normal text-text-dim" title={t("The computer this app runs on")}>{t("Host")}</span>}
-    {way !== null && <span className="machine-kind ml-2 flex-none text-xs font-normal text-text-dim" data-way={way}>{wayWord(way)}</span>}
-    {machine.view_only === true && <span className="machine-kind ml-2 flex-none text-xs font-normal text-text-dim">{t("View only")}</span>}
+    {way !== null && !hostedHref && <span className="machine-kind ml-2 flex-none text-xs font-normal text-text-dim" data-way={way}>{wayWord(way)}</span>}
+    {machine.view_only === true && <span title={way && hostedHref ? wayWord(way) : undefined} className="machine-kind ml-2 flex-none text-xs font-normal text-text-dim">{t("View only")}</span>}
+    {accountStatus && <AccountPcDot {...accountStatus} />}
     {dot !== null && <span className={dotClass(dot.state)} title={dot.title} aria-hidden="true" />}
   </>;
   const menuWords = menu ? t("Right-click or press and hold for its menu") : null;
@@ -97,7 +123,7 @@ export function MachineHeader({ machine, folded, onToggle, compact, dot, current
     event.preventDefault();
     arrange.onMove(event.key === "ArrowUp" ? -1 : 1);
   };
-  const titleBase = `machine-title m-0 flex min-h-[var(--side-row)] min-w-0 flex-auto cursor-pointer items-center rounded-sm border-0 p-0 text-left font-[inherit] leading-[var(--lh-tight)] [.machine-group.is-offline>.machine-header_&]:opacity-50 ${menu?.open ? "bg-[var(--side-hover)]" : "bg-transparent"} ${compact ? `text-xs font-normal text-text-dim${current ? " [.machine-list:has(.machine-group:nth-of-type(2))_&]:font-[var(--fw-selected)] [.machine-list:has(.machine-group:nth-of-type(2))_&]:text-text" : ""}` : `text-sm font-semibold text-text-strong${current ? "" : " [.machine-list:has(.machine-group:nth-of-type(2))_&]:font-medium [.machine-list:has(.machine-group:nth-of-type(2))_&]:text-text"}`}`;
+  const titleBase = machineTitleClass(compact, current, menu?.open);
   return <header className={`machine-header${compact ? " is-compact" : ""}${menu?.open ? " is-menu-open" : ""}${onNew ? " group/mh [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:focus-within:pr-[calc(var(--side-gutter)+var(--side-action))] [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:hover:pr-[calc(var(--side-gutter)+var(--side-action))]" : ""} relative flex items-center px-[var(--side-gutter)] select-none [-webkit-touch-callout:none]`} {...menu?.handlers}
     draggable={draggable || undefined} onDragStart={draggable ? arrange.onDragStart : undefined} onDragEnd={draggable ? arrange.onDragEnd : undefined}>
     {name !== undefined
@@ -109,6 +135,7 @@ export function MachineHeader({ machine, folded, onToggle, compact, dot, current
     {menu && <button type="button" className="visually-hidden machine-menu-reader" tabIndex={-1} aria-haspopup={menu.sheet ? "dialog" : "menu"} aria-expanded={menu.open}
       onClick={(event) => menu.onOpen(event.currentTarget.closest<HTMLElement>(".machine-header")!)}>{t("Manage {name}", { name: machine.name })}</button>}
     {actions}
+    {hostedHref && name === undefined && <HostedPcLink href={hostedHref} name={machine.name} />}
     {onNew && <button type="button" className="machine-new sidebar-row-action [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:absolute [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:inset-y-0 [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:right-[var(--side-gutter)] [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:group-focus-within/mh:opacity-100 [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:group-hover/mh:opacity-100" aria-label={`${t("New workspace")} · ${machine.name}`} title={t("New workspace")} onClick={onNew}><Plus aria-hidden="true" /></button>}
   </header>;
 }
