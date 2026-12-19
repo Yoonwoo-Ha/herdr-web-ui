@@ -80,10 +80,26 @@ and a sign-out drops the browser's trees. A PC that the host already controls ke
 An existing shared view-only connection stays saved and the browser's own tree takes its place
 in the list while available.
 
-A device-code sign-in cannot register a device key. If the browser has no registered key, a ↗
-opens that PC in the configured Ovis web app in a new tab. The URL contains only the verified
-PC ID. The web app uses its own sign-in, and the destination PC decides its permissions.
-A saved view-only row keeps its fold button beside the link.
+A device-code sign-in cannot register an account-wide device key. On a PC's page, choosing a PC
+that needs approval starts a six-digit comparison in its sidebar row. On a saved view-only row,
+the key button starts the comparison and the PC name still folds the workspaces. Loading the
+directory and restoring a fold never request approval.
+
+The browser checks the signed-in account and the completed listing, generates a non-extractable
+key for this PC and posts its public key as an ordinary admission. The destination PC must approve
+the comparison, on its screen or with `ovis approve`. The browser checks the listing and sign-in
+again before saving the pairing. It opens its own relay session in the current tab with the role
+the destination grants. A refusal or cancellation leaves the saved host link as it was.
+
+The browser keeps those keys under `browser_pairs` in its account store for the current sign-in
+only. Signing out or replacing the sign-in clears them and closes the browser connections in
+other windows of the same site. If a PC revokes the browser, its row offers **Request access**
+again once the PC reports the revocation. Other PCs keep their approvals.
+
+The destination records a local pairing when the owner approves. If the browser cancels or cannot
+save the key after that point, the owner can remove the unused entry on the destination in
+**Settings → PCs & devices**. A new request requires a fresh comparison. The host keeps its
+existing permissions.
 
 **Add to this PC** in earlier versions saved a [view-only connection](remote-pcs.md) on the PC serving the page.
 Servers with `OVIS_SIDEBAR_AUTO_LINK_ACCOUNT_PCS=1` still use this form of automatic linking.

@@ -298,7 +298,7 @@ export function RelayPairingPrompt({ pairings, onDecided }: { pairings: readonly
               {left !== null && <span className={leftClass} aria-live="off" data-testid="relay-pairing-left"> {t("{n} s left", { n: left })}</span>}
               {/* nobody else checks a first join's digits: the owner compares them with the phone here */}
               {pairing.own_window === "tailnet" && pairing.login !== null && <span className={leftClass} data-testid="relay-pairing-login"> · {pairing.login}</span>}
-              {pairing.own_window === "join" && <span className={leftClass} data-testid="relay-pairing-check"> · {t("Approve only if your phone shows this number")}</span>}
+              {pairing.own_window === "join" && <span className={leftClass} data-testid="relay-pairing-check"> · {t("Approve only if the other device shows this number")}</span>}
               {failure?.id === pairing.id && <span className="relay-error text-danger-text" role="alert"> {failure.text}</span>}
             </span>
             {pairing.own_window === "key" ? (

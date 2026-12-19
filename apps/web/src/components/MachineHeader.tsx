@@ -1,8 +1,9 @@
 import { useState, useSyncExternalStore, type DragEvent, type HTMLAttributes, type KeyboardEvent, type ReactNode, type Ref } from "react";
-import { ArrowUpRight, Monitor, Plus } from "lucide-react";
+import { KeyRound, Monitor, Plus } from "lucide-react";
 
 import type { Machine } from "../../../../packages/protocol/machines.ts";
-import { ExternalLink } from "../lib/externalLink.ts";
+import type { BrowserPairAction } from "../lib/account/useBrowserPairing.ts";
+import { relayFailureText } from "./relayFailureText.ts";
 import { StatusDot, type StatusDotState } from "./StatusDot.tsx";
 import { useT } from "../lib/i18n.ts";
 import { pcWay, usePcWayWord } from "../lib/pcWay.ts";
@@ -48,18 +49,39 @@ export function AccountPcDot({ dot, title }: { dot: StatusDotState | undefined; 
   </span>;
 }
 
-/** The name is the link on a directory row. A saved watch row keeps the name as its fold button. */
-export function HostedPcLink({ href, name, children, className }: { href: string; name: string; children?: ReactNode; className?: string }) {
+/** An existing watch link stays usable while the owner decides on the destination PC. */
+export function BrowserPairButton({ pair, name, children, className }: { pair: BrowserPairAction; name: string; children?: ReactNode; className?: string }) {
   const t = useT();
-  const title = t("Open {name} in Ovis in a new tab", { name });
-  return <ExternalLink kind="ovis" href={href} title={title} aria-label={title}
-    className={`${className ?? "inline-flex min-h-[var(--side-row)] shrink-0 items-center text-text-dim"} no-underline hover:text-accent focus-visible:outline-offset-[calc(var(--ring-offset)*-1)]`}>
-    {children}<span className="inline-flex w-[var(--side-box)] shrink-0 items-center justify-center" aria-hidden="true"><ArrowUpRight className="size-[var(--icon-size)]" /></span>
-  </ExternalLink>;
+  const title = t("Request access to {name}", { name });
+  const waiting = pair.progress === "waiting" || pair.progress === "digits";
+  return <button type="button" title={title} aria-label={title} aria-expanded={pair.progress !== undefined}
+    disabled={pair.disabled || waiting} onClick={pair.start}
+    className={`${className ?? "inline-flex min-h-[var(--side-row)] shrink-0 cursor-pointer items-center border-0 bg-transparent p-0 text-text-dim"} hover:text-accent focus-visible:outline-offset-[calc(var(--ring-offset)*-1)] disabled:cursor-default disabled:opacity-50`}>
+    {children}<span className="inline-flex w-[var(--side-box)] shrink-0 items-center justify-center" aria-hidden="true"><KeyRound className="size-[var(--icon-size)]" /></span>
+  </button>;
+}
+
+export function BrowserPairStatus({ pair, name }: { pair: BrowserPairAction; name: string }) {
+  const t = useT();
+  if (!pair.progress) return null;
+  const { digits } = pair;
+  return <div className="flex flex-col items-start gap-2 py-2 ps-[var(--machine-indent)] pe-[var(--side-gutter)] text-xs text-text-dim" data-testid="browser-pair">
+    <div role="status" className="min-w-0 max-w-full wrap-anywhere">
+      {digits ? <>
+        <div dir="ltr" className="mb-1 font-mono text-lg font-semibold tracking-[var(--tracking-code)] tabular-nums text-text-strong" aria-label={digits.split("").join(" ")}>{digits.slice(0, 3)} {digits.slice(3)}</div>
+        {t("Approve this browser on {name} only if the number matches.", { name })}
+        <div className="mt-1">{t("In a terminal on that PC, run ovis approve.")}</div>
+      </> : pair.failure ? relayFailureText(t, pair.failure, name).title : t("Connecting…")}
+    </div>
+    <div className="flex flex-wrap gap-1">
+      {pair.progress === "failed" && <button type="button" className="btn" onClick={pair.start}>{t("Try again")}</button>}
+      <button type="button" className="btn btn-ghost" onClick={pair.cancel}>{t(pair.progress === "failed" ? "Dismiss" : "Cancel")}</button>
+    </div>
+  </div>;
 }
 
 export interface MachineHeaderProps {
-  hostedHref?: string | undefined;
+  pair?: BrowserPairAction | undefined;
   accountStatus?: { dot: StatusDotState | undefined; title: string } | undefined;
   machine: Machine;
   folded: boolean;
@@ -85,7 +107,7 @@ export interface MachineHeaderProps {
   onNew?: (() => void) | undefined;
 }
 
-export function MachineHeader({ machine, hostedHref, accountStatus, folded, onToggle, compact, dot, current = false, name, tail, titleRef, actions, menu, arrange, onNew }: MachineHeaderProps) {
+export function MachineHeader({ machine, pair, accountStatus, folded, onToggle, compact, dot, current = false, name, tail, titleRef, actions, menu, arrange, onNew }: MachineHeaderProps) {
   const t = useT();
   const wayWord = usePcWayWord();
   const way = pcWay(machine);
@@ -108,8 +130,8 @@ export function MachineHeader({ machine, hostedHref, accountStatus, folded, onTo
     {name === undefined && tail !== undefined && <span className="machine-kind ml-2 flex-none text-xs font-normal text-text-dim">· {tail}</span>}
     {name === undefined && <MachineLogoutMark text={warning} />}
     {machine.kind === "local" && <span className="machine-kind ml-2 flex-none text-xs font-normal text-text-dim" title={t("The computer this app runs on")}>{t("Host")}</span>}
-    {way !== null && !hostedHref && <span className="machine-kind ml-2 flex-none text-xs font-normal text-text-dim" data-way={way}>{wayWord(way)}</span>}
-    {machine.view_only === true && <span title={way && hostedHref ? wayWord(way) : undefined} className="machine-kind ml-2 flex-none text-xs font-normal text-text-dim">{t("View only")}</span>}
+    {way !== null && !pair && <span className="machine-kind ml-2 flex-none text-xs font-normal text-text-dim" data-way={way}>{wayWord(way)}</span>}
+    {machine.view_only === true && <span title={way && pair ? wayWord(way) : undefined} className="machine-kind ml-2 flex-none text-xs font-normal text-text-dim">{t("View only")}</span>}
     {accountStatus && <AccountPcDot {...accountStatus} />}
     {dot !== null && <span className={dotClass(dot.state)} title={dot.title} aria-hidden="true" />}
   </>;
@@ -135,7 +157,7 @@ export function MachineHeader({ machine, hostedHref, accountStatus, folded, onTo
     {menu && <button type="button" className="visually-hidden machine-menu-reader" tabIndex={-1} aria-haspopup={menu.sheet ? "dialog" : "menu"} aria-expanded={menu.open}
       onClick={(event) => menu.onOpen(event.currentTarget.closest<HTMLElement>(".machine-header")!)}>{t("Manage {name}", { name: machine.name })}</button>}
     {actions}
-    {hostedHref && name === undefined && <HostedPcLink href={hostedHref} name={machine.name} />}
+    {pair && name === undefined && <BrowserPairButton pair={pair} name={machine.name} />}
     {onNew && <button type="button" className="machine-new sidebar-row-action [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:absolute [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:inset-y-0 [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:right-[var(--side-gutter)] [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:group-focus-within/mh:opacity-100 [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:group-hover/mh:opacity-100" aria-label={`${t("New workspace")} · ${machine.name}`} title={t("New workspace")} onClick={onNew}><Plus aria-hidden="true" /></button>}
   </header>;
 }

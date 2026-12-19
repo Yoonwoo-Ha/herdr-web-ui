@@ -6,7 +6,7 @@ import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { AppActions } from "../lib/actions.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { usePressMenu } from "../lib/usePressMenu.ts";
-import { HostedPcLink } from "./MachineHeader.tsx";
+import { ExternalLink } from "../lib/externalLink.ts";
 import { PagePcs } from "./PagePcs.tsx";
 import { MachineActionBanner, MachineSidebar } from "./MachineSidebar.tsx";
 import { RECHECK_HOLD_MS } from "./MachineOffLine.tsx";
@@ -306,11 +306,11 @@ it("names the PC Remove PC asks about with the tail that tells it from another P
   expect(document.querySelector('[role="alertdialog"]')!.textContent).toStartWith("Remove PC Box · 29c6?");
 });
 
-it("leaves the hosted link's context menu and modified click to the browser", async () => {
+it("leaves a nested link's context menu and modified click to the browser", async () => {
   let opened = 0;
   function Header() {
     const handlers = usePressMenu(() => { opened++; });
-    return <header {...handlers}><HostedPcLink name="Desk" href="https://app.ovis.sh/" /></header>;
+    return <header {...handlers}><ExternalLink kind="ovis" href="https://app.ovis.sh/"><svg /></ExternalLink></header>;
   }
   await page.render(<SettingsProvider><Header /></SettingsProvider>);
   const target = page.one("a svg");

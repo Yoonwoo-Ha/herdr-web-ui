@@ -553,7 +553,7 @@ const BASE: Record<string, string> = {
   "{n} s left": "剩余 {n} 秒",
   "Decline": "拒绝",
   "Allow": "允许",
-  "Approve only if your phone shows this number": "仅当手机显示相同数字时才批准",
+  "Approve only if the other device shows this number": "仅当另一台设备显示相同数字时才批准",
   "Your account's list on this PC": "此 PC 上的账户列表",
   "Confirm on this PC": "在此 PC 上确认",
   "Run ovis confirm on this PC to open it.": "在此 PC 的终端运行 ovis confirm 打开它。",

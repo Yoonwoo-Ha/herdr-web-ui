@@ -1,5 +1,4 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { SERVER_ID_PATTERN } from "../../../../packages/protocol/relay-id.ts";
 import { isWindowPc, pcServerId, windowPcId, type Machine } from "../../../../packages/protocol/machines.ts";
 import { usePageAccountCheck, type ListedAccountPc, type AccountPcsSource } from "../lib/account/useAccountPcs.ts";
 import { useBrowserTrees } from "../lib/account/browserPcs.ts";
@@ -62,6 +61,7 @@ export interface PageAccountRow {
 }
 interface PagePcsView extends PageFacts, ReturnType<typeof usePageAccountCheck> {
   readonly ownSession?: ReturnType<typeof pcSession> | undefined;
+  readonly pairBrowser: ReturnType<typeof useBrowserTrees>;
   readonly ownId: string | null;
   readonly refreshOwnId: (reset?: boolean) => void;
   readonly accountPcs: readonly PageAccountRow[];
@@ -74,7 +74,7 @@ export interface PageAccountRoster {
   readonly onAdded: (machine: Machine) => void;
 }
 const empty: ShellPcsView = { pcs: [], status: new Map(), found: new Map(), accountOff: new Set(), recheck: () => {} };
-const PageContext = createContext<PagePcsView>({ ...empty, ownId: null, refreshOwnId: () => {}, accountPcs: [], directoryRows: new Map(), accountCheck: null, refreshAccount: () => {}, addDemand: () => () => {}, relayPage: false, ownPc: null, reopenOwn: false, hosted: empty, others: null, account: [], failures: new Map(), reasons: new Map(), accountAnswers: new Map(), watching: false, owns: () => false, removed: () => false, removedBy: () => undefined, addBack: () => undefined, reached: new Set(), carrierLost: false });
+const PageContext = createContext<PagePcsView>({ ...empty, pairBrowser: () => undefined, ownId: null, refreshOwnId: () => {}, accountPcs: [], directoryRows: new Map(), accountCheck: null, refreshAccount: () => {}, addDemand: () => () => {}, relayPage: false, ownPc: null, reopenOwn: false, hosted: empty, others: null, account: [], failures: new Map(), reasons: new Map(), accountAnswers: new Map(), watching: false, owns: () => false, removed: () => false, removedBy: () => undefined, addBack: () => undefined, reached: new Set(), carrierLost: false });
 function liveWatchRoute(machine: Pick<Machine, "id" | "state"> & Partial<Pick<Machine, "kind" | "view_only">>, carrierLost: boolean): boolean {
   return !carrierLost && machine.kind === "relay" && machine.view_only === true && machineOnline(machine) && otherPcServer(machine.id) === null && !isWindowPc(machine.id);
 }
@@ -162,7 +162,7 @@ export function PagePcs({ browserDrive = false, machines = NO_ROWS, onAdded = ()
     }, () => { /* no new identity is known */ });
   }, [rosterId]);
   const ownId = fresh?.rosterId === rosterId ? fresh.id : rosterId;
-  useBrowserTrees(browser, accountCheck, machines, ownId, removals, listShown, refreshAccount);
+  const pairBrowser = useBrowserTrees(browser, accountCheck, machines, ownId, removals, listShown, refreshAccount);
   // A roster group or a link row already speaks for that PC. Only the rest need an account row on any surface.
   const self = new Set([ownId, rosterId, relayPage ? serverIdOfPath(window.location.pathname) : null]);
   const listed = new Set([...machines.flatMap(machine => [machine.server_id, machine.relay?.server_id]),
@@ -205,7 +205,7 @@ export function PagePcs({ browserDrive = false, machines = NO_ROWS, onAdded = ()
   }) ?? [];
   const directoryRows = new Map(directory.map(entry => [entry.pc.server_id, entry]));
   const accountPcs = directory.filter(({ pc }) => !listed.has(pc.server_id));
-  return <PageContext.Provider value={{ ...page, ownId, ownSession, refreshOwnId, accountPcs, directoryRows, accountCheck, refreshAccount, addDemand }}>
+  return <PageContext.Provider value={{ ...page, pairBrowser, ownId, ownSession, refreshOwnId, accountPcs, directoryRows, accountCheck, refreshAccount, addDemand }}>
     {/* read while any surface shows other PCs' state (the header's PC switch too), and the reader asks for nothing itself */}
     <PageLinksReader shown={listShown} machines={machines} />{children}
   </PageContext.Provider>;
@@ -257,15 +257,6 @@ function useSessionLossCheck(others: OtherPcs | null, check: (serverId: string) 
 }
 
 export const usePagePcs = () => useContext(PageContext);
-
-/** A code sign-in cannot register a browser key. Send only the verified PC id to the configured Ovis app. */
-export function hostedPcHref(page: PagePcsView, id: string | undefined): string | undefined {
-  const app = page.accountCheck?.hostedApp;
-  if (!app || !id || !SERVER_ID_PATTERN.test(id) || page.watching || page.removed(id)) return undefined;
-  const pc = page.directoryRows.get(id)?.pc;
-  if (!pc || !("joined" in pc) || !pc.joined || !pc.join) return undefined;
-  return app + serverScopePath(id);
-}
 
 /** Register a surface only while its PC state is visible (several menus or a map may coexist). */
 export function usePagePcDemand(shown: boolean): void {

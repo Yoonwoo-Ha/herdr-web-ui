@@ -100,7 +100,16 @@ export interface PairingHandoff {
 
 const KEEP_ON_CLEAR = ["leaving", "declined_links", "admitted_pcs", "last_pc", "pairing_subjects"] as const;
 
+/** A PC the owner approved for one browser sign-in. This key has no standing on another PC. */
+export interface BrowserPair {
+  readonly server_public_key: string;
+  readonly added_at: string;
+  readonly device_id: string;
+  readonly key: AccountKey;
+}
+
 interface Records {
+  browser_pairs: LinkSignIn & { readonly devices: Readonly<Record<string, BrowserPair>> };
   launch_commands: Readonly<Record<string, string>>;
   pairing_handoffs: Readonly<Record<string, PairingHandoff>>;
   pairing_subjects: Readonly<Record<string, { readonly server_id: string; readonly sign_in_id: string | null }>>;
@@ -287,14 +296,36 @@ async function transact<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore
   } finally { db.close(); }
 }
 
-/**
- * Fired on this page's window once a write that may change the stored sign-in is done (a sign-in, a refresh, a sign-out,
- * one ended by the service): what reads the sign-in reads it again. Another tab's write is read again on focus.
- */
+/** A committed write is a hint to reread IndexedDB. No account or device data crosses the channel. */
 export const ACCOUNT_SESSION_EVENT = "ovis:account-session";
+export const BROWSER_PAIRS_EVENT = "ovis:browser-pairs";
+const CHANGES = "ovis:account-store";
+let channel: BroadcastChannel | undefined;
+let listeners = 0;
 
-function sessionWritten<T>(written: Promise<T>): Promise<T> {
-  return written.finally(() => { globalThis.window?.dispatchEvent?.(new Event(ACCOUNT_SESSION_EVENT)); });
+/** Visible PC pages can stay open side by side without either getting a focus event. */
+export function watchAccountWrites(): () => void {
+  if (!channel) {
+    try { channel = new BroadcastChannel(CHANGES); } catch { return () => {}; }
+    channel.onmessage = ({ data }: MessageEvent<unknown>) => {
+      if (data === ACCOUNT_SESSION_EVENT || data === BROWSER_PAIRS_EVENT) window.dispatchEvent(new Event(data));
+    };
+  }
+  listeners++;
+  return () => {
+    if (--listeners === 0) { channel?.close(); channel = undefined; }
+  };
+}
+
+function notifyWrite(name: Name): void {
+  if (!globalThis.window || (name !== "session" && name !== "browser_pairs")) return;
+  const event = name === "session" ? ACCOUNT_SESSION_EVENT : BROWSER_PAIRS_EVENT;
+  window.dispatchEvent(new Event(event));
+  try {
+    const sender = channel ?? new BroadcastChannel(CHANGES);
+    sender.postMessage(event);
+    if (sender !== channel) sender.close();
+  } catch { /* Other windows also reread on focus. */ }
 }
 
 export const indexedAccountStore: AccountStore = {
@@ -319,7 +350,7 @@ export const indexedAccountStore: AccountStore = {
       else store.put(value, name);
       return () => undefined;
     });
-    return name === "session" ? sessionWritten(written) : written;
+    return written.then(() => notifyWrite(name));
   },
   update(name, change) {
     let changed = false;
@@ -335,10 +366,10 @@ export const indexedAccountStore: AccountStore = {
       };
       return () => undefined;
     });
-    return name === "session" ? written.finally(() => { if (changed) globalThis.window?.dispatchEvent?.(new Event(ACCOUNT_SESSION_EVENT)); }) : written;
+    return written.then(() => { if (changed) notifyWrite(name); });
   },
   updateMany(names, change) {
-    let sessionChanged = false;
+    const changed: Name[] = [];
     const written = transact("readwrite", (store) => {
       const current: Record<string, unknown> = {};
       let left = names.length;
@@ -350,7 +381,7 @@ export const indexedAccountStore: AccountStore = {
           const next = change(current as never) as Record<string, unknown>;
           for (const each of names) {
             if (next[each] === current[each]) continue;
-            if (each === "session") sessionChanged = true;
+            changed.push(each);
             if (next[each] === undefined) store.delete(each);
             else store.put(next[each], each);
           }
@@ -358,12 +389,10 @@ export const indexedAccountStore: AccountStore = {
       }
       return () => undefined;
     });
-    return written.then(() => {
-      if (sessionChanged) globalThis.window?.dispatchEvent?.(new Event(ACCOUNT_SESSION_EVENT));
-    });
+    return written.then(() => changed.forEach(notifyWrite));
   },
   clear(keep, options) {
-    return sessionWritten(transact("readwrite", (store) => {
+    return transact("readwrite", (store) => {
       const kept = ([...KEEP_ON_CLEAR, ...options?.spare ?? []] as const).map((name) => [name, store.get(name)] as const);
       const key: IDBRequest<AccountKey | undefined> = store.get("key");
       const generation: IDBRequest<string | undefined> = store.get("generation");
@@ -379,6 +408,6 @@ export const indexedAccountStore: AccountStore = {
         }
       };
       return () => undefined;
-    }));
+    }).then(() => { notifyWrite("session"); notifyWrite("browser_pairs"); });
   },
 };

@@ -98,13 +98,15 @@ export class AccountService {
     if (session.sign_in_generation === undefined) return false;
     let kept = false;
     let replaced: AccountSession | undefined;
-    await store.updateMany(["session", "generation", "doorbell", "removed_signin", "listed_pcs"], (current) => {
+    await store.updateMany(["session", "generation", "doorbell", "removed_signin", "listed_pcs", "browser_pairs"], (current) => {
       kept = current.generation === session.sign_in_generation
         && (options.wanted?.(current.session) ?? true);
       if (!kept) return current;
       const { replacing } = options;
       replaced = replacing !== undefined && current.session !== undefined && sameSignIn(current.session, replacing) && holdsDoorbell(current.doorbell, current.session) ? current.session : undefined;
-      return { ...current, session, removed_signin: undefined, listed_pcs: undefined, ...(replaced === undefined ? {} : { doorbell: undefined }) };
+      return { ...current, session, removed_signin: undefined, listed_pcs: undefined,
+        browser_pairs: current.browser_pairs?.account === session.account && current.browser_pairs.sign_in_id === session.sign_in_id ? current.browser_pairs : undefined,
+        ...(replaced === undefined ? {} : { doorbell: undefined }) };
     });
     const ended = replaced;
     if (ended !== undefined) {
@@ -595,11 +597,12 @@ export class AccountService {
     // under the lock sign-out and refresh take: the answer replaces only the sign-in that asked for it
     const replaced = await this.lock(async () => {
       let previous: AccountSession | undefined;
-      await this.options.store.updateMany(["session", "generation", "doorbell"], (current) => {
+      await this.options.store.updateMany(["session", "generation", "doorbell", "browser_pairs"], (current) => {
         if (current.generation !== started.generation || current.session === undefined || current.session.account !== before.account || current.session.sign_in_id !== before.sign_in_id) return current;
         previous = current.session;
         doorbell = holdsDoorbell(current.doorbell, current.session);
-        return doorbell ? { ...current, session: after, doorbell: undefined } : { ...current, session: after };
+        return { ...current, session: after, doorbell: doorbell ? undefined : current.doorbell,
+          browser_pairs: current.browser_pairs?.account === after.account && current.browser_pairs.sign_in_id === after.sign_in_id ? current.browser_pairs : undefined };
       });
       return previous;
     });
@@ -684,7 +687,7 @@ export class AccountService {
 
   private async forgetEnded(started: SignInSnapshot): Promise<boolean> {
     let cleared = false;
-    await this.options.store.updateMany(["session", "generation", "doorbell", "listed_pcs"], (current) => {
+    await this.options.store.updateMany(["session", "generation", "doorbell", "listed_pcs", "browser_pairs"], (current) => {
       cleared = current.generation === started.generation && current.session !== undefined && sameSignIn(current.session, started.session);
       return cleared ? { generation: crypto.randomUUID(), doorbell: undefined } : current;
     });
@@ -725,7 +728,7 @@ export class AccountService {
     let cleared = false;
     // the doorbell this phone put for the sign-in that ends, taken in the same write: its removal goes with the revoke
     let doorbell = false;
-    await this.options.store.updateMany(["session", "generation", "doorbell", "listed_pcs"], (current) => {
+    await this.options.store.updateMany(["session", "generation", "doorbell", "listed_pcs", "browser_pairs"], (current) => {
       const from = this.options.signIn;
       if (from !== undefined && (current.session === undefined || !sameSignIn(current.session, from))) ended = from;
       else if (current.session !== undefined) { ended = current.session; cleared = true; }
@@ -744,7 +747,7 @@ export class AccountService {
 
   /** Forgets the refused token only while it and its generation are still current. */
   private async signedOut(started: SignInSnapshot, from: AccountSession, removed = false): Promise<never> {
-    await this.options.store.updateMany(["session", "generation", "removed_signin", "listed_pcs"], (current) => {
+    await this.options.store.updateMany(["session", "generation", "removed_signin", "listed_pcs", "browser_pairs"], (current) => {
       if (current.generation !== started.generation || current.session?.refresh_token !== from.refresh_token) return current;
       const signIn = from.sign_in_id === undefined ? undefined : { account: from.account, sign_in_id: from.sign_in_id };
       // the names this sign-in last listed go into the removal's record, in the same write that ends it

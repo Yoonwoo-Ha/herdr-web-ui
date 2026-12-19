@@ -4,8 +4,9 @@ import { Monitor } from "lucide-react";
 import "./Machines.css";
 
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore } from "../../../../packages/account/store.ts";
-import { CheckOpenAgain, AddBack, hostedPcHref, usePagePcs, type PageAccountRow } from "./PagePcs.tsx";
-import { AccountPcDot, HostedPcLink, machineTitleClass } from "./MachineHeader.tsx";
+import { CheckOpenAgain, AddBack, usePagePcs, type PageAccountRow } from "./PagePcs.tsx";
+import type { BrowserPairAction } from "../lib/account/useBrowserPairing.ts";
+import { AccountPcDot, BrowserPairButton, BrowserPairStatus, machineTitleClass } from "./MachineHeader.tsx";
 import { relayFailureText } from "./relayFailureText.ts";
 import { pcWordText } from "./relayPcState.tsx";
 import { useT } from "../lib/i18n.ts";
@@ -27,7 +28,7 @@ export function SidebarAccountPcs(props: SidebarAccountProps) {
   // second, permanent server pairing as the retry for a device sign-in.
   if (accountCheck && accountCheck.pcs.browserSignInId !== undefined && !accountCheck.autoLink) {
     return <>{accountPcs.map(({ pc, row }) =>
-      <AccountPcRow compact={props.compact} href={hostedPcHref(page, pc.server_id)} key={pc.server_id} row={row} pc={pc} tail={props.tails?.get(`pc:${pc.server_id}`)}
+      <AccountPcRow compact={props.compact} pair={page.pairBrowser(pc.server_id)} key={pc.server_id} row={row} pc={pc} tail={props.tails?.get(`pc:${pc.server_id}`)}
         pcs={accountCheck.pcs} declined={false} hidden={props.hidden === true} onAdd={undefined}
         failedWith={row.failure ? relayFailureText(t, row.failure, pc.name).copy : undefined} />)}</>;
   }
@@ -182,7 +183,7 @@ function SidebarAccountRows({ check, hidden = false, tails, compact }: SidebarAc
 }
 
 /** One account-only PC. Adding it is a sidebar action, not a different state word. */
-export function AccountPcRow({ pc, row, compact = false, href, tail, hidden, declined, failedWith, onAdd, pcs: { stateOf, pairing } }: PageAccountRow & { compact?: boolean | undefined; href?: string | undefined; tail: string | undefined; hidden: boolean; declined: boolean; failedWith: string | undefined; onAdd: (() => void) | undefined; pcs: AccountPcs }) {
+export function AccountPcRow({ pc, row, compact = false, pair, tail, hidden, declined, failedWith, onAdd, pcs: { stateOf, pairing } }: PageAccountRow & { compact?: boolean | undefined; pair?: BrowserPairAction | undefined; tail: string | undefined; hidden: boolean; declined: boolean; failedWith: string | undefined; onAdd: (() => void) | undefined; pcs: AccountPcs }) {
   const t = useT();
   const state = stateOf(pc.server_id);
   const adding = pairing?.server_id === pc.server_id;
@@ -197,16 +198,17 @@ export function AccountPcRow({ pc, row, compact = false, href, tail, hidden, dec
     {tail !== undefined && <span className="machine-kind ml-2 flex-none text-xs font-normal text-text-dim">· {tail}</span>}
     <AccountPcDot dot={row.dot} title={words} />
   </>;
-  const details = !href && (row.retryOpen || row.addBack || addError || canAdd);
+  const details = !pair && (row.retryOpen || row.addBack || addError || canAdd);
   return (
     <section hidden={hidden && !adding} className={`machine-group account-pc-group${away ? " is-offline" : ""}${details ? " [&:not([hidden])]:pb-2" : " is-folded"}`} aria-label={t("PC {name}", { name: pc.name })} data-pc-state={row.failure ? row.word : state ?? row.word}>
       <header className={`machine-header${compact ? " is-compact" : ""} relative flex items-center px-[var(--side-gutter)] select-none [-webkit-touch-callout:none]`}>
-        {href ? <HostedPcLink href={href} name={pc.name} className={machineTitleClass(compact)}>{title}</HostedPcLink>
+        {pair ? <BrowserPairButton pair={pair} name={pc.name} className={machineTitleClass(compact)}>{title}</BrowserPairButton>
           : <div className={`${machineTitleClass(compact)} cursor-default`}>{title}</div>}
       </header>
-      <p className={!href && row.retryOpen ? "machine-state m-0 flex flex-col gap-[calc(var(--hairline)*2)] pt-0 pr-[var(--side-gutter)] pb-2 pl-[var(--machine-indent)] text-xs leading-[var(--lh-tight)]" : "machine-state visually-hidden p-0"} role="status">{word}</p>
-      {!href && addError && <p className="machine-error m-0 pr-[var(--side-gutter)] pb-2 pl-[var(--machine-indent)] text-xs leading-[var(--lh-base)] wrap-anywhere text-status-blocked select-text" role={failedWith !== undefined ? "alert" : "status"}>{addError}</p>}
-      {!href && (row.retryOpen || canAdd || row.addBack) && <div className="account-pc-line flex flex-wrap items-center gap-2 pt-0 pr-[var(--side-gutter)] pb-1 pl-[var(--machine-indent)] text-xs leading-[var(--lh-tight)]">
+      {pair && <BrowserPairStatus pair={pair} name={pc.name} />}
+      <p className={!pair && row.retryOpen ? "machine-state m-0 flex flex-col gap-[calc(var(--hairline)*2)] pt-0 pr-[var(--side-gutter)] pb-2 pl-[var(--machine-indent)] text-xs leading-[var(--lh-tight)]" : "machine-state visually-hidden p-0"} role="status">{word}</p>
+      {!pair && addError && <p className="machine-error m-0 pr-[var(--side-gutter)] pb-2 pl-[var(--machine-indent)] text-xs leading-[var(--lh-base)] wrap-anywhere text-status-blocked select-text" role={failedWith !== undefined ? "alert" : "status"}>{addError}</p>}
+      {!pair && (row.retryOpen || canAdd || row.addBack) && <div className="account-pc-line flex flex-wrap items-center gap-2 pt-0 pr-[var(--side-gutter)] pb-1 pl-[var(--machine-indent)] text-xs leading-[var(--lh-tight)]">
         <CheckOpenAgain retry={row.retryOpen} />
         <AddBack run={row.addBack} />
         {canAdd && <button type="button" className="btn account-pc-add [@media(pointer:coarse)]:min-h-[var(--touch-target)]" disabled={pairing !== null} onClick={onAdd}>{t("Add to this PC")}</button>}

@@ -68,7 +68,7 @@ export interface OtherPcCandidate {
   /** the last finished check's finding object: a failed open is tried again only after a newer one that answered */
   readonly check?: { readonly kind: string } | undefined;
   /** On a PC-served page only this browser sign-in and this verified directory route can open the row. */
-  readonly browser?: { readonly account: string; readonly signInId: string; readonly serverPublicKey: string };
+  readonly browser?: { readonly account: string; readonly signInId: string; readonly serverPublicKey: string; readonly pairedAt?: string; readonly deviceId?: string };
 }
 
 /**
@@ -362,7 +362,8 @@ export class OtherPcs {
       if (!prior.browser) continue;
       const next = candidates.find(pc => pc.server_id === prior.server_id);
       if (next?.browser?.signInId === prior.browser.signInId && next.browser.account === prior.browser.account
-        && next.browser.serverPublicKey === prior.browser.serverPublicKey && next.relay === prior.relay) continue;
+        && next.browser.serverPublicKey === prior.browser.serverPublicKey && next.browser.pairedAt === prior.browser.pairedAt
+        && next.browser.deviceId === prior.browser.deviceId && next.relay === prior.relay) continue;
       const id = otherPcId(prior.server_id);
       this.lastSelf.delete(id);
       this.herdrOf.delete(id);

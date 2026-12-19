@@ -30,7 +30,7 @@ import { UsageService } from "../apps/host/services/usage/usage.ts";
 import { FakeAccountService } from "../packages/mux/account-service-fake.ts";
 import { importPublicKey } from "../packages/mux/relay-e2ee.ts";
 import { decodeOffer } from "../packages/mux/relay-offer.ts";
-import { ensureEvidenceDir, launchBrowser, saveEvidence } from "./browser-page.ts";
+import { ensureEvidenceDir, launchBrowser, saveEvidence, waitUntil } from "./browser-page.ts";
 import { fulfillFromPages, loadPagesSite, type PagesSite } from "./pages-static.ts";
 import { relayBrowserSocket } from "./relay-browser-bridge.ts";
 import { closeMarked, whileOpen } from "./relay-qa-teardown.ts";
@@ -104,7 +104,22 @@ async function newPc(account: string, label = "Desk") {
     assert.equal(answer.status, 200, "the PC's own window lists its joins");
     return (await answer.json() as { joins: unknown[] }).joins;
   };
-  return { id: identity.server_id, origin, joins, stop, own, offer: { server_id: identity.server_id, server_public_key: identity.public_key, name: label, relay: RELAY }, sessions: () => relayService.status().sessions, mailbox: pc.context.services.accountMailbox };
+  return { id: identity.server_id, origin, joins, stop, own, offer: { server_id: identity.server_id, server_public_key: identity.public_key, name: label, relay: RELAY },
+    sessions: () => relayService.status().sessions, mailbox: pc.context.services.accountMailbox, devices: pc.context.services.devices };
+}
+
+async function verifyTerminal(page: Page, serverId: string, workspace: Awaited<ReturnType<typeof workspaceCreate>>): Promise<void> {
+  const group = page.locator('.machine-group[aria-label="PC Desk"]');
+  await group.locator(`.workspace-group[data-workspace=${JSON.stringify(workspace.workspace.workspace_id)}] .workspace-select`).first().click();
+  const paneId = workspace.root_pane.pane_id;
+  const terminal = `.terminal-stack[data-pane-owner=${JSON.stringify(paneStorageId(`shell-pc-${serverId}`, paneId))}]`;
+  const rows = shownRow(terminal);
+  await page.waitForFunction(rows => [...document.querySelectorAll(rows)].some(el => el.textContent?.trim()), rows);
+  await page.locator(`${terminal} .xterm-screen`).click();
+  await page.keyboard.type("echo device-tree-ok");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(rows => [...document.querySelectorAll(rows)].some(el => el.textContent?.trim() === "device-tree-ok"), rows);
+  assert.match((await paneRead({ paneId })).text, /^device-tree-ok\s*$/m);
 }
 
 /**
@@ -213,13 +228,11 @@ async function device(browser: Browser, site: PagesSite, size: Size, way: Way): 
           if (mobile && !await page.locator("#workspace-drawer.is-open").count()) await page.locator("#drawer-toggle").tap();
         };
         await showSidebar();
-        const link = page.getByRole("link", { name: "Open Desk in Ovis in a new tab" });
-        const watch = page.getByRole("link", { name: "Open Long-standing workstation in Ovis in a new tab" });
-        await link.waitFor({ timeout: 12_000 });
+        const request = page.getByRole("button", { name: "Request access to Desk", exact: true });
+        const watch = page.getByRole("button", { name: "Request access to Long-standing workstation", exact: true });
+        await request.waitFor({ timeout: 12_000 });
         await watch.waitFor({ timeout: 12_000 });
-        assert.equal(await link.getAttribute("href"), `${APP}/s/${pc.id}/`);
-        assert.equal(await watch.getAttribute("href"), `${APP}/s/${watched.id}/`);
-        assert.equal(await link.getAttribute("target"), "_blank");
+        assert.equal(await page.locator(".machine-list a[target=_blank]").count(), 0);
         assert.equal(await page.getByText("Sign in again", { exact: true }).count(), 0);
         assert.equal(await page.getByText("View only", { exact: true }).count(), 1);
         const measure = () => page.locator(".machine-list .machine-header").evaluateAll(headers => headers.map(header => {
@@ -239,27 +252,96 @@ async function device(browser: Browser, site: PagesSite, size: Size, way: Way): 
         await expanded.waitFor();
         await page.reload({ waitUntil: "domcontentloaded" });
         await showSidebar();
-        await link.waitFor();
+        await request.waitFor();
         await watch.waitFor();
         await expanded.waitFor({ timeout: 5_000 });
         assert.deepEqual(await measure(), before);
-        const opened = context.waitForEvent("page");
-        await link.click();
-        const peerPage = await opened;
-        await peerPage.locator(".account-provider").first().click({ timeout: 12_000 });
-        await peerPage.locator(".conn-live").waitFor({ state: "attached", timeout: 20_000 });
-        assert.equal(new URL(peerPage.url()).pathname, `/s/${pc.id}/`);
-        assert.equal(new URL(page.url()).origin, origin);
+        const beforeOpen = page.url();
+        assert.equal(admissionPosts, 0, "reload and a watch fold never ask to pair");
+        const pending = page.getByTestId("browser-pair");
+        const ask = async (target: typeof pc, button: typeof request) => {
+          await button.click();
+          await pending.locator("[dir=ltr]").waitFor({ timeout: 25_000 });
+          await waitUntil(async () => (await target.joins()).length === 1, "destination has a comparison");
+          const [join] = await target.joins() as { id: string; digits?: string }[];
+          assert.ok(join);
+          const digits = (await pending.locator("[dir=ltr]").innerText()).replace(/\s/g, "");
+          assert.match(digits, /^\d{6}$/);
+          assert.equal(join.digits, digits);
+          assert.equal(context.pages().length, 1);
+          assert.equal(new URL(page.url()).origin, origin);
+          return join.id;
+        };
+        const reject = await ask(watched, watch);
+        assert.equal(await page.getByText("View only", { exact: true }).count(), 1);
+        assert.equal((await watched.own("/api/relay/join", { id: reject, decision: "decline" })).status, 200);
+        await pending.getByRole("button", { name: "Dismiss" }).click();
+        assert.equal(await page.getByText("View only", { exact: true }).count(), 1);
+        await ask(pc, request);
+        await pending.getByRole("button", { name: "Cancel" }).click();
+        await waitUntil(async () => (await pc.joins()).length === 0, "cancel withdraws only this browser request");
+        const approved = await ask(pc, request);
+        assert.equal(await pending.evaluate(node => node.scrollWidth <= node.clientWidth), true, "approval fits the sidebar");
+        await saveEvidence(page.locator(".machine-list").first(), evidence, `inline-approval-${size.width}.png`);
+        assert.equal((await pc.own("/api/relay/join", { id: approved, decision: "approve" })).status, 200);
+        const tree = page.locator('.machine-group[aria-label="PC Desk"]');
+        const workspace = tree.locator(".workspace-group[data-workspace]").first();
+        await workspace.waitFor({ state: "attached", timeout: 12_000 });
+        assert.equal(await tree.getByText("View only").count(), 0);
+        assert.equal(await tree.getByRole("button", { name: "New workspace · Desk" }).count(), 1);
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await showSidebar();
+        await workspace.waitFor({ state: "attached", timeout: 12_000 });
+        assert.equal((await pc.joins()).length, 0);
+        assert.equal(page.url(), beforeOpen);
+        assert.equal(context.pages().length, 1);
         assert.equal(await expanded.count(), 1);
         assert.equal(codeChallenges, 0);
         assert.deepEqual(pairRequests, []);
-        assert.equal(admissionPosts, 0);
+        assert.equal(admissionPosts, 3);
+        if (!mobile) {
+          const workspace = await workspaceCreate({ cwd: tmpdir(), label: "inline-paired-terminal" });
+          cleanup.push(() => workspaceClose(workspace.workspace.workspace_id));
+          await verifyTerminal(page, pc.id, workspace);
+          const selected = page.url();
+          // Grant the browser a connection to the saved watch PC. The host itself still only watches.
+          const control = await ask(watched, watch);
+          assert.equal((await watched.own("/api/relay/join", { id: control, decision: "approve" })).status, 200);
+          await page.getByRole("button", { name: "New workspace · Long-standing workstation" }).waitFor({ state: "attached" });
+          assert.equal(await page.getByText("View only", { exact: true }).count(), 0);
+          assert.equal(context.pages().length, 1);
+          assert.equal(page.url(), selected);
+          const deskDevices = pc.devices.list(null).filter(device => device.via_relay);
+          assert.equal(deskDevices.length, 1);
+          assert.equal(pc.devices.revoke(deskDevices[0]!.id), true);
+          await request.waitFor({ timeout: 12_000 });
+          await page.reload({ waitUntil: "domcontentloaded" });
+          await showSidebar();
+          await request.waitFor({ timeout: 12_000 });
+          const controlled = page.getByRole("button", { name: "New workspace · Long-standing workstation" });
+          await controlled.waitFor({ state: "attached" });
+          assert.equal(admissionPosts, 4, "revocation never starts another comparison");
+          assert.equal((await pc.joins()).length, 0);
+          // Leave the first page open. Signing out in another window must close both browser sessions.
+          const second = await context.newPage();
+          await second.goto(origin, { waitUntil: "domcontentloaded" });
+          await second.getByRole("button", { name: "New workspace · Long-standing workstation" }).waitFor({ state: "attached" });
+          await waitUntil(() => watched.sessions() === 3, "both windows control the PC alongside the saved watch link");
+          await second.keyboard.press("ControlOrMeta+Shift+Comma");
+          await openSettingsPage(second, "PCs & devices");
+          await second.getByRole("button", { name: "Sign out of GitHub", exact: true }).click();
+          await controlled.waitFor({ state: "detached", timeout: 8_000 });
+          await request.waitFor({ state: "detached", timeout: 8_000 });
+          await page.locator('.machine-group[aria-label="PC Long-standing workstation"]').getByText("View only", { exact: true }).waitFor({ state: "attached" });
+          await waitUntil(() => pc.sessions() === 0 && watched.sessions() === 1, "only the host watch connection remains after sign-out");
+          console.log("PASS revoking one browser pairing, keeping the other and signing out across windows");
+        }
         assert.deepEqual(errors, []);
         await closeMarked(context);
         await watched.stop();
         await pc.stop();
         await host.stop();
-        console.log("PASS code sign-in sidebar: stable rows and a hosted sign-in that returns to the requested PC");
+        console.log("PASS code sign-in sidebar: inline approval, denial, cancellation and reload in one tab");
         return;
       }
       await page.goto(origin, { waitUntil: "domcontentloaded" });
@@ -287,16 +369,7 @@ async function device(browser: Browser, site: PagesSite, size: Size, way: Way): 
       await header.click();
       await opened.waitFor();
       assert.equal(pc.sessions(), 1);
-      await workspaceRow.click();
-      const paneId = workspace.root_pane.pane_id;
-      const terminal = `.terminal-stack[data-pane-owner=${JSON.stringify(paneStorageId(`shell-pc-${pc.id}`, paneId))}]`;
-      const rows = shownRow(terminal);
-      await page.waitForFunction(rows => [...document.querySelectorAll(rows)].some(el => el.textContent?.trim()), rows);
-      await page.locator(`${terminal} .xterm-screen`).click();
-      await page.keyboard.type("echo device-tree-ok");
-      await page.keyboard.press("Enter");
-      await page.waitForFunction(rows => [...document.querySelectorAll(rows)].some(el => el.textContent?.trim() === "device-tree-ok"), rows);
-      assert.match((await paneRead({ paneId })).text, /^device-tree-ok\s*$/m);
+      await verifyTerminal(page, pc.id, workspace);
       await page.keyboard.press("ControlOrMeta+Shift+Comma");
       await openSettingsPage(page, "PCs & devices");
       await page.getByRole("button", { name: "Sign out of GitHub", exact: true }).click();

@@ -548,7 +548,7 @@ const BASE: Record<string, string> = {
   "{n} s left": "残り {n} 秒",
   "Decline": "拒否",
   "Allow": "許可",
-  "Approve only if your phone shows this number": "スマホに同じ数字が表示されているときだけ承認してください",
+  "Approve only if the other device shows this number": "相手のデバイスに同じ数字が表示されているときだけ承認してください",
   "Your account's list on this PC": "この PC のアカウントのリスト",
   "Confirm on this PC": "この PC で確認",
   "Run ovis confirm on this PC to open it.": "この PC のターミナルで ovis confirm を実行して開いてください。",
