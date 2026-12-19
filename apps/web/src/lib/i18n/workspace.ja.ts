@@ -46,7 +46,6 @@ export const WORKSPACE_JA: Record<string, string> = {
   "Resuming…": "再開中…",
   "Started {started} · last active {updated}": "開始 {started} · 最終使用 {updated}",
   "Close dialog": "ダイアログを閉じる",
-  "Directory": "作業フォルダー",
   "Optional workspace label": "ワークスペース名 (任意)",
   "Workspace label; follows the branch until you change it": "変更するまでブランチ名に従います",
   "The workspace opened, but {agent} did not start. Check that it is installed on the PC, then open it again.": "ワークスペースは開きましたが、{agent} は起動しませんでした。PC にインストールされているか確認してから、もう一度開いてください。",

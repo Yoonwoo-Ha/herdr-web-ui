@@ -4,7 +4,12 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 import type { Transport, WebSocketLike } from "../lib/transport.ts";
 import { createWebOvisClient, fapSocketPath } from "../lib/fap/link.ts";
 import { linkSupport } from "../lib/fap/support.ts";
-import { FapThreadView } from "./FapThreadView.tsx";
+import { SettingsProvider } from "../lib/settings.ts";
+import { FapThreadView as ThreadView, type FapThreadViewProps } from "./FapThreadView.tsx";
+
+function FapThreadView(props: FapThreadViewProps) {
+  return createElement(SettingsProvider, { children: createElement(ThreadView, props) });
+}
 
 function fakeSocket() {
   const sent: Record<string, unknown>[] = [];
@@ -127,6 +132,42 @@ describe("FapThreadView", () => {
       (btn) => btn.textContent?.trim() === label || btn.getAttribute("aria-label") === label,
     );
   }
+
+  it("offers a terminal only through the active local operating link and checks the target again on click", async () => {
+    page = openPage("https://ovis.test/");
+    const fake = fakeSocket();
+    const support = linkSupport(() => {
+      queueMicrotask(() => fake.open());
+      return fake.socket;
+    }, async () => 426, () => true);
+    const threadId = "01929384-bcdf-7888-8444-999999999999";
+    const visits: unknown[] = [];
+    const reads: unknown[] = [];
+    const transport = {
+      kind: "native",
+      async fetch(_url: string, init: RequestInit) {
+        if (typeof init.body !== "string") throw new Error("Missing lookup body");
+        reads.push(JSON.parse(init.body));
+        return Response.json({ terminal: { paneId: "p1", terminalId: "t1", lifetime: "r1", instanceId: "worker" } });
+      },
+    } as unknown as Transport;
+    await page.render(createElement(FapThreadView, {
+      threadId, bootId: "boot", support, transport, onShowTerminal: (...args) => { visits.push(args); },
+    }));
+    expect(reads).toHaveLength(0);
+    const hello = await fake.next();
+    await act(async () => {
+      fake.answer({ jsonrpc: "2.0", id: hello["id"], result: {
+        ...HELLO_OPERATE, host_id: "server", ops: [...HELLO_OPERATE.ops, "thread_read"],
+      } });
+    });
+    const button = await waitForDom(page, () => findButton("Show worker terminal"), "terminal offered");
+    expect(visits).toHaveLength(0);
+    await act(async () => { button.click(); });
+    const query = { thread: threadId, bootId: "boot", hostId: "server" };
+    expect(reads).toEqual([query, query]);
+    expect(visits).toEqual([["p1", "t1", "r1"]]);
+  });
 
   it("renders graceful fallback notice when the host does not offer the structured agent link", async () => {
     page = openPage("https://ovis.test/");
@@ -558,7 +599,7 @@ describe("FapThreadView", () => {
       method: "call",
       params: {
         op: "thread_create",
-        params: { harness: "codex", cwd: "/work/project" },
+        params: { harness: "codex", cwd: "/work/project", permission_preset: "read-only", requests: "wait", handover: "none", parent: "none" },
       },
     });
 
@@ -1376,6 +1417,71 @@ describe("FapThreadView", () => {
     );
     expect(probeCalls).toBe(1);
     expect(socketOpens).toBe(1);
+  });
+
+  it("pins an available surface, defaults to read only and requires explicit consent for a native terminal", async () => {
+    page = openPage("https://ovis.test/");
+    const fake = fakeSocket();
+    const support = linkSupport(() => {
+      queueMicrotask(() => fake.open());
+      return fake.socket;
+    }, async () => 426, () => true);
+    await page.render(createElement(FapThreadView, { bootId: "boot-surface", support }));
+    const hello = await fake.next();
+    await act(async () => {
+      fake.answer({ jsonrpc: "2.0", id: hello["id"], result: {
+        ...HELLO_OPERATE, preset_ceiling: "full-access", ops: [...HELLO_OPERATE.ops, "thread_list", "thread_create", "harnesses"],
+      } });
+    });
+    const list = await fake.next();
+    const describe = await fake.next();
+    await act(async () => {
+      fake.answer({ jsonrpc: "2.0", id: list["id"], result: { kind: "ok", threads: [] } });
+      fake.answer({ jsonrpc: "2.0", id: describe["id"], result: { kind: "ok", harnesses: [
+        { id: "codex", available: false, reason: "binary_missing" },
+        { id: "agy", available: true, surfaces: [
+          { id: "terminal-interactive", label: "Interactive terminal", available: true, capabilities: { presets: ["full-access"], interactive_terminal: true } },
+          { id: "default", label: "Print", available: true, capabilities: { presets: ["full-access", "auto", "read-only"] } },
+        ] },
+      ] } });
+    });
+    const select = (key: string) => page!.container.querySelector<HTMLSelectElement>(`[data-testid="fap-${key}-select"]`)!;
+    const choose = async (key: string, value: string) => act(async () => {
+      const el = select(key);
+      el.value = value;
+      el.dispatchEvent(new page!.window.Event("change", { bubbles: true }) as unknown as Event);
+    });
+    const create = page.container.querySelector<HTMLButtonElement>('[data-testid="fap-new-thread-btn"]')!;
+    expect([...select("harness").options].map(option => option.value)).toEqual(["agy"]);
+    expect(page.container.textContent).toContain("binary missing");
+    expect(select("surface").value).toBe("default");
+    expect(select("preset").value).toBe("read-only");
+    expect(create.disabled).toBe(false);
+    await choose("surface", "terminal-interactive");
+    expect(select("preset").value).toBe("");
+    expect(create.disabled).toBe(true);
+    await choose("preset", "full-access");
+    expect(create.disabled).toBe(true);
+    const confirm = () => page!.container.querySelector<HTMLInputElement>('[data-testid="fap-confirm-full-access"]')!;
+    await act(async () => { confirm().click(); });
+    expect(create.disabled).toBe(false);
+    await choose("surface", "default");
+    await choose("preset", "full-access");
+    expect(confirm().checked).toBe(false);
+    expect(create.disabled).toBe(true);
+    await choose("surface", "terminal-interactive");
+    await choose("preset", "full-access");
+    await act(async () => { confirm().click(); });
+    await act(async () => { create.click(); });
+    const request = await fake.next();
+    expect(request["params"]).toEqual({ op: "thread_create", params: {
+      harness: "agy", surface: "terminal-interactive", permission_preset: "full-access", requests: "wait", handover: "none", parent: "none",
+    } });
+    await act(async () => {
+      fake.answer({ jsonrpc: "2.0", id: request["id"], result: { kind: "error", error: { code: "unsupported", message: "Permission changed" } } });
+    });
+    expect(confirm().checked).toBe(false);
+    expect(create.disabled).toBe(true);
   });
 
   it("never adds an unoffered URL fap_harness to launcher choices", async () => {

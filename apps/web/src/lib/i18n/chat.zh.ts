@@ -313,6 +313,13 @@ export const CHAT_ZH: Record<string, string> = {
   "Reported complete": "已报告完成",
   "Reported blocked": "已报告受阻",
   "Reported failure": "已报告失败",
+  "Open thread": "打开线程",
+  "No delegated tasks in this workspace.": "此工作区中没有已委派的任务。",
+  "Stop turn": "停止本轮",
+  "Stop waiting for this task? The agent and its tab will stay open.": "停止等待此任务？智能体及其标签页将保持打开。",
+  "Remove this turn from the queue or interrupt it if running? The thread will stay open.": "将本轮从队列中移除，若已在运行则中断？线程将保持打开。",
+  "The change was not confirmed. Refresh to check this task.": "未能确认更改。请刷新以检查此任务。",
+  "This thread is unavailable on the current host.": "当前主机上无法打开此线程。",
   "Delegated tasks": "委托的任务",
   "Opens the other pane": "打开另一个窗格",
 };

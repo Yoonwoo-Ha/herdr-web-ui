@@ -1,7 +1,8 @@
 import type { HerdrKeys } from "./herdr-keys.ts";
 import type { SignInMethod } from "./account-devices-api.ts";
-export type { TaskAssignRequest } from "./native-task.ts";
+export type { BackgroundTaskStart, NativeTask, TaskAssignRequest } from "./native-task.ts";
 export type { PcLinks } from "./pc-links.ts";
+export type { FapTerminalQuery, FapTerminalResult, FapTerminalTarget } from "./fap-terminal.ts";
 /**
  * Ovis's own HTTP/WebSocket contract, shared by the Bun server and the React client.
  *

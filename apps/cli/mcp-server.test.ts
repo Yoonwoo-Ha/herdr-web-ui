@@ -242,6 +242,34 @@ describe("MCP JSON-RPC 2.0 handler & surface filtering", () => {
     expect(createMcpHandler({ client, only: ["jobs.start", "jobs.read"], readOnly: true }).tools).toEqual([]);
   });
 
+  it("keeps each background task write behind an exact MCP grant at discovery and call time", async () => {
+    const calls: string[] = [];
+    const client = makeFakeClient(url => {
+      calls.push(new URL(url).pathname);
+      return Response.json({ id: "task", backend: "fap" });
+    });
+    const start = { from: "A", key: "run", agent: "codex", prompt: "review", surface: "exec", permission: "read-only" };
+    const stop = { id: "task", by: "A" };
+    for (const [name, input] of [["tasks.background", start], ["tasks.interrupt", stop]] as const) {
+      const call = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: input } };
+      for (const options of [{ only: ["tasks.*"] }, { only: ["*"] }, { only: [name], readOnly: true }, { only: [name], exclude: ["tasks.*"] }]) {
+        const handler = createMcpHandler({ client, ...options });
+        expect(handler.tools.map(tool => tool.name)).not.toContain(name);
+        expect(await handler.handleMessage(call)).toMatchObject({ result: { isError: true } });
+      }
+      const handler = createMcpHandler({ client, only: [name] });
+      expect(handler.tools.map(tool => tool.name)).toEqual([name]);
+      await handler.handleMessage(call);
+    }
+    const native = createMcpHandler({ client, only: ["tasks.start", "tasks.cancel"] });
+    for (const [name, input] of [["tasks.start", start], ["tasks.cancel", stop]] as const) {
+      expect(await native.handleMessage({
+        jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: { ...input, backend: "fap" } },
+      })).toMatchObject({ result: { isError: true } });
+    }
+    expect(calls).toEqual(["/api/native-tasks/background", "/api/native-tasks/cancel"]);
+  });
+
   it("handles initialize, notifications/initialized, ping, tools/list, and tools/call", async () => {
     const client = makeFakeClient((url) => {
       if (url.includes("/api/machines")) {
@@ -276,7 +304,7 @@ describe("MCP JSON-RPC 2.0 handler & surface filtering", () => {
     const list = (await handler.handleMessage({ jsonrpc: "2.0", id: 2, method: "tools/list" })) as JsonRpcSuccessResponse;
     const listedTools = (list.result as { tools: Array<{ name: string; description: string; inputSchema: unknown }> }).tools;
     expect(listedTools.map((t) => t.name)).toEqual(OVIS_SDK_SURFACE.map((e) => e.name)
-      .filter(name => name !== "sessions.prompt" && name !== "sessions.answer" && name !== "machines.exec" && name !== "sessions.spawn" && name !== "tasks.assign" && name !== "tasks.artifact" && !name.startsWith("jobs.")));
+      .filter(name => !["sessions.prompt", "sessions.answer", "machines.exec", "sessions.spawn", "tasks.assign", "tasks.artifact", "tasks.background", "tasks.interrupt"].includes(name) && !name.startsWith("jobs.")));
     for (const present of HOST_FILE_TOOLS) {
       expect(listedTools.some((t) => t.name === present)).toBe(true);
     }

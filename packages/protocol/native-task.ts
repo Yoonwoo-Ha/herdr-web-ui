@@ -1,5 +1,6 @@
 import type { DelegationState } from "./delegation.ts";
 import type { SessionTarget } from "./live-session.ts";
+import { firstMessageFault, hasNoControlCharacters, MODEL_NAME } from "./launch-rules.ts";
 
 /** A native task names one request, even when its tab moves or the submitting client disconnects. */
 export const TASK_AGENTS = ["codex", "claude", "agy", "pi"] as const;
@@ -43,7 +44,16 @@ export interface NativeTask {
   readonly id: string;
   readonly from: string;
   readonly to?: string;
-  readonly agent: TaskAgent;
+  readonly agent: string;
+  /** Missing on a native task, including records from before background tasks. */
+  readonly backend?: "fap";
+  readonly workspaceId?: string;
+  /** Display grouping only. A parent never conveys any of its permission grants. */
+  readonly parentId?: string;
+  readonly surface?: string;
+  readonly permission?: BackgroundTaskStart["permission"];
+  readonly hostId?: string;
+  readonly threadId?: string;
   readonly state: NativeTaskState;
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -51,7 +61,7 @@ export interface NativeTask {
   readonly turnId?: string;
   readonly reason?: string;
   readonly waiting?: boolean;
-  /** A worker's explicit report, independent of the transport's turn receipt. */
+  /** An explicit native report or a bounded summary of the exact background turn. */
   readonly report?: TaskReport;
 }
 
@@ -61,6 +71,43 @@ export interface TaskStart {
   readonly agent: TaskAgent;
   readonly prompt: string;
   readonly label?: string | undefined;
+  readonly parentId?: string | undefined;
+  readonly backend?: "native" | undefined;
+}
+
+export const BACKGROUND_PERMISSIONS = ["read-only", "accept-edits", "auto", "full-access"] as const;
+
+/** On an interactive terminal the ceiling acknowledges native permissions. The person answers in Terminal. */
+export function backgroundRequests(surface: string | undefined, permission: BackgroundTaskStart["permission"]): "wait" | "preset" {
+  return permission === "full-access" && surface !== "terminal-interactive" ? "preset" : "wait";
+}
+
+/** POST /api/native-tasks/background. Never fall back to a different surface or a native launch. */
+export interface BackgroundTaskStart extends Omit<TaskStart, "agent" | "backend"> {
+  readonly backend: "fap";
+  readonly agent: string;
+  readonly surface: string;
+  readonly permission: (typeof BACKGROUND_PERMISSIONS)[number];
+  readonly model?: string | undefined;
+}
+
+export const validTaskParent = (value: unknown): boolean => value === undefined ||
+  (typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value));
+
+const identifier = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);
+const field = (value: unknown, limit: number): value is string =>
+  typeof value === "string" && value.length <= limit && value.trim() !== "" && hasNoControlCharacters(value);
+
+export function validBackgroundTask(value: unknown): value is BackgroundTaskStart {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const input = value as Record<string, unknown>;
+  const { from, key, agent, prompt, backend, surface, permission, model, label, parentId } = input;
+  return Object.keys(input).every(name => ["from", "key", "agent", "prompt", "backend", "surface", "permission", "model", "label", "parentId"].includes(name))
+    && backend === "fap" && field(from, 256) && field(key, 128) && identifier(agent) && identifier(surface)
+    && BACKGROUND_PERMISSIONS.some(preset => preset === permission)
+    && (model === undefined || (field(model, 256) && MODEL_NAME.test(model)))
+    && (label === undefined || field(label, 80)) && validTaskParent(parentId)
+    && typeof prompt === "string" && prompt.length <= 19_000 && firstMessageFault(prompt, agent) === null;
 }
 
 /** Keep an existing worker's conversation and permissions. Never open a replacement tab. */

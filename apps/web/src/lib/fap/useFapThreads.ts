@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JsonObject } from "../../../../../packages/fap-link/link.ts";
+import type { JsonObject, PresetCeiling } from "../../../../../packages/fap-link/link.ts";
+import { backgroundRequests } from "../../../../../packages/protocol/native-task.ts";
+import { t } from "../i18n.ts";
 import { getTransport, type Transport } from "../transport.ts";
 import {
   LinkUnavailableError,
@@ -15,6 +17,7 @@ import type { FapConnectionStatus } from "./useFapThread.ts";
 export interface FapThreadSummary {
   readonly id: string;
   readonly title: string;
+  readonly parentThread?: string | undefined;
   readonly harness?: string | undefined;
   readonly status?: string | undefined;
   readonly cwd?: string | undefined;
@@ -22,7 +25,28 @@ export interface FapThreadSummary {
   readonly updatedAt?: string | undefined;
 }
 
+export interface FapLaunchSurface {
+  /** A legacy host may advertise only a harness. In that case there is no surface to send. */
+  readonly id?: string | undefined;
+  readonly label: string;
+  readonly presets: readonly PresetCeiling[];
+}
+
+export interface FapLaunchCatalog {
+  readonly choices: readonly { readonly id: string; readonly surfaces: readonly FapLaunchSurface[] }[];
+  readonly unavailable: readonly { readonly id: string; readonly reason: string }[];
+}
+
+interface CreatedThread {
+  readonly threadId: string;
+  readonly harness: string;
+  readonly title?: string | undefined;
+}
+
 export interface CreateFapThreadInput {
+  readonly surface?: string | undefined;
+  readonly permission?: PresetCeiling | undefined;
+  readonly confirmFullAccess?: boolean | undefined;
   readonly harness?: string | undefined;
   readonly cwd?: string | undefined;
   readonly name?: string | undefined;
@@ -45,13 +69,15 @@ export interface UseFapThreadsResult {
   readonly readOnly: boolean;
   readonly threads: readonly FapThreadSummary[];
   readonly harnesses: readonly string[];
+  readonly catalog: FapLaunchCatalog;
+  readonly canCreate: boolean;
   readonly loading: boolean;
   readonly creating: boolean;
   readonly error?: string | undefined;
   readonly refresh: () => Promise<void>;
   readonly createThread: (
     input?: CreateFapThreadInput,
-  ) => Promise<{ readonly threadId: string; readonly harness?: string | undefined } | undefined>;
+  ) => Promise<CreatedThread | undefined>;
   readonly clearError: () => void;
   readonly retry: () => void;
 }
@@ -65,18 +91,6 @@ function nonEmptyString(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function uniqueStrings(values: readonly string[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of values) {
-    const trimmed = raw.trim();
-    if (trimmed.length === 0 || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    out.push(trimmed);
-  }
-  return out;
 }
 
 export function parseFapThreadList(result: JsonObject): FapThreadSummary[] {
@@ -110,35 +124,72 @@ export function parseFapThreadList(result: JsonObject): FapThreadSummary[] {
       nonEmptyString(item["updated_at"]) ??
       nonEmptyString(item["at"]) ??
       nonEmptyString(item["created_at"]);
-    out.push({ id, title, harness, status, cwd, model, updatedAt });
+    out.push({ id, title, harness, status, cwd, model, updatedAt, parentThread: nonEmptyString(item["parent_thread"]) });
   }
 
   return out;
 }
 
-export function parseOfferedHarnesses(result: JsonObject): string[] {
-  const rawList = result["harnesses"] ?? result["items"] ?? result["data"];
-  const found: string[] = [];
-  if (Array.isArray(rawList)) {
-    for (const entry of rawList) {
-      if (typeof entry === "string") {
-        found.push(entry);
-      } else if (isRecord(entry)) {
-        const name =
-          nonEmptyString(entry["name"]) ??
-          nonEmptyString(entry["id"]) ??
-          nonEmptyString(entry["harness"]);
-        if (name !== undefined) found.push(name);
+const PRESETS: readonly PresetCeiling[] = ["read-only", "accept-edits", "auto", "full-access"];
+const EMPTY_CATALOG: FapLaunchCatalog = { choices: [], unavailable: [] };
+
+/** An advertised surface is usable only within the PC's ceiling. A missing preset must never
+ * reach thread_create: providers may interpret the omission as consent to full access. */
+export function parseFapLaunchCatalog(result: JsonObject, ceiling: PresetCeiling): FapLaunchCatalog {
+  const raw = result["harnesses"] ?? result["items"] ?? result["data"];
+  if (!Array.isArray(raw)) return EMPTY_CATALOG;
+  const allowed = PRESETS.slice(0, PRESETS.indexOf(ceiling) + 1);
+  const choices: { id: string; surfaces: FapLaunchSurface[] }[] = [];
+  const unavailable: { id: string; reason: string }[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const row = typeof item === "string" ? { id: item } : item;
+    if (!isRecord(row)) continue;
+    const id = nonEmptyString(row["id"]) ?? nonEmptyString(row["harness"]) ?? nonEmptyString(row["name"]);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const listed = row["surfaces"];
+    const surfaces: FapLaunchSurface[] = [];
+    const options = listed === undefined ? [row] : Array.isArray(listed) ? listed : [];
+    for (const option of options) {
+      if (!isRecord(option)) continue;
+      const surface = listed === undefined ? undefined : nonEmptyString(option["id"]);
+      if (listed !== undefined && !surface) continue;
+      const key = surface ? id + " / " + surface : id;
+      const capabilities = option["capabilities"];
+      // Names from older links are usable only with an explicit read-only request.
+      const legacy = listed === undefined && capabilities === undefined && row["available"] === undefined;
+      if (!legacy && (row["available"] !== true || option["available"] !== true)) {
+        const reason = nonEmptyString(option["reason"]) ?? nonEmptyString(row["reason"]) ?? t("Unavailable");
+        unavailable.push({ id: key, reason: reason.replaceAll("_", " ") });
+        continue;
+      }
+      const offered: unknown = legacy ? ["read-only"] : isRecord(capabilities) ? capabilities["presets"] : undefined;
+      // Only the explicitly advertised native surface leaves approvals in the agent's TUI.
+      // Its ceiling acknowledgement cannot stand in for a more restrictive preset.
+      const interactive = surface === "terminal-interactive";
+      const presets = allowed.filter(preset => Array.isArray(offered) && offered.includes(preset)
+        && interactive === (isRecord(capabilities) && capabilities["interactive_terminal"] === true)
+        && (!interactive || preset === "full-access"));
+      if (!presets.length) {
+        unavailable.push({ id: key, reason: t("No supported permission level on this PC") });
+        continue;
+      }
+      if (!surfaces.some(other => other.id === surface)) {
+        surfaces.push({ id: surface, label: nonEmptyString(option["label"]) ?? surface ?? "Host default", presets });
       }
     }
+    if (surfaces.length) choices.push({ id, surfaces });
+    else if (options.length === 0) unavailable.push({ id, reason: t("No available execution method") });
   }
-  return uniqueStrings(found);
+  return { choices, unavailable };
 }
 
-/** The harnesses the host confirms; none confirmed means none offered (a thread is then created on the host's default). */
-export function parseFapHarnessList(result: JsonObject): string[] {
-  return parseOfferedHarnesses(result);
+export function parseOfferedHarnesses(result: JsonObject): string[] {
+  return parseFapLaunchCatalog(result, "full-access").choices.map(choice => choice.id);
 }
+
+export const parseFapHarnessList = parseOfferedHarnesses;
 
 const connectedAlways = (): boolean => true;
 
@@ -160,7 +211,8 @@ export function useFapThreads(options: UseFapThreadsOptions): UseFapThreadsResul
   const [unavailable, setUnavailable] = useState<LinkUnavailable | undefined>(undefined);
   const [readOnly, setReadOnly] = useState(false);
   const [threads, setThreads] = useState<readonly FapThreadSummary[]>([]);
-  const [harnesses, setHarnesses] = useState<readonly string[]>([]);
+  const [catalog, setCatalog] = useState<FapLaunchCatalog>(EMPTY_CATALOG);
+  const [canCreate, setCanCreate] = useState(false);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -168,7 +220,9 @@ export function useFapThreads(options: UseFapThreadsOptions): UseFapThreadsResul
 
   const agentsRef = useRef<AgentsApi | undefined>(undefined);
   const offeredOpsRef = useRef<readonly string[]>([]);
-  const harnessesRef = useRef<readonly string[]>([]);
+  const catalogRef = useRef<FapLaunchCatalog>(EMPTY_CATALOG);
+  const refreshCatalogRef = useRef<(() => Promise<void>) | undefined>(undefined);
+  const creatingRef = useRef(false);
   const activeSupportRef = useRef<LinkSupportHandle | undefined>(undefined);
   const readOnlyRef = useRef(true);
   const terminalConnectedRef = useRef(terminalConnected);
@@ -182,8 +236,13 @@ export function useFapThreads(options: UseFapThreadsOptions): UseFapThreadsResul
     agentsRef.current = undefined;
     offeredOpsRef.current = [];
     // each connection offers its own harnesses: none carried from a previous host or attempt
-    harnessesRef.current = [];
-    setHarnesses([]);
+    catalogRef.current = EMPTY_CATALOG;
+    refreshCatalogRef.current = undefined;
+    creatingRef.current = false;
+    setCreating(false);
+    setThreads([]);
+    setCatalog(EMPTY_CATALOG);
+    setCanCreate(false);
     readOnlyRef.current = true;
     setConnectionStatus("connecting");
     setUnavailable(undefined);
@@ -205,6 +264,7 @@ export function useFapThreads(options: UseFapThreadsOptions): UseFapThreadsResul
       let activeLink: FapLink;
       let offeredOps: readonly string[] = [];
       let isReadOnly = true;
+      let ceiling: PresetCeiling;
 
       if (client !== undefined) {
         const link = client.fapLink();
@@ -216,6 +276,7 @@ export function useFapThreads(options: UseFapThreadsOptions): UseFapThreadsResul
           readOnlyRef.current = isReadOnly;
           setReadOnly(isReadOnly);
           offeredOps = hello.ops;
+          ceiling = hello.preset_ceiling;
         } catch (err) {
           if (cancelled || controller.signal.aborted) return;
           setUnavailable(err instanceof LinkUnavailableError ? err.why : { reason: "lost" });
@@ -260,6 +321,7 @@ export function useFapThreads(options: UseFapThreadsOptions): UseFapThreadsResul
           readOnlyRef.current = isReadOnly;
           setReadOnly(isReadOnly);
           offeredOps = hello.ops;
+          ceiling = hello.preset_ceiling;
         } catch (err) {
           if (cancelled || controller.signal.aborted) {
             void result.link.close();
@@ -277,11 +339,13 @@ export function useFapThreads(options: UseFapThreadsOptions): UseFapThreadsResul
       if (cancelled || controller.signal.aborted) return;
       agentsRef.current = agentsApi;
       offeredOpsRef.current = offeredOps;
+      setCanCreate(!isReadOnly && offeredOps.includes("thread_create"));
       setConnectionStatus("connected");
 
       void activeLink.ended.then((why) => {
         if (cancelled || controller.signal.aborted) return;
         agentsRef.current = undefined;
+        setCanCreate(false);
         setUnavailable(why);
         setConnectionStatus("unavailable");
         setLoading(false);
@@ -305,17 +369,21 @@ export function useFapThreads(options: UseFapThreadsOptions): UseFapThreadsResul
       }
 
       if (offeredOps.includes("harnesses")) {
-        tasks.push(
-          agentsApi
-            .harnesses({ signal: controller.signal })
-            .then((harnessesResult) => {
-              if (cancelled || controller.signal.aborted) return;
-              const parsed = parseFapHarnessList(harnessesResult);
-              harnessesRef.current = parsed;
-              setHarnesses(parsed);
-            })
-            .catch(() => undefined),
-        );
+        const discover = async (refresh = false) => {
+          try {
+            const result = await agentsApi.harnesses({ signal: controller.signal, ...(refresh && { refresh: true }) });
+            if (cancelled || agentsRef.current !== agentsApi) return;
+            catalogRef.current = parseFapLaunchCatalog(result, ceiling);
+            setCatalog(catalogRef.current);
+          } catch {
+            if (cancelled || agentsRef.current !== agentsApi) return;
+            catalogRef.current = EMPTY_CATALOG;
+            setCatalog(EMPTY_CATALOG);
+            setError(t("Could not check available agents on this PC. Refresh to try again."));
+          }
+        };
+        if (!isReadOnly) refreshCatalogRef.current = () => discover(true);
+        tasks.push(discover());
       }
 
       await Promise.all(tasks);
@@ -334,54 +402,63 @@ export function useFapThreads(options: UseFapThreadsOptions): UseFapThreadsResul
 
   const refresh = useCallback(async (): Promise<void> => {
     const api = agentsRef.current;
-    if (api === undefined) return;
+    if (api === undefined || creatingRef.current) return;
     setLoading(true);
     setError(undefined);
     try {
-      const result = await api.list(readOnlyRef.current ? {} : { all_scope: true });
-      setThreads(parseFapThreadList(result));
+      const [result] = await Promise.all([
+        offeredOpsRef.current.includes("thread_list") ? api.list(readOnlyRef.current ? {} : { all_scope: true }) : undefined,
+        refreshCatalogRef.current?.(),
+      ]);
+      if (api === agentsRef.current && result) setThreads(parseFapThreadList(result));
     } catch (err) {
-      setError(err instanceof Error && err.message.length > 0 ? err.message : "Failed to refresh threads.");
+      if (api === agentsRef.current) setError(err instanceof Error && err.message.length > 0 ? err.message : "Failed to refresh threads.");
     } finally {
-      setLoading(false);
+      if (api === agentsRef.current) setLoading(false);
     }
   }, []);
 
   const createThread = useCallback(
-    async (
-      input?: CreateFapThreadInput,
-    ): Promise<{ readonly threadId: string; readonly harness?: string | undefined } | undefined> => {
+    async (input?: CreateFapThreadInput): Promise<CreatedThread | undefined> => {
       const api = agentsRef.current;
-      if (api === undefined || readOnlyRef.current) return undefined;
+      if (api === undefined || readOnlyRef.current || creatingRef.current || !offeredOpsRef.current.includes("thread_create")) return undefined;
+      const harness = catalogRef.current.choices.find(row => row.id === (input?.harness ?? preferredHarness));
+      const surface = harness?.surfaces.find(row => row.id === input?.surface);
+      if (!harness || !surface) {
+        setError(t("That agent or execution method is not offered on this PC."));
+        return undefined;
+      }
+      const permission = input?.permission ?? surface.presets[0];
+      if (!permission || !surface.presets.includes(permission)
+        || (permission === "full-access" && !(input?.permission === "full-access" && input.confirmFullAccess))) {
+        setError(t("Choose an available permission level and confirm full access if selected."));
+        return undefined;
+      }
+      creatingRef.current = true;
       setCreating(true);
       setError(undefined);
       try {
-        const offeredPreferred =
-          preferredHarness !== undefined && harnessesRef.current.includes(preferredHarness)
-            ? preferredHarness
-            : undefined;
-        const asked = nonEmptyString(input?.harness);
-        // only a harness the host listed is asked for; with none listed the host's own default is used
-        if (asked !== undefined && !harnessesRef.current.includes(asked)) {
-          setError("That agent is not offered on this PC.");
-          return undefined;
-        }
-        const harnessChoice = asked ?? nonEmptyString(offeredPreferred);
         const cwdChoice = nonEmptyString(input?.cwd);
         const nameChoice = nonEmptyString(input?.name);
         const created = await api.create({
-          ...(harnessChoice !== undefined ? { harness: harnessChoice } : {}),
+          harness: harness.id, permission_preset: permission, requests: backgroundRequests(surface.id, permission), handover: "none", parent: "none",
+          ...(surface.id !== undefined ? { surface: surface.id } : {}),
           ...(cwdChoice !== undefined ? { cwd: cwdChoice } : {}),
           ...(nameChoice !== undefined ? { name: nameChoice } : {}),
         });
-        const createdHarness =
-          nonEmptyString(created.result["harness"]) ?? harnessChoice;
-        return { threadId: created.thread.id, harness: createdHarness };
+        if (api !== agentsRef.current) return undefined;
+        const details = created.result["thread"];
+        const view = isRecord(details) ? details : created.result;
+        return { threadId: created.thread.id, harness: nonEmptyString(view["harness"]) ?? harness.id,
+          title: nonEmptyString(view["name"]) ?? nameChoice };
       } catch (err) {
-        setError(err instanceof Error && err.message.length > 0 ? err.message : "Failed to create thread.");
+        if (api === agentsRef.current) setError(err instanceof Error && err.message.length > 0 ? err.message : "Failed to create thread.");
         return undefined;
       } finally {
-        setCreating(false);
+        if (api === agentsRef.current) {
+          creatingRef.current = false;
+          setCreating(false);
+        }
       }
     },
     [preferredHarness],
@@ -401,7 +478,9 @@ export function useFapThreads(options: UseFapThreadsOptions): UseFapThreadsResul
     unavailable,
     readOnly,
     threads,
-    harnesses,
+    catalog,
+    canCreate,
+    harnesses: catalog.choices.map(choice => choice.id),
     loading,
     creating,
     error,

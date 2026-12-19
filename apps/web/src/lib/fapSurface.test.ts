@@ -2,6 +2,13 @@ import { describe, expect, it } from "bun:test";
 import { hasFapQueryParam, readFapLink, stripFapParams, writeFapParams } from "./fapSurface.ts";
 
 describe("fapSurface query parsing", () => {
+  it("restores a workspace task panel without carrying an old thread selector", () => {
+    const search = writeFapParams("?pane=p1&fap_thread=old&foo=other", { tasks: true });
+    expect(readFapLink(search)).toEqual({ tasks: true });
+    expect(stripFapParams(search)).toBe("?pane=p1&foo=other");
+    expect(readFapLink("?fap=tasks&fap_thread=review")).toEqual({ threadId: "review" });
+    expect(readFapLink("?fap=not-tasks")).toBeNull();
+  });
   it("matches exact FAP query parameter names and ignores substrings like ?file=/work/fap.txt", () => {
     expect(hasFapQueryParam("")).toBe(false);
     expect(hasFapQueryParam("?")).toBe(false);

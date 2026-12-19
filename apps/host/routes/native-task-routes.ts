@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   ARTIFACT_LIMIT, ARTIFACT_PATH, type WorkerArtifact, TASK_AGENTS, TASK_ARTIFACT_MAX, TASK_PATH, TASK_REPORT_MAX, TASK_WAIT_MS, WORKER_PATH, type WorkerLaunch, type WorkerOpened,
-  type TaskAgent, type TaskAssignRequest, type TaskReport, type TaskStart,
+  validBackgroundTask, validTaskParent, type TaskAgent, type TaskAssignRequest, type TaskReport, type TaskStart,
 } from "../../../packages/protocol/native-task.ts";
 import { DELEGATION_ENDED } from "../../../packages/protocol/delegation.ts";
 import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
@@ -12,6 +12,7 @@ import { parseAgyTrust } from "../dialogs/agy.ts";
 import { paneRead } from "../herdr/client.ts";
 import { badRequest, isJsonObject, jsonResponse, setRequestRoute } from "../platform/http.ts";
 import { NO_ROUTE, stillDrives, type RouteAnswer, type RouteRequest } from "./route-request.ts";
+import { backgroundAccess, backgroundResult, launchBackground } from "./background-tasks.ts";
 
 const text = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 const only = (body: Record<string, unknown>, keys: string[]) => Object.keys(body).every(key => keys.includes(key));
@@ -20,16 +21,17 @@ const answer = (body: unknown, status = 200) => jsonResponse(body, status, { "ca
 const denied = () => answer({ error: { code: "task_access", message: "Drive this PC directly to use native tasks." } }, 403);
 
 function startInput(body: Record<string, unknown>, assign: boolean): TaskStart | TaskAssignRequest | null {
-  const { from, key, agent, prompt, label, to, target } = body;
-  if (!text(from) || !text(key) || key.length > 128 || !taskAgent(agent) || !text(prompt)
+  const { from, key, agent, prompt, label, to, target, parentId } = body;
+  if (!validTaskParent(parentId) || (parentId !== undefined && !text(parentId))
+    || !text(from) || !text(key) || key.length > 128 || !taskAgent(agent) || !text(prompt)
     || prompt.length > 19_000 || firstMessageFault(prompt, agent)) return null;
   if (assign) {
-    if (!only(body, ["from", "key", "agent", "prompt", "to", "target"]) || !text(to) || !text(target) || to === from) return null;
-    return { from, key, agent, prompt, to, target };
+    if (!only(body, ["from", "key", "agent", "prompt", "to", "target", "parentId"]) || !text(to) || !text(target) || to === from) return null;
+    return { from, key, agent, prompt, to, target, parentId };
   }
-  if (!only(body, ["from", "key", "agent", "prompt", "label"])
+  if (!only(body, ["from", "key", "agent", "prompt", "label", "parentId"])
     || (label !== undefined && (!text(label) || label.length > 80 || !hasNoControlCharacters(label)))) return null;
-  return { from, key, agent, prompt, label };
+  return { from, key, agent, prompt, label, parentId };
 }
 
 function reportInput(body: Record<string, unknown>): { report: TaskReport; uploads: WorkerArtifact[] } | null {
@@ -156,6 +158,7 @@ async function handoff(route: RouteRequest, input: TaskStart | TaskAssignRequest
     }
     const allowed = () => lifetime() && tasks.isOpening(id) && stillDrives(route);
     if (!allowed()) throw new NativeTaskError("task_access", "The original launch is no longer allowed.");
+    if (!tasks.workspace(id, source.workspace_id, input.parentId)) return;
     const opened = "target" in input
       ? await existingWorker(snapshot, source.workspace_id, input)
       : await openWorker(route, { ...input, workspaceId: source.workspace_id }, snapshot.herdr_lifetime,
@@ -206,7 +209,7 @@ export async function nativeTaskRoutes(route: RouteRequest): Promise<RouteAnswer
   if (pathname === WORKER_PATH) return openOnPc(route);
   if (pathname !== TASK_PATH && !pathname.startsWith(TASK_PATH + "/")) return NO_ROUTE;
   const action = pathname.slice(TASK_PATH.length);
-  if (!["", "/start", "/assign", "/cancel", "/report"].includes(action)) return NO_ROUTE;
+  if (!["", "/start", "/assign", "/background", "/cancel", "/report"].includes(action)) return NO_ROUTE;
   setRequestRoute(pathname);
   if (route.readOnly || route.bridgeAuthorized || ctx.peer.kind === "channel" || !stillDrives(route)) return denied();
   const { nativeTasks: tasks, delegations, passiveSnapshot } = ctx.services.core;
@@ -216,7 +219,12 @@ export async function nativeTaskRoutes(route: RouteRequest): Promise<RouteAnswer
       const id = url.searchParams.get("id");
       const ms = Number(url.searchParams.get("wait_ms") ?? "0");
       if (!Number.isSafeInteger(ms) || ms < 0 || ms > TASK_WAIT_MS || (ms && !id)) return badRequest("invalid_query", "Pass a task ID and a wait of at most 60000 ms.");
-      if (id === null) return answer({ tasks: tasks.list() });
+      if (id === null) return answer({ tasks: tasks.list().filter(item => item.backend !== "fap" || backgroundAccess(route)) });
+      if (tasks.get(id).backend === "fap") {
+        if (!backgroundAccess(route)) return denied();
+        const result = await backgroundResult(route, id, ms, false);
+        return backgroundAccess(route) ? answer(result) : denied();
+      }
       if (!ms) return answer(tasks.get(id));
       ctx.timeout(request, Math.ceil(ms / 1000) + 5);
       const task = await tasks.wait(id, AbortSignal.any([request.signal, AbortSignal.timeout(ms)]));
@@ -226,6 +234,11 @@ export async function nativeTaskRoutes(route: RouteRequest): Promise<RouteAnswer
     const body: unknown = await request.json().catch(() => null);
     if (!isJsonObject(body)) return badRequest("invalid_task", "Pass a JSON object.");
     if (!stillDrives(route)) return denied();
+    if (action === "/background") {
+      if (!backgroundAccess(route)) return denied();
+      if (!validBackgroundTask(body)) return badRequest("invalid_task", "Choose a background harness, surface and permission with a source pane, key and prompt.");
+      return answer(tasks.start(route.loginOwner ?? "local", body, id => launchBackground(route, body, id)), 202);
+    }
     if (action === "/start" || action === "/assign") {
       const input = startInput(body, action === "/assign");
       if (!input) return badRequest("invalid_task", action === "/assign" ? "Pass from, agent, key, prompt and a different pane with its verified target."
@@ -235,6 +248,12 @@ export async function nativeTaskRoutes(route: RouteRequest): Promise<RouteAnswer
     const { id, by } = body;
     if (!text(id) || !text(by)) return badRequest("invalid_task", "Pass id and your own pane as by.");
     const task = tasks.get(id);
+    if (task.backend === "fap") {
+      if (action !== "/cancel" || !only(body, ["id", "by", "backend"]) || body["backend"] !== "fap"
+        || task.from !== by || !backgroundAccess(route)) return denied();
+      const result = await backgroundResult(route, id, 0, true);
+      return backgroundAccess(route) ? answer(result) : denied();
+    }
     if (action === "/cancel") {
       if (!only(body, ["id", "by"]) || by !== task.from) return denied();
       if (tasks.opening(id, { state: "cancelled" })) return answer(tasks.get(id));

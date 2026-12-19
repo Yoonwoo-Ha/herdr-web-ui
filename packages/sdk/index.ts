@@ -129,6 +129,7 @@ export function createOvisClient(options: OvisClientOptions): OvisClient {
 
   const machines = createMachinesApi({
     transport,
+    fapMode: defaultFapMode,
     getFapLink,
     closeFapLink,
     trackEventStream: streams.track,
@@ -174,7 +175,7 @@ export type { MachineExecRequest, MachineExecResult } from "../protocol/machine-
 export type { JobHandle, JobsApi } from "./jobs.ts";
 export type { JobStart, JobResult, JobState, JobStatus } from "../protocol/machine-jobs.ts";
 export type { TasksApi } from "./native-tasks.ts";
-export { taskNeedsAttention, type NativeTask, type NativeTaskState, type TaskAgent, type TaskAssign, type TaskReport, type TaskStart, type WorkerArtifact } from "../protocol/native-task.ts";
+export { taskNeedsAttention, type BackgroundTaskStart, type NativeTask, type NativeTaskState, type TaskAgent, type TaskAssign, type TaskReport, type TaskStart, type WorkerArtifact } from "../protocol/native-task.ts";
 export type {
   LiveSession, ModelChangeOptions, SessionHandle, SessionReadOptions, SelfOptions, SpawnSessionOptions, SpawnedSession, SessionSendOptions, SessionsApi,
   CancelDelegationOptions, DelegateOptions, Delegation, DelegationState, DelegationsOptions,

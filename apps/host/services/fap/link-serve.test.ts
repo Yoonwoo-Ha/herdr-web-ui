@@ -46,6 +46,13 @@ describe("linkServeCommand", () => {
 });
 
 describe("childEnv", () => {
+  it("pins the server's current core without passing its environment or device access", () => {
+    const env = { HC_SOCKET: "/other", OVIS_HC_ENV: "private", OVIS_DEVICE_TOKEN: "private" };
+    expect(childEnv(env, "/served")).toEqual({ HC_SOCKET: "/served" });
+    expect(childEnv(env, null)).toEqual({ HC_SOCKET: "/other" });
+    expect(childEnv({ HC_SOCKET: "/chosen", OVIS_FAP_LINK_COMMAND: '["custom"]' }, "/served")["HC_SOCKET"]).toBe("/chosen");
+  });
+
   it("hands the child neither the bridge token nor the window's secret", () => {
     expect(childEnv({ OVIS_TOKEN: "t", OVIS_WINDOW_SECRET: "w", PATH: "/usr/bin", HOME: "/home/u" })).toEqual({ PATH: "/usr/bin", HOME: "/home/u" });
   });

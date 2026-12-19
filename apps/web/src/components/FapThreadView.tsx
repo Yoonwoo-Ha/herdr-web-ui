@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowLeft, Plus, RefreshCw, Square } from "lucide-react";
+import { FapTerminalJump, type ShowFapTerminal } from "./FapTerminalJump.tsx";
 
+import { useT } from "../lib/i18n.ts";
 import { isImeComposingKey } from "../lib/ime.ts";
 import { cn } from "./ui/cn.ts";
 
@@ -89,16 +91,19 @@ import {
   type LinkUnavailable,
   type UseFapThreadOptions,
 } from "../lib/fap/useFapThread.ts";
-import { useFapThreads } from "../lib/fap/useFapThreads.ts";
+import { useFapThreads, type FapLaunchSurface } from "../lib/fap/useFapThreads.ts";
 
 export interface FapThreadViewProps extends Omit<UseFapThreadOptions, "threadId" | "bootId"> {
+  readonly onShowTerminal?: ShowFapTerminal | undefined;
+  /** Keep drafts in memory while another panel is open, without holding a stream or starting a link. */
+  readonly suspended?: boolean | undefined;
   readonly threadId?: string | undefined;
   /** This PC's server lifetime, once its health has said it: undefined until then. */
   readonly bootId?: string | undefined;
   readonly cwd?: string | undefined;
   readonly className?: string | undefined;
   readonly onSwitchToTerminal?: (() => void) | undefined;
-  readonly onThreadChange?: ((threadId: string | undefined, harness?: string) => void) | undefined;
+  readonly onThreadChange?: ((threadId: string | undefined, harness?: string, title?: string) => void) | undefined;
   /** The PC the agent link runs threads on, named so a launch from another PC's pane says where it lands. */
   readonly hostName?: string | undefined;
 }
@@ -377,7 +382,7 @@ function FapUnavailableCard({
 
 interface FapThreadLauncherProps extends Omit<FapThreadViewProps, "threadId" | "onThreadChange" | "bootId"> {
   readonly bootId: string;
-  readonly onSelectThread: (threadId: string, harness?: string, offeredHarnesses?: readonly string[]) => void;
+  readonly onSelectThread: (threadId: string, harness?: string, offeredHarnesses?: readonly string[], title?: string) => void;
 }
 
 function FapThreadLauncher({
@@ -393,6 +398,14 @@ function FapThreadLauncher({
   support,
   client,
 }: FapThreadLauncherProps) {
+  const t = useT();
+  const presetLabels: Record<FapLaunchSurface["presets"][number], string> = {
+    "read-only": t("Read only"),
+    "accept-edits": t("Accept edits"),
+    "auto": t("Auto"),
+    "full-access": t("Full access"),
+  };
+
   const directory = useFapThreads({
     bootId,
     harness: initialHarness,
@@ -403,52 +416,58 @@ function FapThreadLauncher({
     client,
   });
 
-  const [selectedHarness, setSelectedHarness] = useState<string>(() =>
-    initialHarness !== undefined && directory.harnesses.includes(initialHarness)
-      ? initialHarness
-      : (directory.harnesses[0] ?? ""),
-  );
-  const [harnessTouched, setHarnessTouched] = useState(false);
-  const [cwdTouched, setCwdTouched] = useState(false);
-  const [cwdInput, setCwdInput] = useState<string>(initialCwd ?? "");
+  const [chosenAgent, setChosenAgent] = useState<string>();
+  const [chosenSurface, setChosenSurface] = useState<string>();
+  const [chosenPreset, setChosenPreset] = useState<string>();
+  const [folder, setFolder] = useState<string>();
+  const [confirmed, setConfirmed] = useState(false);
+  const cwdInput = folder ?? initialCwd ?? "";
+  const { choices, unavailable } = directory.catalog;
+  const selectedAgent = choices.find(row => row.id === (chosenAgent ?? initialHarness))
+    ?? (chosenAgent === undefined ? choices[0] : undefined);
+  // A terminal takes over an actual PTY. Only a user's explicit selection may ask for it.
+  const surfaces = selectedAgent?.surfaces ?? [];
+  const surface = chosenSurface === undefined
+    ? surfaces.find(row => row.id === undefined || (row.id !== "terminal" && row.id !== "terminal-interactive" && row.presets[0] !== "full-access"))
+    : surfaces.find(row => row.id === chosenSurface);
+  const presets = surface?.presets ?? [];
+  const preset = chosenPreset === undefined
+    ? presets.find(option => option !== "full-access")
+    : presets.find(option => option === chosenPreset);
+  const interactive = surface?.id === "terminal-interactive";
 
+  // Reconnecting, refreshing or changing the requested agent clears the previous grant.
   useEffect(() => {
-    if (harnessTouched) return;
-    if (initialHarness !== undefined && directory.harnesses.includes(initialHarness)) {
-      if (selectedHarness !== initialHarness) setSelectedHarness(initialHarness);
-    } else if (directory.harnesses.length > 0 && !directory.harnesses.includes(selectedHarness)) {
-      setSelectedHarness(directory.harnesses[0]!);
-    }
-  }, [directory.harnesses, harnessTouched, initialHarness, selectedHarness]);
-
-  useEffect(() => {
-    if (cwdTouched) return;
-    setCwdInput(initialCwd ?? "");
-  }, [cwdTouched, initialCwd]);
+    setChosenSurface(undefined);
+    setChosenPreset(undefined);
+    setConfirmed(false);
+  }, [directory.catalog, selectedAgent?.id, initialCwd]);
 
   const statusTag = directory.connectionStatus;
   const statusLabel =
     directory.connectionStatus === "unavailable"
-      ? "Unavailable"
+      ? t("Unavailable")
       : directory.connectionStatus === "connecting"
-        ? "Connecting..."
-        : "Connected";
+        ? t("Connecting…")
+        : t("Connected");
 
-  // the choices are the host's: nothing is created before its list arrives
-  const createDisabled =
-    directory.connectionStatus !== "connected" || directory.readOnly || directory.creating || directory.loading;
+  const choicesDisabled = !directory.canCreate || directory.creating || directory.loading || !choices.length;
+  const fieldsDisabled = choicesDisabled || !selectedAgent;
+  const createDisabled = fieldsDisabled || !surface || !preset || (preset === "full-access" && !confirmed);
 
   const handleCreate = async (event: FormEvent) => {
     event.preventDefault();
     if (createDisabled) return;
-    // with no harness listed, the host creates on its own default
-    const chosenHarness = directory.harnesses.includes(selectedHarness) ? selectedHarness : directory.harnesses[0];
     const created = await directory.createThread({
-      harness: chosenHarness,
-      cwd: cwdInput.trim().length > 0 ? cwdInput.trim() : undefined,
+      harness: selectedAgent?.id,
+      surface: surface?.id,
+      permission: preset,
+      confirmFullAccess: confirmed,
+      cwd: cwdInput,
     });
+    setConfirmed(false);
     if (created !== undefined) {
-      onSelectThread(created.threadId, created.harness, directory.harnesses);
+      onSelectThread(created.threadId, created.harness, directory.harnesses, created.title);
     }
   };
 
@@ -456,7 +475,7 @@ function FapThreadLauncher({
     <div className={cn(FAP_THREAD_ROOT, className)} data-testid="fap-launcher">
       <header className={FAP_HEADER}>
         <div className={FAP_HEADER_IDENTITY}>
-          <span className={FAP_THREAD_TITLE}>{`Agent Link on ${hostName ?? "this PC"}`}</span>
+          <span className={FAP_THREAD_TITLE}>{t("Agent Link on {pc}", { pc: hostName ?? t("this PC") })}</span>
           <span className={fapStatusPillClass(statusTag)} data-status={statusTag}>
             {statusLabel}
           </span>
@@ -467,11 +486,11 @@ function FapThreadLauncher({
             <button
               type="button"
               className={fapBtnClass()}
-              disabled={directory.loading}
+              disabled={directory.loading || directory.creating}
               onClick={() => void directory.refresh()}
             >
               <RefreshCw size={13} aria-hidden="true" />
-              <span>{directory.loading ? "Refreshing..." : "Refresh"}</span>
+              <span>{directory.loading ? t("Loading…") : t("Refresh")}</span>
             </button>
           )}
           {onSwitchToTerminal !== undefined && (
@@ -482,7 +501,7 @@ function FapThreadLauncher({
               onClick={onSwitchToTerminal}
             >
               <ArrowLeft size={13} aria-hidden="true" />
-              <span>Back to Terminals</span>
+              <span>{t("Back to Terminals")}</span>
             </button>
           )}
         </div>
@@ -490,7 +509,7 @@ function FapThreadLauncher({
 
       {directory.readOnly && (
         <div className={cn(FAP_BANNER_BASE, "fap-banner-readonly bg-elevated text-text-dim")} role="status" data-testid="fap-readonly-banner">
-          <span>Read-only session: creating new agent threads is disabled.</span>
+          <span>{t("Read-only sessions cannot create threads.")}</span>
         </div>
       )}
 
@@ -498,7 +517,7 @@ function FapThreadLauncher({
         <div className={cn(FAP_BANNER_BASE, "fap-banner-error bg-danger-tint text-danger-text")} role="alert">
           <span>{directory.error}</span>
           <button type="button" className={FAP_BANNER_ACTION} onClick={directory.clearError}>
-            Dismiss
+            {t("Dismiss")}
           </button>
         </div>
       )}
@@ -518,39 +537,77 @@ function FapThreadLauncher({
               onSubmit={(event) => void handleCreate(event)}
             >
               <label className={FAP_PICKER}>
-                <span>Harness</span>
+                <span>{t("Harness")}</span>
                 <select
                   className={FAP_SELECT}
-                  aria-label="Harness"
+                  aria-label={t("Harness")}
                   data-testid="fap-harness-select"
-                  value={selectedHarness}
-                  disabled={createDisabled}
+                  value={selectedAgent?.id ?? ""}
+                  disabled={choicesDisabled}
                   onChange={(event) => {
-                    setHarnessTouched(true);
-                    setSelectedHarness(event.target.value);
+                    setConfirmed(false);
+                    setChosenAgent(event.target.value);
                   }}
                 >
+                  {!selectedAgent && <option disabled value="">{t("Harness")}</option>}
                   {directory.harnesses.map((option) => (
-                    <option key={option} value={option}>
-                      {option}
-                    </option>
+                    <option key={option} value={option}>{option}</option>
                   ))}
                 </select>
               </label>
 
+              {surfaces.some(row => row.id !== undefined) && (
+                <label className={cn(FAP_PICKER, "min-w-0 max-w-full")}>
+                  <span>{t("Execution method")}</span>
+                  <select
+                    className={cn(FAP_SELECT, "min-w-0 max-w-[210px]")}
+                    aria-label={t("Execution method")}
+                    data-testid="fap-surface-select"
+                    value={surface?.id ?? ""}
+                    disabled={fieldsDisabled}
+                    onChange={(event) => {
+                      setChosenSurface(event.target.value);
+                      setChosenPreset(undefined);
+                      setConfirmed(false);
+                    }}
+                  >
+                    {!surface && <option disabled value="">{t("Choose a method")}</option>}
+                    {surfaces.map(row => <option key={row.id} value={row.id}>{row.id === row.label ? row.id : `${row.id} · ${row.label}`}</option>)}
+                  </select>
+                </label>
+              )}
+
+              <label className={FAP_PICKER}>
+                <span>{t("Permissions")}</span>
+                <select
+                  className={FAP_SELECT}
+                  aria-label={t("Permissions")}
+                  data-testid="fap-preset-select"
+                  value={preset ?? ""}
+                  disabled={fieldsDisabled || !surface}
+                  onChange={(event) => {
+                    setChosenPreset(event.target.value);
+                    setConfirmed(false);
+                  }}
+                >
+                  {!preset && <option disabled value="">{t("Choose permissions")}</option>}
+                  {presets.map(option => <option key={option} value={option}>{presetLabels[option]}</option>)}
+                </select>
+              </label>
+
               <label className="fap-launcher-cwd flex flex-[1_1_220px] items-center gap-[var(--space-2)] min-w-0">
-                <span className={FAP_PICKER}>Directory</span>
+                <span className={FAP_PICKER}>{t("Directory")}</span>
                 <input
                   type="text"
                   className={FAP_REQUEST_INPUT}
-                  aria-label="Working directory"
+                  aria-label={t("Working directory")}
                   data-testid="fap-cwd-input"
-                  placeholder="Optional working directory"
+                  placeholder={t("Optional working directory")}
                   value={cwdInput}
-                  disabled={createDisabled}
+                  disabled={fieldsDisabled}
                   onChange={(event) => {
-                    setCwdTouched(true);
-                    setCwdInput(event.target.value);
+                    setConfirmed(false);
+                    setFolder(event.target.value);
                   }}
                 />
               </label>
@@ -562,22 +619,51 @@ function FapThreadLauncher({
                 disabled={createDisabled}
               >
                 <Plus size={13} aria-hidden="true" />
-                <span>{directory.creating ? "Creating..." : "New Thread"}</span>
+                <span>{directory.creating ? t("Creating…") : t("New Thread")}</span>
               </button>
+              {preset === "full-access" && (
+                <label className="flex w-full items-start gap-[var(--space-2)] text-xs text-notice">
+                  <input
+                    type="checkbox"
+                    checked={confirmed}
+                    disabled={fieldsDisabled}
+                    data-testid="fap-confirm-full-access"
+                    onChange={(event) => setConfirmed(event.target.checked)}
+                  />
+                  <span>{interactive
+                    ? t("I allow the full access ceiling for this terminal. The agent uses its own permissions. Review prompts in Terminal.")
+                    : t("I allow full access for this thread. This agent may run commands and change files without asking.")}</span>
+                </label>
+              )}
+              {!directory.loading && !directory.readOnly && (!choices.length || !directory.canCreate) && (
+                <span className="w-full text-xs text-text-dim" role="status">
+                  {directory.canCreate ? t("No agent is available. Check the installation on this PC and refresh.") : t("This host does not offer thread creation.")}
+                </span>
+              )}
             </form>
+            {unavailable.length > 0 && (
+              <details className="text-xs text-text-dim">
+                <summary className="cursor-pointer">{t("Unavailable methods ({count})", { count: unavailable.length })}</summary>
+                <ul className="mt-[var(--space-2)] break-words">
+                  {unavailable.map((row, index) => (
+                    <li key={row.id + index}><strong>{row.id}</strong> — {row.reason}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
 
-            <section className="fap-launcher-list flex flex-col gap-[var(--space-2)]" aria-label="Agent threads" data-testid="fap-thread-list">
+            <section className="fap-launcher-list flex flex-col gap-[var(--space-2)]" aria-label={t("Agent threads")} data-testid="fap-thread-list">
               <div className="fap-launcher-list-head flex items-center gap-[var(--space-2)]">
-                <h2 className="fap-launcher-heading m-0 text-text-strong text-sm font-semibold">Threads</h2>
+                <h2 className="fap-launcher-heading m-0 text-text-strong text-sm font-semibold">{t("Threads")}</h2>
                 <span className="fap-launcher-count py-[1px] px-[var(--space-2)] rounded-pill bg-elevated text-text-dim font-mono text-2xs">{directory.threads.length}</span>
               </div>
 
               {directory.loading && directory.threads.length === 0 ? (
                 <div className={FAP_EMPTY}>
-                  {directory.connectionStatus === "connecting" ? "Connecting to agent link..." : "Loading threads..."}
+                  {t("Loading…")}
                 </div>
               ) : directory.threads.length === 0 ? (
-                <div className={FAP_EMPTY}>No active agent threads yet. Create one above to start.</div>
+                <div className={FAP_EMPTY}>{t("No active threads.")}</div>
               ) : (
                 <div className="fap-thread-rows flex flex-col gap-[var(--space-1-5)]">
                   {directory.threads.map((item) => (
@@ -587,7 +673,7 @@ function FapThreadLauncher({
                       className="fap-thread-row flex items-center justify-between gap-[var(--space-2)] w-full px-[var(--space-3)] py-[var(--space-2)] border border-border rounded-md bg-panel text-text text-left cursor-pointer hover:border-border-strong hover:bg-hover"
                       data-testid="fap-thread-item"
                       data-thread-id={item.id}
-                      onClick={() => onSelectThread(item.id, item.harness, directory.harnesses)}
+                      onClick={() => onSelectThread(item.id, item.harness, directory.harnesses, item.title)}
                     >
                       <div className="fap-thread-row-main flex flex-col gap-[2px] min-w-0">
                         <span className="fap-thread-row-title text-text-strong font-semibold overflow-hidden text-ellipsis whitespace-nowrap">{item.title}</span>
@@ -614,6 +700,7 @@ function FapThreadLauncher({
 }
 
 interface FapActiveThreadViewProps extends UseFapThreadOptions {
+  readonly onShowTerminal?: ShowFapTerminal | undefined;
   readonly className?: string | undefined;
   readonly initialDraft: string;
   readonly onDraftChange: (threadId: string, value: string) => void;
@@ -631,6 +718,7 @@ function FapActiveThreadView({
   onDraftChange,
   draftRevision,
   clearDraftIf,
+  onShowTerminal,
   onSwitchToTerminal,
   onBackToThreads,
   ...options
@@ -739,6 +827,18 @@ function FapActiveThreadView({
         </div>
 
         <div className={FAP_HEADER_CONTROLS}>
+          {onShowTerminal && thread.terminalHostId && (
+            <FapTerminalJump
+              className={fapBtnClass("default", true)}
+              hostId={thread.terminalHostId}
+              bootId={options.bootId}
+              thread={options.threadId}
+              turn={state.activeTurnId}
+              transport={options.transport}
+              client={options.client}
+              show={onShowTerminal}
+            />
+          )}
           <label className={FAP_PICKER}>
             <span>Model</span>
             <select
@@ -1041,6 +1141,7 @@ function fileDraftsUnder(shelf: DraftShelf, bootId: string | undefined): void {
  * request cards, and optimistic interrupt controls.
  */
 export function FapThreadView({
+  suspended,
   threadId,
   harness,
   cwd,
@@ -1097,14 +1198,14 @@ export function FapThreadView({
   }, []);
 
   const handleSelectThread = useCallback(
-    (nextThreadId: string, nextHarness?: string, offeredHarnesses?: readonly string[]) => {
+    (nextThreadId: string, nextHarness?: string, offeredHarnesses?: readonly string[], title?: string) => {
       if (offeredHarnesses !== undefined) {
         offeredHarnessesRef.current = { epoch: shelfRef.current.epoch, list: offeredHarnesses };
       }
       const resolvedHarness = nextHarness ?? harness;
       setOpenedFromLauncher(true);
       setSelected({ id: nextThreadId, harness: resolvedHarness });
-      onThreadChange?.(nextThreadId, resolvedHarness);
+      onThreadChange?.(nextThreadId, resolvedHarness, title);
     },
     [harness, onThreadChange],
   );
@@ -1114,6 +1215,7 @@ export function FapThreadView({
     onThreadChange?.(undefined, harness);
   }, [harness, onThreadChange]);
 
+  if (suspended) return null;
   if (activeThreadId === undefined) {
     return (
       <FapThreadLauncher

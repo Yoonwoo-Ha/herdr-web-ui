@@ -3,7 +3,7 @@ import { act, createElement, useEffect } from "react";
 import { openPage, type Page } from "../page.fixture.ts";
 import type { Transport, WebSocketLike } from "../transport.ts";
 import { linkSupport, type LinkSupportHandle } from "./support.ts";
-import { parseFapHarnessList, useFapThreads, type UseFapThreadsOptions, type UseFapThreadsResult } from "./useFapThreads.ts";
+import { parseFapHarnessList, parseFapLaunchCatalog, useFapThreads, type UseFapThreadsOptions, type UseFapThreadsResult } from "./useFapThreads.ts";
 
 function fakeSocket() {
   const sent: Record<string, unknown>[] = [];
@@ -67,6 +67,53 @@ const HELLO_BASE = {
   preset_ceiling: "auto",
   vocabularies: [1, 2],
 };
+
+describe("FAP launch catalog", () => {
+  it("keeps the host's available surfaces, filters unsupported presets and reports missing binaries", () => {
+    const capabilities = { presets: ["full-access", "auto", "accept-edits", "read-only", "unknown"] };
+    const result = { harnesses: [
+      { id: "agy", available: false, surfaces: [{ id: "default", available: false, reason: "binary_missing", capabilities }] },
+      { id: "codex", available: true, capabilities, surfaces: [
+        { id: "app-server", available: false, reason: "probe_failed", capabilities },
+        { id: "exec", label: "Exec", available: true, capabilities: { presets: ["full-access", "auto", "read-only"] } },
+        { id: "terminal", available: true, capabilities: { presets: ["full-access"] } },
+      ] },
+      { id: "claude", available: true, capabilities, surfaces: [] },
+      { id: "agy-acp", available: true, surfaces: [{ id: "acp-v1", available: true, capabilities }] },
+    ] };
+    const catalog = parseFapLaunchCatalog(result, "auto");
+    expect(catalog.choices).toEqual([
+      { id: "codex", surfaces: [{ id: "exec", label: "Exec", presets: ["read-only", "auto"] }] },
+      { id: "agy-acp", surfaces: [{ id: "acp-v1", label: "acp-v1", presets: ["read-only", "accept-edits", "auto"] }] },
+    ]);
+    expect(catalog.unavailable).toContainEqual({ id: "agy / default", reason: "binary missing" });
+    expect(catalog.unavailable).toContainEqual({ id: "codex / app-server", reason: "probe failed" });
+    expect(parseFapHarnessList(result)).toEqual(["codex", "agy-acp"]);
+  });
+
+  it("offers no launch for an ambiguous, incomplete or unsupported discovery response", () => {
+    const capabilities = { presets: ["full-access"] };
+    const result = { harnesses: [
+      { id: "agy", available: false, surfaces: [{ id: "acp", available: true, capabilities }] },
+      { id: "claude", available: true, capabilities, surfaces: "broken" },
+      { id: "codex", available: true, surfaces: [{ id: "exec", available: true }] },
+      { id: "test", available: true, capabilities },
+    ] };
+    expect(parseFapLaunchCatalog(result, "read-only").choices).toEqual([]);
+  });
+
+  it("requires both the interactive marker and the native terminal surface before offering the matching ceiling", () => {
+    const capabilities = { presets: ["read-only", "full-access"], interactive_terminal: true };
+    const result = { harnesses: [
+      { id: "agy", available: true, surfaces: [{ id: "terminal-interactive", available: true, capabilities }] },
+      { id: "claude", available: true, surfaces: [{ id: "print", available: true, capabilities }] },
+      { id: "codex", available: true, surfaces: [{ id: "terminal-interactive", available: true, capabilities: { presets: ["full-access"] } }] },
+    ] };
+    expect(parseFapLaunchCatalog(result, "full-access").choices).toEqual([
+      { id: "agy", surfaces: [{ id: "terminal-interactive", label: "terminal-interactive", presets: ["full-access"] }] },
+    ]);
+  });
+});
 
 describe("useFapThreads hook", () => {
   let page: Page | undefined;
@@ -420,19 +467,53 @@ describe("useFapThreads hook", () => {
     expect(latest().harnesses).toEqual(["claude", "codex"]);
     expect(latest().harnesses).not.toContain("unoffered-agent");
 
-    let createPromise!: ReturnType<UseFapThreadsResult["createThread"]>;
     await act(async () => {
-      createPromise = latest().createThread();
+      expect(await latest().createThread()).toBeUndefined();
     });
-    const createCall = await fake.next();
-    expect(createCall).toMatchObject({
-      method: "call",
-      params: { op: "thread_create", params: {} },
-    });
-    expect((createCall["params"] as { params: Record<string, unknown> }).params["harness"]).toBeUndefined();
+    expect(latest().error).toContain("not offered");
+  });
+
+  it("rejects implicit or unsupported authority and refreshes the catalog before another launch", async () => {
+    const fake = fakeSocket();
+    const support = linkSupport(() => {
+      queueMicrotask(() => fake.open());
+      return fake.socket;
+    }, async () => 426, () => true);
+    const { latest, waitForState } = await mountHook({ bootId: "boot-choices", support });
+    const hello = await fake.next();
     await act(async () => {
-      fake.answer({ jsonrpc: "2.0", id: createCall["id"], result: { kind: "ok", thread: "thr-default" } });
-      await createPromise;
+      fake.answer({ jsonrpc: "2.0", id: hello["id"], result: { ...HELLO_BASE, access: "operate", preset_ceiling: "full-access" } });
+    });
+    const list = await fake.next();
+    const methods = await fake.next();
+    const harnesses = [{ id: "agy", available: true, surfaces: [
+      { id: "terminal-interactive", available: true, capabilities: { presets: ["full-access"], interactive_terminal: true } },
+    ] }];
+    await act(async () => {
+      fake.answer({ jsonrpc: "2.0", id: list["id"], result: { kind: "ok", threads: [] } });
+      fake.answer({ jsonrpc: "2.0", id: methods["id"], result: { kind: "ok", harnesses } });
+    });
+    await waitForState(value => !value.loading, "launch choices");
+    const selected = { harness: "agy", surface: "terminal-interactive" };
+    await act(async () => {
+      expect(await latest().createThread({ harness: "agy" })).toBeUndefined();
+      expect(await latest().createThread(selected)).toBeUndefined();
+      expect(await latest().createThread({ ...selected, permission: "read-only" })).toBeUndefined();
+      expect(await latest().createThread({ ...selected, permission: "full-access" })).toBeUndefined();
+    });
+    let pending!: Promise<void>;
+    await act(async () => { pending = latest().refresh(); });
+    const refreshList = await fake.next();
+    const refreshCatalog = await fake.next();
+    expect(refreshCatalog).toMatchObject({ params: { op: "harnesses", params: { refresh: true } } });
+    await act(async () => {
+      fake.answer({ jsonrpc: "2.0", id: refreshList["id"], result: { kind: "ok", threads: [] } });
+      fake.answer({ jsonrpc: "2.0", id: refreshCatalog["id"], result: { kind: "ok", harnesses: [] } });
+      await pending;
+    });
+    expect(latest().harnesses).toEqual([]);
+    await act(async () => {
+      expect(await latest().createThread({ ...selected, permission: "full-access", confirmFullAccess: true })).toBeUndefined();
     });
   });
 

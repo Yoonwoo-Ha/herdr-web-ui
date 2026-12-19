@@ -21,7 +21,7 @@ import { OvisError, assertKnownKeys } from "./errors.ts";
 import type { FapLink, FapLinkMode } from "./fap-client.ts";
 import { type FilesApi, encodeBase64 } from "./files.ts";
 import type { MachineClient, MachinesApi } from "./machine-client.ts";
-import type { TaskAgent, TaskReport } from "../protocol/native-task.ts";
+import type { BackgroundTaskStart, TaskAgent, TaskReport } from "../protocol/native-task.ts";
 import type { NativeClient } from "./core.ts";
 import type { TasksApi } from "./native-tasks.ts";
 import type { SessionsApi } from "./sessions.ts";
@@ -612,15 +612,21 @@ export async function invokeSurface(
       return target.jobs.get(readString(args, "id", toolName, true)).cancel({ signal });
 
     case "tasks.start":
+    case "tasks.background":
     case "tasks.assign": {
       const task = {
         from: readString(args, "from", toolName, true), key: readString(args, "key", toolName, true),
-        agent: readString(args, "agent", toolName, true) as TaskAgent, prompt: readString(args, "prompt", toolName, true),
-        signal,
+        prompt: readString(args, "prompt", toolName, true), parentId: readString(args, "parentId", toolName), signal,
       };
-      if (toolName === "tasks.start") return target.tasks.start({ ...task, label: readString(args, "label", toolName) });
+      const agent = readString(args, "agent", toolName, true);
+      if (toolName === "tasks.background") return target.tasks.start({
+        ...task, agent, backend: "fap", surface: readString(args, "surface", toolName, true),
+        permission: readString(args, "permission", toolName, true) as BackgroundTaskStart["permission"],
+        label: readString(args, "label", toolName), model: readString(args, "model", toolName),
+      });
+      if (toolName === "tasks.start") return target.tasks.start({ ...task, agent: agent as TaskAgent, label: readString(args, "label", toolName) });
       const expected = readObject(args, "target", toolName, true);
-      return target.tasks.assign({ ...task, to: readString(args, "to", toolName, true), target: {
+      return target.tasks.assign({ ...task, agent: agent as TaskAgent, to: readString(args, "to", toolName, true), target: {
         machineId: readString(expected, "machineId", toolName, true),
         paneId: readString(expected, "paneId", toolName, true),
         binding: readString(expected, "binding", toolName, true),
@@ -633,7 +639,10 @@ export async function invokeSurface(
     case "tasks.wait":
       return target.tasks.wait(readString(args, "id", toolName, true), { waitMs: readNumber(args, "waitMs", toolName), signal });
     case "tasks.cancel":
-      return target.tasks.cancel(readString(args, "id", toolName, true), { by: readString(args, "by", toolName, true), signal });
+    case "tasks.interrupt":
+      return target.tasks.cancel(readString(args, "id", toolName, true), {
+        by: readString(args, "by", toolName, true), ...(toolName === "tasks.interrupt" && { backend: "fap" as const }), signal,
+      });
     case "tasks.artifact":
       return target.tasks.artifact(readString(args, "id", toolName, true), readString(args, "path", toolName, true), { signal });
     case "tasks.report":

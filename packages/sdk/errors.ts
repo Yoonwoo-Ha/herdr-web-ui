@@ -72,6 +72,7 @@ const HOST_ERROR_CODES: ReadonlySet<string> = new Set([
   "no_model_control", "model_in_terminal", "invalid_model_choice", "model_change_failed", "session_history_busy", "session_in_use",
   "invalid_job", "job_target_changed", "job_busy", "job_missing", "job_unavailable", "job_limit", "job_starting", "job_key_reused",
   "artifact_missing", "worker_unconfirmed", "invalid_task", "task_access", "task_missing", "task_limit", "task_busy", "task_key_reused", "task_unavailable",
+  "task_unconfirmed", "fap_access", "fap_host_changed", "fap_host_unverified", "fap_unavailable", "fap_unsupported", "fap_refused", "fap_delivery_unknown",
   "task_reported", "task_target_changed", "invalid_report", "invalid_exec", "exec_unsupported", "outcome_unknown",
   ...Object.keys(BROWSER_REFUSALS),
   ...Object.keys(DELEGATION_REFUSALS).map((code) => `delegation_${code}`),

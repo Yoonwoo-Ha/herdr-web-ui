@@ -4,6 +4,7 @@ export interface FapSurfaceLink {
   readonly threadId?: string | undefined;
   readonly harness?: string | undefined;
   readonly cwd?: string | undefined;
+  readonly tasks?: true | undefined;
 }
 
 const FAP_PARAMS = ["fap", "fap_thread", "fap_harness", "fap_cwd"] as const;
@@ -43,13 +44,14 @@ export function readFapLink(search: string): FapSurfaceLink | null {
   const query = new URLSearchParams(search);
   const flag = query.get("fap");
   const threadId = sanitizeThreadId(query.get("fap_thread"));
-  const enabled = flag === "1" || flag === "true" || threadId !== undefined;
+  const enabled = flag === "1" || flag === "true" || flag === "tasks" || threadId !== undefined;
   if (!enabled) return null;
 
   const harness = sanitizeHarness(query.get("fap_harness"));
   const cwd = sanitizeLinkCwd(query.get("fap_cwd")) ?? undefined;
 
   return {
+    ...(flag === "tasks" && threadId === undefined && { tasks: true as const }),
     ...(threadId !== undefined ? { threadId } : {}),
     ...(harness !== undefined ? { harness } : {}),
     ...(cwd !== undefined ? { cwd } : {}),
@@ -67,8 +69,8 @@ export function stripFapParams(search: string): string {
 export function writeFapParams(search: string, link: FapSurfaceLink): string {
   const query = new URLSearchParams(search);
   for (const name of FAP_PARAMS) query.delete(name);
-  query.set("fap", "1");
   const threadId = sanitizeThreadId(link.threadId);
+  query.set("fap", link.tasks && threadId === undefined ? "tasks" : "1");
   if (threadId !== undefined) {
     query.set("fap_thread", threadId);
   }

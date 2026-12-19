@@ -9,6 +9,7 @@ import { type ChildPipe, type Command, spawnLinkServe } from "./link-serve.ts";
 
 const fake = fileURLToPath(new URL("./link-serve.fake.ts", import.meta.url));
 const UUID = "00000000-0000-7000-8000-0000000000c1";
+const HOST = "00000000-0000-4000-8000-00000000fa11";
 
 /** A timer the test fires by hand: what the bridge would wait for runs only when the test says so. */
 function manualTimer() {
@@ -64,6 +65,31 @@ function setup(env: Record<string, string> = {}, options: { timer?: Timer; callM
 }
 
 describe("the bridge to link serve", () => {
+  it("never writes a pinned operation to a different host or on a revoked grant", async () => {
+    const { bridge, sent } = setup();
+    let dispatched = false;
+    const onDispatch = () => { dispatched = true; };
+    const changed = await bridge.callOnHost("other", "thread_create", {}, { onDispatch });
+    expect(changed).toMatchObject({ kind: "error", error: { details: { reason: "host_changed" } } });
+    const denied = await bridge.callOnHost(HOST, "thread_create", {}, { onDispatch, allowed: () => false });
+    expect(denied).toMatchObject({ kind: "error", error: { code: "scope_denied" } });
+    expect(dispatched).toBe(false);
+    expect(sent().filter(line => line.includes('"method":"call"'))).toHaveLength(0);
+  });
+
+  it("rechecks permission on each new pipe but marks dispatch once", async () => {
+    const { bridge, sent } = setup({ FAKE_FIRST: "goodbye" });
+    let dispatches = 0;
+    let checks = 0;
+    const result = await bridge.callOnHost(HOST, "thread_create", {}, {
+      onDispatch() { dispatches++; },
+      allowed: () => ++checks === 1,
+    });
+    expect(result).toMatchObject({ kind: "error", error: { code: "scope_denied" } });
+    expect([dispatches, checks]).toEqual([1, 2]);
+    expect(sent().filter(line => line.includes("thread_create"))).toHaveLength(1);
+  });
+
   it("writes the frames as the spec writes them", async () => {
     const { bridge, sent } = setup();
     expect(await bridge.call("thread_create", { harness: "codex", prompt: "Run the full suite" })).toMatchObject({ kind: "ok", prompt: { turn_id: "t0001" } });

@@ -1,6 +1,6 @@
 import { JOB_WAIT_MS } from "../protocol/machine-jobs.ts";
 import { EXEC_MAX_SECONDS } from "../protocol/machine-exec.ts";
-import { TASK_AGENTS, TASK_ARTIFACT_MAX, TASK_REPORT_MAX, TASK_WAIT_MS } from "../protocol/native-task.ts";
+import { BACKGROUND_PERMISSIONS, TASK_AGENTS, TASK_ARTIFACT_MAX, TASK_REPORT_MAX, TASK_WAIT_MS } from "../protocol/native-task.ts";
 import { SESSION_HISTORY_AGENTS } from "../protocol/session-history.ts";
 import { DEFAULT_MAX_FILE_READ_BYTES } from "./files.ts";
 
@@ -32,14 +32,17 @@ const JOB_ID = { type: "string", minLength: 1, description: "The job ID returned
 const JOB_READ = { category: "jobs", access: "read", readOnly: false } as const;
 const JOB_BY_ID = { type: "object", required: ["id"], additionalProperties: false, properties: { ...MACHINE_ID_PROP, id: JOB_ID } } as const;
 
-const TASK_ID = { type: "string", minLength: 1, description: "Task ID from tasks.start or tasks.assign." };
+const TASK_ID = { type: "string", minLength: 1, description: "Task ID from tasks.start, tasks.assign or tasks.background." };
 const TASK_PANE = { type: "string", minLength: 1, description: "Your own pane ID on this PC." };
 const TASK_READ = { category: "tasks", access: "read", readOnly: false } as const;
 const TASK_WRITE = { category: "tasks", access: "write" } as const;
 const TASK_FIELDS = {
   from: TASK_PANE, agent: { type: "string", enum: TASK_AGENTS }, key: { type: "string", minLength: 1, maxLength: 128 },
   prompt: { type: "string", minLength: 1, maxLength: 19000 },
+  parentId: { type: "string", minLength: 36, maxLength: 36, description: "Optional parent task UUID for grouping in this workspace. Grants no additional access." },
 };
+const TASK_LABEL = { type: "string", minLength: 1, maxLength: 80 };
+const TASK_CANCEL = { type: "object", additionalProperties: false, required: ["id", "by"], properties: { id: TASK_ID, by: TASK_PANE } } as const;
 const DELEGATE_TARGET = {
   type: "object", description: "The target row's target from sessions.list.",
   properties: { machineId: { type: "string" }, paneId: { type: "string" }, binding: { type: "string", minLength: 1 } },
@@ -139,7 +142,18 @@ export const OVIS_SDK_SURFACE: readonly OvisSurfaceEntry[] = [
     ...TASK_WRITE, name: "tasks.start",
     description: "Open a native agent in a new tab in your workspace and delegate once its conversation is verified. Reuse the same key on a lost response. Follow the ID with tasks.wait.",
     inputSchema: { type: "object", additionalProperties: false, required: ["from", "agent", "key", "prompt"], properties: {
-      ...TASK_FIELDS, label: { type: "string", minLength: 1, maxLength: 80 },
+      ...TASK_FIELDS, label: TASK_LABEL,
+    } },
+  },
+  {
+    ...TASK_WRITE, name: "tasks.background",
+    description: "Start a tracked FAP task on this PC only when the person chooses background execution. Select an available harness, surface and approved permission preset. Keep the same key for retries and follow the ID with tasks.wait.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["from", "agent", "key", "prompt", "surface", "permission"], properties: {
+      ...TASK_FIELDS, label: TASK_LABEL,
+      agent: { type: "string", minLength: 1, maxLength: 128, description: "Harness ID from agents.harnesses." },
+      surface: { type: "string", minLength: 1, maxLength: 128, description: "Exact surface ID offered by this harness." },
+      permission: { type: "string", enum: BACKGROUND_PERMISSIONS },
+      model: { type: "string", minLength: 1, maxLength: 256 },
     } },
   },
   {
@@ -151,12 +165,12 @@ export const OVIS_SDK_SURFACE: readonly OvisSurfaceEntry[] = [
   },
   {
     ...TASK_READ, name: "tasks.list",
-    description: "List recent native tasks and their worker reports on this PC, newest first.",
+    description: "List recent native and background tasks and their worker reports on this PC, newest first.",
     inputSchema: { type: "object", additionalProperties: false, properties: {} },
   },
   {
     ...TASK_READ, name: "tasks.read",
-    description: "Read a native task by ID, including its worker report and artifact paths when provided.",
+    description: "Read a task by ID, including its worker report and artifact paths when provided.",
     inputSchema: { type: "object", additionalProperties: false, required: ["id"], properties: { id: TASK_ID } },
   },
   {
@@ -168,8 +182,13 @@ export const OVIS_SDK_SURFACE: readonly OvisSurfaceEntry[] = [
   },
   {
     ...TASK_WRITE, name: "tasks.cancel",
-    description: "Stop a pending handoff or release a task already delivered. Leaves the worker and its tab running.",
-    inputSchema: { type: "object", additionalProperties: false, required: ["id", "by"], properties: { id: TASK_ID, by: TASK_PANE } },
+    description: "Stop a pending native handoff or release a task already delivered. Leaves the worker and its tab running.",
+    inputSchema: TASK_CANCEL,
+  },
+  {
+    ...TASK_WRITE, name: "tasks.interrupt",
+    description: "Interrupt the recorded turn of a background task you started. Leaves the FAP thread open. Check the returned state before taking over.",
+    inputSchema: TASK_CANCEL,
   },
   {
     ...TASK_WRITE, name: "tasks.report",

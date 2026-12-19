@@ -63,6 +63,7 @@ const DEFAULT_FANOUT_CONCURRENCY = 4;
 
 export interface MachineClientFactoryDeps {
   readonly transport: OvisTransport;
+  readonly fapMode?: FapLinkMode;
   readonly getFapLink: (machineId?: string, mode?: FapLinkMode) => FapLink;
   readonly closeFapLink: (machineId?: string, mode?: FapLinkMode) => Promise<void>;
   readonly trackEventStream: TrackEventStream;
@@ -71,7 +72,7 @@ export interface MachineClientFactoryDeps {
 /** Creates a machine-scoped client view sharing the parent transport and FAP link lifecycle. */
 export function createMachineClient(id: string, deps: MachineClientFactoryDeps): MachineClient {
   const streams = eventScope(deps.trackEventStream);
-  const native = createNativeClient({ transport: deps.transport }, id, streams.track);
+  const native = createNativeClient({ transport: deps.transport }, id, streams.track, deps.fapMode);
   const scopeId = native.id === "local" ? undefined : native.id;
   const close = async (): Promise<void> => {
     await Promise.all([streams.close(), deps.closeFapLink(scopeId)]);

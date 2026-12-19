@@ -7,6 +7,7 @@ import { createAgentsApi, createOvisLink } from "../../../packages/sdk/fap.ts";
 import { createServer, type ServerInstance } from "../index.ts";
 import * as fapBridge from "../services/fap/bridge.ts";
 import { MAX_SESSIONS } from "./fap-routes.ts";
+import { FAP_TERMINAL_PATH } from "../../../packages/protocol/fap-terminal.ts";
 
 const fake = fileURLToPath(new URL("../services/fap/link-serve.fake.ts", import.meta.url));
 const stateDir = mkdtempSync(join(tmpdir(), "ovis-fap-route-"));
@@ -109,6 +110,15 @@ describe("the /ws routes keep today's answers", () => {
 });
 
 describe("/ws/fap", () => {
+  it("rejects a watcher or a caller-supplied terminal address before looking up a worker", async () => {
+    const post = (caller: Caller) => fetch(`http://127.0.0.1:${app.port}${FAP_TERMINAL_PATH}`, {
+      method: "POST", headers: { ...authorization(caller), "content-type": "application/json" },
+      body: JSON.stringify({ thread: crypto.randomUUID(), hostId: "host", bootId: "server", to: "t42" }),
+    });
+    expect((await post("watch")).status).toBe(403);
+    expect((await post("owner")).status).toBe(400);
+  });
+
   it("lets an SDK orchestrator inspect panes and real FAP threads through one read link", async () => {
     const link = createOvisLink({ url: `http://127.0.0.1:${app.port}`, token: "owner-token" });
     try {

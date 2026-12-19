@@ -21,6 +21,24 @@ const me = await client.sessions.self({
 console.log(me.paneId, me.workspaceId)
 ```
 
+For a visible worker, use `client.tasks.start({ from: me.paneId, agent, key, prompt })`.
+Use `tasks.assign` with the selected `to` and `target` for an existing tab. When the person
+requests FAP, confirm the harness and surface with `client.agents.harnesses()`, then opt in
+on that task. Keep the UUID before submitting the request.
+
+```ts
+const key = crypto.randomUUID()
+const worker = await client.tasks.start({
+  from: me.paneId, key, backend: "fap", agent: "agy-acp", surface: "acp-v1",
+  permission: "read-only", prompt: "Review this diff without editing. Report findings with file and line.",
+})
+const next = await client.tasks.wait(worker.id, { waitMs: 60000 })
+console.log(next.id, next.state, next.waiting, next.report?.outcome)
+```
+
+Read `ovis sdk guide orchestration` for parallel reviews. For two independent scopes,
+submit both before waiting and keep each task's ID, key and outcome separate.
+
 For a long program on a named machine, save a fresh request key before starting.
 Keep the job ID with that machine ID. The caller can close and reconnect.
 

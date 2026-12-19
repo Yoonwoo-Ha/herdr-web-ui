@@ -58,6 +58,7 @@ describe("fapRefusal and fapSessionMode", () => {
       status: () => { bridgeTouched = true; return { state: "none" as const }; },
       hello: () => { bridgeTouched = true; throw new Error("should not call bridge"); },
       call: () => { bridgeTouched = true; throw new Error("should not call bridge"); },
+      callOnHost: () => { bridgeTouched = true; throw new Error("should not call bridge"); },
       subscribe: () => { bridgeTouched = true; throw new Error("should not call bridge"); },
       close: async () => { bridgeTouched = true; },
     };

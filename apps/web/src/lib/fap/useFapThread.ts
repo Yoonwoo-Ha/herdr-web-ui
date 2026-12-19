@@ -949,6 +949,8 @@ export interface UseFapThreadOptions {
 
 export interface UseFapThreadResult {
   readonly connectionStatus: FapConnectionStatus;
+  /** Present only on an identified, operating link that can read thread references. */
+  readonly terminalHostId?: string | undefined;
   readonly unavailable?: LinkUnavailable | undefined;
   readonly readOnly: boolean;
   readonly actionError?: string | undefined;
@@ -996,6 +998,7 @@ export function useFapThread(options: UseFapThreadOptions): UseFapThreadResult {
     createInitialFapThreadState,
   );
   const [connectionStatus, setConnectionStatus] = useState<FapConnectionStatus>("connecting");
+  const [terminalHostId, setTerminalHostId] = useState<string | undefined>();
   const [unavailable, setUnavailable] = useState<LinkUnavailable | undefined>(undefined);
   const [readOnly, setReadOnly] = useState(false);
   const [actionError, setActionError] = useState<string | undefined>(undefined);
@@ -1042,6 +1045,7 @@ export function useFapThread(options: UseFapThreadOptions): UseFapThreadResult {
     threadRef.current = undefined;
     readOnlyRef.current = true;
     setConnectionStatus("connecting");
+    setTerminalHostId(undefined);
     setUnavailable(undefined);
     setReadOnly(false);
     setActionError(undefined);
@@ -1061,6 +1065,7 @@ export function useFapThread(options: UseFapThreadOptions): UseFapThreadResult {
       let agentsApi: AgentsApi;
       let activeLink: FapLink;
       let offeredOps: readonly string[] = [];
+      let hostId: string | undefined;
 
       if (client !== undefined) {
         const link = client.fapLink();
@@ -1072,6 +1077,7 @@ export function useFapThread(options: UseFapThreadOptions): UseFapThreadResult {
           readOnlyRef.current = isReadOnly;
           setReadOnly(isReadOnly);
           offeredOps = hello.ops;
+          hostId = hello.host_id;
         } catch (error) {
           if (cancelled || streamController.signal.aborted) return;
           setUnavailable(error instanceof LinkUnavailableError ? error.why : { reason: "lost" });
@@ -1114,6 +1120,7 @@ export function useFapThread(options: UseFapThreadOptions): UseFapThreadResult {
           readOnlyRef.current = isReadOnly;
           setReadOnly(isReadOnly);
           offeredOps = hello.ops;
+          hostId = hello.host_id;
         } catch (error) {
           if (cancelled || streamController.signal.aborted) {
             void result.link.close();
@@ -1170,6 +1177,7 @@ export function useFapThread(options: UseFapThreadOptions): UseFapThreadResult {
       }
 
       threadRef.current = threadHandle;
+      if (!readOnlyRef.current && offeredOps.includes("thread_read") && typeof hostId === "string") setTerminalHostId(hostId);
       setConnectionStatus("connected");
 
       try {
@@ -1374,6 +1382,7 @@ export function useFapThread(options: UseFapThreadOptions): UseFapThreadResult {
 
   return {
     connectionStatus,
+    terminalHostId: connectionStatus === "connected" ? terminalHostId : undefined,
     unavailable,
     readOnly,
     actionError,

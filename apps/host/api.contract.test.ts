@@ -1,5 +1,5 @@
 import type { SystemReport } from "../../packages/protocol/system.ts";
-import type { TaskAssignRequest } from "../../packages/protocol/protocol.ts";
+import type { BackgroundTaskStart, TaskAssignRequest } from "../../packages/protocol/protocol.ts";
 import { describe, expect, it, beforeAll, afterAll, afterEach, spyOn } from "bun:test";
 import { DEVICE_COOKIE_CLEARED } from "./services/access/auth.ts";
 import { Database } from "bun:sqlite";
@@ -1401,6 +1401,21 @@ describe("Portal API", () => {
 });
 
 describe("mutation body validation", () => {
+  it("keeps background launches opt-in and refuses caller-supplied programs, cwd and permissions outside the catalog", async () => {
+    const task: BackgroundTaskStart = {
+      from: "caller", agent: "agy", key: crypto.randomUUID(), prompt: "Review",
+      backend: "fap", surface: "default", permission: "read-only",
+    };
+    for (const patch of [{ backend: "native" }, { surface: "" }, { cwd: "/other" }, { args: ["--mode", "auto"] },
+      { permission: undefined }, { permission: "inherit" }, { agent: "other/agy" }, { model: "-x" }, { parentId: "focus" }]) {
+      const response = await fetch(base() + "/api/native-tasks/background", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...task, ...patch }),
+      });
+      expect(response.status).toBe(400);
+      expect((await response.json() as ApiError).error.code).toBe("invalid_task");
+    }
+  });
+
   it("requires an existing worker selection and refuses launch flags on a tracked assignment", async () => {
     const task: TaskAssignRequest = {
       from: "caller", to: "worker", agent: "agy", key: crypto.randomUUID(), prompt: "Review", target: "selection",

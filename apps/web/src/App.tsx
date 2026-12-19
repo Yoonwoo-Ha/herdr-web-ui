@@ -2,7 +2,7 @@ import { RosterContext, useRosterMachines } from "./lib/rosterStore.ts";
 import { cn } from "./components/ui/cn.ts";
 import { PagePcs } from "./components/PagePcs.tsx";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Bell, CircleHelp, FolderOpen, GitPullRequest, Link, PanelsTopLeft, Search, TextSearch } from "lucide-react";
+import { Bell, CircleHelp, FolderOpen, GitPullRequest, Link, MessagesSquare, PanelsTopLeft, Search, TextSearch } from "lucide-react";
 
 import type { HerdrPane, PaneDirection } from "../../../packages/protocol/protocol.ts";
 import { authenticate, declinePendingKey, fetchAgentKinds, movePaneBeside, shareSeen, swapPaneWith } from "./lib/api.ts";
@@ -36,7 +36,7 @@ import { useSettingsDialog } from "./lib/useSettingsDialog.ts";
 import { usePhoneSheetBack } from "./lib/sheetHistory.ts";
 import { SHEET_QUERY } from "./lib/sheets.ts";
 import { linksSomewhere, readLink } from "./lib/deepLink.ts";
-import { pageAddress, pageSearch } from "./lib/pageQuery.ts";
+import { pageSearch } from "./lib/pageQuery.ts";
 import { copyText } from "./lib/clipboard.ts";
 import { AppLayoutContext, appLayoutOf, MachineContext } from "./lib/machineContext.tsx";
 import { addPcExit, addPcMoreItem, MachineActionBanner, MachineSidebar } from "./components/MachineSidebar.tsx";
@@ -149,9 +149,9 @@ import { linkSelects, useLinkLanding, useMachineGone, useNotificationTargets, us
 import { useAddressBar } from "./lib/useAddressBar.ts";
 import { sessionMenuLines, sizeWords, useSessionStats, workedWords } from "./lib/sessionStats.ts";
 import { LazyFilesHost, LazySurface } from "./components/LazySurface.tsx";
-import { FapThreadView, FilesDialog, SettingsDialog, SetupGuide } from "./components/lazySurfaces.ts";
+import { FapWorkspace, FilesDialog, SettingsDialog, SetupGuide } from "./components/lazySurfaces.ts";
 import { FileViewer } from "./components/lazyViewers.ts";
-import { readFapLink, stripFapParams, writeFapParams, type FapSurfaceLink } from "./lib/fapSurface.ts";
+import { useFapSurface } from "./lib/useFapSurface.ts";
 
 import { AppHeader, AppStarting } from "./AppHeader.tsx";
 import { AppPaneSlots } from "./AppPaneSlots.tsx";
@@ -217,72 +217,6 @@ export function App() {
     const link = readLink(pageSearch());
     return loadedOnSettingsEntry() ? { ...link, settings: null, section: null } : link;
   });
-  const [fapSurface, setFapSurface] = useState<{
-    readonly link: FapSurfaceLink | null;
-    readonly open: boolean;
-    readonly activated: boolean;
-  }>(() => {
-    const initial = readFapLink(pageSearch());
-    return { link: initial, open: initial !== null, activated: initial !== null };
-  });
-  const fapLink = fapSurface.link;
-  const fapOpen = fapSurface.open;
-  const fapActivated = fapSurface.activated;
-  const fapOpenRef = useRef(fapOpen);
-  fapOpenRef.current = fapOpen;
-  const closeFapSurface = useCallback(() => {
-    fapOpenRef.current = false;
-    setFapSurface((prev) => (prev.open ? { ...prev, open: false } : prev));
-    const nextSearch = stripFapParams(pageSearch());
-    if (nextSearch !== pageSearch()) {
-      window.history.replaceState(window.history.state, "", pageAddress(window.location.pathname, nextSearch, window.location.hash));
-    }
-  }, []);
-  const closeFapIfOpen = useCallback(() => {
-    if (fapOpenRef.current) closeFapSurface();
-  }, [closeFapSurface]);
-  const toggleFapSurface = useCallback(() => {
-    const nextOpen = !fapOpenRef.current;
-    fapOpenRef.current = nextOpen;
-    if (nextOpen) {
-      const active = fapLink ?? {};
-      setFapSurface({ link: active, open: true, activated: true });
-      const nextSearch = writeFapParams(pageSearch(), active);
-      if (nextSearch !== pageSearch()) {
-        window.history.replaceState(window.history.state, "", pageAddress(window.location.pathname, nextSearch, window.location.hash));
-      }
-    } else {
-      setFapSurface((prev) => (prev.open ? { ...prev, open: false } : prev));
-      const nextSearch = stripFapParams(pageSearch());
-      if (nextSearch !== pageSearch()) {
-        window.history.replaceState(window.history.state, "", pageAddress(window.location.pathname, nextSearch, window.location.hash));
-      }
-    }
-  }, [fapLink]);
-  const handleFapThreadChange = useCallback((threadId: string | undefined, harness?: string) => {
-    setFapSurface((prev) => {
-      const next: FapSurfaceLink = {
-        ...(prev.link ?? {}),
-        threadId,
-        ...(harness !== undefined ? { harness } : {}),
-      };
-      const nextSearch = writeFapParams(pageSearch(), next);
-      if (nextSearch !== pageSearch()) {
-        window.history.replaceState(window.history.state, "", pageAddress(window.location.pathname, nextSearch, window.location.hash));
-      }
-      return { ...prev, link: next };
-    });
-  }, []);
-  const handleFapPop = useCallback((search: string) => {
-    const parsed = readFapLink(search);
-    if (parsed !== null) {
-      fapOpenRef.current = true;
-      setFapSurface({ link: parsed, open: true, activated: true });
-    } else if (fapOpenRef.current) {
-      fapOpenRef.current = false;
-      setFapSurface((prev) => (prev.open ? { ...prev, open: false } : prev));
-    }
-  }, []);
   useRecentFolderMemory({ machines });
   const { selectedMachineId, setSelectedMachineId, selectedMachine, snapshot } = useSelectedMachine({ initialLink, machines });
   const { machinesRef } = useMachinesRef({ machines, store });
@@ -452,7 +386,7 @@ export function App() {
   const { selectedMachineRef, selectTarget, selectTargetRef, picks, takesKeyboard } = useSelectTarget({ selectedMachineId, setConnected, setConnectedBefore, setSelectedMachineId, setSelectedPaneId, setAutoSelected, setDrawerOpen, setOutputStopped, setNotificationViewTarget, setTerminalPeek, pendingLink, pendingFile, setLinkLanded, selectionHint, selectionSince, rosterSeq, snapshot, selectedMachine, selectedPaneId, setHeaderNote, linkTick, movingPanes, onPick: () => { setupGuide.stepAside(); } });
 
   const { selectPane } = useSelectPane({ pendingLink, pendingFile, setLinkLanded, selectionHint, selectedPaneId, setSelectedPaneId, setNotificationViewTarget, setTerminalPeek, setAutoSelected, setDrawerOpen, setHeaderNote, onPick: (id, leaves) => {
-    if (fapOpenRef.current) closeFapSurface();
+    closeFapSurface();
     if (leaves) startPaneTiming(paneStorageId(selectedMachineId, id));
     picks.current += 1; setupGuide.stepAside();
   } });
@@ -500,6 +434,17 @@ export function App() {
   const { selectedPane } = useSelectedPane({ store, selectedMachineId, snapshot, selectedPaneId });
   useScreenWakeLock(settings.keepScreenOn && locked === false && selectedPane !== null);
   const { selectedWorkspace, presentedPaneId } = useSelectedLayout({ selectedPane, snapshot, drawerOpen, selectedMachineId, selectedPaneId, setSelectedPaneId, setAutoSelected });
+  const fapBoot = health?.web_ui?.boot_id ?? undefined;
+  const localWorkspace = selectedMachineId === LOCAL_MACHINE ? selectedWorkspace?.workspace_id : undefined;
+  const scope = fapBoot && linkLanded && selectedWorkspace
+    ? JSON.stringify([noticeScope, fapBoot, selectedMachineId, selectedWorkspace.workspace_id, snapshot?.herdr_lifetime]) : undefined;
+  const { open: fapOpen, link: fapLink, tabs: fapTabs, toggle: toggleFapSurface, close: closeFapSurface,
+    pop: handleFapPop, navigate: navigateFap, dismiss: dismissFapTab } = useFapSurface(scope, locked);
+  const [expandFap, setExpandFap] = useState(false);
+  const canDockFap = filePanelAvailable && !!localWorkspace && !guideShown && !webPage
+    && !(filesOpen && filesDocked) && !(viewing && fileDocked);
+  const fapDocked = canDockFap && fapOpen && !expandFap;
+  const fapCoversPane = fapOpen && !fapDocked;
   const tabStripMounted = selectedPane !== null && selectedWorkspace !== null;
   const targetHerdr = selectedMachineId === "local" ? health?.herdr : selectedMachine?.herdr;
   const appLayout = appLayoutOf(targetHerdr);
@@ -536,11 +481,11 @@ export function App() {
       finishPaneTiming(paneStorageId(selectedMachineId, selectedPaneId), () => paneContentPresented(contentKey) && !paneCovered());
   }, [contentKey, contentReady, dialogCover, drawerOpen, selectedMachineId, selectedPaneId]);
   const panePresence = useCallback((): PanePresence => !(locked === false && linkLanded && pendingFile.current === null && pendingCreate.current === null
-    && !drawerOpen && !settingsOpen && !newSessionOpen && !fapOpen
+    && !drawerOpen && !settingsOpen && !newSessionOpen && !fapCoversPane
     && !(filesOpen && !filesDocked) && !machineDialog && !paletteOpen && !diffViewing && !(viewing && !fileDocked)
     && !dialogCover && !paneCovered()) ? "covered"
     : contentReady && paneContentPresented(contentKey) ? "front" : "loading",
-  [locked, linkLanded, drawerOpen, settingsOpen, newSessionOpen, fapOpen, filesOpen, filesDocked, machineDialog, paletteOpen, diffViewing, viewing, fileDocked, dialogCover, contentReady, contentKey]);
+  [locked, linkLanded, drawerOpen, settingsOpen, newSessionOpen, fapCoversPane, filesOpen, filesDocked, machineDialog, paletteOpen, diffViewing, viewing, fileDocked, dialogCover, contentReady, contentKey]);
   const agentOf = (machineId: string, paneId: string) => machines.find((machine) => machine.id === machineId)?.snapshot?.panes.find((pane) => pane.pane_id === paneId)?.agent;
   const { pickView, setView } = usePaneViewPicks({ setViewPicks, setNotificationViewTarget, setTerminalPeek, setLens, setAutoSelected, selectedPaneId, selectedMachineId, view, agentOf });
   const { unsentFor, openUnsent, closeUnsent, recover } = useUnsentRecovery({ selectedMachineId, selectedPaneId, setView, pickView });
@@ -576,7 +521,7 @@ export function App() {
     selectPane, snapshotRef, selectedPaneId, selectedMachineId, selectedPane, reorderCoordinator, load, afterTabCreate, settings, updateSettings, resolvedTheme, setView, view,
     terminalPeek, endPeek, setDrawerOpen, setSidebarCollapsed, openSidebarFilter, paneControls, paneActionsRef, setNewSessionMachineId, setNewTab, setNewSessionOpen,
     setSessionHistory, setWorktreeFor, tabStripMounted, appLayout, requestRename, requestCloseTab, selectionRef, movingPanes, selectTarget, selectTargetRef, picks,
-    machinesRef, shownMachinesRef, closeFapIfOpen, followPaneMove, moveRefused, layoutRefused, openPalette, lenses, setFindRequest, setSettingsSection, setSettingsOpen, setUpdateRemote, addPcFocusReturn,
+    machinesRef, shownMachinesRef, closeFapIfOpen: closeFapSurface, followPaneMove, moveRefused, layoutRefused, openPalette, lenses, setFindRequest, setSettingsSection, setSettingsOpen, setUpdateRemote, addPcFocusReturn,
     setAddPcPreset, setMachineDialog, auth, canSignOut, lock, bell, enableNotifications, revealFiles, canReopenPanel, reopenClosedPanel, openWebPage, selectedSearchable,
     requestSearch, split, soloSlot, guideShown, paneLocked
   });
@@ -593,7 +538,7 @@ export function App() {
   const sidebarMachines = useShownMachines({ machines, selectedMachineRef, selectTargetRef, picks, restored: !linkSelects(initialLink) });
   shownMachinesRef.current = sidebarMachines;
   const singlePcLogoutWarning = sidebarMachines.length === 1 ? machineLogoutWarning(selectedMachine) : undefined;
-  const pcSwitch = (name: string, className: string): ReactNode => <HeaderPcSwitch name={name} className={className} machines={sidebarMachines} listed={machines} selectedMachineId={selectedMachineId} logoutWarning={singlePcLogoutWarning} onPick={(machineId, paneId) => { if (fapOpenRef.current) closeFapSurface(); if (paneId !== null) activateSlotOf({ machineId, paneId }); selectTarget(machineId, paneId); }} />;
+  const pcSwitch = (name: string, className: string): ReactNode => <HeaderPcSwitch name={name} className={className} machines={sidebarMachines} listed={machines} selectedMachineId={selectedMachineId} logoutWarning={singlePcLogoutWarning} onPick={(machineId, paneId) => { closeFapSurface(); if (paneId !== null) activateSlotOf({ machineId, paneId }); selectTarget(machineId, paneId); }} />;
   // a lost carrier is told beside the PC's own row; with no such row drawn (none read yet, hidden here,
   // or the sidebar switch's Agents alone) the list says it
   const listError = error ?? (carrierLost !== null && (shownSidebarLists(settings) === "agents" || !sidebarMachines.some((machine) => machine.id === "local")) ? t("Can't reach the PC. Check your connection, then try again.") : null);
@@ -668,6 +613,9 @@ export function App() {
     { id: "palette", label: t("Search panes and actions"), icon: Search, ...(paletteKeys ? { hint: paletteKeys } : {}), run: () => openPalette() },
     ...(foldFind && more ? [{ id: "find-group", label: t("Find…"), icon: TextSearch, run: () => openMoreGroup("find", more.anchor) }] : findInTerminal),
     ...(selectedPane && !wideScreen ? [{ id: "files", label: t("Browse files"), icon: FolderOpen, run: moreFilesRun(actions.counted, () => setFilesOpen(true)) }] : []),
+    ...(!wideScreen && (selectedMachineId === LOCAL_MACHINE || fapOpen) ? [
+      { id: "background-threads", label: t("Background threads"), icon: MessagesSquare, checked: fapOpen, run: toggleFapSurface },
+    ] : []),
     ...(!wideScreen && settings.showPullRequests && selectedMachine?.state === "connected" ? [{ id: "pull-requests", label: t("Pull requests"), icon: GitPullRequest, run: () => setPrOverviewOpen(true) }] : []),
     { id: "copy-link", label: t("Copy link"), icon: Link, run: () => void copyText(window.location.href).then((ok) => { if (ok) setHeaderNote("copied"); }) },
     { id: "alerts", label: t("Alerts"), hint: bell.state, checked: bell.on, title: bell.title, icon: Bell, run: () => void bell.run() },
@@ -762,7 +710,17 @@ export function App() {
   const statusBarShown = wideScreen && keyboardLikely && selectedPane !== null && !guideShown && !fapOpen;
   // the agent link is always this PC's: its carrier is the local terminal socket, read live, not the selected pane's
   // chip (another PC's, or a reconnect grace) nor the last HTTP health read
-  const fapHostConnected = (): boolean => machineSessions.peek(LOCAL_MACHINE)?.socket.connected === true;
+  const fapHostConnected = useCallback(() => machineSessions.peek(LOCAL_MACHINE)?.socket.connected === true, [machineSessions]);
+  // The terminal jump already checked the driver's instance label. Re-read the local roster before changing the view.
+  const openFapPane = (paneId: string, terminalId?: string, lifetime = localSnapshot?.herdr_lifetime): boolean => {
+    const now = machinesRef.current.find(machine => machine.id === LOCAL_MACHINE)?.snapshot;
+    const pane = now?.panes.find(row => row.pane_id === paneId);
+    if (!pane || !lifetime || now?.herdr_lifetime !== lifetime || selectedMachineRef.current !== LOCAL_MACHINE
+      || (terminalId ? pane.terminal_id !== terminalId : !localWorkspace || pane.workspace_id !== localWorkspace)) return false;
+    closeFapSurface();
+    selectTarget(LOCAL_MACHINE, paneId, terminalId ? "terminal" : undefined);
+    return true;
+  };
   // one count per screen: More's dot when no status bar or drawer is shown
   const showWaiting = !statusBarShown && !drawerModal;
   // More's header keeps only the path (the status bar's tooltip has it from 769px) and an omo goal
@@ -791,13 +749,13 @@ export function App() {
     setDrawerOpen(false);
   }, [selectedMachineId]);
   const openWorkspacePr = useCallback((selection: WorkspacePrSelection): void => {
-    if (fapOpenRef.current) closeFapSurface();
+    closeFapSurface();
     selectTarget(selection.machineId, selection.paneId, undefined, false, false);
     setWorkspacePrDialog(selection);
     setDrawerOpen(false);
   }, [closeFapSurface, selectTarget]);
   const machineIds = useMemo(() => machines.map((machine) => machine.id), [machines]);
-  const onRosterOpen = useCallback((machineId: string, paneId: string | null, focusInput = true): void => { if (fapOpenRef.current) closeFapSurface(); selectTarget(machineId, paneId, undefined, false, focusInput); }, [closeFapSurface, selectTarget]);
+  const onRosterOpen = useCallback((machineId: string, paneId: string | null, focusInput = true): void => { closeFapSurface(); selectTarget(machineId, paneId, undefined, false, focusInput); }, [closeFapSurface, selectTarget]);
   const closeDrawer = useCallback((): void => setDrawerOpen(false), []);
   const onSidebarUsageLogin = useCallback((paneId: string): void => { selectTarget("local", paneId, "terminal"); void load(); }, [selectTarget, load]);
   const onSidebarSetup = useCallback((machine: Machine, update = false): void => { setUpdateRemote(update); setMachineDialog(machine); }, []);
@@ -860,7 +818,7 @@ export function App() {
         moreItems={moreItems} chatShown={chatShown} preloadFiles={preloadFiles} phoneTabRow={phoneTabRow} workspaceTabCount={workspaceTabCount}
         stripInHeader={stripInHeader} statusBarShown={statusBarShown} showWaiting={showWaiting} moreBase={moreBase}
         moreCrumbGoal={moreCrumbGoal} filesBeside={filesBeside} toggleFiles={toggleFiles}
-        fapAvailable={fapActivated} fapOpen={fapOpen} onToggleFap={toggleFapSurface}
+        fapAvailable={wideScreen && (selectedMachineId === LOCAL_MACHINE || fapOpen)} fapOpen={fapOpen} onToggleFap={toggleFapSurface}
         onOpenPullRequests={settings.showPullRequests && selectedMachine?.state === "connected" ? () => setPrOverviewOpen(true) : undefined} />
 
       <PanePressContext.Provider value={pressPane}>
@@ -898,7 +856,7 @@ export function App() {
         <StoppedSessionsContext.Provider value={stoppedApi}>
         <OpenFileContext.Provider value={selectedPaneId !== null ? viewFile : null}>
         <WebPanelContext.Provider value={openWebPage}>
-        <div ref={paneColumnRef} className={cn("pane-column flex flex-auto flex-col min-w-0 min-h-0", chatShown && "is-chat", hasTabMenu && "has-tab-menu")} inert={drawerModal || undefined}>
+        <div ref={paneColumnRef} className={cn("pane-column flex flex-auto flex-col min-w-0 min-h-0", fapDocked && "relative pr-[var(--file-panel-shown-w)]", chatShown && "is-chat", hasTabMenu && "has-tab-menu")} inert={drawerModal || undefined}>
         {/* Actionable PC and pairing requests always render directly, never folded into NoticeSlot. */}
         <MachineActionBanner machines={machines} onSetup={(machine, update = false) => { setDrawerOpen(false); setUpdateRemote(update); setMachineDialog(machine); }} />
         <StoppedSessionsNotice api={stoppedApi} pcName={(machineId) => machines.find((machine) => machine.id === machineId)?.name ?? machineId} />
@@ -917,31 +875,23 @@ export function App() {
           onPaired={() => void loadHealth()}
           onOpened={(paneId, agentStarted) => { if (agentStarted) actions.agentStarted("local", paneId);
             if (agentStarted && setupGuide.guide?.reopened !== true) { try { armHints(window.localStorage); } catch {} } setupGuide.finish(() => selectTarget("local", paneId)); void load(); }} /></LazySurface></MachineContext.Provider>}
-        {fapOpen ? (
-          <div
-            className="fap-surface-host"
-            data-testid="fap-surface"
-            style={{ display: "flex", flex: "1 1 auto", flexDirection: "column", minWidth: 0, minHeight: 0 }}
-          >
-            <LazySurface mode="page" onClose={closeFapSurface} resetKey={fapLink?.threadId ?? "list"}>
-              <FapThreadView
-                threadId={fapLink?.threadId}
-                bootId={health?.web_ui?.boot_id ?? undefined}
-                harness={fapLink?.harness}
-                cwd={
-                  fapLink?.cwd ??
-                  (selectedMachineId === LOCAL_MACHINE
-                    ? (selectedPane?.foreground_cwd ?? selectedPane?.cwd ?? undefined)
-                    : undefined)
-                }
-                terminalConnected={fapHostConnected}
-                hostName={machines.find((machine) => machine.id === LOCAL_MACHINE)?.name}
-                onSwitchToTerminal={closeFapSurface}
-                onThreadChange={handleFapThreadChange}
-              />
+        {fapOpen && (
+          <div className={cn("fap-surface-host flex flex-col min-w-0 min-h-0", fapDocked
+            ? "absolute inset-y-0 right-0 w-[var(--file-panel-shown-w)] border-l border-border" : "flex-auto")}
+            data-testid="fap-surface" data-docked={fapDocked}>
+            <LazySurface mode="page" onClose={closeFapSurface} resetKey={fapLink.threadId ?? "list"}>
+              <FapWorkspace link={fapLink} tabs={fapTabs} workspaceId={localWorkspace} bootId={fapBoot}
+                cwd={fapLink.cwd ?? (localWorkspace ? selectedPane?.foreground_cwd ?? selectedPane?.cwd ?? undefined : undefined)}
+                terminalConnected={fapHostConnected} readOnly={viewOnly(LOCAL_MACHINE)}
+                owner={auth?.authenticated === true && auth.role === "drive" && auth.via !== undefined && auth.via !== "open" && auth.via !== "portal" && !viewOnly(LOCAL_MACHINE)}
+                hostName={machines.find(machine => machine.id === LOCAL_MACHINE)?.name}
+                docked={fapDocked} onToggleDock={canDockFap ? () => setExpandFap(value => !value) : undefined}
+                onNavigate={navigateFap} onDismiss={dismissFapTab} onSwitchToTerminal={closeFapSurface}
+                onOpenPane={openFapPane} onShowTerminal={selectedMachineId === LOCAL_MACHINE ? openFapPane : undefined} />
             </LazySurface>
           </div>
-        ) : guideShown ? null :
+        )}
+        {fapCoversPane || guideShown ? null :
         <AppPaneSlots
           apple={apple} terminalFontSize={settings.terminalFontSize} terminalWheelSpeed={settings.terminalWheelSpeed} terminalFontFamily={settings.terminalFontFamily} terminalColors={resolvedEntry.terminal} auth={auth} machines={machines} selectedMachineId={selectedMachineId}
           selectedMachine={selectedMachine} snapshot={snapshot} viewOnly={viewOnly} selectedPaneId={selectedPaneId} terminalPeek={terminalPeek}

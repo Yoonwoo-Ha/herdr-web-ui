@@ -313,6 +313,13 @@ export const CHAT_JA: Record<string, string> = {
   "Reported complete": "完了の報告",
   "Reported blocked": "作業停止の報告",
   "Reported failure": "失敗の報告",
+  "Open thread": "スレッドを開く",
+  "No delegated tasks in this workspace.": "このワークスペースで依頼したタスクはありません。",
+  "Stop turn": "ターンを停止",
+  "Stop waiting for this task? The agent and its tab will stay open.": "このタスクの待機をやめますか？ エージェントとタブは開いたままになります。",
+  "Remove this turn from the queue or interrupt it if running? The thread will stay open.": "待機中ならこのターンを削除し、実行中なら中断しますか？ スレッドは開いたままになります。",
+  "The change was not confirmed. Refresh to check this task.": "変更を確認できませんでした。更新してタスクの状態を確認してください。",
+  "This thread is unavailable on the current host.": "現在のホストではこのスレッドを開けません。",
   "Delegated tasks": "依頼したタスク",
   "Opens the other pane": "相手のペインを開きます",
 };

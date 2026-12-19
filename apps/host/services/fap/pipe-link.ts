@@ -1,5 +1,6 @@
 import type { CallParams, CallerFrame, Delivered, FapError, Hello, Json, JsonObject, Link, LinkRequest, Result, StopSignal, SubscribeParams } from "../../../../packages/fap-link/link.ts";
 import { AGENT_HELLO_MS } from "../../../../packages/protocol/agent-link.ts";
+import { FAP_WHOLE_THREAD } from "../../../../packages/protocol/fap-terminal.ts";
 import { ENV_GIVEN_OPS, RETRY } from "./ops.ts";
 
 /** One line pipe to `link serve`: what is written is one frame per line, `lines` is each line it sends back. */
@@ -44,8 +45,7 @@ const SELECTOR_OPS = new Set([
   "thread_receipt", "thread_send", "thread_interrupt", "thread_retract", "thread_set_model", "thread_set_reasoning",
   "thread_close", "thread_read", "thread_rename", "request_answer", "thread_config_get", "thread_config_set", "entity_cancel",
 ]);
-const WHOLE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const selectorOf = (thread: unknown): "exact" | "bare" => typeof thread === "string" && WHOLE_ID.test(thread) ? "exact" : "bare";
+const selectorOf = (thread: unknown): "exact" | "bare" => typeof thread === "string" && FAP_WHOLE_THREAD.test(thread) ? "exact" : "bare";
 
 /**
  * A call's params checked before anything is opened or sent, as one JSON snapshot: an object, a wait_ms a timer can
@@ -105,6 +105,8 @@ type Reply = { result: JsonObject } | { error: { code: number; message: string }
 type Outcome = Reply | { unsent: true } | { stopped: true } | { lost: true } | { aborted: true } | { late: true; stalled: boolean };
 
 export interface PipeLink extends Link {
+  /** A host-bound call can recheck the actual pipe's hello and its caller immediately before writing. */
+  call(op: string, params: Json, limits?: { readonly signal?: StopSignal; readonly beforeWrite?: (host: Hello) => FapError | undefined }): Promise<Result>;
   /** Settles once the pipe has ended, for any reason. */
   readonly ended: Promise<void>;
   /** How many lines the host has sent: none means it wrote nothing on its stdout. */
@@ -220,7 +222,7 @@ export function pipeLink(pipe: LinePipe, { helloMs = AGENT_HELLO_MS, callMs = 12
 
   const closedError = () => linkFailure("link_closed", "not_reached", "This link to the agent host is closed.");
 
-  const call = async (op: string, params: Json, limits?: { readonly signal?: StopSignal }): Promise<Result> => {
+  const call: PipeLink["call"] = async (op, params, limits) => {
     if (closed) return refused(closedError());
     const checked = preflight(params);
     if ("error" in checked) return refused(checked.error);
@@ -235,6 +237,10 @@ export function pipeLink(pipe: LinePipe, { helloMs = AGENT_HELLO_MS, callMs = 12
     }
     if (!host.ops.includes(op)) {
       return refused({ code: "unsupported", message: `The agent host does not answer ${op}.`, details: { op, host_revision: host.skill_head ?? null } });
+    }
+    if (!ended && !limits?.signal?.aborted) {
+      const refusal = limits?.beforeWrite?.(host);
+      if (refusal) return refused(refusal);
     }
     const selector = selectorFor(op, fields);
     const frame = { op, params: fields, ...(ENV_GIVEN_OPS.has(op) ? { env_given: false } : {}), ...(selector === undefined ? {} : { selector }) } as CallParams;

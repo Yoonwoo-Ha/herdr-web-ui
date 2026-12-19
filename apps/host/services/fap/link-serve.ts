@@ -2,6 +2,7 @@ import { accessSync, constants, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
 import { WINDOW_SECRET_ENV } from "../../../../packages/protocol/machines.ts";
+import { heldCoreEndpoint } from "../../herdr-core/runtime.ts";
 import type { Unavailable } from "../../../../packages/fap-link/socket.ts";
 import type { LinePipe } from "./pipe-link.ts";
 
@@ -51,9 +52,14 @@ export function linkServeCommand(env: Env = process.env, home = homedir(), look:
   return { argv: [bun, script, "link", "serve"] };
 }
 
-/** The child's environment: this host's, without its bridge token and the window's secret. */
-export function childEnv(env: Env = process.env): Record<string, string | undefined> {
+/** Pin the built-in local link to the served core. A custom command chooses its own transport. */
+export function childEnv(env: Env = process.env, endpoint = heldCoreEndpoint()): Record<string, string | undefined> {
   const clean: Record<string, string | undefined> = { ...env };
+  if (env["OVIS_FAP_LINK_COMMAND"] === undefined) {
+    if (endpoint !== null) clean["HC_SOCKET"] = endpoint;
+    delete clean["OVIS_DEVICE_TOKEN"];
+    delete clean["OVIS_HC_ENV"];
+  }
   delete clean["OVIS_TOKEN"];
   delete clean[WINDOW_SECRET_ENV];
   return clean;

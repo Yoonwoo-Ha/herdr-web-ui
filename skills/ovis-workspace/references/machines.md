@@ -6,7 +6,14 @@ workspace or pane ID means something only on the PC it was read from: never carr
 never fall back to this PC when the other one does not answer. `not_found` from `machines.list` means this
 Ovis does not manage PCs: they are managed on the server it connects through. Tell the person and stop.
 
-Native tasks and delegation writes require a direct connection. For a short program on a named PC with
+Task launches, including `tasks.background`, and delegation writes require a direct connection.
+When the person asks to coordinate reviewers across two PCs, keep the local review here.
+Use `sessions.spawn` on the other PC for a visible worker. For a tracked task there, the
+coordinator must run in a pane on that PC and use that PC's own Ovis host. Keep its report
+associated with its machine and task ID. Never copy credentials or assume a matching pane ID
+identifies the same agent on both PCs.
+
+For a short program on a named PC with
 herdr-core, use `machines.exec`. Use the person's selected machine and an absolute directory on it.
 Pass an argument array. Keep secrets out of arguments and output.
 
@@ -32,6 +39,13 @@ If `reason` is present, inspect Terminal. Never repeat a launch after losing a r
 Read the worker's reply with `sessions.read` on the returned PC and pane. This launch does
 not create a local delegation card or a journaled task. For a journaled task, connect to the
 destination host directly from a pane there.
+
+For two independent reviews, choose a workspace on each named PC and verify the relevant
+revision and diff on both. Start at most one review per chosen destination. Keep the exact
+`target`, terminal and pane alongside each machine ID. A read must still match all of them
+and the original prompt. If the selection changed during the read, discard the result and
+offer that PC's Terminal. A launch with an unconfirmed outcome may already have opened a tab.
+Never repeat the batch to recover a missing response.
 
 ## Long jobs
 

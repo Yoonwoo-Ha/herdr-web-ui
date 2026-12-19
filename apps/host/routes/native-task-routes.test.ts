@@ -13,6 +13,7 @@ import * as agy from "../panes/agy-selection.ts";
 import { NativeTasks } from "../core/native-tasks.ts";
 import { DelegationBook } from "../core/delegations.ts";
 import { nativeTaskRoutes } from "./native-task-routes.ts";
+import * as background from "../services/fap/task-worker.ts";
 
 afterEach(() => mock.restore());
 
@@ -27,7 +28,7 @@ type Harness = typeof harnesses[number];
 function host(dir?: string, caller: Harness = "codex", worker: Harness = "codex") {
   const nativeTasks = new NativeTasks(dir);
   const state = { drive: true, readOnly: false, agentStarted: true, replaceWorker: false, session: "first", runtime: "r1", creates: 0, launches: 0, bridge: false,
-    workspace: "w", status: "idle", waiting: false };
+    workspace: "w", status: "idle", waiting: false, owner: true, fapDisabled: false, cwd: process.cwd() };
   const orders: string[] = [];
   const agents = { launch: async (pane: string, launch: { kind: string }) => {
     expect([pane, launch.kind]).toEqual(["B", worker]);
@@ -67,7 +68,7 @@ function host(dir?: string, caller: Harness = "codex", worker: Harness = "codex"
   spyOn(herdr, "paneProcessInfo").mockImplementation(async id => ({ pane_id: id, shell_pid: 123,
     foreground_processes: [{ pid: 456, name: worker, argv: [worker] }] }) as never);
   const passiveSnapshot = async () => ({ herdr_lifetime: state.runtime, workspaces: [{ workspace_id: "w" }], tabs: [], agents: [], panes: ["A", "B"].map(id => ({
-    pane_id: id, terminal_id: id === "B" && state.replaceWorker ? "other" : "terminal-" + id, workspace_id: id === "B" ? state.workspace : "w",
+    pane_id: id, cwd: state.cwd, terminal_id: id === "B" && state.replaceWorker ? "other" : "terminal-" + id, workspace_id: id === "B" ? state.workspace : "w",
     tab_id: "tab-" + id, agent: id === "A" ? caller : worker, agent_status: id === "B" ? state.status : "idle",
     agent_session: (id === "A" ? caller : worker) !== "codex" ? null : { agent: "codex", kind: "id", value: state.session, selection: state.session, source: "ovis:codex" },
   })) });
@@ -79,8 +80,8 @@ function host(dir?: string, caller: Harness = "codex", worker: Harness = "codex"
       const request = new Request(url, init);
       const response = await nativeTaskRoutes({
         request, url, pathname: url.pathname, loginOwner: "token", readOnly: state.readOnly, bridgeAuthorized: state.bridge,
-        permissions: { owner: true, terminalGrant: () => ({ deviceId: "own", readOnly: state.readOnly }) },
-        ctx: { services: { core, devices: { canDrive: () => state.drive } }, peer: { kind: "direct" }, timeout() {} },
+        permissions: { owner: state.owner, terminalGrant: () => ({ deviceId: "own", readOnly: state.readOnly }) },
+        ctx: { services: { core, options: { fapDisabled: state.fapDisabled }, devices: { canDrive: () => state.drive } }, peer: { kind: "direct" }, timeout() {} },
       } as never);
       if (!(response instanceof Response)) throw new Error("no handler");
       return response;
@@ -88,6 +89,140 @@ function host(dir?: string, caller: Harness = "codex", worker: Harness = "codex"
   } });
   return { client, state, orders, created, delegations, nativeTasks, accepted: accepted.promise, acceptedAgain: acceptedAgain.promise };
 }
+
+describe("background task lifecycle", () => {
+  const request = { ...input, backend: "fap", surface: "exec", permission: "read-only" } as const;
+  const ref = { hostId: "server", threadId: "018d1c44-2025-7000-8888-101010101010", turnId: "t0001" };
+  const finished = { state: "done", waiting: false, report: { outcome: "completed", summary: "results", artifacts: [] } } as const;
+
+  it("pins the caller directory, journals a single turn and recovers its result without creating a tab", () =>
+    withTempDir("background-task-", async dir => {
+      const { client, nativeTasks, state, orders } = host(dir);
+      const start = spyOn(background, "startFapTask").mockImplementation(async (args, options) => {
+        expect(args).toMatchObject({ cwd: state.cwd, surface: "exec", permission: "read-only" });
+        expect(await options?.beforeCreate?.()).toBe(true);
+        options?.onDispatch?.();
+        return ref;
+      });
+      const read = spyOn(background, "readFapTask").mockResolvedValueOnce({ state: "working", waiting: true }).mockResolvedValue(finished);
+      const [one, two] = await Promise.all([client.tasks.start(request), client.tasks.start(request)]);
+      expect(one.id).toBe(two.id);
+      expect(await client.tasks.wait(one.id, { waitMs: 1000 })).toMatchObject({ ...ref, workspaceId: "w", backend: "fap", waiting: true });
+      expect(start.mock.calls[0]?.[0].id).toBe(one.id);
+      expect(read.mock.calls[0]?.[0]).toEqual(ref);
+      await expect(client.tasks.start(input)).rejects.toMatchObject({ code: "task_key_reused" });
+      await expect(client.tasks.start({ ...request, permission: "auto" } as const)).rejects.toMatchObject({ code: "task_key_reused" });
+      await expect(client.tasks.report(one.id, { by: "A", outcome: "completed", summary: "forged" })).rejects.toMatchObject({ code: "task_access" });
+      expect([state.creates, state.launches, orders.length]).toEqual([0, 0, 0]);
+      nativeTasks.stop();
+      const restored = host(dir);
+      expect(await restored.client.tasks.start(request)).toMatchObject({ id: one.id, state: "unknown", reason: "host_restarted" });
+      expect(await restored.client.tasks.read(one.id)).toMatchObject(finished);
+      expect((await restored.client.tasks.read(one.id)).reason).toBeUndefined();
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(readFileSync(join(dir, "native-tasks-v1.json"), "utf8")).not.toContain(input.prompt);
+      restored.nativeTasks.stop();
+    }));
+
+  it("never makes background calls for unprivileged, disabled, proxy or revoked requests", async () => {
+    const { client, state } = host();
+    const start = spyOn(background, "startFapTask").mockResolvedValue(ref);
+    const read = spyOn(background, "readFapTask").mockResolvedValue(finished);
+    const task = await client.tasks.start(request);
+    expect(await client.tasks.wait(task.id, { waitMs: 500 })).toMatchObject(finished);
+    for (const change of [{ owner: false }, { fapDisabled: true }, { bridge: true }, { drive: false }, { readOnly: true }]) {
+      const before = { ...state };
+      Object.assign(state, change);
+      await expect(client.tasks.start(request)).rejects.toMatchObject({ code: "task_access" });
+      await expect(client.tasks.read(task.id)).rejects.toMatchObject({ code: "task_access" });
+      if ("owner" in change || "fapDisabled" in change) expect(await client.tasks.list()).toEqual([]);
+      Object.assign(state, before);
+    }
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels a pending launch and refuses a changed runtime or directory before dispatch", async () => {
+    for (const scenario of ["cancel", "replace", "move", "revoke"]) {
+      const { client, state, nativeTasks } = host();
+      const planning = Promise.withResolvers<void>();
+      const gate = Promise.withResolvers<void>();
+      spyOn(background, "startFapTask").mockImplementation(async (_args, options) => {
+        planning.resolve();
+        await gate.promise;
+        expect(await options?.beforeCreate?.()).toBe(false);
+        throw new background.FapTaskError("fap_access");
+      });
+      const task = await client.tasks.start(request);
+      await planning.promise;
+      if (scenario === "cancel") await client.tasks.cancel(task.id, { by: "A", backend: "fap" });
+      if (scenario === "replace") state.runtime = "replaced";
+      if (scenario === "move") state.cwd += "/other";
+      if (scenario === "revoke") state.drive = false;
+      gate.resolve();
+      expect((await nativeTasks.wait(task.id, AbortSignal.timeout(500))).state).toBe(scenario === "cancel" ? "cancelled" : "failed");
+    }
+  });
+
+  it("never treats a dispatched create as cancelled without its receipt, then interrupts only that turn", async () => {
+    const { client } = host();
+    const dispatched = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    spyOn(background, "startFapTask").mockImplementation(async (_, options) => {
+      options?.onDispatch?.();
+      dispatched.resolve();
+      await gate.promise;
+      return ref;
+    });
+    spyOn(background, "readFapTask").mockResolvedValue({ state: "working", waiting: false });
+    const cancel = spyOn(background, "cancelFapTask").mockResolvedValue({ state: "cancelled", waiting: false });
+    const task = await client.tasks.start(request);
+    await dispatched.promise;
+    await expect(client.tasks.cancel(task.id, { by: "A", backend: "fap" })).rejects.toMatchObject({ code: "task_unconfirmed" });
+    gate.resolve();
+    expect(await client.tasks.wait(task.id, { waitMs: 500 })).toMatchObject({ state: "working" });
+    await expect(client.tasks.cancel(task.id, { by: "A" })).rejects.toMatchObject({ code: "task_access" });
+    await expect(client.tasks.cancel(task.id, { by: "B", backend: "fap" })).rejects.toMatchObject({ code: "task_access" });
+    expect(await client.tasks.cancel(task.id, { by: "A", backend: "fap" })).toMatchObject({ state: "cancelled" });
+    expect(cancel.mock.calls[0]?.[0]).toEqual(ref);
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("links only related tasks and never retries a lost create or falls back to another backend", async () => {
+    const { client, state, created, accepted } = host();
+    created.resolve();
+    const parent = await client.tasks.start(input);
+    await accepted;
+    const start = spyOn(background, "startFapTask").mockRejectedValue(new background.FapTaskError("fap_delivery_unknown", true));
+    const child = { ...request, key: "sub-review", from: "B", parentId: parent.id };
+    const task = await client.tasks.start(child);
+    expect(await client.tasks.wait(task.id, { waitMs: 500 })).toMatchObject({ state: "unknown", parentId: parent.id, workspaceId: "w" });
+    expect((await client.tasks.start(child)).id).toBe(task.id);
+    state.workspace = "foreign";
+    const refused = await client.tasks.start({ ...child, key: "other" });
+    expect(await client.tasks.wait(refused.id, { waitMs: 500 })).toMatchObject({ state: "failed", reason: "task_parent_unconfirmed" });
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(state.creates).toBe(1);
+  });
+
+  it("preserves a final report across racing reads and keeps an interrupt slot free for a busy host", () => {
+    const book = new NativeTasks();
+    const { id } = book.start("local", request, async () => {});
+    book.backgroundStarted(id, ref);
+    const before = book.get(id);
+    const readers = Array.from({ length: 64 }, () => book.admitBackground(id, false));
+    expect(() => book.admitBackground(id, false)).toThrow("Too many task readers.");
+    const release = book.admitBackground(id, true);
+    expect(() => book.admitBackground(id, true)).toThrow("An interrupt is already in progress.");
+    readers.forEach(leave => leave());
+    release();
+    const progress = book.backgroundUpdate(before, { state: "working", waiting: true });
+    expect(book.backgroundUpdate(before, finished)).toMatchObject(finished);
+    expect(book.backgroundUpdate(progress, { state: "working", waiting: false })).toMatchObject(finished);
+    book.stop();
+  });
+});
 
 describe("native task lifecycle", () => {
   it("assigns to an existing Agy once with its current permissions and keeps a report across restart", () =>

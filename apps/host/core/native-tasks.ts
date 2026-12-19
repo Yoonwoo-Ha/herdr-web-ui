@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DELEGATION_ENDED, type Delegation } from "../../../packages/protocol/delegation.ts";
-import { taskNeedsAttention, type NativeTask, type TaskAssignRequest, type TaskReport, type TaskStart, type WorkerArtifact } from "../../../packages/protocol/native-task.ts";
+import { taskNeedsAttention, type BackgroundTaskStart, type NativeTask, type TaskAssignRequest, type TaskReport, type TaskStart, type WorkerArtifact } from "../../../packages/protocol/native-task.ts";
+import type { FapTaskRef, FapTaskUpdate } from "../services/fap/task-worker.ts";
 import { readJsonOrUndefined } from "../platform/fs-json.ts";
 import { writePrivateState } from "../platform/private-state.ts";
 import { delegatedText } from "./delegation-send.ts";
@@ -33,6 +34,8 @@ const live = (task: NativeTask) => task.state !== "needs_terminal" && (task.stat
 export class NativeTasks {
   private records: RecordEntry[] | undefined;
   private readonly waiters = new Set<() => void>();
+  private readers = 0;
+  private readonly interrupting = new Set<string>();
   private readonly file: string | undefined;
   private readonly temporary = new Map<string, readonly WorkerArtifact[]>();
   /** An Agy that creates its conversation on the first send can prove that turn only on this host run. */
@@ -132,7 +135,9 @@ export class NativeTasks {
   get(id: string): NativeTask { return this.row(id).task; }
 
   async wait(id: string, signal: AbortSignal): Promise<NativeTask> {
-    while (!this.stopped && !signal.aborted && !taskNeedsAttention(this.get(id))) {
+    while (!this.stopped && !signal.aborted) {
+      const task = this.get(id);
+      if (taskNeedsAttention(task) || (task.backend === "fap" && task.threadId)) return task;
       if (this.waiters.size >= MAX_WAITERS) throw new NativeTaskError("task_busy", "Too many task readers.", 429);
       await new Promise<void>(resolve => {
         const wake = () => { this.waiters.delete(wake); signal.removeEventListener("abort", wake); resolve(); };
@@ -143,13 +148,16 @@ export class NativeTasks {
     return this.get(id);
   }
 
-  start(owner: string, input: TaskStart | TaskAssignRequest, run: (id: string) => Promise<void>): NativeTask {
+  start(owner: string, input: TaskStart | TaskAssignRequest | BackgroundTaskStart, run: (id: string) => Promise<void>): NativeTask {
     const rows = this.load();
     const key = digest([owner, input.key]);
     // Keep the original start digest valid across upgrades. Only a digest of the caller's selection is saved.
-    const request = digest("target" in input
+    const identity = "target" in input
       ? ["assign", input.from, input.agent, input.prompt, input.to, input.target]
-      : [input.from, input.agent, input.prompt, input.label]);
+      : input.backend === "fap"
+        ? ["background", input.from, input.agent, input.prompt, input.label, input.surface, input.permission, input.model]
+        : [input.from, input.agent, input.prompt, input.label];
+    const request = digest(input.parentId ? [...identity, input.parentId] : identity);
     const old = rows.find(row => row.key === key);
     if (old) {
       if (old.request !== request) throw new NativeTaskError("task_key_reused", "Use a new key for a different native task.");
@@ -158,6 +166,7 @@ export class NativeTasks {
     if (rows.length >= MAX_RECORDS) throw new NativeTaskError("task_limit", "This PC's native task journal is full.", 429);
     const time = this.now();
     const task: NativeTask = { id: crypto.randomUUID(), agent: input.agent, from: input.from, ...("to" in input && { to: input.to }),
+      ...(input.backend === "fap" && { backend: "fap", surface: input.surface, permission: input.permission }),
       state: "opening", createdAt: time, updatedAt: time };
     rows.push({ task, key, request });
     try { this.save(); } catch (error) { rows.pop(); throw error; }
@@ -174,6 +183,58 @@ export class NativeTasks {
   }
 
   isOpening(id: string): boolean { return !this.stopped && this.get(id).state === "opening"; }
+
+  /** Parent links only point backwards to an existing task in this workspace. */
+  workspace(id: string, workspaceId: string, parentId: string | undefined): boolean {
+    const row = this.row(id);
+    if (!this.isOpening(id)) return false;
+    if (parentId) {
+      const parent = this.load().find(entry => entry.task.id === parentId)?.task;
+      if (parent?.workspaceId !== workspaceId || (parent.from !== row.task.from && parent.to !== row.task.from)) {
+        this.opening(id, { state: "failed", reason: "task_parent_unconfirmed" });
+        return false;
+      }
+    }
+    this.update(row, { workspaceId, ...(parentId && { parentId }) });
+    return true;
+  }
+
+  /** Never treat a dispatched create with no receipt as cancelled or retry it on reconnect. */
+  backgroundStarted(id: string, ref: FapTaskRef | null, reason?: string, uncertain = false): void {
+    const row = this.row(id);
+    if (this.stopped || row.task.backend !== "fap" || !["opening", "sent"].includes(row.task.state)) return;
+    this.update(row, ref ? { hostId: ref.hostId, threadId: ref.threadId, turnId: ref.turnId, state: "accepted" }
+      : { state: uncertain ? "unknown" : "failed", reason: reason ?? "launch_unconfirmed" });
+    this.save();
+  }
+
+  /** Limit long reads separately so a full set of waiting clients cannot prevent an interrupt. */
+  admitBackground(id: string, cancel: boolean): () => void {
+    if (this.stopped) throw new NativeTaskError("task_unavailable", "The task service is stopping.", 503);
+    if (cancel) {
+      if (this.interrupting.has(id)) throw new NativeTaskError("task_busy", "An interrupt is already in progress.");
+      this.interrupting.add(id);
+      return () => { this.interrupting.delete(id); };
+    }
+    if (this.readers >= MAX_WAITERS) throw new NativeTaskError("task_busy", "Too many task readers.", 429);
+    this.readers++;
+    return () => { this.readers--; };
+  }
+
+  /** A final result for the same turn can supersede a racing progress read, never the reverse. */
+  backgroundUpdate(before: NativeTask, change: FapTaskUpdate): NativeTask {
+    const row = this.row(before.id);
+    const current = row.task;
+    if (this.stopped || current.backend !== "fap" || current.report ||
+      (current !== before && (!live(current) || !["done", "failed", "cancelled"].includes(change.state)
+        || current.hostId !== before.hostId || current.threadId !== before.threadId || current.turnId !== before.turnId))) return current;
+    if (before.state === change.state && before.reason === change.reason && !!before.waiting === change.waiting && !change.report) return before;
+    const { reason: _previous, ...kept } = row.task;
+    row.task = kept;
+    const next = this.update(row, change);
+    if (!live(next)) this.save();
+    return next;
+  }
 
   opening(id: string, patch: Partial<Pick<NativeTask, "state" | "to" | "reason">>): boolean {
     const row = this.row(id);

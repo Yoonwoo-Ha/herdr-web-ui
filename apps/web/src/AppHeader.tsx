@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from "react";
-import { ChevronDown, Ellipsis, Eye, FolderOpen, GitPullRequest, Menu, MessageCircle, PanelLeft, Plus, Search, SquareTerminal, Target, X } from "lucide-react";
+import { ChevronDown, Ellipsis, Eye, FolderOpen, GitPullRequest, Menu, MessageCircle, MessagesSquare, PanelLeft, Plus, Search, SquareTerminal, Target, X } from "lucide-react";
 import { cn } from "./components/ui/cn.ts";
 import { AgentMark } from "./components/AgentMark.tsx";
 import { agentName } from "./lib/runtimeMove.ts";
@@ -408,12 +408,14 @@ export function AppHeader({
         {fapAvailable && onToggleFap && (
           <button
             type="button"
-            className={`${HEADER_TEXT_BTN_CLS} px-[var(--space-3)]`}
+            className={`${HEADER_TEXT_BTN_CLS} is-icon w-[var(--bar-control-h)] p-0 justify-center aria-pressed:bg-accent-tint aria-pressed:text-accent`}
+            title={t("Background threads")}
+            aria-label={t("Background threads")}
             data-testid="fap-toggle-btn"
             aria-pressed={fapOpen}
             onClick={onToggleFap}
           >
-            Agent Link
+            <MessagesSquare aria-hidden="true" />
           </button>
         )}
         {onOpenPullRequests && wideScreen && (

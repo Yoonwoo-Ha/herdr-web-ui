@@ -313,6 +313,13 @@ export const CHAT_KO: Record<string, string> = {
   "Reported complete": "완료로 보고함",
   "Reported blocked": "진행 불가로 보고함",
   "Reported failure": "실패로 보고함",
+  "Open thread": "스레드 열기",
+  "No delegated tasks in this workspace.": "이 워크스페이스에서 맡긴 작업이 없습니다.",
+  "Stop turn": "실행 중지",
+  "Stop waiting for this task? The agent and its tab will stay open.": "이 작업을 그만 기다릴까요? 에이전트와 탭은 그대로 유지됩니다.",
+  "Remove this turn from the queue or interrupt it if running? The thread will stay open.": "대기 중이면 요청을 제거하고 실행 중이면 중단할까요? 스레드는 그대로 유지됩니다.",
+  "The change was not confirmed. Refresh to check this task.": "변경 여부를 확인하지 못했습니다. 새로 고쳐 작업 상태를 확인하세요.",
+  "This thread is unavailable on the current host.": "현재 호스트에서는 이 스레드를 열 수 없습니다.",
   "Delegated tasks": "맡긴 작업",
   "Opens the other pane": "상대 패널을 엽니다",
 };

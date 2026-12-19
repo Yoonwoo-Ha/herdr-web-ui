@@ -379,6 +379,26 @@ describe("ovis sdk CLI", () => {
     ]);
   });
 
+  it("requires the background command, surface and permission and routes FAP interrupts separately", async () => {
+    const calls: { path: string; body: unknown }[] = [];
+    const createClient = makeFakeFetchClient((url, init) => {
+      calls.push({ path: new URL(url).pathname, body: JSON.parse(typeof init?.body === "string" ? init.body : "") });
+      return Response.json({ id: "task", backend: "fap", state: "opening" });
+    });
+    const parentId = crypto.randomUUID();
+    const input = { from: "w:p", agent: "agy-acp", key: "review", prompt: "check", parentId };
+    const flags = ["--input", JSON.stringify(input), "--surface", "acp-v1", "--permission", "read-only"];
+    expect((await runCaptured(["call", "tasks.background", "--input", JSON.stringify(input)], { createClient })).code).not.toBe(0);
+    expect((await runCaptured(["call", "tasks.background", ...flags, "--read-only"], { createClient })).code).not.toBe(0);
+    expect((await runCaptured(["call", "tasks.start", ...flags], { createClient })).code).not.toBe(0);
+    expect((await runCaptured(["call", "tasks.background", ...flags], { createClient })).code).toBe(0);
+    expect((await runCaptured(["call", "tasks.interrupt", "--id", "task", "--by", "w:p"], { createClient })).code).toBe(0);
+    expect(calls).toEqual([
+      { path: "/api/native-tasks/background", body: { ...input, backend: "fap", surface: "acp-v1", permission: "read-only" } },
+      { path: "/api/native-tasks/cancel", body: { id: "task", by: "w:p", backend: "fap" } },
+    ]);
+  });
+
   it("reads a remote native session page with CLI flags in read-only mode", async () => {
     const page = { source: "codex-transcript", turns: [], cursor: "older" };
     const requests: URL[] = [];
