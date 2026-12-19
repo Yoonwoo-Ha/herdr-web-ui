@@ -67,8 +67,8 @@ commands.
 
 ### Speed
 
-A herdr-core and a host process of the run's own serve a bash pane to headless Chromium. Each action is repeated 5
-times to warm up and then 30 times. A time ends when the frame that shows the result has been produced (the start of
+A herdr-core and a host process of the run's own serve a bash pane to headless Chromium. The default is 5
+warm-ups and 30 timed repetitions. The flood uses 1 warm-up and 15 samples regardless of `--runs`. A time ends when the frame that shows the result has been produced (the start of
 the frame after it, on the page's own clock), so the work of drawing that frame is inside the time.
 
 ### UI calm
@@ -87,8 +87,8 @@ counted on the screenshot. Given `--shots-baseline <folder>`, each screenshot is
   approvals do not pass through the hub and are reported as not measured too.
 - **Declared, not observed.** Chat completeness reads the catalog's own description of each command. A catalog entry
   that is wrong makes the score wrong with it.
-- **A software GPU.** A headless machine draws WebGL2 on the CPU, which costs several times what a real GPU does. The
-  WebGL2 numbers bound the worst case and say nothing about a laptop.
+- **A software GPU.** Check the recorded GPU. Software WebGL2 describes that renderer on that machine. It cannot
+  predict a laptop GPU or establish a worst-case bound.
 - **One screen each.** UI calm looks at two pages of a seeded demo. It does not see a banner that only a real update,
   a lost connection or a new device would raise.
 
@@ -103,16 +103,17 @@ To measure the host over HTTP without a browser, run `bun scripts/bench/host.ts`
 after every request. It reports elapsed time and Linux host CPU time per batch of 1, 8, or 24 session
 reads with 32 tabs open. It then times each new tab as the Git workspace grows to 64 tabs.
 
-Correctness, chat completeness and UI calm are counts: the machine's load does not move them. Speed is time, and a
-shared machine is never quiet, so a time taken alone says as much about the machine as about the tree.
+Load can affect timeouts and which observations finish even for count metrics. Report missing observations.
+A shared machine also introduces timing variation. Use a paired run to compare speed.
 
 - **Compare speed in pairs.** `--base <tree>` names another checkout, such as the commit a branch left `main` at, set
   up as this one is: its dependencies installed, and the Rust PTY host installed in both or in neither (a run where
   only one side has it fails, since that compares two terminal paths). Both trees are then up at once and take turns
-  sample by sample (base, this, this, base, ...), so the machine's other work falls on both alike. The result holds
-  each side's numbers and, as the thing that counts, the difference within each pair. Each side records how many tasks
+  sample by sample (base, this, this, base, ...) to reduce order effects. The reported difference subtracts the
+  two run medians. It can differ from the median of the individual differences. Each side records how many tasks
   were running on the machine as each of its samples began, and a pair whose two sides saw a very different machine
   (the middles of those readings apart by more than half, and by more than three tasks) is marked as not counting.
+  A pair with missing load readings also stays out of the noise estimate. Incomplete sample series fail the run.
 - **A run alone is an absolute reading.** It is worth comparing only with runs from the same machine in the same
   state. Before each dimension and after the last, while none of its own processes are alive, a run reads how many
   tasks are running (the middle of a second's readings) and records them beside the 1-minute load average, which still
@@ -130,16 +131,23 @@ shared machine is never quiet, so a time taken alone says as much about the mach
 bun scripts/bench/report.ts run1/result.json run2/result.json ... --baseline scripts/bench/baseline.json
 ```
 
-prints, for every metric all the runs reported, the middle of their medians and how far those medians lay apart, and
-writes the baseline. For runs that measured a base tree alongside it also gives the middle and the worst of the
-differences inside the steady pairs. When both trees hold the same product code that worst difference is the noise of
-the method: the smallest change one paired run can show.
+The report shows the median of the run medians, their spread, and the median of the per-run p95 values.
+Use at least two distinct runs. Keep the revision, machine, OS, Bun version, load policy, dimensions, sample counts
+and measured metrics fixed. An error, rejection or change in measured coverage prevents a baseline.
 
-A metric is called stable when every steady pair of two same-code trees lies within 10%, or, where no pairs were
-measured, when the runs themselves stay within 10% of each other or differ by no more than rounding; a count must not
-move at all. The baseline records that mark for each metric as `gate`, and only a stable metric is a candidate for a
-gate. A baseline is one commit measured on one machine: runs of several are refused.
+For a paired noise estimate, start with two clean Git checkouts of the same revision. A comparison of different
+revisions still produces a run summary. Its differences include the change under test, so they cannot estimate
+repeatability. The largest absolute difference observed in steady pairs is descriptive. More runs could exceed it.
+
+A paired metric needs at least two steady pairs, all within 10%. A change from zero has no percentage and makes
+that metric noisy. Without pairs the range of run medians must stay within 10% of their median or within 0.05
+units. Counts must stay fixed. The `stable` label describes repeatability only. A repeatable wrong send still fails
+the correctness target.
 
 The recorded baseline is `scripts/bench/baseline.json`. Its `commit`, `machine` and `runs` say what it was measured
 on; its times are that machine's, so compare a change in pairs against its own base and read the baseline for the
 counts, the shares and the gate marks.
+
+## Toolchain experiments
+
+See [the toolchain measurements](toolchain-benchmark.md) for the separate installer, type guard and TLA-ts checks.

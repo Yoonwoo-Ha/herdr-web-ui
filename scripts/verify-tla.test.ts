@@ -13,6 +13,7 @@ import {
   loadSuiteExpectations,
   parseCfgInvariants,
   parseCliArgs,
+  parseWorkerResult,
   partitionTsModels,
   runTsWorker,
   TLA_SUITES,
@@ -169,6 +170,14 @@ describe("verify-tla helpers", () => {
       failure: null,
     };
     expect(evaluateTsModelResult(base).ok).toBe(true);
+    for (const incomplete of [
+      { distinctStates: null }, { distinctStates: 0 }, { exportCounts: null },
+      { exportCounts: { called: 0, functions: 0 } }, { exportCounts: { called: 11, functions: 10 } },
+    ]) expect(evaluateTsModelResult({ ...base, ...incomplete }).ok).toBe(false);
+    const line = JSON.stringify(base);
+    expect(parseWorkerResult(line, base.file)).toEqual(base);
+    expect(() => parseWorkerResult(line, "formal/output-deadlines.tla.ts")).toThrow(/Unexpected TLA worker result/);
+    expect(() => parseWorkerResult(line, undefined)).toThrow(/end of output/);
 
     expect(
       evaluateTsModelResult({

@@ -72,6 +72,17 @@ describe.skipIf(process.platform === "win32")("installing herdr-core for the mov
     expect(existsSync(bin())).toBe(false);
   });
 
+  it("requires the exact release member and never invokes a tar from PATH", async () => {
+    const tar = join(root, "tar");
+    writeFileSync(tar, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const env = { PATH: root };
+    const nested = await new Bun.Archive({ "other/herdr-core": "wrong" }, { compress: "gzip" }).bytes();
+    await expect(installHc({ home, env, release: release(nested), fetch: serve(nested) })).rejects.toThrow(/unpacking herdr-core/);
+    expect(existsSync(bin())).toBe(false);
+    const installed = await installHc({ home, env, release: release(archive), fetch: serve(archive) });
+    expect(installed.path).toBe(join(bin(), "herdr-core"));
+  });
+
   it("never replaces a herdr-core already in ~/.local/bin, even one that does not answer", async () => {
     mkdirSync(bin(), { recursive: true });
     writeFileSync(join(bin(), "herdr-core"), "mine");

@@ -1,7 +1,7 @@
 // Speed: how long the things a person does all day take, on a herdr-core and host of this run's own, in headless
 // Chromium, once with each terminal renderer. With a base tree (OVIS_BENCH_BASE_TREE, run.ts's --base) both trees are
-// up at once and take turns sample by sample (base, this, this, base, ...), so whatever else loads the machine loads
-// both alike, and the result that counts is the difference within each pair.
+// up at once and take turns sample by sample (base, this, this, base, ...) to reduce ordering bias.
+// Each pair compares the two run medians. The sides can still see different load.
 import type { Browser } from "playwright-core";
 import { launchBrowser } from "../browser-page.ts";
 import { RENDERERS, type DimensionResult, type Gap, type Pair, type Renderer } from "./definition.ts";
@@ -25,6 +25,7 @@ async function takeTurns(scenes: Readonly<Partial<Record<Side, Scene>>> & { read
     const samplers = new Map<Side, Sampler>();
     for (const side of sides) samplers.set(side, await action(scenes[side]!));
     const { rounds, warmup } = samplers.get("candidate")!;
+    const metrics = new Set<string>();
     for (let round = 0; round < rounds; round++) {
       // who goes first swaps at every round, so neither side always follows the other's work
       for (const side of round % 2 === 0 ? sides : [...sides].reverse()) {
@@ -32,6 +33,8 @@ async function takeTurns(scenes: Readonly<Partial<Record<Side, Scene>>> & { read
         const sample = await samplers.get(side)!.sample(round);
         if (round < warmup) continue;
         for (const [name, value] of Object.entries(sample)) {
+          if (!Number.isFinite(value) || value < 0) throw new Error(`${name}: invalid measurement ${value}`);
+          metrics.add(name);
           const entry = taken[side].get(name) ?? { samples: [], busy: [] };
           entry.samples.push(value);
           if (busy !== null) entry.busy.push(busy);
@@ -40,11 +43,16 @@ async function takeTurns(scenes: Readonly<Partial<Record<Side, Scene>>> & { read
       }
     }
     for (const sampler of samplers.values()) await sampler.finish();
+    for (const name of metrics) {
+      for (const side of sides) {
+        if (taken[side].get(name)?.samples.length !== rounds - warmup) throw new Error(`${name}: incomplete samples on ${side}`);
+      }
+    }
   }
   return taken;
 }
 
-const busyOf = (taken: Taken): number | null => taken.busy.length === 0 ? null : median(taken.busy);
+const busyOf = (taken: Taken): number | null => taken.busy.length !== taken.samples.length ? null : median(taken.busy);
 
 async function measure(browser: Browser, renderer: Renderer, runs: number, base: string | null): Promise<DimensionResult> {
   const id = (name: string): string => `speed.${name}.${renderer}`;
@@ -58,13 +66,13 @@ async function measure(browser: Browser, renderer: Renderer, runs: number, base:
       const unmeasured: Gap[] = [];
       for (const name of NAMES) {
         const mine = taken.candidate.get(name);
+        const theirs = taken.base.get(name);
         if (mine === undefined) {
           unmeasured.push({ id: id(name), reason: "this system has no /proc to read the host's CPU time from" });
           continue;
         }
         const after = summarize(mine.samples);
         metrics[id(name)] = after;
-        const theirs = taken.base.get(name);
         if (theirs === undefined) continue;
         const before = summarize(theirs.samples);
         const busy = { base: busyOf(theirs), candidate: busyOf(mine) };

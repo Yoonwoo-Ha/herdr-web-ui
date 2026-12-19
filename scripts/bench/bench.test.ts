@@ -194,7 +194,7 @@ describe("a pair", () => {
     expect(steadyPair(12, 30)).toBe(false);
     expect(steadyPair(1, 4)).toBe(true);
     expect(steadyPair(1, 5)).toBe(false);
-    expect(steadyPair(null, 40)).toBe(true);
+    expect(steadyPair(null, 40)).toBe(false);
   });
 
   it("counts only steady pairs, and names the worst of them", () => {
@@ -208,6 +208,15 @@ describe("a pair", () => {
     expect(stable({ ...entry, paired: pairedNoise([pair(100, 103), pair(200, 196)]) }, "ms")).toBe(true);
     expect(stable({ ...entry, paired: pairedNoise([pair(100, 115)]) }, "ms")).toBe(false);
     expect(stable({ ...entry, spreadPercent: 2, paired: pairedNoise([pair(100, 101, [5, 40])]) }, "ms")).toBe(false);
+  });
+
+  it("does not hide a change from zero or certify a lone pair", () => {
+    const entry = { spreadPercent: 0, spreadAbsolute: 0 };
+    const gate = (...pairs: Pair[]) => stable({ ...entry, paired: pairedNoise(pairs) }, "ms");
+    expect(gate(pair(100, 100))).toBe(false);
+    expect(gate(pair(0, 0), pair(100, 101))).toBe(true);
+    expect(gate(pair(0, 4), pair(100, 101))).toBe(false);
+    expect(gate(pair(100, 100), pair(100, 101, [null, null]))).toBe(false);
   });
 
   it("is shown beside its metric, and one whose load changed is said not to count", () => {
@@ -248,6 +257,38 @@ describe("a baseline", () => {
     const later = { ...run(41, 0), commit: { ...run(41, 0).commit, sha: "f".repeat(40) } };
     expect(() => baselineOf([run(40, 0), elsewhere], "2026-12-14")).toThrow(/more than one commit or machine/);
     expect(() => baselineOf([run(40, 0), later], "2026-12-14")).toThrow(/more than one commit or machine/);
+  });
+
+  it("refuses a lone run, a failed dimension with partial numbers and changes in coverage", () => {
+    const a = run(40, 0);
+    const compare = (speed: DimensionRecord) => baselineOf([a, { ...a, dimensions: { ...a.dimensions, speed } }], "2026-12-14");
+    expect(() => baselineOf([a], "2026-12-14")).toThrow(/two runs/);
+    expect(() => compare({ ...a.dimensions.speed, status: "error" })).toThrow(/incomplete/);
+    expect(() => compare({ status: "ok", metrics: {} })).toThrow(/coverage/);
+    expect(() => compare({ status: "ok", metrics: { "speed.typing_echo.dom": single(40) } })).toThrow(/sample count/);
+  });
+
+  it("keeps different runtimes, sample plans and A/B comparisons out of a noise baseline", () => {
+    const a = run(40, 0);
+    const baseline = (b: BenchResult) => baselineOf([a, b], "2026-12-14");
+    expect(() => baseline({ ...a, machine: { ...a.machine, bun: "1.5.0" } })).toThrow(/machine/);
+    expect(() => baseline({ ...a, machine: { ...a.machine, os: "darwin" } })).toThrow(/machine/);
+    expect(() => baseline({ ...a, options: { ...a.options, runs: 10 } })).toThrow(/settings/);
+    const paired = { ...a, options: { ...a.options, base: "/other" } };
+    expect(() => baselineOf([paired, paired], "2026-12-14")).toThrow(/same revision/);
+  });
+
+  it("accepts two verified repeats and refuses missing pairs and invalid timings", () => {
+    const a = run(40, 0);
+    const id = "speed.typing_echo.dom";
+    const measured = a.dimensions.speed.metrics![id]!;
+    const pair: Pair = { base: measured, candidate: measured, difference: 0, percent: 0, steady: true, busy: { base: 1, candidate: 1 } };
+    const paired = (speed: DimensionRecord) => ({ ...a, options: { ...a.options, base: "/copy" }, sameRevision: true, dimensions: { ...a.dimensions, speed } });
+    const repeat = paired({ ...a.dimensions.speed, paired: { [id]: pair } });
+    expect(baselineOf([repeat, repeat], "2026-12-14").metrics[id]?.gate).toBe("stable");
+    expect(() => baselineOf([repeat, paired(a.dimensions.speed)], "2026-12-14")).toThrow(/incomplete pairs/);
+    const invalid = paired({ ...repeat.dimensions.speed, metrics: { [id]: { ...measured, median: NaN } } });
+    expect(() => baselineOf([repeat, invalid], "2026-12-14")).toThrow(/invalid summary/);
   });
 
   it("is recorded from at least five runs, for metrics the definition holds, each with its gate mark", () => {

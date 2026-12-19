@@ -30,9 +30,9 @@ export interface MetricDefinition {
   readonly why: string;
 }
 
-const SPEED_RUNS = "5 warm-up repetitions are discarded, then 30 are measured; the result is their median and p95. A frame counts as produced at the start of the next one, so the work of drawing it is inside the time.";
+const SPEED_RUNS = "By default, five warm-up repetitions precede 30 measured samples and the result is their median and p95. A frame counts as produced at the start of the next one, so the work of drawing it is inside the time.";
 const SPEED_STACK = "An isolated herdr-core, an Ovis host process of its own and headless Chromium at 1440x900, on a bash pane with a fixed prompt.";
-const SOFTWARE_GPU = " The WebGL2 rows are drawn by a software GPU on a headless machine, so they bound the worst case and are not gated.";
+const SOFTWARE_GPU = " Check the recorded GPU before comparing WebGL2 rows across machines.";
 
 export const METRICS: readonly MetricDefinition[] = [
   {
@@ -164,8 +164,7 @@ export type DimensionStatus = "ok" | "error" | "skipped" | "rejected";
 export interface Gap { readonly id: string; readonly reason: string }
 
 /**
- * One metric measured on a base tree and on this one, the two taking turns sample by sample: what counts is the
- * difference, since the machine's other work fell on both.
+ * One metric measured in alternating order on two trees. Each side is summarized separately.
  */
 export interface Pair {
   readonly base: Summary;

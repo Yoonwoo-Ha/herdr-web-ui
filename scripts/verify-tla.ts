@@ -59,6 +59,7 @@ export type TlaTsModelName =
   | "delegations"
   | "ws-submit-probe"
   | "output-window"
+  | "output-deadlines"
   | "herdr-lifetime"
   | "relay-resume-policy"
   | "mirror-scheduler";
@@ -110,6 +111,11 @@ export const TLA_TS_MODELS: Readonly<Record<TlaTsModelName, TlaTsModel>> = {
     name: "delegations",
     file: "formal/delegations.tla.ts",
     target: "apps/host/core/delegations.ts",
+  },
+  "output-deadlines": {
+    name: "output-deadlines",
+    file: "formal/output-deadlines.tla.ts",
+    target: "apps/host/terminal/output-window.ts",
   },
   "herdr-lifetime": {
     name: "herdr-lifetime",
@@ -332,10 +338,12 @@ export function evaluateTsModelResult(result: TsModelWorkerResult): TsModelEvalu
   }
 
   if (result.status === "success") {
-    const states =
-      result.distinctStates !== null
-        ? `${result.distinctStates.toLocaleString("en-US")} distinct states${result.depth !== null ? `, depth ${result.depth}` : ""}`
-        : "no error";
+    const counts = result.exportCounts;
+    if (!counts || !Number.isSafeInteger(counts.functions) || counts.functions < 1 || counts.called !== counts.functions ||
+        result.distinctStates === null || !Number.isSafeInteger(result.distinctStates) || result.distinctStates < 1) {
+      return { ok: false, summary: "FAIL (missing or invalid export or state counts)", detail: result.file };
+    }
+    const states = `${result.distinctStates.toLocaleString("en-US")} distinct states${result.depth !== null ? `, depth ${result.depth}` : ""}`;
     return { ok: true, summary: `PASS (${states})`, detail: null };
   }
 
@@ -464,7 +472,7 @@ const USAGE = [
   "Runs Ovis's TLA+ specifications and TypeScript-native formal/*.tla.ts models.",
   "  --fast    ComposerLease.tla (13 configs) + all formal/*.tla.ts models",
   "  --full    ComposerLease.tla + PendingLease.tla (8.9M states) + all formal/*.tla.ts models (default)",
-  "  ts        All formal/*.tla.ts models in one shared Node worker",
+  "  ts        All formal/*.tla.ts models across persistent Node workers",
   `  <model>   One or more of: ${ALL_TLA_TS_MODEL_NAMES.join(", ")}`,
 ].join("\n");
 
@@ -846,7 +854,16 @@ export function runTsWorker(
       `verify-tla-ts-worker returned ${lines.length} results for ${files.length} files.\nstderr:\n${result.stderr}`,
     );
   }
-  return lines.map((line) => JSON.parse(line) as TsModelWorkerResult);
+  return lines.map((line, index) => parseWorkerResult(line, files[index]));
+}
+
+/** The worker promises one result for each file in request order. A duplicate must never stand in for a missing check. */
+export function parseWorkerResult(line: string, expectedFile: string | undefined): TsModelWorkerResult {
+  const result = JSON.parse(line) as TsModelWorkerResult;
+  if (!expectedFile || result.file !== expectedFile) {
+    throw new Error(`Unexpected TLA worker result for ${result.file}, expected ${expectedFile ?? "end of output"}`);
+  }
+  return result;
 }
 
 async function runTsWorkerShard(
@@ -874,12 +891,11 @@ async function runTsWorkerShard(
       const trimmed = line.trim();
       if (!trimmed) return;
       const model = models[received];
-      if (!model) return;
-      const res = JSON.parse(trimmed) as TsModelWorkerResult;
+      const res = parseWorkerResult(trimmed, model?.file);
       received += 1;
       const evaluation = evaluateTsModelResult(res);
       const secs = ((res.compileMs + res.checkMs) / 1000).toFixed(2);
-      console.log(`  ${model.name.padEnd(36)} ${evaluation.summary} [${secs}s]`);
+      console.log(`  ${model!.name.padEnd(36)} ${evaluation.summary} [${secs}s]`);
       if (!evaluation.ok) {
         allOk = false;
         if (evaluation.detail) console.error(`${evaluation.detail}\n`);
@@ -907,6 +923,7 @@ async function runTsWorkerShard(
     }
     return allOk;
   } finally {
+    if (proc.exitCode === null) proc.kill();
     activeProcs.delete(proc);
   }
 }

@@ -38,12 +38,17 @@ export interface LoadRecord {
   readonly load1: { readonly before: number; readonly after: number };
 }
 
-function git(args: readonly string[]): string | null {
+function git(args: readonly string[], tree = repo): string | null {
   try {
-    return execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
+    return execFileSync("git", ["-C", tree, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
     return null;
   }
+}
+
+/** A paired noise estimate needs two clean copies of the same revision. A path can change between runs. */
+export function cleanRevision(tree: string): string | null {
+  return git(["status", "--porcelain", "--untracked-files=normal"], tree) === "" ? git(["rev-parse", "HEAD"], tree) : null;
 }
 
 /**
@@ -106,10 +111,10 @@ export function runningNow(): number | null {
 /**
  * Whether the two sides of a pair were measured on the same machine, as far as its load says: their readings of running
  * tasks lie within half of the larger one, or within three tasks on a machine that is nearly idle. Readings that could
- * not be taken say nothing against the pair.
+ * not be taken cannot certify a steady pair.
  */
 export function steadyPair(base: number | null, candidate: number | null): boolean {
-  if (base === null || candidate === null) return true;
+  if (base === null || candidate === null) return false;
   return Math.abs(base - candidate) <= Math.max(3, 0.5 * Math.max(base, candidate));
 }
 

@@ -12,6 +12,8 @@ export interface BenchResult {
   readonly startedAt: string;
   readonly finishedAt: string;
   readonly commit: Commit;
+  /** Verified before sampling, for --base runs only. Older reports carry no such evidence. */
+  readonly sameRevision?: boolean;
   readonly machine: Machine;
   readonly load: LoadRecord;
   readonly options: { readonly only: readonly Dimension[]; readonly runs: number; readonly base: string | null };
@@ -37,7 +39,7 @@ export interface BaselineMetric {
   readonly gate: "stable" | "noisy";
   /**
    * From runs that measured a base tree alongside: the steady pairs' differences (candidate minus base). Where both
-   * trees hold the same product code, the worst of them is the smallest change one paired run can show.
+   * trees hold the same product code, the worst of them is the largest observed difference under those conditions.
    */
   readonly paired?: { readonly pairs: number; readonly unsteady: number; readonly medianPercent: number | null; readonly worstPercent: number | null; readonly worstDifference: number };
 }
@@ -87,7 +89,10 @@ export function summaryMarkdown(result: BenchResult): string {
         "| Metric | Base | This tree | Difference | Running tasks (base, this) | Pair |", "| --- | ---: | ---: | ---: | --- | --- |");
       for (const [id, pair] of pairs) {
         const unit = definitionOf(id)?.unit ?? "";
-        lines.push(`| ${id} | ${pair.base.median} ${unit} | ${pair.candidate.median} ${unit} | ${signed(pair.difference)} ${unit}${pair.percent === null ? "" : ` (${signed(pair.percent)}%)`} | ${pair.busy.base ?? "?"}, ${pair.busy.candidate ?? "?"} | ${pair.steady ? "steady" : "load changed, not counted"} |`);
+        const status = record.status !== "ok" || load.rejected ? "not counted"
+          : pair.busy.base === null || pair.busy.candidate === null ? "load unknown, not counted"
+          : pair.steady ? "steady" : "load changed, not counted";
+        lines.push(`| ${id} | ${pair.base.median} ${unit} | ${pair.candidate.median} ${unit} | ${signed(pair.difference)} ${unit}${pair.percent === null ? "" : ` (${signed(pair.percent)}%)`} | ${pair.busy.base ?? "?"}, ${pair.busy.candidate ?? "?"} | ${status} |`);
       }
     }
     for (const { id, reason } of record.unmeasured ?? []) lines.push("", `Not measured: ${id}: ${reason}`);
@@ -109,12 +114,13 @@ function pairsOf(results: readonly BenchResult[]): Map<string, Pair[]> {
 
 /** What a metric's pairs showed: only steady pairs count, and the others are counted as left out. */
 export function pairedNoise(pairs: readonly Pair[]): NonNullable<BaselineMetric["paired"]> {
-  const steady = pairs.filter((pair) => pair.steady);
+  const steady = pairs.filter((pair) => pair.steady && pair.busy.base !== null && pair.busy.candidate !== null);
   const percents = steady.flatMap((pair) => pair.percent === null ? [] : [pair.percent]);
+  const changedFromZero = steady.some((pair) => pair.percent === null && pair.difference !== 0);
   return {
     pairs: steady.length, unsteady: pairs.length - steady.length,
     medianPercent: percents.length === 0 ? null : round(median(percents)),
-    worstPercent: percents.length === 0 ? null : round(Math.max(...percents.map(Math.abs))),
+    worstPercent: changedFromZero || percents.length === 0 ? null : round(Math.max(...percents.map(Math.abs))),
     worstDifference: steady.length === 0 ? 0 : round(Math.max(...steady.map((pair) => Math.abs(pair.difference)))),
   };
 }
@@ -131,34 +137,60 @@ function mediansOf(results: readonly BenchResult[]): Map<string, Summary[]> {
   return byMetric;
 }
 
-/** The baseline of repeated runs: only metrics every run reported, each with the spread of the runs' medians. */
+/** Refuse partial runs and changes in coverage instead of silently dropping inconvenient metrics. */
 export function baselineOf(results: readonly BenchResult[], recorded: string): Baseline {
   const first = results[0];
-  if (first === undefined) throw new Error("a baseline needs at least one run");
+  if (first === undefined || results.length < 2) throw new Error("a baseline needs at least two runs");
   const rejected = results.filter((result) => result.load.rejected);
   if (rejected.length > 0) throw new Error(`${rejected.length} of the runs were rejected for load: a baseline takes none of them`);
-  const same = (other: BenchResult): boolean => other.commit.sha === first.commit.sha && other.machine.host === first.machine.host && other.machine.cpu === first.machine.cpu && other.machine.cpus === first.machine.cpus;
+  const same = (other: BenchResult): boolean => other.commit.sha === first.commit.sha && first.commit.sha !== "unknown" &&
+    other.machine.host === first.machine.host && other.machine.cpu === first.machine.cpu && other.machine.cpus === first.machine.cpus &&
+    other.machine.os === first.machine.os && other.machine.memoryGb === first.machine.memoryGb && other.machine.bun === first.machine.bun;
   if (!results.every(same)) throw new Error("the runs are of more than one commit or machine: a baseline is one commit measured on one machine");
+  for (const result of results) {
+    if (result.options.runs !== first.options.runs || result.load.limit !== first.load.limit || result.load.measure !== first.load.measure ||
+        (result.options.base === null) !== (first.options.base === null)) throw new Error("incompatible benchmark settings");
+    if (result.options.base !== null && result.dimensions.speed.status === "ok" && !result.sameRevision) throw new Error("paired noise needs clean checkouts of the same revision");
+    for (const dimension of DIMENSIONS) {
+      const record = result.dimensions[dimension];
+      if (record.status === "error" || record.status === "rejected" || record.status !== first.dimensions[dimension].status) {
+        throw new Error(`incomplete benchmark dimension: ${dimension} (${record.status})`);
+      }
+    }
+  }
   const metrics: Record<string, BaselineMetric> = {};
   const pairs = pairsOf(results);
   for (const [id, summaries] of mediansOf(results)) {
-    if (summaries.length !== results.length) continue;
+    if (summaries.length !== results.length || summaries.some((summary) => summary.n !== summaries[0]!.n)) {
+      throw new Error(`inconsistent coverage or sample count for ${id}`);
+    }
+    if (summaries.some((s) => !Number.isSafeInteger(s.n) || s.n < 1 || ![s.median, s.p95, s.min, s.max, s.mad].every(Number.isFinite) ||
+        s.min < 0 || s.mad < 0 || s.min > s.median || s.median > s.p95 || s.p95 > s.max)) {
+      throw new Error(`invalid summary for ${id}`);
+    }
     const { percent, absolute } = spread(summaries.map((summary) => summary.median));
     const paired = pairs.get(id);
+    if (paired && first.options.base === null) throw new Error(`unexpected pairs for ${id}`);
+    if (id.startsWith("speed.") && first.options.base !== null &&
+        (paired?.length !== results.length || paired.some((pair) => pair.base.n !== pair.candidate.n))) {
+      throw new Error(`incomplete pairs for ${id}`);
+    }
     const noise = { spreadPercent: percent, spreadAbsolute: absolute, ...(paired === undefined ? {} : { paired: pairedNoise(paired) }) };
     metrics[id] = { median: round(median(summaries.map((summary) => summary.median))), p95: round(median(summaries.map((summary) => summary.p95))), gate: stable(noise, definitionOf(id)?.unit) ? "stable" : "noisy", ...noise };
   }
+  if (Object.keys(metrics).length === 0) throw new Error("no measured metrics for a baseline");
   return { schema: 1, commit: first.commit, machine: first.machine, runs: results.length, recorded, metrics };
 }
 
 /**
  * Whether a baseline's metric is steady enough for a gate. Where pairs were measured, they decide: every steady pair of
- * two trees with the same product code must lie within the limit, and there must be one. Elsewhere the runs' own
+ * two trees with the same product code must lie within the limit, and at least two must qualify. Elsewhere the runs' own
  * medians decide: a count must not move at all; any other value may move within the limit, or by no more than rounding.
  */
 export function stable(entry: Pick<BaselineMetric, "spreadPercent" | "spreadAbsolute" | "paired">, unit: MetricDefinition["unit"] | undefined): boolean {
   if (entry.paired !== undefined) {
-    if (entry.paired.pairs === 0) return false;
+    if (entry.paired.pairs < 2) return false;
+    if (unit === "count") return entry.paired.worstDifference === 0 && entry.spreadAbsolute === 0;
     return entry.paired.worstPercent === null ? entry.paired.worstDifference === 0 : entry.paired.worstPercent <= STABLE_SPREAD_PERCENT;
   }
   if (unit === "count") return entry.spreadAbsolute === 0;
@@ -168,7 +200,7 @@ export function stable(entry: Pick<BaselineMetric, "spreadPercent" | "spreadAbso
 export function noiseMarkdown(baseline: Baseline): string {
   const lines = [
     `# Run-to-run noise over ${baseline.runs} runs`, "",
-    `Commit ${baseline.commit.sha.slice(0, 10)} on ${baseline.machine.host} (${baseline.machine.cpus} CPUs). Spread is the range of the runs' medians as a share of their middle value. Paired is the difference between the two trees inside a pair, which the machine's other work does not move: its middle, and the worst of the steady pairs.`, "",
+    `Commit ${baseline.commit.sha.slice(0, 10)} on ${baseline.machine.host} (${baseline.machine.cpus} CPUs). Spread is the range of the runs' medians as a share of their middle value. Paired shows the median and largest absolute difference between run medians for steady pairs. Shared load can still affect the two sides differently.`, "",
     "| Metric | Median | p95 | Spread across runs | Paired: middle, worst | Pairs counted, left out | Gate |", "| --- | ---: | ---: | ---: | ---: | ---: | --- |",
   ];
   for (const [id, entry] of Object.entries(baseline.metrics)) {
@@ -185,6 +217,7 @@ if (import.meta.main) {
   const { values, positionals } = parseArgs({ options: { baseline: { type: "string" } }, allowPositionals: true });
   if (positionals.length === 0) throw new Error("Usage: bun scripts/bench/report.ts <result.json>... [--baseline <file>]");
   const results = positionals.map((file) => JSON.parse(readFileSync(file, "utf8")) as BenchResult);
+  if (new Set(results.map((result) => result.startedAt)).size !== results.length) throw new Error("duplicate run start time in baseline inputs");
   const baseline = baselineOf(results, new Date().toISOString().slice(0, 10));
   console.log(noiseMarkdown(baseline));
   if (values.baseline) writeFileSync(values.baseline, `${JSON.stringify(baseline, null, 2)}\n`);

@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { definitionOf, DIMENSIONS, type Dimension, type DimensionRecord, type DimensionResult } from "./definition.ts";
 import { dimensionEnv, parseDimension, type DimensionOptions } from "./dimension.ts";
-import { busyNow, load1, loadRecord, overLoaded, readCommit, readMachine, repo } from "./machine.ts";
+import { busyNow, cleanRevision, load1, loadRecord, overLoaded, readCommit, readMachine, repo } from "./machine.ts";
 import { summaryMarkdown, type BenchResult } from "./report.ts";
 
 /** Each dimension's scripts, run one after another as processes of their own: one that fails or changes its environment touches no other. */
@@ -94,6 +94,8 @@ async function main(): Promise<number> {
   mkdirSync(out, { recursive: true });
   const options: DimensionOptions = { runs, out, shotsBaseline: values["shots-baseline"] ?? null, base: values.base === undefined ? null : resolve(values.base) };
   const startedAt = new Date().toISOString();
+  const commit = readCommit();
+  const sameRevision = options.base !== null && cleanRevision(repo) === commit.sha && cleanRevision(options.base) === commit.sha;
   const averageBefore = load1();
   const first = await busyNow();
   const readings = [first.busy];
@@ -109,7 +111,7 @@ async function main(): Promise<number> {
     console.error(`[bench] ${dimension}: ${dimensions[dimension].status} in ${dimensions[dimension].seconds}s, ${first.measure} ${readings.at(-1)}`);
   }
   const result: BenchResult = {
-    schema: 1, startedAt, finishedAt: new Date().toISOString(), commit: readCommit(), machine: readMachine(),
+    schema: 1, startedAt, finishedAt: new Date().toISOString(), commit, machine: readMachine(), sameRevision,
     load: loadRecord(first.measure, limit, readings, { before: averageBefore, after: load1() }), options: { only, runs: options.runs, base: options.base }, dimensions,
   };
   const summary = summaryMarkdown(result);
