@@ -653,7 +653,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
     base.reportRead = snapshotRead(pane.agent_session ?? null, asked);
     if (pinned) piSnapshotHolds(pinned, base);
     if (base.agent === "agy") {
-      const selection = await agySelection(paneId);
+      const selection = await agySelection(paneId, pinned?.agyPasted);
       if (!selection) throw targetChanged("agy-selection-missing");
       base.agySelection = selection;
       base.agyVisit = agyVisit(paneId);
@@ -812,7 +812,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
       await stillInFront(paneId, pinned.processPid, pinned, false, pane);
       return screen;
     }
-    if (pinned?.agySelection !== undefined && pinned.agySelection !== await agySelection(paneId)) {
+    if (pinned?.agySelection !== undefined && pinned.agySelection !== await agySelection(paneId, pinned.agyPasted)) {
       throw targetChanged("agy-selection-changed");
     }
     await sameStart(pinned);

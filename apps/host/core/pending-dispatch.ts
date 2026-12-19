@@ -319,7 +319,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
       };
       const target = identity.agySelection;
       const confirmAgy = target === undefined ? undefined : async () => {
-        changed = target !== await agySelection(paneId).catch(() => null);
+        changed = target !== await agySelection(paneId, identity.agyPasted).catch(() => null);
         return !changed;
       };
       let omoChanged = false;
@@ -386,6 +386,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
           throw error;
         });
         wrote = true;
+        if (target?.startsWith("unwritten:agy:")) identity.agyPasted = closeMention(sent);
       }
       // fixed wait: the TUI takes the paste before its Enter, which arriving with it could read as a newline
       await Bun.sleep(options.submitDelayMs ?? SUBMIT_DELAY_MS);
@@ -596,7 +597,10 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
       }
       if (queued && !wrote && error instanceof InputDraftError && error.identity) return { ok: false, ...fault, refusal: { draft: error.draft, box: error.box, identity: error.identity } };
       return { ok: false, ...fault, ...(unannounced ? { unannounced } : {}) };
-    } finally { piCapacity.release(piReservation); }
+    } finally {
+      delete identity.agyPasted;
+      piCapacity.release(piReservation);
+    }
   }
   return dispatchPendingText;
 }

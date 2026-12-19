@@ -69,6 +69,19 @@ describe.if(process.platform === "linux")("agy conversation ownership on one for
   };
   const binding = async (f: Fixture) => selection.agyBinding(f.pane, await selection.agySelection(f.id), "runtime")!;
 
+  for (const draft of ["for-A", "changed"]) {
+    it(`rechecks the first Agy 1.6 paste with no shortcut hint and a ${draft} draft`, () => withOwner(async f => {
+      const rule = "─".repeat(52);
+      const banner = "Antigravity CLI 1.6.1\n/project\n" + rule;
+      f.unwritten(() => f.writes.length ? `${banner}\n> ${draft}\n${rule}` : `${banner}\n>\n${rule}\n? for shortcuts`);
+      const target = await binding(f);
+      expect(target).toContain("unwritten:agy:");
+      await sendTargeted(f, target);
+      expect(f.writes).toEqual(["A:pane.send_text:for-A", ...(draft === "for-A" ? ["A:pane.send_keys:Enter"] : [])]);
+      expect(await selection.agySelection(f.id)).toBeNull();
+    }));
+  }
+
   it("accepts a task for the confirmed Agy visit using the guarded paste and Enter", () => withOwner(async f => {
     await sendTargeted(f, await binding(f));
     expect(f.writes).toEqual(["A:pane.send_text:for-A", "A:pane.send_keys:Enter"]);

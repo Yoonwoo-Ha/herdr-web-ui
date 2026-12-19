@@ -144,7 +144,12 @@ function fixture(dir: string) {
   };
   const writes: string[] = [];
   const record: RecordInput = (method, text) => { writes.push(`${owner}:${method}:${text}`); };
-  const hooks: { read?: () => void; screen?: string } = {};
+  const hooks: { read?: () => void; screen?: string; idleScreen?: () => string } = {};
+  const unwritten = (screen: () => string) => {
+    release?.();
+    release = undefined;
+    hooks.idleScreen = screen;
+  };
   const lookup = (method: string) => {
     switch (method) {
       case "session.snapshot": return { snapshot };
@@ -153,7 +158,7 @@ function fixture(dir: string) {
       case "pane.process_info": return { process_info: { pane_id: id, shell_pid: process.ppid,
         foreground_processes: [{ pid: process.pid, name: "agy", argv: ["agy"] }] } };
       case "pane.read": {
-        const text = pane.agent_status === "blocked" ? hooks.screen ?? question : "";
+        const text = pane.agent_status === "blocked" ? hooks.screen ?? question : hooks.idleScreen?.() ?? "";
         hooks.read?.();
         return { read: { text } };
       }
@@ -199,7 +204,7 @@ function fixture(dir: string) {
     formsAnswered.delete(id);
     chatSent.delete(id);
   };
-  return { socket, id, pane, hooks, move, owner: () => owner, writes, withCore, close, ...queueFor(pane, snapshot) };
+  return { socket, id, pane, hooks, move, unwritten, owner: () => owner, writes, withCore, close, ...queueFor(pane, snapshot) };
 }
 
 export type Fixture = ReturnType<typeof fixture>;

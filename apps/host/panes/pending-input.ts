@@ -13,6 +13,8 @@ export interface PendingIdentity {
   readonly codexReport?: CodexResumeHint | undefined;
   requireEmptyCodexEditor?: true;
   agySelection?: string | undefined;
+  /** Only between a successful paste and the guarded Enter on an unwritten Agy session. */
+  agyPasted?: string | undefined;
   agyVisit?: string | undefined;
   claudeSelection?: string | undefined;
   /** A cold submit first verified without waiting behind other input. Only an explicit Send now can adopt it. */

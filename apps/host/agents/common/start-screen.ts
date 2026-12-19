@@ -216,13 +216,31 @@ export function agyInterruptedAtRest(screen: string, customStatusRow: (row: stri
   return row[0]?.startsWith("⎿") === true && row.join("").replace(/\s+/gu, "") === AGY_STOP_ROW;
 }
 
+/** Agy 1.6 hides its shortcut hint while a draft is present. Only the write that just pasted
+ * this draft can use that screen. A wrap can split a word or consume a separating space. */
+function agyPastedDraft(rows: string[], pasted: string): boolean {
+  if (!pasted.trim() || !rows[0]?.startsWith("> ") || rows[0].length <= 2) return false;
+  let at = 0;
+  for (const [i, row] of rows.entries()) {
+    if (i && row !== "" && !row.startsWith("  ")) return false;
+    const part = row.slice(2);
+    if (i && pasted[at] === "\n") at++;
+    else if (!part) return false;
+    else if (i && pasted[at] === " " && !pasted.startsWith(part, at)) at++;
+    if (!pasted.startsWith(part, at)) return false;
+    at += part.length;
+  }
+  // A terminal text read drops trailing spaces, including the one closeMention adds.
+  return /^ *$/u.test(pasted.slice(at));
+}
+
 /**
  * Whether an Agy screen is its start screen with nothing said in it yet: under the last session
  * header, its banner and optional startup warning, then the composer (`>` between two full-width
  * rules) and its `? for shortcuts` footer, with no prompt, command, answer, or panel above or
- * below the composer.
+ * below the composer. During a first paste on 1.6, verify the draft even if the footer disappears.
  */
-export function agyStartScreenUnused(screen: string): boolean {
+export function agyStartScreenUnused(screen: string, pasted?: string): boolean {
   const all = screen.split("\n");
   let header = all.length - 1;
   while (header >= 0 && !AGY_HEADER.test(all[header]!)) header--;
@@ -230,13 +248,24 @@ export function agyStartScreenUnused(screen: string): boolean {
   const visible = all.slice(header + 1);
   let end = visible.length - 1;
   while (end >= 0 && visible[end]!.trim() === "") end--;
-  if (end < 3 || !/^\s*\? for shortcuts(?:\s|$)/u.test(visible[end]!)) return false;
-  let lower = end - 1;
+  if (end < 2) return false;
+  const last = visible[end]!;
+  const footer = /^\s*\? for shortcuts(?:\s|$)/u.test(last);
+  const firstPaste = pasted !== undefined && /Antigravity CLI 1\.6\.\d+\s*$/u.test(all[header]!);
+  // The right-aligned mode, model and effort can remain after the left hint disappears.
+  const modelOnly = firstPaste && /^ {2,}\S/u.test(last) && !/^\s*esc to cancel\b/iu.test(last)
+    && !AGY_TASKS_SUFFIX.test(last.replace(AGY_USAGE_SUFFIX, "")) && agyScreen([last]).model !== null;
+  let lower = footer || modelOnly ? end - 1 : end;
   while (lower >= 0 && visible[lower]!.trim() === "") lower--;
   if (lower < 2 || !AGY_RULE.test(visible[lower]!)) return false;
   let upper = lower - 1;
   while (upper >= 0 && !AGY_RULE.test(visible[upper]!)) upper--;
   if (upper < 0 || visible.slice(0, upper).some((line) => AGY_RULE.test(line) || AGY_PROMPT.test(line) || AGY_CELL.test(line))) return false;
+  if (firstPaste) {
+    if (modelOnly && Bun.stringWidth(last) !== Bun.stringWidth(visible[lower]!)) return false;
+    return visible[upper] === visible[lower] && agyPastedDraft(visible.slice(upper + 1, lower), pasted);
+  }
+  if (!footer) return false;
   const box = visible.slice(upper + 1, lower).filter((line) => line.trim() !== "");
   return box.length > 0 && AGY_PROMPT.test(box[0]!) && box.slice(1).every((line) => /^\s{2,}\S/u.test(line));
 }

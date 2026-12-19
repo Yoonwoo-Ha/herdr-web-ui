@@ -307,7 +307,7 @@ export function createTargetWriter(
       if (!proven) return fail(targetChanged("omo-owner-unproven"));
     }
     if (identity.agySelection !== undefined) {
-      const live = await agySelection(paneId).catch(() => null);
+      const live = await agySelection(paneId, identity.agyPasted).catch(() => null);
       if (live !== identity.agySelection) return fail(targetChanged("agy-selection-changed"));
     }
     if (identity.requireProgram === true || identity.processPid != null) {

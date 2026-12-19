@@ -133,6 +133,34 @@ describe("startScreenMetadata", () => {
     expect(codexStartScreenUnused(CODEX.replace(header, "\u2502 >_ OpenAI Codex (v0.163.0) \u2502"))).toBeTrue();
   });
 
+  it("recognizes a first Agy 1.6 draft without the shortcut row only for the paste that made it", () => {
+    const rule = "─".repeat(40);
+    const screen = ["▄▀▀▄ Antigravity CLI 1.6.1", " /tmp/project", rule, "> Read the", "  file", "", "  Send the re", "  port.", rule, ""].join("\n");
+    const paste = "Read the file\n\nSend the report.";
+    expect(agyStartScreenUnused(screen, paste)).toBeTrue();
+    expect(agyStartScreenUnused(screen)).toBeFalse();
+    expect(agyStartScreenUnused(screen, paste + " More")).toBeFalse();
+    expect(agyStartScreenUnused(screen + " Switch Model", paste)).toBeFalse();
+    expect(agyStartScreenUnused(screen.replace("1.6.1", "1.4.4"), paste)).toBeFalse();
+    expect(agyStartScreenUnused(screen.replace("  file", "  changed"), paste)).toBeFalse();
+    expect(agyStartScreenUnused(screen.replace(rule, "✦ Answer\n" + rule), paste)).toBeFalse();
+    expect(agyStartScreenUnused(screen.replace("  port.", "> port."), paste)).toBeFalse();
+    expect(agyStartScreenUnused(screen.replace("  port.", "  port.\n  more"), paste)).toBeFalse();
+    expect(agyStartScreenUnused(screen.replace("  port.", "  port.\n"), paste)).toBeFalse();
+    expect(agyStartScreenUnused(screen + "? for shortcuts", "some other message")).toBeFalse();
+    const mention = ["Antigravity CLI 1.6.1", rule, "> Read @README.md", rule].join("\n");
+    expect(agyStartScreenUnused(mention, "Read @README.md ")).toBeTrue();
+    expect(agyStartScreenUnused(mention, "Read @README.md extra")).toBeFalse();
+    expect(agyStartScreenUnused(mention, "Read @README.md\n")).toBeFalse();
+    const status = "auto · Gemini Neon · high".padStart(40);
+    expect(agyStartScreenUnused(screen + status, paste)).toBeTrue();
+    expect(agyStartScreenUnused(screen + status)).toBeFalse();
+    expect(agyStartScreenUnused(screen + status.trim(), paste)).toBeFalse();
+    expect(agyStartScreenUnused(screen + "esc to cancel    Gemini Neon · high".padStart(40), paste)).toBeFalse();
+    expect(agyStartScreenUnused(screen + "Switch Model".padStart(40), paste)).toBeFalse();
+    expect(agyStartScreenUnused(screen + status + "\n  Menu", paste)).toBeFalse();
+  });
+
   it("tells an Agy start screen with nothing said yet from one with a conversation or an open panel", () => {
     expect(agyStartScreenUnused(AGY)).toBeTrue();
     // narrow layout with logo rows above the title and a multi-line draft in the composer
