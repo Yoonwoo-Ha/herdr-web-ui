@@ -24,14 +24,6 @@ export type RestartManagerApi = {
   };
 };
 
-/**
- * Every process the Restart Manager names for this file; empty when the file is not held, null when
- * the query failed (a failed query proves nothing about who holds the file).
- */
-export function windowsHolders(path: string, api?: RestartManagerApi): number[] | null {
-  return windowsFileUsers([path], api)?.map(({ pid }) => pid) ?? null;
-}
-
 /** RM reports the union of the holders, each with its kernel creation FILETIME, not a file-to-pid map. */
 export function windowsFileUsers(paths: readonly string[], api?: RestartManagerApi): { pid: number; started: bigint }[] | null {
   if (!paths.length) return [];

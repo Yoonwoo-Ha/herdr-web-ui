@@ -1,15 +1,12 @@
 /** Agy owns one presence lock for the conversation currently displayed in this process. */
-import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { homedir } from "node:os";
+import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { heldPaths, LOCK, processIdentity } from "./agy-presence.ts";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { paneProcessInfo } from "../../herdr/client.ts";
 import { probeProcess } from "../../platform/process-owner.ts";
 import { recentProcessTable } from "../common/agent-processes.ts";
-import { descendantProcesses, forgetWindowsProcessTable, type ProcessRow } from "../../platform/windows-processes.ts";
-import { windowsHolders } from "../../platform/windows-restart-manager.ts";
-export { windowsHolders, type RestartManagerApi } from "../../platform/windows-restart-manager.ts";
+import { descendantProcesses, type ProcessRow } from "../../platform/windows-processes.ts";
 import { agyStartScreenUnused } from "../common/start-screen.ts";
 
 export interface AgyStore { root: string; session: string; path: string; pid: number; started: string; ledgerIdentity?: string | null | undefined }
@@ -39,136 +36,6 @@ export function agyStoreFromLocks(paths: readonly string[]): Pick<AgyStore, "roo
     const ledgerIdentity = ledger ? `${ledger.dev}:${ledger.ino}` : null;
     return { root, session, path, ledgerIdentity };
   } catch { return null; }
-}
-
-/**
- * Restart Manager discovers open files, not ownership of a byte-range lock. Keep discovery
- * separate from the proof: even a singleton from this cache cannot authorize Chat on Windows.
- */
-const MAX_WINDOWS_CANDIDATES = 4096;
-const WINDOWS_SCAN_TTL_MS = 5_000;
-
-/** Agy keeps one lock per conversation under its data dir; presence mirrors the agent's own store. */
-export function windowsLockCandidates(env: Record<string, string | undefined> = process.env, home = homedir()): string[] {
-  const presence = join(env["ANTIGRAVITY_APP_DATA_DIR"] || join(home, ".gemini", "antigravity-cli"), "presence");
-  let names: string[];
-  try { names = readdirSync(presence); } catch { return []; }
-  const candidates = names.filter((name) => LOCK.test(name)).map((name) => join(presence, name));
-  return candidates.length > MAX_WINDOWS_CANDIDATES ? [] : candidates;
-}
-
-/** `complete` is false when a holder query failed: such a pass names no pid's only lock. */
-interface WindowsScan { at: number; candidates: string; owners: Map<number, string[]>; complete: boolean }
-type WindowsHolders = (path: string) => number[] | null;
-const holds = (getHolders: WindowsHolders, path: string, pid: number): boolean => getHolders(path)?.includes(pid) ?? false;
-let windowsScan: WindowsScan | null = null;
-let windowsScanning: Promise<WindowsScan> | null = null;
-let windowsScanId = 0;
-
-function invalidateWindowsScan(): void {
-  windowsScan = null;
-  windowsScanning = null;
-  windowsScanId += 1;
-}
-
-export function resetWindowsScanCacheForTest(): void {
-  invalidateWindowsScan();
-  windowsNegative.clear();
-  windowsHeld.clear();
-  forgetWindowsProcessTable();
-}
-
-/**
- * One pass over the candidates, shared by every caller and every pane. Each `RmGetList` call blocks,
- * so the pass yields between them: a scan takes a few seconds without stalling the server.
- */
-function windowsScanAll(
-  getHolders: WindowsHolders = windowsHolders,
-  getCandidates: () => string[] = windowsLockCandidates,
-): Promise<WindowsScan> {
-  const known = windowsScan;
-  if (known && Date.now() - known.at < WINDOWS_SCAN_TTL_MS) return Promise.resolve(known);
-  if (!windowsScanning) {
-    const id = ++windowsScanId;
-    windowsScanning = (async () => {
-      const owners = new Map<number, string[]>();
-      const candidates = getCandidates();
-      let complete = true;
-      for (const path of candidates) {
-        await new Promise<void>((resolve) => setTimeout(resolve, 0));
-        if (windowsScanId !== id) break;
-        const holders = getHolders(path);
-        if (holders === null) complete = false;
-        for (const pid of holders ?? []) owners.set(pid, [...(owners.get(pid) ?? []), path]);
-      }
-      const scan = { at: Date.now(), candidates: JSON.stringify([...candidates].sort()), owners, complete };
-      if (windowsScanId !== id) return windowsScanAll(getHolders, getCandidates);
-      windowsScan = scan;
-      return scan;
-    })().finally(() => { windowsScanning = null; });
-  }
-  return windowsScanning;
-}
-
-const windowsNegative = new Map<number, { listing: string; scanAt: number; delay: number; next: number }>();
-
-const windowsHeld = new Map<number, { path: string; proven: number }>();
-const WINDOWS_HELD_MAX_AGE_MS = 60_000;
-function rememberHeld(pid: number, path: string, proven: number): void {
-  windowsNegative.delete(pid);
-  windowsHeld.set(pid, { path, proven });
-  if (windowsHeld.size > 64) windowsHeld.delete(windowsHeld.keys().next().value!);
-}
-
-export async function windowsHeldPaths(
-  pid: number,
-  getHolders: WindowsHolders = windowsHolders,
-  getCandidates: () => string[] = windowsLockCandidates,
-): Promise<string[]> {
-  const known = windowsHeld.get(pid);
-  if (known !== undefined) {
-    const newer = windowsScan !== null && windowsScan.at > known.proven ? windowsScan.owners.get(pid) ?? [] : null;
-    const stillOnly = newer === null || (newer.length === 1 && newer[0] === known.path);
-    if (stillOnly && Date.now() - known.proven < WINDOWS_HELD_MAX_AGE_MS && holds(getHolders, known.path, pid)) return [known.path];
-    windowsHeld.delete(pid);
-    if (stillOnly) invalidateWindowsScan();
-  }
-  if (!windowsScanning && (!windowsScan || Date.now() - windowsScan.at >= WINDOWS_SCAN_TTL_MS)) {
-    const candidates = getCandidates();
-    const listing = JSON.stringify([...candidates].sort());
-    if (windowsScan && windowsScan.candidates !== listing) {
-      invalidateWindowsScan();
-      windowsNegative.clear();
-    }
-    const negative = windowsNegative.get(pid);
-    if (negative && negative.listing === listing && Date.now() < negative.next) return [];
-    getCandidates = () => candidates;
-  }
-  // Only a fresh, complete scan establishes singleton evidence; confirm it on every refresh.
-  const seen = windowsScan?.owners.get(pid);
-  if (windowsScan?.complete && Date.now() - windowsScan.at < WINDOWS_SCAN_TTL_MS && seen?.length === 1) {
-    if (holds(getHolders, seen[0]!, pid)) { rememberHeld(pid, seen[0]!, windowsScan.at); return seen; }
-    invalidateWindowsScan();
-  }
-  const scan = await windowsScanAll(getHolders, getCandidates);
-  const scanned = scan.owners.get(pid) ?? [];
-  const held = scanned.filter((path) => holds(getHolders, path, pid));
-  // ownership moved during the pass: a lock it never saw may be held too, so nothing is proven,
-  // and the pid backs off like any unresolved one instead of rescanning on every refresh
-  const moved = held.length !== scanned.length;
-  if (moved) invalidateWindowsScan();
-  else if (held.length === 1 && scan.complete) {
-    rememberHeld(pid, held[0]!, scan.at);
-    return held;
-  }
-  const previous = windowsNegative.get(pid);
-  if (previous?.scanAt !== scan.at) {
-    const base = previous?.listing === scan.candidates ? previous.delay : WINDOWS_SCAN_TTL_MS / 2;
-    const delay = Math.min(base * 2, 60_000);
-    windowsNegative.set(pid, { listing: scan.candidates, scanAt: scan.at, delay, next: scan.at + delay });
-    if (windowsNegative.size > 64) windowsNegative.delete(windowsNegative.keys().next().value!);
-  }
-  return scan.complete && !moved ? held : [];
 }
 
 /**

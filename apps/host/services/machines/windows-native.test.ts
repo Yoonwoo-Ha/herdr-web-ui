@@ -28,7 +28,8 @@ import type { SshConnection } from "./ssh.ts";
 import { psQuote } from "../../platform/powershell.ts";
 import { powershellNativeArgs, shellCommandLine } from "../../platform/shell-quote.ts";
 import { REMOTE_BUNDLE_VERSION } from "../../../../packages/protocol/machines.ts";
-import { isAgyProcessName, windowsHolders } from "../../agents/agy/agy-store.ts";
+import { isAgyProcessName } from "../../agents/agy/agy-store.ts";
+import { windowsFileUsers } from "../../platform/windows-restart-manager.ts";
 import { ancestorsToRepoRoot } from "../../skills/walk.ts";
 import { startInteractiveWindowsHerdr } from "../../herdr-host/windows-herdr-start.ts";
 import * as ts from "typescript/ast";
@@ -292,12 +293,12 @@ it.skipIf(!onWindows)("finds this process holding an open file through Restart M
   let fd: number | undefined;
   try {
     fd = openSync(path, "w+");
-    expect(windowsHolders(path)).toContain(process.pid);
+    expect(windowsFileUsers([path])?.map(({ pid }) => pid)).toContain(process.pid);
     closeSync(fd);
     fd = undefined;
-    const after = windowsHolders(path);
+    const after = windowsFileUsers([path]);
     expect(after).not.toBeNull();
-    expect(after!).not.toContain(process.pid);
+    expect(after!.map(({ pid }) => pid)).not.toContain(process.pid);
   } finally {
     if (fd !== undefined) closeSync(fd);
     rmSync(root, { recursive: true, force: true });
