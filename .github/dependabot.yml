@@ -1,5 +1,5 @@
-# GitHub Actions and the Bun tree. Bun, Node and herdr are pinned by hand in the workflows (herdr by checksum).
-# Actions are pinned to commit SHAs with a version comment, which Dependabot updates together.
+# GitHub Actions, the Bun tree and the Rust crates. Bun, Node and herdr are pinned by hand in the workflows (herdr by
+# checksum). Actions are pinned to commit SHAs with a version comment, which Dependabot updates together.
 # "/" covers .github/workflows only, so the setup-ci composite action is listed as well.
 #
 # A new release waits seven days before a version-update PR takes it (GitHub waits three by default). `cooldown`
@@ -7,9 +7,11 @@
 # the SHA pins, not by the wait. For an urgent fix, read the upstream advisory and fix, pin the patched version in a
 # normal PR that names the advisory, and let it pass the usual review and checks; the wait does not apply to that PR.
 #
-# The Bun tree gets one grouped PR a week for minor and patch versions, so a lane reviews a few PRs a week at most.
-# Major versions stay a normal PR by hand. Dependabot does not open security updates for Bun (GitHub's supported
-# ecosystems table), so a fix for an advisory in bun.lock is a normal PR that names it.
+# The Bun tree and each Rust crate get one grouped PR a week for minor and patch versions, so a lane reviews a few PRs
+# a week at most. Major versions stay a normal PR by hand. Dependabot opens security updates for Cargo without waiting
+# on `cooldown`, `applies-to: version-updates` or `ignore: version-update:semver-major`, and does not open security
+# updates for Bun (GitHub's supported ecosystems table), so a fix for an advisory in bun.lock is a normal PR that names
+# it.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -30,6 +32,36 @@ updates:
     open-pull-requests-limit: 2
     groups:
       bun:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: cargo
+    directory: "/crates/pty-sidecar"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    groups:
+      pty-sidecar:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: cargo
+    directory: "/crates/ovis-launcher"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    groups:
+      ovis-launcher:
         applies-to: version-updates
         patterns: ["*"]
         update-types: ["minor", "patch"]
