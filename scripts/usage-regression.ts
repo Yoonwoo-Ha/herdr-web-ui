@@ -86,11 +86,12 @@ export async function checkUsageMeters(browser: Browser, origin: string): Promis
 
     const chipCount = await page.locator(".usage-chip").count();
     const more = await page.locator(".usage-more").count() === 0 ? 0 : Number((await page.locator(".usage-more").textContent())!.slice(1));
-    assert.equal(chipCount + more, 7, "every account is a chip or counted in +N");
+    assert.equal(chipCount + more, 6, "every provider group is a chip or counted in +N");
     assert.ok(chipCount >= 4, `the row beside the Settings gear holds at least four chips (${chipCount})`);
     assert.equal(await strip.getAttribute("aria-label"),
       "Subscription usage: Claude · me@example.com 58% left, Codex · me@work.example 88% left (Weekly 9% left), Codex · me@example.com 70% left, Cursor 80% left, GitHub Copilot · me 100% left, Grok 100% left, Antigravity —");
-    assert.deepEqual((await page.locator(".usage-chip-value").allTextContents()).slice(0, 4), ["58%", "88%", "70%", "80%"]);
+    assert.deepEqual((await page.locator(".usage-chip-value").allTextContents()).slice(0, 4), ["58%", "88%", "80%", "100%"]);
+    assert.equal(await page.locator(".usage-chip-count").first().textContent(), "2", "multi-account provider chip shows its account count");
     assert.equal(await page.locator(".usage-chip.is-high").count(), 0, "no session is near its end");
     assert.equal(await strip.evaluate((el) => el.scrollWidth <= el.clientWidth), true, "the chips fit beside Settings");
     const [settings, meters] = await Promise.all([page.locator(".sidebar-footer-settings").boundingBox(), strip.boundingBox()]);
@@ -100,12 +101,15 @@ export async function checkUsageMeters(browser: Browser, origin: string): Promis
     const popover = page.getByRole("dialog", { name: "Subscription usage", exact: true });
     await popover.waitFor();
     assert.equal(await popover.locator(".usage-provider").count(), 7);
-    assert.equal(await popover.getByRole("meter").count(), 10);
+    assert.equal(await popover.getByRole("meter").count(), 9, "scoped model limits start collapsed under Model limits");
+    await popover.getByRole("button", { name: "Model limits", exact: true }).click();
+    assert.equal(await popover.getByRole("meter").count(), 10, "expanding Model limits reveals the scoped Sonnet meter");
+    await popover.getByRole("button", { name: "Model limits", exact: true }).click();
     assert.equal(await popover.locator(".usage-account").first().textContent(), "me@example.com");
     assert.equal(await popover.locator(".usage-row.is-high").count(), 1);
     const rowText = (section: number) => popover.locator(".usage-provider").nth(section).locator(".usage-row").evaluateAll((rows) => rows.map((row) => [...row.children].map((cell) => cell.textContent).join("|")));
-    assert.deepEqual((await rowText(0)).slice(3), ["Usage credits|$12.19 / $15.39|"]);
-    assert.deepEqual((await rowText(1)).slice(2), ["Credits|1,232 credits", "Limit resets|Expires in 1d 6h|1 left"]);
+    assert.deepEqual((await rowText(0)).slice(2), ["Usage credits|$12.19 / $15.39|"]);
+    assert.deepEqual((await rowText(1)).slice(2), ["Credits|1,232 credits", "Limit resets|1d 6h|1 left"]);
     assert.equal(await popover.getByRole("meter", { name: "Usage credits", exact: true }).getAttribute("aria-valuenow"), "20.8", "the credits meter counts what is left, as the limits do");
     assert.equal(await popover.locator(".usage-row-label").evaluateAll((labels) => labels.every((label) => label.scrollWidth <= label.clientWidth)), true, "no row label is cut short");
     assert.equal(await popover.locator(".usage-note.is-problem").count(), 1, "only the expired sign-in reads as an error");
@@ -304,13 +308,10 @@ async function checkRecordedAccounts(browser: Browser, origin: string): Promise<
     await page.goto(origin);
     const strip = page.locator(".usage-strip");
     await strip.waitFor();
-    assert.deepEqual(await chips(page), [["69%", "is-recorded"], ["13%", "is-recorded", "is-stale"], ["88%"]]);
+    assert.deepEqual(await chips(page), [["69%", "is-recorded"], ["88%"]]);
+    assert.equal(await page.locator(".usage-chip-count").first().textContent(), "2");
     const { alarm, dim } = await inks(page);
     assert.notEqual(alarm, dim);
-    const staleChip = page.locator(".usage-chip.is-stale.is-high");
-    assert.equal(await staleChip.count(), 1);
-    assert.equal(await staleChip.locator(".usage-chip-value").evaluate((value) => getComputedStyle(value).color), dim, "a stale record's percent is drawn in the dim ink, not the colour of a limit near its end");
-    assert.equal((await staleChip.locator(".usage-chip-bar").evaluate((bar) => getComputedStyle(bar).backgroundImage)).includes(alarm), false, "a stale record's bar is not red either");
     assert.equal(await strip.getAttribute("aria-label"),
       "Subscription usage: Claude · omp@example.com 69% left (Recorded by Oh My Pi, just now), Claude · idle@example.com 13% left (Recorded by Oh My Pi, 3 h ago · It may have changed since.), Codex · me@work.example 88% left");
 
@@ -320,7 +321,7 @@ async function checkRecordedAccounts(browser: Browser, origin: string): Promise<
     assert.deepEqual(await notes(popover), [["Recorded by Oh My Pi, just now"], ["Recorded by Oh My Pi, 3 h ago", "It may have changed since."], []]);
     assert.deepEqual(await popover.locator(".usage-provider").evaluateAll((sections) => sections.map((section) => section.classList.contains("is-stale"))), [false, true, false]);
     const stale = popover.locator(".usage-provider.is-stale");
-    assert.deepEqual(await stale.locator(".usage-row.is-high").first().evaluate((row) => [getComputedStyle(row.querySelector(".usage-row-value")!).color, getComputedStyle(row.querySelector(".usage-bar > span")!).backgroundColor]), [dim, dim],
+    assert.deepEqual(await stale.locator(".usage-row.is-high").first().evaluate((row) => [getComputedStyle(row.querySelector(".usage-row-value")!).color, getComputedStyle(row.querySelector(".usage-bar-fill")!).backgroundColor]), [dim, dim],
       "a stale record's 13% left and its bar are drawn in the dim ink, not red");
     assert.equal(await popover.locator(".usage-note.is-problem").count(), 0, "a record is no problem of a sign-in");
     assert.equal(await popover.getByRole("button", { name: /Sign in again/ }).count(), 0);
@@ -356,8 +357,8 @@ async function checkRecordedAccounts(browser: Browser, origin: string): Promise<
     const strip = page.locator(".usage-strip");
     await strip.waitFor();
     const drawn = await chips(page);
-    assert.ok(drawn.length >= 2);
-    assert.deepEqual(drawn, [["69%", "is-recorded"], ["13%", "is-recorded", "is-stale"], ["80%", "is-recorded"], ["50%", "is-recorded"]].slice(0, drawn.length));
+    assert.deepEqual(drawn, [["69%", "is-recorded"]]);
+    assert.equal(await page.locator(".usage-chip-count").first().textContent(), "4");
     await strip.click();
     const popover = page.getByRole("dialog", { name: "Subscription usage", exact: true });
     await popover.waitFor();
@@ -369,7 +370,7 @@ async function checkRecordedAccounts(browser: Browser, origin: string): Promise<
     assert.equal(await popover.getByRole("button", { name: /^Sign in again/ }).count(), 1);
     assert.equal(await popover.getByRole("button", { name: "Sign in again to Claude · me@team.example", exact: true }).count(), 1);
     const { alarm } = await inks(page);
-    assert.equal(await popover.locator(".usage-provider:not(.is-stale) .usage-row.is-high .usage-bar > span").evaluate((bar) => getComputedStyle(bar).backgroundColor), alarm);
+    assert.equal(await popover.locator(".usage-provider:not(.is-stale) .usage-row.is-high .usage-bar-fill").evaluate((bar) => getComputedStyle(bar).backgroundColor), alarm);
     if (process.env.UI_EVIDENCE_DIR) await page.locator(".sidebar-shell").screenshot({ path: join(process.env.UI_EVIDENCE_DIR, "usage-recorded-signed-in-popover.png") });
 
     await page.keyboard.press("Escape");
@@ -396,19 +397,23 @@ async function checkRecordedAccounts(browser: Browser, origin: string): Promise<
   const kept = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
   try {
     await staged(kept, () => ({ server_time: at(-1), providers: [{ id: "claude", key: "claude:kept", account: "kept@example.com", plan: null, problem: null, checked_at: at(-1 - 4 / 60), recorded: { by: "gjc", stale: false, signed_in: false }, windows: [
-      { kind: "session", scope: null, used_percent: 40, resets_at: at(2), starts_at: at(2 - 5) },
+      { kind: "session", scope: null, used_percent: 87, resets_at: at(2), starts_at: at(2 - 5) },
     ] }] }));
     const page = await kept.newPage();
     await page.clock.install();
     await page.goto(origin);
     const strip = page.locator(".usage-strip");
     await strip.waitFor();
-    assert.deepEqual(await chips(page), [["60%", "is-recorded"]]);
+    assert.deepEqual(await chips(page), [["13%", "is-recorded"]]);
     await kept.route("**/api/usage*", () => {});
     await page.clock.setSystemTime(Date.now() - 15 * 60_000);
     await page.clock.fastForward(12 * 60_000);
-    await page.locator(".usage-chip.is-stale").waitFor();
-    assert.deepEqual(await chips(page), [["60%", "is-recorded", "is-stale"]]);
+    const staleChip = page.locator(".usage-chip.is-stale.is-high");
+    await staleChip.waitFor();
+    const { alarm, dim } = await inks(page);
+    assert.deepEqual(await chips(page), [["13%", "is-recorded", "is-stale"]]);
+    assert.equal(await staleChip.locator(".usage-chip-value").evaluate((value) => getComputedStyle(value).color), dim, "a stale record's percent is drawn in the dim ink, not the colour of a limit near its end");
+    assert.equal((await staleChip.locator(".usage-chip-bar").evaluate((bar) => getComputedStyle(bar).backgroundImage)).includes(alarm), false, "a stale record's bar is not red either");
     await strip.click();
     const popover = page.getByRole("dialog", { name: "Subscription usage", exact: true });
     await popover.waitFor();

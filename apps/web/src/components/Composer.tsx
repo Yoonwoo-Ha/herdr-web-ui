@@ -40,7 +40,7 @@ import { onQuoted } from "../lib/chatQuote.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { commentsWait, holdsQuoteLine, messageWithComments, replyComments, replyCommentsKey, type ReplyComment } from "../lib/replyComments.ts";
 import { ReplyCommentsChip, useReplyComments } from "./ReplyComments.tsx";
-import { paneStorageId } from "../../../../packages/protocol/machines.ts";
+import { LOCAL_MACHINE, paneStorageId } from "../../../../packages/protocol/machines.ts";
 import {
   agentDisplayLabel,
   atSkillCommands,
@@ -71,7 +71,7 @@ import { offersPart, reportedModelName, usePaneModel } from "./ComposerModel.tsx
 import { activeTrigger, applyCompletion, type ActiveTrigger } from "../lib/mentions.ts";
 import { resolveComposerMenuActiveItemId } from "../lib/composerMenuHighlight.ts";
 import { enterSendsOn, quickReplyButtons, useSettings } from "../lib/settings.ts";
-import { planForPane } from "../lib/usage.ts";
+import { matchesUsageSource, planForPane, useUsageMachines, useUsagePc } from "../lib/usage.ts";
 import { ImageLightbox } from "./ImageLightbox.tsx";
 import { SideQuestions } from "./SideQuestions.tsx";
 import type { GalleryImage } from "../lib/imageViewer.ts";
@@ -186,8 +186,10 @@ export function Composer({
   const holdShortcutEnabled = settings.shortcutOverrides["hold-message"] !== null;
   // the agent the pane runs, for every decision of its kind; herdr's label is the one shown
   const kind = labelledAgent(agent);
-  const usageEnabled = settings.showUsage && !mobile && machineId === "local" && planForPane(kind, metadata?.provider) !== null;
-  const usageMeter = useComposerUsage(usageEnabled, kind, metadata?.provider, settings, resolvedLanguage);
+  const usagePc = useUsagePc();
+  const usageMachines = useUsageMachines();
+  const usageEnabled = settings.showUsage && !mobile && matchesUsageSource(settings.usageSource, machineId, usagePc, usageMachines) && planForPane(kind, metadata?.provider) !== null;
+  const usageMeter = useComposerUsage(usageEnabled, kind, metadata?.provider, settings, resolvedLanguage, machineId !== LOCAL_MACHINE);
   const { usage, usageCaption } = usageMeter;
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const measurementRef = useRef<HTMLTextAreaElement | null>(null);

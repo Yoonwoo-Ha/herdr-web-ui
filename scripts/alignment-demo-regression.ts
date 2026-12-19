@@ -5,6 +5,19 @@ import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { withDemoBrowser } from "./demo-browser.ts";
 import { openSettingsPage, pressInSettings, sheetRisen } from "./settings-page.ts";
 
+async function popoverMeterLayout(row: Locator): Promise<boolean> {
+  return row.evaluate((node) => {
+    const label = node.querySelector(".usage-row-label")?.getBoundingClientRect();
+    const reset = node.querySelector(".usage-row-reset")?.getBoundingClientRect();
+    const value = node.querySelector(".usage-row-value")?.getBoundingClientRect();
+    const bar = node.querySelector(".usage-bar")?.getBoundingClientRect();
+    return Boolean(label && reset && value && bar
+      && reset.left >= label.right - 0.5
+      && value.left >= reset.right - 0.5
+      && bar.top >= Math.max(label.bottom, reset.bottom, value.bottom) - 0.5);
+  });
+}
+
 // Measure the rendered text, not the grid tracks: a label can occupy a two-line box and
 // its caption must still sit below the bar, not steal room from that label.
 async function meterLayout(row: Locator): Promise<boolean> {
@@ -66,8 +79,8 @@ await withDemoBrowser({ tempPrefix: "ovis-alignment-", prefix: "/" }, async ({ b
         const popover = page.getByRole("dialog", { name: "Subscription usage", exact: true });
         const meters = popover.locator(".usage-row").filter({ has: page.locator(".usage-row-reset") });
         await meters.first().waitFor();
-        check(await meterLayout(meters.first()), "popover reset caption sits below the full-width bar");
-        const icon = popover.locator(".usage-provider-head .agent-mark").first();
+        check(await popoverMeterLayout(meters.first()), "popover keeps label, compact reset, and value on one row above the full-width bar");
+        const icon = popover.locator(".usage-group-head .agent-mark, .usage-provider-head .agent-mark").first();
         const centers = await icon.evaluate((mark) => {
           const holder = mark.getBoundingClientRect();
           const svg = mark.querySelector("svg")?.getBoundingClientRect();

@@ -834,6 +834,11 @@ const BASE: Record<string, string> = {
   "Fit to screen": "画面に合わせる",
   "Wrap to screen": "画面の幅で折り返す",
   "Original width": "元の幅で表示",
+  "No accounts yet.": "まだアカウントがありません。",
+  "Used": "使用量",
+  "Remaining": "残量",
+  "Read usage from": "使用量の取得元 PC",
+  "All PCs": "すべての PC",
 };
 
 export const JA_PARTS: Record<string, Record<string, string>> = {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { ProviderUsage, UsageWindow } from "../../../../packages/protocol/protocol.ts";
-import { agedReport, canSignInAgain, composerUsage, creditsText, formatPercent, formatResetIn, glanceWindow, goneBy, groupUsageByProvider, heldReport, isCurrent, isSignIn, mergeDuplicateUsage, meterPercent, meterText, moveInOrder, orderProviders, planForPane, providerForAgent, recordedBy, recordedNote, rememberReadings, sharedReport, statusWindows, tightestWindow, usageName, visibleUsageAccounts, windowLabel, type DeviceTime, type HeldReport } from "./usage.ts";
+import { agedReport, canSignInAgain, composerUsage, creditsText, formatPercent, formatResetIn, glanceWindow, goneBy, groupUsageByProvider, heldReport, isCurrent, isSignIn, mergeDuplicateUsage, meterPercent, meterText, moveInOrder, orderProviders, planForPane, providerForAgent, recordedBy, recordedNote, rememberReadings, sharedReport, splitUsageWindows, statusWindows, tightestWindow, usageName, visibleUsageAccounts, windowLabel, windowPacePercent, windowSeverity, type DeviceTime, type HeldReport } from "./usage.ts";
 
 const NOW = Date.parse("2026-09-29T12:00:00Z");
 const window = (used_percent: number, kind: UsageWindow["kind"] = "week", scope: string | null = null): UsageWindow => ({ kind, scope, used_percent, resets_at: null, starts_at: null });
@@ -614,5 +614,33 @@ describe("usage meters", () => {
     };
     const [fallbackSorted] = groupUsageByProvider([expiredTightest, calmerWeek], "remaining", "session", NOW);
     expect(fallbackSorted!.accounts.map((account) => account.account)).toEqual(["b@example.com", "a@example.com"]);
+  });
+
+  it("computes pace tick position aligned with count mode, severity tiers, and primary vs secondary window splits", () => {
+    const start = new Date(NOW - 2 * 3_600_000).toISOString();
+    const reset = new Date(NOW + 3 * 3_600_000).toISOString();
+    const w: UsageWindow = { kind: "session", scope: null, used_percent: 70, resets_at: reset, starts_at: start };
+    expect(windowPacePercent(w, "used", NOW)).toBe(40);
+    expect(windowPacePercent(w, "left", NOW)).toBe(60);
+    expect(windowPacePercent({ ...w, starts_at: null }, "used", NOW)).toBeNull();
+    expect(windowSeverity(w, NOW)).toBe("warn");
+    expect(windowSeverity({ ...w, used_percent: 80 }, NOW)).toBe("high");
+    expect(windowSeverity({ ...w, used_percent: 20 }, NOW)).toBe("ok");
+    expect(windowSeverity({ ...w, resets_at: new Date(NOW - 1_000).toISOString() }, NOW)).toBe("over");
+
+    const split = splitUsageWindows([
+      w,
+      { kind: "week", scope: "Sonnet", used_percent: 12, resets_at: reset, starts_at: start },
+      { kind: "week", scope: "Opus", used_percent: 85, resets_at: reset, starts_at: start },
+    ], NOW);
+    expect(split.primary.map((item) => item.scope)).toEqual([null, "Opus"]);
+    expect(split.secondary.map((item) => item.scope)).toEqual(["Sonnet"]);
+
+    const scopedOnly = splitUsageWindows([
+      { kind: "month", scope: "Premium", used_percent: 10, resets_at: reset, starts_at: null },
+      { kind: "month", scope: "Chat", used_percent: 0, resets_at: reset, starts_at: null },
+    ], NOW);
+    expect(scopedOnly.primary).toHaveLength(2);
+    expect(scopedOnly.secondary).toHaveLength(0);
   });
 });

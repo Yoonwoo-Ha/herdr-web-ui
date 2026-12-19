@@ -839,6 +839,11 @@ const BASE: Record<string, string> = {
   "Fit to screen": "适应屏幕",
   "Wrap to screen": "按屏幕宽度换行",
   "Original width": "按原始宽度显示",
+  "No accounts yet.": "尚无账号。",
+  "Used": "已用",
+  "Remaining": "剩余",
+  "Read usage from": "用量来源 PC",
+  "All PCs": "所有 PC",
 };
 
 export const ZH_PARTS: Record<string, Record<string, string>> = {

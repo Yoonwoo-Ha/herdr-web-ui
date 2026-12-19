@@ -832,6 +832,11 @@ const BASE: Record<string, string> = {
   "Fit to screen": "화면에 맞춤",
   "Wrap to screen": "화면 폭에 맞춰 줄바꿈",
   "Original width": "원래 폭으로 보기",
+  "No accounts yet.": "아직 계정이 없어요.",
+  "Used": "사용량",
+  "Remaining": "남은 양",
+  "Read usage from": "사용량 출처 PC",
+  "All PCs": "모든 PC",
 };
 
 export const KO_PARTS: Record<string, Record<string, string>> = {

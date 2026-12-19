@@ -194,7 +194,7 @@ test("lets UsagePage pick a connected PC as the usage source and shows its limit
   let resolveFetch: (() => void) | null = null;
   const nextFetch = () => new Promise<void>((resolve) => { resolveFetch = resolve; });
   const page = openPage();
-  page.window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ showUsage: true, usageHidden: ["antigravity@remote"] }));
+  page.window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ showUsage: true, usageSource: "", usageHidden: ["antigravity@remote"] }));
   const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request) => {
     const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const url = new URL(rawUrl, "http://localhost");
@@ -239,6 +239,20 @@ test("lets UsagePage pick a connected PC as the usage source and shows its limit
     // Remote Antigravity account shows 39% left even though its key was in local usageHidden
     expect(page.container.textContent).toContain("39% left");
     expect(page.container.querySelector(".usage-read-on")?.textContent).toBe("Home Server");
+
+    // Switching to All PCs ("*") merges both local and remote accounts into one unified list
+    let allDone = 0;
+    const bothFetched = new Promise<void>((resolve) => {
+      resolveFetch = () => { if (++allDone >= 2) resolve(); };
+    });
+    await act(async () => {
+      Reflect.set(page.window.HTMLSelectElement.prototype, "value", "*", select);
+      select.dispatchEvent(new page.window.Event("change", { bubbles: true }) as unknown as Event);
+      await bothFetched;
+    });
+    expect(select.value).toBe("*");
+    expect(page.container.textContent).toContain("85% left");
+    expect(page.container.textContent).toContain("39% left");
   } finally {
     setUsageMachines([]);
     try { await page.close(); } finally {

@@ -59,7 +59,17 @@ export type Pane = SessionSnapshot["panes"][number];
 export type SseListener = (event: MessageEvent) => void;
 
 
+const DEMO_USAGE_MODE = new URLSearchParams(location.search).get("demo_usage");
+const DEMO_LANG = new URLSearchParams(location.search).get("demo_lang");
+
 export const machines: Machine[] = structuredClone(machinesFixture.machines as Machine[]);
+if (DEMO_USAGE_MODE === "multi-pc") {
+  machines[0]!.name = "macbook-pro";
+  machines.push(
+    { id: "home-server", name: "home-server", kind: "ssh", server_id: "11111111111111111111111111111111", enabled: true, state: "connected", error: null, snapshot: null },
+    { id: "winvm", name: "winvm", kind: "ssh", server_id: "22222222222222222222222222222222", enabled: true, state: "disconnected", error: null, snapshot: null },
+  );
+}
 export const local = machines[0]!;
 export const snapshot = (): SessionSnapshot => local.snapshot!;
 const FINISH_EPOCH = new URLSearchParams(location.search).get("demo_finish_epoch");
@@ -298,7 +308,9 @@ export function emitSse(event: MachineEvent): void {
 const DEMO_THEME = new URLSearchParams(location.search).get("demo_theme");
 export let preferences: SharedPreferences = DEMO_THEME === "imported"
   ? { revision: 1, settings: { customThemes: DEMO_IMPORTED_THEME }, muted_panes: [] }
-  : { revision: 0, settings: {}, muted_panes: [] };
+  : DEMO_USAGE_MODE === "multi-pc"
+    ? { revision: 1, settings: { showUsage: true, usageCount: "left", usageSort: "remaining", usageSource: "*", ...(DEMO_LANG ? { language: DEMO_LANG } : {}) }, muted_panes: [] }
+    : { revision: 0, settings: {}, muted_panes: [] };
 
 export function changePreferences(raw: unknown): Response {
   const change = preferencesPutBody(raw);

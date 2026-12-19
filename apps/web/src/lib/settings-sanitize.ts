@@ -181,7 +181,13 @@ export function sanitizeSettings(raw: unknown): Settings {
     usageCount: record["usageCount"] === "used" || record["usageCount"] === "left" ? record["usageCount"] : DEFAULT_SETTINGS.usageCount,
     usageGlance: record["usageGlance"] === "week" || record["usageGlance"] === "session" ? record["usageGlance"] : DEFAULT_SETTINGS.usageGlance,
     usageSort: record["usageSort"] === "manual" || record["usageSort"] === "remaining" || record["usageSort"] === "used" ? record["usageSort"] : DEFAULT_SETTINGS.usageSort,
-    usageSource: typeof record["usageSource"] === "string" && /^[A-Za-z0-9._-]{1,128}$/.test(record["usageSource"]) && record["usageSource"] !== "local" && record["usageSource"] !== "." && record["usageSource"] !== ".." ? record["usageSource"] : DEFAULT_SETTINGS.usageSource,
+    usageSource: record["usageSource"] === "" || record["usageSource"] === "local"
+      ? ""
+      : record["usageSource"] === "*"
+        ? "*"
+        : typeof record["usageSource"] === "string" && /^[A-Za-z0-9._-]{1,128}$/.test(record["usageSource"]) && record["usageSource"] !== "." && record["usageSource"] !== ".."
+          ? record["usageSource"]
+          : DEFAULT_SETTINGS.usageSource,
     defaultView: record["defaultView"] === "chat" || record["defaultView"] === "terminal" || record["defaultView"] === "auto" ? record["defaultView"] : DEFAULT_SETTINGS.defaultView,
     usageOrder: usageKeys(record["usageOrder"]),
     usageHidden: usageKeys(record["usageHidden"]),

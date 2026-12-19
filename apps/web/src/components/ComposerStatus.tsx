@@ -22,14 +22,15 @@ import { ModelSwitch, type usePaneModel } from "./ComposerModel.tsx";
 import { cn } from "./ui/cn.ts";
 
 /** The plan meter of the pane's agent, read again when a window it shows resets. */
-export function useComposerUsage(usageEnabled: boolean, kind: string | null, provider: string | undefined, settings: Settings, resolvedLanguage: string) {
+export function useComposerUsage(usageEnabled: boolean, kind: string | null, provider: string | undefined, settings: Settings, resolvedLanguage: string, remotePane = false) {
   const t = useT();
   const { report: usageReport, sourceStatus } = useUsage(usageEnabled, settings.usageSource);
   const remoteSource = sourceStatus?.kind === "remote";
+  const suppressedLocalFallback = remotePane && (sourceStatus.kind === "fallback" || sourceStatus.kind === "local");
   const [usageNow, setUsageNow] = useState(() => Date.now());
   const usage = useMemo(
-    () => usageEnabled && usageReport !== null ? composerUsage(usageReport.providers, kind, remoteSource ? [] : settings.usageOrder, remoteSource ? [] : settings.usageHidden, provider, settings.usageSort, settings.usageGlance, usageNow) : undefined,
-    [usageEnabled, usageReport, kind, remoteSource, settings.usageOrder, settings.usageHidden, provider, settings.usageSort, settings.usageGlance, usageNow],
+    () => usageEnabled && !suppressedLocalFallback && usageReport !== null ? composerUsage(usageReport.providers, kind, remoteSource ? [] : settings.usageOrder, remoteSource ? [] : settings.usageHidden, provider, settings.usageSort, settings.usageGlance, usageNow) : undefined,
+    [usageEnabled, suppressedLocalFallback, usageReport, kind, remoteSource, settings.usageOrder, settings.usageHidden, provider, settings.usageSort, settings.usageGlance, usageNow],
   );
   const usageWindows = useMemo(() => (usage === undefined ? [] : statusWindows(usage)), [usage]);
   const resetSourceWindows = useMemo(() => {
@@ -62,9 +63,11 @@ export function useComposerUsage(usageEnabled: boolean, kind: string | null, pro
     }).join("\n");
     const caption = activeLimit === undefined ? "" : `${activeLimit.kind === "session" ? "5h" : windowLabel(activeLimit)} ${formatPercent(meterPercent(activeLimit, settings.usageCount))}`;
     const recorded = usage === undefined ? null : recordedNote(usage, now);
-    const accessible = usage === undefined ? "" : `${t("Subscription usage")}: ${usageName(usage)}, ${recorded ? `${recorded.join(", ")}, ` : ""}${detail.replaceAll("\n", ", ")}`;
-    return { usageActiveLimit: activeLimit, usageDetail: detail, usageCaption: caption, usageRecorded: recorded, usageAccessible: accessible };
-  }, [usageWindows, usage, usageNow, settings.usageCount, resolvedLanguage, t]);
+    const origin = usage?.originPc ?? (sourceStatus?.kind === "remote" ? sourceStatus.name : undefined);
+    const titleHead = usage === undefined ? "" : origin ? `${usageName(usage)} (${origin})` : usageName(usage);
+    const accessible = usage === undefined ? "" : `${t("Subscription usage")}: ${titleHead}, ${recorded ? `${recorded.join(", ")}, ` : ""}${detail.replaceAll("\n", ", ")}`;
+    return { usageActiveLimit: activeLimit, usageDetail: detail, usageCaption: caption, usageRecorded: recorded, usageAccessible: accessible, usageTitleHead: titleHead };
+  }, [usageWindows, usage, usageNow, settings.usageCount, sourceStatus, resolvedLanguage, t]);
   return { usage, ...meter };
 }
 
@@ -146,7 +149,7 @@ export interface ComposerStatusRowProps {
  */
 export function ComposerStatusRow({
   statusRef, hintRef, active, connected, shownStatus, hint, hintText, agent, agentLabel, model, shownModel, shownEffort,
-  modelShown, paneModel, metadata, mobile, usage: { usage, usageActiveLimit, usageDetail, usageCaption, usageRecorded, usageAccessible }, backgroundTasks,
+  modelShown, paneModel, metadata, mobile, usage: { usage, usageActiveLimit, usageDetail, usageCaption, usageRecorded, usageAccessible, usageTitleHead }, backgroundTasks,
 }: ComposerStatusRowProps) {
   const t = useT();
   const modelCls = !model ? COMPOSER_MODEL_NONE_CLS : model.named ? COMPOSER_MODEL_NAMED_CLS : COMPOSER_MODEL_ID_CLS;
@@ -197,7 +200,7 @@ export function ComposerStatusRow({
               usageActiveLimit.used_percent >= HIGH_PERCENT ? "is-high text-status-blocked" : "text-text-dim",
               usage.recorded && "is-recorded underline decoration-dotted underline-offset-[3px]",
             )}
-            title={`${usageName(usage)}${usageRecorded ? `\n${usageRecorded.join("\n")}` : ""}\n${usageDetail}`}
+            title={`${usageTitleHead}${usageRecorded ? `\n${usageRecorded.join("\n")}` : ""}\n${usageDetail}`}
           >
             <span aria-hidden="true">{usageCaption}</span>
             <span className="visually-hidden">{usageAccessible}</span>

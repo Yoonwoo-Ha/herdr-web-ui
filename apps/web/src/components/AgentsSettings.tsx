@@ -2,7 +2,6 @@ import { Fragment, useContext, useEffect, useRef, useState, type ReactNode } fro
 import { ArrowUpDown, BookOpen, CalendarClock, Check, ChevronDown, ChevronRight, ChevronUp, Compass, Eye, EyeOff, Gauge, History, KeyRound, Monitor, Network, Plus, RotateCw, Shield, ShieldCheck, SquareTerminal, Users } from "lucide-react";
 
 import type { AgentCatalogRow } from "../../../../packages/protocol/agent-catalog.ts";
-import { LOCAL_MACHINE } from "../../../../packages/protocol/machines.ts";
 import type { AgentSkill, AgentSkillsChange, AgentSkillsResponse } from "../../../../packages/protocol/agent-skills.ts";
 import type { AgentModelChoice, AgentModelsMissing } from "../../../../packages/protocol/agent-models.ts";
 import type { AgentIntegration, CLIProxyStatus, ProviderUsage, UsageProviderId } from "../../../../packages/protocol/protocol.ts";
@@ -21,7 +20,7 @@ import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { useSettings } from "../lib/settings.ts";
 import { openSetupGuide } from "../lib/setupGuide.ts";
-import { canSignInAgain, glanceWindow, isHubAccount, isSignIn, meterText, moveInOrder, orderProviders, PROVIDER_MARK, PROVIDER_NAME, recordedBy, recordedNote, startedOver, usageName, useStatuslineSwitch, useUsage, windowLabel, type ShownUsage, type UsageMachine } from "../lib/usage.ts";
+import { ALL_USAGE_MACHINES, canonicalUsageSourceValue, canSignInAgain, eligibleUsageRemotes, glanceWindow, isHubAccount, isSignIn, meterText, moveInOrder, orderProviders, PROVIDER_MARK, PROVIDER_NAME, recordedBy, recordedNote, refreshUsageStore, resolveUsageSource, startedOver, usageName, useStatuslineSwitch, useUsage, useUsagePc, windowLabel, type ShownUsage, type UsageMachine } from "../lib/usage.ts";
 import { userErrorMessage, type UserError } from "../lib/userError.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { AgentTile } from "./AgentTile.tsx";
@@ -431,9 +430,17 @@ function AgentItem({ mode = "accordion", entry, open, onToggle, allProviders, re
 export function PlanLimits({ watching, machines = [] }: { watching: boolean; machines?: readonly UsageMachine[] }) {
   const { settings, update } = useSettings();
   const t = useT();
+  const pc = useUsagePc();
   const statusline = useStatuslineSwitch(settings.showUsage);
-  const remoteMachines = machines.filter((machine) => machine.id !== LOCAL_MACHINE);
-  const hasSavedSource = settings.usageSource !== "" && !remoteMachines.some((machine) => machine.id === settings.usageSource);
+  const remoteMachines = eligibleUsageRemotes(machines, pc);
+  const resolved = resolveUsageSource(settings.usageSource, pc, machines);
+  const selectedSource = resolved.mode === "all"
+    ? ALL_USAGE_MACHINES
+    : resolved.mode === "local"
+      ? ""
+      : resolved.canonicalId;
+  const hasSavedSource = selectedSource !== "" && selectedSource !== ALL_USAGE_MACHINES
+    && !remoteMachines.some((machine) => canonicalUsageSourceValue(machine) === selectedSource);
   return (
     <SettingsGroup section="plan-limits" className="agents-limits">
       <SettingsRow icon={Gauge} label={t("Plan limits")} description={t("Meters of your plans' limits, on every device: Used shows the share already spent, Remaining what is left, and Off hides them.")}
@@ -441,16 +448,20 @@ export function PlanLimits({ watching, machines = [] }: { watching: boolean; mac
         <Segmented label={t("Plan limits")} value={settings.showUsage ? settings.usageCount : "off"} onChange={(shown) => update(shown === "off" ? { showUsage: false } : { showUsage: true, usageCount: shown })} options={[{ value: "off", label: t("Off") }, { value: "used", label: t("Used") }, { value: "left", label: t("Remaining") }] as const} />
       </SettingsRow>
       {settings.showUsage && <>
-        {(remoteMachines.length > 0 || settings.usageSource !== "") && (
-          <SettingsRow icon={Monitor} label={t("Read usage from")} description={t("Show another connected PC's plan limits here so every PC displays the same usage. Falls back to this PC while offline.")} htmlFor="settings-usage-source" wide reset={["usageSource"]}>
-            <SettingsSelect id="settings-usage-source" value={settings.usageSource} disabled={watching} onChange={(event) => update({ usageSource: event.target.value })}>
+        {(remoteMachines.length > 0 || (selectedSource !== "" && selectedSource !== ALL_USAGE_MACHINES)) && (
+          <SettingsRow icon={Monitor} label={t("Read usage from")} description={t("Combine connected PCs into one unified view, or pick a single PC. Falls back to this PC while offline.")} htmlFor="settings-usage-source" wide reset={["usageSource"]}>
+            <SettingsSelect id="settings-usage-source" value={selectedSource} disabled={watching} onChange={(event) => update({ usageSource: event.target.value })}>
+              {remoteMachines.length > 0 && <option value={ALL_USAGE_MACHINES}>{t("All PCs")}</option>}
               <option value="">{t("This PC")}</option>
-              {remoteMachines.map((machine) => (
-                <option key={machine.id} value={machine.id}>
-                  {machine.state === "connected" ? machine.name : `${machine.name} · ${t("Offline")}`}
-                </option>
-              ))}
-              {hasSavedSource && <option value={settings.usageSource}>{`${settings.usageSource} · ${t("Offline")}`}</option>}
+              {remoteMachines.map((machine) => {
+                const value = canonicalUsageSourceValue(machine);
+                return (
+                  <option key={value} value={value}>
+                    {machine.state === "connected" ? machine.name : `${machine.name} · ${t("Offline")}`}
+                  </option>
+                );
+              })}
+              {hasSavedSource && <option value={selectedSource}>{`${selectedSource} · ${t("Offline")}`}</option>}
             </SettingsSelect>
           </SettingsRow>
         )}
@@ -661,11 +672,11 @@ export function AgentsSettings({ watching, onLocalLogin, onOpenPane, onOpenGuide
         body={t("Its accounts disappear from this list. The hub itself is not changed.")}
         confirmLabel={t("Remove")} onClose={() => setConfirmRemoval(false)} onConfirm={async () => {
           const status = await cliProxyRequest<CLIProxyStatus>("", { method: "DELETE" });
-          setHub(status); setConfirmRemoval(false); usage.refresh();
+          setHub(status); setConfirmRemoval(false); refreshUsageStore();
           requestAnimationFrame(() => addButton.current?.focus());
         }} />}
-      {signingIn && <UsageSignInDialog request={signingIn} onOpenTerminal={(paneId) => { setSigningIn(null); onLocalLogin(paneId); }} onSignedIn={usage.refresh} onClose={() => setSigningIn(null)} />}
-      {dialog && <UsageAccountDialog editHub={dialog.kind === "hub"} provider={dialog.kind === "add" ? dialog.provider : null} hub={hub} onHubChanged={setHub} onAccountsChanged={usage.refresh} onLocalLogin={onLocalLogin} onClose={() => setDialog(null)} />}
+      {signingIn && <UsageSignInDialog request={signingIn} onOpenTerminal={(paneId) => { setSigningIn(null); onLocalLogin(paneId); }} onSignedIn={() => refreshUsageStore()} onClose={() => setSigningIn(null)} />}
+      {dialog && <UsageAccountDialog editHub={dialog.kind === "hub"} provider={dialog.kind === "add" ? dialog.provider : null} hub={hub} onHubChanged={setHub} onAccountsChanged={() => refreshUsageStore()} onLocalLogin={onLocalLogin} onClose={() => setDialog(null)} />}
     </SettingsBare.Provider>
   );
 }
