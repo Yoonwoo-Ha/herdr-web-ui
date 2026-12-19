@@ -61,7 +61,7 @@ function peer(paneId: string, attaching: () => void, record: RecordInput) {
       write(bytes) {
         if (!hello) return frames(bytes);
         hello = false;
-        const result = { generation: 1, framed: true, version: "0.1.14", core: { id: "c1", name: "lab" },
+        const result = { generation: 1, framed: true, version: "0.1.23", core: { id: "c1", name: "lab" },
           methods: ["terminal.get", "terminal.attach", "terminal.keys"], features: [] };
         send(new TextEncoder().encode(`${JSON.stringify({ jsonrpc: "2.0", id: 0, result })}\n`));
       },

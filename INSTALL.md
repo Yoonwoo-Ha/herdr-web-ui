@@ -25,6 +25,7 @@ web server on port `7317` and never replaces herdr, its sessions or the user's o
 ```bash
 herdr --version      # 0.9.3 or newer, where herdr is installed
 herdr status server  # whether the herdr server runs
+hc --version         # 0.1.23 or newer, where herdr-core is installed
 ```
 
 - Supported platforms: Linux x64 and arm64, macOS, Windows x64. Windows uses the [screen mirror](docs/remote-pcs.md#windows-pcs) and has no Rust PTY host. Other platforms (Alpine, 32-bit ARM) have no build.
@@ -199,10 +200,10 @@ curl -s http://127.0.0.1:7317/api/health
 Look for `"ok":true` and the running server's `herdr` object, for example
 `{"ok":true,"herdr":{"version":"0.9.3","protocol":22},"auth":{"required":false,...},...}`.
 
-When `herdr.runtime` is `"herdr-core"`, the core has its own version numbers. Otherwise, verify
-that `herdr.version` is 0.9.3 or newer before reporting success. The command on disk may be
+Check `herdr.version` before reporting success. When `herdr.runtime` is `"herdr-core"`, require
+herdr-core 0.1.23 or newer. Otherwise require herdr 0.9.3 or newer. The command on disk may be
 newer than the running server. If the server is older, leave it running and ask the user to
-update herdr and restart it when their sessions can be interrupted. Then check again.
+update the runtime and restart it when their sessions can be interrupted. Then check again.
 
 - Connection refused: the server is not running. Run `ovis status`. What herdr's actions said is
   listed by `herdr plugin log list`; the server's own log is `server.log` in the state directory herdr

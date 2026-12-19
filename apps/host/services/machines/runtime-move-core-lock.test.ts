@@ -134,18 +134,39 @@ it("keeps the core reserved from go() through the switch: another server that tr
   expect(takeCoreLock(coreEndpoint(socket))).toBeNull();
 });
 
-it("builds on the core it reserved, through hc connect's own line, when hc's settings name another core by then", async () => {
-  // the real build, its failure (if any) said instead of waited out
-  const failed = Promise.withResolvers<string>();
-  const { service, revision, armLook, socket, root } = setup({ build: async (stateDir, id, core) => {
-    try { return await coreDestination(stateDir, id, core); } catch (error) { failed.resolve(String(error)); throw error; }
-  } });
+function bridgingHc(root: string): void {
   // an hc whose `connect` is a line to the socket HC_SOCKET names, as hc's own does
   const bridge = join(root, "bridge.ts");
   writeFileSync(bridge, "const socket = await Bun.connect({ unix: process.env.HC_SOCKET!, socket: { data(_, bytes) { process.stdout.write(bytes); }, close() { process.exit(0); } } });\nfor await (const chunk of Bun.stdin.stream()) socket.write(chunk);\nsocket.end();\n");
   const bin = join(root, "hc");
   writeFileSync(bin, `#!/bin/sh\nif [ "$1" = --version ]; then echo 'hc 0.1.23'; exit 0; fi\nexec '${process.execPath}' '${bridge}'\n`, { mode: 0o755 });
   process.env["OVIS_HC_BIN"] = bin;
+}
+
+it("refuses an old executable and an old running destination before starting the move", async () => {
+  const { root, socket } = setup();
+  const bin = join(root, "hc");
+  process.env["OVIS_HC_BIN"] = bin;
+  const ran = join(root, "ran");
+  writeFileSync(bin, `#!/bin/sh\nif [ "$1" = --version ]; then echo 'hc 0.1.22'; exit 0; fi\ntouch '${ran}'\n`, { mode: 0o755 });
+  await expect(coreDestination(root, "old-bin", socket)).rejects.toThrow("herdr-core 0.1.23 or newer");
+  expect(existsSync(ran)).toBe(false);
+  bridgingHc(root);
+  const old = new FakeHcCore({ version: "0.1.22" });
+  const listener = await old.listen(socket);
+  try {
+    await expect(coreDestination(root, "old-core", socket)).rejects.toThrow("herdr-core 0.1.23 or newer");
+    expect(old.calls().filter(({ method }) => method !== "hello")).toEqual([]);
+  } finally { await listener.close(); }
+});
+
+it("builds on the core it reserved, through hc connect's own line, when hc's settings name another core by then", async () => {
+  // the real build, its failure (if any) said instead of waited out
+  const failed = Promise.withResolvers<string>();
+  const { service, revision, armLook, socket, root } = setup({ build: async (stateDir, id, core) => {
+    try { return await coreDestination(stateDir, id, core); } catch (error) { failed.resolve(String(error)); throw error; }
+  } });
+  bridgingHc(root);
   const reserved = new FakeHcCore();
   const other = new FakeHcCore();
   const otherSocket = join(root, "other.sock");

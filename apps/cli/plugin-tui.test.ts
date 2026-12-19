@@ -135,7 +135,7 @@ interface Fake {
  * answers in time, `end` the screen's exit, `held` what the screen's hold file says when it ended (null: no hold file
  * could be made).
  */
-function fake(options: { flushed?: boolean[]; probes?: Probe[]; answer?: string | null; hc?: string | null; started?: number; answers?: boolean; end?: End | Promise<End>; held?: Held | null; over?: Partial<LaunchParts> } = {}): Fake {
+function fake(options: { flushed?: boolean[]; probes?: Probe[]; answer?: string | null; hc?: string | null; version?: string; started?: number; answers?: boolean; end?: End | Promise<End>; held?: Held | null; over?: Partial<LaunchParts> } = {}): Fake {
   const calls: string[] = [];
   const said: string[] = [];
   const runs: Fake["runs"] = [];
@@ -164,7 +164,7 @@ function fake(options: { flushed?: boolean[]; probes?: Probe[]; answer?: string 
     findHc: async (env, selector) => {
       calls.push("find");
       finds.push({ env, selector });
-      return options.hc === undefined ? "/bin/hc" : options.hc;
+      return options.hc === null ? null : { bin: options.hc ?? "/bin/hc", version: options.version ?? "0.1.23" };
     },
     startCore: async (hc) => {
       calls.push(`start ${hc}`);
@@ -231,6 +231,7 @@ describe("the launch decision table", () => {
     ["not a terminal, no core: the start command, nothing asked", { probes: [none], over: { isTty: false } }, [], 1, ["probe /scratch/hc.sock"], ["no_core"]],
     ["not a terminal, a core: no screen", { over: { isTty: false } }, [], 1, ["probe /scratch/hc.sock"], ["not_a_terminal"]],
     ["no hc program: one line, nothing started", { probes: [none], hc: null }, [], 1, [...ASKED, "find"], ["no_hc"]],
+    ["an old executable cannot start a core", { probes: [none], version: "0.1.22" }, [], 1, [...ASKED, "find"], ["unsupported_hc"]],
     ["hc server start fails: no screen", { probes: [none], started: 3 }, [], 1, [...ASKED, "find", "start /bin/hc"], ["start_failed"]],
     ["a connect that fails otherwise: nothing asked or started", { probes: [{ kind: "failed", code: "closed", reason: "EACCES" }] }, [], 1, ["probe /scratch/hc.sock"], ["closed"]],
     ["-h goes to the screen's entry as it is, nothing probed, at a terminal or not", { over: { isTty: false } }, ["-h"], 0, ["run screen -h"], []],
@@ -577,7 +578,7 @@ describe("the shell's environment", () => {
       const ran = join(scratch, "the-folder-s-hc-ran");
       mkdirSync(join(project, ".local", "bin"), { recursive: true, mode: 0o755 });
       mkdirSync(join(scratch, "account"));
-      writeFileSync(join(project, ".local", "bin", "hc"), `#!/bin/sh\n: > '${ran}'\necho 'hc 0.1.18'\n`, { mode: 0o755 });
+      writeFileSync(join(project, ".local", "bin", "hc"), `#!/bin/sh\n: > '${ran}'\necho 'hc 0.1.23'\n`, { mode: 0o755 });
       const child = Bun.spawn([process.execPath, "-e", `
         import { systemParts } from ${JSON.stringify(join(ROOT, "apps", "cli", "plugin-tui.ts"))};
         await systemParts({}, ${JSON.stringify(join(scratch, "account"))}).findHc({ PATH: "/nonexistent" }, {});
@@ -700,7 +701,7 @@ describe.skipIf(process.platform === "win32")("a recording stand-in hc", () => {
     const bin = join(scratch, "bin", "hc");
     const record = join(scratch, "hc-env");
     mkdirSync(join(scratch, "bin"), { recursive: true });
-    writeFileSync(bin, `#!/bin/sh\ncase "$1" in\n  --version) env > '${record}.version'; echo "hc 0.1.18" ;;\n  server) env > '${record}' ;;\n  *) exit 9 ;;\nesac\n`);
+    writeFileSync(bin, `#!/bin/sh\ncase "$1" in\n  --version) env > '${record}.version'; echo "hc 0.1.23" ;;\n  server) env > '${record}' ;;\n  *) exit 9 ;;\nesac\n`);
     chmodSync(bin, 0o755);
     return { bin, record };
   }
@@ -773,7 +774,7 @@ describe.skipIf(process.platform === "win32")("a recording stand-in hc", () => {
     writeFileSync(join(project, ".env"), "OVIS_TOKEN=canary\nCANARY_GENERIC=canary\nDOTENV_SECRET='pa$$word'\nH1=a#b\nDOUBLE=fromfile\nSHELL=/only/from/folder\n");
     writeFileSync(join(project, ".env.local"), "LOCAL_ONLY=canary\n");
     const hc = join(scratch, "hc");
-    writeFileSync(hc, `#!/bin/sh\ncase "$1" in\n  --version) echo "hc 0.1.18" ;;\n  server) env > "$CANARY_OUT/hc.env" ;;\nesac\n`);
+    writeFileSync(hc, `#!/bin/sh\ncase "$1" in\n  --version) echo "hc 0.1.23" ;;\n  server) env > "$CANARY_OUT/hc.env" ;;\nesac\n`);
     chmodSync(hc, 0o755);
     writeFileSync(join(scratch, ".config", "ovis", "env"), `OVIS_HC_BIN=${hc}\n`);
     const recorder = join(scratch, "screen.ts");

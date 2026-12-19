@@ -69,7 +69,7 @@ class FakeCore implements HcTransport {
     if (this.plain) {
       this.plain = false;
       if (!this.answerHello) return;
-      this.controller.enqueue(new TextEncoder().encode(`${JSON.stringify({ id: 0, jsonrpc: "2.0", result: { generation: 1, framed: true, version: "0.1.14", core: { id: "c1", name: "lab" }, methods: Object.keys(this.handlers), features: [], ...this.handlers["hello"]?.({}) as object | undefined } })}\n`));
+      this.controller.enqueue(new TextEncoder().encode(`${JSON.stringify({ id: 0, jsonrpc: "2.0", result: { generation: 1, framed: true, version: "0.1.23", core: { id: "c1", name: "lab" }, methods: Object.keys(this.handlers), features: [], ...this.handlers["hello"]?.({}) as object | undefined } })}\n`));
       return;
     }
     this.frames(bytes);
@@ -182,7 +182,7 @@ async function setup(terminals: HcTerminal[], extra: Record<string, Handler> = {
     },
     "terminal.attach": () => ({ channel: cores.at(-1)!.channel(), terminal: terminals[0] }),
     "terminal.keys": () => ({ turn: 0 }),
-    "machine.list": () => ({ machines: machine === undefined ? [] : [{ name: machine, id: `${machine}-id`, host: machine, state: "connected", target: machine, version: "0.1.17" }] }),
+    "machine.list": () => ({ machines: machine === undefined ? [] : [{ name: machine, id: `${machine}-id`, host: machine, state: "connected", target: machine, version: "0.1.23" }] }),
     ...extra,
   };
   const spawn = () => {
@@ -307,7 +307,8 @@ describe("herdr-core adapter", () => {
 
   it("says it is herdr-core, so the browser offers only what herdr-core can do", async () => {
     const { socket } = await setup([terminal("t1")]);
-    expect(await ping(socket)).toEqual({ version: "0.1.14", protocol: 22, terminal_attach: true, runtime: "herdr-core", layout: { rename: false, split: false, move: false, arrange: false, worktrees: false } });
+    expect(await ping(socket)).toEqual({ version: "0.1.23", protocol: 22, terminal_attach: true, runtime: "herdr-core",
+      ...(process.platform === "linux" || process.platform === "darwin" ? { restore_screen: true } : {}), layout: { rename: false, split: false, move: false, arrange: false, worktrees: false } });
   });
 
   it("offers Ovis's own layout calls only on a core whose Herdr app document was never written", async () => {
@@ -3223,23 +3224,14 @@ describe("another machine of the core, as its own PC (#2497)", () => {
   const listed = () => [terminal("t5", { cwd: "/here" }), terminal("lab/t1", { cwd: "/there", pid: 41, foreground: { name: "bash", pid: 41 } }), terminal("lab/t2", { parent: "lab/t1" }), terminal("vps/t1")];
   const LAB_LAYOUT = { spaces: [{ id: "lab-s1", name: "lab work", tabs: [{ id: "lab-s1t1", name: "", root: { type: "row", id: "r", children: [{ type: "block", id: "b1", content: { terminal: "t1" } }] } }] }] };
 
-  for (const [local, remote, trusted] of [
-    ["0.1.22", "0.1.23", false],
-    ["0.1.23", "0.1.18", false],
-    ["0.1.23", "0.1.23", true],
-    ["0.1.22", undefined, false],
-    ["0.1.23", undefined, true],
-  ] as const) it(`trusts status time: local ${local}, remote ${remote ?? "none"} → ${trusted}`, async () => {
+  for (const remote of [false, true]) it(`keeps status times in snapshots and events on a ${remote ? "remote" : "local"} core`, async () => {
     const status = { app: "codex", state: "working" };
-    const address = remote === undefined ? "t1" : "lab/t1";
-    // A 0.1.22 hub can update the remote record's status to working without updating this timestamp.
+    const address = remote ? "lab/t1" : "t1";
     const terminals = [terminal(address, { status, status_ms: 1000 })];
     let channel = 0;
     const { socket, cores } = await setup(terminals, {
-      hello: () => ({ version: local }),
-      "machine.list": () => ({ machines: remote === undefined ? [] : [{ name: "lab", id: "lab-id", state: "connected", version: remote }] }),
       "events.subscribe": () => ({ channel: channel = cores.at(-1)!.channel(), seq: 1, terminals }),
-    }, undefined, remote === undefined ? undefined : "lab");
+    }, undefined, remote ? "lab" : undefined);
     const pane = (await sessionSnapshot(socket)).panes[0];
     expect(pane).toMatchObject({ pane_id: "t1", agent_status: "working" });
     const started = Promise.withResolvers<void>();
@@ -3253,13 +3245,8 @@ describe("another machine of the core, as its own PC (#2497)", () => {
     cores.at(-1)!.notify(channel, "event", { seq: 2, type: "status", terminal: address, data: { status: { ...status, state: "blocked" }, status_ms: 2000 } });
     const frame = await received.promise;
     expect(frame).toMatchObject({ data: { pane_id: "t1", agent_status: "blocked" } });
-    if (trusted) {
-      expect(pane).toMatchObject({ core_status_time: { state: "working", status_ms: 1000 } });
-      expect(frame.data).toMatchObject({ core_status_time: { state: "blocked", status_ms: 2000 } });
-    } else {
-      expect(pane).not.toHaveProperty("core_status_time");
-      expect(frame.data).not.toHaveProperty("core_status_time");
-    }
+    expect(pane).toMatchObject({ core_status_time: { state: "working", status_ms: 1000 } });
+    expect(frame.data).toMatchObject({ core_status_time: { state: "blocked", status_ms: 2000 } });
   });
 
   it("shows only that machine's terminals, by its own addresses, laid out by its own document", async () => {
@@ -3511,7 +3498,7 @@ describe("another machine of the core, as its own PC (#2497)", () => {
     const { socket, cores } = await setup(listed(), {
       "machine.list": () => {
         current = false;
-        return { machines: [{ name: "lab", id: "lab-id", host: "lab", state: "connected", target: "lab", version: "0.1.17" }] };
+        return { machines: [{ name: "lab", id: "lab-id", host: "lab", state: "connected", target: "lab", version: "0.1.23" }] };
       },
     }, undefined, "lab");
     const key = paneSendKeys("t1", ["down"], socket, () => true, async () => current, true, inputLedger.handOff("t1", ovisWriter("card")));
@@ -3521,7 +3508,7 @@ describe("another machine of the core, as its own PC (#2497)", () => {
 
   it("reaches no other machine that took its name after a rename", async () => {
     // lab was renamed, and vps took the name lab: its id is not lab's
-    const { socket, cores } = await setup(listed(), { "machine.list": () => ({ machines: [{ name: "lab", id: "vps-id", host: "vps", state: "connected", target: "vps", version: "0.1.17" }] }) }, undefined, "lab");
+    const { socket, cores } = await setup(listed(), { "machine.list": () => ({ machines: [{ name: "lab", id: "vps-id", host: "vps", state: "connected", target: "vps", version: "0.1.23" }] }) }, undefined, "lab");
     const failure = await paneSendText("t1", "x", socket).then(() => null, (error: unknown) => (error instanceof HerdrError ? error.code : String(error)));
     expect(failure).toBe("connect_failed");
     expect(cores[0]!.typed).toEqual([]);

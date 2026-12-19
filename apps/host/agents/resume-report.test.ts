@@ -277,7 +277,7 @@ describe("agentResume on an Agy's own lock", () => {
 });
 
 describe("ResumeReports", () => {
-  function setup(version: string, listed: Terminal[], resumeOf?: typeof agentResume) {
+  function setup(listed: Terminal[], resumeOf?: typeof agentResume) {
     let terminals = listed;
     const writes: { tty: string; pid: string; argv?: string[]; clear?: string }[] = [];
     const ttys = new Map<number, string>([[10, "/dev/pts/1"], [11, "/dev/pts/1"], [12, "/dev/pts/1"], [20, "/dev/pts/2"], [21, "/dev/pts/2"], [30, "/dev/pts/3"], [31, "/dev/pts/9"]]);
@@ -294,7 +294,6 @@ describe("ResumeReports", () => {
     let sessions: Record<string, string> = {};
     const reports = new ResumeReports({
       hc: {
-        hello: async () => ({ version, core: { id: "c", name: "pc" }, methods: [], features: [] }),
         call: (async (method: string, params: { terminal?: string }) => method === "terminal.get" ? terminals.find((one) => one.address === params.terminal) : { terminals }) as never,
       },
       resumeOf: resumeOf ?? (async (found) => sessions[found.address] === "?" ? "unknown" : sessions[found.address] ? { key: sessions[found.address]!, argv: ["claude", "--resume", sessions[found.address]!] } : null),
@@ -309,7 +308,7 @@ describe("ResumeReports", () => {
   it("does not clear a native Codex report on startup or /new when the daemon owns the rollout", async () => {
     const local = terminal("t1", 10, { pid: 11, argv: ["codex", "resume", THREAD] });
     const privateTui = terminal("t2", 20, { pid: 21, argv: ["codex", "--remote", "unix:///tmp/ovis-codex-x/codex.sock"] });
-    const { reports, writes } = setup("0.1.23", [local, privateTui], (front, env) => agentResume(front, env, {
+    const { reports, writes } = setup([local, privateTui], (front, env) => agentResume(front, env, {
       claude: async () => null, codex: async () => null, agy: async () => null,
     }));
     await reports.sweep();
@@ -318,7 +317,7 @@ describe("ResumeReports", () => {
   });
 
   it("reports into the agent's own terminal once, and again when its conversation or process changes", async () => {
-    const { reports, writes, show, list } = setup("0.1.23", [t1]);
+    const { reports, writes, show, list } = setup([t1]);
     show({ t1: "a" });
     await reports.sweep();
     await reports.sweep();
@@ -331,17 +330,17 @@ describe("ResumeReports", () => {
     expect(writes.slice(1)).toEqual([{ tty: "/dev/pts/1", pid: "11", argv: ["claude", "--resume", "b"] }, { tty: "/dev/pts/1", pid: "12", argv: ["claude", "--resume", "b"] }]);
   });
 
-  it("reports nothing to a core older than 0.1.23, a terminal not kept, a process on another terminal, or another machine's", async () => {
-    for (const [version, listed] of [["0.1.22", [t1]], ["0.1.23", [{ ...t1, keep: false }]], ["0.1.23", [terminal("t3", 30, { pid: 31, argv: ["claude"] })]], ["0.1.23", [{ ...t1, address: "lab/t1" }]]] as const) {
-      const { reports, writes, show } = setup(version, [...listed]);
+  it("reports nothing for a terminal not kept, a process on another terminal, or another machine's terminal", async () => {
+    for (const listed of [{ ...t1, keep: false }, terminal("t3", 30, { pid: 31, argv: ["claude"] }), { ...t1, address: "lab/t1" }]) {
+      const { reports, writes, show } = setup([listed]);
       show({ t1: "a", t3: "a", "lab/t1": "a" });
       await reports.sweep();
-      expect(writes, version).toEqual([]);
+      expect(writes).toEqual([]);
     }
   });
 
   it("never brings one conversation back in two terminals: what either reported is taken back, once", async () => {
-    const { reports, writes, show, list } = setup("0.1.23", [t1]);
+    const { reports, writes, show, list } = setup([t1]);
     show({ t1: "a", t2: "a" });
     await reports.sweep();
     list([t1, t2]);
@@ -352,21 +351,21 @@ describe("ResumeReports", () => {
 
   it("takes back a report whose conversation can no longer be told, and one an earlier run may have made", async () => {
     // regression: a Codex that went to /new kept its report of the thread it had left, which a loss then opened
-    const { reports, writes, show } = setup("0.1.23", [t1]);
+    const { reports, writes, show } = setup([t1]);
     show({ t1: "a" });
     await reports.sweep();
     show({ t1: "?" });
     await reports.sweep();
     await reports.sweep();
     expect(writes).toEqual([{ tty: "/dev/pts/1", pid: "11", argv: ["claude", "--resume", "a"] }, { tty: "/dev/pts/1", pid: "11", clear: "1" }]);
-    const restarted = setup("0.1.23", [t1]);
+    const restarted = setup([t1]);
     restarted.show({ t1: "?" });
     await restarted.reports.sweep();
     expect(restarted.writes).toEqual([{ tty: "/dev/pts/1", pid: "11", clear: "1" }]);
   });
 
   it("arms a conversation that moved to another terminal only once the first one let it go", async () => {
-    const { reports, writes, show, list } = setup("0.1.23", [t2, t1]);
+    const { reports, writes, show, list } = setup([t2, t1]);
     show({ t1: "a", t2: "b" });
     await reports.sweep();
     // t2 now shows a, t1 moved on to c: t1's change goes through before t2 takes a, whatever the order listed
@@ -381,7 +380,7 @@ describe("ResumeReports", () => {
   });
 
   it("writes nothing once stopped, a sweep still running included", async () => {
-    const { reports, writes, show } = setup("0.1.23", [t1]);
+    const { reports, writes, show } = setup([t1]);
     show({ t1: "a" });
     const sweeping = reports.sweep();
     void reports.stop();
@@ -390,7 +389,7 @@ describe("ResumeReports", () => {
   });
 
   it("says nothing of a sweep that fails once it was stopped: its server is ending, and the failure is the line's going", async () => {
-    const { reports, list } = setup("0.1.23", [t1]);
+    const { reports, list } = setup([t1]);
     list(null as never);
     const warned: unknown[] = [];
     const warn = spyOn(console, "warn").mockImplementation((...args: unknown[]) => { warned.push(args); });

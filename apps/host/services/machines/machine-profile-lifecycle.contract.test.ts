@@ -50,7 +50,7 @@ it.each(["environment", "saved"])("refuses herdr-core selected by %s in its heal
   const bin = scratch();
   const calls = join(bin, "hc-calls");
   const hc = join(bin, "hc");
-  writeFileSync(hc, `#!/bin/sh\nprintf '%s\\n' "$*" >> '${calls}'\nif [ "$1" = --version ]; then echo 'hc 0.1.18'; else exit 1; fi\n`, { mode: 0o700 });
+  writeFileSync(hc, `#!/bin/sh\nprintf '%s\\n' "$*" >> '${calls}'\nif [ "$1" = --version ]; then echo 'hc 0.1.23'; else exit 1; fi\n`, { mode: 0o700 });
   if (source === "saved") { marked(dir); writeFileSync(join(dir, "runtime-0.json"), JSON.stringify({ runtime: "herdr-core", previous: "herdr" })); }
   // the core's own folders are this test's: no core of the user's is ever looked at. Under root's sticky
   // /tmp: a core socket is taken only on a path that no other account can write
@@ -288,12 +288,12 @@ async function fakeCore(onVersion = ""): Promise<Record<string, string>> {
   const bin = scratch();
   const core = mkdtempSync("/tmp/ovis-machine-core-");
   const socket = join(core, "hc.sock");
-  const listening = await new FakeHcCore({ pid: 1, version: "0.1.18" }).listen(socket);
+  const listening = await new FakeHcCore({ pid: 1, version: "0.1.23" }).listen(socket);
   cleanup.push(async () => { await listening.close(); rmSync(core, { recursive: true, force: true }); });
   const bridge = join(bin, "bridge.ts");
   writeFileSync(bridge, `const socket = await Bun.connect({ unix: ${JSON.stringify(socket)}, socket: { data(_, bytes) { process.stdout.write(bytes); }, close() { process.exit(0); } } });\nfor await (const chunk of Bun.stdin.stream()) socket.write(chunk);\nsocket.end();\n`);
   const hc = join(bin, "hc");
-  writeFileSync(hc, `#!/bin/sh\nif [ "$1" = --version ]; then ${onVersion} echo 'hc 0.1.18'; exit 0; fi\nexec '${process.execPath}' '${bridge}'\n`, { mode: 0o700 });
+  writeFileSync(hc, `#!/bin/sh\nif [ "$1" = --version ]; then ${onVersion} echo 'hc 0.1.23'; exit 0; fi\nexec '${process.execPath}' '${bridge}'\n`, { mode: 0o700 });
   return { OVIS_PROFILE: "", OVIS_PREVIEW: "", OVIS_RUNTIME: "herdr-core", OVIS_HC_BIN: hc, HC_SOCKET: socket, XDG_RUNTIME_DIR: core, XDG_STATE_HOME: core, XDG_CONFIG_HOME: core };
 }
 

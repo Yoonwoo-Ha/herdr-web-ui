@@ -42,7 +42,7 @@
 
 import { createServer, type Socket } from "node:net";
 import { AUTOMATIC_INPUT_FEATURE, encodeFrame, type Frame, FRAME_AUTOMATIC_INPUT, FRAME_CLOSE, FRAME_CREDIT, FRAME_DATA, FRAME_FACTS, FRAME_FOCUS, FRAME_RESIZE, type HcTransport, makeFrameReader } from "./connection.ts";
-import type { AttachResult, CoreInfo, DocGetParams, DocSetParams, Foreground, EventsSubscribeParams, ExecResult, HcMethod, HcMethods, MachineExecParams, MachineView, Status, Terminal, TerminalAttachParams, TerminalLabelParams, TerminalListParams, TerminalRunParams } from "./hc-api.generated.ts";
+import type { CoreInfo, DocGetParams, DocSetParams, Foreground, EventsSubscribeParams, ExecResult, HcMethod, HcMethods, MachineExecParams, MachineView, Status, Terminal, TerminalAttachParams, TerminalLabelParams, TerminalListParams, TerminalRunParams } from "./hc-api.generated.ts";
 
 /** where a terminal nobody views runs */
 export const HEADLESS = { cols: 200, rows: 120 } as const;
@@ -58,9 +58,7 @@ export const INPUT_KINDS: readonly number[] = [FRAME_DATA, FRAME_RESIZE, FRAME_F
 
 const ANSWERED = ["hello", "terminal.list", "terminal.get", "terminal.run", "terminal.kill", "terminal.rm", "terminal.label", "terminal.attach", "doc.get", "doc.set", "events.subscribe", "machine.list", "machine.exec", "server.status"] as const satisfies readonly HcMethod[];
 type Answered = Exclude<(typeof ANSWERED)[number], "hello">;
-/** A core without automatic input can omit that field from its attach reply. */
-type Reply<M extends HcMethod> = M extends "terminal.attach" ? Omit<AttachResult, "automatic_input"> & { automatic_input?: boolean } : HcMethods[M]["result"];
-interface Answer<M extends HcMethod> { result: Reply<M>; after?: () => void }
+interface Answer<M extends HcMethod> { result: HcMethods[M]["result"]; after?: () => void }
 const NAME = /^[a-z0-9][a-z0-9._-]{0,31}$/;
 
 export interface FakeCoreOptions {
@@ -782,8 +780,7 @@ export class FakeHcCore {
     const later = (tell: () => void) => { told = tell; };
     if (!params.resumed && !observe) this.stamp(held, viewer, later);
     else this.settle(held, later);
-    const automatic = this.features.includes(AUTOMATIC_INPUT_FEATURE) ? { automatic_input: true } : {};
-    const result = { ...automatic, channel: stream.id, resize_notifications: false, terminal: structuredClone(held.terminal) };
+    const result = { automatic_input: this.features.includes(AUTOMATIC_INPUT_FEATURE), channel: stream.id, resize_notifications: false, terminal: structuredClone(held.terminal) };
     const { body, mark, after, split } = held.paint;
     const paint = `\x18${body}\x1b[0m\x1b[?9001${mark}`;
     return {

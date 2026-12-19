@@ -843,8 +843,14 @@ PC's panes are then the app's. One server serves one runtime, chosen as it start
    as a herdr plugin keeps herdr, and nothing is run to decide it. Only a PC with neither looks for
    herdr-core, the Herdr app's included, and picks it when an `hc` answers `--version`.
 
-Ovis needs an `hc` speaking protocol generation 1. With `OVIS_HC_BIN` set it runs that hc and no
-other. Otherwise it looks in the usual install places, then the `PATH`, and runs a candidate only
+Ovis needs **herdr-core 0.1.23 or newer** speaking protocol generation 1. This applies to the
+`hc` command, the running core and each core reached through it on another PC. After an update,
+`hc --version` may already show the new release while a previous core still runs. Ovis leaves an
+older core and its terminals running. Update it and restart it when you can interrupt the work
+there, then reconnect. Settings shows an update hint when the installed command is too old to use.
+
+With `OVIS_HC_BIN` set Ovis runs that hc and no other. Otherwise it looks in the usual install
+places, then the `PATH`, and runs a candidate only
 when it and every folder on the way to it belong to you or root and nobody else can write them (on
 Windows, only from inside your profile folder). When nothing is found, the error names each `hc`
 passed over and why: set `OVIS_HC_BIN` to the `hc` you trust, or, for an installer-made

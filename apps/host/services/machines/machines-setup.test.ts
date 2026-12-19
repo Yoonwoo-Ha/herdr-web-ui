@@ -806,6 +806,9 @@ describe("verify", () => {
       answer = identity({ herdr: { protocol: 22, version } });
       expect(await verify()).toMatchObject({ identity: { herdr: { version } } });
     }
+    answer = identity({ herdr: { protocol: 22, version: "0.1.22", runtime: "herdr-core" } });
+    expect(await verify(SOCKET, true, true)).toMatchObject({ identity: { herdr: { runtime: "herdr-core" } } });
+    await expect(verify()).rejects.toThrow("herdr-core 0.1.23 or newer");
     answer = identity({ herdr: { protocol: 22, version: "0.1.23", runtime: "herdr-core" } });
     expect(await verify()).toMatchObject({ identity: { herdr: { runtime: "herdr-core" } } });
     answer = identity({ herdr: { protocol: 21, version: "0.1.23", runtime: "herdr-core" } });

@@ -1,15 +1,16 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { MIN_HC_VERSION, supportedHcVersion } from "../packages/protocol/hc-version.ts";
 import { HC_RELEASE } from "../apps/host/herdr-core/install.ts";
-import { installerSandbox, type Pc } from "./install-sh.test-helpers.ts";
+import { installerSandbox, type Pc, ROOT } from "./install-sh.test-helpers.ts";
 
 /**
  * install.sh's download of the pinned herdr-core (install_hc), against a stand-in curl that hands out an archive the
  * test builds: nothing is downloaded, and nothing outside the test's HOME is written.
  */
 
-const { pc, sh, cleanup } = installerSandbox(["say", "fail", "sha256", "kill_tree", "bounded", "hc_is", "hc_pin", "install_hc"], "ovis-install-hc-", ["BIN_DIR", "HC_VERSION"]);
+const { pc, sh, cleanup } = installerSandbox(["say", "fail", "sha256", "kill_tree", "bounded", "hc_is", "hc_pin", "install_hc"], "ovis-install-hc-", ["BIN_DIR", "HC_VERSION", "MIN_HC_VERSION"]);
 afterAll(cleanup);
 
 /**
@@ -94,6 +95,12 @@ describe("install_hc", () => {
 });
 
 describe("hc_pin", () => {
+  it("keeps both installers on the runtime minimum and ships a supported release", () => {
+    expect(sh('echo "$MIN_HC_VERSION"', pc().env).out.trim()).toBe(MIN_HC_VERSION);
+    expect(readFileSync(join(ROOT, "install.ps1"), "utf8")).toContain(`$minHcVersion = '${MIN_HC_VERSION}'`);
+    expect(supportedHcVersion(HC_RELEASE.version)).toBe(true);
+  });
+
   it("pins the herdr-core Ovis's own install pins, per platform, and nothing for others", () => {
     expect(sh(`echo "$HC_VERSION"`, pc().env).out).toBe(`${HC_RELEASE.version}\n`);
     for (const [platform, target] of Object.entries(HC_RELEASE.targets)) {

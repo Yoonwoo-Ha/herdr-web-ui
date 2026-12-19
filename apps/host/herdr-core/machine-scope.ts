@@ -1,7 +1,7 @@
 import { type ChannelHandlers, HcConnection, type HcConnectionOptions, HcError, type HcStreamMethod, type HcTransport } from "../../../packages/hc/connection.ts";
 import type { HcMethod, HcMethods } from "../../../packages/hc/hc-api.generated.ts";
 import { isRecord } from "../../../packages/hc/record.ts";
-import { statusTimeSupported } from "../../../packages/hc/snapshot.ts";
+import { HC_UPDATE_REQUIRED, supportedHcVersion } from "../../../packages/protocol/hc-version.ts";
 import { EVENT_LINE_BYTES } from "../../../packages/hc/event-stream.ts";
 
 /**
@@ -19,7 +19,7 @@ import { EVENT_LINE_BYTES } from "../../../packages/hc/event-stream.ts";
 export class MachineScopedConnection extends HcConnection {
   private readonly prefix: string;
   /** the check under way, which calls made meanwhile share: none is kept past its answer, so a rename is heard at the next call */
-  private verifying: Promise<boolean> | null = null;
+  private verifying: Promise<void> | null = null;
 
   constructor(spawn: () => HcTransport, readonly machine: string, readonly id: string, options: HcConnectionOptions = {}) {
     super(spawn, options);
@@ -27,26 +27,26 @@ export class MachineScopedConnection extends HcConnection {
   }
 
   override async call<M extends HcMethod>(method: M, params: HcMethods[M]["params"], timeoutMs?: number, cancel?: AbortSignal, beforeWrite?: () => void, confirmWrite?: () => Promise<void>): Promise<HcMethods[M]["result"]> {
-    const timed = method !== "machine.list" && await this.stillThis(timeoutMs);
+    if (method !== "machine.list") await this.stillThis(timeoutMs);
     const result = await super.call(method, this.scoped(method, params), timeoutMs, cancel, beforeWrite, confirmWrite);
-    return this.mine(method, result, timed);
+    return this.mine(method, result);
   }
 
   override async open<M extends HcStreamMethod>(method: M, params: HcMethods[M]["params"], handlers: ChannelHandlers, timeoutMs?: number, beforeWrite?: () => void) {
-    const timed = await this.stillThis(timeoutMs);
-    const heard = method === "events.subscribe" ? { ...handlers, onData: this.eventLines(handlers.onData, timed) } : handlers;
+    await this.stillThis(timeoutMs);
+    const heard = method === "events.subscribe" ? { ...handlers, onData: this.eventLines(handlers.onData) } : handlers;
     const opened = await super.open(method, this.scoped(method, params), heard, timeoutMs, beforeWrite);
-    return { ...opened, result: this.mine(method, opened.result, timed) };
+    return { ...opened, result: this.mine(method, opened.result) };
   }
 
-  private async stillThis(timeoutMs?: number): Promise<boolean> {
+  private async stillThis(timeoutMs?: number): Promise<void> {
     if (this.verifying !== null) return this.verifying;
     const check = (async () => {
-      const [hello, { machines }] = await Promise.all([this.hello(), super.call("machine.list", {}, timeoutMs)]);
+      const { machines } = await super.call("machine.list", {}, timeoutMs);
       const machine = machines.find((machine) => machine.name === this.machine && machine.id === this.id);
-      // Old hubs update the cached remote status but leave behind its previous timestamp.
-      if (machine) return statusTimeSupported(hello.version) && statusTimeSupported(machine.version);
-      throw new HcError("closed", `herdr-core no longer calls this machine ${this.machine}: it was renamed or removed`);
+      if (!machine) throw new HcError("closed", `herdr-core no longer calls this machine ${this.machine}: it was renamed or removed`);
+      // The hub's hello proves only its own version. Recheck this peer before forwarding work to it.
+      if (!supportedHcVersion(machine.version)) throw new HcError("bad_hello", HC_UPDATE_REQUIRED);
     })();
     this.verifying = check;
     try {
@@ -74,33 +74,29 @@ export class MachineScopedConnection extends HcConnection {
     return out as P;
   }
 
-  private record(value: unknown, timed: boolean): unknown {
+  private record(value: unknown): unknown {
     if (!isRecord(value)) return value;
-    if (typeof value["address"] !== "string") {
-      if (timed || !("status_ms" in value)) return value;
-      const { status_ms: _time, ...rest } = value;
-      return rest;
-    }
+    if (typeof value["address"] !== "string") return value;
     const address = this.local(value["address"]);
     if (address === null) return null;
-    const { parent, status_ms, ...rest } = value;
+    const { parent, ...rest } = value;
     const local = typeof parent === "string" ? this.local(parent) : null;
-    return { ...rest, address, ...(timed && status_ms !== undefined ? { status_ms } : {}), ...(local === null ? { parent: null } : { parent: local }) };
+    return { ...rest, address, ...(local === null ? { parent: null } : { parent: local }) };
   }
 
-  private mine<R>(method: string, result: R, timed: boolean): R {
+  private mine<R>(method: string, result: R): R {
     if (!isRecord(result)) return result;
     if (Array.isArray(result["terminals"])) {
       // the core's own machine list is the server's business, not this machine's
       const { machines: _machines, ...rest } = result;
-      return { ...rest, terminals: result["terminals"].map((terminal) => this.record(terminal, timed)).filter((terminal) => terminal !== null) } as R;
+      return { ...rest, terminals: result["terminals"].map((terminal) => this.record(terminal)).filter((terminal) => terminal !== null) } as R;
     }
-    if (method === "terminal.get" || method === "terminal.run") return this.record(result, timed) as R;
+    if (method === "terminal.get" || method === "terminal.run") return this.record(result) as R;
     return result;
   }
 
   /** hc's event stream (one JSON line each) with only this machine's events, as this machine tells them. */
-  private eventLines(onData: (payload: Uint8Array) => void, timed: boolean): (payload: Uint8Array) => void {
+  private eventLines(onData: (payload: Uint8Array) => void): (payload: Uint8Array) => void {
     const decoder = new TextDecoder();
     const encoder = new TextEncoder();
     let pending = "";
@@ -110,14 +106,14 @@ export class MachineScopedConnection extends HcConnection {
       const lines = pending.split("\n");
       pending = lines.pop()!;
       const kept = lines.flatMap((line) => {
-        const event = this.event(line, timed);
+        const event = this.event(line);
         return event === null ? [] : [event];
       });
       if (kept.length > 0) onData(encoder.encode(`${kept.join("\n")}\n`));
     };
   }
 
-  private event(line: string, timed: boolean): string | null {
+  private event(line: string): string | null {
     let message: unknown;
     try { message = JSON.parse(line); } catch { return line; }
     // anything but an event (`missed`) is about the stream itself
@@ -136,7 +132,7 @@ export class MachineScopedConnection extends HcConnection {
       return null;
     }
     if (data !== undefined) {
-      const record = this.record(data, timed);
+      const record = this.record(data);
       // a record of another machine's terminal under this one's event is none of this machine's
       if (record === null) return null;
       own["data"] = record;

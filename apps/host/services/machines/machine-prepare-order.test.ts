@@ -63,7 +63,7 @@ interface Scenario {
 
 const REV = "a".repeat(40);
 const managedIdentity = (descriptor: BridgeDescriptor) => ({ ...descriptor, socket_id: SOCKET_ID, herdr: { protocol: 22, version: "0.9.3", runtime: "herdr" } });
-const coreIdentity = (descriptor: BridgeDescriptor) => ({ ...descriptor, socket_id: SOCKET_ID, herdr: { protocol: 22, version: "0.1.17", runtime: "herdr-core" }, found_herdr_sessions: [] });
+const coreIdentity = (descriptor: BridgeDescriptor) => ({ ...descriptor, socket_id: SOCKET_ID, herdr: { protocol: 22, version: "0.1.23", runtime: "herdr-core" }, found_herdr_sessions: [] });
 const ownOffer = { managed: true, revision_bound_install: true, available: true, latest_revision: REV, current_version: "0.5.15", latest_version: "0.5.17", port: 41000 };
 const newBridge = bridge({ pid: 4200, port: 42000, token: token(2) });
 

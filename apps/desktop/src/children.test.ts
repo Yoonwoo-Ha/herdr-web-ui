@@ -5,6 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { spawnSync } from "node:child_process";
 import { readSaved } from "../../../packages/protocol/desktop-command-listener.ts";
+import { HC_UPDATE_REQUIRED } from "../../../packages/protocol/hc-version.ts";
 import { processStart, processStartSync, runProcess, windowsProcessQuery, withoutInherited } from "../../../packages/protocol/desktop-process.ts";
 import { RENAMED } from "../../host/platform/legacy-env.ts";
 import { HC_POINTER, selectedHc } from "../../../packages/hc/app-hc.ts";
@@ -273,16 +274,16 @@ describe("installCore", () => {
 
   it.skipIf(!posix)("puts the bundled hc and its ConPTY whole in a folder of their own, names it in hc-current, then leaves it alone", async () => {
     const root = tempDir();
-    const bundled = bundle(root, "0.1.17");
+    const bundled = bundle(root, "0.1.23");
     const bin = join(root, "data", "bin");
     const log = openLog(join(root, "ovis.log"));
     const installed = await installCore(bundled, bin, process.env, log);
     expect({ installed, selected: selectedHc(bin, "herdr-core"), set: files(dirname(installed)) }).toEqual({
       installed: join(bin, pointer(bin), "herdr-core"),
       selected: installed,
-      set: { "herdr-core": readFileSync(bundled, "utf8"), "conpty/conpty.dll": "0.1.17", "conpty/x64/OpenConsole.exe": "0.1.17" },
+      set: { "herdr-core": readFileSync(bundled, "utf8"), "conpty/conpty.dll": "0.1.23", "conpty/x64/OpenConsole.exe": "0.1.23" },
     });
-    expect(pointer(bin)).toMatch(/^hc-0\.1\.17-[0-9a-f]{8}$/);
+    expect(pointer(bin)).toMatch(/^hc-0\.1\.23-[0-9a-f]{8}$/);
     expect(await installCore(bundled, bin, process.env, log)).toBe(installed);
     expect(existsSync(join(dirname(installed), "ran"))).toBe(false);
     await new Promise<void>((resolve) => log.end(resolve));
@@ -292,14 +293,14 @@ describe("installCore", () => {
     const root = tempDir();
     const bin = join(root, "data", "bin");
     const log = openLog(join(root, "ovis.log"));
-    const older = await installCore(bundle(root, "0.1.17"), bin, process.env, log);
+    const older = await installCore(bundle(root, "0.1.23"), bin, process.env, log);
     // a starter (an hc server start, a core) holding the set before: none of its files goes anywhere
     const held = files(dirname(older));
     rmSync(join(root, "bundle"), { recursive: true });
-    const newer = await installCore(bundle(root, "0.1.18"), bin, process.env, log);
+    const newer = await installCore(bundle(root, "0.1.24"), bin, process.env, log);
     expect({ held: files(dirname(older)), newer: dirname(newer) !== dirname(older), selected: selectedHc(bin, "herdr-core"), asked: existsSync(join(dirname(older), "ran")) })
       .toEqual({ held, newer: true, selected: newer, asked: false });
-    expect(files(dirname(newer))["conpty/conpty.dll"]).toBe("0.1.18");
+    expect(files(dirname(newer))["conpty/conpty.dll"]).toBe("0.1.24");
     await new Promise<void>((resolve) => log.end(resolve));
   });
 
@@ -310,10 +311,41 @@ describe("installCore", () => {
     mkdirSync(join(bin, "conpty"));
     writeFileSync(join(bin, "conpty", "conpty.dll"), "old");
     const log = openLog(join(root, "ovis.log"));
-    const newer = await installCore(bundle(root, "0.1.18"), bin, process.env, log);
+    const newer = await installCore(bundle(root, "0.1.24"), bin, process.env, log);
     expect({ flat: readFileSync(flat, "utf8").includes("hc 0.1.17"), conpty: readFileSync(join(bin, "conpty", "conpty.dll"), "utf8"), selected: selectedHc(bin, "herdr-core") })
       .toEqual({ flat: true, conpty: "old", selected: newer });
     expect(newer).not.toBe(flat);
+    await new Promise<void>((resolve) => log.end(resolve));
+  });
+
+  it.skipIf(!posix)("uses the staged set for this start when the pointer is locked and the old selection cannot run", async () => {
+    const root = tempDir();
+    const bin = join(root, "data", "bin");
+    const log = openLog(join(root, "ovis.log"));
+    const previous = fakeHc(bin, "0.1.22");
+    mkdirSync(join(bin, `${HC_POINTER}.new`));
+    const bundled = bundle(root, "0.1.23");
+    const chosen = await installCore(bundled, bin, process.env, log);
+    expect(chosen).not.toBe(previous);
+    expect(readFileSync(chosen)).toEqual(readFileSync(bundled));
+    expect(selectedHc(bin, "herdr-core")).toBe(previous);
+    expect(existsSync(join(bin, "ran"))).toBe(false);
+    await new Promise<void>((resolve) => log.end(resolve));
+  });
+
+  it.skipIf(!posix)("refuses an old bundle and never falls back to an old selection if staging fails", async () => {
+    const root = tempDir();
+    const bin = join(root, "data", "bin");
+    const log = openLog(join(root, "ovis.log"));
+    const previous = fakeHc(bin, "0.1.22");
+    await expect(installCore(bundle(root, "0.1.23-rc.1"), bin, process.env, log)).rejects.toThrow(HC_UPDATE_REQUIRED);
+    const bundled = bundle(root, "0.1.23");
+    const installed = await installCore(bundled, bin, process.env, log);
+    rmSync(join(bin, HC_POINTER));
+    rmSync(installed);
+    await expect(installCore(bundled, bin, process.env, log)).rejects.toThrow("holds another hc");
+    expect(selectedHc(bin, "herdr-core")).toBe(previous);
+    expect(existsSync(join(bin, "ran"))).toBe(false);
     await new Promise<void>((resolve) => log.end(resolve));
   });
 
@@ -321,19 +353,19 @@ describe("installCore", () => {
     const root = tempDir();
     const bin = join(root, "data", "bin");
     const log = openLog(join(root, "ovis.log"));
-    const older = await installCore(bundle(root, "0.1.17"), bin, process.env, log);
+    const older = await installCore(bundle(root, "0.1.23"), bin, process.env, log);
     const before = pointer(bin);
     // the pointer is written whole aside, then renamed: a folder where that file would go stops the write
     mkdirSync(join(bin, `${HC_POINTER}.new`));
     rmSync(join(root, "bundle"), { recursive: true });
-    expect(await installCore(bundle(root, "0.1.18"), bin, process.env, log)).toBe(older);
+    expect(await installCore(bundle(root, "0.1.24"), bin, process.env, log)).toBe(older);
     expect({ pointer: pointer(bin), selected: selectedHc(bin, "herdr-core") }).toEqual({ pointer: before, selected: older });
     await new Promise<void>((resolve) => log.end(resolve));
   });
 
   it.skipIf(!posix)("repairCore puts back the files the bundled hc's set lost, changing none it still has, so the next start runs from it", async () => {
     const root = tempDir();
-    const bundled = bundle(root, "0.1.17");
+    const bundled = bundle(root, "0.1.23");
     const bin = join(root, "data", "bin");
     const log = openLog(join(root, "ovis.log"));
     const installed = await installCore(bundled, bin, process.env, log);
@@ -343,18 +375,18 @@ describe("installCore", () => {
     writeFileSync(join(set, "conpty", "conpty.dll"), "in use");
     await expect(installCore(bundled, bin, process.env, log)).rejects.toThrow("holds another hc");
     await repairCore(bundled, bin, process.env);
-    expect(files(set)).toEqual({ "herdr-core": readFileSync(bundled, "utf8"), "conpty/conpty.dll": "in use", "conpty/x64/OpenConsole.exe": "0.1.17" });
+    expect(files(set)).toEqual({ "herdr-core": readFileSync(bundled, "utf8"), "conpty/conpty.dll": "in use", "conpty/x64/OpenConsole.exe": "0.1.23" });
     expect(await installCore(bundled, bin, process.env, log)).toBe(installed);
     await new Promise<void>((resolve) => log.end(resolve));
   });
 
   it.skipIf(!posix)("repairCore replaces a damaged hc in the bundled hc's set with the bundled one, checked byte for byte", async () => {
     const root = tempDir();
-    const bundled = bundle(root, "0.1.17");
+    const bundled = bundle(root, "0.1.23");
     const bin = join(root, "data", "bin");
     const log = openLog(join(root, "ovis.log"));
     const installed = await installCore(bundled, bin, process.env, log);
-    writeFileSync(installed, "#!/bin/sh\necho 'hc 0.1.17' # damaged\n");
+    writeFileSync(installed, "#!/bin/sh\necho 'hc 0.1.23' # damaged\n");
     chmodSync(installed, 0o644);
     rmSync(join(bin, HC_POINTER));
     await expect(installCore(bundled, bin, process.env, log)).rejects.toThrow("holds another hc");
@@ -368,9 +400,9 @@ describe("installCore", () => {
     const root = tempDir();
     const bin = join(root, "data", "bin");
     const log = openLog(join(root, "ovis.log"));
-    const newer = await installCore(bundle(root, "0.1.18"), bin, process.env, log);
+    const newer = await installCore(bundle(root, "0.1.24"), bin, process.env, log);
     rmSync(join(root, "bundle"), { recursive: true });
-    expect(await installCore(bundle(root, "0.1.17"), bin, process.env, log)).toBe(newer);
+    expect(await installCore(bundle(root, "0.1.23"), bin, process.env, log)).toBe(newer);
     expect(selectedHc(bin, "herdr-core")).toBe(newer);
     await new Promise<void>((resolve) => log.end(resolve));
   });

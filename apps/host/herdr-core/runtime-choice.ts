@@ -7,6 +7,7 @@
  * and installs herdr-core where none answers but not for the Herdr app;
  * scripts/install-runtime-default.test.ts holds the two to one set of fixtures.
  */
+import { HC_UPDATE_REQUIRED, supportedHcVersion } from "../../../packages/protocol/hc-version.ts";
 import { randomUUID } from "node:crypto";
 import { readdirSync, statSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
@@ -228,7 +229,7 @@ export function runtimeService(options: RuntimeServiceOptions): RuntimeService {
     const traces = runtimeTraces({ env: options.env, platform, ...(options.systemAppDirs ? { systemAppDirs: options.systemAppDirs } : {}) });
     const locked = runtimeLock(options.env, platform, options.managed);
     const other: Runtime = options.serving === "herdr" ? "herdr-core" : "herdr";
-    const available = other === "herdr-core" ? (options.core()?.version ?? null) !== null : traces.tuiInstalled || traces.tuiRunning;
+    const available = other === "herdr-core" ? supportedHcVersion(options.core()?.version) : traces.tuiInstalled || traces.tuiRunning;
     return {
       serving: options.serving, source: options.source,
       tui: { installed: traces.tuiInstalled, running: traces.tuiRunning }, app_installed: traces.appInstalled,
@@ -247,7 +248,12 @@ export function runtimeService(options: RuntimeServiceOptions): RuntimeService {
       const now = facts();
       if (now.locked !== null) return { ok: false, status: 409, code: "runtime_locked", message: now.locked === "desktop" ? "the desktop app always serves its own herdr-core" : now.locked === "env" ? "OVIS_RUNTIME in the server's environment decides the runtime" : now.locked === "unmanaged" ? "this server was not started by Ovis's launcher, so it cannot restart itself" : `herdr-core is not served on ${platform}` };
       if (requested || options.accepted?.() === false) return { ok: false, status: 409, code: "runtime_switching", message: requested ? "the server is already restarting on another runtime" : "the server is still starting; switch once it is up" };
-      if (now.switch_to !== target) return { ok: false, status: 409, code: "runtime_unavailable", message: target === now.serving ? `this server already serves ${target}` : `${target} is not on this PC` };
+      if (now.switch_to !== target) {
+        const version = target === "herdr-core" ? options.core()?.version : null;
+        const message = target === now.serving ? `this server already serves ${target}`
+          : version && !supportedHcVersion(version) ? HC_UPDATE_REQUIRED : `${target} is not on this PC`;
+        return { ok: false, status: 409, code: "runtime_unavailable", message };
+      }
       const id = randomUUID();
       saveRuntime(options.stateDir, options.port, { runtime: target, previous: options.serving, id, ...(options.source === "detected" ? { previous_detected: true } : {}) });
       requested = true;

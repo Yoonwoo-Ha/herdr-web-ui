@@ -6,11 +6,12 @@
 import { readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { DISK_FULL, NO_PERMISSION, WINDOWS_ACCESS_DENIED, WINDOWS_DISK_FULL } from "../../../packages/protocol/failure-causes.ts";
 import { processStart, runProcess } from "../../../packages/protocol/desktop-process.ts";
+import { HC_UPDATE_REQUIRED, MIN_HC_VERSION } from "../../../packages/protocol/hc-version.ts";
 import type { TextKey } from "./text.ts";
 
 /** the step that failed: the bundle check, the core's start, the server's start, the launch around them, a server that stopped later */
 export type StartStage = "bundle" | "core" | "server" | "launch" | "stopped";
-export type StartCause = "port-in-use" | "other-instance" | "hc-missing" | "hc-failed" | "state-unwritable" | "disk-full" | "update-incomplete" | "server-crashed" | "server-slow" | "server-stopped" | "unknown";
+export type StartCause = "port-in-use" | "other-instance" | "hc-missing" | "hc-outdated" | "hc-failed" | "state-unwritable" | "disk-full" | "update-incomplete" | "server-crashed" | "server-slow" | "server-stopped" | "unknown";
 /** the failure's one action, and `free-port`, which is only ever asked for from the screen's second button (requestedAction) */
 export type StartAction = "retry" | "open-other" | "reinstall-hc" | "open-logs" | "free-port" | "report" | "reinstall-app";
 
@@ -68,6 +69,7 @@ export function classifyStart(stage: StartStage, detail: string, platform: NodeJ
   // Try again starts on another free port (children.ts choosePort): it fixes this alone, and quits nothing
   if (port) return coded("port-in-use", "retry", { port: Number(port[1]) });
   if (stage === "bundle" || /The Ovis server could not run: spawn .+ ENOENT/.test(detail)) return coded("update-incomplete", "reinstall-app");
+  if (words.includes(HC_UPDATE_REQUIRED)) return coded("hc-outdated", "retry");
   if (/no herdr-core found: the app's own hc/.test(words) || (stage === "core" && HC_UNRUNNABLE.test(detail))) return coded("hc-missing", "reinstall-hc");
   if ((stage === "core" && /herdr-core did not start/.test(detail)) || /herdr-core did not answer|herdr-core was started but does not answer/.test(words)) {
     if (stage === "core" && platform === "win32" && WINDOWS_ACCESS_DENIED.test(detail)) return coded("state-unwritable", "retry");
@@ -113,6 +115,7 @@ export function failureWords(failure: StartFailure, text: Text): { sentence: str
         ? text("Another Ovis is already running on this computer. Quit it, then try again.")
         : text("Another Ovis is already running your terminals on this computer.");
       case "hc-missing": return text("herdr-core, which runs your terminals, is missing or damaged.");
+      case "hc-outdated": return text("Ovis needs herdr-core {version} or newer. Update herdr-core and restart it when it is safe to interrupt its terminals.", { version: MIN_HC_VERSION });
       case "hc-failed": return text("herdr-core, which runs your terminals, did not start.");
       case "state-unwritable": return failure.path === null
         ? text("Ovis cannot write to its data folder. Check its permissions, then try again.")

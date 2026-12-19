@@ -20,7 +20,7 @@ it("offers to install herdr-core where only it is missing, installs it once aske
   let installs = 0;
   let failWith: string | null = "the herdr-core download does not match its checksum";
   const installer: HcInstaller = {
-    offer: () => ({ version: "0.1.17" }),
+    offer: () => ({ version: "0.1.23" }),
     install: async () => {
       installs++;
       if (failWith !== null) throw new Error(failWith);
@@ -34,7 +34,7 @@ it("offers to install herdr-core where only it is missing, installs it once aske
   const install = (headers: Record<string, string> = { ...auth, "x-herdr-update": "1" }) => fetch(`${base}/api/runtime/move/install`, { method: "POST", headers });
   const refusal = async (response: Response) => [response.status, ((await response.json()) as { error: { code: string } }).error.code];
   try {
-    expect(await read()).toEqual({ available: false, reason: "no_herdr_core", install: { version: "0.1.17" }, status: { state: "idle" } });
+    expect(await read()).toEqual({ available: false, reason: "no_herdr_core", install: { version: "0.1.23" }, status: { state: "idle" } });
 
     // a request from another page, or no request at all, installs nothing
     expect(await refusal(await install(auth))).toEqual([403, "forbidden"]);
@@ -43,7 +43,7 @@ it("offers to install herdr-core where only it is missing, installs it once aske
 
     expect(await refusal(await install())).toEqual([502, "install_failed"]);
     expect(installs).toBe(1);
-    expect(await read()).toEqual({ available: false, reason: "no_herdr_core", install: { version: "0.1.17" }, status: { state: "idle" } });
+    expect(await read()).toEqual({ available: false, reason: "no_herdr_core", install: { version: "0.1.23" }, status: { state: "idle" } });
 
     failWith = null;
     const done = await install();
@@ -58,7 +58,7 @@ it("offers to install herdr-core where only it is missing, installs it once aske
 });
 
 it("offers no install where the Herdr app may arrange the core, the runtime cannot switch, or no installer is set", async () => {
-  const installer: HcInstaller = { offer: () => ({ version: "0.1.17" }), install: async () => { throw new Error("not expected"); } };
+  const installer: HcInstaller = { offer: () => ({ version: "0.1.23" }), install: async () => { throw new Error("not expected"); } };
   const cases: { facts: HerdrRuntimeFacts; installer?: HcInstaller; reason: string }[] = [
     { facts: facts({ app_installed: true }), installer, reason: "no_herdr_core" },
     { facts: facts({ locked: "unmanaged" }), installer, reason: "runtime_locked" },

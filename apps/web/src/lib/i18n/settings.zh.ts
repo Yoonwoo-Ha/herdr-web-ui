@@ -305,6 +305,7 @@ export const SETTINGS_ZH: Record<string, string> = {
   "Models": "模型",
   "herdr's own terminal app: Ovis shows the terminals it runs.": "herdr 自带的终端应用：Ovis 显示它运行的终端。",
   "The Herdr app's core: terminals run with no herdr window open.": "Herdr 应用的核心：不打开 herdr 窗口也能运行终端。",
+  "Update herdr-core to {version} or newer before switching.": "请先将 herdr-core 更新至 {version} 或更高版本，再切换。",
   "The Herdr app's core (hc {version}) is on this PC too. Ovis can show its terminals instead of herdr's.": "此 PC 上也有 Herdr 应用的核心（hc {version}）。Ovis 可以显示它的终端来代替 herdr 的。",
   "How to switch": "切换方法",
   "Restarting Ovis on herdr-core…": "正在以 herdr-core 重启 Ovis…",

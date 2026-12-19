@@ -12,9 +12,9 @@ import { installerSandbox, ROOT, type Pc } from "./install-sh.test-helpers.ts";
  */
 
 const { pc, sh, cleanup } = installerSandbox(
-  ["say", "fail", "kill_tree", "bounded", "is_core", "core_dirs", "saved_setting", "usual_hc_dirs", "find_core", "on_path", "herdr_here", "system_apps", "herdr_app_here", "ovis_plugin_here", "hc_pin", "pick_runtime"],
+  ["say", "fail", "kill_tree", "bounded", "is_core", "core_dirs", "saved_setting", "usual_hc_dirs", "find_core", "on_path", "herdr_here", "system_apps", "herdr_app_here", "ovis_plugin_here", "hc_pin", "at_least", "pick_runtime"],
   "ovis-install-default-",
-  ["BIN_DIR"],
+  ["BIN_DIR", "MIN_HC_VERSION"],
 );
 afterAll(cleanup);
 

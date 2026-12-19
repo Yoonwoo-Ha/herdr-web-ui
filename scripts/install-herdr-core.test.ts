@@ -11,10 +11,10 @@ import { fn, installerSandbox, ROOT } from "./install-sh.test-helpers.ts";
  * install-runtime-default.test.ts's.
  */
 
-const { pc, sh, cleanup } = installerSandbox(["say", "fail", "kill_tree", "bounded", "is_core", "core_dirs", "saved_setting", "usual_hc_dirs", "find_core", "on_path", "herdr_here", "system_apps", "herdr_app_here", "ovis_plugin_here", "hc_pin", "pick_runtime", "at_least", "reads_first_runtime", "core_settings", "core_first_start", "xml_text", "unit_text", "core_service", "export_core_settings", "install_core", "install_core_binary", "path_advice"], "ovis-install-core-", ["BIN_DIR", "FIRST_RUNTIME_SINCE"]);
+const { pc, sh, cleanup } = installerSandbox(["say", "fail", "kill_tree", "bounded", "is_core", "core_dirs", "saved_setting", "usual_hc_dirs", "find_core", "on_path", "herdr_here", "system_apps", "herdr_app_here", "ovis_plugin_here", "hc_pin", "pick_runtime", "at_least", "reads_first_runtime", "core_settings", "core_first_start", "xml_text", "unit_text", "core_service", "export_core_settings", "install_core", "install_core_binary", "path_advice"], "ovis-install-core-", ["BIN_DIR", "FIRST_RUNTIME_SINCE", "MIN_HC_VERSION"]);
 afterAll(cleanup);
 
-const CORE = `[ "$1" = --version ] && echo "hc 0.1.17" || { echo "ran $*" >> "$(dirname "$0")/ran"; exit 1; }`;
+const CORE = `[ "$1" = --version ] && echo "hc 0.1.23" || { echo "ran $*" >> "$(dirname "$0")/ran"; exit 1; }`;
 
 describe("find_core", () => {
   it("takes an answering hc from the second PATH folder behind an unrelated hc, as the server's findHc does", async () => {
@@ -100,6 +100,19 @@ describe("find_core", () => {
 
 describe("pick_runtime", () => {
   const pick = (env: Record<string, string>) => sh(`pick_runtime; echo "RUNTIME $runtime"`, env);
+  it("leaves an old hc alone without installing or switching runtimes", () => {
+    for (const version of ["0.1.17", "0.1.22", "0.1.23-rc.1"]) {
+      const { env, home } = pc({ hc: `[ "$1" = --version ] && echo "hc ${version}" || touch "$HOME/started"` });
+      for (const runtime of ["", "herdr-core"]) {
+        const refused = pick({ ...env, OVIS_RUNTIME: runtime });
+        expect(refused.code).toBe(1);
+        expect(refused.out).toContain("needs herdr-core 0.1.23 or newer");
+        expect(refused.out).not.toContain("RUNTIME ");
+        expect(existsSync(join(home, "started"))).toBe(false);
+      }
+      expect(pick({ ...env, OVIS_RUNTIME: "herdr" }).out).toContain("RUNTIME herdr");
+    }
+  });
 
   it("picks herdr-core where there is no herdr and herdr-core answers", () => {
     expect(pick(pc({ "herdr-core": CORE }).env).out).toContain("RUNTIME herdr-core");

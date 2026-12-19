@@ -120,21 +120,23 @@ function Get-Setting([string]$Dir, [string[]]$Names) {
     }
     ''
 }
-# Whether $Path is herdr-core: it exits 0 from --version within 5 s and its first line is `hc <version>`, as install.sh's
+# An hc executable and its version: it exits 0 from --version within 5 s and its first line is `hc <version>`, as install.sh's
 # is_core asks it. Only --version is run: any other hc command starts a core, and other programs are called hc too.
-function Test-Core([string]$Path) {
-    if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+function Get-CoreInfo([string]$Path) {
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
     $info = New-Object Diagnostics.ProcessStartInfo $Path, '--version'
     $info.UseShellExecute = $false; $info.RedirectStandardOutput = $true; $info.CreateNoWindow = $true
-    try { $process = [Diagnostics.Process]::Start($info) } catch { return $false }
+    try { $process = [Diagnostics.Process]::Start($info) } catch { return $null }
     $first = $process.StandardOutput.ReadLineAsync()
     # one deadline for its exit and its first line both: a child it handed stdout to may hold the line open
     $clock = [Diagnostics.Stopwatch]::StartNew()
     if (-not $process.WaitForExit(5000) -or -not $first.Wait([Math]::Max(0, 5000 - [int]$clock.ElapsedMilliseconds))) {
         try { $process.Kill() } catch { }
-        return $false
+        return $null
     }
-    $process.ExitCode -eq 0 -and "$($first.Result)" -match '^hc \d+\.\d+\.\d+'
+    if ($process.ExitCode -eq 0 -and "$($first.Result)" -cmatch '^hc (\d+\.\d+\.\d+)(-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?(?:\s|$)') {
+        return @{ Path = $Path; Version = [version]$Matches[1]; Prerelease = [bool]$Matches[2] }
+    }
 }
 # herdr-core where Ovis looks for it (apps/host/herdr-core/discovery.ts): one named (OVIS_HC_BIN, the one an earlier run saved,
 # $Named), then the Herdr app's folder and Cargo's, then PATH. One found, not named, is taken only inside the user's
@@ -145,7 +147,8 @@ function Find-Core([string[]]$Named = @()) {
     $userRoot = [IO.Path]::GetFullPath($env:USERPROFILE).TrimEnd('\') + '\'
     $found = @($usual + $onPath | Where-Object { $_ -and [IO.Path]::GetFullPath($_).StartsWith($userRoot, [StringComparison]::OrdinalIgnoreCase) })
     foreach ($candidate in @($env:OVIS_HC_BIN, (Get-Setting $coreSettings 'OVIS_HC_BIN')) + $Named + $found) {
-        if ($candidate -and (Test-Core $candidate)) { return $candidate }
+        $info = Get-CoreInfo $candidate
+        if ($info) { return $info }
     }
 }
 # The runtime, as install.sh's pick_runtime picks it: OVIS_RUNTIME, else herdr-core where an earlier run installed Ovis on
@@ -189,6 +192,7 @@ if ($runtime -ne 'herdr-core' -and -not (Get-Command herdr -ErrorAction Silently
 # herdr, where Ovis runs as its plugin or a plugin of it may still be there to move
 $herdrHere = [bool](Get-Command herdr -ErrorAction SilentlyContinue)
 $minHerdrVersion = '0.9.3'
+$minHcVersion = '0.1.23'
 
 $pluginId = 'devswha.ovis'
 $legacyId = 'devswha.herdr-web-ui'
@@ -234,6 +238,9 @@ if ($runtime -eq 'herdr') {
     if ([version]$herdrVersion -lt [version]$minHerdrVersion) {
         throw "Needs herdr $minHerdrVersion or newer. Found $herdrVersion. Update herdr, restart it, and run this again."
     }
+}
+if ($runtime -eq 'herdr-core' -and ($core.Version -lt [version]$minHcVersion -or ($core.Version -eq [version]$minHcVersion -and $core.Prerelease))) {
+    throw "Ovis needs herdr-core $minHcVersion or newer. Update it and restart the core when it is safe to interrupt its terminals."
 }
 if ($runtime -eq 'herdr-core' -and ($env:OVIS_FROM_SOURCE -eq '1' -or ($Ref -and $Ref -cnotmatch '^v\d+\.\d+\.\d+$'))) {
     throw "Ovis on herdr-core installs a release on Windows, not a branch or its sources (OVIS_REF, OVIS_FROM_SOURCE), so nothing was changed. To install those, run this with OVIS_RUNTIME=herdr, as a herdr plugin."
@@ -1378,7 +1385,7 @@ if (-not $fromSource) {
         }
         finally { Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue }
         if ($shipped -and $runtime -eq 'herdr-core') {
-            Write-Host "Ovis: found herdr-core ($core), so Ovis runs on it: no herdr or herdr plugin needed"
+            Write-Host "Ovis: found herdr-core ($($core.Path)), so Ovis runs on it: no herdr or herdr plugin needed"
             $moveFrom = if ($corePlugins) { Test-CoreMove $corePlugins } else { $null }
             $newInstall = -not $corePlugins -and "$(Get-Content -Raw -LiteralPath $coreMarker -ErrorAction SilentlyContinue)".Trim() -ne 'herdr-core'
             $exe = Join-Path $ovisHome 'bin\ovis-server.exe'
@@ -1389,7 +1396,7 @@ if (-not $fromSource) {
             if (-not $corePlugins) { $env:HERDR_PLUGIN_CONFIG_DIR = $coreSettings; $env:HERDR_PLUGIN_STATE_DIR = $coreState }
             $null = Install-OvisBinary $version
             if ($corePlugins) { Move-PluginToCore $corePlugins $moveFrom }
-            Write-CoreSettings $core
+            Write-CoreSettings $core.Path
             [IO.File]::WriteAllText($coreMarker, "herdr-core`n", $utf8)
             $env:HERDR_PLUGIN_CONFIG_DIR = $coreSettings
             $env:HERDR_PLUGIN_STATE_DIR = $coreState

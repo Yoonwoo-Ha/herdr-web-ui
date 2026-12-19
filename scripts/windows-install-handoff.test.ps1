@@ -155,11 +155,11 @@ try {
     if ([Environment]::OSVersion.Platform -eq 'Win32NT') {
         Add-Type -OutputType ConsoleApplication -OutputAssembly $hc -TypeDefinition @'
 public static class HandoffTestCore {
-    public static void Main() { System.Console.WriteLine("hc 0.1.21"); }
+    public static void Main() { System.Console.WriteLine("hc 0.1.23"); }
 }
 '@
     } else {
-        Set-Content -LiteralPath $hc -Value "#!/bin/sh`nprintf 'hc 0.1.21\n'"
+        Set-Content -LiteralPath $hc -Value "#!/bin/sh`nprintf 'hc 0.1.23\n'"
         & /bin/chmod +x $hc
     }
     $env:OVIS_HC_BIN = $hc

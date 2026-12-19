@@ -445,7 +445,9 @@ export class MachineSetups {
     }
     if (identity.socket_path !== expectedSocket || typeof identity.socket_id !== "string" || !identity.socket_id) throw new Error("Remote bridge/socket is incompatible; update it explicitly");
     const problem = runtimeIncompatibility(identity.herdr, forReplacement && discover ? "discover" : "connect");
-    if (problem) throw new Error(`Remote bridge/socket is incompatible. ${problem}`);
+    // A peer that named an unsupported version answered. A selected Ovis must surface the
+    // upgrade it needs instead of retrying as though the server were unreachable.
+    if (problem) throw new MachineActionRequired(`Remote bridge/socket is incompatible. ${problem}`, "setup");
     return { endpoint, identity };
   }
 }

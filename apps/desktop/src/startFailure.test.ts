@@ -3,6 +3,7 @@ import { classifyStart, failureWords, listeningInodes, parseLsofHolder, parseWin
 import { desktopText, type DesktopLocale } from "./text.ts";
 import { readlinkSync } from "node:fs";
 import { processStart } from "../../../packages/protocol/desktop-process.ts";
+import { HC_UPDATE_REQUIRED, MIN_HC_VERSION } from "../../../packages/protocol/hc-version.ts";
 
 /**
  * What each failure says: captured from real runs where the note says "captured", else the sentence its code writes
@@ -35,6 +36,7 @@ const REAL = {
   hcNotAnswering: "The Ovis server stopped (exit code 1)\nOvis cannot start: no herdr-core found: the app's own hc (OVIS_HC_BIN=/tmp/odq/nope/herdr-core) did not answer `--version` with `hc …` within 10s, nor did herdr-core or hc in ~/.local/bin, /opt/homebrew/bin, /usr/local/bin, mise, Nix, cargo, the PATH or the login shell's PATH. Reinstall the app, or install herdr-core (https://herdr.dev/core)..",
   hcExit: "herdr-core did not start (exit code 1)\nError: failed to bind socket /run/user/1000/herdr-core/default.sock: Address in use",
   hcStartedNoAnswer: "The Ovis server stopped (exit code 1)\nOvis cannot start: herdr-core did not answer: herdr-core was started but does not answer yet: try again in a moment.",
+  hcOutdated: `The Ovis server stopped (exit code 1)\nOvis cannot start: ${HC_UPDATE_REQUIRED}.\nClosing the server`,
   // hc (Rust) on Windows: std's io::Error text is the system's message and its code, `<message> (os error N)`
   hcWindowsDiskFull: "herdr-core did not start (exit code 1)\nError: There is not enough space on the disk. (os error 112)",
   hcWindowsDiskFullLocalized: "herdr-core did not start (exit code 1)\nError: 디스크 공간이 부족합니다. (os error 112)",
@@ -138,6 +140,19 @@ describe("classifyStart: a start failure as one coded cause and its one action",
     expect(classifyStart("server", REAL.otherInstance).other).toBe("http://127.0.0.1:45011");
     expect(classifyStart("server", REAL.stateUnwritable).path).toBe("/tmp/odq/ro/server");
     expect(classifyStart("server", REAL.windowsAccess).path).toBe("C:\\Users\\u\\AppData\\Roaming\\Ovis\\server\\agent-tools");
+  });
+
+  it("explains an old core without offering to replace it or stop its terminals", () => {
+    expect(cause("core", HC_UPDATE_REQUIRED)).toBe("hc-outdated/retry");
+    const failure = classifyStart("server", REAL.hcOutdated);
+    expect(failure).toMatchObject({ cause: "hc-outdated", action: "retry" });
+    for (const locale of ["en", "ko", "ja", "zh"] as const) {
+      const text = desktopText(locale);
+      const words = failureWords(failure, text);
+      expect(words.sentence).toContain(MIN_HC_VERSION);
+      expect(words.action).toBe(text("Try again"));
+      expect(words.quit).toBeNull();
+    }
   });
 
   it("offers no other Ovis but one on this PC's loopback", () => {
@@ -246,7 +261,7 @@ it.skipIf(process.platform !== "linux")("portHolder names a real listener of thi
 
 describe("failureWords: one plain sentence and one action label, in the app's language", () => {
   const causes: StartFailure[] = [
-    REAL.portInUse, REAL.otherInstance, REAL.otherInstanceNoUrl, REAL.stateUnwritable, REAL.diskFull, REAL.serverCrashed, REAL.serverSlow, REAL.odd,
+    REAL.portInUse, REAL.otherInstance, REAL.otherInstanceNoUrl, REAL.stateUnwritable, REAL.diskFull, REAL.hcOutdated, REAL.serverCrashed, REAL.serverSlow, REAL.odd,
   ].map((text) => classifyStart("server", text));
   causes.push(classifyStart("core", REAL.hcCopyGone), classifyStart("core", REAL.hcExit), classifyStart("bundle", REAL.bundleMissing), classifyStart("stopped", REAL.stoppedLater), withHolder(causes[0]!, python));
   const locales: DesktopLocale[] = ["en", "ko", "ja", "zh"];

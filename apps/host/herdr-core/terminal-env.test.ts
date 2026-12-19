@@ -3,7 +3,7 @@ import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { codexShellHook } from "./codex-shell-hook.ts";
-import { coreEnvironment, lacksLoginEnv, coreStartEnv, envAfterCommand, forCore, loginTerminalEnv, shellHooksFor, terminalEnvFor, userTerminalEnv, withShellHook, withTerminalCommand, writeShellHooks } from "./terminal-env.ts";
+import { coreEnvironment, lacksLoginEnv, coreStartEnv, forCore, loginTerminalEnv, shellHooksFor, terminalEnvFor, userTerminalEnv, withShellHook, withTerminalCommand, writeShellHooks } from "./terminal-env.ts";
 import { encodeFrame, FRAME_DATA, HcConnection, type HcTransport, makeFrameReader } from "../../../packages/hc/connection.ts";
 
 it("puts the desktop app's ovis command first on its terminals' PATH, once, and names it in full in OVIS_CLI", () => {
@@ -273,8 +273,6 @@ it.skipIf(win || !Bun.which("bash"))("runs the original command once for unmeasu
   expect(runs).toEqual([["--version"], ["app-server", "-c", "x=1", "--listen", expect.stringMatching(/^unix:\/\//)], plain]);
 });
 
-/** hello of a core older than hc 0.1.20, which takes no environment on a restart */
-const noRestart = async () => ({ features: [] });
 
 function homeWith(profile: string): string {
   const home = mkdtempSync(join(dir, "home-"));
@@ -318,51 +316,27 @@ it("turns NO_COLOR off only on a core that has one, and keeps the core's PATH fo
   expect(forCore({ GH_TOKEN: "t" }, { PATH: "/core/tools" })).toEqual({ GH_TOKEN: "t" });
 });
 
-it.skipIf(process.platform !== "linux")("fits the terminals to the running core's own environment, else to the one that starts it", async () => {
-  const core = Bun.spawn(["/bin/sh", "-c", "echo started; read _"], { env: { PATH: "/usr/bin:/core/tools", NO_COLOR: "1" }, stdin: "pipe", stdout: "pipe" });
-  try {
-    // a pid is known before its program runs, and until then /proc shows the test's own environment; a real core
-    // has answered by the time it is read, so this one is read once it has said something too
-    await core.stdout.getReader().read();
-    const running = { hello: noRestart, call: async () => ({ pid: core.pid, holder: null, holders: [] }) } as never;
-    expect(await coreEnvironment(running)).toMatchObject({ PATH: "/usr/bin:/core/tools", NO_COLOR: "1" });
-    expect(await terminalEnvFor(running, { PATH: "/login" }, { PATH: "/starter" })()).toEqual({ PATH: "/login:/usr/bin:/core/tools", NO_COLOR: "" });
-  } finally { core.kill(); await core.exited; }
-  const unreadable = { hello: noRestart, call: async () => { throw new Error("no core"); } } as never;
+it("uses the starter's environment when the core cannot report its own", async () => {
+  const unreadable = { hello: async () => ({}), call: async () => { throw new Error("no core"); } } as never;
   expect(await terminalEnvFor(unreadable, { PATH: "/login" }, { PATH: "/starter", NO_COLOR: "1" })()).toEqual({ PATH: "/login:/starter", NO_COLOR: "" });
 });
 
-it("reads the environment the core's holder has, which starts its shells", async () => {
-  // regression: on macOS the core itself is a launchd job with launchd's environment; its holder has the starter's
-  const read: number[] = [];
-  const hc = { hello: noRestart, call: async () => ({ pid: 10, holder: { pid: 11 }, holders: [{ pid: 11 }] }) } as never;
-  await coreEnvironment(hc, async (pid) => { read.push(pid); return {}; });
-  expect(read).toEqual([11]);
-  // no terminal yet, so no holder: Linux's core has the starter's environment, macOS's has launchd's and is not read
-  const fresh = { hello: noRestart, call: async () => ({ pid: 10, holder: null, holders: [] }) } as never;
-  await coreEnvironment(fresh, async (pid) => { read.push(pid); return {}; }, "linux");
-  expect(await coreEnvironment(fresh, async (pid) => { read.push(pid); return {}; }, "darwin")).toBeNull();
-  expect(read).toEqual([11, 10]);
-  const draining = { hello: noRestart, call: async () => ({ pid: 10, holder: null, holders: [{ pid: 12, current: false }] }) } as never;
-  await coreEnvironment(draining, async (pid) => { read.push(pid); return {}; }, "linux");
-  expect(await coreEnvironment(draining, async (pid) => { read.push(pid); return {}; }, "darwin")).toBeNull();
-  expect(read).toEqual([11, 10, 10]);
-});
-
-it("asks a macOS core with no holder yet for the environment it runs programs in", async () => {
+it("asks the core for its terminal environment on Unix and skips the Unix command on Windows", async () => {
   const calls: string[] = [];
   const printed = (stdout: string, more: Record<string, unknown> = {}) => ({
-    hello: noRestart,
+    hello: async () => ({}),
     call: async (method: string, params: { argv?: string[] }) => {
       calls.push(method === "machine.exec" ? `${method} ${params.argv?.join(" ")}` : method);
-      return method === "server.status" ? { pid: 10, holder: null, holders: [] } : { code: 0, timed_out: false, truncated: false, stdout: Buffer.from(stdout).toString("base64"), ...more };
+      return { code: 0, timed_out: false, truncated: false, stdout: Buffer.from(stdout).toString("base64"), ...more };
     },
   }) as never;
   const core = printed("PATH=/usr/bin:/core/tools\0NO_COLOR=1\0MULTI=a\nb=c\0");
-  expect(await coreEnvironment(core, async () => { throw new Error("no pid is read"); }, "darwin")).toEqual({ PATH: "/usr/bin:/core/tools", NO_COLOR: "1", MULTI: "a\nb=c" });
-  expect(calls).toEqual(["server.status", "machine.exec /usr/bin/env -0"]);
-  expect(await terminalEnvFor(core, { PATH: "/login" }, { PATH: "/starter" }, (hc) => coreEnvironment(hc, async () => null, "darwin"))()).toEqual({ PATH: "/login:/usr/bin:/core/tools", NO_COLOR: "" });
-  for (const failed of [{ code: 1 }, { timed_out: true }, { truncated: true }]) expect(await coreEnvironment(printed("NO_COLOR=1\0", failed), async () => null, "darwin")).toBeNull();
+  expect(await coreEnvironment(core, "win32")).toBeNull();
+  expect(calls).toEqual([]);
+  expect(await coreEnvironment(core, "darwin")).toEqual({ PATH: "/usr/bin:/core/tools", NO_COLOR: "1", MULTI: "a\nb=c" });
+  expect(calls).toEqual(["machine.exec /usr/bin/env -0"]);
+  expect(await terminalEnvFor(core, { PATH: "/login" }, { PATH: "/starter" }, (hc) => coreEnvironment(hc, "darwin"))()).toEqual({ PATH: "/login:/usr/bin:/core/tools", NO_COLOR: "" });
+  for (const failed of [{ code: 1 }, { timed_out: true }, { truncated: true }]) expect(await coreEnvironment(printed("NO_COLOR=1\0", failed), "darwin")).toBeNull();
 });
 
 it("fits each terminal to the core as it is then, so a core restarted with another environment is read again", async () => {
@@ -371,16 +345,6 @@ it("fits each terminal to the core as it is then, so a core restarted with anoth
   expect(await env()).toEqual({ PATH: "/login" });
   expect(await env()).toEqual({ PATH: "/login", NO_COLOR: "" });
   expect(await env()).toEqual({ PATH: "/login" });
-});
-
-it("reads the variables macOS's ps -wwE prints after the command line", () => {
-  const command = "/Users/u/Library/Application Support/Ovis/bin/herdr-core hold --socket /tmp/x.sock\n";
-  const withEnv = `${command.trimEnd()} HOME=/Users/u NO_COLOR=1 PATH=/usr/bin:/Users/u/My Tools/bin TMPDIR=/var/folders/T/\n`;
-  expect(envAfterCommand(command, withEnv)).toEqual({ HOME: "/Users/u", NO_COLOR: "1", PATH: "/usr/bin:/Users/u/My Tools/bin", TMPDIR: "/var/folders/T/" });
-  expect(envAfterCommand(command, command)).toEqual({});
-  expect(envAfterCommand(command, "/bin/zsh HOME=/x\n")).toBeNull();
-  // a value holding " PATH=" reads as a second PATH: which one is the core's cannot be told
-  expect(envAfterCommand(command, `${command} PATH=/core/bin OPTIONS=debug PATH=/other\n`)).toBeNull();
 });
 
 it.skipIf(win)("runs no bunfig.toml preload of the home folder it reads in", async () => {
@@ -473,16 +437,6 @@ it("finds a running core short of the login environment only where it hands its 
   expect(lacksLoginEnv({ PATH: "/usr/bin", NO_COLOR: "1" }, { ...login, NO_COLOR: "1" })).toBe(false);
 });
 
-it("asks a core that takes an environment on a restart, never its holder, which a restart keeps", async () => {
-  const calls: string[] = [];
-  const restartable = {
-    hello: async () => ({ features: ["restart_environment"] }),
-    call: async (method: string) => { calls.push(method); return method === "machine.exec" ? { code: 0, timed_out: false, truncated: false, stdout: Buffer.from("PATH=/usr/bin\0").toString("base64") } : { pid: 10, holder: { pid: 11 }, holders: [{ pid: 11 }] }; },
-  } as never;
-  expect(await coreEnvironment(restartable, async () => { throw new Error("no pid is read"); }, "linux")).toEqual({ PATH: "/usr/bin" });
-  expect(calls).toEqual(["machine.exec"]);
-});
-
 it("caches a core's environment for the connection line, deduplicates concurrent reads, retries failures, and reads again after a reconnect or restart", async () => {
   let hello = { version: "0.1.23", core: { id: "c1", name: "pc" }, methods: [], features: ["restart_environment"] };
   let execs = 0;
@@ -499,25 +453,25 @@ it("caches a core's environment for the connection line, deduplicates concurrent
     },
   } as never;
   // A failed read is never cached: both throws and non-zero exits retry on the next call.
-  expect(await coreEnvironment(hc, processEnvStub, "linux")).toBeNull();
+  expect(await coreEnvironment(hc, "linux")).toBeNull();
   answer = { code: 1, stdout: "NO_COLOR=1\0" };
-  expect(await coreEnvironment(hc, processEnvStub, "linux")).toBeNull();
+  expect(await coreEnvironment(hc, "linux")).toBeNull();
   expect(execs).toBe(2);
   // Concurrent callers on the same connection line share one machine.exec, and later calls hit the cache.
   gate = Promise.withResolvers<void>();
   answer = { code: 0, stdout: "PATH=/usr/bin\0NO_COLOR=1\0" };
-  const first = coreEnvironment(hc, processEnvStub, "linux");
-  const second = coreEnvironment(hc, processEnvStub, "linux");
+  const first = coreEnvironment(hc, "linux");
+  const second = coreEnvironment(hc, "linux");
   gate.resolve();
   gate = null;
   expect(await Promise.all([first, second])).toEqual([{ PATH: "/usr/bin", NO_COLOR: "1" }, { PATH: "/usr/bin", NO_COLOR: "1" }]);
-  expect(await coreEnvironment(hc, processEnvStub, "linux")).toEqual({ PATH: "/usr/bin", NO_COLOR: "1" });
+  expect(await coreEnvironment(hc, "linux")).toEqual({ PATH: "/usr/bin", NO_COLOR: "1" });
   expect(execs).toBe(3);
   // A new connection line (reconnect or server.restart) produces a new hello object and invalidates the cache.
   hello = { version: "0.1.23", core: { id: "c1", name: "pc" }, methods: [], features: ["restart_environment"] };
   answer = { code: 0, stdout: "PATH=/usr/bin:/fresh\0" };
-  expect(await coreEnvironment(hc, processEnvStub, "linux")).toEqual({ PATH: "/usr/bin:/fresh" });
-  expect(await coreEnvironment(hc, processEnvStub, "linux")).toEqual({ PATH: "/usr/bin:/fresh" });
+  expect(await coreEnvironment(hc, "linux")).toEqual({ PATH: "/usr/bin:/fresh" });
+  expect(await coreEnvironment(hc, "linux")).toEqual({ PATH: "/usr/bin:/fresh" });
   expect(execs).toBe(4);
 });
 
@@ -553,7 +507,7 @@ it("drops the cached core environment when an HcConnection line closes and recon
     };
   }, { onEnd: () => lineEnded.resolve() });
   try {
-    const env = terminalEnvFor(hc, { PATH: "/login" }, { PATH: "/starter" }, (conn) => coreEnvironment(conn, processEnvStub, "linux"));
+    const env = terminalEnvFor(hc, { PATH: "/login" }, { PATH: "/starter" }, (conn) => coreEnvironment(conn, "linux"));
     expect(await env()).toEqual({ PATH: "/login:/usr/bin:/gen-1" });
     expect(await env()).toEqual({ PATH: "/login:/usr/bin:/gen-1" });
     expect(execs).toBe(1);
@@ -568,5 +522,3 @@ it("drops the cached core environment when an HcConnection line closes and recon
     hc.close();
   }
 });
-
-const processEnvStub = async (): Promise<Record<string, string> | null> => { throw new Error("no pid is read"); };

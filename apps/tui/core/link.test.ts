@@ -17,7 +17,7 @@ const WAIT_MS = 5000;
  */
 const standInRun = process.env["OVIS_STANDIN_RUN"];
 /** the cases of the first block: the last block checks that the stand-in run passed every one */
-const LINK_CASES = 34;
+const LINK_CASES = 35;
 /** the named cases, which the last block finds by name among those that passed */
 const NAMED = ["EOF", "missed", "stale socket", "incompatible names the methods", "a call while offline opens no socket"];
 
@@ -572,6 +572,15 @@ describe.skipIf(process.platform === "win32" || standInRun === undefined)("the c
     link.fire();
     expect(link.state).toMatchObject({ kind: "Offline", code: "silent" });
     expect(await pending).toBe("closed");
+  });
+
+  it("stops on an old core without subscribing or trying to replace it", async () => {
+    const { cores, path } = await scripted(subscribing(), { ...HELLO, version: "0.1.22" });
+    const link = start(path);
+    await until("Incompatible", () => link.state.kind === "Incompatible");
+    expect(link.state).toMatchObject({ kind: "Incompatible", code: "bad_hello", reason: expect.stringContaining("0.1.23") });
+    expect(cores[0]!.calls).toEqual(["hello"]);
+    expect([...link.deadlines()]).toEqual([]);
   });
 
   it("code bad_hello: a core of another protocol generation", async () => {

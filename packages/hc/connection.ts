@@ -13,6 +13,7 @@
 
 import type { HcMethod, HcMethods } from "./hc-api.generated.ts";
 import { isRecord } from "./record.ts";
+import { HC_UPDATE_REQUIRED, supportedHcVersion } from "../protocol/hc-version.ts";
 import { logoutWarning } from "../protocol/logout-warning.ts";
 
 export type HcStreamMethod = "terminal.attach" | "events.subscribe";
@@ -320,13 +321,13 @@ export class HcConnection {
     const live = () => !line.dead && opened !== undefined && line.channels.get(id) === opened && opened.closing === undefined;
     const attached = "terminal" in result ? result.terminal : null;
     const features = (await line.hello).features;
-    const automaticInput = features.includes(AUTOMATIC_INPUT_FEATURE) && (result as { automatic_input?: unknown }).automatic_input === true;
+    const automaticInput = features.includes(AUTOMATIC_INPUT_FEATURE) && "automatic_input" in result && result.automatic_input === true;
     return {
       result,
       channel: {
         id,
         automaticInput,
-        // hc 0.1.17/18/23 read_frames calls viewer_input synchronously before reading the next RPC.
+        // hc reads viewer input synchronously before reading the next RPC.
         // Its answer fences DATA at hc, not at the program. Never ask a reconnected line for this proof.
         confirmInput: async () => {
           if (!target || !attached || !live()) return false;
@@ -620,6 +621,8 @@ export function parseHello(text: string): HelloInfo | string {
   if (result?.generation !== HC_GENERATION) return `hc speaks protocol generation ${String(result?.generation)}; Ovis speaks ${HC_GENERATION}`;
   if (result.framed !== true) return "hc did not switch the connection to framed mode";
   if (typeof result.version !== "string" || typeof result.core?.id !== "string" || typeof result.core.name !== "string") return "hc's hello is missing its version or core";
+  // Check every line before any queued call or attach, including after the core restarts.
+  if (!supportedHcVersion(result.version)) return HC_UPDATE_REQUIRED;
   const strings = (list: unknown): string[] => (Array.isArray(list) ? list.filter((item): item is string => typeof item === "string") : []);
   const warning = logoutWarning(result);
   return { version: result.version, core: { id: result.core.id, name: result.core.name }, methods: strings(result.methods), features: strings(result.features), ...(warning ? { logoutWarning: warning } : {}) };

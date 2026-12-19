@@ -141,6 +141,39 @@ function bridgingHc(dir: string, socket: string): string {
   return bin;
 }
 
+it.each(["saved", "detected", "env"] as const)("does not start an outdated executable or change the %s runtime", async (source) => {
+  const state = join(scratch(), "state");
+  const start = realStart(state, noAgents, async () => ({ bin: "/nonexistent/old-hc", version: "0.1.22" }));
+  await expect(startChosenRuntime(core(source), start)).rejects.toThrow("herdr-core 0.1.23 or newer");
+  expect(runtime()).toBe("herdr-core");
+  expect(process.env["HERDR_SOCKET"]).toBe(savedEnv["HERDR_SOCKET"]);
+});
+
+it.skipIf(process.platform === "win32")("leaves an older running core alone, releases its locks and retries after an update", async () => {
+  const dir = scratch("/tmp");
+  const socket = join(dir, "hc.sock");
+  const old = new FakeHcCore({ pid: 42, version: "0.1.22" });
+  const listener = await old.listen(socket);
+  const bin = bridgingHc(dir, socket);
+  process.env["HC_SOCKET"] = socket;
+  delete process.env["OVIS_HC_ENV"];
+  const state = join(dir, "state");
+  const start = realStart(state, noAgents, async () => ({ bin, version: "0.1.23" }));
+  try {
+    await expect(startChosenRuntime(core("saved"), start)).rejects.toThrow("herdr-core 0.1.23 or newer");
+    expect(runtime()).toBe("herdr-core");
+    expect(process.env["HERDR_SOCKET"]).toBe(savedEnv["HERDR_SOCKET"]);
+    expect(old.calls().filter(({ method }) => method !== "hello")).toEqual([]);
+  } finally { await listener.close(); }
+  const current = await new FakeHcCore({ pid: 43 }).listen(socket);
+  cleanups.push(() => current.close());
+  const started = await startChosenRuntime(core("saved"), start);
+  try {
+    expect(started.served).not.toBeNull();
+    expect(coreIdentity()?.pid).toBe(43);
+  } finally { await started.served?.stop(); }
+});
+
 it.skipIf(process.platform === "win32")("fails as CoreStartFailed and falls back to herdr when hc answers --version but the core never answers", async () => {
   const dir = scratch("/tmp");
   const deadBin = join(dir, "hc-dead");

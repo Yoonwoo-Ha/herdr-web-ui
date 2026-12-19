@@ -15,6 +15,7 @@ import { isatty } from "node:tty";
 import { FFIType } from "bun:ffi";
 import { COMPILED, entryCommand, ROOT } from "../host/platform/entries.ts";
 import { coreLaunchEnv, withoutAskpass } from "../host/herdr-core/core-env.ts";
+import { HC_UPDATE_REQUIRED, supportedHcVersion } from "../../packages/protocol/hc-version.ts";
 import { coreSocket } from "../../packages/hc/core-socket.ts";
 import { type Held, undoHeld } from "../tui/host/guard.ts";
 import { makeHold, readHold, SCREEN_HOLD } from "../tui/host/hold.ts";
@@ -221,7 +222,7 @@ export interface LaunchParts {
    * and what its `--version` runs in, the environment its core would start in. `selector`: which hc the settings or
    * the caller name (`hcSelector`), which reaches the search alone, never the program
    */
-  findHc(env: Record<string, string>, selector: Env): Promise<string | null>;
+  findHc(env: Record<string, string>, selector: Env): Promise<{ bin: string; version: string } | null>;
   /** `hc server start` in `env`: its exit code, and what it said on stderr */
   startCore(hc: string, env: Record<string, string>): Promise<{ code: number; err: string }>;
   /** throws away what was typed and not read yet; false where it cannot (no answer is read then) */
@@ -295,11 +296,16 @@ async function launch(argv: readonly string[], parts: LaunchParts, mode: "bare" 
     if (!saidYes(parts.line())) return refused();
     // hc is looked for, asked its version and started in one environment: the caller's without Ovis's own names
     const launch = coreLaunchEnv(chosen);
-    const hc = await parts.findHc(launch, hcSelector(parts.caller, parts.settings));
-    if (hc === null) {
+    const found = await parts.findHc(launch, hcSelector(parts.caller, parts.settings));
+    if (found === null) {
       say("no_hc", "no herdr-core (hc) program was found on this PC; install it, or name it with OVIS_HC_BIN");
       return EXIT_FAILED;
     }
+    if (!supportedHcVersion(found.version)) {
+      say("unsupported_hc", HC_UPDATE_REQUIRED);
+      return EXIT_FAILED;
+    }
+    const hc = found.bin;
     const started = await parts.startCore(hc, launch);
     if (started.code !== 0) {
       say("start_failed", `${hc} server start exited ${started.code}${started.err.trim() === "" ? "" : `: ${started.err.trim()}`}`);
@@ -458,7 +464,7 @@ export function systemParts(caller: Env, home: string): LaunchParts {
     findHc: async (env, selector) => {
       const { findHc } = await import("../host/herdr-core/discovery.ts");
       // `home` is given, never read from `env`: with no HOME there, hc's usual folders would be looked for under the working folder
-      return (await findHc({ env: { ...env, ...selector }, versionEnv: env, home, loginShellPath: async () => null }))?.bin ?? null;
+      return findHc({ env: { ...env, ...selector }, versionEnv: env, home, loginShellPath: async () => null });
     },
     startCore: async (hc, env) => {
       const child = Bun.spawn([hc, "server", "start"], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });

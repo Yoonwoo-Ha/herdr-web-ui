@@ -13,7 +13,6 @@ import { closeSync, constants, openSync, realpathSync, statSync, writeSync } fro
 import { readlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, posix } from "node:path";
-import { meetsMinVersion } from "../../../packages/protocol/agent-catalog.ts";
 import { claudeResumeArgv } from "./claude/claude-argv.ts";
 import { claudeForegroundSession, isClaudeProcess } from "./claude/claude-sessions.ts";
 import { codexShownRollout, rolloutThread } from "./codex/codex.ts";
@@ -26,8 +25,6 @@ import type { HcConnection } from "../../../packages/hc/connection.ts";
 import type { Foreground, Terminal } from "../../../packages/hc/hc-api.generated.ts";
 import { onOtherMachine } from "../../../packages/hc/snapshot.ts";
 
-/** The first hc that resumes a lost terminal from a report (its CHANGELOG, 0.1.23); an older one only reads the token. */
-export const RESUME_REPORT_MIN_VERSION = "0.1.23";
 /** How often the terminals are looked at again: an agent's conversation changes with its /clear or /resume. */
 export const RESUME_SWEEP_MS = 10_000;
 
@@ -296,7 +293,7 @@ export function platformProcesses(platform: NodeJS.Platform = process.platform):
 const LOOKUP_MS = 5_000;
 
 export interface ResumeReportsOptions {
-  hc: Pick<HcConnection, "call" | "hello">;
+  hc: Pick<HcConnection, "call">;
   resumeOf?: (terminal: FrontedTerminal, environ: readonly string[] | null) => Promise<AgentResume | null>;
   processes: ResumeProcesses;
   now?: () => number;
@@ -367,8 +364,6 @@ export class ResumeReports {
   }
 
   private async look(): Promise<void> {
-    const hello = await this.options.hc.hello();
-    if (!meetsMinVersion(hello.version, RESUME_REPORT_MIN_VERSION)) return;
     const { terminals } = await this.options.hc.call("terminal.list", {});
     // another machine's terminals are listed by this core too: their pids are not this PC's
     const fronted = terminals.filter((terminal): terminal is FrontedTerminal => !onOtherMachine(terminal.address) && terminal.keep === true

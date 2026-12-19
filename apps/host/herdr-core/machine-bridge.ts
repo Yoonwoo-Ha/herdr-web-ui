@@ -2,6 +2,7 @@ import { entryCommand, ROOT } from "../platform/entries.ts";
 import { checkStateFolder, stateSubfolder } from "../platform/state-folder.ts";
 import type { HcConnection } from "../../../packages/hc/connection.ts";
 import { hcBin } from "./runtime.ts";
+import { HC_UPDATE_REQUIRED, supportedHcVersion } from "../../../packages/protocol/hc-version.ts";
 import { logoutWarning } from "../../../packages/protocol/logout-warning.ts";
 import type { LogoutWarning } from "../../../packages/protocol/protocol.ts";
 
@@ -23,7 +24,9 @@ export async function listHcMachines(hc: Pick<HcConnection, "call">): Promise<Hc
   const { machines } = await hc.call("machine.list", {});
   return machines.filter((machine) => machine.temporary !== true)
     .map((machine) => {
-      const warning = Bun.semver.satisfies(machine.version, ">=0.1.21") ? logoutWarning(machine) : undefined;
+      const supported = supportedHcVersion(machine.version);
+      if (machine.state === "connected" && !supported) return { id: machine.id, name: machine.name, connected: false, why: HC_UPDATE_REQUIRED };
+      const warning = supported ? logoutWarning(machine) : undefined;
       return { id: machine.id, name: machine.name, connected: machine.state === "connected", why: machine.why ?? (machine.state === "connected" ? null : machine.state), ...(warning ? { logoutWarning: warning } : {}) };
     });
 }

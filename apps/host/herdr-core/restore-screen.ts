@@ -4,12 +4,7 @@ import { editHcConfig, topLevelKeyLine } from "./hc-config.ts";
  * hc 0.1.23's `restore_screen`: a kept terminal hc brings back after a loss (its holder died, its program died by a
  * signal) shows the screen it lost above the new shell. It is a key of hc's own settings file, which every hc client of
  * this user reads (the Herdr app, `hc` in a shell): Ovis writes only the choice the person made in its setting.
- */
-export function restoreScreenSupported(version: string): boolean {
-  return Bun.semver.satisfies(version, ">=0.1.23");
-}
-
-/**
+ *
  * `text` with its top-level `restore_screen` set to `on`: the key's line is replaced where it has one (only before the
  * first table, where top-level keys live), else `true` is written first; off where it has none is already off.
  */

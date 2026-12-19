@@ -8,6 +8,24 @@ import { spawnHcConnect } from "../../apps/host/herdr-core/hc-connect.ts";
 import { HcConnection, HcError, HcReplyError } from "./connection.ts";
 import { FakeHcCore } from "./core.fake.ts";
 
+it("checks the running version on each handshake before writing a queued command", async () => {
+  const modern = new FakeHcCore();
+  const old = new FakeHcCore({ version: "0.1.22" });
+  let target = modern;
+  const hc = new HcConnection(() => target.transport());
+  try {
+    await hc.call("terminal.list", {});
+    hc.close();
+    target = old;
+    await expect(hc.call("terminal.run", { argv: ["sh"] })).rejects.toMatchObject({
+      kind: "bad_hello", message: expect.stringContaining("herdr-core 0.1.23 or newer"),
+    });
+    expect(old.log.filter((entry) => entry.what === "call" && entry.method !== "hello")).toEqual([]);
+    target = modern;
+    expect((await hc.call("terminal.list", {})).terminals).toEqual([]);
+  } finally { hc.close(); }
+});
+
 const dir = mkdtempSync(join(tmpdir(), "ovis-hc-connect-env-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 

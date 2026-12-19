@@ -11,7 +11,7 @@ import { SeenMarker } from "../../../packages/hc/seen-label.ts";
 import { SHARED_SESSION, appOwnsSession, readAppRecord } from "../../../packages/hc/app-session.ts";
 import { sameSocket } from "../../../packages/hc/test-session.ts";
 import { editHcConfig, hcConfigPath, withHistoryMb } from "./hc-config.ts";
-import { restoreScreenSupported, writeRestoreScreen } from "./restore-screen.ts";
+import { writeRestoreScreen } from "./restore-screen.ts";
 import { answeredTerminalEnv, coreEnvironment, coreStartEnv, lacksLoginEnv, shellHooksFor, terminalEnvFor, userTerminalEnv } from "./terminal-env.ts";
 import { existsSync } from "node:fs";
 import { coreAnswers, coreSocket } from "../../../packages/hc/core-socket.ts";
@@ -21,6 +21,7 @@ import { newerHcWaiting } from "./newer-hc.ts";
 import { adapterAddress } from "./pipe.ts";
 import { HERDR_CORE, serveRuntime } from "../runtime/capabilities.ts";
 import { holdStateFolder, refuseStateFolderEntry, repairForHold, type StateFolderHold, StateFolderRefusal, stateFolderEntry } from "../platform/state-folder.ts";
+import { HC_UPDATE_REQUIRED, supportedHcVersion } from "../../../packages/protocol/hc-version.ts";
 import type { RuntimeName } from "../../../packages/protocol/machines.ts";
 import { type CoreEndpoint, coreEndpoint, CoreLockRefusal, readServer, refusalText, ServerRecord, takeCoreLock } from "./core-lock.ts";
 
@@ -63,7 +64,7 @@ export function hcBin(): string {
     const again = search;
     searchedAt = Date.now();
     recovering = again().then((core) => {
-      if (core !== null && search === again) { found = core.bin; lost = false; }
+      if (core !== null && supportedHcVersion(core.version) && search === again) { found = core.bin; lost = false; }
     }, () => {}).finally(() => { recovering = null; });
   }
   if (lost) return HC_MOVED;
@@ -144,9 +145,9 @@ async function reachedCore(hc: HcConnection, timeoutMs = REACHED_TIMEOUT_MS, war
     }
     return { socket: coreSocketPath(), pid };
   } catch (error) {
-    // a test isolation refusal must still stop loudly rather than silently fall back to herdr
-    if (error instanceof HcError && error.kind === "live_core_refused") throw error;
-    // an answering core that only omits its pid (e.g. an older core without `server.status`) still runs; any other failure means the core never answered
+    // An incompatible core answered. Its terminals must not be replaced with a different runtime.
+    if (error instanceof HcError && (error.kind === "live_core_refused" || error.kind === "bad_hello")) throw error;
+    // A refusal of server.status alone still proves that the core answered.
     if (error instanceof HcReplyError) {
       if (warnMissingPid) console.warn(`[herdr-core] the core did not say its pid (${error.message}): drafts and views are kept for this server's run only`);
       return null;
@@ -218,7 +219,7 @@ export function coreConnection(): HcConnection {
  */
 export async function coreRestoreScreen(on: boolean): Promise<void> {
   if (runtime() !== "herdr-core" || connection === null || hcMachine() !== null || (process.platform !== "linux" && process.platform !== "darwin")) return;
-  if (!restoreScreenSupported((await connection.hello()).version)) return;
+  await connection.hello();
   writeRestoreScreen(hcConfigPath(hcEnv() ?? process.env), on);
 }
 
@@ -335,6 +336,7 @@ export async function startRuntime(stateDirGiven: string, agents: RuntimeAgents,
       if (named) throw new NoHerdrCoreError(`no herdr-core found: OVIS_HC_BIN (${named}) did not answer \`--version\` with \`hc …\`, and no other hc is run while it is set. Fix OVIS_HC_BIN or unset it.${passedOver}`);
       throw new NoHerdrCoreError(`no herdr-core found: no OVIS_HC_BIN, nor herdr-core or hc in ~/.local/bin, /opt/homebrew/bin, /usr/local/bin, mise, Nix, cargo, the PATH or the login shell's PATH, answered \`--version\` with \`hc …\` (one in a folder another account can change is not run). Install herdr-core (https://herdr.dev/core) or set OVIS_HC_BIN to its full path.${passedOver}`);
     }
+    if (!supportedHcVersion(core.version)) throw new Error(HC_UPDATE_REQUIRED);
     // the app's own hc did not answer: say which one runs instead, once, as the server starts
     if (core.insteadOf) console.warn(`[herdr-core] the app's own hc (${core.insteadOf}) did not answer \`--version\` within ${BUNDLED_PROBE_TIMEOUT_MS / 1000}s; using ${core.bin} (hc ${core.version}) instead`);
     // the folder this start makes or keeps is checked again

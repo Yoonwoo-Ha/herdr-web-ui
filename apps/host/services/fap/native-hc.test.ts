@@ -2,6 +2,19 @@ import { expect, it } from "bun:test";
 import { FakeHcCore } from "../../../../packages/hc/core.fake.ts";
 import { NativeHcConnection } from "./native-hc.ts";
 
+it("refuses an old core before opening a native SDK connection", async () => {
+  const original = new FakeHcCore({ version: "0.1.22" });
+  let dialed = false;
+  const client = new NativeHcConnection(() => original.transport(), "/test/socket", () => false, async () => {
+    dialed = true;
+    throw new Error("Unexpected SDK connection");
+  });
+  try {
+    await expect(client.call("terminal.run", {})).rejects.toMatchObject({ kind: "bad_hello" });
+    expect(dialed).toBe(false);
+  } finally { client.close(); }
+});
+
 it("does not send a command to a different core or replay it when the SDK loses the reply", async () => {
   const original = new FakeHcCore();
   let core = "different";

@@ -87,7 +87,7 @@ const waits = [...quiet, "server error later"];
 // enter, or another socket than the one the server reports; or in a folder another account could swap: outside the
 // account's own roots, or below a folder others may write or another account owns
 const confinement = ["socket link", "not a socket", "open folder", "other socket id", "outside home", "writable parent", "foreign parent", "foreign root parent", "runtime dir"];
-it.each(["connect", "default bridge", "default herdr", "default herdr chosen", "default herdr installed", "default herdr older peer", "unbridged herdr", "herdr stopped, no bundle", "older peer, no bundle", "older peer, no bundle, bridged", "unanswered, no bundle", "newer bundle", "birthless", "unanswered", "server error", "server error later", "server error after proof", "older peer", "gone", "symlink", "reused pid", "changed port", "stopped after proof", "wrong token", "wrong pid", "managed", "wrong runtime", "redirect", "unanswered other name", ...confinement])("chooses the PC's own core server: %s", async (outcome) => {
+it.each(["connect", "default bridge", "default herdr", "default herdr chosen", "default herdr installed", "default herdr older peer", "unbridged herdr", "herdr stopped, no bundle", "older peer, no bundle", "older peer, no bundle, bridged", "unanswered, no bundle", "newer bundle", "birthless", "unanswered", "server error", "server error later", "server error after proof", "older peer", "gone", "symlink", "reused pid", "changed port", "stopped after proof", "wrong token", "wrong pid", "managed", "wrong runtime", "outdated core", "redirect", "unanswered other name", ...confinement])("chooses the PC's own core server: %s", async (outcome) => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "machine-core-choice-")));
   afterwards(() => rmSync(dir, { recursive: true, force: true }));
   const id = "12345678-1234-1234-1234-123456789abc";
@@ -189,7 +189,8 @@ it.each(["connect", "default bridge", "default herdr", "default herdr chosen", "
         if (selected && outcome === "redirect") return Response.redirect("http://127.0.0.1:1/");
         // An older herdr at the chosen address still rules out the core. It must lead back to the choice.
         const runtime = selected && outcome === "wrong runtime" ? "herdr" : "herdr-core";
-        return Response.json({ ...descriptor, pid: selected && outcome === "wrong pid" ? process.pid + 1 : process.pid, managed_remote: selected && outcome === "managed", socket_id: selected && outcome === "other socket id" ? "1:2" : socketId(), herdr: { protocol: 22, version: runtime === "herdr" ? "0.9.2" : "0.1.23", runtime }, ...(older ? {} : { found_herdr_sessions: sessions }),
+        const version = runtime === "herdr" ? "0.9.2" : selected && outcome === "outdated core" ? "0.1.22" : "0.1.23";
+        return Response.json({ ...descriptor, pid: selected && outcome === "wrong pid" ? process.pid + 1 : process.pid, managed_remote: selected && outcome === "managed", socket_id: selected && outcome === "other socket id" ? "1:2" : socketId(), herdr: { protocol: 22, version, runtime }, ...(older ? {} : { found_herdr_sessions: sessions }),
           ...(selected && outcome === "newer bundle" && !discovering ? { bundle_version: String(Number(REMOTE_BUNDLE_VERSION) + 1) } : {}) });
       }
       if (path === "/api/session") return Response.json({ snapshot: { panes: [], agents: [], workspaces: [{ id: "core-work", name: "Existing core work" }] } });
@@ -398,6 +399,10 @@ it.each(["connect", "default bridge", "default herdr", "default herdr chosen", "
     expect(manager.list().find((pc) => pc.id === chosen.machine_id)).toMatchObject({ runtime: "herdr-core", target: { own_ovis: socket }, snapshot: { workspaces: [{ id: "core-work" }] } });
     manager.patch(chosen.machine_id!, { enabled: false });
     expect(manager.list().find((pc) => pc.id === chosen.machine_id)?.runtime).toBeUndefined();
+  } else if (outcome === "outdated core") {
+    expect(chosen).toMatchObject({ phase: "failed", action_required: "setup", error: expect.stringContaining("herdr-core 0.1.23 or newer") });
+    expect(manager.endpoint(chosen.machine_id!)).toBeUndefined();
+    expect(retries).not.toHaveBeenCalled();
   } else if (outcome === "newer bundle") {
     expect(chosen).toMatchObject({ phase: "failed", action_required: "setup" });
     expect(chosen.error).not.toBe("Start Ovis on that PC, or start a new herdr here");

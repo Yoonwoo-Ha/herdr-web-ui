@@ -12,8 +12,7 @@ import { foreignLayout, OVIS_LAYOUT_DOC, type PaneDirection } from "../../../pac
 import { AGENT_LABELS, isCmdProcess, isHermesInstalledLauncher, SHELL_AGENT_KINDS } from "../../../packages/hc/agent-identity.ts";
 import { AGENT_INPUT_DRAFT_MESSAGE } from "../../../packages/protocol/submit-outcome.ts";
 import { isRecord } from "../../../packages/hc/record.ts";
-import { agentInfoOf, agyPlanReview, coreHost, type FirstTurn, type SessionOf, type HcTerminal, hcKeyName, HERDR_PROTOCOL, keyBytes, LAYOUT_DOC, onOtherMachine, OTHER_WORKSPACE_ID, paneOf as buildPane, processInfoOf, runsCommandString, SPACE_LABEL, statusTimeSupported, TAB_LABEL, WORKSPACE_NAME_LABEL } from "../../../packages/hc/snapshot.ts";
-import { restoreScreenSupported } from "./restore-screen.ts";
+import { agentInfoOf, agyPlanReview, coreHost, type FirstTurn, type SessionOf, type HcTerminal, hcKeyName, HERDR_PROTOCOL, keyBytes, LAYOUT_DOC, onOtherMachine, OTHER_WORKSPACE_ID, paneOf as buildPane, processInfoOf, runsCommandString, SPACE_LABEL, TAB_LABEL, WORKSPACE_NAME_LABEL } from "../../../packages/hc/snapshot.ts";
 import { AdapterError } from "../../../packages/hc/errors.ts";
 import { decided, type HandOff, handOverAs, handOverHeld, HerdrError, UNNAMED } from "../herdr/channel.ts";
 import { layoutCalls, LayoutStore, moveBesideEdit, newLayoutId, ownsLayout, ratioEdit, readCore, RESIZE_STEP, resizeEdit, swapEdit, zoomEdit } from "../../../packages/hc/layout-ops.ts";
@@ -272,12 +271,10 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
   const paneOf = async (paneId: string, missing = "pane_not_found"): Promise<HerdrPane> => {
     const placed = placedOf(paneId);
     if (placed) {
-      const [record, hello] = await Promise.all([terminal(paneId, missing), hc.hello()]);
+      const record = await terminal(paneId, missing);
       const shownRecord = options.codexSession && needsJob(record) ? withJob(record) : record;
-      const timed = statusTimeSupported(hello.version);
-      const prepared = timed ? shownRecord : (({ status_ms: _time, ...rest }) => rest)(shownRecord);
       const shownIds = placed.parent_pane_id ? new Set([placed.parent_pane_id]) : new Set<string>();
-      const built = buildPane(prepared, placed.workspace_id, placed.tab_id, shownIds, host, firstTurn, sessionOf);
+      const built = buildPane(shownRecord, placed.workspace_id, placed.tab_id, shownIds, host, firstTurn, sessionOf);
       if (placed.own_tab && !built.own_tab) return { ...built, own_tab: true };
       if (!placed.own_tab && built.own_tab) {
         const { own_tab: _own, ...rest } = built;
@@ -567,7 +564,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       const arrange = own && layoutCalls(hello) && !foreignLayout(ovis.value);
       // a checkout opens as a workspace Ovis places: only where Ovis keeps the layout
       // hc's `restore_screen` is set in this PC's own settings file (runtime.ts coreRestoreScreen)
-      const restoreScreen = !options.otherMachine && (platform === "linux" || platform === "darwin") && restoreScreenSupported(hello.version);
+      const restoreScreen = !options.otherMachine && (platform === "linux" || platform === "darwin");
       return { version: hello.version, protocol: HERDR_PROTOCOL, capabilities: { direct_terminal_attach: true, runtime: "herdr-core", layout: { rename: own, split: arrange, move: own, arrange, worktrees: own && !options.otherMachine }, ...(restoreScreen ? { restore_screen: true } : {}) } };
     },
     async "session.snapshot"() {

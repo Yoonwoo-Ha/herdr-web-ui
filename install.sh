@@ -102,6 +102,8 @@ VECTOR_SIG="kqAJqfDUyrhyDoILX2QlQKKye1QWUD+Ps3YiI+vbadoIWsHkPhWZbkWPNhPQ8R2MOHsu
 INSTALL_LOCK_WAIT_SECONDS=600
 # the herdr-core a PC with no herdr gets (hc_pin), the one Ovis's own install pins: apps/host/herdr-core/install.ts HC_RELEASE
 HC_VERSION="0.1.23"
+# The minimum a PC with its own core needs. Keep it in step with packages/protocol/hc-version.ts.
+MIN_HC_VERSION="0.1.23"
 # the first release whose server saves OVIS_FIRST_RUNTIME as Settings' choice (core_first_start); one before it is told OVIS_RUNTIME
 FIRST_RUNTIME_SINCE="0.5.17"
 
@@ -1239,10 +1241,15 @@ is_core() {
   core_file=$(mktemp 2>/dev/null) || return 1
   core_status=0
   bounded 5 "$1" --version </dev/null >"$core_file" 2>/dev/null || core_status=$?
-  core_answer=no
-  if sed -n 1p "$core_file" 2>/dev/null | grep -Eq '^hc [0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*([[:space:]]|$)'; then core_answer=yes; fi
+  core_version=$(awk 'NR == 1 && /^hc [0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?([[:space:]]|$)/ { print $2 }' "$core_file")
   rm -f "$core_file"
-  [ "$core_status" = 0 ] && [ "$core_answer" = yes ]
+  [ "$core_status" = 0 ] && [ -n "$core_version" ] || return 1
+  # An old hc is installed. Do not treat it as absent and install or choose a different runtime.
+  core_release=${core_version%%+*}
+  if ! at_least "$MIN_HC_VERSION" "${core_release%%-*}" || { [ "${core_release%%-*}" = "$MIN_HC_VERSION" ] && [ "$core_release" != "$MIN_HC_VERSION" ]; }; then
+    fail "needs herdr-core $MIN_HC_VERSION or newer. Found hc $core_version. Update it and restart the core when it is safe to interrupt its terminals."
+  fi
+  return 0
 }
 
 core_dirs() {

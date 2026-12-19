@@ -1,6 +1,6 @@
 import type { Read } from "../terminal/input-ledger.ts";
 
-/** the longest an attach's first output is held when hc never marks its first paint's end (a core before 0.1.11) */
+/** Bound the wait for the first paint even if its end marker is missing or delayed. */
 export const ATTACH_BATCH_MAX_MS = 150;
 // Even 6x JSON escaping is only 240 KiB: below the 256 KiB watermark and 1 MiB legacy relay limit,
 // and one ACK can arrive in 7.5 s at 32 KiB/s, before the shared pane's 10 s pause limit.

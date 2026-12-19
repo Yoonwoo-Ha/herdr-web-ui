@@ -12,6 +12,7 @@ import { homedir, userInfo } from "node:os";
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { HerdrCoreFacts } from "../../../packages/protocol/machines.ts";
 import { loginPathProbe, loginShell } from "../platform/login-shell.ts";
+import { hcCliVersion } from "../../../packages/protocol/hc-version.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
 import { coreSocket, plainSession } from "../../../packages/hc/core-socket.ts";
 import { harmlessGroups } from "../platform/harmless-groups.ts";
@@ -433,11 +434,10 @@ function isFile(path: string): boolean {
   try { return statSync(path).isFile(); } catch { return false; }
 }
 
-/** `0.1.17` when `bin --version` exits 0 and its output starts `hc 0.1.17`; null for anything else. The only hc command run here. */
+/** Identify even an old hc so Settings can offer an update instead of treating it as absent. Only probe --version. */
 export async function hcVersion(bin: string, env: Env, timeoutMs: number): Promise<string | null> {
   const text = await probe([bin, "--version"], env, timeoutMs);
-  const match = text === null ? null : /^hc (\d+\.\d+\.\d+[0-9A-Za-z.+-]*)(?:\s|$)/.exec(text);
-  return match ? match[1]! : null;
+  return text === null ? null : hcCliVersion(text);
 }
 
 /** the login shell's PATH through the probe Agents uses too (apps/host/platform/login-shell.ts): marked, bounded, its group killed */

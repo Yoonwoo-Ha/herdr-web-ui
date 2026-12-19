@@ -305,6 +305,7 @@ export const SETTINGS_JA: Record<string, string> = {
   "Models": "モデル",
   "herdr's own terminal app: Ovis shows the terminals it runs.": "herdr 本体のターミナルアプリです。Ovis はそのターミナルを表示します。",
   "The Herdr app's core: terminals run with no herdr window open.": "Herdr アプリのコアです。herdr のウィンドウを開かなくてもターミナルが動きます。",
+  "Update herdr-core to {version} or newer before switching.": "切り替える前に herdr-core を {version} 以降に更新してください。",
   "The Herdr app's core (hc {version}) is on this PC too. Ovis can show its terminals instead of herdr's.": "この PC には Herdr アプリのコア（hc {version}）もあります。herdr の代わりにそのターミナルを表示できます。",
   "How to switch": "切り替え方",
   "Restarting Ovis on herdr-core…": "herdr-core で Ovis を再起動しています…",

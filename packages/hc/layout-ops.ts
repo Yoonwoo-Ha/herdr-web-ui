@@ -3,7 +3,7 @@ import { type HcConnection, HcError, type HelloInfo } from "./connection.ts";
 import type { Terminal } from "./hc-api.generated.ts";
 import { AdapterError } from "./errors.ts";
 import { foreignLayout, leaves, neighbour, OVIS_LAYOUT_DOC, type OvisLayout, type PaneDirection, resizeLeaf, setRatio, type SplitDirection, splitLeaf, swapLeaves, type TabLayout } from "./layout-doc.ts";
-import { buildSnapshot, coreHost, type CoreHost, type FirstTurn, type HcTerminal, keptLayout, LAYOUT_DOC, OTHER_WORKSPACE_ID, PANE_NAME_LABEL, paneOf, SEEN_LABEL, type SessionOf, SPACE_LABEL, statusTimeSupported, TAB_LABEL, TAB_NAME_LABEL, WORKSPACE_NAME_LABEL } from "./snapshot.ts";
+import { buildSnapshot, coreHost, type CoreHost, type FirstTurn, type HcTerminal, keptLayout, LAYOUT_DOC, OTHER_WORKSPACE_ID, PANE_NAME_LABEL, paneOf, SEEN_LABEL, type SessionOf, SPACE_LABEL, TAB_LABEL, TAB_NAME_LABEL, WORKSPACE_NAME_LABEL } from "./snapshot.ts";
 import { labeledWorktree, WORKTREE_LABEL } from "./worktrees.ts";
 import { logoutWarning } from "../protocol/logout-warning.ts";
 
@@ -301,7 +301,6 @@ export async function readCore(hc: Pick<HcConnection, "call" | "hello">, read: R
     // A scoped connection's hello/status is still from the hub. Its warning comes from machine.list.
     if (read.host === "elsewhere") return undefined;
     const hello = await helloAnswer;
-    if (!Bun.semver.satisfies(hello.version, ">=0.1.21")) return undefined;
     if (!hello.methods.includes("server.status")) return hello.logoutWarning;
     const now = Date.now();
     const cached = lastLogoutWarning.get(hello);
@@ -333,9 +332,7 @@ export async function readCore(hc: Pick<HcConnection, "call" | "hello">, read: R
     protection(),
   ]);
   const terminals = read.shown ? read.shown(list.terminals) : list.terminals;
-  // MachineScopedConnection also removes times when the remote core is too old.
-  const timed = statusTimeSupported(hello.version);
-  const shown = buildSnapshot(timed ? terminals : terminals.map(({ status_ms: _time, ...terminal }) => terminal), app.value, hello.version, read.firstTurn, ovis.value, read.sessionOf, read.host);
+  const shown = buildSnapshot(terminals, app.value, hello.version, read.firstTurn, ovis.value, read.sessionOf, read.host);
   return { shown: warning ? { ...shown, logout_warning: warning } : shown, own: ownsLayout(app.value), terminals: list.terminals };
 }
 

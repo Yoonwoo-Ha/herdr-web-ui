@@ -3,7 +3,7 @@
 `ovis tui` shows herdr-core's terminals in the terminal you type it in, laid out the way herdr
 shows its own: a sidebar of workspaces and agents with their state, tabs, split panes, and herdr's
 keys from your herdr config. It's part of Ovis, so there's nothing else to install or build. It
-talks to [herdr-core](https://herdr.dev/core). It works without the Ovis server except for creating
+talks to [herdr-core](https://herdr.dev/core) 0.1.23 or newer. It works without the Ovis server except for creating
 and deleting worktree checkouts, and never needs an Ovis token. It runs on Linux and macOS.
 
 Coming from herdr's own screen? herdr's session lives in herdr's server, which this screen doesn't

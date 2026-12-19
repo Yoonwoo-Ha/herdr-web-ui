@@ -1424,7 +1424,7 @@ try { $null = Install-OvisBinary $Version; exit 0 } catch { Write-Output $_.Exce
     Add-Type -OutputType ConsoleApplication -OutputAssembly $hcExe -TypeDefinition @'
 public static class HcStandIn {
     public static int Main(string[] args) {
-        if (args.Length == 1 && args[0] == "--version") { System.Console.Out.WriteLine("hc 0.1.21"); return 0; }
+        if (args.Length == 1 && args[0] == "--version") { System.Console.Out.WriteLine("hc " + (System.Environment.GetEnvironmentVariable("TEST_HC_VERSION") ?? "0.1.23")); return 0; }
         System.Console.Error.WriteLine("only --version may be run"); return 9;
     }
 }
@@ -1433,6 +1433,15 @@ public static class HcStandIn {
     $coreRun = { param([string]$Name) $env:LOCALAPPDATA = Join-Path $binaryScratch "$Name app data"; $env:USERPROFILE = Join-Path $binaryScratch "$Name profile"; $state.coreStops = @(); $state.herdrStarts = @(); $state.coreDown = $true; $state.coreRunValue = $null; $state.corePidBirth = $null }
     & $coreRun 'core'
     $env:OVIS_RUNTIME = 'herdr-core'; $state.installed = $false; $state.linkedRoot = ''; $state.runValue = $null
+    $savedHcVersion = $env:TEST_HC_VERSION
+    try {
+        foreach ($old in '0.1.22', '0.1.23-rc.1') {
+            $env:TEST_HC_VERSION = $old
+            $refused = ''
+            try { & $copy -Ref 'v1.2.3' } catch { $refused = $_.Exception.Message }
+            Assert ($refused.Contains('needs herdr-core 0.1.23 or newer') -and -not $state.linkedRoot -and $state.herdrStarts.Count -eq 0) "An old core must not start or change runtimes: $refused"
+        }
+    } finally { $env:TEST_HC_VERSION = $savedHcVersion }
     $said = & $copy -Ref 'v1.2.3' 6>&1 | Out-String
     $ovisHome = Join-Path $env:LOCALAPPDATA 'ovis'
     $settings = Join-Path $env:USERPROFILE '.config\ovis\env'
