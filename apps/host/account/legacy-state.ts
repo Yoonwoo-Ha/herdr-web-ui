@@ -112,17 +112,24 @@ export function saveLocalRevokes(dir: string, rows: readonly AccountTombstone[],
 }
 
 /** This is independent of devices.json: even a damaged sibling registry must not mask a sound local Revoke. */
-export function mergeLocalRevokes(active: string, sibling: string): string | null {
+export function mergeLocalRevokes(active: string, sibling: string, { migrationDeferred }: { migrationDeferred: boolean }): string | null {
   try {
     const mine = saved(active, "account-tombstones.json"), other = saved(sibling, "account-tombstones.json");
     const ended = new Set([...restored(mine), ...restored(other)]);
     const rows = new Map<string, AccountTombstone>();
-    for (const row of [...tombs(mine), ...tombs(other)]) {
+    const own = tombs(mine);
+    for (const row of [...own, ...tombs(other)]) {
       if (row.record_id !== "local") continue;
       const id = stamp(row);
       if (!ended.has(id)) rows.set(id, row);
     }
-    if (rows.size || ended.size) writePrivateState(join(active, "account-tombstones.json"), { v: 2, tombstones: [...rows.values()], restored: [...ended] });
+    if (rows.size || ended.size) {
+      // Version 2 marks legacy cleanup complete. Keep its inputs and leave the marker unset until
+      // the counter is repaired, even if this folder has never written a tombstone file before.
+      const legacy = migrationDeferred && !(isJsonObject(mine) && mine.v === 2);
+      const pending = legacy ? own.filter(row => row.record_id !== "local") : [];
+      writePrivateState(join(active, "account-tombstones.json"), { v: legacy ? 1 : 2, tombstones: [...pending, ...rows.values()], restored: [...ended] });
+    }
     return null;
   } catch (error) { return `Cannot merge local Revokes: ${error instanceof Error ? error.message : String(error)}`; }
 }

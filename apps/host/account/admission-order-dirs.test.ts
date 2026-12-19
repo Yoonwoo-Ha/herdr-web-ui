@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exportAccountKey } from "../../../packages/crypto/account-records.ts";
 import { readDeviceRegistry, type StoredDevice } from "../services/access/device-registry.ts";
 import { relayFixture } from "../relay/test-helpers.ts";
+import { keyOf } from "./account-devices.test-helpers.ts";
 import { ADMISSION_FILE } from "./admission-order.ts";
 import { ACCOUNT, memberSnapshotPc } from "./listed-pc.test-helpers.ts";
 import { PcAccountState } from "./pc-binding.ts";
@@ -136,11 +137,65 @@ describe("a row's age is its own folder's word (P21, P22, T50)", () => {
     expect(start(a, b, true).app.context.services.devices.failsClosed).toBe(true);
   });
 
+  for (const next of [null, 2, 1]) {
+    test(`P21: neither folder merges a numbered row when its next number is ${next ?? "missing"}`, async () => {
+      const [damaged, healthy] = [dir(), dir()];
+      // A merge would discard both origins because the two copies disagree on the number.
+      const numbered = (admit_no: number) => row("aaaaaaaaaaaaaaaa", { origin: { from: "remote", how: "code", by: null, admit_no, at: AT } });
+      put(damaged, [numbered(2)]);
+      put(healthy, [numbered(1)]);
+      if (next !== null) writeFileSync(join(damaged, ADMISSION_FILE), accountState(next), { mode: 0o600 });
+      writeFileSync(join(healthy, ADMISSION_FILE), accountState(2), { mode: 0o600 });
+      const files = () => [damaged, healthy].flatMap(folder => ["devices.json", ADMISSION_FILE].map(name => {
+        const path = join(folder, name);
+        return existsSync(path) ? readFileSync(path, "utf8") : null;
+      }));
+      const before = files();
+      for (const active of [healthy, damaged]) {
+        const fixture = start(active, active === healthy ? damaged : healthy, true);
+        const { devices, tailnetNodes } = fixture.app.context.services;
+        expect(devices.failsClosed).toBe(true);
+        expect(devices.accountError).toContain(join(damaged, ADMISSION_FILE));
+        expect(tailnetNodes.problem).toContain(join(damaged, ADMISSION_FILE));
+        expect(tailnetNodes.isBlocked("node")).toBe(true);
+        expect(() => devices.startPairing()).toThrow();
+        await stop(fixture, active);
+        expect(files()).toEqual(before);
+      }
+      writeFileSync(join(damaged, ADMISSION_FILE), accountState(3), { mode: 0o600 });
+      const repaired = start(healthy, damaged, true).app.context.services;
+      expect(repaired.devices.failsClosed).toBe(false);
+      expect(repaired.tailnetNodes.isBlocked("node")).toBe(false);
+      expect(persisted(damaged)).toEqual({ aaaaaaaaaaaaaaaa: undefined });
+    });
+  }
 
+  test("S29: pending legacy removals survive a shared local Revoke while the counter needs repair", async () => {
+    const [at, sibling] = [dir(), dir()];
+    const id = "aaaaaaaaaaaaaaaa";
+    put(at, [row(id, { origin: { from: "remote", how: "code", by: null, admit_no: 1, at: AT } })]);
+    const journal = join(at, "device-journal.json");
+    writeFileSync(journal, JSON.stringify({ v: 1, entries: [{ row: id, kind: "remove" }] }), { mode: 0o600 });
+    const path = join(at, "account-tombstones.json");
+    const old = { key: keyOf("old"), account: ACCOUNT, record_id: "b".repeat(32), removed_at: AT };
+    const revoke = { key: keyOf("revoked"), account: "", record_id: "local", removed_at: AT };
+    writeFileSync(path, JSON.stringify({ v: 1, tombstones: [old] }), { mode: 0o600 });
+    writeFileSync(join(sibling, "account-tombstones.json"), JSON.stringify({ v: 2, tombstones: [revoke] }), { mode: 0o600 });
+    const first = start(at, sibling, true);
+    expect(first.app.context.services.devices.failsClosed).toBe(true);
+    expect(first.app.context.services.devices.isTombstoned(revoke.key)).toBe(true);
+    await stop(first, at);
+    expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ v: 1, tombstones: [old, revoke] });
+    expect(persisted(at)?.[id]?.admit_no).toBe(1);
+    expect(existsSync(journal)).toBe(true);
+    expect(existsSync(join(at, ADMISSION_FILE))).toBe(false);
 
-
-
-
+    writeFileSync(join(at, ADMISSION_FILE), accountState(2), { mode: 0o600 });
+    expect(start(at, undefined, true).app.context.services.devices.failsClosed).toBe(false);
+    expect(persisted(at)).toEqual({});
+    expect(existsSync(journal)).toBe(false);
+    expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ v: 2, tombstones: [revoke] });
+  });
 
   test("P21: a folder opened by its real path and through a link to it is one order", () => {
     const at = dir();
