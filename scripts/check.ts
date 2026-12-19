@@ -16,6 +16,7 @@ import { connect, createServer } from "node:net";
 import { availableParallelism } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { finished } from "node:stream/promises";
+import { herdrCliVersion, MIN_HERDR_VERSION, supportedHerdrVersion } from "../apps/host/herdr/version.ts";
 import { actionlintArchive, actionlintSupported, cacheActionlint } from "./actionlint-asset.ts";
 import { procStat, processStart } from "./check/process-start.ts";
 export { processStart };
@@ -1187,6 +1188,17 @@ export async function main(groupSeams: GroupSeams & {
     return code;
   };
 
+  const checkHerdr = (): string => {
+    const herdr = process.env["OVIS_HERDR_BIN"] || "herdr";
+    if (!Bun.which(herdr)) throw new Error("this needs herdr on PATH (or OVIS_HERDR_BIN)");
+    const probe = spawnSync(herdr, ["--version"], { encoding: "utf8", env: process.env, timeout: 5_000 });
+    const version = probe.status === 0 ? herdrCliVersion(probe.stdout ?? "") : undefined;
+    report.toolchain.herdrVersion = version ? `herdr ${version}` : null;
+    saveReport();
+    if (!supportedHerdrVersion(version)) throw new Error(`This check needs herdr ${MIN_HERDR_VERSION} or newer. Found ${version ?? "no readable version"}. Update herdr or set OVIS_HERDR_BIN.`);
+    return herdr;
+  };
+
   // tests make commits in repositories of their own: an identity for a PC (or a runner) that has none
   const identity = spawnSync("git", ["config", "user.email"], { encoding: "utf8", env: process.env }).stdout?.trim()
     ? {}
@@ -1227,14 +1239,7 @@ export async function main(groupSeams: GroupSeams & {
       }
     }
     if (todo.concurrent && code === 0 && !ending) {
-      const herdr = process.env["OVIS_HERDR_BIN"] || "herdr";
-      if (!Bun.which(herdr)) throw new Error("concurrent mode needs herdr on PATH (or OVIS_HERDR_BIN)");
-      const herdrVersion = spawnSync(herdr, ["--version"], { encoding: "utf8", env: process.env, timeout: 5_000 });
-      const herdrVersionLine = herdrVersion.stdout?.trim().split(/\r?\n/, 1)[0] ?? "";
-      report.toolchain.herdrVersion = herdrVersion.status === 0 && /^herdr\s+v?\d+(?:\.\d+){1,3}(?:[-+][A-Za-z0-9.-]+)?$/i.test(herdrVersionLine)
-        ? herdrVersionLine
-        : null;
-      saveReport();
+      const herdr = checkHerdr();
       const isolation = isolate(process.env);
       isolated = isolation;
       const env: Record<string, string | undefined> = { ...isolation.env, ...identity };
@@ -1295,14 +1300,7 @@ export async function main(groupSeams: GroupSeams & {
       code = unitCode !== 0 ? unitCode : lanesCode;
     }
     if (code === 0 && needsHerdr && !ending && !todo.concurrent) {
-      const herdr = process.env["OVIS_HERDR_BIN"] || "herdr";
-      if (!Bun.which(herdr)) throw new Error("this needs herdr on PATH (or OVIS_HERDR_BIN)");
-      const herdrVersion = spawnSync(herdr, ["--version"], { encoding: "utf8", env: process.env, timeout: 5_000 });
-      const herdrVersionLine = herdrVersion.stdout?.trim().split(/\r?\n/, 1)[0] ?? "";
-      report.toolchain.herdrVersion = herdrVersion.status === 0 && /^herdr\s+v?\d+(?:\.\d+){1,3}(?:[-+][A-Za-z0-9.-]+)?$/i.test(herdrVersionLine)
-        ? herdrVersionLine
-        : null;
-      saveReport();
+      const herdr = checkHerdr();
       const isolation = isolate(process.env);
       isolated = isolation;
       const env: Record<string, string | undefined> = { ...isolation.env, ...identity };

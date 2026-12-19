@@ -1683,7 +1683,7 @@ describe("check CLI teardown", () => {
     const script = join(root, "check.ts");
     writeFileSync(script, `import { main } from ${JSON.stringify(checkScript)};\nawait main({ probeSession: async () => {} });\n`);
     const herdr = join(root, "herdr");
-    writeFileSync(herdr, '#!/bin/sh\ncase "$1" in --version) echo "herdr 0.9.3"; exit 0;; esac\necho "$2" >> "$STUB_LOG"\nif [ -n "$STUB_STOP_FAIL" ]; then echo "cannot stop $2" >&2; exit 1; fi\nrm -f "$XDG_CONFIG_HOME/herdr/sessions/$2/herdr.sock"\n');
+    writeFileSync(herdr, '#!/bin/sh\ncase "$1" in --version) echo "herdr ${STUB_HERDR_VERSION:-0.9.3}"; exit 0;; esac\necho "$2" >> "$STUB_LOG"\nif [ -n "$STUB_STOP_FAIL" ]; then echo "cannot stop $2" >&2; exit 1; fi\nrm -f "$XDG_CONFIG_HOME/herdr/sessions/$2/herdr.sock"\n');
     chmodSync(herdr, 0o755);
     const cwd = join(root, "repo");
     mkdirSync(cwd);
@@ -1717,6 +1717,17 @@ describe("check CLI teardown", () => {
     });
     return { cwd, env, stops, report, isolated, runCheck, script };
   };
+
+  it.skipIf(process.platform === "win32")("reports an old herdr before running a command or starting a session", () => {
+    const { cwd, runCheck, stops, isolated, report } = fixture(false);
+    const result = runCheck("touch should-not-run", { STUB_HERDR_VERSION: "0.9.2" });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("needs herdr 0.9.3 or newer. Found 0.9.2");
+    expect(existsSync(join(cwd, "should-not-run"))).toBe(false);
+    expect(isolated(result.stdout)).toBe("");
+    expect(stops()).toEqual([]);
+    expect(report()).toMatchObject({ toolchain: { herdrVersion: "herdr 0.9.2" } });
+  }, 30_000);
 
   it.skipIf(process.platform === "win32")("removes implicit state, keeps a named CHECK_DIR and releases its claims after the final report", () => {
     const { cwd, stops, report, isolated, runCheck } = fixture(false);

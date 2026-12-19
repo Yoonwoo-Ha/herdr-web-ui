@@ -6,6 +6,7 @@ import { bridgeIdentity, descriptorLive, descriptorPath, ensureBridgeRegistry, r
 import { newBridgeKey } from "./services/machines/bridge-channel.ts";
 import { acquireOwnerDirectory } from "./platform/owner-guard.ts";
 import { parseProcessLine, staleMarker } from "./herdr-host/herdr-marker.ts";
+import { runtimeIncompatibility } from "./runtime/capabilities.ts";
 import { refusedSocket } from "./herdr/runtime-select.ts";
 import { startHeadlessWindowsHerdr, startInteractiveWindowsHerdr, windowsStartupStatus } from "./herdr-host/windows-herdr-start.ts";
 import { ShellAgentLocator } from "./agents/shell-agents.ts";
@@ -162,7 +163,8 @@ try {
     if (!ready) throw new Error("herdr did not start; inspect ~/.config/herdr-web-ui/bridges/herdr.log");
   }
   const info = await bridgeIdentity();
-  if (info.herdr.protocol < 22) throw new Error("herdr 0.9+ is required; update it explicitly before connecting");
+  const problem = runtimeIncompatibility(info.herdr);
+  if (problem) throw new Error(problem);
   const token = randomBytes(32).toString("hex");
   // a folder a machine profile marked is its own: createServer refuses it (apps/host/platform/profile-marker.ts)
   // started over SSH with a bare PATH: omo and gjc are often only on the login shell's

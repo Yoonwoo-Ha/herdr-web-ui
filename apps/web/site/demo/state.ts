@@ -8,7 +8,7 @@ import { nextTabLabels, normalizeThemeChange, preferencesConflict, preferencesPu
 import { closeLayoutPane, splitLayout } from "../../src/lib/layoutTree.ts";
 import { rollupStatus } from "../../src/lib/status.ts";
 import { movedTabOrder } from "../../src/lib/tabOrder.ts";
-import { CHATS, DEMO_IMPORTED_THEME, PROMPT, SPECS, type DemoSpec } from "./fixtures.ts";
+import { CHATS, DEMO_HC_VERSION, DEMO_IMPORTED_THEME, PROMPT, SPECS, type DemoSpec } from "./fixtures.ts";
 import { DemoHistory } from "./history.ts";
 import machinesFixture from "./fixtures/machines.json";
 import panesFixture from "./fixtures/panes.json";
@@ -18,7 +18,7 @@ import type { DemoSocket } from "./socket.ts";
 export const STREAM_DEMO = new URLSearchParams(location.search).get("streamDemo") === "1";
 const DEMO_RUNTIME = { serving: "herdr" as const, source: "detected" as const, tui: { installed: true, running: true }, locked: null, default_runtime: "herdr-core" as const };
 export const DEMO_RUNTIME_FACTS = new URLSearchParams(location.search).get("demo_runtime") === "both"
-  ? { herdr_runtime: { ...DEMO_RUNTIME, app_installed: true, switch_to: "herdr-core" as const }, herdr_core: { version: "0.1.17", session: "default", running: true } }
+  ? { herdr_runtime: { ...DEMO_RUNTIME, app_installed: true, switch_to: "herdr-core" as const }, herdr_core: { version: DEMO_HC_VERSION, session: "default", running: true } }
   : { herdr_runtime: { ...DEMO_RUNTIME, app_installed: false, switch_to: null } };
 const DEMO_SECURITY_AT_LOAD = new URLSearchParams(location.search).get("demo_security") ?? "known";
 export const demoSecurity = (): string => {

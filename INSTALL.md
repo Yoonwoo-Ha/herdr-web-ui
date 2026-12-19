@@ -23,7 +23,7 @@ web server on port `7317` and never replaces herdr, its sessions or the user's o
 ## 1. Check prerequisites
 
 ```bash
-herdr --version      # 0.9.0 or newer, where herdr is installed
+herdr --version      # 0.9.3 or newer, where herdr is installed
 herdr status server  # whether the herdr server runs
 ```
 
@@ -196,8 +196,13 @@ service configuration.
 curl -s http://127.0.0.1:7317/api/health
 ```
 
-Success is JSON with `"ok":true` and a `herdr` object, for example
-`{"ok":true,"herdr":{"version":"0.9.0","protocol":...},"auth":{"required":false,...},...}`.
+Look for `"ok":true` and the running server's `herdr` object, for example
+`{"ok":true,"herdr":{"version":"0.9.3","protocol":22},"auth":{"required":false,...},...}`.
+
+When `herdr.runtime` is `"herdr-core"`, the core has its own version numbers. Otherwise, verify
+that `herdr.version` is 0.9.3 or newer before reporting success. The command on disk may be
+newer than the running server. If the server is older, leave it running and ask the user to
+update herdr and restart it when their sessions can be interrupted. Then check again.
 
 - Connection refused: the server is not running. Run `ovis status`. What herdr's actions said is
   listed by `herdr plugin log list`; the server's own log is `server.log` in the state directory herdr

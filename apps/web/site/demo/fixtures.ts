@@ -12,6 +12,8 @@ export interface DemoSpec {
   tabOf?: string;
 }
 
+export const DEMO_HC_VERSION = "0.1.23";
+
 const DEMO_INSTALLED: Readonly<Record<string, string>> = { claude: "2.1.311", codex: "0.163.0", omp: "18.8.7", pi: "0.73.1", hermes: "0.22.5" };
 
 export const DEMO_AGENT_CATALOG: AgentCatalogResponse = {

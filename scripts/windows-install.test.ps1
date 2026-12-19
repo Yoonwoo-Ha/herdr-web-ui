@@ -156,10 +156,11 @@ function bun {
     }
     else { throw "Unexpected Bun command: $args" }
 }
+$state.herdrVersion = '0.9.3'
 function herdr {
     $global:LASTEXITCODE = 0
     switch ($args -join ' ') {
-        '--version' { 'herdr 0.9.3' }
+        '--version' { "herdr $($state.herdrVersion)" }
         'plugin list --json' {
             $plugins = @()
             if ($state.installed) { $plugins = @(@{ plugin_id = $state.installedId; plugin_root = $pluginRoot }) }
@@ -333,6 +334,11 @@ exit /b 1
     $read = { @(Get-Content -LiteralPath $ghCalls -ErrorAction SilentlyContinue | Where-Object { $_ -match 'user/starred' -and $_ -notmatch '--method PUT' }).Count }
     Set-Content -LiteralPath (Join-Path $ghStandIn 'mode.txt') -Encoding Ascii -Value 'signed-out'
 
+    $state.herdrVersion = '0.9.2'
+    $refused = ''
+    try { & $installer -Ref '' } catch { $refused = $_.Exception.Message }
+    Assert ($refused.Contains('Needs herdr 0.9.3 or newer') -and $state.installs -eq 0 -and -not $state.started) "An older herdr must be left alone: $refused"
+    $state.herdrVersion = '0.9.3'
     & $installer -Ref ''
     Assert ($state.installed -and $state.ref -eq 'v1.10.0' -and $state.started) 'Install must choose the highest stable release and start a running server'
     & $installer -Ref ''
@@ -1289,6 +1295,7 @@ console.log(key.publicKey);
     Assert ((Get-FileHash $exe).Hash -eq (Get-FileHash (Join-Path $releaseDir 'v1.2.3\ovis-server-windows-x64.exe')).Hash) 'The checked binary must be installed in bin'
     Assert ((Get-Content -Raw (Join-Path $ovisHome 'bin\dist\index.html')) -match '1\.2\.3') 'The client must be unpacked beside it'
     Assert ($state.linkedRoot -eq (Join-Path $ovisHome 'plugin') -and (Test-Path (Join-Path $ovisHome 'plugin\herdr-plugin.toml'))) 'The plugin that runs it must be linked into herdr'
+    Assert ((Get-Content -Raw (Join-Path $ovisHome 'plugin\herdr-plugin.toml')).Contains('min_herdr_version = "0.9.3"')) 'The linked plugin must require the same herdr as the installer'
     # Ovis for Windows runs the plugin's commands through this run.ps1 (Setup.PluginCommandLine), in Windows PowerShell with
     # stdout and stderr piped: a command's first line and exit code decide its status, StoppedServer and a failed stop (#4006)
     $runCheck = Join-Path $binaryScratch 'run.ps1 as the app runs it'

@@ -384,7 +384,8 @@ export async function route(url: URL, method: string, init: RequestInit | undefi
     }
     // the LAN warning is drawn only where a real server would send it: an other-address bind, no token, nothing paired
     const lan = variant === "unknown" ? { lan_exposure: { host: "0.0.0.0" } } : {};
-    return noStore({ ok: true, herdr: { version: "0.9.0", protocol: 22, terminal_attach: true }, auth, relay: demoRelayStatus(), ...lan, ...facts, ...DEMO_RUNTIME_FACTS, web_ui: { boot_id: orderOf(local.id).epoch, revision: null } });
+    const { version, protocol } = snapshot();
+    return noStore({ ok: true, herdr: { version, protocol, terminal_attach: true }, auth, relay: demoRelayStatus(), ...lan, ...facts, ...DEMO_RUNTIME_FACTS, web_ui: { boot_id: orderOf(local.id).epoch, revision: null } });
   }
   if (path === "/api/devices/pair/start") {
     if (demoAuth.role === "watch") return readOnly();

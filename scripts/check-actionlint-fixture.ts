@@ -13,8 +13,8 @@ export function checkWithActionlintFixture(cwd: string, executable = "#!/bin/sh\
   if (tar.exitCode !== 0) throw new Error(`Could not archive the actionlint fixture: ${tar.stderr.toString()}`);
   const sha = createHash("sha256").update(readFileSync(archive)).digest("hex");
   const source = (file: string) => readFileSync(join(import.meta.dir, file), "utf8").replace(
-    /from "\.\/([^"]+)"/g,
-    (matched, imported: string) => imported === "actionlint-asset.ts" ? matched : `from ${JSON.stringify(join(import.meta.dir, imported))}`,
+    /from "(\.\.?\/[^"]+)"/g,
+    (matched, imported: string) => imported === "./actionlint-asset.ts" ? matched : `from ${JSON.stringify(join(import.meta.dir, imported))}`,
   );
   const pin = /const sha256 = "[a-f0-9]{64}";/;
   const asset = source("actionlint-asset.ts");

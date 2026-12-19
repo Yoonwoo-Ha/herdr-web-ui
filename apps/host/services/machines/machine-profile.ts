@@ -12,6 +12,7 @@ import { trustRefusal } from "../../herdr-core/discovery.ts";
 import { discoverPinnableHerdrSessions, heldHerdrSocketStatus, type HerdrSocketPlace, pinnedHerdrSocketStatus, profileGroups, validHerdrSocket } from "../../herdr-host/herdr-discovery.ts";
 import { checkHerdrSockets, HerdrError, herdrSocketPath, ping } from "../../herdr/client.ts";
 import { isJsonObject, jsonResponse, setRequestRoute } from "../../platform/http.ts";
+import { runtimeIncompatibility } from "../../runtime/capabilities.ts";
 import { errorResponse } from "../../herdr/worded-errors.ts";
 import { acquireOwnerDirectory, type HeldFolder, holdFolderForLife, holdForLife, liveOwner, OwnerGuardBusy } from "../../platform/owner-guard.ts";
 import { heldStateFolderPath, StateFolderRefusal } from "../../platform/state-folder.ts";
@@ -268,7 +269,7 @@ export async function machineHealth(engine: string, refusal: string | null = eng
   if (reason === null) {
     try {
       herdr = await ping(herdrSocketPath(), 1500);
-      if (herdr.protocol < 22) reason = "herdr protocol 22 or newer is required; update herdr explicitly";
+      reason = runtimeIncompatibility(herdr);
     } catch (error) {
       if (!(error instanceof Error)) throw error;
       const path = herdrSocketPath();

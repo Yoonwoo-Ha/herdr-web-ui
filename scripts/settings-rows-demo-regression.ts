@@ -10,6 +10,8 @@ import { DEMO_FILE_PREVIEW_SCRIPT } from "./demo-file-preview.ts";
 import { partUnits } from "./script-parts.ts";
 import { openSettingsFolds, openSettingsPage, themeSide } from "./settings-page.ts";
 import { SETTINGS, closeSettings, dialogOf, historyHolds, openPalette, openSettings } from "./settings-pages-harness.ts";
+import { DEMO_HC_VERSION } from "../apps/web/site/demo/fixtures.ts";
+import machinesFixture from "../apps/web/site/demo/fixtures/machines.json";
 import { DEFAULT_SETTINGS } from "../apps/web/src/lib/settings-model.ts";
 import { TERMINAL_FONT_MAX, TERMINAL_FONT_MIN } from "../apps/web/src/lib/settings-sanitize.ts";
 import { checkChromeTmpdir } from "./chrome-path.ts";
@@ -367,6 +369,7 @@ async function foldedGroups(browser: import("playwright-core").Browser, url: str
 }
 
 async function runtimeInUse(browser: import("playwright-core").Browser, url: string): Promise<void> {
+  const inUse = `In use · ${machinesFixture.machines[0]!.snapshot.version}`;
   for (const width of [390, 1280]) {
     const context = await appContext(browser, { viewport: { width, height: width === 390 ? 844 : 800 }, isMobile: width === 390, hasTouch: width === 390, locale: "en" });
     try {
@@ -379,21 +382,21 @@ async function runtimeInUse(browser: import("playwright-core").Browser, url: str
       const panel = dialogOf(page).getByRole("tabpanel", { name: "Runtime", exact: true });
       const rowOf = (name: string) => panel.locator(".settings-row").filter({ has: page.locator(".settings-label").getByText(name, { exact: true }) });
       const core = rowOf("herdr-core"), tui = rowOf("herdr TUI");
-      await tui.locator(".settings-fact").filter({ hasText: /^In use · 0\.9\.0$/ }).waitFor();
+      await tui.getByText(inUse, { exact: true }).waitFor();
       assert.equal((await core.locator(".settings-fact").innerText()).trim(), "Default", `${width}px: herdr-core is the default, not installed here`);
       assert.equal(await panel.getByRole("button", { name: "Use this", exact: true }).count(), 0, `${width}px: one runtime installed, no switch`);
       await page.goto(`${url}?demo_runtime=both&settings=runtime`);
       const use = core.getByRole("button", { name: "Use this", exact: true });
       await use.waitFor();
-      assert.equal((await core.locator(".settings-fact").innerText()).trim(), "Default · 0.1.17", `${width}px: herdr-core installed, its version beside Use this`);
-      assert.equal((await tui.locator(".settings-fact").innerText()).trim(), "In use · 0.9.0", `${width}px: the runtime served is the one in use`);
+      assert.equal((await core.locator(".settings-fact").innerText()).trim(), `Default · ${DEMO_HC_VERSION}`, `${width}px: herdr-core installed, its version beside Use this`);
+      assert.equal((await tui.locator(".settings-fact").innerText()).trim(), inUse, `${width}px: the runtime served is the one in use`);
       assert.equal(await tui.getByRole("button", { name: "Use this", exact: true }).count(), 0, `${width}px: the runtime in use offers no switch to itself`);
       await use.click();
       const confirm = page.getByRole("alertdialog", { name: "Show the Herdr app's terminals?" });
       await confirm.waitFor();
       await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
       await confirm.waitFor({ state: "detached" });
-      assert.equal((await tui.locator(".settings-fact").innerText()).trim(), "In use · 0.9.0", `${width}px: cancelled, nothing switched`);
+      assert.equal((await tui.locator(".settings-fact").innerText()).trim(), inUse, `${width}px: cancelled, nothing switched`);
       assert.deepEqual(errors, []);
     } finally {
       await context.close();

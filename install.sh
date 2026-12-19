@@ -69,6 +69,7 @@ set -eu
 
 REPO="ovis-sh/ovis"
 PLUGIN="devswha.ovis"
+MIN_HERDR_VERSION="0.9.3"
 LEGACY_PLUGIN="devswha.herdr-web-ui"
 BIN_DIR="$HOME/.local/bin"
 # where an earlier install put Ovis's own Node: still on PATH here, for a signature check that has no openssl 3
@@ -145,6 +146,11 @@ ref_plugin_id() {
 at_least() {
   awk -v want="$1" -v have="$2" 'BEGIN { split(want, w, "."); split(have, h, ".");
     for (i = 1; i <= 3; i++) { if (h[i] + 0 > w[i] + 0) exit 0; if (h[i] + 0 < w[i] + 0) exit 1 } exit 0 }'
+}
+require_herdr_version() {
+  herdr_version=$(herdr --version 2>/dev/null | awk '{ print $2 }')
+  at_least "$MIN_HERDR_VERSION" "${herdr_version:-0}" \
+    || fail "needs herdr $MIN_HERDR_VERSION or newer. Found ${herdr_version:-unknown}. Update it (https://herdr.dev/docs/install/), restart herdr, and run this again."
 }
 sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{ print $1 }'; }
 
@@ -2092,7 +2098,7 @@ write_plugin() {
 exec "$(cd "$(dirname "$0")" && pwd -P)/../bin/ovis-server" plugin "$@"
 EOF
   {
-    printf 'id = "%s"\nname = "Ovis"\nversion = "%s"\nmin_herdr_version = "0.9.0"\n' "$PLUGIN" "$version"
+    printf 'id = "%s"\nname = "Ovis"\nversion = "%s"\nmin_herdr_version = "%s"\n' "$PLUGIN" "$version" "$MIN_HERDR_VERSION"
     printf '%s\n' 'description = "Ovis, the browser and phone client for herdr, installed by install.sh as the release'\''s compiled server"' 'platforms = ["linux", "macos"]' ''
     printf '%s\n' '[[startup]]' 'command = ["sh", "run.sh", "start"]' ''
     for action in start:Start stop:Stop status:status; do
@@ -2264,9 +2270,7 @@ main() {
       command -v herdr >/dev/null 2>&1 || fail "herdr did not install; see https://herdr.dev/docs/install/"
       installed_here="$installed_here herdr"
     fi
-    herdr_version=$(herdr --version 2>/dev/null | awk '{ print $2 }')
-    at_least 0.9.0 "${herdr_version:-0}" \
-      || fail "needs herdr 0.9.0 or newer; this is ${herdr_version:-unknown}. Update it (https://herdr.dev/docs/install/), restart herdr, and run this again."
+    require_herdr_version
   fi
 
   if [ "$binary" = 0 ] && command -v bun >/dev/null 2>&1; then

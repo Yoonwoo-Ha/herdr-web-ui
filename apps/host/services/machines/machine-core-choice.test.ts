@@ -156,7 +156,7 @@ it.each(["connect", "default bridge", "default herdr", "default herdr chosen", "
     if (code !== 0) throw new Error(err);
     return out;
   }));
-  installed(spyOn(posixHost, "herdrVersion").mockResolvedValue("herdr 0.9.0"));
+  installed(spyOn(posixHost, "herdrVersion").mockResolvedValue("herdr 0.9.3"));
   installed(spyOn(posixHost, "legacyDescriptors").mockResolvedValue([]));
   installed(spyOn(posixHost, "inspect").mockImplementation(async (_ssh, session, chosen) => {
     const own = session ? join(dir, ".config/herdr/sessions", session, "herdr.sock") : bridge.socket_path;
@@ -179,7 +179,7 @@ it.each(["connect", "default bridge", "default herdr", "default herdr chosen", "
       if (authorization?.startsWith("Bearer ") && retired.has(authorization.slice("Bearer ".length))) return new Response(null, { status: 401 });
       expect(authorization).toBe(`Bearer ${served.token}`);
       const path = new URL(request.url).pathname;
-      if (path === "/api/bridge" && served !== descriptor) return Response.json({ ...served, socket_id: "fixture:tui", herdr: { protocol: 22, version: "0.9.0", runtime: "herdr" } });
+      if (path === "/api/bridge" && served !== descriptor) return Response.json({ ...served, socket_id: "fixture:tui", herdr: { protocol: 22, version: "0.9.3", runtime: "herdr" } });
       if (path === "/api/bridge") {
         const discovering = new URL(request.url).searchParams.get("discover") === "herdr";
         if ((!answering && outcome === "server error") || (selected && outcome === "server error later") || (selected && outcome === "server error after proof" && !discovering)) {
@@ -187,7 +187,9 @@ it.each(["connect", "default bridge", "default herdr", "default herdr chosen", "
         }
         if (selected && outcome === "wrong token") return new Response(null, { status: 401 });
         if (selected && outcome === "redirect") return Response.redirect("http://127.0.0.1:1/");
-        return Response.json({ ...descriptor, pid: selected && outcome === "wrong pid" ? process.pid + 1 : process.pid, managed_remote: selected && outcome === "managed", socket_id: selected && outcome === "other socket id" ? "1:2" : socketId(), herdr: { protocol: 22, version: "0.1.17", runtime: selected && outcome === "wrong runtime" ? "herdr" : "herdr-core" }, ...(older ? {} : { found_herdr_sessions: sessions }),
+        // An older herdr at the chosen address still rules out the core. It must lead back to the choice.
+        const runtime = selected && outcome === "wrong runtime" ? "herdr" : "herdr-core";
+        return Response.json({ ...descriptor, pid: selected && outcome === "wrong pid" ? process.pid + 1 : process.pid, managed_remote: selected && outcome === "managed", socket_id: selected && outcome === "other socket id" ? "1:2" : socketId(), herdr: { protocol: 22, version: runtime === "herdr" ? "0.9.2" : "0.1.23", runtime }, ...(older ? {} : { found_herdr_sessions: sessions }),
           ...(selected && outcome === "newer bundle" && !discovering ? { bundle_version: String(Number(REMOTE_BUNDLE_VERSION) + 1) } : {}) });
       }
       if (path === "/api/session") return Response.json({ snapshot: { panes: [], agents: [], workspaces: [{ id: "core-work", name: "Existing core work" }] } });

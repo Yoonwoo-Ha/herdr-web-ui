@@ -16,6 +16,7 @@ import { leftoverStopCommand, channelReady, coreSocketConfined, ownedRegistratio
 import { carriesChannelBundle } from "./remote-bundle.ts";
 import { remoteIdentity, remotePin } from "./bridge-pins.ts";
 import { parseFoundHerdrSessions, throwawayPath, validHerdrSocket } from "../../herdr-host/herdr-discovery.ts";
+import { herdrCliVersion, MIN_HERDR_VERSION, supportedHerdrVersion } from "../../herdr/version.ts";
 import { isCoreAdapterSocket } from "../../herdr-core/pipe.ts";
 import { installPlanFor } from "./pc-install.ts";
 import { join } from "node:path";
@@ -322,9 +323,8 @@ async function findBridge(c: PrepareContext): Promise<void> {
     if (!c.moving) { c.runtime.machine.remote_ovis = null; c.runtime.remoteRevision = undefined; c.runtime.installFix = undefined; }
     ({ herdrPath: c.herdrPath } = c.inspection);
     if (c.herdrPath && !c.target.own_ovis) {
-      const version = await c.host.herdrVersion(c.ssh, c.herdrPath);
-      const match = /herdr (\d+)\.(\d+)\.(\d+)/.exec(version);
-      if (!match || Number(match[1]) === 0 && Number(match[2]) < 9) throw new Error("The installed herdr is incompatible. Update it explicitly to 0.9+ before connecting; it was left unchanged.");
+      const installed = herdrCliVersion(await c.host.herdrVersion(c.ssh, c.herdrPath));
+      if (!supportedHerdrVersion(installed)) throw new Error(`The installed herdr is incompatible. Update it to ${MIN_HERDR_VERSION} or newer before connecting. It was left unchanged.`);
     }
     c.ownBundle = await carriesChannelBundle(c.platform);
     // what the tunnel's rule reads for this PC (bridge-proof.ts bridgeTransport): a bridge this build can update is never

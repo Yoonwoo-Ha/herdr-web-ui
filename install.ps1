@@ -188,12 +188,7 @@ if ($runtime -ne 'herdr-core' -and -not (Get-Command herdr -ErrorAction Silently
 }
 # herdr, where Ovis runs as its plugin or a plugin of it may still be there to move
 $herdrHere = [bool](Get-Command herdr -ErrorAction SilentlyContinue)
-if ($runtime -ne 'herdr-core') {
-    $herdrVersion = (Run-Tool herdr @('--version')) -replace '^herdr\s+', '' -replace '-.*$', ''
-    if ([version]$herdrVersion -lt [version]'0.9.0') {
-        throw "Needs herdr 0.9.0 or newer; this is $herdrVersion. Update herdr, restart it, and run this again."
-    }
-}
+$minHerdrVersion = '0.9.3'
 
 $pluginId = 'devswha.ovis'
 $legacyId = 'devswha.herdr-web-ui'
@@ -233,6 +228,13 @@ if ($herdrHere -and $runtime -ne 'herdr') {
     }
 }
 if (-not $runtime) { $runtime = 'herdr' }
+# Check only the selected runtime. A plugin already using herdr-core can still move off an old herdr.
+if ($runtime -eq 'herdr') {
+    $herdrVersion = (Run-Tool herdr @('--version')) -replace '^herdr\s+', '' -replace '-.*$', ''
+    if ([version]$herdrVersion -lt [version]$minHerdrVersion) {
+        throw "Needs herdr $minHerdrVersion or newer. Found $herdrVersion. Update herdr, restart it, and run this again."
+    }
+}
 if ($runtime -eq 'herdr-core' -and ($env:OVIS_FROM_SOURCE -eq '1' -or ($Ref -and $Ref -cnotmatch '^v\d+\.\d+\.\d+$'))) {
     throw "Ovis on herdr-core installs a release on Windows, not a branch or its sources (OVIS_REF, OVIS_FROM_SOURCE), so nothing was changed. To install those, run this with OVIS_RUNTIME=herdr, as a herdr plugin."
 }
@@ -627,7 +629,7 @@ exit $LASTEXITCODE
 id = "$pluginId"
 name = "Ovis"
 version = "$Version"
-min_herdr_version = "0.9.0"
+min_herdr_version = "$minHerdrVersion"
 description = "Ovis, the browser and phone client for herdr, installed by install.ps1 as the release's compiled server"
 platforms = ["windows"]
 

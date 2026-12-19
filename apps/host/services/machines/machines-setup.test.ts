@@ -788,13 +788,37 @@ describe("verify", () => {
     expect(await verify().catch((error: unknown) => error)).toMatchObject({ action: "update_bridge" });
   });
 
+  it("can identify an old herdr during discovery but cannot use it for a connection or replacement", async () => {
+    const { verify } = bridge(() => Response.json(identity({ herdr: { version: "0.9.2", protocol: 22 } })));
+    expect(await verify(SOCKET, true, true)).toMatchObject({ identity: { herdr: { version: "0.9.2" } } });
+    await expect(verify(SOCKET, true)).rejects.toThrow("running herdr must be 0.9.3 or newer");
+    await expect(verify()).rejects.toThrow("running herdr must be 0.9.3 or newer");
+  });
+
+  it("checks the running herdr even on protocol 22 and leaves herdr-core on its own version scale", async () => {
+    let answer = identity();
+    const { verify } = bridge(() => Response.json(answer));
+    for (const version of ["0.9.0", "0.9.1", "0.9.2", "unknown", undefined]) {
+      answer = identity({ herdr: { protocol: 22, version } });
+      await expect(verify()).rejects.toThrow("running herdr must be 0.9.3 or newer");
+    }
+    for (const version of ["0.9.3", "0.9.10", "0.10.0", "1.0.0"]) {
+      answer = identity({ herdr: { protocol: 22, version } });
+      expect(await verify()).toMatchObject({ identity: { herdr: { version } } });
+    }
+    answer = identity({ herdr: { protocol: 22, version: "0.1.23", runtime: "herdr-core" } });
+    expect(await verify()).toMatchObject({ identity: { herdr: { runtime: "herdr-core" } } });
+    answer = identity({ herdr: { protocol: 21, version: "0.1.23", runtime: "herdr-core" } });
+    await expect(verify()).rejects.toThrow("protocol 22");
+  });
+
   it("refuses a bridge serving another socket, without its socket id, or on an older herdr protocol", async () => {
     let answer = identity();
     const { verify } = bridge(() => Response.json(answer));
     await expect(verify("/home/me/.config/herdr/sessions/work/herdr.sock")).rejects.toThrow("Remote bridge/socket is incompatible");
     answer = identity({ socket_id: "" });
     await expect(verify()).rejects.toThrow("Remote bridge/socket is incompatible");
-    answer = identity({ herdr: { protocol: 21, version: "0.9.0" } });
+    answer = identity({ herdr: { protocol: 21, version: "0.9.3" } });
     await expect(verify()).rejects.toThrow("Remote bridge/socket is incompatible");
   });
 });
