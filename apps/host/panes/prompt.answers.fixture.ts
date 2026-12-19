@@ -131,11 +131,11 @@ export async function card(codexHome?: string, paneId = "p_1"): Promise<Interact
   return ((await (await handlePromptRequest(new Request(url), url, { codexHome }))!.json()) as { prompt: InteractivePrompt | null }).prompt;
 }
 
-export async function answer(promptId: string, choice: { option_index?: number; option_indices?: number[]; custom_text?: string; step_back?: boolean; step_index?: number }, more: { signal?: AbortSignal; codexHome?: string; beforeKey?: () => Promise<void> } = {}): Promise<{ status: number; code?: string | undefined }> {
+export async function answer(promptId: string, choice: { option_index?: number; option_indices?: number[]; custom_text?: string; step_back?: boolean; step_index?: number }, more: { signal?: AbortSignal; codexHome?: string; beforeKey?: () => Promise<void> } = {}): Promise<{ status: number; code?: string | undefined; answerTyped?: boolean | undefined }> {
   const url = new URL("http://127.0.0.1/api/pane/prompt/answer");
   const response = (await handlePromptRequest(new Request(url, { method: "POST", signal: more.signal ?? null, body: JSON.stringify({ pane_id: "p_1", prompt_id: promptId, ...choice }) }), url, { codexHome: more.codexHome, ...(more.beforeKey ? { beforeKey: more.beforeKey } : {}) }))!;
-  const body = await response.json() as { error?: { code: string } };
-  return { status: response.status, code: body.error?.code };
+  const body = await response.json() as { error?: { code: string; answer_typed?: boolean } };
+  return { status: response.status, code: body.error?.code, answerTyped: body.error?.answer_typed };
 }
 
 

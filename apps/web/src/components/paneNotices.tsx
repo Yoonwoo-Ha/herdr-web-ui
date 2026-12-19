@@ -6,6 +6,46 @@ import type { Translate } from "../lib/i18n.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
 import { COMPOSER_NOTICE_ACTION_CLASS, type ComposerNoticeRow } from "./ComposerNotices.tsx";
 
+// Page-lifetime store of refused answers whose text may have been typed into Codex's input,
+// keyed by paneStorageId(machineId, paneId) with a monotonic counter so same-ms refusals
+// get distinct revisions and warnings/dismissals survive machine switches and tab eviction.
+const answerLeftByPane = new Map<string, number>();
+const answerLeftListeners = new Set<() => void>();
+let answerLeftSeq = 0;
+
+function notifyAnswerLeft(): void {
+  for (const listener of answerLeftListeners) listener();
+}
+
+export function noteAnswerLeft(machineId: string, paneId: string): void {
+  const owner = paneStorageId(machineId, paneId);
+  answerLeftByPane.delete(owner);
+  answerLeftByPane.set(owner, ++answerLeftSeq);
+  if (answerLeftByPane.size > 128) answerLeftByPane.delete(answerLeftByPane.keys().next().value!);
+  notifyAnswerLeft();
+}
+
+export function clearAnswerLeft(owner: string): void {
+  if (!answerLeftByPane.delete(owner)) return;
+  notifyAnswerLeft();
+}
+
+export function answerLeftFor(owner: string | null): number | null {
+  if (owner === null) return null;
+  return answerLeftByPane.get(owner) ?? null;
+}
+
+export function subscribeAnswerLeft(listener: () => void): () => void {
+  answerLeftListeners.add(listener);
+  return () => { answerLeftListeners.delete(listener); };
+}
+
+export function resetAnswerLeftForTest(): void {
+  answerLeftByPane.clear();
+  answerLeftSeq = 0;
+  notifyAnswerLeft();
+}
+
 function reconnectHref(machineId: string, paneId: string): string {
   return pageAddress(window.location.pathname, `?machine=${encodeURIComponent(machineId)}&pane=${encodeURIComponent(paneId)}`, "");
 }
@@ -27,11 +67,13 @@ export interface PaneNoticeInputs {
   clipboardNote: string | null;
   stillOpen: StillOpen | null;
   showStillOpen: () => void;
+  /** an answer refused after its text was typed into the agent (`owner`: the pane, paneStorageId; `at`: when) */
+  answerLeft: { owner: string; at: number } | null;
   t: Translate;
 }
 
 /** The rows the chat lens docks over its composer in place of the terminal's banners. */
-export function paneNoticeItems({ paneId, machineId, observing, canTakeOver, onOpenHere, held, outputError, ended, connected, draft, secretActive, sendDraft, discardDraft, clipboardNote, stillOpen, showStillOpen, t }: PaneNoticeInputs): ComposerNoticeRow[] {
+export function paneNoticeItems({ paneId, machineId, observing, canTakeOver, onOpenHere, held, outputError, ended, connected, draft, secretActive, sendDraft, discardDraft, clipboardNote, stillOpen, showStillOpen, answerLeft, t }: PaneNoticeInputs): ComposerNoticeRow[] {
   const noticeItems: ComposerNoticeRow[] = [];
   if (paneId !== null) {
     const owner = paneStorageId(machineId, paneId);
@@ -63,6 +105,11 @@ export function paneNoticeItems({ paneId, machineId, observing, canTakeOver, onO
       id: `${owner}:still-open`, priority: "urgent", revision: stillOpen.named ? stillOpen.command : "", warning: false, mark: <SquareTerminal />,
       text: stillOpen.named ? t("{command} is still open in the terminal", { command: stillOpen.command }) : t("A screen is still open in the terminal"),
       actions: <button type="button" className={COMPOSER_NOTICE_ACTION_CLASS} onClick={showStillOpen}>{t("Show terminal")}</button>,
+    });
+    // a refused answer whose text was typed first: it may stand in the agent's input, where the next message would join it
+    if (answerLeft !== null && answerLeft.owner === owner) noticeItems.push({
+      id: `${owner}:answer-left`, priority: "urgent", revision: String(answerLeft.at), warning: true, mark: <TriangleAlert />,
+      text: t("The answer could not be confirmed as sent. A draft may be left in Codex's input: check it before you send anything next."),
     });
   }
   return noticeItems;

@@ -388,6 +388,8 @@ const BASE: Record<string, string> = {
   "{h}h {m}m": "{h}時間 {m}分",
 
   "The question on screen changed; check it and answer again.": "画面上の質問が変わりました。確認してもう一度回答してください。",
+  "The answer could not be confirmed as sent.": "回答の送信を確認できませんでした。",
+  "The answer could not be confirmed as sent. A draft may be left in Codex's input: check it before you send anything next.": "回答の送信を確認できませんでした。Codex の入力欄に下書きが残っている可能性があります。次に送信する前に確認してください。",
   "Reconnect": "再接続",
   "Discard": "破棄",
   "Undo": "元に戻す",

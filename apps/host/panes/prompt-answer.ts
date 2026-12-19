@@ -40,9 +40,13 @@ import { omoPaneSocket } from "./omo-pane-socket.ts";
 import { chatSent, heldCandidates, noteCommandEvidence } from "./command-sends.ts";
 import { answersUnderWay, answerTurns, type Asking, askingAnswered, askingByPublicPrompt, askingEnded, askings, contentId, defaultOpenCodeState, formAnswered, noteAsking, openCodePaneOn, promptAskingId, queueFronts, trustsAnswered } from "./prompt-askings.ts";
 import { answerKeys, beforeKey, dshAsks, DshNotAsking, InvalidAnswer, KeyRefused, logAnswer, MoveLapsed, OmpCallChanged, ompCallStillOpen, PiNotInFront, piOwnsInput, RecordChanged, singleLineInlineEditor, untilAborted } from "./prompt-answer-keys.ts";
-import { answeringListeners, type AnswerWay, approvalDialog, claudeCardTarget, claudeStepStill, closeOpenQuestion, closeQueue, formMovedOn, heldOnly, heldRequestOf, openQueuedQuestion, promptChanged, queuedQuestionCurrent, type PromptRequestOptions, readFromRecord, readKnownPrompt, readPrompt, sameContent, SETTLE_MS, waitingKindOf, withPlanFile } from "./prompt-read.ts";
+import { answeringListeners, type AnswerWay, approvalDialog, claudeCardTarget, claudeStepStill, closeOpenQuestion, closeQueue, formMovedOn, heldOnly, heldRequestOf, openQueuedQuestion, promptChanged as refusal, queuedQuestionCurrent, type PromptRequestOptions, readFromRecord, readKnownPrompt, readPrompt, sameContent, SETTLE_MS, waitingKindOf, withPlanFile } from "./prompt-read.ts";
 
 export async function answerPrompt(request: Pick<Request, "signal">, body: PromptAnswer, options: PromptRequestOptions): Promise<Response> {
+  /** the answer's own text reached a Codex queued question's field (or its write's reply was lost): a refusal from then
+   * on says it may be left there (whether it is, and why the question changed, is not known) */
+  let answerTyped = false;
+  const promptChanged = (): Response => refusal(answerTyped);
   let answerLog: { paneId: string; matched: boolean; record?: RecordOutcome } | null = null;
   /** the answering listeners told of this answer, to be told its end */
   const answering: ((delivered: boolean, asking?: string) => void)[] = [];
@@ -787,9 +791,15 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
             try {
               // the card's own keys: no draft of the person's for herdr-core to hold their next chat message for (#5518)
               if (step.keys) await inputController.sendKeys(CARD, body.pane_id, step.keys, { guard, confirm, automatic: true });
-              else if (step.text !== undefined) await inputController.sendText(CARD, body.pane_id, step.text, { guard, confirm, automatic: true });
+              else if (step.text !== undefined) {
+                await inputController.sendText(CARD, body.pane_id, step.text, { guard, confirm, automatic: true });
+                if (responder === "codex-async-question") answerTyped = true;
+              }
               if (confirmationRefused) throw new KeyRefused();
             } catch (error) {
+              // the text went to herdr and its reply was lost: it may stand in the editor. Refused or never connected: it is not
+              const unwritten = error instanceof HerdrError && (error.code === "connect_failed" || error.code === "cancelled");
+              if (step.text !== undefined && responder === "codex-async-question" && error instanceof HerdrError && !unwritten) answerTyped = true;
               // herdr was never reached, or the write was cancelled, so nothing was pressed: the card is still to be answered
               if (first && error instanceof HerdrError && (error.code === "connect_failed" || error.code === "cancelled")) committed = false;
               // the question ended while the write was on its way: nothing was pressed, and the card has changed
@@ -1024,7 +1034,8 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
         }
       } catch (error) {
         if (error instanceof InvalidAnswer) return badRequest("invalid_answer", error.message);
-        if (error instanceof KeyRefused || (queued && error instanceof HerdrError && error.code === "cancelled")) return promptChanged();
+        if (error instanceof KeyRefused || (queued && error instanceof HerdrError && error.code === "cancelled")
+          || (answerTyped && error instanceof HerdrError)) return promptChanged();
         throw error;
       } finally {
         answersUnderWay.delete(body.pane_id);

@@ -44,9 +44,12 @@ export interface PromptCardProps {
   context?: string | null;
   /** this device may only watch: the PC refuses its answers, so the card offers none and sends none, and says why */
   watching?: boolean;
+  /** a refused answer whose text was typed into the agent first (`answer_typed`): it may be left in the agent's input.
+   * Given, the card says only that the answer could not be confirmed and the caller shows what to check */
+  onAnswerMayRemain?: () => void;
 }
 
-export function PromptCard({ paneId, prompt, onPromptChanged, onTextChange, initialText, onAnswered, answered = false, typedAnswer = null, onTypedAnswerDone, stale = false, refreshing = false, screenWords = null, context = null, watching = false }: PromptCardProps) {
+export function PromptCard({ paneId, prompt, onPromptChanged, onTextChange, initialText, onAnswered, answered = false, typedAnswer = null, onTypedAnswerDone, stale = false, refreshing = false, screenWords = null, context = null, watching = false, onAnswerMayRemain }: PromptCardProps) {
   const t = useT();
   const { answerPanePrompt } = useMachineApi();
   const [selected, setSelected] = useState<Set<number>>(() => {
@@ -120,12 +123,18 @@ export function PromptCard({ paneId, prompt, onPromptChanged, onTextChange, init
       onAnswered(focusFollowsAnswer({ fromCard, origin, coarse, cardMounted: card !== null, inCard: card?.contains(active) === true, onPage: active === null || active === document.body }));
     } catch (cause) {
       onTextChange?.(custom, !shown.current);
+      // only a refusal of the question changing says the answer may be left typed; told whether or not the card is still
+      // shown: the notice outlives it (ChatView)
+      const mayRemain = cause instanceof ApiError && cause.status === 409 && cause.code === "prompt_changed" && cause.answerTyped;
+      if (mayRemain) onAnswerMayRemain?.();
       if (!shown.current) return false;
       if (cause instanceof ApiError && cause.code === "reply_unconfirmed") {
         setError({ message: t("OpenCode did not confirm the answer. Check the question before sending again."), detail: null });
         onPromptChanged();
       } else if (cause instanceof ApiError && ((cause.status === 409 && cause.code === "prompt_changed") || (cause.status === 400 && cause.code === "invalid_answer"))) {
-        setError({ message: t("The question on screen changed; check it and answer again."), detail: null });
+        // the notice above the message box tells what to check; a card with none to show it says it here
+        setError({ message: !mayRemain ? t("The question on screen changed; check it and answer again.")
+          : onAnswerMayRemain ? t("The answer could not be confirmed as sent.") : t("The answer could not be confirmed as sent. A draft may be left in Codex's input: check it before you send anything next."), detail: null });
         onPromptChanged();
       } else {
         setError({ ...userErrorMessage(cause), retry: choice });
