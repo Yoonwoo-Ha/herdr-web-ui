@@ -1,4 +1,4 @@
-import { displayWidth } from "../../../../packages/protocol/secret-prompt.ts";
+import { displayWidth, firstGraphemeWidth } from "../../../../packages/protocol/secret-prompt.ts";
 import type { InteractivePrompt } from "../../../../packages/protocol/protocol.ts";
 import { ANSI_RE, SOLID_RULE_RE, normalizeText, parsedByPublicPrompt } from "../../dialogs/shared.ts";
 import { claudeRewindPanelBelow } from "../../dialogs/claude.ts";
@@ -281,7 +281,8 @@ const CLAUDE_RIGHT_MARGIN = 2;
  * spaces and tabs that end a row, Claude drops whitespace that ends a message itself, and the row after a full one,
  * where Claude moves its cursor, reads empty. Anything else, such as a row cut short before the margin or an empty
  * row after a short one, is an edit. A row one column short of the margin is full only when the text goes on with
- * whitespace the read dropped. `widths` are the rows' drawn widths, prompt included; with `anyWrap` any row may continue the one before (a
+ * whitespace the read dropped, or with a wide character that did not fit the last column. `widths` are the rows'
+ * drawn widths, prompt included; with `anyWrap` any row may continue the one before (a
  * copy Claude put back, laid out at another width). With `rawRows` a continuation row may also be read with its indent
  * (Send anyway's `over` holds the box's rows as drawn); otherwise the indent is layout, taken off once, never text.
  * Walked over the set of places the text can be at, never a regex: one built from the rows backtracks exponentially
@@ -302,9 +303,11 @@ function rowsSpell(rows: readonly string[], widths: readonly number[], boxWidth:
       const firstWord = row.match(/^\S+/)?.[0] ?? "";
       const charWrap = index > 0 && row.length > 0 && (anyWrap || prevWidth >= edge);
       const wordWrap = charWrap || (index > 0 && firstWord.length > 0 && prevWidth + 1 + displayWidth(firstWord) > edge);
+      const oneShort = index > 0 && row.length > 0 && prevWidth === edge - 1;
       for (const from of at) {
         const starts = index === 0 ? [from] : text[from] === "\n" ? [from + 1]
-          : text[from] === " " ? (wordWrap ? [from, from + 1] : []) : charWrap ? [from] : [];
+          : text[from] === " " ? (wordWrap ? [from, from + 1] : [])
+            : charWrap || (oneShort && firstGraphemeWidth(text.slice(from)) === 2) ? [from] : [];
         for (const start of starts) if (text.startsWith(row, start)) next.add(start + row.length);
       }
     }

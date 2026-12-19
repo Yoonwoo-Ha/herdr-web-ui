@@ -33,6 +33,21 @@ describe("the pasted text read back from Claude's box", () => {
     expect(restoredForWrite(typed(short, ""), short)).toBeNull();
   });
 
+  test("wraps a row one column short of the margin before a wide character that did not fit the last column", () => {
+    // `❯ a` and twelve wide characters end at column 27, one short of the margin (28): the next `가` needs two
+    const wide = `a${"가".repeat(14)}`;
+    expect(restoredForWrite(typed(wide.slice(0, 13), wide.slice(13)), wide)).not.toBeNull();
+    // multi-codepoint wide ZWJ emoji clusters (`🏳️‍🌈`, `❤️‍🔥`) also fill two columns as one grapheme
+    for (const emoji of ["🏳️‍🌈", "❤️‍🔥"]) {
+      const prefix = `a${"가".repeat(12)}`;
+      expect(restoredForWrite(typed(prefix, `${emoji}x`), `${prefix}${emoji}x`)).not.toBeNull();
+    }
+    // a narrow character would have fit there: the break before it was typed
+    const narrow = `a${"가".repeat(12)}b`;
+    expect(restoredForWrite(typed(narrow.slice(0, 13), "b"), narrow)).toBeNull();
+    expect(restoredForWrite(typed(narrow.slice(0, 13), " b"), `${narrow.slice(0, 13)} b`)).toBeNull();
+  });
+
   test("takes the continuation indent off once, as layout", () => {
     expect(restoredForWrite(typed("abc", "  def"), "abc\n  def")).not.toBeNull();
     expect(restoredForWrite(typed("abc", "def"), "abc\n  def")).toBeNull();
@@ -61,5 +76,8 @@ describe("the pasted text read back from Claude's box", () => {
     expect(claudeSendAnywayMatches(box("! echo one two three four", "  six"), "! echo one two three four", " six")).toBe(true);
     expect(claudeSendAnywayMatches(box("! echo one two three four", "  six"), "! echo one two three four", " six ")).toBe(true);
     expect(claudeSendAnywayMatches(box("! echo one", "  six"), "! echo one", " six")).toBe(false);
+    expect(claudeSendAnywayMatches(box(`! echo ${"가".repeat(10)}`, "  가"), `! echo ${"가".repeat(10)}`, "가")).toBe(true);
+    expect(claudeSendAnywayMatches(box(`! echo ${"가".repeat(10)}`, "  🏳️‍🌈"), `! echo ${"가".repeat(10)}`, "🏳️‍🌈")).toBe(true);
+    expect(claudeSendAnywayMatches(box(`! echo ${"가".repeat(10)}`, "  b"), `! echo ${"가".repeat(10)}`, "b")).toBe(false);
   });
 });

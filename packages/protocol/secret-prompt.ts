@@ -6,13 +6,26 @@ const WIDE = /[\u1100-\u115f\u2329\u232a\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\
 const ZERO_WIDTH = /^[\p{Mn}\p{Me}\u200b-\u200f\ufe00-\ufe0f]+$/u;
 let graphemes: Intl.Segmenter | undefined;
 
+const clusterWidth = (cluster: string): number => ZERO_WIDTH.test(cluster) ? 0 : WIDE.test(cluster) ? 2 : 1;
+
 /** Terminal columns a row of text fills: per grapheme, or per code point without Intl.Segmenter (Safari 14). */
 export function displayWidth(text: string): number {
   if (typeof Intl.Segmenter === "function") graphemes ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
   const clusters = graphemes ? Array.from(graphemes.segment(text), ({ segment }) => segment) : Array.from(text);
   let width = 0;
-  for (const cluster of clusters) width += ZERO_WIDTH.test(cluster) ? 0 : WIDE.test(cluster) ? 2 : 1;
+  for (const cluster of clusters) width += clusterWidth(cluster);
   return width;
+}
+
+/** Terminal columns the first grapheme cluster of `text` fills (0 for an empty string), matching `displayWidth`. */
+export function firstGraphemeWidth(text: string): number {
+  if (text.length === 0) return 0;
+  if (typeof Intl.Segmenter === "function") graphemes ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  if (graphemes) {
+    for (const { segment } of graphemes.segment(text)) return clusterWidth(segment);
+    return 0;
+  }
+  return clusterWidth(String.fromCodePoint(text.codePointAt(0)!));
 }
 
 /**
