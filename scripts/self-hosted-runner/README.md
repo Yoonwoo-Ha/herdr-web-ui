@@ -48,8 +48,11 @@ v=1.4.5 # the new release
 docker run --rm --entrypoint "/opt/bun/$v/bun" herdr-ci-runner:local --version | sed 's/$/ (image)/'
 for c in $(docker ps -q); do
   name=$(docker inspect -f '{{.Name}}' "$c")
-  case "$name" in *-check-slots) continue ;; esac # run.sh's slot keeper, which takes no job
-  docker exec "$c" test -d /opt/playwright-browsers 2>/dev/null || continue # not a runner container
+  case "$name" in
+    /herdr-ci-*-check-slots | /herdr-ci-*-cache) continue ;; # run.sh's keepers, which take no job
+    /herdr-ci-* | /ovis-vm-job) ;;                           # a runner, or a VM's job container
+    *) continue ;;                                           # anything else, such as a dori heavy box
+  esac
   echo "$name: $(docker exec "$c" "/opt/bun/$v/bun" --version 2>&1)"
 done
 ```
