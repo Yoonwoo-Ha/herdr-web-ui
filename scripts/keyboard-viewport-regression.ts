@@ -63,15 +63,18 @@ await withBunFixtureBrowser({
     return null;
   },
 }, async ({ origin, openPage }) => {
-  for (const scenario of ["mobile", "split-view", "desktop", "virtual-keyboard", "standalone", "standalone-full", "browser-short", "ipad"] as const) {
+  for (const scenario of ["mobile", "split-view", "desktop", "virtual-keyboard", "standalone", "standalone-full", "browser-short", "ipad", "standalone-resume"] as const) {
     const mobile = scenario !== "desktop";
-    // "ipad" is an iPad home-screen app in landscape: the platform and the portrait-valued screen iPadOS reports
+    // "ipad" is an iPad home-screen app in landscape: the platform and the portrait-valued screen iPadOS reports;
+    // "standalone-resume" is an iPhone 16 Pro Max home-screen app (440x956) that the fixture can send to the background
     await openPage({
       url: `${origin}/?inset=${mobile ? 34 : 0}${scenario === "standalone" || scenario === "browser-short" ? "&short" : ""}`,
       checkErrors: true,
       contextOptions: scenario === "ipad"
         ? { viewport: { width: 1180, height: 820 }, screen: { width: 820, height: 1180 }, isMobile: true, hasTouch: true }
-        : { viewport: mobile ? { width: 393, height: 852 } : { width: 1280, height: 800 }, isMobile: mobile, hasTouch: mobile },
+        : scenario === "standalone-resume"
+          ? { viewport: { width: 440, height: 956 }, screen: { width: 440, height: 956 }, isMobile: true, hasTouch: true }
+          : { viewport: mobile ? { width: 393, height: 852 } : { width: 1280, height: 800 }, isMobile: mobile, hasTouch: mobile },
       beforeGoto: async (page, context) => {
         await context.addInitScript(({ mobile, virtualKeyboard, scenario }) => {
           // Init scripts run before the viewport meta tag is parsed. Playwright's
@@ -84,9 +87,11 @@ await withBunFixtureBrowser({
           const initialHeight = ipad ? 820 : window.screen.height;
           const fake = {
             height: ipad ? 796 : initialHeight - (mobile ? (window.screen.width > initialHeight ? 21 : 59) : 0), layout: initialHeight, large: scenario === "standalone" || scenario === "browser-short" ? 793 : initialHeight,
-            scale: 1, viewport: new EventTarget(), keyboard: new EventTarget(), keyboardHeight: 0,
+            scale: 1, viewport: new EventTarget(), keyboard: new EventTarget(), keyboardHeight: 0, hidden: false,
           };
           Object.assign(window, { viewportFixture: fake });
+          if (scenario === "standalone-resume")
+            Object.defineProperty(document, "visibilityState", { configurable: true, get: () => fake.hidden ? "hidden" : "visible" });
           for (const key of ["height", "scale"] as const) Object.defineProperty(fake.viewport, key, { get: () => fake[key] });
           // a pinch zoom narrows the visual viewport by its scale; Safari's page zoom keeps the width (fake.width)
           Object.defineProperty(fake.viewport, "width", { get: () => (fake as { width?: number }).width ?? document.documentElement.clientWidth / fake.scale });
@@ -112,7 +117,7 @@ await withBunFixtureBrowser({
       // an installed clock still runs in real time: paused, only runFor moves it, so a slow runner cannot let the
       // shrink wait run out between two steps, and nothing can land late unseen
       await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
-      const rest = scenario === "ipad" ? 796 : scenario === "browser-short" ? 793 : mobile ? 852 : 800;
+      const rest = scenario === "ipad" ? 796 : scenario === "browser-short" ? 793 : scenario === "standalone-resume" ? 956 : mobile ? 852 : 800;
       const corrected = scenario === "standalone" || scenario === "ipad";
       await checkState(page, false, rest, mobile ? 34 : 0, corrected);
       if (scenario === "standalone") {
@@ -301,6 +306,120 @@ await withBunFixtureBrowser({
         await checkState(page, true, 472, 34);
         await geometry(page, 793, 852, 852, "scroll");
         await checkState(page, false, 852, 34);
+      } else if (scenario === "standalone-resume") {
+        // The app goes to the background with the keyboard up and comes back. iOS takes the keyboard down while the page
+        // is away, yet a home-screen app can still report the keyboard's visual viewport (576 of 956 points here) at
+        // the visibilitychange that brings it back and correct it later with no event (WebKit bug 218983). The shell
+        // stayed keyboard-sized with no keyboard on screen. Only the page's reaction to that sequence is checked here:
+        // what a real iPhone reports, and when, is not something Chromium can show.
+        const composer = page.getByRole("textbox", { name: "Message", exact: true });
+        const visibility = (hidden: boolean) => page.evaluate((hidden) => {
+          (window as any).viewportFixture.hidden = hidden;
+          document.dispatchEvent(new Event("visibilitychange"));
+        }, hidden);
+        // the visual viewport changes with no event of its own
+        const quietly = (height: number) => page.evaluate((height) => { (window as any).viewportFixture.height = height; }, height);
+        // the viewport is whole again by the next frame
+        await geometry(page, 576, 956, 956);
+        await checkState(page, true, 576, 34);
+        await visibility(true);
+        await visibility(false);
+        await quietly(897);
+        await page.clock.runFor(17);
+        await checkState(page, false, 956, 34);
+        await page.clock.runFor(400);
+        await checkState(page, false, 956, 34);
+        // whole only after that frame: the resume reads it once more when the viewport has settled
+        await geometry(page, 576, 956, 956);
+        await checkState(page, true, 576, 34);
+        await visibility(true);
+        await visibility(false);
+        await page.clock.runFor(17);
+        await quietly(897);
+        await page.clock.runFor(400);
+        await checkState(page, false, 956, 34);
+        // the composer lost the focus while the page was away and the viewport stays keyboard-sized: the keyboard
+        // counted before the page went away is not carried across it
+        await geometry(page, 576, 956, 956);
+        await checkState(page, true, 576, 34);
+        await visibility(true);
+        await composer.blur();
+        await visibility(false);
+        await checkState(page, false, 956, 34);
+        await page.clock.runFor(400);
+        await checkState(page, false, 956, 34);
+        await geometry(page, 897, 956, 956);
+        await checkState(page, false, 956, 34);
+        // control: a keyboard that is up after the resume, for the focused composer, still counts
+        await composer.focus();
+        await geometry(page, 576, 956, 956);
+        await checkState(page, true, 576, 34);
+        await visibility(true);
+        await visibility(false);
+        await page.clock.runFor(400);
+        await checkState(page, true, 576, 34);
+        // and once the resume has settled, a blur leaves the keyboard counted for its hide animation again
+        await composer.blur();
+        await checkState(page, true, 576, 34);
+        await geometry(page, 897, 956, 956, "scroll");
+        await checkState(page, false, 956, 34);
+        // a keyboard counted after the return keeps its carry from the start: a blur (a button's tap, the composer
+        // unmounted) within the resume's later reads leaves it counted until its occlusion ends. One that was up at the
+        // return...
+        await composer.focus();
+        await geometry(page, 576, 956, 956);
+        await checkState(page, true, 576, 34);
+        await visibility(true);
+        await visibility(false);
+        await page.clock.runFor(100);
+        await composer.blur();
+        await checkState(page, true, 576, 34);
+        await page.clock.runFor(400);
+        await checkState(page, true, 576, 34);
+        await geometry(page, 897, 956, 956, "scroll");
+        await checkState(page, false, 956, 34);
+        // ...and one opened after it
+        await visibility(true);
+        await visibility(false);
+        await page.clock.runFor(50);
+        await composer.focus();
+        await geometry(page, 576, 956, 956);
+        await checkState(page, true, 576, 34);
+        await page.clock.runFor(50);
+        await composer.blur();
+        await checkState(page, true, 576, 34);
+        await page.clock.runFor(400);
+        await checkState(page, true, 576, 34);
+        await geometry(page, 897, 956, 956, "scroll");
+        await checkState(page, false, 956, 34);
+        // a page brought back from the back-forward cache says so with pageshow alone
+        await composer.focus();
+        await geometry(page, 576, 956, 956);
+        await checkState(page, true, 576, 34);
+        await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+        await quietly(897);
+        await page.clock.runFor(17);
+        await checkState(page, false, 956, 34);
+        await page.clock.runFor(400);
+        await checkState(page, false, 956, 34);
+        // hidden again before the resume's later reads: nothing is read while the page is away (the keyboard counted
+        // at the return stays as it was, though the viewport moved), and the next return settles as any other
+        const mark = () => page.evaluate(() => ({ keyboard: document.documentElement.hasAttribute("data-keyboard"), published: document.documentElement.style.getPropertyValue("--app-height") }));
+        await geometry(page, 576, 956, 956);
+        await checkState(page, true, 576, 34);
+        await visibility(true);
+        await visibility(false);
+        await visibility(true);
+        await quietly(897);
+        await page.clock.runFor(400);
+        assert.deepEqual(await mark(), { keyboard: true, published: "576px" }, "resume: no read while the page is hidden");
+        await quietly(576);
+        await visibility(false);
+        await quietly(897);
+        await page.clock.runFor(17);
+        await checkState(page, false, 956, 34);
+        await page.clock.runFor(400);
+        await checkState(page, false, 956, 34);
       } else if (scenario === "virtual-keyboard") {
         await geometry(page, 793, 852, 852);
         await checkState(page, false, 852, 34);
@@ -543,5 +662,5 @@ await withBunFixtureBrowser({
       assert.equal((await header()).marked, true, `${name}: a window again is marked again`);
     });
   }
-  console.log("PASS mobile viewport: same-width split view, dismissal without blur, hardware keyboard, dual viewport resize, orientation, standalone, safe area, desktop, zoom, page zoom, xterm, keyboard geometry, a phone keyboard in its own event, an iPad's one-frame shrink, iPad landscape home-screen shell, field size on iOS, iPad window controls");
+  console.log("PASS mobile viewport: same-width split view, dismissal without blur, hardware keyboard, dual viewport resize, orientation, standalone, safe area, desktop, zoom, page zoom, xterm, keyboard geometry, a phone keyboard in its own event, an iPad's one-frame shrink, a home-screen app resumed from the background, iPad landscape home-screen shell, field size on iOS, iPad window controls");
 });

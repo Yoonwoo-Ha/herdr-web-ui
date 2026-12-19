@@ -81,6 +81,20 @@ const SHRINK_SETTLE_MS = 40;
 let shrinkTimer: number | undefined;
 let shrinkFocused = false;
 let applied: { width: number; height: number; large: number } | undefined;
+// The soft keyboard does not survive the page leaving the screen: iOS and Android take it down. An iPhone home-screen
+// app can still report the keyboard's visual viewport at the visibilitychange that brings it back and correct it later
+// with no event of its own (WebKit bug 218983; WebKit updates those values only for a later frame), and a standalone
+// app on iOS 18 was seen to move it 100 to 300 ms after a return from the Home Screen. Read once, the stale value left
+// the shell keyboard-sized with no keyboard on screen, and the keyboard carried across the hide held it there even with
+// the focus gone. So the first read of a resume forgets the keyboard counted before the page went away (only a focused
+// typing field counts it up again, and from then on it is carried as any other), and the resume reads the viewport
+// again on the next frame and once more past that window. Those later reads only read: a keyboard counted after the
+// return keeps its carry for its own hide animation. The read itself forgets the carry, rather than the flag being
+// taken off the root beforehand, so a keyboard that went away with the hide is still announced to its listeners.
+const RESUME_SETTLE_MS = 350;
+let forgetCarry = false;
+let resumeFrame: number | undefined;
+let resumeTimer: number | undefined;
 const typingFocused = (): boolean => touch.matches && typing(document.activeElement);
 const pinPage = (): void => {
   if (document.querySelector(".app") !== null) window.scrollTo(0, 0);
@@ -119,7 +133,9 @@ const applyKeyboard = (held: boolean): void => {
   const remembered = unobstructedHeights.get(width);
   const nativeIme = nativeImeInset();
   const focused = held || typingFocused();
-  const keyboardActive = nativeIme !== null ? nativeIme > 0 : (focused || root.hasAttribute("data-keyboard"));
+  const carried = root.hasAttribute("data-keyboard") && !forgetCarry;
+  forgetCarry = false;
+  const keyboardActive = nativeIme !== null ? nativeIme > 0 : (focused || carried);
   const reference = keyboardViewportReference(height, large, window.innerHeight, remembered, keyboardActive);
   const visible = keyboardVisible({
     nativeIme,
@@ -283,11 +299,38 @@ window.addEventListener("ovis-native-ime", syncKeyboard);
 touch.addEventListener("change", syncKeyboard);
 keyboard?.addEventListener("geometrychange", syncKeyboard);
 document.addEventListener("focusin", syncKeyboard);
+const cancelResume = (): void => {
+  if (resumeFrame !== undefined) window.cancelAnimationFrame(resumeFrame);
+  window.clearTimeout(resumeTimer);
+  resumeFrame = undefined;
+  resumeTimer = undefined;
+};
+const resume = (): void => {
+  cancelResume();
+  // an iPad's shrink wait from before the hide measured a page that is gone, and the focus it held with it
+  window.clearTimeout(shrinkTimer);
+  shrinkTimer = undefined;
+  shrinkFocused = false;
+  // a counted keyboard is never a dip, so this sync applies at once and forgets the carry in it
+  forgetCarry = root.hasAttribute("data-keyboard");
+  syncKeyboard();
+  resumeFrame = window.requestAnimationFrame(() => {
+    resumeFrame = undefined;
+    syncKeyboard();
+  });
+  resumeTimer = window.setTimeout(() => {
+    resumeTimer = undefined;
+    syncKeyboard();
+  }, RESUME_SETTLE_MS);
+};
 document.addEventListener("visibilitychange", () => {
-  if (shouldSyncViewportOnResume("visibilitychange", document.visibilityState)) syncKeyboard();
+  if (shouldSyncViewportOnResume("visibilitychange", document.visibilityState)) resume();
+  // nothing is read for a page off the screen
+  else cancelResume();
 });
-window.addEventListener("pageshow", () => {
-  if (shouldSyncViewportOnResume("pageshow", document.visibilityState)) syncKeyboard();
+// a first load is no return: a keyboard opened while it was still loading keeps its carry
+window.addEventListener("pageshow", (event) => {
+  if (shouldSyncViewportOnResume("pageshow", document.visibilityState)) (event.persisted ? resume : syncKeyboard)();
 });
 // focus moving from one field to the next blurs first: read where it landed
 document.addEventListener("focusout", () => window.setTimeout(syncKeyboard, 0));
