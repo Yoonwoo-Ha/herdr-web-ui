@@ -3,6 +3,7 @@
  * once, Send now, Discard and Edit, and a held copy sent again. It reads the delivery's state through the values
  * createPendingDelivery hands it once (PendingFramesContext), the same objects its queue, leases and receipts live in.
  */
+import { agyBinding } from "../panes/agy-selection.ts";
 import { InputDraftError, pendingFault, pendingText, submitFraming, WithheldEnterError, type WithheldAction } from "./composer.ts";
 import { type Client, type SocketLike, connectionOf, send } from "./connections.ts";
 import { ATTACH_HELD_MESSAGE } from "./terminal-process.ts";
@@ -523,11 +524,13 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
             const cold = await pinPiSession(submitted, current.identity, current.recognized, current.processes);
             if (waitsForOmp()) return queueForOmp();
             if (cold) throw new HerdrError(cold.code, cold.message);
-            if (current.identity.agent === "pi" || (current.identity.agent === "opencode" && message.resend_id !== undefined)) {
+            const targetedAgy = current.identity.agent === "agy" && message.expected_target !== undefined;
+            if (targetedAgy || current.identity.agent === "pi" || (current.identity.agent === "opencode" && message.resend_id !== undefined)) {
               current.identity.pendingTarget = message.expected_target ?? message.pending_target;
-              // A target names the branch its list confirmed: the branch pinned as this frame came must be that one, and
-              // the writer asks again before the paste and before Enter (target-guard.ts).
-              if ((message.expected_target !== undefined && piBinding(current.pane, current.identity.piSession, options.currentLifetime?.()) !== message.expected_target)
+              // The Agy visit or Pi branch must match the selection. The writer checks again before paste and Enter.
+              const binding = targetedAgy ? agyBinding(current.pane, current.identity.agySelection, options.currentLifetime?.())
+                : piBinding(current.pane, current.identity.piSession, options.currentLifetime?.());
+              if ((message.expected_target !== undefined && binding !== message.expected_target)
                 || message.clear_draft !== undefined || message.send_anyway) {
                 throw targetChanged("expected-target-mismatch");
               }

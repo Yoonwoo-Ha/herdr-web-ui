@@ -70,6 +70,8 @@ const HOST_ERROR_CODES: ReadonlySet<string> = new Set([
   "submit_refused", "agent_not_ready", "agent_blocked", "pasted_not_sent", "submit_changed", "pending_target_changed", "session_target_unsupported",
   "prompt_changed", "invalid_answer", "reply_unconfirmed",
   "no_model_control", "model_in_terminal", "invalid_model_choice", "model_change_failed", "session_history_busy", "session_in_use",
+  "invalid_task", "task_access", "task_missing", "task_limit", "task_busy", "task_key_reused", "task_unavailable",
+  "task_reported", "task_target_changed", "invalid_report", "invalid_exec", "exec_unsupported", "outcome_unknown",
   ...Object.keys(BROWSER_REFUSALS),
   ...Object.keys(DELEGATION_REFUSALS).map((code) => `delegation_${code}`),
 ]);
@@ -254,10 +256,12 @@ export function fromHttpError(status: number, body: unknown, fallbackMessage?: s
   }
 
   let kind: OvisErrorKind;
-  if (code === "writes_held") {
+  if (code === "outcome_unknown") {
+    kind = "outcome_unknown";
+  } else if (code === "writes_held") {
     kind = "writes_held";
   } else if (code === "unsupported" || code === "unsupported_platform" || code === "no_model_control" || code === "model_in_terminal"
-      || code === "session_target_unsupported" || status === 501) {
+      || code === "session_target_unsupported" || code === "exec_unsupported" || status === 501) {
     kind = "unsupported";
   } else if (code === "timeout" || status === 408 || status === 504) {
     kind = "timeout";

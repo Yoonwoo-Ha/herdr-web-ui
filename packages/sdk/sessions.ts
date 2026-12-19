@@ -87,7 +87,16 @@ export interface CancelDelegationOptions extends RequestOptions {
   readonly takeBack?: boolean | undefined;
 }
 
+/** Identity supplied by an agent's own process, never the focused pane or a screen match. */
+export interface SelfOptions extends RequestOptions {
+  readonly terminalId?: string | undefined;
+  readonly paneId?: string | undefined;
+  readonly cwd: string;
+  readonly physicalCwd?: string | undefined;
+}
+
 export interface SessionsApi extends SessionHistoryApi {
+  self(options: SelfOptions): Promise<Pick<LiveSession, "paneId" | "terminalId" | "workspaceId" | "tabId">>;
   list(options?: RequestOptions): Promise<LiveSession[]>;
   get(paneId: string): SessionHandle;
   delegate(options: DelegateOptions): Promise<Delegation>;
@@ -184,6 +193,22 @@ export function createSessionsApi(transport: OvisTransport, terminals: Terminals
     resume,
     get,
     delegations,
+    async self(options) {
+      assertKnownKeys({ ...options }, ["terminalId", "paneId", "cwd", "physicalCwd", "signal"], "sessions.self");
+      const { terminalId, paneId, cwd, physicalCwd, signal } = options;
+      if (machineId !== LOCAL_MACHINE || !filled(cwd) || !(filled(terminalId) || filled(paneId))
+        || (terminalId !== undefined && !filled(terminalId)) || (paneId !== undefined && !filled(paneId))) {
+        throw new OvisError({ kind: "usage", code: "invalid_self", message: "Supply the local terminal or pane ID and its current working directory." });
+      }
+      const matches = (await terminals.list({ passive: true, signal })).filter(pane =>
+        (terminalId === undefined || terminalId === pane.terminal_id) && (paneId === undefined || paneId === pane.pane_id));
+      const own = matches.length === 1 ? matches[0] : undefined;
+      const dir = own?.foreground_cwd || own?.cwd;
+      if (!own || !dir || (dir !== cwd && dir !== physicalCwd)) {
+        throw new OvisError({ kind: "conflict", code: "self_unconfirmed", message: "Cannot identify your pane on this PC. Check Terminal." });
+      }
+      return { paneId: own.pane_id, terminalId: own.terminal_id, workspaceId: own.workspace_id, tabId: own.tab_id };
+    },
     async delegate(options) {
       assertKnownKeys({ ...options }, ["from", "to", "message", "key", "target", "signal"], "sessions.delegate");
       if (machineId !== LOCAL_MACHINE) throw remoteDelegation();
@@ -222,7 +247,7 @@ export function createSessionsApi(transport: OvisTransport, terminals: Terminals
       return sidebarAgents(snapshot).map(({ pane, canonicalAgent, agentLabel }) => {
         // What a hook or a transcript path reports of Claude Code or Pi is the last conversation seen, never a target:
         // only the host's own check of the process in front is.
-        const binding = canonicalAgent === "claude" || canonicalAgent === "pi" ? confirmed(pane.pane_id) : sessionBinding(pane, snapshot.herdr_lifetime);
+        const binding = canonicalAgent === "claude" || canonicalAgent === "pi" || canonicalAgent === "agy" ? confirmed(pane.pane_id) : sessionBinding(pane, snapshot.herdr_lifetime);
         return {
           target: binding === null ? null : { machineId, paneId: pane.pane_id, binding },
           targetRefusal: binding === null ? refusal(pane.pane_id) : null,

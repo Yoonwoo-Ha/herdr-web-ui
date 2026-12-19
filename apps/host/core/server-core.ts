@@ -32,6 +32,7 @@ import { ATTACH_HELD_RETRY_MS, ATTACH_HOLD_MS, ATTACH_RELOOKUP_FOR_MS, ATTACH_RE
 import { createTerminalRegistry } from "./terminals.ts";
 import { onConversationDelta } from "../agents/common/conversation-delta.ts";
 import { DelegationBook } from "./delegations.ts";
+import { NativeTasks } from "./native-tasks.ts";
 import { sendDelegatedTask } from "./delegation-send.ts";
 
 type CoreOptions = Parameters<typeof createTerminalRegistry>[0]["options"] & ConstructorParameters<typeof AgentController>[0] & Parameters<typeof createStatusHub>[0]["options"] & {
@@ -104,6 +105,7 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
   const leaseFrames = createLeaseFrames({ authority: leaseAuthority, clients, sight, mayType: (client) => mayType(client) });
   // the tasks agents hand each other (delegations.ts): their sends' receipts, their targets' statuses and the book's own
   // deadlines move them; with no task it runs nothing
+  const nativeTasks = new NativeTasks(options.stateDir);
   const delegations = new DelegationBook({
     waiting: (paneId) => status.cards.waiting(paneId),
     // one more connection of this host's own socket handlers, sending as a page does (delegation-send.ts)
@@ -113,7 +115,7 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
       close: (client, code, reason) => socketHandlers.close(client as Parameters<typeof socketHandlers.close>[0], code, reason),
       scopeOf: (client, paneId, requestId) => pendingFrames.tasks.keyOf(client, paneId, requestId),
     }, order),
-    publish: (frame) => status.broadcastAll(frame),
+    publish: (frame) => { nativeTasks.observe(frame.delegations); status.broadcastAll(frame); },
     now: () => Date.now(),
     newId: () => crypto.randomUUID(),
     schedule: (at, run) => {
@@ -188,7 +190,7 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
 
   return {
     readPaneServices: () => { sessions.lifetime.observe(); return status; },
-    sessions, agents, delegations, sidecar, serialize, settleAfterTyping, personTyped, push, alertWebhook, logPushError, clientSnapshot, passiveSnapshot, machines, broadcastAll, collector, websocket, queueFirstMessage, askFirstMessage, hookTurn,
+    sessions, agents, delegations, nativeTasks, sidecar, serialize, settleAfterTyping, personTyped, push, alertWebhook, logPushError, clientSnapshot, passiveSnapshot, machines, broadcastAll, collector, websocket, queueFirstMessage, askFirstMessage, hookTurn,
     chatConnected,
     /**
      * Readies an agent's input box before typing a command (such as Claude Code's `/model` switch).
@@ -236,6 +238,7 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
     },
     stop(beforeTerminals: () => void): Promise<void> | undefined {
       stopped = true;
+      nativeTasks.stop();
       stopPending();
       stopConversationDeltas();
       conversations.stop();

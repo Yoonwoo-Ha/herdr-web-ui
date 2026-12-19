@@ -156,7 +156,7 @@ describe("delegation routes", () => {
     expect((await first).status).toBe(201);
   });
 
-  it("refuses a caller's stale selection and a pane whose plain text binds to no conversation (agy, OpenCode, a shell)", async () => {
+  it("refuses a caller's stale selection and a pane whose plain text binds to no conversation (unconfirmed agy, OpenCode, a shell)", async () => {
     const { ask, sends, book, binding, state } = host();
     const chosen = binding("B");
     state.thread = "second";

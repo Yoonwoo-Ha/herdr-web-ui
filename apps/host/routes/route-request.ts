@@ -46,5 +46,13 @@ export interface RouteRequest extends Pick<PermissionManager, "access" | "ownWin
   readonly actor: AuditActor | null;
 }
 
+/** Whether the caller may still drive this PC now: its device not revoked nor made watch only, the LAN gate not closed. */
+export function stillDrives({ permissions, ctx }: RouteRequest): boolean {
+  const grant = permissions.terminalGrant(false);
+  if (grant.readOnly) return false;
+  if (grant.deviceId !== undefined && !ctx.services.devices.canDrive(grant.deviceId)) return false;
+  return !(grant.open === true && ctx.services.devices.gated);
+}
+
 /** the tailscale CLI this server reads and, for its own window, runs: the one it was handed (tests), else this PC's */
 export const tailscaleCli = (ctx: ServerContext): string | null => ctx.services.tailscaleBinary !== undefined ? ctx.services.tailscaleBinary : tailscaleBinary();

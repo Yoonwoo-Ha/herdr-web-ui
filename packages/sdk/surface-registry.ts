@@ -1,7 +1,9 @@
+import { EXEC_MAX_SECONDS } from "../protocol/machine-exec.ts";
+import { TASK_AGENTS, TASK_ARTIFACT_MAX, TASK_REPORT_MAX, TASK_WAIT_MS } from "../protocol/native-task.ts";
 import { SESSION_HISTORY_AGENTS } from "../protocol/session-history.ts";
 import { DEFAULT_MAX_FILE_READ_BYTES } from "./files.ts";
 
-export type SurfaceCategory = "machines" | "sessions" | "agents" | "terminals" | "workspaces" | "files" | "usage" | "browser";
+export type SurfaceCategory = "machines" | "tasks" | "sessions" | "agents" | "terminals" | "workspaces" | "files" | "usage" | "browser";
 export type SurfaceAccess = "read" | "write";
 
 export interface JsonSchemaObject {
@@ -24,6 +26,11 @@ export interface OvisSurfaceEntry {
 const MACHINE_ID_PROP = {
   machineId: { type: "string", description: "Target machine id (defaults to local)." },
 } as const;
+
+const TASK_ID = { type: "string", minLength: 1, description: "Task ID from tasks.start." };
+const TASK_PANE = { type: "string", minLength: 1, description: "Your own pane ID on this PC." };
+const TASK_READ = { category: "tasks", access: "read", readOnly: false } as const;
+const TASK_WRITE = { category: "tasks", access: "write" } as const;
 
 const SESSION_PANE_SCHEMA = {
   type: "object",
@@ -82,6 +89,62 @@ export const OVIS_SDK_SURFACE: readonly OvisSurfaceEntry[] = [
     },
   },
 
+  {
+    name: "machines.exec", category: "machines", access: "write",
+    description: "Run argv directly on a selected herdr-core PC, with an absolute cwd and no implicit shell. Check code, timedOut and truncated. Never retry an unconfirmed command.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["argv", "cwd"], properties: {
+      ...MACHINE_ID_PROP, argv: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 256 },
+      cwd: { type: "string", minLength: 1 }, timeoutSeconds: { type: "integer", minimum: 1, maximum: EXEC_MAX_SECONDS },
+    } },
+  },
+  {
+    ...TASK_WRITE, name: "tasks.start",
+    description: "Open a native agent in a new tab in your workspace and delegate once its conversation is verified. Reuse the same key on a lost response. Follow the ID with tasks.wait.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["from", "agent", "key", "prompt"], properties: {
+      from: TASK_PANE, agent: { type: "string", enum: TASK_AGENTS }, key: { type: "string", minLength: 1, maxLength: 128 },
+      prompt: { type: "string", minLength: 1, maxLength: 19000 }, label: { type: "string", minLength: 1, maxLength: 80 },
+    } },
+  },
+  {
+    ...TASK_READ, name: "tasks.list",
+    description: "List recent native tasks and their worker reports on this PC, newest first.",
+    inputSchema: { type: "object", additionalProperties: false, properties: {} },
+  },
+  {
+    ...TASK_READ, name: "tasks.read",
+    description: "Read a native task by ID, including its worker report and artifact paths when provided.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["id"], properties: { id: TASK_ID } },
+  },
+  {
+    ...TASK_READ, name: "tasks.wait",
+    description: "Wait for a worker report, a request for help or an end state. Returns current state on timeout.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["id"], properties: {
+      id: TASK_ID, waitMs: { type: "integer", minimum: 0, maximum: TASK_WAIT_MS },
+    } },
+  },
+  {
+    ...TASK_WRITE, name: "tasks.cancel",
+    description: "Stop a pending handoff or release a task already delivered. Leaves the worker and its tab running.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["id", "by"], properties: { id: TASK_ID, by: TASK_PANE } },
+  },
+  {
+    ...TASK_WRITE, name: "tasks.report",
+    description: "Report your result once, from the assigned worker pane. Artifact paths are relative to the checkout.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["id", "by", "outcome", "summary"], properties: {
+      id: TASK_ID, by: TASK_PANE, outcome: { type: "string", enum: ["completed", "blocked", "failed"] },
+      summary: { type: "string", minLength: 1, maxLength: TASK_REPORT_MAX },
+      artifacts: { type: "array", maxItems: TASK_ARTIFACT_MAX, items: { type: "string", minLength: 1, maxLength: 512 } },
+    } },
+  },
+
+  {
+    name: "sessions.self", category: "sessions", access: "read", readOnly: true,
+    description: "Find your own local pane from HC_TERMINAL_ID or HERDR_PANE_ID and the exact working directory. Never guesses from focus.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["cwd"], properties: {
+      terminalId: { type: "string", minLength: 1 }, paneId: { type: "string", minLength: 1 },
+      cwd: { type: "string", minLength: 1 }, physicalCwd: { type: "string", minLength: 1 },
+    } },
+  },
   {
     name: "sessions.list",
     category: "sessions",

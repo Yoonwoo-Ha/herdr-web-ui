@@ -17,7 +17,7 @@ import { servedSelection, servesCommands } from "../approvals/codex.ts";
 import { withCheck } from "../herdr/channel.ts";
 import { HerdrError, type ProcessInfo } from "../herdr/client.ts";
 import { CONSOLE_HOSTS, startShellOf, windowsProgram } from "../herdr-core/core-wire-parts.ts";
-import { agySelection } from "../panes/agy-selection.ts";
+import { agyBinding, agySelection } from "../panes/agy-selection.ts";
 import type { PendingIdentity } from "../panes/pending-input.ts";
 import { plainPosixShell } from "../platform/shell-quote.ts";
 import * as windowsProcesses from "../platform/windows-processes.ts";
@@ -259,6 +259,8 @@ export function createTargetWriter(
     // a loss any send of the message recorded on the shared Pi pin after this one arrived (pi-target.ts), read without awaiting
     if (identity.piConflict || piPinLost(identity)) return fail(targetChanged("pi-pin-lost"));
     const pane = livePane();
+    if (identity.agent === "agy" && identity.pendingTarget !== undefined &&
+        (!pane || agyBinding(pane, identity.agySelection, deps.currentLifetime?.()) !== identity.pendingTarget)) return fail(targetChanged("agy-binding-changed"));
     if (identity.agent === "pi" && identity.pendingTarget !== undefined &&
         (!pane || piBinding(pane, identity.piSession, deps.currentLifetime?.()) !== identity.pendingTarget)) return fail(targetChanged("pi-binding-changed"));
     if (identity.codexSelection !== undefined || identity.agent === "codex") {

@@ -1,9 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { corePids, isolatedHcEnv, stopTestCores } from "../../../scripts/test-hc.ts";
 import type { ServerMessage } from "../../../packages/protocol/protocol.ts";
+import { createNativeClient } from "../../../packages/sdk/core.ts";
+import { withTestServer } from "../server-test-helpers.ts";
 import { connectionData } from "../core/connections.ts";
 import { createTerminalRegistry } from "../core/terminals.ts";
 import { ping, workspaceCreate } from "../herdr/client.ts";
@@ -69,6 +71,29 @@ describe.skipIf(!bin || process.platform === "win32")("a herdr-core attach where
     expect(rustSidecar()).toBeNull();
     expect(sidecarAvailable()).toBe(false);
   });
+
+  it("executes an argv on the same isolated core the SDK sees, without sending it to any terminal", async () => {
+    const token = crypto.randomUUID(), bridgeToken = crypto.randomUUID();
+    await withTestServer({ token, bridgeToken, registerBridge: false, sidecar: false, machines: true, tailscaleOwner: null }, async server => {
+      const client = createNativeClient({ url: `http://127.0.0.1:${server.port}`, token });
+      const cwd = join(root, "home");
+      const workspace = await client.workspaces.create({ cwd });
+      const own = await client.sessions.self({ paneId: workspace.pane_id, cwd });
+      expect(own.workspaceId).toBe(workspace.workspace_id);
+      const result = await client.exec({ argv: ["/usr/bin/printf", "%s", "test; no shell"], cwd, timeoutSeconds: 5 });
+      expect(result).toMatchObject({ code: 0, stdout: "test; no shell", stderr: "", timedOut: false, truncated: false });
+      // Loop the PC proxy back to this isolated host using only its bridge credential.
+      const url = `http://127.0.0.1:${server.port}`;
+      const endpoint = spyOn(server.context.services.core.machines!, "endpoint").mockReturnValue({ url, token: bridgeToken });
+      try {
+        const remote = createNativeClient({ url, token }, "builder");
+        const other = await remote.exec({ argv: ["/usr/bin/printf", "%s", "on builder"], cwd });
+        expect(endpoint).toHaveBeenCalledWith("builder");
+        expect(other).toMatchObject({ code: 0, stdout: "on builder" });
+      } finally { endpoint.mockRestore(); }
+      expect((await client.terminals.list()).filter(row => row.workspace_id === own.workspaceId)).toHaveLength(1);
+    });
+  }, TEST_MS);
 
   it("offers the live terminal and streams a pane's screen through the terminal registry", async () => {
     // as the server core decides it (apps/host/core/server-core.ts terminalAttach)

@@ -174,7 +174,7 @@ export function mcpHelp(): string {
     "Tool Filtering:",
     "  --read-only                   List and allow only passive reads",
     "  --only <csv>                  Allow only matching tools or prefixes (e.g. sessions.*,terminals.read)",
-    "                                Name sessions.prompt and sessions.answer explicitly to enable each",
+    "                                Name sessions.prompt, sessions.answer and machines.exec explicitly to enable each",
     "  --exclude <csv>               Exclude matching tools or prefixes (e.g. workspaces.*,files.upload_image)",
     "",
     "Other:",
@@ -284,9 +284,9 @@ function isValidRpcId(id: unknown): id is JsonRpcId {
 /** Creates a transport-independent JSON-RPC 2.0 MCP handler driven strictly by `OVIS_SDK_SURFACE`. */
 export function createMcpHandler({ caller, ...options }: McpHandlerOptions): McpHandler {
   const readOnly = options.readOnly === true;
-  // Existing MCP grants (including sessions.*) must not gain access to approval cards on upgrade.
+  // Existing wildcard grants must not gain the ability to answer approvals or run programs on a PC.
   const named = new Set(options.only?.map(pattern => pattern.trim()));
-  const implicit = ["sessions.prompt", "sessions.answer"].filter(name => !named.has(name));
+  const implicit = ["sessions.prompt", "sessions.answer", "machines.exec"].filter(name => !named.has(name));
   const surface = createSurface(options.client, { ...options, exclude: [...(options.exclude ?? []), ...implicit] });
   return rpcHandler({ kind: "sdk", surface, readOnly, serverVersion: options.serverVersion ?? MCP_SERVER_VERSION, caller });
 }

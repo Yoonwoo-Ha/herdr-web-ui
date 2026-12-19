@@ -21,6 +21,9 @@ import { OvisError, assertKnownKeys } from "./errors.ts";
 import type { FapLink, FapLinkMode } from "./fap-client.ts";
 import { type FilesApi, encodeBase64 } from "./files.ts";
 import type { MachineClient, MachinesApi } from "./machine-client.ts";
+import type { TaskAgent, TaskReport } from "../protocol/native-task.ts";
+import type { NativeClient } from "./core.ts";
+import type { TasksApi } from "./native-tasks.ts";
 import type { SessionsApi } from "./sessions.ts";
 import type { TerminalDelivery, TerminalsApi } from "./terminals.ts";
 import type { OvisTransport } from "./transport.ts";
@@ -55,6 +58,8 @@ export interface OvisSurfaceClient {
   readonly machines: MachinesApi;
   machine(id: string): MachineClient;
   readonly sessions: SessionsApi;
+  readonly exec: NativeClient["exec"];
+  readonly tasks: TasksApi;
   readonly agents: AgentsApi;
   readonly terminals: TerminalsApi;
   readonly workspaces: WorkspacesApi;
@@ -571,6 +576,11 @@ export async function invokeSurface(
 
   switch (toolName) {
     // machines.*
+    case "machines.exec":
+      return target.exec({
+        argv: readStringArray(args, "argv", toolName, true), cwd: readString(args, "cwd", toolName, true),
+        timeoutSeconds: readNumber(args, "timeoutSeconds", toolName), signal,
+      });
     case "machines.list": {
       const verifySourceBoot = readString(args, "verifySourceBoot", toolName);
       if (options?.readOnly === true && verifySourceBoot !== undefined) {
@@ -588,6 +598,31 @@ export async function invokeSurface(
       });
     }
 
+    case "tasks.start":
+      return target.tasks.start({
+        from: readString(args, "from", toolName, true), key: readString(args, "key", toolName, true),
+        agent: readString(args, "agent", toolName, true) as TaskAgent, prompt: readString(args, "prompt", toolName, true),
+        label: readString(args, "label", toolName), signal,
+      });
+    case "tasks.list":
+      return target.tasks.list({ signal });
+    case "tasks.read":
+      return target.tasks.read(readString(args, "id", toolName, true), { signal });
+    case "tasks.wait":
+      return target.tasks.wait(readString(args, "id", toolName, true), { waitMs: readNumber(args, "waitMs", toolName), signal });
+    case "tasks.cancel":
+      return target.tasks.cancel(readString(args, "id", toolName, true), { by: readString(args, "by", toolName, true), signal });
+    case "tasks.report":
+      return target.tasks.report(readString(args, "id", toolName, true), {
+        by: readString(args, "by", toolName, true), outcome: readString(args, "outcome", toolName, true) as TaskReport["outcome"],
+        summary: readString(args, "summary", toolName, true), artifacts: readStringArray(args, "artifacts", toolName), signal,
+      });
+
+    case "sessions.self":
+      return target.sessions.self({
+        terminalId: readString(args, "terminalId", toolName), paneId: readString(args, "paneId", toolName),
+        cwd: readString(args, "cwd", toolName, true), physicalCwd: readString(args, "physicalCwd", toolName), signal,
+      });
     case "sessions.list":
       return target.sessions.list({ signal });
     case "sessions.read":

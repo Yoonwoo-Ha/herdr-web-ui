@@ -18,6 +18,7 @@ const EXPECTED_PASSIVE_READ_ONLY_TOOLS = [
   "machines.list",
   "sessions.list",
   "sessions.read",
+  "sessions.self",
   "terminals.list",
   "terminals.read",
   "workspaces.list",
@@ -226,6 +227,14 @@ describe("MCP JSON-RPC 2.0 handler & surface filtering", () => {
     await client.close();
   });
 
+  it("only offers machine execution when specifically granted, and never for read-only clients", () => {
+    const client = makeFakeClient(() => Response.json({}));
+    for (const only of [[], ["*"], ["machines.*"], ["machines.exec"]]) {
+      expect(createMcpHandler({ client, only }).tools.some(tool => tool.name === "machines.exec")).toBe(only.includes("machines.exec"));
+    }
+    expect(createMcpHandler({ client, only: ["machines.exec", "tasks.*"], readOnly: true }).tools).toEqual([]);
+  });
+
   it("handles initialize, notifications/initialized, ping, tools/list, and tools/call", async () => {
     const client = makeFakeClient((url) => {
       if (url.includes("/api/machines")) {
@@ -260,7 +269,7 @@ describe("MCP JSON-RPC 2.0 handler & surface filtering", () => {
     const list = (await handler.handleMessage({ jsonrpc: "2.0", id: 2, method: "tools/list" })) as JsonRpcSuccessResponse;
     const listedTools = (list.result as { tools: Array<{ name: string; description: string; inputSchema: unknown }> }).tools;
     expect(listedTools.map((t) => t.name)).toEqual(OVIS_SDK_SURFACE.map((e) => e.name)
-      .filter(name => name !== "sessions.prompt" && name !== "sessions.answer"));
+      .filter(name => name !== "sessions.prompt" && name !== "sessions.answer" && name !== "machines.exec"));
     for (const present of HOST_FILE_TOOLS) {
       expect(listedTools.some((t) => t.name === present)).toBe(true);
     }
@@ -306,7 +315,7 @@ describe("MCP JSON-RPC 2.0 handler & surface filtering", () => {
     });
     const options = { client, only: ["sessions.*", "sessions.prompt", "sessions.answer"] };
     const watch = createMcpHandler({ ...options, readOnly: true });
-    expect(watch.tools.map((tool) => tool.name)).toEqual(["sessions.list", "sessions.read"]);
+    expect(watch.tools.map((tool) => tool.name)).toEqual(["sessions.self", "sessions.list", "sessions.read"]);
     const call = {
       jsonrpc: "2.0", id: 1, method: "tools/call",
       params: { name: "sessions.set_reasoning", arguments: { machineId: "pc2", paneId: "w1:p2", effort: "high", binding: "picker" } },

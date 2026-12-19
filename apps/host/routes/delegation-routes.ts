@@ -11,7 +11,7 @@ import {
 import { agentOf, DelegationRefused, pinTarget } from "../core/index.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
 import { badRequest, isJsonObject, jsonResponse, setRequestRoute } from "../platform/http.ts";
-import { NO_ROUTE, type RouteAnswer, type RouteRequest } from "./route-request.ts";
+import { NO_ROUTE, stillDrives, type RouteAnswer, type RouteRequest } from "./route-request.ts";
 
 const NO_STORE = { "cache-control": "no-store" };
 const refused = (error: DelegationRefused): Response =>
@@ -28,14 +28,6 @@ const text = (value: unknown): value is string => typeof value === "string" && v
 const fromSdk = ({ request, ctx }: RouteRequest): boolean => ctx.peer.kind !== "relay" && fromSdkCaller(request.headers);
 /** a request another PC passed on with this PC's credential: its asker's device does not come along */
 const throughAnotherPc = ({ bridgeAuthorized, ctx }: RouteRequest): boolean => bridgeAuthorized || ctx.peer.kind === "channel";
-
-/** Whether the caller may still drive this PC now: its device not revoked nor made watch only, the LAN gate not closed. */
-function stillDrives({ permissions, ctx }: RouteRequest): boolean {
-  const grant = permissions.terminalGrant(false);
-  if (grant.readOnly) return false;
-  if (grant.deviceId !== undefined && !ctx.services.devices.canDrive(grant.deviceId)) return false;
-  return !(grant.open === true && ctx.services.devices.gated);
-}
 
 /** `work`, or what is there once the caller stopped waiting (the work goes on). */
 async function unlessLeft<T>(work: Promise<T>, signal: AbortSignal, now: () => T): Promise<T> {

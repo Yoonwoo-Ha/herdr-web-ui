@@ -17,7 +17,7 @@ export const mutatingMethod = (method: string): boolean => !["GET", "HEAD", "OPT
 // History includes first prompts. Command rows, document paths, worktrees and plugin logs expose repository data.
 // The PC proxy checks these again when borrowing the other PC's credential.
 const PRIVATE_READS = new Set([
-  "sessions/history", "agent/commands", "pane/commands", "pane/files", "pane/docs",
+  "native-tasks", "sessions/history", "agent/commands", "pane/commands", "pane/files", "pane/docs",
   "plugin/action", "worktree/list", "worktree/inventory",
 ]);
 

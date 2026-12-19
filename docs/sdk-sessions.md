@@ -80,10 +80,11 @@ it is `null`. Show the message to the person choosing, and use Terminal for that
 the `session-target` feature and a driver that can address the selected conversation directly.
 Examples include a Codex turn on a verified thread and commands bound to a specific session.
 
-For Claude Code and Pi, the host decides the target itself. For Claude Code, it checks the
+For Claude Code, Pi and Antigravity, the host decides the target itself. For Claude Code, it checks the
 foreground process against its current session record. For Pi, the running extension must
-confirm the selected branch of a saved session file. A hook report or a file path alone is
-not enough, so an older host gives these two agents no target. Neither does a pane on a
+confirm the selected branch of a saved session file. For Antigravity the host checks the
+foreground owner and the current conversation visit before the paste and Enter. A hook report or a file path alone is
+not enough, so an older host gives these agents no target. Neither does a pane on a
 herdr-core machine bridge, a machine this PC's core reaches (`hc machine add`): its
 processes run there, where this host cannot look. The row's `session` still
 shows only what the runtime reported, and it can be empty beside a target. Treat the binding
@@ -272,6 +273,85 @@ The [ovis-workspace skill](../skills/ovis-workspace/SKILL.md#drive-a-page) walks
 Ovis installs that skill for the agents on its PC and keeps it current with the running version
 ([Keeping the skill at hand](agent-setup.md#keeping-the-skill-at-hand), `ovis skill status`).
 
+## Start a worker in a visible tab
+
+For an agent that runs inside Ovis, `sessions.self` matches its terminal or pane ID and
+the current folder on the local PC. It refuses an ambiguous match or a different folder.
+Run this from the original folder on the same host as the calling agent.
+
+```ts
+const own = await pc.sessions.self({
+    terminalId: process.env.HC_TERMINAL_ID,
+    paneId: process.env.HERDR_PANE_ID,
+    cwd: process.cwd(),
+})
+const key = crypto.randomUUID()
+const task = await pc.tasks.start({
+    from: own.paneId, agent: "codex", label: "Review", key,
+    prompt: "Review the current diff. Do not edit. Report the checks you ran.",
+})
+const latest = await pc.tasks.wait(task.id, { waitMs: 60000 })
+console.log(latest.state, latest.report)
+```
+
+Keep the key before starting. If the reply is lost, submit the identical request with the same
+key to the same host using the same identity. A different request with that key is refused.
+`tasks.list()` and `tasks.read(id)` recover past tasks. Both the caller and the new tab run on
+this PC. For an existing pane use [sessions.delegate](#hand-a-task-to-another-agent).
+
+`tasks.start` accepts `codex`, `claude`, `agy` and `pi`. It opens one ordinary tab in the
+source workspace and starts the agent with its existing permissions. Once the host can
+confirm the target conversation, it sends the prompt through the normal delegation path.
+A short instruction appended to the prompt tells the worker to report the result.
+If the host cannot confirm the conversation, the task ends in `needs_terminal`. Inspect
+the tab in Terminal. The host never retries by sending to an unbound occupant.
+
+Each wait returns on a question, report or end state, or after at most 60 seconds. A timeout
+returns the latest state. Use `taskNeedsAttention` from `@ovis/sdk/core` to decide when to stop
+waiting. A question needs the person. A task released with `tasks.cancel(id, { by: own.paneId })`
+can still be running. Cancellation never closes a tab.
+
+The worker can submit one result using its own pane ID.
+
+```sh
+ovis sdk call tasks.report --input '{"id":"TASK_ID","by":"WORKER_PANE","outcome":"completed","summary":"Ran 12 tests","artifacts":["reports/check.txt"]}'
+```
+
+The report can say `completed`, `blocked` or `failed`. It accompanies the turn state, even
+when the agent cannot prove the turn ended. It is a claim to verify. Ovis checks the
+worker's conversation again and treats `by` as a cooperative caller identifier. It never
+opens or uploads reported paths. Review files with the existing workspace-scoped file tools.
+
+The host keeps up to 256 task records. Finished tasks expire from lookups after 24 hours.
+The private journal in the host state folder stores request digests, pane IDs, state and
+worker reports. Keep credentials out of reports. After a host restart, unfinished work is
+`unknown`. Check Terminal before taking another action. Recovery does not start workers.
+
+## Run a command on a connected PC
+
+`machines.exec` runs a short command via herdr-core. Name the specific PC, an absolute folder
+on it, and the program and arguments separately. It starts no interactive session. It requires
+owner access at the entry PC and a connection that can drive the destination. It runs with the
+core user's permissions. Only give this tool to a trusted agent. MCP requires the exact name
+`machines.exec` in `--only`, even when `machines.*` is present.
+
+```sh
+ovis sdk call machines.exec --input '{"machineId":"builder","cwd":"/work/repo","argv":["git","status","--short"],"timeoutSeconds":15}'
+```
+
+The full client can bound concurrency across a list of selected machines.
+
+```ts
+const results = await client.machines.fanout(["builder", "test-pc"], (machine, _id, signal) =>
+    machine.exec({ cwd: "/work/repo", argv: ["bun", "run", "test"], timeoutSeconds: 60, signal }),
+    { concurrency: 2 })
+```
+
+Inspect `code`, `signal`, `timedOut`, `truncated`, `stdout` and `stderr` for each completed call.
+Output is UTF-8. A nonzero program exit is still a fulfilled call. The default timeout is 30
+seconds and the maximum is 60. An interrupted connection may leave a command running.
+For `outcome_unknown`, inspect the machine before retrying.
+
 ## Hand a task to another agent
 
 An agent in an Ovis pane can give a task to the agent in another open pane. Pass your own pane as `from`, the
@@ -294,13 +374,13 @@ conversation switch or a move of either pane since. It remembers a key for 24 ho
 its delegator, directly or through other panes, is refused by terminal too (`delegation_loop`).
 
 The task's `state` follows that send's own task receipt: `sent`, `accepted`, `working`, then `done`, `failed`,
-`cancelled`, `released` or `unknown`. Codex names its turn, so its task ends as the turn does. Claude Code and Pi
+`cancelled`, `released` or `unknown`. Codex names its turn, so its task ends as the turn does. Claude Code, Pi and Antigravity
 name none: their task follows the pane's status, and ends `unknown` when that turn is over. Read the target's
 conversation for the result. `waiting` means the target asks its person something. A task left without a change
 ends `unknown` after ten minutes (two hours while it runs); a target pane that closes or exits ends its tasks.
 
-Only Codex, Claude Code and Pi take a task: their plain Chat text can be bound to one conversation. Any other pane
-(OpenCode, agy, a shell), or one with no confirmed conversation, is refused before anything is sent
+Only Codex, Claude Code, Antigravity and Pi take a task: their plain Chat text can be bound to one conversation. Any other pane
+(OpenCode or a shell), or one with no confirmed conversation, is refused before anything is sent
 (`delegation_target_required`): use its Terminal.
 
 The send carries the asker's own access: a device revoked, or no longer allowed to drive, before the paste or Enter
@@ -325,7 +405,7 @@ and runs nothing while there is none.
 ## Connect another tool
 
 `ovis mcp --stdio --only 'sessions.*'` exposes session tools except the two prompt tools.
-Add `--read-only` to expose only `sessions.list` and `sessions.read`.
+Add `--read-only` to expose only `sessions.self`, `sessions.list` and `sessions.read`.
 MCP requires each prompt tool by its exact name in `--only`, even when a wildcard
 matches. To let a client show questions and send a person's chosen answer, run
 

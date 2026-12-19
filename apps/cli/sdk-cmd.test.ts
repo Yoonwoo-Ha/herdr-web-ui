@@ -21,6 +21,7 @@ const EXPECTED_PASSIVE_READ_ONLY_TOOLS = [
   "machines.list",
   "sessions.list",
   "sessions.read",
+  "sessions.self",
   "terminals.list",
   "terminals.read",
   "workspaces.list",
@@ -342,6 +343,24 @@ describe("ovis sdk CLI", () => {
     expect(captured.auth).toBe("Device dev-tok-9");
     expect(captured.url).toContain("/api/pane/input");
     expect(JSON.parse(captured.body)).toEqual({ pane_id: "w1:p1", text: "ls -la" });
+  });
+
+  it("exposes native task and machine commands with typed flags and no FAP connection", async () => {
+    const calls: { path: string; input?: unknown }[] = [];
+    const createClient = makeFakeFetchClient((url, init) => {
+      const path = new URL(url).pathname + new URL(url).search;
+      calls.push({ path, ...(typeof init?.body === "string" && { input: JSON.parse(init.body) }) });
+      return Response.json({ id: "x", state: "opening" });
+    });
+    const start = { from: "w:p", key: "test", agent: "agy", prompt: "check" };
+    expect((await runCaptured(["call", "tasks.start", "--input", JSON.stringify(start)], { createClient })).code).toBe(0);
+    expect((await runCaptured(["call", "tasks.wait", "--id", "x", "--wait-ms", "1200"], { createClient })).code).toBe(0);
+    expect((await runCaptured(["call", "machines.exec", "--machine-id", "builder", "--cwd", "/app", "--argv", '["git","status"]'], { createClient })).code).toBe(0);
+    expect(calls).toEqual([
+      { path: "/api/native-tasks/start", input: start },
+      { path: "/api/native-tasks?id=x&wait_ms=1200" },
+      { path: "/api/machines/builder/commands/exec", input: { cwd: "/app", argv: ["git", "status"] } },
+    ]);
   });
 
   it("reads a remote native session page with CLI flags in read-only mode", async () => {

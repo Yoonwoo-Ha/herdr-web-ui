@@ -153,6 +153,8 @@ export function createOvisClient(options: OvisClientOptions): OvisClient {
     machine: (id: string) => machines.get(id),
     agents: local.agents,
     sessions: local.sessions,
+    tasks: local.tasks,
+    exec: options => local.exec(options),
     terminals: local.terminals,
     workspaces: local.workspaces,
     browser: local.browser,
@@ -166,8 +168,11 @@ export function createOvisClient(options: OvisClientOptions): OvisClient {
 }
 
 export { createNativeClient, type NativeClient, type NativeClientOptions } from "./core.ts";
+export type { MachineExecRequest, MachineExecResult } from "../protocol/machine-exec.ts";
+export type { TasksApi } from "./native-tasks.ts";
+export { taskNeedsAttention, type NativeTask, type NativeTaskState, type TaskAgent, type TaskReport, type TaskStart } from "../protocol/native-task.ts";
 export type {
-  LiveSession, ModelChangeOptions, SessionHandle, SessionReadOptions, SessionSendOptions, SessionsApi,
+  LiveSession, ModelChangeOptions, SessionHandle, SessionReadOptions, SelfOptions, SessionSendOptions, SessionsApi,
   CancelDelegationOptions, DelegateOptions, Delegation, DelegationState, DelegationsOptions,
   SessionHistoryOptions, SessionResumeOptions, ConversationResponse, PaneModelChanged,
   PaneModelState, SessionHistoryAgent, SessionHistoryResponse, SessionResumeResponse, SlashCommand,

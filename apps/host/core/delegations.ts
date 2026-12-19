@@ -81,7 +81,7 @@ interface Entry {
   sending?: Sending | undefined;
   /** settles once the send ended and its result is in the record */
   readonly sent: Promise<void>;
-  /** typed with no turn the agent names (Claude, Pi): the task follows the target's own status instead */
+  /** typed with no turn the agent names (Claude, Pi, Agy): the task follows the target's own status instead */
   untracked?: boolean;
   /** the cancel on its way: a second cancel answers what this one does */
   cancelling?: Promise<Delegation> | undefined;

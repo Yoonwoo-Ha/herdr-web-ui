@@ -31,7 +31,7 @@ function fixture() {
 
 it("returns the accepted first-message receipt without an obsolete pane after a runtime change", async () => {
   const { sessions, agents, post } = fixture();
-  spyOn(sessions, "create").mockResolvedValue({ workspace_id: "old", pane_id: "old" });
+  spyOn(sessions, "create").mockResolvedValue({ workspace_id: "old", pane_id: "old", terminal_id: "old" });
   spyOn(agents, "launch").mockResolvedValue({ agent_started: true });
   const result = await post("/api/workspace/create", { agent: { kind: "claude" }, first_message: "hello" });
   expect(result).toMatchObject({ error: { code: "first_message_interrupted" }, first_message: { id: "accepted" } });

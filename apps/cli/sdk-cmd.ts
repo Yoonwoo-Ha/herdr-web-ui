@@ -382,7 +382,7 @@ export function sdkHelp(subcommand?: string): string {
         "Usage: ovis sdk <command> [arguments]",
         "",
         "Inspect and invoke SDK tools on an existing Ovis host.",
-        "Use sessions.* for native Ovis agent panes and agents.* for FAP threads.",
+        "Use tasks.* for new native jobs, sessions.* for native Ovis agent panes and agents.* for FAP threads.",
         "",
         "Commands:",
         "  list [--read-only] [--json]               List available SDK tools",

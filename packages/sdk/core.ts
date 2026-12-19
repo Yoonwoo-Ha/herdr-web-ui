@@ -1,10 +1,13 @@
+import { EXEC_PATH, validMachineExec, type MachineExecRequest, type MachineExecResult } from "../protocol/machine-exec.ts";
+import { machinePath } from "../protocol/machines.ts";
 import { createBrowserApi } from "./browser.ts";
 import { assertKnownKeys, OvisError } from "./errors.ts";
 import { openOvisEvents, type OvisEventsOptions, type TrackEventStream } from "./events.ts";
 import { createFilesApi } from "./files.ts";
+import { createTasksApi } from "./native-tasks.ts";
 import { createSessionsApi } from "./sessions.ts";
 import { createTerminalsApi } from "./terminals.ts";
-import { assertValidMachineId, createHttpTransport, type HttpTransportOptions, type OvisTransport } from "./transport.ts";
+import { assertValidMachineId, createHttpTransport, sendSessionChange, type HttpTransportOptions, type OvisTransport } from "./transport.ts";
 import { createUsageApi } from "./usage.ts";
 import { createWorkspacesApi } from "./workspaces.ts";
 
@@ -23,6 +26,12 @@ export function createNativeClient(options: NativeClientOptions, machineId = "lo
   return {
     id,
     terminals,
+    async exec(options: MachineExecRequest & { readonly signal?: AbortSignal | undefined }): Promise<MachineExecResult> {
+      const { signal, ...input } = options;
+      if (!validMachineExec(input)) throw new OvisError({ kind: "usage", code: "invalid_exec", message: "Pass argv, cwd and optional timeoutSeconds (1 to 60)." });
+      return sendSessionChange<MachineExecResult>(transport, machinePath(id, EXEC_PATH), input, signal);
+    },
+    tasks: createTasksApi(transport, id),
     sessions: createSessionsApi(transport, terminals, id, track),
     workspaces: createWorkspacesApi(transport, id),
     browser: createBrowserApi(transport, id),
@@ -38,7 +47,10 @@ export function createNativeClient(options: NativeClientOptions, machineId = "lo
 export { OvisError, isOvisError, toSafeErrorPayload } from "./errors.ts";
 export { createHttpTransport, type HttpTransportOptions, type OvisTransport } from "./transport.ts";
 export type { OvisEvent, OvisEventStream, OvisEventsOptions, SessionEvent, SessionEventStream } from "./events.ts";
-export type { CancelDelegationOptions, DelegateOptions, DelegationsOptions, LiveSession, ModelChangeOptions, SessionHandle, SessionReadOptions, SessionsApi } from "./sessions.ts";
+export type { MachineExecRequest, MachineExecResult } from "../protocol/machine-exec.ts";
+export type { TasksApi } from "./native-tasks.ts";
+export { taskNeedsAttention, type NativeTask, type NativeTaskState, type TaskAgent, type TaskReport, type TaskStart } from "../protocol/native-task.ts";
+export type { CancelDelegationOptions, DelegateOptions, DelegationsOptions, LiveSession, ModelChangeOptions, SessionHandle, SessionReadOptions, SelfOptions, SessionsApi } from "./sessions.ts";
 export type { Delegation, DelegationState } from "../protocol/delegation.ts";
 export type { SessionHistoryOptions } from "./session-requests.ts";
 export type { SessionResumeOptions } from "./session-history.ts";
