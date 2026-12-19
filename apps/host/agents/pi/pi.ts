@@ -22,6 +22,8 @@ import { piAgentDir } from "./pi-models.ts";
 import { authorizedTranscript, unwrittenSession } from "../common/transcript-store.ts";
 import { PI_BUILTIN_REGISTRY } from "../../skills/pi.ts";
 import { userHome } from "../../../../packages/protocol/user-home.ts";
+import type { AgentSessionInfo } from "../../../../packages/protocol/runtime-api.ts";
+import { processStartedAtAsync } from "../../platform/process-start.ts";
 export { transcriptInStore as piTranscriptInStore, unwrittenSession } from "../common/transcript-store.ts";
 
 /**
@@ -71,6 +73,15 @@ export type PiTranscriptOptions = {
   onRound?: (() => void) | undefined;
   /** A file-only legacy bridge cannot identify the branch for Chat. */
   requireBranch?: boolean;
+  /**
+   * A write check that may name a session Pi has not written yet (a fresh start whose own extension says its branch is
+   * readable and empty), as `{ unwritten, fresh }`. Without it such a Pi names no session, as before.
+   */
+  allowFresh?: boolean;
+  /** Also name the extension's process start in a written answer (`started`), for a pin that was made on a fresh start. */
+  withStart?: boolean;
+  /** A process's start as the OS tells it (processStartedAtAsync by default). */
+  processStart?: (pid: number) => Promise<number | null>;
   /** The pane's pi processes this lookup went by, for a caller that names one of them alongside its answer. */
   onResolved?: ((pis: readonly { pid: number; cwd?: string | null }[]) => void) | undefined;
   home?: string;
@@ -359,17 +370,27 @@ export async function bridgeState(socket: string, signal?: AbortSignal, platform
  * runs no herdr pi integration, so its agent.get names no session (#2935). Only that process's own
  * socket, in its own agent directory, answering for its pid, counts; the store checks still follow.
  */
-async function extensionSession(pi: PiForegroundBridge, confirm: boolean, platform: NodeJS.Platform = process.platform) {
+async function extensionSession(pi: PiForegroundBridge, confirm: boolean, platform: NodeJS.Platform = process.platform, allowFresh = false) {
   const state = await bridgeState(pi.socket, undefined, platform);
   if (state?.pid !== pi.pid || typeof state.sessionFile !== "string" || !state.sessionFile.trim()) return null;
   if (!await pi.still()) return null;
   const again = await bridgeState(pi.socket, undefined, platform);
   if (again?.pid !== pi.pid || again.sessionFile !== state.sessionFile) return null;
   const { selection } = again;
+  // A session that has just started: both reads say so explicitly, and neither names a branch. Only a caller that asks
+  // for it (`allowFresh`) sees it; for any other the empty branch is no session, as before.
+  if (allowFresh && selection === null && state.selection === null && state.fresh === true && again.fresh === true) {
+    const firstGen = state.freshGeneration, secondGen = again.freshGeneration;
+    if (firstGen !== undefined || secondGen !== undefined) {
+      if (typeof firstGen !== "string" || !/^\S{1,128}$/.test(firstGen) || firstGen !== secondGen) return null;
+      return { path: state.sessionFile, selection: undefined, fresh: true as const, freshGeneration: firstGen };
+    }
+    return { path: state.sessionFile, selection: undefined, fresh: true as const, freshGeneration: undefined };
+  }
   if (selection !== undefined && (!selection || typeof selection.leaf !== "string" || !selection.leaf.trim()
     || selection.leaf.length > 256 || typeof selection.generation !== "string" || !/^\S{1,128}$/.test(selection.generation))) return null;
   if (confirm && selection?.generation !== state.selection?.generation) return null;
-  return { path: state.sessionFile, selection };
+  return { path: state.sessionFile, selection, fresh: false as const };
 }
 
 /** The web UI extension's socket of this pi process, in that process's own agent directory, when it is the user's own. */
@@ -681,7 +702,11 @@ export async function piTranscriptPath(
   options: PiTranscriptOptions = {},
 ): Promise<{ path: string; agentDir: string | null; identity: string; selection?: PiBranchSelection;
   /** a write check's: the file as the extension named it, as Pi wrote it (herdr's own report names exactly this) */
-  named?: string } | { unwritten: { id: string; path: string } } | null> {
+  named?: string;
+  /** the extension's Pi process, with its start, when the lookup asked for it (`withStart`) */
+  process?: { pid: number; started: number } } | { unwritten: { id: string; path: string };
+  /** the file as the extension named it, the one Pi process (with its start) whose extension said its branch is empty, and that bridge's branch generation */
+  fresh?: { named: string; pid: number; started: number; generation?: string } } | null> {
   const agent = options.agent === undefined ? await agentGet(paneId).catch(() => null) : options.agent;
   // every record herdr gave is told, also one this lookup then refuses (another label, another report)
   if (agent) options.onAgent?.(agent);
@@ -703,10 +728,11 @@ export async function piTranscriptPath(
   if (piProcesses.length > 0) options.onForegroundPi?.();
   // the pis just resolved, not the pane snapshot they were resolved from
   const bridge = piProcesses.length === 1 ? await piForegroundBridge(paneId, undefined, { ...options, processInfo: undefined, processes: piProcesses }) : null;
-  const live = bridge && await extensionSession(bridge, options.confirmExtensionSession === true, platform);
+  const live = bridge && await extensionSession(bridge, options.confirmExtensionSession === true, platform, options.allowFresh === true);
+  const fresh = live?.fresh === true;
   // A reported file alone can serve history, never authorize a pending write.
-  if (options.requireBranch && options.confirmExtensionSession && !live?.selection) return null;
-  if (bridge && (!live || ((options.requireBranch || options.confirmExtensionSession) && !live.selection))) return null;
+  if (options.requireBranch && options.confirmExtensionSession && !live?.selection && !fresh) return null;
+  if (bridge && (!live || ((options.requireBranch || options.confirmExtensionSession) && !live.selection && !fresh))) return null;
   if (options.confirmExtensionSession && live && !absent && live.path !== session.value) return null;
   const reported = live?.path ?? (absent ? null : session.value);
   if (reported === null) return null;
@@ -743,20 +769,24 @@ export async function piTranscriptPath(
   const authorized = proofs.get(matches[0]!) ?? null;
   const named = piProcesses.length === 0 ? UNREAD : agentDirs.size === 1 ? [...agentDirs.values()][0] ?? null : null;
   const agentDir = named !== UNREAD ? named : bridge && live ? dirname(dirname(bridge.socket)) : bridgeAgentDirOwning(matches[0]!);
+  if (fresh) return freshSession(paneId, options, { agent, session, bridge: bridge!, live: live!, reported, store: matches[0]!, platform });
   if (authorized !== null) {
     if (authorized.size === 0n) return null;
+    const proc = options.withStart && bridge ? await startedProcess(bridge.pid, options.processStart) : undefined;
+    if (options.withStart && !proc) return null;
     if (options.confirmExtensionSession && bridge && live?.selection) {
       // One last round before a write: herdr's record (report and terminal), the pane's one Pi in front, and the extension's
       // branch proof are read at once; then the file is authorized again without yielding. A change from before this round
       // is seen. One during it is not: herdr cannot compare and write in one call, and this round is the window left.
       options.onRound?.();
-      const [again, front, last] = await Promise.all([
+      const [again, front, last, started] = await Promise.all([
         (options.agentAfter ?? (() => agentGet(paneId)))().catch(() => null).then((record) => {
           if (record) options.onAgent?.(record);
           return record;
         }),
         bridge.still().catch(() => false),
         bridgeState(bridge.socket, undefined, platform),
+        proc ? startedProcess(bridge.pid, options.processStart) : Promise.resolve(undefined),
       ]);
       const before = agentSessionKey(session ?? null), after = agentSessionKey(again?.agent_session ?? null);
       // A report that appeared meanwhile passes when it is herdr's own, of the extension's file.
@@ -765,13 +795,67 @@ export async function piTranscriptPath(
       if (!again || labelledAgent(again.agent) !== "pi" || again.terminal_id !== agent.terminal_id || (after !== before && !appeared) || !front) return null;
       if (last?.pid !== bridge.pid || last.sessionFile !== live.path || last.selection?.generation !== live.selection.generation
         || typeof last.selection.leaf !== "string" || !last.selection.leaf.trim() || last.selection.leaf.length > 256) return null;
+      if (proc && (started == null || started.started !== proc.started)) return null;
       const file = authorizedTranscript(reported, matches[0]!);
       if (file?.path !== authorized.path || file.identity !== authorized.identity || file.size === 0n) return null;
-      return { path: authorized.path, named: reported, agentDir, identity: authorized.identity, selection: last.selection };
+      return { path: authorized.path, named: reported, agentDir, identity: authorized.identity, selection: last.selection, ...(proc ? { process: proc } : {}) };
     }
     return { path: authorized.path, agentDir, identity: authorized.identity, ...(live?.selection ? { selection: live.selection } : {}) };
   }
   if (live?.selection) return null;
   const unwritten = unwrittenSession(reported, matches[0]!);
   return unwritten === null ? null : { unwritten };
+}
+
+/** A Pi process's pid with its start, or null when the start cannot be read: nothing binds to a process that cannot be told apart from its pid's next user. */
+async function startedProcess(pid: number, startOf: (pid: number) => Promise<number | null> = processStartedAtAsync): Promise<{ pid: number; started: number } | null> {
+  const started = await startOf(pid).catch(() => null);
+  return started === null ? null : { pid, started };
+}
+
+/**
+ * A Pi that has just started: its own extension said, twice, that its branch is readable and holds no entry, so
+ * nothing is written and no branch exists to pin. The session is the prospective file the extension names, and only that
+ * (`unwrittenSession`: absent, in this process's store, named as Pi names a session file), bound to the one Pi process
+ * (pid and start). A last round, before the answer is used, reads the extension, the front and herdr's record again;
+ * anything that moved meanwhile, or a file that now exists, names no session (a later lookup finds the written one).
+ */
+async function freshSession(
+  paneId: string,
+  options: PiTranscriptOptions,
+  { agent, session, bridge, live, reported, store, platform }: {
+    agent: NonNullable<Awaited<ReturnType<typeof agentGet>>>; session: AgentSessionInfo | null | undefined;
+    bridge: PiForegroundBridge; live: { path: string; freshGeneration?: string | undefined }; reported: string; store: string; platform: NodeJS.Platform;
+  },
+): Promise<{ unwritten: { id: string; path: string }; fresh: { named: string; pid: number; started: number; generation?: string } } | null> {
+  // only a write check that confirms the extension twice, with the branch required, takes an unwritten session
+  if (!options.confirmExtensionSession || !options.requireBranch) return null;
+  const unwritten = unwrittenSession(reported, store);
+  if (unwritten === null || piUnwrittenHeaderId(unwritten.path) === null) return null;
+  const before = await startedProcess(bridge.pid, options.processStart);
+  if (before === null) return null;
+  options.onRound?.();
+  const [again, front, last, started] = await Promise.all([
+    (options.agentAfter ?? (() => agentGet(paneId)))().catch(() => null).then((record) => {
+      if (record) options.onAgent?.(record);
+      return record;
+    }),
+    bridge.still().catch(() => false),
+    bridgeState(bridge.socket, undefined, platform),
+    startedProcess(bridge.pid, options.processStart),
+  ]);
+  const key = agentSessionKey(session ?? null), after = agentSessionKey(again?.agent_session ?? null);
+  const appeared = key === null && after !== null && again?.agent_session?.agent === "pi" && again.agent_session.source === "herdr:pi"
+    && again.agent_session.kind === "path" && again.agent_session.value === live.path;
+  if (!again || labelledAgent(again.agent) !== "pi" || again.terminal_id !== agent.terminal_id || (after !== key && !appeared) || !front) return null;
+  if (last?.pid !== bridge.pid || last.sessionFile !== live.path || last.fresh !== true || last.selection !== null) return null;
+  if (last.freshGeneration !== live.freshGeneration) return null;
+  if (started === null || started.started !== before.started) return null;
+  // still absent after the last read, still where Pi's store is
+  const still = unwrittenSession(reported, store);
+  if (still === null || still.path !== unwritten.path) return null;
+  return {
+    unwritten: still,
+    fresh: { named: reported, pid: before.pid, started: before.started, ...(live.freshGeneration !== undefined ? { generation: live.freshGeneration } : {}) },
+  };
 }

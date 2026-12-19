@@ -612,6 +612,39 @@ describe("Pi delivery transcript matching", () => {
     expect(matchPiDeliveries(path, [candidate("r1", "first", anchor)])).toEqual({ consumed: ["r1"], changed: [], retry: false });
   });
 
+  it("confirms a first send on an unwritten session by the branch the extension names once the file exists", () => {
+    const path = join(dir(), "session.jsonl");
+    const session = crypto.randomUUID();
+    const anchor = capturePiDeliveryAnchorAttempt(path, true, session).anchor!;
+    writeFileSync(path, header(session) + entry("u1", null, "user", "first") + entry("a1", "u1", "assistant", "answer"));
+    expect(matchPiDeliveries(path, [{ ...candidate("r1", "first", anchor), selection: { generation: "g1", leaf: "a1" } }]))
+      .toEqual({ consumed: ["r1"], changed: [], retry: false });
+  });
+
+  it("still holds a first send on an unwritten session when the branch the extension names is not the file's", () => {
+    const path = join(dir(), "session.jsonl");
+    const session = crypto.randomUUID();
+    const anchor = capturePiDeliveryAnchorAttempt(path, true, session).anchor!;
+    writeFileSync(path, header(session) + entry("u1", null, "user", "first") + entry("a1", "u1", "assistant", "answer"));
+    expect(matchPiDeliveries(path, [{ ...candidate("r1", "first", anchor), selection: { generation: "g1", leaf: "other" } }]).consumed).toEqual([]);
+  });
+
+  it("refuses a fresh unwritten anchor with a generation when a post-Enter branch switch changes generation", () => {
+    const path = join(dir(), "session.jsonl");
+    const session = crypto.randomUUID();
+    const anchor = { ...capturePiDeliveryAnchorAttempt(path, true, session).anchor!, generation: "g1" };
+    // Even if another user message appears on a sibling branch (which plain-text fallback would otherwise match),
+    // a generation change marks the receipt changed rather than confirmed.
+    writeFileSync(path, header(session) + entry("u1", null, "user", "unrelated on sibling branch") + entry("a1", "u1", "assistant", "answer"));
+    expect(matchPiDeliveries(path, [{ ...candidate("r1", "first", anchor), selection: { generation: "g2", leaf: "a1" } }]))
+      .toEqual({ consumed: [], changed: ["r1"], retry: false });
+    expect(matchPiDeliveries(path, [{ ...candidate("r1", "first", anchor) }]))
+      .toEqual({ consumed: [], changed: ["r1"], retry: false });
+    // Matching generation still confirms the first send.
+    expect(matchPiDeliveries(path, [{ ...candidate("r1", "unrelated on sibling branch", anchor), selection: { generation: "g1", leaf: "a1" } }]))
+      .toEqual({ consumed: ["r1"], changed: [], retry: false });
+  });
+
   it("does not consume a pre-anchor identical turn that a later branch switch makes active", () => {
     const path = join(dir(), "branches.jsonl");
     writeFileSync(path, header() + entry("root", null, "assistant", "root")

@@ -38,8 +38,15 @@ export interface PendingIdentity {
    * nothing was asked. The pin is made once and never replaced; the two only move in place, so every copy of the message (its
    * held receipt, a resend of it) keeps what any of them saw.
    */
-  piSession?: { readonly path: string; readonly named: string; readonly fileIdentity: string | null; readonly selection?: string | undefined;
+  piSession?: { path: string; named: string; fileIdentity: string | null; selection?: string | undefined;
     readonly agentDir?: string | undefined;
+    /**
+     * An unwritten pin: a Pi that had just started (its own extension said its branch is readable and empty) and the session
+     * file it will write, not on disk yet. It binds the prospective path to this one process (pid and start); it holds only
+     * while that file is still absent, or is that same file written by that same process, when it upgrades once to a normal
+     * pin (pi-target.ts checkPiTarget). Any other path, process or state holds the message.
+     */
+    unwritten?: { readonly pid: number; readonly started: number; readonly generation?: string };
     seenAt?: number; missedAt?: number;
     /** when a read, of any send of the message, last showed the report lost: every send under way then is held */
     lostAt?: number };

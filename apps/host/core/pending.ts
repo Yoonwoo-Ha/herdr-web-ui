@@ -30,6 +30,7 @@ import { typingGuards } from "../terminal/input-guard.ts";
 import { claudeGeneration, foregroundChoice, localClaude } from "../agents/claude/claude-selection.ts";
 import { claudeForegroundSession, isClaudeProcess } from "../agents/claude/claude-sessions.ts";
 import { HerdrError, type HerdrFailureView, paneGet, paneProcessInfo, paneRead, type ProcessInfo } from "../herdr/client.ts";
+import { withCheck } from "../herdr/channel.ts";
 import { claudeHeldIsGrey, isClaudeHeld } from "../agents/claude/claude-input.ts";
 import { codexQuestionsCollapsed, parseInteractivePrompt, waitingKindOf } from "../panes/prompt-read.ts";
 import { heldCandidate } from "../panes/command-sends.ts";
@@ -795,7 +796,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
    */
   async function noMaskedPrompt(paneId: string, cols: number | undefined, pinned: PendingIdentity | null, pane?: HerdrPane): Promise<string> {
     const pi = pinned?.piSession;
-    if (pinned?.agent === "pi" && !pi) throw new HerdrError(PI_SESSION_UNKNOWN.code, PI_SESSION_UNKNOWN.message);
+    if (pinned?.agent === "pi" && !pi) throw withCheck(new HerdrError(PI_SESSION_UNKNOWN.code, PI_SESSION_UNKNOWN.message), "pi-session-unpinned");
     if (pinned !== null && pi !== undefined) {
       checkPiTarget(pinned, await piTarget(paneId, pinned));
       await stillInFront(paneId, pinned.processPid, pinned, false, pane);

@@ -10,7 +10,7 @@ import { samePendingIdentity, type PendingIdentity, type ReportRead } from "../p
 
 type Pin = NonNullable<PendingIdentity["piSession"]>;
 /** The pin one confirmed lookup makes, and the terminal of the herdr record it went by. */
-type Seen = Pin & { readonly terminalId: string };
+type Seen = Pin & { readonly terminalId: string; readonly process?: { readonly pid: number; readonly started: number } };
 /** One confirmed lookup: what piTranscriptPath found, the pin it makes when it confirmed one, and every read of herdr's record it made. */
 type Look = { readonly found: Awaited<ReturnType<typeof piTranscriptPath>>; readonly seen: Seen | undefined; readonly reads: readonly ReportRead[] };
 
@@ -84,7 +84,7 @@ export function snapshotRead(report: AgentSessionInfo | null, asked: number): Re
 async function look(paneId: string, options: PiTranscriptOptions = {}, askedAt = reportClock(), answered?: (read: ReportRead) => void): Promise<Look> {
   const reads: ReportRead[] = [];
   let terminalId: string | undefined, roundAt = askedAt;
-  const found = await piTranscriptPath(paneId, undefined, { confirmExtensionSession: true, requireBranch: true, ...options,
+  const found = await piTranscriptPath(paneId, undefined, { confirmExtensionSession: true, requireBranch: true, allowFresh: true, ...options,
     onRound: () => { roundAt = reportClock(); },
     onAgent: (agent) => {
       terminalId ??= agent.terminal_id;
@@ -92,9 +92,16 @@ async function look(paneId: string, options: PiTranscriptOptions = {}, askedAt =
       reads.push(read);
       answered?.(read);
     } }).catch(() => null);
+  if (found && "unwritten" in found && found.fresh && terminalId !== undefined) {
+    const { pid, started, named, generation } = found.fresh;
+    const unwritten = { pid, started, ...(generation !== undefined ? { generation } : {}) };
+    const fresh: Seen = { path: found.unwritten.path, named, fileIdentity: null, unwritten, process: { pid, started }, terminalId };
+    return { found, seen: reportHolds(fresh, reads) ? undefined : fresh, reads };
+  }
   if (!found || !("path" in found) || found.named === undefined || terminalId === undefined) return { found, seen: undefined, reads };
   const seen: Seen = { path: found.path, named: found.named, fileIdentity: found.identity, selection: found.selection?.generation,
-    ...(found.agentDir !== null ? { agentDir: found.agentDir } : {}), terminalId };
+    ...(found.agentDir !== null ? { agentDir: found.agentDir } : {}), terminalId,
+    ...(found.process ? { process: found.process } : {}) };
   // its own reads give the pin it makes its first evidence (piTranscriptPath already refuses reads that would hold here)
   return { found, seen: reportHolds(seen, reads) ? undefined : seen, reads };
 }
@@ -104,7 +111,8 @@ async function look(paneId: string, options: PiTranscriptOptions = {}, askedAt =
  * herdr answers them, or (no message) a roster's, which only wants the target it confirms (session-targets.ts).
  */
 export async function piTarget(paneId: string, pinned?: PendingIdentity): Promise<Look> {
-  return look(paneId, {}, undefined, pinned && ((read) => keepRead(pinned, read)));
+  // a pin made on a fresh start needs the process start of a written answer too, to upgrade
+  return look(paneId, pinned?.piSession?.unwritten ? { withStart: true } : {}, undefined, pinned && ((read) => keepRead(pinned, read)));
 }
 
 /**
@@ -125,8 +133,27 @@ export function piBinding(pane: HerdrPane, target: Pin | undefined, lifetime: st
  */
 export function checkPiTarget(pinned: PendingIdentity, { seen, reads }: Pick<Look, "seen" | "reads">): void {
   const pin = pinned.piSession;
-  if (!pin || reportHolds(pin, reads) || piPinLost(pinned) || !seen || seen.path !== pin.path || seen.selection !== pin.selection
-    || (pin.fileIdentity !== null && seen.fileIdentity !== pin.fileIdentity) || seen.terminalId !== pinned.terminalId) {
+  if (!pin || reportHolds(pin, reads) || piPinLost(pinned) || !seen || seen.path !== pin.path || seen.terminalId !== pinned.terminalId) {
+    throw piChanged("pi-pin-lost");
+  }
+  if (pin.unwritten) {
+    // the same process (pid and start) and the same path: still unwritten, or written since by that process
+    const now = seen.process;
+    if (!now || now.pid !== pin.unwritten.pid || now.started !== pin.unwritten.started) throw piChanged("pi-pin-lost");
+    if (seen.unwritten) {
+      if (pin.unwritten.generation !== undefined && seen.unwritten.generation !== pin.unwritten.generation) throw piChanged("pi-pin-lost");
+      return;
+    }
+    // The file now exists and the extension names a branch: the pin upgrades once, in place (every copy of the message
+    // shares it), to what a lookup of a written session pins.
+    if (seen.fileIdentity === null || seen.selection === undefined || seen.named !== pin.named) throw piChanged("pi-pin-lost");
+    if (pin.unwritten.generation !== undefined && seen.selection !== pin.unwritten.generation) throw piChanged("pi-pin-lost");
+    delete pin.unwritten;
+    pin.fileIdentity = seen.fileIdentity;
+    pin.selection = seen.selection;
+    return;
+  }
+  if (seen.unwritten || seen.selection !== pin.selection || (pin.fileIdentity !== null && seen.fileIdentity !== pin.fileIdentity)) {
     throw piChanged("pi-pin-lost");
   }
 }
@@ -138,7 +165,7 @@ export function checkPiTarget(pinned: PendingIdentity, { seen, reads }: Pick<Loo
  */
 export function pinPiTarget(identity: PendingIdentity, { seen, reads }: Look): boolean {
   if (!identity.piSession && seen) {
-    const { terminalId: _terminalId, ...pin } = seen;
+    const { terminalId: _terminalId, process: _process, ...pin } = seen;
     identity.piSession = pin;
   }
   if (!identity.piSession) return false;
@@ -193,7 +220,11 @@ export async function piReceiptAnchor(paneId: string, identity: PendingIdentity)
   // Pi 1.3 names a prospective file `<UTC timestamp>_<session UUID>.jsonl`; its header
   // carries only that UUID. Anything outside the exact contract is confirmation-unavailable.
   const expected = piUnwrittenHeaderId(found.unwritten.path);
-  return expected === null ? null : capturePiDeliveryAnchorRetrying(found.unwritten.path, true, expected);
+  if (expected === null) return null;
+  const anchor = await capturePiDeliveryAnchorRetrying(found.unwritten.path, true, expected);
+  if (anchor === null) return null;
+  const generation = found.fresh?.generation ?? identity.piSession?.unwritten?.generation;
+  return generation === undefined ? anchor : { ...anchor, generation };
 }
 
 /**

@@ -328,7 +328,7 @@ export function createTargetWriter(
     // same-PID branch switch during `stillInFront` cannot commit paste or Enter into the wrong branch.
     if (identity.agent === "pi") {
       if (!identity.piSession) {
-        return fail(new HerdrError("input_not_ready", "Pi's session could not be confirmed; review the saved message before sending it"));
+        return fail(withCheck(new HerdrError("input_not_ready", "Pi's session could not be confirmed; review the saved message before sending it"), "pi-session-unpinned"));
       }
       try {
         checkPiTarget(identity, await piTarget(paneId, identity));

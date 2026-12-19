@@ -306,7 +306,11 @@ export function matchPiDeliveries(path: string, receipts: readonly PiDeliveryCan
     let afterMatched = -1;
     for (const [index, candidate] of candidates.entries()) {
       const { anchor } = candidate;
-      if (anchor.generation !== candidate.selection?.generation || anchor.path !== path || anchor.file !== null && anchor.file !== file || anchor.session !== session
+      // A `file: null` anchor that carries the fresh session's bridge generation still enforces generation matching so a
+      // post-Enter `/tree` branch switch cannot mis-confirm a receipt on a sibling branch. Only a legacy `file: null`
+      // anchor without `generation` waives it.
+      if (anchor.generation !== candidate.selection?.generation && (anchor.file !== null || anchor.generation !== undefined)
+        || anchor.path !== path || anchor.file !== null && anchor.file !== file || anchor.session !== session
         || size < anchor.size || tailAt(fd, anchor.size) !== anchor.prefix) {
         changed.push(candidate.id); continue;
       }
