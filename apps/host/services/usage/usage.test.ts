@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import * as fs from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { UsageReport } from "../../../../packages/protocol/protocol.ts";
@@ -819,6 +820,18 @@ describe("providers", () => {
     ]);
   });
 
+  it.skipIf(process.platform === "win32")("lists a Codex account whose ~/.codex-* dir is the user's own link to their folder", async () => {
+    signInCodex(NOW / 1000 + 3600, ".codex", "user-1", "work@example.com");
+    signInCodex(NOW / 1000 + 7200, "dotfiles-codex", "user-2", "me@example.com");
+    symlinkSync(join(home, "dotfiles-codex"), join(home, ".codex-personal"), "dir");
+    replies.set(CODEX_USAGE, codexReply());
+    const report = await new UsageService(context(), only("codex")).report();
+    expect(report.providers.map((usage) => [usage.key, usage.account])).toEqual([
+      ["codex:user-1__acct-1", "work@example.com"],
+      ["codex:user-2__acct-1", "me@example.com"],
+    ]);
+  });
+
   it("keeps workspace-only Codex credentials without a user ID place-keyed so different team members never collide", async () => {
     const tokenFor = (email: string) => jwt({ exp: NOW / 1000 + 3600, "https://api.openai.com/auth": { chatgpt_plan_type: "team" }, "https://api.openai.com/profile": { email } });
     write(join(home, ".codex", "auth.json"), { tokens: { access_token: tokenFor("alice@team.test"), account_id: "ws-shared" } });
@@ -878,6 +891,68 @@ describe("providers", () => {
     const report = await new UsageService(context("darwin"), only("claude")).report();
     expect(report.providers.map((usage) => [usage.key, usage.account])).toEqual([["claude:uuid-1", "me@example.com"], ["claude:uuid-2", "work@example.com"]]);
     expect(requests.map((request) => (request.init.headers as Record<string, string>)["authorization"])).toEqual(["Bearer personal", "Bearer work"]);
+  });
+
+  it.skipIf(process.platform === "win32")("finds a second Claude account whose ~/.claude-* config dir is the user's own link, keyed by the link's path", async () => {
+    const credentials = (token: string) => JSON.stringify({ claudeAiOauth: { accessToken: token, expiresAt: NOW + HOUR } });
+    // a second config dir that links back to ~/.claude: Claude Code keeps that account's .claude.json in ~/.claude and
+    // names its keychain item after the link's path, as CLAUDE_CONFIG_DIR gave it
+    const link = join(home, ".claude-work");
+    write(join(home, ".claude", ".claude.json"), { oauthAccount: { accountUuid: "uuid-2", emailAddress: "work@example.com" } });
+    symlinkSync(join(home, ".claude"), link, "dir");
+    keychain.set("Claude Code-credentials|me", { status: "found", value: credentials("personal") });
+    keychain.set(`Claude Code-credentials-${createHash("sha256").update(link).digest("hex").slice(0, 8)}|me`, { status: "found", value: credentials("work") });
+    write(join(home, ".claude.json"), { oauthAccount: { accountUuid: "uuid-1", emailAddress: "me@example.com" } });
+    replies.set(CLAUDE_USAGE, { body: { five_hour: { utilization: 1, resets_at: null } } });
+    const report = await new UsageService(context("darwin"), only("claude")).report();
+    expect(report.providers.map((usage) => [usage.key, usage.account])).toEqual([["claude:uuid-1", "me@example.com"], ["claude:uuid-2", "work@example.com"]]);
+    expect(requests.map((request) => (request.init.headers as Record<string, string>)["authorization"])).toEqual(["Bearer personal", "Bearer work"]);
+  });
+
+  it.skipIf(process.platform === "win32")("reads a sign-in once where a ~/.claude-* link and the default home share ~/.claude's credentials file", async () => {
+    write(join(home, ".claude", ".credentials.json"), { claudeAiOauth: { accessToken: "shared", expiresAt: NOW + HOUR } });
+    write(join(home, ".claude.json"), { oauthAccount: { accountUuid: "uuid-1", emailAddress: "me@example.com" } });
+    symlinkSync(join(home, ".claude"), join(home, ".claude-work"), "dir");
+    replies.set(CLAUDE_USAGE, { body: { five_hour: { utilization: 1, resets_at: null } } });
+    const report = await new UsageService(context("linux"), only("claude")).report();
+    expect(report.providers.map((usage) => [usage.key, usage.account])).toEqual([["claude:uuid-1", "me@example.com"]]);
+    expect(requests.map((request) => (request.init.headers as Record<string, string>)["authorization"])).toEqual(["Bearer shared"]);
+  });
+
+  it.skipIf(process.platform === "win32")("skips a ~/.claude-* link that is not the user's own, leads to a folder not theirs, or names no folder", async () => {
+    const credentials = (token: string) => JSON.stringify({ claudeAiOauth: { accessToken: token, expiresAt: NOW + HOUR } });
+    const linkTo = (name: string, target: string) => {
+      const link = join(home, name);
+      symlinkSync(join(home, target), link);
+      keychain.set(`Claude Code-credentials-${createHash("sha256").update(link).digest("hex").slice(0, 8)}|me`, { status: "found", value: credentials(name) });
+      return link;
+    };
+    write(join(home, "theirs", ".claude.json"), { oauthAccount: { accountUuid: "uuid-3" } });
+    write(join(home, "plain.json"), {});
+    const foreignLink = linkTo(".claude-foreign-link", "theirs");
+    const foreignTarget = linkTo(".claude-foreign-target", "theirs");
+    linkTo(".claude-gone", "nowhere");
+    linkTo(".claude-file", "plain.json");
+    keychain.set("Claude Code-credentials|me", { status: "found", value: credentials("personal") });
+    write(join(home, ".claude.json"), { oauthAccount: { accountUuid: "uuid-1", emailAddress: "me@example.com" } });
+    replies.set(CLAUDE_USAGE, { body: { five_hour: { utilization: 1, resets_at: null } } });
+    // another user's link, and an own link whose folder is another user's
+    const foreign = <T extends (...args: never[]) => fs.Stats | fs.BigIntStats | undefined>(original: T, path: string): T => ((...args: Parameters<T>) => {
+      const info = Reflect.apply(original, fs, args) as fs.Stats | undefined;
+      if (info && args[0] === path) info.uid += 1;
+      return info;
+    }) as T;
+    const { lstatSync, statSync } = fs;
+    const lstat = spyOn(fs, "lstatSync").mockImplementation(foreign(lstatSync, foreignLink));
+    const stat = spyOn(fs, "statSync").mockImplementation(foreign(statSync, foreignTarget));
+    try {
+      const report = await new UsageService(context("darwin"), only("claude")).report();
+      expect(report.providers.map((usage) => usage.key)).toEqual(["claude:uuid-1"]);
+      expect(requests.map((request) => (request.init.headers as Record<string, string>)["authorization"])).toEqual(["Bearer personal"]);
+    } finally {
+      lstat.mockRestore();
+      stat.mockRestore();
+    }
   });
 
   it("reads the Claude credentials file where there is no keychain", async () => {

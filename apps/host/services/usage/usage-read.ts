@@ -1,5 +1,5 @@
 /** What every usage provider reads with: the context it is given, the sign-in and reading shapes, capped reads and the JSON request. */
-import { closeSync, openSync, readdirSync, readSync } from "node:fs";
+import { closeSync, lstatSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { UsageCredits, UsageFailure, UsageProviderId, UsageResets, UsageWindow } from "../../../../packages/protocol/protocol.ts";
 import type { RecordedSource } from "./usage-recorded.ts";
@@ -194,14 +194,28 @@ export async function requestJson(ctx: UsageContext, url: string, init: RequestI
 export const FRESH_MS = 5 * 60_000;
 export const USER_AGENT = "ovis";
 
+/**
+ * The ~/.claude-* or ~/.codex-* config dirs in `home`: each a folder, or the user's own link to a folder of theirs, kept
+ * by the link's path, as Claude Code names a config dir's keychain item after the CLAUDE_CONFIG_DIR it was given.
+ */
 export function siblingDirs(home: string, prefix: string): string[] {
   try {
     return readdirSync(home, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix))
+      .filter((entry) => entry.name.startsWith(prefix) && (entry.isDirectory() || (entry.isSymbolicLink() && ownLinkedFolder(join(home, entry.name)))))
       .map((entry) => join(home, entry.name))
       .sort();
   } catch {
     return [];
+  }
+}
+
+function ownLinkedFolder(path: string): boolean {
+  const own = (uid: number) => process.getuid === undefined || uid === process.getuid();
+  try {
+    const folder = statSync(path);
+    return own(lstatSync(path).uid) && folder.isDirectory() && own(folder.uid);
+  } catch {
+    return false;
   }
 }
 
