@@ -718,7 +718,7 @@ export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, liv
       <SkillActivityList parts={turn.parts} inUser />
     </article>;
   }
-  const { answer } = splitTurn(turn.parts);
+  const { work: workParts, answer } = splitTurn(turn.parts);
   const answerText = answer.filter((part) => !requestDetails || part.failed !== true).map((part) => part.text).join("\n\n");
   const goal = turnGoal(turn.parts);
   const segments = turnSegments(turn.parts, agent);
@@ -734,7 +734,13 @@ export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, liv
   const streaming = live && !waiting ? turn.parts.at(-1) : undefined;
   const last = segments.at(-1);
   const lastVisible = last?.kind === "work" && !drawn(last) ? segments.at(-2) : last;
-  const afterUpdate = live && lastVisible?.kind === "commentary";
+  // Codex's words still arriving come with no phase yet (its live preview), as often a report as its answer: the work
+  // under way stays below them, as below a report, rather than above them and then below once they are recorded.
+  // Only when Turn owns the live work indicator (matching ChatView's workBlockLive); otherwise ChatView's footer draws it.
+  const unrecorded = agent === "codex" && live && !waiting && visibleWorkParts(workParts, showThinking).length > 0
+    && lastVisible?.kind === "answer" && lastVisible.parts.at(-1) === turn.parts.at(-1)
+    && lastVisible.parts.every((part) => part.phase === undefined);
+  const afterUpdate = live && (lastVisible?.kind === "commentary" || unrecorded);
   const block = (run: WorkSegment | null) => {
     if (run === null && afterUpdate && waiting) {
       return <div role="status" className="work-block is-live is-waiting text-sm text-text-dim">
