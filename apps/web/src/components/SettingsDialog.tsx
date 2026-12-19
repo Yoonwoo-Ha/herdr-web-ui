@@ -472,7 +472,7 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
         <UsagePage watching={auth?.role === "watch"} machines={machines} />
         <AgentsSettings view="accounts" watching={auth?.role === "watch"} onLocalLogin={onUsageLogin} onOpenPane={onOpenPane} onOpenGuide={onClose} />
       </>;
-      case "github": return <GitHubPage />;
+      case "github": return <GitHubPage machines={machines} watching={auth?.role === "watch"} onOpenPane={onOpenPane} />;
       case "experimental": return <ExperimentalPage />;
       case "about": return <AboutPage updates={updates} herdrVersion={herdrVersion} herdrRuntime={herdrRuntime} herdrRuntimeFacts={herdrRuntimeFacts} bridgesFollow={pcSettings?.auto_update_bridges === true} />;
       default: return null;

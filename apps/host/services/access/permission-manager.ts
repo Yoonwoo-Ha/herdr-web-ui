@@ -25,7 +25,7 @@ export const proxyReadNeedsDrive = (path: string): boolean => path === "account/
 
 function readNeedsDrive(path: string): boolean {
   return PRIVATE_READS.has(path) || path === "agents/models" || path.startsWith("fs/") || path === "workspace/directories"
-    || /^workspace\/(?:diff|git)\//.test(path) || /^workspace\/pr(?:\/|$)/.test(path);
+    || /^workspace\/(?:diff|git|github)\//.test(path) || /^workspace\/pr(?:\/|$)/.test(path);
 }
 
 export interface PermissionRefusal {

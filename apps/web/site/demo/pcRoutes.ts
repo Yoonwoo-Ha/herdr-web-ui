@@ -6,7 +6,7 @@ import { pcLinks } from "../../../../packages/protocol/pc-links.ts";
 import { resolveHerdrKeys } from "../../../../packages/protocol/herdr-keys.ts";
 import type { DevicePairedEvent, DevicePairedSeenEvent, DevicesRevokedAll, HealthAuth, IntegrationsResponse, OmoActivity, PairedDevice, PairingCode, PluginActionsResponse, PortalStatus, RelayStatus, RelayUsage, UsageReport, WorktreeEntry, WorktreeInventory, WorktreeListing, WorktreeOpened, WorktreeRemoved } from "../../../../packages/protocol/protocol.ts";
 import type { PushSubscriptionStatus, SessionHistoryAgent, SessionHistoryResponse, SessionResumeResponse } from "../../../../packages/protocol/protocol.ts";
-import type { GitResolveResponse, PullRequestsOverviewResponse, WorkspaceCloneResponse } from "../../../../packages/protocol/pull-request.ts";
+import type { GitHubCliStatus, GitResolveResponse, PullRequestsOverviewResponse, WorkspaceCloneResponse } from "../../../../packages/protocol/pull-request.ts";
 import type { SystemReport } from "../../../../packages/protocol/system.ts";
 import type { AgentSkillsResponse } from "../../../../packages/protocol/agent-skills.ts";
 import { VOICE_DEFAULTS, type VoiceStatus } from "../../../../packages/protocol/voice.ts";
@@ -649,6 +649,13 @@ export async function route(url: URL, method: string, init: RequestInit | undefi
       cli_warning: null,
     };
     return json(response);
+  }
+  if (path === "/api/workspace/github/status" && method === "GET") {
+    return json({ gh: "found", accounts: [{ host: "github.com", login: "demo", active: true }] } satisfies GitHubCliStatus);
+  }
+  if (path === "/api/workspace/github/sign-in" && method === "POST") {
+    // the demo PC has no shell to run gh in
+    return error("demo_only", "The demo PC has no GitHub CLI to sign in with.", 409);
   }
   if (path === "/api/workspace/git-resolve" && method === "POST") {
     const body = await bodyOf(init, input);

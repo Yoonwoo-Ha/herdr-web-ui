@@ -1,5 +1,5 @@
 import { filePath } from "./resource-requests.ts";
-import type { GitResolveResponse, PullRequestCheckLog, PullRequestMergeRequest, PullRequestView, PullRequestsOverviewResponse, WorkspaceCloneRequest, WorkspaceCloneResponse } from "../protocol/pull-request.ts";
+import type { GitHubCliStatus, GitHubSignInRequest, GitHubSignInStarted, GitResolveResponse, PullRequestCheckLog, PullRequestMergeRequest, PullRequestView, PullRequestsOverviewResponse, WorkspaceCloneRequest, WorkspaceCloneResponse } from "../protocol/pull-request.ts";
 import type { EditableText, TextSaved, TextSaveRequest } from "../protocol/files.ts";
 import { machinePath } from "../protocol/machines.ts";
 import type { DirectoryCreated, DirectoryListing, FileInfo, RepoBranchComparison, RepoDiffFileList, RepoDiffFilePatch, RepoDiffRefs, RepoDiffScope, ProjectFavicon } from "../protocol/protocol.ts";
@@ -124,9 +124,20 @@ export function createFilesRequests(http: HostHttp) {
     return getJson<PullRequestsOverviewResponse>(machinePath(machineId, `workspace/prs${query}`), signal ? { signal } : undefined);
   }
 
+  /** Settings → GitHub: the PC's gh and the accounts it is signed in to */
+  async function fetchGitHubStatus(machineId = "local", signal?: AbortSignal): Promise<GitHubCliStatus> {
+    return getJson<GitHubCliStatus>(machinePath(machineId, "workspace/github/status"), signal ? { signal } : undefined);
+  }
+
+  /** opens a tab on the PC that runs `gh auth login` (packages/protocol/pull-request.ts GITHUB_SIGN_IN_COMMAND) */
+  async function startGitHubSignIn(request: GitHubSignInRequest, machineId = "local"): Promise<GitHubSignInStarted> {
+    return postJson(machinePath(machineId, "workspace/github/sign-in"), request);
+  }
+
   return {
     fetchDirectories, createDirectory, fetchFileInfo, fetchEditableText, saveEditableText, fetchProjectFavicon,
     projectFaviconUrl, fileUrl, fetchRepoDiffRefs, fetchRepoDiffFiles, fetchRepoDiffFile, fetchPullRequest,
     fetchPullRequestLog, mergePullRequest, resolveGitTarget, cloneRepository, fetchPullRequestsOverview,
+    fetchGitHubStatus, startGitHubSignIn,
   };
 }
