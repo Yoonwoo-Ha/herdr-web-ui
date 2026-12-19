@@ -70,10 +70,10 @@ function sgrRuns(line: string): [string, boolean, boolean][] {
 
 /**
  * The prompt Claude Code suggests next, grey in its empty input box: the `❯` line between the
- * screen's last two rules (the live input box, not an earlier one above a bash-mode input), all
- * of it dim but for Claude's own drawn cursor on its first character. None while anything is
- * typed there (typed text is not dim), for the new-session tip, or for an input box of more than
- * one line.
+ * screen's last two rules (the live input box, not an earlier one above a bash-mode input; a named
+ * session labels the top one), all of it dim but for Claude's own drawn cursor on its first
+ * character. None while anything is typed there (typed text is not dim), for the new-session tip,
+ * or for an input box of more than one line.
  */
 export function parseClaudeSuggestion(ansi: string): string | null {
   const grey = claudeGreyInput(ansi);
@@ -91,7 +91,11 @@ function claudeGreyInput(ansi: string): string | null {
   let index = plain.length - 1;
   while (index >= 0 && !SOLID_RULE_RE.test(plain[index]!.trim())) index--;
   index--;
-  if (index < 1 || !/^❯[\s\u00a0]/.test(plain[index]!) || !SOLID_RULE_RE.test(plain[index - 1]!.trim())) return null;
+  if (index < 1 || !/^❯[\s\u00a0]/.test(plain[index]!)) return null;
+  const top = plain[index - 1]!.trimEnd();
+  // a named session's label takes the place of rule characters: the top rule is as wide as the bottom one
+  const labeled = BOX_LABELED_RULE_RE.test(top) && displayWidth(top) >= displayWidth(plain[index + 1]!.trim());
+  if (!labeled && !SOLID_RULE_RE.test(top.trim())) return null;
   let text = "";
   let seenPrompt = false;
   let cursor = false;

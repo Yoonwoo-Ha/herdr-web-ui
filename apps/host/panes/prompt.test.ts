@@ -2865,6 +2865,18 @@ describe("Claude's suggested next prompt", () => {
     expect(parseClaudeSuggestion(screen('❯ \u001b[2mTry "how does <filepath> work?"\u001b[0m'))).toBeNull();
   });
 
+  test("reads it under a named session's rule, which holds the name", () => {
+    const named = (input: string, top = "─".repeat(47) + " my-session ─") =>
+      screen(input).replace(RULE, `\u001b[0m\u001b[38;2;136;136;136m${top}\u001b[0m`);
+    expect(parseClaudeSuggestion(named("❯\u00a0\u001b[0m\u001b[2mrun the tests\u001b[0m"))).toBe("run the tests");
+    expect(parseClaudeSuggestion(named("❯\u00a0\u001b[0m\u001b[38;2;95;95;95mrun the tests\u001b[0m"))).toBe("run the tests");
+    expect(parseClaudeSuggestion(named("❯\u00a0run the tests"))).toBeNull();
+    expect(parseClaudeSuggestion(named('❯ \u001b[2mTry "fix typecheck errors"\u001b[0m'))).toBeNull();
+    // a labeled line shorter than the box's bottom rule, or an indented one, is output, not the box's rule
+    expect(parseClaudeSuggestion(named("❯ \u001b[2mrun the tests\u001b[0m", "── results ──"))).toBeNull();
+    expect(parseClaudeSuggestion(named("❯ \u001b[2mrun the tests\u001b[0m", "  " + "─".repeat(47) + " my-session ─"))).toBeNull();
+  });
+
   test("a truecolor foreground is not dim: its 2 is the color mode", () => {
     expect(parseClaudeSuggestion(screen("❯ \u001b[38;2;215;119;87mnot a suggestion\u001b[0m"))).toBeNull();
   });
