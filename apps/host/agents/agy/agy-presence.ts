@@ -57,7 +57,7 @@ export async function heldPaths(pid: number): Promise<string[] | null> {
 }
 
 async function lsof(args: string[]): Promise<string[] | null> {
-  const child = Bun.spawn(["/usr/sbin/lsof", "-nPwX", "-FpfDin", ...args], {
+  const child = Bun.spawn(["/usr/sbin/lsof", "-nPwX", "-FpfDtin", ...args], {
     env: process.env, stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 3000,
   });
   const text = await new Response(child.stdout).text();
@@ -79,14 +79,15 @@ function darwinExclusive(path: string): boolean {
   return false;
 }
 
-async function darwinLocks(pid: number): Promise<string[] | null> {
-  const [owner, ...records] = await lsof(["-a", "-p", String(pid)]) ?? [];
+export async function darwinLocks(pid: number, list = lsof): Promise<string[] | null> {
+  const [owner, ...records] = await list(["-a", "-p", String(pid)]) ?? [];
   if (owner !== `p${pid}` || !records.length || records.length > 4096) return null;
   const paths: string[] = [];
   for (const record of records) {
     const [fd, ...fields] = record.split("\n");
     if (!fd || !/^\d+$/.test(fd)) continue;
     const name = fields.find(field => field.startsWith("n"))?.slice(1);
+    if (!name && fields.includes("tNPOLICY")) continue;
     if (!name) return null;
     if (!presence(name)) continue;
     const file = statSync(name, { bigint: true });
@@ -95,7 +96,7 @@ async function darwinLocks(pid: number): Promise<string[] | null> {
       || !fields.includes(`i${file.ino}`) || !darwinExclusive(name)) return null;
     // An opener beside the actual owner is ambiguous. Ask about this inode without
     // the pid filter, bracketed by exclusive probes. A second user adds a record.
-    const users = await lsof(["--", name]);
+    const users = await list(["--", name]);
     if (users?.length !== 2 || users[0] !== owner || users[1] !== record || !darwinExclusive(name)) return null;
     paths.push(name);
   }

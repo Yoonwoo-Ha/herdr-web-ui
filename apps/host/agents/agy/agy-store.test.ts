@@ -16,10 +16,18 @@ import {
   windowsLockCandidates,
   windowsShellAgy,
 } from "./agy-store.ts";
+import { darwinLocks } from "./agy-presence.ts";
 import type { ProcessRow } from "../../platform/windows-processes.ts";
 import * as herdr from "../../herdr/client.ts";
 import { holdForLife } from "../../platform/owner-guard.ts";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
+
+it("ignores unnamed macOS NPOLICY descriptors but rejects unnamed files", async () => {
+  const records = ["p42", "3\ntNPOLICY\nn"];
+  expect(await darwinLocks(42, async () => records)).toEqual([]);
+  expect(await darwinLocks(42, async () => [...records, "4\ntREG\nn"])).toBeNull();
+  expect(await darwinLocks(42, async () => ["p42", "3\nn"])).toBeNull();
+});
 
 it("expires singleton evidence and reconciles a newer ambiguous scan", async () => {
   resetWindowsScanCacheForTest();
