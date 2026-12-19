@@ -88,7 +88,7 @@ export function nativeBridge(open: () => Promise<LocalSdk> = localSdk): Bridge {
     if (signal?.aborted || lifetime.signal.aborted) return refused(failure("aborted"));
     let sent = false;
     try {
-      const host = await hello();
+      const host = await bounded(hello(), AGENT_HELLO_MS, signal);
       const client = await get();
       if (hostId !== undefined && hostId !== host.host_id) return refused(failure("host_changed"));
       if (!Object.hasOwn(RETRY, op) || !host.ops.includes(op)) return refused({ code: "unsupported", message: "Unknown agent operation." });
@@ -99,7 +99,10 @@ export function nativeBridge(open: () => Promise<LocalSdk> = localSdk): Bridge {
       const ms = Math.max(120_000, typeof wait === "number" ? wait + 5000 : 0);
       const result = snapshot(await bounded(client.call(op, checked.params), ms, signal));
       if (result.kind === "ok" || (result.kind === "error" && typeof result.error?.code === "string" && typeof result.error.message === "string")) return result;
-    } catch { /* Never replay an SDK invocation, even on a lost write receipt. */ }
+    } catch {
+      if (!sent && signal?.aborted) return refused(failure("aborted"));
+      // Never replay an SDK invocation, even on a lost write receipt.
+    }
     return refused(sent && RETRY[op] === "write" ? failure("delivery_unknown", true) : failure(sent ? "host_error" : "hello_failed", sent));
   };
   return {

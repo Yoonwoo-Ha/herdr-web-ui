@@ -205,8 +205,16 @@ async function checkBorrowed(bin: string) {
   assert.ok(process.env["HC_SESSION"]?.startsWith("ovis-test-") && !existsSync(socket));
   writeFileSync(join(homedir(), ".config/fap-drivers/access.json"), JSON.stringify({ access: "operate", preset_ceiling: "full-access" }));
   const env = { ...process.env, SHELL: "/bin/bash" };
-  const core = new NativeHcConnection(() => spawnHcConnect(bin, env), socket, () => false);
-  try {
+  let retired = false;
+  const core = new NativeHcConnection(() => spawnHcConnect(bin, env), socket, () => retired);
+  await withSmokeSession(async check => {
+    try { await check(); }
+    finally {
+      retired = true;
+      core.close();
+      if (existsSync(socket)) assert.equal(Bun.spawnSync([bin, "server", "stop"], { env, timeout: 10_000 }).exitCode, 0);
+    }
+  }, () => core.hello(), async () => {
     const hello = await core.hello();
     const report = (state: string) => `printf '\\033]7501;state=${state}:app=agy\\033\\\\'`;
     const program = `stty -echo; ${report("idle")}; while IFS= read -r input; do echo "received $input"; done`;
@@ -248,10 +256,7 @@ async function checkBorrowed(bin: string) {
       }
     } finally { await attach.channel.close(); }
     console.log("PASS two borrowed assignments and releases kept the same HC terminal, process and labels");
-  } finally {
-    core.close();
-    if (existsSync(socket)) assert.equal(Bun.spawnSync([bin, "server", "stop"], { env, timeout: 10_000 }).exitCode, 0);
-  }
+  });
 }
 
 async function run(): Promise<void> {

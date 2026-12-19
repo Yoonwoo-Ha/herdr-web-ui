@@ -199,6 +199,19 @@ it("reserves release for the owner and explains that the native worker keeps run
   expect(page.container.textContent).toContain("Released");
 });
 
+for (const state of ["opening", "sent"] as const) {
+  it("lets only the owner take back a borrowed assignment while " + state, async () => {
+    const { render, press, writes } = controls({ ...native, state, surface: "terminal-borrowed",
+      ...(state === "sent" && { delegationId: "d", threadId: thread }) });
+    await render({ owner: false });
+    expect(page.container.textContent).not.toContain("Take back control");
+    await render({ owner: true });
+    await press("Take back control");
+    await press("Take back control");
+    expect(writes).toEqual([{ id: "t1", by: "source" }]);
+  });
+}
+
 it("interrupts only the recorded FAP turn and never replays an unconfirmed write", async () => {
   const { state, render, press, writes } = controls(running);
   state.uncertain = true;

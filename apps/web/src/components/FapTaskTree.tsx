@@ -65,13 +65,19 @@ function taskStatus(task: NativeTask, t: Translate) {
 const control = "inline-flex items-center justify-center gap-1 min-h-[var(--control-h)] pointer-coarse:min-h-[var(--touch-target-header)] px-2 text-xs font-medium text-text-strong border border-border-strong rounded-sm bg-elevated hover:enabled:bg-hover disabled:opacity-55 cursor-pointer disabled:cursor-not-allowed";
 
 function canStop(task: NativeTask): boolean {
-  if (task.report || (task.state !== "accepted" && task.state !== "working")) return false;
+  if (task.report) return false;
+  if (task.surface === "terminal-borrowed" && task.backend !== "fap") {
+    if (!task.from || !task.to || task.to === task.from) return false;
+    if (task.state === "opening") return !task.delegationId && !task.threadId;
+    return ["sent", "accepted", "working"].includes(task.state) && !!task.delegationId && !!task.threadId && FAP_WHOLE_THREAD.test(task.threadId);
+  }
+  if (task.state !== "accepted" && task.state !== "working") return false;
   if (task.backend === "fap") return !!task.hostId && !!task.threadId && FAP_WHOLE_THREAD.test(task.threadId) && !!task.turnId;
   return !!task.delegationId && !!task.to;
 }
 
 function sameTask(task: NativeTask, next: NativeTask): boolean {
-  return task.id === next.id && task.workspaceId === next.workspaceId && task.backend === next.backend
+  return task.id === next.id && task.workspaceId === next.workspaceId && task.backend === next.backend && task.surface === next.surface
     && task.from === next.from && task.to === next.to && task.delegationId === next.delegationId
     && task.hostId === next.hostId && task.threadId === next.threadId && task.turnId === next.turnId;
 }

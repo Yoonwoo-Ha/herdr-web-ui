@@ -6,6 +6,7 @@ import { TASK_PATH, TASK_AGENTS, type TaskAgent } from "../../../../packages/pro
 import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { createWebOvisClient, type LiveSession, type OvisClient } from "../lib/fap/link.ts";
 import { useT } from "../lib/i18n.ts";
+import { useRosterSnapshot } from "../lib/rosterStore.ts";
 import type { Transport } from "../lib/transport.ts";
 import { cn } from "./ui/cn.ts";
 
@@ -34,7 +35,8 @@ export function WorkspaceAgents({ snapshot, workspace, from, owner, transport, o
   const [alert, setAlert] = useState<string>();
   const [busy, setBusy] = useState(false);
   const request = useRef<{ client: OvisClient; stop: AbortController; key?: string } | null>(null);
-  const rows = nestHelpers(sidebarAgents(snapshot).filter(row => row.workspace.workspace_id === workspace));
+  const live = useRosterSnapshot("local", snapshot, true);
+  const rows = nestHelpers(sidebarAgents(live).filter(row => row.workspace.workspace_id === workspace));
   const clear = () => {
     const previous = request.current;
     request.current = null;

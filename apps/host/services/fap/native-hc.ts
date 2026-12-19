@@ -139,8 +139,19 @@ export class NativeHcConnection extends HcConnection {
     if (cancel || beforeWrite || confirmWrite || method === "hello" || method === "server.restart") {
       return super.call(method, params, timeout, cancel, beforeWrite, confirmWrite);
     }
-    const client = await this.ready();
-    try { return await client.call(method, params, timeout); }
+    // A caller's budget includes the shared handshake. Expiry must not stop another caller's dial.
+    const deadline = timeout === undefined ? undefined : performance.now() + timeout;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = () => new HcError("timeout", `hc ${method} timed out`);
+    let client: LocalCore;
+    try {
+      client = timeout === undefined ? await this.ready() : await Promise.race([
+        this.ready(), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(expired()), timeout); }),
+      ]);
+    } finally { clearTimeout(timer); }
+    const remaining = deadline === undefined ? undefined : deadline - performance.now();
+    if (remaining !== undefined && remaining <= 0) throw expired();
+    try { return await client.call(method, params, remaining); }
     catch (error) {
       // The pinned SDK expires only this RPC, leaving attached terminals and events alive.
       // Stream opens use different timeout semantics and still retire the connection.

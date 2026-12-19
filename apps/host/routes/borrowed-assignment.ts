@@ -4,7 +4,7 @@ import { agentOf, NativeTaskError, pinTarget } from "../core/index.ts";
 import { coreConnection, hcMachine, heldCoreEndpoint } from "../herdr-core/runtime.ts";
 import { agyFirstTask } from "../panes/agy-selection.ts";
 import { capabilities } from "../runtime/capabilities.ts";
-import { runBorrowedTask, type BorrowSelection } from "../services/fap/borrowed-worker.ts";
+import { BorrowCleanupError, runBorrowedTask, type BorrowSelection } from "../services/fap/borrowed-worker.ts";
 import { nativeEnabled } from "../services/fap/native-sdk.ts";
 import { backgroundAccess } from "./background-tasks.ts";
 import type { RouteRequest } from "./route-request.ts";
@@ -75,7 +75,8 @@ export async function borrowedAssignment(route: RouteRequest, input: TaskAssignR
         }
       },
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof BorrowCleanupError) throw new NativeTaskError("borrow_unconfirmed", "Check the terminal before sending again.");
     if (!tasks.opening(id, { state: "needs_terminal", reason: "borrow_unconfirmed" }) && tasks.get(id).state !== "cancelled") throw fail();
   }
 }

@@ -18,6 +18,23 @@ type Grant = { thread: string; release(): Promise<{ kind: string; closed?: boole
 type Borrow = (client: LocalSdk, options: { selected: BorrowSelection; permission_preset: "full-access"; requests: "wait"; owner: Owner }) => Promise<Grant>;
 interface Modules { open: (cwd: string) => Promise<LocalSdk>; borrow: Borrow }
 
+export class BorrowCleanupError extends Error {
+  constructor() { super("Borrowed release unconfirmed"); }
+}
+
+async function release(sdk: LocalSdk, grant: Grant | undefined): Promise<void> {
+  let confirmed = !grant;
+  try {
+    if (grant) {
+      const result = await grant.release();
+      confirmed = result.kind === "ok" && result.closed === true;
+    }
+  } catch { /* Still close this task's client. */ }
+  try { await sdk.close(); }
+  catch { confirmed = false; }
+  if (!confirmed) throw new BorrowCleanupError();
+}
+
 async function load(): Promise<Modules> {
   if (!nativeEnabled()) throw new Error("Native agent SDK disabled");
   const mod = await loadNativeModule("borrow") as { borrowTerminal: Borrow };
@@ -36,7 +53,6 @@ export async function runBorrowedTask(id: string, prompt: string, owner: Owner, 
   const sdk = await open(cwd);
   let grant: Grant | undefined;
   let submitted = false;
-  let released = false;
   try {
     grant = await borrow(sdk, {
       selected, permission_preset: "full-access", requests: "wait",
@@ -64,14 +80,6 @@ export async function runBorrowedTask(id: string, prompt: string, owner: Owner, 
       if (!turn || typeof turn !== "object" || !("turn_id" in turn) || turn.turn_id !== sent["turn_id"] || !("status" in turn)) break;
       if (turn.status !== "queued" && turn.status !== "running") break;
     }
-  } finally {
-    try {
-      if (grant) {
-        const result = await grant.release();
-        released = result.kind === "ok" && result.closed === true;
-      }
-    } finally { await sdk.close(); }
-  }
-  if (!released) throw new Error("Borrowed release unconfirmed");
+  } finally { await release(sdk, grant); }
   if (!submitted) throw new Error("No verified handoff");
 }

@@ -27,6 +27,8 @@ export class NativeTaskError extends Error {
 
 const live = (task: NativeTask) => task.state !== "needs_terminal" && (task.state === "opening" || !DELEGATION_ENDED.has(task.state));
 const background = (row: RecordEntry) => row.task.backend === "fap";
+// A refused setup ends in needs_terminal. Only an unknown return can leave cleanup in doubt.
+const failedReturn = (task: NativeTask) => task.surface === "terminal-borrowed" && task.state === "unknown" && task.reason === "borrow_unconfirmed";
 // The first host with background launches only checks the original journal. Reserve the
 // key there too, with an impossible request digest, so a downgrade refuses a duplicate.
 // No task ID, pane, host, prompt, turn or result travels in that compatibility record.
@@ -269,12 +271,17 @@ export class NativeTasks {
     const started = run(task.id);
     if ("borrow" in input && input.borrow) this.borrows.set(task.id, started);
     void started.catch(error => {
+      if (task.surface === "terminal-borrowed" && error instanceof NativeTaskError && error.code === "borrow_unconfirmed") {
+        this.update(this.row(task.id), { state: "unknown", waiting: false, reason: "borrow_unconfirmed" });
+        return;
+      }
       this.opening(task.id, { state: "unknown", reason: error instanceof NativeTaskError ? error.code : "launch_unconfirmed" });
     }).finally(() => this.borrows.delete(task.id));
     return task;
   }
 
   async awaitReturn(id: string): Promise<void> {
+    if (failedReturn(this.get(id))) throw new NativeTaskError("borrow_unconfirmed", "Check the terminal before sending again.");
     const active = this.borrows.get(id);
     if (!active) return;
     const expired = Promise.withResolvers<void>();
@@ -380,7 +387,7 @@ export class NativeTasks {
     if (!this.records?.length) return;
     for (const row of this.records) {
       const task = row.task;
-      if (!task.delegationId) continue;
+      if (!task.delegationId || failedReturn(task)) continue;
       const d = changes.find(item => item.id === task.delegationId);
       if (!d || (d.state === task.state && d.from === task.from && d.to === task.to && !!d.waiting === !!task.waiting
         && d.turn_id === task.turnId && d.refused?.code === task.reason)) continue;

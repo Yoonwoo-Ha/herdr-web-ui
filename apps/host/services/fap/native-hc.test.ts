@@ -69,3 +69,29 @@ it("keeps the original final write check and the cancellation path even with the
     expect(opened).toBe(false);
   } finally { client.close(); }
 });
+
+it("expires a waiting caller before dispatch without cancelling a shared SDK dial", async () => {
+  const original = new FakeHcCore();
+  const ready = Promise.withResolvers<void>();
+  const dialing = Promise.withResolvers<void>();
+  const calls: string[] = [];
+  const client = new NativeHcConnection(() => original.transport(), "/test/socket", () => false, async () => {
+    dialing.resolve();
+    await ready.promise;
+    return {
+      hello: { core: { id: "fake0000" }, features: [] },
+      async call(method) { calls.push(method); throw new Error("hc " + method + " timed out"); },
+      async subscribe() { throw new Error("Unexpected subscription"); },
+      async attach() { throw new Error("Unexpected attach"); },
+      close() {},
+    };
+  });
+  try {
+    const other = client.call("terminal.list", {});
+    await dialing.promise;
+    await expect(client.call("terminal.run", {}, 5)).rejects.toMatchObject({ kind: "timeout" });
+    ready.resolve();
+    await expect(other).rejects.toMatchObject({ kind: "timeout" });
+    expect(calls).toEqual(["terminal.list"]);
+  } finally { ready.resolve(); client.close(); }
+});

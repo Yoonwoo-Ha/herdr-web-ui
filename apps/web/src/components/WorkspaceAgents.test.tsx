@@ -2,6 +2,7 @@ import { expect, it } from "bun:test";
 import { act, createElement } from "react";
 import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { openPage } from "../lib/page.fixture.ts";
+import { RosterContext, RosterStore } from "../lib/rosterStore.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import type { Transport } from "../lib/transport.ts";
 import { WorkspaceAgents } from "./WorkspaceAgents.tsx";
@@ -13,6 +14,25 @@ const snapshot = {
     agent: index ? "agy" : "claude", display_agent: id, agent_status: "idle",
   })),
 } as unknown as SessionSnapshot;
+
+it("enables assignment after a status-only change without selecting the worker", async () => {
+  const page = openPage();
+  const store = new RosterStore();
+  const publish = (agent_status: string) => store.setMachines([{ id: "local", snapshot: {
+    ...snapshot, panes: snapshot.panes.map(pane => pane.pane_id === "worker" ? { ...pane, agent_status } : pane),
+  } } as never]);
+  try {
+    publish("working");
+    await page.render(createElement(RosterContext.Provider, { value: store, children: createElement(SettingsProvider, {
+      children: createElement(WorkspaceAgents, { snapshot, workspace: "w", from: "source", owner: true,
+        onOpen: () => true, onAssigned: () => {} }),
+    }) }));
+    const button = () => [...page.container.querySelectorAll("button")].find(el => el.textContent === "Assign task");
+    expect(button()?.disabled).toBe(true);
+    await act(async () => { publish("done"); });
+    expect(button()?.disabled).toBe(false);
+  } finally { await page.close(); }
+});
 
 for (const track of [false, true]) {
   it("selects one workspace worker and " + (track ? "opts into FAP tracking" : "keeps the native default"), async () => {

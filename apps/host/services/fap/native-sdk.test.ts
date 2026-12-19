@@ -49,8 +49,9 @@ it("drops a revoked pending call and closes a subscription still waiting on its 
   const actions: string[] = [];
   const result = bridge.call("thread_create", {}, { signal: stop.signal });
   stop.abort();
+  expect(await result).toMatchObject({ kind: "error", error: { details: { reason: "aborted" } } });
   ready.resolve(client({ call: async op => { actions.push(op); return hello; } }));
-  expect(await result).toMatchObject({ kind: "error" });
+  expect(await bridge.hello()).toMatchObject({ host_id: "local-a" });
   expect(actions).not.toContain("thread_create");
   const iterator = bridge.subscribe({ thread: "t", signal: stop.signal })[Symbol.asyncIterator]();
   expect((await iterator.next()).done).toBe(true);
@@ -87,4 +88,20 @@ it("borrows exactly one confirmed assignment, refuses a second dispatch and drai
     },
   });
   expect(order).toEqual(["submit", "release", "close"]);
+});
+
+it("reports grant and SDK cleanup failures even when the original send failed", async () => {
+  for (const failed of ["release", "close"]) {
+    const selection: BorrowSelection = { core_id: "core", conversation: "test", harness: "agy",
+      terminal: { address: "t1", cwd: "/work" } as BorrowSelection["terminal"] };
+    let closed = false;
+    const sdk = client({ close: async () => { closed = true; if (failed === "close") throw new Error("close"); } });
+    await expect(runBorrowedTask("task", "review", {
+      async inspect() { return selection; }, async dispatch() { throw new Error("unexpected send"); },
+    }, {
+      open: async () => sdk,
+      borrow: async () => ({ thread: crypto.randomUUID(), release: async () => ({ kind: "ok", closed: failed !== "release" }) }),
+    })).rejects.toThrow("release unconfirmed");
+    expect(closed).toBe(true);
+  }
 });
