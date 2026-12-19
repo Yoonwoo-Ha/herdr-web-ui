@@ -7,9 +7,10 @@ import { hex, over, rgb } from "./colorMath.ts";
 import { contrastRatio } from "./terminalFold.ts";
 import { customRow, readThemeFile } from "./customThemes.ts";
 import { parseThemeBlocks, resolveEntry } from "./themeCss.ts";
-import { CONTRAST_PAIRS, INDICATOR_FLOOR, LIGHT_ANSI_PAIRS, TEXT_FLOOR } from "./themeContrast.ts";
+import { CONTRAST_PAIRS, LIGHT_ANSI_PAIRS, TEXT_FLOOR } from "./themeContrast.ts";
 import { BASE16_KEYS, deriveTheme, type Base16 } from "./themeDerive.ts";
-import { SUPPORTED_ENTRIES } from "./themes.ts";
+import { LIGHT_ANSI_ROLES } from "./themeRoles.ts";
+import { SUPPORTED_ENTRIES, type Mode } from "./themes.ts";
 
 const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 const blocks = parseThemeBlocks(css);
@@ -41,24 +42,23 @@ function mixRule(role: string): { fg: string; weight: number; base: string } {
   return { fg: match[1], weight: Number(match[2]) / 100, base: match[3] };
 }
 
-describe("theme contrast", () => {
-  it("checks every supported theme entry", () => {
-    expect(SUPPORTED_ENTRIES.length).toBeGreaterThan(0);
+function contrastFailures(mode: Mode, color: (role: string) => string): string[] {
+  return [...CONTRAST_PAIRS, ...(mode === "light" ? LIGHT_ANSI_PAIRS : [])].flatMap(({ fg, bg, floor }) => {
+    const text = color(fg), ground = color(bg);
+    const ratio = contrastRatio(text, ground);
+    return ratio === null || ratio < floor ? [`${fg} on ${bg}: ${ratio?.toFixed(2) ?? "invalid"}:1 < ${floor}:1 (${text} / ${ground})`] : [];
   });
+}
 
+describe("theme contrast", () => {
   for (const entry of SUPPORTED_ENTRIES) {
+    const colors = resolveEntry(blocks, entry.id, entry.mode).resolved;
+
     it(`${entry.id}/${entry.mode} meets the WCAG AA floors`, () => {
-      const colors = resolveEntry(blocks, entry.id, entry.mode).resolved;
-      const below = [...CONTRAST_PAIRS, ...(entry.mode === "light" ? LIGHT_ANSI_PAIRS : [])].flatMap(({ fg, bg, floor }) => {
-        const ratio = contrastRatio(colors[`--${fg}`] ?? "", colors[`--${bg}`] ?? "");
-        if (ratio === null) return [`${fg} on ${bg}: ${colors[`--${fg}`]} / ${colors[`--${bg}`]} is not #rrggbb`];
-        return ratio < floor ? [`${fg} on ${bg}: ${ratio.toFixed(2)}:1 < ${floor}:1 (${colors[`--${fg}`]} / ${colors[`--${bg}`]})`] : [];
-      });
-      expect(below).toEqual([]);
+      expect(contrastFailures(entry.mode, (role) => colors[`--${role}`] ?? "")).toEqual([]);
     });
 
     it(`${entry.id}/${entry.mode} keeps the user chat bubble readable and separated from the canvas`, () => {
-      const colors = resolveEntry(blocks, entry.id, entry.mode).resolved;
       const bubbleBgRule = mixRule("bubble-bg");
       const bubbleEdgeRule = mixRule("bubble-edge");
       const bg = colors["--bg"] ?? "";
@@ -68,21 +68,17 @@ describe("theme contrast", () => {
       for (const role of ["--text-strong", "--text", "--text-dim"] as const) {
         const fg = colors[role] ?? "";
         const ratio = contrastRatio(fg, bubbleBg);
-        expect(ratio, `${role} (${fg}) on --bubble-bg (${bubbleBg})`).not.toBeNull();
-        expect(ratio!, `${role} (${fg}) on --bubble-bg (${bubbleBg})`).toBeGreaterThanOrEqual(TEXT_FLOOR);
+        expect(ratio ?? 0, `${role} (${fg}) on --bubble-bg (${bubbleBg})`).toBeGreaterThanOrEqual(TEXT_FLOOR);
       }
 
       const bgDiff = contrastRatio(bubbleBg, bg);
-      expect(bgDiff, `--bubble-bg (${bubbleBg}) vs --bg (${bg})`).not.toBeNull();
-      expect(bgDiff!, `--bubble-bg (${bubbleBg}) vs --bg (${bg})`).toBeGreaterThanOrEqual(1.08);
+      expect(bgDiff ?? 0, `--bubble-bg (${bubbleBg}) vs --bg (${bg})`).toBeGreaterThanOrEqual(1.08);
 
       const edgeDiff = contrastRatio(bubbleEdge, bg);
-      expect(edgeDiff, `--bubble-edge (${bubbleEdge}) vs --bg (${bg})`).not.toBeNull();
-      expect(edgeDiff!, `--bubble-edge (${bubbleEdge}) vs --bg (${bg})`).toBeGreaterThanOrEqual(1.5);
+      expect(edgeDiff ?? 0, `--bubble-edge (${bubbleEdge}) vs --bg (${bg})`).toBeGreaterThanOrEqual(1.5);
     });
 
     it(`${entry.id}/${entry.mode} separates the open tab from the chrome strip while keeping labels AA`, () => {
-      const colors = resolveEntry(blocks, entry.id, entry.mode).resolved;
       const rootScope = css.slice(css.indexOf(":root {"), css.indexOf("\n}", css.indexOf(":root {")));
       const lightScope = css.slice(css.indexOf('[data-theme="light"] {'), css.indexOf("\n}", css.indexOf('[data-theme="light"] {')));
       const resolveColor = (token: string): string => {
@@ -105,23 +101,19 @@ describe("theme contrast", () => {
       const openTab = evalRole("--tab-open-bg");
 
       const sep = contrastRatio(openTab, strip);
-      expect(sep, `--tab-open-bg (${openTab}) vs --tab-strip-bg (${strip})`).not.toBeNull();
-      expect(sep!, `--tab-open-bg (${openTab}) vs --tab-strip-bg (${strip})`).toBeGreaterThanOrEqual(entry.mode === "light" ? 1.18 : 1.10);
+      expect(sep ?? 0, `--tab-open-bg (${openTab}) vs --tab-strip-bg (${strip})`).toBeGreaterThanOrEqual(entry.mode === "light" ? 1.18 : 1.10);
 
       for (const role of ["--text-strong", "--text", "--text-dim"] as const) {
         const fg = colors[role] ?? "";
         const ratio = contrastRatio(fg, openTab);
-        expect(ratio, `${role} (${fg}) on --tab-open-bg (${openTab})`).not.toBeNull();
-        expect(ratio!, `${role} (${fg}) on --tab-open-bg (${openTab})`).toBeGreaterThanOrEqual(TEXT_FLOOR);
+        expect(ratio ?? 0, `${role} (${fg}) on --tab-open-bg (${openTab})`).toBeGreaterThanOrEqual(TEXT_FLOOR);
       }
 
       const dimOnStrip = contrastRatio(colors["--text-dim"] ?? "", strip);
-      expect(dimOnStrip, `--text-dim on --tab-strip-bg (${strip})`).not.toBeNull();
-      expect(dimOnStrip!, `--text-dim on --tab-strip-bg (${strip})`).toBeGreaterThanOrEqual(TEXT_FLOOR);
+      expect(dimOnStrip ?? 0, `--text-dim on --tab-strip-bg (${strip})`).toBeGreaterThanOrEqual(TEXT_FLOOR);
     });
 
     it(`${entry.id}/${entry.mode} keeps every chat Markdown style preset readable (WCAG AA)`, () => {
-      const colors = resolveEntry(blocks, entry.id, entry.mode).resolved;
       const mix = (fg: string, bg: string, weight: number) => hex(over(rgb(fg), rgb(bg), weight));
       const bg = colors["--bg"]!;
       const elev = colors["--bg-elevated"]!;
@@ -145,9 +137,8 @@ describe("theme contrast", () => {
         ["tinted table header", mix(ty, strong, 0.38), mix(elev, bg, 0.75)],
         ["colorful heading", mix(fn, strong, 0.7), bg],
         ["colorful subheading", mix(ty, strong, 0.7), bg],
-        ["colorful detail", mix(meta, strong, 0.7), bg],
+        ["colorful detail and emphasis", mix(meta, strong, 0.7), bg],
         ["colorful strong", mix(variable, strong, 0.7), bg],
-        ["colorful emphasis", mix(meta, strong, 0.7), bg],
         ["colorful code", mix(kw, strong, 0.7), elev],
         ["colorful table header", mix(ty, strong, 0.7), elev],
       ];
@@ -167,44 +158,28 @@ describe("theme contrast", () => {
     expect(contrastRatio(paint(declared(EDITORIAL_CODE, "color"), colors), pill)!).toBeGreaterThanOrEqual(TEXT_FLOOR);
   });
 
-  it("holds status text tokens to 4.5:1 and --status-idle to 3:1 across every row surface in CONTRAST_PAIRS", () => {
-    const rowSurfaces = ["bg", "bg-panel", "bg-elevated", "bg-input", "bg-hover", "notice-tint"] as const;
-    const floorOf = (fg: string, bg: string): number =>
-      Math.max(0, ...CONTRAST_PAIRS.filter((pair) => pair.fg === fg && pair.bg === bg).map((pair) => pair.floor));
-    const missing: string[] = [];
-    for (const fg of ["status-working", "status-blocked", "status-done"] as const) {
-      for (const bg of rowSurfaces) {
-        const floor = floorOf(fg, bg);
-        if (floor < TEXT_FLOOR) missing.push(`${fg} on ${bg}: floor ${floor} < ${TEXT_FLOOR}`);
+  it("requires AA contrast for row text, indicators, syntax and light terminal colors", () => {
+    const surfaces = ["bg", "bg-panel", "bg-elevated", "bg-input", "bg-hover"];
+    const rows = [...surfaces, "notice-tint"];
+    const requirePairs = (roles: string[], backgrounds: string[], minimum: number) => {
+      for (const fg of roles) for (const bg of backgrounds) {
+        expect(CONTRAST_PAIRS.some((pair) => pair.fg === fg && pair.bg === bg && pair.floor >= minimum), `${fg} on ${bg}`).toBe(true);
       }
-    }
-    for (const bg of rowSurfaces) {
-      const floor = floorOf("status-idle", bg);
-      if (floor < INDICATOR_FLOOR) missing.push(`status-idle on ${bg}: floor ${floor} < ${INDICATOR_FLOOR}`);
-    }
-    expect(missing).toEqual([]);
+    };
+    requirePairs(["status-working", "status-blocked", "status-done"], rows, 4.5);
+    requirePairs(["status-idle"], rows, 3);
+    requirePairs(["text", "text-dim"], surfaces, 4.5);
+    requirePairs(["primary-text"], ["primary"], 4.5);
+    requirePairs(["function", "keyword", "string", "number", "type", "variable", "meta"].map((role) => `syntax-${role}`), ["bg-panel", "bg-elevated"], 4.5);
+    const ansi = LIGHT_ANSI_PAIRS.filter(({ bg, floor }) => bg === "term-bg" && floor >= 4.5);
+    expect(ansi.map(({ fg }) => fg).sort()).toEqual(Object.values(LIGHT_ANSI_ROLES).sort());
   });
 
-  it("keeps --status-idle at least 3:1 across row surfaces in every built-in theme and records herdr overrides", () => {
-    const rowSurfaces = ["bg", "bg-panel", "bg-elevated", "bg-input", "bg-hover", "notice-tint"] as const;
-    const below: string[] = [];
-    for (const entry of SUPPORTED_ENTRIES) {
-      const colors = resolveEntry(blocks, entry.id, entry.mode).resolved;
-      const idle = colors["--status-idle"] ?? "";
-      for (const bg of rowSurfaces) {
-        const surface = colors[`--${bg}`] ?? "";
-        const ratio = contrastRatio(idle, surface);
-        if (ratio === null || ratio < INDICATOR_FLOOR) {
-          below.push(`${entry.id}/${entry.mode} status-idle on ${bg}: ${ratio?.toFixed(2) ?? "invalid"}:1 < ${INDICATOR_FLOOR}:1 (${idle} / ${surface})`);
-        }
-      }
-    }
-    expect(below).toEqual([]);
+  it("records herdr overrides", () => {
     expect(provenanceFailures(css)).toEqual([]);
   });
 
-  it("holds derived custom themes to 4.5:1 for status text tokens and 3:1 for --status-idle across every row surface", () => {
-    const rowSurfaces = ["bg", "bg-panel", "bg-elevated", "bg-input", "bg-hover", "notice-tint"] as const;
+  it("holds derived custom themes to the same contrast floors", () => {
     const solarizedLight: Base16 = {
       base00: "#fdf6e3", base01: "#eee8d5", base02: "#93a1a1", base03: "#839496",
       base04: "#657b83", base05: "#586e75", base06: "#073642", base07: "#002b36",
@@ -219,22 +194,7 @@ describe("theme contrast", () => {
     };
     const checkDerived = (label: string, seeds: Base16): void => {
       const { mode, vars } = deriveTheme(seeds);
-      const below: string[] = [];
-      for (const fg of ["status-working", "status-blocked", "status-done"] as const) {
-        for (const bg of rowSurfaces) {
-          const ratio = contrastRatio(vars[fg], vars[bg]);
-          if (ratio === null || ratio < TEXT_FLOOR) below.push(`${label} ${fg} on ${bg}: ${ratio?.toFixed(2) ?? "invalid"}:1 < ${TEXT_FLOOR}:1`);
-        }
-      }
-      for (const bg of rowSurfaces) {
-        const ratio = contrastRatio(vars["status-idle"], vars[bg]);
-        if (ratio === null || ratio < INDICATOR_FLOOR) below.push(`${label} status-idle on ${bg}: ${ratio?.toFixed(2) ?? "invalid"}:1 < ${INDICATOR_FLOOR}:1`);
-      }
-      for (const { fg, bg, floor } of [...CONTRAST_PAIRS, ...(mode === "light" ? LIGHT_ANSI_PAIRS : [])]) {
-        const ratio = contrastRatio(vars[fg as keyof typeof vars], vars[bg as keyof typeof vars]);
-        if (ratio === null || ratio < floor) below.push(`${label} ${fg} on ${bg}: ${ratio?.toFixed(2) ?? "invalid"}:1 < ${floor}:1`);
-      }
-      expect(below).toEqual([]);
+      expect(contrastFailures(mode, (role) => vars[role as keyof typeof vars]), label).toEqual([]);
     };
 
     checkDerived("solarized-light", solarizedLight);

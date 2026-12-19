@@ -6,36 +6,24 @@ import { paneCommands } from "../panes/command-catalog.ts";
 import { source } from "./omo.ts";
 
 const roots: string[] = [];
-// Names and stable labels are copied from the pinned Senpi README/extension registrations
+// Chat command names and stable labels are copied from the pinned Senpi README/extension registrations
 // and OmO senpi's pinned component registrations (commits cited in omo.ts).
-const PINNED_OMO_BUILTINS = `settings\tTheme, message delivery, transport, and other preferences
-model\tSwitch this session's model; Ctrl+S in the picker, or /model <id> --default, also makes it the startup default
-thinking\tSwitch thinking level; Ctrl+S in the picker saves the startup default
-scoped-models\tEnable/disable models for Ctrl+P cycling
-favorite-models\tManage favorite models for Ctrl+P cycling
+const PINNED_OMO_BUILTINS = `model\tSwitch this session's model; Ctrl+S in the picker, or /model <id> --default, also makes it the startup default
 export\tExport session to HTML or JSONL file
 import\tImport and resume a session from a JSONL file
-share\tUpload as private GitHub gist with shareable HTML link
 copy\tCopy last assistant message to clipboard
 rename\tRename the current session (\`/name\` is an alias)
 name\tRename the current session (\`/name\` is an alias)
 session\tShow session info (file, ID, messages, tokens, cost)
 changelog\tDisplay version history
 hotkeys\tShow all keyboard shortcuts
-fork\tCreate a new session from a previous user message
 clone\tDuplicate the current active branch into a new session
-trust\tSave project trust decision for future sessions (restart required)
-login\tManage provider credentials
-logout\tManage provider credentials
 new\tStart a new session
 compact\tManually compact context, optional custom instructions
 resume\tPick from previous sessions
-sessions\tAlias of /resume (browse and resume past sessions)
 reload\tReload keybindings, extensions, skills, prompts, themes, and context files
 quit\tQuit omo
 exit\tQuit omo
-tasks\tList session tasks (--all for every session).
-dag\tList dag runs, or show one run's wave tree.
 doctor\tRun deterministic memory health checks and repair skill frontmatter.
 facts\tShow facts-extraction queue/backoff state, or manually retry parked batches.
 memory\tView committed memory: HEAD, system bodies, external names, and uncommitted changes; unlock re-checks and removes a stranded git lock.
@@ -73,7 +61,6 @@ rules\tInspect loaded pi-rules.
 reload-rules\tReload pi-rules for the current session.
 fast\tTurn ChatGPT Subscription fast mode on or off for the current model
 todo\tShow or edit the todo list (edit/copy/export/import/append/start/done/drop/rm)
-tree\tJump to any point in the session and continue from there
 ttsr\tShow TTSR stream-rule status: builtin detectors, user rules, injected rules.
 websearch\tShow web search provider status
 ir\tImport a CI issue-analysis session from a gist ID, share URL, or issue URL and switch to it
@@ -98,17 +85,11 @@ function fixture() {
   return { root, home, cwd, pluginDir };
 }
 
-const OMITTED_OMO_TERMINAL = new Set([
-  "settings", "tree", "thinking", "scoped-models", "favorite-models", "login", "logout", "fork", "sessions",
-  "share", "trust", "tasks", "dag",
-]);
-
 describe("OmO command catalog", () => {
   test("matches Chat-usable pinned builtin names and descriptions exactly", () => {
     const ctx = fixture();
     const expected = PINNED_OMO_BUILTINS.split("\n")
       .map((line) => line.split("\t") as [string, string])
-      .filter(([name]) => !OMITTED_OMO_TERMINAL.has(name))
       .sort(([a], [b]) => a.localeCompare(b));
     const actual = paneCommands("omo", null, ctx.home, { pluginDir: ctx.pluginDir })
       .filter((row) => row.source === "builtin")
@@ -401,10 +382,9 @@ describe("OmO command catalog", () => {
     expect(rows.some((row) => row.name === "tasks")).toBe(false);
   });
 
-  test("declares dialog and non-terminal forms for OmO commands and omits terminal-only screens", () => {
+  test("declares dialog and non-terminal forms for OmO commands", () => {
     expect(source.forms?.model).toEqual([{ match: "bare", interaction: "dialog", dialog: "omo-model" }]);
     for (const name of ["rename", "name"]) expect(source.forms?.[name]).toEqual([{ match: "other", interaction: "none" }]);
-    for (const name of OMITTED_OMO_TERMINAL) expect(source.builtins).not.toContain(name);
     expect(source.builtins).toContain("resume");
   });
 

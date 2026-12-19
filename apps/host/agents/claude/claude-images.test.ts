@@ -35,10 +35,13 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
 const picture = { type: "image", source: { type: "base64", media_type: "image/png", data: png.toString("base64") } };
 const line = (entry: unknown) => JSON.stringify(entry) + "\n";
-function fixture(tiny = false) {
+function sessionPath() {
   const dir = mkdtempSync(join(tmpdir(), "ovis-claude-image-"));
   roots.push(dir);
-  const path = join(dir, "session.jsonl");
+  return join(dir, "session.jsonl");
+}
+function fixture(tiny = false) {
+  const path = sessionPath();
   const call = line({ type: "assistant", uuid: id(2), parentUuid: id(1), message: { content: [{ type: "tool_use", id: "read", name: "Read" }] } });
   const result = line({ type: "user", uuid: id(3), parentUuid: id(2), message: { content: [{ type: "tool_result", tool_use_id: "read", content: [picture, picture] }] } });
   const padding = tiny
@@ -85,7 +88,7 @@ describe("cooperative Claude images", () => {
   });
 
   it("serves exactly 8 MiB and rejects an image one byte larger", async () => {
-    const { path } = fixture(true);
+    const path = sessionPath();
     const bytes = Buffer.alloc(8 * 1024 * 1024);
     png.copy(bytes);
     const image = (data: Buffer) => ({ type: "image", source: { type: "base64", media_type: "image/png", data: data.toString("base64") } });
@@ -108,7 +111,7 @@ describe("cooperative Claude images", () => {
   });
 
   it("serves a record read over several windows, whose shape keeps bytes of its first window", async () => {
-    const { path } = fixture(true);
+    const path = sessionPath();
     // the record's head (its type and uuid, then the start of a long text) is kept from the first
     // window, read in the lease's own buffer; the next windows are read into that same buffer, so
     // a shape that held on to the first window instead of copying it would no longer parse
@@ -128,45 +131,30 @@ describe("cooperative Claude images", () => {
     expect(await transcriptImageAsync(path, `${id(7)}:0`)).toBeNull();
   });
 
-  it("bounds record judgments between event-loop turns even with a warm boundary", async () => {
+  it("bounds record judgments between event-loop turns on cold and warm boundary scans", async () => {
     const { path, ref } = fixture(true);
-    exact(await transcriptImageAsync(path, ref));
-    let since = 0, most = 0, total = 0;
-    const parse = JSON.parse;
-    const counting = spyOn(JSON, "parse").mockImplementation(((...args: Parameters<typeof JSON.parse>) => {
-      since += 1; total += 1;
-      return parse(...args);
-    }) as typeof JSON.parse);
-    let looking = true;
-    const turn = () => { most = Math.max(most, since); since = 0; if (looking) setImmediate(turn); };
-    try {
-      setImmediate(turn);
-      exact(await transcriptImageAsync(path, ref));
-    } finally { looking = false; most = Math.max(most, since); counting.mockRestore(); }
-    expect(total).toBeGreaterThan(6000);
-    expect(most).toBeLessThanOrEqual(100);
-  });
-
-  it("bounds record judgments between event-loop turns on a cold boundary scan", async () => {
-    const { path, ref } = fixture(true);
-    let since = 0, most = 0, total = 0;
-    const parse = JSON.parse;
-    const counting = spyOn(JSON, "parse").mockImplementation(((...args: Parameters<typeof JSON.parse>) => {
-      since += 1; total += 1;
-      return parse(...args);
-    }) as typeof JSON.parse);
-    let looking = true;
-    const turn = () => { most = Math.max(most, since); since = 0; if (looking) setImmediate(turn); };
-    try {
-      setImmediate(turn);
-      exact(await transcriptImageAsync(path, ref));
-    } finally { looking = false; most = Math.max(most, since); counting.mockRestore(); }
-    expect(total).toBeGreaterThan(12000);
-    expect(most).toBeLessThanOrEqual(100);
+    // The first lookup also builds the boundary index. Reuse it for the warm lookup.
+    for (const [pass, minimum] of [["cold", 12000], ["warm", 6000]] as const) {
+      let since = 0, most = 0, total = 0;
+      const parse = JSON.parse;
+      const counting = spyOn(JSON, "parse").mockImplementation(((...args: Parameters<typeof JSON.parse>) => {
+        since += 1; total += 1;
+        return parse(...args);
+      }) as typeof JSON.parse);
+      let looking = true;
+      const turn = () => { most = Math.max(most, since); since = 0; if (looking) setImmediate(turn); };
+      try {
+        setImmediate(turn);
+        exact(await transcriptImageAsync(path, ref));
+      } finally { looking = false; most = Math.max(most, since); counting.mockRestore(); }
+      expect(total, pass).toBeGreaterThan(minimum);
+      expect(most, pass).toBeLessThanOrEqual(100);
+    }
   });
 
   it("yields while constructing a search for a long decoded tool call id", async () => {
-    const { path, ref } = fixture(true);
+    const path = sessionPath();
+    const ref = `${id(3)}:0:0`;
     const call = "c".repeat(100_000);
     writeFileSync(path, line({ type: "assistant", message: { content: [{ type: "tool_use", id: call, name: "Read" }] } }) + line({ type: "user", uuid: id(3), message: { content: [{ type: "tool_result", tool_use_id: call, content: [picture] }] } }));
     let finished = false;

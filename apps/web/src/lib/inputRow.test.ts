@@ -176,10 +176,14 @@ const EXPECTED: Record<string, Record<string, InputRowState>> = {
 
 describe("inputRowState on recorded screens", () => {
   for (const [agent, screens] of Object.entries(EXPECTED)) {
-    test(`${agent}: idle and closed are ready, an open screen is not`, async () => {
-      const found: Record<string, InputRowState | null> = {};
-      for (const name of Object.keys(screens)) found[name] = await recorded(agent, name);
-      expect(found).toEqual(screens);
+    test(`${agent}: Terminal and Chat recognize the recorded input rows`, async () => {
+      for (const [name, expected] of Object.entries(screens)) {
+        const file = `${name}.ansi`;
+        const text = readFileSync(join(FIXTURES, agent, file), "utf8");
+        const terminal = inputRowState(agent, await screenOf(text, columnsOf(file)));
+        const chat = inputRowState(agent, screenFromAnsi(text));
+        expect({ terminal, chat }, file).toEqual({ terminal: expected, chat: expected });
+      }
     });
   }
 
@@ -612,27 +616,13 @@ describe("recorded frame streams", () => {
   });
 });
 
-describe("the chat send's read of the same screens (packages/protocol/input-row.ts)", () => {
-  const agents = readdirSync(FIXTURES).filter((name) => !name.includes(".") && name !== "codex-0.167.0");
-  const files = agents.flatMap((agent) => readdirSync(join(FIXTURES, agent)).filter((file) => file.endsWith(".ansi")).map((file) => [agent, file] as const));
-  test.each(files)("%s %s", async (agent, file) => {
-    const text = readFileSync(join(FIXTURES, agent, file), "utf8");
-    expect(inputRowState(agent, screenFromAnsi(text))).toBe(inputRowState(agent, await screenOf(text, columnsOf(file))));
-  });
-
+describe("the chat send's draft check", () => {
   const typed = (agent: string, file: string): boolean => typedDraft(agent, screenFromAnsi(readFileSync(join(FIXTURES, file), "utf8")));
 
-  test("text typed into the box is a draft; an empty box, a placeholder and a box not made out are not", () => {
-    expect(typed("pi", "pi/draft-typed-119.ansi")).toBeTrue();
-    expect(typed("omo", "omo/draft-typed-119.ansi")).toBeTrue();
+  test("Codex distinguishes drafts and mentions from the empty composer", () => {
     expect(typed("codex", "codex-0.167.0/composer-ultra-draft-100.ansi")).toBeTrue();
     expect(typed("codex", "codex/mention-closed-120.ansi")).toBeTrue();
-    expect(typed("pi", "pi/draft-empty-119.ansi")).toBeFalse();
-    expect(typed("omo", "omo/draft-empty-119.ansi")).toBeFalse();
     expect(typed("codex", "codex-0.167.0/composer-ultra-empty-100.ansi")).toBeFalse();
-    // their autocomplete moves the box out of its recorded place: not made out, so not refused
-    expect(typed("pi", "pi/draft-slash-119.ansi")).toBeFalse();
-    expect(typed("omo", "omo/draft-slash-119.ansi")).toBeFalse();
   });
 
   test("pi's editor drawn by pi-powerline-footer, its status bar above it, is read as pi's own", () => {
@@ -701,9 +691,10 @@ describe("the chat send's read of the same screens (packages/protocol/input-row.
   });
 
   test.each([
-    // `/mo` typed with the command list open: read with the list inside the box (muse), the box still whole (gjc, qwen,
-    // cline), or the box out of its place (dsh-tui)
+    // `/mo` stays in the box, is drawn as a command (kimi, gemini), or moves the box (pi, omo, dsh-tui).
     ["gjc", true], ["muse", true], ["qwen", true], ["cline", true], ["dsh-tui", false],
+    ["letta", true], ["maki", true], ["kimi", false], ["gemini", false], ["kilo", true], ["opencode", true],
+    ["pi", false], ["omo", false], ["omp", true],
   ])("%s, recorded in the agent lab: typed text is a draft, its empty box and placeholder are not", (agent, slash) => {
     expect(typed(agent, `${agent}/draft-typed-119.ansi`)).toBeTrue();
     expect(typed(agent, `${agent}/draft-empty-119.ansi`)).toBeFalse();
@@ -738,20 +729,8 @@ describe("the chat send's read of the same screens (packages/protocol/input-row.
     expect(typedDraft("muse", screenFromAnsi(rows.join("\n")))).toBeTrue();
   });
 
-  test.each([
-    // `/mo` typed: in the terminal's colour or the recorded typed colour (letta, maki, kilo), or drawn as a command (kimi, gemini)
-    ["letta", true], ["maki", true], ["kimi", false], ["gemini", false], ["kilo", true], ["opencode", true],
-  ])("%s, recorded in the agent lab: typed text is a draft, its empty box and placeholder are not", (agent, slash) => {
-    expect(typed(agent, `${agent}/draft-typed-119.ansi`)).toBeTrue();
-    expect(typed(agent, `${agent}/draft-empty-119.ansi`)).toBeFalse();
-    expect(typed(agent, `${agent}/draft-slash-119.ansi`)).toBe(slash);
-  });
-
-  test("omp 18.14's editor under its unframed status line: typed text, on one row or more, and `/mo` are a draft; its hint is not", () => {
-    expect(typed("omp", "omp/draft-typed-119.ansi")).toBeTrue();
+  test("omp 18.14 recognizes multiline drafts and ignores unfamiliar editor colours", () => {
     expect(typed("omp", "omp/draft-lines-119.ansi")).toBeTrue();
-    expect(typed("omp", "omp/draft-slash-119.ansi")).toBeTrue();
-    expect(typed("omp", "omp/draft-empty-119.ansi")).toBeFalse();
     // 18.8.7's framed editor reports no cells: never refused
     expect(typed("omp", "omp/settings-idle-119.ansi")).toBeFalse();
     const themed = readFileSync(join(FIXTURES, "omp/draft-typed-119.ansi"), "utf8").replace("\u001b[38;5;254mleftover", "\u001b[38;5;250mleftover");

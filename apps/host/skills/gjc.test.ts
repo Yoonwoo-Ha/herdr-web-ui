@@ -7,84 +7,40 @@ import type { CommandForm } from "../../../packages/protocol/protocol.ts";
 import { source } from "./gjc.ts";
 
 const roots: string[] = [];
-const PINNED_GJC_BUILTINS = [
-  "aside", "import-session", "notify", "settings", "language", "theme", "pet", "goal", "model", "effort",
-  "fast", "routing", "export", "copy", "dump", "session", "jobs", "transcript", "context", "progress",
-  "usage", "credential", "changelog", "tutorial", "help", "hotkeys", "tools", "mcp", "agents", "extensions",
-  "monitors", "tree", "fork", "provider", "login", "logout", "ssh", "clear", "new", "drop", "compact",
-  "handoff", "contribute-pr", "star", "unstar", "resume", "sessions", "btw", "retry", "background", "debug",
-  "memory", "rename", "move", "exit",
-];
-const PINNED_GJC_TUI_ONLY = [
-  "settings", "language", "theme", "pet", "goal", "copy", "tutorial", "help", "hotkeys", "mcp", "agents",
-  "extensions", "monitors", "tree", "fork", "login", "logout", "new", "drop", "resume", "sessions", "btw",
-  "retry", "background", "debug", "exit", "transcript",
-];
-const PINNED_GJC_ACTIVE_BUILTINS = PINNED_GJC_BUILTINS.filter(
-  (name) => (name === "resume" || !PINNED_GJC_TUI_ONLY.includes(name))
-    && (process.platform === "linux" || name !== "import-session"),
-);
-const PINNED_GJC_OMITTED_TUI_ONLY = PINNED_GJC_TUI_ONLY.filter((name) => name !== "resume");
-const PINNED_GJC_DESCRIPTIONS = {
+// GJC v0.18.12 Chat commands. /resume is available through Earlier sessions.
+const PINNED_DESCRIPTIONS = {
   aside: "Run the Aside CLI from the composer",
-  "import-session": "Import a Codex or Claude transcript into native GJC history",
+  ...(process.platform === "linux" ? { "import-session": "Import a Codex or Claude transcript into native GJC history" } : {}),
   notify: "Notification status, health, test, recovery, and session on/off",
-  settings: "Open settings and preferences",
-  language: "Change the interactive UI language, or show the current one",
-  theme: "Change theme immediately, or open the theme selector without args",
-  pet: "Gajae pet living beside the composer",
-  goal: "Plan and track an autonomous goal",
   model: "Select model (opens selector UI)",
   effort: "Show or set model reasoning effort",
   fast: "Toggle priority service tier (OpenAI service_tier=priority, Anthropic speed=fast)",
   routing: "Show or set up sub-agent model autorouting",
   export: "Export this session to an HTML file",
-  copy: "Copy the last response for review or sharing",
   dump: "Dump the full transcript for review or sharing",
   session: "Show session info or delete the current session transcript/artifacts",
   jobs: "Show async background jobs status",
-  transcript: "Browse the current session transcript",
   context: "Show active context token usage breakdown",
   progress: "Show a read-only project progress overview from durable goal, todo, workflow, agent, and verification state",
   usage: "Show provider usage and limits",
   credential: "Switch this session's active stored account, or list accounts",
   changelog: "Show release notes and changelog entries",
-  tutorial: "Open frictionless onboarding",
-  help: "Learn commands and beginner workflows",
-  hotkeys: "Show all keyboard shortcuts",
   tools: "Show tools currently visible to the agent",
-  mcp: "Show MCP server status for this session",
-  agents: "Open Agent Control Center dashboard",
-  extensions: "Configure skills, hooks, and MCPs.",
-  monitors: "Open the monitor/cron jobs overlay",
-  tree: "Navigate session tree (switch branches)",
-  fork: "Choose an earlier prompt to continue in a new session",
   provider: "Show provider credential status or set up providers",
-  login: "Login with OAuth provider",
-  logout: "Logout from OAuth provider",
   ssh: "Manage SSH hosts (add, list, remove)",
   clear: "Clear context while preserving this session ID",
-  new: "Start a new session",
-  drop: "Delete the current session and start a new one",
   compact: "Compact context and continue this session",
   handoff: "Generate a handoff and continue in a new session",
   "contribute-pr": "Dump redacted session context and write a worker prompt for a separate terminal",
   star: "Star the current session for easier discovery",
   unstar: "Remove the star from the current session",
   resume: "Resume a previous session",
-  sessions: "Show all persisted sessions (read-only)",
-  btw: "Start an ephemeral multi-turn side chat using the current session context",
-  retry: "Retry or continue the last interrupted turn",
-  background: "Detach UI and continue running in background",
-  debug: "Open debug tools selector",
   memory: "Inspect and operate memory maintenance",
   rename: "Rename the current session, or regenerate the title from the conversation",
   move: "Move session to a different working directory",
-  exit: "Exit the application",
-} as const;
-const PINNED_GJC_ACTIVE_DESCRIPTIONS = Object.fromEntries(
-  PINNED_GJC_ACTIVE_BUILTINS.map((name) => [name, PINNED_GJC_DESCRIPTIONS[name as keyof typeof PINNED_GJC_DESCRIPTIONS]]),
-);
+};
+const builtinNames = Object.keys(PINNED_DESCRIPTIONS).sort();
+
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -173,38 +129,6 @@ describe("gjc discovery", () => {
     ]);
     expect(commands.some((command) => command.name === "skill:user")).toBe(false);
     expect(commands.some((command) => command.name === "review")).toBe(true);
-  });
-
-  it("omits terminal-only builtins and annotates Chat dialog/non-terminal forms", () => {
-    expect(source.builtins).not.toContain("tree");
-    expect(source.builtins).toContain("resume");
-    expect(source.forms?.model?.[0]).toEqual({ match: "bare", interaction: "dialog", dialog: "fallback-gjc-menu" });
-    expect(source.forms?.model?.[1]).toEqual({ match: "other", interaction: "none" });
-    expect(source.forms?.effort?.[0]).toEqual({ match: "bare", interaction: "dialog", dialog: "fallback-gjc-menu" });
-    expect(source.forms?.effort?.[1]).toEqual({ match: "other", interaction: "none" });
-    expect(source.forms?.handoff).toEqual([{ match: "bare", interaction: "none" }]);
-    expect(source.forms?.routing).toEqual([{ match: "other", interaction: "none" }]);
-  });
-
-  it("emits model and effort rows with their fallback selector forms", () => {
-    const commands = fixture().commands();
-    for (const name of ["model", "effort"]) {
-      expect(commands.find((command) => command.name === name)).toMatchObject({
-        source: "builtin",
-        forms: [
-          { match: "bare", interaction: "dialog", dialog: "fallback-gjc-menu" },
-          { match: "other", interaction: "none" },
-        ],
-      });
-    }
-  });
-
-  it("omits pinned handleTui-only commands except /resume", () => {
-    const commands = fixture().commands();
-    for (const name of PINNED_GJC_OMITTED_TUI_ONLY) {
-      expect(commands.some((command) => command.name === name)).toBe(false);
-    }
-    expect(commands.some((command) => command.name === "resume")).toBe(true);
   });
 
   it("reads project commands only from cwd and user commands from active profile", () => {
@@ -303,47 +227,34 @@ describe("gjc discovery", () => {
     expect(skills.find((command) => command.name === "skill:deep-interview")?.origin).toBe("bundled");
   });
 
-  it("matches the active pinned v0.18.12 builtin registry", () => {
-    // The upstream active registry removes quarantined agents and non-Linux import-session.
-    expect([...source.builtins].sort()).toEqual([...PINNED_GJC_ACTIVE_BUILTINS].sort());
-    expect(source.builtins).not.toContain("agents");
-    expect(source.builtins.includes("import-session")).toBe(process.platform === "linux");
-  });
-
-  it("matches pinned registry descriptions in source and emitted rows", () => {
-    const f = fixture();
-    const commands = f.commands(undefined, "0.18.12").filter((command) => command.source === "builtin");
-    expect(source.descriptions).toEqual(PINNED_GJC_ACTIVE_DESCRIPTIONS);
-    expect(Object.fromEntries(commands.map((command) => [command.name, command.description]))).toEqual(PINNED_GJC_ACTIVE_DESCRIPTIONS);
+  it("matches the pinned GJC names and descriptions in the source and verified catalog", () => {
+    const commands = fixture().commands(undefined, "0.18.12").filter((command) => command.source === "builtin");
+    expect([...source.builtins].sort()).toEqual(builtinNames);
+    expect(source.descriptions).toEqual(PINNED_DESCRIPTIONS);
+    expect(Object.fromEntries(commands.map((command) => [command.name, command.description]))).toEqual(PINNED_DESCRIPTIONS);
     expect(commands.every((command) => command.provenance?.verified === true)).toBe(true);
   });
 
-  const SELECTOR_FORMS: Record<string, CommandForm[]> = {
-    routing: [{ match: "other", interaction: "none" }],
-  };
-
-  it("emits all Chat-usable registry commands with their interaction forms", () => {
+  it("gives model and effort their selectors and every other builtin its supported forms", () => {
+    const selector: CommandForm[] = [
+      { match: "bare", interaction: "dialog", dialog: "fallback-gjc-menu" },
+      { match: "other", interaction: "none" },
+    ];
+    const forms: Record<string, CommandForm[]> = {
+      model: selector, effort: selector,
+      handoff: [{ match: "bare", interaction: "none" }],
+      routing: [{ match: "other", interaction: "none" }],
+    };
+    expect(source.forms).toEqual(forms);
     const commands = fixture().commands().filter((command) => command.source === "builtin");
-    expect(commands.map((command) => command.name).sort()).toEqual([...PINNED_GJC_ACTIVE_BUILTINS].sort());
-    const forms = new Map(commands.map((command) => [command.name, command.forms]));
-    for (const name of PINNED_GJC_ACTIVE_BUILTINS) {
-      const expected: CommandForm[] = name === "model" || name === "effort"
-        ? [
-            { match: "bare", interaction: "dialog", dialog: "fallback-gjc-menu" },
-            { match: "other", interaction: "none" },
-          ]
-        : name === "handoff"
-          ? [{ match: "bare", interaction: "none" }]
-          : name in SELECTOR_FORMS ? SELECTOR_FORMS[name]!
-            : [{ match: "bare", interaction: "unknown" }];
-      expect(forms.get(name)).toEqual(expected);
+    expect(commands.map((command) => command.name).sort()).toEqual(builtinNames);
+    for (const { name, forms: emitted } of commands) {
+      expect(emitted, name).toEqual(forms[name] ?? [{ match: "bare", interaction: "unknown" }]);
     }
   });
 
-  it("offers builtins and exactly the bundled skills over an empty home", () => {
-    const f = fixture();
-    const commands = f.commands();
-    expect(commands.filter((command) => command.source === "builtin").map((command) => command.name).sort()).toEqual([...source.builtins].sort());
+  it("offers exactly the bundled skills over an empty home", () => {
+    const commands = fixture().commands();
     expect(commands.filter((command) => command.source !== "builtin").map(({ name, source, origin }) => ({ name, source, origin }))).toEqual([
       { name: "skill:autoresearch", source: "skill", origin: "bundled" },
       { name: "skill:deep-interview", source: "skill", origin: "bundled" },

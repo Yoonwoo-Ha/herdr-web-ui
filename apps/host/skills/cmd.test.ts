@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { SlashCommand } from "../../../packages/protocol/protocol.ts";
 import { paneCommands } from "../panes/command-catalog.ts";
 import { source } from "./cmd.ts";
 import { createWalkBudget } from "./walk.ts";
@@ -37,9 +38,10 @@ function context(home: string, cwd: string | null = null) {
   return { home, cwd, repoRoot: null, env: null, roots: {} };
 }
 
+const sortedIds = (rows: SlashCommand[]) => rows.map(({ id }) => id ?? "").sort();
+
 describe("Command Code command catalog", () => {
   for (const [location, depth, count] of [
-    ["personal", 0, 600],
     ["project", 0, 600],
     ["project", 3, 300],
     ["agents", 5, 100],
@@ -50,11 +52,10 @@ describe("Command Code command catalog", () => {
       const cwd = join(repo, ...Array.from({ length: depth }, (_, i) => `level-${i}`));
       mkdirSync(cwd, { recursive: true });
       put(join(repo, ".git"), "");
-      const directory = location === "personal" ? join(home, ".commandcode", "skills")
-        : join(repo, location === "agents" ? ".agents" : ".commandcode", "skills");
+      const directory = join(repo, location === "agents" ? ".agents" : ".commandcode", "skills");
       const expected = Array.from({ length: count }, (_, i) => realpathSync(skill(directory, `ordinary-${i}`))).sort();
       const rows = source.discover(context(home, cwd)).filter(({ name }) => name.startsWith("ordinary-"));
-      expect(rows.map(({ id }) => id).sort()).toEqual(expected);
+      expect(sortedIds(rows)).toEqual(expected);
     });
   }
 
@@ -67,7 +68,7 @@ describe("Command Code command catalog", () => {
       skills: [...Array.from({ length: 1022 }, (_, i) => `./missing-${i}`), "./existing"],
     }));
     const rows = source.discover(context(home, repo)).filter(({ name }) => name.startsWith("ordinary-"));
-    expect(rows.map(({ id }) => id).sort()).toEqual(expected);
+    expect(sortedIds(rows)).toEqual(expected);
   });
 
   it("reuses later leftovers for an unfinished ordinary root", () => {
@@ -79,7 +80,7 @@ describe("Command Code command catalog", () => {
       ...Array.from({ length: 900 }, (_, i) => realpathSync(skill(join(repo, ".agents", "skills"), `ordinary-project-${i}`))),
     ].sort();
     const rows = source.discover(context(home, repo)).filter(({ name }) => name.startsWith("ordinary-"));
-    expect(rows.map(({ id }) => id).sort()).toEqual(expected);
+    expect(sortedIds(rows)).toEqual(expected);
   });
 
   it("lists all 600 ordinary commands below missing ancestor roots", () => {
@@ -94,7 +95,7 @@ describe("Command Code command catalog", () => {
       return realpathSync(path);
     }).sort();
     const rows = source.discover(context(home, cwd)).filter(({ name }) => name.startsWith("ordinary-"));
-    expect(rows.map(({ id }) => id).sort()).toEqual(expected);
+    expect(sortedIds(rows)).toEqual(expected);
   });
 
   it("keeps project skills ahead of user and configured collisions", () => {
@@ -275,18 +276,20 @@ describe("Command Code command catalog", () => {
     expect(rows.filter(({ description }) => /(Root|Skipped) deploy$/.test(description))).toEqual([]);
   }, 15000);
 
-  it("reserves personal skills even when project settings list thousands of roots", () => {
+  it("lists all 600 personal skills before and after the project adds thousands of roots", () => {
     const home = temp();
     const repo = temp();
     put(join(repo, ".git"), "");
     const personal = Array.from({ length: 600 }, (_, i) => `personal-${i}`);
-    for (const name of personal) skill(join(home, ".commandcode", "skills"), name);
+    const ids = personal.map((name) => realpathSync(skill(join(home, ".commandcode", "skills"), name))).sort();
+    const listed = () => source.discover(context(home, repo)).filter(({ name }) => name.startsWith("personal-"));
+    expect(sortedIds(listed())).toEqual(ids);
+
     const hostile = join(repo, "hostile");
     for (let i = 0; i < 64; i++) put(join(hostile, `file-${i}`), "");
     for (let i = 0; i < 4200; i++) symlinkSync(hostile, join(repo, String(i)), "dir");
     put(join(repo, ".commandcode", "settings.json"), JSON.stringify({ skills: Array.from({ length: 4200 }, (_, i) => `./${i}`) }));
-    const names = source.discover(context(home, repo)).map(({ name }) => name);
-    expect(names.filter((name) => name.startsWith("personal-")).sort()).toEqual(personal.sort());
+    expect(listed().map(({ name }) => name).sort()).toEqual(personal.sort());
   });
 
   it("bounds readdir calls and dirents across 1000 existing configured aliases", () => {
@@ -357,17 +360,8 @@ describe("Command Code command catalog", () => {
   });
 
   it("matches the Chat-usable canonical builtins", () => {
-    expect(new Set(source.builtins)).toEqual(new Set([...CHAT_SLASH_COMMANDS, "new"]));
-    expect(new Set(source.builtins)).toHaveLength(29);
+    expect([...source.builtins].sort()).toEqual([...CHAT_SLASH_COMMANDS, "new"].sort());
     expect(source.pin).toBe("1.84.0");
-  });
-
-  it("lists a skill by its primary slash name", () => {
-    const home = temp();
-    skill(join(home, ".commandcode", "skills"), "x");
-    expect(source.discover(context(home)).map(({ name }) => name)).toContain("x");
-    expect(source.discover(context(home)).map(({ name }) => name)).toContain("agent-browser");
-    expect(paneCommands("cmd", null, home).some(({ name }) => name === "x")).toBe(true);
   });
 
   it("uses skill: only when its name shadows a builtin", () => {
@@ -418,30 +412,24 @@ describe("Command Code command catalog", () => {
     expect(rows[0]?.id).toBe(realpathSync(target));
   });
 
-  it("carries canonical IDs through the pane catalog and has the model builtin", () => {
+  it("carries a skill's slash name and canonical ID through the pane catalog alongside builtins", () => {
     const home = temp();
     skill(join(home, ".commandcode", "skills"), "x");
+    const names = source.discover(context(home)).map(({ name }) => name);
+    expect(names).toContain("x");
+    expect(names).toContain("agent-browser");
     const rows = paneCommands("cmd", null, home);
-    expect(rows.some(({ name, source }) => name === "model" && source === "builtin")).toBe(true);
+    expect(rows.find(({ name }) => name === "model")).toMatchObject({ source: "builtin", visibility: "offered" });
     expect(rows.find(({ name }) => name === "x")?.id).toBe(realpathSync(join(home, ".commandcode", "skills", "x", "SKILL.md")));
   });
 
-  it("pins non-terminal command forms and omits terminal-only builtins", () => {
+  it("pins non-terminal command forms", () => {
     expect(source.forms?.["compact"]).toEqual([{ match: "bare", interaction: "none" }]);
     expect(source.forms?.["goal"]?.find(({ match }) => match === "bare")?.interaction).toBe("unknown");
     expect(source.forms?.["model"]).toEqual([{ match: "other", interaction: "none" }]);
     expect(source.forms?.["mode"]).toEqual([{ match: "other", interaction: "none" }]);
     expect(source.forms?.["language"]).toEqual([{ match: "other", interaction: "none" }]);
     expect(source.forms?.["rc"]).toEqual([{ match: { sub: "off" }, interaction: "none" }, { match: "other", interaction: "unknown" }]);
-    for (const name of ["config", "memory", "plans", "design", "compact-mode", "context", "help", "tree"]) {
-      expect(source.builtins).not.toContain(name);
-    }
-    expect(paneCommands("cmd", null, temp()).find(({ name }) => name === "model")?.visibility).toBe("offered");
-  });
-
-  it("keeps only well-formed subcommand and other match rules", () => {
-    expect(source.forms?.["model"]?.some((form) => typeof form.match === "object" && form.match.sub === "*")).toBe(false);
-    expect(source.forms?.["model"]?.some((form) => form.match === "other")).toBe(true);
   });
 
   it("hides non-invocable skills and skills disabled in user or project settings", () => {

@@ -874,6 +874,7 @@ const commitSha = "1".repeat(40);
 const lockBlob = "2".repeat(40);
 const otherCommit = "3".repeat(40);
 const otherLock = "4".repeat(40);
+// --init gives the build a PID 1 that forwards SIGTERM at the deadline.
 const cacheBuild = /^docker run --rm --init --name herdr-ci-.+-cache /;
 
 describe.skipIf(process.platform === "win32")("self-hosted runner launcher", () => {
@@ -884,24 +885,40 @@ describe.skipIf(process.platform === "win32")("self-hosted runner launcher", () 
     expect(result.stdout).not.toContain("set -euo pipefail");
   });
 
-  it("runs without CPU or memory quotas by default", () => {
-    const { result, calls } = runRunner();
-    expect(result.status).toBe(0);
-    const dockerRun = calls.split("\n").find((call) => runnerRun.test(call));
-    expect(dockerRun).toBeDefined();
-    expect(dockerRun).not.toContain("--cpus");
-    expect(dockerRun).not.toContain("--memory");
-    expect(dockerRun).toContain("--shm-size 2g");
+  // These checks only read the log. The launcher and its temporary files are gone when runRunner returns.
+  const logs: Partial<Record<1 | 2, string>> = {};
+  function defaultCalls(count: 1 | 2): string {
+    if (logs[count] === undefined) {
+      const { result, calls } = runRunner({ count });
+      expect(result.status, result.stderr).toBe(0);
+      logs[count] = calls;
+    }
+    return logs[count];
+  }
+
+  it("starts runners with the default limits and no optional mounts or host settings", () => {
+    for (const count of [1, 2] as const) {
+      const calls = defaultCalls(count);
+      expect(calls).not.toContain("--env-file");
+      expect(calls).not.toContain("--cpuset-cpus");
+      expect(calls).not.toContain("--cgroup-parent");
+      expect(calls).not.toMatch(/:\/build-cache|OVIS_BUILD_CACHE_|build-cache-locks/);
+      const runs = calls.split("\n").filter((call) => runnerRun.test(call));
+      expect(runs).toHaveLength(count);
+      for (const run of runs) {
+        expect(run).not.toContain("--cpus");
+        expect(run).not.toContain("--memory");
+        expect(run).not.toContain("--tmpfs");
+        expect(run).toContain("--shm-size 2g");
+        expect(run).toContain("--ulimit core=0:1 ");
+      }
+    }
   });
 
   it("puts each runner container's checkout and /tmp in RAM only when asked", () => {
-    const tmpfsCalls = (args: string[]) => {
-      const { result, calls } = runRunner({ count: 2, args });
-      expect(result.status).toBe(0);
-      return calls.split("\n").filter((call) => runnerRun.test(call));
-    };
-    for (const run of tmpfsCalls([])) expect(run).not.toContain("--tmpfs");
-    const runs = tmpfsCalls(["--work-tmpfs", "16g"]);
+    const { result, calls } = runRunner({ count: 2, args: ["--work-tmpfs", "16g"] });
+    expect(result.status).toBe(0);
+    const runs = calls.split("\n").filter((call) => runnerRun.test(call));
     expect(runs).toHaveLength(2);
     for (const run of runs) {
       expect(run).toContain("--tmpfs /w:rw,exec,nosuid,size=16g,uid=1001,gid=1001,mode=0755");
@@ -910,14 +927,6 @@ describe.skipIf(process.platform === "win32")("self-hosted runner launcher", () 
     for (const size of ["16", "0g", "16t", "1,uid=0g", "123456g", "g"]) {
       expect(runRunner({ args: ["--work-tmpfs", size] }).result.status).toBe(2);
     }
-  });
-
-  it("turns core dumps off in every runner container, so a crash leaves no file in the checkout", () => {
-    const { result, calls } = runRunner({ count: 2 });
-    expect(result.status).toBe(0);
-    const runs = calls.split("\n").filter((call) => runnerRun.test(call));
-    expect(runs).toHaveLength(2);
-    for (const run of runs) expect(run).toContain("--ulimit core=0:1 ");
   });
 
   it("hands a host env file to every runner container, never to the check slots' keeper", () => {
@@ -929,7 +938,6 @@ describe.skipIf(process.platform === "win32")("self-hosted runner launcher", () 
     // before the image: after it, docker would take it as the container's command
     for (const call of runners) expect(call).toContain(`--env-file ${envFile} herdr-ci-runner:local`);
     expect(lines.filter((call) => call.startsWith("docker run -d ")).every((call) => !call.includes("--env-file"))).toBe(true);
-    expect(runRunner().calls).not.toContain("--env-file");
   });
 
   it("mounts the build cache read-only in every runner container, with only its own outbox to write", () => {
@@ -958,8 +966,6 @@ describe.skipIf(process.platform === "win32")("self-hosted runner launcher", () 
       const mode = (path: string) => spawnSync("stat", ["-c", "%a", path], { encoding: "utf8" }).stdout.trim();
       const first = join(outboxes, `herdr-ci-${host}-1`);
       expect([mode(join(root, "entries")), mode(join(root, "used")), mode(first)]).toEqual(["755", "755", "1777"]);
-      // what the launcher hands a runner for the cache, not the words: the temp directory's own name may hold them
-      expect(runRunner().calls).not.toMatch(/:\/build-cache|OVIS_BUILD_CACHE_|build-cache-locks/);
       mkdirSync(join(first, "junk"), { recursive: true });
       writeFileSync(join(first, "junk/blob"), "x");
       mkdirSync(join(outboxes, ".taken", "left"), { recursive: true });
@@ -1029,7 +1035,6 @@ describe.skipIf(process.platform === "win32")("self-hosted runner launcher", () 
     expect(runs.filter((call) => call.startsWith("docker run --cpuset-cpus 0-95 -d "))).toHaveLength(1);
     expect(runs.filter((call) => runnerRun.test(call))).toHaveLength(2);
     for (const call of runs) expect(call).toContain("--cpuset-cpus 0-95 ");
-    expect(runRunner().calls).not.toContain("--cpuset-cpus");
   });
 
   it("puts every container it starts under --cgroup-parent, after --cpuset-cpus, and none without it", () => {
@@ -1038,7 +1043,6 @@ describe.skipIf(process.platform === "win32")("self-hosted runner launcher", () 
     const runs = calls.split("\n").filter((call) => call.startsWith("docker run "));
     expect(runs.filter((call) => runnerRun.test(call))).toHaveLength(2);
     for (const call of runs) expect(call).toContain("--cpuset-cpus 0-95 --cgroup-parent ovis-ci.slice ");
-    expect(runRunner().calls).not.toContain("--cgroup-parent");
     const built = runRunner({ args: ["--build", "--cgroup-parent", "ovis-ci.slice"] }).calls.split("\n").filter((call) => call.startsWith("docker build "));
     expect(built).toHaveLength(1);
     expect(built[0]).toStartWith("docker build --cgroup-parent ovis-ci.slice -t ");
@@ -1285,9 +1289,7 @@ describe.skipIf(process.platform === "win32")("self-hosted runner launcher", () 
   });
 
   it("gives every slot a docker network of its own, on its own /28 of the block, never the host's or another container's, and removes them at its stop", () => {
-    const { result, calls } = runRunner({ count: 2 });
-    expect(result.status).toBe(0);
-    const lines = calls.split("\n");
+    const lines = defaultCalls(2).split("\n");
     const runners = lines.map((call, index) => ({ call, index })).filter(({ call }) => runnerRun.test(call));
     expect(runners).toHaveLength(2);
     const networks = runners.map(({ call, index }) => {
@@ -1502,9 +1504,7 @@ describe.skipIf(process.platform === "win32")("self-hosted runner launcher", () 
   });
 
   it("keeps check.ts's slots as lock files in a volume every runner mounts, made by a keeper with no network and no capability, and stops it last", () => {
-    const { result, calls } = runRunner({ count: 2 });
-    expect(result.status).toBe(0);
-    const lines = calls.split("\n");
+    const lines = defaultCalls(2).split("\n");
     const host = spawnSync("hostname", ["-s"], { encoding: "utf8" }).stdout.trim();
     const slots = `herdr-ci-${host}-check-slots`;
     // RAM, small, and root's directory: a job cannot remove or replace a file in it
@@ -1597,9 +1597,7 @@ describe.skipIf(process.platform === "win32")("self-hosted runner launcher", () 
   });
 
   it("waits two seconds before every container of a slot, the first after its start included", () => {
-    const { result, calls } = runRunner();
-    expect(result.status).toBe(0);
-    const lines = calls.split("\n");
+    const lines = defaultCalls(1).split("\n");
     const waits = lines.map((call, index) => (call === "sleep 2" ? index : -1)).filter((index) => index >= 0);
     expect(waits).toHaveLength(1);
     expect(waits[0]).toBeGreaterThan(lines.findLastIndex((call) => /^docker container inspect -f \{\{\.Id\}\} \{\{\.State\.Status\}\} herdr-ci-\S+-1$/.test(call)));
@@ -1611,10 +1609,7 @@ describe.skipIf(process.platform === "win32")("self-hosted runner launcher", () 
     );
     expect(first).toBeGreaterThanOrEqual(0);
     expect(waits[0]).toBeLessThan(first);
-    const two = runRunner({ count: 2 });
-    expect(two.result.status).toBe(0);
-    expect(two.calls.split("\n").filter((call) => call === "sleep 2")).toHaveLength(2);
-    expect(two.calls.split("\n").filter((call) => runnerRun.test(call))).toHaveLength(2);
+    expect(defaultCalls(2).split("\n").filter((call) => call === "sleep 2")).toHaveLength(2);
   });
 
   it("registers the reserved slots with their own labels and every other slot with --labels", () => {
@@ -2045,13 +2040,9 @@ describe.skipIf(process.platform === "win32")("self-hosted runner launcher", () 
   });
 
   it.skipIf(process.platform !== "linux")("builds the Bun cache from the default branch's lockfile only, hardened, read-only to it and without package scripts", () => {
-    const { result, calls } = runRunner();
-    expect(result.status).toBe(0);
-    const builds = calls.split("\n").filter((call) => cacheBuild.test(call));
+    const builds = defaultCalls(1).split("\n").filter((call) => cacheBuild.test(call));
     expect(builds).toHaveLength(1);
     const build = builds[0]!;
-    // --init: a PID 1 that passes the deadline's SIGTERM on to the build
-    expect(build).toMatch(/^docker run --rm --init --name /);
     expect(build).toContain("--security-opt no-new-privileges --cap-drop ALL --pids-limit 8192 ");
     expect(build).toContain(`-e COMMIT=${commitSha} `);
     expect(build).toMatch(/-v \S+\/git\/repo\.git:\/cache\/git\/repo\.git:ro /);

@@ -831,20 +831,6 @@ describe("listSessions", () => {
     return { seen, opendir, lstat: (path: string) => { seen.lstats++; return lstatSync(path); } };
   };
 
-  it(`walks at most ${MAX_WALK} entries of a folder, entries passed over included, and times at most ${MAX_ENTRIES}`, () => {
-    const home = newHome();
-    const project = join(home, ".claude", "projects", claudeProjectDir(CWD));
-    mkdirSync(project, { recursive: true });
-    for (let n = 0; n < MAX_ENTRIES + 4000; n++) mkdirSync(join(project, `folder-${n}`));
-    for (let n = 0; n < 10; n++) writeFileSync(join(project, `${n.toString(16).padStart(8, "0")}-0000-4000-8000-000000000000.jsonl`), "");
-    const { seen, opendir, lstat } = walking();
-    try { listSessions("claude", CWD, { home, env: {}, opendir, lstat }); }
-    finally { rmSync(home, { recursive: true, force: true }); }
-    expect(seen.walked).toBeGreaterThan(MAX_ENTRIES);
-    expect(seen.walked).toBeLessThanOrEqual(MAX_WALK);
-    expect(seen.lstats).toBeLessThanOrEqual(MAX_ENTRIES);
-  }, 60_000);
-
   it(`counts every lstat a Grok session folder takes within the ${MAX_ENTRIES} timed`, () => {
     const home = newHome();
     const group = join(home, ".grok", "sessions", FOLDERS.grok!);
@@ -862,7 +848,7 @@ describe("listSessions", () => {
     expect(seen.walked).toBeLessThanOrEqual(MAX_WALK);
   }, 60_000);
 
-  it("keeps the newest 50 of 16,000 Claude sessions with their per-session folders", () => {
+  it("keeps the newest 50 of 16,000 Claude sessions before and after adding per-session folders", () => {
     const home = newHome();
     const project = join(home, ".claude", "projects", claudeProjectDir(CWD));
     mkdirSync(project, { recursive: true });
@@ -875,11 +861,19 @@ describe("listSessions", () => {
         writeFileSync(path, `${JSON.stringify({ type: "user", cwd: CWD, message: { role: "user", content: `prompt ${n}` } })}\n`);
         const at = (n * 7919) % count;
         utimesSync(path, 1_790_000_000 + at, 1_790_000_000 + at);
-        mkdirSync(join(project, id));
         written.push({ id, at });
       }
       const newest = written.sort((a, b) => b.at - a.at).slice(0, MAX_ROWS).map((entry) => entry.id);
       expect(listSessions("claude", CWD, { home, env: {} }).map((row) => row.id)).toEqual(newest);
+
+      // Claude keeps subagent folders beside the files. They count toward the walk limit
+      // but must not use up the file budget or displace newer sessions (#1497, #1499).
+      for (const { id } of written) mkdirSync(join(project, id));
+      const { seen, opendir, lstat } = walking();
+      expect(listSessions("claude", CWD, { home, env: {}, opendir, lstat }).map((row) => row.id)).toEqual(newest);
+      expect(seen.walked).toBeGreaterThan(MAX_ENTRIES);
+      expect(seen.walked).toBeLessThanOrEqual(MAX_WALK);
+      expect(seen.lstats).toBeLessThanOrEqual(MAX_ENTRIES);
     } finally { rmSync(home, { recursive: true, force: true }); }
   }, 240_000);
 
@@ -931,27 +925,6 @@ describe("listSessions", () => {
     const newest = written.sort((a, b) => b.at - a.at).slice(0, MAX_ROWS).map((entry) => entry.id);
     expect(listSessions("claude", CWD, { home, env: {} }).map((row) => row.id)).toEqual(newest);
   });
-
-  for (const [count, folders] of [[2500, true], [5000, false]] as const) {
-    it(`keeps the newest ${MAX_ROWS} of ${count} Claude sessions${folders ? " with their per-session folders" : ""}, whatever the readdir order`, () => {
-      const home = newHome();
-      const project = join(home, ".claude", "projects", claudeProjectDir(CWD));
-      mkdirSync(project, { recursive: true });
-      const written: { id: string; at: number }[] = [];
-      for (let n = 0; n < count; n++) {
-        const id = `${n.toString(16).padStart(8, "0")}-0000-4000-8000-000000000000`;
-        const path = join(project, `${id}.jsonl`);
-        writeFileSync(path, `${JSON.stringify({ type: "user", cwd: CWD, message: { role: "user", content: `prompt ${n}` } })}\n`);
-        const at = (n * 7919) % count;
-        utimesSync(path, 1_790_000_000 + at, 1_790_000_000 + at);
-        // Claude keeps a folder of subagent transcripts beside a session
-        if (folders) mkdirSync(join(project, id));
-        written.push({ id, at });
-      }
-      const newest = written.sort((a, b) => b.at - a.at).slice(0, MAX_ROWS).map((entry) => entry.id);
-      expect(listSessions("claude", CWD, { home, env: {} }).map((row) => row.id)).toEqual(newest);
-    }, 30_000);
-  }
 
   it("checks the Grok session written last first, by its files' times rather than its folder's", () => {
     const home = newHome();

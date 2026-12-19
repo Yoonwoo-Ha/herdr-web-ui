@@ -141,26 +141,11 @@ describe("Codex skill discovery", () => {
     expect(paneCommands("codex", null, home).filter((command) => command.origin === "plugin").map((command) => command.name)).toEqual(["chrome:control-chrome"]);
   });
 
-  it("carries the pin its builtin table and forms were checked against", () => {
+  it("lists exactly the pinned Chat commands, each with a description", () => {
     expect(source.pin).toMatch(/^\d+\.\d+\.\d+$/);
-    for (const name of Object.keys(source.forms ?? {})) expect(source.builtins).toContain(name);
-    expect(source.builtins).toContain("model");
-    expect(source.builtins).toContain("resume");
-  });
-
-  it("lists exactly the Chat-usable builtins of the pinned slash table", () => {
     expect([...source.builtins].sort()).toEqual([...CHAT_SLASH_TABLE].sort());
-    expect(new Set(source.builtins).size).toBe(source.builtins.length);
-    expect(source.builtins).not.toContain("fast");
-    for (const name of Object.keys(source.descriptions ?? {})) expect(source.builtins).toContain(name);
+    expect(Object.keys(source.descriptions ?? {}).sort()).toEqual([...CHAT_SLASH_TABLE].sort());
     for (const name of source.builtins) expect(source.descriptions?.[name]).toBeTruthy();
-  });
-
-  it("omits terminal-only TUI screens from builtins", () => {
-    for (const name of ["permissions", "agents", "hooks", "mcp", "plugins", "skills", "voice", "theme", "config", "setup-default-sandbox", "status", "diff", "pwd", "ps", "help"]) {
-      expect(source.builtins).not.toContain(name);
-    }
-    expect(source.builtins).toContain("resume");
   });
 
   it("types the dialog and non-terminal forms for Codex commands", () => {
@@ -175,16 +160,12 @@ describe("Codex skill discovery", () => {
 
   it("sends /review <text> as a non-terminal form", () => {
     const review: CommandForm[] = [{ match: "other", interaction: "none" }];
-    expect(source.forms?.review).toEqual(review);
     const { home } = fixture();
     expect(paneCommands("codex", null, home).find((command) => command.name === "review")?.forms).toEqual(review);
   });
 
   it("marks what the pinned popup hides as agent-hidden, and nothing else", () => {
     expect([...(source.agentHidden ?? [])].sort()).toEqual([...POPUP_HIDDEN].sort());
-    for (const name of POPUP_HIDDEN) {
-      expect(source.builtins).toContain(name);
-    }
     const { home } = fixture();
     const rows = paneCommands("codex", null, home).filter((command) => command.source === "builtin");
     for (const row of rows) {

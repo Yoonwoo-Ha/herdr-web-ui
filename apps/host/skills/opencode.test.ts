@@ -165,10 +165,8 @@ describe("OpenCode v1 catalog", () => {
     const { home } = fixture();
     const rows = paneCommands("opencode", null, home, {}, "1.19.3").filter((row) => row.source === "builtin");
     expect(rows.map((row) => row.name).sort()).toEqual([...CHAT_V1_SLASH].sort());
-    for (const name of ["rename", "timeline", "fork", "copy", "export", "thinking", "timestamps", "org", "warp", "workspaces", "models", "sessions", "themes"]) {
-      expect(rows.find((row) => row.name === name)).toBeUndefined();
-    }
     expect(rows.every((row) => row.provenance?.verified === true)).toBe(true);
+    expect(rows.find((row) => row.name === "move")?.provenance?.transport).toBe("static");
   });
 
   it("reads command/ and commands/ recursively with nested names, dot directories and symlinked files", () => {
@@ -287,16 +285,10 @@ describe("OpenCode v2 catalog", () => {
     expect(rows.filter((row) => row.name === "audit").map((row) => row.source).sort()).toEqual(["project", "skill"]);
   });
 
-  it("lists v2 builtins through paneCommands with move gone and provenance verified at 2.0.x", () => {
-    const { home } = fixture();
-    const rows = paneCommands("opencode", null, home, {}, V2).filter((row) => row.source === "builtin");
-    const names = rows.map((row) => row.name);
-    expect(names).not.toContain("move");
-    expect(names).toEqual(expect.arrayContaining(["cd", "clear", "reload", "pair", "stats", "terminal", "highlights"]));
-    expect(rows.find((row) => row.name === "clear")?.provenance).toEqual({ transport: "static", verified: true });
-    expect(paneCommands("opencode", null, home, {}, "1.19.3").find((row) => row.name === "move")?.provenance).toEqual({ transport: "static", verified: true });
-    expect(paneCommands("opencode", null, home, {}, null).find((row) => row.name === "move")?.provenance).toEqual({ transport: "static", verified: false });
-    expect(paneCommands("opencode", null, home, {}, null).find((row) => row.name === "clear")).toBeUndefined();
+  it("falls back to unverified v1 commands when the version is unknown", () => {
+    const rows = paneCommands("opencode", null, fixture().home, {}, null);
+    expect(rows.find((row) => row.name === "move")?.provenance).toEqual({ transport: "static", verified: false });
+    expect(rows.find((row) => row.name === "clear")).toBeUndefined();
   });
 
   const CHAT_V2_SLASH = [
@@ -304,9 +296,11 @@ describe("OpenCode v2 catalog", () => {
     "cd", "terminal", "stats", "rename", "compact", "undo", "redo", "init", "review",
   ];
   it("lists Chat-usable v2 builtins and omits terminal-only screens", () => {
-    const paneNames = paneCommands("opencode", null, fixture().home, {}, V2).filter((row) => row.source === "builtin").map((row) => row.name);
-    expect(paneNames.sort()).toEqual([...CHAT_V2_SLASH].sort());
-    expect(paneCommands("opencode", null, fixture().home, {}, V2).find((row) => row.name === "settings")).toBeUndefined();
+    const rows = paneCommands("opencode", null, fixture().home, {}, V2);
+    const builtins = rows.filter((row) => row.source === "builtin");
+    expect(builtins.map((row) => row.name).sort()).toEqual([...CHAT_V2_SLASH].sort());
+    expect(builtins.find((row) => row.name === "clear")?.provenance).toEqual({ transport: "static", verified: true });
+    expect(rows.find((row) => row.name === "settings")).toBeUndefined();
   });
 
   it("emits the Chat-usable v2-only builtins and no v1-only ones", () => {

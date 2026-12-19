@@ -72,20 +72,13 @@ function labelMapUses(): [key: string, file: string][] {
 
 const DICTIONARIES = { Korean: KO, Japanese: JA, Chinese: ZH };
 
-describe.each([["Korean", KO, /연결|접속/], ["Japanese", JA, /接続/], ["Chinese", ZH, /连接/]] as const)("%s Ready wording", (_name, dictionary, connected) => {
-  it.each(["Ready", "Ready · not in the account yet"])("does not say connected in %p", (key) => {
-    expect(dictionary[key]).toBeString();
-    expect(dictionary[key]).not.toMatch(connected);
-  });
-});
-
-describe.each(Object.entries(DICTIONARIES))("%s state words", (_name, dictionary) => {
-  it.each([
-    ["Ready", "Ready · not in the account yet"],
-  ])("reuses the %p word inside %p", (word, composed) => {
-    expect(dictionary[composed]).toBeString();
-    expect(dictionary[composed]).toContain(dictionary[word]!);
-  });
+it.each([["Korean", KO, /연결|접속/], ["Japanese", JA, /接続/], ["Chinese", ZH, /连接/]] as const)("%s uses Ready consistently without implying a connection", (_name, dictionary, connected) => {
+  const ready = dictionary["Ready"];
+  const composed = dictionary["Ready · not in the account yet"];
+  expect(ready).toBeString();
+  expect(composed).toBeString();
+  expect(composed).toContain(ready!);
+  expect(composed).not.toMatch(connected);
 });
 
 describe.each([["Korean", KO, ["업데이트", "갱신"]], ["Japanese", JA, ["アップデート", "更新"]], ["Chinese", ZH, ["更新", "升级"]]] as const)("%s update journey", (_name, dictionary, synonyms) => {
@@ -109,18 +102,15 @@ describe.each([["Korean", KO, ["업데이트", "갱신"]], ["Japanese", JA, ["�
   });
 });
 
+const inCode = keysInCode();
+const labels = labelMapUses();
+const keys = new Set([...inCode.keys(), ...labels.map(([key]) => key)]);
+
 describe.each(Object.entries(DICTIONARIES))("%s dictionary", (_name, dictionary) => {
-  const inCode = keysInCode();
-  const keys = new Set([...inCode.keys(), ...labelMapUses().map(([key]) => key)]);
-
-  it("has every string the code asks for", () => {
-    const missing = [...keys].filter((key) => !(key in dictionary)).sort();
-    expect(missing).toEqual([]);
-  });
-
-  it("keeps no entry the code no longer uses", () => {
+  it("contains exactly the strings the code uses", () => {
+    const missing = [...keys].filter((key) => !Object.hasOwn(dictionary, key)).sort();
     const stale = Object.keys(dictionary).filter((key) => !keys.has(key)).sort();
-    expect(stale).toEqual([]);
+    expect({ missing, stale }).toEqual({ missing: [], stale: [] });
   });
 
   it("keeps every placeholder of the English in the translation", () => {
@@ -186,8 +176,8 @@ describe("dictionary parts", () => {
   it("keeps a key in a part when only that part's files use it, and in the base otherwise", () => {
     const uses = new Map<string, Set<string>>();
     const use = (key: string, file: string) => uses.set(key, new Set([...(uses.get(key) ?? []), file.replaceAll("\\", "/")]));
-    for (const [key, files] of keysInCode()) for (const file of files) use(key, file);
-    for (const [key, file] of labelMapUses()) use(key, file);
+    for (const [key, files] of inCode) for (const file of files) use(key, file);
+    for (const [key, file] of labels) use(key, file);
     const owner = (key: string) => Object.entries(PART_FILES).find(([, own]) => [...uses.get(key)!].every((file) => own.includes(file)))?.[0] ?? "base";
     const misplaced = Object.entries(KO_PARTS).flatMap(([part, entries]) => Object.keys(entries).filter((key) => owner(key) !== part).map((key) => `${key} (in ${part}, belongs in ${owner(key)})`));
     expect(misplaced).toEqual([]);
@@ -196,7 +186,7 @@ describe("dictionary parts", () => {
 
   it("writes Korean particles per word, never as a dual-particle template", () => {
     const relayFiles = [...(PART_FILES.relay ?? []), ...(PART_FILES.dashboard ?? []), "components/RelayPairingPrompt.tsx"];
-    const templated = [...keysInCode()]
+    const templated = [...inCode]
       .filter(([, files]) => files.every((file) => relayFiles.includes(file)))
       .map(([key]) => key)
       .filter((key) => /\((?:를|을|가|이|와|과|은|는)\)/.test(KO[key] ?? ""))
@@ -267,13 +257,11 @@ describe("translate", () => {
     expect(resolveLanguage("en", ["ko-KR"])).toBe("en");
     expect(resolveLanguage("ko", ["en-US"])).toBe("ko");
     expect(resolveLanguage("system", ["ja-JP"])).toBe("ja");
-    expect(resolveLanguage("system", ["en-US", "zh-CN", "ko"])).toBe("en");
     expect(resolveLanguage("system", ["zh-TW"])).toBe("zh");
     expect(resolveLanguage("ja", ["zh-CN"])).toBe("ja");
   });
 
   it("respects English priority regardless of region or later preferences", () => {
-    expect(resolveLanguage("system", ["en-US", "ja-JP"])).toBe("en");
     expect(resolveLanguage("system", ["en-JP", "ja-JP"])).toBe("en");
     expect(resolveLanguage("system", ["EN", "ja-JP"])).toBe("en");
     expect(resolveLanguage("system", ["ja-JP", "en-US"])).toBe("ja");

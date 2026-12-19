@@ -13,10 +13,9 @@ import { SHARED_SETTING_KEYS } from "../../../../packages/protocol/preferences.t
 import { TELEMETRY_SETTINGS_KEYS, TELEMETRY_THEME_SIDE_KEYS, telemetrySettings } from "../../../../packages/protocol/telemetry.ts";
 import { NOTICE_VERSION } from "../../../../packages/protocol/telemetry-notice.ts";
 import { SETTING_SCOPE, telemetrySettingsSnapshot, alertPrefs, CHAT_LANE_MAX_REM, CHAT_LANE_MIN, chatFontSize, chatLaneLength, quickReplyButtons, terminalScrollbackBytes, terminalTheme, forgetPaneViews, wantsVoiceInput } from "./settings.ts";
-import { CHAT_WIDTHS, DEFAULT_SETTINGS, DICTATION_LANGUAGES, VOICE_BUTTONS, VOICE_ENGINES } from "./settings-model.ts";
+import { CHAT_WIDTHS, DEFAULT_SETTINGS, DICTATION_LANGUAGES, VOICE_BUTTONS, VOICE_ENGINES, WORKING_STYLES, type Settings } from "./settings-model.ts";
 import { CHAT_FONT_MAX, CHAT_FONT_MIN, QUICK_REPLIES_MAX, QUICK_REPLY_MAX_CHARS, sanitizeSettings } from "./settings-sanitize.ts";
 import { applyToDocument, KEY_BAR_REVISION_STORAGE_KEY, KEY_BAR_STORAGE_KEY, loadSettings, pcLoadOn, saveBootRows, saveSettings, secretFieldOn, TERMINAL_DISPLAY_MODE_STORAGE_KEY, TERMINAL_SECRET_FIELD_STORAGE_KEY, terminalKeepsWidth, terminalWrapsWide, WORKING_STYLE_STORAGE_KEY } from "./settings.ts";
-import { WORKING_STYLES } from "./settings-model.ts";
 import { customRow, NO_CUSTOM_THEMES, readThemeFile, withTheme } from "./customThemes.ts";
 import { CUSTOM_ROWS_STORAGE_KEY, CUSTOM_THEMES_STORAGE_KEY } from "./themeBoot.ts";
 import { sanitizeSettings as oldSanitizeSettings, saveSettings as oldSaveSettings } from "./settings.legacy-fixture.ts";
@@ -25,7 +24,7 @@ import { RENDERER_KEY } from "./ghostty/rendererPick.ts";
 import { readStoredAppearance, storedAppearance } from "./themeBoot.ts";
 import { tabPinKey } from "./tabPins.ts";
 
-describe("saved theme migration", () => {
+describe("settings saved across app versions", () => {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
   const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
   let records: Map<string, string>;
@@ -292,118 +291,89 @@ describe("saved theme migration", () => {
     }
   });
 
-  it("keeps the interface font in its own key, out of an old tab's whole-record save", () => {
-    saveSettings(sanitizeSettings({ uiFontFamily: "system-ui" }));
-    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("uiFontFamily");
+  type SeparateSetting = {
+    [K in keyof Settings]: [field: K, key: string, initial: Settings[K], value: Settings[K]];
+  }[keyof Settings];
+  const separate = [
+    ["uiFontFamily", "ovis:ui-font", "", "system-ui"],
+    ["phoneTabs", "ovis:phone-tabs", "row", "header"],
+    ["pinnedTabs", "ovis:pinned-tabs", [], [tabPinKey("local", { tab_id: "w1:t1", terminal_id: "term-1" })]],
+    ["markdownStyle", "ovis:markdown-style", "editorial", "tinted"],
+    ["workingStyle", WORKING_STYLE_STORAGE_KEY, "wool", "spark"],
+    ["terminalScrollbackMb", "ovis:terminal-scrollback-mb", null, 2],
+    ["terminalRenderer", RENDERER_KEY, "auto", "dom"],
+    ["predictiveEcho", "ovis:terminal-predictive-echo", "off", "always"],
+    ["predictiveEchoUnderline", "ovis:terminal-predictive-echo-underline", true, false],
+    ["terminalMirrorWrap", "ovis:mirror-wrap", null, false],
+    ["terminalDisplayMode", TERMINAL_DISPLAY_MODE_STORAGE_KEY, "fit", "original"],
+    ["terminalImages", "ovis:terminal-pictures", null, true],
+    ["terminalAttachButton", "ovis:terminal-attach-button", false, true],
+    ["terminalFoldKeyBar", "ovis:terminal-fold-key-bar", false, true],
+    ["terminalKeyboardOnRequest", "ovis:terminal-keyboard-on-request", false, true],
+    ["sidebarFilter", "ovis:sidebar-filter-shown", false, true],
+    ["sidebarHideAgentsList", "ovis:sidebar-hide-agents-list", false, true],
+    ["pcLoad", "ovis:pc-load", null, false],
+    ["agentGroups", "ovis:agent-groups", false, true],
+    ["agentGroupSort", "ovis:agent-group-sort", "wait", "name"],
+    ["agentSort", "ovis:agent-sort", { by: "order", reverse: false }, { by: "name", reverse: true }],
+    ["voiceEngine", "ovis:voice-engine", "auto", "browser"],
+    ["composerArtifacts", "ovis:composer-artifacts", false, true],
+    ["composerPasteSend", "ovis:composer-paste-send", false, true],
+    ["composerAttachLongPaste", "ovis:composer-attach-long-paste", true, false],
+    ["expandThinking", "ovis:expand-thinking", false, true],
+    ["foldWork", "ovis:fold-work", true, false],
+    ["filesPanel", "ovis:files-panel", false, true],
+    ["reuseExternalLinkTab", "ovis:reuse-external-link-tab", false, true],
+  ] satisfies SeparateSetting[];
+
+  it("keeps separate settings through an old tab's whole-record save and resets them on request", () => {
+    const fresh = loadSettings();
+    const choices = Object.fromEntries(separate.map(([field, , , value]) => [field, value]));
+    saveSettings(sanitizeSettings(choices));
+    const legacy = JSON.parse(records.get(main) ?? "{}");
     oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
-    expect(loadSettings().uiFontFamily).toBe("system-ui");
-    expect(loadSettings().terminalFontSize).toBe(18);
-    saveSettings(sanitizeSettings({ uiFontFamily: "" }));
-    expect(loadSettings().uiFontFamily).toBe("");
+    const restored = loadSettings();
+    expect(restored.terminalFontSize).toBe(18);
+    for (const [field, key, initial, value] of separate) {
+      expect(fresh[field], field).toEqual(initial);
+      expect(legacy).not.toHaveProperty(field);
+      expect(JSON.parse(records.get(key) ?? "null"), field).toEqual(value);
+      expect(restored[field], field).toEqual(value);
+    }
+    const changed = { terminalMirrorWrap: true, terminalDisplayMode: "wrap", markdownStyle: "plain", predictiveEcho: "auto", terminalImages: false } as const;
+    saveSettings({ ...restored, ...changed });
+    expect(loadSettings()).toMatchObject({ ...choices, ...changed });
+
+    saveSettings(fresh);
+    const reset = loadSettings();
+    for (const [field, , initial] of separate) expect(reset[field], field).toEqual(initial);
   });
 
-  it("keeps the terminal's scrollback size in its own key, out of an old tab's whole-record save", () => {
-    expect(loadSettings().terminalScrollbackMb).toBeNull();
-    saveSettings(sanitizeSettings({ terminalScrollbackMb: 2 }));
-    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("terminalScrollbackMb");
-    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
-    expect([loadSettings().terminalScrollbackMb, loadSettings().terminalFontSize]).toEqual([2, 18]);
-    saveSettings({ ...loadSettings(), terminalScrollbackMb: null });
-    expect(loadSettings().terminalScrollbackMb).toBeNull();
+  it("falls back to the field's default for malformed JSON or a string in place of a boolean", () => {
+    for (const [field, key, initial, value] of separate) {
+      // Set just this key so a read from a different key with the same default fails.
+      records.set(key, JSON.stringify(value));
+      expect(loadSettings()[field], field).toEqual(value);
+      records.set(key, "not json");
+      expect(loadSettings()[field], field).toEqual(initial);
+      if (typeof value === "boolean") {
+        records.set(key, JSON.stringify(String(value)));
+        expect(loadSettings()[field], field).toEqual(initial);
+      }
+      records.delete(key);
+    }
   });
 
-  it("keeps the terminal renderer in the key the renderer reads, out of an old tab's whole-record save", () => {
-    expect(loadSettings().terminalRenderer).toBe("auto");
-    saveSettings(sanitizeSettings({ terminalRenderer: "dom" }));
-    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("terminalRenderer");
-    expect(records.get(RENDERER_KEY)).toBe(JSON.stringify("dom"));
-    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
-    expect([loadSettings().terminalRenderer, loadSettings().terminalFontSize]).toEqual(["dom", 18]);
-    // the switch before Settings wrote the bare word
+  it("reads the renderer's legacy bare word and ignores the retired sidebar filter key", () => {
     records.set(RENDERER_KEY, "webgl2");
-    expect(loadSettings().terminalRenderer).toBe("webgl2");
-    saveSettings({ ...loadSettings(), terminalRenderer: "auto" });
-    expect(loadSettings().terminalRenderer).toBe("auto");
+    records.set("ovis:sidebar-filter", "true");
+    expect(loadSettings()).toMatchObject({ terminalRenderer: "webgl2", sidebarFilter: false });
   });
 
-  it("keeps typing shown before its echo, and its underline, in their own keys, out of an old tab's whole-record save", () => {
-    expect([loadSettings().predictiveEcho, loadSettings().predictiveEchoUnderline]).toEqual(["off", true]);
-    saveSettings(sanitizeSettings({ predictiveEcho: "always", predictiveEchoUnderline: false }));
-    expect(Object.keys(JSON.parse(records.get(main) ?? "{}")).filter((key) => key.startsWith("predictiveEcho"))).toEqual([]);
-    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
-    expect([loadSettings().predictiveEcho, loadSettings().predictiveEchoUnderline, loadSettings().terminalFontSize]).toEqual(["always", false, 18]);
-    saveSettings({ ...loadSettings(), predictiveEcho: "auto", predictiveEchoUnderline: true });
-    expect([loadSettings().predictiveEcho, loadSettings().predictiveEchoUnderline]).toEqual(["auto", true]);
-  });
-
-  it("keeps Tabs on a phone in its own key, out of an old tab's whole-record save", () => {
-    expect(loadSettings().phoneTabs).toBe("row");
-    saveSettings(sanitizeSettings({ phoneTabs: "header" }));
-    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("phoneTabs");
-    expect(records.get("ovis:phone-tabs")).toBe(JSON.stringify("header"));
-    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
-    expect(loadSettings().phoneTabs).toBe("header");
-    expect(loadSettings().terminalFontSize).toBe(18);
-    saveSettings({ ...loadSettings(), phoneTabs: "row" });
-    expect(loadSettings().phoneTabs).toBe("row");
-    records.set("ovis:phone-tabs", "not json");
-    expect(loadSettings().phoneTabs).toBe("row");
-  });
-
-  it("keeps the pinned tabs in a key of their own, out of an old tab's whole-record save", () => {
-    const key = tabPinKey("local", { tab_id: "w1:t1", terminal_id: "term-1" });
-    expect(loadSettings().pinnedTabs).toEqual([]);
-    saveSettings(sanitizeSettings({ pinnedTabs: [key] }));
-    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("pinnedTabs");
-    expect(records.get("ovis:pinned-tabs")).toBe(JSON.stringify([key]));
-    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
-    expect(loadSettings().pinnedTabs).toEqual([key]);
-    expect(loadSettings().terminalFontSize).toBe(18);
-    records.set("ovis:pinned-tabs", "not json");
-    expect(loadSettings().pinnedTabs).toEqual([]);
-  });
-
-  it("keeps Chat Markdown style in its own key, out of an old tab's whole-record save", () => {
-    expect(loadSettings().markdownStyle).toBe("editorial");
-    saveSettings(sanitizeSettings({ markdownStyle: "tinted" }));
-    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("markdownStyle");
-    expect(records.get("ovis:markdown-style")).toBe(JSON.stringify("tinted"));
-    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
-    expect(loadSettings().markdownStyle).toBe("tinted");
-    expect(loadSettings().terminalFontSize).toBe(18);
-    saveSettings({ ...loadSettings(), markdownStyle: "plain" });
-    expect(loadSettings().markdownStyle).toBe("plain");
-    records.set("ovis:markdown-style", "not json");
-    expect(loadSettings().markdownStyle).toBe("editorial");
-  });
-
-  it("keeps Wrap to screen / Original width in its own key, out of an old tab's whole-record save", () => {
-    saveSettings(sanitizeSettings({ terminalMirrorWrap: false }));
-    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("terminalMirrorWrap");
-    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
-    expect(loadSettings().terminalMirrorWrap).toBe(false);
-    expect(loadSettings().terminalFontSize).toBe(18);
-    saveSettings({ ...loadSettings(), terminalMirrorWrap: true });
-    expect(loadSettings().terminalMirrorWrap).toBe(true);
-    saveSettings({ ...loadSettings(), terminalMirrorWrap: null });
-    expect(loadSettings().terminalMirrorWrap).toBeNull();
-    expect(sanitizeSettings({ terminalMirrorWrap: "yes" }).terminalMirrorWrap).toBeNull();
-  });
-
-  it("keeps terminalDisplayMode on this device in its own key and derives width and wrap flags cleanly", () => {
+  it("derives width and wrap flags from the terminal display mode", () => {
     expect(SETTING_SCOPE.terminalDisplayMode).toBe("device");
-    expect(loadSettings().terminalDisplayMode).toBe("fit");
-    saveSettings(sanitizeSettings({ terminalDisplayMode: "original" }));
-    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("terminalDisplayMode");
-    expect(records.get(TERMINAL_DISPLAY_MODE_STORAGE_KEY)).toBe("\"original\"");
-    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
-    expect(loadSettings().terminalDisplayMode).toBe("original");
-    saveSettings({ ...loadSettings(), terminalDisplayMode: "wrap" });
-    expect(loadSettings().terminalDisplayMode).toBe("wrap");
     expect(sanitizeSettings({ terminalDisplayMode: "wide" }).terminalDisplayMode).toBe("fit");
-    records.set(TERMINAL_DISPLAY_MODE_STORAGE_KEY, "not json");
-    expect(loadSettings().terminalDisplayMode).toBe("fit");
-
+    expect(sanitizeSettings({ terminalMirrorWrap: "yes" }).terminalMirrorWrap).toBeNull();
     expect(terminalKeepsWidth({ terminalDisplayMode: "fit" })).toBe(false);
     expect(terminalKeepsWidth({ terminalDisplayMode: "wrap" })).toBe(true);
     expect(terminalKeepsWidth({ terminalDisplayMode: "original" })).toBe(true);
@@ -415,50 +385,10 @@ describe("saved theme migration", () => {
     expect(terminalWrapsWide({ terminalDisplayMode: "fit", terminalMirrorWrap: false }, true)).toBe(false);
   });
 
-  it("leaves the sidebar filter out until it is turned on, kept in its own key, out of an old tab's whole-record save", () => {
-    expect(loadSettings().sidebarFilter).toBe(false);
-    saveSettings(sanitizeSettings({ sidebarFilter: true }));
-    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("sidebarFilter");
-    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
-    expect(loadSettings().sidebarFilter).toBe(true);
-    expect(loadSettings().terminalFontSize).toBe(18);
-    saveSettings({ ...loadSettings(), sidebarFilter: false });
-    expect(loadSettings().sidebarFilter).toBe(false);
-    expect(sanitizeSettings({ sidebarFilter: "on" }).sidebarFilter).toBe(false);
-    records.set("ovis:sidebar-filter-shown", "not json");
-    expect(loadSettings().sidebarFilter).toBe(false);
-    records.delete("ovis:sidebar-filter-shown");
-    records.set("ovis:sidebar-filter", "true");
-    expect(loadSettings().sidebarFilter).toBe(false);
-  });
-
-  it("keeps the hidden Agents list choice on this device through an old tab's save", () => {
-    expect(SETTING_SCOPE.sidebarHideAgentsList).toBe("device");
-    expect(loadSettings().sidebarHideAgentsList).toBe(false);
-    expect(sanitizeSettings({ sidebarHideAgentsList: "true" }).sidebarHideAgentsList).toBe(false);
-    expect(sanitizeSettings({ sidebarHideAgentsList: true }).sidebarHideAgentsList).toBe(true);
-    saveSettings(sanitizeSettings({ sidebarHideAgentsList: true }));
-    expect(records.get("ovis:sidebar-hide-agents-list")).toBe("true");
-    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("sidebarHideAgentsList");
-    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
-    expect(loadSettings().sidebarHideAgentsList).toBe(true);
-    saveSettings({ ...loadSettings(), sidebarHideAgentsList: false });
-    expect(loadSettings().sidebarHideAgentsList).toBe(false);
-    records.set("ovis:sidebar-hide-agents-list", "invalid");
-    expect(loadSettings().sidebarHideAgentsList).toBe(false);
-  });
-
-  it("keeps the PC load choice in its own key, out of an old tab's whole-record save, and unchosen until chosen", () => {
-    expect(loadSettings().pcLoad).toBeNull();
-    saveSettings(sanitizeSettings({ pcLoad: false }));
-    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("pcLoad");
-    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
-    expect(loadSettings().pcLoad).toBe(false);
-    expect(loadSettings().terminalFontSize).toBe(18);
-    saveSettings({ ...loadSettings(), pcLoad: null });
-    expect(loadSettings().pcLoad).toBeNull();
-    records.set("ovis:pc-load", "not json");
-    expect(loadSettings().pcLoad).toBeNull();
+  it("keeps the agent list and filters on this device and rejects invalid choices", () => {
+    for (const field of ["sidebarHideAgentsList", "agentGroups", "agentSort"] as const) expect(SETTING_SCOPE[field]).toBe("device");
+    expect(sanitizeSettings({ sidebarFilter: "on", sidebarHideAgentsList: "true", agentGroups: "on", agentGroupSort: "oldest" }))
+      .toMatchObject({ sidebarFilter: false, sidebarHideAgentsList: false, agentGroups: false, agentGroupSort: "wait" });
   });
 
   it("keeps the password field choice in its own key, unchosen until chosen: on with touch, off with a mouse", () => {
@@ -475,36 +405,6 @@ describe("saved theme migration", () => {
     expect(sanitizeSettings({ terminalSecretField: "on" }).terminalSecretField).toBeNull();
     records.set(TERMINAL_SECRET_FIELD_STORAGE_KEY, "\"true\"");
     expect(loadSettings().terminalSecretField).toBeNull();
-  });
-
-  it("keeps the agent groups off until chosen, in keys of their own, out of an old tab's whole-record save", () => {
-    expect(loadSettings()).toMatchObject({ agentGroups: false, agentGroupSort: "wait" });
-    saveSettings(sanitizeSettings({ agentGroups: true, agentGroupSort: "name" }));
-    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("agentGroups");
-    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
-    expect(loadSettings()).toMatchObject({ agentGroups: true, agentGroupSort: "name", terminalFontSize: 18 });
-    expect(SETTING_SCOPE.agentGroups).toBe("device");
-    expect(sanitizeSettings({ agentGroups: "on", agentGroupSort: "oldest" })).toMatchObject({ agentGroups: false, agentGroupSort: "wait" });
-  });
-
-  it("keeps the Agents list's header sort on this device, in a key of its own, out of an old tab's whole-record save", () => {
-    expect(loadSettings().agentSort).toEqual({ by: "order", reverse: false });
-    saveSettings(sanitizeSettings({ agentSort: { by: "name", reverse: true } }));
-    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("agentSort");
-    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
-    expect(loadSettings()).toMatchObject({ agentSort: { by: "name", reverse: true }, terminalFontSize: 18 });
-    expect(SETTING_SCOPE.agentSort).toBe("device");
-  });
-
-  it("keeps the speech recognition in its own key, out of an old tab's whole-record save", () => {
-    expect(loadSettings().voiceEngine).toBe("auto");
-    saveSettings(sanitizeSettings({ voiceEngine: "browser" }));
-    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("voiceEngine");
-    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
-    expect(loadSettings().voiceEngine).toBe("browser");
-    expect(loadSettings().terminalFontSize).toBe(18);
-    records.set("ovis:voice-engine", "not json");
-    expect(loadSettings().voiceEngine).toBe("auto");
   });
 
   it("keeps Latin American Spanish after an old tab saves an unrelated preference", () => {
@@ -542,19 +442,6 @@ describe("saved theme migration", () => {
     expect(records.get("ovis:file-font-base")).toBe("null");
   });
 
-  it("keeps Pictures in the terminal in its own key, out of an old tab's whole-record save", () => {
-    expect(loadSettings().terminalImages).toBe(null);
-    saveSettings(sanitizeSettings({ terminalImages: true }));
-    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("terminalImages");
-    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
-    expect(loadSettings().terminalImages).toBe(true);
-    expect(loadSettings().terminalFontSize).toBe(18);
-    saveSettings({ ...loadSettings(), terminalImages: false });
-    expect(loadSettings().terminalImages).toBe(false);
-    records.set("ovis:terminal-pictures", "\"true\"");
-    expect(loadSettings().terminalImages).toBe(null);
-  });
-
   it("reads an earlier version's pictures key as a choice only when it says on", () => {
     records.set("ovis:terminal-images", "false");
     expect(loadSettings().terminalImages).toBe(null);
@@ -569,30 +456,6 @@ describe("saved theme migration", () => {
     expect(loadSettings().terminalImages).toBe(true);
     saveSettings({ ...loadSettings(), terminalImages: null });
     expect(loadSettings().terminalImages).toBe(null);
-  });
-
-  it("keeps the terminal's Attach files button in its own key, out of an old tab's whole-record save", () => {
-    expect(loadSettings().terminalAttachButton).toBe(false);
-    saveSettings(sanitizeSettings({ terminalAttachButton: true }));
-    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("terminalAttachButton");
-    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
-    expect(loadSettings().terminalAttachButton).toBe(true);
-    saveSettings({ ...loadSettings(), terminalAttachButton: false });
-    expect(loadSettings().terminalAttachButton).toBe(false);
-    records.set("ovis:terminal-attach-button", "\"true\"");
-    expect(loadSettings().terminalAttachButton).toBe(false);
-  });
-
-  it("keeps Fold the key bar in its own key, out of an old tab's whole-record save", () => {
-    expect(loadSettings().terminalFoldKeyBar).toBe(false);
-    saveSettings(sanitizeSettings({ terminalFoldKeyBar: true }));
-    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("terminalFoldKeyBar");
-    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
-    expect(loadSettings().terminalFoldKeyBar).toBe(true);
-    saveSettings({ ...loadSettings(), terminalFoldKeyBar: false });
-    expect(loadSettings().terminalFoldKeyBar).toBe(false);
-    records.set("ovis:terminal-fold-key-bar", "\"true\"");
-    expect(loadSettings().terminalFoldKeyBar).toBe(false);
   });
 
   it("keeps the imported themes in their own key, out of an old tab's whole-record save, and their rows for the first frame", () => {
@@ -613,79 +476,6 @@ describe("saved theme migration", () => {
     expect(JSON.parse(records.get(CUSTOM_ROWS_STORAGE_KEY) ?? "{}")).toEqual({ dark: customRow(read.theme, "dark") });
     saveBootRows({ ...custom, dark: null });
     expect(records.has(CUSTOM_ROWS_STORAGE_KEY)).toBe(false);
-  });
-
-  it("keeps Keyboard only from the key bar in its own key, out of an old tab's whole-record save", () => {
-    expect(loadSettings().terminalKeyboardOnRequest).toBe(false);
-    saveSettings(sanitizeSettings({ terminalKeyboardOnRequest: true }));
-    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("terminalKeyboardOnRequest");
-    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
-    expect(loadSettings().terminalKeyboardOnRequest).toBe(true);
-    saveSettings({ ...loadSettings(), terminalKeyboardOnRequest: false });
-    expect(loadSettings().terminalKeyboardOnRequest).toBe(false);
-    records.set("ovis:terminal-keyboard-on-request", "\"true\"");
-    expect(loadSettings().terminalKeyboardOnRequest).toBe(false);
-  });
-
-  it("keeps the composer's Artifacts chip in its own key, out of an old tab's whole-record save", () => {
-    expect(loadSettings().composerArtifacts).toBe(false);
-    saveSettings(sanitizeSettings({ composerArtifacts: true }));
-    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("composerArtifacts");
-    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
-    expect(loadSettings().composerArtifacts).toBe(true);
-    expect(loadSettings().terminalFontSize).toBe(18);
-    saveSettings({ ...loadSettings(), composerArtifacts: false });
-    expect(loadSettings().composerArtifacts).toBe(false);
-    records.set("ovis:composer-artifacts", "\"true\"");
-    expect(loadSettings().composerArtifacts).toBe(false);
-    records.set("ovis:composer-artifacts", "not json");
-    expect(loadSettings().composerArtifacts).toBe(false);
-  });
-
-  it("keeps the composer's Paste and send button in its own key, out of an old tab's whole-record save (#2493)", () => {
-    saveSettings(sanitizeSettings({ composerPasteSend: true }));
-    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("composerPasteSend");
-    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
-    expect(loadSettings().composerPasteSend).toBe(true);
-    records.set("ovis:composer-paste-send", "\"true\"");
-    expect(loadSettings().composerPasteSend).toBe(false);
-  });
-
-  it("keeps device-only toggles in their own keys, out of an old tab's whole-record save", () => {
-    for (const [key, stored, initial] of [["expandThinking", "ovis:expand-thinking", false], ["foldWork", "ovis:fold-work", true], ["filesPanel", "ovis:files-panel", false], ["composerAttachLongPaste", "ovis:composer-attach-long-paste", true]] as const) {
-      expect(loadSettings()[key]).toBe(initial);
-      saveSettings(sanitizeSettings({ [key]: !initial }));
-      expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty(key);
-      oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
-      expect(loadSettings()[key]).toBe(!initial);
-      expect(loadSettings().terminalFontSize).toBe(18);
-      saveSettings({ ...loadSettings(), [key]: initial });
-      expect(loadSettings()[key]).toBe(initial);
-      records.set(stored, JSON.stringify(!initial ? "true" : "false"));
-      expect(loadSettings()[key]).toBe(initial);
-      records.set(stored, "not json");
-      expect(loadSettings()[key]).toBe(initial);
-    }
-  });
-
-  it("attaches long pastes on a device that never chose, and keeps an explicit off", () => {
-    expect(loadSettings().composerAttachLongPaste).toBe(true);
-    expect(sanitizeSettings({}).composerAttachLongPaste).toBe(true);
-    records.set("ovis:composer-attach-long-paste", "false");
-    expect(loadSettings().composerAttachLongPaste).toBe(false);
-  });
-
-  it("keeps Reuse tab for external links in its own key, out of an old tab's whole-record save", () => {
-    expect(loadSettings().reuseExternalLinkTab).toBe(false);
-    saveSettings(sanitizeSettings({ reuseExternalLinkTab: true }));
-    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("reuseExternalLinkTab");
-    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
-    expect(loadSettings().reuseExternalLinkTab).toBe(true);
-    expect(loadSettings().terminalFontSize).toBe(18);
-    saveSettings({ ...loadSettings(), reuseExternalLinkTab: false });
-    expect(loadSettings().reuseExternalLinkTab).toBe(false);
-    records.set("ovis:reuse-external-link-tab", "\"true\"");
-    expect(loadSettings().reuseExternalLinkTab).toBe(false);
   });
 
   it("survives repeated stale saves from an already-open old tab (f1)", () => {
@@ -826,72 +616,29 @@ describe("saved theme migration", () => {
   }
 });
 
-it("keeps a tab's pane while out of use until this device turns the pause on", () => {
-  expect(DEFAULT_SETTINGS.releasePaneAway).toBe(false);
-  expect(sanitizeSettings({}).releasePaneAway).toBe(false);
-  expect(sanitizeSettings({ releasePaneAway: true }).releasePaneAway).toBe(true);
-  expect(sanitizeSettings({ releasePaneAway: "true" }).releasePaneAway).toBe(false);
+it("accepts only booleans for switches and keeps device choices local", () => {
+  const fresh = sanitizeSettings({});
+  for (const key of [
+    "releasePaneAway", "followHerdrFocus", "codexDrag", "sidebarPeek", "herdrPrefixKeys", "sidebarBackgroundWorkspaces",
+    "composerArtifacts", "composerPasteSend", "composerAttachLongPaste", "expandThinking", "foldWork", "keepScreenOn", "terminalKeyboardOnRequest",
+    "terminalFoldKeyBar", "chatKeyRow", "terminalDoubleTapPaste", "keyBarHaptics", "terminalAttachButton", "showPullRequests",
+  ] as const) {
+    const initial = key === "foldWork" || key === "composerAttachLongPaste" || key === "showPullRequests";
+    expect(DEFAULT_SETTINGS[key], key).toBe(initial);
+    expect(fresh[key], key).toBe(initial);
+    expect(sanitizeSettings({ [key]: !initial })[key], key).toBe(!initial);
+    expect(sanitizeSettings({ [key]: String(!initial) })[key], key).toBe(initial);
+    expect(SETTING_SCOPE[key], key).toBe(key === "showPullRequests" ? "shared" : "device");
+  }
 });
 
-it("shows pull requests until turned off, and shares that choice with every device", () => {
-  expect(DEFAULT_SETTINGS.showPullRequests).toBe(true);
-  expect(sanitizeSettings({}).showPullRequests).toBe(true);
-  expect(sanitizeSettings({ showPullRequests: false }).showPullRequests).toBe(false);
-  expect(sanitizeSettings({ showPullRequests: "false" }).showPullRequests).toBe(true);
-  expect(SETTING_SCOPE.showPullRequests).toBe("shared");
-  expect(SHARED_SETTING_KEYS as readonly string[]).toContain("showPullRequests");
-});
-
-it("leaves herdr's focus alone until this device asks to follow it, and keeps that choice its own", () => {
-  expect(DEFAULT_SETTINGS.followHerdrFocus).toBe(false);
-  expect(sanitizeSettings({}).followHerdrFocus).toBe(false);
-  expect(sanitizeSettings({ followHerdrFocus: true }).followHerdrFocus).toBe(true);
-  expect(sanitizeSettings({ followHerdrFocus: "true" }).followHerdrFocus).toBe(false);
-  expect(SETTING_SCOPE.followHerdrFocus).toBe("device");
-  expect(SHARED_SETTING_KEYS as readonly string[]).not.toContain("followHerdrFocus");
-});
-
-it("drops the rows-and-columns choice an older version stored: the split view always takes rows and columns", () => {
-  expect(sanitizeSettings({ splitGrid: false })).not.toHaveProperty("splitGrid");
-});
-
-it("keeps a Codex pane's drag Ovis's until this device hands it to Codex, and keeps that choice its own", () => {
-  expect(DEFAULT_SETTINGS.codexDrag).toBe(false);
-  expect(sanitizeSettings({}).codexDrag).toBe(false);
-  expect(sanitizeSettings({ codexDrag: true }).codexDrag).toBe(true);
-  expect(sanitizeSettings({ codexDrag: "true" }).codexDrag).toBe(false);
-  expect(SETTING_SCOPE.codexDrag).toBe("device");
-  expect(SHARED_SETTING_KEYS as readonly string[]).not.toContain("codexDrag");
-});
-
-it("keeps the sidebar's hover peek off until this device turns it on, and keeps that choice its own", () => {
-  expect(DEFAULT_SETTINGS.sidebarPeek).toBe(false);
-  expect(sanitizeSettings({}).sidebarPeek).toBe(false);
-  expect(sanitizeSettings({ sidebarPeek: true }).sidebarPeek).toBe(true);
-  expect(sanitizeSettings({ sidebarPeek: "true" }).sidebarPeek).toBe(false);
-  expect(SETTING_SCOPE.sidebarPeek).toBe("device");
-  expect(SHARED_SETTING_KEYS as readonly string[]).not.toContain("sidebarPeek");
-});
-
-it("keeps herdr's prefix keys off until this device turns them on, and keeps that choice its own", () => {
-  expect(sanitizeSettings({}).herdrPrefixKeys).toBe(false);
-  expect(sanitizeSettings({ herdrPrefixKeys: true }).herdrPrefixKeys).toBe(true);
-  expect(sanitizeSettings({ herdrPrefixKeys: "true" }).herdrPrefixKeys).toBe(false);
-  expect(SHARED_SETTING_KEYS as readonly string[]).not.toContain("herdrPrefixKeys");
-});
-
-it("keeps background workspaces in place until this device turns their part on, and keeps that choice its own", () => {
-  expect(DEFAULT_SETTINGS.sidebarBackgroundWorkspaces).toBe(false);
-  expect(sanitizeSettings({}).sidebarBackgroundWorkspaces).toBe(false);
-  expect(sanitizeSettings({ sidebarBackgroundWorkspaces: true }).sidebarBackgroundWorkspaces).toBe(true);
-  expect(sanitizeSettings({ sidebarBackgroundWorkspaces: "true" }).sidebarBackgroundWorkspaces).toBe(false);
-  expect(SETTING_SCOPE.sidebarBackgroundWorkspaces).toBe("device");
-  expect(SHARED_SETTING_KEYS as readonly string[]).not.toContain("sidebarBackgroundWorkspaces");
-});
-
-it("ignores what was saved for the rows Settings no longer has", () => {
-  const settings = sanitizeSettings({ historyPrompts: 50, composerNewTabButton: true, markdownWidth: "full", alertInApp: false });
-  for (const key of ["historyPrompts", "composerNewTabButton", "markdownWidth", "alertInApp"]) expect(settings).not.toHaveProperty(key);
+it("ignores retired settings and reports their fixed values", () => {
+  const retired = {
+    historyPrompts: 50, composerNewTabButton: true, markdownWidth: "full", alertInApp: false, splitGrid: false,
+    chatRequestDetails: false, markdownOutline: false, filesDocuments: false, sidebarGrouping: "directory",
+  };
+  const settings = sanitizeSettings(retired);
+  for (const key of Object.keys(retired)) expect(settings).not.toHaveProperty(key);
   expect(telemetrySettingsSnapshot(settings).markdownWidth).toBe("readable");
   expect(telemetrySettingsSnapshot(settings).alertInApp).toBe(true);
 });
@@ -908,35 +655,7 @@ it("shows the selected PC's load until this device turns it off, however many PC
   expect(SHARED_SETTING_KEYS as readonly string[]).not.toContain("pcLoad");
 });
 
-it("keeps the composer's Artifacts chip off until this device turns it on, and keeps that choice its own", () => {
-  expect(sanitizeSettings({}).composerArtifacts).toBe(false);
-  expect(sanitizeSettings({ composerArtifacts: true }).composerArtifacts).toBe(true);
-  expect(sanitizeSettings({ composerArtifacts: "true" }).composerArtifacts).toBe(false);
-  expect(SETTING_SCOPE.composerArtifacts).toBe("device");
-});
-
-it("keeps the composer's Paste and send button off until this device turns it on, and keeps that choice its own (#2493)", () => {
-  expect(sanitizeSettings({}).composerPasteSend).toBe(false);
-  expect(sanitizeSettings({ composerPasteSend: true }).composerPasteSend).toBe(true);
-  expect(sanitizeSettings({ composerPasteSend: "true" }).composerPasteSend).toBe(false);
-  expect(SETTING_SCOPE.composerPasteSend).toBe("device");
-});
-
-it("keeps the chat's folds at their defaults until this device chooses Expand thinking or Collapse work, and keeps that choice its own", () => {
-  for (const [key, initial] of [["expandThinking", false], ["foldWork", true]] as const) {
-    expect(sanitizeSettings({})[key]).toBe(initial);
-    expect(sanitizeSettings({ [key]: !initial })[key]).toBe(!initial);
-    expect(sanitizeSettings({ [key]: String(!initial) })[key]).toBe(initial);
-    expect(SETTING_SCOPE[key]).toBe("device");
-    expect(SHARED_SETTING_KEYS as readonly string[]).not.toContain(key);
-  }
-});
-
-it("keeps the screen wake lock off until this device explicitly enables it", () => {
-  expect(DEFAULT_SETTINGS.keepScreenOn).toBe(false);
-  expect(sanitizeSettings({}).keepScreenOn).toBe(false);
-  expect(sanitizeSettings({ keepScreenOn: true }).keepScreenOn).toBe(true);
-  expect(sanitizeSettings({ keepScreenOn: "true" }).keepScreenOn).toBe(false);
+it("rounds the terminal wheel speed and clamps it to 1–10", () => {
   expect(sanitizeSettings({}).terminalWheelSpeed).toBe(1);
   expect(sanitizeSettings({ terminalWheelSpeed: 3 }).terminalWheelSpeed).toBe(3);
   expect(sanitizeSettings({ terminalWheelSpeed: 2.6 }).terminalWheelSpeed).toBe(3);
@@ -1202,25 +921,6 @@ it("leaves terminal pictures to the server until this device chooses, and keeps 
   expect(SETTING_SCOPE.terminalImages).toBe("device");
 });
 
-it("raises the terminal's keyboard on every tap until this device asks for it only from the key bar", () => {
-  expect(sanitizeSettings({}).terminalKeyboardOnRequest).toBe(false);
-  expect(sanitizeSettings({ terminalKeyboardOnRequest: "true" }).terminalKeyboardOnRequest).toBe(false);
-  expect(sanitizeSettings({ terminalKeyboardOnRequest: true }).terminalKeyboardOnRequest).toBe(true);
-  expect(SETTING_SCOPE.terminalKeyboardOnRequest).toBe("device");
-});
-
-it("drops a stored choice for the switches that are always on now: compaction details, Markdown outline, Files' Documents tab", () => {
-  const stored = sanitizeSettings({ chatRequestDetails: false, markdownOutline: false, filesDocuments: false });
-  for (const key of ["chatRequestDetails", "markdownOutline", "filesDocuments"]) expect(stored).not.toHaveProperty(key);
-});
-
-it("keeps the key bar under the input line until this device folds it", () => {
-  expect(sanitizeSettings({}).terminalFoldKeyBar).toBe(false);
-  expect(sanitizeSettings({ terminalFoldKeyBar: "true" }).terminalFoldKeyBar).toBe(false);
-  expect(sanitizeSettings({ terminalFoldKeyBar: true }).terminalFoldKeyBar).toBe(true);
-  expect(SETTING_SCOPE.terminalFoldKeyBar).toBe("device");
-});
-
 it("keeps a set-aside custom key bar on this device only, sanitized like the bar itself", () => {
   expect(sanitizeSettings({}).keyBarCustomItems).toBeNull();
   expect(sanitizeSettings({ keyBarCustomItems: "x" }).keyBarCustomItems).toBeNull();
@@ -1241,26 +941,6 @@ it("keeps the person's own key bar keys on this device only, sanitized like the 
   const text: KeyBarItem = { type: "text", text: "git status", enter: true };
   expect(sanitizeSettings({ keyBarOwnKeys: [text, { type: "text", text: "clear\u001b[2J", enter: true }, text] }).keyBarOwnKeys).toEqual([text]);
   expect(SETTING_SCOPE.keyBarOwnKeys).toBe("device");
-});
-
-it("keeps the chat key row, double-tap paste and key vibration off until this device turns them on", () => {
-  for (const key of ["chatKeyRow", "terminalDoubleTapPaste", "keyBarHaptics"] as const) {
-    expect(sanitizeSettings({})[key]).toBe(false);
-    expect(sanitizeSettings({ [key]: "true" })[key]).toBe(false);
-    expect(sanitizeSettings({ [key]: true })[key]).toBe(true);
-    expect(SETTING_SCOPE[key]).toBe("device");
-  }
-});
-
-it("draws no Attach files control in the terminal until this device turns it on", () => {
-  expect(sanitizeSettings({}).terminalAttachButton).toBe(false);
-  expect(sanitizeSettings({ terminalAttachButton: "true" }).terminalAttachButton).toBe(false);
-  expect(sanitizeSettings(JSON.parse(JSON.stringify(sanitizeSettings({ terminalAttachButton: true })))).terminalAttachButton).toBe(true);
-  expect(SETTING_SCOPE.terminalAttachButton).toBe("device");
-});
-
-it("drops the folder grouping an older version stored", () => {
-  expect(sanitizeSettings({ sidebarGrouping: "directory" })).not.toHaveProperty("sidebarGrouping");
 });
 
 describe("interface and terminal font minimums", () => {
@@ -1621,6 +1301,7 @@ describe("palette", () => {
   });
 
   const css = readFileSync(join(import.meta.dir, "..", "styles.css"), "utf8");
+  const blocks = parseThemeBlocks(css);
   const legacy = new Set([...Object.keys(baseline.combos), "catppuccin-latte/light"]);
   const entries = SUPPORTED_ENTRIES.map(({ id, mode }) => ({ id, mode, key: `${id}/${mode}` }));
   const checked = (failures: string[], check: () => void): void => {
@@ -1633,15 +1314,15 @@ describe("palette", () => {
   };
 
   it("checks exactly the theme entries apps/web/src/styles.css declares", () => {
-    expect(entries.map(({ key }) => key).sort()).toEqual(Object.keys(parseThemeBlocks(css)).sort());
+    expect(entries.map(({ key }) => key).sort()).toEqual(Object.keys(blocks).sort());
   });
 
   it("gives every entry every theme role, declared in its own block for a new theme, with the mode's shadow geometry", () => {
     const failures: string[] = [];
     for (const { id, mode, key } of entries) {
       checked(failures, () => {
-        const own = parseThemeBlocks(css)[key]?.declared ?? {};
-        const { declared, resolved } = resolveEntry(css, id, mode);
+        const own = blocks[key]?.declared ?? {};
+        const { declared, resolved } = resolveEntry(blocks, id, mode);
         for (const [role, kind] of Object.entries(ROLES)) {
           if (resolved[`--${role}`] === undefined) failures.push(`${key} ${role}: missing`);
           else if (!legacy.has(key) && own[`--${role}`] === undefined) failures.push(`${key} ${role}: not declared in its own block`);
@@ -1665,7 +1346,7 @@ describe("palette", () => {
     const failures: string[] = [];
     for (const { id, mode, key } of entries) {
       checked(failures, () => {
-        const { resolved } = resolveEntry(css, id, mode);
+        const { resolved } = resolveEntry(blocks, id, mode);
         for (const role of ["bg-elevated", "bg-input", "border-strong"]) {
           if (resolved[`--${role}`] === resolved["--border"]) failures.push(`${key} ${role}: equals --border ${resolved["--border"]}`);
         }
@@ -1692,7 +1373,7 @@ describe("palette", () => {
     const failures: string[] = [];
     for (const { id, mode, key } of entries) {
       checked(failures, () => {
-        const { resolved } = resolveEntry(css, id, mode);
+        const { resolved } = resolveEntry(blocks, id, mode);
         const hex = (role: string): Rgb => {
           const raw = resolved[`--${role}`] ?? "(missing)";
           const parsed = parseThemeValue(key, role, raw);
@@ -1708,22 +1389,22 @@ describe("palette", () => {
     expect(failures).toEqual([]);
   });
 
-  it("mirrors every entry's --term-* tokens of styles.css for xterm and its --bg-panel for the title bar", () => {
+  it("matches terminal and title bar colors to CSS, with sixteen ANSI overrides only in light themes", () => {
+    expect(Object.keys(LIGHT_ANSI_ROLES)).toHaveLength(16);
     const failures: string[] = [];
     for (const { id, mode, key } of entries) {
       checked(failures, () => {
-        const { resolved } = resolveEntry(css, id, mode);
+        const { resolved } = resolveEntry(blocks, id, mode);
+        const own = blocks[key]!.declared;
         const expected = {
-          background: resolved["--term-bg"], foreground: resolved["--term-fg"], cursor: resolved["--term-cursor"], selectionBackground: resolved["--term-selection"],
+          background: resolved["--term-bg"]!, foreground: resolved["--term-fg"]!,
+          cursor: resolved["--term-cursor"]!, selectionBackground: resolved["--term-selection"]!,
           ...(mode === "light" ? Object.fromEntries(Object.entries(LIGHT_ANSI_ROLES).map(([name, role]) => [name, resolved[`--${role}`]])) : {}),
         };
-        let terminal: unknown;
-        try {
-          terminal = terminalTheme(mode, id as Parameters<typeof terminalTheme>[1]);
-        } catch (error) {
-          terminal = String(error);
+        for (const role of Object.values(LIGHT_ANSI_ROLES)) {
+          if (Object.hasOwn(own, `--${role}`) !== (mode === "light")) failures.push(`${key} ${role}: expected a light-only ANSI declaration`);
         }
-        if (JSON.stringify(terminal) !== JSON.stringify(expected)) failures.push(`${key} terminal: ${JSON.stringify(terminal)} is not ${JSON.stringify(expected)}`);
+        expect(terminalTheme(mode, id), key).toStrictEqual(expected);
         if (tableThemeColor(id, mode) !== resolved["--bg-panel"]) failures.push(`${key} theme-color: ${tableThemeColor(id, mode)} is not ${resolved["--bg-panel"]}`);
       });
     }
@@ -1732,7 +1413,7 @@ describe("palette", () => {
 
   it("gives index.html and the web manifest the default theme's dark panel and page colors", () => {
     expect(DEFAULT_ID).toBe(DEFAULT_THEME);
-    const { resolved } = resolveEntry(css, DEFAULT_THEME, "dark");
+    const { resolved } = resolveEntry(blocks, DEFAULT_THEME, "dark");
     const metas: string[] = [];
     new HTMLRewriter().on('meta[name="theme-color"]', { element: (meta) => void metas.push(meta.getAttribute("content") ?? "") })
       .transform(readFileSync(join(import.meta.dir, "..", "..", "index.html"), "utf8"));
@@ -1741,42 +1422,12 @@ describe("palette", () => {
     expect({ theme_color: manifest.theme_color, background_color: manifest.background_color }).toEqual({ theme_color: resolved["--bg-panel"], background_color: resolved["--bg"] });
   });
 
-  it("declares all sixteen readable ANSI colours only in light rows and passes them to xterm", () => {
-    const failures: string[] = [];
-    const blocks = parseThemeBlocks(css);
-    const hex = (value: string): Rgb => {
-      if (!/^#[0-9a-f]{6}$/.test(value)) throw new ThemeValueError("ANSI", "color", value, "not an opaque color");
-      return [parseInt(value.slice(1, 3), 16), parseInt(value.slice(3, 5), 16), parseInt(value.slice(5, 7), 16)];
-    };
-    expect(Object.keys(LIGHT_ANSI_ROLES)).toHaveLength(16);
-    for (const { id, mode, key } of entries) {
-      checked(failures, () => {
-        const own = blocks[key]?.declared ?? {};
-        const { resolved } = resolveEntry(blocks, id, mode);
-        const terminal = terminalTheme(mode, id);
-        for (const [name, role] of Object.entries(LIGHT_ANSI_ROLES)) {
-          const token = `--${role}`;
-          if (mode === "dark") {
-            if (own[token] !== undefined || Object.hasOwn(terminal, name)) failures.push(`${key} ${role}: dark ANSI override`);
-            continue;
-          }
-          if (own[token] === undefined) failures.push(`${key} ${role}: missing own declaration`);
-          const value = resolved[token] ?? "(missing)";
-          const contrast = ratio(hex(value), hex(resolved["--term-bg"] ?? "(missing)"));
-          if (contrast < 4.5) failures.push(`${key} ${role}: ${contrast}:1 on term-bg`);
-          if (Reflect.get(terminal, name) !== value) failures.push(`${key} ${role}: not passed to xterm`);
-        }
-      });
-    }
-    expect(failures).toEqual([]);
-  });
-
-  it("keeps text, agent states and code readable (WCAG AA 4.5:1) on every surface of every entry", () => {
+  it("keeps status badges readable on their tinted backgrounds", () => {
     const over = ([rgb, alpha]: [Rgb, number], under: Rgb): Rgb => rgb.map((c, i) => c * alpha + under[i]! * (1 - alpha)) as Rgb;
     const failures: string[] = [];
     for (const { id, mode, key } of entries) {
       checked(failures, () => {
-        const { resolved } = resolveEntry(css, id, mode);
+        const { resolved } = resolveEntry(blocks, id, mode);
         const rgba = (role: string): [Rgb, number] => {
           const raw = resolved[`--${role}`] ?? "(missing)";
           const parsed = parseThemeValue(key, role, raw);
@@ -1788,24 +1439,11 @@ describe("palette", () => {
           return [[Number(parts[1]), Number(parts[2]), Number(parts[3])], Number(parts[4])];
         };
         const color = (role: string, under: Rgb = [0, 0, 0]): Rgb => over(rgba(role), under);
-        const input = color("bg-input");
-        if (ratio(color("text-dim", input), input) < 4.5) failures.push(`${key} placeholder (text-dim) on bg-input`);
         for (const surface of ["bg", "bg-panel", "bg-elevated", "bg-hover"]) {
           const ground = color(surface);
-          for (const text of ["text", "text-dim"]) {
-            if (ratio(color(text, ground), ground) < 4.5) failures.push(`${key} ${text} on ${surface}`);
-          }
           for (const state of ["working", "blocked", "done"]) {
             const backdrop = over(rgba(`status-${state}-tint`), ground);
             if (ratio(color(`status-${state}`, backdrop), backdrop) < 4.5) failures.push(`${key} ${state} badge on ${surface}`);
-          }
-        }
-        const fill = color("primary");
-        if (ratio(color("primary-text", fill), fill) < 4.5) failures.push(`${key} primary-text on primary`);
-        for (const surface of ["bg-panel", "bg-elevated"]) {
-          const ground = color(surface);
-          for (const token of ["function", "keyword", "string", "number", "type", "variable", "meta"]) {
-            if (ratio(color(`syntax-${token}`, ground), ground) < 4.5) failures.push(`${key} syntax-${token} on ${surface}`);
           }
         }
       });
@@ -1814,7 +1452,6 @@ describe("palette", () => {
   });
 
   it("paints amber before settings load: the base blocks are the default palette's", () => {
-    const css = readFileSync(join(import.meta.dir, "..", "styles.css"), "utf8");
     const root = css.slice(css.indexOf(":root {"), css.indexOf("}", css.indexOf(":root {")));
     expect(root).toContain(`--term-bg: ${terminalTheme("dark").background};`);
     expect(root).toContain(`--term-cursor: ${terminalTheme("dark").cursor};`);
@@ -1973,7 +1610,7 @@ describe("shared settings", () => {
     }
   });
 
-  it("defaults workingStyle to wool, sanitizes unknown values, and keeps it per-device in its own storage key", () => {
+  it("defaults workingStyle to wool, sanitizes unknown values, and keeps it per-device", () => {
     expect(DEFAULT_SETTINGS.workingStyle).toBe("wool");
     expect(SETTING_SCOPE.workingStyle).toBe("device");
     for (const style of WORKING_STYLES) {
@@ -1981,29 +1618,6 @@ describe("shared settings", () => {
     }
     for (const bad of [null, "", "Wool", "pulse", 1]) {
       expect(sanitizeSettings({ workingStyle: bad }).workingStyle).toBe("wool");
-    }
-    const records = new Map<string, string>();
-    const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: {
-        localStorage: {
-          getItem: (key: string) => records.get(key) ?? null,
-          setItem: (key: string, value: string) => { records.set(key, value); },
-          removeItem: (key: string) => { records.delete(key); },
-        },
-        matchMedia: () => ({ matches: false }),
-      },
-    });
-    try {
-      expect(loadSettings().workingStyle).toBe("wool");
-      saveSettings(sanitizeSettings({ workingStyle: "spark" }));
-      expect(JSON.parse(records.get("ovis:settings") ?? "{}")).not.toHaveProperty("workingStyle");
-      expect(JSON.parse(records.get(WORKING_STYLE_STORAGE_KEY) ?? "null")).toBe("spark");
-      expect(loadSettings().workingStyle).toBe("spark");
-    } finally {
-      if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
-      else Reflect.deleteProperty(globalThis, "window");
     }
   });
 });

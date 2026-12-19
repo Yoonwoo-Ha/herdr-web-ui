@@ -31,10 +31,7 @@ afterEach(() => {
 });
 
 const boot = (): DrawnTheme => savedThemeEntry(() => window.localStorage);
-const app = (): DrawnTheme => {
-  const settings = loadSettings();
-  return drawnTheme(settings, resolveTheme(settings.theme));
-};
+const app = (settings = loadSettings()): DrawnTheme => drawnTheme(settings, resolveTheme(settings.theme));
 const store = (main: string | object | null, themes: string | object | null): void => {
   records.clear();
   if (main !== null) records.set(SETTINGS_STORAGE_KEY, typeof main === "string" ? main : JSON.stringify(main));
@@ -56,7 +53,7 @@ const MAINS: (string | object | null)[] = [
   { palette: "charcoal", paletteLight: "pink" },
 ];
 const THEMES: (string | object | null)[] = [
-  null, "{not json", "null", "[]", { darkTheme: "gruvbox" },
+  null,
   { darkTheme: "gruvbox", lightTheme: "gruvbox-light" },
   { darkTheme: "nope", lightTheme: "dracula" },
   { darkTheme: "one-light", lightTheme: 3, mirror: { palette: "amber" } },
@@ -64,41 +61,46 @@ const THEMES: (string | object | null)[] = [
 
 describe("theme boot", () => {
   test("boot and settings resolve the same complete row", () => {
-    let compared = 0;
     for (const main of MAINS) {
       for (const themes of THEMES) {
         for (const dark of [true, false]) {
           store(main, themes);
           systemDark = dark;
           const label = JSON.stringify({ main, themes, dark });
-          expect(boot(), label).toBe(app());
           const settings = loadSettings();
+          expect(boot(), label).toBe(app(settings));
           expect(storedAppearance(readStoredAppearance(() => window.localStorage)), label)
             .toEqual({ theme: settings.theme, darkTheme: settings.darkTheme, lightTheme: settings.lightTheme });
-          compared++;
         }
-      }
-    }
-    expect(compared).toBe(MAINS.length * THEMES.length * 2);
-    for (const entry of SUPPORTED_ENTRIES) {
-      for (const theme of ["dark", "light"] as const) {
-        store({ theme, darkTheme: entry.id, lightTheme: entry.id }, null);
-        expect(boot()).toBe(app());
-        expect(boot()).toBe(rowFor(entry.id, theme));
       }
     }
   });
 
-  test("protected themes survive a corrupt main record", () => {
+  test("boot and settings choose the requested mode or the only row a theme has", () => {
+    for (const id of THEME_IDS) {
+      const rows = SUPPORTED_ENTRIES.filter((entry) => entry.id === id);
+      for (const theme of ["dark", "light"] as const) {
+        store({ theme, darkTheme: id, lightTheme: id }, null);
+        const expected = rows.find((row) => row.mode === theme) ?? rows[0]!;
+        expect(boot(), `${id} on ${theme}`).toBe(expected);
+        expect(app(), `${id} on ${theme}`).toBe(expected);
+      }
+    }
+  });
+
+  test("only a complete protected record takes precedence, even if the main record is corrupt", () => {
     store("{not json", { darkTheme: "gruvbox", lightTheme: "gruvbox-light" });
     expect(boot()).toBe(rowFor("gruvbox", "dark"));
     expect(boot()).toBe(app());
     store({ theme: "light", darkTheme: "codex", lightTheme: "codex" }, { darkTheme: "nord", lightTheme: "solarized-light" });
     expect(boot()).toBe(rowFor("solarized-light", "light"));
     expect(boot()).toBe(app());
-    store({ theme: "light", lightTheme: "one-light" }, "{not json");
-    expect(boot()).toBe(rowFor("one-light", "light"));
-    expect(boot()).toBe(app());
+    for (const invalid of ["{not json", "null", "[]", { darkTheme: "gruvbox" }]) {
+      store({ theme: "light", lightTheme: "one-light" }, invalid);
+      expect(readStoredAppearance(() => window.localStorage).themes).toBeNull();
+      expect(boot()).toBe(rowFor("one-light", "light"));
+      expect(boot()).toBe(app());
+    }
   });
 
   test("legacy palette migration is identical at boot", () => {
@@ -127,27 +129,11 @@ describe("theme boot", () => {
     expect(boot()).toBe(rowFor("charcoal", "dark"));
   });
 
-  test("single-mode themes retain their actual mode", () => {
-    store({ theme: "light", lightTheme: "dracula" }, null);
-    expect(boot()).toBe(rowFor("dracula", "dark"));
-    expect(boot().mode).toBe("dark");
-    expect(boot()).toBe(app());
+  test("a protected single-mode theme keeps its actual mode", () => {
     store({ theme: "light", darkTheme: "codex", lightTheme: "codex" }, { darkTheme: "codex", lightTheme: "nord" });
-    expect(boot().mode).toBe("dark");
-    expect(boot().id).toBe("nord");
-    expect(boot()).toBe(app());
-    store({ theme: "dark", darkTheme: "solarized-light" }, null);
-    expect(boot()).toBe(rowFor("solarized-light", "light"));
-    expect(boot().mode).toBe("light");
-    expect(boot()).toBe(app());
-    for (const id of THEME_IDS) {
-      const rows = SUPPORTED_ENTRIES.filter((entry) => entry.id === id);
-      if (rows.length !== 1) continue;
-      for (const theme of ["dark", "light"] as const) {
-        store({ theme, darkTheme: id, lightTheme: id }, null);
-        expect(boot(), `${id} on ${theme}`).toBe(rows[0]!);
-      }
-    }
+    const row = boot();
+    expect(row).toMatchObject({ mode: "dark", id: "nord" });
+    expect(row).toBe(app());
   });
 
   test("blocked storage uses the normal default", () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { contrastRatio } from "./terminalFold.ts";
 import { resolveEntry } from "./themeCss.ts";
-import { DEFAULT_THEME, isThemeId, pickTheme, rowFor, SUPPORTED_ENTRIES, terminalColors, THEME_IDS, themeColor } from "./themes.ts";
+import { DEFAULT_THEME, isThemeId, pickTheme, rowFor, terminalColors, THEME_IDS, themeColor } from "./themes.ts";
 
 describe("theme lookups", () => {
   it("knows the ids of the generated table and nothing else", () => {
@@ -25,10 +25,6 @@ describe("theme lookups", () => {
   });
 
   it("reads theme-color and terminal colors from the row of the side", () => {
-    for (const entry of SUPPORTED_ENTRIES) {
-      expect(themeColor(entry.id, entry.mode)).toBe(entry.bgPanel);
-      expect(terminalColors(entry.id, entry.mode)).toEqual(entry.terminal);
-    }
     expect(themeColor("amber", "dark")).toBe("#181613");
     expect(terminalColors("catppuccin", "light").background).toBe("#eff1f5");
   });

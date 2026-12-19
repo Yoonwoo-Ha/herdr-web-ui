@@ -201,17 +201,6 @@ describe("omp command discovery", () => {
 
 // Canonical registry: can1357/oh-my-pi 53a0377d packages/coding-agent/src/slash-commands/builtin-*.ts
 describe("omp builtin registry", () => {
-  const omittedTerminal = ["settings", "agents", "mcp", "plugins", "skills", "effort", "tree", "login", "logout",
-    "new", "clear", "delete", "plan", "goal", "git", "hub", "exit", "quit", "changelog", "context", "tools",
-    "hotkeys", "usage", "stats", "session", "dirs", "move", "seance"];
-
-  it("omits terminal-only builtins while keeping /model and /resume", () => {
-    expect(source.builtins).toContain("model");
-    expect(source.builtins).toContain("resume");
-    for (const name of omittedTerminal) expect(source.builtins).not.toContain(name);
-    for (const name of ["compact", "btw", "handoff", "todo", "export", "switch"]) expect(source.builtins).toContain(name);
-  });
-
   it("gives model, switch, handoff, btw and modelpreset their non-terminal forms", () => {
     expect(source.forms?.model).toEqual([{ match: "bare", interaction: "dialog", dialog: "omp-model" }, { match: "other", interaction: "none" }]);
     expect(source.forms?.switch).toEqual(source.forms?.model);
@@ -234,28 +223,12 @@ describe("omp builtin registry", () => {
     expect(rows.find((row) => row.name === "review")?.source).toBe("user");
     expect(rows.some((row) => row.name === "green")).toBeFalse();
   });
-
-  it("matches the registry names exactly", () => {
-    for (const name of ["skillful", "ratchet", "modelpreset", "forget-approvals", "model", "switch"]) expect(source.builtins).toContain(name);
-    expect(source.builtins).toContain("init");
-  });
 });
 
-// Copied from can1357/oh-my-pi 53a0377db6845e0dae606146130766ec92d407fd packages/coding-agent/src/slash-commands/
-// builtin-{modes,collaboration,session,lifecycle,marketplace,skills,control}.ts and seance.ts (SEANCE_SLASH_COMMAND,
-// imported by builtin-lifecycle.ts). Where upstream computes the text (loop, effort: a trailing key hint; switch:
-// the default alt+p), the stable part is kept. Drift fails the tests below.
+// Chat commands from can1357/oh-my-pi 53a0377db6845e0dae606146130766ec92d407fd
+// packages/coding-agent/src/slash-commands/builtin-*.ts. /init is embedded separately.
 const PINNED_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "security": "Plan, run, inspect, import, and compare OMP-native security scans",
-  "settings": "Open settings menu",
-  "setup": "Open provider setup",
-  "plan": "Toggle plan mode (agent plans before executing)",
-  "plan-review": "Re-open the plan review for the latest plan (plan mode only)",
-  "vibe": "Toggle vibe mode (direct persistent fast/good worker sessions; read-only toolset)",
-  "goal": "Toggle goal mode (persistent autonomous objective for this session)",
-  "guided-goal": "Have the agent interview you in chat, then set up goal mode",
-  "loop": "Toggle loop mode. While enabled, the next prompt you send re-submits after every yield. Bound it with a count/duration, or gate it with `--until '<cmd>'` / `--while '<cmd>'` — the command's exit status decides whether the next iteration runs.",
-  "queue": "Queue a message for after the agent yields",
   "model": "Switch model for this session",
   "switch": "Switch model for this session (same as alt+p); accepts fuzzy ids, provider/id, @role, :level",
   "fast": "Toggle fast service (OpenAI service_tier=priority or ultrafast, Anthropic speed=fast, Google priority)",
@@ -266,111 +239,42 @@ const PINNED_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "ratchet": "Build (or reuse) an eval for an LLM flow, then hillclimb it unattended",
   "prewalk": "Arm, restart, or cancel a one-shot model handoff",
   "modelpreset": "Save and switch model presets (role models + thinking level)",
-  "effort": "Set reasoning effort (thinking level, intelligence) for this session",
   "advisor": "Toggle the advisor (a second model that reviews each turn and injects notes)",
   "export": "Export session to HTML file",
   "trace": "Open this session's trace in the stats dashboard",
   "dump": "Copy session transcript to clipboard (and write LLM request JSON to tmp)",
   "share": "Share session via an encrypted link (share server or secret gist)",
-  "collab": "Share this session live via a relay",
-  "join": "Join a shared collab session",
-  "leave": "Leave the collab session",
   "browser": "Toggle browser eval-prelude headless vs visible mode",
-  "copy": "Pick text or code from the conversation to copy",
-  "open": "Open the last link from the conversation in your browser (or pick one with /copy)",
   "todo": "View or modify the agent's todo list",
-  "session": "Session management commands",
   "jobs": "Show async background jobs status",
-  "usage": "Show provider usage and limits",
-  "stats": "Launch the local stats dashboard",
-  "changelog": "Show changelog entries",
-  "hotkeys": "Show all keyboard shortcuts",
-  "tools": "Show tools currently visible to the agent",
-  "context": "Show estimated context usage breakdown",
-  "extensions": "Open Extension Control Center dashboard",
-  "agents": "Open the agents hub (per-agent model, prewalk, and advisor)",
-  "git": "Open the git UI (split diff viewer, staging, commit composer)",
-  "hub": "Open the live Agent Hub",
-  "branch": "Rewind to a previous message, keeping the old path as a branch",
-  "fork": "Fork this session, or open it in a multiplexer pane or window",
-  "tree": "Navigate session tree (switch branches)",
-  "login": "Login with OAuth provider",
-  "logout": "Logout from OAuth provider",
-  "mcp": "Manage MCP servers (add, list, remove, test)",
   "ssh": "Manage SSH hosts (add, list, remove)",
-  "new": "Start a new session",
   "fresh": "Reset provider stream state without changing the local transcript",
-  "clear": "Clear the conversation context in place, keeping the session",
-  "delete": "Delete the current session and start a new one",
   "compact": "Manually compact the session context",
   "shake": "Drop heavy content from context (tool results, large blocks)",
   "handoff": "Summarize the session into a handoff document and compact in place",
   "resume": "Resume a different session",
   "pin": "Pin or unpin a session at the top of the resume list",
   "btw": "Ask a side question, or browse this session's BTW history",
-  "tan": "Run a full background agent on tangential work",
-  "omfg": "Forge a TTSR rule from a complaint to stop a recurring behavior",
-  "cleanse": "Detect and fix project diagnostics with weighted parallel subagents",
   "retry": "Retry the last failed agent turn",
-  "debug": "Open debug tools selector",
   "memory": "Inspect and operate memory maintenance",
   "rename": "Rename the current session (omit title to generate)",
-  "move": "Move the current session to a different directory",
   "wt": "Move this session into a new worktree, changes included",
   "add-dir": "Add a workspace directory to this session (multi-root)",
   "remove-dir": "Remove a workspace directory from this session",
-  "dirs": "List this session's workspace directories",
-  "exit": "Exit the application",
-  "restart": "Restart omp with the same launch flags, resuming this session",
-  "marketplace": "Manage marketplace plugin sources and installed plugins",
-  "plugins": "View and manage installed plugins",
   "reload-plugins": "Reload all plugins (skills, commands, hooks, tools, agents, MCP)",
-  "skills": "Search, install, and update skills from the skills.omp.sh registry",
   "force": "Force next turn to use a specific tool",
-  "live": "Start Codex-backed realtime voice mode",
-  "record": "Start or stop recording this screen to a replayable file (omp play)",
-  "pause": "Freeze all agents (main, subagents, advisor) until resumed",
   "forget-approvals": "Forget every file and folder approval Ask and remember has recorded",
-  "quit": "Quit the application",
-  "seance": "Consult a saved session without resuming it",
 };
-const PINNED_TUI_ONLY = ["settings","setup","plan","plan-review","vibe","goal","guided-goal","loop","queue","collab","join","leave","copy","open","hotkeys","extensions","agents","git","hub","branch","fork","tree","login","logout","new","clear","delete","resume","btw","tan","omfg","cleanse","debug","exit","restart","skills","live","record","pause","quit","seance"];
 
-const OMITTED_OMP_TERMINAL = new Set([
-  "settings", "setup", "plan", "plan-review", "vibe", "goal", "guided-goal", "loop", "queue", "collab", "join",
-  "leave", "copy", "open", "hotkeys", "extensions", "agents", "git", "hub", "branch", "fork", "tree", "login",
-  "logout", "new", "clear", "delete", "tan", "omfg", "cleanse", "debug", "exit", "restart", "skills",
-  "live", "record", "pause", "quit", "seance",
-  "changelog", "context", "tools", "usage", "stats", "session", "dirs",
-  "mcp", "plugins", "effort", "move", "marketplace",
-]);
-
-describe("omp pinned registry", () => {
-  it("lists Chat-usable registry names plus the embedded init", () => {
-    const expected = [...Object.keys(PINNED_DESCRIPTIONS).filter((name) => !OMITTED_OMP_TERMINAL.has(name)), "init"];
-    expect([...source.builtins].sort()).toEqual(expected.sort());
-  });
-
-  it("omits seance and every handleTui-only command except /resume and /btw", () => {
-    const f = fixture();
-    const rows = f.commands();
-    expect(rows.find((row) => row.name === "seance")).toBeUndefined();
-    for (const name of PINNED_TUI_ONLY.filter((item) => item !== "btw" && item !== "resume")) {
-      expect(source.builtins).not.toContain(name);
-    }
-    expect(source.builtins).toContain("btw");
-    expect(source.builtins).toContain("resume");
-  });
-
-  it("describes every Chat-usable builtin row as the pinned registry does", () => {
-    const f = fixture();
-    const rows = f.commands().filter((row) => row.source === "builtin");
-    const drift = Object.entries(PINNED_DESCRIPTIONS)
-      .filter(([name]) => !OMITTED_OMP_TERMINAL.has(name))
-      .filter(([name, text]) => rows.find((row) => row.name === name)?.description !== text)
-      .map(([name]) => name);
-    expect(drift).toEqual([]);
-  });
+it("offers exactly the pinned omp Chat commands with their registry descriptions, plus init", () => {
+  const names = [...Object.keys(PINNED_DESCRIPTIONS), "init"].sort();
+  expect([...source.builtins].sort()).toEqual(names);
+  const rows = fixture().commands();
+  expect(rows.some((row) => row.name === "seance")).toBe(false);
+  const builtins = rows.filter((row) => row.source === "builtin");
+  expect(builtins.map((row) => row.name).sort()).toEqual(names);
+  const registry = builtins.filter((row) => row.name !== "init");
+  expect(Object.fromEntries(registry.map(({ name, description }) => [name, description]))).toEqual(PINNED_DESCRIPTIONS);
 });
 
 describe("omp provider settings and namespaced skills", () => {
