@@ -7,10 +7,10 @@ import { dirname, join } from "node:path";
 import { linkServeCommand } from "../apps/host/services/fap/link-serve.ts";
 import { refuseHeavyHere } from "./no-heavy-here.ts";
 
-const REVISION = "33b0081ec018a6f6935847ead074c75b6276c66a";
+const REVISION = "28922e9730ca1f120a2ebe991cafc0ff7db3f5af";
 const ARCHIVE = {
   url: `https://codeload.github.com/sisyphuslabs/fap-drivers/tar.gz/${REVISION}`,
-  sha256: "e7fec775b3e190b51118c5d58038f7a3b525334ca2696298562b819dee6bff47",
+  sha256: "316c2599d3805cabf0918d4e478586410a52b06c1f9f2adb4388bef7daa6de1b",
 };
 const SCHEMA = {
   url: "https://raw.githubusercontent.com/sisyphuslabs/fap/c9b8dc698613c1a220a1eb111556cabcbcd84928/schema/ops.json",
@@ -42,10 +42,11 @@ async function verified(pin: typeof ARCHIVE, download: (url: string) => Promise<
 const downloadPublic = (url: string) => fetch(url, { redirect: "error", signal: AbortSignal.timeout(60_000) });
 
 /** Publish the finished tree with one exclusive symlink, even if two installs race. */
-export async function install(home: string, env: Env, download = downloadPublic): Promise<string> {
+export async function install(home: string, env: Env, download = downloadPublic, bunVersion = Bun.version): Promise<string> {
   if (process.platform === "win32") throw new Error("The pinned FAP host requires Linux or macOS.");
   const destination = skillAt(home);
   if (diagnose(home, env).source !== "none") throw new Error("Existing skill or override found. Kept the current setup.");
+  if (!Bun.semver.satisfies(bunVersion, ">=1.5.0")) throw new Error("The pinned FAP host requires Bun 1.5.0 or newer.");
   const archive = await verified(ARCHIVE, download);
   const base = join(home, ".local", "share", "ovis");
   mkdirSync(base, { recursive: true });

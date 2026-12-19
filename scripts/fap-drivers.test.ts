@@ -29,9 +29,16 @@ it.skipIf(process.platform === "win32")("leaves a custom command, either existin
     expect(readlinkSync(active)).toBe("missing");
   }));
 
+it.skipIf(process.platform === "win32")("requires the public host's minimum Bun version before downloading it", () =>
+  withTempDir("fap-runtime-", async home => {
+    const fail = async (): Promise<Response> => { throw new Error("unexpected download"); };
+    await expect(install(home, {}, fail, "1.4.5")).rejects.toThrow("requires Bun 1.5.0");
+    expect(existsSync(join(home, ".local"))).toBe(false);
+  }));
+
 it.skipIf(process.platform === "win32")("refuses a changed archive before unpacking anything", () =>
   withTempDir("fap-pin-", async home => {
-    await expect(install(home, {}, async () => new Response("not the pinned archive"))).rejects.toThrow("Checksum mismatch");
+    await expect(install(home, {}, async () => new Response("not the pinned archive"), "1.5.0")).rejects.toThrow("Checksum mismatch");
     expect(existsSync(join(home, ".agents"))).toBe(false);
     expect(existsSync(join(home, ".local"))).toBe(false);
   }));

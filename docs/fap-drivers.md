@@ -3,7 +3,7 @@
 Ovis starts a native terminal by default. For a worker in an existing tab, choose
 [`tasks.assign`](sdk-sessions.md#reuse-a-worker-with-its-current-permissions) to keep its conversation and permissions.
 Choose FAP explicitly for a background thread. Ovis talks to the separately installed
-[reference host](https://github.com/sisyphuslabs/fap-drivers/tree/33b0081ec018a6f6935847ead074c75b6276c66a)
+[reference host](https://github.com/sisyphuslabs/fap-drivers/tree/28922e9730ca1f120a2ebe991cafc0ff7db3f5af)
 through `/ws/fap`. This works without OmO.
 
 ## Open a worker
@@ -33,8 +33,9 @@ The older `terminal` method can disable approvals and is excluded from tracked b
 ## Check the host PC
 
 Run these commands from an Ovis checkout on the PC that serves the workspace. Use the same OS
-account and environment as the Ovis service. The public host requires Linux or macOS, Bun 1.4 or
-newer, and a signed-in harness for real work. The installer uses the system `tar` command.
+account and environment as the Ovis service. The pinned public host requires Linux or macOS,
+Bun 1.5.0 or newer, and a signed-in harness for real work. Check `bun --version` on the
+service's PATH as well as in your shell. The installer uses the system `tar` command.
 
 ```sh
 bun scripts/fap-drivers.ts doctor
