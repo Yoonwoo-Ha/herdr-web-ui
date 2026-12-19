@@ -3,13 +3,39 @@ import type { DelegationState } from "./delegation.ts";
 /** A native task names one request, even when its tab moves or the submitting client disconnects. */
 export const TASK_AGENTS = ["codex", "claude", "agy", "pi"] as const;
 export type TaskAgent = typeof TASK_AGENTS[number];
+
+/** The destination opens an ordinary tab. Only the caller's own machine-scoped socket may send its prompt. */
+export const WORKER_PATH = "/api/commands/worker";
+export interface WorkerLaunch {
+  readonly agent: TaskAgent;
+  readonly workspaceId: string;
+  readonly label?: string | undefined;
+}
+export interface WorkerOpened {
+  readonly agent: TaskAgent;
+  readonly workspaceId: string;
+  readonly paneId: string;
+  readonly terminalId: string;
+  readonly binding: string | null;
+  readonly reason?: string;
+}
+
 export type NativeTaskState = "opening" | "needs_terminal" | DelegationState;
+
+/** Bytes explicitly supplied by the worker. The host never reads a path supplied by a model. */
+export interface WorkerArtifact {
+  readonly path: string;
+  readonly base64: string;
+}
+export const ARTIFACT_PATH = "/api/commands/artifact";
+export const ARTIFACT_LIMIT = 512 * 1024;
 
 export interface TaskReport {
   readonly outcome: "completed" | "blocked" | "failed";
   readonly summary: string;
   /** Relative paths supplied by the worker. Never an instruction to open a file. */
   readonly artifacts: readonly string[];
+  readonly uploads?: readonly { readonly path: string; readonly bytes: number; readonly sha256: string }[];
 }
 
 export interface NativeTask {

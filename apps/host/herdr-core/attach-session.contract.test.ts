@@ -95,6 +95,37 @@ describe.skipIf(!bin || process.platform === "win32")("a herdr-core attach where
     });
   }, TEST_MS);
 
+  it("recovers a job on the same core after the client closes, including its exit code and terminal output", async () => {
+    const token = crypto.randomUUID(), bridgeToken = crypto.randomUUID();
+    await withTestServer({ token, bridgeToken, registerBridge: false, sidecar: false, machines: true, tailscaleOwner: null }, async server => {
+      const connection = { url: `http://127.0.0.1:${server.port}`, token };
+      const cwd = join(root, "home");
+      const input = { key: crypto.randomUUID(), argv: ["/bin/sh", "-c", "echo OVIS-JOB-RESULT; exit 7"], cwd };
+      const job = await createNativeClient(connection).spawn(input);
+      const client = createNativeClient(connection);
+      const again = await client.jobs.start(input);
+      expect(again.id).toBe(job.id);
+      const result = await client.jobs.get(job.id).wait({ waitMs: 5000 });
+      expect(result).toMatchObject({ state: "finished", code: 7 });
+      expect(result.output).toContain("OVIS-JOB-RESULT");
+      expect(await client.jobs.list()).toHaveLength(1);
+      const active = await client.spawn({ key: crypto.randomUUID(), argv: ["/bin/sleep", "120"], cwd });
+      expect(await active.wait({ waitMs: 10 })).toMatchObject({ state: "running" });
+      await active.cancel();
+      expect(await active.wait({ waitMs: 5000 })).toMatchObject({ state: "finished" });
+      expect((await job.result()).code).toBe(7);
+      const endpoint = spyOn(server.context.services.core.machines!, "endpoint").mockReturnValue({ url: connection.url, token: bridgeToken });
+      try {
+        const pc = createNativeClient(connection, "build");
+        const remote = await pc.spawn({ key: crypto.randomUUID(), argv: ["/usr/bin/printf", "REMOTE-JOB"], cwd });
+        const done = await remote.wait({ waitMs: 5000 });
+        expect(done).toMatchObject({ state: "finished", code: 0 });
+        expect(done.output).toContain("REMOTE-JOB");
+        expect(endpoint).toHaveBeenCalledWith("build");
+      } finally { endpoint.mockRestore(); }
+    });
+  }, TEST_MS);
+
   it("offers the live terminal and streams a pane's screen through the terminal registry", async () => {
     // as the server core decides it (apps/host/core/server-core.ts terminalAttach)
     const identity = attachableIdentity(await ping(), sidecarAvailable());

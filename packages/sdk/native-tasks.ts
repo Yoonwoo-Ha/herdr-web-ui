@@ -1,4 +1,5 @@
-import { TASK_AGENTS, TASK_PATH, TASK_WAIT_MS, type NativeTask, type TaskReport, type TaskStart } from "../protocol/native-task.ts";
+import { machinePath } from "../protocol/machines.ts";
+import { ARTIFACT_PATH, type WorkerArtifact, TASK_AGENTS, TASK_PATH, TASK_WAIT_MS, type NativeTask, type TaskReport, type TaskStart } from "../protocol/native-task.ts";
 import { assertKnownKeys, OvisError } from "./errors.ts";
 import { requestJson, sendSessionChange, type OvisTransport } from "./transport.ts";
 
@@ -10,7 +11,9 @@ export interface TasksApi {
   /** A bounded wait for a report, question or terminal state. A timeout returns the latest state. */
   wait(id: string, options?: Request & { readonly waitMs?: number | undefined }): Promise<NativeTask>;
   cancel(id: string, options: Request & { readonly by: string }): Promise<NativeTask>;
-  report(id: string, options: Request & Omit<TaskReport, "artifacts"> & {
+  artifact(id: string, path: string, options?: Request): Promise<WorkerArtifact>;
+  report(id: string, options: Request & Omit<TaskReport, "artifacts" | "uploads"> & {
+    readonly uploads?: readonly WorkerArtifact[] | undefined;
     readonly by: string; readonly artifacts?: readonly string[] | undefined;
   }): Promise<NativeTask>;
 }
@@ -59,10 +62,19 @@ export function createTasksApi(transport: OvisTransport, machineId: string): Tas
       assertKnownKeys({ ...options }, ["by", "signal"], "tasks.cancel");
       return post("cancel", { id: required(id, "task id"), by: required(options.by, "delegating pane") }, options.signal);
     },
+    async artifact(id, path, options = {}) {
+      assertKnownKeys({ ...options }, ["signal"], "tasks.artifact");
+      const result = await sendSessionChange<WorkerArtifact>(transport, machinePath(machineId, ARTIFACT_PATH),
+        { id: required(id, "task id"), path: required(path, "artifact path") }, options.signal);
+      if (result?.path !== path || typeof result.base64 !== "string") {
+        throw new OvisError({ kind: "protocol", code: "invalid_artifact", message: "The worker artifact was not confirmed." });
+      }
+      return result;
+    },
     async report(id, options) {
-      assertKnownKeys({ ...options }, ["by", "outcome", "summary", "artifacts", "signal"], "tasks.report");
-      const { by, outcome, summary, artifacts, signal } = options;
-      return post("report", { id: required(id, "task id"), by: required(by, "worker pane"), outcome, summary, artifacts }, signal);
+      assertKnownKeys({ ...options }, ["by", "outcome", "summary", "artifacts", "uploads", "signal"], "tasks.report");
+      const { by, outcome, summary, artifacts, uploads, signal } = options;
+      return post("report", { id: required(id, "task id"), by: required(by, "worker pane"), outcome, summary, artifacts, uploads }, signal);
     },
   };
 }

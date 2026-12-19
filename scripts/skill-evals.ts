@@ -12,6 +12,7 @@ import { dirname, join, normalize, relative } from "node:path";
 
 export interface Evals {
   skill: string;
+  guides?: string[];
   commands: { name: string; help: string[]; expect?: string[] }[];
   system?: string[];
   files?: string[];
@@ -102,11 +103,14 @@ async function help(command: string[], cwd: string): Promise<{ code: number; tex
 
 export async function evaluate(evalsFile: string, root: string): Promise<Result[]> {
   const evals = JSON.parse(readFileSync(join(root, evalsFile), "utf8")) as Evals;
-  const skill = readFileSync(join(root, evals.skill), "utf8");
+  const documents = [evals.skill, ...(evals.guides ?? [])].map(path => ({ path, text: readFileSync(join(root, path), "utf8") }));
   const results: Result[] = [];
   const check = (name: string, problem: string | null) => results.push({ name, problem });
 
-  const named = namedCommands(skill);
+  const named = new Map<string, Set<string>>();
+  for (const { text } of documents) for (const [name, flags] of namedCommands(text)) {
+    named.set(name, new Set([...(named.get(name) ?? []), ...flags]));
+  }
   if (named.size === 0) check("names commands", `${evals.skill} names no ovis or install.sh command, so nothing of it is checked`);
   if (evals.commands.length === 0) check("has command evals", `${evalsFile} lists no command eval`);
   for (const [name, flags] of named) {
@@ -132,10 +136,10 @@ export async function evaluate(evalsFile: string, root: string): Promise<Result[
   for (const tool of evals.system ?? []) check(`${tool} on PATH`, Bun.which(tool) ? null : `${tool} is not on PATH`);
 
   const files = new Set((evals.files ?? []).map((file) => normalize(file)));
-  for (const link of links(skill)) {
+  for (const { path, text } of documents) for (const link of links(text)) {
     if (/^[a-z]+:/i.test(link)) continue;
-    const file = normalize(relative(root, join(root, dirname(evals.skill), link)));
-    if (!files.has(file)) check(`covers ${file}`, `${evals.skill} links ${link}, which ${evalsFile} has no file eval for`);
+    const file = normalize(relative(root, join(root, dirname(path), link)));
+    if (!files.has(file)) check(`covers ${file}`, `${path} links ${link}, which ${evalsFile} has no file eval for`);
   }
   for (const file of files) check(`${file} exists`, existsSync(join(root, file)) ? null : `${file} does not exist`);
 

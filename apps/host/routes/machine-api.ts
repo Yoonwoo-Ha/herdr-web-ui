@@ -202,7 +202,7 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
     return fail("delegation_remote_unsupported", DELEGATION_REFUSALS.remote_unsupported, 409);
   }
   // Permission to drive a screen as a guest does not grant execution under a peer PC's credential.
-  if (route.path === "commands/exec" && (!owner || readOnly)) return fail("owner_only", OWNER_ONLY, 403);
+  if ((route.path === "commands/exec" || route.path === "commands/jobs" || route.path === "commands/worker" || route.path === "commands/artifact") && (!owner || readOnly)) return fail("owner_only", OWNER_ONLY, 403);
   // a paired PC's own panels: read, closed and the person's side passed on, to that PC alone (pc-browser-panels.ts)
   const panels = forwarding === "api" ? pcPanelRequest(route.path, request.method) : null;
   if (panels !== null) {

@@ -569,7 +569,7 @@ async function walk(ask: (path: string, init: RequestInit) => Promise<Response>,
     for (const method of ["GET", "POST", "PUT"]) {
       const before = calls();
       const own = OWN[path] ?? {};
-      const body = path === "/api/commands/exec" ? { argv: ["pwd"], cwd: root } : { ...walkBody, ...own };
+      const body = path === "/api/commands/jobs" ? { action: "list" } : path === "/api/commands/exec" ? { argv: ["pwd"], cwd: root } : { ...walkBody, ...own };
       const response = await ask(`${path}${walkQuery}&${new URLSearchParams(own).toString()}`, { method, headers: { ...headers, origin: "http://localhost", "content-type": "application/json" },
         ...(method === "GET" ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(10_000) });
       const text = await response.text();
@@ -581,7 +581,7 @@ async function walk(ask: (path: string, init: RequestInit) => Promise<Response>,
   return answers;
 }
 const answeredFirst = (answer: { route: string; status: number; code: string | null }) =>
-  answer.route === "POST /api/commands/exec" && answer.status === 409 && answer.code === "exec_unsupported"
+  (answer.route === "POST /api/commands/exec" || answer.route === "POST /api/commands/jobs") && answer.status === 409 && answer.code === "exec_unsupported"
   || answer.code === "machine_profile" || answer.code === "not_found" && answer.status === 404 || answer.code === "method_not_allowed" || answer.status === 405;
 
 it.each(["refusing every call", "answering only its snapshot and panes", "not listening"])("answers every failed herdr call with its own words while herdr is %s", async (mode) => {
@@ -599,6 +599,7 @@ it.each(["refusing every call", "answering only its snapshot and panes", "not li
   const answers = await walk((path, init) => owner(dir, path, init), calls);
   // Only herdr-core has machine.exec. A legacy herdr profile must refuse a valid command locally.
   expect(answers.find(answer => answer.route === "POST /api/commands/exec")).toMatchObject({ status: 409, code: "exec_unsupported" });
+  expect(answers.find(answer => answer.route === "POST /api/commands/jobs")).toMatchObject({ status: 409, code: "exec_unsupported" });
   const shown = answers.filter((answer) => [marker, socket, dirname(socket), realpathSync(dir)].some((text) => answer.text.includes(text) || answer.headers.includes(text)));
   expect(shown.map((answer) => `${answer.route} ${answer.status} ${answer.text.slice(0, 160)}`)).toEqual([]);
   if (mode !== "not listening") {

@@ -60,6 +60,7 @@ export interface OvisSurfaceClient {
   readonly sessions: SessionsApi;
   readonly exec: NativeClient["exec"];
   readonly tasks: TasksApi;
+  readonly jobs: NativeClient["jobs"];
   readonly agents: AgentsApi;
   readonly terminals: TerminalsApi;
   readonly workspaces: WorkspacesApi;
@@ -598,6 +599,18 @@ export async function invokeSurface(
       });
     }
 
+    case "jobs.start":
+      return target.jobs.start({ key: readString(args, "key", toolName, true), argv: readStringArray(args, "argv", toolName, true),
+        cwd: readString(args, "cwd", toolName, true), signal });
+    case "jobs.list":
+      return target.jobs.list({ signal });
+    case "jobs.read":
+      return target.jobs.get(readString(args, "id", toolName, true)).result({ signal });
+    case "jobs.wait":
+      return target.jobs.get(readString(args, "id", toolName, true)).wait({ waitMs: readNumber(args, "waitMs", toolName), signal });
+    case "jobs.cancel":
+      return target.jobs.get(readString(args, "id", toolName, true)).cancel({ signal });
+
     case "tasks.start":
       return target.tasks.start({
         from: readString(args, "from", toolName, true), key: readString(args, "key", toolName, true),
@@ -612,12 +625,22 @@ export async function invokeSurface(
       return target.tasks.wait(readString(args, "id", toolName, true), { waitMs: readNumber(args, "waitMs", toolName), signal });
     case "tasks.cancel":
       return target.tasks.cancel(readString(args, "id", toolName, true), { by: readString(args, "by", toolName, true), signal });
+    case "tasks.artifact":
+      return target.tasks.artifact(readString(args, "id", toolName, true), readString(args, "path", toolName, true), { signal });
     case "tasks.report":
       return target.tasks.report(readString(args, "id", toolName, true), {
         by: readString(args, "by", toolName, true), outcome: readString(args, "outcome", toolName, true) as TaskReport["outcome"],
+        uploads: readObjectArray(args, "uploads", toolName)?.map(file => ({
+          path: readString(file, "path", toolName, true), base64: file["base64"] as string,
+        })),
         summary: readString(args, "summary", toolName, true), artifacts: readStringArray(args, "artifacts", toolName), signal,
       });
 
+    case "sessions.spawn":
+      return target.sessions.spawn({
+        workspaceId: readString(args, "workspaceId", toolName, true), agent: readString(args, "agent", toolName, true) as TaskAgent,
+        label: readString(args, "label", toolName), prompt: readString(args, "prompt", toolName), signal,
+      });
     case "sessions.self":
       return target.sessions.self({
         terminalId: readString(args, "terminalId", toolName), paneId: readString(args, "paneId", toolName),

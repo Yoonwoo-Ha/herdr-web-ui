@@ -185,7 +185,7 @@ export class DelegationBook {
    * keeps: a pane ID a move made new is the same pane here.
    */
   delegate(source: DelegationSource, to: string, message: string, key: string, request: unknown,
-    roster: { from: string | null; to: string | null; status?: string }, pin: DelegationPin): { delegation: Delegation; sent: Promise<void>; replayed: boolean } {
+    roster: { from: string | null; to: string | null; status?: string; taskId?: string }, pin: DelegationPin): { delegation: Delegation; sent: Promise<void>; replayed: boolean } {
     const replayed = this.replay(source, key, request);
     if (replayed) return replayed;
     const from = source.pane;
@@ -196,6 +196,7 @@ export class DelegationBook {
     const now = this.tick();
     const delegation: Delegation = {
       id: this.ports.newId(), from, from_agent: roster.from, to, to_agent: roster.to,
+      ...(roster.taskId && { task_id: roster.taskId }),
       summary: summaryOf(message), state: "sent", created_at: now, updated_at: now,
     };
     const sending = this.ports.send({ id: delegation.id, paneId: to, text: message, binding: pin.binding, grant: source.grant });

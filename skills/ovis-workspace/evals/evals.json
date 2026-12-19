@@ -1,5 +1,6 @@
 {
   "skill": "skills/ovis-workspace/SKILL.md",
+  "guides": ["skills/ovis-workspace/references/sdk.md", "skills/ovis-workspace/references/agents.md", "skills/ovis-workspace/references/machines.md", "skills/ovis-workspace/references/orchestration.md", "skills/ovis-workspace/references/browser.md", "skills/ovis-workspace/references/recovery.md"],
   "commands": [
     { "name": "ovis sdk", "help": ["bun", "scripts/plugin.ts", "sdk", "call", "--help"], "expect": ["Usage: ovis sdk call", "OVIS_URL", "OVIS_TOKEN", "OVIS_DEVICE_TOKEN"] },
     { "name": "ovis status", "help": ["bun", "scripts/plugin.ts", "status", "--help"], "expect": ["Usage: ovis status"] }
@@ -7,6 +8,14 @@
   "system": ["sh", "printf"],
   "files": ["docs/herdr-core-layout.md"],
   "facts": [
+    { "file": "packages/sdk/surface.ts", "contains": "\"sessions.spawn\"" },
+    { "file": "packages/sdk/surface.ts", "contains": "\"tasks.artifact\"" },
+    { "file": "packages/sdk/surface.ts", "contains": "\"jobs.start\"" },
+    { "file": "packages/sdk/surface.ts", "contains": "\"jobs.read\"" },
+    { "file": "packages/sdk/surface.ts", "contains": "\"jobs.list\"" },
+    { "file": "packages/sdk/surface.ts", "contains": "\"jobs.wait\"" },
+    { "file": "packages/sdk/surface.ts", "contains": "\"jobs.cancel\"" },
+
     { "file": "packages/sdk/surface.ts", "contains": "\"workspaces.list\"" },
     { "file": "packages/sdk/surface.ts", "contains": "\"terminals.list\"" },
     { "file": "packages/sdk/surface.ts", "contains": "\"workspaces.create_tab\"" },

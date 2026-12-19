@@ -217,6 +217,19 @@ describe("ovis sdk CLI", () => {
     expect(JSON.parse(extra.stderr).error.code).toBe("unexpected_argument");
   });
 
+  it("serves the six bundled workspace guides without opening a connection or reading a caller's path", async () => {
+    const topics = ["sdk", "agents", "machines", "orchestration", "browser", "recovery"];
+    const help = await runCaptured(["guide"]);
+    for (const topic of topics) {
+      expect(help.stdout).toContain(topic);
+      const result = await runCaptured(["guide", topic]);
+      expect(result.code).toBe(0);
+      expect(result.stdout).toContain("# ");
+    }
+    const missing = await runCaptured(["guide", "../README.md"]);
+    expect(JSON.parse(missing.stderr).error.code).toBe("unknown_guide");
+  });
+
   it("lists all tools and filters read-only tools in table and JSON formats", async () => {
     const allJson = await runCaptured(["list", "--json"]);
     expect(allJson.code).toBe(0);

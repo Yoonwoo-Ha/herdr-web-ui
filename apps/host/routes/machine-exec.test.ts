@@ -69,6 +69,18 @@ describe("machine commands", () => {
     expect(sent).toEqual([]);
   });
 
+  it("checks command grants and validates keyed jobs before contacting a core", async () => {
+    const { client, state, sent } = fixture();
+    await expect(client.jobs.start({ ...command, key: "" })).rejects.toMatchObject({ code: "invalid_job" });
+    await expect(client.jobs.get("abc").wait({ waitMs: 61_000 })).rejects.toMatchObject({ code: "invalid_job" });
+    state.readOnly = true;
+    await expect(client.jobs.list()).rejects.toMatchObject({ code: "owner_only" });
+    state.readOnly = false;
+    state.owner = false;
+    await expect(client.jobs.get("abc").cancel()).rejects.toMatchObject({ code: "owner_only" });
+    expect(sent).toEqual([]);
+  });
+
   it("does not retry after a lost reply", async () => {
     const { state, client, sent } = fixture();
     state.lose = true;

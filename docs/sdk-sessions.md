@@ -327,6 +327,49 @@ The private journal in the host state folder stores request digests, pane IDs, s
 worker reports. Keep credentials out of reports. After a host restart, unfinished work is
 `unknown`. Check Terminal before taking another action. Recovery does not start workers.
 
+### Publish a small result
+
+A worker may opt in to uploading bytes for the paths it reports. The host never opens a path
+from the report. Include each upload in the original report. The combined limit is 512 KiB
+before base64 encoding. Only publish files the person intends to share.
+
+```ts
+await pc.tasks.report(taskId, {
+    by: workerPaneId, outcome: "completed", summary: "All checks passed",
+    artifacts: ["result.txt"], uploads: [{ path: "result.txt", base64: "b2sK" }],
+})
+const file = await pc.tasks.artifact(taskId, "result.txt")
+```
+
+Drivers on the same PC can open **View worker report** from the Chat card. The report
+contains paths, byte counts and SHA-256 digests. The bytes stay in private storage alongside
+the journal until the host prunes the expired task. Retrieve a snapshot from another PC with
+`client.machine(id).tasks.artifact(taskId, path)`. The operation requires owner access at the
+entry PC. It returns only an explicitly published upload with a matching digest.
+
+## Open a worker on another PC
+
+Select the destination PC and a workspace from that PC. The launch endpoint opens a new tab
+using native defaults. It accepts neither a prompt nor an existing pane as a destination.
+The SDK sends an optional prompt on the caller's authorized connection after verifying the
+returned selection. This keeps the original access checks on the input path.
+
+```ts
+const destination = client.machine(machineId)
+const worker = await destination.sessions.spawn({
+    workspaceId, agent: "codex", label: "Review", prompt: "Review the current diff",
+})
+if (worker.receipt?.ok) {
+    const live = destination.sessions.get(worker.paneId)
+    console.log(await live.read({ prompts: 2 }))
+}
+```
+
+A receipt confirms submission. If `reason` is present, inspect Terminal on that PC.
+Never retry a lost launch automatically. The tab may already exist. Use `sessions.list` to
+check for changes before following that pane. A remote launch returns a live session.
+For persistent task tracking, use `tasks.start` from a pane on the destination PC.
+
 ## Run a command on a connected PC
 
 `machines.exec` runs a short command via herdr-core. Name the specific PC, an absolute folder
@@ -351,6 +394,60 @@ Inspect `code`, `signal`, `timedOut`, `truncated`, `stdout` and `stderr` for eac
 Output is UTF-8. A nonzero program exit is still a fulfilled call. The default timeout is 30
 seconds and the maximum is 60. An interrupted connection may leave a command running.
 For `outcome_unknown`, inspect the machine before retrying.
+
+## Keep a command running after the caller leaves
+
+`jobs.start` runs a program in a separate herdr-core terminal on the selected PC. The core
+owns the process. Disconnecting, cancelling a wait and closing the SDK leave the program
+running. Keep a fresh key for each launch and use the same key with identical arguments to
+recover a lost reply. Reusing the key for a different request fails.
+
+```ts
+const builder = client.machine(machineId)
+const job = await builder.spawn({ key, argv: ["bun", "run", "build"], cwd })
+console.log(job.id)
+const result = await job.wait({ waitMs: 60000 })
+console.log(result.state, result.code, result.signal, result.truncated)
+```
+
+```sh
+ovis sdk call jobs.list --input '{"machineId":"builder"}'
+ovis sdk call jobs.read --input '{"machineId":"builder","id":"JOB_ID"}'
+ovis sdk call jobs.wait --input '{"machineId":"builder","id":"JOB_ID","waitMs":60000}'
+ovis sdk call jobs.cancel --input '{"machineId":"builder","id":"JOB_ID"}'
+```
+
+`jobs.list` shows the most recently observed states. After reconnecting, use
+`builder.jobs.get(jobId)` to read status, output, wait or cancel. Each wait lasts up to 60
+seconds. A finished job reports the program's exit status. The output combines both streams
+in a terminal snapshot, limited to 500 history lines and 16,384 characters. Keep secrets out
+of command arguments and output. The private journal records a command digest and the final
+output tail on observation. A host restart marks unfinished jobs unknown until the next
+read can confirm their core and terminal identity. Ovis never relaunches them automatically.
+
+The journal holds up to 128 jobs. Finished results expire from lookups after 24 hours.
+Use `jobs.read` to refresh running entries or retry a missing final output. If a terminal has
+disappeared or its identity changed, check Terminal before acting. When the original core
+confirms a terminal is missing, its row can be reclaimed at capacity. A private marker
+reserves the old key so a late retry cannot run the job again. Cancellation ends only a matching job process.
+The underlying terminal history follows herdr-core's own retention policy.
+
+### Agent guides and verification
+
+`ovis sdk guide` lists the six guides built into the CLI. Use `ovis sdk guide machines` for
+command examples and `ovis sdk guide recovery` for a lost response. MCP grants for
+`sessions.spawn`, `tasks.artifact`, and each `jobs.*` tool require the exact tool names in
+`--only`. A wildcard alone will not enable them.
+
+`bun scripts/native-agents-live.ts` reports local prerequisites without launching agents.
+On a disposable test PC with signed-in Claude Code, Codex and Antigravity, set
+`OVIS_MATRIX_URL` to a dedicated loopback Ovis origin with no terminals or tasks.
+Configure its own CLI and skills to use that host. Set `OVIS_MATRIX_TOKEN` only for a host
+that requires it. Running with `--live` uses the accounts and creates a workspace for each
+of nine ordered pairs. The caller must ask the worker to read a fresh challenge and collect
+its report. A case passes only when the report and the caller's output file both match.
+The script leaves its temporary workspaces and logs for inspection. Dispose of the test host
+afterward. A missing login or an unconfirmed conversation can require human attention.
 
 ## Hand a task to another agent
 

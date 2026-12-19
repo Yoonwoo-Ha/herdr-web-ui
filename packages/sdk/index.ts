@@ -154,6 +154,8 @@ export function createOvisClient(options: OvisClientOptions): OvisClient {
     agents: local.agents,
     sessions: local.sessions,
     tasks: local.tasks,
+    jobs: local.jobs,
+    spawn: input => local.spawn(input),
     exec: options => local.exec(options),
     terminals: local.terminals,
     workspaces: local.workspaces,
@@ -169,10 +171,12 @@ export function createOvisClient(options: OvisClientOptions): OvisClient {
 
 export { createNativeClient, type NativeClient, type NativeClientOptions } from "./core.ts";
 export type { MachineExecRequest, MachineExecResult } from "../protocol/machine-exec.ts";
+export type { JobHandle, JobsApi } from "./jobs.ts";
+export type { JobStart, JobResult, JobState, JobStatus } from "../protocol/machine-jobs.ts";
 export type { TasksApi } from "./native-tasks.ts";
-export { taskNeedsAttention, type NativeTask, type NativeTaskState, type TaskAgent, type TaskReport, type TaskStart } from "../protocol/native-task.ts";
+export { taskNeedsAttention, type NativeTask, type NativeTaskState, type TaskAgent, type TaskReport, type TaskStart, type WorkerArtifact } from "../protocol/native-task.ts";
 export type {
-  LiveSession, ModelChangeOptions, SessionHandle, SessionReadOptions, SelfOptions, SessionSendOptions, SessionsApi,
+  LiveSession, ModelChangeOptions, SessionHandle, SessionReadOptions, SelfOptions, SpawnSessionOptions, SpawnedSession, SessionSendOptions, SessionsApi,
   CancelDelegationOptions, DelegateOptions, Delegation, DelegationState, DelegationsOptions,
   SessionHistoryOptions, SessionResumeOptions, ConversationResponse, PaneModelChanged,
   PaneModelState, SessionHistoryAgent, SessionHistoryResponse, SessionResumeResponse, SlashCommand,

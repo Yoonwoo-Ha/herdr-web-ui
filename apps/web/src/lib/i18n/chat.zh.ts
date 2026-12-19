@@ -306,6 +306,13 @@ export const CHAT_ZH: Record<string, string> = {
   "Ended · check its reply": "已结束 · 请查看回复",
   "Released · no longer waiting": "已放手 · 不再等待",
   "Could not cancel the task": "无法取消任务",
+  "View worker report": "查看任务报告",
+  "Hide worker report": "隐藏任务报告",
+  "No worker report yet": "暂时没有任务报告",
+  "Could not read the worker report": "无法读取任务报告",
+  "Reported complete": "已报告完成",
+  "Reported blocked": "已报告受阻",
+  "Reported failure": "已报告失败",
   "Delegated tasks": "委托的任务",
   "Opens the other pane": "打开另一个窗格",
 };

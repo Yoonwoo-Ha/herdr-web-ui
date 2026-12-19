@@ -33,7 +33,8 @@
     }
   ],
   "include": [
-    "**/*.ts"
+    "**/*.ts",
+    "../host/platform/markdown-text.d.ts"
   ],
   "exclude": [
     "**/*.test.ts",

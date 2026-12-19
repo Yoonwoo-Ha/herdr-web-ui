@@ -1,3 +1,5 @@
+import { TASK_AGENTS, WORKER_PATH, type WorkerLaunch, type WorkerOpened } from "../protocol/native-task.ts";
+import { firstMessageFault } from "../protocol/launch-rules.ts";
 import type { PanePromptResponse, PromptAnswer } from "../protocol/pane-prompt.ts";
 import { answerPrompt, promptState } from "./resource-requests.ts";
 import { sidebarAgents } from "../protocol/agent-roster.ts";
@@ -95,7 +97,21 @@ export interface SelfOptions extends RequestOptions {
   readonly physicalCwd?: string | undefined;
 }
 
+export interface SpawnSessionOptions extends RequestOptions, WorkerLaunch {
+  readonly prompt?: string | undefined;
+}
+
+export interface SpawnedSession extends WorkerLaunch {
+  readonly paneId: string;
+  readonly terminalId: string;
+  readonly machineId: string;
+  readonly target: SessionTarget | null;
+  readonly reason?: string;
+  readonly receipt?: TerminalSendResult;
+}
+
 export interface SessionsApi extends SessionHistoryApi {
+  spawn(options: SpawnSessionOptions): Promise<SpawnedSession>;
   self(options: SelfOptions): Promise<Pick<LiveSession, "paneId" | "terminalId" | "workspaceId" | "tabId">>;
   list(options?: RequestOptions): Promise<LiveSession[]>;
   get(paneId: string): SessionHandle;
@@ -193,6 +209,30 @@ export function createSessionsApi(transport: OvisTransport, terminals: Terminals
     resume,
     get,
     delegations,
+    async spawn(options) {
+      assertKnownKeys({ ...options }, ["workspaceId", "agent", "prompt", "label", "signal"], "sessions.spawn");
+      const { workspaceId, agent, prompt, label, signal } = options;
+      if (!filled(workspaceId) || !TASK_AGENTS.includes(agent) || (prompt !== undefined && (!filled(prompt) || firstMessageFault(prompt, agent)))) {
+        throw new OvisError({ kind: "usage", code: "invalid_task", message: "Pass a workspace, agent and optional plain-text prompt." });
+      }
+      const opened = await sendSessionChange<WorkerOpened>(transport, machinePath(machineId, WORKER_PATH), { workspaceId, agent, label }, signal);
+      if (opened?.workspaceId !== workspaceId || opened.agent !== agent || !filled(opened.paneId) || !filled(opened.terminalId)) {
+        throw new OvisError({ kind: "outcome_unknown", code: "worker_unconfirmed", message: "The worker launch was not confirmed. Inspect the destination tabs." });
+      }
+      const { paneId, terminalId, binding } = opened;
+      const target = !opened.reason && filled(binding) ? { machineId, paneId, binding } : null;
+      const worker = { workspaceId, agent, machineId, paneId, terminalId, target };
+      if (!target) return { ...worker, reason: opened.reason || "task_target_unconfirmed" };
+      if (prompt === undefined) return worker;
+      // Re-use the caller's original authenticated socket path. The receiving host checks the
+      // selection again after admission. A lost reply must never trigger another launch or paste.
+      try {
+        const receipt = await get(paneId).send(prompt, { signal, target });
+        return { ...worker, receipt };
+      } catch (error) {
+        return { ...worker, target: null, reason: error instanceof OvisError ? error.code : "outcome_unknown" };
+      }
+    },
     async self(options) {
       assertKnownKeys({ ...options }, ["terminalId", "paneId", "cwd", "physicalCwd", "signal"], "sessions.self");
       const { terminalId, paneId, cwd, physicalCwd, signal } = options;

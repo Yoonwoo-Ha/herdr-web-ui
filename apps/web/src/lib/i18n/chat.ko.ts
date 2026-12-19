@@ -306,6 +306,13 @@ export const CHAT_KO: Record<string, string> = {
   "Ended · check its reply": "끝남 · 답을 확인하세요",
   "Released · no longer waiting": "풀어줌 · 기다리지 않음",
   "Could not cancel the task": "작업을 취소하지 못했습니다",
+  "View worker report": "작업 보고서 보기",
+  "Hide worker report": "작업 보고서 숨기기",
+  "No worker report yet": "아직 작업 보고서가 없습니다",
+  "Could not read the worker report": "작업 보고서를 읽지 못했습니다",
+  "Reported complete": "완료로 보고함",
+  "Reported blocked": "진행 불가로 보고함",
+  "Reported failure": "실패로 보고함",
   "Delegated tasks": "맡긴 작업",
   "Opens the other pane": "상대 패널을 엽니다",
 };

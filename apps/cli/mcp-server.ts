@@ -174,7 +174,7 @@ export function mcpHelp(): string {
     "Tool Filtering:",
     "  --read-only                   List and allow only passive reads",
     "  --only <csv>                  Allow only matching tools or prefixes (e.g. sessions.*,terminals.read)",
-    "                                Name sessions.prompt, sessions.answer and machines.exec explicitly to enable each",
+    "                                Name sessions.prompt, sessions.answer, sessions.spawn, tasks.artifact, machines.exec and each jobs tool explicitly",
     "  --exclude <csv>               Exclude matching tools or prefixes (e.g. workspaces.*,files.upload_image)",
     "",
     "Other:",
@@ -286,7 +286,7 @@ export function createMcpHandler({ caller, ...options }: McpHandlerOptions): Mcp
   const readOnly = options.readOnly === true;
   // Existing wildcard grants must not gain the ability to answer approvals or run programs on a PC.
   const named = new Set(options.only?.map(pattern => pattern.trim()));
-  const implicit = ["sessions.prompt", "sessions.answer", "machines.exec"].filter(name => !named.has(name));
+  const implicit = ["sessions.prompt", "sessions.answer", "sessions.spawn", "tasks.artifact", "machines.exec", "jobs.start", "jobs.list", "jobs.read", "jobs.wait", "jobs.cancel"].filter(name => !named.has(name));
   const surface = createSurface(options.client, { ...options, exclude: [...(options.exclude ?? []), ...implicit] });
   return rpcHandler({ kind: "sdk", surface, readOnly, serverVersion: options.serverVersion ?? MCP_SERVER_VERSION, caller });
 }

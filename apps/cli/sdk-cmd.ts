@@ -21,6 +21,22 @@ import {
   type OvisWebSocketLike,
 } from "../../packages/sdk/index.ts";
 import type { commandServer } from "./plugin-port.ts";
+import sdkGuide from "../../skills/ovis-workspace/references/sdk.md" with { type: "text" };
+import agentsGuide from "../../skills/ovis-workspace/references/agents.md" with { type: "text" };
+import machinesGuide from "../../skills/ovis-workspace/references/machines.md" with { type: "text" };
+import orchestrationGuide from "../../skills/ovis-workspace/references/orchestration.md" with { type: "text" };
+import browserGuide from "../../skills/ovis-workspace/references/browser.md" with { type: "text" };
+import recoveryGuide from "../../skills/ovis-workspace/references/recovery.md" with { type: "text" };
+
+const guides = new Map([
+  ["sdk", sdkGuide],
+  ["agents", agentsGuide],
+  ["machines", machinesGuide],
+  ["orchestration", orchestrationGuide],
+  ["browser", browserGuide],
+  ["recovery", recoveryGuide],
+]);
+
 
 export const DEFAULT_OVIS_URL = `http://127.0.0.1:${DEFAULT_PORT}`;
 
@@ -348,6 +364,8 @@ export function sdkHelp(subcommand?: string): string {
         "  -h, --help          Show this help",
         "",
       ].join("\n");
+    case "guide":
+      return "Usage: ovis sdk guide <topic>\n\nTopics: " + [...guides.keys()].join(", ") + "\n";
     case "describe":
       return [
         "Usage: ovis sdk describe <toolName> [--json]",
@@ -386,6 +404,7 @@ export function sdkHelp(subcommand?: string): string {
         "",
         "Commands:",
         "  list [--read-only] [--json]               List available SDK tools",
+        "  guide <topic>                             Read an offline agent guide",
         "  describe <toolName> [--json]              Show tool metadata and JSON Schema",
         "  call <toolName> [--input <json> | --k v]  Invoke a tool and print JSON result",
         "",
@@ -928,6 +947,16 @@ export async function runSdkCommand(
 
   try {
     switch (subcommand) {
+      case "guide": {
+        if (rest.length === 0 || rest[0] === "--help" || rest[0] === "-h") {
+          stdout(sdkHelp("guide"));
+          return 0;
+        }
+        const content = rest.length === 1 ? guides.get(rest[0]!) : undefined;
+        if (!content) throw new OvisError({ kind: "usage", code: "unknown_guide", message: sdkHelp("guide") });
+        stdout(content);
+        return 0;
+      }
       case "list":
       case "describe":
         return handleInspect(subcommand, rest, stdout);
@@ -938,7 +967,7 @@ export async function runSdkCommand(
           kind: "usage",
           code: "unknown_command",
           message: `Unknown ovis sdk command "${subcommand}".`,
-          hint: "Valid commands: list, describe, call. Run `ovis sdk --help` for usage.",
+          hint: "Valid commands: list, guide, describe, call. Run `ovis sdk --help` for usage.",
           details: { subcommand },
         });
     }

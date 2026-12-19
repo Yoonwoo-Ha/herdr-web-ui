@@ -17,6 +17,8 @@ export type DelegationState = "sent" | "accepted" | "working" | "done" | "failed
 
 export interface Delegation {
   readonly id: string;
+  /** A worker task has a persistent journal separate from its transient send receipt. */
+  readonly task_id?: string;
   /** the delegator's pane, and its agent when the roster named one */
   readonly from: string;
   readonly from_agent: string | null;

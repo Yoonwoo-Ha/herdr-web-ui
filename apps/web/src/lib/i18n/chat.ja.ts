@@ -306,6 +306,13 @@ export const CHAT_JA: Record<string, string> = {
   "Ended · check its reply": "終了 · 返答を確認してください",
   "Released · no longer waiting": "手放しました · 待ちません",
   "Could not cancel the task": "タスクをキャンセルできませんでした",
+  "View worker report": "作業報告を見る",
+  "Hide worker report": "作業報告を隠す",
+  "No worker report yet": "作業報告はまだありません",
+  "Could not read the worker report": "作業報告を読み取れませんでした",
+  "Reported complete": "完了の報告",
+  "Reported blocked": "作業停止の報告",
+  "Reported failure": "失敗の報告",
   "Delegated tasks": "依頼したタスク",
   "Opens the other pane": "相手のペインを開きます",
 };
