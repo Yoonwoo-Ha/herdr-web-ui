@@ -415,6 +415,9 @@ If the recorded host or turn is permanently unavailable, an owner can stop track
 This never contacts the worker. Its process may still be running. The local record and retry key
 expire 24 hours after release. Check the worker independently before repeating its assignment.
 
+For ordered alternatives, quota-aware selection, dependencies, and explicitly shared summaries
+on one or more directly connected PCs, see [worker plans](worker-plans.md).
+
 ### Run two independent reviews
 
 The [parallel reviews example](../scripts/parallel-reviews.ts) plans two independent assignments
@@ -585,12 +588,13 @@ command examples and `ovis sdk guide recovery` for a lost response. MCP grants f
 and each `jobs.*` tool require the exact tool names in
 `--only`. A wildcard alone will not enable them.
 
+[The live matrix](live-agent-matrix.md) supports a single ordered pair or the complete set.
 `bun scripts/native-agents-live.ts` reports local prerequisites without launching agents.
 On a disposable test PC with signed-in Claude Code, Codex and Antigravity, set
 `OVIS_MATRIX_URL` to a dedicated loopback Ovis origin with no terminals or tasks.
 Configure its own CLI and skills to use that host. Set `OVIS_MATRIX_TOKEN` only for a host
 that requires it. Running with `--live` uses the accounts and creates a workspace for each
-of nine ordered pairs. The caller must ask the worker to read a fresh challenge and collect
+of nine ordered pairs unless a single pair was selected. A failure stops the run. The caller must ask the worker to read a fresh challenge and collect
 its report. A case passes only when the report and the caller's output file both match.
 The script leaves its temporary workspaces and logs for inspection. Dispose of the test host
 afterward. A missing login or an unconfirmed conversation can require human attention.

@@ -40,6 +40,11 @@ export async function launchBackground(route: RouteRequest, input: BackgroundTas
       tasks.opening(id, { state: "failed", reason: "task_source_missing" });
       return;
     }
+    const expected = input.expected;
+    if (expected && (source.workspace !== expected.workspaceId || source.terminal !== expected.terminalId || source.cwd !== expected.cwd)) {
+      tasks.opening(id, { state: "failed", reason: "task_source_changed" });
+      return;
+    }
     const allowed = () => !signal.aborted && lifetime() && backgroundAccess(route)
       && (dispatched ? tasks.get(id).state === "sent" : tasks.isOpening(id));
     if (!allowed()) {
@@ -49,7 +54,7 @@ export async function launchBackground(route: RouteRequest, input: BackgroundTas
     if (!tasks.workspace(id, source.workspace, input.parentId)) return;
     const ref = await startFapTask({
       id, cwd: source.cwd, agent: input.agent, surface: input.surface, permission: input.permission,
-      prompt: input.prompt, label: input.label, model: input.model,
+      prompt: input.prompt, label: input.label, model: input.model, expected,
     }, {
       ...context(route, signal), allowed,
       async beforeCreate() {

@@ -234,6 +234,10 @@ export class NativeTasks {
       : input.backend === "fap"
         ? ["background", input.from, input.agent, input.prompt, input.label, input.surface, input.permission, input.model]
         : [input.from, input.agent, input.prompt, input.label];
+    if (input.backend === "fap" && input.expected) {
+      const { hostId, workspaceId, terminalId, cwd } = input.expected;
+      identity.push(hostId, workspaceId, terminalId, cwd);
+    }
     const request = digest(input.parentId ? [...identity, input.parentId] : identity);
     const old = rows.find(row => row.key === key);
     if (old) {

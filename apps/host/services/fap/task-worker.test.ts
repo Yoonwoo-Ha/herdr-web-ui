@@ -111,6 +111,13 @@ describe("a task on this PC's agent link", () => {
     }
   });
 
+  it("rejects a different plan host before probing or starting any worker", async () => {
+    const { link, calls } = rig();
+    const expected = { hostId: "other", terminalId: "t1", cwd: input.cwd, workspaceId: "w" };
+    await expect(startFapTask({ ...input, expected }, { link })).rejects.toMatchObject({ code: "fap_host_changed" });
+    expect(calls).toHaveLength(0);
+  });
+
   it("never probes when permission exceeds the host ceiling or the caller cannot operate", async () => {
     const { link, calls } = rig();
     await expect(startFapTask({ ...input, permission: "full-access" }, { link })).rejects.toMatchObject({ code: "fap_access" });

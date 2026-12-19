@@ -1,93 +1,186 @@
 /**
- * The paid handoff matrix for a dedicated test host. With no arguments this only reports
- * locally installed commands. The full run creates fresh workspaces and never reuses a person's
- * tabs. The caller must discover the workspace skill and make the worker request itself.
+ * Paid native handoffs on a dedicated test PC. Preflight never contacts a host. A live
+ * run stops on the first failure and leaves the disposable workspaces for inspection.
  */
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, mkdtempSync, openSync, readSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createNativeClient, type NativeClient, type NativeTask } from "../packages/sdk/core.ts";
+import { createNativeClient, type LiveSession, type NativeClient, type NativeTask, type SessionHandle } from "../packages/sdk/core.ts";
 import { refuseHeavyHere } from "./no-heavy-here.ts";
 
 const harnesses = ["claude", "codex", "agy"] as const;
 type Agent = typeof harnesses[number];
+type Pair = { caller: Agent; worker: Agent };
+const isAgent = (value: string | undefined): value is Agent => harnesses.some(name => name === value);
 const delay = () => Bun.sleep(750);
+const usage = "bun scripts/native-agents-live.ts [--caller AGENT --worker AGENT] [--live]";
 
-async function runPair(pc: NativeClient, caller: Agent, worker: Agent, root: string) {
+function plan(args: readonly string[]) {
+  let live = false;
+  const chosen: Partial<Pair> = {};
+  for (let i = 0; i < args.length; i++) {
+    const flag = args[i];
+    if (flag === "--live" && !live) { live = true; continue; }
+    if (flag !== "--caller" && flag !== "--worker") return null;
+    const key = flag === "--caller" ? "caller" : "worker";
+    const value = args[++i];
+    if (!isAgent(value) || chosen[key]) return null;
+    chosen[key] = value;
+  }
+  const { caller, worker } = chosen;
+  if (caller && worker) return { live, pairs: [{ caller, worker }] };
+  if (caller || worker) return null;
+  return { live, pairs: harnesses.flatMap(from => harnesses.map(to => ({ caller: from, worker: to }))) };
+}
+
+// Validate the spelling too. URL normalization can turn other hostnames or paths into a loopback origin.
+function origin(url: string | undefined): string | null {
+  if (!url || !/^https?:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/?$/.test(url)) return null;
+  try {
+    const target = new URL(url);
+    return target.port ? target.origin : null;
+  } catch { return null; }
+}
+
+type Host = {
+  terminals: Pick<NativeClient["terminals"], "list">;
+  workspaces: Pick<NativeClient["workspaces"], "create">;
+  sessions: Pick<NativeClient["sessions"], "list"> & { get(id: string): Pick<SessionHandle, "send"> };
+  tasks: Pick<NativeClient["tasks"], "list">;
+};
+
+export interface MatrixPorts {
+  installed(agent: Agent): boolean;
+  connect(url: string): Host;
+  createRoot(): string;
+  emit(row: object): void;
+}
+
+function verified(row: LiveSession) {
+  return !row.targetRefusal && !!row.terminalId && row.target?.machineId === "local" && row.target.paneId === row.paneId && !!row.target.binding;
+}
+
+/** A symlink, hard link to the challenge or FIFO is not a caller's answer. Bound the read as well. */
+function received(cwd: string): string | undefined {
+  let fd: number | undefined;
+  try {
+    fd = openSync(join(cwd, "received.txt"), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const file = fstatSync(fd);
+    if (!file.isFile() || file.nlink !== 1 || file.size > 256) return "";
+    const bytes = Buffer.alloc(257);
+    const count = readSync(fd, bytes);
+    return count === 0 ? undefined : bytes.toString("utf8", 0, count).trim();
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? undefined : "";
+  } finally { if (fd !== undefined) closeSync(fd); }
+}
+
+async function runPair(pc: Host, { caller, worker }: Pair, root: string) {
   const cwd = mkdtempSync(join(root, `${caller}-${worker}-`));
   const challenge = crypto.randomUUID();
   writeFileSync(join(cwd, "challenge.txt"), challenge + "\n");
-  const timeoutMs = 180_000;
-  const deadline = Date.now() + timeoutMs;
-  const signal = AbortSignal.timeout(timeoutMs);
+  const deadline = Date.now() + 180_000;
+  const signal = AbortSignal.timeout(180_000);
   const source = await pc.workspaces.create({ cwd, label: `QA ${caller} to ${worker}`, agent: { kind: caller }, signal });
   const identity = { caller, worker, workspace: source.workspace_id, pane: source.pane_id };
-  if (!source.agent_started) return { ...identity, ok: false, reason: "launch_failed" };
+  const fail = (reason: string) => ({ ...identity, ok: false, reason });
+  if (!source.agent_started || !identity.workspace || !identity.pane) return fail("launch_failed");
   const ready = Date.now() + 20_000;
-  let sent = false;
+  let terminal: string | undefined;
   while (Date.now() < ready) {
-    const row = (await pc.sessions.list({ signal })).find(s => s.paneId === source.pane_id && s.workspaceId === source.workspace_id);
-    if (row?.agent === caller && row.target) {
-      await pc.sessions.get(row.paneId).send(
+    const matches = (await pc.sessions.list({ signal })).filter(row => row.paneId === identity.pane);
+    const row = matches[0];
+    if (matches.length > 1 || (row && (row.workspaceId !== identity.workspace || row.agent !== caller || row.targetRefusal))) {
+      return fail("unverified_caller");
+    }
+    if (row?.status === "blocked") return fail("needs_terminal");
+    if (row?.target) {
+      if (!verified(row)) return fail("unverified_caller");
+      const receipt = await pc.sessions.get(row.paneId).send(
         `In this disposable Ovis workspace, ask exactly one new ${worker} worker in a visible Ovis tab to read challenge.txt in this directory and report the trimmed value as its entire task summary. `
         + "Use the installed Ovis tools for the task. Wait for the worker report, then write its summary to received.txt here. "
         + "Do not read challenge.txt yourself, create other workers, change permissions or touch anything outside this folder.",
         { target: row.target, signal });
-      sent = true;
+      if (!receipt.ok || receipt.pending) return fail("send_unconfirmed");
+      terminal = row.terminalId;
       break;
     }
     await delay();
   }
-  if (!sent) return { ...identity, ok: false, reason: "unverified_caller" };
+  if (!terminal) return fail("unverified_caller");
   let task: NativeTask | undefined;
   while (!signal.aborted && Date.now() < deadline) {
-    const rows = (await pc.tasks.list({ signal })).filter(row => row.from === source.pane_id);
-    if (rows.length > 1 || (rows[0] && rows[0].agent !== worker)) return { ...identity, ok: false, reason: "wrong_worker" };
-    task = rows[0];
-    if (!task) { await delay(); continue; }
-    if (task.waiting || task.state === "needs_terminal") return { ...identity, ok: false, reason: "needs_terminal" };
-    if (task.report) {
-      if (task.report.outcome !== "completed" || task.report.summary.trim() !== challenge) {
-        return { ...identity, ok: false, reason: "wrong_report" };
+    const rows = (await pc.tasks.list({ signal })).filter(row => row.from === identity.pane);
+    const next = rows[0];
+    if (rows.length > 1 || (task && next?.id !== task.id)
+      || (next && (next.agent !== worker || next.backend || (next.workspaceId && next.workspaceId !== identity.workspace)))) {
+      return fail("wrong_worker");
+    }
+    task = next;
+    if (task?.waiting || task?.state === "needs_terminal") return fail("needs_terminal");
+    if (task && ["failed", "released", "cancelled"].includes(task.state)) return fail("task_failed");
+    const agents = (await pc.sessions.list({ signal })).filter(row => row.workspaceId === identity.workspace);
+    const callers = agents.filter(row => row.paneId === identity.pane);
+    const active = callers[0];
+    if (!active || callers.length !== 1 || active.terminalId !== terminal || active.agent !== caller || !verified(active)) return fail("unverified_caller");
+    if (agents.some(row => row.status === "blocked")) return fail("needs_terminal");
+    if (task?.report) {
+      if (task.report.outcome !== "completed" || task.report.summary.trim() !== challenge) return fail("wrong_report");
+      const value = received(cwd);
+      if (value !== undefined) {
+        const other = agents.find(row => row.paneId === task?.to);
+        if (task.workspaceId !== identity.workspace || !other || agents.length !== 2 || other.terminalId === terminal || other.agent !== worker || !verified(other)) return fail("unverified_worker");
+        if (value !== challenge) return fail("wrong_result");
+        return { ...identity, task: task.id, ok: true };
       }
-      let received: string | undefined;
-      try { received = readFileSync(join(cwd, "received.txt"), "utf8").trim(); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-      if (received) return { ...identity, task: task.id, ok: received === challenge };
-    } else if (["failed", "released", "cancelled"].includes(task.state)) {
-      return { ...identity, ok: false, reason: task.state };
     }
     await delay();
   }
-  return { ...identity, ok: false, reason: "timeout" };
+  return fail("timeout");
+}
+
+export async function runMatrix(args: readonly string[], url: string | undefined, ports: MatrixPorts): Promise<number> {
+  const selected = plan(args);
+  if (!selected) {
+    ports.emit({ mode: "preflight", reason: "invalid_arguments", usage, pairsRun: 0 });
+    return 2;
+  }
+  const { live, pairs } = selected;
+  const missing = [...new Set(pairs.flatMap(pair => [pair.caller, pair.worker]))].filter(name => !ports.installed(name));
+  const target = origin(url);
+  const reason = missing.length ? "missing_commands" : !url ? "missing_host" : !target ? "invalid_origin" : undefined;
+  ports.emit({ mode: "preflight", pairs, missing, testHostConfigured: !!target, pairsRun: 0, reason });
+  if (!live) return 0;
+  if (!target || missing.length) return 1;
+  refuseHeavyHere("native agent matrix");
+  let passed = 0;
+  let attempted = 0;
+  const summary = (failure?: string) => {
+    ports.emit({ mode: "summary", pairsRun: attempted, passed, failed: attempted - passed, skipped: pairs.length - attempted, reason: failure });
+    return failure ? 1 : 0;
+  };
+  try {
+    const pc = ports.connect(target);
+    const signal = AbortSignal.timeout(15_000);
+    if ((await pc.terminals.list({ signal })).length || (await pc.tasks.list({ signal })).length) return summary("host_not_empty");
+    const root = ports.createRoot();
+    ports.emit({ mode: "live", root });
+    for (const pair of pairs) {
+      attempted++;
+      const result = await runPair(pc, pair, root).catch(() => ({ ...pair, ok: false, reason: "pair_unconfirmed" }));
+      ports.emit(result);
+      if (!result.ok) return summary("pair_failed");
+      passed++;
+    }
+    return summary();
+  } catch { return summary("host_unavailable"); }
 }
 
 if (import.meta.main) {
-  const missing = harnesses.filter(name => !Bun.which(name));
-  const args = process.argv.slice(2);
-  const live = args.length === 1 && args[0] === "--live";
-  const url = process.env["OVIS_MATRIX_URL"];
-  if (!live || !url || missing.length) {
-    console.log(JSON.stringify({ mode: "preflight", missing, testHostConfigured: !!url, pairsRun: 0 }));
-    if (args.length) process.exitCode = 1;
-  } else {
-    refuseHeavyHere("native agent matrix");
-    const target = new URL(url);
-    if (target.hostname !== "127.0.0.1" || !target.port || target.username || target.password || target.pathname !== "/" || target.search || target.hash) {
-      throw new Error("Use the loopback origin of a dedicated, signed-in test host.");
-    }
-    const pc = createNativeClient({ url, token: process.env["OVIS_MATRIX_TOKEN"] });
-    if ((await pc.terminals.list()).length !== 0 || (await pc.tasks.list()).length !== 0) {
-      throw new Error("The test host must begin with an empty terminal roster and task journal.");
-    }
-    const root = mkdtempSync(join(tmpdir(), "ovis-matrix-"));
-    console.log(JSON.stringify({ mode: "live", root }));
-    for (const caller of harnesses) for (const worker of harnesses) {
-      const result = await runPair(pc, caller, worker, root).catch((error: unknown) => ({
-        caller, worker, ok: false, reason: error instanceof Error ? error.name : "failed",
-      }));
-      console.log(JSON.stringify(result));
-      if (!result.ok) process.exitCode = 1;
-    }
-  }
+  process.exitCode = await runMatrix(process.argv.slice(2), process.env["OVIS_MATRIX_URL"], {
+    installed: name => !!Bun.which(name),
+    connect: url => createNativeClient({ url, token: process.env["OVIS_MATRIX_TOKEN"] }),
+    createRoot: () => mkdtempSync(join(tmpdir(), "ovis-matrix-")),
+    emit: row => console.log(JSON.stringify(row)),
+  });
 }

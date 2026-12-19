@@ -89,6 +89,8 @@ export interface BackgroundTaskStart extends Omit<TaskStart, "agent" | "backend"
   readonly surface: string;
   readonly permission: (typeof BACKGROUND_PERMISSIONS)[number];
   readonly model?: string | undefined;
+  /** A plan may pin a particular caller. These values can only narrow the current local selection. */
+  readonly expected?: { readonly hostId: string; readonly workspaceId: string; readonly terminalId: string; readonly cwd: string } | undefined;
 }
 
 export const validTaskParent = (value: unknown): boolean => value === undefined ||
@@ -101,8 +103,14 @@ const field = (value: unknown, limit: number): value is string =>
 export function validBackgroundTask(value: unknown): value is BackgroundTaskStart {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const input = value as Record<string, unknown>;
-  const { from, key, agent, prompt, backend, surface, permission, model, label, parentId } = input;
-  return Object.keys(input).every(name => ["from", "key", "agent", "prompt", "backend", "surface", "permission", "model", "label", "parentId"].includes(name))
+  const { from, key, agent, prompt, backend, surface, permission, model, label, parentId, expected } = input;
+  if (expected !== undefined) {
+    if (!expected || typeof expected !== "object" || Array.isArray(expected)) return false;
+    const { hostId, workspaceId, terminalId, cwd } = expected as Record<string, unknown>;
+    if (Object.keys(expected).length !== 4 || !field(hostId, 256) || !field(workspaceId, 256) ||
+      !field(terminalId, 256) || !field(cwd, 4096)) return false;
+  }
+  return Object.keys(input).every(name => ["from", "key", "agent", "prompt", "backend", "surface", "permission", "model", "label", "parentId", "expected"].includes(name))
     && backend === "fap" && field(from, 256) && field(key, 128) && identifier(agent) && identifier(surface)
     && BACKGROUND_PERMISSIONS.some(preset => preset === permission)
     && (model === undefined || (field(model, 256) && MODEL_NAME.test(model)))

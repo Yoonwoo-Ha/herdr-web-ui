@@ -128,6 +128,7 @@ export async function startFapTask(input: FapTaskStart, options: FapTaskOptions 
   const link = options.link ?? hostBridge();
   const hello = await greeting(link, options);
   const hostId = hello.host_id;
+  if (input.expected && input.expected.hostId !== hostId) throw new FapTaskError("fap_host_changed");
   for (const op of ["harnesses", "thread_create", "thread_read", "thread_interrupt"]) checkHost(hello, hostId, op);
   if (BACKGROUND_PERMISSIONS.indexOf(permission) > BACKGROUND_PERMISSIONS.indexOf(hello.preset_ceiling)) throw new FapTaskError("fap_access");
   const directory = await invoke(link, hostId, "harnesses", { harness: agent }, options);

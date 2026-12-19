@@ -418,3 +418,6 @@ export type { SessionTarget } from "../protocol/live-session.ts";
 export { OvisChannel, type OvisChannelHandlers, type OvisFrameHandler } from "./channel.ts";
 export { keepEventSource, type OvisEventSourceHandlers, STREAM_REOPEN_MS, STREAM_REOPEN_MAX_MS } from "./event-source.ts";
 export type { PanePromptResponse, PromptAnswer } from "../protocol/pane-prompt.ts";
+
+export { createWorkerPlan, type WorkerDestination, type WorkerProgress, type WorkerStep } from "./worker-plan.ts";
+export { chooseWorker, type WorkerChoice } from "./worker-choice.ts";

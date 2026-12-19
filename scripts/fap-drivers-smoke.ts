@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { hostBridge } from "../apps/host/services/fap/bridge.ts";
 import { OFFERED, READ_OFFERED, RETRY } from "../apps/host/services/fap/ops.ts";
 import { isJsonObject } from "../packages/sdk/agents.ts";
-import { createOvisClient, type JsonObject, type OvisClient, type ThreadHandle } from "../packages/sdk/index.ts";
+import { createOvisClient, createWorkerPlan, type JsonObject, type OvisClient, type ThreadHandle } from "../packages/sdk/index.ts";
 import { refuseHeavyHere } from "./no-heavy-here.ts";
 
 const pairs = [["agy", "default"], ["claude", "print"], ["codex", "exec"]] as const;
@@ -118,6 +118,22 @@ async function checkTasks(client: OvisClient) {
       console.log("PASS", agent, "tasks.start returned a single tracked worker and the correct turn report");
     }));
     for (const result of results) if (result.status === "rejected") throw result.reason;
+    const pane = (await client.terminals.list({ passive: true, signal: timeout() })).find(row => row.pane_id === workspace.pane_id);
+    const hostId = (await client.fapLink().hello(timeout())).host_id;
+    assert.ok(pane && hostId);
+    const destination = { client, hostId, from: pane.pane_id, terminalId: pane.terminal_id, workspaceId: pane.workspace_id, cwd: input.cwd };
+    const first = { id: "inspect", pc: "here", choices: [{ agent: "agy", surface: "default" }], permission: "read-only", prompt: "Read this fixture." } as const;
+    const plan = createWorkerPlan(crypto.randomUUID(), [first,
+      { ...first, id: "summarize", after: ["inspect"], reportsFrom: ["inspect"], choices: [{ agent: "claude", surface: "print" }] },
+    ], new Map([["here", destination]]));
+    const done = await plan.advance({ waitMs: 25_000, signal: timeout() });
+    assert.deepEqual(done.map(row => row.status), ["completed", "completed"],
+      JSON.stringify(done.map(row => ({ status: row.status, reason: row.reason ?? row.task?.reason }))));
+    for (const row of done) {
+      assert.ok(row.task?.threadId);
+      await client.agents.get(row.task.threadId).close({ signal: timeout() });
+    }
+    console.log("PASS dependency order and verified report handoff between background workers");
   } finally {
     await client.workspaces.close(workspace.workspace_id, { signal: timeout() });
   }

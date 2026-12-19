@@ -130,6 +130,21 @@ describe("background task lifecycle", () => {
       restored.nativeTasks.stop();
     }));
 
+  it("checks the planned source before touching the driver and binds retry keys to that source", async () => {
+    const { client, state } = host();
+    const start = spyOn(background, "startFapTask").mockResolvedValue(ref);
+    const expected = { terminalId: "terminal-A", cwd: state.cwd, workspaceId: "w", hostId: ref.hostId };
+    for (const change of [{ cwd: state.cwd + "/other" }, { terminalId: "other" }, { workspaceId: "other" }]) {
+      const key = crypto.randomUUID();
+      const result = await client.tasks.start({ ...request, key, expected: { ...expected, ...change } });
+      expect(await client.tasks.wait(result.id, { waitMs: 500 })).toMatchObject({ state: "failed", reason: "task_source_changed" });
+      await expect(client.tasks.start({ ...request, key, expected })).rejects.toMatchObject({ code: "task_key_reused" });
+    }
+    expect(start).not.toHaveBeenCalled();
+    await client.tasks.start({ ...request, expected });
+    expect(start.mock.calls[0]?.[0].expected).toEqual(expected);
+  });
+
   it("never makes background calls for unprivileged, disabled, proxy or revoked requests", async () => {
     const { client, state } = host();
     const start = spyOn(background, "startFapTask").mockResolvedValue(ref);
