@@ -4,7 +4,7 @@ import { openPage, type Page } from "../page.fixture.ts";
 import type { Transport, WebSocketLike } from "../transport.ts";
 import type { OvisClient } from "./link.ts";
 import { linkSupport, type LinkSupportHandle } from "./support.ts";
-import { parseFapHarnessList, parseFapLaunchCatalog, parseOfferedHarnesses, useFapThreads, type UseFapThreadsOptions, type UseFapThreadsResult } from "./useFapThreads.ts";
+import { parseFapLaunchCatalog, parseOfferedHarnesses, useFapThreads, type UseFapThreadsOptions, type UseFapThreadsResult } from "./useFapThreads.ts";
 
 function fakeSocket() {
   const sent: Record<string, unknown>[] = [];
@@ -91,7 +91,6 @@ describe("FAP launch catalog", () => {
     expect(catalog.unavailable).toContainEqual({ id: "codex / app-server", reason: "probe failed" });
     expect(parseOfferedHarnesses(result)).toEqual(["agy", "codex", "claude", "agy-acp"]);
     expect(catalog.recognized).toEqual(parseOfferedHarnesses(result));
-    expect(parseFapHarnessList(result)).toEqual(["codex", "agy-acp"]);
   });
 
   it("offers no launch for an ambiguous, incomplete or unsupported discovery response", () => {
@@ -436,8 +435,6 @@ describe("useFapThreads hook", () => {
   });
 
   it("never injects an unoffered URL fap_harness into the harness choices or thread_create", async () => {
-    expect(parseFapHarnessList({ harnesses: ["claude", "codex"] })).toEqual(["claude", "codex"]);
-
     const fake = fakeSocket();
     const support = linkSupport(
       () => {
@@ -703,7 +700,6 @@ describe("useFapThreads hook", () => {
   });
 
   it("offers only the harnesses the host lists: none before its list, none for an empty list, and refuses another", async () => {
-    expect(parseFapHarnessList({ harnesses: [] })).toEqual([]);
     const fake = fakeSocket();
     const support = linkSupport(
       () => {

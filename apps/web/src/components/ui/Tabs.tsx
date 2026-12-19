@@ -47,14 +47,6 @@ export function UiTabsTab({ className, ...props }: UiTabsTabProps) {
   );
 }
 
-export interface UiTabsIndicatorProps extends Omit<Tabs.Indicator.Props, "className"> {
-  className?: string | undefined;
-}
-
-export function UiTabsIndicator({ className, ...props }: UiTabsIndicatorProps) {
-  return <Tabs.Indicator className={cn("bg-accent rounded-pill transition-all", className)} {...props} />;
-}
-
 export interface UiTabsPanelProps extends Omit<Tabs.Panel.Props, "className"> {
   keepMounted?: boolean | undefined;
   className?: string | undefined;

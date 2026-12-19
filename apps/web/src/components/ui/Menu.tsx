@@ -158,26 +158,6 @@ export function UiMenuItem({
   );
 }
 
-export interface UiMenuCheckboxItemProps extends Omit<Menu.CheckboxItem.Props, "className"> {
-  className?: string | undefined;
-}
-
-export function UiMenuCheckboxItem({
-  render = renderMenuButton,
-  nativeButton = true,
-  className,
-  ...props
-}: UiMenuCheckboxItemProps) {
-  return (
-    <Menu.CheckboxItem
-      render={render}
-      nativeButton={nativeButton}
-      className={cn(ITEM_CLASS, className)}
-      {...props}
-    />
-  );
-}
-
 export const UiMenuRadioGroup = Menu.RadioGroup;
 
 export interface UiMenuRadioItemProps extends Omit<Menu.RadioItem.Props, "className"> {
@@ -195,32 +175,6 @@ export function UiMenuRadioItem({
       render={render}
       nativeButton={nativeButton}
       className={cn(ITEM_CLASS, className)}
-      {...props}
-    />
-  );
-}
-
-export interface UiMenuSeparatorProps extends Omit<Menu.Separator.Props, "className"> {
-  className?: string | undefined;
-}
-
-export function UiMenuSeparator({ className, ...props }: UiMenuSeparatorProps) {
-  return <Menu.Separator className={cn("my-1 h-px bg-border", className)} {...props} />;
-}
-
-export const UiMenuGroup = Menu.Group;
-
-export interface UiMenuGroupLabelProps extends Omit<Menu.GroupLabel.Props, "className"> {
-  className?: string | undefined;
-}
-
-export function UiMenuGroupLabel({ className, ...props }: UiMenuGroupLabelProps) {
-  return (
-    <Menu.GroupLabel
-      className={cn(
-        "menu-heading px-2 pt-2 pb-1 text-meta font-semibold leading-[1.35] uppercase tracking-[var(--tracking-caps)] text-text-dim",
-        className,
-      )}
       {...props}
     />
   );

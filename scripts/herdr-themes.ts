@@ -3,7 +3,6 @@
  * Reset is null; the symbolic terminal theme is deliberately omitted.
  * Named fields were reviewed against the pinned Rust source and the research palette table.
  */
-export { HERDR_SOURCE } from "../apps/web/src/lib/themes.ts";
 import type { Mode } from "../apps/web/src/lib/themes.ts";
 import { LIGHT_ANSI_ROLES } from "../apps/web/src/lib/themeRoles.ts";
 

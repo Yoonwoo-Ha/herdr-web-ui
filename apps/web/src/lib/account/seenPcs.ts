@@ -22,7 +22,7 @@ export type SeenHow = "paired" | "added" | "ssh" | "window" | "invited" | "none"
 
 /**
  * A value of `how` this build does not know: a later build wrote it. The row is kept as it is, through every write,
- * and the value is never replaced; for any decision it counts as `none` (howOf).
+ * and the value is never replaced.
  */
 export type OtherHow = string & { readonly other?: never };
 
@@ -36,14 +36,8 @@ export interface SeenPcs { readonly v: 1; readonly account: string; readonly pcs
 export const SEEN_PCS_MAX = 256;
 
 const ENDPOINT = /^[0-9a-f]{64}$/;
-const HOWS: readonly SeenHow[] = ["paired", "added", "ssh", "window", "invited", "none"];
 /** The form a value of `how` takes, known to this build or not. */
 const HOW = /^[a-z][a-z0-9_]{0,31}$/;
-
-/** What `row` says this device did for its PC, for a decision: a value this build does not know counts as `none`. */
-export function howOf(row: SeenPc | undefined): SeenHow {
-  return row !== undefined && HOWS.includes(row.how as SeenHow) ? row.how as SeenHow : "none";
-}
 const keyOf = (account: string): string => `ovis:seen-pcs:${account}`;
 const isSeconds = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);

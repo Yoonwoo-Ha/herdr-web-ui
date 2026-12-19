@@ -178,30 +178,3 @@ export function UiPopoverContent({
     </Popover.Portal>
   );
 }
-
-export interface UiPopoverCloseProps extends Omit<Popover.Close.Props, "className"> {
-  className?: string | undefined;
-  ref?: Ref<HTMLButtonElement> | undefined;
-}
-
-export function UiPopoverClose({ type = "button", className, ...props }: UiPopoverCloseProps) {
-  return <Popover.Close type={type} className={className} {...props} />;
-}
-
-export interface UiPopoverTitleProps extends Omit<Popover.Title.Props, "className"> {
-  className?: string | undefined;
-  ref?: Ref<HTMLHeadingElement> | undefined;
-}
-
-export function UiPopoverTitle({ className, ...props }: UiPopoverTitleProps) {
-  return <Popover.Title className={cn("m-0 text-sm font-semibold text-text-strong", className)} {...props} />;
-}
-
-export interface UiPopoverDescriptionProps extends Omit<Popover.Description.Props, "className"> {
-  className?: string | undefined;
-  ref?: Ref<HTMLParagraphElement> | undefined;
-}
-
-export function UiPopoverDescription({ className, ...props }: UiPopoverDescriptionProps) {
-  return <Popover.Description className={cn("m-0 text-xs text-text-dim", className)} {...props} />;
-}

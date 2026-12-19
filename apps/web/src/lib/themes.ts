@@ -71,8 +71,3 @@ export function pickTheme(current: { readonly darkTheme: string; readonly lightT
   const untouched = current[SIDE_KEY[other]] === DEFAULT_THEME || current[SIDE_KEY[other]] === FORMER_DEFAULT || current[SIDE_KEY[other]] === siblingFor(current[SIDE_KEY[side]], other);
   return sibling !== undefined && untouched ? { [SIDE_KEY[side]]: id, [SIDE_KEY[other]]: sibling } : { [SIDE_KEY[side]]: id };
 }
-
-export const HERDR_SOURCE = {
-  repo: "herdrdev/herdr",
-  sha: "143bf5fd4781d164260c63fe28e7dc08054ad32f",
-} as const;

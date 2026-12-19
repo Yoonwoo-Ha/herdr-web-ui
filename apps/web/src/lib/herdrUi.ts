@@ -62,9 +62,3 @@ export function loadHerdrUi(read: (url: string, init?: RequestInit) => Promise<R
   })();
   return loading;
 }
-
-export function forgetHerdrUi(): void {
-  known = null;
-  keys = null;
-  loading = null;
-}

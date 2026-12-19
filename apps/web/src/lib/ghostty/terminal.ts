@@ -977,12 +977,10 @@ export class GhosttyTerminal {
     return at === wanted;
   }
 
-  scrollPages(pages: number): void { this.scrollLines(pages * (this.rows - 1)); }
   scrollToBottom(): void {
     if (this.fromBottom > 0 || this.subRow > 0) this.redraw.end();
     this.moveView(0);
   }
-  scrollToTop(): void { this.scrollLines(-Infinity); }
 
   refresh(_start = 0, _end = this.rows - 1): void { this.schedule(); }
 

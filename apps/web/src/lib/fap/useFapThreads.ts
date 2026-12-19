@@ -191,10 +191,6 @@ export function parseOfferedHarnesses(result: JsonObject): readonly string[] {
   return parseFapLaunchCatalog(result, "full-access").recognized;
 }
 
-export function parseFapHarnessList(result: JsonObject): string[] {
-  return parseFapLaunchCatalog(result, "full-access").choices.map(choice => choice.id);
-}
-
 const connectedAlways = (): boolean => true;
 
 /**
