@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { createOvisLink } from "./fap.ts";
-import { getSurfaceSchema } from "./surface-registry.ts";
+import { getSurfaceSchema, type SurfaceInputFor } from "./surface-registry.ts";
 import {
   DEFAULT_MAX_FILE_READ_BYTES,
   OVIS_SDK_SURFACE,
@@ -137,6 +137,18 @@ describe("OVIS_SDK_SURFACE and invokeSurface", () => {
       expect(entry?.readOnly).toBe(false);
     }
     expect(getSurfaceEntry("files.diff")).toBeUndefined();
+  });
+
+  it("preserves each tool's Zod output type, including strict keys and enum fields", () => {
+    type ReasoningInput = SurfaceInputFor<"agents.set_reasoning">;
+    const validInput: ReasoningInput = { threadId: "th-1", level: "high" };
+    const schema = getSurfaceSchema("agents.set_reasoning");
+    expect(schema.parse(validInput)).toEqual(validInput);
+
+    const invalidLevel: Exclude<"urgent", ReasoningInput["level"]> = "urgent";
+    const invalidKey: Exclude<"typo", keyof ReasoningInput> = "typo";
+    expect(schema.safeParse({ ...validInput, level: invalidLevel }).success).toBe(false);
+    expect(schema.safeParse({ ...validInput, [invalidKey]: true }).success).toBe(false);
   });
 
   it("keeps discovery and invocation on the same policy and never sends a refused call", async () => {

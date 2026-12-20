@@ -79,7 +79,10 @@ const NON_EMPTY = z.string().min(1);
 const ANY_OBJECT = z.custom<Record<string, unknown>>(
   (value) => value !== null && typeof value === "object" && !Array.isArray(value),
 ).meta({ type: "object" });
-const ENV = ANY_OBJECT.refine((value) => Object.values(value).every((item) => typeof item === "string"))
+const ENV = z.custom<Record<string, string>>(
+  (value) => value !== null && typeof value === "object" && !Array.isArray(value) &&
+    Object.values(value).every((item) => typeof item === "string"),
+)
   .meta({ type: "object", additionalProperties: { type: "string" } });
 
 // Unlike z.int(), unbounded SDK fields accept all integral JSON numbers.
@@ -180,7 +183,7 @@ const BROWSER_DRIVER_FIELDS = {
 };
 const BROWSER_DRIVER_SCHEMA = z.strictObject(BROWSER_DRIVER_FIELDS);
 
-const SURFACE_SPECS: readonly SurfaceEntrySpec[] = [
+const SURFACE_SPECS = [
   // machines.*
   {
     name: "machines.list",
@@ -1201,14 +1204,20 @@ const SURFACE_SPECS: readonly SurfaceEntrySpec[] = [
     description: "End the control of the page. The panel stays open.",
     schema: BROWSER_DRIVER_SCHEMA,
   },
-];
+] as const satisfies readonly SurfaceEntrySpec[];
+
+type SurfaceSpec = (typeof SURFACE_SPECS)[number];
+export type SurfaceToolName = SurfaceSpec["name"];
+export type SurfaceInputFor<Name extends SurfaceToolName> = z.output<
+  Extract<SurfaceSpec, { readonly name: Name }>["schema"]
+>;
 
 /**
  * Single declarative registry of Ovis SDK operations exposed to `ovis sdk` and `ovis mcp`.
  * Every entry defines its access class (`read` vs `write`), description, and strict JSON Schema
  * generated from its Zod schema.
  */
-export const OVIS_SDK_SURFACE: readonly OvisSurfaceEntry[] = SURFACE_SPECS.map((spec) => ({
+export const OVIS_SDK_SURFACE: readonly OvisSurfaceEntry[] = SURFACE_SPECS.map((spec: SurfaceEntrySpec) => ({
   name: spec.name,
   category: spec.category,
   access: spec.access,
@@ -1222,6 +1231,11 @@ const SURFACE_SCHEMA_BY_NAME: ReadonlyMap<string, z.ZodType> = new Map(
 );
 
 /** Returns the runtime Zod validation schema for a registered surface tool. */
+export function getSurfaceSchema<Name extends SurfaceToolName>(toolName: Name): Extract<
+  SurfaceSpec,
+  { readonly name: Name }
+>["schema"];
+export function getSurfaceSchema(toolName: string): z.ZodType | undefined;
 export function getSurfaceSchema(toolName: string): z.ZodType | undefined {
   return SURFACE_SCHEMA_BY_NAME.get(toolName);
 }
