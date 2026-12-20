@@ -10,6 +10,17 @@ const box = [rule, "❯", rule, footer];
 const wide = (...rows: string[]) => [...rows, "", spinner, "", effort, ...box].join("\n");
 
 describe("Claude Code reply preview", () => {
+  it("reads nothing while the fullscreen view is scrolled up, whichever pill it draws", async () => {
+    const scrolled = await Bun.file(new URL("../../fixtures/claude-preview-2.1.353-scrolled-110.txt", import.meta.url)).text();
+    expect(claudePreviewScreen(scrolled)).toBeNull();
+    expect(claudePreviewScreen(["● An earlier answer", "  that the view scrolled back to             1 new message (ctrl+end) ↓", ...box].join("\n"))).toBeNull();
+    expect(claudePreviewScreen(["● An earlier answer", "  that the view scrolled back to             2 new messages (ctrl+end) ↓", ...box].join("\n"))).toBeNull();
+    expect(claudePreviewScreen(wide("● An earlier answer", "                                      Jump to bottom · fn+↓ to scroll"))).toBeNull();
+    expect(claudePreviewScreen(wide("● A reply that mentions (ctrl+end) and · fn+↓ to scroll mid-line", "  ends here"))).toBe("A reply that mentions (ctrl+end) and · fn+↓ to scroll mid-line\nends here");
+    expect(claudePreviewScreen(["● Move down (next) ↓", ...box].join("\n"))).toBe("Move down (next) ↓");
+    expect(claudePreviewScreen(["● Press · down to scroll", ...box].join("\n"))).toBe("Press · down to scroll");
+  });
+
   it("bounds a late watcher's first oversized frame on a UTF-8 boundary and keeps that prefix", () => {
     const prefix = "가".repeat(5461);
     const first = claudePreviewSnapshot(wide("● " + prefix + "🌿"), undefined);

@@ -5,6 +5,8 @@ const working = /^[·✢✳✶✻✽*] \S.*…(?: \(.*\))?$/u;
 const queue = /^  ⎿ +Queued · ctrl\+enter to send now$/u;
 const tool = /^(?:[\w.:/-]+|\S.* \(MCP\))\(/u;
 const cjk = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}]/u;
+/** The pill Claude's fullscreen view draws over its last row while scrolled up: "Jump to bottom · fn+↓ to scroll", "1 new message (ctrl+end) ↓" */
+const scrolledPill = /(?:^|\s{2,})(?:Jump to bottom · \S+ to scroll|\d+ new messages? \(\S+\) ↓)$/u;
 
 function above(rows: string[], end: number): number {
   let index = end - 1;
@@ -21,6 +23,8 @@ export function claudePreviewScreen(screen: string, previous?: string): string |
   if (top < 1 || !/^❯(?:\s|$)/u.test(rows[top + 1]!)) return null;
 
   let end = above(rows, top);
+  // scrolled up, the view shows an earlier part of the conversation, not the reply being drawn
+  if (scrolledPill.test(rows[end] ?? "")) return null;
   if (/^ +\S+ \S+ · \/effort$/u.test(rows[end] ?? "")) end = above(rows, end);
   if (working.test(rows[end] ?? "")) end = above(rows, end);
   if (queue.test(rows[end] ?? "")) {
@@ -31,6 +35,7 @@ export function claudePreviewScreen(screen: string, previous?: string): string |
       end = above(rows, i);
     }
   }
+  if (scrolledPill.test(rows[end] ?? "")) return null;
   let start = end;
   while (start >= 0 && (!rows[start] || rows[start]!.startsWith("  "))) start--;
   const scrolled = start < 0;
