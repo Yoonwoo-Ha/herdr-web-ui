@@ -3485,6 +3485,65 @@ it("tells the typing leases the moment the relay carrier drops, before any close
   }
 });
 
+/** A relay transport whose session resumes: `carrier(false)` takes the carrier from under an open stream, which then reads CLOSING; `carrier(true)` resumes it. */
+function resumingRelay() {
+  const listeners = new Set<() => void>();
+  const relay = {
+    ...nativeTransport, kind: "relay" as const, resumable: true, route: "relay" as "relay" | "direct" | undefined,
+    openSocket: (url: string) => new FakeSocket(url) as unknown as WebSocketLike,
+    onRouteChange: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+  };
+  setTransport(relay);
+  const carrier = (up: boolean, socket: FakeSocket): void => {
+    socket.readyState = up ? FakeSocket.OPEN : 2;
+    relay.route = up ? "relay" : undefined;
+    for (const listener of [...listeners]) listener();
+  };
+  return { carrier, [Symbol.dispose]: () => setTransport(nativeTransport) };
+}
+
+// #7255 review: the carrier went between the stream's accept and its open event, which then runs on a stream reading CLOSING
+it("keeps the role, attach and Chat interest a new stream replays while its relay carrier is already down, and sends them once it resumes", () => {
+  using relay = resumingRelay();
+  using client = testClient();
+  client.trustFeatures(() => true);
+  client.setMode("observe");
+  client.attach("w1:p1", 80, 24);
+  client.watchConversation("w1:p1", true);
+  // a first stream set the PC's role; the next one starts on the PC's own
+  openSocket(client).disconnect();
+  client.wake();
+  const socket = FakeSocket.last;
+  relay.carrier(false, socket);
+  (socket as unknown as { emit(type: string, event: unknown): void }).emit("open", {});
+  socket.receive({ type: "features", features: ["conversation-watch"], connection: "c2" });
+  expect(socket.sent).toEqual([]);
+  relay.carrier(true, socket);
+  expect(socket.sent).toMatchObject([{ type: "role", mode: "observe" }, { type: "attach", pane_id: "w1:p1" }, { type: "conversation-watch", pane_id: "w1:p1", enabled: true }]);
+});
+
+it("keeps a view's newer grid and its fence for the resume, so the replaced view's late end does not end the view", () => {
+  using relay = resumingRelay();
+  using client = testClient();
+  const ended: string[] = [];
+  client.on((message) => { if (message.type === "watch-end") ended.push(message.pane_id); });
+  const socket = openSocket(client, ["watch", "ping"]);
+  client.watch("w1:p1", 100, 30);
+  relay.carrier(false, socket);
+  client.watch("w1:p1", 120, 40);
+  client.watch("w1:p1", 130, 40);
+  const sent = socket.sent.length;
+  relay.carrier(true, socket);
+  // one view at the last grid, its fence right behind it
+  expect(socket.sent.slice(sent)).toEqual([{ type: "watch", pane_id: "w1:p1", cols: 130, rows: 40 }, { type: "ping", id: expect.any(Number) }]);
+  // the replaced view ended on its own before the PC read the new watch: the page asks again rather than end the view
+  socket.receive({ type: "watch-end", pane_id: "w1:p1" });
+  expect([ended, socket.sent.at(-1)]).toEqual([[], { type: "watch", pane_id: "w1:p1", cols: 130, rows: 40 }]);
+  // one view was replaced, so a second end is the view's own
+  socket.receive({ type: "watch-end", pane_id: "w1:p1" });
+  expect(ended).toEqual(["w1:p1"]);
+});
+
 it("forgets machine event capability on disconnect before a replacement subscriber can observe it", () => {
   using client = testClient();
   client.connect(); const socket = FakeSocket.last; socket.open();

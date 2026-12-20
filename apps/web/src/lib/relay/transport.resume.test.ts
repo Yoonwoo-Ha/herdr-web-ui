@@ -306,17 +306,33 @@ async function setup({ direct = false, carriers = [DIRECT], plugin = false, wall
   const events: ResumeEvent[] = [];
   const table = new ResumeTable({ clock, ...(windowMs === undefined ? {} : { windowMs }), observe: (event) => { events.push(event); signal(); } });
 
-  /** The PC's pane, as its terminal bridge answers this app: what reached it, its attaches, and the pings it answers. */
-  const pane = { received: [] as string[], roles: [] as string[], attaches: 0, holdPongs: false, heldPongs: [] as { stream: WsStream; id: number }[], holdReceipts: false };
+  /**
+   * The PC's pane, as its terminal bridge answers this app: what reached it, its attaches, and the pings it answers.
+   * `controls`: each frame that changes what the PC holds for a pane (`type pane_id`), in the order it came; `grids`, the
+   * grid each resize and watch asked for (`type pane_id colsxrows`); `sizing`, each frame that decides whether this page
+   * sizes a pane and at what grid, in order: an attach drives it at its grid unless it keeps the size, a resize drives
+   * it, a release-size or a detach lets it go.
+   */
+  const pane = { received: [] as string[], roles: [] as string[], attaches: 0, controls: [] as string[], grids: [] as string[], sizing: [] as string[], holdPongs: false, heldPongs: [] as { stream: WsStream; id: number }[], holdReceipts: false };
   const http: string[] = [];
   let slow: () => void = () => {};
   const slowAnswered = new Promise<void>((resolve) => { slow = resolve; });
   const reply = (stream: WsStream, message: unknown): void => { if (stream.live) stream.send(JSON.stringify(message)); };
   const bridge = (stream: WsStream): void => {
+    const attached = new Set<string>();
     stream.onMessage = (raw) => {
-      const message = JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw)) as { type: string; id?: number; pane_id?: string; text?: string };
-      if (message.type === "attach") { pane.attaches++; reply(stream, { type: "input-ready", pane_id: message.pane_id, ready: true }); }
-      else if (message.type === "role") pane.roles.push((message as unknown as { mode: string }).mode);
+      const message = JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw)) as { type: string; id?: number; pane_id?: string; text?: string; enabled?: boolean; cols?: number; rows?: number; keep_size?: boolean };
+      if (["attach", "detach", "conversation-watch", "resize", "release-size", "watch", "unwatch"].includes(message.type)) pane.controls.push(`${message.type} ${message.pane_id}`);
+      if (message.type === "resize" || message.type === "watch") pane.grids.push(`${message.type} ${message.pane_id} ${message.cols}x${message.rows}`);
+      if (["attach", "detach", "resize", "release-size"].includes(message.type)) {
+        pane.sizing.push(`${message.type} ${message.pane_id}${message.cols === undefined ? "" : ` ${message.cols}x${message.rows}`}${message.keep_size === true ? " keep_size" : ""}`);
+      }
+      if (message.type === "attach") { pane.attaches++; attached.add(message.pane_id!); reply(stream, { type: "input-ready", pane_id: message.pane_id, ready: true }); }
+      else if (message.type === "detach") attached.delete(message.pane_id!);
+      // as the PC's own bridge (core/terminals.ts): Chat's interest needs the pane attached on this stream
+      else if (message.type === "conversation-watch" && message.enabled === true && !attached.has(message.pane_id!)) {
+        reply(stream, { type: "error", code: "not_attached", message: "conversation interest requires an attached pane", pane_id: message.pane_id });
+      } else if (message.type === "role") pane.roles.push((message as unknown as { mode: string }).mode);
       else if (message.type === "ping" && pane.holdPongs) pane.heldPongs.push({ stream, id: message.id! });
       else if (message.type === "ping") reply(stream, { type: "pong", id: message.id });
       else if (message.type === "input") {
@@ -334,7 +350,7 @@ async function setup({ direct = false, carriers = [DIRECT], plugin = false, wall
       signal();
     };
     stream.accept();
-    reply(stream, { type: "features", features: ["ping", "input-receipt", ...keysReceipt ? ["keys-receipt"] : [], "input-ready", "submit", "pending-input", "secret-input"], connection: "c1" });
+    reply(stream, { type: "features", features: ["ping", "input-receipt", ...keysReceipt ? ["keys-receipt"] : [], "input-ready", "submit", "pending-input", "secret-input", "conversation-watch", "watch"], connection: "c1" });
   };
   const dispatch = (async (request: Request): Promise<Response> => {
     const path = new URL(request.url).pathname;
@@ -2357,5 +2373,147 @@ describe("Review round 4 (CodeRabbit): the pause between attempts, and a role ch
     await until(() => roles.length > sent, "the role changed in the gap, at the PC");
     expect(roles.slice(sent)).toEqual(["interact"]);
     expect(h.disconnects).toBe(0);
+  });
+});
+
+// #7255: a pane frame given while the carrier is down reads as sent on the page, and the resumed stream never got it
+describe("Pane frames while the carrier is down: once the same stream resumes, the PC holds each pane as the page does", () => {
+  /** Cuts the live carrier and returns the carrier its resume made provisional, the PC's proof held: the stream reads CLOSING. */
+  async function down(h: Harness): Promise<Tap> {
+    const shown = h.provisional();
+    const tap = await cutAndResume(h, { setup: holdProof });
+    await shown;
+    expect([h.socket.connected, h.transport.route]).toEqual([false, undefined]);
+    return tap;
+  }
+
+  it("a pane attached again while the relay reconnects is attached at the PC before Chat watches it, and takes input again", async () => {
+    const h = await setup();
+    const errors: string[] = [];
+    h.socket.on((message) => { if (message.type === "error") errors.push(message.code); });
+    // the phone is put away: the PC lets the pane go
+    h.socket.detach(PANE);
+    await until(() => h.pane.controls.length === 2, "the detach at the PC");
+    const tap = await down(h);
+    // back on the same pane while the relay is still reconnecting
+    h.socket.wake();
+    h.socket.attach(PANE, 80, 24);
+    tap.release("toPhone");
+    await h.resumed();
+    h.socket.watchConversation(PANE, true);
+    await until(() => h.pane.controls.includes(`conversation-watch ${PANE}`), "Chat's watch at the PC");
+    expect(h.pane.controls).toEqual([`attach ${PANE}`, `detach ${PANE}`, `attach ${PANE}`, `conversation-watch ${PANE}`]);
+    await until(() => h.socket.canInput(PANE), "the pane taking input again");
+    expect(errors).toEqual([]);
+    expect([h.pane.received, h.opened("e2ee_hello"), h.disconnects]).toEqual([[], 1, 0]);
+  });
+
+  it("a pane let go while the relay reconnects is detached at the PC once the stream resumes", async () => {
+    const h = await setup();
+    const tap = await down(h);
+    h.socket.detach(PANE);
+    tap.release("toPhone");
+    await h.resumed();
+    // a frame sent after the resume: what was owed before it has come by then
+    h.socket.attach("w1:p2", 80, 24);
+    await until(() => h.pane.controls.includes("attach w1:p2"), "the second pane's attach at the PC");
+    expect(h.pane.controls).toEqual([`attach ${PANE}`, `detach ${PANE}`, "attach w1:p2"]);
+    expect([h.opened("e2ee_hello"), h.disconnects]).toEqual([1, 0]);
+  });
+
+  it("a pane resized while the relay reconnects gets its size at the PC, and no second attach", async () => {
+    const h = await setup();
+    const tap = await down(h);
+    h.socket.resize(PANE, 100, 30);
+    tap.release("toPhone");
+    await h.resumed();
+    h.socket.watchConversation(PANE, true);
+    await until(() => h.pane.controls.includes(`conversation-watch ${PANE}`), "Chat's watch at the PC");
+    expect(h.pane.controls).toEqual([`attach ${PANE}`, `resize ${PANE}`, `conversation-watch ${PANE}`]);
+    expect(h.pane.attaches).toBe(1);
+  });
+
+  it("a resume refused after a pane was attached: the fresh stream attaches each pane once, from the page's state", async () => {
+    const h = await setup();
+    const tap = await down(h);
+    h.socket.attach("w1:p2", 80, 24);
+    // the PC forgets the session: the next carrier says hello, and the stream is a new one
+    h.table.endAll();
+    tap.cut();
+    await until(() => h.disconnects === 1, "the stream the hello ends");
+    h.clock.advance(0);
+    await until(() => h.opened("e2ee_hello") === 2 && h.socket.canInput(PANE) && h.socket.canInput("w1:p2"), "the fresh channel and its panes");
+    expect(h.pane.controls).toEqual([`attach ${PANE}`, `attach ${PANE}`, "attach w1:p2"]);
+  });
+
+  it("a pane let go into a read-only view while the relay reconnects is let go and viewed at the PC, at the view's last grid", async () => {
+    const h = await setup();
+    const tap = await down(h);
+    // the pane's release (terminalPresence.ts): its attach goes, and a read-only view of it takes the attach's place
+    h.socket.detach(PANE);
+    expect(h.socket.watch(PANE, 80, 24)).toBe(true);
+    // the released terminal resized meanwhile, and the view follows its grid
+    for (let cols = 81; cols <= 120; cols++) h.socket.watch(PANE, cols, 30);
+    tap.release("toPhone");
+    await h.resumed();
+    h.socket.attach("w1:p2", 80, 24);
+    await until(() => h.pane.controls.includes("attach w1:p2"), "the second pane's attach at the PC");
+    expect(h.pane.controls).toEqual([`attach ${PANE}`, `detach ${PANE}`, `watch ${PANE}`, "attach w1:p2"]);
+    expect(h.pane.grids).toEqual([`watch ${PANE} 120x30`]);
+    expect([h.opened("e2ee_hello"), h.disconnects]).toEqual([1, 0]);
+  });
+
+  it("a pane resized over and over while the relay reconnects gets one resize at the PC, at its last size", async () => {
+    const h = await setup();
+    const tap = await down(h);
+    for (let step = 1; step <= 1_000; step++) h.socket.resize(PANE, 80 + (step % 50), 24 + (step % 20));
+    h.socket.resize(PANE, 120, 40);
+    tap.release("toPhone");
+    await h.resumed();
+    h.socket.watchConversation(PANE, true);
+    await until(() => h.pane.controls.includes(`conversation-watch ${PANE}`), "Chat's watch at the PC");
+    expect(h.pane.controls).toEqual([`attach ${PANE}`, `resize ${PANE}`, `conversation-watch ${PANE}`]);
+    expect(h.pane.grids).toEqual([`resize ${PANE} 120x40`]);
+    expect([h.pane.attaches, h.disconnects]).toEqual([1, 0]);
+  });
+
+  // a newer size frame replaces the one kept for its pane by going last, so it never lands before an attach or a detach kept since
+  it("a pane resized, let go and attached again at another size while the relay reconnects: the PC gets the detach, the attach and then the last size", async () => {
+    const h = await setup();
+    const tap = await down(h);
+    h.socket.resize(PANE, 100, 30);
+    h.socket.detach(PANE);
+    h.socket.attach(PANE, 120, 30);
+    h.socket.resize(PANE, 130, 40);
+    tap.release("toPhone");
+    await h.resumed();
+    await until(() => h.pane.sizing.length === 4, "the pane's frames at the PC");
+    expect(h.pane.sizing).toEqual([`attach ${PANE} 80x24`, `detach ${PANE}`, `attach ${PANE} 120x30`, `resize ${PANE} 130x40`]);
+  });
+
+  it("a pane released, let go, attached again and released while the relay reconnects: the PC gets the detach, the attach and then the release", async () => {
+    const h = await setup();
+    const tap = await down(h);
+    h.socket.releaseSize(PANE);
+    h.socket.detach(PANE);
+    h.socket.attach(PANE, 120, 30);
+    h.socket.releaseSize(PANE);
+    tap.release("toPhone");
+    await h.resumed();
+    await until(() => h.pane.sizing.length === 4, "the pane's frames at the PC");
+    expect(h.pane.sizing).toEqual([`attach ${PANE} 80x24`, `detach ${PANE}`, `attach ${PANE} 120x30`, `release-size ${PANE}`]);
+  });
+
+  it("more than a stream keeps for its resume: the stream ends, and the next one replays the page's state, with nothing kept sent", async () => {
+    const h = await setup();
+    const tap = await down(h);
+    // Chat shown and hidden 301 times, past the 256 frames a stream keeps: none of these takes another's place
+    for (let toggle = 0; toggle <= 300; toggle++) h.socket.watchConversation(PANE, toggle % 2 === 0);
+    tap.release("toPhone");
+    await h.resumed();
+    await until(() => h.pane.controls.includes(`conversation-watch ${PANE}`), "Chat's watch at the PC");
+    expect(h.pane.controls).toEqual([`attach ${PANE}`, `attach ${PANE}`, `conversation-watch ${PANE}`]);
+    expect(h.disconnects).toBeGreaterThan(0);
+    expect(h.opened("e2ee_hello")).toBe(1);
   });
 });

@@ -145,6 +145,8 @@ export class SocketState {
   mode: ClientRole = "interact";
   /** the role the PC last had from this connection, sent or acknowledged: a resume sends the role only when it differs */
   hostMode: ClientRole | null = null;
+  /** the pane frames send() kept while the stream read CLOSING (its relay carrier down), for the PC if that stream resumes */
+  readonly unsent: ClientMessage[] = [];
   presence: boolean | null = null;
   stopped = false;
   stoppedHidden = false;
@@ -176,6 +178,8 @@ export interface SocketPorts {
   connected(): boolean;
   probing(): boolean;
   rawSend(message: ClientMessage): void;
+  /** a frame that sets what the PC holds for a pane, never input: kept for a resume while the relay carrier is down (HerdrSocket.send) */
+  send(message: ClientMessage): boolean;
   emit(message: ServerMessage): void;
   changeLease(paneId: string): void;
   inputLease(paneId: string): string;

@@ -56,6 +56,11 @@ const SHOWN_GRACE_MS = 5_000;
 export const PTY_ACK_BATCH_BYTES = 32 * 1024;
 /** Quiet timer before a coalesced `pty-ack` flushes (well below OUTPUT_STALL_MS = 2000 ms). */
 export const PTY_ACK_QUIET_MS = 150;
+/**
+ * The most pane frames a stream keeps while its relay carrier is down (HerdrSocket.send): sizes and views of a pane
+ * replace their own, so only what the user does fills it, and a resume sends it far inside the relay socket's limits.
+ */
+const UNSENT_LIMIT = 256;
 const SOCKET_CONNECTING = 0;
 const SOCKET_OPEN = 1;
 const SOCKET_CLOSING = 2;
@@ -81,6 +86,15 @@ export function markTyped(): number {
 
 /** the frames that put bytes into a pane's pty, which typing drawn ahead of its echo counts (inputCount) */
 const INPUT_FRAMES: ReadonlySet<ClientMessage["type"]> = new Set(["input", "keys", "submit", "insert", "secret", "pending-action"]);
+
+/** Where among `frames` the pane's view was last started or ended, or -1. */
+function lastView(frames: readonly ClientMessage[], paneId: string): number {
+  for (let index = frames.length - 1; index >= 0; index--) {
+    const frame = frames[index]!;
+    if ((frame.type === "watch" || frame.type === "unwatch") && frame.pane_id === paneId) return index;
+  }
+  return -1;
+}
 
 /**
  * Two policies live here:
@@ -183,6 +197,7 @@ export class HerdrSocket {
       connected: () => this.connected,
       probing: () => this.probing,
       rawSend: (message) => this.rawSend(message),
+      send: (message) => this.send(message),
       emit: (message) => this.emit(message),
       changeLease: (paneId) => this.changeLease(paneId),
       inputLease: (paneId) => this.inputLease(paneId),
@@ -308,7 +323,9 @@ export class HerdrSocket {
       // always send the role, never only when non-default: a user can flip the role
       // while disconnected (setMode stores it without sending), so without this frame
       // the reconnect would leave the server on the stale role and no ack would ever
-      // arrive - the UI would stay stuck in the old role while the header pill lies
+      // arrive - the UI would stay stuck in the old role while the header pill lies.
+      // A new stream holds the PC's own role until then: one its carrier took before it left goes at the resume.
+      this.conn.hostMode = null;
       this.sendRole();
       this.conn.superseded.clear();
       if (this.conn.presence !== null) this.rawSend({ type: "presence", active: this.conn.presence });
@@ -319,7 +336,8 @@ export class HerdrSocket {
         delete state.fitOffered;
         // Only the old connection could have ignored that resize. This attach already carries the current size intent.
         delete state.pendingKeptFit;
-        this.rawSend({ type: "attach", pane_id: paneId, cols: state.cols, rows: state.rows, flow_control: "ack", compress: TERMINAL_ZSTD, ...(state.windowsFit ? { windows_fit: true } : {}), receipt_resume_id: receiptResumeId(), ...(state.keepSize ? { keep_size: true } : {}) });
+        // kept for the resume when the relay carrier went before this open was handled (send)
+        this.send({ type: "attach", pane_id: paneId, cols: state.cols, rows: state.rows, flow_control: "ack", compress: TERMINAL_ZSTD, ...(state.windowsFit ? { windows_fit: true } : {}), receipt_resume_id: receiptResumeId(), ...(state.keepSize ? { keep_size: true } : {}) });
       }
     };
 
@@ -385,6 +403,7 @@ export class HerdrSocket {
     this.clearPendingAcks(false);
     this.conn.socket?.retire();
     this.conn.socket = null;
+    this.conn.unsent.length = 0;
     this.clearConnectTimer();
     this.clearLiveness();
     if (this.conn.linkUpAt !== null) this.conn.linkChanges += 1;
@@ -651,8 +670,13 @@ export class HerdrSocket {
     const stops = [transport.onRouteChange?.(() => {
       if (transport.route !== undefined && !this.conn.left && this.conn.socket?.readyState !== SOCKET_OPEN) this.wake();
       // a resumed carrier: the stream never closed and reads OPEN again, which no socket event says (DESIGN 2.5)
-      // a role set while the carrier was down (setMode sent nothing) goes first, before the proof's notice offers what waited
-      else if (transport.route !== undefined && this.connected) { if (this.conn.hostMode !== this.conn.mode) this.sendRole(); this.tellCarrier({ state: "up" }); }
+      // a role set while the carrier was down (setMode sent nothing) goes first, then the pane frames send() kept, in order,
+      // all before the proof's notice offers what waited
+      else if (transport.route !== undefined && this.connected) {
+        if (this.conn.hostMode !== this.conn.mode) this.sendRole();
+        for (const message of this.conn.unsent.splice(0)) this.rawSend(message);
+        this.tellCarrier({ state: "up" });
+      }
       // the carrier went: the stream may read open until a resume is tried, but nothing it carries gets through now
       else if (transport.route === undefined) for (const handler of [...this.conn.carrierLostHandlers]) handler();
     }), transport.onResumeNotice?.((notice) => this.tellCarrier(notice)),
@@ -725,10 +749,31 @@ export class HerdrSocket {
     if (this.conn.socket?.setRole(this.conn.mode)) this.conn.hostMode = this.conn.mode;
   }
 
-  private send(message: ClientMessage): void {
-    if (this.connected) this.rawSend(message);
-    // Role/attach/geometry already live in state. Replaying both that state and
-    // a queue used to attach twice and duplicate the initial terminal replay.
+  /**
+   * Sends a frame that sets what the PC holds for a pane: its attach, size, view or Chat interest, or a view's fence.
+   * A stream over a session that resumes reads CLOSING while its relay carrier is down, and may resume as it was, the
+   * PC holding what it had: the frame is kept and goes once the stream resumes (watchRoute). A newer size or release of
+   * a pane takes the place of the one kept for it: only the last counts. Past UNSENT_LIMIT the connection ends instead,
+   * and the next one replays the page's state, as after any close. A new connection replays that state and drops what
+   * was kept (endConnection): replaying both used to attach twice and duplicate the initial terminal replay. Any other
+   * socket that is not open is closing for good. Input never comes here (wsInput, wsSubmit). Whether it went or was kept.
+   */
+  private send(message: ClientMessage): boolean {
+    if (this.connected) { this.rawSend(message); return true; }
+    const socket = this.conn.socket;
+    if (!socket || socket.readyState !== SOCKET_CLOSING || this.carrier.resumable !== true) return false;
+    const kept = this.conn.unsent;
+    if (message.type === "resize" || message.type === "release-size") {
+      const earlier = kept.findIndex((frame) => frame.type === message.type && "pane_id" in frame && frame.pane_id === message.pane_id);
+      if (earlier >= 0) kept.splice(earlier, 1);
+    }
+    if (kept.length >= UNSENT_LIMIT) {
+      // once the caller is done with this connection: one that sent what it kept meanwhile is ended all the same
+      queueMicrotask(() => { if (this.conn.socket === socket) { socket.close(); this.connect(); } });
+      return false;
+    }
+    kept.push(message);
+    return true;
   }
 
   private emit(message: ServerMessage): void {
@@ -910,10 +955,12 @@ export class HerdrSocket {
     if (!this.canWatch()) return false;
     const running = this.conn.watched.has(paneId);
     this.conn.watched.set(paneId, { cols, rows });
-    if (this.connected && this.conn.featuresKnown) {
-      this.rawSend({ type: "watch", pane_id: paneId, cols, rows });
-      if (running) this.supersede(paneId);
-    }
+    if (!this.conn.featuresKnown) return true;
+    // a watch kept for the resume that is still the pane's last word on its view takes the newer grid in its place: the
+    // PC starts that view once, at the grid it ends at, so it supersedes nothing more and owes no fence
+    const kept = this.conn.unsent, last = lastView(kept, paneId);
+    if (kept[last]?.type === "watch") kept[last] = { type: "watch", pane_id: paneId, cols, rows };
+    else if (this.send({ type: "watch", pane_id: paneId, cols, rows }) && running) this.supersede(paneId);
     return true;
   }
 
@@ -985,19 +1032,20 @@ export class HerdrSocket {
   }
 
   unwatch(paneId: string): void {
-    if (this.conn.watched.delete(paneId) && this.connected && this.conn.features.has("watch")) {
-      this.rawSend({ type: "unwatch", pane_id: paneId });
+    if (this.conn.watched.delete(paneId) && this.conn.features.has("watch") && this.send({ type: "unwatch", pane_id: paneId })) {
       this.supersede(paneId);
     }
   }
 
+  /** The fence goes, or is kept, right behind the frame that ended or replaced the view: its pong still proves that frame read. */
   private supersede(paneId: string): void {
     if (!this.conn.features.has("ping")) return;
     const stale = this.conn.superseded.get(paneId) ?? { ends: 0, fence: null };
     stale.ends += 1;
     stale.fence = this.conn.nextPing++;
-    this.notePingSent(stale.fence);
-    this.rawSend({ type: "ping", id: stale.fence });
+    // a fence kept for a resume leaves later: its round trip would count the outage, so only one that goes now is timed
+    if (this.connected) this.notePingSent(stale.fence);
+    this.send({ type: "ping", id: stale.fence });
     this.conn.superseded.set(paneId, stale);
   }
 

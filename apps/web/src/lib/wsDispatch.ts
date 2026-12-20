@@ -180,11 +180,11 @@ const STEPS: readonly Step[] = [
     // never send an unknown frame to an older bridge or replay a hidden/detached chat.
     if (first && conn.features.has("conversation-watch")) {
       for (const paneId of conn.attached.keys()) {
-        if (conn.conversationWanted.has(paneId)) ports.rawSend({ type: "conversation-watch", pane_id: paneId, enabled: true, visible_cards: true });
+        if (conn.conversationWanted.has(paneId)) ports.send({ type: "conversation-watch", pane_id: paneId, enabled: true, visible_cards: true });
       }
     }
     if (conn.features.has("watch")) {
-      if (first) for (const [paneId, grid] of conn.watched) ports.rawSend({ type: "watch", pane_id: paneId, cols: grid.cols, rows: grid.rows });
+      if (first) for (const [paneId, grid] of conn.watched) ports.send({ type: "watch", pane_id: paneId, cols: grid.cols, rows: grid.rows });
     } else {
       frame.unwatched = [...conn.watched.keys()];
       conn.watched.clear();
@@ -207,7 +207,7 @@ const STEPS: readonly Step[] = [
       if (stale.ends <= 0) conn.superseded.delete(message.pane_id);
     }
     if (stale && grid) {
-      ports.rawSend({ type: "watch", pane_id: message.pane_id, cols: grid.cols, rows: grid.rows });
+      ports.send({ type: "watch", pane_id: message.pane_id, cols: grid.cols, rows: grid.rows });
       return STOP;
     }
     conn.watched.delete(message.pane_id);

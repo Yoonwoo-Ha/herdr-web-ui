@@ -70,6 +70,11 @@ const ports: SocketPorts = {
       violationMsg = "insert transmitted after inputLease changed";
     }
   },
+  // the pane frames a resume may deliver late: a submit or an insert never goes this way
+  send: (msg: ClientMessage) => {
+    violationMsg = `${msg.type} went through send(), which keeps frames for a resume`;
+    return false;
+  },
   emit: () => {},
   changeLease: () => { leaseVersion += 1; },
   inputLease: () => `lease-${String(leaseVersion)}`,
