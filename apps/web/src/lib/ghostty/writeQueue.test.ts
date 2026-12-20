@@ -6,7 +6,7 @@ afterEach(() => {
 });
 
 describe("WriteQueue DEC 2026 synchronized output hold", () => {
-  test("extends hold while new bytes are parsed during an active update, up to the 12s cap", () => {
+  test("a close and a fresh open queued at the deadline give only the new block another second", () => {
     jest.useFakeTimers();
     let sync = false;
     let released = 0;
@@ -17,15 +17,11 @@ describe("WriteQueue DEC 2026 synchronized output hold", () => {
         sync = false;
         released++;
       },
-      parse: (data, cb) => {
-        if (data === "OPEN") {
-          sync = true;
-          queue.hold(true);
-        } else if (data === "CLOSE") {
-          sync = false;
-          queue.hold(false);
-        }
-        cb?.();
+      parse: (data) => {
+        // The close and the next open can share one PTY read.
+        if (data === "CLOSE OPEN") queue.hold(false);
+        sync = true;
+        queue.hold(true);
       },
     });
 
@@ -33,22 +29,12 @@ describe("WriteQueue DEC 2026 synchronized output hold", () => {
     queue.drainWrites();
     expect(sync).toBe(true);
 
-    // Bytes arrive every 600ms; the hold extends past the initial 1000ms without releasing.
-    for (let i = 0; i < 4; i++) {
-      jest.advanceTimersByTime(600);
-      queue.push(`CHUNK-${i}`, undefined);
-      queue.drainWrites();
-      expect(sync).toBe(true);
-      expect(released).toBe(0);
-    }
-
-    // Even under continuous chunks, the 12s hard cap eventually releases the hold.
-    for (let i = 0; i < 20 && sync; i++) {
-      jest.advanceTimersByTime(600);
-      if (!sync) break;
-      queue.push(`CAP-${i}`, undefined);
-      queue.drainWrites();
-    }
+    jest.advanceTimersByTime(999);
+    queue.push("CLOSE OPEN", undefined);
+    jest.advanceTimersByTime(1000);
+    expect(sync).toBe(true);
+    expect(released).toBe(0);
+    jest.advanceTimersByTime(1);
     expect(sync).toBe(false);
     expect(released).toBe(1);
     queue.dispose();

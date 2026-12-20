@@ -29,7 +29,7 @@ const MIXED_BACKGROUND: Rgba = [-2, -2, -2, 0];
 
 /** How long output must stay quiet before mirror DOM text catches up with GPU-painted rows. */
 const TEXT_SYNC_IDLE_MS = 400;
-/** Max staleness for a focused pane under continuous output so a11y/find stays current. */
+/** Bound staleness under continuous output, including splits without keyboard focus. */
 const TEXT_SYNC_MAX_MS = 5000;
 /** Page-wide per-rAF time budget for draining deferred mirror DOM syncs across panes. */
 const TEXT_SYNC_FRAME_BUDGET_MS = 8;
@@ -179,8 +179,8 @@ class RowScratch {
  * a changed row whose content a slot already holds is drawn from that slot where the row is now (the slot's place,
  * shaders.ts), and only new content is encoded. Hidden/covered panes skip `prepare()` and stay marked dirty until they
  * become visible again (`host.compose()` / `PanePlace` observers / `visibilitychange`). Mirror DOM mutations are
- * deferred until output goes quiet (TEXT_SYNC_IDLE_MS) or a pointer/focus interacts with the pane, and drained across
- * panes under a page-wide 8 ms/rAF budget.
+ * deferred until output goes quiet or TEXT_SYNC_MAX_MS elapses, and drained across panes under a page-wide
+ * 8 ms/rAF budget. Pointer and focus interactions flush the pane immediately.
  */
 export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () => RendererStyle, palette: () => GhosttyColors, fallback: (reason: RendererFallback) => void): TextLayer {
   /** asks for this pane alone to draw with DOM, after the call that found it returns (this layer is then disposed) */
@@ -245,7 +245,8 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
   const mirrorDirty = new Set<number>();
   let mirrorAllDirty = false;
   let mirrorTimer: ReturnType<typeof setTimeout> | null = null;
-  let mirrorStaleSince: number | null = null;
+  let mirrorDeadline = 0;
+  let mirrorDue = 0;
   const scratch: Record<Pass, RowScratch> = { under: new RowScratch(), glyphs: new RowScratch(), over: new RowScratch() };
   /** the piece painting each column's background (cells.ts backgroundPieces), for a row with italic text in it */
   let cover = new Int32Array(0);
@@ -274,11 +275,6 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
     leavingWritten = undefined;
   };
 
-  const isFocused = (): boolean => {
-    const active = text.ownerDocument?.activeElement;
-    return !!active && (paneRoot.contains(active) || (frame !== null && frame.contains(active)));
-  };
-
   /** the mirror shows the rows `changed` (in row order): rows whose content a mirror row holds take that element; only
    * the rest have their text made and written */
   const mirror = (changed: readonly number[]): void => {
@@ -301,7 +297,6 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
       mirrorTimer = null;
     }
     mirrorSyncQueue.delete(flushMirror);
-    mirrorStaleSince = null;
     if (gone || (!mirrorAllDirty && mirrorDirty.size === 0)) return;
     let changed: number[];
     if (mirrorAllDirty) {
@@ -315,23 +310,26 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
     mirror(changed);
   };
 
-  const scheduleMirrorSync = (): void => {
-    if (gone || (!mirrorAllDirty && mirrorDirty.size === 0)) return;
-    const now = performance.now();
-    mirrorStaleSince ??= now;
-    const due = isFocused() ? mirrorStaleSince + TEXT_SYNC_MAX_MS : Number.POSITIVE_INFINITY;
-    if (mirrorTimer !== null) {
-      if (now >= due) return;
-      clearTimeout(mirrorTimer);
+  const checkMirror = (): void => {
+    const remaining = mirrorDue - performance.now();
+    if (remaining > 0) {
+      mirrorTimer = setTimeout(checkMirror, Math.ceil(remaining));
+      return;
     }
-    const delay = Math.max(0, Math.min(TEXT_SYNC_IDLE_MS, due - now));
-    mirrorTimer = setTimeout(() => {
-      mirrorTimer = null;
-      mirrorStaleSince = null;
-      if (gone) return;
-      mirrorSyncQueue.add(flushMirror);
-      scheduleMirrorDrain();
-    }, delay);
+    mirrorTimer = null;
+    mirrorSyncQueue.add(flushMirror);
+    scheduleMirrorDrain();
+  };
+
+  const scheduleMirrorSync = (): void => {
+    if (gone || mirrorSyncQueue.has(flushMirror)) return;
+    const now = performance.now();
+    // Keep one timer through a burst. Later writes can postpone the idle flush only up to the first write's deadline.
+    if (mirrorTimer === null) {
+      mirrorDeadline = now + TEXT_SYNC_MAX_MS;
+      mirrorTimer = setTimeout(checkMirror, TEXT_SYNC_IDLE_MS);
+    }
+    mirrorDue = Math.min(now + TEXT_SYNC_IDLE_MS, mirrorDeadline);
   };
 
   const markMirrorDirty = (rows: readonly number[]): void => {
@@ -348,12 +346,7 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
   for (const event of INTERACT_FLUSH_EVENTS) paneRoot.addEventListener(event, flushOnInteract, { capture: true, passive: true });
 
   const rebuildMirror = (): void => {
-    if (mirrorTimer !== null) {
-      clearTimeout(mirrorTimer);
-      mirrorTimer = null;
-    }
-    mirrorSyncQueue.delete(flushMirror);
-    mirrorStaleSince = null;
+    // A refit replaces the row nodes. Keep the outstanding deadline, since flushMirror reads the new grid.
     mirrorDirty.clear();
     text.textContent = "";
     textSlots = new RowSlots(grid.rows, sameMirrored);

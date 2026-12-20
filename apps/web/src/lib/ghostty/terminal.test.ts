@@ -121,6 +121,22 @@ test("keeps split modes, UTF-8 and emoji layout across direct byte writes", asyn
   }
 });
 
+test("ongoing output cannot keep a missing synchronized close from releasing the screen after one second", async () => {
+  const t = await framedTerminal(40, 12, { holds: true });
+  try {
+    t.at(0, "\x1b[?2026hstart");
+    for (let i = 1; i <= 9; i++) t.at(i * 100, `\rstep ${i}`);
+    t.until(992);
+    expect(t.term.modes.synchronizedOutputMode).toBe(true);
+    expect(t.drawn.some((frame) => frame.filled > 0)).toBe(false);
+    t.until(1040);
+    expect(t.term.modes.synchronizedOutputMode).toBe(false);
+    expect(t.drawn.at(-1)?.filled).toBe(1);
+  } finally {
+    t.term.dispose();
+  }
+});
+
 test("a synchronized frame whose close arrived before the hold's timeout is drawn whole, however late its parse runs", async () => {
   const t = await framedTerminal(40, 12, { holds: true });
   const rowsOf = (from: number, to: number) => Array.from({ length: to - from }, (_, row) => `row ${from + row}`).join("\r\n");

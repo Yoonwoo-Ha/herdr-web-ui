@@ -32,7 +32,7 @@ describe("AttachBatch live output", () => {
     batch.cancel();
   });
 
-  it("keeps progress updates separate when the viewer has stopped typing", () => {
+  it("keeps 120 Hz progress updates separate when the viewer has stopped typing", () => {
     jest.useFakeTimers();
     const sent: string[] = [];
     const batch = new AttachBatch((data) => sent.push(data));
@@ -44,12 +44,12 @@ describe("AttachBatch live output", () => {
       batch.push(`\rstep ${i}`, i);
       expect(sent).toHaveLength(i + 1);
       expect(sent.at(-1)).toBe(`\rstep ${i}`);
-      jest.advanceTimersByTime(17);
+      jest.advanceTimersByTime(8);
     }
     batch.cancel();
   });
 
-  it("keeps draining a continuous burst every 16 ms without input", () => {
+  it("keeps draining a continuous burst every 8 ms without input", () => {
     jest.useFakeTimers();
     const sent: string[] = [];
     const batch = new AttachBatch((data) => sent.push(data));
@@ -59,9 +59,9 @@ describe("AttachBatch live output", () => {
     batch.push("start", 0);
     for (let i = 0; i < 4; i++) {
       batch.push("a", i);
-      jest.advanceTimersByTime(8);
+      jest.advanceTimersByTime(4);
       batch.push("b", i);
-      jest.advanceTimersByTime(8);
+      jest.advanceTimersByTime(4);
     }
     expect(sent).toEqual(["start", "ab", "ab", "ab", "ab"]);
     batch.cancel();

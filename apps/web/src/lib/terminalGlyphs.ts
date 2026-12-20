@@ -69,7 +69,7 @@ const familyKey = (name: string): string => name.replace(QUOTES, "").trim().toLo
 // a unicode-range as code point pairs, by the text FontFace.unicodeRange gives back
 const parsedRanges = new Map<string, [number, number][]>();
 
-export function coversAny(unicodeRange: string, text: string): boolean {
+function rangesOf(unicodeRange: string): [number, number][] {
   let ranges = parsedRanges.get(unicodeRange);
   if (!ranges) {
     ranges = unicodeRange.split(",").map((range): [number, number] => {
@@ -78,6 +78,11 @@ export function coversAny(unicodeRange: string, text: string): boolean {
     });
     parsedRanges.set(unicodeRange, ranges);
   }
+  return ranges;
+}
+
+export function coversAny(unicodeRange: string, text: string): boolean {
+  const ranges = rangesOf(unicodeRange);
   for (const char of text) {
     const point = char.codePointAt(0) ?? 0;
     if (ranges.some(([low, high]) => point >= low && point <= high)) return true;
@@ -90,6 +95,45 @@ export interface LateFace {
   readonly unicodeRange: string;
   readonly status: string;
   readonly loaded: Promise<unknown>;
+}
+
+type FaceCollection<Face> = Iterable<Face> & { readonly size?: number; readonly length?: number };
+
+function sameFaces(a: readonly LateFace[], b: readonly LateFace[]): boolean {
+  return a.length === b.length && a.every((face, i) => face === b[i]);
+}
+
+/** Read the browser's serialized unicode ranges once per font collection. Index small ranges by their
+ * 256-code-point pages. A full Unicode face stays in one shared list instead of 4,352 pages. */
+function indexFaces<Face extends LateFace>(fonts: Iterable<Face>, families: string) {
+  const names = new Set(families.split(",").map(familyKey));
+  const pages = new Map<number, Map<Face, string>>();
+  const broad = new Map<Face, string>();
+  for (const face of fonts) {
+    if (!names.has(familyKey(face.family))) continue;
+    const range = face.unicodeRange;
+    const ranges = rangesOf(range);
+    if (ranges.some(([low, high]) => (high >>> 8) - (low >>> 8) > 1)) {
+      broad.set(face, range);
+      continue;
+    }
+    for (const [low, high] of ranges) {
+      for (let page = low >>> 8; page <= (high >>> 8); page++) {
+        let entries = pages.get(page);
+        if (!entries) pages.set(page, entries = new Map());
+        entries.set(face, range);
+      }
+    }
+  }
+  return (text: string): Set<Face> => {
+    const matches = new Set<Face>();
+    for (const [face, range] of broad) if (coversAny(range, text)) matches.add(face);
+    for (const char of text) {
+      const entries = pages.get(char.codePointAt(0)! >>> 8);
+      if (entries) for (const [face, range] of entries) if (coversAny(range, char)) matches.add(face);
+    }
+    return matches;
+  };
 }
 
 export interface LateFaces {
@@ -118,9 +162,11 @@ function whenLoaded(face: LateFace, relay: Relay, entry: { quiet: boolean }): vo
  * xterm measured those characters with the stand-in too: the first time one is drawn from the font
  * (under the cursor), the terminal measures again then.
  */
-export function followLateFaces<Face extends LateFace>(fonts: Iterable<Face> | undefined, frame: (callback: () => void) => void, arrived: () => void): LateFaces {
+export function followLateFaces<Face extends LateFace>(fonts: FaceCollection<Face> | undefined, frame: (callback: () => void) => void, arrived: () => void): LateFaces {
   const followed = new WeakMap<Face, { quiet: boolean }>();
   const arrivedQuietly = new Set<LateFace>();
+  let index: { families: string; faces: Face[]; lookup: (text: string) => Set<Face> } | undefined;
+  let checked = false;
   let waiting = false;
   let stopped = false;
   const relay: Relay = {
@@ -140,9 +186,20 @@ export function followLateFaces<Face extends LateFace>(fonts: Iterable<Face> | u
     ask(families, text, painted = false) {
       if (!fonts || stopped) return false;
       let stale = false;
-      const names = new Set(families.split(",").map(familyKey));
-      for (const face of fonts) {
-        if (!names.has(familyKey(face.family)) || !coversAny(face.unicodeRange, text)) continue;
+      const count = fonts.size ?? fonts.length;
+      if (!checked || !index || index.families !== families || (count !== undefined && count !== index.faces.length)) {
+        // Stylesheets can replace faces without changing the count. Check identities once per
+        // synchronous draw, keeping the index across individual keystrokes and streaming writes.
+        if (!checked) {
+          checked = true;
+          queueMicrotask(() => { checked = false; });
+        }
+        const faces = Array.from(fonts);
+        if (!index || index.families !== families || !sameFaces(index.faces, faces)) {
+          index = { families, faces, lookup: indexFaces(faces, families) };
+        }
+      }
+      for (const face of index.lookup(text)) {
         const following = followed.get(face);
         if (following) {
           if (painted) continue;
@@ -162,6 +219,7 @@ export function followLateFaces<Face extends LateFace>(fonts: Iterable<Face> | u
     },
     stop() {
       stopped = true;
+      index = undefined;
       relay.fire = null;
       relay.arrivedQuietly = null;
       arrivedQuietly.clear();

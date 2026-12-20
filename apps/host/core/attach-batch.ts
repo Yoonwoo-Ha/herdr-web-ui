@@ -5,8 +5,8 @@ export const ATTACH_BATCH_MAX_MS = 150;
 // Even 6x JSON escaping is only 240 KiB: below the 256 KiB watermark and 1 MiB legacy relay limit,
 // and one ACK can arrive in 7.5 s at 32 KiB/s, before the shared pane's 10 s pause limit.
 const ATTACH_FRAME_BYTES = 40 * 1024;
-/** Keep bursts near the display's frame rate even when the viewer is just watching an agent. */
-export const ATTACH_STREAM_COALESCE_MS = 16;
+/** Combine adjacent reads without merging successive redraws from a 120 Hz producer. */
+export const ATTACH_STREAM_COALESCE_MS = 8;
 
 /**
  * Holds a herdr-core attach's first output (the cleared screen and the history hc replays) until hc's first paint

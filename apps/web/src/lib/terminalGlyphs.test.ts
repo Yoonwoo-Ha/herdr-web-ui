@@ -147,6 +147,66 @@ it("refits an active IME syllable when its font arrives without another composit
 });
 
 describe("followLateFaces", () => {
+  it("reads each subset's range only once across draws and picks up added and replaced faces", async () => {
+    let reads = 0;
+    const chunks = Array.from({ length: 86 }, (_, i) => {
+      const range = `U+${(0xac00 + i).toString(16)}`;
+      const chunk = face("Ovis Hangul Mono", range);
+      Object.defineProperty(chunk, "unicodeRange", { get() { reads++; return range; } });
+      return chunk;
+    });
+    const { late, runFrames, arrivals } = follow(chunks);
+    for (let i = 0; i < 50; i++) {
+      if (i % 10 === 0) await Promise.resolve();
+      late.ask(STACK, String.fromCodePoint(0xac00 + i));
+    }
+    expect(reads).toBeLessThanOrEqual(chunks.length);
+    const added = face("Ovis Hangul Mono", "U+D7A3");
+    chunks.push(added);
+    late.ask(STACK, "힣");
+    chunks[51]!.arrive();
+    await chunks[51]!.loaded;
+    runFrames();
+    expect(arrivals()).toBe(0);
+    chunks[49]!.arrive();
+    await chunks[49]!.loaded;
+    runFrames();
+    expect(arrivals()).toBe(1);
+
+    added.arrive();
+    await added.loaded;
+    runFrames();
+    expect(arrivals()).toBe(2);
+    const replacement = face("Ovis Hangul Mono", "U+D7A2");
+    chunks[chunks.length - 1] = replacement;
+    late.ask(STACK, "힢");
+    replacement.arrive();
+    await replacement.loaded;
+    runFrames();
+    expect(arrivals()).toBe(3);
+    late.stop();
+  });
+
+  it("matches across a page boundary and follows a different stack on the same draw", async () => {
+    const crossing = face("Selected", "U+ACFF-AD01");
+    const nearby = face("Selected", "U+AD02");
+    const icon = face("Selected", "U+1F680");
+    const { late, runFrames, arrivals } = follow([crossing, nearby, icon]);
+    late.ask(STACK, "가");
+    late.ask("Selected, monospace", "\uAD00🚀");
+    nearby.arrive();
+    await nearby.loaded;
+    runFrames();
+    expect(arrivals()).toBe(0);
+    for (const chunk of [crossing, icon]) {
+      chunk.arrive();
+      await chunk.loaded;
+      runFrames();
+    }
+    expect(arrivals()).toBe(2);
+    late.stop();
+  });
+
   it("measures again once for faces that arrive between two frames, and again for a later one", async () => {
     const icons = face('"Symbols Nerd Font Mono"', ICON_RANGE);
     const regular = face("Ovis Hangul Mono", HANGUL_RANGE);
