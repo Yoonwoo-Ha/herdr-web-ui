@@ -1,3 +1,4 @@
+import { readBoundedBytes } from "../protocol/bounded-bytes.ts";
 import { isMachinePath, machinePath, wsEventsPath as socketPath } from "../protocol/machines.ts";
 import { SDK_CLIENT_HEADER } from "../protocol/delegation.ts";
 import type { SessionSnapshot } from "../protocol/protocol.ts";
@@ -324,38 +325,9 @@ async function readBoundedErrorBody(response: Response): Promise<unknown> {
       return null;
     }
   }
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
   try {
-    while (true) {
-      const step = await reader.read();
-      if (step.done) break;
-      const chunk = step.value;
-      total += chunk.byteLength;
-      if (total > MAX_ERROR_BODY_BYTES) {
-        try {
-          await reader.cancel();
-        } catch {
-          // ignore
-        }
-        return null;
-      }
-      chunks.push(chunk);
-    }
-  } catch {
-    return null;
-  } finally {
-    reader.releaseLock();
-  }
-  const combined = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    combined.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  try {
-    return JSON.parse(new TextDecoder().decode(combined));
+    const bytes = await readBoundedBytes(response.body, MAX_ERROR_BODY_BYTES);
+    return bytes === null ? null : JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     return null;
   }

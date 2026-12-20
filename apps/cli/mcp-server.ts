@@ -6,6 +6,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { parseArgs } from "node:util";
+import { readBoundedBytes } from "../../packages/protocol/bounded-bytes.ts";
 import {
   createSurface,
   type SurfaceFilter,
@@ -526,35 +527,6 @@ function jsonResponse(status: number, body: unknown, extraHeaders?: Record<strin
   });
 }
 
-async function readBoundedRequestBody(request: Request, maxBytes: number): Promise<Uint8Array | "too_large"> {
-  if (request.body === null) {
-    return new Uint8Array(0);
-  }
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    while (true) {
-      const step = await reader.read();
-      if (step.done) break;
-      const chunk = step.value;
-      total += chunk.byteLength;
-      if (total > maxBytes) {
-        try {
-          await reader.cancel();
-        } catch {
-          // ignore cancellation failure
-        }
-        return "too_large";
-      }
-      chunks.push(chunk);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return concatByteChunks(chunks, total);
-}
-
 /**
  * Starts a loopback-only HTTP MCP server enforcing:
  * - strictly `127.0.0.1` bind host
@@ -672,8 +644,9 @@ export function startMcpHttpServer(handler: McpHandler, options: McpHttpServerOp
         }
       }
 
-      const bodyBytes = await readBoundedRequestBody(request, maxBodyBytes);
-      if (bodyBytes === "too_large") {
+      // A failed cancellation must not mask the 413 response.
+      const bodyBytes = await readBoundedBytes(request.body, maxBodyBytes, () => {});
+      if (bodyBytes === null) {
         return jsonResponse(413, {
           error: {
             kind: "usage",

@@ -1,4 +1,5 @@
 import { INSTALL_ID, noInstalledNotes, noUpdateNotes, readInstalledNotes, readUpdateNotes, REVISION, unmanagedUpdateStatus, updateIpcMessage, type InstalledNotes, type UpdateNotes, type UpdateRequest, type UpdateStatus } from "../../../../packages/protocol/update.ts";
+import { readBoundedBytes } from "../../../../packages/protocol/bounded-bytes.ts";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { isJsonObject, jsonResponse, setRequestRoute } from "../../platform/http.ts";
@@ -95,19 +96,10 @@ async function cancelledInstall(request: Request): Promise<string | null> {
 }
 
 async function smallBody(request: Request): Promise<Record<string, unknown> | null> {
-  if (!request.body) return null;
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > INSTALL_BODY_LIMIT) { await reader.cancel(); return null; }
-    chunks.push(value);
-  }
+  const bytes = await readBoundedBytes(request.body, INSTALL_BODY_LIMIT);
+  if (bytes === null) return null;
   try {
-    const body: unknown = JSON.parse(new TextDecoder().decode(Buffer.concat(chunks)));
+    const body: unknown = JSON.parse(new TextDecoder().decode(bytes));
     return isJsonObject(body) ? body : null;
   } catch { return null; }
 }
