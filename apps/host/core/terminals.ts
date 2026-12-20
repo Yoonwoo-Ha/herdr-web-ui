@@ -32,8 +32,6 @@ export interface TerminalSighting {
   facts(): SightingFacts;
   /** `automatic`: the viewer's terminal made the bytes itself; only a herdr-core stream can tell hc so. */
   write(data: string, automatic?: boolean): boolean | void;
-  /** Notes real user input on this pane's output coalescer(s), returning them to interactive mode. */
-  markInput?(): void;
 }
 
 export function validGeometry(cols: unknown, rows: unknown): { cols: number; rows: number } | null {
@@ -70,16 +68,6 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
   // A viewer that gave up its claim still owns any input its attach is draining.
   const drainingAttachments = new Map<string, { readonly owner: Client; readonly process: PtyAttachment["process"] | WindowsControl }>();
   const dirtyPreviews = new WeakMap<Client, Set<string>>();
-  /** Private observer screen batches per attachment, kept here so markInput reaches every viewer without touching terminal-process.ts. */
-  const screenBatches = new WeakMap<PtyAttachment, Map<Client, AttachBatch>>();
-
-  function markPaneInput(paneId: string): void {
-    const attachment = attachments.get(paneId);
-    if (!attachment || attachment.kind !== "pty") return;
-    attachment.history?.markInput();
-    const batches = screenBatches.get(attachment);
-    if (batches) for (const batch of batches.values()) batch.markInput();
-  }
 
   function follows(client: Client, paneId: string): boolean {
     return !connectionOf(client).closing && client.readyState === WebSocket.OPEN
@@ -247,16 +235,12 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
       reconcileOutput(paneId);
     };
     const batch = new AttachBatch(forward);
-    let batches = screenBatches.get(attachment);
-    if (!batches) screenBatches.set(attachment, batches = new Map());
-    batches.set(client, batch);
     const screen = {
       ready: false,
       get exited() { return stream?.exited ?? Promise.resolve(); },
       askDisplay() { if (screen.ready) stream?.askDisplay(); },
       flow(paused: boolean) { if (paused) stream?.pause(); else stream?.resume(); },
       stop(flush = false) {
-        if (batches?.get(client) === batch) batches.delete(client);
         if (flush) batch.end();
         batch.cancel();
         stream?.kill();
@@ -536,7 +520,6 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
       attachment.history?.cancel();
       for (const screen of attachment.screens?.values() ?? []) screen.stop();
       attachment.screens?.clear();
-      screenBatches.delete(attachment);
     }
     clearTimeout(attachment.retry);
     clearTimeout(attachment.relookup);
@@ -629,7 +612,6 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
   function resizePty(paneId: string, cols: number, rows: number): void {
     const attachment = attachments.get(paneId);
     if (!attachment || attachment.kind === "mirror" || (attachment.cols === cols && attachment.rows === rows)) return;
-    markPaneInput(paneId);
     attachment.history?.flush();
     if (attachments.get(paneId) !== attachment) return;
     attachment.cols = cols;
@@ -741,7 +723,6 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
       },
       write: (data, automatic) => {
         if (fit && (fit.epoch !== epoch || fit.retiring || fit.slot || fit.blocked.has(client))) return false;
-        if (!automatic) markPaneInput(paneId);
         // the connection's typing and its terminal's replies alike, told where each sink takes the bytes
         const writer = typingOf(client.data.connectionId);
         if (lease) return fit?.lease === lease && lease.owner === client && lease.session !== undefined && inputLedger.controller.windowsInput(writer, paneId, lease.session, data);
@@ -750,7 +731,6 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
         if (attachment?.kind === "mirror") return attachment.process.write(data, writer);
         return inputLedger.controller.attached(writer, paneId, process as PtyAttachment["process"], data);
       },
-      markInput: () => markPaneInput(paneId),
     };
   }
 

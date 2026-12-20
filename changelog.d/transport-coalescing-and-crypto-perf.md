@@ -1,7 +1,4 @@
 ### Changed
-- Terminal output batching adapts between 16 ms interactive bursts and 75 ms unattended coalescing,
-  cutting frame count and improving zstd compression during continuous agent output while keeping
-  keystroke echo immediate.
 - Client `pty-ack` frames and host `hc` `FRAME_CREDIT` updates are coalesced by byte threshold and
   quiet timer, reducing upstream flow-control messages under heavy output.
 - Encrypted relay records, `outboundWireByteLength`, and uncompressed `pty-data` serialization avoid

@@ -249,7 +249,6 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
           }
           const named = namedKey();
           if (named !== null) {
-            sighting.markInput?.();
             await inputController.sendKeys(own, message.pane_id, [named], { guard: allowed });
             personTyped(message.pane_id);
             receipt(true);
@@ -258,7 +257,6 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
           }
           if (literalAttach !== null) {
             if (!allowed() || !inputController.typeLiteral(own, message.pane_id, literalAttach, text)) { inputFailed(); return; }
-            sighting.markInput?.();
             typedIntoPty(message.pane_id, text);
             personTyped(message.pane_id);
             attachedReceipt(session, receipt, inputFailed);
@@ -271,7 +269,6 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
             attachedReceipt(session, receipt, inputFailed);
             return;
           }
-          sighting.markInput?.();
           await inputController.sendText(own, message.pane_id, text, { guard: allowed });
           personTyped(message.pane_id);
           receipt(true);
@@ -368,7 +365,6 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
             failed();
             return;
           }
-          sighting.markInput?.();
           typedIntoPty(message.pane_id, bytes);
           personTyped(message.pane_id);
           if (batch.receipts.length) attachedReceipt(coreAttach, settle, failed);
@@ -376,7 +372,6 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
           return;
         }
         try {
-          sighting.markInput?.();
           await inputController.sendKeys(typingOf(client.data.connectionId), message.pane_id, batch.keys, { guard: allowed });
           personTyped(message.pane_id);
         } catch (error) {
@@ -523,7 +518,6 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
           const allowed = () => mayType(client) && standing() === null && typingGuards.queuedTyping(sighting.facts());
           try {
             // one line, no line break and no escape (insertTextProblem): typed as it came, on an attach or a mirror
-            sighting.markInput?.();
             await inputController.sendText(ovisWriter("composer", client.data.connectionId), message.pane_id, message.text, { guard: allowed });
             personTyped(message.pane_id);
           } catch (error) {
