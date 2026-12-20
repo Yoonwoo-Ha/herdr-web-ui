@@ -1,4 +1,4 @@
-import { constants, closeSync, fstatSync, openSync, readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import slugify from "@sindresorhus/slugify";
@@ -9,6 +9,7 @@ import { readProcessBirth } from "../../platform/process-owner.ts";
 import { processStartedAt } from "../../platform/process-start.ts";
 import { reportedAgent } from "../../../../packages/hc/agent-identity.ts";
 import { agentGet, paneProcessInfo } from "../../herdr/client.ts";
+import { flatModelWindows, modelCatalogFingerprint, readModelCatalogText } from "../common/model-catalog.ts";
 import { transcriptInStore as cmdTranscriptInStore, unwrittenSession } from "../common/transcript-store.ts";
 export { transcriptInStore as cmdTranscriptInStore, unwrittenSession } from "../common/transcript-store.ts";
 
@@ -64,7 +65,7 @@ async function modSessionId(paneId: string, { processes, told }: CmdTranscriptOp
   const pid = await cmdPid(paneId, processes);
   if (pid === null) return null;
   const file = join(defaultCmdHome(), CMD_SESSION_DIRECTORY, `${pid}.json`);
-  const text = readCatalog(file);
+  const text = readModelCatalogText(file, MAX_CATALOG_BYTES);
   if (!text) return null;
   const started = processStartedAt(pid);
   if (started !== null && (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0) < started) return null;
@@ -117,43 +118,22 @@ let cmdCatalogCache: { path: string; version: string; windows: Map<string, numbe
 
 const MAX_CATALOG_BYTES = 8 * 1024 * 1024;
 
-/** The catalog's text, read only as a regular file of bounded size: a FIFO there must not block the server. */
-function readCatalog(path: string): string | null {
-  let fd: number | undefined;
-  try {
-    fd = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
-    const stat = fstatSync(fd);
-    return stat.isFile() && stat.size <= MAX_CATALOG_BYTES ? readFileSync(fd, "utf8") : null;
-  } catch { return null; }
-  finally { if (fd !== undefined) closeSync(fd); }
-}
-
 export function cmdContextWindow(model: string, catalogPath = cmdModelCatalogPath()): number | null {
   // the version the chat's live cache checks too (catalogVersion), so both see the same edits
   let version: string;
   try {
     const stat = statSync(catalogPath);
-    version = `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`;
+    version = modelCatalogFingerprint(stat);
   } catch { return null; }
   if (cmdCatalogCache === null || cmdCatalogCache.path !== catalogPath || cmdCatalogCache.version !== version) {
-    const text = readCatalog(catalogPath);
+    const text = readModelCatalogText(catalogPath, MAX_CATALOG_BYTES);
     if (text === null) return null;
     let parsed: unknown;
     try { parsed = JSON.parse(text.replace(/^\uFEFF/, "")); } catch { return null; }
-    const windows = new Map<string, number>();
-    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-      const record = parsed as { models?: unknown };
-      if (Array.isArray(record.models)) {
-        for (const value of record.models) {
-          if (value === null || typeof value !== "object" || Array.isArray(value)) continue;
-          const entry = value as { id?: unknown; contextWindow?: unknown };
-          if (typeof entry.id !== "string") continue;
-          const window = entry.contextWindow;
-          if (typeof window !== "number" || !Number.isFinite(window) || window <= 0) continue;
-          windows.set(entry.id, window);
-        }
-      }
-    }
+    const record = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as { models?: unknown }
+      : null;
+    const windows = flatModelWindows(record?.models);
     cmdCatalogCache = { path: catalogPath, version, windows };
   }
   return cmdCatalogCache.windows.get(model) ?? null;

@@ -1,6 +1,7 @@
-import { closeSync, constants, fstatSync, openSync, readSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { flatModelWindows, modelCatalogFingerprint, readModelCatalogText } from "../common/model-catalog.ts";
 
 /**
  * The context window a pi model runs in.
@@ -92,24 +93,6 @@ function windowsFromModelsJson(provider: PiProvider): Map<string, number | null>
   return models;
 }
 
-/**
- * A flat list of `{ id, contextWindow }` entries, as pi's commandcode cache and model store keep
- * them. Same rules as above for a damaged entry or a window that is not a positive number.
- */
-function windowsFromFlatList(list: unknown): Map<string, number> {
-  const models = new Map<string, number>();
-  if (!Array.isArray(list)) return models;
-  for (const value of list) {
-    if (value === null || typeof value !== "object" || Array.isArray(value)) continue;
-    const model = value as PiModel;
-    if (typeof model.id !== "string") continue;
-    const window = model.contextWindow;
-    if (typeof window !== "number" || !Number.isFinite(window) || window <= 0) continue;
-    models.set(model.id, window);
-  }
-  return models;
-}
-
 type Catalog = Map<string, Map<string, number | null>>;
 
 /** pi's catalogs are short lists of models; a file past this is not one, and is not read whole. */
@@ -121,17 +104,7 @@ const MAX_CATALOG_BYTES = 4 * 1024 * 1024;
  * Exported for the test that hands it that pipe.
  */
 export function readRegularText(path: string): string | null {
-  let fd: number | undefined;
-  try {
-    fd = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
-    const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size > MAX_CATALOG_BYTES) return null;
-    const buffer = Buffer.alloc(Math.min(stat.size, MAX_CATALOG_BYTES) + 1);
-    let length = 0;
-    for (let count = 1; count > 0 && length < buffer.length; length += count) count = readSync(fd, buffer, length, buffer.length - length, null);
-    return length > stat.size ? null : buffer.subarray(0, length).toString("utf8");
-  } catch { return null; }
-  finally { if (fd !== undefined) closeSync(fd); }
+  return readModelCatalogText(path, MAX_CATALOG_BYTES);
 }
 
 const cache = new Map<string, { signature: string; byProvider: Catalog | null }>();
@@ -142,7 +115,7 @@ function readCatalog(path: string, parseCatalog: (parsed: unknown) => Catalog | 
     const stat = statSync(path);
     if (!stat.isFile()) return null;
     // as catalogVersion reads it, so the chat's live cache and this one see the same edits
-    signature = `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`;
+    signature = modelCatalogFingerprint(stat);
   } catch { return null; }
   const cached = cache.get(path);
   if (cached !== undefined && cached.signature === signature) return cached.byProvider;
@@ -171,7 +144,7 @@ function commandCodeCatalog(parsed: unknown): Catalog | null {
   const record = parsed as { models?: unknown };
   if (!Array.isArray(record.models)) return null;
   const byProvider = new Map<string, Map<string, number>>();
-  byProvider.set("commandcode", windowsFromFlatList(record.models));
+  byProvider.set("commandcode", flatModelWindows(record.models));
   return byProvider;
 }
 
@@ -184,7 +157,7 @@ function modelsStoreCatalog(parsed: unknown): Catalog | null {
     if (value === null || typeof value !== "object" || Array.isArray(value)) continue;
     const provider = value as { models?: unknown };
     if (!Array.isArray(provider.models)) continue;
-    byProvider.set(id, windowsFromFlatList(provider.models));
+    byProvider.set(id, flatModelWindows(provider.models));
     found = true;
   }
   return found ? byProvider : null;
@@ -209,7 +182,7 @@ const CATALOGS: { name: string; parse: (p: unknown) => Catalog | null }[] = [
 export function catalogVersion(path: string): string {
   try {
     const stat = statSync(path);
-    return `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`;
+    return modelCatalogFingerprint(stat);
   } catch { return "-"; }
 }
 
