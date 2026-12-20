@@ -1,16 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { key, type Key } from "../services/access/device-store.fixture.ts";
+import { SERVER, member } from "./account-devices.test-helpers.ts";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { exportAccountKey } from "../../../packages/crypto/account-records.ts";
 import { DeviceStore } from "../services/access/devices.ts";
 import { readDeviceRegistry } from "../services/access/device-registry.ts";
 import { relayDevice, relayFixture } from "../relay/test-helpers.ts";
 import { loadRelayIdentity, relayIdentityPath, savedServerId } from "../relay/identity.ts";
 import { PcAccountState } from "./pc-binding.ts";
 
-const ACCOUNT = "acct_1";
-const SERVER_ID = "0123456789abcdef0123456789abcdef";
 const dirs: string[] = [];
 const fixtures: ReturnType<typeof relayFixture>[] = [];
 afterEach(async () => {
@@ -24,29 +23,15 @@ function stateDir(): string {
   return dir;
 }
 
-interface Key { keys: CryptoKeyPair; spki: string }
-async function key(): Promise<Key> {
-  const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
-  return { keys, spki: await exportAccountKey(keys.publicKey) };
-}
-
 function store(dir: string): DeviceStore {
   return new DeviceStore(dir, null, null, { pc: PcAccountState.open(dir) });
 }
 
-async function member(devices: DeviceStore): Promise<Key & { id: string }> {
-  const k = await key();
-  const id = devices.pairRelay(devices.startPairing().code, "Phone", k.spki)!.device.id;
-  devices.linkAccountKey(id, k.spki, k.spki, ACCOUNT);
-  return { ...k, id };
-}
-
-
 async function signIn(devices: DeviceStore, row: Key & { id: string }) {
   const nonce = crypto.getRandomValues(new Uint8Array(32));
-  const message = Buffer.concat([Buffer.from("ovis-relay-auth/1"), nonce, Buffer.from(SERVER_ID)]);
+  const message = Buffer.concat([Buffer.from("ovis-relay-auth/1"), nonce, Buffer.from(SERVER)]);
   const signature = Buffer.from(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, row.keys.privateKey, message)).toString("base64url");
-  return devices.matchRelay(row.id, nonce, signature, SERVER_ID);
+  return devices.matchRelay(row.id, nonce, signature, SERVER);
 }
 
 const rowOrigin = (dir: string, id: string) => (JSON.parse(readFileSync(join(dir, "devices.json"), "utf8")) as { devices: { id: string; origin?: { admit_no: number } }[] }).devices.find((d) => d.id === id)?.origin;
@@ -92,7 +77,6 @@ describe("a safe PC state before any listener (T41, T48)", () => {
     expect(second.pairRelay(pending.code, "Late", (await key()).spki)).toBeNull();
     expect(rowIds(dir)).not.toContain(waiting.device.id);
   });
-
 
   test("P12, T48: a clear the sibling holds ends this folder's binding for good: the store reads the merged file, and a later write keeps it", async () => {
     const [active, sibling] = [stateDir(), stateDir()];
@@ -144,7 +128,6 @@ describe("a safe PC state before any listener (T41, T48)", () => {
     expect(rowIds(sibling)).not.toContain(row.id);
 
   });
-
 
   test("T48: a sibling folder of another relay identity merges none of its rows into this PC", async () => {
     const [dir, sibling] = [stateDir(), stateDir()];

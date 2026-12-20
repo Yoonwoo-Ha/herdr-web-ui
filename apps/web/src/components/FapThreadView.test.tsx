@@ -1,6 +1,6 @@
-import { replyNext, THREAD_HELLO } from "../lib/fap/thread.fixture.ts";
+import { connectThread, directoryRequests, DIRECTORY_HELLO, replyNext, subscribeThread, THREAD_HELLO, threadEvent, waitForDom } from "../lib/fap/thread.fixture.ts";
 import { fakeSocket, socketSupport } from "../lib/fap/socket.fixture.ts";
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act, createElement } from "react";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import type { Transport } from "../lib/transport.ts";
@@ -13,60 +13,41 @@ function FapThreadView(props: FapThreadViewProps) {
   return createElement(SettingsProvider, { children: createElement(ThreadView, props) });
 }
 
-function waitForDom<T>(
-  page: Page,
-  check: () => T | null | undefined,
-  label: string,
-  timeoutMs = 5_000,
-): Promise<T> {
-  const initial = check();
-  if (initial !== null && initial !== undefined) return Promise.resolve(initial);
-  return new Promise<T>((resolve, reject) => {
-    const observer = new page.window.MutationObserver(() => {
-      const found = check();
-      if (found !== null && found !== undefined) {
-        clearTimeout(timer);
-        observer.disconnect();
-        resolve(found);
-      }
-    });
-    const timer = setTimeout(() => {
-      observer.disconnect();
-      reject(new Error(`Timed out waiting for ${label}`));
-    }, timeoutMs);
-    observer.observe(page.container as unknown as Parameters<typeof observer.observe>[0], {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      characterData: true,
-    });
-    const after = check();
-    if (after !== null && after !== undefined) {
-      clearTimeout(timer);
-      observer.disconnect();
-      resolve(after);
-    }
-  });
-}
+const launcherHello = { ...THREAD_HELLO, ops: [...THREAD_HELLO.ops, ...DIRECTORY_HELLO.ops] };
 
 describe("FapThreadView", () => {
-  let page: Page | undefined;
+  let page: Page;
+  beforeEach(() => { page = openPage("https://ovis.test/"); });
+  afterEach(() => page.close());
 
-  afterEach(async () => {
-    if (page !== undefined) {
-      await page.close();
-      page = undefined;
-    }
+  const composer = () => page.one<HTMLTextAreaElement>('textarea[aria-label="Message"]');
+  const render = (props: FapThreadViewProps) => page.render(createElement(FapThreadView, props));
+  const submit = () => act(async () => {
+    page.one("form.fap-composer-row").dispatchEvent(new page.window.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event);
   });
+  function threadSockets() {
+    const sockets: Array<ReturnType<typeof fakeSocket>> = [];
+    const support = linkSupport(() => {
+      const socket = fakeSocket();
+      sockets.push(socket);
+      queueMicrotask(() => socket.open());
+      return socket.socket;
+    }, async () => 426, () => true);
+    return { sockets, support };
+  }
+
+  const setTextareaValue = (textarea: HTMLTextAreaElement, value: string) => {
+    Object.getOwnPropertyDescriptor(page.window.HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, value);
+    textarea.dispatchEvent(new page.window.Event("input", { bubbles: true }) as unknown as Event);
+  };
 
   function findButton(label: string): HTMLButtonElement | undefined {
-    return [...page!.container.querySelectorAll<HTMLButtonElement>("button")].find(
+    return [...page.container.querySelectorAll<HTMLButtonElement>("button")].find(
       (btn) => btn.textContent?.trim() === label || btn.getAttribute("aria-label") === label,
     );
   }
 
   it("offers a terminal only through the active local operating link and checks the target again on click", async () => {
-    page = openPage("https://ovis.test/");
     const fake = fakeSocket();
     const support = socketSupport(fake);
     const threadId = "01929384-bcdf-7888-8444-999999999999";
@@ -80,9 +61,7 @@ describe("FapThreadView", () => {
         return Response.json({ terminal: { paneId: "p1", terminalId: "t1", lifetime: "r1", instanceId: "worker" } });
       },
     } as unknown as Transport;
-    await page.render(createElement(FapThreadView, {
-      threadId, bootId: "boot", support, transport, onShowTerminal: (...args) => { visits.push(args); },
-    }));
+    await render({ threadId, bootId: "boot", support, transport, onShowTerminal: (...args) => { visits.push(args); } });
     expect(reads).toHaveLength(0);
     const hello = await fake.next();
     await act(async () => {
@@ -99,7 +78,6 @@ describe("FapThreadView", () => {
   });
 
   it("renders graceful fallback notice when the host does not offer the structured agent link", async () => {
-    page = openPage("https://ovis.test/");
     let switched = false;
     const support = linkSupport(
       () => {
@@ -111,21 +89,11 @@ describe("FapThreadView", () => {
       () => true,
     );
 
-    await page.render(
-      createElement(FapThreadView, {
-        threadId: "thr-unavail",
-        bootId: "boot-old",
-        harness: "claude",
-        support,
-        onSwitchToTerminal: () => {
-          switched = true;
-        },
-      }),
-    );
+    await render({ threadId: "thr-unavail", bootId: "boot-old", harness: "claude", support, onSwitchToTerminal: () => { switched = true; } });
 
     const notice = await waitForDom(
       page,
-      () => page!.container.querySelector('[data-testid="fap-unavailable"]'),
+      () => page.container.querySelector('[data-testid="fap-unavailable"]'),
       "unavailable notice",
     );
     expect(notice.textContent).toContain("Structured agent mode not offered on this host");
@@ -140,48 +108,34 @@ describe("FapThreadView", () => {
   });
 
   it("renders V2 timeline, usage badge, plan, subagent cancel, request card, pickers, and optimistic interrupt", async () => {
-    page = openPage("https://ovis.test/");
     const fake = fakeSocket();
 
     const support = socketSupport(fake);
 
-    await page.render(
-      createElement(FapThreadView, {
-        threadId: "thr-ui",
-        bootId: "boot-2",
-        harness: "claude",
-        model: "claude-sonnet-4-5",
-        availableModels: ["claude-sonnet-4-5", "claude-opus-4-6"],
-        reasoning: "medium",
-        availableReasoning: ["low", "medium", "high"],
-        support,
-      }),
-    );
+    await render({
+      threadId: "thr-ui",
+      bootId: "boot-2",
+      harness: "claude",
+      model: "claude-sonnet-4-5",
+      availableModels: ["claude-sonnet-4-5", "claude-opus-4-6"],
+      reasoning: "medium",
+      availableReasoning: ["low", "medium", "high"],
+      support,
+    });
 
-    await replyNext(fake, THREAD_HELLO);
-    const subFrame = await fake.next();
-    const subId = subFrame["id"] as number;
-    await fake.next(); // initial credit
+    const subId = await subscribeThread(fake, "thr-ui");
     await act(async () => {
       fake.reply(subId, { sub: subId });
       fake.event(subId, { kind: "cursor", seq: 0 });
       fake.event(subId, { kind: "turn_started", seq: 1, turn_id: "t1", at: "2026-12-11T00:00:00Z", model: "claude-sonnet-4-5" });
       fake.event(subId, {
-        kind: "message_chunk",
-        v: 2,
-        seq: 2,
-        turn_id: "t1",
-        at: "2026-12-11T00:00:01Z",
+        kind: "message_chunk", ...threadEvent(2, 1),
         message_id: "m1",
         role: "assistant",
         content: { type: "text", text: "Working on the UI..." },
       });
       fake.event(subId, {
-        kind: "tool_call",
-        v: 2,
-        seq: 3,
-        turn_id: "t1",
-        at: "2026-12-11T00:00:02Z",
+        kind: "tool_call", ...threadEvent(3, 2),
         tool_call_id: "tc1",
         name: "read_file",
         title: "Inspecting layout",
@@ -189,11 +143,7 @@ describe("FapThreadView", () => {
         content: [{ type: "text", text: "ok" }],
       });
       fake.event(subId, {
-        kind: "plan",
-        v: 2,
-        seq: 4,
-        turn_id: "t1",
-        at: "2026-12-11T00:00:03Z",
+        kind: "plan", ...threadEvent(4, 3),
         plan_id: "p1",
         entries: [
           { id: "e1", text: "Connect thread", status: "completed" },
@@ -201,21 +151,13 @@ describe("FapThreadView", () => {
         ],
       });
       fake.event(subId, {
-        kind: "subagent",
-        v: 2,
-        seq: 5,
-        turn_id: "t1",
-        at: "2026-12-11T00:00:04Z",
+        kind: "subagent", ...threadEvent(5, 4),
         thread: "sub-worker-1",
         title: "Lint helper",
         state: "running",
       });
       fake.event(subId, {
-        kind: "request",
-        v: 2,
-        seq: 6,
-        turn_id: "t1",
-        at: "2026-12-11T00:00:05Z",
+        kind: "request", ...threadEvent(6, 5),
         request_id: "req-42",
         request_kind: "approval",
         approval_kind: "command",
@@ -229,11 +171,7 @@ describe("FapThreadView", () => {
         blocking: true,
       });
       fake.event(subId, {
-        kind: "usage",
-        v: 2,
-        seq: 7,
-        turn_id: "t1",
-        at: "2026-12-11T00:00:06Z",
+        kind: "usage", ...threadEvent(7, 6),
         context_used: 50000,
         context_size: 200000,
         cost: { usd: 0.125 },
@@ -328,31 +266,24 @@ describe("FapThreadView", () => {
   });
 
   it("shows read-only banner and disables composer and pickers when host grants read access", async () => {
-    page = openPage("https://ovis.test/");
     const fake = fakeSocket();
     const support = socketSupport(fake);
 
-    await page.render(
-      createElement(FapThreadView, {
-        threadId: "thr-ro",
-        bootId: "boot-ro",
-        model: "claude-sonnet-4-5",
-        availableModels: ["claude-sonnet-4-5", "claude-opus-4-6"],
-        reasoning: "medium",
-        availableReasoning: ["low", "medium", "high"],
-        support,
-      }),
-    );
+    await render({
+      threadId: "thr-ro",
+      bootId: "boot-ro",
+      model: "claude-sonnet-4-5",
+      availableModels: ["claude-sonnet-4-5", "claude-opus-4-6"],
+      reasoning: "medium",
+      availableReasoning: ["low", "medium", "high"],
+      support,
+    });
 
-    await replyNext(fake, { ...THREAD_HELLO, access: "read" });
-    const subFrame = await fake.next();
-    await fake.next();
-    await act(async () => fake.reply(subFrame["id"], { sub: subFrame["id"] }));
-
+    await connectThread(fake, "thr-ro", { ...THREAD_HELLO, access: "read" });
     expect(page.container.querySelector('[data-testid="fap-readonly-banner"]')?.textContent).toContain(
       "Read-only session",
     );
-    const textarea = page.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+    const textarea = composer();
     expect(textarea.disabled).toBe(true);
     expect(page.container.querySelector<HTMLButtonElement>('button[aria-label="Model"]')!.disabled).toBe(true);
     expect(page.container.querySelector<HTMLButtonElement>('button[aria-label="Reasoning"]')!.disabled).toBe(true);
@@ -360,69 +291,28 @@ describe("FapThreadView", () => {
   });
 
   it("lists existing threads and creates a new thread when mounted without a threadId", async () => {
-    page = openPage("https://ovis.test/");
-    const sockets: ReturnType<typeof fakeSocket>[] = [];
+    const { sockets, support } = threadSockets();
     const selectedEvents: Array<{ threadId: string | undefined; harness?: string | undefined }> = [];
     let switched = false;
 
-    const support = linkSupport(
-      () => {
-        const next = fakeSocket();
-        sockets.push(next);
-        queueMicrotask(() => next.open());
-        return next.socket;
+    await render({
+      bootId: "boot-launcher",
+      harness: "codex",
+      cwd: "/work/project",
+      support,
+      onThreadChange: (threadId, harness) => {
+        selectedEvents.push({ threadId, harness });
       },
-      async () => 426,
-      () => true,
-    );
-
-    await page.render(
-      createElement(FapThreadView, {
-        bootId: "boot-launcher",
-        harness: "codex",
-        cwd: "/work/project",
-        support,
-        onThreadChange: (threadId, harness) => {
-          selectedEvents.push({ threadId, harness });
-        },
-        onSwitchToTerminal: () => {
-          switched = true;
-        },
-      }),
-    );
+      onSwitchToTerminal: () => {
+        switched = true;
+      },
+    });
 
     const launcherSocket = sockets[0]!;
-    const helloFrame = await launcherSocket.next();
-    await act(async () => {
-      launcherSocket.reply(helloFrame["id"], {
-        ...THREAD_HELLO,
-        ops: [...THREAD_HELLO.ops, "thread_list", "thread_create", "harnesses"],
-      });
-    });
-
-    const firstCall = await launcherSocket.next();
-    const secondCall = await launcherSocket.next();
-    const calls = [firstCall, secondCall];
-    const listCall = calls.find((frame) => (frame["params"] as { op?: string } | undefined)?.op === "thread_list");
-    const harnessesCall = calls.find((frame) => (frame["params"] as { op?: string } | undefined)?.op === "harnesses");
-    expect(listCall).toMatchObject({
-      method: "call",
-      params: { op: "thread_list", params: { all_scope: true } },
-    });
-    expect(harnessesCall).toBeDefined();
-
-    await act(async () => {
-      launcherSocket.reply(listCall!["id"], {
-        kind: "ok",
-        threads: [
-          { thread: "thr-existing", name: "Existing Thread", harness: "claude", model: "claude-sonnet-4-5", status: "idle", cwd: "/work/old" },
-        ],
-      });
-      launcherSocket.reply(harnessesCall!["id"], {
-        kind: "ok",
-        harnesses: [{ name: "claude" }, { name: "codex" }],
-      });
-    });
+    const answer = await directoryRequests(launcherSocket, launcherHello);
+    await answer([{ name: "claude" }, { name: "codex" }], [
+      { thread: "thr-existing", name: "Existing Thread", harness: "claude", model: "claude-sonnet-4-5", status: "idle", cwd: "/work/old" },
+    ]);
 
     expect(page.container.querySelector('[data-testid="fap-launcher"]')).not.toBeNull();
     expect(page.container.textContent).toContain("Existing Thread");
@@ -456,38 +346,17 @@ describe("FapThreadView", () => {
   });
 
   it("preserves the composer draft when send fails and clears it only after send succeeds", async () => {
-    page = openPage("https://ovis.test/");
     const fake = fakeSocket();
     const support = socketSupport(fake);
 
-    await page.render(
-      createElement(FapThreadView, {
-        threadId: "thr-draft",
-        bootId: "boot-draft",
-        support,
-      }),
-    );
+    await render({ threadId: "thr-draft", bootId: "boot-draft", support });
 
-    await replyNext(fake, THREAD_HELLO);
-    const subFrame = await fake.next();
-    await fake.next(); // credit
-    await act(async () => fake.reply(subFrame["id"], { sub: subFrame["id"] }));
-
-    const textarea = page.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
-    const setTextareaValue = (value: string) => {
-      Object.getOwnPropertyDescriptor(page!.window.HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, value);
-      textarea.dispatchEvent(new page!.window.Event("input", { bubbles: true }) as unknown as Event);
-    };
-
-    await act(async () => {
-      setTextareaValue("Keep this draft intact");
-    });
+    await connectThread(fake, "thr-draft");
+    const textarea = composer();
+    await page.type(textarea, "Keep this draft intact");
     expect(textarea.value).toBe("Keep this draft intact");
 
-    const form = page.container.querySelector<HTMLFormElement>("form.fap-composer-row")!;
-    await act(async () => {
-      form.dispatchEvent(new page!.window.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event);
-    });
+    await submit();
 
     // Draft is still intact while send is in flight, and stays intact when send fails.
     expect(textarea.value).toBe("Keep this draft intact");
@@ -511,46 +380,31 @@ describe("FapThreadView", () => {
     expect(page.container.querySelector('[role="alert"]')?.textContent).toContain("Ovis host is busy");
 
     // Submit again -> draft clears only once send succeeds.
-    await act(async () => {
-      form.dispatchEvent(new page!.window.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event);
-    });
+    await submit();
     await replyNext(fake, { kind: "ok", thread: "thr-draft", turn_id: "turn-2" });
 
     expect(textarea.value).toBe("");
   });
 
-  it("closes connecting sockets without probing when launcher or thread view unmounts mid-handshake", async () => {
-    for (const threadId of [undefined, "thr-connecting"]) {
-      page = openPage("https://ovis.test/");
-      const fake = fakeSocket();
-      let probeCalls = 0;
-      const support = socketSupport(fake, async () => { probeCalls++; return 200; });
+  it.each([undefined, "thr-connecting"])("closes a connecting socket without probing on unmount (thread: %s)", async (threadId) => {
+    const fake = fakeSocket();
+    let probeCalls = 0;
+    const support = socketSupport(fake, async () => { probeCalls++; return 200; });
 
-      await page.render(
-        createElement(FapThreadView, {
-          ...(threadId !== undefined ? { threadId } : {}),
-          bootId: `boot-unmount-${threadId ?? "launcher"}`,
-          support,
-        }),
-      );
+    await render({ ...(threadId !== undefined ? { threadId } : {}), bootId: `boot-unmount-${threadId ?? "launcher"}`, support });
 
-      const helloFrame = await fake.next();
-      expect(helloFrame["method"]).toBe("hello");
-      expect(fake.closedCount).toBe(0);
+    const helloFrame = await fake.next();
+    expect(helloFrame["method"]).toBe("hello");
+    expect(fake.closedCount).toBe(0);
 
-      // Unmount while hello() is still unanswered.
-      await page.render(null);
-      expect(fake.closedCount).toBe(1);
-      expect(fake.socket.readyState).toBe(3);
-      expect(probeCalls).toBe(0);
-
-      await page.close();
-      page = undefined;
-    }
+    // Unmount while hello() is still unanswered.
+    await page.render(null);
+    expect(fake.closedCount).toBe(1);
+    expect(fake.socket.readyState).toBe(3);
+    expect(probeCalls).toBe(0);
   });
 
   it("renders replayed historical failures silently without alert banners or browser notifications", async () => {
-    page = openPage("https://ovis.test/");
     let browserAlertCalls = 0;
     let notificationCalls = 0;
     (page.window as unknown as { alert?: () => void }).alert = () => {
@@ -564,21 +418,9 @@ describe("FapThreadView", () => {
     const liveEvents: unknown[] = [];
     const support = socketSupport(fake);
 
-    await page.render(
-      createElement(FapThreadView, {
-        threadId: "thr-cold-fail",
-        bootId: "boot-cold-fail",
-        support,
-        onLiveEvent: (event) => liveEvents.push(event),
-      }),
-    );
+    await render({ threadId: "thr-cold-fail", bootId: "boot-cold-fail", support, onLiveEvent: (event) => liveEvents.push(event) });
 
-    await replyNext(fake, THREAD_HELLO);
-    const sub = await fake.next();
-    await fake.next(); // credit
-    const subId = sub["id"] as number;
-    await act(async () => fake.reply(subId, { sub: subId }));
-
+    const subId = await connectThread(fake, "thr-cold-fail");
     await act(async () => {
       fake.event(subId, {
         v: 2,
@@ -595,7 +437,7 @@ describe("FapThreadView", () => {
 
     const notice = await waitForDom(
       page,
-      () => page!.container.querySelector(".fap-notice"),
+      () => page.container.querySelector(".fap-notice"),
       "historical failure notice",
     );
     expect(notice.textContent).toContain("Historical crash");
@@ -627,30 +469,16 @@ describe("FapThreadView", () => {
   });
 
   it("refuses unshowable and subject-less approval requests and disables approval buttons while allowing Decline", async () => {
-    page = openPage("https://ovis.test/");
     const fake = fakeSocket();
     const support = socketSupport(fake);
 
-    await page.render(
-      createElement(FapThreadView, {
-        threadId: "thr-unshowable",
-        bootId: "boot-unshowable",
-        support,
-      }),
-    );
+    await render({ threadId: "thr-unshowable", bootId: "boot-unshowable", support });
 
-    await replyNext(fake, THREAD_HELLO);
-    const sub = await fake.next();
-    await fake.next(); // credit
-    const subId = sub["id"] as number;
+    const subId = await subscribeThread(fake, "thr-unshowable");
     await act(async () => {
       fake.reply(subId, { sub: subId });
       fake.event(subId, {
-        kind: "request",
-        v: 2,
-        seq: 1,
-        turn_id: "t1",
-        at: "2026-12-11T00:00:01Z",
+        kind: "request", ...threadEvent(1),
         request_id: "req-hidden",
         request_kind: "approval",
         approval_kind: "file_change",
@@ -667,7 +495,7 @@ describe("FapThreadView", () => {
 
     const warning = await waitForDom(
       page,
-      () => page!.container.querySelector('[data-testid="fap-request-unshowable"]'),
+      () => page.container.querySelector('[data-testid="fap-request-unshowable"]'),
       "unshowable warning",
     );
     expect(warning.textContent).toContain("Cannot approve: request details could not be shown");
@@ -698,87 +526,39 @@ describe("FapThreadView", () => {
   });
 
   it("isolates drafts per thread on Back/Forward and preserves new text typed while send is in flight", async () => {
-    page = openPage("https://ovis.test/");
-    const sockets: ReturnType<typeof fakeSocket>[] = [];
-    const support = linkSupport(
-      () => {
-        const fake = fakeSocket();
-        sockets.push(fake);
-        queueMicrotask(() => fake.open());
-        return fake.socket;
-      },
-      async () => 426,
-      () => true,
-    );
+    const { sockets, support } = threadSockets();
 
-    const completeConnect = async (fake: ReturnType<typeof fakeSocket>) => {
-      await replyNext(fake, THREAD_HELLO);
-      const sub = await fake.next();
-      await fake.next(); // credit
-      await act(async () => fake.reply(sub["id"], { sub: sub["id"] }));
-    };
+    await render({ threadId: "thr-a", bootId: "boot-drafts", support });
+    await connectThread(sockets[0]!, "thr-a");
 
-    const setTextareaValue = (textarea: HTMLTextAreaElement, value: string) => {
-      Object.getOwnPropertyDescriptor(page!.window.HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, value);
-      textarea.dispatchEvent(new page!.window.Event("input", { bubbles: true }) as unknown as Event);
-    };
-
-    await page.render(
-      createElement(FapThreadView, {
-        threadId: "thr-a",
-        bootId: "boot-drafts",
-        support,
-      }),
-    );
-    await completeConnect(sockets[0]!);
-
-    const textareaA = page.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
-    await act(async () => {
-      setTextareaValue(textareaA, "Draft for Thread A");
-    });
+    const textareaA = composer();
+    await page.type(textareaA, "Draft for Thread A");
     expect(textareaA.value).toBe("Draft for Thread A");
 
     // Simulate Back/Forward navigating to Thread B -> Thread B's textarea must be empty (not Thread A's draft).
-    await page.render(
-      createElement(FapThreadView, {
-        threadId: "thr-b",
-        bootId: "boot-drafts",
-        support,
-      }),
-    );
-    await completeConnect(sockets[1]!);
+    await render({ threadId: "thr-b", bootId: "boot-drafts", support });
+    await connectThread(sockets[1]!, "thr-b");
 
-    const textareaB = page.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+    const textareaB = composer();
     expect(textareaB.value).toBe("");
 
     // Navigate back to Thread A -> Thread A's draft is restored.
-    await page.render(
-      createElement(FapThreadView, {
-        threadId: "thr-a",
-        bootId: "boot-drafts",
-        support,
-      }),
-    );
+    await render({ threadId: "thr-a", bootId: "boot-drafts", support });
     const socketA2 = sockets[2]!;
-    await completeConnect(socketA2);
+    await connectThread(socketA2, "thr-a");
 
-    const textareaA2 = page.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+    const textareaA2 = composer();
     expect(textareaA2.value).toBe("Draft for Thread A");
 
     // Submit on Thread A, type "follow-up" while send is pending, then resolve send -> "follow-up" is preserved!
-    const form = page.container.querySelector<HTMLFormElement>("form.fap-composer-row")!;
-    await act(async () => {
-      form.dispatchEvent(new page!.window.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event);
-    });
+    await submit();
     const sendCall = await socketA2.next();
     expect(sendCall).toMatchObject({
       method: "call",
       params: { op: "thread_send", params: { thread: "thr-a", message: "Draft for Thread A" } },
     });
 
-    await act(async () => {
-      setTextareaValue(textareaA2, "follow-up");
-    });
+    await page.type(textareaA2, "follow-up");
     expect(textareaA2.value).toBe("follow-up");
 
     await act(async () => {
@@ -793,9 +573,7 @@ describe("FapThreadView", () => {
 
     // Each next draft typed while a send is out survives its reply, even when it reads like the sent text.
     for (const [index, retyped] of ["follow-up", "follow-up slower"].entries()) {
-      await act(async () => {
-        form.dispatchEvent(new page!.window.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event);
-      });
+      await submit();
       const again = await socketA2.next();
       await act(async () => {
         setTextareaValue(textareaA2, "");
@@ -808,9 +586,7 @@ describe("FapThreadView", () => {
     }
 
     // With no edit during the send, its reply clears the draft.
-    await act(async () => {
-      form.dispatchEvent(new page!.window.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event);
-    });
+    await submit();
     const last = await socketA2.next();
     await act(async () => {
       socketA2.answer({ jsonrpc: "2.0", id: last["id"], result: { kind: "ok", thread: "thr-a", turn_id: "turn-last" } });
@@ -819,7 +595,6 @@ describe("FapThreadView", () => {
   });
 
   it("keeps the draft typed in a reopened thread when an earlier send from that thread is answered", async () => {
-    page = openPage("https://ovis.test/");
     const fake = fakeSocket();
     const transport: Transport = {
       kind: "native",
@@ -839,13 +614,9 @@ describe("FapThreadView", () => {
         if (match(sent)) return sent;
       }
     };
-    const setTextareaValue = (textarea: HTMLTextAreaElement, value: string) => {
-      Object.getOwnPropertyDescriptor(page!.window.HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, value);
-      textarea.dispatchEvent(new page!.window.Event("input", { bubbles: true }) as unknown as Event);
-    };
     let greeted = false;
     const open = async (threadId: string): Promise<HTMLTextAreaElement> => {
-      await page!.render(createElement(FapThreadView, { threadId, bootId: "boot-client", client }));
+      await render({ threadId, bootId: "boot-client", client });
       if (!greeted) {
         greeted = true;
         const hello = await frame((sent) => sent["method"] === "hello");
@@ -854,9 +625,9 @@ describe("FapThreadView", () => {
       const sub = await frame((sent) => sent["method"] === "subscribe");
       await act(async () => fake.reply(sub["id"], { sub: sub["id"] }));
       return await waitForDom(
-        page!,
+        page,
         () => {
-          const textarea = page!.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]');
+          const textarea = page.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]');
           return textarea !== null && !textarea.disabled ? textarea : null;
         },
         `composer of ${threadId}`,
@@ -869,8 +640,8 @@ describe("FapThreadView", () => {
         setTextareaValue(first, "first");
       });
       await act(async () => {
-        page!.container.querySelector<HTMLFormElement>("form.fap-composer-row")!
-          .dispatchEvent(new page!.window.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event);
+        page.container.querySelector<HTMLFormElement>("form.fap-composer-row")!
+          .dispatchEvent(new page.window.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event);
       });
       const sendCall = await frame((sent) => (sent["params"] as { op?: string } | undefined)?.op === "thread_send");
 
@@ -894,35 +665,15 @@ describe("FapThreadView", () => {
   });
 
   it("keeps a draft typed before the PC's boot id is known once it arrives, and starts over after a restart", async () => {
-    page = openPage("https://ovis.test/");
-    const sockets: ReturnType<typeof fakeSocket>[] = [];
-    const support = linkSupport(
-      () => {
-        const fake = fakeSocket();
-        sockets.push(fake);
-        queueMicrotask(() => fake.open());
-        return fake.socket;
-      },
-      async () => 426,
-      () => true,
-    );
-    const completeConnect = async (fake: ReturnType<typeof fakeSocket>) => {
-      await replyNext(fake, THREAD_HELLO);
-      const sub = await fake.next();
-      await fake.next(); // credit
-      await act(async () => fake.reply(sub["id"], { sub: sub["id"] }));
-    };
-    const composer = () => page!.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+    const { sockets, support } = threadSockets();
+
     const show = async (threadId: string, bootId: string | undefined) => {
-      await page!.render(createElement(FapThreadView, { threadId, bootId, support }));
-      await completeConnect(sockets.at(-1)!);
+      await render({ threadId, bootId, support });
+      await connectThread(sockets.at(-1)!, threadId);
     };
 
     await show("thr-a", undefined);
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(page!.window.HTMLTextAreaElement.prototype, "value")!.set!.call(composer(), "typed before health");
-      composer().dispatchEvent(new page!.window.Event("input", { bubbles: true }) as unknown as Event);
-    });
+    await page.type(composer(), "typed before health");
     const typedIn = composer();
 
     // the PC's health names its boot: the same PC, so the draft and its composer stay
@@ -940,37 +691,20 @@ describe("FapThreadView", () => {
   });
 
   it("names the PC in the launcher title before the roster has, and trusts no harness list across a restart", async () => {
-    page = openPage("https://ovis.test/");
-    const sockets: ReturnType<typeof fakeSocket>[] = [];
-    const support = linkSupport(
-      () => {
-        const next = fakeSocket();
-        sockets.push(next);
-        queueMicrotask(() => next.open());
-        return next.socket;
-      },
-      async () => 426,
-      () => true,
-    );
-    const ops = [...THREAD_HELLO.ops, "thread_list", "thread_create", "harnesses", "models"];
-    const render = (bootId: string) => page!.render(createElement(FapThreadView, { bootId, harness: "codex", support }));
+    const { sockets, support } = threadSockets();
 
-    await render("boot-1");
+    const ops = [...THREAD_HELLO.ops, "thread_list", "thread_create", "harnesses", "models"];
+    const launcherAt = (bootId: string) => render({ bootId, harness: "codex", support });
+
+    await launcherAt("boot-1");
     expect(page.container.querySelector(".fap-thread-title")?.textContent).toBe("Agents on this PC");
     const launcher = sockets[0]!;
-    const hello = await launcher.next();
-    await act(async () => launcher.reply(hello["id"], { ...THREAD_HELLO, ops }));
-    const calls = [await launcher.next(), await launcher.next()];
-    const listCall = calls.find((sent) => (sent["params"] as { op?: string }).op === "thread_list")!;
-    const harnessesCall = calls.find((sent) => (sent["params"] as { op?: string }).op === "harnesses")!;
-    await act(async () => {
-      launcher.reply(listCall["id"], { kind: "ok", threads: [] });
-      launcher.reply(harnessesCall["id"], { kind: "ok", harnesses: ["codex"] });
-    });
+    const answer = await directoryRequests(launcher, { ...THREAD_HELLO, ops });
+    await answer(["codex"]);
     const createBtn = await waitForDom(
       page,
       () => {
-        const button = page!.container.querySelector<HTMLButtonElement>('[data-testid="fap-new-thread-btn"]');
+        const button = page.container.querySelector<HTMLButtonElement>('[data-testid="fap-new-thread-btn"]');
         return button !== null && !button.disabled ? button : null;
       },
       "create enabled",
@@ -981,7 +715,7 @@ describe("FapThreadView", () => {
     await replyNext(launcher, { kind: "ok", thread: "thr-new", harness: "codex" });
 
     // the PC restarts: the launcher's list was that lifetime's, so the thread asks the new host before models
-    await render("boot-2");
+    await launcherAt("boot-2");
     const restarted = sockets.at(-1)!;
     const restartedHello = await restarted.next();
     expect(restartedHello["method"]).toBe("hello");
@@ -994,33 +728,18 @@ describe("FapThreadView", () => {
   });
 
   it("does not send on Enter during IME composition (isComposing, keyCode 229, or compositionstart) and sends on normal Enter", async () => {
-    page = openPage("https://ovis.test/");
     const fake = fakeSocket();
     const support = socketSupport(fake);
 
-    await page.render(
-      createElement(FapThreadView, {
-        threadId: "thr-ime",
-        bootId: "boot-ime",
-        support,
-      }),
-    );
+    await render({ threadId: "thr-ime", bootId: "boot-ime", support });
 
-    const hello = await fake.next();
-    await act(async () => fake.reply(hello["id"], THREAD_HELLO));
-    const sub = await fake.next();
-    await fake.next(); // credit
-    await act(async () => fake.reply(sub["id"], { sub: sub["id"] }));
-
-    const textarea = page.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(page!.window.HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "hello composed");
-      textarea.dispatchEvent(new page!.window.Event("input", { bubbles: true }) as unknown as Event);
-    });
+    await connectThread(fake, "thr-ime");
+    const textarea = composer();
+    await page.type(textarea, "hello composed");
 
     // 1. Enter with isComposing: true must NOT send.
     await act(async () => {
-      const event = new page!.window.KeyboardEvent("keydown", {
+      const event = new page.window.KeyboardEvent("keydown", {
         key: "Enter",
         bubbles: true,
         cancelable: true,
@@ -1031,7 +750,7 @@ describe("FapThreadView", () => {
 
     // 2. Enter with keyCode: 229 (WebKit post-compositionend) must NOT send.
     await act(async () => {
-      const event = new page!.window.KeyboardEvent("keydown", {
+      const event = new page.window.KeyboardEvent("keydown", {
         key: "Enter",
         bubbles: true,
         cancelable: true,
@@ -1043,15 +762,15 @@ describe("FapThreadView", () => {
 
     // 3. Enter between compositionstart and compositionend must NOT send.
     await act(async () => {
-      textarea.dispatchEvent(new page!.window.Event("compositionstart", { bubbles: true }) as unknown as Event);
-      const event = new page!.window.KeyboardEvent("keydown", {
+      textarea.dispatchEvent(new page.window.Event("compositionstart", { bubbles: true }) as unknown as Event);
+      const event = new page.window.KeyboardEvent("keydown", {
         key: "Enter",
         bubbles: true,
         cancelable: true,
         isComposing: false,
       });
       textarea.dispatchEvent(event as unknown as Event);
-      textarea.dispatchEvent(new page!.window.Event("compositionend", { bubbles: true }) as unknown as Event);
+      textarea.dispatchEvent(new page.window.Event("compositionend", { bubbles: true }) as unknown as Event);
     });
 
     // Draft is still untouched and Send button is still enabled (not sending).
@@ -1060,7 +779,7 @@ describe("FapThreadView", () => {
 
     // 4. Normal non-composing Enter sends immediately.
     await act(async () => {
-      const event = new page!.window.KeyboardEvent("keydown", {
+      const event = new page.window.KeyboardEvent("keydown", {
         key: "Enter",
         bubbles: true,
         cancelable: true,
@@ -1077,7 +796,6 @@ describe("FapThreadView", () => {
   });
 
   it("reuses shared transportLinkSupport across unmount and remount with 0 additional probes", async () => {
-    page = openPage("https://ovis.test/");
     let probeCalls = 0;
     let socketOpens = 0;
     const probePath = fapSocketPath();
@@ -1101,15 +819,10 @@ describe("FapThreadView", () => {
       resourceUrl: (path) => path,
     };
 
-    await page.render(
-      createElement(FapThreadView, {
-        bootId: "boot-cache-view",
-        transport,
-      }),
-    );
+    await render({ bootId: "boot-cache-view", transport });
     await waitForDom(
       page,
-      () => page!.container.querySelector('[data-testid="fap-unavailable"]'),
+      () => page.container.querySelector('[data-testid="fap-unavailable"]'),
       "first mount unavailable",
     );
     expect(probeCalls).toBe(1);
@@ -1117,15 +830,10 @@ describe("FapThreadView", () => {
 
     // Unmount and remount with the same transport & bootId -> 0 additional probes.
     await page.render(null);
-    await page.render(
-      createElement(FapThreadView, {
-        bootId: "boot-cache-view",
-        transport,
-      }),
-    );
+    await render({ bootId: "boot-cache-view", transport });
     await waitForDom(
       page,
-      () => page!.container.querySelector('[data-testid="fap-unavailable"]'),
+      () => page.container.querySelector('[data-testid="fap-unavailable"]'),
       "remount unavailable from cache",
     );
     expect(probeCalls).toBe(1);
@@ -1133,33 +841,22 @@ describe("FapThreadView", () => {
   });
 
   it("pins an available surface, defaults to read only and requires explicit consent for a native terminal", async () => {
-    page = openPage("https://ovis.test/");
     const fake = fakeSocket();
     const support = socketSupport(fake);
-    await page.render(createElement(FapThreadView, { bootId: "boot-surface", support }));
-    const hello = await fake.next();
-    await act(async () => {
-      fake.reply(hello["id"], {
-        ...THREAD_HELLO, preset_ceiling: "full-access", ops: [...THREAD_HELLO.ops, "thread_list", "thread_create", "harnesses"],
-      });
-    });
-    const list = await fake.next();
-    const describe = await fake.next();
-    await act(async () => {
-      fake.reply(list["id"], { kind: "ok", threads: [] });
-      fake.reply(describe["id"], { kind: "ok", harnesses: [
+    await render({ bootId: "boot-surface", support });
+    const answer = await directoryRequests(fake, { ...launcherHello, preset_ceiling: "full-access" });
+    await answer([
       { id: "codex", available: false, reason: "binary_missing" },
       { id: "agy", available: true, surfaces: [
         { id: "terminal-interactive", label: "Interactive terminal", available: true, capabilities: { presets: ["full-access"], interactive_terminal: true } },
         { id: "default", label: "Print", available: true, capabilities: { presets: ["full-access", "auto", "read-only"] } },
       ] },
-    ] });
-    });
-    const select = (key: string) => page!.container.querySelector<HTMLSelectElement>(`[data-testid="fap-${key}-select"]`)!;
+    ]);
+    const select = (key: string) => page.container.querySelector<HTMLSelectElement>(`[data-testid="fap-${key}-select"]`)!;
     const choose = async (key: string, value: string) => act(async () => {
       const el = select(key);
       el.value = value;
-      el.dispatchEvent(new page!.window.Event("change", { bubbles: true }) as unknown as Event);
+      el.dispatchEvent(new page.window.Event("change", { bubbles: true }) as unknown as Event);
     });
     const create = page.container.querySelector<HTMLButtonElement>('[data-testid="fap-new-thread-btn"]')!;
     expect([...select("harness").options].map(option => option.value)).toEqual(["agy"]);
@@ -1172,7 +869,7 @@ describe("FapThreadView", () => {
     expect(create.disabled).toBe(true);
     await choose("preset", "full-access");
     expect(create.disabled).toBe(true);
-    const confirm = () => page!.container.querySelector<HTMLInputElement>('[data-testid="fap-confirm-full-access"]')!;
+    const confirm = () => page.container.querySelector<HTMLInputElement>('[data-testid="fap-confirm-full-access"]')!;
     await act(async () => { confirm().click(); });
     expect(create.disabled).toBe(false);
     await choose("surface", "default");
@@ -1193,28 +890,13 @@ describe("FapThreadView", () => {
   });
 
   it("never adds an unoffered URL fap_harness to launcher choices", async () => {
-    page = openPage("https://ovis.test/");
     const fake = fakeSocket();
     const support = socketSupport(fake);
 
-    await page.render(
-      createElement(FapThreadView, {
-        bootId: "boot-launcher-harness",
-        harness: "bogus-url-harness",
-        support,
-      }),
-    );
+    await render({ bootId: "boot-launcher-harness", harness: "bogus-url-harness", support });
 
-    await replyNext(fake, { ...THREAD_HELLO, ops: [...THREAD_HELLO.ops, "thread_list", "thread_create", "harnesses"] });
-    const callA = await fake.next();
-    const callB = await fake.next();
-    const listCall = [callA, callB].find((f) => (f["params"] as { op?: string })?.op === "thread_list")!;
-    const harnessesCall = [callA, callB].find((f) => (f["params"] as { op?: string })?.op === "harnesses")!;
-    await act(async () => {
-      fake.reply(listCall["id"], { kind: "ok", threads: [] });
-      fake.reply(harnessesCall["id"], { kind: "ok", harnesses: ["claude", "codex"] });
-    });
-
+    const answer = await directoryRequests(fake, launcherHello);
+    await answer(["claude", "codex"]);
     const select = page.container.querySelector<HTMLSelectElement>('[data-testid="fap-harness-select"]')!;
     const optionValues = [...select.options].map((opt) => opt.value);
     expect(optionValues).toEqual(["claude", "codex"]);

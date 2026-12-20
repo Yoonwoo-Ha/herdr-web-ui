@@ -21,6 +21,14 @@ import { createServer } from "../index.ts";
 import { RelayService } from "../relay/service.ts";
 import { bounded, relayConnection, TestClock } from "../relay/test-helpers.ts";
 import { registerSnapshotPc } from "./listed-pc.test-helpers.ts";
+import type { MoveRelay, OnePressRelay } from "./relay-port.ts";
+
+// The two account ports must match every method they use, including optional parameters.
+type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+type SameAsService<Port> = false extends { [Method in keyof Port]-?: Method extends keyof RelayService ? Same<Port[Method], RelayService[Method]> : false }[keyof Port] ? false : true;
+type RequireMatch<T extends true> = T;
+export type MoveRelayMatchesService = RequireMatch<SameAsService<MoveRelay>>;
+export type OnePressRelayMatchesService = RequireMatch<SameAsService<OnePressRelay>>;
 
 /** The relay id the harness's sessions sign in to (relayConnection), which a link names. */
 export const SERVER_ID = "0123456789abcdef0123456789abcdef";

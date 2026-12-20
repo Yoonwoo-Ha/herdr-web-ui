@@ -628,13 +628,16 @@ describe("OmO panes' status in place of herdr's", () => {
     expect(statuses(omo.apply(herdr()))["omo"]).toBe("omo/idle");
   });
 
+  const observeTurns = (told: ReturnType<typeof setup>["told"], completions: CompletionTracker) =>
+    told.splice(0).filter(([id, , , turn]) => id === "omo" && turn).map(([id, status, , , rest]) => completions.observe(id, status, "omo", rest));
+
   it("drops a DONE kept from before when the turn after it ended on a model error (#687)", async () => {
     const { omo, told, append } = setup(lines(message("user")));
     const completions = new CompletionTracker(null);
     await omo.refresh(herdr().panes);
     append(message("assistant", "stop"));
     await omo.poll();
-    const settle = () => told.splice(0).filter(([id, , , turn]) => id === "omo" && turn).map(([id, status, , , rest]) => completions.observe(id, status, "omo", rest));
+    const settle = () => observeTurns(told, completions);
     expect(settle()).toEqual(["working", "done"]);
     append(message("user"), failure("Request timed out."));
     await omo.poll();
@@ -642,55 +645,36 @@ describe("OmO panes' status in place of herdr's", () => {
     expect(completions.present(herdr()).panes.find((p) => p.pane_id === "omo")!.agent_status).toBe("idle");
   });
 
-  it("finishes a retry that answered while the pane's session could not be told (#687)", async () => {
-    const { omo, told, append, state } = setup(lines(message("user"), failure("Request timed out.")));
+  it.each(["retry", "another session", "already reported"])("counts a late finish only for the pending retry after a model error: %s (#687)", async (source) => {
+    const { omo, told, append, files, state } = setup(lines(message("user"), failure("Request timed out.")));
     const completions = new CompletionTracker(null);
+    const refresh = async (path: string | null) => {
+      state.discovered.set("omo", { path, startedAt: null });
+      state.clock += 10_000;
+      await omo.refresh(herdr().panes);
+    };
     await omo.refresh(herdr().panes);
-    const settle = () => told.splice(0).filter(([id, , , turn]) => id === "omo" && turn).map(([id, status, , , rest]) => completions.observe(id, status, "omo", rest));
-    expect(settle()).toEqual(["idle"]);
-    state.discovered.set("omo", { path: null, startedAt: null });
-    state.clock += 10_000;
-    await omo.refresh(herdr().panes);
-    append(message("assistant", "stop", LATER));
-    state.discovered.set("omo", { path: FILE, startedAt: null });
-    state.clock += 10_000;
-    await omo.refresh(herdr().panes);
-    expect(settle()).toEqual(["done"]);
-  });
-
-  it("takes no finish from another session's history after a model error (#687)", async () => {
-    const { omo, told, files, state } = setup(lines(message("user"), failure("Request timed out.")));
-    const completions = new CompletionTracker(null);
-    await omo.refresh(herdr().panes);
-    const settle = () => told.splice(0).filter(([id, , , turn]) => id === "omo" && turn).map(([id, status, , , rest]) => completions.observe(id, status, "omo", rest));
-    expect(settle()).toEqual(["idle"]);
-    const other = "/s/2026_01a0f88b-0000-7139-8125-c9cd453b9e17.jsonl";
-    files[other] = lines(message("user"), message("assistant", "stop", LATER));
-    state.discovered.set("omo", { path: other, startedAt: null });
-    state.clock += 10_000;
-    await omo.refresh(herdr().panes);
-    expect(settle()).not.toContain("done");
-    expect(completions.current("omo")).toBe("idle");
-  });
-
-  it("does not finish a retry twice when herdr's word told it while the session could not be (#687)", async () => {
-    const { omo, told, append, state } = setup(lines(message("user"), failure("Request timed out.")));
-    const completions = new CompletionTracker(null);
-    await omo.refresh(herdr().panes);
-    const settle = () => told.splice(0).filter(([id, , , turn]) => id === "omo" && turn).map(([id, status, , , rest]) => completions.observe(id, status, "omo", rest));
-    expect(settle()).toEqual(["idle"]);
-    state.discovered.set("omo", { path: null, startedAt: null });
-    state.clock += 10_000;
-    await omo.refresh(herdr().panes);
-    expect(completions.observe("omo", "working", "omo")).toBe("working");
-    expect(completions.observe("omo", "idle", "omo")).toBe("done");
-    expect(completions.seen("omo")).toBe(true);
-    append(message("assistant", "stop", LATER));
-    state.discovered.set("omo", { path: FILE, startedAt: null });
-    state.clock += 10_000;
-    await omo.refresh(herdr().panes);
-    expect(settle()).not.toContain("done");
-    expect(completions.current("omo")).toBe("idle");
+    expect(observeTurns(told, completions)).toEqual(["idle"]);
+    if (source === "another session") {
+      const other = "/s/2026_01a0f88b-0000-7139-8125-c9cd453b9e17.jsonl";
+      files[other] = lines(message("user"), message("assistant", "stop", LATER));
+      await refresh(other);
+    } else {
+      await refresh(null);
+      if (source === "already reported") {
+        expect(completions.observe("omo", "working", "omo")).toBe("working");
+        expect(completions.observe("omo", "idle", "omo")).toBe("done");
+        expect(completions.seen("omo")).toBe(true);
+      }
+      append(message("assistant", "stop", LATER));
+      await refresh(FILE);
+    }
+    const shown = observeTurns(told, completions);
+    if (source === "retry") expect(shown).toEqual(["done"]);
+    else {
+      expect(shown).not.toContain("done");
+      expect(completions.current("omo")).toBe("idle");
+    }
   });
 
   it("keeps another turn's DONE when a session found anew ends in an old error (#687)", async () => {
@@ -699,7 +683,7 @@ describe("OmO panes' status in place of herdr's", () => {
     expect(completions.observe("omo", "idle", "omo")).toBe("done");
     const { omo, told } = setup(lines(message("user"), failure("Request timed out.")));
     await omo.refresh(herdr().panes);
-    const shown = told.splice(0).filter(([id, , , turn]) => id === "omo" && turn).map(([id, status, , , rest]) => completions.observe(id, status, "omo", rest));
+    const shown = observeTurns(told, completions);
     expect(shown).not.toContain("idle");
     expect(completions.current("omo")).toBe("done");
   });

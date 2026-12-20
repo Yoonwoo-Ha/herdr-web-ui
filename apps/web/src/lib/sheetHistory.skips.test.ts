@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest,
 import { act, createElement, useReducer } from "react";
 import { FILE_PREVIEW_KEY, sheetStep } from "./historyKeys.ts";
 import { backUnderCurrentEntry } from "./historyNavigation.ts";
+import { stubGlobals } from "./test-helpers.ts";
 import { openPage, type Page } from "./page.fixture.ts";
 import { addressBarRefs, useAddressBarOf, type ShownPlace, type Snapshot } from "./useAddressBar.fixture.ts";
 
@@ -10,8 +11,7 @@ import { addressBarRefs, useAddressBarOf, type ShownPlace, type Snapshot } from 
  * the last Back or Forward (Chromium): it is told by `navigator.userActivation` and a Chrome user
  * agent, read once when the module loads, so this file has a browser of its own.
  */
-let originalWindow: PropertyDescriptor | undefined;
-let originalNavigator: PropertyDescriptor | undefined;
+let restoreBrowser: () => void;
 
 /** A history with the browser's key for each entry (kept by a replace, new with a push), the Navigation API's way onto one, and taps. */
 function fakeBrowser() {
@@ -28,6 +28,7 @@ function fakeBrowser() {
   let silentBack = false;
   type Pop = { state: unknown; stopImmediatePropagation: () => void };
   const listeners = new Map<string, Array<(event: Pop) => void>>();
+  const observers = new Set<(event: Pop) => void>();
   type Way = { committed: Promise<void>; finished: Promise<void> };
   /**
    * Traversals asked for by key that are still on their way, by the key they go to. As Chromium does, the first traversal
@@ -103,7 +104,16 @@ function fakeBrowser() {
     muteNextBack: () => { silentBack = true; },
     /** an entry the browser makes by itself, as for a #fragment: none of the page's writers sees it */
     fragment: (href: string) => { entries.splice(index + 1); keys += 1; entries.push({ state: null, href, key: `k${keys}` }); index += 1; },
-    first: (listener: (event: Pop) => void) => { listeners.set("popstate", [listener, ...(listeners.get("popstate") ?? [])]); },
+    observe(listener: (event: Pop) => void, order: "first" | "last" = "last") {
+      observers.add(listener);
+      if (order === "first") listeners.set("popstate", [listener, ...(listeners.get("popstate") ?? [])]);
+      else window.addEventListener("popstate", listener);
+      return () => window.removeEventListener("popstate", listener);
+    },
+    clearObservers() {
+      for (const listener of observers) window.removeEventListener("popstate", listener);
+      observers.clear();
+    },
     tap: () => { activation.isActive = true; for (const listener of listeners.get("pointerup") ?? []) listener({ state: null, stopImmediatePropagation: () => {} }); },
   };
 }
@@ -111,25 +121,70 @@ const fake = fakeBrowser();
 const h = fake.window.history;
 const settled = async () => {
   jest.advanceTimersByTime(1);
-  for (let i = 0; i < 6; i++) await new Promise((resolve) => queueMicrotask(() => resolve(undefined)));
+  // land() queues popstate, which can in turn queue the return to a sheet that refused Back.
+  await new Promise<void>((resolve) => queueMicrotask(resolve));
 };
 let sheetHistory: typeof import("./sheetHistory.ts");
 const enter = (onBack: () => boolean | void, returns = false): (() => void) => { const id = sheetHistory.enterSheet(onBack, null, false, returns); return () => sheetHistory.leaveSheet(id); };
 
+const stay = (onBack: () => boolean | void): (() => void) => { const id = sheetHistory.enterSheet(onBack, null, true); return () => sheetHistory.leaveSheet(id); };
+
+async function backToB() {
+  const start = fake.at();
+  fake.tap();
+  h.pushState({ pane: "b" }, "", "/?pane=b");
+  h.pushState({ pane: "c" }, "", "/?pane=c");
+  h.back(); await settled();
+  return start;
+}
+
 beforeAll(async () => {
-  originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
-  originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
-  Object.defineProperty(globalThis, "window", { configurable: true, writable: true, value: fake.window });
-  Object.defineProperty(globalThis, "navigator", { configurable: true, writable: true, value: { userAgent: "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Mobile Safari/537.36", userActivation: fake.activation } });
+  restoreBrowser = stubGlobals({ window: fake.window, navigator: { userAgent: "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Mobile Safari/537.36", userActivation: fake.activation } });
   const modulePath = "./sheetHistory.ts?sheet-history-skips-test";
   sheetHistory = await import(modulePath);
 });
 beforeEach(() => { jest.useFakeTimers(); });
-afterEach(() => { jest.useRealTimers(); });
-afterAll(() => {
-  if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow); else Reflect.deleteProperty(globalThis, "window");
-  if (originalNavigator) Object.defineProperty(globalThis, "navigator", originalNavigator); else Reflect.deleteProperty(globalThis, "navigator");
-});
+afterEach(() => { fake.clearObservers(); jest.useRealTimers(); });
+afterAll(() => restoreBrowser());
+
+async function refuseBothDirections(keyed: boolean) {
+  const start = await backToB();
+  if (!keyed) {
+    h.replaceState({ pane: "b", shown: true }, "", "/?pane=b");
+    expect((h.state as Record<string, unknown>)["shown"]).toBe(true);
+  }
+  const entry = fake.key();
+  const steps: Array<[boolean, boolean, unknown]> = [];
+  const stopListening = fake.observe((event) => {
+    steps.push([sheetStep.holds(event as unknown as Event), sheetHistory.sheetSteppedOff(), (event.state as Record<string, unknown> | null)?.["pane"] ?? null]);
+  });
+  let asked = 0;
+  const entries = fake.entries.length;
+  const leave = enter(() => { asked += 1; return false; });
+  expect(fake.entries.length).toBe(entries);
+  expect(fake.key()).toBe(entry);
+  for (const [index, direction] of (["back", "forward"] as const).entries()) {
+    h[direction](); await settled();
+    expect(asked).toBe(index + 1);
+    expect(fake.key()).toBe(entry);
+    expect(fake.at()).toBe(start + 1);
+    expect(fake.entries.length).toBe(entries);
+    expect(steps.splice(0)).toEqual([[true, true, direction === "back" ? null : "c"], [true, true, "b"]]);
+  }
+  if (keyed) {
+    fake.tap();
+    expect(fake.at()).toBe(start + 2);
+    h.back(); await settled();
+    expect(asked).toBe(3); expect(fake.at()).toBe(start + 2);
+    expect(steps.map(([held]) => held)).toEqual([false, false]);
+  }
+  stopListening();
+  leave(); await settled();
+  expect(fake.at()).toBe(start + 1);
+  h.back(); await settled();
+  expect(fake.at()).toBe(start);
+  expect(sheetHistory.sheetSteppedOff()).toBe(false);
+}
 
 describe("a phone's sheet where Back skips an entry made with no tap", () => {
   it("waits for a tap to make the entry of a sheet that opened with none, and makes it then", async () => {
@@ -230,7 +285,7 @@ describe("a phone's sheet where Back skips an entry made with no tap", () => {
     let busy = true;
     let asked = 0;
     const own: boolean[] = [];
-    fake.window.addEventListener("popstate", () => { own.push(sheetHistory.sheetSteppedOff()); });
+    fake.observe(() => { own.push(sheetHistory.sheetSteppedOff()); });
     fake.tap();
     const leave = enter(() => { asked += 1; if (busy) return false; });
     const entry = fake.key();
@@ -293,14 +348,13 @@ describe("a phone's sheet where Back skips an entry made with no tap", () => {
     const leaveMenu = enter(() => {});
     const entry = fake.key();
     const pending: Array<["sheet's entry" | "entry under it", boolean]> = [];
-    let listening = true;
-    fake.window.addEventListener("popstate", (event) => {
-      if (listening) pending.push([(event.state as Record<string, unknown> | null)?.["ovis:sheet"] === undefined ? "entry under it" : "sheet's entry", sheetHistory.sheetTraversalPending()]);
+    const stopListening = fake.observe((event) => {
+      pending.push([(event.state as Record<string, unknown> | null)?.["ovis:sheet"] === undefined ? "entry under it" : "sheet's entry", sheetHistory.sheetTraversalPending()]);
     });
     h.back(); await settled();
     expect(pending).toEqual([["entry under it", true], ["sheet's entry", false]]);
     expect(fake.key()).toBe(entry);
-    listening = false;
+    stopListening();
     leaveMenu(); await settled();
     h.back(); await settled();
     leaveDrawer(); await settled();
@@ -333,11 +387,7 @@ describe("a phone's sheet where Back skips an entry made with no tap", () => {
   });
 
   it("tells nothing when the way back for a sheet with no entry that refused Back is dropped: the history is still on another pane's entry", async () => {
-    const start = fake.at();
-    fake.tap();
-    h.pushState({ pane: "b" }, "", "/?pane=b");
-    h.pushState({ pane: "c" }, "", "/?pane=c");
-    h.back(); await settled();
+    const start = await backToB();
     const leave = enter(() => false);
     let over = 0;
     const stop = sheetHistory.onSheetTraversalOver(() => { over += 1; });
@@ -365,7 +415,7 @@ describe("a phone's sheet where Back skips an entry made with no tap", () => {
     // app's listener, after the module's, closes it as the Back that closed the menu is heard, and
     // its own leave runs before that way back lands (a browser lands a traversal later than a timer)
     let closing = true;
-    fake.window.addEventListener("popstate", () => { if (closing) { closing = false; leaveDrawer(); jest.advanceTimersByTime(1); } });
+    fake.observe(() => { if (closing) { closing = false; leaveDrawer(); jest.advanceTimersByTime(1); } });
     h.back(); await settled(); await settled();
     leaveMenu(); await settled();
     expect(fake.at()).toBe(start);
@@ -392,7 +442,7 @@ describe("a phone's sheet where Back skips an entry made with no tap", () => {
     const start = fake.at();
     const address = fake.window.location.href;
     const shown: unknown[] = [];
-    fake.window.addEventListener("popstate", (event) => { shown.push(sheetStep.taking(event as unknown as Event) ? "taken" : (event.state as Record<string, unknown> | null)?.["file"] ?? null); });
+    fake.observe((event) => { shown.push(sheetStep.taking(event as unknown as Event) ? "taken" : (event.state as Record<string, unknown> | null)?.["file"] ?? null); });
     fake.tap();
     h.pushState({ file: "notes.txt" }, "", "/?pane=a&file=notes.txt");
     const fileEntry = fake.key();
@@ -417,7 +467,7 @@ describe("a phone's sheet where Back skips an entry made with no tap", () => {
   it("goes back off that entry when the list closed before the way onto it landed, and the file is not shown again", async () => {
     const start = fake.at();
     const shown: unknown[] = [];
-    fake.window.addEventListener("popstate", (event) => { shown.push(sheetStep.taking(event as unknown as Event) ? "taken" : (event.state as Record<string, unknown> | null)?.["file"] ?? null); });
+    fake.observe((event) => { shown.push(sheetStep.taking(event as unknown as Event) ? "taken" : (event.state as Record<string, unknown> | null)?.["file"] ?? null); });
     fake.tap();
     h.pushState({ file: "notes.txt" }, "");
     h.back(); await settled();
@@ -635,66 +685,26 @@ describe("a phone's sheet where Back skips an entry made with no tap", () => {
     leave(); await settled();
   });
 
-  it("keeps the app where it is when a sheet with no entry of its own refuses Back: the history goes again onto the entry it stood on, and both steps are held", async () => {
-    const start = fake.at();
-    fake.tap();
-    h.pushState({ pane: "b" }, "", "/?pane=b");
-    h.pushState({ pane: "c" }, "", "/?pane=c");
-    h.back(); await settled();
-    const entry = fake.key();
-    const steps: Array<[boolean, boolean, unknown]> = [];
-    let listening = true;
-    fake.window.addEventListener("popstate", (event) => { if (listening) steps.push([sheetStep.holds(event as unknown as Event), sheetHistory.sheetSteppedOff(), (event.state as Record<string, unknown> | null)?.["pane"] ?? null]); });
-    let asked = 0;
-    const entries = fake.entries.length;
-    const leave = enter(() => { asked += 1; return false; });
-    expect(fake.entries.length).toBe(entries); expect(fake.key()).toBe(entry);
-    h.back(); await settled();
-    expect(asked).toBe(1);
-    expect(fake.key()).toBe(entry); expect(fake.entries.length).toBe(entries);
-    expect(steps).toEqual([[true, true, null], [true, true, "b"]]);
-    h.forward(); await settled();
-    expect(asked).toBe(2); expect(fake.key()).toBe(entry);
-    expect(steps.slice(2)).toEqual([[true, true, "c"], [true, true, "b"]]);
-    fake.tap();
-    expect(fake.at()).toBe(start + 2);
-    h.back(); await settled();
-    expect(asked).toBe(3); expect(fake.at()).toBe(start + 2);
-    expect(steps.slice(4).map(([held]) => held)).toEqual([false, false]);
-    listening = false;
-    leave(); await settled();
-    expect(fake.at()).toBe(start + 1);
-    h.back(); await settled();
-    expect(fake.at()).toBe(start);
-  });
+  it("holds both steps when an entryless sheet refuses Back or Forward until the next tap", () => refuseBothDirections(true));
 
   it("answers a listener that hears the event before its own does: the sheets are asked then, and once", async () => {
-    const start = fake.at();
-    fake.tap();
-    h.pushState({ pane: "b" }, "", "/?pane=b");
-    h.pushState({ pane: "c" }, "", "/?pane=c");
-    h.back(); await settled();
+    const start = await backToB();
     const entry = fake.key();
     const held: boolean[] = [];
-    let listening = true;
-    fake.first((event) => { if (listening) held.push(sheetStep.holds(event as unknown as Event)); });
+    const stopListening = fake.observe((event) => { held.push(sheetStep.holds(event as unknown as Event)); }, "first");
     let asked = 0;
     const leave = enter(() => { asked += 1; return false; });
     h.back(); await settled();
     expect(held).toEqual([true, true]);
     expect(asked).toBe(1); expect(fake.key()).toBe(entry);
-    listening = false;
+    stopListening();
     leave(); await settled();
     h.back(); await settled();
     expect(fake.at()).toBe(start);
   });
 
   it("asks the sheet opened last first, and one that refuses keeps Back from the sheets under it", async () => {
-    const start = fake.at();
-    fake.tap();
-    h.pushState({ pane: "b" }, "", "/?pane=b");
-    h.pushState({ pane: "c" }, "", "/?pane=c");
-    h.back(); await settled();
+    const start = await backToB();
     const entry = fake.key();
     let closed = 0;
     const leaveUnder = enter(() => { closed += 1; });
@@ -731,15 +741,10 @@ describe("a phone's sheet where Back skips an entry made with no tap", () => {
   });
 
   it("follows the user's Forward onto the entry a refused Back left, once the request that refused is gone and the way back never landed", async () => {
-    const start = fake.at();
-    fake.tap();
-    h.pushState({ pane: "b" }, "", "/?pane=b");
-    h.pushState({ pane: "c" }, "", "/?pane=c");
-    h.back(); await settled();
+    const start = await backToB();
     const entry = fake.key();
     const held: boolean[] = [];
-    let listening = true;
-    fake.window.addEventListener("popstate", (event) => { if (listening) held.push(sheetStep.holds(event as unknown as Event)); });
+    const stopListening = fake.observe((event) => { held.push(sheetStep.holds(event as unknown as Event)); });
     const leave = enter(() => false);
     fake.drop(true);
     h.back(); await settled();
@@ -749,30 +754,24 @@ describe("a phone's sheet where Back skips an entry made with no tap", () => {
     h.forward(); await settled();
     expect(fake.key()).toBe(entry);
     expect(held).toEqual([true, false]); expect(sheetHistory.sheetSteppedOff()).toBe(false);
-    listening = false;
+    stopListening();
     h.back(); await settled();
     expect(fake.at()).toBe(start);
   });
 
   it("holds the landing of a way back still on its way when the request that refused it closed meanwhile: a sheet that opened since is not asked", async () => {
-    const start = fake.at();
-    fake.tap();
-    h.pushState({ pane: "b" }, "", "/?pane=b");
-    h.pushState({ pane: "c" }, "", "/?pane=c");
-    h.back(); await settled();
+    const start = await backToB();
     const entry = fake.key();
     const leave = enter(() => false);
     const held: boolean[] = [];
     const next: { asked: number; leave?: () => void } = { asked: 0 };
-    let listening = true;
-    fake.window.addEventListener("popstate", (event) => {
-      if (!listening) return;
+    const stopListening = fake.observe((event) => {
       held.push(sheetStep.holds(event as unknown as Event));
       if (next.leave === undefined) { leave(); next.leave = enter(() => { next.asked += 1; }); }
     });
     h.back(); await settled();
     expect(fake.key()).toBe(entry); expect(held).toEqual([true, true]); expect(next.asked).toBe(0);
-    listening = false;
+    stopListening();
     next.leave?.(); await settled();
     h.back(); await settled();
     expect(fake.at()).toBe(start);
@@ -780,14 +779,12 @@ describe("a phone's sheet where Back skips an entry made with no tap", () => {
 });
 
 describe("a sheet that stays up under a navigation which took its entry", () => {
-  const stay = (onBack: () => boolean | void): (() => void) => { const id = sheetHistory.enterSheet(onBack, null, true); return () => sheetHistory.leaveSheet(id); };
 
   it("takes its entry back when the user's Back closes the navigation, and the next Back closes the sheet alone", async () => {
     const start = fake.at();
     const address = fake.window.location.href;
     const shown: unknown[] = [];
-    let listening = true;
-    fake.window.addEventListener("popstate", (event) => { if (listening) shown.push(sheetStep.taking(event as unknown as Event) ? "taken" : (event.state as Record<string, unknown> | null)?.["settings"] ?? null); });
+    const stopListening = fake.observe((event) => { shown.push(sheetStep.taking(event as unknown as Event) ? "taken" : (event.state as Record<string, unknown> | null)?.["settings"] ?? null); });
     let closed = 0;
     fake.tap();
     const leave = stay(() => { closed += 1; });
@@ -805,7 +802,7 @@ describe("a sheet that stays up under a navigation which took its entry", () => 
     expect(shown).toEqual([null, "taken"]);
     h.back(); await settled();
     expect(closed).toBe(1); expect(fake.at()).toBe(start);
-    listening = false;
+    stopListening();
     leave(); await settled();
   });
 
@@ -894,13 +891,11 @@ describe("a phone's sheet where Back skips an entry made with no tap, in a brows
   beforeEach(() => { (fake.window as { navigation?: unknown }).navigation = undefined; });
   afterEach(() => { fake.window.navigation = api; });
   const sheetOn = (): unknown => (h.state as Record<string, unknown> | null)?.["ovis:sheet"];
-  const stay = (onBack: () => boolean | void): (() => void) => { const id = sheetHistory.enterSheet(onBack, null, true); return () => sheetHistory.leaveSheet(id); };
 
   it("goes onto the drawer's entry again when Back closes the menu over it, and the next Back closes the drawer alone", async () => {
     const start = fake.at();
     const own: boolean[] = [];
-    let listening = true;
-    fake.window.addEventListener("popstate", () => { if (listening) own.push(sheetHistory.sheetSteppedOff()); });
+    const stopListening = fake.observe(() => { own.push(sheetHistory.sheetSteppedOff()); });
     let drawerClosed = 0;
     let menuClosed = 0;
     fake.tap();
@@ -918,7 +913,7 @@ describe("a phone's sheet where Back skips an entry made with no tap, in a brows
     h.back(); await settled();
     expect(drawerClosed).toBe(1); expect(fake.at()).toBe(start);
     expect(own).toEqual([true, true, false]);
-    listening = false;
+    stopListening();
     leaveDrawer(); await settled();
     expect(fake.at()).toBe(start);
   });
@@ -961,42 +956,12 @@ describe("a phone's sheet where Back skips an entry made with no tap, in a brows
     expect(fake.at()).toBe(start);
   });
 
-  it("keeps the app where it is when a sheet with no entry of its own refuses Back, and Forward", async () => {
-    const start = fake.at();
-    fake.tap();
-    h.pushState({ pane: "b" }, "", "/?pane=b");
-    h.pushState({ pane: "c" }, "", "/?pane=c");
-    h.back(); await settled();
-    h.replaceState({ pane: "b", shown: true }, "", "/?pane=b");
-    expect((h.state as Record<string, unknown>)["shown"]).toBe(true);
-    const steps: Array<[boolean, boolean, unknown]> = [];
-    let listening = true;
-    fake.window.addEventListener("popstate", (event) => { if (listening) steps.push([sheetStep.holds(event as unknown as Event), sheetHistory.sheetSteppedOff(), (event.state as Record<string, unknown> | null)?.["pane"] ?? null]); });
-    let asked = 0;
-    const entries = fake.entries.length;
-    const leave = enter(() => { asked += 1; return false; });
-    expect(fake.entries.length).toBe(entries); expect(fake.at()).toBe(start + 1);
-    h.back(); await settled();
-    expect(asked).toBe(1); expect(fake.at()).toBe(start + 1); expect(fake.entries.length).toBe(entries);
-    expect(steps).toEqual([[true, true, null], [true, true, "b"]]);
-    h.forward(); await settled();
-    expect(asked).toBe(2); expect(fake.at()).toBe(start + 1);
-    expect(steps.slice(2)).toEqual([[true, true, "c"], [true, true, "b"]]);
-    listening = false;
-    leave(); await settled();
-    h.back(); await settled();
-    expect(fake.at()).toBe(start); expect(sheetHistory.sheetSteppedOff()).toBe(false);
-  });
+  it("holds both steps when an entryless sheet refuses Back or Forward after a replace", () => refuseBothDirections(false));
 
   it("waits no longer than a step takes for a way back that landed nowhere: with the request gone, the user's Forward onto the entry is the app's to follow", async () => {
-    const start = fake.at();
-    fake.tap();
-    h.pushState({ pane: "b" }, "", "/?pane=b");
-    h.pushState({ pane: "c" }, "", "/?pane=c");
-    h.back(); await settled();
+    const start = await backToB();
     const held: boolean[] = [];
-    let listening = true;
-    fake.window.addEventListener("popstate", (event) => { if (listening) held.push(sheetStep.holds(event as unknown as Event)); });
+    const stopListening = fake.observe((event) => { held.push(sheetStep.holds(event as unknown as Event)); });
     const leave = enter(() => false);
     // the request refuses Back, and the step back onto B lands nowhere: a browser with no Navigation API tells nothing of it
     fake.drop(true);
@@ -1008,7 +973,7 @@ describe("a phone's sheet where Back skips an entry made with no tap, in a brows
     h.forward(); await settled();
     expect(fake.at()).toBe(start + 1);
     expect(held).toEqual([true, false]); expect(sheetHistory.sheetSteppedOff()).toBe(false);
-    listening = false;
+    stopListening();
     h.back(); await settled();
     expect(fake.at()).toBe(start);
   });
@@ -1072,7 +1037,7 @@ describe("a phone's sheet where Back skips an entry made with no tap, in a brows
     const stop = sheetHistory.onSheetTraversalOver(() => { over += 1; });
     // the user's jump lands on pane a; the way back onto b's drawer, a step by count, is dropped with no word
     let jumped = false;
-    fake.first(() => { if (!jumped) { jumped = true; fake.drop(true); } });
+    fake.observe(() => { if (!jumped) { jumped = true; fake.drop(true); } }, "first");
     h.go(-2); await settled();
     fake.drop(false);
     expect(fake.at()).toBe(start);
@@ -1126,15 +1091,14 @@ describe("a phone's sheet where Back skips an entry made with no tap, in a brows
     fake.fragment("/?pane=b#notes");
     h.back(); await settled();
     const held: boolean[] = [];
-    let listening = true;
-    fake.window.addEventListener("popstate", (event) => { if (listening) held.push(sheetStep.holds(event as unknown as Event)); });
+    const stopListening = fake.observe((event) => { held.push(sheetStep.holds(event as unknown as Event)); });
     let asked = 0;
     let busy = true;
     const leave = enter(() => { asked += 1; if (busy) return false; });
     h.forward(); await settled();
     expect(asked).toBe(1); expect(fake.at()).toBe(start + 2);
     expect(held).toEqual([false]);
-    listening = false;
+    stopListening();
     fake.tap();
     expect(fake.at()).toBe(start + 3);
     h.back(); await settled();
@@ -1371,7 +1335,7 @@ describe("the address bar over a phone's sheets: a pane's address goes onto that
     const leaveMenu = sheet(() => {});
     // the user's jump lands on a's entry; the way back onto b's drawer, a step by count, is dropped with no word
     let jumped = false;
-    fake.first(() => { if (!jumped) { jumped = true; fake.drop(true); } });
+    fake.observe(() => { if (!jumped) { jumped = true; fake.drop(true); } }, "first");
     await lands(() => h.go(-2));
     fake.drop(false);
     expect(fake.at()).toBe(start); expect(place.paneId).toBe("b");

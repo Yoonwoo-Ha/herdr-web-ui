@@ -6,17 +6,15 @@ const noAgent = async () => null;
 const unreachable = async (): Promise<string | null> => { throw new Error("herdr did not answer"); };
 
 describe("typing into a mirrored pane", () => {
-  test("a pasted block of lines reaches an agent on a mirrored pane as one bracketed paste", async () => {
-    expect(await mirrorInput("line one\rline two", agent)).toBe("\x1b[200~line one\rline two\x1b[201~");
-    expect(await mirrorInput("line one\r\rline three\r", agent)).toBe("\x1b[200~line one\r\rline three\r\x1b[201~");
-    expect(await mirrorInput("line one\nline two", agent)).toBe("\x1b[200~line one\nline two\x1b[201~");
-  });
-
-  test("a pane without an agent gets a pasted block exactly as it came", async () => {
-    expect(await mirrorInput("line one\rline two", noAgent)).toBe("line one\rline two");
-  });
-
-  test("a pasted block goes as it came when herdr cannot say what the pane runs", async () => {
+  test("frames a multiline paste once for an agent, leaving it alone on a shell or a failed lookup (#290)", async () => {
+    for (const raw of ["line one\rline two", "line one\r\rline three\r", "line one\nline two", "한\t글\r\n😀\r\nlast",
+      "\x1b[31mline one\x1b[0m\rline two", "첫 줄\tcolumn\rsecond ✓"]) {
+      const wrapped = `\x1b[200~${raw}\x1b[201~`;
+      expect(await mirrorInput(raw, agent)).toBe(wrapped);
+      expect(await mirrorInput(wrapped, agent)).toBe(wrapped);
+      expect(await mirrorInput(raw, noAgent)).toBe(raw);
+      expect(await mirrorInput(wrapped, noAgent)).toBe(wrapped);
+    }
     expect(await mirrorInput("line one\rline two", unreachable)).toBe("line one\rline two");
   });
 
@@ -27,23 +25,6 @@ describe("typing into a mirrored pane", () => {
       expect(await mirrorInput(typed, counted)).toBe(typed);
     }
     expect(asked).toBe(0);
-  });
-
-  test("a pasted block that holds an escape byte, as coloured output does, is still one paste", async () => {
-    expect(await mirrorInput("\x1b[31mline one\x1b[0m\rline two", agent)).toBe("\x1b[200~\x1b[31mline one\x1b[0m\rline two\x1b[201~");
-  });
-
-  test("a paste the terminal already bracketed is not wrapped again", async () => {
-    const pasted = "\x1b[200~line one\rline two\x1b[201~";
-    expect(await mirrorInput(pasted, agent)).toBe(pasted);
-  });
-
-  test("a composer's canonical submit keeps its one pair, and its bare lines get exactly one for an agent", async () => {
-    const wrapped = "\x1b[200~첫 줄\tcolumn\rsecond ✓\x1b[201~";
-    expect(await mirrorInput(wrapped, agent)).toBe(wrapped);
-    expect(await mirrorInput(wrapped, noAgent)).toBe(wrapped);
-    expect(await mirrorInput("첫 줄\tcolumn\rsecond ✓", agent)).toBe(wrapped);
-    expect(await mirrorInput("첫 줄\tcolumn\rsecond ✓", noAgent)).toBe("첫 줄\tcolumn\rsecond ✓");
   });
 
   test("raw terminal input is not validated here: a marker inside it goes as typed, as before", async () => {

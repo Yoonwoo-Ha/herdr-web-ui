@@ -158,6 +158,13 @@ it("binds a completed answer to one finish and rejects unchanged new-finish resp
   third.turns[0]!.ts = "2026-10-19T00:02:00Z";
   third.turns[0]!.parts[0]!.text = "Third";
   expect(evidence.accept("skipped-scope", 3, third)).toBe(false);
+  // Consecutive gaps in the PC's finish ids can span more than one poll (#1802).
+  for (const id of [1, 3, 103, 106, 205]) {
+    const turn = { ...first.turns[0]!, ts: new Date(id * 1000).toISOString(), parts: [{ ...first.turns[0]!.parts[0]!, text: `Answer ${id}` }] };
+    const page = { source: "codex-transcript" as const, history_id: "rollout", turns: [turn] };
+    expect(evidence.accept("skipped-rollout", id, page)).toBe(true);
+    expect(evidence.accept("skipped-rollout", id - 1, page)).toBe(false);
+  }
   withSavedFinish("pc:epoch:pane", { id: 1, at: 1, answer: evidence.answer("pc:new-epoch:pane", 1) }, () => {
     const reloaded = new ConversationFinishEvidence();
     expect(reloaded.accept("pc:epoch:pane", 2, structuredClone(first))).toBe(false);

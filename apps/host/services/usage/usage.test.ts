@@ -2176,6 +2176,23 @@ describe("the service", () => {
     expect([...f.service["entries"].keys()]).toEqual(["copilot|place-3"]);
   });
 
+  it("keeps a hidden reading through failed discovery and a move, until two completed misses (#3388, #3423)", async () => {
+    const f = copilotAccounts([account("a")]);
+    const checked = (await f.service.report()).providers[0]!.checked_at;
+    expect(checked).toBeString();
+    f.hidden.add("copilot:a");
+    for (const [index, misses] of [0, 1, 0, 2].entries()) {
+      for (let n = 0; n < misses; n++) await f.search([]);
+      f.failing = true;
+      await f.search([]);
+      f.failing = false;
+      now += FRESH_MS;
+      const moved = await f.search([account("a", `place-${index}`, `token-${index}`)]);
+      expect(moved.providers.find((p) => p.key === "copilot:a")?.checked_at).toBe(misses < 2 ? checked : null);
+    }
+    expect(f.reads).toEqual(["token-a"]);
+  });
+
   it("keeps only the most recent missing account's reading after repeated replacements (#3391)", async () => {
     const found = (n: number) => account(`a${n}`, `place-${n}`, `token-${n}`);
     const f = copilotAccounts([found(0)]);

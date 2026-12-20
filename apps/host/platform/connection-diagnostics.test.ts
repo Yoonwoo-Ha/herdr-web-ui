@@ -100,25 +100,17 @@ describe("connection diagnostics", () => {
     expect(records()[1].machine_id).toBeUndefined();
   });
 
-  it("bounds retained failures for peers that never recover", () => {
+  it("reports recovery only for the 128 most recently failing peers (#1838)", () => {
     const { diagnostics, records } = fixture();
-    for (let i = 0; i < 129; i++) diagnostics.failed(`peer-${i}`, "timeout", { operation: "session.snapshot" });
-    diagnostics.recovered("peer-0", { operation: "session.snapshot" });
+    const peers = Array.from({ length: 144 }, (_, n) => `peer.${n}`);
+    const fail = (key: string) => diagnostics.failed(key, "timeout", { operation: key });
+    peers.slice(0, 129).forEach(fail);
     expect(records()).toHaveLength(129);
-    diagnostics.recovered("peer-1", { operation: "session.snapshot" });
-    expect(records()).toHaveLength(130);
-  });
-
-  it("evicts the least recently used key, not the oldest inserted", () => {
-    const { diagnostics, records } = fixture();
-    for (let i = 0; i < 128; i++) diagnostics.failed(`peer-${i}`, "timeout", { operation: "session.snapshot" });
-    diagnostics.failed("peer-0", "timeout", { operation: "session.snapshot" });
-    diagnostics.failed("peer-128", "timeout", { operation: "session.snapshot" });
-    const before = records().length;
-    diagnostics.recovered("peer-0", { operation: "session.snapshot" });
-    expect(records()).toHaveLength(before + 1);
-    diagnostics.recovered("peer-1", { operation: "session.snapshot" });
-    expect(records()).toHaveLength(before + 1);
+    // The first overflow evicts peer 0. Repeated failures move 1 and 3 behind the other 126.
+    for (const key of ["peer.1", "peer.3", "peer.1", ...peers.slice(129)]) fail(key);
+    for (const key of peers) diagnostics.recovered(key, { operation: key });
+    const recovered = records().filter((row) => row.event === "herdr.rpc.recovered");
+    expect(recovered.map((row) => row.operation)).toEqual(["peer.1", "peer.3", ...peers.slice(18)]);
   });
 
   it("does not change connection handling when the log writer throws", () => {

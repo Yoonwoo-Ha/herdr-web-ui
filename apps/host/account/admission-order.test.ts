@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { publicKey as key } from "../services/access/device-store.fixture.ts";
 import { tempFolders } from "../../../packages/protocol/fs-test-helpers.ts";
 import { randomBytes } from "node:crypto";
 import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -16,12 +17,6 @@ afterEach(async () => {
   for (const fixture of fixtures.splice(0)) await fixture.close();
   stateDir.removeAll();
 });
-
-
-async function key(): Promise<string> {
-  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
-  return Buffer.from(await crypto.subtle.exportKey("spki", pair.publicKey)).toString("base64url");
-}
 
 const store = (dir: string) => new DeviceStore(dir, null, null, { pc: PcAccountState.open(dir) });
 
@@ -128,7 +123,6 @@ describe("one admission order per PC (origin and admit_no)", () => {
     expect(row(dir, older.id).origin).toBeUndefined();
     expect(compareAdmission(row(dir, older.id), row(dir, tiedA.id))).toBeNull();
 
-
   });
 
   test("T19: tied or unorderable rows grant no cross-key remote authority", async () => {
@@ -156,7 +150,6 @@ describe("one admission order per PC (origin and admit_no)", () => {
     expect(taken.relay_public_key).toBe("moved-key");
     expect(taken.origin).toBeUndefined();
   });
-
 
   test("T50: only this PC's one-time upgrade pass stamps a row legacy", async () => {
     // (a) the stamp is admit_no 0 with from legacy, and only that

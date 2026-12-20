@@ -1645,16 +1645,14 @@ ${footer}
     ["with a · in its folder", phone.replace("   ~/.claude/plans/plan-add-a-heading-to-th\n   e-readme-mellow-pike.md", "   ~/claude·work/plans/plan-add-a-heading-t\n   o-the-readme-mellow-pike.md")],
   ];
 
-  test.each(screens)("reads the plan with its footer %s", (_footer, screen) => {
+  test.each(screens)("reads a plan only until output follows its footer %s", (_footer, screen) => {
     const prompt = parseInteractivePrompt("claude", screen);
     expect(prompt).toMatchObject({
       kind: "plan", title: "Ready to code?", custom_option_index: 2,
       options: [{ label: "Yes, and use auto mode" }, { label: "Yes, manually approve edits" }, { label: "Tell Claude what to change" }],
     });
     expect(prompt?.body).toContain("Add a heading line");
-  });
-
-  test.each(screens)("reads no plan once output follows its footer %s", (_footer, screen) => {
+    // After the response, the still-visible choices no longer accept input (#2737).
     expect(parseInteractivePrompt("claude", `${screen}\n⏺ User approved Claude's plan\n`)).toBeNull();
     expect(parseInteractivePrompt("claude", `${screen}\n⏺ Updated README.md\n`)).toBeNull();
     expect(parseInteractivePrompt("claude", `${screen}\nREADME.md\n`)).toBeNull();
@@ -1697,9 +1695,10 @@ cancel
       custom_option_index: 2,
     });
     expect(prompt?.question).toStartWith("재현용 테스트 질문입니다.");
-  });
-
-  test("does not take an answered menu above later output for an open one", () => {
+    for (const end of ["\n· Esc to cancel", " · Esc\n  to cancel"]) {
+      const screen = narrow.replace(" · Esc to\ncancel", end);
+      expect(parseInteractivePrompt("claude", screen)?.options).toEqual(prompt!.options);
+    }
     expect(parseInteractivePrompt("claude", narrow + "\n● Done.\n\n> ")).toBeNull();
   });
 });
@@ -1844,6 +1843,11 @@ Enter to select · ↑/↓ to navigate · n to add notes · Tab to switch questi
 
   test("reads the options without the preview box and offers no typed answer", () => {
     const prompt = parseInteractivePrompt("claude", withPreview);
+    // Screens with the same preview box in all the narrow pane columns from #485.
+    for (let column = 24; column <= 45; column++) {
+      const shifted = withPreview.replace(/^(.{0,10}) {24,}(?=[┌│└])/gm, (_, label: string) => label.trimEnd().padEnd(column));
+      expect(parseInteractivePrompt("claude", shifted)?.options, String(column)).toEqual(prompt!.options);
+    }
     expect(prompt).toMatchObject({
       kind: "question", title: "Layout · 1 of 2", question: "Which layout?",
       options: [{ label: "Grid", description: null }, { label: "List", description: null }],
@@ -3266,11 +3270,17 @@ Which approach?
     expect(labels(parseFallbackPrompt("claude", `Pick one:\n\n❯ Alpha\n  Beta\n${footer}\n`))).toEqual(generic);
   });
 
-  test("hashes a framed GJC question without the transcript or ticking status above it", () => {
+  test("hashes a framed GJC question without the transcript or ticking status above it (#1020)", () => {
     const dialog = "──────────────\n\nUse staging only.\n\nWhich approach?\n\n──────────────\n│❯ First     │\n│  Second    │\n──────────────\n\nup/down navigate  enter select  esc cancel\n\n──────────────\n";
     const first = parseFallbackPrompt("gjc", `Earlier output\n◷ 12h23m\n${dialog}`);
     const later = parseFallbackPrompt("gjc", `New output\n◷ 12h24m\n${dialog}`);
     expect(later.id).toBe(first.id);
+    for (let width = 14; width <= 70; width++) {
+      const framed = dialog.replaceAll("─".repeat(14), "─".repeat(width));
+      const before = parseFallbackPrompt("gjc", `Earlier output 9\n◷ 12h9m\n${framed}`);
+      expect(parseFallbackPrompt("gjc", `New output 10\n◷ 12h10m\n${framed}`).id, String(width)).toBe(before.id);
+      expect(parseFallbackPrompt("gjc", framed.replace("approach", "workspace")).id, String(width)).not.toBe(before.id);
+    }
     expect(first.question).toBe("Which approach?");
     expect(first.body).toBe("Use staging only.");
     expect(parseFallbackPrompt("gjc", dialog.replace("Use staging only.", "Use production.")).id).not.toBe(first.id);
@@ -3429,20 +3439,23 @@ Which approach?
   ].join("\n");
   const idOf = (screen: string) => parseFallbackPrompt("claude", screen).id;
 
-  test("keeps its id while only Claude's working line ticks", () => {
+  test("keeps its id while only Claude's working line ticks (#377)", () => {
     // the spinner, the time and the token count move on every second; the prompt does not
     const first = parseFallbackPrompt("claude", underWorkingLine("✢ Tempering… (1m 55s · ↓ 10.0k tokens)"));
     expect(idOf(underWorkingLine("✻ Tempering… (1m 58s · ↓ 10.4k tokens)"))).toBe(first.id);
     expect(idOf(underWorkingLine("· Tempering… (2h 3m 1s · ↑ 1,204 tokens)"))).toBe(first.id);
     expect(idOf(underWorkingLine("* Running the tests… (5s · ↓ 12 tokens · esc to interrupt)"))).toBe(idOf(underWorkingLine("✶ Running the tests… (9s · ↓ 3.1k tokens · esc to interrupt)")));
     expect(first.body).toBe("✢ Tempering… (1m 55s · ↓ 10.0k tokens)");
+    const checking = idOf(underWorkingLine("✢ Checking… (9s · ↓ 9 tokens)"));
+    expect(idOf(underWorkingLine("✶ Checking… (10s · ↓ 19 tokens)"))).toBe(checking);
+    expect(idOf(underWorkingLine("✢ Building… (9s · ↓ 9 tokens)"))).not.toBe(checking);
     const keys = (working: string) => ["Apply the migration to the staging database", working, "Proceed? (y/n)"].join("\n");
     expect(idOf(keys("✢ Tempering… (5s · ↓ 1.0k tokens)"))).toBe(idOf(keys("✶ Tempering… (9s · ↓ 1.3k tokens)")));
     const asked = (working: string) => ["Pick one", "", "❯ 1. One", "  2. Two", working, "Enter to select"].join("\n");
     expect(idOf(asked("✢ Tempering… (5s · ↓ 1.0k tokens)"))).toBe(idOf(asked("✶ Tempering… (9s · ↓ 1.3k tokens)")));
   });
 
-  test("keeps its id while only omp's status row ticks (#3412)", () => {
+  test("keeps its id while only omp's status row ticks (#3412, #3413)", () => {
     // omp's status row under its panel, as omp 18.12.6 draws it: spinner, elapsed time, then the model, folder and context
     const row = (lead: string, model = "Ask fixture") => ` ${lead} · ⬢ ${model} · 🗑 …PsA/home/fixture · ◫ 5.7%/131K ⟲`;
     const underStatus = (status: string, cursor = 0) => [
@@ -3452,10 +3465,13 @@ Which approach?
     ].join("\n");
     const ompId = (screen: string) => parseFallbackPrompt("omp", screen).id;
     // the spinner and the elapsed time move every second; the question does not
-    expect(ompId(underStatus(row("⠋ 6m 0s")))).toBe(ompId(underStatus(row("⠙ 6m 1s"))));
+    const initial = underStatus(row("⠋ 6m 0s"));
+    const id = ompId(initial);
+    for (const tick of ["⠙ 6m 1s", "⠋ 6m 9s", "⠙ 6m 10s", "⠙ 6m 59s"]) expect(ompId(underStatus(row(tick)))).toBe(id);
+    expect(ompId(initial.replace("Run the tests?", "Run the build?"))).not.toBe(id);
     expect(ompId(underStatus(row("⠸ 1h 2m 3s")))).toBe(ompId(underStatus(row("⠋ 0s"))));
-    expect(ompId(underStatus(row("⠋ 6m 0s"), 0))).not.toBe(ompId(underStatus(row("⠋ 6m 0s"), 1)));
-    expect(ompId(underStatus(row("⠋ 6m 0s")))).not.toBe(ompId(underStatus(row("⠋ 6m 0s", "Other model"))));
+    expect(id).not.toBe(ompId(underStatus(row("⠋ 6m 0s"), 1)));
+    expect(id).not.toBe(ompId(underStatus(row("⠋ 6m 0s", "Other model"))));
     // only the last line is omp's status row: one shaped like it inside the question is read as written
     const asking = (line: string) => [line, "", "❯ 1. Yes", "  2. No", "", "Enter to select · ↑/↓ to navigate · Esc to cancel"].join("\n");
     expect(ompId(asking(row("⠋ 1m 0s")))).not.toBe(ompId(asking(row("⠋ 2m 0s"))));

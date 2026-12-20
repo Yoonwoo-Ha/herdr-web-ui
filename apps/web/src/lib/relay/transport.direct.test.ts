@@ -202,6 +202,14 @@ async function transportFor(pc: Awaited<ReturnType<typeof pcFixture>>, store: Me
 
 const withoutDirect = ({ direct: _direct, ...rest }: RelayOffer): RelayOffer => rest;
 
+/** Accept the socket and assign it, but never finish the handshake. */
+function silentCarrier() {
+  const silent = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request, server) => server.upgrade(request) ? undefined : new Response(null, { status: 426 }),
+    websocket: { open: (socket) => { socket.send(JSON.stringify({ type: "assigned", connection_id: "ab".repeat(16) })); }, message() {} } });
+  cleanup.push(() => silent.stop(true));
+  return { port: silent.port, socket: () => new WebSocket(`ws://127.0.0.1:${silent.port}/v1/ws?v=1`) };
+}
+
 describe("direct carriers in the relay transport", () => {
   it("pairs through the relay when an offer carries no direct hints, then moves to the PC's direct carrier on its own", async () => {
     const pc = await pcFixture();
@@ -569,9 +577,7 @@ describe("racing the relay at the start", () => {
   }
 
   it("opens the relay too while the saved direct carrier stays silent, before giving up on it", async () => {
-    const silent = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request, server) => server.upgrade(request) ? undefined : new Response(null, { status: 426 }),
-      websocket: { open: (socket) => { socket.send(JSON.stringify({ type: "assigned", connection_id: "ab".repeat(16) })); }, message() {} } });
-    cleanup.push(() => silent.stop(true));
+    const silent = silentCarrier();
     const { pc, store, saved } = await paired();
     const order: string[] = [];
     const openChannel = (channelOffer: RelayOffer, options?: RelayChannelOptions): Promise<RelayChannel> => {
@@ -579,7 +585,7 @@ describe("racing the relay at the start", () => {
       else options.signal?.addEventListener("abort", () => order.push("direct given up"), { once: true });
       return pc.openChannel(channelOffer, options);
     };
-    const transport = await transportFor(pc, store, saved, { openChannel, directSocket: () => new WebSocket(`ws://127.0.0.1:${silent.port}/v1/ws?v=1`) });
+    const transport = await transportFor(pc, store, saved, { openChannel, directSocket: silent.socket });
     expect(order[0]).toBe("relay");
     expect(transport.route).toBe("relay");
   });
@@ -621,9 +627,7 @@ describe("racing the relay at the start", () => {
   });
 
   it("races the PC's Tailscale carrier too when a saved LAN address stays silent", async () => {
-    const silent = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request, server) => server.upgrade(request) ? undefined : new Response(null, { status: 426 }),
-      websocket: { open: (socket) => { socket.send(JSON.stringify({ type: "assigned", connection_id: "ab".repeat(16) })); }, message() {} } });
-    cleanup.push(() => silent.stop(true));
+    const silent = silentCarrier();
     const { pc, store, saved } = await paired();
     const port = pc.service.status().direct!.carriers.at(-1)!.split(":").at(-1);
     const tailscale = `ws://100.64.0.7:${port}`;
@@ -637,7 +641,7 @@ describe("racing the relay at the start", () => {
         socket.addEventListener("open", () => tailscaleUp.resolve([...lanOpen]), { once: true });
         return socket;
       }
-      const socket = new WebSocket(`ws://127.0.0.1:${silent.port}/v1/ws?v=1`);
+      const socket = silent.socket();
       lanOpen.add(url);
       socket.addEventListener("close", () => lanOpen.delete(url), { once: true });
       return socket;
@@ -653,9 +657,7 @@ describe("racing the relay at the start", () => {
   it("keeps a native socket for the PC's Tailscale carrier behind two silent LAN addresses", async () => {
     // Given a phone away from home whose plugin opens two sockets at most (OvisDirectPlugin MAX_SOCKETS), and a PC
     // that names two LAN addresses, silent from here, before its Tailscale one
-    const silent = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request, server) => server.upgrade(request) ? undefined : new Response(null, { status: 426 }),
-      websocket: { open: (socket) => { socket.send(JSON.stringify({ type: "assigned", connection_id: "ab".repeat(16) })); }, message() {} } });
-    cleanup.push(() => silent.stop(true));
+    const silent = silentCarrier();
     const { pc, store, saved } = await paired();
     const port = pc.service.status().direct!.carriers.at(-1)!.split(":").at(-1);
     const tailscale = `ws://100.64.0.7:${port}`;
@@ -691,9 +693,7 @@ describe("racing the relay at the start", () => {
   });
 
   it("gives the PC's Tailscale carrier its whole budget while LAN carriers queue in the other socket", async () => {
-    const silent = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request, server) => server.upgrade(request) ? undefined : new Response(null, { status: 426 }),
-      websocket: { open: (socket) => { socket.send(JSON.stringify({ type: "assigned", connection_id: "ab".repeat(16) })); }, message() {} } });
-    cleanup.push(() => silent.stop(true));
+    const silent = silentCarrier();
     const { pc, store, saved } = await paired();
     const port = pc.service.status().direct!.carriers.at(-1)!.split(":").at(-1);
     const tailscale = `ws://100.64.0.7:${port}`;
@@ -713,7 +713,7 @@ describe("racing the relay at the start", () => {
     };
     const socketFor = (url: string): WebSocket => {
       if (url.startsWith(tailscale)) return new WebSocket(url.replace("ws://100.64.0.7:", "ws://127.0.0.1:"));
-      const socket = new WebSocket(`ws://127.0.0.1:${silent.port}/v1/ws?v=1`);
+      const socket = silent.socket();
       socket.addEventListener("close", () => { closesDelivered++; }, { once: true });
       return socket;
     };
@@ -731,12 +731,10 @@ describe("racing the relay at the start", () => {
   });
 
   it("gives the carrier a probe proved its whole budget on the switch, past two silent LAN addresses", async () => {
-    const silent = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request, server) => server.upgrade(request) ? undefined : new Response(null, { status: 426 }),
-      websocket: { open: (socket) => { socket.send(JSON.stringify({ type: "assigned", connection_id: "ab".repeat(16) })); }, message() {} } });
-    cleanup.push(() => silent.stop(true));
+    const silent = silentCarrier();
     const pc = await pcFixture(["ws://10.0.0.8:9", "ws://10.0.0.9:9"]);
     const lan = `ws://${LAN}:${pc.service.status().direct!.carriers.at(-1)!.split(":").at(-1)}`;
-    const socketFor = (url: string): WebSocket => url.startsWith(lan) ? pc.directSocket(url) : new WebSocket(`ws://127.0.0.1:${silent.port}/v1/ws?v=1`);
+    const socketFor = (url: string): WebSocket => url.startsWith(lan) ? pc.directSocket(url) : silent.socket();
     let paired = false;
     const third = deferred<void>();
     const openChannel = async (channelOffer: RelayOffer, options?: RelayChannelOptions): Promise<RelayChannel> => {
@@ -751,9 +749,7 @@ describe("racing the relay at the start", () => {
   }, 20_000);
 
   it("still tries a third LAN carrier behind two silent ones within the budget", async () => {
-    const silent = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request, server) => server.upgrade(request) ? undefined : new Response(null, { status: 426 }),
-      websocket: { open: (socket) => { socket.send(JSON.stringify({ type: "assigned", connection_id: "ab".repeat(16) })); }, message() {} } });
-    cleanup.push(() => silent.stop(true));
+    const silent = silentCarrier();
     const { pc, store, saved } = await paired();
     // the third is the carrier the offer names too, so the race has three, not four
     const third = store.saved!.direct!.at(-1)!;
@@ -784,7 +780,7 @@ describe("racing the relay at the start", () => {
     const socketFor = (url: string): WebSocket => {
       if (open >= 2) { refused.push(url); return new WebSocket("ws://127.0.0.1:1/v1/ws?v=1"); }
       open++;
-      const socket = new WebSocket(`ws://127.0.0.1:${silent.port}/v1/ws?v=1`);
+      const socket = silent.socket();
       socket.addEventListener("close", () => { open--; closesDelivered++; }, { once: true });
       return socket;
     };
@@ -808,9 +804,7 @@ describe("racing the relay at the start", () => {
   });
 
   it("leaves no timer on its clock when the race ends while a lane waits for the plugin to let a socket go", async () => {
-    const silent = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request, server) => server.upgrade(request) ? undefined : new Response(null, { status: 426 }),
-      websocket: { open: (socket) => { socket.send(JSON.stringify({ type: "assigned", connection_id: "ab".repeat(16) })); }, message() {} } });
-    cleanup.push(() => silent.stop(true));
+    const silent = silentCarrier();
     const { pc, store, saved } = await paired();
     store.saved = { ...store.saved!, direct: ["ws://10.0.0.8:9", "ws://10.0.0.9:9", "ws://10.0.0.10:9"] };
     const clock = new TestClock();
@@ -826,7 +820,7 @@ describe("racing the relay at the start", () => {
     };
     // a plugin that keeps each socket's place past its close (iOS: up to 5 s): none is let go during this race
     const held = (): RelaySocket => {
-      const inner = new WebSocket(`ws://127.0.0.1:${silent.port}/v1/ws?v=1`);
+      const inner = silent.socket();
       return {
         get binaryType() { return inner.binaryType; }, set binaryType(value) { inner.binaryType = value; },
         get readyState() { return inner.readyState; },
@@ -903,11 +897,8 @@ describe("racing the relay at the start", () => {
 
   it("gives direct a 100 ms head start before starting the relay", async () => {
     expect(DIRECT_HEAD_START_MS).toBe(100);
-    const silent = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request, server) => server.upgrade(request) ? undefined : new Response(null, { status: 426 }),
-      websocket: { open: (socket) => { socket.send(JSON.stringify({ type: "assigned", connection_id: "ab".repeat(16) })); }, message() {} } });
-    cleanup.push(() => silent.stop(true));
+    const silent = silentCarrier();
     const { pc, store, saved } = await paired();
-    const silentSocket = (): WebSocket => new WebSocket(`ws://127.0.0.1:${silent.port}/v1/ws?v=1`);
 
     const clock = new TestClock();
     let relayStarts = 0;
@@ -917,7 +908,7 @@ describe("racing the relay at the start", () => {
       else directStarted.resolve();
       return pc.openChannel(channelOffer, options);
     };
-    const connecting = openRelayTransport(saved, { store, openChannel: open, directSocket: silentSocket, clock });
+    const connecting = openRelayTransport(saved, { store, openChannel: open, directSocket: silent.socket, clock });
     await bounded(directStarted.promise);
     clock.advance(DIRECT_HEAD_START_MS - 1);
     expect(relayStarts).toBe(0);
@@ -931,9 +922,7 @@ describe("racing the relay at the start", () => {
 
 describe("direct carriers that do not all answer", () => {
   it("comes back on the carrier that proved to be the PC, past one that stays silent", async () => {
-    const silent = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request, server) => server.upgrade(request) ? undefined : new Response(null, { status: 426 }),
-      websocket: { open: (socket) => { socket.send(JSON.stringify({ type: "assigned", connection_id: "ab".repeat(16) })); }, message() {} } });
-    cleanup.push(() => silent.stop(true));
+    const silent = silentCarrier();
     const pc = await pcFixture([`ws://10.0.0.8:${silent.port}`]);
     const store = new MemoryStore();
     const socketFor = (url: string): WebSocket => new WebSocket(url.replace(`ws://${LAN}:`, "ws://127.0.0.1:").replace("ws://10.0.0.8:", "ws://127.0.0.1:"));
@@ -1180,9 +1169,7 @@ describe("probing a direct carrier", () => {
   });
 
   it("leaves nothing running after a host that is not the PC never answers the handshake", async () => {
-    const silent = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request, server) => server.upgrade(request) ? undefined : new Response(null, { status: 426 }),
-      websocket: { open: (socket) => { socket.send(JSON.stringify({ type: "assigned", connection_id: "ab".repeat(16) })); }, message() {} } });
-    cleanup.push(() => silent.stop(true));
+    const silent = silentCarrier();
     const live = new Set<unknown>();
     const { setInterval: realSet, clearInterval: realClear } = globalThis;
     globalThis.setInterval = ((callback: () => void, ms?: number) => { const id = realSet(callback, ms); live.add(id); return id; }) as typeof setInterval;

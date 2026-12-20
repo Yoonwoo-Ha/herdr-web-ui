@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tempFolders } from "../../../packages/protocol/fs-test-helpers.ts";
+import { key, type Key } from "../services/access/device-store.fixture.ts";
+import { ACCOUNT, SERVER, member } from "./account-devices.test-helpers.ts";
 import { join } from "node:path";
-import { exportAccountKey, newRecordId } from "../../../packages/crypto/account-records.ts";
+import { newRecordId } from "../../../packages/crypto/account-records.ts";
 import { DeviceStore } from "../services/access/devices.ts";
 import { applyAccountRecords } from "./records.ts";
 import { accountDeviceId, signAccountRecord } from "../../../packages/crypto/account-records.ts";
@@ -11,20 +12,11 @@ import { readFileSync } from "node:fs";
 import { AccountDeviceStore } from "./account-devices.ts";
 import { PcAccountState } from "./pc-binding.ts";
 
-const ACCOUNT = "acct_1";
-const SERVER = "0123456789abcdef0123456789abcdef";
-const dirs: string[] = [];
-afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
-
-interface Key { keys: CryptoKeyPair; spki: string }
-async function key(): Promise<Key> {
-  const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
-  return { keys, spki: await exportAccountKey(keys.publicKey) };
-}
+const newDir = tempFolders("s2-25-signin-");
+afterEach(newDir.removeAll);
 
 /** A PC in ACCOUNT with its real binding, and the account rows attached to its device store. */
-function pc(dir = mkdtempSync(join(tmpdir(), "s2-25-signin-")), admits?: (key: string, account: string) => boolean) {
-  if (!dirs.includes(dir)) dirs.push(dir);
+function pc(dir = newDir(), admits?: (key: string, account: string) => boolean) {
   const binding = PcAccountState.open(dir);
   const devices = new DeviceStore(dir, null, null, { pc: binding });
   const clock = { now: Date.now() };
@@ -37,13 +29,6 @@ function pc(dir = mkdtempSync(join(tmpdir(), "s2-25-signin-")), admits?: (key: s
   });
   devices.attachAccountRows(rows);
   return { devices, rows, clock, dir, binding };
-}
-
-async function member(devices: DeviceStore): Promise<Key & { id: string }> {
-  const k = await key();
-  const id = devices.pairRelay(devices.startPairing().code, "Phone", k.spki)!.device.id;
-  devices.linkAccountKey(id, k.spki, k.spki, ACCOUNT);
-  return { ...k, id };
 }
 
 function listed(...keys: Key[]) {
@@ -160,8 +145,6 @@ describe("S2-25 an account-joined row signs in by relay AUTH (S21, S25, T35)", (
     expect(devices.sessionRow(row!.id)).toEqual({ role: "drive", key: phone.spki, provisional: false });
   });
 
-
-
   test("T54: a proved sign-in and each request of the row's session are the use this PC sees, written once a day", async () => {
     const { devices, rows, clock } = pc();
     await member(devices);
@@ -175,7 +158,6 @@ describe("S2-25 an account-joined row signs in by relay AUTH (S21, S25, T35)", (
     expect(devices.sessionRow(row!.id)).not.toBeNull();
     expect(rows.usedReport()).toEqual([{ key: phone.spki, day: new Date(clock.now).toISOString().slice(0, 10) }]);
   });
-
 
   test("pairing a listed key replaces its account row without changing the key", async () => {
     const { devices, rows } = pc();

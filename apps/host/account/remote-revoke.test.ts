@@ -1,22 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { exportAccountKey, newRecordId, signAccountRecord } from "../../../packages/crypto/account-records.ts";
+import { key, type Key } from "../services/access/device-store.fixture.ts";
+import { ACCOUNT, SERVER, member } from "./account-devices.test-helpers.ts";
+import { newRecordId, signAccountRecord } from "../../../packages/crypto/account-records.ts";
 import { handleDeviceRequest } from "../services/access/device-requests.ts";
-import type { DeviceStore } from "../services/access/devices.ts";
 import { handleRequest } from "../routes/dispatch.ts";
 import { relayConnection, relayFixture } from "../relay/test-helpers.ts";
 import { applyAccountRecords } from "./records.ts";
 import { memberSnapshotPc } from "./listed-pc.test-helpers.ts";
 
-const ACCOUNT = "acct_1";
-const SERVER_ID = "0123456789abcdef0123456789abcdef";
 const fixtures: ReturnType<typeof relayFixture>[] = [];
 afterEach(async () => { for (const fixture of fixtures.splice(0)) await fixture.close(); });
-
-interface Key { keys: CryptoKeyPair; spki: string }
-async function key(): Promise<Key> {
-  const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
-  return { keys, spki: await exportAccountKey(keys.publicKey) };
-}
 
 function pc(token = "") {
   const f = relayFixture(false, { accountOpensAll: true, token });
@@ -28,14 +21,6 @@ function snapshotPc() {
   const { fixture: f, firstRead } = memberSnapshotPc();
   fixtures.push(f);
   return { f, devices: f.app.context.services.devices, firstRead };
-}
-
-/** A drive member of the account here, admitted now: each one joins this PC after the ones before it. */
-async function member(devices: DeviceStore): Promise<Key & { id: string }> {
-  const k = await key();
-  const id = devices.pairRelay(devices.startPairing().code, "Phone", k.spki)!.device.id;
-  devices.linkAccountKey(id, k.spki, k.spki, ACCOUNT);
-  return { ...k, id };
 }
 
 /** A request from `caller` through the relay, signed in with its key. */
@@ -145,24 +130,14 @@ describe("remote Revokes reach account rows regardless of age", () => {
     expect(body?.devices.find((row: { id: string }) => row.id === target.id)).not.toHaveProperty("remote_revoke");
   });
 
-  test("R1/T19: self-Revoke does not extend to an older twin", async () => {
+  test("R1/T19: self-Revoke cannot remove either twin of the same key", async () => {
     const { devices, firstRead } = snapshotPc();
     const older = await member(devices);
     await firstRead();
     const later = devices.pairRelay(devices.startPairing().code, "Later", older.spki);
     if (later === null) throw new Error("Could not set up duplicate rows");
-
-    expect(devices.remoteRevoke(later.device.id, later.device.id)).toBe("unorderable");
-  });
-
-  test("R1/T19: self-Revoke does not silently remove a newer twin either", async () => {
-    const { devices, firstRead } = snapshotPc();
-    const older = await member(devices);
-    await firstRead();
-    const later = devices.pairRelay(devices.startPairing().code, "Later", older.spki);
-    if (later === null) throw new Error("Could not set up duplicate rows");
-
-    expect(devices.remoteRevoke(older.id, older.id)).toBe("unorderable");
+    for (const id of [later.device.id, older.id]) expect(devices.remoteRevoke(id, id)).toBe("unorderable");
+    expect([devices.has(older.id), devices.has(later.device.id)]).toEqual([true, true]);
   });
 
   test("S11-3, R1: a caller cannot revoke a newer twin of its own key", async () => {
@@ -202,7 +177,6 @@ describe("remote Revokes reach account rows regardless of age", () => {
     expect(devices.removeRefusal(signer.spki, target.spki, ACCOUNT)).toBe("record_invalid");
   });
 
-
   test("T36: signed leaves and membership removals ignore age, without granting authority over unrelated rows", async () => {
     const { fixture, firstRead } = memberSnapshotPc();
     fixtures.push(fixture);
@@ -211,12 +185,12 @@ describe("remote Revokes reach account rows regardless of age", () => {
     await firstRead();
     const remove = (of: string, by: Key) => signAccountRecord({ v: 1, kind: "remove", account: ACCOUNT, key: of, issued_at: new Date().toISOString(), id: newRecordId(), signer: by.spki }, by.keys.privateKey);
     // an older member's remove of a newer one commits
-    expect((await applyAccountRecords(devices, [await remove(target.spki, older)], SERVER_ID))[0]!.outcome).toBe("applied");
+    expect((await applyAccountRecords(devices, [await remove(target.spki, older)], SERVER))[0]!.outcome).toBe("applied");
     expect(devices.has(target.id)).toBe(false);
-    expect((await applyAccountRecords(devices, [await remove(older.spki, leaving)], SERVER_ID))[0]).toMatchObject({ outcome: "applied" });
+    expect((await applyAccountRecords(devices, [await remove(older.spki, leaving)], SERVER))[0]).toMatchObject({ outcome: "applied" });
     expect(devices.has(older.id)).toBe(false);
     // a signed leave always commits
-    expect((await applyAccountRecords(devices, [await remove(leaving.spki, leaving)], SERVER_ID))[0]!.outcome).toBe("applied");
+    expect((await applyAccountRecords(devices, [await remove(leaving.spki, leaving)], SERVER))[0]!.outcome).toBe("applied");
     expect(devices.has(leaving.id)).toBe(false);
     // An account row sharing its key with an ordinary pairing does not get the account-only exemption.
     const shared = await key();
@@ -224,13 +198,13 @@ describe("remote Revokes reach account rows regardless of age", () => {
     devices.linkAccountKey(early, shared.spki, shared.spki, ACCOUNT);
     const signer = await member(devices);
     devices.pairRelay(devices.startPairing().code, "Late", shared.spki);
-    expect((await applyAccountRecords(devices, [await remove(shared.spki, signer)], SERVER_ID))[0]).toMatchObject({ outcome: "refused", code: "record_invalid" });
+    expect((await applyAccountRecords(devices, [await remove(shared.spki, signer)], SERVER))[0]).toMatchObject({ outcome: "refused", code: "record_invalid" });
     expect(devices.has(early)).toBe(true);
     // An ordinary pairing that joined before the signer keeps the legacy order rule, with the same code as DELETE.
     const paired = await key();
     const ordinary = devices.pairRelay(devices.startPairing().code, "Paired", paired.spki)!.device.id;
     const later = await member(devices);
-    expect((await applyAccountRecords(devices, [await remove(paired.spki, later)], SERVER_ID))[0]).toMatchObject({ outcome: "refused", code: "older_device" });
+    expect((await applyAccountRecords(devices, [await remove(paired.spki, later)], SERVER))[0]).toMatchObject({ outcome: "refused", code: "older_device" });
     expect(devices.has(ordinary)).toBe(true);
   });
 
@@ -245,7 +219,7 @@ describe("remote Revokes reach account rows regardless of age", () => {
     expect((await (await remote(f, caller))("DELETE", `/api/devices/${added}`)).status).toBe(204);
     // Its member signature is enough to remove another member, regardless of the age of either row.
     const remove = await signAccountRecord({ v: 1, kind: "remove", account: ACCOUNT, key: first.spki, issued_at: new Date().toISOString(), id: newRecordId(), signer: caller.spki }, caller.keys.privateKey);
-    expect((await applyAccountRecords(devices, [remove], SERVER_ID))[0]).toMatchObject({ outcome: "applied" });
+    expect((await applyAccountRecords(devices, [remove], SERVER))[0]).toMatchObject({ outcome: "applied" });
     expect(devices.has(first.id)).toBe(false);
   });
 

@@ -54,6 +54,25 @@ let onKeys: ((key: string) => void) | undefined;
 let onProcessRead: (() => void) | undefined;
 const children: ReturnType<typeof Bun.spawn>[] = [];
 
+function defaultStore(store: string) {
+  const before = process.env["CODEX_HOME"];
+  process.env["CODEX_HOME"] = store;
+  return { [Symbol.dispose]() {
+    if (before === undefined) delete process.env["CODEX_HOME"]; else process.env["CODEX_HOME"] = before;
+  } };
+}
+
+// Close each writer before the lookup. Some cases below check the process holding the database.
+function editThreads(sql: string, ...values: (string | number | null)[]) {
+  using db = new Database(join(home, "state_5.sqlite"));
+  db.query(sql).run(...values);
+}
+
+function addThread(id: string, rollout: string, cwd: string, created: number, updated = created, source = "cli") {
+  editThreads("INSERT INTO threads (id, rollout_path, cwd, archived, agent_role, created_at, updated_at, source) VALUES (?, ?, ?, 0, NULL, ?, ?, ?)",
+    id, rollout, cwd, created, updated, source);
+}
+
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "ovis-codex-processes-"));
   home = join(root, "codex");
@@ -150,7 +169,7 @@ function asOnMac() {
     spyOn(kiro, "kiroWrapper").mockImplementation((info) => wrapper(info, "darwin")),
     spyOn(kiro, "kiroNested").mockImplementation((info, labelled) => nestedPane(info, labelled, "darwin")),
   ];
-  return { mockRestore: () => { for (const spy of spies) spy.mockRestore(); } };
+  return { [Symbol.dispose]() { for (const spy of spies) spy.mockRestore(); } };
 }
 
 // A Chat poll hands its own process read to the lookup (#1879). The pane can change in between: what decides the
@@ -179,56 +198,43 @@ it.skipIf(process.platform !== "linux")("reads a project store held by Codex wit
   expect(await paneTranscript(root, undefined, labelledSnapshot())).toMatchObject({ source: "codex-transcript", path });
 });
 
-it.each([
-  [["codex"], true], [["node", "codex.js"], true], [["node", "--no-warnings", "codex.js"], true],
-  [["node", "--max-old-space-size=16", "codex.js"], true], [["node", "--", "codex.js"], true],
-  [["node", "--unknown=value", "codex.js"], true], [["bun", "--bun", "codex.js"], true],
-  [["node", "--require=hook", "codex.js"], false], [["node", "--import", "codex.js"], false],
-  [["node", "--title", "codex.js"], false], [["node", "-e", "codex.js"], false],
-  [["bash", "-c", "codex.js"], false], [["node", "", "codex.js"], false],
-  [["node", "other.js", "codex.js"], false], [["node", "--unknown", "codex.js"], false],
-] as const)("keeps the existing direct argv rule for %j", async (argv, accepted) => {
-  foreground = [{ pid: 2147483647, argv: [...argv] }];
-  expect((await codexModule.paneCodexProcess(root))?.pid ?? null).toBe(accepted ? 2147483647 : null);
-});
-
-it.skipIf(process.platform !== "linux")("shows no conversation of the store an earlier read's Codex keeps once another Codex runs there", async () => {
-  const other = join(root, "other-store");
-  mkdirSync(other, { recursive: true });
-  const start = async (codexHome: string) => (await runningCodex(false, { ...process.env, CODEX_HOME: codexHome })).pid;
-  const before = await start(home);
-  foreground = [{ pid: await start(other), argv: ["codex"] }];
-  agentFolders = { cwd: root };
-  screen = answer;
-  const defaultBefore = process.env["CODEX_HOME"];
-  process.env["CODEX_HOME"] = join(root, "default-store");
-  try {
-    const known = { foreground_processes: [{ pid: before, argv: ["codex"] }] };
-    await expect(paneTranscript(root, undefined, labelledSnapshot(), undefined, undefined, undefined, undefined, undefined, known as never)).rejects.toMatchObject({ message: "no_session_path" });
-    foreground = [{ pid: before, argv: ["codex"] }];
-    expect(await paneTranscript(root, undefined, labelledSnapshot(), undefined, undefined, undefined, undefined, undefined, known as never)).toMatchObject({ source: "codex-transcript", path });
-  } finally {
-    if (defaultBefore === undefined) delete process.env["CODEX_HOME"]; else process.env["CODEX_HOME"] = defaultBefore;
+it("recognizes Codex only in the executable or interpreter script position", async () => {
+  for (const [argv, accepted] of [
+    [["codex"], true], [["node", "codex.js"], true], [["node", "--no-warnings", "codex.js"], true],
+    [["node", "--max-old-space-size=16", "codex.js"], true], [["node", "--", "codex.js"], true],
+    [["node", "--unknown=value", "codex.js"], true], [["bun", "--bun", "codex.js"], true],
+    [["node", "--require=hook", "codex.js"], false], [["node", "--import", "codex.js"], false],
+    [["node", "--title", "codex.js"], false], [["node", "-e", "codex.js"], false],
+    [["bash", "-c", "codex.js"], false], [["node", "", "codex.js"], false],
+    [["node", "other.js", "codex.js"], false], [["node", "--unknown", "codex.js"], false],
+  ] as const) {
+    foreground = [{ pid: 2147483647, argv: [...argv] }];
+    const found = await codexModule.paneCodexProcess(root);
+    expect(found?.pid ?? null, JSON.stringify(argv)).toBe(accepted ? 2147483647 : null);
   }
 });
 
-it.skipIf(process.platform !== "linux")("shows no conversation of the store the lookup's first read chose once another Codex runs there", async () => {
-  const other = join(root, "other-store");
-  mkdirSync(other, { recursive: true });
-  const start = async (codexHome: string) => (await runningCodex(false, { ...process.env, CODEX_HOME: codexHome })).pid;
-  const before = await start(home);
-  processReads = [[{ pid: before, argv: ["codex"] }], [{ pid: before, argv: ["codex"] }]];
-  foreground = [{ pid: await start(other), argv: ["codex"] }];
-  agentFolders = { cwd: root };
-  screen = answer;
-  const defaultBefore = process.env["CODEX_HOME"];
-  process.env["CODEX_HOME"] = join(root, "default-store");
-  try {
-    await expect(paneTranscript(root, undefined, labelledSnapshot())).rejects.toMatchObject({ message: "no_session_path" });
-  } finally {
-    if (defaultBefore === undefined) delete process.env["CODEX_HOME"]; else process.env["CODEX_HOME"] = defaultBefore;
-  }
-});
+it.skipIf(process.platform !== "linux").each(["caller", "lookup"])(
+  "rejects the store chosen by the %s after the foreground Codex changes", async (reader) => {
+    const other = join(root, "other-store");
+    mkdirSync(other, { recursive: true });
+    const start = async (codexHome: string) => (await runningCodex(false, { ...process.env, CODEX_HOME: codexHome })).pid;
+    const previous = [{ pid: await start(home), name: "codex", argv: ["codex"] }];
+    foreground = [{ pid: await start(other), argv: ["codex"] }];
+    agentFolders = { cwd: root };
+    screen = answer;
+    using _home = defaultStore(join(root, "default-store"));
+    if (reader === "lookup") {
+      processReads = [previous, previous];
+      await expect(paneTranscript(root, undefined, labelledSnapshot())).rejects.toMatchObject({ message: "no_session_path" });
+    } else {
+      const read = () => paneTranscript(root, undefined, labelledSnapshot(), undefined, undefined, undefined, undefined, undefined, { pane_id: root, foreground_processes: previous });
+      await expect(read()).rejects.toMatchObject({ message: "no_session_path" });
+      foreground = previous;
+      expect(await read()).toMatchObject({ source: "codex-transcript", path });
+    }
+  },
+);
 
 function kiroForeground() {
   shellPid = 2147483647;
@@ -260,11 +266,9 @@ it("reads no conversation when the read that decides the Kiro guard fails and a 
   kiroForeground();
   failedReads = new Set([1]);
   const known = { shell_pid: 2147483647, foreground_processes: [{ pid: 2147483647, argv: ["zsh (kiro-cli-term)"] }] };
-  const nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(nestedCodex());
-  const mac = asOnMac();
-  try {
-    await expect(paneTranscript(root, home, labelledSnapshot(), undefined, undefined, undefined, undefined, undefined, known as never)).rejects.toMatchObject({ message: "no_session_path" });
-  } finally { nested.mockRestore(); mac.mockRestore(); }
+  using _nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(nestedCodex());
+  using _mac = asOnMac();
+  await expect(paneTranscript(root, home, labelledSnapshot(), undefined, undefined, undefined, undefined, undefined, known as never)).rejects.toMatchObject({ message: "no_session_path" });
 });
 
 it("asks again when herdr answers the lookup's own read without process facts, and resolves the nested Codex then", async () => {
@@ -272,43 +276,37 @@ it("asks again when herdr answers the lookup's own read without process facts, a
   screen = answer;
   kiroForeground();
   processReads = [foreground, null];
-  const nested = spyOn(kiro, "kiroCodexProcess").mockImplementation(async (info) => info === undefined ? null : nestedCodex());
-  const mac = asOnMac();
-  try {
-    expect(await paneTranscript(root, home, labelledSnapshot())).toMatchObject({ source: "codex-transcript", path });
-  } finally { nested.mockRestore(); mac.mockRestore(); }
+  using _nested = spyOn(kiro, "kiroCodexProcess").mockImplementation(async (info) => info === undefined ? null : nestedCodex());
+  using _mac = asOnMac();
+  expect(await paneTranscript(root, home, labelledSnapshot())).toMatchObject({ source: "codex-transcript", path });
 });
 
 it("keeps the Kiro guard when the pane became a Kiro wrapper after an earlier read saw a plain Codex", async () => {
   agentFolders = { cwd: root };
   showFixtureReplies();
   kiroForeground();
-  const nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(nestedCodex());
-  const mac = asOnMac();
-  try {
-    const known = { foreground_processes: [{ pid: 2147483646, argv: ["codex"] }] };
-    await expect(paneTranscript(root, home, labelledSnapshot(), undefined, undefined, undefined, undefined, undefined, known as never)).rejects.toMatchObject({ message: "no_session_path" });
-  } finally { nested.mockRestore(); mac.mockRestore(); }
+  using _nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(nestedCodex());
+  using _mac = asOnMac();
+  const known = { foreground_processes: [{ pid: 2147483646, argv: ["codex"] }] };
+  await expect(paneTranscript(root, home, labelledSnapshot(), undefined, undefined, undefined, undefined, undefined, known as never)).rejects.toMatchObject({ message: "no_session_path" });
 });
 
 it("reads an unlabelled pane only when the Kiro foreground check proves its nested Codex", async () => {
   unlabelled = true;
   kiroForeground();
-  const mac = asOnMac();
+  using _mac = asOnMac();
   screen = answer;
-  const nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(nestedCodex());
+  using nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(nestedCodex());
   const snapshot = { panes: [{ pane_id: root, cwd: root, agent_status: "unknown" }] } as SessionSnapshot;
-  try {
-    expect(await paneTranscript(root, home, snapshot)).toMatchObject({ source: "codex-transcript", path });
-    // Without a substantial answer, do not fall through to weaker short-exchange heuristics.
-    foreground = [{ pid: 2147483645, argv: ["zsh (kiro-cli-term)"] }];
-    shellPid = 2147483645;
-    nested.mockResolvedValue({ pid: 2147483644, argv: ["codex"], identity: "10:1,20:1,2147483644:1" });
-    screen = "OpenAI Codex (v0.165.0)\n› hello\n• Hello!\n› ";
-    await expect(paneTranscript(root, home, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
-    nested.mockResolvedValue(null);
-    await expect(paneTranscript(root, home, snapshot)).rejects.toMatchObject({ message: "no_recognized_transcript" });
-  } finally { nested.mockRestore(); mac.mockRestore(); }
+  expect(await paneTranscript(root, home, snapshot)).toMatchObject({ source: "codex-transcript", path });
+  // Without a substantial answer, do not fall through to weaker short-exchange heuristics.
+  foreground = [{ pid: 2147483645, argv: ["zsh (kiro-cli-term)"] }];
+  shellPid = 2147483645;
+  nested.mockResolvedValue({ pid: 2147483644, argv: ["codex"], identity: "10:1,20:1,2147483644:1" });
+  screen = "OpenAI Codex (v0.165.0)\n› hello\n• Hello!\n› ";
+  await expect(paneTranscript(root, home, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
+  nested.mockResolvedValue(null);
+  await expect(paneTranscript(root, home, snapshot)).rejects.toMatchObject({ message: "no_recognized_transcript" });
 });
 
 it("resolves a foreground Codex launched from continues before herdr sets pane.agent", async () => {
@@ -368,9 +366,7 @@ it("takes no reported thread for an unlabelled pane while another unlabelled Cod
     { type: "session_meta", payload: { id: other, cwd: root } },
     { type: "event_msg", payload: { type: "agent_message", message: "Pane B's own conversation, which pane A must never be shown as its own." } },
   ].map((entry) => JSON.stringify(entry)).join("\n"));
-  const db = new Database(join(home, "state_5.sqlite"));
-  db.query("INSERT INTO threads VALUES (?, ?, ?, 0, NULL, 2000, 2000, 'cli')").run(other, otherPath, root);
-  db.close();
+  addThread(other, otherPath, root, 2000);
   unlabelled = true;
   reportedSession = { source: "herdr:codex", agent: "codex", kind: "id", value: other };
   foreground = [{ pid: 900001, argv: ["/usr/bin/codex"] }];
@@ -393,7 +389,7 @@ for (const agentFound of [true, false]) {
     unlabelled = !agentFound;
     agentFolders = { cwd: root };
     kiroForeground();
-    const mac = asOnMac();
+    using _mac = asOnMac();
     const otherThread = "01a0c7a1-56d9-7e20-9f08-f7a2d973bc02";
     const otherCwd = join(root, "elsewhere");
     const otherPath = join(home, "sessions", `rollout-${otherThread}.jsonl`);
@@ -407,19 +403,15 @@ for (const agentFound of [true, false]) {
         ]),
       ].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
     }
-    const db = new Database(join(home, "state_5.sqlite"));
-    db.query("INSERT INTO threads VALUES (?, ?, ?, 0, NULL, 1, 1, 'cli')").run(otherThread, otherPath, otherCwd);
-    db.close();
+    addThread(otherThread, otherPath, otherCwd, 1);
     screen = "OpenAI Codex (v0.165.0)\n"
       + replies.map((reply, index) => `› Selected B request ${index}\n\n• ${reply}\n\n`).join("") + "› ";
     const snapshot = { panes: [root, "peer-A"].map((pane_id) => ({
       pane_id, workspace_id: root, tab_id: root, terminal_id: pane_id,
       cwd: root, agent_status: "unknown", focused: false, revision: 0,
     })), workspaces: [], tabs: [], agents: [], layouts: [], protocol: 1, version: "test" } satisfies SessionSnapshot;
-    const nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(nestedCodex());
-    try {
-      await expect(paneTranscript(root, home, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
-    } finally { nested.mockRestore(); mac.mockRestore(); }
+    using _nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(nestedCodex());
+    await expect(paneTranscript(root, home, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
   });
 }
 
@@ -430,51 +422,43 @@ it("keeps a nested pane's guard when one Kiro probe in the middle cannot prove C
   const snapshot = unlabelledSnapshot();
   const live = nestedCodex();
   let probes = 0;
-  const nested = spyOn(kiro, "kiroCodexProcess").mockImplementation(async () => ++probes === 2 ? null : live);
-  const mac = asOnMac();
-  try {
-    await expect(paneTranscript(root, home, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
-  } finally { nested.mockRestore(); mac.mockRestore(); }
+  using _nested = spyOn(kiro, "kiroCodexProcess").mockImplementation(async () => ++probes === 2 ? null : live);
+  using _mac = asOnMac();
+  await expect(paneTranscript(root, home, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
 });
 
 it("takes no thread herdr reports for a nested pane on the report alone, however fresh it looks", async () => {
   agentFolders = { cwd: root };
   kiroForeground();
   screen = "";
-  const db = new Database(join(home, "state_5.sqlite"));
-  db.query("UPDATE threads SET created_at = 1001").run();
-  db.close();
+  editThreads("UPDATE threads SET created_at = 1001");
   const snapshot = unlabelledSnapshot();
-  const nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(nestedCodex());
-  const lower = spyOn(processStart, "processStartLowerBound").mockReturnValue(1_000_000);
-  const upper = spyOn(processStart, "processStartUpperBound").mockReturnValue(1_000_000);
-  const mac = asOnMac();
-  try {
-    for (const kind of ["path", "id"] as const) {
-      reportedSession = { source: "herdr:codex", agent: "codex", kind, value: kind === "path" ? path : thread };
-      await expect(paneTranscript(root, home, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
-      expect(await codexOpenRollout(root, root, home)).toBeNull();
-    }
-  } finally { nested.mockRestore(); lower.mockRestore(); upper.mockRestore(); mac.mockRestore(); }
+  using _nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(nestedCodex());
+  using _lower = spyOn(processStart, "processStartLowerBound").mockReturnValue(1_000_000);
+  using _upper = spyOn(processStart, "processStartUpperBound").mockReturnValue(1_000_000);
+  using _mac = asOnMac();
+  for (const kind of ["path", "id"] as const) {
+    reportedSession = { source: "herdr:codex", agent: "codex", kind, value: kind === "path" ? path : thread };
+    await expect(paneTranscript(root, home, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
+    expect(await codexOpenRollout(root, root, home)).toBeNull();
+  }
 });
 
 it("takes no long answer a nested pane only quotes in a prompt or a queued message", async () => {
   agentFolders = { cwd: root };
   kiroForeground();
   const snapshot = unlabelledSnapshot();
-  const nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(nestedCodex());
-  const mac = asOnMac();
-  try {
-    for (const quoted of [
-      `OpenAI Codex (v0.165.0)\n\n› Explain this quoted answer: ${answer}\n\n• Working (2s • esc to interrupt)\n\n› `,
-      `OpenAI Codex (v0.165.0)\n\n• Working (2s • esc to interrupt)\n  ↳ Explain this quoted answer: ${answer}\n\n› `,
-    ]) {
-      screen = quoted;
-      await expect(paneTranscript(root, home, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
-    }
-    screen = `OpenAI Codex (v0.165.0)\n\n› Explain the selection\n\n• ${answer}\n\n› `;
-    expect(await paneTranscript(root, home, snapshot)).toMatchObject({ source: "codex-transcript", path });
-  } finally { nested.mockRestore(); mac.mockRestore(); }
+  using _nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(nestedCodex());
+  using _mac = asOnMac();
+  for (const quoted of [
+    `OpenAI Codex (v0.165.0)\n\n› Explain this quoted answer: ${answer}\n\n• Working (2s • esc to interrupt)\n\n› `,
+    `OpenAI Codex (v0.165.0)\n\n• Working (2s • esc to interrupt)\n  ↳ Explain this quoted answer: ${answer}\n\n› `,
+  ]) {
+    screen = quoted;
+    await expect(paneTranscript(root, home, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
+  }
+  screen = `OpenAI Codex (v0.165.0)\n\n› Explain the selection\n\n• ${answer}\n\n› `;
+  expect(await paneTranscript(root, home, snapshot)).toMatchObject({ source: "codex-transcript", path });
 });
 
 it("keeps a nested pane's guard when herdr's process facts are missing for agent.get's read", async () => {
@@ -483,57 +467,43 @@ it("keeps a nested pane's guard when herdr's process facts are missing for agent
   showFixtureReplies();
   const snapshot = unlabelledSnapshot();
   processReads = [foreground, foreground, null];
-  const nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(nestedCodex());
-  const mac = asOnMac();
-  try {
-    await expect(paneTranscript(root, home, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
-  } finally { nested.mockRestore(); mac.mockRestore(); }
+  using _nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(nestedCodex());
+  using _mac = asOnMac();
+  await expect(paneTranscript(root, home, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
 });
 
 it.skipIf(process.platform !== "linux")("reads no conversation from the default store chosen while the pane's Codex was not proven", async () => {
   const own = join(root, "own-store");
   mkdirSync(own, { recursive: true });
   const child = await runningCodex(false, { ...process.env, CODEX_HOME: own });
-  const defaultBefore = process.env["CODEX_HOME"];
-  process.env["CODEX_HOME"] = home;
+  using _home = defaultStore(home);
   agentFolders = { cwd: root };
   kiroForeground();
   screen = answer;
   const snapshot = unlabelledSnapshot();
   const live = { pid: child.pid, argv: ["codex"], identity: `10:1,20:1,${child.pid}:1` };
   let probes = 0;
-  const nested = spyOn(kiro, "kiroCodexProcess");
-  const mac = asOnMac();
-  try {
-    for (const failed of [(probe: number) => probe === 2, (probe: number) => probe === 2 || probe >= 4]) {
-      probes = 0;
-      nested.mockImplementation(async () => failed(++probes) ? null : live);
-      await expect(paneTranscript(root, undefined, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
-    }
-  } finally {
-    nested.mockRestore(); mac.mockRestore();
-    if (defaultBefore === undefined) delete process.env["CODEX_HOME"]; else process.env["CODEX_HOME"] = defaultBefore;
+  using nested = spyOn(kiro, "kiroCodexProcess");
+  using _mac = asOnMac();
+  for (const failed of [(probe: number) => probe === 2, (probe: number) => probe === 2 || probe >= 4]) {
+    probes = 0;
+    nested.mockImplementation(async () => failed(++probes) ? null : live);
+    await expect(paneTranscript(root, undefined, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
   }
 });
 
 it("reads no conversation from a fallback store when the Codex proven since cannot say where it writes", async () => {
   // Given the default store holding the conversation the screen shows, and a nested Codex whose
   // environment cannot be read (another user's process, or one gone)
-  const defaultBefore = process.env["CODEX_HOME"];
-  process.env["CODEX_HOME"] = home;
+  using _home = defaultStore(home);
   agentFolders = { cwd: root };
   kiroForeground();
   screen = answer;
   const snapshot = unlabelledSnapshot();
   let probes = 0;
-  const nested = spyOn(kiro, "kiroCodexProcess").mockImplementation(async () => ++probes === 2 ? null : nestedCodex());
-  const mac = asOnMac();
-  try {
-    await expect(paneTranscript(root, undefined, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
-  } finally {
-    nested.mockRestore(); mac.mockRestore();
-    if (defaultBefore === undefined) delete process.env["CODEX_HOME"]; else process.env["CODEX_HOME"] = defaultBefore;
-  }
+  using _nested = spyOn(kiro, "kiroCodexProcess").mockImplementation(async () => ++probes === 2 ? null : nestedCodex());
+  using _mac = asOnMac();
+  await expect(paneTranscript(root, undefined, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
 });
 
 it("takes no long answer the screen shows only as a tool's output", async () => {
@@ -549,39 +519,35 @@ it("takes no long answer the screen shows only as a tool's output", async () => 
 it("does not reuse a nested conversation binding after a process birth changes with the same PIDs", async () => {
   unlabelled = true;
   kiroForeground();
-  const mac = asOnMac();
+  using _mac = asOnMac();
   const original = nestedCodex();
-  const nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(original);
-  try {
-    for (const identity of ["10:2,20:1,2147483646:1", "10:1,20:2,2147483646:1", "10:1,20:1,2147483646:2"]) {
-      nested.mockResolvedValue(original);
-      screen = answer;
-      expect(await resolve()).toBe(path);
-      screen = "";
-      expect(await resolve()).toBe(path);
-      expect(await codexOpenRollout(root, root, home)).toBe(path);
-      // Resuming an existing thread need not create a newer database row or change the PID.
-      nested.mockResolvedValue({ ...original, identity });
-      expect(await codexOpenRollout(root, root, home)).toBeNull();
-      expect(await resolve()).toBeNull();
-      screen = answer;
-      expect(await resolve()).toBe(path);
-    }
-  } finally { nested.mockRestore(); mac.mockRestore(); }
+  using nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(original);
+  for (const identity of ["10:2,20:1,2147483646:1", "10:1,20:2,2147483646:1", "10:1,20:1,2147483646:2"]) {
+    nested.mockResolvedValue(original);
+    screen = answer;
+    expect(await resolve()).toBe(path);
+    screen = "";
+    expect(await resolve()).toBe(path);
+    expect(await codexOpenRollout(root, root, home)).toBe(path);
+    // Resuming an existing thread need not create a newer database row or change the PID.
+    nested.mockResolvedValue({ ...original, identity });
+    expect(await codexOpenRollout(root, root, home)).toBeNull();
+    expect(await resolve()).toBeNull();
+    screen = answer;
+    expect(await resolve()).toBe(path);
+  }
 });
 
 it("chooses no native chat when the final Kiro process probe cannot prove Codex", async () => {
   unlabelled = true;
   kiroForeground();
-  const mac = asOnMac();
+  using _mac = asOnMac();
   screen = answer;
-  const nested = spyOn(kiro, "kiroCodexProcess")
+  using _nested = spyOn(kiro, "kiroCodexProcess")
     .mockResolvedValueOnce(nestedCodex())
     .mockResolvedValue(null);
   const snapshot = unlabelledSnapshot();
-  try {
-    await expect(paneTranscript(root, home, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
-  } finally { nested.mockRestore(); mac.mockRestore(); }
+  await expect(paneTranscript(root, home, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
 });
 
 /** A fixture's first line, whole: a busy pipe can hand "READY" and its newline over in two reads. */
@@ -779,9 +745,7 @@ it.each(["display", "history"])("withholds a Windows %s page when the writer PID
   pane.pane_id = pane.terminal_id = "t1";
   const held = join(home, "sessions", `rollout-2026-12-02T22-32-49-${thread}.jsonl`);
   writeFileSync(held, fs.readFileSync(path));
-  const db = new Database(join(home, "state_5.sqlite"));
-  db.query("UPDATE threads SET rollout_path = ?").run(held);
-  db.close();
+  editThreads("UPDATE threads SET rollout_path = ?", held);
   mkdirSync(join(home, "thread-writer-locks"));
   writeFileSync(join(home, "thread-writer-locks", `${thread}.lock`), "");
   writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
@@ -1060,18 +1024,9 @@ it.skipIf(process.platform !== "linux")("selects the resumed rollout when Linux 
   expect(await resolve()).toBe(path);
 });
 
-it("selects the resumed rollout for the observed native executable alias", async () => {
-  foreground = [{ pid: 2147483647, argv: ["/home/user/.local/bin/codex.opencodex-real", "resume", thread] }];
-  expect(await resolve()).toBe(path);
-});
-
 // a screen match proves no file (the maintainer's decision): the outcome read keeps the exact stat for it
 it("records no proof for the rollout its screen matched (#3402)", async () => {
   foreground = [{ pid: 2147483647, argv: ["/usr/bin/codex"] }];
-  writeFileSync(path, [
-    { type: "session_meta", payload: { id: thread, cwd: root } },
-    { type: "event_msg", payload: { type: "agent_message", message: answer } },
-  ].map((entry) => JSON.stringify(entry)).join("\n"));
   screen = `• ${answer}`;
   const proofs = new Map<string, string>();
   expect(await transcriptPath(root, root, home, [{
@@ -1109,9 +1064,7 @@ it.skipIf(process.platform !== "linux")("keeps a screen binding with recovered a
 it("finds the threads of a Windows cwd that Codex stored with the \\\\?\\ prefix (#518)", async () => {
   const cwd = "D:\\work\\app";
   foreground = [{ pid: 2147483647, argv: ["/usr/bin/codex"] }];
-  const db = new Database(join(home, "state_5.sqlite"));
-  db.query("UPDATE threads SET cwd = ?").run(`\\\\?\\${cwd}`);
-  db.close();
+  editThreads("UPDATE threads SET cwd = ?", `\\\\?\\${cwd}`);
   screen = answer;
   expect(await transcriptPath(root, cwd, home, [{
     pane_id: root, workspace_id: root, tab_id: root, terminal_id: root,
@@ -1147,9 +1100,7 @@ function otherFolderThread(messages: { type: string; message: string }[] = [{ ty
     { type: "session_meta", payload: { id: other, cwd: elsewhere } },
     ...messages.map((payload) => ({ type: "event_msg", payload })),
   ].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
-  const db = new Database(join(home, "state_5.sqlite"));
-  db.query("INSERT INTO threads (id, rollout_path, cwd, archived, agent_role, created_at, updated_at, source) VALUES (?, ?, ?, 0, NULL, 2, 2, 'cli')").run(other, rollout, elsewhere);
-  db.close();
+  addThread(other, rollout, elsewhere, 2);
   return rollout;
 }
 
@@ -1365,9 +1316,7 @@ describe("the thread id a Codex pane's terminal title shows, from another folder
       { type: "session_meta", payload: { id: actual, cwd: named } },
       { type: "event_msg", payload: { type: "agent_message", message: answer } },
     ].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
-    const db = new Database(join(home, "state_5.sqlite"));
-    db.query("INSERT INTO threads (id, rollout_path, cwd, archived, agent_role, created_at, updated_at, source) VALUES (?, ?, ?, 0, NULL, 2, 2, 'cli')").run(actual, rollout, named);
-    db.close();
+    addThread(actual, rollout, named, 2);
     writeFileSync(path, [
       { type: "session_meta", payload: { id: thread, cwd: root } },
       { type: "event_msg", payload: { type: "agent_message", message: "This folder's own conversation answered something else entirely, long enough to count." } },
@@ -1412,9 +1361,7 @@ describe("the thread id a Codex pane's terminal title shows, from another folder
       // a space Codex drops when the name reaches its 240-character title cap
       `${other.slice(0, 35)} ${other.slice(35)}`,
     ]) {
-      const named = new Database(join(home, "state_5.sqlite"));
-      named.query("UPDATE threads SET name = ? WHERE id = ?").run(name, actual);
-      named.close();
+      editThreads("UPDATE threads SET name = ? WHERE id = ?", name, actual);
       found.push([JSON.stringify(name), await resolve(), await codexOpenRollout(root, root, home)]);
     }
     expect(found.filter(([, chat, reader]) => chat !== null || reader !== null).map(([name]) => name)).toEqual([]);
@@ -1452,9 +1399,7 @@ describe("the thread id a Codex pane's terminal title shows, from another folder
     const next = "01a16b22-7e1f-7072-8897-eeeeeeeeeeee";
     const nextRollout = join(home, "sessions", `rollout-${next}.jsonl`);
     writeFileSync(nextRollout, `${JSON.stringify({ type: "session_meta", payload: { id: next, cwd: join(root, "elsewhere") } })}\n`);
-    const db = new Database(join(home, "state_5.sqlite"));
-    db.query("INSERT INTO threads (id, rollout_path, cwd, archived, agent_role, created_at, updated_at, source) VALUES (?, ?, ?, 0, NULL, 3, 3, 'cli')").run(next, nextRollout, join(root, "elsewhere"));
-    db.close();
+    addThread(next, nextRollout, join(root, "elsewhere"), 3);
     title = `Another one | elsewhere | ${next.slice(0, 29)}...`;
     screen = "";
     expect(await codexOpenRollout(root, root, home)).toBeNull();
@@ -1486,17 +1431,12 @@ describe("the thread id a Codex pane's terminal title shows, from another folder
   it("offers no thread for a shortened id two unarchived threads start with, and the one left once the other is archived", async () => {
     const rollout = otherFolderThread();
     const twin = `${other.slice(0, 29)}fffffff`;
-    const db = new Database(join(home, "state_5.sqlite"));
-    db.query("INSERT INTO threads (id, rollout_path, cwd, archived, agent_role, created_at, updated_at, source) VALUES (?, ?, ?, 0, NULL, 2, 2, 'cli')")
-      .run(twin, join(home, "sessions", `rollout-${twin}.jsonl`), join(root, "elsewhere"));
-    db.close();
+    addThread(twin, join(home, "sessions", `rollout-${twin}.jsonl`), join(root, "elsewhere"), 2);
     foreground = picker;
     title = shortened;
     screen = otherAnswer;
     expect(await resolve()).toBeNull();
-    const archive = new Database(join(home, "state_5.sqlite"));
-    archive.query("UPDATE threads SET archived = 1 WHERE id = ?").run(twin);
-    archive.close();
+    editThreads("UPDATE threads SET archived = 1 WHERE id = ?", twin);
     expect(await resolve()).toBe(rollout);
   });
 });
@@ -1661,9 +1601,7 @@ describe("a Codex TUI on the app server its own launcher started (codex --remote
       { type: "event_msg", payload: { type: "user_message", message: "Say it again" } },
       { type: "event_msg", payload: { type: "agent_message", message: shown } },
     ].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
-    const db = new Database(join(home, "state_5.sqlite"));
-    db.query("INSERT INTO threads VALUES (?, ?, ?, 0, NULL, 2, 2, 'vscode')").run(served, rollout, root);
-    db.close();
+    addThread(served, rollout, root, 2, 2, "vscode");
     mkdirSync(join(home, "thread-writer-locks"), { recursive: true });
     lock = (id) => join(home, "thread-writer-locks", `${id}.lock`);
     screen = "› Ask Codex to do anything";
@@ -1902,9 +1840,7 @@ function elsewhereThread(id: string, records: (string | { type: string; payload:
     { type: "session_meta", payload: { id, cwd: folder, source } },
     ...records.map((entry) => typeof entry === "string" ? { type: "event_msg", payload: { type: "agent_message", message: entry } } : entry),
   ].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
-  const db = new Database(join(home, "state_5.sqlite"));
-  db.query("INSERT INTO threads (id, rollout_path, cwd, archived, agent_role, created_at, updated_at, source) VALUES (?, ?, ?, 0, NULL, 2, 2, ?)").run(id, rollout, folder, source);
-  db.close();
+  addThread(id, rollout, folder, 2, 2, source);
   return rollout;
 }
 
@@ -1990,9 +1926,7 @@ heldIt("does not bind an argv resume outside the folder when another loaded thre
 
 heldIt("does not trust tool-only output on an argv resume when the loaded set cannot be enumerated", async () => {
   const older = "01a16b22-7e1f-7072-8897-d5e46a0d5f92";
-  const db = new Database(join(home, "state_5.sqlite"));
-  db.query("INSERT INTO threads VALUES (?, ?, ?, 0, NULL, 0, 0, 'cli')").run(older, path + ".missing", root);
-  db.close();
+  addThread(older, path + ".missing", root, 0);
   foreground = [{ pid: 2147483523, argv: ["codex", "resume", thread] }];
   screen = "• Ran inspect\n  └ Tool output\n\n› Ask Codex to do anything";
   await loaded(older);
@@ -2004,9 +1938,7 @@ function subagentThread(id: string): string {
   const rollout = join(home, "sessions", `rollout-${id}.jsonl`);
   const source = { subagent: { thread_spawn: { parent_thread_id: thread, depth: 1 } } };
   writeFileSync(rollout, `${JSON.stringify({ type: "session_meta", payload: { id, cwd: root, source, parent_thread_id: thread } })}\n`);
-  const db = new Database(join(home, "state_5.sqlite"));
-  db.query("INSERT INTO threads VALUES (?, ?, ?, 0, NULL, 2, 2, ?)").run(id, rollout, root, JSON.stringify(source));
-  db.close();
+  addThread(id, rollout, root, 2, 2, JSON.stringify(source));
   return rollout;
 }
 
@@ -2032,9 +1964,7 @@ heldIt("keeps a picker-resumed exec-origin thread as a loaded competitor", async
   const execId = "01a16b22-7e1f-7072-8897-d5e46a0d5f97";
   const rollout = join(home, "sessions", `rollout-${execId}.jsonl`);
   writeFileSync(rollout, `${JSON.stringify({ type: "session_meta", payload: { id: execId, cwd: root, source: "exec" } })}\n`);
-  const db = new Database(join(home, "state_5.sqlite"));
-  db.query("INSERT INTO threads VALUES (?, ?, ?, 0, NULL, 2, 2, 'exec')").run(execId, rollout, root);
-  db.close();
+  addThread(execId, rollout, root, 2, 2, "exec");
   foreground = [{ pid: 2147483523, argv: ["codex", "resume", "-s", "danger-full-access", thread] }];
   screen = "• Ran inspect\n  └ Tool output\n\n› Ask Codex to do anything";
   await loaded(thread, execId);
@@ -2070,14 +2000,10 @@ describe("a thread of another folder Codex has loaded, as a resume through the p
     screen = `• ${otherAnswer}`;
     await loaded(other, ghost);
     expect(await resolve()).toBeNull();
-    const db = new Database(join(home, "state_5.sqlite"));
-    db.query("INSERT INTO threads (id, rollout_path, cwd, archived, agent_role, created_at, updated_at, source) VALUES (?, ?, ?, 0, NULL, 2, 2, 'cli')").run(ghost, join(home, "sessions", "missing.jsonl"), root);
-    db.close();
+    addThread(ghost, join(home, "sessions", "missing.jsonl"), root, 2);
     expect(await resolve()).toBeNull();
     // a codex exec run is never what a pane shows, but what it said still counts against the others
-    const deleted = new Database(join(home, "state_5.sqlite"));
-    deleted.query("DELETE FROM threads WHERE id = ?").run(ghost);
-    deleted.close();
+    editThreads("DELETE FROM threads WHERE id = ?", ghost);
     const exec = elsewhereThread(ghost, [otherAnswer], "exec");
     expect(await resolve()).toBeNull();
     writeFileSync(exec, `${JSON.stringify({ type: "session_meta", payload: { id: ghost, cwd: root, source: "exec" } })}\n`);
@@ -2319,9 +2245,7 @@ describe("a thread of another folder Codex has loaded, as a resume through the p
     elsewhereThread(exec, [answerOf("exec run")], "exec");
     const subagent = "01a16b22-7e1f-7072-8897-dddddddd0801";
     elsewhereThread(subagent, [answerOf("subagent")]);
-    const db = new Database(join(home, "state_5.sqlite"));
-    db.query("UPDATE threads SET agent_role = 'worker' WHERE id = ?").run(subagent);
-    db.close();
+    editThreads("UPDATE threads SET agent_role = 'worker' WHERE id = ?", subagent);
     foreground = picker;
     await loaded(other, exec, subagent);
     for (const who of ["exec run", "subagent"]) {
@@ -2377,9 +2301,7 @@ describe("a thread of another folder Codex has loaded, as a resume through the p
       { type: "session_meta", payload: { id: "01a0c7a1-56d9-7e20-9f08-f7a2d973bc03", cwd: root } },
       said("agent_message", answer),
     ].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
-    const db = new Database(join(home, "state_5.sqlite"));
-    db.query("INSERT INTO threads VALUES (?, ?, ?, 0, NULL, 1, 1, 'cli')").run("01a0c7a1-56d9-7e20-9f08-f7a2d973bc03", twin, root);
-    db.close();
+    addThread("01a0c7a1-56d9-7e20-9f08-f7a2d973bc03", twin, root, 1);
     otherFolderThread();
     foreground = picker;
     screen = `• ${answer}`;
@@ -2575,14 +2497,10 @@ it("does not trust the Codex name when recovered argv belongs to another executa
   expect(await resolve()).toBeNull();
 });
 
-it("does not use an alias resume after a newer interactive thread starts", async () => {
-  foreground = [{ pid: 2147483647, argv: ["/usr/bin/codex.opencodex-real", "resume", thread] }];
+it("resumes the native executable alias only until a newer interactive thread starts", async () => {
+  foreground = [{ pid: 2147483647, argv: ["/home/user/.local/bin/codex.opencodex-real", "resume", thread] }];
   expect(await resolve()).toBe(path);
-  const db = new Database(join(home, "state_5.sqlite"));
-  db.query("INSERT INTO threads VALUES (?, ?, ?, 0, NULL, 2, 2, 'cli')").run(
-    "01a0c7a1-56d9-7e20-9f08-f7a2d973bc02", join(home, "sessions", "missing.jsonl"), root,
-  );
-  db.close();
+  addThread("01a0c7a1-56d9-7e20-9f08-f7a2d973bc02", join(home, "sessions", "missing.jsonl"), root, 2);
   expect(await resolve()).toBeNull();
 });
 
@@ -2621,10 +2539,7 @@ async function shortSession(milliseconds = true, cwd = root): Promise<number> {
 }
 
 function addShortThread(id: string, file: string, created: number, prompt = "Other fixture", source = "cli", role: string | null = null, archived = 0): void {
-  const db = new Database(join(home, "state_5.sqlite"));
-  db.query("INSERT INTO threads VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .run(id, file, root, archived, role, Math.floor(created / 1000), 2, source, prompt, created);
-  db.close();
+  editThreads("INSERT INTO threads VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", id, file, root, archived, role, Math.floor(created / 1000), 2, source, prompt, created);
 }
 
 const fixturePane = (id: string, cwd = root) => ({
@@ -3026,9 +2941,7 @@ shortIt("resolves one submitted short exchange without keeping a screenless bind
 
 shortIt("resolves a submitted hello and short reply without requiring a longer answer", async () => {
   await shortSession();
-  const db = new Database(join(home, "state_5.sqlite"));
-  db.query("UPDATE threads SET first_user_message = 'hello'").run();
-  db.close();
+  editThreads("UPDATE threads SET first_user_message = 'hello'");
   shortRollout(path, "hello");
   screen = shortScreen.replace(shortPrompt, "hello");
   expect(await resolve()).toBe(path);
@@ -3092,9 +3005,7 @@ shortIt("rejects a thread made before its process could have started, and takes 
   const started = 1_001_000;
   using _bound = spyOn(processStart, "processStartLowerBound").mockReturnValue(started);
   const setCreated = (created: number) => {
-    const db = new Database(join(home, "state_5.sqlite"));
-    db.query("UPDATE threads SET created_at = ?, created_at_ms = ?").run(Math.floor(created / 1000), created);
-    db.close();
+    editThreads("UPDATE threads SET created_at = ?, created_at_ms = ?", Math.floor(created / 1000), created);
   };
   setCreated(started - 1);
   expect(await resolve()).toBeNull();
@@ -3106,9 +3017,7 @@ shortIt("takes a seconds-only thread made in its process's second", async () => 
   await shortSession(false);
   expect(await resolve()).toBe(path); // creation is strictly after process start
   using bound = spyOn(processStart, "processStartLowerBound");
-  const db = new Database(join(home, "state_5.sqlite"));
-  db.query("UPDATE threads SET created_at = 1000").run();
-  db.close();
+  editThreads("UPDATE threads SET created_at = 1000");
   for (const started of [1_000_000, 1_000_999]) {
     bound.mockReturnValue(started);
     expect(await resolve()).toBe(path);
@@ -3150,9 +3059,7 @@ for (const quoted of [false, true]) shortIt(`${quoted ? "claims no thread" : "cl
   await shortSession();
   // both threads made after this Codex started, in a second before the claim: a binding made then is not older than either
   const created = processStartedAt(foreground[0]!.pid)! + 50;
-  const db = new Database(join(home, "state_5.sqlite"));
-  db.query("UPDATE threads SET created_at = ?, created_at_ms = ? WHERE id = ?").run(Math.floor(created / 1000), created, thread);
-  db.close();
+  editThreads("UPDATE threads SET created_at = ?, created_at_ms = ? WHERE id = ?", Math.floor(created / 1000), created, thread);
   const reply = "The local server is ready. [http://127.0.0.1:4317](http://127.0.0.1:4317) is the address.\n\nUse a development account to sign in.";
   const theirs = join(home, "sessions", `rollout-${peerThread}.jsonl`);
   writeFileSync(theirs, [
@@ -3336,9 +3243,7 @@ shortIt("does not erase unreadable older or new threads to manufacture uniquenes
   const missing = join(home, "sessions", "missing.jsonl");
   addShortThread("missing", missing, created - 60_000);
   expect(await resolve()).toBeNull();
-  const db = new Database(join(home, "state_5.sqlite"));
-  db.query("UPDATE threads SET created_at_ms = ? WHERE id = 'missing'").run(created);
-  db.close();
+  editThreads("UPDATE threads SET created_at_ms = ? WHERE id = 'missing'", created);
   expect(await resolve()).toBeNull();
 });
 
@@ -3408,14 +3313,10 @@ shortIt("rejects a thread already bound to another pane outside this directory",
 shortIt("rejects unavailable process starts and timestamps before the process could have started", async () => {
   const created = await shortSession();
   const started = processStartedAt(foreground[0]!.pid)!;
-  const db = new Database(join(home, "state_5.sqlite"));
   // below the start's lower bound on every platform (a tick on Linux, ps's second on macOS)
-  db.query("UPDATE threads SET created_at_ms = ?").run(started - 2500);
-  db.close();
+  editThreads("UPDATE threads SET created_at_ms = ?", started - 2500);
   expect(await resolve()).toBeNull();
-  const restored = new Database(join(home, "state_5.sqlite"));
-  restored.query("UPDATE threads SET created_at_ms = ?").run(created);
-  restored.close();
+  editThreads("UPDATE threads SET created_at_ms = ?", created);
   foreground = [{ pid: 2147483647, argv: [join(root, "codex")] }];
   expect(await resolve()).toBeNull();
 });
@@ -3460,9 +3361,7 @@ for (const executable of [
 
 shortIt("finds a profile's short conversation after native completion footers", async () => {
   await shortSession();
-  const db = new Database(join(home, "state_5.sqlite"));
-  db.query("UPDATE threads SET source = 'vscode', first_user_message = 'hi'").run();
-  db.close();
+  editThreads("UPDATE threads SET source = 'vscode', first_user_message = 'hi'");
   shortRollout(path, "hi", "Hi! What would you like to work on?");
   appendFileSync(path, [
     { type: "event_msg", payload: { type: "user_message", message: "hi" } },
@@ -3558,9 +3457,7 @@ describe("another session's conversation is never shown for a plain Codex pane",
     using _bound = spyOn(processStart, "processStartLowerBound").mockImplementation((pid) => starts.get(pid) ?? null);
     using upper = spyOn(processStart, "processStartUpperBound").mockImplementation((pid) => starts.get(pid) ?? null);
     const setCreated = (seconds: number) => {
-      const db = new Database(join(home, "state_5.sqlite"));
-      db.query("UPDATE threads SET created_at = ?").run(seconds);
-      db.close();
+      editThreads("UPDATE threads SET created_at = ?", seconds);
     };
     foreground = [{ pid: 900001, argv: ["/usr/bin/codex"] }];
     reportedSession = { source: "herdr:codex", agent: "codex", kind: "id", value: thread };
@@ -3588,9 +3485,7 @@ describe("another session's conversation is never shown for a plain Codex pane",
     expect(await resolve()).toBeNull();
     foreground = [{ pid: 900001, argv: ["/usr/bin/codex"] }];
     upper.mockImplementation((pid) => starts.get(pid) ?? null);
-    const db = new Database(join(home, "state_5.sqlite"));
-    db.query("INSERT INTO threads VALUES (?, ?, ?, 0, NULL, 1002, 1002, 'cli')").run("01a0c7a1-56d9-7e20-9f08-f7a2d973bc02", join(home, "sessions", "missing.jsonl"), root);
-    db.close();
+    addThread("01a0c7a1-56d9-7e20-9f08-f7a2d973bc02", join(home, "sessions", "missing.jsonl"), root, 1002);
     expect(await resolve()).toBeNull();
   });
 
@@ -3770,9 +3665,7 @@ describe("a Codex pane whose last answer the screen never shows whole binds only
   function conversationB(turns: readonly (readonly [prompt: string, reply: string])[], created = 2, updated = 3): string {
     const file = join(home, "sessions", `rollout-${threadB}.jsonl`);
     finishedRollout(file, threadB, turns);
-    const db = new Database(join(home, "state_5.sqlite"));
-    db.query("INSERT INTO threads VALUES (?, ?, ?, 0, NULL, ?, ?, 'cli')").run(threadB, file, root, created, updated);
-    db.close();
+    addThread(threadB, file, root, created, updated);
     return file;
   }
 
@@ -3838,9 +3731,7 @@ describe("a Codex pane whose last answer the screen never shows whole binds only
     foreground = resumedOnB(2147483505);
     expect([unresumed, await resolve()]).toEqual([fileB, fileB]);
     rmSync(fileB);
-    const db = new Database(join(home, "state_5.sqlite"));
-    db.query("DELETE FROM threads WHERE id = ?").run(threadB);
-    db.close();
+    editThreads("DELETE FROM threads WHERE id = ?", threadB);
     foreground = fresh(2147483511);
     expect(await resolve()).toBeNull();
   });
@@ -4502,9 +4393,7 @@ describe("a Codex pane whose last answer the screen never shows whole binds only
       const id = `01a0c7a1-56d9-7e20-9f08-${String(900 + at).padStart(12, "0")}`;
       const file = join(home, "sessions", `rollout-${id}.jsonl`);
       finishedRollout(file, id, Array.from({ length: rows / 4 }, (_, turn) => [`Unrelated prompt number ${turn} of ${at}`, `unrelated reply number ${turn} of ${at}`] as const));
-      const db = new Database(join(home, "state_5.sqlite"));
-      db.query("INSERT INTO threads VALUES (?, ?, ?, 0, NULL, 1, ?, 'cli')").run(id, file, root, 2 + at);
-      db.close();
+      addThread(id, file, root, 1, 2 + at);
       return file;
     });
     const grow = (file: string) => appendFileSync(file, `${JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: `${Math.random()}` } })}\n`);
@@ -4569,9 +4458,7 @@ describe("a Codex pane whose last answer is shorter than 64 letters and digits b
   const folderThread = (id: string, records: RolloutRecord[], updated = 1): string => {
     const file = join(home, "sessions", `rollout-${id}.jsonl`);
     writeRollout(file, id, records);
-    const db = new Database(join(home, "state_5.sqlite"));
-    db.query("INSERT INTO threads VALUES (?, ?, ?, 0, NULL, 1, ?, 'cli')").run(id, file, root, updated);
-    db.close();
+    addThread(id, file, root, 1, updated);
     return file;
   };
 
@@ -4796,9 +4683,7 @@ describe("a Codex pane whose last answer is shorter than 64 letters and digits b
   heldIt("binds the short answer of the pane's own loaded thread in a folder of more threads than are read (#1478)", async () => {
     foreground = live;
     writeRollout(path, thread, turn("t1", asked, "ok"));
-    const db = new Database(join(home, "state_5.sqlite"));
-    db.query("UPDATE threads SET updated_at = 1000 WHERE id = ?").run(thread);
-    db.close();
+    editThreads("UPDATE threads SET updated_at = 1000 WHERE id = ?", thread);
     for (let at = 0; at < 40; at++) {
       folderThread(`01a0c7a1-56d9-7e20-9f08-${String(at).padStart(12, "0")}`, turn("t", `Unrelated prompt number ${at}`, `unrelated reply number ${at}`), 2 + at);
     }
@@ -4901,9 +4786,7 @@ describe("a Codex pane whose last answer is shorter than 64 letters and digits b
     writeFileSync(`${older}.zst`, Bun.zstdCompressSync(fs.readFileSync(older)));
     rmSync(older);
     if (named.endsWith(".zst")) {
-      const db = new Database(join(home, "state_5.sqlite"));
-      db.query("UPDATE threads SET rollout_path = ? WHERE id = ?").run(`${older}.zst`, otherThread);
-      db.close();
+      editThreads("UPDATE threads SET rollout_path = ? WHERE id = ?", `${older}.zst`, otherThread);
     }
     screen = footed([`› ${asked}`], ["• ok"]);
     expect(await resolve()).toBe(path);
@@ -4920,14 +4803,10 @@ describe("a Codex pane whose last answer is shorter than 64 letters and digits b
     writeFileSync(`${inside}.zst`, Bun.zstdCompressSync(fs.readFileSync(inside)));
     symlinkSync(`${inside}.zst`, `${outside}.zst`);
     rmSync(inside);
-    const db = new Database(join(home, "state_5.sqlite"));
-    db.query("UPDATE threads SET rollout_path = ? WHERE id = ?").run(outside, otherThread);
-    db.close();
+    editThreads("UPDATE threads SET rollout_path = ? WHERE id = ?", outside, otherThread);
     expect(await resolve()).toBeNull();
     // inside the store, a `.zst` that is no zstd frame
-    const reset = new Database(join(home, "state_5.sqlite"));
-    reset.query("UPDATE threads SET rollout_path = ? WHERE id = ?").run(inside, otherThread);
-    reset.close();
+    editThreads("UPDATE threads SET rollout_path = ? WHERE id = ?", inside, otherThread);
     writeFileSync(`${inside}.zst`, "not a zstd frame");
     expect(await resolve()).toBeNull();
   });
@@ -4997,16 +4876,14 @@ describe("a Codex pane whose last answer is shorter than 64 letters and digits b
     }
     unlabelled = true;
     kiroForeground();
-    const mac = asOnMac();
-    const nested = spyOn(kiro, "kiroCodexProcess");
-    try {
-      for (const [index, shown] of [short, long].entries()) {
-        endOn(index);
-        nested.mockResolvedValue({ pid: 2147483646, argv: ["codex"], identity: `10:1,20:1,2147483646:${index + 7}` });
-        screen = shown;
-        expect([index, await resolve()]).toEqual([index, index === 0 ? null : path]);
-      }
-    } finally { nested.mockRestore(); mac.mockRestore(); }
+    using _mac = asOnMac();
+    using nested = spyOn(kiro, "kiroCodexProcess");
+    for (const [index, shown] of [short, long].entries()) {
+      endOn(index);
+      nested.mockResolvedValue({ pid: 2147483646, argv: ["codex"], identity: `10:1,20:1,2147483646:${index + 7}` });
+      screen = shown;
+      expect([index, await resolve()]).toEqual([index, index === 0 ? null : path]);
+    }
   });
 
   // a resume through the picker opens a thread of another folder in this pane (#896): Codex keeps it loaded
@@ -5051,9 +4928,7 @@ describe("a Codex pane whose last answer is shorter than 64 letters and digits b
       const fileB = join(home, "sessions", `rollout-${otherThread}.jsonl`);
       writeRollout(fileB, otherThread, turn("b1", asked, "ok"));
       const created = begun === "before" ? 1 : Math.floor(Date.now() / 1000);
-      const db = new Database(join(home, "state_5.sqlite"));
-      db.query("INSERT INTO threads VALUES (?, ?, ?, 0, NULL, ?, ?, 'cli')").run(otherThread, fileB, root, created, created);
-      db.close();
+      addThread(otherThread, fileB, root, created);
       got.push(await resolve(), await resolve());
       expect(got).toEqual([path, null, null]);
     });
@@ -5067,9 +4942,7 @@ describe("a Codex pane whose last answer is shorter than 64 letters and digits b
       const fileA = join(home, "sessions", `rollout-${otherThread}.jsonl`);
       writeRollout(fileA, otherThread, turn("a1", "Is the build green?", reply));
       if (index === 0) {
-        const db = new Database(join(home, "state_5.sqlite"));
-        db.query("INSERT INTO threads VALUES (?, ?, ?, 0, NULL, 1, 1, 'cli')").run(otherThread, fileA, root);
-        db.close();
+        addThread(otherThread, fileA, root, 1);
       }
       foreground = [{ pid: 2147483620 + index, argv: ["/usr/bin/codex"] }];
       // the blank row of the prompt as Codex draws it, empty or as spaces
@@ -5201,9 +5074,7 @@ describe("a Codex pane keeps its conversation beside a second Codex that only st
     const file = join(home, "sessions", `rollout-${id}.jsonl`);
     writeRollout(file, id, records);
     const created = Math.floor(Date.now() / 1000) + seconds;
-    const db = new Database(join(home, "state_5.sqlite"));
-    db.query("INSERT INTO threads VALUES (?, ?, ?, 0, NULL, ?, ?, 'cli')").run(id, file, root, created, created);
-    db.close();
+    addThread(id, file, root, created);
     return file;
   };
   /** A second Codex started in this folder: its thread is made at once, nothing asked yet (`records`: what it was asked since). */

@@ -60,6 +60,15 @@ rows = [["state_icon", "workspace"], ["$workspace_only"]]
       .toEqual({ rows: [{ name: "quota", rules: [{ equals: "unknown", hide: true }] }, { name: "quota" }], by_agent: {} });
   });
 
+  test("places a token at its first visible slot after hidden and repeated slots (#1402)", () => {
+    const hidden = { token: "$target", rules: [{ equals: "value", hide: true }] };
+    const rows = [[hidden, "$a", hidden, "$b", "$target", "$c", "$target"]];
+    const layout = agentRowTokens({ ui: { sidebar: { agents: { rows } } } });
+    const values = { a: "A", b: "B", c: "C", target: "value" };
+    expect(paneTokenValues(layout, null, values)).toEqual(["A", "B", "value", "C"]);
+    expect(paneTokenValues(layout, null, { ...values, target: "first" })).toEqual(["first", "A", "B", "C"]);
+  });
+
   test("keeps a token's rules only when one of them hides it, without their styles", () => {
     expect(parse(`
 [ui.sidebar.agents]
@@ -240,10 +249,10 @@ describe("HerdrSidebarConfig", () => {
     expect(new HerdrSidebarConfig(configFile()).get()).toBeNull();
   });
 
-  test.each(["\n", "\r\n"])("keeps custom rows with line-start BOMs using %j line endings", (newline) => {
+  test.each(["\n", "\r\n"])("keeps custom rows with line-start BOMs using %j line endings (#1722)", (newline) => {
     const path = configFile([
       "\uFEFF# herdr config",
-      "\uFEFF[ui.sidebar.agents]",
+      newline === "\n" ? "[ui.sidebar.agents]" : "\uFEFF[ui.sidebar.agents]",
       '\uFEFFrows = [["$quota", { token = "$summary", rules = [{ equals = "a\uFEFFb", hide = true }] }]]',
       "\uFEFF[ui.sidebar.agents.rows_by_agent]",
       '\uFEFFcodex = [["$progress"]]',

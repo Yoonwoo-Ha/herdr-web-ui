@@ -308,10 +308,12 @@ describe("Muse session log", () => {
     expect(transcriptPage("muse-transcript", path).history_id).toBe(before.history_id);
   });
 
-  test("a log past one window keeps its history as it slides, unless it grew past it or its start changed", () => {
+  test("keeps a sliding log's history until the checked windows stop overlapping or their start changes (#2027)", () => {
     const path = logAt(RECORDED, recorded);
     const before = transcriptPage("muse-transcript", path);
     const name = `${recorded.split("\n").find((line) => line.includes('"payload_type":"session.name.changed"'))}\n`;
+    appendFileSync(path, name);
+    expect(transcriptPage("muse-transcript", path).history_id).toBe(before.history_id);
     appendFileSync(path, name.repeat(Math.ceil((16 * 1024 * 1024 + 64 * 1024 + 1) / name.length)));
     const grown = transcriptPage("muse-transcript", path);
     expect(grown.history_id).not.toBe(before.history_id);

@@ -1,53 +1,29 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tempFolders } from "../../../packages/protocol/fs-test-helpers.ts";
+import { key, type Key } from "../services/access/device-store.fixture.ts";
+import { ACCOUNT, SERVER, member, paired } from "./account-devices.test-helpers.ts";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { exportAccountKey, newRecordId, signAccountRecord } from "../../../packages/crypto/account-records.ts";
+import { newRecordId, signAccountRecord } from "../../../packages/crypto/account-records.ts";
 import { DeviceStore } from "../services/access/devices.ts";
 import { loadRelayIdentity } from "../relay/identity.ts";
 import { AccountMailbox } from "./mailbox.ts";
 import { PcAccountState } from "./pc-binding.ts";
 import { applyAccountRecords } from "./records.ts";
 
-const ACCOUNT = "acct_1";
-const SERVER = "0123456789abcdef0123456789abcdef";
-const dirs: string[] = [];
-afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
-interface Key { keys: CryptoKeyPair; spki: string }
-async function key(): Promise<Key> {
-  const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
-  return { keys, spki: await exportAccountKey(keys.publicKey) };
-}
+const newDir = tempFolders("ovis-block-signer-");
+afterEach(newDir.removeAll);
 
 function open(dir: string) {
   return { devices: new DeviceStore(dir, null, null, { pc: PcAccountState.open(dir) }) };
 }
 function pc() {
-  const dir = mkdtempSync(join(tmpdir(), "ovis-block-signer-"));
-  dirs.push(dir);
+  const dir = newDir();
   return { dir, ...open(dir) };
 }
 
-async function paired(devices: DeviceStore): Promise<Key & { id: string }> {
-  const k = await key();
-  const pairing = devices.pairRelay(devices.startPairing().code, "Phone", k.spki);
-  if (pairing === null) throw new Error("Fixture pairing was refused");
-  return { ...k, id: pairing.device.id };
-}
-
-async function member(devices: DeviceStore): Promise<Key & { id: string }> {
-  const k = await paired(devices);
-  devices.linkAccountKey(k.id, k.spki, k.spki, ACCOUNT);
-  return k;
-}
-
-
 const remove = (target: string, by: Key) =>
   signAccountRecord({ v: 1, kind: "remove", account: ACCOUNT, key: target, issued_at: new Date().toISOString(), id: newRecordId(), signer: by.spki }, by.keys.privateKey);
-
 
 describe("a block holds only while its signer is a member here (P16, P19, T73)", () => {
   test("T17: only an authorized waiting remove can hold a key and a full queue cannot gate the list", async () => {
@@ -134,7 +110,6 @@ describe("a block holds only while its signer is a member here (P16, P19, T73)",
     expect(devices.has(target.id)).toBe(true);
     expect(JSON.parse(readFileSync(pendingPath, "utf8"))).toEqual([unrelated]);
   });
-
 
   test("T73: local signer removal preserves existing local Revokes", async () => {
     const { devices } = pc();

@@ -2469,13 +2469,24 @@ it.skipIf(process.platform !== "linux")("follows process-owned foreground eviden
   });
 });
 
-it("keeps a recorded turn whole when the pictures Copilot interned in it pass the page window (#2478)", () => {
+it("keeps a recorded turn whole across pictures before and after its tool output (#2478, #2483)", () => {
   const recorded = readFileSync(new URL("../../fixtures/copilot-recorded.jsonl", import.meta.url), "utf8").split("\n").filter(Boolean);
   const complete = recorded.findIndex((record) => record.includes('"tool.execution_complete"'));
-  const picture = (n: number) => JSON.stringify({ type: "session.binary_asset", data: { assetId: `sha256:${String(n).repeat(64)}`, type: "image", mimeType: "image/png", byteLength: 6_700_000, data: "A".repeat(9 * 1024 * 1024) }, id: crypto.randomUUID(), timestamp: "2026-01-01T00:00:00.000Z", parentId: null });
+  const picture = (n: number, mib = 9) => JSON.stringify({ type: "session.binary_asset", data: { assetId: `sha256:${String(n).repeat(64)}`, type: "image", mimeType: "image/png", byteLength: mib * 768 * 1024, data: "A".repeat(mib * 1024 * 1024) }, id: crypto.randomUUID(), timestamp: "2026-01-01T00:00:00.000Z", parentId: null });
   const dir = mkdtempSync(join(tmpdir(), "copilot-page-split-"));
   const path = join(dir, "events.jsonl");
   try {
+    const plain = parseCopilotTranscript(recorded.join("\n"));
+    expect(plain.map((turn) => turn.role)).toEqual(["user", "assistant"]);
+    const end = recorded.findIndex((record) => record.includes('"assistant.turn_end"'));
+    expect(complete).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(complete);
+    // The two-page case below puts both pictures before the result. Cover each following cut once as well.
+    for (const [cut, size] of [[complete + 1, 8], [end, 10]] as const) {
+      const padded = join(dir, `padded-${cut}.jsonl`);
+      writeFileSync(padded, [...recorded.slice(0, cut), picture(1, size), picture(2, 18 - size), ...recorded.slice(cut)].join("\n") + "\n");
+      expect(transcriptPage("copilot-transcript", padded, { prompts: 1 }).turns).toEqual(plain);
+    }
     const earlier = recorded.filter((record) => /"type":"(user\.message|assistant\.message)"/.test(record) && !record.includes("toolRequests\":[{"))
       .map((record) => record.replace("Recorded fixture text.", "Earlier turn."));
     writeFileSync(path, [recorded[0]!, ...earlier, ...recorded.slice(1, complete), picture(1), picture(2), ...recorded.slice(complete)].join("\n") + "\n");

@@ -135,18 +135,21 @@ describe("GET /api/pane/btw hard caps", () => {
     return { bytes: Buffer.byteLength(text), body: JSON.parse(text) };
   };
 
-  it("answers at most a megabyte, saying there is more, for a topic with 300,000 empty follow-ups", async () => {
-    const { transcript, folder } = history("followups");
-    const empty = exchange("", "", 1);
-    writeFileSync(join(folder, "entry-x.json"), JSON.stringify({ ...topic("x", 1), followUps: Array.from({ length: 300_000 }, () => empty) }));
+  it("bounds the actual UTF-8 response at one MiB and still serves the newest topic", async () => {
+    const { transcript, folder } = history("response");
+    // Both files fit on disk and the two answers fit under the text budget. Only the response overflows.
+    for (const id of ["a", "b"]) {
+      writeFileSync(join(folder, `entry-${id}.json`), JSON.stringify(topic(id, id === "a" ? 1 : 2, { answer: "한".repeat(180_000) })));
+    }
     const { bytes, body } = await answer(transcript);
+    expect(body.topics.map((item) => item.id)).toEqual(["b"]);
     expect(bytes).toBeLessThanOrEqual(1024 * 1024);
     expect(body.more).toBe(true);
   });
 
   it("keeps a topic's first 200 follow-ups and says there are more", async () => {
     const { transcript, folder } = history("long-thread");
-    writeFileSync(join(folder, "entry-y.json"), JSON.stringify({ ...topic("y", 1), followUps: Array.from({ length: 1000 }, (_, index) => exchange(`q${index}`, "a", index)) }));
+    writeFileSync(join(folder, "entry-y.json"), JSON.stringify({ ...topic("y", 1), followUps: Array.from({ length: 201 }, (_, index) => exchange(`q${index}`, "a", index)) }));
     const { body } = await answer(transcript);
     expect(body.topics.map((found) => [found.id, found.follow_ups.length])).toEqual([["y", 200]]);
     expect(body.more).toBe(true);
@@ -159,33 +162,38 @@ describe("GET /api/pane/btw hard caps", () => {
     expect(body.topics.map((found) => found.id)).toEqual(["s"]);
     expect(body.more).toBe(false);
     expect(bytes).toBeLessThan(4096);
+    // The file limit is independent of the response limit.
+    writeFileSync(join(folder, "entry-s.json"), JSON.stringify(topic("s", 1, { images: ["A".repeat(16 * 1024 * 1024)] })));
+    expect((await answer(transcript)).body).toEqual({ topics: [], more: true });
   });
 
-  it("skips a topic file of too many items to parse cheaply, such as a million discarded pictures, and says so", async () => {
-    const { transcript, folder } = history("pictures");
-    writeFileSync(join(folder, "entry-p.json"), JSON.stringify({ ...topic("p", 2), images: Array.from({ length: 1_000_000 }, () => ({})) }));
-    writeFileSync(join(folder, "entry-q.json"), JSON.stringify(topic("q", 1)));
-    const { body } = await answer(transcript);
-    expect(body.topics.map((found) => found.id)).toEqual(["q"]);
-    expect(body.more).toBe(true);
-  });
-
-  it("counts the first item of every container, so nested single-item arrays cannot pass for half their items", async () => {
+  it("counts every nested member at the 20,000 item limit and still serves the neighboring topic (#3133)", async () => {
     const { transcript, folder } = history("nested");
-    const chain = JSON.parse(`${"[".repeat(10)}{}${"]".repeat(10)}`);
-    writeFileSync(join(folder, "entry-n.json"), JSON.stringify({ ...topic("n", 2), images: Array.from({ length: 1500 }, () => chain) }));
     writeFileSync(join(folder, "entry-q.json"), JSON.stringify(topic("q", 1)));
-    const { body } = await answer(transcript);
-    expect(body.topics.map((found) => found.id)).toEqual(["q"]);
-    expect(body.more).toBe(true);
+    const entry = join(folder, "entry-n.json");
+    // The topic, its eight fields and the images array cost ten items. Each singleton adds a container
+    // and a member. An empty object in images costs two, including the slot it occupies.
+    for (const depth of [0, 4, 10, 20]) {
+      let chain: unknown = {};
+      for (let i = 0; i < depth; i++) chain = [chain];
+      const cost = 2 * depth + 2;
+      const images: unknown[] = Array(Math.floor(19_990 / cost)).fill(chain);
+      images.push(...Array(19_990 % cost).fill(null));
+      for (const over of [false, true]) {
+        if (over) images.push(null);
+        writeFileSync(entry, JSON.stringify(topic("n", 2, { images })));
+        const { body } = await answer(transcript);
+        expect(body.topics.map((found) => found.id), `depth ${depth}`).toEqual(over ? ["q"] : ["n", "q"]);
+        expect(body.more).toBe(over);
+      }
+    }
   });
 
   it("stops listing a folder of thousands of topic files, and says it stopped", async () => {
     const { transcript, folder } = history("crowded");
-    for (let index = 0; index < 5000; index++) writeFileSync(join(folder, `entry-f${index}.json`), JSON.stringify(topic(`f${index}`, index)));
-    const { body } = await answer(transcript);
-    expect(body.more).toBe(true);
-    expect(body.topics.length).toBeLessThanOrEqual(100);
+    // Unrelated files count toward the scan limit without also hitting the 100-topic result cap.
+    for (let index = 0; index < 2001; index++) writeFileSync(join(folder, `ignored-${index}`), "");
+    expect((await answer(transcript)).body).toEqual({ more: true, topics: [] });
   });
 });
 

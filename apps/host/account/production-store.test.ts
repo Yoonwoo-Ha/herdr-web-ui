@@ -4,28 +4,23 @@
  * sign-in, a write's notice, a response or an older app's answer fails here.
  */
 import { afterEach, describe, expect, test } from "bun:test";
+import { key, type Key } from "../services/access/device-store.fixture.ts";
+import { ACCOUNT } from "./account-devices.test-helpers.ts";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { accountDeviceId, exportAccountKey, newRecordId, signSafetyRecord } from "../../../packages/crypto/account-records.ts";
+import { accountDeviceId, newRecordId, signSafetyRecord } from "../../../packages/crypto/account-records.ts";
 import type { DeviceStore } from "../services/access/devices.ts";
 import { rotateRelayIdentity } from "../relay/identity.ts";
 import { relayConnection, relayFixture } from "../relay/test-helpers.ts";
 
-const ACCOUNT = "acct_1";
 const fixtures: ReturnType<typeof relayFixture>[] = [];
 const dirs: string[] = [];
 afterEach(async () => {
   for (const fixture of fixtures.splice(0)) await fixture.close();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
-
-interface Key { keys: CryptoKeyPair; spki: string }
-async function key(): Promise<Key> {
-  const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
-  return { keys, spki: await exportAccountKey(keys.publicKey) };
-}
 
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();

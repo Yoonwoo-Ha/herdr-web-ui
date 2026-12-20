@@ -635,7 +635,7 @@ describe("parseClaudeTranscript", () => {
       { kind: "skill", skill: { name: "probe-skill", evidence: "invocation", status: "requested" } },
     ]);
   });
-  it("builds user and merged assistant turns with folded tool results", () => {
+  it("keeps thinking and tool output in order while omitting the /help echo", () => {
     const turns = parseClaudeTranscript(lines);
     expect(turns).toEqual([
       { role: "user", ts: "2026-09-19T08:00:00.000Z", parts: [{ kind: "text", text: "리팩터링 시작해줘" }] },
@@ -652,38 +652,38 @@ describe("parseClaudeTranscript", () => {
     const prompt = JSON.stringify({ type: "user", message: { role: "user", content: "plan it" } });
     const use = (id: string, input: object = { todos: [] }) => JSON.stringify({ type: "assistant", message: { role: "assistant", stop_reason: "tool_use", content: [{ type: "tool_use", id, name: "TodoWrite", input }] } });
     const result = (id: string, content: unknown, isError?: boolean) => JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content, ...(isError === undefined ? {} : { is_error: isError }) }] } });
-    const tools = (text: string) => parseClaudeTranscript(text).flatMap((turn) => turn.parts).filter((part) => part.kind === "tool");
+    const tools = (...entries: string[]) => parseClaudeTranscript([prompt, ...entries].join("\n"))
+      .flatMap((turn) => turn.parts).filter((part) => part.kind === "tool");
 
-    it("pending call has native id and pending state", () => {
-      expect(tools([prompt, use("toolu_a")].join("\n"))).toMatchObject([{ call_id: "toolu_a", state: "pending", output: "" }]);
-    });
-
-    it("empty successful result is ok", () => {
-      const [part] = tools([prompt, use("toolu_a"), result("toolu_a", "")].join("\n"));
-      expect(part).toMatchObject({ call_id: "toolu_a", state: "ok", output: "" });
-      expect(part?.kind === "tool" && part.error).toBeFalsy();
-    });
-
-    it("explicit failed result is error", () => {
-      expect(tools([prompt, use("toolu_a"), result("toolu_a", "", true)].join("\n"))).toMatchObject([{ call_id: "toolu_a", state: "error", error: true }]);
-      expect(tools([prompt, use("toolu_b"), result("toolu_b", "Error: exit code 1", false)].join("\n"))).toMatchObject([{ call_id: "toolu_b", state: "ok" }]);
-    });
-
-    it("repeated identical calls retain distinct ids", () => {
-      const parts = tools([prompt, use("toolu_a"), result("toolu_a", "same"), use("toolu_b"), result("toolu_b", "same")].join("\n"));
-      expect(parts.map((part) => part.kind === "tool" && [part.call_id, part.state, part.input, part.output])).toEqual([
-        ["toolu_a", "ok", parts[1]?.kind === "tool" ? parts[1].input : "", "same"],
-        ["toolu_b", "ok", parts[0]?.kind === "tool" ? parts[0].input : "", "same"],
+    it("matches pending calls to results by id, including an empty success and an explicit denial", () => {
+      const calls = [use("toolu_a"), use("toolu_b")];
+      expect(tools(...calls)).toMatchObject([
+        { call_id: "toolu_a", state: "pending", output: "" },
+        { call_id: "toolu_b", state: "pending", output: "" },
       ]);
+      const answered = tools(...calls, result("toolu_b", "denied", true), result("toolu_a", ""));
+      expect(answered).toMatchObject([
+        { call_id: "toolu_a", state: "ok", output: "" },
+        { call_id: "toolu_b", state: "error", error: true, output: "denied" },
+      ]);
+      expect(answered[0]?.error).toBeFalsy();
     });
 
-    it("append and full poll replacement preserve call id and update or omit state", () => {
-      const first = [prompt, use("toolu_a"), use("toolu_b")];
-      expect(tools(first.join("\n")).map((part) => part.kind === "tool" && [part.call_id, part.state])).toEqual([["toolu_a", "pending"], ["toolu_b", "pending"]]);
-      const second = [...first, result("toolu_a", ""), result("toolu_b", "denied", true)];
-      expect(tools(second.join("\n")).map((part) => part.kind === "tool" && [part.call_id, part.state])).toEqual([["toolu_a", "ok"], ["toolu_b", "error"]]);
-      const long = tools([prompt, use("toolu_c"), result("toolu_c", "x".repeat(5000))].join("\n"))[0];
-      expect(long).toMatchObject({ call_id: "toolu_c", state: "ok", output_ref: "toolu_c", output_size: 5000 });
+    it("takes the error flag over the wording and keeps identical calls distinct", () => {
+      const parts = tools(use("a"), result("a", "", true), use("b"), result("b", "Error: exit code 1", false),
+        use("c"), result("c", "same"), use("d"), result("d", "same"));
+      expect(parts).toMatchObject([
+        { call_id: "a", state: "error", error: true },
+        { call_id: "b", state: "ok", output: "Error: exit code 1" },
+        { call_id: "c", state: "ok", output: "same" },
+        { call_id: "d", state: "ok", output: "same" },
+      ]);
+      for (const part of parts.slice(2)) expect(JSON.parse(part.input)).toEqual({ todos: [] });
+    });
+
+    it("keeps the native id as the reference for a cut result", () => {
+      expect(tools(use("toolu_c"), result("toolu_c", "x".repeat(5000)))[0])
+        .toMatchObject({ call_id: "toolu_c", state: "ok", output_ref: "toolu_c", output_size: 5000 });
     });
   });
 
@@ -699,11 +699,6 @@ describe("parseClaudeTranscript", () => {
       { kind: "text", text: "look at this\n\n| a | b |\n\nsecond paragraph" },
       { kind: "text", text: 'typed <\\pasted_content id="6d8b"> stays' },
     ]);
-  });
-
-  it("drops slash-command bookkeeping entries", () => {
-    const turns = parseClaudeTranscript(lines);
-    expect(turns.some((turn) => turn.parts.some((part) => part.kind === "text" && part.text.includes("/clear")))).toBe(false);
   });
 
   it("shows what a slash command answered, and leaves its echo and an empty answer out", () => {
@@ -923,7 +918,18 @@ describe("parseClaudeTranscript", () => {
     expect(parseClaudeTranscript(record)).toEqual([{ role: "user", ts: null, parts: [{ kind: "text", text }] }]);
   });
 
-  for (const { name, stdout, stderr, ambiguous } of [
+  function expectShell(stdout: string, stderr: string, ambiguous: boolean) {
+    const user = (content: string) => JSON.stringify({ type: "user", message: { role: "user", content } });
+    const records = [user("<bash-input>printf tags</bash-input>"), user(`<bash-stdout>${stdout}</bash-stdout><bash-stderr>${stderr}</bash-stderr>`)].join("\n");
+    // With more than one possible separator, preserve the whole body and label no part of it as stderr.
+    const streams = ambiguous ? { stdout: `${stdout}</bash-stdout><bash-stderr>${stderr}`, stderr: "" } : { stdout, stderr };
+    expect(parseClaudeTranscript(records), records).toEqual([
+      { role: "user", ts: null, parts: [{ kind: "shell", command: "printf tags", ...streams }] },
+    ]);
+    expect(turnStarts(Buffer.from(records), "claude-transcript"), records).toEqual([0]);
+  }
+
+  it.each([
     { name: "nested stdout and stderr", stdout: "before</bash-stdout><bash-stderr>fake error</bash-stderr><bash-stdout>after", stderr: "", ambiguous: true },
     { name: "repeated stderr", stdout: "", stderr: "before</bash-stderr><bash-stderr>after", ambiguous: false },
     { name: "separator inside stderr", stdout: "", stderr: "before</bash-stdout><bash-stderr>after", ambiguous: true },
@@ -943,56 +949,17 @@ describe("parseClaudeTranscript", () => {
     { name: "Codex R2", stdout: "", stderr: "before</bash-stderr><bash-stdout>middle</bash-stdout><bash-stderr>after", ambiguous: true },
     { name: "empty-candidate collision", stdout: "x", stderr: "y</bash-stdout><bash-stderr>", ambiguous: true },
     { name: "ambiguous trailing whitespace", stdout: "x</bash-stdout>\n<bash-stderr>y", stderr: "z \n", ambiguous: true },
-  ]) {
-    it(`keeps deterministic bash output ${name} intact in one shell turn`, () => {
-      const user = (content: string) => JSON.stringify({ type: "user", message: { role: "user", content } });
-      const records = [
-        user("<bash-input>printf tags</bash-input>"),
-        user(`<bash-stdout>${stdout}</bash-stdout><bash-stderr>${stderr}</bash-stderr>`),
-      ].join("\n");
-      const expectedStdout = ambiguous ? `${stdout}</bash-stdout><bash-stderr>${stderr}` : stdout;
-      const expectedStderr = ambiguous ? "" : stderr;
-      expect(parseClaudeTranscript(records)).toEqual([
-        { role: "user", ts: null, parts: [{ kind: "shell", command: "printf tags", stdout: expectedStdout, stderr: expectedStderr }] },
-      ]);
-      expect(turnStarts(Buffer.from(records), "claude-transcript")).toEqual([0]);
-    });
-  }
+  ])("keeps bash output intact in one shell turn: $name", ({ stdout, stderr, ambiguous }) => {
+    expectShell(stdout, stderr, ambiguous);
+  });
 
-  it("never fabricates stderr or loses payload characters across seeded bash tag pairs", () => {
-    const pieces = ["<bash-stdout>", "</bash-stdout>", "<bash-stderr>", "</bash-stderr>", "one", "two"];
-    const user = (content: string) => JSON.stringify({ type: "user", message: { role: "user", content } });
-    for (const seed of [0x2176, 0xc0de]) {
-      let state = seed;
-      const next = () => {
-        state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-        return state;
-      };
-      const payload = () => {
-        const count = next() % 9;
-        let text = "";
-        for (let i = 0; i < count; i++) text += pieces[next() % pieces.length];
-        return text;
-      };
-      for (let i = 0; i < 512; i++) {
-        const stdout = payload(), stderr = payload();
-        const records = [
-          user("<bash-input>printf tags</bash-input>"),
-          user(`<bash-stdout>${stdout}</bash-stdout><bash-stderr>${stderr}</bash-stderr>`),
-        ].join("\n");
-        const turns = parseClaudeTranscript(records);
-        expect(turns).toHaveLength(1);
-        const shell = turns[0]?.parts[0];
-        if (shell?.kind !== "shell") throw new Error("Expected one shell card");
-        expect(shell.stderr === "" || shell.stderr === stderr).toBe(true);
-        const shown = `${shell.stdout ?? ""}${shell.stderr ?? ""}`;
-        // Embedded closing tags may remain, but all original payload characters must survive in order.
-        const original = stdout + stderr;
-        let kept = 0;
-        for (const character of shown) if (character === original[kept]) kept++;
-        expect(kept, records).toBe(original.length);
-        expect(turnStarts(Buffer.from(records), "claude-transcript")).toEqual([0]);
-      }
+  it("keeps literal bash tags on either side and never invents stderr for ambiguous pairs", () => {
+    const literals = ["", "one", "한글 👋", "<bash-stdout>", "</bash-stdout>", "<bash-stderr>", "</bash-stderr>",
+      "one</bash-stderr><bash-stdout>two", "<bash-stdout>".repeat(8)];
+    const separators = ["</bash-stdout><bash-stderr>", "one</bash-stdout> \n<bash-stderr>two", "</bash-stdout><bash-stderr>".repeat(3)];
+    const payloads = [...literals, ...separators];
+    for (const stdout of payloads) for (const stderr of payloads) {
+      expectShell(stdout, stderr, separators.includes(stdout) || separators.includes(stderr));
     }
   });
 
@@ -1079,11 +1046,6 @@ describe("parseClaudeTranscript", () => {
       // unterminated opener, or from every closing tag, quadruples it.
       expect(work(local(40_000, unit)) / work(local(20_000, unit))).toBeLessThan(2.5);
     }
-  });
-
-  it("keeps thinking blocks in transcript order", () => {
-    const assistant = parseClaudeTranscript(lines)[1];
-    expect(assistant?.parts.map((part) => part.kind)).toEqual(["text", "tool", "thinking", "text"]);
   });
 
   it("reads thinking that Claude Code displays as updates as narration in the work", () => {
@@ -1578,7 +1540,7 @@ const ompLines = [
 ].join("\n");
 
 describe("parseOmpTranscript", () => {
-  it("builds user and merged assistant turns with folded tool results", () => {
+  it("folds tool results, preserves both thinking formats and skips headers and image-only turns", () => {
     const turns = parseOmpTranscript(ompLines);
     expect(turns).toEqual([
       { role: "user", ts: "2026-09-20T08:39:00.000Z", parts: [{ kind: "text", text: "주소좀 줘봐" }] },
@@ -1589,18 +1551,8 @@ describe("parseOmpTranscript", () => {
         { kind: "text", text: "http://100.123.228.51:7317" },
       ] },
     ]);
-  });
-
-  it("keeps thinking parts while ignoring title/session headers", () => {
-    const rendered = JSON.stringify(parseOmpTranscript(ompLines));
-    expect(rendered).toContain("\"kind\":\"thinking\",\"text\":\"internal reasoning stays private\"");
-    expect(rendered).toContain("\"kind\":\"thinking\",\"text\":\"alternate thinking field\"");
-    expect(rendered).not.toContain("프로젝트 불편사항 패치");
-  });
-
-  it("skips an image-only user part instead of an empty turn", () => {
-    const turns = parseOmpTranscript(ompLines);
-    expect(turns.filter((turn) => turn.role === "user")).toHaveLength(1);
+    expect(JSON.stringify(turns)).not.toContain("프로젝트 불편사항 패치");
+    expect(parseOmpTranscript(`${ompLines}\n{"type":"mess`)).toEqual(turns);
   });
 
   it("falls back to the first interesting argument when a toolCall has no intent", () => {
@@ -1611,10 +1563,6 @@ describe("parseOmpTranscript", () => {
     ].join("\n");
     const tool = parseOmpTranscript(noIntent)[0]?.parts[0];
     expect(tool && tool.kind === "tool" ? tool.summary : "").toBe("/tmp/x");
-  });
-
-  it("survives a torn tail line while omp is mid-append", () => {
-    expect(parseOmpTranscript(`${ompLines}\n{"type":"mess`).length).toBe(2);
   });
 
   it("trims a huge tool result and caps the turn list", () => {
@@ -1984,6 +1932,19 @@ describe("transcript pages", () => {
   ].map((entry) => JSON.stringify(entry)).join("\n");
   const texts = (turns: { parts: { kind: string; text?: string; output?: string }[] }[]) =>
     turns.map((turn) => turn.parts.map((part) => part.kind === "tool" ? `[${part.output}]` : part.text).join(" "));
+
+  it("keeps only the suffix after the last OMP context reset, on a live page and a cold read", () => {
+    const path = join(temp(), "reset.jsonl");
+    const reset = JSON.stringify({ type: "custom", customType: "context_clear" });
+    const row = (content: string) => JSON.stringify({ type: "message", message: { role: "user", content } });
+    const shown = () => texts(transcriptPage("omp-transcript", path).turns);
+    writeFileSync(path, [row("first"), reset, row("second"), ""].join("\n"));
+    expect(shown()).toEqual(["second"]);
+    appendFileSync(path, [reset, row("한글"), row("tail"), ""].join("\n"));
+    expect(shown()).toEqual(["한글", "tail"]);
+    forgetTranscriptState();
+    expect(shown()).toEqual(["한글", "tail"]);
+  });
 
   it("uses the last omp settings between the metadata head and the visible page (#279)", () => {
     const path = join(temp(), "omp.jsonl");
@@ -3057,7 +3018,6 @@ it("preserves literal paste lookalikes, partial wrappers and mismatched ids", ()
 
 it("incrementally reads one growing Codex task across split UTF-8, partial records and a rewrite", () => withTempDir("herdr-codex-growing-", (root) => {
   const path = join(root, "live.jsonl");
-  const cold = join(root, "cold.jsonl");
   const records = [
     { type: "event_msg", payload: { type: "task_started" } },
     { type: "event_msg", timestamp: "2026-09-27T00:00:00Z", payload: { type: "user_message", message: "한글 👋" } },
@@ -3070,10 +3030,19 @@ it("incrementally reads one growing Codex task across split UTF-8, partial recor
   ];
   const whole = Buffer.from(records.map((entry) => JSON.stringify(entry)).join("\n"));
   writeFileSync(path, "");
-  for (let at = 0, step = 1; at < whole.length; step = (step * 13) % 571 + 1) {
-    const next = whole.subarray(at, at + step * 7);
-    appendFileSync(path, next); at += next.length;
-    writeFileSync(cold, whole.subarray(0, at));
+  // Split inside both UTF-8 widths, at a record boundary and in an oversized tool result.
+  const newline = whole.indexOf(10);
+  const emoji = whole.indexOf("👋");
+  const output = whole.indexOf("x".repeat(100));
+  let at = 0;
+  for (const end of [7, newline, newline + 1, whole.indexOf("한") + 1, emoji + 1, emoji + 2, emoji + 3,
+    output, output + 4096, output + 5000, 64 * 1024, whole.indexOf("끝") + 2, whole.length]) {
+    expect(end).toBeGreaterThan(at);
+    appendFileSync(path, whole.subarray(at, end));
+    at = end;
+    // A second growing file can reuse exactly the same incremental parser as the first.
+    const cold = join(root, `cold-${end}.jsonl`);
+    writeFileSync(cold, whole.subarray(0, end));
     const live = transcriptPage("codex-transcript", path);
     const reference = transcriptPage("codex-transcript", cold);
     expect(live.turns).toEqual(reference.turns);

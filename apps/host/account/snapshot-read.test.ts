@@ -1,20 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { exportAccountKey, newRecordId, signSafetyRecord } from "../../../packages/crypto/account-records.ts";
+import { key } from "../services/access/device-store.fixture.ts";
+import { ACCOUNT, SERVER } from "./account-devices.test-helpers.ts";
+import { newRecordId, signSafetyRecord } from "../../../packages/crypto/account-records.ts";
 import type { AccountSnapshot, AccountSnapshotPage } from "../../../packages/protocol/account-snapshot.ts";
 import { readSnapshot, type PageAnswer, type ReadScope, type SnapshotPorts } from "./snapshot-read.ts";
 
-async function key() {
-  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
-  return { pair, spki: await exportAccountKey(pair.publicKey) };
-}
-
-const ACCOUNT = "acct_1";
-const SERVER = "0123456789abcdef0123456789abcdef";
 const SNAP_A = "a".repeat(32);
 const SNAP_B = "b".repeat(32);
 const AT = "2026-11-05T01:02:03.456Z";
 const [older, newer, newest] = [await key(), await key(), await key()];
-const block = await signSafetyRecord({ v: 1, kind: "block", account: ACCOUNT, target: newer.spki, target_no: 2, signer: older.spki, signer_no: 1, signed_at: AT, nonce: newRecordId() }, older.pair.privateKey);
+const block = await signSafetyRecord({ v: 1, kind: "block", account: ACCOUNT, target: newer.spki, target_no: 2, signer: older.spki, signer_no: 1, signed_at: AT, nonce: newRecordId() }, older.keys.privateKey);
 
 function page(over: Partial<AccountSnapshotPage> = {}): AccountSnapshotPage {
   return {

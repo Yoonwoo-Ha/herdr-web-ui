@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { publicKey as key } from "../services/access/device-store.fixture.ts";
 import { tempFolders } from "../../../packages/protocol/fs-test-helpers.ts";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -14,11 +15,6 @@ const ACCOUNT = "acct_1";
 const REVOKE_ALL_FILE = "revoke-all.json";
 const stateDir = tempFolders("ovis-removal-commit-");
 afterEach(stateDir.removeAll);
-
-async function key(): Promise<string> {
-  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
-  return Buffer.from(await crypto.subtle.exportKey("spki", pair.publicKey)).toString("base64url");
-}
 
 function store(dir: string): DeviceStore {
   const pc = PcAccountState.open(dir);

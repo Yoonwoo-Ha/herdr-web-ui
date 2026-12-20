@@ -30,17 +30,22 @@ describe("last viewed pane", () => {
     expect([...entries.keys()]).toEqual(["workspace:local:w2", "workspace:local:w3", "workspace:local:w4"]);
   });
 
-  test("a second app tab keeps the first tab's entry when both write", () => {
+  test("two tabs keep the most recent pane per PC and parent even when their IDs coincide (#1150)", () => {
     const storage = memoryStorage();
     const first = viewedPanes(() => storage);
     const second = viewedPanes(() => storage);
     expect(second.get("tab", "local", "t1")).toBeUndefined();
+    first.remember("tab", "local", "t1", "w1:p1");
+    second.remember("workspace", "local", "t1", "w2:p3");
+    second.remember("tab", "remote", "t1", "remote:p1");
     first.remember("tab", "local", "t1", "w1:p2");
-    second.remember("workspace", "local", "w2", "w2:p3");
-    expect(viewedPanes(() => storage).get("tab", "local", "t1")).toBe("w1:p2");
-    expect(viewedPanes(() => storage).get("workspace", "local", "w2")).toBe("w2:p3");
-    first.forget();
-    expect(first.get("workspace", "local", "w2")).toBe("w2:p3");
+    const reloaded = viewedPanes(() => storage);
+    expect(reloaded.get("tab", "local", "t1")).toBe("w1:p2");
+    expect(reloaded.get("tab", "remote", "t1")).toBe("remote:p1");
+    expect(reloaded.get("workspace", "local", "t1")).toBe("w2:p3");
+    expect(second.get("tab", "local", "t1")).toBe("w1:p1");
+    second.forget();
+    expect(second.get("tab", "local", "t1")).toBe("w1:p2");
   });
 
   test("an entry seen again on the same pane is kept over older ones at the limit", () => {

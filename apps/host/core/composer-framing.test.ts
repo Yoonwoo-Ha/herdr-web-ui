@@ -176,14 +176,18 @@ describe("a pending row's fault", () => {
   });
 });
 
-describe("closeBackslash", () => {
-  // Pi's editor (pi-tui 1.5.2) reads `\` + Enter as a new line too: the message stayed in its box, and its later
-  // record (without the backslash) never matched the chat's receipt, which then waited for its transcript forever
-  it("gives a Pi message that ends in a backslash a space, so its Enter sends", () => {
-    expect(closeBackslash("pi", "under requisiciones? \\")).toBe("under requisiciones? \\ ");
-    expect(closeBackslash("pi", "\u001b[200~see C:\\temp\\\u001b[201~")).toBe("\u001b[200~see C:\\temp\\ \u001b[201~");
-    expect(closeBackslash("pi", "see C:\\temp\\x")).toBe("see C:\\temp\\x");
-  });
+it("separates a final backslash from Enter once, inside the paste frame if present (#2278, #4100)", () => {
+  for (const agent of ["claude", "pi"]) {
+    for (const text of ["\\", "under requisiciones? \\", "한글\t😀\r\\\\", "see C:\\temp" + "\\".repeat(7)]) {
+      for (const framed of [true, false]) {
+        const wrap = (body: string) => framed ? `\x1b[200~${body}\x1b[201~` : body;
+        const closed = closeBackslash(agent, wrap(text));
+        expect(closed).toBe(wrap(text + " "));
+        expect(closeBackslash(agent, closed)).toBe(closed);
+        expect(closeBackslash(agent, wrap(text + "x"))).toBe(wrap(text + "x"));
+      }
+    }
+  }
 });
 
 describe("showsLive", () => {

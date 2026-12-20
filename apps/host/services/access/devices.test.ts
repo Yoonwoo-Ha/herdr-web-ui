@@ -184,13 +184,6 @@ describe("a code started while the gate was open", () => {
     expect(store.pair(tablet, "Tablet", "drive")).not.toBeNull();
     expect(told).toBe(2);
     stop();
-    // one this PC itself started under the open gate stays: the request that brings the first cookie back may
-    // be the one that redeems it
-    const own = new DeviceStore(mkdtempSync(join(dir, "gate-keeps-own-code-")));
-    const first = own.pair(own.startPairing().code, "Phone", "drive")!;
-    const second = own.startPairing().code;
-    own.match(first.token);
-    expect([own.gated, own.pair(second, "Tablet", "drive") !== null]).toEqual([true, true]);
   });
 });
 
@@ -271,31 +264,27 @@ describe("relay device", () => {
     expect(() => store.pairRelay(store.startPairing().code, "Phone", keys.publicKeySpki)).toThrow("a listener that fails");
   });
 
-  for (const invalid of ["nonce", "server_id", "other key", "short nonce", "long nonce", "bad signature", "short signature", "padded signature", "unknown device"] as const) {
-    it(`rejects authentication with ${invalid}`, async () => {
-      const store = new DeviceStore(mkdtempSync(join(dir, "relay-auth-")));
-      const keys = await relayKeys();
-      const paired = store.pairRelay(store.startPairing().code, "Phone", keys.publicKeySpki);
-      if (!paired) throw new Error("Expected relay pairing");
-      const nonce = new Uint8Array(32).fill(7);
-      const key = invalid === "other key" ? (await relayKeys()).privateKey : keys.privateKey;
-      const signature = await relaySignature(key, nonce);
-      const suppliedNonce = invalid === "nonce" ? new Uint8Array(32).fill(8)
-        : invalid === "short nonce" ? new Uint8Array(31) : invalid === "long nonce" ? new Uint8Array(33) : nonce;
-      const suppliedSignature = invalid === "bad signature" ? "!".repeat(86)
-        : invalid === "short signature" ? signature.slice(0, -1) : invalid === "padded signature" ? `${signature}==` : signature;
-      expect(await store.matchRelay(invalid === "unknown device" ? "unknown" : paired.device.id, suppliedNonce, suppliedSignature,
-        invalid === "server_id" ? "server-b" : "server-a")).toBeNull();
-    });
-  }
-
-  it("rejects a signature over the nonce without the server identity", async () => {
-    const store = new DeviceStore(mkdtempSync(join(dir, "relay-server-binding-")));
+  it("accepts the enrolled device's proof only for the original challenge and server", async () => {
+    const store = new DeviceStore(mkdtempSync(join(dir, "relay-auth-")));
     const keys = await relayKeys();
     const paired = store.pairRelay(store.startPairing().code, "Phone", keys.publicKeySpki);
     if (!paired) throw new Error("Expected relay pairing");
-    const nonce = new Uint8Array(32).fill(3);
-    expect(await store.matchRelay(paired.device.id, nonce, await relaySignature(keys.privateKey, nonce, ""), "server-a")).toBeNull();
+    const id = paired.device.id;
+    const nonce = new Uint8Array(32).fill(7);
+    const signature = await relaySignature(keys.privateKey, nonce);
+    for (const [name, device, challenge, proof, server] of [
+      ["unknown device", "unknown", nonce, signature, "server-a"],
+      ["different server", id, nonce, signature, "server-b"],
+      ["different nonce", id, new Uint8Array(32).fill(8), signature, "server-a"],
+      ["short nonce", id, new Uint8Array(31), signature, "server-a"],
+      ["long nonce", id, new Uint8Array(33), signature, "server-a"],
+      ["other key", id, nonce, await relaySignature((await relayKeys()).privateKey, nonce), "server-a"],
+      ["no server binding", id, nonce, await relaySignature(keys.privateKey, nonce, ""), "server-a"],
+      ["malformed", id, nonce, "!".repeat(86), "server-a"],
+      ["short", id, nonce, signature.slice(0, -1), "server-a"],
+      ["padded", id, nonce, `${signature}==`, "server-a"],
+    ] as const) expect(await store.matchRelay(device, challenge, proof, server), name).toBeNull();
+    expect(await store.matchRelay(id, nonce, signature, "server-a")).toEqual(paired.device);
   });
 
   it("rejects a revoked device and keeps revoke-all gated after restart", async () => {
@@ -586,26 +575,20 @@ describe("DeviceStore", () => {
     expect(store.activePairing(1000)).toBeNull();
   });
 
-  it("does not return expired or exhausted pairing codes", () => {
-    const expired = new DeviceStore(mkdtempSync(join(dir, "expired-pairing-")));
-    expired.startPairing(1000);
-    expect(expired.activePairing(601001)).toBeNull();
+  it("neither lists nor redeems a code after ten minutes or the fifth wrong entry", () => {
+    const store = new DeviceStore(mkdtempSync(join(dir, "pairing-limits-")));
+    const first = store.startPairing(1000);
+    expect(store.activePairing(601001)).toBeNull();
+    expect(store.pair(first.code, "late", "drive", 601001)).toBeNull();
 
-    const exhausted = new DeviceStore(mkdtempSync(join(dir, "exhausted-pairing-")));
-    const { code } = exhausted.startPairing(1000);
-    const wrong = code === "000000" ? "000001" : "000000";
-    for (let attempt = 0; attempt < 5; attempt += 1) expect(exhausted.pair(wrong, "Wrong", "drive", 1000)).toBeNull();
-    expect(exhausted.activePairing(1000)).toBeNull();
-  });
-
-  it("expires a code after ten minutes and after five wrong tries", () => {
-    const store = new DeviceStore(mkdtempSync(join(dir, "s-")));
-    const started = Date.now();
-    const { code } = store.startPairing(started);
-    expect(store.pair(code, "late", "drive", started + 10 * 60_000 + 1)).toBeNull();
-    const second = store.startPairing().code;
-    for (let i = 0; i < 5; i++) expect(store.pair("999999" === second ? "000000" : "999999", "x", "drive")).toBeNull();
-    expect(store.pair(second, "x", "drive")).toBeNull();
+    const now = 601002;
+    const second = store.startPairing(now);
+    const wrong = second.code === "000000" ? "000001" : "000000";
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      expect(store.pair(wrong, "Wrong", "drive", now)).toBeNull();
+      expect(store.activePairing(now), `attempt ${attempt}`).toEqual(attempt < 5 ? second : null);
+    }
+    expect(store.pair(second.code, "Phone", "drive", now)).toBeNull();
   });
 
   it("keeps a first-pair retry open, preserves issued candidates across replaced codes, and bounds them", () => {
@@ -640,17 +623,6 @@ describe("DeviceStore", () => {
     expect(bounded.list(null)).toEqual([]);
     expect(bounded.match(issued[8]!.token, now + 20)).not.toBeNull();
     expect(bounded.gated).toBe(true);
-  });
-
-  it("expires unconfirmed first-pair cookies and loses them on restart without closing the gate", () => {
-    const root = mkdtempSync(join(dir, "candidate-expiry-"));
-    const store = new DeviceStore(root);
-    const started = Date.now();
-    const paired = store.pair(store.startPairing(started).code, "Expired", "drive", started)!;
-    expect(store.match(paired.token, started + 10 * 60_000 + 1)).toBeNull();
-    expect(store.gated).toBe(false);
-    expect(store.list(null)).toEqual([]);
-    expect(new DeviceStore(root).gated).toBe(false);
   });
 
   it("renames, revokes, and marks the caller's device", () => {
@@ -1142,48 +1114,35 @@ describe("revoke all", () => {
     expect(notices).toEqual(["Fresh"]);
   });
 
-  it("notice occurs once after durable enrollment", () => {
-    const root = mkdtempSync(join(dir, "paired-notice-"));
-    const store = new DeviceStore(root);
-    const events: DevicePairedEvent[] = [];
-    const stop = store.onPaired((event) => events.push(event));
-    const first = store.pair(store.startPairing().code, "  First   phone ", "drive")!;
-    expect(events).toEqual([]);
-    expect(store.match(first.token)).not.toBeNull();
-    expect(store.match(first.token)).not.toBeNull();
-    expect(events).toHaveLength(1);
-    expect(events[0]).toEqual({ type: "device-paired", event_id: expect.stringMatching(/^[0-9a-f]{16}$/), device_id: first.device.id, label: "  First   phone ", enrolled_at: expect.any(String) });
-    expect(Date.parse(events[0]!.enrolled_at)).not.toBeNaN();
-    const second = store.pair(store.startPairing().code, "Second", "drive")!;
-    expect(events).toHaveLength(2);
-    expect(events[1]!.device_id).toBe(second.device.id);
-    expect(events[1]!.event_id).not.toBe(events[0]!.event_id);
-    store.match(second.token, Date.now() + 120_000);
+  it("announces durable enrollment once with its time and the requesting browser's keys", () => {
+    const store = new DeviceStore(mkdtempSync(join(dir, "paired-notice-")));
+    const heard: { event: DevicePairedEvent; origin: readonly string[] }[] = [];
+    const stop = store.onPaired((event, origin) => heard.push({ event, origin }));
+    const issued = Date.parse("2026-10-21T12:00:00.000Z");
+    const confirmed = issued + 5 * 60_000;
+    const self = ["a".repeat(32), "b".repeat(32)];
+    const first = store.pair(store.startPairing(issued).code, "  First   phone ", "drive", issued, self)!;
+    expect(heard).toEqual([]);
+    expect(store.match(first.token, confirmed)).not.toBeNull();
+    expect(store.match(first.token, confirmed)).not.toBeNull();
+    expect(heard).toEqual([{ origin: self, event: {
+      type: "device-paired", event_id: expect.stringMatching(/^[0-9a-f]{16}$/), device_id: first.device.id,
+      label: "  First   phone ", enrolled_at: "2026-10-21T12:05:00.000Z",
+    } }]);
+    const gated = confirmed + 150_000;
+    const second = store.pair(store.startPairing(gated).code, "Second", "drive", gated)!;
+    expect(heard[1]).toEqual({ origin: [], event: expect.objectContaining({ device_id: second.device.id, enrolled_at: "2026-10-21T12:07:30.000Z" }) });
+    expect(heard[1]!.event.event_id).not.toBe(heard[0]!.event.event_id);
+    store.match(second.token, gated + 120_000);
     store.update(second.device.id, { label: "Renamed" });
-    expect(events).toHaveLength(2);
+    expect(heard).toHaveLength(2);
     const code = store.startPairing().code;
     const fsync = spyOn(privateStateFs, "fsyncSync").mockImplementation(() => { throw Object.assign(new Error("EIO: i/o error, fsync"), { code: "EIO" }); });
     try { expect(() => store.pair(code, "Failed", "drive")).toThrow("EIO"); } finally { fsync.mockRestore(); }
-    expect(events).toHaveLength(2);
+    expect(heard).toHaveLength(2);
     stop();
     expect(store.pair(code, "Unheard", "drive")).not.toBeNull();
-    expect(events).toHaveLength(2);
-  });
-
-  it("tells the moment of enrollment, not of issue, and the browser that asked for it", () => {
-    const store = new DeviceStore(mkdtempSync(join(dir, "enrolled-at-")));
-    const heard: { event: DevicePairedEvent; origin: readonly string[] }[] = [];
-    store.onPaired((event, origin) => heard.push({ event, origin }));
-    const issuedAt = Date.parse("2026-10-21T12:00:00.000Z");
-    const confirmedAt = Date.parse("2026-10-21T12:05:00.000Z");
-    const self = ["a".repeat(32), "b".repeat(32)];
-    const first = store.pair(store.startPairing(issuedAt).code, "Phone", "drive", issuedAt, self)!;
-    expect(heard).toEqual([]);
-    expect(store.match(first.token, confirmedAt)).not.toBeNull();
-    expect(heard).toEqual([{ event: expect.objectContaining({ device_id: first.device.id, enrolled_at: "2026-10-21T12:05:00.000Z" }), origin: self }]);
-    const gatedAt = Date.parse("2026-10-21T12:07:30.000Z");
-    const second = store.pair(store.startPairing(gatedAt).code, "Tablet", "drive", gatedAt)!;
-    expect(heard[1]).toEqual({ event: expect.objectContaining({ device_id: second.device.id, enrolled_at: "2026-10-21T12:07:30.000Z" }), origin: [] });
+    expect(heard).toHaveLength(2);
   });
 
   it("reads every stream key a browser holds and ignores malformed ones", () => {

@@ -431,10 +431,8 @@ ${MODEL_HINT}
       "vllm/Qwen/Qwen3.8-27B [lwsa-platform] · default",
       "vllm-flash/Qwen3.8-Flash-Next [lwsa-platform]",
     ]);
-    // pi's own notes sit among the rows — the refresh failure at column zero, `Model Name:`
-    // indented — and none of them is a model pi can be switched to
-    expect(prompt.options.length).toBe(2);
     expect(answerKeys(prompt, { option_index: 1 })).toEqual([{ keys: ["down"] }, { keys: ["enter"] }]);
+    expect(parseInteractivePrompt("pi", `${wide}\nSome later output\nand more`)).toBeNull();
   });
 
   test("navigates from where pi drew the cursor, which is the model in use", () => {
@@ -497,17 +495,7 @@ Escape/Ctrl+C to cancel
     ]);
     expect(prompt.question).toBe("Select model (currently vllm-flash/Qwen3.8-Flash-Next [lwsa-platform])");
     expect(answerKeys(prompt, { option_index: 1 })).toEqual([{ keys: ["down"] }, { keys: ["enter"] }]);
-  });
-
-  test("stops the catalogue at pi's notes, which the narrow pane indents like a row", () => {
-    // `Model Name:` and `Refreshing model catalogs…` sit two spaces in, the same indentation a
-    // wrapped row's tail carries, and neither is a model pi can be switched to
-    const prompt = parseInteractivePrompt("pi", narrow)!;
-    expect(prompt.options.some((option) => /Model Name|Refreshing/i.test(option.label))).toBe(false);
-  });
-
-  test("goes stale on a phone's pane once the wrapped hint is buried", () => {
-    expect(parseInteractivePrompt("pi", narrow)).not.toBeNull();
+    // Once the hint is buried, these same keys could act on something else.
     expect(parseInteractivePrompt("pi", `${narrow}Some later output\nand more\n`)).toBeNull();
   });
 
@@ -555,20 +543,7 @@ ${MODEL_HINT}
       "Sign in with an API key",
     ]);
     expect(answerKeys(prompt, { option_index: 1 })).toEqual([{ keys: ["down"] }, { keys: ["enter"] }]);
-  });
-
-  test("goes stale on a phone's pane once a wrapped dialog hint is buried", () => {
-    expect(parseInteractivePrompt("pi", login)).not.toBeNull();
-    // pi keeps the answered dialog on screen; what comes after buries the hint, and a card still
-    // open then would press keys into whatever the pane shows by then
     expect(parseInteractivePrompt("pi", `${login}Some later output\nand more\n`)).toBeNull();
-  });
-
-  test("goes stale once the list is answered and buried", () => {
-    expect(parseInteractivePrompt("pi", wide)).not.toBeNull();
-    // pi keeps the answered list on screen; the next request's output buries the hint under it,
-    // and the card must not stay open offering a switch into whatever the pane shows by then
-    expect(parseInteractivePrompt("pi", `${wide}\nSome later output\nand more`)).toBeNull();
   });
 
   // As pi 1.4.0 drew /model in a 68-column pane with a usage extension's `ctx.ui.setStatus`: pi
@@ -1102,8 +1077,9 @@ describe("Codex's model lists", () => {
 
   enter apply · s session · esc back
 `;
-    expect(parseInteractivePrompt("codex", phone)!.options).toEqual(prompt.options);
-    expect(parseInteractivePrompt("codex", phone)!.id).toBe(prompt.id);
+    const mobile = parseInteractivePrompt("codex", phone)!;
+    expect(mobile.options).toEqual(prompt.options);
+    expect(mobile.id).toBe(prompt.id);
   });
 
   test("reads the names alone where the pane has no room for what a row says", () => {

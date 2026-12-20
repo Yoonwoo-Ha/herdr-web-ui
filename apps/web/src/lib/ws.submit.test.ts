@@ -1,192 +1,143 @@
-import { SocketListeners } from "./socketListeners.fixture.ts";
-import { afterAll, afterEach, beforeAll, expect, it, jest } from "bun:test";
+import { FakeSocket, liveClient, testClient, snapshot, installFakeSockets } from "./ws.fixture.ts";
+import { afterEach, expect, it, jest } from "bun:test";
 import { nativeTransport, setTransport } from "./transport.ts";
 import { HerdrSocket } from "./ws.ts";
 
 // The frames HerdrSocket's submit and send paths put on the socket, what they settle with, and when the caller's
 // onSent runs. ws.test.ts pins the waits and refusals around them; this file pins the frames and outcomes themselves.
 
-class FakeSocket extends SocketListeners<any> {
-  static last: FakeSocket;
-  readyState = 0;
-  refuse = false;
-  readonly sent: { type: string; [key: string]: unknown }[] = [];
-  readonly events: string[] = [];
-  constructor(readonly url: string) { super(); FakeSocket.last = this; }
-  send(data: string): void {
-    if (this.refuse) throw new Error("the socket refused the frame");
-    const frame = JSON.parse(data);
-    this.sent.push(frame);
-    this.events.push(`sent:${frame.type}`);
-    this.emit("sent", frame);
-  }
-  next(type: string): Promise<{ id: number; [key: string]: unknown }> {
-    return new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error(`no ${type} frame`)), 1_000);
-      this.addEventListener("sent", (frame) => { if (frame.type === type) { clearTimeout(timeout); resolve(frame); } });
-    });
-  }
-  close(): void { this.readyState = 3; }
-  open(): void { this.readyState = 1; this.emit("open", {}); }
-  receive(message: unknown): void { this.emit("message", { data: JSON.stringify(message) }); }
-  private emit(type: string, event: unknown): void { for (const listener of this.listeners.get(type) ?? []) listener(event); }
-}
-
-const globals = globalThis as unknown as { WebSocket?: unknown; window?: unknown };
-const before = { WebSocket: globals.WebSocket, window: globals.window };
-beforeAll(() => { globals.WebSocket = FakeSocket; globals.window = globalThis; });
-afterAll(() => { globals.WebSocket = before.WebSocket; globals.window = before.window; });
+installFakeSockets();
 afterEach(() => { jest.useRealTimers(); });
 
-const snapshot = (features: string[]) => ({ type: "snapshot", snapshot: { workspaces: [], panes: [], agents: [], layouts: [] }, features });
-
-function ready(features: string[]): { client: HerdrSocket; socket: FakeSocket } {
-  const client = new HerdrSocket("ws://test/ws");
-  client.attach("w1:p1", 80, 24);
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["input-ready", ...features]));
-  socket.receive({ type: "input-ready", pane_id: "w1:p1" });
-  return { client, socket };
-}
+const ready = (features: string[]) => liveClient(features, 80, 24);
 
 it("puts every option of a submit on its frame, and calls onSent once, after the frame left", async () => {
-  const { client, socket } = ready(["submit", "pending-input", "pending-hold", "agent-only"]);
-  try {
-    const onSent = () => { socket.events.push("onSent"); };
-    const queued = socket.next("submit");
-    void client.submit("w1:p1", "text", "payload", true, "queue", "named draft", false, "copy-1", undefined, true, false, "cmd-1", onSent);
-    expect(await queued).toEqual({ type: "submit", id: 1, pane_id: "w1:p1", text: "text", payload: "payload", typed: true, delivery: "queue",
-      command_key: "cmd-1", clear_draft: "named draft", resend_id: "copy-1", resend_generation: 0, agent_only: true });
-    const held = socket.next("submit");
-    void client.submit("w1:p1", "later", "later", false, "hold", undefined, false, "copy-2", 4, false, true, undefined, onSent);
-    expect(await held).toEqual({ type: "submit", id: 2, pane_id: "w1:p1", text: "later", payload: "later", delivery: "hold", resend_id: "copy-2", resend_generation: 4 });
-    const anyway = socket.next("submit");
-    void client.submit("w1:p1", "now", "now", false, "immediate", undefined, true, undefined, undefined, false, false, undefined, onSent);
-    expect(await anyway).toEqual({ type: "submit", id: 3, pane_id: "w1:p1", text: "now", payload: "now", send_anyway: true });
-    expect(socket.events.filter((event) => event === "sent:submit" || event === "onSent"))
-      .toEqual(["sent:submit", "onSent", "sent:submit", "onSent", "sent:submit", "onSent"]);
-  } finally { client.close(); }
+  using connection = ready(["submit", "pending-input", "pending-hold", "agent-only"]);
+  const { client, socket } = connection;
+  const onSent = () => { socket.events.push("onSent"); };
+  const queued = socket.nextFrame("submit");
+  void client.submit("w1:p1", "text", "payload", true, "queue", "named draft", false, "copy-1", undefined, true, false, "cmd-1", onSent);
+  expect(await queued).toEqual({ type: "submit", id: 1, pane_id: "w1:p1", text: "text", payload: "payload", typed: true, delivery: "queue",
+    command_key: "cmd-1", clear_draft: "named draft", resend_id: "copy-1", resend_generation: 0, agent_only: true });
+  const held = socket.nextFrame("submit");
+  void client.submit("w1:p1", "later", "later", false, "hold", undefined, false, "copy-2", 4, false, true, undefined, onSent);
+  expect(await held).toEqual({ type: "submit", id: 2, pane_id: "w1:p1", text: "later", payload: "later", delivery: "hold", resend_id: "copy-2", resend_generation: 4 });
+  const anyway = socket.nextFrame("submit");
+  void client.submit("w1:p1", "now", "now", false, "immediate", undefined, true, undefined, undefined, false, false, undefined, onSent);
+  expect(await anyway).toEqual({ type: "submit", id: 3, pane_id: "w1:p1", text: "now", payload: "now", send_anyway: true });
+  expect(socket.events.filter((event) => event === "sent:submit" || event === "onSent"))
+    .toEqual(["sent:submit", "onSent", "sent:submit", "onSent", "sent:submit", "onSent"]);
 });
 
 it("types a submit to a bridge from before `submit` as input with Enter, then calls onSent, and answers unconfirmed", async () => {
-  const { client, socket } = ready([]);
-  try {
-    const result = await client.submit("w1:p1", "text", "payload", false, "immediate", undefined, false, undefined, undefined, false, false, undefined, () => { socket.events.push("onSent"); });
-    expect(result).toEqual({ ok: true, unconfirmed: true });
-    expect(socket.sent.at(-1)).toEqual({ type: "input", pane_id: "w1:p1", text: "payload\r" });
-    expect(socket.events.slice(-2)).toEqual(["sent:input", "onSent"]);
-  } finally { client.close(); }
+  using connection = ready([]);
+  const { client, socket } = connection;
+  const result = await client.submit("w1:p1", "text", "payload", false, "immediate", undefined, false, undefined, undefined, false, false, undefined, () => { socket.events.push("onSent"); });
+  expect(result).toEqual({ ok: true, unconfirmed: true });
+  expect(socket.sent.at(-1)).toEqual({ type: "input", pane_id: "w1:p1", text: "payload\r" });
+  expect(socket.events.slice(-2)).toEqual(["sent:input", "onSent"]);
 });
 
 it("numbers submits, pending actions, inserts and secrets in one sequence, and puts each one's fields on its frame", async () => {
-  const { client, socket } = ready(["submit", "pending-input", "terminal-insert", "secret-input"]);
-  try {
-    const frames: unknown[] = [];
-    const submit = socket.next("submit");
-    void client.submit("w1:p1", "text", "text");
-    frames.push(await submit);
-    const action = socket.next("pending-action");
-    void client.pendingAction("w1:p1", "p1", "discard", 2, true);
-    frames.push(await action);
-    const insert = socket.next("insert");
-    void client.insert("w1:p1", "one line");
-    frames.push(await insert);
-    const secret = socket.next("secret");
-    void client.sendSecret("w1:p1", "Password:", "hunter2", () => true);
-    frames.push(await secret);
-    expect(frames).toEqual([
-      { type: "submit", id: 1, pane_id: "w1:p1", text: "text", payload: "text" },
-      { type: "pending-action", id: 2, pane_id: "w1:p1", pending_id: "p1", action: "discard", resend_generation: 2, launch_ended: true, withdrawal_only: true },
-      { type: "insert", id: 3, pane_id: "w1:p1", text: "one line" },
-      { type: "secret", id: 4, pane_id: "w1:p1", prompt: "Password:", secret: "hunter2" },
-    ]);
-  } finally { client.close(); }
+  using connection = ready(["submit", "pending-input", "terminal-insert", "secret-input"]);
+  const { client, socket } = connection;
+  const frames: unknown[] = [];
+  const submit = socket.nextFrame("submit");
+  void client.submit("w1:p1", "text", "text");
+  frames.push(await submit);
+  const action = socket.nextFrame("pending-action");
+  void client.pendingAction("w1:p1", "p1", "discard", 2, true);
+  frames.push(await action);
+  const insert = socket.nextFrame("insert");
+  void client.insert("w1:p1", "one line");
+  frames.push(await insert);
+  const secret = socket.nextFrame("secret");
+  void client.sendSecret("w1:p1", "Password:", "hunter2", () => true);
+  frames.push(await secret);
+  expect(frames).toEqual([
+    { type: "submit", id: 1, pane_id: "w1:p1", text: "text", payload: "text" },
+    { type: "pending-action", id: 2, pane_id: "w1:p1", pending_id: "p1", action: "discard", resend_generation: 2, launch_ended: true, withdrawal_only: true },
+    { type: "insert", id: 3, pane_id: "w1:p1", text: "one line" },
+    { type: "secret", id: 4, pane_id: "w1:p1", prompt: "Password:", secret: "hunter2" },
+  ]);
 });
 
 it("settles each request as not sent when the socket refuses its frame, never calling onSent, and takes no typing", async () => {
-  const { client, socket } = ready(["submit", "pending-input", "terminal-insert", "secret-input", "ping"]);
-  try {
-    socket.refuse = true;
-    const sent: string[] = [];
-    const outcomes = await Promise.all([
-      client.submit("w1:p1", "text", "text", false, "immediate", undefined, false, undefined, undefined, false, false, undefined, () => { sent.push("submit"); }),
-      client.pendingAction("w1:p1", "p1", "steer", undefined, false, () => { sent.push("pending-action"); }),
-      client.insert("w1:p1", "one line"),
-      client.sendSecret("w1:p1", "Password:", "hunter2", () => true),
-    ]);
-    expect(outcomes).toEqual([
-      { ok: false, code: "not_transmitted", message: "the connection dropped before this message was sent" },
-      { ok: false, code: "not_transmitted", message: "the connection dropped before this message was sent" },
-      { ok: false, code: "not_transmitted", message: "the connection dropped before this message was sent" },
-      { ok: false, code: "disconnected", message: "the connection dropped before the pane confirmed this message" },
-    ]);
-    expect(sent).toEqual([]);
-    expect([client.sendInput("w1:p1", "typed"), client.sendKeys("w1:p1", ["Enter"])]).toEqual([false, false]);
-    socket.refuse = false;
-    for (const id of [1, 2, 3, 4]) socket.receive({ type: "submit-result", id, pane_id: "w1:p1", ok: true });
-    const next = socket.next("submit");
-    void client.submit("w1:p1", "again", "again");
-    expect((await next).id).toBe(5);
-  } finally { client.close(); }
+  using connection = ready(["submit", "pending-input", "terminal-insert", "secret-input", "ping"]);
+  const { client, socket } = connection;
+  socket.refuse = true;
+  const sent: string[] = [];
+  const outcomes = await Promise.all([
+    client.submit("w1:p1", "text", "text", false, "immediate", undefined, false, undefined, undefined, false, false, undefined, () => { sent.push("submit"); }),
+    client.pendingAction("w1:p1", "p1", "steer", undefined, false, () => { sent.push("pending-action"); }),
+    client.insert("w1:p1", "one line"),
+    client.sendSecret("w1:p1", "Password:", "hunter2", () => true),
+  ]);
+  expect(outcomes).toEqual([
+    { ok: false, code: "not_transmitted", message: "the connection dropped before this message was sent" },
+    { ok: false, code: "not_transmitted", message: "the connection dropped before this message was sent" },
+    { ok: false, code: "not_transmitted", message: "the connection dropped before this message was sent" },
+    { ok: false, code: "disconnected", message: "the connection dropped before the pane confirmed this message" },
+  ]);
+  expect(sent).toEqual([]);
+  expect([client.sendInput("w1:p1", "typed"), client.sendKeys("w1:p1", ["Enter"])]).toEqual([false, false]);
+  socket.refuse = false;
+  for (const id of [1, 2, 3, 4]) socket.receive({ type: "submit-result", id, pane_id: "w1:p1", ok: true });
+  const next = socket.nextFrame("submit");
+  void client.submit("w1:p1", "again", "again");
+  expect((await next).id).toBe(5);
 });
 
 it("answers null, sending nothing, while not connected or observing", () => {
-  const client = new HerdrSocket("ws://test/ws");
+  using client = testClient();
   const calls = () => [client.submit("w1:p1", "t", "t"), client.pendingAction("w1:p1", "p1", "steer"), client.insert("w1:p1", "t"), client.sendSecret("w1:p1", "Password:", "s", () => true)];
-  try {
-    expect(calls()).toEqual([null, null, null, null]);
-    client.connect();
-    const socket = FakeSocket.last;
-    socket.open();
-    socket.receive(snapshot(["submit", "pending-input", "terminal-insert", "secret-input"]));
-    const before = socket.sent.length;
-    client.setMode("observe");
-    expect(calls()).toEqual([null, null, null, null]);
-    expect(socket.sent.slice(before)).toEqual([{ type: "role", mode: "observe" }]);
-  } finally { client.close(); }
+  expect(calls()).toEqual([null, null, null, null]);
+  client.connect();
+  const socket = FakeSocket.last;
+  socket.open();
+  socket.receive(snapshot(["submit", "pending-input", "terminal-insert", "secret-input"]));
+  const before = socket.sent.length;
+  client.setMode("observe");
+  expect(calls()).toEqual([null, null, null, null]);
+  expect(socket.sent.slice(before)).toEqual([{ type: "role", mode: "observe" }]);
 });
 
 it("refuses an insert into a pane whose input is not ready, sending nothing", async () => {
-  const { client, socket } = ready(["submit", "terminal-insert"]);
-  try {
-    socket.receive({ type: "input-ready", pane_id: "w1:p1", ready: false });
-    expect(await client.insert("w1:p1", "one line")).toEqual({ ok: false, code: "input_not_ready", message: "Terminal input is not ready. Nothing was sent." });
-    expect(socket.sent.filter((frame) => frame.type === "insert")).toEqual([]);
-  } finally { client.close(); }
+  using connection = ready(["submit", "terminal-insert"]);
+  const { client, socket } = connection;
+  socket.receive({ type: "input-ready", pane_id: "w1:p1", ready: false });
+  expect(await client.insert("w1:p1", "one line")).toEqual({ ok: false, code: "input_not_ready", message: "Terminal input is not ready. Nothing was sent." });
+  expect(socket.sent.filter((frame) => frame.type === "insert")).toEqual([]);
 });
 
 it("settles a secret with its own result when that comes at 14,999 ms", async () => {
   jest.useFakeTimers();
-  const { client, socket } = ready(["submit", "secret-input"]);
-  try {
-    const sent = socket.next("secret");
-    const result = client.sendSecret("w1:p1", "Password:", "hunter2", () => true)!;
-    const frame = await sent;
-    jest.advanceTimersByTime(14_999);
-    socket.receive({ type: "secret-result", id: frame.id, pane_id: "w1:p1", ok: true });
-    expect(await result).toEqual({ ok: true });
-  } finally { client.close(); }
+  using connection = ready(["submit", "secret-input"]);
+  const { client, socket } = connection;
+  const sent = socket.nextFrame("secret");
+  const result = client.sendSecret("w1:p1", "Password:", "hunter2", () => true)!;
+  const frame = await sent;
+  jest.advanceTimersByTime(14_999);
+  socket.receive({ type: "secret-result", id: frame.id, pane_id: "w1:p1", ok: true });
+  expect(await result).toEqual({ ok: true });
 });
 
 it("settles a secret as timed out at 15 seconds, and never settles the pane's next secret with the late result", async () => {
   jest.useFakeTimers();
-  const { client, socket } = ready(["submit", "secret-input"]);
-  try {
-    const firstSent = socket.next("secret");
-    const first = client.sendSecret("w1:p1", "Password:", "hunter2", () => true)!;
-    const firstFrame = await firstSent;
-    jest.advanceTimersByTime(15_000);
-    expect(await first).toEqual({ ok: false, code: "timeout", message: "Check the terminal before trying again." });
-    const secondSent = socket.next("secret");
-    const second = client.sendSecret("w1:p1", "Password:", "hunter3", () => true)!;
-    const secondFrame = await secondSent;
-    expect(secondFrame.id).not.toBe(firstFrame.id);
-    socket.receive({ type: "secret-result", id: firstFrame.id, pane_id: "w1:p1", ok: true });
-    socket.receive({ type: "secret-result", id: secondFrame.id, pane_id: "w1:p1", ok: false, code: "prompt_gone" });
-    expect(await second).toEqual({ ok: false, code: "prompt_gone", message: "Secret was not sent. Check the prompt and enter it again." });
-  } finally { client.close(); }
+  using connection = ready(["submit", "secret-input"]);
+  const { client, socket } = connection;
+  const firstSent = socket.nextFrame("secret");
+  const first = client.sendSecret("w1:p1", "Password:", "hunter2", () => true)!;
+  const firstFrame = await firstSent;
+  jest.advanceTimersByTime(15_000);
+  expect(await first).toEqual({ ok: false, code: "timeout", message: "Check the terminal before trying again." });
+  const secondSent = socket.nextFrame("secret");
+  const second = client.sendSecret("w1:p1", "Password:", "hunter3", () => true)!;
+  const secondFrame = await secondSent;
+  expect(secondFrame.id).not.toBe(firstFrame.id);
+  socket.receive({ type: "secret-result", id: firstFrame.id, pane_id: "w1:p1", ok: true });
+  socket.receive({ type: "secret-result", id: secondFrame.id, pane_id: "w1:p1", ok: false, code: "prompt_gone" });
+  expect(await second).toEqual({ ok: false, code: "prompt_gone", message: "Secret was not sent. Check the prompt and enter it again." });
 });
 
 it("fences named keys with one ping at a time on a bridge that answers pings, and with none on one that does not", () => {
@@ -307,47 +258,44 @@ it("numbers typing for a bridge that gives input receipts, never xterm's own rep
 
 it.each(["send", "take_back"] as const)("never repeats a withheld paste for %s when either feature is missing", async (action) => {
   for (const features of [["submit"], ["withheld-enter"], []]) {
-    const { client, socket } = ready(features);
-    try {
-      const before = socket.sent.length;
-      const result = await client.submit("w1:p1", "text", "payload", false, "immediate", undefined, false, undefined, undefined, false, false, undefined, undefined, undefined, action);
-      expect(result).toMatchObject({ ok: false, code: "withheld_unsupported" });
-      expect(socket.sent.slice(before)).toEqual([]);
-    } finally { client.close(); }
+    using connection = ready(features);
+    const { client, socket } = connection;
+    const before = socket.sent.length;
+    const result = await client.submit("w1:p1", "text", "payload", false, "immediate", undefined, false, undefined, undefined, false, false, undefined, undefined, undefined, action);
+    expect(result).toMatchObject({ ok: false, code: "withheld_unsupported" });
+    expect(socket.sent.slice(before)).toEqual([]);
   }
 });
 
 it("never sends an agent-only message as raw input when submit is absent", async () => {
-  const { client, socket } = ready(["agent-only"]);
-  try {
-    const before = socket.sent.length;
-    const result = await client.submit("w1:p1", "> quoted", "> quoted", false, "immediate", undefined, false, undefined, undefined, true);
-    expect(result).toMatchObject({ ok: false, code: "agent_only_unsupported" });
-    expect(socket.sent.slice(before)).toEqual([]);
-  } finally { client.close(); }
+  using connection = ready(["agent-only"]);
+  const { client, socket } = connection;
+  const before = socket.sent.length;
+  const result = await client.submit("w1:p1", "> quoted", "> quoted", false, "immediate", undefined, false, undefined, undefined, true);
+  expect(result).toMatchObject({ ok: false, code: "agent_only_unsupported" });
+  expect(socket.sent.slice(before)).toEqual([]);
 });
 
 it("ignores late, malformed and mismatched receipts while honoring a replayed copy from an older request", async () => {
   jest.useFakeTimers();
-  const { client, socket } = ready(["submit", "pending-input"]);
-  try {
-    const firstSent = socket.next("submit");
-    const first = client.submit("w1:p1", "first", "first");
-    const firstFrame = await firstSent;
-    jest.advanceTimersByTime(90_000);
-    expect(await first).toMatchObject({ ok: false, code: "timeout" });
+  using connection = ready(["submit", "pending-input"]);
+  const { client, socket } = connection;
+  const firstSent = socket.nextFrame("submit");
+  const first = client.submit("w1:p1", "first", "first");
+  const firstFrame = await firstSent;
+  jest.advanceTimersByTime(90_000);
+  expect(await first).toMatchObject({ ok: false, code: "timeout" });
 
-    const secondSent = socket.next("submit");
-    const second = client.submit("w1:p1", "second", "second", false, "queue", undefined, false, undefined, undefined, false, false, "cmd-2");
-    const secondFrame = await secondSent;
-    const receipt = { type: "submit-result", pane_id: "w1:p1", id: secondFrame.id, ok: true };
-    const copy = { id: "copy", request_id: firstFrame.id, text: "second", state: "held" as const, created_at: "2026-01-01T00:00:00Z" };
-    socket.receive({ ...receipt, id: firstFrame.id });
-    socket.receive({ ...receipt, pane_id: "w1:p2" });
-    socket.receive({ ...receipt, ok: "false" });
-    socket.receive({ ...receipt, pending: copy });
-    socket.receive({ ...receipt, replayed: true, pending: copy });
-    expect(await second).toEqual({ ok: true, replayed: true, pending: copy });
-    expect(socket.sent.filter((frame) => ["submit", "input", "keys"].includes(frame.type))).toHaveLength(2);
-  } finally { client.close(); }
+  const secondSent = socket.nextFrame("submit");
+  const second = client.submit("w1:p1", "second", "second", false, "queue", undefined, false, undefined, undefined, false, false, "cmd-2");
+  const secondFrame = await secondSent;
+  const receipt = { type: "submit-result", pane_id: "w1:p1", id: secondFrame.id, ok: true };
+  const copy = { id: "copy", request_id: firstFrame.id, text: "second", state: "held" as const, created_at: "2026-01-01T00:00:00Z" };
+  socket.receive({ ...receipt, id: firstFrame.id });
+  socket.receive({ ...receipt, pane_id: "w1:p2" });
+  socket.receive({ ...receipt, ok: "false" });
+  socket.receive({ ...receipt, pending: copy });
+  socket.receive({ ...receipt, replayed: true, pending: copy });
+  expect(await second).toEqual({ ok: true, replayed: true, pending: copy });
+  expect(socket.sent.filter((frame) => ["submit", "input", "keys"].includes(frame.type))).toHaveLength(2);
 });

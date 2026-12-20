@@ -2,6 +2,16 @@ import { describe, expect, it } from "bun:test";
 import { OutputWindow, OUTPUT_HARD_BYTES, OUTPUT_HIGH_BYTES, OUTPUT_JOIN_BYTES_PER_SECOND, OUTPUT_JOIN_MAX_MS, OUTPUT_LOW_BYTES, OUTPUT_PAUSE_ALONE_MAX_MS, OUTPUT_PAUSE_MAX_MS, OUTPUT_STALL_MS, ReplayBuffer, wireBytes } from "./output-window.ts";
 
 describe("terminal output credit", () => {
+  it("sizes the same bytes as JSON for controls, UTF-8 boundaries and lone surrogates", () => {
+    const controls = Array.from({ length: 32 }, (_, byte) => String.fromCharCode(byte));
+    const samples = [...controls, '"', "\\", "\x7f", "\x80", "\u07ff", "\u0800", "\u2028", "\u2029", "한", "😀",
+      "\ud800", "\udbff", "\udc00", "\udfff", "\ud800\udfff", "\udbff\udc00", "\ud800A", "\udc00\ud800"];
+    const mixed = samples.join("");
+    for (const text of ["", ...samples, mixed, mixed.padEnd(127, "é"), mixed.padEnd(128, "é")]) {
+      expect(wireBytes(text), JSON.stringify(text)).toBe(Buffer.byteLength(JSON.stringify(text)));
+    }
+  });
+
   it("holds high-water backpressure until the low watermark, without duplicate credit", () => {
     const window = new OutputWindow();
     window.write(OUTPUT_HIGH_BYTES);
@@ -266,12 +276,16 @@ describe("terminal output credit", () => {
     }
   });
 
-  it("says when output has fallen out of the tail", () => {
-    const replay = new ReplayBuffer(16);
-    replay.append("x".repeat(16));
-    expect(replay.truncated).toBe(false);
-    replay.append("y");
-    expect(replay.truncated).toBe(true);
+  it("marks truncation at the first lost byte across multibyte chunks (#1323)", () => {
+    for (const limit of [1, 2, 3, 4, 16, 32]) {
+      const replay = new ReplayBuffer(limit);
+      let bytes = 0;
+      for (const part of ["a", "é", "한", "😀", "x".repeat(6), "y", "z".repeat(15), "!"]) {
+        replay.append(part);
+        bytes += Buffer.byteLength(part);
+        expect(replay.truncated).toBe(bytes > limit);
+      }
+    }
   });
 
   it("leads a late joiner's replay with the modes that fell out of the tail", () => {
@@ -282,9 +296,22 @@ describe("terminal output credit", () => {
     replay.append("\x1b[?1049l" + "y".repeat(16));
     replay.append("y".repeat(16));
     expect(replay.text()).toBe("\x1b[?1016l\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[?25l\x1b[?1049l" + "y".repeat(16));
+    // One mode changes twice after its neighbors. Only its last switch, at its new position, is replayed.
+    for (const mode of [1000, 1002, 1003, 1006, 1016]) {
+      const mouse = new ReplayBuffer(6);
+      for (const part of [`\x1b[?${mode}h`, "\x1b[?25l", `\x1b[?${mode}l`, "abcdef"]) mouse.append(part);
+      expect(mouse.text()).toBe(`\x1b[?25l\x1b[?${mode}labcdef`);
+    }
   });
 
   it("passes a modifyOtherKeys request that fell out of the tail on to a late joiner", () => {
+    for (const final of [1, 2]) {
+      const split = new ReplayBuffer(1);
+      for (const byte of `\x1b[>4;2m\x1b[>4n\x1b[>4;${final}m!`) split.append(byte);
+      expect(split.text()).toBe(`\x1b[>4;${final}m!`);
+      split.append("\x1b[>4n?");
+      expect(split.text()).toBe("?");
+    }
     const replay = new ReplayBuffer(16);
     replay.append("\x1b[?1049h\x1b[>4;2m");
     replay.append("x".repeat(40));
@@ -365,7 +392,7 @@ describe("terminal output credit", () => {
         return [...this.modes].map(([mode, state]) => `\x1b[?${mode}${state}`).join("") + (this.keys > 0 ? `\x1b[>4;${this.keys}m` : "") + this.tail;
       }
     }
-    const pieces = ["a", "xyz", "한", "🙂", "\r\n", "\x1b", "[", "?", "1049", "h", "\x1b[", "\x1b[?", "\x1b[?1049h", "\x1b[?1049l", "\x1b[?1000;1006h", "\x1b[?1016l", "\x1b[>4;2m", "\x1b[>4;0m", "\x1b[>m", "\x1b[31m", "\x1b[2J"];
+    const pieces = ["a", "xyz", "한", "🙂", "\r\n", "\x1b", "[", "?", "1049", "h", "\x1b[", "\x1b[?", "\x1b[?1049h", "\x1b[?1049l", "\x1b[?1000;1006h", "\x1b[?1016l", "\x1b[?1002;1003l", "\x1b[?1016;1002h", "\x1b[>4;2m", "\x1b[>4;0m", "\x1b[>m", "\x1b[31m", "\x1b[2J"];
     let seed = 0x5eed;
     const random = (n: number): number => {
       seed = (seed * 1103515245 + 12345) >>> 0;

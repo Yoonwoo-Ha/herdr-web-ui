@@ -133,15 +133,15 @@ describe("a /status whose earlier /status lost its anchor", () => {
   const rows = paneCommands("hermes", null, "/nonexistent-home");
   const readers = registry.readersFor("hermes");
   const at = Date.parse("2026-10-21T00:00:00Z");
-  const send = (ledger: CommandReservations, read: Read, offset: number, screen = read.screen): CommandSend => {
+  const send = (ledger: CommandReservations, read: Pick<Read, "screen"> & { top?: number | undefined }, offset: number, screen = read.screen, spacing = 1000): CommandSend => {
     const invocations = commandInvocations("hermes", "/status", rows);
-    const sent: CommandSend = { id: `send-${offset}`, text: "/status", at: at + offset * 1000, agent: "hermes", identity: "hermes-pane",
-      screen, top: read.top, invocations, form: invocations[0]?.form ?? null };
+    const sent: CommandSend = { id: `send-${offset}`, text: "/status", at: at + offset * spacing, agent: "hermes", identity: "hermes-pane",
+      screen, ...(read.top === undefined ? {} : { top: read.top }), invocations, form: invocations[0]?.form ?? null };
     ledger.add(sent, readers);
     return sent;
   };
-  const observe = (sent: CommandSend, read: Read, nextAt?: number) =>
-    (sent.outcome = commandOutcome("pane-1", sent, { now: sent.at + 500, screen: read.screen, top: read.top, readers, ...(nextAt === undefined ? {} : { nextAt }) }));
+  const observe = (sent: CommandSend, read: Read, nextAt?: number, elapsed = 500) =>
+    (sent.outcome = commandOutcome("pane-1", sent, { now: sent.at + elapsed, screen: read.screen, top: read.top, readers, ...(nextAt === undefined ? {} : { nextAt }) }));
   const torn = (read: Read): string => read.screen.replace(/Agent Running: No(\n ☤ )/u, "Agent Run$1");
   const [, , third, fourth, fifth] = recorded.sends as [unknown, unknown, { sent: Read; after: Read }, { sent: Read; after: Read }, { sent: Read; after: Read }];
 
@@ -165,26 +165,31 @@ describe("a /status whose earlier /status lost its anchor", () => {
     expect(observe(lost, fourth.after, next.at).state).toBe("unknown");
     const rowless = new CommandReservations();
     send(rowless, third.sent, 3, torn(third.sent));
-    const blind = send(rowless, { ...fourth.sent, top: undefined as unknown as number }, 4);
+    const blind = send(rowless, { ...fourth.sent, top: undefined }, 4);
     expect(observe(blind, fourth.after).state).toBe("accepted");
   });
 
-  it("lets the repeats after a lost send whose scroll reads disagreed own their blocks on a screen of identical blocks (#1550)", () => {
-    const at = (top: number): Read => ({ ...fifth.sent, top });
-    const ledger = new CommandReservations();
-    const known = send(ledger, at(55), 0);
-    expect(observe(known, at(67)).state).toBe("result-observed");
-    const lost = send(ledger, { ...fifth.sent, top: undefined as unknown as number }, 1);
-    expect(observe(lost, at(79)).state).toBe("accepted");
-    const next = send(ledger, at(79), 2);
-    observe(lost, at(79), next.at);
-    expect(observe(next, at(91)).state).toBe("result-observed");
-  });
+  it.each([[55, 1000], [0, 20], [1_000_000, 750]])(
+    "keeps proven history through a rowless repeat at row %i with %i ms between sends (#1550, #1804)", (row, spacing) => {
+      const ledger = new CommandReservations();
+      const at = (offset: number) => ({ ...fifth.sent, top: row + offset });
+      const submit = (n: number, top: number | undefined) =>
+        send(ledger, { ...fifth.sent, top }, n, fifth.sent.screen, spacing);
+      const elapsed = spacing / 2;
+      const known = submit(0, row);
+      expect(observe(known, at(12), undefined, elapsed).state).toBe("result-observed");
+      const lost = submit(1, undefined);
+      expect(observe(lost, at(24), undefined, elapsed).state).toBe("accepted");
+      const next = submit(2, row + 24);
+      observe(lost, at(24), next.at, elapsed);
+      expect(observe(next, at(36), undefined, elapsed).state).toBe("result-observed");
+    },
+  );
 
   it("counts every earlier send a later one may owe, not only the one whose count is known", () => {
     const ledger = new CommandReservations();
     const known = send(ledger, third.sent, 0);
-    const pending = send(ledger, { ...third.sent, top: undefined as unknown as number }, 1, "");
+    const pending = send(ledger, { ...third.sent, top: undefined }, 1, "");
     expect(pending.resultEchoes?.["hermes-status"]).toBeNull();
     expect(observe(known, third.after)).toMatchObject({ state: "result-observed", result_text: ownBlock(third.after) });
     const next = send(ledger, third.after, 2);

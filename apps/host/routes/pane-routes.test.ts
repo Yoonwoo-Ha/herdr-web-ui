@@ -82,6 +82,17 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+it("refuses non-decimal and overflowing line counts before asking herdr (#1571)", async () => {
+  using read = spyOn(herdr, "paneRead").mockRejectedValue(new Error("invalid request reached herdr"));
+  for (const lines of ["", " ", "-1", "+1", "1e2", "0x10", "0.99999999999999999", "１２", "1\n", "4294967296", "0004294967296", String(2n ** 80n)]) {
+    const url = new URL(`http://x/api/pane/read?${new URLSearchParams({ pane_id: "w1:p1", lines })}`);
+    const response = await handlePaneRequest(new Request(url), url, url.pathname, {}, agents);
+    expect(response?.status, lines).toBe(400);
+    expect(await response?.json()).toMatchObject({ error: { code: "invalid_lines" } });
+  }
+  expect(read).not.toHaveBeenCalled();
+});
+
 const OMO_PROCESS = { pid: 2147483647, argv: ["omo"], cwd: "" };
 
 it("diagnoses fallback and recovery without changing the conversation or 304 response", async () => {

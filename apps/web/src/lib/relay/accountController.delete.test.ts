@@ -69,7 +69,7 @@ describe("deleting the account from the hosted shell", () => {
 
   it("deletes the account at the service, signs this device out and says so", async () => {
     const { fake, accountStore } = await signedInShell();
-    void shellAccountActions()?.deleteAccount();
+    void shellAccountActions()!.deleteAccount();
     await until(() => accountView()?.kind === "signed-out", "the signed-out front page");
     expect(fake.deleted(ACCOUNT)).toBe(true);
     expect(accountView()).toEqual({ kind: "signed-out", error: null, notice: "Your account was deleted." });
@@ -80,63 +80,46 @@ describe("deleting the account from the hosted shell", () => {
     let now = Date.now();
     const { fake, accountStore } = await signedInShell(() => now);
     now += 11 * 60_000;
-    void shellAccountActions()?.deleteAccount();
+    void shellAccountActions()!.deleteAccount();
     await until(() => { const view = accountView(); return view?.kind === "signed-in" && view.deleteError !== undefined; }, "the refusal");
     expect(fake.deleted(ACCOUNT)).toBe(false);
     expect(accountView()).toMatchObject({ kind: "signed-in", error: null, deleteError: "To delete your account, sign out, sign in again, then delete it within ten minutes." });
     expect(await accountStore.get("session")).toBeDefined();
   });
 
-  it("deletes only the sign-in on screen: another tab's sign-in to another account meanwhile is left alone", async () => {
+  async function replaceSignIn(store: ReturnType<typeof memoryAccountStore>, fake: FakeAccountService) {
+    const shown = (await store.get("session"))!;
+    await store.set("session", { ...shown, account: "acct-two", access_token: fake.issueToken("acct-two"), refresh_token: "refresh-two", sign_in_id: "another-sign-in" });
+  }
+
+  it("sends no delete and shows the replacement account if another tab signed in before the press", async () => {
     const { fake, accountStore } = await signedInShell();
-    const shown = (await accountStore.get("session"))!;
-    await accountStore.set("session", { ...shown, account: "acct-two", access_token: fake.issueToken("acct-two"), refresh_token: "refresh-two", sign_in_id: "another-sign-in" });
+    await replaceSignIn(accountStore, fake);
     const before = fake.requests.length;
-    await shellAccountActions()?.deleteAccount();
+    const said = await shellAccountActions()!.deleteAccount();
     expect(fake.requests.slice(before)).not.toContain("DELETE /v1/account");
-    expect(fake.deleted("acct-two")).toBe(false);
-    expect(accountView()).toMatchObject({ kind: "signed-in", error: null });
-    expect((await accountStore.get("session"))?.account).toBe("acct-two");
-  });
-
-  it("shows the sign-in that took the deleted one's place while the delete was out, not a signed-out page", async () => {
-    const { fake, accountStore } = await signedInShell(Date.now, "github", async (store, service) => {
-      const mine = (await store.get("session"))!;
-      await store.set("session", { ...mine, account: "acct-two", access_token: service.issueToken("acct-two"), refresh_token: "refresh-two", sign_in_id: "another-sign-in" });
-    });
-    void shellAccountActions()?.deleteAccount();
-    const readAfter = () => fake.requests.slice(fake.requests.indexOf("DELETE /v1/account") + 1).includes("GET /v1/pcs");
-    await until(() => fake.deleted(ACCOUNT) && (accountView()?.kind === "signed-out" || (readAfter() && (accountView() as { pcs?: unknown }).pcs != null)), "the delete settled");
-    expect(accountView()?.kind).toBe("signed-in");
-    expect((await accountStore.get("session"))?.account).toBe("acct-two");
-  });
-
-  it("says the previous account was deleted when another tab's sign-in took its place while the delete was out", async () => {
-    const { fake } = await signedInShell(Date.now, "github", async (store, service) => {
-      const mine = (await store.get("session"))!;
-      await store.set("session", { ...mine, account: "acct-two", access_token: service.issueToken("acct-two"), refresh_token: "refresh-two", sign_in_id: "another-sign-in" });
-    });
-    const said = await shellAccountActions()?.deleteAccount();
-    expect(fake.deleted(ACCOUNT)).toBe(true);
-    expect(said).toBe("The previous account was deleted. You're now signed in to another account.");
-    expect(accountView()).toMatchObject({ kind: "signed-in", deleteError: said });
-  });
-
-  it("says nothing was deleted when another tab signed in to another account before the press", async () => {
-    const { fake, accountStore } = await signedInShell();
-    const shown = (await accountStore.get("session"))!;
-    await accountStore.set("session", { ...shown, account: "acct-two", access_token: fake.issueToken("acct-two"), refresh_token: "refresh-two", sign_in_id: "another-sign-in" });
-    const said = await shellAccountActions()?.deleteAccount();
     expect([fake.deleted(ACCOUNT), fake.deleted("acct-two")]).toEqual([false, false]);
     expect(said).toBe("Not deleted: you're signed in to another account. Sign in to the account you want to delete.");
+    expect(accountView()).toMatchObject({ kind: "signed-in", error: null, deleteError: said });
+    expect((await accountStore.get("session"))?.account).toBe("acct-two");
+  });
+
+  it("reports the old account's deletion and loads the one that signed in while the delete was out", async () => {
+    const { fake, accountStore } = await signedInShell(Date.now, "github", replaceSignIn);
+    const said = await shellAccountActions()!.deleteAccount();
+    expect(said).toBe("The previous account was deleted. You're now signed in to another account.");
     expect(accountView()).toMatchObject({ kind: "signed-in", deleteError: said });
+    expect([fake.deleted(ACCOUNT), fake.deleted("acct-two")]).toEqual([true, false]);
+    const readAfter = () => fake.requests.slice(fake.requests.indexOf("DELETE /v1/account") + 1).includes("GET /v1/pcs");
+    await until(() => { const view = accountView(); return readAfter() && view?.kind === "signed-in" && view.pcs !== null; }, "the replacement account's directory");
+    expect((await accountStore.get("session"))?.account).toBe("acct-two");
   });
 
   it("draws the signed-out page when another tab signed out before the press, and sends nothing", async () => {
     const { fake, accountStore } = await signedInShell();
     await accountStore.set("session", undefined);
     const before = fake.requests.length;
-    await shellAccountActions()?.deleteAccount();
+    await shellAccountActions()!.deleteAccount();
     expect(fake.requests.slice(before)).not.toContain("DELETE /v1/account");
     expect(accountView()?.kind).toBe("signed-out");
   });
@@ -147,10 +130,10 @@ describe("deleting the account from the hosted shell", () => {
       if (++deletes === 1) throw new TypeError("network connection lost");
     });
     const key = (await accountStore.key()).public_spki;
-    await shellAccountActions()?.deleteAccount();
+    await shellAccountActions()!.deleteAccount();
     expect(fake.deleted(ACCOUNT)).toBe(true);
     expect(accountView()).toMatchObject({ kind: "signed-in", deleteError: "The account could not be deleted. Try again." });
-    await shellAccountActions()?.deleteAccount();
+    await shellAccountActions()!.deleteAccount();
     expect(accountView()).toMatchObject({ kind: "signed-out", error: "Your sign-in ended. Sign in again to see every PC of your account." });
     expect(await accountStore.get("session")).toBeUndefined();
     // a 401 is no proof the account went: the key stays rather than risk a live account's
@@ -163,10 +146,10 @@ describe("deleting the account from the hosted shell", () => {
       if (++deletes === 1) throw new TypeError("offline");
     });
     const key = (await accountStore.key()).public_spki;
-    await shellAccountActions()?.deleteAccount();
+    await shellAccountActions()!.deleteAccount();
     expect(fake.deleted(ACCOUNT)).toBe(false);
     await accountStore.set("session", undefined);
-    await shellAccountActions()?.deleteAccount();
+    await shellAccountActions()!.deleteAccount();
     expect(fake.deleted(ACCOUNT)).toBe(false);
     expect(accountView()).toMatchObject({ kind: "signed-out", error: "Your sign-in ended. Sign in again to see every PC of your account." });
     expect((await accountStore.key()).public_spki).toBe(key);
@@ -196,6 +179,34 @@ describe("deleting the account from the hosted shell", () => {
       };
     }
 
+    function registration(fake: FakeAccountService, no: number, hooks: {
+      row?: ReturnType<typeof directoryRow>;
+      directory?: () => Promise<Response | undefined>;
+      challenge: (init?: RequestInit) => Response | Promise<Response> | undefined;
+      postedKeys?: string[];
+      beforeSave?: () => Promise<unknown>;
+    }): NonNullable<RelayShellMount["accountFetch"]> {
+      return async (input, init) => {
+        const req = new Request(input, init);
+        const path = new URL(req.url).pathname;
+        if (path === "/v1/pcs" && req.method === "GET") {
+          if (hooks.row) return Response.json({ pcs: [hooks.row] });
+          const answer = await hooks.directory?.();
+          if (answer) return answer;
+        }
+        if (path === "/v1/devices/challenge" && req.method === "POST") {
+          return hooks.challenge(init) ?? Response.json({ challenge_id: "12".repeat(16), challenge: "register-this-sign-in" });
+        }
+        if (path === "/v1/devices" && req.method === "POST") {
+          if (hooks.beforeSave) await hooks.beforeSave();
+          const { key } = JSON.parse(String(init?.body)) as { key: string };
+          hooks.postedKeys?.push(key);
+          return Response.json({ no, key });
+        }
+        return fake.fetch(input, init);
+      };
+    }
+
     const nativeSignInTo = (fake: FakeAccountService, to: string): Promise<void> => {
       const tokened = Promise.withResolvers<void>();
       usePhone();
@@ -208,7 +219,7 @@ describe("deleting the account from the hosted shell", () => {
       const { fake, accountStore } = await signedInShell(() => now, "apple");
       now += 11 * 60_000;
       const tokened = nativeSignInTo(fake, ACCOUNT);
-      void shellAccountActions()?.deleteAccount();
+      void shellAccountActions()!.deleteAccount();
       await tokened;
       await until(() => accountView()?.kind === "signed-out", "the signed-out front page");
       expect(fake.deleted(ACCOUNT)).toBe(true);
@@ -218,15 +229,12 @@ describe("deleting the account from the hosted shell", () => {
 
     it("signs in again over nothing another tab stored after the refusal, and deletes nothing", async () => {
       let now = Date.now();
-      const { fake, accountStore } = await signedInShell(() => now, "apple", async (store, service) => {
-        const mine = (await store.get("session"))!;
-        await store.set("session", { ...mine, account: "acct-two", access_token: service.issueToken("acct-two"), refresh_token: "refresh-two", sign_in_id: "another-sign-in" });
-      });
+      const { fake, accountStore } = await signedInShell(() => now, "apple", replaceSignIn);
       now += 11 * 60_000;
       const tokened = nativeSignInTo(fake, ACCOUNT);
       let signedInAgain = false;
       void tokened.then(() => { signedInAgain = true; });
-      await shellAccountActions()?.deleteAccount();
+      await shellAccountActions()!.deleteAccount();
       expect(signedInAgain).toBe(false);
       expect(accountView()).toMatchObject({ kind: "signed-in", error: null });
       expect(fake.deleted(ACCOUNT)).toBe(false);
@@ -243,7 +251,7 @@ describe("deleting the account from the hosted shell", () => {
       Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: { isNativePlatform: () => true, getPlatform: () => "ios", PluginHeaders: [{ name: "OvisAuth" }], nativePromise: () => { opened.resolve(); return sheet.promise; } } });
       globalThis.fetch = Object.assign(async () => { return Response.json({ access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-again", expires_in: 3600, account: ACCOUNT, provider: "apple" }); }, { preconnect: savedFetch.preconnect });
       let settled = false;
-      const done = shellAccountActions()?.deleteAccount();
+      const done = shellAccountActions()!.deleteAccount();
       void done?.then(() => { settled = true; });
       await opened.promise;
       shellAccountActions()?.signOut();
@@ -273,7 +281,7 @@ describe("deleting the account from the hosted shell", () => {
       };
       usePhone();
       globalThis.fetch = Object.assign(async () => { installs = 2; return Response.json({ access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-again", expires_in: 3600, account: ACCOUNT, provider: "apple" }); }, { preconnect: savedFetch.preconnect });
-      const done = shellAccountActions()?.deleteAccount();
+      const done = shellAccountActions()!.deleteAccount();
       await reached.promise;
       shellAccountActions()?.signOut();
       gate.resolve();
@@ -288,7 +296,7 @@ describe("deleting the account from the hosted shell", () => {
       const { fake } = await signedInShell(() => now, "apple");
       now += 11 * 60_000;
       const tokened = nativeSignInTo(fake, "acct-other");
-      void shellAccountActions()?.deleteAccount();
+      void shellAccountActions()!.deleteAccount();
       await tokened;
       await until(() => { const view = accountView(); return view?.kind === "signed-in" && view.deleteError !== undefined; }, "the refusal");
       expect(fake.deleted(ACCOUNT)).toBe(false);
@@ -386,29 +394,22 @@ describe("deleting the account from the hosted shell", () => {
         const postedKeys: string[] = [];
         await mountRelayShell({
           ...accountShell(accountStore),
-          accountFetch: async (input, init) => {
-            const req = new Request(input, init);
-            const path = new URL(req.url).pathname;
-            if (path === "/v1/pcs" && holdNextPcs) {
+          accountFetch: registration(fake, 7, {
+            async directory() {
+              if (!holdNextPcs) return;
               holdNextPcs = false;
               pcsEntered.resolve();
               await pcsGate.promise;
               if (refused) return Response.json({ error: { code: "unauthorized", message: "Revoked" } }, { status: 401 });
-            }
-            if (path === "/v1/devices/challenge" && req.method === "POST") {
+            },
+            postedKeys,
+            challenge() {
               if (failChallenge) {
                 failChallenge = false;
                 return Response.json({ error: { code: "unavailable", message: "Try later" } }, { status: 503 });
               }
-              return Response.json({ challenge_id: "12".repeat(16), challenge: "register-this-sign-in" });
-            }
-            if (path === "/v1/devices" && req.method === "POST") {
-              const { key } = JSON.parse(String(init?.body)) as { key: string };
-              postedKeys.push(key);
-              return Response.json({ no: 7, key });
-            }
-            return fake.fetch(input, init);
-          },
+            },
+          }),
         });
         await until(() => accountView()?.kind === "signed-in", "initial signed-in front page");
         const from = (await accountStore.get("session"))!;
@@ -505,22 +506,14 @@ describe("deleting the account from the hosted shell", () => {
       const challengeHeld = Promise.withResolvers<void>();
       await mountRelayShell({
         ...accountShell(accountStore),
-        accountFetch: async (input, init) => {
-          const req = new Request(input, init);
-          const path = new URL(req.url).pathname;
-          if (path === "/v1/devices/challenge" && req.method === "POST") {
+        accountFetch: registration(fake, 7, {
+          challenge() {
             if (holdChallenge !== null) {
               const gate = holdChallenge; holdChallenge = null; challengeHeld.resolve();
               return gate.promise;
             }
-            return Response.json({ challenge_id: "12".repeat(16), challenge: "register-this-sign-in" });
-          }
-          if (path === "/v1/devices" && req.method === "POST") {
-            const { key } = JSON.parse(String(init?.body)) as { key: string };
-            return Response.json({ no: 7, key });
-          }
-          return fake.fetch(input, init);
-        },
+          },
+        }),
       });
       await until(() => accountView()?.kind === "signed-in", "initial signed-in front page");
       const base = (await accountStore.get("session"))!;
@@ -588,11 +581,9 @@ describe("deleting the account from the hosted shell", () => {
         ...accountShell(accountStore),
         navigate: () => {},
         checkPc: async () => ({ kind: "offline", reason: "pc", at: now }),
-        accountFetch: async (input, init) => {
-          const req = new Request(input, init);
-          const path = new URL(req.url).pathname;
-          if (path === "/v1/pcs" && req.method === "GET") return Response.json({ pcs: [dirRow] });
-          if (path === "/v1/devices/challenge" && req.method === "POST") {
+        accountFetch: registration(fake, 9, {
+          row: dirRow,
+          challenge(init) {
             challengeCalls += 1;
             if (holdNextChallenge) {
               const gate = Promise.withResolvers<Response>();
@@ -602,14 +593,8 @@ describe("deleting the account from the hosted shell", () => {
               held.issued.resolve();
               return gate.promise;
             }
-            return Response.json({ challenge_id: "12".repeat(16), challenge: "register-this-sign-in" });
-          }
-          if (path === "/v1/devices" && req.method === "POST") {
-            const { key } = JSON.parse(String(init?.body)) as { key: string };
-            return Response.json({ no: 9, key });
-          }
-          return fake.fetch(input, init);
-        },
+          },
+        }),
       });
       await until(() => { const v = accountView(); return v?.kind === "signed-in" && v.pcs !== null; }, "initial signed-in view");
       const base = (await accountStore.get("session"))!;
@@ -719,11 +704,9 @@ describe("deleting the account from the hosted shell", () => {
         ...accountShell(accountStore),
         navigate: () => {},
         store: gatedDevices,
-        accountFetch: async (input, init) => {
-          const req = new Request(input, init);
-          const path = new URL(req.url).pathname;
-          if (path === "/v1/pcs" && req.method === "GET") return Response.json({ pcs: [dirRow] });
-          if (path === "/v1/devices/challenge" && req.method === "POST") {
+        accountFetch: registration(fake, 11, {
+          row: dirRow,
+          challenge() {
             challengeCalls += 1;
             if (holdNextChallenge) {
               const gate = Promise.withResolvers<Response>();
@@ -731,14 +714,8 @@ describe("deleting the account from the hosted shell", () => {
               heldChallenge.issued.resolve();
               return gate.promise;
             }
-            return Response.json({ challenge_id: "12".repeat(16), challenge: "register-this-sign-in" });
-          }
-          if (path === "/v1/devices" && req.method === "POST") {
-            const { key } = JSON.parse(String(init?.body)) as { key: string };
-            return Response.json({ no: 11, key });
-          }
-          return fake.fetch(input, init);
-        },
+          },
+        }),
       });
       await until(() => { const v = accountView(); return v?.kind === "signed-in" && v.pcs !== null; }, "initial signed-in view");
       const base = (await accountStore.get("session"))!;
@@ -836,23 +813,16 @@ describe("deleting the account from the hosted shell", () => {
 
       const service = new AccountService({
         store: accountStore,
-        fetch: async (input, init) => {
-          const req = new Request(input, init);
-          const path = new URL(req.url).pathname;
-          if (path === "/v1/devices/challenge" && req.method === "POST") {
+        fetch: registration(fake, 9, {
+          challenge() {
             challengeCount += 1;
             if (challengeCount === 1) {
               pauseNextSessionReread = true;
               return new Response(JSON.stringify({ error: { code: "not_found", message: "no release" } }), { status: 404, headers: { "content-type": "application/json" } });
             }
             return Response.json({ challenge_id: "34".repeat(16), challenge: "register-retry" });
-          }
-          if (path === "/v1/devices" && req.method === "POST") {
-            const { key } = JSON.parse(String(init?.body)) as { key: string };
-            return Response.json({ no: 9, key });
-          }
-          return fake.fetch(input, init);
-        },
+          },
+        }),
       });
 
       // 1. Start attempt 1 (gets 404, pauses during session reread), abort it, then start attempt 2 for the SAME sign-in
@@ -876,17 +846,10 @@ describe("deleting the account from the hosted shell", () => {
       await accountStore.update("signin_key", () => undefined);
       const serviceWiped = new AccountService({
         store: accountStore,
-        fetch: async (input, init) => {
-          const req = new Request(input, init);
-          const path = new URL(req.url).pathname;
-          if (path === "/v1/devices/challenge" && req.method === "POST") return Response.json({ challenge_id: "56".repeat(16), challenge: "wipe-mid-flight" });
-          if (path === "/v1/devices" && req.method === "POST") {
-            await accountStore.update("signin_key", () => undefined);
-            const { key } = JSON.parse(String(init?.body)) as { key: string };
-            return Response.json({ no: 10, key });
-          }
-          return fake.fetch(input, init);
-        },
+        fetch: registration(fake, 10, {
+          beforeSave: () => accountStore.update("signin_key", () => undefined),
+          challenge() { return Response.json({ challenge_id: "56".repeat(16), challenge: "wipe-mid-flight" }); },
+        }),
       });
       const wipedResult = await signInKey(accountStore, serviceWiped, session, "Test phone");
       expect(wipedResult).toBeNull();
@@ -921,20 +884,13 @@ describe("deleting the account from the hosted shell", () => {
         ...accountShell(accountStore),
         navigate: () => {},
         checkPc: async () => ({ kind: "offline", reason: "pc", at: now }),
-        accountFetch: async (input, init) => {
-          const req = new Request(input, init);
-          const path = new URL(req.url).pathname;
-          if (path === "/v1/pcs" && req.method === "GET") return Response.json({ pcs: [dirRow] });
-          if (path === "/v1/devices/challenge" && req.method === "POST") {
+        accountFetch: registration(fake, 14, {
+          row: dirRow,
+          challenge() {
             challenges += 1;
             return Response.json({ challenge_id: "78".repeat(16), challenge: "ordinary-recovery" });
-          }
-          if (path === "/v1/devices" && req.method === "POST") {
-            const { key } = JSON.parse(String(init?.body)) as { key: string };
-            return Response.json({ no: 14, key });
-          }
-          return fake.fetch(input, init);
-        },
+          },
+        }),
       });
       await until(() => accountView()?.kind === "signed-out", "signed-out front page");
 
@@ -965,7 +921,7 @@ describe("deleting the account from the hosted shell", () => {
   it("says to cancel a subscription that still renews first", async () => {
     const { fake } = await signedInShell();
     fake.subscribe(ACCOUNT);
-    void shellAccountActions()?.deleteAccount();
+    void shellAccountActions()!.deleteAccount();
     await until(() => { const view = accountView(); return view?.kind === "signed-in" && view.deleteError !== undefined; }, "the refusal");
     expect(fake.deleted(ACCOUNT)).toBe(false);
     expect(accountView()).toMatchObject({ kind: "signed-in", error: null, deleteError: "Cancel your subscription first, then delete the account." });

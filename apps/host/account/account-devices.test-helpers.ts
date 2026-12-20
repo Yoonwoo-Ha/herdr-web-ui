@@ -2,17 +2,15 @@
  * Test support for account-joined rows: real P-256 keys under short names, so a test reads "k-1" while the store
  * and its file see a key every parser accepts.
  */
-import { exportAccountKey } from "../../../packages/crypto/account-records.ts";
+import { generateKeyPairSync } from "node:crypto";
+import { key, type Key } from "../services/access/device-store.fixture.ts";
+import type { DeviceStore } from "../services/access/devices.ts";
 import type { AdmissionOrigin } from "../../../packages/protocol/account-snapshot.ts";
 import type { ListCommit } from "./account-devices.ts";
 
 export const SERVER = "0123456789abcdef0123456789abcdef";
 export const ACCOUNT = "acct_1";
 
-const POOL = await Promise.all(Array.from({ length: 128 }, async () => {
-  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
-  return await exportAccountKey(pair.publicKey);
-}));
 const keys = new Map<string, string>();
 const names = new Map<string, string>();
 
@@ -20,8 +18,7 @@ const names = new Map<string, string>();
 export function keyOf(name: string): string {
   let key = keys.get(name);
   if (key === undefined) {
-    key = POOL[keys.size];
-    if (key === undefined) throw new Error("The key pool is used up");
+    key = generateKeyPairSync("ec", { namedCurve: "prime256v1" }).publicKey.export({ format: "der", type: "spki" }).toString("base64url");
     keys.set(name, key);
     names.set(key, name);
   }
@@ -30,6 +27,19 @@ export function keyOf(name: string): string {
 
 export function nameOf(key: string): string {
   return names.get(key) ?? "?";
+}
+
+export async function paired(devices: DeviceStore): Promise<Key & { id: string }> {
+  const k = await key();
+  const pairing = devices.pairRelay(devices.startPairing().code, "Phone", k.spki);
+  if (pairing === null) throw new Error("Fixture pairing was refused");
+  return { ...k, id: pairing.device.id };
+}
+
+export async function member(devices: DeviceStore): Promise<Key & { id: string }> {
+  const k = await paired(devices);
+  devices.linkAccountKey(k.id, k.spki, k.spki, ACCOUNT);
+  return k;
 }
 
 /** A whole read naming `listed` (numbered in that order) and `removed`, as one snapshot of `version`. */

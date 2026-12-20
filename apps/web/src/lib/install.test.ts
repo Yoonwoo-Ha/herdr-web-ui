@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { withGlobals } from "./test-helpers.ts";
 import { installedState, installHelp, isAppWindow, type InstalledStateInput } from "./install.ts";
 
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
@@ -22,51 +23,24 @@ function detect(modes: string[], rest: Partial<Omit<InstalledStateInput, "matche
 }
 
 describe("installedState", () => {
-  it("standalone -> installed", () => {
-    expect(detect(["standalone"])).toBe(true);
-  });
-
-  it("minimal-ui -> installed", () => {
-    expect(detect(["minimal-ui"])).toBe(true);
-  });
-
-  it("window-controls-overlay -> installed", () => {
-    expect(detect(["window-controls-overlay"])).toBe(true);
-  });
-
-  it("tabbed -> installed", () => {
-    expect(detect(["tabbed"])).toBe(true);
-  });
-
-  it("unframed -> installed", () => {
-    expect(detect(["unframed"])).toBe(true);
-  });
-
-  it("app window in fullscreen keeps the previous verdict", () => {
-    expect(detect(["fullscreen"], { previous: true })).toBe(true);
-  });
-
-  it("tab in F11 fullscreen is not installed", () => {
-    expect(detect(["fullscreen"], { previous: false })).toBe(false);
-  });
-
-  it("browser -> not installed", () => {
+  it("recognizes installed window modes, excluding ordinary tabs", () => {
+    for (const mode of ["standalone", "minimal-ui", "window-controls-overlay", "tabbed", "unframed"]) {
+      expect(detect([mode]), mode).toBe(true);
+    }
     expect(detect(["browser"])).toBe(false);
-  });
-
-  it("no matching display mode -> not installed", () => {
     expect(detect([])).toBe(false);
   });
 
-  it("iosStandalone -> installed, also while fullscreen", () => {
-    expect(detect([], { iosStandalone: true })).toBe(true);
-    expect(detect(["fullscreen"], { iosStandalone: true })).toBe(true);
+  it("keeps the previous verdict only while fullscreen", () => {
+    for (const previous of [true, false]) expect(detect(["fullscreen"], { previous })).toBe(previous);
+    expect(detect(["browser"], { previous: true })).toBe(false);
   });
 
-  it("relatedInstalled or installedByEvent -> installed in a browser tab and in fullscreen", () => {
-    expect(detect(["browser"], { relatedInstalled: true })).toBe(true);
-    expect(detect(["fullscreen"], { relatedInstalled: true })).toBe(true);
-    expect(detect(["browser"], { installedByEvent: true })).toBe(true);
+  it("takes each install signal in a tab and in fullscreen", () => {
+    for (const signal of [{ iosStandalone: true }, { relatedInstalled: true }, { installedByEvent: true }]) {
+      expect(detect(["browser"], signal), JSON.stringify(signal)).toBe(true);
+      expect(detect(["fullscreen"], signal), JSON.stringify(signal)).toBe(true);
+    }
   });
 });
 
@@ -74,7 +48,6 @@ describe("related app refresh", () => {
   for (const trigger of ["focus", "visibilitychange"]) {
     for (const byEvent of [false, true]) {
       it(`detects uninstall on ${trigger} with appinstalled=${byEvent}`, async () => {
-        const originals = Object.getOwnPropertyDescriptors(globalThis);
         const page = new EventTarget();
         const document = Object.assign(new EventTarget(), { visibilityState: "visible" });
         let apps = [{ platform: "webapp" }];
@@ -83,15 +56,10 @@ describe("related app refresh", () => {
           top: page,
           matchMedia: () => Object.assign(new EventTarget(), { matches: false }),
         });
-        Object.defineProperties(globalThis, {
-          window: { configurable: true, value: page },
-          document: { configurable: true, value: document },
-          navigator: {
-            configurable: true,
-            value: { userAgent: CHROME, getInstalledRelatedApps: () => (query = Promise.resolve(apps)) },
-          },
-        });
-        try {
+        await withGlobals({
+          window: page, document,
+          navigator: { userAgent: CHROME, getInstalledRelatedApps: () => (query = Promise.resolve(apps)) },
+        }, async () => {
           const modulePath = `./install.ts?refresh=${trigger}-${byEvent}`;
           const { useInstallPrompt } = await import(modulePath);
           await query;
@@ -104,42 +72,21 @@ describe("related app refresh", () => {
           await query;
 
           expect(renderToStaticMarkup(createElement(State))).toBe("false");
-        } finally {
-          for (const key of ["window", "document", "navigator"]) {
-            const original = originals[key];
-            if (original) Object.defineProperty(globalThis, key, original);
-            else Reflect.deleteProperty(globalThis, key);
-          }
-        }
+        });
       });
     }
   }
 });
 
-describe("Ovis for Mac", () => {
-  const MAC_APP = `${IPAD} OvisMac/1.0.0`;
-
-  it("counts its window as the app installed, and Safari on the same Mac as a tab", async () => {
-    const originals = Object.getOwnPropertyDescriptors(globalThis);
+it("counts an Ovis for Mac window as installed and Safari on the same Mac as a tab", async () => {
+  for (const [userAgent, installed] of [[`${IPAD} OvisMac/1.0.0`, "true"], [IPAD, "false"]] as const) {
     const page = Object.assign(new EventTarget(), { matchMedia: () => Object.assign(new EventTarget(), { matches: false }) });
-    try {
-      for (const [userAgent, installed] of [[MAC_APP, "true"], [IPAD, "false"]] as const) {
-        Object.defineProperties(globalThis, {
-          window: { configurable: true, value: page },
-          navigator: { configurable: true, value: { userAgent, maxTouchPoints: 0 } },
-        });
-        const { useInstallPrompt } = await import(`./install.ts?mac=${installed}`);
-        const State = () => String(useInstallPrompt().installed);
-        expect(renderToStaticMarkup(createElement(State))).toBe(installed);
-      }
-    } finally {
-      for (const key of ["window", "navigator"]) {
-        const original = originals[key];
-        if (original) Object.defineProperty(globalThis, key, original);
-        else Reflect.deleteProperty(globalThis, key);
-      }
-    }
-  });
+    await withGlobals({ window: page, navigator: { userAgent, maxTouchPoints: 0 } }, async () => {
+      const { useInstallPrompt } = await import(`./install.ts?mac=${installed}`);
+      const State = () => String(useInstallPrompt().installed);
+      expect(renderToStaticMarkup(createElement(State))).toBe(installed);
+    });
+  }
 });
 
 describe("installHelp", () => {
@@ -163,21 +110,15 @@ describe("installHelp", () => {
 
 describe("isAppWindow", () => {
   const inWindow = (modes: string[], standalone = false): boolean => {
-    const saved = { window: globalThis.window, navigator: globalThis.navigator };
-    Object.assign(globalThis, {
+    return withGlobals({
       window: { matchMedia: (query: string) => ({ matches: modes.some((mode) => query === `(display-mode: ${mode})`) }) },
       navigator: { standalone },
-    });
-    try { return isAppWindow(); } finally { Object.assign(globalThis, saved); }
+    }, isAppWindow);
   };
 
-  it("is the app's own window in standalone, minimal-ui or iOS standalone", () => {
-    expect(inWindow(["standalone"])).toBe(true);
+  it("recognizes app windows and forgets the previous verdict in a tab", () => {
     expect(inWindow(["minimal-ui"])).toBe(true);
     expect(inWindow([], true)).toBe(true);
-  });
-
-  it("is a plain browser tab even after an app window was seen", () => {
     expect(inWindow(["standalone"])).toBe(true);
     expect(inWindow(["browser"])).toBe(false);
   });

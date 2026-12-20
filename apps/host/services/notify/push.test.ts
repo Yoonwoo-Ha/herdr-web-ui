@@ -506,9 +506,15 @@ describe("push delivery", () => {
   it("keeps refusing, and forgets on goodbye, an endpoint retired under the spelling it was handed over", async () => {
     const legacy = `${fake.subscription.endpoint}#legacy`;
     const raw = createHash("sha256").update(legacy).digest("base64url");
-    writeFileSync(join(stateDir, "push-retired.json"), JSON.stringify([{ hash: raw, at: 1, owner: "owner" }]));
+    const endpoint = "https://push.example/notice/123";
+    const hash = createHash("sha256").update(endpoint).digest("base64url");
+    writeFileSync(join(stateDir, "push-retired.json"), JSON.stringify([{ hash: raw, at: 1, owner: "owner" }, { hash, at: 1 }]));
     writeFileSync(join(stateDir, "push-delivery.json"), JSON.stringify([{ hash: raw, owner: "owner", keys: "k", success_at: null, failure_at: Date.now(), failure: "gone", at: Date.now() }]));
     const push = createPushService({ loopbackHttp: true, stateDir });
+    // Old records without an owner survive reload and compare the canonical resource (#2140).
+    expect(push.retired(endpoint)).toBe(true);
+    expect(push.retired("HTTPS://PUSH.EXAMPLE:443/notice/ignored/../123#fragment")).toBe(true);
+    expect(push.retired(`${endpoint}/other`)).toBe(false);
     const request = (method: string, path: string, body: unknown) => handlePushRequest(new Request(`http://localhost${path}`, {
       method, headers: { "content-type": "application/json" }, body: JSON.stringify(body),
     }), path, push, "watch");

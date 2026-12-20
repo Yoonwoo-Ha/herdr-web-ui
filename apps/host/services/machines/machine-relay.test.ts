@@ -31,13 +31,18 @@ describe("RelayStallClock", () => {
     expect(clock.sample(OUTPUT_HIGH_BYTES + 1, OUTPUT_STALL_MS)).toBe(OUTPUT_STALLED_CLOSE_CODE);
   });
 
-  test("like this PC's rule, one sample below the high-water mark clears the clock", () => {
+  test("every dip below the high-water mark restarts the full stall window (#952)", () => {
     const clock = new RelayStallClock();
-    expect(clock.sample(OUTPUT_HIGH_BYTES, 0)).toBe(0);
-    expect(clock.sample(OUTPUT_HIGH_BYTES - 1, 100)).toBe(0);
-    expect(clock.sample(OUTPUT_HIGH_BYTES, 200)).toBe(0);
-    expect(clock.sample(OUTPUT_HIGH_BYTES, 200 + OUTPUT_STALL_MS - 1)).toBe(0);
-    expect(clock.sample(OUTPUT_HIGH_BYTES, 200 + OUTPUT_STALL_MS)).toBe(OUTPUT_STALLED_CLOSE_CODE);
+    let at = 500;
+    for (const low of [0, OUTPUT_HIGH_BYTES - 1, 1]) {
+      expect(clock.sample(OUTPUT_HIGH_BYTES, at)).toBe(0);
+      expect(clock.sample(OUTPUT_HIGH_BYTES + 1, at + OUTPUT_STALL_MS - 1)).toBe(0);
+      at += OUTPUT_STALL_MS;
+      expect(clock.sample(low, at)).toBe(0);
+    }
+    expect(clock.sample(OUTPUT_HIGH_BYTES, at)).toBe(0);
+    expect(clock.sample(OUTPUT_HIGH_BYTES, at + OUTPUT_STALL_MS - 1)).toBe(0);
+    expect(clock.sample(OUTPUT_HIGH_BYTES, at + OUTPUT_STALL_MS)).toBe(OUTPUT_STALLED_CLOSE_CODE);
   });
 
   test("buffering past the hard budget still closes at once as an overflow", () => {

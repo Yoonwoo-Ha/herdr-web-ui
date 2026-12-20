@@ -42,11 +42,11 @@ describe("pending target identity", () => {
   });
 });
 
-function fixture() {
+function fixture(startTimeout = 100) {
   let now = 1_000;
   let id = 0;
   const receipts: Array<{ owner: string; pane: string; messages: unknown[]; removed?: unknown[] | undefined }> = [];
-  const queue = new PendingInputs<string, string>((owner, pane, messages, removed) => receipts.push({ owner, pane, messages, removed }), () => now, 100, () => `pending-${++id}`);
+  const queue = new PendingInputs<string, string>((owner, pane, messages, removed) => receipts.push({ owner, pane, messages, removed }), () => now, startTimeout, () => `pending-${++id}`);
   const enqueue = (request: number, owner = "a", pane = "p1", text = `message ${request}`) => queue.enqueue(owner, pane, request, text, "lease", { agent: "claude", terminalId: "t1", session: null });
   return { queue, receipts, enqueue, advance: (ms: number) => { now += ms; queue.expire(); } };
 }
@@ -444,12 +444,24 @@ describe("bridge pending input", () => {
     f.queue.status("p1", "done"); expect(f.queue.next("p1")).toBe(second);
   });
 
-  it("holds the rest when the agent leaves its started turn and herdr reads the pane unknown until the start deadline (#4144)", () => {
-    const f = fixture(); const first = f.enqueue(1); const second = f.enqueue(2);
-    f.queue.status("p1", "idle"); f.queue.claim(first, true); f.queue.committing(first); f.queue.settle(first);
-    f.queue.status("p1", "working"); f.queue.status("p1", "unknown"); f.advance(101);
-    expect(second.message.state).toBe("held");
-    expect(second.message.error?.code).toBe("pending_turn_unconfirmed");
+  it("holds every follow-up at the deadline if a working agent disappears (#4144, #4978)", () => {
+    for (const [budget, count] of [[10, 1], [100, 3], [10_000, 8]] as const) {
+      const { queue, enqueue, advance } = fixture(budget);
+      const first = enqueue(0);
+      const rest = Array.from({ length: count }, (_, index) => enqueue(index + 1));
+      queue.status("p1", "idle");
+      expect(queue.claim(first, true)).toBe(true);
+      queue.committing(first);
+      queue.settle(first);
+      queue.status("p1", "working");
+      advance(budget * 2);
+      queue.status("p1", "unknown");
+      advance(budget - 1);
+      expect(rest.map(({ message }) => message.state)).toEqual(rest.map(() => "queued"));
+      advance(1);
+      expect(rest.map(({ message }) => [message.state, message.error?.code])).toEqual(rest.map(() => ["held", "pending_turn_unconfirmed"]));
+      expect(queue.next("p1")).toBeNull();
+    }
   });
 
   it("keeps waiting for the turn's end when the agent is read at work again after an unknown (control #4144)", () => {

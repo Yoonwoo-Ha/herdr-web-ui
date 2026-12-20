@@ -27,28 +27,22 @@ const cards = (turns: ConversationTurn[]): TaskResult["tasks"] =>
 const SENPI_WORDS = ["<recalled-memory", "<system-reminder>", "task completion name:", "<conversation_history>", "Continue working toward the active thread goal.", "<peer_message", "<environment_context>"];
 
 describe("senpi's own notices in a Claude Code SDK prompt", () => {
-  it("never puts them in the person's seat", () => {
+  it("keeps task cards and host results without treating notices as the person's words", () => {
     const turns = parseClaudeTranscript(recorded);
     expect(said(turns)).toEqual([]);
     const shown = JSON.stringify(turns);
     for (const words of SENPI_WORDS) expect(shown).not.toContain(words);
-  });
-
-  it("shows each task completion as the card of the task that ended, where it arrived", () => {
-    const turns = parseClaudeTranscript(recorded);
+    const tasks = cards(turns);
     expect(turns.map((turn) => turn.parts[0]?.kind === "task_result" ? "card" : turn.role)).toEqual(["assistant", "card", "assistant", "card", "assistant", "assistant", "card", "assistant", "assistant"]);
-    expect(cards(turns).map(({ id, title, agent, model, status, duration_ms, tokens, tool_calls }) => ({ id, title, agent, model, status, duration_ms, tokens, tool_calls }))).toEqual([
+    expect(tasks.map(({ id, title, agent, model, status, duration_ms, tokens, tool_calls }) => ({ id, title, agent, model, status, duration_ms, tokens, tool_calls }))).toEqual([
       { id: "st_01a1175a", title: "rv534", agent: "deep-low", model: "Claude Opus 5.5", status: "completed", duration_ms: 200_000, tokens: 612311, tool_calls: 7 },
       { id: "st_01a1175b", title: "rv539", agent: "deep-low", model: "Claude Opus 5.5", status: "completed", duration_ms: 238_000, tokens: 1217374, tool_calls: 53 },
       { id: "st_01a1175c", title: "rv513", agent: "deep-low", model: "Claude Opus 5.5", status: "completed", duration_ms: 263_000, tokens: 1017829, tool_calls: 62 },
     ]);
-    expect(cards(turns)[0]!.result).toBe("That cell is still running on the host; once it comes back I'll pick up from the unit-test, typecheck, rebase-probe and gate results.");
-    expect(cards(turns)[1]!.result).toStartWith("The review draft is written at `/tmp/rev-plan-reviews/pr539.md`");
-    expect(cards(turns)[1]!.result).toEndWith("The three named unit test files pass (51 tests) and the typecheck is clean.");
-  });
-
-  it("still reads the host results sent along with a notice as their calls' output", () => {
-    const tools = parseClaudeTranscript(recorded).flatMap((turn) => turn.parts.flatMap((part) => part.kind === "tool" ? [part] : []));
+    expect(tasks[0]!.result).toBe("That cell is still running on the host; once it comes back I'll pick up from the unit-test, typecheck, rebase-probe and gate results.");
+    expect(tasks[1]!.result).toStartWith("The review draft is written at `/tmp/rev-plan-reviews/pr539.md`");
+    expect(tasks[1]!.result).toEndWith("The three named unit test files pass (51 tests) and the typecheck is clean.");
+    const tools = turns.flatMap((turn) => turn.parts.filter((part) => part.kind === "tool"));
     expect(tools.map((tool) => [tool.call_id, tool.state, tool.output])).toEqual([
       ["toolu_01WkTSdcrq8pi6M8VSmTBANs", "ok", "Revived st_01a11759 (run epoch 1)."],
       ["toolu_01UdaTFUxEyC3Np4sMZ7aWcb", "ok", "Task capacity is full; retry explicitly."],

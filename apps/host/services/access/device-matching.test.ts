@@ -121,11 +121,13 @@ describe("a cookie that comes back (match)", () => {
     const dir = folder();
     const store = new DeviceStore(dir);
     const a = store.pair(store.startPairing(T).code, "A", "drive", T)!;
-    store.startPairing(T + 1);
+    const own = store.startPairing(T + 1);
     const { log } = watch(store, dir);
     expect(store.match(a.token, T + 2)?.id).toBe(a.device.id);
     expect(log).toEqual(["write devices.json", `paired A at ${iso(T + 2)} origin - disk A`]);
     expect(store.pairingId()).not.toBeNull();
+    expect(store.gated).toBe(true);
+    expect(store.pair(own.code, "Tablet", "drive", T + 3)).not.toBeNull();
   });
 
   it("matches nothing and writes nothing for a first cookie past its ten minutes, a wrong token, an empty one or none", () => {
@@ -142,6 +144,8 @@ describe("a cookie that comes back (match)", () => {
     expect(log).toEqual([]);
     expect(existsSync(join(dir, "devices.json"))).toBe(false);
     expect(store.gated).toBe(false);
+    expect(store.list(null)).toEqual([]);
+    expect(new DeviceStore(dir).gated).toBe(false);
   });
 
   it("lets a first cookie in only once its write landed: a failed write tells nothing and leaves the cookie to come back", () => {

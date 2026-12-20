@@ -35,6 +35,10 @@ it("lists the hosts a config names with the first HostName and User that apply t
 
 it("leaves out an alias a negated pattern on its own Host line matches, as ssh does", async () => {
   expect(await sshConfigHosts("Host web01 !web*\n  User skipped\nHost db01 !web*\n  User kept\n")).toEqual([{ alias: "db01", hostname: null, user: "kept" }]);
+  for (const wildcard of ["*", "?*"]) {
+    const hosts = await sshConfigHosts(`Host Lab-a-b work-a-b !lab-a-${wildcard}\n`, async () => [], "fixture");
+    expect(hosts.map((host) => host.alias)).toEqual(["work-a-b"]);
+  }
 });
 
 it("matches a negated pattern in linear time, so a crafted one cannot hold the server", async () => {

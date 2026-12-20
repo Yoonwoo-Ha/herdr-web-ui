@@ -1,3 +1,4 @@
+import { waitForDom } from "./lib/fap/thread.fixture.ts";
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { act } from "react";
 
@@ -33,42 +34,6 @@ interface FakeFapWire {
   readonly waiters: Array<(frame: Record<string, unknown>) => void>;
   answer(frame: object): void;
   next(): Promise<Record<string, unknown>>;
-}
-
-function waitForDom<T>(
-  win: Page["window"],
-  check: () => T | null | undefined,
-  label: string,
-  timeoutMs = 5_000,
-): Promise<T> {
-  const initial = check();
-  if (initial !== null && initial !== undefined) return Promise.resolve(initial);
-  return new Promise<T>((resolve, reject) => {
-    const observer = new win.MutationObserver(() => {
-      const found = check();
-      if (found !== null && found !== undefined) {
-        clearTimeout(timer);
-        observer.disconnect();
-        resolve(found);
-      }
-    });
-    const timer = setTimeout(() => {
-      observer.disconnect();
-      reject(new Error(`Timed out waiting for ${label}`));
-    }, timeoutMs);
-    observer.observe(win.document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      characterData: true,
-    });
-    const after = check();
-    if (after !== null && after !== undefined) {
-      clearTimeout(timer);
-      observer.disconnect();
-      resolve(after);
-    }
-  });
 }
 
 const HELLO_FULL = {
@@ -165,14 +130,13 @@ describe("App FAP surface integration", () => {
       onclose: ((event: CloseEvent) => void) | null = null;
       onerror: ((event: Event) => void) | null = null;
 
-      readonly #isAgentSocket: boolean;
       readonly #wire?: FakeFapWire;
 
       constructor(targetUrl: string) {
         super(targetUrl);
-        this.#isAgentSocket = targetUrl.includes(agentSocketPath);
-        if (this.#isAgentSocket) {
+        if (targetUrl.includes(agentSocketPath)) {
           const sent: Record<string, unknown>[] = [];
+          let read = 0;
           const waiters: Array<(frame: Record<string, unknown>) => void> = [];
           const wire: FakeFapWire = {
             sent,
@@ -183,9 +147,9 @@ describe("App FAP surface integration", () => {
               this.dispatchEvent(event);
             },
             next: () =>
-              sent.length > 0
-                ? Promise.resolve(sent.shift()!)
-                : new Promise<Record<string, unknown>>((resolve) => waiters.push(resolve)),
+              read < sent.length
+                ? Promise.resolve(sent[read++]!)
+                : new Promise<Record<string, unknown>>((resolve) => waiters.push((frame) => { read++; resolve(frame); })),
           };
           this.#wire = wire;
           fapSockets.push(wire);
@@ -213,14 +177,13 @@ describe("App FAP surface integration", () => {
       }
 
       override send(data: string): void {
-        if (!this.#isAgentSocket || this.#wire === undefined) {
+        if (this.#wire === undefined) {
           super.send(data);
           return;
         }
         const frame = JSON.parse(data) as Record<string, unknown>;
-        const waiter = this.#wire.waiters.shift();
-        if (waiter) waiter(frame);
-        else this.#wire.sent.push(frame);
+        this.#wire.sent.push(frame);
+        this.#wire.waiters.shift()?.(frame);
       }
     }
 
@@ -402,7 +365,7 @@ describe("App FAP surface integration", () => {
   it("offers threads without connecting until opened, and routes FAP popstate through useAddressBar", async () => {
     await mountApp("http://localhost:4884/", async ({ fapSockets, nextFapSocket }) => {
       await waitForDom(
-        page.window,
+        page,
         () => document.body.querySelector('[role="tablist"][aria-label="Tabs of Alpha"]'),
         "normal Alpha tab strip",
       );
@@ -416,7 +379,7 @@ describe("App FAP surface integration", () => {
         page.window.dispatchEvent(new page.window.PopStateEvent("popstate", { state: {} }));
       });
       await waitForDom(
-        page.window,
+        page,
         () => document.body.querySelector('[role="tablist"][aria-label="Tabs of Beta"]'),
         "Beta tab strip after ordinary popstate",
       );
@@ -430,7 +393,7 @@ describe("App FAP surface integration", () => {
         page.window.dispatchEvent(new page.window.PopStateEvent("popstate", { state: {} }));
       });
       await waitForDom(
-        page.window,
+        page,
         () => document.body.querySelector('[data-testid="fap-launcher"]'),
         "FAP launcher after popstate into ?fap=1",
       );
@@ -442,7 +405,7 @@ describe("App FAP surface integration", () => {
         page.window.dispatchEvent(new page.window.PopStateEvent("popstate", { state: {} }));
       });
       await waitForDom(
-        page.window,
+        page,
         () => (document.body.querySelector('[data-testid="fap-surface"]') === null ? true : null),
         "FAP surface closed after popstate out",
       );
@@ -451,12 +414,12 @@ describe("App FAP surface integration", () => {
 
   it("opens from the header beside the same native pane and lets the user expand or dismiss the panel", async () => {
     await mountApp("http://localhost:4884/?pane=p1", async ({ fapSockets, nextFapSocket }) => {
-      const toggle = await waitForDom(page.window, () => document.querySelector<HTMLButtonElement>('[data-testid="fap-toggle-btn"]'), "background button");
-      const pane = await waitForDom(page.window, () => document.querySelector(".pane-split"), "native pane");
+      const toggle = await waitForDom(page, () => document.querySelector<HTMLButtonElement>('[data-testid="fap-toggle-btn"]'), "background button");
+      const pane = await waitForDom(page, () => document.querySelector(".pane-split"), "native pane");
       expect(fapSockets).toHaveLength(0);
       await act(async () => { toggle.click(); });
       await nextFapSocket();
-      const dock = await waitForDom(page.window, () => document.querySelector<HTMLButtonElement>('[data-testid="fap-dock"]'), "expand button");
+      const dock = await waitForDom(page, () => document.querySelector<HTMLButtonElement>('[data-testid="fap-dock"]'), "expand button");
       expect(document.querySelector(".pane-split")).toBe(pane);
       expect(document.querySelector('[data-testid="fap-surface"]')?.getAttribute("data-docked")).toBe("true");
       expect(page.window.location.search).toContain("fap=1");
@@ -477,7 +440,7 @@ describe("App FAP surface integration", () => {
 
   it("opens the local task journal directly without probing the optional agent host", async () => {
     await mountApp("http://localhost:4884/?pane=p1&fap=tasks", async ({ fapSockets }) => {
-      const tasks = await waitForDom(page.window, () => document.querySelector<HTMLButtonElement>('[data-testid="fap-tasks-tab"]'), "task tab");
+      const tasks = await waitForDom(page, () => document.querySelector<HTMLButtonElement>('[data-testid="fap-tasks-tab"]'), "task tab");
       expect(tasks.getAttribute("aria-pressed")).toBe("true");
       expect(fapSockets).toHaveLength(0);
       expect(document.querySelector('[data-testid="fap-launcher"]')).toBeNull();
@@ -487,7 +450,7 @@ describe("App FAP surface integration", () => {
   it("switches between open thread views, closes a tab without closing its agent and forgets tabs on workspace changes", async () => {
     await mountApp("http://localhost:4884/?pane=p1&fap_thread=alpha", async ({ nextFapSocket, fapSockets }) => {
       const click = async (selector: string) => {
-        const button = await waitForDom(page.window, () => document.querySelector<HTMLButtonElement>(selector), selector);
+        const button = await waitForDom(page, () => document.querySelector<HTMLButtonElement>(selector), selector);
         await act(async () => { button.click(); });
       };
       await nextFapSocket();
@@ -513,7 +476,7 @@ describe("App FAP surface integration", () => {
       expect(page.window.location.search).toContain("fap_thread=review");
       expect(document.querySelectorAll("[data-thread-tab]")).toHaveLength(1);
       await click('[data-pane="p2"]');
-      await waitForDom(page.window, () => document.querySelector('[role="tablist"][aria-label="Tabs of Beta"]'), "new workspace");
+      await waitForDom(page, () => document.querySelector('[role="tablist"][aria-label="Tabs of Beta"]'), "new workspace");
       await click('[data-testid="fap-toggle-btn"]');
       expect(document.querySelectorAll("[data-thread-tab]")).toHaveLength(0);
       expect(page.window.location.search).not.toContain("fap_thread=");
@@ -525,7 +488,7 @@ describe("App FAP surface integration", () => {
     await mountApp(
       "http://localhost:4884/?fap=1&fap_harness=claude&fap_cwd=/work/demo",
       async ({ nextFapSocket }) => {
-        await waitForDom(page.window, () => document.body.querySelector('[data-testid="fap-launcher"]'), "FAP launcher");
+        await waitForDom(page, () => document.body.querySelector('[data-testid="fap-launcher"]'), "FAP launcher");
         expect(document.body.querySelector('[data-testid="fap-toggle-btn"]')).not.toBeNull();
 
         const launcherWire = await nextFapSocket();
@@ -544,7 +507,7 @@ describe("App FAP surface integration", () => {
         });
 
         const createBtn = await waitForDom(
-          page.window,
+          page,
           () => {
             const btn = document.body.querySelector<HTMLButtonElement>('[data-testid="fap-new-thread-btn"]');
             return btn && !btn.disabled ? btn : null;
@@ -570,21 +533,21 @@ describe("App FAP surface integration", () => {
           });
         });
 
-        await waitForDom(page.window, () => document.body.querySelector('[data-testid="fap-thread-view"]'), "live FapThreadView");
+        await waitForDom(page, () => document.body.querySelector('[data-testid="fap-thread-view"]'), "live FapThreadView");
         expect(page.window.location.search).toContain("fap_thread=thr-e2e-1");
 
         const threadWire = await threadWirePromise;
         await completeThreadMount(threadWire);
 
         await waitForDom(
-          page.window,
+          page,
           () => (document.body.textContent?.includes("Live thread ready!") ? true : null),
           "assistant message in FapThreadView",
         );
 
         // Close via "Back to Terminals", then toggle back via "Agent Link" button.
         const closeBtn = await waitForDom(
-          page.window,
+          page,
           () => document.body.querySelector<HTMLButtonElement>('[data-testid="fap-close-btn"]'),
           "Back to Terminals button",
         );
@@ -597,11 +560,11 @@ describe("App FAP surface integration", () => {
         await act(async () => {
           toggleBtn.click();
         });
-        await waitForDom(page.window, () => document.body.querySelector('[data-testid="fap-surface"]'), "FAP surface reopened");
+        await waitForDom(page, () => document.body.querySelector('[data-testid="fap-surface"]'), "FAP surface reopened");
 
         // Selecting a pane from the sidebar closes the FAP surface and focuses that pane.
         const betaBtn = await waitForDom(
-          page.window,
+          page,
           () => document.body.querySelector<HTMLElement>('[data-pane="p2"]'),
           "Beta sidebar row",
         );
@@ -610,7 +573,7 @@ describe("App FAP surface integration", () => {
         });
         expect(document.body.querySelector('[data-testid="fap-surface"]')).toBeNull();
         await waitForDom(
-          page.window,
+          page,
           () => document.body.querySelector('[role="tablist"][aria-label="Tabs of Beta"]'),
           "Beta tab strip focused after sidebar pick",
         );
@@ -646,12 +609,12 @@ describe("App FAP surface integration", () => {
       "http://localhost:4884/?machine=remote-pc&pane=rp1&fap=1",
       async ({ nextFapSocket }) => {
         await waitForDom(
-          page.window,
+          page,
           () => document.body.querySelector('[data-pane="rp1"]'),
           "remote pane loaded in sidebar",
         );
         const cwdInput = await waitForDom(
-          page.window,
+          page,
           () => document.body.querySelector<HTMLInputElement>('[data-testid="fap-cwd-input"]'),
           "FAP launcher cwd input (remote pane active)",
         );
@@ -668,12 +631,12 @@ describe("App FAP surface integration", () => {
       "http://localhost:4884/?pane=p1&fap=1",
       async ({ nextFapSocket }) => {
         await waitForDom(
-          page.window,
+          page,
           () => document.body.querySelector('[data-pane="p1"]'),
           "local pane loaded in sidebar",
         );
         const cwdInput = await waitForDom(
-          page.window,
+          page,
           () => {
             const el = document.body.querySelector<HTMLInputElement>('[data-testid="fap-cwd-input"]');
             return el && el.value === "/work/alpha" ? el : null;

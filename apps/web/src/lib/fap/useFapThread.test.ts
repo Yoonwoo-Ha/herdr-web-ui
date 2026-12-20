@@ -1,4 +1,4 @@
-import { hookPage, replyNext, THREAD_HELLO } from "./thread.fixture.ts";
+import { connectThread, hookPage, replyNext, subscribeThread, threadEvent, THREAD_HELLO } from "./thread.fixture.ts";
 import { fakeSocket, retrySupport, socketSupport } from "./socket.fixture.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import { act } from "react";
@@ -15,7 +15,7 @@ import {
 describe("reduceFapEvent", () => {
   it("keeps the labels and levels the thread reports, dropping a previous model's unsupported levels", () => {
     const state = createInitialFapThreadState({ availableReasoning: ["low", "high", "max"] });
-    const next = reduceFapEvent(state, { kind: "config", v: 2, seq: 1, turn_id: "t1", at: "2026-12-11T00:00:01Z", options: [
+    const next = reduceFapEvent(state, { kind: "config", ...threadEvent(1), options: [
       { id: "model", currentValue: "agent/small", options: [{ value: "agent/small", label: "Small" }, "other"] },
       { id: "thinking_level", currentValue: "low", options: ["off", "low"] },
     ] });
@@ -29,13 +29,9 @@ describe("reduceFapEvent", () => {
 
     const events: Delivered[] = [
       { kind: "cursor", seq: 0 },
-      { kind: "info", v: 2, seq: 1, turn_id: "t1", at: "2026-12-11T00:00:00Z", title: "Refactor SDK" },
+      { kind: "info", ...threadEvent(1, 0), title: "Refactor SDK" },
       {
-        kind: "config",
-        v: 2,
-        seq: 2,
-        turn_id: "t1",
-        at: "2026-12-11T00:00:01Z",
+        kind: "config", ...threadEvent(2, 1),
         options: [
           { id: "model", currentValue: "claude-opus-4-6", options: ["claude-sonnet-4-5", "claude-opus-4-6"] },
           { id: "reasoning", currentValue: "high", options: ["low", "medium", "high"] },
@@ -43,51 +39,31 @@ describe("reduceFapEvent", () => {
       },
       { kind: "turn_started", seq: 3, turn_id: "t1", at: "2026-12-11T00:00:02Z", model: "claude-opus-4-6" },
       {
-        kind: "message_chunk",
-        v: 2,
-        seq: 4,
-        turn_id: "t1",
-        at: "2026-12-11T00:00:03Z",
+        kind: "message_chunk", ...threadEvent(4, 3),
         message_id: "m1",
         role: "assistant",
         content: { type: "text", text: "Hello " },
       },
       {
-        kind: "message_chunk",
-        v: 2,
-        seq: 5,
-        turn_id: "t1",
-        at: "2026-12-11T00:00:04Z",
+        kind: "message_chunk", ...threadEvent(5, 4),
         message_id: "m1",
         role: "assistant",
         content: { type: "text", text: "world" },
       },
       {
-        kind: "tool_call",
-        v: 2,
-        seq: 6,
-        turn_id: "t1",
-        at: "2026-12-11T00:00:05Z",
+        kind: "tool_call", ...threadEvent(6, 5),
         tool_call_id: "tc1",
         name: "bash",
         title: "Run tests",
         status: "in_progress",
       },
       {
-        kind: "tool_call_chunk",
-        v: 2,
-        seq: 7,
-        turn_id: "t1",
-        at: "2026-12-11T00:00:06Z",
+        kind: "tool_call_chunk", ...threadEvent(7, 6),
         tool_call_id: "tc1",
         content: { type: "text", text: "PASS 12 tests" },
       },
       {
-        kind: "plan",
-        v: 2,
-        seq: 8,
-        turn_id: "t1",
-        at: "2026-12-11T00:00:07Z",
+        kind: "plan", ...threadEvent(8, 7),
         plan_id: "p1",
         entries: [
           { id: "s1", text: "Wire SDK", status: "completed" },
@@ -95,22 +71,14 @@ describe("reduceFapEvent", () => {
         ],
       },
       {
-        kind: "subagent",
-        v: 2,
-        seq: 9,
-        turn_id: "t1",
-        at: "2026-12-11T00:00:08Z",
+        kind: "subagent", ...threadEvent(9, 8),
         thread: "sub-1",
         title: "Verify build",
         agent_type: "verifier",
         state: "running",
       },
       {
-        kind: "request",
-        v: 2,
-        seq: 10,
-        turn_id: "t1",
-        at: "2026-12-11T00:00:09Z",
+        kind: "request", ...threadEvent(10, 9),
         request_id: "req-1",
         request_kind: "approval",
         approval_kind: "command",
@@ -123,11 +91,7 @@ describe("reduceFapEvent", () => {
         blocking: true,
       },
       {
-        kind: "usage",
-        v: 2,
-        seq: 11,
-        turn_id: "t1",
-        at: "2026-12-11T00:00:10Z",
+        kind: "usage", ...threadEvent(11, 10),
         input_tokens: 1200,
         output_tokens: 300,
         total_tokens: 1500,
@@ -136,11 +100,7 @@ describe("reduceFapEvent", () => {
         cost: { usd: 0.042, currency: "USD" },
       },
       {
-        kind: "notice",
-        v: 2,
-        seq: 12,
-        turn_id: "t1",
-        at: "2026-12-11T00:00:11Z",
+        kind: "notice", ...threadEvent(12, 11),
         severity: "warning",
         title: "Context approaching 25%",
       },
@@ -168,29 +128,17 @@ describe("reduceFapEvent", () => {
 
     // Resolve request, remove plan, finalize message, end turn
     state = reduceFapEvent(state, {
-      kind: "request_resolved",
-      v: 2,
-      seq: 13,
-      turn_id: "t1",
-      at: "2026-12-11T00:00:12Z",
+      kind: "request_resolved", ...threadEvent(13, 12),
       request_id: "req-1",
       outcome: "answered",
       answer: "allow",
     });
     state = reduceFapEvent(state, {
-      kind: "plan_removed",
-      v: 2,
-      seq: 14,
-      turn_id: "t1",
-      at: "2026-12-11T00:00:13Z",
+      kind: "plan_removed", ...threadEvent(14, 13),
       plan_id: "p1",
     });
     state = reduceFapEvent(state, {
-      kind: "message",
-      v: 2,
-      seq: 15,
-      turn_id: "t1",
-      at: "2026-12-11T00:00:14Z",
+      kind: "message", ...threadEvent(15, 14),
       message_id: "m1",
       role: "assistant",
       content: [{ type: "text", text: "Hello world!" }],
@@ -241,14 +189,7 @@ describe("useFapThread hook", () => {
 
     const { latest } = await mountHook({ threadId: "thr-int", bootId: "boot-1", support });
 
-    const helloFrame = await fake.next();
-    expect(helloFrame["method"]).toBe("hello");
-    await act(async () => fake.reply(helloFrame["id"], THREAD_HELLO));
-
-    const subFrame = await fake.next();
-    expect(subFrame).toMatchObject({ method: "subscribe", params: { thread: "thr-int", replay: true, vocabulary: 2 } });
-    const subId = subFrame["id"] as number;
-    await fake.next(); // initial credit frame
+    const subId = await subscribeThread(fake, "thr-int");
     await act(async () => {
       fake.reply(subId, { sub: subId });
       fake.event(subId, { kind: "cursor", seq: 0 });
@@ -286,11 +227,7 @@ describe("useFapThread hook", () => {
     const support = socketSupport(fake);
 
     const { latest } = await mountHook({ threadId: "thr-rw", bootId: "boot-1", support });
-    await replyNext(fake, THREAD_HELLO);
-    const subFrame = await fake.next();
-    await fake.next();
-    await act(async () => fake.reply(subFrame["id"], { sub: subFrame["id"] }));
-
+    await connectThread(fake, "thr-rw");
     let sendPromise!: Promise<boolean>;
     await act(async () => {
       sendPromise = latest().send("hello");
@@ -318,10 +255,7 @@ describe("useFapThread hook", () => {
     const roFake = fakeSocket();
     const roSupport = socketSupport(roFake);
     const roHook = await mountHook({ threadId: "thr-ro", bootId: "boot-ro", support: roSupport });
-    await replyNext(roFake, { ...THREAD_HELLO, access: "read" });
-    const roSub = await roFake.next();
-    await roFake.next();
-    await act(async () => roFake.reply(roSub["id"], { sub: roSub["id"] }));
+    await connectThread(roFake, "thr-ro", { ...THREAD_HELLO, access: "read" });
     expect(roHook.latest().readOnly).toBe(true);
   });
 
@@ -406,18 +340,11 @@ describe("useFapThread hook", () => {
     const support = socketSupport(fake);
 
     const { latest } = await mountHook({ threadId: "thr-cancel", bootId: "boot-1", support });
-    await replyNext(fake, THREAD_HELLO);
-    const subFrame = await fake.next();
-    const subId = subFrame["id"] as number;
-    await fake.next(); // credit
+    const subId = await subscribeThread(fake, "thr-cancel");
     await act(async () => {
       fake.reply(subId, { sub: subId });
       fake.event(subId, {
-        kind: "subagent",
-        v: 2,
-        seq: 1,
-        turn_id: "t1",
-        at: "2026-12-11T00:00:00Z",
+        kind: "subagent", ...threadEvent(1, 0),
         thread: "sub-1",
         title: "Worker",
         state: "running",
@@ -453,10 +380,7 @@ describe("useFapThread hook", () => {
   it("does not send model or reasoning changes when the link omits their operations", async () => {
     const fake = fakeSocket();
     const { latest } = await mountHook({ threadId: "thr-fixed", bootId: "boot-1", support: socketSupport(fake), availableModels: ["one", "two"] });
-    await replyNext(fake, { ...THREAD_HELLO, ops: ["thread_send"] });
-    const subscribe = await fake.next();
-    await fake.next(); // credit
-    await act(async () => fake.reply(subscribe["id"], { sub: subscribe["id"] }));
+    await connectThread(fake, "thr-fixed", { ...THREAD_HELLO, ops: ["thread_send"] });
     expect(latest().canSetModel).toBe(false);
     expect(latest().canSetReasoning).toBe(false);
     await act(async () => {
@@ -472,10 +396,7 @@ describe("useFapThread hook", () => {
       threadId: "thr-choices", bootId: "boot-1", support: socketSupport(fake), model: "one", reasoning: "low",
       availableModels: ["one", "two"], availableReasoning: ["low", "high"],
     });
-    await replyNext(fake, THREAD_HELLO);
-    const sub = (await fake.next())["id"];
-    await fake.next(); // credit
-    await act(async () => fake.reply(sub, { sub }));
+    const sub = await connectThread(fake, "thr-choices");
     const [original, wanted] = field === "model" ? ["one", "two"] as const : ["low", "high"] as const;
     let pending!: Promise<void>;
     await act(async () => { pending = field === "model" ? latest().setModel(wanted) : latest().setReasoning(wanted); });
@@ -499,15 +420,7 @@ describe("useFapThread hook", () => {
     const support = socketSupport(fake);
 
     const { latest } = await mountHook({ threadId: "thr-rsn", bootId: "boot-1", support });
-    await replyNext(fake, { ...THREAD_HELLO, ops: [...THREAD_HELLO.ops, "models"] });
-
-    // Without a harness, subscribe is sent immediately without calling models().
-    const subFrame = await fake.next();
-    expect(subFrame["method"]).toBe("subscribe");
-    const subId = subFrame["id"] as number;
-    await fake.next(); // credit
-    await act(async () => fake.reply(subId, { sub: subId }));
-
+    await connectThread(fake, "thr-rsn", { ...THREAD_HELLO, ops: [...THREAD_HELLO.ops, "models"] });
     let reasoningPromise!: Promise<void>;
     await act(async () => {
       reasoningPromise = latest().setReasoning("high");
@@ -550,12 +463,7 @@ describe("useFapThread hook", () => {
       onLiveEvent: (event) => liveEvents.push(event),
     });
 
-    await replyNext(fake, THREAD_HELLO);
-    const subFrame = await fake.next();
-    await fake.next(); // credit
-    const subId = subFrame["id"] as number;
-    await act(async () => fake.reply(subId, { sub: subId }));
-
+    const subId = await connectThread(fake, "thr-replay-fail");
     // Cold replay: historical failed turn, error notice, and state: "failed" before replay_complete.
     await act(async () => {
       fake.event(subId, {
@@ -632,18 +540,11 @@ describe("useFapThread hook", () => {
       support,
       onLiveEvent: (event) => intake.get((event as { readonly seq: number }).seq)?.(),
     });
-    await replyNext(fake, THREAD_HELLO);
-    const subFrame = await fake.next();
-    await fake.next(); // credit
-    const subId = subFrame["id"] as number;
+    const subId = await subscribeThread(fake, "thr-req");
     await act(async () => {
       fake.reply(subId, { sub: subId });
       fake.event(subId, {
-        kind: "request",
-        v: 2,
-        seq: 1,
-        turn_id: "t1",
-        at: "2026-12-11T00:00:00Z",
+        kind: "request", ...threadEvent(1, 0),
         request_id: "req-showable",
         request_kind: "approval",
         approval_kind: "command",
@@ -657,11 +558,7 @@ describe("useFapThread hook", () => {
         blocking: true,
       });
       fake.event(subId, {
-        kind: "request",
-        v: 2,
-        seq: 2,
-        turn_id: "t1",
-        at: "2026-12-11T00:00:01Z",
+        kind: "request", ...threadEvent(2, 1),
         request_id: "req-unshowable",
         request_kind: "approval",
         approval_kind: "file_change",
@@ -929,15 +826,7 @@ describe("useFapThread hook", () => {
     const fake = fakeSocket();
     const support = socketSupport(fake);
     const { latest } = await mountHook({ threadId: "thr-noharnesses", bootId: "boot-noharnesses", harness: "claude", support });
-    const helloFrame = await fake.next();
-    await act(async () => {
-      // models is offered, harnesses is not
-      fake.reply(helloFrame["id"], { ...THREAD_HELLO, ops: [...THREAD_HELLO.ops, "models"] });
-    });
-    const subFrame = await fake.next();
-    expect(subFrame["method"]).toBe("subscribe");
-    await fake.next(); // credit
-    await act(async () => fake.reply(subFrame["id"], { sub: subFrame["id"] }));
+    await connectThread(fake, "thr-noharnesses", { ...THREAD_HELLO, ops: [...THREAD_HELLO.ops, "models"] });
     // the next call is the one asked for, so no models call went out before it
     let rsnPromise!: Promise<void>;
     await act(async () => {

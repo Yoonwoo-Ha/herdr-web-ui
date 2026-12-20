@@ -2,10 +2,7 @@ import type { SignInMethod } from "../../../packages/protocol/account-devices-ap
 import type { RelayStatus } from "../../../packages/protocol/protocol.ts";
 import type { RelayIdentity } from "../relay/identity.ts";
 
-/**
- * The relay service as the account code calls it, each method with relay/service.ts's own signature (relay-port.test.ts
- * holds them equal), so the account code names no class above its layer.
- */
+// Account code depends only on these ports. The pairing fixture checks their signatures against RelayService.
 
 /** What a PC move between accounts (account-move.ts) asks of the relay. */
 export interface MoveRelay {

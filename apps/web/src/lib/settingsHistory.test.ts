@@ -281,14 +281,16 @@ describe("recordSettings", () => {
   describe("from a link", () => {
     const page = globalThis as unknown as { location?: unknown; document?: unknown };
     const relayDocument = { querySelector: (selector: string) => selector === 'meta[name="ovis-shell"]' ? { getAttribute: () => "relay" } : null };
-    const opened = async (address: string, relay: boolean): Promise<string[]> => {
+    const opened = async (address: string, relay: boolean, narrow = true): Promise<string[]> => {
       fake.visit(address);
       page.location = fake.location;
       if (relay) page.document = relayDocument;
       try {
-        recordSettings(settingsLevels(true, "about", false));
+        recordSettings(settingsLevels(narrow, "about", false));
         await settled();
-        expect(fake.held()).toEqual([null, { page: null, keyBar: false, depth: 1 }, { page: "about", keyBar: false, depth: 2 }]);
+        expect(fake.held()).toEqual(narrow
+          ? [null, { page: null, keyBar: false, depth: 1 }, { page: "about", keyBar: false, depth: 2 }]
+          : [null, { page: "about", keyBar: false, depth: 1 }]);
         return fake.addresses();
       } finally {
         recordSettings([]);
@@ -298,10 +300,16 @@ describe("recordSettings", () => {
       }
     };
 
-    it("leaves the entry Settings closes onto without the link's settings and section, and the Settings entries on the link", async () => {
-      const link = "/?ws=1-a&pane=p1&settings=about&section=updates&foo=1#frag";
-      expect(await opened(link, false)).toEqual(["/?ws=1-a&pane=p1&foo=1#frag", link, link]);
-      expect(fake.addresses()).toEqual(["/?ws=1-a&pane=p1&foo=1#frag"]);
+    it("keeps the settings link only on its entries and preserves unrelated and duplicate query fields (#5094)", async () => {
+      for (const narrow of [true, false]) {
+        for (const section of ["", "&section=updates"]) {
+          const kept = "ws=1-a&pane=p1&foo=1&foo=%ED%95%9C%26%2B&empty=";
+          const link = `/?${kept}&settings=about${section}#frag`;
+          const base = `/?${kept}#frag`;
+          expect(await opened(link, false, narrow)).toEqual(narrow ? [base, link, link] : [base, link]);
+          expect(fake.addresses()).toEqual([base]);
+        }
+      }
     });
 
     it("does the same in the relay shell, whose page state is in the fragment", async () => {

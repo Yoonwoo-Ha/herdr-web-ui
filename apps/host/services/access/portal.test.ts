@@ -15,6 +15,9 @@ const RELAY = "https://relay.example";
 const SHORT = "https://herdr-test.relay.example";
 const open = { tokenSet: true, serveOnly: false };
 
+const own = { "x-herdr-update": "1", origin: "http://127.0.0.1:7317", "sec-fetch-site": "same-origin", "content-type": "application/json" };
+const server = { port: 7317, ...open };
+const code = async (response: Response) => (await response.json() as { error: { code: string } }).error.code;
 /** The flags a `portal expose --help` lists, in Go's layout: `-auth string`, with its words on the next line. */
 const PROOF_FLAG = "auth-identity-proof string";
 const SIGN_IN_FLAGS = ["auth string", "auth-allow value", "auth-identity-headers", PROOF_FLAG];
@@ -85,6 +88,9 @@ function relay(version = "v2.6.1"): typeof fetch {
     return Response.json({ data: { protocol_version: "10", release_version: version } });
   }) as unknown as typeof fetch;
 }
+
+const newState = () => mkdtempSync(join(root, "state-"));
+const portalService = (portal: StandIn, stateDir = newState()) => new PortalService({ stateDir, bin: portal.path, fetch: relay() });
 
 async function until(service: PortalService, done: (status: PortalStatus) => boolean, what: string): Promise<PortalStatus> {
   const deadline = Date.now() + 10_000;
@@ -195,181 +201,114 @@ describe("what Portal is given and says", () => {
 describe("running Portal", () => {
   it("opens nothing without a token, or while tailscale serve is declared the only way in", async () => {
     const portal = standIn();
-    const service = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: portal.path, fetch: relay() });
+    const service = portalService(portal);
     expect(service.start({ relay: RELAY, port: 7317, tokenSet: false, serveOnly: false })).toBe("token_required");
     expect(service.start({ relay: RELAY, port: 7317, tokenSet: true, serveOnly: true })).toBe("serve_only");
     expect((await service.status({ tokenSet: false, serveOnly: false })).blocked).toBe("token_required");
     expect(portal.pids()).toEqual([]);
   });
 
-  it("does not follow redirects when checking the relay version", async () => {
+  it("checks the relay without redirects, creates a private identity before expose and passes no server secrets", async () => {
     const requests: RequestInit[] = [];
     const fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
       requests.push(init ?? {});
       return Response.json({ data: { release_version: "v2.6.1" } });
     }) as unknown as typeof globalThis.fetch;
+    const stateDir = newState();
     const portal = standIn();
-    const service = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: portal.path, fetch });
+    const service = new PortalService({ stateDir, bin: portal.path, fetch });
+    const spawn = Bun.spawn;
+    const modes: number[] = [];
+    using _spawn = spyOn(Bun, "spawn").mockImplementation(((command: string[], options?: Parameters<typeof Bun.spawn>[1]) => {
+      if (Array.isArray(command) && command[1] === "expose" && command[2] !== "--help") {
+        modes.push(statSync(join(stateDir, "portal")).mode & 0o777);
+      }
+      return spawn(command, options);
+    }) as typeof Bun.spawn);
     try {
-      service.start({ relay: RELAY, port: 7317, ...open });
-      await until(service, (status) => status.phase === "running", "Portal was ready");
-      expect(requests).toHaveLength(1);
-      expect(requests[0]?.redirect).toBe("error");
-    } finally {
+      expect(service.start({ relay: RELAY, port: 7317, ...open })).toBe("started");
+      const status = await until(service, (s) => s.phase !== "starting", "Portal was ready");
+      expect(status).toMatchObject({ phase: "running", url: ADDRESS, short_url: SHORT, relay: RELAY });
+      expect(modes).toEqual([0o700]);
+      expect(requests.map((init) => init.redirect)).toEqual(["error"]);
+      const seen = portal.seen();
+      const flag = (name: string) => seen[seen.indexOf(name) + 1];
+      expect(seen[0]).toBe("expose");
+      expect(flag("--http-route")).toBe("/=7317");
+      expect(flag("--relays")).toBe(RELAY);
+      expect(flag("--identity-path")).toBe(join(stateDir, "portal", "identity.json"));
+      expect(seen).toContain("--discovery=false");
+      expect(seen).toContain("--hide");
+      // the OIDC secret is set on this server and goes only to a Portal that signs in with OIDC
+      expect(envOf(seen)).toBe(`token=unset identity=unset ${NO_SECRET}`);
+      expect(proofOf(seen)).toBeNull();
+      expect(seen.slice(0, -1).filter((line) => line.startsWith("--auth"))).toEqual([]);
+      expect(seen.filter((arg, index) => seen[index - 1] === "--strip-request-header")).toEqual(["Tailscale-User-Login", "X-Portal-User", "X-Portal-Auth"]);
+
       service.stop();
+      expect((await until(service, (s) => s.phase === "idle", "Portal stopped")).url).toBeNull();
+      expect(alive(portal.pids()[0]!)).toBe(false);
+    } finally {
       await bounded(service.shutdown(), "Portal shutdown settled");
     }
-  });
-
-  it("exposes this server in routed mode on the one relay given, without a visitor's Tailscale login or this server's secrets", async () => {
-    const stateDir = mkdtempSync(join(root, "state-"));
-    const portal = standIn();
-    const service = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
-    expect(service.start({ relay: RELAY, port: 7317, ...open })).toBe("started");
-    const status = await until(service, (s) => s.phase !== "starting", "Portal was ready");
-    expect(status).toMatchObject({ phase: "running", url: ADDRESS, short_url: SHORT, relay: RELAY });
-    const seen = portal.seen();
-    const flag = (name: string) => seen[seen.indexOf(name) + 1];
-    expect(seen[0]).toBe("expose");
-    expect(flag("--http-route")).toBe("/=7317");
-    expect(flag("--strip-request-header")).toBe("Tailscale-User-Login");
-    expect(flag("--relays")).toBe(RELAY);
-    expect(flag("--identity-path")).toBe(join(stateDir, "portal", "identity.json"));
-    expect(seen).toContain("--discovery=false");
-    expect(seen).toContain("--hide");
-    // the OIDC secret is set on this server and goes only to a Portal that signs in with OIDC
-    expect(envOf(seen)).toBe(`token=unset identity=unset ${NO_SECRET}`);
-    expect(proofOf(seen)).toBeNull();
-    expect(seen.slice(0, -1).filter((line) => line.startsWith("--auth"))).toEqual([]);
-    expect(seen.filter((arg, index) => seen[index - 1] === "--strip-request-header")).toEqual(["Tailscale-User-Login", "X-Portal-User", "X-Portal-Auth"]);
-
-    service.stop();
-    expect((await until(service, (s) => s.phase === "idle", "Portal stopped")).url).toBeNull();
-    expect(alive(portal.pids()[0]!)).toBe(false);
-    const next = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
+    const next = portalService(portal, stateDir);
     await next.resume({ port: 7317, ...open });
     expect(await next.status(open)).toMatchObject({ phase: "idle", relay: RELAY });
     expect(portal.pids()).toHaveLength(1);
   });
 
-  it("creates the private identity directory before spawning Portal", async () => {
-    const stateDir = mkdtempSync(join(root, "state-"));
-    const portalDir = join(stateDir, "portal");
-    const portal = standIn();
-    const service = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
-    const spawn = Bun.spawn;
-    const observed = spyOn(Bun, "spawn").mockImplementation(((command: string[], options?: Parameters<typeof Bun.spawn>[1]) => {
-      if (Array.isArray(command) && command[1] === "expose" && command[2] !== "--help") {
-        expect(existsSync(portalDir)).toBe(true);
-        expect(statSync(portalDir).mode & 0o777).toBe(0o700);
-      }
-      return spawn(command, options);
-    }) as typeof Bun.spawn);
-    try {
-      service.start({ relay: RELAY, port: 7317, ...open });
-      await until(service, (s) => s.phase === "running", "Portal was ready");
-      expect(observed).toHaveBeenCalled();
-      service.stop();
-      await until(service, (s) => s.phase === "idle", "Portal stopped");
-    } finally {
-      observed.mockRestore();
-      await bounded(service.shutdown(), "Portal shutdown settled");
-    }
-  });
-
   it("ends with its server, and comes back with the next one", async () => {
-    const stateDir = mkdtempSync(join(root, "state-"));
+    const stateDir = newState();
     const portal = standIn();
-    const first = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
+    const first = portalService(portal, stateDir);
     first.start({ relay: RELAY, port: 7317, ...open });
     await until(first, (s) => s.phase === "running", "the first Portal was ready");
     await first.shutdown();
     expect(alive(portal.pids()[0]!)).toBe(false);
-    const next = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
+    const next = portalService(portal, stateDir);
     await next.resume({ port: 7317, ...open });
     expect(await until(next, (s) => s.phase !== "starting", "the next Portal was ready")).toMatchObject({ phase: "running", url: ADDRESS });
     await next.shutdown();
   });
 
-  it("does not restart a resumed Portal after stop while leftover cleanup is pending", async () => {
-    const stateDir = mkdtempSync(join(root, "state-"));
+  it.each(["stop", "shutdown", "failed cleanup"])("keeps a resume cancelled during leftover cleanup: %s", async (action) => {
+    const stateDir = newState();
     seedSavedPortal(stateDir);
     const portal = standIn();
-    const service = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
+    const service = portalService(portal, stateDir);
     const entered = deferred();
     const release = deferred();
-    const cleanup = spyOn(service as unknown as { stopLeftover(pid: number | null): Promise<void> }, "stopLeftover")
-      .mockImplementation(async () => { entered.resolve(); await release.promise; });
-    const resumed = service.resume({ port: 7317, ...open });
-    try {
-      await bounded(entered.promise, "resume entered leftover cleanup");
-      service.stop();
-      release.resolve();
-      await bounded(resumed, "resume completed after stop");
-      expect((await service.status(open)).phase).toBe("idle");
-      expect(portal.pids()).toEqual([]);
-      expect(JSON.parse(readFileSync(join(stateDir, "portal", "state.json"), "utf8"))).toMatchObject({ enabled: false });
-    } finally {
-      release.resolve();
-      cleanup.mockRestore();
-      await bounded(resumed, "resume cleanup settled").catch(() => undefined);
-    }
-  });
-
-  it("waits for leftover cleanup during shutdown and permanently prevents a later start", async () => {
-    const stateDir = mkdtempSync(join(root, "state-"));
-    seedSavedPortal(stateDir);
-    const portal = standIn();
-    const service = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
-    const entered = deferred();
-    const release = deferred();
-    const cleanup = spyOn(service as unknown as { stopLeftover(pid: number | null): Promise<void> }, "stopLeftover")
-      .mockImplementation(async () => { entered.resolve(); await release.promise; });
-    const resumed = service.resume({ port: 7317, ...open });
-    try {
-      await bounded(entered.promise, "resume entered leftover cleanup");
-      let shutdownSettled = false;
-      const stopped = service.shutdown().then(() => { shutdownSettled = true; });
-      await Promise.resolve();
-      expect(shutdownSettled).toBe(false);
-      release.resolve();
-      await bounded(stopped, "shutdown waited for leftover cleanup");
-      await bounded(resumed, "resume completed after shutdown");
-      expect(service.start({ relay: RELAY, port: 7317, ...open })).toBe("busy");
-      expect((await service.status(open)).phase).toBe("idle");
-      expect(portal.pids()).toEqual([]);
-    } finally {
-      release.resolve();
-      cleanup.mockRestore();
-      await bounded(resumed, "resume cleanup settled").catch(() => undefined);
-    }
-  });
-
-  it("still finishes shutdown when pending leftover cleanup fails", async () => {
-    const stateDir = mkdtempSync(join(root, "state-"));
-    seedSavedPortal(stateDir);
-    const service = new PortalService({ stateDir, fetch: relay() });
-    const entered = deferred();
-    const release = deferred();
-    const cleanup = spyOn(service as unknown as { stopLeftover(pid: number | null): Promise<void> }, "stopLeftover")
+    using _cleanup = spyOn(service as unknown as { stopLeftover(pid: number | null): Promise<void> }, "stopLeftover")
       .mockImplementation(async () => {
         entered.resolve();
         await release.promise;
-        throw new Error("fixture cleanup failure");
+        if (action === "failed cleanup") throw new Error("fixture cleanup failure");
       });
     const resumed = service.resume({ port: 7317, ...open });
-    const failed = resumed.catch((error: unknown) => error);
+    const result = resumed.catch((error: unknown) => error);
     try {
-      await bounded(entered.promise, "cleanup entered");
-      const stopped = service.shutdown();
-      release.resolve();
-      await bounded(stopped, "shutdown settled despite cleanup failure");
-      expect(await failed).toMatchObject({ message: "fixture cleanup failure" });
-      expect(service.start({ relay: RELAY, port: 7317, ...open })).toBe("busy");
+      await bounded(entered.promise, "resume entered leftover cleanup");
+      if (action === "stop") {
+        service.stop();
+        release.resolve();
+        await bounded(resumed, "resume completed after stop");
+        expect(savedState(stateDir)).toMatchObject({ enabled: false });
+      } else {
+        let done = false;
+        const stopped = service.shutdown().then(() => { done = true; });
+        await Promise.resolve();
+        expect(done).toBe(false);
+        release.resolve();
+        await bounded(stopped, "shutdown waited for leftover cleanup");
+        if (action === "failed cleanup") expect(await result).toMatchObject({ message: "fixture cleanup failure" });
+        else await bounded(resumed, "resume completed after shutdown");
+        expect(service.start({ relay: RELAY, port: 7317, ...open })).toBe("busy");
+      }
+      expect((await service.status(open)).phase).toBe("idle");
+      expect(portal.pids()).toEqual([]);
     } finally {
       release.resolve();
-      await failed;
-      cleanup.mockRestore();
+      await bounded(result, "resume cleanup settled");
     }
   });
 
@@ -379,7 +318,7 @@ describe("running Portal", () => {
       JSON.stringify({ enabled: true, relay: RELAY, port: 7317, pid: "invalid" }),
       JSON.stringify({ enabled: true, relay: null, port: null, pid: null }),
     ]) {
-      const stateDir = mkdtempSync(join(root, "state-"));
+      const stateDir = newState();
       seedSavedPortal(stateDir);
       const path = join(stateDir, "portal", "state.json");
       writeFileSync(path, contents);
@@ -388,76 +327,55 @@ describe("running Portal", () => {
       expect(() => service.start({ port: 7317, relay: RELAY, ...open })).toThrow();
       expect(readFileSync(path, "utf8")).toBe(contents);
     }
-    const stateDir = mkdtempSync(join(root, "state-"));
+    const stateDir = newState();
     mkdirSync(join(stateDir, "portal", "state.json"), { recursive: true });
     const service = new PortalService({ stateDir, fetch: relay() });
     await expect(service.resume({ port: 7317, ...open })).rejects.toThrow("Could not read saved Portal state");
   });
 
-  it("rechecks cancellation after awaiting the version before examining leftovers", async () => {
+  it.each(["version", "relay"])("cancels a start during the %s check before examining leftovers", async (stage) => {
     const portal = standIn();
-    const service = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: portal.path, fetch: relay() });
+    const entered = deferred();
+    const release = deferred();
+    let requests = 0;
+    const fetch = (async (input: string | URL | Request) => {
+      requests++;
+      if (stage === "relay") { entered.resolve(); await release.promise; }
+      return relay()(input);
+    }) as unknown as typeof globalThis.fetch;
+    const service = new PortalService({ stateDir: newState(), bin: portal.path, fetch });
     const internals = service as unknown as {
-      version(fresh?: boolean): Promise<string | null>;
+      version(fresh?: boolean): Promise<{ tag: string }>;
       stopLeftover(pid: number | null): Promise<void>;
       launching: boolean;
     };
-    const versionStarted = deferred();
-    const versionGate = deferred<string | null>();
-    const version = spyOn(internals, "version").mockImplementation(async () => {
-      versionStarted.resolve();
-      return versionGate.promise;
-    });
-    const leftover = spyOn(internals, "stopLeftover").mockResolvedValue();
+    using leftover = spyOn(internals, "stopLeftover").mockResolvedValue();
+    using version = spyOn(internals, "version");
     try {
+      if (stage === "version") {
+        version.mockImplementation(async () => { entered.resolve(); await release.promise; return { tag: "v2.6.1" }; });
+      }
       service.start({ relay: RELAY, port: 7317, ...open });
-      await bounded(versionStarted.promise, "Portal version check started");
+      await bounded(entered.promise, `${stage} check started`);
       service.stop();
-      versionGate.resolve("v2.6.1");
+      release.resolve();
       await waitFor(() => !internals.launching, "cancelled start settled");
+      expect(requests).toBe(stage === "version" ? 0 : 1);
       expect(leftover).not.toHaveBeenCalled();
       expect(portal.pids()).toEqual([]);
     } finally {
-      versionGate.resolve("v2.6.1");
-      version.mockRestore();
-      leftover.mockRestore();
-    }
-  });
-
-  it("rechecks cancellation after awaiting the relay before examining leftovers", async () => {
-    const relayStarted = deferred();
-    const relayGate = deferred();
-    const portal = standIn();
-    const fetch = (async () => {
-      relayStarted.resolve();
-      await relayGate.promise;
-      return Response.json({ data: { protocol_version: "10", release_version: "v2.6.1" } });
-    }) as unknown as typeof globalThis.fetch;
-    const service = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: portal.path, fetch });
-    const internals = service as unknown as { stopLeftover(pid: number | null): Promise<void>; launching: boolean };
-    const leftover = spyOn(internals, "stopLeftover").mockResolvedValue();
-    try {
-      service.start({ relay: RELAY, port: 7317, ...open });
-      await bounded(relayStarted.promise, "relay check started");
-      service.stop();
-      relayGate.resolve();
-      await waitFor(() => !internals.launching, "cancelled start settled");
-      expect(leftover).not.toHaveBeenCalled();
-      expect(portal.pids()).toEqual([]);
-    } finally {
-      relayGate.resolve();
-      leftover.mockRestore();
+      release.resolve();
     }
   });
 
   it("takes over from a Portal a server killed outright left running", async () => {
-    const stateDir = mkdtempSync(join(root, "state-"));
+    const stateDir = newState();
     const portal = standIn();
-    const first = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
+    const first = portalService(portal, stateDir);
     first.start({ relay: RELAY, port: 7317, ...open });
     await until(first, (s) => s.phase === "running", "the first Portal was ready");
     // no shutdown: two processes with one identity would take the address from each other
-    const next = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
+    const next = portalService(portal, stateDir);
     await next.resume({ port: 7317, ...open });
     expect(await until(next, (s) => s.phase !== "starting", "the next Portal was ready")).toMatchObject({ phase: "running" });
     const [left, own] = portal.pids();
@@ -467,12 +385,12 @@ describe("running Portal", () => {
   });
 
   it("stops a Portal the last server left running even when it may not open the address itself", async () => {
-    const stateDir = mkdtempSync(join(root, "state-"));
+    const stateDir = newState();
     const portal = standIn();
-    const first = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
+    const first = portalService(portal, stateDir);
     first.start({ relay: RELAY, port: 7317, ...open });
     await until(first, (s) => s.phase === "running", "the first Portal was ready");
-    const tokenless = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
+    const tokenless = portalService(portal, stateDir);
     await tokenless.resume({ port: 7317, tokenSet: false, serveOnly: false });
     expect(await gone(portal.pids()[0]!)).toBe(true);
     expect((await tokenless.status({ tokenSet: false, serveOnly: false })).phase).toBe("idle");
@@ -480,12 +398,12 @@ describe("running Portal", () => {
   });
 
   it("leaves alone the Portal of a server on another port", async () => {
-    const stateDir = mkdtempSync(join(root, "state-"));
+    const stateDir = newState();
     const portal = standIn();
-    const first = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
+    const first = portalService(portal, stateDir);
     first.start({ relay: RELAY, port: 7317, ...open });
     await until(first, (s) => s.phase === "running", "the first Portal was ready");
-    const other = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
+    const other = portalService(portal, stateDir);
     await other.resume({ port: 7318, ...open });
     expect(alive(portal.pids()[0]!)).toBe(true);
     expect((await other.status(open)).phase).toBe("idle");
@@ -499,13 +417,13 @@ describe("running Portal", () => {
   });
 
   it("refuses an explicit start from another port without changing the owning Portal state", async () => {
-    const stateDir = mkdtempSync(join(root, "state-"));
+    const stateDir = newState();
     const portal = standIn();
-    const first = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
+    const first = portalService(portal, stateDir);
     first.start({ relay: RELAY, port: 7317, ...open });
     await until(first, (s) => s.phase === "running", "the first Portal was ready");
     const pid = portal.pids()[0]!;
-    const other = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
+    const other = portalService(portal, stateDir);
     const response = await handlePortalRequest(
       new Request("http://127.0.0.1:7318/api/portal/start", {
         method: "POST",
@@ -523,61 +441,40 @@ describe("running Portal", () => {
     await bounded(first.shutdown(), "the owning Portal stopped");
   });
 
-  it("does not stop an unrelated process whose argv merely mentions expose and the identity path", async () => {
-    const stateDir = mkdtempSync(join(root, "state-"));
-    const portalDir = join(stateDir, "portal");
-    mkdirSync(portalDir, { recursive: true, mode: 0o700 });
-    const identityPath = join(portalDir, "identity.json");
-    const unrelated = Bun.spawn(["sh", "-c", "echo READY; while :; do sleep 0.1; done", "sh", "expose", "--identity-path", identityPath], {
-      stdin: "ignore", stdout: "pipe", stderr: "ignore",
-    });
-    writeFileSync(join(portalDir, "state.json"), JSON.stringify({ enabled: true, relay: RELAY, port: 7317, pid: unrelated.pid }));
-    const service = new PortalService({ stateDir, fetch: relay() });
-    try {
-      // until the shell runs its script, /proc/<pid>/cmdline can still show the parent's argv or be empty mid-exec
-      const reader = unrelated.stdout.getReader();
-      try {
-        const ready = await bounded(reader.read(), "unrelated shell executed its script", CHILD_MS);
-        expect(new TextDecoder().decode(ready.value)).toBe("READY\n");
-      } finally { reader.releaseLock(); }
-      await service.resume({ port: 7317, tokenSet: false, serveOnly: false });
-      expect(alive(unrelated.pid)).toBe(true);
-    } finally {
-      unrelated.kill("SIGTERM");
-      await bounded(unrelated.exited, "unrelated process stopped", CHILD_MS);
-    }
-  }, CASE_MS);
-
-  it("does not treat an arbitrary interpreter as a Portal script", async () => {
-    const stateDir = mkdtempSync(join(root, "state-"));
+  it.each(["shell", "interpreter"])("leaves an unrelated %s mentioning expose and the identity path alive", async (kind) => {
+    const stateDir = newState();
     const portalDir = join(stateDir, "portal");
     mkdirSync(portalDir, { recursive: true, mode: 0o700 });
     const identityPath = join(portalDir, "identity.json");
     const scriptPath = join(portalDir, "portal");
-    writeFileSync(scriptPath, 'process.stdout.write("READY\\n"); setInterval(() => {}, 60_000);\n');
-    const unrelated = Bun.spawn([process.execPath, scriptPath, "expose", "--identity-path", identityPath], {
+    if (kind === "interpreter") writeFileSync(scriptPath, 'process.stdout.write("READY\\n"); setInterval(() => {}, 60_000);\n');
+    const command = kind === "shell"
+      ? ["sh", "-c", "echo READY; while :; do sleep 0.1; done", "sh", "expose", "--identity-path", identityPath]
+      : [process.execPath, scriptPath, "expose", "--identity-path", identityPath];
+    const unrelated = Bun.spawn(command, {
       stdin: "ignore", stdout: "pipe", stderr: "ignore",
     });
-    writeFileSync(join(portalDir, "state.json"), JSON.stringify({ enabled: true, relay: RELAY, port: 7317, pid: unrelated.pid }));
+    seedSavedPortal(stateDir, unrelated.pid);
     const service = new PortalService({ stateDir, fetch: relay() });
     const internals = service as unknown as { processArgv(pid: number): Promise<string[] | null> };
     try {
+      // Until the child is ready /proc can still show the parent's argv.
       const reader = unrelated.stdout.getReader();
       try {
-        const ready = await bounded(reader.read(), "unrelated interpreter executed its script", CHILD_MS);
+        const ready = await bounded(reader.read(), "unrelated process executed its script", CHILD_MS);
         expect(new TextDecoder().decode(ready.value)).toBe("READY\n");
       } finally { reader.releaseLock(); }
-      expect((await internals.processArgv(unrelated.pid))?.slice(1, 3)).toEqual([scriptPath, "expose"]);
+      if (kind === "interpreter") expect((await internals.processArgv(unrelated.pid))?.slice(1, 3)).toEqual([scriptPath, "expose"]);
       await service.resume({ port: 7317, tokenSet: false, serveOnly: false });
       expect(alive(unrelated.pid)).toBe(true);
     } finally {
       if (alive(unrelated.pid)) unrelated.kill("SIGTERM");
-      await bounded(unrelated.exited, "unrelated interpreter stopped", CHILD_MS);
+      await bounded(unrelated.exited, "unrelated process stopped", CHILD_MS);
     }
   }, CASE_MS);
 
   it("rejects resume when a live saved PID has unreadable identity", async () => {
-    const stateDir = mkdtempSync(join(root, "state-"));
+    const stateDir = newState();
     seedSavedPortal(stateDir, process.pid);
     const service = new PortalService({ stateDir, fetch: relay() });
     const internals = service as unknown as { processArgv(pid: number): Promise<string[] | null> };
@@ -591,7 +488,7 @@ describe("running Portal", () => {
   });
 
   it("rejects resume when termination of the recorded Portal fails", async () => {
-    const stateDir = mkdtempSync(join(root, "state-"));
+    const stateDir = newState();
     seedSavedPortal(stateDir, process.pid);
     const service = new PortalService({ stateDir, fetch: relay() });
     const internals = service as unknown as { processArgv(pid: number): Promise<string[] | null> };
@@ -615,7 +512,7 @@ describe("running Portal", () => {
   });
 
   it("waits for the recorded PID to disappear after SIGKILL", async () => {
-    const stateDir = mkdtempSync(join(root, "state-"));
+    const stateDir = newState();
     const pid = 987654321;
     seedSavedPortal(stateDir, pid);
     const service = new PortalService({ stateDir, fetch: relay(), stopGraceMs: 0 });
@@ -650,7 +547,7 @@ describe("running Portal", () => {
 
   it("refuses a relay older than the tunnel needs before anything runs", async () => {
     const portal = standIn();
-    const service = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: portal.path, fetch: relay("v2.6.0") });
+    const service = new PortalService({ stateDir: newState(), bin: portal.path, fetch: relay("v2.6.0") });
     service.start({ relay: RELAY, port: 7317, ...open });
     const status = await until(service, (s) => s.phase !== "starting", "the start ended");
     expect(status.phase).toBe("error");
@@ -660,19 +557,19 @@ describe("running Portal", () => {
 
   it("offers no start without a portal recent enough, and says which", async () => {
     const old = standIn({ version: "v2.5.1" });
-    const outdated = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: old.path, fetch: relay() });
+    const outdated = new PortalService({ stateDir: newState(), bin: old.path, fetch: relay() });
     expect(await outdated.status(open)).toMatchObject({ version: "v2.5.1", usable: false });
     outdated.start({ relay: RELAY, port: 7317, ...open });
     expect((await until(outdated, (s) => s.phase !== "starting", "the start ended")).error).toContain("v2.5.1");
     expect(old.pids()).toEqual([]);
 
-    const missing = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: join(root, "no-such-portal"), fetch: relay() });
+    const missing = new PortalService({ stateDir: newState(), bin: join(root, "no-such-portal"), fetch: relay() });
     expect(await missing.status(open)).toMatchObject({ supported: true, version: null, usable: false });
   });
 
   it("gives up on a relay that never takes the tunnel, and says what Portal said", async () => {
     const portal = standIn({ ready: false, says: "2026-10-11T00:00:00Z WRN lease registration failed" });
-    const service = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: portal.path, fetch: relay(), readyTimeoutMs: 300 });
+    const service = new PortalService({ stateDir: newState(), bin: portal.path, fetch: relay(), readyTimeoutMs: 300 });
     service.start({ relay: RELAY, port: 7317, ...open });
     const status = await until(service, (s) => s.phase !== "starting", "the start gave up");
     expect(status.phase).toBe("error");
@@ -682,7 +579,7 @@ describe("running Portal", () => {
 
   it("stops a Portal a relay refused for good", async () => {
     const portal = standIn({ ready: false, says: "2026-10-11T00:00:00Z ERR relay operation failed permanently error=\"name taken\"" });
-    const service = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: portal.path, fetch: relay() });
+    const service = portalService(portal);
     service.start({ relay: RELAY, port: 7317, ...open });
     const status = await until(service, (s) => s.phase !== "starting", "the start ended");
     expect(status.phase).toBe("error");
@@ -691,7 +588,7 @@ describe("running Portal", () => {
 
   it("tells of a Portal that ended on its own again after its one restart, in its last words", async () => {
     const portal = standIn({ exitAfter: true, says: "2026-10-11T00:00:00Z ERR listener closed" });
-    const service = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: portal.path, fetch: relay() });
+    const service = portalService(portal);
     service.authorize(() => open);
     const watch = observe(service);
     try {
@@ -710,7 +607,7 @@ describe("running Portal", () => {
 
   it("kills a Portal that does not stop when asked", async () => {
     const portal = standIn({ ignoreTerm: true });
-    const service = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: portal.path, fetch: relay(), stopGraceMs: 200 });
+    const service = new PortalService({ stateDir: newState(), bin: portal.path, fetch: relay(), stopGraceMs: 200 });
     service.start({ relay: RELAY, port: 7317, ...open });
     await until(service, (s) => s.phase === "running", "Portal was ready");
     service.stop();
@@ -737,9 +634,9 @@ describe("who may open the address", () => {
   });
 
   it("gives the OIDC client secret to an OIDC Portal's environment only, and keeps it out of its arguments, the saved state and every answer", async () => {
-    const stateDir = mkdtempSync(join(root, "state-"));
+    const stateDir = newState();
     const portal = standIn();
-    const service = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
+    const service = portalService(portal, stateDir);
     try {
       expect(service.start({ relay: RELAY, port: 7317, auth: OIDC, ...open })).toBe("started");
       const status = await until(service, (s) => s.phase === "running", "Portal was ready");
@@ -760,7 +657,7 @@ describe("who may open the address", () => {
   });
 
   it("says whether the secret is set without saying what it is", async () => {
-    const service = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: standIn().path, fetch: relay() });
+    const service = new PortalService({ stateDir: newState(), bin: standIn().path, fetch: relay() });
     expect((await service.status(open)).oidc_secret).toBe(true);
     delete process.env["OVIS_PORTAL_OIDC_CLIENT_SECRET"];
     expect((await service.status(open)).oidc_secret).toBe(false);
@@ -769,7 +666,7 @@ describe("who may open the address", () => {
   });
 
   it("offers the sign-ins whose flags the installed Portal lists, and refuses to start one it does not", async () => {
-    const offered = async (options: Parameters<typeof standIn>[0]) => (await new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: standIn(options).path, fetch: relay() }).status(open)).auth_methods;
+    const offered = async (options: Parameters<typeof standIn>[0]) => (await new PortalService({ stateDir: newState(), bin: standIn(options).path, fetch: relay() }).status(open)).auth_methods;
     expect(await offered({})).toEqual(["credential", "siwe", "oidc"]);
     expect(await offered({ flags: SIGN_IN_FLAGS })).toEqual(["credential", "siwe"]);
     // a Portal that signs visitors in but cannot prove the identity it states offers nothing, whatever else it lists
@@ -779,11 +676,11 @@ describe("who may open the address", () => {
     expect(await offered({ flags: ["auth string", "auth-allow value"] })).toEqual([]);
     expect(await offered({ flags: [] })).toEqual([]);
     expect(await offered({ version: "v2.5.1" })).toEqual([]);
-    expect((await new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: join(root, "no-such-portal"), fetch: relay() }).status(open)).auth_methods).toEqual([]);
+    expect((await new PortalService({ stateDir: newState(), bin: join(root, "no-such-portal"), fetch: relay() }).status(open)).auth_methods).toEqual([]);
 
     for (const [flags, auth, said] of [[SIGN_IN_FLAGS, OIDC, "--auth oidc"], [[], credential(), "--auth credential"], [SIGN_IN_FLAGS.filter((flag) => flag !== PROOF_FLAG), credential(), "--auth credential"]] as const) {
       const portal = standIn({ flags: [...flags] });
-      const service = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: portal.path, fetch: relay() });
+      const service = portalService(portal);
       service.start({ relay: RELAY, port: 7317, auth, ...open });
       const status = await until(service, (s) => s.phase !== "starting", "the start ended");
       expect(status).toMatchObject({ phase: "error", url: null });
@@ -793,9 +690,9 @@ describe("who may open the address", () => {
   });
 
   it("keeps the choice across stops and restarts", async () => {
-    const stateDir = mkdtempSync(join(root, "state-"));
+    const stateDir = newState();
     const portal = standIn();
-    const first = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
+    const first = portalService(portal, stateDir);
     first.start({ relay: RELAY, port: 7317, auth: credential("alice", "bob"), ...open });
     await until(first, (s) => s.phase === "running", "Portal was ready");
     expect(argsOf(portal.seen())).toEqual(expect.arrayContaining(["--auth=credential", "--auth-identity-headers=true", "--auth-allow=alice", "--auth-allow=bob"]));
@@ -803,7 +700,7 @@ describe("who may open the address", () => {
     await until(first, (s) => s.phase === "idle", "Portal stopped");
     expect((await first.status(open)).auth).toEqual(credential("alice", "bob"));
 
-    const next = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
+    const next = portalService(portal, stateDir);
     expect((await next.status(open)).auth.method).toBe("none");
     await next.resume({ port: 7317, ...open });
     expect(await next.status(open)).toMatchObject({ phase: "idle", auth: credential("alice", "bob") });
@@ -814,7 +711,7 @@ describe("who may open the address", () => {
     expect(savedState(stateDir)).toMatchObject({ auth: { method: "none", allow: [] } });
     await next.shutdown();
 
-    const resumed = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
+    const resumed = portalService(portal, stateDir);
     first.start({ relay: RELAY, port: 7317, auth: SIWE_AUTH, ...open });
     await until(first, (s) => s.phase === "running", "Portal was ready with a wallet");
     await first.shutdown();
@@ -826,7 +723,7 @@ describe("who may open the address", () => {
 
   it("relaunches a sign-in it served with, with the same arguments", async () => {
     const portal = standIn();
-    const service = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: portal.path, fetch: relay() });
+    const service = portalService(portal);
     service.authorize(() => open);
     const watch = observe(service);
     try {
@@ -847,15 +744,13 @@ describe("who may open the address", () => {
   });
 
   it("starts a sign-in only on a Portal that binds it to its hosts (v2.7.3 or later, by semver)", async () => {
-    // malformed versions fail closed: leading zeros, junk after it, a fourth part, a huge part, an empty or zero-led pre-release
+    // platform/semver.test.ts checks the full version table. Take suffixes and bare triples through the real CLI.
     for (const [version, runs] of [
-      ["v2.7.2", false], ["v2.7.3-rc.1", false], ["v2.7.3junk", false],
-      ["v02.7.3", false], ["v2.07.3", false], ["v2.7.3x", false], ["v2.7.3.4", false], ["v2.7.3+foo..bar", false],
-      ["v2.7.1234567890", false], ["v2.7.4-", false], ["v2.7.4-rc.01", false],
+      ["v2.7.3-rc.1", false], ["v2.7.3junk", false], ["v02.7.3", false], ["v2.7.4-rc.01", false],
       ["v2.7.3", true], ["v2.7.4-rc.1", true], ["v2.7.3+build.5", true], ["2.8.0", true],
     ] as const) {
       const portal = standIn({ version });
-      const service = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: portal.path, fetch: relay() });
+      const service = portalService(portal);
       try {
         service.start({ relay: RELAY, port: 7317, auth: credential(), ...open });
         const status = await until(service, (s) => s.phase !== "starting", `the start on ${version} ended`);
@@ -874,9 +769,8 @@ describe("who may open the address", () => {
 
   it("offers no sign-in in the panel on a Portal older than v2.7.3, and the panel's start of one never runs it", async () => {
     const portal = standIn({ version: "v2.7.2" });
-    const service = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: portal.path, fetch: relay() });
+    const service = portalService(portal);
     expect(await service.status(open)).toMatchObject({ version: "v2.7.2", usable: true, auth_methods: [] });
-    const own = { "x-herdr-update": "1", origin: "http://127.0.0.1:7317", "sec-fetch-site": "same-origin", "content-type": "application/json" };
     const response = await handlePortalRequest(new Request("http://127.0.0.1:7317/api/portal/start", { method: "POST", headers: own, body: JSON.stringify({ relay: "relay.example", auth: credential() }) }), "/api/portal/start", service, { port: 7317, ...open });
     expect(response.status).toBe(202);
     const status = await until(service, (s) => s.phase !== "starting", "the start ended");
@@ -892,7 +786,7 @@ describe("who may open the address", () => {
       [join(root, "no-such-portal"), "Portal is not installed on this PC."],
     ] as const) {
       for (const auth of [credential(), undefined]) {
-        const service = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin, fetch: relay() });
+        const service = new PortalService({ stateDir: newState(), bin, fetch: relay() });
         service.start({ relay: RELAY, port: 7317, ...(auth === undefined ? {} : { auth }), ...open });
         const status = await until(service, (s) => s.phase !== "starting", "the start ended");
         expect(status.phase).toBe("error");
@@ -903,7 +797,7 @@ describe("who may open the address", () => {
 
   it("still starts an older Portal without a sign-in", async () => {
     const portal = standIn({ version: "v2.6.1" });
-    const service = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: portal.path, fetch: relay() });
+    const service = portalService(portal);
     try {
       service.start({ relay: RELAY, port: 7317, ...open });
       expect((await until(service, (s) => s.phase !== "starting", "the start ended")).phase).toBe("running");
@@ -913,11 +807,11 @@ describe("who may open the address", () => {
   });
 
   it("refuses the boot's resume of a saved sign-in on an older Portal once, without trying again", async () => {
-    const stateDir = mkdtempSync(join(root, "state-"));
+    const stateDir = newState();
     mkdirSync(join(stateDir, "portal"), { recursive: true, mode: 0o700 });
     writeFileSync(join(stateDir, "portal", "state.json"), JSON.stringify({ enabled: true, relay: RELAY, port: 7317, pid: process.pid, auth: credential("alice") }));
     const portal = standIn({ version: "v2.7.2" });
-    const service = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
+    const service = portalService(portal, stateDir);
     const starts = spyOn(service, "start");
     try {
       await service.resume({ port: 7317, ...open });
@@ -934,7 +828,7 @@ describe("who may open the address", () => {
 
   it("does not relaunch a sign-in on a Portal that was replaced by an older one meanwhile", async () => {
     const portal = standIn();
-    const service = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: portal.path, fetch: relay() });
+    const service = portalService(portal);
     service.authorize(() => open);
     const watch = observe(service);
     try {
@@ -955,9 +849,7 @@ describe("who may open the address", () => {
 
   it("refuses a sign-in no request could make before anything runs", async () => {
     const portal = standIn();
-    const service = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: portal.path, fetch: relay() });
-    const server = { port: 7317, ...open };
-    const own = { "x-herdr-update": "1", origin: "http://127.0.0.1:7317", "sec-fetch-site": "same-origin", "content-type": "application/json" };
+    const service = portalService(portal);
     const start = (auth: unknown) => handlePortalRequest(new Request("http://127.0.0.1:7317/api/portal/start", { method: "POST", headers: own, body: JSON.stringify({ relay: "relay.example", auth }) }), "/api/portal/start", service, server);
     const refused: [unknown, keyof typeof PORTAL_AUTH_PROBLEMS][] = [
       ["credential", "invalid"],
@@ -987,7 +879,7 @@ describe("who may open the address", () => {
 
   it("does not take damaged saved sign-in settings for none", async () => {
     for (const auth of [{ method: "siwe", allow: [] }, { method: "saml" }, "credential", { method: "oidc", allow: ["me@example.com"], issuer: "http://x.example", client_id: "c" }]) {
-      const stateDir = mkdtempSync(join(root, "state-"));
+      const stateDir = newState();
       mkdirSync(join(stateDir, "portal"), { recursive: true, mode: 0o700 });
       writeFileSync(join(stateDir, "portal", "state.json"), JSON.stringify({ enabled: true, relay: RELAY, port: 7317, pid: process.pid, auth }));
       const service = new PortalService({ stateDir, fetch: relay() });
@@ -1014,9 +906,9 @@ describe("the proof of a Portal with a sign-in", () => {
   });
 
   it("is made for a Portal with a sign-in and given to its environment alone: no argument, state, answer or log has it", async () => {
-    const stateDir = mkdtempSync(join(root, "state-"));
+    const stateDir = newState();
     const portal = standIn();
-    const service = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
+    const service = portalService(portal, stateDir);
     const logs = (["log", "info", "warn", "error"] as const).map((level) => spyOn(console, level).mockImplementation(() => undefined));
     try {
       expect(service.vouches(null)).toBe(false);
@@ -1042,7 +934,7 @@ describe("the proof of a Portal with a sign-in", () => {
 
   it("is not made for a Portal without a sign-in, whatever an earlier one had", async () => {
     const portal = standIn();
-    const service = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: portal.path, fetch: relay() });
+    const service = portalService(portal);
     await started(service, credential());
     const earlier = proofOf(portal.seen())!;
     service.stop();
@@ -1055,7 +947,7 @@ describe("the proof of a Portal with a sign-in", () => {
 
   it("is a new one for each launch, and the one before stops counting", async () => {
     const portal = standIn();
-    const service = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: portal.path, fetch: relay() });
+    const service = portalService(portal);
     service.authorize(() => open);
     const watch = observe(service);
     try {
@@ -1080,9 +972,9 @@ describe("the proof of a Portal with a sign-in", () => {
   });
 
   it("stops counting with its Portal: when it is stopped, when the server shuts down, when it ends on its own, when it cannot be spawned", async () => {
-    const stopped = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: standIn().path, fetch: relay() });
+    const stopped = new PortalService({ stateDir: newState(), bin: standIn().path, fetch: relay() });
     const first = standIn();
-    const one = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: first.path, fetch: relay() });
+    const one = new PortalService({ stateDir: newState(), bin: first.path, fetch: relay() });
     await started(one, credential());
     const stoppedProof = proofOf(first.seen())!;
     one.stop();
@@ -1092,7 +984,7 @@ describe("the proof of a Portal with a sign-in", () => {
     expect(stopped.vouches(stoppedProof)).toBe(false);
 
     const second = standIn();
-    const shut = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: second.path, fetch: relay() });
+    const shut = new PortalService({ stateDir: newState(), bin: second.path, fetch: relay() });
     await started(shut, credential());
     const shutProof = proofOf(second.seen())!;
     const done = shut.shutdown();
@@ -1101,14 +993,14 @@ describe("the proof of a Portal with a sign-in", () => {
 
     // ended on its own with no relaunch allowed (nothing authorized one)
     const third = standIn({ exitAfter: true });
-    const ended = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: third.path, fetch: relay() });
+    const ended = new PortalService({ stateDir: newState(), bin: third.path, fetch: relay() });
     ended.start({ relay: RELAY, port: 7317, auth: credential(), ...open });
     await until(ended, (s) => s.phase === "error", "Portal ended");
     expect(ended.vouches(proofOf(third.seen()))).toBe(false);
 
     // a spawn that fails: whatever was made for it counts for nothing
     const fourth = standIn();
-    const failing = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: fourth.path, fetch: relay() });
+    const failing = new PortalService({ stateDir: newState(), bin: fourth.path, fetch: relay() });
     const spawn = Bun.spawn;
     let made: string | undefined;
     const refusing = spyOn(Bun, "spawn").mockImplementation(((command: string[], options?: Parameters<typeof Bun.spawn>[1]) => {
@@ -1129,15 +1021,12 @@ describe("the proof of a Portal with a sign-in", () => {
 });
 
 describe("private links", () => {
-  const own = { "x-herdr-update": "1", origin: "http://127.0.0.1:7317", "sec-fetch-site": "same-origin", "content-type": "application/json" };
-  const server = { port: 7317, ...open };
   const invite = (service: PortalService, body: unknown, headers: Record<string, string> = own) =>
     handlePortalRequest(new Request("http://127.0.0.1:7317/api/portal/invite", { method: "POST", headers, body: JSON.stringify(body) }), "/api/portal/invite", service, server);
-  const code = async (response: Response) => (await response.json() as { error: { code: string } }).error.code;
   const running = async (auth: PortalAuth | undefined, options: Parameters<typeof standIn>[0] = {}) => {
     const portal = standIn(options);
-    const stateDir = mkdtempSync(join(root, "state-"));
-    const service = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
+    const stateDir = newState();
+    const service = portalService(portal, stateDir);
     service.start({ relay: RELAY, port: 7317, ...(auth === undefined ? {} : { auth }), ...open });
     await until(service, (s) => s.phase === "running", "Portal was ready");
     return { portal, service, stateDir };
@@ -1199,7 +1088,7 @@ describe("private links", () => {
       await bounded(service.shutdown(), "Portal shutdown settled");
     }
     const portal = standIn();
-    const idle = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: portal.path, fetch: relay() });
+    const idle = portalService(portal);
     expect(await code(await invite(idle, { name: "alice", days: 30 }))).toBe("portal_not_credential");
     const { service } = await running(credential());
     service.stop();
@@ -1212,7 +1101,8 @@ describe("private links", () => {
     const { portal, service } = await running(credential("alice", "bob smith"));
     try {
       expect((await invite(service, { name: "bob smith", days: 30 })).status).toBe(200);
-      expect(portal.issued()).toContain("--subject=bob smith");
+      const issued = portal.issued();
+      expect(issued).toContain("--subject=bob smith");
       const unlisted = await invite(service, { name: "mallory", days: 30 });
       expect(unlisted.status).toBe(400);
       expect(await code(unlisted)).toBe("invite_name_not_listed");
@@ -1224,7 +1114,7 @@ describe("private links", () => {
         expect(response.status, JSON.stringify(body)).toBe(400);
         expect(await code(response)).toBe(problem);
       }
-      expect(portal.issued()).toContain("--subject=bob smith");
+      expect(portal.issued()).toEqual(issued);
     } finally {
       await bounded(service.shutdown(), "Portal shutdown settled");
     }
@@ -1360,7 +1250,7 @@ function savedState(stateDir: string): unknown {
 
 describe("recovering Portal", () => {
   it("recovers exactly once after a ready child exits", async () => {
-    const stateDir = mkdtempSync(join(root, "state-"));
+    const stateDir = newState();
     const identityPath = join(stateDir, "portal", "identity.json");
     const portal = standIn();
     const gate = gatedRelay(2);
@@ -1417,7 +1307,7 @@ describe("recovering Portal", () => {
 
   it("does not restart a child that never reached ready", async () => {
     const portal = standIn({ ready: false, exitAfter: true, says: "2026-10-11T00:00:00Z ERR listener closed" });
-    const service = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: portal.path, fetch: relay() });
+    const service = portalService(portal);
     service.authorize(() => open);
     const watch = observe(service);
     try {
@@ -1438,7 +1328,7 @@ describe("recovering Portal", () => {
   it("cancels recovery when stopped during relay verification", async () => {
     for (const hold of ["relay", "version", "proof"] as const) {
       for (const action of ["stop", "shutdown"] as const) {
-        const stateDir = mkdtempSync(join(root, "state-"));
+        const stateDir = newState();
         const portal = standIn();
         const gate = gatedRelay(hold === "relay" ? 2 : 0);
         const service = new PortalService({ stateDir, bin: portal.path, fetch: gate.fetch });
@@ -1509,10 +1399,10 @@ describe("recovering Portal", () => {
       { name: "identity removed before the spawn", at: "spawn", change: (c) => rmSync(c.identityPath), says: "identity file" },
     ];
     for (const testCase of cases) {
-      const stateDir = mkdtempSync(join(root, "state-"));
+      const stateDir = newState();
       const context = { guards: { ...open }, stateDir, identityPath: join(stateDir, "portal", "identity.json"), authorize: true };
       const portal = standIn();
-      const service = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
+      const service = portalService(portal, stateDir);
       const watch = observe(service);
       const internals = service as unknown as Internals;
       const stopLeftover = internals.stopLeftover.bind(service);
@@ -1554,9 +1444,9 @@ describe("recovering Portal", () => {
   });
 
   it("kills a replacement whose PID cannot be recorded", async () => {
-    const stateDir = mkdtempSync(join(root, "state-"));
+    const stateDir = newState();
     const portal = standIn();
-    const service = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
+    const service = portalService(portal, stateDir);
     service.authorize(() => open);
     let refuse = false;
     const watch = observe(service, { refuseSave: () => refuse });
@@ -1587,9 +1477,9 @@ describe("recovering Portal", () => {
   });
 
   it("resets recovery on an explicit new start and boot resume", async () => {
-    const stateDir = mkdtempSync(join(root, "state-"));
+    const stateDir = newState();
     const portal = standIn();
-    const service = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
+    const service = portalService(portal, stateDir);
     service.authorize(() => open);
     const watch = observe(service);
     const crashAndRecover = async (what: string) => {
@@ -1617,7 +1507,7 @@ describe("recovering Portal", () => {
       await bounded(service.shutdown(), "Portal shutdown settled");
     }
 
-    const next = new PortalService({ stateDir, bin: portal.path, fetch: relay() });
+    const next = portalService(portal, stateDir);
     next.authorize(() => open);
     const nextWatch = observe(next);
     try {
@@ -1640,11 +1530,8 @@ describe("recovering Portal", () => {
 
 describe("the Portal endpoint", () => {
   const url = "http://127.0.0.1:7317/api/portal";
-  const own = { "x-herdr-update": "1", origin: "http://127.0.0.1:7317", "sec-fetch-site": "same-origin", "content-type": "application/json" };
-  const server = { port: 7317, ...open };
   const post = (action: string, body: unknown = { relay: "relay.example" }, headers: Record<string, string> = own) =>
     new Request(`${url}/${action}`, { method: "POST", headers, body: JSON.stringify(body) });
-  const code = async (response: Response) => (await response.json() as { error: { code: string } }).error.code;
 
   it("answers the status without caching, and offers nothing without the service", async () => {
     const response = await handlePortalRequest(new Request(url), "/api/portal", undefined, server);
@@ -1655,7 +1542,7 @@ describe("the Portal endpoint", () => {
 
   it("starts and stops Portal only for this app's own controls, and starts it only with a token", async () => {
     const portal = standIn();
-    const service = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: portal.path, fetch: relay() });
+    const service = portalService(portal);
     for (const headers of [{ ...own, "x-herdr-update": "0" }, { ...own, origin: "https://evil.example" }, { ...own, "sec-fetch-site": "cross-site" }]) {
       expect(await code(await handlePortalRequest(post("start", undefined, headers), "/api/portal/start", service, server))).toBe("invalid_portal_request");
     }
@@ -1677,7 +1564,7 @@ describe("the Portal endpoint", () => {
   it("answers recovering without an address, refuses a start meanwhile and lets Stop end it", async () => {
     const portal = standIn();
     const gate = gatedRelay(2);
-    const service = new PortalService({ stateDir: mkdtempSync(join(root, "state-")), bin: portal.path, fetch: gate.fetch });
+    const service = new PortalService({ stateDir: newState(), bin: portal.path, fetch: gate.fetch });
     service.authorize(() => open);
     const watch = observe(service);
     const status = async () => await (await handlePortalRequest(new Request(url), "/api/portal", service, server)).json() as PortalStatus;

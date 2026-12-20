@@ -27,6 +27,12 @@ const NOW = Date.parse("2026-10-06T12:00:00.000Z");
 const at = (minutes: number): string => new Date(NOW - 60 * 60 * 1000 + minutes * 60 * 1000).toISOString();
 const json = (value: unknown): string => `${JSON.stringify(value)}\n`;
 
+// Exercise the byte limits with ordinary JSONL records below the line limit. Each block spans just over 1 MiB.
+function padTranscript(path: string, minute: number, mib: number) {
+  const block = json({ type: "user", timestamp: at(minute), message: { role: "user", content: "x".repeat(32 * 1024) } }).repeat(32);
+  for (let n = 0; n < mib; n++) appendFileSync(path, block);
+}
+
 function session() {
   const root = newDir("herdr-subagents-");
   const path = join(root, "projects", "p", "11111111-1111-4111-8111-111111111111.jsonl");
@@ -173,23 +179,16 @@ describe("claudeSubagentState", () => {
     expect(claudeSubagentState(s.path, true, NOW).tasks).toEqual(warm);
   });
 
-  it("reads a large subagent file over several calls, a budget at a time", () => {
-    const s = session();
-    const file = s.agent("big", { steps: [] });
-    const line = json({ type: "assistant", timestamp: at(1), message: { id: "x", content: [], padding: "p".repeat(1000) } });
-    const turn = (n: number) => line.replace('"id":"x"', `"id":"m${n}"`);
-    writeFileSync(file, Array.from({ length: 10_000 }, (_, n) => turn(n)).join(""));
-    const first = claudeSubagentState(s.path, true, NOW).tasks[0]!.turns;
-    expect(first).toBeNull();
-    expect(claudeSubagentState(s.path, true, NOW).tasks[0]!.turns).toBe(10_000);
-  });
-
-  it("reads a subagent file past one read's budget whole on a file thread, so its first answer has the counts", () => {
+  it("reads a large file over two polls and reports the full counts on the first file task", () => {
     const s = session();
     const file = s.agent("big", { steps: [] });
     const line = json({ type: "assistant", timestamp: at(1), message: { id: "x", model: "claude-opus-5", usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: "tool_use", id: "t", name: "Read", input: {} }], padding: "p".repeat(1000) } });
     // 10 MB of lines, each a request of its own: more than one read's budget
     writeFileSync(file, Array.from({ length: 10_000 }, (_, n) => line.replace('"id":"x"', `"id":"m${n}"`)).join(""));
+    const poll = () => claudeSubagentState(s.path, true, NOW).tasks[0]!.turns;
+    expect(poll()).toBeNull();
+    expect(poll()).toBe(10_000);
+    forgetSubagents();
     const [task] = runFileTask({ op: "claude-tasks", path: s.path, live: true, since: null }) as OmoTask[];
     expect([task!.turns, task!.tool_calls, task!.tokens, task!.model]).toEqual([10_000, 10_000, 2, "claude-opus-5"]);
   });
@@ -200,8 +199,7 @@ describe("claudeSubagentState", () => {
     s.agent("busy", { steps: [[1, 1]] });
     // 17 MB of an older conversation is out of reach: only its last 16 MB is read
     writeFileSync(s.path, "");
-    const filler = json({ type: "user", timestamp: at(2), message: { role: "user", content: "f".repeat(1000) } });
-    writeFileSync(s.path, filler.repeat(17_000));
+    padTranscript(s.path, 2, 17);
     s.parent({ type: "user", timestamp: at(30), message: { role: "user", content: "later" } });
     s.work("busy", 31, 1);
     s.notify("busy", 32);
@@ -2305,7 +2303,7 @@ describe("claudeSubagentState reading, upkeep", () => {
     s.agent("a2", { steps: [[1, 1]] });
     s.notify("a2", 3);
     expect(ids(s.path).sort()).toEqual(["a1:running", "a2:completed"]);
-    appendFileSync(s.path, json({ type: "user", timestamp: at(4), message: { role: "user", content: "f".repeat(1000) } }).repeat(30_000));
+    padTranscript(s.path, 4, 30);
     const state = claudeSubagentState(s.path, true, NOW);
     expect(state.settled).toBe(false);
     expect(state.tasks.map((task) => `${task.id}:${task.status}`).sort()).toEqual(["a1:running", "a2:completed"]);
@@ -2788,27 +2786,27 @@ describe("claudeSubagentState, background commands", () => {
 
 describe("claudeSubagentState, before the files are read through", () => {
   const body = (id: string, minute: number, stop: string | null) => json({ type: "assistant", timestamp: at(minute), message: { id, model: "claude-haiku-4-5", stop_reason: stop, usage: { output_tokens: 7 }, content: [{ type: "text", text: "x" }], pad: "p".repeat(1000) } });
-  const pastParentWindow = (path: string) => {
-    // Many ordinary records, each below the line limit: the old notice is before the 16 MiB cold window.
-    const filler = json({ type: "user", timestamp: at(5), message: { role: "user", content: "x".repeat(1024) } }).repeat(1024);
-    for (let mib = 0; mib < 17; mib++) appendFileSync(path, filler);
-  };
+  const pastParentWindow = (path: string) => padTranscript(path, 5, 17);
 
-  it.each(["completed", "failed", "cancelled"])("keeps an old subagent command %s after its parent notice falls outside a cold window (#2601)", async (status) => {
+  it("keeps each command's own result after its parent notice falls outside a cold window (#2601)", async () => {
     const s = session();
     const file = s.agent("review", { steps: [[1, 1]] });
-    s.bash("suite", 2, { file });
-    s.notify("suite", 3, { status, summary: "Background command finished", carriers: ["queue"] });
-    const ended = { id: "suite", status, ended_at: at(3) };
-    expect(wholeClaudeSubagents(s.path, true, NOW).find((task) => task.id === "suite")).toMatchObject(ended);
+    const results = ["completed", "failed", "cancelled"].map((status, index) => ({ id: `suite${index}`, status }));
+    for (const { id, status } of results) {
+      s.bash(id, 2, { file });
+      s.notify(id, 3, { status, summary: "Background command finished", carriers: ["queue"] });
+    }
+    const check = (tasks: readonly OmoTask[], end = at(3)) => {
+      for (const { id, status } of results) expect(tasks.find((task) => task.id === id)).toMatchObject({ id, status, ended_at: end });
+    };
+    check(wholeClaudeSubagents(s.path, true, NOW));
     pastParentWindow(s.path);
-    expect(wholeClaudeSubagents(s.path, true, NOW).find((task) => task.id === "suite")).toMatchObject(ended);
+    check(wholeClaudeSubagents(s.path, true, NOW));
     forgetSubagents();
     const shift = Date.now() - NOW;
     for (const path of [s.path, file]) writeFileSync(path, fs.readFileSync(path, "utf8").replace(/"timestamp":"([^"]+)"/g, (_match, timestamp: string) => `"timestamp":"${new Date(Date.parse(timestamp) + shift).toISOString()}"`));
-    const recentEnd = { ...ended, ended_at: new Date(Date.parse(at(3)) + shift).toISOString() };
-    expect((await scanClaudeTasks({ path: s.path, live: true, startedAt: null })).find((task) => task.id === "suite")).toMatchObject(recentEnd);
-    expect((await scanClaudeTasks({ path: s.path, live: false, startedAt: null })).find((task) => task.id === "suite")).toMatchObject(recentEnd);
+    const end = new Date(Date.parse(at(3)) + shift).toISOString();
+    for (const live of [true, false]) check(await scanClaudeTasks({ path: s.path, live, startedAt: null }), end);
   });
 
   it("keeps a genuinely unfinished old subagent command after a cold parent window (#2601)", async () => {
@@ -2823,47 +2821,28 @@ describe("claudeSubagentState, before the files are read through", () => {
     expect(wholeClaudeSubagents(s.path, true, NOW, null, Infinity, Date.now, history).find((task) => task.id === "watch")).toMatchObject(running);
   });
 
-  it("does not count an ended subagent command after a cold parent window in pane status, and holds no queue for it (#2601)", async () => {
+  it.each([false, true])("keeps an ended command out of the queue across a cold window (skipped record: %s)", async (skipped) => {
     const s = session();
     const file = s.agent("review", { steps: [[1, 1]] });
     s.bash("suite", 2, { file });
     s.notify("suite", 3, { summary: "Background command finished", carriers: ["queue"] });
     s.notify("review", 4);
-    expect(claudeSubagentState(s.path, true, NOW).running).toBe(0);
+    if (skipped) s.parent({ type: "progress", value: "x".repeat(2 * 1024 * 1024) });
+    else expect(claudeSubagentState(s.path, true, NOW).running).toBe(0);
     pastParentWindow(s.path);
     forgetSubagents();
     const pane = { pane_id: "p1", agent: "claude", cwd: "/work", agent_status: "idle", focused: false, revision: 1 } as HerdrPane;
     const status = new ClaudeSubagentStatus({
-      resolve: async () => ({ path: s.path, startedAt: Date.parse(at(0)) }),
+      resolve: async () => ({ path: s.path, startedAt: skipped ? null : Date.parse(at(0)) }),
       onChange: () => {},
       now: () => NOW,
     });
     try {
       await status.refresh([pane]);
       expect(status.holdsQueue("p1")).toBe(false);
-      await waitCommandHistory(s.path, statSync(s.path).size);
-      status.poll();
-      expect(status.countOf("p1")).toBe(0);
-      expect(status.holdsQueue("p1")).toBe(false);
-    } finally { status.stop(); }
-  });
-
-  it("counts an ended command once its history is read despite a skipped record, holding no queue meanwhile", async () => {
-    const s = session();
-    const file = s.agent("review", { steps: [[1, 1]] });
-    s.bash("suite", 2, { file });
-    s.notify("suite", 3, { summary: "Background command finished", carriers: ["queue"] });
-    s.notify("review", 4);
-    s.parent({ type: "progress", value: "x".repeat(2 * 1024 * 1024) });
-    pastParentWindow(s.path);
-    forgetSubagents();
-    const pane = { pane_id: "p1", agent: "claude", cwd: "/work", agent_status: "idle", focused: false, revision: 1 } as HerdrPane;
-    const status = new ClaudeSubagentStatus({ resolve: async () => ({ path: s.path, startedAt: null }), onChange: () => {}, now: () => NOW });
-    try {
-      await status.refresh([pane]);
-      expect(status.holdsQueue("p1")).toBe(false);
       expect(await waitCommandHistory(s.path, statSync(s.path).size)).toMatchObject({ complete: true });
       status.poll();
+      expect(status.countOf("p1")).toBe(0);
       expect(claudeSubagentState(s.path, true, NOW)).toMatchObject({ historyPending: false, running: 0 });
       expect(status.holdsQueue("p1")).toBe(false);
     } finally { status.stop(); }
@@ -2934,28 +2913,7 @@ describe("claudeSubagentState, before the files are read through", () => {
     expect(tasks.find((task) => task.id === "mine")).toMatchObject({ status: "completed", ended_at: at(3) });
   });
 
-  it("takes no historical end back before the bytes it came from are checked again after a rewrite that grew the transcript", async () => {
-    const s = session();
-    const file = s.agent("review", { steps: [[1, 1]] });
-    s.bash("suite", 2, { file });
-    const before = statSync(s.path).size;
-    s.notify("suite", 3, { summary: "Background command finished", carriers: ["queue"] });
-    const notice = fs.readFileSync(s.path).subarray(before);
-    pastParentWindow(s.path);
-    forgetSubagents();
-    await waitCommandHistory(s.path, statSync(s.path).size);
-    expect(wholeClaudeSubagents(s.path, true, NOW).find((task) => task.id === "suite")).toMatchObject({ status: "completed" });
-    const rewritten = Buffer.from(notice.toString("utf8").replaceAll("suite", "other"));
-    const fd = fs.openSync(s.path, "r+");
-    fs.writeSync(fd, rewritten, 0, rewritten.length, before);
-    fs.closeSync(fd);
-    s.prompt(60);
-    const state = claudeSubagentState(s.path, true, NOW);
-    expect(state.tasks.find((task) => task.id === "suite")).toMatchObject({ status: "running", ended_at: null });
-    expect(state.historyPending).toBe(true);
-  });
-
-  it("takes no end from history evidence handed over before a rewrite that grew the transcript", async () => {
+  it.each(["cached", "handed over"])("rechecks %s evidence after a rewrite that grew the transcript", async (source) => {
     const s = session();
     const file = s.agent("review", { steps: [[1, 1]] });
     s.bash("suite", 2, { file });
@@ -2966,12 +2924,18 @@ describe("claudeSubagentState, before the files are read through", () => {
     forgetSubagents();
     const history = await waitCommandHistory(s.path, statSync(s.path).size);
     expect(history!.ends.map((end) => end.id)).toEqual(["suite"]);
+    if (source === "cached") expect(wholeClaudeSubagents(s.path, true, NOW).find((task) => task.id === "suite")).toMatchObject({ status: "completed" });
     const rewritten = Buffer.from(notice.toString("utf8").replaceAll("suite", "other"));
     const fd = fs.openSync(s.path, "r+");
-    fs.writeSync(fd, rewritten, 0, rewritten.length, before);
-    fs.closeSync(fd);
+    try { fs.writeSync(fd, rewritten, 0, rewritten.length, before); } finally { fs.closeSync(fd); }
     s.prompt(60);
-    expect(wholeClaudeSubagents(s.path, true, NOW, null, Infinity, Date.now, history).find((task) => task.id === "suite")).toMatchObject({ status: "running", ended_at: null });
+    if (source === "cached") {
+      const state = claudeSubagentState(s.path, true, NOW);
+      expect(state.tasks.find((task) => task.id === "suite")).toMatchObject({ status: "running", ended_at: null });
+      expect(state.historyPending).toBe(true);
+    } else {
+      expect(wholeClaudeSubagents(s.path, true, NOW, null, Infinity, Date.now, history).find((task) => task.id === "suite")).toMatchObject({ status: "running", ended_at: null });
+    }
   });
 
   it("leaves a command running when an end in another transcript has its launch's very millisecond", () => {
@@ -3096,8 +3060,7 @@ describe("claudeSubagentState, before the files are read through", () => {
     const s = session();
     expect(wholeClaudeSubagents(s.path, true, NOW)).toEqual([]);
     // more than a call reads of the transcript (its 16 MiB window, in 8 MiB reads: at most 24 MiB), then a command sent to the background
-    const filler = json({ type: "user", timestamp: at(1), message: { role: "user", content: "x".repeat(1024) } }).repeat(1024);
-    for (let mib = 0; mib < 26; mib++) appendFileSync(s.path, filler);
+    padTranscript(s.path, 1, 26);
     s.bash("cmd", 2);
     expect(wholeClaudeSubagents(s.path, true, NOW).map((task) => task.id)).toEqual(["cmd"]);
   });
@@ -3116,10 +3079,8 @@ describe("claudeSubagentState, before the files are read through", () => {
 
   it("tells the status of every agent on the first call, whatever the budget has reached", () => {
     const s = session();
-    for (let n = 0; n < 8; n++) {
-      const file = s.agent(`idle${n}`, { steps: [] });
-      writeFileSync(file, json({ type: "user", timestamp: at(1), message: { role: "user", content: "go" } }) + Array.from({ length: 1500 }, (_, i) => body(`m${i}`, 2, null)).join("") + body("last", 3, "end_turn"));
-    }
+    const idle = json({ type: "user", timestamp: at(1), message: { role: "user", content: "go" } }) + Array.from({ length: 1500 }, (_, i) => body(`m${i}`, 2, null)).join("") + body("last", 3, "end_turn");
+    for (let n = 0; n < 8; n++) writeFileSync(s.agent(`idle${n}`, { steps: [] }), idle);
     const busy = s.agent("busy", { steps: [] });
     writeFileSync(busy, json({ type: "user", timestamp: at(1), message: { role: "user", content: "go" } }) + Array.from({ length: 1500 }, (_, i) => body(`b${i}`, 2, null)).join(""));
     const first = claudeSubagentState(s.path, true, NOW).tasks;
