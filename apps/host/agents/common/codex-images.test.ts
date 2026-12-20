@@ -351,47 +351,46 @@ it("checks a picture's text a piece at a time exactly as it checks the whole", (
   const pngHead = head([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
   const texts = [pngHead, pngHead + "AAAA", `${pngHead}A=`, `${pngHead}==`, `${pngHead}A==`, "PHN2Zz4=", "", "iVBO", `${pngHead}*bad`, `${pngHead}=A`, `${pngHead}===`];
   const urls = [...texts.map((text) => `data:image/png;base64,${text}`), `data:image/svg+xml;base64,${pngHead}`, `data:image/png;base64;${pngHead}`, `https://host/x.png`, `data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7`, `xdata:image/png;base64,${pngHead}`];
-  const splits = (text: string): string[][] => {
-    const out: string[][] = [[text]];
-    for (let a = 0; a <= text.length; a += 1) {
-      out.push([text.slice(0, a), text.slice(a)]);
-      for (let b = a; b <= text.length; b += 3) out.push([text.slice(0, a), text.slice(a, b), text.slice(b)]);
-    }
-    return out;
-  };
-  for (const declared of ["image/png", "image/gif", "image/svg+xml"]) {
-    for (const text of texts) {
-      for (const pieces of splits(text)) {
-        const scan = new InlinePictureScan();
-        for (const piece of pieces) scan.push(piece);
-        expect([declared, text, scan.type(declared)]).toEqual([declared, text, inlineImageType(declared, text)]);
-      }
+  // Every two-piece boundary (including empty reads), and every boundary in a single stream.
+  function* splits(text: string) {
+    yield [text];
+    for (let at = 0; at <= text.length; at++) yield [text.slice(0, at), text.slice(at)];
+    yield text.split("");
+  }
+  for (const text of texts) {
+    const types = ["image/png", "image/gif", "image/svg+xml"];
+    const expected = types.map((type) => inlineImageType(type, text));
+    for (const pieces of splits(text)) {
+      const scan = new InlinePictureScan();
+      for (const piece of pieces) scan.push(piece);
+      expect(types.map((type) => scan.type(type)), JSON.stringify(pieces)).toEqual(expected);
     }
   }
   for (const url of urls) {
+    const expected = codexOutputPicture({ type: "input_image", image_url: url })?.mediaType ?? null;
     for (const pieces of splits(url)) {
       const scan = new DataUrlPictureScan();
       for (const piece of pieces) scan.push(piece);
-      expect([url, scan.type()]).toEqual([url, codexOutputPicture({ type: "input_image", image_url: url })?.mediaType ?? null]);
+      expect(scan.type(), JSON.stringify(pieces)).toBe(expected);
     }
   }
   // at the 8 MiB edge the padding decides: "==" takes exactly the most the endpoint serves, so a
   // text cut inside its padding must still be read as ending in both
   const edge = `${pngHead}${"A".repeat(11_184_814 - pngHead.length - 2)}==`;
-  for (const text of [edge, `${edge.slice(0, -2)}A=`]) {
+  for (const [text, expected] of [[edge, "image/png"], [`${edge.slice(0, -2)}A=`, null]] as const) {
+    expect(inlineImageType("image/png", text)).toBe(expected);
+    expect(codexOutputPicture({ type: "input_image", image_url: `data:image/png;base64,${text}` })?.mediaType ?? null).toBe(expected);
     for (const at of [text.length - 1, text.length - 2, text.length - 3]) {
       const scan = new InlinePictureScan();
       scan.push(text.slice(0, at));
       scan.push(text.slice(at));
-      expect(scan.type("image/png")).toBe(inlineImageType("image/png", text));
+      expect(scan.type("image/png")).toBe(expected);
       const url = new DataUrlPictureScan();
       url.push(`data:image/png;base64,${text.slice(0, at)}`);
       url.push(text.slice(at));
-      expect(url.type()).toBe(codexOutputPicture({ type: "input_image", image_url: `data:image/png;base64,${text}` })?.mediaType ?? null);
+      expect(url.type()).toBe(expected);
     }
   }
-  expect(inlineImageType("image/png", edge)).toBe("image/png");
-  expect(inlineImageType("image/png", `${edge.slice(0, -2)}A=`)).toBeNull();
 });
 
 async function coldChainSwap<T>(parentRecords: readonly unknown[], lookup: (path: string, home: string) => Promise<T>): Promise<{ answered: T; swaps: number }> {

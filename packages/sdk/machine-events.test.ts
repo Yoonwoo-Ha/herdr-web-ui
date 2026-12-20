@@ -1,23 +1,15 @@
 import { describe, expect, it } from "bun:test";
 import { wsEventsPath as webSocketPath } from "../protocol/machines.ts";
 import { createNativeClient } from "./core.ts";
-import { createOvisClient, machinePath, openOvisEvents, wsEventsPath, type OvisTransport, type OvisWebSocketLike } from "./index.ts";
+import { createOvisClient, machinePath, openOvisEvents, wsEventsPath, type OvisTransport } from "./index.ts";
+import { FakeSocket } from "./socket.fixture.ts";
 
-class Socket implements OvisWebSocketLike {
-  readonly CONNECTING = 0;
-  readonly OPEN = 1;
-  readonly CLOSING = 2;
-  readonly CLOSED = 3;
-  readyState: number = this.OPEN;
-  onopen: OvisWebSocketLike["onopen"] = null;
-  onmessage: OvisWebSocketLike["onmessage"] = null;
-  onclose: OvisWebSocketLike["onclose"] = null;
-  onerror: OvisWebSocketLike["onerror"] = null;
-  readonly sent: unknown[] = [];
-  constructor(readonly path: string) {}
-  send(data: string) { this.sent.push(JSON.parse(data)); }
-  receive(frame: object) { this.onmessage?.({ data: JSON.stringify(frame) }); }
-  close() { this.readyState = this.CLOSED; }
+class Socket extends FakeSocket {
+  constructor(readonly path: string) {
+    super();
+    this.readyState = this.OPEN;
+  }
+  override close() { this.readyState = this.CLOSED; }
 }
 
 function host() {

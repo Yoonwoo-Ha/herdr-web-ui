@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { withTempDir } from "../packages/protocol/fs-test-helpers.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -175,34 +176,29 @@ describe.skipIf(process.platform === "win32")("PR title check", () => {
     expect(titled("edited", "keep the finished turn finished after Send").status).toBe(1);
   });
 
-  it("never executes title text or lets it write workflow commands", () => {
-    const dir = mkdtempSync(join(tmpdir(), "pr-title-sentinel-"));
-    try {
-      const sentinel = join(dir, "ran");
-      const payloads = [
-        `$(touch ${sentinel})`,
-        `\`touch ${sentinel}\``,
-        `'; touch ${sentinel}; echo '`,
-        `"; require("fs").writeFileSync("${sentinel}", ""); "`,
-        "::error::injected",
-        "fix(chat): ok\n::warning::injected",
-        "fix(chat): ok%0A::warning::injected",
-        "::stop-commands::token",
-      ];
-      for (const payload of payloads) {
-        for (const title of [payload, `fix(chat): ${payload}`]) {
-          const result = titled("edited", title);
-          const valid = !/[\n\r]/.test(title) && title.startsWith("fix(chat): ");
-          expect({ title, status: result.status }).toEqual({ title, status: valid ? 0 : 1 });
-          expect(result.output).not.toContain("injected");
-          expect(result.output).not.toContain("touch");
-          expect(result.output).not.toContain("stop-commands");
-          expect(result.output.match(/::/g)?.length ?? 0).toBe(valid ? 0 : 2);
-        }
+  it("never executes title text or lets it write workflow commands", () => withTempDir("pr-title-sentinel-", (dir) => {
+    const sentinel = join(dir, "ran");
+    const payloads = [
+      `$(touch ${sentinel})`,
+      `\`touch ${sentinel}\``,
+      `'; touch ${sentinel}; echo '`,
+      `"; require("fs").writeFileSync("${sentinel}", ""); "`,
+      "::error::injected",
+      "fix(chat): ok\n::warning::injected",
+      "fix(chat): ok%0A::warning::injected",
+      "::stop-commands::token",
+    ];
+    for (const payload of payloads) {
+      for (const title of [payload, `fix(chat): ${payload}`]) {
+        const result = titled("edited", title);
+        const valid = !/[\n\r]/.test(title) && title.startsWith("fix(chat): ");
+        expect({ title, status: result.status }).toEqual({ title, status: valid ? 0 : 1 });
+        expect(result.output).not.toContain("injected");
+        expect(result.output).not.toContain("touch");
+        expect(result.output).not.toContain("stop-commands");
+        expect(result.output.match(/::/g)?.length ?? 0).toBe(valid ? 0 : 2);
       }
-      expect(existsSync(sentinel)).toBe(false);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
     }
-  });
+    expect(existsSync(sentinel)).toBe(false);
+  }));
 });

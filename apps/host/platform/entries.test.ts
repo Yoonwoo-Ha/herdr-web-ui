@@ -40,23 +40,20 @@ describe("server entries", () => {
     expect((await main([])).code).toBe(2);
   });
 
-  it("prints the usage for -h or --help instead of running the entry, so serve exits without listening", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "ovis-entry-help-"));
+  it("prints the usage for -h or --help instead of running the entry, so serve exits without listening", () => withTempDir("ovis-entry-help-", async (dir) => {
     const probe = listen();
     await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
     const port = (probe.address() as AddressInfo).port;
     await new Promise<void>((resolve) => probe.close(() => resolve()));
     // were the entry to run, it would serve this throwaway state and home, and reach no herdr
     const isolated = { HOST: "127.0.0.1", PORT: String(port), HOME: dir, USERPROFILE: dir, OVIS_STATE_DIR: dir, HERDR_SOCKET: join(dir, "none.sock"), HERDR_SOCKET_PATH: join(dir, "none.sock") };
-    try {
-      for (const args of [["serve", "--help"], ["serve", "-h"], ["serve", "--desktop-owner-fd", "3", "--help"], ["machine", "--help"]]) {
-        const { code, stdout, stderr } = await main(args, isolated, 10_000);
-        expect([args, code]).toEqual([args, 0]);
-        expect(stdout).toContain("usage: ovis-server <");
-        expect(stdout + stderr).not.toContain("Ovis listening");
-      }
-    } finally { rmSync(dir, { recursive: true, force: true }); }
-  }, 60_000);
+    for (const args of [["serve", "--help"], ["serve", "-h"], ["serve", "--desktop-owner-fd", "3", "--help"], ["machine", "--help"]]) {
+      const { code, stdout, stderr } = await main(args, isolated, 10_000);
+      expect([args, code]).toEqual([args, 0]);
+      expect(stdout).toContain("usage: ovis-server <");
+      expect(stdout + stderr).not.toContain("Ovis listening");
+    }
+  }), 60_000);
 
   it("leaves -h and --help to the entries that answer them with their own usage", async () => {
     for (const help of ["--help", "-h"]) {

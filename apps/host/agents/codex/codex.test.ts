@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { appendFileSync, chmodSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -1616,59 +1617,50 @@ describe("Codex's store, read whether or not a Codex holds it (#2444)", () => {
     }
   });
 
-  it("refuses what it read once a Codex opened the store or wrote it meanwhile", () => {
-    const home = mkdtempSync(join(tmpdir(), "ovis-codex-store-"));
+  it("refuses what it read once a Codex opened the store or wrote it meanwhile", () => withTempDir("ovis-codex-store-", (home) => {
+    made(home).close();
+    const opened = openCodexStore(home);
     try {
-      made(home).close();
-      const opened = openCodexStore(home);
+      expect(opened.db.query("SELECT id FROM threads").all()).toEqual([{ id: "t1" }]);
+      // a Codex opens the store and writes a thread: its -wal appears beside it
+      const writer = new Database(join(home, "state_5.sqlite"));
       try {
-        expect(opened.db.query("SELECT id FROM threads").all()).toEqual([{ id: "t1" }]);
-        // a Codex opens the store and writes a thread: its -wal appears beside it
-        const writer = new Database(join(home, "state_5.sqlite"));
-        try {
-          writer.exec("INSERT INTO threads (id) VALUES ('t2')");
-          expect(opened.settled).toThrow(CodexStoreChanged);
-        } finally { writer.close(); }
-      } finally { opened.db.close(); }
-    } finally { rmSync(home, { recursive: true, force: true }); }
-  });
-
-  it("tells a read the store still holds from one a write has spoiled since", () => {
-    const home = mkdtempSync(join(tmpdir(), "ovis-codex-store-"));
-    try {
-      made(home).close();
-      expect(storeUnchanged(undefined)).toBe(true);
-      const opened = openCodexStore(home);
-      try {
-        expect(opened.immutable).toBe(true);
-        expect(storeUnchanged(opened)).toBe(true);
-        const writer = new Database(join(home, "state_5.sqlite"));
-        try {
-          writer.exec("INSERT INTO threads (id) VALUES ('t2')");
-          expect(storeUnchanged(opened)).toBe(false);
-        } finally { writer.close(); }
-      } finally { opened.db.close(); }
-    } finally { rmSync(home, { recursive: true, force: true }); }
-  });
-
-  it("refuses what it read once a Codex wrote the store and closed it again meanwhile", () => {
-    const home = mkdtempSync(join(tmpdir(), "ovis-codex-store-"));
-    try {
-      made(home).close();
-      const opened = openCodexStore(home);
-      try {
-        expect(opened.db.query("SELECT id FROM threads").all()).toEqual([{ id: "t1" }]);
-        // Codex opens the store, writes, checkpoints and closes it: no side file is left, the file itself moved
-        const writer = new Database(join(home, "state_5.sqlite"));
-        // a row larger than a page, so the file surely grows: timestamps alone may not move within one tick
-        writer.query("INSERT INTO threads VALUES ('t2', ?)").run("x".repeat(64 * 1024));
-        writer.exec("PRAGMA wal_checkpoint(TRUNCATE);");
-        writer.close();
-        expect(readdirSync(home)).toEqual(["state_5.sqlite"]);
+        writer.exec("INSERT INTO threads (id) VALUES ('t2')");
         expect(opened.settled).toThrow(CodexStoreChanged);
-      } finally { opened.db.close(); }
-    } finally { rmSync(home, { recursive: true, force: true }); }
-  });
+      } finally { writer.close(); }
+    } finally { opened.db.close(); }
+  }));
+
+  it("tells a read the store still holds from one a write has spoiled since", () => withTempDir("ovis-codex-store-", (home) => {
+    made(home).close();
+    expect(storeUnchanged(undefined)).toBe(true);
+    const opened = openCodexStore(home);
+    try {
+      expect(opened.immutable).toBe(true);
+      expect(storeUnchanged(opened)).toBe(true);
+      const writer = new Database(join(home, "state_5.sqlite"));
+      try {
+        writer.exec("INSERT INTO threads (id) VALUES ('t2')");
+        expect(storeUnchanged(opened)).toBe(false);
+      } finally { writer.close(); }
+    } finally { opened.db.close(); }
+  }));
+
+  it("refuses what it read once a Codex wrote the store and closed it again meanwhile", () => withTempDir("ovis-codex-store-", (home) => {
+    made(home).close();
+    const opened = openCodexStore(home);
+    try {
+      expect(opened.db.query("SELECT id FROM threads").all()).toEqual([{ id: "t1" }]);
+      // Codex opens the store, writes, checkpoints and closes it: no side file is left, the file itself moved
+      const writer = new Database(join(home, "state_5.sqlite"));
+      // a row larger than a page, so the file surely grows: timestamps alone may not move within one tick
+      writer.query("INSERT INTO threads VALUES ('t2', ?)").run("x".repeat(64 * 1024));
+      writer.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+      writer.close();
+      expect(readdirSync(home)).toEqual(["state_5.sqlite"]);
+      expect(opened.settled).toThrow(CodexStoreChanged);
+    } finally { opened.db.close(); }
+  }));
 
   it.skipIf(process.platform === "win32")("reads a store behind a link as the store a Codex holds, rows not yet checkpointed included", () => {
     const home = mkdtempSync(join(tmpdir(), "ovis-codex-store-"));

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import { withTempDir } from "../packages/protocol/fs-test-helpers.ts";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -151,14 +152,11 @@ describe("settings under their names from before the rename", () => {
 });
 
 describe("ownDir", () => {
-  it("keeps a checkout on its dir from before the rename while only that one exists", () => {
-    const parent = mkdtempSync(join(tmpdir(), "ovis-own-dir-"));
-    try {
-      expect(ownDir(parent)).toBe(join(parent, "ovis"));
-      mkdirSync(join(parent, "herdr-web-ui"));
-      expect(ownDir(parent)).toBe(join(parent, "herdr-web-ui"));
-      mkdirSync(join(parent, "ovis"));
-      expect(ownDir(parent)).toBe(join(parent, "ovis"));
-    } finally { rmSync(parent, { recursive: true, force: true }); }
-  });
+  it("keeps a checkout on its dir from before the rename while only that one exists", () => withTempDir("ovis-own-dir-", (parent) => {
+    expect(ownDir(parent)).toBe(join(parent, "ovis"));
+    mkdirSync(join(parent, "herdr-web-ui"));
+    expect(ownDir(parent)).toBe(join(parent, "herdr-web-ui"));
+    mkdirSync(join(parent, "ovis"));
+    expect(ownDir(parent)).toBe(join(parent, "ovis"));
+  }));
 });

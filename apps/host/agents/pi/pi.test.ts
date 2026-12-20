@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it, mock, spyOn } from "bun:test";
+import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, appendFileSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -896,42 +897,37 @@ it("reads the pi a pane herdr labels gentle-shell runs, from gentle-shell's own 
   }
 });
 
-it("refuses malformed, oversized, or symlinked Windows pi bridge endpoint files", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pi-win-check-"));
+it("refuses malformed, oversized, or symlinked Windows pi bridge endpoint files", () => withTempDir("pi-win-check-", async (dir) => {
   const token = "a".repeat(64);
-  try {
-    const file = join(dir, "999.sock");
-    for (const bad of [
-      "not json",
-      JSON.stringify({ version: 2, pid: 999, port: 1234, token }),
-      JSON.stringify({ version: 1, pid: 0, port: 1234, token }),
-      JSON.stringify({ version: 1, pid: 999, port: 0, token }),
-      JSON.stringify({ version: 1, pid: 999, port: 70000, token }),
-      JSON.stringify({ version: 1, pid: 999, port: 1234, token: "short" }),
-      JSON.stringify({ version: 1, pid: 999, port: 1234, token: "z".repeat(64) }),
-      // another pid's record under this pid's name
-      JSON.stringify({ version: 1, pid: 998, port: 1234, token }),
-      " ".repeat(5000),
-    ]) {
-      writeFileSync(file, bad);
-      expect(ownSocket(file, "win32")).toBe(false);
-      await expect(fetchPiBridge(file, "/v1/state", {}, "win32")).rejects.toThrow("Untrusted or invalid pi bridge endpoint");
-    }
-    // directory occupying endpoint path
-    const asDir = join(dir, "dir.sock");
-    mkdirSync(asDir);
-    expect(ownSocket(asDir, "win32")).toBe(false);
-    if (canSymlink) {
-      const target = join(dir, "real.sock");
-      writeFileSync(target, JSON.stringify({ version: 1, pid: 999, port: 1234, token }));
-      const linked = join(dir, "link.sock");
-      symlinkSync(target, linked);
-      expect(ownSocket(linked, "win32")).toBe(false);
-    }
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+  const file = join(dir, "999.sock");
+  for (const bad of [
+    "not json",
+    JSON.stringify({ version: 2, pid: 999, port: 1234, token }),
+    JSON.stringify({ version: 1, pid: 0, port: 1234, token }),
+    JSON.stringify({ version: 1, pid: 999, port: 0, token }),
+    JSON.stringify({ version: 1, pid: 999, port: 70000, token }),
+    JSON.stringify({ version: 1, pid: 999, port: 1234, token: "short" }),
+    JSON.stringify({ version: 1, pid: 999, port: 1234, token: "z".repeat(64) }),
+    // another pid's record under this pid's name
+    JSON.stringify({ version: 1, pid: 998, port: 1234, token }),
+    " ".repeat(5000),
+  ]) {
+    writeFileSync(file, bad);
+    expect(ownSocket(file, "win32")).toBe(false);
+    await expect(fetchPiBridge(file, "/v1/state", {}, "win32")).rejects.toThrow("Untrusted or invalid pi bridge endpoint");
   }
-});
+  // directory occupying endpoint path
+  const asDir = join(dir, "dir.sock");
+  mkdirSync(asDir);
+  expect(ownSocket(asDir, "win32")).toBe(false);
+  if (canSymlink) {
+    const target = join(dir, "real.sock");
+    writeFileSync(target, JSON.stringify({ version: 1, pid: 999, port: 1234, token }));
+    const linked = join(dir, "link.sock");
+    symlinkSync(target, linked);
+    expect(ownSocket(linked, "win32")).toBe(false);
+  }
+}));
 
 it("resolves a Windows pi descendant below herdr-core __resume / cmd.exe wrappers, ignores nested subagent pis, and fails closed on siblings or unreadable table", async () => {
   const profile = join(root, "win-descendant-profile");

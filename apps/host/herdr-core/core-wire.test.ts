@@ -198,6 +198,46 @@ async function setup(terminals: HcTerminal[], extra: Record<string, Handler> = {
   return { socket, cores, hc };
 }
 
+const failure = (promise: Promise<unknown>) => promise.then(() => null, (error: unknown) => error instanceof HerdrError ? error.code : String(error));
+
+async function recordEvents(socket: string, events: Parameters<typeof subscribeEvents>[0]) {
+  const frames: EventFrame[] = [];
+  const started = Promise.withResolvers<void>();
+  const ended = Promise.withResolvers<void>();
+  const subscription = subscribeEvents(events, {
+    onEvent: frame => frames.push(frame),
+    onStarted: () => started.resolve(),
+    onClose: () => ended.resolve(),
+  }, socket);
+  cleanups.push(() => subscription.close());
+  await started.promise;
+  return { frames, ended };
+}
+
+async function eventFeed(terminals: HcTerminal[], events: Parameters<typeof subscribeEvents>[0], initial: HcTerminal[] = [], machine?: string) {
+  let channel = 0;
+  const { socket, cores } = await setup(terminals, {
+    "events.subscribe": () => {
+      channel = cores.at(-1)!.channel();
+      return { channel, seq: 1, terminals: initial };
+    },
+  }, undefined, machine);
+  const recorded = await recordEvents(socket, events);
+  return { ...recorded, channel, core: machine ? cores.at(-1)! : cores[0]! };
+}
+
+async function nextLayout(socket: string) {
+  const started = Promise.withResolvers<void>();
+  const updated = Promise.withResolvers<void>();
+  const subscription = subscribeEvents([{ type: "layout.updated" }], {
+    onEvent: frame => { if (frame.event === "layout.updated") updated.resolve(); },
+    onStarted: () => started.resolve(), onClose() {},
+  }, socket);
+  cleanups.push(() => subscription.close());
+  await started.promise;
+  return updated;
+}
+
 describe("herdr-core adapter", () => {
   it("opens no hc stream for a subscription its wire stopped while hc was saying hello", async () => {
     const { cores, hc } = await setup([terminal("t1")]);
@@ -649,7 +689,6 @@ describe("herdr-core adapter", () => {
 
   it("refuses what only the Herdr app does, and a pane hc does not have, in herdr's codes", async () => {
     const { socket } = await setup([terminal("t1")]);
-    const failure = (promise: Promise<unknown>) => promise.then(() => null, (error: unknown) => (error instanceof HerdrError ? error.code : String(error)));
     expect(await failure(herdrRpc("pane.split", { target_pane_id: "t1", direction: "right" }, socket))).toBe("unsupported");
     expect(await failure(workspaceRename("s1", "x", socket))).toBe("unsupported");
     expect(await failure(tabRename("s1t1", "x", socket))).toBe("unsupported");
@@ -669,19 +708,9 @@ describe("herdr-core adapter", () => {
       },
       "terminal.attach": (params) => { typed.push(params["terminal"]); return { channel: cores.at(-1)!.channel(), terminal: terminal("vps/t2") }; },
     });
-    const failure = (promise: Promise<unknown>) => promise.then(() => null, (error: unknown) => (error instanceof HerdrError ? error.code : String(error)));
     expect(await failure(paneSendText("vps/t2", "x", socket))).toBe("pane_not_found");
     expect(typed).toEqual([]);
-    const frames: EventFrame[] = [];
-    const started = Promise.withResolvers<void>();
-    const ended = Promise.withResolvers<void>();
-    const subscription = subscribeEvents([{ type: "pane.created" }, { type: "layout.updated" }, { type: "pane.agent_status_changed", pane_id: "vps/t2" }], {
-      onEvent: (frame) => frames.push(frame),
-      onStarted: () => started.resolve(),
-      onClose: () => ended.resolve(),
-    }, socket);
-    cleanups.push(() => subscription.close());
-    await started.promise;
+    const { frames, ended } = await recordEvents(socket, [{ type: "pane.created" }, { type: "layout.updated" }, { type: "pane.agent_status_changed", pane_id: "vps/t2" }]);
     const core = cores.at(-1)!;
     core.notify(channel, "event", { seq: 2, type: "created", terminal: "vps/t3", data: { address: "vps/t3", state: "live", turn: 0, labels: { "herdr.space": "spcRemote" } } });
     core.notify(channel, "event", { seq: 3, type: "status", terminal: "vps/t2", data: { status: { app: "codex", state: "working" } } });
@@ -696,24 +725,10 @@ describe("herdr-core adapter", () => {
   });
 
   it("streams status for the subscribed panes only, a finish as herdr's exit and close (a kill as a close alone), and ends on hc's missed", async () => {
-    let channel = 0;
-    const { socket, cores } = await setup([terminal("t1"), terminal("t2")], {
-      "events.subscribe": () => {
-        channel = cores.at(-1)!.channel();
-        return { channel, seq: 1, terminals: [] };
-      },
-    });
-    const frames: EventFrame[] = [];
-    const started = Promise.withResolvers<void>();
-    const ended = Promise.withResolvers<void>();
-    const subscription = subscribeEvents([{ type: "pane.created" }, { type: "pane.agent_status_changed", pane_id: "t1" }], {
-      onEvent: (frame) => frames.push(frame),
-      onStarted: () => started.resolve(),
-      onClose: () => ended.resolve(),
-    }, socket);
-    cleanups.push(() => subscription.close());
-    await started.promise;
-    const core = cores[0]!;
+    const { frames, ended, core, channel } = await eventFeed(
+      [terminal("t1"), terminal("t2")], [{ type: "pane.created" }, { type: "pane.agent_status_changed", pane_id: "t1" }],
+      [],
+    );
     core.notify(channel, "event", { seq: 2, type: "status", terminal: "t2", data: { status: { app: "codex", state: "working" } } });
     core.notify(channel, "event", { seq: 3, type: "status", terminal: "t1", data: { status: { app: "claude-code", state: "working" } } });
     core.notify(channel, "event", { seq: 4, type: "status", terminal: "t1", data: { status: { app: "omp", state: "error" } } });
@@ -736,25 +751,11 @@ describe("herdr-core adapter", () => {
 
   // hc 0.1.17 on old-desktop, 2026-11-08: Letta Code reports nothing, and hc tells each new program in front as a `foreground` event
   it("names an agent that reports nothing from the process in front, in its status and as that process changes", async () => {
-    let channel = 0;
     const letta = { pid: 11, name: "node", argv: ["node", "/home/u/npm/node_modules/.bin/letta"] };
-    const { socket, cores } = await setup([terminal("t1")], {
-      "events.subscribe": () => {
-        channel = cores.at(-1)!.channel();
-        return { channel, seq: 1, terminals: [terminal("t1", { argv: ["bash"], foreground: letta })] };
-      },
-    });
-    const frames: EventFrame[] = [];
-    const started = Promise.withResolvers<void>();
-    const ended = Promise.withResolvers<void>();
-    const subscription = subscribeEvents([{ type: "pane.updated" }, { type: "pane.agent_status_changed", pane_id: "t1" }], {
-      onEvent: (frame) => frames.push(frame),
-      onStarted: () => started.resolve(),
-      onClose: () => ended.resolve(),
-    }, socket);
-    cleanups.push(() => subscription.close());
-    await started.promise;
-    const core = cores[0]!;
+    const { frames, ended, core, channel } = await eventFeed(
+      [terminal("t1")], [{ type: "pane.updated" }, { type: "pane.agent_status_changed", pane_id: "t1" }],
+      [terminal("t1", { argv: ["bash"], foreground: letta })],
+    );
     core.notify(channel, "event", { seq: 2, type: "status", terminal: "t1", data: { status: { state: "working" } } });
     core.notify(channel, "event", { seq: 3, type: "foreground", terminal: "t1", data: { ...letta, pid: 12 } });
     core.notify(channel, "event", { seq: 4, type: "foreground", terminal: "t1", data: { pid: 13, name: "bash", argv: ["bash"] } });
@@ -772,21 +773,11 @@ describe("herdr-core adapter", () => {
 
   // letta-code 0.34.44 on old-desktop, 2026-11-08: its title carries a spinner frame while a turn runs
   it("asks for a fresh snapshot when a Letta that reports nothing starts or stops its spinner title, and only then", async () => {
-    let channel = 0;
     const letta = { pid: 11, name: "letta", argv: ["letta"] };
-    const { socket, cores } = await setup([terminal("t1"), terminal("t2")], {
-      "events.subscribe": () => {
-        channel = cores.at(-1)!.channel();
-        return { channel, seq: 1, terminals: [terminal("t1", { foreground: letta, title: "Tutor" }), terminal("t2", { foreground: letta, title: "Tutor", status: { app: "letta", state: "idle" } }), terminal("t3", { foreground: letta, title: "Tutor", status: { app: "letta", state: "error" } })] };
-      },
-    });
-    const frames: EventFrame[] = [];
-    const started = Promise.withResolvers<void>();
-    const ended = Promise.withResolvers<void>();
-    const subscription = subscribeEvents([{ type: "pane.updated" }], { onEvent: (frame) => frames.push(frame), onStarted: () => started.resolve(), onClose: () => ended.resolve() }, socket);
-    cleanups.push(() => subscription.close());
-    await started.promise;
-    const core = cores[0]!;
+    const { frames, ended, core, channel } = await eventFeed(
+      [terminal("t1"), terminal("t2")], [{ type: "pane.updated" }],
+      [terminal("t1", { foreground: letta, title: "Tutor" }), terminal("t2", { foreground: letta, title: "Tutor", status: { app: "letta", state: "idle" } }), terminal("t3", { foreground: letta, title: "Tutor", status: { app: "letta", state: "error" } })],
+    );
     const title = (seq: number, terminal: string, value: string) => core.notify(channel, "event", { seq, type: "title", terminal, data: { title: value } });
     title(2, "t1", "⠋ Tutor");
     title(3, "t1", "⠙ Tutor");
@@ -802,25 +793,8 @@ describe("herdr-core adapter", () => {
     ]);
   });
 
-it("asks for a fresh snapshot when a report's kind, message or progress changes, and only then", async () => {
-    let channel = 0;
-    const { socket, cores } = await setup([terminal("t1")], {
-      "events.subscribe": () => {
-        channel = cores.at(-1)!.channel();
-        return { channel, seq: 1, terminals: [] };
-      },
-    });
-    const frames: EventFrame[] = [];
-    const started = Promise.withResolvers<void>();
-    const ended = Promise.withResolvers<void>();
-    const subscription = subscribeEvents([{ type: "pane.updated" }], {
-      onEvent: (frame) => frames.push(frame),
-      onStarted: () => started.resolve(),
-      onClose: () => ended.resolve(),
-    }, socket);
-    cleanups.push(() => subscription.close());
-    await started.promise;
-    const core = cores[0]!;
+  it("asks for a fresh snapshot when a report's kind, message or progress changes, and only then", async () => {
+    const { frames, ended, core, channel } = await eventFeed([terminal("t1")], [{ type: "pane.updated" }]);
     const status = (seq: number, status: Record<string, unknown>) => core.notify(channel, "event", { seq, type: "status", terminal: "t1", data: { status } });
     status(2, { app: "codex", state: "working" });
     status(3, { app: "codex", state: "blocked", kind: "permission", msg: "Allow bash?" });
@@ -836,24 +810,10 @@ it("asks for a fresh snapshot when a report's kind, message or progress changes,
   });
 
   it("hears a message or progress that was there as the stream started go away", async () => {
-    let channel = 0;
-    const { socket, cores } = await setup([terminal("t1")], {
-      "events.subscribe": () => {
-        channel = cores.at(-1)!.channel();
-        return { channel, seq: 1, terminals: [{ ...terminal("t1"), status: { app: "codex", state: "blocked", kind: "permission", msg: "Allow bash?" } }] };
-      },
-    });
-    const frames: EventFrame[] = [];
-    const started = Promise.withResolvers<void>();
-    const ended = Promise.withResolvers<void>();
-    const subscription = subscribeEvents([{ type: "pane.updated" }], {
-      onEvent: (frame) => frames.push(frame),
-      onStarted: () => started.resolve(),
-      onClose: () => ended.resolve(),
-    }, socket);
-    cleanups.push(() => subscription.close());
-    await started.promise;
-    const core = cores[0]!;
+    const { frames, ended, core, channel } = await eventFeed(
+      [terminal("t1")], [{ type: "pane.updated" }],
+      [{ ...terminal("t1"), status: { app: "codex", state: "blocked", kind: "permission", msg: "Allow bash?" } }],
+    );
     core.notify(channel, "event", { seq: 2, type: "status", terminal: "t1", data: { status: { app: "codex", state: "working" } } });
     core.notify(channel, "missed", { seq: 3, terminals: [] });
     await ended.promise;
@@ -1752,11 +1712,7 @@ describe("herdr-core adapter, new and closed terminals", () => {
     });
     // git answered for a's folder once, for another workspace
     expect((await sessionSnapshot(socket)).workspaces[0]?.worktree?.checkout_path).toBe(a);
-    const started = Promise.withResolvers<void>();
-    const answered = Promise.withResolvers<void>();
-    const subscription = subscribeEvents([{ type: "layout.updated" }], { onEvent: (frame) => { if (frame.event === "layout.updated") answered.resolve(); }, onStarted: () => started.resolve(), onClose() {} }, socket);
-    cleanups.push(() => subscription.close());
-    await started.promise;
+    const answered = await nextLayout(socket);
     terminals.splice(0, 1, terminal("t2", { cwd: a, labels: { "herdr.space": "S", "herdr.tab": "T1" } }));
     // past the time that answer is kept, and git slow to answer again: S's row is drawn from the cached answer
     setSystemTime(new Date(Date.now() + 60_000));
@@ -1794,11 +1750,7 @@ describe("herdr-core adapter, new and closed terminals", () => {
     expect((await sessionSnapshot(socket)).workspaces.map((workspace) => workspace.worktree?.checkout_path)).toEqual([repo, linked]);
     expect(git("-C", repo, "worktree", "remove", linked).exitCode).toBe(0);
     expect(git("-C", repo, "worktree", "add", "-q", "-b", "second", linked).exitCode).toBe(0);
-    const started = Promise.withResolvers<void>();
-    const asked = Promise.withResolvers<void>();
-    const subscription = subscribeEvents([{ type: "layout.updated" }], { onEvent: (frame) => { if (frame.event === "layout.updated") asked.resolve(); }, onStarted: () => started.resolve(), onClose() {} }, socket);
-    cleanups.push(() => subscription.close());
-    await started.promise;
+    const asked = await nextLayout(socket);
     // past the time git's facts are kept: the next snapshot asks git again, and its new answer is told
     setSystemTime(new Date(Date.now() + 60_000));
     cleanups.push(() => { setSystemTime(); });
@@ -1823,11 +1775,7 @@ describe("herdr-core adapter, new and closed terminals", () => {
       expect(await facts()).toBeNull();
       expect(performance.now() - began).toBeLessThan(1_000);
     }
-    const started = Promise.withResolvers<void>();
-    const updated = Promise.withResolvers<void>();
-    const subscription = subscribeEvents([{ type: "layout.updated" }], { onEvent: (frame) => { if (frame.event === "layout.updated") updated.resolve(); }, onStarted: () => started.resolve(), onClose() {} }, socket);
-    cleanups.push(() => subscription.close());
-    await started.promise;
+    const updated = await nextLayout(socket);
     release();
     await updated.promise;
     expect(await facts()).toMatchObject({ checkout_path: repo, is_linked_worktree: false });
@@ -2264,21 +2212,18 @@ describe("herdr-core adapter, agents", () => {
 
   it("counts an agent run through its interpreter as started, and a shell's command-not-found handler as a failed start", async () => {
     const shell = { pid: 10, name: "bash" };
-    const sequence = (after: { pid: number; name: string; argv?: string[] }[]) => {
+    async function sequence(after: { pid: number; name: string; argv?: string[] }[]) {
       const record = terminal("t1", { pid: 10, argv: ["/bin/bash"], foreground: shell });
-      const holder: { cores: FakeCore[] } = { cores: [] };
       let seen = 0;
-      const get = () => ({ ...record, foreground: holder.cores[0]?.typed.length ? after[Math.min(seen++, after.length - 1)] : shell });
-      return { record, holder, get };
-    };
-    const node = sequence([{ pid: 11, name: "node", argv: ["node", "/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js"] }]);
-    const started = await posix([node.record], { "terminal.get": node.get });
-    node.holder.cores = started.cores;
-    await agentStart({ name: "claude-1", kind: "claude", paneId: "t1" }, started.socket);
-    const missing = sequence([{ pid: 12, name: "python3", argv: ["/usr/bin/python3", "/usr/lib/command-not-found", "--", "amp"] }, shell]);
-    const failed = await posix([missing.record], { "terminal.get": missing.get });
-    missing.holder.cores = failed.cores;
-    await expect(agentStart({ name: "amp-1", kind: "amp", paneId: "t1" }, failed.socket)).rejects.toMatchObject({ code: "agent_start_failed" });
+      const { socket, cores } = await posix([record], {
+        "terminal.get": () => ({ ...record, foreground: cores[0]?.typed.length ? after[Math.min(seen++, after.length - 1)] : shell }),
+      });
+      return socket;
+    }
+    const started = await sequence([{ pid: 11, name: "node", argv: ["node", "/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js"] }]);
+    await agentStart({ name: "claude-1", kind: "claude", paneId: "t1" }, started);
+    const missing = await sequence([{ pid: 12, name: "python3", argv: ["/usr/bin/python3", "/usr/lib/command-not-found", "--", "amp"] }, shell]);
+    await expect(agentStart({ name: "amp-1", kind: "amp", paneId: "t1" }, missing)).rejects.toMatchObject({ code: "agent_start_failed" });
   });
 
   it("closes the attach without typing when the runtime changes while the launch opens it", async () => {
@@ -2350,49 +2295,33 @@ describe("herdr-core adapter, agents", () => {
     await expect(agentStart({ name: "hermes-1", kind: "hermes", paneId: "t1" }, socket)).resolves.toMatchObject({ type: "agent_started", pane_id: "t1" });
   });
 
-  it("confirms a cmd launch when Command Code renames itself command-code", async () => {
+  it.each([
+    ["cmd", "cmd", { pid: 11, name: "command-code", argv: ["command-code"] }],
+    ["cursor", "cursor-agent", { pid: 11, name: "cursor-agent" }],
+    ["kiro", "kiro-cli", { pid: 11, name: "kiro-cli" }],
+  ] as const)("starts %s with %s and recognizes the foreground process", async (kind, command, agent) => {
     const shell = { pid: 10, name: "bash" };
     const record = terminal("t1", { pid: 10, argv: ["/bin/bash"], foreground: shell });
     const { socket, cores } = await posix([record], {
-      "terminal.get": () => ({ ...record, foreground: cores[0]?.typed.length ? { pid: 11, name: "command-code", argv: ["command-code"] } : shell }),
+      "terminal.get": () => ({ ...record, foreground: cores[0]?.typed.length ? agent : shell }),
     });
-    await expect(agentStart({ name: "cmd-1", kind: "cmd", paneId: "t1" }, socket)).resolves.toMatchObject({ type: "agent_started" });
+    await expect(agentStart({ name: `${kind}-1`, kind, paneId: "t1" }, socket)).resolves.toMatchObject({ type: "agent_started" });
+    expect(cores[0]!.typed.map((write) => write.text).join("")).toBe(`\u0015'${command}'\r`);
   });
 
   it("lets what is typed after a start reach the pane while the start waits for its agent", async () => {
     const shell = { pid: 10, name: "bash" };
     const record = terminal("t1", { pid: 10, argv: ["/bin/bash"], foreground: shell });
-    const holder: { cores: FakeCore[]; agentUp: boolean } = { cores: [], agentUp: false };
-    const ready = await posix([record], { "terminal.get": () => ({ ...record, foreground: holder.agentUp ? { pid: 11, name: "claude" } : shell }) });
-    holder.cores = ready.cores;
+    let agentUp = false;
+    const ready = await posix([record], { "terminal.get": () => ({ ...record, foreground: agentUp ? { pid: 11, name: "claude" } : shell }) });
     const starting = agentStart({ name: "claude-1", kind: "claude", paneId: "t1" }, ready.socket);
     let started = false;
     void starting.then(() => { started = true; });
     await paneSendText("t1", "hi", ready.socket);
-    expect(holder.cores[0]!.typed.map((write) => write.text)).toContain("hi");
+    expect(ready.cores[0]!.typed.map((write) => write.text)).toContain("hi");
     expect(started).toBe(false);
-    holder.agentUp = true;
+    agentUp = true;
     await starting;
-  });
-
-  it("types Cursor's agent command, not the IDE's, and waits for it in front", async () => {
-    const shell = { pid: 10, name: "bash" };
-    const record = terminal("t1", { pid: 10, argv: ["/bin/bash"], foreground: shell });
-    const holder: { cores: FakeCore[] } = { cores: [] };
-    const ready = await posix([record], { "terminal.get": () => ({ ...record, foreground: holder.cores[0]?.typed.length ? { pid: 11, name: "cursor-agent" } : shell }) });
-    holder.cores = ready.cores;
-    await agentStart({ name: "cursor-1", kind: "cursor", paneId: "t1" }, ready.socket);
-    expect(ready.cores[0]!.typed.map((write) => write.text).join("")).toBe("\u0015'cursor-agent'\r");
-  });
-
-  it("types Kiro's command, kiro-cli, for the kind kiro", async () => {
-    const shell = { pid: 10, name: "bash" };
-    const record = terminal("t1", { pid: 10, argv: ["/bin/bash"], foreground: shell });
-    const holder: { cores: FakeCore[] } = { cores: [] };
-    const ready = await posix([record], { "terminal.get": () => ({ ...record, foreground: holder.cores[0]?.typed.length ? { pid: 11, name: "kiro-cli" } : shell }) });
-    holder.cores = ready.cores;
-    await agentStart({ name: "kiro-1", kind: "kiro", paneId: "t1" }, ready.socket);
-    expect(ready.cores[0]!.typed.map((write) => write.text).join("")).toBe("\u0015'kiro-cli'\r");
   });
 
   it("refuses a pane with a program in front, a kind that is no command, and an argument with a control character", async () => {
@@ -3609,25 +3538,11 @@ describe("another machine of the core, as its own PC (#2497)", () => {
 
   // hc names no platform: that machine's is read off its folders, the process in front's first (#3319)
   it("names that machine's process in front by its own platform, and again as a foreground event tells a new folder", async () => {
-    let channel = 0;
     const shim = { pid: 42, name: "letta.cmd", argv: ["letta.cmd"] };
-    const { socket, cores } = await setup(listed(), {
-      "events.subscribe": () => {
-        channel = cores.at(-1)!.channel();
-        return { channel, seq: 1, terminals: [terminal("lab/t1", { cwd: "", foreground: shim })] };
-      },
-    }, undefined, "lab");
-    const frames: EventFrame[] = [];
-    const started = Promise.withResolvers<void>();
-    const ended = Promise.withResolvers<void>();
-    const subscription = subscribeEvents([{ type: "pane.updated" }, { type: "pane.agent_status_changed", pane_id: "t1" }], {
-      onEvent: (frame) => frames.push(frame),
-      onStarted: () => started.resolve(),
-      onClose: () => ended.resolve(),
-    }, socket);
-    cleanups.push(() => subscription.close());
-    await started.promise;
-    const core = cores.at(-1)!;
+    const { frames, ended, core, channel } = await eventFeed(
+      listed(), [{ type: "pane.updated" }, { type: "pane.agent_status_changed", pane_id: "t1" }],
+      [terminal("lab/t1", { cwd: "", foreground: shim })], "lab",
+    );
     core.notify(channel, "event", { seq: 2, type: "status", terminal: "lab/t1", data: { status: { state: "working" } } });
     core.notify(channel, "event", { seq: 3, type: "foreground", terminal: "lab/t1", data: { ...shim, pid: 43, cwd: "C:\\Users\\u" } });
     core.notify(channel, "event", { seq: 4, type: "foreground", terminal: "lab/t1", data: { pid: 44, name: "cmd", argv: ["cmd"], cwd: "/home/u" } });
@@ -3643,24 +3558,10 @@ describe("another machine of the core, as its own PC (#2497)", () => {
   });
 
   it("streams that machine's events as its own, and none of this PC's or another machine's", async () => {
-    let channel = 0;
-    const { socket, cores } = await setup(listed(), {
-      "events.subscribe": () => {
-        channel = cores.at(-1)!.channel();
-        return { channel, seq: 1, terminals: listed() };
-      },
-    }, undefined, "lab");
-    const frames: EventFrame[] = [];
-    const started = Promise.withResolvers<void>();
-    const ended = Promise.withResolvers<void>();
-    const subscription = subscribeEvents([{ type: "pane.created" }, { type: "layout.updated" }, { type: "pane.agent_status_changed", pane_id: "t1" }], {
-      onEvent: (frame) => frames.push(frame),
-      onStarted: () => started.resolve(),
-      onClose: () => ended.resolve(),
-    }, socket);
-    cleanups.push(() => subscription.close());
-    await started.promise;
-    const core = cores.at(-1)!;
+    const { frames, ended, core, channel } = await eventFeed(
+      listed(), [{ type: "pane.created" }, { type: "layout.updated" }, { type: "pane.agent_status_changed", pane_id: "t1" }],
+      listed(), "lab",
+    );
     core.notify(channel, "event", { seq: 2, type: "status", terminal: "t1", data: { status: { app: "codex", state: "working" } } });
     core.notify(channel, "event", { seq: 3, type: "created", terminal: "vps/t3", data: { address: "vps/t3", state: "live", turn: 0 } });
     core.notify(channel, "event", { seq: 4, type: "doc", data: { name: "herdr-app", version: 2 } });

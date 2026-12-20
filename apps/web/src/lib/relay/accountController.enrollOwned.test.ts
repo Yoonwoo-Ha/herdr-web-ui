@@ -85,11 +85,12 @@ describe("enrollOwned, as the controller runs it", () => {
       ahead = 30 * 86_400_000;
     }
     const key = await accountStore.key();
-    const own = await memoryAccountStore().key();
+    const own = options.ownKey ? await memoryAccountStore().key() : null;
     const other = await newKey();
-    const keys = new Map<string, string>([[key.public_spki, "account-key"], [own.public_spki, "own-key"], [other.public_spki, "other-key"]]);
+    const keys = new Map<string, string>([[key.public_spki, "account-key"], [other.public_spki, "other-key"]]);
+    if (own) keys.set(own.public_spki, "own-key");
     const named = (spki: string | undefined): string => spki === undefined ? "-" : keys.get(spki) ?? "unknown-key";
-    const original: RelayDevice = options.ownKey
+    const original: RelayDevice = own
       ? { ...offer, device_id: "12".repeat(8), private_key: own.private_key, public_spki: own.public_spki, label: "Phone" }
       : { ...offer, device_id: "12".repeat(8), private_key: key.private_key, public_spki: key.public_spki, label: "Phone", account: "account" };
     const devices = new Map([[offer.server_id, original]]);
@@ -178,112 +179,67 @@ describe("enrollOwned, as the controller runs it", () => {
   }
   type Run = Awaited<ReturnType<typeof fixture>>;
 
+  // Expected IO stays independent of the recorder. Each fragment lists the connection and the sign-in explicitly.
+  const pending = "write enrollment=pending@account account=account key=account-key pending=-";
+  const complete = "write enrollment=complete@account account=account key=account-key pending=-";
+  const readPcs = "svc GET /v1/pcs as first";
+  const startFresh = [pending, readPcs, "changed", "open own1", "pc own1 /api/account/status"];
+  const listPc = "svc PUT /v1/pcs/<pc> as first";
+  const enrollPeers = [
+    "settled", "open own2", readPcs, "pc own2 /api/account/status", "pc own2 /api/account/enroll", "close own2",
+  ];
+  const freshTrace = [...startFresh, "renew opened", listPc, ...enrollPeers, complete, readPcs, "changed", "close own1"];
+
   describe("a completed enrollment", () => {
-    it("of a new pairing with a PC in the account: writes, sends and announcements in order", async () => {
-      const run = await fixture();
-      expect(await run.enroll(true)).toEqual({ state: "complete", admitted: 2 });
-      expect(run.trace).toEqual([
-        "write enrollment=pending@account account=account key=account-key pending=-",
-        "svc GET /v1/pcs as first",
-        "changed",
-        "open own1",
-        "pc own1 /api/account/status",
-        "renew opened",
-        "svc PUT /v1/pcs/<pc> as first",
-        "settled",
-        "open own2",
-        "svc GET /v1/pcs as first",
-        "pc own2 /api/account/status",
-        "pc own2 /api/account/enroll",
-        "close own2",
-        "write enrollment=complete@account account=account key=account-key pending=-",
-        "svc GET /v1/pcs as first",
-        "changed",
-        "close own1",
-      ]);
+    it.each(["new", "old confirmed", "old unconfirmed"] as const)("lists a new pairing and enrolls peers under a %s sign-in", async mode => {
+      const run = await fixture(mode === "new" ? {} : { old: true });
+      const consent = mode === "old confirmed" ? await run.accountStore.get("session") : undefined;
+      expect(await run.enroll(true, { consent })).toEqual({ state: "complete", admitted: 2 });
+      // The old sign-in only proves its key if the confirm named it. No PC asks for an introduction.
+      expect(run.trace).toEqual(mode === "old confirmed" ? [
+        ...startFresh, "renew opened", readPcs, "svc POST /v1/pcs/challenge as first",
+        listPc, ...enrollPeers, complete, readPcs, "changed", "close own1",
+      ] : freshTrace);
+      expect(enrollmentOf((await run.store.get(run.original.server_id))!)).toBe("complete");
     });
 
-    it("of a saved pairing it links: the link carries the account key, and the listing the enrollment's sign-in", async () => {
+    it("links a saved pairing with the account key and lists it under the original sign-in", async () => {
       const run = await fixture({ linked: false, ownKey: true });
       expect(await run.enroll(false)).toEqual({ state: "complete", admitted: 2 });
       expect(run.trace).toEqual([
         "pc opened /api/account/status",
-        "svc GET /v1/pcs as first",
+        readPcs,
         "renew opened",
         "write enrollment=-@- account=- key=own-key pending=account-key",
         "pc opened /api/account/link",
         "write enrollment=-@- account=account key=account-key pending=-",
-        "svc PUT /v1/pcs/<pc> as first",
+        listPc,
         "renew opened",
         "devices-changed",
         "settled",
         "open own1",
-        "svc GET /v1/pcs as first",
+        readPcs,
         "pc own1 /api/account/status",
         "pc own1 /api/account/enroll",
         "close own1",
-        "write enrollment=complete@account account=account key=account-key pending=-",
-        "svc GET /v1/pcs as first",
+        complete,
+        readPcs,
         "changed",
       ]);
       expect(run.devices.get(run.original.server_id)).toMatchObject({ account: "account", public_spki: run.key.public_spki, private_key: run.key.private_key });
     });
 
     it("of a saved pairing of a PC already in the account writes nothing to the directory", async () => {
+      // Opening a saved pairing must not list a PC again after the account removed it.
       const run = await fixture({ planned: false });
       expect(await run.enroll(false)).toEqual({ state: "complete" });
       expect(run.trace).toEqual([
         "pc opened /api/account/status",
         "settled",
-        "write enrollment=complete@account account=account key=account-key pending=-",
-        "svc GET /v1/pcs as first",
+        complete,
+        readPcs,
         "changed",
       ]);
-    });
-
-    it.each(["confirmed", "unconfirmed"] as const)("of a new pairing from an old own sign-in proves its key only when a confirm named the sign-in (%s)", async (confirm) => {
-      const run = await fixture({ old: true });
-      const consent = confirm === "confirmed" ? await run.accountStore.get("session") : undefined;
-      expect(await run.enroll(true, { consent })).toEqual({ state: "complete", admitted: 2 });
-      expect(run.trace).toEqual(confirm === "confirmed" ? [
-          "write enrollment=pending@account account=account key=account-key pending=-",
-          "svc GET /v1/pcs as first",
-          "changed",
-          "open own1",
-          "pc own1 /api/account/status",
-          "renew opened",
-          "svc GET /v1/pcs as first",
-          "svc POST /v1/pcs/challenge as first",
-          "svc PUT /v1/pcs/<pc> as first",
-          "settled",
-          "open own2",
-          "svc GET /v1/pcs as first",
-          "pc own2 /api/account/status",
-          "pc own2 /api/account/enroll",
-          "close own2",
-          "write enrollment=complete@account account=account key=account-key pending=-",
-          "svc GET /v1/pcs as first",
-          "changed",
-          "close own1",
-        ] : [
-          "write enrollment=pending@account account=account key=account-key pending=-",
-          "svc GET /v1/pcs as first",
-          "changed",
-          "open own1",
-          "pc own1 /api/account/status",
-          "renew opened",
-          "svc PUT /v1/pcs/<pc> as first",
-          "settled",
-          "open own2",
-          "svc GET /v1/pcs as first",
-          "pc own2 /api/account/status",
-          "pc own2 /api/account/enroll",
-          "close own2",
-          "write enrollment=complete@account account=account key=account-key pending=-",
-          "svc GET /v1/pcs as first",
-          "changed",
-          "close own1",
-        ]);
     });
 
     it("under the sign-in a confirm named, once it is the stored one", async () => {
@@ -291,7 +247,7 @@ describe("enrollOwned, as the controller runs it", () => {
       await run.accountStore.set("session", run.later);
       expect(await run.enroll(true, { consent: run.later })).toEqual({ state: "complete", admitted: 2 });
       expect(run.trace).toEqual([
-        "write enrollment=pending@account account=account key=account-key pending=-",
+        pending,
         "changed",
         "svc GET /v1/pcs as later",
         "changed",
@@ -305,7 +261,7 @@ describe("enrollOwned, as the controller runs it", () => {
         "pc own2 /api/account/status",
         "pc own2 /api/account/enroll",
         "close own2",
-        "write enrollment=complete@account account=account key=account-key pending=-",
+        complete,
         "svc GET /v1/pcs as later",
         "changed",
         "close own1",
@@ -340,6 +296,9 @@ describe("enrollOwned, as the controller runs it", () => {
         "write enrollment=-@- account=- key=account-key pending=-",
         "settled",
       ]);
+      const saved = (await run.store.get(run.original.server_id))!;
+      expect(saved.account).toBeUndefined();
+      expect(enrollmentOf(saved)).toBeUndefined();
     });
 
     it("for a PC that refuses the link is settled before its row is kept as its own", async () => {
@@ -347,7 +306,7 @@ describe("enrollOwned, as the controller runs it", () => {
       expect(await run.enroll(false)).toBe("local");
       expect(run.trace).toEqual([
         "pc opened /api/account/status",
-        "svc GET /v1/pcs as first",
+        readPcs,
         "renew opened",
         "write enrollment=-@- account=- key=own-key pending=account-key",
         "pc opened /api/account/link",
@@ -375,42 +334,18 @@ describe("enrollOwned, as the controller runs it", () => {
       expect(run.devices.get(run.original.server_id)).toEqual(run.original);
     });
 
-    it("by its signal while the PC answers throws the signal's reason and records no failure", async () => {
+    it.each(["signal", "forget"])("closes the in-flight status check and writes no failure after %s", async via => {
       const run = await fixture({ held: "/api/account/status" });
       const cancel = new AbortController();
       const reason = new Error("cancelled at the PC");
-      const pending = run.enroll(true, { signal: cancel.signal }).catch((error: unknown) => error);
+      const result = run.enroll(true, via === "signal" ? { signal: cancel.signal } : {}).catch((error: unknown) => error);
       await run.reached.promise;
-      cancel.abort(reason);
+      if (via === "signal") cancel.abort(reason);
+      else run.controller.cancelEnrollment(run.original.server_id);
       run.held.resolve();
-      expect(await pending).toBe(reason);
-      expect(run.trace).toEqual([
-        "write enrollment=pending@account account=account key=account-key pending=-",
-        "svc GET /v1/pcs as first",
-        "changed",
-        "open own1",
-        "pc own1 /api/account/status",
-        "close own1",
-        "settled",
-      ]);
-    });
-
-    it("by a Forget (cancelEnrollment) while the PC answers: the pairing's generation moved, so nothing more is written", async () => {
-      const run = await fixture({ held: "/api/account/status" });
-      const pending = run.enroll(true).catch((error: unknown) => error);
-      await run.reached.promise;
-      run.controller.cancelEnrollment(run.original.server_id);
-      run.held.resolve();
-      expect(await pending).toMatchObject({ name: "AbortError", message: "The pairing was forgotten or replaced" });
-      expect(run.trace).toEqual([
-        "write enrollment=pending@account account=account key=account-key pending=-",
-        "svc GET /v1/pcs as first",
-        "changed",
-        "open own1",
-        "pc own1 /api/account/status",
-        "close own1",
-        "settled",
-      ]);
+      if (via === "signal") expect(await result).toBe(reason);
+      else expect(await result).toMatchObject({ name: "AbortError", message: "The pairing was forgotten or replaced" });
+      expect(run.trace).toEqual([...startFresh, "close own1", "settled"]);
     });
 
     it("by a pairing another tab replaced while the PC answers: the replacement is left as it is", async () => {
@@ -442,13 +377,13 @@ describe("enrollOwned, as the controller runs it", () => {
     expect(error).toMatchObject({ status: 503, code: "account_unavailable" });
     expect(run.trace).toEqual([
         "pc opened /api/account/status",
-        "svc PUT /v1/pcs/<pc> as first",
+        listPc,
         "settled",
-        "svc GET /v1/pcs as first",
+        readPcs,
         "pc opened /api/account/status",
         "pc opened /api/account/enroll",
         "write enrollment=failed@account account=account key=account-key pending=-",
-        "svc GET /v1/pcs as first",
+        readPcs,
         "changed",
       ]);
   });
@@ -467,28 +402,19 @@ describe("enrollOwned, as the controller runs it", () => {
       await prepared(run);
       expect(await run.enroll(true)).toEqual({ state: "complete", admitted: 2 });
       expect(run.trace).toEqual([
-        "write enrollment=pending@account account=account key=account-key pending=-",
-        "svc GET /v1/pcs as first",
-        "changed",
-        "open own1",
-        "pc own1 /api/account/status",
+        ...startFresh,
         "svc POST /v1/admissions as first key=other-key",
-        "svc GET /v1/pcs as first",
+        readPcs,
         "renew opened",
         "write enrollment=pending@account account=account key=account-key pending=other-key",
         "pc own1 /api/account/link",
         "write enrollment=pending@account account=account key=other-key pending=-",
-        "svc PUT /v1/pcs/<pc> as first",
+        listPc,
         "renew opened",
         "devices-changed",
-        "settled",
-        "open own2",
-        "svc GET /v1/pcs as first",
-        "pc own2 /api/account/status",
-        "pc own2 /api/account/enroll",
-        "close own2",
+        ...enrollPeers,
         "write enrollment=complete@account account=account key=other-key pending=-",
-        "svc GET /v1/pcs as first",
+        readPcs,
         "changed",
         "close own1",
       ]);
@@ -500,14 +426,10 @@ describe("enrollOwned, as the controller runs it", () => {
       const error = await run.enroll(true).catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(AdmissionRefusedError);
       expect(run.trace).toEqual([
-        "write enrollment=pending@account account=account key=account-key pending=-",
-        "svc GET /v1/pcs as first",
-        "changed",
-        "open own1",
-        "pc own1 /api/account/status",
+        ...startFresh,
         "svc POST /v1/admissions as first key=other-key",
         "write enrollment=failed@account account=account key=account-key pending=-",
-        "svc GET /v1/pcs as first",
+        readPcs,
         "changed",
         "close own1",
       ]);

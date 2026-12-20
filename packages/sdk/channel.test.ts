@@ -1,29 +1,16 @@
 import { describe, expect, it } from "bun:test";
 import { OvisChannel } from "./channel.ts";
-import type { OvisWebSocketLike } from "./transport.ts";
+import { FakeSocket } from "./socket.fixture.ts";
 
-class Socket implements OvisWebSocketLike {
-  readonly CONNECTING = 0;
-  readonly OPEN = 1;
-  readonly CLOSING = 2;
-  readonly CLOSED = 3;
-  readyState: number = this.CONNECTING;
+class Socket extends FakeSocket {
   bufferedAmount = 0;
-  onopen: OvisWebSocketLike["onopen"] = null;
-  onmessage: OvisWebSocketLike["onmessage"] = null;
-  onclose: OvisWebSocketLike["onclose"] = null;
-  onerror: OvisWebSocketLike["onerror"] = null;
-  readonly sent: unknown[] = [];
   readonly closes: unknown[] = [];
-
-  open() { this.readyState = this.OPEN; this.onopen?.({}); }
-  receive(frame: unknown) { this.onmessage?.({ data: JSON.stringify(frame) }); }
-  send(data: string) {
-    const frame = JSON.parse(data);
-    this.sent.push(frame);
-    if (frame.type === "ping") this.receive({ type: "pong", id: frame.id });
+  constructor() {
+    super((frame, socket) => {
+      if (frame["type"] === "ping") socket.receive({ type: "pong", id: frame["id"] });
+    });
   }
-  close(code?: number, reason?: string) {
+  override close(code?: number, reason?: string) {
     this.closes.push([code, reason]);
     this.readyState = this.CLOSING;
   }

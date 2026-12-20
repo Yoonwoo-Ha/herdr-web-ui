@@ -1,4 +1,5 @@
 import { afterEach, expect, it, jest, mock, spyOn } from "bun:test";
+import { withTempDir } from "../../../packages/protocol/fs-test-helpers.ts";
 import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -542,41 +543,36 @@ it("reads an alias zsh or bash printed as its path, and none that is more than o
 
 for (const name of ["bash", "zsh"]) {
   const shell = Bun.which(name) ?? "";
-  it.skipIf(shell === "" || process.platform === "win32")(`finds an agent ${name} reaches only through an alias as the file it names, never running it (#3727)`, async () => {
-    const home = mkdtempSync(join(tmpdir(), "ovis-alias-"));
-    try {
-      const ran = join(home, "ran");
-      for (const file of [".claude/local/claude", "bin/codex", "bin/gemini", "bin/amp"]) {
-        mkdirSync(join(home, file, ".."), { recursive: true });
-        writeFileSync(join(home, file), `#!/bin/sh\necho "$0" >> '${ran}'\n`, { mode: 0o755 });
-      }
-      const rc = "alias claude=~/.claude/local/claude\nalias codex='~/bin/codex'\nalias gemini='~/bin/gemini --yolo'\nalias amp='$HOME/bin/amp'\n";
-      // what a pane's shell reads: zsh's .zshrc, and for bash's login shell .bash_profile
-      writeFileSync(join(home, name === "zsh" ? ".zshrc" : ".bash_profile"), rc);
-      const probe = agentPathProbe({ shell, env: { HOME: home, ZDOTDIR: home, PATH: "/usr/bin:/bin" }, aliases: ["claude", "codex", "gemini", "amp", "kimi"] });
-      const locate = catalogLocator({ probe, servicePath: () => "/nonexistent" });
-      expect(await locate("claude")).toBe(join(home, ".claude/local/claude"));
-      expect(await locate("codex")).toBe(join(home, "bin/codex"));
-      for (const other of ["gemini", "amp", "kimi"]) expect(await locate(other)).toBeNull();
-      expect(locate.alias?.("claude")).toBe(join(home, ".claude/local/claude"));
-      const detector = new AgentDetector({ home, locate });
-      expect(await detector.aliasTarget("claude")).toBe(join(home, ".claude/local/claude"));
-      // a copy on the PATH wins over the alias, as before: that copy is detected and started by name
-      mkdirSync(join(home, "path"), { recursive: true });
-      writeFileSync(join(home, "path/claude"), "#!/bin/sh\n", { mode: 0o755 });
-      const onPath = catalogLocator({ probe: agentPathProbe({ shell, env: { HOME: home, ZDOTDIR: home, PATH: `${join(home, "path")}:/usr/bin:/bin` }, aliases: ["claude"] }), servicePath: () => "/nonexistent" });
-      expect(await onPath("claude")).toBe(join(home, "path/claude"));
-      expect(await new AgentDetector({ home, locate: onPath }).aliasTarget("claude")).toBeNull();
-      // nor when the alias names that same PATH file: the agent is started by name, as before
-      writeFileSync(join(home, name === "zsh" ? ".zshrc" : ".bash_profile"), `${rc}alias claude=${join(home, "path/claude")}\n`);
-      const same = catalogLocator({ probe: agentPathProbe({ shell, env: { HOME: home, ZDOTDIR: home, PATH: `${join(home, "path")}:/usr/bin:/bin` }, aliases: ["claude"] }), servicePath: () => "/nonexistent" });
-      expect(await same("claude")).toBe(join(home, "path/claude"));
-      expect(await new AgentDetector({ home, locate: same }).aliasTarget("claude")).toBeNull();
-      expect(existsSync(ran)).toBe(false);
-    } finally {
-      rmSync(home, { recursive: true, force: true });
+  it.skipIf(shell === "" || process.platform === "win32")(`finds an agent ${name} reaches only through an alias as the file it names, never running it (#3727)`, () => withTempDir("ovis-alias-", async (home) => {
+    const ran = join(home, "ran");
+    for (const file of [".claude/local/claude", "bin/codex", "bin/gemini", "bin/amp"]) {
+      mkdirSync(join(home, file, ".."), { recursive: true });
+      writeFileSync(join(home, file), `#!/bin/sh\necho "$0" >> '${ran}'\n`, { mode: 0o755 });
     }
-  });
+    const rc = "alias claude=~/.claude/local/claude\nalias codex='~/bin/codex'\nalias gemini='~/bin/gemini --yolo'\nalias amp='$HOME/bin/amp'\n";
+    // what a pane's shell reads: zsh's .zshrc, and for bash's login shell .bash_profile
+    writeFileSync(join(home, name === "zsh" ? ".zshrc" : ".bash_profile"), rc);
+    const probe = agentPathProbe({ shell, env: { HOME: home, ZDOTDIR: home, PATH: "/usr/bin:/bin" }, aliases: ["claude", "codex", "gemini", "amp", "kimi"] });
+    const locate = catalogLocator({ probe, servicePath: () => "/nonexistent" });
+    expect(await locate("claude")).toBe(join(home, ".claude/local/claude"));
+    expect(await locate("codex")).toBe(join(home, "bin/codex"));
+    for (const other of ["gemini", "amp", "kimi"]) expect(await locate(other)).toBeNull();
+    expect(locate.alias?.("claude")).toBe(join(home, ".claude/local/claude"));
+    const detector = new AgentDetector({ home, locate });
+    expect(await detector.aliasTarget("claude")).toBe(join(home, ".claude/local/claude"));
+    // a copy on the PATH wins over the alias, as before: that copy is detected and started by name
+    mkdirSync(join(home, "path"), { recursive: true });
+    writeFileSync(join(home, "path/claude"), "#!/bin/sh\n", { mode: 0o755 });
+    const onPath = catalogLocator({ probe: agentPathProbe({ shell, env: { HOME: home, ZDOTDIR: home, PATH: `${join(home, "path")}:/usr/bin:/bin` }, aliases: ["claude"] }), servicePath: () => "/nonexistent" });
+    expect(await onPath("claude")).toBe(join(home, "path/claude"));
+    expect(await new AgentDetector({ home, locate: onPath }).aliasTarget("claude")).toBeNull();
+    // nor when the alias names that same PATH file: the agent is started by name, as before
+    writeFileSync(join(home, name === "zsh" ? ".zshrc" : ".bash_profile"), `${rc}alias claude=${join(home, "path/claude")}\n`);
+    const same = catalogLocator({ probe: agentPathProbe({ shell, env: { HOME: home, ZDOTDIR: home, PATH: `${join(home, "path")}:/usr/bin:/bin` }, aliases: ["claude"] }), servicePath: () => "/nonexistent" });
+    expect(await same("claude")).toBe(join(home, "path/claude"));
+    expect(await new AgentDetector({ home, locate: same }).aliasTarget("claude")).toBeNull();
+    expect(existsSync(ran)).toBe(false);
+  }));
 }
 
 it("service miss resolves the same executable for offer and start", async () => {

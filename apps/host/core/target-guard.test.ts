@@ -7,6 +7,7 @@
  * #6671, #6646, #6647, #6651, #6654, #6659, #6667, #6691, #6665.
  */
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
+import { withTempDir } from "../../../packages/protocol/fs-test-helpers.ts";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -292,55 +293,50 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
     expect(reply.pending?.error?.code).toBe("pending_target_changed");
   });
 
-  it("#6651 (AGENT-GAP): fails closed on transitional no-agent snapshot while Agy owns pane, but allows new sends after Agy exits to another agent or shell", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agy-reuse-"));
+  it("#6651 (AGENT-GAP): fails closed on transitional no-agent snapshot while Agy owns pane, but allows new sends after Agy exits to another agent or shell", () => withTempDir("agy-reuse-", async (root) => {
     const session = "00000000-0000-4000-8000-000000000009";
     const presenceDir = join(root, "presence");
     const logsDir = join(root, "brain", session, ".system_generated", "logs");
     const lockPath = join(presenceDir, `${session}.lock`);
     const ledgerPath = join(logsDir, "transcript_full.jsonl");
     const paneId = `p-reuse-${crypto.randomUUID()}`;
-    try {
-      mkdirSync(presenceDir, { recursive: true });
-      mkdirSync(logsDir, { recursive: true });
-      writeFileSync(lockPath, "");
-      writeFileSync(ledgerPath, '{"step_index":0,"type":"USER_INPUT"}\n');
+    mkdirSync(presenceDir, { recursive: true });
+    mkdirSync(logsDir, { recursive: true });
+    writeFileSync(lockPath, "");
+    writeFileSync(ledgerPath, '{"step_index":0,"type":"USER_INPUT"}\n');
 
-      // 1. Agy actively owns the pane.
-      let agyAlive = true;
-      spyOn(herdr, "paneProcessInfo").mockResolvedValue({
-        pane_id: paneId, shell_pid: 1000, foreground_processes: [{ pid: process.pid, name: "agy", argv: ["agy"] }],
-      } as Awaited<ReturnType<typeof herdr.paneProcessInfo>>);
-      spyOn(agyPresence, "heldPaths").mockResolvedValue([lockPath]);
-      spyOn(agyPresence, "processIdentity").mockImplementation(() => {
-        if (!agyAlive) throw Object.assign(new Error("process exited"), { code: "ESRCH" });
-        return { started: "1000" };
-      });
-      if (process.platform === "linux" || process.platform === "darwin") {
-        expect(await agyStore.resolveAgyStore({ agent: "agy", pane_id: paneId })).not.toBeNull();
-        expect(agyStore.agyOwnsPane(paneId)).toBe(true);
+    // 1. Agy actively owns the pane.
+    let agyAlive = true;
+    spyOn(herdr, "paneProcessInfo").mockResolvedValue({
+      pane_id: paneId, shell_pid: 1000, foreground_processes: [{ pid: process.pid, name: "agy", argv: ["agy"] }],
+    } as Awaited<ReturnType<typeof herdr.paneProcessInfo>>);
+    spyOn(agyPresence, "heldPaths").mockResolvedValue([lockPath]);
+    spyOn(agyPresence, "processIdentity").mockImplementation(() => {
+      if (!agyAlive) throw Object.assign(new Error("process exited"), { code: "ESRCH" });
+      return { started: "1000" };
+    });
+    if (process.platform === "linux" || process.platform === "darwin") {
+      expect(await agyStore.resolveAgyStore({ agent: "agy", pane_id: paneId })).not.toBeNull();
+      expect(agyStore.agyOwnsPane(paneId)).toBe(true);
 
-        // Transitional agent: null snapshot while Agy is still alive must fail closed!
-        const duringAgy = captureSubmittedTarget(paneId, false, () => null, false);
-        expect(duringAgy.agyOwned).toBe(true);
-        expect(() => verifyAgyArrival(duringAgy, { agent: null })).toThrow(/terminal or agent session changed/);
+      // Transitional agent: null snapshot while Agy is still alive must fail closed!
+      const duringAgy = captureSubmittedTarget(paneId, false, () => null, false);
+      expect(duringAgy.agyOwned).toBe(true);
+      expect(() => verifyAgyArrival(duringAgy, { agent: null })).toThrow(/terminal or agent session changed/);
 
-        // A later submission can use the pane after Agy exits.
-        agyAlive = false;
-        const afterExit = captureSubmittedTarget(paneId, false, () => null, false);
-        expect(afterExit.agyOwned).toBe(false);
-        expect(() => verifyAgyArrival(afterExit, { agent: "codex" }, true)).not.toThrow();
-        expect(() => verifyAgyArrival(afterExit, { agent: null }, true)).not.toThrow();
-      } else {
-        spyOn(agyStore, "agyOwnsPane").mockReturnValue(true);
-        spyOn(agyStore, "agyVisit").mockReturnValue("visit-A");
-        const submitted = captureSubmittedTarget(paneId, false, () => null, false);
-        expect(() => verifyAgyArrival(submitted, { agent: null })).toThrow(/terminal or agent session changed/);
-      }
-    } finally {
-      rmSync(root, { recursive: true, force: true });
+      // A later submission can use the pane after Agy exits.
+      agyAlive = false;
+      const afterExit = captureSubmittedTarget(paneId, false, () => null, false);
+      expect(afterExit.agyOwned).toBe(false);
+      expect(() => verifyAgyArrival(afterExit, { agent: "codex" }, true)).not.toThrow();
+      expect(() => verifyAgyArrival(afterExit, { agent: null }, true)).not.toThrow();
+    } else {
+      spyOn(agyStore, "agyOwnsPane").mockReturnValue(true);
+      spyOn(agyStore, "agyVisit").mockReturnValue("visit-A");
+      const submitted = captureSubmittedTarget(paneId, false, () => null, false);
+      expect(() => verifyAgyArrival(submitted, { agent: null })).toThrow(/terminal or agent session changed/);
     }
-  });
+  }));
 
   it("rejects a delayed Codex image-path submission when the thread switches while awaiting the serialized lane", async () => {
     spyOn(piMod, "piTranscriptPath").mockResolvedValue(null);
@@ -416,8 +412,7 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
     expect(steerResult()).toMatchObject({ ok: false, code: "pending_target_changed" });
   });
 
-  it.skipIf(process.platform !== "linux" && process.platform !== "darwin")("#6651 (LEDGER-ABA): mints a new Agy visit when transcript inode is swapped A -> B -> A", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agy-aba-"));
+  it.skipIf(process.platform !== "linux" && process.platform !== "darwin")("#6651 (LEDGER-ABA): mints a new Agy visit when transcript inode is swapped A -> B -> A", () => withTempDir("agy-aba-", async (root) => {
     const session = "00000000-0000-4000-8000-000000000001";
     const presenceDir = join(root, "presence");
     const logsDir = join(root, "brain", session, ".system_generated", "logs");
@@ -425,49 +420,45 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
     const ledgerPath = join(logsDir, "transcript_full.jsonl");
     const backupA = join(logsDir, "backup-a.jsonl");
     const otherB = join(logsDir, "other-b.jsonl");
-    try {
-      mkdirSync(presenceDir, { recursive: true });
-      mkdirSync(logsDir, { recursive: true });
-      writeFileSync(lockPath, "");
-      writeFileSync(ledgerPath, '{"step_index":0,"type":"USER_INPUT"}\n');
-      writeFileSync(otherB, '{"step_index":0,"type":"USER_INPUT"}\n');
+    mkdirSync(presenceDir, { recursive: true });
+    mkdirSync(logsDir, { recursive: true });
+    writeFileSync(lockPath, "");
+    writeFileSync(ledgerPath, '{"step_index":0,"type":"USER_INPUT"}\n');
+    writeFileSync(otherB, '{"step_index":0,"type":"USER_INPUT"}\n');
 
-      const paneId = `p-aba-${crypto.randomUUID()}`;
-      spyOn(herdr, "paneProcessInfo").mockResolvedValue({
-        pane_id: paneId, shell_pid: 1000, foreground_processes: [{ pid: process.pid, name: "agy", argv: ["agy"] }],
-      } as Awaited<ReturnType<typeof herdr.paneProcessInfo>>);
-      spyOn(agyPresence, "heldPaths").mockResolvedValue([lockPath]);
-      spyOn(agyPresence, "processIdentity").mockReturnValue({ started: "1000" });
+    const paneId = `p-aba-${crypto.randomUUID()}`;
+    spyOn(herdr, "paneProcessInfo").mockResolvedValue({
+      pane_id: paneId, shell_pid: 1000, foreground_processes: [{ pid: process.pid, name: "agy", argv: ["agy"] }],
+    } as Awaited<ReturnType<typeof herdr.paneProcessInfo>>);
+    spyOn(agyPresence, "heldPaths").mockResolvedValue([lockPath]);
+    spyOn(agyPresence, "processIdentity").mockReturnValue({ started: "1000" });
 
-      const pane = { agent: "agy", pane_id: paneId };
-      // 1. Observe inode A
-      const s1 = await agyStore.resolveAgyStore(pane);
-      expect(s1).not.toBeNull();
-      const visit1 = agyStore.agyVisit(paneId);
-      expect(visit1).toBeDefined();
+    const pane = { agent: "agy", pane_id: paneId };
+    // 1. Observe inode A
+    const s1 = await agyStore.resolveAgyStore(pane);
+    expect(s1).not.toBeNull();
+    const visit1 = agyStore.agyVisit(paneId);
+    expect(visit1).toBeDefined();
 
-      // 2. Replace ledger with another regular file (inode B) and observe
-      renameSync(ledgerPath, backupA);
-      renameSync(otherB, ledgerPath);
-      const s2 = await agyStore.resolveAgyStore(pane);
-      expect(s2).not.toBeNull();
-      const visit2 = agyStore.agyVisit(paneId);
-      expect(visit2).toBeDefined();
-      expect(visit2).not.toBe(visit1);
+    // 2. Replace ledger with another regular file (inode B) and observe
+    renameSync(ledgerPath, backupA);
+    renameSync(otherB, ledgerPath);
+    const s2 = await agyStore.resolveAgyStore(pane);
+    expect(s2).not.toBeNull();
+    const visit2 = agyStore.agyVisit(paneId);
+    expect(visit2).toBeDefined();
+    expect(visit2).not.toBe(visit1);
 
-      // Restoring the original file must not restore its old visit.
-      renameSync(ledgerPath, otherB);
-      renameSync(backupA, ledgerPath);
-      const s3 = await agyStore.resolveAgyStore(pane);
-      expect(s3).not.toBeNull();
-      const visit3 = agyStore.agyVisit(paneId);
-      expect(visit3).toBeDefined();
-      expect(visit3).not.toBe(visit2);
-      expect(visit3).not.toBe(visit1);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
+    // Restoring the original file must not restore its old visit.
+    renameSync(ledgerPath, otherB);
+    renameSync(backupA, ledgerPath);
+    const s3 = await agyStore.resolveAgyStore(pane);
+    expect(s3).not.toBeNull();
+    const visit3 = agyStore.agyVisit(paneId);
+    expect(visit3).toBeDefined();
+    expect(visit3).not.toBe(visit2);
+    expect(visit3).not.toBe(visit1);
+  }));
 
   it("#6667: agy steering withholds Alt+M on late log append during screen refresh and does not report silent success on idle without receipt", async () => {
     const BAR = "─".repeat(40);
@@ -965,8 +956,7 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
     expect(parsePrompt("pi", staleScreen)).toBeNull();
   });
 
-  it("#6691: verifies both the conversation and input focus around the last lookup", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codex-queued-guard-"));
+  it("#6691: verifies both the conversation and input focus around the last lookup", () => withTempDir("codex-queued-guard-", async (root) => {
     const home = join(root, "codex");
     const rolloutA = join(home, "sessions", "rollout-a.jsonl");
     const rolloutB = join(home, "sessions", "rollout-b.jsonl");
@@ -975,54 +965,50 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
     const openMenu = (at: number) => `\n• ${said}\n• Queued follow-up inputs\n  1 of 1\n  Which split?\n  ${at === 0 ? "›" : " "} 1. train\n  ${at === 1 ? "›" : " "} 2. test\n  ${at === 2 ? "›" : " "} 3. Other\n  enter submit   ctrl+] skip   alt+↓ main prompt\n`;
     const item = (payload: unknown) => `${JSON.stringify({ type: "response_item", payload })}\n`;
     const ask = (call: string) => item({ type: "function_call", name: "request_user_input_async", call_id: call, arguments: JSON.stringify({ questions: [{ title: "Which split?", options: ["train", "test"] }] }) });
-    try {
-      mkdirSync(join(home, "sessions"), { recursive: true });
-      writeFileSync(rolloutA, `${JSON.stringify({ type: "session_meta", payload: { id: "thread-a", source: "cli" } })}\n${item({ type: "message", role: "assistant", content: [{ type: "output_text", text: said }] })}${ask("call_1")}`);
-      writeFileSync(rolloutB, `${JSON.stringify({ type: "session_meta", payload: { id: "thread-b", source: "cli" } })}\n${item({ type: "message", role: "assistant", content: [{ type: "output_text", text: said }] })}${ask("call_2")}`);
+    mkdirSync(join(home, "sessions"), { recursive: true });
+    writeFileSync(rolloutA, `${JSON.stringify({ type: "session_meta", payload: { id: "thread-a", source: "cli" } })}\n${item({ type: "message", role: "assistant", content: [{ type: "output_text", text: said }] })}${ask("call_1")}`);
+    writeFileSync(rolloutB, `${JSON.stringify({ type: "session_meta", payload: { id: "thread-b", source: "cli" } })}\n${item({ type: "message", role: "assistant", content: [{ type: "output_text", text: said }] })}${ask("call_2")}`);
 
-      let activeScreen = collapsed;
-      let activeRollout = rolloutA;
-      let pathReads = 0;
-      let moveCursorAt = 0;
-      let switchRolloutAt = 0;
-      let screenReads = 0;
+    let activeScreen = collapsed;
+    let activeRollout = rolloutA;
+    let pathReads = 0;
+    let moveCursorAt = 0;
+    let switchRolloutAt = 0;
+    let screenReads = 0;
 
-      spyOn(codexMod, "paneCodexHomePlaced").mockResolvedValue({ placed: true, home });
-      spyOn(codexMod, "codexTranscriptPath").mockImplementation(async () => {
-        pathReads++;
-        if (pathReads === moveCursorAt) activeScreen = openMenu(1);
-        return { path: activeRollout } as Awaited<ReturnType<typeof codexMod.codexTranscriptPath>>;
-      });
-      spyOn(herdr, "paneRead").mockImplementation(async () => {
-        screenReads++;
-        if (screenReads === switchRolloutAt) activeRollout = rolloutB;
-        return { text: activeScreen } as Awaited<ReturnType<typeof herdr.paneRead>>;
-      });
+    spyOn(codexMod, "paneCodexHomePlaced").mockResolvedValue({ placed: true, home });
+    spyOn(codexMod, "codexTranscriptPath").mockImplementation(async () => {
+      pathReads++;
+      if (pathReads === moveCursorAt) activeScreen = openMenu(1);
+      return { path: activeRollout } as Awaited<ReturnType<typeof codexMod.codexTranscriptPath>>;
+    });
+    spyOn(herdr, "paneRead").mockImplementation(async () => {
+      screenReads++;
+      if (screenReads === switchRolloutAt) activeRollout = rolloutB;
+      return { text: activeScreen } as Awaited<ReturnType<typeof herdr.paneRead>>;
+    });
 
-      const read = await readKnownPrompt("p", { cwd: root, agent_status: "working", agent_session: null }, "codex", home);
-      expect(read.prompt).not.toBeNull();
-      const queued = parsedByPublicPrompt.get(read.prompt!)!;
-      const menu = parsePrompt("codex", openMenu(0))!;
-      expect(menu.responder).toBe("codex-async-question");
+    const read = await readKnownPrompt("p", { cwd: root, agent_status: "working", agent_session: null }, "codex", home);
+    expect(read.prompt).not.toBeNull();
+    const queued = parsedByPublicPrompt.get(read.prompt!)!;
+    const menu = parsePrompt("codex", openMenu(0))!;
+    expect(menu.responder).toBe("codex-async-question");
 
-      const check = ({ switchAt = 0, moveAt = 0 } = {}) => {
-        activeScreen = openMenu(0);
-        activeRollout = rolloutA;
-        pathReads = screenReads = 0;
-        switchRolloutAt = switchAt;
-        moveCursorAt = moveAt;
-        return queuedQuestionCurrent("p", queued, { menu, cursor: 0 });
-      };
-      expect(await check()).toBe(true);
-      const views = screenReads;
-      expect(views).toBeGreaterThan(0);
-      for (let switchAt = 1; switchAt <= views; switchAt++) expect(await check({ switchAt })).toBe(false);
-      expect(await check({ moveAt: 2 })).toBe(false);
-      expect(await check({ moveAt: 3 })).toBe(false);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
+    const check = ({ switchAt = 0, moveAt = 0 } = {}) => {
+      activeScreen = openMenu(0);
+      activeRollout = rolloutA;
+      pathReads = screenReads = 0;
+      switchRolloutAt = switchAt;
+      moveCursorAt = moveAt;
+      return queuedQuestionCurrent("p", queued, { menu, cursor: 0 });
+    };
+    expect(await check()).toBe(true);
+    const views = screenReads;
+    expect(views).toBeGreaterThan(0);
+    for (let switchAt = 1; switchAt <= views; switchAt++) expect(await check({ switchAt })).toBe(false);
+    expect(await check({ moveAt: 2 })).toBe(false);
+    expect(await check({ moveAt: 3 })).toBe(false);
+  }));
 
   it("keeps ambiguous fallback Enter timeouts uncertain under command_key instead of returning FALLBACK_ENTER_WITHHELD_MESSAGE", async () => {
     const pane = { pane_id: "p", terminal_id: "t1", agent: null, agent_status: "idle", agent_session: null, cwd: "/w" };

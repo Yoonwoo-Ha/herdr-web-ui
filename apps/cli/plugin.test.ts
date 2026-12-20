@@ -99,6 +99,11 @@ async function pcOffRealPorts<T extends { app: { port: number }; close(): Promis
 }
 const serveOffRealPorts = ((options: Parameters<typeof Bun.serve>[0]) => offRealPorts(() => Bun.serve(options))) as typeof Bun.serve;
 
+function loopback(fetch: (request: Request) => Response | Promise<Response>, hostname = "127.0.0.1") {
+  const server = serveOffRealPorts({ hostname, port: 0, fetch });
+  return { port: server.port!, [Symbol.asyncDispose]: () => server.stop(true) };
+}
+
 /**
  * The command's environment. PORT is a quiet port unless `extra` names it: with none, the command would ask DEFAULT_PORT
  * (7317), where this PC's own Ovis answers. A test of the port a command finds without PORT passes `PORT: undefined`
@@ -1180,74 +1185,54 @@ describe("port", () => {
     expect((await run("status", { PORT: undefined })).out).toContain("down http://127.0.0.1:1");
   });
 
-  it("does not start on another port when the PORT the user set cannot be opened, and says so", async () => {
-    const holder = serveOffRealPorts({ hostname: "127.0.0.1", port: 0, fetch: () => new Response(null, { status: 404 }) });
-    try {
-      writeFileSync(join(configDir, ".env"), `PORT=${holder.port}\n`);
-      const started = await run("start");
-      expect(started.exitCode).toBe(1);
-      expect(started.err).toContain(`port ${holder.port} on 127.0.0.1 cannot be opened`);
-      expect(started.err).toContain(`Set another PORT in ${join(configDir, ".env")}`);
-      expect(readFileSync(join(scratch, "state", "server.log"), "utf8")).toContain(`start: port ${holder.port} on 127.0.0.1 cannot be opened`);
-      expect(existsSync(join(scratch, "state", "server.pid"))).toBe(false);
-      expect(existsSync(join(scratch, ".config", "ovis", "plugin-port"))).toBe(false);
-    } finally { await holder.stop(true); }
+  it.each(["404", "HTML", "ok", "wrong bridge", "failed bridge"])("keeps a configured port and rejects another server's %s reply", async (reply) => {
+    await using holder = loopback((request) => {
+      if (reply === "404") return new Response(null, { status: 404 });
+      if (reply === "HTML") return new Response("<html>not us</html>", { headers: { "content-type": "text/html" } });
+      if (reply === "ok") return Response.json({ ok: true });
+      if (new URL(request.url).searchParams.get("scope") !== "bridge") {
+        return Response.json({ error: { code: "unavailable", message: "not us" } }, { status: 503 });
+      }
+      return reply === "wrong bridge" ? Response.json({ ok: true }) : Response.json(BRIDGE_HEALTH, { status: 503 });
+    });
+    const file = join(configDir, ".env");
+    writeFileSync(file, `PORT=${holder.port}\n`);
+    const started = await run("start");
+    const blocked = `port ${holder.port} on 127.0.0.1 cannot be opened`;
+    expect(started.exitCode).toBe(1);
+    expect(started.err).toContain(blocked);
+    expect(started.out).not.toContain("already running");
+    expect(started.err).not.toContain("Ovis is running");
+    expect(started.err).toContain(`Set another PORT in ${file}`);
+    expect(readFileSync(join(scratch, "state", "server.log"), "utf8")).toContain(`start: ${blocked}`);
+    expect(existsSync(join(scratch, "state", "server.pid"))).toBe(false);
+    expect(existsSync(join(scratch, ".config", "ovis", "plugin-port"))).toBe(false);
   });
 
-  it("does not take another program's 200 on the port for the app", async () => {
-    const stranger = serveOffRealPorts({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("<html>not us</html>", { headers: { "content-type": "text/html" } }) });
-    try {
-      writeFileSync(join(configDir, ".env"), `PORT=${stranger.port}\n`);
-      const started = await run("start");
-      expect(started.out).not.toContain("already running");
-      expect(started.exitCode).toBe(1);
-      expect(started.err).toContain(`port ${stranger.port} on 127.0.0.1 cannot be opened`);
-    } finally { await stranger.stop(true); }
-  });
+  function recordPort(port: number) {
+    keep(port);
+    mkdirSync(join(scratch, "state"), { recursive: true });
+    writeFileSync(join(scratch, "state", "server.pid"), `${process.pid}\n`);
+  }
 
-  it("does not take another program's JSON, or the app's shape with a failing status, for the app's bridge health", async () => {
-    for (const bridge of [Response.json({ ok: true }), Response.json(BRIDGE_HEALTH, { status: 503 })]) {
-      const stranger = serveOffRealPorts({
-        hostname: "127.0.0.1",
-        port: 0,
-        fetch: (request) => new URL(request.url).searchParams.get("scope") === "bridge"
-          ? bridge.clone()
-          : Response.json({ error: { code: "unavailable", message: "not us" } }, { status: 503 }),
-      });
-      try {
-        writeFileSync(join(configDir, ".env"), `PORT=${stranger.port}\n`);
-        const started = await run("start");
-        expect(started.err).not.toContain("Ovis is running");
-        expect(started.exitCode).toBe(1);
-        expect(started.err).toContain(`port ${stranger.port} on 127.0.0.1 cannot be opened`);
-      } finally { await stranger.stop(true); }
-    }
-  });
+  function expectKept(port: number) {
+    expect(readFileSync(join(scratch, ".config", "ovis", "plugin-port"), "utf8")).toBe(`${port}\n`);
+    expect(readFileSync(join(scratch, "state", "server.pid"), "utf8")).toBe(`${process.pid}\n`);
+  }
 
-  it("does not take another program answering ok on both health URLs for the app", async () => {
-    const stranger = serveOffRealPorts({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json({ ok: true }) });
-    try {
-      writeFileSync(join(configDir, ".env"), `PORT=${stranger.port}\n`);
-      const started = await run("start");
-      expect(started.out).not.toContain("already running");
-      expect(started.exitCode).toBe(1);
-      expect(started.err).toContain(`port ${stranger.port} on 127.0.0.1 cannot be opened`);
-    } finally { await stranger.stop(true); }
-  });
-
-  it("follows a start that is coming up on another port instead of opening a second server", async () => {
-    const ours = serveOffRealPorts({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json(APP_HEALTH) });
-    const stranger = serveOffRealPorts({ hostname: "127.0.0.1", port: 0, fetch: () => { keep(ours.port!); return new Response(null, { status: 404 }); } });
-    try {
-      keep(stranger.port!);
-      mkdirSync(join(scratch, "state"), { recursive: true });
-      writeFileSync(join(scratch, "state", "server.pid"), `${process.pid}\n`);
-      const started = await run("start", { PORT: undefined });
-      expect(started.out).toContain(`already running at http://127.0.0.1:${ours.port}`);
-      expect(started.exitCode).toBe(0);
-      expect(readFileSync(join(scratch, "state", "server.pid"), "utf8")).toBe(`${process.pid}\n`);
-      expect(readFileSync(join(scratch, ".config", "ovis", "plugin-port"), "utf8")).toBe(`${ours.port}\n`);
-    } finally { await Promise.all([ours.stop(true), stranger.stop(true)]); }
+  it.each([1, 2])("follows a start that moves to another port during health check %i", async (moveAt) => {
+    await using ours = loopback(() => Response.json(APP_HEALTH));
+    let asked = 0;
+    await using stranger = loopback(() => {
+      if (++asked === moveAt) keep(ours.port);
+      return new Response(null, { status: 404 });
+    });
+    recordPort(stranger.port);
+    const started = await run("start", { PORT: undefined });
+    expect(started.out, started.err).toContain(`already running at http://127.0.0.1:${ours.port}`);
+    expect(started.exitCode).toBe(0);
+    expect(asked).toBe(moveAt);
+    expectKept(ours.port);
   });
 
   const ipv6 = (() => {
@@ -1258,76 +1243,50 @@ describe("port", () => {
   })();
 
   it.skipIf(!ipv6)("with OVIS_IPV6_LOOPBACK=1, does not start on a PORT that ::1 cannot open, though 127.0.0.1 can", async () => {
-    const holder = serveOffRealPorts({ hostname: "::1", port: 0, fetch: () => new Response(null, { status: 404 }) });
+    await using holder = loopback(() => new Response(null, { status: 404 }), "::1");
     const root = join(scratch, "root");
     mkdirSync(join(root, "apps", "host"), { recursive: true });
-    writeFileSync(join(root, "apps", "host", "managed.ts"), `require("node:fs").writeFileSync(${JSON.stringify(join(scratch, "spawned"))}, ""); process.exit(1);\n`);
-    try {
-      const started = await run("start", { HERDR_PLUGIN_ROOT: root, PORT: String(holder.port), OVIS_IPV6_LOOPBACK: "1" });
-      expect(started.err).toContain(`port ${holder.port} on 127.0.0.1 cannot be opened`);
-      expect(started.exitCode).toBe(1);
-      expect(existsSync(join(scratch, "spawned"))).toBe(false);
-    } finally { await holder.stop(true); }
+    writeFileSync(join(root, "apps", "host", "managed.ts"), `require("node:fs").writeFileSync(${JSON.stringify(join(scratch, "spawned"))}, "yes");`);
+    const started = await run("start", { HERDR_PLUGIN_ROOT: root, PORT: String(holder.port), OVIS_IPV6_LOOPBACK: "1" });
+    expect(started.err).toContain(`port ${holder.port} on 127.0.0.1 cannot be opened`);
+    expect(started.exitCode).toBe(1);
+    expect(existsSync(join(scratch, "spawned"))).toBe(false);
   });
 
-  it("follows a start that moves to another port while it waits on its own port, and finds its server there", async () => {
-    const ours = serveOffRealPorts({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json(APP_HEALTH) });
-    let asked = 0;
-    // its second request is the start's health check in its turn, after it read the kept port: the move comes after that
-    const stranger = serveOffRealPorts({ hostname: "127.0.0.1", port: 0, fetch: () => { if (++asked >= 2) keep(ours.port!); return new Response(null, { status: 404 }); } });
-    try {
-      keep(stranger.port!);
-      mkdirSync(join(scratch, "state"), { recursive: true });
-      writeFileSync(join(scratch, "state", "server.pid"), `${process.pid}\n`);
-      const started = await run("start", { PORT: undefined });
-      expect(started.out, started.err).toContain(`already running at http://127.0.0.1:${ours.port}`);
-      expect(started.exitCode).toBe(0);
-      expect(asked).toBe(2);
-    } finally { await Promise.all([ours.stop(true), stranger.stop(true)]); }
-  });
-
-  it("keeps the port of its own server that cannot reach herdr instead of moving the app (#428)", async () => {
-    const ours = serveOffRealPorts({
-      hostname: "127.0.0.1",
-      port: 0,
-      fetch: (request) => new URL(request.url).searchParams.get("scope") === "bridge"
-        ? Response.json(BRIDGE_HEALTH)
-        : Response.json({ error: { code: "connect_failed", message: "herdr socket unreachable" } }, { status: 502 }),
-    });
-    try {
-      keep(ours.port!);
-      mkdirSync(join(scratch, "state"), { recursive: true });
-      writeFileSync(join(scratch, "state", "server.pid"), `${process.pid}\n`);
-      // a start that moves anyway spawns no real server: there is no apps/host/managed.ts under this root
-      const started = await run("start", { HERDR_PLUGIN_ROOT: scratch, PORT: undefined });
-      expect(started.out).not.toContain("instead");
-      expect(started.exitCode).toBe(1);
-      expect(started.err).toContain(`Ovis is running at http://127.0.0.1:${ours.port} (pid ${process.pid}) but cannot reach herdr: herdr socket unreachable`);
-      expect(readFileSync(join(scratch, ".config", "ovis", "plugin-port"), "utf8")).toBe(`${ours.port}\n`);
-      expect(readFileSync(join(scratch, "state", "server.pid"), "utf8")).toBe(`${process.pid}\n`);
-    } finally { await ours.stop(true); }
-  }, 40_000);
-
-  it("reports its own server as running when herdr comes back while start asks why it cannot reach it", async () => {
+  it.each([false, true])("keeps its own port while herdr is unreachable (#428, recovers during diagnosis: %s)", async (recovers) => {
+    // Only the spawned command's retry clock is virtual. Every health request still crosses the loopback socket.
+    const preload = join(scratch, "retry-clock.js");
+    const log = join(scratch, "waits");
+    writeFileSync(preload, `
+      import { writeFileSync } from "node:fs";
+      const waits = [];
+      let now = Date.now();
+      Date.now = () => now;
+      Bun.sleep = async ms => { waits.push(ms); now += ms; };
+      process.on("exit", () => writeFileSync(${JSON.stringify(log)}, JSON.stringify(waits)));
+    `);
     let afterBridge = -1;
-    const ours = serveOffRealPorts({
-      hostname: "127.0.0.1",
-      port: 0,
-      fetch: (request) => {
-        if (new URL(request.url).searchParams.get("scope") === "bridge") { afterBridge = 0; return Response.json(BRIDGE_HEALTH); }
-        if (afterBridge >= 0 && afterBridge++ >= 1) return Response.json(APP_HEALTH);
-        return Response.json({ error: { code: "connect_failed", message: "herdr socket unreachable" } }, { status: 502 });
-      },
+    await using ours = loopback((request) => {
+      if (new URL(request.url).searchParams.get("scope") === "bridge") {
+        afterBridge = 0;
+        return Response.json(BRIDGE_HEALTH);
+      }
+      if (recovers && afterBridge >= 0 && afterBridge++ >= 1) return Response.json(APP_HEALTH);
+      return Response.json({ error: { code: "connect_failed", message: "herdr socket unreachable" } }, { status: 502 });
     });
-    try {
-      keep(ours.port!);
-      mkdirSync(join(scratch, "state"), { recursive: true });
-      writeFileSync(join(scratch, "state", "server.pid"), `${process.pid}\n`);
-      const started = await run("start", { HERDR_PLUGIN_ROOT: scratch, PORT: undefined });
+    recordPort(ours.port);
+    const started = await run("start", { HERDR_PLUGIN_ROOT: scratch, PORT: undefined }, { preload });
+    expect(JSON.parse(readFileSync(log, "utf8"))).toEqual(Array(80).fill(250));
+    expectKept(ours.port);
+    if (recovers) {
       expect(started.err).not.toContain("cannot reach herdr");
       expect(started.exitCode).toBe(0);
       expect(started.out).toContain(`Ovis already running at http://127.0.0.1:${ours.port}`);
-    } finally { await ours.stop(true); }
+    } else {
+      expect(started.out).not.toContain("instead");
+      expect(started.exitCode).toBe(1);
+      expect(started.err).toContain(`Ovis is running at http://127.0.0.1:${ours.port} (pid ${process.pid}) but cannot reach herdr: herdr socket unreachable`);
+    }
   }, 40_000);
 });
 

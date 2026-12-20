@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
+import { withTempDir } from "../../packages/protocol/fs-test-helpers.ts";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, symlinkSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { repo } from "../source-scan.ts";
 import { AGENT_FOLDERS, CYCLES, LINT_CORRECTNESS, LONG_FILES, SUPPRESSIONS, VIOLATIONS } from "./measure.ts";
@@ -260,22 +260,17 @@ describe("the tighten command line", () => {
     expect(writes).toEqual([]);
   });
 
-  it("refuses, run from outside the repository, measures written over a record by its path or a symlink, and leaves the record as it was", () => {
-    const outside = mkdtempSync(join(tmpdir(), "ovis-tighten-"));
+  it("refuses, run from outside the repository, measures written over a record by its path or a symlink, and leaves the record as it was", () => withTempDir("ovis-tighten-", (outside) => {
     const record = join(repo, "scripts", "turn-waits.json");
     const before = readFileSync(record, "utf8");
-    try {
-      symlinkSync(record, join(outside, "link.json"));
-      for (const measured of [record, "link.json"]) {
-        const run = spawnSync(process.execPath, [join(repo, "scripts", "ratchets", "tighten.ts"), "--measured", measured], { cwd: outside, encoding: "utf8" });
-        expect(run.status).not.toBe(0);
-        expect(run.stderr).toContain("is inside the repository");
-      }
-      expect(readFileSync(record, "utf8")).toBe(before);
-    } finally {
-      rmSync(outside, { recursive: true, force: true });
+    symlinkSync(record, join(outside, "link.json"));
+    for (const measured of [record, "link.json"]) {
+      const run = spawnSync(process.execPath, [join(repo, "scripts", "ratchets", "tighten.ts"), "--measured", measured], { cwd: outside, encoding: "utf8" });
+      expect(run.status).not.toBe(0);
+      expect(run.stderr).toContain("is inside the repository");
     }
-  });
+    expect(readFileSync(record, "utf8")).toBe(before);
+  }));
 
   it("resolves the files the caller names against the caller's folder, and nothing else", () => {
     const cwd = join(sep, "home", "me", "elsewhere");

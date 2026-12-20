@@ -1,4 +1,4 @@
-import { spyOn } from "bun:test";
+import { expect, spyOn } from "bun:test";
 import * as agy from "./agy-selection.ts";
 import * as claudeSessions from "../agents/claude/claude-sessions.ts";
 import { forgetAbsentClaudePanes } from "../agents/claude/claude-selection.ts";
@@ -60,26 +60,33 @@ export async function withPane(agent: string, status: string, screen: string, ru
       if (!input.includes("\n")) return;
       const request = JSON.parse(input.split("\n")[0]!) as { id: string; method: string; params: { keys?: string[]; text?: string; format?: string; source?: string } };
       const answer = (result: unknown) => socket.end(`${JSON.stringify({ id: request.id, result })}\n`);
-      const snapshotDelay = request.method === "session.snapshot" ? pane.nextSnapshotDelay : undefined;
-      if (snapshotDelay !== undefined) pane.nextSnapshotDelay = undefined;
-      if (request.method === "session.snapshot") return void setTimeout(() => answer({ snapshot: { panes: Array.from({ length: 1 + (pane.more ?? 0) }, (_, index) => ({ pane_id: `p_${index + 1}`, agent: pane.agent, agent_status: pane.status, cwd: pane.cwd, ...(pane.omo ? { agent_session: { agent: "omo", kind: "path", value: pane.omo.path } } : {}) })), layouts: [] } }), snapshotDelay ?? 0);
+      if (request.method === "session.snapshot") {
+        const reply = () => answer({ snapshot: { panes: Array.from({ length: 1 + (pane.more ?? 0) }, (_, index) => ({ pane_id: `p_${index + 1}`, agent: pane.agent, agent_status: pane.status, cwd: pane.cwd, ...(pane.omo ? { agent_session: { agent: "omo", kind: "path", value: pane.omo.path } } : {}) })), layouts: [] } });
+        const delay = pane.nextSnapshotDelay;
+        pane.nextSnapshotDelay = undefined;
+        if (delay === undefined) return reply();
+        return void setTimeout(reply, delay);
+      }
       if (request.method === "pane.read") {
         pane.onRead?.();
         if (pane.nextReadFails) {
           pane.nextReadFails = false;
           return void socket.destroy();
         }
+        const screen = () => request.params.source === "visible" && pane.visibleScreen !== undefined ? pane.visibleScreen : request.params.format === "ansi" ? pane.viewport ?? pane.screen : pane.screen;
         const gate = pane.holdRead;
         if (gate) {
           pane.holdRead = undefined;
-          const text = request.params.source === "visible" && pane.visibleScreen !== undefined ? pane.visibleScreen : request.params.format === "ansi" ? pane.viewport ?? pane.screen : pane.screen;
+          const text = screen();
           pane.onReadHeld?.();
           return void gate.then(() => answer({ read: { text } }));
         }
         const once = pane.nextRead;
         pane.nextRead = undefined;
         if (once) return void setTimeout(() => answer({ read: { text: once.text } }), once.delay);
-        return void setTimeout(() => answer({ read: { text: request.params.source === "visible" && pane.visibleScreen !== undefined ? pane.visibleScreen : request.params.format === "ansi" ? pane.viewport ?? pane.screen : pane.screen } }), pane.readDelay ?? 0);
+        const reply = () => answer({ read: { text: screen() } });
+        if (pane.readDelay === undefined) return reply();
+        return void setTimeout(reply, pane.readDelay);
       }
       if (request.method === "pane.process_info") {
         pane.onProcessInfo?.();
@@ -138,7 +145,24 @@ export async function answer(promptId: string, choice: { option_index?: number; 
   return { status: response.status, code: body.error?.code, answerTyped: body.error?.answer_typed };
 }
 
+export function withCard(agent: string, status: string, screen: string, run: (pane: Pane, prompt: InteractivePrompt) => Promise<void>) {
+  return withPane(agent, status, screen, async (pane) => {
+    const prompt = await card();
+    if (!prompt) throw new Error(`Expected a ${agent} prompt before answering`);
+    await run(pane, prompt);
+  });
+}
 
+export async function expectAnswer(pane: Pane, id: string, choice: Parameters<typeof answer>[1], status: 200 | 409, sent: string[]) {
+  expect(await answer(id, choice)).toEqual(status === 200 ? { status, code: undefined } : { status, code: "prompt_changed" });
+  expect(pane.sent).toEqual(sent);
+}
+
+/** A successful choice dismisses the panel. Delayed redraws and a panel that never closes have their own tests. */
+export function dismiss(pane: Pane) {
+  pane.screen = "";
+  pane.status = "working";
+}
 
 export const omoRule = "─".repeat(100);
 
@@ -246,12 +270,8 @@ export const gjcCustomScreen = (at = 0, draft: string | null = null, question = 
 
 export async function pastSettle(run: (advance: (ms: number) => void) => Promise<void>): Promise<void> {
     let now = Date.now() + 60_000;
-    const clock = spyOn(Date, "now").mockImplementation(() => now);
-    try {
-      await run((ms) => { now += ms; });
-    } finally {
-      clock.mockRestore();
-    }
+    using _clock = spyOn(Date, "now").mockImplementation(() => now);
+    await run((ms) => { now += ms; });
   }
 
 export const previewQuestion = (at: number): string => {

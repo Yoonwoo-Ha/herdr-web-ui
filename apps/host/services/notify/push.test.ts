@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, jest, spyOn } from "bun:test";
+import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
@@ -111,17 +112,14 @@ describe("push state", () => {
     expect(statSync(join(stateDir, "vapid.json")).mode & 0o777).toBe(0o600);
   });
 
-  it.skipIf(process.platform === "win32")("regression: takes others' write access away from the key pair before it is read", () => {
-    const dir = mkdtempSync(join(tmpdir(), "push-untrusted-"));
-    try {
-      chmodSync(dir, 0o777);
-      const key = createPushService({ loopbackHttp: true, stateDir: dir }).publicKey();
-      expect(statSync(dir).mode & 0o777).toBe(0o755);
-      chmodSync(join(dir, "vapid.json"), 0o666);
-      expect(createPushService({ loopbackHttp: true, stateDir: dir }).publicKey()).toBe(key);
-      expect(statSync(join(dir, "vapid.json")).mode & 0o777).toBe(0o644);
-    } finally { rmSync(dir, { recursive: true, force: true }); }
-  });
+  it.skipIf(process.platform === "win32")("regression: takes others' write access away from the key pair before it is read", () => withTempDir("push-untrusted-", (dir) => {
+    chmodSync(dir, 0o777);
+    const key = createPushService({ loopbackHttp: true, stateDir: dir }).publicKey();
+    expect(statSync(dir).mode & 0o777).toBe(0o755);
+    chmodSync(join(dir, "vapid.json"), 0o666);
+    expect(createPushService({ loopbackHttp: true, stateDir: dir }).publicKey()).toBe(key);
+    expect(statSync(join(dir, "vapid.json")).mode & 0o777).toBe(0o644);
+  }));
 
   it("refuses a malformed key file instead of rotating the key under every device", () => {
     writeFileSync(join(stateDir, "vapid.json"), "{}\n");

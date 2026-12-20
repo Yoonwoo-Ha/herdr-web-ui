@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { withTempDir } from "../packages/protocol/fs-test-helpers.ts";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -110,22 +111,17 @@ describe("the one column (a hosted-home build, where the hosted screen did not l
 });
 
 describe("the hosted page's typeface on the app's own pages", () => {
-  it("points each chunk of upstream's stylesheet at the file the demo carries, and fails for one it does not", () => {
-    const dir = mkdtempSync(join(tmpdir(), "pretendard-"));
-    try {
-      mkdirSync(join(dir, "demo/assets"), { recursive: true });
-      for (const file of ["PretendardVariable.subset.1-Ab12_x.woff2", "PretendardVariable.subset.10-Zz9.woff2", "index-Q1.js"]) writeFileSync(join(dir, "demo/assets", file), "");
-      const face = (n: number) => `@font-face { src: url(./woff2-dynamic-subset/PretendardVariable.subset.${n}.woff2) format('woff2-variations'); }\n`;
-      writeFileSync(join(dir, "source.css"), face(1) + face(10));
-      expect(pretendardCss(join(dir, "source.css"), join(dir, "demo"))).toBe(
-        "@font-face { src: url(./demo/assets/PretendardVariable.subset.1-Ab12_x.woff2) format('woff2-variations'); }\n" +
-        "@font-face { src: url(./demo/assets/PretendardVariable.subset.10-Zz9.woff2) format('woff2-variations'); }\n");
-      writeFileSync(join(dir, "source.css"), face(2));
-      expect(() => pretendardCss(join(dir, "source.css"), join(dir, "demo"))).toThrow("the demo carries no PretendardVariable.subset.2.woff2");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+  it("points each chunk of upstream's stylesheet at the file the demo carries, and fails for one it does not", () => withTempDir("pretendard-", (dir) => {
+    mkdirSync(join(dir, "demo/assets"), { recursive: true });
+    for (const file of ["PretendardVariable.subset.1-Ab12_x.woff2", "PretendardVariable.subset.10-Zz9.woff2", "index-Q1.js"]) writeFileSync(join(dir, "demo/assets", file), "");
+    const face = (n: number) => `@font-face { src: url(./woff2-dynamic-subset/PretendardVariable.subset.${n}.woff2) format('woff2-variations'); }\n`;
+    writeFileSync(join(dir, "source.css"), face(1) + face(10));
+    expect(pretendardCss(join(dir, "source.css"), join(dir, "demo"))).toBe(
+      "@font-face { src: url(./demo/assets/PretendardVariable.subset.1-Ab12_x.woff2) format('woff2-variations'); }\n" +
+      "@font-face { src: url(./demo/assets/PretendardVariable.subset.10-Zz9.woff2) format('woff2-variations'); }\n");
+    writeFileSync(join(dir, "source.css"), face(2));
+    expect(() => pretendardCss(join(dir, "source.css"), join(dir, "demo"))).toThrow("the demo carries no PretendardVariable.subset.2.woff2");
+  }));
 
   it("is linked by the connect page, which carries the stack's first family", () => {
     expect(readFileSync(join(import.meta.dir, "../apps/mobile/web/index.html"), "utf8")).toContain('<link rel="stylesheet" href="pretendard.css">');
@@ -455,36 +451,31 @@ describe("the hosted origin a build gives the native apps", () => {
     expect(appOrigin("https://100.64.0.1:8443")).toBe("https://100.64.0.1:8443");
   });
 
-  it("fails an iOS build whose bundled pages name another hosted origin than the native code trusts", () => {
-    const dir = mkdtempSync(join(tmpdir(), "hosted-origin-check-"));
+  it("fails an iOS build whose bundled pages name another hosted origin than the native code trusts", () => withTempDir("hosted-origin-check-", (dir) => {
     const check = (shellJs: string, origin: string, home = "hosted") => spawnSync("sh", [join(app, "ios/check-hosted-origin.sh"), shellJs, origin, home, "hosted", join(dir, "no-shell"), "build", "sh.ovis.app"], { encoding: "utf8" });
-    try {
-      const shellJs = join(dir, "shell.js");
-      writeFileSync(shellJs, `export const ACCOUNT_SIGN_IN = true;\nexport const APP_ORIGIN = ${JSON.stringify(preview)};\nexport const APP_HOME = "hosted";\n`);
-      expect(check(shellJs, preview).status).toBe(0);
-      const mismatch = check(shellJs, "https://app.ovis.sh");
-      expect(mismatch.status).toBe(1);
-      expect(mismatch.stdout).toContain(`error: ${shellJs} names ${preview} and OVIS_APP_ORIGIN is https://app.ovis.sh`);
-      const missing = check(join(dir, "none.js"), "https://app.ovis.sh");
-      expect(missing.status).toBe(1);
-      expect(missing.stdout).toContain("names no hosted origin");
-      // and the first screen the pages were built for is the one the native code opens (OVIS_APP_HOME)
-      const otherHome = check(shellJs, preview, "bundled");
-      expect(otherHome.status).toBe(1);
-      expect(otherHome.stdout).toContain(`error: ${shellJs} was built for the hosted first screen and OVIS_APP_HOME is bundled`);
-      const bundled = join(dir, "bundled.js");
-      writeFileSync(bundled, `export const APP_ORIGIN = ${JSON.stringify(preview)};\nexport const APP_HOME = "bundled";\n`);
-      expect(check(bundled, preview, "bundled").status).toBe(0);
-      expect(check(bundled, preview, "hosted").status).toBe(1);
-      const older = join(dir, "older.js");
-      writeFileSync(older, `export const APP_ORIGIN = ${JSON.stringify(preview)};\n`);
-      const noHome = check(older, preview);
-      expect(noHome.status).toBe(1);
-      expect(noHome.stdout).toContain("was built for no first screen");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+    const shellJs = join(dir, "shell.js");
+    writeFileSync(shellJs, `export const ACCOUNT_SIGN_IN = true;\nexport const APP_ORIGIN = ${JSON.stringify(preview)};\nexport const APP_HOME = "hosted";\n`);
+    expect(check(shellJs, preview).status).toBe(0);
+    const mismatch = check(shellJs, "https://app.ovis.sh");
+    expect(mismatch.status).toBe(1);
+    expect(mismatch.stdout).toContain(`error: ${shellJs} names ${preview} and OVIS_APP_ORIGIN is https://app.ovis.sh`);
+    const missing = check(join(dir, "none.js"), "https://app.ovis.sh");
+    expect(missing.status).toBe(1);
+    expect(missing.stdout).toContain("names no hosted origin");
+    // and the first screen the pages were built for is the one the native code opens (OVIS_APP_HOME)
+    const otherHome = check(shellJs, preview, "bundled");
+    expect(otherHome.status).toBe(1);
+    expect(otherHome.stdout).toContain(`error: ${shellJs} was built for the hosted first screen and OVIS_APP_HOME is bundled`);
+    const bundled = join(dir, "bundled.js");
+    writeFileSync(bundled, `export const APP_ORIGIN = ${JSON.stringify(preview)};\nexport const APP_HOME = "bundled";\n`);
+    expect(check(bundled, preview, "bundled").status).toBe(0);
+    expect(check(bundled, preview, "hosted").status).toBe(1);
+    const older = join(dir, "older.js");
+    writeFileSync(older, `export const APP_ORIGIN = ${JSON.stringify(preview)};\n`);
+    const noHome = check(older, preview);
+    expect(noHome.status).toBe(1);
+    expect(noHome.stdout).toContain("was built for no first screen");
+  }));
 
   /** A carried shell as packShell leaves it in apps/mobile/bundled-shell, whole. */
   const carryShell = (carried: string, provenance: Record<string, unknown> = { source: "checkout" }) => {
@@ -498,57 +489,51 @@ describe("the hosted origin a build gives the native apps", () => {
   };
   const released = { source: "release", tag: "v0.5.10", sha256: "0".repeat(64), revision: "abc", dirty: false };
 
-  it("fails an iOS build whose shell is not where the build says, and a store archive that would load it from the network", () => {
-    const dir = mkdtempSync(join(tmpdir(), "app-shell-check-"));
+  it("fails an iOS build whose shell is not where the build says, and a store archive that would load it from the network", () => withTempDir("app-shell-check-", (dir) => {
     const shellJs = join(dir, "shell.js");
     const carried = join(dir, "bundled-shell");
     const check = (shell: string, action = "build", bundle = "sh.ovis.app", origin = "https://app.ovis.sh") => spawnSync("sh", [join(app, "ios/check-hosted-origin.sh"), shellJs, origin, "hosted", shell, carried, action, bundle], { encoding: "utf8" });
-    try {
-      writeFileSync(shellJs, 'export const APP_ORIGIN = "https://app.ovis.sh";\nexport const APP_HOME = "hosted";\n');
-      // a bundled build needs the shell `bun run build:web` packed: the page, the render host's file and both policies
-      const none = check("bundled");
-      expect(none.status).toBe(1);
-      expect(none.stdout).toContain(`error: OVIS_APP_SHELL is bundled and ${carried} holds no shell/index.html`);
-      carryShell(carried);
-      expect(check("bundled").stdout).toBe("");
-      expect(check("bundled").status).toBe(0);
-      rmSync(join(carried, "shell/render.html"));
-      expect(check("bundled").stdout).toContain("holds no shell/render.html");
-      carryShell(carried);
-      rmSync(join(carried, "shell-policy.json"));
-      expect(check("bundled").stdout).toContain("holds no shell-policy.json");
-      // a hosted build that still holds another run's shell would ship it unused
-      carryShell(carried);
-      const stale = check("hosted", "build", "sh.ovis.app.previewqa");
-      expect(stale.status).toBe(1);
-      expect(stale.stdout).toContain(`error: OVIS_APP_SHELL is hosted and ${carried} still holds a shell from another run`);
-      rmSync(carried, { recursive: true });
-      // a hosted build runs on a simulator or a phone under any bundle ID, and leaves the folder as it found it
-      expect(check("hosted").status).toBe(0);
-      expect(existsSync(carried)).toBe(false);
-      expect(check("hosted", "build", "sh.ovis.app.previewqa").status).toBe(0);
-      expect(check("hosted", "install", "sh.ovis.app.previewqa").status).toBe(0);
-      // but is never archived as the store app
-      const store = check("hosted", "install");
-      expect(store.status).toBe(1);
-      expect(store.stdout).toContain("error: this archive of sh.ovis.app would load the shell from the network");
-      // the shell is served at the hosted origin's host on the app's own scheme, where localhost is the app's own pages
-      writeFileSync(shellJs, 'export const APP_ORIGIN = "https://localhost:8443";\nexport const APP_HOME = "hosted";\n');
-      carryShell(carried);
-      const own = check("bundled", "build", "sh.ovis.app", "https://localhost:8443");
-      expect(own.status).toBe(1);
-      expect(own.stdout).toContain("the app's own pages are at that host");
-      // and anything else is no build this script knows
-      const unset = check("", "build", "sh.ovis.app", "https://localhost:8443");
-      expect(unset.status).toBe(1);
-      expect(unset.stdout).toContain("error: OVIS_APP_SHELL is empty: it is bundled or hosted");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+    writeFileSync(shellJs, 'export const APP_ORIGIN = "https://app.ovis.sh";\nexport const APP_HOME = "hosted";\n');
+    // a bundled build needs the shell `bun run build:web` packed: the page, the render host's file and both policies
+    const none = check("bundled");
+    expect(none.status).toBe(1);
+    expect(none.stdout).toContain(`error: OVIS_APP_SHELL is bundled and ${carried} holds no shell/index.html`);
+    carryShell(carried);
+    expect(check("bundled").stdout).toBe("");
+    expect(check("bundled").status).toBe(0);
+    rmSync(join(carried, "shell/render.html"));
+    expect(check("bundled").stdout).toContain("holds no shell/render.html");
+    carryShell(carried);
+    rmSync(join(carried, "shell-policy.json"));
+    expect(check("bundled").stdout).toContain("holds no shell-policy.json");
+    // a hosted build that still holds another run's shell would ship it unused
+    carryShell(carried);
+    const stale = check("hosted", "build", "sh.ovis.app.previewqa");
+    expect(stale.status).toBe(1);
+    expect(stale.stdout).toContain(`error: OVIS_APP_SHELL is hosted and ${carried} still holds a shell from another run`);
+    rmSync(carried, { recursive: true });
+    // a hosted build runs on a simulator or a phone under any bundle ID, and leaves the folder as it found it
+    expect(check("hosted").status).toBe(0);
+    expect(existsSync(carried)).toBe(false);
+    expect(check("hosted", "build", "sh.ovis.app.previewqa").status).toBe(0);
+    expect(check("hosted", "install", "sh.ovis.app.previewqa").status).toBe(0);
+    // but is never archived as the store app
+    const store = check("hosted", "install");
+    expect(store.status).toBe(1);
+    expect(store.stdout).toContain("error: this archive of sh.ovis.app would load the shell from the network");
+    // the shell is served at the hosted origin's host on the app's own scheme, where localhost is the app's own pages
+    writeFileSync(shellJs, 'export const APP_ORIGIN = "https://localhost:8443";\nexport const APP_HOME = "hosted";\n');
+    carryShell(carried);
+    const own = check("bundled", "build", "sh.ovis.app", "https://localhost:8443");
+    expect(own.status).toBe(1);
+    expect(own.stdout).toContain("the app's own pages are at that host");
+    // and anything else is no build this script knows
+    const unset = check("", "build", "sh.ovis.app", "https://localhost:8443");
+    expect(unset.status).toBe(1);
+    expect(unset.stdout).toContain("error: OVIS_APP_SHELL is empty: it is bundled or hosted");
+  }));
 
-  it("fails an iOS build whose carried shell is not whole: its page, the files it starts with, and policies the app can send", () => {
-    const dir = mkdtempSync(join(tmpdir(), "app-shell-whole-"));
+  it("fails an iOS build whose carried shell is not whole: its page, the files it starts with, and policies the app can send", () => withTempDir("app-shell-whole-", (dir) => {
     const shellJs = join(dir, "shell.js");
     const carried = join(dir, "bundled-shell");
     const check = () => spawnSync("sh", [join(app, "ios/check-hosted-origin.sh"), shellJs, "https://app.ovis.sh", "hosted", "bundled", carried, "build", "sh.ovis.app.previewqa"], { encoding: "utf8" });
@@ -560,78 +545,69 @@ describe("the hosted origin a build gives the native apps", () => {
       expect(result.stdout).toContain(says);
       expect(result.status).toBe(1);
     };
-    try {
-      writeFileSync(shellJs, 'export const APP_ORIGIN = "https://app.ovis.sh";\nexport const APP_HOME = "hosted";\n');
-      carryShell(carried);
-      expect(check().status).toBe(0);
-      // the app's own page packed in the shell's place, or a page from elsewhere
-      broken(() => writeFileSync(join(carried, "shell/index.html"), "<!doctype html><title>Connect a PC</title>"), "index.html is not the shell's");
-      // a copy that lost a file its page starts with would open blank
-      broken(() => rmSync(join(carried, "shell/assets/index-0123456789.js")), "the carried shell lacks assets/index-0123456789.js");
-      broken(() => rmSync(join(carried, "shell/assets/index-abcdefghij.css")), "the carried shell lacks assets/index-abcdefghij.css");
-      // policies the app cannot read, or a render policy that takes no origin away
-      const policies = shellPolicies();
-      for (const text of ["", "{}", "not json", JSON.stringify({ page: policies.page }), JSON.stringify({ render: policies.render, page: policies.page }),
-        JSON.stringify({ page: policies.page, render: "default-src 'none'" }), JSON.stringify({ page: policies.page, render: "default-src 'none'; report-uri /sandbox" }),
-        JSON.stringify({ page: "", render: policies.render }), JSON.stringify(policies, null, 2)]) {
-        broken(() => writeFileSync(join(carried, "shell-policy.json"), text), "does not hold the shell's two policies, or its render policy has no sandbox");
-      }
-      // a sandbox that hands the origin back takes nothing away: a rendered page would be the shell's origin
-      for (const render of ["sandbox allow-scripts allow-same-origin; default-src 'none'", "default-src 'none'; Sandbox Allow-Same-Origin", "sandbox allow-same-origin"]) {
-        broken(() => writeFileSync(join(carried, "shell-policy.json"), JSON.stringify({ page: policies.page, render })), "has allow-same-origin in its sandbox");
-      }
-      // the word outside the sandbox directive is not its token
-      rmSync(carried, { recursive: true, force: true });
-      carryShell(carried);
-      writeFileSync(join(carried, "shell-policy.json"), JSON.stringify({ page: policies.page, render: "sandbox allow-scripts; report-uri /allow-same-origin" }));
-      expect(check().status).toBe(0);
-      // the policies as they are written today pass, the render host's first word being its sandbox
-      expect(policies.render.startsWith("sandbox allow-scripts;")).toBe(true);
-      expect(policies.render).not.toContain("allow-same-origin");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
+    writeFileSync(shellJs, 'export const APP_ORIGIN = "https://app.ovis.sh";\nexport const APP_HOME = "hosted";\n');
+    carryShell(carried);
+    expect(check().status).toBe(0);
+    // the app's own page packed in the shell's place, or a page from elsewhere
+    broken(() => writeFileSync(join(carried, "shell/index.html"), "<!doctype html><title>Connect a PC</title>"), "index.html is not the shell's");
+    // a copy that lost a file its page starts with would open blank
+    broken(() => rmSync(join(carried, "shell/assets/index-0123456789.js")), "the carried shell lacks assets/index-0123456789.js");
+    broken(() => rmSync(join(carried, "shell/assets/index-abcdefghij.css")), "the carried shell lacks assets/index-abcdefghij.css");
+    // policies the app cannot read, or a render policy that takes no origin away
+    const policies = shellPolicies();
+    for (const text of ["", "{}", "not json", JSON.stringify({ page: policies.page }), JSON.stringify({ render: policies.render, page: policies.page }),
+      JSON.stringify({ page: policies.page, render: "default-src 'none'" }), JSON.stringify({ page: policies.page, render: "default-src 'none'; report-uri /sandbox" }),
+      JSON.stringify({ page: "", render: policies.render }), JSON.stringify(policies, null, 2)]) {
+      broken(() => writeFileSync(join(carried, "shell-policy.json"), text), "does not hold the shell's two policies, or its render policy has no sandbox");
     }
-  });
+    // a sandbox that hands the origin back takes nothing away: a rendered page would be the shell's origin
+    for (const render of ["sandbox allow-scripts allow-same-origin; default-src 'none'", "default-src 'none'; Sandbox Allow-Same-Origin", "sandbox allow-same-origin"]) {
+      broken(() => writeFileSync(join(carried, "shell-policy.json"), JSON.stringify({ page: policies.page, render })), "has allow-same-origin in its sandbox");
+    }
+    // the word outside the sandbox directive is not its token
+    rmSync(carried, { recursive: true, force: true });
+    carryShell(carried);
+    writeFileSync(join(carried, "shell-policy.json"), JSON.stringify({ page: policies.page, render: "sandbox allow-scripts; report-uri /allow-same-origin" }));
+    expect(check().status).toBe(0);
+    // the policies as they are written today pass, the render host's first word being its sandbox
+    expect(policies.render.startsWith("sandbox allow-scripts;")).toBe(true);
+    expect(policies.render).not.toContain("allow-same-origin");
+  }));
 
-  it("archives the store's iOS app only with a release's verified shell, as Gradle packages the Android one", () => {
-    const dir = mkdtempSync(join(tmpdir(), "app-shell-proof-"));
+  it("archives the store's iOS app only with a release's verified shell, as Gradle packages the Android one", () => withTempDir("app-shell-proof-", (dir) => {
     const shellJs = join(dir, "shell.js");
     const carried = join(dir, "bundled-shell");
     const check = (action: string, bundle: string) => spawnSync("sh", [join(app, "ios/check-hosted-origin.sh"), shellJs, "https://app.ovis.sh", "hosted", "bundled", carried, action, bundle], { encoding: "utf8" });
-    try {
-      writeFileSync(shellJs, 'export const APP_ORIGIN = "https://app.ovis.sh";\nexport const APP_HOME = "hosted";\n');
-      carryShell(carried, released);
-      expect(check("install", "sh.ovis.app").status).toBe(0);
-      for (const proof of [{ source: "checkout" }, { source: "folder" }, { source: "release", tag: "v0.5.10" }, { source: "release", tag: "main", sha256: "0".repeat(64) },
-        { source: "release", tag: "v0.5.10", sha256: "abc" }]) {
-        carryShell(carried, proof);
-        const refused = check("install", "sh.ovis.app");
-        expect(refused.status).toBe(1);
-        expect(refused.stdout).toContain("error: this archive of sh.ovis.app carries a shell that is no release's");
-        // a build to run, and a test app's archive, take any shell
-        expect(check("build", "sh.ovis.app").status).toBe(0);
-        expect(check("install", "sh.ovis.app.previewqa").status).toBe(0);
-      }
-      rmSync(join(carried, "shell-provenance.json"));
-      expect(check("install", "sh.ovis.app").status).toBe(1);
-      // what packShell writes for a release is what the check reads
-      const from = join(dir, "dist-shell"), packed = join(dir, "packed");
-      mkdirSync(join(from, "assets"), { recursive: true });
-      writeFileSync(join(from, "index.html"), `<!doctype html><html><head>${SHELL_META}<script type="module" src="/assets/index-0123456789.js"></script></head></html>`);
-      writeFileSync(join(from, "assets/index-0123456789.js"), "export {};");
-      writeFileSync(join(from, "render.html"), "<!doctype html>");
-      writeFileSync(join(from, "manifest.webmanifest"), "{}");
-      writeFileSync(join(from, "_headers"), shellHeaders());
-      packShell(from, packed, { source: "release", tag: "v0.5.10", sha256: "f".repeat(64) }, { floor: 0 });
-      rmSync(carried, { recursive: true });
-      cpSync(packed, carried, { recursive: true });
-      const real = check("install", "sh.ovis.app");
-      expect(real.stdout).toBe("");
-      expect(real.status).toBe(0);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
+    writeFileSync(shellJs, 'export const APP_ORIGIN = "https://app.ovis.sh";\nexport const APP_HOME = "hosted";\n');
+    carryShell(carried, released);
+    expect(check("install", "sh.ovis.app").status).toBe(0);
+    for (const proof of [{ source: "checkout" }, { source: "folder" }, { source: "release", tag: "v0.5.10" }, { source: "release", tag: "main", sha256: "0".repeat(64) },
+      { source: "release", tag: "v0.5.10", sha256: "abc" }]) {
+      carryShell(carried, proof);
+      const refused = check("install", "sh.ovis.app");
+      expect(refused.status).toBe(1);
+      expect(refused.stdout).toContain("error: this archive of sh.ovis.app carries a shell that is no release's");
+      // a build to run, and a test app's archive, take any shell
+      expect(check("build", "sh.ovis.app").status).toBe(0);
+      expect(check("install", "sh.ovis.app.previewqa").status).toBe(0);
     }
-  });
+    rmSync(join(carried, "shell-provenance.json"));
+    expect(check("install", "sh.ovis.app").status).toBe(1);
+    // what packShell writes for a release is what the check reads
+    const from = join(dir, "dist-shell"), packed = join(dir, "packed");
+    mkdirSync(join(from, "assets"), { recursive: true });
+    writeFileSync(join(from, "index.html"), `<!doctype html><html><head>${SHELL_META}<script type="module" src="/assets/index-0123456789.js"></script></head></html>`);
+    writeFileSync(join(from, "assets/index-0123456789.js"), "export {};");
+    writeFileSync(join(from, "render.html"), "<!doctype html>");
+    writeFileSync(join(from, "manifest.webmanifest"), "{}");
+    writeFileSync(join(from, "_headers"), shellHeaders());
+    packShell(from, packed, { source: "release", tag: "v0.5.10", sha256: "f".repeat(64) }, { floor: 0 });
+    rmSync(carried, { recursive: true });
+    cpSync(packed, carried, { recursive: true });
+    const real = check("install", "sh.ovis.app");
+    expect(real.stdout).toBe("");
+    expect(real.status).toBe(0);
+  }));
 
   it("carries the shell in the iOS app by default, as the Android app does, copied in by a build phase of its own", () => {
     const xcconfig = readFileSync(join(app, "ios/hosted-origin.xcconfig"), "utf8");
@@ -653,56 +629,51 @@ describe("the hosted origin a build gives the native apps", () => {
     expect(project).not.toContain("lastKnownFileType = folder; path = \"bundled-shell\"");
   });
 
-  it("puts the packed shell into a bundled iOS app, its two pages under names no host answers as a page, and takes a stale one out of a hosted one", () => {
-    const dir = mkdtempSync(join(tmpdir(), "app-shell-carry-"));
+  it("puts the packed shell into a bundled iOS app, its two pages under names no host answers as a page, and takes a stale one out of a hosted one", () => withTempDir("app-shell-carry-", (dir) => {
     const carry = (shell: string, action = "build") => spawnSync("sh", [join(app, "ios/carry-shell.sh"), shell, join(dir, "bundled-shell"), join(dir, "App.app"), action], { encoding: "utf8" });
     const inApp = (file: string) => join(dir, "App.app/bundled-shell", file);
-    try {
-      carryShell(join(dir, "bundled-shell"));
-      mkdirSync(join(dir, "App.app"));
-      expect(carry("bundled").status).toBe(0);
-      // the names ShellRoute.pageFile and renderFile read (apps/mobile/ios/OvisHomeCore/Sources/OvisHomeCore/Shell.swift)
-      const route = readFileSync(join(app, "ios/OvisHomeCore/Sources/OvisHomeCore/Shell.swift"), "utf8");
-      expect(route).toContain('public static let documentExtension = "shellpage"');
-      expect(readFileSync(inApp("shell/index.shellpage"), "utf8")).toContain('<meta name="ovis-shell"');
-      expect(readFileSync(inApp("shell/render.shellpage"), "utf8")).toBe("<!doctype html>");
-      expect(existsSync(inApp("shell/index.html"))).toBe(false);
-      expect(existsSync(inApp("shell/render.html"))).toBe(false);
-      expect(readFileSync(inApp("shell/assets/index-0123456789.js"), "utf8")).toBe("export {};");
-      expect(existsSync(inApp("shell-policy.json"))).toBe(true);
-      // what the build packed is left as it was, for the Android build
-      expect(existsSync(join(dir, "bundled-shell/shell/render.html"))).toBe(true);
-      // a second build replaces the copy instead of nesting it or keeping a file the new shell lacks
-      rmSync(join(dir, "bundled-shell/shell/assets/index-abcdefghij.css"));
-      expect(carry("bundled").status).toBe(0);
-      expect(existsSync(inApp("shell/assets/index-abcdefghij.css"))).toBe(false);
-      expect(existsSync(inApp("bundled-shell"))).toBe(false);
-      // while Xcode indexes it runs this phase too, beside a build of the same products folder: nothing is touched then
-      writeFileSync(inApp("left-by-the-build"), "");
-      expect(carry("bundled", "indexbuild").status).toBe(0);
-      expect(existsSync(inApp("left-by-the-build"))).toBe(true);
-      expect(carry("hosted", "indexbuild").status).toBe(0);
-      expect(existsSync(inApp("shell/index.shellpage"))).toBe(true);
-      const project = readFileSync(join(app, "ios/App/App.xcodeproj/project.pbxproj"), "utf8");
-      expect(project).toContain('\\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\\" \\"$ACTION\\"');
-      // a page the app has no route for fails the build, where it would otherwise sit under the app's own host as a page
-      writeFileSync(join(dir, "bundled-shell/shell/other.html"), "<!doctype html>");
-      const other = carry("bundled");
-      expect(other.status).toBe(1);
-      expect(other.stdout).toContain("holds a page the app does not know how to answer");
-      rmSync(join(dir, "bundled-shell/shell/other.html"));
-      // a hosted build of the same build folder carries none
-      expect(carry("hosted").status).toBe(0);
-      expect(existsSync(inApp(""))).toBe(false);
-      // and a bundled build with nothing to carry fails where the copy is made
-      rmSync(join(dir, "bundled-shell"), { recursive: true });
-      const none = carry("bundled");
-      expect(none.status).toBe(1);
-      expect(none.stdout).toContain("error: could not copy");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+    carryShell(join(dir, "bundled-shell"));
+    mkdirSync(join(dir, "App.app"));
+    expect(carry("bundled").status).toBe(0);
+    // the names ShellRoute.pageFile and renderFile read (apps/mobile/ios/OvisHomeCore/Sources/OvisHomeCore/Shell.swift)
+    const route = readFileSync(join(app, "ios/OvisHomeCore/Sources/OvisHomeCore/Shell.swift"), "utf8");
+    expect(route).toContain('public static let documentExtension = "shellpage"');
+    expect(readFileSync(inApp("shell/index.shellpage"), "utf8")).toContain('<meta name="ovis-shell"');
+    expect(readFileSync(inApp("shell/render.shellpage"), "utf8")).toBe("<!doctype html>");
+    expect(existsSync(inApp("shell/index.html"))).toBe(false);
+    expect(existsSync(inApp("shell/render.html"))).toBe(false);
+    expect(readFileSync(inApp("shell/assets/index-0123456789.js"), "utf8")).toBe("export {};");
+    expect(existsSync(inApp("shell-policy.json"))).toBe(true);
+    // what the build packed is left as it was, for the Android build
+    expect(existsSync(join(dir, "bundled-shell/shell/render.html"))).toBe(true);
+    // a second build replaces the copy instead of nesting it or keeping a file the new shell lacks
+    rmSync(join(dir, "bundled-shell/shell/assets/index-abcdefghij.css"));
+    expect(carry("bundled").status).toBe(0);
+    expect(existsSync(inApp("shell/assets/index-abcdefghij.css"))).toBe(false);
+    expect(existsSync(inApp("bundled-shell"))).toBe(false);
+    // while Xcode indexes it runs this phase too, beside a build of the same products folder: nothing is touched then
+    writeFileSync(inApp("left-by-the-build"), "");
+    expect(carry("bundled", "indexbuild").status).toBe(0);
+    expect(existsSync(inApp("left-by-the-build"))).toBe(true);
+    expect(carry("hosted", "indexbuild").status).toBe(0);
+    expect(existsSync(inApp("shell/index.shellpage"))).toBe(true);
+    const project = readFileSync(join(app, "ios/App/App.xcodeproj/project.pbxproj"), "utf8");
+    expect(project).toContain('\\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\\" \\"$ACTION\\"');
+    // a page the app has no route for fails the build, where it would otherwise sit under the app's own host as a page
+    writeFileSync(join(dir, "bundled-shell/shell/other.html"), "<!doctype html>");
+    const other = carry("bundled");
+    expect(other.status).toBe(1);
+    expect(other.stdout).toContain("holds a page the app does not know how to answer");
+    rmSync(join(dir, "bundled-shell/shell/other.html"));
+    // a hosted build of the same build folder carries none
+    expect(carry("hosted").status).toBe(0);
+    expect(existsSync(inApp(""))).toBe(false);
+    // and a bundled build with nothing to carry fails where the copy is made
+    rmSync(join(dir, "bundled-shell"), { recursive: true });
+    const none = carry("bundled");
+    expect(none.status).toBe(1);
+    expect(none.stdout).toContain("error: could not copy");
+  }));
 
   it("ends the iOS checks script with a failure when a test, a compile or a check fails, and says passed only when all did", () => {
     // stand-ins for swift and swiftc, each failing when told to: the script itself is what is under test
@@ -749,21 +720,16 @@ chmod +x "$last"
     expect(readFileSync(join(app, "ios/App/App/HerdrShellPlugin.swift"), "utf8")).toContain('"stuck": PCStore.shellStuck');
   });
 
-  it("writes it where the Android and iOS builds read it, and removes it for a build without one", () => {
-    const dir = mkdtempSync(join(tmpdir(), "hosted-origin-"));
-    try {
-      mkdirSync(join(dir, "android/app"), { recursive: true });
-      mkdirSync(join(dir, "ios"), { recursive: true });
-      writeNativeOrigin(dir, preview);
-      expect(readFileSync(join(dir, "android/app/hosted-origin.properties"), "utf8")).toBe(`appOrigin=${preview}\n`);
-      expect(readFileSync(join(dir, "ios/hosted-origin.generated.xcconfig"), "utf8")).toBe("OVIS_APP_ORIGIN = https:/$()/relay-0510.ovis-app.pages.dev\n");
-      writeNativeOrigin(dir, null);
-      expect(existsSync(join(dir, "android/app/hosted-origin.properties"))).toBe(false);
-      expect(existsSync(join(dir, "ios/hosted-origin.generated.xcconfig"))).toBe(false);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+  it("writes it where the Android and iOS builds read it, and removes it for a build without one", () => withTempDir("hosted-origin-", (dir) => {
+    mkdirSync(join(dir, "android/app"), { recursive: true });
+    mkdirSync(join(dir, "ios"), { recursive: true });
+    writeNativeOrigin(dir, preview);
+    expect(readFileSync(join(dir, "android/app/hosted-origin.properties"), "utf8")).toBe(`appOrigin=${preview}\n`);
+    expect(readFileSync(join(dir, "ios/hosted-origin.generated.xcconfig"), "utf8")).toBe("OVIS_APP_ORIGIN = https:/$()/relay-0510.ovis-app.pages.dev\n");
+    writeNativeOrigin(dir, null);
+    expect(existsSync(join(dir, "android/app/hosted-origin.properties"))).toBe(false);
+    expect(existsSync(join(dir, "ios/hosted-origin.generated.xcconfig"))).toBe(false);
+  }));
 
   it("takes OVIS_APP_HOME as the first screen: the hosted one unless it says bundled, or the build has no account", () => {
     expect(appHome(undefined, true)).toBe("hosted");
@@ -776,26 +742,21 @@ chmod +x "$last"
     for (const text of ["Bundled", "local", "0", "true"]) expect(() => appHome(text, true)).toThrow("OVIS_APP_HOME must be hosted or bundled");
   });
 
-  it("writes the first screen beside the origin, and nothing for a build that takes both defaults", () => {
-    const dir = mkdtempSync(join(tmpdir(), "hosted-home-"));
-    try {
-      mkdirSync(join(dir, "android/app"), { recursive: true });
-      mkdirSync(join(dir, "ios"), { recursive: true });
-      writeNativeOrigin(dir, preview, "bundled");
-      expect(readFileSync(join(dir, "android/app/hosted-origin.properties"), "utf8")).toBe(`appOrigin=${preview}\nappHome=bundled\n`);
-      expect(readFileSync(join(dir, "ios/hosted-origin.generated.xcconfig"), "utf8")).toBe("OVIS_APP_ORIGIN = https:/$()/relay-0510.ovis-app.pages.dev\nOVIS_APP_HOME = bundled\n");
-      writeNativeOrigin(dir, null, "bundled");
-      expect(readFileSync(join(dir, "android/app/hosted-origin.properties"), "utf8")).toBe("appHome=bundled\n");
-      expect(readFileSync(join(dir, "ios/hosted-origin.generated.xcconfig"), "utf8")).toBe("OVIS_APP_HOME = bundled\n");
-      writeNativeOrigin(dir, preview, "hosted");
-      expect(readFileSync(join(dir, "android/app/hosted-origin.properties"), "utf8")).toBe(`appOrigin=${preview}\n`);
-      writeNativeOrigin(dir, null, "hosted");
-      expect(existsSync(join(dir, "android/app/hosted-origin.properties"))).toBe(false);
-      expect(existsSync(join(dir, "ios/hosted-origin.generated.xcconfig"))).toBe(false);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+  it("writes the first screen beside the origin, and nothing for a build that takes both defaults", () => withTempDir("hosted-home-", (dir) => {
+    mkdirSync(join(dir, "android/app"), { recursive: true });
+    mkdirSync(join(dir, "ios"), { recursive: true });
+    writeNativeOrigin(dir, preview, "bundled");
+    expect(readFileSync(join(dir, "android/app/hosted-origin.properties"), "utf8")).toBe(`appOrigin=${preview}\nappHome=bundled\n`);
+    expect(readFileSync(join(dir, "ios/hosted-origin.generated.xcconfig"), "utf8")).toBe("OVIS_APP_ORIGIN = https:/$()/relay-0510.ovis-app.pages.dev\nOVIS_APP_HOME = bundled\n");
+    writeNativeOrigin(dir, null, "bundled");
+    expect(readFileSync(join(dir, "android/app/hosted-origin.properties"), "utf8")).toBe("appHome=bundled\n");
+    expect(readFileSync(join(dir, "ios/hosted-origin.generated.xcconfig"), "utf8")).toBe("OVIS_APP_HOME = bundled\n");
+    writeNativeOrigin(dir, preview, "hosted");
+    expect(readFileSync(join(dir, "android/app/hosted-origin.properties"), "utf8")).toBe(`appOrigin=${preview}\n`);
+    writeNativeOrigin(dir, null, "hosted");
+    expect(existsSync(join(dir, "android/app/hosted-origin.properties"))).toBe(false);
+    expect(existsSync(join(dir, "ios/hosted-origin.generated.xcconfig"))).toBe(false);
+  }));
 
   it("is the hosted screen in the native builds unless the build says bundled", () => {
     const gradle = readFileSync(join(app, "android/app/build.gradle"), "utf8");

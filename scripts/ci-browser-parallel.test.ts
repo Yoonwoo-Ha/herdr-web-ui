@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { withTempDir } from "../packages/protocol/fs-test-helpers.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -524,55 +525,50 @@ describe("parallel browser shards", () => {
 });
 
 describe("parallel browser output timestamps", () => {
-  it("timestamps script log lines without changing status output or summary JSON", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "browser-parallel-test-"));
+  it("timestamps script log lines without changing status output or summary JSON", () => withTempDir("browser-parallel-test-", async (dir) => {
     const bin = join(dir, "bin");
     const logs = join(dir, "browser-logs");
     mkdirSync(bin);
     writeFileSync(join(bin, "bash"), '#!/bin/sh\nprintf "/stub/chrome\\\\n"\n', { mode: 0o755 });
     writeFileSync(join(bin, "bun"), '#!/bin/sh\nif [ "$1" = scripts/demo-build.ts ]; then exit 0; fi\nprintf "PASS stubbed browser step\\\\nFAIL stubbed failure marker\\\\nSERVER listening on 127.0.0.1:4321"\n', { mode: 0o755 });
-    try {
-      const child = Bun.spawn([process.execPath, "scripts/ci-browser-parallel.ts"], {
-        cwd: join(import.meta.dir, ".."),
-        env: {
-          ...process.env,
-          PATH: `${bin}:${process.env.PATH}`,
-          BROWSER_SCRIPTS: "scripts/ui-regression.ts",
-          BROWSER_RETRY: "0",
-          CHECK_DIR: dir,
-          OVIS_ASSETS: namedClient(dir),
-        },
-        stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 10_000,
-      });
-      const [text, error, code] = await Promise.all([
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-        child.exited,
-      ]);
-      expect(error).toBe("");
-      expect(code).toBe(0);
-      expect(text).toContain("[worker-0] PASS scripts/ui-regression.ts");
-      const log = readFileSync(join(logs, "ui-regression.log"), "utf8");
-      expect(log).toMatch(/^\[\d{4}-\d\d-\d\dT[^\]]+\] PASS stubbed browser step$/m);
-      expect(log).toMatch(/^\[\d{4}-\d\d-\d\dT[^\]]+\] FAIL stubbed failure marker$/m);
-      expect(log).toMatch(/^\[\d{4}-\d\d-\d\dT[^\]]+\] SERVER listening on 127\.0\.0\.1:4321$/m);
-      expect(failureSite(`${log}[2026-10-23T00:00:00.000Z] AssertionError: stub failure\n[2026-10-23T00:00:00.000Z]     at run (/repo/scripts/ui-regression.ts:1:1)`)).toEqual({
-        site: "scripts/ui-regression.ts:1",
-        message: "AssertionError: stub failure",
-      });
-      expect(text).toContain("Total: 1/1 passed");
-      const summary = readFileSync(join(logs, "summary.json"), "utf8");
-      expect(summary).toContain('"workers": 1');
-      expect(summary).toContain('"passed": 1');
-      expect(summary).toContain('"total": 1');
-      expect(summary).toContain('"flaky": []');
-      expect(summary).toContain('"script": "scripts/ui-regression.ts"');
-      expect(summary).toContain('"code": 0');
-      expect(summary).not.toContain("timestamp");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+    const child = Bun.spawn([process.execPath, "scripts/ci-browser-parallel.ts"], {
+      cwd: join(import.meta.dir, ".."),
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        BROWSER_SCRIPTS: "scripts/ui-regression.ts",
+        BROWSER_RETRY: "0",
+        CHECK_DIR: dir,
+        OVIS_ASSETS: namedClient(dir),
+      },
+      stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 10_000,
+    });
+    const [text, error, code] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    expect(error).toBe("");
+    expect(code).toBe(0);
+    expect(text).toContain("[worker-0] PASS scripts/ui-regression.ts");
+    const log = readFileSync(join(logs, "ui-regression.log"), "utf8");
+    expect(log).toMatch(/^\[\d{4}-\d\d-\d\dT[^\]]+\] PASS stubbed browser step$/m);
+    expect(log).toMatch(/^\[\d{4}-\d\d-\d\dT[^\]]+\] FAIL stubbed failure marker$/m);
+    expect(log).toMatch(/^\[\d{4}-\d\d-\d\dT[^\]]+\] SERVER listening on 127\.0\.0\.1:4321$/m);
+    expect(failureSite(`${log}[2026-10-23T00:00:00.000Z] AssertionError: stub failure\n[2026-10-23T00:00:00.000Z]     at run (/repo/scripts/ui-regression.ts:1:1)`)).toEqual({
+      site: "scripts/ui-regression.ts:1",
+      message: "AssertionError: stub failure",
+    });
+    expect(text).toContain("Total: 1/1 passed");
+    const summary = readFileSync(join(logs, "summary.json"), "utf8");
+    expect(summary).toContain('"workers": 1');
+    expect(summary).toContain('"passed": 1');
+    expect(summary).toContain('"total": 1');
+    expect(summary).toContain('"flaky": []');
+    expect(summary).toContain('"script": "scripts/ui-regression.ts"');
+    expect(summary).toContain('"code": 0');
+    expect(summary).not.toContain("timestamp");
+  }));
 });
 
 describe("browser flake quarantine", () => {
@@ -791,22 +787,17 @@ describe("the scripts a change to the server alone leaves out", () => {
 });
 
 describe("the demo build a run copies", () => {
-  it("is the one HERDR_DEMO_BUILD names when it holds the demo, none when unset, and an error when it holds no demo", () => {
-    const dir = mkdtempSync(join(tmpdir(), "given-demo-"));
-    try {
-      expect(givenDemoBuild({})).toBeNull();
-      expect(givenDemoBuild({ HERDR_DEMO_BUILD: "" })).toBeNull();
-      expect(() => givenDemoBuild({ HERDR_DEMO_BUILD: dir })).toThrow("holds no index.html");
-      writeFileSync(join(dir, "index.html"), "");
-      expect(() => givenDemoBuild({ HERDR_DEMO_BUILD: dir })).toThrow("holds no demo-transport.js");
-      writeFileSync(join(dir, "demo-transport.js"), "");
-      expect(givenDemoBuild({ HERDR_DEMO_BUILD: dir })).toBe(dir);
-      // a relative path is the one from where the run started, made absolute for the scripts, which start in the repository
-      expect(givenDemoBuild({ HERDR_DEMO_BUILD: relative(process.cwd(), dir) })).toBe(dir);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+  it("is the one HERDR_DEMO_BUILD names when it holds the demo, none when unset, and an error when it holds no demo", () => withTempDir("given-demo-", (dir) => {
+    expect(givenDemoBuild({})).toBeNull();
+    expect(givenDemoBuild({ HERDR_DEMO_BUILD: "" })).toBeNull();
+    expect(() => givenDemoBuild({ HERDR_DEMO_BUILD: dir })).toThrow("holds no index.html");
+    writeFileSync(join(dir, "index.html"), "");
+    expect(() => givenDemoBuild({ HERDR_DEMO_BUILD: dir })).toThrow("holds no demo-transport.js");
+    writeFileSync(join(dir, "demo-transport.js"), "");
+    expect(givenDemoBuild({ HERDR_DEMO_BUILD: dir })).toBe(dir);
+    // a relative path is the one from where the run started, made absolute for the scripts, which start in the repository
+    expect(givenDemoBuild({ HERDR_DEMO_BUILD: relative(process.cwd(), dir) })).toBe(dir);
+  }));
 });
 
 describe("prepareClient", () => {
@@ -833,25 +824,19 @@ describe("prepareClient", () => {
 });
 
 describe("importClosure past an import it cannot follow", () => {
-  it("still follows the file's other imports, and says the set is not whole", () => {
-    const root = mkdtempSync(join(tmpdir(), "import-closure-"));
-    try {
-      mkdirSync(join(root, "scripts"));
-      writeFileSync(join(root, "scripts", "entry.ts"), 'import "./helper.ts";\nconst name = "late";\nawait import(`./${name}.ts`);\n');
-      writeFileSync(join(root, "scripts", "helper.ts"), 'import "./deeper.ts";\n');
-      writeFileSync(join(root, "scripts", "deeper.ts"), "");
-      const { files, unresolved } = importClosure(root, "scripts/entry.ts");
-      expect([...files].sort()).toEqual(["scripts/deeper.ts", "scripts/entry.ts", "scripts/helper.ts"]);
-      expect(unresolved).toBe(true);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
+  it("still follows the file's other imports, and says the set is not whole", () => withTempDir("import-closure-", (root) => {
+    mkdirSync(join(root, "scripts"));
+    writeFileSync(join(root, "scripts", "entry.ts"), 'import "./helper.ts";\nconst name = "late";\nawait import(`./${name}.ts`);\n');
+    writeFileSync(join(root, "scripts", "helper.ts"), 'import "./deeper.ts";\n');
+    writeFileSync(join(root, "scripts", "deeper.ts"), "");
+    const { files, unresolved } = importClosure(root, "scripts/entry.ts");
+    expect([...files].sort()).toEqual(["scripts/deeper.ts", "scripts/entry.ts", "scripts/helper.ts"]);
+    expect(unresolved).toBe(true);
+  }));
 });
 
 describe("the lane's own folders when the client cannot be prepared", () => {
-  it("removes the demo build it made, and refuses", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "browser-parallel-test-"));
+  it("removes the demo build it made, and refuses", () => withTempDir("browser-parallel-test-", async (dir) => {
     const bin = join(dir, "bin");
     const tmp = join(dir, "tmp");
     mkdirSync(bin);
@@ -860,18 +845,14 @@ describe("the lane's own folders when the client cannot be prepared", () => {
     mkdirSync(join(dir, "assets", "dist"), { recursive: true });
     writeFileSync(join(bin, "bash"), '#!/bin/sh\nprintf "/stub/chrome\\\\n"\n', { mode: 0o755 });
     writeFileSync(join(bin, "bun"), '#!/bin/sh\nif [ "$1" = scripts/demo-build.ts ]; then mkdir -p "$2"; touch "$2/index.html"; exit 0; fi\nexit 1\n', { mode: 0o755 });
-    try {
-      const child = Bun.spawn([process.execPath, "scripts/ci-browser-parallel.ts"], {
-        cwd: join(import.meta.dir, ".."),
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp, BROWSER_SCRIPTS: "scripts/ui-regression.ts", BROWSER_RETRY: "0", CHECK_DIR: dir, OVIS_ASSETS: join(dir, "assets"), OVIS_TEST_CLIENT_DIR: "", HERDR_DEMO_BUILD: "" },
-        stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 15_000,
-      });
-      const [, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
-      expect(code).not.toBe(0);
-      expect(stderr).toContain("OVIS_ASSETS");
-      expect(readdirSync(tmp).filter((name) => name.startsWith("herdr-demo-parallel-"))).toEqual([]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+    const child = Bun.spawn([process.execPath, "scripts/ci-browser-parallel.ts"], {
+      cwd: join(import.meta.dir, ".."),
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp, BROWSER_SCRIPTS: "scripts/ui-regression.ts", BROWSER_RETRY: "0", CHECK_DIR: dir, OVIS_ASSETS: join(dir, "assets"), OVIS_TEST_CLIENT_DIR: "", HERDR_DEMO_BUILD: "" },
+      stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 15_000,
+    });
+    const [, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    expect(code).not.toBe(0);
+    expect(stderr).toContain("OVIS_ASSETS");
+    expect(readdirSync(tmp).filter((name) => name.startsWith("herdr-demo-parallel-"))).toEqual([]);
+  }));
 });

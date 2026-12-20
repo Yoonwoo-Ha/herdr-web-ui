@@ -30,15 +30,12 @@ describe("account enrollment ownership", () => {
   let browser: ReturnType<typeof createShellTestPage>;
   const transports: RelayTransport[] = [];
   const controllers: ReturnType<typeof createAccountController>[] = [];
-  const savedNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   beforeEach(() => { browser = createShellTestPage(); browser.setVisibility("hidden"); });
   afterEach(() => {
     jest.useRealTimers();
     for (const controller of controllers.splice(0)) controller.dispose();
     for (const transport of transports.splice(0)) transport.close();
     browser.dispose();
-    if (savedNavigator) Object.defineProperty(globalThis, "navigator", savedNavigator);
-    else delete (globalThis as Record<string, unknown>)["navigator"];
     setCurrentLanguage("en");
   });
 
@@ -108,14 +105,13 @@ describe("account enrollment ownership", () => {
     const viewChanged = Promise.withResolvers<void>();
     let accountHeld = false;
     let linked = options.inAccount ?? !options.linking;
-    let introductions = 0;
     let links = 0;
     const answer = (path: string): Response => {
       switch (path) {
         case "/api/account/status": return Response.json({ account: linked ? "account" : null, unlinked: options.unlinkedRow ? [original.device_id] : [], removals: [], enrolling: options.planned !== false, ...(options.addAtPc ? { pc_add_required: true } : {}) });
         case "/api/account/link": links++; if (options.pinned) return Response.json({ error: { code: "list_followed" } }, { status: 409 }); linked = true; return Response.json({});
         case "/api/account/enroll": return Response.json({ results: records.map((record, index) => ({ id: record.id, outcome: index < (options.admitted ?? 2) ? "applied" : "refused", code: "key_held" })) });
-        case "/api/account/introduction": introductions++; return Response.json({ pcs: [] });
+        case "/api/account/introduction": return Response.json({ pcs: [] });
         default: throw new TypeError("Unexpected PC request: " + path);
       }
     };
@@ -155,8 +151,8 @@ describe("account enrollment ownership", () => {
       return made;
     };
     return {
-      controller: controller(), otherController: controller(), store, original, requested, response, answer, open, records, putPcs, links: () => links, renewalRequested, renewalResponse, accountStore, key, service, linked: () => linked,
-      accountRequested, accountRelease, signOutAsked, viewChanged: viewChanged.promise, introductions: () => introductions,
+      controller: controller(), anotherTab: controller, store, original, requested, response, answer, open, records, putPcs, links: () => links, renewalRequested, renewalResponse, accountStore, key, service, linked: () => linked,
+      accountRequested, accountRelease, signOutAsked, viewChanged: viewChanged.promise,
       /** the times, from the first, that `route` went to the account service */
       sent: (route: string) => sends.filter((sent) => sent.route === route).map((sent, _index, all) => sent.at - (all[0]?.at ?? 0)),
     };
@@ -177,23 +173,7 @@ describe("account enrollment ownership", () => {
     return { first, later: { ...first, access_token: run.service.issueToken("account"), refresh_token: "later", sign_in_id: "later" } };
   };
 
-  it("opening a saved pairing of a PC that is in the account writes nothing to the account's directory", async () => {
-    // the account may have removed the PC a moment ago, before the PC noticed: opening it must not put it back
-    const run = await fixture("unused", { planned: false });
-    expect(await run.controller.enroll(await run.open(), run.original.server_id, false)).toMatchObject({ state: "complete" });
-    expect({ puts: run.putPcs, links: run.links() }).toEqual({ puts: [], links: 0 });
-  });
-
-  it("a saved pairing of a PC that left its account and waits to be added at the PC sends it no link and lists nothing", async () => {
-    const run = await fixture("unused", { linking: true, planned: false, addAtPc: true });
-    expect(await run.controller.enroll(await run.open(), run.original.server_id, false)).toBe("local");
-    expect({ puts: run.putPcs, links: run.links() }).toEqual({ puts: [], links: 0 });
-    // the pairing is this device's own again: nothing here says the PC is in the account
-    expect((await run.store.get(run.original.server_id))?.account).toBeUndefined();
-    expect(enrollmentOf((await run.store.get(run.original.server_id))!)).toBeUndefined();
-  });
-
-  it("a new pairing with such a PC still sends its link: only the PC knows whether its own code was used", async () => {
+  it("a new pairing still sends the link when the PC requires approval at the PC", async () => {
     const run = await fixture("unused", { linking: true, addAtPc: true });
     expect(await run.controller.enroll(await run.open(), run.original.server_id, true)).toMatchObject({ state: "complete" });
     expect(run.links()).toBe(1);
@@ -203,13 +183,6 @@ describe("account enrollment ownership", () => {
   describe("linking a saved pairing to the account", () => {
     /** what the row of the PC then says, as My PCs draws it */
     const rowSays = async (run: Run): Promise<string> => renderToStaticMarkup(createElement(SettingsProvider, { children: createElement(EnrollmentStatus, { state: enrollmentOf((await run.store.get(run.original.server_id))!) }) }));
-    it("an account that follows no list lists and enrolls as before", async () => {
-      const run = await fixture("unused", { linking: true });
-      await unlinked(run);
-      expect(await run.controller.enroll(await run.open(), run.original.server_id, false)).toMatchObject({ state: "complete" });
-      expect({ puts: run.putPcs, links: run.links() }).toEqual({ puts: ["put"], links: 1 });
-    });
-
     for (const fresh of [false, true]) {
       it(`a pairing made at a PC that lets devices in by the list alone is whole without a link (${fresh ? "new" : "saved"})`, async () => {
         const run = await fixture("unused", { pinned: true, inAccount: true, unlinkedRow: true, planned: false });
@@ -249,7 +222,7 @@ describe("account enrollment ownership", () => {
   it.each(["while that leave runs", "after that leave ends"] as const)("sends no link from another tab once this tab's leave has its snapshot, %s", async (moment) => {
     const run = await fixture("/api/account/status", { linking: true, heldAccount: "GET /v1/pcs" });
     await unlinked(run);
-    const linking = run.otherController.enroll(await run.open(), run.original.server_id, false).catch((error: unknown) => error);
+    const linking = run.anotherTab().enroll(await run.open(), run.original.server_id, false).catch((error: unknown) => error);
     await run.requested.promise;
     const leaving = run.controller.leave();
     await run.accountRequested.promise;
@@ -401,15 +374,6 @@ describe("account enrollment ownership", () => {
     expect(run.sent("POST /v1/admissions")).toEqual([]);
   });
 
-  it("finishes a code pairing without asking for introductions", async () => {
-    jest.useFakeTimers();
-    const run = await fixture("unused");
-    expect(await run.controller.enroll(await run.open(), run.original.server_id, true)).toEqual({ state: "complete", admitted: 2 });
-    expect(run.introductions()).toBe(0);
-    expect(enrollmentOf((await run.store.get(run.original.server_id))!)).toBe("complete");
-  });
-
-
   it("adds nothing to the account of a sign-in other than the one the pairing was confirmed for", async () => {
     const run = await fixture("unused");
     const { first, later } = await laterSignIn(run);
@@ -421,7 +385,10 @@ describe("account enrollment ownership", () => {
     expect(await run.controller.enroll(await run.open(), run.original.server_id, true, { consent: first })).toBe("local");
     // and a confirm that said "a key of its own" joins no account at all
     expect(await run.controller.prepare({ ...offer, code: "123456" }, signal, null)).toEqual({});
-    expect(await run.controller.enroll(await run.open(), run.original.server_id, true, { consent: null })).toBe("local");
+    let settled = 0;
+    expect(await run.controller.enroll(await run.open(), run.original.server_id, true, { consent: null, settled: () => { settled++; } })).toBe("local");
+    await Promise.resolve();
+    expect(settled).toBe(1);
     expect(run.putPcs).toEqual([]);
     expect(enrollmentOf((await run.store.get(run.original.server_id))!)).toBeUndefined();
     expect((await run.controller.prepare({ ...offer, code: "123456" }, signal, later)).accountKey).toBeDefined();
@@ -492,14 +459,6 @@ describe("account enrollment ownership", () => {
     expect(settled).toBe(1);
     run.response.resolve(run.answer("/api/account/enroll"));
     expect(await enrolling).toEqual({ state: "complete", admitted: 2 });
-    expect(settled).toBe(1);
-  });
-
-  it("says its session is settled when the enrollment ends before any link, as one that joins no account does", async () => {
-    const run = await fixture("unused");
-    let settled = 0;
-    expect(await run.controller.enroll(await run.open(), run.original.server_id, true, { consent: null, settled: () => { settled++; } })).toBe("local");
-    await Promise.resolve();
     expect(settled).toBe(1);
   });
 

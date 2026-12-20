@@ -1,4 +1,5 @@
 import { expect, it } from "bun:test";
+import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -120,8 +121,7 @@ function lineReader(stdout: ReadableStream<Uint8Array>): () => Promise<string> {
   };
 }
 
-it.skipIf(process.platform !== "linux" || process.getuid?.() === 0)("places a hidden Codex only while it holds its app server's database lock", async () => {
-  const home = mkdtempSync(join(tmpdir(), "ovis-hidden-codex-"));
+it.skipIf(process.platform !== "linux" || process.getuid?.() === 0)("places a hidden Codex only while it holds its app server's database lock", () => withTempDir("ovis-hidden-codex-", async (home) => {
   const check = async (launch: string) => {
     const child = Bun.spawn(["python3", "-u", "-c", [
       "import ctypes, fcntl, os, subprocess, sys",
@@ -150,10 +150,6 @@ it.skipIf(process.platform !== "linux" || process.getuid?.() === 0)("places a hi
       await child.exited;
     }
   };
-  try {
-    await check("first");
-    await check("resume");
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
-});
+  await check("first");
+  await check("resume");
+}));

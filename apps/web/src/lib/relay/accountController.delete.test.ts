@@ -1,12 +1,12 @@
 import { setShellRoute } from "./shellRoute.ts";
 import { createShellTestPage } from "./shell.fixture.ts";
+import { SERVICE, noDevices, shellMount, shellProps, until } from "./shellMount.fixture.ts";
 import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test";
 import type { ReactElement } from "react";
 
 import { FakeAccountService } from "../../../../../packages/mux/account-service-fake.ts";
 import { exportPublicKey, generateKeyPair, importPublicKey } from "../../../../../packages/mux/relay-e2ee.ts";
 import { deriveServerId } from "../../../../../packages/crypto/relay-server-proof.ts";
-import { RelayShell, type RelayShellProps } from "../../components/RelayShell.tsx";
 import { AccountService } from "../../../../../packages/account/service.ts";
 import { signInKey, trySignInKey } from "../account/signInKey.ts";
 import { memoryAccountStore } from "../../../../../packages/account/store.ts";
@@ -15,13 +15,7 @@ import { ADMISSION_WAIT_MS, FRESH_KEY_WAIT_MS } from "./accountController.ts";
 import { mountRelayShell, type RelayShellMount } from "./shell.tsx";
 import { shellAccountActions } from "../account/hostedSignIn.ts";
 
-const SERVICE = "https://account.ovis.sh";
 const ACCOUNT = "acct-test";
-
-async function until(holds: () => boolean, what: string): Promise<void> {
-  for (let turn = 0; turn < 10_000; turn++) { if (holds()) return; await Promise.resolve(); }
-  throw new Error(`gave up waiting for ${what}`);
-}
 
 describe("deleting the account from the hosted shell", () => {
   let browser: ReturnType<typeof createShellTestPage>;
@@ -29,16 +23,8 @@ describe("deleting the account from the hosted shell", () => {
   beforeEach(() => { browser = createShellTestPage(); rendered = []; drew = undefined; });
   afterEach(() => { browser.dispose(); });
 
-  const noDevices: ShellDeviceStore = {
-    async get() { return undefined; }, async list() { return []; }, async remove() {}, async removeRow() { return false; },
-    async update(_serverId, change) { return change(undefined); },
-  };
-  const shellProps = (element: ReactElement): RelayShellProps => {
-    let node = element;
-    while (node.type !== RelayShell) node = (node.props as { children: ReactElement }).children;
-    return node.props as RelayShellProps;
-  };
-  const last = (): RelayShellProps => shellProps(rendered.at(-1)!);
+  const last = () => shellProps(rendered.at(-1)!);
+
   const accountView = () => { const { state } = last(); return state.kind === "list" || state.kind === "empty" ? state.account ?? null : null; };
   // each shell draws into the list of the test that mounted it: a shell whose work outlives its test (a key registration
   // ending late) never lands in a later test's list, where last() would hand that test the earlier shell
@@ -51,15 +37,9 @@ describe("deleting the account from the hosted shell", () => {
   });
 
   function accountShell(accountStore: ReturnType<typeof memoryAccountStore>): RelayShellMount {
-    return {
-      container: {} as HTMLElement, entryUrl: "https://app.ovis.sh/", shellVersion: "0.0.0-test", label: "Test phone",
-      renderApp: () => { throw new Error("the app is not expected here"); },
-      createRoot: root,
-      open: () => Promise.reject(new Error("no connection is expected here")),
-      checkPc: async () => ({ kind: "offline", reason: "relay" }),
-      reload: async () => {},
-      accountService: SERVICE, accountProviders: ["github", "apple"], accountStore, store: noDevices,
-    };
+    return shellMount(rendered, {
+      createRoot: root, accountService: SERVICE, accountProviders: ["github", "apple"], accountStore, store: noDevices,
+    });
   }
 
   async function signedInShell(clock: () => number = Date.now, provider: "github" | "apple" = "github", onDelete?: (store: ReturnType<typeof memoryAccountStore>, fake: FakeAccountService) => Promise<void>, beforeDelete?: () => Promise<void>, registerDevices = false) {

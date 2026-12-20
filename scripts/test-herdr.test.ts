@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { withTempDir } from "../packages/protocol/fs-test-helpers.ts";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -46,17 +47,12 @@ describe("privateTestHerdr", () => {
 });
 
 describe("agentStandIns", () => {
-  it.skipIf(process.platform === "win32")("answers for a stand-in agent kind on PATH as a missing command does", () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-stand-ins-"));
-    try {
-      const dir = agentStandIns(join(root, "bin"));
-      const muse = Bun.which("muse", { PATH: dir });
-      expect(muse).toBe(join(dir, "muse"));
-      expect(Bun.spawnSync([muse!, "--version"]).exitCode).toBe(127);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
+  it.skipIf(process.platform === "win32")("answers for a stand-in agent kind on PATH as a missing command does", () => withTempDir("agent-stand-ins-", (root) => {
+    const dir = agentStandIns(join(root, "bin"));
+    const muse = Bun.which("muse", { PATH: dir });
+    expect(muse).toBe(join(dir, "muse"));
+    expect(Bun.spawnSync([muse!, "--version"]).exitCode).toBe(127);
+  }));
 });
 
 describe("testSocketPath", () => {

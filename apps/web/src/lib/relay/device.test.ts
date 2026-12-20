@@ -1,7 +1,5 @@
 import { expect, it } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { withTempDir } from "../../../../../packages/protocol/fs-test-helpers.ts";
 import { DeviceStore } from "../../../../host/services/access/devices.ts";
 import { getDevice, ServerIdentityChangedError, sign } from "./device.ts";
 import type { RelayDevice } from "./device.ts";
@@ -22,23 +20,20 @@ it("keeps the private key non-extractable and reuses the stored identity", async
   await expect(crypto.subtle.exportKey("pkcs8", first.private_key)).rejects.toThrow();
 });
 
-it("signs the exact message accepted by DeviceStore.matchRelay", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "relay-device-"));
-  try {
-    const device = await getDevice(testOffer(), new MemoryDeviceStore());
-    const server = new DeviceStore(dir);
-    const code = server.startPairing().code;
-    const paired = server.pairRelay(code, device.label, device.public_spki);
-    if (!paired) throw new Error("Fixture pairing failed");
-    const nonce = new Uint8Array(32).fill(7);
-    const signature = await sign(device, nonce, device.server_id);
-    // Then the actual server verifier admits it and refuses altered context.
-    expect(await server.matchRelay(paired.device.id, nonce, signature, device.server_id)).toEqual(paired.device);
-    expect(await server.matchRelay(paired.device.id, nonce, signature, "34".repeat(16))).toBeNull();
-    expect(await server.matchRelay(paired.device.id, new Uint8Array(32), signature, device.server_id)).toBeNull();
-    console.log("SIGN: non-extractable P-256; raw r||s signature accepted by DeviceStore.matchRelay; changed server_id and nonce rejected");
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
+it("signs the exact message accepted by DeviceStore.matchRelay", () => withTempDir("relay-device-", async (dir) => {
+  const device = await getDevice(testOffer(), new MemoryDeviceStore());
+  const server = new DeviceStore(dir);
+  const code = server.startPairing().code;
+  const paired = server.pairRelay(code, device.label, device.public_spki);
+  if (!paired) throw new Error("Fixture pairing failed");
+  const nonce = new Uint8Array(32).fill(7);
+  const signature = await sign(device, nonce, device.server_id);
+  // Then the actual server verifier admits it and refuses altered context.
+  expect(await server.matchRelay(paired.device.id, nonce, signature, device.server_id)).toEqual(paired.device);
+  expect(await server.matchRelay(paired.device.id, nonce, signature, "34".repeat(16))).toBeNull();
+  expect(await server.matchRelay(paired.device.id, new Uint8Array(32), signature, device.server_id)).toBeNull();
+  console.log("SIGN: non-extractable P-256; raw r||s signature accepted by DeviceStore.matchRelay; changed server_id and nonce rejected");
+}));
 
 it("refuses a changed server key without replacing the stored identity", async () => {
   const store = new MemoryDeviceStore();

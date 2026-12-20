@@ -177,22 +177,11 @@ describe("the hosted Manage account's ways to sign in", () => {
 
   describe("a way in added because it has the same email", () => {
     const hoursFromNow = (hours: number): string => new Date(Date.now() + hours * 3_600_000).toISOString();
-    const joined = (provider: AccountProvider, hours: number, how: "email" | "fold" = "email"): AccountIdentity => ({ provider, added_at: at(27), how, deniable_until: hoursFromNow(hours) });
     const settling = (): Element | null => page.container.querySelector('[data-testid="account-method-settling"]');
 
-
     it("offers ordinary Remove once the way in has settled", async () => {
-      await show(shell({ methods: async () => ({ identities: [way("github"), joined("google", -1)], history: [] }) }));
+      await show(shell({ methods: async () => ({ identities: [way("github"), { provider: "google", added_at: at(27), how: "email", deniable_until: hoursFromNow(-1) }], history: [] }) }));
       expect(removable()).toEqual(["google"]);
-    });
-
-
-    it("offers no change to the ways in while this device's own way in settles, and says from when", async () => {
-      await show(shell({ provider: "google", session: { ...session, provider: "google" }, methods: async () => ({ identities: [way("github"), joined("google", 5)], history: [] }) }));
-      expect(linked()).toEqual(["github", "google"]);
-      expect(addable()).toEqual([]);
-      expect(removable()).toEqual([]);
-      expect(settling()).not.toBeNull();
     });
 
     const ownSettling = (until: string): Partial<Shell> => ({ provider: "google", session: { ...session, provider: "google" },
@@ -206,8 +195,8 @@ describe("the hosted Manage account's ways to sign in", () => {
     it("keeps what this device's settling way in may not do hidden when a read again fails", async () => {
       jest.spyOn(console, "warn").mockImplementation(() => {});
       let fails = false;
-      const { methods } = ownSettling(hoursFromNow(5));
-      const told = await showTelling(shell({ ...ownSettling(hoursFromNow(5)), methods: async (shown) => { if (fails) throw new Error("offline"); return methods!(shown); } }));
+      const own = ownSettling(hoursFromNow(5));
+      const told = await showTelling(shell({ ...own, methods: async (shown) => { if (fails) throw new Error("offline"); return own.methods!(shown); } }));
       expect(settling()).not.toBeNull();
       fails = true;
       await act(async () => { page.window.dispatchEvent(new page.window.Event("focus")); });
@@ -216,15 +205,26 @@ describe("the hosted Manage account's ways to sign in", () => {
       expect(told.at(-1)).not.toBeNull();
     });
 
-    it("offers the changes again when this device's own way in settles while the sheet is open", async () => {
-      const told = await showTelling(shell(ownSettling(new Date(Date.now() + 150).toISOString())));
-      expect(settling()).not.toBeNull();
-      for (let turn = 0; turn < 200 && settling() !== null; turn++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
-      expect(settling()).toBeNull();
-      expect(removable()).toEqual(["github"]);
-      expect(told.at(-1)).toBeNull();
+    it("withholds changes until this device's own way in settles while the sheet is open", async () => {
+      jest.useFakeTimers();
+      try {
+        const until = hoursFromNow(5);
+        const told = await showTelling(shell(ownSettling(until)));
+        expect(linked()).toEqual(["github", "google"]);
+        expect(addable()).toEqual([]);
+        expect(removable()).toEqual([]);
+        expect(told.at(-1)).toBe(until);
+        expect(settling()).not.toBeNull();
+        await act(async () => { jest.advanceTimersByTime(5 * 3_600_000 - 1); });
+        expect(removable()).toEqual([]);
+        expect(settling()).not.toBeNull();
+        await act(async () => { jest.advanceTimersByTime(2); });
+        expect(settling()).toBeNull();
+        expect(addable()).toEqual(["apple"]);
+        expect(removable()).toEqual(["github"]);
+        expect(told.at(-1)).toBeNull();
+      } finally { jest.useRealTimers(); }
     });
-
 
     it("names in Recent changes a way in added by email and one taken back with Not me", async () => {
       await show(shell({ methods: async () => ways(["github"], [{ ...changed("remove", "google", 27, null), how: "not_me" }, { ...changed("add", "google", 26, null), how: "email" }]) }));

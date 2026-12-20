@@ -5,6 +5,7 @@
  * on the Windows runners of reusable CI and the remote-bundle workflow (#271).
  */
 import { afterEach, expect, it, mock, spyOn } from "bun:test";
+import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import * as nodeFs from "node:fs";
 import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -736,49 +737,45 @@ it.skipIf(!onWindows)("reads this PC's process table: this process, its parent, 
   expect(descendantArgv(rows, process.ppid).some((argv) => (argv[0] ?? "").toLowerCase() === (self!.path ?? "").toLowerCase())).toBe(true);
 }, 40_000);
 
-it.skipIf(!onWindows)("keeps a session file inside its store on a real Windows file system", () => {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "herdr-gjc-native-")));
-  try {
-    const root = join(home, ".gjc", "agent", "sessions");
-    const store = join(root, "v2-project");
-    mkdirSync(join(store, "2026-10-01_session"), { recursive: true });
-    const session = join(store, "2026-10-01_session.jsonl");
-    writeFileSync(session, "{}\n");
-    writeFileSync(join(store, "2026-10-01_session", "task.jsonl"), "{}\n");
-    expect(root).toContain("\\");
-    expect(gjcSessionFile(root, session)).toBe(session);
-    // the drive letter's case is not another place, and a subagent's file stands for its session
-    const lower = session[0]!.toLowerCase() + session.slice(1);
-    const upper = session[0]!.toUpperCase() + session.slice(1);
-    expect(gjcSessionFile(root, lower)).toBe(lower);
-    expect(gjcSessionFile(root, upper)).toBe(upper);
-    expect(gjcSessionFile(root, join(store, "2026-10-01_session", "task.jsonl"))).toBe(session);
-    expect(storeRelative(root, session)).toEqual(["v2-project", "2026-10-01_session.jsonl"]);
-    for (const outside of [`${root}-evil\\v2-project\\session.jsonl`, `${root}\\..\\sessions-evil\\v2-project\\session.jsonl`, `\\\\server\\share\\session.jsonl`, root]) {
-      expect(storeRelative(root, outside)).toBeNull();
-      expect(gjcSessionFile(root, outside)).toBeNull();
-    }
-  } finally { rmSync(home, { recursive: true, force: true }); }
-}, 30_000);
+it.skipIf(!onWindows)("keeps a session file inside its store on a real Windows file system", () => withTempDir("herdr-gjc-native-", (rawFolder) => {
+  const home = realpathSync(rawFolder);
+  const root = join(home, ".gjc", "agent", "sessions");
+  const store = join(root, "v2-project");
+  mkdirSync(join(store, "2026-10-01_session"), { recursive: true });
+  const session = join(store, "2026-10-01_session.jsonl");
+  writeFileSync(session, "{}\n");
+  writeFileSync(join(store, "2026-10-01_session", "task.jsonl"), "{}\n");
+  expect(root).toContain("\\");
+  expect(gjcSessionFile(root, session)).toBe(session);
+  // the drive letter's case is not another place, and a subagent's file stands for its session
+  const lower = session[0]!.toLowerCase() + session.slice(1);
+  const upper = session[0]!.toUpperCase() + session.slice(1);
+  expect(gjcSessionFile(root, lower)).toBe(lower);
+  expect(gjcSessionFile(root, upper)).toBe(upper);
+  expect(gjcSessionFile(root, join(store, "2026-10-01_session", "task.jsonl"))).toBe(session);
+  expect(storeRelative(root, session)).toEqual(["v2-project", "2026-10-01_session.jsonl"]);
+  for (const outside of [`${root}-evil\\v2-project\\session.jsonl`, `${root}\\..\\sessions-evil\\v2-project\\session.jsonl`, `\\\\server\\share\\session.jsonl`, root]) {
+    expect(storeRelative(root, outside)).toBeNull();
+    expect(gjcSessionFile(root, outside)).toBeNull();
+  }
+}), 30_000);
 
-it.skipIf(!onWindows)("reads a Codex rollout path stored with the \\\\?\\ prefix, and still keeps it inside the store", () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "herdr-codex-native-")));
-  try {
-    const home = join(root, "With Spaces", ".codex");
-    const day = join(home, "sessions", "2026", "10", "05");
-    mkdirSync(day, { recursive: true });
-    const path = join(day, "rollout.jsonl");
-    writeFileSync(path, JSON.stringify({ type: "session_meta", payload: { source: "cli", thread_source: "user" } }));
-    const outside = join(root, "other.jsonl");
-    writeFileSync(outside, JSON.stringify({ type: "session_meta", payload: { source: "cli", thread_source: "user" } }));
-    // as Codex on Windows writes `threads.rollout_path`
-    expect(codexRolloutPath(`\\\\?\\${path}`, home)).toBe(path);
-    expect(codexRolloutPath(path, home)).toBe(path);
-    expect(codexRolloutPath(`\\\\?\\${outside}`, home)).toBeNull();
-    // raw `..` segments (join would fold them) that climb from the store to `outside`, which exists
-    expect(codexRolloutPath(`\\\\?\\${home}\\sessions\\..\\..\\..\\other.jsonl`, home)).toBeNull();
-  } finally { rmSync(root, { recursive: true, force: true }); }
-}, 30_000);
+it.skipIf(!onWindows)("reads a Codex rollout path stored with the \\\\?\\ prefix, and still keeps it inside the store", () => withTempDir("herdr-codex-native-", (rawFolder) => {
+  const root = realpathSync(rawFolder);
+  const home = join(root, "With Spaces", ".codex");
+  const day = join(home, "sessions", "2026", "10", "05");
+  mkdirSync(day, { recursive: true });
+  const path = join(day, "rollout.jsonl");
+  writeFileSync(path, JSON.stringify({ type: "session_meta", payload: { source: "cli", thread_source: "user" } }));
+  const outside = join(root, "other.jsonl");
+  writeFileSync(outside, JSON.stringify({ type: "session_meta", payload: { source: "cli", thread_source: "user" } }));
+  // as Codex on Windows writes `threads.rollout_path`
+  expect(codexRolloutPath(`\\\\?\\${path}`, home)).toBe(path);
+  expect(codexRolloutPath(path, home)).toBe(path);
+  expect(codexRolloutPath(`\\\\?\\${outside}`, home)).toBeNull();
+  // raw `..` segments (join would fold them) that climb from the store to `outside`, which exists
+  expect(codexRolloutPath(`\\\\?\\${home}\\sessions\\..\\..\\..\\other.jsonl`, home)).toBeNull();
+}), 30_000);
 
 it.skipIf(!onWindows)("finds Codex's thread under the on-disk casing when herdr reports another spelling of the directory (#740)", () => {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), "herdr-codex-cwd-")));
@@ -863,53 +860,51 @@ it.skipIf(!onWindows)("gives Claude Code a settings file whose path an npm insta
   } finally { rmSync(root, { recursive: true, force: true }); }
 }, 30_000);
 
-it.skipIf(!onWindows)("runs nothing an argument holds when herdr-core's PowerShell start reaches a .cmd agent, and passes what it lets through intact (#3084, #3092)", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "ovis-cmd-agent-")));
-  try {
-    const seen = join(root, "argv.jsonl");
-    const program = join(root, "argv.ts");
-    writeFileSync(program, `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(seen)}, JSON.stringify(process.argv.slice(2)) + "\\n");\n`);
-    // npm's cmd-shim around this Bun, a shim reaching it through `call`, which reads the line once more,
-    // and one doing so with delayed expansion on
-    const npm = join(root, "npm");
-    const called = join(root, "call");
-    const delayed = join(root, "delayed");
-    for (const dir of [npm, called, delayed]) mkdirSync(dir);
-    writeFileSync(join(npm, "claude.cmd"), ["@ECHO off", "GOTO start", ":find_dp0", "SET dp0=%~dp0", "EXIT /b", ":start", "SETLOCAL", "CALL :find_dp0", `SET "_prog=${process.execPath}"`,
-      `endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "${program}" %*`, ""].join("\r\n"));
-    writeFileSync(join(called, "claude.cmd"), `@call "${join(npm, "claude.cmd")}" %*\r\n`);
-    writeFileSync(join(delayed, "claude.cmd"), `@setlocal EnableDelayedExpansion\r\n@call "${join(npm, "claude.cmd")}" %*\r\n`);
-    const settings = "C:\\Users\\R&D\\AppData\\Local\\ovis\\claude settings\\a.json";
-    const passed = [["--settings", settings], ["a & echo x> pwned"], ["a | echo x> pwned"], ["a > pwned"], ["a < b > pwned"]];
-    const cases = [...passed, ['x"', "a & echo x> pwned & rem"], ['"', " & echo x> pwned & rem "], ["--append-system-prompt", 'a 12" screen', "--settings", settings],
-      ["a&cd>pwned"], ["a ^& echo x> pwned"], ["a & echo %OS%> pwned"], ["a & !OS!"], ["!Q!", "a & echo x> pwned & rem"]];
-    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !["path", "psmodulepath"].includes(name.toLowerCase())));
-    const shells = ["powershell", ...(Bun.which("pwsh") ? ["pwsh"] as const : [])] as const;
-    const letThrough: { shell: string; started: string[][] }[] = [];
-    for (const shell of shells) {
-      for (const dir of [npm, called, delayed]) {
-        const lines: string[] = [];
-        const started: string[][] = [];
-        for (const args of cases) {
-          let line: string;
-          try { line = shellCommandLine("powershell", "claude", powershellNativeArgs(shell, args)); }
-          catch { continue; }
-          lines.push(line);
-          started.push(args);
-        }
-        rmSync(seen, { force: true });
-        // typed as the start types it: `& 'claude' …`, the name found on the PATH
-        const child = Bun.spawn([`${shell}.exe`, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Buffer.from(lines.join("\n"), "utf16le").toString("base64")],
-          { cwd: root, stdout: "ignore", stderr: "pipe", env: { ...env, Q: '"', Path: `${dir};${process.env["Path"] ?? process.env["PATH"] ?? ""}` } });
-        const [stderr] = await Promise.all([new Response(child.stderr).text(), child.exited]);
-        const runs = existsSync(seen) ? readFileSync(seen, "utf8").trim().split(/\r?\n/).map((text) => JSON.parse(text) as string[]) : [];
-        // nothing ran but the agent, which got each argument as it was
-        expect({ shell, dir, ran: readdirSync(root).filter((name) => name.startsWith("pwned")) }).toEqual({ shell, dir, ran: [] });
-        expect({ shell, dir, runs, stderr: runs.length === started.length ? "" : stderr }).toEqual({ shell, dir, runs: started, stderr: "" });
-        if (dir === npm) letThrough.push({ shell, started });
+it.skipIf(!onWindows)("runs nothing an argument holds when herdr-core's PowerShell start reaches a .cmd agent, and passes what it lets through intact (#3084, #3092)", () => withTempDir("ovis-cmd-agent-", async (rawFolder) => {
+  const root = realpathSync(rawFolder);
+  const seen = join(root, "argv.jsonl");
+  const program = join(root, "argv.ts");
+  writeFileSync(program, `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(seen)}, JSON.stringify(process.argv.slice(2)) + "\\n");\n`);
+  // npm's cmd-shim around this Bun, a shim reaching it through `call`, which reads the line once more,
+  // and one doing so with delayed expansion on
+  const npm = join(root, "npm");
+  const called = join(root, "call");
+  const delayed = join(root, "delayed");
+  for (const dir of [npm, called, delayed]) mkdirSync(dir);
+  writeFileSync(join(npm, "claude.cmd"), ["@ECHO off", "GOTO start", ":find_dp0", "SET dp0=%~dp0", "EXIT /b", ":start", "SETLOCAL", "CALL :find_dp0", `SET "_prog=${process.execPath}"`,
+    `endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "${program}" %*`, ""].join("\r\n"));
+  writeFileSync(join(called, "claude.cmd"), `@call "${join(npm, "claude.cmd")}" %*\r\n`);
+  writeFileSync(join(delayed, "claude.cmd"), `@setlocal EnableDelayedExpansion\r\n@call "${join(npm, "claude.cmd")}" %*\r\n`);
+  const settings = "C:\\Users\\R&D\\AppData\\Local\\ovis\\claude settings\\a.json";
+  const passed = [["--settings", settings], ["a & echo x> pwned"], ["a | echo x> pwned"], ["a > pwned"], ["a < b > pwned"]];
+  const cases = [...passed, ['x"', "a & echo x> pwned & rem"], ['"', " & echo x> pwned & rem "], ["--append-system-prompt", 'a 12" screen', "--settings", settings],
+    ["a&cd>pwned"], ["a ^& echo x> pwned"], ["a & echo %OS%> pwned"], ["a & !OS!"], ["!Q!", "a & echo x> pwned & rem"]];
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !["path", "psmodulepath"].includes(name.toLowerCase())));
+  const shells = ["powershell", ...(Bun.which("pwsh") ? ["pwsh"] as const : [])] as const;
+  const letThrough: { shell: string; started: string[][] }[] = [];
+  for (const shell of shells) {
+    for (const dir of [npm, called, delayed]) {
+      const lines: string[] = [];
+      const started: string[][] = [];
+      for (const args of cases) {
+        let line: string;
+        try { line = shellCommandLine("powershell", "claude", powershellNativeArgs(shell, args)); }
+        catch { continue; }
+        lines.push(line);
+        started.push(args);
       }
+      rmSync(seen, { force: true });
+      // typed as the start types it: `& 'claude' …`, the name found on the PATH
+      const child = Bun.spawn([`${shell}.exe`, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Buffer.from(lines.join("\n"), "utf16le").toString("base64")],
+        { cwd: root, stdout: "ignore", stderr: "pipe", env: { ...env, Q: '"', Path: `${dir};${process.env["Path"] ?? process.env["PATH"] ?? ""}` } });
+      const [stderr] = await Promise.all([new Response(child.stderr).text(), child.exited]);
+      const runs = existsSync(seen) ? readFileSync(seen, "utf8").trim().split(/\r?\n/).map((text) => JSON.parse(text) as string[]) : [];
+      // nothing ran but the agent, which got each argument as it was
+      expect({ shell, dir, ran: readdirSync(root).filter((name) => name.startsWith("pwned")) }).toEqual({ shell, dir, ran: [] });
+      expect({ shell, dir, runs, stderr: runs.length === started.length ? "" : stderr }).toEqual({ shell, dir, runs: started, stderr: "" });
+      if (dir === npm) letThrough.push({ shell, started });
     }
-    // the start lets through each one cmd reads as text, and no other
-    expect(letThrough).toEqual(shells.map((shell) => ({ shell, started: passed })));
-  } finally { rmSync(root, { recursive: true, force: true }); }
-}, 120_000);
+  }
+  // the start lets through each one cmd reads as text, and no other
+  expect(letThrough).toEqual(shells.map((shell) => ({ shell, started: passed })));
+}), 120_000);

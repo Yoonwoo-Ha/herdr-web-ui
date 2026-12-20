@@ -36,11 +36,10 @@ const at = Date.parse("2026-10-20T00:00:00Z");
 const row = (name: string, interaction: "none" | "dialog" | "unknown" = "none"): SlashCommand => ({
   name, source: "builtin", description: "", forms: [{ match: "bare", interaction }, { match: "other", interaction }],
 });
-const send = (text = "/context", agent = "claude", commands = [row("context")]): CommandSend => ({
-  id: "send-1", text, at, agent, screen: "", identity: "session-1",
-  invocations: commandInvocations(agent, text, commands),
-  form: commandInvocations(agent, text, commands)[0]?.form ?? null,
-});
+const send = (text = "/context", agent = "claude", commands = [row("context")]): CommandSend => {
+  const invocations = commandInvocations(agent, text, commands);
+  return { id: "send-1", text, at, agent, screen: "", identity: "session-1", invocations, form: invocations[0]?.form ?? null };
+};
 const outcome = (sent: CommandSend, input: Partial<Parameters<typeof commandOutcome>[2]> = {}) => commandOutcome("pane-1", sent, { now: at + 100, ...input });
 const local = (command: string, time = at + 10) => [
   { type: "system", subtype: "local_command", timestamp: new Date(time).toISOString(), content: `<command-name>${command}</command-name>\n<command-message>${command.slice(1)}</command-message>\n<command-args></command-args>` },

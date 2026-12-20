@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { withTempDir } from "../packages/protocol/fs-test-helpers.ts";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { conflictMarkers, foldChangelog, FRAGMENTS_DIR, fragmentFiles, linkPr, parseFragment } from "./changelog-fold.ts";
 import { releaseNotes } from "./release-notes.ts";
@@ -94,16 +94,11 @@ describe("changelog fold", () => {
     expect(linked.get("Fixed")).toEqual([`- A.\n  Wrapped.\n  ([#9](${pull(9)}))`, `- B. ([#9](${pull(9)}) by @x)`, `- Follow-up to [#80](${pull(80)}).\n  ([#9](${pull(9)}))`]);
   });
 
-  test("only regular, visible files besides the README are fragments", () => {
-    const dir = mkdtempSync(join(tmpdir(), "changelog-d-"));
-    try {
-      for (const name of ["b.md", "a.md", "README.md", ".a.md.swp", ".DS_Store"]) writeFileSync(join(dir, name), "");
-      mkdirSync(join(dir, "sub"));
-      expect(fragmentFiles(dir)).toEqual(["a.md", "b.md"]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+  test("only regular, visible files besides the README are fragments", () => withTempDir("changelog-d-", (dir) => {
+    for (const name of ["b.md", "a.md", "README.md", ".a.md.swp", ".DS_Store"]) writeFileSync(join(dir, name), "");
+    mkdirSync(join(dir, "sub"));
+    expect(fragmentFiles(dir)).toEqual(["a.md", "b.md"]);
+  }));
 
   test("conflict markers are found only as whole markers at a line start", () => {
     expect(conflictMarkers("a\n<<<<<<< HEAD\nb\n=======\nc\n>>>>>>> main\n")).toEqual([2, 4, 6]);

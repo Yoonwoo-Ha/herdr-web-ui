@@ -23,7 +23,7 @@ import * as recordCards from "./record-cards.ts";
 
 import { labels, CLAUDE_EFFORT_HINT, CLAUDE_MODEL_CLOSED, claudeEffort, claudeModelList, CODEX_OPENS, codexLevels, codexModels } from "./prompt.fixture.ts";
 
-import { answer, card, withPane, heldScreen, menu, RESUME, gjcSelector, moving, gjcCustomScreen, QUESTION, DATASETS, editorCases, dialog, ALLOW, OMP, TARGETS, input, type Pane } from "./prompt.answers.fixture.ts";
+import { answer, card, dismiss, expectAnswer, withCard, withPane, heldScreen, menu, RESUME, gjcSelector, moving, gjcCustomScreen, QUESTION, DATASETS, editorCases, dialog, ALLOW, OMP, TARGETS, input, type Pane } from "./prompt.answers.fixture.ts";
 
 describe("an answer and the menu it was made for (1/4)", () => {
   test.each([false, true])("a late Claude screen read cannot replace the refreshed approval (live scope changed: %s)", async (changed) => {
@@ -72,8 +72,7 @@ describe("an answer and the menu it was made for (1/4)", () => {
       expect(first).not.toBeNull();
       if (first === null) throw new Error("cmd heredoc fixture did not produce a card");
       pane.screen = screen("");
-      expect(await answer(first.id, { option_index: 0 })).toEqual({ status: 409, code: "prompt_changed" });
-      expect(pane.sent).toEqual([]);
+      await expectAnswer(pane, first.id, { option_index: 0 }, 409, []);
     });
   });
 
@@ -84,8 +83,7 @@ describe("an answer and the menu it was made for (1/4)", () => {
       noteSubmitted("p_1", "same\u200bmessage");
       const shown = (await card())!;
       expect(shown.body).toBe("samemessage");
-      expect(await answer(shown.id, { option_index: 0 })).toEqual({ status: 200, code: undefined });
-      expect(pane.sent).toEqual(["enter"]);
+      await expectAnswer(pane, shown.id, { option_index: 0 }, 200, ["enter"]);
       expect(await card()).toBeNull();
     });
   });
@@ -106,8 +104,7 @@ describe("an answer and the menu it was made for (1/4)", () => {
 
   test("Antigravity loses the lock after the card check but before its key", async () => {
     const screen = readFileSync(new URL("../fixtures/agy-1.5.6-ask.txt", import.meta.url), "utf8");
-    await withPane("agy", "blocked", screen, async (pane) => {
-      const prompt = (await card())!;
+    await withCard("agy", "blocked", screen, async (pane, prompt) => {
       const beforeKey = async () => { spyOn(agy, "agySelection").mockResolvedValue(null); };
       expect(await answer(prompt.id, { option_index: 0 }, { beforeKey })).toEqual({ status: 409, code: "prompt_changed" });
       expect(pane.sent).toEqual([]);
@@ -152,8 +149,7 @@ describe("an answer and the menu it was made for (1/4)", () => {
       const prompt = (await card())!;
       expect(prompt.fallback).toBe(true);
       expect(labels(prompt)).toEqual(["OpenAI-compatible", "Anthropic-compatible", "Esc"]);
-      expect(await answer(prompt.id, { option_index: 1 })).toEqual({ status: 200, code: undefined });
-      expect(pane.sent).toEqual(["down", "enter"]);
+      await expectAnswer(pane, prompt.id, { option_index: 1 }, 200, ["down", "enter"]);
     });
   });
 
@@ -165,11 +161,9 @@ describe("an answer and the menu it was made for (1/4)", () => {
       expect(await answer((await card())!.id, { option_index: 3 })).toEqual({ status: 200, code: undefined });
       expect(pane.sent).toEqual(["down", "down", "down", "enter"]);
     });
-    await withPane("gjc", "blocked", gjcSelector(0, rows), async (pane) => {
-      const prompt = (await card())!;
+    await withCard("gjc", "blocked", gjcSelector(0, rows), async (pane, prompt) => {
       pane.onSent = (sent) => { if (sent === "down") pane.screen = "Ready\n\n❯ \n"; };
-      expect(await answer(prompt.id, { option_index: 3 })).toEqual({ status: 409, code: "prompt_changed" });
-      expect(pane.sent).toEqual(["down"]);
+      await expectAnswer(pane, prompt.id, { option_index: 3 }, 409, ["down"]);
     });
   });
 
@@ -210,22 +204,19 @@ describe("an answer and the menu it was made for (1/4)", () => {
   /** Claude's question with option previews, its cursor on `at`: the box is redrawn for the option under it */
 
   test("presses no Enter on a row an arrow key typed in the terminal moved the cursor to", async () => {
-    await withPane("codex", "blocked", menu(RESUME), async (pane) => {
-      const prompt = (await card())!;
+    await withCard("codex", "blocked", menu(RESUME), async (pane, prompt) => {
       pane.onSent = () => { pane.screen = menu(RESUME, 2); };
-      expect(await answer(prompt.id, { option_index: 1 })).toEqual({ status: 409, code: "prompt_changed" });
-      expect(pane.sent).toEqual(["down"]);
+      await expectAnswer(pane, prompt.id, { option_index: 1 }, 409, ["down"]);
     });
   });
 
   test.each(editorCases)("bare Claude question verifies typed Enter when %s", async (_, change, status) => {
     const initial = readFileSync(new URL("../fixtures/claude-question-words-2.1.311-120.txt", import.meta.url), "utf8")
       .replace(/^ ☐ Fix\n/m, "").replace("❯ 1. Patch", "  1. Patch").replace("  3. Type something.", "❯ 3. Type something.");
-    await withPane("claude", "blocked", initial, async (pane) => {
-      const prompt = (await card())!;
+    await withCard("claude", "blocked", initial, async (pane, prompt) => {
       pane.onSent = (sent) => {
         if (sent === "text:card words") pane.screen = change(initial.replace("Type something.", "card words"));
-        if (sent === "enter") pane.screen = "❯";
+        if (sent === "enter") dismiss(pane);
       };
       const result = await answer(prompt.id, { custom_text: "card words" });
       expect([result, pane.sent]).toEqual(status === 200
@@ -238,21 +229,18 @@ describe("an answer and the menu it was made for (1/4)", () => {
     // pi's last dialog stays on the screen with one line of whatever came next under its footer, which reads
     // like an extension's status line: only pi holding the pane's input tells them apart
     for (const after of ["Killed", "host%", "user@host:~/app$ rm -rf build", "progress 90%"]) {
-      await withPane("pi", "idle", `${dialog("Allow dangerous command?", ALLOW, 0)}${after}\n`, async (pane) => {
-        const prompt = (await card())!;
+      await withCard("pi", "idle", `${dialog("Allow dangerous command?", ALLOW, 0)}${after}\n`, async (pane, prompt) => {
         expect(prompt).not.toBeNull();
         pane.piGone = true;
         expect(await card()).toBeNull();
-        expect(await answer(prompt.id, { option_index: 2 })).toEqual({ status: 409, code: "prompt_changed" });
-        expect(pane.sent).toEqual([]);
+        await expectAnswer(pane, prompt.id, { option_index: 2 }, 409, []);
       });
     }
     await withPane("pi", "idle", dialog("Allow dangerous command?", ALLOW, 0), async (pane) => {
       moving(pane, ALLOW, (at) => dialog("Allow dangerous command?", ALLOW, at));
       const prompt = (await card())!;
       pane.onSent = () => { pane.piGone = true; };
-      expect(await answer(prompt.id, { option_index: 2 })).toEqual({ status: 409, code: "prompt_changed" });
-      expect(pane.sent).toEqual(["down"]);
+      await expectAnswer(pane, prompt.id, { option_index: 2 }, 409, ["down"]);
     });
   });
 
@@ -261,14 +249,11 @@ describe("an answer and the menu it was made for (1/4)", () => {
     await withPane("pi", "idle", dialog("Allow dangerous command?", ALLOW, 0), async (pane) => {
       moving(pane, ALLOW, (at) => dialog("Allow dangerous command?", ALLOW, at));
       const prompt = (await card())!;
-      expect(await answer(prompt.id, { option_index: 2 })).toEqual({ status: 200, code: undefined });
-      expect(pane.sent).toEqual(["down", "down", "enter"]);
+      await expectAnswer(pane, prompt.id, { option_index: 2 }, 200, ["down", "down", "enter"]);
     });
-    await withPane("pi", "idle", dialog("Allow dangerous command?", ALLOW, 0), async (pane) => {
-      const prompt = (await card())!;
+    await withCard("pi", "idle", dialog("Allow dangerous command?", ALLOW, 0), async (pane, prompt) => {
       pane.onSent = () => { pane.screen = dialog("Delete the session?", ["Keep it", "Delete it"], 1); };
-      expect(await answer(prompt.id, { option_index: 1 })).toEqual({ status: 409, code: "prompt_changed" });
-      expect(pane.sent).toEqual(["down"]);
+      await expectAnswer(pane, prompt.id, { option_index: 1 }, 409, ["down"]);
     });
   });
 
@@ -364,8 +349,7 @@ ${questions[question]!.options.map((label, index) => `│  ${cursor === index ? 
       const review = (await card())!;
       expect(labels(review)).toEqual(["Submit", "Cancel"]);
       pane.screen = drawReview("Changed target");
-      expect(await answer(review.id, { option_index: 0 })).toEqual({ status: 409, code: "prompt_changed" });
-      expect(pane.sent).toEqual(["down", "enter", "enter"]);
+      await expectAnswer(pane, review.id, { option_index: 0 }, 409, ["down", "enter", "enter"]);
 
       const refreshedReview = (await card())!;
       expect(await answer(refreshedReview.id, { custom_text: "ordinary text" })).toEqual({ status: 400, code: "invalid_answer" });
@@ -399,15 +383,13 @@ ${questions[question]!.options.map((label, index) => `│  ${cursor === index ? 
   });
 
   test("sends nothing for a request given up before its turn, even to the row the cursor is on", async () => {
-    await withPane("codex", "blocked", menu(RESUME), async (pane) => {
-      const prompt = (await card())!;
+    await withCard("codex", "blocked", menu(RESUME), async (pane, prompt) => {
       const abort = new AbortController();
       abort.abort();
       expect((await answer(prompt.id, { option_index: 0 }, { signal: abort.signal })).status).toBe(409);
       expect(pane.sent).toEqual([]);
     });
-    await withPane("gjc", "blocked", "Which environment?\n\n  1. Staging\n  2. Production\n\nEnter a number, or Esc to cancel\n", async (pane) => {
-      const prompt = (await card())!;
+    await withCard("gjc", "blocked", "Which environment?\n\n  1. Staging\n  2. Production\n\nEnter a number, or Esc to cancel\n", async (pane, prompt) => {
       expect(prompt.fallback).toBe(true);
       const abort = new AbortController();
       abort.abort();
@@ -419,8 +401,7 @@ ${questions[question]!.options.map((label, index) => `│  ${cursor === index ? 
   /** omp's session-only model picker, a rule between its recent model and the rest, which ↑/↓ step over */
 
   test("an interaction plan sends no commit when Claude's highlight moves past the requested model", async () => {
-    await withPane("claude", "idle", claudeModelList(1), async (pane) => {
-      const prompt = (await card())!;
+    await withCard("claude", "idle", claudeModelList(1), async (pane, prompt) => {
       pane.onSent = (sent) => { if (sent === "down") pane.screen = claudeModelList(3); };
       const result = await answer(prompt.id, { option_index: 2 });
       expect(pane.sent, "a changed highlight must not receive the session commit s").toEqual(["down"]);
@@ -433,18 +414,16 @@ ${questions[question]!.options.map((label, index) => `│  ${cursor === index ? 
       let at = 2;
       pane.onSent = (sent) => {
         if (sent === "left") at = Math.max(0, at - 1);
-        pane.screen = claudeEffort(at, CLAUDE_EFFORT_HINT, "on");
+        if (sent === "text:s") dismiss(pane); else pane.screen = claudeEffort(at, CLAUDE_EFFORT_HINT, "on");
       };
       const prompt = (await card())!;
-      expect(await answer(prompt.id, { option_index: 1 })).toEqual({ status: 200, code: undefined });
-      expect(pane.sent).toEqual(["left", "text:s"]);
+      await expectAnswer(pane, prompt.id, { option_index: 1 }, 200, ["left", "text:s"]);
     });
     // a Tab pressed in the terminal under the move: `s` would turn Ultracode off with the level
     await withPane("claude", "idle", claudeEffort(2, CLAUDE_EFFORT_HINT, "on"), async (pane) => {
       pane.onSent = (sent) => { if (sent === "left") pane.screen = claudeEffort(1); };
       const prompt = (await card())!;
-      expect(await answer(prompt.id, { option_index: 1 })).toEqual({ status: 409, code: "prompt_changed" });
-      expect(pane.sent).toEqual(["left"]);
+      await expectAnswer(pane, prompt.id, { option_index: 1 }, 409, ["left"]);
     });
   }, 20_000);
 
@@ -467,7 +446,7 @@ ${questions[question]!.options.map((label, index) => `│  ${cursor === index ? 
     await withPane("claude", "idle", claudeModelList(1), async (pane) => {
       pane.onSent = (sent) => { if (sent === "text:s") setTimeout(() => { pane.screen = CLAUDE_MODEL_CLOSED; }, 200); };
       const prompt = (await card())!;
-      expect(await answer(prompt.id, { option_index: 1 })).toEqual({ status: 200, code: undefined });
+      await expectAnswer(pane, prompt.id, { option_index: 1 }, 200, ["text:s"]);
       expect(await card()).toBeNull();
     });
     await withPane("claude", "idle", claudeModelList(1), async (pane) => {
@@ -478,8 +457,7 @@ ${questions[question]!.options.map((label, index) => `│  ${cursor === index ? 
         if (sent === "text:s") setTimeout(() => { pane.screen = CLAUDE_MODEL_CLOSED; }, 200);
       };
       const prompt = (await card())!;
-      expect(await answer(prompt.id, { option_index: 2 })).toEqual({ status: 200, code: undefined });
-      expect(pane.sent).toEqual(["down", "text:s"]);
+      await expectAnswer(pane, prompt.id, { option_index: 2 }, 200, ["down", "text:s"]);
       expect(await card()).toBeNull();
     });
   });
@@ -532,8 +510,7 @@ ${questions[question]!.options.map((label, index) => `│  ${cursor === index ? 
       const moved = pane.onSent!;
       pane.onSent = (sent) => { moved(sent); pane.readDelay = 1_800; };
       const started = Date.now();
-      expect(await answer(prompt.id, { option_index: 1 })).toEqual({ status: 409, code: "prompt_changed" });
-      expect(pane.sent).toEqual(["down"]);
+      await expectAnswer(pane, prompt.id, { option_index: 1 }, 409, ["down"]);
       expect(Date.now() - started).toBeLessThan(1_790);
     });
   }, 6_000);
@@ -874,8 +851,7 @@ ${questions[question]!.options.map((label, index) => `│  ${cursor === index ? 
   });
 
   test("a read that began under an answer and comes back after it changes nothing", async () => {
-    await withPane("pi", "idle", input("Branch name?"), async (pane) => {
-      const prompt = (await card())!;
+    await withCard("pi", "idle", input("Branch name?"), async (pane, prompt) => {
       let late: Promise<InteractivePrompt | null> | undefined;
       pane.onSent = (sent) => {
         if (sent === "ctrl+k") { pane.nextRead = { text: "", delay: 400 }; late = card(); }
@@ -896,8 +872,7 @@ ${questions[question]!.options.map((label, index) => `│  ${cursor === index ? 
     await withPane("codex", "blocked", menu(RESUME), async (pane) => {
       const first = (await card())!;
       expect(await answer(first.id, { option_index: 0 })).toEqual({ status: 200, code: undefined });
-      expect(await answer(first.id, { option_index: 0 })).toEqual({ status: 409, code: "prompt_changed" });
-      expect(pane.sent).toEqual(["enter"]);
+      await expectAnswer(pane, first.id, { option_index: 0 }, 409, ["enter"]);
       expect((await card())!.id).not.toBe(first.id);
     });
   });

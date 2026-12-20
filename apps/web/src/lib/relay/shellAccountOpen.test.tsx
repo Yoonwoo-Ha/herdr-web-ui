@@ -109,7 +109,7 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
   const counted: string[] = [];
   const pcStore: ShellDeviceStore = pairing === undefined ? store : {
     ...store, get: async (id) => (id === serverId ? pairing : undefined), list: async () => [pairing],
-    removeRow: async (id, row) => { forgotten.push([id, row]); return true; },
+    removeRow: async (id, row) => { forgotten.push([id, row]); wake(); return true; },
   };
   const accountStore = memoryAccountStore();
   const service = new FakeAccountService();
@@ -809,8 +809,7 @@ it("a new PC that ends an account session with auth_failed says the device was r
   await run.appOpened;
   if (fatal === undefined) throw new TypeError("the open session was given no way to end");
   fatal(new MuxProtocolError("auth_failed", ""));
-  await run.settled(() => run.current().state.kind === "failed");
-  for (let turn = 0; turn < 500; turn++) await Promise.resolve();
+  await run.settled(() => run.current().state.kind === "failed" && removedMark(run.serverId) === "removed");
   expect({ attempts, state: run.current().state, navigations: run.navigations, removed: removedMark(run.serverId) }).toEqual({
     attempts: [true], state: expect.objectContaining({ kind: "failed", failure: "revoked", server_id: run.serverId }), navigations: [], removed: "removed",
   });
@@ -1161,7 +1160,8 @@ it.each([
   } });
   await run.openPage();
   await run.appOpened;
-  await drained();
+  if (forgets) await run.settled(() => run.forgotten.length > 0);
+  else await drained();
   // the PC let this device in by the account key: it is not marked removed, whatever its pairing met
   expect({ ways, forgotten: run.forgotten, removed: removedMark(run.serverId) })
     .toEqual({ ways: ["paired-row", "account key"], forgotten: forgets ? [[run.serverId, "paired-row"]] : [], removed: undefined });

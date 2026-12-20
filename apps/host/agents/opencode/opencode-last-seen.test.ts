@@ -1,4 +1,5 @@
 import { afterAll, expect, it, spyOn } from "bun:test";
+import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -57,48 +58,42 @@ it("reads the session last seen in an OpenCode pane, but not while the pane show
 });
 
 // OpenCode lays OPENCODE_CLI_CONFIG_CONTENT over its cli.json, and its default "auto" keeps tabs off only inside herdr or hc
-it("reads OpenCode's tabs setting from its cli.json with the environment's config laid over it, as the OpenCode in front runs", () => {
-  const config = mkdtempSync(join(tmpdir(), "opencode-tabs-"));
-  try {
-    const env = (overlay?: string, terminal: Record<string, string> = { HC_TERMINAL_ID: "term_1" }) =>
-      ({ XDG_CONFIG_HOME: config, ...terminal, ...(overlay === undefined ? {} : { OPENCODE_CLI_CONFIG_CONTENT: overlay }) });
-    expect([opencodeTabsOn(env()), opencodeTabsOn(env(undefined, { HERDR_ENV: "1" })), opencodeTabsOn(env(undefined, {}))]).toEqual([false, false, true]);
-    mkdirSync(join(config, "opencode"), { recursive: true });
-    writeFileSync(join(config, "opencode", "cli.json"), `{ "tabs": { "mode": "on" }, }`);
-    expect([env(), env("{}"), env(`{"theme":"x"}`)].map((each) => opencodeTabsOn(each))).toEqual([true, true, true]);
-    expect([opencodeTabsOn(env(`{"tabs":{"mode":"auto"}}`)), opencodeTabsOn(env(`{"tabs":{"mode":"auto"}}`, {}))]).toEqual([false, true]);
-    writeFileSync(join(config, "opencode", "cli.json"), `{ "tabs": { "enabled": false } }`);
-    expect([opencodeTabsOn(env()), opencodeTabsOn(env(`{"tabs":{"enabled":true}}`))]).toEqual([false, true]);
-    // each layer's `enabled` stands for its own `mode` before they merge: the overlay's `enabled` beats the file's `mode`
-    writeFileSync(join(config, "opencode", "cli.json"), `{ "tabs": { "mode": "off" } }`);
-    expect([opencodeTabsOn(env(`{"tabs":{"enabled":true}}`)), opencodeTabsOn(env(`{"tabs":{"enabled":true,"mode":"auto"}}`))]).toEqual([true, false]);
-    expect(opencodeTabsOn(env(undefined, {}))).toBe(false);
-    writeFileSync(join(config, "opencode", "cli.json"), `{ "tabs": { "enabled": true } }`);
-    expect([opencodeTabsOn(env()), opencodeTabsOn(env(`{"tabs":{"mode":"off"}}`))]).toEqual([true, false]);
-  } finally { rmSync(config, { recursive: true, force: true }); }
-});
+it("reads OpenCode's tabs setting from its cli.json with the environment's config laid over it, as the OpenCode in front runs", () => withTempDir("opencode-tabs-", (config) => {
+  const env = (overlay?: string, terminal: Record<string, string> = { HC_TERMINAL_ID: "term_1" }) =>
+    ({ XDG_CONFIG_HOME: config, ...terminal, ...(overlay === undefined ? {} : { OPENCODE_CLI_CONFIG_CONTENT: overlay }) });
+  expect([opencodeTabsOn(env()), opencodeTabsOn(env(undefined, { HERDR_ENV: "1" })), opencodeTabsOn(env(undefined, {}))]).toEqual([false, false, true]);
+  mkdirSync(join(config, "opencode"), { recursive: true });
+  writeFileSync(join(config, "opencode", "cli.json"), `{ "tabs": { "mode": "on" }, }`);
+  expect([env(), env("{}"), env(`{"theme":"x"}`)].map((each) => opencodeTabsOn(each))).toEqual([true, true, true]);
+  expect([opencodeTabsOn(env(`{"tabs":{"mode":"auto"}}`)), opencodeTabsOn(env(`{"tabs":{"mode":"auto"}}`, {}))]).toEqual([false, true]);
+  writeFileSync(join(config, "opencode", "cli.json"), `{ "tabs": { "enabled": false } }`);
+  expect([opencodeTabsOn(env()), opencodeTabsOn(env(`{"tabs":{"enabled":true}}`))]).toEqual([false, true]);
+  // each layer's `enabled` stands for its own `mode` before they merge: the overlay's `enabled` beats the file's `mode`
+  writeFileSync(join(config, "opencode", "cli.json"), `{ "tabs": { "mode": "off" } }`);
+  expect([opencodeTabsOn(env(`{"tabs":{"enabled":true}}`)), opencodeTabsOn(env(`{"tabs":{"enabled":true,"mode":"auto"}}`))]).toEqual([true, false]);
+  expect(opencodeTabsOn(env(undefined, {}))).toBe(false);
+  writeFileSync(join(config, "opencode", "cli.json"), `{ "tabs": { "enabled": true } }`);
+  expect([opencodeTabsOn(env()), opencodeTabsOn(env(`{"tabs":{"mode":"off"}}`))]).toEqual([true, false]);
+}));
 
 // herdr 2713feb: OPENCODE_CONFIG_DIR is OpenCode's folder when set, as apps/host/skills/opencode.ts reads its commands
-it("reads the tabs setting from OPENCODE_CONFIG_DIR's cli.json before the one under XDG_CONFIG_HOME", () => {
-  const root = mkdtempSync(join(tmpdir(), "opencode-config-dir-"));
-  try {
-    const xdg = join(root, "xdg");
-    const pointed = join(root, "pointed");
-    mkdirSync(join(xdg, "opencode"), { recursive: true });
-    mkdirSync(pointed, { recursive: true });
-    writeFileSync(join(xdg, "opencode", "cli.json"), `{ "tabs": { "mode": "off" } }`);
-    const env = (extra: Record<string, string> = {}) => ({ XDG_CONFIG_HOME: xdg, OPENCODE_CONFIG_DIR: pointed, ...extra });
-    // no cli.json in the folder pointed at: the one under XDG_CONFIG_HOME still stands
-    expect(opencodeTabsOn(env())).toBe(false);
-    writeFileSync(join(pointed, "cli.json"), `{ "tabs": { "mode": "on" } }`);
-    expect(opencodeTabsOn(env())).toBe(true);
-    expect(opencodeTabsOn(env({ OPENCODE_CLI_CONFIG_CONTENT: `{"tabs":{"mode":"off"}}` }))).toBe(false);
-    expect(opencodeTabsOn({ XDG_CONFIG_HOME: xdg, OPENCODE_CONFIG_DIR: "" })).toBe(false);
-    // a cli.json there that sets no tabs leaves the setting to the one under XDG_CONFIG_HOME
-    writeFileSync(join(pointed, "cli.json"), `{ "theme": "x" }`);
-    expect(opencodeTabsOn(env())).toBe(false);
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
+it("reads the tabs setting from OPENCODE_CONFIG_DIR's cli.json before the one under XDG_CONFIG_HOME", () => withTempDir("opencode-config-dir-", (root) => {
+  const xdg = join(root, "xdg");
+  const pointed = join(root, "pointed");
+  mkdirSync(join(xdg, "opencode"), { recursive: true });
+  mkdirSync(pointed, { recursive: true });
+  writeFileSync(join(xdg, "opencode", "cli.json"), `{ "tabs": { "mode": "off" } }`);
+  const env = (extra: Record<string, string> = {}) => ({ XDG_CONFIG_HOME: xdg, OPENCODE_CONFIG_DIR: pointed, ...extra });
+  // no cli.json in the folder pointed at: the one under XDG_CONFIG_HOME still stands
+  expect(opencodeTabsOn(env())).toBe(false);
+  writeFileSync(join(pointed, "cli.json"), `{ "tabs": { "mode": "on" } }`);
+  expect(opencodeTabsOn(env())).toBe(true);
+  expect(opencodeTabsOn(env({ OPENCODE_CLI_CONFIG_CONTENT: `{"tabs":{"mode":"off"}}` }))).toBe(false);
+  expect(opencodeTabsOn({ XDG_CONFIG_HOME: xdg, OPENCODE_CONFIG_DIR: "" })).toBe(false);
+  // a cli.json there that sets no tabs leaves the setting to the one under XDG_CONFIG_HOME
+  writeFileSync(join(pointed, "cli.json"), `{ "theme": "x" }`);
+  expect(opencodeTabsOn(env())).toBe(false);
+}));
 
 it.skipIf(process.platform === "win32")("sends /compact to an OpenCode session only while the pane shows it, never to one only last seen there", async () => {
   live = bound(OPENCODE_LAST_SEEN_SOURCE);

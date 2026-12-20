@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
+import { withTempDir } from "../packages/protocol/fs-test-helpers.ts";
 import { createHash } from "node:crypto";
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -489,29 +490,26 @@ describe("pty-sidecar-attach.yml", () => {
 });
 
 describe("crateTree", () => {
-  it("refuses crate sources that differ from HEAD", () => {
-    const repo = mkdtempSync(join(tmpdir(), "ovis-pty-sidecar-git-"));
-    try {
-      const git = (...args: string[]) => expect(Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo, env: testGitEnv() }).exitCode).toBe(0);
-      git("init", "-q");
-      mkdirSync(join(repo, "crates/pty-sidecar/src"), { recursive: true });
-      writeFileSync(join(repo, "crates/pty-sidecar/src/main.rs"), "fn main() {}\n");
-      git("add", ".");
-      git("commit", "-qm", "crate");
-      expect("tree" in crateTree(repo)).toBe(true);
-      writeFileSync(join(repo, "crates/pty-sidecar/src/main.rs"), "fn main() { loop {} }\n");
-      expect(crateTree(repo)).toEqual({ error: expect.stringContaining("not committed") });
-      git("checkout", "-q", "--", ".");
-      writeFileSync(join(repo, "crates/pty-sidecar/src/extra.rs"), "");
-      expect(crateTree(repo)).toEqual({ error: expect.stringContaining("not committed") });
-      expect(crateTree(repo, OVIS_LAUNCHER.crate)).toEqual({ error: expect.stringContaining("not a git checkout") });
-      mkdirSync(join(repo, "crates/ovis-launcher/src"), { recursive: true });
-      writeFileSync(join(repo, "crates/ovis-launcher/src/main.rs"), "fn main() {}\n");
-      git("add", "crates/ovis-launcher");
-      git("commit", "-qm", "launcher");
-      expect("tree" in crateTree(repo, OVIS_LAUNCHER.crate)).toBe(true);
-    } finally { rmSync(repo, { recursive: true, force: true }); }
-  });
+  it("refuses crate sources that differ from HEAD", () => withTempDir("ovis-pty-sidecar-git-", (repo) => {
+    const git = (...args: string[]) => expect(Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo, env: testGitEnv() }).exitCode).toBe(0);
+    git("init", "-q");
+    mkdirSync(join(repo, "crates/pty-sidecar/src"), { recursive: true });
+    writeFileSync(join(repo, "crates/pty-sidecar/src/main.rs"), "fn main() {}\n");
+    git("add", ".");
+    git("commit", "-qm", "crate");
+    expect("tree" in crateTree(repo)).toBe(true);
+    writeFileSync(join(repo, "crates/pty-sidecar/src/main.rs"), "fn main() { loop {} }\n");
+    expect(crateTree(repo)).toEqual({ error: expect.stringContaining("not committed") });
+    git("checkout", "-q", "--", ".");
+    writeFileSync(join(repo, "crates/pty-sidecar/src/extra.rs"), "");
+    expect(crateTree(repo)).toEqual({ error: expect.stringContaining("not committed") });
+    expect(crateTree(repo, OVIS_LAUNCHER.crate)).toEqual({ error: expect.stringContaining("not a git checkout") });
+    mkdirSync(join(repo, "crates/ovis-launcher/src"), { recursive: true });
+    writeFileSync(join(repo, "crates/ovis-launcher/src/main.rs"), "fn main() {}\n");
+    git("add", "crates/ovis-launcher");
+    git("commit", "-qm", "launcher");
+    expect("tree" in crateTree(repo, OVIS_LAUNCHER.crate)).toBe(true);
+  }));
 });
 
 describe("architectures", () => {

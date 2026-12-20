@@ -16,13 +16,11 @@ import { usePreferencesSync } from "./preferencesSync.ts";
 import type { UserError } from "./userError.ts";
 
 describe("preferences sync real send path", () => {
-  let savedStorage: PropertyDescriptor | undefined;
   let dir: string;
   let store: PreferenceStore;
 
   let oldServer: boolean;
-  let releaseAnswer: (() => Promise<void>) | undefined;
-  let releaseGet: (() => Promise<void>) | undefined;
+  let delayedRequests: Partial<Record<"get" | "put", Promise<void>>>;
   let page: Page;
   let mounted: Map<number, ReactElement>;
   let nextMount: number;
@@ -64,8 +62,7 @@ describe("preferences sync real send path", () => {
     waits = new Map();
     syncEnabled = true;
     keepalives = [];
-    savedStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: page.window.localStorage });
+    page.setGlobals({ localStorage: page.window.localStorage });
     Object.defineProperty(page.window.navigator, "languages", { configurable: true, value: ["en-US"] });
     Object.defineProperty(page.window.document, "visibilityState", { configurable: true, value: "visible" });
     page.window.document.documentElement.style.setProperty("--bg", "#12100e");
@@ -80,8 +77,7 @@ describe("preferences sync real send path", () => {
     dir = mkdtempSync(join(tmpdir(), "herdr-sync-hook-"));
     store = new PreferenceStore(dir);
     oldServer = false;
-    releaseAnswer = undefined;
-    releaseGet = undefined;
+    delayedRequests = {};
     mounted = new Map();
     nextMount = 0;
     clients = [];
@@ -102,7 +98,7 @@ describe("preferences sync real send path", () => {
     });
     const fetchPreferences = async (_input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
       if (init?.method !== "PUT") {
-        if (releaseGet) await releaseGet();
+        if (delayedRequests.get) await delayedRequests.get;
         return Response.json(oldServer ? dropNewKeys(store.get()) : store.get());
       }
       bodies.push(JSON.parse(String(init.body)));
@@ -124,7 +120,7 @@ describe("preferences sync real send path", () => {
       const { muted_panes: _dropped, ...older } = body;
       const saved = store.set(oldServer ? { ...older, settings } : { ...body, settings });
       const answer = oldServer ? dropNewKeys(saved) : saved;
-      if (releaseAnswer) await releaseAnswer();
+      if (delayedRequests.put) await delayedRequests.put;
       answers++;
       for (const listener of [...answerListeners]) listener();
       return Response.json(answer);
@@ -135,11 +131,10 @@ describe("preferences sync real send path", () => {
 
   afterEach(async () => {
     jest.useRealTimers();
-    await page.close();
-    jest.restoreAllMocks();
-    if (savedStorage) Object.defineProperty(globalThis, "localStorage", savedStorage);
-    else Reflect.deleteProperty(globalThis, "localStorage");
-    rmSync(dir, { recursive: true, force: true });
+    try { await page.close(); } finally {
+      jest.restoreAllMocks();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   const draw = () => page.render([...mounted.values()]);
@@ -235,6 +230,26 @@ describe("preferences sync real send path", () => {
     const answered = nextAnswer();
     await act(async () => { jest.advanceTimersByTime(600); await answered; });
   }
+  const orders = [["each drawn before the next", true], ["all before one render", false]] as const;
+  const renderStates = [["drawn", true], ["not drawn yet", false]] as const;
+  function hold(method: "get" | "put") {
+    const gate = Promise.withResolvers<void>();
+    delayedRequests[method] = gate.promise;
+    async function release(until: Promise<void>, edit?: () => void) {
+      await act(async () => {
+        edit?.();
+        gate.resolve();
+        await until;
+      });
+      delete delayedRequests[method];
+    }
+    return {
+      resolve: gate.resolve,
+      answer: () => release(nextAnswer()),
+      absorb: (edit?: () => void) => release(nextAbsorbed(), edit),
+    };
+  }
+
   const seed = { theme: "dark", palette: "tokyo-night", darkTheme: "tokyo-night", lightTheme: "tokyo-night-day" };
 
   it.each(["before the PUT", "in the 409 response"] as const)("reapplies only local list edits and scalar choices when another writer is seen %s (#3261)", async (delivery) => {
@@ -349,14 +364,11 @@ describe("preferences sync real send path", () => {
 
   it("says the server's settings are known only once they were read, so a stale copy here is not taken for them", async () => {
     store.set({ settings: { showUsage: false } });
-    const gate = Promise.withResolvers<void>();
-    releaseGet = () => gate.promise;
+    const gate = hold("get");
     const client = await open({ ...DEFAULT_SETTINGS, showUsage: true });
     expect(client.known).toBe(false);
     expect(client.settings.showUsage).toBe(true);
-    const absorbed = nextAbsorbed();
-    await act(async () => { gate.resolve(); await absorbed; });
-    releaseGet = undefined;
+    await gate.absorb();
     expect(client.known).toBe(true);
     expect(client.settings.showUsage).toBe(false);
   });
@@ -417,8 +429,7 @@ describe("preferences sync real send path", () => {
 
   it("saves a list edit when the page goes while another save's answer is pending", async () => {
     store.set({ settings: {}, pins: [] });
-    const gate = Promise.withResolvers<void>();
-    releaseAnswer = () => gate.promise;
+    const gate = hold("put");
     const client = await open();
     await act(async () => { client.update({ showUsage: !DEFAULT_SETTINGS.showUsage }); });
     await windows();
@@ -434,12 +445,11 @@ describe("preferences sync real send path", () => {
     expect(bodies[1]?.settings).toMatchObject({ showUsage: !DEFAULT_SETTINGS.showUsage, showThinking: !DEFAULT_SETTINGS.showThinking });
     expect(store.get().pins).toEqual(["local:w1:p1"]);
     await act(async () => { gate.resolve(); });
-    releaseAnswer = undefined;
+    delete delayedRequests.put;
   });
 
   it("sends a change once when the page is hidden and then goes, and nothing when it shows again", async () => {
-    const gate = Promise.withResolvers<void>();
-    releaseAnswer = () => gate.promise;
+    const gate = hold("put");
     const client = await open();
     await act(async () => { client.update({ showUsage: !DEFAULT_SETTINGS.showUsage }); });
 
@@ -448,9 +458,7 @@ describe("preferences sync real send path", () => {
     await act(async () => { leavePage("visibilitychange"); leavePage("pagehide"); });
 
     expect(keepalives).toEqual([true]);
-    const answered = nextAnswer();
-    await act(async () => { gate.resolve(); await answered; });
-    releaseAnswer = undefined;
+    await gate.answer();
 
     Object.defineProperty(page.window.document, "visibilityState", { configurable: true, value: "visible" });
     await act(async () => { leavePage("visibilitychange"); });
@@ -490,7 +498,7 @@ describe("preferences sync real send path", () => {
     expect(bodies).toEqual([]);
   });
 
-  it.each([["drawn", true], ["not drawn yet", false]] as const)("sends and carries an edit made just before the page goes, %s", async (_name, drawn) => {
+  it.each(renderStates)("sends and carries an edit made just before the page goes, %s", async (_name, drawn) => {
     const on = !DEFAULT_SETTINGS.showUsage;
     const client = await open();
     await act(async () => { client.update({ darkTheme: "gruvbox" }); });
@@ -505,7 +513,7 @@ describe("preferences sync real send path", () => {
     expect(JSON.parse(window.sessionStorage.getItem("ovis:preferences-unsent")!).settings).toMatchObject({ darkTheme: "gruvbox", showUsage: on });
   });
 
-  it.each([["drawn", true], ["not drawn yet", false]] as const)("a pick taken back as its send wait ends, %s, is not sent", async (_name, drawn) => {
+  it.each(renderStates)("a pick taken back as its send wait ends, %s, is not sent", async (_name, drawn) => {
     store.set({ settings: { darkTheme: "tokyo-night" } });
     const client = await open();
     await act(async () => { client.update({ darkTheme: "gruvbox" }); });
@@ -552,16 +560,13 @@ describe("preferences sync real send path", () => {
 
   it("acknowledges the sent dropped value without swallowing a later in-flight edit", async () => {
     oldServer = true;
-    const gate = Promise.withResolvers<void>();
-    releaseAnswer = () => gate.promise;
+    const gate = hold("put");
     const client = await open();
     await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
     await windows();
     expect(revisions).toEqual([1]);
     await act(async () => { client.update({ darkTheme: "gruvbox" }); });
-    const answered = nextAnswer();
-    await act(async () => { gate.resolve(); await answered; });
-    releaseAnswer = undefined;
+    await gate.answer();
     await send();
     expect(client.settings.darkTheme).toBe("gruvbox");
     expect(store.get().settings.palette).toBe("gruvbox");
@@ -570,26 +575,18 @@ describe("preferences sync real send path", () => {
   });
 
   it("keeps an edit whose page has not drawn it yet when the answer to the save on its way lands", async () => {
-    const gate = Promise.withResolvers<void>();
-    releaseAnswer = () => gate.promise;
+    const gate = hold("put");
     const client = await open();
     await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
     await windows();
-    const absorbed = nextAbsorbed();
-    await act(async () => {
-      client.update({ darkTheme: "gruvbox" });
-      gate.resolve();
-      await absorbed;
-    });
-    releaseAnswer = undefined;
+    await gate.absorb(() => { client.update({ darkTheme: "gruvbox" }); });
     expect(client.settings.darkTheme).toBe("gruvbox");
     await send();
     expect(store.get().settings.darkTheme).toBe("gruvbox");
   });
 
-  it.each([["drawn", true], ["not drawn yet", false]] as const)("a pick %s that the save's answer already holds gives way to a newer save held behind it", async (_name, drawn) => {
-    const gate = Promise.withResolvers<void>();
-    releaseAnswer = () => gate.promise;
+  it.each(renderStates)("a pick %s that the save's answer already holds gives way to a newer save held behind it", async (_name, drawn) => {
+    const gate = hold("put");
     const client = await open();
     // this tab first hears about gruvbox in the answer to its unrelated PUT
     clients.pop();
@@ -600,13 +597,7 @@ describe("preferences sync real send path", () => {
     await act(async () => { store.set({ settings: { darkTheme: "tokyo-night" } }); });
 
     if (drawn) await act(async () => { client.update({ darkTheme: "gruvbox" }); });
-    const absorbed = nextAbsorbed();
-    await act(async () => {
-      if (!drawn) client.update({ darkTheme: "gruvbox" });
-      gate.resolve();
-      await absorbed;
-    });
-    releaseAnswer = undefined;
+    await gate.absorb(() => { if (!drawn) client.update({ darkTheme: "gruvbox" }); });
     expect(client.settings.darkTheme).toBe("tokyo-night");
     await windows(3);
     expect(sent.map((body) => body.settings.darkTheme)).toEqual([undefined]);
@@ -614,8 +605,7 @@ describe("preferences sync real send path", () => {
   });
 
   it("a tab takes a save's value from the server while the tab that sent it has already stored a newer pick", async () => {
-    const gate = Promise.withResolvers<void>();
-    releaseAnswer = () => gate.promise;
+    const gate = hold("put");
     const a = await open();
     const b = await open();
     // a's event stream brings the save after b's next pick, as a real one does
@@ -623,9 +613,7 @@ describe("preferences sync real send path", () => {
     await act(async () => { b.update({ darkTheme: "catppuccin" }); });
     await windows();
     await act(async () => { b.update({ darkTheme: "gruvbox" }); });
-    const answered = nextAnswer();
-    await act(async () => { gate.resolve(); await answered; });
-    releaseAnswer = undefined;
+    await gate.answer();
     clients.push(a);
 
     await act(async () => { a.receive(store.get()); });
@@ -657,8 +645,7 @@ describe("preferences sync real send path", () => {
   });
 
   it("a save answered after its page's settings tree is gone leaves what another tab stored since", async () => {
-    const gate = Promise.withResolvers<void>();
-    releaseAnswer = () => gate.promise;
+    const gate = hold("put");
     const client = await open();
     await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
     await windows();
@@ -678,28 +665,19 @@ describe("preferences sync real send path", () => {
     const storedTheme = (): unknown => JSON.parse(page.window.localStorage.getItem("ovis:settings")!).darkTheme;
     expect(storedTheme()).toBe("gruvbox");
 
-    const absorbed = nextAbsorbed();
-    await act(async () => { gate.resolve(); await absorbed; });
-    releaseAnswer = undefined;
+    await gate.absorb();
     expect(storedTheme()).toBe("gruvbox");
   });
 
   it("a return to the value on its way, not drawn yet, gives way to a newer save held behind the answer, as it does once drawn", async () => {
-    const gate = Promise.withResolvers<void>();
-    releaseAnswer = () => gate.promise;
+    const gate = hold("put");
     const client = await open();
     await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
     await windows();
     await act(async () => { client.update({ darkTheme: "gruvbox" }); });
     await act(async () => { store.set({ settings: { darkTheme: "catppuccin" } }); });
 
-    const absorbed = nextAbsorbed();
-    await act(async () => {
-      client.update({ darkTheme: "tokyo-night" });
-      gate.resolve();
-      await absorbed;
-    });
-    releaseAnswer = undefined;
+    await gate.absorb(() => { client.update({ darkTheme: "tokyo-night" }); });
 
     expect(client.settings.darkTheme).toBe("catppuccin");
     await windows(3);
@@ -708,89 +686,49 @@ describe("preferences sync real send path", () => {
   });
 
   it("a reloaded page keeps an edit it has not drawn yet when the answer to the change it sent again lands", async () => {
-    const client = await open();
-    await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
-    refusing = () => Promise.reject(new TypeError("Failed to fetch"));
-    await act(async () => { leavePage("pagehide"); });
-    await unmountLast();
-    clients.length = 0;
-    refusing = null;
-    const gate = Promise.withResolvers<void>();
-    releaseAnswer = () => gate.promise;
+    await leaveUnsent({ darkTheme: "tokyo-night" });
+    const gate = hold("put");
     const reloaded = await open(JSON.parse(page.window.localStorage.getItem("ovis:settings")!), true);
     await windows();
     expect(keepalives).toEqual([true, false]);
     expect(bodies[1]?.settings).toMatchObject({ darkTheme: "tokyo-night" });
 
-    const absorbed = nextAbsorbed();
-    await act(async () => {
-      reloaded.update({ darkTheme: "gruvbox" });
-      gate.resolve();
-      await absorbed;
-    });
-    releaseAnswer = undefined;
+    await gate.absorb(() => { reloaded.update({ darkTheme: "gruvbox" }); });
     expect(reloaded.settings.darkTheme).toBe("gruvbox");
     await send();
     expect(store.get().settings.darkTheme).toBe("gruvbox");
   });
 
-  it.each([
-    ["holds that setting", "drawn", true, true],
-    ["holds that setting", "not drawn yet", true, false],
-    ["lacks that setting", "drawn", false, true],
-    ["lacks that setting", "not drawn yet", false, false],
-  ] as const)("a reloaded page whose first document %s sends its carried change again after a return to it, %s", async (_doc, _name, held, drawn) => {
-    store.set({ settings: held ? { darkTheme: "catppuccin" } : { showThinking: true } });
-    const client = await open();
-    await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
-    refusing = () => Promise.reject(new TypeError("Failed to fetch"));
-    await act(async () => { leavePage("pagehide"); });
-    await unmountLast();
-    clients.length = 0;
-    refusing = null;
-    const gate = Promise.withResolvers<void>();
-    releaseGet = () => gate.promise;
-    const reloaded = await open(JSON.parse(page.window.localStorage.getItem("ovis:settings")!), true);
-    await act(async () => { reloaded.update({ darkTheme: "gruvbox" }); });
-    if (drawn) await act(async () => { reloaded.update({ darkTheme: "tokyo-night" }); });
+  for (const baseline of ["holds the theme", "lacks the theme", "has no settings"]) {
+    it.each(orders)(`resends a carried change after returning to it when the first document ${baseline}, %s`, async (_, drawn) => {
+      if (baseline === "holds the theme") store.set({ settings: { darkTheme: "catppuccin" } });
+      if (baseline === "lacks the theme") store.set({ settings: { showThinking: true } });
+      const { reloaded, first } = await reloadCarrying({ darkTheme: "tokyo-night" });
+      await act(async () => { reloaded.update({ darkTheme: "gruvbox" }); });
+      await inOrder(drawn, [() => reloaded.update({ darkTheme: "tokyo-night" }), first]);
 
-    const absorbed = nextAbsorbed();
-    await act(async () => {
-      if (!drawn) reloaded.update({ darkTheme: "tokyo-night" });
-      gate.resolve();
-      await absorbed;
+      expect(reloaded.settings.darkTheme).toBe("tokyo-night");
+      await windows(3);
+      expect(sent.map((body) => body.settings.darkTheme)).toEqual(["tokyo-night"]);
+      expect(store.get().settings.darkTheme).toBe("tokyo-night");
     });
-    releaseGet = undefined;
+  }
 
-    expect(reloaded.settings.darkTheme).toBe("tokyo-night");
-    await windows(3);
-    expect(sent.map((body) => body.settings.darkTheme)).toEqual(["tokyo-night"]);
-    expect(store.get().settings.darkTheme).toBe("tokyo-night");
-  });
-
-  it.each([["drawn", true], ["not drawn yet", false]] as const)("a first page that returns to its own value before the first document, %s, takes the server's value and sends nothing", async (_name, drawn) => {
+  it.each(renderStates)("a first page that returns to its own value before the first document, %s, takes the server's value and sends nothing", async (_name, drawn) => {
     store.set({ settings: { darkTheme: "catppuccin" } });
-    const gate = Promise.withResolvers<void>();
-    releaseGet = () => gate.promise;
+    const gate = hold("get");
     const client = await open({ ...DEFAULT_SETTINGS, darkTheme: "tokyo-night" });
     await act(async () => { client.update({ darkTheme: "gruvbox" }); });
     if (drawn) await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
 
-    const absorbed = nextAbsorbed();
-    await act(async () => {
-      if (!drawn) client.update({ darkTheme: "tokyo-night" });
-      gate.resolve();
-      await absorbed;
-    });
-    releaseGet = undefined;
+    await gate.absorb(() => { if (!drawn) client.update({ darkTheme: "tokyo-night" }); });
 
     expect(client.settings.darkTheme).toBe("catppuccin");
     await windows(3);
     expect(sent).toEqual([]);
   });
 
-  /** A page that goes with `edit` unsent, its request on the way out lost, and comes back in the same tab: the reloaded page's first document waits for `first`. */
-  async function reloadCarrying(edit: Partial<Settings>, boot: object = DEFAULT_SETTINGS): Promise<{ reloaded: Client; first: () => Promise<void> }> {
+  async function leaveUnsent(edit: Partial<Settings>, boot: object = DEFAULT_SETTINGS) {
     const client = await open(boot);
     await act(async () => { client.update(edit); });
     refusing = () => Promise.reject(new TypeError("Failed to fetch"));
@@ -798,14 +736,18 @@ describe("preferences sync real send path", () => {
     await unmountLast();
     clients.length = 0;
     refusing = null;
-    const gate = Promise.withResolvers<void>();
-    releaseGet = () => gate.promise;
+  }
+
+  /** A page that goes with `edit` unsent, its request on the way out lost, and comes back in the same tab: the reloaded page's first document waits for `first`. */
+  async function reloadCarrying(edit: Partial<Settings>, boot: object = DEFAULT_SETTINGS): Promise<{ reloaded: Client; first: () => Promise<void> }> {
+    await leaveUnsent(edit, boot);
+    const gate = hold("get");
     const reloaded = await open(JSON.parse(page.window.localStorage.getItem("ovis:settings")!), true);
     const first = async (): Promise<void> => {
       const absorbed = nextAbsorbed();
       gate.resolve();
       await absorbed;
-      releaseGet = undefined;
+      delete delayedRequests.get;
     };
     return { reloaded, first };
   }
@@ -814,7 +756,6 @@ describe("preferences sync real send path", () => {
     if (drawn) for (const step of steps) await act(async () => { await step(); });
     else await act(async () => { for (const step of steps) await step(); });
   }
-  const orders = [["each drawn before the next", true], ["all before one render", false]] as const;
 
   it.each(orders)("a reloaded page keeps a return to its carried change when another browser's save follows a first document that lacks the setting, %s", async (_name, drawn) => {
     store.set({ settings: { showThinking: true } });
@@ -886,18 +827,6 @@ describe("preferences sync real send path", () => {
     await windows(3);
     expect(sent.map((body) => [body.settings.darkTheme, body.settings.showUsage])).toEqual([["tokyo-night", on]]);
     expect(store.get().settings).toMatchObject({ darkTheme: "tokyo-night", showUsage: on, showThinking: false });
-  });
-
-  it.each(orders)("a reloaded page whose first document holds no settings sends its carried change again after a return to it, %s", async (_name, drawn) => {
-    const { reloaded, first } = await reloadCarrying({ darkTheme: "tokyo-night" });
-    await act(async () => { reloaded.update({ darkTheme: "gruvbox" }); });
-
-    await inOrder(drawn, [() => reloaded.update({ darkTheme: "tokyo-night" }), first]);
-
-    expect(reloaded.settings.darkTheme).toBe("tokyo-night");
-    await windows(3);
-    expect(sent.map((body) => body.settings.darkTheme)).toEqual(["tokyo-night"]);
-    expect(store.get().settings.darkTheme).toBe("tokyo-night");
   });
 
   it.each(orders)("a reloaded page that left its carried theme mode sends the mode alone when its first document holds only an old palette, %s", async (_name, drawn) => {
@@ -982,15 +911,27 @@ describe("preferences sync real send path", () => {
     expect(currentPaneMutes()).toBeNull();
   });
 
-  it("a page opened again keeps a pin another client removed meanwhile removed, instead of sending its own back", async () => {
+  async function leavePinned() {
     store.set({ settings: {}, pins: [] });
     await open();
     await windows();
     await act(async () => { setSidebarPins(["local:t1"]); });
     await send();
     expect(store.get().pins).toEqual(["local:t1"]);
+    expect(store.get().revision).toBe(2);
     await unmountClients();
     clients.length = 0;
+  }
+
+  async function reopenAndSave() {
+    const client = await open(DEFAULT_SETTINGS, true);
+    await windows();
+    await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
+    await send();
+  }
+
+  it("a page opened again keeps a pin another client removed meanwhile removed, instead of sending its own back", async () => {
+    await leavePinned();
     store.set({ settings: {}, pins: [] });
     const before = sent.length;
     await open(DEFAULT_SETTINGS, true);
@@ -1000,78 +941,19 @@ describe("preferences sync real send path", () => {
     expect(sent.slice(before)).toEqual([]);
   });
 
-  it("a page opened again on a server that holds no pins any more shares its own with its next change", async () => {
-    store.set({ settings: {}, pins: [] });
-    await open();
-    await windows();
-    await act(async () => { setSidebarPins(["local:t1"]); });
-    await send();
-    await unmountClients();
-    clients.length = 0;
-    rmSync(dir, { recursive: true, force: true });
-    dir = mkdtempSync(join(tmpdir(), "herdr-sync-hook-"));
-    store = new PreferenceStore(dir);
-    store.subscribe((doc) => { for (const client of clients) client.receive(doc); });
-    const client = await open(DEFAULT_SETTINGS, true);
-    await windows();
-    await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
-    await send();
-    expect(store.get().pins).toEqual(["local:t1"]);
-  });
-
-  it("a page opened again on a server started over that already holds other pins keeps its own too", async () => {
-    store.set({ settings: {}, pins: [] });
-    await open();
-    await windows();
-    await act(async () => { setSidebarPins(["local:t1"]); });
-    await send();
-    await unmountClients();
-    clients.length = 0;
-    rmSync(dir, { recursive: true, force: true });
-    dir = mkdtempSync(join(tmpdir(), "herdr-sync-hook-"));
-    store = new PreferenceStore(dir);
-    store.set({ settings: {}, pins: ["local:t2"] });
-    store.subscribe((doc) => { for (const client of clients) client.receive(doc); });
-    const client = await open(DEFAULT_SETTINGS, true);
-    await windows();
-    await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
-    await send();
-    expect(store.get().pins).toEqual(["local:t2", "local:t1"]);
-  });
-
-  for (const saves of [2, 3]) it(`a page opened again on a server started over whose saves reached revision ${saves} keeps its own pins too`, async () => {
-    store.set({ settings: {}, pins: [] });
-    await open();
-    await windows();
-    await act(async () => { setSidebarPins(["local:t1"]); });
-    await send();
-    expect(store.get().revision).toBe(2);
-    await unmountClients();
-    clients.length = 0;
-    rmSync(dir, { recursive: true, force: true });
-    dir = mkdtempSync(join(tmpdir(), "herdr-sync-hook-"));
-    store = new PreferenceStore(dir);
-    for (let index = 0; index < saves; index += 1) store.set({ settings: {}, pins: ["local:t2"] });
+  it.each([0, 1, 2, 3])("keeps the local pin when the replacement store is at revision %i", async (saves) => {
+    await leavePinned();
+    replaceStore();
+    for (let index = 0; index < saves; index++) store.set({ settings: {}, pins: ["local:t2"] });
     expect(store.get().revision).toBe(saves);
     store.subscribe((doc) => { for (const client of clients) client.receive(doc); });
-    const client = await open(DEFAULT_SETTINGS, true);
-    await windows();
-    await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
-    await send();
-    expect(store.get().pins).toEqual(["local:t2", "local:t1"]);
+    await reopenAndSave();
+    expect(store.get().pins).toEqual(saves ? ["local:t2", "local:t1"] : ["local:t1"]);
   });
 
   it("a page that took a baseline from a release naming no folder does not bring back a pin removed after the upgrade", async () => {
-    store.set({ settings: {}, pins: [] });
-    await open();
-    await windows();
-    await act(async () => { setSidebarPins(["local:t1"]); });
-    await send();
-    await unmountClients();
-    clients.length = 0;
-    rmSync(dir, { recursive: true, force: true });
-    dir = mkdtempSync(join(tmpdir(), "herdr-sync-hook-"));
-    store = new PreferenceStore(dir);
+    await leavePinned();
+    replaceStore();
     for (let index = 0; index < 3; index += 1) store.set({ settings: {}, pins: ["local:t1"] });
     rmSync(join(dir, "preferences-id.json"));
     store = new PreferenceStore(dir);
@@ -1083,10 +965,7 @@ describe("preferences sync real send path", () => {
     clients.length = 0;
     oldServer = false;
     store.set({ settings: {}, pins: [] });
-    const client = await open(DEFAULT_SETTINGS, true);
-    await windows();
-    await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
-    await send();
+    await reopenAndSave();
     expect(store.get().pins).toEqual([]);
   });
 
@@ -1144,6 +1023,13 @@ describe("preferences sync real send path", () => {
       await send();
     }
   }
+  async function failedThemeSave(attempts: number) {
+    const client = await open();
+    refusing = unwritable;
+    await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
+    await failSaves(attempts);
+    return client;
+  }
   async function longWait(): Promise<void> {
     for (let index = 0; index < 4; index++) {
       await act(async () => { jest.advanceTimersByTime(5_000); });
@@ -1152,10 +1038,7 @@ describe("preferences sync real send path", () => {
   }
 
   it("pauses after three consecutive failed saves", async () => {
-    const client = await open();
-    refusing = unwritable;
-    await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
-    await failSaves(2);
+    const client = await failedThemeSave(2);
     expect(refusals).toBe(2);
     expect(client.paused).toBe(false);
     await act(async () => { jest.advanceTimersByTime(5_000); });
@@ -1191,10 +1074,7 @@ describe("preferences sync real send path", () => {
   });
 
   it("edits while paused do not restart retries", async () => {
-    const client = await open();
-    refusing = unwritable;
-    await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
-    await failSaves(3);
+    const client = await failedThemeSave(3);
     expect(client.paused).toBe(true);
     await act(async () => { client.update({ lightTheme: "catppuccin" }); });
     await act(async () => { setSidebarPins(["local:w1:p1"]); });
@@ -1212,14 +1092,10 @@ describe("preferences sync real send path", () => {
   });
 
   it("retry sends latest pending intent without losing in-flight edits", async () => {
-    const client = await open();
-    refusing = unwritable;
-    await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
-    await failSaves(3);
+    const client = await failedThemeSave(3);
     await act(async () => { client.update({ darkTheme: "gruvbox" }); });
     refusing = null;
-    const gate = Promise.withResolvers<void>();
-    releaseAnswer = () => gate.promise;
+    const gate = hold("put");
     await act(async () => { client.retry(); });
     await windows();
     expect(client.retrying).toBe(true);
@@ -1230,9 +1106,7 @@ describe("preferences sync real send path", () => {
     expect(bodies[3]?.settings).toMatchObject({ darkTheme: "gruvbox" });
     expect(bodies[3]?.settings).not.toHaveProperty("lightTheme");
 
-    const answered = nextAnswer();
-    await act(async () => { gate.resolve(); await answered; });
-    releaseAnswer = undefined;
+    await gate.answer();
     expect(client.settings.lightTheme).toBe("catppuccin");
     expect(client.saveError).not.toBeNull();
     await send();
@@ -1244,10 +1118,7 @@ describe("preferences sync real send path", () => {
   });
 
   it("unchanged opening document can resume after reconnect", async () => {
-    const client = await open();
-    refusing = unwritable;
-    await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
-    await failSaves(3);
+    const client = await failedThemeSave(3);
     expect(client.paused).toBe(true);
     await act(async () => { client.receive(store.get()); });
     await longWait();
@@ -1327,7 +1198,7 @@ describe("preferences sync real send path", () => {
     expect(client.saveError).toBeNull();
   });
 
-  it.each([["drawn", true], ["not drawn yet", false]] as const)("a refused pick about to go again gives way to a newer save, %s, that lands as its wait ends", async (_name, drawn) => {
+  it.each(renderStates)("a refused pick about to go again gives way to a newer save, %s, that lands as its wait ends", async (_name, drawn) => {
     store.set({ settings: { darkTheme: "tokyo-night" } });
     const client = await open();
     refuse = unwritable();
@@ -1369,7 +1240,7 @@ describe("preferences sync real send path", () => {
     expect([bodies.map((body) => body.muted_panes), store.get().muted_panes]).toEqual([[["w1:p1"]], ["w1:p2"]]);
   });
 
-  it.each([["drawn", true], ["not drawn yet", false]] as const)("a return to a refused pick, %s when the refusal lands, still gives way to a newer save and is not sent again", async (_name, drawn) => {
+  it.each(renderStates)("a return to a refused pick, %s when the refusal lands, still gives way to a newer save and is not sent again", async (_name, drawn) => {
     store.set({ settings: { darkTheme: "tokyo-night" }, pins: [] });
     const client = await open();
     const gate = heldRefusal();
@@ -1395,7 +1266,7 @@ describe("preferences sync real send path", () => {
     expect([client.settings.darkTheme, store.get().settings.darkTheme, bodies.length]).toEqual(["catppuccin", "catppuccin", 1]);
   });
 
-  it.each([["drawn", true], ["not drawn yet", false]] as const)("a refused pick taken back, %s, and then picked again is a new edit: it shows no save error and goes over a save another browser makes next", async (_name, drawn) => {
+  it.each(renderStates)("a refused pick taken back, %s, and then picked again is a new edit: it shows no save error and goes over a save another browser makes next", async (_name, drawn) => {
     store.set({ settings: { darkTheme: "tokyo-night" } });
     const client = await open();
     refuse = unwritable();
@@ -1448,7 +1319,7 @@ describe("preferences sync real send path", () => {
     expect([currentSidebarPins(), [...currentPaneMutes()!].sort()]).toEqual([["local:w1:p9", "local:w1:p2"], ["w1:p1", "w1:p9"]]);
   });
 
-  it.each([["drawn", true], ["not drawn yet", false]] as const)("a refused pick that gives way to a newer save, %s, leaves no save error over the edit made next", async (_name, drawn) => {
+  it.each(renderStates)("a refused pick that gives way to a newer save, %s, leaves no save error over the edit made next", async (_name, drawn) => {
     store.set({ settings: { darkTheme: "tokyo-night" } });
     const client = await open();
     refuse = unwritable();
@@ -1467,7 +1338,7 @@ describe("preferences sync real send path", () => {
     expect([client.settings.darkTheme, store.get().settings.darkTheme, bodies.length]).toEqual(["kanagawa", "kanagawa", 2]);
   });
 
-  it.each([["drawn", true], ["not drawn yet", false]] as const)("a pick made again after its refused save gave way to a newer save held behind it, that refusal %s, is sent", async (_name, drawn) => {
+  it.each(renderStates)("a pick made again after its refused save gave way to a newer save held behind it, that refusal %s, is sent", async (_name, drawn) => {
     store.set({ settings: { darkTheme: "tokyo-night" } });
     const client = await open();
     const gate = heldRefusal();
@@ -1487,7 +1358,7 @@ describe("preferences sync real send path", () => {
     expect([client.settings.darkTheme, store.get().settings.darkTheme, bodies.length]).toEqual(["gruvbox", "gruvbox", 2]);
   });
 
-  it.each([["drawn", true], ["not drawn yet", false]] as const)("a refused pick taken back leaves no save error when a newer save was held behind it and another change, %s, lands with the refusal", async (_name, drawn) => {
+  it.each(renderStates)("a refused pick taken back leaves no save error when a newer save was held behind it and another change, %s, lands with the refusal", async (_name, drawn) => {
     store.set({ settings: { darkTheme: "tokyo-night" }, pins: [] });
     const client = await open();
     const gate = heldRefusal();
@@ -1536,14 +1407,19 @@ describe("preferences sync real send path", () => {
     refusing = () => gate.promise.then(unwritable);
     return gate;
   }
-  const retryWaits = () => [...waits.values()].filter((ms) => ms === 5_000);
-
-  it("a change undone while its refused save is on the way leaves nothing for Retry to wait on", async () => {
+  async function pendingRefusal() {
     const client = await open();
     const gate = heldRefusal();
     await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
     await windows();
     expect(bodies.length).toBe(1);
+    return { client, gate };
+  }
+
+  const retryWaits = () => [...waits.values()].filter((ms) => ms === 5_000);
+
+  it("a change undone while its refused save is on the way leaves nothing for Retry to wait on", async () => {
+    const { client, gate } = await pendingRefusal();
     await act(async () => { client.update({ darkTheme: DEFAULT_SETTINGS.darkTheme }); });
     await act(async () => { gate.resolve(); });
     await act(async () => {});
@@ -1556,11 +1432,7 @@ describe("preferences sync real send path", () => {
   });
 
   it("a refusal that arrives after unmounting sets no new wait", async () => {
-    await open();
-    const gate = heldRefusal();
-    await act(async () => { clients[0]!.update({ darkTheme: "tokyo-night" }); });
-    await windows();
-    expect(bodies.length).toBe(1);
+    const { gate } = await pendingRefusal();
     await unmountClients();
     await act(async () => { gate.resolve(); });
     await act(async () => {});
@@ -1569,11 +1441,7 @@ describe("preferences sync real send path", () => {
   });
 
   it("a refusal that arrives once sync is off sets no new wait, and the change goes when it is on again", async () => {
-    const client = await open();
-    const gate = heldRefusal();
-    await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
-    await windows();
-    expect(bodies.length).toBe(1);
+    const { client, gate } = await pendingRefusal();
     syncEnabled = false;
     await client.rerender();
     await act(async () => { gate.resolve(); });
@@ -1592,10 +1460,7 @@ describe("preferences sync real send path", () => {
   });
 
   it("a lost event stream cancels the wait, and its reopening resumes one chain", async () => {
-    const client = await open();
-    refusing = unwritable;
-    await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
-    await failSaves(1);
+    const client = await failedThemeSave(1);
     expect(retryWaits()).toEqual([5_000]);
     await act(async () => { client.disconnected(); });
     expect(retryWaits()).toEqual([]);
@@ -1626,16 +1491,13 @@ describe("preferences sync real send path", () => {
     await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
     await send();
     expect(client.saveError).not.toBeNull();
-    const gate = Promise.withResolvers<void>();
-    releaseAnswer = () => gate.promise;
+    const gate = hold("put");
     await act(async () => { jest.advanceTimersByTime(5_000); });
     await windows();
     expect(bodies.length).toBe(2);
     await act(async () => { client.retry(); });
     expect(client.retrying).toBe(true);
-    const answered = nextAnswer();
-    await act(async () => { gate.resolve(); await answered; });
-    releaseAnswer = undefined;
+    await gate.answer();
     expect([client.saveError, client.retrying]).toEqual([null, false]);
 
     await act(async () => { client.disconnected(); });
@@ -1671,11 +1533,7 @@ describe("preferences sync real send path", () => {
   });
 
   it("a refusal that arrives while the event stream is down sets no wait, and goes when it reopens", async () => {
-    const client = await open();
-    const gate = heldRefusal();
-    await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
-    await windows();
-    expect(bodies.length).toBe(1);
+    const { client, gate } = await pendingRefusal();
     await act(async () => { client.disconnected(); });
     await act(async () => { gate.resolve(); });
     await act(async () => {});
@@ -1731,10 +1589,7 @@ describe("preferences sync real send path", () => {
   });
 
   it("a paused save goes once more on its own after a longer wait, doubling up to five minutes, and lands once the server can write", async () => {
-    const client = await open();
-    refusing = unwritable;
-    await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
-    await failSaves(3);
+    const client = await failedThemeSave(3);
     expect([client.paused, pauseWaits()]).toEqual([true, [60_000]]);
     await act(async () => { client.update({ lightTheme: "catppuccin" }); });
     await act(async () => { jest.advanceTimersByTime(58_000); });

@@ -1146,14 +1146,29 @@ describe("the status hub's agy tasks", () => {
   });
 });
 
+const ts = (ms: number) => new Date(at + ms).toISOString();
+type Fixture = Awaited<ReturnType<typeof workingClaude>>;
+const queue = (h: Pick<Fixture, "pending" | "pane">) =>
+  h.pending.enqueue("owner", h.pane.pane_id, 1, "queued", null, { agent: "claude", terminalId: "test", session: h.pane.agent_session.value });
+const fires = (path: string, written = at + 4000) =>
+  appendFileSync(path, line({ type: "system", subtype: "scheduled_task_fire", taskKind: "loop", taskId: "591b6f5a", timestamp: new Date(written).toISOString() }));
+const turnEnds = (h: Pick<Fixture, "path">) =>
+  appendFileSync(h.path, line({ type: "system", subtype: "turn_duration", timestamp: new Date(at + 6000).toISOString() }));
+
+async function restingClaude(drain?: (paneId: string) => void) {
+  const h = await workingClaude(undefined, drain);
+  h.rest();
+  h.poll();
+  return h;
+}
+
 describe("Claude rest evidence regressions (#2072)", () => {
   it("keeps a new terminal turn working before the next transcript entry", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
+    const h = await restingClaude();
     handlers.onStatus(h.pane.pane_id, "idle", "claude");
     handlers.onStatus(h.pane.pane_id, "working", "claude");
     h.poll();
-    h.pending.enqueue("owner", h.pane.pane_id, 1, "queued", null, { agent: "claude", terminalId: "test", session: h.pane.agent_session.value });
+    queue(h);
     expect(h.last()).toEqual({ status: "working", tasks: 1, bg: false });
     expect(h.pending.current(h.pane.pane_id)).toBe("working");
     expect(h.pending.next(h.pane.pane_id)).toBeNull();
@@ -1189,8 +1204,7 @@ describe("Claude rest evidence regressions (#2072)", () => {
   });
 
   it("keeps working when an oversized next user record is skipped", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
+    const h = await restingClaude();
     appendFileSync(h.path, line({ type: "user", message: { role: "user", content: "x".repeat(9 * 1024 * 1024) } }));
     h.poll();
     expect(h.last().status).toBe("working");
@@ -1198,20 +1212,18 @@ describe("Claude rest evidence regressions (#2072)", () => {
   });
 
   it("keeps working when a /loop wakeup fires before its turn writes anything else", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
+    const h = await restingClaude();
     expect(h.last().status).toBe("done");
-    appendFileSync(h.path, line({ type: "system", subtype: "scheduled_task_fire", taskKind: "loop", taskId: "591b6f5a", timestamp: new Date(at + 4000).toISOString() }));
+    fires(h.path);
     h.poll();
-    h.pending.enqueue("owner", h.pane.pane_id, 1, "queued", null, { agent: "claude", terminalId: "test", session: h.pane.agent_session.value });
+    queue(h);
     expect(h.last().status).toBe("working");
     expect(h.pending.current(h.pane.pane_id)).toBe("working");
     expect(h.pending.next(h.pane.pane_id)).toBeNull();
   });
 
   it("retains raw working evidence across collector snapshot replay", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
+    const h = await restingClaude();
     const snapshot = await collectorSnapshot();
     const pane = snapshot.panes[0];
     if (pane === undefined) throw new Error("Missing fixture pane");
@@ -1223,8 +1235,7 @@ describe("Claude rest evidence regressions (#2072)", () => {
   });
 
   it("announces a child ending when a snapshot reads it first", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
+    const h = await restingClaude();
     appendFileSync(h.child, line({ type: "assistant", isSidechain: true, timestamp: new Date(at + 500).toISOString(), message: { role: "assistant", stop_reason: "end_turn", content: [] } }));
     const snapshot = await h.snapshot();
     expect(h.last()).toEqual({ status: "done", tasks: 0, bg: true });
@@ -1234,8 +1245,7 @@ describe("Claude rest evidence regressions (#2072)", () => {
   });
 
   it("invalidates old rest when a chat send succeeds before transcript logging", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
+    const h = await restingClaude();
     noteSubmitted(h.pane.pane_id, "next");
     const snapshot = await h.snapshot();
     expect(h.last()).toEqual({ status: "working", tasks: 1, bg: false });
@@ -1245,13 +1255,6 @@ describe("Claude rest evidence regressions (#2072)", () => {
 });
 
 describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)", () => {
-  type Fixture = Awaited<ReturnType<typeof workingClaude>>;
-  const queue = (h: Pick<Fixture, "pending" | "pane">) =>
-    h.pending.enqueue("owner", h.pane.pane_id, 1, "queued", null, { agent: "claude", terminalId: "test", session: h.pane.agent_session.value });
-  const fires = (path: string, written = at + 4000) =>
-    appendFileSync(path, line({ type: "system", subtype: "scheduled_task_fire", taskKind: "loop", taskId: "591b6f5a", timestamp: new Date(written).toISOString() }));
-  const turnEnds = (h: Pick<Fixture, "path">) =>
-    appendFileSync(h.path, line({ type: "system", subtype: "turn_duration", timestamp: new Date(at + 6000).toISOString() }));
   /** The prompt of the turn a wakeup resumed, with the keys Claude Code 2.1.318 writes on it right after the fire. */
   const resumes = (path: string) =>
     appendFileSync(path, line({ type: "user", isMeta: true, isSidechain: false, permissionMode: "auto", promptSource: "system", queuePriority: "later", turnOrigin: "scheduled", wakeupSource: "loop_wakeup", scheduledTaskId: "591b6f5a", timestamp: new Date(at + 4100).toISOString(), message: { role: "user", content: "check the deploy" } }));
@@ -1266,9 +1269,20 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
     appendFileSync(path, line({ type: "queue-operation", operation: "dequeue", timestamp: new Date(at + 4040).toISOString() })
       + line({ type: "user", isSidechain: false, origin: { kind: "task-notification" }, permissionMode: "auto", turnOrigin: "task_notification", timestamp: new Date(at + 4040).toISOString(), message: { role: "user", content: NOTICE } }));
   const notices = (path: string) => { taskEnds(path); noticeTurn(path); };
+  function expectHeld(h: Pick<Fixture, "pending" | "status">, id: string) {
+    expect(h.status.queueHeld(id, false)).toBe(true);
+    expect(h.pending.next(id)).toBeNull();
+  }
+
+  function expectReleasedAtTurnEnd(h: Pick<Fixture, "poll" | "status" | "path" | "pane" | "pending">) {
+    turnEnds(h);
+    h.poll();
+    expect(h.status.queueHeld(h.pane.pane_id, false)).toBe(false);
+    expect(h.pending.next(h.pane.pane_id)).not.toBeNull();
+  }
+
   const rested = async (drained: string[] = []): Promise<Fixture> => {
-    const h = await workingClaude(undefined, (paneId) => { drained.push(paneId); });
-    h.rest(); h.poll();
+    const h = await restingClaude((paneId) => { drained.push(paneId); });
     handlers.onStatus(h.pane.pane_id, "idle", "claude");
     h.herdrSays(h.pane);
     return h;
@@ -1409,11 +1423,8 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
     expect(h.last().status).toBe("working");
     expect(h.pending.next(id)).toBeNull();
     says(h, "idle");
-    expect(h.status.queueHeld(id, false)).toBe(true);
-    expect(h.pending.next(id)).toBeNull();
-    turnEnds(h); h.poll();
-    expect(h.status.queueHeld(id, false)).toBe(false);
-    expect(h.pending.next(id)).not.toBeNull();
+    expectHeld(h, id);
+    expectReleasedAtTurnEnd(h);
   });
 
   it("holds the queue when herdr took its working word back before the fire was written", async () => {
@@ -1423,8 +1434,7 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
     handlers.onStatus(id, "idle", "claude");
     fires(h.path); h.poll();
     queue(h);
-    expect(h.status.queueHeld(id, false)).toBe(true);
-    expect(h.pending.next(id)).toBeNull();
+    expectHeld(h, id);
   });
 
   it("keeps the queue held through herdr's late words for the turn before the fire, and through its words for the wakeup's own turn", async () => {
@@ -1442,11 +1452,8 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
     says(h, "working");
     expect(h.pending.next(id)).toBeNull();
     says(h, "idle");
-    expect(h.status.queueHeld(id, false)).toBe(true);
-    expect(h.pending.next(id)).toBeNull();
-    turnEnds(h); h.poll();
-    expect(h.status.queueHeld(id, false)).toBe(false);
-    expect(h.pending.next(id)).not.toBeNull();
+    expectHeld(h, id);
+    expectReleasedAtTurnEnd(h);
   });
 
   it.each(["a poll before herdr's late words", "no poll before them"] as const)("keeps the queue held through herdr's late words when the turn before the fire stopped on a permission prompt herdr told in time (%s)", async (order) => {
@@ -1464,9 +1471,7 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
     says(h, "idle");
     expect(h.status.queueHeld(id, true)).toBe(true);
     expect(h.pending.next(id)).toBeNull();
-    turnEnds(h); h.poll();
-    expect(h.status.queueHeld(id, false)).toBe(false);
-    expect(h.pending.next(id)).not.toBeNull();
+    expectReleasedAtTurnEnd(h);
   });
 
   it("keeps the queue held when herdr's late working for the turn before the fire is heard twice: in a snapshot, then in its event", async () => {
@@ -1485,9 +1490,7 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
     handlers.onStatus(id, "idle", "claude");
     expect(h.pending.next(id)).toBeNull();
     expect(h.status.queueHeld(id, false)).toBe(true);
-    turnEnds(h); h.poll();
-    expect(h.status.queueHeld(id, false)).toBe(false);
-    expect(h.pending.next(id)).not.toBeNull();
+    expectReleasedAtTurnEnd(h);
   });
 
   it("keeps the queue held through herdr's late words though a snapshot looked the pane's session up again since its rest word", async () => {
@@ -1506,9 +1509,7 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
       handlers.onStatus(id, "idle", "claude");
       expect(h.pending.next(id)).toBeNull();
       expect(h.status.queueHeld(id, false)).toBe(true);
-      turnEnds(h); h.poll();
-      expect(h.status.queueHeld(id, false)).toBe(false);
-      expect(h.pending.next(id)).not.toBeNull();
+      expectReleasedAtTurnEnd(h);
     } finally { setSystemTime(); }
   });
 
@@ -1539,11 +1540,8 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
     if (heard === "before the fire was written") { fires(h.path); h.poll(); }
     h.herdrSays(h.pane);
     handlers.onStatus(id, "idle", "claude");
-    expect(h.status.queueHeld(id, false)).toBe(true);
-    expect(h.pending.next(id)).toBeNull();
-    turnEnds(h); h.poll();
-    expect(h.status.queueHeld(id, false)).toBe(false);
-    expect(h.pending.next(id)).not.toBeNull();
+    expectHeld(h, id);
+    expectReleasedAtTurnEnd(h);
   });
 
   it("holds on the first wakeup after a server start as on any other: to its turn's rest or its time, though herdr tells that turn", async () => {
@@ -1556,8 +1554,7 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
     says(h, "working");
     expect(h.pending.next(id)).toBeNull();
     says(h, "idle");
-    expect(h.status.queueHeld(id, false)).toBe(true);
-    expect(h.pending.next(id)).toBeNull();
+    expectHeld(h, id);
     const from = Date.now();
     try {
       const told = drained.length;
@@ -1570,11 +1567,8 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
       expect(h.status.queueHeld(id, false)).toBe(true);
       says(h, "working");
       says(h, "idle");
-      expect(h.status.queueHeld(id, false)).toBe(true);
-      expect(h.pending.next(id)).toBeNull();
-      turnEnds(h); h.poll();
-      expect(h.status.queueHeld(id, false)).toBe(false);
-      expect(h.pending.next(id)).not.toBeNull();
+      expectHeld(h, id);
+      expectReleasedAtTurnEnd(h);
     } finally { setSystemTime(); }
   });
 
@@ -1588,11 +1582,8 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
     expect(h.pending.next(id)).toBeNull();
     turnEnds(h); resumes(h.path); h.poll();
     says(h, "idle");
-    expect(h.status.queueHeld(id, false)).toBe(true);
-    expect(h.pending.next(id)).toBeNull();
-    turnEnds(h); h.poll();
-    expect(h.status.queueHeld(id, false)).toBe(false);
-    expect(h.pending.next(id)).not.toBeNull();
+    expectHeld(h, id);
+    expectReleasedAtTurnEnd(h);
   });
 
   it("holds the queue on the second loop's turn when herdr's working for the first, heard before that one's rest, still waited for a turn", async () => {
@@ -1602,19 +1593,15 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
     h.rest(); fires(h.path); fires(h.path); resumes(h.path);
     h.herdrSays(h.pane);
     handlers.onStatus(id, "idle", "claude");
-    expect(h.status.queueHeld(id, false)).toBe(true);
-    expect(h.pending.next(id)).toBeNull();
+    expectHeld(h, id);
     h.herdrSays({ ...h.pane, agent_status: "working" });
     handlers.onStatus(id, "working", "claude");
     expect(h.pending.next(id)).toBeNull();
     turnEnds(h); resumes(h.path); h.poll();
     h.herdrSays(h.pane);
     handlers.onStatus(id, "idle", "claude");
-    expect(h.status.queueHeld(id, false)).toBe(true);
-    expect(h.pending.next(id)).toBeNull();
-    turnEnds(h); h.poll();
-    expect(h.status.queueHeld(id, false)).toBe(false);
-    expect(h.pending.next(id)).not.toBeNull();
+    expectHeld(h, id);
+    expectReleasedAtTurnEnd(h);
   });
 
   it("holds the queue from the snapshot a send reads the pane with, before the timer's poll", async () => {
@@ -1728,8 +1715,7 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
     try {
       setSystemTime(from + 29_000);
       h.poll();
-      expect(h.status.queueHeld(id, false)).toBe(true);
-      expect(h.pending.next(id)).toBeNull();
+      expectHeld(h, id);
       const told = drained.length;
       setSystemTime(from + 31_000);
       expect(h.status.queueHeld(id, false)).toBe(false);
@@ -1831,9 +1817,7 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
       expect(h.status.queueHeld(id, false)).toBe(true);
       expect(h.pending.current(id)).toBe("working");
       expect(h.pending.next(id)).toBeNull();
-      turnEnds(h); h.poll();
-      expect(h.status.queueHeld(id, false)).toBe(false);
-      expect(h.pending.next(id)).not.toBeNull();
+      expectReleasedAtTurnEnd(h);
     });
 
     it("shows a notice's turn begun under a background subagent's spinner at work, and at rest on that subagent again, as before", async () => {
@@ -2325,14 +2309,14 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
 });
 
 describe("Claude turn starts the transcript does not show yet (#2072)", () => {
-  const queue = (h: Awaited<ReturnType<typeof workingClaude>>) =>
-    h.pending.enqueue("owner", h.pane.pane_id, 1, "queued", null, { agent: "claude", terminalId: "test", session: h.pane.agent_session.value });
-  const turnEnds = (h: Awaited<ReturnType<typeof workingClaude>>) =>
-    appendFileSync(h.path, line({ type: "system", subtype: "turn_duration", timestamp: new Date(at + 6000).toISOString() }));
+  function expectWorkingQueue(h: Fixture) {
+    queue(h);
+    expect(h.last().status).toBe("working");
+    expect(h.pending.next(h.pane.pane_id)).toBeNull();
+  }
 
   it("closes the queue for a next turn herdr tells while the subagents' spinner never left working", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
+    const h = await restingClaude();
     expect(h.last().status).toBe("done");
     handlers.onStatus(h.pane.pane_id, "working", "claude");
     h.poll();
@@ -2359,8 +2343,7 @@ describe("Claude turn starts the transcript does not show yet (#2072)", () => {
   });
 
   it("reaches rest when a chat send returns after the turn it started has ended and been read", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
+    const h = await restingClaude();
     h.next(); turnEnds(h); h.poll();
     noteSubmitted(h.pane.pane_id, "short question", undefined, at + 4000);
     h.poll();
@@ -2369,29 +2352,22 @@ describe("Claude turn starts the transcript does not show yet (#2072)", () => {
   });
 
   it("keeps working for a turn after one the same signal source already waited for", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
+    const h = await restingClaude();
     handlers.onStatus(h.pane.pane_id, "working", "claude");
     h.next(); turnEnds(h);
     handlers.onStatus(h.pane.pane_id, "working", "claude");
-    queue(h);
-    expect(h.last().status).toBe("working");
-    expect(h.pending.next(h.pane.pane_id)).toBeNull();
+    expectWorkingQueue(h);
   });
 
   it("keeps working when the chat sends a prompt after a terminal turn it did not start", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
+    const h = await restingClaude();
     h.next(); turnEnds(h);
     noteSubmitted(h.pane.pane_id, "new prompt", undefined, at + 5500);
-    queue(h);
-    expect(h.last().status).toBe("working");
-    expect(h.pending.next(h.pane.pane_id)).toBeNull();
+    expectWorkingQueue(h);
   });
 
   it("reaches rest when herdr's working event for a turn already read at rest comes after an idle one", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
+    const h = await restingClaude();
     handlers.onStatus(h.pane.pane_id, "idle", "claude");
     h.next(); turnEnds(h); h.poll();
     handlers.onStatus(h.pane.pane_id, "working", "claude");
@@ -2411,8 +2387,7 @@ describe("Claude turn starts the transcript does not show yet (#2072)", () => {
   });
 
   it("shows a signal whose turn is never written at rest once it waited, and holds the queue until herdr says the pane does no work", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
+    const h = await restingClaude();
     handlers.onStatus(h.pane.pane_id, "working", "claude");
     queue(h);
     expect(h.last().status).toBe("working");
@@ -2428,8 +2403,7 @@ describe("Claude turn starts the transcript does not show yet (#2072)", () => {
   });
 
   it("holds the queue on a signal that waited in vain until a rest is written past it", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
+    const h = await restingClaude();
     handlers.onStatus(h.pane.pane_id, "idle", "claude");
     handlers.onStatus(h.pane.pane_id, "working", "claude");
     queue(h);
@@ -2446,23 +2420,12 @@ describe("Claude turn starts the transcript does not show yet (#2072)", () => {
   });
 
   it("keeps working when herdr tells the next turn after a terminal turn that ended unseen", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
+    const h = await restingClaude();
     h.next(); turnEnds(h);
     handlers.onStatus(h.pane.pane_id, "working", "claude");
     queue(h);
     expect(h.last().status).toBe("working");
     expect((await h.snapshot()).panes[0]?.agent_status).toBe("working");
-    expect(h.pending.next(h.pane.pane_id)).toBeNull();
-  });
-
-  it("takes a person's prompt that quotes a local command's output for a turn", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
-    appendFileSync(h.path, line({ type: "user", origin: { kind: "human" }, permissionMode: "default", timestamp: new Date(at + 5000).toISOString(), message: { role: "user", content: "<local-command-stdout>example</local-command-stdout> Explain this format." } }));
-    h.poll();
-    queue(h);
-    expect(h.last().status).toBe("working");
     expect(h.pending.next(h.pane.pane_id)).toBeNull();
   });
 
@@ -2480,52 +2443,43 @@ describe("Claude turn starts the transcript does not show yet (#2072)", () => {
     expect(h.pending.current(pane.pane_id)).toBe("done");
   });
 
-  it("closes the queue when a task notification Claude marks as its own (isMeta) begins a turn", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
-    appendFileSync(h.path, line({ type: "user", isMeta: true, userType: "external", timestamp: new Date(at + 4000).toISOString(), message: { role: "user", content: "<task-notification><task-id>other</task-id><status>completed</status></task-notification>" } }));
+  it.each([
+    ["a person quoting local command output", line({ type: "user", origin: { kind: "human" }, permissionMode: "default", timestamp: new Date(at + 5000).toISOString(), message: { role: "user", content: "<local-command-stdout>example</local-command-stdout> Explain this format." } })],
+    ["a completed task's own notification", line({ type: "user", isMeta: true, userType: "external", timestamp: new Date(at + 4000).toISOString(), message: { role: "user", content: "<task-notification><task-id>other</task-id><status>completed</status></task-notification>" } })],
+    ["a skill invocation before the first answer", line({ type: "user", timestamp: ts(5000), message: { role: "user", content: "<command-message>review-pr</command-message>\n<command-name>/review-pr</command-name>\n<command-args>12</command-args>" } })
+      + line({ type: "user", isMeta: true, timestamp: ts(5000), message: { role: "user", content: [{ type: "text", text: "Review the PR.\n\nARGUMENTS: 12" }] } })
+      + line({ type: "attachment", timestamp: ts(5001), attachment: { type: "environment" } })],
+  ] as const)("holds the queue for a turn begun by %s", async (_, records) => {
+    const h = await restingClaude();
+    appendFileSync(h.path, records);
     h.poll();
-    queue(h);
-    expect(h.last().status).toBe("working");
-    expect(h.pending.next(h.pane.pane_id)).toBeNull();
+    expectWorkingQueue(h);
   });
 
-  it("closes the queue when a skill begins a turn, before Claude's first answer", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
-    const ts = (ms: number) => new Date(at + ms).toISOString();
-    appendFileSync(h.path, line({ type: "user", timestamp: ts(5000), message: { role: "user", content: "<command-message>review-pr</command-message>\n<command-name>/review-pr</command-name>\n<command-args>12</command-args>" } })
-      + line({ type: "user", isMeta: true, timestamp: ts(5000), message: { role: "user", content: [{ type: "text", text: "Review the PR.\n\nARGUMENTS: 12" }] } })
-      + line({ type: "attachment", timestamp: ts(5001), attachment: { type: "environment" } }));
-    h.poll();
-    queue(h);
-    expect(h.last().status).toBe("working");
-    expect(h.pending.next(h.pane.pane_id)).toBeNull();
-  });
+  const compactOutput = (content: string) =>
+    line({ type: "user", isMeta: true, timestamp: ts(9001), message: { role: "user", content: "<local-command-caveat>Caveat</local-command-caveat>" } })
+    + line({ type: "user", timestamp: ts(9001), message: { role: "user", content } })
+    + line({ type: "user", timestamp: ts(9002), message: { role: "user", content: "<local-command-stdout>Compacted</local-command-stdout>" } });
+
+  const bashOutput = line({ type: "user", timestamp: ts(6000), message: { role: "user", content: "<bash-input>ls</bash-input>" } })
+    + line({ type: "user", timestamp: ts(6001), message: { role: "user", content: "<bash-stdout>README.md</bash-stdout><bash-stderr></bash-stderr>" } });
 
   it("keeps the rest through bash-mode records written with no model turn after them", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
-    const ts = (ms: number) => new Date(at + ms).toISOString();
-    appendFileSync(h.path, line({ type: "user", timestamp: ts(6000), message: { role: "user", content: "<bash-input>ls</bash-input>" } })
-      + line({ type: "user", timestamp: ts(6001), message: { role: "user", content: "<bash-stdout>README.md</bash-stdout><bash-stderr></bash-stderr>" } }));
+    const h = await restingClaude();
+    appendFileSync(h.path, bashOutput);
     h.poll();
     expect(h.last()).toEqual({ status: "done", tasks: 1, bg: true });
     expect(h.pending.current(h.pane.pane_id)).toBe("done");
   });
 
   it("shows /compact at work while it runs, and at rest again once its output is written", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
-    const ts = (ms: number) => new Date(at + ms).toISOString();
+    const h = await restingClaude();
     appendFileSync(h.path, line({ type: "user", timestamp: ts(6000), message: { role: "user", content: "/compact" } }));
     h.poll();
     expect(h.last().status).toBe("working");
     appendFileSync(h.path, line({ type: "system", subtype: "compact_boundary", timestamp: ts(9000), content: "Conversation compacted" })
       + line({ type: "user", isCompactSummary: true, isVisibleInTranscriptOnly: true, timestamp: ts(9000), message: { role: "user", content: "This session is being continued from a previous conversation." } })
-      + line({ type: "user", isMeta: true, timestamp: ts(9001), message: { role: "user", content: "<local-command-caveat>Caveat</local-command-caveat>" } })
-      + line({ type: "user", timestamp: ts(9001), message: { role: "user", content: "<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>" } })
-      + line({ type: "user", timestamp: ts(9002), message: { role: "user", content: "<local-command-stdout>Compacted</local-command-stdout>" } }));
+      + compactOutput("<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>"));
     h.poll();
     expect(h.last()).toEqual({ status: "done", tasks: 1, bg: true });
     expect(h.pending.current(h.pane.pane_id)).toBe("done");
@@ -2533,58 +2487,40 @@ describe("Claude turn starts the transcript does not show yet (#2072)", () => {
 
   it("keeps working when a message is taken in, or a skill runs, while /compact runs", async () => {
     for (const between of ["queued", "skill"] as const) {
-      const h = await workingClaude();
-      h.rest(); h.poll();
-      const ts = (ms: number) => new Date(at + ms).toISOString();
+      const h = await restingClaude();
       appendFileSync(h.path, line({ type: "user", timestamp: ts(6000), message: { role: "user", content: "/compact" } })
         + line({ type: "system", subtype: "compact_boundary", timestamp: ts(9000), content: "Conversation compacted" })
         + line({ type: "user", isCompactSummary: true, timestamp: ts(9000), message: { role: "user", content: "This session is being continued from a previous conversation." } })
         + (between === "queued"
           ? line({ type: "attachment", timestamp: ts(9000), attachment: { type: "queued_command", commandMode: "prompt", prompt: "and then?" } })
           : line({ type: "user", timestamp: ts(9000), message: { role: "user", content: "<command-message>review-pr</command-message>\n<command-name>/review-pr</command-name>" } }))
-        + line({ type: "user", isMeta: true, timestamp: ts(9001), message: { role: "user", content: "<local-command-caveat>Caveat</local-command-caveat>" } })
-        + line({ type: "user", timestamp: ts(9001), message: { role: "user", content: "<command-name>/compact</command-name>\n<command-message>compact</command-message>" } })
-        + line({ type: "user", timestamp: ts(9002), message: { role: "user", content: "<local-command-stdout>Compacted</local-command-stdout>" } }));
+        + compactOutput("<command-name>/compact</command-name>\n<command-message>compact</command-message>"));
       h.poll();
-      queue(h);
-      expect(h.last().status).toBe("working");
-      expect(h.pending.next(h.pane.pane_id)).toBeNull();
+      expectWorkingQueue(h);
     }
   });
 
   it("keeps a person's prompt sent while /compact runs, though it quotes /compact's echo", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
-    const ts = (ms: number) => new Date(at + ms).toISOString();
+    const h = await restingClaude();
     appendFileSync(h.path, line({ type: "user", timestamp: ts(6000), message: { role: "user", content: "/compact" } })
       + line({ type: "user", origin: { kind: "human" }, permissionMode: "default", timestamp: ts(7000), message: { role: "user", content: "<command-name>/compact</command-name> what does this tag do?" } })
-      + line({ type: "user", isMeta: true, timestamp: ts(9001), message: { role: "user", content: "<local-command-caveat>Caveat</local-command-caveat>" } })
-      + line({ type: "user", timestamp: ts(9001), message: { role: "user", content: "<command-name>/compact</command-name>" } })
-      + line({ type: "user", timestamp: ts(9002), message: { role: "user", content: "<local-command-stdout>Compacted</local-command-stdout>" } }));
+      + compactOutput("<command-name>/compact</command-name>"));
     h.poll();
-    queue(h);
-    expect(h.last().status).toBe("working");
-    expect(h.pending.next(h.pane.pane_id)).toBeNull();
+    expectWorkingQueue(h);
   });
 
   it("returns /compact with arguments to rest once its output is written", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
-    const ts = (ms: number) => new Date(at + ms).toISOString();
+    const h = await restingClaude();
     appendFileSync(h.path, line({ type: "user", timestamp: ts(6000), message: { role: "user", content: "/compact focus on the <command-name>/model</command-name> parser\nand tests" } })
-      + line({ type: "user", isMeta: true, timestamp: ts(9001), message: { role: "user", content: "<local-command-caveat>Caveat</local-command-caveat>" } })
-      + line({ type: "user", timestamp: ts(9001), message: { role: "user", content: "<command-name>/compact</command-name>\n<command-args>focus on the parser</command-args>" } })
-      + line({ type: "user", timestamp: ts(9002), message: { role: "user", content: "<local-command-stdout>Compacted</local-command-stdout>" } }));
+      + compactOutput("<command-name>/compact</command-name>\n<command-args>focus on the parser</command-args>"));
     h.poll();
     expect(h.last()).toEqual({ status: "done", tasks: 1, bg: true });
   });
 
   it("lets go of a bash-mode line the chat sent once its records are written, however late", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
+    const h = await restingClaude();
     noteSubmitted(h.pane.pane_id, "!sleep 10", undefined, at + 5500);
     queue(h);
-    const ts = (ms: number) => new Date(at + ms).toISOString();
     setSystemTime(Date.now() + 6000);
     try {
       h.poll();
@@ -2599,23 +2535,17 @@ describe("Claude turn starts the transcript does not show yet (#2072)", () => {
 
   it("closes the queue for a bash-mode line the chat sends until Claude takes it in", async () => {
     for (const shape of ["model turn", "no turn"] as const) {
-      const h = await workingClaude();
-      h.rest(); h.poll();
+      const h = await restingClaude();
       noteSubmitted(h.pane.pane_id, "!ls", undefined, at + 5500);
-      queue(h);
-      expect(h.last().status).toBe("working");
-      expect(h.pending.next(h.pane.pane_id)).toBeNull();
-      const ts = (ms: number) => new Date(at + ms).toISOString();
-      const bash = line({ type: "user", timestamp: ts(6000), message: { role: "user", content: "<bash-input>ls</bash-input>" } })
-        + line({ type: "user", timestamp: ts(6001), message: { role: "user", content: "<bash-stdout>README.md</bash-stdout><bash-stderr></bash-stderr>" } });
+      expectWorkingQueue(h);
       // Claude Code 2.1.311 answers it in a model turn; versions before it may write the records alone
       if (shape === "model turn") {
-        appendFileSync(h.path, line({ type: "api-request", timestamp: ts(6002) }) + bash);
+        appendFileSync(h.path, line({ type: "api-request", timestamp: ts(6002) }) + bashOutput);
         h.poll();
         expect(h.last().status).toBe("working");
         appendFileSync(h.path, line({ type: "assistant", timestamp: ts(7000), message: { role: "assistant", stop_reason: "end_turn", content: [] } })
           + line({ type: "system", subtype: "turn_duration", timestamp: ts(7001) }));
-      } else appendFileSync(h.path, bash);
+      } else appendFileSync(h.path, bashOutput);
       h.poll();
       expect(h.last().status).toBe("done");
       expect(h.pending.next(h.pane.pane_id)).not.toBeNull();
@@ -2623,9 +2553,7 @@ describe("Claude turn starts the transcript does not show yet (#2072)", () => {
   });
 
   it("keeps the rest through a compaction Claude Code runs while idle", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
-    const ts = (ms: number) => new Date(at + ms).toISOString();
+    const h = await restingClaude();
     appendFileSync(h.path, line({ type: "system", subtype: "compact_boundary", timestamp: ts(6000), content: "Conversation compacted" })
       + line({ type: "user", isCompactSummary: true, isVisibleInTranscriptOnly: true, timestamp: ts(6000), message: { role: "user", content: "This session is being continued from a previous conversation." } })
       + line({ type: "system", subtype: "informational", timestamp: ts(6001), content: "Compacted while idle" }));
@@ -2634,10 +2562,8 @@ describe("Claude turn starts the transcript does not show yet (#2072)", () => {
   });
 
   it("keeps the rest through a slash command, which runs no turn", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
+    const h = await restingClaude();
     noteSubmitted(h.pane.pane_id, "/model sonnet");
-    const ts = (ms: number) => new Date(at + ms).toISOString();
     appendFileSync(h.path, line({ type: "user", isMeta: true, timestamp: ts(6000), message: { role: "user", content: "<local-command-caveat>Caveat: The messages below were generated by the user while running local commands.</local-command-caveat>" } })
       + line({ type: "user", timestamp: ts(6001), message: { role: "user", content: "<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>sonnet</command-args>" } })
       + line({ type: "user", timestamp: ts(6002), message: { role: "user", content: "<local-command-stdout>Set model to sonnet</local-command-stdout>" } })
@@ -2650,8 +2576,7 @@ describe("Claude turn starts the transcript does not show yet (#2072)", () => {
   });
 
   it("leaves a pane herdr reads idle idle when the chat sends it a prompt", async () => {
-    const h = await workingClaude();
-    h.rest(); h.poll();
+    const h = await restingClaude();
     handlers.onStatus(h.pane.pane_id, "idle", "claude");
     const alerts = h.alerts.length;
     noteSubmitted(h.pane.pane_id, "hello");
@@ -2687,8 +2612,6 @@ describe("Claude turn starts the transcript does not show yet (#2072)", () => {
 describe("the status hub's Claude turn at rest under its background subagent", () => {
   const RESTING = "22222222-2222-4222-8222-222222222222";
   const path = join(root, `${RESTING}.jsonl`);
-  const line = (value: unknown) => `${JSON.stringify(value)}\n`;
-  const ts = (ms: number) => new Date(at + ms).toISOString();
   mkdirSync(join(root, RESTING, "subagents"), { recursive: true });
   writeFileSync(path, line({ type: "user", origin: { kind: "human" }, timestamp: ts(-1000), permissionMode: "default", message: { role: "user", content: "go" } }));
   writeFileSync(join(root, RESTING, "subagents", "agent-b1.meta.json"), JSON.stringify({ agentType: "general-purpose", description: "essays", toolUseId: "toolu_b1", requestShape: "background" }));
@@ -2717,7 +2640,6 @@ describe("the status hub's Claude turn at rest under its background subagent", (
 });
 
 describe("the status hub's GJC turn at rest under its background job", () => {
-  const ts = (ms: number) => new Date(at + ms).toISOString();
   const pane: HerdrPane = { ...claude, agent: "gjc", agent_status: "working", agent_session: null, focused: false, revision: 0, terminal_id: "gjc-bg" };
   const prompt = (ms: number) => line({ type: "message", timestamp: ts(ms), message: { role: "user" } });
   const answer = (ms: number) => line({ type: "message", timestamp: ts(ms), message: { role: "assistant", stopReason: "stop" } });
@@ -3078,7 +3000,6 @@ describe("the status hub's GJC turn at rest under its background job", () => {
 });
 
 describe("the status hub's Claude turn at rest when its last background task ends (#3348)", () => {
-  const ts = (ms: number) => new Date(at + ms).toISOString();
   let fixtures = 0;
   afterEach(() => { setSystemTime(); });
 
@@ -3311,7 +3232,6 @@ describe("a Claude turn at rest while its teammate works, with no turn_duration 
   const READY = { attached: true, origin: true, sameAttachment: true, samePty: true, sameClaim: true, claimed: true, member: true, ready: true, held: false, currentHeld: false, mirror: false, cols: 80 };
   const spies: { mockRestore(): void }[] = [];
   afterEach(() => { for (const spy of spies.splice(0)) spy.mockRestore(); });
-  const ts = (ms: number) => new Date(at + ms).toISOString();
   let fixtures = 0;
   const answers = (path: string, ms: number) =>
     appendFileSync(path, line({ type: "assistant", isSidechain: false, timestamp: ts(ms), message: { role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: "started" }] } }));

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
+import { withTempDir } from "../../packages/protocol/fs-test-helpers.ts";
 import type { HerdrPane, SlashCommand } from "../../packages/protocol/protocol.ts";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { definitionOf, DIMENSIONS, METRICS, metricIds, meetsTarget, type Dimension, type DimensionRecord, type Pair } from "./definition.ts";
 import recorded from "./baseline.json";
@@ -167,20 +167,15 @@ describe("a run's result", () => {
     expect(parseDimension("building...\nError: no browser\n")).toBeNull();
   });
 
-  it("knows a folder by another name, so a screenshot baseline cannot be the run's own folder through a link", () => {
-    const root = mkdtempSync(join(tmpdir(), "ovis-bench-test-"));
-    try {
-      const shots = join(root, "out", "shots");
-      mkdirSync(shots, { recursive: true });
-      symlinkSync(shots, join(root, "earlier"));
-      expect(sameFolder(join(root, "earlier"), shots)).toBe(true);
-      expect(sameFolder(join(root, "out", "..", "out", "shots"), shots)).toBe(true);
-      expect(sameFolder(join(root, "out"), shots)).toBe(false);
-      expect(sameFolder(join(root, "not-made-yet"), shots)).toBe(false);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
+  it("knows a folder by another name, so a screenshot baseline cannot be the run's own folder through a link", () => withTempDir("ovis-bench-test-", (root) => {
+    const shots = join(root, "out", "shots");
+    mkdirSync(shots, { recursive: true });
+    symlinkSync(shots, join(root, "earlier"));
+    expect(sameFolder(join(root, "earlier"), shots)).toBe(true);
+    expect(sameFolder(join(root, "out", "..", "out", "shots"), shots)).toBe(true);
+    expect(sameFolder(join(root, "out"), shots)).toBe(false);
+    expect(sameFolder(join(root, "not-made-yet"), shots)).toBe(false);
+  }));
 });
 
 describe("a pair", () => {

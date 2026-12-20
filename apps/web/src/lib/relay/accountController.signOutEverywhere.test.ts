@@ -1,21 +1,14 @@
 import { createShellTestPage } from "./shell.fixture.ts";
+import { SERVICE, noDevices, shellMount, shellProps, until } from "./shellMount.fixture.ts";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { ReactElement } from "react";
 
 import { FakeAccountService } from "../../../../../packages/mux/account-service-fake.ts";
-import { RelayShell, type RelayShellProps } from "../../components/RelayShell.tsx";
 import { memoryAccountStore } from "../../../../../packages/account/store.ts";
-import type { ShellDeviceStore } from "./device.ts";
 import { mountRelayShell, type RelayShellMount } from "./shell.tsx";
 import { shellAccountActions } from "../account/hostedSignIn.ts";
 
-const SERVICE = "https://account.ovis.sh";
 const ACCOUNT = "acct-test";
-
-async function until(holds: () => boolean, what: string): Promise<void> {
-  for (let turn = 0; turn < 10_000; turn++) { if (holds()) return; await Promise.resolve(); }
-  throw new Error(`gave up waiting for ${what}`);
-}
 
 describe("signing out every device from the hosted shell", () => {
   let browser: ReturnType<typeof createShellTestPage>;
@@ -23,31 +16,16 @@ describe("signing out every device from the hosted shell", () => {
   beforeEach(() => { browser = createShellTestPage(); rendered = []; });
   afterEach(() => { browser.dispose(); });
 
-  const noDevices: ShellDeviceStore = {
-    async get() { return undefined; }, async list() { return []; }, async remove() {}, async removeRow() { return false; },
-    async update(_serverId, change) { return change(undefined); },
-  };
-  const shellProps = (element: ReactElement): RelayShellProps => {
-    let node = element;
-    while (node.type !== RelayShell) node = (node.props as { children: ReactElement }).children;
-    return node.props as RelayShellProps;
-  };
   const accountView = () => { const { state } = shellProps(rendered.at(-1)!); return state.kind === "list" || state.kind === "empty" ? state.account ?? null : null; };
   const signedOutAt = async (fake: FakeAccountService, token: string): Promise<boolean> =>
     (await fake.fetch(new Request(`${SERVICE}/v1/pcs`, { headers: { authorization: `Bearer ${token}` } }))).status === 401;
 
   async function shell(fake: FakeAccountService, accountStore: ReturnType<typeof memoryAccountStore>, extra: Partial<RelayShellMount> = {}): Promise<void> {
-    await mountRelayShell({
-      container: {} as HTMLElement, entryUrl: "https://app.ovis.sh/", shellVersion: "0.0.0-test", label: "Test phone",
-      renderApp: () => { throw new Error("the app is not expected here"); },
-      createRoot: () => ({ render(element: ReactElement) { rendered.push(element); }, unmount() {} }),
-      open: () => Promise.reject(new Error("no connection is expected here")),
-      checkPc: async () => ({ kind: "offline", reason: "relay" }),
-      reload: async () => {},
+    await mountRelayShell(shellMount(rendered, {
       accountService: SERVICE, accountProviders: ["github", "apple"], accountStore, store: noDevices,
       accountFetch: (input, init) => fake.fetch(input, init),
       ...extra,
-    });
+    }));
   }
 
   async function signedInShell(clock: () => number = Date.now, provider: "github" | "apple" = "github", extra: Partial<RelayShellMount> = {}) {

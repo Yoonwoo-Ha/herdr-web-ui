@@ -4,7 +4,6 @@ import {
   DEFAULT_MAX_FILE_READ_BYTES,
   OVIS_SDK_SURFACE,
   type OvisTransport,
-  type OvisWebSocketLike,
   createOvisClient,
   createSurface,
   encodeBase64,
@@ -12,77 +11,24 @@ import {
   invokeSurface,
   listSurfaceEntries,
 } from "./index.ts";
+import { FakeSocket, operateOps } from "./socket.fixture.ts";
 
-class StubFapSocket implements OvisWebSocketLike {
-  readonly CONNECTING = 0 as const;
-  readonly OPEN = 1 as const;
-  readonly CLOSING = 2 as const;
-  readonly CLOSED = 3 as const;
-  readyState = 0;
-  onopen: ((event: unknown) => void) | null = null;
-  onmessage: ((event: { readonly data: unknown }) => void) | null = null;
-  onclose: ((event: { readonly code?: number; readonly reason?: string }) => void) | null = null;
-  onerror: ((event: unknown) => void) | null = null;
-
-  constructor(
-    private readonly onCall?: (op: string, params: Record<string, unknown>) => void,
-    private readonly access: "operate" | "read" = "operate",
-  ) {}
-
-  open(): void {
-    this.readyState = this.OPEN;
-    this.onopen?.({});
-  }
-
-  send(data: string | ArrayBufferLike | ArrayBufferView): void {
-    const raw = typeof data === "string" ? data : new TextDecoder().decode(ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data));
-    const frame = JSON.parse(raw) as { id?: number; method?: string; params?: { op?: string; params?: Record<string, unknown> } };
-    if (frame.method === "hello") {
-      this.onmessage?.({
-        data: JSON.stringify({
-          jsonrpc: "2.0",
-          id: frame.id,
-          result: {
-            link: 1,
-            wire: 1,
-            ops: this.access === "read"
-              ? ["harnesses", "thread_list", "thread_read"]
-              : [
-                  "harnesses",
-                  "models",
-                  "thread_list",
-                  "thread_create",
-                  "thread_read",
-                  "thread_send",
-                  "thread_interrupt",
-                  "thread_retract",
-                  "thread_set_model",
-                  "thread_set_reasoning",
-                  "thread_config_get",
-                  "thread_config_set",
-                  "thread_rename",
-                  "thread_close",
-                  "request_answer",
-                  "entity_cancel",
-                  "sessions",
-                ],
-            access: this.access,
-            preset_ceiling: "auto",
-          },
-        }),
-      });
-    } else if (frame.method === "call") {
-      const op = frame.params?.op ?? "";
-      this.onCall?.(op, frame.params?.params ?? {});
-      const result = op === "thread_create" ? { kind: "ok", thread: "th-9" } : { kind: "ok", op };
-      this.onmessage?.({ data: JSON.stringify({ jsonrpc: "2.0", id: frame.id, result }) });
+function surfaceSocket(
+  onCall?: (op: string, params: Record<string, unknown>) => void,
+  access: "operate" | "read" = "operate",
+) {
+  return new FakeSocket((frame, socket) => {
+    const id = frame["id"];
+    if (frame["method"] === "hello") {
+      const ops = access === "read" ? ["harnesses", "thread_list", "thread_read"] : operateOps;
+      socket.receive({ jsonrpc: "2.0", id, result: { link: 1, wire: 1, ops, access, preset_ceiling: "auto" } });
+    } else if (frame["method"] === "call") {
+      const call = frame["params"] as { op: string; params: Record<string, unknown> };
+      onCall?.(call.op, call.params);
+      const result = call.op === "thread_create" ? { kind: "ok", thread: "th-9" } : { kind: "ok", op: call.op };
+      socket.receive({ jsonrpc: "2.0", id, result });
     }
-  }
-
-  close(): void {
-    this.readyState = this.CLOSED;
-    this.onclose?.({});
-  }
+  }).openSoon();
 }
 
 describe("optional Ovis operations on a FAP link", () => {
@@ -95,9 +41,7 @@ describe("optional Ovis operations on a FAP link", () => {
       },
       openSocket(path) {
         calls.push(path);
-        const socket = new StubFapSocket((op, params) => calls.push({ op, params }), access);
-        queueMicrotask(() => socket.open());
-        return socket;
+        return surfaceSocket((op, params) => calls.push({ op, params }), access);
       },
     };
     return { calls, transport };
@@ -130,24 +74,15 @@ describe("optional Ovis operations on a FAP link", () => {
   });
 
   it("releases a session call at once when its caller stops while the greeting is still unanswered", async () => {
-    let sent!: () => void;
-    const greetingAsked = new Promise<void>((resolve) => { sent = resolve; });
-    // the socket opens but never answers hello
-    class SilentSocket extends StubFapSocket {
-      override send(): void { sent(); }
-    }
+    const greetingAsked = Promise.withResolvers<void>();
     const transport: OvisTransport = {
       async fetch() { return Response.json({}); },
-      openSocket() {
-        const socket = new SilentSocket();
-        queueMicrotask(() => socket.open());
-        return socket;
-      },
+      openSocket: () => new FakeSocket(() => greetingAsked.resolve()).openSoon(),
     };
     const link = createOvisLink({ transport, fapMode: "operate" });
     const stop = new AbortController();
     const call = link.call("ovis_session_list", {}, { signal: stop.signal });
-    await greetingAsked;
+    await greetingAsked.promise;
     stop.abort();
     expect(await call).toMatchObject({ kind: "error", error: { code: "device_unavailable", details: { reason: "not_sent" } } });
     await link.close();
@@ -252,9 +187,7 @@ describe("OVIS_SDK_SURFACE and invokeSurface", () => {
       },
       openSocket(path) {
         seenSocketPaths.push(path);
-        const ws = new StubFapSocket(undefined, path.includes("mode=read") ? "read" : "operate");
-        queueMicrotask(() => ws.open());
-        return ws;
+        return surfaceSocket(undefined, path.includes("mode=read") ? "read" : "operate");
       },
     };
 
@@ -314,9 +247,7 @@ describe("OVIS_SDK_SURFACE and invokeSurface", () => {
         return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
       },
       openSocket: () => {
-        const ws = new StubFapSocket();
-        queueMicrotask(() => ws.open());
-        return ws;
+        return surfaceSocket();
       },
     };
     await using client = createOvisClient({ transport });
@@ -405,11 +336,7 @@ describe("OVIS_SDK_SURFACE and invokeSurface", () => {
         }
         return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
       },
-      openSocket() {
-        const ws = new StubFapSocket();
-        queueMicrotask(() => ws.open());
-        return ws;
-      },
+      openSocket: () => surfaceSocket(),
     };
 
     await using client = createOvisClient({ transport });
@@ -536,11 +463,7 @@ describe("OVIS_SDK_SURFACE and invokeSurface", () => {
         }
         return new Response(utf8Text, { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } });
       },
-      openSocket() {
-        const ws = new StubFapSocket();
-        queueMicrotask(() => ws.open());
-        return ws;
-      },
+      openSocket: () => surfaceSocket(),
     };
 
     await using client = createOvisClient({ transport });
@@ -630,9 +553,7 @@ describe("OVIS_SDK_SURFACE and invokeSurface", () => {
       fetch: async () => new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } }),
       openSocket() {
         socketOpens += 1;
-        const ws = new StubFapSocket();
-        queueMicrotask(() => ws.open());
-        return ws;
+        return surfaceSocket();
       },
     };
 
@@ -653,9 +574,7 @@ describe("OVIS_SDK_SURFACE and invokeSurface", () => {
     const transport: OvisTransport = {
       fetch: async () => new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } }),
       openSocket() {
-        const ws = new StubFapSocket((op, params) => calls.push({ op, params }));
-        queueMicrotask(() => ws.open());
-        return ws;
+        return surfaceSocket((op, params) => calls.push({ op, params }));
       },
     };
 

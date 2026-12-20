@@ -333,21 +333,22 @@ describe("signing in on a PC's own page, with GitHub's device flow", () => {
     expect(polls).toEqual([]);
   });
 
-  it("waits as long as a 429 asks, then keeps polling", async () => {
+  it("adds five seconds per slow_down and uses a 429 delay for just the next poll", async () => {
     const { fake, options, waits } = setup();
-    let limited = false;
+    let poll = 0;
     const fetch = async (input: Request | string | URL, init?: RequestInit) => {
       const request = input instanceof Request ? input : new Request(input, init);
-      if (!limited && new URL(request.url).pathname === "/v1/token") {
-        limited = true;
-        return Response.json({ error: { code: "rate_limited", message: "" } }, { status: 429, headers: { "retry-after": "30" } });
+      if (new URL(request.url).pathname === "/v1/token") {
+        poll++;
+        if (poll === 1 || poll === 3) return Response.json({ error: { code: "slow_down", message: "" } }, { status: 400 });
+        if (poll === 2) return Response.json({ error: { code: "rate_limited", message: "" } }, { status: 429, headers: { "retry-after": "30" } });
       }
       return fake.fetch(request);
     };
     const started = await startDeviceSignIn({ ...options, fetch });
     fake.approveDevice(started.userCode, "acct_page");
     expect((await started.finish(new AbortController().signal)).account).toBe("acct_page");
-    expect(waits).toEqual([5_000, 30_000]);
+    expect(waits).toEqual([5_000, 10_000, 30_000, 15_000]);
   });
 
   it("ends with denied when GitHub refused, and expired once the code ran out", async () => {

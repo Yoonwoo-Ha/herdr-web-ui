@@ -12,59 +12,7 @@ import {
   createFapLink,
   createFapSupport,
 } from "./fap-client.ts";
-import type { OvisWebSocketLike } from "./transport.ts";
-
-class FakeSocket implements OvisWebSocketLike {
-  readonly CONNECTING = 0 as const;
-  readonly OPEN = 1 as const;
-  readonly CLOSING = 2 as const;
-  readonly CLOSED = 3 as const;
-  readyState: number = 0;
-  onopen: ((event: unknown) => void) | null = null;
-  onmessage: ((event: { readonly data: unknown }) => void) | null = null;
-  onclose: ((event: { readonly code?: number; readonly reason?: string }) => void) | null = null;
-  onerror: ((event: unknown) => void) | null = null;
-  readonly sent: Record<string, unknown>[] = [];
-  closedWith: { code?: number; reason?: string } | undefined;
-
-  constructor(private readonly onSend?: (frame: Record<string, unknown>, socket: FakeSocket) => void) {}
-
-  open(): void {
-    this.readyState = this.OPEN;
-    this.onopen?.({});
-  }
-
-  receive(frame: object): void {
-    this.onmessage?.({ data: JSON.stringify(frame) });
-  }
-
-  receiveRaw(data: string): void {
-    this.onmessage?.({ data });
-  }
-
-  send(data: string | ArrayBufferLike | ArrayBufferView): void {
-    const raw = typeof data === "string" ? data : new TextDecoder().decode(ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data));
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    this.sent.push(parsed);
-    this.onSend?.(parsed, this);
-  }
-
-  /** As a browser WebSocket does: script may close only with 1000 or 3000-4999. */
-  close(code?: number, reason?: string): void {
-    if (code !== undefined && code !== 1000 && (code < 3000 || code > 4999)) {
-      throw new Error(`InvalidAccessError: close code ${code} is not allowed from script`);
-    }
-    this.serverClose(code, reason);
-  }
-
-  /** The peer (or network) ends the socket, with any code. */
-  serverClose(code?: number, reason?: string): void {
-    if (this.readyState === this.CLOSED) return;
-    this.readyState = this.CLOSED;
-    this.closedWith = { ...(code !== undefined ? { code } : {}), ...(reason !== undefined ? { reason } : {}) };
-    this.onclose?.(this.closedWith);
-  }
-}
+import { FakeSocket } from "./socket.fixture.ts";
 
 function makeHello(vocabularies?: readonly EventVocabulary[]): SocketHello {
   return {
@@ -87,8 +35,7 @@ describe("createFapLink", () => {
           s.receive({ jsonrpc: "2.0", id: frame["id"], result: makeHello([1, 2]) });
         }
       });
-      queueMicrotask(() => ws.open());
-      return ws;
+      return ws.openSoon();
     };
 
     const local = createFapLink(open);
@@ -126,8 +73,7 @@ describe("createFapLink", () => {
             s.receive({ jsonrpc: "2.0", method: "end", params: { sub } });
           }
         });
-        queueMicrotask(() => ws.open());
-        return ws;
+        return ws.openSoon();
       });
       const events: Delivered[] = [];
       for await (const ev of link.subscribe({ thread: "t1" })) events.push(ev);
@@ -189,8 +135,7 @@ describe("createFapLink", () => {
         }
       });
       socketRef = ws;
-      queueMicrotask(() => ws.open());
-      return ws;
+      return ws.openSoon();
     });
 
     const received: Delivered[] = [];
@@ -208,16 +153,13 @@ describe("createFapLink", () => {
 
   it("supports explicit cancel() and rejects stream errors via StreamEndedError", async () => {
     let ws!: FakeSocket;
-    let markCallSent: (() => void) | undefined;
-    const callSent = new Promise<void>((resolve) => {
-      markCallSent = resolve;
-    });
+    const callSent = Promise.withResolvers<void>();
     const link = createFapLink(() => {
       ws = new FakeSocket((frame, s) => {
         if (frame["method"] === "hello") {
           s.receive({ jsonrpc: "2.0", id: frame["id"], result: makeHello([1]) });
         } else if (frame["method"] === "call") {
-          markCallSent?.();
+          callSent.resolve();
         } else if (frame["method"] === "subscribe") {
           const sub = frame["id"] as number;
           s.receive({ jsonrpc: "2.0", id: sub, result: { sub } });
@@ -228,14 +170,13 @@ describe("createFapLink", () => {
           });
         }
       });
-      queueMicrotask(() => ws.open());
-      return ws;
+      return ws.openSoon();
     });
 
     await link.hello();
     // Call an op that stays pending, then cancel by id once the call frame has been sent (id 1 was hello, id 2 is this call).
     const pendingCall = link.call("thread_list", {});
-    await callSent;
+    await callSent.promise;
     link.cancel(2);
     const callRes = await pendingCall;
     expect(callRes.kind).toBe("error");
@@ -262,8 +203,7 @@ describe("createFapLink", () => {
           s.receive({ jsonrpc: "2.0", id: frame["id"], result: { ...makeHello(), wire: FAP_WIRE + 1 } });
         }
       });
-      queueMicrotask(() => ws.open());
-      return ws;
+      return ws.openSoon();
     });
 
     await expect(link.hello()).rejects.toBeInstanceOf(LinkUnavailableError);
@@ -285,8 +225,7 @@ describe("createFapLink", () => {
             });
           }
         });
-        queueMicrotask(() => readSocket.open());
-        return readSocket;
+        return readSocket.openSoon();
       },
       { mode: "read" },
     );
@@ -306,8 +245,7 @@ describe("createFapLink", () => {
             s.receive({ jsonrpc: "2.0", id: frame["id"], result: { ...makeHello([1, 2]), access: "operate" } });
           }
         });
-        queueMicrotask(() => downgradedSocket.open());
-        return downgradedSocket;
+        return downgradedSocket.openSoon();
       },
       { fapMode: "read" },
     );
@@ -326,25 +264,21 @@ describe("createFapLink", () => {
     // and the notifications a wait could hang on: an event without params, an unknown method, an end without a sub
     for (const badPayload of ["{not-json", "null", "[]", "42", '"hello"', '{"jsonrpc":"2.0","id":2}', '{"jsonrpc":"2.0"}', '{"id":"2","result":{}}', '{"jsonrpc":"2.0","method":"event"}', '{"jsonrpc":"2.0","method":"bogus","params":{}}', '{"jsonrpc":"2.0","method":"end","params":{}}', '{"jsonrpc":"2.0","method":"end","params":{"sub":0}}', '{"jsonrpc":"2.0","method":"event","params":{"sub":1.5,"event":{}}}']) {
       let ws!: FakeSocket;
-      let markCallSent!: () => void;
-      const callSent = new Promise<void>((resolve) => {
-        markCallSent = resolve;
-      });
+      const callSent = Promise.withResolvers<void>();
       const link = createFapLink(() => {
         ws = new FakeSocket((frame, s) => {
           if (frame["method"] === "hello") {
             s.receive({ jsonrpc: "2.0", id: frame["id"], result: makeHello([1]) });
           } else if (frame["method"] === "call") {
-            markCallSent();
+            callSent.resolve();
           }
         });
-        queueMicrotask(() => ws.open());
-        return ws;
+        return ws.openSoon();
       });
 
       await link.hello();
       const pending = link.call("thread_list", {});
-      await callSent;
+      await callSent.promise;
 
       ws.receiveRaw(badPayload);
       const result = await pending;
@@ -359,19 +293,15 @@ describe("createFapLink", () => {
 
     // Also during hello() handshake:
     let helloWs!: FakeSocket;
-    let markHelloSent!: () => void;
-    const helloSent = new Promise<void>((resolve) => {
-      markHelloSent = resolve;
-    });
+    const helloSent = Promise.withResolvers<void>();
     const helloLink = createFapLink(() => {
       helloWs = new FakeSocket((frame) => {
-        if (frame["method"] === "hello") markHelloSent();
+        if (frame["method"] === "hello") helloSent.resolve();
       });
-      queueMicrotask(() => helloWs.open());
-      return helloWs;
+      return helloWs.openSoon();
     });
     const helloPromise = helloLink.hello();
-    await helloSent;
+    await helloSent.promise;
     helloWs.receiveRaw("null");
     await expect(helloPromise).rejects.toBeInstanceOf(OvisError);
     expect(helloWs.closedWith?.code).toBe(4002);
@@ -397,8 +327,7 @@ describe("createFapLink", () => {
         ws = new FakeSocket((frame, s) => {
           if (frame["method"] === "hello") s.receive({ jsonrpc: "2.0", id: frame["id"], result });
         });
-        queueMicrotask(() => ws.open());
-        return ws;
+        return ws.openSoon();
       });
       const call = link.call("thread_list", {});
       const stream = link.subscribe({ thread: "t1" })[Symbol.asyncIterator]().next();
@@ -419,8 +348,7 @@ describe("createFapLink", () => {
     // time is the behavior under test: the deadline itself
     const link = createFapLink(() => {
       ws = new FakeSocket();
-      queueMicrotask(() => ws.open());
-      return ws;
+      return ws.openSoon();
     }, { helloTimeoutMs: 20 });
     const call = link.call("thread_list", {});
     await expect(link.hello()).rejects.toBeInstanceOf(LinkUnavailableError);
@@ -436,8 +364,7 @@ describe("createFapLink", () => {
         if (frame["method"] === "hello") s.receive({ jsonrpc: "2.0", id: frame["id"], result: makeHello([1]) });
         if (frame["method"] === "call") s.receive({ jsonrpc: "2.0", id: frame["id"], result: { kind: "ok" } });
       });
-      queueMicrotask(() => ws.open());
-      return ws;
+      return ws.openSoon();
     });
     await link.hello();
     const stopped = new AbortController();
@@ -563,19 +490,15 @@ describe("createFapSupport", () => {
   it("closes socket immediately and skips probe when signal aborts during unanswered hello()", async () => {
     let ws!: FakeSocket;
     let probes = 0;
-    let markHelloSent!: () => void;
-    const helloSent = new Promise<void>((resolve) => {
-      markHelloSent = resolve;
-    });
+    const helloSent = Promise.withResolvers<void>();
 
     const support = createFapSupport(
       () => {
         ws = new FakeSocket((frame) => {
           // Intentionally hold hello unanswered!
-          if (frame["method"] === "hello") markHelloSent();
+          if (frame["method"] === "hello") helloSent.resolve();
         });
-        queueMicrotask(() => ws.open());
-        return ws;
+        return ws.openSoon();
       },
       async () => {
         probes += 1;
@@ -586,7 +509,7 @@ describe("createFapSupport", () => {
 
     const controller = new AbortController();
     const pending = support.connect("boot-abort", { signal: controller.signal });
-    await helloSent;
+    await helloSent.promise;
     expect(ws.readyState).toBe(ws.OPEN);
 
     controller.abort();
@@ -601,10 +524,7 @@ describe("createFapSupport", () => {
     let opens = 0;
     let probes = 0;
     let connectingWs!: FakeSocket;
-    let markOpened!: () => void;
-    const socketCreated = new Promise<void>((resolve) => {
-      markOpened = resolve;
-    });
+    const socketCreated = Promise.withResolvers<void>();
     let answerHello = false;
 
     const support = createFapSupport(
@@ -615,8 +535,8 @@ describe("createFapSupport", () => {
             s.receive({ jsonrpc: "2.0", id: frame["id"], result: makeHello([1, 2]) });
           }
         });
-        markOpened();
-        if (answerHello) queueMicrotask(() => connectingWs.open());
+        socketCreated.resolve();
+        if (answerHello) connectingWs.openSoon();
         return connectingWs;
       },
       async () => {
@@ -638,7 +558,7 @@ describe("createFapSupport", () => {
     // Abort while socket is still CONNECTING (never opened): closes socket, skips probe, does not cache not_offered.
     const midConnect = new AbortController();
     const connecting = support.connect("boot-x", { signal: midConnect.signal });
-    await socketCreated;
+    await socketCreated.promise;
     expect(connectingWs.readyState).toBe(connectingWs.CONNECTING);
     midConnect.abort();
     expect(connectingWs.readyState).toBe(connectingWs.CLOSED);

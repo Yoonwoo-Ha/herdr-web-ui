@@ -164,58 +164,52 @@ function listing(signedIn: { account: string | null }) {
       forSignIn: (session: { account: string }) => service(session.account),
     } as unknown as AccountService;
   };
-  return { serverId, calls, reads, asked, service: service(), restore: () => fetchSpy.mockRestore() };
+  return { serverId, calls, reads, asked, service: service(), [Symbol.dispose]: () => fetchSpy.mockRestore() };
 }
 
 test("a listing writes only as the sign-in stored when it began", async () => {
   const signedIn = { account: "acct_1" as string | null };
-  const pc = listing(signedIn);
+  using pc = listing(signedIn);
   pc.reads.push(() => { signedIn.account = "acct_2"; });
-  try {
-    await expect(listThisPc(pc.service, { relistMs: 540_000 })).rejects.toThrow("another sign-in is stored");
-    expect(pc.calls).toEqual([]);
-  } finally { pc.restore(); }
+  await expect(listThisPc(pc.service, { relistMs: 540_000 })).rejects.toThrow("another sign-in is stored");
+  expect(pc.calls).toEqual([]);
 });
 
 test("a listing for a wait writes nothing for another PC, under another account, or once the wait ended", async () => {
   const signedIn = { account: "acct_1" as string | null };
-  const pc = listing(signedIn);
+  using pc = listing(signedIn);
   const why = async (wait: { serverId: string; account: string; running: () => boolean }): Promise<unknown> =>
     listThisPc(pc.service, { relistMs: 540_000, for: wait }).then(() => "listed", (error: unknown) => error instanceof AddPcWaitOver ? error.why : error);
-  try {
-    expect(await why({ serverId: "another-pc", account: "acct_1", running: () => true })).toBe("pc");
-    // which PC answers is read from its health: no window was opened on a PC that is not the wait's
-    expect(pc.asked).toEqual(["/api/health"]);
-    expect(await why({ serverId: pc.serverId, account: "acct_2", running: () => true })).toBe("sign-in");
-    // stopped while the directory was read: neither the old entry is deleted nor a new one put
-    let running = true;
-    pc.reads.push(() => { running = false; });
-    expect(await why({ serverId: pc.serverId, account: "acct_1", running: () => running })).toBe("ended");
-    expect(pc.calls).toEqual([]);
-    pc.reads.length = 0;
-    expect(await why({ serverId: pc.serverId, account: "acct_1", running: () => true })).toBe("listed");
-    expect(pc.calls).toEqual(["deletePc as acct_1", "putPc as acct_1"]);
-  } finally { pc.restore(); }
+  expect(await why({ serverId: "another-pc", account: "acct_1", running: () => true })).toBe("pc");
+  // which PC answers is read from its health: no window was opened on a PC that is not the wait's
+  expect(pc.asked).toEqual(["/api/health"]);
+  expect(await why({ serverId: pc.serverId, account: "acct_2", running: () => true })).toBe("sign-in");
+  // stopped while the directory was read: neither the old entry is deleted nor a new one put
+  let running = true;
+  pc.reads.push(() => { running = false; });
+  expect(await why({ serverId: pc.serverId, account: "acct_1", running: () => running })).toBe("ended");
+  expect(pc.calls).toEqual([]);
+  pc.reads.length = 0;
+  expect(await why({ serverId: pc.serverId, account: "acct_1", running: () => true })).toBe("listed");
+  expect(pc.calls).toEqual(["deletePc as acct_1", "putPc as acct_1"]);
 });
 
 test("a listing for a wait that was stopped opens no window, and reads nothing once a window on its way has opened", async () => {
   const signedIn = { account: "acct_1" as string | null };
-  const pc = listing(signedIn);
+  using pc = listing(signedIn);
   let sessions = 0;
   const session = pc.service.session.bind(pc.service);
   pc.service.session = async () => { sessions++; return await session(); };
   const why = async (running: () => boolean): Promise<unknown> =>
     listThisPc(pc.service, { relistMs: 540_000, for: { serverId: pc.serverId, account: "acct_1", running } }).then(() => "listed", (error: unknown) => error instanceof AddPcWaitOver ? error.why : error);
-  try {
-    // stopped while the PC was asked which one it is: no window is asked for after Stop waiting
-    expect(await why(() => false)).toBe("ended");
-    expect(pc.asked).toEqual(["/api/health"]);
-    pc.asked.length = 0;
-    expect(await why(() => !pc.asked.includes("/api/relay/link"))).toBe("ended");
-    expect(pc.asked).toEqual(["/api/health", "/api/relay/link"]);
-    expect(sessions).toBe(0);
-    expect(pc.calls).toEqual([]);
-  } finally { pc.restore(); }
+  // stopped while the PC was asked which one it is: no window is asked for after Stop waiting
+  expect(await why(() => false)).toBe("ended");
+  expect(pc.asked).toEqual(["/api/health"]);
+  pc.asked.length = 0;
+  expect(await why(() => !pc.asked.includes("/api/relay/link"))).toBe("ended");
+  expect(pc.asked).toEqual(["/api/health", "/api/relay/link"]);
+  expect(sessions).toBe(0);
+  expect(pc.calls).toEqual([]);
 });
 
 test("a wait kept or forgotten is told to whoever listens, until they stop", () => {
@@ -291,28 +285,26 @@ function onePress(answers: { admit?: () => Promise<unknown>; pc?: (path: string)
     session: async () => ({ account: signedIn.account, refresh_token: `refresh-${signedIn.account}` }),
     forSignIn: (session: { account: string }) => ({ admitPc: async (id: string) => { calls.push(`admit ${id} as ${session.account}`); return await (answers.admit?.() ?? Promise.resolve({ account: session.account, new_until: "x" })); } }),
   } as unknown as AccountService;
-  return { calls, signedIn, service, restore: () => { fetchSpy.mockRestore(); warn.mockRestore(); } };
+  return { calls, signedIn, service, [Symbol.dispose]() { fetchSpy.mockRestore(); warn.mockRestore(); } };
 }
 
 const PC_ID = "0123456789abcdef0123456789abcdef";
 
 test("one press: the service admits the PC as the stored sign-in, then the PC is named that account and takes the press for it", async () => {
-  const f = onePress();
-  try {
-    expect(await addInOnePress(f.service, PC_ID, "acct_1", () => true, true)).toBe("added");
-    expect(f.calls).toEqual([`admit ${PC_ID} as acct_1`, '/api/account/relay-account {"account":"acct_1"}', '/api/account/one-press {"account":"acct_1"}']);
-  } finally { f.restore(); }
+  using f = onePress();
+  expect(await addInOnePress(f.service, PC_ID, "acct_1", () => true, true)).toBe("added");
+  expect(f.calls).toEqual([`admit ${PC_ID} as acct_1`, '/api/account/relay-account {"account":"acct_1"}', '/api/account/one-press {"account":"acct_1"}']);
 });
 
-test("one press asks nothing when the stored sign-in is not the account it was for, or the attempt is over", async () => {
-  const f = onePress();
-  try {
-    f.signedIn.account = "acct_2";
-    expect(await addInOnePress(f.service, PC_ID, "acct_1", () => true, true)).toBe("refused");
-    f.signedIn.account = "acct_1";
-    expect(await addInOnePress(f.service, PC_ID, "acct_1", () => false, true)).toBe("refused");
-    expect(f.calls).toEqual([]);
-  } finally { f.restore(); }
+test("one press asks nothing after a sign-in change, a stopped attempt or a disabled switch", async () => {
+  using f = onePress();
+  f.signedIn.account = "acct_2";
+  expect(await addInOnePress(f.service, PC_ID, "acct_1", () => true, true)).toBe("refused");
+  f.signedIn.account = "acct_1";
+  expect(await addInOnePress(f.service, PC_ID, "acct_1", () => false, true)).toBe("refused");
+  // The local switch is off. Even a live attempt on the right account must spend no admission.
+  expect(await addInOnePress(f.service, PC_ID, "acct_1", () => true, false)).toBe("refused");
+  expect(f.calls).toEqual([]);
 });
 
 test.each([
@@ -322,27 +314,16 @@ test.each([
   ["own_sign_in_required", "sign-in-again"],
   ["pc_add_cap", "refused"],
 ] as const)("a refusal of the account service (%s) leaves the PC unasked and answers %s", async (code, outcome) => {
-  const f = onePress({ admit: () => Promise.reject(new AccountServiceError(403, code, "The sign-in was refused")) });
-  try {
-    expect<string>(await addInOnePress(f.service, PC_ID, "acct_1", () => true, true)).toBe(outcome);
-    expect(f.calls).toEqual([`admit ${PC_ID} as acct_1`]);
-  } finally { f.restore(); }
+  using f = onePress({ admit: () => Promise.reject(new AccountServiceError(403, code, "The sign-in was refused")) });
+  expect<string>(await addInOnePress(f.service, PC_ID, "acct_1", () => true, true)).toBe(outcome);
+  expect(f.calls).toEqual([`admit ${PC_ID} as acct_1`]);
 });
 
 test("a PC that refuses the press, or has no such route, is no one-press add", async () => {
   for (const status of [404, 409, 502, 503]) {
-    const f = onePress({ pc: (path) => path === "/api/account/one-press" ? Response.json({ error: { code: "x", message: "x" } }, { status }) : new Response(null, { status: 204 }) });
-    try { expect(await addInOnePress(f.service, PC_ID, "acct_1", () => true, true)).toBe("refused"); }
-    finally { f.restore(); }
+    using f = onePress({ pc: (path) => path === "/api/account/one-press" ? Response.json({ error: { code: "x", message: "x" } }, { status }) : new Response(null, { status: 204 }) });
+    expect(await addInOnePress(f.service, PC_ID, "acct_1", () => true, true)).toBe("refused");
   }
-});
-
-test("one press asks the account service nothing for a PC whose step-2 switch is off: no cap is spent and nobody is rung", async () => {
-  const f = onePress();
-  try {
-    expect(await addInOnePress(f.service, PC_ID, "acct_1", () => true, false)).toBe("refused");
-    expect(f.calls).toEqual([]);
-  } finally { f.restore(); }
 });
 
 test("the PC's own window, as the server judges it: its owner socket, or the access token on a loopback address", () => {
@@ -357,18 +338,14 @@ test("the PC's own window, as the server judges it: its owner socket, or the acc
 });
 
 test("a PC that cannot be reached after the account service admitted it is no one press: the digit wait comes, nothing is thrown", async () => {
-  const f = onePress({ pc: () => { throw new TypeError("Disconnected"); } });
-  try {
-    expect(await addInOnePress(f.service, PC_ID, "acct_1", () => true, true)).toBe("refused");
-  } finally { f.restore(); }
+  using f = onePress({ pc: () => { throw new TypeError("Disconnected"); } });
+  expect(await addInOnePress(f.service, PC_ID, "acct_1", () => true, true)).toBe("refused");
 });
 
 test("one press names this PC for nobody when another tab signed in to another account while the service answered", async () => {
-  const f = onePress({ admit: async () => { f.signedIn.account = "acct_2"; return { account: "acct_1", new_until: "x" }; } });
-  try {
-    expect(await addInOnePress(f.service, PC_ID, "acct_1", () => true, true)).toBe("refused");
-    expect(f.calls).toEqual([`admit ${PC_ID} as acct_1`]);
-  } finally { f.restore(); }
+  using f = onePress({ admit: async () => { f.signedIn.account = "acct_2"; return { account: "acct_1", new_until: "x" }; } });
+  expect(await addInOnePress(f.service, PC_ID, "acct_1", () => true, true)).toBe("refused");
+  expect(f.calls).toEqual([`admit ${PC_ID} as acct_1`]);
 });
 
 /**
@@ -417,12 +394,11 @@ test("one press from a sign-in days old is refused as before: sign-in-again, aft
   const put = await signedIn.fake.fetch(`https://account.example/v1/pcs/${signedIn.serverId}`, { method: "PUT", headers: { authorization: `Bearer ${typed}`, "content-type": "application/json" },
     body: JSON.stringify({ label: "desk", public_key: Array.from(importPublicKey(signedIn.publicKey), (byte) => byte.toString(16).padStart(2, "0")).join(""), relay: "wss://relay.ovis.sh" }) });
   expect(put.ok).toBe(true);
-  const f = onePress();
-  try {
-    expect(await addInOnePress(signedIn.service, signedIn.serverId, "acct_1", () => true, true)).toBe("sign-in-again");
-    expect(signedIn.challenges()).toBe(0);
-    expect(signedIn.fake.requests.filter((line) => line.endsWith("/admit"))).toHaveLength(1);
-  } finally { f.restore(); }
+  using f = onePress();
+  expect(await addInOnePress(signedIn.service, signedIn.serverId, "acct_1", () => true, true)).toBe("sign-in-again");
+  expect(signedIn.challenges()).toBe(0);
+  expect(signedIn.fake.requests.filter((line) => line.endsWith("/admit"))).toHaveLength(1);
+  expect(f.calls).toEqual([]);
 });
 
 
@@ -447,45 +423,30 @@ async function namedListing(others: (serverId: string) => readonly { readonly se
     putPc: async (_id: string, entry: { readonly label: string }) => { labels.push(entry.label); }, deletePc: async () => {},
     session: async () => ({ account: "acct_1" }), forSignIn() { return this; },
   } as unknown as AccountService;
-  return { serverId, publicKey, service, labels, restore: () => fetchSpy.mockRestore() };
+  return { serverId, publicKey, service, labels, [Symbol.dispose]: () => fetchSpy.mockRestore() };
 }
 
 const elsewhere = "e".repeat(32);
 
-test("Add this PC asks for a name of its own when another PC of the account goes by this one, and lists nothing", async () => {
-  const listing = await namedListing(() => [{ server_id: elsewhere, label: " Desk" }]);
-  try {
-    await expect(listThisPc(listing.service, { relistMs: 540_000 })).rejects.toMatchObject({ name: "PcNameTaken", taken: "desk" });
-    expect(listing.labels).toEqual([]);
-  } finally { listing.restore(); }
+test.each([" Desk", "de\u202Esk"])("Add this PC leaves an existing name %p to its owner and lists nothing", async (label) => {
+  using listing = await namedListing(() => [{ server_id: elsewhere, label }]);
+  await expect(listThisPc(listing.service, { relistMs: 540_000 })).rejects.toMatchObject({ name: "PcNameTaken", taken: "desk" });
+  expect(listing.labels).toEqual([]);
 });
 
 test("Add this PC lists the PC under the name the person gave it", async () => {
-  const listing = await namedListing(() => [{ server_id: elsewhere, label: "desk" }]);
-  try {
-    expect((await listThisPc(listing.service, { relistMs: 540_000, name: "desk at home" })).name).toBe("desk at home");
-    expect(listing.labels).toEqual(["desk at home"]);
-  } finally { listing.restore(); }
+  using listing = await namedListing(() => [{ server_id: elsewhere, label: "desk" }]);
+  expect((await listThisPc(listing.service, { relistMs: 540_000, name: "desk at home" })).name).toBe("desk at home");
+  expect(listing.labels).toEqual(["desk at home"]);
 });
 
 test("Add this PC takes this PC's own listing of its name for no other PC", async () => {
-  const listing = await namedListing((serverId) => [{ server_id: serverId, label: "desk" }]);
-  try {
-    expect((await listThisPc(listing.service, { relistMs: 540_000 })).name).toBe("desk");
-  } finally { listing.restore(); }
+  using listing = await namedListing((serverId) => [{ server_id: serverId, label: "desk" }]);
+  expect((await listThisPc(listing.service, { relistMs: 540_000 })).name).toBe("desk");
 });
 
 test("a QR code's listing beside the code, which asks nothing, tells this PC from another of its name by the start of its id", async () => {
-  const listing = await namedListing(() => [{ server_id: elsewhere, label: "desk" }]);
-  try {
-    await listOfferedPc(listing.service, { v: 1, server_id: listing.serverId, server_public_key: listing.publicKey, relay: "wss://relay.ovis.sh", name: "desk", code: "123456" }, "acct_1");
-    expect(listing.labels).toEqual([`desk · ${listing.serverId.slice(0, 4)}`]);
-  } finally { listing.restore(); }
-});
-
-test("Add this PC takes a name another PC of the account shows the same, a direction mark or doubled space aside, for taken", async () => {
-  const listing = await namedListing(() => [{ server_id: elsewhere, label: "de\u202Esk" }]);
-  try {
-    await expect(listThisPc(listing.service, { relistMs: 540_000 })).rejects.toMatchObject({ name: "PcNameTaken" });
-  } finally { listing.restore(); }
+  using listing = await namedListing(() => [{ server_id: elsewhere, label: "desk" }]);
+  await listOfferedPc(listing.service, { v: 1, server_id: listing.serverId, server_public_key: listing.publicKey, relay: "wss://relay.ovis.sh", name: "desk", code: "123456" }, "acct_1");
+  expect(listing.labels).toEqual([`desk · ${listing.serverId.slice(0, 4)}`]);
 });

@@ -1,4 +1,5 @@
 import { afterEach, expect, it, spyOn } from "bun:test";
+import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
@@ -555,8 +556,8 @@ it("starts with none of the doubles the setup before it left", () => {
   expect("mock" in SshConnection.prototype.start).toBe(false);
 });
 
-it("spells the session's own socket beside the one chosen", async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "machine-core-inspect-")));
+it("spells the session's own socket beside the one chosen", () => withTempDir("machine-core-inspect-", async (rawFolder) => {
+  const dir = realpathSync(rawFolder);
   mkdirSync(join(dir, ".config/herdr/sessions/work"), { recursive: true });
   symlinkSync(dir, join(dir, "link"));
   const ssh = { run: async (command: string) => {
@@ -565,16 +566,12 @@ it("spells the session's own socket beside the one chosen", async () => {
     if (code !== 0) throw new Error(err);
     return out;
   } } as unknown as SshConnection;
-  try {
-    const own = join(dir, ".config/herdr/herdr.sock"), work = join(dir, ".config/herdr/sessions/work/herdr.sock");
-    expect(await posixHost.inspect(ssh)).toMatchObject({ expectedSocket: own, defaultSocket: own });
-    expect(await posixHost.inspect(ssh, undefined, join(dir, "link/.config/herdr/herdr.sock"))).toMatchObject({ expectedSocket: own, defaultSocket: own });
-    expect(await posixHost.inspect(ssh, undefined, work)).toMatchObject({ expectedSocket: work, defaultSocket: own });
-    expect(await posixHost.inspect(ssh, "work", work)).toMatchObject({ expectedSocket: work, defaultSocket: work });
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+  const own = join(dir, ".config/herdr/herdr.sock"), work = join(dir, ".config/herdr/sessions/work/herdr.sock");
+  expect(await posixHost.inspect(ssh)).toMatchObject({ expectedSocket: own, defaultSocket: own });
+  expect(await posixHost.inspect(ssh, undefined, join(dir, "link/.config/herdr/herdr.sock"))).toMatchObject({ expectedSocket: own, defaultSocket: own });
+  expect(await posixHost.inspect(ssh, undefined, work)).toMatchObject({ expectedSocket: work, defaultSocket: own });
+  expect(await posixHost.inspect(ssh, "work", work)).toMatchObject({ expectedSocket: work, defaultSocket: work });
+}));
 
 // a registration's port and token go into an SSH forward and a request header: one that is no port or no bridge token
 // of this app's opens no tunnel

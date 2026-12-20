@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { withTempDir } from "../packages/protocol/fs-test-helpers.ts";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { repo } from "./source-scan.ts";
 import {
@@ -324,40 +324,35 @@ describe("verify-tla helpers", () => {
     expect(lock).toContain(`"tla@${version}"`);
   });
 
-  it("catches planted invariant violations and rejects skipped exports in .tla.ts models", () => {
-    const scratch = mkdtempSync(join(tmpdir(), "ovis-tla-negative-"));
-    try {
-      const violatedFile = join(scratch, "planted-violation.tla.ts");
-      writeFileSync(
-        violatedFile,
-        [
-          "let level = 0;",
-          "export const bump = () => { if (level < 3) level += 1; };",
-          "export const plantedInvariant = () => level < 2;",
-        ].join("\n"),
-      );
-      const skippedFile = join(scratch, "skipped-export.tla.ts");
-      writeFileSync(
-        skippedFile,
-        [
-          "let count = 0;",
-          "export const bump = () => { if (count < 2) count += 1; };",
-          "export const ignoredAsync = async () => { count += 1; };",
-          "export const ok = () => count <= 2;",
-        ].join("\n"),
-      );
+  it("catches planted invariant violations and rejects skipped exports in .tla.ts models", () => withTempDir("ovis-tla-negative-", (scratch) => {
+    const violatedFile = join(scratch, "planted-violation.tla.ts");
+    writeFileSync(
+      violatedFile,
+      [
+        "let level = 0;",
+        "export const bump = () => { if (level < 3) level += 1; };",
+        "export const plantedInvariant = () => level < 2;",
+      ].join("\n"),
+    );
+    const skippedFile = join(scratch, "skipped-export.tla.ts");
+    writeFileSync(
+      skippedFile,
+      [
+        "let count = 0;",
+        "export const bump = () => { if (count < 2) count += 1; };",
+        "export const ignoredAsync = async () => { count += 1; };",
+        "export const ok = () => count <= 2;",
+      ].join("\n"),
+    );
 
-      const [violatedResult, skippedResult] = runTsWorker([violatedFile, skippedFile], 1);
-      expect(violatedResult).toBeDefined();
-      expect(violatedResult!.status).toBe("invariant-violation");
-      expect(violatedResult!.violation?.name).toBe("plantedInvariant");
-      expect(evaluateTsModelResult(violatedResult!).ok).toBe(false);
+    const [violatedResult, skippedResult] = runTsWorker([violatedFile, skippedFile], 1);
+    expect(violatedResult).toBeDefined();
+    expect(violatedResult!.status).toBe("invariant-violation");
+    expect(violatedResult!.violation?.name).toBe("plantedInvariant");
+    expect(evaluateTsModelResult(violatedResult!).ok).toBe(false);
 
-      expect(skippedResult).toBeDefined();
-      expect(skippedResult!.status).toBe("skipped-exports");
-      expect(evaluateTsModelResult(skippedResult!).ok).toBe(false);
-    } finally {
-      rmSync(scratch, { recursive: true, force: true });
-    }
-  }, 30_000);
+    expect(skippedResult).toBeDefined();
+    expect(skippedResult!.status).toBe("skipped-exports");
+    expect(evaluateTsModelResult(skippedResult!).ok).toBe(false);
+  }), 30_000);
 });

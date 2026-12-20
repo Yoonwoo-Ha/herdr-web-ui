@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { withTempDir } from "../packages/protocol/fs-test-helpers.ts";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { files, isTestCode, ofRoles, resolveSource, roleOf, rolesOf, stripComments, under, within } from "./source-scan.ts";
 
@@ -72,8 +72,7 @@ describe("roles", () => {
       .toEqual(["apps/host", "apps/host", "apps/web/site", "apps/web", undefined, undefined]);
   });
 
-  it("finds a file in whichever folder of its role holds it, before a move and after", () => {
-    const root = mkdtempSync(join(tmpdir(), "ovis-within-"));
+  it("finds a file in whichever folder of its role holds it, before a move and after", () => withTempDir("ovis-within-", (root) => {
     const place = (...paths: string[]) => {
       for (const path of paths) {
         mkdirSync(join(root, dirname(path)), { recursive: true });
@@ -81,51 +80,37 @@ describe("roles", () => {
       }
     };
     const table = rolesOf({ shared: ["shared", "packages/protocol", "packages/crypto"] });
-    try {
-      place("shared/protocol.ts", "shared/vendor/paseo-e2ee/e2ee.ts");
-      expect([within("shared", "protocol.ts", table, root), within("shared", "vendor/paseo-e2ee", table, root)]).toEqual(["shared/protocol.ts", "shared/vendor/paseo-e2ee"]);
-      rmSync(join(root, "shared"), { recursive: true });
-      place("packages/protocol/protocol.ts", "packages/crypto/vendor/paseo-e2ee/e2ee.ts");
-      expect([within("shared", "protocol.ts", table, root), within("shared", "vendor/paseo-e2ee", table, root)]).toEqual(["packages/protocol/protocol.ts", "packages/crypto/vendor/paseo-e2ee"]);
-      expect(() => within("shared", "gone.ts", table, root)).toThrow("gone.ts is in no folder of the role shared");
-      place("shared/protocol.ts");
-      expect(() => within("shared", "protocol.ts", table, root)).toThrow("more than one folder (shared/protocol.ts, packages/protocol/protocol.ts)");
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
+    place("shared/protocol.ts", "shared/vendor/paseo-e2ee/e2ee.ts");
+    expect([within("shared", "protocol.ts", table, root), within("shared", "vendor/paseo-e2ee", table, root)]).toEqual(["shared/protocol.ts", "shared/vendor/paseo-e2ee"]);
+    rmSync(join(root, "shared"), { recursive: true });
+    place("packages/protocol/protocol.ts", "packages/crypto/vendor/paseo-e2ee/e2ee.ts");
+    expect([within("shared", "protocol.ts", table, root), within("shared", "vendor/paseo-e2ee", table, root)]).toEqual(["packages/protocol/protocol.ts", "packages/crypto/vendor/paseo-e2ee"]);
+    expect(() => within("shared", "gone.ts", table, root)).toThrow("gone.ts is in no folder of the role shared");
+    place("shared/protocol.ts");
+    expect(() => within("shared", "protocol.ts", table, root)).toThrow("more than one folder (shared/protocol.ts, packages/protocol/protocol.ts)");
+  }));
 
-  it("lists the files of every folder of a role, passes over a folder that is not there, and refuses a scope with no file", () => {
-    const root = mkdtempSync(join(tmpdir(), "ovis-roles-"));
-    try {
-      for (const file of ["apps/host/index.ts", "server/herdr-core/snapshot.ts", "apps/web/main.tsx", "docs/guide.md"]) {
-        mkdirSync(join(root, dirname(file)), { recursive: true });
-        writeFileSync(join(root, file), "");
-      }
-      expect(under(["apps/host"], "**/*.ts", roles, root)).toEqual(["apps/host/index.ts", "server/herdr-core/snapshot.ts"]);
-      // packages/hc is not there yet: the scope reads the folders that are
-      expect(under(["apps/web", "packages/hc"], "**/*.{ts,tsx}", roles, root)).toEqual(["apps/web/main.tsx"]);
-      // docs/ is there and holds none, which the other folder of the scope makes up for
-      expect(under(["apps/host", "docs"], "**/*.ts", roles, root)).toEqual(["apps/host/index.ts", "server/herdr-core/snapshot.ts"]);
-      expect(() => under(["packages/hc"], "**/*.ts", roles, root)).toThrow("No file matches **/*.ts in a folder of packages/hc that is there (none)");
-      expect(() => under(["docs"], "**/*.ts", roles, root)).toThrow("No file matches **/*.ts in a folder of docs that is there (docs)");
-      expect(() => under(["server"], "**/*.ts", roles, root)).toThrow("server is the home of no role");
-    } finally {
-      rmSync(root, { recursive: true, force: true });
+  it("lists the files of every folder of a role, passes over a folder that is not there, and refuses a scope with no file", () => withTempDir("ovis-roles-", (root) => {
+    for (const file of ["apps/host/index.ts", "server/herdr-core/snapshot.ts", "apps/web/main.tsx", "docs/guide.md"]) {
+      mkdirSync(join(root, dirname(file)), { recursive: true });
+      writeFileSync(join(root, file), "");
     }
-  });
+    expect(under(["apps/host"], "**/*.ts", roles, root)).toEqual(["apps/host/index.ts", "server/herdr-core/snapshot.ts"]);
+    // packages/hc is not there yet: the scope reads the folders that are
+    expect(under(["apps/web", "packages/hc"], "**/*.{ts,tsx}", roles, root)).toEqual(["apps/web/main.tsx"]);
+    // docs/ is there and holds none, which the other folder of the scope makes up for
+    expect(under(["apps/host", "docs"], "**/*.ts", roles, root)).toEqual(["apps/host/index.ts", "server/herdr-core/snapshot.ts"]);
+    expect(() => under(["packages/hc"], "**/*.ts", roles, root)).toThrow("No file matches **/*.ts in a folder of packages/hc that is there (none)");
+    expect(() => under(["docs"], "**/*.ts", roles, root)).toThrow("No file matches **/*.ts in a folder of docs that is there (docs)");
+    expect(() => under(["server"], "**/*.ts", roles, root)).toThrow("server is the home of no role");
+  }));
 
-  it("lists a role's own files, leaving a nested role's to it unless that role is named too", () => {
-    const root = mkdtempSync(join(tmpdir(), "ovis-own-"));
-    try {
-      for (const file of ["apps/web/main.tsx", "apps/web/site/page.tsx", "server/index.ts"]) {
-        mkdirSync(join(root, dirname(file)), { recursive: true });
-        writeFileSync(join(root, file), "");
-      }
-      expect(ofRoles(["apps/web"], "**/*.tsx", roles, root)).toEqual(["apps/web/main.tsx"]);
-      expect(ofRoles(["apps/web", "apps/web/site", "apps/host"], "**/*.{ts,tsx}", roles, root)).toEqual(["apps/web/main.tsx", "apps/web/site/page.tsx", "server/index.ts"]);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
+  it("lists a role's own files, leaving a nested role's to it unless that role is named too", () => withTempDir("ovis-own-", (root) => {
+    for (const file of ["apps/web/main.tsx", "apps/web/site/page.tsx", "server/index.ts"]) {
+      mkdirSync(join(root, dirname(file)), { recursive: true });
+      writeFileSync(join(root, file), "");
     }
-  });
+    expect(ofRoles(["apps/web"], "**/*.tsx", roles, root)).toEqual(["apps/web/main.tsx"]);
+    expect(ofRoles(["apps/web", "apps/web/site", "apps/host"], "**/*.{ts,tsx}", roles, root)).toEqual(["apps/web/main.tsx", "apps/web/site/page.tsx", "server/index.ts"]);
+  }));
 });

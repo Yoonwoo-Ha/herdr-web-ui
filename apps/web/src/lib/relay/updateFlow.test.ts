@@ -1,3 +1,4 @@
+import { until } from "../test-helpers.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import { MuxProtocolError, RELAY_PROTOCOL } from "../../../../../packages/mux/relay-mux.ts";
 import { RelayTransport } from "./transport.ts";
@@ -251,16 +252,16 @@ it.each(["retry", "disconnect"] as const)("enters the PC once %s gets past a fre
   try {
     await mountRelayShell({ ...fixture.mount, open: async (_offer, options) => { fatal = options?.onFatal; return ++attempts === 1 ? first : next; } });
     fixture.view().onPair();
-    for (let i = 0; i < 500; i++) await Promise.resolve();
+    await until(() => { const { state } = fixture.view(); return state.kind === "outdated" && state.update.phase === "manual"; }, "the manual update");
     expect(fixture.view().state).toMatchObject({ kind: "outdated", update: { phase: "manual" } });
     if (recovery === "disconnect") fatal?.(new MuxProtocolError("timeout", "fixture disconnected"));
     fixture.view().onRetry();
-    for (let i = 0; i < 500; i++) await Promise.resolve();
+    await until(() => fixture.apps() === 1, "the first app mount");
     expect(fixture.apps()).toBe(1);
     expect(fixture.view().state.kind).not.toBe("ready");
     fatal?.(new MuxProtocolError("timeout", "fixture disconnected"));
     fixture.view().onRetry();
-    for (let i = 0; i < 500; i++) await Promise.resolve();
+    await until(() => fixture.apps() === 2, "the second app mount");
     expect(fixture.apps()).toBe(2);
   } finally { first.close(); next.close(); fixture.browser.dispose(); }
 });
@@ -283,7 +284,7 @@ it.each(["settings", "shell"] as const)("clears only the forgotten PC's admitted
       case "settings": await forgetSavedPc(fixture.offer.server_id, fixture.mount.store); break;
       case "shell":
         fixture.view().onForget();
-        for (let i = 0; i < 500; i++) await Promise.resolve();
+        await until(() => fixture.view().state.kind === "forgotten", "the forgotten pairing");
         expect(fixture.view().state.kind).toBe("forgotten");
         break;
     }

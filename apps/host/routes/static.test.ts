@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { withTempDir } from "../../../packages/protocol/fs-test-helpers.ts";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { accountServiceUrl } from "../account/mailbox.ts";
@@ -246,8 +246,7 @@ describe("OVIS_FRAME_ANCESTORS", () => {
   });
 });
 
-it("serves a build named by a relative path from where the server started", async () => {
-  const parent = mkdtempSync(join(tmpdir(), "ovis-static-site-"));
+it("serves a build named by a relative path from where the server started", () => withTempDir("ovis-static-site-", async (parent) => {
   mkdirSync(join(parent, "fixture-dist"));
   writeFileSync(join(parent, "fixture-dist", "index.html"), "<html>fixture shell</html>");
   writeFileSync(join(parent, "fixture-dist", "sw.js"), "// fixture worker\n");
@@ -255,32 +254,27 @@ it("serves a build named by a relative path from where the server started", asyn
   process.chdir(parent);
   let site: ReturnType<typeof staticSite>;
   try { site = staticSite("./fixture-dist"); } finally { process.chdir(started); }
-  try {
-    expect(await (await site("/sw.js")).text()).toBe("// fixture worker\n");
-  } finally { rmSync(parent, { recursive: true, force: true }); }
-});
+  expect(await (await site("/sw.js")).text()).toBe("// fixture worker\n");
+}));
 
-it("serves static assets with expected Content-Type headers", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "ovis-static-mime-"));
-  try {
-    mkdirSync(join(dir, "assets"), { recursive: true });
-    writeFileSync(join(dir, "index.html"), "<html></html>");
-    writeFileSync(join(dir, "sw.js"), "// sw\n");
-    writeFileSync(join(dir, "assets", "a.css"), "body{}");
-    writeFileSync(join(dir, "data.json"), "{}");
-    writeFileSync(join(dir, "notes.md"), "# hi");
-    writeFileSync(join(dir, "manifest.webmanifest"), '{"name":"Ovis"}');
-    writeFileSync(join(dir, "icon.svg"), "<svg/>");
-    writeFileSync(join(dir, "assets", "mod.wasm"), "");
-    writeFileSync(join(dir, "raw"), "bytes");
-    const site = staticSite(dir);
-    expect((await site("/sw.js")).headers.get("content-type")).toBe("text/javascript; charset=utf-8");
-    expect((await site("/assets/a.css")).headers.get("content-type")).toBe("text/css; charset=utf-8");
-    expect((await site("/data.json")).headers.get("content-type")).toBe("application/json; charset=utf-8");
-    expect((await site("/notes.md")).headers.get("content-type")).toBe("text/plain; charset=utf-8");
-    expect((await site("/manifest.webmanifest")).headers.get("content-type")).toBe("application/manifest+json; charset=utf-8");
-    expect((await site("/icon.svg")).headers.get("content-type")).toBe("image/svg+xml");
-    expect((await site("/assets/mod.wasm")).headers.get("content-type")).toBe("application/wasm");
-    expect((await site("/raw")).headers.get("content-type")).toBe("application/octet-stream");
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
+it("serves static assets with expected Content-Type headers", () => withTempDir("ovis-static-mime-", async (dir) => {
+  mkdirSync(join(dir, "assets"), { recursive: true });
+  writeFileSync(join(dir, "index.html"), "<html></html>");
+  writeFileSync(join(dir, "sw.js"), "// sw\n");
+  writeFileSync(join(dir, "assets", "a.css"), "body{}");
+  writeFileSync(join(dir, "data.json"), "{}");
+  writeFileSync(join(dir, "notes.md"), "# hi");
+  writeFileSync(join(dir, "manifest.webmanifest"), '{"name":"Ovis"}');
+  writeFileSync(join(dir, "icon.svg"), "<svg/>");
+  writeFileSync(join(dir, "assets", "mod.wasm"), "");
+  writeFileSync(join(dir, "raw"), "bytes");
+  const site = staticSite(dir);
+  expect((await site("/sw.js")).headers.get("content-type")).toBe("text/javascript; charset=utf-8");
+  expect((await site("/assets/a.css")).headers.get("content-type")).toBe("text/css; charset=utf-8");
+  expect((await site("/data.json")).headers.get("content-type")).toBe("application/json; charset=utf-8");
+  expect((await site("/notes.md")).headers.get("content-type")).toBe("text/plain; charset=utf-8");
+  expect((await site("/manifest.webmanifest")).headers.get("content-type")).toBe("application/manifest+json; charset=utf-8");
+  expect((await site("/icon.svg")).headers.get("content-type")).toBe("image/svg+xml");
+  expect((await site("/assets/mod.wasm")).headers.get("content-type")).toBe("application/wasm");
+  expect((await site("/raw")).headers.get("content-type")).toBe("application/octet-stream");
+}));

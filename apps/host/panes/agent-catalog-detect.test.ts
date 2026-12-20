@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { withTempDir } from "../../../packages/protocol/fs-test-helpers.ts";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, join } from "node:path";
@@ -221,26 +222,21 @@ describe.skipIf(process.platform === "win32")("AgentDetector", () => {
     }
   });
 
-  it("finds an agent its installer put in its own folder, off PATH, and says so", async () => {
-    const home = mkdtempSync(join(tmpdir(), "ovis-catalog-home-"));
-    try {
-      const dir = join(home, ".pi", "agent", "bin");
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, "pi"), "#!/bin/sh\necho '1.4.0'\n");
-      chmodSync(join(dir, "pi"), 0o755);
-      const nowhere = async () => null;
-      const detector = new AgentDetector({ locate: nowhere, home });
-      const pi = { ...entry("pi"), detect: { ...entry("pi").detect, install_dirs: { linux: ["~/.pi/agent/bin"] } } };
-      expect(await detector.state(pi, "linux")).toEqual({ installed: true, binary: "pi", on_path: false, version: "1.4.0", version_error: null, meets_min_version: null });
-      expect(await detector.state(pi, "macos")).toMatchObject({ installed: false });
-      const windows = new AgentDetector({ locate: nowhere, home, env: { LOCALAPPDATA: home } });
-      const viaVariable = { ...pi, detect: { ...pi.detect, install_dirs: { linux: ["%LOCALAPPDATA%/.pi/agent/bin"] } } };
-      expect(await windows.state(viaVariable, "linux")).toMatchObject({ installed: true, on_path: false });
-      expect(await new AgentDetector({ locate: nowhere, home, env: {} }).state(viaVariable, "linux")).toMatchObject({ installed: false });
-    } finally {
-      rmSync(home, { recursive: true, force: true });
-    }
-  });
+  it("finds an agent its installer put in its own folder, off PATH, and says so", () => withTempDir("ovis-catalog-home-", async (home) => {
+    const dir = join(home, ".pi", "agent", "bin");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "pi"), "#!/bin/sh\necho '1.4.0'\n");
+    chmodSync(join(dir, "pi"), 0o755);
+    const nowhere = async () => null;
+    const detector = new AgentDetector({ locate: nowhere, home });
+    const pi = { ...entry("pi"), detect: { ...entry("pi").detect, install_dirs: { linux: ["~/.pi/agent/bin"] } } };
+    expect(await detector.state(pi, "linux")).toEqual({ installed: true, binary: "pi", on_path: false, version: "1.4.0", version_error: null, meets_min_version: null });
+    expect(await detector.state(pi, "macos")).toMatchObject({ installed: false });
+    const windows = new AgentDetector({ locate: nowhere, home, env: { LOCALAPPDATA: home } });
+    const viaVariable = { ...pi, detect: { ...pi.detect, install_dirs: { linux: ["%LOCALAPPDATA%/.pi/agent/bin"] } } };
+    expect(await windows.state(viaVariable, "linux")).toMatchObject({ installed: true, on_path: false });
+    expect(await new AgentDetector({ locate: nowhere, home, env: {} }).state(viaVariable, "linux")).toMatchObject({ installed: false });
+  }));
 
   it("never finds a binary through a relative, empty or '.' PATH entry, whatever the server's working folder", async () => {
     const cwd = process.cwd();
@@ -311,18 +307,13 @@ describe("versionSpawn", () => {
 });
 
 describe.skipIf(process.platform !== "win32")("runVersion on Windows", () => {
-  it("reads the version a .cmd shim prints, from a folder with a space in its name", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "ovis catalog cmd "));
-    try {
-      const shim = join(dir, "agent.cmd");
-      // %~1: the first argument as the shim got it, cmd's quotes taken off (an npm shim hands %* to node, which does the same)
-      writeFileSync(shim, "@echo off\r\necho agent 4.5.6 %~1\r\n");
-      const run = await runVersion(shim, ["--version"], 10_000);
-      expect([run.timedOut, run.exitCode, run.stdout.trim()]).toEqual([false, 0, "agent 4.5.6 --version"]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+  it("reads the version a .cmd shim prints, from a folder with a space in its name", () => withTempDir("ovis catalog cmd ", async (dir) => {
+    const shim = join(dir, "agent.cmd");
+    // %~1: the first argument as the shim got it, cmd's quotes taken off (an npm shim hands %* to node, which does the same)
+    writeFileSync(shim, "@echo off\r\necho agent 4.5.6 %~1\r\n");
+    const run = await runVersion(shim, ["--version"], 10_000);
+    expect([run.timedOut, run.exitCode, run.stdout.trim()]).toEqual([false, 0, "agent 4.5.6 --version"]);
+  }));
 });
 
 describe("catalogLocator.refresh", () => {
@@ -338,27 +329,22 @@ describe("catalogLocator.refresh", () => {
     expect(runs).toBe(2);
   });
 
-  it("answers a read a profile edit superseded with the newer read's PATH, the one searchPath reports", async () => {
-    const root = mkdtempSync(join(tmpdir(), "ovis-catalog-superseded-"));
-    try {
-      const old = join(root, "old"), agents = join(root, "agents"), runtime = join(root, "runtime");
-      for (const dir of [old, agents, runtime]) mkdirSync(dir);
-      for (const dir of [old, agents]) writeFileSync(join(dir, "claude"), "#!/bin/sh\n", { mode: 0o755 });
-      const first = Promise.withResolvers<LoginPathResult>();
-      const second = Promise.withResolvers<LoginPathResult>();
-      let revision = 0;
-      const probe: LoginPathProbe = Object.assign((_signal: AbortSignal, wanted?: number | null) => wanted === 0 ? first.promise : second.promise, { profileRevision: async () => revision });
-      const locate = catalogLocator({ probe, servicePath: () => "" });
-      const cold = locate("claude");
-      revision++;
-      const edited = locate("claude");
-      first.resolve({ path: old });
-      second.resolve({ path: `${agents}${delimiter}${runtime}` });
-      const newer = join(agents, "claude");
-      expect(await Promise.all([cold, edited])).toEqual([newer, newer]);
-      expect(locate.searchPath!()).toBe(`${agents}${delimiter}${runtime}`);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
+  it("answers a read a profile edit superseded with the newer read's PATH, the one searchPath reports", () => withTempDir("ovis-catalog-superseded-", async (root) => {
+    const old = join(root, "old"), agents = join(root, "agents"), runtime = join(root, "runtime");
+    for (const dir of [old, agents, runtime]) mkdirSync(dir);
+    for (const dir of [old, agents]) writeFileSync(join(dir, "claude"), "#!/bin/sh\n", { mode: 0o755 });
+    const first = Promise.withResolvers<LoginPathResult>();
+    const second = Promise.withResolvers<LoginPathResult>();
+    let revision = 0;
+    const probe: LoginPathProbe = Object.assign((_signal: AbortSignal, wanted?: number | null) => wanted === 0 ? first.promise : second.promise, { profileRevision: async () => revision });
+    const locate = catalogLocator({ probe, servicePath: () => "" });
+    const cold = locate("claude");
+    revision++;
+    const edited = locate("claude");
+    first.resolve({ path: old });
+    second.resolve({ path: `${agents}${delimiter}${runtime}` });
+    const newer = join(agents, "claude");
+    expect(await Promise.all([cold, edited])).toEqual([newer, newer]);
+    expect(locate.searchPath!()).toBe(`${agents}${delimiter}${runtime}`);
+  }));
 });

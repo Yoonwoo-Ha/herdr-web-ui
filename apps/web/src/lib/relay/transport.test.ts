@@ -13,7 +13,7 @@ import { RelayPcOfflineError, RelayUnreachableError } from "./channel.ts";
 import { GLOBAL_RELAY, REGIONAL_RELAYS } from "../../../../../packages/protocol/relay-regions.ts";
 import type { RelayChannelOptions, RelaySocket } from "./channel.ts";
 import type { RelayDevice, RelayDeviceStore } from "./device.ts";
-import { CARRIER_PROBE_MIN_MS, CARRIER_PROBE_MS, DIRECT_BUDGET_MS, isFatalRelayError, openRelayTransport, RECONNECT_PC_ANSWER_MS, RelayWebSocket, RERACE_EVERY_MS, RETRY_AT_ONCE_AFTER_MS, RETRY_FIRST_MS, RETRY_HIDDEN_FIRST_MS, SSE_BUFFER_LIMIT } from "./transport.ts";
+import { type RelayTransportOptions, CARRIER_PROBE_MIN_MS, CARRIER_PROBE_MS, DIRECT_BUDGET_MS, isFatalRelayError, openRelayTransport, RECONNECT_PC_ANSWER_MS, RelayWebSocket, RERACE_EVERY_MS, RETRY_AT_ONCE_AFTER_MS, RETRY_FIRST_MS, RETRY_HIDDEN_FIRST_MS, SSE_BUFFER_LIMIT } from "./transport.ts";
 import { PING, relayStubs } from "./relayRace.fixture.ts";
 import { LIMITS_V1, MuxProtocolError } from "../../../../../packages/mux/relay-mux.ts";
 import { RelayResourceTooLargeError } from "./resources.ts";
@@ -37,16 +37,21 @@ afterEach(async () => {
   setTransport(nativeTransport);
 });
 
-async function fixture(options: Partial<RelaySessionOptions> = {}, { relay = "wss://relay.example", unreachable = 0, named, socket, handOffSavedRefusals = false, carrierCloseError = new TypeError("Carrier dropped") }: {
+type Connection = Awaited<ReturnType<typeof relayConnection>>;
+
+async function fixture(options: Partial<RelaySessionOptions> = {}, { relay = "wss://relay.example", unreachable = 0, named, socket, handOffSavedRefusals = false, carrierCloseError = new TypeError("Carrier dropped"), time, admitted, stopped }: {
   /** `named`: the relays the PC names on admission; `socket`: what a re-race opens its pings with */
   relay?: string; unreachable?: number; named?: readonly string[]; socket?: RelayChannelOptions["socket"]; handOffSavedRefusals?: boolean;
   carrierCloseError?: Error;
+  time?: Pick<RelayTransportOptions, "now" | "wakeClock">;
+  admitted?: (mux: Connection["mux"], index: number) => void;
+  stopped?: () => void;
 } = {}) {
   const app = relayFixture();
   cleanups.push(() => app.close());
   const device = await relayDevice(app);
   const clock = new TestClock();
-  const connections: Awaited<ReturnType<typeof relayConnection>>[] = [];
+  const connections: Connection[] = [];
   const carriers: { open: boolean }[] = [];
   const callbacks: NonNullable<RelayChannelOptions["onClose"]>[] = [];
   const attempts = { count: 0, failures: 0, offline: 0, away: 0, unreachable, refusal: null as Error | null,
@@ -59,7 +64,7 @@ async function fixture(options: Partial<RelaySessionOptions> = {}, { relay = "ws
   const offer = { v: 1 as const, server_id: "0123456789abcdef0123456789abcdef",
     server_public_key: "", relay };
   const transport = await openRelayTransport(offer, {
-    clock, handOffSavedRefusals, ...(socket ? { socket } : {}),
+    clock, ...time, handOffSavedRefusals, ...(socket ? { socket } : {}),
     onFatal: (error) => fatal.push(error),
     onPcAway: () => { attempts.away++; },
     openChannel: async (channelOffer, configGiven?: RelayChannelOptions) => { const config = configGiven ?? {};
@@ -89,13 +94,14 @@ async function fixture(options: Partial<RelaySessionOptions> = {}, { relay = "ws
       void connection.closed.then(() => notify(carrierCloseError));
       const carrier = { open: true };
       carriers.push(carrier);
+      admitted?.(connection.mux, carriers.length - 1);
       return {
         get carrierOpen() { return carrier.open; },
         mux: connection.mux, role: "drive", connectionId: "ef".repeat(16), sessionId: "ab".repeat(16),
         server: { version: "0.4.20", relayProtocol: 1 },
         device: { server_id: offer.server_id, device_id: device.id, private_key: device.keys.privateKey,
           public_spki: device.publicKey, label: "Test", server_public_key: "", relay: offer.relay, ...(named ? { relays: named } : {}) },
-        close: () => connection.stop(),
+        close: () => { stopped?.(); connection.stop(); },
       };
     },
   });
@@ -1270,293 +1276,141 @@ it("moves nothing when the relay it is on did not answer its ping, though anothe
   expect([f.attempts.relays, f.carriers[0]!.open]).toEqual([[GLOBAL_RELAY], true]);
 });
 
-it("drops a potentially half-open carrier and reconnects immediately on an OS sleep/wake jump", async () => {
-  const app = relayFixture();
-  cleanups.push(() => app.close());
-  const device = await relayDevice(app);
-  const clock = new TestClock();
-  let wall = 5_000_000;
-  const offer = { v: 1 as const, server_id: "0123456789abcdef0123456789abcdef", server_public_key: "", relay: "wss://relay.example" };
-  let opens = 0;
-  const reconnected = deferred<void>();
-  const connections: Awaited<ReturnType<typeof relayConnection>>[] = [];
-  const transport = await openRelayTransport(offer, {
-    clock, now: () => wall,
-    openChannel: async (_offer, configGiven?: RelayChannelOptions) => { const config = configGiven ?? {};
-      opens++;
-      const connection = await relayConnection(app, {});
-      connections.push(connection);
-      await connection.auth(device);
-      const notify = config.onClose ?? (() => {});
-      void connection.closed.then(() => notify(new TypeError("Carrier dropped")));
-      if (opens === 2) reconnected.resolve();
-      return {
-        carrierOpen: true,
-        mux: connection.mux, role: "drive", connectionId: "ef".repeat(16), sessionId: "ab".repeat(16),
-        server: { version: "0.4.20", relayProtocol: 1 },
-        device: { server_id: offer.server_id, device_id: device.id, private_key: device.keys.privateKey,
-          public_spki: device.publicKey, label: "Test", server_public_key: "", relay: offer.relay },
-        close: () => connection.stop(),
-      };
+/** Exercise the real reconnect path. Each check waits for the old channel to close and its successor to authenticate. */
+async function probedCarrier(configure?: (mux: Connection["mux"], index: number) => void, time: Pick<RelayTransportOptions, "now" | "wakeClock"> = {}) {
+  let stops = 0;
+  let ready = deferred<void>();
+  const { clock, connections, transport, attempts } = await fixture({}, {
+    time,
+    stopped: () => { stops++; },
+    admitted(mux, index) {
+      configure?.(mux, index);
+      if (index > 0) ready.resolve();
     },
   });
-  cleanups.push(() => transport.close());
-  expect(opens).toBe(1);
+  return {
+    clock, transport, attempts, connections,
+    get closes() { return stops; },
+    async redial(delay = 0, timeout?: number) {
+      const previous = connections.length;
+      await bounded(connections[previous - 1]!.closed, timeout);
+      clock.advance(delay);
+      await bounded(ready.promise, timeout);
+      expect(connections.length).toBe(previous + 1);
+      ready = deferred<void>();
+    },
+    finish() {
+      transport.close();
+      expect(clock.tasks.size).toBe(0);
+    },
+  };
+}
 
-  // Wall clock jumps 45 s during sleep while monotonic advances one 5 s check tick: carrier drops and reconnects at 0 ms.
+it("reconnects at once when a sleep moves the wall clock past the next wake check", async () => {
+  let wall = 5_000_000;
+  const f = await probedCarrier(undefined, { now: () => wall });
+  expect(f.attempts.count).toBe(1);
   wall += 45_000;
-  clock.advance(5_000);
-  await bounded(connections[0]!.closed);
-  clock.advance(0);
-  await bounded(reconnected.promise);
-  expect(opens).toBe(2);
-  transport.close();
-  expect(clock.tasks.size).toBe(0);
+  f.clock.advance(5_000);
+  await f.redial();
+  expect(f.attempts.count).toBe(2);
+  f.finish();
 });
 
-it("keeps a hidden page's live channel when its throttled timers run a minute late, and still reconnects on a wall-clock jump", async () => {
+it("distinguishes throttled background timers from sleep on a hidden page", async () => {
   page("hidden");
-  const app = relayFixture();
-  cleanups.push(() => app.close());
-  const device = await relayDevice(app);
-  // the detector's own clock, whose one timer fires when the test says: the channel's pings keep theirs, as a throttled
-  // tab's socket messages still arrive
-  const clock = new TestClock();
-  let mono = 0;
+  let wall = 5_000_000, mono = 0;
   let check: (() => void) | undefined;
-  const wakeClock = { now: () => mono, setTimeout: (callback: () => void) => { check = callback; return () => { check = undefined; }; } };
-  let wall = 5_000_000;
-  const offer = { v: 1 as const, server_id: "0123456789abcdef0123456789abcdef", server_public_key: "", relay: "wss://relay.example" };
-  let opens = 0;
-  let closes = 0;
-  const reconnected = deferred<void>();
-  const connections: Awaited<ReturnType<typeof relayConnection>>[] = [];
-  const transport = await openRelayTransport(offer, {
-    clock, wakeClock, now: () => wall,
-    openChannel: async (_offer, configGiven?: RelayChannelOptions) => { const config = configGiven ?? {};
-      opens++;
-      const connection = await relayConnection(app, {});
-      connections.push(connection);
-      await connection.auth(device);
-      const notify = config.onClose ?? (() => {});
-      void connection.closed.then(() => notify(new TypeError("Carrier dropped")));
-      if (opens === 2) reconnected.resolve();
-      return {
-        carrierOpen: true,
-        mux: connection.mux, role: "drive", connectionId: "ef".repeat(16), sessionId: "ab".repeat(16),
-        server: { version: "0.4.20", relayProtocol: 1 },
-        device: { server_id: offer.server_id, device_id: device.id, private_key: device.keys.privateKey,
-          public_spki: device.publicKey, label: "Test", server_public_key: "", relay: offer.relay },
-        close: () => { closes++; connection.stop(); },
-      };
-    },
-  });
-  cleanups.push(() => transport.close());
-
-  // Chrome runs a tab's chained timers once a minute after it has been hidden a while: both clocks move 60 s per tick.
+  // A hidden tab can still receive socket pings between wake checks.
+  const wakeClock = { now: () => mono, setTimeout: (run: () => void) => { check = run; return () => { check = undefined; }; } };
+  const f = await probedCarrier(undefined, { now: () => wall, wakeClock });
   for (let tick = 0; tick < 3; tick++) {
     mono += 60_000;
     wall += 60_000;
-    check?.();
+    check!();
   }
-  expect([opens, closes]).toEqual([1, 0]);
-
-  // A real sleep moves the wall clock past the monotonic one: that is still a wake, hidden or not.
+  expect([f.attempts.count, f.closes]).toEqual([1, 0]);
   mono += 5_000;
   wall += 45_000;
-  check?.();
-  expect(closes).toBe(1);
-  await bounded(connections[0]!.closed);
-  clock.advance(RETRY_HIDDEN_FIRST_MS);
-  await bounded(reconnected.promise);
-  expect(opens).toBe(2);
-  transport.close();
+  check!();
+  expect(f.closes).toBe(1);
+  await f.redial(RETRY_HIDDEN_FIRST_MS);
+  expect(f.attempts.count).toBe(2);
+  f.finish();
 });
 
-it("probes an open carrier on wake and probeCarrier, keeping a live one and replacing an unanswered half-open one at once", async () => {
+const silentMeasure = () => new Promise<number | undefined>(() => {});
+
+it("keeps a healthy carrier on wake and coalesces two probes of a half-open one", async () => {
   const shown = page("visible");
   installWindowListeners(shown.window);
-  const app = relayFixture();
-  cleanups.push(() => app.close());
-  const device = await relayDevice(app);
-  const clock = new TestClock();
-  const offer = { v: 1 as const, server_id: "0123456789abcdef0123456789abcdef", server_public_key: "", relay: "wss://relay.example" };
-  let opens = 0;
-  let measures = 0;
-  let hangMeasure = false;
-  const reconnected = deferred<void>();
-  const connections: Awaited<ReturnType<typeof relayConnection>>[] = [];
-  const transport = await openRelayTransport(offer, {
-    clock,
-    openChannel: async (_offer, configGiven?: RelayChannelOptions) => { const config = configGiven ?? {};
-      opens++;
-      const connection = await relayConnection(app, {});
-      connections.push(connection);
-      await connection.auth(device);
-      const notify = config.onClose ?? (() => {});
-      void connection.closed.then(() => notify(new TypeError("Carrier dropped")));
-      const mux = connection.mux;
-      const realMeasure = mux.measure.bind(mux);
-      mux.measure = () => {
-        measures++;
-        if (hangMeasure) return new Promise<number | undefined>(() => {});
-        return realMeasure();
-      };
-      if (opens === 2) reconnected.resolve();
-      return {
-        carrierOpen: true,
-        mux, role: "drive", connectionId: "ef".repeat(16), sessionId: "ab".repeat(16),
-        server: { version: "0.4.20", relayProtocol: 1 },
-        device: { server_id: offer.server_id, device_id: device.id, private_key: device.keys.privateKey,
-          public_spki: device.publicKey, label: "Test", server_public_key: "", relay: offer.relay },
-        close: () => connection.stop(),
-      };
-    },
+  let measures = 0, silent = false;
+  const f = await probedCarrier(mux => {
+    const measure = mux.measure.bind(mux);
+    mux.measure = () => { measures++; return silent ? silentMeasure() : measure(); };
   });
-  cleanups.push(() => transport.close());
-
-  // the carrier's round trip is measured once it is up, for later probes to scale their wait by
   expect(measures).toBe(1);
-
-  // 1. Healthy carrier answers the probe: stays open with zero reconnects and no lingering timer.
   shown.hide();
   shown.show();
-  for (let turn = 0; turn < 10; turn++) await Promise.resolve();
-  clock.advance(CARRIER_PROBE_MS);
-  expect([opens, measures, clock.tasks.size]).toEqual([1, 2, 0]);
+  expect(measures).toBe(2);
+  // Observe the wake probe's PONG before moving the fake clock past its deadline.
+  expect(await bounded(f.transport.probeCarrier())).toBe("alive");
+  f.clock.advance(CARRIER_PROBE_MS);
+  expect([f.attempts.count, measures, f.closes, f.clock.tasks.size]).toEqual([1, 2, 0, 0]);
 
-  // 2. Half-open carrier never answers: concurrent probeCarrier() calls deduplicate, then tear down at the probe's floor
-  // (a loopback round trip is far under a quarter of it) and redial at 0 ms.
-  hangMeasure = true;
-  void transport.probeCarrier();
-  void transport.probeCarrier();
+  // Pin the prior round trip below the floor regardless of the test runner's load.
+  f.connections[0]!.mux.rttMs = 50;
+  silent = true;
+  const first = f.transport.probeCarrier();
+  const second = f.transport.probeCarrier();
   expect(measures).toBe(3);
-  clock.advance(CARRIER_PROBE_MIN_MS - 1);
-  expect(opens).toBe(1);
-  clock.advance(1);
-  await bounded(connections[0]!.closed);
-  clock.advance(0);
-  await bounded(reconnected.promise);
-  expect(opens).toBe(2);
-  transport.close();
-  expect(clock.tasks.size).toBe(0);
+  f.clock.advance(CARRIER_PROBE_MIN_MS - 1);
+  expect([f.attempts.count, f.closes]).toEqual([1, 0]);
+  f.clock.advance(1);
+  expect(await bounded(Promise.all([first, second]))).toEqual(["lost", "lost"]);
+  await f.redial();
+  expect(f.attempts.count).toBe(2);
+  f.finish();
 });
 
-it("waits four of the carrier's round trips for a probe's PONG, at least CARRIER_PROBE_MIN_MS and at most CARRIER_PROBE_MS", async () => {
-  const shown = page("visible");
-  installWindowListeners(shown.window);
-  const app = relayFixture();
-  cleanups.push(() => app.close());
-  const device = await relayDevice(app);
-  const clock = new TestClock();
-  const offer = { v: 1 as const, server_id: "0123456789abcdef0123456789abcdef", server_public_key: "", relay: "wss://relay.example" };
+it("waits four round trips for a PONG, with the configured floor and ceiling", async () => {
+  installWindowListeners(page("visible").window);
   const rtts = [400, 2_000, undefined];
-  let opens = 0;
-  const connections: Awaited<ReturnType<typeof relayConnection>>[] = [];
-  const waiting: { opened: number; ready: () => void }[] = [];
-  const transport = await openRelayTransport(offer, {
-    clock,
-    openChannel: async (_offer, configGiven?: RelayChannelOptions) => { const config = configGiven ?? {};
-      const connection = await relayConnection(app, {});
-      connections.push(connection);
-      await connection.auth(device);
-      const notify = config.onClose ?? (() => {});
-      void connection.closed.then(() => notify(new TypeError("Carrier dropped")));
-      const mux = connection.mux;
-      // a half-open carrier whose round trip was measured as `rtts[n]` before it went silent
-      mux.rttMs = rtts[opens];
-      mux.measure = () => new Promise<number | undefined>(() => {});
-      opens++;
-      for (const wait of waiting.splice(0)) if (opens > wait.opened) wait.ready();
-      return {
-        carrierOpen: true,
-        mux, role: "drive", connectionId: "ef".repeat(16), sessionId: "ab".repeat(16),
-        server: { version: "0.4.20", relayProtocol: 1 },
-        device: { server_id: offer.server_id, device_id: device.id, private_key: device.keys.privateKey,
-          public_spki: device.publicKey, label: "Test", server_public_key: "", relay: offer.relay },
-        close: () => connection.stop(),
-      };
-    },
+  const f = await probedCarrier((mux, index) => {
+    mux.rttMs = rtts[index];
+    mux.measure = silentMeasure;
   });
-  cleanups.push(() => transport.close());
-  const redialed = async (wait: number): Promise<void> => {
-    const opened = opens;
-    const next = new Promise<void>((ready) => waiting.push({ opened, ready }));
-    void transport.probeCarrier();
-    clock.advance(wait - 1);
-    expect(opens).toBe(opened);
-    clock.advance(1);
-    await bounded(connections[opened - 1]!.closed, 1_000);
-    clock.advance(0);
-    await bounded(next, 1_000);
-  };
-
-  // 400 ms round trips: 1.6 s, not the old flat 3 s; 2 s round trips: capped at 3 s; none measured: the 1 s floor
-  await redialed(1_600);
-  await redialed(CARRIER_PROBE_MS);
-  await redialed(CARRIER_PROBE_MIN_MS);
-  expect(opens).toBe(4);
-  transport.close();
-  expect(clock.tasks.size).toBe(0);
+  for (const [opened, wait] of [1_600, CARRIER_PROBE_MS, CARRIER_PROBE_MIN_MS].entries()) {
+    void f.transport.probeCarrier();
+    f.clock.advance(wait - 1);
+    expect([f.attempts.count, f.closes]).toEqual([opened + 1, opened]);
+    f.clock.advance(1);
+    await f.redial(0, 1_000);
+  }
+  expect(f.attempts.count).toBe(4);
+  f.finish();
 });
 
-it("keeps a probed carrier whose frames still arrive past the deadline, as its PONG queues behind them", async () => {
-  const shown = page("visible");
-  installWindowListeners(shown.window);
-  const app = relayFixture();
-  cleanups.push(() => app.close());
-  const device = await relayDevice(app);
-  const clock = new TestClock();
-  const offer = { v: 1 as const, server_id: "0123456789abcdef0123456789abcdef", server_public_key: "", relay: "wss://relay.example" };
-  let opens = 0;
+it("keeps a carrier while frames queue ahead of its PONG and redials after one silent deadline", async () => {
+  installWindowListeners(page("visible").window);
   let frames = 0n;
-  let closes = 0;
-  const reconnected = deferred<void>();
-  const connections: Awaited<ReturnType<typeof relayConnection>>[] = [];
-  const transport = await openRelayTransport(offer, {
-    clock,
-    openChannel: async (_offer, configGiven?: RelayChannelOptions) => { const config = configGiven ?? {};
-      opens++;
-      const connection = await relayConnection(app, {});
-      connections.push(connection);
-      await connection.auth(device);
-      const notify = config.onClose ?? (() => {});
-      void connection.closed.then(() => notify(new TypeError("Carrier dropped")));
-      const mux = connection.mux;
-      // a carrier still delivering a backlog the PC sent before the PONG: frames counted, the PONG not in yet
-      const stats = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(mux), "stats")!.get!;
-      Object.defineProperty(mux, "stats", { get: () => ({ ...stats.call(mux), receivedFrames: frames }) });
-      mux.measure = () => new Promise<number | undefined>(() => {});
-      if (opens === 2) reconnected.resolve();
-      return {
-        carrierOpen: true,
-        mux, role: "drive", connectionId: "ef".repeat(16), sessionId: "ab".repeat(16),
-        server: { version: "0.4.20", relayProtocol: 1 },
-        device: { server_id: offer.server_id, device_id: device.id, private_key: device.keys.privateKey,
-          public_spki: device.publicKey, label: "Test", server_public_key: "", relay: offer.relay },
-        close: () => { closes++; connection.stop(); },
-      };
-    },
+  const f = await probedCarrier(mux => {
+    const stats = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(mux), "stats")!.get!;
+    Object.defineProperty(mux, "stats", { get: () => ({ ...stats.call(mux), receivedFrames: frames }) });
+    mux.measure = silentMeasure;
   });
-  cleanups.push(() => transport.close());
-
-  void transport.probeCarrier();
-  // frames keep coming through two deadlines: the carrier is kept
+  void f.transport.probeCarrier();
   for (let window = 0; window < 2; window++) {
-    clock.advance(CARRIER_PROBE_MIN_MS - 1);
+    f.clock.advance(CARRIER_PROBE_MIN_MS - 1);
     frames++;
-    clock.advance(1);
-    expect([opens, closes]).toEqual([1, 0]);
+    f.clock.advance(1);
+    expect([f.attempts.count, f.closes]).toEqual([1, 0]);
   }
-  // a whole deadline with neither a frame nor the PONG: it is half-open after all, and redials at once
-  clock.advance(CARRIER_PROBE_MIN_MS);
-  expect(closes).toBe(1);
-  await bounded(connections[0]!.closed, 1_000);
-  clock.advance(0);
-  await bounded(reconnected.promise, 1_000);
-  expect(opens).toBe(2);
-  transport.close();
-  expect(clock.tasks.size).toBe(0);
+  f.clock.advance(CARRIER_PROBE_MIN_MS);
+  expect(f.closes).toBe(1);
+  await f.redial(0, 1_000);
+  expect(f.attempts.count).toBe(2);
+  f.finish();
 });
 
 it("backs off with jitter instead of retrying at 0 ms when a steady carrier is evicted with resource_exhausted", async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
+import { withTempDir } from "../packages/protocol/fs-test-helpers.ts";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as ast from "typescript/ast";
 import { ModuleKind, ModuleResolutionKind, ScriptTarget } from "typescript/sync";
@@ -51,60 +51,50 @@ describe("scripts/ts-api", () => {
     expect(printed).not.toContain("inner");
   });
 
-  it("supports createProgram and TypeChecker queries", () => {
-    const dir = mkdtempSync(join(tmpdir(), "ovis-ts-api-prog-"));
-    try {
-      const dep = join(dir, "dep.ts");
-      const entry = join(dir, "entry.ts");
-      writeFileSync(dep, "export interface Widget { readonly count: number; }\nexport type Mode = 'fast' | 'safe';\n");
-      writeFileSync(entry, "import type { Mode, Widget } from './dep.ts';\nexport const w: Widget = { count: 3 };\nexport type { Mode };\n");
+  it("supports createProgram and TypeChecker queries", () => withTempDir("ovis-ts-api-prog-", (dir) => {
+    const dep = join(dir, "dep.ts");
+    const entry = join(dir, "entry.ts");
+    writeFileSync(dep, "export interface Widget { readonly count: number; }\nexport type Mode = 'fast' | 'safe';\n");
+    writeFileSync(entry, "import type { Mode, Widget } from './dep.ts';\nexport const w: Widget = { count: 3 };\nexport type { Mode };\n");
 
-      using prog = getTsApi().createProgram([entry], {
-        noEmit: true,
-        allowImportingTsExtensions: true,
-        module: ModuleKind.ESNext,
-        moduleResolution: ModuleResolutionKind.Bundler,
-        target: ScriptTarget.ESNext,
-        skipLibCheck: true,
-        types: [],
-      });
-      const checker = prog.getProject().checker;
-      const modSym = checker.getSymbolOfSourceFile(entry);
-      expect(modSym).toBeDefined();
-      const exported = checker.getExportsOfModule(modSym!).map((s) => s.name).sort();
-      expect(exported).toEqual(["Mode", "w"]);
+    using prog = getTsApi().createProgram([entry], {
+      noEmit: true,
+      allowImportingTsExtensions: true,
+      module: ModuleKind.ESNext,
+      moduleResolution: ModuleResolutionKind.Bundler,
+      target: ScriptTarget.ESNext,
+      skipLibCheck: true,
+      types: [],
+    });
+    const checker = prog.getProject().checker;
+    const modSym = checker.getSymbolOfSourceFile(entry);
+    expect(modSym).toBeDefined();
+    const exported = checker.getExportsOfModule(modSym!).map((s) => s.name).sort();
+    expect(exported).toEqual(["Mode", "w"]);
 
-      const sf = prog.getSourceFile(entry)!;
-      const decl = sf.statements.filter(ast.isVariableStatement)[0]!.declarationList.declarations[0]!;
-      const type = checker.getTypeAtLocation(decl);
-      const countProp = type.getProperty("count");
-      expect(countProp).toBeDefined();
-      expect(String(countProp!.declarations[0]!.path)).toBe(
-        prog.getCanonicalFileName(dep.replaceAll("\\", "/")),
-      );
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+    const sf = prog.getSourceFile(entry)!;
+    const decl = sf.statements.filter(ast.isVariableStatement)[0]!.declarationList.declarations[0]!;
+    const type = checker.getTypeAtLocation(decl);
+    const countProp = type.getProperty("count");
+    expect(countProp).toBeDefined();
+    expect(String(countProp!.declarations[0]!.path)).toBe(
+      prog.getCanonicalFileName(dep.replaceAll("\\", "/")),
+    );
+  }));
 
-  it("supports parseConfigFile and readConfigFile on JSONC tsconfigs", () => {
-    const dir = mkdtempSync(join(tmpdir(), "ovis-ts-api-cfg-"));
-    try {
-      writeFileSync(join(dir, "a.ts"), "export const a = 1;\n");
-      const cfgPath = join(dir, "tsconfig.json");
-      writeFileSync(cfgPath, "{\n  // comment\n  \"compilerOptions\": { \"strict\": true, },\n  \"include\": [\"*.ts\"]\n}\n");
+  it("supports parseConfigFile and readConfigFile on JSONC tsconfigs", () => withTempDir("ovis-ts-api-cfg-", (dir) => {
+    writeFileSync(join(dir, "a.ts"), "export const a = 1;\n");
+    const cfgPath = join(dir, "tsconfig.json");
+    writeFileSync(cfgPath, "{\n  // comment\n  \"compilerOptions\": { \"strict\": true, },\n  \"include\": [\"*.ts\"]\n}\n");
 
-      const read = getTsApi().readConfigFile(cfgPath);
-      expect(read.error).toBeUndefined();
-      expect((read.config as { include?: string[] }).include).toEqual(["*.ts"]);
+    const read = getTsApi().readConfigFile(cfgPath);
+    expect(read.error).toBeUndefined();
+    expect((read.config as { include?: string[] }).include).toEqual(["*.ts"]);
 
-      const parsed = getTsApi().parseConfigFile(cfgPath);
-      expect(parsed.errors).toEqual([]);
-      expect(parsed.fileNames.map(String)).toEqual([join(dir, "a.ts").replaceAll("\\", "/")]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+    const parsed = getTsApi().parseConfigFile(cfgPath);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.fileNames.map(String)).toEqual([join(dir, "a.ts").replaceAll("\\", "/")]);
+  }));
 
   it("handles large files (>64KB) cleanly", () => {
     const lines = Array.from({ length: 2500 }, (_, i) => `export const item_${i}: number = ${i};`);

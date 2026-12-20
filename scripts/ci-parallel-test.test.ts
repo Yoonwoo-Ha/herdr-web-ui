@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { withTempDir } from "../packages/protocol/fs-test-helpers.ts";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseParallelArgs, runParallelTests } from "./ci-parallel-test.ts";
 
@@ -14,52 +14,47 @@ describe("ci-parallel-test", () => {
     expect(() => parseParallelArgs(["--unknown", "a.test.ts"])).toThrow("Unknown option");
   });
 
-  it("runs workers concurrently up to --workers, preserves input order, and aggregates failures", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "ci-parallel-test-"));
-    try {
-      const log = join(dir, "events.log");
-      const workerScript = join(dir, "worker.ts");
-      // Workers "one" and "two" both log start before writing their flags, then wait for each other's flag
-      // (failing explicitly on timeout), mathematically guaranteeing peak === 2 regardless of OS scheduling.
-      writeFileSync(workerScript, [
-        'import { appendFileSync, existsSync, writeFileSync } from "node:fs";',
-        'import { join } from "node:path";',
-        "const [file, dir, log] = process.argv.slice(2);",
-        'appendFileSync(log, `+${file}\\n`);',
-        'writeFileSync(join(dir, `started-${file}`), "1");',
-        'if (file === "one" || file === "two") {',
-        '  const peer = join(dir, file === "one" ? "started-two" : "started-one");',
-        "  const deadline = Date.now() + 5_000;",
-        "  while (!existsSync(peer)) {",
-        '    if (Date.now() >= deadline) { console.error(`barrier timeout waiting for ${peer}`); process.exit(99); }',
-        "  }",
-        "}",
-        'appendFileSync(log, `-${file}\\n`);',
-        'if (file === "three") { console.error("boom-three"); process.exit(7); }',
-        'console.log(`ok-${file}`);',
-      ].join("\n"));
-      const files = ["one", "two", "three", "four", "five"];
-      const results = await runParallelTests(files, {
-        workers: 2,
-        command: (file) => [process.execPath, workerScript, file, dir, log],
-      });
-      expect(results.map((r) => [r.file, r.code])).toEqual([
-        ["one", 0],
-        ["two", 0],
-        ["three", 7],
-        ["four", 0],
-        ["five", 0],
-      ]);
-      expect(results[2]!.output).toContain("boom-three");
-      let active = 0;
-      let peak = 0;
-      for (const line of readFileSync(log, "utf8").trim().split("\n")) {
-        active += line.startsWith("+") ? 1 : -1;
-        if (active > peak) peak = active;
-      }
-      expect(peak).toBe(2);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
+  it("runs workers concurrently up to --workers, preserves input order, and aggregates failures", () => withTempDir("ci-parallel-test-", async (dir) => {
+    const log = join(dir, "events.log");
+    const workerScript = join(dir, "worker.ts");
+    // Workers "one" and "two" both log start before writing their flags, then wait for each other's flag
+    // (failing explicitly on timeout), mathematically guaranteeing peak === 2 regardless of OS scheduling.
+    writeFileSync(workerScript, [
+      'import { appendFileSync, existsSync, writeFileSync } from "node:fs";',
+      'import { join } from "node:path";',
+      "const [file, dir, log] = process.argv.slice(2);",
+      'appendFileSync(log, `+${file}\\n`);',
+      'writeFileSync(join(dir, `started-${file}`), "1");',
+      'if (file === "one" || file === "two") {',
+      '  const peer = join(dir, file === "one" ? "started-two" : "started-one");',
+      "  const deadline = Date.now() + 5_000;",
+      "  while (!existsSync(peer)) {",
+      '    if (Date.now() >= deadline) { console.error(`barrier timeout waiting for ${peer}`); process.exit(99); }',
+      "  }",
+      "}",
+      'appendFileSync(log, `-${file}\\n`);',
+      'if (file === "three") { console.error("boom-three"); process.exit(7); }',
+      'console.log(`ok-${file}`);',
+    ].join("\n"));
+    const files = ["one", "two", "three", "four", "five"];
+    const results = await runParallelTests(files, {
+      workers: 2,
+      command: (file) => [process.execPath, workerScript, file, dir, log],
+    });
+    expect(results.map((r) => [r.file, r.code])).toEqual([
+      ["one", 0],
+      ["two", 0],
+      ["three", 7],
+      ["four", 0],
+      ["five", 0],
+    ]);
+    expect(results[2]!.output).toContain("boom-three");
+    let active = 0;
+    let peak = 0;
+    for (const line of readFileSync(log, "utf8").trim().split("\n")) {
+      active += line.startsWith("+") ? 1 : -1;
+      if (active > peak) peak = active;
     }
-  });
+    expect(peak).toBe(2);
+  }));
 });

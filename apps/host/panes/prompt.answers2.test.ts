@@ -6,7 +6,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { openOmoAsks } from "../agents/omo/omo-questions.ts";
 
 import { inputController } from "../terminal/input-ledger.ts";
-import { promptWaitEnded } from "./prompt-askings.ts";
+import { asked, forgetPromptAsking, promptWaitEnded } from "./prompt-askings.ts";
 
 import { parseInteractivePrompt } from "./prompt-read.ts";
 
@@ -16,7 +16,7 @@ import { ANSI_RE, type TypedEditorAnswer } from "../dialogs/shared.ts";
 
 import { claudeBackgroundApproval, labels, omoPendingFixture, omoTaskRows, withOmoExtensionTail, claudeEffort, claudeFruitQuestion, CODEX_MODELS, CODEX_OPENS, CODEX_PICKS, codexLevels, codexList } from "./prompt.fixture.ts";
 
-import { answer, card, withPane, omoWidget, omoFormScreen, omoTypingScreen, omoCall, heldScreen, menu, RESUME, gjcSelector, moving, gjcCustomScreen, previewQuestion, editorCases, dialog, ALLOW, OMP, TARGETS, input, withOmo, pastSettle, type Pane } from "./prompt.answers.fixture.ts";
+import { answer, card, dismiss, expectAnswer, withCard, withPane, omoWidget, omoFormScreen, omoTypingScreen, omoCall, heldScreen, menu, RESUME, gjcSelector, moving, gjcCustomScreen, previewQuestion, editorCases, dialog, ALLOW, OMP, TARGETS, input, withOmo, pastSettle, type Pane } from "./prompt.answers.fixture.ts";
 
 describe("an answer and the menu it was made for (2/4)", () => {
   test("a newer read of the same Claude approval does not interrupt an answer", async () => {
@@ -109,8 +109,7 @@ describe("an answer and the menu it was made for (2/4)", () => {
       };
       const prompt = (await card())!;
       expect(prompt).not.toBeNull();
-      expect(await answer(prompt.id, { option_index: 1 })).toEqual({ status: 200, code: undefined });
-      expect(pane.sent).toEqual(["alt+up", "down", "enter"]);
+      await expectAnswer(pane, prompt.id, { option_index: 1 }, 200, ["alt+up", "down", "enter"]);
     });
   });
 
@@ -143,8 +142,7 @@ describe("an answer and the menu it was made for (2/4)", () => {
         if (sent.startsWith("text:")) pane.screen = omoTypingScreen(omoFormScreen(at), sent.slice(5));
       };
       const prompt = (await card())!;
-      expect(await answer(prompt.id, { custom_text: "2 please" })).toEqual({ status: 200, code: undefined });
-      expect(pane.sent).toEqual(["alt+up", "backspace", "down", "down", "enter", "text:2 please", "enter"]);
+      await expectAnswer(pane, prompt.id, { custom_text: "2 please" }, 200, ["alt+up", "backspace", "down", "down", "enter", "text:2 please", "enter"]);
     });
   });
 
@@ -152,8 +150,7 @@ describe("an answer and the menu it was made for (2/4)", () => {
     await withOmo(async (pane) => {
       const first = (await card())!;
       appendFileSync(pane.omo!.path, JSON.stringify({ type: "custom", customType: "ask-user:settlement", data: { requestId: "q1" } }) + "\n" + omoCall("q2"));
-      expect(await answer(first.id, { option_index: 0 })).toEqual({ status: 409, code: "prompt_changed" });
-      expect(pane.sent).toEqual([]);
+      await expectAnswer(pane, first.id, { option_index: 0 }, 409, []);
       expect((await card())!.id).not.toBe(first.id);
     });
   });
@@ -163,8 +160,7 @@ describe("an answer and the menu it was made for (2/4)", () => {
       const first = (await card())!;
       pane.omo!.live = false;
       // Even an exact copy of the widget, without an obvious shell marker, is no longer owned.
-      expect(await answer(first.id, { custom_text: "echo wrong target" })).toEqual({ status: 409, code: "prompt_changed" });
-      expect(pane.sent).toEqual([]);
+      await expectAnswer(pane, first.id, { custom_text: "echo wrong target" }, 409, []);
       expect(await card()).toBeNull();
     });
   });
@@ -173,8 +169,7 @@ describe("an answer and the menu it was made for (2/4)", () => {
     await withOmo(async (pane) => {
       const first = (await card())!;
       pane.onSent = () => { pane.screen = omoFormScreen(0, "Delete the workspace?"); };
-      expect(await answer(first.id, { option_index: 1 })).toEqual({ status: 409, code: "prompt_changed" });
-      expect(pane.sent).toEqual(["alt+up"]);
+      await expectAnswer(pane, first.id, { option_index: 1 }, 409, ["alt+up"]);
     });
   });
 
@@ -259,11 +254,9 @@ describe("an answer and the menu it was made for (2/4)", () => {
   });
 
   test("does not confirm a changed GJC selector after moving its cursor", async () => {
-    await withPane("gjc", "blocked", gjcSelector(), async (pane) => {
-      const prompt = (await card())!;
+    await withCard("gjc", "blocked", gjcSelector(), async (pane, prompt) => {
       pane.onSent = (sent) => { if (sent === "down") pane.screen = gjcSelector(1, ["Resume", "Delete"]); };
-      expect(await answer(prompt.id, { option_index: 1 })).toEqual({ status: 409, code: "prompt_changed" });
-      expect(pane.sent).toEqual(["down"]);
+      await expectAnswer(pane, prompt.id, { option_index: 1 }, 409, ["down"]);
     });
   });
 
@@ -272,8 +265,7 @@ describe("an answer and the menu it was made for (2/4)", () => {
       moving(pane, RESUME);
       const prompt = (await card())!;
       expect(labels(prompt)).toEqual(RESUME);
-      expect(await answer(prompt.id, { option_index: 2 })).toEqual({ status: 200, code: undefined });
-      expect(pane.sent).toEqual(["down", "down", "enter"]);
+      await expectAnswer(pane, prompt.id, { option_index: 2 }, 200, ["down", "down", "enter"]);
     });
   });
 
@@ -282,8 +274,7 @@ describe("an answer and the menu it was made for (2/4)", () => {
       moving(pane, ["Grid", "List"], previewQuestion);
       const prompt = (await card())!;
       expect(labels(prompt)).toEqual(["Grid", "List"]);
-      expect(await answer(prompt.id, { option_index: 1 })).toEqual({ status: 200, code: undefined });
-      expect(pane.sent).toEqual(["down", "enter"]);
+      await expectAnswer(pane, prompt.id, { option_index: 1 }, 200, ["down", "enter"]);
     });
   });
 
@@ -293,12 +284,11 @@ describe("an answer and the menu it was made for (2/4)", () => {
   });
 
   test.each(editorCases)("Claude multi-select verifies typed Down and Enter when %s", async (_, change, status) => {
-    await withPane("claude", "blocked", claudeFruitQuestion("Other"), async (pane) => {
-      const prompt = (await card())!;
+    await withCard("claude", "blocked", claudeFruitQuestion("Other"), async (pane, prompt) => {
       pane.onSent = (sent) => {
         if (sent === "text:card words") pane.screen = change(claudeFruitQuestion("Other", "card words"));
         if (sent === "down" && pane.screen.includes("card words")) pane.screen = change(claudeFruitQuestion("Submit", "card words"));
-        if (sent === "enter") pane.screen = "❯";
+        if (sent === "enter") dismiss(pane);
       };
       const result = await answer(prompt.id, { custom_text: "card words" });
       expect([result, pane.sent]).toEqual(status === 200
@@ -308,8 +298,7 @@ describe("an answer and the menu it was made for (2/4)", () => {
   });
 
   test("sends pi's dialog no key when pi was not in front at the key's own look, though it was again by the read after it", async () => {
-    await withPane("pi", "idle", dialog("Allow dangerous command?", ALLOW, 0), async (pane) => {
-      const prompt = (await card())!;
+    await withCard("pi", "idle", dialog("Allow dangerous command?", ALLOW, 0), async (pane, prompt) => {
       const beforeKey = async (): Promise<void> => {
         pane.piGone = true;
         pane.onRead = () => { pane.piGone = false; };
@@ -320,17 +309,13 @@ describe("an answer and the menu it was made for (2/4)", () => {
   });
 
   test("presses no Enter once the asking ended under its moves, though the same menu shows again", async () => {
-    await withPane("codex", "blocked", menu(RESUME), async (pane) => {
-      const prompt = (await card())!;
+    await withCard("codex", "blocked", menu(RESUME), async (pane, prompt) => {
       pane.onSent = () => { promptWaitEnded("p_1"); pane.screen = menu(RESUME, 1); };
-      expect(await answer(prompt.id, { option_index: 1 })).toEqual({ status: 409, code: "prompt_changed" });
-      expect(pane.sent).toEqual(["down"]);
+      await expectAnswer(pane, prompt.id, { option_index: 1 }, 409, ["down"]);
     });
-    await withPane("pi", "idle", dialog("Allow dangerous command?", ALLOW, 0), async (pane) => {
-      const prompt = (await card())!;
+    await withCard("pi", "idle", dialog("Allow dangerous command?", ALLOW, 0), async (pane, prompt) => {
       pane.onSent = () => { promptWaitEnded("p_1"); pane.screen = dialog("Allow dangerous command?", ALLOW, 1); };
-      expect(await answer(prompt.id, { option_index: 1 })).toEqual({ status: 409, code: "prompt_changed" });
-      expect(pane.sent).toEqual(["down"]);
+      await expectAnswer(pane, prompt.id, { option_index: 1 }, 409, ["down"]);
     });
   });
 
@@ -355,36 +340,30 @@ describe("an answer and the menu it was made for (2/4)", () => {
     await withPane("pi", "idle", input("Branch name?"), async (pane) => {
       pane.onSent = (sent) => { if (sent.startsWith("text:")) pane.screen = input("Branch name?", sent.slice(5)); };
       const prompt = (await card())!;
-      expect(await answer(prompt.id, { custom_text: "fix/answers" })).toEqual({ status: 200, code: undefined });
-      expect(pane.sent).toEqual(["ctrl+k", "ctrl+u", "text:fix/answers", "enter"]);
+      await expectAnswer(pane, prompt.id, { custom_text: "fix/answers" }, 200, ["ctrl+k", "ctrl+u", "text:fix/answers", "enter"]);
     });
   });
 
   test("sends no more of omp's answer once omp is stopped behind its shell under it", async () => {
     // The first Enter opens omp's editor. The foreground check must stop the text before the final screen check.
-    await withPane("omp", "blocked", OMP(TARGETS, 2), async (pane) => {
-      const prompt = (await card())!;
+    await withCard("omp", "blocked", OMP(TARGETS, 2), async (pane, prompt) => {
       pane.onSent = () => { pane.ompStopped = true; };
-      expect(await answer(prompt.id, { custom_text: "an x86 box" })).toEqual({ status: 409, code: "prompt_changed" });
-      expect(pane.sent).toEqual(["enter"]);
+      await expectAnswer(pane, prompt.id, { custom_text: "an x86 box" }, 409, ["enter"]);
     });
-    await withPane("omp", "blocked", OMP(TARGETS, 2), async (pane) => {
-      const prompt = (await card())!;
+    await withCard("omp", "blocked", OMP(TARGETS, 2), async (pane, prompt) => {
       pane.ompStopped = true;
       expect(await card()).toBeNull();
-      expect(await answer(prompt.id, { option_index: 0 })).toEqual({ status: 409, code: "prompt_changed" });
-      expect(pane.sent).toEqual([]);
+      await expectAnswer(pane, prompt.id, { option_index: 0 }, 409, []);
     });
   });
 
   test("answers Claude's second option after redrawing its background-agent footer", async () => {
-    await withPane("claude", "blocked", claudeBackgroundApproval(0), async (pane) => {
-      const prompt = (await card())!;
+    await withCard("claude", "blocked", claudeBackgroundApproval(0), async (pane, prompt) => {
       pane.onSent = (sent) => {
         if (sent === "down") pane.screen = claudeBackgroundApproval(1);
+        if (sent === "enter") dismiss(pane);
       };
-      expect(await answer(prompt.id, { option_index: 1 })).toEqual({ status: 200, code: undefined });
-      expect(pane.sent).toEqual(["down", "enter"]);
+      await expectAnswer(pane, prompt.id, { option_index: 1 }, 200, ["down", "enter"]);
       expect(pane.sent.some((sent) => sent.startsWith("text:") || /^\d+$/.test(sent))).toBe(false);
     });
   });
@@ -395,17 +374,15 @@ describe("an answer and the menu it was made for (2/4)", () => {
       pane.onSent = (sent) => {
         if (sent === "right") at = Math.min(4, at + 1);
         if (sent === "left") at = Math.max(0, at - 1);
-        pane.screen = claudeEffort(at);
+        if (sent === "text:s") dismiss(pane); else pane.screen = claudeEffort(at);
       };
       const prompt = (await card())!;
-      expect(await answer(prompt.id, { option_index: 0 })).toEqual({ status: 200, code: undefined });
-      expect(pane.sent).toEqual(["left", "left", "text:s"]);
+      await expectAnswer(pane, prompt.id, { option_index: 0 }, 200, ["left", "left", "text:s"]);
     });
     await withPane("claude", "idle", claudeEffort(2), async (pane) => {
       pane.onSent = (sent) => { if (sent === "right") pane.screen = claudeEffort(4); };
       const prompt = (await card())!;
-      expect(await answer(prompt.id, { option_index: 3 })).toEqual({ status: 409, code: "prompt_changed" });
-      expect(pane.sent).toEqual(["right"]);
+      await expectAnswer(pane, prompt.id, { option_index: 3 }, 409, ["right"]);
     });
   }, 20_000);
 
@@ -416,20 +393,16 @@ describe("an answer and the menu it was made for (2/4)", () => {
       pane.onRead = () => { reads += 1; if (reads === 3) pane.screen = goal("other.txt"); };
       const prompt = (await card())!;
       expect(prompt.title).toBe("Goal active");
-      expect(await answer(prompt.id, { option_index: 0 })).toEqual({ status: 409, code: "prompt_changed" });
-      expect(pane.sent).toEqual([]);
+      await expectAnswer(pane, prompt.id, { option_index: 0 }, 409, []);
     });
-    await withPane("claude", "idle", goal("hello.txt"), async (pane) => {
-      const prompt = (await card())!;
-      expect(await answer(prompt.id, { option_index: 0 })).toEqual({ status: 200, code: undefined });
-      expect(pane.sent).toEqual(["esc"]);
+    await withCard("claude", "idle", goal("hello.txt"), async (pane, prompt) => {
+      await expectAnswer(pane, prompt.id, { option_index: 0 }, 200, ["esc"]);
     });
   });
 
   test("keeps waiting for Claude's next question through a failed read after answering", async () => {
     const screen = (question: string) => `←  ☐ Device  ☐ Symptoms  ✔ Submit  →\n\n${question}\n\n❯ 1. Phone\n  2. Desktop browser\n  3. Type something.\n${"─".repeat(80)}\n  4. Chat about this\n\nEnter to select · Tab/Arrow keys to navigate · Esc to cancel\n`;
-    await withPane("claude", "blocked", screen("Which device do you use?"), async (pane) => {
-      const prompt = (await card())!;
+    await withCard("claude", "blocked", screen("Which device do you use?"), async (pane, prompt) => {
       let reads = 0;
       pane.onSent = (sent) => {
         if (sent !== "enter") return;
@@ -455,8 +428,7 @@ describe("an answer and the menu it was made for (2/4)", () => {
       await withPane("claude", "blocked", panel("tabs-first"), async pane => {
         const old = (await card())!;
         pane.screen = panel("tabs-ticked");
-        expect(await answer(old.id, { option_indices: [1] })).toEqual({ status: 409, code: "prompt_changed" });
-        expect(pane.sent).toEqual([]);
+        await expectAnswer(pane, old.id, { option_indices: [1] }, 409, []);
         const fresh = (await card())!;
         expect(fresh.id).not.toBe(old.id);
         pane.onSent = key => { if (key === "right") pane.screen = panel("tabs-second"); };
@@ -466,8 +438,7 @@ describe("an answer and the menu it was made for (2/4)", () => {
     });
 
     test("accepts a planned Types toggle while the current tab becomes answered", async () => {
-      await withPane("claude", "blocked", panel("tabs-first"), async pane => {
-        const prompt = (await card())!;
+      await withCard("claude", "blocked", panel("tabs-first"), async (pane, prompt) => {
         pane.onSent = key => {
           if (key === "down") pane.screen = row(panel("tabs-first"), 2);
           if (key === "enter") pane.screen = row(panel("tabs-ticked"), 2).replace("[✔] Lint", "[ ] Lint").replace("[ ] Types", "[✔] Types");
@@ -482,8 +453,7 @@ describe("an answer and the menu it was made for (2/4)", () => {
       await withPane("claude", "blocked", panel("tabs-ticked"), async pane => {
         const old = (await card())!;
         pane.screen = pane.screen.replace("[✔] Lint", "[ ] Lint").replace("[ ] Unit", "[✔] Unit");
-        expect(await answer(old.id, { option_indices: [1] })).toEqual({ status: 409, code: "prompt_changed" });
-        expect(pane.sent).toEqual([]);
+        await expectAnswer(pane, old.id, { option_indices: [1] }, 409, []);
       });
     });
 
@@ -491,18 +461,16 @@ describe("an answer and the menu it was made for (2/4)", () => {
       await withPane("claude", "blocked", plain("one-typed"), async pane => {
         const old = (await card())!;
         pane.screen = pane.screen.replace("only the newest month", "keep both months");
-        expect(await answer(old.id, { custom_text: "old" })).toEqual({ status: 409, code: "prompt_changed" });
-        expect(pane.sent).toEqual([]);
+        await expectAnswer(pane, old.id, { custom_text: "old" }, 409, []);
       });
     });
 
     test.each([true, false])("checks the question and ticks after the first toggle (replaced: %s)", async (replaced) => {
-      await withPane("claude", "blocked", plain("multi"), async (pane) => {
-        const prompt = (await card())!;
+      await withCard("claude", "blocked", plain("multi"), async (pane, prompt) => {
         const ticked = plain("multi").replace("[ ] Lint", "[✔] Lint");
         pane.onSent = () => {
           const count = pane.sent.length;
-          pane.screen = count < 5 ? row(ticked, count) : count === 5 ? plain("multi-submit") : "❯";
+          if (count > 5) dismiss(pane); else pane.screen = count < 5 ? row(ticked, count) : plain("multi-submit");
         };
         const beforeKey = async () => { if (replaced && pane.sent.length === 5) pane.screen = panel("tabs-review"); };
         const result = await answer(prompt.id, { option_indices: [0] }, { beforeKey });
@@ -512,8 +480,7 @@ describe("an answer and the menu it was made for (2/4)", () => {
     });
 
     test("withholds the next move when another option changes during the first toggle", async () => {
-      await withPane("claude", "blocked", plain("multi"), async (pane) => {
-        const prompt = (await card())!;
+      await withCard("claude", "blocked", plain("multi"), async (pane, prompt) => {
         pane.onSent = () => { pane.screen = plain("multi").replace("[ ] Lint", "[✔] Lint").replace("[ ] Unit", "[✔] Unit"); };
         expect(await answer(prompt.id, { option_indices: [0] })).toMatchObject({ status: 409 });
         expect(pane.sent).toEqual(["enter"]);
@@ -521,18 +488,16 @@ describe("an answer and the menu it was made for (2/4)", () => {
     });
 
     test("does not commit a write-in checked at the last look", async () => {
-      await withPane("claude", "blocked", plain("multi-submit"), async (pane) => {
-        const prompt = (await card())!;
+      await withCard("claude", "blocked", plain("multi-submit"), async (pane, prompt) => {
         const beforeKey = async () => { pane.screen = plain("multi-submit").replace("[ ] Type something else", "[✔] docs"); };
-        pane.onSent = () => { pane.screen = "❯"; };
+        pane.onSent = () => dismiss(pane);
         expect(await answer(prompt.id, { option_indices: [0] }, { beforeKey })).toMatchObject({ status: 409 });
         expect(pane.sent).toEqual([]);
       });
     });
 
     test("checks the last screen once the key reaches the input controller", async () => {
-      await withPane("claude", "blocked", plain("multi-submit"), async (pane) => {
-        const prompt = (await card())!;
+      await withCard("claude", "blocked", plain("multi-submit"), async (pane, prompt) => {
         const send = inputController.sendKeys.bind(inputController);
         const change = spyOn(inputController, "sendKeys").mockImplementation((...args) => {
           pane.screen = panel("tabs-review");
@@ -556,8 +521,7 @@ describe("an answer and the menu it was made for (2/4)", () => {
     });
 
     test("a text-only answer never submits a hidden preselection", async () => {
-      await withPane("claude", "blocked", panel("tabs-ticked"), async (pane) => {
-        const prompt = (await card())!;
+      await withCard("claude", "blocked", panel("tabs-ticked"), async (pane, prompt) => {
         pane.onSent = (key) => {
           if (key === "down" && pane.sent.length === 3) pane.screen = panel("tabs-typed").replace("[✔] docs", "[ ] Type something else");
           if (key === "text:docs") pane.screen = panel("tabs-typed");
@@ -570,17 +534,15 @@ describe("an answer and the menu it was made for (2/4)", () => {
     });
 
     test("submits only the selected rows when the cursor already rests on Submit", async () => {
-      await withPane("claude", "blocked", plain("multi-submit"), async (pane) => {
-        const prompt = (await card())!;
-        pane.onSent = () => { pane.screen = "❯"; };
+      await withCard("claude", "blocked", plain("multi-submit"), async (pane, prompt) => {
+        pane.onSent = () => dismiss(pane);
         expect(await answer(prompt.id, { option_indices: [0] })).toMatchObject({ status: 200 });
         expect(pane.sent).toEqual(["enter"]);
       });
     });
 
     test("types a write-in by itself and advances to the next tab", async () => {
-      await withPane("claude", "blocked", panel("tabs-first"), async (pane) => {
-        const prompt = (await card())!;
+      await withCard("claude", "blocked", panel("tabs-first"), async (pane, prompt) => {
         const withoutLint = (state: string) => panel(state).replace("[✔] Lint", "[ ] Lint");
         pane.onSent = (key) => {
           if (key === "down") pane.screen = pane.sent.length === 5 ? withoutLint("tabs-next") : row(panel("tabs-first"), pane.sent.length + 1);
@@ -594,15 +556,14 @@ describe("an answer and the menu it was made for (2/4)", () => {
     });
 
     test.each(["empty", "end", "middle", "changed"])("replaces a literal placeholder without appending to it (%s)", async mode => {
-      await withPane("claude", "blocked", plain("one-custom"), async pane => {
-        const prompt = (await card())!;
+      await withCard("claude", "blocked", plain("one-custom"), async (pane, prompt) => {
         let draft = mode === "empty" ? "" : "Type something else";
         pane.onSent = key => {
           if (key === "ctrl+k" && mode === "middle") draft = "Type some";
           if (key === "ctrl+k" && mode === "changed") draft = "different words";
           if (key === "ctrl+u") draft = "";
           if (key.startsWith("text:")) draft += key.slice(5);
-          pane.screen = key === "enter" ? "❯" : plain("one-custom").replace("Type something else", draft || "Type something else");
+          if (key === "enter") dismiss(pane); else pane.screen = plain("one-custom").replace("Type something else", draft || "Type something else");
         };
         const result = await answer(prompt.id, { custom_text: "new" });
         expect(pane.sent).toEqual(mode === "changed" ? ["ctrl+k"] : ["ctrl+k", "ctrl+u", "text:new", "enter"]);
@@ -614,8 +575,7 @@ describe("an answer and the menu it was made for (2/4)", () => {
     test("replaces a literal placeholder in a checked write-in before advancing", async () => {
       const onlyWriteIn = (state: string) => panel(state).replace("[✔] Lint", "[ ] Lint");
       const initial = onlyWriteIn("tabs-typed").replace("[✔] docs", "[✔] Type something else");
-      await withPane("claude", "blocked", initial, async pane => {
-        const prompt = (await card())!;
+      await withCard("claude", "blocked", initial, async (pane, prompt) => {
         pane.onSent = key => {
           if (key === "ctrl+u") pane.screen = row(panel("tabs-first"), 4);
           if (key === "text:docs") pane.screen = onlyWriteIn("tabs-typed");
@@ -629,12 +589,11 @@ describe("an answer and the menu it was made for (2/4)", () => {
     });
 
     test.each([true, false])("clears only the original draft after Ctrl+K (another edit: %s)", async (changed) => {
-      await withPane("claude", "blocked", plain("one-typed"), async (pane) => {
-        const prompt = (await card())!;
+      await withCard("claude", "blocked", plain("one-typed"), async (pane, prompt) => {
         pane.onSent = (key) => {
           if (key === "ctrl+k") pane.screen = plain("one-typed").replace("only the newest month", changed ? "different words" : "only the newest");
           if (key === "ctrl+u") pane.screen = plain("one-custom");
-          if (key === "enter") pane.screen = "❯";
+          if (key === "enter") dismiss(pane);
         };
         const result = await answer(prompt.id, { custom_text: "Type something else" });
         expect(pane.sent).toEqual(changed ? ["ctrl+k"] : ["ctrl+k", "ctrl+u", "text:Type something else", "enter"]);
@@ -643,8 +602,7 @@ describe("an answer and the menu it was made for (2/4)", () => {
     });
 
     test.each(["[ ] ", "[x] "])("withholds a paste when the original placeholder acquired a literal %s prefix", async (prefix) => {
-      await withPane("claude", "blocked", panel("one-custom"), async (pane) => {
-        const prompt = (await card())!;
+      await withCard("claude", "blocked", panel("one-custom"), async (pane, prompt) => {
         const beforeKey = async () => { pane.screen = panel("one-custom").replace("Type something else", prefix + "Type something else"); };
         const result = await answer(prompt.id, { custom_text: "new" }, { beforeKey });
         expect(result.status).toBe(409);
@@ -655,11 +613,10 @@ describe("an answer and the menu it was made for (2/4)", () => {
     test.each(["[ ] ", "[x] "])("keeps %s in the text of a single-select write-in", async (prefix) => {
       const text = "only the newest month";
       for (const requested of [text, prefix + text]) {
-        await withPane("claude", "blocked", panel("one-custom"), async (pane) => {
-          const prompt = (await card())!;
+        await withCard("claude", "blocked", panel("one-custom"), async (pane, prompt) => {
           pane.onSent = (key) => {
             if (key.startsWith("text:")) pane.screen = panel("one-typed").replace(text, prefix + text);
-            if (key === "enter") pane.screen = "❯";
+            if (key === "enter") dismiss(pane);
           };
           const result = await answer(prompt.id, { custom_text: requested });
           const matches = requested === prefix + text;
@@ -671,8 +628,7 @@ describe("an answer and the menu it was made for (2/4)", () => {
 
     test.each(["unchanged", "answered", "row only", "other tab", "after moving"])("rechecks Claude answer marks before each key (%s)", async (change) => {
       const initial = panel("tabs-second");
-      await withPane("claude", "blocked", initial, async (pane) => {
-        const prompt = (await card())!;
+      await withCard("claude", "blocked", initial, async (pane, prompt) => {
         const beforeKey = async () => {
           if (change === "after moving" && pane.sent.length === 1) pane.screen = row(panel("tabs-back"), 2);
           if (pane.sent.length) return;
@@ -691,12 +647,11 @@ describe("an answer and the menu it was made for (2/4)", () => {
     });
 
     test.each([true, false])("verifies the entire editor before Enter (extra paragraph: %s)", async (extra) => {
-      await withPane("claude", "blocked", plain("one-custom"), async (pane) => {
-        const prompt = (await card())!;
+      await withCard("claude", "blocked", plain("one-custom"), async (pane, prompt) => {
         const text = "only the newest month";
         pane.onSent = (key) => {
           if (key.startsWith("text:")) pane.screen = plain("one-typed").replace(text, extra ? text + "\n\n       plus a second paragraph" : text);
-          if (key === "enter") pane.screen = "❯";
+          if (key === "enter") dismiss(pane);
         };
         const result = await answer(prompt.id, { custom_text: text });
         expect(pane.sent).toEqual(["ctrl+k", "ctrl+u", `text:${text}`, ...(extra ? [] : ["enter"])]);
@@ -791,11 +746,10 @@ describe("an answer and the menu it was made for (2/4)", () => {
       expect(await card()).toBeNull();
     });
     await withPane("codex", "blocked", codexLevels(1), async (pane) => {
-      pane.onSent = (sent) => { if (sent === "down") pane.screen = codexLevels(2); };
+      pane.onSent = (sent) => { if (sent === "down") pane.screen = codexLevels(2); else if (sent === "text:s") dismiss(pane); };
       const prompt = (await card())!;
       expect(prompt.fallback).toBeUndefined();
-      expect(await answer(prompt.id, { option_index: 2 })).toEqual({ status: 200, code: undefined });
-      expect(pane.sent).toEqual(["down", "text:s"]);
+      await expectAnswer(pane, prompt.id, { option_index: 2 }, 200, ["down", "text:s"]);
     });
   });
 
@@ -820,8 +774,7 @@ describe("an answer and the menu it was made for (2/4)", () => {
       expect(pane.sent).toEqual(["enter"]);
       pane.replyLostOn = undefined;
       expect((await card())!.id).not.toBe(first.id);
-      expect(await answer(first.id, { option_index: 0 })).toEqual({ status: 409, code: "prompt_changed" });
-      expect(pane.sent).toEqual(["enter"]);
+      await expectAnswer(pane, first.id, { option_index: 0 }, 409, ["enter"]);
     });
   });
 
@@ -829,8 +782,17 @@ describe("an answer and the menu it was made for (2/4)", () => {
     await withPane("codex", "blocked", menu(RESUME), async (pane) => {
       pane.more = 257;
       const first = (await card())!;
-      for (let index = 2; index <= 258; index += 1) expect(await card(undefined, `p_${index}`)).not.toBeNull();
-      expect((await card())!.id).toBe(first.id);
+      // Fill the registry directly between the first and last route reads. Each live pane owns a distinct asking.
+      const prompt = parseInteractivePrompt("codex", pane.screen)!;
+      const ids = new Set([first.id]);
+      try {
+        for (let index = 2; index < 258; index++) ids.add(asked(`p_${index}`, { ...prompt }, 0)!.id);
+        ids.add((await card(undefined, "p_258"))!.id);
+        expect(ids.size).toBe(258);
+        expect((await card())!.id).toBe(first.id);
+      } finally {
+        for (let index = 2; index <= 258; index++) forgetPromptAsking(`p_${index}`);
+      }
     });
   }, 20_000);
 
@@ -838,8 +800,7 @@ describe("an answer and the menu it was made for (2/4)", () => {
     await withPane("codex", "blocked", menu(RESUME), async (pane) => {
       const first = (await card())!;
       promptWaitEnded("p_1");
-      expect(await answer(first.id, { option_index: 0 })).toEqual({ status: 409, code: "prompt_changed" });
-      expect(pane.sent).toEqual([]);
+      await expectAnswer(pane, first.id, { option_index: 0 }, 409, []);
       expect((await card())!.id).not.toBe(first.id);
     });
   });

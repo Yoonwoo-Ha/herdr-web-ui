@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import * as fsSync from "node:fs";
 import * as fsPromises from "node:fs/promises";
@@ -1944,24 +1945,21 @@ describe("claudeSessionTempDir", () => {
 
 // a sandbox wrapper's hint names the store of the Claude it runs outside the pane's job (#3931)
 describe.skipIf(process.platform !== "linux")("hintedClaudeSource", () => {
-  it("takes the store the hinted processes name, and none while a live process's environment cannot be read", async () => {
-    const root = mkdtempSync(join(tmpdir(), "claude-hint-"));
-    try {
-      const store = join(root, "store");
-      mkdirSync(store);
-      const gone = Bun.spawn(["true"]);
-      await gone.exited;
-      const hinted = 4_000_000;
-      mkdirSync(join(root, "proc", String(hinted)), { recursive: true });
-      writeFileSync(join(root, "proc", String(hinted), "environ"), `PATH=/usr/bin\0HERDR_AGENT=claude\0CLAUDE_CONFIG_DIR=${store}\0`);
-      const proc = join(root, "proc");
-      expect((await hintedClaudeSource([{ pid: hinted }, { pid: gone.pid }], { proc }))?.legacy).toBe(store);
-      // this test's own process is alive and has no environ in the fake /proc: it may carry another store
-      await expect(hintedClaudeSource([{ pid: hinted }, { pid: process.pid }], { proc })).rejects.toBeInstanceOf(AmbiguousClaudeStore);
-      await expect(hintedClaudeSource([{ pid: process.pid }], { proc })).rejects.toBeInstanceOf(AmbiguousClaudeStore);
-      expect(await hintedClaudeSource([{ pid: gone.pid }], { proc })).toBeNull();
-    } finally { rmSync(root, { recursive: true, force: true }); }
-  });
+  it("takes the store the hinted processes name, and none while a live process's environment cannot be read", () => withTempDir("claude-hint-", async (root) => {
+    const store = join(root, "store");
+    mkdirSync(store);
+    const gone = Bun.spawn(["true"]);
+    await gone.exited;
+    const hinted = 4_000_000;
+    mkdirSync(join(root, "proc", String(hinted)), { recursive: true });
+    writeFileSync(join(root, "proc", String(hinted), "environ"), `PATH=/usr/bin\0HERDR_AGENT=claude\0CLAUDE_CONFIG_DIR=${store}\0`);
+    const proc = join(root, "proc");
+    expect((await hintedClaudeSource([{ pid: hinted }, { pid: gone.pid }], { proc }))?.legacy).toBe(store);
+    // this test's own process is alive and has no environ in the fake /proc: it may carry another store
+    await expect(hintedClaudeSource([{ pid: hinted }, { pid: process.pid }], { proc })).rejects.toBeInstanceOf(AmbiguousClaudeStore);
+    await expect(hintedClaudeSource([{ pid: process.pid }], { proc })).rejects.toBeInstanceOf(AmbiguousClaudeStore);
+    expect(await hintedClaudeSource([{ pid: gone.pid }], { proc })).toBeNull();
+  }));
 
   it("passes over a same-UID unreadable child of a hinted process, regardless of process order (#5103)", async () => {
     const uid = process.getuid!();
