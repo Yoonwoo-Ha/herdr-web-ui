@@ -1,11 +1,11 @@
-import { afterAll, describe, expect, it, spyOn } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { AgentInfo } from "../../../../packages/protocol/runtime-api.ts";
+import type { AgentInfo, PaneProcessInfoProcess } from "../../../../packages/protocol/runtime-api.ts";
 import { isCmdProcess } from "../../../../packages/hc/agent-identity.ts";
-import { cmdContextWindow, cmdSlug, cmdTranscriptInStore, unwrittenSession } from "./cmd.ts";
+import { cmdContextWindow, cmdSlug, cmdTranscriptInStore, type cmdTranscriptPath, unwrittenSession } from "./cmd.ts";
 import { transcriptPage } from "../../panes/transcript-pages.ts";
 import { OpenCodePromptState } from "../opencode/opencode-prompt.ts";
 import { parseFallbackPrompt } from "../../dialogs/fallback.ts";
@@ -110,7 +110,7 @@ describe("Command Code session resolution", () => {
     tab_id: "tab", terminal_id: "terminal", workspace_id: "workspace",
   } satisfies AgentInfo;
 
-  const cases: { name: string; changes: Partial<AgentInfo>; processes?: unknown[]; expected: unknown }[] = [
+  const cases: { name: string; changes: Partial<AgentInfo>; processes?: PaneProcessInfoProcess[]; expected: Awaited<ReturnType<typeof cmdTranscriptPath>> }[] = [
     { name: "resolves the process project when the shell is elsewhere", changes: {}, expected: { path } },
     { name: "resolves an unwritten session in the process project", changes: { agent_session: { ...report, value: fresh } }, expected: { unwritten: { id: "fresh", path: fresh } } },
     { name: "falls back when the process cwd is absent", changes: { cwd: agentCwd, foreground_cwd: null }, expected: { path } },
@@ -135,20 +135,25 @@ describe("Command Code session resolution", () => {
     { name: "keeps herdr's report over the mod binding", changes: { agent_session: { ...report, value: shellPath } }, processes: [cmdProcess(4242)], expected: { path: shellPath } },
   ];
 
-  it.each(cases)("$name", async ({ changes, processes = [], expected }) => {
+  // Bun reads the home directory at process startup. All lookups use the same read-only store.
+  let resolved: unknown[];
+  beforeAll(() => {
+    const queries = cases.map(({ changes, processes = [] }) => ({ agent: { ...agent, ...changes }, processes }));
     const script = `const { cmdTranscriptPath } = await import(${JSON.stringify(join(import.meta.dir, "cmd.ts"))});
-      console.log(JSON.stringify(await cmdTranscriptPath("cmd-pane", { agent: ${JSON.stringify({ ...agent, ...changes })}, processes: ${JSON.stringify(processes)} })));`;
-    const child = Bun.spawn([process.execPath, "-e", script], {
-      env: { ...process.env, HOME: root, USERPROFILE: root },
-      stdout: "pipe", stderr: "pipe", timeout: 5_000,
+      const results = [];
+      for (const options of ${JSON.stringify(queries)}) results.push({ result: await cmdTranscriptPath("cmd-pane", options) });
+      console.log(JSON.stringify(results));`;
+    const child = Bun.spawnSync([process.execPath, "-e", script], {
+      env: { ...process.env, HOME: root, USERPROFILE: root }, stdout: "pipe", stderr: "pipe", timeout: 5_000,
     });
-    const [stdout, stderr, exitCode] = await Promise.all([
-      new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
-    ]);
-    expect(stderr).toBe("");
-    expect(exitCode).toBe(0);
-    expect(JSON.parse(stdout)).toEqual(expected);
+    expect(child.stderr.toString()).toBe("");
+    expect(child.exitCode).toBe(0);
+    resolved = JSON.parse(child.stdout.toString());
+    expect(resolved).toHaveLength(cases.length);
   });
+  for (const [index, { name, expected }] of cases.entries()) {
+    it(name, () => { expect(resolved[index]).toEqual({ result: expected }); });
+  }
 });
 
 // Command Code's own record shapes: a prompt, an assistant turn whose thinking and prose sit

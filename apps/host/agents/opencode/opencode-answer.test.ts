@@ -55,6 +55,13 @@ async function fixture(run: (f: {
   const answerUrl = new URL("http://localhost/api/pane/prompt/answer");
   const counted = { answers: 0, ways: [] as (string | null)[] };
   const options = { openCodeStateDir: root, onAnswering: () => (way: string | null) => { counted.ways.push(way); if (way !== null) counted.answers += 1; } };
+  // Check each card and answer, including errors, for private service details.
+  const publicText = async (response: Response) => {
+    const text = await response.text();
+    expect(text).not.toContain("fixture-password");
+    expect(text).not.toContain(service.url.origin);
+    return text;
+  };
   const f = {
     counted,
     serviceFile: join(root, "service.json"),
@@ -75,15 +82,13 @@ async function fixture(run: (f: {
     async readResponse() {
       const response = await handlePromptRequest(new Request(url), url, options);
       if (!response) throw new Error("Missing prompt response");
+      if (!response.ok) await publicText(response.clone());
       return response;
     },
     async read() {
-      const response = await handlePromptRequest(new Request(url), url, options);
-      expect(response?.status).toBe(200);
-      const text = await response!.text();
-      expect(text).not.toContain("fixture-password");
-      expect(text).not.toContain(service.url.origin);
-      const { prompt } = JSON.parse(text) as { prompt: InteractivePrompt };
+      const response = await f.readResponse();
+      expect(response.status).toBe(200);
+      const { prompt } = JSON.parse(await publicText(response)) as { prompt: InteractivePrompt };
       return prompt;
     },
     watch(state: OpenCodePromptState, value: string) {
@@ -95,9 +100,7 @@ async function fixture(run: (f: {
         method: "POST", signal: signal ?? null, body: JSON.stringify({ pane_id: paneId, prompt_id: prompt.id, ...choice }),
       }), answerUrl, options);
       expect(response).not.toBeNull();
-      const text = await response!.clone().text();
-      expect(text).not.toContain("fixture-password");
-      expect(text).not.toContain(service.url.origin);
+      await publicText(response!.clone());
       return response!;
     },
   };
@@ -174,7 +177,7 @@ describe("OpenCode answer ordering", () => {
         expect((await f.answer({ ...prompt, id: `${prompt.id}-stale` }, { custom_text: "answered" })).status).toBe(409);
         expect(f.counted.answers).toBe(0);
         expect((await f.answer(prompt, { custom_text: "answered" })).status).toBe(200);
-        expect(f.replies).toHaveLength(1);
+        expect(f.replies).toEqual([{ answer: { q0: "answered" } }]);
         expect(f.counted.answers).toBe(1);
         expect(f.counted.ways.at(-1)).toBe("native");
       });
@@ -249,13 +252,6 @@ describe("OpenCode answer ordering", () => {
     });
   });
 
-  it("never returns service credentials or location in GET and POST responses", async () => {
-    await fixture(async (f) => {
-      f.forms[0]!.fields.length = 1;
-      expect((await f.answer(await f.read(), { custom_text: "first" })).status).toBe(200);
-      expect(f.replies).toEqual([{ answer: { q0: "first" } }]);
-    });
-  });
   it.each(["switch", "close", "abort"] as const)("refuses an answer when %s happens during form lookup", async (change) => {
     await fixture(async (f) => {
       f.forms[0]!.fields.length = 1;

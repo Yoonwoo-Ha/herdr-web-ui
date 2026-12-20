@@ -794,8 +794,10 @@ describe("OpenCode 2.4 split assistant content", () => {
 describe("where a page starts", () => {
   it("pages a store the same way through the fallback that measures rows without octet_length", () => {
     const s = store();
-    s.prompt("big");
-    for (let n = 0; n < 3; n++) s.add("assistant", { time: { created: T0 }, content: [{ type: "text", text: `${n}${"é".repeat(3_000_000)}` }] });
+    // 9 million characters, 18 million bytes. A character count would fit the whole exchange
+    // on the 16 MiB page and leave no cursor, even if both SQL implementations agreed.
+    s.prompt("ascii");
+    for (let n = 0; n < 3; n++) s.add("assistant", { time: { created: T0 }, content: [{ type: "text", text: `${n} 한국어 🦀 ${"é".repeat(3_000_000)}` }] });
     const read = (rowSize: (typeof OPENCODE_ROW_SIZE)[keyof typeof OPENCODE_ROW_SIZE]) => {
       forgetOpencodeState();
       const newest = page(opencodeConversation(s.path, s.session, {}, rowSize));
@@ -804,20 +806,8 @@ describe("where a page starts", () => {
     };
     const bytes = read(OPENCODE_ROW_SIZE.bytes);
     expect(bytes.newest[0]).not.toBeNull();
+    expect(bytes.older).toEqual([null, ["user", "assistant"]]);
     expect(bytes).toEqual(read(OPENCODE_ROW_SIZE.octets));
-  });
-
-  it("measures a row in bytes without octet_length too", () => {
-    // macOS's own SQLite, which Bun uses there, can predate octet_length (3.43): the fallback must count bytes
-    const s = store();
-    s.prompt("ascii");
-    s.prompt("multibyte: é ü 한국어 🦀");
-    s.add("assistant", { time: { created: T0 }, content: [{ type: "text", text: "x".repeat(70_000) }] });
-    const sizes = s.db.query<{ data: string; bytes: number }, [string]>(
-      "SELECT data, length(CAST(data AS BLOB)) AS bytes FROM session_message WHERE session_id = ?",
-    ).all(s.session);
-    expect(sizes.length).toBe(3);
-    for (const size of sizes) expect(size.bytes).toBe(Buffer.byteLength(size.data, "utf8"));
   });
 
   const rows = (...spec: [string, number][]): RowMeta[] => spec.map(([type, size], index) => ({ id: `msg_${index}`, seq: (spec.length - index) * 2, type, updated: 0, size }));

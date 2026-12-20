@@ -364,14 +364,23 @@ describe("AgentSidebar fold memory", () => {
   afterEach(closePage);
 
   const inactive: SidebarFilter = { query: "", active: false, machines: new Map(), matches: 0 };
-  const view = (filter: SidebarFilter) => <SettingsProvider>
-    <SidebarFilterProvider value={{ filter, reportBranches: () => {} }}>
-      <AgentSidebar machines={roster()} selectedMachineId="local" selectedPaneId={null} stateWord={(machine) => machine.state} onSelect={() => {}} />
-    </SidebarFilterProvider>
-  </SettingsProvider>;
+  const renderRoster = (machines = roster(), selected: string | null = null, filter = inactive) => page.render(
+    <SettingsProvider>
+      <SidebarFilterProvider value={{ filter, reportBranches: () => {} }}>
+        <AgentSidebar machines={machines} selectedMachineId="local" selectedPaneId={selected} stateWord={(machine) => machine.state} onSelect={() => {}} />
+      </SidebarFilterProvider>
+    </SettingsProvider>,
+  );
+  const withStatuses = (overrides: Record<string, AgentStatus>) => roster().map((machine) => ({
+    ...machine,
+    snapshot: machine.snapshot === null ? null : {
+      ...machine.snapshot,
+      panes: machine.snapshot.panes.map((pane) => overrides[pane.pane_id] ? { ...pane, agent_status: overrides[pane.pane_id] } : pane),
+    },
+  }));
 
   async function mount(filter = inactive) {
-    await page.render(view(filter));
+    await renderRoster(roster(), null, filter);
     const toggle = () => one(".agent-section-toggle.sidebar-section-label");
     return {
       expanded: (): boolean => expanded(toggle()),
@@ -417,9 +426,7 @@ describe("AgentSidebar fold memory", () => {
     const parents: Record<string, string> = { "w1E:p1": "w1C:p1", "w1F:p1": "w1D:p1" };
     const machines = roster().map((machine) => machine.snapshot === null ? machine : { ...machine, snapshot: { ...machine.snapshot, panes: machine.snapshot.panes.map((pane) => parents[pane.pane_id] ? { ...pane, parent_pane_id: parents[pane.pane_id] } : pane) } });
     machines.push({ id: "pc2", name: "laptop", kind: "ssh", enabled: true, state: "connecting", error: null, snapshot: null } as Machine);
-    await page.render(<SettingsProvider><SidebarFilterProvider value={{ filter: inactive, reportBranches: () => {} }}>
-        <AgentSidebar machines={machines} selectedMachineId="local" selectedPaneId={null} stateWord={(machine) => machine.state} onSelect={() => {}} />
-      </SidebarFilterProvider></SettingsProvider>);
+    await renderRoster(machines);
     const line = (agent: string) => one(`li[data-helpers-of="local:${agent}"] button`);
     expect(expanded(line("w1C:p1"))).toBe(false);
     stored.set("ovis:agents-helpers-open", JSON.stringify(["pc2:w1:p1", "local:gone:p1", "local:w1D:p1"]));
@@ -829,12 +836,7 @@ describe("AgentSidebar fold memory", () => {
       ...machine,
       snapshot: machine.snapshot === null ? null : { ...machine.snapshot, panes: machine.snapshot.panes.map((pane) => pane.pane_id === paneId ? { ...pane, agent_status: blocked ? "blocked" as const : "working" as const } : pane) },
     }));
-    const grouped = (machines: Machine[]) => <SettingsProvider>
-      <SidebarFilterProvider value={{ filter: inactive, reportBranches: () => {} }}>
-        <AgentSidebar machines={machines} selectedMachineId="local" selectedPaneId={null} stateWord={(machine) => machine.state} onSelect={() => {}} />
-      </SidebarFilterProvider>
-    </SettingsProvider>;
-    await page.render(grouped(blockedRoster(false)));
+    await renderRoster(blockedRoster(false));
     const list = () => one(".agent-list.agent-list-grouped");
     const groupOf = (pane: string): string | undefined => {
       let group: string | undefined;
@@ -845,17 +847,14 @@ describe("AgentSidebar fold memory", () => {
       return undefined;
     };
     expect(groupOf(paneId)).toBe("working");
-    await page.render(grouped(blockedRoster(true)));
+    await renderRoster(blockedRoster(true));
     expect(groupOf(paneId)).toBe("blocked");
     expect(all(".agent-list:not(.agent-list-grouped)")).toHaveLength(0);
   });
 
   it("holds a row under its state group's heading while the pointer is in the list, its own mark saying the new state, and moves it once the pointer leaves", async () => {
     stored.set("ovis:agent-groups", "true");
-    const inState = (status: AgentStatus) => roster().map((machine) => ({
-      ...machine,
-      snapshot: machine.snapshot === null ? null : { ...machine.snapshot, panes: machine.snapshot.panes.map((pane) => pane.pane_id === paneId ? { ...pane, agent_status: status } : pane) },
-    }));
+    const inState = (status: AgentStatus) => withStatuses({ [paneId]: status });
     const drawn = (): string[] => [...one(".agent-list.agent-list-grouped").children]
       .map((child) => child.className === "agent-group-label" ? `# ${child.getAttribute("data-group")}` : `${child.getAttribute("data-pane")}${child.getAttribute("data-state-own") === "" ? " (own)" : ""}`);
     await page.render(groupedList(inactive, inState("working")));
@@ -870,10 +869,7 @@ describe("AgentSidebar fold memory", () => {
 
   it("shows a held row through its folded group while its new state's group is open, so a wait that began during the hold is seen", async () => {
     stored.set("ovis:agent-groups", "true");
-    const inState = (status: AgentStatus) => roster().map((machine) => ({
-      ...machine,
-      snapshot: machine.snapshot === null ? null : { ...machine.snapshot, panes: machine.snapshot.panes.map((pane) => pane.pane_id === "w1E:p1" ? { ...pane, agent_status: status } : pane) },
-    }));
+    const inState = (status: AgentStatus) => withStatuses({ "w1E:p1": status });
     await page.render(groupedList(inactive, inState("idle")));
     expect(foldedRows()).toEqual(["w1E:p1", "w1F:p1"]);
 
@@ -964,23 +960,15 @@ describe("AgentSidebar fold memory", () => {
 
   it("hands a row's focus to its group's heading when its new state files it under a folded group, and takes no focus the reader has put elsewhere (#3505)", async () => {
     stored.set("ovis:agent-groups", "true");
-    const inState = (status: AgentStatus) => roster().map((machine) => ({
-      ...machine,
-      snapshot: machine.snapshot === null ? null : { ...machine.snapshot, panes: machine.snapshot.panes.map((pane) => pane.pane_id === paneId ? { ...pane, agent_status: status } : pane) },
-    }));
-    const grouped = (machines: Machine[]) => <SettingsProvider>
-      <SidebarFilterProvider value={{ filter: inactive, reportBranches: () => {} }}>
-        <AgentSidebar machines={machines} selectedMachineId="local" selectedPaneId={null} stateWord={(machine) => machine.state} onSelect={() => {}} />
-      </SidebarFilterProvider>
-    </SettingsProvider>;
-    await page.render(grouped(inState("working")));
+    const inState = (status: AgentStatus) => withStatuses({ [paneId]: status });
+    await renderRoster(inState("working"));
     const hidden = (): boolean => rowOf(paneId).hidden;
     const idleHeading = () => one('li[class="agent-group-label"][data-group="idle"] button');
     const focusHeading = spyOn(idleHeading(), "focus");
     const composer = page.window.document.createElement("textarea");
     page.window.document.body.append(composer);
     const control = () => rowOf(paneId).querySelector<HTMLButtonElement>(".agent-select")!;
-    const becomes = (status: AgentStatus) => page.render(grouped(inState(status)));
+    const becomes = (status: AgentStatus) => renderRoster(inState(status));
     const rowTakesFocus = () => act(async () => { control().focus(); });
     expect(idleHeading().getAttribute("aria-expanded")).toBe("false");
 
@@ -1023,17 +1011,12 @@ describe("AgentSidebar fold memory", () => {
         pane.pane_id === paneId ? { ...pane, tokens: { role: "background" }, agent_status: blocked ? "blocked" as const : "working" as const }
         : pane.pane_id === "w1E:p1" ? { ...pane, tokens: { role: "background" } } : pane) },
     }));
-    const view = (machines: Machine[]) => <SettingsProvider>
-      <SidebarFilterProvider value={{ filter: inactive, reportBranches: () => {} }}>
-        <AgentSidebar machines={machines} selectedMachineId="local" selectedPaneId={null} stateWord={(machine) => machine.state} onSelect={() => {}} />
-      </SidebarFilterProvider>
-    </SettingsProvider>;
-    await page.render(view(tagged(false)));
+    await renderRoster(tagged(false));
     const row = () => one(`li[data-pane="${paneId}"]`);
     const order = () => all("li[data-pane], li.agent-background-label").map((node) => node.getAttribute("data-pane") ?? "BG");
     expect(order().indexOf(paneId)).toBeGreaterThan(order().indexOf("BG"));
     const before = row();
-    await page.render(view(tagged(true)));
+    await renderRoster(tagged(true));
     expect(order().indexOf(paneId)).toBeLessThan(order().indexOf("BG"));
     expect(row()).toBe(before);
   });
@@ -1116,9 +1099,7 @@ describe("AgentSidebar fold memory", () => {
 
   it("applies a sort chosen from the list's head at once, though the pointer and the focus that chose it are in the list (#3439's hold)", async () => {
     stored.set("ovis:settings", JSON.stringify({ agentOrder: "workspace", sidebarRows: "two" }));
-    await page.render(<SettingsProvider><SidebarFilterProvider value={{ filter: inactive, reportBranches: () => {} }}>
-      <AgentSidebar machines={roster()} selectedMachineId="local" selectedPaneId={null} stateWord={(machine) => machine.state} onSelect={() => {}} />
-    </SidebarFilterProvider></SettingsProvider>);
+    await renderRoster();
     const order = () => all("li[data-pane]").map((node) => node.dataset.pane ?? "");
     const sortButton = () => one(".agent-sort-toggle");
     // a real click: the pointer is over the list and the menu hands the focus back to the sort button
@@ -1133,67 +1114,42 @@ describe("AgentSidebar fold memory", () => {
     expect(order()).toEqual(workspaceOrder);
   });
 
+  const visibleRows = () => all("li[data-pane]:not([hidden]), li.agent-background-label.agent-resting-label:not([hidden])");
+  const drawnEntries = () => visibleRows().map((node) => node.getAttribute("data-pane") ?? "RESTING");
+  const drawnTree = () => visibleRows().map((node) => [node.getAttribute("data-pane") ?? "RESTING", Number(node.getAttribute("data-depth"))]);
+  const restingLabel = () => label(one(".agent-background-label.agent-resting-label span"));
+  const focusableSection = () => { const section = one("section"); section.tabIndex = -1; return section; };
+
   it("a resting row that starts to wait while the pointer or focus is in the list shows through the closed resting line in its place, and moves up once they leave (#3439)", async () => {
     stored.set("ovis:settings", JSON.stringify({ agentOrder: "waiting" }));
-    const withStatuses = (overrides: Record<string, AgentStatus>) => roster().map((machine) => ({
-      ...machine,
-      snapshot: machine.snapshot === null ? null : {
-        ...machine.snapshot,
-        panes: machine.snapshot.panes.map((pane) => overrides[pane.pane_id] ? { ...pane, agent_status: overrides[pane.pane_id] } : pane),
-      },
-    }));
-    const renderList = (machines: Machine[]) => <SettingsProvider>
-      <SidebarFilterProvider value={{ filter: inactive, reportBranches: () => {} }}>
-        <AgentSidebar machines={machines} selectedMachineId="local" selectedPaneId={paneId} stateWord={(machine) => machine.state} onSelect={() => {}} />
-      </SidebarFilterProvider>
-    </SettingsProvider>;
-    await page.render(renderList(roster()));
-    const section = () => { const section = one("section"); section.tabIndex = -1; return section; };
-    const drawnEntries = () => all("li[data-pane]:not([hidden]), li.agent-background-label.agent-resting-label:not([hidden])")
-      .map((node) => node.getAttribute("data-pane") ?? "RESTING");
-    const restingLabel = () => label(one(".agent-background-label.agent-resting-label span"));
+    await renderRoster(roster(), paneId);
     expect(drawnEntries()).toEqual(["w1D:p1", "w1C:p1", "RESTING"]);
     expect(restingLabel()).toBe("+2 ready");
 
-    await act(async () => { pointer(section(), "pointerover"); });
-    await page.render(renderList(withStatuses({ "w1E:p1": "blocked" })));
+    await act(async () => { pointer(focusableSection(), "pointerover"); });
+    await renderRoster(withStatuses({ "w1E:p1": "blocked" }), paneId);
     expect(drawnEntries()).toEqual(["w1D:p1", "w1C:p1", "RESTING", "w1E:p1"]);
     expect(restingLabel()).toBe("+1 ready");
-    await act(async () => { pointer(section(), "pointerout"); });
+    await act(async () => { pointer(focusableSection(), "pointerout"); });
     expect(drawnEntries()).toEqual(["w1D:p1", "w1E:p1", "w1C:p1", "RESTING"]);
 
-    await act(async () => { section().focus(); });
-    await page.render(renderList(withStatuses({ "w1E:p1": "blocked", "w1F:p1": "blocked" })));
+    await act(async () => { focusableSection().focus(); });
+    await renderRoster(withStatuses({ "w1E:p1": "blocked", "w1F:p1": "blocked" }), paneId);
     // the last row under the line waits too: the line holds none and is not drawn
     expect(drawnEntries()).toEqual(["w1D:p1", "w1E:p1", "w1C:p1", "w1F:p1"]);
-    await act(async () => { section().blur(); });
+    await act(async () => { focusableSection().blur(); });
     expect(drawnEntries()).toEqual(["w1D:p1", "w1E:p1", "w1F:p1", "w1C:p1"]);
   });
 
   it("a resting row that starts to work while the pointer is in the list shows through the closed resting line, which no longer counts it as ready", async () => {
     stored.set("ovis:settings", JSON.stringify({ agentOrder: "waiting" }));
-    const withStatuses = (overrides: Record<string, AgentStatus>) => roster().map((machine) => ({
-      ...machine,
-      snapshot: machine.snapshot === null ? null : {
-        ...machine.snapshot,
-        panes: machine.snapshot.panes.map((pane) => overrides[pane.pane_id] ? { ...pane, agent_status: overrides[pane.pane_id] } : pane),
-      },
-    }));
-    const renderList = (machines: Machine[]) => <SettingsProvider>
-      <SidebarFilterProvider value={{ filter: inactive, reportBranches: () => {} }}>
-        <AgentSidebar machines={machines} selectedMachineId="local" selectedPaneId={paneId} stateWord={(machine) => machine.state} onSelect={() => {}} />
-      </SidebarFilterProvider>
-    </SettingsProvider>;
-    await page.render(renderList(roster()));
+    await renderRoster(roster(), paneId);
     const section = () => one("section");
-    const drawnEntries = () => all("li[data-pane]:not([hidden]), li.agent-background-label.agent-resting-label:not([hidden])")
-      .map((node) => node.getAttribute("data-pane") ?? "RESTING");
-    const restingLabel = () => label(one(".agent-background-label.agent-resting-label span"));
     expect(drawnEntries()).toEqual(["w1D:p1", "w1C:p1", "RESTING"]);
     expect(restingLabel()).toBe("+2 ready");
 
     await act(async () => { pointer(section(), "pointerover"); });
-    await page.render(renderList(withStatuses({ "w1E:p1": "working" })));
+    await renderRoster(withStatuses({ "w1E:p1": "working" }), paneId);
     expect(drawnEntries()).toEqual(["w1D:p1", "w1C:p1", "RESTING", "w1E:p1"]);
     expect(restingLabel()).toBe("+1 ready");
     await act(async () => { pointer(section(), "pointerout"); });
@@ -1202,28 +1158,14 @@ describe("AgentSidebar fold memory", () => {
 
   it("hands the resting line's focus to the row that takes its place when its last row starts to wait, so leaving the list still ends the hold (#3439)", async () => {
     stored.set("ovis:settings", JSON.stringify({ agentOrder: "waiting" }));
-    const withStatuses = (overrides: Record<string, AgentStatus>) => roster().map((machine) => ({
-      ...machine,
-      snapshot: machine.snapshot === null ? null : {
-        ...machine.snapshot,
-        panes: machine.snapshot.panes.map((pane) => overrides[pane.pane_id] ? { ...pane, agent_status: overrides[pane.pane_id] } : pane),
-      },
-    }));
-    const renderList = (machines: Machine[]) => <SettingsProvider>
-      <SidebarFilterProvider value={{ filter: inactive, reportBranches: () => {} }}>
-        <AgentSidebar machines={machines} selectedMachineId="local" selectedPaneId={paneId} stateWord={(machine) => machine.state} onSelect={() => {}} />
-      </SidebarFilterProvider>
-    </SettingsProvider>;
-    await page.render(renderList(withStatuses({ "w1E:p1": "working" })));
-    const drawnEntries = () => all("li[data-pane]:not([hidden]), li.agent-background-label.agent-resting-label:not([hidden])")
-      .map((node) => node.getAttribute("data-pane") ?? "RESTING");
+    await renderRoster(withStatuses({ "w1E:p1": "working" }), paneId);
     const line = () => one(".agent-background-label.agent-resting-label button");
     const outside = page.window.document.createElement("button");
     page.window.document.body.append(outside);
     expect(drawnEntries()).toEqual(["w1D:p1", "w1C:p1", "w1E:p1", "RESTING"]);
 
     await act(async () => { line().focus(); });
-    await page.render(renderList(withStatuses({ "w1E:p1": "working", "w1F:p1": "blocked" })));
+    await renderRoster(withStatuses({ "w1E:p1": "working", "w1F:p1": "blocked" }), paneId);
     expect(drawnEntries()).toEqual(["w1D:p1", "w1C:p1", "w1E:p1", "w1F:p1"]);
     expect(page.window.document.activeElement?.closest("li[data-pane]")?.getAttribute("data-pane") ?? null).toBe("w1F:p1");
 
@@ -1233,35 +1175,19 @@ describe("AgentSidebar fold memory", () => {
 
   it("an active row turning idle while the pointer or focus is in the list keeps its place above the resting line, which counts the rows under it, until both leave", async () => {
     stored.set("ovis:settings", JSON.stringify({ agentOrder: "waiting" }));
-    const withStatuses = (overrides: Record<string, AgentStatus>) => roster().map((machine) => ({
-      ...machine,
-      snapshot: machine.snapshot === null ? null : {
-        ...machine.snapshot,
-        panes: machine.snapshot.panes.map((pane) => overrides[pane.pane_id] ? { ...pane, agent_status: overrides[pane.pane_id] } : pane),
-      },
-    }));
-    const renderList = (machines: Machine[]) => <SettingsProvider>
-      <SidebarFilterProvider value={{ filter: inactive, reportBranches: () => {} }}>
-        <AgentSidebar machines={machines} selectedMachineId="local" selectedPaneId={paneId} stateWord={(machine) => machine.state} onSelect={() => {}} />
-      </SidebarFilterProvider>
-    </SettingsProvider>;
-    await page.render(renderList(roster()));
-    const section = () => { const section = one("section"); section.tabIndex = -1; return section; };
-    const drawnEntries = () => all("li[data-pane]:not([hidden]), li.agent-background-label.agent-resting-label:not([hidden])")
-      .map((node) => node.getAttribute("data-pane") ?? "RESTING");
-    const restingLabel = () => label(one(".agent-background-label.agent-resting-label span"));
+    await renderRoster(roster(), paneId);
     expect(drawnEntries()).toEqual(["w1D:p1", "w1C:p1", "RESTING"]);
     expect(restingLabel()).toBe("+2 ready");
 
-    await act(async () => { pointer(section(), "pointerover"); section().focus(); });
-    await page.render(renderList(withStatuses({ [paneId]: "idle", "w1D:p1": "idle" })));
+    await act(async () => { pointer(focusableSection(), "pointerover"); focusableSection().focus(); });
+    await renderRoster(withStatuses({ [paneId]: "idle", "w1D:p1": "idle" }), paneId);
     expect(drawnEntries()).toEqual(["w1D:p1", "w1C:p1", "RESTING"]);
     expect(restingLabel()).toBe("+2 ready");
 
-    await act(async () => { pointer(section(), "pointerout"); });
+    await act(async () => { pointer(focusableSection(), "pointerout"); });
     expect(drawnEntries()).toEqual(["w1D:p1", "w1C:p1", "RESTING"]);
 
-    await act(async () => { section().blur(); });
+    await act(async () => { focusableSection().blur(); });
     expect(drawnEntries()).toEqual(["RESTING", "w1C:p1"]);
     expect(restingLabel()).toBe("+4 ready");
   });
@@ -1273,20 +1199,12 @@ describe("AgentSidebar fold memory", () => {
       ...machine.snapshot, panes: machine.snapshot.panes.map((pane) => pane.pane_id === "w1D:p1" ? { ...pane, agent_status: parent }
         : pane.pane_id === "w1E:p1" ? { ...pane, agent_status: helper, parent_pane_id: "w1D:p1" } : pane),
     } }));
-    const renderList = (machines: Machine[]) => <SettingsProvider>
-      <SidebarFilterProvider value={{ filter: inactive, reportBranches: () => {} }}>
-        <AgentSidebar machines={machines} selectedMachineId="local" selectedPaneId={null} stateWord={(machine) => machine.state} onSelect={() => {}} />
-      </SidebarFilterProvider>
-    </SettingsProvider>;
-    await page.render(renderList(family("working", "done")));
-    const drawnEntries = () => all("li[data-pane]:not([hidden]), li.agent-background-label.agent-resting-label:not([hidden])")
-      .map((node) => [node.getAttribute("data-pane") ?? "RESTING", Number(node.getAttribute("data-depth"))]);
-    const restingLabel = () => label(one(".agent-background-label.agent-resting-label span"));
-    expect(drawnEntries()).toEqual([["w1C:p1", 0], ["w1D:p1", 0], ["w1E:p1", 1], ["RESTING", 0]]);
+    await renderRoster(family("working", "done"));
+    expect(drawnTree()).toEqual([["w1C:p1", 0], ["w1D:p1", 0], ["w1E:p1", 1], ["RESTING", 0]]);
     expect(restingLabel()).toBe("+1 ready");
 
-    await page.render(renderList(family("idle", "working")));
-    expect(drawnEntries()).toEqual([["w1C:p1", 0], ["w1D:p1", 0], ["w1E:p1", 1], ["RESTING", 0]]);
+    await renderRoster(family("idle", "working"));
+    expect(drawnTree()).toEqual([["w1C:p1", 0], ["w1D:p1", 0], ["w1E:p1", 1], ["RESTING", 0]]);
     expect(restingLabel()).toBe("+1 ready");
   });
 
@@ -1298,30 +1216,21 @@ describe("AgentSidebar fold memory", () => {
       : pane.pane_id === "w1E:p1" ? helper ? [{ ...pane, agent_status: "working" as const, parent_pane_id: "w1D:p1" }] : [] : [pane]));
     const working = (newHelper: boolean) => scene((panes: Panes) => panes.flatMap((pane) => pane.pane_id !== "w1D:p1" ? [pane]
       : [{ ...pane, agent_status: "working" as const }, ...newHelper ? [{ ...pane, pane_id: "w1D:p9", terminal_id: "w1D:p9", agent_status: "done" as const, parent_pane_id: "w1D:p1" }] : []]));
-    const renderList = (machines: Machine[]) => <SettingsProvider>
-      <SidebarFilterProvider value={{ filter: inactive, reportBranches: () => {} }}>
-        <AgentSidebar machines={machines} selectedMachineId="local" selectedPaneId={null} stateWord={(machine) => machine.state} onSelect={() => {}} />
-      </SidebarFilterProvider>
-    </SettingsProvider>;
-    await page.render(renderList(helped(true)));
-    const section = () => { const section = one("section"); section.tabIndex = -1; return section; };
-    const drawnEntries = () => all("li[data-pane]:not([hidden]), li.agent-background-label.agent-resting-label:not([hidden])")
-      .map((node) => [node.getAttribute("data-pane") ?? "RESTING", Number(node.getAttribute("data-depth"))]);
-    const restingLabel = () => label(one(".agent-background-label.agent-resting-label span"));
-    expect(drawnEntries()).toEqual([["w1C:p1", 0], ["w1D:p1", 0], ["w1E:p1", 1], ["RESTING", 0]]);
+    await renderRoster(helped(true));
+    expect(drawnTree()).toEqual([["w1C:p1", 0], ["w1D:p1", 0], ["w1E:p1", 1], ["RESTING", 0]]);
 
-    await act(async () => { pointer(section(), "pointerover"); });
-    await page.render(renderList(helped(false)));
-    expect(drawnEntries()).toEqual([["w1C:p1", 0], ["w1D:p1", 0], ["RESTING", 0]]);
-    await act(async () => { pointer(section(), "pointerout"); });
-    expect(drawnEntries()).toEqual([["w1C:p1", 0], ["RESTING", 0]]);
+    await act(async () => { pointer(focusableSection(), "pointerover"); });
+    await renderRoster(helped(false));
+    expect(drawnTree()).toEqual([["w1C:p1", 0], ["w1D:p1", 0], ["RESTING", 0]]);
+    await act(async () => { pointer(focusableSection(), "pointerout"); });
+    expect(drawnTree()).toEqual([["w1C:p1", 0], ["RESTING", 0]]);
 
-    await page.render(renderList(working(false)));
+    await renderRoster(working(false));
     const before = restingLabel();
-    expect(drawnEntries()).toEqual([["w1C:p1", 0], ["w1D:p1", 0], ["RESTING", 0]]);
-    await act(async () => { pointer(section(), "pointerover"); });
-    await page.render(renderList(working(true)));
-    expect(drawnEntries()).toEqual([["w1C:p1", 0], ["w1D:p1", 0], ["w1D:p9", 1], ["RESTING", 0]]);
+    expect(drawnTree()).toEqual([["w1C:p1", 0], ["w1D:p1", 0], ["RESTING", 0]]);
+    await act(async () => { pointer(focusableSection(), "pointerover"); });
+    await renderRoster(working(true));
+    expect(drawnTree()).toEqual([["w1C:p1", 0], ["w1D:p1", 0], ["w1D:p9", 1], ["RESTING", 0]]);
     expect(restingLabel()).toBe(before);
   });
 
@@ -1330,17 +1239,12 @@ describe("AgentSidebar fold memory", () => {
     type Panes = NonNullable<Machine["snapshot"]>["panes"];
     const helpers = (ids: string[]) => roster().map((machine) => ({ ...machine, snapshot: machine.snapshot && { ...machine.snapshot, panes: machine.snapshot.panes.flatMap((pane): Panes => pane.pane_id !== "w1D:p1" ? [pane]
       : [pane, ...ids.map((id) => ({ ...pane, pane_id: id, terminal_id: id, agent_status: "working" as const, parent_pane_id: "w1D:p1" }))]) } }));
-    const renderList = (machines: Machine[]) => <SettingsProvider>
-      <SidebarFilterProvider value={{ filter: inactive, reportBranches: () => {} }}>
-        <AgentSidebar machines={machines} selectedMachineId="local" selectedPaneId={null} stateWord={(machine) => machine.state} onSelect={() => {}} />
-      </SidebarFilterProvider>
-    </SettingsProvider>;
-    await page.render(renderList(helpers(["w1D:p7", "w1D:p8"])));
+    await renderRoster(helpers(["w1D:p7", "w1D:p8"]));
     const family = () => all('li[data-pane^="w1D:"]')
       .map((node) => [node.getAttribute("data-pane"), node.getAttribute("data-more") === ""]);
     expect(family()).toEqual([["w1D:p1", false], ["w1D:p7", true], ["w1D:p8", false]]);
     await act(async () => { pointer(one("section"), "pointerover"); });
-    await page.render(renderList(helpers(["w1D:p7", "w1D:p8", "w1D:p9"])));
+    await renderRoster(helpers(["w1D:p7", "w1D:p8", "w1D:p9"]));
     expect(family()).toEqual([["w1D:p1", false], ["w1D:p9", true], ["w1D:p7", true], ["w1D:p8", false]]);
   });
 
@@ -1377,17 +1281,10 @@ describe("AgentSidebar fold memory", () => {
     const keepsWorking: SidebarFilter = { query: "pay", active: true, matches: 1, machines: new Map([["local", {
       shown: true, matched: false, workspaces: new Set(), matchedWorkspaces: new Set(), revealedWorkspaces: new Set(), panes: new Set([paneId]), matchedPanes: new Set([paneId]),
     }]]) };
-    const renderList = (filter: SidebarFilter) => <SettingsProvider>
-      <SidebarFilterProvider value={{ filter, reportBranches: () => {} }}>
-        <AgentSidebar machines={roster()} selectedMachineId="local" selectedPaneId={null} stateWord={(machine) => machine.state} onSelect={() => {}} />
-      </SidebarFilterProvider>
-    </SettingsProvider>;
-    await page.render(renderList(keepsWorking));
-    const drawnEntries = () => all("li[data-pane]:not([hidden]), li.agent-background-label.agent-resting-label:not([hidden])")
-      .map((node) => node.getAttribute("data-pane") ?? "RESTING");
+    await renderRoster(roster(), null, keepsWorking);
     expect(drawnEntries()).toEqual([paneId]);
     await act(async () => { pointer(one("section"), "pointerover"); });
-    await page.render(renderList(inactive));
+    await renderRoster();
     expect(drawnEntries()).toEqual(["w1D:p1", paneId, "RESTING"]);
   });
 });

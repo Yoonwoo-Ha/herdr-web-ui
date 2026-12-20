@@ -227,18 +227,26 @@ function runSequence(seed: number, sequence: number, checked: boolean): { events
   let at = 0;
   let state = deepFreeze(initialState(CONFIGS[Math.floor(rnd() * CONFIGS.length)]));
   const history: ModelEvent[] = [];
+  // The frozen keymap usually lasts the whole sequence. Compare it at every step but copy it once per version.
+  let previous: Keymap | undefined;
+  let saved: Keymap | undefined;
   try {
     state = deepFreeze(reduce(state, { type: "world", world: worldFrom(rnd, ids), at }).state);
     for (let i = 0; i < EVENTS_PER_SEQUENCE; i++) {
       at += Math.floor(rnd() * 3000);
       const event = deepFreeze(nextEvent(state, rnd, at, ids));
       history.push(event);
-      const snapshot = checked ? structuredClone({ state, event }) : null;
+      if (checked && state.keymap !== previous) {
+        previous = state.keymap;
+        saved = structuredClone(state.keymap);
+      }
+      const snapshot = checked ? structuredClone({ state: { ...state, keymap: undefined }, event }) : null;
       const step = reduce(state, event);
       if (checked) {
         // (c) pure: the same answer again, and neither input changed
         check(Bun.deepEquals(reduce(state, event), step), "the same state and event give the same step");
-        check(Bun.deepEquals({ state, event }, snapshot), "the inputs are unchanged");
+        check(Bun.deepEquals(state.keymap, saved), "the keymap is unchanged");
+        check(Bun.deepEquals({ state: { ...state, keymap: undefined }, event }, snapshot), "the inputs are unchanged");
         checkPane(state, event, step);
         checkValid(step.state);
       }

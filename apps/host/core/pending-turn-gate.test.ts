@@ -935,7 +935,7 @@ describe("a collector snapshot is judged by when it was asked", () => {
     return { clock, pending, x, y };
   };
 
-  it("takes no second pass of a snapshot over a reading taken after it", () => {
+  it.each([2, 3])("ignores a replay of the snapshot at 2 after a new reading at %d", (observedAt) => {
     const { clock, pending, x } = setup();
     pending.status("p", "idle");
     expect(pending.claim(x, true)).toBe(true);
@@ -945,8 +945,8 @@ describe("a collector snapshot is judged by when it was asked", () => {
     // a reconcile asked after the Enter reads the pane at rest, before X's turn starts
     clock.now = 2;
     pending.baseline("p", "idle", 2);
-    // a later read sees X's turn at work; then the collector replays that older snapshot
-    clock.now = 3;
+    // The reading is newer even if the clock still shows the same millisecond.
+    clock.now = observedAt;
     pending.observe("p", "working", pending.mark("p"));
     pending.baseline("p", "idle", 2);
     expect(pending.next("p")).toBeNull();
@@ -981,24 +981,6 @@ describe("a collector snapshot is judged by when it was asked", () => {
     pending.baseline("p", "idle", 5);
     expect(pending.next("p")).toBeNull();
   });
-});
-
-it("takes no second pass of a snapshot over a read in the same millisecond", () => {
-  let clock = 0;
-  const pending = new PendingInputs<string, null>(() => {}, () => clock, 10);
-  const identity = { agent: "codex", terminalId: "p", session: null };
-  const x = pending.enqueue("a", "p", 1, "X", null, identity);
-  pending.enqueue("a", "p", 2, "Y", null, identity);
-  pending.status("p", "idle");
-  expect(pending.claim(x, true)).toBe(true);
-  clock = 1;
-  pending.committing(x);
-  pending.settle(x);
-  clock = 2;
-  pending.baseline("p", "idle", 2);
-  pending.observe("p", "working", pending.mark("p"));
-  pending.baseline("p", "idle", 2);
-  expect(pending.next("p")).toBeNull();
 });
 
 it("takes no tracker's remembered working from a reconcile that reads no status as the start of the queue's turn", () => {

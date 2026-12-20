@@ -75,14 +75,21 @@ describe("settings across tabs", () => {
     expect(JSON.parse(readRecord(SIDEBAR_LISTS_STORAGE_KEY) ?? "null")).toBe("all");
   });
 
-  it("shows the terminal renderer another tab chose, as a terminal opened here takes it", async () => {
+  it.each([
+    ["terminalRenderer", RENDERER_KEY, "auto", "dom"],
+    ["enterSends", ENTER_SENDS_STORAGE_KEY, null, false],
+    ["voiceEngine", VOICE_ENGINE_STORAGE_KEY, "auto", "browser"],
+    ["phoneTabs", PHONE_TABS_STORAGE_KEY, "row", "header"],
+    ["keyBarCustomStyle", KEY_BAR_CUSTOM_STYLE_STORAGE_KEY, "full", "lean"],
+    ["keyBarRevision", KEY_BAR_REVISION_STORAGE_KEY, 0, 4],
+  ] as const)("follows %s from another tab without writing it back or replacing the key bar", async (field, key, before, after) => {
     await open();
-    expect(settings.terminalRenderer).toBe("auto");
-    writeRecord(RENDERER_KEY, JSON.stringify("dom"));
-
-    await storage(RENDERER_KEY);
-
-    expect(settings.terminalRenderer).toBe("dom");
+    const drawn = settings.keyBarItems;
+    expect(settings[field]).toBe(before);
+    writeRecord(key, JSON.stringify(after));
+    await storage(key);
+    expect(settings[field]).toBe(after);
+    expect(settings.keyBarItems).toBe(drawn);
     expect(writes).toBe(0);
   });
 
@@ -252,39 +259,6 @@ describe("settings across tabs", () => {
     expect(enterSendsOn(settings, true)).toBe(true);
   });
 
-  it("follows Return's choice made in another tab", async () => {
-    await open();
-    expect(settings.enterSends).toBeNull();
-
-    writeRecord(ENTER_SENDS_STORAGE_KEY, "false");
-    await storage(ENTER_SENDS_STORAGE_KEY);
-
-    expect(settings.enterSends).toBe(false);
-    expect(writes).toBe(0);
-  });
-
-  it("follows the speech recognition chosen in another tab", async () => {
-    await open();
-    expect(settings.voiceEngine).toBe("auto");
-
-    writeRecord(VOICE_ENGINE_STORAGE_KEY, JSON.stringify("browser"));
-    await storage(VOICE_ENGINE_STORAGE_KEY);
-
-    expect(settings.voiceEngine).toBe("browser");
-    expect(writes).toBe(0);
-  });
-
-  it("moves a phone's tabs where another tab placed them", async () => {
-    await open();
-    expect(settings.phoneTabs).toBe("row");
-
-    writeRecord(PHONE_TABS_STORAGE_KEY, JSON.stringify("header"));
-    await storage(PHONE_TABS_STORAGE_KEY);
-
-    expect(settings.phoneTabs).toBe("header");
-    expect(writes).toBe(0);
-  });
-
   it("draws the key bar another tab arranged, and keeps the keys that tab made, without saving them again", async () => {
     await open();
     const drawn = settings.keyBarItems;
@@ -304,30 +278,6 @@ describe("settings across tabs", () => {
     expect(taken).not.toBe(drawn);
     await storage(SETTINGS_STORAGE_KEY);
     expect(settings.keyBarItems).toBe(taken);
-  });
-
-  it("draws a Custom key bar in the style another tab chose for it", async () => {
-    await open();
-    expect(settings.keyBarCustomStyle).toBe("full");
-
-    writeRecord(KEY_BAR_CUSTOM_STYLE_STORAGE_KEY, JSON.stringify("lean"));
-    await storage(KEY_BAR_CUSTOM_STYLE_STORAGE_KEY);
-
-    expect(settings.keyBarCustomStyle).toBe("lean");
-    expect(writes).toBe(0);
-  });
-
-  it("follows keyBarRevision across tabs without replacing equal keyBarItems array references", async () => {
-    await open();
-    const drawn = settings.keyBarItems;
-    expect(settings.keyBarRevision).toBe(0);
-
-    writeRecord(KEY_BAR_REVISION_STORAGE_KEY, JSON.stringify(4));
-    await storage(KEY_BAR_REVISION_STORAGE_KEY);
-
-    expect(settings.keyBarRevision).toBe(4);
-    expect(settings.keyBarItems).toBe(drawn);
-    expect(writes).toBe(0);
   });
 
   it("keeps keyBarRevision on a change of another setting while storage refuses every write", async () => {

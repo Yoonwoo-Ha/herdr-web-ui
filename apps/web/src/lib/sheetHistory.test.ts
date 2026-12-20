@@ -282,25 +282,26 @@ describe("a phone's sheet in the history", () => {
     expect(fake.at()).toBe(start);
   });
 
-  it("keeps a sheet that stays up under another sheet: that sheet's close, or a Back, comes back to it", async () => {
+  it.each([true, false])("a close or Back returns to the sheet underneath (stays: %s)", async (stays) => {
     const start = fake.at();
-    let peekClosed = 0;
-    let moreClosed = 0;
-    const leavePeek = hooks.enter(() => { peekClosed += 1; }, true);
-    const leaveMore = hooks.enter(() => { moreClosed += 1; });
+    let underClosed = 0;
+    let topClosed = 0;
+    const leaveUnder = hooks.enter(() => { underClosed += 1; }, stays);
+    const leaveTop = hooks.enter(() => { topClosed += 1; });
     expect(fake.at()).toBe(start + 1);
-    leaveMore(); await settled();
-    expect(peekClosed).toBe(0);
+    leaveTop(); await settled();
+    expect(underClosed).toBe(0);
+    expect(topClosed).toBe(0);
     expect(fake.at()).toBe(start + 1); expect(fake.marks()[start + 1]).toBe(true);
-    const leaveMoreAgain = hooks.enter(() => { moreClosed += 1; });
+    const leaveTopAgain = hooks.enter(() => { topClosed += 1; });
     h.back(); await settled();
-    expect(moreClosed).toBe(1); expect(peekClosed).toBe(0);
+    expect(topClosed).toBe(1); expect(underClosed).toBe(0);
     expect(fake.at()).toBe(start + 1); expect(fake.marks()[start + 1]).toBe(true);
-    leaveMoreAgain(); await settled();
+    leaveTopAgain(); await settled();
     expect(fake.at()).toBe(start + 1);
     h.back(); await settled();
-    expect(peekClosed).toBe(1); expect(fake.at()).toBe(start);
-    leavePeek(); await settled();
+    expect(underClosed).toBe(1); expect(fake.at()).toBe(start);
+    leaveUnder(); await settled();
     expect(fake.at()).toBe(start);
   });
 
@@ -359,26 +360,6 @@ describe("a phone's sheet in the history", () => {
     h.back(); await settled();
     expect(closed).toBe(1); expect(fake.at()).toBe(start);
     leave(); await settled();
-  });
-
-  it("leaves a sheet still up under one opened over it: Back closes the one on top, and its own close comes back to the one under", async () => {
-    const start = fake.at();
-    let filesClosed = 0;
-    let confirmClosed = 0;
-    const leaveFiles = hooks.enter(() => { filesClosed += 1; });
-    const leaveConfirm = hooks.enter(() => { confirmClosed += 1; });
-    expect(fake.at()).toBe(start + 1);
-    leaveConfirm(); await settled();
-    expect(filesClosed).toBe(0); expect(fake.at()).toBe(start + 1); expect(fake.marks()[start + 1]).toBe(true);
-    const leaveConfirmAgain = hooks.enter(() => { confirmClosed += 1; });
-    h.back(); await settled();
-    expect(confirmClosed).toBe(1); expect(filesClosed).toBe(0);
-    expect(fake.at()).toBe(start + 1); expect(fake.marks()[start + 1]).toBe(true);
-    leaveConfirmAgain(); await settled();
-    h.back(); await settled();
-    expect(filesClosed).toBe(1); expect(fake.at()).toBe(start);
-    leaveFiles(); await settled();
-    expect(fake.at()).toBe(start);
   });
 
   it("tells the app a closed sheet's own step off its entry from a Back", async () => {

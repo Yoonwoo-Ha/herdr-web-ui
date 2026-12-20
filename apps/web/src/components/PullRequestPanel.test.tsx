@@ -85,46 +85,21 @@ test("keeps Merge off, with GitHub's reason, until GitHub would merge", async ()
   expect(buttons().filter((node) => textOf(node) === "Squash and merge")[0]!.disabled).toBe(false);
 });
 
-test("shows the directory in the bar instead of repeating the tab title on error, and prefixes remote PC errors with the PC id", async () => {
-  spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => {
-    return Response.json({ error: { code: "gh_signed_out", message: "not signed in" } }, { status: 409 });
-  }, globalThis.fetch));
+const signedOut = { code: "gh_signed_out", message: "not signed in" };
+const signInMessage = "GitHub CLI (gh) on this PC is not signed in. Run gh auth login there to see pull requests here.";
+test.each([
+  ["workstation", "", 409, signedOut, signInMessage],
+  ["3f1c2b9a-6d0e-4c1a-9b7e-2f4d8a0c5e11", "Build box", 502, { code: "gh_failed", message: "HTTP 502: bad gateway" }, "HTTP 502: bad gateway"],
+  ["4f1c2d9e-0b7a-4c55-9a39-2f6d1e8b7c10", "Office PC", 409, signedOut, signInMessage],
+] as const)("names the PC for %s in the directory bar and the remote error", async (id, machineName, status, error, message) => {
+  spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({ error }, { status }), globalThis.fetch));
   await page.render(createElement(SettingsProvider, {
     children: createElement(MachineContext.Provider, {
-      value: "workstation",
-      children: createElement(PullRequestPanel, { paneId: "fixture", directory: "/repo" }),
+      value: id,
+      children: createElement(PullRequestPanel, { paneId: "fixture", directory: "/repo", ...(machineName && { machineName }) }),
     }),
   }));
-  const heading = page.one('[class="pull-request-heading"]');
-  expect(textOf(heading)).toBe("workstation · /repo");
-  const alert = page.one('[role="alert"]');
-  expect(textOf(alert)).toContain("[workstation] GitHub CLI (gh) on this PC is not signed in.");
-});
-
-test("names a remote PC by its name, not its id, and prefixes the PC's own gh words with it", async () => {
-  spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => {
-    return Response.json({ error: { code: "gh_failed", message: "HTTP 502: bad gateway" } }, { status: 502 });
-  }, globalThis.fetch));
-  await page.render(createElement(SettingsProvider, {
-    children: createElement(MachineContext.Provider, {
-      value: "3f1c2b9a-6d0e-4c1a-9b7e-2f4d8a0c5e11",
-      children: createElement(PullRequestPanel, { paneId: "fixture", directory: "/repo", machineName: "Build box" }),
-    }),
-  }));
-  expect(textOf(page.one('[class="pull-request-heading"]'))).toBe("Build box · /repo");
-  expect(textOf(page.one('[role="alert"]'))).toBe("[Build box] HTTP 502: bad gateway");
-});
-
-test("names the PC by its name, not its id, where one is given", async () => {
-  spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => {
-    return Response.json({ error: { code: "gh_signed_out", message: "not signed in" } }, { status: 409 });
-  }, globalThis.fetch));
-  await page.render(createElement(SettingsProvider, {
-    children: createElement(MachineContext.Provider, {
-      value: "4f1c2d9e-0b7a-4c55-9a39-2f6d1e8b7c10",
-      children: createElement(PullRequestPanel, { paneId: "fixture", directory: "/repo", machineName: "Office PC" }),
-    }),
-  }));
-  expect(textOf(page.one('[class="pull-request-heading"]'))).toBe("Office PC · /repo");
-  expect(textOf(page.one('[role="alert"]'))).toContain("[Office PC] GitHub CLI (gh) on this PC is not signed in.");
+  const label = machineName || id;
+  expect(textOf(page.one('[class="pull-request-heading"]'))).toBe(`${label} · /repo`);
+  expect(textOf(page.one('[role="alert"]'))).toBe(`[${label}] ${message}`);
 });

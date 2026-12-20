@@ -70,7 +70,9 @@ function omp(setup: { startedAgo?: number; argv?: readonly string[]; reported?: 
     omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
   } as unknown as Parameters<typeof createPendingDelivery>[0]);
   const result = (type: string, id: number) => frames.find((frame) => frame.type === type && frame.id === id);
-  const listed = () => (frames.filter((frame) => frame.type === "pending-messages").at(-1)?.["messages"] ?? []) as Row[];
+  const listed = () => (frames.findLast((frame) => frame.type === "pending-messages")?.["messages"] ?? []) as Row[];
+  const states = () => frames.filter((frame) => frame.type === "pending-messages")
+    .map((frame) => (frame["messages"] as Row[]).map(({ state, waiting }) => waiting !== undefined ? `${state} ${waiting}` : state));
   const eventually = async (what: string, done: () => boolean) => {
     for (const deadline = performance.now() + 4_000; !done();) {
       if (performance.now() > deadline) throw new Error(`timed out waiting for ${what}; calls ${JSON.stringify(calls)}`);
@@ -108,7 +110,7 @@ function omp(setup: { startedAgo?: number; argv?: readonly string[]; reported?: 
   const type = () => serialize("p", () => { typedCount += 1; calls.push("typed in the terminal"); });
   ends.push(async () => { paneEnds(); await settled(); });
   const paneEnds = () => { delivery.holdPendingPane("p", GONE); delivery.pending.forget("p"); };
-  return { calls, typed, looks: () => looks, asked: () => asked, pane, facts, hooks, ways, first, listed, rest, settled, eventually, serialize, delivery, owner, result, paneEnds, clients, herdrNow, type, frames,
+  return { calls, typed, looks: () => looks, asked: () => asked, pane, facts, hooks, ways, first, listed, states, rest, settled, eventually, serialize, delivery, owner, result, paneEnds, clients, herdrNow, type, frames,
     report: () => { pane["agent_session"] = SESSION; }, revoke: () => { allowed = false; }, advance: (ms: number) => { skew += ms; } };
 }
 type Way = "a queue request typed at once" | "Send now of a held message" | "a new pane's first message";
@@ -119,21 +121,30 @@ const BY_HAND: Way[] = ["a queue request typed at once", "Send now of a held mes
 // in the box and never runs, while its row says sent.
 it.each(WAYS)("types %s into an omp still starting only once its session is reported", async (way) => {
   const d = omp();
+  let waiting: Row[] = [], beforeReport: string[] | undefined;
   d.hooks.look = (looks) => {
-    if (looks !== 3) return;
-    expect(d.typed(), "nothing is typed before omp takes an Enter").toEqual([]);
-    d.report();
+    if (looks === 2) waiting = d.listed();
+    if (looks === 3) { beforeReport = d.typed(); d.report(); }
   };
   const answer = await d.ways[way]();
+  expect(beforeReport, "nothing is typed before omp takes an Enter").toEqual([]);
   expect(d.calls).toEqual(["look", "look", "look", PASTE, "Enter"]);
-  if (answer) expect(answer).toMatchObject({ ok: true });
-  expect(d.listed().filter((message) => message.state !== "sending")).toEqual([]);
+  if (way !== "a new pane's first message") expect(answer).toMatchObject({ ok: true });
+  if (way === "a new pane's first message") {
+    expect(waiting).toMatchObject([{ state: "queued", waiting: "omp_starting" }]);
+    expect(d.states()).toEqual([["queued"], ["queued omp_starting"], ["queued"], ["sending"], []]);
+  } else if (way === "Send now of a held message") {
+    expect(d.states()).toEqual([["held"], ["sending"], ["sending omp_starting"], ["sending"], []]);
+  } else {
+    expect(d.listed()).toEqual([]);
+  }
 });
 
 it.each(WAYS)("types %s at once into an omp whose session is reported, with no look at its start", async (way) => {
   const d = omp({ reported: true });
   await d.ways[way]();
   expect(d.calls).toEqual([PASTE, "Enter"]);
+  if (way === "a new pane's first message") expect(d.states()).toEqual([["queued"], ["sending"], []]);
 });
 
 it.each([
@@ -259,30 +270,6 @@ it("holds every message that waits behind a starting omp once something is typed
   await d.eventually("the hold", () => rows().every((message) => message.state === "held"));
   expect(rows().map((message) => [message.text, message.error?.code])).toEqual([["first words", "typed_while_waiting"], ["second words", "typed_while_waiting"]]);
   expect(d.typed()).toEqual(["typed in the terminal"]);
-});
-
-it("shows a new pane's first message as queued and waiting for omp, not as being sent, and takes the note away with the wait", async () => {
-  const d = omp();
-  let shown: Array<[string, string | undefined]> | undefined;
-  d.hooks.look = (looks) => { if (looks === 2) shown = d.listed().map((message) => [message.state, message.waiting]); else if (looks === 3) d.report(); };
-  await d.ways["a new pane's first message"]();
-  expect(shown).toEqual([["queued", "omp_starting"]]);
-  const rows = d.frames.filter((frame) => frame.type === "pending-messages").map((frame) => (frame["messages"] as Row[]).map((message) => `${message.state}${message.waiting ? " waiting" : ""}`).join());
-  expect(rows).toEqual(["queued", "queued waiting", "queued", "sending", ""]);
-});
-
-it("says on the row of a Send now that it waits for omp, for as long as it does", async () => {
-  const d = omp();
-  d.hooks.look = (looks) => { if (looks === 3) d.report(); };
-  expect(await d.ways["Send now of a held message"]()).toMatchObject({ ok: true });
-  const rows = d.frames.filter((frame) => frame.type === "pending-messages").map((frame) => (frame["messages"] as Row[]).map((message) => `${message.state}${message.waiting ? " waiting" : ""}`).join());
-  expect(rows).toEqual(["held", "sending", "sending waiting", "sending", ""]);
-});
-
-it("says nothing of a wait on a row sent to an omp that takes input", async () => {
-  const d = omp({ reported: true });
-  await d.ways["a new pane's first message"]();
-  expect(d.frames.filter((frame) => frame.type === "pending-messages").flatMap((frame) => (frame["messages"] as Row[]).map((message) => message.waiting))).toEqual([undefined, undefined]);
 });
 
 it("takes a first message with its pane when the pane ends while the message waits for omp", async () => {

@@ -8,6 +8,7 @@ import type { RelayIdentity } from "../../../../host/relay/identity.ts";
 import type * as CurrentRelayHelpers from "../../../../host/relay/test-helpers.ts";
 import { accountDeviceId, exportAccountKey } from "../../../../../packages/crypto/account-records.ts";
 import { FakeAccountService } from "../../../../../packages/mux/account-service-fake.ts";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { importPublicKey } from "../../../../../packages/mux/relay-e2ee.ts";
 import type { RelayDevice } from "../relay/device.ts";
 import { MemoryDeviceStore } from "../relay/device.fixture.ts";
@@ -34,7 +35,9 @@ let relayConnection: typeof CurrentRelayHelpers.relayConnection;
 let AccountMailbox: typeof CurrentMailbox;
 beforeAll(async () => {
   const repo = join(import.meta.dir, "../../../../..");
-  const archive = Bun.spawnSync(["git", "archive", "acab7685663bebc0ce2e93c75b4e3c4048d9f0bb"], { cwd: repo, env: { ...process.env, GIT_MASTER: "1" } });
+  // Only the v0.5.7 host, shared sources and version are loaded. Leave out its site, native apps, tests and recordings.
+  const archive = Bun.spawnSync(["git", "archive", "acab7685663bebc0ce2e93c75b4e3c4048d9f0bb", "--",
+    "package.json", "server", "shared", ":(exclude)*.test.ts", ":(exclude)server/fixtures", ":(exclude)shared/account-list-vectors"], { cwd: repo, env: { ...process.env, GIT_MASTER: "1" } });
   if (archive.exitCode !== 0) throw new Error(`Need the v0.5.7 release object (git fetch origin tag v0.5.7): ${archive.stderr.toString()}`);
   await new Bun.Archive(archive.stdout).extract(releaseRoot);
   symlinkSync(join(repo, "node_modules"), join(releaseRoot, "node_modules"), "junction");
@@ -119,7 +122,7 @@ describe("enrolling a PC this device brings into the account", () => {
     await qrPairing(y, phone, "nuc");
     await accountStore.set("session", { service: SERVICE, account: ACCOUNT, provider: "github", access_token: service.issueToken(ACCOUNT), refresh_token: "r", expires_at: Date.now() + 3600_000 });
     const account = new AccountService({ store: accountStore, fetch: service.fetch });
-    await account.putPc(x.identity.server_id, { label: "p620", public_key: Array.from(importPublicKey(x.identity.public_key), (byte) => byte.toString(16).padStart(2, "0")).join(""), relay: "wss://relay.example" });
+    await account.putPc(x.identity.server_id, { label: "p620", public_key: bytesToHex(importPublicKey(x.identity.public_key)), relay: "wss://relay.example" });
     const approve = async (label: string): Promise<AccountKey> => {
       const joining = await accountKey();
       x.f.app.context.services.devices.addAccountDevice({ id: accountDeviceId(x.identity.server_id, joining.public_spki), key: joining.public_spki, label, role: "drive", account: ACCOUNT, addedBy: onX.device_id! });
@@ -452,7 +455,7 @@ describe("enrolling a PC this device brings into the account", () => {
     const { x, y, service, accountStore, account, key, approve, linkY } = await setUp();
     const mac = await approve("Mac app");
     const onY = await linkY();
-    await account.putPc(y.identity.server_id, { label: "nuc", public_key: Array.from(importPublicKey(y.identity.public_key), (byte) => byte.toString(16).padStart(2, "0")).join(""), relay: "wss://relay.example" });
+    await account.putPc(y.identity.server_id, { label: "nuc", public_key: bytesToHex(importPublicKey(y.identity.public_key)), relay: "wss://relay.example" });
     const before = await accountStore.get("devices");
     // Y's status, tampered, says the account removed the Mac and this phone's own key
     const link = await connect(y, onY);
@@ -559,7 +562,7 @@ it("leaves the account from this device: every PC revokes it from its mailbox, a
   const service = new FakeAccountService();
   await accountStore.set("session", { service: SERVICE, account: ACCOUNT, provider: "github", access_token: service.issueToken(ACCOUNT), refresh_token: "r", expires_at: Date.now() + 3600_000 });
   const account = new AccountService({ store: accountStore, fetch: service.fetch });
-  for (const at of [a, b]) await account.putPc(at.identity.server_id, { label: "pc", public_key: Array.from(importPublicKey(at.identity.public_key), (byte) => byte.toString(16).padStart(2, "0")).join(""), relay: "wss://relay.example" });
+  for (const at of [a, b]) await account.putPc(at.identity.server_id, { label: "pc", public_key: bytesToHex(importPublicKey(at.identity.public_key)), relay: "wss://relay.example" });
   expect((await leaveAccount({ service: account, accountStore, relayStore: phone, session: (await account.session())! })).unconfirmed).toEqual([]);
   expect(await phone.list()).toEqual([]);
   expect(await accountStore.get("session")).toBeUndefined();
@@ -570,72 +573,53 @@ it("leaves the account from this device: every PC revokes it from its mailbox, a
   }
 });
 
-it("disconnects a lost device from every PC: at once on the PC this window is in, from the mailbox on the others", async () => {
-  const [x, y] = [pc(), pc()];
-  const phone = new MemoryDeviceStore();
-  const accountStore = memoryAccountStore();
-  const key = await accountStore.key();
-  const onX = await linkThisDevice({ fetch: pcFetch(await connect(x, await qrPairing(x, phone, "p620"))), device: (await phone.get(x.identity.server_id))!, key, account: ACCOUNT, store: phone });
-  const onY = await linkThisDevice({ fetch: pcFetch(await connect(y, await qrPairing(y, phone, "nuc"))), device: (await phone.get(y.identity.server_id))!, key, account: ACCOUNT, store: phone });
-  const lost = await accountKey();
-  for (const [at, member] of [[x, onX], [y, onY]] as const) {
-    at.f.app.context.services.devices.addAccountDevice({ id: accountDeviceId(at.identity.server_id, lost.public_spki), key: lost.public_spki, label: "Lost phone", role: "drive", account: ACCOUNT, addedBy: member.device_id! });
-  }
-  const service = new FakeAccountService();
-  await accountStore.set("session", { service: SERVICE, account: ACCOUNT, provider: "github", access_token: service.issueToken(ACCOUNT), refresh_token: "r", expires_at: Date.now() + 3600_000 });
-  const account = new AccountService({ store: accountStore, fetch: service.fetch });
-  for (const at of [x, y]) await account.putPc(at.identity.server_id, { label: "pc", public_key: Array.from(importPublicKey(at.identity.public_key), (byte) => byte.toString(16).padStart(2, "0")).join(""), relay: "wss://relay.example" });
-  const result = await removeFromAccount({ service: account, accountStore, relayStore: phone, key: lost.public_spki, account: ACCOUNT, hereId: x.identity.server_id, here: pcFetch(await connect(x, onX)) });
-  // applied here; only sent to Y's mailbox, which may refuse it (this device revoked there): named, not claimed
-  expect(result.queued).toEqual([y.identity.server_id]);
-  expect(x.f.app.context.services.devices.hasKey(lost.public_spki)).toBe(false);
-  expect(y.f.app.context.services.devices.hasKey(lost.public_spki)).toBe(true);
-  await new AccountMailbox({ devices: y.f.app.context.services.devices, identity: () => y.identity, service: SERVICE, fetch: service.fetch }).pull();
-  expect(y.f.app.context.services.devices.hasKey(lost.public_spki)).toBe(false);
-  expect(x.f.app.context.services.devices.hasKey(key.public_spki)).toBe(true);
-});
+it.each(["listed", "unlisted", "mailbox full", "not paired", "link unfinished"] as const)(
+  "disconnects a lost device here and reports what reached the other PC (%s)", async (other) => {
+    const [x, y] = [pc(), pc()];
+    const phone = new MemoryDeviceStore();
+    const accountStore = memoryAccountStore();
+    const key = await accountStore.key();
+    const link = async (at: ReturnType<typeof pc>, name: string) => {
+      const saved = await qrPairing(at, phone, name);
+      return linkThisDevice({ fetch: pcFetch(await connect(at, saved)), device: (await phone.get(at.identity.server_id))!, key, account: ACCOUNT, store: phone });
+    };
+    const onX = await link(x, "p620");
+    const onY = other === "not paired" || other === "link unfinished" ? null : await link(y, "nuc");
+    if (other === "link unfinished") {
+      // The account key is saved locally but the other PC never confirmed membership.
+      await phone.update(y.identity.server_id, () => ({ server_id: y.identity.server_id, server_public_key: y.identity.public_key, relay: "wss://relay.example", device_id: "ab".repeat(8), private_key: key.private_key, public_spki: key.public_spki, label: "Phone" }));
+    }
+    const lost = await accountKey();
+    for (const [at, member] of [[x, onX], [y, onY]] as const) {
+      if (member) at.f.app.context.services.devices.addAccountDevice({ id: accountDeviceId(at.identity.server_id, lost.public_spki), key: lost.public_spki, label: "Lost phone", role: "drive", account: ACCOUNT, addedBy: member.device_id! });
+    }
+    const service = new FakeAccountService();
+    await accountStore.set("session", { service: SERVICE, account: ACCOUNT, provider: "github", access_token: service.issueToken(ACCOUNT), refresh_token: "r", expires_at: Date.now() + 3600_000 });
+    const account = new AccountService({ store: accountStore, fetch: other !== "mailbox full" ? service.fetch
+      : (async (input: RequestInfo | URL, init?: RequestInit) => new URL(input instanceof Request ? input.url : String(input)).pathname === "/v1/records"
+        ? Response.json({ error: "mailbox_full" }, { status: 429 }) : service.fetch(input, init)) as typeof fetch });
+    for (const at of other === "unlisted" ? [x] : [x, y]) {
+      await account.putPc(at.identity.server_id, { label: "pc", public_key: bytesToHex(importPublicKey(at.identity.public_key)), relay: "wss://relay.example" });
+    }
 
-it("names a PC this device is linked on that the account does not list, instead of passing it over", async () => {
-  const [x, y] = [pc(), pc()];
-  const phone = new MemoryDeviceStore();
-  const accountStore = memoryAccountStore();
-  const key = await accountStore.key();
-  const onX = await linkThisDevice({ fetch: pcFetch(await connect(x, await qrPairing(x, phone, "p620"))), device: (await phone.get(x.identity.server_id))!, key, account: ACCOUNT, store: phone });
-  const onY = await linkThisDevice({ fetch: pcFetch(await connect(y, await qrPairing(y, phone, "nuc"))), device: (await phone.get(y.identity.server_id))!, key, account: ACCOUNT, store: phone });
-  const lost = await accountKey();
-  for (const [at, member] of [[x, onX], [y, onY]] as const) {
-    at.f.app.context.services.devices.addAccountDevice({ id: accountDeviceId(at.identity.server_id, lost.public_spki), key: lost.public_spki, label: "Lost phone", role: "drive", account: ACCOUNT, addedBy: member.device_id! });
-  }
-  const service = new FakeAccountService();
-  await accountStore.set("session", { service: SERVICE, account: ACCOUNT, provider: "github", access_token: service.issueToken(ACCOUNT), refresh_token: "r", expires_at: Date.now() + 3600_000 });
-  const account = new AccountService({ store: accountStore, fetch: service.fetch });
-  for (const at of [x]) await account.putPc(at.identity.server_id, { label: "pc", public_key: Array.from(importPublicKey(at.identity.public_key), (byte) => byte.toString(16).padStart(2, "0")).join(""), relay: "wss://relay.example" });
-  const result = await removeFromAccount({ service: account, accountStore, relayStore: phone, key: lost.public_spki, account: ACCOUNT, hereId: x.identity.server_id, here: pcFetch(await connect(x, onX)) });
-  // applied here; only sent to Y's mailbox, which may refuse it (this device revoked there): named, not claimed
-  expect(result.unconfirmed).toEqual([y.identity.server_id]);
-  expect(x.f.app.context.services.devices.hasKey(lost.public_spki)).toBe(false);
-});
-
-it("still disconnects it on the PC in view when the account service refuses the mailbox, and names the others", async () => {
-  const [x, y] = [pc(), pc()];
-  const phone = new MemoryDeviceStore();
-  const accountStore = memoryAccountStore();
-  const key = await accountStore.key();
-  const onX = await linkThisDevice({ fetch: pcFetch(await connect(x, await qrPairing(x, phone, "p620"))), device: (await phone.get(x.identity.server_id))!, key, account: ACCOUNT, store: phone });
-  const onY = await linkThisDevice({ fetch: pcFetch(await connect(y, await qrPairing(y, phone, "nuc"))), device: (await phone.get(y.identity.server_id))!, key, account: ACCOUNT, store: phone });
-  const lost = await accountKey();
-  for (const [at, member] of [[x, onX], [y, onY]] as const) {
-    at.f.app.context.services.devices.addAccountDevice({ id: accountDeviceId(at.identity.server_id, lost.public_spki), key: lost.public_spki, label: "Lost phone", role: "drive", account: ACCOUNT, addedBy: member.device_id! });
-  }
-  const service = new FakeAccountService();
-  await accountStore.set("session", { service: SERVICE, account: ACCOUNT, provider: "github", access_token: service.issueToken(ACCOUNT), refresh_token: "r", expires_at: Date.now() + 3600_000 });
-  const account = new AccountService({ store: accountStore, fetch: (async (input: RequestInfo | URL, init?: RequestInit) => new URL(input instanceof Request ? input.url : String(input)).pathname === "/v1/records" ? Response.json({ error: "mailbox_full" }, { status: 429 }) : service.fetch(input, init)) as typeof fetch });
-  for (const at of [x, y]) await account.putPc(at.identity.server_id, { label: "pc", public_key: Array.from(importPublicKey(at.identity.public_key), (byte) => byte.toString(16).padStart(2, "0")).join(""), relay: "wss://relay.example" });
-  const result = await removeFromAccount({ service: account, accountStore, relayStore: phone, key: lost.public_spki, account: ACCOUNT, hereId: x.identity.server_id, here: pcFetch(await connect(x, onX)) });
-  // applied here; only sent to Y's mailbox, which may refuse it (this device revoked there): named, not claimed
-  expect(result.unconfirmed).toEqual([y.identity.server_id]);
-  expect(x.f.app.context.services.devices.hasKey(lost.public_spki)).toBe(false);
-});
+    const result = await removeFromAccount({ service: account, accountStore, relayStore: phone, key: lost.public_spki, account: ACCOUNT, hereId: x.identity.server_id, here: pcFetch(await connect(x, onX)) });
+    expect(x.f.app.context.services.devices.hasKey(lost.public_spki)).toBe(false);
+    expect(x.f.app.context.services.devices.hasKey(key.public_spki)).toBe(true);
+    expect(result.queued).toEqual(other === "listed" ? [y.identity.server_id] : []);
+    expect(result.unconfirmed).toEqual(other === "listed" ? [] : [y.identity.server_id]);
+    if (onY) expect(y.f.app.context.services.devices.hasKey(lost.public_spki)).toBe(true);
+    if (other === "listed") {
+      await new AccountMailbox({ devices: y.f.app.context.services.devices, identity: () => y.identity, service: SERVICE, fetch: service.fetch }).pull();
+      expect(y.f.app.context.services.devices.hasKey(lost.public_spki)).toBe(false);
+    } else {
+      expect(service.mailbox(y.identity.server_id, ACCOUNT)).toEqual([]);
+    }
+    if (other === "link unfinished") {
+      const left = await leaveAccount({ service: account, accountStore, relayStore: phone, session: (await account.session())! });
+      expect(left.unconfirmed).toEqual([y.identity.server_id]);
+    }
+  },
+);
 
 it("keeps a pairing the account does not list when this device leaves, and says which", async () => {
   const [a, hidden] = [pc(), pc()];
@@ -648,31 +632,13 @@ it("keeps a pairing the account does not list when this device leaves, and says 
   const service = new FakeAccountService();
   await accountStore.set("session", { service: SERVICE, account: ACCOUNT, provider: "github", access_token: service.issueToken(ACCOUNT), refresh_token: "r", expires_at: Date.now() + 3600_000 });
   const account = new AccountService({ store: accountStore, fetch: service.fetch });
-  await account.putPc(a.identity.server_id, { label: "pc", public_key: Array.from(importPublicKey(a.identity.public_key), (byte) => byte.toString(16).padStart(2, "0")).join(""), relay: "wss://relay.example" });
+  await account.putPc(a.identity.server_id, { label: "pc", public_key: bytesToHex(importPublicKey(a.identity.public_key)), relay: "wss://relay.example" });
   const { unconfirmed } = await leaveAccount({ service: account, accountStore, relayStore: phone, session: (await account.session())! });
   expect(unconfirmed).toEqual([hidden.identity.server_id]);
   expect((await phone.list()).map((device) => device.server_id)).toEqual([hidden.identity.server_id]);
   // the listed PCs tombstone that key: the next sign-in makes a new one, and the kept pairing still connects with its own
   expect((await accountStore.key()).public_spki).not.toBe(key.public_spki);
   expect((await phone.get(hidden.identity.server_id))!.public_spki).toBe(key.public_spki);
-});
-
-it("names the PCs a disconnect cannot reach, where this device is not a member, instead of claiming every PC", async () => {
-  const [x, y] = [pc(), pc()];
-  const phone2 = new MemoryDeviceStore();
-  const accountStore = memoryAccountStore();
-  const key = await accountStore.key();
-  const onX = await linkThisDevice({ fetch: pcFetch(await connect(x, await qrPairing(x, phone2, "p620"))), device: (await phone2.get(x.identity.server_id))!, key, account: ACCOUNT, store: phone2 });
-  const lost = await accountKey();
-  x.f.app.context.services.devices.addAccountDevice({ id: accountDeviceId(x.identity.server_id, lost.public_spki), key: lost.public_spki, label: "Lost phone", role: "drive", account: ACCOUNT, addedBy: onX.device_id! });
-  const service = new FakeAccountService();
-  await accountStore.set("session", { service: SERVICE, account: ACCOUNT, provider: "github", access_token: service.issueToken(ACCOUNT), refresh_token: "r", expires_at: Date.now() + 3600_000 });
-  const account = new AccountService({ store: accountStore, fetch: service.fetch });
-  for (const at of [x, y]) await account.putPc(at.identity.server_id, { label: "pc", public_key: Array.from(importPublicKey(at.identity.public_key), (byte) => byte.toString(16).padStart(2, "0")).join(""), relay: "wss://relay.example" });
-  const { unconfirmed } = await removeFromAccount({ service: account, accountStore, relayStore: phone2, key: lost.public_spki, account: ACCOUNT, hereId: x.identity.server_id, here: pcFetch(await connect(x, onX)) });
-  expect(unconfirmed).toEqual([y.identity.server_id]);
-  expect(service.mailbox(y.identity.server_id, ACCOUNT)).toEqual([]);
-  expect(x.f.app.context.services.devices.hasKey(lost.public_spki)).toBe(false);
 });
 
 it("keeps the account key it linked to when the PC's answer is lost, so the next sign-in can try it", async () => {
@@ -687,25 +653,4 @@ it("keeps the account key it linked to when the PC's answer is lost, so the next
   expect(after?.public_spki).toBe(saved.public_spki);
   expect(after?.pending_key?.public_spki).toBe(key.public_spki);
   await connect(x, { ...after!, private_key: after!.pending_key!.private_key, public_spki: after!.pending_key!.public_spki });
-});
-
-
-it("does not count a PC as reached when this device holds the account key there but the PC never confirmed it a member", async () => {
-  const [x, y] = [pc(), pc()];
-  const phone = new MemoryDeviceStore();
-  const accountStore = memoryAccountStore();
-  const key = await accountStore.key();
-  const onX = await linkThisDevice({ fetch: pcFetch(await connect(x, await qrPairing(x, phone, "p620"))), device: (await phone.get(x.identity.server_id))!, key, account: ACCOUNT, store: phone });
-  // paired with the account key, but the link never went through: not a member there
-  await phone.update(y.identity.server_id, () => ({ server_id: y.identity.server_id, server_public_key: y.identity.public_key, relay: "wss://relay.example", device_id: "ab".repeat(8), private_key: key.private_key, public_spki: key.public_spki, label: "Phone" }));
-  const lost = await accountKey();
-  x.f.app.context.services.devices.addAccountDevice({ id: accountDeviceId(x.identity.server_id, lost.public_spki), key: lost.public_spki, label: "Lost phone", role: "drive", account: ACCOUNT, addedBy: onX.device_id! });
-  const service = new FakeAccountService();
-  await accountStore.set("session", { service: SERVICE, account: ACCOUNT, provider: "github", access_token: service.issueToken(ACCOUNT), refresh_token: "r", expires_at: Date.now() + 3600_000 });
-  const account = new AccountService({ store: accountStore, fetch: service.fetch });
-  for (const at of [x, y]) await account.putPc(at.identity.server_id, { label: "pc", public_key: Array.from(importPublicKey(at.identity.public_key), (byte) => byte.toString(16).padStart(2, "0")).join(""), relay: "wss://relay.example" });
-  const { unconfirmed } = await removeFromAccount({ service: account, accountStore, relayStore: phone, key: lost.public_spki, account: ACCOUNT, hereId: x.identity.server_id, here: pcFetch(await connect(x, onX)) });
-  expect(unconfirmed).toEqual([y.identity.server_id]);
-  const left = await leaveAccount({ service: account, accountStore, relayStore: phone, session: (await account.session())! });
-  expect(left.unconfirmed).toEqual([y.identity.server_id]);
 });

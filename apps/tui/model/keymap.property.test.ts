@@ -6,7 +6,7 @@ import { Framer } from "../input/framer.ts";
 import type { Effect } from "./effects.ts";
 import type { World } from "./focus.ts";
 import { cleanConfigText, helpRows, modeBar } from "./hints.ts";
-import { buildKeymap, charChords, chordId, type KeyAction, type Keymap, keyChords, type Mode, resolveScreenKeys } from "./keymap.ts";
+import { charChords, chordId, type KeyAction, keyChords, type Mode, resolveScreenKeys } from "./keymap.ts";
 import { initialState, type ModelState, reduce } from "./reduce.ts";
 
 // The key table over random configs: what the help and the mode bar show fires, what fires is shown, and every binding
@@ -193,25 +193,26 @@ function check(condition: boolean, what: string): asserts condition {
 }
 
 /** The states the table's rows are shown in: Idle, Armed, each mode and locked (null when the screen cannot get there). */
-function states(keymap: Keymap, keys: unknown): Record<"idle" | "armed" | Exclude<Mode, "terminal"> | "locked", ModelState | null> {
-  let idle = reduce(initialState(keys), { type: "world", world: WORLD, at: 0 }).state;
+function states(initial: ModelState): Record<"idle" | "armed" | Exclude<Mode, "terminal"> | "locked", ModelState | null> {
+  let idle = reduce(initial, { type: "world", world: WORLD, at: 0 }).state;
   idle = reduce(idle, { type: "select", target: { kind: "pane", id: "p2" }, at: 0 }).state;
-  const arming = keymap.prefixes.flatMap(({ chord }) => eventsFor(chord)).map((event) => reduce(idle, event).state).find((state) => state.armed) ?? null;
+  const arming = initial.keymap.prefixes.flatMap(({ chord }) => eventsFor(chord)).map((event) => reduce(idle, event).state).find((state) => state.armed) ?? null;
   const mode = (action: KeyAction) => reduce(idle, { type: "action", action, at: AT }).state;
   const locked = mode("lock");
   return { idle, armed: arming, navigate: mode("workspace_picker"), resize: mode("resize_mode"), copy: mode("copy_mode"), locked: locked.locked ? locked : null };
 }
 
-function checkConfig(keys: Record<string, unknown>): void {
-  const keymap = buildKeymap(keys);
+function checkConfig(keys: Record<string, unknown>, initial = initialState(keys)): void {
+  const { keymap } = initial;
   const resolved = resolveScreenKeys(keys);
-  const at = states(keymap, keys);
+  const at = states(initial);
   const notes = keymap.notes as readonly { code: string; action?: string; binding?: string; holder?: string }[];
   const notesFor = (action: string, binding: string) => notes.filter((note) => note.action === action && note.binding === binding);
 
   // (a) every key text the help shows fires its action in the state it is shown in
   const shown = new Set<string>();
-  for (const row of helpRows(keymap)) {
+  const help = helpRows(keymap);
+  for (const row of help) {
     for (const text of row.keys) {
       for (const { chord, index, prefixed } of chordsOf(text, row.action)) {
         const level = row.mode === "terminal" ? (row.action === "lock" ? "direct" : prefixed ? "after" : "direct") : row.mode;
@@ -223,7 +224,7 @@ function checkConfig(keys: Record<string, unknown>): void {
       }
     }
   }
-  if (at.locked !== null) for (const text of helpRows(keymap).find((row) => row.action === "lock")!.keys) {
+  if (at.locked !== null) for (const text of help.find((row) => row.action === "lock")!.keys) {
     for (const { chord } of chordsOf(text, "lock")) check(fires(at.locked, "lock", chord, null), `the unlock chord "${text}" does not unlock`);
   }
   for (const { text, chord } of keymap.prefixes) check(eventsFor(chord).some((event) => reduce(at.idle!, event).state.armed), `the prefix "${text}" is shown but no input event arms it`);
@@ -288,7 +289,7 @@ function checkConfig(keys: Record<string, unknown>): void {
   }
 
   // (f) a binding that fires carries no note: every key shown (each fires, by (a)) and every prefix
-  for (const row of helpRows(keymap)) for (const text of row.keys) check(notesFor(row.action, text).length === 0, `${row.mode} ${row.action} "${text}" fires and has a note`);
+  for (const row of help) for (const text of row.keys) check(notesFor(row.action, text).length === 0, `${row.mode} ${row.action} "${text}" fires and has a note`);
   for (const { text } of keymap.prefixes) check(notesFor("prefix", text).length === 0, `the prefix "${text}" arms and has a note`);
   // Escape and ctrl+[ end an armed prefix and run nothing, whatever the config binds, unless the key is a prefix itself
   if (at.armed !== null) {
@@ -304,14 +305,14 @@ function checkConfig(keys: Record<string, unknown>): void {
   }
 
   // the mode bar: none in terminal mode; after the prefix the keys the help gives the prefix and the help itself
-  const afterPrefix = (action: KeyAction) => helpRows(keymap).find((row) => row.mode === "terminal" && row.action === action)?.keys.find((text) => text.startsWith("prefix+"))?.replace(/^prefix\+/, "") ?? "unset";
+  const afterPrefix = (action: KeyAction) => help.find((row) => row.mode === "terminal" && row.action === action)?.keys.find((text) => text.startsWith("prefix+"))?.replace(/^prefix\+/, "") ?? "unset";
   if (at.armed !== null) {
     const bar = modeBar(at.armed);
     check(bar?.mode === "prefix" && bar.hints[1]!.key === cleanConfigText(keymap.prefixes[0]?.text ?? "unset") && bar.hints[3]!.key === afterPrefix("help"), "the armed mode bar's keys differ from the table's");
   }
   for (const mode of ["navigate", "resize", "copy"] as const) check(modeBar(at[mode]!)?.mode === mode, `the ${mode} mode bar does not show its mode`);
   // navigate mode's workspace hint: the first key the help gives each move (each fires, by (a)), the arrows drawn as such
-  const firstNavigate = (action: KeyAction) => helpRows(keymap).find((row) => row.mode === "navigate" && row.action === action)!.keys[0] ?? "unset";
+  const firstNavigate = (action: KeyAction) => help.find((row) => row.mode === "navigate" && row.action === action)!.keys[0] ?? "unset";
   const workspaceHint = modeBar(at.navigate!)!.hints.find((hint) => hint.label === "workspace")!.key.replace("\u2191", "up").replace("\u2193", "down");
   check(workspaceHint === `${firstNavigate("navigate_workspace_up")}/${firstNavigate("navigate_workspace_down")}`, `the navigate mode bar shows ${workspaceHint} for the workspace moves`);
   const hintMode = at.copy && reduce(at.copy, { type: "action", action: "copy_hints", at: AT }).state;
@@ -415,13 +416,14 @@ describe("the key table over random configs", () => {
     const fallbackCodes = new Map<string, number>(FALLBACKS.map((code) => [code, 0]));
     for (let n = 0; n < CONFIGS; n++) {
       const keys = config(random(SEED * 1_000_003 + n), n);
+      const initial = initialState(keys);
       try {
-        checkConfig(keys);
+        checkConfig(keys, initial);
       } catch (error) {
         if (error instanceof PropertyError) throw new Error(`seed ${SEED} config ${n}: ${error.message}\n${JSON.stringify(keys)}`);
         throw error;
       }
-      const keymap = buildKeymap(keys);
+      const { keymap } = initial;
       bindings += keymap.rows.reduce((sum, row) => sum + row.bindings.length, 0);
       notes += keymap.notes.length;
       for (const note of keymap.notes) if (fallbackCodes.has(note.code)) fallbackCodes.set(note.code, fallbackCodes.get(note.code)! + 1);
@@ -429,6 +431,6 @@ describe("the key table over random configs", () => {
     // the generator reached both sides: many bindings shown and many dropped with a note, and every fallback outcome
     expect(bindings).toBeGreaterThan(CONFIGS * 10);
     expect(notes).toBeGreaterThan(CONFIGS / 10);
-    for (const [code, count] of fallbackCodes) expect({ code, reached: count > 0 }).toEqual({ code, reached: true });
+    for (const [code, count] of fallbackCodes) expect(count, code).toBeGreaterThan(0);
   });
 });

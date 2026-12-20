@@ -262,10 +262,8 @@ describe("Connect a phone on a phone", () => {
     await mount(<CodeRoute pairUrl="https://workstation.example.ts.net" startAtOnce />);
     await page.render(null);
     await mount(<CodeRoute pairUrl="https://workstation.example.ts.net" startAtOnce />);
-    for (let flush = 0; flush < 3; flush += 1) await act(async () => {});
     expect(shown()).toEqual(["222 222"]);
     await act(async () => { answerOld(); });
-    for (let flush = 0; flush < 3; flush += 1) await act(async () => {});
     expect(shown()).toEqual(["222 222"]);
   });
 
@@ -275,7 +273,6 @@ describe("Connect a phone on a phone", () => {
     expect(starts()).toBe(0);
     expect(buttons()).toContain("Get a pairing code");
     await act(async () => { button("Get a pairing code").click(); });
-    for (let flush = 0; flush < 3; flush += 1) await act(async () => {});
     expect(starts()).toBe(1);
     // with no address, the code stands alone: no QR code and no empty box beside it
     expect(qrCodes()).toHaveLength(0);
@@ -289,8 +286,8 @@ describe("Connect a phone on a phone", () => {
 
   it("keeps two relay QR codes on screen from replacing each other's code without end", async () => {
     await mount(<><RelayPairing /><RelayPairing /></>);
-    for (let flush = 0; flush < 5; flush += 1) await act(async () => {});
-    expect(requests.filter((path) => path === "/api/relay/offer").length).toBeLessThanOrEqual(3);
+    expect(offersOut).toBe(0);
+    expect(offersSent()).toBeLessThanOrEqual(3);
     expect(qrCodes()).toHaveLength(2);
     expect(all("p").filter((node) => text(node).includes("This code expired."))).toHaveLength(0);
   });
@@ -490,17 +487,14 @@ describe("Connect a phone on a phone", () => {
     );
     const starts = () => requests.filter((path) => path === "/api/devices/pair/start").length;
     await page.render(<SettingsProvider>{dialog({ ...relayState(), status: null })}</SettingsProvider>);
-    for (let flush = 0; flush < 4; flush += 1) await act(async () => {});
     expect(all('[data-testid="connect-pending"]')).toHaveLength(1);
     expect(starts()).toBe(0);
     // the relay's state came: the dialog opens on Tailscale (no account here), which shows no code and asks the PC for none
     await page.render(<SettingsProvider>{dialog(relayState())}</SettingsProvider>);
     await until(() => all('[data-tab-panel="tailscale"]').length === 1, "the Tailscale tab");
-    for (let flush = 0; flush < 4; flush += 1) await act(async () => {});
     expect([starts(), qrCodes().length]).toEqual([0, 0]);
     // the six digits are the relay tab's Pair with a code, made by a press there and not by the tab opening
     await act(async () => { one('[data-tab="relay"]').click(); });
-    for (let flush = 0; flush < 4; flush += 1) await act(async () => {});
     expect(starts()).toBe(0);
     const code = () => one('[data-testid="pair-with-code"]', one('[data-tab-panel="relay"]'));
     await act(async () => { matchingButton("Get a pairing code", code()).click(); });
@@ -534,7 +528,6 @@ describe("Connect a phone on a phone", () => {
     const lists = () => all("section.connect-reachable");
     await page.render(<SettingsProvider>{dialog(false)}</SettingsProvider>);
     await until(() => all('[data-tab-panel="relay"]').length > 0, "the relay tab");
-    for (let flush = 0; flush < 4; flush += 1) await act(async () => {});
     expect(lists()).toHaveLength(0);
     expect(all('[data-testid="pair-with-code"]', one('div[data-tab-panel="relay"]')).length).toBeGreaterThan(0);
     await page.render(<SettingsProvider>{dialog(true)}</SettingsProvider>);
@@ -565,7 +558,6 @@ describe("Connect a phone on a phone", () => {
       });
       await page.render(<SettingsProvider><ConnectPhoneDialog plan={step} tailscale={step} platform={platform} pairUrl={null} relay={relayState()} readOnly={false} closesGate={false} canPair
           signedIn={false} joinBySignIn={false} account={null} onAddPc={() => {}} machines={[]} onConnectMachine={() => {}} onClose={() => {}} /></SettingsProvider>);
-      for (let flush = 0; flush < 4; flush += 1) await act(async () => {});
       expect(one('[data-tab="tailscale"]').getAttribute("aria-pressed")).toBe("true");
     };
     const panel = () => one('[data-tab-panel="tailscale"]');
@@ -649,7 +641,6 @@ describe("Connect a phone on a phone", () => {
       await page.render(<SettingsProvider><ConnectPhoneDialog plan={served} tailscale={served} pairUrl={served.url} relay={options.relay ?? relayState()} readOnly={false} closesGate={false} canPair
           signedIn={false} joinBySignIn={false} account={null} onAddPc={() => {}} machines={[]} onConnectMachine={() => {}} onClose={() => {}} /></SettingsProvider>);
       await act(async () => { one(`[data-tab="${options.tab ?? "ssh"}"]`).click(); });
-      for (let flush = 0; flush < 4; flush += 1) await act(async () => {});
       return () => one(`[data-tab-panel="${options.tab ?? "ssh"}"]`);
     };
 
@@ -730,7 +721,6 @@ describe("Connect a phone on a phone", () => {
       await page.render(null);
       portalNow = null;
       const without = await mountDialog();
-      for (let flush = 0; flush < 4; flush += 1) await act(async () => {});
       expect(all('[data-testid="portal-row"]', without()).length).toBe(0);
     });
   });
@@ -810,7 +800,6 @@ describe("Connect a phone on a phone", () => {
 
 
   const ssh = (destination: string, extra: Partial<Machine> = {}): Machine => ({ id: destination, name: destination, kind: "ssh", target: { destination }, enabled: true, state: "disconnected", error: null, snapshot: null, ...extra });
-  const flushReads = async () => { for (let flush = 0; flush < 3; flush += 1) await act(async () => {}); };
   // the dialog reads the found PCs once for both tabs (useFoundPcs)
   function Tailscale({ machines, onAddPc }: { machines: readonly Machine[]; onAddPc: (preset?: AddPcPreset) => void }) {
     return <TailscaleTab found={useFoundPcs(machines)} onAddPc={onAddPc} />;
@@ -829,14 +818,12 @@ describe("Connect a phone on a phone", () => {
   it("lists only the PCs of the Tailscale login: Connect opens Add PC with that address, an added one says so", async () => {
     const added: (AddPcPreset | undefined)[] = [];
     await mount(<Tailscale machines={[]} onAddPc={(preset) => { added.push(preset); }} />);
-    await flushReads();
     expect(requests).toContain("/api/machines/ssh-candidates");
     expect(text(document.body)).not.toContain("nuc12");
     await act(async () => { one<HTMLButtonElement>('[aria-label="Connect winvm"]').click(); });
     expect(added).toEqual([{ destination: "winvm.tail.ts.net", name: "winvm" }]);
     await page.render(null);
     await mount(<Tailscale machines={[ssh("winvm.tail.ts.net", { state: "connected" })]} onAddPc={() => undefined} />);
-    await flushReads();
     expect(all<HTMLButtonElement>('[aria-label="Connect winvm"]')).toHaveLength(0);
     expect(text(document.body)).toContain("Added");
   });
@@ -845,7 +832,6 @@ describe("Connect a phone on a phone", () => {
     extraCandidates = [{ name: "100.123.228.51", destination: "100.123.228.51", detail: "devswha@100.123.228.51", source: "ssh_config", tailnet: "old-desktop.tail.ts.net" }];
     const added: (AddPcPreset | undefined)[] = [];
     await mount(<Tailscale machines={[]} onAddPc={(preset) => { added.push(preset); }} />);
-    await flushReads();
     const row = all(".connect-found-row").find((node) => text(node).includes("old-desktop"))!;
     expect(text(one(".connect-found-name", row))).toBe("old-desktop");
     // what Connect opens, the IP alias, before the press
@@ -857,10 +843,8 @@ describe("Connect a phone on a phone", () => {
   it("Connect opens SSH without requesting a relay add even when the Tailscale peer is online", async () => {
     const ssh = mock(() => {});
     await mount(<Tailscale machines={[]} onAddPc={ssh} />);
-    await flushReads();
     requests.length = 0;
     await act(async () => { one<HTMLButtonElement>('[aria-label="Connect winvm"]').click(); });
-    await flushReads();
     expect(ssh).toHaveBeenCalledWith({ destination: "winvm.tail.ts.net", name: "winvm" });
     expect(requests).not.toContain("/api/machines/tailnet");
   });
@@ -872,7 +856,6 @@ describe("Connect a phone on a phone", () => {
     ];
     const added: (AddPcPreset | undefined)[] = [];
     await mount(<Tailscale machines={[]} onAddPc={(preset) => { added.push(preset); }} />);
-    await flushReads();
     const rows = all(".connect-found-row");
     expect(rows.map((row) => text(one(".connect-found-name", row)))).toEqual(["winvm", "macbookpro"]);
     expect(one("ul").matches(".connect-found-list.connect-reach-list")).toBe(true);
@@ -882,7 +865,6 @@ describe("Connect a phone on a phone", () => {
     // added under either alias, the one row says so
     await page.render(null);
     await mount(<Tailscale machines={[ssh("macbook")]} onAddPc={() => undefined} />);
-    await flushReads();
     expect(all<HTMLButtonElement>('[aria-label="Connect macbookpro"]')).toHaveLength(0);
   });
 
@@ -893,7 +875,6 @@ describe("Connect a phone on a phone", () => {
     ];
     const added: (AddPcPreset | undefined)[] = [];
     await mount(<Reachable machines={[ssh("winvm.tail.ts.net", { server_id: "srv_winvm" })]} accountPcs={new Set(["srv_winvm"])} onAddPc={(preset) => { added.push(preset); }} />);
-    await flushReads();
     const rows = all(".connect-found-row");
     const cell = (row: Element, className: string) => text(one(`.${className}`, row));
     expect(rows.map((row) => [cell(row, "connect-found-name"), cell(row, "connect-found-detail")])).toEqual([
@@ -929,7 +910,6 @@ describe("Connect a phone on a phone", () => {
     extraCandidates = [{ name: "winvm-wsl", destination: "winvm-wsl", detail: "rise@winvm.tail.ts.net", source: "ssh_config", tailnet: "winvm.tail.ts.net", user: "rise", port: 2222 }];
     const added: (AddPcPreset | undefined)[] = [];
     await mount(<Reachable machines={[]} accountPcs={new Set()} onAddPc={(preset) => { added.push(preset); }} />);
-    await flushReads();
     const rows = all(".connect-found-row");
     expect(rows.map((row) => text(one(".connect-found-detail", row)))).toEqual(["SSH config · rise@100.127.218.1", "Tailscale · winvm.tail.ts.net", "Tailscale · rise@winvm.tail.ts.net:2222"]);
     await act(async () => { one<HTMLButtonElement>('[aria-label="Add winvm"]').click(); });
@@ -939,7 +919,6 @@ describe("Connect a phone on a phone", () => {
 
   it("in the relay tab's list, says what keeps a PC from being added: here already, or in the account", async () => {
     await mount(<Reachable machines={[ssh("nuc12"), ssh("winvm.tail.ts.net", { server_id: "srv_winvm" })]} accountPcs={new Set(["srv_winvm"])} onAddPc={() => undefined} />);
-    await flushReads();
     const rows = all(".connect-found-row");
     expect(rows.map((row) => row.getAttribute("data-reachable-state"))).toEqual(["added", "in-account"]);
     expect(text(rows[0]!)).toContain("Added");
@@ -951,7 +930,6 @@ describe("Connect a phone on a phone", () => {
   it("in the relay tab's list, offers Add again for a PC saved here whose own Ovis is not in the account, on the PC already saved", async () => {
     const added: (AddPcPreset | undefined)[] = [];
     await mount(<Reachable machines={[ssh("nuc12", { server_id: "srv_nuc" })]} accountPcs={new Set()} onAddPc={(preset) => { added.push(preset); }} />);
-    await flushReads();
     const rows = all(".connect-found-row");
     expect(rows[0]!.getAttribute("data-reachable-state")).toBe("open");
     await act(async () => { one<HTMLButtonElement>('[aria-label="Add nuc12"]').click(); });
@@ -967,7 +945,6 @@ describe("Connect a phone on a phone", () => {
     const added: (AddPcPreset | undefined)[] = [];
     const connected: Machine[] = [];
     await page.render(<SettingsProvider><Ssh machines={[]} onAddPc={(preset) => { added.push(preset); }} onConnectMachine={(machine) => { connected.push(machine); }} /></SettingsProvider>);
-    await flushReads();
     const kind = () => all("[data-address-kind]").map((node) => node.getAttribute("data-address-kind"));
     expect(kind()).toEqual([]);
     await openByAddress();
@@ -1005,7 +982,6 @@ describe("Connect a phone on a phone", () => {
 
   it("words every refusal of an address in the app's language, and pairs once however often Connect is pressed", async () => {
     await page.render(<SettingsProvider><Ssh machines={[]} onAddPc={() => undefined} onConnectMachine={() => undefined} /></SettingsProvider>);
-    await flushReads();
     await openByAddress();
     await typeAddress("https://desk.tail.ts.net");
     await page.type(one<HTMLInputElement>('input[autocomplete="one-time-code"]'), "123456");
@@ -1036,14 +1012,12 @@ describe("Connect a phone on a phone", () => {
       submitForm(page, form);
     });
     await act(async () => { open(); });
-    await flushReads();
     expect(addressAsked).toHaveLength(1);
   });
 
   it("sends a pairing code only from a secure page, never one typed for another address, and takes it as that PC shows it", async () => {
     const mountDirect = async () => {
       await page.render(<SettingsProvider><Ssh machines={[]} onAddPc={() => undefined} onConnectMachine={() => undefined} /></SettingsProvider>);
-      await flushReads();
       await openByAddress();
     };
     const type = typeAddress;
@@ -1072,7 +1046,6 @@ describe("Connect a phone on a phone", () => {
   it("drops an answer for an address that was changed meanwhile, and words a malformed one", async () => {
     const connected: string[] = [];
     await page.render(<SettingsProvider><Ssh machines={[]} onAddPc={() => undefined} onConnectMachine={(machine) => { connected.push(machine.id); }} /></SettingsProvider>);
-    await flushReads();
     const type = typeAddress;
     const submit = submitAddress;
     const alerts = () => all('[role="alert"]').map(text);
@@ -1085,7 +1058,6 @@ describe("Connect a phone on a phone", () => {
     await submit();
     await type("https://beta.tail.ts.net");
     await act(async () => { open(); });
-    await flushReads();
     expect(alerts()).toEqual([]);
     addressRefusal = null;
     addressGate = new Promise((resolve) => { open = resolve; });
@@ -1093,7 +1065,6 @@ describe("Connect a phone on a phone", () => {
     await submit();
     await type("https://gamma.tail.ts.net");
     await act(async () => { open(); });
-    await flushReads();
     expect(connected).toEqual([]);
     addressGate = null;
     addressAnswer = {};
@@ -1108,7 +1079,6 @@ describe("Connect a phone on a phone", () => {
     const connected: string[] = [];
     const machines = [ssh("build-box", { herdr_profile_id: "p1", action_required: "connect" })];
     await mount(<Ssh machines={machines} onAddPc={(preset) => { added.push(preset); }} onConnectMachine={(machine) => { connected.push(machine.id); }} />);
-    await flushReads();
     // the Tailscale PC is the Tailscale tab's
     expect(buttons()).toEqual(["Connect", "Add by address", "build-box", "nuc12"]);
     await act(async () => { button("nuc12").click(); });
@@ -1122,7 +1092,6 @@ describe("Connect a phone on a phone", () => {
     extraCandidates = [{ name: "lab", destination: "lab", detail: "rise@winvm.tail.ts.net", source: "ssh_config", tailnet: "winvm.tail.ts.net" }];
     const added: (AddPcPreset | undefined)[] = [];
     await mount(<Ssh machines={[ssh("nuc12")]} onAddPc={(preset) => { added.push(preset); }} onConnectMachine={() => undefined} />);
-    await flushReads();
     expect(buttons()).toEqual(["Connect", "Add by address", "lab"]);
     expect(button("lab").disabled).toBe(false);
     expect(text(document.body)).toContain("nuc12 · Added");
@@ -1134,13 +1103,11 @@ describe("Connect a phone on a phone", () => {
     candidatesRefused = "boom";
     extraCandidates = [{ name: "lab", destination: "lab", detail: "rise@winvm.tail.ts.net", source: "ssh_config", tailnet: "winvm.tail.ts.net" }];
     await mount(<Both machines={[]} />);
-    await flushReads();
     const reads = () => requests.filter((path) => path === "/api/machines/ssh-candidates").length;
     expect(reads()).toBe(1);
     expect(all<HTMLButtonElement>("button").filter((node) => text(node).includes("Try again"))).toHaveLength(1);
     candidatesRefused = null;
     await act(async () => { all<HTMLButtonElement>("button").filter((node) => text(node).includes("Try again"))[0]!.click(); });
-    await flushReads();
     expect(reads()).toBe(2);
     expect(all<HTMLButtonElement>("button").filter((node) => text(node).includes("Try again"))).toHaveLength(0);
     expect(all<HTMLButtonElement>('[aria-label="Connect winvm"]')).toHaveLength(1);
@@ -1154,7 +1121,6 @@ describe("Connect a phone on a phone", () => {
     // an open LAN window: the one window that shows these tabs and is refused the list
     candidatesRefused = "owner_only";
     await mount(<Both machines={[]} onAddPc={(preset) => { added.push(preset); }} />);
-    await flushReads();
     // said once, where the list would be; the SSH tab's field needs no list
     expect(all("p").filter((node) => text(node) === hint)).toHaveLength(1);
     await page.type(one<HTMLInputElement>("input"), "mymac");
@@ -1164,7 +1130,6 @@ describe("Connect a phone on a phone", () => {
     // a watching device adds no PC: it is told nothing new
     candidatesRefused = "read_only";
     await mount(<Tailscale machines={[]} onAddPc={() => {}} />);
-    await flushReads();
     expect(text(document.body)).not.toContain(hint);
     expect(text(document.body)).not.toContain("No other PC of this Tailscale login was found.");
   });
@@ -1172,7 +1137,6 @@ describe("Connect a phone on a phone", () => {
   it("without the Ovis account here, the relay tab keeps the relay's own pairing: its switch, QR code, link copy, and PC ID", async () => {
     const tab = (relay: RelayState) => <RelayTab relay={relay} closesGate={false} signedIn={false} joinBySignIn={false} account={null} phone={false} />;
     await mount(tab(relayState()));
-    for (let flush = 0; flush < 3; flush += 1) await act(async () => {});
     expect(all(relaySwitch + '[aria-checked="true"]')).toHaveLength(1);
     expect(qrCodes()).toHaveLength(1);
     expect(buttons()).toContain("Copy link");
@@ -1308,13 +1272,8 @@ describe("the relay tab's QR code behind a press", () => {
         onPairingHeld={(next) => { held.push(next); }} onRevokedAll={() => { revokedAll += 1; }} />
     </SettingsProvider>
   );
-  const flush = async () => { for (let round = 0; round < 6; round += 1) await act(async () => {}); };
-  const mount = async (options?: TabOptions) => {
-    await page.render(tab(options));
-    await flush();
-  };
-  const update = async (options?: TabOptions) => { await page.render(tab(options)); await flush(); };
-  const advance = async (ms: number) => { await act(async () => { jest.advanceTimersByTime(ms); }); await flush(); };
+  const renderTab = (options?: TabOptions) => page.render(tab(options));
+  const advance = async (ms: number) => { await act(async () => { jest.advanceTimersByTime(ms); }); };
   const section = () => one('[data-testid="connect-account-qr"]');
   // the section's actions: the copy button on this PC's address line is none
   const buttons = () => all<HTMLButtonElement>("button", section()).filter((node) => node.closest('[data-testid="connect-pc-address"]') === null).map((node) => text(node).trim());
@@ -1322,11 +1281,10 @@ describe("the relay tab's QR code behind a press", () => {
     const found = all<HTMLButtonElement>("button", section()).filter((node) => text(node).trim() === label);
     expect(found.map(text)).toEqual([label]);
     await act(async () => { found[0]!.click(); });
-    await flush();
   };
 
   async function openPhoneQr() {
-    await mount();
+    await renderTab();
     await press("Phone QR code");
   }
   async function pairPhone() {
@@ -1337,7 +1295,7 @@ describe("the relay tab's QR code behind a press", () => {
 
   it("signed in to a bound PC's own account, the tab is the signed-in line and the phone's QR code: no list of the account's PCs, no prompt", async () => {
     pcAccount = ACCOUNT_ID;
-    await mount({ pcAdd: true, joinBySignIn: true, provider: "github" });
+    await renderTab({ pcAdd: true, joinBySignIn: true, provider: "github" });
     expect(all('[class*="relay-account-pcs"]')).toHaveLength(0);
     expect(text(document.body)).not.toContain("Your account's PCs");
     expect(text(section())).toContain("This PC is in your account.");
@@ -1356,20 +1314,19 @@ describe("the relay tab's QR code behind a press", () => {
     // the second is the tab that also pairs from here (beside its six digits), the third the QR code alone
     for (const options of [{ pcAdd: true, joinBySignIn: true, provider: "github" }, { pcAdd: true, joinBySignIn: true, provider: "github", addsOverSsh: true }, { signedIn: true, joinBySignIn: true }] as const) {
       copied.length = 0;
-      await mount(options);
+      await renderTab(options);
       const line = all('[data-testid="connect-pc-address"]', section());
       expect(line.map((node) => text(node))).toEqual([`This PC's address${url}`]);
       const copy = all<HTMLButtonElement>("button", line[0]);
       expect(copy.map((node) => node.getAttribute("aria-label"))).toEqual(["Copy address"]);
       await act(async () => { copy[0]!.click(); });
-      await flush();
       expect(copied).toEqual([url]);
       expect(minted()).toEqual([]);
       await page.render(null);
     }
     // signed out, or signed in to another account: the QR code alone, no address
     for (const options of [{ signedIn: false }, { pcAdd: true, accountId: "acct_mine_0000000000000" }] as const) {
-      await mount(options);
+      await renderTab(options);
       expect(all('[data-testid="connect-pc-address"]')).toHaveLength(0);
       await page.render(null);
     }
@@ -1380,7 +1337,7 @@ describe("the relay tab's QR code behind a press", () => {
   // which way leads to the PC's account when the PC knows it
   it("signed in to another account, a bound PC shows the sign-in buttons, one line saying why, and the phone's QR code", async () => {
     pcAccount = ACCOUNT_ID;
-    await mount({ pcAdd: true, accountId: "acct_mine_0000000000000" });
+    await renderTab({ pcAdd: true, accountId: "acct_mine_0000000000000" });
     expect(all('[data-testid="connect-other-account"]').map((node) => text(node))).toEqual(["This PC is in another account. Sign in the way you used when you first added this PC."]);
     expect(text(document.body)).not.toContain("This PC is in an account. Add PCs from your account.");
     expect(all<HTMLButtonElement>("button").filter((node) => text(node) === "Add from account")).toHaveLength(0);
@@ -1392,25 +1349,25 @@ describe("the relay tab's QR code behind a press", () => {
   it("signed in to another account, names the way the PC's owner signed in to its account when the PC says it", async () => {
     pcAccount = ACCOUNT_ID;
     pcProvider = "github";
-    await mount({ pcAdd: true, accountId: "acct_mine_0000000000000" });
+    await renderTab({ pcAdd: true, accountId: "acct_mine_0000000000000" });
     expect(all('[data-testid="connect-other-account"]').map((node) => text(node))).toEqual(["This PC is in another account. Sign in with GitHub."]);
     await page.render(null);
     // a value no Ovis sends is no word on it
     pcProvider = "myspace";
-    await mount({ pcAdd: true, accountId: "acct_mine_0000000000000" });
+    await renderTab({ pcAdd: true, accountId: "acct_mine_0000000000000" });
     expect(all('[data-testid="connect-other-account"]').map((node) => text(node))).toEqual(["This PC is in another account. Sign in the way you used when you first added this PC."]);
   });
   const minted = () => requests.filter((path) => path === "/api/relay/code" || path === "/api/relay/offer" || path === "/api/devices/pair/start");
   it("for a PC in this page's account, shows the QR code that opens this PC in the Ovis app with this page's sign-in, and asks the PC for no code", async () => {
     pcAccount = ACCOUNT_ID;
-    await mount({ joinBySignIn: true, provider: "google" });
+    await renderTab({ joinBySignIn: true, provider: "google" });
     expect(qrCodes().map(drawnModules)).toEqual([qrModules(`${new URL(ONLINE.app).origin}/s/${SERVER_ID}/#sign-in=google`)]);
     expect(all('[data-testid="connect-phone-scan"]')).toHaveLength(1);
     expect(minted()).toEqual([]);
   });
   it("in this PC's own window where Add PC over SSH adds to the account, puts the account QR code first with the six digits beside it, made only on a press", async () => {
     pcAccount = ACCOUNT_ID;
-    await mount({ joinBySignIn: true, provider: "github", addsOverSsh: true });
+    await renderTab({ joinBySignIn: true, provider: "github", addsOverSsh: true });
     const scan = () => one('[data-testid="connect-phone-scan"]');
     // the QR code is the account's, as on main: it opens this PC's page in the Ovis app, which signs in to the account and
     // joins it there; nothing that admits a device by itself is made as the tab opens
@@ -1419,7 +1376,6 @@ describe("the relay tab's QR code behind a press", () => {
     expect(all(".compact-pair-code", scan())).toHaveLength(0);
     // beside it, the six digits a device types where this PC's address opens, made only by a press of the person here
     await act(async () => { matchingButton("Get a pairing code", scan()).click(); });
-    await flush();
     expect(minted()).toEqual(["/api/devices/pair/start"]);
     expect(text(one(".compact-pair-code", scan()))).toBe("246 813");
     expect(all<HTMLButtonElement>("button", scan()).map((node) => text(node).trim())).toEqual(["Refresh", "Copy"]);
@@ -1431,7 +1387,7 @@ describe("the relay tab's QR code behind a press", () => {
     // with the relay off there is nothing a phone could use, and nothing is made
     await page.render(null);
     requests.length = 0;
-    await mount({ joinBySignIn: true, provider: "github", addsOverSsh: true, relay: relayState({ ...ONLINE, phase: "off" }) });
+    await renderTab({ joinBySignIn: true, provider: "github", addsOverSsh: true, relay: relayState({ ...ONLINE, phase: "off" }) });
     expect(qrCodes()).toHaveLength(0);
     expect(minted()).toEqual([]);
   });
@@ -1449,7 +1405,6 @@ describe("the relay tab's QR code behind a press", () => {
     Object.defineProperty(page.window, "matchMedia", { configurable: true, value: (query: string) => ({ matches: query.includes("pointer: coarse"), addEventListener: () => {}, removeEventListener: () => {} }) });
     pcAccount = ACCOUNT_ID;
     await page.render(sheet(true));
-    await flush();
     const panel = one('div[data-tab-panel="relay"]');
     expect([qrCodes(panel).length, all('[data-testid="connect-phone-scan"]', panel).length]).toEqual([0, 0]);
     expect(all('[data-testid="connect-pc-address"]', panel)).toHaveLength(1);
@@ -1460,13 +1415,12 @@ describe("the relay tab's QR code behind a press", () => {
   describe("a code another place of the page made, right after Add this PC", () => {
     const open = async (addsOverSsh: boolean) => {
       await page.render(sheet(addsOverSsh));
-      await flush();
     };
     const relayPanel = () => one('div[data-tab-panel="relay"]');
     const digits = () => all(".compact-pair-code", relayPanel()).map(text);
     const getCode = () => all<HTMLButtonElement>("button", relayPanel()).filter((node) => text(node).trim() === "Get a pairing code");
     /** what the setup guide's relay QR code does when its offer comes (RelayPanel announceFromRelay): the PC's pending code */
-    const guideOffer = async (code: string) => { await act(async () => { announcePairingCode({ code, expires_at: new Date(Date.now() + 600_000).toISOString() }); }); await flush(); };
+    const guideOffer = async (code: string) => { await act(async () => { announcePairingCode({ code, expires_at: new Date(Date.now() + 600_000).toISOString() }); }); };
     const starts = () => requests.filter((path) => path === "/api/devices/pair/start").length;
 
     it("draws no digits the sheet did not ask for, under the tab and on the top that comes after the add; its press makes and keeps them", async () => {
@@ -1478,10 +1432,8 @@ describe("the relay tab's QR code behind a press", () => {
       expect([digits(), getCode().length, starts()]).toEqual([[], 1, 0]);
       // the add's answer puts the QR code first with the code beside it: no digits there either
       await page.render(sheet(true));
-      await flush();
       expect([digits(), getCode().length]).toEqual([[], 1]);
       await act(async () => { getCode()[0]!.click(); });
-      await flush();
       expect([digits(), starts()]).toEqual([["246 813"], 1]);
       // the guide's QR code asks again and gets the PC's pending code, the one pressed for: it stays on screen
       await guideOffer("246813");
@@ -1492,28 +1444,26 @@ describe("the relay tab's QR code behind a press", () => {
       pcAccount = ACCOUNT_ID;
       await open(false);
       await act(async () => { getCode()[0]!.click(); });
-      await flush();
       expect(digits()).toEqual(["246 813"]);
       await guideOffer("246813");
       await page.render(sheet(true));
-      await flush();
       expect([digits(), getCode().length, starts()]).toEqual([["246 813"], 0, 1]);
     });
   });
   it("for a PC in an account this page cannot tell is its own, the QR code names no sign-in: the phone picks one", async () => {
     pcAccount = ACCOUNT_ID;
-    await mount({ signedIn: false, provider: "github" });
+    await renderTab({ signedIn: false, provider: "github" });
     expect(qrCodes().map(drawnModules)).toEqual([qrModules(`${new URL(ONLINE.app).origin}/s/${SERVER_ID}/`)]);
     expect(minted()).toEqual([]);
   });
   it("for a PC in an account whose relay is off, shows no QR code a phone could not use", async () => {
     pcAccount = ACCOUNT_ID;
-    await mount({ joinBySignIn: true, provider: "github", relay: relayState({ ...ONLINE, phase: "off" }) });
+    await renderTab({ joinBySignIn: true, provider: "github", relay: relayState({ ...ONLINE, phase: "off" }) });
     expect(qrCodes()).toHaveLength(0);
   });
   it("unreadable PC add state shows the retry line instead of either pairing path", async () => {
     const status = await pcAccountStatus(async () => Response.json({ account: null, pc_add_from_account: "unavailable" }));
-    await mount({ pcAdd: status.pcAddFromAccount, joinBySignIn: true });
+    await renderTab({ pcAdd: status.pcAddFromAccount, joinBySignIn: true });
     expect(text(document.body)).toContain("Can't add a PC right now. Try again in a moment.");
     expect(text(document.body)).not.toContain("Add from account");
     expect(text(document.body)).not.toContain("Show the QR code");
@@ -1527,7 +1477,7 @@ describe("the relay tab's QR code behind a press", () => {
     ["signed in, with the PC in no account", { signedIn: true }],
   ] as const) {
     it(`${name}: asks for no code or offer before the press, and draws the QR code after it`, async () => {
-      await mount(options);
+      await renderTab(options);
       expect(text(section())).toBe("Phone QR code");
       expect(buttons()).toEqual(["Phone QR code"]);
       expect(qrCodes()).toHaveLength(0);
@@ -1538,6 +1488,8 @@ describe("the relay tab's QR code behind a press", () => {
       // and the PC is told what the code is for, so it makes none once it is in an account
       expect(offerMarks).toEqual(["1"]);
       expect(qrCodes()).toHaveLength(1);
+      // Older servers omit the account in the offer. Even a signed-in tab must leave this PC unlisted.
+      expect(requests).not.toContain(`/v1/pcs/${SERVER_ID}`);
       expect(text(section())).not.toContain("7K3QD-M2XHA");
       expect(all('[aria-label="Code to type"]', section())).toHaveLength(0);
       expect(buttons()).toEqual(["New code"]);
@@ -1549,40 +1501,28 @@ describe("the relay tab's QR code behind a press", () => {
   // from the QR code's own offer, so no pairing window of the PC (another flow may hold it) is opened or closed for it
   it("signed in, lists this PC in the account the tab shows from the QR code's offer, and touches no pairing window", async () => {
     offerAccount = ACCOUNT_ID;
-    await mount({ signedIn: true });
+    await renderTab({ signedIn: true });
     await press("Phone QR code");
     expect(qrCodes()).toHaveLength(1);
     expect(requests.indexOf(`/v1/pcs/${SERVER_ID}`)).toBeGreaterThan(requests.indexOf("/api/relay/offer"));
     expect(requests.filter((path) => path.startsWith("/api/relay/link"))).toEqual([]);
   });
 
-  // the PC made its code for another account (it was named for another one by the time the offer was asked for), or
-  // its server does not say which: no tab lists it in the account it shows
-  for (const [what, account] of [
-    ["that made its code for another account", "acct_other_000000000000"],
-    ["that names no account in its offer", null],
-    ["on a server that does not say which account its code is for", undefined],
+  // A relay may still name the old account. Only the offer says which account the code belongs to.
+  const stale = { ...ONLINE, account_named: true, named_account: ACCOUNT_ID } as RelayStatus;
+  for (const [what, account, status] of [
+    ["another account", "acct_other_000000000000", ONLINE],
+    ["no account", null, ONLINE],
+    ["another account after the tab read its own", "acct_other_000000000000", stale],
   ] as const) {
-    it(`signed in, lists nothing beside the QR code of a PC ${what}`, async () => {
+    it(`signed in, lists nothing beside the QR code when the offer names ${what}`, async () => {
       offerAccount = account;
-      await mount({ signedIn: true });
+      await renderTab({ signedIn: true, relay: relayState(status) });
       await press("Phone QR code");
       expect(qrCodes()).toHaveLength(1);
       expect(requests).not.toContain(`/v1/pcs/${SERVER_ID}`);
     });
   }
-
-  // the tab's last read of the relay said the PC was named for this account; the PC was named for another one before it
-  // made the code, and its offer says so: nothing is listed
-  it("signed in, lists nothing when the PC was named for another account between the tab's last read and the offer", async () => {
-    offerAccount = "acct_other_000000000000";
-    // the relay state the tab read last named this tab's account (a server that still says which, as one briefly did)
-    const stale = { ...ONLINE, account_named: true, named_account: ACCOUNT_ID } as RelayStatus;
-    await mount({ signedIn: true, relay: relayState(stale) });
-    await press("Phone QR code");
-    expect(qrCodes()).toHaveLength(1);
-    expect(requests).not.toContain(`/v1/pcs/${SERVER_ID}`);
-  });
 
   // the account is fixed at the press: another tab that switches accounts before the offer
   // comes makes the tab list nothing, not the PC in the account it shows by then
@@ -1590,12 +1530,11 @@ describe("the relay tab's QR code behind a press", () => {
     const other = "acct_other_000000000000";
     const offerGate = Promise.withResolvers<void>();
     offerAnswer = async () => { await offerGate.promise; return Response.json({ url: OFFER_URL, expires_at: new Date(Date.now() + 600_000).toISOString(), account: ACCOUNT_ID }); };
-    await mount({ signedIn: true });
+    await renderTab({ signedIn: true });
     await press("Phone QR code");
     await indexedAccountStore.set("session", { service: SERVICE.service, account: other, provider: "github", access_token: "other", refresh_token: "other", expires_at: Date.now() + 86_400_000 });
-    await update({ signedIn: true, accountId: other });
-    offerGate.resolve();
-    await flush();
+    await renderTab({ signedIn: true, accountId: other });
+    await act(async () => { offerGate.resolve(); });
     expect(qrCodes()).toHaveLength(1);
     expect(requests).not.toContain(`/v1/pcs/${SERVER_ID}`);
   });
@@ -1608,7 +1547,7 @@ describe("the relay tab's QR code behind a press", () => {
     it(`signed in, shows the QR code all the same when ${what}`, async () => {
       await setup();
       offerAccount = ACCOUNT_ID;
-      await mount({ signedIn: true });
+      await renderTab({ signedIn: true });
       await press("Phone QR code");
       expect(qrCodes()).toHaveLength(1);
       expect(ended).toEqual([]);
@@ -1627,7 +1566,7 @@ describe("the relay tab's QR code behind a press", () => {
   ] as const) {
     it(`on a PC already in an account, ${name}: only the QR code that opens it in the Ovis app, no button and no code asked of the PC`, async () => {
       pcAccount = ACCOUNT_ID;
-      await mount(options);
+      await renderTab(options);
       expect(section().getAttribute("data-account")).toBe(whose);
       if (heading !== null) expect(text(document.body)).toContain(heading);
       // signed out, nothing above the sign-in says the PC is in an account: there is nothing to act on in it (owner #21)
@@ -1649,7 +1588,7 @@ describe("the relay tab's QR code behind a press", () => {
 
   it("a signed-out browser on a bound PC offers sign-in, not a code, and leaves the relay's switch to More settings", async () => {
     pcAccount = ACCOUNT_ID;
-    await mount({ signedIn: false, relay: relayState({ ...ONLINE, phase: "off" }) });
+    await renderTab({ signedIn: false, relay: relayState({ ...ONLINE, phase: "off" }) });
     expect(text(document.body)).not.toContain("This PC is in an Ovis account.");
     expect(all(relaySwitch)).toHaveLength(0);
     expect(minted()).toEqual([]);
@@ -1658,7 +1597,7 @@ describe("the relay tab's QR code behind a press", () => {
 
   it("a window signed out of a PC in an account shows the sign-in alone, no line above it and never the Add from account prompt beside it, and keeps the phone QR", async () => {
     pcAccount = ACCOUNT_ID;
-    await mount({ signedIn: false, pcAdd: true });
+    await renderTab({ signedIn: false, pcAdd: true });
     const signIn = one('[data-testid="connect-signin"]');
     const lines = all('p[class*="settings-description"], p[class*="settings-hint"]', signIn).map(text);
     expect(lines).toEqual([]);
@@ -1671,18 +1610,18 @@ describe("the relay tab's QR code behind a press", () => {
 
   it("signed in on a PC already in an account, shows the relay's switch while it is not online, and never says to add this PC", async () => {
     pcAccount = ACCOUNT_ID;
-    await mount({ signedIn: true, relay: relayState({ ...ONLINE, phase: "off" }) });
+    await renderTab({ signedIn: true, relay: relayState({ ...ONLINE, phase: "off" }) });
     expect(all(relaySwitch + '[aria-checked="false"]')).toHaveLength(1);
     expect(text(document.body)).not.toContain("add this PC to your account");
     expect(all<HTMLButtonElement>("button").filter((node) => text(node) === "Open the account")).toHaveLength(0);
     expect(section().getAttribute("data-first")).toBeNull();
-    await update({ signedIn: true, joinBySignIn: true });
+    await renderTab({ signedIn: true, joinBySignIn: true });
     expect(all(relaySwitch)).toHaveLength(0);
     expect(section().getAttribute("data-first")).toBe("true");
   });
 
   it("a press on a PC that joined an account since the tab was drawn asks for no code, and says how a device is added", async () => {
-    await mount();
+    await renderTab();
     expect(buttons()).toEqual(["Phone QR code"]);
     devices = [device({ account: ACCOUNT_ID, via_relay: true })];
     pcAccount = ACCOUNT_ID;
@@ -1696,14 +1635,13 @@ describe("the relay tab's QR code behind a press", () => {
   });
 
   it("takes the QR code away at once when the PC refuses its code for having joined an account, and says which account", async () => {
-    await mount();
+    await renderTab();
     offerAnswer = () => {
       devices = [device({ account: ACCOUNT_ID, via_relay: true })];
       pcAccount = ACCOUNT_ID;
       return Response.json({ error: { code: "in_account", message: "This PC is already in an Ovis account. Sign in to that account on the device to add it." } }, { status: 409 });
     };
     await press("Phone QR code");
-    await flush();
     expect(qrCodes()).toHaveLength(0);
     const notice = one('[data-testid="connect-account-joined"]');
     expect(text(notice)).toContain("This PC is in your account.");
@@ -1765,7 +1703,6 @@ describe("the relay tab's QR code behind a press", () => {
       await act(async () => { await delivered; });
       heard.close();
       other.close();
-      await flush();
     };
     await tell("111111");
     expect(count("/api/relay/offer")).toBe(offers);
@@ -1777,11 +1714,11 @@ describe("the relay tab's QR code behind a press", () => {
 
   it("with the relay off, shows no switch, no button and no state on a PC in no account: signed in, Add this PC turns the relay on", async () => {
     const off = relayState({ ...ONLINE, phase: "off" });
-    await mount({ signedIn: false, relay: off });
+    await renderTab({ signedIn: false, relay: off });
     expect(all(relaySwitch)).toHaveLength(0);
     expect(buttons()).not.toContain("Phone QR code");
     expect(text(section())).toBe("");
-    await update({ signedIn: true, relay: off });
+    await renderTab({ signedIn: true, relay: off });
     expect(all(relaySwitch)).toHaveLength(0);
     expect(text(section())).toBe("");
     expect(buttons()).not.toContain("Phone QR code");
@@ -1790,22 +1727,22 @@ describe("the relay tab's QR code behind a press", () => {
 
   it("signed out on a relay that refused this PC for its pass, says to sign in first", async () => {
     const refused = relayState({ ...ONLINE, phase: "error", error: "pass", pass: { state: "no_account", relay: "missing", enforce_at: null, refused: true } });
-    await mount({ signedIn: false, relay: refused });
+    await renderTab({ signedIn: false, relay: refused });
     expect(text(section())).toContain("Sign in above first; then this PC can show its QR code.");
     expect(buttons()).not.toContain("Phone QR code");
   });
 
   it("signed out on a PC that no account was named for, offers no QR code and asks the PC for no code; once one is named, the press draws the QR code", async () => {
     // while the relay is off the part says nothing: the sign-in above is the way on
-    await mount({ signedIn: false, relay: relayState({ ...ONLINE, phase: "off", account_named: false }) });
+    await renderTab({ signedIn: false, relay: relayState({ ...ONLINE, phase: "off", account_named: false }) });
     expect(text(section())).toBe("");
-    await update({ signedIn: false, relay: relayState({ ...ONLINE, account_named: false }) });
+    await renderTab({ signedIn: false, relay: relayState({ ...ONLINE, account_named: false }) });
     expect(text(section())).toBe("");
     expect(buttons()).toEqual([]);
     await advance(ACCOUNT_QR_POLL_MS * 4);
     expect(minted()).toEqual([]);
     // the PC says an account was named for it: its owner added it to an account, or ran `ovis add`
-    await update({ signedIn: false, relay: relayState({ ...ONLINE, account_named: true }) });
+    await renderTab({ signedIn: false, relay: relayState({ ...ONLINE, account_named: true }) });
     expect(text(section())).not.toContain("this PC can show its QR code");
     expect(buttons()).toEqual(["Phone QR code"]);
     await press("Phone QR code");
@@ -1814,7 +1751,7 @@ describe("the relay tab's QR code behind a press", () => {
   });
 
   it("signed in on a PC that no account was named for, offers no QR code, with no button and no code asked of the PC", async () => {
-    await mount({ signedIn: true, relay: relayState({ ...ONLINE, account_named: false }) });
+    await renderTab({ signedIn: true, relay: relayState({ ...ONLINE, account_named: false }) });
     expect(text(section())).toBe("");
     expect(buttons()).toEqual([]);
     await advance(ACCOUNT_QR_POLL_MS * 4);
@@ -1825,29 +1762,27 @@ describe("the relay tab's QR code behind a press", () => {
     let rereads = 0;
     // the page's relay state is up to 15 seconds old: it says an account is named, and none is
     const stale: RelayState = { ...relayState({ ...ONLINE, account_named: true }), reread: () => { rereads += 1; } };
-    await mount({ relay: stale });
+    await renderTab({ relay: stale });
     offerAnswer = () => Response.json({ error: { code: "no_account_named", message: "This PC is not set up for an Ovis account yet." } }, { status: 409 });
     await press("Phone QR code");
-    await flush();
     expect(qrCodes()).toHaveLength(0);
     // no refusal to read, and no New code, which the PC would refuse again
     expect(all('[role="alert"]', section())).toHaveLength(0);
     expect(buttons()).not.toContain("New code");
     expect([count("/api/relay/offer"), rereads]).toEqual([1, 1]);
     // the relay's state, read again, says no account is named: the button goes, and Add this PC above names one
-    await update({ relay: relayState({ ...ONLINE, account_named: false }) });
+    await renderTab({ relay: relayState({ ...ONLINE, account_named: false }) });
     expect(text(section())).toBe("");
     expect(buttons()).toEqual([]);
   });
 
   it("while a device that paired with the code as it ran out may still link, shows no failure and asks for the next code once the wait the PC named is over", async () => {
-    await mount();
+    await renderTab();
     let answers = 0;
     offerAnswer = () => ++answers === 1
       ? Response.json({ error: { code: "pairing_finishing", message: "A device that paired with this PC's code is still linking." } }, { status: 409, headers: { "retry-after": "20" } })
       : Response.json({ url: OFFER_URL, expires_at: new Date(Date.now() + 600_000).toISOString() });
     await press("Phone QR code");
-    await flush();
     expect(qrCodes()).toHaveLength(0);
     expect(all('[role="alert"]', section())).toHaveLength(0);
     expect(count("/api/relay/offer")).toBe(1);
@@ -1862,11 +1797,9 @@ describe("the relay tab's QR code behind a press", () => {
     let relay: RelayState | undefined;
     const Probe = () => { relay = useRelay(); return null; };
     await page.render(<Probe />);
-    await flush();
     expect([count("/api/relay"), relay?.status?.phase]).toEqual([1, "online"]);
     // the poll's next round is a quarter of a minute off, and no clock moves here
     await act(async () => { relay!.reread(); });
-    await flush();
     expect(count("/api/relay")).toBe(2);
   });
 
@@ -1891,7 +1824,6 @@ describe("the relay tab's QR code behind a press", () => {
     try {
       const Probe = () => { first = useRelay(); second = useRelay(); return null; };
       await page.render(<Probe />);
-      await flush();
       expect([first?.status?.phase, second?.status?.phase]).toEqual(["off", "off"]);
       currentRelay = ONLINE;
       await act(async () => { announceRelayStatus(ONLINE); });
@@ -1944,17 +1876,16 @@ describe("the relay tab's QR code behind a press", () => {
     spyOn(Date, "now").mockImplementation(() => now + ACCOUNT_QR_HIDDEN_MS);
     hidden = false;
     await act(async () => { page.window.document.dispatchEvent(new page.window.Event("visibilitychange")); });
-    await flush();
     expect(qrCodes()).toHaveLength(0);
     expect(buttons()).toEqual(["Show a new code"]);
   });
 
   it("takes the QR code down and ends its code when another tab opens, and when the dialog closes", async () => {
     await openPhoneQr();
-    await update({ active: false });
+    await renderTab({ active: false });
     expect(qrCodes()).toHaveLength(0);
     expect(ended).toEqual([{ code: "482913" }]);
-    await update({ active: true });
+    await renderTab({ active: true });
     expect(buttons()).toEqual(["Show a new code"]);
     codePending = true;
     await press("Show a new code");
@@ -1968,63 +1899,58 @@ describe("the relay tab's QR code behind a press", () => {
   it("ends the code with a request that outlives the page when the page goes: a reload, a closed tab", async () => {
     await openPhoneQr();
     await act(async () => { page.window.dispatchEvent(new page.window.Event("pagehide")); });
-    await flush();
     expect(ended).toEqual([{ code: "482913" }]);
     expect(keptAlive).toEqual(["/api/devices/pair/cancel"]);
     expect(qrCodes()).toHaveLength(0);
     expect(buttons()).toEqual(["Show a new code"]);
     expect(count("/api/devices/pair/cancel")).toBe(1);
     await act(async () => { page.window.dispatchEvent(new page.window.Event("pagehide")); });
-    await flush();
     expect(count("/api/devices/pair/cancel")).toBe(1);
   });
 
   it("never ends a typed code, which is another place's: not when its own code was replaced, not on a PC that cannot end pairings", async () => {
     await openPhoneQr();
     codePending = false;
-    await update({ active: false });
+    await renderTab({ active: false });
     expect(ended).toEqual([{ code: "482913" }]);
     expect(count("/api/relay/code/cancel")).toBe(0);
-    await update({ active: true });
+    await renderTab({ active: true });
     endsPairings = false;
     await press("Show a new code");
-    await update({ active: false });
+    await renderTab({ active: false });
     expect(count("/api/relay/code/cancel")).toBe(0);
   });
 
   it("taken down before its offer came, ends nothing: no code was made for it yet", async () => {
-    await mount();
+    await renderTab();
     let answer: () => void = () => {};
     offerAnswer = () => new Promise<Response>((resolve) => { answer = () => resolve(Response.json({ url: OFFER_URL, expires_at: new Date(Date.now() + 600_000).toISOString() })); });
     await press("Phone QR code");
-    await update({ active: false });
+    await renderTab({ active: false });
     await act(async () => { page.window.dispatchEvent(new page.window.Event("pagehide")); });
-    await flush();
     expect([count("/api/relay/code/cancel"), count("/api/devices/pair/cancel")]).toEqual([0, 0]);
     await act(async () => { answer(); });
-    await flush();
   });
 
   it("takes the QR code down and ends its code when the relay stops being online", async () => {
     await openPhoneQr();
-    await update({ relay: relayState({ ...ONLINE, phase: "error", error: "lost" }) });
+    await renderTab({ relay: relayState({ ...ONLINE, phase: "error", error: "lost" }) });
     expect(qrCodes()).toHaveLength(0);
     expect(ended).toEqual([{ code: "482913" }]);
     expect(buttons()).not.toContain("Phone QR code");
-    await update();
+    await renderTab();
     expect(buttons()).toEqual(["Show a new code"]);
   });
 
   it("asks for no code when another tab opens while the press still reads the PC", async () => {
-    await mount();
+    await renderTab();
     let answer = () => undefined as void;
     statusGate = new Promise((resolve) => { answer = resolve; });
     await press("Phone QR code");
     expect(all<HTMLButtonElement>("button", section())[0]!.disabled).toBe(true);
-    await update({ active: false });
+    await renderTab({ active: false });
     await act(async () => { answer(); });
-    await flush();
-    await update({ active: true });
+    await renderTab({ active: true });
     expect(minted()).toEqual([]);
     expect(qrCodes()).toHaveLength(0);
     expect(buttons()).toEqual(["Show a new code"]);
@@ -2041,7 +1967,7 @@ describe("the relay tab's QR code behind a press", () => {
   });
 
   for (const [name, down] of [
-    ["another tab opened", async () => { await update({ active: false }); }],
+    ["another tab opened", async () => { await renderTab({ active: false }); }],
     ["the page was hidden for a minute", async () => {
       hidden = true;
       await act(async () => { page.window.document.dispatchEvent(new page.window.Event("visibilitychange")); });
@@ -2073,7 +1999,6 @@ describe("the relay tab's QR code behind a press", () => {
     devices = [...devices, phoneDevice()];
     codePending = false;
     await page.render(null);
-    await flush();
     expect(accountQrPending()).toBe(true);
     devices = [devices[0]!, phoneDevice({ account: ACCOUNT_ID })];
     pcAccount = ACCOUNT_ID;
@@ -2083,7 +2008,7 @@ describe("the relay tab's QR code behind a press", () => {
     expect(noticed).toBe(1);
     expect(accountQrNoticeWaiting()).toBe(true);
     expect(accountQrPending()).toBe(false);
-    await mount();
+    await renderTab();
     const notice = one('[data-testid="connect-account-joined"]');
     expect(text(notice)).toContain("Added by iPhone · Safari.");
     expect(buttons()).toEqual(["Done", "Not me: revoke every device"]);
@@ -2093,7 +2018,7 @@ describe("the relay tab's QR code behind a press", () => {
 
   it("stops watching with the first read after the code was ended that finds no new device", async () => {
     await openPhoneQr();
-    await update({ active: false });
+    await renderTab({ active: false });
     expect(accountQrPending()).toBe(false);
     expect(held.at(-1)).toBe(false);
     const asked = count("/api/account/status");
@@ -2104,7 +2029,7 @@ describe("the relay tab's QR code behind a press", () => {
   it("watches as long as the code can live when the PC did not answer its end, then stops", async () => {
     endsPairings = false;
     await openPhoneQr();
-    await update({ active: false });
+    await renderTab({ active: false });
     expect(accountQrPending()).toBe(true);
     const asked = count("/api/account/status");
     await advance(ACCOUNT_QR_POLL_MS);
@@ -2119,8 +2044,8 @@ describe("the relay tab's QR code behind a press", () => {
     await openPhoneQr();
     devices = [...devices, phoneDevice()];
     codePending = false;
-    await update({ active: false });
-    await update({ active: true });
+    await renderTab({ active: false });
+    await renderTab({ active: true });
     await advance(ACCOUNT_QR_ALONE_MS + ACCOUNT_QR_POLL_MS);
     expect(text(one('[data-testid="connect-account-alone"]'))).toContain("Paired with this PC but not signed in to an Ovis account, so this PC is in no account yet: iPhone · Safari.");
     await press("Keep it");
@@ -2136,8 +2061,8 @@ describe("the relay tab's QR code behind a press", () => {
     await openPhoneQr();
     devices = [...devices, phoneDevice()];
     codePending = false;
-    await update({ active: false });
-    await update({ active: true });
+    await renderTab({ active: false });
+    await renderTab({ active: true });
     devices = [devices[0]!, phoneDevice({ account: ACCOUNT_ID })];
     pcAccount = ACCOUNT_ID;
     const before = minted().length;
@@ -2149,20 +2074,20 @@ describe("the relay tab's QR code behind a press", () => {
 
   it("tells the page's other places that the ended code ran out, only when it was still pending", async () => {
     const announced: string[] = [];
-    await mount();
+    await renderTab();
     window.addEventListener("ovis:pairing-code", (event) => { announced.push((event as CustomEvent<{ expires_at: string }>).detail.expires_at); });
     await press("Phone QR code");
-    await update({ active: false });
+    await renderTab({ active: false });
     expect(announced.at(-1)).toBe(new Date(0).toISOString());
-    await update({ active: true });
+    await renderTab({ active: true });
     await press("Show a new code");
     const before = announced.length;
-    await update({ active: false });
+    await renderTab({ active: false });
     expect(announced.slice(before).filter((expires) => expires === new Date(0).toISOString())).toEqual([]);
   });
 
   it("says which account the PC joined and which device added it, and holds the dialog open for it", async () => {
-    await mount();
+    await renderTab();
     expect(held.at(-1)).toBe(false);
     await press("Phone QR code");
     expect(held.at(-1)).toBe(true);
@@ -2300,12 +2225,10 @@ describe("the relay tab's QR code behind a press", () => {
     const confirm = one('.confirm-dialog[role="alertdialog"]');
     expect(text(one(".confirm-body", confirm))).toContain("this PC leaves that account");
     await act(async () => { one("button.btn-danger", confirm).click(); });
-    await flush();
     expect(count("/api/devices/revoke-all")).toBe(1);
     expect(revokedAll).toBe(1);
     expect(all('.confirm-dialog[role="alertdialog"]')).toHaveLength(0);
     expect(text(section())).toContain("Every paired device was revoked");
-    expect(buttons()).toEqual(["Show a new code"]);
     expect(buttons()).toEqual(["Show a new code"]);
   });
 
@@ -2358,9 +2281,8 @@ describe("the relay tab's QR code behind a press", () => {
     await advance(ACCOUNT_QR_ALONE_MS);
     expect(all('[data-testid="connect-account-alone"]')).toHaveLength(1);
     await page.render(null);
-    await flush();
     expect(accountQrNoticeWaiting()).toBe(true);
-    await mount();
+    await renderTab();
     expect(text(one('[data-testid="connect-account-alone"]'))).toContain("iPhone · Safari");
     expect(buttons()).toEqual(["Not me: remove it", "Keep it"]);
     devices = [devices[0]!, phoneDevice({ account: "acct_stranger_000000000" })];
@@ -2386,7 +2308,7 @@ describe("the relay tab's QR code behind a press", () => {
   });
 
   it("signed out, says that this browser cannot tell whose account the PC joined, and tells once it is signed in", async () => {
-    await mount({ signedIn: false });
+    await renderTab({ signedIn: false });
     await press("Phone QR code");
     devices = [...devices, phoneDevice({ account: ACCOUNT_ID })];
     pcAccount = ACCOUNT_ID;
@@ -2401,16 +2323,16 @@ describe("the relay tab's QR code behind a press", () => {
     const [notMe, keep] = all<HTMLButtonElement>("button", section());
     expect(notMe!.className).not.toContain("btn-danger");
     expect(keep!.className).not.toContain("btn-primary");
-    await update({ signedIn: true, accountId: "acct_mine_0000000000000" });
+    await renderTab({ signedIn: true, accountId: "acct_mine_0000000000000" });
     expect(notice().getAttribute("data-account")).toBe("other");
-    await update({ signedIn: true, accountId: ACCOUNT_ID });
+    await renderTab({ signedIn: true, accountId: ACCOUNT_ID });
     expect(notice().getAttribute("data-account")).toBe("mine");
     expect(text(notice())).toContain("This PC is in your account.");
     expect(buttons()).toEqual(["Done", "Not me: revoke every device"]);
   });
 
   it("signed out, once the notice was kept, shows the QR code that opens the PC in the app and no line about the account", async () => {
-    await mount({ signedIn: false });
+    await renderTab({ signedIn: false });
     await press("Phone QR code");
     devices = [...devices, phoneDevice({ account: "acct_stranger_000000000" })];
     pcAccount = "acct_stranger_000000000";
@@ -2450,13 +2372,12 @@ describe("the relay tab's QR code behind a press", () => {
     devices = [...devices, phoneDevice({ label: "Stranger · Firefox" })];
     codePending = false;
     await page.render(null);
-    await flush();
     expect(accountQrPending()).toBe(true);
     devices = [device({ account: ACCOUNT_ID }), phoneDevice({ label: "Stranger · Firefox" })];
     pcAccount = ACCOUNT_ID;
     await advance(ACCOUNT_QR_POLL_MS);
     expect(accountQrNoticeWaiting()).toBe(true);
-    await mount();
+    await renderTab();
     const notice = () => one('[data-testid="connect-account-joined"]');
     expect(text(notice())).toContain("Added by Laptop · Chrome.");
     expect(text(notice())).not.toContain("Added by Stranger");
@@ -2482,13 +2403,11 @@ describe("the relay tab's QR code behind a press", () => {
     await advance(ACCOUNT_QR_POLL_MS);
     expect(all('[data-testid="connect-account-joined"]')).toHaveLength(1);
     await page.render(null);
-    await flush();
     expect(accountQrNoticeWaiting()).toBe(true);
-    await mount();
+    await renderTab();
     expect(one('[data-testid="connect-account-joined"]').getAttribute("data-account")).toBe("other");
     await press("Keep it");
     await page.render(null);
-    await flush();
     expect(accountQrNoticeWaiting()).toBe(false);
   });
 

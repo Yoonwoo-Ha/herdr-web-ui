@@ -3368,34 +3368,6 @@ describe("a page read that settles its transcript's revision off the event loop"
     expect(JSON.stringify(answer.turns)).not.toContain("secret");
   });
 
-  it("answers nothing from another agent's transcript that a folder swap puts at the path between the settle and the page read", async () => {
-    const project = join(root, "project");
-    const elsewhere = join(root, "elsewhere");
-    mkdirSync(project);
-    mkdirSync(elsewhere);
-    path = join(project, "session.jsonl");
-    writeFileSync(path, JSON.stringify({ type: "session", id: "cmd-settle", version: 3 }) + "\n" + message("u1", null, "hello"));
-    writeFileSync(join(elsewhere, "session.jsonl"), JSON.stringify({ type: "session", id: "cmd-foreign", version: 3 }) + "\n" + message("f1", null, "another agent's secret"));
-    restores.push(spyOn(cmd, "cmdTranscriptPath").mockResolvedValue({ path }));
-    await paneConversation(pane.pane_id);
-    let swaps = 0;
-    const { open } = fsp;
-    restores.push(spyOn(fsp, "open").mockImplementation((async (...args: Parameters<typeof fsp.open>) => {
-      const handle = await open(...args);
-      if (args[0] !== path) return handle;
-      const close = handle.close.bind(handle);
-      handle.close = (async () => {
-        await close();
-        if (swaps++ > 0) return;
-        renameSync(project, join(root, "away"));
-        renameSync(elsewhere, project);
-      }) as typeof handle.close;
-      return handle;
-    }) as typeof fsp.open));
-    await expect(paneConversation(pane.pane_id)).rejects.toBeInstanceOf(ConversationReadPending);
-    expect(swaps).toBe(1);
-  });
-
   it("answers nothing from another agent's transcript that a folder swap puts at the path only while the page read opens it", async () => {
     const project = join(root, "project");
     const elsewhere = join(root, "elsewhere");
@@ -3488,12 +3460,17 @@ describe("a page read that settles its transcript's revision off the event loop"
     expect(counts.swaps).toBeGreaterThan(0);
   });
 
-  it.each(["rewritten", "foreign"])("holds a read when a %s transcript is renamed over the file after it settles", async (replacement) => {
+  it.each(["rewritten", "foreign", "swapped folder"])("holds a settled transcript replaced before the page read (%s)", async (replacement) => {
     const project = join(root, "project");
     mkdirSync(project);
     path = join(project, "session.jsonl");
+    const elsewhere = join(root, "elsewhere");
     const foreign = join(project, "other-session.jsonl");
     writeFileSync(path, JSON.stringify({ type: "session", id: "cmd-settle", version: 3 }) + "\n" + message("u1", null, "hello"));
+    if (replacement === "swapped folder") {
+      mkdirSync(elsewhere);
+      writeFileSync(join(elsewhere, "session.jsonl"), JSON.stringify({ type: "session", id: "cmd-foreign", version: 3 }) + "\n" + message("f1", null, "another agent's secret"));
+    }
     if (replacement === "foreign") writeFileSync(foreign, JSON.stringify({ type: "session", id: "cmd-foreign", version: 3 }) + "\n" + message("f1", null, "another session's secret"));
     restores.push(spyOn(cmd, "cmdTranscriptPath").mockResolvedValue({ path }));
     await paneConversation(pane.pane_id);
@@ -3506,6 +3483,10 @@ describe("a page read that settles its transcript's revision off the event loop"
       handle.close = (async () => {
         await close();
         if (renames++ > 0) return;
+        if (replacement === "swapped folder") {
+          renameSync(project, join(root, "away"));
+          return renameSync(elsewhere, project);
+        }
         if (replacement === "foreign") return renameSync(foreign, path);
         const next = join(project, "session.jsonl.tmp");
         writeFileSync(next, JSON.stringify({ type: "session", id: "cmd-settle", version: 3 }) + "\n" + message("u1", null, "hello") + message("u2", "u1", "rewritten"));

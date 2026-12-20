@@ -2881,14 +2881,14 @@ describe("the status hub's GJC turn at rest under its background job", () => {
     expect((await g.status.clientSnapshot()).panes[0]?.background_wait).toBeUndefined();
   });
 
-  it("keeps the wait of the agent that took the pane when a snapshot read begun while herdr named gjc there is answered late", async () => {
-    // Given a GJC pane, and a snapshot read begun while herdr names gjc there.
+  async function openCodeAfterLateGjcRead() {
     const h = hub();
     const taken = opencode("ses_parent");
     const named = { ...opencode(null), agent: "gjc" };
     const path = join(root, `gjc-background-${++transcripts}.jsonl`);
     writeFileSync(path, prompt(0) + answer(100));
-    discovery = spyOn(gjc, "gjcPanes").mockResolvedValue(new Map([[named.pane_id, { path, startedAt: null }]]));
+    const found = spyOn(gjc, "gjcPanes").mockResolvedValue(new Map([[named.pane_id, { path, startedAt: null }]]));
+    discovery = found;
     h.herdrSays(named);
     handlers.onBaseline([named]);
     await h.snapshot();
@@ -2901,35 +2901,25 @@ describe("the status hub's GJC turn at rest under its background job", () => {
     await h.settle();
     expect(h.last()).toEqual({ status: "done", tasks: 1, bg: true });
     const told = h.alerts.length;
-    // And the read begun under gjc is answered now, GJC's discovery finding gjc on it.
+    // GJC discovery still finds the agent on the old read.
     await late();
-    // Then OpenCode's wait stands, and no finish is alerted while its subagent runs, nor after the next read.
+    // The late reply leaves the newer background wait in place.
     expect(h.last()).toEqual({ status: "done", tasks: 1, bg: true });
-    discovery.mockRestore();
-    discovery = spyOn(gjc, "gjcPanes").mockResolvedValue(new Map());
+    const forgetGjc = () => {
+      found.mockResolvedValue(new Map());
+    };
+    return { h, named, taken, told, forgetGjc };
+  }
+
+  it("keeps the wait of the agent that took the pane when a snapshot read begun while herdr named gjc there is answered late", async () => {
+    const { h, told, forgetGjc } = await openCodeAfterLateGjcRead();
+    forgetGjc();
     expect((await h.snapshot()).panes[0]?.background_wait).toBe(true);
     expect(h.alerts.slice(told)).not.toContain("done");
   });
 
   it("alerts the finish of the agent that took the pane when its subagent ends while a late read named gjc there", async () => {
-    // Given a pane gjc left whose OpenCode turn rests on its subagent, and a read begun while herdr named gjc answered late.
-    const h = hub();
-    const taken = opencode("ses_parent");
-    const named = { ...opencode(null), agent: "gjc" };
-    const path = join(root, `gjc-background-${++transcripts}.jsonl`);
-    writeFileSync(path, prompt(0) + answer(100));
-    discovery = spyOn(gjc, "gjcPanes").mockResolvedValue(new Map([[named.pane_id, { path, startedAt: null }]]));
-    h.herdrSays(named);
-    handlers.onBaseline([named]);
-    await h.snapshot();
-    const late = await h.heldSnapshot();
-    handlers.onStatus(named.pane_id, "unknown", null);
-    h.herdrSays(taken);
-    handlers.onStatus(named.pane_id, "working", "opencode");
-    handlers.onStatus(named.pane_id, "idle", "opencode");
-    await h.settle();
-    await late();
-    expect(h.last()).toEqual({ status: "done", tasks: 1, bg: true });
+    const { h, named, taken, forgetGjc } = await openCodeAfterLateGjcRead();
     // When OpenCode's subagent ends before GJC's next discovery, which then finds no gjc there.
     const db = new Database(join(root, "opencode.db"));
     db.query("INSERT INTO session_message VALUES ('msg_child_done', 'ses_child', 'assistant', 2, ?, ?, ?)").run(at + 2000, at + 2000, JSON.stringify({ time: { created: at + 2000, completed: at + 2000 }, finish: "stop" }));
@@ -2942,8 +2932,7 @@ describe("the status hub's GJC turn at rest under its background job", () => {
     });
     try {
       await h.status.opencodeAgents.poll();
-      discovery.mockRestore();
-      discovery = spyOn(gjc, "gjcPanes").mockResolvedValue(new Map());
+      forgetGjc();
       await h.status.gjc.refresh([taken as HerdrPane]);
       setSystemTime(Date.now() + 90_000);
       await ranOut.promise;

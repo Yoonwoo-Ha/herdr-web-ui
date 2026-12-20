@@ -432,6 +432,56 @@ for (const readOnly of [false, true]) {
   });
 }
 
+async function firstAttach() {
+  mock.restore();
+  spyOn(herdr, "sessionSnapshot").mockResolvedValue({
+    panes: [{ pane_id: "p", terminal_id: "term_0", workspace_id: "w", tab_id: "t", cwd: "/fixture", focused: false, revision: 0, agent_status: "idle" as const }],
+    layouts: [], agents: [], workspaces: [], tabs: [], protocol: 22, version: "fixture",
+  } as unknown as Awaited<ReturnType<typeof herdr.sessionSnapshot>>);
+  spyOn(Bun, "which").mockReturnValue("/fixture/herdr");
+  const attempts: pty.PtySessionOptions[] = [];
+  const RealPtySession = pty.PtySession;
+  await mock.module("../pty/session.ts", () => ({
+    PtySession: class {
+      readonly exited = Promise.withResolvers<void>().promise;
+      constructor(options: pty.PtySessionOptions) { attempts.push(options); }
+      kill() {}
+      pause() {}
+      resume() {}
+      resize() {}
+      winch() {}
+      write() { return true; }
+    },
+  }));
+  const frames: ServerMessage[] = [];
+  const client = {
+    data: connectionData({ deviceId: undefined, readOnly: false }), readyState: WebSocket.OPEN,
+    getBufferedAmount: () => 0, send(raw: string) { frames.push(JSON.parse(raw)); return raw.length; }, close() {},
+  };
+  const registry = createTerminalRegistry({
+    options: {}, clients: new Set([client]), stopped: () => false,
+    terminalAttach: async () => true, holdFor: 60_000, heldRetry: 60_000, retryFor: 0, relookupFor: 5_000,
+    holdPending() {}, holdPendingPane() {}, attached() {}, inputReady() {}, end() {},
+  });
+  return {
+    frames,
+    async start(keepSize = false) {
+      await registry.terminalFrames.attach(client, { type: "attach", pane_id: "p", cols: 80, rows: 24, ...(keepSize && { keep_size: true }) });
+      const attach = attempts[0];
+      if (!attach) throw new Error("no attach was started");
+      return attach;
+    },
+    resize: () => registry.terminalFrames.resize(client, { type: "resize", pane_id: "p", cols: 91, rows: 27 }),
+    ready: () => frames.some((frame) => frame.type === "input-ready" && frame.ready !== false),
+    painted: () => frames.flatMap((frame) => frame.type === "pty-data" ? [frame.data] : []).join(""),
+    async [Symbol.asyncDispose]() {
+      registry.closeAttachment("p");
+      registry.conversations.stop();
+      await mock.module("../pty/session.ts", () => ({ PtySession: RealPtySession }));
+    },
+  };
+}
+
 const REFUSAL = "herdr: server shut down: terminal attach failed: terminal term_0 already has an attached client; retry with --takeover\r\n";
 for (const [name, reads, screen] of [
   ["an OSC cut across reads before the refusal", ["\x1b[?1049h", "\x1b]", `0;title\x07${REFUSAL}`], ""],
@@ -439,100 +489,26 @@ for (const [name, reads, screen] of [
   ["a refusal after the screen it released", ["\x1b[?1049h\x1b[2J\x1b[1;1Hpane text", `\r\n${REFUSAL}`], "pane text"],
 ] as const) {
   it(`never paints herdr's refusal: ${name}`, async () => {
-    mock.restore();
-    spyOn(herdr, "sessionSnapshot").mockResolvedValue({
-      panes: [{ pane_id: "p", terminal_id: "term_0", workspace_id: "w", tab_id: "t", cwd: "/fixture", focused: false, revision: 0, agent_status: "idle" as const }],
-      layouts: [], agents: [], workspaces: [], tabs: [], protocol: 22, version: "fixture",
-    } as unknown as Awaited<ReturnType<typeof herdr.sessionSnapshot>>);
-    spyOn(Bun, "which").mockReturnValue("/fixture/herdr");
-    const attempts: pty.PtySessionOptions[] = [];
-    const RealPtySession = pty.PtySession;
-    await mock.module("../pty/session.ts", () => ({
-      PtySession: class {
-        readonly exited = Promise.withResolvers<void>().promise;
-        constructor(options: pty.PtySessionOptions) { attempts.push(options); }
-        kill() {}
-        pause() {}
-        resume() {}
-        resize() {}
-        winch() {}
-        write() { return true; }
-      },
-    }));
-    const frames: ServerMessage[] = [];
-    const client = {
-      data: connectionData({ deviceId: undefined, readOnly: false }), readyState: WebSocket.OPEN,
-      getBufferedAmount: () => 0, send(raw: string) { frames.push(JSON.parse(raw)); return raw.length; }, close() {},
-    };
-    const registry = createTerminalRegistry({
-      options: {}, clients: new Set([client]), stopped: () => false,
-      terminalAttach: async () => true, holdFor: 60_000, heldRetry: 60_000, retryFor: 0, relookupFor: 5_000,
-      holdPending() {}, holdPendingPane() {}, attached() {}, inputReady() {}, end() {},
-    });
-    try {
-      await registry.terminalFrames.attach(client, { type: "attach", pane_id: "p", cols: 80, rows: 24, keep_size: true });
-      const attach = attempts[0];
-      if (!attach) throw new Error("no attach was started");
-      for (const read of reads) attach.onData(read);
-      const painted = (): string => frames.flatMap((frame) => frame.type === "pty-data" ? [frame.data] : []).join("");
-      expect(painted().includes(screen)).toBe(true);
-      expect(frames.some((frame) => frame.type === "input-ready" && frame.ready !== false)).toBe(screen !== "");
-      attach.onExit(1);
-      expect(painted()).not.toContain("terminal attach failed");
-      expect(painted()).not.toContain("title");
-      expect(frames.filter((frame) => frame.type === "error").map((frame) => frame.type === "error" && frame.code)).toEqual(["attach_held"]);
-    } finally {
-      registry.closeAttachment("p");
-      registry.conversations.stop();
-      await mock.module("../pty/session.ts", () => ({ PtySession: RealPtySession }));
-    }
+    await using pane = await firstAttach();
+    const attach = await pane.start(true);
+    for (const read of reads) attach.onData(read);
+    if (screen === "") expect(pane.painted()).toBe("");
+    else expect(pane.painted()).toContain(screen);
+    expect(pane.ready()).toBe(screen !== "");
+    attach.onExit(1);
+    expect(pane.painted()).not.toContain("terminal attach failed");
+    expect(pane.painted()).not.toContain("title");
+    expect(pane.frames.flatMap((frame) => frame.type === "error" ? [frame.code] : [])).toEqual(["attach_held"]);
   });
 }
 
 for (const resized of [false, true]) {
-  it(`${resized ? "keeps the hold for an attach resized before its screen" : "settles an attach on its first screen"}`, async () => {
-    mock.restore();
-    spyOn(herdr, "sessionSnapshot").mockResolvedValue({
-      panes: [{ pane_id: "p", terminal_id: "term_0", workspace_id: "w", tab_id: "t", cwd: "/fixture", focused: false, revision: 0, agent_status: "idle" as const }],
-      layouts: [], agents: [], workspaces: [], tabs: [], protocol: 22, version: "fixture",
-    } as unknown as Awaited<ReturnType<typeof herdr.sessionSnapshot>>);
-    spyOn(Bun, "which").mockReturnValue("/fixture/herdr");
-    const attempts: pty.PtySessionOptions[] = [];
-    const RealPtySession = pty.PtySession;
-    await mock.module("../pty/session.ts", () => ({
-      PtySession: class {
-        readonly exited = Promise.withResolvers<void>().promise;
-        constructor(options: pty.PtySessionOptions) { attempts.push(options); }
-        kill() {}
-        pause() {}
-        resume() {}
-        resize() {}
-        winch() {}
-        write() { return true; }
-      },
-    }));
-    const frames: ServerMessage[] = [];
-    const client = {
-      data: connectionData({ deviceId: undefined, readOnly: false }), readyState: WebSocket.OPEN,
-      getBufferedAmount: () => 0, send(raw: string) { frames.push(JSON.parse(raw)); return raw.length; }, close() {},
-    };
-    const registry = createTerminalRegistry({
-      options: {}, clients: new Set([client]), stopped: () => false,
-      terminalAttach: async () => true, holdFor: 60_000, heldRetry: 60_000, retryFor: 0, relookupFor: 5_000,
-      holdPending() {}, holdPendingPane() {}, attached() {}, inputReady() {}, end() {},
-    });
-    try {
-      await registry.terminalFrames.attach(client, { type: "attach", pane_id: "p", cols: 80, rows: 24 });
-      const attach = attempts[0];
-      if (!attach) throw new Error("no attach was started");
-      if (resized) await registry.terminalFrames.resize(client, { type: "resize", pane_id: "p", cols: 91, rows: 27 });
-      attach.onData("\x1b[?1049h\x1b[2J\x1b[1;1Hpane text");
-      expect(frames.some((frame) => frame.type === "input-ready" && frame.ready !== false)).toBe(!resized);
-    } finally {
-      registry.closeAttachment("p");
-      registry.conversations.stop();
-      await mock.module("../pty/session.ts", () => ({ PtySession: RealPtySession }));
-    }
+  it(resized ? "keeps the hold for an attach resized before its screen" : "settles an attach on its first screen", async () => {
+    await using pane = await firstAttach();
+    const attach = await pane.start();
+    if (resized) await pane.resize();
+    attach.onData("\x1b[?1049h\x1b[2J\x1b[1;1Hpane text");
+    expect(pane.ready()).toBe(!resized);
   });
 }
 

@@ -12,6 +12,7 @@ import {
   invokeSurface,
   listSurfaceEntries,
 } from "./index.ts";
+import { EXPECTED_PASSIVE_READ_ONLY_TOOLS } from "./client.fixture.ts";
 import { FakeSocket, operateOps } from "./socket.fixture.ts";
 
 function surfaceSocket(
@@ -123,23 +124,6 @@ describe("OVIS_SDK_SURFACE and invokeSurface", () => {
     expect(listSurfaceEntries({ access: "read" }).every((e) => e.access === "read")).toBe(true);
     expect(listSurfaceEntries({ category: "usage" }).map((e) => e.name)).toEqual(["usage.quotas", "usage.accounts"]);
 
-    // Independent passive read-only tool allowlist (NOT derived from the registry).
-    const EXPECTED_PASSIVE_READ_ONLY_TOOLS = [
-      "agents.harnesses",
-      "agents.list",
-      "agents.read",
-      "browser.list",
-      "browser.state",
-      "files.search_conversation",
-      "machines.list",
-      "sessions.list",
-      "sessions.read",
-      "sessions.self",
-      "terminals.list",
-      "terminals.read",
-      "workspaces.list",
-      "workspaces.worktrees_list",
-    ];
     expect(listSurfaceEntries({ readOnly: true }).map((e) => e.name).sort()).toEqual(EXPECTED_PASSIVE_READ_ONLY_TOOLS);
     // Handoff tools belong to Part B and must not be registered in Part C.
     expect(getSurfaceEntry("agents.open_in_terminal")).toBeUndefined();

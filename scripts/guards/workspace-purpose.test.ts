@@ -11,6 +11,7 @@ import { scanWorkspaceBatch } from "../workspace-imports.ts";
  */
 const repo = join(import.meta.dir, "../..");
 type Manifest = { name: string; purpose?: unknown };
+const MIN_IMPORTERS = 2;
 const ONE_LINE = /^[^\r\n\u2028\u2029]+$/;
 
 function purposeProblems(workspaces: ReadonlyMap<string, Manifest>, importers: ReadonlyMap<string, ReadonlySet<string>>): string[] {
@@ -22,26 +23,44 @@ function purposeProblems(workspaces: ReadonlyMap<string, Manifest>, importers: R
     }
     if (!dir.startsWith("packages/")) continue;
     const users = [...(importers.get(dir) ?? [])].sort();
-    if (users.length < 2) {
+    if (users.length < MIN_IMPORTERS) {
       problems.push(`${dir} is a shared package that ${users.length ? `only ${users[0]}` : "no other workspace"} imports. Fix: move it into the workspace that uses it, or import it where a second one needs it`);
     }
   }
   return problems;
 }
 
-/** For each workspace, the other workspaces whose code imports it. */
+/** Two distinct importers prove a package is shared. A violation needs a complete scan. */
 function workspaceImporters(dirs: readonly string[]): Map<string, Set<string>> {
   const files = spawnSync("git", ["ls-files", "-z", "--", ...dirs], { cwd: repo, encoding: "utf8" }).stdout.split("\0")
     .filter((file) => /\.(?:[cm]?[jt]sx?)$/.test(file) && !file.endsWith(".d.ts") && existsSync(join(repo, file)));
   const dirOf = new Map([...workspaces].map(([dir, manifest]) => [manifest.name, dir]));
   const owner = (path: string) => dirs.find((dir) => path === dir || path.startsWith(`${dir}/`));
   const importers = new Map<string, Set<string>>();
-  for (const { file, target } of scanWorkspaceBatch(files, dirOf)) {
+  const pending = new Set(dirs.filter((dir) => dir.startsWith("packages/")));
+  const scan = (batch: string[]) => {
+    for (const { file, target } of scanWorkspaceBatch(batch, dirOf)) {
+      const from = owner(file);
+      const to = target === undefined ? undefined : owner(target);
+      if (from === undefined || to === undefined || from === to) continue;
+      const users = importers.get(to) ?? new Set<string>();
+      importers.set(to, users.add(from));
+      if (users.size >= MIN_IMPORTERS) pending.delete(to);
+    }
+  };
+  // Look first where a package is named directly. Only parsed imports count. Escaped names
+  // and relative imports can still prove a missing second importer in the remaining files.
+  const remaining: string[] = [];
+  for (const file of files) {
+    if (pending.size === 0) break;
     const from = owner(file);
-    const to = target === undefined ? undefined : owner(target);
-    if (from === undefined || to === undefined || from === to) continue;
-    (importers.get(to) ?? importers.set(to, new Set()).get(to)!).add(from);
+    if (from === undefined) continue;
+    const text = readFileSync(join(repo, file), "utf8");
+    if ([...pending].some((dir) => dir !== from && !importers.get(dir)?.has(from)
+      && (text.includes(dir) || text.includes(workspaces.get(dir)!.name)))) scan([file]);
+    else remaining.push(file);
   }
+  if (pending.size) scan(remaining);
   return importers;
 }
 
@@ -66,7 +85,8 @@ describe("workspace purposes", () => {
       ["packages/single", { name: "@x/single", purpose: "used by a only" }],
     ]);
     const importers = new Map([["packages/shared", new Set(["apps/a", "apps/b"])], ["packages/single", new Set(["apps/a"])]]);
-    expect(purposeProblems(fixture, importers).map((problem) => problem.split(" ")[0])).toEqual(["apps/b/package.json", "apps/c/package.json", "apps/d/package.json", "apps/e/package.json", "packages/single"]);
-    expect(purposeProblems(fixture, importers).every((problem) => problem.includes("Fix: "))).toBe(true);
+    const problems = purposeProblems(fixture, importers);
+    expect(problems.map((problem) => problem.split(" ")[0])).toEqual(["apps/b/package.json", "apps/c/package.json", "apps/d/package.json", "apps/e/package.json", "packages/single"]);
+    expect(problems.every((problem) => problem.includes("Fix: "))).toBe(true);
   });
 });

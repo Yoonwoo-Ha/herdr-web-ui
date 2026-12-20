@@ -706,17 +706,21 @@ async function waysTried(saved: "finished" | "unfinished", { refuse, newUntil = 
   } });
   await run.openPage();
   await run.settled(() => run.apps() > 0 || run.navigations.length > 0 || run.current().state.kind === "failed");
-  return { ways, apps: run.apps(), navigations: run.navigations, failed: run.current().state.kind === "failed" };
+  return { ways, counted: run.counted, apps: run.apps(), navigations: run.navigations, failed: run.current().state.kind === "failed" };
 }
+
+// Record only the successful way, once, however many attempts it took.
+const openedBy = (ways: (string | null)[], way: TelemetryOpenWay) =>
+  ({ ways, counted: [way], apps: 1, navigations: [], failed: false });
 
 // change 8: the account key first for a PC of the account; a pairing here that never finished no longer holds it back
 it("change 8: a pairing here that never finished no longer keeps the account key from opening the PC on its page", async () => {
-  expect(await waysTried("unfinished")).toEqual({ ways: ["account key"], apps: 1, navigations: [], failed: false });
+  expect(await waysTried("unfinished")).toEqual(openedBy(["account key"], "account_key"));
 });
 
 it("change 8: an old PC that does not take the account's way goes on with the pairing here that never finished, one try each", async () => {
   expect(await waysTried("unfinished", { refuse: (accountKey) => (accountKey ? new AccountOpenUnsupportedError() : null) }))
-    .toEqual({ ways: ["account key", null], apps: 1, navigations: [], failed: false });
+    .toEqual(openedBy(["account key", null], "saved_fallback"));
 });
 
 it.each([
@@ -724,7 +728,7 @@ it.each([
   ["says the account key was taken back", "auth_revoked"],
 ] as const)("change 8: a PC that %s goes on with the pairing here that never finished, with no wait, removal or join", async (_case, code) => {
   expect(await waysTried("unfinished", { refuse: (accountKey) => (accountKey ? new MuxProtocolError(code, "") : null) }))
-    .toEqual({ ways: ["account key", null], apps: 1, navigations: [], failed: false });
+    .toEqual(openedBy(["account key", null], "saved_fallback"));
 });
 
 it.each(["timeout", "resource_exhausted"] as const)("change 8: a session the account key could not finish (%s) is no refusal: the pairing here that never finished does not take over", async (code) => {
@@ -740,12 +744,12 @@ it.each(["timeout", "resource_exhausted"] as const)("change 8: a session the acc
 });
 
 it("change 8: an old service window does not stop the account key from opening a PC with an unfinished pairing", async () => {
-  expect(await waysTried("unfinished", { newUntil: inADay() })).toEqual({ ways: ["account key"], apps: 1, navigations: [], failed: false });
+  expect(await waysTried("unfinished", { newUntil: inADay() })).toEqual(openedBy(["account key"], "account_key"));
 });
 
 // #16: a PC's own page opens by a finished pairing at once; it never waits on the account to pick a way
 it("change 8: a PC's own page opens by its finished pairing here at once, without the account's read", async () => {
-  expect(await waysTried("finished")).toEqual({ ways: ["paired-row"], apps: 1, navigations: [], failed: false });
+  expect(await waysTried("finished")).toEqual(openedBy(["paired-row"], "saved_pairing"));
 });
 
 it.each([
@@ -756,12 +760,12 @@ it.each([
   ["has not admitted", "admission"],
 ] as const)("change 8: a finished pairing here that its PC %s tries the account key once before the page says why", async (_case, code) => {
   expect(await waysTried("finished", { refuse: (accountKey) => (accountKey ? null : new MuxProtocolError(code, "")) }))
-    .toEqual({ ways: ["paired-row", "account key"], apps: 1, navigations: [], failed: false });
+    .toEqual(openedBy(["paired-row", "account key"], "account_key"));
 });
 
 it("change 8: a finished pairing turned down whose PC turns the account key down too shows the pairing's own refusal, after one try of each", async () => {
   expect(await waysTried("finished", { refuse: (accountKey) => (accountKey ? new AccountOpenUnsupportedError() : new MuxProtocolError("auth_revoked", "")) }))
-    .toEqual({ ways: ["paired-row", "account key"], apps: 0, navigations: [], failed: true });
+    .toEqual({ ways: ["paired-row", "account key"], counted: [], apps: 0, navigations: [], failed: true });
 });
 
 /** Runs every pending microtask chain this page started (a forget is a store write the open does not wait for). */
@@ -834,24 +838,7 @@ it("change 8: a session the account key opened after a pairing was turned down, 
 
 it("change 8: a finished pairing turned down tries the account key even with an old new-PC window", async () => {
   expect(await waysTried("finished", { newUntil: inADay(), refuse: (accountKey) => (accountKey ? null : new MuxProtocolError("auth_revoked", "")) }))
-    .toEqual({ ways: ["paired-row", "account key"], apps: 1, navigations: [], failed: false });
-});
-
-// PR 16: how the PC this page opened was opened, counted once its app starts on that PC
-it.each([
-  ["a finished pairing here, at once", "finished", (_accountKey: boolean): Error | null => null, ["saved_pairing"]],
-  ["a pairing that never finished, by the account key", "unfinished", (_accountKey: boolean): Error | null => null, ["account_key"]],
-  ["a pairing that never finished, after an old PC turned the key down", "unfinished", (accountKey: boolean): Error | null => (accountKey ? new AccountOpenUnsupportedError() : null), ["saved_fallback"]],
-  ["the account key, after its PC turned a finished pairing down", "finished", (accountKey: boolean): Error | null => (accountKey ? null : new MuxProtocolError("auth_failed", "")), ["account_key"]],
-] as const)("PR 16: a PC opened by %s is counted once, by that way", async (_case, saved, refuse, ways) => {
-  const run = await accountPc({ saved, open: async (offer, options) => {
-    const refusal = refuse(options?.accountOpensAll === true);
-    if (refusal !== null) throw refusal;
-    return new Admitted(offer);
-  } });
-  await run.openPage();
-  await run.appOpened;
-  expect(run.counted).toEqual([...ways]);
+    .toEqual(openedBy(["paired-row", "account key"], "account_key"));
 });
 
 // PR 16: the counter only counts. The PC's page opens the PC whatever the counter knows: its server's word on counting

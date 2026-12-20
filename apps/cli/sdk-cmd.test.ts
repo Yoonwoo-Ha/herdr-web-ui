@@ -2,31 +2,13 @@ import { describe, expect, it } from "bun:test";
 import { DEFAULT_PORT } from "../../packages/protocol/protocol.ts";
 import {
   OVIS_SDK_SURFACE,
-  createOvisClient,
   type OvisClient,
   type OvisClientHttpOptions,
-  type OvisWebSocketLike,
 } from "../../packages/sdk/index.ts";
+import { EXPECTED_PASSIVE_READ_ONLY_TOOLS, makeFakeClient } from "../../packages/sdk/client.fixture.ts";
 import { mcpHelp } from "./mcp-server.ts";
 import { parseCommand } from "./plugin-cli.ts";
 import { DEFAULT_OVIS_URL, resolveOvisConnection, runSdkCommand, sdkHelp, type SdkCommandDeps } from "./sdk-cmd.ts";
-
-const EXPECTED_PASSIVE_READ_ONLY_TOOLS = [
-  "agents.harnesses",
-  "agents.list",
-  "agents.read",
-  "browser.list",
-  "browser.state",
-  "files.search_conversation",
-  "machines.list",
-  "sessions.list",
-  "sessions.read",
-  "sessions.self",
-  "terminals.list",
-  "terminals.read",
-  "workspaces.list",
-  "workspaces.worktrees_list",
-];
 
 interface CapturedRun {
   readonly code: number;
@@ -56,34 +38,7 @@ function makeFakeFetchClient(
 ): (opts: OvisClientHttpOptions) => OvisClient {
   return (opts: OvisClientHttpOptions) => {
     onOptions?.(opts);
-    const client = createOvisClient({
-      ...opts,
-      fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
-        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-        return handler(url, init);
-      }) as typeof fetch,
-      WebSocketImpl: class FakeWs {
-        readonly CONNECTING = 0 as const;
-        readonly OPEN = 1 as const;
-        readonly CLOSING = 2 as const;
-        readonly CLOSED = 3 as const;
-        readyState = 3;
-        onopen = null;
-        onmessage = null;
-        onclose = null;
-        onerror = null;
-        send(): void {}
-        close(): void {}
-      } as unknown as new (url: string, options?: unknown) => OvisWebSocketLike,
-    });
-    const originalClose = client.close.bind(client);
-    return {
-      ...client,
-      async close() {
-        onClose?.();
-        await originalClose();
-      },
-    };
+    return makeFakeClient(handler, onClose, opts);
   };
 }
 
@@ -248,14 +203,8 @@ describe("ovis sdk CLI", () => {
 
     const table = await runCaptured(["list", "--read-only"]);
     expect(table.code).toBe(0);
-    expect(table.stdout).toContain("machines.list");
-    expect(table.stdout).toContain("terminals.list");
-    expect(table.stdout).toContain("workspaces.list");
-    expect(table.stdout).not.toContain("terminals.send");
-    expect(table.stdout).not.toContain("usage.quotas");
-    expect(table.stdout).not.toContain("files.read");
-    expect(table.stdout).not.toContain("files.stat");
-    expect(table.stdout).not.toContain("files.text");
+    const rows = table.stdout.trimEnd().split("\n").map((line) => line.split(/\s+/, 1)[0]!);
+    expect(rows.sort()).toEqual(EXPECTED_PASSIVE_READ_ONLY_TOOLS);
   });
 
   it("describes an existing tool and reports structured OvisError for unknown tools", async () => {

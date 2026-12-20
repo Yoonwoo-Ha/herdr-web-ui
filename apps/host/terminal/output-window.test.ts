@@ -269,10 +269,9 @@ describe("terminal output credit", () => {
       const replay = new ReplayBuffer(limit);
       replay.append("prefix");
       replay.append(text);
-      const tail = replay.text();
-      expect(Buffer.byteLength(tail)).toBeLessThanOrEqual(limit);
-      expect(tail).not.toContain("�");
-      expect(text.endsWith(tail)).toBe(true);
+      // Only a complete suffix fits. An empty replay would pass a suffix and size check at every limit.
+      const expected = ["끝", "🙂끝", "작🙂끝", text].findLast((part) => Buffer.byteLength(part) <= limit) ?? "";
+      expect(replay.text(), `${limit} bytes`).toBe(expected);
     }
   });
 

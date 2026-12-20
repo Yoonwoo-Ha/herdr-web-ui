@@ -77,7 +77,7 @@ describe("a page held for a scroll read on stale zero-history metrics", () => {
   async function answer(scroll: PaneScrollInfo) {
     const resolve = reads.shift();
     expect(resolve).toBeDefined();
-    await act(async () => { resolve!(scroll); for (let turn = 0; turn < 10; turn++) await Promise.resolve(); });
+    await act(async () => { resolve!(scroll); });
   }
   const advance = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
   /** Lets the poll run on for a few seconds, every read answered with the scrolled view of `max` rows of history. */
@@ -176,6 +176,7 @@ function fakeHerdr(max: number) {
         return new Promise<PaneScrollInfo>((resolve, reject) => { writes.push({ target, resolve, reject }); });
       },
     },
+    reading: () => reads.length > 0,
     writing: () => writes.length > 0,
     /** applies the oldest write; `moved`: herdr's state then changes so before the answer (output under a held view);
      * null: the answer carries no metrics */
@@ -230,7 +231,21 @@ describe("history scrolls by every wheel line while the view's own writes are sl
     }));
     start = Date.now();
     // a step at the time of the one before moves nothing (a timer of 0 ms has taken the clock 1 ms on)
-    const at = (ms: number) => act(async () => { if (start + ms > Date.now()) jest.advanceTimersByTime(start + ms - Date.now()); });
+    const at = async (ms: number) => {
+      const delta = start + ms - Date.now();
+      if (delta > 0) await act(async () => { jest.advanceTimersByTime(delta); });
+    };
+    const answerReads = async () => {
+      if (herdr.reading()) await act(async () => { herdr.answerReads(); });
+    };
+    const answerWrites = async () => { while (herdr.writing()) await act(async () => { herdr.answerWrite(); }); };
+    const settle = async (from: number, until: number, every: number, writesFrom = from) => {
+      for (let ms = from; ms <= until; ms += every) {
+        await at(ms);
+        await answerReads();
+        if (ms >= writesFrom) await answerWrites();
+      }
+    };
     return {
       errors,
       /** page keys the view handed to the program on its alternate screen */
@@ -250,19 +265,15 @@ describe("history scrolls by every wheel line while the view's own writes are sl
       output: () => act(async () => { for (const callback of written) callback(); }),
       answerWrite: (moved?: HerdrState | null) => act(async () => { herdr.answerWrite(moved); }),
       failWrite: () => act(async () => { herdr.failWrite(); }),
-      answerReads: () => act(async () => { herdr.answerReads(); }),
+      answerReads, answerWrites, settle,
       failReads: () => act(async () => { herdr.failReads(); }),
       /** the grid's size changes (a resize while a write is out) */
       resize: () => act(async () => { for (const callback of resized) callback(); }),
       unmount: () => page.render(null),
       /** answers every read and write as they come, through `until` ms after mounting */
       async answerAll(until: number) {
-        while (herdr.writing()) await act(async () => { herdr.answerWrite(); });
-        for (let ms = Date.now() - start + 100; ms <= until; ms += 100) {
-          await at(ms);
-          await act(async () => { herdr.answerReads(); });
-          while (herdr.writing()) await act(async () => { herdr.answerWrite(); });
-        }
+        await answerWrites();
+        await settle(Date.now() - start + 100, until, 100);
       },
     };
   }
@@ -390,24 +401,16 @@ describe("history scrolls by every wheel line while the view's own writes are sl
     return view;
   }
 
-  it("gives a page key pressed during a write past the program's switch to its alternate screen to the program after a read", async () => {
-    const herdr = fakeHerdr(300);
-    const view = await pageAfterSwitch(herdr);
-    await view.answerAll(3000);
-    expect(herdr.targets).toEqual([herdr.targets[0]!]);
-    expect(view.programPages).toEqual([-1]);
-  });
-
-  it("drops that page key when the write is answered only after the hold has passed", async () => {
+  it("drops PageUp after a screen switch when the write is answered past the hold", async () => {
     const herdr = fakeHerdr(300);
     const view = await pageAfterSwitch(herdr);
     await view.at(3000);
     await view.answerAll(6000);
-    expect(herdr.targets).toEqual([herdr.targets[0]!]);
+    expect(herdr.targets).toEqual([PAGE]);
     expect(view.programPages).toEqual([]);
   });
 
-  it("gives that page key to the program after a read when the write fails", async () => {
+  it("gives PageUp to the program after a read when the write fails", async () => {
     const herdr = fakeHerdr(300);
     const view = await pageAfterSwitch(herdr);
     await view.at(400);
@@ -417,7 +420,7 @@ describe("history scrolls by every wheel line while the view's own writes are sl
     expect(view.programPages).toEqual([-1]);
   });
 
-  it("gives that page key to the program after a read though Jump to bottom comes before the write's answer", async () => {
+  it("gives PageUp to the program when Jump to bottom comes before the write's answer", async () => {
     const herdr = fakeHerdr(300);
     const view = await mount(herdr);
     await view.answerReads();
@@ -443,19 +446,8 @@ describe("history scrolls by every wheel line while the view's own writes are sl
 
   it("gives a page key pressed with a wheel line during a write the page path after a read, though the next write would outlast its hold", async () => {
     const herdr = fakeHerdr(300);
-    const view = await mount(herdr);
-    await view.answerReads();
-    // Given: a wheel write out, and output since the metrics were read
-    await view.at(10);
-    await view.answerReads();
-    await view.wheel(3);
-    await view.output();
-    // When: a wheel line and a PageUp past the busy cadence, the write answered at 400 ms, and nothing herdr is asked
-    // after that answered before 1100 ms
-    await view.at(10 + SCROLL_POLL_BUSY_MS + 50);
-    await view.wheel(3);
-    await view.page(-1);
-    await view.at(400);
+    const view = await wheelAndPageDuringWrite(herdr);
+    // After the first write, nothing else gets an answer before 1100 ms.
     await view.answerWrite();
     await view.at(1100);
     await view.answerAll(4000);
@@ -739,7 +731,6 @@ describe("history scrolls by every wheel line while the view's own writes are sl
     const herdr = fakeHerdr(order.start.max);
     herdr.set(order.start);
     const view = await mount(herdr);
-    const answerWrites = async () => { while (herdr.writing()) await view.answerWrite(); };
     for (const step of order.steps) {
       await view.at(step.at);
       switch (step.do) {
@@ -753,19 +744,9 @@ describe("history scrolls by every wheel line while the view's own writes are sl
         case "herdr": herdr.set(step.state); break;
         case "write": await (step.fail ? view.failWrite() : view.answerWrite(step.bare ? null : step.moved)); break;
         case "writeIfPending": if (herdr.writing()) await view.answerWrite(); break;
-        case "writeAllPending": await answerWrites(); break;
-        // every `every` ms: the reads, then the writes, as they come
-        case "settle":
-          for (let ms = step.from; ms <= step.until; ms += step.every) { await view.at(ms); await view.answerReads(); await answerWrites(); }
-          break;
-        // the next write takes until `writesFrom`: reads are answered meanwhile, writes from then on
-        case "settleSecondWrite":
-          for (let ms = step.from; ms <= step.until; ms += step.every) {
-            await view.at(ms);
-            await view.answerReads();
-            if (ms >= step.writesFrom) await answerWrites();
-          }
-          break;
+        case "writeAllPending": await view.answerWrites(); break;
+        case "settle": await view.settle(step.from, step.until, step.every); break;
+        case "settleSecondWrite": await view.settle(step.from, step.until, step.every, step.writesFrom); break;
       }
     }
     return { end: herdr.offset, writes: herdr.targets, program: view.programKeys };
@@ -805,7 +786,7 @@ describe("the scroll poll's pace while output flows", () => {
   async function readsOver10s(answered: () => Promise<PaneScrollInfo | null>): Promise<number> {
     answer = answered;
     await mountPoll();
-    const tick = () => act(async () => { output(); jest.advanceTimersByTime(100); for (let turn = 0; turn < 10; turn++) await Promise.resolve(); });
+    const tick = () => act(async () => { output(); jest.advanceTimersByTime(100); });
     // past the settle time of steady output, then output every 100 ms for 10 s
     for (let step = 0; step < 30; step++) await tick();
     const before = reads;
@@ -824,6 +805,8 @@ describe("the scroll poll's pace while output flows", () => {
   it("reads a pane the server keeps no scroll position for no more often than one following the bottom", async () => {
     const bottom = await readsOver10s(async () => metrics(100));
     const none = await readsOver10s(async () => null);
+    expect(bottom).toBeGreaterThan(0);
+    expect(none).toBeGreaterThan(0);
     expect(bottom).toBeLessThan(10_000 / SCROLL_POLL_BUSY_MS / 2);
     expect(none).toBeLessThanOrEqual(bottom);
   });
@@ -839,16 +822,15 @@ describe("the scroll poll's pace while output flows", () => {
     // Let the initial mount read (and its initial refresh effect timer) return null so noScroll = true.
     await act(async () => {
       jest.advanceTimersByTime(0);
-      for (let turn = 0; turn < 10; turn++) await Promise.resolve();
     });
     const afterInitial = reads;
+    expect(afterInitial).toBeGreaterThan(0);
     // Dispatch repeated touchmove and wheel gestures over 900ms: none should wake the 250ms busy poll.
     for (let i = 0; i < 9; i++) {
       await act(async () => {
         terminalElement.dispatchEvent(new page.window.Event("touchmove"));
         terminalElement.dispatchEvent(new page.window.Event("wheel"));
         jest.advanceTimersByTime(100);
-        for (let turn = 0; turn < 5; turn++) await Promise.resolve();
       });
     }
     expect(reads).toBe(afterInitial);
@@ -875,7 +857,6 @@ describe("the scroll poll's pace while output flows", () => {
     }));
     await act(async () => {
       jest.advanceTimersByTime(0);
-      for (let turn = 0; turn < 10; turn++) await Promise.resolve();
     });
     const jump = page.one<HTMLButtonElement>(".terminal-jump-bottom");
 

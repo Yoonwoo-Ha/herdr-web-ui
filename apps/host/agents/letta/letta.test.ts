@@ -474,12 +474,26 @@ describe("Letta conversation binding", () => {
     expect(await lettaTranscriptFor(target, [target, pane("w2:p1", "local-conv-7", join(root, "elsewhere"))], owner)).not.toBeNull();
   });
 
-  peerTest("without a report, a conversation another Letta pane's folder record also names binds nothing; with one, it binds", async () => {
+  const otherSettings = JSON.stringify({ sessionsByServer: { local: { agentId: AGENT, conversationId: "local-conv-9" } } });
+  function peerInOtherFolder() {
     const owner = setup(settingsAfterNew, now - 60_000, now);
     const other = join(root, "other");
+    const record = join(other, ".letta", "settings.local.json");
     mkdirSync(join(other, ".letta"), { recursive: true });
-    writeFileSync(join(other, ".letta", "settings.local.json"), settingsAfterNew);
-    const silent = pane("w1:p1", null, owner.cwd);
+    writeFileSync(record, settingsAfterNew);
+    return { owner, other, record, silent: pane("w1:p1", null, owner.cwd), peer: pane("w2:p1", "local-conv-9", other) };
+  }
+
+  function peerWithDecoy() {
+    const pair = peerInOtherFolder();
+    const decoy = join(root, "decoy");
+    mkdirSync(decoy);
+    writeFileSync(join(decoy, "settings.local.json"), otherSettings);
+    return { ...pair, decoy };
+  }
+
+  peerTest("without a report, a conversation another Letta pane's folder record also names binds nothing; with one, it binds", async () => {
+    const { owner, other, silent } = peerInOtherFolder();
     expect(await lettaTranscriptFor(silent, [silent], owner)).not.toBeNull();
     // a peer's report may be the first it made, before a /resume: its folder record still counts
     expect(await lettaTranscriptFor(silent, [silent, pane("w2:p1", "local-conv-9", other)], owner)).toBeNull();
@@ -494,20 +508,12 @@ describe("Letta conversation binding", () => {
     expect(await lettaTranscriptFor(silent, [silent, split], owner)).toBeNull();
     const reported = pane("w1:p1", "local-conv-1", owner.cwd);
     expect(await lettaTranscriptFor(reported, [reported, pane("w2:p1", "local-conv-9", other)], owner)).not.toBeNull();
-    writeFileSync(join(other, ".letta", "settings.local.json"), JSON.stringify({ sessionsByServer: { local: { agentId: AGENT, conversationId: "local-conv-9" } } }));
+    writeFileSync(join(other, ".letta", "settings.local.json"), otherSettings);
     expect(await lettaTranscriptFor(silent, [silent, pane("w2:p1", "local-conv-9", other)], owner)).not.toBeNull();
   });
 
   peerTest("another pane's folder record is read off the event loop, and only as the file that folder's own path names", async () => {
-    const owner = setup(settingsAfterNew, now - 60_000, now);
-    const other = join(root, "other");
-    mkdirSync(join(other, ".letta"), { recursive: true });
-    writeFileSync(join(other, ".letta", "settings.local.json"), settingsAfterNew);
-    const decoy = join(root, "decoy");
-    mkdirSync(decoy);
-    writeFileSync(join(decoy, "settings.local.json"), JSON.stringify({ sessionsByServer: { local: { agentId: AGENT, conversationId: "local-conv-9" } } }));
-    const silent = pane("w1:p1", null, owner.cwd);
-    const peer = pane("w2:p1", "local-conv-9", other);
+    const { owner, other, silent, peer, decoy } = peerWithDecoy();
     let swapped = false;
     const swap = (path: unknown): void => {
       if (swapped || !String(path).endsWith("settings.local.json")) return;
@@ -531,15 +537,7 @@ describe("Letta conversation binding", () => {
   });
 
   peerTest("a peer's .letta swapped for a decoy directory while its record is opened, and put back, is still not read as its own", async () => {
-    const owner = setup(settingsAfterNew, now - 60_000, now);
-    const other = join(root, "other");
-    mkdirSync(join(other, ".letta"), { recursive: true });
-    writeFileSync(join(other, ".letta", "settings.local.json"), settingsAfterNew);
-    const decoy = join(root, "decoy");
-    mkdirSync(decoy);
-    writeFileSync(join(decoy, "settings.local.json"), JSON.stringify({ sessionsByServer: { local: { agentId: AGENT, conversationId: "local-conv-9" } } }));
-    const silent = pane("w1:p1", null, owner.cwd);
-    const peer = pane("w2:p1", "local-conv-9", other);
+    const { owner, other, silent, peer, decoy } = peerWithDecoy();
     expect(await lettaTranscriptFor(silent, [silent, peer], owner)).toBeNull();
     let linked = false;
     let swaps = 0;
@@ -572,15 +570,10 @@ describe("Letta conversation binding", () => {
   });
 
   peerTest("a peer folder swapped for a link to a decoy while it is resolved, and put back before the record is read, still claims", async () => {
-    const owner = setup(settingsAfterNew, now - 60_000, now);
-    const other = join(root, "other");
-    mkdirSync(join(other, ".letta"), { recursive: true });
-    writeFileSync(join(other, ".letta", "settings.local.json"), settingsAfterNew);
+    const { owner, other, silent, peer } = peerInOtherFolder();
     const decoy = join(root, "decoy");
     mkdirSync(join(decoy, ".letta"), { recursive: true });
-    writeFileSync(join(decoy, ".letta", "settings.local.json"), JSON.stringify({ sessionsByServer: { local: { agentId: AGENT, conversationId: "local-conv-9" } } }));
-    const silent = pane("w1:p1", null, owner.cwd);
-    const peer = pane("w2:p1", "local-conv-9", other);
+    writeFileSync(join(decoy, ".letta", "settings.local.json"), otherSettings);
     expect(await lettaTranscriptFor(silent, [silent, peer], owner)).toBeNull();
     let swaps = 0;
     const { realpath } = fsp;
@@ -677,7 +670,7 @@ describe("Letta conversation binding", () => {
     const owner = setup(settingsAfterNew, now - 60_000, now);
     const other = join(root, "other");
     mkdirSync(join(other, ".letta"), { recursive: true });
-    writeFileSync(join(other, ".letta", "settings.local.json"), JSON.stringify({ sessionsByServer: { local: { agentId: AGENT, conversationId: "local-conv-9" } } }));
+    writeFileSync(join(other, ".letta", "settings.local.json"), otherSettings);
     const silent = pane("w1:p1", null, owner.cwd);
     const peers = [silent, pane("w2:p1", "local-conv-9", other)];
     expect(await lettaTranscriptFor(silent, peers, owner)).not.toBeNull();
@@ -696,15 +689,7 @@ describe("Letta conversation binding", () => {
   });
 
   peerTest("a peer's .letta swapped for a decoy just as its record is opened, and put back at once, is still not read as its own", async () => {
-    const owner = setup(settingsAfterNew, now - 60_000, now);
-    const other = join(root, "other");
-    mkdirSync(join(other, ".letta"), { recursive: true });
-    writeFileSync(join(other, ".letta", "settings.local.json"), settingsAfterNew);
-    const decoy = join(root, "decoy");
-    mkdirSync(decoy);
-    writeFileSync(join(decoy, "settings.local.json"), JSON.stringify({ sessionsByServer: { local: { agentId: AGENT, conversationId: "local-conv-9" } } }));
-    const silent = pane("w1:p1", null, owner.cwd);
-    const peer = pane("w2:p1", "local-conv-9", other);
+    const { owner, other, silent, peer, decoy } = peerWithDecoy();
     expect(await lettaTranscriptFor(silent, [silent, peer], owner)).toBeNull();
     let swaps = 0;
     const { open } = fsp;
@@ -725,68 +710,34 @@ describe("Letta conversation binding", () => {
     expect(swaps).toBe(1);
   });
 
-  peerTest("a peer's record itself swapped for a decoy just as it is opened, and put back at once, is still not read as its own", async () => {
-    const owner = setup(settingsAfterNew, now - 60_000, now);
-    const other = join(root, "other");
-    const record = join(other, ".letta", "settings.local.json");
-    mkdirSync(join(other, ".letta"), { recursive: true });
-    writeFileSync(record, settingsAfterNew);
-    const decoy = join(other, ".letta", "decoy.json");
-    writeFileSync(decoy, JSON.stringify({ sessionsByServer: { local: { agentId: AGENT, conversationId: "local-conv-9" } } }));
-    const silent = pane("w1:p1", null, owner.cwd);
-    const peer = pane("w2:p1", "local-conv-9", other);
-    expect(await lettaTranscriptFor(silent, [silent, peer], owner)).toBeNull();
-    let swaps = 0;
-    const { open } = fsp;
-    const opening = spyOn(fsp, "open").mockImplementation((async (path: fs.PathLike, ...rest: [never]) => {
-      if (swaps > 0 || !String(path).endsWith("settings.local.json")) return open(path, ...rest);
-      swaps++;
-      renameSync(record, join(other, ".letta", "real.json"));
-      renameSync(decoy, record);
-      try { return await open(path, ...rest); } finally {
-        renameSync(record, decoy);
-        renameSync(join(other, ".letta", "real.json"), record);
-      }
-    }) as typeof fsp.open);
-    try {
+  for (const restored of [true, false]) {
+    peerTest(`a peer still claims a record replaced while it opens (${restored ? "put back" : "gone until checked"})`, async () => {
+      const { owner, silent, peer, record } = peerInOtherFolder();
+      const decoy = `${record}.decoy`;
+      const real = `${record}.real`;
+      writeFileSync(decoy, otherSettings);
       expect(await lettaTranscriptFor(silent, [silent, peer], owner)).toBeNull();
-    } finally { opening.mockRestore(); }
-    expect(swaps).toBe(1);
-  });
-
-  peerTest("a peer's record swapped for a decoy as it is opened, and gone from its path before it is checked, is still a claim", async () => {
-    const owner = setup(settingsAfterNew, now - 60_000, now);
-    const other = join(root, "other");
-    const record = join(other, ".letta", "settings.local.json");
-    mkdirSync(join(other, ".letta"), { recursive: true });
-    writeFileSync(record, settingsAfterNew);
-    const decoy = join(other, ".letta", "decoy.json");
-    writeFileSync(decoy, JSON.stringify({ sessionsByServer: { local: { agentId: AGENT, conversationId: "local-conv-9" } } }));
-    const silent = pane("w1:p1", null, owner.cwd);
-    const peer = pane("w2:p1", "local-conv-9", other);
-    expect(await lettaTranscriptFor(silent, [silent, peer], owner)).toBeNull();
-    let swaps = 0;
-    const { open } = fsp;
-    const opening = spyOn(fsp, "open").mockImplementation((async (path: fs.PathLike, ...rest: [never]) => {
-      if (swaps > 0 || !String(path).endsWith("settings.local.json")) return open(path, ...rest);
-      swaps++;
-      renameSync(record, join(other, ".letta", "real.json"));
-      renameSync(decoy, record);
-      try { return await open(path, ...rest); } finally { renameSync(record, decoy); }
-    }) as typeof fsp.open);
-    try {
-      expect(await lettaTranscriptFor(silent, [silent, peer], owner)).toBeNull();
-    } finally { opening.mockRestore(); renameSync(join(other, ".letta", "real.json"), record); }
-    expect(swaps).toBe(1);
-  });
+      let swaps = 0;
+      const { open } = fsp;
+      using _opening = spyOn(fsp, "open").mockImplementation((async (path: fs.PathLike, ...rest: [never]) => {
+        if (swaps > 0 || !String(path).endsWith("settings.local.json")) return open(path, ...rest);
+        swaps++;
+        renameSync(record, real);
+        renameSync(decoy, record);
+        try { return await open(path, ...rest); } finally {
+          renameSync(record, decoy);
+          if (restored) renameSync(real, record);
+        }
+      }) as typeof fsp.open);
+      try {
+        expect(await lettaTranscriptFor(silent, [silent, peer], owner)).toBeNull();
+        expect(swaps).toBe(1);
+      } finally { if (!restored && swaps) renameSync(real, record); }
+    });
+  }
 
   peerTest("a peer's .letta gone just as it is opened, or a file in its place, and back at once, is still a claim", async () => {
-    const owner = setup(settingsAfterNew, now - 60_000, now);
-    const other = join(root, "other");
-    mkdirSync(join(other, ".letta"), { recursive: true });
-    writeFileSync(join(other, ".letta", "settings.local.json"), settingsAfterNew);
-    const silent = pane("w1:p1", null, owner.cwd);
-    const peer = pane("w2:p1", "local-conv-9", other);
+    const { owner, other, silent, peer } = peerInOtherFolder();
     expect(await lettaTranscriptFor(silent, [silent, peer], owner)).toBeNull();
     for (const stand of ["nothing", "file"] as const) {
       let swaps = 0;

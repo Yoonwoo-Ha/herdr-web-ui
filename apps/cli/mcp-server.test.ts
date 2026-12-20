@@ -3,31 +3,9 @@ import {
   OVIS_SDK_SURFACE,
   createOvisClient,
   filterSurfaceEntries,
-  type OvisClient,
   type OvisClientHttpOptions,
-  type OvisWebSocketLike,
 } from "../../packages/sdk/index.ts";
-
-const EXPECTED_PASSIVE_READ_ONLY_TOOLS = [
-  "agents.harnesses",
-  "agents.list",
-  "agents.read",
-  "browser.list",
-  "browser.state",
-  "files.search_conversation",
-  "machines.list",
-  "sessions.list",
-  "sessions.read",
-  "sessions.self",
-  "terminals.list",
-  "terminals.read",
-  "workspaces.list",
-  "workspaces.worktrees_list",
-];
-
-/** Drive-only file tools exposed in driving mode and withheld in --read-only mode. */
-const HOST_FILE_TOOLS = ["files.stat", "files.read", "files.text"];
-const UNEXPOSED_FILE_TOOLS = ["files.diff"];
+import { EXPECTED_PASSIVE_READ_ONLY_TOOLS, makeFakeClient } from "../../packages/sdk/client.fixture.ts";
 import {
   LOOPBACK_HOST,
   MCP_SERVER_NAME,
@@ -46,39 +24,9 @@ import {
   type McpHttpServer,
 } from "./mcp-server.ts";
 
-function makeFakeClient(
-  handler: (url: string, init?: RequestInit) => Response | Promise<Response>,
-  onClose?: () => void,
-): OvisClient {
-  const client = createOvisClient({
-    url: "http://127.0.0.1:17421",
-    fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      return handler(url, init);
-    }) as typeof fetch,
-    WebSocketImpl: class FakeWs {
-      readonly CONNECTING = 0 as const;
-      readonly OPEN = 1 as const;
-      readonly CLOSING = 2 as const;
-      readonly CLOSED = 3 as const;
-      readyState = 3;
-      onopen = null;
-      onmessage = null;
-      onclose = null;
-      onerror = null;
-      send(): void {}
-      close(): void {}
-    } as unknown as new (url: string, options?: unknown) => OvisWebSocketLike,
-  });
-  const originalClose = client.close.bind(client);
-  return {
-    ...client,
-    async close() {
-      onClose?.();
-      await originalClose();
-    },
-  };
-}
+/** Drive-only file tools exposed in driving mode and withheld in --read-only mode. */
+const HOST_FILE_TOOLS = ["files.stat", "files.read", "files.text"];
+const UNEXPOSED_FILE_TOOLS = ["files.diff"];
 
 describe("MCP security primitives & arg validation", () => {
   it("allows only 127.0.0.1 as HTTP bind host", () => {
@@ -271,7 +219,7 @@ describe("MCP JSON-RPC 2.0 handler & surface filtering", () => {
 
   it("keeps each background task write behind an exact MCP grant at discovery and call time", async () => {
     const calls: string[] = [];
-    const client = makeFakeClient(url => {
+    await using client = makeFakeClient(url => {
       calls.push(new URL(url).pathname);
       return Response.json({ id: "task", backend: "fap" });
     });
@@ -435,13 +383,6 @@ describe("MCP JSON-RPC 2.0 handler & surface filtering", () => {
 
     const readOnlyHandler = createMcpHandler({ client, readOnly: true });
     expect(readOnlyHandler.tools.map((t) => t.name).sort()).toEqual(EXPECTED_PASSIVE_READ_ONLY_TOOLS);
-    expect(readOnlyHandler.tools.some((tool) => tool.name === "terminals.send")).toBe(false);
-    expect(readOnlyHandler.tools.some((tool) => tool.name === "terminals.list")).toBe(true);
-    expect(readOnlyHandler.tools.some((tool) => tool.name === "workspaces.list")).toBe(true);
-    expect(readOnlyHandler.tools.some((tool) => tool.name === "usage.quotas")).toBe(false);
-    for (const fileTool of HOST_FILE_TOOLS) {
-      expect(readOnlyHandler.tools.some((tool) => tool.name === fileTool)).toBe(false);
-    }
 
     // --only cannot bring back drive-only file reads in --read-only mode, while driving mode allows them (never files.diff).
     expect(createMcpHandler({ client, readOnly: true, only: ["files.read"] }).tools).toEqual([]);

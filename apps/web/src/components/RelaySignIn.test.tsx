@@ -232,33 +232,22 @@ describe("the relay tab's Sign in", () => {
     expect(text(page.container)).toContain("Let this PC be reached from anywhere");
   });
 
-  it("offers each provider's device page as its own button where the service has no link page", async () => {
-    fake.offerSignIns(["google"], ["google"]);
-    linkPageAvailable = false;
-    await mount();
-    expect(buttonNodes().filter((node) => text(node).trim() === "Sign in to Ovis")).toHaveLength(0);
-    const google = buttonNodes().filter((node) => text(node).trim() === "Continue with Google");
-    expect(google).toHaveLength(1);
-    await act(async () => { google[0]!.click(); });
-    await act(async () => { await firstPoll; });
-    expect(tab?.location.href).toBe("https://www.google.com/device");
-    expect(links().map(text)).toEqual(["Open Google"]);
-  });
-
-  it("starts one device sign-in when a provider's button is pressed twice while it starts", async () => {
+  it("without a link page, two presses on Google start one sign-in and show its device page", async () => {
     fake.offerSignIns(["google"], ["google"]);
     linkPageAvailable = false;
     const gate = Promise.withResolvers<void>();
     startGate = gate.promise;
     await mount();
-    const google = () => buttonNodes().filter((node) => text(node).trim() === "Continue with Google")[0]!;
-    await act(async () => { google().click(); });
-    // the second press, as a double click lands, before the first one's answer
-    await act(async () => { google().click(); });
+    expect(buttons()).not.toContain("Sign in to Ovis");
+    const google = () => buttonNodes().filter((node) => text(node).trim() === "Continue with Google");
+    expect(google()).toHaveLength(1);
+    await act(async () => { google()[0]!.click(); });
+    // The second click lands before the first one gets an answer.
+    await act(async () => { google()[0]!.click(); });
     expect(opened).toEqual(["about:blank"]);
-    await act(async () => { gate.resolve(); });
-    await act(async () => { await firstPoll; });
+    await act(async () => { gate.resolve(); await firstPoll; });
     expect(tab?.location.href).toBe("https://www.google.com/device");
+    expect(links().map(text)).toEqual(["Open Google"]);
   });
 
   it("opens the link page with its code filled in, in a new tab, and comes back signed in here", async () => {
