@@ -129,6 +129,8 @@ Type=oneshot
 RemainAfterExit=yes
 KillMode=process
 WorkingDirectory=~
+CPUWeight=10000
+IOWeight=10000
 Environment="PATH=${linux.env["PATH"]}:${linux.home}/.local/bin:${linux.home}/.bun/bin"
 Environment="LC_CTYPE=C.UTF-8"
 ExecStart=/bin/sh -c '"$$0" server </dev/null &' "${linux.bin}/herdr"

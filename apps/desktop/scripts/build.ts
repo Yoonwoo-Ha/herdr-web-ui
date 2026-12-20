@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { feedShare, mergeFeeds, ROLLOUT_START, rolloutStartedAt, scheduledShare, stageFeed } from "./feed.ts";
 import { installedHelpers, releaseHelpers } from "./native.ts";
 import { stageServerArtifact } from "../../../scripts/server-artifact.ts";
-import { BUN, BUN_LICENSE, BUN_VERSION, download, HC, HC_VERSION, hostTarget, sha256, type Pinned } from "./runtimes.ts";
+import { BUN_LICENSE, download, HC, HC_VERSION, hostTarget, sha256, type Pinned } from "./runtimes.ts";
 import { thirdPartyLicenses } from "./third-party.ts";
 import { updateFeed, writeStagingMarker } from "../src/stagingProfile.ts";
 
@@ -63,7 +63,6 @@ async function cached(name: string, pin: Pinned): Promise<string> {
 async function fetchRuntimes(): Promise<string> {
   mkdirSync(cache, { recursive: true });
   const hc = await cached(windows ? "hc.zip" : "hc.tar.gz", HC[target]);
-  const bun = await cached("bun.zip", BUN[target]);
   const license = await cached("bun-LICENSE.md", BUN_LICENSE);
   const out = join(cache, "extracted");
   rmSync(out, { recursive: true, force: true });
@@ -72,7 +71,6 @@ async function fetchRuntimes(): Promise<string> {
     join(out, "hc"),
     windows ? undefined : { glob: ["herdr-core", "LICENSE", "THIRD-PARTY-NOTICES", "THIRD-PARTY-NOTICES/**"] },
   );
-  await new Bun.Archive(Bun.file(bun)).extract(out);
   cpSync(license, join(out, "bun-LICENSE.md"));
   return out;
 }
@@ -89,14 +87,11 @@ async function stageAll(): Promise<void> {
   copyExecutable(join(runtimes, "hc", `herdr-core${exe}`), join(stage, "bin", `herdr-core${exe}`));
   // hc on Windows runs its terminals on the ConPTY beside it (conpty\conpty.dll, conpty\x64\OpenConsole.exe)
   if (windows) cpSync(join(runtimes, "hc", "conpty"), join(stage, "bin", "conpty"), { recursive: true });
-  copyExecutable(join(runtimes, BUN[target].folder, `bun${exe}`), join(stage, "bin", `bun${exe}`));
   // THIRD-PARTY-NOTICES is a folder in the Windows zip, with ConPTY's license and notice in it
   for (const name of ["LICENSE", "THIRD-PARTY-NOTICES"]) cpSync(join(runtimes, "hc", name), join(stage, "licenses", "herdr-core", name), { recursive: true });
   cpSync(join(runtimes, "bun-LICENSE.md"), join(stage, "licenses", "bun", "LICENSE.md"));
   const hc = (await sh([join(stage, "bin", `herdr-core${exe}`), "--version"], stage)).trim();
   if (hc !== `hc ${HC_VERSION}`) throw new Error(`The staged herdr-core says "${hc}", not hc ${HC_VERSION}`);
-  const bun = (await sh([join(stage, "bin", `bun${exe}`), "--version"], stage)).trim();
-  if (bun !== BUN_VERSION) throw new Error(`The staged Bun says ${bun}, not ${BUN_VERSION}`);
 
   await sh(["bun", "run", "build"], repo);
   const tag = process.env["OVIS_RELEASE_TAG"]?.trim();
@@ -112,12 +107,12 @@ async function stageAll(): Promise<void> {
     ...helpers,
   });
   for (const file of ["LICENSE", "THIRD_PARTY_NOTICES.md"]) cpSync(join(repo, file), join(stage, file));
-  writeFileSync(join(stage, "versions.json"), JSON.stringify({ hc: HC_VERSION, bun: BUN_VERSION }));
+  writeFileSync(join(stage, "versions.json"), JSON.stringify({ hc: HC_VERSION }));
   cpSync(join(repo, "apps", "mobile", "web", "ovis-logo.png"), join(here, "renderer", "ovis-logo.png"));
   // the connection screen's mark in the system's light theme (connect.html), at twice the 152x54 it is drawn at; its few
   // colours fit a palette, a third of the full-colour file in app.asar
   await Bun.write(join(here, "renderer", "ovis-logo-light.png"), await Bun.file(join(repo, "ovis-site", "assets", "logo-light.png")).image().resize(304, 108).png({ palette: true, compressionLevel: 9 }).bytes());
-  console.log(`staged herdr-core ${HC_VERSION}, Bun ${BUN_VERSION} and the Ovis server for ${target} in ${stage}`);
+  console.log(`staged herdr-core ${HC_VERSION} and the Ovis server for ${target} in ${stage}`);
 }
 
 async function bundle(): Promise<void> {

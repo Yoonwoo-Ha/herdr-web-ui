@@ -1553,6 +1553,7 @@ core_service() {
   </dict>
   <key>RunAtLoad</key><true/>
   <key>AbandonProcessGroup</key><true/>
+  <key>ProcessType</key><string>Interactive</string>
   <key>StandardOutPath</key><string>$(xml_text "$HOME/Library/Logs/Ovis/start.log")</string>
   <key>StandardErrorPath</key><string>$(xml_text "$HOME/Library/Logs/Ovis/start.log")</string>
 </dict>
@@ -1575,6 +1576,8 @@ Description=Ovis on herdr-core
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+CPUWeight=10000
+IOWeight=10000
 Environment="PATH=$(unit_text "$PATH")"
 Environment="HERDR_PLUGIN_CONFIG_DIR=$(unit_text "$settings_dir")"
 Environment="HERDR_PLUGIN_STATE_DIR=$(unit_text "$state_dir")"
@@ -1769,7 +1772,7 @@ start_herdr() {
     # KillMode=process and no ExecStop a stop or restart of the unit ends nothing that runs. herdr runs in the home
     # folder, as from a login, not in systemd's /, and its output goes to the journal (journalctl --user -u ovis-herdr)
     {
-      printf '%s\n' '[Unit]' "Description=$HERDR_UNIT_DESCRIPTION" '' '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' 'KillMode=process' 'WorkingDirectory=~'
+      printf '%s\n' '[Unit]' "Description=$HERDR_UNIT_DESCRIPTION" '' '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' 'KillMode=process' 'WorkingDirectory=~' 'CPUWeight=10000' 'IOWeight=10000'
       printf 'Environment="PATH=%s"\n' "$(unit_text "$service_path")"
       printf 'Environment="LC_CTYPE=%s"\n' "$(unit_text "$herdr_ctype")"
       ! utf8_locale "${LANG:-}" || printf 'Environment="LANG=%s"\n' "$(unit_text "$LANG")"

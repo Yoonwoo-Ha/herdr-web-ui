@@ -66,8 +66,15 @@ if (isConnectionScreen) {
     switch: (): Promise<unknown> => ipcRenderer.invoke("ovis:session-switch"),
   });
   // the server's pages sign in to the account through the system browser (apps/web/src/accountSignIn.ts);
-  // main answers only its own server's pages, and only while an account service is named
-  const named = ipcRenderer.sendSync("ovis:account-service") as { service?: unknown; providers?: unknown } | null;
+  // passed via webPreferences.additionalArguments to avoid a synchronous renderer IPC round-trip on load,
+  // and exposed only on the local server's own loopback origin (main enforces ours() on start/open too)
+  const isLocalServerPage = location.protocol === "http:" && (location.hostname === "127.0.0.1" || location.hostname === "localhost");
+  const accountArgPrefix = "--ovis-account-service=";
+  const rawAccountArg = isLocalServerPage ? process.argv.find((arg) => arg.startsWith(accountArgPrefix)) : undefined;
+  let named: { service?: unknown; providers?: unknown } | null = null;
+  if (rawAccountArg !== undefined) {
+    try { named = JSON.parse(rawAccountArg.slice(accountArgPrefix.length)) as { service?: unknown; providers?: unknown } | null; } catch { named = null; }
+  }
   if (typeof named?.service === "string") {
     contextBridge.exposeInMainWorld("ovisAccount", {
       service: named.service,

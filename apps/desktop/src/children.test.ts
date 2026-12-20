@@ -172,7 +172,7 @@ describe("withoutInherited", () => {
 
 describe("layout", () => {
   it("names the Windows programs with .exe", () => {
-    expect(layout("/r", "win32")).toEqual({ bun: join("/r", "bin", "bun.exe"), hc: join("/r", "bin", "herdr-core.exe"), server: join("/r", "server"), serverBinary: join("/r", "server", "ovis-server.exe") });
+    expect(layout("/r", "win32")).toEqual({ hc: join("/r", "bin", "herdr-core.exe"), server: join("/r", "server"), serverBinary: join("/r", "server", "ovis-server.exe") });
     expect(layout("/r", "linux").hc).toBe(join("/r", "bin", "herdr-core"));
   });
 });
@@ -593,10 +593,11 @@ describe("endLeftover", () => {
     const log = openLog(join(tempDir(), "ovis.log"));
     const server = await startServer(programs, process.env, log, 20_000);
     const pid = server.child.pid!;
-    const ours = { command: async () => `${programs.bun} ${programs.server}/${source}`, started: async () => "then" };
+    const legacyBun = join(dirname(programs.server), "bin", "bun");
+    const ours = { command: async () => `${legacyBun} ${programs.server}/${source}`, started: async () => "then" };
     try {
-      expect(await endLeftover({ pid, bun: programs.bun, started: "then" }, { ...ours, command: async () => `/other/bun ${programs.server}/${source}` })).toBe(false);
-      expect(await endLeftover({ pid, bun: programs.bun, started: "then" }, ours)).toBe(true);
+      expect(await endLeftover({ pid, bun: legacyBun, started: "then" }, { ...ours, command: async () => `/other/bun ${programs.server}/${source}` })).toBe(false);
+      expect(await endLeftover({ pid, bun: legacyBun, started: "then" }, ours)).toBe(true);
       expect(await server.exited).toBe(0);
     } finally { await stopServer(server); log.end(); }
   });
