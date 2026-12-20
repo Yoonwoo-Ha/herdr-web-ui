@@ -340,7 +340,7 @@ export function settleWaitingSends(key: string, turns: readonly Turn[], now = Da
   if (!pane || !candidates) return;
   if (loaded) queueMicrotask(() => markUnanswered(key));
   const settled = new Set<WaitingSend>();
-  let timed: Map<WaitingSend, Turn> | undefined;
+  let matched: Map<WaitingSend, Turn> | undefined;
   const order = [...pane.sends.filter((send) => send.unanswered !== true), ...pane.sends.filter((send) => send.unanswered === true)];
   const words = source === "pi-transcript" ? piSaid : source === "agy-transcript" ? agySaid : said;
   for (const send of order) {
@@ -348,13 +348,13 @@ export function settleWaitingSends(key: string, turns: readonly Turn[], now = Da
     if (!match) continue;
     pane.claimed.add(match.key);
     settled.add(send);
-    if (send.timing !== undefined && send.unanswered !== true) (timed ??= new Map()).set(send, match.turn);
+    if (send.unanswered !== true) (matched ??= new Map()).set(send, match.turn);
   }
   if (settled.size === 0) return;
   pane.sends = pane.sends.filter((send) => !settled.has(send));
   stored();
   announce();
-  return timed;
+  return matched;
 }
 
 export function forgetWaitingSends(key: string): void {

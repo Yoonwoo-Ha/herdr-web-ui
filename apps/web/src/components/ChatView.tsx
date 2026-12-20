@@ -89,6 +89,7 @@ import { lastPrompts, useChatPrompt } from "./useChatPrompt.ts";
 import { READER_ALLOWANCE_PX, useScrollFollow } from "./useScrollFollow.ts";
 import { useChatRestore } from "./useChatRestore.ts";
 import { useReplyAnnouncement } from "./useReplyAnnouncement.ts";
+import { useHermesReplyWait } from "./useHermesReplyWait.ts";
 import { useSendTimings } from "./useSendTimings.ts";
 
 function ChatActivityLine({ className, reserved, label, elapsed = false, startedAt = null }: { className: string; reserved: boolean; label: string; elapsed?: boolean; startedAt?: string | null }) {
@@ -903,6 +904,11 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
     active, away, connected, covered, scroller, sentWaiting, settledSends, state, timelineRows, turnsRead, visible,
     waitKey
   });
+  const showHermesWait = useHermesReplyWait({
+    scope: JSON.stringify([waitKey, presentationKey]),
+    enabled: agent === "hermes" && connected && !ended && !blocked && prompt === null && !backgroundWait && activity === "idle",
+    loaded, sends: sentWaiting, matches: settledSends, tail: state.turns.at(-1),
+  });
   const waitWords = useAnnouncedText(!loaded && error === null ? t("Loading conversation…") : waiting ? t("Waiting for the PC…") : null);
   const retryRead = useCallback(() => {
     readPending.end(); setReadPendingWaits(true); setFailures(0); conversationRefresh.refresh();
@@ -929,8 +935,9 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
         : answerOnlyLive
           ? <ChatActivityLine className={activityClass} reserved={activityReserved} label={activity === "thinking" ? t("Thinking…") : t("Working…")} elapsed startedAt={lastShownTurn?.ts ?? null} />
           : <PendingWorkHead className={activityClass} reserved={activityReserved} title={activity === "thinking" ? t("Thinking…") : t("Working…")} />)}
+      {showHermesWait && <ChatActivityLine className="chat-activity" reserved={false} label={t("Waiting for a response…")} />}
       {showBackgroundWait && <ChatActivityLine className={activityClass} reserved={activityReserved} label={t("Waiting for background tasks…")} />}
-      {loaded && empty && recap === null && error === null && prompt === null && activity === "idle" && !showBackgroundWait && !(greeted && blank) && sentWaiting.length === 0 && <div className="chat-empty"><AgentMark agent={agent ?? "agent"} size={32} /><p>{t("No conversation yet — say something below")}</p></div>}
+      {loaded && empty && recap === null && error === null && prompt === null && activity === "idle" && !showBackgroundWait && !showHermesWait && !(greeted && blank) && sentWaiting.length === 0 && <div className="chat-empty"><AgentMark agent={agent ?? "agent"} size={32} /><p>{t("No conversation yet — say something below")}</p></div>}
       {(agentSessionLastSeen || (state.openCodeSession !== undefined && state.openCodeSession !== agentSession)) && loaded && !empty && !ended && <p className="chat-inline-state chat-last-seen" role="status">
         {t("Showing the last session OpenCode reported in this pane. OpenCode may show another one now.")}
         {openTerminal && <> <button type="button" className={CHAT_OUTCOME_ACTION_CLS} onClick={openTerminal}>{t("Open Terminal to confirm")}</button></>}
@@ -948,7 +955,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
       {ended && <p className="chat-endcap self-center m-0 text-text-dim text-xs w-full flex items-center gap-[var(--space-2)] before:content-[''] before:flex-1 before:border-t-[length:var(--hairline)] before:border-t-border after:content-[''] after:flex-1 after:border-t-[length:var(--hairline)] after:border-t-border">{t("terminal ended")}</p>}
   </>, [paneId, waitWords, sentWaiting, state.source, state.unavailable, waitKey, agent, workStatus, openTerminal, error,
     waiting, errorStatus, retryRead, loaded, stale, showActivity, activity, workBlockLive, activityClass,
-    activityReserved, answerOnlyLive, showBackgroundWait, empty, prompt, greeted, blank,
+    activityReserved, answerOnlyLive, showBackgroundWait, showHermesWait, empty, prompt, greeted, blank,
     ended, agentSessionLastSeen, agentSession, state.openCodeSession, interactive, watching, visible, recap, t]);
   const transcript = useMemo(() => ChatTimeline === null ? null : <ChatTimeline
     rows={listRows}

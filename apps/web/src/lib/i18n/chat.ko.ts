@@ -61,6 +61,7 @@ export const CHAT_KO: Record<string, string> = {
   "Arguments omitted (too large)": "인자가 너무 커서 생략됨",
   "thinking": "생각",
   "Working…": "작업 중…",
+  "Waiting for a response…": "응답 대기 중…",
   "Waiting for background tasks…": "백그라운드 작업을 기다리는 중…",
   "{agent} recap": "{agent} 요약",
   "Next step": "다음 단계",

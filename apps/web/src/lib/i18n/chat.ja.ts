@@ -61,6 +61,7 @@ export const CHAT_JA: Record<string, string> = {
   "Arguments omitted (too large)": "引数が大きすぎるため省略しました",
   "thinking": "思考",
   "Working…": "作業中…",
+  "Waiting for a response…": "応答を待っています…",
   "Waiting for background tasks…": "バックグラウンドタスクを待機中…",
   "{agent} recap": "{agent} の要約",
   "Next step": "次のステップ",
