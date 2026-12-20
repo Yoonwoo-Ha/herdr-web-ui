@@ -892,29 +892,35 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
               data-tab-index={index}
             >
               {editing?.tabId === tab.tab_id ? (
-                <input
-                  className="input tab-strip-rename"
-                  aria-label={t("Tab name")}
-                  autoFocus
-                  size={Math.max(8, editing.value.length + 1)}
-                  maxLength={MAX_LABEL_CHARS}
-                  placeholder={name}
-                  value={editing.value}
-                  onFocus={(event) => event.currentTarget.select()}
-                  onChange={(event) => {
-                    const nextValue = event.target.value;
-                    renameDrafts.current.set(tab.tab_id, nextValue);
-                    setEditing({ tabId: tab.tab_id, value: nextValue });
-                  }}
-                  onBlur={() => setEditing(null)}
-                  onKeyDown={(event) => {
-                    event.stopPropagation();
-                    // an IME's Enter and Escape are the composition's, not the field's
-                    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-                    if (event.key === "Enter") saveRename(tab);
-                    if (event.key === "Escape") { refocus.current = tab.tab_id; setEditing(null); }
-                  }}
-                />
+                // a form, so the keyboard's own action submits it: Android shows "Next" for a field outside one with others
+                // after it, and Next moves the focus on (no Enter), which ends the rename unsaved. Done sends Enter
+                <form className="contents" onSubmit={(event) => { event.preventDefault(); saveRename(tab); }}>
+                  <input
+                    className="input tab-strip-rename"
+                    aria-label={t("Tab name")}
+                    enterKeyHint="done"
+                    autoFocus
+                    size={Math.max(8, editing.value.length + 1)}
+                    maxLength={MAX_LABEL_CHARS}
+                    placeholder={name}
+                    value={editing.value}
+                    onFocus={(event) => event.currentTarget.select()}
+                    onChange={(event) => {
+                      const nextValue = event.target.value;
+                      renameDrafts.current.set(tab.tab_id, nextValue);
+                      setEditing({ tabId: tab.tab_id, value: nextValue });
+                    }}
+                    onBlur={() => setEditing(null)}
+                    onKeyDown={(event) => {
+                      event.stopPropagation();
+                      // an IME's Enter and Escape are the composition's, not the field's
+                      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+                      // Enter saves here; its default would submit the form too
+                      if (event.key === "Enter") { event.preventDefault(); saveRename(tab); }
+                      if (event.key === "Escape") { refocus.current = tab.tab_id; setEditing(null); }
+                    }}
+                  />
+                </form>
               ) : (
                 <button
                   type="button"
