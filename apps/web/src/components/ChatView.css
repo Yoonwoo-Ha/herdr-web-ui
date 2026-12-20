@@ -304,7 +304,7 @@
   background: none;
 }
 [data-markdown-style="editorial"] .chat-turn-agent .markdown :not(pre):not(.markdown-file):not(.markdown-code-link):not(a) > code {
-  background: color-mix(in srgb, var(--bg-elevated) 92%, var(--accent));
+  background: color-mix(in srgb, var(--bg-elevated) 98%, var(--accent));
   border: 0;
   /* one text color, never a mix of two: an imported theme may put them on either side of its ground */
   color: var(--text-strong);
