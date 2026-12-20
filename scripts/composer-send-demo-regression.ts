@@ -431,5 +431,34 @@ await withComposerFitDemo(async ({ browser, url, withCard }) => {
           await cdp.detach();
         });
         console.log("PASS a drop while Send waits for the word withdraws it; the reconnect sends nothing");
+
+        for (const width of [390, 1440]) await withCard(browser, width, { agent: "codex", status: "idle", model: "gpt-5.6" }, async (page) => {
+          const box = page.getByRole("textbox", { name: "Message", exact: true });
+          const send = page.getByRole("button", { name: "Send message", exact: true });
+          type Fixture = { fitHoldSend: boolean; fitReply: (ok: boolean) => void; fitSubmitCount: number };
+          const press = () => width === 390 ? send.tap() : send.click();
+          await page.evaluate(() => { (window as unknown as Fixture).fitHoldSend = true; });
+          await box.fill("first ");
+          await press();
+          await page.waitForFunction(() => typeof (window as unknown as Fixture).fitReply === "function");
+          const cdp = await page.context().newCDPSession(page);
+          const compose = (text: string) => cdp.send("Input.imeSetComposition", { text, selectionStart: 1, selectionEnd: 1 });
+          // Tap Send on the open syllable, or finish forming it across the receipt on desktop.
+          await compose(width === 390 ? "다" : "ㄷ");
+          await page.evaluate(() => {
+            const fixture = window as unknown as Fixture;
+            fixture.fitHoldSend = false;
+            fixture.fitReply(true);
+          });
+          await page.waitForFunction(() => !document.querySelector(".composer-send")?.hasAttribute("aria-busy"));
+          if (width === 1440) await compose("다");
+          await press();
+          await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".composer-text")?.value === "", undefined, { timeout: 5_000 });
+          await page.getByText("다", { exact: true }).waitFor({ timeout: 5_000 });
+          assert.equal(await page.evaluate(() => (window as unknown as Fixture).fitSubmitCount), 2);
+          assert.equal(await box.evaluate((node) => node === document.activeElement), true);
+          await cdp.detach();
+        });
+        console.log("PASS a receipt during the next Korean syllable preserves it and sends only the new draft");
       }
 });

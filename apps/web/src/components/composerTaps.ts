@@ -210,6 +210,7 @@ export interface ComposerPasteInput {
   textRef: RefObject<string>;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   composingRef: RefObject<boolean>;
+  composingPrefix: RefObject<string>;
   compositionStart: RefObject<number>;
   places: RefObject<Map<number, number>>;
   placed: RefObject<Map<number, PlacedMention>>;
@@ -238,7 +239,7 @@ interface KeyboardInsert { data: string; start: number; end: number; before: str
 
 /** A paste into the box: files are attached, a long text as a file when Settings asks, and what the box cuts is said. */
 export function useComposerPaste({
-  textRef, textareaRef, composingRef, compositionStart, places, placed, pastedTexts, pasteCutNote, syncPlaces, removeAttachment,
+  textRef, textareaRef, composingRef, composingPrefix, compositionStart, places, placed, pastedTexts, pasteCutNote, syncPlaces, removeAttachment,
   uploadImages, placeHere, readSelection, drafted, setTextAndCaret, setNote, attachLongPaste, viewOnly, secretUp,
 }: ComposerPasteInput) {
   const t = useT();
@@ -349,7 +350,12 @@ export function useComposerPaste({
         attachLongText(pasted, start, composingRef.current ? start : selected.end);
         return;
       }
-      const over = pasteOverflow(box.value, box.selectionStart, box.selectionEnd, pasted, MAX_COMPOSER_CHARS);
+      const prefix = composingPrefix.current;
+      const hasPrefix = prefix.length > 0 && box.value.startsWith(prefix);
+      const pasteValue = hasPrefix ? box.value.slice(prefix.length) : box.value;
+      const pasteStart = hasPrefix ? Math.max(0, box.selectionStart - prefix.length) : box.selectionStart;
+      const pasteEnd = hasPrefix ? Math.max(0, box.selectionEnd - prefix.length) : box.selectionEnd;
+      const over = pasteOverflow(pasteValue, pasteStart, pasteEnd, pasted, MAX_COMPOSER_CHARS);
       if (over > 0) {
         // the box cuts the paste itself; the change event it fires would clear a note, so this one is kept for it
         const cut = t("{count} characters of the paste did not fit: a message holds {max}.", { count: formatChars(over), max: formatChars(MAX_COMPOSER_CHARS) });
