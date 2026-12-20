@@ -161,7 +161,7 @@ export function renderDesign(css: string, design: string, amber = resolveAmber(p
   const ansi = [
     "### Light terminal ANSI colours",
     "",
-    "Each colour is at least 4.5:1 on its row's `--term-bg`. Dark rows use xterm's defaults.",
+    "Each colour is at least 4.5:1 on its row's `--term-bg`. Dark rows use the One Dark palette (`DEFAULT_DARK_ANSI`) for unset ANSI colours.",
     "Normal and bright slots may share a colour to preserve the palette while keeping both readable.",
     "",
     `| ANSI | xterm key | ${light.map(({ id }) => id).join(" | ")} |`,

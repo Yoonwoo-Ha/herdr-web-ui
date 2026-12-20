@@ -6,7 +6,7 @@
 
 /** per rectangle: x, y, w, h, then r, g, b, a in 0..1 */
 export const RECT_FLOATS = 8;
-/** per glyph: x, y, w, h, atlas u, v (one texel per pixel), ink RGBA and background RGB (-1 colour, -2 mixed) */
+/** per glyph: x, y, w, h, atlas u, v (negative h stretches an h-texel mask to the row), ink RGBA and background RGB (-1 colour, -2 mixed) */
 export const GLYPH_FLOATS = 13;
 
 const HEADER = "#version 300 es\nprecision highp float;\n";
@@ -51,12 +51,13 @@ out vec4 tint;
 flat out vec3 paper;
 void main() {
   vec4 row = place();
-  vec2 p = vec2(box.x, box.y + row.x) + corner * box.zw;
+  float height = box.w < 0.0 ? row.y : box.w;
+  vec2 p = vec2(box.x, box.y + row.x) + corner * vec2(box.z, height);
   float y = clamp(p.y, row.z, row.w);
-  vec2 crop = vec2(0.0, (y - p.y) / max(box.w, 1.0));
+  vec2 crop = vec2(0.0, (y - p.y) / max(height, 1.0));
   p.y = y;
   gl_Position = vec4(p / size * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
-  uv = (slot + (corner + crop) * box.zw) / atlasSize;
+  uv = (slot + (corner + crop) * vec2(box.z, abs(box.w))) / atlasSize;
   tint = colour;
   paper = background;
 }`;
@@ -79,6 +80,13 @@ void main() {
   }
   vec3 coverage = darkInk ? 1.0 - texel.rgb : texel.rgb;
   if (paper.r == -2.0) coverage = vec3(dot(coverage, vec3(0.299, 0.587, 0.114)));
+  // Adjust grayscale edges only. Preserve native subpixel smoothing where the channels differ.
+  if (coverage.r == coverage.g && coverage.g == coverage.b && coverage.r > 0.0 && coverage.r < 1.0) {
+    float lum = dot(tint.rgb, vec3(0.2126, 0.7152, 0.0722));
+    float lightCov = pow(coverage.r, 1.0 / 1.45);
+    float darkCov = 1.0 - pow(1.0 - coverage.r, 1.0 / 1.45);
+    coverage = vec3(mix(darkCov, lightCov, lum));
+  }
   float a = max(max(coverage.r, coverage.g), coverage.b);
   outColour = vec4(tint.rgb * coverage + paper * (a - coverage), a) * tint.a;
 }`;

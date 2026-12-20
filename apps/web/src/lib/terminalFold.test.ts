@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { lab, rgb } from "./colorMath.ts";
 import type { ScreenCell, ScreenLine } from "./terminalScreen.ts";
+import { DEFAULT_DARK_ANSI } from "./ghostty/ansiPalette.ts";
 import { cellStyle, columnAt, contrastRatio, dimmedColor, paletteColor, readableColor, rowHtml, webLinkAt, wideGridKey, wideGrids } from "./terminalFold.ts";
 
 interface Cell { chars: string; width?: number; fg?: number; bg?: number; bgRgb?: number; bold?: boolean; dim?: boolean; inverse?: boolean }
@@ -27,7 +29,7 @@ const plain = (text: string): Cell[] => [...text].map((chars) => ({ chars }));
 describe("the folded view of a mirrored grid", () => {
   test("a palette index draws as the theme's colour, xterm's own where the theme names none, then the cube and the grey ramp", () => {
     expect(paletteColor(1, { red: "#ff5555" })).toBe("#ff5555");
-    expect(paletteColor(1, {})).toBe("#cc0000");
+    expect(paletteColor(1, {})).toBe(DEFAULT_DARK_ANSI[1]);
     expect(paletteColor(16, {})).toBe("#000000");
     expect(paletteColor(196, {})).toBe("#ff0000");
     expect(paletteColor(231, {})).toBe("#ffffff");
@@ -59,7 +61,7 @@ describe("the folded view of a mirrored grid", () => {
 
   test("dim text fades its colour, not its background, and meets >= 4.5:1 contrast on light and dark terminal backgrounds", () => {
     expect(rowHtml(line([{ chars: "d", fg: 2, bg: 0, dim: true }], 1), 1, {}, scratch))
-      .toBe('<span style="color:color-mix(in srgb, #4e9a06 50%, transparent);background:#2e3436;">d</span>');
+      .toBe(`<span style="color:color-mix(in srgb, ${DEFAULT_DARK_ANSI[2]} 50%, transparent);background:${DEFAULT_DARK_ANSI[0]};">d</span>`);
     const dimCell = line([{ chars: "d", dim: true }], 1).getCell(0, scratch)!;
     const darkStyle = cellStyle(dimCell, { foreground: "#d8d0c3", background: "#181613" }, 4.5);
     const darkHex = /color:(#[0-9a-f]{6});/i.exec(darkStyle)?.[1];
@@ -122,13 +124,13 @@ describe("the folded view of a mirrored grid", () => {
 
   test("inverse swaps the colours before bold brightens the foreground, as xterm draws them", () => {
     expect(rowHtml(line([{ chars: "x", fg: 1, bg: 4, bold: true, inverse: true }], 1), 1, {}, scratch))
-      .toBe('<span style="color:#729fcf;background:#cc0000;font-weight:bold;">x</span>');
+      .toBe(`<span style="color:${DEFAULT_DARK_ANSI[12]};background:${DEFAULT_DARK_ANSI[1]};font-weight:bold;">x</span>`);
     expect(rowHtml(line([{ chars: "x", inverse: true }], 1), 1, { foreground: "#eeeeee", background: "#111111" }, scratch))
       .toBe('<span style="color:#111111;background:#eeeeee;">x</span>');
   });
 
   test("bold text of the first eight colours draws in their bright forms", () => {
-    expect(rowHtml(line([{ chars: "x", fg: 1, bold: true }], 1), 1, {}, scratch)).toBe('<span style="color:#ef2929;font-weight:bold;">x</span>');
+    expect(rowHtml(line([{ chars: "x", fg: 1, bold: true }], 1), 1, {}, scratch)).toBe(`<span style="color:${DEFAULT_DARK_ANSI[9]};font-weight:bold;">x</span>`);
   });
 
   test("the cursor's cell is drawn on its own in the cursor's shape, the blank cells up to it included", () => {
@@ -179,5 +181,45 @@ describe("the folded view of a mirrored grid", () => {
     expect(dimmedColor("#333333", "#000000\u00007", 4.5)).toBe("color-mix(in srgb, #333333 50%, transparent)");
     expect(dimmedColor("#333333", "#000000", 7)).toBe(freshDim7);
     expect(contrastRatio(freshDim7, "#000000")!).toBeGreaterThanOrEqual(7);
+  });
+
+  test("perceptual Lab lifting keeps ANSI hues vivid and close to the target contrast floor without chalky washout", () => {
+    const hueDiff = (a: string, b: string): number => {
+      const [, aa, ab] = lab(rgb(a));
+      const [, ba, bb] = lab(rgb(b));
+      return Math.abs(Math.atan2(Math.sin(Math.atan2(ab, aa) - Math.atan2(bb, ba)), Math.cos(Math.atan2(ab, aa) - Math.atan2(bb, ba))));
+    };
+    const chroma = (color: string): number => {
+      const [, a, b] = lab(rgb(color));
+      return Math.hypot(a, b);
+    };
+
+    // Dark theme (#181818): red, blue, magenta stay vivid instead of desaturating toward white
+    for (const [input, minChroma] of [["#cc0000", 0.2], ["#3465a4", 0.1], ["#75507b", 0.07]] as const) {
+      const lifted = readableColor(input, "#181818", 4.5);
+      const ratio = contrastRatio(lifted, "#181818")!;
+      expect(ratio).toBeGreaterThanOrEqual(4.5);
+      expect(ratio).toBeLessThan(4.7);
+      expect(chroma(lifted)).toBeGreaterThan(minChroma);
+      expect(hueDiff(input, lifted)).toBeLessThan(0.05);
+    }
+
+    // Light theme (#ffffff): bright yellow, green, cyan stay clean and saturated when darkened
+    for (const [input, minChroma] of [["#fce94f", 0.1], ["#8ae234", 0.14], ["#34e2e2", 0.08]] as const) {
+      const darkened = readableColor(input, "#ffffff", 4.5);
+      const ratio = contrastRatio(darkened, "#ffffff")!;
+      expect(ratio).toBeGreaterThanOrEqual(4.5);
+      expect(ratio).toBeLessThan(4.7);
+      expect(chroma(darkened)).toBeGreaterThan(minChroma);
+      expect(hueDiff(input, darkened)).toBeLessThan(0.05);
+    }
+
+    // Dimmed chromatic ANSI colors stay readable and keep their hue
+    for (const [fg, bg] of [["#cc0000", "#181818"], ["#3465a4", "#181818"], ["#4e9a06", "#ffffff"]] as const) {
+      const dim = dimmedColor(fg, bg, 4.5);
+      expect(contrastRatio(dim, bg)!).toBeGreaterThanOrEqual(4.5);
+      expect(chroma(dim)).toBeGreaterThan(0.06);
+      expect(hueDiff(fg, dim)).toBeLessThan(0.08);
+    }
   });
 });

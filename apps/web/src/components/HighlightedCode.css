@@ -5,6 +5,8 @@
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   line-height: var(--lh-base);
+  font-variant-ligatures: contextual common-ligatures;
+  font-feature-settings: "calt" 1, "liga" 1;
   white-space: pre;
 }
 

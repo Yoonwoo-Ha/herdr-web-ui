@@ -831,7 +831,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
           phoneRow
             ? "items-center gap-0 flex-auto min-w-0 h-[var(--touch-target)] min-h-0 p-0 border-b-0 bg-transparent touch-pan-x overscroll-x-contain [scroll-padding-inline:var(--space-3)] [mask-image:linear-gradient(to_right,var(--bg)_calc(100%-var(--space-5)),transparent)]"
             : browserTabs
-              ? "items-center gap-[var(--space-px-3)] flex-auto min-w-0 h-full min-h-[var(--control-h)] p-0 border-b-0 [--strip-bg:var(--strip-tint)] bg-[var(--strip-bg)]"
+              ? "is-browser-tabs items-center gap-[var(--space-1)] flex-auto min-w-0 h-full min-h-[var(--control-h)] p-0 border-b-0 [--strip-bg:var(--strip-tint)] bg-[var(--strip-bg)]"
               : cn(
                   "items-stretch gap-[var(--space-1)] min-h-[var(--control-h)] px-[var(--space-3)] [--strip-bg:var(--tab-strip-bg)] [@media(min-width:769px)]:[--strip-bg:var(--term-bg)] [@media(min-width:769px)]:[.pane-column.is-chat_&,.pane-slot.is-chat_&]:[--strip-bg:var(--bg)] bg-[var(--strip-bg)] [:root[data-fold-cover][data-fold-rail]_.pane-column_&]:pl-[calc(var(--touch-target-header)+var(--space-2))]",
                   end !== undefined ? "flex-[0_1_auto] min-w-0 border-b-0" : "flex-none border-b [border-bottom-width:var(--hairline)] border-border",
@@ -882,8 +882,8 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
                         "items-center h-[var(--tab-h)] mb-0 border-[length:var(--hairline)] border-solid rounded-sm bg-clip-padding transition-[background-color,border-color,box-shadow] duration-[var(--dur-fast)] ease-out motion-reduce:transition-none [@media(pointer:coarse)]:h-[var(--touch-target)]",
                         compact ? "flex-none" : "flex-[0_1_auto] min-w-[var(--tab-min-w)] max-w-[var(--tab-max-w)]",
                         active
-                          ? cn("is-active bg-[var(--tab-open-bg)] border-[var(--tab-open-border)] shadow-[var(--tab-open-shadow)] [@media(min-width:769px)]:[.pane-slot.is-inactive_&]:bg-transparent [@media(min-width:769px)]:[.pane-slot.is-inactive_&]:border-[var(--divider)] [@media(min-width:769px)]:[.pane-slot.is-inactive_&]:shadow-none", !compact && "[@media(pointer:coarse)]:min-w-[160px]")
-                          : "border-transparent hover:bg-[var(--tab-hover-bg)]",
+                          ? cn("is-active bg-[var(--tab-open-bg)] border-[var(--tab-open-border)] shadow-[var(--tab-open-shadow),var(--surface-highlight)] [@media(min-width:769px)]:[.pane-slot.is-inactive_&]:bg-transparent [@media(min-width:769px)]:[.pane-slot.is-inactive_&]:border-[var(--divider)] [@media(min-width:769px)]:[.pane-slot.is-inactive_&]:shadow-none", !compact && "[@media(pointer:coarse)]:min-w-[160px]")
+                          : "border-transparent hover-fine:hover:bg-[var(--tab-hover-bg)] hover-fine:hover:border-[var(--border-hairline)] hover-fine:hover:shadow-[var(--surface-highlight)]",
                       )
                     : cn("items-stretch flex-none", active && "is-active bg-[var(--tab-open-bg)]"),
                 dropBefore && (phoneRow && active ? "is-drop-before" : DROP_BEFORE_CLS),
@@ -929,12 +929,12 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
                         )
                       : browserTabs
                         ? cn(
-                            "gap-[var(--space-1)] h-full py-0 overflow-hidden [&_.tab-strip-agent]:order-0 [&_.tab-strip-label]:order-1 [&_.tab-strip-label]:min-w-0 [&_.tab-strip-label]:overflow-hidden [&_.tab-strip-label]:text-ellipsis",
+                            "gap-[var(--space-1-5)] h-full py-0 overflow-hidden transition-colors duration-[var(--dur-fast)] ease-out motion-reduce:transition-none [&_.tab-strip-agent]:order-0 [&_.tab-strip-label]:order-1 [&_.tab-strip-label]:min-w-0 [&_.tab-strip-label]:overflow-hidden [&_.tab-strip-label]:text-ellipsis",
                             compact
                               ? "flex-none justify-center min-w-[calc(var(--tab-pinned-w)-2*var(--hairline))] px-[var(--space-1)]"
-                              : cn("flex-auto min-w-0 pl-[var(--space-1-5)]", active && menuButton ? "pr-[var(--space-1)]" : "pr-[var(--space-half)]"),
+                              : cn("flex-auto min-w-0 pl-[var(--space-2)]", active && menuButton ? "pr-[var(--space-1)]" : "pr-[var(--space-1-5)]"),
                             active
-                              ? "text-text-strong font-semibold [@media(min-width:769px)]:[.pane-slot.is-inactive_&]:text-text"
+                              ? "text-text-strong font-semibold tracking-[var(--tracking-tight)] [@media(min-width:769px)]:[.pane-slot.is-inactive_&]:text-text"
                               : "text-text-dim font-normal",
                           )
                         : cn(

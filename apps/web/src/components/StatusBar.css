@@ -17,18 +17,42 @@
   text-overflow: ellipsis;
 }
 
+/* Zed-style vertical hairline dividers between optional status groups. */
+.status-bar > .status-bar-branch,
+.status-bar-end > :is(.status-bar-waiting, .status-bar-conn):not(:first-child) {
+  position: relative;
+  margin-inline-start: var(--space-1);
+}
+
+.status-bar > .status-bar-branch::before,
+.status-bar-end > :is(.status-bar-waiting, .status-bar-conn):not(:first-child)::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(-1 * var(--space-1-5));
+  top: 50%;
+  width: var(--hairline);
+  height: var(--space-3);
+  transform: translateY(-50%);
+  background: var(--border-hairline);
+  pointer-events: none;
+}
+
 .status-bar-load {
   height: var(--pointer-target);
   min-height: var(--pointer-target);
   max-width: 100%;
-  padding: 0 var(--space-1-5);
-  border: 0;
-  border-radius: var(--radius-sm);
+  padding: 0 var(--space-2);
+  border: var(--hairline) solid transparent;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: inherit;
   font: inherit;
   font-variant-numeric: var(--font-numeric);
   cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
 }
 
 .status-bar-load:focus-visible {
@@ -36,16 +60,25 @@
 }
 
 .status-bar-load[aria-expanded="true"] {
+  border-color: var(--border-hairline-active);
   background: var(--bg-hover);
   color: var(--text-strong);
 }
 
 @media (hover: hover) {
   .status-bar-load:hover {
+    border-color: var(--border-hairline);
     background: var(--bg-hover);
     color: var(--text);
   }
   .status-bar-load[aria-expanded="true"]:hover {
+    border-color: var(--border-hairline-active);
     background: var(--bg-hover);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-bar-load {
+    transition: none;
   }
 }

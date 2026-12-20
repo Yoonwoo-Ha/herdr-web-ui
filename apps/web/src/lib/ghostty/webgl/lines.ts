@@ -20,3 +20,18 @@ export function cellLines(flags: number, predicted: boolean): readonly CellLine[
   if (flags & STYLE_STRIKE) lines.push("strike");
   return lines;
 }
+
+/**
+ * Device-pixel vertical position and thickness for a cell decoration line inside a row of `height` device pixels.
+ * Underlines sit below descenders and Hangul 받침 (`baseline + max(2, round(2 * dpr))`), clamped within the cell bottom,
+ * with crisp 1-device-px thickness.
+ */
+export function lineGeometry(kind: CellLine, height: number, baseline: number, dpr: number): { readonly y: number; readonly thickness: number } {
+  if (kind === "strike") {
+    const thickness = Math.max(1, Math.round(dpr));
+    return { y: Math.min(Math.max(0, height - thickness), Math.round(height / 2)), thickness };
+  }
+  const thickness = kind === "underline" ? 1 : Math.max(1, Math.round(dpr));
+  const offset = Math.max(2, Math.round(2 * dpr));
+  return { y: Math.min(Math.max(0, height - thickness), baseline + offset), thickness };
+}

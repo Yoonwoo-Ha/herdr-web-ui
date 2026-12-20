@@ -1,29 +1,40 @@
 import { describe, expect, it } from "bun:test";
-import { coversAny, followLateFaces, glyphFit, iconScale, type LateFace, oversizedIcon, stretchedView } from "./terminalGlyphs.ts";
+import { stubGlobals } from "./test-helpers.ts";
+import { coversAny, fitCompositionView, followLateFaces, glyphFit, iconScale, type LateFace, oversizedIcon, stretchedView } from "./terminalGlyphs.ts";
 
 // iPhone Safari at 13px: Menlo cells are 7.84px, Hangul from Apple SD Gothic Neo 11.24px
 const IOS_CELL = 7.8367;
 const IOS_HANGUL = 11.245;
 
 describe("glyphFit", () => {
-  it("widens an iPhone Hangul syllable as far as a stretch goes, enlarges it for the rest, capped, and centers what is left", () => {
+  it("uniformly scales a narrow Hangul syllable up to MAX_SCALE without horizontal stretch, and centers what is left", () => {
     const fit = glyphFit(2 * IOS_CELL - IOS_HANGUL, IOS_HANGUL, IOS_CELL);
-    expect(fit?.stretch).toBe(1.1);
-    expect(fit!.scale * fit!.stretch).toBeCloseTo(1.2, 6);
+    expect(fit?.stretch).toBe(1);
+    expect(fit?.scale).toBeCloseTo(1.08, 6);
     expect(IOS_HANGUL * fit!.scale * fit!.stretch + fit!.spacing).toBeCloseTo(2 * IOS_CELL, 6);
     expect(fit!.spacing).toBeGreaterThan(0);
   });
 
-  it("widens a 1em Hangul or Han glyph until it fills 90% of its cells, keeping its height", () => {
-    const fit = glyphFit(2 * IOS_CELL - 13, 13, IOS_CELL);
-    // D2Coding's syllable beside Menlo: enlarged it grew as tall as the row, and Korean lines touched
-    expect(fit!.scale).toBe(1);
-    expect(13 * fit!.stretch).toBeCloseTo(0.9 * 2 * IOS_CELL, 6);
-    expect(fit!.spacing).toBeCloseTo(0.1 * 2 * IOS_CELL, 6);
+  it("uniformly scales a Pretendard syllable at 14px beside JetBrains Mono Web with zero horizontal distortion", () => {
+    // Pretendard Hangul advance is 0.864258em = 12.1px at 14px inside a 16px (2 * 8px) slot
+    const pretendard = 14 * 0.864258;
+    const fit = glyphFit(16 - pretendard, pretendard, 8);
+    expect(fit?.stretch).toBe(1);
+    expect(fit?.scale).toBeCloseTo(1.08, 6);
+    expect(pretendard * fit!.scale + fit!.spacing).toBeCloseTo(16, 6);
   });
 
-  it("leaves a glyph that nearly fills its cells as drawn (CJK on Linux)", () => {
+  it("uniformly enlarges a 1em glyph in wide Menlo cells until it reaches 86% fill without stretching", () => {
+    const fit = glyphFit(2 * IOS_CELL - 13, 13, IOS_CELL);
+    expect(fit!.stretch).toBe(1);
+    expect(13 * fit!.scale).toBeCloseTo(0.86 * 2 * IOS_CELL, 6);
+    expect(fit!.spacing).toBeCloseTo(0.14 * 2 * IOS_CELL, 6);
+  });
+
+  it("leaves a glyph that fills at least 86% of its cells as drawn (CJK on Linux)", () => {
     expect(glyphFit(1.04, 13, 7.02)).toBeNull();
+    // 14px 1em glyph in 16px slot = 87.5% fill >= 86%: left crisp without scaling
+    expect(glyphFit(2, 14, 8)).toBeNull();
   });
 
   it("only centers a narrow glyph in one cell, never enlarges it", () => {
@@ -102,6 +113,38 @@ const follow = (faces: FakeFace[]) => {
 };
 
 const settled = (faces: FakeFace[]) => Promise.allSettled(faces.map((each) => each.loaded));
+
+it("refits an active IME syllable when its font arrives without another composition event", async () => {
+  const hangul = face("Ovis Hangul Mono", HANGUL_RANGE);
+  const frames: (() => void)[] = [];
+  let changed!: () => void;
+  const view = { textContent: "한", classList: { contains: () => true }, style: { transform: "" } } as unknown as HTMLElement;
+  const ctx = { measureText: () => ({ width: hangul.status === "loaded" ? 12 : 14 }) };
+  const restore = stubGlobals({
+    document: { fonts: [hangul], createElement: () => ({ style: {}, getContext: () => ctx }) },
+    requestAnimationFrame: (frame: () => void) => frames.push(frame),
+    MutationObserver: class {
+      constructor(notify: () => void) { changed = notify; }
+      observe() {}
+      disconnect() {}
+    },
+  });
+  let stop: (() => void) | undefined;
+  try {
+    stop = fitCompositionView(view, () => 8, () => ({ family: STACK, size: 14 }));
+    changed();
+    expect(view.style.fontSize).toBe("14px");
+    hangul.arrive();
+    await hangul.loaded;
+    expect(frames).toHaveLength(1);
+    frames[0]!();
+    expect(Number.parseFloat(view.style.fontSize)).toBeCloseTo(14 * 1.08);
+    expect(Number.parseFloat(view.style.letterSpacing)).toBeCloseTo(16 - 12 * 1.08);
+  } finally {
+    stop?.();
+    restore();
+  }
+});
 
 describe("followLateFaces", () => {
   it("measures again once for faces that arrive between two frames, and again for a later one", async () => {

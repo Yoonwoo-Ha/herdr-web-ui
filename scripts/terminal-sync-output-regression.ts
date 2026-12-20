@@ -8,8 +8,7 @@
  *
  * - A: herdr's `terminal attach` stream as the server reads it (each PtySession read);
  * - B: the `pty-data` frames as the browser's WebSocket receives them;
- * - C: the client's `pty-ack` for each frame, sent from xterm's write callback in the task that
- *   parsed it, so a frame not yet acked has not been parsed whole;
+ * - C: the client's cumulative `pty-ack` offsets, batched after the terminal parses each frame;
  * - D: every render of the rows the pane shows (a MutationObserver on `shownRows`: libghostty's
  *   while it draws, xterm's otherwise), decoded back to the frame each row belongs to.
  *
@@ -237,7 +236,7 @@ function installSyncTap({ rowSource, shown }: { rowSource: string; shown: string
     // face (the first Hangul) loads, whenever that is. Every cell changes from frame to frame, so a block's rows never
     // come out as the text already shown
     const text = rows.join("\n");
-    // Coalesced pty-ack frames can lag behind the latest parsed frame by up to 100 ms; check the latest received frame's
+    // Coalesced pty-ack frames can lag behind the latest parsed frame. Check the latest received frame's
     // block state directly (a partial render before a queued closing frame is also caught by `decode(rows) === "mixed"`).
     const torn = text !== shownText && lastMessage?.openAfter === true;
     shownText = text;
@@ -364,6 +363,16 @@ await withLiveBrowser({ tempPrefix: "terminal-sync-output-" }, async ({ root: st
     await frame("plain", 2);
     const frameCount = whole - wholeArmed;
 
+    // The last render can precede the quiet timer that flushes a partial ACK batch.
+    // Wait for delivery on every stream before taking the snapshot for the ordering checks.
+    await page.waitForFunction(() => {
+      const { messages, acks } = window.__syncTap;
+      const pending = new Map(messages.map(({ stream, offset }) => [stream, offset]));
+      for (const { stream, offset } of acks) {
+        if (pending.get(stream) === offset) pending.delete(stream);
+      }
+      return pending.size === 0;
+    });
     const tap = await page.evaluate(() => window.__syncTap);
     const attachText = reads.map((read) => read.data).join("");
     // herdr's startup questions: the server answers them and keeps them off hop B

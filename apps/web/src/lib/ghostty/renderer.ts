@@ -3,6 +3,7 @@
  * spans, its Kitty pictures above and below the text, the cursor, and the new lines told to a screen reader. The
  * styling follows the folded mirror's and xterm's own rows (contrast, faint, wide glyphs fitted to their cells).
  */
+import { DEFAULT_DARK_ANSI } from "./ansiPalette.ts";
 import { createDomRows, isKittyPlaceholder, type DomRows } from "./domRows.ts";
 import { createNativeScroller, type NativeScrollSync } from "./nativeScroller.ts";
 import type { RendererKind } from "./rendererPick.ts";
@@ -43,10 +44,6 @@ function syncLetterSpacingCacheEnv(): void {
   }
 }
 
-/** the ANSI colours xterm.js 6 draws with wherever the theme names none (the dark palettes name none) */
-const DEFAULT_ANSI = ["#2e3436", "#cc0000", "#4e9a06", "#c4a000", "#3465a4", "#75507b", "#06989a", "#d3d7cf",
-  "#555753", "#ef2929", "#8ae234", "#fce94f", "#729fcf", "#ad7fa8", "#34e2e2", "#eeeeec"];
-
 export interface RendererTheme {
   foreground?: string; background?: string; cursor?: string; cursorAccent?: string; selectionBackground?: string;
   black?: string; red?: string; green?: string; yellow?: string; blue?: string; magenta?: string; cyan?: string; white?: string;
@@ -57,7 +54,7 @@ export function themeColors(theme: RendererTheme | undefined): GhosttyColors {
   const t = theme ?? {};
   const ansi = [t.black, t.red, t.green, t.yellow, t.blue, t.magenta, t.cyan, t.white,
     t.brightBlack, t.brightRed, t.brightGreen, t.brightYellow, t.brightBlue, t.brightMagenta, t.brightCyan, t.brightWhite]
-    .map((color, index) => color || DEFAULT_ANSI[index]!);
+    .map((color, index) => color || DEFAULT_DARK_ANSI[index]!);
   return { foreground: t.foreground ?? "#d4d4d4", background: t.background ?? "#1e1e1e", cursor: t.cursor ?? t.foreground ?? "#d4d4d4", ansi };
 }
 
@@ -66,8 +63,14 @@ export interface RendererStyle {
   fontSize: number;
   fontWeight?: string | number | undefined;
   fontWeightBold?: string | number | undefined;
+  cursorBlink?: boolean | undefined;
   theme?: RendererTheme;
   minimumContrastRatio: number;
+}
+
+/** Maps libghostty's GhosttyRenderStateCursorVisualStyle enum (0=bar, 1=block, 2=underline, 3=hollow) to `data-style`. */
+export function cursorStyleName(style: number): "bar" | "block" | "underline" | "hollow" {
+  return style === 0 ? "bar" : style === 2 ? "underline" : style === 3 ? "hollow" : "block";
 }
 
 export type { RowSelection } from "./textLayer.ts";
@@ -209,6 +212,9 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
   above.className = "ghostty-images is-above";
   const cursor = document.createElement("div");
   cursor.className = "ghostty-cursor";
+  let lastCursorStyle = "block";
+  let lastCursorBlink = "";
+  cursor.setAttribute("data-style", lastCursorStyle);
   const edge = document.createElement("div");
   edge.className = "ghostty-edge";
   edge.hidden = true;
@@ -281,14 +287,28 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
   let cachedPalette = themeColors(cachedStyle.theme);
   const currentStyle = (): RendererStyle => cachedStyle;
 
+  let programBlinks = false;
+  const updateBlink = (): void => {
+    const nextBlink = cachedStyle.cursorBlink === true && programBlinks ? "true" : "false";
+    if (nextBlink !== lastCursorBlink) {
+      lastCursorBlink = nextBlink;
+      cursor.setAttribute("data-blink", nextBlink);
+    }
+  };
+
   const applyStyle = (): void => {
     cachedStyle = style();
-    const { fontFamily, fontSize, theme } = cachedStyle;
+    const { fontFamily, fontSize, fontWeight, theme } = cachedStyle;
     cachedPalette = themeColors(theme);
     vt.setColors(cachedPalette);
     layer.style.color = cachedPalette.foreground;
-    cursor.style.background = cachedPalette.cursor;
-    Object.assign(layer.style, { fontFamily, fontSize: `${fontSize}px` });
+    cursor.style.setProperty("--ghostty-cursor-color", cachedPalette.cursor);
+    updateBlink();
+    Object.assign(layer.style, {
+      fontFamily,
+      fontSize: `${fontSize}px`,
+      fontWeight: fontWeight !== undefined ? String(fontWeight) : "",
+    });
   };
 
   // the backdrop lies under one pane grid: a terminal outside it (or in another grid) draws with DOM
@@ -404,7 +424,14 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
     }
     const c = vt.cursor();
     if (c.visible) {
+      programBlinks = c.blinking;
+      updateBlink();
       const { x, y } = patch.cursor ?? c;
+      const nextStyle = cursorStyleName(c.style);
+      if (nextStyle !== lastCursorStyle) {
+        lastCursorStyle = nextStyle;
+        cursor.setAttribute("data-style", nextStyle);
+      }
       Object.assign(cursor.style, {
         display: "block",
         left: `${x * cellW}px`,

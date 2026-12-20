@@ -26,6 +26,8 @@ export async function checkPaneFind(browser: Browser, origin: string): Promise<v
     });
     await ready;
     const inputFrames: unknown[] = [];
+    const resizeFrames: { cols: number; rows: number }[] = [];
+    let latestGeometry: { cols: number; rows: number } | null = null;
     const paneSocket: { current?: import("playwright-core").WebSocket } = {};
     const geometry = new EventTarget();
     await withBrowserPage(browser, {
@@ -40,14 +42,23 @@ export async function checkPaneFind(browser: Browser, origin: string): Promise<v
           socket.on("framesent", ({ payload }) => {
             const frame = JSON.parse(String(payload));
             if (frame.type === "input" || frame.type === "keys") inputFrames.push(frame);
-            if (frame.type === "resize" && frame.pane_id === pane) {
+            if ((frame.type === "attach" || frame.type === "resize") && frame.pane_id === pane) {
               paneSocket.current = socket;
-              geometry.dispatchEvent(new CustomEvent("requested", { detail: frame }));
+              if (frame.type === "attach" && latestGeometry === null && typeof frame.cols === "number" && typeof frame.rows === "number") {
+                latestGeometry = { cols: frame.cols, rows: frame.rows };
+              }
+              if (frame.type === "resize") {
+                resizeFrames.push({ cols: frame.cols, rows: frame.rows });
+                geometry.dispatchEvent(new CustomEvent("requested", { detail: frame }));
+              }
             }
           });
           socket.on("framereceived", ({ payload }) => {
             const frame = JSON.parse(String(payload));
-            if (frame.type === "pane-geometry" && frame.pane_id === pane) geometry.dispatchEvent(new CustomEvent("geometry", { detail: frame }));
+            if (frame.type === "pane-geometry" && frame.pane_id === pane) {
+              latestGeometry = { cols: frame.cols, rows: frame.rows };
+              geometry.dispatchEvent(new CustomEvent("geometry", { detail: frame }));
+            }
             if (frame.type === "pty-data" && frame.pane_id === pane) geometry.dispatchEvent(new Event("output"));
           });
         });
@@ -77,10 +88,14 @@ export async function checkPaneFind(browser: Browser, origin: string): Promise<v
           signal.addEventListener("abort", aborted, { once: true });
         });
         await page.locator(shownRows(), { hasText: "find_browser_ready" }).waitFor();
-        const openedGeometry = resized();
-        await page.keyboard.press("ControlOrMeta+Shift+F");
-        await openedGeometry;
+        await page.evaluate(() => document.fonts.ready.then(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))));
+        const resizesBeforeOpen = resizeFrames.length;
+        const geometryBeforeOpen = latestGeometry;
+        assert(geometryBeforeOpen !== null, "initial pane geometry should be known before opening FindBar");
         const field = page.getByRole("searchbox", { name: "Find in terminal" });
+        await page.keyboard.press("ControlOrMeta+Shift+F");
+        await field.waitFor();
+        await page.waitForFunction(() => document.querySelector(".find-bar input") === document.activeElement);
         await field.fill("find_browser_marker");
         const search = async (action: () => Promise<unknown>): Promise<PaneFindResponse> => {
           const response = page.waitForResponse((answer) => answer.url().endsWith("/pane/find") && answer.request().method() === "POST" && answer.request().postDataJSON()?.jump !== false);
@@ -92,6 +107,8 @@ export async function checkPaneFind(browser: Browser, origin: string): Promise<v
         const first = await search(() => page.keyboard.press("Enter"));
         assert.equal(first.total, 2);
         assert.equal(first.current, 2);
+        assert.equal(resizeFrames.length, resizesBeforeOpen, "opening floating FindBar must not trigger a PTY resize");
+        assert.deepEqual(latestGeometry, geometryBeforeOpen, "opening floating FindBar must preserve PTY cols/rows");
         await page.locator(shownRows(), { hasText: "find_browser_marker" }).waitFor();
         await page.locator(".find-bar-count", { hasText: "2 of 2" }).waitFor();
         const next = await search(() => page.keyboard.press("Enter"));
@@ -146,16 +163,22 @@ export async function checkPaneFind(browser: Browser, origin: string): Promise<v
         await field.fill("absent_browser_marker");
         assert.equal((await search(() => field.press("Enter"))).total, 0);
         await page.locator(".find-bar-count", { hasText: "No matches" }).waitFor();
-        const closedGeometry = resized();
+        const resizesBeforeClose = resizeFrames.length;
+        const geometryBeforeClose = latestGeometry;
         await page.getByRole("button", { name: "Previous match", exact: true }).focus();
         await page.keyboard.press("Escape");
-        await closedGeometry;
+        await page.getByRole("search", { name: "Find in terminal", exact: true }).waitFor({ state: "detached" });
+        await page.waitForFunction(() => document.querySelector(".xterm-helper-textarea") === document.activeElement);
         assert.equal(await page.getByRole("search", { name: "Find in terminal", exact: true }).count(), 0);
+        assert.equal(resizeFrames.length, resizesBeforeClose, "closing floating FindBar must not trigger a PTY resize");
+        assert.deepEqual(latestGeometry, geometryBeforeClose, "closing floating FindBar must preserve PTY cols/rows");
         assert.deepEqual(inputFrames, [], "find keys and query must never be sent to the terminal");
 
         const upload = Promise.withResolvers<void>();
         const delayUpload = async (route: import("playwright-core").Route) => { await upload.promise; await route.continue(); };
         await page.route("**/api/pane/image", delayUpload);
+        const resizesBeforeUploadFind = resizeFrames.length;
+        const geometryBeforeUploadFind = latestGeometry;
         try {
           const request = page.waitForRequest((message) => message.url().endsWith("/pane/image"));
           const transfer = await page.evaluateHandle(() => {
@@ -167,9 +190,9 @@ export async function checkPaneFind(browser: Browser, origin: string): Promise<v
           await page.locator(".xterm-screen").dispatchEvent("drop", { dataTransfer: transfer });
           await transfer.dispose();
           await request;
-          const uploadFindGeometry = resized();
           await page.keyboard.press("ControlOrMeta+Shift+F");
-          await uploadFindGeometry;
+          await field.waitFor();
+          await page.waitForFunction(() => document.querySelector(".find-bar input") === document.activeElement);
           const response = page.waitForResponse((answer) => answer.url().endsWith("/pane/image"));
           assert(paneSocket.current);
           const pasted = paneSocket.current.waitForEvent("framesent", {
@@ -186,26 +209,29 @@ export async function checkPaneFind(browser: Browser, origin: string): Promise<v
           upload.resolve();
           await page.unroute("**/api/pane/image", delayUpload);
         }
-        const uploadClosedGeometry = resized();
         await page.keyboard.press("Escape");
-        await uploadClosedGeometry;
+        await page.getByRole("search", { name: "Find in terminal", exact: true }).waitFor({ state: "detached" });
+        await page.waitForFunction(() => document.querySelector(".xterm-helper-textarea") === document.activeElement);
+        assert.equal(resizeFrames.length, resizesBeforeUploadFind, "floating FindBar during upload must not trigger a PTY resize");
+        assert.deepEqual(latestGeometry, geometryBeforeUploadFind, "floating FindBar during upload must preserve PTY cols/rows");
 
-        // Let the narrow viewport's own resize land first: a phone's More sheet rises (styles.css) for
-        // longer than the terminal waits for a size to settle (PaneTerminal.tsx), so phoneGeometry would
-        // otherwise answer to that resize, and the search below would race the find bar's.
+        // Let the narrow viewport's own resize land first before opening the phone More sheet and floating FindBar.
         const phoneViewport = resized();
         await page.setViewportSize({ width: 320, height: 844 });
         await phoneViewport;
+        const resizesBeforePhoneFind = resizeFrames.length;
+        const geometryBeforePhoneFind = latestGeometry;
         await page.getByRole("button", { name: "More", exact: true }).click();
-        const phoneGeometry = resized();
         await page.getByRole("button", { name: "Find in terminal", exact: true }).click();
-        await phoneGeometry;
+        await field.waitFor();
         await field.fill("find_browser_marker");
         assert.equal((await search(() => field.press("Enter"))).total, 2);
         await page.locator(shownRows(), { hasText: "find_browser_marker" }).waitFor();
+        assert.equal(resizeFrames.length, resizesBeforePhoneFind, "opening floating FindBar on phone must not trigger a PTY resize");
+        assert.deepEqual(latestGeometry, geometryBeforePhoneFind, "opening floating FindBar on phone must preserve PTY cols/rows");
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         await staleNavigation("phone");
-        console.log("PASS pane find: history jump, count, next/previous, stale range clearing and retry, no match, Escape, touch menu, no find input, deferred-upload focus");
+        console.log("PASS pane find: history jump, count, next/previous, stale range clearing and retry, no match, Escape, touch menu, no find input, deferred-upload focus, no PTY resize");
       } catch (error) {
         const evidence = async (label: string, read: () => Promise<unknown>) => {
           try { console.error(label, await read()); } catch (cause) { console.error(`${label} unavailable:`, cause); }

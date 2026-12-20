@@ -8,6 +8,9 @@
  * chat in Korean eight more (200 KB). Vite fingerprints each into /assets/, where the service worker keeps what was fetched.
  */
 @import "./pretendard/pretendardvariable-dynamic-subset.css";
+/* Hangul-only alias ("Ovis Hangul Mono") over the same 86 Hangul-bearing Pretendard chunks, so
+   terminal Hangul and --font-mono code blocks match Chat prose with zero extra font payload. */
+@import "./pretendard/pretendard-hangul.css";
 
 /* The code face of the terminal, the chat and the chrome (lib/fontFamily.ts, --font-mono in
    styles.css): every device draws the terminal in it, so its cell and row are the same in Chrome,

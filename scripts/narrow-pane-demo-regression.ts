@@ -3,7 +3,7 @@ import type { Page } from "playwright-core";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { withDemoBrowser } from "./demo-browser.ts";
 
-const BASE_PX = 13;
+const BASE_PX = 14;
 const MIN_PX = 10;
 const COLS = 80;
 const APP_COMMANDS = ["keyboard", "direct", "paste"];
@@ -80,10 +80,10 @@ const record = `<script>(() => {
 })();</script>`;
 
 await withDemoBrowser({ tempPrefix: "herdr-narrow-pane-demo-", afterTransport: `\n    ${record}` }, async ({ newContext, baseUrl }) => {
-  const context = await newContext({ viewport: { width: 1700, height: 900 } });
+  const context = await newContext({ viewport: { width: 1840, height: 900 } });
   await context.addInitScript(() => {
     // These viewport thresholds require fixed font metrics: the default terminal stack uses
-    // installed fonts, and Noto Sans Mono CJK KR already fits 84 columns at 1450px and 13px.
+    // installed fonts, and Noto Sans Mono CJK KR is narrower than JetBrains Mono Web at 14px.
     if (!localStorage.getItem("ovis:settings")) localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", terminalFontFamily: "JetBrains Mono Web" }));
   });
   const page = await context.newPage();
@@ -110,7 +110,7 @@ await withDemoBrowser({ tempPrefix: "herdr-narrow-pane-demo-", afterTransport: `
   await layout(page, "/api/pane/zoom", { pane_id: panes.shell, mode: "off" });
   await settled(page, { panes: 2, font: "base", cols: "narrow" }, "the pane unzoomed keeps the user's font size");
 
-  await page.setViewportSize({ width: 1700, height: 900 });
+  await page.setViewportSize({ width: 1840, height: 900 });
   await settled(page, { panes: 2, font: "base", cols: "fits" }, "the split widened");
 
   const size = await saved();

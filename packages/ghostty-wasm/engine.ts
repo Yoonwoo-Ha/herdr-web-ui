@@ -57,6 +57,7 @@ export class GhosttyEngine {
   private lastCursorX = 0;
   private lastCursorY = 0;
   private lastCursorStyle = 0;
+  private lastCursorBlinking = false;
   private readonly rowStyleCache: RowStyles = new Map();
   private cachedPalette: string[] | null = null;
   private size: { cols: number; rows: number; cellW: number; cellH: number };
@@ -607,12 +608,14 @@ export class GhosttyEngine {
         || c.visible !== this.lastCursorVisible
         || c.x !== this.lastCursorX
         || c.y !== this.lastCursorY
-        || c.style !== this.lastCursorStyle;
+        || c.style !== this.lastCursorStyle
+        || c.blinking !== this.lastCursorBlinking;
       this.lastCursorSet = true;
       this.lastCursorVisible = c.visible;
       this.lastCursorX = c.x;
       this.lastCursorY = c.y;
       this.lastCursorStyle = c.style;
+      this.lastCursorBlinking = c.blinking;
       check(this.x.ghostty_render_state_get(this.state, this.e.GhosttyRenderStateData.DIRTY, this.scratch), "dirty");
       if (!all && this.mem.view().getInt32(this.scratch, true) === 0) return cursorMoved;
     }
@@ -627,8 +630,8 @@ export class GhosttyEngine {
     check(this.x.ghostty_render_state_get(this.state, this.e.GhosttyRenderStateData.CURSOR, out), "cursor");
     const dv = this.mem.view();
     const visible = dv.getUint8(out + c.visible) !== 0 && dv.getUint8(out + c.viewport_has_value) !== 0;
-    if (!visible) return { visible: false, x: 0, y: 0, style: 1 };
-    return { visible, x: dv.getUint16(out + c.viewport_x, true), y: dv.getUint16(out + c.viewport_y, true), style: dv.getUint32(out + c.visual_style, true) };
+    if (!visible) return { visible: false, blinking: false, x: 0, y: 0, style: 1 };
+    return { visible, blinking: dv.getUint8(out + c.blinking) !== 0, x: dv.getUint16(out + c.viewport_x, true), y: dv.getUint16(out + c.viewport_y, true), style: dv.getUint32(out + c.visual_style, true) };
   }
 
   /** the cursor of the last frame(), its style as the module's number */

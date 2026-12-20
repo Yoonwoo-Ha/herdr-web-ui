@@ -883,7 +883,7 @@ export function App() {
         {/* Keep the native pane's local UI state while covered. Activity tears down its terminal effects. */}
         {!guideShown && <Activity mode={fapCoversPane ? "hidden" : "visible"}>
         <AppPaneSlots
-          apple={apple} terminalFontSize={settings.terminalFontSize} terminalWheelSpeed={settings.terminalWheelSpeed} terminalFontFamily={settings.terminalFontFamily} terminalColors={resolvedEntry.terminal} auth={auth} machines={machines} selectedMachineId={selectedMachineId}
+          apple={apple} terminalFontSize={settings.terminalFontSize} terminalLineHeight={settings.terminalLineHeight} terminalWheelSpeed={settings.terminalWheelSpeed} terminalFontFamily={settings.terminalFontFamily} terminalColors={resolvedEntry.terminal} auth={auth} machines={machines} selectedMachineId={selectedMachineId}
           selectedMachine={selectedMachine} snapshot={snapshot} viewOnly={viewOnly} selectedPaneId={selectedPaneId} terminalPeek={terminalPeek}
           setTerminalPeek={setTerminalPeek} endPeek={endPeek} autoSelected={autoSelected} takesKeyboard={takesKeyboard} wideScreen={wideScreen} viewPicks={viewPicks} split={split}
           lastKeyAtRef={lastKeyAtRef} paneDragging={paneDragging} paneAreaRef={paneAreaRef} tabDrag={tabDrag} paneControls={paneControls} findRequest={findRequest}

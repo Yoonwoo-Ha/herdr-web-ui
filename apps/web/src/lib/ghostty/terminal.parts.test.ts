@@ -15,6 +15,7 @@ interface Inside {
   subRow: number;
   announceUntil: number;
   fitEngine(): void;
+  flushDraw(): void;
   inputModes(): Record<string, unknown>;
   makeRowSelection(drawn: { start: [number, number]; end: [number, number]; column: boolean } | null, viewportY: number): (y: number) => readonly [number, number] | null;
   drawUnderline(range: { start: [number, number]; end: [number, number] } | null): void;
@@ -373,8 +374,26 @@ describe("the opened terminal", () => {
       ["absolute", "0px", "47px", "160px", "1px"],
       ["absolute", "0px", "63px", "40px", "1px"],
     ]);
+    expect([...underline.children].every((line) => (line as HTMLElement).className === "ghostty-link-line")).toBe(true);
     priv.drawUnderline(null);
     expect(underline.style.display).toBe("none");
+  });
+
+  test("a program can change blink without moving the cursor, and the option can disable it", async () => {
+    const { term, priv } = await openedTerminal();
+    const cursor = term.element!.querySelector<HTMLElement>(".ghostty-cursor")!;
+    const blink = (shape: number) => {
+      priv.vt!.write(`\x1b[${shape} q`);
+      priv.flushDraw();
+      return cursor.getAttribute("data-blink");
+    };
+    expect(blink(1)).toBe("false");
+    term.options.cursorBlink = true;
+    expect(cursor.getAttribute("data-blink")).toBe("true");
+    expect(blink(2)).toBe("false");
+    expect(blink(1)).toBe("true");
+    term.options.cursorBlink = false;
+    expect(cursor.getAttribute("data-blink")).toBe("false");
   });
 
   test("a wheel over history scrolls by its pixels, a line or a page of rows", async () => {

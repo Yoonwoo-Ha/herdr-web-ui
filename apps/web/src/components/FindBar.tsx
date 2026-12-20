@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Search, X } from "lucide-react";
 import type { PaneFindResponse } from "../../../../packages/protocol/protocol.ts";
 import { ApiError } from "@ovis/sdk/host";
@@ -14,6 +14,7 @@ import { Button } from "./ui/Button.tsx";
 
 export function FindBar({ paneId, viewportIntent, disabled, focusRequest, activePane = true, onClose, onResult }: { paneId: string; viewportIntent: ViewportIntentGate; disabled: boolean; focusRequest: number; activePane?: boolean; onClose: () => void; onResult?: (state: TerminalSearchState | null) => void }) {
   const t = useT();
+  const hintId = useId();
   const { findPane } = useMachineApi();
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<PaneFindResponse | null>(null);
@@ -67,7 +68,7 @@ export function FindBar({ paneId, viewportIntent, disabled, focusRequest, active
 
   return (
     <form
-      className="find-bar flex-none py-[var(--space-1-5)] px-[var(--space-3)] bg-panel border-b [border-bottom-width:var(--hairline)] border-border-hairline"
+      className="find-bar"
       role="search"
       aria-label={t("Find in terminal")}
       title={syncHint}
@@ -78,25 +79,25 @@ export function FindBar({ paneId, viewportIntent, disabled, focusRequest, active
         }
       }}
     >
-      <div className="find-bar-controls flex items-center flex-wrap gap-[var(--space-1)]">
-        <label
-          className="find-bar-query flex items-center gap-[var(--space-2)] flex-auto min-w-0 h-[var(--control-h)] [@media(pointer:coarse)]:h-[var(--touch-target)] px-[var(--space-2-5)] border [border-width:var(--hairline)] border-border-input rounded-md bg-input shadow-inset text-text-dim cursor-text focus-within:border-accent focus-within:[outline:var(--ring)] focus-within:outline-offset-[var(--ring-inset-offset)] [&>svg]:flex-none [@media(max-width:480px)]:basis-full"
-          title={syncHint}
-        >
-          <Search size={16} aria-hidden="true" />
+      <div className="find-bar-controls">
+        <label className="find-bar-query" title={syncHint}>
+          <Search size={14} aria-hidden="true" />
           <span className="visually-hidden">{t("Find in terminal")}</span>
-          <input ref={input} className="input flex-1 min-w-0 h-full p-0 border-0 rounded-none bg-transparent shadow-none text-text text-sm [@media(pointer:coarse)]:text-[length:var(--fs-input)] focus-visible:outline-none placeholder:text-text-dim" type="search" value={query} maxLength={1024} placeholder={t("Find in terminal")} readOnly={busy} onChange={(event) => { setQuery(event.target.value); setResult(null); setError(null); }}
+          <input ref={input} className="input find-bar-input" type="search" value={query} maxLength={1024} placeholder={t("Find in terminal")} title={syncHint} aria-describedby={hintId} readOnly={busy} onChange={(event) => { setQuery(event.target.value); setResult(null); setError(null); }}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
               if (event.key === "Enter") { event.preventDefault(); void search(event.shiftKey || !result ? "backward" : "forward"); }
             }} />
         </label>
-        <span className="find-bar-count flex-none px-[var(--space-1)] text-text-dim text-meta tabular-nums whitespace-nowrap empty:hidden [@media(max-width:480px)]:mr-auto" role="status">{countText}</span>
-        <Button variant="icon" size="bar" className="[@media(pointer:coarse)]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]" aria-label={t("Previous match")} title={t("Previous match")} disabled={disabled || busy || !query} onClick={() => void search("backward")}><ArrowUp size={16} aria-hidden="true" /></Button>
-        <Button variant="icon" size="bar" className="[@media(pointer:coarse)]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]" aria-label={t("Next match")} title={t("Next match")} disabled={disabled || busy || !query} onClick={() => void search("forward")}><ArrowDown size={16} aria-hidden="true" /></Button>
-        <Button variant="icon" size="bar" className="[@media(pointer:coarse)]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]" aria-label={t("Close search")} title={t("Close search")} onClick={onClose}><X size={16} aria-hidden="true" /></Button>
+        <span className="find-bar-count" role="status">{countText}</span>
+        <div className="find-bar-actions">
+          <Button variant="icon" size="bar" className="find-bar-btn" aria-label={t("Previous match")} title={t("Previous match")} disabled={disabled || busy || !query} onClick={() => void search("backward")}><ArrowUp size={15} aria-hidden="true" /></Button>
+          <Button variant="icon" size="bar" className="find-bar-btn" aria-label={t("Next match")} title={t("Next match")} disabled={disabled || busy || !query} onClick={() => void search("forward")}><ArrowDown size={15} aria-hidden="true" /></Button>
+          <Button variant="icon" size="bar" className="find-bar-btn" aria-label={t("Close search")} title={t("Close search")} onClick={onClose}><X size={15} aria-hidden="true" /></Button>
+        </div>
       </div>
-      {error && <p className="find-bar-error mt-[var(--space-1)] mb-0 text-status-blocked text-meta" role="alert">{error.message}{error.detail !== null && <><br /><code>{error.detail}</code></>}</p>}
+      <span id={hintId} className="find-bar-hint visually-hidden">{syncHint}</span>
+      {error && <p className="find-bar-error" role="alert">{error.message}{error.detail !== null && <><br /><code>{error.detail}</code></>}</p>}
     </form>
   );
 }

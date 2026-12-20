@@ -1,23 +1,56 @@
 .terminal-viewport-tools { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-.terminal-find-hit { position: absolute; background: color-mix(in srgb, var(--accent) 25%, transparent); pointer-events: none; }
-.terminal-find-hit.is-current { background: color-mix(in srgb, var(--accent) 38%, transparent); outline: var(--hairline) solid var(--accent); outline-offset: calc(-1 * var(--hairline)); }
+.terminal-find-hit {
+  position: absolute;
+  border-radius: var(--space-half);
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  pointer-events: none;
+}
+.terminal-find-hit.is-current {
+  background: color-mix(in srgb, var(--accent) 40%, transparent);
+  outline: var(--hairline) solid var(--accent);
+  outline-offset: calc(-1 * var(--hairline));
+  box-shadow: 0 0 0 var(--hairline) color-mix(in srgb, var(--accent) 32%, transparent);
+}
 .terminal-jump-bottom {
   position: absolute;
-  background: var(--surface-overlay);
+  background: var(--card-glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
   border-color: var(--border-input);
+  color: var(--text-strong);
   translate: calc(-100% - var(--space-2)) calc(-100% - var(--space-2));
   width: var(--control-h);
   min-height: var(--control-h);
   padding: 0;
   justify-content: center;
   border-radius: var(--radius-pill);
-  box-shadow: var(--shadow-menu);
+  box-shadow: var(--shadow-card), var(--surface-highlight);
   pointer-events: auto;
 }
 .terminal-jump-bottom svg { width: var(--icon-size); height: var(--icon-size); }
 @media (hover: hover) {
-  .terminal-jump-bottom:hover:not(:disabled) { border-color: var(--border-input); }
+  .terminal-jump-bottom:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--bg-hover) 86%, transparent);
+    border-color: var(--border-hairline-active);
+    box-shadow: var(--shadow-menu);
+  }
 }
 @media (pointer: coarse) {
   .terminal-jump-bottom { width: var(--touch-target); min-height: var(--touch-target); }
+}
+@media (prefers-contrast: more) {
+  .terminal-find-hit.is-current {
+    background: color-mix(in srgb, var(--accent) 48%, transparent);
+    box-shadow: none;
+  }
+  .terminal-jump-bottom {
+    background: var(--bg-elevated);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-color: var(--border-input);
+  }
+  .terminal-jump-bottom:hover:not(:disabled) {
+    background: var(--bg-hover);
+    border-color: var(--border-input);
+  }
 }

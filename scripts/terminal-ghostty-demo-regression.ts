@@ -5,6 +5,7 @@ import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { appContext } from "./app-context.ts";
 import { installGhosttyFixture } from "./ghostty-demo-fixture.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
+import { DEFAULT_DARK_ANSI } from "../apps/web/src/lib/ghostty/ansiPalette.ts";
 import { readableColor } from "../apps/web/src/lib/terminalFold.ts";
 import { openSettingsPage } from "./settings-page.ts";
 import { checkGhosttySixel, ghosttyPicture as picture, squarePng } from "./terminal-demo-pictures.ts";
@@ -151,7 +152,7 @@ await withDemoBrowser({ tempPrefix: "terminal-ghostty-demo-", afterTransport: `\
 
     await print(page, "\x1b[31mRED-TEXT\x1b[0m\r\n", "COLOURED");
     // read off the screen, whichever renderer drew it: the ink of the first letter against the row's blank background
-    const letter = await page.evaluate(() => {
+    const letter = await page.evaluate((defaultRed) => {
       const row = [...document.querySelectorAll<HTMLElement>(".pane-frame.is-current .ghostty-text > .ghostty-row")].find((r) => r.textContent?.includes("RED-TEXT"))!;
       const text = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
       for (let node = text.nextNode(); node; node = text.nextNode()) {
@@ -161,10 +162,10 @@ await withDemoBrowser({ tempPrefix: "terminal-ghostty-demo-", afterTransport: `\
         range.setStart(node, at);
         range.setEnd(node, at + 1);
         const box = range.getBoundingClientRect();
-        return { x: box.left, y: box.top, width: box.width, height: box.height, token: getComputedStyle(document.documentElement).getPropertyValue("--term-red").trim() || "#cc0000" };
+        return { x: box.left, y: box.top, width: box.width, height: box.height, token: getComputedStyle(document.documentElement).getPropertyValue("--term-red").trim() || defaultRed };
       }
       throw new Error("no RED-TEXT in the rows");
-    });
+    }, DEFAULT_DARK_ANSI[1]);
     const shot = async (x: number): Promise<number[][]> => {
       const png = (await page.screenshot({ clip: { x, y: letter.y, width: letter.width, height: letter.height } })).toString("base64");
       return page.evaluate(async (data) => {
@@ -256,6 +257,20 @@ await withDemoBrowser({ tempPrefix: "terminal-ghostty-demo-", afterTransport: `\
       assert.ok(Math.abs(misfit.wrote - 5) < 0.1 && Math.abs(misfit.bold - 11) < 0.1, `core: the text after a ⎿ keeps its columns, Wrote at 5 and the bold 71 at 11 (${misfit.wrote}, ${misfit.bold})`);
     }
 
+    await page.locator(".pane-frame.is-current .xterm-helper-textarea").focus();
+    const cursor = page.locator(".pane-frame.is-current .terminal.focus .ghostty-cursor");
+    await page.evaluate(() => window.ghosttyFixture.print("\x1b[1 q"));
+    await page.waitForFunction(() => document.querySelector('.pane-frame.is-current .ghostty-cursor[data-blink="true"]'));
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const animation = () => cursor.evaluate((node) => getComputedStyle(node).animationName);
+    assert.equal(await animation(), "ghostty-cursor-blink");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    assert.equal(await animation(), "none", "reduced motion suppresses even a focused blinking cursor");
+    await page.emulateMedia({ reducedMotion: null });
+    await page.evaluate(() => window.ghosttyFixture.print("\x1b[2 q"));
+    await page.waitForFunction(() => document.querySelector('.pane-frame.is-current .ghostty-cursor[data-blink="false"]'));
+    assert.equal(await animation(), "none", "the program requested a steady block");
+
     const cursorLeft = () => page.evaluate(() => parseFloat(document.querySelector<HTMLElement>(".pane-frame.is-current .ghostty-cursor")!.style.left));
     await page.evaluate(() => window.ghosttyFixture.print("ab"));
     await page.waitForFunction(() => parseFloat(document.querySelector<HTMLElement>(".pane-frame.is-current .ghostty-cursor")!.style.left) > 0);
@@ -311,6 +326,9 @@ await withDemoBrowser({ tempPrefix: "terminal-ghostty-demo-", afterTransport: `\
       const ch = parseFloat(getComputedStyle(layer).getPropertyValue("--ghostty-ch"));
       return {
         fill: hangul.rect.width / (2 * cw),
+        centre: (hangul.rect.left + hangul.rect.width / 2 - left) / cw,
+        scale: parseFloat(getComputedStyle(hangul.parent).fontSize) / parseFloat(getComputedStyle(layer).fontSize),
+        transform: getComputedStyle(hangul.parent).transform,
         underline: getComputedStyle(hangul.parent).textDecorationLine,
         icon: icon.rect.width / cw,
         iconInRow: icon.rect.top >= top - 0.5 && icon.rect.bottom <= top + ch + 0.5,
@@ -320,7 +338,10 @@ await withDemoBrowser({ tempPrefix: "terminal-ghostty-demo-", afterTransport: `\
       };
     });
     if (glyphs) {
-      assert.ok(glyphs.fill >= 0.88, `core: a Hangul syllable fills its two cells as xterm draws it (${glyphs.fill})`);
+      assert.ok(glyphs.fill >= 0.75 && glyphs.fill <= 1 && Math.abs(glyphs.centre - 1) < 0.05,
+        `core: Hangul is centred within two cells (${JSON.stringify(glyphs)})`);
+      assert.equal(glyphs.transform, "none", "Hangul is never stretched horizontally");
+      assert.ok(glyphs.scale > 1 && glyphs.scale <= 1.081, `core: narrow Hangul grows uniformly by up to 8% (${JSON.stringify(glyphs)})`);
       assert.ok(glyphs.underline.includes("underline"), `core: an underlined Hangul syllable is underlined (${glyphs.underline})`);
       assert.ok(glyphs.icon <= 1.05, `core: a Nerd Font icon stays in its one cell (${glyphs.icon} cells)`);
       assert.ok(glyphs.iconInRow, "core: a fitted icon stands inside its row, not on its clipped box's bottom edge");
@@ -371,7 +392,8 @@ await withDemoBrowser({ tempPrefix: "terminal-ghostty-demo-", afterTransport: `\
           const range = document.createRange();
           range.setStart(node, index);
           range.setEnd(node, index + 1);
-          return (range.getBoundingClientRect().left - row.getBoundingClientRect().left) / cw;
+          const cell = node.parentElement?.closest(".ghostty-wide");
+          return ((cell ?? range).getBoundingClientRect().left - row.getBoundingClientRect().left) / cw;
         }
         throw new Error(`no ${char} in the ruler`);
       };

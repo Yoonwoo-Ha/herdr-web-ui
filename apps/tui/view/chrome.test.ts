@@ -19,11 +19,11 @@ import { layOut, paneScene, type ScreenShape } from "./screen.ts";
 
 // The dark theme's colours as apps/tui/theme.generated.ts holds them (apps/web/src/styles.css), written out here.
 const rgb = (r: number, g: number, b: number): [number, number, number] => [r, g, b];
-const ACCENT = rgb(58, 131, 247);
-const TEXT_DIM = rgb(163, 163, 163);
-const PRIMARY_TEXT = rgb(24, 24, 24);
-const NOTICE = rgb(217, 178, 106);
-const BG_HOVER = rgb(47, 47, 47);
+const ACCENT = rgb(91, 156, 246);
+const TEXT_DIM = rgb(152, 161, 178);
+const PRIMARY_TEXT = rgb(21, 23, 27);
+const NOTICE = rgb(229, 192, 123);
+const BG_HOVER = rgb(43, 48, 58);
 // herdr's own colours, which its sidebar writes on any host (chrome.ts HERDR_SIDEBAR)
 const H_NAME = rgb(205, 214, 244);
 const H_NAME_DIM = rgb(166, 173, 200);

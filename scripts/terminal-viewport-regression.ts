@@ -268,11 +268,9 @@ await withLiveBrowser({ tempPrefix: "herdr-viewport-browser-" }, async ({ root: 
     await page.keyboard.press("ControlOrMeta+Shift+f");
     const find = page.getByRole("search", { name: "Find in terminal", exact: true });
     const input = find.getByRole("searchbox");
-    await waitUntil(async () => {
-      const native = await paneScrollInfo(paneId);
-      return !!native && native.viewport_rows < beforeFindRows
-        && native.viewport_rows === await page.evaluate(() => document.querySelectorAll(".ghostty-row").length);
-    }, "the search bar's native geometry is ready", 10000);
+    await input.waitFor();
+    assert.equal(await page.locator(".ghostty-row").count(), beforeFindRows, "the floating search keeps every row visible");
+    assert.equal((await paneScrollInfo(paneId))!.viewport_rows, beforeFindRows, "search leaves native geometry alone");
     await input.fill("mark_needle");
     await input.press("Enter");
     await waitHighlight();

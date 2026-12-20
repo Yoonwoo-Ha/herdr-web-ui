@@ -140,16 +140,19 @@ async function check(browser: Browser, origin: string, width: number, theme: "da
     assert.equal(remount.heightJump, 0, `${label}: the row keeps the height it came back with`);
     if (evidence !== null) await page.screenshot({ path: join(evidence, `chat-mermaid-remount-${theme}-${width}.png`) });
 
-    // the app's palette (lib/mermaidTheme.ts): nodes are filled with Codex's --bg-elevated, #262626 dark and #f3f3f3 light
-    const fills = { dark: "fill:#262626", light: "fill:#f3f3f3" };
+    // Read the CSS palette for each theme so a palette update still checks that all diagrams redraw.
+    const raised = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg-elevated").trim());
+    const initial = await raised();
     const other = theme === "dark" ? "light" : "dark";
     const drawnIn = (fill: string) => page.waitForFunction(({ selector, fill, count }) => {
       const svgs = [...document.querySelectorAll(`${selector} .markdown-mermaid svg`)];
       return svgs.length === count && svgs.every((svg) => svg.querySelector("style")?.textContent?.includes(fill));
     }, { selector: `[data-layout-pane=${JSON.stringify(PANE)}].is-current`, fill, count: DIAGRAMS.length });
-    await drawnIn(fills[theme]);
+    await drawnIn(`fill:${initial}`);
     await page.evaluate((next) => { document.documentElement.dataset.theme = next; }, other);
-    await drawnIn(fills[other]);
+    const switched = await raised();
+    assert.notEqual(switched, initial, "switching themes changes the node fill");
+    await drawnIn(`fill:${switched}`);
     assert.deepEqual(errors, []);
     console.log(`PASS ${label}: ${DIAGRAMS.length} diagrams on one theme observer, back in view drawn at once at the same height, redrawn on a theme switch`);
   } finally { await context.close(); }

@@ -87,7 +87,12 @@ describe("packages/ghostty-wasm engine", () => {
       const rows = new Map<number, string>();
       expect(engine.frame((y, runs) => rows.set(y, rowText(runs)))).toBe(true);
       expect(rows.get(0)).toBe("hello");
-      expect(engine.cursor()).toEqual({ visible: true, x: 5, y: 0, style: 1 });
+      expect(engine.cursor()).toEqual({ visible: true, blinking: false, x: 5, y: 0, style: 1 });
+      for (const [shape, blinking] of [[1, true], [2, false]] as const) {
+        engine.write(bytesOf(`\x1b[${shape} q`));
+        expect(engine.frame(() => {})).toBe(true);
+        expect(engine.cursor()).toEqual({ visible: true, blinking, x: 5, y: 0, style: 1 });
+      }
     } finally {
       engine.dispose();
     }

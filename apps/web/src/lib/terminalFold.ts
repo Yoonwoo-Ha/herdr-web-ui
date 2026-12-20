@@ -1,5 +1,7 @@
+import { DEFAULT_DARK_ANSI } from "./ghostty/ansiPalette.ts";
 import type { GhosttyTerminal } from "./ghostty/terminal.ts";
 import type { RendererTheme } from "./ghostty/renderer.ts";
+import { fromLab, lab } from "./colorMath.ts";
 import { canPanTerminalGrid, forwardWheel } from "./terminalWheel.ts";
 import { viewRows, type ScreenCell, type ScreenLine, type ScreenRows } from "./terminalScreen.ts";
 import { GHOSTTY_DREW_EVENT } from "./ghostty/viewMoved.ts";
@@ -40,9 +42,6 @@ export const wideGrids = {
 
 const ANSI = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
   "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan", "brightWhite"] as const;
-// xterm's own sixteen, for the ones a theme leaves out (a dark theme here names none of them)
-const XTERM_ANSI = ["#2e3436", "#cc0000", "#4e9a06", "#c4a000", "#3465a4", "#75507b", "#06989a", "#d3d7cf",
-  "#555753", "#ef2929", "#8ae234", "#fce94f", "#729fcf", "#ad7fa8", "#34e2e2", "#eeeeec"];
 const CUBE = [0, 95, 135, 175, 215, 255];
 const HEX_BYTE = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
 const hex = (value: number): string => HEX_BYTE[value & 255]!;
@@ -57,9 +56,9 @@ let readableCacheSize = 0;
 const dimmedCache = new Map<number, Map<string, Map<string, string>>>();
 let dimmedCacheSize = 0;
 
-/** A 256-colour palette index as CSS: the theme's sixteen colours (xterm's where it names none), then xterm's 6x6x6 cube and grey ramp. */
+/** A 256-colour palette index as CSS: the theme's sixteen colours (DEFAULT_DARK_ANSI where it names none), then xterm's 6x6x6 cube and grey ramp. */
 export function paletteColor(index: number, theme: RendererTheme): string {
-  if (index < 16) return theme[ANSI[index]!] ?? XTERM_ANSI[index]!;
+  if (index < 16) return theme[ANSI[index]!] ?? DEFAULT_DARK_ANSI[index]!;
   if (index < 232) {
     const cube = index - 16;
     return `#${hex(CUBE[Math.floor(cube / 36)]!)}${hex(CUBE[Math.floor(cube / 6) % 6]!)}${hex(CUBE[cube % 6]!)}`;
@@ -103,6 +102,31 @@ export function contrastRatio(a: string, b: string): number | null {
   return first && second ? contrast(first, second) : null;
 }
 
+const isAchromatic = (c: Rgb): boolean => c[0] === c[1] && c[1] === c[2];
+const rgbHex = (c: Rgb): string => `#${HEX_BYTE[c[0]]!}${HEX_BYTE[c[1]]!}${HEX_BYTE[c[2]]!}`;
+
+/** Projects OKLab `(L, a, b)` into sRGB by preserving hue and maximizing in-gamut chroma at lightness `L`. */
+function inGamutLab(L: number, a: number, b: number): Rgb {
+  const fit = (scale: number) => fromLab([L, a * scale, b * scale]);
+  const full = fit(1);
+  if (full[0] >= 0 && full[0] <= 255 && full[1] >= 0 && full[1] <= 255 && full[2] >= 0 && full[2] <= 255) {
+    return [Math.round(full[0]), Math.round(full[1]), Math.round(full[2])];
+  }
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 12; i++) {
+    const mid = (lo + hi) / 2;
+    const c = fit(mid);
+    if (c[0] >= 0 && c[0] <= 255 && c[1] >= 0 && c[1] <= 255 && c[2] >= 0 && c[2] <= 255) lo = mid;
+    else hi = mid;
+  }
+  const c = fit(lo);
+  return [
+    Math.round(Math.max(0, Math.min(255, c[0]))),
+    Math.round(Math.max(0, Math.min(255, c[1]))),
+    Math.round(Math.max(0, Math.min(255, c[2]))),
+  ];
+}
+
 export function readableColor(fg: string, bg: string, ratio: number): string {
   if (ratio <= 1) return fg;
   let byBg = readableCache.get(ratio);
@@ -120,7 +144,7 @@ export function readableColor(fg: string, bg: string, ratio: number): string {
     const underLum = luminance(under);
     if (contrastFromLum(luminance(from), underLum) >= ratio) {
       result = fg;
-    } else {
+    } else if (isAchromatic(from)) {
       const toward = (target: number): string | null => {
         const [r0, g0, b0] = from;
         for (let step = 1; step <= 10; step++) {
@@ -137,6 +161,31 @@ export function readableColor(fg: string, bg: string, ratio: number): string {
       const first = underLum < 0.5 ? 255 : 0;
       result = toward(first) ?? toward(255 - first)
         ?? (contrastFromLum(1, underLum) >= contrastFromLum(0, underLum) ? "#ffffff" : "#000000");
+    } else {
+      // Perceptual OKLab lightness search: preserves hue and vivid chroma instead of washing colors toward white/black.
+      const [L0, a0, b0] = lab(from);
+      const [bgL] = lab(under);
+      const search = (lighter: boolean): string | null => {
+        const endLum = lighter ? 1 : 0;
+        if (contrastFromLum(endLum, underLum) < ratio) return null;
+        let lo = lighter ? Math.max(L0, bgL) : Math.min(L0, bgL);
+        let hi = lighter ? 1 : 0;
+        let best: Rgb = lighter ? [255, 255, 255] : [0, 0, 0];
+        for (let i = 0; i < 14; i++) {
+          const mid = (lo + hi) / 2;
+          const candidate = inGamutLab(mid, a0, b0);
+          if (contrastFromLum(luminance(candidate), underLum) >= ratio) {
+            best = candidate;
+            hi = mid;
+          } else {
+            lo = mid;
+          }
+        }
+        return rgbHex(best);
+      };
+      const firstLighter = underLum < 0.5;
+      result = search(firstLighter) ?? search(!firstLighter)
+        ?? (contrastFromLum(1, underLum) >= contrastFromLum(0, underLum) ? "#ffffff" : "#000000");
     }
   }
   if (readableCacheSize >= COLOR_CACHE_MAX) { readableCache.clear(); readableCacheSize = 0; byBg = undefined; byFg = undefined; }
@@ -147,7 +196,7 @@ export function readableColor(fg: string, bg: string, ratio: number): string {
   return result;
 }
 
-/** `fg` faded halfway toward `bg` (as SGR 2's 50% alpha draws it over `bg`), then lifted to `ratio` against `bg`. */
+/** `fg` faded halfway toward `bg` (as SGR 2's 50% alpha draws it over `bg`, preserving perceptual hue in OKLab), then lifted to `ratio` against `bg`. */
 export function dimmedColor(fg: string, bg: string, ratio = 4.5): string {
   let byBg = dimmedCache.get(ratio);
   let byFg = byBg?.get(bg);
@@ -163,9 +212,19 @@ export function dimmedColor(fg: string, bg: string, ratio = 4.5): string {
   }
   const from = rgbOf(fg);
   const under = rgbOf(normalizedBg);
-  const result = !from || !under
-    ? `color-mix(in srgb, ${fg} 50%, transparent)`
-    : readableColor(`#${hex(Math.round((from[0] + under[0]) / 2))}${hex(Math.round((from[1] + under[1]) / 2))}${hex(Math.round((from[2] + under[2]) / 2))}`, normalizedBg, ratio);
+  let result: string;
+  if (!from || !under) {
+    result = `color-mix(in srgb, ${fg} 50%, transparent)`;
+  } else if (isAchromatic(from) && isAchromatic(under)) {
+    const mid = Math.round((from[0] + under[0]) / 2);
+    result = readableColor(`#${HEX_BYTE[mid]!}${HEX_BYTE[mid]!}${HEX_BYTE[mid]!}`, normalizedBg, ratio);
+  } else {
+    const [fL, fa, fb] = lab(from);
+    const [bL, ba, bb] = lab(under);
+    // Fade lightness halfway toward bg while softening chroma gently so dimmed hues remain distinct and non-muddy.
+    const dimmed = inGamutLab((fL + bL) / 2, fa * 0.65 + ba * 0.35, fb * 0.65 + bb * 0.35);
+    result = readableColor(rgbHex(dimmed), normalizedBg, ratio);
+  }
   if (dimmedCacheSize >= COLOR_CACHE_MAX) { dimmedCache.clear(); dimmedCacheSize = 0; byBg = undefined; byFg = undefined; }
   if (byBg === undefined) { byBg = new Map(); dimmedCache.set(ratio, byBg); }
   if (byFg === undefined) { byFg = new Map(); byBg.set(bg, byFg); }
@@ -410,7 +469,7 @@ export function createTerminalFold(term: GhosttyTerminal, host: HTMLElement, { f
     const theme = term.options.theme ?? {};
     const grid = screen();
     view.style.fontFamily = term.options.fontFamily ?? "";
-    view.style.fontSize = `${term.options.fontSize ?? 13}px`;
+    view.style.fontSize = `${term.options.fontSize ?? 14}px`;
     if (grid && term.rows > 0) view.style.setProperty("--fold-line", `${grid.offsetHeight / term.rows}px`);
     view.style.color = theme.foreground ?? "";
     view.style.background = theme.background ?? "";

@@ -423,6 +423,13 @@ ol.markdown-list {
   color: var(--text-strong);
   font-family: var(--font-mono);
   font-size: 0.87em;
+  font-variant-ligatures: contextual common-ligatures;
+  font-feature-settings: "calt" 1, "liga" 1;
+}
+
+.markdown pre code {
+  font-variant-ligatures: contextual common-ligatures;
+  font-feature-settings: "calt" 1, "liga" 1;
 }
 
 .chat-bubble .markdown :not(pre) > code {

@@ -40,9 +40,9 @@ export function StatusBar({ machineId, workspaceId, machine, logoutWarning, plac
     <footer className="status-bar flex items-center gap-[var(--space-3)] flex-none h-[var(--status-bar-h)] px-[var(--space-3)] bg-surface-chrome border-t [border-top-width:var(--hairline)] border-border-hairline text-text-dim text-meta tabular-nums whitespace-nowrap overflow-hidden [@media(max-width:768px)]:hidden">
       <span className="status-bar-item status-bar-place flex-[0_1_auto] text-text [&>svg]:text-text-dim" title={path ?? undefined}>
         <Monitor aria-hidden="true" />
-        <span className="status-bar-text"><span className="machine-context-name">{machine}</span><MachineLogoutMark text={logoutWarningText(logoutWarning, t)} /> › {place}</span>
+        <span className="status-bar-text"><span className="machine-context-name text-text font-medium">{machine}</span><MachineLogoutMark text={logoutWarningText(logoutWarning, t)} /> › {place}</span>
       </span>
-      {branch !== null && <span className="status-bar-item text-text [&>svg]:text-text-dim">
+      {branch !== null && <span className="status-bar-item status-bar-branch font-mono text-text [&>svg]:text-text-dim">
         <GitBranch aria-hidden="true" />
         <span className="status-bar-text">{branch === DETACHED ? t("Detached HEAD") : branch}</span>
       </span>}
@@ -71,7 +71,7 @@ export function StatusBar({ machineId, workspaceId, machine, logoutWarning, plac
         </button>}
         <span className={cn("status-bar-item status-bar-conn", lost && "is-lost text-status-reconnecting")} data-state={connection}>
           <span className={cn("status-bar-dot w-[var(--dot-size-sm)] h-[var(--dot-size-sm)] rounded-pill", lost ? "bg-status-reconnecting" : "bg-status-done")} aria-hidden="true" />
-          {connectionWord}
+          <span className="status-bar-text">{connectionWord}</span>
         </span>
       </span>
     </footer>

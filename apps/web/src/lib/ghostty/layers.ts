@@ -108,7 +108,8 @@ export function paintUnderline(element: HTMLElement, cell: Cell, cols: number, r
     const from = index === 0 ? range.start[0] : 0;
     const to = index === rows - 1 ? range.end[0] : cols;
     const line = document.createElement("div");
-    Object.assign(line.style, { position: "absolute", left: `${from * cell.width}px`, top: `${(y + 1) * cell.height - 1}px`, width: `${(to - from) * cell.width}px`, height: "1px", background: "currentColor" });
+    line.className = "ghostty-link-line";
+    Object.assign(line.style, { position: "absolute", left: `${from * cell.width}px`, top: `${(y + 1) * cell.height - 1}px`, width: `${(to - from) * cell.width}px`, height: "1px" });
     return line;
   }));
   element.style.display = "block";

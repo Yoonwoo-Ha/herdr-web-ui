@@ -169,7 +169,9 @@ process.stdout.write(Array.from({ length: 400 }, (_, n) => "history " + n + "\\r
       }
       await page.unroute("**/api/pane/scroll?*");
     } else {
-      await Promise.all([waitOutput(pane, "WHEEL_RECEIVED"), page.mouse.wheel(0, -120)]);
+      // Leave no fractional row from this trusted wheel for the trackpad check below.
+      const rowPx = bounds.height / initial.viewport_rows;
+      await Promise.all([waitOutput(pane, "WHEEL_RECEIVED"), page.mouse.wheel(0, -5 * rowPx)]);
     }
     const after = await paneScrollInfo(pane);
     assert.ok(after);

@@ -64,6 +64,13 @@ function cmapRanges(file: Buffer): [number, number][] {
   return ranges;
 }
 
+function parseUnicodeRanges(spec: string): [number, number][] {
+  return spec.split(",").map((token) => {
+    const [low = "", high = low] = token.trim().replace(/^u\+/i, "").split("-");
+    return [Number.parseInt(low.replace(/\?/g, "0"), 16), Number.parseInt(high.replace(/\?/g, "f"), 16)];
+  });
+}
+
 describe("terminal font stack", () => {
   it("is the built-in stack when nothing is typed", () => {
     expect(terminalFontStack("")).toBe(TERMINAL_FONT_STACK);
@@ -93,23 +100,56 @@ describe("terminal font stack", () => {
     }
     const mono = /--font-mono:\s*([^;]+);/.exec(readFileSync(new URL("../styles.css", import.meta.url), "utf8"))![1]!;
     expect(mono.startsWith('"Ovis Powerline", "Symbols Nerd Font Mono", "JetBrains Mono Web", ')).toBe(true);
+    const monoNamed = mono.split(",").map((name) => name.trim().replace(/["']/g, ""));
+    expect(monoNamed.indexOf(HANGUL_FAMILY)).toBeGreaterThan(-1);
+    expect(monoNamed.indexOf(HANGUL_FAMILY)).toBeLessThan(monoNamed.indexOf("D2Coding"));
   });
 
-  it("draws Hangul in the bundled coding face where no Korean coding font is installed, before the generic monospace", () => {
+  it("draws Hangul in the bundled Chat-matched face ahead of Noto Sans Mono CJK KR, D2Coding and generic monospace, while still letting a user-chosen font win", () => {
     const named = TERMINAL_FONT_STACK.split(",").map((name) => name.trim().replace(/["']/g, ""));
-    expect(named.indexOf(HANGUL_FAMILY)).toBeGreaterThan(named.indexOf("Noto Sans Mono CJK KR"));
+    expect(named.indexOf(HANGUL_FAMILY)).toBeGreaterThan(-1);
+    expect(named.indexOf(HANGUL_FAMILY)).toBeLessThan(named.indexOf("Noto Sans Mono CJK KR"));
+    expect(named.indexOf(HANGUL_FAMILY)).toBeLessThan(named.indexOf("D2Coding"));
     expect(named.indexOf(HANGUL_FAMILY)).toBeLessThan(named.indexOf("monospace"));
+    for (const userFont of ["D2Coding", "Noto Sans Mono CJK KR"]) {
+      const chosen = terminalFontStack(userFont).split(",").map((name) => name.trim().replace(/["']/g, ""));
+      expect(chosen.indexOf(userFont)).toBeLessThan(chosen.indexOf(HANGUL_FAMILY));
+    }
   });
 
-  it("bundles the Hangul face with no Latin in its range, so it never sizes a cell", () => {
-    const css = readFileSync(new URL("../components/PaneTerminal.css", import.meta.url), "utf8");
-    const faces = [...css.matchAll(/@font-face\s*\{([^}]*)\}/g)].map((match) => match[1]!).filter((face) => face.includes(`"${HANGUL_FAMILY}"`));
-    expect(faces.map((face) => /font-weight:\s*(\d+)/.exec(face)?.[1])).toEqual(["400", "700"]);
+  it("bundles the Hangul face from Pretendard's 86 Hangul chunks with strictly Hangul unicode-ranges and zero Latin or box-drawing leakage", () => {
+    const fontsCss = readFileSync(new URL("../fonts/fonts.css", import.meta.url), "utf8");
+    expect(fontsCss).toContain('@import "./pretendard/pretendard-hangul.css";');
+    const paneTerminalCss = readFileSync(new URL("../components/PaneTerminal.css", import.meta.url), "utf8");
+    expect(paneTerminalCss).not.toContain(`"${HANGUL_FAMILY}"`);
+
+    const css = readFileSync(new URL("../fonts/pretendard/pretendard-hangul.css", import.meta.url), "utf8");
+    const faces = [...css.matchAll(/@font-face\s*\{([^}]*)\}/g)].map((match) => match[1]!);
+    expect(faces).toHaveLength(86);
+
+    const covered = new Set<number>();
     for (const face of faces) {
+      expect(/font-family:\s*"([^"]+)"/.exec(face)?.[1]).toBe(HANGUL_FAMILY);
+      expect(/font-weight:\s*([^;]+);/.exec(face)?.[1]?.trim()).toBe("45 920");
+      expect(/font-display:\s*([^;]+);/.exec(face)?.[1]?.trim()).toBe("block");
+      expect(face).not.toContain("local(");
       const file = /url\("([^"]+)"\)/.exec(face)![1]!;
-      expect(existsSync(new URL(file, new URL("../components/", import.meta.url)))).toBe(true);
-      expect(/unicode-range:\s*([^;]+);/.exec(face)![1]!.trim()).toBe("U+3131-318E, U+AC00-D7A3");
-      expect(cmapRanges(readFileSync(new URL(file, new URL("../components/", import.meta.url))))).toEqual([[0x3131, 0x318e], [0xac00, 0xd7a3]]);
+      expect(file).toMatch(/^\.\/woff2-dynamic-subset\/PretendardVariable\.subset\.\d+\.woff2$/);
+      expect(existsSync(new URL(file, new URL("../fonts/pretendard/", import.meta.url)))).toBe(true);
+      const ranges = parseUnicodeRanges(/unicode-range:\s*([^;]+);/.exec(face)![1]!.trim());
+      expect(ranges.length).toBeGreaterThan(0);
+      for (const [low, high] of ranges) {
+        expect(low).toBeLessThanOrEqual(high);
+        const isJamo = low >= 0x3131 && high <= 0x318e;
+        const isSyllable = low >= 0xac00 && high <= 0xd7a3;
+        expect(isJamo || isSyllable).toBe(true);
+        for (let cp = low; cp <= high; cp += 1) covered.add(cp);
+      }
+    }
+    // Complete coverage of compatibility jamo (94) + Hangul syllables (11,172) and nothing outside
+    expect(covered.size).toBe(94 + 11172);
+    for (const leaked of [0x20, 0x41, 0x57, 0x7a, 0x2500, 0x2502, 0x2588, 0x3000, 0xf900]) {
+      expect(covered.has(leaked)).toBe(false);
     }
   });
 

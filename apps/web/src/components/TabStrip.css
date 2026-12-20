@@ -1,5 +1,24 @@
 .tab-strip::-webkit-scrollbar { display: none; }
 
+/* Ghostty / Zed desktop browser-tab active bottom accent hairline (yields cleanly to drop-after indicator). */
+.tab-strip.is-browser-tabs .tab-strip-item.is-active:not(.is-drop-after)::after {
+  content: "";
+  position: absolute;
+  left: var(--space-2);
+  right: var(--space-2);
+  bottom: calc(-1 * var(--hairline));
+  height: var(--space-half);
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  pointer-events: none;
+}
+
+@media (min-width: 769px) {
+  .pane-slot.is-inactive .tab-strip.is-browser-tabs .tab-strip-item.is-active:not(.is-drop-after)::after {
+    background: var(--border-hairline-active);
+  }
+}
+
 /* Exact-class tested markers (TabStrip.appLayout.test.tsx). */
 .tab-strip-rename {
   align-self: center;

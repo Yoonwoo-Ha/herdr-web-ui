@@ -17,30 +17,8 @@
   unicode-range: U+E000-E09F, U+E0A4-E0AF, U+E0B4-F8FF, U+F0000-FFFFD;
 }
 
-/* Hangul in a coding face (HANGUL_FAMILY in lib/fontFamily.ts): the syllables and compatibility
-   jamo of D2Coding 1.3.2, renamed as its license asks (THIRD_PARTY_NOTICES.md). The range holds
-   no Latin, so it never sizes a cell, and a weight is fetched only once a pane prints Korean that
-   reaches it, which a Korean font installed ahead of it in the stack keeps from it;
-   lib/terminalGlyphs.ts measures again when it arrives. Blocked rather than swapped, as the
-   icon font: past a swap face's short block period WebKit reports it failed while it still loads,
-   and the terminal could not tell when to measure again */
-@font-face {
-  font-family: "Ovis Hangul Mono";
-  src: url("../fonts/OvisHangulMono-Regular.woff2") format("woff2");
-  font-weight: 400;
-  font-display: block;
-  unicode-range: U+3131-318E, U+AC00-D7A3;
-}
-
-@font-face {
-  font-family: "Ovis Hangul Mono";
-  src: url("../fonts/OvisHangulMono-Bold.woff2") format("woff2");
-  font-weight: 700;
-  font-display: block;
-  unicode-range: U+3131-318E, U+AC00-D7A3;
-}
-
 .terminal-stack {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -77,6 +55,42 @@
   overflow-y: auto;
 }
 
+.pane-terminal[data-adopted-grid],
+.pane-terminal[data-folded],
+.terminal-select-body {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--scrollbar-thumb) 65%, transparent) transparent;
+}
+
+.pane-terminal[data-adopted-grid]::-webkit-scrollbar,
+.pane-terminal[data-folded]::-webkit-scrollbar,
+.terminal-select-body::-webkit-scrollbar {
+  width: var(--space-1-5);
+  height: var(--space-1-5);
+}
+
+.pane-terminal[data-adopted-grid]::-webkit-scrollbar-track,
+.pane-terminal[data-folded]::-webkit-scrollbar-track,
+.terminal-select-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.pane-terminal[data-adopted-grid]::-webkit-scrollbar-thumb,
+.pane-terminal[data-folded]::-webkit-scrollbar-thumb,
+.terminal-select-body::-webkit-scrollbar-thumb {
+  border: var(--hairline) solid transparent;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--scrollbar-thumb) 55%, transparent);
+  background-clip: padding-box;
+}
+
+.pane-terminal[data-adopted-grid]::-webkit-scrollbar-thumb:hover,
+.pane-terminal[data-folded]::-webkit-scrollbar-thumb:hover,
+.terminal-select-body::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--scrollbar-thumb) 88%, transparent);
+  background-clip: padding-box;
+}
+
 .pane-terminal[data-folded] > .xterm {
   overflow: hidden;
 }
@@ -90,7 +104,7 @@
   inset: 0 0 auto;
   min-height: 100%;
   box-sizing: border-box;
-  padding: var(--space-2) var(--space-2) 0;
+  padding: var(--space-4) var(--space-5) calc(var(--space-3) + var(--space-half));
   line-height: var(--fold-line);
   white-space: pre-wrap;
   word-break: keep-all;
@@ -120,9 +134,16 @@
   position: relative;
   user-select: none;
   -webkit-user-select: none;
-  padding: var(--space-2) var(--space-2) 0;
+  padding: var(--space-4) var(--space-5) calc(var(--space-3) + var(--space-half));
   text-spacing-trim: space-all;
   text-autospace: no-autospace;
+}
+
+@media (max-width: 768px) {
+  .terminal-fold,
+  .pane-terminal .xterm {
+    padding: calc(var(--space-2) + var(--space-half)) var(--space-3) var(--space-2);
+  }
 }
 
 /* Input helpers adapted from xterm.js; the MIT notice ships with the client. */
@@ -191,18 +212,141 @@
   left: 50%;
   z-index: var(--z-banner);
   transform: translateX(-50%);
-  padding: var(--space-1) var(--space-2);
-  border: var(--hairline) solid var(--border-strong);
+  padding: var(--space-1) var(--space-2-5);
+  border: var(--hairline) solid var(--border-hairline-active);
   border-radius: var(--radius-pill);
-  background: var(--bg-elevated);
+  background: var(--card-glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
   color: var(--text-strong);
   font-family: var(--font-mono);
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
+  font-variant-numeric: var(--font-numeric);
+  letter-spacing: var(--tracking-tight);
   line-height: var(--lh-base);
   white-space: nowrap;
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-menu), var(--surface-highlight);
   pointer-events: none;
+}
+
+/* The floating banner stack puts notices below search even when its controls wrap or it shows an error. */
+.pane-frame.has-find-bar .terminal-banners {
+  width: calc(100% - 2 * var(--space-3));
+}
+.terminal-banners > .find-bar {
+  pointer-events: auto;
+  width: min(var(--popover-w), 100%);
+  padding: var(--space-1-5) var(--space-2);
+  border: var(--hairline) solid var(--border-hairline-active);
+  border-radius: var(--radius-lg);
+  background: var(--card-glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-menu), var(--surface-highlight);
+}
+
+.terminal-banners > .find-bar .find-bar-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.terminal-banners > .find-bar .find-bar-query {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-inline-start: var(--space-1);
+  color: var(--text-dim);
+}
+
+.terminal-banners > .find-bar .find-bar-query > svg {
+  flex: none;
+}
+
+.terminal-banners > .find-bar .find-bar-input {
+  width: 100%;
+  min-width: 0;
+  height: var(--bar-control-h);
+  padding: 0 var(--space-2);
+  border: var(--hairline) solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
+}
+
+.terminal-banners > .find-bar .find-bar-input:focus-visible {
+  border-color: var(--accent);
+}
+
+.terminal-banners > .find-bar .find-bar-count {
+  flex: none;
+  padding-inline: var(--space-1);
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+  font-variant-numeric: var(--font-numeric);
+  white-space: nowrap;
+}
+
+.terminal-banners > .find-bar .find-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-half);
+  flex: none;
+}
+
+.terminal-banners > .find-bar .find-bar-btn {
+  width: var(--bar-control-h);
+  height: var(--bar-control-h);
+  border-radius: var(--radius-sm);
+}
+
+.terminal-banners > .find-bar .find-bar-error {
+  margin: var(--space-1-5) 0 0;
+  padding-inline: var(--space-1);
+  color: var(--status-blocked);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-tight);
+}
+
+@media (max-width: 768px) {
+  .pane-frame.has-find-bar .terminal-banners {
+    right: var(--space-2);
+    width: calc(100% - 2 * var(--space-2));
+    max-width: none;
+  }
+
+  .terminal-banners > .find-bar {
+    width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .terminal-banners > .find-bar .find-bar-controls {
+    flex-wrap: wrap;
+  }
+
+  .terminal-banners > .find-bar .find-bar-query {
+    flex-basis: 100%;
+  }
+
+  .terminal-banners > .find-bar .find-bar-count {
+    margin-inline-end: auto;
+  }
+}
+
+@media (pointer: coarse) {
+  .terminal-banners > .find-bar .find-bar-input {
+    height: var(--touch-target);
+  }
+
+  .terminal-banners > .find-bar .find-bar-btn {
+    min-width: var(--touch-target);
+    min-height: var(--touch-target);
+    width: var(--touch-target);
+    height: var(--touch-target);
+  }
 }
 
 .terminal-stack.is-chat > .terminal-surface {
@@ -237,8 +381,9 @@
   z-index: var(--z-banner);
   display: grid;
   place-items: center;
+  padding: var(--space-4);
   color: var(--text-dim);
-  font-size: var(--fs-md);
+  font-size: var(--fs-sm);
   pointer-events: none;
 }
 
@@ -246,17 +391,37 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
+  max-width: 36rem;
+  text-align: center;
+}
+
+.terminal-placeholder-badge {
+  display: grid;
+  place-items: center;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  border: var(--hairline) solid var(--border-hairline-active);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--bg-elevated) 84%, transparent);
+  box-shadow: var(--shadow-card), var(--surface-highlight);
+  color: var(--text);
 }
 
 .terminal-placeholder svg {
-  width: var(--space-6);
-  height: var(--space-6);
+  width: var(--mark-size);
+  height: var(--mark-size);
 }
 
 .terminal-placeholder.is-restore-error {
   padding: 0 var(--space-4);
   text-align: center;
+}
+
+.terminal-placeholder.is-restore-error .terminal-placeholder-badge {
+  border-color: color-mix(in srgb, var(--status-blocked) 35%, transparent);
+  background: var(--status-blocked-tint);
+  color: var(--status-blocked);
 }
 
 .terminal-placeholder.is-restore-error svg {
@@ -265,7 +430,10 @@
 
 .terminal-placeholder-detail {
   max-width: 36rem;
-  font-size: var(--fs-sm);
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-base);
 }
 
 .terminal-banners {
@@ -294,9 +462,11 @@
   padding: var(--space-half) var(--space-2-5);
   border: var(--hairline) solid var(--border-hairline);
   border-radius: var(--radius-pill);
-  background: var(--surface-overlay);
-  box-shadow: var(--shadow-card);
-  font-size: var(--fs-meta);
+  background: var(--card-glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-menu), var(--surface-highlight);
+  font-size: var(--fs-xs);
   color: var(--text-dim);
   white-space: normal;
   overflow-wrap: anywhere;
@@ -366,7 +536,7 @@
 .terminal-banner-soon {
   border-color: var(--border-hairline-active);
   color: var(--text);
-  background: var(--surface-overlay);
+  background: linear-gradient(var(--accent-tint), var(--accent-tint)) var(--card-glass);
 }
 
 .terminal-banner-output-error {
@@ -514,8 +684,35 @@
 .pane-terminal[data-folded] .ghostty-layer { visibility: hidden; }
 .pane-terminal .ghostty-layer { position: absolute; inset: 0 auto auto 0; pointer-events: none; overflow: hidden; z-index: 1; }
 .pane-terminal .ghostty-layer > * { position: absolute; inset: 0; }
-.pane-terminal :is(.ghostty-row, .ghostty-row-buffer, .ghostty-edge) { position: relative; height: var(--ghostty-ch); line-height: var(--ghostty-ch); white-space: pre; font-variant-ligatures: none; contain: layout style; }
-.pane-terminal :is(.ghostty-row, .ghostty-row-buffer, .ghostty-edge) > span { position: absolute; top: 0; height: 100%; }
+.pane-terminal :is(.ghostty-row, .ghostty-row-buffer, .ghostty-edge) {
+  position: relative;
+  height: var(--ghostty-ch);
+  line-height: var(--ghostty-ch);
+  white-space: pre;
+  font-variant-ligatures: none;
+  font-feature-settings: "calt" 0, "liga" 0;
+  font-kerning: none;
+  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+  text-decoration-skip-ink: auto;
+  contain: layout style;
+}
+.pane-terminal :is(.ghostty-row, .ghostty-row-buffer, .ghostty-edge) > span {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+  text-decoration-skip-ink: auto;
+}
+.pane-terminal .ghostty-link-line {
+  position: absolute;
+  height: var(--hairline);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--accent) 72%, var(--term-fg));
+  opacity: 0.85;
+  pointer-events: none;
+}
 /* typing drawn before the PC echoed it (lib/terminalInput/predict.ts): a faint line under it until the echo comes */
 .pane-terminal .ghostty-predicted { text-decoration: underline 1px color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 2px; }
 /* the row over the view's first, shown a strip of while the view is scrolled part of a row (terminal.ts subRow) */
@@ -572,7 +769,64 @@
 /* clipped to its cell, it would sit on its bottom edge as on a baseline: it takes the row's top and height instead, as xterm's fitted icons do */
 .pane-terminal .ghostty-icon { display: inline-block; width: var(--ghostty-cw); height: var(--ghostty-ch); vertical-align: top; overflow: hidden; text-align: center; letter-spacing: 0; text-decoration: inherit; }
 .pane-terminal .ghostty-image { position: absolute; image-rendering: auto; }
-.pane-terminal .ghostty-cursor { inset: auto; opacity: 0.6; z-index: 2; }
+.pane-terminal .ghostty-cursor {
+  inset: auto;
+  z-index: 2;
+  --cursor-opacity: 0.82;
+  background: var(--ghostty-cursor-color, var(--term-cursor, currentColor));
+  opacity: var(--cursor-opacity);
+  border-radius: 2px;
+  box-sizing: border-box;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+.pane-terminal .ghostty-cursor[data-style="bar"] {
+  --cursor-opacity: 0.94;
+  opacity: var(--cursor-opacity);
+  border-radius: 1px;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--ghostty-cursor-color, var(--term-cursor)) 28%, transparent);
+}
+.pane-terminal .ghostty-cursor[data-style="block"] {
+  --cursor-opacity: 0.82;
+  opacity: var(--cursor-opacity);
+  border-radius: 2px;
+}
+.pane-terminal .ghostty-cursor[data-style="underline"] {
+  height: 2px;
+  --cursor-opacity: 0.94;
+  opacity: var(--cursor-opacity);
+  border-radius: 1px;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--ghostty-cursor-color, var(--term-cursor)) 28%, transparent);
+}
+.pane-terminal .terminal.xterm:not(.focus) .ghostty-cursor,
+.pane-terminal .ghostty-cursor[data-style="hollow"] {
+  background: transparent;
+  opacity: 0.88;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1.5px var(--ghostty-cursor-color, var(--term-cursor, currentColor));
+}
+.pane-terminal .terminal.xterm:not(.focus) .ghostty-cursor:is([data-style="bar"], [data-style="underline"]) {
+  background: var(--ghostty-cursor-color, var(--term-cursor, currentColor));
+  box-shadow: none;
+  border-radius: 1px;
+  opacity: 0.45;
+}
+@keyframes ghostty-cursor-blink {
+  0%, 48% { opacity: var(--cursor-opacity, 0.82); }
+  58%, 90% { opacity: 0.18; }
+  100% { opacity: var(--cursor-opacity, 0.82); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pane-terminal .terminal.xterm.focus .ghostty-cursor[data-blink="true"] {
+    animation: ghostty-cursor-blink 1.15s ease-in-out infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pane-terminal .ghostty-cursor {
+    transition: none;
+  }
+}
 
 /* Browser-style draggable start/end teardrops for mobile touch selections */
 .terminal-selection-handle {
@@ -624,10 +878,12 @@
   width: max-content;
   max-width: 100%;
   overflow-x: auto;
-  border: var(--hairline) solid var(--border-strong);
+  border: var(--hairline) solid var(--border-hairline-active);
   border-radius: var(--radius-lg);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-menu);
+  background: var(--card-glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-menu), var(--surface-highlight);
   scrollbar-width: none;
 }
 
@@ -637,12 +893,56 @@
   flex: none;
   border: 0;
   border-radius: 0;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
   padding: 0 var(--space-3);
   font-size: var(--fs-sm);
 }
 
+.terminal-selection-menu .terminal-quote + .terminal-quote {
+  border-inline-start: var(--hairline) solid var(--border-hairline);
+}
+
+@media (hover: hover) {
+  .terminal-selection-menu .terminal-quote:hover {
+    background: var(--tab-hover-bg);
+  }
+}
+
 .terminal-selection-menu .terminal-quote:active {
   background: var(--accent-tint);
+}
+
+@media (prefers-contrast: more) {
+  .terminal-banners > .find-bar,
+  .terminal-font-size,
+  .terminal-banner,
+  .terminal-selection-menu {
+    background: var(--bg-elevated);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-color: var(--border-contrast);
+  }
+
+  .terminal-banners > .find-bar .find-bar-input {
+    background: var(--bg-input);
+  }
+
+  .terminal-banner-soon {
+    background: linear-gradient(var(--accent-tint), var(--accent-tint)) var(--bg-elevated);
+    border-color: var(--accent);
+  }
+
+  .terminal-banner-warning {
+    border-color: var(--status-working);
+  }
+
+  .terminal-selection-menu .terminal-quote {
+    background: transparent;
+    border-color: transparent;
+  }
 }
 
 .terminal-banner-row {

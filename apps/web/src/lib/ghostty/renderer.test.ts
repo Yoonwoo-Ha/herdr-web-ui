@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
-import { createRowsRenderer } from "./renderer.ts";
-import { GhosttyVt, STYLE_INVERSE, STYLE_UNDERLINE_MASK, type GhosttyRun } from "./vt.ts";
+import { createRowsRenderer, cursorStyleName } from "./renderer.ts";
+import { paintUnderline } from "./layers.ts";
+import { GhosttyVt, STYLE_BOLD, STYLE_INVERSE, STYLE_UNDERLINE_MASK, type GhosttyRun } from "./vt.ts";
 import { rowHtml } from "../terminalFold.ts";
 import { testTerminal } from "./testTerminal.test-support.ts";
 
@@ -25,7 +26,7 @@ interface FakeElement {
   removeEventListener(type: string, fn: () => void): void;
   scrollTo(opts: { top: number; behavior?: string }): void;
   getBoundingClientRect(): { width: number; height: number };
-  getContext(): { font: string; measureText(text: string): { width: number }; putImageData(): void; drawImage(): void };
+  getContext(): { font: string; measureText(text: string): { width: number; fontBoundingBoxAscent?: number; fontBoundingBoxDescent?: number }; putImageData(): void; drawImage(): void };
 }
 
 function makeElement(tagName: string): FakeElement {
@@ -325,11 +326,13 @@ test("a refit resizes wide glyphs even when the terminal has no new output", () 
   queue([[0, [{ x: 0, fg: null, bg: null, flags: 0, cells: [{ text: "한", wide: true }] }]]]);
   renderer.draw(() => null, true, false);
   expect(html()).toContain("한");
-  expect(html()).not.toContain("scaleX");
+  const original = html();
+  expect(original).not.toContain("font-size:");
   renderer.fit(10, 1, 16, 16);
-  expect(html()).toContain("scaleX");
-  renderer.fit(10, 1, 12, 16);
+  expect(html()).toContain(`font-size:${13 * 1.08}px`);
   expect(html()).not.toContain("scaleX");
+  renderer.fit(10, 1, 12, 16);
+  expect(html()).toBe(original);
   renderer.dispose();
 });
 
@@ -718,6 +721,173 @@ test("a picture is placed and sized in CSS pixels from the engine's placement in
     if (hadWindow) Object.defineProperty(globalThis, "window", hadWindow);
     else delete (globalThis as { window?: unknown }).window;
   }
+});
+
+test("cursor exposes --ghostty-cursor-color, data-style (including hollow), and data-blink without inline background", () => {
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: (tag: string) => makeElement(tag) } });
+  const screen = makeElement("div");
+  let cursorState = { visible: true, blinking: true, x: 2, y: 1, style: 1 };
+  let cursorBlink: boolean | undefined = undefined;
+  let cursorColor = "#abcdef";
+  const vt = {
+    setColors() {},
+    frame(draw: (y: number, runs: GhosttyRun[]) => void) { draw(0, []); return true; },
+    cursor() { return cursorState; },
+    placedImages() { return null; },
+  } as unknown as GhosttyVt;
+
+  const renderer = createRowsRenderer(screen as unknown as HTMLElement, vt, () => ({
+    fontFamily: "monospace",
+    fontSize: 13,
+    cursorBlink,
+    theme: { cursor: cursorColor },
+    minimumContrastRatio: 4.5,
+  }));
+  renderer.fit(20, 4, 8, 16);
+  const cursor = screen.children[0]!.children[3]!;
+
+  expect(cursor.style["--ghostty-cursor-color"]).toBe("#abcdef");
+  expect(cursor.style["background"]).toBeUndefined();
+  expect(cursor.attributes["data-blink"]).toBe("false");
+
+  renderer.draw(() => null, true, false);
+  cursorBlink = true;
+  renderer.restyle();
+  expect(cursor.attributes["data-blink"]).toBe("true");
+
+  cursorState.blinking = false;
+  renderer.draw(() => null, true, false);
+  renderer.restyle();
+  expect(cursor.attributes["data-blink"]).toBe("false");
+  cursorState.blinking = true;
+  renderer.draw(() => null, true, false);
+  expect(cursor.attributes["data-blink"]).toBe("true");
+
+  expect([0, 1, 2, 3].map(cursorStyleName)).toEqual(["bar", "block", "underline", "hollow"]);
+
+  cursorState = { visible: true, blinking: true, x: 2, y: 1, style: 0 };
+  renderer.draw(() => null, true, false);
+  expect(cursor.attributes["data-style"]).toBe("bar");
+  expect({ left: cursor.style["left"], top: cursor.style["top"], width: cursor.style["width"], height: cursor.style["height"] })
+    .toEqual({ left: "16px", top: "16px", width: "2px", height: "16px" });
+
+  cursorState = { visible: true, blinking: true, x: 3, y: 1, style: 2 };
+  renderer.draw(() => null, true, false);
+  expect(cursor.attributes["data-style"]).toBe("underline");
+  expect({ left: cursor.style["left"], top: cursor.style["top"], width: cursor.style["width"], height: cursor.style["height"] })
+    .toEqual({ left: "24px", top: "30px", width: "8px", height: "2px" });
+
+  cursorState = { visible: true, blinking: true, x: 4, y: 2, style: 3 };
+  renderer.draw(() => null, true, false);
+  expect(cursor.attributes["data-style"]).toBe("hollow");
+  expect({ left: cursor.style["left"], top: cursor.style["top"], width: cursor.style["width"], height: cursor.style["height"] })
+    .toEqual({ left: "32px", top: "32px", width: "8px", height: "16px" });
+
+  cursorBlink = false;
+  cursorColor = "#123456";
+  renderer.restyle();
+  expect(cursor.style["--ghostty-cursor-color"]).toBe("#123456");
+  expect(cursor.style["background"]).toBeUndefined();
+  expect(cursor.attributes["data-blink"]).toBe("false");
+  renderer.dispose();
+});
+
+test("wires fontWeight and fontWeightBold through the DOM layer and bold spans", () => {
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: (tag: string) => makeElement(tag) } });
+  const screen = makeElement("div");
+  let fontWeight: string | number | undefined = 500;
+  let fontWeightBold: string | number | undefined = 800;
+  const vt = {
+    setColors() {},
+    frame(draw: (y: number, runs: GhosttyRun[]) => void) {
+      draw(0, [{ x: 0, fg: null, bg: null, flags: STYLE_BOLD, cells: [{ text: "B", wide: false }] }]);
+      return true;
+    },
+    cursor() { return { visible: false, x: 0, y: 0, style: 1 }; },
+    placedImages() { return null; },
+  } as unknown as GhosttyVt;
+
+  const renderer = createRowsRenderer(screen as unknown as HTMLElement, vt, () => ({
+    fontFamily: "monospace",
+    fontSize: 13,
+    fontWeight,
+    fontWeightBold,
+    minimumContrastRatio: 4.5,
+  }));
+  renderer.fit(20, 1, 8, 16);
+  renderer.draw(() => null, true, false);
+  const layer = screen.children[0]!;
+  const row = layer.children[1]!.children[0]!;
+  expect(layer.style["fontWeight"]).toBe("500");
+  expect(row.innerHTML).toContain("font-weight:800");
+
+  fontWeight = undefined;
+  fontWeightBold = undefined;
+  renderer.restyle();
+  expect(layer.style["fontWeight"]).toBe("");
+  expect(row.innerHTML).toContain("font-weight:bold");
+  renderer.dispose();
+});
+
+test("scales vertical box-drawing and block glyphs in DOM when cellH exceeds the font line box", () => {
+  const makeMeasured = (tag: string): FakeElement => {
+    const el = makeElement(tag);
+    el.getContext = () => ({
+      font: "",
+      measureText(value: string) {
+        return { width: value.length * 8, fontBoundingBoxAscent: 13, fontBoundingBoxDescent: 4 };
+      },
+      putImageData() {},
+      drawImage() {},
+    });
+    return el;
+  };
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: makeMeasured } });
+  const screen = makeMeasured("div");
+  const vt = {
+    setColors() {},
+    frame(draw: (y: number, runs: GhosttyRun[]) => void) {
+      draw(0, [{ x: 0, fg: null, bg: null, flags: 0, cells: [{ text: "│", wide: false }, { text: "─", wide: false }, { text: "█", wide: false }] }]);
+      return true;
+    },
+    cursor() { return { visible: false, x: 0, y: 0, style: 1 }; },
+    placedImages() { return null; },
+  } as unknown as GhosttyVt;
+
+  const renderer = createRowsRenderer(screen as unknown as HTMLElement, vt, () => ({
+    fontFamily: "monospace",
+    fontSize: 13,
+    minimumContrastRatio: 4.5,
+  }));
+  // Font line box is 17px (13+4); at cellH=20 (lineHeight > 1), │ and █ fill vertically while ─ stays unscaled.
+  renderer.fit(10, 1, 8, 20);
+  renderer.draw(() => null, true, false);
+  const html = screen.children[0]!.children[1]!.children[0]!.innerHTML;
+  expect(html).toContain('style="transform:scaleY(1.1765)">│</span>');
+  expect(html).toContain('style="transform:scaleY(1.1765)">█</span>');
+  expect(html).not.toContain(">─</span>");
+  renderer.dispose();
+});
+
+test("paintUnderline tags link bars with ghostty-link-line without raw inline background", () => {
+  const makeLinkEl = (tag: string): FakeElement & { replaceChildren(...nodes: FakeElement[]): void } => {
+    const el = makeElement(tag);
+    return Object.assign(el, {
+      replaceChildren(...nodes: FakeElement[]) {
+        el.children = nodes;
+      },
+    });
+  };
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: makeLinkEl } });
+  const container = makeLinkEl("div");
+  paintUnderline(container as unknown as HTMLElement, { width: 8, height: 18 }, 20, { start: [2, 1], end: [6, 1] });
+  expect(container.style["display"]).toBe("block");
+  expect(container.children).toHaveLength(1);
+  const bar = container.children[0]!;
+  expect(bar.className).toBe("ghostty-link-line");
+  expect(bar.style["background"]).toBeUndefined();
+  expect({ left: bar.style["left"], top: bar.style["top"], width: bar.style["width"], height: bar.style["height"] })
+    .toEqual({ left: "16px", top: "35px", width: "32px", height: "1px" });
 });
 
 test("measureLetterSpacing caches across repeated fits and invalidates on restyle and font loadingdone", () => {

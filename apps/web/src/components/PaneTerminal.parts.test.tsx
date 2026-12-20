@@ -1,5 +1,6 @@
 import { SocketListeners } from "../lib/socketListeners.fixture.ts";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
+import { readFileSync } from "node:fs";
 import { act, type ReactNode } from "react";
 import type { PaneControls, PaneView } from "../lib/actions.ts";
 import { appLayoutOf, AppLayoutContext } from "../lib/machineContext.tsx";
@@ -116,6 +117,9 @@ describe("PaneTerminal parts (characterisation)", () => {
     expect(text(".terminal-banner-warning")).toContain("Connecting to Ovis…");
     expect(page.container.querySelector(".terminal-banner-observe")).toBeNull();
     await draw(pane({ paneId: "p1", role: "observe" }));
+    expect(text(".terminal-banner-observe")).toEqual(["View only"]);
+    await draw(pane({ paneId: "p1", role: "observe", findRequest: 1 }));
+    expect(page.one(".terminal-banners").firstElementChild).toBe(page.one(".find-bar"));
     expect(text(".terminal-banner-observe")).toEqual(["View only"]);
   });
 
@@ -273,5 +277,66 @@ describe("PaneTerminal parts (characterisation)", () => {
     // Clears immediately once keys flush.
     await draw(<PaneTerminalBanners {...base} inputReady resumeHeld={false} />);
     expect(text(".terminal-banner")).toEqual([]);
+  });
+
+  it("renders FindBar as a compact floating bar with accessible sync hint and preserves required ARIA roles", async () => {
+    await draw(pane({ paneId: "p1", findRequest: 0 }));
+    await draw(pane({ paneId: "p1", findRequest: 1 }));
+    const form = page.one<HTMLFormElement>('.find-bar[role="search"]');
+    expect(form.getAttribute("aria-label")).toBe("Find in terminal");
+    const input = page.one<HTMLInputElement>(".find-bar input.find-bar-input");
+    expect(input.type).toBe("search");
+    expect(input.title).toBe("Search moves the pane for every client.");
+    const hintId = input.getAttribute("aria-describedby");
+    expect(hintId).toBeTruthy();
+    const hint = page.window.document.getElementById(hintId!);
+    expect(hint?.classList.contains("visually-hidden")).toBe(true);
+    expect(hint?.textContent).toBe("Search moves the pane for every client.");
+    expect(page.one(".find-bar-count").getAttribute("role")).toBe("status");
+    expect(page.container.querySelector('button[aria-label="Previous match"]')).not.toBeNull();
+    expect(page.container.querySelector('button[aria-label="Next match"]')).not.toBeNull();
+    expect(page.container.querySelector('button[aria-label="Close search"]')).not.toBeNull();
+  });
+
+  it("wraps placeholder icons in an elevated badge without altering placeholder text or span count", async () => {
+    await draw(pane({ paneId: null }));
+    expect(page.container.querySelectorAll(".terminal-placeholder-badge svg").length).toBe(1);
+    expect(page.container.querySelectorAll(".terminal-placeholder-inner span").length).toBe(1);
+    await draw(pane({ paneId: null, restoreError: "no terminal left" }));
+    expect(page.container.querySelectorAll(".terminal-placeholder.is-restore-error .terminal-placeholder-badge svg").length).toBe(1);
+  });
+
+  it("defines airy terminal padding, crisp underline/kerning rules, modern cursor styles, and frosted glass overlays in CSS", () => {
+    const paneTerminalCss = readFileSync(new URL("./PaneTerminal.css", import.meta.url), "utf8");
+    const stylesCss = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+
+    expect(stylesCss).toMatch(/body\s*\{[^}]*-moz-osx-font-smoothing:\s*grayscale;/);
+    expect(paneTerminalCss).toMatch(/\.pane-terminal\s+\.xterm\s*\{[^}]*padding:\s*var\(--space-4\)\s+var\(--space-5\)\s+calc\(var\(--space-3\)\s*\+\s*var\(--space-half\)\);/);
+    expect(paneTerminalCss).toMatch(/\.terminal-fold\s*\{[^}]*padding:\s*var\(--space-4\)\s+var\(--space-5\)\s+calc\(var\(--space-3\)\s*\+\s*var\(--space-half\)\);/);
+    expect(paneTerminalCss).toMatch(/@media\s*\(max-width:\s*768px\)\s*\{[\s\S]*?\.pane-terminal\s+\.xterm\s*\{[^}]*padding:\s*calc\(var\(--space-2\)\s*\+\s*var\(--space-half\)\)\s+var\(--space-3\)\s+var\(--space-2\);/);
+
+    expect(paneTerminalCss).toContain("font-variant-ligatures: none;");
+    expect(paneTerminalCss).toContain('font-feature-settings: "calt" 0, "liga" 0;');
+    expect(paneTerminalCss).toContain("font-kerning: none;");
+    expect(paneTerminalCss).toContain("text-underline-offset: 2px;");
+    expect(paneTerminalCss).toContain("text-decoration-thickness: 1px;");
+    expect(paneTerminalCss).toContain("text-decoration-skip-ink: auto;");
+    expect(paneTerminalCss).toMatch(/\.pane-terminal\s+\.ghostty-link-line\s*\{/);
+
+    expect(paneTerminalCss).toContain("var(--ghostty-cursor-color, var(--term-cursor, currentColor))");
+    expect(paneTerminalCss).toContain('.ghostty-cursor[data-style="bar"]');
+    expect(paneTerminalCss).toContain('.ghostty-cursor[data-style="block"]');
+    expect(paneTerminalCss).toContain('.ghostty-cursor[data-style="underline"]');
+    expect(paneTerminalCss).toContain('.ghostty-cursor[data-style="hollow"]');
+    expect(paneTerminalCss).toContain(".terminal.xterm:not(.focus) .ghostty-cursor");
+    expect(paneTerminalCss).toContain('.terminal.xterm.focus .ghostty-cursor[data-blink="true"]');
+    expect(paneTerminalCss).toContain("color-mix(in srgb, var(--ghostty-cursor-color, var(--term-cursor)) 28%, transparent)");
+
+    expect(paneTerminalCss).toMatch(/\.terminal-banners\s*\{[^}]*position:\s*absolute;[^}]*flex-direction:\s*column;/);
+    expect(paneTerminalCss).toMatch(/\.terminal-banners\s*>\s*\.find-bar\s*\{[^}]*background:\s*var\(--card-glass\);[^}]*backdrop-filter:\s*var\(--glass-blur\);/);
+    expect(paneTerminalCss).toMatch(/\.terminal-banner\s*\{[^}]*background:\s*var\(--card-glass\);[^}]*backdrop-filter:\s*var\(--glass-blur\);/);
+    expect(paneTerminalCss).toMatch(/\.terminal-font-size\s*\{[^}]*background:\s*var\(--card-glass\);[^}]*backdrop-filter:\s*var\(--glass-blur\);/);
+    expect(paneTerminalCss).toMatch(/\.terminal-selection-menu\s*\{[^}]*background:\s*var\(--card-glass\);[^}]*backdrop-filter:\s*var\(--glass-blur\);/);
+    expect(paneTerminalCss).toContain("@media (prefers-contrast: more)");
   });
 });

@@ -77,7 +77,7 @@ const state = (page: Page) => page.evaluate(() => {
 await withDemoBrowser({ tempPrefix: "herdr-mirror-scroll-demo-", afterTransport: `\n<script>(${installMirrorFixture.toString()})()</script>` }, async ({ newContext, baseUrl }) => {
   for (const kind of ["native", "pi", "other"] as const) {
     const pane = kind === "pi" ? panes.cli : kind === "native" ? panes.shell : panes.web;
-    const context = await newContext({ viewport: { width: 1280, height: 1000 }, hasTouch: true });
+    const context = await newContext({ viewport: { width: 1280, height: 1200 }, hasTouch: true });
     try {
       await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", defaultView: "terminal", terminalInputMode: "direct", terminalWheelSpeed: 2, alertsOn: false })));
       const page = await context.newPage();
@@ -156,8 +156,9 @@ await withDemoBrowser({ tempPrefix: "herdr-mirror-scroll-demo-", afterTransport:
         assert.deepEqual((await state(page)).inputs, [], `${kind}: a program's own screen receives no guessed input`);
       }
 
-      await page.setViewportSize({ width: 390, height: 844 });
+      await page.setViewportSize({ width: 390, height: 1200 });
       await settled(page);
+      assert.ok(await terminal.evaluate((node) => node.scrollHeight <= node.clientHeight + 1), "the phone-width grid fits vertically for native touch history");
       const phoneBox = await terminal.boundingBox();
       assert.ok(phoneBox);
       const cdp = await context.newCDPSession(page);

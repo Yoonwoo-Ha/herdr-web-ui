@@ -57,6 +57,7 @@ function SlotSessions({ slot, machineIds, children }: { slot: SplitSlot; machine
 export interface AppPaneSlotsProps {
   apple: boolean;
   terminalFontSize: ReturnType<typeof useSettings>["settings"]["terminalFontSize"];
+  terminalLineHeight: ReturnType<typeof useSettings>["settings"]["terminalLineHeight"];
   terminalWheelSpeed: ReturnType<typeof useSettings>["settings"]["terminalWheelSpeed"];
   terminalFontFamily: ReturnType<typeof useSettings>["settings"]["terminalFontFamily"];
   terminalColors: ReturnType<typeof useSettings>["resolvedEntry"]["terminal"];
@@ -140,7 +141,7 @@ export interface AppPaneSlotsProps {
 
 /** The pane area: one slot per shown half of a split, each with its tab row, its pane and its terminal. */
 export const AppPaneSlots = memo(function AppPaneSlots({
-  apple, terminalFontSize, terminalWheelSpeed, terminalFontFamily, terminalColors, auth, machines, selectedMachineId, selectedMachine, snapshot, viewOnly, selectedPaneId, terminalPeek, setTerminalPeek, endPeek,
+  apple, terminalFontSize, terminalLineHeight, terminalWheelSpeed, terminalFontFamily, terminalColors, auth, machines, selectedMachineId, selectedMachine, snapshot, viewOnly, selectedPaneId, terminalPeek, setTerminalPeek, endPeek,
   autoSelected, takesKeyboard, wideScreen, viewPicks, split, lastKeyAtRef, paneDragging, paneAreaRef, tabDrag, paneControls, findRequest, searchRequest, requestSearch, searchable,
   renameRequest, clearRenameRequest, closeTabRequest, clearCloseTabRequest, paneActionsRef, openFile, docPanels, fileEditable, setConnected, setConnectedBefore, paneLost, setOutputStopped,
   setReportedBy, handleServerMessage, picks, selectPane, selectedPane, selectedWorkspace, targetHerdr, selectedTitle, tabPanelLabel, terminalAttach, lenses, view,
@@ -290,6 +291,7 @@ export const AppPaneSlots = memo(function AppPaneSlots({
                     searchRequest={searchRequest.slot === slot && searchRequest.machineId === machineId && searchRequest.paneId === item?.pane_id ? searchRequest.serial : 0}
                     autoSelected={active ? autoSelected && !takesKeyboard : true}
                     terminalFontSize={terminalFontSize}
+                    terminalLineHeight={terminalLineHeight}
                     split={herdrSplit || paneSplit}
                     terminalWheelSpeed={terminalWheelSpeed}
                     terminalFontFamily={terminalFontFamily}

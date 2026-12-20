@@ -29,7 +29,7 @@ export interface GhosttyRun<Color = string> {
   flags: number;
 }
 
-export interface GhosttyCursor { visible: boolean; x: number; y: number; style: number }
+export interface GhosttyCursor { visible: boolean; blinking: boolean; x: number; y: number; style: number }
 
 /**
  * One cell of a kept row as a reader walks it. `width` 0 is the second column of a wide cell, and `text` is "" where

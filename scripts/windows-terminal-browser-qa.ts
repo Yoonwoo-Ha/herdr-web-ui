@@ -32,7 +32,7 @@ try {
     let scrollWrites = 0;
     const requestStarts = new Map<Request, number>();
     await withBrowserPage(browser, {
-      viewport: { width: 1440, height: 1000 },
+      viewport: { width: 1440, height: 1200 },
       contextOptions: { hasTouch: true },
       settings: { terminalWheelSpeed: 1 },
       storage: { "ovis:mirror-wrap": JSON.stringify(false) },
@@ -74,7 +74,7 @@ try {
       await waitUntil(async () => (await text()).includes("> Q"), "new native output after wheel pan");
       assert.ok(await host.evaluate((element) => element.scrollTop) < beforeWheelPan - 30, "new output does not undo local wheel panning");
       console.log("PASS native Windows mirror preserves local wheel panning across output");
-      await page.setViewportSize({ width: 390, height: 1000 });
+      await page.setViewportSize({ width: 390, height: 1200 });
       await waitUntil(async () => await host.evaluate((element) => element.scrollHeight <= element.clientHeight + 1),
         "the phone-width grid fits vertically so the wheel reaches native history");
       await waitUntil(async () => (await text()).includes("P".repeat(100)), "long native prompt");

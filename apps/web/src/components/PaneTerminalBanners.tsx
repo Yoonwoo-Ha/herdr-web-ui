@@ -33,7 +33,9 @@ export function PanePlaceholder({ restoreError }: { restoreError: string | null 
       {restoreError !== null && (
         <div className="terminal-placeholder is-restore-error" role="status">
           <div className="terminal-placeholder-inner">
-            <TriangleAlert aria-hidden="true" />
+            <div className="terminal-placeholder-badge" aria-hidden="true">
+              <TriangleAlert aria-hidden="true" />
+            </div>
             <span>{t("herdr could not restore this pane")}</span>
             <span className="terminal-placeholder-detail">{restoreError}</span>
           </div>
@@ -42,7 +44,9 @@ export function PanePlaceholder({ restoreError }: { restoreError: string | null 
       {restoreError === null && (
         <div className="terminal-placeholder">
           <div className="terminal-placeholder-inner">
-            <SquareTerminal strokeWidth={1.5} aria-hidden="true" />
+            <div className="terminal-placeholder-badge" aria-hidden="true">
+              <SquareTerminal strokeWidth={1.5} aria-hidden="true" />
+            </div>
             <span>{t("Select a pane to open its terminal")}</span>
           </div>
         </div>
@@ -51,6 +55,7 @@ export function PanePlaceholder({ restoreError }: { restoreError: string | null 
 }
 
 export interface PaneTerminalBannersProps {
+  children?: ReactNode;
   paneId: string | null;
   chatView: boolean;
   presented: boolean;
@@ -89,10 +94,11 @@ export interface PaneTerminalBannersProps {
 }
 
 /** The terminal lens's status rows over the grid: what holds the pane, the connection, a peek, held input. */
-export function PaneTerminalBanners({ paneId, chatView, presented, shown, noticesDocked, held, observing, viewOnly, canTakeOver, onOpenHere, unsupported, outputError, reattachRef, inputError, setInputError, connected, connectedBefore, connectionShown, inputReady, ended, released, watching, idleView, resumeHeld = false, draft, sendDraft, discardDraft, secretActive, peek, autoPeek, onEndPeek, onOpenTerminal, clipboardNote, selectionRow }: PaneTerminalBannersProps) {
+export function PaneTerminalBanners({ children, paneId, chatView, presented, shown, noticesDocked, held, observing, viewOnly, canTakeOver, onOpenHere, unsupported, outputError, reattachRef, inputError, setInputError, connected, connectedBefore, connectionShown, inputReady, ended, released, watching, idleView, resumeHeld = false, draft, sendDraft, discardDraft, secretActive, peek, autoPeek, onEndPeek, onOpenTerminal, clipboardNote, selectionRow }: PaneTerminalBannersProps) {
   const t = useT();
   return (
       <div className="terminal-banners">
+        {children}
         {paneId !== null && !observing && <StoppedPaneBanner paneId={paneId} />}
         {paneId !== null && held && !noticesDocked && (
           <div className="terminal-banner terminal-banner-interactive terminal-banner-warning" role="status">

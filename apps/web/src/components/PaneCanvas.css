@@ -23,11 +23,15 @@
   background: var(--surface-card);
   outline: none;
   overflow: hidden;
-  transition: border-color var(--dur-fast) var(--ease-out);
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 
 .pane-frame:not([data-backdrop-pane]) > .pane-frame-body { contain: strict; }
-.pane-frame.is-current:not(.is-single) { border-color: var(--border-hairline-active); }
+.pane-frame.is-current:not(.is-single) {
+  border-color: var(--border-hairline-active);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border-hairline-active));
+  box-shadow: var(--shadow-card), 0 0 0 var(--hairline) color-mix(in srgb, var(--accent) 14%, transparent);
+}
 /* Keep cached hidden tabs warm (visibility: hidden instead of content-visibility: hidden). */
 .pane-frame.is-hidden { visibility: hidden; pointer-events: none; contain: strict; }
 .app.has-glass-header .pane-frame.is-single {
@@ -44,18 +48,35 @@
   justify-content: flex-end;
   gap: var(--space-1);
   height: var(--pane-bar-h);
-  padding-inline: var(--space-2);
+  padding-inline: var(--space-2-5) var(--space-1-5);
   color: var(--text-dim);
-  background: var(--surface-card);
+  background: color-mix(in srgb, var(--surface-canvas) 68%, var(--surface-card));
   border-bottom: var(--hairline) solid var(--border-hairline);
   font-size: var(--fs-meta);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
 }
 .pane-frame.is-current:not(.is-single) .pane-frame-head {
   background: var(--tab-open-bg);
   box-shadow: var(--surface-highlight);
 }
 .pane-frame.is-current .pane-frame-head { color: var(--text-strong); }
-.pane-frame.is-current .pane-frame-title { font-weight: var(--fw-selected); }
+.pane-frame.is-current .pane-frame-title { font-weight: var(--fw-selected); letter-spacing: var(--tracking-tight); }
+.pane-frame.is-current:not(.is-single) .pane-frame-title > [role="button"]::before {
+  content: "";
+  display: inline-block;
+  width: var(--dot-size-sm);
+  height: var(--dot-size-sm);
+  margin-inline-end: var(--space-1-5);
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 55%, transparent);
+  vertical-align: 1px;
+}
+.pane-frame:not(.is-current):not(.is-single) :is(.pane-frame-zoom, .pane-frame-close) { opacity: 0.68; }
+.pane-frame:not(.is-current):not(.is-single) :is(.pane-frame-zoom, .pane-frame-close):is(:hover, :focus-visible) { opacity: 1; }
 .pane-frame-head.is-swap-target { color: var(--accent); background: var(--accent-tint); box-shadow: inset 0 0 0 calc(var(--hairline) * 2) var(--accent); }
 
 .pane-frame[data-move-side]::after {
@@ -72,11 +93,11 @@
 .pane-frame[data-move-side="up"]::after { inset: 0 0 50% 0; }
 .pane-frame[data-move-side="down"]::after { inset: 50% 0 0 0; }
 
-.pane-frame-title { min-width: 0; flex: 1; }
+.pane-frame-title { min-width: 0; flex: 1; font-family: var(--font-mono); letter-spacing: var(--tracking-tight); }
 .pane-frame-title > [role="button"] { display: block; line-height: var(--pointer-target); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: var(--radius-xs); }
 .pane-frame-menu { flex: none; width: var(--pointer-target); height: var(--pointer-target); pointer-events: auto; }
-.pane-frame-zoom { color: inherit; width: var(--pointer-target); height: var(--pointer-target); pointer-events: auto; }
-.pane-frame-close { color: inherit; width: var(--pointer-target); height: var(--pointer-target); pointer-events: auto; margin-inline-start: var(--space-1); }
+.pane-frame-zoom { color: inherit; width: var(--pointer-target); height: var(--pointer-target); pointer-events: auto; transition: opacity var(--dur-fast) var(--ease-out); }
+.pane-frame-close { color: inherit; width: var(--pointer-target); height: var(--pointer-target); pointer-events: auto; margin-inline-start: var(--space-1); transition: opacity var(--dur-fast) var(--ease-out); }
 .pane-frame-menu, .pane-frame-zoom, .pane-frame-close { position: relative; z-index: calc(var(--z-banner) + 1); }
 
 /* A lone pane's head floats over the terminal's top right corner: only its ellipsis takes a press. */
@@ -100,15 +121,60 @@
 .pane-divider { position: absolute; z-index: var(--z-banner); touch-action: none; background: transparent; border: 0; padding: 0; pointer-events: none; }
 .pane-divider.is-vertical { width: var(--pointer-target); transform: translateX(calc(-1 * var(--pointer-target) / 2)); cursor: col-resize; }
 .pane-divider.is-horizontal { height: var(--pointer-target); transform: translateY(calc(-1 * var(--pointer-target) / 2)); cursor: row-resize; }
-.pane-divider::before { content: ""; position: absolute; background: transparent; transition: background-color var(--dur-fast) var(--ease-out); }
+.pane-divider::before { content: ""; position: absolute; background: transparent; transition: background-color var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
 .pane-divider.is-vertical::before { top: 0; bottom: 0; left: calc(50% - var(--split-hit-w) / 2); width: var(--split-hit-w); }
 .pane-divider.is-horizontal::before { left: 0; right: 0; top: calc(50% - var(--split-hit-w) / 2); height: var(--split-hit-w); }
+/* Refined centered pill handle on hover, focus and drag while preserving the full --pointer-target hit box on ::after. */
+:is(.pane-divider.is-vertical)::before {
+  top: 50%;
+  bottom: auto;
+  left: calc(50% - var(--sheet-grip-h) / 2);
+  width: var(--sheet-grip-h);
+  height: min(var(--sheet-grip-w), calc(100% - var(--space-4)));
+  border-radius: var(--radius-pill);
+  transform: translateY(-50%) scaleY(0.8);
+  opacity: 0;
+  background: color-mix(in srgb, var(--text-strong) 44%, transparent);
+}
+:is(.pane-divider.is-horizontal)::before {
+  left: 50%;
+  right: auto;
+  top: calc(50% - var(--sheet-grip-h) / 2);
+  height: var(--sheet-grip-h);
+  width: min(var(--sheet-grip-w), calc(100% - var(--space-4)));
+  border-radius: var(--radius-pill);
+  transform: translateX(-50%) scaleX(0.8);
+  opacity: 0;
+  background: color-mix(in srgb, var(--text-strong) 44%, transparent);
+}
 .pane-divider::after { content: ""; position: absolute; inset: 0; pointer-events: auto; }
 @media (hover: hover) {
-  .pane-divider:hover::before { background: var(--accent-tint); }
+  .pane-divider.is-vertical:hover::before {
+    opacity: 1;
+    transform: translateY(-50%) scaleY(1);
+    background: color-mix(in srgb, var(--accent) 72%, var(--text-strong));
+    box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+  .pane-divider.is-horizontal:hover::before {
+    opacity: 1;
+    transform: translateX(-50%) scaleX(1);
+    background: color-mix(in srgb, var(--accent) 72%, var(--text-strong));
+    box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 28%, transparent);
+  }
 }
 .pane-divider:focus-visible { outline: var(--ring); outline-offset: var(--ring-inset-offset); }
-.pane-divider:focus-visible::before { background: var(--accent-tint); }
+.pane-divider.is-vertical:is(:focus-visible, :active)::before {
+  opacity: 1;
+  transform: translateY(-50%) scaleY(1);
+  background: var(--accent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+.pane-divider.is-horizontal:is(:focus-visible, :active)::before {
+  opacity: 1;
+  transform: translateX(-50%) scaleX(1);
+  background: var(--accent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 42%, transparent);
+}
 
 /* A pane's document panel (lib/docPanels.ts): a card like a pane's, right of it, with a tab row where a pane has its title. */
 .doc-panel {
@@ -162,7 +228,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pane-frame, .pane-frame[data-move-side]::after, .pane-divider::before { transition: none; }
+  .pane-frame, .pane-frame-head, .pane-frame-zoom, .pane-frame-close, .pane-frame[data-move-side]::after, .pane-divider::before { transition: none; }
 }
 @media (max-width: 768px), (max-height: 500px) {
   .pane-frame { border: 0; }

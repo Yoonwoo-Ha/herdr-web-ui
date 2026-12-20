@@ -974,4 +974,16 @@ describe("useTerminalMount deferred layout resize refit", () => {
     expect(host.scrollLeft).toBe(0);
     expect(ws.sent.some((frame) => frame.type === "resize")).toBe(false);
   });
+
+  it("mounts GhosttyTerminal with default lineHeight scale, cursorBlink enabled, and scrollback 0", async () => {
+    const { term } = await mountTerminal({ cols: 80, rows: 24 });
+    expect(term.options.scrollback).toBe(0);
+    expect(term.options.cursorBlink).toBe(true);
+    expect(term.options.lineHeight).toBe(1.2);
+
+    const custom = await mountTerminal({ cols: 80, rows: 24, deps: { terminalLineHeight: 1.35 } });
+    expect(custom.term.options.lineHeight).toBe(1.35);
+    custom.deps.fitRef.current?.fit();
+    expect(custom.term.options.lineHeight).toBe(1.35);
+  });
 });

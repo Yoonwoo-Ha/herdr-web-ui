@@ -7,9 +7,9 @@ test("narrows a Powerline separator without shrinking its height", () => {
   expect(glyphBox({ text: "W", wide: false }, 16, 14, 8)).toBeNull();
 });
 
-test("stretches narrow two-cell glyphs and leaves a full-width glyph alone", () => {
+test("uniformly scales narrow two-cell glyphs without horizontal stretch and leaves a full-width glyph alone", () => {
   const cell = { text: "한", wide: true };
-  expect(glyphBox(cell, 12, 14, 8)).toEqual({ kind: "wide", scale: 1.2 / 1.1, stretch: 1.1 });
+  expect(glyphBox(cell, 12, 14, 8)).toEqual({ kind: "wide", scale: 1.08, stretch: 1 });
   expect(glyphBox(cell, 16, 14, 8)).toEqual({ kind: "wide", scale: 1, stretch: 1 });
 });
 

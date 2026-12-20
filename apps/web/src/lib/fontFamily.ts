@@ -8,12 +8,13 @@ export const POWERLINE_FONT = '"Ovis Powerline"';
 // It stays ahead of a chosen font too, so the icons draw even when that font has none.
 // The chrome's code stack (--font-mono, lib/typography.ts) opens with it for the same reason
 export const SYMBOLS_FONT = '"Symbols Nerd Font Mono"';
-// Ovis Hangul Mono is the app's own too (PaneTerminal.css): D2Coding's Hangul under a name of its
-// own, with no Latin in its range, so it never sizes a cell (xterm measures `W`). It stands after
-// the Korean coding fonts a device may have and before the generic monospace: Hangul that Menlo,
-// Consolas or a phone's monospace lacks is drawn in a coding face beside the Latin, the same on
-// every device, instead of the system's proportional Apple SD Gothic Neo or Malgun Gothic. In Ovis
-// for Mac's window it is the Hangul left when measurableFontStack drops an installed D2Coding.
+// Ovis Hangul Mono is the app's own too (fonts/pretendard/pretendard-hangul.css via fonts/fonts.css):
+// a Hangul-only alias (U+3131-318E, U+AC00-D7A3) over the bundled Pretendard Variable chunks, with
+// no Latin or box-drawing in its range, so it never sizes a cell (xterm measures `W`). It stands
+// ahead of Noto Sans Mono CJK KR, D2Coding and the generic monospace: Hangul in the terminal and in
+// --font-mono code blocks matches Chat's Pretendard Variable across macOS, Windows, Linux and mobile
+// (both DOM and WebGL2), while Noto Sans Mono CJK KR still handles non-Hangul CJK right after it
+// and a font typed in Settings (including D2Coding) still wins ahead of the whole stack.
 export const HANGUL_FAMILY = "Ovis Hangul Mono";
 const HANGUL_FONT = `"${HANGUL_FAMILY}"`;
 // JetBrains Mono Web is the app's own Latin (fonts/fonts.css, regular and bold), first among the
@@ -27,7 +28,7 @@ const MONO_FONT = `"${MONO_FAMILY}"`;
 // xterm sizes every cell from the first matching font, so a proportional one (Malgun Gothic)
 // must never win it: it stays behind the generic monospace as a per-glyph Hangul fallback
 const TERMINAL_TEXT_FONTS =
-  `${MONO_FONT}, "JetBrains Mono", "Fira Code", "D2Coding", Menlo, Monaco, "Cascadia Mono", Consolas, "Noto Sans Mono CJK KR", ${HANGUL_FONT}, monospace, "Malgun Gothic"`;
+  `${MONO_FONT}, "JetBrains Mono", "Fira Code", Menlo, Monaco, "Cascadia Mono", Consolas, ${HANGUL_FONT}, "Noto Sans Mono CJK KR", "D2Coding", monospace, "Malgun Gothic"`;
 export const TERMINAL_FONT_STACK = `${POWERLINE_FONT}, ${SYMBOLS_FONT}, ${TERMINAL_TEXT_FONTS}`;
 
 const CHAT_FONT_STACK = "var(--font-ui)";
@@ -158,7 +159,7 @@ export function measurableFontStack(stack: string, widths: FontWidths | null = b
  */
 export function openingFontStack(stack: string, fonts: Pick<FontFaceSet, "check"> | undefined = typeof document === "undefined" ? undefined : document.fonts): string {
   if (!fonts || !stack.includes(MONO_FONT)) return stack;
-  return fonts.check(`13px ${MONO_FONT}`, "M") ? stack : stack.split(",").map((name) => name.trim()).filter((name) => name !== MONO_FONT).join(", ");
+  return fonts.check(`14px ${MONO_FONT}`, "M") ? stack : stack.split(",").map((name) => name.trim()).filter((name) => name !== MONO_FONT).join(", ");
 }
 
 export interface FontSettled {

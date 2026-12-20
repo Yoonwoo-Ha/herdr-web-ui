@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, jest, spyOn } from "bun:test";
+import { readFileSync } from "node:fs";
 import { act, createElement } from "react";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import type { GhosttyTerminal } from "../lib/ghostty/terminal.ts";
@@ -875,5 +876,12 @@ describe("the scroll poll's pace while output flows", () => {
     await act(async () => { jump.dispatchEvent(lifted as unknown as Event); });
     expect(jumps).toBe(2);
     expect(lifted.defaultPrevented).toBe(false);
+  });
+
+  it("styles Jump to bottom with frosted glass while preserving --border-input contrast and rounds find hits", () => {
+    const css = readFileSync(new URL("./TerminalViewportTools.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.terminal-find-hit\s*\{[^}]*border-radius:\s*var\(--space-half\);/);
+    expect(css).toMatch(/\.terminal-jump-bottom\s*\{[^}]*background:\s*var\(--card-glass\);[^}]*backdrop-filter:\s*var\(--glass-blur\);[^}]*border-color:\s*var\(--border-input\);/);
+    expect(css).toContain("@media (prefers-contrast: more)");
   });
 });

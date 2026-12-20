@@ -5,9 +5,9 @@ import type { DrawnRun, RendererFallback, RendererStyle } from "../renderer.ts";
 import { sameRuns, type Grid, type RowSelection, type TextLayer } from "../textLayer.ts";
 import { STYLE_BOLD, STYLE_ITALIC, type GhosttyColors, type GhosttyRun } from "../vt.ts";
 import { MAX_WHEEL_ROWS, type WheelFrame } from "../wheelMotion.ts";
-import type { GlyphAtlas } from "./atlas.ts";
+import { isProceduralBoxGlyph, type GlyphAtlas } from "./atlas.ts";
 import { backgroundPieces, coveredFrom, glyphSelection, overhangGlyph, selectionSpans, shownCells, wideGlyph } from "./cells.ts";
-import { cellLines } from "./lines.ts";
+import { cellLines, lineGeometry } from "./lines.ts";
 import { orderMoves, RowSlots } from "./slots.ts";
 import { PASSES, PER_CELL, type BackdropPane, type GlHost, type Pass, type PaneBuffers } from "./host.ts";
 import { PanePlace } from "./place.ts";
@@ -21,7 +21,6 @@ interface RowContent { readonly runs: readonly GhosttyRun[] | null; readonly fro
 const sameContent = (a: RowContent, b: RowContent): boolean => a.from === b.from && a.to === b.to && sameRuns(a.runs, b.runs);
 /** the predicted-typing underline of PaneTerminal.css: 45% of the ink, 2 CSS pixels under the baseline */
 const PREDICTED_ALPHA = 0.45;
-const PREDICTED_OFFSET = 2;
 const TRANSPARENT: Rgba = [0, 0, 0, 0];
 /** A colour glyph keeps its own pixels, including alpha (GLYPH_FRAGMENT). */
 const COLOUR_GLYPH_BACKGROUND: Rgba = [-1, -1, -1, 0];
@@ -397,7 +396,6 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
     const selection = rect ? rgba(style.theme?.selectionBackground ?? colors.foreground) : paper;
     const left = (x: number): number => Math.round(x * grid.cellW * dpr);
     const selectedPixels = rect && [left(rect[0]), left(Math.min(rect[1], cols))] as const;
-    const line = Math.max(1, Math.round(dpr));
     // the selection under the row's text, one rectangle over its columns in the selection's colour, as the DOM selection
     // layer draws it (layers.ts paintSelection); a selected cell leaves its own background out (cellPaint)
     if (selectedPixels) {
@@ -442,7 +440,16 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
         }
         if (isKittyPlaceholder(cell.text)) continue;
         const [r, g, b, a] = original && keepsGlyphColor(cell.text) ? original : foreground;
-        if (cell.text.trim() !== "") {
+        if (!cell.wide && isProceduralBoxGlyph(cell.text)) {
+          const box = atlas.boxGlyph(cell.text, x1 - x0, height, dpr);
+          if (box) {
+            // Negative height keeps the source mask size while filling the rounded row on screen.
+            glyphs.push4(x0, 0, box.w, -box.h);
+            glyphs.push2(box.x, box.y);
+            glyphs.push4(r, g, b, a);
+            glyphs.pushRgb(MIXED_BACKGROUND);
+          }
+        } else if (cell.text.trim() !== "") {
           // a glyph is fitted to its cells as the DOM rows fit it (glyphBox): a Powerline separator is narrowed to its
           // cell, an icon drawn smaller on the baseline, and a wide glyph centred in its two cells, grown and widened
           // where its font draws it narrower than them; anything else, or a wide glyph wider than its cells, is clipped.
@@ -486,8 +493,8 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
           }
         }
         for (const kind of lines) {
-          const y = kind === "strike" ? Math.round(height / 2) : Math.min(height - line, baseline + (kind === "predicted" ? PREDICTED_OFFSET : 1) * line);
-          over.push4(x0, y, x1 - x0, line);
+          const { y, thickness } = lineGeometry(kind, height, baseline, dpr);
+          over.push4(x0, y, x1 - x0, thickness);
           over.push4(r, g, b, kind === "predicted" ? a * PREDICTED_ALPHA : a);
         }
       }
@@ -520,7 +527,7 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
     const dpr = dprNow();
     const style = currentStyle();
     const [r, g, b] = rgba(palette().foreground);
-    atlas.use({ family: style.fontFamily, size: style.fontSize * dpr, darkInk: 0.299 * r + 0.587 * g + 0.114 * b < 0.5 });
+    atlas.use({ family: style.fontFamily, size: style.fontSize * dpr, weight: style.fontWeight, weightBold: style.fontWeightBold, darkInk: 0.299 * r + 0.587 * g + 0.114 * b < 0.5 });
     if (motion) extra = MAX_WHEEL_ROWS;
     if (!host.current(pane, grid.rows + extra, grid.cols)) {
       pane = host.paneBuffers(grid.rows + extra, grid.cols, pane);
