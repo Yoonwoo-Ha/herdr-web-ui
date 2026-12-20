@@ -36,3 +36,22 @@ test("a full packer opens pages up to its cap, then answers null until it is cle
 test("a piece larger than a page never fits", () => {
   expect(new ShelfPacker(32, 4).place(40, 8)).toBeNull();
 });
+
+test("growing page height opens new shelves below existing slots without moving them", () => {
+  const packer = new ShelfPacker(64, 1, 0, 32);
+  expect(packer.height).toBe(32);
+  const first = Array.from({ length: 4 }, () => packer.place(32, 16));
+  expect(first).toEqual([
+    { page: 0, x: 0, y: 0, w: 32, h: 16 },
+    { page: 0, x: 32, y: 0, w: 32, h: 16 },
+    { page: 0, x: 0, y: 16, w: 32, h: 16 },
+    { page: 0, x: 32, y: 16, w: 32, h: 16 },
+  ]);
+  expect(packer.place(32, 16)).toBeNull();
+  packer.grow(64);
+  expect(packer.height).toBe(64);
+  expect(packer.place(32, 16)).toEqual({ page: 0, x: 0, y: 32, w: 32, h: 16 });
+  packer.clear(32);
+  expect(packer.height).toBe(32);
+  expect(packer.place(32, 16)).toEqual({ page: 0, x: 0, y: 0, w: 32, h: 16 });
+});

@@ -1,10 +1,20 @@
-/* The range is the private use area alone, so the browser fetches the file only once a pane
-   prints an icon, and a heart, a lightning bolt or a box line keeps the system font's glyph */
+/* The eight Powerline separators (U+E0A0-E0A3, U+E0B0-E0B3) cut from Symbols Nerd Font Mono
+   into a ~904 B subset, so prompts with Powerline separators never fetch the 1.23 MB icon font. */
+@font-face {
+  font-family: "Ovis Powerline";
+  src: url("../fonts/powerline-symbols.woff2") format("woff2");
+  font-display: block;
+  unicode-range: U+E0A0-E0A3, U+E0B0-E0B3;
+}
+
+/* The range is the private use area alone (excluding the Powerline separators owned by Ovis
+   Powerline above), so the browser fetches the file only once a pane prints an icon, and a heart,
+   a lightning bolt or a box line keeps the system font's glyph */
 @font-face {
   font-family: "Symbols Nerd Font Mono";
   src: url("../fonts/SymbolsNerdFontMono-Regular.woff2") format("woff2");
   font-display: block;
-  unicode-range: U+E000-F8FF, U+F0000-FFFFD;
+  unicode-range: U+E000-E09F, U+E0A4-E0AF, U+E0B4-F8FF, U+F0000-FFFFD;
 }
 
 /* Hangul in a coding face (HANGUL_FAMILY in lib/fontFamily.ts): the syllables and compatibility
@@ -527,7 +537,8 @@
 }
 /* the backdrop draws the selection under the text itself (webgl/rows.ts): the DOM selection layer would sit over it */
 .pane-canvas:not([data-backdrop-lost]) .pane-terminal[data-renderer-kind="webgl2"] .xterm-selection { visibility: hidden; }
-.pane-terminal .ghostty-text.is-mirror .ghostty-row { color: transparent; }
+/* clip-path: inset(50%) lets Blink skip mirror text paint/rasterization while keeping layout, selection, and a11y intact */
+.pane-terminal .ghostty-text.is-mirror .ghostty-row { color: transparent; clip-path: inset(50%); }
 /* Browser-native compositor scrolling for touch local history (nativeScroller.ts). */
 .pane-terminal[data-native-scroll] { touch-action: pan-y; }
 .pane-terminal[data-native-scroll] .ghostty-text {

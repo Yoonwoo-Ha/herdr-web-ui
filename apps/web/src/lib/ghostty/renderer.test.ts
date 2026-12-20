@@ -719,3 +719,55 @@ test("a picture is placed and sized in CSS pixels from the engine's placement in
     else delete (globalThis as { window?: unknown }).window;
   }
 });
+
+test("measureLetterSpacing caches across repeated fits and invalidates on restyle and font loadingdone", () => {
+  let probes = 0;
+  let charWidth = 8;
+  const listeners = new Set<() => void>();
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: {
+      createElement: (tag: string) => {
+        const el = makeElement(tag);
+        if (tag === "span") {
+          el.getBoundingClientRect = () => {
+            probes++;
+            return { width: el.textContent.length * charWidth, height: 16 };
+          };
+        }
+        return el;
+      },
+      fonts: {
+        addEventListener(_type: string, fn: () => void) { listeners.add(fn); },
+        removeEventListener(_type: string, fn: () => void) { listeners.delete(fn); },
+      },
+    },
+  });
+  const vt = {
+    setColors() {},
+    frame() { return false; },
+    cursor() { return { visible: false, x: 0, y: 0, style: 1 }; },
+    placedImages() { return null; },
+  } as unknown as GhosttyVt;
+  const screen1 = makeElement("div");
+  const screen2 = makeElement("div");
+  const r1 = createRowsRenderer(screen1 as unknown as HTMLElement, vt, () => ({ fontFamily: "monospace", fontSize: 13, minimumContrastRatio: 4.5 }));
+  const r2 = createRowsRenderer(screen2 as unknown as HTMLElement, vt, () => ({ fontFamily: "monospace", fontSize: 13, minimumContrastRatio: 4.5 }));
+  r1.fit(80, 24, 8.5, 16);
+  r2.fit(100, 30, 8.5, 16);
+  r1.fit(90, 25, 8.5, 16);
+  expect(probes).toBe(1);
+  expect(screen1.children[0]!.style["letterSpacing"]).toBe("0.5px");
+  expect(screen2.children[0]!.style["letterSpacing"]).toBe("0.5px");
+  charWidth = 8.25;
+  r1.restyle();
+  expect(probes).toBe(2);
+  expect(screen1.children[0]!.style["letterSpacing"]).toBe("0.25px");
+  charWidth = 8.5;
+  for (const fn of listeners) fn();
+  r2.fit(100, 30, 8.5, 16);
+  expect(probes).toBe(3);
+  expect(screen2.children[0]!.style["letterSpacing"]).toBe("0px");
+  r1.dispose();
+  r2.dispose();
+});

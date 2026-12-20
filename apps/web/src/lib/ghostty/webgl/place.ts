@@ -37,11 +37,14 @@ export class PanePlace {
     (this.frame ?? this.terminal)?.addEventListener("scroll", this.scrolled, { capture: true, passive: true });
   }
 
-  /** where the layer is now, or null while it shows nothing (hidden, folded, outside the backdrop) */
+  /** where the layer is now, or null while it shows nothing (hidden, folded, content-visibility skipped, outside the backdrop) */
   read(dpr: number): PaneAt | null {
     if (!this.stale) return this.at;
     this.stale = false;
-    const shown = typeof this.layer.checkVisibility === "function" ? this.layer.checkVisibility({ visibilityProperty: true }) : this.layer.isConnected;
+    if (typeof document !== "undefined" && document.hidden) return (this.at = null);
+    const shown = typeof this.layer.checkVisibility === "function"
+      ? this.layer.checkVisibility({ visibilityProperty: true, contentVisibilityAuto: true })
+      : this.layer.isConnected;
     if (!shown) return (this.at = null);
     const backdrop = this.host.backdropBox(), box = this.layer.getBoundingClientRect();
     let left = box.left, top = box.top, right = box.right, bottom = box.bottom;

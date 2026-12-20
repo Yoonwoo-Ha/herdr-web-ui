@@ -3,6 +3,10 @@ import { ShelfPacker, type Slot } from "./packer.ts";
 
 export const ATLAS_SIZE = 2048;
 export const MAX_ATLAS_SIZE = 4096;
+/** Initial atlas height (e.g. 4096×256 = 4 MiB instead of 64 MiB upfront), doubling up to `size` on demand. */
+export const ATLAS_MIN_HEIGHT = 256;
+/** Initial scratch canvas size; grows monotonically as a high-water mark so glyph misses never reallocate it. */
+const SCRATCH_INITIAL = 128;
 
 /** Pick the largest supported square atlas page up to 4096px (4x capacity for CJK/emoji on desktop GPUs), or 0 if below 2048px. */
 export function chooseAtlasSize(maxTextureSize: number): number {
@@ -38,22 +42,26 @@ const quantize = (scale: number): number => Math.round(scale * SCALE_STEP) / SCA
 
 /**
  * One page of glyphs for the page's one context, shared by every pane. A glyph is drawn white on transparent (a colour
- * glyph in its own colours) by a small 2D canvas and uploaded as it is: no pixel is ever read back, so a browser that
- * guards against fingerprinting by noising read-back pixels draws the same text. Slots are sized from the font's own
- * advance and line box, times the glyph's fit, not a pane's rounded cell, so panes of different widths share them. When
- * the page is full it starts over and `epoch` goes up: a frame that saw the epoch move encodes again, so no frame samples
- * two generations.
+ * glyph in its own colours) by a high-water-mark 2D scratch canvas and uploaded as a `(w, h)` sub-rect with no pixel
+ * read-back, so a browser that guards against fingerprinting by noising read-back pixels draws the same text. The
+ * texture starts at `size × ATLAS_MIN_HEIGHT` (4 MiB at 4096px wide) and doubles height on demand via GPU-to-GPU
+ * `copyTexSubImage2D` up to `size × size` without moving existing slots or bumping `epoch`. When the full page fills,
+ * it starts over and `epoch` goes up: a frame that saw the epoch move encodes again, so no frame samples two generations.
  */
 export class GlyphAtlas {
   epoch = 0;
   readonly size: number;
+  texture: WebGLTexture;
+  private _height: number;
+  private readonly initialHeight: number;
   private readonly packer: ShelfPacker;
   /** by bold, italic, cells and whether the slot keeps the glyph's overhang */
   private readonly slotsByStyle = Array.from({ length: 16 }, () => new Map<string, GlyphSlot>());
   /** each glyph's own advance by bold and italic (`natural`), measured without drawing it */
   private readonly naturalByStyle = Array.from({ length: 4 }, () => new Map<string, number>());
-  private readonly scratch = new OffscreenCanvas(1, 1);
+  private readonly scratch = new OffscreenCanvas(SCRATCH_INITIAL, SCRATCH_INITIAL);
   private readonly ctx = this.scratch.getContext("2d", { willReadFrequently: false })!;
+  private scratchFont = "";
   private font: AtlasFont | null = null;
   private fontKey = "";
   private advance = 0;
@@ -64,10 +72,16 @@ export class GlyphAtlas {
   private refused: string | null = null;
 
   /** `onFace` is told when a face this atlas asked for has arrived: glyphs drawn before it are drawn again (host.ts) */
-  constructor(private readonly gl: WebGL2RenderingContext, readonly texture: WebGLTexture, private readonly onFace: () => void, size = ATLAS_SIZE) {
+  constructor(private readonly gl: WebGL2RenderingContext, texture: WebGLTexture, private readonly onFace: () => void, size = ATLAS_SIZE, initialHeight = Math.min(size, ATLAS_MIN_HEIGHT)) {
     this.size = size;
-    this.packer = new ShelfPacker(size, 1);
+    this.texture = texture;
+    this.initialHeight = initialHeight;
+    this._height = initialHeight;
+    this.packer = new ShelfPacker(size, 1, 1, initialHeight);
   }
+
+  get width(): number { return this.size; }
+  get height(): number { return this._height; }
 
   refuseForTest(text: string): void { this.refused = text; }
 
@@ -97,13 +111,71 @@ export class GlyphAtlas {
     this.clear();
   }
 
-  /** empties the atlas (full, a late font face, a new font); every pane encodes its rows again */
+  /** empties the atlas (full, a late font face, a new font); shrinks back to initialHeight and bumps epoch */
   clear(): void {
-    this.packer.clear();
+    if (this._height > this.initialHeight) {
+      const gl = this.gl;
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, this.size, this.initialHeight, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      this._height = this.initialHeight;
+    }
+    this.packer.clear(this._height);
     for (const slots of this.slotsByStyle) slots.clear();
     // measured again with the glyphs: a late face changes an advance, and a long session's every grapheme is not kept
     for (const naturals of this.naturalByStyle) naturals.clear();
     this.epoch++;
+  }
+
+  /**
+   * Doubles atlas height up to `this.size`, preserving all placed glyphs in place via a GPU-to-GPU
+   * `copyTexSubImage2D` from `READ_FRAMEBUFFER` (unaffected by `SCISSOR_TEST`, zero CPU read-back).
+   * Existing VBO pixel coordinates stay valid because `GLYPH_VERTEX` divides by `uniform vec2 atlasSize`.
+   */
+  private grow(): boolean {
+    if (this._height >= this.size) return false;
+    const gl = this.gl;
+    const nextHeight = Math.min(this.size, this._height * 2);
+    const next = gl.createTexture();
+    if (!next) return false;
+    const hasGetError = typeof gl.getError === "function";
+    if (hasGetError) {
+      for (let i = 0; i < 8 && gl.getError() !== gl.NO_ERROR; i++) { /* drain prior GL errors */ }
+    }
+    const glOk = (): boolean => !hasGetError || gl.getError() === gl.NO_ERROR;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, next);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, this.size, nextHeight, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    if (!glOk()) {
+      gl.bindTexture(gl.TEXTURE_2D, this.texture);
+      gl.deleteTexture(next);
+      return false;
+    }
+    for (const param of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, param, gl.NEAREST);
+    for (const param of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, param, gl.CLAMP_TO_EDGE);
+    const fbo = gl.createFramebuffer();
+    let copied = false;
+    if (fbo) {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.texture, 0);
+      if (gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
+        gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, this.size, this._height);
+        copied = glOk();
+      }
+      gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+      gl.deleteFramebuffer(fbo);
+    }
+    if (!copied) {
+      gl.bindTexture(gl.TEXTURE_2D, this.texture);
+      gl.deleteTexture(next);
+      return false;
+    }
+    gl.deleteTexture(this.texture);
+    this.texture = next;
+    this._height = nextHeight;
+    this.packer.grow(nextHeight);
+    return true;
   }
 
   /**
@@ -133,7 +205,7 @@ export class GlyphAtlas {
    * the slot of `text` drawn over `cells` columns, `scaleX` and `scaleY` times its own size (a glyph fitted to its cells,
    * glyphBox), drawing it now if it is new; null when it draws nothing. With `overhang` the slot is as wide as the
    * glyph's ink, which an italic letter leans out of its advance (GlyphSlot.inkLeft). When no room is left the atlas
-   * starts over (the epoch moves) and this answers null: the caller encodes its frame again.
+   * grows up to `size × size`, and once full starts over (the epoch moves) and answers null so the caller encodes again.
    */
   glyph(text: string, bold: boolean, italic: boolean, cells: 1 | 2, scaleX = 1, scaleY = 1, overhang = false): GlyphSlot | null {
     const style = (overhang ? 8 : 0) | (bold ? 4 : 0) | (italic ? 2 : 0) | (cells - 1);
@@ -164,16 +236,23 @@ export class GlyphAtlas {
     const w = inkLeft + Math.max(1, Math.ceil(Math.max(this.advance * cells, natural * sx, inkRight * sx))), h = Math.max(1, Math.ceil(this.lineBox * sy));
     // the baseline on a whole pixel of the slot, as the row puts it on a whole pixel of the canvas
     const baseline = Math.round(this.ascent * sy);
-    const placed = this.packer.place(w, h);
+    let placed = this.packer.place(w, h);
+    while (!placed && this._height < this.size) {
+      if (!this.grow()) break;
+      placed = this.packer.place(w, h);
+    }
     if (!placed) {
       this.clear();
       return null;
     }
     const slot: GlyphSlot = { ...placed, baseline, inkLeft, coloured: COLOUR_GLYPH.test(text) };
-    this.scratch.width = w;
-    this.scratch.height = h;
+    if (w > this.scratch.width || h > this.scratch.height) {
+      this.scratch.width = Math.max(this.scratch.width, w);
+      this.scratch.height = Math.max(this.scratch.height, h);
+      // resizing resets the 2D context state
+      this.scratchFont = "";
+    }
     ctx.clearRect(0, 0, w, h);
-    // after the resize, which resets the context's state
     this.setFont(this.css(font, bold, italic));
     ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#ffffff";
@@ -182,9 +261,10 @@ export class GlyphAtlas {
     ctx.fillText(text, inkLeft / sx, baseline / sy);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, slot.x, slot.y, gl.RGBA, gl.UNSIGNED_BYTE, this.scratch);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, slot.x, slot.y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, this.scratch);
     slots.set(key, slot);
     return slot;
   }
@@ -202,7 +282,9 @@ export class GlyphAtlas {
    * geometric precision would switch hinting off on Linux, where the DOM rows keep it
    */
   private setFont(css: string): void {
+    if (css === this.scratchFont) return;
     this.ctx.font = css;
     if (MAC) this.ctx.textRendering = "geometricPrecision";
+    this.scratchFont = css;
   }
 }

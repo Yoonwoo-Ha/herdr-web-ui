@@ -1,7 +1,11 @@
+// Ovis Powerline is a ~904 B subset of Symbols Nerd Font Mono covering only the eight Powerline
+// separators (U+E0A0-E0A3, U+E0B0-E0B3), placed first so prompts using Powerline separators never
+// fetch the 1.23 MB icon font.
+export const POWERLINE_FONT = '"Ovis Powerline"';
 // Symbols Nerd Font Mono is the app's own (PaneTerminal.css) and covers only the private use
-// area, so it never sizes a cell: it draws the Nerd Font icons a prompt or `ls` replacement
-// prints, which no system font has and Safari will not take from a font the user installed.
-// It stays first, ahead of a chosen font too, so the icons draw even when that font has none.
+// area (minus Powerline), so it never sizes a cell: it draws the Nerd Font icons a prompt or `ls`
+// replacement prints, which no system font has and Safari will not take from a font the user installed.
+// It stays ahead of a chosen font too, so the icons draw even when that font has none.
 // The chrome's code stack (--font-mono, lib/typography.ts) opens with it for the same reason
 export const SYMBOLS_FONT = '"Symbols Nerd Font Mono"';
 // Ovis Hangul Mono is the app's own too (PaneTerminal.css): D2Coding's Hangul under a name of its
@@ -24,7 +28,7 @@ const MONO_FONT = `"${MONO_FAMILY}"`;
 // must never win it: it stays behind the generic monospace as a per-glyph Hangul fallback
 const TERMINAL_TEXT_FONTS =
   `${MONO_FONT}, "JetBrains Mono", "Fira Code", "D2Coding", Menlo, Monaco, "Cascadia Mono", Consolas, "Noto Sans Mono CJK KR", ${HANGUL_FONT}, monospace, "Malgun Gothic"`;
-export const TERMINAL_FONT_STACK = `${SYMBOLS_FONT}, ${TERMINAL_TEXT_FONTS}`;
+export const TERMINAL_FONT_STACK = `${POWERLINE_FONT}, ${SYMBOLS_FONT}, ${TERMINAL_TEXT_FONTS}`;
 
 const CHAT_FONT_STACK = "var(--font-ui)";
 
@@ -72,7 +76,7 @@ export function sanitizeFontFamily(value: unknown): string {
 
 export function terminalFontStack(family: string): string {
   const chosen = sanitizeFontFamily(family);
-  return chosen === "" ? TERMINAL_FONT_STACK : `${SYMBOLS_FONT}, ${chosen}, ${TERMINAL_TEXT_FONTS}`;
+  return chosen === "" ? TERMINAL_FONT_STACK : `${POWERLINE_FONT}, ${SYMBOLS_FONT}, ${chosen}, ${TERMINAL_TEXT_FONTS}`;
 }
 
 export interface FontWidths {
@@ -141,7 +145,7 @@ function finds(width: (family: string) => number, name: string): boolean {
 export function measurableFontStack(stack: string, widths: FontWidths | null = browserFontWidths()): string {
   if (!widths) return stack;
   const names = stack.split(",").map((name) => name.trim());
-  const kept = names.filter((name) => name === SYMBOLS_FONT || name === MONO_FONT || name === HANGUL_FONT || GENERIC_FAMILIES.has(name) || !finds(widths.drawn, name) || finds(widths.measured, name));
+  const kept = names.filter((name) => name === POWERLINE_FONT || name === SYMBOLS_FONT || name === MONO_FONT || name === HANGUL_FONT || GENERIC_FAMILIES.has(name) || !finds(widths.drawn, name) || finds(widths.measured, name));
   return kept.length === names.length ? stack : kept.join(", ");
 }
 

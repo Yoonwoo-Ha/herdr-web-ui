@@ -15,6 +15,33 @@ import type { GhosttyRunCell } from "../../../../../packages/ghostty-wasm/types.
 
 const ANNOUNCED_LINES = 20;
 
+const letterSpacingCache = new Map<string, string>();
+let letterSpacingDoc: Document | undefined;
+let letterSpacingFonts: FontFaceSet | undefined;
+let letterSpacingFontEpoch = 0;
+
+const onFontsLoadingDone = (): void => {
+  letterSpacingFontEpoch++;
+  letterSpacingCache.clear();
+};
+
+function syncLetterSpacingCacheEnv(): void {
+  if (typeof document === "undefined") return;
+  if (letterSpacingDoc !== document) {
+    letterSpacingFonts?.removeEventListener("loadingdone", onFontsLoadingDone);
+    letterSpacingDoc = document;
+    letterSpacingFonts = undefined;
+    letterSpacingFontEpoch = 0;
+    letterSpacingCache.clear();
+  }
+  const fonts = document.fonts;
+  if (fonts && typeof fonts.addEventListener === "function" && letterSpacingFonts !== fonts) {
+    letterSpacingFonts?.removeEventListener("loadingdone", onFontsLoadingDone);
+    letterSpacingFonts = fonts;
+    letterSpacingFonts.addEventListener("loadingdone", onFontsLoadingDone);
+  }
+}
+
 /** the ANSI colours xterm.js 6 draws with wherever the theme names none (the dark palettes name none) */
 const DEFAULT_ANSI = ["#2e3436", "#cc0000", "#4e9a06", "#c4a000", "#3465a4", "#75507b", "#06989a", "#d3d7cf",
   "#555753", "#ef2929", "#8ae234", "#fce94f", "#729fcf", "#ad7fa8", "#34e2e2", "#eeeeec"];
@@ -222,16 +249,30 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
     announcer.textContent = lines.slice(-ANNOUNCED_LINES).join("\n");
   };
 
-  const measureLetterSpacing = (): void => {
+  const measureLetterSpacing = (invalidate = false): void => {
+    syncLetterSpacingCacheEnv();
+    const dpr = typeof devicePixelRatio === "number" && devicePixelRatio > 0 ? devicePixelRatio : 1;
+    const key = `${cachedStyle.fontFamily}\u0000${cachedStyle.fontSize}\u0000${dpr}\u0000${cellW}\u0000${letterSpacingFontEpoch}`;
+    if (invalidate) letterSpacingCache.delete(key);
+    const cached = letterSpacingCache.get(key);
+    if (cached !== undefined) {
+      if (layer.style.letterSpacing !== cached) layer.style.letterSpacing = cached;
+      return;
+    }
     // each cell is the grid's width: a font whose advance differs is spaced to it. The probe measures the font's own
     // advance, not the spacing the last fit gave the layer, which would flip sign at every fit and never heal
     const probe = document.createElement("span");
     probe.textContent = "W".repeat(50);
     probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre;letter-spacing:0";
     textLayer.element.append(probe);
-    const advance = probe.getBoundingClientRect().width / 50;
+    const width = probe.getBoundingClientRect().width;
     probe.remove();
-    layer.style.letterSpacing = `${cellW - advance}px`;
+    const value = `${cellW - width / 50}px`;
+    if (width > 0) {
+      if (letterSpacingCache.size >= 256) letterSpacingCache.clear();
+      letterSpacingCache.set(key, value);
+    }
+    if (layer.style.letterSpacing !== value) layer.style.letterSpacing = value;
   };
 
   let cachedStyle = style();
@@ -259,9 +300,18 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
   // the WebGL2 layer drops this pane to DOM itself when it meets what it cannot draw (a peek over the chat, glyphs
   // that overflow even an empty atlas), after the call that found it returns
   let textLayer: TextLayer = dom ?? createGlRows(text, host!, currentStyle, () => cachedPalette, (reason) => domLayer(reason));
-  /** the DOM layer, swapped in for good where WebGL2 was drawing: its rows are filled by the next draw's full paint */
-  const domLayer = (fallback: RendererFallback): DomRows => {
-    if (dom) return dom;
+  /** true when this pane switched to DOM temporarily while the WebGL2 context is lost >1s and waiting for restore */
+  let suspendedToDom = false;
+  /** the DOM layer, swapped in where WebGL2 was drawing: its rows are filled by the next draw's full paint */
+  const domLayer = (fallback: RendererFallback, temporary = false): DomRows => {
+    if (dom) {
+      if (!temporary && suspendedToDom) {
+        suspendedToDom = false;
+        onKind("dom", fallback);
+      }
+      return dom;
+    }
+    suspendedToDom = temporary;
     textLayer.dispose();
     text.textContent = "";
     dom = createDomRows(text, edge, currentStyle, () => cachedPalette);
@@ -271,7 +321,20 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
     onKind("dom", fallback);
     return dom;
   };
-  const stopDrop = host?.onDrop(() => domLayer("context-lost"));
+  const restoreGl = (): void => {
+    if (!suspendedToDom || !host || host.dropped || host.suspended || nativeScroller.active) return;
+    suspendedToDom = false;
+    dom?.dispose();
+    dom = null;
+    text.textContent = "";
+    textLayer = createGlRows(text, host, currentStyle, () => cachedPalette, (reason) => domLayer(reason));
+    if (cols > 0) textLayer.fit({ cols, rows: rowCount, cellW, cellH }, false);
+    needsFullPaint = true;
+    onKind("webgl2");
+  };
+  const stopDrop = host?.onDrop(() => domLayer("context-lost", false));
+  const stopSuspend = host?.onSuspend(() => domLayer("context-lost", true));
+  const stopRestore = host?.onRestore(() => restoreGl());
 
   const picture = (image: GhosttyImage): HTMLCanvasElement | null => {
     const key = `${image.id}:${image.generation}`;
@@ -291,7 +354,7 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
 
   const drawImages = (images: GhosttyImage[]): void => {
     // a picture under the text cannot go between the backdrop's text and the pane: this pane draws with DOM from now on
-    if (dom === null && images.some((image) => image.layer < 2)) domLayer("pictures-below-text");
+    if ((dom === null || suspendedToDom) && images.some((image) => image.layer < 2)) domLayer("pictures-below-text");
     below.textContent = "";
     above.textContent = "";
     const live = new Set(images.map((image) => `${image.id}:${image.generation}`));
@@ -375,6 +438,8 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
     // the engine refused the palette (its module trapped): nothing of this layer stays on the screen
     nativeScroller.dispose();
     stopDrop?.();
+    stopSuspend?.();
+    stopRestore?.();
     textLayer.dispose();
     layer.remove();
     throw error;
@@ -419,7 +484,7 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
     restyle() {
       dom?.clearMeasures();
       applyStyle();
-      if (cellW > 0) measureLetterSpacing();
+      if (cellW > 0) measureLetterSpacing(true);
       textLayer.restyle(nativeScroller.active);
       if (nativeScroller.active) nativeScroller.reset();
     },
@@ -542,7 +607,10 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
       domLayer("native-scroll");
     },
     dispose() {
+      suspendedToDom = false;
       stopDrop?.();
+      stopSuspend?.();
+      stopRestore?.();
       nativeScroller.dispose();
       textLayer.dispose();
       layer.remove();

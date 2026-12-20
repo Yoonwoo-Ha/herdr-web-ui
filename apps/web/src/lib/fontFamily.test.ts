@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { brotliDecompressSync } from "node:zlib";
 
-import { chatFontStack, clearSettledFonts, fontSettled, type FontWidths, HANGUL_FAMILY, isFontSettled, loadFontStack, markFontSettled, measurableFontStack, MONO_FAMILY, openingFontStack, TERMINAL_FONT_STACK, terminalFontStack } from "./fontFamily.ts";
+import { chatFontStack, clearSettledFonts, fontSettled, type FontWidths, HANGUL_FAMILY, isFontSettled, loadFontStack, markFontSettled, measurableFontStack, MONO_FAMILY, openingFontStack, POWERLINE_FONT, SYMBOLS_FONT, TERMINAL_FONT_STACK, terminalFontStack } from "./fontFamily.ts";
 
 // woff2's known table tags, by the index its table directory writes for them
 const WOFF2_TAGS = ["cmap", "head", "hhea", "hmtx", "maxp", "name", "OS/2", "post", "cvt ", "fpgm", "glyf", "loca", "prep", "CFF ", "VORG", "EBDT", "EBLC", "gasp", "hdmx", "kern", "LTSH", "PCLT", "VDMX", "vhea", "vmtx", "BASE", "GDEF", "GPOS", "GSUB"];
@@ -70,9 +70,9 @@ describe("terminal font stack", () => {
     expect(terminalFontStack("  , ")).toBe(TERMINAL_FONT_STACK);
   });
 
-  it("puts the typed list after the icon font and in front of the text fonts, never in place of them", () => {
+  it("puts the typed list after the Powerline and icon fonts and in front of the text fonts, never in place of them", () => {
     const stack = terminalFontStack('D2Coding, "Cascadia Mono"');
-    expect(stack.startsWith('"Symbols Nerd Font Mono", D2Coding, "Cascadia Mono", "JetBrains Mono Web", "JetBrains Mono"')).toBe(true);
+    expect(stack.startsWith('"Ovis Powerline", "Symbols Nerd Font Mono", D2Coding, "Cascadia Mono", "JetBrains Mono Web", "JetBrains Mono"')).toBe(true);
     expect(stack.replace('D2Coding, "Cascadia Mono", ', "")).toBe(TERMINAL_FONT_STACK);
     expect(stack.endsWith('monospace, "Malgun Gothic"')).toBe(true);
   });
@@ -82,7 +82,7 @@ describe("terminal font stack", () => {
     const bundled = new Set([...sheets.matchAll(/font-family:\s*["']([^"']+)["']/g)].map((match) => match[1]!));
     expect([...bundled].sort()).toEqual([MONO_FAMILY, "Pretendard Variable"]);
     const named = TERMINAL_FONT_STACK.split(",").map((name) => name.trim().replace(/["']/g, ""));
-    expect(named.slice(0, 2)).toEqual(["Symbols Nerd Font Mono", MONO_FAMILY]);
+    expect(named.slice(0, 3)).toEqual(["Ovis Powerline", "Symbols Nerd Font Mono", MONO_FAMILY]);
     expect(named).not.toContain("Pretendard Variable");
     // both weights, from the bundled files alone: a local() copy is a font Ovis for Mac's canvas cannot measure
     const faces = [...sheets.matchAll(/@font-face\s*\{([^}]*)\}/g)].map((match) => match[1]!).filter((face) => face.includes(`"${MONO_FAMILY}"`));
@@ -92,7 +92,7 @@ describe("terminal font stack", () => {
       expect(existsSync(new URL(/url\("([^"]+)"\)/.exec(face)![1]!, new URL("../fonts/", import.meta.url)))).toBe(true);
     }
     const mono = /--font-mono:\s*([^;]+);/.exec(readFileSync(new URL("../styles.css", import.meta.url), "utf8"))![1]!;
-    expect(mono.startsWith('"Symbols Nerd Font Mono", "JetBrains Mono Web", ')).toBe(true);
+    expect(mono.startsWith('"Ovis Powerline", "Symbols Nerd Font Mono", "JetBrains Mono Web", ')).toBe(true);
   });
 
   it("draws Hangul in the bundled coding face where no Korean coding font is installed, before the generic monospace", () => {
@@ -113,8 +113,23 @@ describe("terminal font stack", () => {
     }
   });
 
+  it("bundles the Powerline subset with only the eight separator glyphs and excludes them from Symbols Nerd Font Mono", () => {
+    const css = readFileSync(new URL("../components/PaneTerminal.css", import.meta.url), "utf8");
+    const faces = [...css.matchAll(/@font-face\s*\{([^}]*)\}/g)].map((match) => match[1]!);
+    const powerline = faces.find((face) => face.includes(POWERLINE_FONT));
+    const symbols = faces.find((face) => face.includes(SYMBOLS_FONT));
+    expect(powerline).toBeDefined();
+    expect(symbols).toBeDefined();
+    const file = /url\("([^"]+)"\)/.exec(powerline!)![1]!;
+    const fontBytes = readFileSync(new URL(file, new URL("../components/", import.meta.url)));
+    expect(fontBytes.byteLength).toBeLessThan(2048);
+    expect(/unicode-range:\s*([^;]+);/.exec(powerline!)![1]!.trim()).toBe("U+E0A0-E0A3, U+E0B0-E0B3");
+    expect(cmapRanges(fontBytes)).toEqual([[0xe0a0, 0xe0a3], [0xe0b0, 0xe0b3]]);
+    expect(/unicode-range:\s*([^;]+);/.exec(symbols!)![1]!.trim()).toBe("U+E000-E09F, U+E0A4-E0AF, U+E0B4-F8FF, U+F0000-FFFFD");
+  });
+
   it("never lets an unsanitized list through", () => {
-    expect(terminalFontStack("x; } body { color: red")).toBe(TERMINAL_FONT_STACK.replace(", ", ', "x body color: red", '));
+    expect(terminalFontStack("x; } body { color: red")).toBe(TERMINAL_FONT_STACK.replace(`${SYMBOLS_FONT}, `, `${SYMBOLS_FONT}, "x body color: red", `));
   });
 });
 
@@ -141,8 +156,8 @@ describe("fonts the canvas cannot measure", () => {
     expect(measurableFontStack(TERMINAL_FONT_STACK, page(system, system))).toBe(TERMINAL_FONT_STACK);
   });
 
-  it("keeps the bundled icon font, which the canvas measures once it has loaded", () => {
-    expect(measurableFontStack(TERMINAL_FONT_STACK, page(["Symbols Nerd Font Mono", ...system], system))).toBe(TERMINAL_FONT_STACK);
+  it("keeps the bundled Powerline and icon fonts, which the canvas measures once loaded", () => {
+    expect(measurableFontStack(TERMINAL_FONT_STACK, page(["Ovis Powerline", "Symbols Nerd Font Mono", ...system], system))).toBe(TERMINAL_FONT_STACK);
   });
 
   it("keeps the bundled Hangul face when it drops an installed D2Coding, so Hangul stays a coding face", () => {
@@ -153,7 +168,7 @@ describe("fonts the canvas cannot measure", () => {
 
   it("keeps the bundled code face, which the canvas measures, even where it cannot see an installed JetBrains Mono", () => {
     const kept = measurableFontStack(TERMINAL_FONT_STACK, page([MONO_FAMILY, ...system, ...installed], system));
-    expect(kept.startsWith(`"Symbols Nerd Font Mono", "${MONO_FAMILY}", "Fira Code"`)).toBe(true);
+    expect(kept.startsWith(`"Ovis Powerline", "Symbols Nerd Font Mono", "${MONO_FAMILY}", "Fira Code"`)).toBe(true);
   });
 
   it("measures nothing without a page", () => {
@@ -208,7 +223,7 @@ describe("waiting for a font", () => {
     withFonts(async (font) => { asked.push(font); return []; });
     await loadFontStack(terminalFontStack("D2Coding"), 13);
     expect(asked).toHaveLength(1);
-    expect(asked[0]).toStartWith('13px "Symbols Nerd Font Mono", D2Coding, "JetBrains Mono Web", "JetBrains Mono"');
+    expect(asked[0]).toStartWith('13px "Ovis Powerline", "Symbols Nerd Font Mono", D2Coding, "JetBrains Mono Web", "JetBrains Mono"');
     expect(asked[0]).not.toContain(HANGUL_FAMILY);
     expect(asked[0]).toEndWith("monospace, \"Malgun Gothic\"");
   });
@@ -217,7 +232,7 @@ describe("waiting for a font", () => {
     const asked: string[] = [];
     withFonts(async (font) => { asked.push(font); return []; });
     await loadFontStack(terminalFontStack("ovis hangul mono, D2Coding"), 13);
-    expect(asked[0]).toStartWith('13px "Symbols Nerd Font Mono", D2Coding, "JetBrains Mono Web", "JetBrains Mono"');
+    expect(asked[0]).toStartWith('13px "Ovis Powerline", "Symbols Nerd Font Mono", D2Coding, "JetBrains Mono Web", "JetBrains Mono"');
     expect(asked[0]!.toLowerCase()).not.toContain(HANGUL_FAMILY.toLowerCase());
   });
 

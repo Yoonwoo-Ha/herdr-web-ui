@@ -12,7 +12,7 @@ const token = (name: string): string => new RegExp(`${name}:\\s*([^;]+);`).exec(
 
 describe("the built-in stacks", () => {
   it("draw the terminal and the chrome's code in the same bundled face", () => {
-    expect(TERMINAL_FONT_STACK.startsWith('"Symbols Nerd Font Mono", "JetBrains Mono Web", ')).toBe(true);
+    expect(TERMINAL_FONT_STACK.startsWith('"Ovis Powerline", "Symbols Nerd Font Mono", "JetBrains Mono Web", ')).toBe(true);
     expect(token("--font-mono")).toContain('"JetBrains Mono Web"');
   });
 });
