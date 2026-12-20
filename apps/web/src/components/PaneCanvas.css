@@ -156,6 +156,15 @@
     clip-path: polygon(0 0, 100% 0, 100% var(--pane-bar-h), var(--end) var(--pane-bar-h),
       var(--end) 100%, var(--start) 100%, var(--start) var(--pane-bar-h), 0 var(--pane-bar-h));
   }
+  .pane-divider.is-horizontal::after {
+    top: calc(50% - var(--space-2));
+  }
+}
+@media (min-width: 769px) and (pointer: coarse) {
+  .pane-divider.is-horizontal::after {
+    top: calc(50% - var(--space-2));
+    bottom: calc(-1 * var(--space-1));
+  }
 }
 @media (hover: hover) {
   .pane-divider.is-vertical:hover::before {

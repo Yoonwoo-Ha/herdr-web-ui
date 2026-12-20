@@ -184,10 +184,19 @@ await withDemoBrowser({
         const space = await page.locator(PANE).evaluate((pane) => {
           const host = pane.getBoundingClientRect();
           const grid = pane.querySelector(".xterm-screen")!.getBoundingClientRect();
-          return { left: grid.left - host.left, top: grid.top - host.top, bottom: host.bottom - grid.bottom };
+          const padding = getComputedStyle(pane.querySelector(".xterm")!);
+          return {
+            left: grid.left - host.left,
+            top: grid.top - host.top,
+            bottom: host.bottom - grid.bottom,
+            paddingTop: parseFloat(padding.paddingTop),
+            paddingBottom: parseFloat(padding.paddingBottom),
+          };
         });
         assert.equal(space.left, 8, renderer + " horizontal padding");
-        assert.ok(space.top >= 16 && Math.abs(space.top - space.bottom) <= 1, renderer + " balances space around whole rows " + JSON.stringify(space));
+        assert.equal(space.paddingTop, 8, renderer + " vertical top padding");
+        assert.equal(space.paddingBottom, 8, renderer + " vertical bottom padding");
+        assert.ok(space.top >= 8 && Math.abs(space.top - space.bottom) <= 1, renderer + " balances space around whole rows " + JSON.stringify(space));
       }
     } finally { await page.context().close(); }
   }

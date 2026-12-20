@@ -112,6 +112,10 @@ describe("pane cards and 3-level surface hierarchy", () => {
     expect(paneCanvasCss).toContain(".pane-divider.is-vertical::before { top: 0; bottom: 0; left: calc(50% - var(--split-hit-w) / 2); width: var(--split-hit-w); }");
     expect(paneCanvasCss).toContain(".pane-divider.is-horizontal::before { left: 0; right: 0; top: calc(50% - var(--split-hit-w) / 2); height: var(--split-hit-w); }");
     expect(paneCanvasCss).toMatch(/\.pane-divider::after\s*\{[^}]*inset:\s*0;[^}]*pointer-events:\s*auto;/);
+    const wideFineBlocks = [...paneCanvasCss.matchAll(/@media\s*\(min-width:\s*769px\)\s*and\s*\(pointer:\s*fine\)\s*\{([\s\S]*?)\n\}/g)].map((m) => m[1] ?? "");
+    expect(wideFineBlocks.some((block) => /\.pane-divider\.is-horizontal::after\s*\{[^}]*top:\s*calc\(50%\s*-\s*var\(--space-2\)\);/.test(block))).toBe(true);
+    const wideCoarseBlocks = [...paneCanvasCss.matchAll(/@media\s*\(min-width:\s*769px\)\s*and\s*\(pointer:\s*coarse\)\s*\{([\s\S]*?)\n\}/g)].map((m) => m[1] ?? "");
+    expect(wideCoarseBlocks.some((block) => /\.pane-divider\.is-horizontal::after\s*\{[^}]*top:\s*calc\(50%\s*-\s*var\(--space-2\)\);[^}]*bottom:\s*calc\(-1\s*\*\s*var\(--space-1\)\);/.test(block))).toBe(true);
     // Phone/narrow media blocks must never shrink --pointer-target or .pane-divider below the pointer target.
     const narrowBlocks = [...stylesCss.matchAll(/@media\s*\(max-width:\s*768px\)[^{]*\{([\s\S]*?)\n\}/g)].map((m) => m[1] ?? "");
     const narrowCanvasBlocks = [...paneCanvasCss.matchAll(/@media\s*\(max-width:\s*768px\)[^{]*\{([\s\S]*?)\n\}/g)].map((m) => m[1] ?? "");

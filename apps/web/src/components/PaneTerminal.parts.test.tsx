@@ -306,13 +306,13 @@ describe("PaneTerminal parts (characterisation)", () => {
     expect(page.container.querySelectorAll(".terminal-placeholder.is-restore-error .terminal-placeholder-badge svg").length).toBe(1);
   });
 
-  it("defines compact horizontal terminal padding, crisp underline/kerning rules, modern cursor styles, and frosted glass overlays in CSS", () => {
+  it("defines compact terminal padding, crisp underline/kerning rules, modern cursor styles, and frosted glass overlays in CSS", () => {
     const paneTerminalCss = readFileSync(new URL("./PaneTerminal.css", import.meta.url), "utf8");
     const stylesCss = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 
     expect(stylesCss).toMatch(/body\s*\{[^}]*-moz-osx-font-smoothing:\s*grayscale;/);
-    expect(paneTerminalCss).toMatch(/\.pane-terminal\s+\.xterm\s*\{[^}]*padding:\s*var\(--space-4\)\s+var\(--space-2\);/);
-    expect(paneTerminalCss).toMatch(/\.terminal-fold\s*\{[^}]*padding:\s*var\(--space-4\)\s+var\(--space-2\);/);
+    expect(paneTerminalCss).toMatch(/\.pane-terminal\s+\.xterm\s*\{[^}]*padding:\s*var\(--space-2\);/);
+    expect(paneTerminalCss).toMatch(/\.terminal-fold\s*\{[^}]*padding:\s*var\(--space-2\);/);
     expect(paneTerminalCss).toMatch(/@media\s*\(max-width:\s*768px\)\s*\{[\s\S]*?\.pane-terminal\s+\.xterm\s*\{[^}]*padding:\s*calc\(var\(--space-2\)\s*\+\s*var\(--space-half\)\)\s+var\(--space-3\)\s+var\(--space-2\);/);
 
     expect(paneTerminalCss).toContain("font-variant-ligatures: none;");
