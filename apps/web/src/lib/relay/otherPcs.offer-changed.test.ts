@@ -1,3 +1,4 @@
+import { TestClock } from "../../../../../packages/protocol/time.test-helpers.ts";
 import { afterEach, expect, it, spyOn } from "bun:test";
 import { SecurityOfferChangedError } from "../../../../../packages/mux/relay-channel.ts";
 import { clearPcRefusal, pcRefusal, refusePc } from "./pcRefusals.ts";
@@ -21,8 +22,7 @@ const accountRow: AccountOtherPc = { server_id: "pc1", name: "Desk", relay: "wss
 function sidebar(next: (fatal: (error: Error) => void, signal: AbortSignal) => Promise<OtherPcTransport>) {
   const warn = spyOn(console, "warn").mockImplementation(() => {});
   restores.push(() => warn.mockRestore());
-  let now = 0;
-  const timers: { at: number; run: () => void; off: boolean }[] = [];
+  const clock = new TestClock();
   let opens = 0;
   let last: Promise<OtherPcTransport> | undefined;
   let hidden = false;
@@ -31,19 +31,10 @@ function sidebar(next: (fatal: (error: Error) => void, signal: AbortSignal) => P
     open: (_serverId, signal, fatal) => { opens += 1; last = next(fatal, signal); return last; },
     events: () => () => {},
     hidden: () => hidden, onVisibility: (listener) => { visibility = listener; return () => {}; },
-    setTimeout: (run, ms) => { const timer = { at: now + ms, run, off: false }; timers.push(timer); return () => { timer.off = true; }; },
+    setTimeout: (run, ms) => clock.setTimeout(run, ms),
     storage: null, foldKey: (machineId) => machineId,
     account: { rows: () => [accountRow], read: async () => true },
   });
-  const advance = (ms: number): void => {
-    const end = now + ms;
-    for (;;) {
-      const due = timers.filter((timer) => !timer.off && timer.at <= end).sort((a, b) => a.at - b.at)[0];
-      if (due === undefined) break;
-      now = due.at; due.off = true; due.run();
-    }
-    now = end;
-  };
   const failed = (): Promise<void> => new Promise((resolve) => {
     const stop = pcs.subscribe(() => { if (pcs.failure("pc1") !== undefined) { stop(); resolve(); } });
     if (pcs.failure("pc1") !== undefined) { stop(); resolve(); }
@@ -52,7 +43,7 @@ function sidebar(next: (fatal: (error: Error) => void, signal: AbortSignal) => P
   pcs.setInUse(otherPcId("pc1"));
   // the list's own handler of an open is registered on its promise first: awaiting it after runs after that handler
   const setHidden = (now: boolean): void => { hidden = now; visibility?.(); };
-  return { pcs, advance, failed, setHidden, opens: () => opens, opened: () => last! };
+  return { pcs, advance: (ms: number) => clock.advance(ms), failed, setHidden, opens: () => opens, opened: () => last! };
 }
 
 /** A session the sidebar holds, whose carrier the test drops and brings back (Transport route, onRouteChange). */

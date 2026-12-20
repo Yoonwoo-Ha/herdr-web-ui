@@ -1,3 +1,4 @@
+import { TestClock } from "../../../../packages/protocol/time.test-helpers.ts";
 import { afterAll, afterEach, describe, expect, it } from "bun:test";
 import { sheetStep } from "./historyKeys.ts";
 
@@ -343,9 +344,7 @@ let loadId = 0;
 async function delayedHistory(initial: unknown[] = [null]) {
   const stack = [...initial];
   let index = stack.length - 1;
-  let now = 0;
-  let timerId = 0;
-  const timers = new Map<number, { at: number; run: () => void }>();
+  const clock = new TestClock();
   const listeners: Array<(event: { state: unknown }) => void> = [];
   const requests: number[] = [];
   const history = {
@@ -360,11 +359,10 @@ async function delayedHistory(initial: unknown[] = [null]) {
       if (type === "popstate") listeners.push(listener);
     },
   } });
-  Object.defineProperty(globalThis, "setTimeout", { configurable: true, writable: true, value: (run: () => void, ms: number) => {
-    timers.set(++timerId, { at: now + ms, run });
-    return timerId;
-  } });
-  Object.defineProperty(globalThis, "clearTimeout", { configurable: true, writable: true, value: (id: number) => timers.delete(id) });
+  Object.defineProperties(globalThis, {
+    setTimeout: { configurable: true, writable: true, value: clock.timers.setTimeout },
+    clearTimeout: { configurable: true, writable: true, value: clock.timers.clearTimeout },
+  });
   const module: typeof import("./settingsHistory.ts") = await import(`./settingsHistory.ts?delayed=${++loadId}`);
   const dispatch = async () => {
     await new Promise<void>((resolve) => queueMicrotask(() => {
@@ -382,17 +380,7 @@ async function delayedHistory(initial: unknown[] = [null]) {
     },
     async move(by: number) { index += by; await dispatch(); },
     dispatch,
-    advance(ms: number) {
-      const end = now + ms;
-      for (;;) {
-        const next = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
-        if (!next || next[1].at > end) break;
-        now = next[1].at;
-        timers.delete(next[0]);
-        next[1].run();
-      }
-      now = end;
-    },
+    advance: (ms: number) => clock.advance(ms),
   };
 }
 

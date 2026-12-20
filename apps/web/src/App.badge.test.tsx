@@ -5,6 +5,7 @@ import type { Machine } from "../../../packages/protocol/machines.ts";
 import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { App } from "./App.tsx";
 import { indexedAccountStore } from "../../../packages/account/store.ts";
+import { installAppGlobals } from "./lib/appWindow.fixture.ts";
 import { DeviceNoticeWire, NOTICE_SNAPSHOT } from "./lib/deviceNoticeWire.fixture.ts";
 import { GhosttyTerminal } from "./lib/ghostty/terminal.ts";
 import { holdIntervals, openPage, type Page } from "./lib/page.fixture.ts";
@@ -32,11 +33,6 @@ async function withBadgeApp(
     readonly pushMachines: (machines: Machine[]) => Promise<void>;
   }) => Promise<void>,
 ): Promise<void> {
-  const originals = new Map<string, PropertyDescriptor | undefined>();
-  const install = (key: string, value: unknown): void => {
-    originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-  };
   const { window } = page;
   const calls: string[] = [];
   const matchMedia = () => Object.assign(new EventTarget(), { matches: false });
@@ -50,29 +46,14 @@ async function withBadgeApp(
   }
   Object.defineProperty(window, "matchMedia", { configurable: true, value: matchMedia });
   window.happyDOM.setViewport({ width: 1440, height: 900 });
-  Object.defineProperty(window.document, "hasFocus", { configurable: true, value: () => true });
-  Object.defineProperty(window.navigator, "platform", { configurable: true, value: "Linux" });
   Object.defineProperty(window.navigator, "setAppBadge", { configurable: true, value: async (count: number) => { calls.push(`set ${count}`); } });
   Object.defineProperty(window.navigator, "clearAppBadge", { configurable: true, value: async () => { calls.push("clear"); } });
-  install("localStorage", window.localStorage);
-  install("sessionStorage", window.sessionStorage);
-  install("location", window.location);
-  install("history", window.history);
-  install("matchMedia", matchMedia);
-  install("HTMLElement", window.HTMLElement);
-  install("Element", window.Element);
-  install("Node", window.Node);
-  install("requestAnimationFrame", window.requestAnimationFrame.bind(window));
-  install("cancelAnimationFrame", window.cancelAnimationFrame.bind(window));
-  install("MutationObserver", class { observe() {} disconnect() {} });
-  install("ResizeObserver", class { observe() {} disconnect() {} });
-  install("WebSocket", Wire);
-  install("EventSource", class extends EventTarget { close() {} });
-  install("__HERDR_TEST_HOOKS__", false);
-  const terminal = spyOn(GhosttyTerminal.prototype, "open").mockImplementation(() => {});
-  const account = spyOn(indexedAccountStore, "get").mockResolvedValue(undefined);
+  page.setGlobals({ matchMedia });
+  installAppGlobals(page, Wire);
+  using _terminal = spyOn(GhosttyTerminal.prototype, "open").mockImplementation(() => {});
+  using _account = spyOn(indexedAccountStore, "get").mockResolvedValue(undefined);
   let pendingMachines = Promise.withResolvers<Response>();
-  const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: RequestInfo | URL) => {
+  using _fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: RequestInfo | URL) => {
     const { pathname } = new URL(String(input), window.location.href);
     if (pathname === "/api/health") return Response.json({ auth: { required: false, authenticated: true, role: "drive" }, herdr: { version: "0.9.5", protocol: 22 } });
     if (pathname === "/api/machines") return pendingMachines.promise;
@@ -104,13 +85,6 @@ async function withBadgeApp(
   } finally {
     pendingMachines.resolve(Response.json({ machines: [] }));
     await page.render(null);
-    terminal.mockRestore();
-    account.mockRestore();
-    fetch.mockRestore();
-    for (const [key, previous] of originals) {
-      if (previous) Object.defineProperty(globalThis, key, previous);
-      else Reflect.deleteProperty(globalThis, key);
-    }
   }
 }
 

@@ -195,13 +195,17 @@ await withDemoBrowser({ tempPrefix: "herdr-key-bar-pinned-history-", afterTransp
     const line = panel.getByRole("button", { name: "Put echo round2 in the input line", exact: true });
     await line.waitFor();
     if (evidence) await page.screenshot({ path: `${evidence}/key-bar-history-panel-360.png` });
-    const beforeRecall = (await framesOf(page)).length;
-    await line.tap();
     const field = page.locator(".terminal-input-text");
-    await field.waitFor();
+    const recall = async (expected: string) => {
+      await line.tap();
+      await field.waitFor();
+      await page.waitForFunction((value) => document.querySelector<HTMLTextAreaElement>(".terminal-input-text")?.value === value, expected, { timeout: 5_000 });
+      // History places the caret on the next frame. Let it finish before fill selects the old text for replacement.
+      await settled(page);
+    };
+    const beforeRecall = (await framesOf(page)).length;
+    await recall("echo round2");
     assert.equal(await page.locator('.key-bar .key[data-key="send"]').count(), 0, "the key bar hides its pinned Send key while the input line is open");
-    await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".terminal-input-text")?.value === "echo round2", undefined, { timeout: 5_000 });
-    await settled(page);
     assert.deepEqual((await framesOf(page)).slice(beforeRecall), [], "a recalled line is put in the input line, never sent");
     console.log("PASS History lists a line typed and sent, and puts it back into the input line unsent");
     await page.getByRole("button", { name: "Send to the terminal", exact: true }).tap();
@@ -213,7 +217,7 @@ await withDemoBrowser({ tempPrefix: "herdr-key-bar-pinned-history-", afterTransp
     const toggle = row.getByRole("button", { name: "Input line", exact: true });
     for (const action of ["Send to the terminal", "Insert text without Enter"]) {
       await history.tap();
-      await line.tap();
+      await recall("echo round2");
       await field.fill("echo previous");
       await page.evaluate(() => { window.holdLineResult = true; });
       await page.getByRole("button", { name: action, exact: true }).tap();
@@ -221,8 +225,9 @@ await withDemoBrowser({ tempPrefix: "herdr-key-bar-pinned-history-", afterTransp
       await toggle.tap();
       await field.waitFor({ state: "detached" });
       await history.tap();
-      await line.tap();
+      await recall("echo previous echo round2");
       await field.fill("echo next");
+      assert.equal(await field.inputValue(), "echo next", "the new recall was replaced before the old result arrived");
       await page.evaluate(() => window.releaseLineResult!());
       await page.waitForFunction(() => document.querySelector(".terminal-input-send:disabled") === null);
       assert.equal(await toggle.getAttribute("aria-pressed"), "true", `a delayed ${action} result keeps the new recall open`);

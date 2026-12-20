@@ -8,7 +8,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { deviceStoreRows } from "../../account/device-store-rows.ts";
 import { PcAccountState } from "../../account/pc-binding.ts";
-import { TestClock } from "../../relay/test-helpers.ts";
+import { TestClock } from "../../../../packages/protocol/time.test-helpers.ts";
 import { DeviceStore } from "./devices.ts";
 import { TailnetNodes } from "./tailnet-nodes.ts";
 import { useDeviceFiles } from "./device-store.fixture.ts";

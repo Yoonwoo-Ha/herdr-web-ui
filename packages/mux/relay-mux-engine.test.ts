@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { OutputWindow, OUTPUT_HARD_BYTES, OUTPUT_HIGH_BYTES, OUTPUT_LOW_BYTES, OUTPUT_STALL_MS } from "../../apps/host/terminal/output-window.ts";
 import { HttpStream, MuxEngine, MuxStreamError, MUX_FLIGHT, MUX_RECEIVE_RESERVATION_BYTES, WsStream } from "./relay-mux-engine.ts";
-import type { MuxClock, MuxOptions, WsClose } from "./relay-mux-engine.ts";
+import { deferred, TestClock } from "../protocol/time.test-helpers.ts";
+import type { MuxOptions, WsClose } from "./relay-mux-engine.ts";
 import { decodeFrame, encodeFrame, FrameType, LIMITS_V1, MAX_LARGE_WS_MESSAGE_BYTES, MuxProtocolError, WS_CONTINUATION_CAPACITY, WS_START_CAPACITY } from "./relay-mux.ts";
 import type { HeaderList, MuxFrame } from "./relay-mux.ts";
 
@@ -10,12 +11,6 @@ const MiB = 1024 * KiB;
 const device = "0123456789abcdef";
 const U64_MAX = 0xffffffffffffffffn;
 
-function deferred<T>() {
-  let resolve = (_value: T): void => { throw new Error("Uninitialized barrier"); };
-  let reject = (_error: unknown): void => { throw new Error("Uninitialized barrier"); };
-  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
-  return { promise, resolve, reject };
-}
 function required<T>(value: T | undefined): T {
   if (value === undefined) throw new Error("Missing test fixture");
   return value;
@@ -41,31 +36,6 @@ function open(id: number, kind: "http" | "ws" = "http", target = "/api/test"): U
     : frame({ type: FrameType.WS_OPEN, flags: 0, stream_id: id, payload: { device_id: device, target, headers: [], protocols: [] } });
 }
 
-class Clock implements MuxClock {
-  time = 0;
-  private next = 0;
-  readonly tasks = new Map<number, { at: number; callback: () => void }>();
-  now(): number { return this.time; }
-  setTimeout(callback: () => void, milliseconds: number): () => void {
-    const id = ++this.next;
-    this.tasks.set(id, { at: this.time + milliseconds, callback });
-    return () => { this.tasks.delete(id); };
-  }
-  advance(milliseconds: number): void {
-    const target = this.time + milliseconds;
-    let budget = 100_000;
-    for (;;) {
-      const next = [...this.tasks].filter(([, task]) => task.at <= target).sort((a, b) => a[1].at - b[1].at)[0];
-      if (!next) break;
-      if (--budget === 0) throw new Error("Timer did not quiesce");
-      this.time = next[1].at;
-      this.tasks.delete(next[0]);
-      next[1].callback();
-    }
-    this.time = target;
-  }
-}
-
 interface Trace {
   readonly side: "client" | "server";
   readonly type: MuxFrame["type"];
@@ -84,7 +54,7 @@ const engines: MuxEngine[] = [];
 afterEach(() => { for (const engine of engines.splice(0)) engine.carrierLost(); });
 
 function pair(options: PairOptions = {}) {
-  const clock = new Clock();
+  const clock = new TestClock();
   const traces: Trace[] = [];
   const http: HttpStream[] = [];
   const ws: WsStream[] = [];
@@ -154,7 +124,7 @@ function pair(options: PairOptions = {}) {
 }
 
 function endpoint(role: "client" | "server" = "client", overrides: Partial<MuxOptions> = {}) {
-  const clock = new Clock();
+  const clock = new TestClock();
   const sent: MuxFrame[] = [];
   const closes: number[] = [];
   const errors: MuxProtocolError[] = [];
@@ -1328,7 +1298,7 @@ describe("limits and liveness", () => {
     expect(local.cancelled).toBe(true);
   });
   it("times out setup at ten seconds using only the injected clock", async () => {
-    const clock = new Clock();
+    const clock = new TestClock();
     const closed: number[] = [];
     const engine = new MuxEngine({ role: "server", clock, send: async () => undefined, close: (code) => { closed.push(code); }, outboundWireByteLength: (bytes) => bytes.length + 24, routingOverhead: 0, maxWireMessageBytes: 32 * KiB });
     engines.push(engine);

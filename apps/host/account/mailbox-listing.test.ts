@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RelayIdentity } from "../relay/identity.ts";
-import { TestClock } from "../relay/test-helpers.ts";
+import { TestClock } from "../../../packages/protocol/time.test-helpers.ts";
 import type { DeviceStore } from "../services/access/devices.ts";
 import { AccountMailbox, AccountServiceRefusal, LISTING_CONFIRMED_MS } from "./mailbox.ts";
 import type { NamedListing, SnapshotReadPorts } from "./mailbox-snapshot.ts";

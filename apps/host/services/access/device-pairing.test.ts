@@ -8,7 +8,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { deviceStoreRows } from "../../account/device-store-rows.ts";
 import { PcAccountState } from "../../account/pc-binding.ts";
-import { TestClock } from "../../relay/test-helpers.ts";
+import { TestClock } from "../../../../packages/protocol/time.test-helpers.ts";
 import { readDeviceRegistry } from "./device-registry.ts";
 import { CODE_TTL_MS, DeviceGoneError, DeviceReadOnlyError, DeviceStore, PAIRING_LINK_MS, PairingFinishingError, PairingGoneError, PairingRateLimitedError, PcInAccountError } from "./devices.ts";
 import { useDeviceFiles } from "./device-store.fixture.ts";
@@ -70,7 +70,8 @@ describe("issuing codes", () => {
     // a refused issue leaves the code pending as it was
     expect(store.activePairing(1009)).toEqual(last);
     expect(store.startPairing(601000).code).toMatch(/^\d{6}$/);
-    expect((thrown(() => store.startPairing(601000)) as PairingRateLimitedError).retryAfter).toBe(1);
+    const next = thrown(() => store.startPairing(601000)) as PairingRateLimitedError;
+    expect([next instanceof PairingRateLimitedError, next.retryAfter]).toEqual([true, 1]);
   });
 
   it("replaces the code pending: the old one's end is heard before the new one is told, and the old digits pair nobody", () => {
@@ -103,17 +104,23 @@ describe("guesses per code", () => {
     const { store } = plain();
     const ended: string[] = [];
     store.onPairingEnded(id => ended.push(id));
-    const { code } = store.startPairing(1000);
+    const started = store.startPairing(1000);
+    const { code } = started;
     const id = store.pairingId()!;
     const wrong = code === "000000" ? "111111" : "000000";
-    for (let guess = 1; guess <= 4; guess++) expect(store.pair(wrong, "Guess", "drive", 1000)).toBeNull();
-    expect(store.activePairing(1000)?.code).toBe(code);
+    for (let guess = 1; guess <= 4; guess++) {
+      expect(store.pair(wrong, "Guess", "drive", 1000)).toBeNull();
+      expect(store.activePairing(1000), `attempt ${guess}`).toEqual(started);
+    }
     expect(ended).toEqual([]);
     expect(store.pair(wrong, "Guess", "drive", 1000)).toBeNull();
     expect([store.activePairing(1000), store.pairingId(), ended]).toEqual([null, null, [id]]);
     expect(store.pair(code, "Late", "drive", 1000)).toBeNull();
-    const next = store.startPairing(1000).code;
-    expect(store.pair(`${next.slice(0, 3)}-${next.slice(3)}`, "Spaced", "drive", 1000)).not.toBeNull();
+    const next = store.startPairing(1000);
+    expect(store.activePairing(1000)).toEqual(next);
+    expect(store.activePairing(1000 + TEN_MINUTES)).toEqual(next);
+    expect(store.pair(`${next.code.slice(0, 3)}-${next.code.slice(3)}`, "Spaced", "drive", 1000)).not.toBeNull();
+    expect(store.activePairing(1000)).toBeNull();
   });
 
   it("gives the LAN listener five guesses of its own, which never spend or end the code", () => {
@@ -173,6 +180,7 @@ describe("a code's ten minutes", () => {
     const started = store.startPairing(1000);
     expect(store.activePairing(1000 + TEN_MINUTES)).toEqual(started);
     expect(store.activePairing(1001 + TEN_MINUTES)).toBeNull();
+    expect(store.pair(started.code, "Late", "drive", 1001 + TEN_MINUTES)).toBeNull();
     expect(store.activePairing(1000)).toBeNull();
     expect(store.pair(started.code, "Late", "drive", 1000)).toBeNull();
     expect(store.pairingId()).toBeNull();
@@ -242,10 +250,22 @@ describe("who started a code and what it admits", () => {
       const { store } = plain();
       const first = store.pair(store.startPairing(1000).code, "First", "drive", 1000)!;
       const { code } = store.startPairing(1000, { remote: false, startedBy: null, memberRequired: false, ...(open ? { open: true } : {}) });
-      const ended: string[] = [];
-      store.onPairingEnded(id => ended.push(id));
+      const changes: string[] = [];
+      store.onPairingEnded(() => changes.push("ended"));
+      store.onPairingStarted(() => changes.push("updated"));
       expect(store.match(first.token, 1000)).not.toBeNull();
-      expect([store.activePairing(1000)?.code ?? null, ended.length]).toEqual(open ? [null, 1] : [code, 0]);
+      expect(store.gated).toBe(true);
+      expect(changes).toEqual(open ? ["ended", "updated"] : []);
+      expect(store.activePairing(1000)?.code ?? null).toBe(open ? null : code);
+      if (open) {
+        expect(store.pair(code, "Stranger", "drive", 1000)).toBeNull();
+        expect(store.list(null).map(row => row.label)).toEqual(["First"]);
+      }
+      // A second match has no effect on a code started after the gate closed.
+      const tablet = store.startPairing(1001).code;
+      store.match(first.token, 1002);
+      expect(changes).toEqual(open ? ["ended", "updated", "updated"] : ["ended", "updated"]);
+      expect(store.pair(tablet, "Tablet", "drive", 1003)).not.toBeNull();
     }
   });
 
@@ -333,6 +353,7 @@ describe("the code made for a PC in no account", () => {
     const qr = store.pairingForNoAccount(null, 1000);
     const id = store.pairingId();
     expect(id).not.toBe(plainId);
+    expect(store.activePairing(1000)).toEqual(qr);
     expect(store.pairingForNoAccount(null, 1000)).toEqual(qr);
     expect([store.pairingId(), told]).toEqual([id, 2]);
     store.pairingForNoAccount(null, 1000, "acct_a");
@@ -342,27 +363,36 @@ describe("the code made for a PC in no account", () => {
     expect([store.pairingId(), told]).toEqual([named, 3]);
     store.pairingForNoAccount(null, 1000, "acct_b");
     expect(store.pairingId()).not.toBe(named);
+    store.startPairing(1000);
+    store.pairingForNoAccount(null, 1000);
+    expect(told).toBe(6);
   });
 
   it("is never made on a PC in an account: the code pending stays and nothing is told", async () => {
     const { store } = plain();
     const member = await relayDevice(store, "Member", 1000);
-    store.linkAccountKey(member.id, member.key, member.key, "acct_1");
+    expect(store.linkAccountKey(member.id, member.key, member.key, "acct_1")).not.toBeNull();
     const own = store.startPairing(1000);
     let told = 0;
     store.onPairingStarted(() => { told++; });
     for (const ask of [() => store.pairingForNoAccount(null, 1000), () => store.startAccountPairing("acct_x", null, 1000), () => store.pairingForAccount("acct_x", null, 1000)]) {
       expect(thrown(ask)).toBeInstanceOf(PcInAccountError);
     }
+    // Refusals do not consume any of the ten issues in the window.
+    for (let i = 0; i < 12; i++) expect(() => store.pairingForNoAccount(null, 1000)).toThrow(PcInAccountError);
     expect([store.activePairing(1000), told]).toEqual([own, 0]);
+    expect(store.revoke(member.id)).toBe(true);
+    expect(store.pairingForNoAccount(null, 1000).code).toMatch(/^\d{6}$/);
   });
 
   it("is held by the device that asked for it and goes with it; it is never handed to one that is gone", async () => {
     const { store } = plain();
     const laptop = await relayDevice(store, "Laptop", 1000);
-    store.pairingForNoAccount(laptop.id, 1000);
+    const qr = store.pairingForNoAccount(laptop.id, 1000);
     expect(store.revoke(laptop.id)).toBe(true);
     expect(store.pairingId()).toBeNull();
+    expect(store.activePairing(1000)).toBeNull();
+    expect(store.pairRelay(qr.code, "Too late", await relayKey(), 1000)).toBeNull();
     expect(thrown(() => store.pairingForNoAccount(laptop.id, 1000))).toBeInstanceOf(DeviceGoneError);
     expect(store.pairingId()).toBeNull();
   });
@@ -381,17 +411,39 @@ describe("the code made for a PC in no account", () => {
     expect(store.pairingId()).toBeNull();
   });
 
-  it("is not replaced past its ten minutes while a device that paired in time may still link, and says for how long", async () => {
-    const { store, clock } = plain();
-    const qr = store.pairingForNoAccount(null, 1000);
-    store.pairRelay(qr.code, "Phone", await relayKey(), 1000);
-    clock.advance(5_000);
-    const finishing = thrown(() => store.pairingForNoAccount(null, 1001 + CODE_TTL_MS)) as PairingFinishingError;
-    expect([finishing instanceof PairingFinishingError, finishing.retryAfter]).toEqual([true, 25]);
-    clock.advance(PAIRING_LINK_MS - 5_000 - 1_500);
-    expect((thrown(() => store.pairingForNoAccount(null, 1001 + CODE_TTL_MS)) as PairingFinishingError).retryAfter).toBe(2);
-    clock.advance(1_500);
-    expect(store.pairingForNoAccount(null, 1001 + CODE_TTL_MS).code).toMatch(/^\d{6}$/);
+  it("waits for a phone that scanned in time to link or expire before replacing the code", async () => {
+    const expired = 1001 + TEN_MINUTES;
+    for (const links of [true, false]) {
+      const { store, clock } = plain();
+      const qr = store.pairingForNoAccount(null, 1000);
+      const key = await relayKey();
+      const phone = store.pairRelay(qr.code, "Phone", key, 1000)!.device;
+      const retry = () => {
+        const error = thrown(() => store.pairingForNoAccount(null, expired)) as PairingFinishingError;
+        expect(error).toBeInstanceOf(PairingFinishingError);
+        return error.retryAfter;
+      };
+      clock.advance(5_000);
+      expect(retry()).toBe(25);
+      if (links) {
+        expect(store.linkAccountKey(phone.id, key, key, "acct_1")).not.toBeNull();
+        expect(() => store.pairingForNoAccount(null, expired + 1)).toThrow(PcInAccountError);
+      } else {
+        const closedAt: number[] = [];
+        store.onRevoke(phone.id, () => closedAt.push(clock.now()));
+        clock.advance(PAIRING_LINK_MS - 5_000 - 1_500);
+        expect(retry()).toBe(2);
+        clock.advance(1_499);
+        expect(retry()).toBe(1);
+        expect(closedAt).toEqual([]);
+        clock.advance(1);
+        // Reading the code also expires old rows. Its timer must close the session without that read.
+        expect(closedAt).toEqual([30_000]);
+        const next = store.pairingForNoAccount(null, expired);
+        expect(next.code).toMatch(/^\d{6}$/);
+        expect(store.activePairing(expired)).toEqual(next);
+      }
+    }
   });
 
   it("is ended by endNoAccountPairing, which leaves a code made for an account or any other code", () => {
@@ -524,11 +576,15 @@ describe("ending a code", () => {
     let started = 0;
     const offEnded = store.onPairingEnded(() => { ended++; });
     const offStarted = store.onPairingStarted(() => { started++; });
-    store.startPairing(1000);
+    const { code } = store.startPairing(1000);
     offEnded();
     offStarted();
-    store.endPairing();
-    expect([ended, started]).toEqual([0, 1]);
+    let heard = 0;
+    store.onPairingStarted(() => { heard++; });
+    expect(store.endPairing()).toBe(true);
+    expect([ended, started, heard]).toEqual([0, 1, 1]);
+    expect(store.activePairing(1000)).toBeNull();
+    expect(store.pair(code, "Too late", "drive", 1000)).toBeNull();
   });
 });
 

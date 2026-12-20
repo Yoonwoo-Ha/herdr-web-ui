@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { appendFileSync, chmodSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import * as fsp from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
 import { Database } from "bun:sqlite";
@@ -437,57 +438,43 @@ describe("Codex queued questions (request_user_input_async)", () => {
     expect(turns[1]!.parts[0]).toMatchObject({ kind: "tool", name: "request_user_input_async", summary: "Which dataset? · Any notes?" });
   });
 
-  it("scans a rollout once however many ask at the same time", async () => {
+  it.each([
+    ["shares a scan of an unchanged rollout", false],
+    ["reads again for a reply appended before the next caller starts", true],
+  ] as const)("concurrent question readers: %s", async (_, replyArrives) => {
     dir = mkdtempSync(join(tmpdir(), "ovis-codex-questions-"));
     const path = join(dir, "rollout.jsonl");
     writeFileSync(path, `${jsonl(message("user", "go"), ask("call_x", [{ title: "First?", options: ["a"] }]))}\n`);
-    await unansweredCodexQuestions(path);
-    appendFileSync(path, `${jsonl(ask("call_y", [{ title: "Second?", options: ["b"] }]))}\n`);
-    const [one, two] = await Promise.all([unansweredCodexQuestions(path), unansweredCodexQuestions(path)]);
-    expect(one.map((question) => question.title)).toEqual(["First?", "Second?"]);
-    expect(two).toEqual(one);
-    expect((await unansweredCodexQuestions(path)).map((question) => question.title)).toEqual(["First?", "Second?"]);
-  });
-
-  it("does not return a stale in-flight scan when a reply is appended before a concurrent caller starts", async () => {
-    dir = mkdtempSync(join(tmpdir(), "ovis-codex-questions-"));
-    const path = join(dir, "rollout.jsonl");
-    writeFileSync(path, `${jsonl(message("user", "go"), ask("call_x", [{ title: "First?", options: ["a"] }]))}\n`);
-    let pause!: () => void;
-    let entered!: () => void;
-    const paused = new Promise<void>((resolve) => { pause = resolve; });
-    const started = new Promise<void>((resolve) => { entered = resolve; });
-    const realFile = Bun.file.bind(Bun);
-    let intercepted = false;
-    const fileSpy = spyOn(Bun, "file").mockImplementation(((...args: Parameters<typeof Bun.file>) => {
-      const file = realFile(...args);
-      if (!intercepted && (args[0] as unknown) === path) {
-        intercepted = true;
-        const realSlice = file.slice.bind(file);
-        file.slice = ((...sliceArgs: Parameters<typeof file.slice>) => {
-          const sliced = realSlice(...sliceArgs);
-          const realArrayBuffer = sliced.arrayBuffer.bind(sliced);
-          sliced.arrayBuffer = async () => {
-            entered();
-            await paused;
-            return realArrayBuffer();
-          };
-          return sliced;
-        }) as typeof file.slice;
-      }
-      return file;
-    }) as typeof Bun.file);
-    try {
-      const first = unansweredCodexQuestions(path);
-      await started;
-      appendFileSync(path, `${jsonl(reply({ callId: "call_x", index: 0, question: "First?", answer: "a" }))}\n`);
-      const second = unansweredCodexQuestions(path);
-      pause();
-      expect((await first).map((question) => question.key)).toEqual(["call_x:0"]);
-      expect(await second).toEqual([]);
-    } finally {
-      fileSpy.mockRestore();
+    if (!replyArrives) {
+      await unansweredCodexQuestions(path);
+      appendFileSync(path, `${jsonl(ask("call_y", [{ title: "Second?", options: ["b"] }]))}\n`);
     }
+
+    // Each caller stats its target. The scan takes its own size snapshot before reading.
+    // Hold that snapshot until the second caller has seen its target, even on a fast filesystem.
+    const snapshot = Promise.withResolvers<void>();
+    const nextTarget = Promise.withResolvers<void>();
+    const stat = fsp.stat;
+    let stats = 0;
+    using _stat = spyOn(fsp, "stat").mockImplementation((async (...args: Parameters<typeof stat>) => {
+      const found = await stat(...args);
+      if (args[0] === path) {
+        stats++;
+        if (stats === 2) { snapshot.resolve(); await nextTarget.promise; }
+        if (stats === 3) nextTarget.resolve();
+      }
+      return found;
+    }) as typeof stat);
+    using reads = spyOn(Bun, "file");
+    const first = unansweredCodexQuestions(path);
+    await snapshot.promise;
+    if (replyArrives) appendFileSync(path, `${jsonl(reply({ callId: "call_x", index: 0, question: "First?", answer: "a" }))}\n`);
+    const [one, two] = await Promise.all([first, unansweredCodexQuestions(path)]);
+    expect(one.map(question => question.title)).toEqual(replyArrives ? ["First?"] : ["First?", "Second?"]);
+    expect(one[0]?.key).toBe("call_x:0");
+    expect(two).toEqual(replyArrives ? [] : one);
+    expect(await unansweredCodexQuestions(path)).toEqual(two);
+    expect(reads.mock.calls.filter(([file]) => (file as unknown) === path)).toHaveLength(replyArrives ? 2 : 1);
   });
 
   it("lists the questions still unanswered, reading only what the rollout appends", async () => {

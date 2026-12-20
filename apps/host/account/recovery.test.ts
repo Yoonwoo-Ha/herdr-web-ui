@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bounded } from "../relay/test-helpers.ts";
+import { bounded } from "../../../packages/protocol/time.test-helpers.ts";
 import {
   RECOVER_DIR, RECOVER_SOCKET, askRecovery, openRecoverySocket,
 } from "./recovery.ts";

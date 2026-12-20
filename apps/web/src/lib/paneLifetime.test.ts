@@ -1,3 +1,4 @@
+import { TestClock } from "../../../../packages/protocol/time.test-helpers.ts";
 import { describe, expect, it } from "bun:test";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
@@ -27,32 +28,7 @@ const pc = (id: string, lifetime: string | undefined, panes: HerdrPane[] = [pane
 const title = (item: HerdrPane): string => item.label ?? item.pane_id;
 let ids = 0;
 
-function fakeClock() {
-  let now = 0;
-  let nextId = 0;
-  const timers = new Map<number, { at: number; callback: () => void }>();
-  const undoTimers: UndoTimers = {
-    setTimeout(callback, delay) { const id = ++nextId; timers.set(id, { at: now + delay, callback }); return id; },
-    clearTimeout(id) { timers.delete(id as number); },
-  };
-  return {
-    timers: undoTimers,
-    pending: () => timers.size,
-    advance(ms: number) {
-      const until = now + ms;
-      for (;;) {
-        const due = [...timers.entries()].filter(([, timer]) => timer.at <= until).sort((a, b) => a[1].at - b[1].at)[0];
-        if (due === undefined) break;
-        timers.delete(due[0]);
-        now = due[1].at;
-        due[1].callback();
-      }
-      now = until;
-    },
-  };
-}
-
-const page = (storage: Storage, timers: UndoTimers = fakeClock().timers): PaneLifetimes => new PaneLifetimes(() => storage, () => 1_000, () => `id-${++ids}`, timers);
+const page = (storage: Storage, timers: UndoTimers = new TestClock().timers): PaneLifetimes => new PaneLifetimes(() => storage, () => 1_000, () => `id-${++ids}`, timers);
 
 const DRAFT = "ovis:composer-draft:w1:p1";
 
@@ -833,7 +809,7 @@ it("keeps a discarded draft restorable in place for the undo window, then drops 
   for (const n of [1, 2, 3, 4]) {
     storage.setItem(`ovis:unsent:qa-${n}`, JSON.stringify({ machine_id: "local", pane_id: `w1:p${n}`, kind: "message", text: `draft ${n}`, at: n * 1_000 }));
   }
-  const clock = fakeClock();
+  const clock = new TestClock();
   const lifetimes = page(storage, clock.timers);
   const target = lifetimes.unsent().find((item) => item.id === "qa-2")!;
   expect(target.text).toBe("draft 2");
@@ -846,7 +822,7 @@ it("keeps a discarded draft restorable in place for the undo window, then drops 
   clock.advance(UNSENT_UNDO_WINDOW_MS - 1);
   expect(lifetimes.undoable()).toHaveLength(1);
   expect(lifetimes.restore(target.id)).toBe(true);
-  expect(clock.pending()).toBe(0);
+  expect(clock.tasks.size).toBe(0);
   expect(lifetimes.undoable()).toEqual([]);
   const restored = lifetimes.unsent().find((item) => item.id === "qa-2");
   expect(restored).toEqual(target);
@@ -866,6 +842,6 @@ it("keeps a discarded draft restorable in place for the undo window, then drops 
 
   lifetimes.discard("qa-3", 0);
   expect(lifetimes.undoable()).toEqual([]);
-  expect(clock.pending()).toBe(0);
+  expect(clock.tasks.size).toBe(0);
   expect(lifetimes.unsent()).toHaveLength(2);
 });

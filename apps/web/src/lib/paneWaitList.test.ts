@@ -1,3 +1,4 @@
+import { TestClock } from "../../../../packages/protocol/time.test-helpers.ts";
 import { describe, expect, it } from "bun:test";
 import { PaneWaitList, type HoldOutcome } from "./paneWaitList.ts";
 import { RESUME_HOLD_HINT_MS, RESUME_INPUT_WAIT_MS } from "./paneTerminalShared.ts";
@@ -7,71 +8,39 @@ interface Item {
   readonly automatic?: boolean;
 }
 
-function harness(options: { sendOk?: boolean; gateOpen?: boolean; draftHeld?: boolean } = {}) {
-  let now = 1_000;
+function harness({ sendOk = true, tick = 0 } = {}) {
+  const clock = new TestClock(1_000);
   let currentPane: string | null = "p1";
-  let nextTimerId = 1;
-  const timers = new Map<number, { at: number; run: () => void }>();
   const sent: Item[] = [];
   const retained: Item[] = [];
   const starts: number[] = [];
   const ends: HoldOutcome[] = [];
   const hints: boolean[] = [];
-  let sendOk = options.sendOk ?? true;
-  let gateOpen = options.gateOpen ?? true;
-  let draftHeld = options.draftHeld ?? false;
 
   const list = new PaneWaitList<Item>({
     current: () => currentPane,
     secretNow: () => false,
-    draftHeld: () => draftHeld,
+    draftHeld: () => false,
     send: (_pane, item) => {
       if (!sendOk) { retained.push(item); return false; }
       sent.push(item);
       return true;
     },
     retain: (_pane, item) => { retained.push(item); },
-    gateOpen: () => gateOpen,
-    now: () => now,
-    setTimer: (run, ms) => {
-      const id = nextTimerId++;
-      timers.set(id, { at: now + ms, run });
-      return () => { timers.delete(id); };
-    },
+    gateOpen: () => true,
+    now: () => { clock.skip(tick); return clock.now(); },
+    setTimer: (run, ms) => clock.setTimeout(run, ms),
     isUserInput: (item) => item.automatic !== true,
     onHoldStart: (count) => { starts.push(count); },
     onHoldEnd: (outcome) => { ends.push(outcome); },
     onHoldHint: (visible) => { hints.push(visible); },
   });
 
-  const advance = (ms: number): void => {
-    const target = now + ms;
-    for (;;) {
-      let due: [number, { at: number; run: () => void }] | null = null;
-      for (const entry of timers) {
-        if (entry[1].at <= target && (due === null || entry[1].at < due[1].at)) due = entry;
-      }
-      if (due === null) break;
-      timers.delete(due[0]);
-      now = due[1].at;
-      due[1].run();
-    }
-    now = target;
-  };
-
   return {
-    list,
-    sent,
-    retained,
-    starts,
-    ends,
-    hints,
-    advance,
+    list, sent, retained, starts, ends, hints, clock,
     setPane: (pane: string | null) => { currentPane = pane; },
-    setSendOk: (ok: boolean) => { sendOk = ok; },
-    setGateOpen: (open: boolean) => { gateOpen = open; },
-    setDraftHeld: (held: boolean) => { draftHeld = held; },
-    now: () => now,
+    now: () => clock.now(),
+    advance: (ms: number) => clock.advance(ms),
   };
 }
 
@@ -173,43 +142,18 @@ describe("PaneWaitList hold diagnostics and hint", () => {
   });
 
   it("measures hold wait and hint delay from the first held key rather than an empty provisional list start", () => {
-    let clock = 1_000;
-    let currentPane: string | null = "p1";
-    let nextTimerId = 1;
-    const timers = new Map<number, { at: number; run: () => void }>();
-    const sent: Item[] = [];
-    const ends: HoldOutcome[] = [];
-    const hints: boolean[] = [];
-    const list = new PaneWaitList<Item>({
-      current: () => currentPane,
-      secretNow: () => false,
-      draftHeld: () => false,
-      send: (_pane, item) => { sent.push(item); return true; },
-      retain: () => {},
-      gateOpen: () => true,
-      // Simulate monotonic sub-millisecond clock ticks between consecutive reads.
-      now: () => { clock += 0.01; return clock; },
-      setTimer: (run, ms) => {
-        const id = nextTimerId++;
-        timers.set(id, { at: clock + ms, run });
-        return () => { timers.delete(id); };
-      },
-      isUserInput: (item) => item.automatic !== true,
-      onHoldEnd: (outcome) => { ends.push(outcome); },
-      onHoldHint: (visible) => { hints.push(visible); },
-    });
-
-    list.carrier({ state: "provisional", attempt: 1, deadline: 5_000, now: () => clock });
-    clock = 1_400;
+    // Read a slightly later monotonic time on every sample. Do not fire a timer between samples.
+    const { list, hints, sent, ends, clock, now } = harness({ tick: 0.01 });
+    list.carrier({ state: "provisional", attempt: 1, deadline: 5_000, now });
+    clock.skip(1_400 - now());
     list.push({ text: "x" }, false);
     expect(hints).toEqual([]);
 
-    clock = 1_410;
+    clock.skip(1_410 - now());
     list.carrier({ state: "proven", attempt: 1 });
     expect(hints).toEqual([]);
     expect(sent).toEqual([{ text: "x" }]);
     expect(ends).toEqual([{ count: 1, waitedMs: 10, result: "ok" }]);
-    currentPane = null;
   });
 
   it("honors an explicit historical typeahead timestamp for hint delay and wait duration", () => {

@@ -1,34 +1,20 @@
+import { TestClock } from "../../../../packages/protocol/time.test-helpers.ts";
 import { describe, expect, test } from "bun:test";
 import { createDayStore, localDayKey, msUntilNextLocalMidnight, type DayClock } from "./localDay.ts";
 import { formatChatTimestamp } from "./chatTimestamp.ts";
 import { translate } from "./i18n.ts";
 
 function fakeClock(startMs: number) {
-  let now = startMs;
-  let nextId = 1;
-  const timers = new Map<number, { at: number; fn: () => void }>();
+  const time = new TestClock(startMs);
   const resumers = new Set<() => void>();
   const clock: DayClock = {
-    now: () => now,
-    setTimer: (fn, ms) => { const id = nextId++; timers.set(id, { at: now + ms, fn }); return id; },
-    clearTimer: (handle) => { timers.delete(handle as number); },
+    now: () => time.now(),
+    setTimer: time.timers.setTimeout,
+    clearTimer: time.timers.clearTimeout,
     onResume: (fn) => { resumers.add(fn); return () => resumers.delete(fn); },
   };
-  const advance = (ms: number): void => {
-    const end = now + ms;
-    for (;;) {
-      let due: [number, { at: number; fn: () => void }] | null = null;
-      for (const entry of timers) if (entry[1].at <= end && (due === null || entry[1].at < due[1].at)) due = entry;
-      if (due === null) break;
-      timers.delete(due[0]);
-      now = due[1].at;
-      due[1].fn();
-    }
-    now = end;
-  };
-  const sleep = (ms: number): void => { now += ms; };
   const resume = (): void => { for (const fn of [...resumers]) fn(); };
-  return { clock, advance, sleep, resume, timers, resumers };
+  return { clock, advance: (ms: number) => time.advance(ms), sleep: (ms: number) => time.skip(ms), resume, timers: time.tasks, resumers };
 }
 
 const t = (key: string, vars?: Record<string, string | number>) => translate("en", key, vars);

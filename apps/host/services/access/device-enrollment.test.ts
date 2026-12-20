@@ -12,7 +12,7 @@ import { accountDeviceId } from "../../../../packages/crypto/account-records.ts"
 import type { AccountRowSource } from "../../account/account-devices.ts";
 import { deviceStoreRows } from "../../account/device-store-rows.ts";
 import { PcAccountState } from "../../account/pc-binding.ts";
-import { TestClock } from "../../relay/test-helpers.ts";
+import { TestClock } from "../../../../packages/protocol/time.test-helpers.ts";
 import type { StoredDevice } from "./device-registry.ts";
 import { CODE_TTL_MS, DeviceStore, PAIRING_LINK_MS, PAIRING_USES, PairingFinishingError, PairingRateLimitedError, type PairingFailurePath } from "./devices.ts";
 import { useDeviceFiles, key, type Key, registry, hash, registryFile, rowOnDisk, unreadableRows } from "./device-store.fixture.ts";

@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { exportAccountKey } from "../../../packages/crypto/account-records.ts";
 import type { AccountSnapshot, AccountSnapshotPage } from "../../../packages/protocol/account-snapshot.ts";
 import type { RelayIdentity } from "../relay/identity.ts";
-import { TestClock } from "../relay/test-helpers.ts";
+import { TestClock } from "../../../packages/protocol/time.test-helpers.ts";
 import type { DeviceStore } from "../services/access/devices.ts";
 import { AccountMailbox, AccountServiceRefusal, LISTING_CONFIRMED_MS, type ListingVerdict } from "./mailbox.ts";
 import type { PageAnswer, SnapshotPorts } from "./snapshot-read.ts";

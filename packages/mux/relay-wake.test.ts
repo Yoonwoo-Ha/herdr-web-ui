@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { TestClock } from "../../apps/host/relay/test-helpers.ts";
+import { TestClock } from "../protocol/time.test-helpers.ts";
 import { elapsedClock, startWakeDetector, WAKE_CHECK_MS, WAKE_JUMP_MS } from "./relay-wake.ts";
 
 describe("relay OS sleep/wake detector", () => {

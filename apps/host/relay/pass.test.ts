@@ -3,7 +3,7 @@ import { tempFolders } from "../../../packages/protocol/fs-test-helpers.ts";
 import { signRelayPass } from "../../../packages/protocol/relay-pass.ts";
 import { loadRelayIdentity } from "./identity.ts";
 import { RelayPassKeeper, retryAfterMs } from "./pass.ts";
-import { bounded, deferred, TestClock } from "./test-helpers.ts";
+import { bounded, deferred, TestClock } from "../../../packages/protocol/time.test-helpers.ts";
 
 const newDir = tempFolders("ovis-relay-pass-keeper-");
 afterEach(newDir.removeAll);

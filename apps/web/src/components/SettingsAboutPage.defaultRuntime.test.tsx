@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 
-import type { HerdrRuntimeFacts } from "../../../../packages/protocol/machines.ts";
+import type { HerdrCoreFacts, HerdrRuntimeFacts } from "../../../../packages/protocol/machines.ts";
 import type { MovePlanResponse } from "../../../../packages/protocol/runtime-move.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";
@@ -14,18 +14,37 @@ beforeEach(() => {
   fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => new Response(null, { status: 503 }), { preconnect: () => {} }));
 });
 afterEach(async () => {
-  await page.close();
-  fetchSpy.mockRestore();
+  try { await page.close(); }
+  finally { fetchSpy.mockRestore(); }
 });
 
 const facts = (change: Partial<HerdrRuntimeFacts>): HerdrRuntimeFacts => ({ serving: "herdr", source: "detected", tui: { installed: true, running: true }, app_installed: false, switch_to: "herdr-core", locked: null, ...change });
 
+function showRuntime(version: string, given: HerdrRuntimeFacts, core: HerdrCoreFacts) {
+  return page.render(<SettingsProvider>
+    <RuntimeFacts version={version} runtime={given.serving} core={core} facts={given} bootId={null} onOpenPane={() => {}} />
+  </SettingsProvider>);
+}
+
+for (const [flag, version, selector, message] of [
+  ["newer_waiting", "0.1.18", "[data-newer-hc]", "A newer terminal engine is installed; it will be used the next time the engine starts."],
+  ["login_env_missing", "0.1.23", "[data-login-env]", "Terminals pick up your login environment the next time the engine starts."],
+] as const) {
+  test(`${flag} shows the next-start notice without adding an action`, async () => {
+    const desktop = facts({ serving: "herdr-core", tui: { installed: false, running: false }, app_installed: true, switch_to: null, locked: "desktop" });
+    const core = { version: "0.1.23", session: "ovis", running: true };
+    const buttons = () => page.container.querySelectorAll("button").length;
+    await showRuntime(version, desktop, core);
+    expect(page.container.querySelector("[data-newer-hc], [data-login-env]")).toBeNull();
+    const before = buttons();
+    await showRuntime(version, desktop, { ...core, [flag]: true });
+    expect(page.one(selector).textContent).toBe(message);
+    expect(buttons()).toBe(before);
+  });
+}
+
 async function defaultsShown(given: HerdrRuntimeFacts): Promise<(string | null)[]> {
-  await page.render(
-    <SettingsProvider>
-      <RuntimeFacts version="0.5.16" runtime={given.serving} core={{ version: "0.1.23", session: "test", running: false }} facts={given} bootId={null} onOpenPane={() => {}} />
-    </SettingsProvider>,
-  );
+  await showRuntime("0.5.16", given, { version: "0.1.23", session: "test", running: false });
   // a marked tag that shows nothing counts as no tag
   return [...page.container.querySelectorAll("[data-default-runtime]")].map((element) => element.textContent === "" ? null : element.getAttribute("data-default-runtime"));
 }
@@ -41,13 +60,7 @@ test("tags no runtime as the default for an older server that does not say which
   expect(await defaultsShown(facts({}))).toEqual([]);
 });
 
-async function renderOlderCore(): Promise<void> {
-  await page.render(
-    <SettingsProvider>
-      <RuntimeFacts version="0.9.3" runtime="herdr" core={{ version: "0.1.22", session: "test", running: true }} facts={facts({ switch_to: null })} bootId={null} onOpenPane={() => {}} />
-    </SettingsProvider>,
-  );
-}
+const renderOlderCore = () => showRuntime("0.9.3", facts({ switch_to: null }), { version: "0.1.22", session: "test", running: true });
 
 test("an older installed core shows the required version without a switch action", async () => {
   await renderOlderCore();

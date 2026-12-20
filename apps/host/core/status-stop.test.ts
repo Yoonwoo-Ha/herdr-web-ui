@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { ServerMessage } from "../../../packages/protocol/protocol.ts";
 import { connectionData, type Client } from "./connections.ts";
 import { createServer } from "../index.ts";
-import { bounded, deferred } from "../relay/test-helpers.ts";
+import { bounded, deferred } from "../../../packages/protocol/time.test-helpers.ts";
 import { LOCAL_MACHINE, type Machine } from "../../../packages/protocol/machines.ts";
 
 const result = { snapshot: { panes: [], agents: [], workspaces: [], tabs: [], layouts: [], protocol: 1, version: "fixture" } };

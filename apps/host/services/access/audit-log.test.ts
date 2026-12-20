@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Link } from "../../../../packages/fap-link/link.ts";
 import type { Access } from "./access.ts";
 import { RETRY } from "../fap/ops.ts";
-import { bounded } from "../../relay/test-helpers.ts";
+import { bounded } from "../../../../packages/protocol/time.test-helpers.ts";
 import { AUDIT_FILE, AuditLog, auditActor, auditStatus, auditTail, auditedLink, firstWord, type AuditActor } from "./audit-log.ts";
 
 const dirs: string[] = [];

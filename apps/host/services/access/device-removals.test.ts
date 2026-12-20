@@ -13,7 +13,7 @@ import type { DeviceRemovedEvent } from "../../../../packages/protocol/protocol.
 import { accountRowsFor } from "../../account/account-row-source.ts";
 import { deviceStoreRows } from "../../account/device-store-rows.ts";
 import { PcAccountState } from "../../account/pc-binding.ts";
-import { TestClock } from "../../relay/test-helpers.ts";
+import { TestClock } from "../../../../packages/protocol/time.test-helpers.ts";
 import type { StoredDevice } from "./device-registry.ts";
 import { CODE_TTL_MS, DeviceStore, PAIRING_LINK_MS, PAIRING_USES } from "./devices.ts";
 import { TailnetNodes } from "./tailnet-nodes.ts";

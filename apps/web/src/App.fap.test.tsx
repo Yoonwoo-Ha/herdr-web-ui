@@ -1,10 +1,11 @@
 import { waitForDom } from "./lib/fap/thread.fixture.ts";
-import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { act } from "react";
 
 import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { indexedAccountStore } from "../../../packages/account/store.ts";
 import { App } from "./App.tsx";
+import { installAppGlobals } from "./lib/appWindow.fixture.ts";
 import { DeviceNoticeWire, NOTICE_SNAPSHOT } from "./lib/deviceNoticeWire.fixture.ts";
 import { fapSocketPath } from "./lib/fap/link.ts";
 import { canShowFapPane, useFapSurface } from "./lib/useFapSurface.ts";
@@ -57,20 +58,16 @@ const HELLO_FULL = {
 };
 
 describe("App FAP surface integration", () => {
-  let page: Page;
-
-  beforeEach(() => {
-    page = openPage("http://localhost:4884/");
+  function surfacePage(url = "http://localhost:4884/") {
+    const page = openPage(url);
     holdIntervals(page.window);
-  });
-
-  afterEach(async () => {
-    await page.close();
-  });
+    return Object.assign(page, { [Symbol.asyncDispose]: () => page.close() });
+  }
 
   async function mountApp(
     url: string,
     check: (ctx: {
+      readonly page: Page;
       readonly fapSockets: FakeFapWire[];
       readonly nextFapSocket: (timeoutMs?: number) => Promise<FakeFapWire>;
     }) => Promise<void>,
@@ -81,20 +78,7 @@ describe("App FAP surface integration", () => {
       readonly dock?: boolean;
     },
   ): Promise<void> {
-    await page.close();
-    page = openPage(url);
-    holdIntervals(page.window);
-
-    const undo: Array<() => void> = [];
-    const install = (key: string, value: unknown): void => {
-      const previous = Object.getOwnPropertyDescriptor(globalThis, key);
-      undo.push(() => {
-        if (previous) Object.defineProperty(globalThis, key, previous);
-        else Reflect.deleteProperty(globalThis, key);
-      });
-      Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-    };
-
+    await using page = surfacePage(url);
     const fapSockets: FakeFapWire[] = [];
     const socketWaiters: Array<(wire: FakeFapWire) => void> = [];
     let nextSocketIndex = 0;
@@ -187,85 +171,58 @@ describe("App FAP surface integration", () => {
       }
     }
 
+    const { window } = page;
+    const matchesQuery = (query: string): boolean => query === "(min-width: 769px)" || query === "(hover: hover) and (pointer: fine)" || (options?.dock === true && query === "(min-width: 980px)");
+    const matchMedia = (query: string) => Object.assign(new EventTarget(), { matches: matchesQuery(query), media: query });
+    Object.defineProperty(window, "matchMedia", { configurable: true, value: matchMedia });
+    window.happyDOM.setViewport({ width: 1440, height: 900 });
+    Object.defineProperty(window.history, "go", { configurable: true, value: () => {} });
+    page.setGlobals({ matchMedia, HTMLInputElement: window.HTMLInputElement, HTMLTextAreaElement: window.HTMLTextAreaElement });
+    installAppGlobals(page, MixedWebSocket);
+
+    using _terminal = spyOn(GhosttyTerminal.prototype, "open").mockImplementation(() => {});
+    using _account = spyOn(indexedAccountStore, "get").mockResolvedValue(undefined);
+    using _fetch = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (input: RequestInfo | URL) => {
+          const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+          const { pathname } = new URL(rawUrl, window.location.href);
+          if (pathname === "/api/health") {
+            return Response.json({
+              auth: { required: false, authenticated: true, role: "drive" },
+              herdr: { version: "0.9.5", protocol: 22 },
+              web_ui: { boot_id: "boot-fap-test", revision: "test" },
+            });
+          }
+          if (pathname === "/api/machines") {
+            return Response.json({
+              machines: [
+                {
+                  id: "local",
+                  name: "Test PC",
+                  kind: "local",
+                  enabled: true,
+                  state: "connected",
+                  error: null,
+                  snapshot: baseSnapshot,
+                },
+                ...(options?.extraMachines ?? []),
+              ],
+            });
+          }
+          return new Response(null, { status: 404 });
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      ),
+    );
+
+    window.localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" }));
+    storeSelection(options?.initialMachineId ?? "local", options?.initialPaneId ?? "p1");
     try {
-      const { window } = page;
-      const matchesQuery = (query: string): boolean => query === "(min-width: 769px)" || query === "(hover: hover) and (pointer: fine)" || (options?.dock === true && query === "(min-width: 980px)");
-      const matchMedia = (query: string) => Object.assign(new EventTarget(), { matches: matchesQuery(query), media: query });
-      Object.defineProperty(window, "matchMedia", { configurable: true, value: matchMedia });
-      window.happyDOM.setViewport({ width: 1440, height: 900 });
-      Object.defineProperty(window.document, "hasFocus", { configurable: true, value: () => true });
-      Object.defineProperty(window.navigator, "platform", { configurable: true, value: "Linux" });
-      install("localStorage", window.localStorage);
-      install("sessionStorage", window.sessionStorage);
-      install("location", window.location);
-      install("history", window.history);
-      Object.defineProperty(window.history, "go", { configurable: true, value: () => {} });
-      install("matchMedia", matchMedia);
-      install("HTMLElement", window.HTMLElement);
-      install("HTMLInputElement", window.HTMLInputElement);
-      install("HTMLTextAreaElement", window.HTMLTextAreaElement);
-      install("Element", window.Element);
-      install("Node", window.Node);
-      install("requestAnimationFrame", window.requestAnimationFrame.bind(window));
-      install("cancelAnimationFrame", window.cancelAnimationFrame.bind(window));
-      install("MutationObserver", class { observe() {} disconnect() {} });
-      install("ResizeObserver", class { observe() {} disconnect() {} });
-      install("WebSocket", MixedWebSocket);
-      install("EventSource", class extends EventTarget { close() {} });
-      install("__HERDR_TEST_HOOKS__", false);
-
-      const terminal = spyOn(GhosttyTerminal.prototype, "open").mockImplementation(() => {});
-      undo.push(() => terminal.mockRestore());
-      const account = spyOn(indexedAccountStore, "get").mockResolvedValue(undefined);
-      undo.push(() => account.mockRestore());
-      const fetch = spyOn(globalThis, "fetch").mockImplementation(
-        Object.assign(
-          async (input: RequestInfo | URL) => {
-            const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-            const { pathname } = new URL(rawUrl, window.location.href);
-            if (pathname === "/api/health") {
-              return Response.json({
-                auth: { required: false, authenticated: true, role: "drive" },
-                herdr: { version: "0.9.5", protocol: 22 },
-                web_ui: { boot_id: "boot-fap-test", revision: "test" },
-              });
-            }
-            if (pathname === "/api/machines") {
-              return Response.json({
-                machines: [
-                  {
-                    id: "local",
-                    name: "Test PC",
-                    kind: "local",
-                    enabled: true,
-                    state: "connected",
-                    error: null,
-                    snapshot: baseSnapshot,
-                  },
-                  ...(options?.extraMachines ?? []),
-                ],
-              });
-            }
-            return new Response(null, { status: 404 });
-          },
-          { preconnect: globalThis.fetch.preconnect },
-        ),
-      );
-      undo.push(() => fetch.mockRestore());
-
-      window.localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" }));
-      storeSelection(options?.initialMachineId ?? "local", options?.initialPaneId ?? "p1");
       await page.render(<SettingsProvider><App /></SettingsProvider>);
-      try {
-        await check({
-          fapSockets,
-          nextFapSocket,
-        });
-      } finally {
-        await page.render(null);
-      }
+      await check({ page, fapSockets, nextFapSocket });
     } finally {
-      for (const step of undo.reverse()) step();
+      await page.render(null);
     }
   }
 
@@ -328,6 +285,7 @@ describe("App FAP surface integration", () => {
   });
 
   it("keeps an unbound deep link until landing and clears a bound thread when the last workspace closes", async () => {
+    await using page = surfacePage();
     let tabs!: ReturnType<typeof useFapSurface>;
     function Probe({ scope }: { scope?: string }) {
       tabs = useFapSurface(scope, false);
@@ -345,6 +303,7 @@ describe("App FAP surface integration", () => {
   });
 
   it("preserves titles and siblings on same-workspace history navigation and isolates a new workspace landing", async () => {
+    await using page = surfacePage();
     let tabs!: ReturnType<typeof useFapSurface>;
     function Probe({ scope }: { scope: string }) {
       tabs = useFapSurface(scope, false);
@@ -363,7 +322,7 @@ describe("App FAP surface integration", () => {
   });
 
   it("offers threads without connecting until opened, and routes FAP popstate through useAddressBar", async () => {
-    await mountApp("http://localhost:4884/", async ({ fapSockets, nextFapSocket }) => {
+    await mountApp("http://localhost:4884/", async ({ page, fapSockets, nextFapSocket }) => {
       await waitForDom(
         page,
         () => document.body.querySelector('[role="tablist"][aria-label="Tabs of Alpha"]'),
@@ -413,7 +372,7 @@ describe("App FAP surface integration", () => {
   });
 
   it("opens from the header beside the same native pane and lets the user expand or dismiss the panel", async () => {
-    await mountApp("http://localhost:4884/?pane=p1", async ({ fapSockets, nextFapSocket }) => {
+    await mountApp("http://localhost:4884/?pane=p1", async ({ page, fapSockets, nextFapSocket }) => {
       const toggle = await waitForDom(page, () => document.querySelector<HTMLButtonElement>('[data-testid="fap-toggle-btn"]'), "background button");
       const pane = await waitForDom(page, () => document.querySelector(".pane-split"), "native pane");
       expect(fapSockets).toHaveLength(0);
@@ -439,7 +398,7 @@ describe("App FAP surface integration", () => {
   });
 
   it("opens the local task journal directly without probing the optional agent host", async () => {
-    await mountApp("http://localhost:4884/?pane=p1&fap=tasks", async ({ fapSockets }) => {
+    await mountApp("http://localhost:4884/?pane=p1&fap=tasks", async ({ page, fapSockets }) => {
       const tasks = await waitForDom(page, () => document.querySelector<HTMLButtonElement>('[data-testid="fap-tasks-tab"]'), "task tab");
       expect(tasks.getAttribute("aria-pressed")).toBe("true");
       expect(fapSockets).toHaveLength(0);
@@ -448,7 +407,7 @@ describe("App FAP surface integration", () => {
   });
 
   it("switches between open thread views, closes a tab without closing its agent and forgets tabs on workspace changes", async () => {
-    await mountApp("http://localhost:4884/?pane=p1&fap_thread=alpha", async ({ nextFapSocket, fapSockets }) => {
+    await mountApp("http://localhost:4884/?pane=p1&fap_thread=alpha", async ({ page, nextFapSocket, fapSockets }) => {
       const click = async (selector: string) => {
         const button = await waitForDom(page, () => document.querySelector<HTMLButtonElement>(selector), selector);
         await act(async () => { button.click(); });
@@ -487,7 +446,7 @@ describe("App FAP surface integration", () => {
   it("lazily mounts FapThreadView on ?fap=1, creates a thread, toggles back to terminals, and closes when picking a pane", async () => {
     await mountApp(
       "http://localhost:4884/?fap=1&fap_harness=claude&fap_cwd=/work/demo",
-      async ({ nextFapSocket }) => {
+      async ({ page, nextFapSocket }) => {
         await waitForDom(page, () => document.body.querySelector('[data-testid="fap-launcher"]'), "FAP launcher");
         expect(document.body.querySelector('[data-testid="fap-toggle-btn"]')).not.toBeNull();
 
@@ -607,7 +566,7 @@ describe("App FAP surface integration", () => {
     // With a remote PC pane active, launching local FAP view must NOT prefill the remote pane's cwd.
     await mountApp(
       "http://localhost:4884/?machine=remote-pc&pane=rp1&fap=1",
-      async ({ nextFapSocket }) => {
+      async ({ page, nextFapSocket }) => {
         await waitForDom(
           page,
           () => document.body.querySelector('[data-pane="rp1"]'),
@@ -629,7 +588,7 @@ describe("App FAP surface integration", () => {
     // With a local pane active, launching local FAP view DOES prefill the local pane's cwd.
     await mountApp(
       "http://localhost:4884/?pane=p1&fap=1",
-      async ({ nextFapSocket }) => {
+      async ({ page, nextFapSocket }) => {
         await waitForDom(
           page,
           () => document.body.querySelector('[data-pane="p1"]'),

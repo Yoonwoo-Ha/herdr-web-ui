@@ -9,7 +9,7 @@ import { join } from "node:path";
 import type { DevicePairedEvent } from "../../../../packages/protocol/protocol.ts";
 import type { AccountRow, AccountRowSource } from "../../account/account-devices.ts";
 import { PcAccountState } from "../../account/pc-binding.ts";
-import { TestClock } from "../../relay/test-helpers.ts";
+import { TestClock } from "../../../../packages/protocol/time.test-helpers.ts";
 import type { StoredDevice } from "./device-registry.ts";
 import { DeviceStore } from "./devices.ts";
 import { useDeviceFiles, publicKey as key, registryFile } from "./device-store.fixture.ts";

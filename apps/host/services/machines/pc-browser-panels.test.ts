@@ -4,7 +4,7 @@ import { pcPanels, type BrowserPanel } from "../../../../packages/protocol/brows
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import type { CompletionTracker } from "../../panes/completion.ts";
-import { bounded } from "../../relay/test-helpers.ts";
+import { bounded } from "../../../../packages/protocol/time.test-helpers.ts";
 import { handleMachineRequest } from "../../routes/machine-api.ts";
 import { withTestServer } from "../../server-test-helpers.ts";
 import type { PushService } from "../notify/push-payload.ts";

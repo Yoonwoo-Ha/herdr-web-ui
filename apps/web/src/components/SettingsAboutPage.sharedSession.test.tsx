@@ -9,11 +9,10 @@ import { RuntimeFacts } from "./SettingsAboutPage.tsx";
 let page: Page;
 let fetchSpy: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
 // the confirm dialog's focus trap reads these as globals, as a browser has them
-const browserGlobals = ["HTMLElement", "Element", "Node", "Event", "KeyboardEvent", "MouseEvent"] as const;
-const saved = new Map(browserGlobals.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
 function open(): void {
   page = openPage();
-  for (const key of browserGlobals) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value: page.window[key] });
+  const { Event, KeyboardEvent, MouseEvent } = page.window;
+  page.setGlobals({ Event, KeyboardEvent, MouseEvent });
 }
 beforeEach(() => {
   open();
@@ -21,12 +20,8 @@ beforeEach(() => {
   fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => new Response(null, { status: 503 }), { preconnect: () => {} }));
 });
 afterEach(async () => {
-  await page.close();
-  fetchSpy.mockRestore();
-  for (const [key, descriptor] of saved) {
-    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-    else Reflect.deleteProperty(globalThis, key);
-  }
+  try { await page.close(); }
+  finally { fetchSpy.mockRestore(); }
 });
 
 const facts: HerdrRuntimeFacts = { serving: "herdr-core", source: "detected", tui: { installed: false, running: false }, app_installed: true, switch_to: null, locked: "desktop" };

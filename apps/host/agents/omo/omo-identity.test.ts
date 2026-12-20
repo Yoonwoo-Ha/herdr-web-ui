@@ -1,22 +1,11 @@
 import { expect, it } from "bun:test";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
-import { mkdirSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
+import { readlinkSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { heldRuntime, omoProcessIdentity, omoSessionFolder, omoTranscriptsOfCwd, selectOmoTranscript } from "./omo.ts";
-import { processStartedAt } from "../../platform/process-start.ts";
+import { holdSession, writeSession } from "./session.fixture.ts";
 
-const holdRecord = (dir: string, id: string, pid: number, record: object): void => {
-  const holders = join(dir, "session-holders", encodeURIComponent(id));
-  mkdirSync(holders, { recursive: true });
-  writeFileSync(join(holders, `${pid}.json`), JSON.stringify(record));
-};
-const writeSession = (dir: string, id: string, cwd: string): string => {
-  mkdirSync(dir, { recursive: true });
-  const path = join(dir, `2026-10-02T16-47-10-905Z_${id}.jsonl`);
-  writeFileSync(path, JSON.stringify({ type: "session", id, cwd, timestamp: "2026-10-02T16:47:10.905Z" }) + "\n");
-  return path;
-};
 const info = (processes: { pid: number; argv?: string[]; cwd?: string }[]) => ({ process_info: { foreground_processes: processes } });
 const NEUTRAL = ["/opt/team-ai/bin/run"];
 
@@ -27,7 +16,7 @@ it.skipIf(process.platform !== "linux")("prefers the OS cwd over stale pane dire
   const cwd = readlinkSync(`/proc/${pid}/cwd`);
   const agentDir = join(root, "agent");
   const dir = join(agentDir, "sessions", omoSessionFolder(cwd));
-  holdRecord(dir, "held", pid, { pid, processStartedAtMs: processStartedAt(pid), cwd });
+  holdSession(dir, "held", pid, cwd);
   const written = writeSession(dir, "held", cwd);
   writeSession(dir, "unheld", cwd);
   const pane = { pane_id: "w:p1", cwd: join(root, "stale-pane"), foreground_cwd: join(root, "stale-foreground") } as HerdrPane;
@@ -37,7 +26,7 @@ it.skipIf(process.platform !== "linux")("prefers the OS cwd over stale pane dire
   expect(resolved?.pending).toBeNull();
 }));
 
-it("keeps a held claim's store when its own file cannot be read as a candidate", () => withTempDir("herdr-omo-scope-", (rawFolder) => {
+it.each(["unreadable", "not written"] as const)("never takes another store's same-id session when the held file is %s", (state) => withTempDir("herdr-omo-scope-", (rawFolder) => {
   const root = realpathSync(rawFolder);
   const home = join(root, "home");
   const cwd = join(root, "project");
@@ -45,35 +34,15 @@ it("keeps a held claim's store when its own file cannot be read as a candidate",
   const dirA = join(storeA, "sessions", omoSessionFolder(cwd));
   const dirB = join(home, ".omo", "agent", "sessions", omoSessionFolder(cwd));
   const pid = process.pid;
-  holdRecord(dirA, "sess-x", pid, { pid, processStartedAtMs: processStartedAt(pid), cwd });
-  writeFileSync(join(dirA, "2026-10-02T16-47-10-905Z_sess-x.jsonl"), "{");
-  writeSession(dirB, "sess-x", cwd);
-  const pane = { pane_id: "w:p1", cwd } as HerdrPane;
-  const infos = new Map([[pane.pane_id, info([{ pid, argv: NEUTRAL, cwd }, { pid: process.ppid, argv: ["node", "/opt/omo/bin/omo.js"], cwd }])]]);
-  const envOf = (pid: number) => pid === process.pid ? [`OMO_CODING_AGENT_DIR=${storeA}`] : ["PATH=/bin"];
-  const out = omoTranscriptsOfCwd(cwd, [pane], infos, home, envOf).get(pane.pane_id);
-  // the claim still binds store A: B's same-id file is another session, and the pane
-  // reports nothing — not the other store's transcript
-  expect(out?.path).toBeNull();
-  expect(out?.pending).toBeNull();
-}));
-
-it("keeps a truly pending held id pending while another store has the id written", () => withTempDir("herdr-omo-pending-scope-", (rawFolder) => {
-  const root = realpathSync(rawFolder);
-  const home = join(root, "home");
-  const cwd = join(root, "project");
-  const storeA = join(root, "a", "agent");
-  const dirA = join(storeA, "sessions", omoSessionFolder(cwd));
-  const dirB = join(home, ".omo", "agent", "sessions", omoSessionFolder(cwd));
-  const pid = process.pid;
-  holdRecord(dirA, "sess-x", pid, { pid, processStartedAtMs: processStartedAt(pid), cwd });
+  holdSession(dirA, "sess-x", pid, cwd);
+  if (state === "unreadable") writeFileSync(join(dirA, "2026-10-02T16-47-10-905Z_sess-x.jsonl"), "{");
   writeSession(dirB, "sess-x", cwd);
   const pane = { pane_id: "w:p1", cwd } as HerdrPane;
   const infos = new Map([[pane.pane_id, info([{ pid, argv: NEUTRAL, cwd }, { pid: process.ppid, argv: ["node", "/opt/omo/bin/omo.js"], cwd }])]]);
   const envOf = (pid: number) => pid === process.pid ? [`OMO_CODING_AGENT_DIR=${storeA}`] : ["PATH=/bin"];
   const out = omoTranscriptsOfCwd(cwd, [pane], infos, home, envOf).get(pane.pane_id);
   expect(out?.path).toBeNull();
-  expect(out?.pending).toBe("sess-x");
+  expect(out?.pending).toBe(state === "unreadable" ? null : "sess-x");
 }));
 
 it("binds a structured claim to its store and a legacy string claim to none", () => {
@@ -96,8 +65,8 @@ it("fails closed when one pane holds two different sessions", () => withTempDir(
   const storeA = join(root, "a", "agent");
   const dirA = join(storeA, "sessions", omoSessionFolder(cwd));
   const pid = process.pid;
-  holdRecord(dirA, "sess-1", pid, { pid, processStartedAtMs: processStartedAt(pid), cwd });
-  holdRecord(dirA, "sess-2", pid, { pid, processStartedAtMs: processStartedAt(pid), cwd });
+  holdSession(dirA, "sess-1", pid, cwd);
+  holdSession(dirA, "sess-2", pid, cwd);
   writeSession(dirA, "sess-1", cwd);
   writeSession(dirA, "sess-2", cwd);
   const pane = { pane_id: "w:p1", cwd } as HerdrPane;
@@ -107,27 +76,32 @@ it("fails closed when one pane holds two different sessions", () => withTempDir(
   expect(out?.pending).toBeNull();
 }));
 
-it("lets an ambiguous peer's claims still block a pane claiming a known file", () => withTempDir("herdr-omo-peer-block-", (rawFolder) => {
+it.each(["shared", "moved", "ambiguous peer"] as const)("rejects two claims to one session file with %s ownership", (mode) => withTempDir("herdr-omo-conflict-", (rawFolder) => {
   const root = realpathSync(rawFolder);
   const home = join(root, "home");
   const cwd = join(root, "project");
-  const storeA = join(root, "a", "agent");
-  const dirA = join(storeA, "sessions", omoSessionFolder(cwd));
-  const pidA = process.pid;
-  const pidB = process.ppid;
-  holdRecord(dirA, "shared", pidA, { pid: pidA, processStartedAtMs: processStartedAt(pidA), cwd });
-  holdRecord(dirA, "shared", pidB, { pid: pidB, processStartedAtMs: processStartedAt(pidB), cwd });
-  holdRecord(dirA, "other", pidB, { pid: pidB, processStartedAtMs: processStartedAt(pidB), cwd });
-  writeSession(dirA, "shared", cwd);
-  writeSession(dirA, "other", cwd);
-  const panes = [{ pane_id: "w:p1", cwd } as HerdrPane, { pane_id: "w:p2", cwd } as HerdrPane];
+  const store = join(root, "agent");
+  const dir = join(store, "sessions", omoSessionFolder(cwd));
+  const first = { pane_id: "w:p1", cwd: mode === "moved" ? join(root, "earlier") : cwd } as HerdrPane;
+  const second = { pane_id: "w:p2", cwd } as HerdrPane;
+  const argv = mode === "shared" ? ["/opt/team-ai/run"] : NEUTRAL;
   const infos = new Map([
-    ["w:p1", info([{ pid: pidA, argv: NEUTRAL, cwd }])],
-    ["w:p2", info([{ pid: pidB, argv: NEUTRAL, cwd }])],
+    [first.pane_id, info([{ pid: process.pid, argv, cwd }])],
+    [second.pane_id, info([{ pid: process.ppid, argv, cwd }])],
   ]);
-  const out = omoTranscriptsOfCwd(cwd, panes, infos, home, () => [`OMO_CODING_AGENT_DIR=${storeA}`]);
-  expect(out.get("w:p1")?.path).toBeNull();
-  expect(out.get("w:p2")?.path).toBeNull();
+  holdSession(dir, "shared", process.pid, cwd);
+  const path = writeSession(dir, "shared", cwd);
+  const read = () => omoTranscriptsOfCwd(cwd, [first, second], infos, home, () => [`OMO_CODING_AGENT_DIR=${store}`]);
+  // Establish the unique owner before the second holder makes the result ambiguous.
+  expect(read().get(first.pane_id)?.path).toBe(realpathSync(path));
+  holdSession(dir, "shared", process.ppid, cwd);
+  if (mode === "ambiguous peer") {
+    holdSession(dir, "other", process.ppid, cwd);
+    writeSession(dir, "other", cwd);
+  }
+  const out = read();
+  expect(out.get(first.pane_id)?.path).toBeNull();
+  expect(out.get(second.pane_id)?.path).toBeNull();
 }));
 
 it("rejects a holder the pane's cwd names when the process runs elsewhere", () => withTempDir("herdr-omo-cwd-win-", (rawFolder) => {
@@ -139,9 +113,9 @@ it("rejects a holder the pane's cwd names when the process runs elsewhere", () =
   const dirA = join(storeA, "sessions", omoSessionFolder(cwd));
   const pid = process.pid;
   const env = [`OMO_CODING_AGENT_DIR=${storeA}`];
-  holdRecord(dirA, "stale", pid, { pid, processStartedAtMs: processStartedAt(pid), cwd });
+  holdSession(dirA, "stale", pid, cwd);
   expect(omoProcessIdentity({ pid, argv: NEUTRAL, cwd: other }, cwd, home, () => env)).toBeNull();
-  holdRecord(join(storeA, "sessions", omoSessionFolder(other)), "moved", pid, { pid, processStartedAtMs: processStartedAt(pid), cwd: other });
+  holdSession(join(storeA, "sessions", omoSessionFolder(other)), "moved", pid, other);
   expect(omoProcessIdentity({ pid, argv: NEUTRAL, cwd: other }, cwd, home, () => env))
     .toEqual({ agentDir: storeA, heldIds: ["moved"], custom: true, held: true });
 }));
@@ -154,7 +128,7 @@ it("binds the folder a moved process runs in and resolves the session it holds t
   const storeA = join(root, "a", "agent");
   const dirOther = join(storeA, "sessions", omoSessionFolder(other));
   const pid = process.pid;
-  holdRecord(dirOther, "moved", pid, { pid, processStartedAtMs: processStartedAt(pid), cwd: other });
+  holdSession(dirOther, "moved", pid, other);
   const file = writeSession(dirOther, "moved", other);
   const env = () => [`OMO_CODING_AGENT_DIR=${storeA}`];
   const pane = { pane_id: "w:p1", cwd } as HerdrPane;
@@ -164,26 +138,4 @@ it("binds the folder a moved process runs in and resolves the session it holds t
   const moved = { pane_id: "w:p1", cwd, foreground_cwd: other } as HerdrPane;
   const processCwd = new Map([[moved.pane_id, info([{ pid, argv: NEUTRAL, cwd: other }])]]);
   expect(omoTranscriptsOfCwd(other, [moved], processCwd, home, env).get(moved.pane_id)?.path).toBe(realpathSync(file));
-}));
-
-it("still rejects conflicting claims among peers that moved to one cwd", () => withTempDir("herdr-omo-moved-peers-", (rawFolder) => {
-  const root = realpathSync(rawFolder);
-  const home = join(root, "home");
-  const cwd = join(root, "project");
-  const other = join(root, "other");
-  const storeA = join(root, "a", "agent");
-  const dirOther = join(storeA, "sessions", omoSessionFolder(other));
-  const pidA = process.pid;
-  const pidB = process.ppid;
-  holdRecord(dirOther, "shared", pidA, { pid: pidA, processStartedAtMs: processStartedAt(pidA), cwd: other });
-  holdRecord(dirOther, "shared", pidB, { pid: pidB, processStartedAtMs: processStartedAt(pidB), cwd: other });
-  writeSession(dirOther, "shared", other);
-  const panes = [{ pane_id: "w:p1", cwd } as HerdrPane, { pane_id: "w:p2", cwd: other } as HerdrPane];
-  const infos = new Map([
-    ["w:p1", info([{ pid: pidA, argv: NEUTRAL, cwd: other }])],
-    ["w:p2", info([{ pid: pidB, argv: NEUTRAL, cwd: other }])],
-  ]);
-  const out = omoTranscriptsOfCwd(other, panes, infos, home, () => [`OMO_CODING_AGENT_DIR=${storeA}`]);
-  expect(out.get("w:p1")?.path).toBeNull();
-  expect(out.get("w:p2")?.path).toBeNull();
 }));

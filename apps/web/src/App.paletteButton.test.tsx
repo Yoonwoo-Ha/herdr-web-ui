@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { indexedAccountStore } from "../../../packages/account/store.ts";
+import { installAppGlobals } from "./lib/appWindow.fixture.ts";
 import { DeviceNoticeWire, NOTICE_SNAPSHOT } from "./lib/deviceNoticeWire.fixture.ts";
 import { GhosttyTerminal } from "./lib/ghostty/terminal.ts";
 import { holdIntervals, openPage, type Page } from "./lib/page.fixture.ts";
@@ -38,11 +39,6 @@ describe("header palette button visibility (#3447 item 5a)", () => {
   });
 
   async function renderApp(width: number, sidebarRows: "one" | "two", check: () => Promise<void> | void): Promise<void> {
-    const originals = new Map<string, PropertyDescriptor | undefined>();
-    const install = (key: string, value: unknown): void => {
-      originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-      Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-    };
     const { window } = page;
     const matchesQuery = (query: string): boolean => {
       if (query === "(min-width: 769px)") return width >= 769;
@@ -53,26 +49,9 @@ describe("header palette button visibility (#3447 item 5a)", () => {
     const matchMedia = (query: string) => Object.assign(new EventTarget(), { matches: matchesQuery(query), media: query });
     Object.defineProperty(window, "matchMedia", { configurable: true, value: matchMedia });
     window.happyDOM.setViewport({ width, height: width >= 769 ? 900 : 844 });
-    Object.defineProperty(window.document, "hasFocus", { configurable: true, value: () => true });
-    Object.defineProperty(window.navigator, "platform", { configurable: true, value: "Linux" });
-    install("localStorage", window.localStorage);
-    install("sessionStorage", window.sessionStorage);
-    install("location", window.location);
-    install("history", window.history);
     Object.defineProperty(window.history, "go", { configurable: true, value: () => {} });
-    install("matchMedia", matchMedia);
-    install("HTMLElement", window.HTMLElement);
-    install("HTMLInputElement", window.HTMLInputElement);
-    install("HTMLTextAreaElement", window.HTMLTextAreaElement);
-    install("Element", window.Element);
-    install("Node", window.Node);
-    install("requestAnimationFrame", window.requestAnimationFrame.bind(window));
-    install("cancelAnimationFrame", window.cancelAnimationFrame.bind(window));
-    install("MutationObserver", class { observe() {} disconnect() {} });
-    install("ResizeObserver", class { observe() {} disconnect() {} });
-    install("WebSocket", DeviceNoticeWire);
-    install("EventSource", class extends EventTarget { close() {} });
-    install("__HERDR_TEST_HOOKS__", false);
+    page.setGlobals({ matchMedia, HTMLInputElement: window.HTMLInputElement, HTMLTextAreaElement: window.HTMLTextAreaElement });
+    installAppGlobals(page, DeviceNoticeWire);
 
     const styleEl = window.document.createElement("style");
     styleEl.textContent = [
@@ -81,9 +60,9 @@ describe("header palette button visibility (#3447 item 5a)", () => {
     ].join("\n");
     window.document.head.appendChild(styleEl);
 
-    const terminal = spyOn(GhosttyTerminal.prototype, "open").mockImplementation(() => {});
-    const account = spyOn(indexedAccountStore, "get").mockResolvedValue(undefined);
-    const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: RequestInfo | URL) => {
+    using _terminal = spyOn(GhosttyTerminal.prototype, "open").mockImplementation(() => {});
+    using _account = spyOn(indexedAccountStore, "get").mockResolvedValue(undefined);
+    using _fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: RequestInfo | URL) => {
       const { pathname } = new URL(String(input), window.location.href);
       if (pathname === "/api/health") return Response.json({ auth: { required: false, authenticated: true, role: "drive" }, herdr: { version: "0.9.5", protocol: 22 } });
       if (pathname === "/api/machines") return Response.json({ machines: [
@@ -99,13 +78,6 @@ describe("header palette button visibility (#3447 item 5a)", () => {
       await check();
     } finally {
       await page.render(null);
-      terminal.mockRestore();
-      account.mockRestore();
-      fetch.mockRestore();
-      for (const [key, previous] of originals) {
-        if (previous) Object.defineProperty(globalThis, key, previous);
-        else Reflect.deleteProperty(globalThis, key);
-      }
     }
   }
 

@@ -10,7 +10,7 @@ import { KeyRefused } from "./prompt-answer-keys.ts";
 import { parseInteractivePrompt, type PromptRequestOptions, shownPromptText } from "./prompt-read.ts";
 import { handlePromptRequest } from "./prompt.ts";
 import { sessionSnapshot } from "../herdr/client.ts";
-import { TestClock } from "../relay/test-helpers.ts";
+import { TestClock } from "../../../packages/protocol/time.test-helpers.ts";
 
 /**
  * An answer's deadline on a clock of the test's own: it passes only when `lapse()` says so, at the exact call the test

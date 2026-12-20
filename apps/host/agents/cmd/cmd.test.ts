@@ -45,18 +45,17 @@ describe("Command Code's session store holds the transcript a pane reads", () =>
     expect(cmdSlug("/")).toBe("root");
   });
 
-  it("accepts a session file inside the store", () => {
+  // Pi exercises the shared transcript-store path checks. Here use Command Code's flat project directory.
+  it("accepts a flat session only inside its own project", () => {
     const path = session("inside");
     expect(cmdTranscriptInStore(path, project)).toBe(path);
-  });
-
-  it("refuses paths that leave the store", () => {
-    const outside = join(root, "elsewhere.jsonl");
-    writeFileSync(outside, "{}\n");
-    expect(cmdTranscriptInStore(outside, project)).toBeNull();
-    expect(cmdTranscriptInStore(join(project, "..", "elsewhere.jsonl"), project)).toBeNull();
-    expect(cmdTranscriptInStore(project, project)).toBeNull();
-    expect(cmdTranscriptInStore(join(root, "missing.jsonl"), project)).toBeNull();
+    const sibling = join(root, "projects", "sibling");
+    mkdirSync(sibling);
+    expect(cmdTranscriptInStore(path, sibling)).toBeNull();
+    expect(unwrittenSession(join(sibling, "fresh.jsonl"), project)).toBeNull();
+    expect(unwrittenSession(path, project)).toBeNull();
+    const fresh = join(project, "fresh.jsonl");
+    expect(unwrittenSession(fresh, project)).toEqual({ id: "fresh", path: fresh });
   });
 
   it.skipIf(!canSymlink)("refuses a link out of the store", () => {
@@ -65,20 +64,7 @@ describe("Command Code's session store holds the transcript a pane reads", () =>
     const link = join(project, "link.jsonl");
     symlinkSync(outside, link);
     expect(cmdTranscriptInStore(link, project)).toBeNull();
-  });
-
-  it("refuses a directory and a file that is not jsonl", () => {
-    mkdirSync(join(project, "dir.jsonl"), { recursive: true });
-    expect(cmdTranscriptInStore(join(project, "dir.jsonl"), project)).toBeNull();
-    writeFileSync(join(project, "notes.txt"), "{}\n");
-    expect(cmdTranscriptInStore(join(project, "notes.txt"), project)).toBeNull();
-  });
-
-  it("names a session Command Code has not written yet only when its path is in the store", () => {
-    expect(unwrittenSession(join(project, "fresh.jsonl"), project)).toEqual({ id: "fresh", path: join(project, "fresh.jsonl") });
-    expect(unwrittenSession(session("written"), project)).toBeNull();
-    expect(unwrittenSession(join(root, "missing.jsonl"), project)).toBeNull();
-    expect(unwrittenSession(join(project, "fresh.txt"), project)).toBeNull();
+    expect(unwrittenSession(link, project)).toBeNull();
   });
 });
 

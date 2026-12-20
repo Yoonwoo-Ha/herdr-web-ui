@@ -3,7 +3,8 @@ import { act } from "react";
 
 import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { App } from "./App.tsx";
-import { indexedAccountStore, type AccountStore } from "../../../packages/account/store.ts";
+import { indexedAccountStore } from "../../../packages/account/store.ts";
+import { installAppGlobals } from "./lib/appWindow.fixture.ts";
 import { DeviceNoticeWire, NOTICE_SNAPSHOT } from "./lib/deviceNoticeWire.fixture.ts";
 import { TERMINAL_FAILED_EVENT, type TerminalFailure } from "./lib/ghostty/terminal.ts";
 import { GhosttyVt } from "./lib/ghostty/vt.ts";
@@ -27,56 +28,26 @@ beforeEach(() => {
 });
 afterEach(async () => { await page.close(); });
 
-async function withNarrowHeader(check: (page: Page, dismissKeyboard: () => Promise<void>) => Promise<void>, { accountStore, session = snapshot }: { accountStore?: AccountStore; session?: SessionSnapshot } = {}): Promise<void> {
-  const desktop = accountStore !== undefined;
-  const originals = new Map<string, PropertyDescriptor | undefined>();
-  const install = (key: string, value: unknown): void => {
-    originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-  };
+async function withNarrowHeader(check: (page: Page, dismissKeyboard: () => Promise<void>) => Promise<void>, session = snapshot): Promise<void> {
   const { window } = page;
   const cramped = Object.assign(new EventTarget(), { matches: true });
   const matchMedia = (query: string) => query === CRAMPED_QUERY ? cramped : Object.assign(new EventTarget(), { matches: query === SHEET_QUERY });
-  if (desktop) window.happyDOM.setViewport({ width: 390, height: 844 });
-  else Object.defineProperties(window, {
+  Object.defineProperties(window, {
     matchMedia: { configurable: true, value: matchMedia },
     innerWidth: { configurable: true, value: 390 },
     innerHeight: { configurable: true, value: 610 },
   });
-  Object.defineProperty(window.document, "hasFocus", { configurable: true, value: () => true });
-  Object.defineProperty(window.navigator, "platform", { configurable: true, value: "Linux" });
-  if (desktop) Object.assign(window, { ovisAccount: { service: "https://account.example", start: () => {}, open: () => {} } });
-  install("localStorage", window.localStorage);
-  install("sessionStorage", window.sessionStorage);
-  install("location", window.location);
-  install("history", window.history);
-  install("HTMLElement", window.HTMLElement);
-  install("Element", window.Element);
-  install("Node", window.Node);
   // the app dispatches its CustomEvents on the page's window and nodes (the pane's terminal tells its mount it gave up
   // on its host), which take the page's class only; Event stays Bun's, for what it dispatches on globalThis
-  install("CustomEvent", window.CustomEvent);
-  install("requestAnimationFrame", window.requestAnimationFrame.bind(window));
-  install("cancelAnimationFrame", window.cancelAnimationFrame.bind(window));
-  install("MutationObserver", class { observe() {} disconnect() {} });
-  install("ResizeObserver", class { observe() {} disconnect() {} });
-  install("WebSocket", DeviceNoticeWire);
-  install("EventSource", class extends EventTarget { close() {} });
-  install("__HERDR_TEST_HOOKS__", false);
-  const account = spyOn(indexedAccountStore, "get").mockImplementation(accountStore?.get ?? (async () => undefined));
-  const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: RequestInfo | URL) => {
+  page.setGlobals({ CustomEvent: window.CustomEvent });
+  installAppGlobals(page, DeviceNoticeWire);
+  using _account = spyOn(indexedAccountStore, "get").mockResolvedValue(undefined);
+  using _fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: RequestInfo | URL) => {
     const { pathname } = new URL(String(input), window.location.href);
-    if (pathname === "/api/health") return Response.json({ auth: { required: false, authenticated: true, role: "drive", ...(desktop ? { via: "local" } : {}) }, herdr: { version: "0.9.5", protocol: 22 } });
+    if (pathname === "/api/health") return Response.json({ auth: { required: false, authenticated: true, role: "drive" }, herdr: { version: "0.9.5", protocol: 22 } });
     if (pathname === "/api/machines") return Response.json({ machines: [
       { id: "local", name: "Test PC", kind: "local", enabled: true, state: "connected", error: null, snapshot: session },
-      ...(desktop ? [{ id: "work", name: "Work", kind: "ssh", enabled: true, state: "connected", error: null, snapshot: session }] : []),
     ] });
-    if (desktop && pathname === "/api/machines/relay/account/signs") return new Response(new ReadableStream({
-      start(controller) { controller.enqueue(new TextEncoder().encode('{"ready":true,"retained":[]}\n')); },
-    }));
-    // The server accepts the open, but never adds its PC to the roster.
-    if (desktop && pathname === "/api/machines/relay/account/open") return Response.json({ ok: true });
-    if (desktop && pathname === "/api/machines/relay/account/close") return Response.json({ ok: true });
     return new Response(null, { status: 404 });
   }, { preconnect: globalThis.fetch.preconnect }));
   try {
@@ -90,12 +61,6 @@ async function withNarrowHeader(check: (page: Page, dismissKeyboard: () => Promi
     await check(page, dismissKeyboard);
   } finally {
     await page.render(null);
-    account.mockRestore();
-    fetch.mockRestore();
-    for (const [key, previous] of originals) {
-      if (previous) Object.defineProperty(globalThis, key, previous);
-      else Reflect.deleteProperty(globalThis, key);
-    }
   }
 }
 
@@ -141,7 +106,7 @@ it("the narrow window's pane says so once its terminal gives up", async () => {
       expect(told.at(-1)?.restarting).toBe(false);
       expect(told.at(-1)?.error).toBe(refused);
       expect(page.container.textContent).toContain("This terminal could not be drawn. Reload the page to try again.");
-    }, { session });
+    }, session);
   } finally {
     jest.useRealTimers();
     create.mockRestore();

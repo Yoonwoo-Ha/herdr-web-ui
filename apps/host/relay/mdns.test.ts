@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { createSocket } from "node:dgram";
-import { bounded, deferred } from "./test-helpers.ts";
+import { bounded, deferred } from "../../../packages/protocol/time.test-helpers.ts";
 import {
   decodeMdnsAnnouncements, decodeMdnsQuestions, DirectMdnsAdvertiser, discoverDirectMdns,
   encodeMdnsAnnouncement, encodeMdnsQuery, instanceName, isMdnsLanIpv4, mdnsCarriersFor, OVIS_MDNS_SERVICE,

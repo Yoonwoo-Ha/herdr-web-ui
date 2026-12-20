@@ -3,6 +3,7 @@
  * WebSocket, and the layout boxes happy-dom does not compute. Call terminalMountHarness() inside a describe: it opens
  * and closes the page around each test.
  */
+import { TestClock } from "../../../../packages/protocol/time.test-helpers.ts";
 import { SocketListeners } from "./socketListeners.fixture.ts";
 import { afterEach, beforeEach, spyOn } from "bun:test";
 import { act, createElement, type RefObject } from "react";
@@ -138,6 +139,23 @@ export function terminalMountHarness() {
   let rafQueue: FrameRequestCallback[] = [];
   let narrowViewport = false;
   let resizeObservers: { callback: ResizeObserverCallback; targets: Set<Element> }[] = [];
+
+  // Only the selected page timers follow this clock. Ghostty's own write queue runs on real tasks.
+  function holdTimers(held: (delay: number) => boolean, start = 0) {
+    const clock = new TestClock(start);
+    const { window } = page;
+    const schedule = window.setTimeout.bind(window);
+    const cancel = window.clearTimeout.bind(window);
+    Object.defineProperties(window, {
+      setTimeout: { configurable: true, writable: true, value: (run: () => void, ms?: number) =>
+        ms !== undefined && held(ms) ? -clock.timers.setTimeout(run, ms) : schedule(run, ms) },
+      clearTimeout: { configurable: true, writable: true, value: (id: Parameters<typeof cancel>[0]) => {
+        if (typeof id === "number" && id < 0 && clock.tasks.delete(-id)) return;
+        cancel(id);
+      } },
+    });
+    return clock;
+  }
 
   const flushRaf = (): void => {
     const callbacks = rafQueue.splice(0);
@@ -458,5 +476,5 @@ export function terminalMountHarness() {
     return { host, box, screen, term, ws, deps, followCursorRef, receivePty, cellW, cellH, screenOffsetLeft };
   }
 
-  return { mountTerminal, flushRaf, triggerResize, page: (): Page => page };
+  return { mountTerminal, flushRaf, triggerResize, holdTimers, page: (): Page => page };
 }

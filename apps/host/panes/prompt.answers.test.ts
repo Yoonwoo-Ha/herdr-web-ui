@@ -464,14 +464,29 @@ ${questions[question]!.options.map((label, index) => `│  ${cursor === index ? 
 
   test("an answer to a Claude approval that does not close waits about a second, however slow the reads", async () => {
     const approval = `● Bash(touch made.txt)\n${"─".repeat(80)}\n Bash command\n   touch made.txt\n   Create the file\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel · Tab to amend\n`;
-    await withPane("claude", "blocked", approval, async (pane) => {
-      const before = (await card())!;
-      pane.readDelay = 100;
-      const started = performance.now();
-      expect(await answer(before.id, { option_index: 0 })).toEqual({ status: 200, code: undefined });
-      // 20 reads of 100 ms and more took over 3 s; the wait's own deadline is 1 s, plus the read in flight
-      expect(performance.now() - started).toBeLessThan(2_000);
-    });
+    // The one-second deadline starts after the key. Slow reads before the key do not spend it.
+    for (const readMs of [100, 150]) {
+      await withCard("claude", "blocked", approval, async (pane, prompt) => {
+        const started = Date.now();
+        let sentAt: number | undefined;
+        let elapsed = 0;
+        const reads: number[] = [];
+        using poll = spyOn(Bun, "sleep");
+        pane.onSent = () => {
+          sentAt = elapsed;
+          poll.mockImplementation(async ms => { elapsed += Number(ms); });
+        };
+        pane.onRead = () => {
+          if (sentAt !== undefined) reads.push(elapsed - sentAt);
+          elapsed += readMs;
+        };
+        using _now = spyOn(Date, "now").mockImplementation(() => started + elapsed);
+        await expectAnswer(pane, prompt.id, { option_index: 0 }, 200, ["enter"]);
+        // A read already in flight may finish after the deadline, but none may start at the deadline.
+        expect(reads).toEqual(readMs === 100 ? [50, 200, 350, 500, 650, 800, 950] : [50, 250, 450, 650, 850]);
+        expect(elapsed).toBeLessThan(2_000);
+      });
+    }
   });
 
   test("keeps fallback cards when a model title is only transcript text or belongs to another agent", async () => {

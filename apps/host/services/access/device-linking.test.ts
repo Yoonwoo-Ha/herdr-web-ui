@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PcAccountState } from "../../account/pc-binding.ts";
 import type { MuxClock } from "../../../../packages/mux/relay-mux-engine.ts";
-import { TestClock } from "../../relay/test-helpers.ts";
+import { TestClock } from "../../../../packages/protocol/time.test-helpers.ts";
 import type { StoredDevice } from "./device-registry.ts";
 import { DeviceStore, PAIRING_LINK_MS, ReplacementNeedsAppError } from "./devices.ts";
 import { useDeviceFiles, publicKey as key, hash, registryFile, rowOnDisk } from "./device-store.fixture.ts";

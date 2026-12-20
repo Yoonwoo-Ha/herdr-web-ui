@@ -13,51 +13,16 @@ import {
 } from "../../../packages/mux/relay-e2ee.ts";
 import type { KeyPair, SecureChannel, Transport } from "../../../packages/mux/relay-e2ee.ts";
 import { MuxEngine } from "../../../packages/mux/relay-mux-engine.ts";
-import type { HttpRequest, MuxClock, SessionFrame } from "../../../packages/mux/relay-mux-engine.ts";
+import type { HttpRequest, SessionFrame } from "../../../packages/mux/relay-mux-engine.ts";
 import { decodeFrame, FrameType } from "../../../packages/mux/relay-mux.ts";
 import type { MuxFrame, SessionError } from "../../../packages/mux/relay-mux.ts";
+import { bounded, deferred } from "../../../packages/protocol/time.test-helpers.ts";
 import { createServer } from "../index.ts";
 import { RelaySession } from "./session.ts";
 import { relayClock } from "./clock.ts";
 import type { RelaySessionOptions } from "./session-options.ts";
 
-export function deferred<T>() {
-  let resolve = (_value: T): void => { throw new Error("Uninitialized barrier"); };
-  let reject = (_error: unknown): void => { throw new Error("Uninitialized barrier"); };
-  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
-  return { promise, resolve, reject };
-}
-
-/** `what` names the event in the timeout's message, so a run that times out says which wait it was. */
-export async function bounded<T>(promise: Promise<T>, milliseconds = 10_000, what?: string | (() => string)): Promise<T> {
-  const failure = deferred<T>();
-  const timer = setTimeout(() => failure.reject(new Error(what === undefined ? "Relay test event timed out" : `Relay test event timed out: ${typeof what === "function" ? what() : what}`)), milliseconds);
-  try { return await Promise.race([promise, failure.promise]); }
-  finally { clearTimeout(timer); }
-}
-
-export class TestClock implements MuxClock {
-  private time = 0;
-  private next = 0;
-  readonly tasks = new Map<number, { at: number; callback: () => void }>();
-  now(): number { return this.time; }
-  setTimeout(callback: () => void, ms: number): () => void {
-    const id = ++this.next;
-    this.tasks.set(id, { at: this.time + ms, callback });
-    return () => { this.tasks.delete(id); };
-  }
-  advance(ms: number): void {
-    const target = this.time + ms;
-    for (;;) {
-      const next = [...this.tasks].filter(([, task]) => task.at <= target).sort((a, b) => a[1].at - b[1].at)[0];
-      if (!next) break;
-      this.tasks.delete(next[0]);
-      this.time = next[1].at;
-      next[1].callback();
-    }
-    this.time = target;
-  }
-}
+export { bounded, deferred, TestClock } from "../../../packages/protocol/time.test-helpers.ts";
 
 export async function relayPhone(transport: Transport, serverPublicKey: string) {
   const welcome = deferred<Extract<SessionFrame, { type: typeof FrameType.WELCOME }>>();

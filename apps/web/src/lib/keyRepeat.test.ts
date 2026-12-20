@@ -1,51 +1,14 @@
+import { TestClock } from "../../../../packages/protocol/time.test-helpers.ts";
 import { describe, expect, it } from "bun:test";
 import {
   createKeyRepeat, isRepeatableKeyBarItem, KEY_REPEAT_DELAY_MS, KEY_REPEAT_INTERVAL_MS,
-  KEY_REPEAT_MOVE_SLOP_PX, type KeyRepeat, type KeyRepeatClock,
+  KEY_REPEAT_MOVE_SLOP_PX, type KeyRepeat,
 } from "./keyRepeat.ts";
 
-interface ScheduledTimer {
-  at: number;
-  callback: () => void;
-}
-
-function fakeClock() {
-  let now = 0;
-  let nextId = 0;
-  const timers = new Map<unknown, ScheduledTimer>();
-  const clock: KeyRepeatClock = {
-    setTimeout(callback, delay) {
-      const id = ++nextId;
-      timers.set(id, { at: now + delay, callback });
-      return id;
-    },
-    clearTimeout(id) { timers.delete(id); },
-  };
-  return {
-    clock,
-    now: () => now,
-    pending: () => timers.size,
-    advance(ms: number) {
-      const end = now + ms;
-      while (true) {
-        let next: { id: unknown; timer: ScheduledTimer } | undefined;
-        for (const [id, timer] of timers) {
-          if (timer.at <= end && (!next || timer.at < next.timer.at)) next = { id, timer };
-        }
-        if (!next) break;
-        now = next.timer.at;
-        timers.delete(next.id);
-        next.timer.callback();
-      }
-      now = end;
-    },
-  };
-}
-
 function fixture() {
-  const clock = fakeClock();
+  const clock = new TestClock();
   const sends: number[] = [];
-  const repeat = createKeyRepeat(() => sends.push(clock.now()), clock.clock);
+  const repeat = createKeyRepeat(() => sends.push(clock.now()), clock.timers);
   return { clock, repeat, sends };
 }
 
@@ -58,7 +21,7 @@ describe("key bar hold repeat", () => {
     repeat.release();
     clock.advance(KEY_REPEAT_DELAY_MS + KEY_REPEAT_INTERVAL_MS);
     expect(sends).toEqual([]);
-    expect(clock.pending()).toBe(0);
+    expect(clock.tasks.size).toBe(0);
     if (repeat.takeClick()) sends.push(clock.now());
     expect(sends).toHaveLength(1);
   });
@@ -89,7 +52,7 @@ describe("key bar hold repeat", () => {
     repeat.release();
     clock.advance(10 * KEY_REPEAT_INTERVAL_MS);
     expect(sends).toHaveLength(2);
-    expect(clock.pending()).toBe(0);
+    expect(clock.tasks.size).toBe(0);
     expect(repeat.takeClick()).toBe(false);
     expect(repeat.takeClick()).toBe(true);
 
@@ -130,7 +93,7 @@ describe("key bar hold repeat", () => {
     repeat.release();
     clock.advance(2 * KEY_REPEAT_DELAY_MS);
     expect(sends).toEqual([]);
-    expect(clock.pending()).toBe(0);
+    expect(clock.tasks.size).toBe(0);
     expect(repeat.takeClick()).toBe(true);
   });
 
@@ -142,7 +105,7 @@ describe("key bar hold repeat", () => {
     repeat.release();
     clock.advance(2 * KEY_REPEAT_DELAY_MS);
     expect(sends).toHaveLength(1);
-    expect(clock.pending()).toBe(0);
+    expect(clock.tasks.size).toBe(0);
     expect(repeat.takeClick()).toBe(true);
   });
 
@@ -156,7 +119,7 @@ describe("key bar hold repeat", () => {
     repeat.release();
     clock.advance(KEY_REPEAT_DELAY_MS);
     expect(sends).toEqual([]);
-    expect(clock.pending()).toBe(0);
+    expect(clock.tasks.size).toBe(0);
   });
 
   it("measures slop in both axes from the original press", () => {
@@ -188,7 +151,7 @@ describe("key bar hold repeat", () => {
     expect(sends).toEqual([]);
     clock.advance(1);
     expect(sends).toEqual([2 * KEY_REPEAT_DELAY_MS - 1]);
-    expect(clock.pending()).toBe(1);
+    expect(clock.tasks.size).toBe(1);
   });
 
   it("tells whether the hold it ends had repeated", () => {
@@ -207,14 +170,14 @@ describe("key bar hold repeat", () => {
   });
 
   it("does not schedule another tick when sending synchronously releases the hold", () => {
-    const clock = fakeClock();
+    const clock = new TestClock();
     let sends = 0;
     let repeat: KeyRepeat;
-    repeat = createKeyRepeat(() => { sends++; repeat.release(); }, clock.clock);
+    repeat = createKeyRepeat(() => { sends++; repeat.release(); }, clock.timers);
     repeat.press(0, 0);
     clock.advance(KEY_REPEAT_DELAY_MS + 10 * KEY_REPEAT_INTERVAL_MS);
     expect(sends).toBe(1);
-    expect(clock.pending()).toBe(0);
+    expect(clock.tasks.size).toBe(0);
     expect(repeat.takeClick()).toBe(false);
   });
 });
