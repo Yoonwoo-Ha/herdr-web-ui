@@ -1,6 +1,15 @@
+use rustix::fs::{fcntl_getfl, fcntl_setfl, OFlags};
+use rustix::io::{fcntl_getfd, fcntl_setfd, retry_on_intr, Errno, FdFlags};
+#[cfg(target_os = "linux")]
+use rustix::process::{getpid, getppid, set_parent_process_death_signal};
+use rustix::process::{
+    ioctl_tiocsctty, kill_process, kill_process_group, setsid, waitid, waitpid, Pid, Signal,
+    WaitId, WaitIdOptions, WaitOptions, WaitStatus,
+};
+use rustix::termios::{tcsetwinsize, Winsize};
 use std::ffi::{OsStr, OsString};
 use std::io;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -62,17 +71,13 @@ fn termios() -> libc::termios {
     term
 }
 
-fn set_flags(fd: &OwnedFd, nonblocking: bool) -> io::Result<()> {
-    let fd = fd.as_raw_fd();
-    // SAFETY: `fd` stays open while the borrowed OwnedFd lives; F_GETFD takes no argument
-    let flags = check(unsafe { libc::fcntl(fd, libc::F_GETFD) })?;
-    // SAFETY: as above; F_SETFD takes an int
-    check(unsafe { libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) })?;
+fn set_flags(fd: impl AsFd, nonblocking: bool) -> io::Result<()> {
+    let fd = fd.as_fd();
+    let flags = fcntl_getfd(fd)?;
+    fcntl_setfd(fd, flags | FdFlags::CLOEXEC)?;
     if nonblocking {
-        // SAFETY: as above; F_GETFL takes no argument
-        let status = check(unsafe { libc::fcntl(fd, libc::F_GETFL) })?;
-        // SAFETY: as above; F_SETFL takes an int
-        check(unsafe { libc::fcntl(fd, libc::F_SETFL, status | libc::O_NONBLOCK) })?;
+        let status = fcntl_getfl(fd)?;
+        fcntl_setfl(fd, status | OFlags::NONBLOCK)?;
     }
     Ok(())
 }
@@ -108,7 +113,7 @@ pub fn spawn(
     args: &[OsString],
     cols: u16,
     rows: u16,
-) -> io::Result<(OwnedFd, libc::pid_t)> {
+) -> io::Result<(OwnedFd, Pid)> {
     let (mut master, mut slave): (RawFd, RawFd) = (-1, -1);
     let mut term = termios();
     let mut size = libc::winsize {
@@ -137,7 +142,7 @@ pub fn spawn(
 
     let cwd = working_directory()?;
     #[cfg(target_os = "linux")]
-    let host = std::process::id() as libc::pid_t;
+    let host = getpid();
     let mut cmd = Command::new(command);
     cmd.args(args)
         .env_clear()
@@ -147,20 +152,21 @@ pub fn spawn(
         .stdout(Stdio::from(slave.try_clone()?))
         .stderr(Stdio::from(slave.try_clone()?));
     // SAFETY: main.rs spawns before it starts any thread, so the forked child is single-threaded and
-    // may allocate (io::Error::other); the closure touches only its own memory and the child's process state
+    // may allocate (io::Error::other); the closure touches only its own memory (a zeroed local sigset_t)
+    // and the child's process state
     unsafe {
         // runs in the child after std has put the slave on 0, 1 and 2, and before exec
         cmd.pre_exec(move || {
-            check(libc::setsid())?;
-            check(libc::ioctl(0, libc::TIOCSCTTY as _, 0))?;
+            setsid()?;
+            ioctl_tiocsctty(rustix::stdio::stdin())?;
             let mut none: libc::sigset_t = std::mem::zeroed();
             libc::sigemptyset(&mut none);
             libc::pthread_sigmask(libc::SIG_SETMASK, &none, std::ptr::null_mut());
             // a host killed outright (SIGKILL, the OOM killer) takes the command with it
             #[cfg(target_os = "linux")]
             {
-                check(libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL))?;
-                if libc::getppid() != host {
+                set_parent_process_death_signal(Some(Signal::KILL))?;
+                if getppid() != Some(host) {
                     return Err(io::Error::other("the PTY host exited"));
                 }
             }
@@ -170,26 +176,21 @@ pub fn spawn(
     let child = cmd.spawn()?;
     drop(cmd);
     drop(slave);
-    Ok((master, child.id() as libc::pid_t))
+    Ok((master, Pid::from_child(&child)))
 }
 
-pub fn resize(master: RawFd, cols: u16, rows: u16) -> io::Result<()> {
-    let size = libc::winsize {
+pub fn resize(master: BorrowedFd<'_>, cols: u16, rows: u16) -> io::Result<()> {
+    let size = Winsize {
         ws_row: rows,
         ws_col: cols,
         ws_xpixel: 0,
         ws_ypixel: 0,
     };
-    // SAFETY: `master` is the caller's open terminal descriptor; TIOCSWINSZ only reads `size`
-    check(unsafe { libc::ioctl(master, libc::TIOCSWINSZ as _, &size) }).map(drop)
+    tcsetwinsize(master, size).map_err(io::Error::from)
 }
 
 pub fn wake_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
-    let mut fds: [RawFd; 2] = [-1, -1];
-    // SAFETY: `fds` has room for the two descriptors pipe writes
-    check(unsafe { libc::pipe(fds.as_mut_ptr()) })?;
-    // SAFETY: pipe succeeded, so both descriptors are open and nothing else owns them
-    let (read, write) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
+    let (read, write) = rustix::pipe::pipe()?;
     set_flags(&read, true)?;
     set_flags(&write, true)?;
     Ok((read, write))
@@ -202,18 +203,20 @@ pub struct Ready {
 
 /// select, not poll: macOS's poll does not support terminal devices.
 pub fn wait_readable(
-    master: RawFd,
-    wake: RawFd,
+    master: BorrowedFd<'_>,
+    wake: BorrowedFd<'_>,
     timeout: Option<Duration>,
 ) -> io::Result<Option<Ready>> {
+    let master = master.as_raw_fd();
+    let wake = wake.as_raw_fd();
     if master.max(wake) >= libc::FD_SETSIZE as RawFd {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "descriptor above FD_SETSIZE",
         ));
     }
-    // SAFETY: both descriptors are below FD_SETSIZE (checked above), an all-zero fd_set is valid, and
-    // every pointer select gets is to a live local or null
+    // SAFETY: both descriptors are open (borrowed via BorrowedFd) and below FD_SETSIZE (checked above),
+    // an all-zero fd_set is valid, and every pointer select gets is to a live local or null
     unsafe {
         let mut set: libc::fd_set = std::mem::zeroed();
         libc::FD_ZERO(&mut set);
@@ -243,68 +246,56 @@ pub fn wait_readable(
     }
 }
 
-pub fn read(fd: RawFd, buf: &mut [u8]) -> io::Result<usize> {
-    // SAFETY: `buf` is valid for writes of `buf.len()` bytes
-    let read = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
-    if read < 0 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(read as usize)
+pub fn read(fd: BorrowedFd<'_>, buf: &mut [u8]) -> io::Result<usize> {
+    rustix::io::read(fd, buf).map_err(io::Error::from)
+}
+
+pub fn write_all(fd: BorrowedFd<'_>, mut data: &[u8]) -> io::Result<()> {
+    while !data.is_empty() {
+        match rustix::io::write(fd, data) {
+            Ok(0) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::WriteZero,
+                    "failed to write whole buffer",
+                ));
+            }
+            Ok(written) => data = &data[written..],
+            Err(Errno::INTR) => continue,
+            Err(error) => return Err(error.into()),
+        }
     }
+    Ok(())
 }
 
-pub fn drain(fd: RawFd) {
+pub fn drain(fd: BorrowedFd<'_>) {
     let mut buf = [0u8; 64];
-    // SAFETY: `buf` is valid for writes of its length
-    while unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) } > 0 {}
+    while matches!(rustix::io::read(fd, &mut buf), Ok(read) if read > 0) {}
 }
 
-pub fn wake(fd: RawFd) {
-    let byte = 1u8;
-    // SAFETY: `byte` is valid for a read of one byte
-    unsafe { libc::write(fd, (&byte as *const u8).cast(), 1) };
+pub fn wake(fd: BorrowedFd<'_>) {
+    let _ = rustix::io::write(fd, &[1u8]);
 }
 
 /// Blocks until the child has exited, without reaping it, so that its pid (also its process group's id)
 /// cannot be reused before `reap`. SIGCHLD must not be ignored (`default_sigchld`), or the kernel reaps it.
-pub fn wait_exited(pid: libc::pid_t) -> io::Result<()> {
-    loop {
-        // SAFETY: an all-zero siginfo_t is valid, and waitid writes only into it
-        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-        // SAFETY: `info` is a valid siginfo_t, the only memory waitid writes
-        if unsafe {
-            libc::waitid(
-                libc::P_PID,
-                pid as libc::id_t,
-                &mut info,
-                libc::WEXITED | libc::WNOWAIT,
-            )
-        } == 0
-        {
-            return Ok(());
-        }
-        let error = io::Error::last_os_error();
-        if error.kind() != io::ErrorKind::Interrupted {
-            return Err(error);
-        }
-    }
+pub fn wait_exited(pid: Pid) -> io::Result<()> {
+    retry_on_intr(|| {
+        waitid(
+            WaitId::Pid(pid),
+            WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+        )
+    })?;
+    Ok(())
 }
 
-pub fn has_exited(pid: libc::pid_t) -> bool {
-    // SAFETY: an all-zero siginfo_t is valid, and waitid writes only into it
-    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-    // SAFETY: `info` is a valid siginfo_t, the only memory waitid writes
-    let rc = unsafe {
-        libc::waitid(
-            libc::P_PID,
-            pid as libc::id_t,
-            &mut info,
-            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
-        )
-    };
-    // with WNOHANG a child still running leaves si_pid 0
-    // SAFETY: waitid filled `info` (or left it zeroed)
-    rc == 0 && unsafe { info.si_pid() } != 0
+pub fn has_exited(pid: Pid) -> bool {
+    matches!(
+        waitid(
+            WaitId::Pid(pid),
+            WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT,
+        ),
+        Ok(Some(_))
+    )
 }
 
 /// SIGCHLD back to its default: an ignored one, which survives exec, would have the kernel reap the child.
@@ -323,46 +314,51 @@ pub fn default_sigchld() -> io::Result<()> {
     }
 }
 
-pub fn reap(pid: libc::pid_t, nohang: bool) -> Option<libc::c_int> {
-    let mut status = 0;
-    loop {
-        // SAFETY: `status` is a valid int, the only memory waitpid writes
-        let rc = unsafe { libc::waitpid(pid, &mut status, if nohang { libc::WNOHANG } else { 0 }) };
-        if rc == pid {
-            break;
-        }
-        if rc == -1 && io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
-            continue;
-        }
-        return if rc == 0 { None } else { Some(0) };
+pub enum Reap {
+    Status(WaitStatus),
+    Running,
+    Gone,
+}
+
+pub fn reap(pid: Pid, nohang: bool) -> Reap {
+    let options = if nohang {
+        WaitOptions::NOHANG
+    } else {
+        WaitOptions::empty()
+    };
+    match retry_on_intr(|| waitpid(Some(pid), options)) {
+        Ok(Some((waited, status))) if waited == pid => Reap::Status(status),
+        Ok(None) => Reap::Running,
+        Ok(Some(_)) | Err(_) => Reap::Gone,
     }
-    Some(status)
 }
 
 /// A wait status as the host's exit code: the child's own code, or 128 + the signal's number when a
 /// signal ended it (as a shell reports it, and pty-host.mjs); 0 when that signal is in `sent`, one the
 /// host itself sent to stop it.
-pub fn exit_code(status: libc::c_int, sent: &[libc::c_int]) -> i32 {
-    if libc::WIFEXITED(status) {
-        libc::WEXITSTATUS(status)
-    } else if libc::WIFSIGNALED(status) && !sent.contains(&libc::WTERMSIG(status)) {
-        128 + libc::WTERMSIG(status)
+pub fn exit_code(status: WaitStatus, sent: &[Signal]) -> i32 {
+    if let Some(code) = status.exit_status() {
+        code
+    } else if let Some(sig) = status.terminating_signal() {
+        if sent.iter().any(|sent| sent.as_raw() == sig) {
+            0
+        } else {
+            128 + sig
+        }
     } else {
         0
     }
 }
 
-pub fn signal(pid: libc::pid_t, signal: libc::c_int) {
-    // SAFETY: kill takes plain integers and touches no memory of this process
-    unsafe { libc::kill(pid, signal) };
+pub fn signal(pid: Pid, signal: Signal) {
+    let _ = kill_process(pid, signal);
 }
 
 /// Signals every process in the group `group`, the child's: it is a session leader, so its pid is the group's id.
 /// Never 0 or 1: kill(0) and kill(-1) would reach this host's own group (the server's) or every process.
-pub fn signal_group(group: libc::pid_t, signal: libc::c_int) {
-    if group > 1 {
-        // SAFETY: as in `signal`; `group > 1` keeps it off this host's own group and every process
-        unsafe { libc::kill(-group, signal) };
+pub fn signal_group(group: Pid, signal: Signal) {
+    if group.as_raw_pid() > 1 {
+        let _ = kill_process_group(group, signal);
     }
 }
 
@@ -381,8 +377,8 @@ extern "C" fn kill_group(signal: libc::c_int) {
 }
 
 /// SA_ONSTACK: a stack overflow runs it on std's own stack.
-pub fn kill_group_on_crash(group: libc::pid_t) -> io::Result<()> {
-    GROUP.store(group, Ordering::Relaxed);
+pub fn kill_group_on_crash(group: Pid) -> io::Result<()> {
+    GROUP.store(group.as_raw_pid(), Ordering::Relaxed);
     for signal in [
         libc::SIGABRT,
         libc::SIGSEGV,
@@ -407,16 +403,19 @@ mod tests {
     use super::*;
 
     #[expect(clippy::zombie_processes, reason = "reap() waits for it")]
-    fn status_of(script: &str) -> libc::c_int {
+    fn status_of(script: &str) -> WaitStatus {
         let child = Command::new("sh").args(["-c", script]).spawn().unwrap();
-        reap(child.id() as libc::pid_t, false).unwrap()
+        match reap(Pid::from_child(&child), false) {
+            Reap::Status(status) => status,
+            Reap::Running | Reap::Gone => panic!("expected child wait status"),
+        }
     }
 
     #[test]
     fn tells_a_signal_end_as_128_plus_its_number() {
         assert_eq!(
             exit_code(status_of("kill -TERM $$"), &[]),
-            128 + libc::SIGTERM
+            128 + Signal::TERM.as_raw()
         );
     }
 
@@ -424,7 +423,7 @@ mod tests {
     fn tells_an_exit_as_its_own_code() {
         assert_eq!(exit_code(status_of("exit 3"), &[]), 3);
         assert_eq!(
-            exit_code(status_of("exit 3"), &[libc::SIGHUP, libc::SIGKILL]),
+            exit_code(status_of("exit 3"), &[Signal::HUP, Signal::KILL]),
             3
         );
     }
@@ -437,27 +436,28 @@ mod tests {
             .stdin(Stdio::piped())
             .spawn()
             .unwrap();
-        let pid = child.id() as libc::pid_t;
+        let pid = Pid::from_child(&child);
         assert!(!has_exited(pid));
         drop(child.stdin.take());
         wait_exited(pid).unwrap();
         assert!(has_exited(pid));
-        assert_eq!(
-            reap(pid, false).map(|status| exit_code(status, &[])),
-            Some(0)
-        );
+        let code = match reap(pid, false) {
+            Reap::Status(status) => Some(exit_code(status, &[])),
+            Reap::Running | Reap::Gone => None,
+        };
+        assert_eq!(code, Some(0));
     }
 
     #[test]
     fn tells_a_signal_the_host_did_not_send_as_its_own() {
         assert_eq!(
-            exit_code(status_of("kill -TERM $$"), &[libc::SIGHUP, libc::SIGKILL]),
-            128 + libc::SIGTERM
+            exit_code(status_of("kill -TERM $$"), &[Signal::HUP, Signal::KILL]),
+            128 + Signal::TERM.as_raw()
         );
     }
 
     #[test]
     fn tells_an_end_the_host_asked_for_as_before() {
-        assert_eq!(exit_code(status_of("kill -HUP $$"), &[libc::SIGHUP]), 0);
+        assert_eq!(exit_code(status_of("kill -HUP $$"), &[Signal::HUP]), 0);
     }
 }

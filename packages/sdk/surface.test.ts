@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { createOvisLink } from "./fap.ts";
+import { getSurfaceSchema } from "./surface-registry.ts";
 import {
   DEFAULT_MAX_FILE_READ_BYTES,
   OVIS_SDK_SURFACE,
@@ -239,6 +240,17 @@ describe("OVIS_SDK_SURFACE and invokeSurface", () => {
     expect(seenSocketPaths).toEqual(["/ws/fap", "/ws/fap?mode=read"]);
   });
 
+  it("preserves open record keys and the advertised integer range", () => {
+    const workspace = getSurfaceSchema("workspaces.create")!;
+    const env = JSON.parse('{"NORMAL":"enabled","__proto__":"enabled"}');
+    expect(workspace.parse({ env })).toEqual({ env });
+    expect(workspace.safeParse({ env: JSON.parse('{"__proto__":42}') }).success).toBe(false);
+    const read = getSurfaceSchema("terminals.read")!;
+    const lines = Number.MAX_SAFE_INTEGER + 1;
+    expect(read.parse({ paneId: "p1", lines })).toEqual({ paneId: "p1", lines });
+    expect(read.safeParse({ paneId: "p1", lines: 1.5 }).success).toBe(false);
+  });
+
   it("validates declared JSON Schema constraints and ignores inherited prototype properties", async () => {
     let hostCalls = 0;
     const transport: OvisTransport = {
@@ -263,6 +275,14 @@ describe("OVIS_SDK_SURFACE and invokeSurface", () => {
       .rejects.toMatchObject({ code: "unknown_option" });
     await expect(invokeSurface(client, "sessions.send", { paneId: "p1" }))
       .rejects.toMatchObject({ code: "missing_argument" });
+    await expect(invokeSurface(client, "terminals.resize", { paneId: "p1" }))
+      .rejects.toMatchObject({ code: "missing_argument", message: 'terminals.resize requires "direction".' });
+    await expect(invokeSurface(client, "terminals.resize", { paneId: "p1", direction: "diagonal" }))
+      .rejects.toMatchObject({ code: "invalid_arguments" });
+    let compact: unknown = true;
+    for (let i = 0; i < 10_000; i++) compact = [compact];
+    await expect(invokeSurface(client, "machines.list", { compact }))
+      .rejects.toMatchObject({ kind: "usage", code: "invalid_arguments" });
 
     // Integer / minimum / maximum / enum / exclusiveMinimum constraints:
     await expect(invokeSurface(client, "agents.read", { threadId: "t1", limit: 0 })).rejects.toMatchObject({
@@ -309,6 +329,63 @@ describe("OVIS_SDK_SURFACE and invokeSurface", () => {
     await expect(invokeSurface(client, "terminals.read", inherited)).rejects.toMatchObject({
       kind: "usage",
       code: "missing_argument",
+    });
+
+    // Nested inherited properties are also ignored (treated as missing).
+    const inheritedTarget = Object.create({ machineId: "m1", paneId: "p1", binding: "b1" }) as Record<string, unknown>;
+    await expect(
+      invokeSurface(client, "sessions.send", { paneId: "p1", message: "hi", target: inheritedTarget }),
+    ).rejects.toMatchObject({
+      kind: "usage",
+      code: "missing_argument",
+    });
+
+    // Prototype-pollution keys are rejected cleanly as unknown_option without polluting Object.prototype.
+    const protoPayload = JSON.parse('{"__proto__":{"polluted":true}}') as Record<string, unknown>;
+    await expect(invokeSurface(client, "machines.list", protoPayload)).rejects.toMatchObject({
+      kind: "usage",
+      code: "unknown_option",
+    });
+    expect(({} as Record<string, unknown>)["polluted"]).toBeUndefined();
+
+    // Array minItems / maxItems bounds are enforced at runtime.
+    await expect(invokeSurface(client, "machines.exec", { argv: [], cwd: "/tmp" })).rejects.toMatchObject({
+      kind: "usage",
+      code: "invalid_arguments",
+    });
+    await expect(
+      invokeSurface(client, "machines.exec", { argv: Array.from({ length: 257 }, (_, i) => `a${i}`), cwd: "/tmp" }),
+    ).rejects.toMatchObject({
+      kind: "usage",
+      code: "invalid_arguments",
+    });
+    await expect(invokeSurface(client, "jobs.start", { key: "k1", argv: [], cwd: "/tmp" })).rejects.toMatchObject({
+      kind: "usage",
+      code: "invalid_arguments",
+    });
+    await expect(
+      invokeSurface(client, "tasks.report", {
+        id: "task-1",
+        by: "p1",
+        outcome: "completed",
+        summary: "done",
+        artifacts: Array.from({ length: 17 }, (_, i) => `file-${i}.txt`),
+      }),
+    ).rejects.toMatchObject({
+      kind: "usage",
+      code: "invalid_arguments",
+    });
+    await expect(
+      invokeSurface(client, "tasks.report", {
+        id: "task-1",
+        by: "p1",
+        outcome: "completed",
+        summary: "done",
+        uploads: Array.from({ length: 17 }, (_, i) => ({ path: `f-${i}.txt`, base64: "QQ==" })),
+      }),
+    ).rejects.toMatchObject({
+      kind: "usage",
+      code: "invalid_arguments",
     });
 
     expect(hostCalls).toBe(0);

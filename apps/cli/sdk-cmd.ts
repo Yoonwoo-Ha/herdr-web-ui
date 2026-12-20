@@ -3,7 +3,6 @@
  * Connects strictly to an existing Ovis host URL (never spawns host processes).
  */
 import { parseArgs } from "node:util";
-import { DEFAULT_PORT } from "../../packages/protocol/protocol.ts";
 import {
   createSurface,
   filterSurfaceEntries,
@@ -20,6 +19,7 @@ import {
   type OvisSurfaceEntry,
   type OvisWebSocketLike,
 } from "../../packages/sdk/index.ts";
+import { DEFAULT_OVIS_URL, sdkHelp } from "./sdk-help.ts";
 import type { commandServer } from "./plugin-port.ts";
 import sdkGuide from "../../skills/ovis-workspace/references/sdk.md" with { type: "text" };
 import agentsGuide from "../../skills/ovis-workspace/references/agents.md" with { type: "text" };
@@ -38,7 +38,7 @@ const guides = new Map([
 ]);
 
 
-export const DEFAULT_OVIS_URL = `http://127.0.0.1:${DEFAULT_PORT}`;
+export { DEFAULT_OVIS_URL, sdkHelp };
 
 export type CliEnv = Readonly<Record<string, string | undefined>>;
 
@@ -348,77 +348,6 @@ export function resolveOvisConnection(
     ...(token !== undefined ? { token } : {}),
     ...(deviceToken !== undefined ? { deviceToken } : {}),
   };
-}
-
-export function sdkHelp(subcommand?: string): string {
-  switch (subcommand ?? "") {
-    case "list":
-      return [
-        "Usage: ovis sdk list [--read-only] [--json]",
-        "",
-        "List all tools registered in OVIS_SDK_SURFACE.",
-        "",
-        "Flags:",
-        "  --read-only         Show only read-only tools",
-        "  --json              Output tool definitions as JSON",
-        "  -h, --help          Show this help",
-        "",
-      ].join("\n");
-    case "guide":
-      return "Usage: ovis sdk guide <topic>\n\nTopics: " + [...guides.keys()].join(", ") + "\n";
-    case "describe":
-      return [
-        "Usage: ovis sdk describe <toolName> [--json]",
-        "",
-        "Show a tool's description, read-only flag, and JSON Schema.",
-        "",
-        "Flags:",
-        "  --json         Output the raw surface entry as JSON",
-        "  -h, --help     Show this help",
-        "",
-      ].join("\n");
-    case "call":
-      return [
-        "Usage: ovis sdk call <toolName> [flags] [--key value ...]",
-        "",
-        "Invoke an Ovis SDK tool against a running Ovis host and print JSON output.",
-        "",
-        "Flags:",
-        "  --input <json>           JSON object of tool arguments",
-        `  --url <url>              Ovis host URL (default: $OVIS_URL, else the Ovis the ovis command belongs to, else ${DEFAULT_OVIS_URL})`,
-        "  --token <tok>            Bearer token (default: $OVIS_TOKEN)",
-        "  --token-env <ENV>        Read bearer token from environment variable ENV",
-        "  --device-token <tok>     Device token (default: $OVIS_DEVICE_TOKEN)",
-        "  --device-token-env <ENV> Read device token from environment variable ENV",
-        "  --read-only              Allow only passive reads",
-        "  --                       Treat all following --key flags as tool arguments",
-        "  -h, --help               Show this help",
-        "",
-      ].join("\n");
-    default:
-      return [
-        "Usage: ovis sdk <command> [arguments]",
-        "",
-        "Inspect and invoke SDK tools on an existing Ovis host.",
-        "Use tasks.start for a new native tab or tasks.assign for a selected agent pane.",
-        "Use tasks.background for a tracked FAP task and tasks.interrupt for its recorded turn.",
-        "With the owner's confirmation, tasks.release ends local tracking of an unknown FAP task. The worker may still run.",
-        "Background tasks require owner access to this PC and an explicit surface and permission preset.",
-        "Use sessions.* for native Ovis agent panes and agents.* for FAP threads.",
-        "",
-        "Commands:",
-        "  list [--read-only] [--json]               List available SDK tools",
-        "  guide <topic>                             Read an offline agent guide",
-        "  describe <toolName> [--json]              Show tool metadata and JSON Schema",
-        "  call <toolName> [--input <json> | --k v]  Invoke a tool and print JSON result",
-        "",
-        "Environment:",
-        `  OVIS_URL           Target Ovis host URL (default: the Ovis the ovis command belongs to, else ${DEFAULT_OVIS_URL})`,
-        "  OVIS_TOKEN         Bearer token for Ovis host authentication",
-        "  OVIS_DEVICE_TOKEN  Device token fallback when OVIS_TOKEN is unset",
-        "",
-      ].join("\n");
-  }
 }
 
 function writeError(stderr: (text: string) => void, error: unknown): number {

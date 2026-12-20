@@ -1,23 +1,23 @@
 import type { FapSocketPath } from "../../../../../packages/fap-link/socket.ts";
 import {
-  LinkUnavailableError,
-  OvisError,
-  StreamEndedError,
   createAgentsApi,
-  createFapLink,
-  createOvisClient,
-  fapSocketPath,
-  isOvisError,
   type AgentsApi,
   type CancelEntityKind,
+  type ThreadHandle,
+} from "../../../../../packages/sdk/agents.ts";
+import { createOvisClient, type OvisClient } from "../../../../../packages/sdk/client.ts";
+import { OvisError, isOvisError } from "../../../../../packages/sdk/errors.ts";
+import {
+  LinkUnavailableError,
+  StreamEndedError,
+  createFapLink,
+  fapSocketPath,
   type CreateFapLinkOptions,
   type FapLink,
   type LinkUnavailable,
-  type LiveSession,
-  type OvisClient,
-  type OvisTransport,
-  type ThreadHandle,
-} from "../../../../../packages/sdk/index.ts";
+} from "../../../../../packages/sdk/fap-client.ts";
+import type { LiveSession } from "../../../../../packages/sdk/sessions.ts";
+import type { OvisTransport } from "../../../../../packages/sdk/transport.ts";
 import { createWebOvisTransport } from "../api-request-id.ts";
 import { getTransport, type Transport, type WebSocketLike } from "../transport.ts";
 

@@ -16,6 +16,7 @@
   "dependencies": {
     "@ovis/fap-link": "workspace:*",
     "@ovis/hc": "workspace:*",
-    "@ovis/protocol": "workspace:*"
+    "@ovis/protocol": "workspace:*",
+    "zod": "4.6.7"
   }
 }

@@ -6,7 +6,7 @@ import {
   type FapLink,
   type FapSupport,
   type LinkUnavailable,
-} from "../../../../../packages/sdk/index.ts";
+} from "../../../../../packages/sdk/fap-client.ts";
 import type { Transport, WebSocketLike } from "../transport.ts";
 
 export type FapSocketOpener = (path: FapSocketPath) => WebSocketLike;

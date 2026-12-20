@@ -16,6 +16,7 @@ undocumented_unsafe_blocks = "deny"
 
 [dependencies]
 libc = "0.2"
+rustix = { version = "1", default-features = false, features = ["std", "fs", "pipe", "process", "stdio", "termios"] }
 serde_json = "1"
 
 [profile.dev]

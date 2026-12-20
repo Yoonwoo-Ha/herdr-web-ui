@@ -14,11 +14,11 @@ mod pty;
 
 use frames::Frame;
 use input::{InputQueue, LineSplitter, Pushed};
+use rustix::process::{Pid, Signal};
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::mem::ManuallyDrop;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -51,7 +51,7 @@ struct Shared {
     state: Mutex<State>,
     changed: Condvar,
     /// the child's pid, and its process group's id; it is not reaped before `finish`, so neither is reused
-    pid: libc::pid_t,
+    pid: Pid,
     wake: OwnedFd,
 }
 
@@ -64,7 +64,7 @@ impl Shared {
 
     fn notify(&self) {
         self.changed.notify_all();
-        pty::wake(self.wake.as_raw_fd());
+        pty::wake(self.wake.as_fd());
     }
 }
 
@@ -77,14 +77,14 @@ fn stop(shared: &Arc<Shared>) {
         state.stopping = true;
         state.paused = false;
         state.hup_sent = !pty::has_exited(shared.pid);
-        pty::signal_group(shared.pid, libc::SIGHUP);
+        pty::signal_group(shared.pid, Signal::HUP);
     }
     shared.notify();
     let shared = Arc::clone(shared);
     thread::spawn(move || {
         thread::sleep(KILL_AFTER);
         shared.lock().kill_sent |= !pty::has_exited(shared.pid);
-        pty::signal_group(shared.pid, libc::SIGKILL);
+        pty::signal_group(shared.pid, Signal::KILL);
         let mut state = shared.lock();
         let deadline = Instant::now() + REAP_WAIT;
         while state.exit.is_none() {
@@ -115,16 +115,19 @@ fn finish(shared: &Shared, code_if_never_exited: i32) -> ! {
         state.kill_sent |= !pty::has_exited(shared.pid);
         let mut sent = Vec::new();
         if state.hup_sent {
-            sent.push(libc::SIGHUP);
+            sent.push(Signal::HUP);
         }
         if state.kill_sent {
-            sent.push(libc::SIGKILL);
+            sent.push(Signal::KILL);
         }
         (state.exit.is_some(), sent)
     };
-    pty::signal_group(shared.pid, libc::SIGKILL);
-    let code = pty::reap(shared.pid, !exited)
-        .map_or(code_if_never_exited, |status| pty::exit_code(status, &sent));
+    pty::signal_group(shared.pid, Signal::KILL);
+    let code = match pty::reap(shared.pid, !exited) {
+        pty::Reap::Status(status) => pty::exit_code(status, &sent),
+        pty::Reap::Running => code_if_never_exited,
+        pty::Reap::Gone => 0,
+    };
     std::process::exit(code);
 }
 
@@ -192,6 +195,7 @@ fn main() {
             finish(&shared, 1);
         }
     };
+    let master = Arc::new(master);
 
     {
         let shared = Arc::clone(&shared);
@@ -199,7 +203,7 @@ fn main() {
             if let Err(error) = pty::wait_exited(shared.pid) {
                 eprintln!("pty-sidecar: waiting for the command: {error}");
             }
-            pty::signal_group(shared.pid, libc::SIGHUP);
+            pty::signal_group(shared.pid, Signal::HUP);
             shared.lock().exit = Some(Instant::now());
             shared.notify();
         });
@@ -221,11 +225,11 @@ fn main() {
     }
     {
         let shared = Arc::clone(&shared);
-        let master = master.as_raw_fd();
-        thread::spawn(move || control(&shared, &input, master));
+        let master = Arc::clone(&master);
+        thread::spawn(move || control(&shared, &input, master.as_fd()));
     }
 
-    pump(&shared, master.as_raw_fd(), wake_read.as_raw_fd());
+    pump(&shared, master.as_fd(), wake_read.as_fd());
     finish(&shared, 0);
 }
 
@@ -240,7 +244,7 @@ fn write_input(master: OwnedFd, input: &InputQueue) {
     }
 }
 
-fn control(shared: &Arc<Shared>, input: &InputQueue, master: RawFd) {
+fn control(shared: &Arc<Shared>, input: &InputQueue, master: BorrowedFd<'_>) {
     let mut stdin = io::stdin().lock();
     let mut buf = vec![0u8; READ_CHUNK];
     let mut lines = LineSplitter::new(MAX_FRAME_BYTES);
@@ -266,7 +270,7 @@ fn control(shared: &Arc<Shared>, input: &InputQueue, master: RawFd) {
                         eprintln!("pty-sidecar: {error}");
                     }
                 }
-                Frame::Winch => pty::signal(shared.pid, libc::SIGWINCH),
+                Frame::Winch => pty::signal(shared.pid, Signal::WINCH),
                 Frame::Pause(paused) => {
                     let mut state = shared.lock();
                     if !state.stopping {
@@ -337,17 +341,16 @@ fn gate(shared: &Shared, drain: &mut Drain) -> Gate {
     }
 }
 
-fn pump(shared: &Arc<Shared>, master: RawFd, wake: RawFd) {
-    // SAFETY: descriptor 1 stays open for the whole process, and ManuallyDrop keeps this File from closing it
-    let mut stdout = ManuallyDrop::new(unsafe { File::from_raw_fd(1) });
+fn pump(shared: &Arc<Shared>, master: BorrowedFd<'_>, wake: BorrowedFd<'_>) {
+    let stdout = rustix::stdio::stdout();
     let mut buf = vec![0u8; READ_CHUNK];
     let mut discard = false;
     let mut drain = Drain {
         active: Instant::now(),
         resumed: None,
     };
-    let mut copy = |data: &[u8], discard: &mut bool| {
-        if !*discard && stdout.write_all(data).is_err() {
+    let copy = |data: &[u8], discard: &mut bool| {
+        if !*discard && pty::write_all(stdout, data).is_err() {
             // the parent is gone (EPIPE): end the child, and keep reading so it never blocks on output
             *discard = true;
             stop(shared);

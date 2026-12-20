@@ -1,7 +1,9 @@
+import type { z } from "zod";
 import type { BrowserApi, BrowserPlace } from "./browser.ts";
 import type { Json, JsonObject } from "../fap-link/link.ts";
 import type { PaneDirection, SplitPaneDirection } from "../protocol/pane-layout.ts";
 import { KEY_HEADER } from "../protocol/browser-control.ts";
+import type { PromptAnswer } from "../protocol/pane-prompt.ts";
 import type { ReadFormat, ReadSource } from "../protocol/runtime-api.ts";
 import type { SessionHistoryAgent } from "../protocol/session-history.ts";
 import type { UsageProviderId } from "../protocol/usage.ts";
@@ -17,7 +19,7 @@ import {
   type ThreadState,
   createAgentsApi,
 } from "./agents.ts";
-import { OvisError, assertKnownKeys } from "./errors.ts";
+import { OvisError } from "./errors.ts";
 import type { FapLink, FapLinkMode } from "./fap-client.ts";
 import { type FilesApi, encodeBase64 } from "./files.ts";
 import type { MachineClient, MachinesApi } from "./machine-client.ts";
@@ -31,6 +33,7 @@ import type { UsageApi } from "./usage.ts";
 import type { WorkspaceAgentLaunch, WorkspacesApi } from "./workspaces.ts";
 import {
   OVIS_SDK_SURFACE,
+  getSurfaceSchema,
   type JsonSchemaObject,
   type OvisSurfaceEntry,
   type SurfaceAccess,
@@ -141,10 +144,6 @@ export function createSurface(client: OvisSurfaceClient, filter: SurfaceFilter =
   };
 }
 
-function ownValue(obj: Record<string, unknown>, key: string): unknown {
-  return Object.hasOwn(obj, key) ? obj[key] : undefined;
-}
-
 function asObjectInput(input: unknown, toolName: string): Record<string, unknown> {
   if (input === undefined || input === null) return Object.create(null) as Record<string, unknown>;
   if (typeof input !== "object" || Array.isArray(input)) {
@@ -154,346 +153,122 @@ function asObjectInput(input: unknown, toolName: string): Record<string, unknown
       message: `Input for ${toolName} must be a JSON object.`,
     });
   }
-  const clean = Object.create(null) as Record<string, unknown>;
-  for (const key of Object.keys(input as Record<string, unknown>)) {
-    Object.defineProperty(clean, key, {
-      value: (input as Record<string, unknown>)[key],
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
-  }
-  return clean;
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function validateAgainstSchema(
-  value: unknown,
-  schema: Readonly<Record<string, unknown>>,
-  path: string,
-  toolName: string,
-): void {
-  const label = path.length > 0 ? `"${path}"` : "input";
-
-  const anyOf = Object.hasOwn(schema, "anyOf") ? schema["anyOf"] : undefined;
-  if (Array.isArray(anyOf) && anyOf.length > 0) {
-    for (const branch of anyOf) {
-      if (!isPlainRecord(branch)) continue;
-      try {
-        validateAgainstSchema(value, branch, path, toolName);
-        return;
-      } catch {
-        // try next branch
+  // Copy own keys without recursing through potentially deep, not-yet-validated JSON.
+  const root = Object.create(null) as Record<string, unknown>;
+  const copies = new WeakMap<object, object>([[input, root]]);
+  const pending: [object, object][] = [[input, root]];
+  for (const [source, target] of pending) {
+    for (const [key, value] of Object.entries(source)) {
+      let copy: unknown = value;
+      if (value !== null && typeof value === "object") {
+        copy = copies.get(value);
+        if (copy === undefined) {
+          const child: object = Array.isArray(value) ? new Array(value.length) : Object.create(null);
+          copies.set(value, child);
+          pending.push([value, child]);
+          copy = child;
+        }
       }
-    }
-    throw new OvisError({
-      kind: "usage",
-      code: "invalid_arguments",
-      message: `${toolName} argument ${label} does not match any allowed schema.`,
-    });
-  }
-
-  const schemaType = Object.hasOwn(schema, "type") ? schema["type"] : undefined;
-  if (typeof schemaType === "string") {
-    switch (schemaType) {
-      case "string":
-        if (typeof value !== "string") {
-          throw new OvisError({
-            kind: "usage",
-            code: "invalid_arguments",
-            message: `${toolName} expects ${label} to be a string.`,
-          });
-        }
-        if (typeof schema["minLength"] === "number" && value.length < schema["minLength"]) {
-          throw new OvisError({
-            kind: "usage",
-            code: "invalid_arguments",
-            message: `${toolName} expects ${label} to have length >= ${schema["minLength"]}.`,
-          });
-        }
-        if (typeof schema["maxLength"] === "number" && value.length > schema["maxLength"]) {
-          throw new OvisError({
-            kind: "usage",
-            code: "invalid_arguments",
-            message: `${toolName} expects ${label} to have length <= ${schema["maxLength"]}.`,
-          });
-        }
-        break;
-      case "boolean":
-        if (typeof value !== "boolean") {
-          throw new OvisError({
-            kind: "usage",
-            code: "invalid_arguments",
-            message: `${toolName} expects ${label} to be a boolean.`,
-          });
-        }
-        break;
-      case "null":
-        if (value !== null) {
-          throw new OvisError({
-            kind: "usage",
-            code: "invalid_arguments",
-            message: `${toolName} expects ${label} to be null.`,
-          });
-        }
-        break;
-      case "integer":
-      case "number": {
-        if (typeof value !== "number" || !Number.isFinite(value)) {
-          throw new OvisError({
-            kind: "usage",
-            code: "invalid_arguments",
-            message: `${toolName} expects ${label} to be a ${schemaType === "integer" ? "finite integer" : "finite number"}.`,
-          });
-        }
-        if (schemaType === "integer" && !Number.isInteger(value)) {
-          throw new OvisError({
-            kind: "usage",
-            code: "invalid_arguments",
-            message: `${toolName} expects ${label} to be an integer.`,
-          });
-        }
-        if (typeof schema["minimum"] === "number" && value < schema["minimum"]) {
-          throw new OvisError({
-            kind: "usage",
-            code: "invalid_arguments",
-            message: `${toolName} expects ${label} to be >= ${schema["minimum"]}.`,
-          });
-        }
-        if (typeof schema["maximum"] === "number" && value > schema["maximum"]) {
-          throw new OvisError({
-            kind: "usage",
-            code: "invalid_arguments",
-            message: `${toolName} expects ${label} to be <= ${schema["maximum"]}.`,
-          });
-        }
-        if (typeof schema["exclusiveMinimum"] === "number" && value <= schema["exclusiveMinimum"]) {
-          throw new OvisError({
-            kind: "usage",
-            code: "invalid_arguments",
-            message: `${toolName} expects ${label} to be > ${schema["exclusiveMinimum"]}.`,
-          });
-        }
-        if (typeof schema["exclusiveMaximum"] === "number" && value >= schema["exclusiveMaximum"]) {
-          throw new OvisError({
-            kind: "usage",
-            code: "invalid_arguments",
-            message: `${toolName} expects ${label} to be < ${schema["exclusiveMaximum"]}.`,
-          });
-        }
-        break;
-      }
-      case "array": {
-        if (!Array.isArray(value)) {
-          throw new OvisError({
-            kind: "usage",
-            code: "invalid_arguments",
-            message: `${toolName} expects ${label} to be an array.`,
-          });
-        }
-        const itemSchema = Object.hasOwn(schema, "items") ? schema["items"] : undefined;
-        if (isPlainRecord(itemSchema)) {
-          for (let i = 0; i < value.length; i += 1) {
-            validateAgainstSchema(value[i], itemSchema, `${path}[${i}]`, toolName);
-          }
-        }
-        break;
-      }
-      case "object": {
-        if (!isPlainRecord(value)) {
-          throw new OvisError({
-            kind: "usage",
-            code: "invalid_arguments",
-            message: `${toolName} expects ${label} to be an object.`,
-          });
-        }
-        const props = Object.hasOwn(schema, "properties") && isPlainRecord(schema["properties"])
-          ? (schema["properties"] as Record<string, unknown>)
-          : undefined;
-        const required = Object.hasOwn(schema, "required") && Array.isArray(schema["required"])
-          ? (schema["required"] as unknown[])
-          : undefined;
-        if (required !== undefined) {
-          for (const reqKey of required) {
-            if (typeof reqKey !== "string") continue;
-            if (!Object.hasOwn(value, reqKey) || value[reqKey] === undefined) {
-              const reqPath = path.length > 0 ? `${path}.${reqKey}` : reqKey;
-              throw new OvisError({
-                kind: "usage",
-                code: "missing_argument",
-                message: `${toolName} requires "${reqPath}".`,
-              });
-            }
-          }
-        }
-        const additional = Object.hasOwn(schema, "additionalProperties") ? schema["additionalProperties"] : undefined;
-        for (const key of Object.keys(value)) {
-          const propVal = value[key];
-          if (propVal === undefined) continue;
-          const propPath = path.length > 0 ? `${path}.${key}` : key;
-          if (props !== undefined && Object.hasOwn(props, key)) {
-            const propSchema = props[key];
-            if (isPlainRecord(propSchema)) {
-              validateAgainstSchema(propVal, propSchema, propPath, toolName);
-            }
-          } else if (additional === false) {
-            throw new OvisError({
-              kind: "usage",
-              code: path.length === 0 ? "unknown_option" : "invalid_arguments",
-              message: `${toolName} does not allow unexpected property "${propPath}".`,
-            });
-          } else if (isPlainRecord(additional)) {
-            validateAgainstSchema(propVal, additional, propPath, toolName);
-          }
-        }
-        break;
-      }
+      Object.defineProperty(target, key, { value: copy, enumerable: true, writable: true, configurable: true });
     }
   }
-
-  const allowedEnum = Object.hasOwn(schema, "enum") ? schema["enum"] : undefined;
-  if (Array.isArray(allowedEnum) && !allowedEnum.includes(value)) {
-    throw new OvisError({
-      kind: "usage",
-      code: "invalid_arguments",
-      message: `${toolName} expects ${label} to be one of: ${allowedEnum.map((v) => JSON.stringify(v)).join(", ")}.`,
-    });
-  }
+  return root;
 }
 
-function readString(obj: Record<string, unknown>, key: string, toolName: string, required: true): string;
-function readString(obj: Record<string, unknown>, key: string, toolName: string, required?: false): string | undefined;
-function readString(obj: Record<string, unknown>, key: string, toolName: string, required = false): string | undefined {
-  const value = ownValue(obj, key);
-  if (value === undefined) {
-    if (required) {
-      throw new OvisError({
-        kind: "usage",
-        code: "missing_argument",
-        message: `${toolName} requires "${key}" (string).`,
-      });
+function formatIssuePath(path: readonly PropertyKey[]): string {
+  let out = "";
+  for (const segment of path) {
+    if (typeof segment === "number") {
+      out += `[${segment}]`;
+    } else {
+      const key = String(segment);
+      out += out.length > 0 ? `.${key}` : key;
     }
-    return undefined;
   }
-  if (typeof value !== "string") {
-    throw new OvisError({
-      kind: "usage",
-      code: "invalid_arguments",
-      message: `${toolName} expects "${key}" to be a string.`,
-    });
-  }
-  return value;
+  return out;
 }
 
-function readBoolean(obj: Record<string, unknown>, key: string, toolName: string): boolean | undefined {
-  const value = ownValue(obj, key);
-  if (value === undefined) return undefined;
-  if (typeof value !== "boolean") {
-    throw new OvisError({
-      kind: "usage",
-      code: "invalid_arguments",
-      message: `${toolName} expects "${key}" to be a boolean.`,
-    });
-  }
-  return value;
-}
-
-function readNumber(obj: Record<string, unknown>, key: string, toolName: string): number | undefined {
-  const value = ownValue(obj, key);
-  if (value === undefined) return undefined;
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    throw new OvisError({
-      kind: "usage",
-      code: "invalid_arguments",
-      message: `${toolName} expects "${key}" to be a finite number.`,
-    });
-  }
-  return value;
-}
-
-function readStringArray(obj: Record<string, unknown>, key: string, toolName: string, required: true): string[];
-function readStringArray(obj: Record<string, unknown>, key: string, toolName: string, required?: false): string[] | undefined;
-function readStringArray(obj: Record<string, unknown>, key: string, toolName: string, required = false): string[] | undefined {
-  const value = ownValue(obj, key);
-  if (value === undefined) {
-    if (required) {
-      throw new OvisError({
-        kind: "usage",
-        code: "missing_argument",
-        message: `${toolName} requires "${key}" (string[]).`,
-      });
+function valueAtPath(root: Record<string, unknown>, path: readonly PropertyKey[]): unknown {
+  let current: unknown = root;
+  for (const segment of path) {
+    if (current === null || typeof current !== "object") return undefined;
+    if (Array.isArray(current)) {
+      if (typeof segment !== "number") return undefined;
+      current = current[segment];
+    } else {
+      const key = String(segment);
+      current = Object.hasOwn(current, key) ? (current as Record<string, unknown>)[key] : undefined;
     }
-    return undefined;
   }
-  if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
-    throw new OvisError({
-      kind: "usage",
-      code: "invalid_arguments",
-      message: `${toolName} expects "${key}" to be an array of strings.`,
-    });
-  }
-  return value as string[];
+  return current;
 }
 
-function readObject(obj: Record<string, unknown>, key: string, toolName: string, required: true): Record<string, unknown>;
-function readObject(obj: Record<string, unknown>, key: string, toolName: string, required?: false): Record<string, unknown> | undefined;
-function readObject(obj: Record<string, unknown>, key: string, toolName: string, required = false): Record<string, unknown> | undefined {
-  const value = ownValue(obj, key);
-  if (value === undefined) {
-    if (required) {
-      throw new OvisError({
-        kind: "usage",
-        code: "missing_argument",
-        message: `${toolName} requires "${key}" (object).`,
-      });
-    }
-    return undefined;
-  }
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new OvisError({
-      kind: "usage",
-      code: "invalid_arguments",
-      message: `${toolName} expects "${key}" to be an object.`,
-    });
-  }
-  return value as Record<string, unknown>;
+function isMissingRequiredIssue(issue: z.ZodError["issues"][number], args: Record<string, unknown>): boolean {
+  if (issue.code !== "invalid_type" && issue.code !== "invalid_union" && issue.code !== "invalid_value") return false;
+  const lastSegment = issue.path[issue.path.length - 1];
+  return typeof lastSegment === "string" && valueAtPath(args, issue.path) === undefined;
 }
 
-function readObjectArray(obj: Record<string, unknown>, key: string, toolName: string): JsonObject[] | undefined {
-  const value = ownValue(obj, key);
-  if (value === undefined) return undefined;
-  if (!Array.isArray(value) || value.some((item) => typeof item !== "object" || item === null || Array.isArray(item))) {
-    throw new OvisError({
+function zodErrorToOvisError(error: z.ZodError, args: Record<string, unknown>, toolName: string): OvisError {
+  // Top-level unknown options always report `unknown_option` ahead of missing required fields.
+  const topUnknown = error.issues.find((issue) => issue.code === "unrecognized_keys" && issue.path.length === 0);
+  if (topUnknown !== undefined && topUnknown.code === "unrecognized_keys") {
+    const keys = topUnknown.keys.map((k) => `"${k}"`).join(", ");
+    return new OvisError({
       kind: "usage",
-      code: "invalid_arguments",
-      message: `${toolName} expects "${key}" to be an array of objects.`,
+      code: "unknown_option",
+      message: `${toolName} does not allow unexpected property ${keys}.`,
     });
   }
-  return value as JsonObject[];
-}
 
-function readConfigValue(obj: Record<string, unknown>, key: string, toolName: string): ThreadConfigValue {
-  if (!Object.hasOwn(obj, key) || obj[key] === undefined) {
-    throw new OvisError({
+  // Missing required fields take precedence over type/bounds issues on sibling fields.
+  const missing = error.issues.find((issue) => isMissingRequiredIssue(issue, args));
+  if (missing !== undefined) {
+    const pathStr = formatIssuePath(missing.path);
+    return new OvisError({
       kind: "usage",
       code: "missing_argument",
-      message: `${toolName} requires "${key}" (string, boolean, or null).`,
+      message: `${toolName} requires "${pathStr}".`,
     });
   }
-  const value = obj[key];
-  if (typeof value !== "string" && typeof value !== "boolean" && value !== null) {
-    throw new OvisError({
+
+  const issue = error.issues[0];
+  if (issue === undefined) {
+    return new OvisError({
       kind: "usage",
       code: "invalid_arguments",
-      message: `${toolName} expects "${key}" to be a string, boolean, or null.`,
+      message: `Invalid arguments for ${toolName}.`,
     });
   }
-  return value;
+
+  const pathStr = formatIssuePath(issue.path);
+  const label = pathStr.length > 0 ? `"${pathStr}"` : "input";
+
+  if (issue.code === "unrecognized_keys") {
+    const firstKey = issue.keys[0] ?? "";
+    const propPath = pathStr.length > 0 ? `${pathStr}.${firstKey}` : firstKey;
+    return new OvisError({
+      kind: "usage",
+      code: "invalid_arguments",
+      message: `${toolName} does not allow unexpected property "${propPath}".`,
+    });
+  }
+
+  return new OvisError({
+    kind: "usage",
+    code: "invalid_arguments",
+    message: `${toolName} argument ${label}: ${issue.message}`,
+  });
 }
 
+function validateSurfaceInput(toolName: string, schema: z.ZodType, input: unknown): Record<string, unknown> {
+  const cleaned = asObjectInput(input, toolName);
+  const parsed = schema.safeParse(cleaned);
+  if (!parsed.success) {
+    throw zodErrorToOvisError(parsed.error, cleaned, toolName);
+  }
+  return parsed.data as Record<string, unknown>;
+}
 
 function decodeSurfaceFileRead(bytes: Uint8Array): { readonly encoding: "utf8" | "base64"; readonly content: string } {
   if (!bytes.includes(0)) {
@@ -524,7 +299,8 @@ export async function invokeSurface(
   options?: InvokeSurfaceOptions,
 ): Promise<unknown> {
   const entry = SURFACE_BY_NAME.get(toolName);
-  if (entry === undefined) {
+  const schema = getSurfaceSchema(toolName);
+  if (entry === undefined || schema === undefined) {
     throw new OvisError({
       kind: "not_found",
       code: "unknown_tool",
@@ -551,14 +327,17 @@ export async function invokeSurface(
     });
   }
 
-  const args = asObjectInput(input, toolName);
-  assertKnownKeys(args, Object.keys(entry.inputSchema.properties), toolName);
-  validateAgainstSchema(args, entry.inputSchema as unknown as Record<string, unknown>, "", toolName);
+  const args = validateSurfaceInput(toolName, schema, input);
+  // Every field below has already been validated by `schema.safeParse`.
+  const str = (key: string) => args[key] as string | undefined;
+  const reqStr = (key: string) => args[key] as string;
+  const bool = (key: string) => args[key] as boolean | undefined;
+  const num = (key: string) => args[key] as number | undefined;
+  const strArr = (key: string) => args[key] as string[] | undefined;
+  const objArr = (key: string) => args[key] as JsonObject[] | undefined;
 
   const signal = options?.signal;
-  const machineId = Object.hasOwn(entry.inputSchema.properties, "machineId")
-    ? readString(args, "machineId", toolName)
-    : undefined;
+  const machineId = Object.hasOwn(entry.inputSchema.properties, "machineId") ? str("machineId") : undefined;
   const scopeId = machineId !== undefined && machineId !== "local" ? machineId : undefined;
   const target = scopeId !== undefined ? client.machine(scopeId) : client;
   // A read-only call goes over a read-mode agent link the host restricts; a client that cannot open one is refused,
@@ -579,11 +358,13 @@ export async function invokeSurface(
     // machines.*
     case "machines.exec":
       return target.exec({
-        argv: readStringArray(args, "argv", toolName, true), cwd: readString(args, "cwd", toolName, true),
-        timeoutSeconds: readNumber(args, "timeoutSeconds", toolName), signal,
+        argv: args["argv"] as string[],
+        cwd: reqStr("cwd"),
+        timeoutSeconds: num("timeoutSeconds"),
+        signal,
       });
     case "machines.list": {
-      const verifySourceBoot = readString(args, "verifySourceBoot", toolName);
+      const verifySourceBoot = str("verifySourceBoot");
       if (options?.readOnly === true && verifySourceBoot !== undefined) {
         throw new OvisError({
           kind: "forbidden",
@@ -594,338 +375,333 @@ export async function invokeSurface(
       }
       return client.machines.list({
         verifySourceBoot,
-        compact: readBoolean(args, "compact", toolName),
+        compact: bool("compact"),
         signal,
       });
     }
 
     case "jobs.start":
-      return target.jobs.start({ key: readString(args, "key", toolName, true), argv: readStringArray(args, "argv", toolName, true),
-        cwd: readString(args, "cwd", toolName, true), signal });
+      return target.jobs.start({
+        key: reqStr("key"),
+        argv: args["argv"] as string[],
+        cwd: reqStr("cwd"),
+        signal,
+      });
     case "jobs.list":
       return target.jobs.list({ signal });
     case "jobs.read":
-      return target.jobs.get(readString(args, "id", toolName, true)).result({ signal });
+      return target.jobs.get(reqStr("id")).result({ signal });
     case "jobs.wait":
-      return target.jobs.get(readString(args, "id", toolName, true)).wait({ waitMs: readNumber(args, "waitMs", toolName), signal });
+      return target.jobs.get(reqStr("id")).wait({ waitMs: num("waitMs"), signal });
     case "jobs.cancel":
-      return target.jobs.get(readString(args, "id", toolName, true)).cancel({ signal });
+      return target.jobs.get(reqStr("id")).cancel({ signal });
 
     case "tasks.start":
     case "tasks.background":
     case "tasks.assign": {
       const task = {
-        from: readString(args, "from", toolName, true), key: readString(args, "key", toolName, true),
-        prompt: readString(args, "prompt", toolName, true), parentId: readString(args, "parentId", toolName), signal,
+        from: reqStr("from"),
+        key: reqStr("key"),
+        prompt: reqStr("prompt"),
+        parentId: str("parentId"),
+        signal,
       };
-      const agent = readString(args, "agent", toolName, true);
-      if (toolName === "tasks.background") return target.tasks.start({
-        ...task, agent, backend: "fap", surface: readString(args, "surface", toolName, true),
-        permission: readString(args, "permission", toolName, true) as BackgroundTaskStart["permission"],
-        label: readString(args, "label", toolName), model: readString(args, "model", toolName),
+      const agent = reqStr("agent");
+      if (toolName === "tasks.background") {
+        return target.tasks.start({
+          ...task,
+          agent,
+          backend: "fap",
+          surface: reqStr("surface"),
+          permission: reqStr("permission") as BackgroundTaskStart["permission"],
+          label: str("label"),
+          model: str("model"),
+        });
+      }
+      if (toolName === "tasks.start") {
+        return target.tasks.start({ ...task, agent: agent as TaskAgent, label: str("label") });
+      }
+      const borrow = args["borrow"] as "full-access" | undefined;
+      return target.tasks.assign({
+        ...task,
+        ...(borrow !== undefined ? { borrow } : {}),
+        agent: agent as TaskAgent,
+        to: reqStr("to"),
+        target: args["target"] as { machineId: string; paneId: string; binding: string },
       });
-      if (toolName === "tasks.start") return target.tasks.start({ ...task, agent: agent as TaskAgent, label: readString(args, "label", toolName) });
-      const expected = readObject(args, "target", toolName, true);
-      const borrow = readString(args, "borrow", toolName);
-      if (borrow !== undefined && borrow !== "full-access") throw new OvisError({ kind: "usage", code: "invalid_task", message: "Choose full-access only for an explicitly selected terminal." });
-      return target.tasks.assign({ ...task, ...(borrow && { borrow }), agent: agent as TaskAgent, to: readString(args, "to", toolName, true), target: {
-        machineId: readString(expected, "machineId", toolName, true),
-        paneId: readString(expected, "paneId", toolName, true),
-        binding: readString(expected, "binding", toolName, true),
-      } });
     }
     case "tasks.list":
       return target.tasks.list({ signal });
     case "tasks.read":
-      return target.tasks.read(readString(args, "id", toolName, true), { signal });
+      return target.tasks.read(reqStr("id"), { signal });
     case "tasks.wait":
-      return target.tasks.wait(readString(args, "id", toolName, true), { waitMs: readNumber(args, "waitMs", toolName), signal });
+      return target.tasks.wait(reqStr("id"), { waitMs: num("waitMs"), signal });
     case "tasks.cancel":
     case "tasks.interrupt":
-      return target.tasks.cancel(readString(args, "id", toolName, true), {
-        by: readString(args, "by", toolName, true), ...(toolName === "tasks.interrupt" && { backend: "fap" as const }), signal,
+      return target.tasks.cancel(reqStr("id"), {
+        by: reqStr("by"),
+        ...(toolName === "tasks.interrupt" && { backend: "fap" as const }),
+        signal,
       });
     case "tasks.release":
-      return target.tasks.release(readString(args, "id", toolName, true), { by: readString(args, "by", toolName, true), signal });
+      return target.tasks.release(reqStr("id"), { by: reqStr("by"), signal });
     case "tasks.artifact":
-      return target.tasks.artifact(readString(args, "id", toolName, true), readString(args, "path", toolName, true), { signal });
+      return target.tasks.artifact(reqStr("id"), reqStr("path"), { signal });
     case "tasks.report":
-      return target.tasks.report(readString(args, "id", toolName, true), {
-        by: readString(args, "by", toolName, true), outcome: readString(args, "outcome", toolName, true) as TaskReport["outcome"],
-        uploads: readObjectArray(args, "uploads", toolName)?.map(file => ({
-          path: readString(file, "path", toolName, true), base64: file["base64"] as string,
-        })),
-        summary: readString(args, "summary", toolName, true), artifacts: readStringArray(args, "artifacts", toolName), signal,
+      return target.tasks.report(reqStr("id"), {
+        by: reqStr("by"),
+        outcome: reqStr("outcome") as TaskReport["outcome"],
+        uploads: args["uploads"] as { path: string; base64: string }[] | undefined,
+        summary: reqStr("summary"),
+        artifacts: strArr("artifacts"),
+        signal,
       });
 
     case "sessions.spawn":
       return target.sessions.spawn({
-        workspaceId: readString(args, "workspaceId", toolName, true), agent: readString(args, "agent", toolName, true) as TaskAgent,
-        label: readString(args, "label", toolName), prompt: readString(args, "prompt", toolName), signal,
+        workspaceId: reqStr("workspaceId"),
+        agent: reqStr("agent") as TaskAgent,
+        label: str("label"),
+        prompt: str("prompt"),
+        signal,
       });
     case "sessions.self":
       return target.sessions.self({
-        terminalId: readString(args, "terminalId", toolName), paneId: readString(args, "paneId", toolName),
-        cwd: readString(args, "cwd", toolName, true), physicalCwd: readString(args, "physicalCwd", toolName), signal,
+        terminalId: str("terminalId"),
+        paneId: str("paneId"),
+        cwd: reqStr("cwd"),
+        physicalCwd: str("physicalCwd"),
+        signal,
       });
     case "sessions.list":
       return target.sessions.list({ signal });
     case "sessions.read":
-      return target.sessions.get(readString(args, "paneId", toolName, true)).read({
-        prompts: readNumber(args, "prompts", toolName),
-        before: readString(args, "before", toolName),
-        since: readString(args, "since", toolName),
-        from: readString(args, "from", toolName),
+      return target.sessions.get(reqStr("paneId")).read({
+        prompts: num("prompts"),
+        before: str("before"),
+        since: str("since"),
+        from: str("from"),
         signal,
       });
     case "sessions.prompt":
-      return target.sessions.get(readString(args, "paneId", toolName, true)).prompt({ signal });
-    case "sessions.answer": {
-      const answer = asObjectInput(args["answer"], toolName);
-      await target.sessions.get(readString(args, "paneId", toolName, true))
-        .answer({ ...answer, prompt_id: readString(answer, "prompt_id", toolName, true) }, { signal });
+      return target.sessions.get(reqStr("paneId")).prompt({ signal });
+    case "sessions.answer":
+      await target.sessions.get(reqStr("paneId")).answer(args["answer"] as Omit<PromptAnswer, "pane_id">, { signal });
       return { ok: true };
-    }
     case "sessions.commands":
-      return target.sessions.get(readString(args, "paneId", toolName, true)).commands({ signal });
+      return target.sessions.get(reqStr("paneId")).commands({ signal });
     case "sessions.model":
-      return target.sessions.get(readString(args, "paneId", toolName, true)).model({ signal });
+      return target.sessions.get(reqStr("paneId")).model({ signal });
     case "sessions.set_model":
-      return target.sessions.get(readString(args, "paneId", toolName, true))
-        .setModel(readString(args, "model", toolName, true), { binding: readString(args, "binding", toolName), signal });
+      return target.sessions.get(reqStr("paneId")).setModel(reqStr("model"), { binding: str("binding"), signal });
     case "sessions.set_reasoning":
-      return target.sessions.get(readString(args, "paneId", toolName, true))
-        .setReasoning(readString(args, "effort", toolName, true), { binding: readString(args, "binding", toolName), signal });
-    case "sessions.send": {
-      const expected = readObject(args, "target", toolName);
-      return target.sessions.get(readString(args, "paneId", toolName, true)).send(readString(args, "message", toolName, true), {
+      return target.sessions.get(reqStr("paneId")).setReasoning(reqStr("effort"), { binding: str("binding"), signal });
+    case "sessions.send":
+      return target.sessions.get(reqStr("paneId")).send(reqStr("message"), {
         signal,
-        target: expected && {
-          machineId: readString(expected, "machineId", toolName, true),
-          paneId: readString(expected, "paneId", toolName, true),
-          binding: readString(expected, "binding", toolName, true),
-        },
+        target: args["target"] as { machineId: string; paneId: string; binding: string } | undefined,
       });
-    }
-    case "sessions.delegate": {
-      const expected = readObject(args, "target", toolName);
+    case "sessions.delegate":
       return target.sessions.delegate({
-        from: readString(args, "from", toolName, true),
-        to: readString(args, "to", toolName, true),
-        message: readString(args, "message", toolName, true),
-        key: readString(args, "key", toolName, true),
-        target: expected && {
-          machineId: readString(expected, "machineId", toolName, true),
-          paneId: readString(expected, "paneId", toolName, true),
-          binding: readString(expected, "binding", toolName, true),
-        },
+        from: reqStr("from"),
+        to: reqStr("to"),
+        message: reqStr("message"),
+        key: reqStr("key"),
+        target: args["target"] as { machineId: string; paneId: string; binding: string } | undefined,
         signal,
       });
-    }
     case "sessions.delegations":
       return target.sessions.delegations({
-        paneId: readString(args, "paneId", toolName),
-        id: readString(args, "id", toolName),
-        since: readNumber(args, "since", toolName),
-        waitMs: readNumber(args, "waitMs", toolName),
+        paneId: str("paneId"),
+        id: str("id"),
+        since: num("since"),
+        waitMs: num("waitMs"),
         signal,
       });
     case "sessions.cancel_delegation":
-      return target.sessions.cancelDelegation(readString(args, "id", toolName, true), {
-        by: readString(args, "by", toolName, true),
-        takeBack: readBoolean(args, "takeBack", toolName),
+      return target.sessions.cancelDelegation(reqStr("id"), {
+        by: reqStr("by"),
+        takeBack: bool("takeBack"),
         signal,
       });
     case "sessions.history":
     case "sessions.resume": {
       const source = {
-        workspaceId: readString(args, "workspaceId", toolName, true),
-        agent: readString(args, "agent", toolName, true) as SessionHistoryAgent,
-        paneId: readString(args, "paneId", toolName),
+        workspaceId: reqStr("workspaceId"),
+        agent: reqStr("agent") as SessionHistoryAgent,
+        paneId: str("paneId"),
         signal,
       };
       if (toolName === "sessions.history") return target.sessions.history(source);
       return target.sessions.resume({
         ...source,
-        sessionId: readString(args, "sessionId", toolName, true),
-        storeKey: readString(args, "storeKey", toolName),
+        sessionId: reqStr("sessionId"),
+        storeKey: str("storeKey"),
       });
     }
 
     // agents.*
     case "agents.harnesses":
       return agentsTarget().harnesses({
-        account: readBoolean(args, "account", toolName),
-        harness: readString(args, "harness", toolName),
-        refresh: readBoolean(args, "refresh", toolName),
+        account: bool("account"),
+        harness: str("harness"),
+        refresh: bool("refresh"),
         signal,
       });
     case "agents.models":
       return agentsTarget().models({
-        harness: readString(args, "harness", toolName, true),
-        refresh: readBoolean(args, "refresh", toolName),
+        harness: reqStr("harness"),
+        refresh: bool("refresh"),
         signal,
       });
     case "agents.list":
       return agentsTarget().list({
-        all_scope: readBoolean(args, "all_scope", toolName),
-        state: readStringArray(args, "state", toolName) as ThreadState[] | undefined,
+        all_scope: bool("all_scope"),
+        state: strArr("state") as ThreadState[] | undefined,
         signal,
       });
     case "agents.create": {
       const created = await target.agents.create({
-        harness: readString(args, "harness", toolName),
-        prompt: readString(args, "prompt", toolName),
-        content: readObjectArray(args, "content", toolName),
-        name: readString(args, "name", toolName),
-        alias: readString(args, "alias", toolName),
-        cwd: readString(args, "cwd", toolName),
-        model: readString(args, "model", toolName),
-        idempotency_key: readString(args, "idempotency_key", toolName),
-        fork_from: readString(args, "fork_from", toolName),
-        surface: readString(args, "surface", toolName),
-        reasoning: readString(args, "reasoning", toolName) as ReasoningLevel | undefined,
-        permission_preset: readString(args, "permission_preset", toolName) as PermissionPreset | undefined,
-        skills: readStringArray(args, "skills", toolName),
-        add_dirs: readStringArray(args, "add_dirs", toolName),
-        extra_args: readStringArray(args, "extra_args", toolName),
-        handover: ownValue(args, "handover") as Json | undefined,
-        memory: ownValue(args, "memory") as Json | undefined,
-        parent: ownValue(args, "parent") as Json | undefined,
-        origin: readObject(args, "origin", toolName) as JsonObject | undefined,
-        json_schema: readObject(args, "json_schema", toolName) as JsonObject | undefined,
-        writes: readStringArray(args, "writes", toolName),
-        checks: readObjectArray(args, "checks", toolName),
-        requests: ownValue(args, "requests") as Json | undefined,
-        config: readObject(args, "config", toolName) as JsonObject | undefined,
-        session: readString(args, "session", toolName),
-        client: readObject(args, "client", toolName) as JsonObject | undefined,
-        mcp_servers: readObjectArray(args, "mcp_servers", toolName),
-        system_prompt: ownValue(args, "system_prompt") as Json | undefined,
-        sender: readString(args, "sender", toolName),
+        harness: str("harness"),
+        prompt: str("prompt"),
+        content: objArr("content"),
+        name: str("name"),
+        alias: str("alias"),
+        cwd: str("cwd"),
+        model: str("model"),
+        idempotency_key: str("idempotency_key"),
+        fork_from: str("fork_from"),
+        surface: str("surface"),
+        reasoning: str("reasoning") as ReasoningLevel | undefined,
+        permission_preset: str("permission_preset") as PermissionPreset | undefined,
+        skills: strArr("skills"),
+        add_dirs: strArr("add_dirs"),
+        extra_args: strArr("extra_args"),
+        handover: args["handover"] as Json | undefined,
+        memory: args["memory"] as Json | undefined,
+        parent: args["parent"] as Json | undefined,
+        origin: args["origin"] as JsonObject | undefined,
+        json_schema: args["json_schema"] as JsonObject | undefined,
+        writes: strArr("writes"),
+        checks: objArr("checks"),
+        requests: args["requests"] as Json | undefined,
+        config: args["config"] as JsonObject | undefined,
+        session: str("session"),
+        client: args["client"] as JsonObject | undefined,
+        mcp_servers: objArr("mcp_servers"),
+        system_prompt: args["system_prompt"] as Json | undefined,
+        sender: str("sender"),
         signal,
       });
       return { threadId: created.thread.id, result: created.result };
     }
     case "agents.read":
-      return agentsTarget().get(readString(args, "threadId", toolName, true)).read({
-        all_scope: readBoolean(args, "all_scope", toolName),
-        cursor: readString(args, "cursor", toolName),
-        max_bytes: readNumber(args, "max_bytes", toolName),
-        wait_ms: readNumber(args, "wait_ms", toolName),
-        limit: readNumber(args, "limit", toolName),
-        view: readString(args, "view", toolName) as ThreadReadView | undefined,
+      return agentsTarget().get(reqStr("threadId")).read({
+        all_scope: bool("all_scope"),
+        cursor: str("cursor"),
+        max_bytes: num("max_bytes"),
+        wait_ms: num("wait_ms"),
+        limit: num("limit"),
+        view: str("view") as ThreadReadView | undefined,
         signal,
       });
     case "agents.send":
-      return target.agents.get(readString(args, "threadId", toolName, true)).send({
-        all_scope: readBoolean(args, "all_scope", toolName),
-        message: readString(args, "message", toolName),
-        content: readObjectArray(args, "content", toolName),
-        delivery: readString(args, "delivery", toolName) as ThreadSendDelivery | undefined,
-        expected_turn_id: readString(args, "expected_turn_id", toolName),
-        summary: readString(args, "summary", toolName),
-        sender: readString(args, "sender", toolName),
-        idempotency_key: readString(args, "idempotency_key", toolName),
-        mcp_values: readObjectArray(args, "mcp_values", toolName),
+      return target.agents.get(reqStr("threadId")).send({
+        all_scope: bool("all_scope"),
+        message: str("message"),
+        content: objArr("content"),
+        delivery: str("delivery") as ThreadSendDelivery | undefined,
+        expected_turn_id: str("expected_turn_id"),
+        summary: str("summary"),
+        sender: str("sender"),
+        idempotency_key: str("idempotency_key"),
+        mcp_values: objArr("mcp_values"),
         signal,
       });
     case "agents.interrupt":
-      return target.agents.get(readString(args, "threadId", toolName, true)).interrupt({
-        all_scope: readBoolean(args, "all_scope", toolName),
-        turn_id: readString(args, "turn_id", toolName),
+      return target.agents.get(reqStr("threadId")).interrupt({
+        all_scope: bool("all_scope"),
+        turn_id: str("turn_id"),
         signal,
       });
     case "agents.retract":
-      return target.agents.get(readString(args, "threadId", toolName, true)).retract({
-        turn_id: readString(args, "turn_id", toolName, true),
-        all_scope: readBoolean(args, "all_scope", toolName),
-        idempotency_key: readString(args, "idempotency_key", toolName),
+      return target.agents.get(reqStr("threadId")).retract({
+        turn_id: reqStr("turn_id"),
+        all_scope: bool("all_scope"),
+        idempotency_key: str("idempotency_key"),
         signal,
       });
     case "agents.set_model":
-      return target.agents
-        .get(readString(args, "threadId", toolName, true))
-        .setModel(readString(args, "model", toolName, true), {
-          provider: readString(args, "provider", toolName),
-          all_scope: readBoolean(args, "all_scope", toolName),
-          idempotency_key: readString(args, "idempotency_key", toolName),
-          signal,
-        });
+      return target.agents.get(reqStr("threadId")).setModel(reqStr("model"), {
+        provider: str("provider"),
+        all_scope: bool("all_scope"),
+        idempotency_key: str("idempotency_key"),
+        signal,
+      });
     case "agents.set_reasoning":
-      return target.agents
-        .get(readString(args, "threadId", toolName, true))
-        .setReasoning(readString(args, "level", toolName, true), {
-          scope: readString(args, "scope", toolName) as ReasoningScope | undefined,
-          all_scope: readBoolean(args, "all_scope", toolName),
-          idempotency_key: readString(args, "idempotency_key", toolName),
-          signal,
-        });
+      return target.agents.get(reqStr("threadId")).setReasoning(reqStr("level"), {
+        scope: str("scope") as ReasoningScope | undefined,
+        all_scope: bool("all_scope"),
+        idempotency_key: str("idempotency_key"),
+        signal,
+      });
     case "agents.config_get":
-      return target.agents.get(readString(args, "threadId", toolName, true)).getConfig({
-        all_scope: readBoolean(args, "all_scope", toolName),
+      return target.agents.get(reqStr("threadId")).getConfig({
+        all_scope: bool("all_scope"),
         signal,
       });
     case "agents.config_set":
-      return target.agents
-        .get(readString(args, "threadId", toolName, true))
-        .setConfig(
-          readString(args, "config_id", toolName, true),
-          readConfigValue(args, "value", toolName),
-          {
-            all_scope: readBoolean(args, "all_scope", toolName),
-            signal,
-          },
-        );
-    case "agents.rename":
-      return target.agents
-        .get(readString(args, "threadId", toolName, true))
-        .rename({
-          name: readString(args, "name", toolName),
-          alias: readString(args, "alias", toolName),
-          all_scope: readBoolean(args, "all_scope", toolName),
-          idempotency_key: readString(args, "idempotency_key", toolName),
+      return target.agents.get(reqStr("threadId")).setConfig(
+        reqStr("config_id"),
+        args["value"] as ThreadConfigValue,
+        {
+          all_scope: bool("all_scope"),
           signal,
-        });
+        },
+      );
+    case "agents.rename":
+      return target.agents.get(reqStr("threadId")).rename({
+        name: str("name"),
+        alias: str("alias"),
+        all_scope: bool("all_scope"),
+        idempotency_key: str("idempotency_key"),
+        signal,
+      });
     case "agents.close":
-      return target.agents.get(readString(args, "threadId", toolName, true)).close({
-        all_scope: readBoolean(args, "all_scope", toolName),
-        force: readBoolean(args, "force", toolName),
-        graceful: readBoolean(args, "graceful", toolName),
-        wait_ms: readNumber(args, "wait_ms", toolName),
+      return target.agents.get(reqStr("threadId")).close({
+        all_scope: bool("all_scope"),
+        force: bool("force"),
+        graceful: bool("graceful"),
+        wait_ms: num("wait_ms"),
         signal,
       });
     case "agents.answer_request":
-      return target.agents
-        .get(readString(args, "threadId", toolName, true))
-        .answerRequest(
-          readString(args, "requestId", toolName, true),
-          Object.hasOwn(args, "answer") ? (args["answer"] as Json) : undefined,
-          {
-            all_scope: readBoolean(args, "all_scope", toolName),
-            option_id: readString(args, "option_id", toolName),
-            comment: readString(args, "comment", toolName),
-            digest: readString(args, "digest", toolName),
-            signal,
-          },
-        );
+      return target.agents.get(reqStr("threadId")).answerRequest(
+        reqStr("requestId"),
+        args["answer"] as Json | undefined,
+        {
+          all_scope: bool("all_scope"),
+          option_id: str("option_id"),
+          comment: str("comment"),
+          digest: str("digest"),
+          signal,
+        },
+      );
     case "agents.cancel_entity":
-      return target.agents
-        .get(readString(args, "threadId", toolName, true))
-        .cancelEntity(
-          readString(args, "entityId", toolName, true),
-          readString(args, "entity", toolName, true) as CancelEntityKind,
-          {
-            all_scope: readBoolean(args, "all_scope", toolName),
-            signal,
-          },
-        );
+      return target.agents.get(reqStr("threadId")).cancelEntity(
+        reqStr("entityId"),
+        reqStr("entity") as CancelEntityKind,
+        {
+          all_scope: bool("all_scope"),
+          signal,
+        },
+      );
     case "agents.sessions":
       return target.agents.sessions({
-        harness: readString(args, "harness", toolName, true),
-        cwd: readString(args, "cwd", toolName),
-        cursor: readString(args, "cursor", toolName),
-        surface: readString(args, "surface", toolName),
+        harness: reqStr("harness"),
+        cwd: str("cwd"),
+        cursor: str("cursor"),
+        surface: str("surface"),
         signal,
       });
 
@@ -933,99 +709,86 @@ export async function invokeSurface(
     case "terminals.list":
       return target.terminals.list({ passive: true, signal });
     case "terminals.read":
-      return target.terminals.get(readString(args, "paneId", toolName, true)).read({
-        source: readString(args, "source", toolName) as ReadSource | undefined,
-        format: readString(args, "format", toolName) as ReadFormat | undefined,
-        lines: readNumber(args, "lines", toolName),
+      return target.terminals.get(reqStr("paneId")).read({
+        source: str("source") as ReadSource | undefined,
+        format: str("format") as ReadFormat | undefined,
+        lines: num("lines"),
         signal,
       });
     case "terminals.send":
-      return target.terminals
-        .get(readString(args, "paneId", toolName, true))
-        .send(readString(args, "text", toolName, true), {
-          expect: readString(args, "expect", toolName),
-          key: readString(args, "key", toolName),
-          delivery: readString(args, "delivery", toolName) as TerminalDelivery | undefined,
-          force: readBoolean(args, "force", toolName),
-          signal,
-        });
+      return target.terminals.get(reqStr("paneId")).send(reqStr("text"), {
+        expect: str("expect"),
+        key: str("key"),
+        delivery: str("delivery") as TerminalDelivery | undefined,
+        force: bool("force"),
+        signal,
+      });
     case "terminals.keys":
-      return target.terminals
-        .get(readString(args, "paneId", toolName, true))
-        .keys(readStringArray(args, "keys", toolName, true), { signal });
+      return target.terminals.get(reqStr("paneId")).keys(args["keys"] as string[], { signal });
     case "terminals.interrupt":
-      return target.terminals.get(readString(args, "paneId", toolName, true)).interrupt({ signal });
+      return target.terminals.get(reqStr("paneId")).interrupt({ signal });
     case "terminals.resize":
-      return target.terminals
-        .get(readString(args, "paneId", toolName, true))
-        .resize(readString(args, "direction", toolName, true) as PaneDirection, {
-          amount: readNumber(args, "amount", toolName),
-          signal,
-        });
+      return target.terminals.get(reqStr("paneId")).resize(reqStr("direction") as PaneDirection, {
+        amount: num("amount"),
+        signal,
+      });
     case "terminals.rename":
-      return target.terminals
-        .get(readString(args, "paneId", toolName, true))
-        .rename(readString(args, "label", toolName, true), { signal });
+      return target.terminals.get(reqStr("paneId")).rename(reqStr("label"), { signal });
     case "terminals.close":
-      return target.terminals.get(readString(args, "paneId", toolName, true)).close({ signal });
+      return target.terminals.get(reqStr("paneId")).close({ signal });
 
     // workspaces.*
     case "workspaces.list":
       return target.workspaces.list({ passive: true, signal });
     case "workspaces.create":
       return target.workspaces.create({
-        cwd: readString(args, "cwd", toolName),
-        label: readString(args, "label", toolName),
-        agent: readObject(args, "agent", toolName) as WorkspaceAgentLaunch | undefined,
-        first_message: readString(args, "first_message", toolName),
-        first_message_connection: readString(args, "first_message_connection", toolName),
-        env: readObject(args, "env", toolName) as Record<string, string> | undefined,
+        cwd: str("cwd"),
+        label: str("label"),
+        agent: args["agent"] as WorkspaceAgentLaunch | undefined,
+        first_message: str("first_message"),
+        first_message_connection: str("first_message_connection"),
+        env: args["env"] as Record<string, string> | undefined,
         signal,
       });
     case "workspaces.rename":
-      return target.workspaces.rename(
-        readString(args, "workspaceId", toolName, true),
-        readString(args, "label", toolName, true),
-        { signal },
-      );
+      return target.workspaces.rename(reqStr("workspaceId"), reqStr("label"), { signal });
     case "workspaces.close":
-      return target.workspaces.close(readString(args, "workspaceId", toolName, true), {
-        closeGroup: readBoolean(args, "closeGroup", toolName),
+      return target.workspaces.close(reqStr("workspaceId"), {
+        closeGroup: bool("closeGroup"),
         signal,
       });
     case "workspaces.create_tab":
-      return target.workspaces.createTab(readString(args, "workspaceId", toolName, true), {
-        cwd: readString(args, "cwd", toolName),
-        label: readString(args, "label", toolName),
-        agent: readObject(args, "agent", toolName) as WorkspaceAgentLaunch | undefined,
-        first_message: readString(args, "first_message", toolName),
-        first_message_connection: readString(args, "first_message_connection", toolName),
-        env: readObject(args, "env", toolName) as Record<string, string> | undefined,
+      return target.workspaces.createTab(reqStr("workspaceId"), {
+        cwd: str("cwd"),
+        label: str("label"),
+        agent: args["agent"] as WorkspaceAgentLaunch | undefined,
+        first_message: str("first_message"),
+        first_message_connection: str("first_message_connection"),
+        env: args["env"] as Record<string, string> | undefined,
         signal,
       });
     case "workspaces.split":
-      return target.workspaces.split(
-        readString(args, "paneId", toolName, true),
-        readString(args, "direction", toolName, true) as SplitPaneDirection,
-        { focus: readBoolean(args, "focus", toolName), signal },
-      );
+      return target.workspaces.split(reqStr("paneId"), reqStr("direction") as SplitPaneDirection, {
+        focus: bool("focus"),
+        signal,
+      });
     case "workspaces.worktrees_list":
-      return target.workspaces.worktrees.list(readString(args, "workspaceId", toolName, true), { signal });
+      return target.workspaces.worktrees.list(reqStr("workspaceId"), { signal });
     case "workspaces.worktrees_create":
       return target.workspaces.worktrees.create({
-        workspaceId: readString(args, "workspaceId", toolName, true),
-        branch: readString(args, "branch", toolName, true),
-        base: readString(args, "base", toolName),
-        label: readString(args, "label", toolName),
-        path: readString(args, "path", toolName),
-        agent: readObject(args, "agent", toolName) as WorkspaceAgentLaunch | undefined,
+        workspaceId: reqStr("workspaceId"),
+        branch: reqStr("branch"),
+        base: str("base"),
+        label: str("label"),
+        path: str("path"),
+        agent: args["agent"] as WorkspaceAgentLaunch | undefined,
         signal,
       });
     case "workspaces.worktrees_remove":
-      return target.workspaces.worktrees.remove(readString(args, "workspaceId", toolName, true), {
-        force: readBoolean(args, "force", toolName),
-        expectedCheckout: readString(args, "expectedCheckout", toolName),
-        expectedGitId: readString(args, "expectedGitId", toolName),
+      return target.workspaces.worktrees.remove(reqStr("workspaceId"), {
+        force: bool("force"),
+        expectedCheckout: str("expectedCheckout"),
+        expectedGitId: str("expectedGitId"),
         signal,
       });
 
@@ -1033,16 +796,26 @@ export async function invokeSurface(
     case "browser.list":
       return target.browser.list({ signal });
     case "browser.open":
-      return target.browser.open(readString(args, "paneId", toolName, true), readString(args, "url", toolName, true), { place: ownValue(args, "place") as BrowserPlace | undefined, signal });
+      return target.browser.open(reqStr("paneId"), reqStr("url"), {
+        place: args["place"] as BrowserPlace | undefined,
+        signal,
+      });
     case "browser.close":
-      return { panel: await target.browser.close(readString(args, "panelId", toolName, true), { tabId: readString(args, "tabId", toolName), signal }) };
+      return { panel: await target.browser.close(reqStr("panelId"), { tabId: str("tabId"), signal }) };
     case "browser.control": {
-      const { control, driver } = await target.browser.control(readString(args, "panelId", toolName, true), readString(args, "paneId", toolName, true), { fresh: readBoolean(args, "fresh", toolName), signal });
+      const { control, driver } = await target.browser.control(reqStr("panelId"), reqStr("paneId"), {
+        fresh: bool("fresh"),
+        signal,
+      });
       // the key once, as controlKey: the DevTools Protocol's address names the header it goes in
-      return { control, controlKey: driver.key, ...(driver.cdp === null ? {} : { cdp: { url: driver.cdp.url, header: KEY_HEADER } }) };
+      return {
+        control,
+        controlKey: driver.key,
+        ...(driver.cdp === null ? {} : { cdp: { url: driver.cdp.url, header: KEY_HEADER } }),
+      };
     }
     case "browser.state":
-      return target.browser.controlState(readString(args, "panelId", toolName, true), { signal });
+      return target.browser.controlState(reqStr("panelId"), { signal });
     case "browser.navigate":
     case "browser.read":
     case "browser.click":
@@ -1051,25 +824,22 @@ export async function invokeSurface(
     case "browser.scroll":
     case "browser.screenshot":
     case "browser.end": {
-      const driver = target.browser.driver(readString(args, "panelId", toolName, true), readString(args, "controlKey", toolName, true));
+      const driver = target.browser.driver(reqStr("panelId"), reqStr("controlKey"));
       switch (toolName) {
-        case "browser.navigate": return driver.navigate(readString(args, "url", toolName, true), { signal });
-        case "browser.read": return driver.read({ selector: readString(args, "selector", toolName), signal });
+        case "browser.navigate": return driver.navigate(reqStr("url"), { signal });
+        case "browser.read": return driver.read({ selector: str("selector"), signal });
         case "browser.click": {
-          const selector = readString(args, "selector", toolName);
-          const x = readNumber(args, "x", toolName), y = readNumber(args, "y", toolName);
+          const selector = str("selector");
+          const x = num("x");
+          const y = num("y");
           if ((selector === undefined) === (x === undefined || y === undefined)) {
             throw new OvisError({ kind: "usage", code: "invalid_arguments", message: `${toolName} takes either selector or both x and y.` });
           }
           return driver.click(selector ?? { x: x!, y: y! }, { signal });
         }
-        case "browser.type": return driver.type(readString(args, "text", toolName, true), { selector: readString(args, "selector", toolName), submit: readBoolean(args, "submit", toolName), signal });
-        case "browser.press": return driver.press(readString(args, "key", toolName, true), { signal });
-        case "browser.scroll": {
-          const dy = readNumber(args, "dy", toolName);
-          if (dy === undefined) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: `${toolName} requires dy.` });
-          return driver.scroll(dy, { dx: readNumber(args, "dx", toolName), signal });
-        }
+        case "browser.type": return driver.type(reqStr("text"), { selector: str("selector"), submit: bool("submit"), signal });
+        case "browser.press": return driver.press(reqStr("key"), { signal });
+        case "browser.scroll": return driver.scroll(args["dy"] as number, { dx: num("dx"), signal });
         case "browser.screenshot": return driver.screenshot({ signal });
         case "browser.end":
           await driver.end({ signal });
@@ -1080,15 +850,15 @@ export async function invokeSurface(
     // files.*
     case "files.stat":
       return target.files.stat({
-        path: readString(args, "path", toolName, true),
-        paneId: readString(args, "paneId", toolName),
+        path: reqStr("path"),
+        paneId: str("paneId"),
         signal,
       });
     case "files.read": {
       const result = await target.files.read({
-        path: readString(args, "path", toolName, true),
-        paneId: readString(args, "paneId", toolName),
-        maxBytes: readNumber(args, "maxBytes", toolName),
+        path: reqStr("path"),
+        paneId: str("paneId"),
+        maxBytes: num("maxBytes"),
         signal,
       });
       const decoded = decodeSurfaceFileRead(result.bytes);
@@ -1102,38 +872,38 @@ export async function invokeSurface(
     }
     case "files.text":
       return target.files.text({
-        paneId: readString(args, "paneId", toolName, true),
-        path: readString(args, "path", toolName, true),
+        paneId: reqStr("paneId"),
+        path: reqStr("path"),
         signal,
       });
     case "files.search_conversation":
       return target.files.searchConversation({
-        paneId: readString(args, "paneId", toolName, true),
-        query: readString(args, "query", toolName, true),
-        before: readString(args, "before", toolName),
-        historyId: readString(args, "historyId", toolName),
+        paneId: reqStr("paneId"),
+        query: reqStr("query"),
+        before: str("before"),
+        historyId: str("historyId"),
         signal,
       });
     case "files.upload_image":
       return target.files.uploadImage({
-        paneId: readString(args, "paneId", toolName, true),
-        contentType: readString(args, "contentType", toolName, true),
-        dataBase64: readString(args, "dataBase64", toolName, true),
-        name: readString(args, "name", toolName),
+        paneId: reqStr("paneId"),
+        contentType: reqStr("contentType"),
+        dataBase64: reqStr("dataBase64"),
+        name: str("name"),
         signal,
       });
 
     // usage.*
     case "usage.quotas":
       return target.usage.quotas({
-        refresh: readBoolean(args, "refresh", toolName),
-        providers: readStringArray(args, "providers", toolName) as UsageProviderId[] | undefined,
+        refresh: bool("refresh"),
+        providers: strArr("providers") as UsageProviderId[] | undefined,
         signal,
       });
     case "usage.accounts":
       return target.usage.accounts({
-        refresh: readBoolean(args, "refresh", toolName),
-        providers: readStringArray(args, "providers", toolName) as UsageProviderId[] | undefined,
+        refresh: bool("refresh"),
+        providers: strArr("providers") as UsageProviderId[] | undefined,
         signal,
       });
 
