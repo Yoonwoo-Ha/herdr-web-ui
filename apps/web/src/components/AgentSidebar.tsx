@@ -22,7 +22,8 @@ import { agentContext, agentTabName, paneMark, titleOnlyNamesAgent } from "../li
 import { agentName } from "../lib/runtimeMove.ts";
 import { shownTabLabels, subscribeTabLabels } from "../lib/tabLabels.ts";
 import { customTabLabel, hasAgentConversationTitle, learnedAgentTitle } from "../lib/tabName.ts";
-import { useSettings } from "../lib/settings.ts";
+import { shallowEqual, useSettingsSelector, useSettingsStore } from "../lib/settingsSelectors.ts";
+import { usePageVisible } from "../lib/visibility.ts";
 import type { Settings } from "../lib/settings-model.ts";
 import { SHEET_QUERY } from "../lib/sheets.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
@@ -306,7 +307,7 @@ function initialFold(): boolean {
  * The Agents list head's sort menu: Settings → Agents order's choices (its shared order, or this device's By state
  * with Within a state), Name, and which way Name or Activity runs. Checked items say what is chosen now.
  */
-export function agentSortItems(settings: Settings, update: (patch: Partial<Settings>) => void, t: (key: string) => string): RowMenuItem[] {
+export function agentSortItems(settings: Pick<Settings, "agentGroups" | "agentSort" | "agentOrder" | "agentGroupSort">, update: (patch: Partial<Settings>) => void, t: (key: string) => string): RowMenuItem[] {
   const byName = !settings.agentGroups && settings.agentSort.by === "name";
   const current = settings.agentGroups ? "state" : byName ? "name" : settings.agentOrder;
   const keepWay = settings.agentSort.reverse;
@@ -398,13 +399,16 @@ interface AgentItemProps {
 const AgentItem = memo(function AgentItem({ base, agent, agentLabel, count, rowTokens, autoLabels, offlineWord, startedBy, status, group, since, depth, more, through,
   selected, picked, hidden, filterContext, muted, locked, watching, actions, menuOpen, setMenu, sheet }: AgentItemProps) {
   const t = useT();
-  const { settings } = useSettings();
+  const { oneLine, sidebarContext } = useSettingsSelector(
+    (s) => ({ oneLine: s.sidebarRows === "one", sidebarContext: s.sidebarContext }),
+    shallowEqual,
+  );
   const pressPane = useContext(PanePressContext);
   const { machine } = base;
   const pane = useRosterPane(machine.id, base.entry.pane);
   const entry = { ...base.entry, pane, agent, agentLabel };
   const row = { machine, entry };
-  const { online, title, ownTitle, name, mark, context, place, markKind, tokens } = describeAgent(row, settings.sidebarRows === "one", count, rowTokens, t, autoLabels);
+  const { online, title, ownTitle, name, mark, context, place, markKind, tokens } = describeAgent(row, oneLine, count, rowTokens, t, autoLabels);
   const spoken = [title, markKind, ...(depth > 0 ? [] : [name, ...context.split(" · ")])];
   const missingContext = [entry.canonicalAgent, entry.workspace.label, machine.name].filter((part) => part && !spoken.includes(part)).join(" · ");
   const blocked = online && status === "blocked" ? blockedNote(pane, t) : null;
@@ -414,7 +418,6 @@ const AgentItem = memo(function AgentItem({ base, agent, agentLabel, count, rowT
   const pinKey = sidebarPinKey(machine.id, pane.pane_id);
   const toggleMenu = (anchor: HTMLElement, point?: { x: number; y: number }, previousFocus?: HTMLElement | null): void =>
     setMenu(menuOpen ? null : { key: pinKey, anchor, point, previousFocus });
-  const oneLine = settings.sidebarRows === "one";
   const twoLineGrid = !oneLine && depth === 0;
   const stateSaid = group !== undefined && knownStatus(status) === group;
   const stateOwn = group !== undefined && !stateSaid;
@@ -485,7 +488,7 @@ const AgentItem = memo(function AgentItem({ base, agent, agentLabel, count, rowT
       }}>
       {missingContext && <span className="visually-hidden">{missingContext} · </span>}
       {picked && <span className="visually-hidden">{t("In selection")} · </span>}
-      <AgentRowBody mark={mark} markKind={markKind} title={title} name={name} context={context} tokens={tokens} backgroundTasks={online ? pane.background_tasks : 0} plan={online ? pane.plan : undefined} paneContext={online && settings.sidebarContext ? pane.context : undefined} status={status} note={filterContext && selected ? t("Selected") : null} muted={muted} locked={locked} blockedNote={blocked} blockedLabel={blockedShort} progress={online ? pane.agent_progress : undefined} helper={depth > 0} since={since} oneLine={oneLine} twoLineGrid={twoLineGrid} online={online} selected={selected} picked={picked} filterContext={filterContext} stateSaid={stateSaid} stateOwn={stateOwn} />
+      <AgentRowBody mark={mark} markKind={markKind} title={title} name={name} context={context} tokens={tokens} backgroundTasks={online ? pane.background_tasks : 0} plan={online ? pane.plan : undefined} paneContext={online && sidebarContext ? pane.context : undefined} status={status} note={filterContext && selected ? t("Selected") : null} muted={muted} locked={locked} blockedNote={blocked} blockedLabel={blockedShort} progress={online ? pane.agent_progress : undefined} helper={depth > 0} since={since} oneLine={oneLine} twoLineGrid={twoLineGrid} online={online} selected={selected} picked={picked} filterContext={filterContext} stateSaid={stateSaid} stateOwn={stateOwn} />
     </button>
     <div className={cn(
       "agent-actions flex items-center flex-none",
@@ -511,7 +514,23 @@ export const AgentSidebar = memo(function AgentSidebar({ machines: rawStructure,
   const listId = givenListId ?? ownListId;
   const [collapsed, setCollapsed] = useState(initialFold);
   const [backgroundCollapsed, setBackgroundCollapsed] = useState(initialBackgroundFold);
-  const { settings, update: updateSettings } = useSettings();
+  const { update: updateSettings } = useSettingsStore();
+  const settings = useSettingsSelector(
+    (s) => ({
+      agentGroups: s.agentGroups,
+      agentGroupSort: s.agentGroupSort,
+      agentSort: s.agentSort,
+      agentOrder: s.agentOrder,
+      agentNamedGroups: s.agentNamedGroups,
+      agentGroupNames: s.agentGroupNames,
+      agentGroupOf: s.agentGroupOf,
+      autoTabNames: s.autoTabNames,
+      sidebarRows: s.sidebarRows,
+      foldHelpers: s.foldHelpers,
+    }),
+    shallowEqual,
+  );
+  const pageVisible = usePageVisible();
   // pins, locks, mutes and named groups, shared with the host tree's agent rows (agentOwnMenu.ts)
   const ownMenu = useAgentOwnMenu(structure, watching);
   const structuralRows = useMemo(() => new Map(ownMenu.allRows.map((row) => [sidebarPinKey(row.machine.id, row.entry.pane.pane_id), row])), [ownMenu.allRows]);
@@ -1063,7 +1082,7 @@ export const AgentSidebar = memo(function AgentSidebar({ machines: rawStructure,
       : listItems(shownPeople);
   const pinnedItems = split.pinned.map((row) => agentItem(row));
   const backgroundItems = listItems(parts.background, backgroundFolded);
-  const shouldTick = !folded && (hasVisibleAge || Object.values(stamps).some((pc) => Object.keys(pc.rows).length > 0));
+  const shouldTick = pageVisible && !folded && (hasVisibleAge || Object.values(stamps).some((pc) => Object.keys(pc.rows).length > 0));
   // An opened list shows the current age before paint, not at the next half-minute tick.
   useLayoutEffect(() => { if (shouldTick) setNow(Date.now()); }, [shouldTick]);
   useEffect(() => {

@@ -244,6 +244,8 @@ export default function RepoDiff({ patch, style, folded, wrap, theme, colored, a
     overflow: wrap ? "wrap" : "scroll",
     theme: SOURCE_THEME,
     themeType: theme,
+    preferredHighlighter: "highlights",
+    parseDiffOptions: { preferredDiffLib: "@pierre/patches" },
     tokenizeMaxLength: colored ? VIRTUAL_HIGHLIGHT_LINES : 0,
     lineHoverHighlight: "disabled",
     enableLineSelection: false,

@@ -3,7 +3,7 @@ import { tally } from "../lib/usageCounters.ts";
 import type { TelemetryAction } from "../../../../packages/protocol/telemetry.ts";
 import { moveDestinations } from "../lib/layoutTargets.ts";
 import { useAppLayout, MachineContext, useMachineApi, useMachineId } from "../lib/machineContext.tsx";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type MutableRefObject, type ReactNode } from "react";
 import { ArrowDownAZ, ArrowRightToLine, Bell, Columns2, CopyX, CornerLeftUp, Folder, FolderInput, FolderOpen, FolderSearch, GitBranch, Globe, History, ListFilter, LoaderCircle, Maximize2, MessageSquarePlus, Minimize2, Monitor, PanelLeft, Pencil, Pin, Plus, Puzzle, RefreshCw, RotateCcw, Rows2, Search, Settings, SunMoon, SwitchCamera, TextSearch, X } from "lucide-react";
 
 import "./CommandPalette.css";
@@ -66,6 +66,10 @@ interface CommandPaletteProps {
   actions: AppActions;
   /** this device may only watch: the PCs refuse it their checkouts, so no branch is read (#2250) */
   watching?: boolean;
+  /** False when an eager host (AppDialogs) already owns phone Back history synchronously on open. */
+  manageBack?: boolean;
+  /** Updated with whether the palette allows Back dismissal (false while a plugin action runs). */
+  canCloseRef?: MutableRefObject<() => boolean>;
 }
 
 interface PaletteAction {
@@ -197,7 +201,7 @@ export function paletteUse(id: string): TelemetryAction | undefined {
   return PALETTE_ACTIONS[id];
 }
 
-export function CommandPalette({ open, initialQuery = "", onClose, machines: listed, onSelect, snapshot, online, selectedPaneId, view, actions, watching = false }: CommandPaletteProps) {
+export function CommandPalette({ open, initialQuery = "", onClose, machines: listed, onSelect, snapshot, online, selectedPaneId, view, actions, watching = false, manageBack = true, canCloseRef }: CommandPaletteProps) {
   const machines = useRosterMachines(listed, open);
   const t = useT();
   const { settings } = useSettings();
@@ -229,7 +233,12 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
   const surface = useRef<HTMLDivElement>(null);
   const [overDialog, setOverDialog] = useState(false);
   useLayoutEffect(() => { if (open) setOverDialog(modalOpenBesides(surface.current)); }, [open]);
-  usePhoneSheetBack(() => { if (running !== null) return false; onClose(); }, open);
+  useEffect(() => {
+    if (!canCloseRef) return;
+    canCloseRef.current = () => running === null;
+    return () => { canCloseRef.current = () => true; };
+  }, [canCloseRef, running]);
+  usePhoneSheetBack(() => { if (running !== null) return false; onClose(); }, open && manageBack);
   const resultsRef = useRef<HTMLDivElement>(null);
   const [rowFocusRequest, setRowFocusRequest] = useState(0);
   const focusedRow = useRef<HTMLElement | null>(null);

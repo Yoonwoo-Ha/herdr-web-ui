@@ -27,6 +27,7 @@ import { currentLocale, useT, type Translate } from "../lib/i18n.ts";
 import { lastSeen } from "../lib/lastSeen.ts";
 import { pairThisBrowser, UnconfirmedPairing } from "../lib/pairing.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
+import { usePageVisible } from "../lib/visibility.ts";
 import { blockInAccount, useSignInAgainToRemove, type BlockOutcome } from "./useSignInAgainToRemove.ts";
 
 const POLL_MS = 3000;
@@ -209,12 +210,15 @@ export function DevicesPanel({ accountList, onDevicePaired, auth, onPaired, onRe
       inFlight.current--;
     }
   }, [t, onDevicePaired, show, tell]);
+  const pageVisible = usePageVisible();
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
+    if (!pageVisible) return;
     // never over a read still on its way: a later quiet read landing first would make a Check now's answer stale
+    if (loaded.current && inFlight.current === 0) void load({ quiet: true });
     const timer = setInterval(() => { if (inFlight.current === 0) void load({ quiet: true }); }, REFRESH_MS);
     return () => clearInterval(timer);
-  }, [load]);
+  }, [load, pageVisible]);
   const [checking, setChecking] = useState(false);
   const checkNow = async (): Promise<void> => {
     setChecking(true);
@@ -238,7 +242,7 @@ export function DevicesPanel({ accountList, onDevicePaired, auth, onPaired, onRe
   }, []);
 
   useEffect(() => {
-    if (code === null) return;
+    if (code === null || !pageVisible) return;
     const tick = () => {
       if (Date.parse(code.expires_at) - Date.now() <= 0) setCode(null);
     };
@@ -246,7 +250,7 @@ export function DevicesPanel({ accountList, onDevicePaired, auth, onPaired, onRe
     const timer = window.setInterval(tick, 1000);
     const poll = window.setInterval(() => void load(), POLL_MS);
     return () => { window.clearInterval(timer); window.clearInterval(poll); };
-  }, [code, load]);
+  }, [code, load, pageVisible]);
 
   /** an "open" browser pairs itself: a code, used at once, so the gate closes to everyone else */
   const pairSelf = async () => {

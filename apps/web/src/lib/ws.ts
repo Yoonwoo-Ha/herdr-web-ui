@@ -421,6 +421,7 @@ export class HerdrSocket {
     if (this.conn.probePaused) this.conn.probePaused = false;
     else this.conn.probeDone = new Promise((resolve) => { this.conn.markProbeDone = resolve; });
     this.ping(socket, 1);
+    this.notifyReadiness();
   }
 
   private pauseProbe(): void {
@@ -470,6 +471,7 @@ export class HerdrSocket {
     this.conn.markProbeDone();
     if (this.conn.connectionState === "probing") this.conn.connectionState = "open";
     this.confirmLink(answered);
+    this.notifyReadiness();
   }
 
   /**
@@ -653,6 +655,16 @@ export class HerdrSocket {
   onCarrierLost(handler: () => void): () => void {
     this.conn.carrierLostHandlers.add(handler);
     return () => { this.conn.carrierLostHandlers.delete(handler); };
+  }
+
+  private notifyReadiness(): void {
+    for (const handler of [...this.conn.readinessHandlers]) handler();
+  }
+
+  /** Fires when connection input-readiness changes outside of an incoming frame (e.g. an idle liveness probe starts or ends). */
+  onReadiness(handler: () => void): () => void {
+    this.conn.readinessHandlers.add(handler);
+    return () => { this.conn.readinessHandlers.delete(handler); };
   }
 
   /** The relay carrier under this connection: back up after a resume (`up`), or a resume's notice (Q23). */

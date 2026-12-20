@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { MicButton, VoiceRecordingPill, useDictation } from "./VoiceInput.tsx";
-import { useSettings } from "../lib/settings.ts";
+import { useSettingsSelector } from "../lib/settingsSelectors.ts";
 
 /**
  * The floating key bar's mic while typing goes straight to the terminal. A dictation may still
@@ -19,7 +19,7 @@ export function KeyBarMic({ owner, active, connected, onInsert, onHold, onNote, 
   onNote: (note: string | null) => void;
   onDictating?: (active: boolean) => void;
 }) {
-  const { settings } = useSettings();
+  const voicePolishTerminal = useSettingsSelector((s) => s.voicePolishTerminal);
   const box = useRef<HTMLTextAreaElement>(null);
   const said = useRef("");
   const recording = useRef(false);
@@ -48,7 +48,7 @@ export function KeyBarMic({ owner, active, connected, onInsert, onHold, onNote, 
     onDictating,
     active,
     connected,
-    polish: settings.voicePolishTerminal,
+    polish: voicePolishTerminal,
     box,
     read: () => said.current,
     write: (value) => {

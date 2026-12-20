@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { Suspense, useContext, useEffect, useState } from "react";
 import { Download, FlaskConical, Info, X } from "lucide-react";
 import { CHECKOUT_CHANGED_REASON, DESKTOP_APP_UPDATES, SUMMARY_GROUPS, type SummaryGroup, type UpdateChannel, type UpdateNotes, type UpdateStatus } from "../../../../packages/protocol/update.ts";
 import { useHerdrUpdate } from "../lib/herdrUpdate.ts";
@@ -9,8 +9,7 @@ import { describeUpdate } from "../lib/updateProgress.ts";
 import type { UpdatesModel } from "../lib/updates.ts";
 import { useDesktopAppUpdate, type DesktopAppUpdate, type DesktopUpdateLine } from "../lib/desktopUpdate.ts";
 import { usePreviewAppUpdate } from "../lib/previewAppUpdate.ts";
-import { lazyChunkFailed, onLazyChunkFailure } from "../lib/lazyChunk.ts";
-import { Markdown } from "./Markdown.tsx";
+import { lazyChunkFailed, lazyComponent, onLazyChunkFailure } from "../lib/lazyChunk.ts";
 import { ProgressLine } from "./ProgressBar.tsx";
 import { RenderBoundary } from "./RenderBoundary.tsx";
 import { SettingsBare, SettingsRow, Toggle } from "./SettingsControls.tsx";
@@ -39,6 +38,7 @@ declare const __APP_VERSION__: string;
 
 const CHANGELOG = "https://github.com/ovis-sh/ovis/blob/main/CHANGELOG.md";
 const RESTART_HELP = "https://github.com/ovis-sh/ovis/blob/main/docs/guide.md#updates";
+const Markdown = lazyComponent(() => import("./Markdown.tsx").then((m) => m.Markdown));
 
 const SETTINGS_UPDATES_CLASS =
   "settings-section settings-updates focus:outline-none [&_.settings-hint]:[overflow-wrap:anywhere] [&_.settings-row]:flex-wrap [&_.settings-row]:gap-y-2 [&_.settings-row>.settings-fact]:shrink [&_.settings-row>.settings-fact]:max-w-none [&_.settings-row>.settings-fact]:[overflow-wrap:normal] [&_.settings-row>.settings-hint]:shrink [&_.settings-row>.settings-hint]:min-w-0 [&_.settings-row>.btn]:ms-auto";
@@ -59,7 +59,9 @@ function ReleaseNotes({ notes, label }: { notes: Pick<UpdateNotes, "releases" | 
         const summary = summaryFor(release, resolvedLanguage);
         const section = <div className="update-changelog max-h-[min(24rem,calc(var(--app-height,100dvh)*0.5))] overflow-y-auto overscroll-contain py-2 px-3 border border-border rounded-sm" role="region" aria-label={t("Full changelog")} tabIndex={0}>
           <RenderBoundary resetKey={release.notes} fallback={() => <p className="settings-hint">{t("These notes could not be shown.")} <ExternalLink kind="link" href={CHANGELOG}>{t("Full changelog")}</ExternalLink></p>}>
-            <Markdown>{release.notes}</Markdown>
+            <Suspense fallback={null}>
+              <Markdown>{release.notes}</Markdown>
+            </Suspense>
           </RenderBoundary>
         </div>;
         return <section key={release.version}>

@@ -461,9 +461,26 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
   const picker = useRef<HTMLInputElement | null>(null);
   const attachTo = useRef<((files: File[]) => void) | null>(null);
   useLayoutEffect(() => {
-    const bar = barRef.current;
     const row = rowRef.current;
-    if (!bar || !row) return;
+    if (!row) return;
+    const first = row.firstElementChild;
+    const last = row.lastElementChild;
+    if (typeof IntersectionObserver === "function" && first && last) {
+      const io = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            const visible = (entry.rootBounds?.width ?? 1) > 0;
+            const past = visible && entry.intersectionRatio < 0.99;
+            if (entry.target === first) row.toggleAttribute("data-overflow-start", past);
+            if (entry.target === last) row.toggleAttribute("data-overflow-end", past);
+          }
+        },
+        { root: row, threshold: 0.99 },
+      );
+      io.observe(first);
+      if (last !== first) io.observe(last);
+      return () => io.disconnect();
+    }
     let frame = 0;
     // the row scrolls under a finger; the pinned keyboard control, mic and Send key beside it never do
     const measure = (): void => {
@@ -477,14 +494,12 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
     };
     measure();
     row.addEventListener("scroll", schedule, { passive: true });
-    const observer = new ResizeObserver(schedule);
-    observer.observe(bar);
-    observer.observe(row);
-    for (const key of row.children) observer.observe(key);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
+    observer?.observe(row);
     return () => {
       cancelAnimationFrame(frame);
       row.removeEventListener("scroll", schedule);
-      observer.disconnect();
+      observer?.disconnect();
     };
   }, [items, hasDirectToggle, hasPaste, hasKeyboardToggle, hasSend, pinTrailingSend, hasAttach, floating]);
   const spokenKey = (item: KeyBarKeyItem): string => {

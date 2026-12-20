@@ -34,7 +34,7 @@ import { knownStatus, paneStatus, rollupStatus, STATUS_WORD, type KnownStatus } 
 import { StatusMark } from "./StatusMark.tsx";
 import { useSidebarStatus } from "../lib/sidebarActivity.tsx";
 import { RosterPanes, useRosterSnapshot, useRosterStore } from "../lib/rosterStore.ts";
-import { useSettings } from "../lib/settings.ts";
+import { shallowEqual, useSettingsSelector, useSettingsStore } from "../lib/settingsSelectors.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { displayPaneTitle } from "./SidebarParts.tsx";
@@ -122,7 +122,16 @@ export const LONG_PRESS_CLICK_MS = 600;
 
 export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, picks, onNewTab, onNewTerminal, onMoveToWorkspace, paneActions, panelId = PANE_TABPANEL_ID, splitDrag = false, renameRequest = null, onRenameHandled, closeRequest = null, onCloseHandled, end, inHeader = false, sheet = null, onSheetClose, browserTabs = false, closable = true, phoneRow = false }: TabStripProps) {
   const t = useT();
-  const { settings, update: updateSettings } = useSettings();
+  const { update: updateSettings } = useSettingsStore();
+  const settings = useSettingsSelector(
+    (s) => ({
+      phoneTabs: s.phoneTabs,
+      pinnedTabs: s.pinnedTabs,
+      autoTabNames: s.autoTabNames,
+      statusIndicators: s.statusIndicators,
+    }),
+    shallowEqual,
+  );
   const machineId = useMachineId();
   const roster = useRosterStore();
   const sidebarStatus = useSidebarStatus();

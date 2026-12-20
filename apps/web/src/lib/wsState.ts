@@ -48,6 +48,7 @@ export class SocketState {
   readonly disconnectHandlers = new Set<() => void>();
   readonly carrierHandlers = new Set<(notice: CarrierNotice) => void>();
   readonly carrierLostHandlers = new Set<() => void>();
+  readonly readinessHandlers = new Set<() => void>();
   readonly beforeReplayHandlers = new Set<() => void>();
   readonly resizeSentHandlers = new Set<(paneId: string, cols: number, rows: number) => void>();
   featuresKnown = false;

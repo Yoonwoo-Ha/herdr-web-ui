@@ -21,7 +21,8 @@ import { CRAMPED_QUERY, layoutTopology, paneContextPress, paneFieldTarget, paneI
 import { RosterPane, useRosterSnapshot, useRosterStore } from "../lib/rosterStore.ts";
 import { rosterPanes } from "../lib/dagPane.ts";
 import { useT } from "../lib/i18n.ts";
-import { terminalWrapsWide, useSettings } from "../lib/settings.ts";
+import { terminalWrapsWide } from "../lib/settings.ts";
+import { shallowEqual, useSettingsSelector, useSettingsStore } from "../lib/settingsSelectors.ts";
 import { MIRROR_WRAP_QUERY, wideGridKey, wideGrids } from "../lib/terminalFold.ts";
 import { userErrorMessage, type UserError } from "../lib/userError.ts";
 import { paneMoveNotice } from "../lib/useLayoutNotice.ts";
@@ -190,7 +191,15 @@ function paneCardStyle(left: number, top: number, width: number, height: number)
 
 export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged, renderPane, renderDocPanel, actionsRef, onOpenInHalf, mirrored = false, onRecoverUnsent, onSearchConversation, onNewTab, onNewTerminal, onMoveToWorkspace, renameRequest = null, closeTabRequest = null, tabsInHeader = false, headInMore = false, watching = false }: Props) {
   const t = useT();
-  const { settings, update: updateSettings } = useSettings();
+  const { update: updateSettings } = useSettingsStore();
+  const settings = useSettingsSelector(
+    (s) => ({
+      pinnedTabs: s.pinnedTabs,
+      terminalDisplayMode: s.terminalDisplayMode,
+      terminalMirrorWrap: s.terminalMirrorWrap,
+    }),
+    shallowEqual,
+  );
   const narrowScreen = useMediaQuery(MIRROR_WRAP_QUERY);
   const mirrorWraps = terminalWrapsWide(settings, narrowScreen);
   const wideGrid = useSyncExternalStore(wideGrids.subscribe, wideGrids.snapshot, wideGrids.snapshot);
@@ -763,10 +772,10 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
     {mountedCells.map((cell) => {
       const base = snapshot?.panes.find((item) => item.pane_id === cell.paneId);
       if (!base) return null;
-      return <RosterPane key={cell.paneId} machineId={machineId} pane={base}>{(item) => {
       const offTab = cell.retained || cell.cached;
+      const hidden = offTab || (alone !== null && alone !== base.pane_id);
+      return <RosterPane key={cell.paneId} machineId={machineId} pane={base} watching={!hidden}>{(item) => {
       const active = !offTab && item.pane_id === selectedPaneId;
-      const hidden = offTab || (alone !== null && alone !== item.pane_id);
       const single = offTab ? cell.width === 100 && cell.height === 100 : (cells.length === 1 && panelCells.length === 0) || (alone === item.pane_id && !zoomable);
       const zoomedHere = alone === item.pane_id && layout?.zoomed === true;
       const hasFrameHead = !single;

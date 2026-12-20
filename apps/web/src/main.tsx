@@ -58,17 +58,18 @@ function startupSettings() {
 }
 const initialSettings = startupSettings();
 const query = new URLSearchParams(pageSearch());
-const SLOW_ENTRY_MS = 50;
-const slowEntry = () => (performance.getEntriesByName(import.meta.url, "resource")[0]?.duration ?? 0) >= SLOW_ENTRY_MS;
 if (signInReturn === null && reader === null && !query.get("settings")) {
   const view = query.get("view");
   const coarse = window.matchMedia?.("(pointer: coarse)").matches === true;
   const openingView = view === "terminal" || view === "chat" ? view : defaultLens(null, initialSettings.defaultView, coarse);
   if (openingView === "chat") {
     loadChatView();
-  } else if (view === "terminal" && slowEntry()) {
+  } else if (openingView === "terminal") {
     void preloadGhostty();
-    void monoFaceArrived(DEFAULT_SETTINGS.terminalFontSize);
+    // Defer terminal font preload past window.load so navigation never blocks if a font fetch is slow.
+    const preloadMono = () => { void monoFaceArrived(initialSettings.terminalFontSize); };
+    if (document.readyState === "complete") preloadMono();
+    else window.addEventListener("load", preloadMono, { once: true });
   }
 }
 

@@ -5,8 +5,33 @@ import { indicatorGlyph, type KnownStatus, type StatusIndicators } from "../lib/
 import { useVisibleAnimation, VISIBLE_ANIMATION_VAR } from "../lib/visibleAnimation.ts";
 import "./StatusMark.css";
 
+const pendingBreath = new Set<HTMLElement>();
+let breathScheduled = false;
+
+function flushBreath(): void {
+  breathScheduled = false;
+  const batch = [...pendingBreath];
+  pendingBreath.clear();
+  const animations: Animation[] = [];
+  for (const element of batch) {
+    if (!element.isConnected || element.style.getPropertyValue(VISIBLE_ANIMATION_VAR) === "paused") continue;
+    for (const animation of element.getAnimations()) animations.push(animation);
+  }
+  for (const animation of animations) animation.startTime = 0;
+}
+
 function alignBreath(element: HTMLElement) {
-  for (const animation of element.getAnimations()) animation.startTime = 0;
+  if (element.style.getPropertyValue(VISIBLE_ANIMATION_VAR) === "paused") return;
+  if (typeof document === "undefined" || typeof document.getAnimations !== "function") {
+    for (const animation of element.getAnimations()) animation.startTime = 0;
+    return;
+  }
+  pendingBreath.add(element);
+  if (breathScheduled) return;
+  breathScheduled = true;
+  requestAnimationFrame(() => {
+    setTimeout(flushBreath, 0);
+  });
 }
 
 function alignOnStart(event: AnimationEvent<HTMLSpanElement>) {

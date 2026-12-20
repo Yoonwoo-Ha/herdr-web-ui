@@ -8,6 +8,7 @@ import { useT, type Translate } from "../lib/i18n.ts";
 import { useSettings } from "../lib/settings.ts";
 import type { UsageCount, UsageGlance, UsageSort } from "../lib/settings-model.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
+import { usePageVisible } from "../lib/visibility.ts";
 import {
   ALL_USAGE_MACHINES,
   canonicalUsageSourceValue,
@@ -428,13 +429,14 @@ export function UsageMeters({ onLocalLogin, watching = false }: { /** opens a si
   const stripRef = useRef<HTMLButtonElement>(null);
   const [room, setRoom] = useState<{ all: number; folding: number } | null>(null);
 
+  const pageVisible = usePageVisible();
   useEffect(() => { if (!drawn) setOpen(false); }, [drawn]);
   useEffect(() => {
-    if (!settings.showUsage) return;
+    if (!settings.showUsage || !pageVisible) return;
     setNow(Date.now());
     const tick = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(tick);
-  }, [settings.showUsage, open]);
+  }, [settings.showUsage, open, pageVisible]);
 
   // One representative chip per provider group keeps the sidebar footer scannable even with multi-account setups.
   const chipEntries = groups.map((group) => ({ usage: group.accounts[0]!, accountCount: group.accounts.length }));

@@ -185,7 +185,7 @@ async function assertSyntaxPalette(page: Page, tokenText = "export", variable = 
   const colors = await page.evaluate(({ tokenText, variable }) => {
     const shadow = document.querySelector("diffs-container")?.shadowRoot;
     const keyword = [...(shadow?.querySelectorAll<HTMLElement>("[data-line='1'] span[style]") ?? [])]
-      .find((span) => span.textContent === tokenText);
+      .find((span) => span.textContent?.trim() === tokenText);
     if (!keyword) throw new Error(`The fixture token ${tokenText} is not colored`);
     const probe = document.createElement("span");
     probe.style.color = `var(${variable})`;

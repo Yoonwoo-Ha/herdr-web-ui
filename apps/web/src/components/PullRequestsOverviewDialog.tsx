@@ -105,7 +105,9 @@ export function PullRequestsOverviewDialog({
             disabled={loading}
             onClick={() => { load(true); }}
           >
-            <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} aria-hidden="true" />
+            <span className={cn("inline-flex", loading && "animate-spin")} aria-hidden="true">
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            </span>
           </button>
           <button type="button" className="icon-button" aria-label={t("Close dialog")} onClick={onClose}>
             <X aria-hidden="true" />

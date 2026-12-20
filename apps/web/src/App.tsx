@@ -1,4 +1,4 @@
-import { RosterContext, useRosterMachines } from "./lib/rosterStore.ts";
+import { RosterContext, useRosterMachines, useRosterOptionalPane } from "./lib/rosterStore.ts";
 import { cn } from "./components/ui/cn.ts";
 import { PagePcs } from "./components/PagePcs.tsx";
 import { Activity, type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -163,13 +163,14 @@ function RosterActivity({ listed, shown, selectedMachineId, selectedPaneId, pres
   listed: Machine[]; shown: Machine[]; selectedMachineId: string; selectedPaneId: string | null; presentedPaneId: string | null;
   panePresence: () => PanePresence; onOpen: (machineId: string, paneId: string) => void; children: ReactNode;
 }) {
-  const machines = useOptimisticMachines(useRosterMachines(listed));
-  const sidebarMachines = useOptimisticMachines(useRosterMachines(shown));
+  const machines = useOptimisticMachines(useRosterMachines(listed, true, "attention"));
+  const sidebarMachines = useOptimisticMachines(useRosterMachines(shown, true, "attention"));
   const activity = useSidebarActivityState(machines, selectedMachineId, presentedPaneId, panePresence, shareSeen);
   useAgentStateStamping(machines, activity);
 
   const machine = machines.find((m) => m.id === selectedMachineId);
-  const pane = machine?.snapshot?.panes.find((p) => p.pane_id === selectedPaneId);
+  const selectedBase = machine?.snapshot?.panes.find((p) => p.pane_id === selectedPaneId) ?? null;
+  const pane = useRosterOptionalPane(selectedMachineId, selectedBase);
   const title = pane ? displayPaneTitle(pane) : null;
   const tabTitle = pane ? tabPaneTitle(pane) : null;
   const workspace = machine?.snapshot?.workspaces.find((w) => w.workspace_id === pane?.workspace_id)?.label ?? pane?.workspace_id;

@@ -40,8 +40,9 @@ import type { StatusDotState } from "./StatusDot.tsx";
 import "./SidebarSections.css";
 import { t, useT } from "../lib/i18n.ts";
 import { FoundHerdrChoices } from "./FoundHerdrChoices.tsx";
-import { shownSidebarLists, showsWorkspaceTree, useSettings } from "../lib/settings.ts";
-import { useSettingsSelector } from "../lib/settingsSelectors.ts";
+import { shownSidebarLists, showsWorkspaceTree } from "../lib/settings.ts";
+import { shallowEqual, useSettingsSelector, useSettingsStore } from "../lib/settingsSelectors.ts";
+import { usePageVisible } from "../lib/visibility.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
 import { machineErrorText, saysHerdrAway, sshFailure } from "../lib/userError.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
@@ -181,7 +182,20 @@ export function MachineSidebar(props: Props) {
   // a lost carrier is told on the PC's row, so the lone PC keeps it while it lasts
   const headerless = loneHost !== null && shellPcs.pcs.length === 0 && page.accountPcs.length === 0 && !props.carrierLost;
   const unnamed = useMemo(() => new Set(headerless ? [loneHost] : []), [headerless, loneHost]);
-  const { settings, update: updateSettings } = useSettings();
+  const { update: updateSettings } = useSettingsStore();
+  const settings = useSettingsSelector(
+    (s) => ({
+      sidebarListSwitch: s.sidebarListSwitch,
+      sidebarLists: s.sidebarLists,
+      sidebarAgentTree: s.sidebarAgentTree,
+      sidebarHideAgentsList: s.sidebarHideAgentsList,
+      autoTabNames: s.autoTabNames,
+      sidebarFilter: s.sidebarFilter,
+      agentGroups: s.agentGroups,
+      sidebarRows: s.sidebarRows,
+    }),
+    shallowEqual,
+  );
   const agentTree = showsWorkspaceTree(settings);
   const firstLines = useSyncExternalStore(subscribeTabLabels, shownTabLabels, shownTabLabels);
   const autoLabels = settings.autoTabNames ? firstLines : EMPTY_TAB_LABELS;
@@ -749,11 +763,17 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
 }
 
 function useStageSeconds(update: MachineUpdate): number {
+  const pageVisible = usePageVisible();
   const key = `${update.job_id}:${update.progress?.stage ?? ""}`;
   const [start, setStart] = useState(() => ({ key, at: Date.now() - (update.progress?.elapsed_ms ?? 0) }));
   const [now, setNow] = useState(Date.now());
   useEffect(() => { if (start.key !== key) setStart({ key, at: Date.now() - (update.progress?.elapsed_ms ?? 0) }); }, [key]);
-  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
+  useEffect(() => {
+    if (!pageVisible) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [pageVisible]);
   return Math.max(0, Math.round((now - start.at) / 1000));
 }
 

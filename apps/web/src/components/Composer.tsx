@@ -1,4 +1,5 @@
 import {
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -70,10 +71,11 @@ import { paneStatus } from "../lib/status.ts";
 import { offersPart, reportedModelName, usePaneModel } from "./ComposerModel.tsx";
 import { activeTrigger, applyCompletion, type ActiveTrigger } from "../lib/mentions.ts";
 import { resolveComposerMenuActiveItemId } from "../lib/composerMenuHighlight.ts";
-import { enterSendsOn, quickReplyButtons, useSettings } from "../lib/settings.ts";
+import { enterSendsOn, quickReplyButtons } from "../lib/settings.ts";
+import { useResolvedLanguage, useSettingsSelector } from "../lib/settingsSelectors.ts";
 import { matchesUsageSource, planForPane, useUsageMachines, useUsagePc } from "../lib/usage.ts";
 import { ImageLightbox } from "./ImageLightbox.tsx";
-import { SideQuestions } from "./SideQuestions.tsx";
+import { SideQuestions } from "./lazySurfaces.ts";
 import type { GalleryImage } from "../lib/imageViewer.ts";
 import { sideQuestionOf, sideQuestions } from "../lib/sideQuestions.ts";
 import { VoiceRecordingPill, useDictation } from "./VoiceInput.tsx";
@@ -181,7 +183,31 @@ export function Composer({
   activeRef.current = active;
   const machineId = useMachineId();
   const { fetchPaneFiles, askSideQuestion, closeSideQuestion } = useMachineApi();
-  const { settings, resolvedLanguage } = useSettings();
+  const resolvedLanguage = useResolvedLanguage();
+  const settings = useSettingsSelector(
+    (s) => s,
+    (a, b) =>
+      a.chatFontFamily === b.chatFontFamily &&
+      a.chatFontSize === b.chatFontSize &&
+      a.composerAttachLongPaste === b.composerAttachLongPaste &&
+      a.composerPasteSend === b.composerPasteSend &&
+      a.density === b.density &&
+      a.enterSends === b.enterSends &&
+      a.quickReplies === b.quickReplies &&
+      a.shortcutOverrides === b.shortcutOverrides &&
+      a.showQuickReplies === b.showQuickReplies &&
+      a.showUsage === b.showUsage &&
+      a.suggestionChip === b.suggestionChip &&
+      a.uiFontFamily === b.uiFontFamily &&
+      a.uiFontSize === b.uiFontSize &&
+      a.usageCount === b.usageCount &&
+      a.usageGlance === b.usageGlance &&
+      a.usageHidden === b.usageHidden &&
+      a.usageOrder === b.usageOrder &&
+      a.usageSort === b.usageSort &&
+      a.usageSource === b.usageSource &&
+      a.voicePolishChat === b.voicePolishChat,
+  );
   const mobile = useMediaQuery("(max-width: 640px), (pointer: coarse)");
   const viewOnly = role === "observe";
   const enterSends = enterSendsOn(settings, useMediaQuery("(pointer: coarse)"));
@@ -937,6 +963,13 @@ export function Composer({
     if (menuOpen) document.getElementById(`${menuId}-${selectedIndex}`)?.scrollIntoView({ block: "nearest" });
   }, [menuOpen, menuId, selectedIndex, choices]);
 
+  const sideQuestionsKey = paneStorageId(machineId, paneId);
+  const hasSideQuestions = useSyncExternalStore(
+    (listener) => sideQuestions.subscribe(listener),
+    () => sideQuestions.read(sideQuestionsKey).length > 0,
+    () => false,
+  );
+
   return (
     <div className={`composer${notices ? " has-notices" : ""}`} role="group" aria-label={t("Message composer")} data-dictating={dictation.voice.state !== "idle" ? "" : undefined} inert={inert || undefined}>
       {greeting}
@@ -956,7 +989,11 @@ export function Composer({
         onSendOver={(clearDraft, sendAnyway) => send(clearDraft, sendAnyway)}
         onSendWithheld={sendWithheld} onTakeBack={takeBack} />
 
-      <SideQuestions paneId={paneId} readOnly={viewOnly} onAddToMessage={addToMessage} />
+      {hasSideQuestions && (
+        <Suspense fallback={null}>
+          <SideQuestions paneId={paneId} readOnly={viewOnly} onAddToMessage={addToMessage} />
+        </Suspense>
+      )}
 
       <div
         ref={surfaceRef}
