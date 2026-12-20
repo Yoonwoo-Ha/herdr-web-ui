@@ -20,15 +20,15 @@ import { admitted, inputController } from "../terminal/input-ledger.ts";
 import { bindCommandProcess, noteSubmitted, piRunsCommand, piListsTemplate, prepareCommandSend } from "../panes/command-sends.ts";
 import { CODEX_OWN_SCREEN_MESSAGE } from "../dialogs/codex.ts";
 import { agentPickerWaits } from "../dialogs/registry.ts";
-import type { PendingInputs, PendingIdentity } from "../panes/pending-input.ts";
+import { type PendingInputs, type PendingIdentity, sameProcessBirth } from "../panes/pending-input.ts";
 import { copilotAfterPaste, nativeQueueInput } from "./native-queue.ts";
 import { piFollowUpKey } from "../agents/pi/pi-keys.ts";
 import { isQueueAgent, NATIVE_QUEUE_KEYS } from "../../../packages/protocol/submit.ts";
 import { AGENT_INPUT_DRAFT_MESSAGE, NO_AGENT_MESSAGE, PASTED_NOT_SENT_MESSAGE } from "../../../packages/protocol/submit-outcome.ts";
 import type { PiReceiptCapacity, PiDeliveryAnchor, PiReceiptReservation } from "../agents/pi/pi-delivery.ts";
-import type { CodexDeliveries, CodexDeliveryAnchor } from "../agents/codex/codex-delivery.ts";
+import { type CodexDeliveries, type CodexDeliveryAnchor, codexTuiDelivered } from "../agents/codex/codex-delivery.ts";
 import { WINDOWS_CTRL_ENTER } from "../../../packages/protocol/herdr-input.ts";
-import { agySteeringPending, interruptCodexSteering } from "../agents/codex/codex-steering.ts";
+import { agySteeringPending, CodexSteerUnconfirmed, interruptCodexSteering } from "../agents/codex/codex-steering.ts";
 import { agyDeliveryAccepted, agyLogStillAtProbe, captureAgyDelivery, checkAgyDeliveryStart } from "../agents/agy/agy-delivery.ts";
 import { agyVisit } from "../agents/agy/agy-store.ts";
 import { withFinalConfirm } from "./target-guard.ts";
@@ -76,6 +76,7 @@ export type PendingTextDispatch = {
   waitForClaudeDialog: (item: PendingItem, before: AgentStatus, mark: number) => void;
   codexTyped: CodexDeliveries<{ identity: PendingIdentity | null; item?: PendingItem }>;
   prepareCodexReceipt: (paneId: string, identity: PendingIdentity) => Promise<CodexDeliveryAnchor | null>;
+  prepareCodexTuiReceipt: (paneId: string, identity: PendingIdentity) => Promise<CodexDeliveryAnchor | null>;
   behindCodexTurn: (paneId: string, over: Promise<boolean>) => void;
   piCapacity: PiReceiptCapacity<Client>;
   reservePiReceipt: (owner: Client, identity: PendingIdentity) => PiReceiptReservation<Client> | null;
@@ -84,7 +85,50 @@ export type PendingTextDispatch = {
   recordPiTyped: (owner: Client, paneId: string, requestId: number, text: string, identity: PendingIdentity, anchor: PiDeliveryAnchor | null | undefined, reservation?: PiReceiptReservation<Client> | null, template?: boolean, receiptKey?: string) => void;
 };
 
-export function createPendingTextDispatch({ messageWriter, options, lastTyped, queueHeld, cardWaiting, SUBMIT_DEADLINE_MS, SUBMIT_DELAY_MS, TYPED_SETTLE_MS, pending, pendingContext, authorizePending, sameStart, stillInFront, noMaskedPrompt, confirmOmo, waitForOmp, typedSinceStart, forgetOmpStart, waitForClaudeDialog, codexTyped, prepareCodexReceipt, behindCodexTurn, piCapacity, reservePiReceipt, piReceiptText, preparePiReceipt, recordPiTyped }: PendingTextDispatch) {
+/**
+ * local: whether Codex's own record shows the Send now it was just given (codexTuiDelivered, stamped from `since`, its
+ * Enter): read past the anchor for up to three seconds, every 150 ms while the send is still allowed. A receipt counts only
+ * when, read again after it, the pane's Codex is the process that was in front before Enter (pid and start time), the
+ * pane still writes the same rollout of the same thread (`rollout`), the record still shows it, and the send is still
+ * allowed. Nothing is typed or sent again here; no receipt leaves the send unconfirmed, as it was.
+ */
+export async function codexSteerReceived(anchor: CodexDeliveryAnchor, text: string, since: number, before: PendingIdentity,
+  now: () => Promise<PendingIdentity>, rollout: () => Promise<CodexDeliveryAnchor | null>, allowed: () => boolean, waitMs = 3000): Promise<boolean> {
+  if (before.processPid == null || before.processBirth == null) return false;
+  const deadline = Date.now() + waitMs;
+  while (allowed()) {
+    if (await codexTuiDelivered(anchor, text, since)) {
+      const current = await now().catch(() => null);
+      if (current === null || current.agent !== "codex" || current.processPid !== before.processPid
+        || current.processBirth == null || !sameProcessBirth(current.processBirth, before.processBirth)) return false;
+      const bound = await rollout().catch(() => null);
+      if (bound === null || bound.path !== anchor.path || bound.file !== anchor.file || bound.session !== anchor.session) return false;
+      return await codexTuiDelivered(anchor, text, since) && allowed();
+    }
+    if (Date.now() >= deadline) return false;
+    await Bun.sleep(150);
+  }
+  return false;
+}
+
+/**
+ * local: a Send now's outcome with its receipt read (codexSteerReceived, `received`): an unconfirmed one, returned or thrown
+ * because no steering row came in time (a current Codex can take it straight into its turn, drawing none), is delivered
+ * when the receipt holds. Any other fault, the target changed among them, stands as it was, receipt or not.
+ */
+export async function codexSteerOutcome<T extends string | undefined>(steering: Promise<T>, anchor: CodexDeliveryAnchor | null,
+  received: (anchor: CodexDeliveryAnchor) => Promise<boolean>): Promise<T | "delivered"> {
+  let outcome: T;
+  try {
+    outcome = await steering;
+  } catch (error) {
+    if (anchor && error instanceof CodexSteerUnconfirmed && error.reason === "unseen" && await received(anchor)) return "delivered";
+    throw error;
+  }
+  return outcome === "unconfirmed" && anchor && await received(anchor) ? "delivered" : outcome;
+}
+
+export function createPendingTextDispatch({ messageWriter, options, lastTyped, queueHeld, cardWaiting, SUBMIT_DEADLINE_MS, SUBMIT_DELAY_MS, TYPED_SETTLE_MS, pending, pendingContext, authorizePending, sameStart, stillInFront, noMaskedPrompt, confirmOmo, waitForOmp, typedSinceStart, forgetOmpStart, waitForClaudeDialog, codexTyped, prepareCodexReceipt, prepareCodexTuiReceipt, behindCodexTurn, piCapacity, reservePiReceipt, piReceiptText, preparePiReceipt, recordPiTyped }: PendingTextDispatch) {
   async function dispatchPendingText(owner: Client, paneId: string, text: string, lease: PendingLease, identity: PendingIdentity,
     automatic: boolean, arrivedAt: number, committing: (working: boolean, restarting?: boolean, readMark?: number) => void = () => {}, interruptWorkingCodex = false,
     requestId = 0, agentOnly = false, queue: false | "next-turn" | "native" = false,
@@ -304,6 +348,12 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
         }
       }
       if (Date.now() - arrivedAt > (options.submitDeadlineMs ?? SUBMIT_DEADLINE_MS)) throw new HerdrError("submit_timeout", "The pending message waited too long; nothing was typed");
+      // local: a Send now into a working Codex TUI can end unconfirmed (its Escape, or none, is no receipt). The rollout as it
+      // stands now, before anything is typed (Codex names its thread only over an empty editor), is where its own user
+      // message is looked for after Enter (codexSteerReceived). Read before the two guards below, so they stay the last
+      // looks before the paste
+      const codexAnchor = interruptWorkingCodex && context.identity.agent === "codex" && context.working
+        ? await prepareCodexTuiReceipt(paneId, context.identity) : null;
       await stillInFront(paneId, context.identity.processPid, identity, agentOnly, context.pane);
       await noMaskedPrompt(paneId, lease.cols(), identity, context.pane);
       if (Date.now() - arrivedAt > (options.submitDeadlineMs ?? SUBMIT_DEADLINE_MS)) throw new HerdrError("submit_timeout", "The pending message waited too long; nothing was typed");
@@ -522,7 +572,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
           },
         }
         : writer;
-      const steeringOutcome = await interruptCodexSteering(interruptWorkingCodex, closeMention(text), { agent: beforeEnter.identity.agent, working: beforeEnter.working, screen: beforeEnter.screen }, {
+      const steeringOutcome = await codexSteerOutcome(interruptCodexSteering(interruptWorkingCodex, closeMention(text), { agent: beforeEnter.identity.agent, working: beforeEnter.working, screen: beforeEnter.screen }, {
         read: async () => {
           const status = pending.current(paneId);
           const current = await pendingContext(owner, paneId, lease, identity, true);
@@ -556,7 +606,13 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
             && (receiptMark === undefined || pending.mark(paneId) === receiptMark)
             && (!agyAnchor || agyLogStillAtProbe(agyAnchor)),
         }),
-      });
+      }), codexAnchor !== null && beforeEnter.identity.agent === "codex" && beforeEnter.identity.processPid === context.identity.processPid
+        && beforeEnter.identity.processBirth != null && context.identity.processBirth != null
+        && sameProcessBirth(beforeEnter.identity.processBirth, context.identity.processBirth) ? codexAnchor : null,
+        // local: Codex's own record of this Send now, read only past the anchor taken before Enter (codexSteerReceived)
+        (anchor) => codexSteerReceived(anchor, closeMention(text), sentAt, beforeEnter.identity,
+        () => pendingContext(owner, paneId, lease, identity, true, agentOnly).then((current) => current.identity),
+        () => prepareCodexTuiReceipt(paneId, beforeEnter.identity), allowed));
       // Agy can finish while the pre-Enter snapshot is being captured. In that case
       // steering never starts, so only a receipt for this Enter can confirm the send.
       let unconfirmed = steeringOutcome === "unconfirmed";

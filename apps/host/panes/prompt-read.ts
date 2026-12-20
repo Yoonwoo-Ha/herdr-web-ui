@@ -325,6 +325,12 @@ async function queuePath(paneId: string, cwd: string, codexHome?: string, card?:
   return toldThread === thread ? transcript!.path : threadRollout(home, thread);
 }
 
+/**
+ * local: the rollout of the thread a Codex TUI in this pane shows, as a queued question finds it (queuePath: a proven
+ * transcript binding, or the thread its status line names agreeing with it), for a Send now's receipt (core/pending.ts)
+ */
+export const codexShownRollout = (paneId: string, cwd: string, codexHome?: string): Promise<string | null> => queuePath(paneId, cwd, codexHome);
+
 type QueueTarget = "collapsed" | { menu: ParsedPrompt; cursor: number; draft?: string | undefined; answered?: boolean };
 
 /** A queued key needs both the original rollout and the expected menu, cursor and draft. */

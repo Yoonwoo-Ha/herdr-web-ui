@@ -34,7 +34,7 @@ import { claudeForegroundSession, isClaudeProcess } from "../agents/claude/claud
 import { HerdrError, type HerdrFailureView, paneGet, paneProcessInfo, paneRead, type ProcessInfo } from "../herdr/client.ts";
 import { withCheck } from "../herdr/channel.ts";
 import { claudeHeldIsGrey, isClaudeHeld } from "../agents/claude/claude-input.ts";
-import { codexQuestionsCollapsed, parseInteractivePrompt, waitingKindOf } from "../panes/prompt-read.ts";
+import { codexQuestionsCollapsed, codexShownRollout, parseInteractivePrompt, waitingKindOf } from "../panes/prompt-read.ts";
 import { heldCandidate } from "../panes/command-sends.ts";
 import { agentPickerWaits, registry } from "../dialogs/registry.ts";
 import { claudeAskPending } from "../dialogs/claude.ts";
@@ -52,7 +52,7 @@ import { isPiProcess, piTranscriptPath, processArgv } from "../agents/pi/pi.ts";
 import { PendingRequestBook } from "../panes/pending-requests.ts";
 import { captureCodexDelivery, CodexDeliveries, type CodexDeliveryAnchor } from "../agents/codex/codex-delivery.ts";
 import { rememberCodexConsumed } from "../agents/codex/codex-consumed.ts";
-import { codexOpenRollout, paneCodexHomePlaced } from "../agents/codex/codex.ts";
+import { codexOpenRollout, codexTranscriptPath, paneCodexHomePlaced } from "../agents/codex/codex.ts";
 import type { OmoStatus } from "../agents/common/line-status.ts";
 import { heldOmoProcess, omoForegroundSession, type OmoForegroundSession } from "../agents/omo/omo.ts";
 import { AGENT_NOT_READY, CodexOwnScreenRefusal, createPendingTextDispatch, type PendingContextRead, TARGET_CHANGED, targetChanged } from "./pending-dispatch.ts";
@@ -240,6 +240,25 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
       const pane = (await clientSnapshot()).panes.find((candidate) => candidate.pane_id === paneId);
       const path = await codexOpenRollout(paneId, pane?.cwd, home);
       return path === null ? null : captureCodexDelivery(path);
+    } catch { return null; }
+  };
+  /**
+   * local: the rollout a Send now into a working Codex TUI is looked for in (codexSteerReceived): the one it holds open, or
+   * else the one codexTranscriptPath binds the pane to only as proven (held or served); a binding only inferred is none
+   */
+  const prepareCodexTuiReceipt = async (paneId: string, identity: PendingIdentity): Promise<CodexDeliveryAnchor | null> => {
+    if (identity.agent !== "codex" || identity.processPid == null || identity.processBirth == null) return null;
+    const opened = await prepareCodexReceipt(paneId, identity);
+    if (opened !== null) return opened;
+    try {
+      const cwd = (await clientSnapshot()).panes.find((candidate) => candidate.pane_id === paneId)?.cwd;
+      if (!cwd) return null;
+      const { home, placed } = await paneCodexHomePlaced(paneId, options.codexHome);
+      const transcript = placed ? await codexTranscriptPath(paneId, cwd, home) : null;
+      if (transcript !== null) return transcript.how === "inferred" ? null : captureCodexDelivery(transcript.path);
+      // a Codex on a daemon another TUI started (codex --team): the thread its status line shows, as its queued question's
+      const shown = await codexShownRollout(paneId, cwd, options.codexHome);
+      return shown === null ? null : captureCodexDelivery(shown);
     } catch { return null; }
   };
   /**
@@ -911,7 +930,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
       stillInFront,
     }, targetOptions);
 
-  const dispatchPendingText = createPendingTextDispatch({ messageWriter, options, lastTyped, queueHeld, cardWaiting, SUBMIT_DEADLINE_MS, SUBMIT_DELAY_MS, TYPED_SETTLE_MS, pending, pendingContext, authorizePending, sameStart, stillInFront, noMaskedPrompt, confirmOmo: verifyLiveOmoOwner, waitForOmp, typedSinceStart, forgetOmpStart, waitForClaudeDialog, codexTyped, prepareCodexReceipt, behindCodexTurn, piCapacity, reservePiReceipt, piReceiptText, preparePiReceipt, recordPiTyped });
+  const dispatchPendingText = createPendingTextDispatch({ messageWriter, options, lastTyped, queueHeld, cardWaiting, SUBMIT_DEADLINE_MS, SUBMIT_DELAY_MS, TYPED_SETTLE_MS, pending, pendingContext, authorizePending, sameStart, stillInFront, noMaskedPrompt, confirmOmo: verifyLiveOmoOwner, waitForOmp, typedSinceStart, forgetOmpStart, waitForClaudeDialog, codexTyped, prepareCodexReceipt, prepareCodexTuiReceipt, behindCodexTurn, piCapacity, reservePiReceipt, piReceiptText, preparePiReceipt, recordPiTyped });
   async function dispatchPending(item: PendingItem, automatic: boolean, arrivedAt: number, interruptWorkingCodex = false, by: Client | null = isClient(item.owner) ? item.owner : null): Promise<SubmitReply> {
     let reply: SubmitReply;
     try {

@@ -83,6 +83,14 @@ export function agySteeringPending(screen: string, text: string): boolean {
 }
 
 // Codex's Escape ends its turn and starts one with the message (`restart`); agy's alt+m adds it to the turn at work
+/**
+ * local: an unconfirmed Send now, with why: `unseen` when no steering row came by the deadline (nothing pressed after Enter),
+ * `target` when another agent came in front, `pending` when the pane already held the same words before Enter
+ */
+export class CodexSteerUnconfirmed extends Error {
+  constructor(message: string, readonly reason: "unseen" | "target" | "pending") { super(message); }
+}
+
 const SEND_NOW: Record<string, { pending: (screen: string, text: string) => boolean; key: string; restart: boolean }> = {
   codex: { pending: codexSteeringPending, key: "Escape", restart: true },
   agy: { pending: agySteeringPending, key: "alt+m", restart: false },
@@ -96,7 +104,7 @@ export async function interruptCodexSteering(explicit: boolean, text: string, su
   const agent = submitted.agent;
   const steer = agent !== null && Object.hasOwn(SEND_NOW, agent) ? SEND_NOW[agent] : undefined;
   if (!explicit || !steer) return;
-  const unconfirmed = () => new Error("Immediate delivery was not confirmed. Check the terminal before sending again.");
+  const unconfirmed = (reason: "unseen" | "target" | "pending" = "target") => new CodexSteerUnconfirmed("Immediate delivery was not confirmed. Check the terminal before sending again.", reason);
   if (!submitted.working) {
     if (!steer.restart) return;
     // This could be Enter's own new turn or a turn that started before Enter landed. Do not interrupt it.
@@ -108,7 +116,7 @@ export async function interruptCodexSteering(explicit: boolean, text: string, su
   const wait = io.wait ?? Bun.sleep;
   const deadline = now() + 1500;
   // The pane can already be holding identical text from its terminal, underneath our paste.
-  if (agent === "codex" && codexSteeringPending(submitted.screen, text, true)) throw unconfirmed();
+  if (agent === "codex" && codexSteeringPending(submitted.screen, text, true)) throw unconfirmed("pending");
   while (now() < deadline) {
     // The caller rechecks live identity, lease, authority and interactive prompts in this read.
     let current = await io.read();
@@ -170,5 +178,5 @@ export async function interruptCodexSteering(explicit: boolean, text: string, su
   // leaves the message in agy's own queue, held while agy waits on its background work: Enter went either
   // way, so no resend, and the send is not told as sent now
   if (!steer.restart) return "queued";
-  throw unconfirmed();
+  throw unconfirmed("unseen");
 }

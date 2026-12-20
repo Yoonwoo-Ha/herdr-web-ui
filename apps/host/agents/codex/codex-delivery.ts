@@ -57,6 +57,44 @@ export async function captureCodexDelivery(path: string): Promise<CodexDeliveryA
   finally { await fd?.close().catch(() => {}); }
 }
 
+/**
+ * A Send now typed into a working Codex TUI (Enter, then Escape: apps/host/agents/codex/codex-steering.ts) has no client id
+ * to look for, so this reads only what was written past `anchor`, taken before that Enter: the same file (device, inode),
+ * the same session, the bytes that ended it unchanged, at most MAX_BYTES and MAX_RECORDS of whole lines. It is delivered
+ * only when the one user message written there says exactly `text`, stamped no earlier than `since` (the Enter). An unfinished
+ * last line, an unreadable or unstamped one, a stamp before `since` (an earlier send written late), none, two user messages
+ * whatever they say, a file replaced, cut or written over, or one that moved while it was read is no receipt. Nothing here
+ * types or sends.
+ */
+export async function codexTuiDelivered(anchor: CodexDeliveryAnchor, text: string, since: number): Promise<boolean> {
+  let fd: FileHandle | undefined;
+  try {
+    fd = await open(anchor.path, "r");
+    const before = await fd.stat();
+    if (fileId(before) !== anchor.file || before.size < anchor.size || before.size - anchor.size > MAX_BYTES) return false;
+    if (await sessionOf(fd, before.size) !== anchor.session || await tailOf(fd, anchor.size) !== anchor.tail) return false;
+    const bytes = await bytesAt(fd, anchor.size, before.size - anchor.size);
+    if (bytes.length > 0 && bytes[bytes.length - 1] !== 10) return false;
+    const users: { text: string; at: number }[] = [];
+    let offset = 0, lines = 0;
+    for (let end = bytes.indexOf(10); end >= 0; end = bytes.indexOf(10, offset)) {
+      if (++lines > MAX_RECORDS) return false;
+      const entry = JSON.parse(bytes.subarray(offset, end).toString("utf8"));
+      offset = end + 1;
+      const payload = entry?.type === "response_item" ? entry.payload : null;
+      if (payload?.type !== "message" || payload.role !== "user") continue;
+      if (!Array.isArray(payload.content) || payload.content.length === 0
+        || !payload.content.every((part: { type?: unknown; text?: unknown }) => part?.type === "input_text" && typeof part.text === "string")) return false;
+      users.push({ text: textOf(payload.content.map((part: { text: string }) => part.text).join("")), at: typeof entry.timestamp === "string" ? Date.parse(entry.timestamp) : Number.NaN });
+    }
+    const after = await fd.stat(), named = await stat(anchor.path);
+    if (fileId(before) !== fileId(named) || before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) return false;
+    if (await tailOf(fd, anchor.size) !== anchor.tail) return false;
+    return users.length === 1 && users[0]!.text === textOf(text) && Number.isFinite(users[0]!.at) && users[0]!.at >= since;
+  } catch { return false; }
+  finally { await fd?.close().catch(() => {}); }
+}
+
 type Attempt<T> = { pane: string; text: string; anchor: CodexDeliveryAnchor; at: number; value: T; clientId: string };
 type NativeMessage = { clientId: string; start: number; at: number; text: string };
 type UserEvent = {
