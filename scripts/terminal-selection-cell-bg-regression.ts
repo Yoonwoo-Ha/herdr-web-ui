@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { herdrRpc } from "../apps/host/herdr/client.ts";
+import { COPY_PULSE_CLASS } from "../apps/web/src/lib/copyPulse.ts";
 import { contrastRatio } from "../apps/web/src/lib/terminalFold.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
 import { shownRow, shownRows } from "./shown-rows.ts";
@@ -95,8 +96,13 @@ setInterval(() => {}, 1 << 30);
     const centres = await Promise.all(PROBES.map((probe) => cellCentre(probe.row, probe.column)));
     const outside = await cellCentre("COLORED-TEST-TEXT", 17);
     const before = await pixels([...centres, outside]);
-    /** two frames: libghostty's layer draws on the frame after xterm's change */
-    const drawn = () => page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    /** two frames: libghostty's layer draws on the frame after xterm's change. Letting go of a drag copies, and a copy
+     * flashes the selection's rectangles over the rows for a moment (lib/copyPulse.ts), a wide glyph's unselected half
+     * among them: the colours are read once the flash is gone */
+    const drawn = async () => {
+      await page.waitForFunction((pulse) => document.querySelector(`.pane-terminal .${pulse}`) === null, COPY_PULSE_CLASS);
+      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    };
 
     const selectionShown = () => page.waitForFunction(() => document.querySelector(".pane-terminal .xterm-selection div") !== null);
     const truecolor = PROBES.findIndex((probe) => probe.own !== null);
