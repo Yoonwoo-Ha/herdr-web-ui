@@ -364,6 +364,22 @@ await withComposerFitDemo(async ({ browser, url, withCard }) => {
           await cdp.detach();
         });
         console.log("PASS Send tapped mid-composition finishes the word and sends");
+
+        await withCard(browser, 390, { agent: "codex", status: "idle", model: "gpt-5.6" }, async (page) => {
+          const box = page.getByRole("textbox", { name: "Message", exact: true });
+          await box.tap();
+          await box.fill("$");
+          const cdp = await page.context().newCDPSession(page);
+          await cdp.send("Input.imeSetComposition", { text: "del", selectionStart: 3, selectionEnd: 3 });
+          await page.getByRole("option").filter({ hasText: "$delegate" }).tap();
+          assert.equal(await box.inputValue(), "$delegate ");
+          assert.equal(await box.evaluate((node) => node === document.activeElement), true, "picking a skill keeps focus");
+          await page.getByRole("button", { name: "Send message", exact: true }).tap();
+          await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".composer-text")?.value === "", undefined, { timeout: 5_000 });
+          await page.getByText("$delegate", { exact: true }).waitFor({ timeout: 5_000 });
+          await cdp.detach();
+        });
+        console.log("PASS picking a skill while composing its name lets the first tap send it");
       }
 
       // A keyboard that does not commit inside the tap leaves it waiting for the word. A drop inside

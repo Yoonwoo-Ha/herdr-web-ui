@@ -606,6 +606,9 @@ export function Composer({
 
   const selectCompletion = useCallback(
     (choice: SlashCommand | string, currentTrigger: ActiveTrigger) => {
+      // Replacing a composing word can make Chrome drop compositionend. Commit it first,
+      // then setTextAndCaret restores focus in the same gesture.
+      if (composingRef.current) textareaRef.current?.blur();
       const replacement = typeof choice === "string" ? `@${choice} `
         : currentTrigger.kind === "slash" ? slashCommandReplacement(choice, kind, currentTrigger) : atSkillReplacement(choice);
       const completed = applyCompletion(text, currentTrigger, replacement);
