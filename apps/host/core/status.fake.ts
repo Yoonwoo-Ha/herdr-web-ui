@@ -66,7 +66,7 @@ export function useStatusFixtures() {
   writeFileSync(join(root, CLAUDE, "subagents", "agent-a1.jsonl"), line({ isSidechain: true, sessionId: CLAUDE, agentId: "a1", type: "user", timestamp: new Date(at).toISOString(), message: { role: "user", content: "review" } }));
 
   let hubs = 0;
-  type Lifecycle = Pick<Parameters<typeof createStatusHub>[0]["options"], "paneVacated" | "hookContextOf" | "observeHookAgent">;
+  type Lifecycle = Pick<Parameters<typeof createStatusHub>[0]["options"], "stateDir" | "paneVacated" | "hookContextOf" | "observeHookAgent">;
   function hub<Owner = unknown, Lease = unknown>(path = transcript, queued?: PendingInputs<Owner, Lease>, drain?: (paneId: string) => void, herdrIdentity?: () => string | null, alertTiming?: Partial<AlertTiming>, lifecycle?: Lifecycle) {
     let panes: unknown[] = [];
     let agents: unknown[] = [];
@@ -108,7 +108,7 @@ export function useStatusFixtures() {
     const poll = status.opencodeAgents.poll.bind(status.opencodeAgents);
     stubs.push(spyOn(status.opencodeAgents, "poll").mockImplementation((only) => { const read = poll(only); polls.push(read); return read; }));
     stubs.push(spyOn(status.push, "onStatus").mockImplementation(async (_paneId: string, alert: string) => { alerts.push(alert); }));
-    stubs.push({ mockRestore: () => { status.collector.stop(); status.omo.stop(); status.gjc.stop(); status.letta.stop(); status.claudeAgents.stop(); status.opencodeAgents.stop(); status.taskAgents.stop(); status.plans.stop(); clearInterval(status.waitTimer); } });
+    stubs.push({ mockRestore: () => status.collector.stop() });
     const ended: string[] = [];
     stubs.push(spyOn(status.push, "onEnded").mockImplementation(async (paneId: string) => { ended.push(paneId); }));
     return {
@@ -130,7 +130,7 @@ export function useStatusFixtures() {
         await started.promise;
         gate = null;
         reading = undefined;
-        return async () => { opened.resolve(); await read; };
+        return async () => { opened.resolve(); return read; };
       },
       last: () => {
         const frame = frames.filter((seen) => seen.type === "pane-status").at(-1);

@@ -1,3 +1,4 @@
+import { hasOngoingWork, hasStatusMark, isAgentBusy } from "../../../../packages/protocol/agent-status.ts";
 import { machineOnline, machineSessionEnded } from "../lib/relay/pcSession.ts";
 import { memo, type RefObject, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowDownAZ, ArrowDownUp, ArrowDownZA, BellOff, ChevronDown, ChevronRight, Clock, ClockArrowDown, ClockArrowUp, Ellipsis, Hourglass, Layers, Lock, Pin, Rows3, Terminal, X } from "lucide-react";
@@ -123,7 +124,7 @@ export function blockedLabel(pane: Pick<HerdrPane, "agent_kind" | "agent_message
 
 function AgentRowBody({ mark, markKind, title, name, context, tokens, backgroundTasks, plan, paneContext, status, note = null, muted, locked = false, blockedNote: blocked = null, blockedLabel: blockedShort = null, progress, helper = false, since = null, oneLine, twoLineGrid, online, selected, picked, filterContext, stateSaid, stateOwn }: AgentRowBodyProps) {
   const t = useT();
-  const showProgress = progress !== undefined && (status === "working" || status === "blocked");
+  const showProgress = progress !== undefined && isAgentBusy(status);
   const mutedContext = online && filterContext;
   const hideOneLineSelectedContext = oneLine && filterContext && selected;
   const mutedIconClass = cn("agent-muted inline-flex items-center flex-none ms-[var(--space-2)] me-[var(--space-1)] [&_svg]:w-[var(--space-3)] [&_svg]:h-[var(--space-3)]", online ? "text-text-dim" : "text-text");
@@ -406,9 +407,9 @@ const AgentItem = memo(function AgentItem({ base, agent, agentLabel, count, rowT
   const { online, title, ownTitle, name, mark, context, place, markKind, tokens } = describeAgent(row, settings.sidebarRows === "one", count, rowTokens, t, autoLabels);
   const spoken = [title, markKind, ...(depth > 0 ? [] : [name, ...context.split(" · ")])];
   const missingContext = [entry.canonicalAgent, entry.workspace.label, machine.name].filter((part) => part && !spoken.includes(part)).join(" · ");
-  const blocked = online ? blockedNote(pane, t) : null;
-  const blockedShort = online ? blockedLabel(pane, t) : null;
-  const progress = online && pane.agent_progress !== undefined && (status === "working" || status === "blocked") ? t("Progress {percent}%", { percent: pane.agent_progress }) : null;
+  const blocked = online && status === "blocked" ? blockedNote(pane, t) : null;
+  const blockedShort = online && status === "blocked" ? blockedLabel(pane, t) : null;
+  const progress = online && pane.agent_progress !== undefined && isAgentBusy(status) ? t("Progress {percent}%", { percent: pane.agent_progress }) : null;
   const tooltip = [...new Set([pane.pane_id, title, ownTitle, agent?.title?.trim(), place, count === 1 ? machine.name : null, startedBy, blocked, progress, ...tokens, markKind, name, agent?.display_agent, pane.cwd, offlineWord].filter(Boolean))].join("\n");
   const pinKey = sidebarPinKey(machine.id, pane.pane_id);
   const toggleMenu = (anchor: HTMLElement, point?: { x: number; y: number }, previousFocus?: HTMLElement | null): void =>
@@ -617,7 +618,7 @@ export const AgentSidebar = memo(function AgentSidebar({ machines: rawStructure,
   const holding = (pointerIn || touchHeld || (focusIn && groups === null && named === null)) && held.current?.readerKey === readerKey;
   const rowKey = (row: AgentRow) => sidebarPinKey(row.machine.id, row.entry.pane.pane_id);
   // a finish nobody read yet stands with them: the row is what says it, and reading it is what folds it
-  const busy = (row: AgentRow) => { const status = rowStatus(row); return status === "blocked" || status === "working" || status === "waiting" || status === "done" || status === "failed"; };
+  const busy = (row: AgentRow) => hasStatusMark(rowStatus(row));
   useEffect(() => {
     if (holding) return;
     // what stands above the resting line is held by family: a helper leaving or ending keeps its agent in place
@@ -772,7 +773,7 @@ export const AgentSidebar = memo(function AgentSidebar({ machines: rawStructure,
   // what a single Close pane asks about apart, said in the one question: the agents still at work or waiting for you,
   // and the workspaces whose last pane is among them
   const pickedCloseBody = (list: readonly AgentRow[]): string => {
-    const busyCount = list.filter((row) => { const status = rowStatus(row); return status === "working" || status === "blocked"; }).length;
+    const busyCount = list.filter(row => hasOngoingWork(rowStatus(row))).length;
     const keys = new Set(list.map(rowKey));
     const emptied = new Set(list.filter(({ machine, entry }) => (machine.snapshot?.panes ?? [])
       .filter((pane) => pane.workspace_id === entry.workspace.workspace_id)
@@ -982,7 +983,7 @@ export const AgentSidebar = memo(function AgentSidebar({ machines: rawStructure,
     const startedBy = parentRow ? t("Started by {name}", { name: describe(parentRow).title }) : null;
     const status = online ? activity.status(machine.id, pane) : undefined;
     const stateGroup = agentGroup(status);
-    const stateBegan = online ? reportedSince(pane, stateGroup) ?? stateSince(stamps, machine.id, pane.pane_id, pane.terminal_id, stampState(stateGroup)) : null;
+    const stateBegan = online && knownStatus(status) !== "unknown" ? reportedSince(pane, stateGroup) ?? stateSince(stamps, machine.id, pane.pane_id, pane.terminal_id, stampState(stateGroup)) : null;
     if (!hidden && stateBegan !== null) hasVisibleAge = true;
     const since = stateBegan === null ? null : stateAge(Math.max(0, now - stateBegan));
     const pinKey = sidebarPinKey(machine.id, pane.pane_id);

@@ -140,7 +140,7 @@ describe("a Letta pane's status from its local messages", () => {
     const last = new Map<string, HerdrPane["agent_status"]>();
     lettaTitleStatus({ panes: [titled("t1", "working", "[ ! ] Action Required | Tutor")] }, () => true, last);
     const stale = [titled("t1", "working", "⠋ Tutor")];
-    expect(lettaTitleStatus({ panes: stale }, () => true, last, false)).toEqual([]);
+    expect(lettaTitleStatus({ panes: stale }, () => true, last, () => false)).toEqual([]);
     expect(stale[0]!.agent_status).toBe("blocked");
   });
 

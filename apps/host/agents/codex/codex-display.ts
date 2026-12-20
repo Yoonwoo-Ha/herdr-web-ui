@@ -1,3 +1,4 @@
+import { isAgentAtRest } from "../../../../packages/protocol/agent-status.ts";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { paneRead } from "../../herdr/client.ts";
 import { processStartedAt, processStartIdentity as unixProcessStartIdentity } from "../../platform/process-start.ts";
@@ -83,7 +84,7 @@ export async function codexDisplayRollout(pane: HerdrPane, hint: CodexResumeHint
 }
 
 async function displayRollout(pane: HerdrPane, hint: CodexResumeHint | null, launch: DisplayLaunch): Promise<DisplayRollout | null> {
-  if (pane.agent_status !== "idle" && pane.agent_status !== "done" && pane.agent_status !== "working") return null;
+  if (!isAgentAtRest(pane.agent_status) && pane.agent_status !== "working") return null;
   const { owner, args, writers } = launch;
   const { pid, birth, home } = owner;
   try {

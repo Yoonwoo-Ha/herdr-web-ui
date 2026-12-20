@@ -1,9 +1,36 @@
-import { readFileSync } from "node:fs";
-
-import type { AgentStatus, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
+import { isAgentAtRest, isAgentBusy } from "../../../packages/protocol/agent-status.ts";
+import { alignStatusRows } from "../../../packages/protocol/pane-status.ts";
+import type { AgentStatus, HerdrPane, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { finishHerdrIdentity } from "./finishes.ts";
-import { writeStateDocument } from "../platform/state-document.ts";
+import { CompletionFile, type FinishSource } from "./completion-file.ts";
 import type { OmoRest } from "../agents/common/line-status.ts";
+
+type Projection = (snapshot: SessionSnapshot) => SessionSnapshot;
+type StatusChanges = Map<string, AgentStatus | null>;
+
+interface RosterAnswer {
+  order: number;
+  snapshot: SessionSnapshot;
+  /** Recheck the occupant at delivery time, using the winning request's clock. */
+  reconcile?: Projection | undefined;
+  display?: SessionSnapshot | undefined;
+}
+
+interface PendingRead {
+  changes: StatusChanges;
+  /** Only retained while an older request is still outstanding. */
+  replacement?: RosterAnswer;
+}
+
+interface RosterRequest {
+  load: () => Promise<SessionSnapshot>;
+  current?: (() => boolean) | undefined;
+  reconcile?: Projection | undefined;
+  /** A collector reads raw data. Only a client or delivery read settles turns. */
+  project?: Projection | undefined;
+  /** Optional display names must leave the underlying worker identity intact. */
+  label?: ((snapshot: SessionSnapshot) => Promise<SessionSnapshot>) | undefined;
+}
 
 /**
  * herdr reports `done` for an agent that went back to idle while its pane was not being
@@ -36,32 +63,29 @@ import type { OmoRest } from "../agents/common/line-status.ts";
 
 export class CompletionTracker {
   private readonly worked = new Map<string, string | null>();
-  private readonly finished = new Map<string, string | null>();
-  private readonly failedRest = new Set<string>();
-  /** how many of each pane's failed rests ended in work, a question or a finish: a failure after one is another rest */
-  private readonly failedRestEnds = new Map<string, number>();
+  private readonly finished: Map<string, string | null>;
+  private readonly file: CompletionFile | null;
+  ownerOf?: (id: string) => FinishSource | undefined;
+  /** Each uninterrupted failure gets one token, even when the same pane ID is reused. */
+  private readonly failedRest = new Map<string, number>();
+  private nextFailure = 0;
+  /** An older read cannot introduce a pane absent from a newer complete roster. */
+  private latestRoster = 0;
   private readonly reported = new Map<string, AgentStatus>();
-  private readonly pending = new Map<number, Map<string, AgentStatus | null>>();
+  private readonly pending = new Map<number, PendingRead>();
   private order = 0;
-  private saved = "";
 
   /**
    * `reportedOnly` (herdr-core): a status is the program's own report (OSC 7501) or one its own session files give (OmO, GJC,
    * a resting Claude), never a guess from the screen.
    */
-  constructor(private readonly file: string | null = null, private readonly herdr: () => string | null = () => finishHerdrIdentity(), private readonly reportedOnly: () => boolean = () => false) {
-    if (file === null) return;
-    try {
-      const state = JSON.parse(readFileSync(file, "utf8")) as { herdr?: unknown; finished?: unknown; finishedAgents?: unknown };
-      const current = herdr();
-      if (current === null || state.herdr !== current) return;
-      const agents = state.finishedAgents && typeof state.finishedAgents === "object" && !Array.isArray(state.finishedAgents)
-        ? state.finishedAgents as Record<string, unknown> : {};
-      for (const pane of Array.isArray(state.finished) ? state.finished : []) {
-        if (typeof pane === "string") this.finished.set(pane, typeof agents[pane] === "string" ? agents[pane] as string : null);
-      }
-      this.saved = this.serialize(current);
-    } catch { /* none yet, or unreadable: start empty */ }
+  constructor(file: string | null = null, herdr: () => string | null = finishHerdrIdentity, private readonly reportedOnly: () => boolean = () => false) {
+    this.file = file === null ? null : new CompletionFile(file, herdr);
+    this.finished = this.file?.load() ?? new Map();
+  }
+
+  restoredChange(pane: HerdrPane): "terminal" | "session" | null {
+    return this.finished.has(pane.pane_id) ? this.file?.changed(pane) ?? null : null;
   }
 
   observe(paneId: string, status: AgentStatus, agent: string | null = null, rest?: OmoRest): AgentStatus {
@@ -71,8 +95,9 @@ export class CompletionTracker {
     }
     if (status === "idle" && rest === "answered" && this.failedRest.has(paneId)) this.worked.set(paneId, agent);
     const reported = this.settle(paneId, status, agent);
-    if (status === "idle" && (rest === "failed" || rest === "failed-before")) this.failedRest.add(paneId);
-    else if (rest === "answered") this.failedRest.delete(paneId);
+    if (status === "idle" && (rest === "failed" || rest === "failed-before")) {
+      if (!this.failedRest.has(paneId)) this.failedRest.set(paneId, ++this.nextFailure);
+    } else if (rest === "answered") this.failedRest.delete(paneId);
     this.record(paneId, reported, ++this.order);
     this.save();
     return reported;
@@ -85,7 +110,7 @@ export class CompletionTracker {
 
   /** Which failed rest the pane is in (another number once one ended in work, a question or a finish), or `undefined`. */
   failure(paneId: string): number | undefined {
-    return this.failedRest.has(paneId) ? this.failedRestEnds.get(paneId) ?? 0 : undefined;
+    return this.failedRest.get(paneId);
   }
 
   seen(paneId: string): boolean {
@@ -106,7 +131,7 @@ export class CompletionTracker {
     }
     if (!kept) {
       this.reported.delete(paneId);
-      for (const changes of this.pending.values()) changes.delete(paneId);
+      for (const { changes } of this.pending.values()) changes.delete(paneId);
     }
     this.save();
   }
@@ -117,31 +142,32 @@ export class CompletionTracker {
    * as `done` in one place and `idle` in another, and that difference must not undo a DONE.
    */
   replayed(paneId: string, status: AgentStatus, before: { before: AgentStatus; agent: string | null }): boolean {
-    const busy = (value: AgentStatus): boolean => value === "working" || value === "blocked";
     const shown = this.reported.get(paneId);
-    const unseenWork = busy(before.before) && !busy(status) && !this.worked.has(paneId) && !this.finished.has(paneId) && (shown === undefined || !busy(shown));
+    const unseenWork = isAgentBusy(before.before) && !isAgentBusy(status) && !this.worked.has(paneId) && !this.finished.has(paneId) && (shown === undefined || !isAgentBusy(shown));
     if (shown === undefined || unseenWork) {
       this.observe(paneId, before.before, before.agent);
       return true;
     }
     if (this.reportedOnly() && status !== shown) return true;
-    return busy(shown) || busy(status) || busy(before.before);
+    return isAgentBusy(shown) || isAgentBusy(status) || isAgentBusy(before.before);
   }
 
   resync(panes: readonly { pane_id: string; agent_status: AgentStatus; agent?: string | null }[], newer: ReadonlySet<string>): void {
+    const order = ++this.order;
+    this.latestRoster = order;
     const live = new Set(panes.map((pane) => pane.pane_id));
     for (const pane of panes) {
       if (newer.has(pane.pane_id)) continue;
       const agent = pane.agent ?? null;
-      if (pane.agent_status !== "working" && pane.agent_status !== "blocked" && this.worked.has(pane.pane_id)) {
+      if ((isAgentAtRest(pane.agent_status) || pane.agent_status === "unknown") && this.worked.has(pane.pane_id)) {
         const worker = this.worked.get(pane.pane_id);
         this.worked.delete(pane.pane_id);
         if (agent !== null && (!this.reportedOnly() || (pane.agent_status === "idle" && worker === agent))) this.finished.set(pane.pane_id, agent);
       }
-      this.record(pane.pane_id, this.settle(pane.pane_id, pane.agent_status, agent), ++this.order);
+      this.record(pane.pane_id, this.settle(pane.pane_id, pane.agent_status, agent), order);
     }
     for (const paneId of new Set([...this.worked.keys(), ...this.finished.keys(), ...this.reported.keys()])) {
-      if (!live.has(paneId) && !newer.has(paneId)) this.drop(paneId, ++this.order);
+      if (!live.has(paneId) && !newer.has(paneId)) this.drop(paneId, order);
     }
     this.save();
   }
@@ -151,52 +177,111 @@ export class CompletionTracker {
   }
 
   reset(): void {
-    for (const history of [this.worked, this.finished, this.reported, this.failedRest, this.failedRestEnds, this.pending]) history.clear();
+    for (const history of [this.worked, this.finished, this.reported, this.failedRest, this.pending]) history.clear();
+    this.file?.reset();
   }
 
-  async readSnapshot(read: () => Promise<SessionSnapshot>, label?: (snapshot: SessionSnapshot) => Promise<SessionSnapshot>, current?: () => boolean): Promise<SessionSnapshot> {
+  readSnapshot(load: RosterRequest["load"], label?: RosterRequest["label"], current?: RosterRequest["current"]): Promise<SessionSnapshot> {
+    return this.readRoster({ load, label, current, project: snapshot => snapshot });
+  }
+
+  /**
+   * One order for collector and client requests. A newer completed read
+   * replaces both the roster and its event baseline. A later event can still
+   * correct the status or revoke the selection in that replacement.
+   */
+  async readRoster({ load, current, reconcile, project, label }: RosterRequest): Promise<SessionSnapshot> {
     const order = ++this.order;
-    const newer = new Map<string, AgentStatus | null>();
-    this.pending.set(order, newer);
+    const pending: PendingRead = { changes: new Map() };
+    this.pending.set(order, pending);
     try {
-      const raw = await read();
-      // Display labels such as omo must not replace the herdr identity used to match a finish.
-      const display = label ? await label(raw) : raw;
-      // A client read overlapping a replacement retries in the new epoch. Its old
-      // answer must not seed the new tracker's work before that retry.
-      return current?.() !== false && this.pending.has(order) ? this.project(raw, newer, order, display) : display;
+      const snapshot = await load();
+      const display = label ? await label(snapshot) : undefined;
+      if (current?.() === false || !this.pending.has(order)) return display ?? snapshot;
+      const answer = pending.replacement ?? { order, snapshot, display, reconcile };
+      if (!pending.replacement) this.supersede(answer, pending.changes);
+      const raw = answer.reconcile?.(answer.snapshot) ?? answer.snapshot;
+      return project ? this.project(project(raw), pending.changes, answer.order, answer.display) : raw;
     }
     finally { this.pending.delete(order); }
   }
 
   present(snapshot: SessionSnapshot): SessionSnapshot {
-    return this.project(snapshot, new Map(), ++this.order);
+    const order = ++this.order;
+    const changes: StatusChanges = new Map();
+    this.supersede({ order, snapshot }, changes);
+    return this.project(snapshot, changes, order);
   }
 
-  private project(snapshot: SessionSnapshot, newer: Map<string, AgentStatus | null>, order: number, display = snapshot): SessionSnapshot {
+  private supersede(answer: RosterAnswer, changes: StatusChanges): void {
+    for (const [asked, earlier] of this.pending) if (asked < answer.order) {
+      earlier.replacement = answer;
+      earlier.changes = new Map(changes);
+    }
+  }
+
+  private project(snapshot: SessionSnapshot, newer: StatusChanges, order: number, display = snapshot): SessionSnapshot {
+    const superseded = order < this.latestRoster;
     const statuses = new Map<string, AgentStatus>();
     const ended = new Set<string>();
     for (const pane of snapshot.panes) {
-      if (newer.has(pane.pane_id) && newer.get(pane.pane_id) === null) {
+      const later = newer.get(pane.pane_id);
+      if (later === null || (superseded && later === undefined)) {
         ended.add(pane.pane_id);
         continue;
       }
-      const status = newer.has(pane.pane_id) ? newer.get(pane.pane_id)!
-        : this.settle(pane.pane_id, pane.agent_status, pane.agent ?? null);
-      if (!newer.has(pane.pane_id)) this.record(pane.pane_id, status, order);
+      const status = later ?? this.settle(pane.pane_id, pane.agent_status, pane.agent ?? null);
+      if (later === undefined) this.record(pane.pane_id, status, order);
       if (status !== pane.agent_status) statuses.set(pane.pane_id, status);
     }
-    const live = new Set(snapshot.panes.map((pane) => pane.pane_id));
-    for (const pane of new Set([...this.worked.keys(), ...this.finished.keys(), ...this.reported.keys()])) {
-      if (!live.has(pane) && !newer.has(pane)) this.drop(pane, order);
+    if (!superseded) {
+      this.latestRoster = order;
+      const live = new Set(snapshot.panes.map((pane) => pane.pane_id));
+      for (const pane of new Set([...this.worked.keys(), ...this.finished.keys(), ...this.reported.keys()])) {
+        if (!live.has(pane) && !newer.has(pane)) this.drop(pane, order);
+      }
+      this.save();
     }
-    this.save();
-    if (statuses.size === 0 && ended.size === 0) return display;
-    return {
+    return alignStatusRows(statuses.size === 0 && ended.size === 0 ? display : {
       ...display,
       panes: display.panes.filter((pane) => !ended.has(pane.pane_id)).map((pane) => statuses.has(pane.pane_id) ? { ...pane, agent_status: statuses.get(pane.pane_id)! } : pane),
-      agents: display.agents.filter((agent) => !ended.has(agent.pane_id)).map((agent) => statuses.has(agent.pane_id) ? { ...agent, agent_status: statuses.get(agent.pane_id)! } : agent),
-    };
+      agents: ended.size === 0 ? display.agents : display.agents.filter((agent) => !ended.has(agent.pane_id)),
+    });
+  }
+
+  /** A verified selection changed in place. Keep the pane in the read that learned it. */
+  newSession(paneId: string): void {
+    this.worked.delete(paneId);
+    this.finished.delete(paneId);
+    this.failedRest.delete(paneId);
+    this.reported.delete(paneId);
+    // An event received before the handoff was attributed to the previous
+    // occupant. Let each pending read project the new pane's own observation.
+    // A close remains conclusive, and changes for other panes still apply.
+    for (const { changes } of this.pending.values()) {
+      if (changes.get(paneId) !== null) changes.delete(paneId);
+    }
+    this.save();
+  }
+
+  /** A move keeps the turn and failure. Return a destination's newer
+   * observation so that the other turn trackers honor the same decision. */
+  moved(from: string, to: string): AgentStatus | undefined {
+    const destination = this.reported.get(to);
+    if (from === to) return destination;
+    const order = ++this.order;
+    if (destination === undefined) {
+      for (const states of [this.worked, this.finished]) {
+        if (states.has(from)) states.set(to, states.get(from) ?? null);
+      }
+      const failure = this.failedRest.get(from);
+      if (failure !== undefined) this.failedRest.set(to, failure);
+      const status = this.reported.get(from);
+      if (status !== undefined) this.record(to, status, order);
+    }
+    this.drop(from, order);
+    this.save();
+    return destination;
   }
 
   forget(paneId: string): void {
@@ -214,33 +299,11 @@ export class CompletionTracker {
   private record(paneId: string, status: AgentStatus | null, order: number): void {
     if (status === null) this.reported.delete(paneId);
     else this.reported.set(paneId, status);
-    for (const [requested, changes] of this.pending) if (requested < order) changes.set(paneId, status);
+    for (const [requested, { changes }] of this.pending) if (requested < order) changes.set(paneId, status);
   }
 
-  private serialize(herdr: string): string {
-    const finished = [...this.finished.keys()].sort();
-    const finishedAgents = Object.fromEntries(finished.filter((pane) => this.finished.get(pane) !== null).map((pane) => [pane, this.finished.get(pane)]));
-    return JSON.stringify({ herdr, finished, finishedAgents });
-  }
-
-  /** Written whole, and only on a change: a crash mid-write must not leave half a file. */
   private save(): void {
-    if (this.file === null) return;
-    const herdr = this.herdr();
-    if (herdr === null) return;
-    const state = this.serialize(herdr);
-    if (state === this.saved) return;
-    try {
-      // flushed before the rename, and the rename recorded after it: a power cut never leaves it empty
-      writeStateDocument(this.file, state, false);
-      this.saved = state;
-    } catch (error) {
-      console.error(`completion state: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-
-  private endFailedRest(paneId: string): void {
-    if (this.failedRest.delete(paneId)) this.failedRestEnds.set(paneId, (this.failedRestEnds.get(paneId) ?? 0) + 1);
+    this.file?.save(this.finished, this.ownerOf);
   }
 
   private settle(paneId: string, status: AgentStatus, agent: string | null): AgentStatus {
@@ -254,19 +317,20 @@ export class CompletionTracker {
         if (status === "blocked" && this.reportedOnly()) this.worked.delete(paneId);
         else this.worked.set(paneId, agent);
         this.finished.delete(paneId);
-        this.endFailedRest(paneId);
+        this.failedRest.delete(paneId);
         return status;
       case "done":
-        this.endFailedRest(paneId);
+        this.failedRest.delete(paneId);
         this.worked.delete(paneId);
         this.finished.delete(paneId);
         return status;
       case "idle":
-        if (this.reportedOnly() && this.worked.has(paneId) && (agent === null || this.worked.get(paneId) !== agent)) this.worked.delete(paneId);
+        // A shell left behind by a named worker cannot finish that worker's turn.
+        if (agent === null && this.worked.get(paneId) != null) this.worked.delete(paneId);
+        if (this.reportedOnly() && (agent === null || this.worked.get(paneId) !== agent)) this.worked.delete(paneId);
         if (this.worked.delete(paneId)) this.finished.set(paneId, agent);
         return this.finished.has(paneId) ? "done" : status;
       case "unknown":
-      default:
         if (this.reportedOnly()) {
           this.worked.delete(paneId);
           this.finished.delete(paneId);
@@ -282,6 +346,12 @@ export class CompletionTracker {
           this.finished.set(paneId, agent);
         }
         return this.finished.has(paneId) && agent !== null ? "done" : status;
+      default:
+        // Future wire values pass through. Only the literal legacy "unknown"
+        // carries the special end-of-work meaning described above.
+        this.worked.delete(paneId);
+        this.finished.delete(paneId);
+        return status;
     }
   }
 }

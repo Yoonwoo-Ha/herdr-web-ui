@@ -6,6 +6,8 @@
 import { closeSync, fstatSync, openSync } from "node:fs";
 import { basename } from "node:path";
 
+import { paneSessionKey } from "../../../../packages/protocol/live-session.ts";
+import { continuedStatusSession, differentStatusSession } from "../../../../packages/protocol/agent-status.ts";
 import { readOmoLinesCooperatively, type OmoLine } from "./omo-records.ts";
 
 import type { AgentStatus, HerdrPane, OmoTask, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
@@ -61,7 +63,36 @@ export interface OmoStatusDeps {
   now?: () => number;
 }
 
-interface Tracked extends OmoPane { cwd: string; sessionCwd?: string; sessionId?: string; offset: number; size: number; id: string; retell: boolean; turn: OmoTurn; status: OmoPaneStatus; failed: boolean; failedAt: number | null; history: boolean; background: number; detached: readonly OmoDetachedCell[]; available: boolean; complete: boolean; polled: boolean; authoritative: boolean }
+interface Owner {
+  terminal: string | undefined;
+  agent: HerdrPane["agent"];
+  session: HerdrPane["agent_session"];
+}
+
+interface Tracked extends OmoPane {
+  owner: Owner;
+  cwd: string;
+  sessionCwd?: string;
+  sessionId?: string;
+  offset: number;
+  size: number;
+  id: string;
+  retell: boolean;
+  turn: OmoTurn;
+  status: OmoPaneStatus;
+  failed: boolean;
+  failedAt: number | null;
+  history: boolean;
+  background: number;
+  detached: readonly OmoDetachedCell[];
+  available: boolean;
+  complete: boolean;
+  polled: boolean;
+  authoritative: boolean;
+}
+
+/** What survives a temporary gap in discovery. The next read must establish its own file position. */
+type Prior = Pick<Tracked, "owner" | "startedAt" | "status" | "failed" | "failedAt" | "background" | "detached"> & { path: string };
 
 const FILES: OmoFile = {
   stat: (path) => { try { const fd = openSync(path, "r"); try { const stat = fstatSync(fd); return { size: stat.size, id: `${stat.dev}:${stat.ino}` }; } finally { closeSync(fd); } } catch { return null; } },
@@ -83,7 +114,7 @@ const RUN_HOLD_MS = 60_000;
 
 export class OmoStatus {
   private readonly panes = new Map<string, Tracked>();
-  private readonly last = new Map<string, { status: OmoPaneStatus; failed: boolean; failedAt: number | null; background: number; detached: readonly OmoDetachedCell[]; path: string; startedAt: number | null }>();
+  private readonly last = new Map<string, Prior>();
   /**
    * Panes whose OmO's extension told a run began (approvals/omo.ts): the session file it was told for, whether that file
    * has read the turn running since, when it first read rest since the latest run began, and where the file was when the
@@ -91,7 +122,8 @@ export class OmoStatus {
    */
   private readonly running = new Map<string, { path: string | null; ran: boolean; restSince: number | null; expired?: boolean; endedAt: { id: string; size: number } | null }>();
   private refreshedAt = -Infinity;
-  private refreshedFor = "";
+  private refreshedFor: string | null = null;
+  private requested: string | null = null;
   private refreshing: Promise<void> | null = null;
   private readonly reading = new Map<Tracked, Promise<void>>();
   private generation = 0;
@@ -216,10 +248,27 @@ export class OmoStatus {
     return cwd && sessionId !== null ? { cwd, sessionId } : null;
   }
 
+  /** A passive read may arrive before discovery sees a terminal or program change.
+   * A wrapper can legitimately run a provider under another name. */
+  private matches(owner: Owner, pane: HerdrPane): boolean {
+    if (owner.terminal && pane.terminal_id && owner.terminal !== pane.terminal_id) return false;
+    if (pane.agent !== owner.agent && pane.agent !== this.agent && !this.aliases.includes(pane.agent ?? "")) return false;
+    const session = pane.agent_session;
+    return !owner.session || session?.agent !== this.agent || !differentStatusSession(owner.session, session);
+  }
+
   async refresh(panes: HerdrPane[]): Promise<void> {
     if (this.stopped) return;
+    const key = JSON.stringify(panes.map(pane => [
+      pane.pane_id, paneSessionKey(pane), pane.cwd, pane.foreground_cwd, this.deps.refreshKey?.(pane),
+    ]));
+    // Coalesce equal requests. A changed roster retires an unfinished lookup,
+    // even if the pane IDs change back before the lookup returns.
+    if (this.requested !== key) {
+      this.requested = key;
+      this.generation++;
+    }
     const generation = this.generation;
-    const key = panes.map((pane) => `${pane.pane_id}\0${pane.agent ?? ""}\0${pane.cwd ?? ""}\0${this.deps.refreshKey?.(pane) ?? ""}`).join("\n");
     if (key === this.refreshedFor && this.now() - this.refreshedAt < this.refreshMs) {
       await Promise.all(this.reading.values());
       return;
@@ -227,38 +276,22 @@ export class OmoStatus {
     if (this.refreshing) {
       await this.refreshing;
       if (this.stopped || generation !== this.generation) return;
-      if (this.deps.refreshKey && key !== this.refreshedFor) return this.refresh(panes);
+      if (key !== this.refreshedFor) return this.refresh(panes);
       await this.poll();
       return;
     }
     this.refreshing = (async () => {
       const found = await this.deps.discover(panes);
       if (this.stopped || generation !== this.generation) return;
-      const cwds = new Map(panes.map((pane) => [pane.pane_id, pane.cwd ?? ""]));
+      const rows = new Map(panes.map(pane => [pane.pane_id, pane]));
       for (const [paneId, gone] of this.panes) {
         if (found.has(paneId)) continue;
         this.remember(paneId, gone);
         this.panes.delete(paneId);
         this.deps.onLost?.(paneId);
       }
-      for (const paneId of [...this.last.keys()]) if (!cwds.has(paneId)) this.last.delete(paneId);
-      for (const [paneId, pane] of found) {
-        const before = this.panes.get(paneId);
-        if (!before) this.deps.onFound?.(paneId, this.last.has(paneId));
-        // another process started in the pane since: what the one before ran is not its background work, nor is
-        // another session's (below)
-        const restarted = before !== undefined && before.startedAt !== null && pane.startedAt !== null && pane.startedAt !== before.startedAt;
-        if (restarted) this.deps.onLost?.(paneId);
-        if (before && before.path === pane.path) before.startedAt = pane.startedAt ?? before.startedAt;
-        else {
-          if (before) this.remember(paneId, before);
-          const prior = this.last.get(paneId);
-          const startedAt = pane.startedAt ?? before?.startedAt ?? (prior?.path === pane.path ? prior.startedAt : null);
-          const same = prior !== undefined && prior.path === pane.path;
-          this.panes.set(paneId, { ...pane, startedAt, cwd: cwds.get(paneId) ?? "", offset: -1, size: -1, id: "", retell: prior !== undefined, turn: noTurn(), status: prior?.status ?? "idle", failed: same && prior.failed, failedAt: same ? prior.failedAt : null, history: false, background: same && !restarted ? prior.background : 0, detached: same && !restarted ? prior.detached : [], available: false, complete: false, polled: this.deps.ready !== undefined && (before?.polled === true || prior !== undefined), authoritative: false });
-        }
-        if (pane.path !== null) this.last.delete(paneId);
-      }
+      for (const paneId of [...this.last.keys()]) if (!rows.has(paneId)) this.last.delete(paneId);
+      for (const [id, pane] of found) this.adopt(id, pane, rows.get(id));
       this.refreshedFor = key;
       this.refreshedAt = this.now();
     })().finally(() => { this.refreshing = null; });
@@ -266,8 +299,52 @@ export class OmoStatus {
     if (generation === this.generation) await this.poll();
   }
 
-  private remember(paneId: string, tracked: Tracked): void {
-    if (tracked.path !== null) this.last.set(paneId, { status: tracked.status, failed: tracked.failed, failedAt: tracked.failedAt, background: tracked.background, detached: tracked.detached, path: tracked.path, startedAt: tracked.startedAt });
+  /** Bind discovery to a terminal before deciding which transcript evidence can continue. */
+  private adopt(id: string, pane: OmoPane, row: HerdrPane | undefined): void {
+    let before = this.panes.get(id);
+    let previous = before?.owner ?? this.last.get(id)?.owner;
+    if (previous && row && !this.matches(previous, row)) {
+      this.panes.delete(id);
+      this.last.delete(id);
+      this.running.delete(id);
+      if (before) this.deps.onLost?.(id);
+      before = undefined;
+      previous = undefined;
+    }
+    const reported = row?.agent_session;
+    const owner: Owner = {
+      terminal: row?.terminal_id || previous?.terminal,
+      agent: row?.agent,
+      session: continuedStatusSession(previous?.session, reported?.agent === this.agent ? reported : undefined),
+    };
+    if (!before) this.deps.onFound?.(id, this.last.has(id));
+    const restarted = before?.startedAt != null && pane.startedAt !== null && pane.startedAt !== before.startedAt;
+    if (restarted) this.deps.onLost?.(id);
+    if (before && before.path === pane.path) {
+      before.owner = owner;
+      before.startedAt = pane.startedAt ?? before.startedAt;
+    } else {
+      if (before) this.remember(id, before);
+      const prior = this.last.get(id);
+      const same = prior !== undefined && prior.path === pane.path;
+      const startedAt = pane.startedAt ?? before?.startedAt ?? (same ? prior.startedAt : null);
+      this.panes.set(id, {
+        ...pane, owner, startedAt, cwd: row?.cwd ?? "",
+        offset: -1, size: -1, id: "", history: false, turn: noTurn(),
+        retell: prior !== undefined, status: prior?.status ?? "idle",
+        failed: same && prior.failed, failedAt: same ? prior.failedAt : null,
+        background: same && !restarted ? prior.background : 0,
+        detached: same && !restarted ? prior.detached : [],
+        available: false, complete: false, authoritative: false,
+        polled: this.deps.ready !== undefined && (before?.polled === true || prior !== undefined),
+      });
+    }
+    if (pane.path !== null) this.last.delete(id);
+  }
+
+  private remember(id: string, tracked: Tracked): void {
+    const { path, owner, startedAt, status, failed, failedAt, background, detached } = tracked;
+    if (path !== null) this.last.set(id, { path, owner, startedAt, status, failed, failedAt, background, detached });
   }
 
   named(paneId: string, agent: string | null): boolean {
@@ -277,7 +354,7 @@ export class OmoStatus {
     const remembered = this.last.delete(paneId);
     if (!held && !remembered) return false;
     this.generation += 1;
-    this.refreshedFor = "";
+    this.refreshedFor = null;
     return true;
   }
 
@@ -324,7 +401,7 @@ export class OmoStatus {
     this.panes.delete(paneId);
     this.last.delete(paneId);
     this.generation += 1;
-    this.refreshedFor = "";
+    this.refreshedFor = null;
   }
 
   poll(only?: string): Promise<void> {
@@ -449,9 +526,16 @@ export class OmoStatus {
   }
 
   apply<T extends { panes: HerdrPane[]; agents?: SessionSnapshot["agents"] }>(snapshot: T): T {
-    if (!snapshot.panes.some((pane) => this.panes.has(pane.pane_id))) return snapshot;
+    if (this.panes.size === 0) return snapshot;
+    // The legacy agent row may omit its terminal or session. Decide from the pane once.
+    const eligible = new Map<string, Tracked>();
+    for (const pane of snapshot.panes) {
+      const tracked = this.panes.get(pane.pane_id);
+      if (tracked && this.matches(tracked.owner, pane)) eligible.set(pane.pane_id, tracked);
+    }
+    if (eligible.size === 0) return snapshot;
     const own = <P extends { pane_id: string; agent_status: AgentStatus }>(entry: P): P => {
-      const tracked = this.panes.get(entry.pane_id);
+      const tracked = eligible.get(entry.pane_id);
       if (!tracked) return entry;
       return { ...entry, agent: this.agent, ...(this.authoritative(tracked) ? { agent_status: tracked.status } : {}) };
     };

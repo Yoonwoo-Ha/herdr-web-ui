@@ -64,11 +64,17 @@ export class Finishes {
     return { finish_epoch, finish_id: this.observe(paneId, status) };
   }
 
-  private observe(paneId: string, status: AgentStatus): number {
-    for (const [from, to] of this.movedTo) if (to === paneId) this.movedTo.delete(from);
+  /** A packet from before the move counts only until the destination has a
+   * reading of its own. Never recreate the old pane to record the activity. */
+  movedWork(paneId: string, status: AgentStatus): void {
     const moved = this.movedTo.get(paneId);
     const target = moved === undefined ? undefined : this.panes.get(moved);
     if (moved !== undefined && target !== undefined && status !== "done") this.panes.set(moved, { ...target, status });
+  }
+
+  private observe(paneId: string, status: AgentStatus): number {
+    for (const [from, to] of this.movedTo) if (to === paneId) this.movedTo.delete(from);
+    this.movedWork(paneId, status);
     const before = this.panes.get(paneId);
     const finish_id = (before?.id ?? 0) + (status === "done" && before?.status !== "done" ? 1 : 0);
     this.panes.set(paneId, { status, id: finish_id });

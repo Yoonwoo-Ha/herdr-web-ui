@@ -1,3 +1,4 @@
+import { isPaneStatusMessage } from "../../../../packages/protocol/pane-status.ts";
 import type { Machine, MachineEvent } from "../../../../packages/protocol/machines.ts";
 import type { MachineEventsFallback } from "../../../../packages/protocol/protocol.ts";
 import { CompactAgentsError, expandMachine, expandMachineEvent, type WireMachineEvent } from "../../../../packages/protocol/compact-agents.ts";
@@ -71,7 +72,10 @@ export function keepMachineEvents(socket: MachineEventSocket, handlers: MachineE
       handlers.message({ ...event, machines }, kept, answer);
     } else {
       const payload = read(event.type === "machine-message" ? event.machine_id : "", (): MachineEvent | null => expandMachineEvent(event), () => null);
-      if (payload?.type === "machine-message" && payload.message.type === "pane-status") ledger.status(payload.machine_id, payload.message);
+      if (payload?.type === "machine-message" && payload.message.type === "pane-status") {
+        if (!isPaneStatusMessage(payload.message)) return;
+        ledger.status(payload.machine_id, payload.message);
+      }
       if (payload) handlers.message(payload, kept);
     }
     if (kept.size > 0) handlers.unreadable([...kept]);

@@ -94,6 +94,7 @@ describe("completion replay across a moved subscription key", () => {
     const workspace = await workspaceCreate({ cwd: root, label: "ovis-test-moved-gap" });
     let workspaceId = workspace.workspace.workspace_id;
     const statuses: { paneId: string; before: string | undefined }[] = [];
+    const priorActivity: { paneId: string; status: string }[] = [];
     await herdrRpc("pane.report_agent", { pane_id: workspace.root_pane.pane_id, source: "manual", agent: "codex", state: "idle" });
     const queued = Promise.withResolvers<void>();
     const moved = Promise.withResolvers<void>();
@@ -105,6 +106,7 @@ describe("completion replay across a moved subscription key", () => {
       onStatus(paneId, status, _agent, replay) {
         statuses.push({ paneId, before: replay?.before });
       },
+      onMovedWork(paneId, status) { priorActivity.push({ paneId, status }); },
       onBaseline() {},
       onPaneEnded() {},
       onStructureChange() {},
@@ -154,8 +156,10 @@ describe("completion replay across a moved subscription key", () => {
       });
       workspaceId = move_result.pane.workspace_id;
       await moved.promise;
-      expect(statuses).toEqual([{ paneId: workspace.root_pane.pane_id, before: undefined }]);
-      statuses.length = 0;
+      // The old packet can date the finish, but must never make the original
+      // pane live again or release its queue. Only the destination is live.
+      expect(priorActivity).toEqual([{ paneId: workspace.root_pane.pane_id, status: "working" }]);
+      expect(statuses).toEqual([]);
       reconciled = Promise.withResolvers<void>();
       await herdrRpc("pane.report_agent", { pane_id: move_result.pane.pane_id, source: "manual", agent: "codex", state: "idle" });
       finished.resolve();

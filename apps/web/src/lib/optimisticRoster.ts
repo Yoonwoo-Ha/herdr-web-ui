@@ -1,4 +1,5 @@
 import { useMemo, useSyncExternalStore } from "react";
+import { alignStatusRows } from "../../../../packages/protocol/pane-status.ts";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type {
   AgentInfo,
@@ -37,6 +38,35 @@ interface ProvisionalPaneEntry {
   readonly pane: HerdrPane;
   readonly agent: AgentInfo | null;
   readonly at: number;
+}
+
+interface NewPane {
+  workspaceId: string;
+  paneId: string;
+  cwd?: string | null | undefined;
+  agent?: string | null | undefined;
+}
+
+/** A creation receipt names a pane. Only a roster or event can confirm the agent's status. */
+function provisionalPane(opts: NewPane, tabId: string, at: number, title?: string | null): ProvisionalPaneEntry {
+  const common = {
+    pane_id: opts.paneId,
+    workspace_id: opts.workspaceId,
+    tab_id: tabId,
+    terminal_id: "",
+    revision: 0,
+    focused: false,
+    agent_status: opts.agent ? "unknown" : "idle",
+    cwd: opts.cwd ?? null,
+    agent: opts.agent ?? null,
+  };
+  const pane = title === undefined ? common : { ...common, title };
+  return { pane, agent: opts.agent ? { ...common } : null, at };
+}
+
+function provisionalTab(entry: ProvisionalPaneEntry, label: string): ProvisionalTabEntry {
+  const { tab_id, workspace_id, agent_status } = entry.pane;
+  return { tab: { tab_id, workspace_id, label, number: 1, pane_count: 1, focused: false, agent_status }, at: entry.at };
 }
 
 interface MachineOverlay {
@@ -309,7 +339,7 @@ function projectSnapshot(snapshot: SessionSnapshot, overlay: MachineOverlay): Se
     return snapshot;
   }
 
-  return {
+  return alignStatusRows({
     ...snapshot,
     workspaces,
     tabs,
@@ -319,7 +349,7 @@ function projectSnapshot(snapshot: SessionSnapshot, overlay: MachineOverlay): Se
     ...(focusedPaneId !== undefined ? { focused_pane_id: focusedPaneId } : {}),
     ...(focusedTabId !== undefined ? { focused_tab_id: focusedTabId } : {}),
     ...(focusedWorkspaceId !== undefined ? { focused_workspace_id: focusedWorkspaceId } : {}),
-  };
+  });
 }
 
 export class OptimisticRosterStore {
@@ -441,24 +471,25 @@ export class OptimisticRosterStore {
     return this.addTombstones(machineId, "panes", paneIds);
   }
 
-  injectProvisionalWorkspace(machineId: string, opts: {
-    workspaceId: string;
-    paneId: string;
-    tabId?: string | undefined;
-    label: string;
-    cwd?: string | null | undefined;
-    agent?: string | null | undefined;
-    worktree?: HerdrWorkspaceWorktree | null | undefined;
-  }): void {
-    const overlay = this.overlay(machineId);
-    const now = Date.now();
-    const tabId = opts.tabId || provisionalTabId(opts.paneId);
-    overlay.workspaces.delete(opts.workspaceId);
-    overlay.tabs.delete(tabId);
+  private addProvisionalPane(overlay: MachineOverlay, opts: NewPane, tabId: string, title?: string | null): ProvisionalPaneEntry {
     overlay.panes.delete(opts.paneId);
     overlay.nullObserved.delete(opts.paneId);
     overlay.adoptedTerminals.delete(opts.paneId);
+    const entry = provisionalPane(opts, tabId, Date.now(), title);
+    overlay.provPanes.set(opts.paneId, entry);
+    return entry;
+  }
 
+  injectProvisionalWorkspace(machineId: string, opts: NewPane & {
+    tabId?: string | undefined;
+    label: string;
+    worktree?: HerdrWorkspaceWorktree | null | undefined;
+  }): void {
+    const overlay = this.overlay(machineId);
+    const tabId = opts.tabId || provisionalTabId(opts.paneId);
+    overlay.workspaces.delete(opts.workspaceId);
+    overlay.tabs.delete(tabId);
+    const entry = this.addProvisionalPane(overlay, opts, tabId, opts.label || null);
     const workspace: HerdrWorkspace = {
       workspace_id: opts.workspaceId,
       label: opts.label || opts.workspaceId,
@@ -467,139 +498,29 @@ export class OptimisticRosterStore {
       tab_count: 1,
       pane_count: 1,
       focused: false,
-      agent_status: "idle",
+      agent_status: entry.pane.agent_status,
       worktree: opts.worktree ?? null,
     };
-    const tab: HerdrTab = {
-      tab_id: tabId,
-      workspace_id: opts.workspaceId,
-      label: "",
-      number: 1,
-      pane_count: 1,
-      focused: false,
-      agent_status: "idle",
-    };
-    const pane: HerdrPane = {
-      pane_id: opts.paneId,
-      workspace_id: opts.workspaceId,
-      tab_id: tabId,
-      terminal_id: "",
-      revision: 0,
-      focused: false,
-      agent_status: "idle",
-      cwd: opts.cwd ?? null,
-      agent: opts.agent ?? null,
-      title: opts.label || null,
-    };
-    const agent: AgentInfo | null = opts.agent ? {
-      pane_id: opts.paneId,
-      workspace_id: opts.workspaceId,
-      tab_id: tabId,
-      terminal_id: "",
-      revision: 0,
-      focused: false,
-      agent_status: "idle",
-      agent: opts.agent,
-      cwd: opts.cwd ?? null,
-    } : null;
-
-    overlay.provWorkspaces.set(opts.workspaceId, { workspace, at: now });
-    overlay.provTabs.set(tabId, { tab, at: now });
-    overlay.provPanes.set(opts.paneId, { pane, agent, at: now });
+    overlay.provWorkspaces.set(opts.workspaceId, { workspace, at: entry.at });
+    overlay.provTabs.set(tabId, provisionalTab(entry, ""));
     this.bump(machineId, overlay);
   }
 
-  injectProvisionalTab(machineId: string, opts: {
-    workspaceId: string;
-    paneId: string;
+  injectProvisionalTab(machineId: string, opts: NewPane & {
     tabId?: string | undefined;
     label?: string | null | undefined;
-    cwd?: string | null | undefined;
-    agent?: string | null | undefined;
   }): void {
     const overlay = this.overlay(machineId);
-    const now = Date.now();
     const tabId = opts.tabId || provisionalTabId(opts.paneId);
     overlay.tabs.delete(tabId);
-    overlay.panes.delete(opts.paneId);
-    overlay.nullObserved.delete(opts.paneId);
-    overlay.adoptedTerminals.delete(opts.paneId);
-
-    const tab: HerdrTab = {
-      tab_id: tabId,
-      workspace_id: opts.workspaceId,
-      label: opts.label ?? "",
-      number: 1,
-      pane_count: 1,
-      focused: false,
-      agent_status: "idle",
-    };
-    const pane: HerdrPane = {
-      pane_id: opts.paneId,
-      workspace_id: opts.workspaceId,
-      tab_id: tabId,
-      terminal_id: "",
-      revision: 0,
-      focused: false,
-      agent_status: "idle",
-      cwd: opts.cwd ?? null,
-      agent: opts.agent ?? null,
-      title: opts.label ?? null,
-    };
-    const agent: AgentInfo | null = opts.agent ? {
-      pane_id: opts.paneId,
-      workspace_id: opts.workspaceId,
-      tab_id: tabId,
-      terminal_id: "",
-      revision: 0,
-      focused: false,
-      agent_status: "idle",
-      agent: opts.agent,
-      cwd: opts.cwd ?? null,
-    } : null;
-
-    overlay.provTabs.set(tabId, { tab, at: now });
-    overlay.provPanes.set(opts.paneId, { pane, agent, at: now });
+    const entry = this.addProvisionalPane(overlay, opts, tabId, opts.label ?? null);
+    overlay.provTabs.set(tabId, provisionalTab(entry, opts.label ?? ""));
     this.bump(machineId, overlay);
   }
 
-  injectProvisionalPane(machineId: string, opts: {
-    workspaceId: string;
-    tabId: string;
-    paneId: string;
-    cwd?: string | null | undefined;
-    agent?: string | null | undefined;
-  }): void {
+  injectProvisionalPane(machineId: string, opts: NewPane & { tabId: string }): void {
     const overlay = this.overlay(machineId);
-    const now = Date.now();
-    overlay.panes.delete(opts.paneId);
-    overlay.nullObserved.delete(opts.paneId);
-    overlay.adoptedTerminals.delete(opts.paneId);
-
-    const pane: HerdrPane = {
-      pane_id: opts.paneId,
-      workspace_id: opts.workspaceId,
-      tab_id: opts.tabId,
-      terminal_id: "",
-      revision: 0,
-      focused: false,
-      agent_status: "idle",
-      cwd: opts.cwd ?? null,
-      agent: opts.agent ?? null,
-    };
-    const agent: AgentInfo | null = opts.agent ? {
-      pane_id: opts.paneId,
-      workspace_id: opts.workspaceId,
-      tab_id: opts.tabId,
-      terminal_id: "",
-      revision: 0,
-      focused: false,
-      agent_status: "idle",
-      agent: opts.agent,
-      cwd: opts.cwd ?? null,
-    } : null;
-
-    overlay.provPanes.set(opts.paneId, { pane, agent, at: now });
+    this.addProvisionalPane(overlay, opts, opts.tabId);
     this.bump(machineId, overlay);
   }
 

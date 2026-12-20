@@ -27,7 +27,9 @@ export function useAgentStateStamps(): StateStamps {
 
 export function useAgentStateStamping(machines: readonly Machine[], activity: SidebarActivity): void {
   const looks = useMemo(() => stateLooks(machines, (machineId, pane) => activity.status(machineId, pane)), [machines, activity]);
-  const signature = useMemo(() => looks.map((look) => `${look.id}|${look.lifetime ?? ""}|${look.epoch ?? ""}|${look.rows === null ? "-" : look.rows.map((row) => `${row.pane}@${row.terminal}=${row.state}${row.done ? "!" : ""}${row.wait ? "~" : ""}${row.own ? "*" : ""}#${row.seq ?? ""}/${row.finish ?? ""}`).join(",")}`).join("\n"), [looks]);
+  // Include every observation field, including a session-only change. This
+  // signature lives in the page and is never written to the shared stamp store.
+  const signature = useMemo(() => JSON.stringify(looks), [looks]);
   const latest = useRef(looks);
   latest.current = looks;
   const [unseen, setUnseen] = useState<{ round: number; look: UnseenLook }>({ round: 0, look: "first" });

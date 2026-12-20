@@ -15,6 +15,8 @@ checks off and no account where it could run without one.
   `/mo` typed and the command list open, and for some agents `draft-lines` or `draft-multiline`.
   `kilo/draft-session-*` and `opencode/draft-session-*` are the box under the first answer. `pi/powerline-*-200.ansi` keep only
   the last 20 rows (the pi-powerline-footer status bar and the editor).
+  `opencode/draft-session-typed-120.ansi` keeps the five editor rows of OpenCode 2.2.2 with a
+  local model stub. Its typed text uses RGB 238, 238, 238. The 119-column recording uses white.
 
 Redaction keeps every value at its original width so the layout is unchanged: account emails read
 `user@example.test`, account plans `(plan 00)` / `(Demo plan    )`, user and host names `tester0` and

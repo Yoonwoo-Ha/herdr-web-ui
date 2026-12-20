@@ -6,6 +6,7 @@ import { fail, read, repo } from "./source-scan.ts";
 import {
   computeTurnGatePins,
   diffTurnGatePins,
+  extractAgentStatusSlice,
   extractCallerGateSlice,
   extractCodexSteeringSlice,
   extractPendingInputGateSlice,
@@ -36,40 +37,54 @@ describe("verify-turn-gate enforcement", () => {
     fail(diffTurnGatePins(expected, actual), PROCEDURE);
   });
 
+  it("pins both shared status predicates independently of the display vocabulary", () => {
+    const status = read("packages/protocol/agent-status.ts");
+    const evidence = extractAgentStatusSlice(status);
+    expect(extractAgentStatusSlice(status.replace('status === "done"', 'status === "unknown"'))).not.toBe(evidence);
+    expect(extractAgentStatusSlice(status.replace('status === "blocked"', 'status === "waiting"'))).not.toBe(evidence);
+    expect(extractAgentStatusSlice(status.replace("blocked: 6", "blocked: 7"))).toBe(evidence);
+  });
+
   it("ignores comments and unrelated code inside shared handlers while catching turn-gate and guard edits", () => {
     const pendingInput = read("apps/host/panes/pending-input.ts");
+    const pendingInputSlice = extractPendingInputGateSlice(pendingInput);
     expect(extractPendingInputGateSlice(`${pendingInput}\n// comment only\nexport const UNRELATED_CONSTANT = 1;\n`))
-      .toBe(extractPendingInputGateSlice(pendingInput));
-    expect(extractPendingInputGateSlice(pendingInput.replace("if (ready(status) && gate.sawWorking) {", "if (ready(status)) {")))
-      .not.toBe(extractPendingInputGateSlice(pendingInput));
+      .toBe(pendingInputSlice);
+    expect(extractPendingInputGateSlice(pendingInput.replace("if (isAgentAtRest(status) && gate.sawWorking) {", "if (isAgentAtRest(status)) {")))
+      .not.toBe(pendingInputSlice);
     expect(extractPendingInputGateSlice(pendingInput.replace("PENDING_START_TIMEOUT_MS = 10_000", "PENDING_START_TIMEOUT_MS = 1_000")))
-      .not.toBe(extractPendingInputGateSlice(pendingInput));
+      .not.toBe(pendingInputSlice);
     // the Enter's wait ending when the turn's end can no longer be told, with no status that showed it
     expect(extractPendingInputGateSlice(pendingInput.replace("else if (!turn.gate.sawWorking) turn.gate.deadline = this.now() + this.startTimeoutMs;", "else this.gates.delete(paneId);")))
-      .not.toBe(extractPendingInputGateSlice(pendingInput));
+      .not.toBe(pendingInputSlice);
 
     const steering = read("apps/host/agents/codex/codex-steering.ts");
     expect(extractCodexSteeringSlice(steering.replace("Ask Codex to do anything", "Ask Codex anything")))
       .toBe(extractCodexSteeringSlice(steering));
     expect(extractCodexSteeringSlice(steering.replace("restart: false", "restart: true")))
       .not.toBe(extractCodexSteeringSlice(steering));
+  });
 
+  it("pins the order, arguments and wiring of pending dispatch and frame handlers", () => {
     const caller = read("apps/host/core/pending.ts");
+    const callerSlice = extractCallerGateSlice("apps/host/core/pending.ts", caller);
     expect(extractCallerGateSlice("apps/host/core/pending.ts", `${caller}\nfunction unrelatedHelper() { return 42; }\n`))
-      .toBe(extractCallerGateSlice("apps/host/core/pending.ts", caller));
+      .toBe(callerSlice);
     // pendingFrames, which takes a page's frames about its pending messages, lives in pending-frames.ts.
     // Editing an unrelated statement inside pendingFrames.submit must NOT trip the turn-gate pin.
     const FRAMES = "apps/host/core/pending-frames.ts";
     const frames = read(FRAMES);
+    const framesSlice = extractCallerGateSlice(FRAMES, frames);
     const unrelated = frames.replace("confirmations.set(message.pane_id, refusal);", "confirmations.set(message.pane_id, { ...refusal });");
     expect(unrelated).not.toBe(frames);
-    expect(extractCallerGateSlice(FRAMES, unrelated)).toBe(extractCallerGateSlice(FRAMES, frames));
+    expect(extractCallerGateSlice(FRAMES, unrelated)).toBe(framesSlice);
     // dispatchPendingText, which types a pending message, lives in pending-dispatch.ts: its gate calls are pinned there.
     // Editing arguments, control-flow guards, or steerMark initialization MUST trip the pin.
     const DISPATCH = "apps/host/core/pending-dispatch.ts";
     const dispatch = read(DISPATCH);
+    const dispatchSlice = extractCallerGateSlice(DISPATCH, dispatch);
     expect(extractCallerGateSlice(DISPATCH, dispatch.replace("committing(true, false, steerMark);", "committing(true, false, pending.mark(paneId));")))
-      .not.toBe(extractCallerGateSlice(DISPATCH, dispatch));
+      .not.toBe(dispatchSlice);
     // the steer's commit moved from its writing callback to the end of its checkPane callback, before thread/loaded/list:
     // the gate calls keep their order, only the callback that owns the commit changes
     const checkEnd = "            await noMaskedPrompt(paneId, lease.cols(), identity);\n          }, () => {\n";
@@ -77,41 +92,44 @@ describe("verify-turn-gate enforcement", () => {
       .replace(checkEnd, checkEnd.replace("          }, () => {\n", "            committing(true, false, steerMark);\n          }, () => {\n"));
     expect(commitInCheck).toContain("identity);\n            committing(true, false, steerMark);\n          }, () => {\n            authorizePending(");
     expect(extractCallerGateSlice(DISPATCH, commitInCheck))
-      .not.toBe(extractCallerGateSlice(DISPATCH, dispatch));
+      .not.toBe(dispatchSlice);
     expect(extractCallerGateSlice(DISPATCH, dispatch.replace("let steerMark = mark;", "let steerMark = 0;")))
-      .not.toBe(extractCallerGateSlice(DISPATCH, dispatch));
+      .not.toBe(dispatchSlice);
     expect(extractCallerGateSlice(FRAMES, frames.replace("!pending.waiting(message.pane_id, queue)", "true")))
-      .not.toBe(extractCallerGateSlice(FRAMES, frames));
+      .not.toBe(framesSlice);
     expect(extractCallerGateSlice("apps/host/core/pending.ts", caller.replace("if (!pending.claim(item, true)) return;", "if (false) return;")))
-      .not.toBe(extractCallerGateSlice("apps/host/core/pending.ts", caller));
+      .not.toBe(callerSlice);
     // the queue no longer drained when Codex's own server tells the turn's end, or no longer going behind that turn
     expect(extractCallerGateSlice("apps/host/core/pending.ts", caller.replace("pending.turnOver(paneId, wait, told); drainPending(paneId);", "pending.turnOver(paneId, wait, told);")))
-      .not.toBe(extractCallerGateSlice("apps/host/core/pending.ts", caller));
+      .not.toBe(callerSlice);
     expect(extractCallerGateSlice(DISPATCH, dispatch.replace("          behindCodexTurn(paneId, viaData.over);\n          noteSubmitted(", "          noteSubmitted(")))
-      .not.toBe(extractCallerGateSlice(DISPATCH, dispatch));
+      .not.toBe(dispatchSlice);
     // the factory returning a wrapper in place of dispatchPendingText, one that drops its committing argument
     const wrapped = dispatch.replace("  return dispatchPendingText;\n}", "  return (...args: Parameters<typeof dispatchPendingText>) => dispatchPendingText(args[0], args[1], args[2], args[3], args[4], args[5], args[6], undefined, ...args.slice(8) as []);\n}");
     expect(wrapped).not.toBe(dispatch);
-    expect(extractCallerGateSlice(DISPATCH, wrapped)).not.toBe(extractCallerGateSlice(DISPATCH, dispatch));
+    expect(extractCallerGateSlice(DISPATCH, wrapped)).not.toBe(dispatchSlice);
     // the delivery handing dispatchPendingText another function as behindCodexTurn, while both files' calls stay as they are
     const swapped = caller.replace(/(createPendingTextDispatch\(\{[^}]*?)\bbehindCodexTurn, /, "$1behindCodexTurn: () => {}, ");
     expect(swapped).not.toBe(caller);
     expect(extractCallerGateSlice("apps/host/core/pending.ts", swapped))
-      .not.toBe(extractCallerGateSlice("apps/host/core/pending.ts", caller));
+      .not.toBe(callerSlice);
     const framesRewritten = frames.replace("  return pendingFrames;\n}", "  pendingFrames.submit = async () => {};\n  return pendingFrames;\n}");
     expect(framesRewritten).not.toBe(frames);
-    expect(extractCallerGateSlice(FRAMES, framesRewritten)).not.toBe(extractCallerGateSlice(FRAMES, frames));
+    expect(extractCallerGateSlice(FRAMES, framesRewritten)).not.toBe(framesSlice);
     const framesReturned = frames.replace("  return pendingFrames;\n}", "  return { ...pendingFrames, submit: async () => {} };\n}");
     expect(framesReturned).not.toBe(frames);
-    expect(extractCallerGateSlice(FRAMES, framesReturned)).not.toBe(extractCallerGateSlice(FRAMES, frames));
+    expect(extractCallerGateSlice(FRAMES, framesReturned)).not.toBe(framesSlice);
     const framesSwapped = caller.replace(/(createPendingFrames\(\{[^}]*?)\bdrainPending, /, "$1drainPending: () => {}, ");
     expect(framesSwapped).not.toBe(caller);
     expect(extractCallerGateSlice("apps/host/core/pending.ts", framesSwapped))
-      .not.toBe(extractCallerGateSlice("apps/host/core/pending.ts", caller));
+      .not.toBe(callerSlice);
+  });
 
+  it("pins the status collector, snapshot readers and their queue callbacks", () => {
     const statusCode = read("apps/host/core/status.ts");
+    const statusSlice = extractCallerGateSlice("apps/host/core/status.ts", statusCode);
     expect(extractCallerGateSlice("apps/host/core/status.ts", statusCode.replace("pending.status(paneId,", "if (false) pending.status(paneId,")))
-      .not.toBe(extractCallerGateSlice("apps/host/core/status.ts", statusCode));
+      .not.toBe(statusSlice);
     // the collector's handlers ask the hub's gate from status-collector.ts: a baseline no longer drained MUST trip the pin
     const COLLECTOR = "apps/host/core/status-collector.ts";
     const collectorCode = read(COLLECTOR);
@@ -121,15 +139,17 @@ describe("verify-turn-gate enforcement", () => {
     // the hub handing the collector's handlers another gate, while both files' calls stay as they are
     const swappedGate = statusCode.replace(/(statusCollectorArgs\(\{[\s\S]*?)\bgate,/, "$1gate: { status() {}, baseline() {}, drain() {} },");
     expect(swappedGate).not.toBe(statusCode);
-    expect(extractCallerGateSlice("apps/host/core/status.ts", swappedGate)).not.toBe(extractCallerGateSlice("apps/host/core/status.ts", statusCode));
+    expect(extractCallerGateSlice("apps/host/core/status.ts", swappedGate)).not.toBe(statusSlice);
     // the gate's baseline waiting a turn before it reaches the queue: the collector's drain then comes first
     const lateBaseline = statusCode.replace("baseline: (paneId: string, status: AgentStatus, askedAt: number): void => { pending.baseline(",
       "baseline: async (paneId: string, status: AgentStatus, askedAt: number): Promise<void> => { await Promise.resolve(); pending.baseline(");
     expect(lateBaseline).not.toBe(statusCode);
-    expect(extractCallerGateSlice("apps/host/core/status.ts", lateBaseline)).not.toBe(extractCallerGateSlice("apps/host/core/status.ts", statusCode));
+    expect(extractCallerGateSlice("apps/host/core/status.ts", lateBaseline)).not.toBe(statusSlice);
 
     // the snapshot a send's gate reads, as SessionManager builds it and AgentController hands it to the delivery
     for (const [file, before, after] of [
+      ["status-raw-snapshot", "hub.roster.withCurrentOccupants(snapshot, order)", "snapshot"],
+      ["status-raw-snapshot", "current: () => !hub.stopped && current()", "current: () => true"],
       ["session-manager", "this.startup.before(deliverySnapshot)", "sessionSnapshot()"],
       ["session-manager", "if (!current()) return deliverySnapshot();", "if (!current()) return passiveSnapshot();"],
       ["agent-controller", "clientSnapshot: deliverySnapshot", "clientSnapshot: sessionSnapshot"],

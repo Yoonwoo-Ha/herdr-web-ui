@@ -1,4 +1,5 @@
 /** The demo's /ws: the session, the terminal attach and its shell, and chat submits. */
+import { isAgentAtRest } from "../../../../packages/protocol/agent-status.ts";
 import { sessionBinding } from "../../../../packages/protocol/live-session.ts";
 import { NO_AGENT_MESSAGE } from "../../../../packages/protocol/submit-outcome.ts";
 import type { PendingMessage, ServerMessage } from "../../../../packages/protocol/protocol.ts";
@@ -330,7 +331,7 @@ export class DemoSocket extends EventTarget {
               firstMessages.delete(message.pane_id);
               publishFirstMessage(message.pane_id, [{ id: first.id, outcome: "discarded" }]);
               result(true);
-            } else if (!["idle", "done"].includes(paneOf(message.pane_id)?.agent_status ?? "")) result(false, "agent_blocked");
+            } else if (!isAgentAtRest(paneOf(message.pane_id)?.agent_status)) result(false, "agent_blocked");
             else result(deliverFirstMessage(message.pane_id, this));
             break;
           }
@@ -425,7 +426,7 @@ export class DemoSocket extends EventTarget {
     if (!(pane.agent ?? pane.agent_session?.agent)) return "agent_not_ready";
     if (keyOfPane.get(paneId) === "web" && promptOpen) return "agent_blocked";
     if (pane.agent_status === "blocked") return "agent_blocked";
-    if (!["working", "idle", "done"].includes(pane.agent_status)) return "agent_not_ready";
+    if (pane.agent_status !== "working" && !isAgentAtRest(pane.agent_status)) return "agent_not_ready";
     return null;
   }
 
@@ -463,7 +464,7 @@ export class DemoSocket extends EventTarget {
 
   /** Only a live owner can drain one queued item at a real completion edge. */
   drainPending(paneId: string): boolean {
-    if (this.pendingTargetError(paneId) !== null || !["idle", "done"].includes(paneOf(paneId)?.agent_status ?? "")) return false;
+    if (this.pendingTargetError(paneId) !== null || !isAgentAtRest(paneOf(paneId)?.agent_status)) return false;
     const pending = this.pending.get(paneId)?.find((item) => item.state === "queued");
     return pending !== undefined && this.deliverPending(paneId, pending);
   }
@@ -528,7 +529,7 @@ export class DemoSocket extends EventTarget {
       const first = firstMessages.get(paneId);
       if (!first || !this.attached.has(paneId)) return;
       this.push({ type: "pending-messages", pane_id: paneId, messages: [structuredClone(first)] });
-      if (["idle", "done"].includes(paneOf(paneId)?.agent_status ?? "")) deliverFirstMessage(paneId);
+      if (isAgentAtRest(paneOf(paneId)?.agent_status)) deliverFirstMessage(paneId);
     }, 0);
     const key = keyOfPane.get(paneId);
     if (histories.has(paneId)) { this.renderHistory(paneId, true); return; }

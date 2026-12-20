@@ -1,3 +1,4 @@
+import { isAgentBusy } from "../../../../packages/protocol/agent-status.ts";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { GhosttyTerminal } from "./ghostty/terminal.ts";
 import type { AgentStatus } from "../../../../packages/protocol/protocol.ts";
@@ -117,7 +118,7 @@ export function usePeekReturn(deps: PeekReturnDeps) {
     const seen = rowSeenRef.current;
     if (seen === null || seen.pane !== pane || seen.agent !== current) return;
     if (!chatMountedRef.current || peekRef.current !== null || stillOpenRef.current !== null || pendingOpenRef.current !== null || undecidedOpenRef.current !== null) return;
-    if (agentStatusRef.current === "working" || agentStatusRef.current === "blocked") return;
+    if (isAgentBusy(agentStatusRef.current)) return;
     const history = chatHistoryRef.current?.pane === pane ? chatHistoryRef.current.history : undefined;
     const open: StillOpen = { pane, agent: current, command: "", named: false, history };
     inferredRef.current = open;

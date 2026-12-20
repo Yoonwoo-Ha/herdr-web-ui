@@ -535,6 +535,39 @@ describe("a Claude pane whose Stop hook told its turn ended", () => {
     expect(h.last().status).toBe("done");
   });
 
+  it("deduplicates a named start but keeps independent starts without prompt IDs", async () => {
+    const h = await claudeHub("");
+    const id = h.pane.pane_id;
+    turn(h, "began", "once");
+    handlers.onStatus(id, "working", "claude");
+    turn(h, "began", "once");
+    turn(h, "ended", "once");
+    expect(h.last().status).toBe("done");
+    expect(h.pending.current(id)).toBe("working");
+
+    handlers.onStatus(id, "working", "claude");
+    for (let i = 0; i < 2; i++) h.status.hookTurn(id, "claude", { turn: "began", prompt: null });
+    h.status.hookTurn(id, "claude", { turn: "ended", prompt: null });
+    expect(h.last().status).toBe("working");
+    h.status.hookTurn(id, "claude", { turn: "ended", prompt: null });
+    expect(h.last().status).toBe("done");
+  });
+
+  it("keeps an autonomous turn running through repeated late Stops for a consumed prompt", async () => {
+    const h = await claudeHub("");
+    const id = h.pane.pane_id;
+    turn(h, "began", "first");
+    handlers.onStatus(id, "working", "claude");
+    turn(h, "began", "queued");
+    turn(h, "ended", "queued");
+    handlers.onStatus(id, "idle", "claude");
+    handlers.onStatus(id, "working", "claude");
+    turn(h, "ended", "first");
+    turn(h, "ended", "first");
+    expect(h.last().status).toBe("working");
+    expect(h.pending.current(id)).toBe("working");
+  });
+
   it("rests at the Stop of the latest prompt a turn took in, and not at a Stop for a prompt no longer open", async () => {
     const h = await claudeHub("");
     turn(h, "began", "p1");

@@ -1,3 +1,5 @@
+import { paneSessionKey } from "../protocol/live-session.ts";
+import { isPaneStatusMessage, PaneFinishCounters, predatesFinish } from "../protocol/pane-status.ts";
 import type { HerdrPane, SessionSnapshot } from "../protocol/protocol.ts";
 import type { ClientRole, ServerFeature, ServerMessage } from "../protocol/socket-frames.ts";
 import { OvisChannel } from "./channel.ts";
@@ -160,6 +162,7 @@ function openEvents(
   let closed = false;
   let started = false;
   let initialSnapshotSeen = false;
+  let finishes: PaneFinishCounters | undefined;
   let paneSelection: string | undefined;
   let pendingFeatures: readonly ServerFeature[] | undefined;
   let pendingConnection: string | undefined;
@@ -233,17 +236,23 @@ function openEvents(
       else lost++;
       return;
     }
+    if (frame.type === "pane-status" && finishes && !finishes.accept(frame)) return;
     enqueue({ kind: "frame", frame });
   };
 
   const publishSnapshot = (event: Extract<OvisEvent, { kind: "snapshot" }>): void => {
     const opening = !initialSnapshotSeen;
+    finishes = new PaneFinishCounters(event.snapshot);
     const replay = deferred.splice(0);
     const dropped = lost > 0 ? replay.length + lost : 0;
     lost = 0;
-    const selection = paneId === undefined ? undefined
-      : event.snapshot.panes.find(pane => pane.pane_id === paneId)?.agent_session?.selection;
-    // Deferred frames name only the pane. They cannot be attributed across a change of selection.
+    const selected = paneId === undefined ? undefined : event.snapshot.panes.find(pane => pane.pane_id === paneId);
+    // Some older hosts send a row with only a pane id and a label. Such a
+    // row cannot establish an identity that a subsequent omission revokes.
+    const selection = selected && (event.snapshot.herdr_lifetime || selected.terminal_id || selected.agent || selected.agent_session)
+      ? JSON.stringify([event.snapshot.herdr_lifetime, paneSessionKey(selected)]) : undefined;
+    // Deferred frames name only a pane. A runtime, terminal or thread change
+    // invalidates them, including on older hosts without selection tokens.
     const changed = !opening && selection !== paneSelection;
     paneSelection = selection;
     let ambiguous = changed && !dropped ? replay.length : 0;
@@ -251,6 +260,11 @@ function openEvents(
     // host. An older status is superseded, and an undated or tied one has no safe order.
     const newer = dropped || changed ? [] : replay.filter(frame => {
       if (frame.type !== "pane-status") return true;
+      if (predatesFinish(event.snapshot, frame)) return false;
+      if (event.snapshot.finish_epoch && frame.finish_epoch && event.snapshot.finish_epoch !== frame.finish_epoch) {
+        ambiguous++;
+        return false;
+      }
       const at = event.snapshot.panes.find(pane => pane.pane_id === frame.pane_id)?.changed_at;
       if (typeof at === "number" && typeof frame.changed_at === "number" && frame.changed_at !== at) return frame.changed_at > at;
       ambiguous++;
@@ -283,6 +297,7 @@ function openEvents(
   };
 
   const handleMessage = (frame: ServerMessage): void => {
+    if (frame.type === "pane-status" && !isPaneStatusMessage(frame)) return;
     if (!initialSnapshotSeen && frame.type === "features") {
       pendingFeatures = frame.features;
       pendingConnection = frame.connection;

@@ -274,6 +274,7 @@ export const AppPaneSlots = memo(function AppPaneSlots({
                     backgroundTasks={item?.background_tasks ?? 0}
                     plan={machine?.state === "connected" ? (item as HerdrPane | undefined)?.plan ?? null : null}
                     backgroundWait={item?.background_wait === true}
+                    turnFailed={item?.turn_failed === true}
                     cwd={item?.cwd ?? null}
                     workspaceLabel={slotSnapshot?.workspaces.find((workspace) => workspace.workspace_id === item?.workspace_id)?.label ?? null}
                     machineName={machine?.name ?? machineId}

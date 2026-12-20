@@ -1,7 +1,7 @@
 import type { AgentStatus } from "../../../../packages/protocol/protocol.ts";
-import { knownStatus, type KnownStatus } from "../../../../packages/protocol/attention.ts";
+import type { KnownStatus } from "../../../../packages/protocol/agent-status.ts";
 
-export { knownStatus, rollupStatus, type KnownStatus } from "../../../../packages/protocol/attention.ts";
+export { knownStatus, paneStatus, rollupStatus, type KnownStatus } from "../../../../packages/protocol/agent-status.ts";
 
 export const STATUS_WORD: Readonly<Record<KnownStatus, string>> = {
   idle: "Ready",
@@ -28,12 +28,6 @@ const INDICATOR_GLYPH: Readonly<Record<HerdrIndicators, Readonly<Record<KnownSta
 
 export function indicatorGlyph(status: KnownStatus, style: HerdrIndicators): string {
   return INDICATOR_GLYPH[style][status];
-}
-
-export function paneStatus(pane: { agent_status?: AgentStatus | undefined; background_wait?: true | undefined; turn_failed?: true | undefined }): KnownStatus {
-  const known = knownStatus(pane.agent_status);
-  if (pane.background_wait && known !== "working" && known !== "blocked") return "waiting";
-  return pane.turn_failed && known === "idle" ? "failed" : known;
 }
 
 /**

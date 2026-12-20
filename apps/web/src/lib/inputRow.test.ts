@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { FrameGate, inputRowState, readScreen, readScreenLines, readsInputRow, type InputRowState, type ScreenSnapshot } from "./inputRow.ts";
 import { drawsColour, screenFromAnsi, typedDraft } from "../../../../packages/protocol/input-row.ts";
+import { openCodeEditor } from "../../../../packages/protocol/opencode-input.ts";
 import { SCREEN_AUTO_RETURN, watchReturn } from "./terminalPeek.ts";
 
 const FIXTURES = join(import.meta.dir, "fixtures-input-rows");
@@ -750,6 +751,26 @@ describe("the chat send's draft check", () => {
     expect(typed(agent, `${agent}/draft-session-typed-119.ansi`)).toBeTrue();
     expect(typed(agent, `${agent}/draft-session-empty-119.ansi`)).toBeFalse();
     expect(typed(agent, `${agent}/draft-session-slash-119.ansi`)).toBeTrue();
+  });
+
+  test("recognizes the 2.2.2 OpenCode draft both as ANSI and as a plain live frame", () => {
+    const ansi = readFileSync(join(FIXTURES, "opencode/draft-session-typed-120.ansi"), "utf8");
+    const screen = screenFromAnsi(ansi);
+    expect(typedDraft("opencode", screen)).toBeTrue();
+    expect(openCodeEditor(screen.rows.map(row => row.text))?.state).toBe("draft");
+  });
+
+  test("reads a framed OpenCode editor without relying on colours, and keeps hints separate from drafts", () => {
+    const editor = (...lines: string[]) => ["previous output", " ┃", ...lines.map(line => (" ┃  " + line).trimEnd()),
+      " ┃", " ┃  Build · Stub", " ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀", " ctrl+p commands"];
+    expect(openCodeEditor(editor(""))).toEqual({ state: "empty", model: "Build · Stub" });
+    expect(openCodeEditor(editor('Ask anything… "Fix a T'))?.state).toBe("hint");
+    expect(openCodeEditor(editor('Run a command… "pwd"'))?.state).toBe("hint");
+    expect(openCodeEditor(editor("first", "", "마지막"))?.state).toBe("draft");
+    expect(openCodeEditor(editor("draft", "", ""))?.state).toBe("draft");
+    expect(openCodeEditor(editor("draft").slice(2))).toBeNull();
+    expect(openCodeEditor(editor("draft").map(line => line === " ┃" ? "   ┃" : line))).toBeNull();
+    expect(openCodeEditor([" ┃  old message", " ╹▀▀▀▀▀▀▀▀▀▀"])).toBeNull();
   });
 
   test("Kilo's empty editor does not include the previous message across blank screen rows", () => {

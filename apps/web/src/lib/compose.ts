@@ -339,9 +339,6 @@ export function removeMention(text: string, mention: PlacedMention, others: read
   return { text: text.slice(0, start) + text.slice(stop), edit: { start, removed: stop - start, inserted: 0 } };
 }
 
-/** Ready states affect the held-message hint only; sending always requires a user action. */
-export const QUEUE_READY_STATUS: Readonly<Partial<Record<string, true>>> = { done: true, idle: true };
-
 /**
  * The agent's own menu hides an `agent-hidden` row (Claude's agents,
  * heapdump, setup-bedrock), and this one mirrors it: never listed, and typed by hand it is sent
@@ -381,7 +378,7 @@ export function atSkillReplacement(command: SlashCommand): string {
 
 export function composerStatusWord(status?: AgentStatus): string {
   const known = knownStatus(status);
-  return known === "unknown" ? STATUS_WORD.idle : STATUS_WORD[known];
+  return known === "unknown" ? "Status unknown" : STATUS_WORD[known];
 }
 
 /**

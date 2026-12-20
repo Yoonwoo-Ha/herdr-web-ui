@@ -5,34 +5,9 @@
  * terminal screen draw the same rows in the same order.
  */
 import type { AgentStatus, HerdrPane, PaneInfo, SessionSnapshot } from "./protocol.ts";
+import { isAgentAtRest, knownStatus } from "./agent-status.ts";
 
-export type KnownStatus = "idle" | "working" | "blocked" | "done" | "waiting" | "failed" | "unknown";
-
-const KNOWN: Readonly<Record<string, KnownStatus>> = { idle: "idle", working: "working", blocked: "blocked", done: "done", waiting: "waiting", failed: "failed" };
-
-/** herdr's AgentStatus is open-ended; the UI knows its states and files the rest under unknown. */
-export function knownStatus(status?: AgentStatus): KnownStatus {
-  return (status !== undefined && KNOWN[status]) || "unknown";
-}
-
-/**
- * herdr's roll-up order, on its server (workspace aggregate) and in its sidebar: a blocked agent
- * colours the whole workspace, then one that finished and was not looked at yet, then a working one,
- * then one waiting on its turn's background work (working in all but name). A turn that failed, which
- * herdr does not tell from ready (HerdrPane.turn_failed), stands right after blocked: it goes no
- * further until someone looks.
- */
-const ROLLUP: readonly KnownStatus[] = ["blocked", "failed", "done", "working", "waiting", "idle"];
-
-/**
- * One state for a row that stands for several panes, as herdr rolls a workspace's agents up:
- * blocked wins, then done, then working, then waiting on background work, then ready; unknown only
- * when no pane says more.
- */
-export function rollupStatus(statuses: ReadonlyArray<AgentStatus | undefined>): KnownStatus {
-  const known = statuses.map((status) => knownStatus(status));
-  return ROLLUP.find((state) => known.includes(state)) ?? "unknown";
-}
+export { knownStatus, rollupStatus, type KnownStatus } from "./agent-status.ts";
 
 /**
  * The last turn a person looked at, shared by every Herdr client (herdr-app docs/labels.md): an
@@ -56,7 +31,7 @@ export function seenTurnOf(labels: Readonly<Record<string, string>> | undefined)
  * otherwise.
  */
 export function shownStatusOfWord(word: AgentStatus, turn: number | undefined, labels: Readonly<Record<string, string>> | undefined, firstTurn?: number): AgentStatus {
-  if (word !== "idle" && word !== "done") return word;
+  if (!isAgentAtRest(word)) return word;
   const seen = seenTurnOf(labels);
   if (seen !== null) return (turn ?? 0) > seen ? "done" : "idle";
   return firstTurn !== undefined && (turn ?? 0) > firstTurn ? "done" : word;

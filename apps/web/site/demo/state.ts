@@ -341,8 +341,12 @@ export function setStatus(paneId: string, status: AgentStatus, failed = false): 
   // as herdr does, every state change bumps the session's counter on the pane's agent
   const agent = snapshot().agents.find((entry) => entry.pane_id === paneId);
   if (agent) Object.assign(agent, { agent_status: status, state_change_seq: nextStateSeq() });
-  for (const workspace of snapshot().workspaces) if (workspace.workspace_id === pane.workspace_id) workspace.agent_status = status;
-  for (const tab of snapshot().tabs) if (tab.tab_id === pane.tab_id) tab.agent_status = status;
+  const snap = snapshot();
+  const own = snap.panes.filter(other => other.workspace_id === pane.workspace_id);
+  const workspace = snap.workspaces.find(row => row.workspace_id === pane.workspace_id);
+  const tab = snap.tabs.find(row => row.tab_id === pane.tab_id);
+  if (workspace) workspace.agent_status = rollupStatus(own.map(other => other.agent_status));
+  if (tab) tab.agent_status = rollupStatus(own.filter(other => other.tab_id === pane.tab_id).map(other => other.agent_status));
   const message: ServerMessage = { type: "pane-status", pane_id: paneId, agent_status: status, finish_id: pane.finish_id, finish_epoch: snapshot().finish_epoch, ...(failed ? { turn_failed: true as const } : {}) };
   emitSse({ type: "machine-message", machine_id: local.id, message });
   for (const socket of sockets) socket.push(message);

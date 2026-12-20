@@ -168,7 +168,9 @@ export async function sessionSnapshot(socketPath?: string, timeoutMs?: number): 
       if (info) snapshotProcessInfos.set(pane, info);
     }
   }
-  return result.snapshot;
+  // A legacy runtime may omit the separate agent roster entirely. Keep its
+  // panes and process evidence intact without inventing an agent or status.
+  return result.snapshot.agents == null ? { ...result.snapshot, agents: [] } : result.snapshot;
 }
 
 /** One pane's metadata; an unknown pane rejects with herdr's `pane_not_found`. */

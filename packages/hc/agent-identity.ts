@@ -1,6 +1,6 @@
 import nodePath from "node:path";
 import { AGENT_CATALOG, CATALOG_PLATFORMS, type CatalogPlatform } from "../protocol/agent-catalog.ts";
-import type { AgentSessionInfo, AgentStatus } from "../protocol/runtime-api.ts";
+import type { AgentSessionInfo } from "../protocol/runtime-api.ts";
 import { OPENCODE_LAST_SEEN_SOURCE } from "../protocol/opencode-session.ts";
 
 export const AGENT_LABELS: Record<string, string> = {
@@ -192,23 +192,7 @@ function agentOn(argv: readonly string[], platform: CatalogPlatform): string | n
   return entry?.id ?? null;
 }
 
-/**
- * The status a program's own report says (herdr-core keeps its OSC 7501 word: idle, working, done,
- * blocked, error, …), in herdr's narrower words: an error says nothing about the turn having
- * finished, so it shows as no status, like a word neither knows.
- */
-export function reportedStatus(state: string | null | undefined): AgentStatus {
-  switch (state) {
-    case "working":
-    case "blocked":
-    case "idle":
-    case "done":
-      return state;
-    case undefined: case null:
-    default:
-      return "unknown";
-  }
-}
+export { reportedStatus } from "../protocol/agent-status.ts";
 
 /** Letta Code's terminal title while a turn runs: a braille spinner frame, then its agent's name ("⠋ Tutor"; at rest "Tutor"; letta-code 0.34.44). */
 export const LETTA_BUSY_TITLE = /^[\u2800-\u28FF] /;

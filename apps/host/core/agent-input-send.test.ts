@@ -6,6 +6,7 @@ import { stripVTControlCharacters } from "node:util";
 import * as codex from "../approvals/codex.ts";
 import * as agy from "../panes/agy-selection.ts";
 import * as commandSends from "../panes/command-sends.ts";
+import * as openCode from "../panes/opencode-native.ts";
 import type { CommandAnswer } from "../agents/codex/codex-command.ts";
 import type { CodexCommand } from "../agents/common/command-driver.ts";
 import { HerdrError } from "../herdr/client.ts";
@@ -337,6 +338,7 @@ it.each([
   ["codex", ["codex"], "codex/mention-closed-120.ansi"],
   ...["gjc", "muse", "qwen", "cline", "dsh-tui", "letta", "maki", "kimi", "gemini", "kilo", "opencode", "omp"].map((agent): [string, string[], string] => [agent, [agent], `${agent}/draft-typed-119.ansi`]),
   ["opencode", ["opencode"], "opencode/draft-session-typed-119.ansi"],
+  ["opencode", ["opencode"], "opencode/draft-session-typed-120.ansi"],
   ["omp", ["omp"], "omp/draft-lines-119.ansi"],
   ["omp", ["omp"], "omp/draft-slash-119.ansi"],
 ])("refuses an immediate send to %s over text typed in its input box (%s), typing nothing", async (agent, argv, screen) => {
@@ -404,6 +406,44 @@ it("takes nothing from a read without colour, where a placeholder looks typed", 
   screens.visible = stripVTControlCharacters(recorded("pi/draft-typed-119.ansi"));
   await submit();
   expect(prompted()).toBeTrue();
+});
+
+it.each(["no colour", "repainting output", "other theme", "scrolled viewport"])(
+  "refuses to append Chat to OpenCode's live draft with %s", async mode => {
+    pane = { agent: "opencode", argv: ["opencode"] };
+    const typed = recorded("opencode/draft-session-typed-119.ansi");
+    const plain = stripVTControlCharacters(typed);
+    if (mode === "no colour") screens = { visible: plain };
+    if (mode === "repainting output") screens = { visible: "previous\n" + typed, live: "current\n" + plain };
+    if (mode === "other theme") screens = { visible: typed.replaceAll("38;2;255;255;255m", "38;5;15m") };
+    if (mode === "scrolled viewport") screens = { visible: recorded("opencode/draft-session-empty-119.ansi"), live: plain };
+    expect((await refused()).code).toBe("input_draft");
+    expect(prompted()).toBeFalse();
+  });
+
+it.each(["narrow", "wide"])("does not mistake OpenCode's %s home hint for a draft", async width => {
+  pane = { agent: "opencode", argv: ["opencode"] };
+  screens.visible = readFileSync(join(import.meta.dir, "../fixtures/opencode-home-2.2.2-" + width + ".txt"), "utf8");
+  await submit();
+  expect(prompted()).toBeTrue();
+});
+
+it("ignores a previous OpenCode draft when the live editor is empty", async () => {
+  pane = { agent: "opencode", argv: ["opencode"] };
+  screens = { visible: recorded("opencode/draft-session-typed-119.ansi"), live: stripVTControlCharacters(recorded("opencode/draft-session-empty-119.ansi")) };
+  await submit();
+  expect(prompted()).toBeTrue();
+});
+
+it("does not type the first piece of an OpenCode skill over a live terminal draft", async () => {
+  pane = { agent: "opencode", argv: ["opencode"] };
+  screens.visible = stripVTControlCharacters(recorded("opencode/draft-session-typed-119.ansi"));
+  const skills = spyOn(openCode, "openCodeSkillsToType").mockResolvedValue({ sent: { agent: "opencode" } as never, skills: ["review"] });
+  try {
+    await expect(submit(undefined, undefined, "@review this")).rejects.toMatchObject({ code: "input_draft" });
+    expect(skills).toHaveBeenCalledTimes(1);
+    expect(calls.some(call => ["pane.send_text", "pane.send_keys", "agent.prompt"].includes(call.method))).toBeFalse();
+  } finally { skills.mockRestore(); }
 });
 
 // pi-powerline-footer 0.22.0 draws a working pi's spinner in the editor's upper border, and it turns between the

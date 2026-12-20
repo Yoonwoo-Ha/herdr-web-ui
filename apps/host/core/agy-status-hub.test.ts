@@ -1,5 +1,6 @@
 import { expect, it, jest, spyOn } from "bun:test";
 import * as herdr from "../herdr/client.ts";
+import { noteSubmitted } from "../panes/command-sends.ts";
 import { useStatusFixtures, handlers } from "./status.fake.ts";
 
 const { hub, root } = useStatusFixtures();
@@ -88,6 +89,38 @@ it("drops the rest once a later read fails or tells neither, and follows herdr's
     waiting[3]!.answer(["Run this command?", "> 1. Yes", "  ↑/↓ Navigate · tab Amend"].join("\n"));
     await h.status.agyLooks();
     expect(await shown()).toBe("working");
+  } finally { reads.mockRestore(); jest.useRealTimers(); }
+});
+
+it("discards pre-submit footers without advancing the queue on the paste or a failed read", async () => {
+  jest.useFakeTimers();
+  const h = hub();
+  const { waiting, reads } = heldReads();
+  const id = "w1:p1";
+  try {
+    h.herdrSays(pane("working"));
+    handlers.onStatus(id, "working", "agy");
+    noteSubmitted(id, "next");
+    waiting[0]!.answer(atRest);
+    await h.status.agyLooks();
+    expect(h.last().status).toBe("working");
+    expect(h.pending.current(id)).toBe("working");
+
+    jest.advanceTimersByTime(2_000);
+    waiting[1]!.answer(atRest);
+    await h.status.agyLooks();
+    expect(h.last().status).toBe("done");
+    noteSubmitted(id, "again");
+    expect((await h.snapshot()).panes[0]?.agent_status).toBe("working");
+    expect(h.pending.current(id)).toBe("done");
+    jest.advanceTimersByTime(2_000);
+    waiting[2]!.fail();
+    await h.status.agyLooks();
+    expect(h.pending.current(id)).toBe("done");
+    jest.advanceTimersByTime(2_000);
+    waiting[3]!.answer(atWork);
+    await h.status.agyLooks();
+    expect(h.pending.current(id)).toBe("working");
   } finally { reads.mockRestore(); jest.useRealTimers(); }
 });
 
@@ -206,5 +239,26 @@ it("does not let a stale snapshot revive an Agy look for a pane omitted by a new
     await finishStale();
     jest.advanceTimersByTime(10_000);
     expect(waiting).toHaveLength(0);
+  } finally { reads.mockRestore(); jest.useRealTimers(); }
+});
+
+it("bounds overlapping samples and ignores the old conversation's footer after a selection change", async () => {
+  jest.useFakeTimers();
+  const h = hub();
+  const { waiting, reads } = heldReads();
+  const selected = (value: string) => ({ ...pane("working"), agent_session: { agent: "agy", kind: "id", source: "hook", value } });
+  try {
+    h.herdrSays(selected("first"));
+    await h.snapshot();
+    jest.advanceTimersByTime(20_000);
+    expect(waiting).toHaveLength(2);
+    h.herdrSays(selected("second"));
+    await h.snapshot();
+    expect(waiting).toHaveLength(3);
+    waiting[2]!.answer(atWork);
+    waiting[0]!.answer(atRest);
+    waiting[1]!.answer(atRest);
+    await h.status.agyLooks();
+    expect((await h.snapshot()).panes[0]?.agent_status).toBe("working");
   } finally { reads.mockRestore(); jest.useRealTimers(); }
 });

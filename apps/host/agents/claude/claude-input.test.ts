@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { stripVTControlCharacters } from "node:util";
-import { claudeRestoredDraft, claudeSendAnywayMatches } from "./claude-input.ts";
+import { claudeRestoredDraft, claudeSendAnywayMatches, claudeWrappedPasteMatches } from "./claude-input.ts";
 
 // Claude Code 2.1.351 as herdr reads it: typed rows start `❯` and a no-break space, continuation rows two spaces, and
 // no row reaches past two columns inside the rule. herdr's text read drops the spaces that end a row.
@@ -13,6 +13,25 @@ const typed = (first: string, ...more: string[]) => colored(`❯ ${first}`, ...
 const restoredForWrite = (screen: string, sent: string) => claudeRestoredDraft(plain(screen), screen, sent, true);
 
 describe("the pasted text read back from Claude's box", () => {
+  test("matches Claude 2.1.330's narrow paste only at the exact column breaks", () => {
+    const rule = "─".repeat(41);
+    const first = "meets the edge" + " x".repeat(11);
+    const second = "x ".repeat(18) + "x";
+    const third = "x ".repeat(17) + "x";
+    const last = "x x x x x x";
+    const sent = [first, second, third, last].join(" ");
+    const live = [rule, "❯ " + first, "  " + second, "  " + third, "  " + last, rule, "  ⏸ manual mode on"].join("\n");
+    expect(claudeWrappedPasteMatches(live, sent)).toBe(true);
+    expect(claudeWrappedPasteMatches(live, sent.replace("edge ", "edge  "))).toBe(false);
+    expect(claudeWrappedPasteMatches(live, sent.replace("edge ", "edge\n"))).toBe(false);
+    expect(claudeWrappedPasteMatches(live, sent + "x")).toBe(false);
+    expect(claudeWrappedPasteMatches(live.replace("edge", "edit"), sent)).toBe(false);
+    expect(claudeWrappedPasteMatches(live.replace("  " + last + "\n", "   " + last + "\n"), sent)).toBe(false);
+    expect(claudeWrappedPasteMatches(live.replace("  " + third + "\n", "  " + third.slice(2) + "\n"), sent)).toBe(false);
+    expect(claudeWrappedPasteMatches(live.replaceAll(rule, rule + "─"), sent)).toBe(false);
+    expect(claudeWrappedPasteMatches(live.slice(rule.length + 1), sent)).toBe(false);
+  });
+
   test("wraps a word at Claude's right margin, two columns inside the rule", () => {
     expect(restoredForWrite(typed("one two three four five", "six"), "one two three four five six")).not.toBeNull();
   });

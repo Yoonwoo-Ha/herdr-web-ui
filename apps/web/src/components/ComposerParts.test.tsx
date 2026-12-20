@@ -281,3 +281,17 @@ it("applies the explicit chat font-family utility to both the message box and it
     expect(field.classList.contains("font-[var(--font-chat,var(--font-ui))]")).toBe(false);
   }
 });
+
+it("announces the same failure, background wait and unknown status as the pane", async () => {
+  for (const [input, state, word] of [
+    [{ turnFailed: true }, "failed", "Failed"],
+    [{ turnFailed: true, backgroundWait: true }, "waiting", "Background"],
+    [{ turnFailed: true, agentStatus: "blocked" }, "blocked", "Needs you"],
+    [{ agentStatus: "paused" }, "unknown", "Status unknown"],
+    [{ agentStatus: "idle" }, "idle", "Ready"],
+  ] as const) {
+    await page.render(<Composer {...props(input)} />);
+    expect(page.one(".composer-status").dataset.status).toBe(state);
+    expect(page.one(".composer-status strong").textContent).toBe(word);
+  }
+});

@@ -1,7 +1,7 @@
 import { explore, type Run } from "./explore.ts";
 import type { Rule } from "./observations.ts";
 
-const rules = ["COL-1", "COL-2", "COL-3", "COL-4", "COL-5"] as const;
+const rules = ["COL-1", "COL-2", "COL-3", "COL-4", "COL-5", "COL-6"] as const;
 const tiny = { initial: 1, changes: 1, structure: false, faults: 0, ticks: 0, rest: "idle", rules } as const;
 const joint = { ...tiny, changes: 2, structure: true, faults: 1 } as const;
 const broken = (rule: Rule, bound: Partial<Run> = {}): Run => ({
@@ -15,6 +15,7 @@ export const runs: readonly Run[] = [
   { ...tiny, initial: 2, changes: 2, faults: 2, name: "repeated-loss" },
   broken("COL-1"), broken("COL-2", { changes: 2 }),
   broken("COL-3", { initial: 2 }), broken("COL-4"), broken("COL-5", { faults: 1 }),
+  broken("COL-6", { structure: true }),
 ];
 
 if (import.meta.main) {

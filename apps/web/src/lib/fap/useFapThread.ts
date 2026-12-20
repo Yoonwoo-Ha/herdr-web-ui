@@ -105,6 +105,7 @@ export interface FapRequestOption {
 
 export interface FapRequestItem {
   readonly requestId: string;
+  readonly turnId?: string | undefined;
   readonly requestKind: string;
   readonly approvalKind?: string | undefined;
   readonly title: string;
@@ -205,6 +206,7 @@ export interface FapThreadState {
   readonly replayComplete: boolean;
   readonly turnStatus: FapTurnStatus;
   readonly activeTurnId?: string | undefined;
+  readonly lastTurnId?: string | undefined;
   readonly lastTurnStatus?: string | undefined;
   readonly lastTurnError?: string | undefined;
   readonly interrupting: boolean;
@@ -473,6 +475,48 @@ export function createInitialFapThreadState(initial?: InitialFapThreadConfig): F
   };
 }
 
+/** The FAP cursor precedes the first deliverable event. Stored sequence
+ * numbers increase across all event kinds and may have gaps (docs/agent-status.md).
+ * Check at intake as well as in the reducer. A click can precede the render. */
+function staleStatusEvent(event: Delivered, latest: number | undefined): boolean {
+  if (latest === undefined || !("seq" in event) || event.seq > latest) return false;
+  switch (event.kind) {
+    case "cursor": case "state": case "turn_started": case "turn_ended":
+    case "request": case "request_resolved": return true;
+    default: return false;
+  }
+}
+
+function sameRequestTurn(request: Pick<FapRequestItem, "turnId">, resolved: RequestResolvedLine): boolean {
+  return !request.turnId || !resolved.turn_id || request.turnId === resolved.turn_id;
+}
+
+export function isFapTurnFailure(status: string | undefined): boolean {
+  return status === "error" || status === "failed";
+}
+
+/** Older links report a bare idle without a turn id. */
+function reduceTurnState(state: FapThreadState, event: Pick<StateLine, "state" | "error"> & { turn_id?: string }): FapThreadState {
+  if (typeof event.state !== "string") return state;
+  const next = event.state.toLowerCase();
+  const id = event.turn_id || undefined;
+  if (id && state.activeTurnId && id !== state.activeTurnId) return state;
+  if (next === "running" || next === "working" || next === "busy") {
+    return { ...state, turnStatus: "running", activeTurnId: id ?? state.activeTurnId };
+  }
+  if (!["idle", "success", "completed", "interrupted", "canceled", "cancelled", "failed", "error", "lost"].includes(next)) return state;
+  // During replay a summary can repeat a preceding turn_ended without
+  // repeating its error text. Keep that detail only for the same failure.
+  const sameTurn = state.turnStatus === "idle" && (!id || id === state.lastTurnId);
+  const repeated = sameTurn && isFapTurnFailure(next) && isFapTurnFailure(state.lastTurnStatus);
+  const error = typeof event.error?.message === "string" ? event.error.message : repeated ? state.lastTurnError : undefined;
+  const lastTurnId = id ?? state.activeTurnId ?? (repeated ? state.lastTurnId : undefined);
+  return {
+    ...state, turnStatus: "idle", activeTurnId: undefined, interrupting: false,
+    ...(next === "idle" && sameTurn ? {} : { lastTurnId, lastTurnStatus: next, lastTurnError: error }),
+  };
+}
+
 /**
  * Pure FAP event reducer handling V2 `EntityLine` updates (`message`, `message_chunk`, `tool_call`,
  * `tool_call_chunk`, `plan`, `plan_removed`, `subagent`, `usage`, `config`, `request`, `request_resolved`,
@@ -480,24 +524,14 @@ export function createInitialFapThreadState(initial?: InitialFapThreadConfig): F
  * `turn_ended`, `idle`, `assistant`, `tool`).
  */
 export function reduceFapEvent(state: FapThreadState, event: Delivered): FapThreadState {
-  if (event.kind === "cursor") {
-    return { ...state, lastSeq: event.seq };
-  }
-
-  if (event.kind === "idle") {
-    return {
-      ...state,
-      turnStatus: "idle",
-      activeTurnId: undefined,
-      interrupting: false,
-    };
-  }
-
+  if (staleStatusEvent(event, state.lastSeq)) return state;
   if (!isEntityLine(event)) {
-    return reduceThreadEvent(state, event as ThreadEvent);
+    if (event.kind === "cursor") return { ...state, lastSeq: event.seq };
+    if (event.kind === "idle") return reduceTurnState(state, { state: "idle" });
+    return reduceThreadEvent(state, event);
   }
 
-  const nextSeq = typeof event.seq === "number" ? event.seq : state.lastSeq;
+  const nextSeq = typeof event.seq === "number" ? Math.max(state.lastSeq ?? event.seq, event.seq) : state.lastSeq;
   const base: FapThreadState = nextSeq !== state.lastSeq ? { ...state, lastSeq: nextSeq } : state;
   const known = asKnownEntityLine(event);
   if (known === undefined) return base;
@@ -665,6 +699,7 @@ export function reduceFapEvent(state: FapThreadState, event: Delivered): FapThre
         typeof known.digest === "string" && known.digest.trim().length > 0 ? known.digest.trim() : undefined;
       const item: FapRequestItem = {
         requestId: known.request_id,
+        turnId: known.turn_id,
         requestKind: known.request_kind,
         approvalKind: known.approval_kind,
         title: known.title,
@@ -690,7 +725,7 @@ export function reduceFapEvent(state: FapThreadState, event: Delivered): FapThre
     case "request_resolved": {
       return {
         ...base,
-        pendingRequests: base.pendingRequests.filter((req) => req.requestId !== known.request_id),
+        pendingRequests: base.pendingRequests.filter(req => req.requestId !== known.request_id || !sameRequestTurn(req, known)),
       };
     }
 
@@ -710,29 +745,8 @@ export function reduceFapEvent(state: FapThreadState, event: Delivered): FapThre
       };
     }
 
-    case "state": {
-      const normalized = known.state.toLowerCase();
-      if (normalized === "running" || normalized === "working" || normalized === "busy") {
-        return { ...base, turnStatus: "running" };
-      }
-      if (
-        normalized === "idle" ||
-        normalized === "completed" ||
-        normalized === "interrupted" ||
-        normalized === "cancelled" ||
-        normalized === "failed" ||
-        normalized === "error"
-      ) {
-        return {
-          ...base,
-          turnStatus: "idle",
-          activeTurnId: undefined,
-          interrupting: false,
-          ...(normalized === "failed" || normalized === "error" ? { lastTurnStatus: normalized } : {}),
-        };
-      }
-      return base;
-    }
+    case "state":
+      return reduceTurnState(base, known);
 
     case "info": {
       return typeof known.title === "string" && known.title.length > 0
@@ -746,17 +760,8 @@ export function reduceFapEvent(state: FapThreadState, event: Delivered): FapThre
   }
 }
 
-function reduceThreadEvent(state: FapThreadState, event: ThreadEvent): FapThreadState {
-  if (event.kind === "idle") {
-    return {
-      ...state,
-      turnStatus: "idle",
-      activeTurnId: undefined,
-      interrupting: false,
-    };
-  }
-
-  const base: FapThreadState = { ...state, lastSeq: event.seq };
+function reduceThreadEvent(state: FapThreadState, event: Exclude<ThreadEvent, { kind: "idle" }>): FapThreadState {
+  const base: FapThreadState = { ...state, lastSeq: Math.max(state.lastSeq ?? event.seq, event.seq) };
 
   switch (event.kind) {
     case "turn_started": {
@@ -780,7 +785,7 @@ function reduceThreadEvent(state: FapThreadState, event: ThreadEvent): FapThread
 
     case "turn_ended": {
       const finalizedMessages = base.messages.map((message) =>
-        message.streaming ? { ...message, streaming: false } : message,
+        message.streaming && message.turnId === event.turn_id ? { ...message, streaming: false } : message,
       );
       const hasTurnAssistant = finalizedMessages.some(
         (message) => message.role === "assistant" && message.turnId === event.turn_id && message.text.length > 0,
@@ -799,13 +804,19 @@ function reduceThreadEvent(state: FapThreadState, event: ThreadEvent): FapThread
         });
         timeline = upsertTimeline(timeline, "message", id);
       }
+      // Only the live turn can take answers. A late end retires its own
+      // requests even when the next turn has already opened another card.
+      const pendingRequests = base.pendingRequests.filter(request => request.turnId !== event.turn_id);
+      if (base.activeTurnId && event.turn_id !== base.activeTurnId) return { ...base, messages, timeline, pendingRequests };
       return {
         ...base,
         turnStatus: "idle",
         activeTurnId: undefined,
+        lastTurnId: event.turn_id,
         lastTurnStatus: event.status,
         lastTurnError: event.error,
         interrupting: false,
+        pendingRequests,
         messages,
         timeline,
       };
@@ -857,7 +868,7 @@ type ReducerAction =
   | { readonly type: "set_model"; readonly model: string }
   | { readonly type: "set_reasoning"; readonly reasoning: string }
   | { readonly type: "merge_models"; readonly models: readonly string[] }
-  | { readonly type: "resolve_request_optimistic"; readonly requestId: string }
+  | { readonly type: "resolve_request_optimistic"; readonly requestId: string; readonly seq: number }
   | { readonly type: "mark_subagent_cancelling"; readonly entityId: string }
   | {
       readonly type: "rollback_subagent_cancelling";
@@ -903,7 +914,7 @@ function threadReducer(state: FapThreadState, action: ReducerAction): FapThreadS
     case "resolve_request_optimistic":
       return {
         ...state,
-        pendingRequests: state.pendingRequests.filter((req) => req.requestId !== action.requestId),
+        pendingRequests: state.pendingRequests.filter(req => req.requestId !== action.requestId || req.seq !== action.seq),
       };
     case "mark_subagent_cancelling":
       return {
@@ -1019,7 +1030,7 @@ export function useFapThread(options: UseFapThreadOptions): UseFapThreadResult {
    * The pending requests as the stream last said them, by request id: the seq of the newest request event, gone once
    * resolved. Kept at intake, ahead of any render, so a card a render has not replaced yet still cannot be answered.
    */
-  const receivedRequestsRef = useRef(new Map<string, number>());
+  const receivedRequestsRef = useRef(new Map<string, Pick<FapRequestItem, "seq" | "turnId">>());
 
   const onLiveEventRef = useRef(onLiveEvent);
   onLiveEventRef.current = onLiveEvent;
@@ -1182,13 +1193,22 @@ export function useFapThread(options: UseFapThreadOptions): UseFapThreadResult {
 
       try {
         let sawReplayComplete = false;
+        let latest: number | undefined;
         receivedRequestsRef.current = new Map();
         for await (const event of threadHandle.subscribe({ replay: true, signal: streamController.signal })) {
           if (cancelled) break;
-          if (isEntityLine(event) && event.kind === "request") {
-            receivedRequestsRef.current.set((event as { readonly request_id: string }).request_id, event.seq);
-          } else if (isEntityLine(event) && event.kind === "request_resolved") {
-            receivedRequestsRef.current.delete((event as { readonly request_id: string }).request_id);
+          if (staleStatusEvent(event, latest)) continue;
+          if ("seq" in event && typeof event.seq === "number") latest = Math.max(latest ?? event.seq, event.seq);
+          const line = isEntityLine(event) ? asKnownEntityLine(event) : undefined;
+          if (line?.kind === "request") {
+            receivedRequestsRef.current.set(line.request_id, { seq: line.seq, turnId: line.turn_id });
+          } else if (line?.kind === "request_resolved") {
+            const request = receivedRequestsRef.current.get(line.request_id);
+            if (request && sameRequestTurn(request, line)) receivedRequestsRef.current.delete(line.request_id);
+          } else if (event.kind === "turn_ended") {
+            for (const [id, request] of receivedRequestsRef.current) {
+              if (request.turnId === event.turn_id) receivedRequestsRef.current.delete(id);
+            }
           }
           dispatch({ type: "event", event });
           if (isEntityLine(event) && event.kind === "replay_complete") {
@@ -1295,7 +1315,8 @@ export function useFapThread(options: UseFapThreadOptions): UseFapThreadResult {
       const requestId = shown.requestId;
       // a request event with the same id replaces the card, and a resolved one ends it: an answer made on a card that
       // is not the newest received event for its id is for something no longer pending (its digest is the shown one)
-      if (receivedRequestsRef.current.get(requestId) !== shown.seq) {
+      const received = receivedRequestsRef.current.get(requestId);
+      if (!received || received.seq !== shown.seq || received.turnId !== shown.turnId) {
         setActionError("This request changed or ended; review it again before answering.");
         return;
       }
@@ -1338,8 +1359,10 @@ export function useFapThread(options: UseFapThreadOptions): UseFapThreadResult {
             },
           );
         }
+        // A new card can reuse the id while the previous answer is in flight.
+        if (threadRef.current !== handle || receivedRequestsRef.current.get(requestId) !== received) return;
         receivedRequestsRef.current.delete(requestId);
-        dispatch({ type: "resolve_request_optimistic", requestId });
+        dispatch({ type: "resolve_request_optimistic", requestId, seq: shown.seq });
       } catch (error) {
         handleActionFailure(error, "Failed to answer request.");
       }

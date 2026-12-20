@@ -1,3 +1,4 @@
+import { isAgentAtRest } from "../../../packages/protocol/agent-status.ts";
 import type { PanePromptResponse, PromptAnswer } from "../../../packages/protocol/protocol.ts";
 import { paneRead, paneScrollInfo } from "../herdr/client.ts";
 import { badRequest, jsonResponse, setRequestRoute } from "../platform/http.ts";
@@ -61,7 +62,7 @@ export async function handlePromptRequest(request: Request, url: URL, options: P
       const scrolled = agent !== "claude" && (read.pane.scroll?.offset_from_bottom ?? 0) > 0;
       // herdr-core (hc) does not know gjc, so a gjc pane there has no status: its box is read all the same, as
       // gjc draws its suggestion only in the empty box after a turn, never while it works (release QA 8a)
-      const resting = status === "idle" || status === "done" || (agent === "gjc" && status === "unknown");
+      const resting = isAgentAtRest(status) || (agent === "gjc" && status === "unknown");
       const box = prompt === null && parseSuggestion !== null && !scrolled && resting
         ? await paneRead({ paneId, source: "visible", format: "ansi", timeoutMs: SUGGESTION_READ_MS })
           .then((read) => read.text, () => null)

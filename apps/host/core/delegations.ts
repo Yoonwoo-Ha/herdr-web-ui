@@ -9,6 +9,7 @@
  * released. It restricts no other input to either pane. Kept in memory only. With no task it runs nothing: its one
  * timer exists only while a task does.
  */
+import { isAgentAtRest, isAgentBusy } from "../../../packages/protocol/agent-status.ts";
 import {
   DELEGATION_ENDED, DELEGATION_KEY_KEEP_MS, DELEGATION_REFUSALS,
   type Delegation, type DelegationRefusal, type DelegationState, type DelegationsFrame,
@@ -261,7 +262,7 @@ export class DelegationBook {
     if (receipt.state === "outcome_unknown" && own.delegation.state !== "working" && own.delegation.turn_id === undefined && own.delegation.state !== "sent") {
       // typed with no turn named: the task stays open, following the target's status (observe), which may run it already
       own.untracked = true;
-      if (own.status === "working" || own.status === "blocked") this.update(own, { state: "working" });
+      if (isAgentBusy(own.status)) this.update(own, { state: "working" });
       return;
     }
     this.update(own, { state: RECEIPT_STATE[receipt.state], ...(receipt.turn_id === undefined ? {} : { turn_id: receipt.turn_id }) });
@@ -291,8 +292,8 @@ export class DelegationBook {
       const { delegation } = entry;
       if (delegation.to !== message.pane_id || DELEGATION_ENDED.has(delegation.state)) continue;
       entry.status = status;
-      if (entry.untracked && (status === "working" || status === "blocked") && delegation.state === "accepted") this.update(entry, { state: "working" });
-      else if (entry.untracked && (status === "idle" || status === "done") && delegation.state === "working") this.update(entry, { state: "unknown" });
+      if (entry.untracked && isAgentBusy(status) && delegation.state === "accepted") this.update(entry, { state: "working" });
+      else if (entry.untracked && isAgentAtRest(status) && delegation.state === "working") this.update(entry, { state: "unknown" });
       else if (this.waitingNow(entry) !== entry.waiting) this.update(entry, {});
     }
   }

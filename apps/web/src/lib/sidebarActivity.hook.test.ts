@@ -1033,6 +1033,38 @@ describe("sidebar finish acknowledgement through React effects", () => {
     snapshot.agents[1]!.state_change_seq = 4;
     return machines;
   }
+
+  it.each(["terminal", "program", "thread", "selection", "runtime", "epoch", "same"] as const)(
+    "scopes the working hold to one occupant (next observation: %s)", async change => {
+      jest.useFakeTimers();
+      const subject = (status: AgentStatus, seq: number) => {
+        const machines = at(status, seq, {
+          terminal_id: "term", agent: "codex", changed_at: seq * 100,
+          agent_session: { agent: "codex", kind: "id", value: "thread", source: "hook", selection: "one" },
+        });
+        machines[0]!.snapshot!.herdr_lifetime = "original";
+        return machines;
+      };
+      const client = await open(subject("working", 3));
+      const omitted = subject("idle", 5);
+      omitted[0]!.snapshot!.panes[0]!.agent_session = null;
+      await client.update(omitted);
+      expect(client.status("a")).toBe("working");
+      const machines = subject("idle", 6);
+      const snapshot = machines[0]!.snapshot!;
+      const pane = snapshot.panes[0]!;
+      if (change === "terminal") pane.terminal_id = "other";
+      if (change === "program") pane.agent = "pi";
+      if (change === "thread") pane.agent_session!.value = "another";
+      if (change === "selection") pane.agent_session!.selection = "two";
+      if (change === "runtime") snapshot.herdr_lifetime = "new";
+      if (change === "epoch") snapshot.finish_epoch = "new";
+      if (change === "same") pane.agent_session!.source = "foreground";
+      await client.update(machines);
+      expect(client.status("a")).toBe(change === "same" ? "working" : "idle");
+      expect(client.activity?.seqs("local").get("a")).toBe(change === "same" ? 3 : 6);
+      expect(client.activity?.changedAt?.("local", pane)).toBe(change === "same" ? 300 : 600);
+    });
   /** the Agents list's order by state, most recent change first, as the hook's status and counters draw it */
   function listed(client: Awaited<ReturnType<typeof open>>): string[] {
     const rows = ["a", "b"].map((id) => ({ machine: { id: "local" }, entry: { pane: { pane_id: id } } }));

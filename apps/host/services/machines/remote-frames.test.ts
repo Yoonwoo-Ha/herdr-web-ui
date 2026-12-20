@@ -10,7 +10,7 @@ import { CompletionTracker } from "../../panes/completion.ts";
 import { HerdrProfileState } from "./herdr-profile-state.ts";
 import type { PushService } from "../notify/push-payload.ts";
 import { MachineManager } from "./machines.ts";
-import { type FieldKind, ROW_FIELDS, remoteSnapshot } from "./remote-frames.ts";
+import { type FieldKind, ROW_FIELDS, remoteFrame, remoteSnapshot } from "./remote-frames.ts";
 
 const protocol = join(import.meta.dir, "../../../../packages/protocol");
 /** What a named type of the wire types holds, as remote-frames.ts reads it. */
@@ -126,5 +126,19 @@ it("restores a saved PC without a saved snapshot it cannot read, and keeps one i
     expect(listed.get(id(2))).toMatchObject({ name: "unreadable", snapshot: null });
   } finally {
     await manager.stop();
+  }
+});
+
+it("checks the same status evidence on full remote rows and deltas", () => {
+  const event = { type: "pane-status", pane_id: "p1", agent_status: "working" } as const;
+  for (const fields of [
+    { context: { used: [], window: 90 } }, { background_wait: "no" }, { background_tasks: -1 },
+    { core_status_time: { status_ms: -1, state: "working" } }, { plan: { done: 1, total: 4, current: {} } },
+  ]) {
+    expect(remoteFrame(JSON.stringify({ ...event, ...fields }))).toBeNull();
+    expect(remoteSnapshot(snapshot([{ ...pane, ...fields }]))).toBeNull();
+  }
+  for (const fields of [{}, { context: null, plan: null }, { agent_status: "a-future-word", extra: true }]) {
+    expect(remoteFrame(JSON.stringify({ ...event, ...fields }))).toEqual({ ...event, ...fields });
   }
 });

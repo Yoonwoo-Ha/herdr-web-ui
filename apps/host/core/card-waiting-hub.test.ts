@@ -3,6 +3,7 @@ import * as herdr from "../herdr/client.ts";
 import * as service from "../agents/opencode/opencode-service.ts";
 import * as processStart from "../platform/process-start.ts";
 import * as prompt from "../panes/prompt-read.ts";
+import * as codex from "../approvals/codex.ts";
 import { OpenCodePromptState } from "../agents/opencode/opencode-prompt.ts";
 import { handlePromptRequest } from "../panes/prompt.ts";
 import * as served from "../runtime/capabilities.ts";
@@ -65,6 +66,51 @@ function pushHears(h: Awaited<ReturnType<typeof started>>): () => number {
 }
 
 describe("a herdr-core pane whose agent asks on screen what it did not report", () => {
+  it.each(["hook", "turn end"])("delivers a %s failure once after the last question, never between two questions", async source => {
+    serving(true);
+    const h = await started(pane("codex", "working"));
+    const shown = screen(question);
+    const failures: string[] = [];
+    spies.push(spyOn(h.status.push, "onFailed").mockImplementation(async id => { failures.push(id); }));
+    await h.status.cardTick();
+    if (source === "hook") {
+      h.status.hookTurn("t1", "codex", { turn: "ended", prompt: "first", failed: true });
+    } else {
+      spies.push(spyOn(codex, "servedTurnEnd").mockReturnValue("failed"));
+      handlers.onStatus("t1", "done", "codex");
+      await h.status.codexLooks();
+    }
+    expect(h.last().status).toBe("blocked");
+    expect(failures).toEqual([]);
+    shown.show({ ...question, id: "q2" });
+    await h.status.cardTick();
+    expect(h.last().status).toBe("blocked");
+    expect(failures).toEqual([]);
+    answered(h);
+    shown.show(null);
+    await h.status.cardTick();
+    expect(h.lastFailed()).toBe(true);
+    expect(failures).toEqual(["t1"]);
+    await h.status.cardTick();
+    expect(failures).toEqual(["t1"]);
+  });
+
+  it("discards a card's held failure if another prompt began before the question closed", async () => {
+    serving(true);
+    const h = await started(pane("codex", "working"));
+    const shown = screen(question);
+    const failures: string[] = [];
+    spies.push(spyOn(h.status.push, "onFailed").mockImplementation(async id => { failures.push(id); }));
+    await h.status.cardTick();
+    h.status.hookTurn("t1", "codex", { turn: "ended", prompt: "first", failed: true });
+    h.status.hookTurn("t1", "codex", { turn: "began", prompt: "next" });
+    answered(h);
+    shown.show(null);
+    await h.status.cardTick();
+    expect(h.last().status).toBe("working");
+    expect(failures).toEqual([]);
+  });
+
   it("waits for its user while Codex keeps reporting working over its question, with one waiting alert", async () => {
     serving(true);
     const h = await started(pane("codex", "working"));
@@ -1283,4 +1329,20 @@ describe("per-asking identity matching between card waits and answers (#4228)", 
     expect(h.status.cards.waiting("t1")).toBe(false);
     expect(sent()).toBe(1);
   });
+});
+
+it("never shows or authorizes a previous session's card on a new selection between ticks", async () => {
+  serving(true);
+  const selected = (selection: string) => pane("codex", "working", { agent_session: {
+    agent: "codex", kind: "id", source: "ovis:codex", value: "thread", selection,
+  } });
+  const h = await started(selected("a"));
+  screen(question);
+  await h.status.cardTick();
+  expect((await h.snapshot()).panes[0]?.agent_status).toBe("blocked");
+  h.herdrSays(selected("b"));
+  expect((await h.status.passiveSnapshot()).panes[0]?.agent_status).toBe("working");
+  expect(h.status.cards.waiting("t1")).toBe(true);
+  expect((await h.snapshot()).panes[0]?.agent_status).toBe("working");
+  expect(h.status.cards.waiting("t1")).toBe(false);
 });

@@ -358,6 +358,7 @@ describe("OpenCode v2 native service", () => {
     writeFileSync(join(nativeRoot, "screen.txt"), recorded("first-selected"));
     writeFileSync(join(nativeRoot, "accepted.txt"), recorded("accepted"));
     writeFileSync(join(nativeRoot, "closed.txt"), recorded("closed"));
+    writeFileSync(join(nativeRoot, "empty.txt"), recorded("accepted").replace("@effect", "       "));
     writeFileSync(standIn, `#!${process.execPath}
 const { appendFileSync, readFileSync, statSync } = require("node:fs");
 let typed = "";
@@ -371,7 +372,8 @@ process.stdin.on("data", (chunk) => {
   typed += chunk.toString("latin1");
   if (!before.endsWith("@effect") && typed.endsWith("@effect")) process.stdout.write("\\u001b[2J\\u001b[H" + readFileSync(${JSON.stringify(join(nativeRoot, "screen.txt"))}, "utf8"));
   if (before.endsWith("@effect") && typed.endsWith("@effect\\t")) process.stdout.write("\\u001b[2J\\u001b[H" + readFileSync(${JSON.stringify(join(nativeRoot, "accepted.txt"))}, "utf8"));
-  // Ctrl-L: the prompt with its autocomplete closed (closedPrompt)
+  // Enter consumes the editor. Ctrl-U clears an unsubmitted draft. Ctrl-L restores a recorded draft.
+  if (typed.endsWith("\\r") || typed.endsWith("\\u0015")) process.stdout.write("\\u001b[2J\\u001b[H" + readFileSync(${JSON.stringify(join(nativeRoot, "empty.txt"))}, "utf8"));
   if (chunk.toString("latin1") === "\\u000c") process.stdout.write("\\u001b[2J\\u001b[H" + readFileSync(${JSON.stringify(join(nativeRoot, "closed.txt"))}, "utf8"));
 });
 `);
@@ -716,19 +718,33 @@ process.stdin.on("data", (chunk) => {
     check();
   });
 
-  /**
-   * The stand-in redraws only as it is typed to, so a test that left @effect's row selected (as Tab leaving the skill
-   * unconfirmed does) leaves it on screen for the next. A send reads its autocomplete and the agent named beside it
-   * from the first screen showing that row, which could then be the old one, not the one its own @effect draws.
-   */
-  const closedPrompt = async (): Promise<void> => {
-    await herdrRpc("pane.send_text", { pane_id: nativePane, text: "\u000c" });
+  /** Wait for the editor as well as the autocomplete. A closed menu can still hold a draft. */
+  const drawPrompt = async (editor: "draft" | "empty"): Promise<void> => {
+    const key = editor === "draft" ? "\u000c" : "\u0015";
+    await herdrRpc("pane.send_text", { pane_id: nativePane, text: key });
     for (const deadline = Date.now() + 5_000;;) {
-      if (typed().endsWith("\u000c") && !skillRowSelected((await paneRead({ paneId: nativePane, source: "visible", format: "ansi" })).text, "effect")) break;
-      if (Date.now() > deadline) throw new Error("the stand-in's closed prompt was not drawn");
+      const { text } = await paneRead({ paneId: nativePane, source: "detection", format: "text" });
+      if (typed().endsWith(key) && text.includes("MiniMax") && text.includes("@effect") === (editor === "draft")
+        && !skillRowSelected((await paneRead({ paneId: nativePane, source: "visible", format: "ansi" })).text, "effect")) break;
+      if (Date.now() > deadline) throw new Error(`the stand-in's ${editor} prompt was not drawn`);
       await Bun.sleep(25);
     }
   };
+
+  it("keeps a closed autocomplete's unsubmitted draft intact when Chat sends a skill", async () => {
+    const { ws, frame } = await socket();
+    try {
+      await browserCatalog();
+      await drawPrompt("draft");
+      const before = typed();
+      ws.send(JSON.stringify({ type: "submit", id: 1492, pane_id: nativePane, text: "@effect new", payload: "@effect new" }));
+      expect(await frame(message => message.type === "submit-result" && message.id === 1492)).toMatchObject({ ok: false, code: "input_draft" });
+      expect(typed()).toBe(before);
+    } finally {
+      ws.close();
+      await drawPrompt("empty");
+    }
+  });
 
   it("delivers a queued message completely when Tab leaves the skill unconfirmed", async () => {
     const acceptedPath = join(nativeRoot, "accepted.txt");
@@ -768,7 +784,7 @@ process.stdin.on("data", (chunk) => {
     const selected = readFileSync(selectedPath, "utf8");
     const accepted = readFileSync(acceptedPath, "utf8");
     const { ws, frame } = await socket();
-    await closedPrompt();
+    await drawPrompt("empty");
     const before = typed().length;
     let uncertainId: string | undefined;
     try {
@@ -815,6 +831,7 @@ process.stdin.on("data", (chunk) => {
         expect(await discarded).toMatchObject({ ok: true });
       }
       ws.close();
+      await drawPrompt("empty");
       await reportState("idle");
     }
   });

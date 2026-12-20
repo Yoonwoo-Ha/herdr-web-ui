@@ -1,5 +1,6 @@
 import { stat } from "node:fs/promises";
-import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
+import { continuedStatusSession, differentStatusSession } from "../../../../packages/protocol/agent-status.ts";
+import type { AgentSessionInfo, HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import type { CodexTurnEnd } from "./codex-turn-end.ts";
 
 /** how long a first look that found no rollout waits before the one more it is given */
@@ -31,7 +32,7 @@ export class CodexTurnEnds {
   private readonly retryAt = new Map<string, number>();
   /** each pane's turn herdr read at work as a Codex: its number, so a look begun for an earlier one tells nothing */
   private readonly turns = new Map<string, number>();
-  private readonly sessions = new Map<string, string>();
+  private readonly sessions = new Map<string, AgentSessionInfo>();
   private turn = 0;
   private reads = 0;
 
@@ -57,8 +58,8 @@ export class CodexTurnEnds {
     const session = pane.agent_session;
     if (session?.agent !== "codex" || !this.turns.has(pane.pane_id)) return;
     const before = this.sessions.get(pane.pane_id);
-    if (before !== undefined && before !== session.value) this.working(pane.pane_id, false);
-    else this.sessions.set(pane.pane_id, session.value);
+    if (before && differentStatusSession(before, session)) this.working(pane.pane_id, false);
+    else this.sessions.set(pane.pane_id, continuedStatusSession(before, session));
   }
 
   turnOf(paneId: string): number | undefined {
@@ -97,16 +98,17 @@ export class CodexTurnEnds {
   rest(paneId: string, snapshot?: SessionSnapshot): Promise<void> {
     const known = this.looked.get(paneId);
     const turn = this.turns.get(paneId) ?? 0;
-    // a Codex Ovis started on its own app server says how its turn ended (apps/host/approvals/codex.ts): no transcript is read
+    // The app server knows the current turn. While it runs, even the last
+    // complete record in the rollout can still belong to the previous turn.
     const served = turn === 0 ? null : this.deps.served(paneId);
-    if (served === "answered" || served === "failed") {
-      this.deps.ended(paneId, served);
+    if (served !== null) {
+      if (served !== "running") this.deps.ended(paneId, served);
       return Promise.resolve();
     }
     if (turn === 0 || known === null || (this.retryAt.get(paneId) ?? 0) > Date.now()) return Promise.resolve();
     const looking = this.looking.get(paneId);
     if (looking?.turn === turn) return looking.done;
-    const current = (): boolean => this.turns.get(paneId) === turn;
+    const current = (): boolean => this.turns.get(paneId) === turn && this.deps.served(paneId) === null;
     const unavailable = (): null => {
       if (!current()) return null;
       // Give a first lookup one more chance, but don't switch rollouts mid-check.
@@ -125,12 +127,16 @@ export class CodexTurnEnds {
         if (!current()) return null;
         if (seen === undefined) return unavailable();
         const pane = seen.panes.find((pane) => pane.pane_id === paneId);
-        if (pane?.agent === "codex") this.noteSession(pane);
+        // A snapshot can learn of a replacement before its status event arrives.
+        if (pane && pane.agent !== "codex") { this.working(paneId, false); return null; }
+        if (pane) this.noteSession(pane);
         if (!current()) return null;
         const transcript = await this.deps.transcript(paneId, seen).catch(() => undefined);
+        if (!current()) return null;
         if (transcript === undefined) return unavailable();
         if (transcript.source !== "codex-transcript") {
-          if (current()) { this.looked.set(paneId, null); this.retryAt.delete(paneId); }
+          this.looked.set(paneId, null);
+          this.retryAt.delete(paneId);
           return null;
         }
         path = transcript.path;
@@ -144,13 +150,17 @@ export class CodexTurnEnds {
       if (current()) this.looked.set(paneId, { path, size, pending: end === "running" || (end === null && (known?.pending ?? true)) });
       return end;
     })().then((end) => {
-      // the server's word on this turn stands over a rollout read begun before it came
-      if (end !== null && end !== "running" && current() && this.deps.served(paneId) !== "failed") this.deps.ended(paneId, end);
+      if (end !== null && end !== "running" && current()) this.deps.ended(paneId, end);
     }, () => undefined).finally(() => {
       if (this.looking.get(paneId)?.turn === turn) this.looking.delete(paneId);
     });
     this.looking.set(paneId, { turn, done });
     return done;
+  }
+
+  /** An outstanding lookup checks its turn again after every asynchronous read. */
+  stop(): void {
+    this.turns.clear();
   }
 
   /** Settles once every rollout look begun so far has ended and told what it found: what a test awaits, not a turn of the event loop. */

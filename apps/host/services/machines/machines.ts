@@ -49,10 +49,12 @@ import { base64url } from "../../../../packages/mux/relay-device.ts";
 import { relayClock } from "../../relay/clock.ts";
 import type { HcMachine, MachineBridge } from "../../herdr-core/machine-bridge.ts";
 import { addressBootId, addressOrigin, AddressPcError, AddressPcRefused, checkAddressTarget, loadAddressPcToken, openAddressPcForward, pairAddressPc, removeAddressPcToken, saveAddressPcToken } from "./address-pc.ts";
-import { DEFAULT_SETTINGS, DEMANDED_RETRY_INTERVAL_MS, forAlerts, HC_MACHINE_MANAGED, type HeldAccountPc, type JobState, MOVE_OFFER_MS, olderOrderRead, OWN_CHECK_WAIT_MS, OWN_UPDATE_POLL_MS, OWN_UPDATE_START_MS, OWN_UPDATES_AT_ONCE, type Runtime, savedOrigin, SETUP_JOBS_AT_ONCE, snapshotAfterStatus, SOURCE_CHECK_INTERVAL_MS, type SourceCheck, type SourceProof, type StoredMachine, TERMINAL, viewOnlyFrom, waitsOnApproval, type WindowChallenge, WindowSignatureTimeout, type WindowSigner } from "./machines-parts.ts";
+import { predatesFinish, snapshotAfterStatus } from "../../../../packages/protocol/pane-status.ts";
+import { RemoteFailures } from "./remote-failures.ts";
+import { DEFAULT_SETTINGS, DEMANDED_RETRY_INTERVAL_MS, forAlerts, HC_MACHINE_MANAGED, type HeldAccountPc, type JobState, MOVE_OFFER_MS, olderOrderRead, OWN_CHECK_WAIT_MS, OWN_UPDATE_POLL_MS, OWN_UPDATE_START_MS, OWN_UPDATES_AT_ONCE, type Runtime, savedOrigin, SETUP_JOBS_AT_ONCE, SOURCE_CHECK_INTERVAL_MS, type SourceCheck, type SourceProof, type StoredMachine, TERMINAL, viewOnlyFrom, waitsOnApproval, type WindowChallenge, WindowSignatureTimeout, type WindowSigner } from "./machines-parts.ts";
 import { type AccountPcPorts, MachineAccountPcs } from "./machines-account-pc.ts";
 
-export { ACCOUNT_PC_CHECK_WINDOW_MS, ACCOUNT_PC_CHECKS_PER_WINDOW, AccountAddError, accountAddTarget, accountPcFailure, actionStep, DEMANDED_RETRY_INTERVAL_MS, type JobState, olderOrderRead, OWN_UPDATE_START_MS, OWN_UPDATES_AT_ONCE, paneAfterStatus, PcUpdateRefused, type Runtime, SOURCE_CHECK_INTERVAL_MS, type SourceProof, WindowPcError } from "./machines-parts.ts";
+export { ACCOUNT_PC_CHECK_WINDOW_MS, ACCOUNT_PC_CHECKS_PER_WINDOW, AccountAddError, accountAddTarget, accountPcFailure, actionStep, DEMANDED_RETRY_INTERVAL_MS, type JobState, olderOrderRead, OWN_UPDATE_START_MS, OWN_UPDATES_AT_ONCE, PcUpdateRefused, type Runtime, SOURCE_CHECK_INTERVAL_MS, type SourceProof, WindowPcError } from "./machines-parts.ts";
 export { AgentNews, bridgeAgentNews } from "./agent-news.ts";
 
 export class MachineManager {
@@ -404,7 +406,7 @@ export class MachineManager {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
   }
-  private runtime(machine: Machine): Runtime { return { machine, attempts: 0, generation: 0, refreshing: false, refreshQueued: false, snapshotRevision: 0, terminals: new Set(), finishes: new FinishEpochLedger(machine.snapshot) }; }
+  private runtime(machine: Machine): Runtime { return { machine, attempts: 0, generation: 0, refreshing: false, refreshQueued: false, snapshotRevision: 0, terminals: new Set(), finishes: new FinishEpochLedger(machine.snapshot), failures: new RemoteFailures() }; }
   list(): Machine[] {
     const own = this.serverId?.();
     for (const runtime of this.machines.values()) {
@@ -454,7 +456,7 @@ export class MachineManager {
   private emit(event?: MachineEvent): void {
     if (this.stopped) return;
     if (event?.type === "machine-message" && event.message.type === "pane-status") {
-      const changedAt = this.agentChanges.status(event.machine_id, event.message.pane_id, event.message.agent_status);
+      const changedAt = this.agentChanges.status(event.machine_id, event.message);
       // a remote PC's own Ovis may name a time of its clock: only this server's is told
       const { changed_at: _theirs, ...message } = event.message;
       if (changedAt !== undefined || _theirs !== undefined) event = { ...event, message: changedAt === undefined ? message : { ...message, changed_at: changedAt } };
@@ -464,7 +466,7 @@ export class MachineManager {
     for (const listener of this.listeners.keys()) listener(payload);
   }
   localMessage(message: ServerMessage): void {
-    if (message.type === "pane-status" && this.localFinishes.stale(message.finish_epoch)) return;
+    if (message.type === "pane-status" && (this.localFinishes.stale(message.finish_epoch) || predatesFinish(this.local.snapshot, message))) return;
     if (["pane-status", "pane-exited"].includes(message.type)) {
       this.localRevision++;
       if (this.localBusy) this.localRefreshQueued = true;
@@ -892,7 +894,7 @@ export class MachineManager {
       if (generation !== runtime.generation || this.stopped) return;
       let message = remoteFrame(String(event.data));
       if (message === null) return;
-      if (message.type === "pane-status" && runtime.finishes.stale(message.finish_epoch)) return;
+      if (message.type === "pane-status" && (runtime.finishes.stale(message.finish_epoch) || predatesFinish(runtime.machine.snapshot, message))) return;
       if (["snapshot", "pane-status", "pane-exited"].includes(message.type)) runtime.snapshotRevision++;
       if (message.type === "snapshot") {
         const snapshot = message.snapshot;
@@ -900,17 +902,27 @@ export class MachineManager {
         message = { ...message, snapshot: this.agentChanges.snapshot(runtime.machine.id, snapshot, admitted) };
         if (admitted) {
           runtime.machine.snapshot = snapshot;
+          runtime.failures.seed(snapshot);
           runtime.finishes.hold(snapshot.finish_epoch, snapshot.order_epoch);
           this.push.seed(forAlerts(snapshot.panes), runtime.machine.id, runtime.machine.name, pcServerId(runtime.machine), { tabs: snapshot.tabs });
           this.emit();
         }
       }
       if (message.type === "pane-status") {
-        if (runtime.machine.snapshot) { runtime.machine.snapshot = snapshotAfterStatus(runtime.machine.snapshot, message); runtime.finishes.hold(message.finish_epoch, runtime.acceptedEpoch); }
+        const before = runtime.machine.snapshot;
+        const { pane_id: id } = message;
+        if (before) {
+          runtime.machine.snapshot = snapshotAfterStatus(before, message);
+          runtime.finishes.hold(message.finish_epoch, runtime.acceptedEpoch);
+        }
         if (runtime.candidate) runtime.candidate = snapshotAfterStatus(runtime.candidate, message);
-        void this.push.onStatus(message.pane_id, alertStatus(message.agent_status, message.background_wait), runtime.machine.id).catch(() => {});
+        void this.push.onStatus(id, alertStatus(message.agent_status, message.background_wait), runtime.machine.id).catch(() => {});
+        if (runtime.failures.changed(message)) void this.push.onFailed(id, runtime.machine.id).catch(() => {});
       }
-      if (message.type === "pane-exited") void this.push.onEnded(message.pane_id, runtime.machine.id).catch(() => {});
+      if (message.type === "pane-exited") {
+        runtime.failures.forget(message.pane_id);
+        void this.push.onEnded(message.pane_id, runtime.machine.id).catch(() => {});
+      }
       if (message.type === "terminals-lost") void this.push.onTerminalsLost(runtime.machine.id).catch(() => {});
       this.emit({ type: "machine-message", machine_id: runtime.machine.id, message });
       // a status frame is shown as it comes (above): behind an hc machine's stream of them (its core may be across a
@@ -1081,6 +1093,7 @@ export class MachineManager {
     if (!runtime.machine.enabled || this.stopped) this.clearPairingRefusal(runtime);
     if (!this.stopped && runtime.observer) this.agentChanges.disconnected(runtime.machine.id);
     runtime.generation++;
+    runtime.failures.reset();
     runtime.refreshQueued = false;
     clearTimeout(runtime.retry); runtime.retry = undefined; clearInterval(runtime.poll);
     clearTimeout(runtime.refreshTimer); runtime.refreshTimer = undefined;
@@ -1151,6 +1164,7 @@ export class MachineManager {
     if (runtime.move) { runtime.move.snapshot = snapshot; runtime.move.snapshotServer = settled ? snapshot.order_epoch : server; return; }
     this.agentChanges.snapshot(runtime.machine.id, snapshot, true);
     runtime.machine.snapshot = snapshot;
+    runtime.failures.seed(snapshot);
     if (settled) runtime.finishes.settle(snapshot); else runtime.finishes.hold(snapshot.finish_epoch, server);
     this.saveSoon();
     // A refresh that did not race the observer can recover status changes it missed while disconnected.

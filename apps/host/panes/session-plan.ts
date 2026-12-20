@@ -1,3 +1,4 @@
+import { paneSessionKey } from "../../../packages/protocol/live-session.ts";
 import type { ConversationMetadata, HerdrPane, PaneContext, PlanStep, PlanSummary } from "../../../packages/protocol/protocol.ts";
 import type { ServedStatus } from "../approvals/codex-status.ts";
 import { rolloutThread } from "../agents/codex/codex.ts";
@@ -37,7 +38,7 @@ export class SessionPlans {
   private readonly panes = new Map<string, Tracked>();
   private readonly wanted = new Map<string, string>();
   private refreshed = false;
-  private readonly looking = new Set<string>();
+  private readonly looking = new Map<string, { key: string }>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private stopped = false;
   private readonly now: () => number;
@@ -55,6 +56,7 @@ export class SessionPlans {
 
   stop(): void {
     this.stopped = true;
+    this.looking.clear();
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
   }
@@ -77,17 +79,25 @@ export class SessionPlans {
     return tracked?.where != null && tracked.key === keyOf(pane);
   }
 
+  /** Omission retains details on the wire. Explicitly clear them on a handoff,
+   * but send no status on a retired address after a move or close. */
+  forget(paneId: string, mode: "handoff" | "retired" = "handoff"): void {
+    const previous = this.panes.get(paneId);
+    this.wanted.delete(paneId);
+    this.looking.delete(paneId);
+    this.panes.delete(paneId);
+    if (!previous || mode === "retired") return;
+    if (previous.summary !== null) this.deps.onChange(paneId, null);
+    if (previous.context !== null) this.deps.onContext?.(paneId, null);
+  }
+
   async refresh(panes: HerdrPane[]): Promise<void> {
     if (this.stopped) return;
     this.wanted.clear();
     this.refreshed = true;
     for (const pane of panes) if (pane.agent === "claude" || pane.agent === "codex" || pane.agent === "omo") this.wanted.set(pane.pane_id, keyOf(pane));
-    for (const [paneId, tracked] of this.panes) {
-      if (this.wanted.has(paneId)) continue;
-      this.panes.delete(paneId);
-      if (tracked.summary !== null) this.deps.onChange(paneId, null);
-      if (tracked.context !== null) this.deps.onContext?.(paneId, null);
-    }
+    for (const [id, read] of this.looking) if (this.wanted.get(id) !== read.key) this.looking.delete(id);
+    for (const id of this.panes.keys()) if (!this.wanted.has(id)) this.forget(id);
     await Promise.all(panes.map((pane) => this.ensure(pane)));
   }
 
@@ -107,14 +117,15 @@ export class SessionPlans {
     }
     const tracked = this.panes.get(pane.pane_id);
     const due = !tracked || tracked.key !== key || this.now() - tracked.at >= (tracked.where === null ? this.deps.retryMs ?? 15_000 : this.deps.relocateMs ?? 30_000);
-    if (!due || this.looking.has(pane.pane_id)) return;
-    this.looking.add(pane.pane_id);
+    if (!due || this.looking.get(pane.pane_id)?.key === key) return;
+    const read = { key };
+    this.looking.set(pane.pane_id, read);
     try {
       const path = await this.deps.codexPath(pane).catch(() => null);
-      if (this.stopped || (!asked && this.refreshed && this.wanted.get(pane.pane_id) !== key)) return;
+      if (this.stopped || this.looking.get(pane.pane_id) !== read || (!asked && this.refreshed && this.wanted.get(pane.pane_id) !== key)) return;
       this.track(pane.pane_id, key, path === null ? null : { source: "codex-transcript", path });
     } finally {
-      this.looking.delete(pane.pane_id);
+      if (this.looking.get(pane.pane_id) === read) this.looking.delete(pane.pane_id);
     }
   }
 
@@ -122,8 +133,9 @@ export class SessionPlans {
     const current = this.panes.get(paneId);
     const same = current !== undefined && current.where?.path === where?.path && current.where?.source === where?.source;
     const sameSession = same && current.key === key;
-    this.panes.set(paneId, { key, at: this.now(), where, sig: sameSession ? current.sig : null, summary: current?.summary ?? null, metadata: sameSession ? current.metadata : null, context: current?.key === key ? current.context : null });
-    if (current !== undefined && current.key !== key && current.context !== null) this.deps.onContext?.(paneId, null);
+    this.panes.set(paneId, { key, at: this.now(), where, sig: sameSession ? current.sig : null, summary: same ? current.summary : null, metadata: sameSession ? current.metadata : null, context: sameSession ? current.context : null });
+    if (current && !same && current.summary !== null) this.deps.onChange(paneId, null);
+    if (current && !sameSession && current.context !== null) this.deps.onContext?.(paneId, null);
   }
 
   poll(): void {
@@ -177,4 +189,4 @@ export class SessionPlans {
   }
 }
 
-const keyOf = (pane: HerdrPane): string => `${pane.agent}\0${pane.agent_session?.value ?? ""}\0${pane.cwd ?? ""}`;
+const keyOf = (pane: HerdrPane): string => `${paneSessionKey(pane)}\0${pane.cwd ?? ""}`;

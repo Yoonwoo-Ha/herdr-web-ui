@@ -1,3 +1,4 @@
+import { isAgentBusy } from "../../../../packages/protocol/agent-status.ts";
 import type { ConversationPart, ConversationTurn } from "../../../../packages/protocol/protocol.ts";
 import { matchPart, searchPattern } from "../../../../packages/protocol/conversation-search.ts";
 import { turnSkills } from "./skillActivity.ts";
@@ -158,7 +159,7 @@ export function formatWorkElapsed(seconds: number): string {
 export function isLiveWorkTurn(turn: ConversationTurn, last: boolean, status?: string, sentOver?: ConversationTurn | null): boolean {
   if (turn === sentOver) return false;
   if (status === "working" && endedOnAnswer(turn)) return false;
-  return last && turn.role === "assistant" && (status === "working" || status === "blocked");
+  return last && turn.role === "assistant" && isAgentBusy(status);
 }
 
 export function endedOnAnswer(turn: ConversationTurn): boolean {

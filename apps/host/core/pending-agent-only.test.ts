@@ -280,6 +280,30 @@ it.each(["current", "last seen", "missing", "changed", "no target"])("only queue
   if (scenario !== "current") expect(d.result("submit-result", 1)).toMatchObject({ ok: false, code: "pending_target_changed" });
 });
 
+it.each(["working", "idle"])("retains the entire queued OpenCode follow-up over a draft when the host sees %s", async status => {
+  const d = openCodeDelivery();
+  const plain = readFileSync(join(import.meta.dir, "../fixtures/opencode-session-2.2.2.txt"), "utf8");
+  const draft = plain.replace("  ┃\n  ┃\n  ┃\n  ┃  Build", "  ┃\n  ┃  leftover draft\n  ┃\n  ┃  Build");
+  expect(draft).not.toBe(plain);
+  // A working frame still in the browser can request the native queue after
+  // the host has seen the turn finish. In either case the draft stays intact.
+  if (status === "idle") d.idle();
+  d.screen(status === "idle" ? draft.replace("esc interrupt", "") : draft);
+  await d.submit(1, "queue", "follow up", { queue_agent: "opencode", pending_target: d.target });
+  expect(d.writes).toEqual([]);
+  expect(d.result("submit-result", 1)).toMatchObject({ ok: true, pending: { state: "queued" } });
+  d.screen(draft.replace("esc interrupt", ""));
+  d.setStatus("idle");
+  await d.settled();
+  expect(d.writes).toEqual([]);
+  expect(queueOf(d.frames)).toMatchObject([{ text: "follow up", state: "held", error: { code: "input_draft" } }]);
+  d.screen(plain.replace("esc interrupt", ""));
+  d.setStatus("idle");
+  await d.settled();
+  expect(d.writes).toEqual([]);
+  expect(queueOf(d.frames)).toMatchObject([{ text: "follow up", state: "held" }]);
+});
+
 it("logs which check refused a Chat send, and never its text", async () => {
   const d = openCodeDelivery();
   d.show("ses_B");

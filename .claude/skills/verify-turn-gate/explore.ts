@@ -127,13 +127,13 @@ export const VARIANTS: Record<string, { what: string; find: string; put: string 
   },
   "restart-counts-old-working": {
     what: "apply() takes a working status seen before Escape's interruption as the replacement turn",
-    find: "    if (gate.restart === \"interruption\") {\n      if (ready(status)) gate.restart = \"working\";\n      return;\n    }",
-    put: "    if (gate.restart === \"interruption\") {\n      if (ready(status)) { gate.restart = \"working\"; return; }\n      if (status !== \"working\") return;\n      delete gate.restart;\n    }",
+    find: "    if (gate.restart === \"interruption\") {\n      if (isAgentAtRest(status)) gate.restart = \"working\";\n      return;\n    }",
+    put: "    if (gate.restart === \"interruption\") {\n      if (isAgentAtRest(status)) { gate.restart = \"working\"; return; }\n      if (status !== \"working\") return;\n      delete gate.restart;\n    }",
   },
   "ready-without-working": {
     what: "apply() completes a gate on a ready status though no working status came after the Enter",
-    find: "if (ready(status) && gate.sawWorking) {",
-    put: "if (ready(status)) {",
+    find: "if (isAgentAtRest(status) && gate.sawWorking) {",
+    put: "if (isAgentAtRest(status)) {",
   },
   "deadline-at-once": {
     what: "committing() sets a deadline that has already passed, so the wait ends at the next timer tick",
@@ -147,8 +147,8 @@ export const VARIANTS: Record<string, { what: string; find: string; put: string 
   },
   "told-end-not-awaited": {
     what: "next() gives out a message while the end of a turn the agent itself tells is still awaited",
-    find: "if (!ready(this.statuses.get(paneId)) || this.gates.has(paneId) || this.turns.has(paneId)\n",
-    put: "if (!ready(this.statuses.get(paneId)) || this.gates.has(paneId)\n",
+    find: "if (!isAgentAtRest(this.statuses.get(paneId)) || this.gates.has(paneId) || this.turns.has(paneId)\n",
+    put: "if (!isAgentAtRest(this.statuses.get(paneId)) || this.gates.has(paneId)\n",
   },
   "told-wait-not-counted": {
     what: "waiting() does not count a turn whose end the agent itself tells, so a message sent to the queue is typed at once into it",
@@ -497,8 +497,8 @@ export async function explore(config: Config, limit = 60_000_000): Promise<Resul
         if (w0.turn !== null && !w0.blocked && w0.blocks < config.blocks) out.push(["the agent stops to ask", (w) => { w.blocked = true; w.blocks++; }]);
         if (w0.blocked) out.push(["the agent is answered and works on", (w) => { w.blocked = false; }]);
         if (statusOf(w0) !== w0.h && w0.q.length < 4) out.push([`herdr reads the agent ${statusOf(w0)}`, (w) => { w.h = statusOf(w); w.q.push({ s: w.h, at: ++w.seq, p: w.pane }); }]);
-        // collector.ts reconcile: a snapshot is read, and whatever came meanwhile, status.ts onBaseline tells the queue a
-        // ready reading of it. (One that reads the agent at work re-tells what the tracker last recorded: not described.)
+        // collector.ts reconcile reads the agent. For the native agents modeled here,
+        // status-collector.ts passes every baseline that no later event superseded.
         if (config.baseline && w0.base === null && w0.baselines < 1) out.push([`a reconcile reads the pane ${w0.h}`, (w) => { w.base = { s: w.h, at: ++w.seq, p: w.pane }; w.baselines++; }]);
       }
       // apps/host/core/status.ts reportStatus: pending.status(paneId, ...), then drainPending
@@ -506,12 +506,12 @@ export async function explore(config: Config, limit = 60_000_000): Promise<Resul
       if (w0.base !== null) out.push([`the reconcile's reading is told to the queue as its baseline: ${w0.base.s}`, (w, inst) => {
         const base = w.base!;
         w.base = null;
-        // status.ts onBaseline: PendingInputs.baseline, for a pane with no event since the snapshot was asked for
+        // status-collector.ts onBaseline: PendingInputs.baseline, for a pane with no event since the snapshot was asked for
         // asked for before any commit of the class's clock (gates are saved as committed at 0) and after no reading the class
         // keeps (readAt is not saved): the class takes it as the pane's status under an open wait, and as a snapshot read
         // with none. Its other cases (asked after the Enter, or before a later reading) are the unit tests' of
         // apps/host/core/pending-turn-gate.test.ts
-        if (resting(base.s) && !base.stale) inst.baseline(base.p, base.s, -1);
+        if (!base.stale) inst.baseline(base.p, base.s, -1);
       }]);
     }
 

@@ -1,3 +1,4 @@
+import { isPaneStatusMessage, validStatusDetails } from "../../../../packages/protocol/pane-status.ts";
 import { validSessionSelection } from "../../../../packages/protocol/live-session.ts";
 import type { ServerMessage, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 
@@ -45,6 +46,7 @@ function rowHolds(fields: Readonly<Record<string, FieldKind>>, needs: readonly s
   if (!isRecord(value)) return false;
   for (const field of needs) if (value[field] === undefined) return false;
   for (const [field, kind] of Object.entries(fields)) if (value[field] !== undefined && !holds(kind, value[field])) return false;
+  if (fields === ROW_FIELDS.pane && !validStatusDetails(value)) return false;
   const session = value["agent_session"];
   return !fields["agent_session"] || !isRecord(session) || validSessionSelection(session);
 }
@@ -77,9 +79,7 @@ export function remoteFrame(raw: string): ServerMessage | null {
   try { value = JSON.parse(raw); } catch { return null; }
   if (!isRecord(value) || typeof value["type"] !== "string") return null;
   if (value["type"] === "snapshot" && remoteSnapshot(value["snapshot"]) === null) return null;
-  if (value["type"] === "pane-status" && (typeof value["pane_id"] !== "string" || typeof value["agent_status"] !== "string"
-    || !(value["finish_epoch"] === undefined || typeof value["finish_epoch"] === "string")
-    || !(value["finish_id"] === undefined || Number.isSafeInteger(value["finish_id"])))) return null;
+  if (value["type"] === "pane-status" && !isPaneStatusMessage(value)) return null;
   if (value["type"] === "pane-exited" && typeof value["pane_id"] !== "string") return null;
   return value as unknown as ServerMessage;
 }

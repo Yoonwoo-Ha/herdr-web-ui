@@ -1,3 +1,4 @@
+import { hasOngoingWork, paneStatus } from "../../../../packages/protocol/agent-status.ts";
 import { tally, usageCounters } from "../lib/usageCounters.ts";
 import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type DragEvent, type MouseEvent, type MutableRefObject, type PointerEvent, type ReactNode } from "react";
 import { ArchiveRestore, Bot, Columns2, Ellipsis, Eraser, Folder, FolderInput, Import, LockOpen, Maximize2, Minimize2, MoveHorizontal, Pencil, Plus, Rows2, ArrowLeftRight, Terminal, TextSearch, TextWrap, X } from "lucide-react";
@@ -453,7 +454,7 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
   const requestClose = (pane: HerdrPane): void => {
     const target = store.pane(machineId, pane);
     if (closingIn.current.has(target.workspace_id)) return;
-    if (lastInWorkspace(target) || endsPinnedTab(target) || target.agent_status === "working" || target.agent_status === "blocked") setClosing(target);
+    if (lastInWorkspace(target) || endsPinnedTab(target) || hasOngoingWork(paneStatus(target))) setClosing(target);
     else closePaneOptimistic(target);
   };
   const zoom = (target: HerdrPane): void => run(async () => {

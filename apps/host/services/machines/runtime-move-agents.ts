@@ -1,3 +1,4 @@
+import { isAgentAtRest } from "../../../../packages/protocol/agent-status.ts";
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import type { AgentSessionInfo, PaneInfo, SessionSnapshot } from "../../../../packages/protocol/runtime-api.ts";
 import { agyFreshSession, readAgyStore, sameAgyStore } from "../../agents/agy/agy-store.ts";
@@ -106,7 +107,7 @@ async function bind(pane: PaneInfo, observation: Observation): Promise<ObservedP
   const mismatch = agent === "agy" && reported != null && (reported.agent !== agent || reported.kind !== "id" || reported.value !== observation.session);
   const id = mismatch ? "" : observation.session;
   const session: AgentSessionInfo | null = id === null ? null : { source: `ovis:${agent}`, agent, kind: "id", value: id };
-  const resting = pane.agent_status === "idle" || pane.agent_status === "done";
+  const resting = isAgentAtRest(pane.agent_status);
   return { ...pane, agent, agent_session: session, agent_status: resting && activity !== "idle" ? activity ?? "unknown" : pane.agent_status,
     moveOwner: JSON.stringify([pane.terminal_id, pane.cwd, agent, owner]) };
 }

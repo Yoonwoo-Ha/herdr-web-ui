@@ -1,4 +1,4 @@
-import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
+import type { HerdrPane, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import type { Roster } from "./card-waits.ts";
 import { agentProcesses } from "./transcript-paths.ts";
 import { collapseCopilotLauncher, readCopilotForeground } from "../agents/copilot/copilot-foreground.ts";
@@ -40,11 +40,11 @@ export class CopilotActivity {
     this.reads.clear();
   }
 
-  apply(snapshot: SessionSnapshot): SessionSnapshot {
+  apply(snapshot: SessionSnapshot, applies?: (pane: HerdrPane) => boolean): SessionSnapshot {
     if (!this.samples.size) return snapshot;
     return { ...snapshot, panes: snapshot.panes.map((pane) => {
       const sample = pane.agent === "copilot" ? this.samples.get(pane.pane_id) : undefined;
-      return sample && sample.herdr === snapshot.herdr_lifetime && sample.terminal === pane.terminal_id
+      return sample && applies?.(pane) !== false && sample.herdr === snapshot.herdr_lifetime && sample.terminal === pane.terminal_id
         ? { ...pane, copilot_processing: sample.processing } : pane;
     }) };
   }

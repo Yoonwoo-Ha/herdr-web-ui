@@ -475,6 +475,28 @@ describe("lifecycle invalidations", () => {
     } finally { collector.stop(); }
   });
 
+  it("does not report the former address of a tracked pane as a program exit after a move", async () => {
+    const herdr = fakeHerdr([]);
+    const { handlers } = recorder();
+    const ended: string[] = [];
+    handlers.onPaneEnded = id => ended.push(id);
+    const collector = startStatusCollector(handlers, herdr.deps);
+    try {
+      await collector.ready;
+      const tracked = Promise.withResolvers<void>();
+      handlers.onReconciled = () => tracked.resolve();
+      herdr.setPanes([paneOf("a", "working")]);
+      collector.trackPane("a");
+      await tracked.promise;
+      const moved = Promise.withResolvers<void>();
+      handlers.onReconciled = panes => { if (panes.some(pane => pane.pane_id === "b")) moved.resolve(); };
+      herdr.lifecycle().emit({ data: { type: "pane_moved", previous_pane_id: "a", pane: { pane_id: "b", agent_status: "working" } } });
+      herdr.setPanes([paneOf("b", "working")]);
+      await moved.promise;
+      expect(ended).toEqual([]);
+    } finally { collector.stop(); }
+  });
+
   it("does not clean up again a pane whose close follows its exit, but does once its ID is registered anew", async () => {
     const herdr = fakeHerdr([]);
     const { handlers } = recorder();
@@ -634,6 +656,8 @@ describe("lifecycle invalidations", () => {
   for (const status of ["working", "blocked"] as const) it(`replays a completion when a ${status} move overtakes the old-ID status event`, async () => {
     const herdr = fakeHerdr([paneOf("w1:p1", "idle")]);
     const { log, handlers } = recorder();
+    const activity: string[] = [];
+    handlers.onMovedWork = (from, state) => activity.push(`${from}:${state}`);
     const collector = autoStartedCollector(herdr, handlers);
     try {
       await collector.ready;
@@ -645,9 +669,12 @@ describe("lifecycle invalidations", () => {
       };
       herdr.lifecycle().emit({ data: { type: "pane_moved", previous_pane_id: "w1:p1", pane: { pane_id: "w2:p1", agent_status: status, agent: "claude" } } });
       old.emit(statusFrame("w1:p1", status));
+      old.emit(statusFrame("w1:p1", "idle"));
+      expect(log.statuses).toEqual([]);
+      expect(activity).toEqual([`w1:p1:${status}`]);
       herdr.setPanes([paneOf("w2:p1", "idle")]);
       await reconciled.promise;
-      expect(log.statuses).toEqual([`w1:p1:${status}`, `w2:p1:idle (was ${status})`]);
+      expect(log.statuses).toEqual([`w2:p1:idle (was ${status})`]);
       expect(old.closedByCollector).toBe(true);
       expect(herdr.status()?.paneIds).toEqual(["w2:p1"]);
     } finally { collector.stop(); }
@@ -1531,4 +1558,29 @@ describe("startStatusCollector recovery", () => {
     expect(herdr.subscriptions.length).toBe(subscriptions);
     expect(log.resyncs).toEqual([]);
   });
+});
+
+it.each(["pane_exited", "pane_closed"])("rejects queued status events after %s and resubscribes when an ID is reused", async type => {
+  const herdr = fakeHerdr([paneOf("p", "working")]);
+  const { log, handlers } = recorder();
+  const collector = startStatusCollector(handlers, herdr.deps);
+  try {
+    herdr.lifecycle().start();
+    await herdr.firstStatus;
+    const old = herdr.status()!;
+    old.start();
+    await collector.ready;
+    herdr.lifecycle().emit({ data: { type, pane_id: "p" } });
+    old.emit(statusFrame("p", "done"));
+    expect(log.statuses).toEqual([]);
+    herdr.setPanes([paneOf("p", "idle")]);
+    herdr.lifecycle().emit(createdFrame("p", "idle"));
+    collector.refresh();
+    await until(() => herdr.status() !== undefined && herdr.status() !== old, "a new status subscription");
+    const next = herdr.status()!;
+    next.start();
+    old.emit(statusFrame("p", "blocked"));
+    next.emit(statusFrame("p", "working"));
+    expect(log.statuses).toEqual(["p:working"]);
+  } finally { collector.stop(); }
 });

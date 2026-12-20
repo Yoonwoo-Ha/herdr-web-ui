@@ -2,6 +2,7 @@ import { TASK_AGENTS, WORKER_PATH, type WorkerLaunch, type WorkerOpened } from "
 import { firstMessageFault } from "../protocol/launch-rules.ts";
 import type { PanePromptResponse, PromptAnswer } from "../protocol/pane-prompt.ts";
 import { answerPrompt, promptState } from "./resource-requests.ts";
+import { paneStatus, type KnownStatus } from "../protocol/agent-status.ts";
 import { sidebarAgents } from "../protocol/agent-roster.ts";
 import type { ConversationResponse } from "../protocol/conversation.ts";
 import { sessionBinding, type SessionTarget, type TargetRefusal } from "../protocol/live-session.ts";
@@ -27,7 +28,10 @@ export interface LiveSession {
   readonly tabId: string;
   readonly agent: string | null;
   readonly label: string | null;
+  /** The original status word. Check the target separately before any action. */
   readonly status: HerdrPane["agent_status"];
+  /** The pane badge before a viewer's read markers. Older clients can omit it. */
+  readonly displayStatus?: KnownStatus;
   readonly session: HerdrPane["agent_session"];
 }
 
@@ -292,7 +296,7 @@ export function createSessionsApi(transport: OvisTransport, terminals: Terminals
           target: binding === null ? null : { machineId, paneId: pane.pane_id, binding },
           targetRefusal: binding === null ? refusal(pane.pane_id) : null,
           paneId: pane.pane_id, terminalId: pane.terminal_id, workspaceId: pane.workspace_id, tabId: pane.tab_id,
-          agent: canonicalAgent, label: agentLabel, status: pane.agent_status, session: pane.agent_session,
+          agent: canonicalAgent, label: agentLabel, status: pane.agent_status, displayStatus: paneStatus(pane), session: pane.agent_session,
         };
       });
     },

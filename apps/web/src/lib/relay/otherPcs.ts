@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { HerdrIdentity, Machine, MachineEvent } from "../../../../../packages/protocol/machines.ts";
+import { predatesFinish } from "../../../../../packages/protocol/pane-status.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT } from "../account/myPcs.ts";
 import type { PcOpenReason } from "./pcPick.ts";
 import { ACCOUNT_SESSION_EVENT } from "../../../../../packages/account/store.ts";
@@ -547,6 +548,9 @@ export class OtherPcs {
           if (event.machine_id !== "local" || this.connections.get(machineId) !== connection) return;
           const message = event.message;
           if (message.type === "pane-status" && connection.self !== null) {
+            // This connection can be ahead of the last roster React painted.
+            // Discard a superseded alert before telling any page listener.
+            if (predatesFinish(connection.self.snapshot, message)) return;
             const shown = machineWithPaneStatus(connection.self, message);
             if (shown !== connection.self) { connection.self = shown; this.lastSelf.set(machineId, shown); }
           }

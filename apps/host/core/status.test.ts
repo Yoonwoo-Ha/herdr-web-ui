@@ -2899,6 +2899,33 @@ describe("the status hub's GJC turn at rest under its background job", () => {
     expect(read.agents.find((row) => row.pane_id === pane.pane_id)?.agent_status).toBe("blocked");
   });
 
+  it("does not label a replacement as GJC on a passive read before discovery catches up", async () => {
+    const g = await gjcPane(prompt(0));
+    await g.snapshot();
+    const replacement = { ...pane, agent: "codex", agent_status: "idle" };
+    g.herdrSays(replacement);
+    g.herdrAgents(replacement);
+    const read = await g.status.passiveSnapshot();
+    for (const row of [read.panes[0], read.agents[0]]) expect(row).toMatchObject({ agent: "codex", agent_status: "idle" });
+    expect(g.status.gjc.tracks(pane.pane_id)).toBe(true);
+  });
+
+  it("keeps a historical GJC failure discovered before the first roster without alerting or lending it to another program", async () => {
+    const h = hub();
+    const notify = spyOn(h.status.push, "onFailed").mockResolvedValue(undefined);
+    const failed = line({ type: "message", timestamp: ts(100), message: { role: "assistant", stopReason: "error" } });
+    try {
+      const g = await gjcPane(prompt(0) + failed, h);
+      expect(g.lastFailed()).toBe(true);
+      g.herdrSays({ ...pane, agent: "codex", agent_status: "idle" });
+      expect((await g.status.passiveSnapshot()).panes[0]?.turn_failed).toBeUndefined();
+      g.herdrSays(pane);
+      expect((await g.snapshot()).panes[0]?.turn_failed).toBe(true);
+      expect((await g.status.passiveSnapshot()).panes[0]?.turn_failed).toBe(true);
+      expect(notify).not.toHaveBeenCalled();
+    } finally { notify.mockRestore(); }
+  });
+
   it("ends the wait when gjc leaves the pane, herdr telling it before discovery does", async () => {
     // Given a GJC pane at rest on a job.
     const h = await waiting();

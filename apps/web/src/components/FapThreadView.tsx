@@ -48,7 +48,7 @@ function fapStatusPillClass(status: string): string {
       ? "bg-status-working-tint text-status-working"
       : status === "interrupting"
         ? "bg-notice-tint text-notice"
-        : status === "unavailable"
+        : status === "unavailable" || status === "blocked" || status === "failed"
           ? "bg-status-blocked-tint text-status-blocked"
           : "bg-elevated text-text-dim",
   );
@@ -83,6 +83,7 @@ import {
   formatRequestSubject,
   isApprovalBlocked,
   isDeclineRequestOption,
+  isFapTurnFailure,
   useFapThread,
   type FapPlanItem,
   type FapRequestAnswerInput,
@@ -90,6 +91,7 @@ import {
   type FapUsageSnapshot,
   type LinkUnavailable,
   type UseFapThreadOptions,
+  type UseFapThreadResult,
 } from "../lib/fap/useFapThread.ts";
 import { useFapThreads, type FapLaunchSurface } from "../lib/fap/useFapThreads.ts";
 
@@ -715,6 +717,17 @@ interface FapActiveThreadViewProps extends UseFapThreadOptions {
   readonly onBackToThreads?: (() => void) | undefined;
 }
 
+/** Display state is independent of permission to send or interrupt. */
+function threadStatus({ connectionStatus, state }: UseFapThreadResult) {
+  if (connectionStatus !== "connected") return connectionStatus;
+  if (state.interrupting) return "interrupting";
+  if (state.pendingRequests.some(request => request.blocking && (!request.turnId || !state.activeTurnId || request.turnId === state.activeTurnId))) return "blocked";
+  if (state.turnStatus === "running") return "running";
+  if (isFapTurnFailure(state.lastTurnStatus)) return "failed";
+  if (state.lastTurnStatus === "lost" || state.lastTurnStatus?.startsWith("_")) return "unknown";
+  return "connected";
+}
+
 function FapActiveThreadView({
   className,
   initialDraft,
@@ -757,24 +770,12 @@ function FapActiveThreadView({
 
   const writesDisabled = thread.connectionStatus !== "connected" || thread.readOnly;
   const isWorking = state.turnStatus === "running" || state.interrupting;
-  const statusTag =
-    thread.connectionStatus === "unavailable"
-      ? "unavailable"
-      : state.interrupting
-        ? "interrupting"
-        : state.turnStatus === "running"
-          ? "running"
-          : thread.connectionStatus;
-  const statusLabel =
-    thread.connectionStatus === "unavailable"
-      ? "Unavailable"
-      : state.interrupting
-        ? "Interrupting..."
-        : state.turnStatus === "running"
-          ? "Running"
-          : thread.connectionStatus === "connecting"
-            ? "Connecting..."
-            : "Idle";
+  const statusTag = threadStatus(thread);
+  const statusLabel = {
+    connecting: "Connecting...", connected: "Idle", unavailable: t("Unavailable"),
+    interrupting: "Interrupting...", running: "Running", blocked: t("Needs you"),
+    failed: t("Failed|agent state"), unknown: t("Status unknown"),
+  }[statusTag];
 
   const usageDisplay = state.usage !== undefined ? formatUsageLabel(state.usage) : undefined;
   const messagesById = new Map(state.messages.map((item) => [item.id, item]));

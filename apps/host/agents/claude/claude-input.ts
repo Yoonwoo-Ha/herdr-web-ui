@@ -279,6 +279,31 @@ export function claudeFoldedPasteMatches(live: string, pasted: string): boolean 
 const CLAUDE_RIGHT_MARGIN = 2;
 
 /**
+ * Claude Code 2.1.330 in a 41-column terminal can draw a plain paste in
+ * 37-column chunks, hiding a space at either end of a chunk. A middle row
+ * can then look two columns short. Only accept that layout when every row
+ * matches the exact chunk of the original, including its indentation.
+ * This additional check is only for the first Enter after a verified paste.
+ */
+export function claudeWrappedPasteMatches(live: string, pasted: string): boolean {
+  // Restrict the column calculation to printable, single-width ASCII with
+  // individual word separators. Never erase a typed indent, tab or newline.
+  if (!/^[!-~]+(?: [!-~]+)+$/u.test(pasted)) return false;
+  const box = claudeInputBox(live);
+  if (!box || box === "clipped" || box.plain.length < 3 || !/^❯[ \u00a0]/u.test(box.plain[0]!)) return false;
+  const width = box.width - CLAUDE_RIGHT_MARGIN - 2;
+  if (width < 1 || Math.ceil(pasted.length / width) !== box.plain.length) return false;
+  let hidden = false;
+  for (const [index, row] of box.plain.entries()) {
+    if (index !== 0 && !row.startsWith("  ")) return false;
+    const chunk = pasted.slice(index * width, (index + 1) * width);
+    if (chunk.startsWith(" ")) hidden = true;
+    if (row.slice(2) !== chunk.trim()) return false;
+  }
+  return hidden;
+}
+
+/**
  * Whether Claude Code's box rows spell `text`: the one place that knows what Claude's layout and herdr's read of it
  * change. A row soft-wraps where the text reaches Claude's right margin, inside a word or at a space the wrap then
  * takes, and the next row is indented two columns. At the end, whitespace may be missing: herdr's read drops the

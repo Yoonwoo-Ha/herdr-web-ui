@@ -690,9 +690,24 @@ describe("useFapThread hook", () => {
     const swapFrame = await fake.next();
     expect((swapFrame["params"] as { params: { digest?: string } }).params.digest).toBe("sha256:bbbb");
     await act(async () => {
+      const replacementIn = received(6);
+      fake.answer(swapEvent(6, { command: "pwd" }, "sha256:cccc"));
+      await replacementIn;
+    });
+    await act(async () => {
       fake.reply(swapFrame["id"], { kind: "ok" });
       await swapAnswer;
     });
+    expect(latest().state.pendingRequests.some(shownWith("sha256:cccc"))).toBe(true);
+    const closing = latest().state.pendingRequests.find(shownWith("sha256:cccc"))!;
+    await act(async () => {
+      const endReceived = received(7);
+      fake.event(subId, { kind: "turn_ended", seq: 7, turn_id: "t1", status: "interrupted", response: "", at: "2026-12-11T00:00:03Z" });
+      await endReceived;
+      await latest().answerRequest(closing, "allow_once");
+    });
+    expect(fake.unread()).toBe(0);
+    expect(latest().state.pendingRequests.some(shownWith("sha256:cccc"))).toBe(false);
   });
 
   it("moves to unavailable on connect() rejection and post-hello link loss, and reconnects on manual retry()", async () => {
@@ -862,5 +877,73 @@ describe("useFapThread hook", () => {
       fake.reply(nextCall["id"], { kind: "ok" });
       await rsnPromise;
     });
+  });
+});
+
+describe("FAP turn identity", () => {
+  const at = "2026-12-11T00:00:00Z";
+  const running = () => reduceFapEvent(createInitialFapThreadState(), { kind: "turn_started", seq: 10, at, turn_id: "current", model: "model" });
+
+  it("retires only the ended turn's unanswered cards and keeps the active request", () => {
+    const request = {
+      kind: "request", v: 2, seq: 11, at, turn_id: "old", request_id: "first", request_kind: "approval", title: "First", blocking: true,
+    } as const;
+    const older = reduceFapEvent(running(), request);
+    const both = reduceFapEvent(older, { ...request, seq: 12, request_id: "second", turn_id: "current" });
+    const end = { kind: "turn_ended", seq: 13, at, turn_id: "old", status: "lost", response: "" } as const;
+    const remaining = reduceFapEvent(both, end);
+    expect(remaining.pendingRequests.map(row => row.requestId)).toEqual(["second"]);
+    expect(remaining.activeTurnId).toBe("current");
+    expect(reduceFapEvent(remaining, { ...end, seq: 14, turn_id: "current" }).pendingRequests).toEqual([]);
+  });
+
+  it("keeps the current blocking request through an old cursor, replay and unrelated resolution", () => {
+    const request = {
+      kind: "request", v: 2, seq: 11, at, turn_id: "current", request_id: "ask", request_kind: "approval", title: "Current", blocking: true,
+    } as const;
+    const current = reduceFapEvent(running(), request);
+    const resolved = { kind: "request_resolved", v: 2, seq: 12, at, turn_id: "old", request_id: "ask", outcome: "answered" } as const;
+    expect(reduceFapEvent(current, { kind: "cursor", seq: 0 })).toBe(current);
+    expect(reduceFapEvent(current, { ...request, seq: 9, title: "Earlier" })).toBe(current);
+    expect(reduceFapEvent(current, { ...resolved, seq: 9, turn_id: "current" })).toBe(current);
+    const kept = reduceFapEvent(current, resolved);
+    expect(kept.pendingRequests).toMatchObject([{ turnId: "current", title: "Current", blocking: true }]);
+    expect(reduceFapEvent(kept, { ...resolved, seq: 13, turn_id: "current" }).pendingRequests).toHaveLength(0);
+  });
+
+  it("does not carry a previous error into a different turn's summary", () => {
+    const failed = reduceFapEvent(running(), { kind: "turn_ended", seq: 11, at, turn_id: "current", status: "error", response: "", error: "Earlier" });
+    const line = { kind: "state", v: 2, seq: 12, at, turn_id: "current", state: "error" } as const;
+    expect(reduceFapEvent(failed, line).lastTurnError).toBe("Earlier");
+    expect(reduceFapEvent(failed, { ...line, state: "failed" }).lastTurnError).toBe("Earlier");
+    expect(reduceFapEvent(failed, { ...line, turn_id: "next" }).lastTurnError).toBeUndefined();
+    const next = reduceFapEvent(failed, { ...line, turn_id: "next", state: "running" });
+    expect(reduceFapEvent(next, { kind: "idle" })).toMatchObject({ lastTurnStatus: "idle", lastTurnId: "next" });
+    expect(reduceFapEvent(next, { ...line, seq: 13, turn_id: "next", state: "idle" }).lastTurnError).toBeUndefined();
+  });
+
+  it("keeps a later turn and its streamed text live when the previous turn ends late", () => {
+    const view = reduceFapEvent(running(), {
+      kind: "message_chunk", v: 2, seq: 11, at, turn_id: "current", message_id: "reply",
+      role: "assistant", content: { type: "text", text: "In progress" },
+    });
+    const ended = reduceFapEvent(view, {
+      kind: "turn_ended", seq: 12, at, turn_id: "old", status: "success", response: "Previous answer",
+    });
+    expect(ended).toMatchObject({ activeTurnId: "current", turnStatus: "running", lastSeq: 12 });
+    expect(ended.messages[0]).toMatchObject({ streaming: true, text: "In progress" });
+    expect(ended.messages[1]).toMatchObject({ streaming: false, text: "Previous answer" });
+    expect(reduceFapEvent(ended, { kind: "state", v: 2, seq: 13, at, turn_id: "old", state: "idle" }).turnStatus).toBe("running");
+  });
+
+  it("ignores replayed lifecycle events and accepts either spelling of cancellation", () => {
+    const current = running();
+    expect(reduceFapEvent(current, { kind: "turn_ended", seq: 9, at, turn_id: "current", status: "error", response: "" })).toBe(current);
+    for (const state of ["canceled", "cancelled", "success", "completed", "lost"]) {
+      const end = reduceFapEvent(current, { kind: "state", v: 2, seq: 11, turn_id: "current", at, state });
+      expect(end.turnStatus).toBe("idle");
+      expect(end.activeTurnId).toBeUndefined();
+      expect(reduceFapEvent(end, { kind: "turn_started", seq: 10, turn_id: "current", at, model: "" })).toBe(end);
+    }
   });
 });

@@ -9,6 +9,7 @@
  * or was aborted a rest after a failure. A cloud conversation keeps its messages on the server:
  * its status stays unknown.
  */
+import { isAgentAtRest } from "../../../../packages/protocol/agent-status.ts";
 import type { AgentStatus } from "../../../../packages/protocol/runtime-api.ts";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { LETTA_ASKING_TITLE, LETTA_BUSY_TITLE, titleStatus } from "../../../../packages/hc/agent-identity.ts";
@@ -104,24 +105,23 @@ export async function lettaPanes(panes: HerdrPane[], deps: LettaDiscovery = {}):
  * whose messages are on the server, or one not bound): Letta's own title, which carries a spinner
  * while a turn runs.
  */
-export function lettaTitleStatus(snapshot: { panes: HerdrPane[]; agents?: { pane_id: string; agent_status: AgentStatus }[] }, tracks: (paneId: string) => boolean, last: Map<string, AgentStatus>, newest = true): { paneId: string; status: AgentStatus }[] {
+export function lettaTitleStatus(snapshot: { panes: HerdrPane[]; agents?: { pane_id: string; agent_status: AgentStatus }[] }, tracks: (paneId: string) => boolean, last: Map<string, AgentStatus>, current: (id: string) => boolean = () => true): { paneId: string; status: AgentStatus }[] {
   const { panes } = snapshot;
-  if (!newest) {
-    for (const pane of panes) {
-      if (pane.agent !== "letta") continue;
-      if (!tracks(pane.pane_id) && pane.agent_status === "unknown") pane.agent_status = last.get(pane.pane_id) ?? pane.agent_status;
-      else if (tracks(pane.pane_id) && last.get(pane.pane_id) === "blocked") pane.agent_status = "blocked";
-    }
-    syncAgents(snapshot);
-    return [];
-  }
   const changed: { paneId: string; status: AgentStatus }[] = [];
   const titled = new Set<string>();
   for (const pane of panes) {
     if (pane.agent !== "letta") continue;
+    if (!current(pane.pane_id)) {
+      // A later report supersedes only its own pane. Other titles in the
+      // same snapshot still need to be processed.
+      const previous = last.get(pane.pane_id);
+      if (!tracks(pane.pane_id) && pane.agent_status === "unknown") pane.agent_status = previous ?? "unknown";
+      else if (tracks(pane.pane_id) && previous === "blocked") pane.agent_status = "blocked";
+      continue;
+    }
     if (tracks(pane.pane_id)) {
       // the messages file speaks, but shows a call waiting for the user's approval only as a call: the title says it waits
-      if (pane.agent_status === "working" || pane.agent_status === "idle" || pane.agent_status === "done") {
+      if (pane.agent_status === "working" || isAgentAtRest(pane.agent_status)) {
         const said = titleStatus(pane.agent, pane.terminal_title);
         const asking = said === "blocked";
         // approved, the call runs and the title spins: the file may still end at an answer from before the wait
@@ -144,7 +144,7 @@ export function lettaTitleStatus(snapshot: { panes: HerdrPane[]; agents?: { pane
     if (before === undefined ? status === "working" : before !== status) changed.push({ paneId: pane.pane_id, status });
     last.set(pane.pane_id, status);
   }
-  for (const paneId of [...last.keys()]) if (!titled.has(paneId)) last.delete(paneId);
+  for (const paneId of [...last.keys()]) if (current(paneId) && !titled.has(paneId)) last.delete(paneId);
   syncAgents(snapshot);
   return changed;
 }

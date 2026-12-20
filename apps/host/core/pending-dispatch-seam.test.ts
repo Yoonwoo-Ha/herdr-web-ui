@@ -194,6 +194,24 @@ it("sends a Send now into a working Claude's turn with Ctrl+Enter", async () => 
   expect(d.trace).toEqual(["asked card", "asked held last", "asked card", "rows queued", "submit-result ok", "-- send now", "rows sending", paste("now"), "keys ctrl+enter went", "rows none", "pending-result ok"]);
 });
 
+it("only uses Claude's hidden wrap spaces for the initial Enter on the same live screen", async () => {
+  const rule = "─".repeat(41);
+  const rows = ["meets the edge" + " x".repeat(11), "x ".repeat(18) + "x", "x ".repeat(17) + "x", "x x x x x x"];
+  const pasted = rows.join(" ");
+  const screen = [rule, "❯ " + rows[0], ...rows.slice(1).map(row => "  " + row), rule, "  ⏸ manual mode on"].join("\n");
+  pane({ agent: "claude", status: "idle", screen });
+  await foregroundChoice("p");
+  spyOn(herdr, "paneScrollInfo").mockResolvedValue(null);
+  expect(await claudeInputReady("p", 41, { pasted })).toBe(true);
+  expect(await claudeInputReady("p", 41, { pasted, withheld: true })).toBe(false);
+  expect(await claudeInputReady("p", 41, { pasted: pasted.replace("edge ", "edge\n") })).toBe(false);
+  expect(await claudeInputReady("p", 41)).toBe(false);
+  spyOn(herdr, "paneRead").mockImplementation(async ({ source }) => ({
+    text: source === "visible" ? "a previous viewport" : screen,
+  }) as Awaited<ReturnType<typeof herdr.paneRead>>);
+  expect(await claudeInputReady("p", 41, { pasted })).toBe(false);
+});
+
 for (const panel of ["one", "tabs-first", "tabs-review"]) {
   it.each(["hold", "queue"] as const)(`keeps a %s row without typing into the drawn Claude Ask panel (${panel})`, async delivery => {
     const screen = Bun.stripANSI(readFileSync(new URL(`../fixtures/claude-ask-2.1.340-${panel}-120.ansi`, import.meta.url), "utf8"));

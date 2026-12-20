@@ -95,6 +95,7 @@ export interface ComposerProps {
   backgroundTasks?: number;
   plan?: PlanSummary | null;
   backgroundWait?: boolean;
+  turnFailed?: boolean;
   metadata?: ConversationMetadata | null;
   answerHint?: string | null;
   /** the question card open now: its prompt's id, and the refusal a send gets for a reply that is none of its options, which goes with it */
@@ -157,6 +158,7 @@ export function Composer({
   backgroundTasks = 0,
   plan = null,
   backgroundWait = false,
+  turnFailed = false,
   metadata,
   answerHint = null,
   card = null,
@@ -904,7 +906,7 @@ export function Composer({
   );
 
   const isWorking = agentStatus === "working";
-  const shownStatus = paneStatus({ agent_status: agentStatus, ...(backgroundWait ? { background_wait: true as const } : {}) });
+  const shownStatus = paneStatus({ agent_status: agentStatus, background_wait: backgroundWait || undefined, turn_failed: turnFailed || undefined });
   const statusCompact = composerStatusCompact(cardWidth);
   const sendShown = sending || carried.length > 0 || composerSendShown({ working: isWorking, text });
   useShownCount("composer", true, machineId);

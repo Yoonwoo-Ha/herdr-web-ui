@@ -85,6 +85,33 @@ function silentSessions(browser?: OtherPcCandidate["browser"]) {
 
 const desk: Machine = { id: "local", name: "Desk", kind: "local", enabled: true, state: "connected", error: null, snapshot: null };
 
+it("filters a late remote status before alert listeners see it, including within one paint", async () => {
+  const { pcs, sessions, attached, row } = silentSessions();
+  const heard: string[] = [];
+  pcs.onMachineMessage(({ message }) => {
+    if (message.type === "pane-status") heard.push(message.agent_status);
+  });
+  try {
+    await attached(0);
+    const events = sessions[0]!.events!;
+    events.live(true);
+    events.machines([{ ...desk, snapshot: {
+      protocol: 22, version: "test", finish_epoch: "one", workspaces: [], tabs: [], agents: [], layouts: [],
+      panes: [{ pane_id: "p", terminal_id: "terminal", workspace_id: "w", tab_id: "t", revision: 0,
+        agent: "codex", focused: true, agent_status: "working", finish_id: 1 }],
+    } }]);
+    const send = (agent_status: string, finish_id: number) => events.message({
+      type: "machine-message", machine_id: "local",
+      message: { type: "pane-status", pane_id: "p", agent_status, finish_epoch: "one", finish_id },
+    });
+    send("done", 2);
+    send("blocked", 1);
+    send("working", 2);
+    expect(heard).toEqual(["done", "working"]);
+    expect(row()?.snapshot?.panes[0]).toMatchObject({ agent_status: "working", finish_id: 2 });
+  } finally { pcs.dispose(); }
+});
+
 it("closes a session that sends no roster in time, tries twice more with longer waits, then leaves the PC to its link with the reason", async () => {
   const warn = spyOn(console, "warn").mockImplementation(() => {});
   try {

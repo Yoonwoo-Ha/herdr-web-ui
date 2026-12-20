@@ -4,7 +4,8 @@
  * 40-column pane. Every send must end in one of two outcomes:
  *
  * - sent: the agent's own transcript records the text once, as it records the same text pasted into its terminal
- *   (the control), and its box is empty;
+ *   (the control), and its box is empty. A terminal control closes a final
+ *   @file suggestion with a space so Enter submits the text;
  * - not sent: no transcript record, the composer still holds the text, and the agent's box shows what it showed
  *   before the send.
  *
@@ -24,6 +25,7 @@ import { join } from "node:path";
 import type { Locator, Page } from "playwright-core";
 import { agentPrompt, layoutSetSplitRatio, paneRead, paneSendKeys, paneSendText, paneSplit, sessionSnapshot, workspaceClose, workspaceCreate } from "../apps/host/herdr/client.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
+import { isAgentAtRest, isAgentBusy } from "../packages/protocol/agent-status.ts";
 import { AGENT_KINDS, agentProfile, type AgentKind, type AgentProfile } from "./send-conformance/agents.ts";
 import { DRAFT_TEXT, NARROW_CASE_NAMES, STATE_CASES, textCases, withheldCase, type SendCase } from "./send-conformance/cases.ts";
 import { startModelStub, type ModelStub } from "./send-conformance/model-stub.ts";
@@ -126,10 +128,20 @@ class AgentPane {
     return (await sessionSnapshot()).panes.find((pane) => pane.pane_id === this.pane)?.agent_status ?? "gone";
   }
 
+  /** Before a viewer attaches the terminal can still have the old tab's
+   * 120-column screen, including rows drawn before the split. */
+  async columns(): Promise<number> {
+    const visible = paneColumns(await this.plain());
+    if (!this.narrow) return visible;
+    const split = (await sessionSnapshot()).layouts.flatMap(layout => layout.panes).find(pane => pane.pane_id === this.pane);
+    if (!split || Math.abs(split.rect.width - 40) > 1) throw new Error("The narrow pane lost its 40-column layout");
+    return split.rect.width;
+  }
+
   /** Idle or done, with its input box showing and empty. */
   async ready(): Promise<boolean> {
     const status = await this.status();
-    return (status === "idle" || status === "done") && (await this.box()) === "";
+    return isAgentAtRest(status) && (await this.box()) === "";
   }
 
   /** The box emptied as a user would, or the agent started again when that does not work. */
@@ -138,7 +150,7 @@ class AgentPane {
     await stub.setMode("reply");
     for (let attempt = 0; attempt < 3 && !(await this.ready()); attempt++) {
       const status = await this.status();
-      if (status === "blocked" || status === "working") await paneSendKeys(this.pane, ["Escape"]);
+      if (isAgentBusy(status)) await paneSendKeys(this.pane, ["Escape"]);
       else if ((await this.box()) !== "") await paneSendKeys(this.pane, ["ctrl+c"]);
       await until(() => this.ready(), `${this.kind} ready again`, 5_000).catch(() => undefined);
     }
@@ -149,14 +161,27 @@ class AgentPane {
   async control(text: string, stub: ModelStub): Promise<string | null> {
     await this.reset(stub);
     const before = this.profile.userMessages().length;
-    await paneSendText(this.pane, `\u001b[200~${text}\u001b[201~`);
+    // On OpenCode, Enter over an open @file menu accepts the suggestion.
+    // Close it exactly as a person would before submitting a control. Chat
+    // still receives the unmodified test text and must close its own menu.
+    const paste = /(?:^|\s)@\S+$/u.test(text) ? text + " " : text;
+    await paneSendText(this.pane, `\u001b[200~${paste}\u001b[201~`);
     // A folded paste can show a placeholder instead of the original text.
     await until(async () => Boolean(await this.box()), `${this.kind} shows the control paste`, 5_000);
     await paneSendKeys(this.pane, ["Enter"]);
-    await until(async () => this.profile.userMessages().length > before, `${this.kind} control record`, 15_000).catch(() => undefined);
+    try {
+      await until(async () => this.profile.userMessages().length > before, `${this.kind} control record`, 15_000);
+    } catch (error) {
+      // A trailing backslash may continue the line in the terminal. Require a
+      // visible continuation and clear it before the actual send.
+      if (!text.endsWith("\\") || !await this.box()) throw error;
+      await this.reset(stub);
+      if (this.profile.userMessages().length === before) return null;
+    }
+    await until(() => this.ready(), `${this.kind} idle after the control`, 15_000);
     const recorded = this.profile.userMessages().slice(before);
-    await until(() => this.ready(), `${this.kind} idle after the control`, 15_000).catch(() => undefined);
-    return recorded.length === 1 ? recorded[0]! : null;
+    if (recorded.length !== 1) throw new Error(`${this.kind} recorded ${recorded.length} messages for one control paste`);
+    return recorded[0]!;
   }
 }
 
@@ -170,8 +195,11 @@ function watchHostAnswers(page: Page): void {
     if (process.env["SEND_CONFORMANCE_FRAMES"]) console.log(`FRAME ${text.slice(0, 300)}`);
     if (!text.includes("submit-result")) return;
     try {
-      const frame = JSON.parse(text) as { type?: string; ok?: boolean; code?: string; message?: string };
-      if (frame.type === "submit-result") hostAnswers.push(frame.ok ? "ok" : `${frame.code}: ${frame.message}`);
+      const frame = JSON.parse(text) as { type?: string; ok?: boolean; code?: string; message?: string; pending?: { state: string } };
+      if (frame.type === "submit-result") {
+        const result = frame.pending ? `pending: ${frame.pending.state}` : "ok";
+        hostAnswers.push(frame.ok ? result : `${frame.code}: ${frame.message}`);
+      }
     } catch { /* another frame */ }
   }));
 }
@@ -182,6 +210,7 @@ function composerOf(page: Page) {
   return {
     box,
     send: page.getByRole("button", { name: "Send message", exact: true }),
+    status: page.locator(".pane-frame.is-current .composer-status"),
     notes: page.locator(".composer-note-text"),
     action: (name: string) => page.locator(".composer-note").getByRole("button", { name, exact: true }),
     async note(): Promise<string | null> {
@@ -189,6 +218,24 @@ function composerOf(page: Page) {
       return texts.length > 0 ? texts.join(" | ") : null;
     },
   };
+}
+
+/** A terminal control starts a real turn. Its working frame can still be
+ * reaching the page after the CLI has gone idle. A click then requests a
+ * queue, a different contract from an immediate send over a draft. Observe
+ * both ends of the bridge before testing the requested delivery state. */
+async function waitForDeliveryState(agent: AgentPane, composer: ReturnType<typeof composerOf>, item: SendCase): Promise<void> {
+  const expected = item.state === "busy" ? "working" : item.state === "approval" ? "blocked" : "rest";
+  const matches = (value: string | null) => expected === "rest" ? isAgentAtRest(value) : value === expected;
+  let runtime = "", shown: string | null = null, observations = 0;
+  await until(async () => {
+    runtime = await agent.status();
+    shown = await composer.status.getAttribute("data-status");
+    observations = matches(runtime) && matches(shown) ? observations + 1 : 0;
+    return observations >= 2;
+  }, `${agent.kind} and Chat agree on ${expected}`, 15_000).catch((error: unknown) => {
+    throw new Error(`${String(error)} (runtime ${runtime}, composer ${shown})`);
+  });
 }
 
 async function prepare(agent: AgentPane, item: SendCase, stub: ModelStub): Promise<void> {
@@ -215,49 +262,71 @@ async function prepare(agent: AgentPane, item: SendCase, stub: ModelStub): Promi
   } else if (item.state === "after-reply") {
     const before = agent.profile.userMessages().length;
     await agentPrompt(agent.pane, "say ok");
-    await until(async () => agent.profile.userMessages().length > before && await agent.ready(), `${agent.kind} idle after a reply`, 15_000);
+    await until(async () => agent.profile.userMessages().slice(before).some(message => message.trimEnd() === "say ok")
+      && await agent.ready(), `${agent.kind} idle after a reply`, 15_000);
   }
+}
+
+/** A long paste may become a file reference. Compare the file to the
+ * generated text before treating its reference as the send payload. */
+async function fillCase(composer: ReturnType<typeof composerOf>, item: SendCase): Promise<string> {
+  await composer.box.fill(item.text);
+  let text = "", still = 0;
+  await until(async () => {
+    const next = await composer.box.inputValue();
+    still = next !== "" && next === text ? still + 1 : 0;
+    text = next;
+    return still >= 6;
+  }, "the composer holds a stable message", 10_000);
+  if (text !== item.text) {
+    const file = /(\/\S+\.txt)\b/.exec(text)?.[1];
+    if (file === undefined || readFileSync(file, "utf8") !== item.text) throw new Error("The composer changed the generated message or its attachment");
+  }
+  return text;
 }
 
 async function runCase(page: Page, agent: AgentPane, width: Width, item: SendCase, controls: Map<string, string | null>, stub: ModelStub): Promise<CaseResult> {
   const started = Date.now();
+  // The first paste needs a viewer on Codex and can create a session on
+  // OpenCode. Select the new binding before preparing any Chat draft.
+  if (controls.size === 0) {
+    controls.set(item.text, await agent.control(item.text, stub));
+    await showPane(page, agent.pane);
+  }
   const composer = composerOf(page);
   const problems: string[] = [];
-  await composer.box.fill(item.text);
-  // the composer may hold the text otherwise than it was typed (a long paste becomes a saved file it mentions, once
-  // saved): what it holds once it stops changing is what is sent
-  let text = await composer.box.inputValue();
-  for (let still = 0; still < 6; await sleep(100)) {
-    const now = await composer.box.inputValue();
-    still = now === text ? still + 1 : 0;
-    text = now;
-  }
-  // a long paste goes as a file the composer mentions: that file must hold exactly the text
-  if (text !== item.text) {
-    const file = /(\/\S+\.txt)\b/.exec(text)?.[1];
-    const held = file === undefined ? null : (() => { try { return readFileSync(file, "utf8"); } catch { return null; } })();
-    if (held !== item.text) problems.push(`the composer holds ${JSON.stringify(text.slice(0, 120))}, whose file ${held === null ? "could not be read" : `holds ${held.length} characters, not the ${item.text.length} typed`}`);
-  }
-  // Both control and prepare can restart the agent in a different pane.
-  const paneShown = agent.pane;
-  if (!controls.has(text)) controls.set(text, await agent.control(text, stub));
-  // an agent that does not submit the text pasted into its own terminal (a trailing backslash continues the line) is
-  // held to the text itself
-  const expected = controls.get(text) ?? text;
-  await prepare(agent, item, stub);
-  if (agent.pane !== paneShown) {
+  let text = await fillCase(composer, item);
+  for (let attempt = 0;; attempt++) {
+    const paneShown = agent.pane;
+    if (!controls.has(text)) controls.set(text, await agent.control(text, stub));
+    await prepare(agent, item, stub);
+    if (agent.pane === paneShown) break;
+    // Reset can restart the test CLI. Re-select it and verify the new
+    // file's contents and control paste too. No Chat send has happened yet.
     await showPane(page, agent.pane);
-    await composer.box.fill(item.text);
-    await until(async () => (await composer.box.inputValue()) === text, "the composer holds the text again", 10_000);
+    const next = await fillCase(composer, item);
+    if (next === text) break;
+    if (attempt > 0) throw new Error("The agent restarted again while checking the attachment");
+    text = next;
   }
+  // A trailing backslash can continue a line. Then the original text is the control.
+  const expected = controls.get(text) ?? text;
+  await waitForDeliveryState(agent, composer, item);
+  if (await composer.box.inputValue() !== text) throw new Error("The draft changed before the click");
   hostAnswers.length = 0;
   const before = agent.profile.userMessages().length;
   const boxBefore = await agent.box();
   const screenBefore = await agent.plain();
+  const noteBefore = await composer.note();
 
   await composer.send.click();
-  // The send settles into the composer emptied (typed into the terminal, or queued), or a note with the text kept.
-  await until(async () => (await composer.box.inputValue()) === "" || (await composer.notes.count()) > 0, "the send settles", 30_000)
+  // A note about a long paste saved as a file can precede the click. Only
+  // an empty composer or a new note says anything about this send.
+  await until(async () => {
+    if (await composer.box.inputValue() === "") return true;
+    const note = await composer.note();
+    return note !== null && note !== noteBefore;
+  }, "the send settles", 30_000)
     .catch(() => problems.push("the send did not settle in 30 s"));
   if (withheldCase(item.state)) await withheldSteps(agent, item, composer, problems);
   if (item.state === "busy") {
@@ -345,6 +414,7 @@ let origin = "";
 async function showPane(page: Page, pane: string): Promise<void> {
   await page.evaluate((id) => localStorage.setItem(`ovis:view:${id}`, "chat"), pane);
   await page.goto(`${origin}/?pane=${encodeURIComponent(pane)}`);
+  await page.locator(".conn-live").waitFor();
   await composerOf(page).box.waitFor();
 }
 
@@ -376,13 +446,7 @@ await withLiveBrowser({ tempPrefix: "ovis-send-conformance-", args: ["--no-sandb
         const agent = new AgentPane(agentProfile(kind, home, cwd, stub.url), cwd, width === "narrow");
         try {
           await agent.start();
-          const cases = [...textCases(paneColumns(await agent.plain())), ...STATE_CASES]
-            .filter((item) => width !== "narrow" || NARROW_CASE_NAMES.has(item.name))
-            .filter((item) => item.name.includes(caseFilter))
-            .filter((item) => item.state !== "approval" || agent.profile.asksApproval)
-            .filter((item) => !withheldCase(item.state) || (kind === "claude" && width !== "narrow"));
           const controls = new Map<string, string | null>();
-          for (const item of cases) if (!controls.has(item.text)) controls.set(item.text, await agent.control(item.text, stub));
           const phone = width === "phone";
           await live.openPage({
             viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 800 },
@@ -396,6 +460,13 @@ await withLiveBrowser({ tempPrefix: "ovis-send-conformance-", args: ["--no-sandb
             beforeGoto: async (page) => { watchHostAnswers(page); },
           }, async ({ page }) => {
             await composerOf(page).box.waitFor();
+            const columns = await agent.columns();
+            const cases = [...textCases(columns), ...STATE_CASES]
+              .filter((item) => width !== "narrow" || NARROW_CASE_NAMES.has(item.name))
+              .filter((item) => item.name.includes(caseFilter))
+              .filter((item) => item.state !== "approval" || agent.profile.asksApproval)
+              .filter((item) => !withheldCase(item.state) || (kind === "claude" && width !== "narrow"));
+            console.log(`Testing ${kind} at ${width} (${columns} columns, ${cases.length} cases)`);
             for (const item of cases) {
               const paneBefore = agent.pane;
               let result: CaseResult;

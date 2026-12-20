@@ -1,3 +1,4 @@
+import { isAgentAtRest } from "../../../packages/protocol/agent-status.ts";
 import type { AgentStatus, PendingMessage } from "../../../packages/protocol/protocol.ts";
 import type { AgentSessionInfo } from "../../../packages/protocol/runtime-api.ts";
 import { submitNotTyped } from "../../../packages/protocol/submit-outcome.ts";
@@ -111,7 +112,6 @@ type Removed = { id: string; outcome: "sent" | "discarded" | "consumed" | "dismi
  * `since`: when the Enter was committed.
  */
 interface TurnGate { by: string; committed: boolean; sawWorking: boolean; completed: boolean; deadline: number | null; restart?: "interruption" | "working"; joined?: number; lenient?: true; since?: number }
-const ready = (status: AgentStatus | undefined) => status === "idle" || status === "done";
 export const PENDING_START_TIMEOUT_MS = 10_000;
 export const MAX_PENDING_PER_OWNER = 32;
 export const MAX_PENDING_PER_PANE = 1;
@@ -349,7 +349,7 @@ export class PendingInputs<Owner, Lease> {
   }
 
   next(paneId: string): PendingRecord<Owner, Lease> | null {
-    if (!ready(this.statuses.get(paneId)) || this.gates.has(paneId) || this.turns.has(paneId)
+    if (!isAgentAtRest(this.statuses.get(paneId)) || this.gates.has(paneId) || this.turns.has(paneId)
       || [...this.records.values()].some((item) => item.paneId === paneId && (item.inFlight || this.blocksQueue(item)))) return null;
     return [...this.records.values()].find((item) => item.paneId === paneId && item.message.state === "queued") ?? null;
   }
@@ -555,7 +555,7 @@ export class PendingInputs<Owner, Lease> {
     // Escape may expose ready before the submitted steering starts its replacement turn.
     // Neither that readiness nor another old-working snapshot can drain the next message.
     if (gate.restart === "interruption") {
-      if (ready(status)) gate.restart = "working";
+      if (isAgentAtRest(status)) gate.restart = "working";
       return;
     }
     if (gate.restart === "working") {
@@ -565,7 +565,7 @@ export class PendingInputs<Owner, Lease> {
     if (status === "working") { gate.sawWorking = true; gate.deadline = null; delete gate.lenient; }
     // the agent left the pane (herdr reads no agent): its turn's end may never be read, so the start timeout decides again
     else if (status === "unknown" && gate.sawWorking && gate.deadline === null) gate.deadline = this.now() + this.startTimeoutMs;
-    if (ready(status) && gate.sawWorking) {
+    if (isAgentAtRest(status) && gate.sawWorking) {
       if (gate.joined !== undefined && at < gate.joined) {
         delete gate.joined;
         Object.assign(gate, { sawWorking: false, deadline: this.now() + this.startTimeoutMs, lenient: true });

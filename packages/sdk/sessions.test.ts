@@ -314,3 +314,23 @@ describe("native Ovis sessions", () => {
       .rejects.toMatchObject({ kind: "outcome_unknown", retryable: false });
   });
 });
+
+it("exposes failure and background state without changing native status or target identity", async () => {
+  const variants = [
+    { agent_status: "idle", turn_failed: true },
+    { agent_status: "done", background_wait: true },
+    { agent_status: "blocked", background_wait: true },
+    { agent_status: "future" },
+  ];
+  const { transport } = httpHost(...variants.map(fields => Response.json({
+    snapshot: { ...snapshot, panes: [{ ...snapshot.panes[1]!, ...fields }] },
+  })));
+  await using client = createOvisClient({ transport });
+  const seen = [];
+  for (const _ of variants) seen.push((await client.sessions.list())[0]!);
+  expect(seen.map(row => [row.status, row.displayStatus])).toEqual([
+    ["idle", "failed"], ["done", "waiting"], ["blocked", "blocked"], ["future", "unknown"],
+  ]);
+  expect(seen[0]!.target).not.toBeNull();
+  expect(new Set(seen.map(row => row.target?.binding)).size).toBe(1);
+});

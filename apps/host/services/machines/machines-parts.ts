@@ -1,11 +1,12 @@
 /**
  * MachineManager's types, constants and small helpers (machines.ts): the runtime and job state shapes, the error classes,
- * the release checks, the messages the manager shows, and the pane-status and relay-PC helpers it calls.
+ * the release checks, the messages the manager shows, and the relay-PC helpers it calls.
  */
 import type { AccountAddTarget, Machine, MachineSettings, PcUpdateOffer, SetupJob, SetupStepCode, SshTarget } from "../../../../packages/protocol/machines.ts";
-import type { HerdrPane, ServerMessage, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
+import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { alertStatus } from "../../../../packages/protocol/notify-policy.ts";
 import type { FinishEpochLedger } from "../../panes/finish-epoch-ledger.ts";
+import type { RemoteFailures } from "./remote-failures.ts";
 import { appBuild } from "../updates/app-revision.ts";
 import { type SshConnection, waitsOnTailscale } from "./ssh.ts";
 import { isWssOrigin, type RelayOffer, SERVER_ID_PATTERN } from "../../../../packages/mux/relay-offer.ts";
@@ -96,6 +97,7 @@ export interface Runtime {
   remoteIdentity?: string | undefined; // who the PC is, for its bridges' pins (bridge-pins.ts), as its last setup read it
   move?: { herdr?: Machine["herdr"]; snapshot?: SessionSnapshot; snapshotServer?: string | undefined; ownOvisAt?: SshTarget | null } | undefined;
   finishes: FinishEpochLedger;
+  failures: RemoteFailures;
   ownOffer?: PcUpdateOffer | null | undefined;
   /** the release that offer names (its latest_revision): an update asked for installs only that one */
   offerRevision?: string | undefined;
@@ -273,26 +275,6 @@ export function waitsOnApproval(runtime: Runtime, message: string): boolean {
   if (runtime.machine.kind !== "ssh" || !waitsOnTailscale(message)) return false;
   runtime.machine.action_required = "tailscale_check"; runtime.failingSince = undefined; runtime.attempts = 0;
   return true;
-}
-
-export function paneAfterStatus(p: HerdrPane, message: Extract<ServerMessage, { type: "pane-status" }>): HerdrPane {
-  const { background_tasks: before, background_wait: _waited, turn_failed: _failed, plan: planBefore, context: contextBefore, finish_id: _finish, copilot_processing: processing, core_status_time: oldTime, ...pane } = p;
-  const tasks = message.background_tasks === undefined ? before : message.background_tasks > 0 ? message.background_tasks : undefined;
-  const plan = message.plan === undefined ? planBefore : message.plan ?? undefined;
-  const context = message.context === undefined ? contextBefore : message.context ?? undefined;
-  const started = message.agent_status === "working" && p.agent_status !== "working";
-  const sample = started && processing === false ? undefined : processing;
-  const time = message.core_status_time ?? (message.agent_status === p.agent_status ? oldTime : undefined);
-  return { ...pane, agent_status: message.agent_status, ...(time ? { core_status_time: time } : {}), ...(sample === undefined ? {} : { copilot_processing: sample }), ...(message.finish_id === undefined ? {} : { finish_id: message.finish_id }), ...(tasks === undefined ? {} : { background_tasks: tasks }), ...(message.background_wait ? { background_wait: true } : {}), ...(message.turn_failed ? { turn_failed: true } : {}), ...(plan === undefined ? {} : { plan }), ...(context === undefined ? {} : { context }) };
-}
-
-export function snapshotAfterStatus(snapshot: SessionSnapshot, message: Extract<ServerMessage, { type: "pane-status" }>): SessionSnapshot {
-  return { ...snapshot, finish_epoch: message.finish_epoch, panes: snapshot.panes.map((pane) => {
-    if (pane.pane_id === message.pane_id) return paneAfterStatus(pane, message);
-    if (snapshot.finish_epoch === message.finish_epoch) return pane;
-    const { finish_id: _finish, ...rest } = pane;
-    return rest;
-  }) };
 }
 
 export function accountPcFailure(error: unknown, { confirmationSent, aborted }: { confirmationSent: boolean; aborted: boolean }): AccountPcError {

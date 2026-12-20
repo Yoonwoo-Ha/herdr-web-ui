@@ -1,5 +1,5 @@
+import { isAgentBusy } from "../../../../packages/protocol/agent-status.ts";
 import type { PaneInfo } from "../../../../packages/protocol/protocol.ts";
-import { knownStatus } from "./status.ts";
 
 /**
  * A pane omo-herdr-dag opened beside an OmO pane to draw its workflow in the TUI. Told the way
@@ -10,8 +10,7 @@ import { knownStatus } from "./status.ts";
  */
 export function isDagViewerPane(pane: PaneInfo): boolean {
   if (pane.agent) return false;
-  const status = knownStatus(pane.agent_status);
-  if (status === "working" || status === "blocked") return false;
+  if (isAgentBusy(pane.agent_status)) return false;
   return (typeof pane.label === "string" && pane.label.startsWith("DAG · "))
     || pane.terminal_title === "OmO DAG" || pane.terminal_title_stripped === "OmO DAG";
 }

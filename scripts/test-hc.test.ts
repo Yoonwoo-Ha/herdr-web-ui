@@ -1,8 +1,8 @@
 import { afterAll, expect, it } from "bun:test";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { coreFolder, corePids, IsolatedCore, isolatedHcEnv, isolationProblem, recordStaleStartForTest, signalChildGroup, stopTestCores, stoppedCleanly } from "./test-hc.ts";
+import { coreFolder, corePids, IsolatedCore, isolatedHcEnv, isolationProblem, recordStaleStartForTest, settle, signalChildGroup, stopTestCores, stoppedCleanly } from "./test-hc.ts";
 
 // A stand-in hc that writes down how it was run: no real core is started or stopped.
 const root = mkdtempSync(join(tmpdir(), "ovis-test-hc-"));
@@ -337,9 +337,11 @@ it.skipIf(!proc)("asks a core's status only while every recorded pid lives and i
 const codexDaemon = async (home: string) => {
   const release = join(home, ".codex", "packages", "app-server-daemon", "releases", "0.0.0", "bin");
   mkdirSync(release, { recursive: true });
-  copyFileSync(Bun.which("sleep")!, join(release, "codex"));
+  const program = join(release, "codex");
+  copyFileSync(Bun.which("sleep")!, program);
   symlinkSync(join(release, ".."), join(home, ".codex", "packages", "app-server-daemon", "current"));
-  return Number((await new Response(Bun.spawn(["/bin/sh", "-c", 'setsid "$0" 60 >/dev/null 2>&1 & echo $!', join(release, "codex")], { stdout: "pipe" }).stdout).text()).trim());
+  const pid = Number((await new Response(Bun.spawn(["/bin/sh", "-c", 'setsid "$0" 60 >/dev/null 2>&1 & echo $!', program], { stdout: "pipe" }).stdout).text()).trim());
+  return { pid, program: realpathSync(program) };
 };
 
 it.skipIf(process.platform !== "linux")("ends the Codex app-server daemon a Codex left in the core's own folder, and only there", async () => {
@@ -359,10 +361,19 @@ it.skipIf(process.platform !== "linux")("ends the Codex app-server daemon a Code
   const outside = join(root, "outside-codex");
   const user = await codexDaemon(outside);
   pointed.env["CODEX_HOME"] = join(outside, ".codex");
-  const pids = [daemon, bystander, theirs, user];
+  const processes = [daemon, { pid: bystander, program: realpathSync(other) }, theirs, user];
+  const pids = processes.map(child => child.pid);
   try {
+    // When the shell prints $!, the child can still be running sh or setsid.
+    const ready = () => processes.every(({ pid, program }) => {
+      try { return readlinkSync(`/proc/${pid}/exe`) === program; } catch { return false; }
+    });
+    await settle(ready, 1000);
+    expect(ready()).toBe(true);
     expect(await stopTestCores(silent, [{ env: own.env, pids: [], root: own.root }, { env: unowned, pids: [] }, { env: pointed.env, pids: [], root: pointed.root }], 200))
       .toEqual({ stopped: [null, null, null], killed: [], unproven: [], socketsLeft: [] });
+    // Linux removes /proc/<pid>/exe before the orphan is reaped and kill(pid, 0) stops finding it.
+    await settle(() => !alive(daemon.pid), 1000);
     expect(pids.map(alive)).toEqual([false, true, true, true]);
   } finally {
     for (const pid of pids) try { process.kill(pid, "SIGKILL"); } catch {}

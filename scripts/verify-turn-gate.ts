@@ -2,7 +2,7 @@
  * Targeted AST pin for `.claude/skills/verify-turn-gate`: hashes only the covered turn-gate
  * declarations in `apps/host/panes/pending-input.ts`, `apps/host/agents/codex/codex-steering.ts`, `apps/host/panes/completion.ts`
  * and `apps/host/core/input.ts` plus the call sites and control-flow guards in
- * `apps/host/core/{pending,pending-dispatch,pending-frames,status,status-collector,server-core,session-manager,agent-controller}.ts` and `apps/host/herdr-host/collector.ts` that read or mutate the
+ * `apps/host/core/{pending,pending-dispatch,pending-frames,status,status-collector,status-raw-snapshot,server-core,session-manager,agent-controller}.ts` and `apps/host/herdr-host/collector.ts` that read or mutate the
  * turn gate, with comments stripped. Unrelated edits in those shared files leave the pin unchanged,
  * while an unverified turn-gate change fails `scripts/verify-turn-gate.test.ts` in `check fast`.
  */
@@ -23,14 +23,14 @@ const PENDING_INPUT_MEMBERS = new Set([
   "move", "replaced", "close", "expire", "blocksQueue", "awaitTurn", "turnOver", "finished",
 ]);
 
-const PENDING_INPUT_VARS = new Set(["ready", "PENDING_START_TIMEOUT_MS"]);
+const PENDING_INPUT_VARS = new Set(["PENDING_START_TIMEOUT_MS"]);
 
 const CODEX_STEERING_DECLS = new Set([
   "codexSteeringPending", "agySteeringPending", "SEND_NOW", "interruptCodexSteering",
 ]);
 
 const COMPLETION_MEMBERS = new Set([
-  "observe", "replayed", "resync", "current", "readSnapshot", "present", "project", "forget", "drop", "record",
+  "observe", "replayed", "resync", "current", "readSnapshot", "readRoster", "supersede", "present", "project", "forget", "drop", "record", "settle", "newSession", "moved",
 ]);
 
 const CALLER_FILES = [
@@ -39,6 +39,7 @@ const CALLER_FILES = [
   "apps/host/core/pending-frames.ts",
   "apps/host/core/status.ts",
   "apps/host/core/status-collector.ts",
+  "apps/host/core/status-raw-snapshot.ts",
   "apps/host/core/server-core.ts",
   "apps/host/core/session-manager.ts",
   "apps/host/core/agent-controller.ts",
@@ -193,6 +194,13 @@ export function extractCodexSteeringSlice(code: string): string {
   return chunks.join("\n---\n");
 }
 
+/** The two shared predicates that qualify evidence in the queue and completion tracker. */
+export function extractAgentStatusSlice(code: string): string {
+  const source = parseSource("packages/protocol/agent-status.ts", code);
+  return source.statements.flatMap(node => ts.isFunctionDeclaration(node) && node.name
+    && (node.name.text === "isAgentAtRest" || node.name.text === "isAgentBusy") ? [printNode(node)] : []).join("\n---\n");
+}
+
 export function extractCompletionSlice(code: string): string {
   const sf = parseSource("apps/host/panes/completion.ts", code);
   const chunks: string[] = [];
@@ -236,7 +244,7 @@ export function extractCallerGateSlice(file: string, code: string): string {
     if (returned) hits.push(`${controlContextPath(node, sf)} => return:${printNode(returned)}`);
     if (ts.isCallExpression(node)) {
       const callee = printNode(node.expression);
-      if (GATE_CALL_PATTERN.test(callee)) {
+      if (GATE_CALL_PATTERN.test(callee) || callee === "readRawSnapshot" || callee === "hub.completions.readRoster") {
         hits.push(`${controlContextPath(node, sf)} => call:${elideBlockBodies(node)}`);
       }
     } else if (ts.isBinaryExpression(node) && isAssignmentOperator(node.operatorToken.kind)) {
@@ -262,6 +270,7 @@ export function extractCallerGateSlice(file: string, code: string): string {
 
 export function computeTurnGatePins(readText: (relPath: string) => string = (relPath) => readFileSync(join(repo, relPath), "utf8")): Record<string, string> {
   const pins: Record<string, string> = {
+    "packages/protocol/agent-status.ts#evidence": sha256(extractAgentStatusSlice(readText("packages/protocol/agent-status.ts"))),
     "apps/host/panes/pending-input.ts#TurnGate": sha256(extractPendingInputGateSlice(readText("apps/host/panes/pending-input.ts"))),
     "apps/host/agents/codex/codex-steering.ts#SEND_NOW": sha256(extractCodexSteeringSlice(readText("apps/host/agents/codex/codex-steering.ts"))),
     "apps/host/panes/completion.ts#readSnapshot": sha256(extractCompletionSlice(readText("apps/host/panes/completion.ts"))),

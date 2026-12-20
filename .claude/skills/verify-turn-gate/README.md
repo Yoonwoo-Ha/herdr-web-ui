@@ -42,7 +42,7 @@ has since committed another message, the old status cannot prove that the new tu
   `observe`, `expire`, `hold`, `holdPane`, `move`, `forget` or `resend` is written twice.
 - **Described: the callers.** Which methods are called in which order, and where an `await` lets
   something else in, is copied from `apps/host/core/pending.ts`, `pending-dispatch.ts`, `pending-frames.ts`, `status.ts`, `status-collector.ts`,
-  `server-core.ts`, `session-manager.ts`, `agent-controller.ts` and
+  `status-raw-snapshot.ts`, `server-core.ts`, `session-manager.ts`, `agent-controller.ts` and
   `apps/host/agents/codex/codex-steering.ts` into the steps of `explore.ts`. The comment of each step in `explore.ts`
   names its code.
 - **Described: the agent and herdr.** What an agent does with an Enter, when herdr reads it, and
@@ -187,9 +187,8 @@ old delivery leases. It does not count a replacement as evidence that a turn fin
   `restingClaude`, `queueStatus` and `queueHeld` (a Claude that rests on a background subagent or
   resumed a turn by itself), OmO, GJC and Letta. The check takes the status given to
   `pending.status` and the one a snapshot shows as herdr's reading.
-- Statuses that are not herdr's event stream in order, apart from a reconcile's ready baseline: a
-  baseline that reads the agent at work (it re-tells what the tracker last recorded), a resync
-  after lost events and a replay (both reach the queue through `pending.baseline` as a reconcile's
+- Statuses outside herdr's ordered event stream and the modeled native agent baselines,
+  including a wrapper's provider work, a resync after lost events and a replay (both reach the queue through `pending.baseline` as a reconcile's
   baseline does: `apps/host/core/pending-turn-gate.test.ts` plays them on the real collector), the
   idle told when a finished pane is focused, the transcript's
   late verdicts (`claudeLate`, `codexRest`), `tellQueue`. The `gate` runs cover them as far as the

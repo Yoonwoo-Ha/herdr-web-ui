@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { DevicePairedEvent, DeviceRemovedEvent, Machine, MachineEvent, PendingKey, RelayPairingRequest, RemotePairingRequest } from "../../../../packages/protocol/machines.ts";
-import type { ServerMessage } from "../../../../packages/protocol/protocol.ts";
 import { useDesktopRoster } from "./account/useDesktopRoster.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { authenticate, fetchMachines, paneSessionsMoving, verifySourceBoot } from "./api.ts";
@@ -12,7 +11,7 @@ import { MachineSessionRegistry } from "./machineSession.ts";
 import { receiveSeen } from "./seenFinishes.ts";
 import { withPairedNotice } from "./pairedNotices.ts";
 import { takeAuthTokenFromUrl } from "./authLink.ts";
-import { machineWithPaneStatus } from "./snapshot.ts";
+import { PaneStatusBuffer } from "./snapshot.ts";
 import { currentOtherPcs, otherPcServer, pageRoster, useOtherPcFailures, useOtherPcRows, withOtherPcs } from "./relay/otherPcs.ts";
 import { setAgentRowTokens } from "./agentRowTokens.ts";
 import { stateWatch } from "./agentStateWatch.ts";
@@ -50,7 +49,6 @@ export function rosterLinkAfter(link: RosterLink, update: RosterStreamUpdate): R
 }
 
 export { sameData } from "./rosterStore.ts";
-type PaneStatus = Extract<ServerMessage, { type: "pane-status" }>;
 
 const REFETCH_DEBOUNCE_MS = 500;
 const HIDDEN_PANE_STATUS_BATCH_MS = 250;
@@ -371,7 +369,7 @@ export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRoster
   // The local socket watches every PC, even when no terminal is selected; older servers use SSE.
   useEffect(() => {
     if (locked !== false) return;
-    let pendingStatuses: Array<{ machineId: string; message: PaneStatus }> = [];
+    let pendingStatuses = new Map<string, PaneStatusBuffer>();
     let statusFrame: number | null = null;
     let statusTimer: number | null = null;
     let statusBatchHidden = false;
@@ -387,34 +385,18 @@ export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRoster
       }
       statusBatchHidden = false;
     };
-    const applyPendingToMachine = (machine: Machine): Machine => {
-      let shown = machine;
-      for (const item of pendingStatuses) {
-        if (item.machineId === machine.id) shown = machineWithPaneStatus(shown, item.message);
-      }
-      return shown;
-    };
+    const applyPendingToMachine = (machine: Machine): Machine => pendingStatuses.get(machine.id)?.apply(machine) ?? machine;
     const flushPaneStatuses = (): void => {
       cancelStatusFlush();
-      if (pendingStatuses.length === 0) return;
+      if (pendingStatuses.size === 0) return;
       const batch = pendingStatuses;
-      pendingStatuses = [];
-      const byMachine = new Map<string, PaneStatus[]>();
-      for (const item of batch) {
-        let updates = byMachine.get(item.machineId);
-        if (updates === undefined) {
-          updates = [];
-          byMachine.set(item.machineId, updates);
-        }
-        updates.push(item.message);
-      }
+      pendingStatuses = new Map();
       setMachines((list) => {
         let changed = false;
         const next = list.map((m) => {
-          const updates = byMachine.get(m.id);
+          const updates = batch.get(m.id);
           if (updates === undefined) return m;
-          let shown = m;
-          for (const msg of updates) shown = machineWithPaneStatus(shown, msg);
+          const shown = updates.apply(m);
           if (shown !== m) changed = true;
           return shown;
         });
@@ -433,7 +415,7 @@ export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRoster
       }
     };
     const onVisibilityChange = (): void => {
-      if (pendingStatuses.length === 0) return;
+      if (pendingStatuses.size === 0) return;
       if (!pageHidden() && statusBatchHidden) {
         flushPaneStatuses();
       } else if (pageHidden() && statusFrame !== null) {
@@ -490,8 +472,10 @@ export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRoster
       // a paired PC's own panels changed there (its own `browser-panels` frame): this PC's are told as a machine event
       if (message.type === "browser-panels") { if (machine.id !== "local") browserPanels.changedOnPc(machine.id); return; }
       if (message.type === "pane-status") {
+        const batch = pendingStatuses.get(machine.id) ?? new PaneStatusBuffer(machine.snapshot);
+        if (!batch.add(message)) return;
+        pendingStatuses.set(machine.id, batch);
         onPaneStatus(machine, message, takeNotificationTargetRef);
-        pendingStatuses.push({ machineId: machine.id, message });
         schedulePaneStatusFlush();
         return;
       }

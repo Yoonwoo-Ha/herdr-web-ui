@@ -8,7 +8,7 @@ import { CompletionTracker } from "../../panes/completion.ts";
 import { Finishes } from "../../panes/finishes.ts";
 import { createGjcStatus } from "../gjc/gjc-status.ts";
 import { createServer } from "../../index.ts";
-import { paneAfterStatus } from "../../services/machines/machines.ts";
+import { paneAfterStatus } from "../../../../packages/protocol/pane-status.ts";
 import { earliestStart, holderStartedAt } from "./omo.ts";
 import { projectStateKey } from "./omo-state-dir.ts";
 import { createOmoStatus, OMO_ALIASES, omoBackgroundTasks, omoTurnAfter, readLines, type OmoLine } from "./omo-status.ts";
@@ -811,6 +811,43 @@ describe("OmO panes' status in place of herdr's", () => {
     await refresh;
     expect(omo.runs("omo")).toBe(false);
     expect(told).toEqual([]);
+  });
+
+  it("does not report a discovery after a newer roster removed the pane", async () => {
+    const first = Promise.withResolvers<Map<string, OmoPane>>();
+    const found: string[] = [];
+    const lookups: string[][] = [];
+    const tracker = createOmoStatus({
+      discover: async panes => {
+        lookups.push(panes.map(row => row.pane_id));
+        return lookups.length === 1 ? first.promise : new Map();
+      },
+      snapshot: async () => herdr(),
+      onChange: () => {},
+      onFound: id => found.push(id),
+    });
+    const earlier = tracker.refresh([pane("omo", "pi", "idle")]);
+    const latest = tracker.refresh([]);
+    first.resolve(new Map([["omo", { path: FILE, startedAt: null }]]));
+    await Promise.all([earlier, latest]);
+    expect(lookups).toEqual([["omo"], []]);
+    expect(found).toEqual([]);
+    expect(tracker.runs("omo")).toBe(false);
+  });
+
+  it("does not lend an OmO transcript to another terminal before or after discovery", async () => {
+    const { omo, state } = setup(lines(message("user")));
+    const original = { ...pane("omo", "claude", "idle"), terminal_id: "first" };
+    const next = { ...original, terminal_id: "replacement" };
+    await omo.refresh([original]);
+    expect(omo.apply(snapshotOf(original)).panes[0]).toMatchObject({ agent: "omo", agent_status: "working" });
+    const passive = omo.apply(snapshotOf(next));
+    for (const row of [passive.panes[0], passive.agents[0]]) expect(row).toMatchObject({ agent: "claude", agent_status: "idle" });
+    expect(omo.tracks("omo")).toBe(true);
+    state.discovered.clear();
+    await omo.refresh([next]);
+    expect(state.lookups).toBe(2);
+    expect(omo.tracks("omo")).toBe(false);
   });
 
   for (const change of ["session", "removed", "agent", "stop", "replace", "truncate", "peer"] as const) {

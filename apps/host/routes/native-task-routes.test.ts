@@ -33,7 +33,7 @@ type Harness = typeof harnesses[number];
 function host(dir?: string, caller: Harness = "codex", worker: Harness = "codex") {
   const nativeTasks = new NativeTasks(dir);
   const state = { drive: true, readOnly: false, agentStarted: true, replaceWorker: false, session: "first", runtime: "r1", creates: 0, launches: 0, bridge: false,
-    workspace: "w", status: "idle", waiting: false, owner: true, fapDisabled: false, cwd: process.cwd() };
+    workspace: "w", status: "idle", background: false, failed: false, waiting: false, owner: true, fapDisabled: false, cwd: process.cwd() };
   const orders: string[] = [];
   const agents = { launch: async (pane: string, launch: { kind: string }) => {
     expect([pane, launch.kind]).toEqual(["B", worker]);
@@ -75,6 +75,8 @@ function host(dir?: string, caller: Harness = "codex", worker: Harness = "codex"
   const passiveSnapshot = async () => ({ herdr_lifetime: state.runtime, workspaces: [{ workspace_id: "w" }], tabs: [], agents: [], panes: ["A", "B"].map(id => ({
     pane_id: id, cwd: state.cwd, terminal_id: id === "B" && state.replaceWorker ? "other" : "terminal-" + id, workspace_id: id === "B" ? state.workspace : "w",
     tab_id: "tab-" + id, agent: id === "A" ? caller : worker, agent_status: id === "B" ? state.status : "idle",
+    ...(id === "B" && state.background ? { background_wait: true } : {}),
+    ...(id === "B" && state.failed ? { turn_failed: true } : {}),
     agent_session: (id === "A" ? caller : worker) !== "codex" ? null : { agent: "codex", kind: "id", value: state.session, selection: state.session, source: "ovis:codex" },
   })) });
   const core = { nativeTasks, sessions, agents, delegations, passiveSnapshot, broadcastAll() {} };
@@ -523,7 +525,8 @@ describe("native task lifecycle", () => {
     }));
 
   it("never sends to a busy, blocked, unverified, moved or replaced worker and never starts a replacement", async () => {
-    for (const change of [{ status: "working" }, { status: "blocked" }, { status: "unknown" }, { waiting: true }, { session: "" },
+    for (const change of [{ status: "working" }, { status: "blocked" }, { status: "unknown" }, { status: "paused" },
+      { status: "done", background: true }, { status: "idle", failed: true }, { waiting: true }, { session: "" },
       { session: "second" }, { workspace: "other" }, { runtime: "r2" }, { replaceWorker: true }]) {
       const { client, state, orders } = host(undefined, "codex", "agy");
       Object.assign(state, change);

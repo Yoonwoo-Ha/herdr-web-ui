@@ -1,3 +1,4 @@
+import { isAgentAtRest, isAgentBusy } from "../../../packages/protocol/agent-status.ts";
 import type { AgentStatus } from "../../../packages/protocol/protocol.ts";
 import type { RecognizedConversation } from "./conversation.ts";
 
@@ -17,7 +18,7 @@ const SOURCES: Record<string, RecognizedConversation["source"]> = {
 
 const STARTUP_MS = 30_000;
 
-interface Launch { source: RecognizedConversation["source"]; serial: number; at: number; rested: boolean }
+interface Launch { kind: string; source: RecognizedConversation["source"]; serial: number; at: number; rested: boolean }
 
 export class LaunchedAgents {
   private readonly panes = new Map<string, Launch>();
@@ -30,14 +31,41 @@ export class LaunchedAgents {
     const source = Object.hasOwn(SOURCES, kind) ? SOURCES[kind] : undefined;
     if (source === undefined) { this.panes.delete(paneId); return; }
     this.serial += 1;
-    this.panes.set(paneId, { source, serial: this.serial, at: now, rested: false });
+    this.panes.set(paneId, { kind, source, serial: this.serial, at: now, rested: false });
+  }
+
+  /** A confirmed prompt can arrive before the first idle report. A late
+   * receipt of an earlier launch cannot end the new one's startup. */
+  submitted(paneId: string, at = Date.now()): void {
+    const launch = this.panes.get(paneId);
+    if (launch && at >= launch.at) this.panes.delete(paneId);
+  }
+
+  /** The terminal persists across a move. A new program under its old ID starts fresh. */
+  moved(from: string, to: string): void {
+    if (from === to) return;
+    const launch = this.panes.get(from);
+    const agent = this.started.get(from);
+    // A confirmed first prompt removes startup suppression but leaves the
+    // newer launch registered at the destination until that agent exits.
+    if (launch && !this.panes.has(to) && !this.started.has(to)) this.panes.set(to, launch);
+    if (agent && !this.started.has(to)) this.started.set(to, agent);
+    this.panes.delete(from);
+    this.started.delete(from);
+  }
+
+  /** A change from the launched agent to a shell or another agent ends startup. */
+  left(paneId: string, previous: string | null | undefined): void {
+    if (!previous) return;
+    if (this.panes.get(paneId)?.kind === previous) this.panes.delete(paneId);
+    if (this.started.get(paneId) === previous) this.started.delete(paneId);
   }
 
   notBegun(paneId: string, status: AgentStatus | undefined, now = Date.now()): { source: RecognizedConversation["source"]; historyId: string } | null {
     const launch = this.panes.get(paneId);
     if (launch === undefined) return null;
-    const busy = status === "working" || status === "blocked";
-    if (!busy && (status === "idle" || status === "done")) launch.rested = true;
+    const busy = isAgentBusy(status);
+    if (isAgentAtRest(status)) launch.rested = true;
     if (busy && (launch.rested || now - launch.at > STARTUP_MS)) { this.panes.delete(paneId); return null; }
     return { source: launch.source, historyId: `unwritten:launch:${paneId}:${launch.serial}` };
   }

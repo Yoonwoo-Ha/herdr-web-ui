@@ -1,4 +1,6 @@
+import { isAgentAtRest } from "../../../packages/protocol/agent-status.ts";
 import { inputRowState, screenFromAnsi } from "../../../packages/protocol/input-row.ts";
+import { openCodeEditor } from "../../../packages/protocol/opencode-input.ts";
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import { checkQueueEditor, type QueueAgent } from "../../../packages/protocol/submit.ts";
 import { openCodeFlagVersion, openCodeInstalledVersion } from "../agents/opencode/opencode-service.ts";
@@ -35,7 +37,7 @@ export function copilotAfterPaste(screen: string): "idle" | "working" | "waiting
 }
 
 export function queuePane(pane: HerdrPane, agent: string | null, screen: string): HerdrPane {
-  if (pane.agent_status !== "idle" && pane.agent_status !== "done") return pane;
+  if (!isAgentAtRest(pane.agent_status)) return pane;
   return queueEditorWorking(agent, screen) ? { ...pane, agent_status: "working" } : pane;
 }
 
@@ -95,9 +97,9 @@ export function nativeQueueInput(agent: QueueAgent, context: PendingContextRead,
       return text === null ? "unknown" : text ? "draft" : "ready";
     }
     case "opencode": {
-      const bottom = findLastIndex(rows, line => /^\s*╹▀{10,}$/u.test(line));
-      if (bottom < 4 || !/^\s*┃ +.+ · /u.test(rows[bottom - 1]!) || !/\bctrl\+p commands\b/u.test(last)) return "unknown";
-      if (rows.slice(bottom - 4, bottom - 1).some(line => line.trim() !== "┃")) return "draft";
+      const editor = openCodeEditor(rows);
+      if (!editor?.model.includes(" · ") || !/\bctrl\+p commands\b/u.test(last)) return "unknown";
+      if (editor.state !== "empty") return "draft";
       const argv = context.processes?.foreground_processes?.find(entry => entry.pid === context.identity.processPid)?.argv;
       const v2 = openCodeFlagVersion(argv) === "2" || openCodeInstalledVersion(openCodeStateDir)?.startsWith("2.");
       return v2 && opencodeSessionOnScreen(pane) !== null && /\besc interrupt\b/u.test(last) ? "ready" : "unknown";

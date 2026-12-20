@@ -14,6 +14,7 @@
  * process and session in front when it is queued, and what herdr says of that agent at each event of the
  * pane after, so another session or process of the same kind gets none.
  */
+import { isAgentAtRest } from "../../../packages/protocol/agent-status.ts";
 import { type CodexServers } from "../approvals/codex-servers.ts";
 import { closeMention } from "../agents/common/command-driver.ts";
 import { agySelection } from "../panes/agy-selection.ts";
@@ -890,7 +891,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
     if (current.agent && ((!waitingCard && (waits || registry.waits(current.agent, screen))) || (pane.agent_status === "blocked" && !collapsed))) {
       throw new HerdrError("agent_blocked", "The agent is waiting for an answer in the terminal");
     }
-    if (current.agent && !["working", "idle", "done"].includes(pane.agent_status) && !collapsed && !waitingCard) {
+    if (current.agent && pane.agent_status !== "working" && !isAgentAtRest(pane.agent_status) && !collapsed && !waitingCard) {
       throw new HerdrError("agent_not_ready", "The agent's current input state is not known");
     }
     await stillInFront(paneId, current.processPid, identity ?? null, agentOnly, pane);

@@ -10,6 +10,7 @@ const edits = {
   "COL-2": ["if (newerThan(pane.pane_id, askedAt) || before === undefined", "if (before === undefined"],
   "COL-3": ["if (sameSet) {", "if (sameSet || paneIds.length > 1) {"],
   "COL-4": ["else if (gap) replayFor = generation;", "else if (gap) replayFor = null;"],
+  "COL-6": ["if (retired.has(parsed.paneId)) return;", ""],
   "COL-5": ["if (started || !refused) recovering = true;", "if (!started && !refused) recovering = true;"],
 } satisfies Record<Rule, [string, string]>;
 

@@ -1,3 +1,4 @@
+import { isAgentAtRest } from "../../../packages/protocol/agent-status.ts";
 import { agentSessionKey } from "../../../packages/protocol/live-session.ts";
 import { randomBytes } from "node:crypto";
 import type { HerdrPane, InteractivePrompt, PanePromptResponse, SessionSnapshot, SlashCommand } from "../../../packages/protocol/protocol.ts";
@@ -398,7 +399,7 @@ export async function commandOutcomes(paneId: string, pane: HerdrPane, prompt: I
     if (latest && pane.agent_status === "blocked" && !prompt && reader?.kind !== "result") sent.waitingSince ??= now;
     else sent.waitingSince = undefined;
     if (latest && sent.form?.interaction === "dialog" && !sent.dialogObserved && (!prompt || prompt.fallback)
-      && (pane.agent_status === "idle" || pane.agent_status === "done")) {
+      && isAgentAtRest(pane.agent_status)) {
       const content = dialogSettlingScreen(screen, sent.agent, readers);
       if (content === dialogSettlingScreen(sent.screen, sent.agent, readers)) sent.settled = undefined;
       else if (sent.settled?.screen !== content) sent.settled = { screen: content, since: now };

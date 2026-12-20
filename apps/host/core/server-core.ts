@@ -133,7 +133,7 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
     observed: (message) => delegations.observe(message), paneGone: (paneId) => delegations.paneGone(paneId) });
   // the hub's one herdr lifetime: a pane ID the herdr before used names no pane of the next one
   sessions.lifetime.onReplace(() => { watchedOpenCode = new OpenCodePromptState(); watchedOmp = new Map(); promptWatch.replaced(); delegations.runtimeReplaced(); });
-  const { push, alertWebhook, currentHerdrLifetime, countVisit, machines, broadcastAll, logPushError, collector, waitTimer, hookTurn, contextChanged } = status;
+  const { push, alertWebhook, currentHerdrLifetime, countVisit, machines, broadcastAll, logPushError, collector, hookTurn, contextChanged } = status;
   function batchUntilReadStarts(read: () => Promise<SessionSnapshot>) {
     let queued: Promise<SessionSnapshot> | undefined;
     return () => queued ??= setImmediate().then(() => {
@@ -248,13 +248,6 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
       promptWatch.stop();
       clearInterval(outputTimer);
       collector.stop();
-      status.omo.stop();
-      status.gjc.stop();
-      status.letta.stop();
-      status.claudeAgents.stop();
-      status.opencodeAgents.stop();
-      clearInterval(waitTimer);
-      status.plans.stop();
       const stoppingMachines = machines?.stop();
       beforeTerminals();
       for (const client of clients) killWatches(client);

@@ -6,8 +6,9 @@ import { parseSourceFile, printNode } from "./ts-api.ts";
 
 export const pinsFile = ".claude/skills/verify-status-collector/pins.json";
 const declarations = {
+  "packages/protocol/agent-status.ts": ["isAgentAtRest", "isAgentBusy", "statusTime"],
   "apps/host/herdr-host/herdr-lifetime.ts": ["HerdrLifetime"],
-  "apps/host/herdr-host/collector.ts": ["parseStatusFrame", "parseFocusFrame", "parseStructureFrame", "collectorLifetime", "resilientSubscription", "startStatusCollector"],
+  "apps/host/herdr-host/collector.ts": ["nonempty", "statusData", "parseStatusFrame", "parseFocusFrame", "parseStructureFrame", "collectorLifetime", "resilientSubscription", "startStatusCollector"],
   "apps/host/herdr/client.ts": ["subscribeEvents"],
   "apps/host/herdr/runtime-select.ts": ["subscribeRuntime"],
   "apps/host/herdr/wire.ts": ["wireSubscription"],

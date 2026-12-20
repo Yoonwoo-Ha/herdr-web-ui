@@ -363,9 +363,9 @@ describe("the pane canvas on a PC the Herdr app lays out", () => {
     expect(asking()).toHaveLength(0);
   });
 
-  it("asks before the title's Close stops a working or blocked agent, as the menu's Close does", async () => {
-    for (const agent_status of ["working", "blocked"] as const) {
-      const busy: SessionSnapshot = { ...snapshot, panes: [snapshot.panes[0]!, { ...snapshot.panes[1]!, agent_status }] };
+  it("asks before the title's Close stops a working, blocked or background agent, as the menu's Close does", async () => {
+    for (const state of [{ agent_status: "working" }, { agent_status: "blocked" }, { agent_status: "done", background_wait: true }] as const) {
+      const busy: SessionSnapshot = { ...snapshot, panes: [snapshot.panes[0]!, { ...snapshot.panes[1]!, ...state }] };
       expect(await pressClose(busy, "p2")).toEqual([]);
       expect(asking()).toHaveLength(1);
       // the pressed Close holds the focus before the confirmation opens, so Cancel hands it back there (Safari focuses no clicked button)

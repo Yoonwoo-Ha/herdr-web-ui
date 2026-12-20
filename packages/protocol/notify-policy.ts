@@ -1,3 +1,4 @@
+import { isAgentBusy } from "./agent-status.ts";
 import type { AgentStatus, PaneInfo, TabInfo } from "./runtime-api.ts";
 import { MAX_LABEL_CHARS } from "./labels.ts";
 import { HC_OTHER_WORKSPACE_ID, paneStorageId } from "./machines.ts";
@@ -11,7 +12,7 @@ export function shouldNotifyStatus(previous: AgentStatus | undefined, next: Agen
 }
 
 export function alertStatus(status: AgentStatus, backgroundWorkRuns: boolean | undefined): AgentStatus {
-  return backgroundWorkRuns === true && status !== "working" && status !== "blocked" ? "working" : status;
+  return backgroundWorkRuns === true && !isAgentBusy(status) ? "working" : status;
 }
 
 export function paneTitle(pane: Pick<PaneInfo, "pane_id" | "cwd" | "terminal_title" | "terminal_title_stripped">): string {
@@ -51,7 +52,7 @@ const STATUS_BODY: Readonly<Record<string, string>> = {
 };
 
 export function statusNotificationBody(status: AgentStatus): string {
-  return STATUS_BODY[status] ?? String(status);
+  return Object.hasOwn(STATUS_BODY, status) ? STATUS_BODY[status]! : String(status);
 }
 
 export const ENDED_NOTIFICATION_BODY = "terminal ended";

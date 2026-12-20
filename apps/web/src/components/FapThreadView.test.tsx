@@ -246,6 +246,7 @@ describe("FapThreadView", () => {
     expect(page.container.textContent).toContain("Plan (1/2)");
     expect(page.container.textContent).toContain("Lint helper");
     expect(page.container.textContent).toContain("Run deploy script?");
+    expect(page.container.querySelector(".fap-header .fap-status-pill")?.getAttribute("data-status")).toBe("blocked");
     expect(page.container.querySelector('[data-testid="fap-request-subject"]')?.textContent).toContain("./scripts/deploy.sh --prod");
     expect(page.container.querySelector('[data-testid="fap-request-digest"]')?.textContent).toContain("sha256:deploy123");
     expect(page.container.querySelector('[data-testid="fap-usage-badge"]')?.textContent).toContain("50.0k / 200.0k (25%)");
@@ -301,6 +302,7 @@ describe("FapThreadView", () => {
     await act(async () => fake.reply(answerCall["id"], { kind: "ok" }));
     expect(page.container.querySelector('[data-request-id="req-42"]')).toBeNull();
 
+    expect(page.container.querySelector(".fap-header .fap-status-pill")?.getAttribute("data-status")).toBe("running");
     // Test optimistic Stop -> "Interrupting..." before RPC reply
     const stopBtn = findButton("Stop");
     expect(stopBtn).toBeDefined();
@@ -592,6 +594,7 @@ describe("FapThreadView", () => {
       "historical failure notice",
     );
     expect(notice.textContent).toContain("Historical crash");
+    expect(page.container.querySelector(".fap-header .fap-status-pill")?.getAttribute("data-status")).toBe("failed");
     expect(notice.getAttribute("role")).toBe("status");
     expect(page.window.document.querySelector('[role="alert"]')).toBeNull();
     expect(liveEvents).toEqual([]);

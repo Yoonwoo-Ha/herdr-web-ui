@@ -77,6 +77,12 @@ function standIn(result: unknown) {
   return peer((request, { socket }) => socket.end(`${JSON.stringify({ id: request.id, result })}\n`));
 }
 
+it("keeps pane evidence when a legacy session snapshot omits its agent roster", async () => {
+  const { agents: _agents, ...snapshot } = fullSnapshot(1, 1, 1);
+  const { path } = await standIn({ snapshot });
+  expect(await sessionSnapshot(path)).toEqual({ ...snapshot, agents: [] });
+});
+
 async function swapPeer() {
   const state = {
     focus: "elsewhere", changed: true, failRestore: false, failSwap: false,

@@ -80,3 +80,28 @@ describe("coreModel, rootless blocked child status records (herdr-core 74d904e)"
     ]);
   });
 });
+
+const address = "t1";
+const start = () => coreModel({ firstTurn: terminal => terminal.turn ?? 0, host: "linux" });
+
+it("discards a lost program's work, foreground and seen label when the terminal restarts in place", () => {
+  const model = start();
+  model.seed([{ address, turn: 8, labels: { "herdr.seen": "4" }, status: { app: "codex", state: "working" } }]);
+  model.event({ type: "lost", terminal: address });
+  model.event({ type: "restarted", terminal: address, data: {
+    address, turn: 0, labels: { "herdr.seen": "0" }, status: null, foreground: { name: "claude", pid: 27, argv: ["claude"] },
+  } });
+  const idle = model.event({ type: "status", terminal: address, data: { status: { state: "idle" }, status_ms: 501 } });
+  expect(idle).toMatchObject([{ type: "status", terminal: address, shown: "idle", agent: "claude", core_status_time: { state: "idle", status_ms: 501 } }]);
+  expect(model.event({ type: "turn", terminal: address, data: { turn: 1 } })).toMatchObject([{ type: "status", shown: "done" }]);
+});
+
+it("requests a refresh when a new terminal's first event clears its question or progress", () => {
+  for (const type of ["created", "restarted"]) {
+    const model = start();
+    model.seed([]);
+    model.event({ type, terminal: address, data: { address, status: { app: "codex", state: "blocked", kind: "question", progress: 4 } } });
+    const next = model.event({ type: "status", terminal: address, data: { status: { app: "codex", state: "working" } } });
+    expect(next.map(change => change.type)).toEqual(["updated", "status"]);
+  }
+});

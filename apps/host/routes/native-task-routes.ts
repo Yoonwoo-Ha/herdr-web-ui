@@ -1,10 +1,11 @@
+import { isAgentAtRest } from "../../../packages/protocol/agent-status.ts";
 import { createHash } from "node:crypto";
 import {
   ARTIFACT_LIMIT, ARTIFACT_PATH, type WorkerArtifact, TASK_AGENTS, TASK_ARTIFACT_MAX, TASK_PATH, TASK_REPORT_MAX, TASK_WAIT_MS, WORKER_PATH, type WorkerLaunch, type WorkerOpened,
   validBackgroundTask, validTaskParent, type TaskAgent, type TaskAssignRequest, type TaskReport, type TaskStart,
 } from "../../../packages/protocol/native-task.ts";
 import { DELEGATION_ENDED } from "../../../packages/protocol/delegation.ts";
-import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
+import type { HerdrPane, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { firstMessageFault, hasNoControlCharacters } from "../../../packages/protocol/launch-rules.ts";
 import { agentOf, DelegationRefused, NativeTaskError, pinTarget } from "../core/index.ts";
 import { agyFirstTask } from "../panes/agy-selection.ts";
@@ -133,7 +134,11 @@ async function openOnPc(route: RouteRequest): Promise<Response> {
   } finally { leave?.(); }
 }
 
-const available = (status: string) => status === "idle" || status === "done";
+/** A background turn can resume by itself. A hook can also show a failure
+ * while the terminal is still working. Neither is proof of a reusable worker. */
+function workerAtRest(pane: HerdrPane | undefined): boolean {
+  return !!pane && isAgentAtRest(pane.agent_status) && !pane.background_wait && !pane.turn_failed;
+}
 
 /** Reuse only the selected conversation. A refusal never falls back to a new worker. */
 async function existingWorker(snapshot: SessionSnapshot, workspaceId: string, input: TaskAssignRequest) {
@@ -143,7 +148,7 @@ async function existingWorker(snapshot: SessionSnapshot, workspaceId: string, in
   if (!target || target.pin.binding !== input.target) {
     return { failure: { state: "needs_terminal" as const, reason: "task_target_changed" } };
   }
-  if (!available(target.status)) return { failure: { state: "needs_terminal" as const, reason: "task_worker_busy" } };
+  if (!workerAtRest(pane)) return { failure: { state: "needs_terminal" as const, reason: "task_worker_busy" } };
   return { to, terminal: target.pin.terminal, target };
 }
 
@@ -177,7 +182,7 @@ async function handoff(route: RouteRequest, input: TaskStart | TaskAssignRequest
     if (allowed() && parent && current.herdr_lifetime === snapshot.herdr_lifetime && target.agent === input.agent
       && worker?.agent === input.agent && parent.workspace_id === source.workspace_id && worker.workspace_id === source.workspace_id) {
       // Check again after pinning. Another request may have reserved this worker before its TUI shows activity.
-      if ("target" in input && (!available(worker.agent_status)
+      if ("target" in input && (!workerAtRest(worker)
         || delegations.list(to).some(d => d.to === to && !DELEGATION_ENDED.has(d.state)))) {
         tasks.opening(id, { state: "needs_terminal", reason: "task_worker_busy" });
         return;

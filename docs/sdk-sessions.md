@@ -26,6 +26,11 @@ The list uses the sidebar's agent selection rules and a passive roster read. An 
 stays in `terminals.list`. A pane ID always addresses its current occupant, even after a session
 switch. A saved conversation has its own ID.
 
+Each row keeps the host's original `status` and provides `displayStatus` for the
+[pane badge](agent-status.md). A failed turn can report `idle`, and a turn with background
+work left can report `done`. Their badges are `failed` and `waiting`. A status alone cannot
+identify the conversation or authorize a send.
+
 Use the SDK in a Bun script in this workspace to read both views of one pane.
 
 ```ts
@@ -214,8 +219,10 @@ conversation and prompt changes without attaching a terminal. After a `missed` e
 use the next snapshot and read the conversation again. A move refreshes the original
 address. Select the new pane ID to follow the move. If the socket closes during recovery,
 the stream raises `resync_failed`. A close before the first snapshot raises
-`snapshot_failed`. A status update with no reliable order relative to a snapshot
-counts as missed. If the host ends the prompt watch, the stream raises
+`snapshot_failed`. A buffered status with no reliable order relative to a snapshot
+counts as missed. The stream also reports a gap when a known terminal, runtime or
+conversation changes while frames are buffered. It ignores malformed status frames
+and lower finish counters within the same finish epoch. If the host ends the prompt watch, the stream raises
 `prompt_watch_ended`. Reselect the session, reopen its stream and read the current prompt.
 
 ```ts
@@ -347,7 +354,7 @@ selected pane ID and the complete current target from the same `sessions.list` r
 ```ts
 const worker = (await pc.sessions.list()).find(row => row.paneId === selectedPaneId)
 if (worker?.agent !== "agy" || worker.workspaceId !== own.workspaceId || !worker.target
-    || !["idle", "done"].includes(worker.status)) throw new Error("Check the selected tab in Terminal")
+    || !["idle", "done"].includes(worker.displayStatus ?? worker.status)) throw new Error("Check the selected tab in Terminal")
 const key = crypto.randomUUID()
 const task = await pc.tasks.assign({
     from: own.paneId, to: worker.paneId, agent: worker.agent, target: worker.target, key,
@@ -358,7 +365,8 @@ const next = await pc.tasks.wait(task.id, { waitMs: 60000 })
 
 `tasks.assign` checks the existing selection without launching an agent or sending approval keys.
 It returns a task ID just like `tasks.start`. Check the task for `needs_terminal` if the worker
-is busy or has changed. Reuse the same key and exact request after a lost response. For a plain
+is busy or has changed. A background wait or an unresolved failure also prevents reuse.
+Reuse the same key and exact request after a lost response. For a plain
 reply without a worker report, use [sessions.delegate](#hand-a-task-to-another-agent).
 
 If a new Agy launch ends with `task_folder_trust`, Ovis has sent no task. Once you decide to

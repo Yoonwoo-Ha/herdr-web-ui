@@ -6,6 +6,7 @@ import { DOUBLE_ESCAPE_GAP_MS, hermesCtrlCTooSoon, stopKey } from "./hermesStop.
 import { frameRows } from "./terminalScreen.ts";
 import type { Translate } from "./i18n.ts";
 import { markTyped, type HerdrSocket } from "./ws.ts";
+import { isAgentBusy } from "../../../../packages/protocol/agent-status.ts";
 import type { AgentStatus } from "../../../../packages/protocol/protocol.ts";
 
 export interface TypedKeysDeps {
@@ -69,7 +70,7 @@ export function useTypedKeys(deps: TypedKeysDeps) {
   // when this pane last sent Hermes a Ctrl+C: status flicker or a quick new turn resets the
   // guard above, so a second Ctrl+C inside Hermes' 2 s force-quit window is refused by time
   const hermesCtrlCAtRef = useRef<number | null>(null);
-  useEffect(() => { if (agentStatus !== "working" && agentStatus !== "blocked") hermesStopSentRef.current = false; }, [agentStatus]);
+  useEffect(() => { if (!isAgentBusy(agentStatus)) hermesStopSentRef.current = false; }, [agentStatus]);
   useEffect(() => { hermesStopSentRef.current = false; hermesCtrlCAtRef.current = null; }, [paneId, agent]);
   // the second Escape of a two-Escape Stop, still to be sent: it belongs to the pane and connection of the first
   const secondEscapeRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -80,7 +81,7 @@ export function useTypedKeys(deps: TypedKeysDeps) {
   // one terminal serves the pane it is switched to: a pending Escape must not follow it there
   useEffect(() => dropSecondEscape, [paneId, agent, dropSecondEscape]);
   useEffect(() => {
-    if (agentStatus !== "working" && agentStatus !== "blocked") dropSecondEscape();
+    if (!isAgentBusy(agentStatus)) dropSecondEscape();
   }, [agentStatus, dropSecondEscape]);
   const abortTurn = useCallback(() => {
     const term = termRef.current;

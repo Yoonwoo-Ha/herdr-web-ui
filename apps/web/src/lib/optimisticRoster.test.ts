@@ -135,6 +135,22 @@ describe("OptimisticRosterStore", () => {
     expect(store.stableTerminalId("local", "w3:p1", "real-term-2")).toBe("real-term-2");
   });
 
+  it("keeps provisional agents unconfirmed across a workspace, tab and split until the first report", () => {
+    const base = makeSnapshot();
+    store.injectProvisionalWorkspace("local", { workspaceId: "w3", paneId: "new", label: "work", agent: "codex" });
+    store.injectProvisionalTab("local", { workspaceId: "w1", paneId: "tab", agent: "claude" });
+    store.injectProvisionalPane("local", { workspaceId: "w1", tabId: "w1:t1", paneId: "split", agent: "pi" });
+    const projected = store.applyToSnapshot("local", base);
+    for (const id of ["new", "tab", "split"]) {
+      expect(projected.panes.find(p => p.pane_id === id)?.agent_status).toBe("unknown");
+      expect(projected.agents.find(p => p.pane_id === id)?.agent_status).toBe("unknown");
+    }
+    expect(projected.workspaces.find(w => w.workspace_id === "w3")?.agent_status).toBe("unknown");
+    const real = { ...base, panes: [...base.panes, { ...makePane("split", "w1", "w1:t1"), agent: "pi", agent_status: "blocked" }] };
+    store.reconcileMachines([makeMachine(real)]);
+    expect(store.applyToSnapshot("local", real).panes.find(p => p.pane_id === "split")?.agent_status).toBe("blocked");
+  });
+
   it("injects provisional worktree inheriting repository metadata from source workspace", () => {
     const repoWorktree = { repo_key: "rk1", repo_name: "ovis", repo_root: "/repo", checkout_path: "/repo", is_linked_worktree: false };
     const mainWs = makeWorkspace("w1", 1, 1, repoWorktree);

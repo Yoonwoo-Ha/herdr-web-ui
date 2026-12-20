@@ -1,3 +1,4 @@
+import { isAgentBusy } from "../../../../packages/protocol/agent-status.ts";
 import type { AgentStatus } from "../../../../packages/protocol/protocol.ts";
 import { alertsAllow, shouldNotifyStatus, type AlertPrefs } from "../../../../packages/protocol/notify-policy.ts";
 import { LOCAL_MACHINE, paneStorageId } from "../../../../packages/protocol/machines.ts";
@@ -63,9 +64,8 @@ export function seedStatuses(
 }
 
 export function trackTurn(started: Map<string, number>, key: string, previous: AgentStatus | undefined, next: AgentStatus, now: number): number | null {
-  const busy = (value: AgentStatus | undefined): boolean => value === "working" || value === "blocked";
-  if (busy(next)) {
-    if (previous !== undefined && !busy(previous)) started.set(key, now);
+  if (isAgentBusy(next)) {
+    if (previous !== undefined && !isAgentBusy(previous)) started.set(key, now);
     return null;
   }
   const since = started.get(key);

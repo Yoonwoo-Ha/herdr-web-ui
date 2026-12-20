@@ -1,7 +1,7 @@
 import type { AgentStatus, HerdrPane } from "../../../packages/protocol/protocol.ts";
 import type { StatusCollectorHandlers } from "../../../apps/host/herdr-host/collector.ts";
 
-export type Rule = "COL-1" | "COL-2" | "COL-3" | "COL-4" | "COL-5";
+export type Rule = "COL-1" | "COL-2" | "COL-3" | "COL-4" | "COL-5" | "COL-6";
 export interface Reading {
   readonly asked: number; // action number, not wall time (two asks can share a millisecond)
   readonly stream: number | undefined; // live status connection when asked
@@ -18,6 +18,7 @@ export class Observations {
   outage = false;
   readonly told = new Map<string, AgentStatus>();
   private readonly known = new Map<string, AgentStatus>();
+  private readonly closed = new Set<string>();
   private readonly due = new Map<string, number>();
   private readonly delivered = new Map<string, { at: number; revision: number }>();
   readonly failures = new Map<Rule, string>();
@@ -38,6 +39,7 @@ export class Observations {
     onStructureChange() {},
     onFocus() {},
     onPaneEnded() {},
+    onPaneClosed: id => { this.closed.add(id); },
     onBaseline: (panes, newer) => {
       for (const p of panes) if (!newer.has(p.pane_id)) {
         this.told.set(p.pane_id, p.agent_status);
@@ -54,6 +56,7 @@ export class Observations {
       }
     },
     onStatus: (id, status, _agent, replay) => {
+      if (this.closed.has(id)) this.failures.set("COL-6", `${id} told ${status} after its close was delivered`);
       const source = replay ? this.reading?.panes.find(p => p.pane_id === id) : this.event;
       if (!source || source.pane_id !== id || source.agent_status !== status) {
         // reconcile catches exceptions thrown by a handler; fail outside that catch.

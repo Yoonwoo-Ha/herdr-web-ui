@@ -10,6 +10,8 @@
  * apps/host/panes/prompt.ts claudeInputBox.
  */
 
+import { openCodeBounds } from "./opencode-input.ts";
+
 export type InputRowState = "ready" | "covered" | "draft" | "gone" | "unknown";
 
 export interface ScreenCell {
@@ -382,8 +384,8 @@ export const grokInputRow: InputRowRecognizer = (screen) => {
 
 /**
  * The agents whose input row is known, by herdr's agent name (OmO's own, not the `pi` herdr labels
- * it with). OpenCode is not here: only its home screen was recorded, not the in-session layout most
- * of its screens open over. Neither is Command Code, which was not recorded.
+ * it with). OpenCode's recorded editor can identify a draft. Returning from a command's
+ * screen needs separate evidence that the command closed.
  */
 const RECOGNIZERS: Readonly<Record<string, InputRowRecognizer>> = {
   claude: claudeInputRow,
@@ -456,20 +458,11 @@ const kimiInputRow: InputRowRecognizer = (screen, typed) => boxRow(screen, /^\s*
 /** Gemini CLI 0.68.0: `> ` between a row of `▄` and one of `▀`, its placeholder grey behind a drawn cursor. */
 const geminiInputRow: InputRowRecognizer = (screen, typed) => boxRow(screen, /^\s*> ?/, /^▄+$/, /^▀+$/, typed);
 
-/**
- * Kilo 7.8.27 and OpenCode 2.4.3, which Kilo forks: rows starting with `┃` over a `╹▀…` row, home screen and session
- * alike; the last of them is its agent and model, the ones above it the editor (its command list too, drawn there once
- * `/` is typed).
- */
 const kiloInputRow: InputRowRecognizer = (screen, typed) => {
-  const text = (index: number): string => screen.rows[index]!.text;
-  let end = screen.rows.length - 1;
-  while (end >= 0 && !/^\s*╹▀+$/.test(text(end))) end--;
-  if (end < 2) return "gone";
-  let start = end;
-  while (start > 0 && /^\s*┃/.test(text(start - 1))) start--;
+  const box = openCodeBounds(screen.rows.map(row => row.text));
+  if (!box) return "gone";
+  const { start, end } = box;
   const editor = screen.rows.slice(start, end - 1);
-  if (editor.length === 0) return "gone";
   const cells = editor.flatMap((row) => cellsFrom(row, row.text.indexOf("┃") + 1));
   if (cells.every(blank)) return "ready";
   typed?.push(...cells);
@@ -520,7 +513,8 @@ const TYPED_COLOURS: Readonly<Record<string, readonly string[]>> = {
   maki: ["2;191;189;182"],
   gemini: ["2;255;255;255"],
   kilo: ["2;250;250;249"],
-  opencode: ["2;255;255;255"],
+  // The default theme's input text in 2.2.2 and 2.4.3, respectively.
+  opencode: ["2;238;238;238", "2;255;255;255"],
 };
 
 export function readsTypedDraft(agent: string | null | undefined): boolean {

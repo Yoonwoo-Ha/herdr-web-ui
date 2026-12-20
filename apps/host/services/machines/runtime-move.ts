@@ -1,3 +1,4 @@
+import { isAgentAtRest } from "../../../../packages/protocol/agent-status.ts";
 import { lstatSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { herdrConfigPath } from "../../../../packages/hc/config-file.ts";
@@ -101,7 +102,7 @@ async function verdictOf(pane: PaneInfo, facts: MoveFacts, claimed: Set<string>,
   }
   if (pane.agent_status === "blocked") return { kind: "busy", reason: "agent_waiting", agent, command: null };
   // unknown is not idle: only an agent herdr says is done with its turn is ended
-  if (pane.agent_status !== "idle" && pane.agent_status !== "done") return { kind: "busy", reason: "agent_working", agent, command: null };
+  if (!isAgentAtRest(pane.agent_status)) return { kind: "busy", reason: "agent_working", agent, command: null };
   if (facts.holdsPending(pane.pane_id)) return { kind: "busy", reason: "agent_working", agent, command: null };
   if (!Object.hasOwn(EXIT_COMMANDS, agent)) return { kind: "needs_you", agent };
   // the exit is sent as a message: only into an input line read empty, or text typed there would go with it

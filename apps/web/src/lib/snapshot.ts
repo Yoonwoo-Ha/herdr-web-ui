@@ -1,46 +1,65 @@
+import { differentStatusOwner } from "../../../../packages/protocol/agent-status.ts";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
-import type { AgentStatus, CoreStatusTime, HerdrPane, PaneContext, PlanSummary, ServerMessage, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
+import { PaneFinishCounters, snapshotAfterStatuses, type PaneStatusMessage } from "../../../../packages/protocol/pane-status.ts";
+import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 
 /** Time the PC already waited for herdr, as told by both the roster and the terminal socket. */
 export function snapshotTimeoutMs(error: string | null | undefined): number {
   return Number(/^herdr session\.snapshot timed out after (\d+)ms$/.exec(error ?? "")?.[1] ?? 0);
 }
 
-const samePlan = (a: PlanSummary | undefined, b: PlanSummary | undefined): boolean =>
-  a === b || (a !== undefined && b !== undefined && a.done === b.done && a.total === b.total && a.current === b.current);
-
-export function applyPaneStatus(snapshot: SessionSnapshot, paneId: string, status: AgentStatus, background?: number, waiting = false, plan?: PlanSummary | null, finishId?: number, finishEpoch?: string, context?: PaneContext | null, changedAt?: number, coreTime?: CoreStatusTime, failed = false): SessionSnapshot {
-  const epochChanged = snapshot.finish_epoch !== finishEpoch;
-  let paneChanged = epochChanged;
-  const panes = snapshot.panes.map((pane: HerdrPane) => {
-    if (pane.pane_id !== paneId) {
-      if (!epochChanged) return pane;
-      const { finish_id: _finish, ...rest } = pane;
-      return rest;
-    }
-    const tasks = background === undefined ? pane.background_tasks : background > 0 ? background : undefined;
-    const progress = plan === undefined ? pane.plan : plan ?? undefined;
-    const filled = context === undefined ? pane.context : context ?? undefined;
-    // a frame without a time keeps the pane's: only a frame that changes the status names one
-    const changed = changedAt ?? pane.changed_at;
-    const time = coreTime ?? (pane.agent_status === status ? pane.core_status_time : undefined);
-    if (pane.agent_status === status && pane.changed_at === changed && pane.core_status_time?.state === time?.state && pane.core_status_time?.status_ms === time?.status_ms && pane.finish_id === finishId && pane.background_tasks === tasks && (pane.background_wait === true) === waiting && (pane.turn_failed === true) === failed && samePlan(pane.plan, progress) && pane.context?.used === filled?.used && pane.context?.window === filled?.window) return pane;
-    paneChanged = true;
-    const { background_tasks: _before, background_wait: _waited, turn_failed: _failed, plan: _plan, context: _context, finish_id: _finish, copilot_processing: processing, core_status_time: _time, ...rest } = pane;
-    const started = status === "working" && pane.agent_status !== "working";
-    const sample = started && processing === false ? undefined : processing;
-    return { ...rest, agent_status: status, ...(time ? { core_status_time: time } : {}), ...(changed === undefined ? {} : { changed_at: changed }), ...(sample === undefined ? {} : { copilot_processing: sample }), ...(finishId === undefined ? {} : { finish_id: finishId }), ...(tasks === undefined ? {} : { background_tasks: tasks }), ...(waiting ? { background_wait: true as const } : {}), ...(failed ? { turn_failed: true as const } : {}), ...(progress === undefined ? {} : { plan: progress }), ...(filled === undefined ? {} : { context: filled }) };
-  });
-  if (!paneChanged) return snapshot;
-  const agents = snapshot.agents.map((agent) =>
-    agent.pane_id === paneId && agent.agent_status !== status ? { ...agent, agent_status: status } : agent,
-  );
-  return { ...snapshot, finish_epoch: finishEpoch, panes, agents };
+/** A PC's roster row with a pushed status applied, retaining identity on a repeated frame. */
+export function machineWithPaneStatus(machine: Machine, message: PaneStatusMessage): Machine {
+  return machineWithPaneStatuses(machine, [message]);
 }
 
-/** A PC's row with one pane-status message applied to its snapshot; the same row when it changes nothing. */
-export function machineWithPaneStatus(machine: Machine, message: Extract<ServerMessage, { type: "pane-status" }>): Machine {
-  if (!machine.snapshot) return machine;
-  const snapshot = applyPaneStatus(machine.snapshot, message.pane_id, message.agent_status, message.background_tasks, message.background_wait === true, message.plan, message.finish_id, message.finish_epoch, message.context, message.changed_at, message.core_status_time, message.turn_failed === true);
+/**
+ * A held frame names only a pane. A replacement bridge's own epoch identifies
+ * its frames. Within an epoch, a confirmed handoff makes the old frames
+ * ambiguous for that pane alone. A more precise source for the same session
+ * still describes the original conversation.
+ */
+function replayable(before: SessionSnapshot, next: SessionSnapshot, messages: readonly PaneStatusMessage[]) {
+  if (next.finish_epoch && before.finish_epoch && next.finish_epoch !== before.finish_epoch) {
+    return messages.filter(frame => frame.finish_epoch === next.finish_epoch);
+  }
+  if (before.herdr_lifetime && next.herdr_lifetime && before.herdr_lifetime !== next.herdr_lifetime) return [];
+  const previous = new Map(before.panes.map(pane => [pane.pane_id, pane]));
+  const replaced = new Set<string>();
+  for (const pane of next.panes) {
+    const old = previous.get(pane.pane_id);
+    if (old && differentStatusOwner(old, pane)) replaced.add(pane.pane_id);
+  }
+  return replaced.size ? messages.filter(frame => !replaced.has(frame.pane_id)) : messages;
+}
+
+export function machineWithPaneStatuses(machine: Machine, messages: readonly PaneStatusMessage[], before?: SessionSnapshot | null): Machine {
+  if (!machine.snapshot || !messages.length) return machine;
+  const current = before && before !== machine.snapshot ? replayable(before, machine.snapshot, messages) : messages;
+  const snapshot = snapshotAfterStatuses(machine.snapshot, current);
   return snapshot === machine.snapshot ? machine : { ...machine, snapshot };
+}
+
+/**
+ * Alerts are immediate, rendering waits for the next paint. Track only the
+ * counters of this PC's current burst so both consumers reject the same late
+ * frames. The full reducer still applies the messages to the latest roster.
+ */
+export class PaneStatusBuffer {
+  readonly messages: PaneStatusMessage[] = [];
+  private readonly counters: PaneFinishCounters;
+
+  constructor(private readonly snapshot: Machine["snapshot"]) {
+    this.counters = new PaneFinishCounters(snapshot);
+  }
+
+  apply(machine: Machine): Machine {
+    return machineWithPaneStatuses(machine, this.messages, this.snapshot);
+  }
+
+  add(message: PaneStatusMessage): boolean {
+    if (!this.counters.accept(message)) return false;
+    this.messages.push(message);
+    return true;
+  }
 }

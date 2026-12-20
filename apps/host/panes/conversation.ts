@@ -27,6 +27,7 @@
  *   byte offset: its cursors name rows, and it pages and caches on its own.
  */
 
+import { isAgentBusy } from "../../../packages/protocol/agent-status.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, fstatSync, readFileSync, realpathSync, statSync, type Stats } from "node:fs";
 import { stat as statAsync } from "node:fs/promises";
@@ -281,7 +282,7 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
     if (pane.agent === "codex" && error.message === "no_session_path") {
       const empty = servedConnection(paneId)?.unwrittenSelection();
       if (empty && pane.agent_session?.selection === empty.selection && pane.agent_session.value === empty.threadId
-        && pane.agent_status !== "working" && pane.agent_status !== "blocked") {
+        && !isAgentBusy(pane.agent_status)) {
         if (page.before !== undefined || page.since !== undefined || page.from !== undefined) throw new HistoryChanged();
         return notBegun("codex-transcript", `unwritten:codex:${empty.threadId}`, { model: null, reasoning_effort: null });
       }
@@ -305,20 +306,20 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
       if (pane.agent === "codex" && page.before === undefined && page.since === undefined && page.from === undefined) {
         const text = await bottomViewport(paneId);
         const screen = startScreenMetadata("codex-transcript", text);
-        if (error.message === "no_session_path" && screen.model !== null && pane.agent_status !== "working" && pane.agent_status !== "blocked") {
+        if (error.message === "no_session_path" && screen.model !== null && !isAgentBusy(pane.agent_status)) {
           const fresh = await codexFreshSession(paneId, [pane.cwd ?? "", pane.foreground_cwd ?? ""], codexHome, text);
           if (fresh !== null) return await notBegun("codex-transcript", fresh, screen);
         }
         if (screen.model !== null) throw new ConversationUnavailable(error.message, screen);
       }
-      if (pane.agent === "agy" && error.message === "no_session_path" && page.before === undefined && page.since === undefined && page.from === undefined && pane.agent_status !== "working" && pane.agent_status !== "blocked") {
+      if (pane.agent === "agy" && error.message === "no_session_path" && page.before === undefined && page.since === undefined && page.from === undefined && !isAgentBusy(pane.agent_status)) {
         // the model comes from the frame proven to be the unused start screen, not a later read
         const text = await agyStartScreen(paneId);
         const fresh = await agyFreshSession(pane, text);
         if (fresh !== null) return await notBegun("agy-transcript", fresh, startScreenMetadata("agy-transcript", text));
       }
       // an OpenCode at its home screen, which herdr reports no session for until the first prompt (#3600)
-      if (pane.agent === "opencode" && (pane.agent_session == null || pane.agent_session.source === OPENCODE_LAST_SEEN_SOURCE) && error.message === "no_session_id" && page.before === undefined && page.since === undefined && page.from === undefined && pane.agent_status !== "working" && pane.agent_status !== "blocked") {
+      if (pane.agent === "opencode" && (pane.agent_session == null || pane.agent_session.source === OPENCODE_LAST_SEEN_SOURCE) && error.message === "no_session_id" && page.before === undefined && page.since === undefined && page.from === undefined && !isAgentBusy(pane.agent_status)) {
         const fresh = await opencodeFreshSession(pane, await bottomViewport(paneId), opencodeDb ?? opencodeDatabasePath());
         if (fresh !== null) return await notBegun("opencode-transcript", fresh, { model: null, reasoning_effort: null }, true);
       }
@@ -504,7 +505,7 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
     : resolved.source === "pi-transcript" || resolved.source === "cmd-transcript" || resolved.source === "omp-transcript" ? realpathSync(resolved.path) : null;
   const status = snapshot.panes.find((pane) => pane.pane_id === paneId)?.agent_status;
   if (resolved.source === "grok-transcript" && answer.turns.length === 0 && page.before === undefined
-    && (status === "working" || status === "blocked")) {
+    && isAgentBusy(status)) {
     let revision: string | null = null;
     try { revision = grokProjection(resolved.path, await statAsync(resolved.path)).revision; } catch {}
     if (revision === null || revision === "0") throw new ConversationUnavailable("transcript_missing");

@@ -40,6 +40,21 @@ describe("how a Codex pane's turn ended", () => {
     expect([told, reads]).toEqual([["p failed"], []]);
   });
 
+  it("does not look up a previous rollout while the app server is still running a turn", async () => {
+    let lookup = 0;
+    let served: "running" | "answered" = "running";
+    const { turnEnds, told } = ends({
+      served: () => served,
+      transcript: async () => { lookup++; throw new Error("previous turn"); },
+    });
+    turnEnds.working("p", true);
+    await turnEnds.rest("p");
+    expect([lookup, told]).toEqual([0, []]);
+    served = "answered";
+    await turnEnds.rest("p");
+    expect(told).toEqual(["p answered"]);
+  });
+
   it("tells the end the pane's rollout holds, and does not read a rollout that did not grow again", async () => withTempDir("codex-turn-ends-", async (dir) => {
     const rollout = join(dir, "rollout.jsonl");
     writeFileSync(rollout, "{}\n");
@@ -104,3 +119,49 @@ describe("how a Codex pane's turn ended", () => {
     expect([turnEnds.failed("q"), turnEnds.turnOf("q")]).toEqual([false, 2]);
   });
 });
+
+it("distinguishes a new selection of the same Codex ID from the first confirmation of that ID", () => {
+  const { turnEnds } = ends();
+  const current = pane("p", "same");
+  const selected = (selection: string) => ({ ...current, agent_session: { ...current.agent_session!, source: "ovis:codex", selection } });
+  turnEnds.working("p", true);
+  turnEnds.noteSession(current);
+  turnEnds.noteSession(selected("one"));
+  turnEnds.noteSession(current);
+  expect(turnEnds.turnOf("p")).toBeDefined();
+  turnEnds.noteSession(selected("two"));
+  expect(turnEnds.turnOf("p")).toBeUndefined();
+});
+
+it("does not read a rollout when a fresh pane lookup finds the previous agent has left", async () => {
+  let reads = 0;
+  const { turnEnds, told } = ends({
+    snapshot: async () => snapshot({ ...pane("p"), agent: "claude" }),
+    transcript: async () => { reads++; throw new Error("not a Codex turn"); },
+  });
+  turnEnds.working("p", true);
+  await turnEnds.rest("p");
+  expect([turnEnds.turnOf("p"), reads, told]).toEqual([undefined, 0, []]);
+});
+
+it.each(["stopped", "running", "answered", "failed"] as const)("drops an in-flight rollout when the tracker sees %s", async outcome =>
+  withTempDir("codex-late-rollout-", async dir => {
+    const rollout = join(dir, "rollout.jsonl");
+    writeFileSync(rollout, "{}\n");
+    const reading = Promise.withResolvers<void>();
+    const result = Promise.withResolvers<CodexTurnEnd>();
+    let served: "running" | "answered" | "failed" | null = null;
+    const { turnEnds, told } = ends({ rollout, served: () => served, lastTurnEnd: () => { reading.resolve(); return result.promise; } });
+    turnEnds.working("p", true);
+    const look = turnEnds.rest("p");
+    await reading.promise;
+    if (outcome === "stopped") turnEnds.stop();
+    else if (outcome === "running") served = outcome;
+    else {
+      served = outcome;
+      await turnEnds.rest("p");
+    }
+    result.resolve(outcome === "failed" ? "answered" : "failed");
+    await look;
+    expect(told).toEqual(outcome === "stopped" || outcome === "running" ? [] : [`p ${outcome}`]);
+  }));

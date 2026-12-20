@@ -597,3 +597,12 @@ describe("keyBytes", () => {
     for (const key of ["\x7f", "\x1b", "esc", "Up", "ctrl+enter", "shift+tab", "ctrl+c", "C-d", "alt+x", "ctrl+|", "constructor", "ctrl+alt+shift+left"]) expect(keyBytes(key)).toBeNull();
   });
 });
+
+it("agrees with the sidebar about an unread finish next to a working agent", () => {
+  const layout = { spaces: [{ id: "s", tabs: [{ id: "t", root: { type: "row", id: "r", children: [block("t1"), block("t2")] } }] }] };
+  const snapshot = buildSnapshot([
+    terminal("t1", { status: { app: "claude", state: "working" } }),
+    terminal("t2", { status: { app: "codex", state: "done" } }),
+  ], layout, "0.1.23");
+  expect([snapshot.tabs[0]?.agent_status, snapshot.workspaces[0]?.agent_status]).toEqual(["done", "done"]);
+});

@@ -5,6 +5,7 @@
 import { closeSync, constants, fstatSync, mkdtempSync, openSync, readSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isAgentAtRest } from "../packages/protocol/agent-status.ts";
 import { createNativeClient, type LiveSession, type NativeClient, type NativeTask, type SessionHandle } from "../packages/sdk/core.ts";
 import { refuseHeavyHere } from "./no-heavy-here.ts";
 
@@ -113,7 +114,7 @@ async function runPair(pc: Host, { caller, worker }: Pair, root: string, reuseAg
           other.workspaceId !== identity.workspace || other.terminalId === row.terminalId))) return fail("unverified_worker");
         if (other?.status === "blocked") return fail("needs_terminal");
         if (!other?.target) { await delay(); continue; }
-        if (!verified(other) || !["idle", "done"].includes(other.status)) return fail("unverified_worker");
+        if (!verified(other) || !isAgentAtRest(other.displayStatus ?? other.status)) return fail("unverified_worker");
         selectedTerminal = other.terminalId;
       }
       const instruction = selected

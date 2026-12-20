@@ -1,3 +1,4 @@
+import { isAgentBusy } from "../../../packages/protocol/agent-status.ts";
 import type { AgentStatus } from "../../../packages/protocol/protocol.ts";
 
 /** How long a turn's end is still held once its work ended: Claude goes on with the notice in about 2 s. */
@@ -48,7 +49,7 @@ export class BackgroundWait {
   status(paneId: string, status: AgentStatus): boolean {
     const pane = this.pane(paneId);
     pane.statusSeen = true;
-    if (status === "working" || status === "blocked") {
+    if (isAgentBusy(status)) {
       pane.busy = true;
       pane.endedAt = null;
     } else if (pane.busy) {
@@ -116,6 +117,13 @@ export class BackgroundWait {
     const restAt = pane.restAt !== null && pane.restAt >= since ? pane.restAt : null;
     this.reset(paneId);
     pane.restAt = restAt;
+  }
+
+  moved(from: string, to: string): void {
+    if (from === to) return;
+    const pane = this.panes.get(from);
+    if (pane && !this.panes.has(to)) this.panes.set(to, pane);
+    this.panes.delete(from);
   }
 
   forget(paneId: string): void {

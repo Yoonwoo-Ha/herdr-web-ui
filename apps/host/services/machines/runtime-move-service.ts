@@ -1,3 +1,4 @@
+import { isAgentAtRest } from "../../../../packages/protocol/agent-status.ts";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -200,7 +201,7 @@ export function herdrSource(
       const native = REOPEN_OR_STOP.has(agent);
       const check = async () => {
         const now = await read(paneId).catch(() => null);
-        if (!now || now.agent !== agent || (now.agent_status !== "idle" && now.agent_status !== "done")) return "agent_busy";
+        if (!now || now.agent !== agent || !isAgentAtRest(now.agent_status)) return "agent_busy";
         if (native && owners && (!now.moveOwner || owners.get(paneId) !== now.moveOwner)) return "plan_changed";
         if ((session !== null || native) && (now.agent_session?.value ?? null) !== session) return "plan_changed";
         return null;

@@ -1,3 +1,4 @@
+import { isAgentAtRest } from "../../../../packages/protocol/agent-status.ts";
 import type { MoveNode, MovePane, MovePlan, MoveStatus } from "../../../../packages/protocol/runtime-move.ts";
 import { EXIT_COMMANDS } from "./runtime-move.ts";
 import { takeJournalLock, writeHeldJournal, type JournalKey, type MoveJournal } from "./runtime-move-journal.ts";
@@ -93,7 +94,7 @@ async function runHeldMove(stateDir: string, port: JournalKey, id: string, plan:
       const busyOf = (seen: Awaited<ReturnType<MoveSource["pane"]>>): { reason: string; transient: boolean } | null => !seen ? { reason: "gone", transient: false }
         : seen.agent !== verdict.agent ? { reason: `agent ${seen.agent ?? "none"}`, transient: false }
         : source.holdsPending(pane.pane_id) ? { reason: "held by Ovis (a queued message or a background task)", transient: false }
-        : seen.status !== "idle" && seen.status !== "done" ? { reason: `herdr ${seen.status}`, transient: seen.status === "working" || seen.status === "unknown" }
+        : !isAgentAtRest(seen.status) ? { reason: `herdr ${seen.status}`, transient: seen.status === "working" || seen.status === "unknown" }
         : null;
       let now = await source.pane(pane.pane_id);
       let busy = busyOf(now);
@@ -123,7 +124,7 @@ async function runHeldMove(stateDir: string, port: JournalKey, id: string, plan:
         if (after && after.agent === null && after.shellInFront === true) { gone = true; break; }
         // it took the command as work, or turned to a question: nothing more is typed into it
         // only while herdr still names it: a pane with no agent reports `unknown`, which is no work
-        if (after && after.agent !== null && after.status !== "idle" && after.status !== "done") throw new MoveAbort("agent_busy", `${pane.pane_id} ${verdict.agent}: took the exit as work (herdr ${after.status})`);
+        if (after && after.agent !== null && !isAgentAtRest(after.status)) throw new MoveAbort("agent_busy", `${pane.pane_id} ${verdict.agent}: took the exit as work (herdr ${after.status})`);
         await pause(200);
       }
       if (!gone) throw new MoveAbort("agent_did_not_exit");

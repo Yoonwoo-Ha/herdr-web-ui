@@ -19,8 +19,8 @@ export function copilotBadge(pane: FinishPane): "working" | "idle" | undefined {
 }
 
 export function shownStatus(pane: FinishPane, seen: SeenRecord | null): AgentStatus | undefined {
-  if (pane.background_wait) return paneStatus(pane);
-  if (pane.turn_failed && pane.agent_status === "idle") return "failed";
-  if (pane.agent_status === "done") return seen && isSeenDone(pane, seen) ? copilotBadge(pane) ?? "idle" : "done";
+  const status = paneStatus(pane);
+  if (status === "waiting" || status === "failed" || status === "blocked") return status;
+  if (status === "done") return seen && isSeenDone(pane, seen) ? copilotBadge(pane) ?? "idle" : "done";
   return copilotBadge(pane) ?? pane.agent_status;
 }

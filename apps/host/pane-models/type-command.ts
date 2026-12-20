@@ -3,6 +3,7 @@
  * and `/effort` commands). Serializes commands per pane and verifies the pane still runs the same foreground program
  * at an empty, unblocked prompt before asking herdr-core to type the single line.
  */
+import { isAgentAtRest } from "../../../packages/protocol/agent-status.ts";
 import { MAX_FIRST_MESSAGE_CHARS, hasNoControlCharacters } from "../../../packages/protocol/launch-rules.ts";
 import { HcError } from "../../../packages/hc/connection.ts";
 import type { Terminal } from "../../../packages/hc/hc-api.generated.ts";
@@ -85,7 +86,7 @@ export function typeTerminalCommand(pane: string, harness: string, text: string,
         if (t.status?.state === "blocked" || deps.heldApprovals(pane).length > 0) {
           return refusal("waiting_human", "A person must answer the agent first.");
         }
-        if (t.status?.state !== "idle" && t.status?.state !== "done") {
+        if (!isAgentAtRest(t.status?.state)) {
           return refusal("busy", "The agent is not at its prompt.");
         }
         try {
@@ -105,7 +106,7 @@ export function typeTerminalCommand(pane: string, harness: string, text: string,
         if (!now || now.finished_ms != null || now.created_ms !== t.created_ms || program === undefined || now.foreground?.pid !== program) {
           return refusal("unsupported", "The agent no longer runs in this pane.");
         }
-        if (now.status?.state !== "idle" && now.status?.state !== "done") {
+        if (!isAgentAtRest(now.status?.state)) {
           return refusal("busy", "The agent is not at its prompt.");
         }
         idle = now.status.state === "idle";

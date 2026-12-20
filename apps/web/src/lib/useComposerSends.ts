@@ -1,3 +1,4 @@
+import { isAgentAtRest } from "../../../../packages/protocol/agent-status.ts";
 import { useCallback, useMemo, useRef, type MutableRefObject } from "react";
 import { ApiError } from "@ovis/sdk/host";
 import { answerFromText, answerRefusal, needsConfirmation, type TypedAnswer } from "./promptAnswer.ts";
@@ -164,7 +165,7 @@ export function useComposerSends(deps: ComposerSendsDeps) {
       const listening = socketRef.current;
       const cardWaits = listening?.featuresListed?.() === true ? listening.typesArrows() : true;
       const settled = composerDelivery(agent, agentStatus, cardWaits);
-      const checkEditor = (agentStatus === "idle" || agentStatus === "done") && checkQueueEditor(agent);
+      const checkEditor = isAgentAtRest(agentStatus) && checkQueueEditor(agent);
       let delivery: SubmitDelivery = settled;
       if (hold) delivery = "hold";
       else if ((agentStatus === "working" || checkEditor)

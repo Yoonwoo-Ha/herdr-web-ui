@@ -1,5 +1,6 @@
 /** The Web Push service. What it is told and keeps (its files, the alert timing, the PushService contract) is in push-payload.ts, which describes it all. */
 
+import { isAgentAtRest, isAgentBusy } from "../../../../packages/protocol/agent-status.ts";
 import { createHash } from "node:crypto";
 import { hostname } from "node:os";
 import { join } from "node:path";
@@ -580,25 +581,24 @@ export function createPushService(options: PushServiceOptions): PushService {
   /** `timed`: a turn this change begins is timed from now; a first reading came after its turn began. `reported`: status without card-wait overlay, which long-turn duration is measured from. */
   async function statusChanged(paneId: string, status: AgentStatus, machineId: string, timed: boolean, reported: AgentStatus = status): Promise<void> {
     const key = paneStorageId(machineId, paneId);
-    const busy = (value: AgentStatus | undefined): boolean => value === "working" || value === "blocked";
     const previousReported = lastReported.get(key);
     lastReported.set(key, reported);
     let worked: number | null = null;
     if (previousReported !== reported) {
-      if (timed && busy(reported) && previousReported !== undefined && !busy(previousReported)) {
+      if (timed && isAgentBusy(reported) && previousReported !== undefined && !isAgentBusy(previousReported)) {
         turnStart.set(key, now());
         turnWorked.delete(key);
       }
-      if (!busy(reported)) {
+      if (!isAgentBusy(reported)) {
         const start = turnStart.get(key);
         worked = start === undefined ? null : now() - start;
         turnStart.delete(key);
-        if (busy(status)) turnWorked.set(key, worked);
+        if (isAgentBusy(status)) turnWorked.set(key, worked);
         else turnWorked.delete(key);
       }
-    } else if (!busy(reported)) {
+    } else if (!isAgentBusy(reported)) {
       worked = turnWorked.get(key) ?? null;
-      if (!busy(status)) turnWorked.delete(key);
+      if (!isAgentBusy(status)) turnWorked.delete(key);
     }
     const previous = lastStatus.get(key);
     lastStatus.set(key, status);
@@ -750,7 +750,7 @@ export function createPushService(options: PushServiceOptions): PushService {
       const statuses = new Map(panes.map((pane) => [pane.pane_id, pane.agent_status]));
       const stale = (paneId: string, question: boolean): boolean => {
         const status = statuses.get(paneId);
-        return question ? status !== "blocked" : status !== "done" && status !== "idle";
+        return question ? status !== "blocked" : !isAgentAtRest(status);
       };
       // Snapshots can race a status frame not yet delivered. Don't take its place as the baseline
       // or it could hide the ordinary alert; only disarm the long fallback for an older change.
@@ -771,7 +771,6 @@ export function createPushService(options: PushServiceOptions): PushService {
     },
 
     resync(panes, newer, machineId = "local", reported) {
-      const busy = (value: AgentStatus | undefined): boolean => value === "working" || value === "blocked";
       gone(panes, newer, machineId);
       for (const pane of panes) {
         if (newer.has(pane.pane_id)) continue;
@@ -779,7 +778,7 @@ export function createPushService(options: PushServiceOptions): PushService {
         const reportedStatus = reported?.get(pane.pane_id) ?? pane.agent_status;
         const previousReported = lastReported.get(key);
         lastReported.set(key, reportedStatus);
-        if (previousReported !== undefined && busy(reportedStatus) !== busy(previousReported)) {
+        if (previousReported !== undefined && isAgentBusy(reportedStatus) !== isAgentBusy(previousReported)) {
           turnStart.delete(key);
           turnWorked.delete(key);
         }
@@ -788,7 +787,7 @@ export function createPushService(options: PushServiceOptions): PushService {
         if (previous === status) continue;
         // done and idle are both at rest: herdr reports a finish nobody has seen as idle. No
         // alert is called off for it, but it is what the next event is measured against
-        if (previous !== undefined && !busy(previous) && !busy(status)) { lastStatus.set(key, status); continue; }
+        if (previous !== undefined && !isAgentBusy(previous) && !isAgentBusy(status)) { lastStatus.set(key, status); continue; }
         lastStatus.set(key, status);
         if (previous === undefined) continue;
         callOff(key);
@@ -871,8 +870,7 @@ export function createPushService(options: PushServiceOptions): PushService {
 
     firstStatus(paneId, created, status, machineId = "local", reported = status) {
       const key = paneStorageId(machineId, paneId);
-      const atRest = (value: AgentStatus): boolean => value === "idle" || value === "done";
-      if (lastStatus.has(key) || (atRest(created) && atRest(status))) return Promise.resolve();
+      if (lastStatus.has(key) || (isAgentAtRest(created) && isAgentAtRest(status))) return Promise.resolve();
       lastStatus.set(key, created);
       lastReported.set(key, created);
       return statusChanged(paneId, status, machineId, false, reported);

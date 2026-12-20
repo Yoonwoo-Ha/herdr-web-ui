@@ -2,6 +2,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { isAgentAtRest, isAgentBusy } from "../packages/protocol/agent-status.ts";
 import { assertValidMachineId, type MachineClient } from "../packages/sdk/index.ts";
 import { reviewClient, reviewPlan } from "./parallel-reviews.ts";
 
@@ -44,13 +45,13 @@ async function readReview(pc: PC, destination: Destination, receipt: Receipt, si
     const row = rows[0];
     return rows.length === 1 && row?.terminalId === terminalId && row.workspaceId === destination.workspaceId
       && row.agent === destination.agent && row.target?.machineId === pc.id && row.target.paneId === paneId
-      && binding && row.target.binding === binding ? row.status : undefined;
+      && binding && row.target.binding === binding ? row.displayStatus ?? row.status : undefined;
   };
   const status = await selected();
-  if (status !== "idle" && status !== "done") return { state: status === "working" || status === "blocked" ? status : "needs_terminal" };
+  if (!isAgentAtRest(status)) return { state: isAgentBusy(status) ? status : status === "waiting" ? "working" : "needs_terminal" };
   const page = await pc.sessions.get(paneId).read({ prompts: 2, signal });
   const after = await selected();
-  if ((after !== "idle" && after !== "done") || page.source !== `${destination.agent}-transcript`) return { state: "needs_terminal" };
+  if (!isAgentAtRest(after) || page.source !== `${destination.agent}-transcript`) return { state: "needs_terminal" };
   const user = page.turns.findLastIndex(turn => turn.role === "user");
   const parts = page.turns[user]?.parts;
   if (parts?.length !== 1 || parts[0]?.kind !== "text" || parts[0].text !== destination.prompt) return { state: "needs_terminal" };

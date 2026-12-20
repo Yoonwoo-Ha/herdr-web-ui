@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { appendFileSync, chmodSync, readFileSync, writeFileSync } from "node:fs";
 import type { HerdrPane, PaneContext, PlanSummary } from "../../../packages/protocol/protocol.ts";
 import { transcriptPage } from "./transcript-pages.ts";
-import { paneAfterStatus } from "../services/machines/machines.ts";
+import { paneAfterStatus } from "../../../packages/protocol/pane-status.ts";
 import type { ServedStatus } from "../approvals/codex-status.ts";
 import { readPlan, SessionPlans } from "./session-plan.ts";
 import { at, claude, file } from "./session-plan.fixture.ts";
@@ -426,6 +426,47 @@ describe("SessionPlans", () => {
     plans.poll();
     expect(plans.known(pane("p2", "codex"))).toBe(false);
     expect(changes).toEqual([]);
+  });
+
+  it("starts a fresh lookup immediately for a new selection and ignores the old reply", async () => {
+    const first = Promise.withResolvers<string>();
+    const next = file("next.jsonl");
+    next.add({ timestamp: at(1), type: "event_msg", payload: { type: "token_count", info: { model_context_window: 200_000, last_token_usage: { total_tokens: 400 } } } });
+    const selected = (selection: string): HerdrPane => ({
+      ...pane("p", "codex"), terminal_id: "term", agent_session: { agent: "codex", source: "hook", kind: "id", value: "thread", selection },
+    });
+    const plans = new SessionPlans({
+      claudePath: () => null, onChange: () => {},
+      codexPath: async pane => pane.agent_session?.selection === "first" ? first.promise : next.path,
+    });
+    const old = plans.ensure(selected("first"), true);
+    await plans.refresh([selected("second")]);
+    try {
+      plans.poll();
+      expect(plans.contextOf("p")).toEqual({ used: 400, window: 200_000 });
+      expect(plans.known(selected("first"))).toBe(false);
+      expect(plans.known({ ...selected("second"), terminal_id: "another" })).toBe(false);
+    } finally { first.resolve(file("old.jsonl").path); await old; }
+    plans.poll();
+    expect(plans.known(selected("second"))).toBe(true);
+    expect(plans.contextOf("p")).toEqual({ used: 400, window: 200_000 });
+  });
+
+  it("does not revive a plan after closing and reopening the same session under the same pane id", async () => {
+    const first = Promise.withResolvers<string>();
+    const task = pane("p", "codex");
+    let reads = 0;
+    const plans = new SessionPlans({
+      claudePath: () => null, onChange: () => {},
+      codexPath: async () => ++reads === 1 ? first.promise : null,
+    });
+    const old = plans.ensure(task, true);
+    plans.forget("p");
+    await plans.refresh([task]);
+    first.resolve(file("gone.jsonl").path);
+    await old;
+    expect(reads).toBe(2);
+    expect(plans.known(task)).toBe(false);
   });
 
   it("keeps a lookup a request asked for, for a pane the last snapshot had not seen yet", async () => {

@@ -53,6 +53,7 @@ export function textCases(columns: number): SendCase[] {
     ["mention at end", "please read @README.md"],
     ["wide characters", "日本語のテキスト 🎉👍🏽 and 한국어"],
     ...[1, 2, 3, 4, 5, 6].map((short): [string, string] => [`row edge -${short}`, edge(columns - short)]),
+    ["short words across rows", edge(3 * columns - 1)],
     ["one word longer than a row", `see ${"/segment".repeat(Math.ceil(columns / 8) + 2)}.txt`],
     ["wraps", words(60)],
     ["long paste", `${words(700)} end`],
@@ -73,6 +74,6 @@ export const STATE_CASES: readonly SendCase[] = [
 export const withheldCase = (state: CaseState): boolean => state === "withheld-send" || state === "withheld-take-back";
 
 /** The cases a 40-column pane runs: the ones whose text meets the box's edge. */
-export const NARROW_CASE_NAMES: ReadonlySet<string> = new Set(["plain", "trailing space", "multiple lines", "wide characters", "row edge -1", "row edge -2", "row edge -3", "row edge -4", "row edge -5", "row edge -6", "one word longer than a row", "wraps", "backslash at end"]);
+export const NARROW_CASE_NAMES: ReadonlySet<string> = new Set(["plain", "trailing space", "multiple lines", "wide characters", "row edge -1", "row edge -2", "row edge -3", "row edge -4", "row edge -5", "row edge -6", "short words across rows", "one word longer than a row", "wraps", "backslash at end"]);
 
 export const DRAFT_TEXT = "leftover draft";

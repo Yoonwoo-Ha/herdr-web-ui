@@ -7,6 +7,7 @@ import { isRecord } from "./record.ts";
 import { worktreeOfLabels } from "./worktrees.ts";
 import { paneAgent, type ProgramPlatform, reportedAgent, reportedStatus } from "./agent-identity.ts";
 import { AGENT_CATALOG, catalogPlatform, type CatalogPlatform } from "../protocol/agent-catalog.ts";
+import { isAgentBusy, rollupStatus, statusTime } from "../protocol/agent-status.ts";
 import { shownStatusOfWord } from "../protocol/attention.ts";
 
 /**
@@ -100,8 +101,7 @@ export function agentStatusOf(status: HcStatus | null | undefined): AgentStatus 
 export function coreStatusTime(status: HcStatus | null | undefined, ms: unknown): CoreStatusTime | undefined {
   // Agy can move between a prompt and plan review without changing hc's raw state or its timestamp.
   if (status?.app === "antigravity" && status.state === "blocked") return undefined;
-  const state = agentStatusOf(status);
-  return state !== "unknown" && typeof ms === "number" && Number.isSafeInteger(ms) && ms >= 0 ? { state, status_ms: ms } : undefined;
+  return statusTime(agentStatusOf(status), ms);
 }
 
 /** The status a terminal shows (packages/protocol/attention.ts `shownStatusOfWord`), from its program's report. */
@@ -163,15 +163,6 @@ export function opencodeRecords(records: unknown): string[] {
 
 
 export type SessionOf = (terminal: HcTerminal) => AgentSessionInfo | null;
-
-const STATUS_RANK: Record<string, number> = { blocked: 4, working: 3, done: 2, idle: 1 };
-
-/** A group's status is its most pressing pane's, as herdr's sidebar rolls it up. */
-function rollUp(statuses: readonly AgentStatus[]): AgentStatus {
-  let best: AgentStatus = "unknown";
-  for (const status of statuses) if ((STATUS_RANK[status] ?? 0) > (STATUS_RANK[best] ?? 0)) best = status;
-  return best;
-}
 
 /** A size the Herdr app gives a node (herdr-app apps/web/src/layout.rs `Size`): pixels, or a weight that shares its row; none weighs 1. */
 type Size = { px: number } | { weight: number };
@@ -412,7 +403,7 @@ export function reportedFacts(status: HcStatus | null | undefined): Pick<HerdrPa
   return {
     ...(status.state === "blocked" && typeof kind === "string" && kind !== "" ? { agent_kind: kind } : {}),
     ...(status.state === "blocked" && typeof msg === "string" && msg.trim() !== "" ? { agent_message: msg } : {}),
-    ...((status.state === "working" || status.state === "blocked") && typeof progress === "number" && Number.isInteger(progress) && progress >= 0 && progress <= 100 ? { agent_progress: progress } : {}),
+    ...(isAgentBusy(status.state) && typeof progress === "number" && Number.isInteger(progress) && progress >= 0 && progress <= 100 ? { agent_progress: progress } : {}),
   };
 }
 
@@ -523,7 +514,7 @@ export function buildSnapshot(terminals: readonly HcTerminal[], layout: unknown,
       const alone = zoomed.get(tab.id);
       const focused = alone ?? tabPanes[0]!.pane_id;
       // an unnamed tab is named by its place among the tabs shown, as herdr names one
-      tabs.push({ tab_id: tab.id, workspace_id: group.id, label: tab.label || String(tabIndex + 1), number: tabIndex + 1, agent_status: rollUp(tabPanes.map((pane) => pane.agent_status)), focused: false, pane_count: tabPanes.length });
+      tabs.push({ tab_id: tab.id, workspace_id: group.id, label: tab.label || String(tabIndex + 1), number: tabIndex + 1, agent_status: rollupStatus(tabPanes.map((pane) => pane.agent_status)), focused: false, pane_count: tabPanes.length });
       layouts.push({
         workspace_id: group.id,
         tab_id: tab.id,
@@ -542,7 +533,7 @@ export function buildSnapshot(terminals: readonly HcTerminal[], layout: unknown,
       label: group.label,
       number: index + 1,
       active_tab_id: group.tabs[0]!.id,
-      agent_status: rollUp(groupPanes.map((pane) => pane.agent_status)),
+      agent_status: rollupStatus(groupPanes.map((pane) => pane.agent_status)),
       focused: false,
       pane_count: groupPanes.length,
       tab_count: group.tabs.length,

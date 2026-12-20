@@ -1,6 +1,6 @@
 {
   "apps/host/terminal/input-guard.ts#pendingLease": "0d263d40b65424f35c290e11f2bd210112e0ed2b7ee7540c9ee4322576c605e3",
-  "apps/host/panes/pending-input.ts#lease": "ceaeddbf956ffb4d8bc674ec54fe7365286bf3a10ba137cda4d752fb45a981c5",
+  "apps/host/panes/pending-input.ts#lease": "b3ec914fc31030b22e0654b1fbf6e84a9c4d875c48816a276d4024769d5e984f",
   "apps/host/core/connections.ts#lease": "c39ec1a998c4495442c0aa16636ab29d3c0900fb874547afbf70082b2d318397",
   "apps/host/approvals/codex.ts#write": "159c448d829a6e413b26499a63e015354a37f0b080011f5a2652e3ebb14e22fa",
   "apps/host/core/composer.ts#lease": "6a60ae5c86a800ef7776195e4ddc7f50e3c9fced219688fc80399eba44b337ba",

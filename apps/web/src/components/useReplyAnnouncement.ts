@@ -1,3 +1,4 @@
+import { hasOngoingWork } from "../../../../packages/protocol/agent-status.ts";
 import { useEffect } from "react";
 import { finalAnswerIndex } from "../lib/panePresentation.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
@@ -19,7 +20,7 @@ export function useReplyAnnouncement({
     }
     // A cached render is not the opening baseline. A temporary read error is not a new opening.
     if (!replyRead || !turnsRead) return;
-    const working = workStatus === "working" || workStatus === "waiting" || workStatus === "blocked";
+    const working = hasOngoingWork(workStatus);
     const previous = lastAnnounced.current;
     if (previous?.scope !== timelineScope) {
       lastAnnounced.current = { scope: timelineScope, key: working ? null : answerKey };

@@ -26,6 +26,9 @@ The entry PC can also be the selected PC. When a client selects another machine,
 entry host routes requests and sockets to that PC. The host with the pane checks the live
 agent and executes the operation.
 
+See [How Ovis checks agent status](agent-status.md) for the difference between a reported
+turn, a display badge, an alert and a delivery check.
+
 ## Terminal first
 
 The [launch policy](decisions/0011-terminal-first.md) applies when starting an agent,

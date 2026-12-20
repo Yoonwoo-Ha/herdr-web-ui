@@ -1,3 +1,4 @@
+import { isAgentBusy, statusTime } from "../../../packages/protocol/agent-status.ts";
 import { HerdrLifetime } from "./herdr-lifetime.ts";
 import type { AgentStatus, CoreStatusTime, HerdrPane, TabInfo } from "../../../packages/protocol/protocol.ts";
 import { focusFromMove, HerdrError, sessionSnapshot, subscribeEvents, type EventFrame, type Subscription } from "../herdr/client.ts";
@@ -80,6 +81,9 @@ export interface StatusCollectorHandlers {
    */
   onPaneClosed?: (paneId: string) => void;
   onPaneMoved?: (previousPaneId: string, paneId: string, status: AgentStatus) => void;
+  /** Activity queued under the old name before a move can date the next finish.
+   * It cannot identify a live agent, answer a question or release input there. */
+  onMovedWork?: (previousPaneId: string, status: "working" | "blocked") => void;
   /**
    * herdr-core's holder died and took every terminal's program with it (an OOM killer, hc 0.1.23): each
    * terminal also closes or comes back as a shell, without a "terminal ended" alert of its own. Told once
@@ -147,17 +151,29 @@ export function firstCollectorRead() {
   };
 }
 
+function nonempty(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+type StatusFields = { pane_id?: unknown; agent_status?: unknown; agent?: unknown };
+
+/** Both live events and structure frames carry the same open status vocabulary. */
+function statusData(data: StatusFields | undefined) {
+  if (!nonempty(data?.pane_id) || !nonempty(data.agent_status)) return null;
+  if (data.agent != null && !nonempty(data.agent)) return null;
+  return { paneId: data.pane_id, status: data.agent_status, agent: data.agent ?? null };
+}
+
 /**
  * `displayAgent` is the line a plugin reports for the agent (`report-metadata --display-agent`), absent from the frame when none is.
  */
 export function parseStatusFrame(frame: EventFrame): { paneId: string; status: AgentStatus; agent: string | null; displayAgent: string | null; time?: CoreStatusTime } | null {
   if (frame.event !== "pane.agent_status_changed") return null;
-  const data = frame.data as { pane_id?: unknown; agent_status?: unknown; agent?: unknown; display_agent?: unknown; core_status_time?: { state?: unknown; status_ms?: unknown } | null } | undefined;
-  if (typeof data?.pane_id !== "string" || typeof data.agent_status !== "string") return null;
-  const { state, status_ms } = data.core_status_time ?? {};
-  const time = (state === "working" || state === "blocked" || state === "idle" || state === "done")
-    && typeof status_ms === "number" && Number.isSafeInteger(status_ms) && status_ms >= 0 ? { state, status_ms } : undefined;
-  return { paneId: data.pane_id, status: data.agent_status as AgentStatus, agent: typeof data.agent === "string" ? data.agent : null, displayAgent: typeof data.display_agent === "string" ? data.display_agent : null, ...(time ? { time } : {}) };
+  const data = frame.data as StatusFields & { display_agent?: unknown; core_status_time?: { state?: unknown; status_ms?: unknown } | null } | undefined;
+  const status = statusData(data);
+  if (!status || !data) return null;
+  const time = statusTime(data.core_status_time?.state, data.core_status_time?.status_ms);
+  return { ...status, displayAgent: typeof data.display_agent === "string" ? data.display_agent : null, ...(time ? { time } : {}) };
 }
 
 export type StructureEvent =
@@ -167,27 +183,29 @@ export type StructureEvent =
 
 export function parseFocusFrame(frame: EventFrame): string | null {
   const data = frame.data as { type?: unknown; pane_id?: unknown } | undefined;
-  return data?.type === "pane_focused" && typeof data.pane_id === "string" ? data.pane_id : null;
+  return data?.type === "pane_focused" && nonempty(data.pane_id) ? data.pane_id : null;
 }
 
 export function parseStructureFrame(frame: EventFrame): StructureEvent | null {
-  const data = frame.data as { type?: unknown; pane_id?: unknown; previous_pane_id?: unknown; pane?: { pane_id?: unknown; agent_status?: unknown; agent?: unknown } } | undefined;
+  const data = frame.data as { type?: unknown; pane_id?: unknown; previous_pane_id?: unknown; pane?: StatusFields } | undefined;
   switch (data?.type) {
     case "pane_exited":
-      return typeof data.pane_id === "string" ? { kind: "pane-ended", paneId: data.pane_id } : null;
+      return nonempty(data.pane_id) ? { kind: "pane-ended", paneId: data.pane_id } : null;
     case "holder_lost":
       return { kind: "holder-lost" };
     case "pane_closed":
-      return typeof data.pane_id === "string" ? { kind: "structure-changed", closed: data.pane_id } : { kind: "structure-changed" };
-    case "pane_moved":
-      return typeof data.previous_pane_id === "string" && typeof data.pane?.pane_id === "string" && typeof data.pane.agent_status === "string"
-        ? { kind: "structure-changed", moved: { previousPaneId: data.previous_pane_id, paneId: data.pane.pane_id, status: data.pane.agent_status as AgentStatus, agent: typeof data.pane.agent === "string" ? data.pane.agent : null } }
+      return nonempty(data.pane_id) ? { kind: "structure-changed", closed: data.pane_id } : { kind: "structure-changed" };
+    case "pane_moved": {
+      const status = statusData(data.pane);
+      return nonempty(data.previous_pane_id) && status
+        ? { kind: "structure-changed", moved: { previousPaneId: data.previous_pane_id, ...status } }
         : { kind: "structure-changed" };
-    case "pane_created":
-      // herdr's frame carries the pane; herdr-core's names only its ID, nothing of its status
-      return typeof data.pane?.pane_id === "string" && typeof data.pane.agent_status === "string"
-        ? { kind: "structure-changed", created: { paneId: data.pane.pane_id, status: data.pane.agent_status as AgentStatus } }
-        : { kind: "structure-changed" };
+    }
+    case "pane_created": {
+      // herdr-core names only the ID here, so only legacy herdr can supply a baseline.
+      const status = statusData(data.pane);
+      return status ? { kind: "structure-changed", created: { paneId: status.paneId, status: status.status } } : { kind: "structure-changed" };
+    }
     case "pane_updated":
     case "workspace_created":
     case "workspace_updated":
@@ -308,6 +326,9 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
   let stopped = false;
   let statusSubscription: Subscription | null = null;
   let subscribedPaneIds = new Set<string>();
+  // Lifecycle and status streams can overtake one another. Only a new
+  // subscription can vouch for a reused ID. A move can still carry activity.
+  const retired = new Map<string, "closed" | "moved">();
   let reconciling = false;
   let reconcilePending = false;
   let reconcileTimer: ReturnType<typeof setTimeout> | null = null;
@@ -378,6 +399,7 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
   function closeStatusSubscription(): void {
     statusStarted = false;
     subscribedPaneIds = new Set();
+    retired.clear();
     statusSubscription?.close();
     statusSubscription = null;
   }
@@ -411,7 +433,9 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
         onEvent: (frame) => {
           if (statusSubscription !== subscription) return;
           const parsed = parseStatusFrame(frame);
-          if (!parsed) return;
+          if (!parsed || !subscribedPaneIds.has(parsed.paneId)) return;
+          if (retired.get(parsed.paneId) === "moved" && isAgentBusy(parsed.status)) handlers.onMovedWork?.(parsed.paneId, parsed.status);
+          if (retired.has(parsed.paneId)) return;
           lastEventOf.set(parsed.paneId, ++statusEvents);
           heard.set(parsed.paneId, { status: parsed.status, agent: parsed.agent });
           born.delete(parsed.paneId);
@@ -525,7 +549,7 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
         }
       }
       const sameSet =
-        paneIds.length === subscribedPaneIds.size && paneIds.every((id) => subscribedPaneIds.has(id));
+        retired.size === 0 && paneIds.length === subscribedPaneIds.size && paneIds.every((id) => subscribedPaneIds.has(id));
       const leaving = !sameSet && statusStarted && !recovering && !resynced;
       const afterGap = !resynced && !recovering && replay !== null && replay === statusGeneration && statusSubscription !== null;
       const replaying = afterGap || leaving;
@@ -622,7 +646,7 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
         if (!passing) {
           focusedAt.set(paneId, ++statusEvents);
           const told = heard.get(paneId);
-          if (told !== undefined && told.status !== "working" && told.status !== "blocked") heard.delete(paneId);
+          if (told !== undefined && !isAgentBusy(told.status)) heard.delete(paneId);
         }
         onFocus(paneId, passing);
         return;
@@ -630,6 +654,7 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
       const parsed = parseStructureFrame(frame);
       if (!parsed) return;
       if (parsed.kind === "pane-ended") {
+        if (subscribedPaneIds.has(parsed.paneId)) retired.set(parsed.paneId, "closed");
         trackedPanes.delete(parsed.paneId);
         actedOn.set(parsed.paneId, ++statusEvents);
         exitedAt.set(parsed.paneId, statusEvents);
@@ -642,12 +667,16 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
         // a move inside one workspace keeps the pane ID: its subscription and status history stay as they are
         if (parsed.moved !== undefined && parsed.moved.previousPaneId !== parsed.moved.paneId) {
           const { previousPaneId, paneId, status, agent } = parsed.moved;
+          if (subscribedPaneIds.has(previousPaneId) && !retired.has(previousPaneId)) retired.set(previousPaneId, "moved");
+          // Verification was for the old address. Its absence after a move
+          // cannot be used as evidence that the program exited.
+          trackedPanes.delete(previousPaneId);
           // The lifecycle connection can overtake a queued working/blocked event
           // on the old status connection. The move's active payload advances a
           // resting baseline; a resting payload must not erase unfinished work.
           const before = heard.get(previousPaneId);
           heard.delete(previousPaneId);
-          heard.set(paneId, before === undefined || status === "working" || status === "blocked" ? { status, agent } : before);
+          heard.set(paneId, before === undefined || isAgentBusy(status) ? { status, agent } : before);
           // a new pane moved before a snapshot read it is handled from here as any pane is
           born.delete(previousPaneId);
           actedOn.set(previousPaneId, ++statusEvents);
@@ -655,6 +684,7 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
           handlers.onPaneMoved?.(previousPaneId, paneId, status);
         }
         if (parsed.closed !== undefined) {
+          if (subscribedPaneIds.has(parsed.closed)) retired.set(parsed.closed, "closed");
           const exited = exitedAt.get(parsed.closed);
           exitedAt.delete(parsed.closed);
           const cleaned = exited !== undefined && Math.max(lastEventOf.get(parsed.closed) ?? 0, trackedPanes.get(parsed.closed) ?? 0) < exited;

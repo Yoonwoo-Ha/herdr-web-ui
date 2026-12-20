@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
 import { agentGroup, rollupStatus } from "../../../../packages/protocol/attention.ts";
+import { paneAfterStatus, snapshotAfterStatus } from "../../../../packages/protocol/pane-status.ts";
 import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
-import { paneAfterStatus } from "../../../host/services/machines/machines.ts";
+
 import { filterPanesByStatus, statusCounts } from "./paletteSearch.ts";
 import { shownStatus } from "./sidebarOrder.ts";
-import { applyPaneStatus } from "./snapshot.ts";
 import { paneStatus } from "./status.ts";
 
 const pane = (fields: Partial<HerdrPane> = {}): HerdrPane =>
@@ -32,10 +32,10 @@ describe("a turn that failed", () => {
   });
 
   it("comes and goes with the status frames that say it, in this PC's roster and a relayed one's", () => {
-    const failed = applyPaneStatus(snapshot([pane()]), "p1", "idle", undefined, false, undefined, undefined, undefined, undefined, undefined, undefined, true);
+    const failed = snapshotAfterStatus(snapshot([pane()]), { type: "pane-status", pane_id: "p1", agent_status: "idle", turn_failed: true });
     expect(failed.panes[0]!.turn_failed).toBe(true);
-    expect(applyPaneStatus(failed, "p1", "idle", undefined, false, undefined, undefined, undefined, undefined, undefined, undefined, true)).toBe(failed);
-    expect(applyPaneStatus(failed, "p1", "working").panes[0]!.turn_failed).toBeUndefined();
+    expect(snapshotAfterStatus(failed, { type: "pane-status", pane_id: "p1", agent_status: "idle", turn_failed: true })).toBe(failed);
+    expect(snapshotAfterStatus(failed, { type: "pane-status", pane_id: "p1", agent_status: "working" }).panes[0]!.turn_failed).toBeUndefined();
     const relayed = paneAfterStatus(pane(), { type: "pane-status", pane_id: "p1", agent_status: "idle", turn_failed: true });
     expect(relayed.turn_failed).toBe(true);
     expect(paneAfterStatus(relayed, { type: "pane-status", pane_id: "p1", agent_status: "working" }).turn_failed).toBeUndefined();

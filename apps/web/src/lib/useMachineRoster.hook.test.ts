@@ -792,6 +792,30 @@ describe("roster and health polling beside the event stream", () => {
       }
     });
 
+    it("rejects a stale alert even if the newer finish has not been painted yet", async () => {
+      const raf = installFakeRaf();
+      try {
+        await stream("opened");
+        await stream([withPanes({ p1: "working", p2: "idle" })]);
+        paneStatusCalls = 0;
+        await act(async () => {
+          emitPaneStatus("p1", "done", 3);
+          emitPaneStatus("p2", "working", 1);
+          emitPaneStatus("p1", "blocked", 2);
+        });
+        expect(paneStatusCalls).toBe(2);
+        await raf.flush();
+        expect(shown[0]?.snapshot?.panes[0]).toMatchObject({ agent_status: "done", finish_id: 3 });
+        await act(async () => {
+          emitPaneStatus("p1", "blocked", 2);
+          emitPaneStatus("p1", "working", 3);
+        });
+        expect(paneStatusCalls).toBe(3);
+        await raf.flush();
+        expect(shown[0]?.snapshot?.panes[0]?.agent_status).toBe("working");
+      } finally { raf.restore(); }
+    });
+
     it("coalesces hidden-tab pane-status bursts on a 250ms timer and flushes immediately when returning to visible", async () => {
       await stream("opened");
       await stream([withPanes({ p1: "idle", p2: "idle" })]);
