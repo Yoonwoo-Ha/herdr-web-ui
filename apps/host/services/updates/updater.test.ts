@@ -842,7 +842,7 @@ describe("managed source updates with real Git repositories and builds", () => {
       Bun.spawn = ((_argv: string[], options: { env: Record<string, string>; ipc: (message: unknown) => void }) => {
         bootId = options.env["OVIS_BOOT_ID"]!;
         ipc = options.ipc;
-        return { exitCode: null, kill() {}, exited: Promise.resolve(0), send(message: unknown) { sent.push(message); } };
+        return { exitCode: null, signalCode: null, kill() {}, exited: Promise.resolve(0), send(message: unknown) { sent.push(message); } };
       }) as unknown as typeof Bun.spawn;
       globalThis.fetch = (async () => ({ ok: true, json: async () => ({ web_ui: { boot_id: bootId } }) })) as unknown as typeof fetch;
       const { runSupervisor } = await import(supervisor);
@@ -896,7 +896,7 @@ describe("managed source updates with real Git repositories and builds", () => {
         let bootId = "";
         Bun.spawn = ((_argv: string[], options: { env: Record<string, string> }) => {
           bootId = options.env["OVIS_BOOT_ID"]!;
-          return { exitCode: null, kill() {}, exited: new Promise(() => {}), send(message: unknown) { sent.push(message); } };
+          return { exitCode: null, signalCode: null, kill() {}, exited: new Promise(() => {}), send(message: unknown) { sent.push(message); } };
         }) as unknown as typeof Bun.spawn;
         globalThis.fetch = (async (url: string) => {
           urls.push(new URL(url).search);

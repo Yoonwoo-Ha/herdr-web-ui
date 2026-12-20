@@ -9,17 +9,18 @@ const LAUNCHER = process.env["OVIS_LAUNCHER_BIN"] || (existsSync(launcherPaths()
 const LIMIT_MS = 20_000;
 const REVISION = "a".repeat(40);
 
-type Seen = { what: string; boot?: string; pid?: number; cwd?: string; notice?: string | null; rollback?: string | null };
+type Seen = { what: string; boot?: string; pid?: number; cwd?: string; notice?: string | null; rollback?: string | null; kept?: string | null };
 
 // A server as the launcher sees one: it talks through the real channel (apps/host/platform/launcher-channel.ts), answers
 // /api/health with its boot id, and logs what happens to it. One that finds `fail-once` (removed) or `fail-always`
 // in its folder exits at once, as a release that cannot start does; one that finds `crash-soon` answers, and exits
-// once accepted, as a release that passes its health check and then falls over does.
+// once accepted, as a release that passes its health check and then falls over does; one that finds `never-answers`
+// runs but answers its health check with 503, as a release still starting on a busy host does.
 const SERVER = `
 import ${JSON.stringify(join(import.meta.dir, "../../platform/launcher-channel.ts"))};
 import { appendFileSync, existsSync, readFileSync, rmSync } from "node:fs";
 const boot = process.env.OVIS_BOOT_ID;
-const say = (what) => appendFileSync(process.env.TEST_EVENTS, JSON.stringify({ what, boot, pid: process.pid, cwd: process.cwd(), notice: process.env.OVIS_UPDATE_NOTICE ?? null, rollback: process.env.OVIS_ROLLBACK_RELEASE ?? null }) + "\\n");
+const say = (what) => appendFileSync(process.env.TEST_EVENTS, JSON.stringify({ what, boot, pid: process.pid, cwd: process.cwd(), notice: process.env.OVIS_UPDATE_NOTICE ?? null, rollback: process.env.OVIS_ROLLBACK_RELEASE ?? null, kept: process.env.OVIS_KEPT_RELEASE ?? null }) + "\\n");
 if (existsSync("fail-once") || existsSync("fail-always")) {
   rmSync("fail-once", { force: true });
   say("start-failed");
@@ -35,6 +36,7 @@ process.on("SIGTERM", () => { say("sigterm"); process.exit(0); });
 process.on("disconnect", () => { say("disconnect"); process.exit(0); });
 Bun.serve({ hostname: "127.0.0.1", port: Number(process.env.PORT), fetch(request) {
   const url = new URL(request.url);
+  if (url.pathname === "/api/health" && existsSync("never-answers")) return new Response("starting", { status: 503 });
   if (url.pathname === "/api/health") return Response.json({ web_ui: { boot_id: boot }, runtime: "herdr-core" });
   if (url.pathname === "/send") { process.send(JSON.parse(url.searchParams.get("m"))); return new Response("sent"); }
   if (url.pathname === "/crash") { setTimeout(() => process.exit(3), 10); return new Response("crashing"); }
@@ -82,11 +84,11 @@ async function until<T>(find: () => T | undefined | false, what: string, limit =
   }
 }
 
-const accepted = (run: Run, boot?: string) => until(() => {
+const accepted = (run: Run, boot?: string, limit = LIMIT_MS) => until(() => {
   const all = seen(run);
   const ok = all.find((event) => event.what === "message:bridge-accepted" && (boot === undefined || event.boot === boot));
   return ok && all.find((event) => event.what === "start" && event.boot === ok.boot);
-}, `an accepted server${boot ? ` ${boot}` : ""}`);
+}, `an accepted server${boot ? ` ${boot}` : ""}`, limit);
 
 const acceptedAfter = (run: Run, before: string) => until(() => {
   const all = seen(run);
@@ -362,7 +364,35 @@ describe.skipIf(LAUNCHER === null)("ovis-launcher", () => {
     expect(started.cwd).toBe(run.source);
     expect(seen(run).some((event) => event.what === "start-failed" && event.cwd === saved)).toBe(true);
     expect(existsSync(join(run.state, "current.json"))).toBe(false);
+    expect(started.kept).toBeNull();
   }, LIMIT_MS * 2);
+
+  // #6980: herdr restoring its panes on a busy host kept the release's server from answering in 20 s, and the
+  // installed update was gone for good
+  it("starts the source checkout for this run when the saved release still runs unanswered at the deadline, and keeps that release", async () => {
+    let saved = "";
+    const record = () => JSON.stringify({ directory: saved, revision: REVISION });
+    const run = await launch({ saved: (state) => {
+      saved = join(state, "release-saved");
+      mkdirSync(saved);
+      writeFileSync(join(saved, "never-answers"), "");
+      writeFileSync(join(state, "current.json"), record());
+      return saved;
+    } });
+    // the launcher gives the release its 20 s (READY_WITHIN) first
+    const started = await accepted(run, undefined, LIMIT_MS * 2);
+    expect(started.cwd).toBe(run.source);
+    expect(seen(run).some((event) => event.what === "start" && event.cwd === saved)).toBe(true);
+    expect(existsSync(join(run.state, "current.json"))).toBe(true);
+    expect(readFileSync(join(run.state, "current.json"), "utf8")).toBe(record());
+    // told, so that its updater neither takes the release for the one running nor removes its folder
+    expect(started.kept).toBe(saved);
+    // and so is the checkout's server started again after a crash
+    await fetch(`http://127.0.0.1:${run.port}/crash`);
+    const again = await acceptedAfter(run, started.boot!);
+    expect(again.cwd).toBe(run.source);
+    expect(again.kept).toBe(saved);
+  }, LIMIT_MS * 4);
 
   it("stops at the lock when a launcher already runs for this checkout and port", async () => {
     const run = await launch();

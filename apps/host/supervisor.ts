@@ -30,6 +30,9 @@ function legacyCheckout(appStateDir: string, port: number): { root: string; stat
   } catch { return null; }
 }
 
+/** A bridge still running when its startup health check gave up: slow to answer (a busy host), not seen to fail (#6980). */
+class SlowStart extends Error {}
+
 export async function runSupervisor(source?: string) {
   let root = resolve(source ?? ROOT);
   const port = Number(process.env["PORT"] || DEFAULT_PORT);
@@ -144,7 +147,7 @@ export async function runSupervisor(source?: string) {
     child = candidate;
     const deadline = Date.now() + 20_000;
     const ours = (body: { web_ui?: { boot_id?: string } }) => body.web_ui?.boot_id === bootId;
-    while (Date.now() < deadline && !stopping && candidate.exitCode === null) {
+    while (Date.now() < deadline && !stopping && candidate.exitCode === null && candidate.signalCode === null) {
       try {
         const bridge = await fetch(`${origin}/api/health?scope=bridge`, { signal: AbortSignal.timeout(1000) });
         const own = await bridge.json() as { web_ui?: { boot_id?: string }; runtime?: string };
@@ -166,8 +169,11 @@ export async function runSupervisor(source?: string) {
       } catch { /* wait for this exact bridge, never mistake another port owner for it */ }
       await Bun.sleep(100);
     }
+    // read before the stop ends it; a bridge a signal ended has no exit code, and is no slow one
+    const running = candidate.exitCode === null && candidate.signalCode === null;
     await stopChild();
-    throw new Error("The new bridge failed its startup health check.");
+    const message = "The new bridge failed its startup health check.";
+    throw running ? new SlowStart(message) : new Error(message);
   }
   let lane: Promise<unknown> = Promise.resolve();
   function exclusive<T>(change: () => Promise<T>): Promise<T> {
@@ -255,11 +261,14 @@ export async function runSupervisor(source?: string) {
     try { await launch(active); }
     catch (error) {
       // a launcher from before the rename cannot run its checkout's bridge: it rescues with the previous release, which
-      // finds current.json as it was
-      if (!active || active.directory === root || legacy !== null) throw error;
-      console.error("Saved release failed; starting the source checkout.", error);
-      rmSync(join(stateDir, "current.json"), { force: true });
-      active = await updater.initialize();
+      // finds current.json as it was; a stop is no failure of the release
+      if (stopping || !active || active.directory === root || legacy !== null) throw error;
+      // only a bridge that ended during its start forgets the release; one still running was slow (herdr restoring its
+      // panes on a busy host), so the checkout runs this time and the next start tries the release again (#6980)
+      const slow = error instanceof SlowStart;
+      console.error(slow ? "Saved release did not answer in time; starting the source checkout for this run only." : "Saved release failed; starting the source checkout.", error);
+      if (!slow) rmSync(join(stateDir, "current.json"), { force: true });
+      active = await updater.initialize(!slow);
       await launch(active);
     }
     switching = false;

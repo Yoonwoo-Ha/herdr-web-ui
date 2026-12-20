@@ -40,7 +40,10 @@ describe("supervisor Rust PTY host install and state dir migration", () => {
 
   type Launch = { cwd: string; stateDir: string; managed: string; revision: string };
   const SUPERVISOR = JSON.stringify(join(import.meta.dir, "../../supervisor.ts"));
-  async function startBridge(directory: string, config: string, launcherEnv: Record<string, string>, failing = false, afterStart = "process.exit(0);",
+  /** `failing`: the release's bridge exits at start (true) or a signal ends it there ("killed"), still runs unanswered
+   * past the health check's deadline ("slow", a busy host), or is still starting when Ovis is stopped ("stopped"); the
+   * checkout's always starts. */
+  async function startBridge(directory: string, config: string, launcherEnv: Record<string, string>, failing: boolean | "slow" | "stopped" | "killed" = false, afterStart = "process.exit(0);",
     start = `const { runSupervisor } = await import(${SUPERVISOR}); await runSupervisor(process.env.OVIS_SOURCE_ROOT);`): Promise<Launch[]> {
     const record = join(directory, "bridge.json");
     const script = join(directory, "supervisor-stand-in.ts");
@@ -49,6 +52,12 @@ describe("supervisor Rust PTY host install and state dir migration", () => {
       const realSpawn = Bun.spawn;
       const launches = [];
       let bootId = "";
+      const failing = ${JSON.stringify(failing)};
+      // a release still starting never answers; while it is asked, the clock moves past the supervisor's 20 s deadline
+      // instead of the test waiting it out
+      let starting = false, ahead = 0;
+      const now = Date.now;
+      Date.now = () => now() + ahead;
       Bun.spawn = ((argv, options) => {
         if (argv[1] !== "server/index.ts") return realSpawn(argv, options);
         const fallback = options.cwd === process.env.OVIS_SOURCE_ROOT;
@@ -58,15 +67,30 @@ describe("supervisor Rust PTY host install and state dir migration", () => {
         // the record says where it would have run
         if (!realpathSync(options.cwd).startsWith(realpathSync(${JSON.stringify(directory)}))) {
           bootId = options.env.OVIS_BOOT_ID;
-          return { exitCode: null, kill() {}, exited: Promise.resolve(0), send() {} };
+          return { exitCode: null, signalCode: null, kill() {}, exited: Promise.resolve(0), send() {} };
         }
-        if (${failing} && !fallback) return { exitCode: 1, kill() {}, exited: Promise.resolve(1), send() {} };
+        if (failing === true && !fallback) return { exitCode: 1, signalCode: null, kill() {}, exited: Promise.resolve(1), send() {} };
+        // a child a signal ended has no exit code (Bun: exitCode null, signalCode set)
+        if (failing === "killed" && !fallback) return { exitCode: null, signalCode: "SIGKILL", kill() {}, exited: Promise.resolve(null), send() {} };
+        starting = failing !== false && !fallback;
+        if (starting) {
+          // stopped with the rest of Ovis, it takes a moment to exit
+          const exit = Promise.withResolvers();
+          return { exitCode: null, signalCode: null, kill() { setTimeout(() => exit.resolve(0), 1000); }, exited: exit.promise, send() {} };
+        }
         const entry = Bun.spawnSync(argv, { cwd: options.cwd, env: options.env });
         if (entry.exitCode !== 0) throw new Error(entry.stderr.toString());
         bootId = entry.stdout.toString();
-        return { exitCode: null, kill() {}, exited: Promise.resolve(0), send() {} };
+        return { exitCode: null, signalCode: null, kill() {}, exited: Promise.resolve(0), send() {} };
       }) as typeof Bun.spawn;
-      globalThis.fetch = (async () => ({ ok: true, json: async () => ({ web_ui: { boot_id: bootId } }) })) as unknown as typeof fetch;
+      globalThis.fetch = (async () => {
+        if (starting) {
+          if (failing === "stopped") process.kill(process.pid, "SIGTERM");
+          else ahead += 5_000;
+          throw new Error("no answer yet");
+        }
+        return { ok: true, json: async () => ({ web_ui: { boot_id: bootId } }) };
+      }) as unknown as typeof fetch;
       ${start}
       ${afterStart}
     `);
@@ -157,6 +181,37 @@ describe("supervisor Rust PTY host install and state dir migration", () => {
     await expect(startBridge(directory, config, oldLauncher, true, "process.exit(0);", releaseStart(release))).rejects.toThrow("the supervisor exited 1");
     expect((JSON.parse(readFileSync(join(directory, "bridge.json"), "utf8")) as Launch[]).map(({ cwd }) => cwd)).toEqual([named]);
     expect(existsSync(join(dirname(named), "current.json"))).toBe(true);
+  }, 30_000);
+
+  it.skipIf(process.platform === "win32")("starts the source checkout and forgets the saved release when its bridge exits at start", async () => {
+    const { directory, root, config, release } = installedRelease();
+    const launches = await startBridge(directory, config, { OVIS_SOURCE_ROOT: root, OVIS_LAUNCHER: "1" }, true);
+    expect(launches.map(({ cwd }) => cwd)).toEqual([release, root]);
+    expect(existsSync(join(dirname(release), "current.json"))).toBe(false);
+  }, 30_000);
+
+  it.skipIf(process.platform === "win32")("forgets the saved release when a signal ends its bridge at start: that is an exit, not a slow start", async () => {
+    const { directory, root, config, release } = installedRelease();
+    const launches = await startBridge(directory, config, { OVIS_SOURCE_ROOT: root, OVIS_LAUNCHER: "1" }, "killed");
+    expect(launches.map(({ cwd }) => cwd)).toEqual([release, root]);
+    expect(existsSync(join(dirname(release), "current.json"))).toBe(false);
+  }, 30_000);
+
+  // #6980: herdr restoring its panes on a busy host kept the release's bridge from answering in 20 s, and the
+  // installed update was gone for good
+  it.skipIf(process.platform === "win32")("keeps the saved release whose bridge still runs at the health check's deadline: the checkout runs this time, the release on the next start", async () => {
+    const { directory, root, config, release } = installedRelease();
+    const launcher = { OVIS_SOURCE_ROOT: root, OVIS_LAUNCHER: "1" };
+    expect((await startBridge(directory, config, launcher, "slow")).map(({ cwd }) => cwd)).toEqual([release, root]);
+    expect(existsSync(join(dirname(release), "current.json"))).toBe(true);
+    expect((await startBridge(directory, config, launcher)).map(({ cwd }) => cwd)).toEqual([release]);
+  }, 30_000);
+
+  it.skipIf(process.platform === "win32")("keeps the saved release when Ovis is stopped while that release starts", async () => {
+    const { directory, root, config, release } = installedRelease();
+    const launches = await startBridge(directory, config, { OVIS_SOURCE_ROOT: root, OVIS_LAUNCHER: "1" }, "stopped");
+    expect(launches.map(({ cwd }) => cwd)).toEqual([release]);
+    expect(existsSync(join(dirname(release), "current.json"))).toBe(true);
   }, 30_000);
 
   it.skipIf(process.platform === "win32")("runs the previous release from its own folder when that launcher falls back to it", async () => {

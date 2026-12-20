@@ -254,7 +254,9 @@ export class Updater {
     this.options.publish(this.status);
   }
 
-  async initialize(): Promise<Release | null> {
+  /** `resume` false: the checkout runs, and current.json stays as it is for the next start (the supervisor's start after
+   * the saved release was slow to answer, #6980). */
+  async initialize(resume = true): Promise<Release | null> {
     mkdirSync(this.options.stateDir, { recursive: true, mode: 0o700 });
     try {
       const failed = JSON.parse(readFileSync(join(this.options.stateDir, "failed.json"), "utf8")) as { revision?: string };
@@ -281,7 +283,7 @@ export class Updater {
       this.release = { directory: this.options.root, revision: this.sourceRevision, source_revision: this.sourceRevision };
       const reason = await this.sourceBlock();
       const running = this.options.runningRelease;
-      if (running !== undefined || !reason || (reason === NOT_MAIN_REASON && await this.detachedAndClean())) {
+      if (resume && (running !== undefined || !reason || (reason === NOT_MAIN_REASON && await this.detachedAndClean()))) {
         try {
           const saved = JSON.parse(readFileSync(join(this.options.stateDir, "current.json"), "utf8")) as Release;
           // Only directories created by this updater may be resumed, under this state dir's name for them. The release a

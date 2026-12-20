@@ -433,6 +433,12 @@ struct Launcher {
     trial: Option<Trial>,
     /// when the server stopped within the last CRASH_WINDOW, for the backoff and CRASH_LIMIT
     crashes: Vec<Instant>,
+    /// whether the last start that failed still ran unanswered at READY_WITHIN: slow (a busy host), not seen to fail
+    unanswered: bool,
+    /// the saved release that was still starting at READY_WITHIN on the first start: current.json keeps it for the next
+    /// start, and every server started on the checkout meanwhile is told it (OVIS_KEPT_RELEASE), so that its updater
+    /// neither takes it for the release that runs nor removes it (#6980)
+    kept: Option<PathBuf>,
 }
 
 impl Launcher {
@@ -485,6 +491,14 @@ impl Launcher {
             Some(trial) => command.env("OVIS_ROLLBACK_RELEASE", &trial.previous.directory),
             None => command.env_remove("OVIS_ROLLBACK_RELEASE"),
         };
+        match self
+            .kept
+            .as_ref()
+            .filter(|_| release.directory == self.plan.source.directory)
+        {
+            Some(kept) => command.env("OVIS_KEPT_RELEASE", kept),
+            None => command.env_remove("OVIS_KEPT_RELEASE"),
+        };
         platform::no_window(&mut command);
         let child = command
             .spawn()
@@ -510,6 +524,8 @@ impl Launcher {
                 return Ok(bridge);
             }
         }
+        // read before the stop ends it
+        self.unanswered = bridge.exited().is_none();
         self.stop(&mut bridge);
         Err(if stopping() {
             "Ovis is stopping".into()
@@ -594,8 +610,15 @@ impl Launcher {
             Err(_) if stopping() => exit(0),
             Err(error) if first.directory == self.plan.source.directory => fail(&error),
             Err(error) => {
-                eprintln!("Saved release failed ({error}); starting the source checkout.");
-                let _ = fs::remove_file(self.plan.state_dir.join("current.json"));
+                // only a server that ended during its start forgets the release; one still running was slow (herdr
+                // restoring its panes on a busy host), so the checkout runs this time and the next start tries it again
+                if self.unanswered {
+                    eprintln!("Saved release did not answer in time ({error}); starting the source checkout for this run only.");
+                    self.kept = Some(first.directory.clone());
+                } else {
+                    eprintln!("Saved release failed ({error}); starting the source checkout.");
+                    let _ = fs::remove_file(self.plan.state_dir.join("current.json"));
+                }
                 self.active = self.plan.source.clone();
                 let source = self.active.clone();
                 Some(self.start(&source).unwrap_or_else(|error| {
@@ -1199,6 +1222,8 @@ fn main() {
         notice: None,
         trial: None,
         crashes: Vec::new(),
+        unanswered: false,
+        kept: None,
     };
     // the lock lives as long as this process: the OS lets go of it when the process ends, however it ends
     let _lock = lock;
