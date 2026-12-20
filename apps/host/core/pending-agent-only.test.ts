@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import modernHermes from "../fixtures/hermes-input/modern-100.json";
+import { hermesLauncherArgv } from "../fixtures/hermes-installed-launcher.ts";
 import * as herdr from "../herdr/client.ts";
 import * as processStart from "../platform/process-start.ts";
 import * as agentProcesses from "../agents/common/agent-processes.ts";
@@ -256,6 +257,28 @@ it.each([
   await d.submit(1, "queue", "follow up", { queue_agent: "hermes" });
   expect(d.writes).toEqual(key ? [nativePaste, key] : []);
   if (!key) expect(d.result("submit-result", 1)).toMatchObject({ ok: true, pending: { state: "queued" } });
+});
+
+it.each([
+  { argv: hermesLauncherArgv, accepted: true },
+  { argv: ["python3", "-I", "-c", "print('unrelated process')"], accepted: false },
+])("checks the installed Hermes launcher before an agent-only Chat send ($accepted)", async ({ argv, accepted }) => {
+  const d = delivery({ pid: 41001, name: "hermes", argv: [...argv] }, "idle", undefined, "hermes");
+  const paint = modernHermes.idle.join("\n");
+  const visible = stripVTControlCharacters(paint);
+  spyOn(herdr, "paneScrollInfo").mockResolvedValue(null);
+  spyOn(herdr, "paneRead").mockImplementation(async ({ source, format }) => ({
+    text: source === "detection" ? `older scrollback\n${visible}` : format === "ansi" ? paint : visible,
+  }) as Awaited<ReturnType<typeof herdr.paneRead>>);
+  await d.submit(1, "immediate", "hello Hermes", { payload: "hello Hermes" });
+  if (accepted) {
+    expect(d.result("submit-result", 1)).toMatchObject({ ok: true });
+    expect(d.submitted).toEqual(["hello Hermes"]);
+  } else {
+    expect(d.result("submit-result", 1)).toMatchObject({ ok: false, code: "agent_not_ready" });
+    expect(d.submitted).toEqual([]);
+    expect(d.writes).toEqual([]);
+  }
 });
 
 function openCodeDelivery(currentLifetime?: () => string | undefined) {

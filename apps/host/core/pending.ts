@@ -21,6 +21,7 @@ import { agySelection } from "../panes/agy-selection.ts";
 import { agyVisit } from "../agents/agy/agy-store.ts";
 import { AGENT_PICKER_MESSAGE, CLAUDE_DIALOG_POLL_MS, CLAUDE_DIALOG_WAIT_MS, claudeDialogClosed, type createSubmitText, maskedPrompt, modelSwitchText, OMP_REPORT_POLL_MS, OMP_STARTUP_MS, ompStartingUntil, pendingFault, pendingIdentity, pendingText } from "./composer.ts";
 import { type Client, connectionOf, send } from "./connections.ts";
+import { isHermesInstalledLauncher } from "../../../packages/hc/agent-identity.ts";
 import { sessionBinding } from "../../../packages/protocol/live-session.ts";
 import { queuePane } from "./native-queue.ts";
 import { ATTACH_HELD_MESSAGE } from "./terminal-process.ts";
@@ -129,6 +130,7 @@ const GRANT_LOST = { code: "pending_lease_lost", message: "The sender no longer 
 function runsAgentProgram(entry: { name?: string | null; argv0?: string | null; argv?: readonly string[] | null }, agent: string | null): boolean {
   if (agent === null) return false;
   if (agentProcesses([entry], agent).length > 0) return true;
+  if (agent === "hermes" && isHermesInstalledLauncher(entry.argv ?? [])) return true;
   if (isShellAgentKind(agent) && SHELL_AGENTS[agent]!(entry.argv ?? [])) return true;
   // Claude's native build titles itself `Claude`, or by its version on macOS (claude-sessions.ts)
   if (agent === "claude") return isClaudeProcess({ name: entry.name ?? undefined, argv0: entry.argv0 ?? undefined, argv: entry.argv ?? undefined });

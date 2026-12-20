@@ -250,12 +250,13 @@ export const pendingFault = (error: unknown, view: HerdrFailureView | undefined)
 };
 
 export async function freeHermesInput(paneId: string, identity?: PendingIdentity): Promise<string> {
-  const before = (await paneRead({ paneId, source: "detection", format: "text" })).text;
+  // Match the ANSI viewport: herdr's detection view may include older scrollback.
+  const before = (await paneRead({ paneId, source: "visible", format: "text" })).text;
   const scrollBefore = await paneScrollInfo(paneId);
   const colors = (await paneRead({ paneId, source: "visible", format: "ansi" })).text;
   const confirmed = (await paneRead({ paneId, source: "visible", format: "ansi" })).text;
   const scrollAfter = await paneScrollInfo(paneId);
-  const live = (await paneRead({ paneId, source: "detection", format: "text" })).text;
+  const live = (await paneRead({ paneId, source: "visible", format: "text" })).text;
   const atBottom = scrollBefore === null && scrollAfter === null
     || scrollBefore?.offset_from_bottom === 0 && scrollAfter?.offset_from_bottom === 0;
   if (!atBottom || hermesInputDraft(before, colors, confirmed, live)) {
