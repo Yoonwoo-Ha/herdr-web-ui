@@ -1,0 +1,16 @@
+--- a/src/terminal/kitty/graphics_image.zig
++++ b/src/terminal/kitty/graphics_image.zig
+@@ -148,6 +148,13 @@
+ 
+         // Special case for the direct medium, we just add the chunk directly.
+         if (t.medium == .direct) {
++            // A complete transmission carries the whole payload, so once it is
++            // known to fit max_size, reserve it exactly: complete() then keeps
++            // this buffer instead of copying it into an exact-size one.
++            errdefer result.data.deinit(alloc);
++            if (!t.more_chunks and cmd.data.len <= max_size) {
++                try result.data.ensureTotalCapacityPrecise(alloc, cmd.data.len);
++            }
+             try result.addData(alloc, cmd.data);
+             return result;
+         }

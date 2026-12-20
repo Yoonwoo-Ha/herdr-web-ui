@@ -381,6 +381,7 @@ export class HerdrSocket {
     if (this.conn.openedAt !== null && Date.now() - this.conn.openedAt >= STABLE_CONNECTION_MS) this.conn.retries = 0;
     if (this.conn.openedAt !== null) this.conn.lostAt = Date.now();
     this.conn.openedAt = null;
+    this.conn.pingSentAt.clear();
     this.clearPendingAcks(false);
     this.conn.socket?.retire();
     this.conn.socket = null;
@@ -459,7 +460,21 @@ export class HerdrSocket {
     this.trace.record(attempt === 1 ? "probe" : "probe_retry", { attempt }, attempt === 2);
     const id = this.conn.nextPing++;
     this.conn.probeIds.add(id);
+    this.notePingSent(id);
     try { this.rawSend({ type: "ping", id }); } catch { /* see above */ }
+  }
+
+  private notePingSent(id: number): void {
+    if (this.conn.pingSentAt.size >= 64) {
+      const oldest = this.conn.pingSentAt.keys().next().value;
+      if (oldest !== undefined) this.conn.pingSentAt.delete(oldest);
+    }
+    this.conn.pingSentAt.set(id, performance.now());
+  }
+
+  /** Smoothed round-trip time in milliseconds measured from ping/pong probes, if known. */
+  srttMs(): number | undefined {
+    return this.conn.srttMs;
   }
 
   /** `answered`: a pong to a ping of this probe ended it, which confirmLink takes as proof over the browser's flag */
@@ -981,6 +996,7 @@ export class HerdrSocket {
     const stale = this.conn.superseded.get(paneId) ?? { ends: 0, fence: null };
     stale.ends += 1;
     stale.fence = this.conn.nextPing++;
+    this.notePingSent(stale.fence);
     this.rawSend({ type: "ping", id: stale.fence });
     this.conn.superseded.set(paneId, stale);
   }

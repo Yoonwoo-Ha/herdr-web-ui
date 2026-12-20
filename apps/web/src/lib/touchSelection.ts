@@ -1,4 +1,5 @@
 import { unwrapAgentRows } from "./agentCopy.ts";
+import { trimCopiedText } from "./trimCopiedText.ts";
 import { wordAt } from "./ghostty/selection.ts";
 import type { ScreenRows } from "./terminalScreen.ts";
 
@@ -141,5 +142,5 @@ export function extractNativeSelectText(
     else lines.push(row.text);
   }
   const joined = lines.join("\n");
-  return options.agent ? unwrapAgentRows(joined, cols, 0, options.assistantTexts ?? []) : joined;
+  return trimCopiedText(options.agent ? unwrapAgentRows(joined, cols, 0, options.assistantTexts ?? []) : joined);
 }

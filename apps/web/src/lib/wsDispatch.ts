@@ -89,6 +89,12 @@ const STEPS: readonly Step[] = [
     if (output) frame.bytes = output;
   }),
   on(["pong"], (message, conn, ports) => {
+    const sentAt = conn.pingSentAt.get(message.id);
+    conn.pingSentAt.delete(message.id);
+    if (sentAt !== undefined && conn.probeIds.has(message.id)) {
+      const sample = Math.max(0, performance.now() - sentAt);
+      if (sample < 30_000) conn.srttMs = conn.srttMs === undefined ? sample : conn.srttMs * 7 / 8 + sample / 8;
+    }
     for (const [paneId, stale] of conn.superseded) if (stale.fence !== null && message.id >= stale.fence) conn.superseded.delete(paneId);
     confirmInput(conn, ports, message.id);
   }),

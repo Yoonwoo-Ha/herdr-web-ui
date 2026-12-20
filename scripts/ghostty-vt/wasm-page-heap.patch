@@ -1,0 +1,290 @@
+diff --git a/src/datastruct/main.zig b/src/datastruct/main.zig
+index bb74b06..cfef785 100644
+--- a/src/datastruct/main.zig
++++ b/src/datastruct/main.zig
+@@ -17,6 +17,7 @@ pub const MessageData = @import("message_data.zig").MessageData;
+ pub const SplitTree = split_tree.SplitTree;
+ pub const UntouchedPool = @import("untouched_pool.zig").UntouchedPool;
+ pub const WasmPagePool = @import("wasm_page_pool.zig").WasmPagePool;
++pub const wasm_page_heap = @import("wasm_page_heap.zig");
+ 
+ test {
+     @import("std").testing.refAllDecls(@This());
+diff --git a/src/datastruct/wasm_page_heap.zig b/src/datastruct/wasm_page_heap.zig
+new file mode 100644
+index 0000000..e7d5d14
+--- /dev/null
++++ b/src/datastruct/wasm_page_heap.zig
+@@ -0,0 +1,139 @@
++//! An exact-size heap of whole wasm pages, for wasm targets only.
++//!
++//! Every terminal page on wasm comes from here: standard pages through
++//! WasmPagePool, grown and compacted pages through `allocator` (see
++//! PageList.pageAllocator). std.heap.page_allocator on wasm is the
++//! BrkAllocator, which rounds `len + 8` up to a power of two of 64 KiB
++//! pages and reuses a freed slot only for that same power of two, so a
++//! 576 KiB grown page cost 1 MiB of linear memory forever, and the memory
++//! it freed could never become a standard page again. This heap grows
++//! linear memory by exactly the pages requested and keeps freed ranges in
++//! one address-ordered free list that merges neighbours, so any freed
++//! range serves any later request that fits (best fit, split from the top).
++//!
++//! The state is module-wide, like WasmPagePool's, and the target must be
++//! single-threaded.
++const std = @import("std");
++const builtin = @import("builtin");
++const assert = std.debug.assert;
++const Allocator = std.mem.Allocator;
++const Alignment = std.mem.Alignment;
++
++pub const page_size = std.heap.page_size_min;
++
++comptime {
++    if (builtin.target.cpu.arch.isWasm()) assert(builtin.single_threaded);
++}
++
++/// A free range, stored in its own first bytes.
++const Range = struct {
++    next: ?*Range,
++    pages: usize,
++
++    fn end(self: *const Range) usize {
++        return @intFromPtr(self) + self.pages * page_size;
++    }
++};
++
++/// Free ranges in address order; adjacent ranges are always merged.
++var free_list: ?*Range = null;
++
++/// Allocate `pages` whole wasm pages. Fresh pages from memory.grow are
++/// zero; a recycled range holds whatever its last owner left unless
++/// `zeroed` is set.
++pub fn allocPages(pages: usize, comptime zeroed: bool) ?[*]align(page_size) u8 {
++    assert(pages > 0);
++
++    var best: ?*Range = null;
++    var best_prev: ?*Range = null;
++    var prev: ?*Range = null;
++    var it = free_list;
++    while (it) |range| : ({
++        prev = range;
++        it = range.next;
++    }) {
++        if (range.pages < pages) continue;
++        if (best == null or range.pages < best.?.pages) {
++            best = range;
++            best_prev = prev;
++            if (range.pages == pages) break;
++        }
++    }
++
++    if (best) |range| {
++        const ptr: [*]align(page_size) u8 = if (range.pages == pages) whole: {
++            if (best_prev) |p| p.next = range.next else free_list = range.next;
++            break :whole @ptrCast(@alignCast(range));
++        } else top: {
++            // Hand out the top of the range so the free node stays in place.
++            range.pages -= pages;
++            break :top @ptrFromInt(range.end());
++        };
++        if (zeroed) @memset(ptr[0 .. pages * page_size], 0);
++        return ptr;
++    }
++
++    // refAllDecls analyzes this on native test targets too.
++    if (comptime !builtin.target.cpu.arch.isWasm()) return null;
++    const index = @wasmMemoryGrow(0, pages);
++    if (index == -1) return null;
++    return @ptrFromInt(@as(usize, @intCast(index)) * page_size);
++}
++
++/// Return `pages` whole wasm pages starting at `ptr` to the heap.
++pub fn freePages(ptr: [*]align(page_size) u8, pages: usize) void {
++    assert(pages > 0);
++    const range: *Range = @ptrCast(ptr);
++    range.* = .{ .next = null, .pages = pages };
++
++    var prev: ?*Range = null;
++    var it = free_list;
++    while (it) |r| : (it = r.next) {
++        if (@intFromPtr(r) > @intFromPtr(range)) break;
++        prev = r;
++    }
++
++    range.next = it;
++    if (prev) |p| p.next = range else free_list = range;
++
++    if (it) |next| if (range.end() == @intFromPtr(next)) {
++        range.pages += next.pages;
++        range.next = next.next;
++    };
++    if (prev) |p| if (p.end() == @intFromPtr(range)) {
++        p.pages += range.pages;
++        p.next = range.next;
++    };
++}
++
++/// The heap as an Allocator, for page buffers that aren't pool items.
++pub const allocator: Allocator = .{
++    .ptr = undefined,
++    .vtable = &.{
++        .alloc = alloc,
++        .resize = resize,
++        .remap = remap,
++        .free = free,
++    },
++};
++
++fn pagesFor(len: usize) usize {
++    return std.math.divCeil(usize, @max(len, 1), page_size) catch unreachable;
++}
++
++fn alloc(_: *anyopaque, len: usize, alignment: Alignment, _: usize) ?[*]u8 {
++    if (alignment.toByteUnits() > page_size) return null;
++    return allocPages(pagesFor(len), false);
++}
++
++fn free(_: *anyopaque, memory: []u8, _: Alignment, _: usize) void {
++    freePages(@alignCast(memory.ptr), pagesFor(memory.len));
++}
++
++fn resize(_: *anyopaque, memory: []u8, _: Alignment, new_len: usize, _: usize) bool {
++    return pagesFor(new_len) == pagesFor(memory.len);
++}
++
++fn remap(ctx: *anyopaque, memory: []u8, alignment: Alignment, new_len: usize, ret_addr: usize) ?[*]u8 {
++    return if (resize(ctx, memory, alignment, new_len, ret_addr)) memory.ptr else null;
++}
+diff --git a/src/datastruct/wasm_page_pool.zig b/src/datastruct/wasm_page_pool.zig
+index 3e90b8b..d7762cf 100644
+--- a/src/datastruct/wasm_page_pool.zig
++++ b/src/datastruct/wasm_page_pool.zig
+@@ -2,6 +2,7 @@ const std = @import("std");
+ const builtin = @import("builtin");
+ const assert = std.debug.assert;
+ const Allocator = std.mem.Allocator;
++const heap = @import("wasm_page_heap.zig");
+ 
+ /// A memory pool of wasm-page-multiple-sized items backed directly by
+ /// wasm linear memory, for wasm targets only.
+@@ -14,13 +15,11 @@ const Allocator = std.mem.Allocator;
+ /// because unused virtual mappings are effectively free, but this isn't
+ /// exactly true for Wasm runtimes.
+ ///
+-/// This pool instead grows exactly @sizeOf(Item) bytes of fresh linear
+-/// memory per item with memory.grow (which also guarantees wasm-page
+-/// alignment and zeroing) and recycles freed items through a free list
+-/// that is container-level, i.e. shared by every pool of the same Item
+-/// type in the module instance. Every freed item is immediately
+-/// reusable by every pool, and each item costs exactly @sizeOf(Item)
+-/// reserved bytes, ever.
++/// This pool instead takes exactly @sizeOf(Item) bytes per item from the
++/// module-wide wasm_page_heap, which grows linear memory with memory.grow
++/// and recycles freed ranges for every page size: a freed item is
++/// immediately reusable by every pool, and memory freed by a grown
++/// (non-pool) page can become pool items again.
+ ///
+ /// The "shared by every pool of the same Item type" is really important:
+ /// the normal Ghostty memory pool is per-terminal. This one is per-module.
+@@ -36,11 +35,9 @@ const Allocator = std.mem.Allocator;
+ ///     the remainder of the last page.
+ ///   - Natural alignment must be at most the wasm page size.
+ ///
+-/// Free-list items are dirty except that their first pointer-size bytes
+-/// hold the intrusive free-list node, exactly like the std MemoryPool.
+-/// Callers that need zeroed items must zero them (fresh items from
+-/// memory.grow are zero by the wasm spec; recycled items retain
+-/// whatever the caller left, so zero either on destroy or on create).
++/// Items are always handed out zeroed: a recycled range may have held a
++/// page of another size, so the pool cannot rely on its callers having
++/// zeroed it on destroy.
+ ///
+ /// The API mirrors the native page pool (datastruct.UntouchedPool:
+ /// initCapacity/deinit/reset/create/destroy plus the allocator field),
+@@ -58,8 +55,6 @@ pub fn WasmPagePool(comptime Item: type) type {
+                 assert(item_size > 0);
+                 assert(item_size % std.heap.page_size_min == 0);
+                 assert(@alignOf(Item) <= std.heap.page_size_min);
+-                // Free items store the intrusive node in their bytes.
+-                assert(item_size >= @sizeOf(std.SinglyLinkedList.Node));
+             }
+         }
+ 
+@@ -72,18 +67,15 @@ pub fn WasmPagePool(comptime Item: type) type {
+ 
+         pub const item_size = @sizeOf(Item);
+         pub const ItemPtr = *align(std.heap.page_size_min) Item;
+-
+-        /// Freed items, shared by every pool of this Item type in the
+-        /// module instance.
+-        var free_list: std.SinglyLinkedList = .{};
++        const item_pages = item_size / std.heap.page_size_min;
+ 
+         pub fn initCapacity(
+             gpa: Allocator,
+             allocator: Allocator,
+             preheat: usize,
+         ) Allocator.Error!Self {
+-            // The free list is intrusive so we never allocate from the
+-            // general purpose allocator.
++            // Items come from the page heap, never from the general
++            // purpose allocator.
+             _ = gpa;
+ 
+             // Preheating is intentionally a no-op: item creation is a
+@@ -114,8 +106,8 @@ pub fn WasmPagePool(comptime Item: type) type {
+         }
+ 
+         /// Return the number of unused items this pool holds, which is
+-        /// always zero. Freed items go to a free list shared by every pool
+-        /// of this item type in the module, so no single pool owns them.
++        /// always zero. Freed items go back to the module-wide page heap,
++        /// so no single pool owns them.
+         pub fn freeCount(self: *const Self) usize {
+             _ = self;
+             return 0;
+@@ -123,22 +115,13 @@ pub fn WasmPagePool(comptime Item: type) type {
+ 
+         pub fn create(self: *Self) Allocator.Error!ItemPtr {
+             _ = self;
+-
+-            // If we have a free item, use it.
+-            if (free_list.popFirst()) |node| return @ptrCast(@alignCast(node));
+-
+-            // Grow linear memory by exactly one item.
+-            const pages = comptime item_size / std.heap.page_size_min;
+-            const page_index = @wasmMemoryGrow(0, pages);
+-            if (page_index == -1) return error.OutOfMemory;
+-            return @ptrFromInt(@as(usize, @intCast(page_index)) * std.heap.page_size_min);
++            const ptr = heap.allocPages(item_pages, true) orelse return error.OutOfMemory;
++            return @ptrCast(ptr);
+         }
+ 
+         pub fn destroy(self: *Self, ptr: ItemPtr) void {
+             _ = self;
+-            const node: *std.SinglyLinkedList.Node = @ptrCast(ptr);
+-            node.* = .{};
+-            free_list.prepend(node);
++            heap.freePages(@ptrCast(ptr), item_pages);
+         }
+     };
+ }
+diff --git a/src/terminal/PageList.zig b/src/terminal/PageList.zig
+index 8a62b6f..84df841 100644
+--- a/src/terminal/PageList.zig
++++ b/src/terminal/PageList.zig
+@@ -576,6 +576,14 @@ inline fn pageAllocator(alloc: Allocator) Allocator {
+     // the allocator provided by the embedder.
+     if (native_freestanding) return alloc;
+ 
++    // On wasm, std.heap.page_allocator is the BrkAllocator, which serves
++    // len + 8 bytes from a power-of-two number of 64 KiB pages and reuses a
++    // freed slot only for the same power of two. A page grown just past
++    // std_size (512 KiB -> 576 KiB on a style overflow) would take a 1 MiB
++    // slot whose second half is never written. Non-standard pages are
++    // whole wasm pages anyway, so allocate them exactly.
++    if (comptime wasm_page_pool) return datastruct.wasm_page_heap.allocator;
++
+     // On non-macOS we use our standard Zig page allocator.
+     if (!builtin.target.os.tag.isDarwin()) return std.heap.page_allocator;
+ 

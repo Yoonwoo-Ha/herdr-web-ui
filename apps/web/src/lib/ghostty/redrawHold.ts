@@ -1,5 +1,20 @@
-/** how long a synchronized update may hold the screen before it is shown anyway (xterm's limit) */
+/** minimum quiet window a synchronized update may hold the screen before it is shown anyway (xterm's limit) */
 export const SYNC_HOLD_MS = 1000;
+/** hard ceiling on an activity-extended synchronized update so an endlessly streaming unclosed block still paints */
+export const SYNC_HOLD_CAP_MS = 20_000;
+/** RTT threshold above which multi-chunk synchronized redraws may legitimately span more than SYNC_HOLD_MS */
+export const SLOW_LINK_RTT_MS = 200;
+
+/** Whether the measured RTT indicates a slow link that should refresh the DEC 2026 quiet window on incoming bytes. */
+export function isSlowLinkRtt(srttMs: number | undefined): boolean {
+  return srttMs !== undefined && Number.isFinite(srttMs) && srttMs >= SLOW_LINK_RTT_MS;
+}
+
+/** RTT-aware quiet window for DEC 2026 synchronized output: at least SYNC_HOLD_MS, extended on slow links. */
+export function syncQuietWindowMs(srttMs: number | undefined): number {
+  if (!isSlowLinkRtt(srttMs)) return SYNC_HOLD_MS;
+  return Math.min(SYNC_HOLD_CAP_MS, Math.max(SYNC_HOLD_MS, Math.round(1.5 * srttMs! + 50)));
+}
 /**
  * how long the program's redraw after a resize this terminal sent may hold the screen, from its first output (resizeSent):
  * agy 1.5.25 erases its screen, then redraws about 150 ms later

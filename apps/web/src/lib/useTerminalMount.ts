@@ -287,6 +287,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         // with a lease or without: the PC takes input this page sent outside its typing as the holder's own
         predictionUntyped: untyped,
         onPredictionStatus: (status: PredictStatus) => { if (activeRef.current) predictionStatus.set(status); },
+        syncHoldSrtt: () => socket.srttMs(),
       };
       const term = new GhosttyTerminal(termOptions);
       fitLineHeight(term, lineHeightRef.current);

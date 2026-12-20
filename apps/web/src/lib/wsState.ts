@@ -120,6 +120,10 @@ export class SocketState {
    */
   probePaused = false;
   readonly probeIds = new Set<number>();
+  /** monotonic timestamp (performance.now) when each ping id left, for smoothed RTT estimation */
+  readonly pingSentAt = new Map<number, number>();
+  /** smoothed round-trip time in milliseconds (EWMA 7/8 + 1/8) from ping/pong samples */
+  srttMs: number | undefined = undefined;
   probeDone: Promise<void> = Promise.resolve();
   markProbeDone: () => void = () => {};
   /** the key clock's tick when this connection's link was last confirmed up; null while it is not (see markTyped) */
