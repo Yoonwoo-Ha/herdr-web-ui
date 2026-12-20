@@ -89,12 +89,13 @@ export interface PaneTerminalBannersProps {
   onEndPeek?: ((peek: TerminalPeek) => void) | undefined;
   onOpenTerminal?: (() => void) | undefined;
   clipboardNote: string | null;
+  pendingCopy?: { copy: () => void; dismiss: () => void } | null;
   /** the selection's row (Quote in message, Copy, Select text), drawn among the banners */
   selectionRow: ReactNode;
 }
 
 /** The terminal lens's status rows over the grid: what holds the pane, the connection, a peek, held input. */
-export function PaneTerminalBanners({ children, paneId, chatView, presented, shown, noticesDocked, held, observing, viewOnly, canTakeOver, onOpenHere, unsupported, outputError, reattachRef, inputError, setInputError, connected, connectedBefore, connectionShown, inputReady, ended, released, watching, idleView, resumeHeld = false, draft, sendDraft, discardDraft, secretActive, peek, autoPeek, onEndPeek, onOpenTerminal, clipboardNote, selectionRow }: PaneTerminalBannersProps) {
+export function PaneTerminalBanners({ children, paneId, chatView, presented, shown, noticesDocked, held, observing, viewOnly, canTakeOver, onOpenHere, unsupported, outputError, reattachRef, inputError, setInputError, connected, connectedBefore, connectionShown, inputReady, ended, released, watching, idleView, resumeHeld = false, draft, sendDraft, discardDraft, secretActive, peek, autoPeek, onEndPeek, onOpenTerminal, clipboardNote, pendingCopy = null, selectionRow }: PaneTerminalBannersProps) {
   const t = useT();
   return (
       <div className="terminal-banners">
@@ -174,6 +175,13 @@ export function PaneTerminalBanners({ children, paneId, chatView, presented, sho
           </div>
         )}
         {selectionRow}
+        {pendingCopy && !noticesDocked && (
+          <div className="terminal-banner terminal-banner-interactive" role="status">
+            <span>{t("Copy terminal text to this device?")}</span>
+            <Button size="bar" className="terminal-banner-action" onClick={pendingCopy.copy}>{t("Copy")}</Button>
+            <Button size="bar" variant="ghost" className="terminal-banner-action" onClick={pendingCopy.dismiss}>{t("Dismiss")}</Button>
+          </div>
+        )}
         {clipboardNote && !noticesDocked && (
           <div className="terminal-banner" role="status">
             {clipboardNote}

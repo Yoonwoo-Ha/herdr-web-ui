@@ -65,6 +65,7 @@ export interface PaneNoticeInputs {
   sendDraft: () => void;
   discardDraft: () => void;
   clipboardNote: string | null;
+  pendingCopy?: { id?: number; copy: () => void; dismiss: () => void } | null;
   stillOpen: StillOpen | null;
   showStillOpen: () => void;
   /** an answer refused after its text was typed into the agent (`owner`: the pane, paneStorageId; `at`: when) */
@@ -73,7 +74,7 @@ export interface PaneNoticeInputs {
 }
 
 /** The rows the chat lens docks over its composer in place of the terminal's banners. */
-export function paneNoticeItems({ paneId, machineId, observing, canTakeOver, onOpenHere, held, outputError, ended, connected, draft, secretActive, sendDraft, discardDraft, clipboardNote, stillOpen, showStillOpen, answerLeft, t }: PaneNoticeInputs): ComposerNoticeRow[] {
+export function paneNoticeItems({ paneId, machineId, observing, canTakeOver, onOpenHere, held, outputError, ended, connected, draft, secretActive, sendDraft, discardDraft, clipboardNote, pendingCopy = null, stillOpen, showStillOpen, answerLeft, t }: PaneNoticeInputs): ComposerNoticeRow[] {
   const noticeItems: ComposerNoticeRow[] = [];
   if (paneId !== null) {
     const owner = paneStorageId(machineId, paneId);
@@ -97,6 +98,14 @@ export function paneNoticeItems({ paneId, machineId, observing, canTakeOver, onO
       actions: <>
         <button type="button" className="icon-button" aria-label={t("Send held input")} title={t("Send held input")} disabled={draft.text.length === 0 || observing || secretActive || held} onClick={sendDraft}><ArrowUp aria-hidden="true" /></button>
         <button type="button" className="icon-button" aria-label={t("Discard held input")} title={t("Discard held input")} onClick={discardDraft}><Trash2 aria-hidden="true" /></button>
+      </>,
+    });
+    if (pendingCopy) noticeItems.push({
+      id: `${owner}:pending-copy`, priority: "notice", revision: String(pendingCopy.id ?? "pending-copy"), warning: false, mark: <ClipboardCheck />,
+      text: t("Copy terminal text to this device?"),
+      actions: <>
+        <button type="button" className={COMPOSER_NOTICE_ACTION_CLASS} onClick={pendingCopy.copy}>{t("Copy")}</button>
+        <button type="button" className={COMPOSER_NOTICE_ACTION_CLASS} onClick={pendingCopy.dismiss}>{t("Dismiss")}</button>
       </>,
     });
     if (clipboardNote) noticeItems.push({ id: `${owner}:clipboard`, priority: "notice", revision: clipboardNote, warning: false, mark: <ClipboardCheck />, text: clipboardNote });

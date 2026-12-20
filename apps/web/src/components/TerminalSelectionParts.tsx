@@ -5,6 +5,7 @@ import { MAX_COMPOSER_CHARS } from "../lib/compose.ts";
 import { composerDrafts } from "../lib/composerDraft.ts";
 import { appendQuote, formatTerminalQuote } from "../lib/terminalQuote.ts";
 import { copyText } from "../lib/clipboard.ts";
+import { pulseSelection } from "../lib/copyPulse.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
 import type { TerminalSelectionOffer } from "../lib/useTerminalMount.ts";
 import type { TouchSelectionHandles } from "../lib/touchSelection.ts";
@@ -65,8 +66,12 @@ export function TerminalSelectionRow({ paneId, machineId, title, selectionQuote,
       <button type="button" className="terminal-banner terminal-banner-action terminal-quote"
         onClick={() => {
           if (selectionQuote.action === "copy") {
+            const host = termRef.current?.element?.parentElement;
             void copyText(selectionQuote.text).then((copied) => {
-              if (paneRef.current === paneId && !chatViewRef.current) noteClipboard(copied ? "copied to clipboard" : "clipboard write blocked by the browser");
+              if (paneRef.current === paneId && !chatViewRef.current) {
+                if (copied) pulseSelection(host);
+                noteClipboard(copied ? "copied to clipboard" : "clipboard write blocked by the browser");
+              }
             });
             return;
           }

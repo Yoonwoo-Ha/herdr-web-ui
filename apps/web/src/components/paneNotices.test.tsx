@@ -59,4 +59,11 @@ describe("the notice of an answer that may be left in the agent's input", () => 
       unsubscribe();
     }
   });
+
+  it("includes an interactive pending-copy notice when an OSC 52 copy was blocked", () => {
+    const owner = paneStorageId("m1", "p1");
+    const items = paneNoticeItems({ ...inputs(null), pendingCopy: { copy: () => {}, dismiss: () => {} } });
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ id: `${owner}:pending-copy`, priority: "notice", text: "Copy terminal text to this device?" });
+  });
 });

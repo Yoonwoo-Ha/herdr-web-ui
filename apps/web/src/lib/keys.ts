@@ -44,6 +44,31 @@ export function clipboardKey(key: string, code: string): string {
   return /^[a-z]$/.test(typed) ? typed : /^Key([A-Z])$/.exec(code)?.[1]?.toLowerCase() ?? typed;
 }
 
+/**
+ * Standard Korean 2-set (두벌식) single-jamo to QWERTY key map. Used on touch keyboards when a
+ * key-bar modifier (Ctrl/Alt) is latched so `Ctrl + ㅊ` sends `ctrl+c` without switching layouts.
+ * Multi-jamo syllables (`한`) and non-2-set letters return undefined and fall back safely.
+ */
+const TWO_SET_JAMO: Readonly<Record<string, string>> = {
+  ㅂ: "q", ㅈ: "w", ㄷ: "e", ㄱ: "r", ㅅ: "t", ㅛ: "y", ㅕ: "u", ㅑ: "i", ㅐ: "o", ㅔ: "p",
+  ㅁ: "a", ㄴ: "s", ㅇ: "d", ㄹ: "f", ㅎ: "g", ㅗ: "h", ㅓ: "j", ㅏ: "k", ㅣ: "l",
+  ㅋ: "z", ㅌ: "x", ㅊ: "c", ㅍ: "v", ㅠ: "b", ㅜ: "n", ㅡ: "m",
+  ㅃ: "Q", ㅉ: "W", ㄸ: "E", ㄲ: "R", ㅆ: "T", ㅒ: "O", ㅖ: "P",
+};
+
+export function twoSetKey(data: string): string | undefined {
+  return Object.hasOwn(TWO_SET_JAMO, data) ? TWO_SET_JAMO[data] : undefined;
+}
+
+/** Resolves a single Korean 2-set jamo typed under sticky modifiers into its herdr chord. */
+export function twoSetChord(data: string, modifiers: StickyModifiers): string | null {
+  const mapped = twoSetKey(data);
+  if (mapped === undefined) return null;
+  const lower = mapped.toLowerCase();
+  const next = mapped !== lower ? { ...modifiers, shift: true } : modifiers;
+  return terminalChord(lower, next);
+}
+
 /** The key a physical chord names. A non-Latin layout's letter goes by its position, as the plain
  * Ctrl path reads it: Korean ㅊ or Russian с on KeyC with a held Ctrl is Ctrl+C, which herdr's
  * encoder knows, not ctrl+ㅊ, which it types. A Latin layout keeps its own letter (Dvorak's C is

@@ -108,6 +108,8 @@ export interface TerminalMountDeps {
   modifiersRef: RefObject<StickyModifiers>;
   modifyOtherKeysRef: RefObject<number>;
   noteClipboard: (note: string) => void;
+  /** offered when an OSC 52 copy from the pane was blocked outside a user gesture, so one tap can complete it */
+  offerClipboardCopy?: (pane: string, text: string) => void;
   observeRef: RefObject<boolean>;
   onChatSuggestion: (pane: string, value: string | null) => void;
   onInputRowFrameRef: RefObject<() => void>;

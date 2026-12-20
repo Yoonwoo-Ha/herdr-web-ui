@@ -291,10 +291,21 @@ export function createTerminalOutput(m: TerminalMount) {
       if (!replayed && parsingOwner === m.outputOwner && osc52AllowedRef.current && presentedRef.current && shownRef.current) {
         const text = parseOsc52(payload);
         if (text !== null) {
+          const pane = paneRef.current;
+          const owner = m.outputOwner;
+          const offer = (): void => {
+            if (m.disposed || pane === null || paneRef.current !== pane || m.outputOwner !== owner || !presentedRef.current || !shownRef.current) return;
+            if (m.deps.offerClipboardCopy) m.deps.offerClipboardCopy(pane, text);
+            else noteClipboard("clipboard write blocked by the browser");
+          };
           // a reserved write that fails is not tried again later: that would be a write outside the click
           const reserved = takeCopy(origin);
           const written = writeOsc52Clipboard(text, reserved);
-          void written?.then((copied) => noteClipboard(copied ? "copied to clipboard" : "clipboard write blocked by the browser"));
+          if (written === undefined) offer();
+          else void written.then((copied) => {
+            if (copied) noteClipboard("copied to clipboard");
+            else offer();
+          });
         }
       }
       return true;

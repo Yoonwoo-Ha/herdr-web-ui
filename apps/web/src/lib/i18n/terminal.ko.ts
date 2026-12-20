@@ -154,4 +154,5 @@ export const TERMINAL_KO: Record<string, string> = {
   "Copy all": "전체 복사",
   "Selection start": "선택 시작",
   "Selection end": "선택 끝",
+  "Copy terminal text to this device?": "터미널 텍스트를 이 기기에 복사할까요?",
 };

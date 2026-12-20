@@ -300,11 +300,11 @@ await withDemoBrowser({ tempPrefix: "herdr-replay-clipboard-demo-", afterTranspo
       assert.deepEqual(on, ["live"], "permission on again: the next live copy, and not the replayed one");
       await fixture(page, (state) => { state.copies.length = 0; state.deny = true; });
       await frames(page, [L(LIVE_COPY)]);
-      await page.locator(".terminal-banner", { hasText: "clipboard write blocked by the browser" }).waitFor();
+      await page.locator(".terminal-banner", { hasText: "Copy terminal text to this device?" }).waitFor();
       await frames(page, [R(`${ESC}]52;c;${HISTORY}${BEL}`)]);
       const denied = await fixture(page, (state) => [...state.copies]);
       assert.deepEqual(denied, ["live"], "a denied live copy is tried once; the replayed one never");
-      report["reconnect-replay"]!.push({ name: "permission off, then on", off, on }, { name: "browser denies the write", copies: denied, banner: "clipboard write blocked by the browser" });
+      report["reconnect-replay"]!.push({ name: "permission off, then on", off, on }, { name: "browser denies the write", copies: denied, banner: "Copy terminal text to this device?" });
       assert.deepEqual(pageErrors(page), []);
       await fixture(page, (state) => state.restore());
       console.log("PASS permission off/on, denied write, older-bridge limit");
@@ -624,7 +624,7 @@ await withDemoBrowser({ tempPrefix: "herdr-replay-clipboard-demo-", afterTranspo
         if (combo.language === "en") {
           await fixture(page, (state) => { state.deny = true; });
           await frames(page, [L(`${ESC}]52;c;${LIVE}${BEL}`)]);
-          await page.locator(".terminal-banner", { hasText: "clipboard write blocked by the browser" }).waitFor();
+          await page.locator(".terminal-banner", { hasText: "Copy terminal text to this device?" }).waitFor();
           await shot(page, name("denied"));
           await page.evaluate(() => localStorage.setItem("ovis:settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("ovis:settings")!), paneClipboard: false })));
           await page.reload();

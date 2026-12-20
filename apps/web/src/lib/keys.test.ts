@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { evaluateKeyboardEvent } from "./terminalInput/keyboard.ts";
-import { altOtherKeySequence, clipboardKey, physicalKey, controlCode, ctrlEnterSequence, mirroredCtrlEnterKey, keySequence, modifyOtherKeysLevel, sanitizeKeyBarExtras, navigationSequence, terminalChord, keyFromData, NO_MODIFIER_LATCH, releaseLatched, stepModifier } from "./keys.ts";
+import { altOtherKeySequence, clipboardKey, physicalKey, controlCode, ctrlEnterSequence, mirroredCtrlEnterKey, keySequence, modifyOtherKeysLevel, sanitizeKeyBarExtras, navigationSequence, terminalChord, twoSetKey, twoSetChord, keyFromData, NO_MODIFIER_LATCH, NO_STICKY_MODIFIERS, releaseLatched, stepModifier } from "./keys.ts";
 
 describe("clipboardKey", () => {
   it("recognizes native Ctrl+C/V on Korean and Russian layouts without replacing Latin layout letters", () => {
@@ -241,5 +241,22 @@ describe("key bar modifier latch", () => {
     const settled = releaseLatched(latch);
     expect(releaseLatched(settled)).toBe(settled);
     expect(releaseLatched(NO_MODIFIER_LATCH)).toBe(NO_MODIFIER_LATCH);
+  });
+});
+
+describe("twoSetKey and twoSetChord", () => {
+  it("maps standard Korean 2-set jamo to QWERTY chords and rejects syllables or non-2-set letters", () => {
+    const ctrl = { ...NO_STICKY_MODIFIERS, ctrl: true };
+    const alt = { ...NO_STICKY_MODIFIERS, alt: true };
+    expect(twoSetKey("ㅊ")).toBe("c");
+    expect(twoSetKey("ㅍ")).toBe("v");
+    expect(twoSetKey("ㅃ")).toBe("Q");
+    expect(twoSetKey("한")).toBeUndefined();
+    expect(twoSetKey("ㆍ")).toBeUndefined();
+    expect(twoSetChord("ㅊ", ctrl)).toBe("ctrl+c");
+    expect(twoSetChord("ㅍ", ctrl)).toBe("ctrl+v");
+    expect(twoSetChord("ㅠ", alt)).toBe("alt+b");
+    expect(twoSetChord("ㅃ", ctrl)).toBe("ctrl+shift+q");
+    expect(twoSetChord("한", ctrl)).toBeNull();
   });
 });

@@ -1,4 +1,5 @@
 import { copyText } from "./clipboard.ts";
+import { cancelPulseSelection, pulseSelection } from "./copyPulse.ts";
 import { fitLineHeight } from "./terminalLineHeight.ts";
 import { pinchFontSize } from "./pinchFontSize.ts";
 import { finalStep, HERDR_MOUSE_SCROLL_LINES, wheelSteps } from "./wheelSteps.ts";
@@ -56,6 +57,7 @@ export function createTouchSelection(m: TerminalMount) {
     touchRange = null;
     handleFixedAnchor = null;
     stopEdgeScroll();
+    cancelPulseSelection(host);
     setTouchHandles(null);
   };
   const syncTouchHandles = (): void => {
@@ -136,6 +138,7 @@ export function createTouchSelection(m: TerminalMount) {
     const view = touchView;
     void copyText(text).then((copied) => {
       if (!m.disposed && viewRef.current.changes === view) {
+        if (copied) pulseSelection(host);
         noteClipboard(copied ? "copied to clipboard" : "clipboard write blocked by the browser");
       }
     });
@@ -195,8 +198,41 @@ export function createTouchSelection(m: TerminalMount) {
     event.preventDefault();
     event.stopPropagation();
   };
+  // Browsers deliver a touch's subsequent move/end events only to the node it landed on, even
+  // after streaming output redraws and detaches that node from `host` so events stop bubbling.
+  // Follow each touched child node directly and forward only once it is detached from `host`.
+  const isTouchEvent = (event: Event): event is TouchEvent => "touches" in event;
+  const touchedTargets = new Set<EventTarget>();
+  const onDetachedTouchMove = (event: Event): void => {
+    if (isTouchEvent(event) && event.currentTarget instanceof Node && !host.contains(event.currentTarget)) {
+      onTouchMove(event);
+    }
+  };
+  const onDetachedTouchEnd = (event: Event): void => {
+    if (isTouchEvent(event) && event.currentTarget instanceof Node && !host.contains(event.currentTarget)) {
+      onTouchEnd(event);
+    }
+    if (!isTouchEvent(event) || event.touches.length === 0) releaseTouchedTargets();
+  };
+  const followTouchTarget = (target: EventTarget | null): void => {
+    if (!(target instanceof Node) || target === host || touchedTargets.has(target)) return;
+    touchedTargets.add(target);
+    target.addEventListener("touchmove", onDetachedTouchMove, { passive: false });
+    target.addEventListener("touchend", onDetachedTouchEnd, { passive: false });
+    target.addEventListener("touchcancel", onDetachedTouchEnd, { passive: false });
+  };
+  const releaseTouchedTargets = (): void => {
+    for (const target of touchedTargets) {
+      target.removeEventListener("touchmove", onDetachedTouchMove);
+      target.removeEventListener("touchend", onDetachedTouchEnd);
+      target.removeEventListener("touchcancel", onDetachedTouchEnd);
+    }
+    touchedTargets.clear();
+  };
   const onTouchStart = (event: TouchEvent): void => {
     if (chatViewRef.current) return;
+    if (event.touches.length === 1) releaseTouchedTargets();
+    followTouchTarget(event.target);
     // the touch that stops a glide only stops it, as on a native scroll view: no click, focus or mouse report.
     // It is taken at its start, never at its end: Chrome on Android raises the keyboard of a focused field
     // (the terminal's, left focused when Back put the keyboard away) for every touchend a page handles
@@ -419,6 +455,7 @@ export function createTouchSelection(m: TerminalMount) {
     if (touchPacer.dropped > 0) host.dataset.touchWheelDropped = String(touchPacer.dropped);
   };
   const onTouchEnd = (event: TouchEvent): void => {
+    if (event.touches.length === 0) releaseTouchedTargets();
     stopSelectionHold();
     if (touchAnchor !== null) {
       claimTerminalTouch(event);
@@ -561,6 +598,7 @@ export function createTouchSelection(m: TerminalMount) {
     host.removeEventListener(TOUCH_STROKE_CLAIMED, onTouchClaimed, { capture: true });
     host.removeEventListener("contextmenu", onTouchContextMenu, { capture: true });
     cancelTouchRef.current();
+    releaseTouchedTargets();
     touchFling.dispose();
     touchPacer.dispose();
     cancelTouchRef.current = () => undefined;

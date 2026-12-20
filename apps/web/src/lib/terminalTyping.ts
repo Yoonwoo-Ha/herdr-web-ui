@@ -1,5 +1,5 @@
 import { markTyped } from "./ws.ts";
-import { clipboardKey, hasModifiers, physicalKey, terminalChord, navigationSequence, controlCode, keyFromData, altOtherKeySequence, ctrlEnterSequence, mirroredCtrlEnterKey, NO_STICKY_MODIFIERS } from "./keys.ts";
+import { clipboardKey, hasModifiers, physicalKey, terminalChord, twoSetChord, navigationSequence, controlCode, keyFromData, altOtherKeySequence, ctrlEnterSequence, mirroredCtrlEnterKey, NO_STICKY_MODIFIERS } from "./keys.ts";
 import { EMPTY_DRAFT, applyToDraft, draftIsEmpty } from "./draft.ts";
 import { AttachmentTooLargeError, assertAttachable } from "./api.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
@@ -53,7 +53,8 @@ export function createKeyEntry(m: TerminalMount) {
   // Ctrl or Alt out only with the whole word, as text: the letter goes out at once as its chord, and the
   // composition's text so far counts as sent, so the word's commit, whenever it comes, sends none of it.
   // The blur and focus then start the input method afresh with the keyboard left up. Only a Latin letter:
-  // a Korean jamo says nothing of the key it was typed on (a multi-tap layout's first tap is another jamo)
+  // an intermediate Hangul jamo may still become a multi-jamo syllable, so standalone 2-set jamo are
+  // resolved only once committed in `typeData`.
   const composedUnderModifier = (event: Event): void => {
     if (!(event instanceof InputEvent) || event.inputType !== "insertCompositionText") return;
     const modifiers = modifiersRef.current;
@@ -469,10 +470,15 @@ export function createTyping(m: TerminalMount) {
     if (stopKey !== null) stopKeyRef.current = null;
     const physicalChord = m.typedChord;
     m.typedChord = null;
-    // A Korean keyboard's letter typed while the key bar's Ctrl or Alt was on names no key (a multi-tap layout
-    // starts other letters with the same jamo): nothing is sent for it, the modifier stays, and the person is told
-    // how to send the chord instead. Not a hardware key's chord, a bar key, nor a letter typed before the modifier
-    if (m.hangulUnderModifier && !automatic && !pasting && physicalChord === null && barKey === null && HANGUL.test(data)) {
+    const composed = m.composedChord !== null && data === m.composedChord.letter ? m.composedChord.chord : null;
+    const hangulChord = composed === null && m.hangulUnderModifier && !automatic && !pasting && physicalChord === null && barKey === null && hasModifiers(modifiersRef.current)
+      ? twoSetChord(data, modifiersRef.current)
+      : null;
+    if (composed !== null || hangulChord !== null) m.hangulUnderModifier = false;
+    // A Korean syllable or non-2-set letter typed while the key bar's Ctrl or Alt was on names no
+    // key: nothing is sent for it, the modifier stays, and the person is told how to send the chord
+    // instead. Single 2-set jamo (e.g. ㅊ -> Ctrl+C) were already resolved above.
+    if (composed === null && hangulChord === null && m.hangulUnderModifier && !automatic && !pasting && physicalChord === null && barKey === null && HANGUL.test(data)) {
       const t = tRef.current;
       setInputError(t("For Ctrl or Alt keys, switch to the English keyboard or use the key bar's ^C."));
       return;
@@ -500,8 +506,7 @@ export function createTyping(m: TerminalMount) {
     const secret = secretRef.current !== null || m.promptUnknownFor === current || watchedPrompt(current);
     const input = data;
     const key = keyFromData(data);
-    const composed = m.composedChord !== null && input === m.composedChord.letter ? m.composedChord.chord : null;
-    const chord = enterChord ?? composed ?? (!pasting && !composingRef.current && !compositionCommitPendingRef.current
+    const chord = enterChord ?? composed ?? hangulChord ?? (!pasting && !composingRef.current && !compositionCommitPendingRef.current
       ? barKey !== null ? barKey.chord
         : physicalChord ?? (hasModifiers(modifiersRef.current) && key !== null ? terminalChord(key, modifiersRef.current) : null)
       : null);

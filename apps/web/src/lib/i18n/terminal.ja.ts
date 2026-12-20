@@ -154,4 +154,5 @@ export const TERMINAL_JA: Record<string, string> = {
   "Copy all": "すべてコピー",
   "Selection start": "選択の開始",
   "Selection end": "選択の終了",
+  "Copy terminal text to this device?": "ターミナルのテキストをこのデバイスにコピーしますか？",
 };

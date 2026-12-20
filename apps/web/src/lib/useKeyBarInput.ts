@@ -5,7 +5,7 @@ import type { Settings } from "./settings-model.ts";
 import type { Translate } from "./i18n.ts";
 import type { TerminalInputHandle } from "../components/TerminalInput.tsx";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
-import { canReadClipboardText, clipboardReadRefusal, readClipboardText } from "./clipboard.ts";
+import { canReadClipboardFiles, canReadClipboardText, clipboardReadRefusal, readClipboardContent } from "./clipboard.ts";
 import { KEY_BAR_SHOWN_QUERY, keyBarFloats, keyBarLayoutOf, type KeyBarTextItem } from "./keyBar.ts";
 import { readTerminalDraft, TERMINAL_LINE_LIMIT, writeTerminalDraft } from "./terminalDraft.ts";
 import { sentHistory, setSentHistoryRecording, subscribeSentHistory } from "./sentHistory.ts";
@@ -67,17 +67,26 @@ export function useKeyBarInput({ machineId, settings, updateSettings, coarse, di
   const pasteIntoLine = useCallback(() => {
     if (!inputLineRef.current) {
       // typing goes straight to the terminal: the clipboard is read in the tap and pasted into the grid, only while
-      // the tap's target (pane, connection, input lease, the line still put away) holds when the clipboard answers
-      // a page that may not read the clipboard (plain http, a refused permission) says so in the clipboard's own
-      // passing note, which takes no tap and goes by itself; the keyboard's own paste still works
-      if (!canReadClipboardText()) { noteClipboard(t("No clipboard on this page: use the keyboard's own paste")); return; }
+      // the tap's target (pane, connection, input lease, the line still put away) holds when the clipboard answers.
+      // Where clipboard.read() is available, a clipboard image is uploaded and its quoted path is pasted too.
+      const readsFiles = canReadClipboardFiles();
+      if (!readsFiles && !canReadClipboardText()) { noteClipboard(t("No clipboard on this page: use the keyboard's own paste")); return; }
       const target = inputTarget(false);
       if (target === null) { setInputError(t("Not pasted: the terminal is not ready.")); return; }
-      void readClipboardText().then((text) => {
+      void readClipboardContent(readsFiles).then((clip) => {
         if (secretActiveRef.current) return;
-        if (text === "") { setInputError(t("Nothing to paste: the clipboard is empty.")); return; }
         if (inputTarget(false) !== target) { setInputError(t("Not pasted: the line or the terminal changed meanwhile. Paste again.")); return; }
-        if (!gridPasteRef.current(text)) setInputError(t("Not pasted: the terminal is not ready."));
+        if ("image" in clip) {
+          const mime = clip.image.type || "image/png";
+          const ext = mime === "image/jpeg" ? "jpg" : mime === "image/webp" ? "webp" : mime === "image/gif" ? "gif" : mime === "image/svg+xml" ? "svg" : "png";
+          const file = clip.image instanceof File && clip.image.name
+            ? clip.image
+            : new File([clip.image], `ovis-paste-${Date.now()}.${ext}`, { type: mime });
+          attachFilesRef.current([file], () => !secretActiveRef.current && inputTarget(false) === target);
+          return;
+        }
+        if (clip.text === "") { setInputError(t("Nothing to paste: the clipboard is empty.")); return; }
+        if (!gridPasteRef.current(clip.text)) setInputError(t("Not pasted: the terminal is not ready."));
       }, () => clipboardReadRefusal(t).then(noteClipboard));
       return;
     }

@@ -382,6 +382,36 @@ describe("useTerminalMount input controllers", () => {
       expect(handles.at(-1)).toBeNull();
       expect(quotes.at(-1)).toBeNull();
     });
+
+    it("keeps tracking drag and lift even when the touched row node detaches mid-gesture", async () => {
+      spies.push(spyOn(herdrUi, "copyOnSelect").mockReturnValue(false));
+      const quotes: (TerminalSelectionOffer | null)[] = [];
+      const holds: (() => void)[] = [];
+      const window = page().window;
+      const setTimeout = window.setTimeout.bind(window);
+      spies.push(spyOn(window, "setTimeout").mockImplementation(((run: () => void, ms?: number) => {
+        if (ms !== 450) return setTimeout(run, ms);
+        holds.push(run);
+        return -holds.length;
+      }) as typeof window.setTimeout));
+      const mounted = await mountTerminal({
+        deps: {
+          setSelectionQuote: (value) => { quotes.push(typeof value === "function" ? value(quotes.at(-1) ?? null) : value); },
+        },
+      });
+      await mounted.receivePty("hello world");
+      const child = document.createElement("span");
+      mounted.screen.appendChild(child);
+      dispatchTouch(child, "touchstart", at(0, 0).clientX, at(0, 0).clientY, 100);
+      expect(holds.length).toBe(1);
+      holds[0]!();
+      // Simulate streaming output replacing/detaching the node that received touchstart
+      child.remove();
+      dispatchTouch(child, "touchmove", at(10, 0).clientX, at(10, 0).clientY, 120);
+      dispatchTouch(child, "touchend", at(10, 0).clientX, at(10, 0).clientY, 140);
+      expect(terminalScreen(mounted.term).getSelection()).toBe("hello world");
+      expect(quotes.at(-1)).toEqual({ pane: PANE, text: "hello world", range: null, action: "copy" });
+    });
   });
 
   describe("mouse selection", () => {
@@ -630,6 +660,36 @@ describe("useTerminalMount input controllers", () => {
       term.input("한");
       expect(setInputError).toHaveBeenCalledTimes(1);
       expect(ws.sent.slice(sent).filter((frame) => frame.type === "input" || frame.type === "keys")).toEqual([]);
+    });
+
+    it("a single Korean 2-set jamo typed under the key bar's Ctrl sends its QWERTY chord and spends the modifier", async () => {
+      const consumeModifiers = mock((): void => {});
+      const setInputError = mock((_error: unknown): void => {});
+      const { term, ws } = await mountTerminal({
+        coarse: true,
+        deps: { modifiersRef: { current: { ...NO_STICKY_MODIFIERS, ctrl: true } }, consumeModifiers, setInputError },
+      });
+      const keys = sentFrame(ws, (frame) => frame.type === "keys");
+      term.textarea!.dispatchEvent(new InputEvent("beforeinput", { data: "ㅊ", inputType: "insertText", bubbles: true, cancelable: true }));
+      term.input("ㅊ");
+      expect(await keys).toEqual({ type: "keys", pane_id: PANE, keys: ["ctrl+c"], id: 1 });
+      expect(consumeModifiers).toHaveBeenCalledTimes(1);
+      expect(setInputError).toHaveBeenCalledTimes(0);
+    });
+
+    it("offers a one-tap copy fallback when an OSC 52 clipboard write is blocked by the browser", async () => {
+      const offers: [string, string][] = [];
+      spies.push(spyOn(clipboard, "writeOsc52Clipboard").mockReturnValue(Promise.resolve(false)));
+      const { receivePty } = await mountTerminal({
+        deps: {
+          osc52AllowedRef: { current: true },
+          offerClipboardCopy: (pane, text) => { offers.push([pane, text]); },
+        },
+      });
+      const encoded = Buffer.from("hello from osc52").toString("base64");
+      await receivePty(`\x1b]52;c;${encoded}\x07`);
+      await Promise.resolve();
+      expect(offers).toEqual([[PANE, "hello from osc52"]]);
     });
 
     it("holds a phone paste through the final Enter until the user confirms once", async () => {

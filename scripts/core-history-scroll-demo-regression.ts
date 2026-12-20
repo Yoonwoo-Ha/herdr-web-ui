@@ -634,13 +634,13 @@ await withDemoBrowser({ tempPrefix: "herdr-core-history-demo-", afterTransport: 
       await settled(page);
       assert.deepEqual(await reads(), [], "mount and terminal clipboard queries never read");
       await page.locator('.pane-frame.is-current [data-key="paste"]').tap();
-      assert.deepEqual(await reads(), ["readText"]);
+      assert.deepEqual(await reads(), ["read"]);
       const row = await page.locator(".pane-frame.is-current .ghostty-row", { hasText: "HIST-300" }).boundingBox();
       assert.ok(row);
       await page.touchscreen.tap(row.x + 10, row.y + row.height / 2);
-      assert.deepEqual(await reads(), ["readText"], "a single terminal tap does not paste");
+      assert.deepEqual(await reads(), ["read"], "a single terminal tap does not paste");
       await page.touchscreen.tap(row.x + 10, row.y + row.height / 2);
-      assert.deepEqual(await reads(), ["readText", "readText"], "the completed double-tap reads once");
+      assert.deepEqual(await reads(), ["read", "read"], "the completed double-tap reads once");
       console.log("PASS only Paste and the completed terminal double-tap reach the native clipboard reader");
     } finally {
       await context.close();
