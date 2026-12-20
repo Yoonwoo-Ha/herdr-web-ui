@@ -328,8 +328,8 @@ test("a refit resizes wide glyphs even when the terminal has no new output", () 
   expect(html()).toContain("한");
   const original = html();
   expect(original).not.toContain("font-size:");
-  renderer.fit(10, 1, 16, 16);
-  expect(html()).toContain(`font-size:${13 * 1.08}px`);
+  renderer.fit(10, 1, 17, 16);
+  expect(html()).toContain(`font-size:${13 * 1.16}px`);
   expect(html()).not.toContain("scaleX");
   renderer.fit(10, 1, 12, 16);
   expect(html()).toBe(original);

@@ -29,6 +29,6 @@ export function glyphBox({ text: glyph, wide }: GhosttyRun["cells"][number], wid
     if (POWERLINE.test(glyph)) return { kind: "powerline", scaleX: cellW / width };
     return { kind: "icon", fontSize: size * iconScale([width], cellW) };
   }
-  const fit = glyphFit(2 * cellW - width, width, cellW);
+  const fit = glyphFit(glyph, width, cellW, 2);
   return fit ? { kind: "wide", scale: fit.scale, stretch: fit.stretch } : { kind: "wide", scale: 1, stretch: 1 };
 }

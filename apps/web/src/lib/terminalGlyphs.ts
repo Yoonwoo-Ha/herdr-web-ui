@@ -7,7 +7,7 @@
  * as falling apart (kana and Han too, at 0.87em to 1em).
  *
  * So each span the renderer draws with extra spacing is adjusted after the fact:
- * - a glyph in two cells that fills less than FILL of them grows uniformly up to MAX_SCALE
+ * - a glyph in two cells that fills less than FILL of them grows uniformly up to its scale limit
  *   so the syllable keeps its shape and adjacent lines stay apart.
  * - the glyph is centered in its cells: padding moves the text right by half the spacing
  *   left over, a negative margin takes it back after the span so the next span keeps its
@@ -33,11 +33,15 @@
 const MIN_SPACING_PX = 1;
 /**
  * A glyph filling this much of its cells is left as drawn (a 1em CJK glyph on Linux fills
- * 93%); a narrower one is centered, and a two-cell one uniformly enlarged up to MAX_SCALE
+ * 93%); a narrower one is centered, and a two-cell one uniformly enlarged
  * to fill this much without horizontal distortion.
  */
 const FILL = 0.86;
 const MAX_SCALE = 1.08;
+// Pretendard advances 0.864em inside two 0.6em JetBrains Mono cells. At 116% the
+// syllable fills about 84% of the pair. Match the bundled face's syllables and jamo.
+const HANGUL_ONLY = /^[\u3131-\u318e\uac00-\ud7a3]+$/u;
+const MAX_HANGUL_SCALE = 1.16;
 /**
  * Uniform scaling only (1.0): horizontal scaleX stretching flattens round Hangul bowls (`ㅇ`)
  * and places vertical stems on fractional pixels in DOM and WebGL2.
@@ -51,12 +55,11 @@ export interface GlyphFit {
   spacing: number;
 }
 
-export function glyphFit(spacing: number, glyphWidth: number, cellWidth: number): GlyphFit | null {
-  if (!(spacing > MIN_SPACING_PX) || !(glyphWidth > 0) || !(cellWidth > 0)) return null;
-  const slot = glyphWidth + spacing;
-  if (glyphWidth >= FILL * slot) return null;
-  const wide = Math.round(slot / cellWidth) >= 2;
-  const widen = wide ? Math.min(MAX_SCALE, (FILL * slot) / glyphWidth) : 1;
+export function glyphFit(text: string, glyphWidth: number, cellWidth: number, cells: 1 | 2): GlyphFit | null {
+  const slot = cells * cellWidth;
+  if (!(slot - glyphWidth > MIN_SPACING_PX) || !(glyphWidth > 0) || glyphWidth >= FILL * slot) return null;
+  const maxScale = HANGUL_ONLY.test(text) ? MAX_HANGUL_SCALE : MAX_SCALE;
+  const widen = cells === 2 ? Math.min(maxScale, (FILL * slot) / glyphWidth) : 1;
   const stretch = Math.min(widen, MAX_STRETCH);
   return { scale: widen / stretch, stretch, spacing: slot - glyphWidth * widen };
 }
@@ -287,16 +290,19 @@ export function fitCompositionView(view: HTMLElement, cellWidth: () => number, f
     let spacing = "";
     let padding = "";
     let stretch = "";
-    const first = String.fromCodePoint((view.textContent ?? "").codePointAt(0) ?? 0x20);
     if (view.classList.contains("active") && cell > 0) {
-      const key = `${first}\u0000${weight}\u0000${fontSize}\u0000${family}\u0000${cell}\u0000${globalThis.devicePixelRatio ?? 1}`;
+      const text = view.textContent ?? "";
+      const first = String.fromCodePoint(text.codePointAt(0) ?? 0x20);
+      // One font size covers the entire preedit. A Latin suffix changes the scale
+      // limit even when the first syllable and its measured width stay the same.
+      const key = `${first}\u0000${HANGUL_ONLY.test(text)}\u0000${weight}\u0000${fontSize}\u0000${family}\u0000${cell}\u0000${globalThis.devicePixelRatio ?? 1}`;
       let found = fits.get(key);
       if (found === undefined) {
         faces.ask(family, first);
         measure.font = `${weight} ${fontSize}px ${family}`;
         const glyphWidth = measure.measureText(first).width;
         const cells = glyphWidth > cell + MIN_SPACING_PX ? 2 : 1;
-        found = glyphFit(cells * cell - glyphWidth, glyphWidth, cell);
+        found = glyphFit(text, glyphWidth, cell, cells);
         if (fits.size >= VIEW_FIT_CACHE_MAX) fits.clear();
         fits.set(key, found);
       }

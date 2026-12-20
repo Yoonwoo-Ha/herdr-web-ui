@@ -53,8 +53,9 @@ describe("terminalLineHeight", () => {
   });
 
   it("snaps scaled rows to whole CSS pixels across 1x/2x/3x DPR without cellDimensions drift", () => {
-    // 14px JetBrains Mono (19px charHeight): default 1.2x yields exact 23px CSS rows at 1x (23 dev), 2x (46 dev), and 3x (69 dev)
+    // A 14px JetBrains Mono line measured at 18px gives 20px rows at the default 1.1×.
     for (const ratio of [1, 2, 3]) {
+      expect(row(18, terminalLineHeight(18, 14, ratio, 1.1), ratio)).toBe(20);
       const lh14 = terminalLineHeight(19, 14, ratio, 1.2);
       expect(row(19, lh14, ratio)).toBe(23);
       const dims14 = cellDimensions({ width: 8.4, height: 19 }, 80, 41, { lineHeight: lh14, letterSpacing: 0, dpr: ratio });

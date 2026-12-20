@@ -1456,8 +1456,8 @@ describe("shared settings", () => {
     expect([kept.agentNamedGroups, kept.agentGroupNames, kept.agentGroupOf]).toEqual([true, ["Tasks"], { "local:p1": "Tasks" }]);
   });
 
-  it("defaults terminalLineHeight to 1.2, clamps/rounds to 0.05 steps in [1.0, 1.6], and persists in its own key", () => {
-    expect(DEFAULT_SETTINGS.terminalLineHeight).toBe(1.2);
+  it("defaults terminalLineHeight to 1.1, clamps/rounds to 0.05 steps in [1.0, 1.6], and persists in its own key", () => {
+    expect(DEFAULT_SETTINGS.terminalLineHeight).toBe(1.1);
     expect(DEFAULT_SETTINGS.terminalFontSize).toBe(14);
     expect(SETTING_SCOPE.terminalLineHeight).toBe("device");
     expect([TERMINAL_LINE_HEIGHT_MIN, TERMINAL_LINE_HEIGHT_MAX, TERMINAL_LINE_HEIGHT_STEP]).toEqual([1.0, 1.6, 0.05]);
@@ -1474,7 +1474,7 @@ describe("shared settings", () => {
     expect(sanitizeSettings({ terminalLineHeight: 1.13 }).terminalLineHeight).toBe(1.15);
     expect(sanitizeSettings({ terminalLineHeight: 1.125 }).terminalLineHeight).toBe(1.15);
     for (const bad of [null, undefined, "", "1.2", true, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
-      expect(sanitizeSettings({ terminalLineHeight: bad }).terminalLineHeight).toBe(1.2);
+      expect(sanitizeSettings({ terminalLineHeight: bad }).terminalLineHeight).toBe(1.1);
     }
 
     const records = new Map<string, string>();
@@ -1491,6 +1491,8 @@ describe("shared settings", () => {
       },
     });
     try {
+      expect(loadSettings().terminalLineHeight).toBe(1.1);
+      records.set(TERMINAL_LINE_HEIGHT_STORAGE_KEY, "1.2");
       expect(loadSettings().terminalLineHeight).toBe(1.2);
       saveSettings(sanitizeSettings({ terminalLineHeight: 1.25 }));
       expect(JSON.parse(records.get("ovis:settings") ?? "{}")).not.toHaveProperty("terminalLineHeight");
@@ -1502,7 +1504,7 @@ describe("shared settings", () => {
       expect(loadSettings().terminalFontSize).toBe(16);
       // Recovers cleanly from corrupted storage JSON
       records.set(TERMINAL_LINE_HEIGHT_STORAGE_KEY, "not json");
-      expect(loadSettings().terminalLineHeight).toBe(1.2);
+      expect(loadSettings().terminalLineHeight).toBe(1.1);
     } finally {
       if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
       else Reflect.deleteProperty(globalThis, "window");

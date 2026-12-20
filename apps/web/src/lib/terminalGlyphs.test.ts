@@ -7,43 +7,44 @@ const IOS_CELL = 7.8367;
 const IOS_HANGUL = 11.245;
 
 describe("glyphFit", () => {
-  it("uniformly scales a narrow Hangul syllable up to MAX_SCALE without horizontal stretch, and centers what is left", () => {
-    const fit = glyphFit(2 * IOS_CELL - IOS_HANGUL, IOS_HANGUL, IOS_CELL);
+  it("uniformly scales a narrow Hangul syllable up to 116% without horizontal stretch, and centers what is left", () => {
+    const fit = glyphFit("한", IOS_HANGUL, IOS_CELL, 2);
     expect(fit?.stretch).toBe(1);
-    expect(fit?.scale).toBeCloseTo(1.08, 6);
+    expect(fit?.scale).toBeCloseTo(1.16, 6);
     expect(IOS_HANGUL * fit!.scale * fit!.stretch + fit!.spacing).toBeCloseTo(2 * IOS_CELL, 6);
     expect(fit!.spacing).toBeGreaterThan(0);
   });
 
   it("uniformly scales a Pretendard syllable at 14px beside JetBrains Mono Web with zero horizontal distortion", () => {
-    // Pretendard Hangul advance is 0.864258em = 12.1px at 14px inside a 16px (2 * 8px) slot
+    // Pretendard Hangul advance is 0.864258em = 12.1px at 14px inside a 16.8px (2 * 8.4px) slot
     const pretendard = 14 * 0.864258;
-    const fit = glyphFit(16 - pretendard, pretendard, 8);
+    const fit = glyphFit("글", pretendard, 8.4, 2);
     expect(fit?.stretch).toBe(1);
-    expect(fit?.scale).toBeCloseTo(1.08, 6);
-    expect(pretendard * fit!.scale + fit!.spacing).toBeCloseTo(16, 6);
+    expect(fit?.scale).toBeCloseTo(1.16, 6);
+    expect(pretendard * fit!.scale + fit!.spacing).toBeCloseTo(16.8, 6);
+    expect(glyphFit("글", pretendard, 8, 2)?.scale).toBeCloseTo(0.86 * 16 / pretendard, 6);
   });
 
   it("uniformly enlarges a 1em glyph in wide Menlo cells until it reaches 86% fill without stretching", () => {
-    const fit = glyphFit(2 * IOS_CELL - 13, 13, IOS_CELL);
+    const fit = glyphFit("界", 13, IOS_CELL, 2);
     expect(fit!.stretch).toBe(1);
     expect(13 * fit!.scale).toBeCloseTo(0.86 * 2 * IOS_CELL, 6);
     expect(fit!.spacing).toBeCloseTo(0.14 * 2 * IOS_CELL, 6);
   });
 
   it("leaves a glyph that fills at least 86% of its cells as drawn (CJK on Linux)", () => {
-    expect(glyphFit(1.04, 13, 7.02)).toBeNull();
+    expect(glyphFit("界", 13, 7.02, 2)).toBeNull();
     // 14px 1em glyph in 16px slot = 87.5% fill >= 86%: left crisp without scaling
-    expect(glyphFit(2, 14, 8)).toBeNull();
+    expect(glyphFit("한", 14, 8, 2)).toBeNull();
   });
 
   it("only centers a narrow glyph in one cell, never enlarges it", () => {
-    expect(glyphFit(IOS_CELL - 3.25, 3.25, IOS_CELL)).toEqual({ scale: 1, stretch: 1, spacing: IOS_CELL - 3.25 });
+    expect(glyphFit("·", 3.25, IOS_CELL, 1)).toEqual({ scale: 1, stretch: 1, spacing: IOS_CELL - 3.25 });
   });
 
   it("leaves rounding-level spacing and glyphs wider than their cells alone", () => {
-    expect(glyphFit(0.6, 4, 4.6)).toBeNull();
-    expect(glyphFit(2 * IOS_CELL - 17, 17, IOS_CELL)).toBeNull();
+    expect(glyphFit("·", 4, 4.6, 1)).toBeNull();
+    expect(glyphFit("한", 17, IOS_CELL, 2)).toBeNull();
   });
 });
 
@@ -114,12 +115,12 @@ const follow = (faces: FakeFace[]) => {
 
 const settled = (faces: FakeFace[]) => Promise.allSettled(faces.map((each) => each.loaded));
 
-it("refits an active IME syllable when its font arrives without another composition event", async () => {
+it("refits active IME text when its font arrives and when a Latin suffix changes the scale limit", async () => {
   const hangul = face("Ovis Hangul Mono", HANGUL_RANGE);
   const frames: (() => void)[] = [];
   let changed!: () => void;
   const view = { textContent: "한", classList: { contains: () => true }, style: { transform: "" } } as unknown as HTMLElement;
-  const ctx = { measureText: () => ({ width: hangul.status === "loaded" ? 12 : 14 }) };
+  const ctx = { measureText: () => ({ width: hangul.status === "loaded" ? 12 : 15 }) };
   const restore = stubGlobals({
     document: { fonts: [hangul], createElement: () => ({ style: {}, getContext: () => ctx }) },
     requestAnimationFrame: (frame: () => void) => frames.push(frame),
@@ -131,15 +132,23 @@ it("refits an active IME syllable when its font arrives without another composit
   });
   let stop: (() => void) | undefined;
   try {
-    stop = fitCompositionView(view, () => 8, () => ({ family: STACK, size: 14 }));
+    stop = fitCompositionView(view, () => 8.4, () => ({ family: STACK, size: 14 }));
     changed();
     expect(view.style.fontSize).toBe("14px");
     hangul.arrive();
     await hangul.loaded;
     expect(frames).toHaveLength(1);
     frames[0]!();
+    expect(Number.parseFloat(view.style.fontSize)).toBeCloseTo(14 * 1.16);
+    expect(Number.parseFloat(view.style.letterSpacing)).toBeCloseTo(16.8 - 12 * 1.16);
+
+    view.textContent = "한a";
+    changed();
     expect(Number.parseFloat(view.style.fontSize)).toBeCloseTo(14 * 1.08);
-    expect(Number.parseFloat(view.style.letterSpacing)).toBeCloseTo(16 - 12 * 1.08);
+    expect(Number.parseFloat(view.style.letterSpacing)).toBeCloseTo(16.8 - 12 * 1.08);
+    view.textContent = "한ㄱ";
+    changed();
+    expect(Number.parseFloat(view.style.fontSize)).toBeCloseTo(14 * 1.16);
   } finally {
     stop?.();
     restore();

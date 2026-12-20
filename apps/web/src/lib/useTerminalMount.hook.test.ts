@@ -989,7 +989,7 @@ describe("useTerminalMount deferred layout resize refit", () => {
     const { term } = await mountTerminal({ cols: 80, rows: 24 });
     expect(term.options.scrollback).toBe(0);
     expect(term.options.cursorBlink).toBe(true);
-    expect(term.options.lineHeight).toBe(1.2);
+    expect(term.options.lineHeight).toBe(1.1);
 
     const custom = await mountTerminal({ cols: 80, rows: 24, deps: { terminalLineHeight: 1.35 } });
     expect(custom.term.options.lineHeight).toBe(1.35);

@@ -44,7 +44,7 @@ async function rowInk(page: Page, has: string, cols: number): Promise<RowInk> {
     const row = [...layer.querySelectorAll(".ghostty-text > .ghostty-row")].find((r) => r.textContent?.includes(has));
     if (!row) return null;
     const style = getComputedStyle(layer);
-    return { x: layer.getBoundingClientRect().left, y: row.getBoundingClientRect().top, cw: parseFloat(style.getPropertyValue("--ghostty-cw")), ch: parseFloat(style.getPropertyValue("--ghostty-ch")) };
+    return { x: layer.getBoundingClientRect().left, y: row.getBoundingClientRect().top, dpr: window.devicePixelRatio, cw: parseFloat(style.getPropertyValue("--ghostty-cw")), ch: parseFloat(style.getPropertyValue("--ghostty-ch")) };
   }, has);
   const at = await measurement.jsonValue();
   await measurement.dispose();
@@ -59,7 +59,9 @@ async function rowInk(page: Page, has: string, cols: number): Promise<RowInk> {
   }, png);
   const pixel = (x: number, y: number) => [0, 1, 2].map((c) => shot.rgba[(y * shot.width + x) * 4 + c]!);
   const background = pixel(shot.width - 2, Math.floor(shot.height / 2));
-  const cell = shot.width / (cols + 4);
+  // Match the renderer's rounded column edges. The screenshot clips to whole pixels,
+  // so dividing its width back into cells can move the last boundary a pixel left.
+  const cell = at.cw * at.dpr;
   const far = (rgb: number[]) => rgb.reduce((sum, value, i) => sum + Math.abs(value - background[i]!), 0);
   return {
     cols, height: shot.height, cell,
@@ -338,10 +340,10 @@ await withDemoBrowser({ tempPrefix: "terminal-ghostty-demo-", afterTransport: `\
       };
     });
     if (glyphs) {
-      assert.ok(glyphs.fill >= 0.75 && glyphs.fill <= 1 && Math.abs(glyphs.centre - 1) < 0.05,
+      assert.ok(glyphs.fill >= 0.82 && glyphs.fill <= 1 && Math.abs(glyphs.centre - 1) < 0.05,
         `core: Hangul is centred within two cells (${JSON.stringify(glyphs)})`);
       assert.equal(glyphs.transform, "none", "Hangul is never stretched horizontally");
-      assert.ok(glyphs.scale > 1 && glyphs.scale <= 1.081, `core: narrow Hangul grows uniformly by up to 8% (${JSON.stringify(glyphs)})`);
+      assert.ok(Math.abs(glyphs.scale - 1.16) < 0.001, `core: narrow Hangul grows uniformly by 16% (${JSON.stringify(glyphs)})`);
       assert.ok(glyphs.underline.includes("underline"), `core: an underlined Hangul syllable is underlined (${glyphs.underline})`);
       assert.ok(glyphs.icon <= 1.05, `core: a Nerd Font icon stays in its one cell (${glyphs.icon} cells)`);
       assert.ok(glyphs.iconInRow, "core: a fitted icon stands inside its row, not on its clipped box's bottom edge");
