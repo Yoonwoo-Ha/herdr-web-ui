@@ -284,11 +284,6 @@ export function armQueueOpening(paneId: string, card: ParsedPrompt): { release()
 export function releaseQueueOpening(paneId: string, card: ParsedPrompt): void {
   if (openings.get(paneId)?.card === card) openings.delete(paneId);
 }
-function remember<V>(map: Map<string, V>, key: string, value: V): void {
-  map.delete(key);
-  map.set(key, value);
-  if (map.size > 64) map.delete(map.keys().next().value!);
-}
 
 async function queuePath(paneId: string, cwd: string, codexHome?: string, card?: ParsedPrompt): Promise<string | null> {
   const store = await paneCodexHomePlaced(paneId, codexHome);
