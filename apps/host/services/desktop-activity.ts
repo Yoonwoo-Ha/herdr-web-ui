@@ -10,8 +10,21 @@ export const DESKTOP_ACTIVITY_FILE = "desktop-activity.json";
 const SETTLE_MS = 1_000;
 const REFRESH_MS = 60_000;
 
+export interface DesktopActivityCounts {
+  readonly working: number;
+  readonly blocked: number;
+}
+
+export function blockedPanes(panes: readonly Pick<HerdrPane, "agent_status">[]): number {
+  return panes.filter((pane) => pane.agent_status === "blocked").length;
+}
+
 export function busyPanes(panes: readonly Pick<HerdrPane, "agent_status" | "background_tasks" | "background_wait">[]): number {
   return panes.filter((pane) => pane.agent_status === "working" || pane.background_wait === true || (pane.background_tasks ?? 0) > 0).length;
+}
+
+export function desktopActivityCounts(panes: readonly Pick<HerdrPane, "agent_status" | "background_tasks" | "background_wait">[]): DesktopActivityCounts {
+  return { working: busyPanes(panes), blocked: blockedPanes(panes) };
 }
 
 export interface DesktopActivity {
@@ -20,8 +33,8 @@ export interface DesktopActivity {
   stop(): void;
 }
 
-export function trackDesktopActivity({ path, working }: { path: string; working: () => Promise<number> }): DesktopActivity {
-  let written: number | null = null;
+export function trackDesktopActivity({ path, counts }: { path: string; counts: () => Promise<DesktopActivityCounts> }): DesktopActivity {
+  let written: DesktopActivityCounts | null = null;
   let soon: ReturnType<typeof setTimeout> | null = null;
   let stopped = false;
   let reading: Promise<void> | null = null;
@@ -32,18 +45,18 @@ export function trackDesktopActivity({ path, working }: { path: string; working:
   };
   remove();
   const readOnce = async (): Promise<void> => {
-    let count: number;
-    try { count = await working(); }
+    let next: DesktopActivityCounts;
+    try { next = await counts(); }
     catch (error) {
       console.warn(`desktop activity: the panes could not be read (${error instanceof Error ? error.message : String(error)})`);
-      count = 0;
+      next = { working: 0, blocked: 0 };
     }
-    if (stopped || count === written) return;
+    if (stopped || (written !== null && next.working === written.working && next.blocked === written.blocked)) return;
     try {
       const temporary = `${path}.${process.pid}.tmp`;
-      writeFileSync(temporary, JSON.stringify({ working: count }));
+      writeFileSync(temporary, JSON.stringify({ working: next.working, blocked: next.blocked }));
       renameSync(temporary, path);
-      written = count;
+      written = next;
     } catch (error) {
       console.warn(`desktop activity: ${path} could not be written (${error instanceof Error ? error.message : String(error)})`);
     }

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { awakeLabel, holdAwake, readAwakeSettings, readWorking, writeAwakeSettings } from "./awake.ts";
+import { awakeLabel, badgeText, holdAwake, readAwakeSettings, readDesktopActivity, readWorking, waitingLabel, writeAwakeSettings } from "./awake.ts";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -69,5 +69,26 @@ describe("awakeLabel", () => {
   it("names how many agents keep the computer awake", () => {
     expect(awakeLabel(1)).toBe("Keeping this computer awake: 1 agent working");
     expect(awakeLabel(3)).toBe("Keeping this computer awake: 3 agents working");
+  });
+});
+
+describe("readDesktopActivity & waiting badge", () => {
+  it("reads both working and blocked counts, defaulting missing blocked to 0", () => {
+    const path = join(folder(), "desktop-activity.json");
+    expect(readDesktopActivity(path)).toEqual({ working: 0, blocked: 0 });
+    writeFileSync(path, JSON.stringify({ working: 2 }));
+    expect(readDesktopActivity(path)).toEqual({ working: 2, blocked: 0 });
+    writeFileSync(path, JSON.stringify({ working: 2, blocked: 4 }));
+    expect(readDesktopActivity(path)).toEqual({ working: 2, blocked: 4 });
+  });
+
+  it("formats Dock badge text and tray waiting labels", () => {
+    expect(badgeText(0)).toBe("");
+    expect(badgeText(-2)).toBe("");
+    expect(badgeText(1)).toBe("1");
+    expect(badgeText(99)).toBe("99");
+    expect(badgeText(100)).toBe("99+");
+    expect(waitingLabel(1)).toBe("1 agent waiting for you");
+    expect(waitingLabel(3)).toBe("3 agents waiting for you");
   });
 });

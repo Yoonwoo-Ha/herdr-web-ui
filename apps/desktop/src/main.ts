@@ -1,5 +1,5 @@
 /** The core and its terminals keep running, as for every hc client. */
-import { app, autoUpdater as squirrel, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray, type MenuItemConstructorOptions } from "electron";
+import { app, autoUpdater as squirrel, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, powerSaveBlocker, screen, session, shell, Tray, type MenuItemConstructorOptions } from "electron";
 import { accessSync, appendFileSync, constants, existsSync, mkdirSync, readFileSync, rmSync, type WriteStream } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -9,7 +9,9 @@ import { isFile, processStartSync } from "../../../packages/protocol/desktop-pro
 import { choosePort, coreEnv, endLeftover, layout, openLog, portFree, processCommand, repairCore, serverEnv, settleLaunch, startAppCore, startServer, stopServer, writeSaved, type RunningServer } from "./children.ts";
 import { classifyStart, failureWords, portHolder, quitPrompt, refusalWords, requestedAction, runStartAction, withHolder, type StartAction, type StartActionHost, type StartCause, type StartFailure, type StartStage } from "./startFailure.ts";
 import { accountServiceOf, startLoopbackSignIn, type LoopbackSignIn } from "./accountSignIn.ts";
-import { awakeLabel, DESKTOP_ACTIVITY_FILE, holdAwake, readAwakeSettings, readWorking, writeAwakeSettings, type AwakeSettings } from "./awake.ts";
+import { awakeLabel, badgeText, DESKTOP_ACTIVITY_FILE, holdAwake, readAwakeSettings, readDesktopActivity, waitingLabel, writeAwakeSettings, type AwakeSettings } from "./awake.ts";
+import { macTitleBarArgument, macTitleBarState, macTitleBarWindowOptions } from "./titleBar.ts";
+import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, readWindowBounds, resolveWindowBounds, WINDOW_BOUNDS_FILE, writeWindowBounds, type WindowBounds } from "./windowBounds.ts";
 import { readUpdateChannel, type UpdateChannel } from "../../../packages/protocol/update.ts";
 import { appUpdateState, channelSwitch, checkFeeds, keepBetaChannel, checkForUpdates, debInstallCommand, downloadsUpdate, nextOffer, NO_OFFER, readUpdateNotices, stillHeld, UPDATE_CHECK_INTERVAL_MS, updateChannel, updateNotice, updatePlan, writeUpdateChannel, writeUpdateNotices, type AppCheck, type AppUpdateState, type CheckOutcome, type FeedSource, type HeldUpdate, type UpdateNotices, type UpdateOffer, type UpdaterEvent } from "./updates.ts";
 import { extractedAppDir, othersRunFrom } from "./appimage.ts";
@@ -150,9 +152,13 @@ let status: Status = { core: "pending", server: "pending", detail: "", failure: 
 /** the failed start the connection screen shows, whose action `ovis:act` runs */
 let startFailure: StartFailure | null = null;
 const awakePath = join(app.getPath("userData"), "awake.json");
+const boundsPath = join(app.getPath("userData"), WINDOW_BOUNDS_FILE);
 let awake = readAwakeSettings(awakePath);
 let awakeBlocker: number | null = null;
 let awakeWorking = 0;
+let awakeBlocked = 0;
+let saveBoundsTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingBounds: WindowBounds | null = null;
 const linkBrowserPath = join(app.getPath("userData"), "link-browser.json");
 let savedLinkBrowser = readLinkBrowser(linkBrowserPath);
 let browsersFound: Promise<FoundBrowsers> | null = null;
@@ -489,11 +495,55 @@ async function waitUntilEnded(pid: number, timeoutMs: number): Promise<void> {
 
 async function stopForQuit(): Promise<void> {
   quitting = true;
+  flushWindowBounds();
+  applyBadge(0);
+  awakeBlocked = 0;
   spawning?.kill("SIGTERM");
   await busy;
   const running = server;
   if (running) await stopServer(running).catch(() => {});
   stopped = true;
+}
+
+function applyBadge(blocked: number): void {
+  try {
+    if (process.platform === "darwin") app.dock?.setBadge(badgeText(blocked));
+    else app.setBadgeCount(blocked);
+  } catch {
+  }
+}
+
+function captureWindowBounds(): WindowBounds | null {
+  if (!window || window.isDestroyed() || window.isMinimized()) return null;
+  const rect = window.isMaximized() || window.isFullScreen() ? window.getNormalBounds() : window.getBounds();
+  return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, maximized: window.isMaximized() };
+}
+
+function flushWindowBounds(): void {
+  if (saveBoundsTimer !== null) {
+    clearTimeout(saveBoundsTimer);
+    saveBoundsTimer = null;
+  }
+  const snapshot = captureWindowBounds() ?? pendingBounds;
+  if (snapshot === null) return;
+  pendingBounds = null;
+  try {
+    writeWindowBounds(boundsPath, snapshot);
+  } catch (error) {
+    console.error(`Saving ${boundsPath} failed: ${message(error)}`);
+  }
+}
+
+function scheduleSaveWindowBounds(): void {
+  const snapshot = captureWindowBounds();
+  if (snapshot !== null) pendingBounds = snapshot;
+  if (saveBoundsTimer !== null) clearTimeout(saveBoundsTimer);
+  saveBoundsTimer = setTimeout(flushWindowBounds, 300);
+}
+
+function syncTitleBar(win: BrowserWindow): void {
+  if (process.platform !== "darwin" || win.isDestroyed()) return;
+  win.webContents.send("ovis:titlebar", macTitleBarState(process.platform, win.isFullScreen()));
 }
 
 function message(error: unknown): string {
@@ -504,31 +554,51 @@ function message(error: unknown): string {
 let loadingTo: string | null = null;
 
 function createWindow(): void {
+  const initialBounds = resolveWindowBounds(
+    readWindowBounds(boundsPath),
+    screen.getAllDisplays().map((display) => display.workArea),
+  );
   window = new BrowserWindow({
-    width: 1280,
-    height: 820,
-    minWidth: 420,
-    minHeight: 480,
+    ...(initialBounds.x !== undefined && initialBounds.y !== undefined ? { x: initialBounds.x, y: initialBounds.y } : {}),
+    width: initialBounds.width,
+    height: initialBounds.height,
+    minWidth: MIN_WINDOW_WIDTH,
+    minHeight: MIN_WINDOW_HEIGHT,
     title: "Ovis",
-    backgroundColor: "#12100e",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#12100e" : "#eeeae2",
     autoHideMenuBar: true,
     show: false,
+    ...macTitleBarWindowOptions(process.platform),
     ...(process.platform !== "darwin" ? { icon: appIconPath } : {}),
     webPreferences: {
       preload,
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
-      ...(accountService !== null ? {
-        additionalArguments: [
-          `--ovis-account-service=${JSON.stringify({ service: accountService, providers: accountProviders })}`,
-        ],
-      } : {}),
+      additionalArguments: [
+        ...macTitleBarArgument(macTitleBarState(process.platform, false)),
+        ...(accountService !== null ? [`--ovis-account-service=${JSON.stringify({ service: accountService, providers: accountProviders })}`] : []),
+      ],
     },
   });
   keepMenuBarHidden(window);
-  window.once("ready-to-show", () => window?.show());
+  const currentWindow = window;
+  currentWindow.once("ready-to-show", () => {
+    if (initialBounds.maximized) currentWindow.maximize();
+    currentWindow.show();
+  });
+  currentWindow.on("move", scheduleSaveWindowBounds);
+  currentWindow.on("resize", scheduleSaveWindowBounds);
+  currentWindow.on("maximize", flushWindowBounds);
+  currentWindow.on("unmaximize", flushWindowBounds);
+  currentWindow.on("enter-full-screen", () => syncTitleBar(currentWindow));
+  currentWindow.on("leave-full-screen", () => syncTitleBar(currentWindow));
+  currentWindow.webContents.on("zoom-changed", () => syncTitleBar(currentWindow));
+  // a page loaded while the window is full screen started from the arguments' windowed state
+  currentWindow.webContents.on("dom-ready", () => syncTitleBar(currentWindow));
+  currentWindow.on("focus", updateAwake);
   window.on("close", (event) => {
+    flushWindowBounds();
     if (quitting || closePolicy === "quit-on-last-close") return;
     event.preventDefault();
     cancelHide?.();
@@ -641,10 +711,13 @@ function openInstead(browser: LinkBrowser | null, address: string): void {
 }
 
 function updateAwake(): void {
-  const working = server ? readWorking(join(stateDir, DESKTOP_ACTIVITY_FILE)) : 0;
+  const { working, blocked } = server ? readDesktopActivity(join(stateDir, DESKTOP_ACTIVITY_FILE)) : { working: 0, blocked: 0 };
   const hold = holdAwake({ settings: awake, working, onBattery: powerMonitor.isOnBatteryPower(), serverRunning: server !== null });
-  const changed = hold !== (awakeBlocker !== null) || (hold && working !== awakeWorking);
+  const blockedChanged = blocked !== awakeBlocked;
+  const changed = hold !== (awakeBlocker !== null) || (hold && working !== awakeWorking) || blockedChanged;
   awakeWorking = working;
+  awakeBlocked = blocked;
+  if (blockedChanged) applyBadge(blocked);
   if (hold && awakeBlocker === null) awakeBlocker = powerSaveBlocker.start("prevent-app-suspension");
   if (!hold && awakeBlocker !== null) {
     powerSaveBlocker.stop(awakeBlocker);
@@ -663,10 +736,15 @@ function setAwake(next: AwakeSettings): void {
 function rebuildTrayMenu(): void {
   if (!tray) return;
   const url = server?.url ?? null;
+  const waiting = awakeBlocked > 0 ? waitingLabel(awakeBlocked, text) : null;
   const holding = awakeBlocker !== null ? awakeLabel(awakeWorking, text) : null;
-  tray.setToolTip(holding ? `Ovis: ${holding}` : "Ovis");
+  tray.setToolTip(waiting ? `Ovis: ${waiting}` : holding ? `Ovis: ${holding}` : "Ovis");
+  const statusItems: MenuItemConstructorOptions[] = [
+    ...(waiting ? [{ label: waiting, click: showWindow }] : []),
+    ...(holding ? [{ label: holding, enabled: false }] : []),
+  ];
   const items: MenuItemConstructorOptions[] = [
-    ...(holding ? [{ label: holding, enabled: false }, { type: "separator" as const }] : []),
+    ...(statusItems.length > 0 ? [...statusItems, { type: "separator" as const }] : []),
     { label: text("Open Ovis"), click: showWindow },
     { label: text("Open in Browser"), enabled: url !== null, click: () => url && openOutside(url) },
     { type: "separator" },
@@ -1169,7 +1247,7 @@ if (!app.requestSingleInstanceLock()) {
     createTray();
     void refreshDesktopIcon();
     nativeTheme.on("updated", () => void refreshDesktopIcon());
-    setInterval(updateAwake, 5_000);
+    setInterval(updateAwake, 2_000);
     powerMonitor.on("on-ac", updateAwake);
     powerMonitor.on("on-battery", updateAwake);
     void start().then(startUpdates);

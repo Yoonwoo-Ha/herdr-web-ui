@@ -124,7 +124,7 @@ export function MermaidLightbox({ svg, src, onClose }: ({ svg: string; src?: und
       disablePointerDismissal
       zIndex="z-[calc(var(--z-modal)+2)]"
       aria-label={t("Diagram")}
-      scrimClassName="mermaid-lightbox-scrim [&.mermaid-lightbox-scrim]:p-0 [&.mermaid-lightbox-scrim]:bg-bg [@media(display-mode:window-controls-overlay)]:[-webkit-app-region:no-drag] [@media(display-mode:window-controls-overlay)]:[app-region:no-drag]"
+      scrimClassName="mermaid-lightbox-scrim [&.mermaid-lightbox-scrim]:p-0 [&.mermaid-lightbox-scrim]:bg-bg [@media(display-mode:window-controls-overlay)]:[-webkit-app-region:no-drag] [@media(display-mode:window-controls-overlay)]:[app-region:no-drag] [html[data-mac-title-bar]_&]:[-webkit-app-region:no-drag] [html[data-mac-title-bar]_&]:[app-region:no-drag]"
       className="mermaid-lightbox relative w-full h-full overflow-hidden [&.mermaid-lightbox]:max-h-none [&.mermaid-lightbox]:rounded-none [&.mermaid-lightbox]:border-0 [&.mermaid-lightbox]:bg-bg [&.mermaid-lightbox]:shadow-none [&.mermaid-lightbox]:pb-0"
     >
       <div className="mermaid-lightbox-bar absolute top-[calc(var(--space-3)+env(safe-area-inset-top,0px))] right-[calc(var(--space-3)+env(safe-area-inset-right,0px))] z-[1] flex items-center gap-[var(--space-1)] p-[var(--space-1)] bg-[var(--card-glass)] [-webkit-backdrop-filter:var(--glass-blur)] [backdrop-filter:var(--glass-blur)] border [border-width:var(--hairline)] border-border-hairline-active bg-clip-padding rounded-lg shadow-menu [@media(display-mode:window-controls-overlay)]:top-[calc(var(--space-3)+env(titlebar-area-y,0px)+env(titlebar-area-height,0px))] [html[data-mac-title-bar]_&]:top-[calc(var(--space-3)+var(--mac-title-bar-h,0px))]">

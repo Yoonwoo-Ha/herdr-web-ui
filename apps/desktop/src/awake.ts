@@ -36,9 +36,34 @@ export function writeAwakeSettings(path: string, settings: AwakeSettings): void 
   renameSync(temporary, path);
 }
 
+function nonNegativeInt(value: unknown): number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : 0;
+}
+
+export interface DesktopActivitySnapshot {
+  readonly working: number;
+  readonly blocked: number;
+}
+
+export function readDesktopActivity(path: string): DesktopActivitySnapshot {
+  const saved = readJson(path) as { working?: unknown; blocked?: unknown } | null;
+  return {
+    working: nonNegativeInt(saved?.working),
+    blocked: nonNegativeInt(saved?.blocked),
+  };
+}
+
 export function readWorking(path: string): number {
-  const working = (readJson(path) as { working?: unknown } | null)?.working;
-  return typeof working === "number" && Number.isSafeInteger(working) && working > 0 ? working : 0;
+  return readDesktopActivity(path).working;
+}
+
+export function badgeText(blocked: number): string {
+  if (!Number.isSafeInteger(blocked) || blocked <= 0) return "";
+  return blocked > 99 ? "99+" : String(blocked);
+}
+
+export function waitingLabel(blocked: number, text: (key: TextKey, values?: Record<string, number>) => string = desktopText("en")): string {
+  return blocked === 1 ? text("1 agent waiting for you") : text("{count} agents waiting for you", { count: blocked });
 }
 
 export function holdAwake({ settings, working, onBattery, serverRunning }: { settings: AwakeSettings; working: number; onBattery: boolean; serverRunning: boolean }): boolean {

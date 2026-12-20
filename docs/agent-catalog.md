@@ -33,7 +33,7 @@ Vendors change their install commands. When one changes, or every few releases:
    `tested` list. A run is `ok` only when the agent then answers its version flag.
    - Linux: a fresh container per command (`ubuntu:24.04` with only curl, git, tar and unzip; a
      `node:24-bookworm-slim` one, without build tools, for npm commands), run as a normal user.
-   - macOS: the test Mac (`ssh eamac`), with a throwaway `HOME` under `/tmp` per command, deleted
+   - macOS: a clean macOS machine or CI runner, with a throwaway `HOME` under `/tmp` per command, deleted
      afterwards.
    - Windows: the Windows VM (`ssh winvm`), lease it, run in its desktop session, then
      `winvm reset`.

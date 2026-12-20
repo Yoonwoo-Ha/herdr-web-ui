@@ -6,6 +6,8 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 15px/1.45 -apple-system, system-ui, sans-serif; }
 body { display: flex; align-items: center; justify-content: center; }
+:root[data-mac-title-bar] body { -webkit-app-region: drag; app-region: drag; }
+:root[data-mac-title-bar] :is(button, a, pre) { -webkit-app-region: no-drag; app-region: no-drag; }
 main { width: 100%; max-width: 30rem; padding: 2rem 1.5rem; }
 .logo { display: block; height: 54px; width: auto; margin-bottom: 1.25rem; }
 h1 { color: var(--strong); font-size: 1.35rem; font-weight: 600; margin: 0 0 1.25rem; }

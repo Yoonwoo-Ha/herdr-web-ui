@@ -296,7 +296,7 @@ export function ImageLightbox({ images, index, onClose, filmstrip = true }: {
       surfaceRef={surface}
       disablePointerDismissal
       aria-label={t("Image viewer")}
-      scrimClassName="image-lightbox-scrim [&.image-lightbox-scrim]:p-0 [&.image-lightbox-scrim]:bg-[color-mix(in_srgb,var(--bg)_82%,transparent)] backdrop-blur-[8px] [@media(prefers-contrast:more)]:[&.image-lightbox-scrim]:bg-bg [@media(prefers-contrast:more)]:backdrop-blur-none [@media(display-mode:window-controls-overlay)]:[-webkit-app-region:no-drag] [@media(display-mode:window-controls-overlay)]:[app-region:no-drag]"
+      scrimClassName="image-lightbox-scrim [&.image-lightbox-scrim]:p-0 [&.image-lightbox-scrim]:bg-[color-mix(in_srgb,var(--bg)_82%,transparent)] backdrop-blur-[8px] [@media(prefers-contrast:more)]:[&.image-lightbox-scrim]:bg-bg [@media(prefers-contrast:more)]:backdrop-blur-none [@media(display-mode:window-controls-overlay)]:[-webkit-app-region:no-drag] [@media(display-mode:window-controls-overlay)]:[app-region:no-drag] [html[data-mac-title-bar]_&]:[-webkit-app-region:no-drag] [html[data-mac-title-bar]_&]:[app-region:no-drag]"
       className={cn(
         "image-lightbox [--lightbox-thumb:var(--touch-target)] relative w-full h-full overflow-hidden [&.image-lightbox]:max-h-none [&.image-lightbox]:rounded-none [&.image-lightbox]:border-0 [&.image-lightbox]:bg-transparent [&.image-lightbox]:shadow-none [&.image-lightbox]:pb-0",
         showStrip && "has-strip",

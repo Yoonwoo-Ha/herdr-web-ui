@@ -7,7 +7,7 @@
   "apps/host/core/pending.ts#gate-calls": "a8195f6bfe2e67fa9973d776f7711aa04a979b6b29f205f643b4e33ca525f6d1",
   "apps/host/core/pending-dispatch.ts#gate-calls": "eb631dc837b90d94b5aeb7f9feb08433a9dca0f831c43da002edf0a3504970a1",
   "apps/host/core/pending-frames.ts#gate-calls": "1ad299f195fc7a4b3252b9ac09b055df5c0c4d1073cfaa4cf456a4ae874932e4",
-  "apps/host/core/status.ts#gate-calls": "16d04907680cb5c64adcadba88c38503a729d09fba04da879dd26308a0b0f29d",
+  "apps/host/core/status.ts#gate-calls": "fede523572188980daeb88d1d7ce1e8e349fc0090d606aad7aba5df37f77bc7e",
   "apps/host/core/status-collector.ts#gate-calls": "1ca44210aae0bd011559d70fd122ca3c930597dbb328cecccd6656568ec92db7",
   "apps/host/core/status-raw-snapshot.ts#gate-calls": "f0ad737212f0e4f3c27f56b830419d7cddc9bb7c39794e8c26672a9bcae3a907",
   "apps/host/core/server-core.ts#gate-calls": "9451f38c623106e2737cdd638eefce090dc7a1be152ffc5a546716f3eb9ef445",
