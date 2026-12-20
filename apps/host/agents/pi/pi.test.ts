@@ -872,6 +872,35 @@ it("reads the session the pane's pi names through the web UI's extension when he
   }
 });
 
+it("tells a write check the pane's one pi has no pi extension only when nothing is where its socket would be (#6965)", async () => {
+  const profile = mkdtempSync(join(tmpdir(), "pin-"));
+  const sockets = join(profile, "herdr-web-ui-ask");
+  const agent = { agent: "pi", agent_status: "idle" } as never;
+  const pi = { pid: 860, argv: ["/usr/bin/pi"] };
+  const look = async (change: { processes?: { pid: number; argv: string[] }[]; agentDir?: string } = {}) => {
+    let none = false;
+    const found = await piTranscriptPath("pane", undefined, { agent, processes: change.processes ?? [pi], processesAfter: async () => [pi],
+      environOf: () => [`PI_CODING_AGENT_DIR=${change.agentDir ?? profile}`], home: root, confirmExtensionSession: true, requireBranch: true,
+      onNoExtension: () => { none = true; } });
+    return { found, none };
+  };
+  try {
+    expect(await look()).toEqual({ found: null, none: true });
+    // not the pane's one pi; and an agent directory so deep the extension opens no unix socket there
+    expect(await look({ processes: [pi, { pid: 861, argv: ["/usr/bin/pi"] }] })).toEqual({ found: null, none: false });
+    if (process.platform !== "win32") expect(await look({ agentDir: join(profile, "d".repeat(100)) })).toEqual({ found: null, none: false });
+    // an extension that answers without naming a session or branch, and something there that is no trusted socket
+    mkdirSync(sockets, { mode: 0o700 });
+    const server = serveTestPiBridge(join(sockets, "860.sock"), 860, () => Response.json({ version: 1, flows: [], openCalls: [], pid: 860, sessionFile: null }));
+    try { expect(await look()).toEqual({ found: null, none: false }); } finally { await server.stop(true); }
+    rmSync(join(sockets, "860.sock"), { force: true });
+    writeFileSync(join(sockets, "860.sock"), "");
+    expect(await look()).toEqual({ found: null, none: false });
+  } finally {
+    rmSync(profile, { recursive: true, force: true });
+  }
+});
+
 it("reads the pi a pane herdr labels gentle-shell runs, from gentle-shell's own home (#4198)", async () => {
   // herdr 0.9.5's answers for a gentle-shell pane: its own agent name, no session (herdr drops a custom source's)
   const recorded = JSON.parse(readFileSync(join(import.meta.dir, "../../fixtures/herdr-0.9.5-gentle-shell-pane.json"), "utf8"));

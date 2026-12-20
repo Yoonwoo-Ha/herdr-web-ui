@@ -11,8 +11,11 @@ import { samePendingIdentity, type PendingIdentity, type ReportRead } from "../p
 type Pin = NonNullable<PendingIdentity["piSession"]>;
 /** The pin one confirmed lookup makes, and the terminal of the herdr record it went by. */
 type Seen = Pin & { readonly terminalId: string; readonly process?: { readonly pid: number; readonly started: number } };
-/** One confirmed lookup: what piTranscriptPath found, the pin it makes when it confirmed one, and every read of herdr's record it made. */
-type Look = { readonly found: Awaited<ReturnType<typeof piTranscriptPath>>; readonly seen: Seen | undefined; readonly reads: readonly ReportRead[] };
+/**
+ * One confirmed lookup: what piTranscriptPath found, the pin it makes when it confirmed one, and every read of herdr's record it made;
+ * `noExtension` when it confirmed none because the pane's one Pi has no pi extension (onNoExtension).
+ */
+type Look = { readonly found: Awaited<ReturnType<typeof piTranscriptPath>>; readonly seen: Seen | undefined; readonly reads: readonly ReportRead[]; readonly noExtension?: boolean };
 
 const piChanged = (check: string) => withCheck(new HerdrError("pending_target_changed", "Pi changed conversations. Review the message before sending it again."), check);
 
@@ -83,9 +86,10 @@ export function snapshotRead(report: AgentSessionInfo | null, asked: number): Re
  */
 async function look(paneId: string, options: PiTranscriptOptions = {}, askedAt = reportClock(), answered?: (read: ReportRead) => void): Promise<Look> {
   const reads: ReportRead[] = [];
-  let terminalId: string | undefined, roundAt = askedAt;
+  let terminalId: string | undefined, roundAt = askedAt, noExtension = false;
   const found = await piTranscriptPath(paneId, undefined, { confirmExtensionSession: true, requireBranch: true, allowFresh: true, ...options,
     onRound: () => { roundAt = reportClock(); },
+    onNoExtension: () => { noExtension = true; },
     onAgent: (agent) => {
       terminalId ??= agent.terminal_id;
       const read = { startedAt: reads.length === 0 ? askedAt : roundAt, endedAt: reportClock(), report: agent.agent_session ?? null };
@@ -98,7 +102,7 @@ async function look(paneId: string, options: PiTranscriptOptions = {}, askedAt =
     const fresh: Seen = { path: found.unwritten.path, named, fileIdentity: null, unwritten, process: { pid, started }, terminalId };
     return { found, seen: reportHolds(fresh, reads) ? undefined : fresh, reads };
   }
-  if (!found || !("path" in found) || found.named === undefined || terminalId === undefined) return { found, seen: undefined, reads };
+  if (!found || !("path" in found) || found.named === undefined || terminalId === undefined) return { found, seen: undefined, reads, noExtension };
   const seen: Seen = { path: found.path, named: found.named, fileIdentity: found.identity, selection: found.selection?.generation,
     ...(found.agentDir !== null ? { agentDir: found.agentDir } : {}), terminalId,
     ...(found.process ? { process: found.process } : {}) };

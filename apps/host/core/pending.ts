@@ -144,6 +144,8 @@ function runsOtherProgram(entry: { name?: string | null; argv0?: string | null; 
 }
 const agentRuns = (identity: PendingIdentity, recognized: boolean): boolean => identity.agent !== null && identity.processPid !== null && recognized;
 export const PI_SESSION_UNKNOWN = { code: "input_not_ready", message: "Pi's session could not be confirmed; review the saved message before sending it" };
+/** PI_SESSION_UNKNOWN where the send's lookup found no pi extension for the pane's one Pi (pi.ts onNoExtension): the page shows these words */
+const PI_EXTENSION_MISSING = { code: "input_not_ready", message: "The web UI's pi extension does not answer for this Pi, so its session could not be confirmed. Install it on the PC that runs Pi and restart Pi (https://github.com/ovis-sh/ovis/blob/main/docs/guide.md#supported-agents), then review the saved message before sending it" };
 /** why a message that waited for a starting omp is held: its paste would follow what was typed into omp's input box meanwhile, and its Enter send both */
 const TYPED_WHILE_WAITING = { code: "typed_while_waiting", message: "Something was typed in this terminal while omp was starting. Check its input line there, then send this message" };
 const FIRST_MESSAGE_RECEIPTS = 8;
@@ -390,7 +392,8 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
       submitted.watchNonPi(identity);
       return undefined;
     }
-    return pinPiTarget(identity, await submitted.looked) ? undefined : PI_SESSION_UNKNOWN;
+    const looked = await submitted.looked;
+    return pinPiTarget(identity, looked) ? undefined : looked.noExtension ? PI_EXTENSION_MISSING : PI_SESSION_UNKNOWN;
   }
   const recordPiTyped = (owner: Client, paneId: string, requestId: number, text: string, identity: PendingIdentity, anchor: PiDeliveryAnchor | null | undefined,
     reservation?: PiReceiptReservation<Client> | null, template = false, receiptKey?: string): void => {

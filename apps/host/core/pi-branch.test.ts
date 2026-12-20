@@ -37,8 +37,11 @@ const line = (entry: unknown) => JSON.stringify(entry) + "\n";
 const message = (id: string, parentId: string | null, role: string) =>
   ({ type: "message", id, parentId, message: { role, content: [{ type: "text", text: id }] } });
 
-/** `linked`: Pi's agent directory is reached through a symlink, as with a linked ~/.pi or a macOS temp folder. */
-async function fixture(legacy = false, linked = false) {
+/**
+ * `linked`: Pi's agent directory is reached through a symlink, as with a linked ~/.pi or a macOS temp folder.
+ * `extension`: false runs Pi with no pi extension at all, so no socket answers for it.
+ */
+async function fixture(legacy = false, linked = false, extension = true) {
   const real = mkdtempSync(join(tmpdir(), "pb-"));
   const root = linked ? `${real}-alias` : real;
   if (linked) symlinkSync(real, root);
@@ -72,7 +75,7 @@ async function fixture(legacy = false, linked = false) {
       fetch: () => Response.json({ version: 1, pid: 41001, sessionFile: path, flows: [], openCalls: [] }) });
     stopLegacy = () => server.stop(true);
     cleanup.unshift(stopLegacy);
-  } else await select(a);
+  } else if (extension) await select(a);
   const processes = [{ pid: 41001, name: "pi", argv: ["pi"] }];
   const pane: HerdrPane = {
     pane_id: "p", terminal_id: "p", tab_id: "t", workspace_id: "w", focused: true, revision: 1,
@@ -1717,6 +1720,31 @@ unix("Pi resend that failed a report read before writing stays retryable", async
   expect(replies[0]?.code).not.toBe("pending_uncertain");
   expect(writes).toEqual(["paste:A", "Enter:A"]);
 });
+
+// #6965: herdr reports Pi's session file, but with no pi extension (not installed, or Pi started before it was) nothing
+// proves the branch, so every Chat send is refused or held. The refusal says so and what to do; an extension that answers
+// without proving a branch keeps the general words.
+unix.each((["immediate", "queue", "send now"] as const).flatMap(how => (["no extension", "an extension proving no branch"] as const).map(bridge => [how, bridge] as const)))(
+  "Pi %s with %s refuses the message and says why", async (how, bridge) => {
+    const legacy = bridge !== "no extension";
+    const f = await fixture(legacy, false, legacy);
+    const message = legacy ? "Pi's session could not be confirmed; review the saved message before sending it"
+      : "The web UI's pi extension does not answer for this Pi, so its session could not be confirmed. Install it on the PC that runs Pi and restart Pi (https://github.com/ovis-sh/ovis/blob/main/docs/guide.md#supported-agents), then review the saved message before sending it";
+    if (how === "immediate") {
+      const { writes, frames } = await deliver(f, how);
+      expect(writes).toEqual([]);
+      expect(frames.find(frame => frame.type === "submit-result")).toMatchObject({ ok: false, code: "input_not_ready", message });
+    } else if (how === "queue") {
+      const { writes, delivery, owner } = await deliver(f, how, undefined, f.snapshot, false);
+      expect(writes).toEqual([]);
+      expect(delivery.pending.list(owner, "p")).toMatchObject([{ state: "held", error: { code: "input_not_ready", message } }]);
+    } else {
+      const { writes, frames } = await heldSend(f, "send now");
+      expect(writes).toEqual([]);
+      expect(frames.find(frame => frame.type === "pending-result")).toMatchObject({ ok: false, code: "input_not_ready", message });
+    }
+  },
+);
 
 unix("Chat does not bind a file-tail questionnaire when a legacy Pi bridge names only the file", async () => {
   const f = await fixture(true);

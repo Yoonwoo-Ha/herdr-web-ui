@@ -228,8 +228,8 @@ If Ovis can't confirm the active session or identify the reply on screen, Chat w
 GJC chat and GJC done alerts need the web UI's GJC extension, and pi needs the web UI's pi
 extension to answer the `ask_user` form of [`@eko24ive/pi-ask`](https://www.npmjs.com/package/@eko24ive/pi-ask)
 from the chat, to suggest the slash commands pi's extensions register, to switch pi's model and
-thinking level from the composer's model pill, and to open pi's native Chat view on `herdr-core`
-(including Windows). Nothing installs them for you: on each PC that runs
+thinking level from the composer's model pill, to open pi's native Chat view on `herdr-core`
+(including Windows), and to send messages from Chat. Nothing installs them for you: on each PC that runs
 the agent, from a checkout, run
 
 ```sh
