@@ -1,3 +1,4 @@
+import { remember } from "../platform/remember.ts";
 import type { ConversationMetadata, ConversationTurn } from "../../../packages/protocol/protocol.ts";
 import { awaitingClaudeReply, awaitingCodexReply } from "../../../packages/protocol/conversation.ts";
 import { forgetAllCodexState, forgetCodexStateFor, rolloutThread } from "../agents/codex/codex.ts";
@@ -36,12 +37,6 @@ export const uncheckedGrowths = new Map<string, true>();
 export const clearScans = new Map<string, { id: string; source: RecognizedConversation["source"]; scanned: number; floor: number; tail: string; settings: Partial<Record<SettingType, { offset: number; end: number; line: string }>>; branch?: ClaudeBranch; claude?: ClaudeSettings; pictures?: PictureIndex; undo?: KimiUndo; omoAsks?: OmoAskIndex }>();
 export const liveScans = new Map<string, LiveScan>();
 export const settledTurns = new Map<string, SettledTurns>();
-
-export function remember<T>(map: Map<string, T>, key: string, value: T, limit: number): void {
-  map.delete(key);
-  map.set(key, value);
-  if (map.size > limit) map.delete(map.keys().next().value!);
-}
 
 /**
  * Every cache below is keyed by file, not by pane, and a bridge runs for weeks: without

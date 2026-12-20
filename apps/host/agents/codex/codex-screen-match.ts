@@ -1,4 +1,5 @@
 /** A Codex screen read against rollouts: the parts of it, its footer, and what a conversation said. */
+import { remember } from "../../platform/remember.ts";
 import { parseMarkdown, shownText, type InlineNode } from "../../../../packages/protocol/markdown.ts";
 import type { ConversationPart, ConversationTurn } from "../../../../packages/protocol/protocol.ts";
 import { codexUsageNotice } from "../common/start-screen.ts";
@@ -416,9 +417,7 @@ export function stampOf(candidate: { path: string; text: string }): string {
 function factsOf(candidate: { path: string; text: string }): ReadFacts {
   const stamp = stampOf(candidate);
   const facts = readFacts.get(stamp) ?? { said: new Map<string, boolean>() };
-  readFacts.delete(stamp);
-  readFacts.set(stamp, facts);
-  if (readFacts.size > 128) readFacts.delete(readFacts.keys().next().value!);
+  remember(readFacts, stamp, facts, 128);
   return facts;
 }
 
@@ -464,9 +463,7 @@ const saidInLeads = new Map<string, boolean>();
 export function saidInLead(lead: string, letters: string, bare: string, words: readonly string[] | null): boolean {
   const asked = `${lead.length}:${Bun.hash(lead)}\0${letters}\0${bare}\0${words === null ? "" : words.join(" ")}`;
   const known = saidInLeads.get(asked) ?? saidAnywhere(lead, letters, bare, words);
-  saidInLeads.delete(asked);
-  saidInLeads.set(asked, known);
-  if (saidInLeads.size > 256) saidInLeads.delete(saidInLeads.keys().next().value!);
+  remember(saidInLeads, asked, known, 256);
   return known;
 }
 

@@ -9,13 +9,14 @@
  * A transcript is read from its start once, then only what was appended. The dispatcher in index.ts
  * runs the access gate first.
  */
+import { remember } from "../../platform/remember.ts";
 import { basename } from "node:path";
 import type { ClaudeArtifact } from "../../../../packages/protocol/protocol.ts";
 import type { ClaudeSubagentStatus } from "./claude-subagent-status.ts";
 import { within } from "./claude-subagents.ts";
 import { paneGet } from "../../herdr/client.ts";
 import { badRequest, jsonResponse, setRequestRoute } from "../../platform/http.ts";
-import { plain, readLines, remember } from "./claude-subagent-files.ts";
+import { plain, readLines } from "./claude-subagent-files.ts";
 
 const LINE_BUDGET = 8 * 1024 * 1024;
 const MAX_FILES = 64;

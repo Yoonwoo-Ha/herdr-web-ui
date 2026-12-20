@@ -1,4 +1,5 @@
 /** Agy's append-only step ledger, reduced in physical order before shared paging. */
+import { remember } from "../../platform/remember.ts";
 import type { Database } from "bun:sqlite";
 import { createHash, randomUUID, type Hash } from "node:crypto";
 import { closeSync, fstatSync, openSync, read as readFd, readSync, realpathSync, statSync } from "node:fs";
@@ -100,9 +101,7 @@ export function agyCatalogRows(path: string, beforeOpen?: () => void): AgyCatalo
   const cache: SnapshotCache<AgyCatalogRows> = {
     get: (key) => { const cached = catalogs.get(dbPath); return cached?.key === key ? cached.rows : undefined; },
     set: (key, rows) => {
-      catalogs.delete(dbPath);
-      catalogs.set(dbPath, { key, rows });
-      if (catalogs.size > MAX_CATALOGS) catalogs.delete(catalogs.keys().next().value!);
+      remember(catalogs, dbPath, { key, rows }, MAX_CATALOGS);
     },
   };
   return readAgyDatabase(dbPath, (db) => {
@@ -125,9 +124,7 @@ export function agyPendingSteps(path: string): AgyPendingStep[] {
   const cache: SnapshotCache<AgyPendingStep[]> = {
     get: (key) => { const cached = pendings.get(dbPath); return cached?.key === key ? cached.steps : undefined; },
     set: (key, steps) => {
-      pendings.delete(dbPath);
-      pendings.set(dbPath, { key, steps });
-      if (pendings.size > MAX_CATALOGS) pendings.delete(pendings.keys().next().value!);
+      remember(pendings, dbPath, { key, steps }, MAX_CATALOGS);
     },
   };
   return readAgyDatabase(dbPath, (db) =>
@@ -262,8 +259,7 @@ async function agyScanOnce(path: string, fd: number): Promise<Index> {
     index = { identity, size: stat.size, changed, scanned: 0, prefix: createHash("sha256"), revision: randomUUID(), steps: [], visible: [], retired: new Set() };
   }
   index.size = stat.size; index.changed = changed;
-  indexes.delete(path); indexes.set(path, index);
-  if (indexes.size > 16) indexes.delete(indexes.keys().next().value!);
+  remember(indexes, path, index, 16);
   let position = index.scanned;
   let carry: Buffer[] = [];
   let carried = 0;
@@ -395,8 +391,7 @@ async function agyHistoryRead<T>(path: string, read: (projection: AgyProjection,
     const index = await agyScan(path, fd);
     const catalog = await agyCatalogOffThread(path);
     if (indexes.get(path) !== index) {
-      indexes.delete(path); indexes.set(path, index);
-      if (indexes.size > 16) indexes.delete(indexes.keys().next().value!);
+      remember(indexes, path, index, 16);
     }
     const projection = agyReduce(index, catalog);
     const result = read(projection, fd);

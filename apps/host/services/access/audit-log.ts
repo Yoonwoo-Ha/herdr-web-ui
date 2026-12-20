@@ -9,6 +9,7 @@
  * The file is the owner's alone (0600 in the 0700 state folder), rotated at FILE_BYTES with FILES kept, and is never
  * sent anywhere. A write that fails never changes an answer: its error is kept beside the file for `ovis audit`.
  */
+import { remember } from "../../platform/remember.ts";
 import { readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Json, Link, Result } from "../../../../packages/fap-link/link.ts";
@@ -377,9 +378,7 @@ export class AuditLog {
         const pane = target["pane"] ?? "";
         const last = typedAt.get(pane);
         const now = this.now();
-        typedAt.delete(pane);
-        typedAt.set(pane, now);
-        if (typedAt.size > TYPING_PANES) typedAt.delete(typedAt.keys().next().value!);
+        remember(typedAt, pane, now, TYPING_PANES);
         if (last !== undefined && now - last < TYPING_GAP_MS) return;
       }
       if (message.type === "submit" && typeof message.text === "string" && message.text.trim().startsWith("/")) {

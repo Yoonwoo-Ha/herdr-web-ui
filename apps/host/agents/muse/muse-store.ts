@@ -4,13 +4,13 @@
  * session directory it opens (`pid=<pid>`, and `host=<host>` on recent builds) and never deletes
  * it; a session the TUI switches away from ends its log with `session.end`.
  */
+import { remember } from "../../platform/remember.ts";
 import { accessSync, closeSync, constants, type Dir, fstatSync, opendirSync, openSync, readSync, statSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { paneProcessInfo, type ProcessInfo } from "../../herdr/client.ts";
 import { processStartUpperBoundAsync } from "../../platform/process-start.ts";
-import { lruSet } from "../common/transcript-store.ts";
 
 const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
@@ -123,7 +123,7 @@ export function sessionBinding(data: string, owners: readonly MuseOwner[], host 
   if ((missed.get(scan) ?? 0) > now) return null;
   const found = scanStore(data, owners, host);
   if (found === null) {
-    lruSet(missed, scan, now + MISS_MS, 64);
+    remember(missed, scan, now + MISS_MS, 64);
     return null;
   }
   missed.delete(scan);

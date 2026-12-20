@@ -1,3 +1,4 @@
+import { remember } from "../platform/remember.ts";
 import { createHash } from "node:crypto";
 import { closeSync, fstatSync, statSync } from "node:fs";
 import type { ConversationMetadata, ConversationTurn } from "../../../packages/protocol/protocol.ts";
@@ -21,7 +22,7 @@ import { subagentDetails } from "../agents/claude/claude-subagents.ts";
 import type { SubagentDetail } from "../agents/common/subagent-detail.ts";
 import { type PromptChain, turnStarts } from "./transcript-turns.ts";
 import { copilotSetAside } from "../agents/copilot/copilot.ts";
-import { cache, clearScans, liveScans, settledTurns, remember, copilotTurnScans, forgetCopilotTurns, liveTranscriptTurns } from "./transcript-state.ts";
+import { cache, clearScans, liveScans, settledTurns, copilotTurnScans, forgetCopilotTurns, liveTranscriptTurns } from "./transcript-state.ts";
 import { METADATA_HEAD_BYTES, type TranscriptStream, transcriptStream, readStream, mergedRanges, countBefore, applyHistoryBoundary, bytesBefore } from "./transcript-stream.ts";
 import { IMAGE_SEARCH_WINDOW } from "./transcript-images.ts";
 

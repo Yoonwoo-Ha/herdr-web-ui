@@ -1,3 +1,4 @@
+import { remember } from "../../platform/remember.ts";
 import { closeSync, constants, fstatSync, openSync, readSync, statSync } from "node:fs";
 import { request } from "node:http";
 import { homedir } from "node:os";
@@ -222,9 +223,7 @@ function serviceFile(stateDir: string): OpenCodeServiceConfig | null {
   const known = files.get(path);
   if (known?.stamp === stamp) return known.config;
   const config = readOpenCodeService(stateDir);
-  files.delete(path);
-  files.set(path, { stamp, config });
-  if (files.size > 16) files.delete(files.keys().next().value!);
+  remember(files, path, { stamp, config }, 16);
   return config;
 }
 

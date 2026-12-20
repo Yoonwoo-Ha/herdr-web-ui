@@ -1,3 +1,4 @@
+import { remember } from "../../platform/remember.ts";
 import { createHash } from "node:crypto";
 import { closeSync, createReadStream, fstatSync, lstatSync, read, statSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
@@ -264,9 +265,7 @@ export function ompBlobImageType(blobs: string, declared: unknown, data: unknown
   const known = ompBlobTypes.get(key);
   if (known?.file === file) return known.type;
   const type = ompBlobType(blobs, digest);
-  ompBlobTypes.delete(key);
-  ompBlobTypes.set(key, { file, type });
-  if (ompBlobTypes.size > 4096) ompBlobTypes.delete(ompBlobTypes.keys().next().value!);
+  remember(ompBlobTypes, key, { file, type }, 4096);
   return type;
 }
 

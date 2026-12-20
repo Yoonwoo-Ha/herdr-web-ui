@@ -267,9 +267,3 @@ export function gitRefsStamp(gitDir: string, commonDir: string, now = Date.now()
   if (looseOverflow && recentDir) return null;
   return parts.join("\0");
 }
-
-export function lruPut<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
-  map.delete(key);
-  map.set(key, value);
-  if (map.size > max) map.delete(map.keys().next().value!);
-}

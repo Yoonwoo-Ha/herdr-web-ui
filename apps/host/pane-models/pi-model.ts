@@ -4,6 +4,7 @@
  * change, which pi applies with its own `setModel` and `setThinkingLevel`. An extension from before the model routes
  * answers 404 there, and its pane keeps no control. A model is named `<provider>/<id>`.
  */
+import { remember } from "../platform/remember.ts";
 import { connect } from "node:net";
 import { PI_BRIDGE_MODEL_VERSION, type PiBridgeModelChange, type PiBridgeModelError, type PiBridgeModelState } from "../../../packages/protocol/pi-ask-bridge.ts";
 import { providerModelState } from "./provider-models.ts";
@@ -146,9 +147,7 @@ export function piModelControl(
       const state = answer !== "late" && answer?.status === 200 ? modelState(answer.body, pi.pid) : null;
       if (state === null || !await pi.still()) return null;
       bound = pi.pid;
-      readFrom.delete(paneId);
-      readFrom.set(paneId, pi.pid);
-      if (readFrom.size > READ_FROM_MAX) readFrom.delete(readFrom.keys().next().value!);
+      remember(readFrom, paneId, pi.pid, READ_FROM_MAX);
       return providerModelState("pi", state.models, { model: state.current, effort: state.thinkingLevel });
     },
     change: async (change: ModelChange) => {

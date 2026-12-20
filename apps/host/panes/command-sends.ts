@@ -1,3 +1,4 @@
+import { remember } from "../platform/remember.ts";
 import { isAgentAtRest } from "../../../packages/protocol/agent-status.ts";
 import { agentSessionKey } from "../../../packages/protocol/live-session.ts";
 import { randomBytes } from "node:crypto";
@@ -247,9 +248,7 @@ export function noteSubmitted(paneId: string, text: string, command?: PaneComman
   reservations.close(command?.text ?? text, command?.at ?? Date.now());
   if (command) reservations.add(command, registry.readersFor(command.agent));
   const commands = command ? [...previous, command].slice(-5) : previous;
-  chatSent.delete(paneId);
-  chatSent.set(paneId, { text, commands, reservations });
-  if (chatSent.size > 128) chatSent.delete(chatSent.keys().next().value!);
+  remember(chatSent, paneId, { text, commands, reservations }, 128);
   if (command) heardBefore(paneId, command);
   if (INVISIBLE_CHAR_RE.test(text)) heldCandidates.set(paneId, { text, at: Date.now() });
   else heldCandidates.delete(paneId);
@@ -302,9 +301,7 @@ export function noteHookCommand(paneId: string, agent: string, command: CommandE
   if (sent) return noteCommandEvidence(paneId, sent.id, { kind: "native", at, named: true });
   const heard = (hookHeard.get(paneId) ?? []).filter((entry) => at - entry.at < HOOK_HEARD_MS);
   heard.push({ ...command, agent, at });
-  hookHeard.delete(paneId);
-  hookHeard.set(paneId, heard.slice(-HOOK_HEARD_MAX));
-  if (hookHeard.size > 128) hookHeard.delete(hookHeard.keys().next().value!);
+  remember(hookHeard, paneId, heard.slice(-HOOK_HEARD_MAX), 128);
 }
 
 /** A hook that told of `sent` before it was noted. */

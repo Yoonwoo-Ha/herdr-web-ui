@@ -16,13 +16,6 @@ export function readProcStatFields(pid: number): string[] | null {
   } catch { return null; }
 }
 
-/** Inserts or refreshes `key` in a bounded Map, evicting the oldest entry past `max`. */
-export function lruSet<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
-  map.delete(key);
-  map.set(key, value);
-  if (map.size > max) map.delete(map.keys().next().value!);
-}
-
 /** All values passed to `--name value` or `--name=value` in `argv` before `--`. */
 export function flagValues(argv: readonly string[], name: string): string[] {
   const values: string[] = [];

@@ -1,4 +1,5 @@
 /** Which pane a new Codex thread belongs to: the store's rows read for it and the other Codex stores beside it. */
+import { remember } from "../../platform/remember.ts";
 import { Database } from "bun:sqlite";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { open } from "node:fs/promises";
@@ -88,9 +89,7 @@ export async function safeShortThreads(rows: readonly CodexThreadRow[], home: st
           : await scanShortText(path, stat.size, grown ? cached.scan : { offset: 0, retained: 0, text: "", dead: false });
         const after = statSync(path);
         if (after.size !== stat.size || after.ino !== stat.ino || after.mtimeMs !== stat.mtimeMs) return null;
-        shortScans.delete(path);
-        shortScans.set(path, { ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs, scan });
-        if (shortScans.size > 128) shortScans.delete(shortScans.keys().next().value!);
+        remember(shortScans, path, { ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs, scan }, 128);
       }
       if (scan.dead || scan.offset !== stat.size) return null;
       const text = scan.text;

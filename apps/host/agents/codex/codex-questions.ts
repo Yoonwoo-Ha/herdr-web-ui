@@ -1,4 +1,5 @@
 /** Incremental scanner for unanswered request_user_input_async questions in a Codex rollout. */
+import { remember } from "../../platform/remember.ts";
 import { stat } from "node:fs/promises";
 import { type RecordValue, record, string, contentText } from "./codex-transcript-parser.ts";
 
@@ -104,9 +105,7 @@ async function scanQuestions(path: string, epoch: number): Promise<QuestionScanR
     scan.size += end;
   }
   if (epoch === questionScanEpoch) {
-    questionScans.delete(path);
-    questionScans.set(path, scan);
-    if (questionScans.size > 16) questionScans.delete(questionScans.keys().next().value!);
+    remember(questionScans, path, scan, 16);
   }
   return {
     ino: fileStat.ino,

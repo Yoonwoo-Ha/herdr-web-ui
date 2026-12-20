@@ -1,10 +1,11 @@
+import { remember } from "../../platform/remember.ts";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { FileInfo } from "../../../../packages/protocol/protocol.ts";
 import { fileInfoFromHeld, findFile, resolveFilePath, scopeToPolicy, type FileSafetyScope } from "./file-view.ts";
 import { type FileSafetyPolicy, openVerifiedUnderRoot } from "./fs-safety.ts";
-import { gitCommonDirFor, lruPut } from "./git-fast.ts";
+import { gitCommonDirFor } from "./git-fast.ts";
 
 /**
  * Where a project keeps its icon, best first. A site's favicon leads; then the icons frameworks
@@ -73,7 +74,7 @@ async function scanFavicon(resolvedRoot: string, repoKey: string | null, scope?:
   if (repoKey !== null && cacheTtlMs > 0) {
     const shared = repoCache.get(repoKey);
     if (shared !== undefined && Date.now() < shared.expiresAt) {
-      lruPut(repoCache, repoKey, shared, REPO_CACHE_MAX);
+      remember(repoCache, repoKey, shared, REPO_CACHE_MAX);
       if (shared.candidate !== null) {
         hintIdx = FAVICON_CANDIDATES.indexOf(shared.candidate as (typeof FAVICON_CANDIDATES)[number]);
       }
@@ -124,7 +125,7 @@ export async function findProjectFavicon(root: string, scope?: FileSafetyScope):
   if (cacheTtlMs > 0) {
     const cached = rootCache.get(resolvedRoot);
     if (cached !== undefined && now < cached.expiresAt) {
-      lruPut(rootCache, resolvedRoot, cached, ROOT_CACHE_MAX);
+      remember(rootCache, resolvedRoot, cached, ROOT_CACHE_MAX);
       return cached.icon;
     }
     if (cached !== undefined) rootCache.delete(resolvedRoot);
@@ -136,8 +137,8 @@ export async function findProjectFavicon(root: string, scope?: FileSafetyScope):
   const promise = scanFavicon(resolvedRoot, repoKey, scope).then(({ candidate, icon }) => {
     if (cacheTtlMs > 0) {
       const expiresAt = Date.now() + cacheTtlMs;
-      lruPut(rootCache, resolvedRoot, { icon, expiresAt }, ROOT_CACHE_MAX);
-      if (repoKey !== null) lruPut(repoCache, repoKey, { candidate, expiresAt }, REPO_CACHE_MAX);
+      remember(rootCache, resolvedRoot, { icon, expiresAt }, ROOT_CACHE_MAX);
+      if (repoKey !== null) remember(repoCache, repoKey, { candidate, expiresAt }, REPO_CACHE_MAX);
     }
     return icon;
   }).finally(() => {

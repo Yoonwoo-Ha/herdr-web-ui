@@ -1,3 +1,4 @@
+import { remember } from "../../platform/remember.ts";
 import { createHash } from "node:crypto";
 import { constants, closeSync, fstatSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname } from "node:path";
@@ -118,8 +119,7 @@ export function grokProjection(path: string, stat: { dev: number; ino: number; s
     index = { identity, changed, size, scanned: 0, revision: 0, prompts: [], calls: new Map(), failed: false };
   }
   index.size = size; index.changed = changed;
-  indexes.delete(path); indexes.set(path, index);
-  if (indexes.size > 16) indexes.delete(indexes.keys().next().value!);
+  remember(indexes, path, index, 16);
   // Known limitation: one malformed or unreconstructable record keeps this file on the
   // terminal view until it is replaced or shrinks. Skipping the line could misplace a rewind.
   if (index.failed) throw new GrokUnavailable();

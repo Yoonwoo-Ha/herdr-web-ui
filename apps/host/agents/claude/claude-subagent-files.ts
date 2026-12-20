@@ -13,12 +13,6 @@ import type { DetailRefusal } from "../common/subagent-detail.ts";
  */
 export const READ_BUDGET = 8 * 1024 * 1024;
 
-export function remember<T>(map: Map<string, T>, key: string, value: T, cap: number): void {
-  map.delete(key);
-  map.set(key, value);
-  if (map.size > cap) map.delete(map.keys().next().value!);
-}
-
 export function readLines(path: string, from: number, file: { size: number; exact: string }, limit: number, each: (line: string, end: number) => void, skipping: boolean): { offset: number; skipping: boolean; more: boolean; failed?: true } {
   const size = file.size;
   const fd = openPlain(path, file.exact)?.fd;

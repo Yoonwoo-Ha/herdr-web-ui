@@ -12,6 +12,7 @@
  * helpers for that cookie live here too), and index.ts warns when a public bind address is
  * combined with neither.
  */
+import { remember } from "../../platform/remember.ts";
 import { FAP_SOCKET_PATH } from "../fap/ops.ts";
 import { timingSafeEqual } from "node:crypto";
 import type { AccessRefusal } from "../../../../packages/protocol/access.ts";
@@ -250,9 +251,7 @@ function trimSharedFailures(): void {
 function admit(client: string | null): void {
   if (client === null) return;
   for (const channel of ["sign-in", "presented"] as const) authAttempts.delete(`${channel} ${client}`);
-  admitted.delete(client);
-  admitted.set(client, Date.now());
-  if (admitted.size > AUTH_CLIENTS_MAX) admitted.delete(admitted.keys().next().value!);
+  remember(admitted, client, Date.now(), AUTH_CLIENTS_MAX);
 }
 
 /**

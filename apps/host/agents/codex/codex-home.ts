@@ -1,4 +1,5 @@
 /** Where a Codex keeps its store (CODEX_HOME), and the store's database opened read-only. */
+import { remember } from "../../platform/remember.ts";
 import { constants as sqliteConstants, Database } from "bun:sqlite";
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { stat } from "node:fs/promises";
@@ -84,9 +85,7 @@ export async function processCodexHome(pid: number, argv: readonly string[] = []
   const known = born === null ? undefined : processHomes.get(key);
   if (known && Date.now() - known.at < PROCESS_HOME_TTL_MS) return known.home ?? openProcessCodexHome(pid);
   const home = await readProcessCodexHome(pid);
-  processHomes.delete(key);
-  processHomes.set(key, { home, at: Date.now() });
-  if (processHomes.size > 256) processHomes.delete(processHomes.keys().next().value!);
+  remember(processHomes, key, { home, at: Date.now() }, 256);
   return home ?? openProcessCodexHome(pid);
 }
 

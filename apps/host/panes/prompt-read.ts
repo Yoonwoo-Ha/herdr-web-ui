@@ -1,3 +1,4 @@
+import { remember } from "../platform/remember.ts";
 import { createHash } from "node:crypto";
 import type { Stats } from "node:fs";
 import { open, stat } from "node:fs/promises";
@@ -235,9 +236,7 @@ async function withOmpMarkdown(paneId: string, cwd: string, prompt: InteractiveP
     if (cwd) {
       path = (await ompTranscriptPath(paneId, cwd)).path;
       open = ompAskReader.read(path);
-      lookups.delete(paneId);
-      lookups.set(paneId, { path, open, failures: 0 });
-      if (lookups.size > 64) lookups.delete(lookups.keys().next().value!);
+      remember(lookups, paneId, { path, open, failures: 0 }, 64);
     }
   } catch (error) {
     const last = lookups.get(paneId);

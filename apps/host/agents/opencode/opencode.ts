@@ -19,6 +19,7 @@
  * revert commit deletes `session_message` rows without touching `event_sequence` (read from 2.0.24).
  */
 
+import { remember } from "../../platform/remember.ts";
 import { Database } from "bun:sqlite";
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -379,12 +380,6 @@ export type OpencodeAnswer =
 type CachedRecord = Pick<RowMeta, "updated" | "size" | "partsUpdated"> & { revision: number | null; record: OpencodeRecord | null };
 const newestRecords = new Map<string, Map<string, CachedRecord>>();
 const answers = new Map<string, { signature: string; answer: Extract<OpencodeAnswer, { kind: "page" }> }>();
-
-function remember<T>(map: Map<string, T>, key: string, value: T, limit: number): void {
-  map.delete(key);
-  map.set(key, value);
-  if (map.size > limit) map.delete(map.keys().next().value!);
-}
 
 export function forgetOpencodeState(): void {
   newestRecords.clear();

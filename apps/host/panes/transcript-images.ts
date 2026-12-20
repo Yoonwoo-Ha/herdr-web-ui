@@ -1,3 +1,4 @@
+import { remember } from "../platform/remember.ts";
 import { randomUUID } from "node:crypto";
 import { closeSync, fstatSync, openSync, statSync, type Stats } from "node:fs";
 import { transcriptReader, type TranscriptFile } from "../platform/transcript-reader.ts";
@@ -14,7 +15,7 @@ import { boundSteps, checkBoundFile, ConversationUnavailable, type FileIdentity,
 import { isContextClear, omoTaskResults, PI_IMAGE_REF, PI_PROMPT_IMAGE_REF, piImageBlock, piMessage, piNotice, piPromptImages, piResults } from "../agents/common/transcript-records.ts";
 import { skillPromptMessage } from "../agents/common/skill-activity.ts";
 import { CLAUDE_IMAGE_REF, claudeImageType, type TranscriptEntry } from "../agents/claude/claude-transcript.ts";
-import { clearScans, remember, rememberPaneRead, pictureChecks } from "./transcript-state.ts";
+import { clearScans, rememberPaneRead, pictureChecks } from "./transcript-state.ts";
 import { type TranscriptStream, authorizedFile, transcriptStream, readStreamInto, streamBytes, type PictureIndex, type PictureRead, type PictureBytes, type IndexedPicture, pieceEnd, applyHistoryBoundarySteps, SHAPE_STRING_BYTES, SHAPE_MAX_BYTES, PICTURE_TEXT_BYTES, readAuthorized, RECORDS_PER_STEP } from "./transcript-stream.ts";
 import { type ResolvedTranscript, resolveTranscript } from "./transcript-paths.ts";
 

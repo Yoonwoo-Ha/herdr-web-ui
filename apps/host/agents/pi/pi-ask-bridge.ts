@@ -12,6 +12,7 @@
  * pi-ask takes every answer at once, so the card asks one question per step and keeps the earlier
  * steps' answers here until the last one is given, as OpenCode's form does (prompt-answer.ts).
  */
+import { remember } from "../../platform/remember.ts";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -184,9 +185,7 @@ export function piAskUserPrompt(paneId: string, transcript: string, bound: Bound
   const identity = JSON.stringify([bound.generation, flow.toolCallId, flow.createdAt, flow.title ?? null, flow.questions]);
   if (!draft || draft.flowId !== flow.flowId || draft.identity !== identity) {
     draft = { flowId: flow.flowId, identity, stepIndex: 0, answers: answerMap(), revision: (draft?.revision ?? 0) + 1 };
-    drafts.delete(paneId);
-    drafts.set(paneId, draft);
-    if (drafts.size > 64) drafts.delete(drafts.keys().next().value!);
+    remember(drafts, paneId, draft, 64);
   }
   const stepIndex = Math.min(draft.stepIndex, flow.questions.length - 1);
   const question = flow.questions[stepIndex]!;

@@ -17,6 +17,7 @@
  * a reader cannot tell a topic still being answered from one whose writer stopped. Pictures attached
  * to a question are not sent. The dispatcher in index.ts runs the access gate first.
  */
+import { remember } from "../../platform/remember.ts";
 import { closeSync, constants, fstatSync, lstatSync, openSync, opendirSync, readSync } from "node:fs";
 import { join } from "node:path";
 import type { OmpBtwExchange, OmpBtwHistory, OmpBtwTopic } from "../../../../packages/protocol/protocol.ts";
@@ -193,9 +194,7 @@ export function ompBtwTopics(transcript: string): OmpBtwHistory {
     text += entry.text;
     kept.set(file.name, entry);
   }
-  cache.delete(directory);
-  cache.set(directory, kept);
-  if (cache.size > MAX_CACHED_HISTORIES) cache.delete(cache.keys().next().value!);
+  remember(cache, directory, kept, MAX_CACHED_HISTORIES);
   const topics = [...kept.values()].flatMap(({ topic }) => {
     if (topic === null) return [];
     const { title, cut, bytes: read } = titleOf(join(directory, `entry-${topic.id}.title`), Math.min(MAX_TITLE_BYTES, budget));

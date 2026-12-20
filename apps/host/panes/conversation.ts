@@ -27,6 +27,7 @@
  *   byte offset: its cursors name rows, and it pages and caches on its own.
  */
 
+import { remember } from "../platform/remember.ts";
 import { isAgentBusy } from "../../../packages/protocol/agent-status.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, fstatSync, readFileSync, realpathSync, statSync, type Stats } from "node:fs";
@@ -74,7 +75,7 @@ import { agyInterruptedAtRest, readsStartScreen, startScreenMetadata } from "../
 import { isCustomAgyStatusRow } from "../dialogs/agy.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
 import { codexOutputText } from "../agents/codex/codex-transcript-parser.ts";
-import { writtenSessions, copilotBindings, remember, PANE_READS_MAX, rememberPaneRead, rememberPaneSession, rememberClaudePreviewTarget, rememberCodexPreviewTarget, rememberPaneDevin, noteBinding, rebound, forgets, forgottenSince } from "./transcript-state.ts";
+import { writtenSessions, copilotBindings, PANE_READS_MAX, rememberPaneRead, rememberPaneSession, rememberClaudePreviewTarget, rememberCodexPreviewTarget, rememberPaneDevin, noteBinding, rebound, forgets, forgottenSince } from "./transcript-state.ts";
 import { withKnownClaudePane } from "../agents/claude/transcript-claude.ts";
 import { copilotHistoryIdentity, RevisionUnchecked, authorizedFile, pageFile, readSettled, transcriptStream, readStream, windowStart, readAuthorized } from "./transcript-stream.ts";
 import { copilotTranscriptPath, type ResolvedTranscript, type NativeTranscript, resolveTranscript, paneTranscript } from "./transcript-paths.ts";

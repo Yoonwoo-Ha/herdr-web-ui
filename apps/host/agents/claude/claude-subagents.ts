@@ -1,3 +1,4 @@
+import { remember } from "../../platform/remember.ts";
 import { closeSync, type Dir, lstatSync, opendirSync } from "node:fs";
 import { lstat, opendir } from "node:fs/promises";
 import { join, sep } from "node:path";
@@ -6,7 +7,7 @@ import { commandHistory, resetCommandHistory, sameHistory, vouchedEnds, type His
 import type { OmoTask } from "../../../../packages/protocol/protocol.ts";
 import type { SubagentDetail, TaskNotification } from "../common/subagent-detail.ts";
 import { hcNotes } from "../common/transcript-records.ts";
-import { FD_DIR, folderId, folderIdAsync, heldFolder, intact, intactAsync, openIn, openPlain, plain, plainAsync, type PlainStat, READ_BUDGET, readAt, readBytes, readLines, remember, sessionFolder, stillThere, type Folder } from "./claude-subagent-files.ts";
+import { FD_DIR, folderId, folderIdAsync, heldFolder, intact, intactAsync, openIn, openPlain, plain, plainAsync, type PlainStat, READ_BUDGET, readAt, readBytes, readLines, sessionFolder, stillThere, type Folder } from "./claude-subagent-files.ts";
 
 /**
  * Claude keeps, beside the session's

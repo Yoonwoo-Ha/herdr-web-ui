@@ -1,3 +1,4 @@
+import { remember } from "../../platform/remember.ts";
 import type { RepoBranch, RepoBranches, RepoCommit, RepoCommitDetail, RepoLog } from "../../../../packages/protocol/protocol.ts";
 import { jsonResponse } from "../../platform/http.ts";
 import { errorResponse } from "../../herdr/worded-errors.ts";
@@ -5,7 +6,7 @@ import { readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { type Context, EMPTY_TREE_OIDS, type GitRun, MAX_REFNAME_BYTES, OID, RepoDiffError, type RepoDiffOptions, checkRevision, contextOf, repositoryOf, resolveRevision, runGit } from "./repo-diff.ts";
-import { fastGitInfo, gitRefsStamp, lruPut, type FastGitInfo } from "./git-fast.ts";
+import { fastGitInfo, gitRefsStamp, type FastGitInfo } from "./git-fast.ts";
 
 /**
  * A repository's history, read with git and never written: a page of commits, the local branches
@@ -129,7 +130,7 @@ export async function repoLog(cwd: string, params: URLSearchParams, options: Rep
   if (cacheKey !== null) {
     const cached = logCache.get(cacheKey);
     if (cached !== undefined && now < cached.expiresAt) {
-      lruPut(logCache, cacheKey, cached, REPO_LOG_CACHE_MAX);
+      remember(logCache, cacheKey, cached, REPO_LOG_CACHE_MAX);
       return cached.result;
     }
   }
@@ -160,7 +161,7 @@ export async function repoLog(cwd: string, params: URLSearchParams, options: Rep
   if (oid === null) {
     const empty: RepoLog = { repository, ref, oid, skip, commits: [], next_skip: null, refs_truncated: false, limits };
     if (cacheKey !== null && fast !== null && gitRefsStamp(fast.gitDir, fast.commonDir) === refsStamp) {
-      lruPut(logCache, cacheKey, { result: empty, expiresAt: Date.now() + REPO_LOG_CACHE_TTL_MS }, REPO_LOG_CACHE_MAX);
+      remember(logCache, cacheKey, { result: empty, expiresAt: Date.now() + REPO_LOG_CACHE_TTL_MS }, REPO_LOG_CACHE_MAX);
     }
     return empty;
   }
@@ -182,7 +183,7 @@ export async function repoLog(cwd: string, params: URLSearchParams, options: Rep
     limits,
   };
   if (cacheKey !== null && fast !== null && gitRefsStamp(fast.gitDir, fast.commonDir) === refsStamp) {
-    lruPut(logCache, cacheKey, { result, expiresAt: Date.now() + REPO_LOG_CACHE_TTL_MS }, REPO_LOG_CACHE_MAX);
+    remember(logCache, cacheKey, { result, expiresAt: Date.now() + REPO_LOG_CACHE_TTL_MS }, REPO_LOG_CACHE_MAX);
   }
   return result;
 }
@@ -227,7 +228,7 @@ export async function repoBranches(cwd: string, options: RepoLogOptions = {}): P
   if (cacheKey !== null) {
     const cached = branchesCache.get(cacheKey);
     if (cached !== undefined && now < cached.expiresAt) {
-      lruPut(branchesCache, cacheKey, cached, REPO_LOG_CACHE_MAX);
+      remember(branchesCache, cacheKey, cached, REPO_LOG_CACHE_MAX);
       return cached.result;
     }
   }
@@ -248,7 +249,7 @@ export async function repoBranches(cwd: string, options: RepoLogOptions = {}): P
     limits: { max_branches: context.maxRefs, max_list_bytes: context.maxListBytes },
   };
   if (cacheKey !== null && fast !== null && gitRefsStamp(fast.gitDir, fast.commonDir) === refsStamp && configStamp(fast.commonDir) === cfgStamp) {
-    lruPut(branchesCache, cacheKey, { result, expiresAt: Date.now() + REPO_LOG_CACHE_TTL_MS }, REPO_LOG_CACHE_MAX);
+    remember(branchesCache, cacheKey, { result, expiresAt: Date.now() + REPO_LOG_CACHE_TTL_MS }, REPO_LOG_CACHE_MAX);
   }
   return result;
 }
@@ -290,7 +291,7 @@ export async function repoCommit(cwd: string, params: URLSearchParams, options: 
   if (cacheKey !== null) {
     const cached = commitCache.get(cacheKey);
     if (cached !== undefined && now < cached.expiresAt) {
-      lruPut(commitCache, cacheKey, cached, REPO_LOG_CACHE_MAX);
+      remember(commitCache, cacheKey, cached, REPO_LOG_CACHE_MAX);
       return { ...cached.result, repository };
     }
   }
@@ -321,7 +322,7 @@ export async function repoCommit(cwd: string, params: URLSearchParams, options: 
     limits: { max_message_bytes: maxMessageBytes },
   };
   if (cacheKey !== null && fast !== null && gitRefsStamp(fast.gitDir, fast.commonDir) === refsStamp) {
-    lruPut(commitCache, cacheKey, { result, expiresAt: Date.now() + REPO_LOG_CACHE_TTL_MS }, REPO_LOG_CACHE_MAX);
+    remember(commitCache, cacheKey, { result, expiresAt: Date.now() + REPO_LOG_CACHE_TTL_MS }, REPO_LOG_CACHE_MAX);
   }
   return result;
 }

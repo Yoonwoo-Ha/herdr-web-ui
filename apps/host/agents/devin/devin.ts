@@ -1,3 +1,4 @@
+import { remember } from "../../platform/remember.ts";
 import { Database } from "bun:sqlite";
 import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
@@ -113,9 +114,7 @@ export function devinConversation(sessionId: string, cwd: string, options: Devin
     const replacement = previous && (ids.length < previous.nodes.length || previous.nodes.some((id, index) => ids[index] !== id));
     const revision = (previous?.revision ?? 0) + (replacement ? 1 : 0);
     const epoch = previous?.epoch ?? `${PROCESS_SALT}:${randomUUID()}`;
-    histories.delete(key);
-    histories.set(key, { nodes: ids, revision, epoch });
-    if (histories.size > 64) histories.delete(histories.keys().next().value!);
+    remember(histories, key, { nodes: ids, revision, epoch }, 64);
     const history_id = createHash("sha256").update(key).update(PROCESS_SALT).update(epoch).update(String(revision)).digest("hex");
     const before = nodeCursor(options.before, sessionId, epoch, revision);
     const since = nodeCursor(options.since, sessionId, epoch, revision);

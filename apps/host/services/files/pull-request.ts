@@ -3,10 +3,11 @@
  * signed in: nothing new to sign in to, and no token passes through this server. gh runs in the
  * workspace's folder, so it finds the branch's pull request and the repository itself.
  */
+import { remember } from "../../platform/remember.ts";
 import { homedir } from "node:os";
 import { PULL_REQUEST_LOG_CHARS, PULL_REQUEST_LOG_LINES, PULL_REQUEST_MAX_COMMENT_CHARS, PULL_REQUEST_MAX_THREADS,
   type GitHubCliAccount, type GitHubCliStatus, type PullRequestCheck, type PullRequestCheckLog, type PullRequestCheckState, type PullRequestMergeMethod, type PullRequestThread, type PullRequestView } from "../../../../packages/protocol/pull-request.ts";
-import { fastGitInfo, lruPut } from "./git-fast.ts";
+import { fastGitInfo } from "./git-fast.ts";
 
 export interface PullRequestOptions {
   gh?: readonly string[];
@@ -340,7 +341,7 @@ function startPullRequestFetch(key: string, repoKey: string, cwd: string, option
     repoKey,
     promise: fetchPullRequestView(cwd, options).then((view) => {
       if ((prRepoGeneration.get(repoKey) ?? 0) === gen && (prFreshTtlMs > 0 || prStaleTtlMs > 0)) {
-        lruPut(prCache, key, { view, repoKey, cachedAt: Date.now() }, PR_CACHE_MAX);
+        remember(prCache, key, { view, repoKey, cachedAt: Date.now() }, PR_CACHE_MAX);
       }
       return view;
     }).finally(() => {
@@ -359,11 +360,11 @@ export async function pullRequestView(cwd: string, options: PullRequestOptions =
   if (cached !== undefined) {
     const age = now - cached.cachedAt;
     if (age < prFreshTtlMs) {
-      lruPut(prCache, key, cached, PR_CACHE_MAX);
+      remember(prCache, key, cached, PR_CACHE_MAX);
       return cached.view;
     }
     if (age < prStaleTtlMs) {
-      lruPut(prCache, key, cached, PR_CACHE_MAX);
+      remember(prCache, key, cached, PR_CACHE_MAX);
       // Stale-while-revalidate: answer immediately and refresh once in the background.
       if (!prInFlight.has(key)) {
         void startPullRequestFetch(key, repoKey, cwd, options).catch(() => {});

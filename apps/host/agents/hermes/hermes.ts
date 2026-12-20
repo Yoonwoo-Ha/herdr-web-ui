@@ -1,3 +1,4 @@
+import { remember } from "../../platform/remember.ts";
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
@@ -116,9 +117,7 @@ export async function processHermesHome(pid: number, argv: readonly string[] = [
     }
     if (home === null || !isAbsolute(home) || !(await stat(home)).isDirectory()) home = null;
   } catch { home = null; }
-  processHomes.delete(key);
-  processHomes.set(key, { home, at: Date.now() });
-  if (processHomes.size > 256) processHomes.delete(processHomes.keys().next().value!);
+  remember(processHomes, key, { home, at: Date.now() }, 256);
   return home;
 }
 

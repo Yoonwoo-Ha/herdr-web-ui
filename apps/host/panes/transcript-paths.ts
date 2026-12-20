@@ -1,3 +1,4 @@
+import { remember } from "../platform/remember.ts";
 import { createHash } from "node:crypto";
 import { closeSync, readSync, realpathSync, statSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
@@ -46,7 +47,7 @@ import { opencodeStartScreenUnused } from "../agents/common/start-screen.ts";
 import { commandTranscriptRecords, PI_EVIDENCE_TYPES, type CommandTranscriptRecord } from "./outcome.ts";
 import { DevinLockMissing, devinLockProof, devinSessionForPane, isDevinProcess, type DevinLockProof } from "../agents/devin/devin-session.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
-import { writtenSessions, remember, rememberPaneRead, noteBinding, forgets, forgottenSince, type CommandTranscript, commandTranscripts } from "./transcript-state.ts";
+import { writtenSessions, rememberPaneRead, noteBinding, forgets, forgottenSince, type CommandTranscript, commandTranscripts } from "./transcript-state.ts";
 import { windowStart, chunkDigests, sameOverlap } from "./transcript-stream.ts";
 import { SESSION_ID, claudeTranscriptPath } from "../agents/claude/transcript-claude.ts";
 
@@ -854,9 +855,7 @@ export async function readCommandTranscript(paneId: string, codexHome?: string, 
     branch = !rooted ? "unresolved" : resumed ?? (continued ? cached.branch
       : createHash("sha256").update(forks.map(({ entry }) => String(entry.id)).join("\0")).digest("hex"));
     if (branch !== "unresolved" && leaf !== null) {
-      branches.delete(branch);
-      branches.set(branch, { id: leaf, offset: current.at(-1)!.offset });
-      if (branches.size > REMEMBERED_BRANCHES) branches.delete(branches.keys().next().value!);
+      remember(branches, branch, { id: leaf, offset: current.at(-1)!.offset }, REMEMBERED_BRANCHES);
     }
   }
   const cleared = current.reduce((last, { entry }, index) => isContextClear(entry, source) ? index : last, 0);

@@ -1,3 +1,4 @@
+import { remember } from "../platform/remember.ts";
 import { stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { paneSessionKey } from "../../../packages/protocol/live-session.ts";
@@ -11,9 +12,7 @@ const paneCatalogs = new Map<string, { identity: string; agent: string | null; c
 const catalogIdentity = (pane: HerdrPane): string => JSON.stringify([paneSessionKey(pane), pane.foreground_cwd ?? pane.cwd]);
 
 export function rememberPaneCommands(pane: HerdrPane, agent: string | null, commands: SlashCommand[]): void {
-  paneCatalogs.delete(pane.pane_id);
-  paneCatalogs.set(pane.pane_id, { identity: catalogIdentity(pane), agent, commands });
-  if (paneCatalogs.size > 128) paneCatalogs.delete(paneCatalogs.keys().next().value!);
+  remember(paneCatalogs, pane.pane_id, { identity: catalogIdentity(pane), agent, commands }, 128);
 }
 
 export function cachedPaneCommands(pane: HerdrPane): { agent: string | null; commands: SlashCommand[] } | undefined {
@@ -177,9 +176,7 @@ async function stampPaths(paths: readonly string[]): Promise<string> {
 }
 
 function storeCommandCache(key: string, entry: CachedScan): void {
-  commandCache.delete(key);
-  commandCache.set(key, entry);
-  if (commandCache.size > COMMANDS_CACHE_MAX) commandCache.delete(commandCache.keys().next().value!);
+  remember(commandCache, key, entry, COMMANDS_CACHE_MAX);
 }
 
 interface Scan { result: Promise<SlashCommand[]>; waiters: number; running: boolean; abort: AbortController }

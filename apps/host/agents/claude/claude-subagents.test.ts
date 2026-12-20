@@ -14,7 +14,7 @@ import { scanClaudeTasks } from "./claude-task-scan.ts";
 import { commandHistory, commandHistorySize, holdCommandHistory, waitCommandHistory, watchCommandHistory } from "./claude-command-history.ts";
 import { runFileTask } from "../../services/files/file-tasks.ts";
 import { backgroundAgentDetail, validDetailId } from "./claude-subagent-detail.ts";
-import { detailIo, heldFolder, intact, plain, readLines, remember } from "./claude-subagent-files.ts";
+import { detailIo, heldFolder, intact, plain, readLines } from "./claude-subagent-files.ts";
 import { ClaudeSubagentStatus, LOOP_HOLD_MS } from "./claude-subagent-status.ts";
 
 const newDir = tempFolders();
@@ -2271,16 +2271,6 @@ describe("readLines", () => {
     const second = readLines(file, first.offset, plain(file)!, 64, (line) => lines.push(line), first.skipping);
     expect([first, lines]).toEqual([{ offset: 8, skipping: true, more: true }, ["next"]]);
     expect(second.skipping).toBe(false);
-  });
-});
-
-describe("remember", () => {
-  it("drops the oldest entry over the cap, one at a time, and a touched one is the newest", () => {
-    const map = new Map<string, number>();
-    for (const key of ["a", "b", "c"]) remember(map, key, 1, 3);
-    remember(map, "a", 2, 3);
-    remember(map, "d", 1, 3);
-    expect([...map.keys()]).toEqual(["c", "a", "d"]);
   });
 });
 

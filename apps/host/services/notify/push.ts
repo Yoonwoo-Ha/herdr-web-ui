@@ -1,5 +1,6 @@
 /** The Web Push service. What it is told and keeps (its files, the alert timing, the PushService contract) is in push-payload.ts, which describes it all. */
 
+import { remember } from "../../platform/remember.ts";
 import { isAgentAtRest, isAgentBusy } from "../../../../packages/protocol/agent-status.ts";
 import { createHash } from "node:crypto";
 import { hostname } from "node:os";
@@ -346,9 +347,7 @@ export function createPushService(options: PushServiceOptions): PushService {
       const shared = (previous !== undefined && previous.owner === undefined)
         || [...store().values()].some((held) => held.endpoint !== subscription.endpoint && retiredKey(held.endpoint) === mark && held.device_id !== identity.owner);
       const owner = shared ? undefined : identity.owner;
-      retired.delete(mark);
-      retired.set(mark, { at: (options.now ?? Date.now)(), ...(owner === undefined ? {} : { owner }) });
-      if (retired.size > RETIRED_LIMIT) retired.delete(retired.keys().next().value!);
+      remember(retired, mark, { at: (options.now ?? Date.now)(), ...(owner === undefined ? {} : { owner }) }, RETIRED_LIMIT);
       rewriteRetired();
       const next = without((endpoint) => endpoint === subscription.endpoint);
       if (next) {
