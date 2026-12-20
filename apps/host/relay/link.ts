@@ -9,7 +9,7 @@ import { appBuild } from "../services/updates/app-revision.ts";
 import { MIN_SUPPORTED_CLIENT_VERSION } from "./client-floor.ts";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { answerServerChallenge, PERMANENT_SERVER_PROOF_REFUSALS, SERVER_PROOF_CLOSE } from "../../../packages/crypto/relay-server-proof.ts";
-import { RELAY_PASS_CLOSE, RELAY_PASS_HEADER, parseRelayPass, relayPassAdmitsNewSessions } from "../../../packages/protocol/relay-pass.ts";
+import { RELAY_CONTROL_REPLACED, RELAY_PASS_CLOSE, RELAY_PASS_HEADER, parseRelayPass, relayPassAdmitsNewSessions } from "../../../packages/protocol/relay-pass.ts";
 import { SignedInSessions } from "./admissions.ts";
 import type { ResumeTable } from "./resume.ts";
 import type { RelayErrorCode, RelayTraffic } from "../../../packages/protocol/protocol.ts";
@@ -30,6 +30,9 @@ const PASS_REFUSED_RETRY_MS = 30 * 60_000;
 const NEW_SESSION_CLOSE_MS = 2_000;
 /** How long a wake probe waits for a pong on a live control socket before tearing down and redialing. */
 export const WAKE_PROBE_TIMEOUT_MS = 3_000;
+// Longer than the longest retry with jitter. Two copies of a PC replacing one another
+// can both finish sync on every dial without ever holding a stable control socket.
+const STABLE_CONTROL_MS = 60_000;
 /**
  * The least time between two pass renewals on one control socket. The relay checks one a minute per socket and drops
  * any sooner without a word (apps/relay/core.ts RENEWAL_GAP_MS), counted from when each reached it: 5 s more covers a first
@@ -126,6 +129,8 @@ export class RelayLink {
   private readonly data = new Map<string, DataConnection>();
   private stopped = false;
   private attempts = 0;
+  /** Consecutive short-lived takeovers on this relay only. Ordinary network losses break the streak. */
+  private replacements = 0;
   private readonly signedIn: SignedInSessions;
   private cancelRetry: (() => void) | undefined;
   private cancelKeepalive: (() => void) | undefined;
@@ -198,6 +203,7 @@ export class RelayLink {
     this.cancelRetry = undefined;
     this.detachControl()?.close();
     this.attempts = 0;
+    this.replacements = 0;
     this.openControl();
   }
 
@@ -269,6 +275,7 @@ export class RelayLink {
     catch { this.retry(); return; }
     this.control = socket;
     let proofAnswered = false;
+    let syncedAt: number | undefined;
     let lastPong = this.clock.now();
     // The closing handshake can outlast the retry deadline.
     const timeout = () => {
@@ -314,10 +321,12 @@ export class RelayLink {
         lastPong = this.clock.now();
         this.cancelWakeProbe?.();
         this.cancelWakeProbe = undefined;
+        if (this.replacements >= 2) this.openWarm();
         return;
       }
       if (value.type === "sync" && "connection_ids" in value && Array.isArray(value.connection_ids)
         && value.connection_ids.length <= 8 && value.connection_ids.every((id) => typeof id === "string" && /^[0-9a-f]{32}$/.test(id))) {
+        syncedAt ??= this.clock.now();
         this.attempts = 0;
         this.options.onState("online", null);
         this.notice = "relay_pass" in value ? passNotice(value.relay_pass) : null;
@@ -327,7 +336,9 @@ export class RelayLink {
         for (const id of value.connection_ids) this.openData(id);
         if ("warm" in value && typeof value.warm === "string" && /^[0-9a-f]{32}$/.test(value.warm)) {
           this.warmControl = { socket, generation: value.warm };
-          this.openWarm();
+          // During repeated takeovers wait for a heartbeat before opening a second connection.
+          // Until then the relay still announces each client on this control socket.
+          if (this.replacements < 2) this.openWarm();
         }
       } else if ("connection_id" in value && typeof value.connection_id === "string" && /^[0-9a-f]{32}$/.test(value.connection_id)) {
         if (value.type === "connected") this.openData(value.connection_id);
@@ -348,6 +359,7 @@ export class RelayLink {
       }
       // refused for the pass: asking again without a new one would be refused again (renewPass reopens)
       if (event.code === RELAY_PASS_CLOSE) {
+        this.replacements = 0;
         const held = this.options.pass?.() ?? null;
         if (held !== null && held !== this.controlPass) { if (!this.stopped) this.retry(); return; }
         this.passRefused = true;
@@ -358,7 +370,9 @@ export class RelayLink {
         this.options.onState("error", `The Ovis relay needs a signed-in account (${event.reason || "relay pass required"}).`, "pass_required");
         return;
       }
-      if (!this.stopped) this.retry();
+      const replaced = syncedAt !== undefined && this.clock.now() - syncedAt < STABLE_CONTROL_MS
+        && event.code === 1008 && event.reason === RELAY_CONTROL_REPLACED;
+      this.retry(replaced);
     }, () => { if (!this.stopped) this.retry(); });
   }
 
@@ -371,10 +385,13 @@ export class RelayLink {
     return true;
   }
 
-  private retry(): void {
+  private retry(replaced = false): void {
     if (this.stopped) return;
     this.options.onState("error", "Relay connection lost; reconnecting.", "relay_unreachable");
-    const delay = Math.round(Math.min(++this.attempts, 30) * 1000 * (0.8 + (this.options.random ?? Math.random)() * 0.4));
+    if (this.stopped) return; // the service can promote its fallback in onState
+    this.replacements = replaced ? Math.min(this.replacements + 1, 30) : 0;
+    const step = this.replacements || Math.min(++this.attempts, 30);
+    const delay = Math.round(step * 1000 * (0.8 + (this.options.random ?? Math.random)() * 0.4));
     this.cancelRetry = this.clock.setTimeout(() => this.openControl(), delay);
   }
 

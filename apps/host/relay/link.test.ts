@@ -102,6 +102,101 @@ it("reconnects linearly from one to thirty seconds with twenty percent jitter an
   expect(clock.tasks.size).toBe(0);
 });
 
+function controlRetries() {
+  const fixture = relayFixture();
+  fixtures.push(fixture);
+  const identity = loadRelayIdentity(fixture.stateDir);
+  const clock = new TestClock();
+  const controls: WebSocket[] = [];
+  const warm: WebSocket[] = [];
+  const data: string[] = [];
+  const link = new RelayLink({
+    relay: "wss://relay.example", identity, services: fixture.app.context.services, port: fixture.app.port,
+    clock, random: () => 0.5, onState: () => {},
+    connect: (url) => {
+      const query = new URL(url).searchParams;
+      const socket = { send() {}, close() { socket.onclose?.(new CloseEvent("close", { code: 1000 })); } } as unknown as WebSocket;
+      const id = query.get("connection_id");
+      if (id) data.push(id);
+      else if (query.has("warm")) warm.push(socket);
+      else controls.push(socket);
+      return socket;
+    },
+  });
+  stops.push(() => link.stop());
+  const receive = (socket: WebSocket, frame: string) => socket.onmessage?.(new MessageEvent("message", { data: frame }));
+  const sync = () => {
+    const socket = controls.at(-1)!;
+    socket.onopen?.(new Event("open"));
+    receive(socket, serverChallenge(importPublicKey(identity.public_key), { server_id: identity.server_id, role: "control", connection_id: null }).frame);
+    receive(socket, JSON.stringify({ type: "sync", connection_ids: [], warm: "ab".repeat(16) }));
+    return socket;
+  };
+  link.start();
+  return { clock, controls, warm, data, receive, sync, link, identity };
+}
+
+const replacement = { code: 1008, reason: "replaced by a newer control socket" };
+
+it("backs off when the same PC repeatedly takes over, and restores fast retries once stable", async () => {
+  const { clock, controls, warm, data, receive, sync, link, identity } = controlRetries();
+  for (let loss = 1; loss <= 32; loss++) {
+    const control = sync();
+    clock.advance(3_000);
+    control.onclose?.(new CloseEvent("close", replacement));
+    clock.advance(Math.min(loss, 30) * 1000 - 1);
+    expect(controls).toHaveLength(loss);
+    clock.advance(1);
+    expect(controls).toHaveLength(loss + 1);
+  }
+  const live = sync();
+  expect(warm).toHaveLength(2);
+  receive(controls[0]!, '{"type":"pong"}');
+  expect(warm).toHaveLength(2);
+  // New clients can still join before the spare socket opens.
+  const id = "cd".repeat(16);
+  receive(live, JSON.stringify({ type: "connected", connection_id: id }));
+  expect(data).toEqual([id]);
+  for (let i = 0; i < 6; i++) {
+    clock.advance(10_000);
+    receive(live, '{"type":"pong"}');
+    expect(warm).toHaveLength(3);
+    if (i === 0) receive(warm.at(-1)!, serverChallenge(importPublicKey(identity.public_key), {
+      server_id: identity.server_id, role: "warm", connection_id: "ab".repeat(16),
+    }).frame);
+    receive(warm.at(-1)!, '{"type":"pong"}');
+  }
+  live.onclose?.(new CloseEvent("close", replacement));
+  clock.advance(999);
+  expect(controls).toHaveLength(33);
+  clock.advance(1);
+  sync();
+  expect(controls).toHaveLength(34);
+  expect(warm).toHaveLength(4);
+  await link.stop();
+  expect(clock.tasks.size).toBe(0);
+});
+
+it("network loss, a different policy refusal and a restart all break a takeover streak", () => {
+  const { clock, controls, warm, sync } = controlRetries();
+  for (const close of [{ code: 1006 }, { code: 1008, reason: "unsupported wire version" }, { ...replacement, code: 1012 }]) {
+    const first = controls.length;
+    const spares = warm.length;
+    for (const [i, event] of [replacement, replacement, close].entries()) {
+      const control = sync();
+      clock.advance(1_000);
+      control.onclose?.(new CloseEvent("close", event));
+      clock.advance((i === 1 ? 2_000 : 1_000) - 1);
+      expect(controls).toHaveLength(first + i);
+      clock.advance(1);
+      expect(controls).toHaveLength(first + i + 1);
+    }
+    expect(warm).toHaveLength(spares + 2);
+  }
+  sync();
+  expect(warm).toHaveLength(7);
+});
+
 for (const stall of ["opening", "heartbeat"]) {
   it(`retries a stalled control ${stall} without waiting for a close event`, async () => {
     const fixture = relayFixture();

@@ -6,8 +6,8 @@
  *
  * What that costs is held down: only an unfolded PC (or the one whose pane is shown) is connected, at most
  * MAX_OPEN at once (unfolding one more folds the one unfolded longest ago), a folded PC's session ends FOLD_CLOSE_MS
- * after it was folded, and every one ends as soon as the page is hidden (the app in the background), to be opened again
- * when it shows.
+ * after it was folded. On a brief app switch a healthy relay can stay connected for HIDDEN_CLOSE_MS.
+ * Nothing opens while the page is hidden.
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
@@ -30,6 +30,8 @@ export { PAGE_SLOTS as MAX_OPEN, PC_RECHECK_MS as ACCOUNT_REREAD_MS, PAGE_RETRIE
 
 /** A folded PC's session ends this long after it was folded: unfolding it again meanwhile opens nothing. */
 export const FOLD_CLOSE_MS = 120_000;
+/** Shorter than the PC's first idle ping. A brief app switch can reuse a live tree. */
+export const HIDDEN_CLOSE_MS = 15_000;
 /**
  * A session open NO_ROSTER_MS with no roster from its PC has failed, as one that did not open has: it is closed, its slot
  * given back, and tried again as RETRY_MS says, each try waiting one NO_ROSTER_MS longer (10, 20, 30 s), so a big
@@ -122,6 +124,7 @@ export interface OtherPcsDeps {
   /** subscribes to the PC's machine events over its session, for the row `machineId` */
   events(machineId: string, transport: OtherPcTransport, events: OtherPcEvents): () => void;
   readonly hidden: () => boolean;
+  readonly now?: () => number;
   onVisibility(listener: () => void): () => void;
   readonly setTimeout: (run: () => void, ms: number) => () => void;
   readonly storage: Pick<Storage, "getItem" | "setItem"> | null;
@@ -146,6 +149,8 @@ interface Connection {
   fresh: boolean;
   /** pending close of a folded PC */
   cancelClose: (() => void) | null;
+  /** Independent of the fold timer, which may already be about to expire. */
+  hiddenClose?: { until: number; cancel: () => void };
   /** the wait for the first roster (NO_ROSTER_MS), while it runs */
   cancelRoster: (() => void) | null;
   polling: boolean;
@@ -461,11 +466,28 @@ export class OtherPcs {
     if (!hidden) for (const id of [...this.unfolded]) if (this.listed(id) && !this.refused(id) && !wanted.has(id)) this.keepFold(id, true);
     const lingering: string[] = [];
     for (const [id, connection] of this.connections) {
+      if (!hidden && connection.hiddenClose) {
+        const { until, cancel } = connection.hiddenClose;
+        cancel();
+        delete connection.hiddenClose;
+        // The OS may have frozen the page before the timer ran.
+        if ((this.deps.now ?? Date.now)() >= until && !this.refused(id)) { this.close(id); continue; }
+      }
       if (wanted.has(id)) { connection.cancelClose?.(); connection.cancelClose = null; continue; }
       // a session of a PC refused for a changed offer, its one direct try maybe still under way, ends only by its transport,
       // while the list still has it: one gone from the list (the account ended) closes as any other
       if (this.refused(id) && this.listed(id)) continue;
-      // hidden, gone from the list, or past the limit: now. Folded: after a while, in case it is unfolded again
+      if (hidden && this.listed(id) && connection.transport?.route === "relay" && connection.live
+          && connection.fresh && !connection.polling && rosterUsable(connection.self)) {
+        connection.hiddenClose ??= {
+          until: (this.deps.now ?? Date.now)() + HIDDEN_CLOSE_MS,
+          cancel: this.deps.setTimeout(() => {
+            if (this.connections.get(id) === connection && this.deps.hidden() && !this.refused(id)) this.close(id);
+          }, HIDDEN_CLOSE_MS),
+        };
+        continue;
+      }
+      // A hidden page never keeps a pending open or a session waiting for its roster.
       if (hidden || !this.listed(id) || !this.folded(id)) { this.close(id); continue; }
       connection.cancelClose ??= this.deps.setTimeout(() => { connection.cancelClose = null; if (!this.refused(id)) this.close(id); }, FOLD_CLOSE_MS);
       lingering.push(id);
@@ -581,6 +603,10 @@ export class OtherPcs {
           if (this.connections.get(machineId) !== connection || connection.live === up) return;
           connection.live = up;
           connection.fresh = false;
+          if (!up && connection.hiddenClose && this.deps.hidden() && !this.refused(machineId)) {
+            this.close(machineId);
+            return;
+          }
           this.publish();
         },
         polling: (on) => {
@@ -605,6 +631,7 @@ export class OtherPcs {
       return;
     }
     this.connections.delete(machineId);
+    connection.hiddenClose?.cancel();
     connection.cancelClose?.();
     connection.cancelRoster?.();
     connection.abort.abort();

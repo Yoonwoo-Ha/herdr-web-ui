@@ -36,6 +36,8 @@ export const RELAY_NEW_SESSIONS_REFUSED = "no new sessions for this server";
 /** Reasons of the relay's TRY_AGAIN (1013) closes that turn a client away because the PC's room is full; its other 1013 closes (the PC did not answer in time, or is not connected) say nothing of capacity. */
 export const RELAY_CLIENTS_FULL = "too many clients for this server";
 export const RELAY_PENDING_FULL = "too many clients waiting for this server";
+/** A proven PC took over its own control connection. Other 1008 closes do not imply a takeover. */
+export const RELAY_CONTROL_REPLACED = "replaced by a newer control socket";
 
 const PREFIX = "ovp1.";
 const SIGNING_PREFIX = "ovis-relay-pass/1.";

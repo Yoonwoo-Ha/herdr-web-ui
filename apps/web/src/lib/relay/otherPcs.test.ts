@@ -4,7 +4,7 @@ import { openPage } from "../page.fixture.ts";
 import { bounded } from "../../../../host/relay/test-helpers.ts";
 import type { Machine } from "../../../../../packages/protocol/machines.ts";
 import { MuxProtocolError } from "../../../../../packages/mux/relay-mux.ts";
-import { ACCOUNT_REREAD_MS, FOLD_CLOSE_MS, NO_ROSTER_MS, OtherPcs, otherPcId, RETRY_MS, useAccountOtherPcs, type AccountOtherPc, type OtherPcCandidate, type OtherPcEvents, type OtherPcsDeps, type OtherPcTransport } from "./otherPcs.ts";
+import { ACCOUNT_REREAD_MS, FOLD_CLOSE_MS, HIDDEN_CLOSE_MS, NO_ROSTER_MS, OtherPcs, otherPcId, RETRY_MS, useAccountOtherPcs, type AccountOtherPc, type OtherPcCandidate, type OtherPcEvents, type OtherPcsDeps, type OtherPcTransport } from "./otherPcs.ts";
 
 it("reads the account's PCs again each minute while the list is in sight in a shown window, and stops once it is out of sight", async () => {
   let reads = 0;
@@ -60,7 +60,7 @@ function silentSessions(browser?: OtherPcCandidate["browser"]) {
       return { route: "relay", close: () => { session.closed += 1; }, fetch: async () => Response.json({}) } as unknown as OtherPcTransport;
     },
     events: (_machineId, _transport, events) => { const session = sessions.at(-1)!; session.events = events; session.attach(); return () => {}; },
-    hidden: () => hiddenNow, onVisibility: (listener) => { visibility = listener; return () => {}; },
+    now: () => now, hidden: () => hiddenNow, onVisibility: (listener) => { visibility = listener; return () => {}; },
     setTimeout: (run, ms) => { const timer = { at: now + ms, run, off: false }; timers.push(timer); return () => { timer.off = true; }; },
     storage: null, foldKey: (machineId) => machineId,
   });
@@ -80,10 +80,75 @@ function silentSessions(browser?: OtherPcCandidate["browser"]) {
   pcs.setCandidates([{ server_id: "pc1", name: "Desk", relay: "wss://relay.ovis.sh", ...(browser && { browser }) }]);
   if (!browser) pcs.setInUse(otherPcId("pc1"));
   const setHidden = (hidden: boolean) => { hiddenNow = hidden; visibility?.(); };
-  return { pcs, sessions, attached, advance, setHidden, row: () => pcs.rows().find((row) => row.id === otherPcId("pc1")) };
+  return { pcs, sessions, attached, advance, setHidden, freeze: (ms: number) => { now += ms; }, row: () => pcs.rows().find((row) => row.id === otherPcId("pc1")) };
 }
 
 const desk: Machine = { id: "local", name: "Desk", kind: "local", enabled: true, state: "connected", error: null, snapshot: null };
+
+async function liveTree() {
+  const run = silentSessions();
+  await run.attached(0);
+  const events = run.sessions[0]!.events!;
+  events.live(true);
+  events.machines([desk]);
+  return { ...run, events };
+}
+
+it("reuses a healthy sidebar relay across short app switches and closes it once after a longer one", async () => {
+  const { pcs, sessions, row, setHidden, advance, attached } = await liveTree();
+  try {
+    for (let i = 0; i < 3; i++) {
+      setHidden(true);
+      await advance(HIDDEN_CLOSE_MS - 1);
+      setHidden(false);
+      await advance(1);
+      expect(row()?.state).toBe("connected");
+      expect(sessions.map(s => s.closed)).toEqual([0]);
+    }
+    setHidden(true);
+    await advance(HIDDEN_CLOSE_MS - 1);
+    setHidden(true);
+    await advance(1);
+    expect(sessions.map(s => s.closed)).toEqual([1]);
+    await advance(60_000);
+    expect(sessions).toHaveLength(1);
+    setHidden(false);
+    await attached(1);
+    expect(sessions.map(s => s.closed)).toEqual([1, 0]);
+  } finally { pcs.dispose(); }
+});
+
+it("checks elapsed time on return if the phone froze its background timer", async () => {
+  const { pcs, sessions, setHidden, freeze, attached } = await liveTree();
+  try {
+    setHidden(true);
+    freeze(HIDDEN_CLOSE_MS + 1);
+    setHidden(false);
+    await attached(1);
+    expect(sessions.map(s => s.closed)).toEqual([1, 0]);
+  } finally { pcs.dispose(); }
+});
+
+for (const end of ["removed", "lost", "disposed", "folded"] as const) {
+  it(`a background grace period never delays a sidebar relay being ${end}`, async () => {
+    const { pcs, sessions, events, setHidden, advance } = await liveTree();
+    if (end === "folded") {
+      pcs.setInUse(null);
+      pcs.setFolded(otherPcId("pc1"), true);
+      await advance(FOLD_CLOSE_MS - 1);
+    }
+    setHidden(true);
+    expect(sessions[0]!.closed).toBe(0);
+    if (end === "folded") await advance(1);
+    else if (end === "removed") pcs.setCandidates([]);
+    else if (end === "lost") events.live(false);
+    else pcs.dispose();
+    expect(sessions[0]!.closed).toBe(1);
+    await advance(HIDDEN_CLOSE_MS + 1);
+    expect(sessions.map(s => s.closed)).toEqual([1]);
+    if (end !== "disposed") pcs.dispose();
+  });
+}
 
 it("filters a late remote status before alert listeners see it, including within one paint", async () => {
   const { pcs, sessions, attached, row } = silentSessions();

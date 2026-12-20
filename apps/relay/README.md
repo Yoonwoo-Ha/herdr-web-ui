@@ -83,7 +83,7 @@ the PC with `4000` and retried. Refusing a data socket does not stop the control
 - Keepalive: a socket that sends exactly `{"type":"ping"}` gets `{"type":"pong"}` back, and nothing
   is passed on. The PC sends it on its control socket every 10 s and counts the relay gone after
   30 s without an answer. On Cloudflare the runtime answers it (`setWebSocketAutoResponse`)
-  without waking the Durable Object, so an idle PC costs nothing.
+  without waking the Durable Object. The room still pays for periodic idle checks.
 
 ## Relay pass
 
@@ -232,6 +232,42 @@ the backstop every PC shares. On Cloudflare the idle check runs from a Durable O
 socket is never closed sooner than 120 s after its last frame or keepalive. After the Durable
 Object was evicted, the relay knows only a last-seen time each socket saves at most every 30 s,
 and counts from 30 s after it, so such a socket closes at most 150 s after its last frame.
+When only a proven PC and its optional spare socket remain, a room waking from hibernation
+uses that same 30 s margin for the next keepalive check. A phone arriving in the meantime
+checks the PC's last activity immediately. Proof, handshake and pass deadlines still take priority.
+
+When two copies of a PC repeatedly take over the same control connection, the PC delays its
+retries only on that relay. A network loss after sync still gets the normal one-second retry
+with jitter. See [the retry rules](../../docs/relay.md#how-a-connection-is-made).
+
+### Stuck standby sockets
+
+The Worker checks for a proven control or warm socket still in `CLOSING` during its existing
+alarms. The same socket must stay there for ten quiet minutes in the same in-memory instance,
+with no live client, data socket or pending handshake. Hibernation or another request, frame,
+close or error clears the observation. If the last idle socket is still closing, the Worker
+keeps one follow-up alarm for that deadline. An empty room waking from hibernation leaves it off.
+
+Set `RELAY_STUCK_CLOSE_MODE` in the appropriate environment in `wrangler.toml`.
+
+- Production uses `observe`. It records one anonymous event per uninterrupted observation
+  and keeps the sockets open. The event uses the fixed index `standby`, the label
+  `stuck-close` and zeros in the four usage fields.
+- Staging uses `reset`. Cloudflare resets that room and records the fixed error
+  `Relay standby socket stuck closing`. The idle PC reconnects. Verify that a live
+  device prevents the reset and that a PC can accept a new client afterwards.
+- An absent or unknown value, including `off`, disables both actions.
+
+To compare candidate counts with the hourly Durable Objects duration in Cloudflare Analytics,
+run this query against the production usage dataset. Check whether the hours line up before
+considering a production reset. A candidate alone does not establish the cause of high duration.
+
+```sql
+SELECT toStartOfHour(timestamp) AS hour, SUM(_sample_interval) AS observations
+FROM ovis_relay_usage
+WHERE timestamp > NOW() - INTERVAL '7' DAY AND blob1 = 'stuck-close'
+GROUP BY hour ORDER BY hour
+```
 
 ## What it sees and keeps
 
@@ -244,8 +280,8 @@ logs them.
 It keeps usage counters and nothing else. Who each socket is lives in memory and, on Cloudflare, in
 the socket's own attachment, which is gone with the socket. A client's frames are held in memory
 only until its data socket attaches. The Durable Object's SQLite storage stays empty (it holds the
-idle alarm only), Workers Logs are off (`[observability] enabled = false`), and nothing writes a
-log line. A relay restart or a Cloudflare deploy drops every socket; the PC reconnects and
+idle alarm only). Workers Logs are off (`[observability] enabled = false`). A relay restart or
+a Cloudflare deploy drops every socket. The PC reconnects and
 announces itself again, and clients reconnect.
 
 Encryption changes in the app and the PC need nothing from the relay. A phone's hello may now carry
@@ -263,7 +299,7 @@ See [docs/relay.md](../../docs/relay.md#trust-model).
 ### Usage counters
 
 For capacity planning, the Cloudflare relay counts how much each PC uses it. When a PC's control
-socket or a phone's socket closes, and every 5 minutes while it stays open, it writes one data
+socket or a phone's socket closes, and at the first traffic or idle check after each 5 minutes while it stays open, it writes one data
 point to the `ovis_relay_usage` Workers Analytics Engine dataset (`USAGE` in `wrangler.toml`):
 
 | Field | Holds |
@@ -279,7 +315,7 @@ PC never answered is no session and writes nothing. The relay tells devices apar
 which is not written: a point says "a device of this PC", never which one. No frame content,
 address, public key or `connection_id` is written. The counts live in the socket's attachment
 until they are written, so an eviction loses none; a deploy or a reset of the Durable Object, which
-drops the sockets without their close, loses at most the last 5 minutes of each. Analytics Engine keeps each point three months
+drops the sockets without their close, loses the time since each socket's last report. Analytics Engine keeps each point three months
 and then drops it. The Bun server counts nothing.
 
 Only the Cloudflare account that runs the relay can read them, through the Analytics Engine SQL API
@@ -291,7 +327,7 @@ curl -s "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/an
     SELECT toStartOfDay(timestamp) AS day, index1 AS pc, blob1 AS side,
       SUM(_sample_interval * double1) AS bytes_up, SUM(_sample_interval * double2) AS bytes_down,
       SUM(_sample_interval * double3) / 60 AS minutes, SUM(_sample_interval * double4) AS sessions
-    FROM ovis_relay_usage WHERE timestamp > NOW() - INTERVAL '30' DAY
+    FROM ovis_relay_usage WHERE timestamp > NOW() - INTERVAL '30' DAY AND blob1 IN ('pc', 'device')
     GROUP BY day, pc, side ORDER BY day, pc, side FORMAT JSON"
 ```
 

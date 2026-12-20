@@ -179,7 +179,7 @@ What they don't cover:
    direction is in, and every later epoch of that carrier.
 2. **A resume that was accepted and not confirmed**, for as long as the secret it started from is
    kept. The PC keeps that secret until the resume is settled, so for one resume window at most
-   (60 s by default, never more than 600 s). Neither end sends an application frame on such a
+   (300 s by default, never more than 600 s). Neither end sends an application frame on such a
    carrier: the PC sends nothing before it's confirmed, and the phone sends only a frame count
    before the PC's proof. That count is the one thing such a copy could open.
 3. **Recovery after a compromise.** Whoever holds the current secret can follow later resumes, since
@@ -509,11 +509,19 @@ it, and the identity reset is refused.
    [the relay's side](../apps/relay/README.md#what-it-answers)). The PC allows 15 seconds for the control
    socket to open. It sends a keepalive every 10 seconds and counts the relay gone after 30 seconds
    without an answer. Either timeout starts the retry timer immediately, even if the old socket is
-   still closing. The PC reconnects after 1 second, then
-   1 second longer each time up to 30 seconds, each wait varied by up to 20%. A wall-clock vs
+   still closing. The PC reconnects after 1 second, then 1 second longer per failed attempt
+   up to 30 seconds, each wait varied by up to 20%. A successful `sync` resets that delay.
+
+   If a second copy of the same PC keeps taking over, the relay closes the older control with
+   `1008` and `replaced by a newer control socket`. Consecutive replacements within a minute
+   of each sync use their own increasing delay on that relay. A network loss, a different
+   close or a connection that lasted a minute clears the streak. From the second consecutive
+   replacement, the PC waits for a pong before opening a warm socket. Clients arriving
+   earlier get a data socket on demand. A wall-clock vs
    monotonic-clock wake detector ([`packages/mux/relay-wake.ts`](../packages/mux/relay-wake.ts)) watches for OS
-   sleep/wake jumps and drops half-open control/warm sockets to redial immediately without waiting
-   for the 30-second keepalive timeout or a pending backoff timer
+   sleep/wake jumps. On wake the PC gives an open, proven control socket 3 seconds to answer a
+   ping. A healthy connection stays open. Otherwise the PC redials without waiting for the
+   30-second keepalive timeout or a pending backoff timer
    ([`apps/host/relay/link.ts`](../apps/host/relay/link.ts)). Control messages are limited to 4096
    characters before parsing, with no control-message rate limit: arrivals and departures drive them.
    The challenge is `{"type":"server_challenge","public_key":"<ephemeral X25519 hex>","nonce":"<32 random bytes hex>"}`;
@@ -590,7 +598,7 @@ PC sends the whole screen again. With resume, the session waits for a new carrie
 nothing has to be repainted.
 
 **Who gets it.** A phone offers `e2ee-resume-1`, and the PC selects it and names its window in
-`WELCOME` (`resume_window_ms`, 1000 to 600000; 60 s by default). Only a session that signed in
+`WELCOME` (`resume_window_ms`, 1000 to 600000; 300 s by default). Only a session that signed in
 with `AUTH` and has opened a stream can be resumed. A session that paired (with a code) can't; its
 device signs in with `AUTH` from the next connection on. An
 old app never offers resume and an old PC never selects it, and either way a lost connection means a
@@ -991,7 +999,7 @@ can be apart.
   raised to: [The phone app's client](development.md#the-phone-apps-client).
   `bun scripts/relay-client-skew-regression.ts [<tag>]` runs an older client against this server (the browser lane
   runs it too).
-- **Encryption features.** Suite 2 (X25519 + ML-KEM-768), rekey, 60-second resume and the strip
+- **Encryption features.** Suite 2 (X25519 + ML-KEM-768), rekey, session resume and the strip
   check are each offered by the app and selected by the PC (`ovis` in the hello; `e2ee-rekey-1`,
   `e2ee-resume-1` and `e2ee-suite-1` in `HELLO` and `WELCOME`). A side that doesn't know one ignores
   it, and `OVIS_RELAY_SUITE2=0` restricts a PC to suite 1. The relay needs no change: it passes the

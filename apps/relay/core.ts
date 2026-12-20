@@ -20,7 +20,7 @@
  */
 
 import { SERVER_KEY_INVALID, SERVER_KEY_MISMATCH, SERVER_PROOF_CLOSE, SERVER_PROOF_MS, SERVER_PROOF_REQUIRED, deriveServerId, proofKey, serverChallenge, verifyServerProof } from "../../packages/crypto/relay-server-proof.ts";
-import { RELAY_CLIENTS_FULL, RELAY_NEW_SESSIONS_CLOSE, RELAY_NEW_SESSIONS_REFUSED, RELAY_PASS_CLOSE, RELAY_PASS_EXPIRED, RELAY_PASS_HEADER, RELAY_PASS_INVALID, RELAY_PASS_REQUIRED, RELAY_PASS_SKEW_S, RELAY_PENDING_FULL } from "../../packages/protocol/relay-pass.ts";
+import { RELAY_CLIENTS_FULL, RELAY_CONTROL_REPLACED, RELAY_NEW_SESSIONS_CLOSE, RELAY_NEW_SESSIONS_REFUSED, RELAY_PASS_CLOSE, RELAY_PASS_EXPIRED, RELAY_PASS_HEADER, RELAY_PASS_INVALID, RELAY_PASS_REQUIRED, RELAY_PASS_SKEW_S, RELAY_PENDING_FULL } from "../../packages/protocol/relay-pass.ts";
 import { checkPass, passMayHold, passMode, passNotice, type PassPolicy, type PassResult, type PassState } from "./pass.ts";
 import { IDLE_MS, KEEPALIVE_PING, KEEPALIVE_PONG, WIRE_VERSION, passRefusal } from "./room-wire.ts";
 
@@ -390,17 +390,24 @@ export class Room<S extends object> {
     // source-fair pending eviction: a noisy source displaces its own oldest waiting socket before anyone else's
     const waiting = clients.filter((peer) => !peer.info.answered).sort((a, b) => (a.info.arrived ?? a.info.seen) - (b.info.arrived ?? b.info.seen));
     for (const peer of pendingVictims(waiting, MAX_PENDING, source)) this.end(peer.socket, CLOSE.TRY_AGAIN, RELAY_PENDING_FULL);
+    // A device can arrive before the sleeping room's next idle check. Check the PC
+    // now so the extra time between alarms never makes a stale PC appear online.
+    let control = peers.find((peer) => peer.info.role === "control");
+    if (control && this.host.keepaliveAt && now >= this.idleDeadline(control.socket, control.info, false)) {
+      this.end(control.socket, CLOSE.GOING_AWAY, "idle");
+      control = undefined;
+    }
     const connectionId = randomHex();
     const info: SocketInfo = { role: "client", connection_id: connectionId, seen: now, buffered: false, arrived: now, server_id: serverId, usage: { since: now, up: 0, down: 0 }, ...(source !== undefined ? { source } : {}) };
     this.host.setInfo(socket, info);
     this.lastSeen.set(socket, now);
-    const controlled = peers.some((peer) => peer.info.role === "control");
+    const controlled = control !== undefined;
     this.setDeadline(socket, info, now + (controlled ? HANDSHAKE_MS : OFFLINE_WAIT_MS));
     const pass = this.host.pass;
     const notice = pass && pass.policy.mode !== "off" && !this.authorized(now) ? { relay_pass: passNotice(pass.policy, "missing") } : {};
     // whether a proven PC control socket is here now: what a client would otherwise learn only by waiting out OFFLINE_WAIT_MS
     this.host.send(socket, JSON.stringify({ type: "assigned", connection_id: connectionId, pc_online: controlled, ...notice }));
-    const generation = peers.find((peer) => peer.info.role === "control")?.info.generation;
+    const generation = control?.info.generation;
     let warm = generation ? peers.find((peer) => peer.info.role === "warm" && peer.info.generation === generation) : undefined;
     // one the PC stopped keeping alive may be gone on its side (half-open): the client is announced instead
     if (warm && now - Math.max(this.lastSeen.get(warm.socket) ?? warm.info.seen, this.host.keepaliveAt?.(warm.socket) ?? 0) >= WARM_QUIET_MS) {
@@ -487,8 +494,8 @@ export class Room<S extends object> {
     const peers = this.peers();
     if (info.pass_exp !== undefined && info.pass_kid !== undefined) this.authorize(info.pass_exp, info.pass_kid, info.pass_no_new === true);
     if (info.role === "control") {
-      for (const peer of peers) if (peer.info.role === "control") this.end(peer.socket, CLOSE.POLICY, "replaced by a newer control socket");
-      this.endWarm("replaced by a newer control socket");
+      for (const peer of peers) if (peer.info.role === "control") this.end(peer.socket, CLOSE.POLICY, RELAY_CONTROL_REPLACED);
+      this.endWarm(RELAY_CONTROL_REPLACED);
       const generation = randomHex();
       this.host.setInfo(socket, { role: "control", connection_id: null, seen: now, buffered: false, server_id: info.server_id, usage: { since: now, up: 0, down: 0 }, generation });
       this.lastSeen.set(socket, now);
@@ -627,10 +634,21 @@ export class Room<S extends object> {
     }
   }
 
+  private idleDeadline(socket: S, info: SocketInfo, standby: boolean): number {
+    const seen = this.lastSeen.get(socket);
+    const ping = this.host.keepaliveAt?.(socket) ?? 0;
+    if (seen !== undefined) return Math.max(seen, ping) + IDLE_MS;
+    // After eviction the saved frame time can lag by 30 s. A PC waiting alone can
+    // use the same margin on runtime pings. Apply it once, never to a client deadline.
+    return Math.max(info.seen + SEEN_WRITE_MS, standby ? ping + SEEN_WRITE_MS : ping) + IDLE_MS;
+  }
+
   sweep(): number | null {
     const now = this.host.now();
     let next: number | null = this.sweepPass(now);
-    for (const peer of this.peers(true)) {
+    const peers = this.peers(true);
+    const standby = peers.every(({ info }) => !info.proof && (info.role === "control" || info.role === "warm"));
+    for (const peer of peers) {
       if (this.ended.has(peer.socket)) continue;
       // a PC socket that has not answered its challenge, and a client the PC has not answered, close at their deadline whatever keepalives they send
       const due = peer.info.proof?.expires ?? peer.info.deadline;
@@ -639,16 +657,12 @@ export class Room<S extends object> {
         else this.end(peer.socket, CLOSE.TRY_AGAIN, this.peers().some((other) => other.info.role === "control") ? "the server did not answer in time" : "the server is not connected");
         continue;
       }
-      // without this instance's exact time (a Durable Object evicted since), the saved one may lag
-      // the last frame by up to SEEN_WRITE_MS: count from its latest possible time, so a socket is
-      // never closed sooner than IDLE_MS after its last frame (and at most SEEN_WRITE_MS later)
-      const sent = this.lastSeen.get(peer.socket) ?? peer.info.seen + SEEN_WRITE_MS;
-      const last = Math.max(sent, this.host.keepaliveAt?.(peer.socket) ?? 0);
-      if (now - last >= IDLE_MS) {
+      const idleAt = this.idleDeadline(peer.socket, peer.info, standby);
+      if (now >= idleAt) {
         this.end(peer.socket, CLOSE.GOING_AWAY, "idle");
         continue;
       }
-      next = Math.min(next ?? Infinity, last + IDLE_MS, due ?? Infinity);
+      next = Math.min(next ?? Infinity, idleAt, due ?? Infinity);
       // a PC's control socket wakes the room only here (its keepalive is answered without it)
       const info = this.host.info(peer.socket);
       const usage = info?.usage && this.report(info, info.usage, now, false);

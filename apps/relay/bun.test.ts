@@ -185,6 +185,7 @@ describe("relay sockets", () => {
     await first.json("connected");
     const second = await openServer(urls.control, id);
     expect(await first.closeCode("replaced control")).toBe(CLOSE.POLICY);
+    expect((await first.closed).reason).toBe("replaced by a newer control socket");
     expect(await second.json("sync")).toEqual({ type: "sync", connection_ids: [connection_id], warm: expect.stringMatching(/^[0-9a-f]{32}$/) });
     paired.client.socket.send("still");
     expect(await paired.data.next()).toBe("still");

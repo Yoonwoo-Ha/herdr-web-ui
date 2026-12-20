@@ -5,6 +5,7 @@ import { join } from "node:path";
 interface Limiter { name: string; namespace_id: string }
 interface WorkerConfig {
   name?: string;
+  vars?: Record<string, string>;
   routes?: unknown[];
   workers_dev?: boolean;
   durable_objects?: { bindings: { name: string; class_name: string }[] };
@@ -14,6 +15,11 @@ interface WorkerConfig {
 
 const config = Bun.TOML.parse(readFileSync(join(import.meta.dir, "wrangler.toml"), "utf8")) as WorkerConfig & { env?: Record<string, WorkerConfig> };
 const staging = config.env?.["staging"] ?? {};
+
+test("production only counts stuck closes while staging exercises standby recovery", () => {
+  expect(config.vars?.["RELAY_STUCK_CLOSE_MODE"]).toBe("observe");
+  expect(staging.vars?.["RELAY_STUCK_CLOSE_MODE"]).toBe("reset");
+});
 
 test("the staging Worker gets a workers.dev address only, under a name of its own: never relay.ovis.sh", () => {
   // an environment inherits `routes` unless it names its own, and the top level's is relay.ovis.sh

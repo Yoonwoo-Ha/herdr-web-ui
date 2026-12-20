@@ -9,6 +9,9 @@ routes = [{ pattern = "relay.ovis.sh", custom_domain = true }]
 [observability]
 enabled = false
 
+[vars]
+RELAY_STUCK_CLOSE_MODE = "observe"
+
 [[durable_objects.bindings]]
 name = "RELAY"
 class_name = "RelayRoom"
@@ -77,6 +80,7 @@ routes = []
 # RELAY_PASS_KEYS, the staging account service's public key, is added before the first deploy.
 [env.staging.vars]
 RELAY_PASS_MODE = "enforce"
+RELAY_STUCK_CLOSE_MODE = "reset"
 
 [[env.staging.durable_objects.bindings]]
 name = "RELAY"

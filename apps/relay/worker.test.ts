@@ -14,6 +14,9 @@ class FakeSocket implements HibernatableSocket {
   accepts = 0;
   /** the far end vanished without a TCP close: a close sent to it is never answered, so the runtime keeps listing the socket */
   peerGone = false;
+  get readyState(): number {
+    return this.closedWith === null ? WebSocket.OPEN : this.peerGone ? WebSocket.CLOSING : WebSocket.CLOSED;
+  }
   private attachment: unknown = null;
   send(frame: Frame) {
     if (this.closedWith) throw new Error("socket closed");
@@ -52,6 +55,10 @@ function fakeState() {
     autoResponse: null,
     alarm: null,
     ready: Promise.resolve(),
+    abort: (reason, options) => {
+      expect(options.retryAlarm).toBe(false);
+      throw new Error(reason);
+    },
     blockConcurrencyWhile: <T>(callback: () => Promise<T>) => (state.ready = callback()) as Promise<T>,
     acceptWebSocket: (socket: HibernatableSocket) => { sockets.push(socket as FakeSocket); },
     // the runtime stops listing a socket once its close is through, which a vanished peer never answers
@@ -366,6 +373,48 @@ describe("relay Durable Object hibernation", () => {
     expect(quiet.lonely.closedWith).toBeNull();
   });
 
+  test("a PC waiting alone uses at most 26 idle checks an hour and retires a silent spare within 150 s", async () => {
+    const { start, end, rooms, quiet } = await idle();
+    const checks = rooms.alone.wakes.filter((at) => at > start + HANDSHAKE_MS && at <= end);
+    expect(checks.length).toBeLessThanOrEqual(26);
+    expect(rooms.alone.closedAt.get(quiet.spare)).toBeLessThanOrEqual(end + 150_000);
+  });
+
+  test("a client arriving while a PC sleeps brings the alarm forward to its handshake deadline", async () => {
+    const start = 1_000_000;
+    setSystemTime(new Date(start));
+    const pc = hibernating();
+    const control = await connectServer(pc.room, pc.fake);
+    const spare = await connectWarm(pc.room, pc.fake, generationOf(control));
+    await pc.alarmsUntil(start + SERVER_PROOF_MS);
+    pc.fake.keepalive.set(control, new Date(start + 140_000));
+    pc.fake.keepalive.set(spare, new Date(start + 140_000));
+    await pc.alarmsUntil(start + 150_000);
+    expect(pc.fake.state.alarm).toBe(start + 290_000);
+    const arrival = start + 151_000;
+    setSystemTime(new Date(arrival));
+    const client = await connect(pc.room, pc.fake, "role=client");
+    expect(pc.fake.state.alarm).toBe(arrival + HANDSHAKE_MS);
+    await pc.alarmsUntil(arrival + HANDSHAKE_MS);
+    expect(client.closedWith?.code).toBe(CLOSE.TRY_AGAIN);
+    expect(control.closedWith).toBeNull();
+  });
+
+  test("a PC that stopped pinging is offline to a new client before the next standby check", async () => {
+    const start = 1_000_000;
+    setSystemTime(new Date(start));
+    const pc = hibernating();
+    const control = await connectServer(pc.room, pc.fake);
+    await pc.alarmsUntil(start + SERVER_PROOF_MS);
+    pc.fake.keepalive.set(control, new Date(start + 140_000));
+    await pc.alarmsUntil(start + 260_000);
+    expect(pc.fake.state.alarm).toBe(start + 290_000);
+    setSystemTime(new Date(start + 260_000));
+    const client = await connect(pc.room, pc.fake, "role=client");
+    expect(control.closedWith).toEqual({ code: CLOSE.GOING_AWAY, reason: "idle" });
+    expect(client.json(0)).toMatchObject({ type: "assigned", pc_online: false });
+  });
+
   test("an idle room starts no timer and wakes only for alarms at least a minute apart, none once empty", async () => {
     const { start, end, timers, rooms } = await idle();
     expect(timers).toEqual([]);
@@ -390,6 +439,149 @@ describe("relay Durable Object hibernation", () => {
 });
 
 describe("relay Durable Object", () => {
+  /** The same room stays resident while a replaced PC never answers its close. */
+  async function residentRoom(mode?: string, usage?: Env["USAGE"]) {
+    const start = 1_000_000;
+    setSystemTime(new Date(start));
+    const fake = fakeState();
+    const room = new RelayRoom(fake.state, {
+      ...(mode === undefined ? {} : { RELAY_STUCK_CLOSE_MODE: mode }),
+      ...(usage === undefined ? {} : { USAGE: usage }),
+    });
+    await fake.state.ready;
+    const gone = await connectServer(room, fake);
+    gone.peerGone = true;
+    const control = await connectServer(room, fake);
+    const warm = await connectWarm(room, fake, generationOf(control));
+    const alarm = async (minutes: number, instance = room) => {
+      setSystemTime(new Date(start + minutes * 60_000));
+      for (const socket of fake.sockets) if (!socket.closedWith) fake.keepalive.set(socket, new Date());
+      fake.state.alarm = null;
+      await instance.alarm();
+    };
+    expect(gone.readyState).toBe(WebSocket.CLOSING);
+    await alarm(0);
+    return { fake, room, control, warm, gone, alarm };
+  }
+
+  test("observation counts one anonymous event and leaves the PC and alarm running", async () => {
+    const points: unknown[] = [];
+    const { alarm, fake, control, warm } = await residentRoom("observe", {
+      writeDataPoint: point => { if (point.blobs[0] === "stuck-close") points.push(point); },
+    });
+    await alarm(9);
+    expect(points).toHaveLength(0);
+    for (const minute of [10, 12, 15, 30]) await alarm(minute);
+    expect(points).toEqual([{ indexes: ["standby"], blobs: ["stuck-close"], doubles: [0, 0, 0, 0] }]);
+    expect([control.closedWith, warm.closedWith]).toEqual([null, null]);
+    expect(fake.state.alarm).toBeGreaterThan(Date.now());
+  });
+
+  test("a failed observation does not interrupt a standby PC or its next idle check", async () => {
+    const { alarm, fake, control } = await residentRoom("observe", {
+      writeDataPoint: point => { if (point.blobs[0] === "stuck-close") throw new Error("dataset unavailable"); },
+    });
+    await alarm(11);
+    expect(control.closedWith).toBeNull();
+    expect(fake.state.alarm).toBeGreaterThan(Date.now());
+  });
+
+  test("missing and unrecognized modes leave stuck-close recovery off", async () => {
+    for (const mode of [undefined, "off", "RESET"]) {
+      const markers: string[] = [];
+      const { alarm, control } = await residentRoom(mode, { writeDataPoint: point => markers.push(...point.blobs) });
+      await alarm(11);
+      expect(markers).not.toContain("stuck-close");
+      expect(control.closedWith).toBeNull();
+    }
+  });
+
+  test("only a continuously resident, quiet standby room with the same stuck PC close resets", async () => {
+    const { gone, alarm } = await residentRoom("reset");
+    for (const minute of [2, 4, 6, 8, 9]) await alarm(minute);
+    expect(gone.closes).toBe(1);
+    await expect(alarm(10)).rejects.toThrow("Relay standby socket stuck closing");
+  });
+
+  for (const outcome of ["observed", "hibernated", "completed"] as const) {
+    test(`the last idle PC close has a bounded follow-up when ${outcome}`, async () => {
+      const fake = fakeState();
+      const events: string[] = [];
+      const env = { RELAY_STUCK_CLOSE_MODE: "observe", USAGE: {
+        writeDataPoint: (point: { blobs: string[] }) => events.push(...point.blobs),
+      } };
+      setSystemTime(new Date(1_000_000));
+      let room = new RelayRoom(fake.state, env);
+      await fake.state.ready;
+      const control = await connectServer(room, fake);
+      control.peerGone = outcome !== "completed";
+      setSystemTime(new Date(1_000_000 + IDLE_MS));
+      fake.state.alarm = null;
+      await room.alarm();
+      expect(control.closedWith?.reason).toBe("idle");
+      if (outcome !== "completed") {
+        const deadline = Date.now() + 600_000;
+        expect(await fake.state.storage.getAlarm()).toBe(deadline);
+        if (outcome === "hibernated") {
+          room = new RelayRoom(fake.state, env);
+          await fake.state.ready;
+        }
+        setSystemTime(new Date(deadline));
+        fake.state.alarm = null;
+        await room.alarm();
+      }
+      expect(events.filter(event => event === "stuck-close")).toHaveLength(outcome === "observed" ? 1 : 0);
+      expect(fake.state.alarm).toBeNull();
+    });
+  }
+
+  test("a pending reset keeps its original deadline when the last live companion goes idle", async () => {
+    const { fake, room, alarm } = await residentRoom("reset");
+    const deadline = Date.now() + 600_000;
+    await alarm(7);
+    expect(fake.state.alarm).toBeLessThan(deadline);
+    setSystemTime(new Date(fake.state.alarm!));
+    fake.state.alarm = null;
+    await room.alarm();
+    expect(await fake.state.storage.getAlarm()).toBe(deadline);
+    await expect(alarm(10)).rejects.toThrow("Relay standby socket stuck closing");
+  });
+
+  test("hibernation, a completed close or a new connection clears the stuck-close observation", async () => {
+    const { fake, room, gone, alarm } = await residentRoom("reset");
+    const after = new RelayRoom(fake.state, { RELAY_STUCK_CLOSE_MODE: "reset" });
+    await fake.state.ready;
+    await alarm(10, after);
+    await alarm(19, after);
+    const client = await connect(after, fake, "role=client");
+    closeFromFar(after, client);
+    await alarm(20, after);
+    gone.peerGone = false;
+    await alarm(32, after);
+    await alarm(40, room);
+    expect(gone.closes).toBe(1);
+  });
+
+  test("a live pair, even a silent one with an unanswered old PC close, never resets", async () => {
+    const { fake, room, warm, alarm } = await residentRoom("reset");
+    const client = await connect(room, fake, "role=client");
+    await room.webSocketMessage(warm, "ready");
+    for (let minute = 1; minute <= 21; minute += 2) await alarm(minute);
+    await room.webSocketMessage(client, "still here");
+    expect(warm.sent.at(-1)).toBe("still here");
+    expect(client.closedWith).toBeNull();
+  });
+
+  test("a timed-out proof cannot trigger a standby reset, even if the peer never answers its close", async () => {
+    const { fake, room, gone, alarm } = await residentRoom("reset");
+    gone.peerGone = false;
+    const pending = await connect(room, fake, `role=server&${proof()}`);
+    pending.peerGone = true;
+    await alarm(1);
+    expect(pending.closedWith?.code).toBe(SERVER_PROOF_CLOSE);
+    for (let minute = 3; minute <= 21; minute += 2) await alarm(minute);
+  });
+
   test("one failed alarm write does not stop later ones", async () => {
     const fake = fakeState();
     const room = new RelayRoom(fake.state);
@@ -442,7 +634,7 @@ describe("relay Durable Object", () => {
     const room = new RelayRoom(fake.state);
     const first = await connectServer(room, fake);
     const second = await connectServer(room, fake);
-    expect(first.closedWith?.code).toBe(CLOSE.POLICY);
+    expect(first.closedWith).toEqual({ code: CLOSE.POLICY, reason: "replaced by a newer control socket" });
     expect(second.closedWith).toBeNull();
     for (let index = 0; index < MAX_CLIENTS; index++) {
       const client = await connect(room, fake, "role=client");
@@ -568,7 +760,7 @@ describe("relay Durable Object", () => {
     expect(disconnected()).toBe(1);
     expect(points).toHaveLength(reported);
     expect(control.closedWith).toBeNull();
-    expect(fake.state.alarm).toBe(start + 3 * IDLE_MS);
+    expect(fake.state.alarm).toBe(start + 3 * IDLE_MS + 30_000);
     const passed = pair.data.sent.length;
     void room.webSocketMessage(pair.client, "late");
     void room.webSocketMessage(pair.client, "x".repeat(MAX_MESSAGE_BYTES + 1));
