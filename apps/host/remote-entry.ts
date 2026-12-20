@@ -4,6 +4,7 @@ import { refuseStateFolderEntry, StateFolderRefusal } from "./platform/state-fol
 import { ROOT } from "./platform/entries.ts";
 import { bridgeIdentity, descriptorLive, descriptorPath, ensureBridgeRegistry, registerBridge } from "./services/machines/bridge.ts";
 import { newBridgeKey } from "./services/machines/bridge-channel.ts";
+import { ToolMissing } from "./services/machines/machine-setup.ts";
 import { acquireOwnerDirectory } from "./platform/owner-guard.ts";
 import { parseProcessLine, staleMarker } from "./herdr-host/herdr-marker.ts";
 import { runtimeIncompatibility } from "./runtime/capabilities.ts";
@@ -81,7 +82,8 @@ try {
   refuseStateFolderEntry(dirname(descriptor));
 } catch (error) {
   const why = error instanceof StateFolderRefusal ? error.message.replace(/\. Set OVIS_STATE_DIR .*$/, "") : error instanceof Error ? error.message : String(error);
-  console.error(`The SSH bridge cannot start: ${why}. Make ${dirname(descriptor)} a folder of this account's own, then connect again.`);
+  // a command the check could not find is no folder to fix (#7044)
+  console.error(error instanceof ToolMissing ? `The SSH bridge cannot start: ${why}` : `The SSH bridge cannot start: ${why}. Make ${dirname(descriptor)} a folder of this account's own, then connect again.`);
   process.exit(1);
 }
 async function startBridge(): Promise<void> {

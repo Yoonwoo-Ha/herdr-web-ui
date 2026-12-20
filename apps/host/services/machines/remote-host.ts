@@ -22,7 +22,7 @@ import { bundleFile, type InstallStage } from "./remote-bundle.ts";
 import type { SshConnection } from "./ssh.ts";
 import { psQuote } from "../../platform/powershell.ts";
 import { WAITING_FOR_WINDOWS_LOGIN } from "../../herdr-host/windows-herdr-start.ts";
-import { HomeUnsafe, RegistryUnsafe } from "./machine-setup.ts";
+import { HomeUnsafe, RegistryUnsafe, ToolMissing } from "./machine-setup.ts";
 
 export const REMOTE_PATH = 'export PATH="$HOME/.local/bin:$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; ';
 export const BUNDLE_DIR = `.local/share/herdr-web-ui/remote-v${REMOTE_BUNDLE_VERSION}`;
@@ -198,11 +198,28 @@ if ovis_home_ok; then ovis_p=$ovis_home; for ovis_c in .ovis bridges; do ovis_q=
 fi`;
 
 /**
+ * `NOTOOL <command>` for each of `commands` this shell cannot find: only commands the check's verdict rests on, without
+ * which it prints a false HOMEUNSAFE or UNSAFE (it cannot read a folder's owner, mode, mount, ACL or listing, or make a
+ * missing one). When id, stat or awk is among them, its refusal is told as those missing (refuseUnsafe), not as a folder
+ * others could change (#7044). Any other command a script runs is never named, so a refusal it cannot explain still names
+ * the path to fix. It decides nothing itself.
+ */
+const posixTools = (commands: string): string => `for ovis_x in ${commands}; do command -v "$ovis_x" >/dev/null 2>&1 || printf 'NOTOOL %s\\n' "$ovis_x"; done`;
+
+/**
+ * The registrations read as this app sends it, naming a command its check rests on that the PC lacks (uname picks a Mac's
+ * stat and ACL reads; ls lists a folder before it is taken for missing or empty). The phones carry POSIX_REGISTRATIONS
+ * alone.
+ */
+const POSIX_READ = `${POSIX_REGISTRATIONS}\n${posixTools("id stat awk ls uname")}`;
+
+/**
  * Before the bridge's start opens its log or the bridge writes anything: the home folder, ~/.ovis and the bridges folder
  * held to the same rule as the read (POSIX_CHECKS), only a missing folder made (0700, the umask of 077), never a link or a
  * folder another account could change. Prints the refusal as the read does, and nothing more, when one fails.
  */
 const POSIX_BRIDGES_READY = (platform: string): string => `${POSIX_CHECKS}
+${posixTools(platform.startsWith("darwin") ? "id stat awk ls mkdir" : "id stat awk mkdir")}
 ovis_os=${platform.startsWith("darwin") ? "Darwin" : "Linux"}
 if ovis_home_ok; then ovis_p=$ovis_home; for ovis_c in .ovis bridges; do ovis_q="$ovis_p/$ovis_c"; if test -L "$ovis_q"; then ovis_unsafe "$ovis_q"; break; fi; test -e "$ovis_q" || mkdir "$ovis_q" 2>/dev/null; ovis_s=$(ovis_pathstat "$ovis_q"); if test -L "$ovis_q" || ! test -d "$ovis_q" || ! ovis_ok "$ovis_s" "$ovis_q"; then ovis_unsafe "$ovis_q"; break; fi; ovis_ids="$ovis_ids \${ovis_s%% *}"; ovis_p=$ovis_q; done; fi
 test -z "$ovis_stop"`;
@@ -242,11 +259,20 @@ function identityLines(lines: string[]): Pick<HostInspection, "hostKeys" | "logi
   return { hostKeys: lines.filter((line) => line.startsWith("hostkey ")).map((line) => line.slice(8).trim()), ...(login ? { login } : {}) };
 }
 
-/** Throws the refusal a check printed (POSIX_CHECKS, or the Windows ones): a home folder others may change, or another path. */
+/** the commands every verdict of POSIX_CHECKS is read through: a folder's owner and mode, the account, the mount or ACL */
+const VERDICT_COMMANDS = ["id", "stat", "awk"];
+
+/**
+ * Throws the refusal a check printed (POSIX_CHECKS, or the Windows ones): a home folder others may change, or another path;
+ * told as every command it could not find instead (posixTools) when id, stat or awk is among them, as it could not judge
+ * the path then. Any other command missing leaves the path's own refusal.
+ */
 export function refuseUnsafe(lines: string[]): void {
   const home = lines.find((line) => line.startsWith("HOMEUNSAFE "))?.slice(11).trim();
-  if (home) throw new HomeUnsafe(home);
   const unsafe = lines.find((line) => line.startsWith("UNSAFE "))?.slice(7).trim();
+  const missing = lines.filter((line) => line.startsWith("NOTOOL ")).map((line) => line.slice(7).trim());
+  if ((home || unsafe) && missing.some((command) => VERDICT_COMMANDS.includes(command))) throw new ToolMissing(missing);
+  if (home) throw new HomeUnsafe(home);
   if (unsafe) throw new RegistryUnsafe(unsafe);
 }
 
@@ -302,7 +328,7 @@ export const posixHost: RemoteHost = {
   bundleDescription: "Private web bridge bundle (the Ovis server and its PTY host; no build tools needed)",
   logHint: "~/.ovis/bridges/bridge.log",
   async inspect(ssh, session, socket) {
-    const inspection = await ssh.run(REMOTE_PATH + `printf '%s\\n' "$(uname -s)" "$(uname -m)" "$(cd -P "$HOME" && pwd -P)" "\${XDG_CONFIG_HOME:-$HOME/.config}" "$(command -v herdr || true)"; test -x "$HOME/${BUNDLE_DIR}/ovis-server" && printf 'bundle-ready\\n' || true; for d in "$HOME/.local/share/herdr-web-ui/remote-v"*; do if test -x "$d/ovis-server" || test -x "$d/bin/bun"; then printf 'bundle-older\\n'; break; fi; done; for k in /etc/ssh/ssh_host_*_key.pub; do test -r "$k" && printf 'hostkey %s\\n' "$(cut -d ' ' -f 1-2 "$k")"; done; printf 'login %s\\n' "$(id -un)"; ${POSIX_REGISTRATIONS}`);
+    const inspection = await ssh.run(REMOTE_PATH + `printf '%s\\n' "$(uname -s)" "$(uname -m)" "$(cd -P "$HOME" && pwd -P)" "\${XDG_CONFIG_HOME:-$HOME/.config}" "$(command -v herdr || true)"; test -x "$HOME/${BUNDLE_DIR}/ovis-server" && printf 'bundle-ready\\n' || true; for d in "$HOME/.local/share/herdr-web-ui/remote-v"*; do if test -x "$d/ovis-server" || test -x "$d/bin/bun"; then printf 'bundle-older\\n'; break; fi; done; for k in /etc/ssh/ssh_host_*_key.pub; do test -r "$k" && printf 'hostkey %s\\n' "$(cut -d ' ' -f 1-2 "$k")"; done; printf 'login %s\\n' "$(id -un)"; ${POSIX_READ}`);
     const [os, arch, home, xdgConfig, herdrPath, ...lines] = inspection.split("\n");
     if (!["Linux", "Darwin"].includes(os ?? "") || !["x86_64", "aarch64", "arm64"].includes(arch ?? "")) throw new Error(UNSUPPORTED_HOST);
     if (!home?.startsWith("/")) throw new Error("The SSH account's home directory ($HOME) could not be read on this PC");
@@ -363,7 +389,7 @@ export const posixHost: RemoteHost = {
     return status === "usable" || status === "gone" || status === "refused" ? status : null;
   },
   async descriptors(ssh) {
-    return parseDescriptors((await ssh.run(POSIX_REGISTRATIONS)).split("\n"));
+    return parseDescriptors((await ssh.run(POSIX_READ)).split("\n"));
   },
   async legacyDescriptors(ssh, sockets) {
     return sockets.length ? parseLegacy((await ssh.run(posixLegacy(sockets))).split("\n")) : [];
@@ -630,10 +656,10 @@ export const windowsHost: RemoteHost & Required<Pick<RemoteHost, "startupNotice"
 export async function detectHost(ssh: SshConnection, session?: string, socket?: string): Promise<{ host: RemoteHost; inspection: HostInspection }> {
   let posixError: unknown;
   // a permission refusal on either kind of PC (its home folder, or a registry path) is that PC's answer, its path the one
-  // to fix: final, never hidden behind the other shell's answer or error
+  // to fix: final, never hidden behind the other shell's answer or error; so is a command a POSIX PC's check lacks
   try { return { host: posixHost, inspection: await posixHost.inspect(ssh, session, socket) }; }
   catch (error) {
-    if (error instanceof RegistryUnsafe || error instanceof HomeUnsafe) throw error;
+    if (error instanceof RegistryUnsafe || error instanceof HomeUnsafe || error instanceof ToolMissing) throw error;
     posixError = error;
   }
   try { return { host: windowsHost, inspection: await windowsHost.inspect(ssh, session) }; }

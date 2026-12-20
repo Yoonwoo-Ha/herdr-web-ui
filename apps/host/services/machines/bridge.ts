@@ -8,7 +8,7 @@ import { HerdrError, herdrSocketPath, ping } from "../../herdr/client.ts";
 import { OwnerGuardUnavailable, withOwnerGuard } from "../../platform/owner-guard.ts";
 import { claimStateFolder, type StateFolderHold, StateFolderRefusal } from "../../platform/state-folder.ts";
 import { writePrivateBytes } from "../../platform/private-state.ts";
-import { HomeUnsafe, RegistryUnsafe } from "./machine-setup.ts";
+import { HomeUnsafe, RegistryUnsafe, ToolMissing } from "./machine-setup.ts";
 import { posixBridgesChecked, refuseUnsafe, windowsBridgesChecked } from "./remote-host.ts";
 import { newOwnerRecord, ownerGone, probeProcess, type ProcessBirth } from "../../platform/process-owner.ts";
 import type { Socket } from "bun";
@@ -59,6 +59,60 @@ export function socketPath(): string {
 export function descriptorPath(socket = socketPath()): string { return join(bridgeRegistry(), createHash("sha256").update(socket).digest("hex") + ".json"); }
 export function legacyDescriptorPath(socket = socketPath()): string { return join(legacyRegistry(), createHash("sha256").update(socket).digest("hex") + ".json"); }
 
+/** What rootOnlyFolder reads of each step, a link itself where it is one (lstat): its owner and its mode. */
+type Lstat = (path: string) => { uid: number; mode: number };
+
+/**
+ * The folder `path` names on the PC whose "/" is `root`, followed link by link as the kernel follows it (an absolute link
+ * from `root`, 40 links at most), when only root may change any step of it: `root` and every step on the way, each link
+ * included, owned by root, and each folder writable by no group or other account, or sticky, where no other account may
+ * rename or remove what root put there (NixOS's /nix/store is root:nixbld 1775). The folder itself is writable by root
+ * alone, sticky or not. Null when a step is missing or does not hold.
+ */
+function rootOnlyFolder(path: string, root: string, lstat: Lstat): string | null {
+  const top = resolve(root);
+  const rootFolder = ({ uid, mode }: { uid: number; mode: number }, sticky: boolean) =>
+    uid === 0 && (mode & constants.S_IFMT) === constants.S_IFDIR && ((mode & 0o022) === 0 || (sticky && (mode & 0o1000) !== 0));
+  const steps = path.split("/");
+  let at = top, links = 0;
+  try {
+    if (!rootFolder(lstat(top), true)) return null;
+    while (steps.length > 0) {
+      const name = steps.shift()!;
+      if (name === "" || name === ".") continue;
+      // `at` is a folder reached by name from `top`, so its parent was held to this rule before it
+      if (name === "..") { if (at !== top) at = dirname(at); continue; }
+      const next = join(at, name), step = lstat(next);
+      if ((step.mode & constants.S_IFMT) === constants.S_IFLNK) {
+        if (step.uid !== 0 || ++links > 40) return null;
+        const target = readlinkSync(next);
+        if (target.startsWith("/")) at = top;
+        steps.unshift(...target.split("/"));
+        continue;
+      }
+      if (!rootFolder(step, true)) return null;
+      at = next;
+    }
+    return rootFolder(lstat(at), false) ? at : null;
+  } catch { return null; }
+}
+
+const NIX_SYSTEM_TOOLS = "/run/current-system/sw/bin";
+
+/**
+ * The PATH the POSIX check of the bridges folder finds the commands it runs in (id, stat, awk, ls, mkdir), whatever this
+ * server's PATH says: /usr/bin and /bin, then NixOS's system profile, /run/current-system/sw/bin, which has them where
+ * those two hold only env and sh (#7044), only when rootOnlyFolder holds for it; exactly /usr/bin:/bin otherwise. It is
+ * named by its link path, not the store folder that path leads to, as root alone decides where the link path leads when
+ * the shell runs a command, while a store folder root later removes could be made again by an account in nixbld. It
+ * comes last, so a PC with a command in /usr/bin or /bin keeps that one (nix-darwin makes this folder on a Mac too, GNU
+ * tools in it). No folder an account may write is ever named: not this server's PATH, ~/.nix-profile/bin or
+ * /usr/local/bin (Homebrew gives it to the account on an Intel Mac). `root` and `lstat` stand in for the PC's own in tests.
+ */
+export function systemTools(root = "/", lstat: Lstat = lstatSync): string {
+  return rootOnlyFolder(NIX_SYSTEM_TOOLS, root, lstat) === null ? "/usr/bin:/bin" : `/usr/bin:/bin:${NIX_SYSTEM_TOOLS}`;
+}
+
 /** The folders a bridges folder was checked through, home folder first, each with the device and inode it was checked as. */
 export interface CheckedRegistry { readonly folders: readonly { readonly path: string; readonly id: string }[] }
 
@@ -67,11 +121,13 @@ export interface CheckedRegistry { readonly folders: readonly { readonly path: s
  * this PC before anything is created or written there (remote-host.ts posixBridgesChecked, windowsBridgesChecked): the
  * home folder, ~/.ovis and the bridges folder each this account's (or root's), no link, nothing another account may
  * change them through (mode, ACL, an NFSv4 mount); only a missing folder made (0700; on Windows the bridges folder gets
- * exactly the owner-only DACL, replacing any other entry). Throws the app's own refusal (HomeUnsafe, RegistryUnsafe)
- * otherwise. Returns what it checked, so every write is bound to it (stillChecked): on POSIX the device and inode the
- * check itself read; on Windows those read right after it (the check leaves no other account a right to change them).
+ * exactly the owner-only DACL, replacing any other entry). Throws the app's own refusal (HomeUnsafe, RegistryUnsafe, or
+ * ToolMissing when the check could not find a command it runs) otherwise. Returns what it checked, so every write is
+ * bound to it (stillChecked): on POSIX the device and inode the check itself read; on Windows those read right after it
+ * (the check leaves no other account a right to change them). `tools`, the PATH of the POSIX check (systemTools), stands
+ * in for the PC's own in tests.
  */
-export function ensureBridgeRegistry(dir = bridgeRegistry()): CheckedRegistry {
+export function ensureBridgeRegistry(dir = bridgeRegistry(), tools?: string): CheckedRegistry {
   if (basename(dir) !== "bridges" || basename(dirname(dir)) !== ".ovis") throw new Error(`${dir} is not a bridges folder this app registers in`);
   const home = dirname(dirname(dir));
   const folders = [home, dirname(dir), dir];
@@ -80,13 +136,14 @@ export function ensureBridgeRegistry(dir = bridgeRegistry()): CheckedRegistry {
   const { PSModulePath: _, ...env } = process.env;
   // run as a process of its own, its answer read whatever its exit (a refusal exits non-zero); on Windows encoded, as the
   // app sends its own reads: quotes in a plain -Command argument do not survive Windows' command line. On POSIX the
-  // system's own shell and tools, whatever this server's PATH says (a service may start it with none of them; a Mac's
-  // PATH may put GNU tools, whose stat -f means another thing, first). A check that cannot run refuses, as one that fails
+  // system's own shell and tools (systemTools), whatever this server's PATH says (a service may start it with none of
+  // them; a Mac's PATH may put GNU tools, whose stat -f means another thing, first). A check that cannot run refuses, as
+  // one that fails
   let said: string;
   try {
     said = (windows
       ? Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(`$ProgressPreference = 'SilentlyContinue'\n${windowsBridgesChecked(WINDOWS_OWNER_ONLY)}`, "utf16le").toString("base64")], { env: { ...env, USERPROFILE: home }, stdin: "ignore", stderr: "ignore", windowsHide: true })
-      : Bun.spawnSync(["/bin/sh", "-c", posixBridgesChecked(process.platform)], { env: { ...env, HOME: home, PATH: "/usr/bin:/bin" }, stdin: "ignore", stderr: "ignore" })).stdout.toString();
+      : Bun.spawnSync(["/bin/sh", "-c", posixBridgesChecked(process.platform)], { env: { ...env, HOME: home, PATH: tools ?? systemTools() }, stdin: "ignore", stderr: "ignore" })).stdout.toString();
   } catch { throw new RegistryUnsafe(dir); }
   const lines = said.split(/\r?\n/);
   refuseUnsafe(lines);
@@ -352,7 +409,7 @@ export function registerBridge(port: number, token = randomBytes(32).toString("h
   const unregistered = { token, registered: false, close() {} };
   // a bridges folder the app would refuse is never written: this server runs unregistered, and says why
   const refused = (error: unknown): typeof unregistered => {
-    if (!(error instanceof RegistryUnsafe || error instanceof HomeUnsafe)) throw error;
+    if (!(error instanceof RegistryUnsafe || error instanceof HomeUnsafe || error instanceof ToolMissing)) throw error;
     console.error(`This bridge was not registered: ${error.message}`);
     return unregistered;
   };

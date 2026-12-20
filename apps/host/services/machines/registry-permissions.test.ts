@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { shellQuote } from "../access/machine-security.ts";
 import type { BridgeDescriptor } from "./bridge.ts";
-import { homeUnsafe, registryUnsafe } from "./machine-setup.ts";
+import { homeUnsafe, registryUnsafe, toolMissing } from "./machine-setup.ts";
 import { BUNDLE_DIR, detectHost, LINUX_MOUNT_TYPE, MACOS_ACL, posixHost, windowsHost } from "./remote-host.ts";
 import { SshConnection } from "./ssh.ts";
 
@@ -179,6 +179,41 @@ describe.skipIf(process.platform === "win32")("reading a PC's bridge registratio
   it.skipIf(process.platform !== "linux")("refuses a home folder on an NFSv4 mount, whose ACLs follow no mode bits", async () => {
     const { home } = pc();
     expect(await read(home, shims(home, { awk: "echo nfs4" }))).toBe(homeUnsafe(home));
+  });
+
+  /** posixHost's read with the account's PATH a folder of links to this PC's own commands the read runs, but `missing` */
+  async function readWithout(home: string, missing: readonly string[]) {
+    const bin = join(home, "bin");
+    mkdirSync(bin);
+    for (const command of ["id", "stat", "awk", "ls", "grep", "uname", "cut", "head", "base64", "tr"]) if (!missing.includes(command)) symlinkSync(Bun.which(command)!, join(bin, command));
+    const at = { run: async (script: string) => Bun.spawnSync(["/bin/sh", "-c", script], { env: { HOME: home, PATH: bin } }).stdout.toString() } as unknown as SshConnection;
+    return posixHost.descriptors(at).then(() => "read", (error: Error) => error.message);
+  }
+
+  it("says which command the account's PATH lacks, never that its home folder is unsafe (#7044)", async () => {
+    const { home } = pc();
+    expect(await readWithout(home, ["stat"])).toBe(toolMissing("stat"));
+  });
+
+  it("keeps a home folder others could change as the refusal when only a command its check does not run is missing", async () => {
+    const { home } = pc();
+    chmodSync(home, 0o770);
+    expect(await readWithout(home, ["base64"])).toBe(homeUnsafe(home));
+  });
+
+  it("names, of the commands missing, only those its check runs", async () => {
+    const { home } = pc();
+    chmodSync(home, 0o770);
+    expect(await readWithout(home, ["base64", "stat"])).toBe(toolMissing("stat"));
+  });
+
+  // a Mac's check reads the home folder's ACL through ls first
+  it.skipIf(process.platform !== "linux")("keeps a ~/.ovis that is a link as the refusal when ls is missing, refused before any ls runs", async () => {
+    const { home, ovis } = pc();
+    rmSync(ovis, { recursive: true });
+    mkdirSync(join(home, "ovis-moved", "bridges"), { recursive: true, mode: 0o700 });
+    symlinkSync(join(home, "ovis-moved"), ovis);
+    expect(await readWithout(home, ["ls"])).toBe(registryUnsafe(ovis));
   });
 
   it.skipIf(process.platform !== "darwin")("refuses a path whose ls -led fails, whatever it printed", async () => {
