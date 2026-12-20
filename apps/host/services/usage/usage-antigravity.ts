@@ -8,6 +8,7 @@ import { type UsageContext, type UsageProvider, UsageFailed, record, text, numbe
 // ---- Antigravity (Google's Gemini and third-party model quota): its own CLI's `/usage` ----
 // Antigravity's terms let other software run its unmodified CLI, not use its sign-in outside it
 // (https://antigravity.google/docs/faq): its token file and keyring item are never read, nor its quota service asked.
+// The account's email is what the same CLI prints for `agy login --status`.
 
 const ANTIGRAVITY_BUCKETS: Record<string, { kind: UsageWindow["kind"]; scope: string | null }> = {
   "gemini-5h": { kind: "session", scope: null },
@@ -48,8 +49,12 @@ export async function antigravityUsesApiKey(ctx: UsageContext): Promise<boolean>
 const ANTIGRAVITY_USAGE_MIN_VERSION = "1.5.22";
 const ANTIGRAVITY_VERSION_TIMEOUT_MS = 2_000;
 const ANTIGRAVITY_USAGE_TIMEOUT_MS = 23_000;
+const ANTIGRAVITY_STATUS_MIN_VERSION = "1.6.1";
+const ANTIGRAVITY_STATUS_TIMEOUT_MS = 2_000;
+const ANTIGRAVITY_SIGNED_IN = /^Signed in as ([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+) \(Google OAuth\)\.$/;
+const EMAIL_MAX_LENGTH = 254;
 
-async function runAntigravityUsage(ctx: UsageContext): Promise<string | null> {
+async function runAntigravityUsage(ctx: UsageContext) {
   const reported = await ctx.run(["agy", "--version"], ANTIGRAVITY_VERSION_TIMEOUT_MS);
   // switched to a Gemini API key while the version was read: no quota to ask for
   if (await antigravityUsesApiKey(ctx)) return null;
@@ -58,11 +63,17 @@ async function runAntigravityUsage(ctx: UsageContext): Promise<string | null> {
   const argv = version !== null && meetsMinVersion(version, ANTIGRAVITY_USAGE_MIN_VERSION)
     ? ["agy", "usage", "--json"]
     : ["agy", "--print", "/usage", "--output-format", "json", "--print-timeout", "20s"];
-  return ctx.run(argv, ANTIGRAVITY_USAGE_TIMEOUT_MS);
+  const parsed = parseJson(await ctx.run(argv, ANTIGRAVITY_USAGE_TIMEOUT_MS));
+  // Only ask a CLI known to support non-interactive status, after a successful quota read.
+  if (record(parsed)["status"] !== "SUCCESS" || version === null || !meetsMinVersion(version, ANTIGRAVITY_STATUS_MIN_VERSION)
+    || await antigravityUsesApiKey(ctx)) return { parsed, email: null };
+  const status = await ctx.run(["agy", "login", "--status"], ANTIGRAVITY_STATUS_TIMEOUT_MS).catch(() => null);
+  const email = ANTIGRAVITY_SIGNED_IN.exec(status?.trim() ?? "")?.[1];
+  return { parsed, email: email && email.length <= EMAIL_MAX_LENGTH ? email : null };
 }
 
 /** The usage read in flight for a context, including the version check, is shared between reports. */
-const antigravityRuns = new WeakMap<UsageContext, Promise<string | null>>();
+const antigravityRuns = new WeakMap<UsageContext, ReturnType<typeof runAntigravityUsage>>();
 /**
  * Per context, the `/usage` runs in a row that gave no answer since the last that gave numbers; absent until one does,
  * and again after a signed-out answer, a lookup anew (UsageService.invalidate) or too many such runs. Only while it is
@@ -87,7 +98,8 @@ export const antigravity: UsageProvider = {
       antigravityRuns.set(ctx, run);
       run.then(() => antigravityRuns.delete(ctx), () => antigravityRuns.delete(ctx));
     }
-    const parsed = parseJson(await run);
+    const result = await run;
+    const parsed = result?.parsed ?? null;
     // a mode switched to a Gemini API key meanwhile: whatever the run gave is no longer its
     if (await antigravityUsesApiKey(ctx)) return null;
     // no JSON answer (a CLI that is gone, timed out, signed out with an error exit, or failed): where it gave numbers
@@ -103,7 +115,9 @@ export const antigravity: UsageProvider = {
     const windows = cli["status"] === "SUCCESS" ? antigravityWindows(record(record(cli["command"])["data"])["groups"]) : [];
     if (windows.length === 0) { antigravityMisses.delete(ctx); return null; }
     antigravityMisses.set(ctx, 0);
-    return { plan: null, windows };
+    // A display label only. Preserve the device-local key used by hidden and removed lists.
+    const account = result?.email ? { id: "cli", label: result.email, localOnly: true as const } : null;
+    return { plan: null, windows, ...(account ? { account } : {}) };
   },
   forget(ctx) {
     antigravityMisses.delete(ctx);
