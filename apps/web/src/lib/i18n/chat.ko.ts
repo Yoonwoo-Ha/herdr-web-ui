@@ -30,6 +30,7 @@ export const CHAT_KO: Record<string, string> = {
   "No saved messages yet.": "아직 저장된 메시지가 없습니다.",
   "Recent messages from Terminal. Check Terminal before sending.": "터미널의 최근 메시지입니다. 보내기 전에 터미널을 확인하세요.",
   "No recent Codex messages are visible.": "터미널에 최근 Codex 메시지가 보이지 않습니다.",
+  "Ovis couldn't identify the OpenCode session for this pane. If a conversation is open, check the OpenCode TUI integration.": "Ovis가 이 패널의 OpenCode 세션을 확인하지 못했습니다. 이미 대화가 열려 있다면 OpenCode TUI 연동이 등록되어 있는지 확인하세요.",
   "{agent} has not recorded a conversation Ovis can find for this pane yet. Before the first message this is normal; if it stays, use the terminal.": "{agent}이(가) 이 창에서 Ovis가 찾을 수 있는 대화를 아직 기록하지 않았습니다. 첫 메시지 전에는 정상입니다. 계속 이렇다면 터미널을 쓰세요.",
   "Ovis can't read {agent} conversations yet. Use the terminal to work with it.": "Ovis는 아직 {agent} 대화를 읽지 못합니다. 터미널에서 작업하세요.",
   "Ovis couldn't find or read the file {agent} keeps this conversation in. Use the terminal.": "Ovis가 {agent}이(가) 이 대화를 담아 두는 파일을 찾거나 읽지 못했습니다. 터미널을 쓰세요.",

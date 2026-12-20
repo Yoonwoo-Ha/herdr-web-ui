@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { createElement } from "react";
+import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { CommandOutcome } from "../../../../packages/protocol/protocol.ts";
 import { SettingsProvider } from "../lib/settings.ts";
@@ -13,12 +13,12 @@ const outcome: CommandOutcome = {
   created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z",
 };
 
-function render(scrollback: string, outcomes: CommandOutcome[] = []) {
+function render(scrollback: string, outcomes: CommandOutcome[] = [], options: Pick<ComponentProps<typeof ChatFallback>, "agent" | "unavailable" | "onOpenTerminal"> = { agent: null }, language = "en") {
   const languages = Object.getOwnPropertyDescriptor(navigator, "languages");
-  Object.defineProperty(navigator, "languages", { configurable: true, value: ["en"] });
+  Object.defineProperty(navigator, "languages", { configurable: true, value: [language] });
   try {
     return renderToStaticMarkup(createElement(SettingsProvider, { children: createElement(ChatFallback, {
-      paneId: "w1:p1", agent: null, visible: true, messages: toTranscriptMessages(scrollback), scrollback,
+      paneId: "w1:p1", ...options, visible: true, messages: toTranscriptMessages(scrollback), scrollback,
       outcomes, restored: null, actions: null, skills: null,
     }) }));
   } finally {
@@ -108,6 +108,23 @@ describe("terminal scrollback snapshot", () => {
   it("does not draw an empty snapshot", () => {
     expect(render("")).not.toContain("chat-terminal-snapshot");
     expect(render("\n   \n")).not.toContain("chat-terminal-snapshot");
+  });
+});
+
+describe("unavailable chat guidance", () => {
+  it("shows OpenCode integration guidance without assuming there are no messages", () => {
+    const props = { agent: "opencode", unavailable: "not_found", onOpenTerminal: () => {} } as const;
+    const html = render("", [], props);
+    expect(html).toContain("identify the OpenCode session for this pane");
+    expect(html).toContain("check the OpenCode TUI integration");
+    expect(html).toContain("Open Terminal");
+    expect(html).not.toContain("Before the first message");
+    expect(render("", [], props, "ko")).toContain("OpenCode TUI 연동이 등록되어 있는지 확인하세요.");
+  });
+
+  it("keeps distinct guidance for a known missing integration and for other agents", () => {
+    expect(render("", [], { agent: "opencode", unavailable: "no_integration" })).toContain("integration, which is not installed on this PC");
+    expect(render("", [], { agent: "hermes", unavailable: "not_found" })).toContain("Before the first message this is normal");
   });
 });
 

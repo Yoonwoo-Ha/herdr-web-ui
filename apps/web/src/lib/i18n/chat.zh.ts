@@ -30,6 +30,7 @@ export const CHAT_ZH: Record<string, string> = {
   "No saved messages yet.": "暂无已保存的消息。",
   "Recent messages from Terminal. Check Terminal before sending.": "终端中的最近消息。发送前请检查终端。",
   "No recent Codex messages are visible.": "终端中没有可见的近期 Codex 消息。",
+  "Ovis couldn't identify the OpenCode session for this pane. If a conversation is open, check the OpenCode TUI integration.": "Ovis 无法识别此窗格的 OpenCode 会话。如果已经打开了对话，请检查 OpenCode TUI 集成是否已配置。",
   "{agent} has not recorded a conversation Ovis can find for this pane yet. Before the first message this is normal; if it stays, use the terminal.": "{agent} 尚未记录 Ovis 能为此窗格找到的对话。在第一条消息之前这是正常的；如果一直如此，请使用终端。",
   "Ovis can't read {agent} conversations yet. Use the terminal to work with it.": "Ovis 暂时无法读取 {agent} 的对话。请在终端中使用它。",
   "Ovis couldn't find or read the file {agent} keeps this conversation in. Use the terminal.": "Ovis 找不到或无法读取 {agent} 保存此对话的文件。请使用终端。",
