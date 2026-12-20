@@ -474,6 +474,71 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
     expect(await codexDisplayPage(pane, {}, home, herdr.herdrSocketPath())).toBeNull();
   });
 
+  describe("a page read while Codex appends to its rollout (#6973)", () => {
+    const shown = (id: string) => footer(`gpt-5.4 default · ${id} · Context 90% left`);
+    const appended = (message = "more") => fs.appendFileSync(file(main), JSON.stringify({ type: "event_msg", payload: { type: "agent_message", message } }) + "\n");
+    // a read looks at the pane before and after reading the rollout; one read again after an append looks twice more
+    async function reading(onLook: (look: number, text: { value: string }) => void) {
+      writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
+      const pane = (await herdr.sessionSnapshot()).panes[0]!;
+      let looks = 0;
+      const text = { value: shown(main) };
+      const read = spyOn(herdr, "paneRead").mockImplementation(async () => { looks += 1; onLook(looks, text); return { text: text.value, truncated: false } as never; });
+      try {
+        return await codexDisplayPage(pane, {}, home, herdr.herdrSocketPath());
+      } finally { read.mockRestore(); }
+    }
+    const said = (answer: Awaited<ReturnType<typeof reading>>) => JSON.stringify(answer?.turns ?? []);
+
+    it("reads the page once more when Codex appended while it was read, and shows that read", async () => {
+      const answer = await reading((look) => { if (look === 2) appended("appended meanwhile"); });
+      expect(answer?.history_id).toBeDefined();
+      expect(said(answer)).toContain("appended meanwhile");
+    });
+
+    it("refuses a rollout deleted and written again, cut, or written over as it grows", async () => {
+      const replaced = () => { const text = fs.readFileSync(file(main), "utf8"); fs.rmSync(file(main)); writeFileSync(file(main), text + "\n"); };
+      expect(await reading((look) => { if (look === 2) replaced(); }), "deleted and written again").toBeNull();
+      writeFileSync(file(main), rootText());
+      expect(await reading((look) => { if (look === 2) fs.truncateSync(file(main), 40); }), "cut").toBeNull();
+      writeFileSync(file(main), rootText());
+      const inode = fs.statSync(file(main)).ino;
+      expect(await reading((look) => { if (look === 2) writeFileSync(file(main), lines(main, ["parent changed", "and more"])); }), "written over as it grows").toBeNull();
+      expect(fs.statSync(file(main)).ino).toBe(inode);
+    });
+
+    it("refuses the read again when the file was replaced before it, or moved again through it", async () => {
+      const swapped = () => { const next = `${file(main)}.next`; writeFileSync(next, fs.readFileSync(file(main), "utf8")); fs.renameSync(next, file(main)); };
+      expect(await reading((look) => { if (look === 2) appended(); if (look === 3) swapped(); }), "replaced before the second read").toBeNull();
+      writeFileSync(file(main), rootText());
+      expect(await reading((look) => { if (look === 2) appended(); if (look === 4) appended("again"); }), "grown again through the second read").toBeNull();
+      writeFileSync(file(main), rootText());
+      expect(await reading((look) => {
+        if (look === 2) appended();
+        if (look === 4) writeFileSync(file(main), lines(main, ["parent changed", "and more", "and more again"]));
+      }), "written over through the second read").toBeNull();
+    });
+
+    it("refuses the read again when the latest editor contradicts the page", async () => {
+      const exact = footer(main).replace("• A long answer with its beginning off screen.", "› parent only\n\n• answer\n\n  Worked for 1s");
+      const tokens = () => fs.appendFileSync(file(main), JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: null } }) + "\n");
+      expect(await reading((look, text) => { if (look === 1) text.value = exact; if (look === 2) tokens(); }), "the exchange on screen matches").not.toBeNull();
+      writeFileSync(file(main), rootText());
+      expect(await reading((look, text) => {
+        if (look === 1) text.value = exact;
+        if (look === 2) tokens();
+        if (look === 4) text.value = exact.replace("• answer", "• different answer");
+      }), "a different answer on screen during the second read").toBeNull();
+    });
+
+    it("refuses the read again once the pane shows another thread", async () => {
+      const other = "01a278c8-bbbb-7000-8000-000000000001";
+      expect(await reading((look, text) => { if (look === 2) appended(); if (look === 3) text.value = shown(other); }), "before it").toBeNull();
+      writeFileSync(file(main), rootText());
+      expect(await reading((look, text) => { if (look === 2) appended(); if (look === 4) text.value = shown(other); }), "through it").toBeNull();
+    });
+  });
+
   it("keeps the same Codex history through typing, backspace, shortcuts help and slash commands", async () => {
     writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["model-with-reasoning", "thread-id", "current-dir", "context-used"]');
     const pane = (await herdr.sessionSnapshot()).panes[0]!;

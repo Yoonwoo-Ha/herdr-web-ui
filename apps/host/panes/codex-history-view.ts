@@ -1,6 +1,6 @@
 import { fstatSync } from "node:fs";
 import { stat } from "node:fs/promises";
-import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
+import type { ConversationTurn, HerdrPane } from "../../../packages/protocol/protocol.ts";
 import { OVIS_CODEX_SOURCE } from "../../../packages/protocol/live-session.ts";
 import { servesCommands } from "../approvals/codex.ts";
 import { capabilities } from "../runtime/capabilities.ts";
@@ -16,6 +16,7 @@ import { processStartedAt } from "../platform/process-start.ts";
 import { transcriptPage } from "./transcript-pages.ts";
 import { forgets, forgottenSince, rememberCodexPreviewTarget, rememberPaneRead } from "./transcript-state.ts";
 import { pageFile, readSettled, transcriptStream } from "./transcript-stream.ts";
+import { rolloutHeader } from "../agents/codex/codex-rollout-paths.ts";
 
 export { loadedCodexView };
 
@@ -40,24 +41,73 @@ type DisplayFile = {
   parent: string | null; writer?: number; loadedAt?: number; statusKey?: string; editor?: string;
 };
 
-async function checkedPage(paneId: string, page: ConversationPage, live: () => boolean, inspect: () => Promise<DisplayFile | null>) {
+const sameDisplay = (now: DisplayFile, initial: DisplayFile): boolean => now.pid === initial.pid && now.birth === initial.birth
+  && now.terminal === initial.terminal && now.home === initial.home && now.writer === initial.writer && now.loadedAt === initial.loadedAt
+  && now.statusKey === initial.statusKey && now.path === initial.path && now.parent === initial.parent;
+
+type FileStat = { dev: number; ino: number; size: number; ctimeMs: number; birthtimeMs: number };
+type PageRead = { answer: ReturnType<typeof selectedPage>; file: FileStat; initial: DisplayFile };
+
+/**
+ * One checked read of the pane's page: `page` when the file stood still through it, `grew` when only its size moved on
+ * (the same file, longer, and nothing that asks for the strict rule), null otherwise.
+ */
+async function pageOnce(paneId: string, page: ConversationPage, live: () => boolean, inspect: () => Promise<DisplayFile | null>, first?: DisplayFile):
+  Promise<({ kind: "page" | "grew"; grown: FileStat } & PageRead) | null> {
   const initial = await inspect();
-  if (!initial || !live()) return null;
+  if (!initial || !live() || (first && !sameDisplay(initial, first))) return null;
   const read = await readSettled({ path: initial.path, checkWindow: false, noLinks: true, live }, () => {
     rememberPaneRead(paneId, initial.path);
     return { answer: selectedPage(initial, initial.home, page), file: fstatSync(pageFile!.fd) };
   });
   if (!read || !live()) return null;
   const now = await inspect();
-  if (!now || now.pid !== initial.pid || now.birth !== initial.birth || now.terminal !== initial.terminal
-    || now.home !== initial.home || now.writer !== initial.writer || now.loadedAt !== initial.loadedAt
-    || now.statusKey !== initial.statusKey || now.path !== initial.path || now.parent !== initial.parent || !live()) return null;
+  if (!now || !sameDisplay(now, initial) || !live()) return null;
   const { file, answer } = read.value;
   if (now.editor && page.before === undefined && page.from === undefined && page.since === undefined
     && statusContradicts(now.editor, answer.turns)) return null;
   const after = await stat(now.path);
-  if (!live()) return null;
-  return after.dev === file.dev && after.ino === file.ino && after.size === file.size && after.ctimeMs === file.ctimeMs ? answer : null;
+  if (!live() || after.dev !== file.dev || after.ino !== file.ino) return null;
+  if (after.size === file.size && after.ctimeMs === file.ctimeMs) return { kind: "page", answer, file, initial, grown: after };
+  const strict = now.parent || page.before !== undefined || page.since !== undefined || after.size <= file.size || born(after) !== born(file);
+  return strict ? null : { kind: "grew", answer, file, initial, grown: after };
+}
+
+const born = (info: { birthtimeMs: number }) => info.birthtimeMs > 0 ? info.birthtimeMs : null;
+
+async function checkedPage(paneId: string, page: ConversationPage, live: () => boolean, inspect: () => Promise<DisplayFile | null>) {
+  const first = await pageOnce(paneId, page, live, inspect);
+  if (first?.kind !== "grew") return first?.answer ?? null;
+  // Codex at work appends to its rollout as it is read (#6973). The same file grown is read once more, all of it checked
+  // as before; that read stands only if nothing moved through it, the file is still the one first read (inode, birth,
+  // thread), and the turns first read come back unchanged in it, the last one only grown
+  const thread = rolloutHeader(first.initial.path)?.id;
+  const again = await pageOnce(paneId, page, live, inspect, first.initial);
+  if (again?.kind !== "page" || thread === undefined || again.file.dev !== first.file.dev || again.file.ino !== first.file.ino
+    || born(again.file) !== born(first.file) || again.file.size < first.grown.size || rolloutHeader(again.initial.path)?.id !== thread) return null;
+  return extendedBy(first.answer.turns, again.answer.turns) ? again.answer : null;
+}
+
+/**
+ * Whether `later` (a page read after `turns`, of the same window) shows the turns of `turns` it still holds unchanged,
+ * in order and from its first, the last one only grown. A window moved past all of them proves nothing: false.
+ */
+function extendedBy(turns: readonly ConversationTurn[], later: readonly ConversationTurn[]): boolean {
+  if (turns.length === 0) return true;
+  const head = later[0];
+  const start = head === undefined ? -1 : turns.findIndex(turn => turn.role === head.role && turn.ts === head.ts);
+  if (start < 0) return false;
+  const kept = turns.slice(start);
+  if (later.length < kept.length) return false;
+  const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+  for (let at = 0; at < kept.length - 1; at += 1) if (!same(kept[at], later[at])) return false;
+  const last = kept.at(-1)!, now = later[kept.length - 1]!;
+  if (now.role !== last.role || now.ts !== last.ts || now.parts.length < last.parts.length) return false;
+  return last.parts.every((part, at) => {
+    const grown = now.parts[at]!;
+    if (at < last.parts.length - 1 || part.kind !== "text" || grown.kind !== "text") return same(part, grown);
+    return grown.text.startsWith(part.text) && same({ ...part, text: "" }, { ...grown, text: "" });
+  });
 }
 
 function displayGuard(paneId: string, terminalId: string, socket: string) {
