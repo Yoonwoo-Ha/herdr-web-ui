@@ -61,6 +61,8 @@ export const CHAT_ZH: Record<string, string> = {
   "thinking": "思考",
   "Working…": "工作中…",
   "Waiting for background tasks…": "正在等待后台任务…",
+  "{agent} recap": "{agent} 回顾",
+  "Next step": "下一步",
   "Worked": "已工作",
   "Copy as markdown": "复制为 Markdown",
   "Copy as plain text": "复制为纯文本",

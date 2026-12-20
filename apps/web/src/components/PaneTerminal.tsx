@@ -82,6 +82,7 @@ import { usePaneAttach } from "../lib/usePaneAttach.ts";
 import { useTerminalSends } from "../lib/useTerminalSends.ts";
 import { useComposerSends } from "../lib/useComposerSends.ts";
 import { usePeekReturn } from "../lib/usePeekReturn.ts";
+import { useAgentRecap } from "../lib/useAgentRecap.ts";
 import { useChatCallbacks } from "../lib/useChatCallbacks.ts";
 import { useTypedKeys } from "../lib/useTypedKeys.ts";
 import { useAgyBackgroundTask } from "../lib/useAgyBackgroundTask.ts";
@@ -813,6 +814,11 @@ export function PaneTerminal({
   const onSendClaim = useCallback((delta: 1 | -1) => setClaims((current) => current + delta), []);
   const composerMounted = chatComposerMounted({ presented, paneId, chatMounted, secretActive, observing, ended });
   const chatAgent = agent ?? (chatMetadata?.pane === paneId && chatMetadata.source === "gemini-transcript" ? "gemini" : null);
+  const recapShown = presented && shown && chatView && chatPrompt?.pane !== paneId && agentStatus !== "working";
+  const recapTerminal = connected && outputReady && parsedTarget === outputTarget && !outputError && !unsupported
+    && !secretActive && !held && !released && !ended ? terminal : null;
+  const chatSession = codexTarget ?? agentSession;
+  const recap = useAgentRecap(recapTerminal, outputTarget, chatAgent, chatSession, recapShown);
   const greetingDue = presented && chatView && paneId !== null && agent !== null && !secretActive && !observing && !ended && claims === 0
     && showsGreeting({ memory: greetingMemory(paneStorageId(machineId, paneId)), agentStatus, queued: queued.length + pending.length, folder });
   const greeted = greetingDue && greetingRoom;
@@ -1004,10 +1010,11 @@ export function PaneTerminal({
             connected={connected}
             ended={ended}
             agent={chatAgent}
+            recap={recap}
             agentStatus={agentStatus}
             backgroundWait={backgroundWait}
             backgroundWaitLine={!composerMounted}
-            agentSession={codexTarget ?? agentSession}
+            agentSession={chatSession}
             agentSessionLastSeen={agentSessionLastSeen}
             onMetadata={onChatMetadata}
             onRead={onChatRead}

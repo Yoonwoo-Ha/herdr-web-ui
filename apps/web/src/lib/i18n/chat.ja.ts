@@ -61,6 +61,8 @@ export const CHAT_JA: Record<string, string> = {
   "thinking": "思考",
   "Working…": "作業中…",
   "Waiting for background tasks…": "バックグラウンドタスクを待機中…",
+  "{agent} recap": "{agent} の要約",
+  "Next step": "次のステップ",
   "Worked": "作業完了",
   "Copy as markdown": "Markdown としてコピー",
   "Copy as plain text": "プレーンテキストとしてコピー",

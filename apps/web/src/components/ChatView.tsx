@@ -2,7 +2,7 @@ import { isAgentAtRest, isAgentBusy } from "../../../../packages/protocol/agent-
 import { layoutScroll } from "../lib/layoutScroll.ts";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDown } from "lucide-react";
+import { ArrowDown, CornerDownRight, History } from "lucide-react";
 
 import "./ChatView.css";
 // the timeline's styles stay in the entry: its chunk loads apart (chatTimelineLoader.ts), but
@@ -53,6 +53,8 @@ import { createSkillMatcher } from "../lib/skillMentions.ts";
 import { endsWithTurn, stoppedTurn, type TurnIdentity } from "../lib/compose.ts";
 import { afterMove, moveCommand, type HistoryMove, outcomeRows } from "../lib/outcomeChip.ts";
 import { usePaneCommands } from "../lib/usePaneCommands.ts";
+import type { AgentRecap } from "../lib/agentRecap.ts";
+import { agentDisplayName } from "../../../../packages/protocol/agent-names.ts";
 
 const SCROLL_INPUT_MS = 500;
 // Without a reader input event or a known layout correction, an upward scroll must leave
@@ -135,6 +137,7 @@ export interface ChatViewProps {
   connected: boolean;
   ended: boolean;
   agent: string | null;
+  recap?: AgentRecap | null;
   agentStatus?: AgentStatus | undefined;
   backgroundWait?: boolean;
   /** no composer stands under this chat (an observer's view, a secret prompt): its tasks chip cannot say that the turn waits on background work, so the transcript's last line does */
@@ -177,7 +180,7 @@ export interface ChatViewProps {
 const NO_ROWS: readonly Pick<PendingMessage, "id" | "state">[] = [];
 
 
-export const ChatView = memo(function ChatView({ paneId, presentationKey, finishEpoch, finishId, active = true, visible: paneVisible = true, pageScroll, refreshKey, invalidationKey = 0, onConversationWatch, onConversationDelta, conversationPushes = false, onTerminalOutput, sentKey = 0, unsentKey = 0, pendingRows = NO_ROWS, localSend, navigation, connected, ended, agent, agentStatus, backgroundWait = false, backgroundWaitLine = false, agentSession = null, agentSessionLastSeen = false, onMetadata, onRead, greeted = false, onPrompt, onSuggestion, onRestored, promptRefreshKey = 0, approvalReflowRevision = 0, approvalReflowPromptId, refreshingApproval = false, onApprovalReflowRead, pendingAnswer = null, onPendingAnswerDone, promptDock = null, onPromptAnswered, title = null, onOpenTerminal, covered = false, interactive = false, watching = false, quotable = false, cwd = null, promptContext = null, onCloseSearch, onAnswerMayRemain }: ChatViewProps) {
+export const ChatView = memo(function ChatView({ paneId, presentationKey, finishEpoch, finishId, active = true, visible: paneVisible = true, pageScroll, refreshKey, invalidationKey = 0, onConversationWatch, onConversationDelta, conversationPushes = false, onTerminalOutput, sentKey = 0, unsentKey = 0, pendingRows = NO_ROWS, localSend, navigation, connected, ended, agent, recap = null, agentStatus, backgroundWait = false, backgroundWaitLine = false, agentSession = null, agentSessionLastSeen = false, onMetadata, onRead, greeted = false, onPrompt, onSuggestion, onRestored, promptRefreshKey = 0, approvalReflowRevision = 0, approvalReflowPromptId, refreshingApproval = false, onApprovalReflowRead, pendingAnswer = null, onPendingAnswerDone, promptDock = null, onPromptAnswered, title = null, onOpenTerminal, covered = false, interactive = false, watching = false, quotable = false, cwd = null, promptContext = null, onCloseSearch, onAnswerMayRemain }: ChatViewProps) {
   const t = useT();
   const { fetchPaneConversation, peekPaneConversation, fetchPanePromptState, fetchPaneTranscript } = useMachineApi();
   const { showThinking, expandThinking, foldWork, autoTabNames: autoTabNamesSetting } = useSettingsSelector(
@@ -927,16 +930,26 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
           ? <ChatActivityLine className={activityClass} reserved={activityReserved} label={activity === "thinking" ? t("Thinking…") : t("Working…")} elapsed startedAt={lastShownTurn?.ts ?? null} />
           : <PendingWorkHead className={activityClass} reserved={activityReserved} title={activity === "thinking" ? t("Thinking…") : t("Working…")} />)}
       {showBackgroundWait && <ChatActivityLine className={activityClass} reserved={activityReserved} label={t("Waiting for background tasks…")} />}
-      {loaded && empty && error === null && prompt === null && activity === "idle" && !showBackgroundWait && !(greeted && blank) && sentWaiting.length === 0 && <div className="chat-empty"><AgentMark agent={agent ?? "agent"} size={32} /><p>{t("No conversation yet — say something below")}</p></div>}
+      {loaded && empty && recap === null && error === null && prompt === null && activity === "idle" && !showBackgroundWait && !(greeted && blank) && sentWaiting.length === 0 && <div className="chat-empty"><AgentMark agent={agent ?? "agent"} size={32} /><p>{t("No conversation yet — say something below")}</p></div>}
       {(agentSessionLastSeen || (state.openCodeSession !== undefined && state.openCodeSession !== agentSession)) && loaded && !empty && !ended && <p className="chat-inline-state chat-last-seen" role="status">
         {t("Showing the last session OpenCode reported in this pane. OpenCode may show another one now.")}
         {openTerminal && <> <button type="button" className={CHAT_OUTCOME_ACTION_CLS} onClick={openTerminal}>{t("Open Terminal to confirm")}</button></>}
       </p>}
+      {visible && recap !== null && prompt === null && agent !== null && <dl className="chat-agent-recap">
+        <div>
+          <dt><History aria-hidden="true" />{t("{agent} recap", { agent: agentDisplayName(agent) })}</dt>
+          <dd dir="auto">{recap.summary}</dd>
+        </div>
+        {recap.next && <div>
+          <dt><CornerDownRight aria-hidden="true" />{t("Next step")}</dt>
+          <dd dir="auto">{recap.next}</dd>
+        </div>}
+      </dl>}
       {ended && <p className="chat-endcap self-center m-0 text-text-dim text-xs w-full flex items-center gap-[var(--space-2)] before:content-[''] before:flex-1 before:border-t-[length:var(--hairline)] before:border-t-border after:content-[''] after:flex-1 after:border-t-[length:var(--hairline)] after:border-t-border">{t("terminal ended")}</p>}
   </>, [paneId, waitWords, sentWaiting, state.source, state.unavailable, waitKey, agent, workStatus, openTerminal, error,
     waiting, errorStatus, retryRead, loaded, stale, showActivity, activity, workBlockLive, activityClass,
     activityReserved, answerOnlyLive, showBackgroundWait, empty, prompt, greeted, blank,
-    ended, agentSessionLastSeen, agentSession, state.openCodeSession, interactive, watching, t]);
+    ended, agentSessionLastSeen, agentSession, state.openCodeSession, interactive, watching, visible, recap, t]);
   const transcript = useMemo(() => ChatTimeline === null ? null : <ChatTimeline
     rows={listRows}
     positions={rowPositions}

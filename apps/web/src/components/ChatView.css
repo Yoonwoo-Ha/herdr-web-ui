@@ -159,6 +159,44 @@
 
 .chat-inline-error { color: var(--status-blocked); }
 
+.chat-agent-recap {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: fit-content(35%) minmax(0, 1fr);
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  padding: var(--space-3);
+  background: var(--bg-elevated);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-base);
+  overflow-wrap: anywhere;
+}
+
+.chat-agent-recap > div {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: start;
+}
+
+.chat-agent-recap dt {
+  display: flex;
+  line-height: calc(var(--fs-sm) * var(--lh-base));
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+}
+
+.chat-agent-recap svg { flex: none; width: var(--icon-size-sm); height: var(--icon-size-sm); }
+.chat-agent-recap dd { margin: 0; }
+
+@container (max-width: 26rem) {
+  .chat-agent-recap > div { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+}
+
 /* --- Markdown prose typography, image slots, tables, and chat style presets --- */
 
 .markdown {
