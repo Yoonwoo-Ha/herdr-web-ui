@@ -104,7 +104,7 @@
   inset: 0 0 auto;
   min-height: 100%;
   box-sizing: border-box;
-  padding: var(--space-4) var(--space-5) calc(var(--space-3) + var(--space-half));
+  padding: var(--space-4) var(--space-2);
   line-height: var(--fold-line);
   white-space: pre-wrap;
   word-break: keep-all;
@@ -134,9 +134,20 @@
   position: relative;
   user-select: none;
   -webkit-user-select: none;
-  padding: var(--space-4) var(--space-5) calc(var(--space-3) + var(--space-half));
+  padding: var(--space-4) var(--space-2);
   text-spacing-trim: space-all;
   text-autospace: no-autospace;
+}
+
+/* A fitted grid uses whole rows. Share any leftover height above and below the
+   screen, keeping the actual padding (and therefore the PTY size) independent
+   of the row count. A grid that can pan or fold keeps its own origin. */
+@media (min-width: 769px) {
+  .pane-terminal:not([data-adopted-grid], [data-folded]) > .xterm {
+    display: grid;
+    min-height: 100%;
+    align-items: center;
+  }
 }
 
 @media (max-width: 768px) {

@@ -85,7 +85,7 @@ describe("pane cards and 3-level surface hierarchy", () => {
 
   it("frames panes as rounded cards with low-alpha hairlines and drops the all-sides accent border", () => {
     expect(stylesCss).toContain("--surface-card:");
-    expect(stylesCss).toContain("--pane-gutter:");
+    expect(stylesCss).toContain("--pane-gutter: var(--hairline);");
     expect(stylesCss).toContain("--pane-card-radius:");
     expect(stylesCss).toContain("--border-hairline:");
     expect(stylesCss).toContain("--border-hairline-active:");
@@ -97,6 +97,7 @@ describe("pane cards and 3-level surface hierarchy", () => {
     expect(paneCanvasCss).not.toMatch(/\.pane-frame\.is-current\s*\{[^}]*border-color:\s*var\(--accent\)/);
     expect(paneCanvasCss).toMatch(/\.pane-frame\.is-current[^{]*\{[^}]*border-color:\s*var\(--border-hairline-active\)/);
     expect(paneCanvasCss).toMatch(/\.pane-frame\.is-current:not\(\.is-single\)\s*\{[^}]*border-color:\s*color-mix\(in srgb,\s*var\(--accent\)\s*42%,\s*var\(--border-hairline-active\)\)/);
+    expect(paneCanvasCss).not.toMatch(/\.pane-frame\.is-current:not\(\.is-single\)\s*\{[^}]*box-shadow:/);
     expect(stylesCss).toMatch(/@media\s*\(max-width:\s*768px\),\s*\(max-height:\s*500px\)\s*\{[\s\S]*--pane-gutter:\s*0px;/);
     expect(stylesCss).toMatch(/\.terminal-host\s*\{[^}]*background:\s*var\(--term-bg\);/);
     expect(paneTerminalCss).toContain(".pane-canvas[data-backdrop] > .pane-frame[data-backdrop-pane]::before");

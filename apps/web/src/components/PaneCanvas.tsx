@@ -175,12 +175,12 @@ function scheduleSplitWrite(key: string, task: SplitWriteTask): readonly number[
   return priorSent;
 }
 
-/** Insets a pane card by the full canvas gutter on outer edges and half-gutter on split seams. */
+/** The pane after a split owns the seam, so a 1px gutter never adds a half pixel to a grid's origin. */
 function paneCardStyle(left: number, top: number, width: number, height: number): { left: string; top: string; width: string; height: string } {
-  const gutterLeft = left <= 0.01 ? "var(--pane-gutter)" : "calc(var(--pane-gutter) / 2)";
-  const gutterRight = left + width >= 99.99 ? "var(--pane-gutter)" : "calc(var(--pane-gutter) / 2)";
-  const gutterTop = top <= 0.01 ? "var(--pane-gutter-top, var(--pane-gutter))" : "calc(var(--pane-gutter) / 2)";
-  const gutterBottom = top + height >= 99.99 ? "var(--pane-gutter)" : "calc(var(--pane-gutter) / 2)";
+  const gutterLeft = "var(--pane-gutter)";
+  const gutterRight = left + width >= 99.99 ? "var(--pane-gutter)" : "0px";
+  const gutterTop = top <= 0.01 ? "var(--pane-gutter-top, var(--pane-gutter))" : "var(--pane-gutter)";
+  const gutterBottom = top + height >= 99.99 ? "var(--pane-gutter)" : "0px";
   return {
     left: `calc(${left}% + ${gutterLeft})`,
     top: `calc(${top}% + ${gutterTop})`,

@@ -86,6 +86,19 @@ async function cellPoint(page: Page, column: number, row: number, across = 0.5):
 
 const twoFrames = (page: Page) => page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 
+async function fittedRows(page: Page): Promise<void> {
+  // A resize is debounced. Wait for exactly the rows that fit, even when a
+  // stale screen could be centered inside the new height too.
+  await page.waitForFunction((selector) => {
+    const pane = document.querySelector(selector)!;
+    const layer = pane.querySelector(".ghostty-layer")!;
+    const cell = parseFloat(getComputedStyle(layer).getPropertyValue("--ghostty-ch"));
+    const padding = getComputedStyle(pane.querySelector(".xterm")!);
+    const available = pane.clientHeight - parseFloat(padding.paddingTop) - parseFloat(padding.paddingBottom);
+    return layer.getBoundingClientRect().height === Math.floor(available / cell) * cell;
+  }, PANE);
+}
+
 const backdropFits = (page: Page) => page.waitForFunction(() => {
   const canvas = document.querySelector<HTMLCanvasElement>("canvas.ghostty-backdrop");
   const box = canvas?.getBoundingClientRect();
@@ -163,7 +176,20 @@ await withDemoBrowser({
   const prefix = "/herdr-web-ui/demo/app/";
   for (const renderer of ["dom", "webgl2"]) {
     const page = await open(browser, port, prefix, renderer, DESKTOP, panes.web);
-    try { await codexWheel(page, renderer); } finally { await page.context().close(); }
+    try {
+      await codexWheel(page, renderer);
+      for (const height of [DESKTOP.height, DESKTOP.height + 37]) {
+        await page.setViewportSize({ width: DESKTOP.width, height });
+        await fittedRows(page);
+        const space = await page.locator(PANE).evaluate((pane) => {
+          const host = pane.getBoundingClientRect();
+          const grid = pane.querySelector(".xterm-screen")!.getBoundingClientRect();
+          return { left: grid.left - host.left, top: grid.top - host.top, bottom: host.bottom - grid.bottom };
+        });
+        assert.equal(space.left, 8, renderer + " horizontal padding");
+        assert.ok(space.top >= 16 && Math.abs(space.top - space.bottom) <= 1, renderer + " balances space around whole rows " + JSON.stringify(space));
+      }
+    } finally { await page.context().close(); }
   }
   {
     // At 125% the top bar leaves the backdrop half a device pixel down. The compositor must keep the
@@ -246,11 +272,13 @@ await withDemoBrowser({
     // the grid resized: the backdrop starts empty at its new size and every pane draws again where it is now
     await page.setViewportSize({ width: 820, height: 600 });
     await backdropFits(page);
+    await fittedRows(page);
     await twoFrames(page);
     const resized = centre(await cellPixels(page, 0, 0));
     assert.ok(resized.every((value, i) => Math.abs(value - [255, 0, 0][i]!) <= 2), `resized: cell (0, 0) is drawn red where the pane is now (${resized.join(",")})`);
     await page.setViewportSize({ width: 1000, height: 700 });
     await backdropFits(page);
+    await fittedRows(page);
     await twoFrames(page);
     console.log("PASS WebGL2 resized: the backdrop draws every pane again at its new place");
 
@@ -655,6 +683,24 @@ await withDemoBrowser({
       assert.ok(near(red, [255, 0, 0]) && near(blue, [0, 0, 255]), `two panes, ${when}: each pane's marker is drawn where the pane is (${red.join(",")} / ${blue.join(",")})`);
     };
     await showsBoth("split");
+    const frames = await page.locator("[data-layout-pane]:not(.is-hidden)").evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const box = node.getBoundingClientRect();
+        const grid = node.querySelector(".xterm-screen")!.getBoundingClientRect();
+        const at = (x: number) => node.contains(document.elementFromPoint(x, grid.top + 5));
+        return { left: box.left, right: box.right, shadow: getComputedStyle(node).boxShadow,
+          ownsEdges: at(grid.left + 0.5) && at(grid.right - 0.5) };
+      }).sort((a, b) => a.left - b.left));
+    assert.equal(frames[1]!.left - frames[0]!.right, 1, "one CSS pixel separates the pane borders");
+    assert.ok(frames.every((frame) => frame.shadow === "none"), "the active border has no extra ring");
+    assert.ok(frames.every((frame) => frame.ownsEdges), "the divider leaves both edge cells selectable");
+    const divider = page.locator(".pane-divider.is-vertical").first();
+    assert.ok(await divider.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const hit = (x: number, y: number) => document.elementFromPoint(x, y) === el;
+      return box.width >= 24 && hit(box.right - 1, box.top + 10)
+        && hit(box.left + box.width / 2, box.top + box.height / 2);
+    }), "the divider keeps its wide header target and the seam still takes the pointer");
     // the left pane stays idle while the shared atlas starts over and the right one fills it with other glyphs: once the
     // panes move, the left one is drawn again with its own glyphs, not with what took their places in the atlas
     const glyphLeft = await cellPixels(page, 4, 0, paneOf(left));

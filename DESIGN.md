@@ -123,7 +123,7 @@ The glass and alias tokens are expressions over the palette above:
 | Surface/navigation | `--bg-nav` | `var(--surface-chrome)` | `var(--surface-chrome)` |
 | Border/hairline | `--border-hairline` | `color-mix(in srgb, var(--text-strong) 10%, transparent)` | `color-mix(in srgb, var(--text-strong) 11%, transparent)` |
 | Border/hairline active | `--border-hairline-active` | `color-mix(in srgb, var(--text-strong) 22%, transparent)` | `color-mix(in srgb, var(--text-strong) 24%, transparent)` |
-| Pane canvas gutter | `--pane-gutter` | `var(--space-1-5)` | same |
+| Pane canvas gutter | `--pane-gutter` | `var(--hairline)` | same |
 | Pane card radius | `--pane-card-radius` | `var(--radius-md)` | same |
 | Chat bubble background | `--bubble-bg` | `color-mix(in srgb, var(--text) 8%, var(--bg))` | same expression |
 | Chat bubble border | `--bubble-edge` | `color-mix(in srgb, var(--text) 22%, var(--border))` | same expression |

@@ -23,14 +23,13 @@
   background: var(--surface-card);
   outline: none;
   overflow: hidden;
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+  transition: border-color var(--dur-fast) var(--ease-out);
 }
 
 .pane-frame:not([data-backdrop-pane]) > .pane-frame-body { contain: strict; }
 .pane-frame.is-current:not(.is-single) {
   border-color: var(--border-hairline-active);
   border-color: color-mix(in srgb, var(--accent) 42%, var(--border-hairline-active));
-  box-shadow: var(--shadow-card), 0 0 0 var(--hairline) color-mix(in srgb, var(--accent) 14%, transparent);
 }
 /* Keep cached hidden tabs warm (visibility: hidden instead of content-visibility: hidden). */
 .pane-frame.is-hidden { visibility: hidden; pointer-events: none; contain: strict; }
@@ -148,6 +147,16 @@
   background: color-mix(in srgb, var(--text-strong) 44%, transparent);
 }
 .pane-divider::after { content: ""; position: absolute; inset: 0; pointer-events: auto; }
+/* Keep the full grab area across the header. Alongside desktop rows the drag
+   surface ends inside the two gutters so it cannot steal a cell's press. */
+@media (min-width: 769px) and (pointer: fine) {
+  .pane-divider.is-vertical::after {
+    --start: calc(50% - var(--space-2));
+    --end: calc(50% + var(--space-2));
+    clip-path: polygon(0 0, 100% 0, 100% var(--pane-bar-h), var(--end) var(--pane-bar-h),
+      var(--end) 100%, var(--start) 100%, var(--start) var(--pane-bar-h), 0 var(--pane-bar-h));
+  }
+}
 @media (hover: hover) {
   .pane-divider.is-vertical:hover::before {
     opacity: 1;
