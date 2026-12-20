@@ -27,11 +27,11 @@ export type TurnSegment =
   | { kind: "answer"; start: number; parts: TextPart[] };
 export type WorkSegment = Extract<TurnSegment, { kind: "work" }>;
 
-export function turnSegments(parts: ConversationPart[], agent?: string | null): TurnSegment[] {
+export function turnSegments(parts: ConversationPart[], separateUpdates = false): TurnSegment[] {
   const segments: TurnSegment[] = [];
   parts.forEach((part, index) => {
     const last = segments.at(-1);
-    if (agent === "codex" && isProse(part) && part.phase === "commentary") {
+    if (separateUpdates && isProse(part) && part.phase === "commentary") {
       if (last?.kind === "commentary") last.parts.push(part);
       else segments.push({ kind: "commentary", start: index, parts: [part] });
     } else if (isAnswer(part)) {
@@ -122,16 +122,20 @@ function categorize(name: string): WorkCategory {
 
 export function workSummary(parts: readonly ConversationPart[]): string {
   const counts: Record<WorkCategory, number> = { edit: 0, read: 0, command: 0, other: 0 };
+  let updates = 0;
   for (const part of parts) {
+    if (isProse(part) && part.phase === "commentary") updates++;
     if (part.kind !== "tool") continue;
     // a todo update is the plan, pinned under the chat, not an edit: TodoWrite would match /write/
     if (!part.skill && !isTodoTool(part.name)) counts[categorize(part.name)] += 1;
   }
   const skills = turnSkills(parts).length;
-  return [...(skills > 0 ? [t(skills === 1 ? "{n} skill" : "{n} skills", { n: skills })] : []), ...(Object.keys(counts) as WorkCategory[])
+  const summary = (Object.keys(counts) as WorkCategory[])
     .filter((category) => counts[category] > 0)
-    .map((category) => t(CATEGORY_LABEL[category][counts[category] === 1 ? 0 : 1], { n: counts[category] }))]
-    .join(" · ");
+    .map((category) => t(CATEGORY_LABEL[category][counts[category] === 1 ? 0 : 1], { n: counts[category] }));
+  if (skills > 0) summary.unshift(t(skills === 1 ? "{n} skill" : "{n} skills", { n: skills }));
+  if (updates > 0) summary.push(t(updates === 1 ? "{n} progress update" : "{n} progress updates", { n: updates }));
+  return summary.join(" · ");
 }
 
 export function workFailed(parts: readonly ConversationPart[]): number {

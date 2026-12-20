@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act, createElement, memo, StrictMode } from "react";
 import { openPage, type Page } from "./page.fixture.ts";
-import { COMPOSER_ARTIFACTS_STORAGE_KEY, ENTER_SENDS_STORAGE_KEY, enterSendsOn, KEY_BAR_CUSTOM_STYLE_STORAGE_KEY, KEY_BAR_OWN_STORAGE_KEY, KEY_BAR_REVISION_STORAGE_KEY, KEY_BAR_STORAGE_KEY, PHONE_TABS_STORAGE_KEY, SettingsProvider, SIDEBAR_LIST_SWITCH_STORAGE_KEY, SIDEBAR_LISTS_STORAGE_KEY, useSettings, VOICE_ENGINE_STORAGE_KEY } from "./settings.ts";
+import { COMPOSER_ARTIFACTS_STORAGE_KEY, ENTER_SENDS_STORAGE_KEY, enterSendsOn, FOLD_UPDATES_STORAGE_KEY, FOLD_WORK_STORAGE_KEY, KEY_BAR_CUSTOM_STYLE_STORAGE_KEY, KEY_BAR_OWN_STORAGE_KEY, KEY_BAR_REVISION_STORAGE_KEY, KEY_BAR_STORAGE_KEY, PHONE_TABS_STORAGE_KEY, SettingsProvider, SIDEBAR_LIST_SWITCH_STORAGE_KEY, SIDEBAR_LISTS_STORAGE_KEY, useSettings, VOICE_ENGINE_STORAGE_KEY } from "./settings.ts";
 import { shallowEqual, useResolvedLanguage, useSettingsSelector, useSettingsStore } from "./settingsSelectors.ts";
 import { useLocale, useT } from "./i18n.ts";
 import { DEFAULT_SETTINGS, type Settings } from "./settings-model.ts";
@@ -61,6 +61,19 @@ describe("settings across tabs", () => {
 
     expect(settings.shortcutOverrides).toEqual({ palette: "ctrl+k" });
     expect(settings.terminalFontSize).toBe(DEFAULT_SETTINGS.terminalFontSize);
+    expect(writes).toBe(0);
+  });
+
+  it("takes both Collapse work values when either key changes in another tab", async () => {
+    await open();
+    writeRecord(FOLD_UPDATES_STORAGE_KEY, "true");
+    await storage(FOLD_UPDATES_STORAGE_KEY);
+    expect([settings.foldWork, settings.foldUpdates]).toEqual([true, true]);
+
+    writeRecord(FOLD_WORK_STORAGE_KEY, "false");
+    writeRecord(FOLD_UPDATES_STORAGE_KEY, "false");
+    await storage(FOLD_WORK_STORAGE_KEY);
+    expect([settings.foldWork, settings.foldUpdates]).toEqual([false, false]);
     expect(writes).toBe(0);
   });
 

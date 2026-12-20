@@ -86,7 +86,11 @@ try {
   } });
   browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
   const page = await browser.newPage(); page.setDefaultTimeout(10_000);
-  await page.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" })));
+  await page.addInitScript(() => {
+    localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" }));
+    // The run-split case below exercises the reader's choice to group updates with commands.
+    localStorage.setItem("ovis:fold-updates", "true");
+  });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.port}`);

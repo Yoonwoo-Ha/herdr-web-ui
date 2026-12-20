@@ -56,8 +56,14 @@ export function ChatPage() {
         {!phone && <SettingsRow icon={MoveHorizontal} label={t("Chat width")} description={t("How wide the conversation and the message box may run on a large screen. A pane narrower than that is not affected.")} wide reset={["chatWidth"]}>
           <Segmented label={t("Chat width")} value={settings.chatWidth} onChange={(chatWidth) => update({ chatWidth })} options={CHAT_WIDTHS.map((chatWidth) => ({ value: chatWidth, label: t(chatWidth === "narrow" ? "Narrow" : chatWidth === "wide" ? "Wide" : chatWidth === "full" ? "Full" : "Default") }))} />
         </SettingsRow>}
-        <SettingsRow icon={ListCollapse} label={t("Collapse work")} description={t("On this device, the work an agent does in a reply (commands, file reads and edits) starts folded to one line, also while it is still running. Work that waits for your answer stays open.")} reset={["foldWork"]}>
-          <Toggle label={t("Collapse work")} checked={settings.foldWork} onChange={(foldWork) => update({ foldWork })} />
+        <SettingsRow icon={ListCollapse} label={t("Collapse work")} description={t("Group commands, file reads and edits on this device. You can include progress updates. Replies stay visible.")} wide reset={["foldWork", "foldUpdates"]}>
+          <Segmented label={t("Collapse work")} value={!settings.foldWork ? "off" : settings.foldUpdates ? "updates" : "commands"}
+            onChange={(mode) => update(() => ({ foldWork: mode !== "off", foldUpdates: mode === "updates" }))}
+            options={[
+              { value: "off", label: t("Off") },
+              { value: "commands", label: phone ? t("Commands") : t("Commands only"), name: t("Commands only") },
+              { value: "updates", label: phone ? t("+ Updates") : t("Commands & updates"), name: t("Commands & updates") },
+            ] as const} />
         </SettingsRow>
       </SettingsGroup>
 

@@ -80,6 +80,8 @@ export const CHAT_KO: Record<string, string> = {
   "{n} edits": "편집 {n}개",
   "{n} file read": "파일 읽기 {n}개",
   "{n} file reads": "파일 읽기 {n}개",
+  "{n} progress update": "진행 메시지 {n}개",
+  "{n} progress updates": "진행 메시지 {n}개",
   "{n} command": "명령 {n}개",
   "{n} commands": "명령 {n}개",
   "{n} other tool": "기타 도구 {n}개",

@@ -80,6 +80,8 @@ export const CHAT_JA: Record<string, string> = {
   "{n} edits": "編集 {n} 件",
   "{n} file read": "ファイル読み取り {n} 件",
   "{n} file reads": "ファイル読み取り {n} 件",
+  "{n} progress update": "進捗 {n} 件",
+  "{n} progress updates": "進捗 {n} 件",
   "{n} command": "コマンド {n} 件",
   "{n} commands": "コマンド {n} 件",
   "{n} other tool": "その他のツール {n} 件",

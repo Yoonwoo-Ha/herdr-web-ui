@@ -35,8 +35,8 @@ function sanitizeHistoryTurn(turn: ConversationTurn): { turn: ConversationTurn; 
 
 export function CodexHistoryDialog({ paneId, onClose }: { paneId: string; onClose: () => void }) {
   const t = useT();
-  const { showThinking, expandThinking, foldWork } = useSettingsSelector(
-    (s) => ({ showThinking: s.showThinking, expandThinking: s.expandThinking, foldWork: s.foldWork }),
+  const { showThinking, expandThinking, foldWork, foldUpdates } = useSettingsSelector(
+    (s) => ({ showThinking: s.showThinking, expandThinking: s.expandThinking, foldWork: s.foldWork, foldUpdates: s.foldUpdates }),
     shallowEqual,
   );
   const { fetchCodexHistoryView } = useMachineApi();
@@ -162,6 +162,7 @@ export function CodexHistoryDialog({ paneId, onClose }: { paneId: string; onClos
                                         showThinking={showThinking}
                                         expandThinking={expandThinking}
                                         foldWork={foldWork}
+                                        foldUpdates={foldUpdates}
                                         requestDetails
                                       />
                                     )}

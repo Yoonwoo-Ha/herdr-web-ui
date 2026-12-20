@@ -322,6 +322,7 @@ describe("settings saved across app versions", () => {
     ["composerAttachLongPaste", "ovis:composer-attach-long-paste", true, false],
     ["expandThinking", "ovis:expand-thinking", false, true],
     ["foldWork", "ovis:fold-work", true, false],
+    ["foldUpdates", "ovis:fold-updates", false, true],
     ["filesPanel", "ovis:files-panel", false, true],
     ["reuseExternalLinkTab", "ovis:reuse-external-link-tab", false, true],
   ] satisfies SeparateSetting[];
@@ -623,7 +624,7 @@ it("accepts only booleans for switches and keeps device choices local", () => {
   const switches = [
     ["device", false, [
       "releasePaneAway", "followHerdrFocus", "codexDrag", "sidebarPeek", "herdrPrefixKeys", "sidebarBackgroundWorkspaces",
-      "composerArtifacts", "composerPasteSend", "expandThinking", "keepScreenOn", "terminalKeyboardOnRequest",
+      "composerArtifacts", "composerPasteSend", "expandThinking", "foldUpdates", "keepScreenOn", "terminalKeyboardOnRequest",
       "terminalFoldKeyBar", "chatKeyRow", "terminalDoubleTapPaste", "keyBarHaptics", "terminalAttachButton",
       "suggestionChip", "alertSound", "wrapCode", "filesPanel", "reuseExternalLinkTab",
     ]],

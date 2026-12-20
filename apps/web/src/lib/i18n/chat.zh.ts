@@ -80,6 +80,8 @@ export const CHAT_ZH: Record<string, string> = {
   "{n} edits": "{n} 次编辑",
   "{n} file read": "读取 {n} 个文件",
   "{n} file reads": "读取 {n} 个文件",
+  "{n} progress update": "{n} 条进度消息",
+  "{n} progress updates": "{n} 条进度消息",
   "{n} command": "{n} 条命令",
   "{n} commands": "{n} 条命令",
   "{n} other tool": "{n} 个其他工具",

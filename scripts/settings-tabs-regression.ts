@@ -31,13 +31,27 @@ export async function checkSettingsAcrossTabs(browser: Browser, origin: string):
     await tabA.keyboard.press("ControlOrMeta+Shift+Comma");
     await openSettingsPage(tabA, "Chat");
     await tabA.getByRole("group", { name: "Chat width", exact: true }).getByRole("button", { name: "Wide", exact: true }).click();
-    await tabA.getByRole("switch", { name: "Collapse work", exact: true }).click();
+    const collapse = (page: Page) => page.getByRole("group", { name: "Collapse work", exact: true });
+    // Another tab saved Commands & updates, but its storage event has not reached this tab yet.
+    await tabA.evaluate(() => localStorage.setItem("ovis:fold-updates", "true"));
+    await collapse(tabA).getByRole("button", { name: "Off", exact: true }).click();
+    await collapse(tabA).getByRole("button", { name: "Commands only", exact: true }).click();
+    assert.equal(await tabA.evaluate(() => localStorage.getItem("ovis:fold-updates")), "false", "Commands only replaces the other tab’s stored choice");
+    await tabB.bringToFront();
+    await tabB.keyboard.press("ControlOrMeta+Shift+Comma");
+    await openSettingsPage(tabB, "Chat");
+    await collapse(tabB).getByRole("button", { name: "Commands only", pressed: true }).waitFor();
+    await collapse(tabB).getByRole("button", { name: "Commands & updates" }).click();
+
+    await tabA.bringToFront();
+    await collapse(tabA).getByRole("button", { name: "Commands & updates", pressed: true }).waitFor();
+    await collapse(tabA).getByRole("button", { name: "Off", exact: true }).click();
     await tabA.waitForFunction(() => document.documentElement.dataset["chatWidth"] === "wide" && localStorage.getItem("ovis:fold-work") === "false");
     const fontBefore = (await settingsOf(tabB)).terminalFontSize;
     assert.equal(typeof fontBefore, "number", "tab A's save stored a font size");
 
     await tabB.bringToFront();
-    await tabB.keyboard.press("ControlOrMeta+Shift+Comma");
+    await collapse(tabB).getByRole("button", { name: "Off", exact: true, pressed: true }).waitFor();
     await openSettingsPage(tabB, "Appearance");
     await tabB.getByRole("button", { name: "Increase terminal font size", exact: true }).click();
     await tabB.waitForFunction((before) => {

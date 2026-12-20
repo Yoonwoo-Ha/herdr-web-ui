@@ -44,7 +44,7 @@ describe("live elapsed time", () => {
 const text = (value: string): ConversationPart => ({ kind: "text", text: value });
 const tool = (command: string): ConversationPart => ({ kind: "tool", name: "Bash", summary: command, input: JSON.stringify({ command }), output: "" });
 
-type Folds = { agent?: string; showThinking?: boolean; expandThinking?: boolean; foldWork?: boolean; requestDetails?: boolean };
+type Folds = { agent?: string; showThinking?: boolean; expandThinking?: boolean; foldWork?: boolean; foldUpdates?: boolean; requestDetails?: boolean };
 
 const render = (parts: ConversationPart[], state: { live: boolean; waiting?: boolean; arrived?: boolean }, role: ConversationTurn["role"] = "assistant", folds: Folds = {}, memory?: ChatRowMemory): string => {
   const turn: ConversationTurn = { role, ts: "2026-01-01T12:00:00Z", end_ts: "2026-01-01T12:01:00Z", parts };
@@ -208,17 +208,18 @@ describe("the folds Settings → Chat starts a turn with", () => {
     });
   });
 
-  it("keeps Codex updates visible between groups of commands while only the latest group runs", () => {
+  const agents = ["codex", "claude", "copilot", "muse", "another-agent"];
+  it.each(agents)("shows %s updates between command groups during and after a turn", (agent) => {
     const parts = [commentary("Checking **inputs**."), tool("ls"), tool("pwd"), commentary("Testing next."), tool("bun test")];
-    const running = render(parts, { live: true }, "assistant", { agent: "codex" });
+    const running = render(parts, { live: true }, "assistant", { agent });
     expect(titles(running)).toEqual(["Worked", "Working…"]);
     expect(expanded(running)).toEqual([false, true]);
     expect(running).toContain("2 commands");
     expect(running).not.toContain("chat-agent-meta");
-    const folded = render(parts, { live: true }, "assistant", { agent: "codex", foldWork: true });
+    const folded = render(parts, { live: true }, "assistant", { agent, foldWork: true });
     expect(expanded(folded)).toEqual([false, false]);
-    expect(expanded(render(parts, { live: false }, "assistant", { agent: "codex" }))).toEqual([false, false]);
-    const settled = render([...parts, text("Done.")], { live: false }, "assistant", { agent: "codex" });
+    expect(expanded(render(parts, { live: false }, "assistant", { agent }))).toEqual([false, false]);
+    const settled = render([...parts, text("Done.")], { live: false }, "assistant", { agent });
     for (const html of [running, folded, settled]) {
       const order = ["Checking ", "2 commands", "Testing next.", "1 command"].map(word => html.indexOf(word));
       expect(order.every((pos, i) => pos >= 0 && (!i || pos > order[i - 1]!))).toBe(true);
@@ -226,7 +227,30 @@ describe("the folds Settings → Chat starts a turn with", () => {
     }
     expect(titles(settled)).toEqual(["Worked", "Worked for 1m"]);
     expect(expanded(settled)).toEqual([false, false]);
-    expect(titles(render(parts, { live: true }, "assistant", { agent: "claude" }))).toEqual(["Working…"]);
+  });
+
+  it.each(agents)("folds %s updates with their commands without folding the final answer", (agent) => {
+    const parts = [tool("ls"), commentary("Checking inputs."), tool("pwd"), commentary("Running tests.")];
+    const folds = { agent, foldWork: true, foldUpdates: true };
+    const running = render(parts, { live: true }, "assistant", folds);
+    const settled = render([...parts, text("All tests passed.")], { live: false }, "assistant", folds);
+    for (const html of [running, settled]) {
+      expect(expanded(html)).toEqual([false]);
+      expect(html).toContain("2 commands · 2 progress updates");
+      expect(html).not.toContain("Checking inputs.");
+      expect(html).not.toContain("Running tests.");
+    }
+    expect(settled).toContain("All tests passed.");
+    expect(settled).toContain("chat-agent-meta");
+    expect(render(parts, { live: true }, "assistant", { ...folds, foldWork: false })).toContain("Checking inputs.");
+  });
+
+  it("keeps ordinary text between commands visible even when updates are folded", () => {
+    const parts = [tool("ls"), text("Save the current folder."), tool("pwd"), { ...text("Done."), phase: "final_answer" as const }];
+    const html = render(parts, { live: false }, "assistant", { agent: "gemini", foldWork: true, foldUpdates: true });
+    expect(expanded(html)).toEqual([false, false]);
+    expect(html).toContain("Save the current folder.");
+    expect(html).toContain("Done.");
   });
 
   it("moves the activity indicator below the latest Codex update when no new tool has started", () => {
@@ -267,7 +291,9 @@ describe("the folds Settings → Chat starts a turn with", () => {
     expect(expanded(render(parts, { live: true, waiting: true }, "assistant", { foldWork: true }))).toEqual([false]);
     expect(expanded(render([...parts, commentary("Still looking.")], { live: false }, "assistant", { foldWork: true }))).toEqual([false]);
     expect(expanded(render(parts, { live: true }))).toEqual([true]);
-    expect(expanded(render([...parts, commentary("Still looking.")], { live: false }))).toEqual([true]);
+    const done = render([...parts, commentary("Still looking.")], { live: false });
+    expect(expanded(done)).toEqual([false]);
+    expect(done).toContain("Still looking.");
   });
 
   it("starts the agent's reasoning open with Expand thinking on, and folded otherwise (#2346)", () => {
@@ -462,15 +488,31 @@ describe("an agent turn's folded work, drawn again", () => {
     else Reflect.deleteProperty(globalThis, "ResizeObserver");
   });
 
+  const withUpdates = { foldWork: true, foldUpdates: true };
+
+  it("can read a folded update and switch back to showing updates separately", async () => {
+    const parts = [tool("ls"), commentary("Checking inputs."), tool("pwd"), answer("Done.")];
+    await draw(parts, { agent: "claude", ...withUpdates });
+    expect(opened()).toEqual(["false"]);
+    expect(page.container.textContent).not.toContain("Checking inputs.");
+    await toggle(0);
+    expect(page.one(".work-narration").textContent).toContain("Checking inputs.");
+    await toggle(0);
+    await draw(parts, { agent: "claude", foldWork: true });
+    expect(opened()).toEqual(["false", "false"]);
+    expect(page.container.textContent).toContain("Checking inputs.");
+    expect(page.container.textContent).toContain("Done.");
+  });
+
   it("keeps a block folded when the words before its tools join it (#2063)", async () => {
     for (const [before, after] of [[text("Checking."), commentary("Checking.")], [commentary(""), commentary("Checking.")]] as const) {
       memory = { toggles: new Map(), outputs: new Map(), runs: new Map(), dormant: new Map() };
       await draw([before, tool("ls")]);
       await toggle(0);
       expect(opened()).toEqual(["false"]);
-      await draw([after, tool("ls")]);
+      await draw([after, tool("ls")], withUpdates);
       expect(opened()).toEqual(["false"]);
-      await remount([after, tool("ls")]);
+      await remount([after, tool("ls")], withUpdates);
       expect(opened()).toEqual(["false"]);
       await page.render(null);
     }
@@ -482,9 +524,9 @@ describe("an agent turn's folded work, drawn again", () => {
     expect(opened()).toEqual(["true"]);
     await toggle(0);
     expect(opened()).toEqual(["false"]);
-    await draw([reasoning, commentary("Checking."), tool("ls")]);
+    await draw([reasoning, commentary("Checking."), tool("ls")], withUpdates);
     expect(opened()).toEqual(["false"]);
-    await remount([reasoning, commentary("Checking."), tool("ls")]);
+    await remount([reasoning, commentary("Checking."), tool("ls")], withUpdates);
     expect(opened()).toEqual(["false"]);
     await draw([reasoning, answer("Checking."), tool("ls")]);
     expect(opened()).toEqual(["false"]);
@@ -494,7 +536,9 @@ describe("an agent turn's folded work, drawn again", () => {
 
   it("keeps a block's fold while its run is hidden reasoning alone, until it draws again", async () => {
     const reasoning: ConversationPart = { kind: "thinking", text: "Weighing it." };
-    await draw([commentary("Checking."), reasoning]);
+    await draw([commentary("Checking."), reasoning], withUpdates);
+    await toggle(0);
+    expect(opened()).toEqual(["true"]);
     await toggle(0);
     expect(opened()).toEqual(["false"]);
     await draw([answer("Checking."), reasoning]);
@@ -508,15 +552,15 @@ describe("an agent turn's folded work, drawn again", () => {
   });
 
   it("keeps a merged block's fold when a part leaves it", async () => {
-    await draw([tool("ls"), text("One shelf."), commentary("Checking it.")]);
-    expect(opened()).toEqual(["false", "true"]);
-    await toggle(1);
-    await toggle(1);
-    await draw([tool("ls"), commentary("One shelf."), commentary("Checking it.")]);
+    await draw([tool("ls"), text("One shelf."), commentary("Checking it.")], withUpdates);
+    expect(opened()).toEqual(["false", "false"]);
+    await toggle(0);
+    expect(opened()).toEqual(["true", "false"]);
+    await draw([tool("ls"), commentary("One shelf."), commentary("Checking it.")], withUpdates);
     expect(opened()).toEqual(["true"]);
     await toggle(0);
     expect(opened()).toEqual(["false"]);
-    await draw([tool("ls"), commentary("One shelf."), answer("Checking it.")]);
+    await draw([tool("ls"), commentary("One shelf."), answer("Checking it.")], withUpdates);
     expect(opened()).toEqual(["false"]);
     await remount([tool("ls"), commentary("One shelf."), answer("Checking it.")]);
     expect(opened()).toEqual(["false"]);

@@ -69,8 +69,8 @@ describe("turnSegments", () => {
     for (const first of choices("first")) for (const middle of choices("middle")) for (const last of choices("last")) {
       const input = [first, middle, last];
       const expected = input.filter((part) => part.kind !== "text" || part.text !== " \t");
-      for (const agent of [undefined, "codex"]) {
-        expect(turnSegments(input, agent).flatMap((run) => run.parts)).toEqual(expected);
+      for (const separateUpdates of [false, true]) {
+        expect(turnSegments(input, separateUpdates).flatMap((run) => run.parts)).toEqual(expected);
       }
     }
   });
@@ -201,6 +201,12 @@ describe("workBlockStartsOpen", () => {
 });
 
 describe("workSummary", () => {
+  it("counts progress messages in the group, including an update with no commands", () => {
+    const update = { ...text("Checking files"), phase: "commentary" as const };
+    expect(workSummary([update])).toBe("1 progress update");
+    expect(workSummary([update, tool("Bash"), update, text("Done")])).toBe("1 command · 2 progress updates");
+  });
+
   it("counts by what the reader cares about, singular and plural", () => {
     expect(workSummary([tool("Edit"), tool("Write"), tool("read"), tool("Bash"), tool("WebFetch")])).toBe("2 edits · 1 file read · 1 command · 1 other tool");
   });
