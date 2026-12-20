@@ -8,7 +8,7 @@ import type { PaneProcessInfo } from "../../../../packages/protocol/runtime-api.
 import { paneProcessInfo, snapshotProcessInfo } from "../../herdr/client.ts";
 import { recentProcessTable } from "../common/agent-processes.ts";
 import { processAlive, processStartedAt, processStartedAtAsync } from "../../platform/process-start.ts";
-import { descendantProcesses, type ProcessRow } from "../../platform/windows-processes.ts";
+import { descendantProcesses, freshWindowsProcessTableEntry, tryWindowsProcessTable, windowsTableWatermark, type ProcessRow } from "../../platform/windows-processes.ts";
 import { userHome } from "../../../../packages/protocol/user-home.ts";
 
 const OMO_PROCESS = /(^|\/)omo(\.js)?$|\/omo-ai\//;
@@ -383,6 +383,9 @@ const PACKAGE_RUNNER = /\/(npm|npx)-cli\.js$/i;
 const CONSOLE_HOST = /(^|\/)(conhost|openconsole)(\.exe)?(\s|$)/i;
 /** what herdr may name as a Windows pane's launcher in front of OmO (#886); never another agent */
 const NAMED_LAUNCHER = /(^|\/)pi$/i;
+/** a launcher herdr names for the pane (`named`, its foreground list), not one it found nowhere */
+const namedLauncher = (named: ReadonlySet<number>, entry: { pid: number; argv: readonly string[] }): boolean =>
+  named.has(entry.pid) && NAMED_LAUNCHER.test(windowsPath(entry.argv[0] ?? ""));
 
 /** A shell or a JS package runner (`cmd /c omo.cmd`, `node …/npx-cli.js omo-ai`): it starts a program and is nothing itself. */
 function isLaunchStep(argv: readonly string[]): boolean {
@@ -425,7 +428,7 @@ export function withOmoDescendants(info: ProcessInfo, rows: readonly ProcessRow[
     for (let at = parentOf.get(pid), steps = 0; at !== shell; at = parentOf.get(at!), steps++) {
       const step = at === undefined ? undefined : byPid.get(at);
       if (step === undefined || steps > below.length || ownConsole.has(step.pid)) return false;
-      const launcher = named.has(step.pid) && NAMED_LAUNCHER.test(windowsPath(step.argv[0] ?? ""));
+      const launcher = namedLauncher(named, step);
       if (!launcher && !isOmoProcess(step.argv) && !isLaunchStep(step.argv)) return false;
     }
     return true;
@@ -436,13 +439,56 @@ export function withOmoDescendants(info: ProcessInfo, rows: readonly ProcessRow[
   return omo.length === 0 ? info : { ...info, process_info: { ...info?.process_info, foreground_processes: [...foreground, ...omo] } };
 }
 
-export const processInfo = async (paneId: string, known?: PaneProcessInfo): Promise<ProcessInfo> => {
+export const processInfo = async (paneId: string, known?: PaneProcessInfo,
+  table: () => Promise<ProcessRow[] | null> = recentProcessTable): Promise<ProcessInfo> => {
   const [info, rows] = await Promise.all([
     known !== undefined ? Promise.resolve({ process_info: known }) : paneProcessInfo(paneId).then((process_info) => ({ process_info }), () => null),
-    process.platform === "win32" ? recentProcessTable() : Promise.resolve([]),
+    process.platform === "win32" ? table() : Promise.resolve([]),
   ]);
-  return withOmoDescendants(info, rows, processAlive);
+  return withOmoDescendants(info, rows ?? [], processAlive);
 };
+
+/**
+ * Whether one omo process in the pane holds `sessionId` now, found as discovery finds one (processInfo), but from a
+ * process table read after this call rather than the one discovery shares for a few seconds: on Windows the tracker's
+ * session is that cache's answer, and an OmO that left the pane since is not taken for it (#7039). There its holder
+ * record counts only with the start that table reads for the pid (heldSessionIds), so the record of an earlier process
+ * at a reused pid does not; and an agent program below the pane's shell outside that OmO's own tree (what it runs, and
+ * an omo shim or the launcher herdr names that started it) may be the one reading the input, so it leaves the OmO
+ * unproven. `agentProgram` names another agent's program, as the caller knows them.
+ */
+export async function omoHoldsNow(pane: HerdrPane, sessionId: string, agentProgram: (argv: readonly string[]) => boolean,
+  home = userHome()): Promise<boolean> {
+  const windows = process.platform === "win32";
+  const after = windowsTableWatermark();
+  const table = windows ? freshWindowsProcessTableEntry(() => tryWindowsProcessTable(), after).rows.then((rows) => rows ?? []) : Promise.resolve([]);
+  const [info, rows] = await Promise.all([processInfo(pane.pane_id, undefined, () => table), table]);
+  const started = new Map(rows.map((row) => [row.pid, row.started ?? null]));
+  const startOf = windows ? (pid: number) => started.get(pid) ?? null : processStartedAt;
+  const holders = resolvePaneRuntime(pane, info, home, processEnviron, startOf).omos
+    .filter(({ identity }) => identity.held && identity.heldIds.includes(sessionId));
+  // one process, holding that session alone: two held ids are ambiguous, as omoForegroundSession reads them
+  if (holders.length !== 1 || new Set(holders[0]!.identity.heldIds).size !== 1) return false;
+  if (!windows) return true;
+  const shell = info?.process_info?.shell_pid;
+  if (shell == null) return false;
+  const holder = holders[0]!.process.pid;
+  const own = new Set([holder, ...descendantProcesses(rows, holder).map((entry) => entry.pid)]);
+  const named = new Set((info?.process_info?.foreground_processes ?? []).map((entry) => entry.pid));
+  const parentOf = new Map(rows.map((row) => [row.pid, row.parent]));
+  const launchers = new Set<number>();
+  for (let at = parentOf.get(holder), steps = 0; at !== undefined && at !== shell && steps < rows.length; at = parentOf.get(at), steps++) launchers.add(at);
+  return descendantProcesses(rows, shell).every((entry) => {
+    if (own.has(entry.pid)) return true;
+    // the OmO's own launch chain may hold an omo shim (Bun's omo.exe) or the launcher herdr names (withOmoDescendants);
+    // any other agent program may read the input
+    if (launchers.has(entry.pid) && (isOmoProcess(entry.argv) || namedLauncher(named, entry))) return true;
+    // a process whose program could not be read at all (its handle would not open) may be any agent: as windowsShellIdle
+    // takes it for a busy shell, it proves nothing
+    if (!entry.argv[0]) return false;
+    return !isOmoProcess(entry.argv) && !agentProgram(entry.argv);
+  });
+}
 
 /**
  * When each foreground process of `infos` started, read before the checks that compare it, without holding the

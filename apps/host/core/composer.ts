@@ -26,6 +26,9 @@ import type { CommandSend } from "../panes/outcome.ts";
 import { commandDataRoute, sendCommandAsData } from "../panes/command-data-send.ts";
 import { processStartedAt } from "../platform/process-start.ts";
 import { isOmpProcess, ompLoadsIntegration } from "../agents/omp/omp.ts";
+import { omoHoldsNow } from "../agents/omo/omo.ts";
+import { isPiProcess } from "../agents/pi/pi.ts";
+import { processAgent } from "../../../packages/hc/agent-identity.ts";
 import { processEnviron } from "../platform/process-env.ts";
 import { CLAUDE_CLEAR_INPUT_KEYS, claudeBoxRows, claudeClearableDraft, claudeDraftRows, claudeFoldedPasteMatches, claudeWrappedPasteMatches, claudeInputBoxContent, claudeInputDraft, isClaudeHeld, foldedPlaceholder, claudeInputEmpty, claudeRestoredDraft, claudeRewindOpen, claudeSendAnywayBox, claudeSendAnywayMatches, historyEndShowsLive, sameAnsiBottom, samePlainBottom, viewportShowsLive } from "../agents/claude/claude-input.ts";
 import { hermesInputDraft } from "../agents/hermes/hermes-input.ts";
@@ -116,6 +119,15 @@ export const closeBackslash = (agent: string | null, text: string): string =>
 export const OMP_STARTUP_MS = 30_000;
 
 export const OMP_REPORT_POLL_MS = 250;
+
+/**
+ * The longest the Pi guard waits for its fresh look at an OmO (omoHoldsNow) before it refuses as for a Pi. Windows' process
+ * table takes milliseconds natively and about 1.3 s through PowerShell (#5555); a host slower than this gets no paste.
+ */
+export const OMO_EVIDENCE_MS = 3_000;
+
+/** A Windows process that runs an agent's program, by the catalog's names (processAgent) and Pi's npm entry, which they miss. */
+const otherAgentProgram = (argv: readonly string[]): boolean => isPiProcess(argv) || processAgent(argv, "windows") !== null;
 
 /**
  * omp (18.12.3) draws its input box before it takes an Enter: it connects its submit handler only once
@@ -561,6 +573,12 @@ export function maskedPrompt(screen: string, cols: number | undefined): boolean 
 interface Submission {
   /** The pending router sends Pi through the branch-bound writer. It cannot use this generic fallback. */
   nonPiOnly?: boolean;
+  /**
+   * What the pending router verified this send for. herdr labels an idle OmO `pi`, and on Windows no held OmO process is
+   * found in front to say otherwise (#7039): the same terminal as an OmO is that OmO, not a Pi, while a fresh look at the
+   * pane's processes finds an omo there holding the session the send was verified for (omoHoldsNow).
+   */
+  verified?: Pick<PendingIdentity, "agent" | "terminalId" | "omoSession"> | undefined;
   clearDraft?: string | undefined;
   confirmation?: { draft: string | null; identity: PendingIdentity; box?: string | null } | undefined;
   sendAnyway?: boolean;
@@ -578,7 +596,7 @@ interface Submission {
 
 export function createSubmitText({ currentLifetime, options, lastTyped, attachments, terminalAttach, SUBMIT_DEADLINE_MS, TYPED_SETTLE_MS, DRAFT_CLEAR_WAIT_MS, DRAFT_CLEAR_POLL_MS, SUBMIT_DELAY_MS }: {
   currentLifetime?: () => string | undefined;
-  options: { submitDeadlineMs?: number; submitDelayMs?: number; submitWait?: ((ms: number) => Promise<void>) | undefined; ompReportPollMs?: number; ompStartupMs?: number; openCodeStateDir?: string };
+  options: { submitDeadlineMs?: number; submitDelayMs?: number; submitWait?: ((ms: number) => Promise<void>) | undefined; ompReportPollMs?: number; ompStartupMs?: number; omoEvidenceMs?: number; openCodeStateDir?: string };
   lastTyped: Map<string, number>;
   attachments: ReadonlyMap<string, { cols: number }>;
   terminalAttach: () => Promise<boolean>;
@@ -638,6 +656,20 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
         throw withCheck(new HerdrError("pending_target_changed", "The pane changed. Check the agent session before sending."), "expected-target-mismatch");
       }
     };
+    const verified = submission.verified;
+    // the fresh look ends by OMO_EVIDENCE_MS and the send's own deadline, whichever is first; one that does not is no proof
+    const omoNow = async (pane: HerdrPane, session: string): Promise<boolean> => {
+      const bound = Math.max(0, Math.min(options.omoEvidenceMs ?? OMO_EVIDENCE_MS, arrivedAt + (options.submitDeadlineMs ?? SUBMIT_DEADLINE_MS) - Date.now()));
+      const cutoff = Date.now() + bound;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<false>((done) => { timer = setTimeout(done, bound, false); });
+      // the look's own synchronous work (the native table read, holder files) holds the timer back: a late answer is none
+      try { return await Promise.race([omoHoldsNow(pane, session, otherAgentProgram).catch(() => false), late]) && Date.now() <= cutoff; }
+      finally { clearTimeout(timer); }
+    };
+    const nowPi = async (pane: HerdrPane | undefined): Promise<boolean> => await paneIs(pane, "pi")
+      && !(verified?.agent === "omo" && verified.omoSession != null && pane?.terminal_id === verified.terminalId
+        && await omoNow(pane, verified.omoSession));
     const unsupported = () => new HerdrError("session_target_unsupported", "This operation cannot address the selected conversation. Nothing was sent.");
     if (expectedTarget !== undefined && (!agentOnly || fromTerminal || sendAnyway || clearDraft !== undefined)) throw unsupported();
     let clearedDraft = false;
@@ -747,7 +779,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
         if (agyTarget === null || (agyTarget !== undefined && identity?.agent !== "agy")) {
           throw withCheck(new HerdrError("pending_target_changed", "The pane changed. Check the agent session before sending."), "agy-selection-changed");
         }
-        if (submission.nonPiOnly && await paneIs(pane, "pi")) {
+        if (submission.nonPiOnly && await nowPi(pane)) {
           throw withCheck(new HerdrError("pending_target_changed", "The pane now runs Pi. Check its conversation before sending."), "pane-now-pi");
         }
         const sameClaude = (current: PendingIdentity | null): boolean => current?.agent === "claude"
@@ -1182,7 +1214,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
         }
       }
       inTime();
-      if (!fromTerminal && submission.nonPiOnly && await paneIs(await paneGet(paneId), "pi")) {
+      if (!fromTerminal && submission.nonPiOnly && await nowPi(await paneGet(paneId))) {
         throw withCheck(new HerdrError("pending_target_changed", "The pane now runs Pi. Check its conversation before sending."), "pane-now-pi");
       }
       const shaped = await mirrorInput(closeMention(payload), async () => await terminalAttach() ? null : await paneAgentOf(paneId));

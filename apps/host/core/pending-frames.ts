@@ -550,7 +550,7 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
           const standaloneCodexCommand = !arrival.codexServedAtArrival
             && isStandaloneCodexCommand(current?.pane, current?.pane ? prepareCommandSend(current.pane, framed.text) : undefined);
           const turn = await submitText(message.pane_id, framed.text, framed.payload, arrivedAt, message.typed === true, authorize, {
-            nonPiOnly: true, clearDraft: message.clear_draft, confirmation: draftConfirmations.get(client)?.get(message.pane_id), withheld: withheldAction(),
+            nonPiOnly: true, verified: current?.identity, clearDraft: message.clear_draft, confirmation: draftConfirmations.get(client)?.get(message.pane_id), withheld: withheldAction(),
             sendAnyway: message.send_anyway === true, agentOnly, sendNow: message.resend_id !== undefined, afterWriteFailure,
             writer: messageWriter("composer", client, message.pane_id, current?.identity, {
               pane: current?.pane, agentOnly,

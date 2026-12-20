@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
-import { heldOmoProcess, heldRuntime, heldSessionIds, isOmoProcess, omoAgentDir, omoPanes, omoProcessIdentity, omoSessionFolder, omoCandidates, omoTranscriptsOfCwd, selectOmoTranscript, withOmoDescendants, type OmoRuntime, type ProcessInfo } from "./omo.ts";
+import { heldOmoProcess, heldRuntime, heldSessionIds, isOmoProcess, omoAgentDir, omoHoldsNow, omoPanes, omoProcessIdentity, omoSessionFolder, omoCandidates, omoTranscriptsOfCwd, selectOmoTranscript, withOmoDescendants, type OmoRuntime, type ProcessInfo } from "./omo.ts";
 import * as client from "../../herdr/client.ts";
 import * as directory from "../../platform/directory-entries.ts";
 import * as processEnv from "../../platform/process-env.ts";
@@ -14,7 +14,10 @@ import * as processStart from "../../platform/process-start.ts";
 import { holdRecord, holdSession, writeSession } from "./session.fixture.ts";
 import { processStartedAt } from "../../platform/process-start.ts";
 import { parseOmpTranscript } from "../common/transcript-records.ts";
+import * as windowsProcesses from "../../platform/windows-processes.ts";
 import type { ProcessRow } from "../../platform/windows-processes.ts";
+import { isPiProcess } from "../pi/pi.ts";
+import { processAgent } from "../../../../packages/hc/agent-identity.ts";
 
 const runtime = (paneId: string, startedAt: number | null = 10_000, paths: string[] = [], ids: string[] = []): OmoRuntime => ({ paneId, startedAt, paths, ids });
 const files = [
@@ -297,6 +300,37 @@ it("does not list an OmO process twice when herdr already names it", () => {
   const once = withOmoDescendants(launcherInfo, launcherRows);
   expect(withOmoDescendants(once, launcherRows)).toEqual(once);
 });
+
+it("proves an OmO started by the launcher herdr names, and not one with a standalone Pi beside it (#7039)", () => withTempDir("omo-holds-now-", async (home) => {
+  // the launcher fixture above, at numbers no Linux test box hands out (nothing of theirs is read from /proc), each
+  // process with the start a fresh Windows table gives it
+  const far = (pid: number): number => pid >= 10 ? 2_147_483_000 + pid : pid;
+  const started = 1_792_000_000_000;
+  const tree = launcherRows.filter((row) => row.pid !== 13).map((row) => ({ ...row, pid: far(row.pid), parent: far(row.parent), started }));
+  const piBeside = { pid: far(14), parent: far(10), path: "C:\\tools\\pi.exe", commandLine: "pi.exe", started };
+  holdRecord(join(home, ".omo", "agent", "sessions", omoSessionFolder("C:\\work")), "session-123", far(12), { pid: far(12), processStartedAtMs: started, cwd: "C:\\work" });
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { configurable: true, value: "win32" });
+  let rows: ProcessRow[] = tree;
+  const spies = [
+    spyOn(client, "paneProcessInfo").mockResolvedValue({ pane_id: "p", shell_pid: far(10), foreground_processes: [{ pid: far(11), argv: ["C:\\tools\\pi.exe"] }] } as never),
+    spyOn(windowsProcesses, "tryWindowsProcessTable").mockImplementation(async () => rows),
+    spyOn(processStart, "processAlive").mockReturnValue(true),
+    spyOn(processEnv, "processEnviron").mockReturnValue(null),
+  ];
+  const agentProgram = (argv: readonly string[]) => isPiProcess(argv) || processAgent(argv, "windows") !== null;
+  const pane = { pane_id: "p", cwd: "C:\\work" } as HerdrPane;
+  try {
+    windowsProcesses.forgetWindowsProcessTable();
+    expect(await omoHoldsNow(pane, "session-123", agentProgram, home)).toBeTrue();
+    rows = [...tree, piBeside];
+    expect(await omoHoldsNow(pane, "session-123", agentProgram, home)).toBeFalse();
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+    for (const spy of spies) spy.mockRestore();
+    windowsProcesses.forgetWindowsProcessTable();
+  }
+}));
 
 it("reads an OmO holder's chat when sidecars outnumber the session scan limit (#4499)", () => withTempDir("herdr-omo-sidecars-", (rawFolder) => {
   const home = realpathSync(rawFolder);

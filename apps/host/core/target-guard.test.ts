@@ -13,7 +13,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as herdr from "../herdr/client.ts";
 import * as processStart from "../platform/process-start.ts";
+import * as processEnv from "../platform/process-env.ts";
 import * as windowsProcesses from "../platform/windows-processes.ts";
+import { recentProcessTable } from "../agents/common/agent-processes.ts";
 import { FALLBACK_ENTER_WITHHELD_MESSAGE } from "../../../packages/protocol/submit-outcome.ts";
 import * as codexApprovals from "../approvals/codex.ts";
 import * as codexMod from "../agents/codex/codex.ts";
@@ -34,7 +36,7 @@ import { agySteeringPending, interruptCodexSteering } from "../agents/codex/code
 import { connectionData, type Client } from "./connections.ts";
 import { createSubmitText } from "./composer.ts";
 import { createPendingDelivery, type Frame } from "./pending.ts";
-import { captureSubmittedTarget, createTargetWriter, isKnownShellForeground, verifyAgyArrival, verifyCodexArrival, verifyOmoArrival, windowsShellIdle, type SubmittedTarget } from "./target-guard.ts";
+import { captureSubmittedTarget, createTargetWriter, isKnownShellForeground, TARGET_CHANGED_FAULT, verifyAgyArrival, verifyCodexArrival, verifyOmoArrival, windowsShellIdle, type SubmittedTarget } from "./target-guard.ts";
 
 afterEach(() => {
   mock.restore();
@@ -45,9 +47,9 @@ const FACTS = {
   claimed: true, member: true, ready: true, held: false, currentHeld: false, mirror: false, cols: 80,
 };
 
-function submission({ attach = false, clearWait = 10, clearPoll = 5 } = {}) {
+function submission({ attach = false, clearWait = 10, clearPoll = 5, omoEvidenceMs = undefined as number | undefined } = {}) {
   return createSubmitText({
-    options: { submitDelayMs: 0 }, lastTyped: new Map(), attachments: new Map(),
+    options: { submitDelayMs: 0, ...(omoEvidenceMs === undefined ? {} : { omoEvidenceMs }) }, lastTyped: new Map(), attachments: new Map(),
     terminalAttach: async () => attach, SUBMIT_DEADLINE_MS: 5_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
     DRAFT_CLEAR_WAIT_MS: clearWait, DRAFT_CLEAR_POLL_MS: clearPoll,
   });
@@ -1164,6 +1166,227 @@ describe("Unified target guard: arrival capture & transport-boundary enforcement
       Object.defineProperty(process, "platform", platformDesc);
     }
   });
+
+  /**
+   * #7039 as a native Windows PC shows it: herdr labels an idle OmO pane `pi` (its `tokens.app` says `omo`), lists only the
+   * pane's PowerShell in front, and no process start time can be read there, so no held OmO process is ever found. The
+   * OmO runs below that shell (the process table, `windows.rows`, which gives each process's start), and its holder record
+   * names its pid and that start for session A.
+   */
+  const PANE_NOW_PI = "The pane now runs Pi. Check its conversation before sending.";
+  const OMO_STARTED = 1_792_000_000_000;
+  const WINDOWS_SHELL_ROW = { pid: 18040, parent: 1, path: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", commandLine: "powershell.exe" };
+  // pids no Linux test box hands out, so nothing of theirs is read from /proc
+  const WINDOWS_OMO_ROW = { pid: 2147483601, parent: 18040, path: "C:\\Program Files\\nodejs\\node.exe", commandLine: 'node.exe "C:\\npm\\node_modules\\omo-ai\\bin\\omo.js"', started: OMO_STARTED };
+  const WINDOWS_PI_ROW = { pid: 2147483602, parent: 18040, path: "C:\\Program Files\\nodejs\\node.exe", commandLine: 'node.exe "C:\\npm\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js"' };
+  const holdRecord = (home: string, session: string, pid: number, processStartedAtMs: number) => {
+    const holders = join(home, ".omo", "agent", "sessions", omoMod.omoSessionFolder("C:\\work"), "session-holders", session);
+    mkdirSync(holders, { recursive: true });
+    writeFileSync(join(holders, `${pid}.json`), JSON.stringify({ pid, processStartedAtMs, cwd: "C:\\work" }));
+  };
+  async function onWindowsPiLabel(run: (pane: Record<string, unknown>, writes: string[], hooks: { beforeWrite?: () => void },
+    windows: { rows: windowsProcesses.ProcessRow[]; read: () => Promise<windowsProcesses.ProcessRow[] | null>; reads: number; home: string }) => Promise<void>): Promise<void> {
+    const platformDesc = Object.getOwnPropertyDescriptor(process, "platform")!;
+    const profile = process.env["USERPROFILE"];
+    const home = mkdtempSync(join(tmpdir(), "ovis-7039-"));
+    Object.defineProperty(process, "platform", { configurable: true, value: "win32" });
+    process.env["USERPROFILE"] = home;
+    windowsProcesses.forgetWindowsProcessTable();
+    try {
+      holdRecord(home, "session-A", WINDOWS_OMO_ROW.pid, OMO_STARTED);
+      const pane = {
+        pane_id: "p", terminal_id: "t1", workspace_id: "w", tab_id: "t", agent: "pi", agent_status: "idle", agent_session: null,
+        cwd: "C:\\work", tokens: { app: "omo" }, terminal_title: "OmO - work", focused: false, revision: 0,
+      };
+      const writes: string[] = [];
+      const hooks: { beforeWrite?: () => void } = {};
+      const windows = {
+        rows: [WINDOWS_SHELL_ROW, WINDOWS_OMO_ROW] as windowsProcesses.ProcessRow[], reads: 0, home,
+        read: async (): Promise<windowsProcesses.ProcessRow[] | null> => [...windows.rows],
+      };
+      spyOn(herdr, "paneGet").mockImplementation(async () => ({ ...pane }) as never);
+      spyOn(herdr, "paneRead").mockResolvedValue({ text: "" } as never);
+      spyOn(herdr, "paneProcessInfo").mockResolvedValue({
+        pane_id: "p", shell_pid: 18040, foreground_process_group_id: 18040,
+        foreground_processes: [{ pid: 18040, name: "powershell.exe", argv: ["powershell.exe"] }],
+      } as never);
+      spyOn(windowsProcesses, "windowsProcessTable").mockImplementation(async () => [...windows.rows]);
+      spyOn(windowsProcesses, "tryWindowsProcessTable").mockImplementation(() => { windows.reads++; return windows.read(); });
+      spyOn(processStart, "processAlive").mockImplementation((pid) => windows.rows.some((row) => row.pid === pid));
+      spyOn(processStart, "processStartedAt").mockReturnValue(null);
+      spyOn(processStart, "processStartedAtAsync").mockResolvedValue(null);
+      spyOn(processEnv, "processEnviron").mockReturnValue(null);
+      spyOn(herdr, "agentPrompt").mockImplementation(async (_id, text, _sock, guard, _hand, confirm) => {
+        hooks.beforeWrite?.();
+        if ((confirm && !await confirm()) || (guard && !guard())) throw new herdr.HerdrError("cancelled", "guard");
+        writes.push(`prompt:${text}`);
+      });
+      spyOn(herdr, "paneSendText").mockImplementation(async (_id, text, _sock, guard, confirm) => {
+        hooks.beforeWrite?.();
+        if ((confirm && !await confirm()) || (guard && !guard())) throw new herdr.HerdrError("cancelled", "guard");
+        writes.push(`paste:${text}`);
+      });
+      await run(pane, writes, hooks, windows);
+    } finally {
+      Object.defineProperty(process, "platform", platformDesc);
+      if (profile === undefined) delete process.env["USERPROFILE"];
+      else process.env["USERPROFILE"] = profile;
+      windowsProcesses.forgetWindowsProcessTable();
+      rmSync(home, { recursive: true, force: true });
+    }
+  }
+
+  it("#7039: sends a plain Chat message on Windows to the idle OmO pane herdr labels pi, still bound to its OmO session", () => onWindowsPiLabel(async (pane, writes, hooks) => {
+    let session: { sessionId: string; cwd: string } | null = { sessionId: "session-A", cwd: "C:\\work" };
+    const { submit, result } = makeDelivery({
+      // the OmO tracker follows the pane and names herdr's row omo (line-status.ts apply)
+      clientSnapshot: async () => ({ panes: [{ ...pane, agent: "omo" }] }),
+      submitText: submission({ attach: true, clearWait: 0, clearPoll: 1 }),
+      omo: { sessionOf: () => session },
+    });
+    await submit(1, "hello");
+    expect(result(1)).toMatchObject({ ok: true });
+    expect(writes).toEqual(["prompt:hello"]);
+
+    // the writer still checks that OmO session before the write
+    hooks.beforeWrite = () => { session = { sessionId: "session-B", cwd: "C:\\work" }; };
+    session = { sessionId: "session-A", cwd: "C:\\work" };
+    await submit(2, "for A only");
+    expect(result(2)).toMatchObject({ ok: false, ...TARGET_CHANGED_FAULT });
+    expect(writes).toEqual(["prompt:hello"]);
+  }));
+
+  it("#7039: refuses once a standalone Pi took the OmO's terminal, while the cached answers still name OmO session A", () => onWindowsPiLabel(async (pane, writes, _hooks, windows) => {
+    // a Pi with a number of its own, and one Windows handed the exited OmO's number to
+    for (const [index, pi] of [WINDOWS_PI_ROW, { ...WINDOWS_PI_ROW, pid: WINDOWS_OMO_ROW.pid }].entries()) {
+      windows.rows = [WINDOWS_SHELL_ROW, WINDOWS_OMO_ROW];
+      windowsProcesses.forgetWindowsProcessTable();
+      // the process table discovery shares for a few seconds was read while OmO still ran
+      expect((await recentProcessTable()).map((row) => row.pid)).toContain(WINDOWS_OMO_ROW.pid);
+      // OmO left (its holder record for session A stays behind) and a standalone Pi runs in the same terminal
+      windows.rows = [WINDOWS_SHELL_ROW, pi];
+      const { submit, result } = makeDelivery({
+        // the tracker has not looked again: it still names the pane omo, with session A
+        clientSnapshot: async () => ({ panes: [{ ...pane, agent: "omo" }] }),
+        submitText: submission({ attach: true, clearWait: 0, clearPoll: 1 }),
+        omo: { sessionOf: () => ({ sessionId: "session-A", cwd: "C:\\work" }) },
+      });
+      await submit(index + 1, "for OmO only");
+      expect(result(index + 1), String(pi.pid)).toMatchObject({ ok: false, code: "pending_target_changed", message: PANE_NOW_PI });
+    }
+    expect(writes).toEqual([]);
+  }));
+
+  const omoDelivery = (pane: Record<string, unknown>, omoEvidenceMs?: number) => makeDelivery({
+    clientSnapshot: async () => ({ panes: [{ ...pane, agent: "omo" }] }),
+    submitText: submission({ attach: true, clearWait: 0, clearPoll: 1, omoEvidenceMs }),
+    omo: { sessionOf: () => ({ sessionId: "session-A", cwd: "C:\\work" }) },
+  });
+
+  it("#7039: refuses on Windows when OmO A's pid now belongs to another OmO that started later", () => onWindowsPiLabel(async (pane, writes, _hooks, windows) => {
+    // OmO A crashed and left its holder record for session A; Windows handed its number to OmO B, which holds session B
+    const b = { ...WINDOWS_OMO_ROW, started: OMO_STARTED + 120_000 };
+    holdRecord(windows.home, "session-B", b.pid, b.started);
+    windows.rows = [WINDOWS_SHELL_ROW, b];
+    const { submit, result } = omoDelivery(pane);
+    await submit(1, "for OmO A only");
+    expect(result(1)).toMatchObject({ ok: false, code: "pending_target_changed", message: PANE_NOW_PI });
+    expect(writes).toEqual([]);
+  }));
+
+  it("#7039: refuses on Windows when the OmO's process has valid holder records for two sessions, A among them", () => onWindowsPiLabel(async (pane, writes, _hooks, windows) => {
+    holdRecord(windows.home, "session-C", WINDOWS_OMO_ROW.pid, OMO_STARTED);
+    const { submit, result } = omoDelivery(pane);
+    await submit(1, "for OmO session A only");
+    expect(result(1)).toMatchObject({ ok: false, code: "pending_target_changed", message: PANE_NOW_PI });
+    expect(writes).toEqual([]);
+  }));
+
+  it("#7039: refuses in time, after one read, when the fresh process table does not come within its bound", () => onWindowsPiLabel(async (pane, writes, _hooks, windows) => {
+    let finish: (rows: windowsProcesses.ProcessRow[] | null) => void = () => {};
+    windows.read = () => new Promise((done) => { finish = done; });
+    const { submit, result } = omoDelivery(pane, 100);
+    const sent = submit(1, "hello");
+    const answered = await Promise.race([sent.then(() => true), Bun.sleep(2_000).then(() => false)]);
+    finish(null);
+    await sent;
+    expect(answered).toBeTrue();
+    expect(result(1)).toMatchObject({ ok: false, code: "pending_target_changed", message: PANE_NOW_PI });
+    expect(windows.reads).toBe(1);
+    expect(writes).toEqual([]);
+  }));
+
+  it("#7039: takes the fresh look's answer for none when its own synchronous work runs past the bound", () => onWindowsPiLabel(async (pane, writes, _hooks, windows) => {
+    // the native table read is synchronous: the time it takes passes with no turn for the bound's timer to fire (the
+    // clock moves on while it runs)
+    const real = Date.now;
+    let spent = 0;
+    spyOn(Date, "now").mockImplementation(() => real() + spent);
+    windows.read = async () => { spent += 500; return [...windows.rows]; };
+    const { submit, result } = omoDelivery(pane, 50);
+    await submit(1, "hello");
+    expect(result(1)).toMatchObject({ ok: false, code: "pending_target_changed", message: PANE_NOW_PI });
+    expect(windows.reads).toBe(1);
+    expect(writes).toEqual([]);
+  }));
+
+  it("#7039: refuses on Windows when a process beside the OmO cannot be read, not when one the OmO runs cannot", () => onWindowsPiLabel(async (pane, writes, _hooks, windows) => {
+    // a process whose handle would not open: neither its program nor its command line is known
+    const unreadable = (parent: number) => ({ pid: 2147483605, parent, path: null, commandLine: null });
+    for (const [index, { rows, sent }] of [
+      { rows: [WINDOWS_SHELL_ROW, WINDOWS_OMO_ROW, unreadable(WINDOWS_SHELL_ROW.pid)], sent: false },
+      { rows: [WINDOWS_SHELL_ROW, WINDOWS_OMO_ROW, unreadable(WINDOWS_OMO_ROW.pid)], sent: true },
+    ].entries()) {
+      windows.rows = rows;
+      const { submit, result } = omoDelivery(pane);
+      await submit(index + 1, `message ${index + 1}`);
+      expect(result(index + 1), String(rows[2]!.parent)).toMatchObject(sent ? { ok: true } : { ok: false, code: "pending_target_changed", message: PANE_NOW_PI });
+    }
+    expect(writes).toEqual(["prompt:message 2"]);
+  }));
+
+  it("#7039: refuses on Windows when a standalone Pi runs beside the OmO, and sends past the OmO's own engine child and shim", () => onWindowsPiLabel(async (pane, writes, _hooks, windows) => {
+    const shim = { pid: 2147483603, parent: 18040, path: "C:\\Users\\u\\.bun\\bin\\omo.exe", commandLine: "omo.exe" };
+    const cases = [
+      // a Pi the shell started beside the OmO may be the one reading the input
+      { rows: [WINDOWS_SHELL_ROW, WINDOWS_OMO_ROW, WINDOWS_PI_ROW], sent: false },
+      // OmO's own Claude child is OmO's
+      { rows: [WINDOWS_SHELL_ROW, WINDOWS_OMO_ROW, { pid: 2147483604, parent: WINDOWS_OMO_ROW.pid, path: "C:\\Users\\u\\.local\\bin\\claude.exe", commandLine: "claude.exe -p" }], sent: true },
+      // Bun's omo.exe shim that started it is too
+      { rows: [WINDOWS_SHELL_ROW, shim, { ...WINDOWS_OMO_ROW, parent: shim.pid }], sent: true },
+    ];
+    for (const [index, { rows, sent }] of cases.entries()) {
+      windows.rows = rows;
+      const { submit, result } = omoDelivery(pane);
+      await submit(index + 1, `message ${index + 1}`);
+      expect(result(index + 1), JSON.stringify(rows.map((row) => row.commandLine))).toMatchObject(sent ? { ok: true }
+        : { ok: false, code: "pending_target_changed", message: PANE_NOW_PI });
+    }
+    expect(writes).toEqual(["prompt:message 2", "prompt:message 3"]);
+  }));
+
+  it("#7039: still refuses a Windows pane herdr labels pi when no OmO session was verified for its terminal", () => onWindowsPiLabel(async (pane, writes, _hooks, windows) => {
+    const sessionA = { sessionId: "session-A", cwd: "C:\\work" };
+    windows.rows = [WINDOWS_SHELL_ROW];
+    const cases = [
+      // no OmO tracked there: the send was checked against the shell, and herdr labels the pane pi when it is written to
+      { snapshot: { ...pane, agent: null }, session: null },
+      // an OmO was tracked in another terminal than the one in the pane now
+      { snapshot: { ...pane, agent: "omo", terminal_id: "t0" }, session: sessionA },
+      // an OmO tracked with no session its writer could check again before the write
+      { snapshot: { ...pane, agent: "omo" }, session: null },
+    ];
+    for (const [index, { snapshot, session }] of cases.entries()) {
+      const { submit, result } = makeDelivery({
+        clientSnapshot: async () => ({ panes: [snapshot] }),
+        submitText: submission({ attach: true, clearWait: 0, clearPoll: 1 }),
+        omo: { sessionOf: () => session },
+      });
+      await submit(index + 1, "hello");
+      expect(result(index + 1), JSON.stringify(snapshot)).toMatchObject({ ok: false, code: "pending_target_changed", message: PANE_NOW_PI });
+    }
+    expect(writes).toEqual([]);
+  }));
 
   it("withholds Agy steering alt+m when a draft is typed during writer.targetGuard.confirm()", async () => {
     const pane = { pane_id: "p", terminal_id: "t1", agent: "agy", agent_status: "working", agent_session: null, cwd: "/w" };
