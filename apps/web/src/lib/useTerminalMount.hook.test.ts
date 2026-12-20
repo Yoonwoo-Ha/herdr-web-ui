@@ -20,6 +20,11 @@ describe("useTerminalMount pane geometry", () => {
       ws.receive({ type: "pty-data", pane_id: PANE, data: "", zstd: Buffer.from(Bun.zstdCompressSync(data)).toString("base64"), flow });
       expect(ws.sent.some((message) => message.type === "pty-ack")).toBe(false);
       await new Promise<void>((resolve) => term.write("", resolve));
+      const ackDeadline = Date.now() + 2_000;
+      while (!ws.sent.some((message) => message.type === "pty-ack")) {
+        if (Date.now() > ackDeadline) throw new Error("timed out waiting for coalesced pty-ack");
+        await Bun.sleep(10);
+      }
       expect(ws.sent.filter((message) => message.type === "pty-ack")).toEqual([{ type: "pty-ack", pane_id: PANE, ...flow }]);
       await receivePty("$");
       expect(term.buffer.active.getLine(0)?.translateToString(true)).toBe("한글 $");
@@ -78,7 +83,12 @@ describe("useTerminalMount pane geometry", () => {
       geometry(cols);
       paint(5);
     });
-    expect(ws.sent.filter(frame => frame.type === "pty-ack").map(frame => frame.offset)).toEqual([1, 2, 3, 4, 5]);
+    const ackDeadline = Date.now() + 2_000;
+    while (!ws.sent.some((frame) => frame.type === "pty-ack")) {
+      if (Date.now() > ackDeadline) throw new Error("timed out waiting for coalesced pty-ack");
+      await Bun.sleep(10);
+    }
+    expect(ws.sent.filter(frame => frame.type === "pty-ack").map(frame => frame.offset)).toEqual([5]);
     expect(settled).toEqual([[3, true], [4, false]]);
   });
 

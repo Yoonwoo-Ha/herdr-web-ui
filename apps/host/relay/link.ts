@@ -30,6 +30,8 @@ const CONTROL_MESSAGE_BYTES = 4096;
 const SIGN_IN_GRACE_MS = 5_000;
 const PASS_REFUSED_RETRY_MS = 30 * 60_000;
 const NEW_SESSION_CLOSE_MS = 2_000;
+/** How long a wake probe waits for a pong on a live control socket before tearing down and redialing. */
+export const WAKE_PROBE_TIMEOUT_MS = 3_000;
 /**
  * The least time between two pass renewals on one control socket. The relay checks one a minute per socket and drops
  * any sooner without a word (apps/relay/core.ts RENEWAL_GAP_MS), counted from when each reached it: 5 s more covers a first
@@ -131,6 +133,7 @@ export class RelayLink {
   private readonly signedIn: SignedInSessions;
   private cancelRetry: (() => void) | undefined;
   private cancelKeepalive: (() => void) | undefined;
+  private cancelWakeProbe: (() => void) | undefined;
   private readonly clock: MuxClock;
   /** The control socket once it answered its challenge: the one a renewed pass goes to. */
   private proven: WebSocket | undefined;
@@ -167,10 +170,34 @@ export class RelayLink {
     this.wakeDetector = undefined;
   }
 
-  /** Drops any half-open control/warm socket or retry wait immediately after an OS sleep/wake jump. */
+  /**
+   * On OS sleep/wake detection: probe an open proven control socket with a ping (WAKE_PROBE_TIMEOUT_MS)
+   * before tearing it down, so healthy sockets survive short sleeps without unnecessary redial churn;
+   * dead sockets or pending retry waits tear down and redial immediately with reset backoff.
+   */
   private redialOnWake(): void {
     if (this.stopped || this.passRefused) return;
     if (!this.control && !this.cancelRetry) return;
+    const control = this.control;
+    if (control && this.proven === control && control.readyState === WebSocket.OPEN) {
+      if (this.cancelWakeProbe) return;
+      this.cancelWakeProbe = this.clock.setTimeout(() => {
+        this.cancelWakeProbe = undefined;
+        if (this.stopped || this.passRefused || this.control !== control) return;
+        this.redialNow();
+      }, WAKE_PROBE_TIMEOUT_MS);
+      try {
+        control.send('{"type":"ping"}');
+        return;
+      } catch {
+        this.cancelWakeProbe?.();
+        this.cancelWakeProbe = undefined;
+      }
+    }
+    this.redialNow();
+  }
+
+  private redialNow(): void {
     this.cancelRetry?.();
     this.cancelRetry = undefined;
     this.detachControl()?.close();
@@ -184,6 +211,8 @@ export class RelayLink {
     this.proven = undefined;
     this.cancelKeepalive?.();
     this.cancelKeepalive = undefined;
+    this.cancelWakeProbe?.();
+    this.cancelWakeProbe = undefined;
     this.cancelRenewal?.();
     this.cancelRenewal = undefined;
     this.endWarm();
@@ -260,8 +289,15 @@ export class RelayLink {
       lastPong = this.clock.now();
       const heartbeat = () => {
         if (this.stopped || this.control !== socket) return;
-        if (this.clock.now() - lastPong >= 30_000) { timeout(); return; }
-        if (proofAnswered) socket.send('{"type":"ping"}');
+        if (!this.cancelWakeProbe) {
+          if (this.clock.now() - lastPong >= 30_000) {
+            this.wakeDetector?.check();
+            if (this.stopped || this.control !== socket) return;
+            if (!this.cancelWakeProbe) { timeout(); return; }
+          } else if (proofAnswered) {
+            socket.send('{"type":"ping"}');
+          }
+        }
         this.cancelKeepalive = this.clock.setTimeout(heartbeat, 10_000);
       };
       this.cancelKeepalive = this.clock.setTimeout(heartbeat, 10_000);
@@ -278,7 +314,12 @@ export class RelayLink {
       let value: unknown;
       try { value = JSON.parse(event.data); } catch { socket.close(); return; }
       if (typeof value !== "object" || value === null || !("type" in value)) { socket.close(); return; }
-      if (value.type === "pong") { lastPong = this.clock.now(); return; }
+      if (value.type === "pong") {
+        lastPong = this.clock.now();
+        this.cancelWakeProbe?.();
+        this.cancelWakeProbe = undefined;
+        return;
+      }
       if (value.type === "sync" && "connection_ids" in value && Array.isArray(value.connection_ids)
         && value.connection_ids.length <= 8 && value.connection_ids.every((id) => typeof id === "string" && /^[0-9a-f]{32}$/.test(id))) {
         this.attempts = 0;

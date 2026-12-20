@@ -207,6 +207,8 @@ export function startBunRelay(options: BunRelayOptions = {}): BunRelay {
       return new Response("expected a WebSocket upgrade", { status: 426 });
     },
     websocket: {
+      // Relay forwards incompressible E2EE Noise ciphertext; never burn CPU/memory on per-message deflate.
+      perMessageDeflate: false,
       // the room closes a frame over MAX_MESSAGE_BYTES with 1009; Bun's own cap only cuts the
       // connection (1006), so it stays well above for frames far too big to read at all
       maxPayloadLength: 16 * MAX_MESSAGE_BYTES,

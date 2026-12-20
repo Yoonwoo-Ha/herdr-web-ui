@@ -1,3 +1,4 @@
+// Ovis fork of getpaseo/paseo@1aef1ec6 packages/relay/src/protected-records.ts (Apache-2.0), modified by Ovis: stage chunk plaintext directly in the wire output buffer during encode and return single-chunk decoded payloads directly without allocating an assembly copy.
 /**
  * Authenticated application-frame framing over Noise transport messages.
  *
@@ -55,14 +56,15 @@ export function encodeProtectedRecord(
   for (let index = 0; index < chunks; index += 1) {
     const start = index * MAX_CHUNK_DATA_BYTES;
     const data = frame.subarray(start, Math.min(frame.byteLength, start + MAX_CHUNK_DATA_BYTES));
-    const plaintext = new Uint8Array(HEADER_BYTES + data.byteLength);
+    const plainStart = offset + LENGTH_PREFIX_BYTES;
+    const plaintext = out.subarray(plainStart, plainStart + HEADER_BYTES + data.byteLength);
     plaintext[0] = kind === "text" ? KIND_TEXT : KIND_BINARY;
     plaintext[1] = (index === 0 ? FLAG_FIRST : 0) | (index === chunks - 1 ? FLAG_FINAL : 0);
     writeU32(plaintext, 2, frame.byteLength);
     plaintext.set(data, HEADER_BYTES);
     const ciphertext = sender.encryptWithAd(EMPTY_AD, plaintext);
     writeU16(out, offset, ciphertext.byteLength);
-    out.set(ciphertext, offset + LENGTH_PREFIX_BYTES);
+    if (ciphertext !== plaintext) out.set(ciphertext, plainStart);
     offset += LENGTH_PREFIX_BYTES + ciphertext.byteLength;
   }
   return out;
@@ -79,20 +81,46 @@ export interface DecodedFrame {
  * nothing partial is returned. The caller must close the channel on error.
  */
 export function decodeProtectedRecord(record: Uint8Array, receiver: CipherState): DecodedFrame {
-  let offset = 0;
-  let assembly: RecordAssembly | null = null;
-  while (offset < record.byteLength) {
-    if (assembly !== null && assembly.index >= assembly.expectedChunks) {
+  if (record.byteLength === 0) throw new NoiseProtocolError("empty record");
+  const first = readChunk(record, 0, receiver);
+  const { chunk } = first;
+  if (!chunk.isFirst) throw new NoiseProtocolError("record does not start with FIRST");
+  // The claimed frame length fixes the record's exact wire length. Check it
+  // before allocating so a tiny authenticated header cannot demand gigabytes.
+  if (protectedRecordByteLength(chunk.totalLength) !== record.byteLength) {
+    throw new NoiseProtocolError("record length mismatch");
+  }
+  const expectedChunks = chunkCount(chunk.totalLength);
+  if (expectedChunks === 1) {
+    if (!chunk.isFinal) throw new NoiseProtocolError("FINAL flag mismatch");
+    if (chunk.data.byteLength !== chunk.totalLength) {
+      throw new NoiseProtocolError("chunk size mismatch");
+    }
+    if (first.next !== record.byteLength) {
       throw new NoiseProtocolError("unexpected chunk after final");
     }
-    const { chunk, next } = readChunk(record, offset, receiver);
-    offset = next;
-    assembly =
-      assembly === null
-        ? startAssembly(chunk, record.byteLength)
-        : continueAssembly(assembly, chunk);
+    return { kind: chunk.kind, data: chunk.data };
   }
-  if (assembly === null) throw new NoiseProtocolError("empty record");
+  let offset = first.next;
+  let assembly = appendChunk(
+    {
+      kind: chunk.kind,
+      totalLength: chunk.totalLength,
+      expectedChunks,
+      frame: new Uint8Array(chunk.totalLength),
+      written: 0,
+      index: 0,
+    },
+    chunk,
+  );
+  while (offset < record.byteLength) {
+    if (assembly.index >= assembly.expectedChunks) {
+      throw new NoiseProtocolError("unexpected chunk after final");
+    }
+    const { chunk: nextChunk, next } = readChunk(record, offset, receiver);
+    offset = next;
+    assembly = continueAssembly(assembly, nextChunk);
+  }
   if (assembly.index !== assembly.expectedChunks || assembly.written !== assembly.totalLength) {
     throw new NoiseProtocolError("record incomplete");
   }
@@ -153,24 +181,6 @@ function readChunk(
     },
     next: start + ciphertextLength,
   };
-}
-
-function startAssembly(chunk: Chunk, recordByteLength: number): RecordAssembly {
-  if (!chunk.isFirst) throw new NoiseProtocolError("record does not start with FIRST");
-  // The claimed frame length fixes the record's exact wire length. Check it
-  // before allocating so a tiny authenticated header cannot demand gigabytes.
-  if (protectedRecordByteLength(chunk.totalLength) !== recordByteLength) {
-    throw new NoiseProtocolError("record length mismatch");
-  }
-  const assembly: RecordAssembly = {
-    kind: chunk.kind,
-    totalLength: chunk.totalLength,
-    expectedChunks: chunkCount(chunk.totalLength),
-    frame: new Uint8Array(chunk.totalLength),
-    written: 0,
-    index: 0,
-  };
-  return appendChunk(assembly, chunk);
 }
 
 function continueAssembly(assembly: RecordAssembly, chunk: Chunk): RecordAssembly {

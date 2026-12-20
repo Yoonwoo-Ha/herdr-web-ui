@@ -949,7 +949,7 @@ export async function openRelayChannel(offer: RelayOffer, options: RelayChannelO
           // Mux shutdown calls close before onClose(error). The latter closes the carrier with the actual reason.
           close: () => {},
           clock: adapter.clock,
-          outboundWireByteLength: (bytes) => carrier.outboundWireByteLength(bytes.slice().buffer),
+          outboundWireByteLength: (bytes) => carrier.outboundWireByteLength(bytes),
           routingOverhead: 0, maxWireMessageBytes: 65536, limits, requestTimeoutMs: options.requestTimeoutMs,
           // an engine that fails or shuts down on its own: the resume secrets go before any stream's cleanup, and an
           // engine held with no carrier cannot send its SESSION_ERROR or run its timer on a stopped clock: its parked

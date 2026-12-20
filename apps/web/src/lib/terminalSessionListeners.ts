@@ -206,6 +206,7 @@ export function createSessionListeners(m: TerminalMount) {
         // held input stays: the server also says pty-exit when herdr restarts or an attach fails,
         // and the same pane comes back; only the user sends or discards it
         if (message.pane_id === paneRef.current) {
+          socket.flushOutputAck(message.pane_id);
           failedScreen = null;
           setEnded(true);
           term.options.disableStdin = true;
@@ -391,6 +392,7 @@ export function createSessionListeners(m: TerminalMount) {
     });
   };
   const detach = (): void => {
+    if (paneRef.current !== null) socket.flushOutputAck(paneRef.current);
     offDisconnect?.();
     offCarrier?.();
     offInput?.();

@@ -32,6 +32,10 @@ const PAINT_ENDED = /\x1b\[\?9001[hl]/;
 export const CURSOR_KEY = /^\x1b[[O]([ABCDHF])$/;
 /** The key a CURSOR_KEY names, as hc's `terminal.keys` names it. */
 export const CURSOR_KEY_NAMES: Record<string, string> = { A: "up", B: "down", C: "right", D: "left", H: "home", F: "end" };
+/** Coalesced FRAME_CREDIT byte threshold (quarter of hc's 256 KiB window). */
+export const CREDIT_BATCH_BYTES = 64 * 1024;
+/** Quiet timer before returning sub-threshold FRAME_CREDIT bytes to hc. */
+export const CREDIT_QUIET_MS = 100;
 
 type Display = { fg?: string | undefined; bg?: string | undefined; cursor?: string | undefined; cell?: [number, number] };
 
@@ -163,6 +167,7 @@ export class CoreAttachSession {
   private closed = false;
   private paused = false;
   private owed = 0;
+  private creditTimer: ReturnType<typeof setTimeout> | undefined;
   /** writes made while the attach opens, each admitted at the pane's write gate when it was made (HandOff) */
   private typed: { data: string; automatic: boolean; admission: Admission }[] = [];
   private display: Display = {};
@@ -206,6 +211,7 @@ export class CoreAttachSession {
     this.end = (code, terminalFinished) => {
       if (ended) return;
       ended = true;
+      this.clearCreditTimer();
       options.liveOutput?.close();
       this.closed = true;
       this.checking?.resolve(false);
@@ -442,14 +448,17 @@ export class CoreAttachSession {
   }
 
   pause(): void {
+    if (!this.paused) this.flushCredit();
     this.paused = true;
     this.pausedOnce = true;
     this.options.liveOutput?.reset();
   }
 
   resume(): void {
+    const wasPaused = this.paused;
     this.paused = false;
-    this.settle();
+    if (wasPaused) this.flushCredit();
+    else this.settle();
   }
 
   /**
@@ -458,6 +467,8 @@ export class CoreAttachSession {
    */
   kill(): void {
     if (this.closed) return;
+    if (!this.paused) this.flushCredit();
+    this.clearCreditTimer();
     this.closed = true;
     this.options.liveOutput?.close();
     if (this.channel) void this.channel.close().then(() => this.end(null));
@@ -475,10 +486,33 @@ export class CoreAttachSession {
     this.channel.facts(this.display);
   }
 
+  private clearCreditTimer(): void {
+    if (this.creditTimer === undefined) return;
+    clearTimeout(this.creditTimer);
+    this.creditTimer = undefined;
+  }
+
+  private flushCredit(): void {
+    this.clearCreditTimer();
+    if (this.paused || !this.channel || this.owed === 0) return;
+    const bytes = this.owed;
+    this.owed = 0;
+    this.channel.credit(bytes);
+  }
+
   private settle(): void {
     if (this.paused || !this.channel || this.owed === 0) return;
-    this.channel.credit(this.owed);
-    this.owed = 0;
+    if (this.owed >= CREDIT_BATCH_BYTES) {
+      this.flushCredit();
+      return;
+    }
+    if (this.creditTimer === undefined) {
+      this.creditTimer = setTimeout(() => {
+        this.creditTimer = undefined;
+        this.flushCredit();
+      }, CREDIT_QUIET_MS);
+      this.creditTimer.unref?.();
+    }
   }
 }
 

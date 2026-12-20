@@ -171,6 +171,8 @@ export function createSocket({ typingLease = () => false, clients, present, stop
   };
 
   return {
+    // Terminal output already uses stream-level zstd, and control frames are tiny: avoid per-message deflate overhead.
+    perMessageDeflate: false,
     // Only a last guard: send() holds each client to OUTPUT_HARD_BYTES itself, past which Bun would drop
     // the next frame, and the queue may also hold larger frames (connections.ts `backlog`), a snapshot among
     // them, as large as herdr's largest reply together (#2566, #2573).

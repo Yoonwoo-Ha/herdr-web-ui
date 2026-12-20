@@ -16,7 +16,7 @@ import { backoffDelay, type CarrierNotice, type ConnectionState } from "./connec
 import { defaultUrl, deviceLocal } from "./socketUrl.ts";
 import { dispatchFrame, type Link, type TerminalFrame } from "./wsDispatch.ts";
 import * as wsInput from "./wsInput.ts";
-import { IDLE_CHECK_MS, IDLE_PROBE_MS, PROBE_OVERDUE_MS, PROBE_TIMEOUT_MAX_MS, PROBE_TIMEOUT_MS, SocketState, type Handler, type SocketPorts } from "./wsState.ts";
+import { IDLE_CHECK_MS, IDLE_PROBE_MS, PROBE_OVERDUE_MS, PROBE_TIMEOUT_MAX_MS, PROBE_TIMEOUT_MS, SocketState, type AttachState, type Handler, type SocketPorts } from "./wsState.ts";
 import * as wsSubmit from "./wsSubmit.ts";
 
 export { backoffDelay, type CarrierNotice, type ConnectionState } from "./connectionState.ts";
@@ -52,6 +52,10 @@ const TASK_RECEIPT_WAIT_MS = 15_000;
  * the page works through the output it held back.
  */
 const SHOWN_GRACE_MS = 5_000;
+/** Accumulated unacked bytes before a coalesced `pty-ack` flushes immediately (well below OUTPUT_HIGH_BYTES = 256 KiB). */
+export const PTY_ACK_BATCH_BYTES = 32 * 1024;
+/** Quiet timer before a coalesced `pty-ack` flushes (well below OUTPUT_STALL_MS = 2000 ms). */
+export const PTY_ACK_QUIET_MS = 150;
 const SOCKET_CONNECTING = 0;
 const SOCKET_OPEN = 1;
 const SOCKET_CLOSING = 2;
@@ -92,6 +96,14 @@ export class HerdrSocket {
   private readonly ports: SocketPorts;
   private readonly url: string;
   private readonly tasks = new TaskReceipts();
+  private readonly pendingAcks = new Map<string, {
+    readonly connection: OvisChannel;
+    readonly subscription: AttachState;
+    readonly streamId: string;
+    lastSentOffset: number;
+    pendingOffset: number;
+    timer: number | null;
+  }>();
   /** keys queued before the network went (an attach's resume, a new tab's catch) are held even when none is typed during it */
   private readonly onOffline = (): void => { this.conn.answeredOffline = false; this.noteNetwork(); };
   private readonly onWake = (event?: Event): void => {
@@ -102,6 +114,8 @@ export class HerdrSocket {
     if (this.conn.left) return;
     if (typeof document !== "undefined" && document.visibilityState === "hidden") {
       this.conn.pageHidden = true;
+      // Flush any coalesced pty-ack before the page can freeze so the host does not wait on a hidden timer.
+      this.flushOutputAck();
       // a deadline must not run out while the page is frozen, and a probe cut short is not an
       // answer: it pauses, and the page coming back asks again
       this.pauseProbe();
@@ -131,6 +145,7 @@ export class HerdrSocket {
     this.conn.reconnectTimer = null;
     const socket = this.conn.socket;
     if (!socket) return;
+    this.clearPendingAcks(true);
     this.endConnection();
     // its close event must not schedule a reconnect behind the page; a late 4008 still stops output
     this.conn.endedEarly.add(socket);
@@ -366,6 +381,7 @@ export class HerdrSocket {
     if (this.conn.openedAt !== null && Date.now() - this.conn.openedAt >= STABLE_CONNECTION_MS) this.conn.retries = 0;
     if (this.conn.openedAt !== null) this.conn.lostAt = Date.now();
     this.conn.openedAt = null;
+    this.clearPendingAcks(false);
     this.conn.socket?.retire();
     this.conn.socket = null;
     this.clearConnectTimer();
@@ -735,6 +751,7 @@ export class HerdrSocket {
   }
 
   attach(paneId: string, cols: number, rows: number, keepSize = false, windowsFit = false): void {
+    this.dropPendingAck(paneId, true);
     this.conn.outputSeen.delete(paneId);
     this.conn.paneWrites.delete(paneId);
     this.conn.inputReady.delete(paneId);
@@ -765,16 +782,80 @@ export class HerdrSocket {
     return this.connected && this.conn.features.has("conversation-watch");
   }
 
-  /** Capture connection AND subscription before xterm's asynchronous write. Never queue ACKs. */
+  private flushAckEntry(paneId: string, entry: {
+    readonly connection: OvisChannel;
+    readonly subscription: AttachState;
+    readonly streamId: string;
+    lastSentOffset: number;
+    pendingOffset: number;
+    timer: number | null;
+  }): void {
+    if (entry.timer !== null) {
+      window.clearTimeout(entry.timer);
+      entry.timer = null;
+    }
+    if (entry.pendingOffset <= entry.lastSentOffset) return;
+    if (this.conn.socket !== entry.connection || !this.connected || this.conn.attached.get(paneId) !== entry.subscription) return;
+    entry.lastSentOffset = entry.pendingOffset;
+    this.rawSend({ type: "pty-ack", pane_id: paneId, stream_id: entry.streamId, offset: entry.pendingOffset });
+  }
+
+  private dropPendingAck(paneId: string, flush: boolean): void {
+    const entry = this.pendingAcks.get(paneId);
+    if (!entry) return;
+    if (flush) this.flushAckEntry(paneId, entry);
+    else if (entry.timer !== null) window.clearTimeout(entry.timer);
+    this.pendingAcks.delete(paneId);
+  }
+
+  private clearPendingAcks(flush: boolean): void {
+    for (const [paneId, entry] of this.pendingAcks) {
+      if (flush) this.flushAckEntry(paneId, entry);
+      else if (entry.timer !== null) window.clearTimeout(entry.timer);
+    }
+    this.pendingAcks.clear();
+  }
+
+  /** Flushes any coalesced `pty-ack` immediately (for one pane, or all panes when omitted). */
+  flushOutputAck(paneId?: string): void {
+    if (paneId !== undefined) {
+      const entry = this.pendingAcks.get(paneId);
+      if (entry) this.flushAckEntry(paneId, entry);
+      return;
+    }
+    for (const [id, entry] of this.pendingAcks) this.flushAckEntry(id, entry);
+  }
+
+  /** Capture connection AND subscription before xterm's asynchronous write. Never queue ACKs across disconnects. */
   outputAcknowledgement(message: TerminalFrame): (() => void) | undefined {
     const flow = message.flow;
     if (!flow) return undefined;
     const connection = this.conn.socket;
     const subscription = this.conn.attached.get(message.pane_id);
+    const paneId = message.pane_id;
     return () => {
       if (!connection || this.conn.socket !== connection || !this.connected || !subscription
-        || this.conn.attached.get(message.pane_id) !== subscription) return;
-      this.rawSend({ type: "pty-ack", pane_id: message.pane_id, stream_id: flow.stream_id, offset: flow.offset });
+        || this.conn.attached.get(paneId) !== subscription) return;
+      let entry = this.pendingAcks.get(paneId);
+      if (entry && (entry.connection !== connection || entry.subscription !== subscription || entry.streamId !== flow.stream_id)) {
+        this.flushAckEntry(paneId, entry);
+        entry = undefined;
+      }
+      if (!entry) {
+        entry = { connection, subscription, streamId: flow.stream_id, lastSentOffset: 0, pendingOffset: 0, timer: null };
+        this.pendingAcks.set(paneId, entry);
+      }
+      if (flow.offset > entry.pendingOffset) entry.pendingOffset = flow.offset;
+      if (entry.pendingOffset <= entry.lastSentOffset) return;
+      if (entry.pendingOffset - entry.lastSentOffset >= PTY_ACK_BATCH_BYTES) {
+        this.flushAckEntry(paneId, entry);
+      } else if (entry.timer === null) {
+        const current = entry;
+        current.timer = window.setTimeout(() => {
+          current.timer = null;
+          if (this.pendingAcks.get(paneId) === current) this.flushAckEntry(paneId, current);
+        }, PTY_ACK_QUIET_MS);
+      }
     };
   }
 
@@ -783,6 +864,7 @@ export class HerdrSocket {
   }
 
   detach(paneId: string): void {
+    this.dropPendingAck(paneId, true);
     this.conn.outputSeen.delete(paneId);
     this.conn.paneWrites.delete(paneId);
     this.conn.inputReady.delete(paneId);
@@ -1132,6 +1214,7 @@ export class HerdrSocket {
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.onWake);
       this.conn.wakeListening = false;
     }
+    this.clearPendingAcks(true);
     this.conn.socket?.dispose();
     this.conn.socket = null;
     wsSubmit.settleSubmits(this.conn, wsSubmit.DISCONNECTED);

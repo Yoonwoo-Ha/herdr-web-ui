@@ -12,6 +12,7 @@ import type { RelayDevice, RelayDeviceStore } from "../../../../../packages/mux/
 import { exportPublicKey, generateKeyPair, openDaemonCarrier } from "../../../../../packages/mux/relay-e2ee.ts";
 import type { Transport as CarrierTransport } from "../../../../../packages/mux/relay-e2ee.ts";
 import { MUX_FLIGHT, type WsStream } from "../../../../../packages/mux/relay-mux-engine.ts";
+import { RESUME_WINDOW_MS } from "../../../../../packages/mux/relay-resume.ts";
 import { E2EE_RESUME } from "../../../../../packages/mux/relay-mux.ts";
 import type { RelayOffer } from "../../../../../packages/mux/relay-offer.ts";
 import { ResumeTable } from "../../../../host/relay/resume.ts";
@@ -278,12 +279,14 @@ class FakePlugin implements DirectBridge {
  * not count. `routed`: the socket reaches this PC through the shell's routed transport, as the page's own PC or as a
  * second PC the page routes to. `suite`: 2 has the PC accept the hybrid suite 2 as well, as a PC with suite 2 on does.
  */
-async function setup({ direct = false, carriers = [DIRECT], plugin = false, headStart = false, wall = false, routed, suite = 1, keysReceipt = true, relay = "wss://relay.ovis.example" }: {
+async function setup({ direct = false, carriers = [DIRECT], plugin = false, headStart = false, wall = false, routed, suite = 1, keysReceipt = true, relay = "wss://relay.ovis.example", windowMs }: {
   direct?: boolean; carriers?: readonly string[]; plugin?: boolean; headStart?: boolean; wall?: boolean; routed?: "own" | "second"; suite?: 1 | 2;
   /** the offer's relay: Ovis's regional one is raced against the global one it falls back to */
   relay?: string;
   /** the PC's bridge answers named keys with an input-result; false, an older one, whose keys a pong confirms */
   keysReceipt?: boolean;
+  /** optional override for WELCOME's resume_window_ms */
+  windowMs?: number;
 } = {}) {
   const fixture = relayFixture();
   cleanup.push(() => fixture.close());
@@ -302,7 +305,7 @@ async function setup({ direct = false, carriers = [DIRECT], plugin = false, head
   clock.setTimeout = (callback, ms) => { const cancel = arm(callback, ms); queueMicrotask(signal); return cancel; };
   let slept = 0;
   const events: ResumeEvent[] = [];
-  const table = new ResumeTable({ clock, observe: (event) => { events.push(event); signal(); } });
+  const table = new ResumeTable({ clock, ...(windowMs === undefined ? {} : { windowMs }), observe: (event) => { events.push(event); signal(); } });
 
   /** The PC's pane, as its terminal bridge answers this app: what reached it, its attaches, and the pings it answers. */
   const pane = { received: [] as string[], roles: [] as string[], attaches: 0, holdPongs: false, heldPongs: [] as { stream: WsStream; id: number }[], holdReceipts: false };
@@ -842,7 +845,7 @@ describe("E-02 through the web's RelayTransport", () => {
       h.network.down = true;
       h.live.cut();
       await until(() => paused(h), "the first attempt's pause");
-      h.clock.advance(61_000);
+      h.clock.advance(RESUME_WINDOW_MS + 1_000);
       await until(() => h.disconnects === 1, "the window's end");
       expect(h.transport.unreached).toBe("relay");
       h.network.down = false;
@@ -870,12 +873,12 @@ describe("E-02 through the web's RelayTransport", () => {
       expect([h.transport.route, h.transport.unreached, h.opened("e2ee_hello")]).toEqual([undefined, undefined, 1]);
     });
 
-    /** 61 s offline end the resume window (cause relay), and the network is back for the fresh hello's race. */
+    /** Past the resume window offline ends the window (cause relay), and the network is back for the fresh hello's race. */
     const windowEnded = async (h: Harness): Promise<void> => {
       h.network.down = true;
       h.live.cut();
       await until(() => paused(h), "the first attempt's pause");
-      h.clock.advance(61_000);
+      h.clock.advance(RESUME_WINDOW_MS + 1_000);
       await until(() => h.disconnects === 1, "the window's end");
       expect(h.transport.unreached).toBe("relay");
       h.network.down = false;
@@ -2270,7 +2273,7 @@ describe("Review round 3 (Astra confirm 2): time a sleep took counts however sho
   }
 
   it("astra12-window-clock, armed pause (B3 residual): offline at 50 s, a 7 s sleep under the detector's threshold during a pause already armed: within the next 5 s of base time the session is let go", async () => {
-    const h = await setup({ wall: true });
+    const h = await setup({ wall: true, windowMs: 60_000 });
     const { view, core, lostAt, runTo } = await offline(h);
     expect(core.windowMs).toBe(60_000);
     await runTo(lostAt + 50_000);
@@ -2282,7 +2285,7 @@ describe("Review round 3 (Astra confirm 2): time a sleep took counts however sho
   });
 
   it("astra12-window-clock, pause and tick (B3 neighbor): a 9.9 s sleep under the detector's threshold right after the pause's timer was set for base 56.75 s: the detector's tick at 55 s ends the session", async () => {
-    const h = await setup({ wall: true });
+    const h = await setup({ wall: true, windowMs: 60_000 });
     const { view, core, lostAt, runTo } = await offline(h);
     // Astra's schedule: the backoff's last pause, its timer due no sooner than 56,750
     await runTo(lostAt + 51_751);

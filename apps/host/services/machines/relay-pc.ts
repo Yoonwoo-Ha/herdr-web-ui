@@ -800,6 +800,8 @@ export async function openRelayPcTunnel(offer: RelayOffer, key: RelayPcKey | Win
       return forward(request, target).catch(() => new Response(null, { status: 502 }));
     },
     websocket: {
+      // Loopback 127.0.0.1 proxy: skip per-message deflate overhead.
+      perMessageDeflate: false,
       open(local) {
         sockets.add(local);
         busy++;

@@ -267,7 +267,7 @@ export function relayClient(client: Client): { send(raw: string): number; getBuf
   return { send: (raw) => sendEncoded(client, raw), getBufferedAmount: () => backlog(client), large: () => excusedBytes(client), close: (code, reason) => client.close(code, reason) };
 }
 
-function sendEncoded(client: Client, encoded: string, overflow?: () => void): number {
+export function sendEncoded(client: Client, encoded: string, overflow?: () => void): number {
   const state = stateOf(client);
   if (state.closing) return 0;
   try {

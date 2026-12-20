@@ -237,9 +237,10 @@ describe("netsim mobile and WAN transport profiles", () => {
     for (const netLink of pc.pcLinks) netLink.setBlackhole(true);
     const linksBefore = pc.pcLinks.length;
 
-    // Trigger OS sleep/wake clock jump: RelayLink immediately redials without waiting 30 s for ping timeout.
+    // Trigger OS sleep/wake clock jump: RelayLink probes the open control link and redials after the 3 s wake probe timeout (instead of waiting 30 s for ping timeout).
     wall += 60_000;
     clock.advance(5_000);
+    clock.advance(3_000);
     expect(pc.pcLinks.length).toBeGreaterThan(linksBefore);
 
     // New phone connects cleanly through the fresh control link.

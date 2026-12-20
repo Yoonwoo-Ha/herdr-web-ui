@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { TERMINAL_REPLAY_LINES } from "../../../packages/protocol/terminal-flow.ts";
-import { CoreAttachSession } from "./attach-session.ts";
+import { CoreAttachSession, CREDIT_BATCH_BYTES } from "./attach-session.ts";
 import type { HandOff } from "../herdr/channel.ts";
 import { InputLedger, typingOf } from "../terminal/input-ledger.ts";
 import { TypingLeases } from "../terminal/typing-lease.ts";
@@ -250,6 +250,7 @@ describe("CoreAttachSession", () => {
       await received.next.promise;
     };
     await take("hello");
+    await core.until(FRAME_CREDIT, 1);
     expect(credited()).toEqual([5]);
     session.pause();
     await take("held");
@@ -257,6 +258,25 @@ describe("CoreAttachSession", () => {
     session.resume();
     expect(credited()).toEqual([5, 4]);
     expect(seen.join("").replace(ASKED, "")).toBe(`${CLEARED}helloheld`);
+    session.kill();
+  });
+
+  it("coalesces FRAME_CREDIT writes below 64 KiB and flushes immediately once owed reaches 64 KiB", async () => {
+    const received = { next: Promise.withResolvers<void>() };
+    const { core, session } = attach(() => { received.next.resolve(); });
+    await core.attached;
+    const credited = () => core.of(FRAME_CREDIT).map((frame) => new DataView(frame.payload.buffer, frame.payload.byteOffset, 4).getUint32(0, true));
+    const take = async (text: string) => {
+      received.next = Promise.withResolvers<void>();
+      core.output(text);
+      await received.next.promise;
+    };
+    const half = "x".repeat(CREDIT_BATCH_BYTES / 2);
+    await take(half);
+    expect(credited()).toEqual([]);
+    await take(half);
+    expect(credited()).toEqual([CREDIT_BATCH_BYTES]);
+    session.kill();
   });
 
   it("ends with the program's exit code when hc closes the stream", async () => {

@@ -1439,7 +1439,8 @@ for (const action of ["detach", "disconnect"] as const) {
     using pane = corePane();
     await pane.join();
     pane.data("held");
-    expect(jest.getTimerCount()).toBe(1);
+    // 1 held AttachBatch deadline timer + 1 coalesced CoreAttachSession FRAME_CREDIT timer.
+    expect(jest.getTimerCount()).toBe(2);
 
     if (action === "detach") pane.registry.terminalFrames.detach(pane.client, { type: "detach", pane_id: "p" });
     else pane.registry.detachClaimed(pane.client);

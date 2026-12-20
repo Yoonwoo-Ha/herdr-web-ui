@@ -31,6 +31,8 @@ export interface WakeDetectorOptions {
 }
 
 export interface WakeDetector {
+  /** Runs the sleep/wake check immediately, invoking `onWake` if a jump occurred. */
+  check(): boolean;
   stop(): void;
 }
 
@@ -94,6 +96,12 @@ export function startWakeDetector(options: WakeDetectorOptions): WakeDetector {
 
   arm();
   return {
+    check() {
+      if (stopped) return false;
+      const woke = compare();
+      if (woke) onWake();
+      return woke;
+    },
     stop() {
       if (stopped) return;
       stopped = true;

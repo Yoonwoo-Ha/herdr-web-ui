@@ -47,7 +47,7 @@ export const RESUME_CONFIRM_MS = 5_000;
 /** On thaw every pending timer of the session gets at least this much of its time left. */
 export const RESUME_TIMER_GRACE_MS = 10_000;
 /** The PC's resume window by default (WELCOME `resume_window_ms`). */
-export const RESUME_WINDOW_MS = 60_000;
+export const RESUME_WINDOW_MS = 300_000;
 /**
  * The most frames the adapter keeps for one direction. A resume sends them again at once, and the peer's engine takes
  * at most its frame bucket's burst in one go (relay-mux-engine.ts, `frameBucket`: 4096 a second, 8192 at once), with

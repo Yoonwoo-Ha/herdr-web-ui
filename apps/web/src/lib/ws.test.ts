@@ -3,7 +3,7 @@ import { SocketListeners } from "./socketListeners.fixture.ts";
 import { afterAll, beforeAll, expect, it, jest } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { backoffDelay, HerdrSocket, markTyped } from "./ws.ts";
+import { backoffDelay, HerdrSocket, markTyped, PTY_ACK_BATCH_BYTES, PTY_ACK_QUIET_MS } from "./ws.ts";
 import { terminalFrame, type TerminalFrame } from "./wsDispatch.ts";
 import { sendInOrder } from "./sendInOrder.ts";
 import { nativeTransport, setTransport, type WebSocketLike } from "./transport.ts";
@@ -3638,4 +3638,44 @@ it("drops a pane's stamp on detach, and keeps output that comes after detach fro
   expect(client.paneWrites("w1:p1")).toBeUndefined();
   socket.receive({ type: "pty-data", pane_id: "w1:p1", data: "late", writes: { through: 4, foreign: true } });
   expect(client.paneWrites("w1:p1")).toBeUndefined();
+});
+
+it("coalesces pty-ack frames by byte threshold and quiet timer, flushing immediately on stream reset, detach, and close", () => {
+  jest.useFakeTimers();
+  const client = new HerdrSocket("ws://test/ws");
+  try {
+    client.connect();
+    const socket = FakeSocket.last;
+    socket.open();
+    client.attach("w1:p1", 80, 24);
+    const acks = () => socket.sent.filter((frame) => frame.type === "pty-ack");
+
+    // Small frames coalesce until the quiet timer fires.
+    client.outputAcknowledgement({ type: "pty-data", pane_id: "w1:p1", data: "a", flow: { stream_id: "s1", offset: 100 } })?.();
+    client.outputAcknowledgement({ type: "pty-data", pane_id: "w1:p1", data: "b", flow: { stream_id: "s1", offset: 250 } })?.();
+    expect(acks()).toEqual([]);
+    jest.advanceTimersByTime(PTY_ACK_QUIET_MS - 1);
+    expect(acks()).toEqual([]);
+    jest.advanceTimersByTime(1);
+    expect(acks()).toEqual([{ type: "pty-ack", pane_id: "w1:p1", stream_id: "s1", offset: 250 }]);
+
+    // Crossing PTY_ACK_BATCH_BYTES flushes immediately.
+    client.outputAcknowledgement({ type: "pty-data", pane_id: "w1:p1", data: "c", flow: { stream_id: "s1", offset: 250 + PTY_ACK_BATCH_BYTES } })?.();
+    expect(acks()).toEqual([
+      { type: "pty-ack", pane_id: "w1:p1", stream_id: "s1", offset: 250 },
+      { type: "pty-ack", pane_id: "w1:p1", stream_id: "s1", offset: 250 + PTY_ACK_BATCH_BYTES },
+    ]);
+
+    // A stream_id change flushes the previous stream's unacked offset immediately.
+    client.outputAcknowledgement({ type: "pty-data", pane_id: "w1:p1", data: "d", flow: { stream_id: "s1", offset: 300 + PTY_ACK_BATCH_BYTES } })?.();
+    client.outputAcknowledgement({ type: "pty-data", pane_id: "w1:p1", data: "e", flow: { stream_id: "s2", offset: 10 } })?.();
+    expect(acks().at(-1)).toEqual({ type: "pty-ack", pane_id: "w1:p1", stream_id: "s1", offset: 300 + PTY_ACK_BATCH_BYTES });
+
+    // Detaching flushes pending unacked bytes before the detach frame.
+    client.detach("w1:p1");
+    expect(acks().at(-1)).toEqual({ type: "pty-ack", pane_id: "w1:p1", stream_id: "s2", offset: 10 });
+  } finally {
+    client.close();
+    jest.useRealTimers();
+  }
 });

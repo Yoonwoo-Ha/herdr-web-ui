@@ -42,10 +42,10 @@ export function wireBytes(text: string): number {
   const len = text.length;
   for (let i = 0; i < len; i += 1) {
     const code = text.charCodeAt(i);
-    if (code < 0x80) {
-      if (code >= 0x20) {
-        bytes += code === 0x22 || code === 0x5c ? 2 : 1;
-      } else if (code === 0x08 || code === 0x09 || code === 0x0a || code === 0x0c || code === 0x0d) {
+    if (code >= 0x20 && code < 0x80) {
+      bytes += code === 0x22 || code === 0x5c ? 2 : 1;
+    } else if (code < 0x20) {
+      if (code === 0x08 || code === 0x09 || code === 0x0a || code === 0x0c || code === 0x0d) {
         bytes += 2;
       } else {
         bytes += 6; // \u00XX
@@ -108,8 +108,8 @@ export class OutputWindow {
    * `large` is a frame past the transport budget queued in front as well, a large session's
    * snapshot (#2566): its crossing time is added beyond the cap.
    */
-  join(replay: string, ahead = 0, now = Date.now(), large = 0): void {
-    this.joinUntil = now + Math.min(OUTPUT_JOIN_MAX_MS, OUTPUT_STALL_MS + crossingMs(ahead + wireBytes(replay))) + crossingMs(large);
+  join(replay: string, ahead = 0, now = Date.now(), large = 0, wire = wireBytes(replay)): void {
+    this.joinUntil = now + Math.min(OUTPUT_JOIN_MAX_MS, OUTPUT_STALL_MS + crossingMs(ahead + wire)) + crossingMs(large);
   }
 
   acknowledge(id: string, offset: number): boolean {
