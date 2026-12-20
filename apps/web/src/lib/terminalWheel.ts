@@ -13,6 +13,7 @@ interface WheelViewport {
   readonly mirrored: () => boolean;
   readonly readHistory?: () => boolean;
   readonly oneRow: (mouse: GhosttyTerminal["mouseTrackingMode"]) => boolean;
+  readonly onAppWheel?: (delta: number) => void;
   readonly pan?: (event: WheelEvent) => boolean;
   readonly scroll: (lines: number) => void;
 }
@@ -68,6 +69,7 @@ export function attachTerminalWheel(term: Pick<GhosttyTerminal, "hasSelection" |
     return {
       speed: state.current.speed,
       maxReports: !event.altKey && viewport.oneRow(mouse) ? HERDR_MOUSE_SCROLL_LINES : 1,
+      onReport: viewport.onAppWheel,
     };
   });
 }

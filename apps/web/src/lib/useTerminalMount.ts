@@ -402,6 +402,10 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         // A shell with local scrollback already scrolls through Ghostty or the browser.
         readHistory: () => host.hasAttribute("data-reading") && (term.options.scrollback === 0 || term.isAlternate || term.mouseTrackingMode !== "none"),
         oneRow: (mode) => oneRowWheel(deps.agentRef.current, socket.hasTerminalHistory(), term.isAlternate, mode),
+        onAppWheel: (delta) => {
+          if (deps.agentRef.current === "codex" && socket.hasTerminalHistory() && term.isAlternate
+            && !fold.active && !observeRef.current && !followRef.current) term.noteAppWheel(delta);
+        },
         pan: (event) => {
           const canInteractive = interactiveAdopted();
           if (!(scrollableMirror() || canInteractive)) return false;

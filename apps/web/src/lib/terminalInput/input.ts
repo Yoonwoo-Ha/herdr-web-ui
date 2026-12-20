@@ -100,7 +100,7 @@ export function withHeld(guesses: PredictionPatch, held: ReturnType<CompositionH
   return { rows: new Map([...guesses.rows, [held.y, row]]), cursor: held.cursor };
 }
 
-export type TerminalWheelHandler = (event: WheelEvent) => false | { readonly speed: number; readonly maxReports: number } | undefined;
+export type TerminalWheelHandler = (event: WheelEvent) => false | { readonly speed: number; readonly maxReports: number; readonly onReport?: ((delta: number) => void) | undefined } | undefined;
 
 export interface InputSubscription { dispose(): void }
 export interface TerminalKeyEvent { readonly key: string; readonly domEvent: KeyboardEvent }

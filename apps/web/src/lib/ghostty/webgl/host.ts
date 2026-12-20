@@ -466,19 +466,21 @@ export class GlHost {
     const places = gl.createTexture()!;
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, places);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG32F, rows + 1, 1);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, rows + 1, 1);
     for (const param of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, param, gl.NEAREST);
     gl.activeTexture(gl.TEXTURE0);
     return { rows, cols, generation: this.generation, vaos, buffers, lengths, places };
   }
 
-  /** where each slot is drawn now: `places` holds a top and a height for each of the pane's rows + 1 slots */
+  /** Each slot has a top, height and vertical clip interval. */
   placeRows(pane: PaneBuffers, places: Float32Array): void {
     if (!this.programs || pane.generation !== this.generation) return;
     const { gl } = this;
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, pane.places);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, pane.rows + 1, 1, gl.RG, gl.FLOAT, places);
+    // Atlas uploads premultiply pixels. All four components here are independent coordinates.
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, pane.rows + 1, 1, gl.RGBA, gl.FLOAT, places);
     gl.activeTexture(gl.TEXTURE0);
   }
 

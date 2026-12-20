@@ -20,7 +20,7 @@ const PANE = ".pane-frame.is-current .pane-terminal[data-renderer='ghostty']";
 const DESKTOP = { width: 1000, height: 700, deviceScaleFactor: 1 };
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2 };
 
-async function open(browser: Browser, server: number, prefix: string, renderer: string | null, screen = DESKTOP): Promise<Page> {
+async function open(browser: Browser, server: number, prefix: string, renderer: string | null, screen = DESKTOP, pane = panes.shell): Promise<Page> {
   // this script picks the renderer itself, Auto included: a run's OVIS_TEST_RENDERER does not apply
   const context = await appContext(browser, { viewport: { width: screen.width, height: screen.height }, deviceScaleFactor: screen.deviceScaleFactor }, { testRenderer: false });
   await context.addInitScript(() => {
@@ -29,7 +29,7 @@ async function open(browser: Browser, server: number, prefix: string, renderer: 
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   const force = renderer ? `&renderer=${renderer}` : "";
-  await page.goto(`http://127.0.0.1:${server}${prefix}?pane=${encodeURIComponent(panes.shell)}&view=terminal&server=core${force}`);
+  await page.goto(`http://127.0.0.1:${server}${prefix}?pane=${encodeURIComponent(pane)}&view=terminal&server=core${force}`);
   await page.locator(`${PANE} .ghostty-row`, { hasText: "BEFORE-LOAD" }).first().waitFor();
   return page;
 }
@@ -89,12 +89,76 @@ const twoFrames = (page: Page) => page.evaluate(() => new Promise<void>((resolve
 const centre = (pixels: number[][]): number[] => pixels[Math.floor(pixels.length / 2)]!;
 const differs = (a: number[], b: number[]): boolean => a.some((value, i) => Math.abs(value - b[i]!) > 40);
 
+/** A fullscreen Codex reply moves the transcript three rows between two fixed green bars.
+ * Sample the visible layer while the first draw is still on the stack, even on a slow software GPU. */
+async function codexWheel(page: Page, renderer: string): Promise<void> {
+  const row = (label: string, color: string) => `\x1b[2K\x1b[48;2;${color}m     \x1b[0m ${label}`;
+  const redraw = (first: number) => "\x1b[?2026h\x1b[H" + row("HEADER", "4;255;25") + "\r\n"
+    + Array.from({ length: 14 }, (_, i) => row(`item-${first + i}`, first + i === 8 ? "255;4;25" : "4;25;255")).join("\r\n")
+    + "\r\n" + row("PROMPT", "4;255;25") + "\x1b[?2026l";
+  await page.evaluate(data => window.ghosttyFixture.print(data), "\x1b[?1049h\x1b[?1000h\x1b[?1006h\x1b[2J" + redraw(3));
+  await page.locator(`${PANE} .ghostty-row`, { hasText: "PROMPT" }).first().waitFor();
+  await page.locator(`${PANE} .xterm-screen`).hover();
+  for (const reduced of [false, true]) {
+    await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
+    await page.locator(PANE).evaluate((host, data) => {
+      const text = host.querySelector<HTMLElement>(".ghostty-text")!;
+      const grid = text.getBoundingClientRect();
+      const cell = parseFloat(getComputedStyle(text).getPropertyValue("--ghostty-ch"));
+      const canvas = document.querySelector<HTMLCanvasElement>("canvas.ghostty-backdrop");
+      const gl = canvas?.getContext("webgl2");
+      const sample = () => {
+        if (!gl || !canvas) {
+          const rows = [...text.querySelectorAll(".ghostty-row")];
+          return ["HEADER", "item-8", "PROMPT"].map(name =>
+            (rows.find(r => r.textContent?.trim() === name)!.getBoundingClientRect().top - grid.top) / cell);
+        }
+        // The transparent mirror text can be hundreds of milliseconds behind the actual WebGL rows.
+        const box = canvas.getBoundingClientRect();
+        const pixels = new Uint8Array(canvas.height * 4);
+        gl.readPixels(Math.round(grid.left + 18 - box.left), 0, 1, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        const starts: number[] = [];
+        let inBar = false;
+        for (let y = 0; y < canvas.height; y++) {
+          const at = (canvas.height - y - 1) * 4;
+          const colored = pixels[at]! > 225 || pixels[at + 1]! > 225;
+          if (colored && !inBar) starts.push((y + box.top - grid.top) / cell);
+          inBar = colored;
+        }
+        return starts;
+      };
+      delete host.dataset["wheelSample"];
+      window.ghosttyFixture.inputs.length = 0;
+      window.addEventListener("wheel", () => {
+        host.addEventListener("ovis-ghostty-drew", () => {
+          host.dataset["wheelSample"] = JSON.stringify(sample());
+        }, { once: true });
+        window.ghosttyFixture.print(data);
+      }, { capture: true, once: true });
+    }, redraw(reduced ? 3 : 0));
+    await page.mouse.wheel(0, reduced ? 120 : -120);
+    const sample = page.locator(`${PANE}[data-wheel-sample]`);
+    await sample.waitFor();
+    const positions = JSON.parse((await sample.getAttribute("data-wheel-sample"))!) as number[];
+    assert.equal(positions.length, 3);
+    assert.ok(Math.abs(positions[0]!) < 0.1 && Math.abs(positions[2]! - 15) < 0.1, `stationary header and prompt: ${positions.join(",")}`);
+    assert.ok(reduced ? Math.abs(positions[1]! - 6) < 0.1 : positions[1]! > 6 && positions[1]! < 9, `wheel position: ${positions.join(",")}`);
+    assert.equal(await page.evaluate(() => window.ghosttyFixture.inputs.map(i => i.text ?? "").join("").match(/\[<6[45];/g)?.length), 3);
+  }
+  assert.equal(await kind(page), renderer);
+  console.log(`PASS ${renderer} Codex wheel motion, stationary prompt, reduced motion and unchanged wheel reports`);
+}
+
 await withDemoBrowser({
   tempPrefix: "terminal-webgl2-frame-demo-",
   afterTransport: `\n<script>(${installGhosttyFixture.toString()})()</script>`,
   args: ["--no-sandbox", "--enable-unsafe-swiftshader"],
 }, async ({ browser, port, evidence }) => {
   const prefix = "/herdr-web-ui/demo/app/";
+  for (const renderer of ["dom", "webgl2"]) {
+    const page = await open(browser, port, prefix, renderer, DESKTOP, panes.web);
+    try { await codexWheel(page, renderer); } finally { await page.context().close(); }
+  }
   {
     const page = await open(browser, port, prefix, "webgl2");
     assert.equal(await kind(page), "webgl2", "forced: the pane draws with WebGL2");

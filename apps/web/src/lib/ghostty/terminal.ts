@@ -459,7 +459,10 @@ export class GhosttyTerminal {
       cellHeight: () => this.dims?.cell.height ?? 0,
       rows: () => this.rows,
       scrollPixels: (pixels) => this.scrollPixels(pixels),
-      mousePressed: () => { if (this.subRow > 0) this.moveView(this.fromBottom); },
+      mousePressed: () => {
+        this.wheelMotion?.stop();
+        if (this.subRow > 0) this.moveView(this.fromBottom);
+      },
       // on herdr's own server nothing scrolls here: a wheel or a swipe scrolls herdr's screen, which comes back as
       // written bytes, and the frames until a moment after it tell nothing new to a screen reader
       viewMoved: () => { if (this.options.scrollback === 0) this.announceUntil = performance.now() + 1000; },
@@ -1002,8 +1005,17 @@ export class GhosttyTerminal {
    * report (`typed` false) is paced the same, but leaves a redraw's hold open: a click is how a viewer takes the pane back.
    */
   noteTyping(typed = true): void {
-    if (typed) this.redraw.end();
+    if (typed) {
+      this.wheelMotion?.stop();
+      this.redraw.end();
+    }
     this.frames.typed();
+  }
+
+  private get wheelMotion() { return this.renderer?.wheelMotion; }
+
+  noteAppWheel(delta: number): void {
+    if (!this.options.disableStdin) this.wheelMotion?.wheel(delta);
   }
 
   private draw(): void {
@@ -1022,6 +1034,7 @@ export class GhosttyTerminal {
       if (status !== undefined) this.options.onPredictionStatus?.(status);
       const hadOutput = this.written;
       const drawn = this.selection?.drawnSelection() ?? null;
+      if (drawn !== null) this.wheelMotion?.stop();
       if (this.nativeScrollOn && !vt.alternate()) {
         vt.scrollFromBottom(this.fromBottom);
         const history = vt.history();

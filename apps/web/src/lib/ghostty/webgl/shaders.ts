@@ -11,10 +11,10 @@ export const GLYPH_FLOATS = 13;
 
 const HEADER = "#version 300 es\nprecision highp float;\n";
 
-/** a slot's place on the canvas: its top and its height, in device pixels */
+/** A slot's top, height, and vertical clip interval in device pixels. */
 const PLACE = `uniform highp sampler2D places;
 uniform int perSlot;
-vec2 place() { return texelFetch(places, ivec2(gl_InstanceID / perSlot, 0), 0).rg; }
+vec4 place() { return texelFetch(places, ivec2(gl_InstanceID / perSlot, 0), 0); }
 `;
 
 export const RECT_VERTEX = `${HEADER}
@@ -25,8 +25,9 @@ uniform vec2 size;
 ${PLACE}
 out vec4 fill;
 void main() {
-  vec2 row = place();
+  vec4 row = place();
   vec2 p = vec2(box.x, box.y + row.x) + corner * vec2(box.z, box.w < 0.0 ? row.y : box.w);
+  p.y = clamp(p.y, row.z, row.w);
   gl_Position = vec4(p / size * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
   fill = vec4(colour.rgb * colour.a, colour.a);
 }`;
@@ -49,9 +50,13 @@ out vec2 uv;
 out vec4 tint;
 out float isColour;
 void main() {
-  vec2 p = vec2(box.x, box.y + place().x) + corner * box.zw;
+  vec4 row = place();
+  vec2 p = vec2(box.x, box.y + row.x) + corner * box.zw;
+  float y = clamp(p.y, row.z, row.w);
+  vec2 crop = vec2(0.0, (y - p.y) / max(box.w, 1.0));
+  p.y = y;
   gl_Position = vec4(p / size * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
-  uv = (slot.xy + corner * slot.zw) / atlasSize;
+  uv = (slot.xy + (corner + crop) * slot.zw) / atlasSize;
   tint = colour;
   isColour = coloured;
 }`;

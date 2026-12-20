@@ -3,6 +3,7 @@ import { cellPaint, keepsGlyphColor } from "./cellPaint.ts";
 import { glyphBox, mayBePrivateUse, mayMisfit } from "./glyphBox.ts";
 import type { DrawnRun, RendererStyle } from "./renderer.ts";
 import { sameRuns, type RowSelection, type TextLayer } from "./textLayer.ts";
+import type { WheelFrame } from "./wheelMotion.ts";
 import { STYLE_BOLD, STYLE_ITALIC, STYLE_STRIKE, STYLE_UNDERLINE_MASK, type GhosttyColors, type GhosttyRun } from "./vt.ts";
 
 const NEEDS_HTML_ESCAPE = /[&<>"]/;
@@ -39,6 +40,7 @@ export function createDomRows(
 ): DomRows {
   let rowCount = 0;
   let cellW = 0;
+  let cellH = 0;
   let edgeRuns: GhosttyRun[] | null = null;
   let edgeHtml = "";
   const rows: DomRow[] = [];
@@ -306,6 +308,49 @@ export function createDomRows(
     rows.forEach((row, y) => { if (row.runs) paintRow(row, row.runs, lastSelection(y), true); });
   };
 
+  // The real rows stay in grid order for copy and accessibility. Only the departing strip is extra.
+  const moved = new Set<HTMLElement>();
+  const leaving: HTMLDivElement[] = [];
+  let previous: WheelFrame | null = null;
+  const moveRows = (frame: WheelFrame | null): void => {
+    if (previous?.leaving !== frame?.leaving) {
+      for (const node of moved) {
+        node.style.transform = "";
+        node.style.clipPath = "";
+      }
+      moved.clear();
+      for (const node of leaving) node.remove();
+      leaving.length = 0;
+      for (const runs of frame?.leaving ?? []) {
+        const node = document.createElement("div");
+        node.className = "ghostty-edge";
+        node.setAttribute("aria-hidden", "true");
+        node.innerHTML = buildRowHtml(runs, null);
+        text.after(node);
+        leaving.push(node);
+      }
+    }
+    previous = frame;
+    if (!frame) return;
+    const { offset, top, end } = frame;
+    const position = (node: HTMLElement, y: number) => {
+      const cropTop = Math.max(0, (top - y) * cellH - offset);
+      const cropBottom = Math.max(0, (y + 1 - end) * cellH + offset);
+      node.style.transform = `translateY(${offset}px)`;
+      node.style.clipPath = cropTop || cropBottom ? `inset(${cropTop}px 0 ${cropBottom}px)` : "";
+    };
+    for (let y = top; y < end; y++) {
+      const node = rows[y]!.element;
+      moved.add(node);
+      position(node, y);
+    }
+    const first = offset > 0 ? top - leaving.length : end;
+    leaving.forEach((node, i) => {
+      node.style.top = `${(first + i) * cellH}px`;
+      position(node, first + i);
+    });
+  };
+
   return {
     kind: "dom",
     element: text,
@@ -326,6 +371,7 @@ export function createDomRows(
     fit(grid, nativeScrollActive) {
       rowCount = grid.rows;
       cellW = grid.cellW;
+      cellH = grid.cellH;
       if (nativeScrollActive) return;
       rebuildRows();
       redrawRows();
@@ -335,7 +381,8 @@ export function createDomRows(
       redrawRows();
       paintEdge();
     },
-    paint(frame, selection, onRow) {
+    moveRows,
+    paint(frame, selection, motion) {
       lastSelection = selection;
       const dirty: number[] = [];
       const next: GhosttyRun[][] = [];
@@ -345,10 +392,8 @@ export function createDomRows(
         dirty.push(y);
       });
       recycleScrolledRows(dirty, next);
-      for (const y of dirty) {
-        paintRow(rows[y]!, next[y]!, selection(y));
-        onRow(y, next[y]!);
-      }
+      for (const y of dirty) paintRow(rows[y]!, next[y]!, selection(y));
+      if (motion && dirty.length) moveRows(motion());
       return { changed, dirty };
     },
     repaint(row, selection, dirty) {
@@ -386,6 +431,7 @@ export function createDomRows(
       edge.hidden = pixels === 0 || edgeHtml === "";
     },
     dispose() {
+      moveRows(null);
       lateFaces.stop();
     },
   };

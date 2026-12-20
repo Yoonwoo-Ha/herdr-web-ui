@@ -169,6 +169,7 @@ export class TerminalMouse {
       const policy = point && this.customWheel(ev);
       if (point && policy !== false) {
         const reports = this.consumeWheel(ev, policy?.speed, policy?.maxReports);
+        if (reports > 0) policy?.onReport?.(ev.deltaY);
         for (let sent = 0; sent < reports; sent++) {
           this.report(ev, Button.WHEEL, ev.deltaY < 0 ? Action.UP : Action.DOWN, this.host.modes(), point);
         }

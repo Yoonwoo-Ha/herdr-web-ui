@@ -1,5 +1,6 @@
 import type { DrawnRun } from "./renderer.ts";
 import type { GhosttyRun } from "./vt.ts";
+import type { WheelFrame } from "./wheelMotion.ts";
 
 /** Rows with the same text can still differ in column placement, style or predicted input. */
 export function sameRuns(a: readonly GhosttyRun[] | null, b: readonly GhosttyRun[] | null): boolean {
@@ -32,7 +33,8 @@ export interface TextLayer {
   fit(grid: Grid, nativeScrollActive: boolean): void;
   restyle(nativeScrollActive: boolean): void;
   /** Prepare each dirty row during the frame and commit the writes after the frame returns. */
-  paint(frame: FrameRows, selection: RowSelection, onRow: (y: number, runs: GhosttyRun[]) => void): { changed: boolean; dirty: number[] };
+  paint(frame: FrameRows, selection: RowSelection, motion?: () => WheelFrame | null): { changed: boolean; dirty: number[] };
+  moveRows(frame: WheelFrame | null): void;
   /** Fill the viewport rows the frame did not supply when leaving native scrolling. */
   repaint(row: (y: number) => GhosttyRun[] | null, selection: RowSelection, dirty: ReadonlySet<number>): boolean;
   reselect(selection: RowSelection, nativeScrollActive: boolean): void;

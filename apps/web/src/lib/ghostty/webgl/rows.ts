@@ -4,6 +4,7 @@ import { glyphBox, mayBePrivateUse } from "../glyphBox.ts";
 import type { DrawnRun, RendererFallback, RendererStyle } from "../renderer.ts";
 import { sameRuns, type Grid, type RowSelection, type TextLayer } from "../textLayer.ts";
 import { STYLE_BOLD, STYLE_ITALIC, type GhosttyColors, type GhosttyRun } from "../vt.ts";
+import { MAX_WHEEL_ROWS, type WheelFrame } from "../wheelMotion.ts";
 import type { GlyphAtlas } from "./atlas.ts";
 import { backgroundPieces, coveredFrom, overhangGlyph, selectionSpans, shownCells, wideGlyph } from "./cells.ts";
 import { cellLines } from "./lines.ts";
@@ -186,6 +187,10 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
   frame?.setAttribute("data-backdrop-pane", "");
   /** true whenever GPU buffers or row places need encoding/uploading before the next draw */
   let gpuDirty = true;
+  let motion: WheelFrame | null = null;
+  // Allocate the outgoing strip only for panes that have actually scrolled an application.
+  let extra = 0;
+  let leavingWritten: WheelFrame["leaving"] | undefined;
   const backdropPane: BackdropPane = {
     drawn: null,
     place: () => {
@@ -198,7 +203,7 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
     drawAt(at) {
       // a hidden pane that skipped prepare(), or an idle pane whose shared atlas moved: prepare right before drawing
       if (!fresh() && !prepare()) return;
-      if (!host.current(pane, grid.rows, grid.cols)) return;
+      if (!host.current(pane, grid.rows + extra, grid.cols)) return;
       const dpr = dprNow();
       const width = Math.round(grid.cols * grid.cellW * dpr), height = Math.round((grid.rows + 1) * grid.cellH * dpr);
       const area = { x: at.x, y: at.y - rowTop(0, dpr) + Math.round(shift * dpr), width, height };
@@ -255,6 +260,7 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
     gpuSlots.reset();
     seen.length = 0;
     edgeWritten = null;
+    leavingWritten = undefined;
   };
 
   const isFocused = (): boolean => {
@@ -494,8 +500,9 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
     const dpr = dprNow();
     const style = currentStyle();
     atlas.use({ family: style.fontFamily, size: style.fontSize * dpr });
-    if (!host.current(pane, grid.rows, grid.cols)) {
-      pane = host.paneBuffers(grid.rows, grid.cols, pane);
+    if (motion) extra = MAX_WHEEL_ROWS;
+    if (!host.current(pane, grid.rows + extra, grid.cols)) {
+      pane = host.paneBuffers(grid.rows + extra, grid.cols, pane);
       gpuSlots = new RowSlots<RowContent>(grid.rows, sameContent);
       forgetGpu();
       if (!pane) return false;
@@ -528,16 +535,28 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
 
   /** each slot's top and height on the canvas: a grid row's where the row is now, the row over the first's above it */
   const placed = (dpr: number): Float32Array => {
-    if (places.length !== (grid.rows + 1) * 2) places = new Float32Array((grid.rows + 1) * 2);
+    const length = (grid.rows + 1 + extra) * 4;
+    if (places.length !== length) places = new Float32Array(length);
+    const offset = Math.round((motion?.offset ?? 0) * dpr);
+    const top = motion ? rowTop(motion.top, dpr) : 0;
+    const end = motion ? rowTop(motion.end, dpr) : 0;
+    const bottom = rowTop(grid.rows, dpr);
+    const put = (slot: number, y: number, moving: boolean) => {
+      const start = rowTop(y, dpr);
+      places[slot * 4] = start + (moving ? offset : 0);
+      places[slot * 4 + 1] = rowTop(y + 1, dpr) - start;
+      places[slot * 4 + 2] = moving ? top : 0;
+      places[slot * 4 + 3] = moving ? end : bottom;
+    };
     for (let y = 0; y < grid.rows; y++) {
-      const slot = gpuSlots.slotOf(y), top = rowTop(y, dpr);
-      places[slot * 2] = top;
-      places[slot * 2 + 1] = rowTop(y + 1, dpr) - top;
+      put(gpuSlots.slotOf(y), y, !!motion && y >= motion.top && y < motion.end);
     }
-    // the row over the first is drawn only while the view sits between rows; else it is placed off the canvas
-    const edge = rowTop(0, dpr);
-    places[grid.rows * 2] = showEdge ? 0 : -2 * edge;
-    places[grid.rows * 2 + 1] = edge;
+    put(grid.rows, showEdge ? -1 : -3, false);
+    if (extra) places.fill(0, (grid.rows + 1) * 4);
+    if (motion) {
+      const first = motion.offset > 0 ? motion.top - motion.leaving.length : motion.end;
+      for (let i = 0; i < motion.leaving.length; i++) put(grid.rows + 1 + i, first + i, true);
+    }
     return places;
   };
 
@@ -552,6 +571,13 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
     if (!edgeWritten || edgeWritten.runs !== edgeRuns || edgeWritten.from !== edgeFrom || edgeWritten.to !== edgeTo || edgeWritten.epoch !== atlas.epoch || edgeWritten.pane !== target) {
       writeRow(target, grid.rows, edgeRuns, selectionSpans(-1, showEdge ? lastSelection(-1) : null), height, atlas, dpr, baseline);
       edgeWritten = { runs: edgeRuns, from: edgeFrom, to: edgeTo, epoch: atlas.epoch, pane: target };
+    }
+    if (motion?.leaving !== leavingWritten) {
+      const count = Math.max(motion?.leaving.length ?? 0, leavingWritten?.length ?? 0);
+      for (let i = 0; i < count; i++) {
+        writeRow(target, grid.rows + 1 + i, motion?.leaving[i] ?? null, selectionSpans(-1, null), height, atlas, dpr, baseline);
+      }
+      leavingWritten = motion?.leaving;
     }
     changedRows.length = 0;
     for (let y = 0; y < grid.rows; y++) {
@@ -595,16 +621,21 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
       forgetGpu();
       render();
     },
-    paint(frame, selection, onRow) {
+    moveRows(next) {
+      motion = next;
+      gpuDirty = true;
+      render();
+    },
+    paint(frame, selection, nextMotion) {
       lastSelection = selection;
       const dirty: number[] = [];
       const changed = frame((y, runs) => {
         if (y < 0 || y >= grid.rows) return;
         setRow(y, runs);
         dirty.push(y);
-        onRow(y, runs);
       });
       if (dirty.length > 0) {
+        if (nextMotion) motion = nextMotion();
         markMirrorDirty(dirty);
         gpuDirty = true;
         render();
