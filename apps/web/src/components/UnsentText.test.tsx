@@ -9,21 +9,11 @@ import { UnsentTextDialog } from "./UnsentText.tsx";
 
 describe("UnsentTextDialog", () => {
   let page: Page;
-  const descriptors = new Map<string, PropertyDescriptor | undefined>();
   beforeEach(() => {
     page = openPage("http://ovis.test/");
-    for (const key of ["localStorage", "HTMLElement"] as const) {
-      descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-      Object.defineProperty(globalThis, key, { configurable: true, value: page.window[key] });
-    }
+    page.setGlobals({ localStorage: page.window.localStorage });
   });
-  afterEach(async () => {
-    await page.close();
-    for (const [key, descriptor] of descriptors) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-  });
+  afterEach(() => page.close());
 
   const one = (selector: string, scope: ParentNode = document.body): Element => {
     const found = scope.querySelectorAll(selector);

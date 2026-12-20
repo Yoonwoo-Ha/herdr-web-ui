@@ -24,7 +24,6 @@ const SERVER = deriveServerId(importPublicKey(publicKey));
 const OFFER = encodeOffer({ v: 1, server_id: SERVER, server_public_key: publicKey, relay: "wss://relay.ovis.example", name: "desk" }, "https://app.ovis.example");
 
 describe("signing in on a PC's own page", () => {
-  const descriptors = new Map<string, PropertyDescriptor | undefined>();
   let page: Page;
   let fake: FakeAccountService;
   let pcAccount: string | null;
@@ -59,12 +58,10 @@ describe("signing in on a PC's own page", () => {
     userCode = null;
     page = openPage("https://workstation.example.ts.net/");
     Object.defineProperty(page.window, "isSecureContext", { configurable: true, value: true });
-    for (const key of ["indexedDB", "location", "HTMLElement", "Event", "CustomEvent"]) descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, "Event", { configurable: true, value: page.window.Event });
-    Object.defineProperty(globalThis, "CustomEvent", { configurable: true, value: page.window.CustomEvent });
-    Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: fakeIndexedDB().factory });
-    Object.defineProperty(globalThis, "location", { configurable: true, value: page.window.location });
-    Object.defineProperty(globalThis, "HTMLElement", { configurable: true, value: page.window.HTMLElement });
+    page.setGlobals({
+      indexedDB: fakeIndexedDB().factory, location: page.window.location,
+      Event: page.window.Event, CustomEvent: page.window.CustomEvent,
+    });
     Object.defineProperty(page.window.navigator, "userAgent", { configurable: true, value: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36" });
     const meta = page.window.document.createElement("meta");
     meta.name = "ovis-pc-account-service";
@@ -122,11 +119,6 @@ describe("signing in on a PC's own page", () => {
     await page.close();
     setTransport(nativeTransport);
     mock.restore();
-    for (const [key, descriptor] of descriptors) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    descriptors.clear();
   });
 
   const text = (node: { textContent: string | null }): string => node.textContent ?? "";

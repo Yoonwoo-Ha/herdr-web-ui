@@ -21,7 +21,7 @@ import type { TerminalSighting } from "./terminals.ts";
 const roots: string[] = [];
 const paths = new Map<string, string>();
 const piWrites: string[] = [];
-function piSighting(): TerminalSighting {
+function readySighting(): TerminalSighting {
   return { origin: null, pty: null, claim: null, facts: () => READY, write: () => {} };
 }
 const originalProcessInfo = herdr.paneProcessInfo;
@@ -79,33 +79,79 @@ afterAll(async () => {
   await mock.module("../agents/pi/pi.ts", () => ({ ...pi, piTranscriptPath: originalTranscriptPath }));
 });
 
+type DeliveryOptions = Parameters<typeof createPendingDelivery>[0];
+
+function testDelivery(setup: Pick<DeliveryOptions, "clients" | "serialize" | "sight" | "submitText" | "clientSnapshot">
+  & Partial<Pick<DeliveryOptions, "options" | "authorizeSocket">>) {
+  return createPendingDelivery({
+    options: {}, attachments: new Map(), lastTyped: new Map(), authorizeSocket: () => {},
+    omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
+    ...setup,
+  });
+}
+
+function noReplayLease(): never { throw new Error("a receipt replay takes no input lease"); }
+function recordingSighting(): TerminalSighting {
+  return { ...readySighting(), write: (data) => { calls.push(`pty ${data}`); } };
+}
+
+function browser(output: ServerMessage[], deviceId: string | undefined, panes: string[], receiptResumeId?: string, readOnly = false) {
+  const owner = {
+    data: connectionData({ deviceId, readOnly }),
+    getBufferedAmount: () => 0,
+    send: (value: string) => { output.push(JSON.parse(value)); return 1; },
+  } as Client;
+  for (const pane of panes) owner.data.attached.set(pane, receiptResumeId === undefined ? { keepSize: false } : { keepSize: false, receiptResumeId });
+  return owner;
+}
+
+function browsers() {
+  const frames = new Map<Client, ServerMessage[]>();
+  const clients = new Set<Client>();
+  function connect(deviceId: string | undefined, panes: string[] = [], receiptResumeId?: string, readOnly = false) {
+    const output: ServerMessage[] = [];
+    const owner = browser(output, deviceId, panes, receiptResumeId, readOnly);
+    clients.add(owner);
+    frames.set(owner, output);
+    return owner;
+  }
+  return { frames, clients, connect };
+}
+
+function serialLane() {
+  let queue = Promise.resolve<unknown>(undefined);
+  return <T>(_pane: string, task: () => T | Promise<T>) => {
+    const next = queue.catch(() => {}).then(task);
+    queue = next;
+    return next;
+  };
+}
+
+function serialByPane() {
+  const queues = new Map<string, Promise<unknown>>();
+  return <T>(pane: string, task: () => T | Promise<T>) => {
+    const run = (queues.get(pane) ?? Promise.resolve()).catch(() => {}).then(task);
+    queues.set(pane, run);
+    return run;
+  };
+}
+
 it.each(["delivery first", "withdrawal first", "ambiguous delivery first", "ambiguous plain discard"] as const)("serializes held-copy resend and Edit against one disposition: %s", async (order) => {
   // The resend targets a known shell. A missing foreground must hold before reaching the test writer.
   processes.set("p", { shell_pid: 41000, foreground_processes: [{ pid: 41000, name: "bash", argv: ["bash"] }] });
   const ambiguous = order.startsWith("ambiguous");
-  const frames = new Map<Client, ServerMessage[]>(), clients = new Set<Client>();
-  const client = (): Client => {
-    const output: ServerMessage[] = [];
-    const owner = { data: connectionData({ deviceId: "device", readOnly: false }), getBufferedAmount: () => 0,
-      send: (value: string) => { output.push(JSON.parse(value)); return 1; } } as Client;
-    clients.add(owner); frames.set(owner, output); return owner;
-  };
-  const first = client(), second = client(), typed: string[] = [];
-  let queue = Promise.resolve<unknown>(undefined);
-  const serialize = <T>(_pane: string, task: () => T | Promise<T>): Promise<T> => {
-    const next = queue.catch(() => {}).then(task); queue = next; return next;
-  };
+  const { frames, clients, connect } = browsers();
+  const first = connect("device"), second = connect("device"), typed: string[] = [];
+  const serialize = serialLane();
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  const delivery = createPendingDelivery({
-    options: {}, clients, attachments: new Map(), serialize, lastTyped: new Map(),
+  const delivery = testDelivery({
+    clients, serialize,
     sight: () => { throw new Error("withdrawal takes no input lease"); },
     submitText: async (_pane, text) => {
       entered.resolve(); await release.promise; typed.push(text);
       if (ambiguous) throw new herdr.HerdrError("submit_changed", "Enter may have reached the terminal");
     },
-    authorizeSocket: () => {},
     clientSnapshot: async () => ({ panes: [{ pane_id: "p", terminal_id: "p", agent: null, agent_status: "idle" }] }) as SessionSnapshot,
-    omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
   });
   const item = delivery.pending.enqueue(first, "p", 1, "held text", null, { agent: "claude", terminalId: "p", session: null }, true);
   const resend = () => delivery.pendingFrames.submit(second, {
@@ -155,23 +201,18 @@ it.each(["same browser", "no device", "wrong browser", "wrong device", "read-onl
     let now = Date.now();
     const clock = clocks(() => now);
     try {
-      const token = crypto.randomUUID(), frames = new Map<Client, ServerMessage[]>(), clients = new Set<Client>(), revoked = new Set<Client>();
-      const client = (deviceId: string | undefined, receiptResumeId: string | undefined, readOnly = false): Client => {
-        const output: ServerMessage[] = [];
-        const owner = { data: connectionData({ deviceId, readOnly }), getBufferedAmount: () => 0,
-          send: (value: string) => { output.push(JSON.parse(value)); return 1; } } as Client;
-        owner.data.attached.set("p", { keepSize: false, receiptResumeId });
-        clients.add(owner); frames.set(owner, output); return owner;
-      };
+      const token = crypto.randomUUID(), revoked = new Set<Client>();
+      const { frames, clients, connect } = browsers();
+      const client = (deviceId: string | undefined, receiptResumeId: string | undefined, readOnly = false) =>
+        connect(deviceId, ["p"], receiptResumeId, readOnly);
       const device = scenario === "no device" ? undefined : "device";
       const first = client(device, scenario === "no resume id" ? undefined : token);
-      const delivery = createPendingDelivery({
-        options: {}, clients, attachments: new Map(), serialize: async (_pane, task) => task(), lastTyped: new Map(),
-        sight: () => { throw new Error("a receipt replay takes no input lease"); },
+      const delivery = testDelivery({
+        clients, serialize: async (_pane, task) => task(),
+        sight: noReplayLease,
         submitText: async () => { throw new Error("a receipt replay never types"); },
         authorizeSocket: (owner) => { if (revoked.has(owner)) throw new Error("revoked"); },
         clientSnapshot: async () => ({ panes: [] }) as unknown as SessionSnapshot,
-        omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
       });
       const item = delivery.pending.enqueue(first, "p", 1, "follow-up", null, { agent: "codex", terminalId: "p", session: null });
       expect(delivery.pending.claim(item, false)).toBe(true);
@@ -194,24 +235,21 @@ function clocks(wall: () => number, run: () => number = wall): { mockRestore: ()
   return { mockRestore: () => { date.mockRestore(); elapsed.mockRestore(); } };
 }
 
+function mockScreen(text: string) {
+  return spyOn(herdr, "paneRead").mockResolvedValue({ format: "text", source: "detection", pane_id: "p", tab_id: "t", workspace_id: "w", revision: 1, text, truncated: false });
+}
+
 function heldCopyBridge(submit: (text: string) => Promise<void | { over: Promise<boolean>; task: HarnessTask }> = async () => {}, sight: () => TerminalSighting = () => { throw new Error("a receipt replay takes no input lease"); }) {
-  const token = crypto.randomUUID(), frames = new Map<Client, ServerMessage[]>(), clients = new Set<Client>();
-  const tab = (...panes: string[]): Client => {
-    const output: ServerMessage[] = [];
-    const owner = { data: connectionData({ deviceId: "device", readOnly: false }), getBufferedAmount: () => 0,
-      send: (value: string) => { output.push(JSON.parse(value)); return 1; } } as Client;
-    for (const pane of panes.length ? panes : ["p"]) owner.data.attached.set(pane, { keepSize: false, receiptResumeId: token });
-    clients.add(owner); frames.set(owner, output); return owner;
-  };
+  const token = crypto.randomUUID();
+  const { frames, clients, connect } = browsers();
+  const tab = (...panes: string[]) => connect("device", panes.length ? panes : ["p"], token);
   const turns = new Map<string, Promise<void>>();
   const typed: string[] = [];
-  const delivery = createPendingDelivery({
-    options: {}, clients, attachments: new Map(), serialize: (pane, task) => { const run = (turns.get(pane) ?? Promise.resolve()).then(task); turns.set(pane, run.then(() => {}, () => {})); return run; }, lastTyped: new Map(),
+  const delivery = testDelivery({
+    clients, serialize: (pane, task) => { const run = (turns.get(pane) ?? Promise.resolve()).then(task); turns.set(pane, run.then(() => {}, () => {})); return run; },
     sight,
     submitText: async (pane: string, text: string) => { const turn = await submit(text); typed.push(pane); return turn; },
-    authorizeSocket: () => {},
     clientSnapshot: async () => ({ panes: ["p", "q"].map((pane) => ({ pane_id: pane, terminal_id: pane, agent: "codex", agent_status: "idle" })) }) as SessionSnapshot,
-    omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
   });
   const identity = { agent: "codex", terminalId: "p", session: null };
   const told = (to: Client) => frames.get(to)!.filter((frame) => frame.type === "pending-messages");
@@ -319,7 +357,7 @@ it("tells a page that reconnected the turn its send started and how it ended, an
 });
 
 it("finds a held send after a lost answer, tells its discard before it went as cancelled, and knows nothing of it for another device or after a restart", async () => {
-  const screen = spyOn(herdr, "paneRead").mockResolvedValue({ format: "text", source: "detection", pane_id: "p", tab_id: "t", workspace_id: "w", revision: 1, text: "", truncated: false });
+  const screen = mockScreen("");
   try {
     const bridge = heldCopyBridge(undefined, () => ({ origin: null, pty: null, claim: null, facts: () => READY, write: () => { throw new Error("unexpected write"); } }));
     const first = bridge.tab(), key = crypto.randomUUID();
@@ -341,7 +379,7 @@ it("finds a held send after a lost answer, tells its discard before it went as c
 });
 
 it("ends the receipt of a held message once its page's copy is sent again by typing, with no turn to follow", async () => {
-  const screen = spyOn(herdr, "paneRead").mockResolvedValue({ format: "text", source: "detection", pane_id: "p", tab_id: "t", workspace_id: "w", revision: 1, text: "", truncated: false });
+  const screen = mockScreen("");
   try {
     const bridge = heldCopyBridge(undefined, () => ({ origin: null, pty: null, claim: null, facts: () => READY, write: () => {} }));
     const first = bridge.tab(), key = crypto.randomUUID();
@@ -360,7 +398,7 @@ it("ends the receipt of a held message once its page's copy is sent again by typ
 });
 
 it("replays a held draft's acceptance, not its input or its lease, when the retry asks for immediate delivery", async () => {
-  const screen = spyOn(herdr, "paneRead").mockResolvedValue({ format: "text", source: "detection", pane_id: "p", tab_id: "t", workspace_id: "w", revision: 1, text: "", truncated: false });
+  const screen = mockScreen("");
   try {
     const bridge = heldCopyBridge(undefined, () => ({ origin: null, pty: null, claim: null, facts: () => READY, write: () => { throw new Error("unexpected write"); } }));
     const first = bridge.tab();
@@ -405,7 +443,7 @@ it("retries the same command after a transient identity lookup failed before the
 it("replays the uncertain result after a queued draft was pasted but lost its connection before Enter", async () => {
   const bridge = heldCopyBridge(undefined, () => ({ origin: null, pty: null, claim: null, facts: () => READY, write: () => {} }));
   const first = bridge.tab(), writes: string[] = [];
-  const screen = spyOn(herdr, "paneRead").mockResolvedValue({ format: "text", source: "detection", pane_id: "p", tab_id: "t", workspace_id: "w", revision: 1, text: "› ", truncated: false });
+  const screen = mockScreen("› ");
   const paste = spyOn(herdr, "paneSendText").mockImplementation(async () => {
     writes.push("paste");
     bridge.clients.delete(first);
@@ -668,23 +706,16 @@ it("keeps a held copy's sent receipt through a thousand other receipts, so a sec
   let now = Date.now();
   const clock = clocks(() => now);
   try {
-    const token = crypto.randomUUID(), frames = new Map<Client, ServerMessage[]>(), clients = new Set<Client>();
-    const client = (): Client => {
-      const output: ServerMessage[] = [];
-      const owner = { data: connectionData({ deviceId: "device", readOnly: false }), getBufferedAmount: () => 0,
-        send: (value: string) => { output.push(JSON.parse(value)); return 1; } } as Client;
-      owner.data.attached.set("p", { keepSize: false, receiptResumeId: token });
-      clients.add(owner); frames.set(owner, output); return owner;
-    };
+    const token = crypto.randomUUID();
+    const { frames, clients, connect } = browsers();
+    const client = () => connect("device", ["p"], token);
     let turns: Promise<void> = Promise.resolve();
     let typed = 0;
-    const delivery = createPendingDelivery({
-      options: {}, clients, attachments: new Map(), serialize: (_pane, task) => { const run = turns.then(task); turns = run.then(() => {}, () => {}); return run; }, lastTyped: new Map(),
-      sight: () => { throw new Error("a receipt replay takes no input lease"); },
+    const delivery = testDelivery({
+      clients, serialize: (_pane, task) => { const run = turns.then(task); turns = run.then(() => {}, () => {}); return run; },
+      sight: noReplayLease,
       submitText: async () => { typed++; },
-      authorizeSocket: () => {},
       clientSnapshot: async () => ({ panes: [{ pane_id: "p", terminal_id: "p", agent: "codex", agent_status: "idle" }] }) as SessionSnapshot,
-      omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
     });
     const identity = { agent: "codex", terminalId: "p", session: null };
     const heldIds = (to: Client): string[] => frames.get(to)!.flatMap((frame) => frame.type === "pending-messages" ? frame.held ?? [] : []);
@@ -717,22 +748,16 @@ it("keeps a held copy's sent receipt through a thousand other receipts, so a sec
 
 it.each(["read-only", "revoked"] as const)(
   "a connection that may not resume when it closes leaves no held receipt, and still the sent receipt of a send that ends after the close: %s", (why) => {
-    const token = crypto.randomUUID(), frames = new Map<Client, ServerMessage[]>(), clients = new Set<Client>(), revoked = new Set<Client>();
-    const client = (readOnly = false): Client => {
-      const output: ServerMessage[] = [];
-      const owner = { data: connectionData({ deviceId: "device", readOnly }), getBufferedAmount: () => 0,
-        send: (value: string) => { output.push(JSON.parse(value)); return 1; } } as Client;
-      owner.data.attached.set("p", { keepSize: false, receiptResumeId: token });
-      clients.add(owner); frames.set(owner, output); return owner;
-    };
+    const token = crypto.randomUUID(), revoked = new Set<Client>();
+    const { frames, clients, connect } = browsers();
+    const client = (readOnly = false) => connect("device", ["p"], token, readOnly);
     const first = client();
-    const delivery = createPendingDelivery({
-      options: {}, clients, attachments: new Map(), serialize: async (_pane, task) => task(), lastTyped: new Map(),
-      sight: () => { throw new Error("a receipt replay takes no input lease"); },
+    const delivery = testDelivery({
+      clients, serialize: async (_pane, task) => task(),
+      sight: noReplayLease,
       submitText: async () => { throw new Error("a receipt replay never types"); },
       authorizeSocket: (owner) => { if (revoked.has(owner) || owner.data.readOnly) throw new Error(why); },
       clientSnapshot: async () => ({ panes: [] }) as unknown as SessionSnapshot,
-      omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
     });
     const identity = { agent: "codex", terminalId: "p", session: null };
     const going = delivery.pending.enqueue(first, "p", 1, "on its way", null, identity);
@@ -753,22 +778,18 @@ it.each(["held on close", "overlapping reload", "held after reattach", "wrong br
     let now = Date.now();
     const clock = clocks(() => now);
     try {
-      const token = crypto.randomUUID(), frames = new Map<Client, ServerMessage[]>(), clients = new Set<Client>(), revoked = new Set<Client>();
-      const client = (deviceId: string | undefined, receiptResumeId: string | undefined, readOnly = false): Client => {
-        const output: ServerMessage[] = [];
-        const owner = { data: connectionData({ deviceId, readOnly }), getBufferedAmount: () => 0,
-          send: (value: string) => { output.push(JSON.parse(value)); return 1; } } as Client;
-        owner.data.attached.set("p", { keepSize: false, receiptResumeId });
-        clients.add(owner); frames.set(owner, output); return owner;
-      };
+      const token = crypto.randomUUID(), revoked = new Set<Client>();
+      const { frames, clients, connect } = browsers();
+      const client = (deviceId: string | undefined, receiptResumeId: string | undefined, readOnly = false) =>
+        connect(deviceId, ["p"], receiptResumeId, readOnly);
       const first = client("device", token);
       let failResend = false;
       let turns: Promise<void> = Promise.resolve();
       const typing = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
       let typed = 0;
-      const delivery = createPendingDelivery({
-        options: {}, clients, attachments: new Map(), serialize: (_pane, task) => { const run = turns.then(task); turns = run.then(() => {}, () => {}); return run; }, lastTyped: new Map(),
-        sight: () => { throw new Error("a receipt replay takes no input lease"); },
+      const delivery = testDelivery({
+        clients, serialize: (_pane, task) => { const run = turns.then(task); turns = run.then(() => {}, () => {}); return run; },
+        sight: noReplayLease,
         submitText: async () => {
           if (scenario === "attach during resend after closed-owner expiry") { typing.resolve(); await release.promise; }
           if (failResend) throw new herdr.HerdrError("submit_changed", "Enter was not confirmed");
@@ -776,7 +797,6 @@ it.each(["held on close", "overlapping reload", "held after reattach", "wrong br
         },
         authorizeSocket: (owner) => { if (revoked.has(owner)) throw new Error("revoked"); },
         clientSnapshot: async () => ({ panes: [{ pane_id: "p", terminal_id: "p", agent: "codex", agent_status: "idle" }, { pane_id: "q", terminal_id: "q", agent: "codex", agent_status: "idle" }] }) as SessionSnapshot,
-        omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
       });
       const heldIds = (to: Client): string[] => frames.get(to)!.flatMap((frame) => frame.type === "pending-messages" ? frame.held ?? [] : []);
       const item = delivery.pending.enqueue(first, "p", 1, "follow-up", null, { agent: "codex", terminalId: "p", session: null }, scenario === "live owner's sibling tab" || scenario === "held before close");
@@ -877,21 +897,14 @@ it("keeps a held receipt's ten-minute expiry after a resend that typed nothing p
   let now = Date.now();
   const clock = clocks(() => now);
   try {
-    const token = crypto.randomUUID(), frames = new Map<Client, ServerMessage[]>(), clients = new Set<Client>();
-    const client = (): Client => {
-      const output: ServerMessage[] = [];
-      const owner = { data: connectionData({ deviceId: "device", readOnly: false }), getBufferedAmount: () => 0,
-        send: (value: string) => { output.push(JSON.parse(value)); return 1; } } as Client;
-      owner.data.attached.set("p", { keepSize: false, receiptResumeId: token });
-      clients.add(owner); frames.set(owner, output); return owner;
-    };
-    const delivery = createPendingDelivery({
-      options: {}, clients, attachments: new Map(), serialize: async (_pane, task) => task(), lastTyped: new Map(),
-      sight: () => { throw new Error("a receipt replay takes no input lease"); },
+    const token = crypto.randomUUID();
+    const { frames, clients, connect } = browsers();
+    const client = () => connect("device", ["p"], token);
+    const delivery = testDelivery({
+      clients, serialize: async (_pane, task) => task(),
+      sight: noReplayLease,
       submitText: async () => { throw new herdr.HerdrError("agent_not_ready", "not ready"); },
-      authorizeSocket: () => {},
       clientSnapshot: async () => ({ panes: [{ pane_id: "p", terminal_id: "p", agent: "codex", agent_status: "idle" }] }) as SessionSnapshot,
-      omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
     });
     const heldIds = (to: Client): string[] => frames.get(to)!.flatMap((frame) => frame.type === "pending-messages" ? frame.held ?? [] : []);
     const identity = { agent: "codex", terminalId: "p", session: null } as const;
@@ -919,26 +932,18 @@ it.each(["before close", "after close", "overlapping reload", "same live browser
     const path = join(root, "session.jsonl"); paths.set("p", path);
     writeFileSync(path, JSON.stringify({ type: "session", version: 3, id: "session" }) + "\n"
       + JSON.stringify({ type: "message", id: "base", parentId: null, message: { role: "assistant", content: [] } }) + "\n");
-    const token = crypto.randomUUID(), frames = new Map<Client, ServerMessage[]>(), clients = new Set<Client>();
-    const client = (deviceId: string | undefined = when === "no device" ? undefined : "device", receiptResumeId: string = token, readOnly = false): Client => {
-      const output: ServerMessage[] = [];
-      const owner = { data: connectionData({ deviceId, readOnly }), getBufferedAmount: () => 0,
-        send: (value: string) => { output.push(JSON.parse(value)); return 1; } } as Client;
-      owner.data.attached.set("p", { keepSize: false, receiptResumeId });
-      clients.add(owner); frames.set(owner, output); return owner;
-    };
+    const token = crypto.randomUUID();
+    const { frames, clients, connect } = browsers();
+    const client = (deviceId: string | undefined = when === "no device" ? undefined : "device", receiptResumeId: string = token, readOnly = false) =>
+      connect(deviceId, ["p"], receiptResumeId, readOnly);
     const first = client(), typed = piWrites, revoked = new Set<Client>();
-    let queue = Promise.resolve<unknown>(undefined);
-    const serialize = <T>(_pane: string, task: () => T | Promise<T>): Promise<T> => {
-      const next = queue.catch(() => {}).then(task); queue = next; return next;
-    };
-    const delivery = createPendingDelivery({
-      options: { piReceiptLimit: 1 }, clients, attachments: new Map(), serialize, lastTyped: new Map(),
-      sight: piSighting,
+    const serialize = serialLane();
+    const delivery = testDelivery({
+      options: { piReceiptLimit: 1 }, clients, serialize,
+      sight: readySighting,
       submitText: async () => { throw new Error("Pi bypassed the guarded writer"); },
       authorizeSocket: (owner) => { if (revoked.has(owner)) throw new Error("revoked"); },
       clientSnapshot: async () => ({ panes: [{ pane_id: "p", terminal_id: "p", agent: "pi", agent_status: "idle" }] }) as SessionSnapshot,
-      omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
     });
     await delivery.pendingFrames.submit(first, { type: "submit", id: 1, pane_id: "p", text: "same", payload: "same", delivery: "immediate" });
     await serialize("p", () => {});
@@ -1043,29 +1048,14 @@ it.each(["identity", "transcript"] as const)("does not release another pane's sl
     paths.set(pane, path);
   }
   const frames: ServerMessage[] = [], typed = piWrites;
-  const owner = {
-    data: connectionData({ deviceId: undefined, readOnly: false }),
-    getBufferedAmount: () => 0,
-    send: (value: string) => { frames.push(JSON.parse(value)); return 1; },
-  } as Client;
-  for (const pane of ["p", "q"]) owner.data.attached.set(pane, { keepSize: false });
-  const queues = new Map<string, Promise<unknown>>();
-  const serialize = <T>(pane: string, task: () => T | Promise<T>): Promise<T> => {
-    const run = (queues.get(pane) ?? Promise.resolve()).catch(() => {}).then(task);
-    queues.set(pane, run);
-    return run;
-  };
-  const delivery = createPendingDelivery({
-    options: { piReceiptLimit: 1 }, clients: new Set([owner]), attachments: new Map(),
-    sight: piSighting,
-    serialize, lastTyped: new Map(),
+  const owner = browser(frames, undefined, ["p", "q"]);
+  const serialize = serialByPane();
+  const delivery = testDelivery({
+    options: { piReceiptLimit: 1 }, clients: new Set([owner]), serialize, sight: readySighting,
     submitText: async () => { throw new Error("Pi bypassed the guarded writer"); },
-    authorizeSocket: () => {},
     clientSnapshot: async () => ({ panes: ["p", "q"].map((pane_id) => ({
       pane_id, terminal_id: pane_id, agent: "pi", agent_status: "idle",
     })) }) as SessionSnapshot,
-    omo: { sessionOf: () => null },
-    SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
   });
   const submit = async (id: number, pane: string, text: string) => {
     await delivery.pendingFrames.submit(owner, { type: "submit", id, pane_id: pane, text, payload: text, delivery: "immediate" });
@@ -1104,30 +1094,15 @@ it.each([
   let named: string | null = null;
   let snapshots = 0, leaveAt = 0, left: Processes | null = null;
   const frames: ServerMessage[] = [];
-  const owner = {
-    data: connectionData({ deviceId: undefined, readOnly: false }),
-    getBufferedAmount: () => 0,
-    send: (value: string) => { frames.push(JSON.parse(value)); return 1; },
-  } as Client;
-  owner.data.attached.set("L", { keepSize: false });
-  const queues = new Map<string, Promise<unknown>>();
-  const serialize = <T>(pane: string, task: () => T | Promise<T>): Promise<T> => {
-    const run = (queues.get(pane) ?? Promise.resolve()).catch(() => {}).then(task);
-    queues.set(pane, run);
-    return run;
-  };
-  const delivery = createPendingDelivery({
-    options: {}, clients: new Set([owner]), attachments: new Map(),
-    sight: (): TerminalSighting => ({ origin: null, pty: null, claim: null, facts: () => READY, write: (data: string) => { calls.push(`pty ${data}`); } }),
-    serialize, lastTyped: new Map(),
+  const owner = browser(frames, undefined, ["L"]);
+  const serialize = serialByPane();
+  const delivery = testDelivery({
+    clients: new Set([owner]), serialize, sight: recordingSighting,
     submitText: async (pane) => { calls.push(`submit ${pane}`); },
-    authorizeSocket: () => {},
     clientSnapshot: async () => {
       if (++snapshots === leaveAt && left) processes.set("L", left);
       return { panes: [{ pane_id: "L", terminal_id: "L", agent: named, agent_status: "working" }] } as SessionSnapshot;
     },
-    omo: { sessionOf: () => null },
-    SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
   });
   const event = async () => { delivery.drainPending("L"); await serialize("L", () => {}); };
   const reasons = () => frames.flatMap((frame) => frame.type === "pending-messages" && frame.pane_id === "L" ? frame.messages.map((item) => item.error?.code) : []);
@@ -1168,18 +1143,13 @@ it.each([
 ] as const)("a first message queued before herdr names its agent, with in front %s", async (_case, front, next, later, code) => {
   let named: string | null = null;
   const frames: ServerMessage[] = [];
-  const owner = { data: connectionData({ deviceId: undefined, readOnly: false }), getBufferedAmount: () => 0,
-    send: (value: string) => { frames.push(JSON.parse(value)); return 1; } } as Client;
-  owner.data.attached.set("L", { keepSize: false });
-  let queue = Promise.resolve<unknown>(undefined);
-  const serialize = <T>(_pane: string, task: () => T | Promise<T>): Promise<T> => { const run = queue.catch(() => {}).then(task); queue = run; return run; };
-  const delivery = createPendingDelivery({
-    options: {}, clients: new Set([owner]), attachments: new Map(), serialize, lastTyped: new Map(),
-    sight: (): TerminalSighting => ({ origin: null, pty: null, claim: null, facts: () => READY, write: () => {} }),
+  const owner = browser(frames, undefined, ["L"]);
+  const serialize = serialLane();
+  const delivery = testDelivery({
+    clients: new Set([owner]), serialize,
+    sight: readySighting,
     submitText: async (pane) => { calls.push(`submit ${pane}`); },
-    authorizeSocket: () => {},
     clientSnapshot: async () => ({ panes: [{ pane_id: "L", terminal_id: "L", agent: named, agent_status: "working" }] }) as SessionSnapshot,
-    omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
   });
   processes.set("L", { shell_pid: SHELL, foreground_processes: [...front] });
   await delivery.queueFirstMessage("L", "FIRST", "codex");
@@ -1201,17 +1171,13 @@ it.each([
 ] as const)("a first message queued with in front %s: %s", async (_case, kind, namedAtQueue, front, next, outcome) => {
   let named: string | null = namedAtQueue;
   const frames: ServerMessage[] = [];
-  const owner = { data: connectionData({ deviceId: undefined, readOnly: false }), getBufferedAmount: () => 0,
-    send: (value: string) => { frames.push(JSON.parse(value)); return 1; } } as Client;
-  owner.data.attached.set("L", { keepSize: false });
-  let queue = Promise.resolve<unknown>(undefined);
-  const serialize = <T>(_pane: string, task: () => T | Promise<T>): Promise<T> => { const run = queue.catch(() => {}).then(task); queue = run; return run; };
-  const delivery = createPendingDelivery({
-    options: {}, clients: new Set([owner]), attachments: new Map(), serialize, lastTyped: new Map(),
-    sight: (): TerminalSighting => ({ origin: null, pty: null, claim: null, facts: () => READY, write: () => {} }),
-    submitText: async (pane) => { calls.push(`submit ${pane}`); }, authorizeSocket: () => {},
+  const owner = browser(frames, undefined, ["L"]);
+  const serialize = serialLane();
+  const delivery = testDelivery({
+    clients: new Set([owner]), serialize,
+    sight: readySighting,
+    submitText: async (pane) => { calls.push(`submit ${pane}`); },
     clientSnapshot: async () => ({ panes: [{ pane_id: "L", terminal_id: "L", agent: named, agent_status: "idle" }] }) as SessionSnapshot,
-    omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
   });
   processes.set("L", { shell_pid: SHELL, foreground_processes: [...front] });
   const message = await delivery.queueFirstMessage("L", "FIRST", kind, owner.data.connectionId);
@@ -1232,19 +1198,14 @@ it.each([
 
 it("keeps the owner's held row sendable when its own Send now fails before anything is typed", async () => {
   const output: ServerMessage[] = [];
-  const owner = { data: connectionData({ deviceId: "device", readOnly: false }), getBufferedAmount: () => 0,
-    send: (value: string) => { output.push(JSON.parse(value)); return 1; } } as Client;
-  owner.data.attached.set("p", { keepSize: false });
-  let queue = Promise.resolve<unknown>(undefined);
-  const serialize = <T>(_pane: string, task: () => T | Promise<T>): Promise<T> => { const next = queue.catch(() => {}).then(task); queue = next; return next; };
+  const owner = browser(output, "device", ["p"]);
+  const serialize = serialLane();
   const typed: string[] = [];
-  const delivery = createPendingDelivery({
-    options: {}, clients: new Set([owner]), attachments: new Map(), serialize, lastTyped: new Map(),
-    sight: (): TerminalSighting => ({ origin: null, pty: null, claim: null, facts: () => READY, write: () => {} }),
+  const delivery = testDelivery({
+    clients: new Set([owner]), serialize,
+    sight: readySighting,
     submitText: async (_pane, text) => { typed.push(text); },
-    authorizeSocket: () => {},
     clientSnapshot: async (): Promise<SessionSnapshot> => { throw new Error("herdr unreachable before any write"); },
-    omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
   });
   // The original shell was known. The fresh lookup below is the one that fails.
   const item = delivery.pending.enqueue(owner, "p", 1, "held text", null, { agent: null, processPid: 41000, terminalId: "p", session: null }, true);
@@ -1269,18 +1230,13 @@ it.skipIf(Boolean(process.env["CLAUDE_CONFIG_DIR"]))("holds a message queued for
     return null;
   });
   const output: ServerMessage[] = [];
-  const owner = { data: connectionData({ deviceId: "device", readOnly: false }), getBufferedAmount: () => 0,
-    send: (value: string) => { output.push(JSON.parse(value)); return 1; } } as Client;
-  owner.data.attached.set("p", { keepSize: false });
-  let queue = Promise.resolve<unknown>(undefined);
-  const serialize = <T>(_pane: string, task: () => T | Promise<T>): Promise<T> => { const next = queue.catch(() => {}).then(task); queue = next; return next; };
-  const delivery = createPendingDelivery({
-    options: {}, clients: new Set([owner]), attachments: new Map(), serialize, lastTyped: new Map(),
-    sight: (): TerminalSighting => ({ origin: null, pty: null, claim: null, facts: () => READY, write: (data: string) => { calls.push(`pty ${data}`); } }),
+  const owner = browser(output, "device", ["p"]);
+  const serialize = serialLane();
+  const delivery = testDelivery({
+    clients: new Set([owner]), serialize,
+    sight: recordingSighting,
     submitText: async (pane) => { calls.push(`submit ${pane}`); },
-    authorizeSocket: () => {},
     clientSnapshot: async () => ({ panes: [{ pane_id: "p", terminal_id: "p", agent: "claude", agent_status: "idle" }] }) as SessionSnapshot,
-    omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
   });
   // The reader consults the client's real HOME, so this stand-in must own the fixture store.
   const child = Bun.spawn([process.execPath, "-e", "process.stdin.resume(); console.log('ready')"], {

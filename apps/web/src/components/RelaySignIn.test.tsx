@@ -22,7 +22,6 @@ const relay: RelayState = { status: ONLINE, unsupported: false, readFailed: fals
 interface FakeTab { opener: unknown; closed: boolean; location: { href: string }; close(): void }
 
 let page: Page;
-const descriptors = new Map<string, PropertyDescriptor | undefined>();
 
 function openSignInPage(url: string, userAgent: string, advertiseService: boolean): Page {
   const view = openPage(url);
@@ -34,21 +33,13 @@ function openSignInPage(url: string, userAgent: string, advertiseService: boolea
     meta.content = SERVICE;
     view.window.document.head.append(meta);
   }
-  for (const [key, value] of Object.entries({ indexedDB: fakeIndexedDB().factory, Event: view.window.Event })) {
-    descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, { configurable: true, value });
-  }
+  view.setGlobals({ indexedDB: fakeIndexedDB().factory, Event: view.window.Event });
   return view;
 }
 
 afterEach(async () => {
   await page.close();
   mock.restore();
-  for (const [key, descriptor] of descriptors) {
-    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-    else Reflect.deleteProperty(globalThis, key);
-  }
-  descriptors.clear();
 });
 
 const text = (node: { readonly textContent: string | null }): string => node.textContent ?? "";

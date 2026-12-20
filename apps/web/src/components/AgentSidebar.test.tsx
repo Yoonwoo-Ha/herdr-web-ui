@@ -54,23 +54,14 @@ const expanded = (element: { getAttribute(name: string): string | null }): boole
   return value === "true";
 };
 let page: Page;
-const descriptors = new Map<string, PropertyDescriptor | undefined>();
 function installPage() {
   page = openPage();
-  for (const [key, value] of Object.entries({ HTMLElement: page.window.HTMLElement, Element: page.window.Element, Node: page.window.Node, Event: page.window.Event, CustomEvent: page.window.CustomEvent, ResizeObserver: page.window.ResizeObserver })) {
-    descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, { configurable: true, value });
-  }
+  page.setGlobals({ Event: page.window.Event, CustomEvent: page.window.CustomEvent, ResizeObserver: page.window.ResizeObserver });
   Object.assign(page.window, { requestAnimationFrame: () => 1, cancelAnimationFrame() {} });
 }
 async function closePage() {
   jest.useRealTimers();
   await page.close();
-  for (const [key, descriptor] of descriptors) {
-    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-    else Reflect.deleteProperty(globalThis, key);
-  }
-  descriptors.clear();
 }
 
 describe("AgentSidebar phone sheet live row", () => {

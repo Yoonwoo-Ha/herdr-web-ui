@@ -1,43 +1,20 @@
-import { afterEach, beforeEach, expect, it, mock, spyOn } from "bun:test";
+import { afterEach, beforeEach, expect, it, mock } from "bun:test";
 import { act } from "react";
-import { openPage, type Page } from "../lib/page.fixture.ts";
+import type { Page } from "../lib/page.fixture.ts";
+import { openComposerPage } from "./Composer.fixture.ts";
 import { Composer, type ComposerProps } from "./Composer.tsx";
-import * as settingsModule from "../lib/settings.ts";
 import { DEFAULT_SETTINGS } from "../lib/settings-model.ts";
-import * as commandsModule from "../lib/usePaneCommands.ts";
-import * as usageModule from "../lib/usage.ts";
-import * as voiceModule from "./VoiceInput.tsx";
-import * as facesModule from "../lib/fontFaces.ts";
 import { composerDrafts } from "../lib/composerDraft.ts";
-import { paneLifetimes } from "../lib/paneLifetime.ts";
 import { MAX_COMPOSER_CHARS } from "../lib/compose.ts";
 
 const pane = "long-paste-pane";
 const draftKey = `ovis:composer-draft:${pane}`;
 let page: Page;
 let optIn: boolean;
-const frameGlobals = ["requestAnimationFrame", "cancelAnimationFrame", "ResizeObserver"] as const;
-const saved = new Map<string, PropertyDescriptor | undefined>();
 
 beforeEach(() => {
   optIn = true;
-  page = openPage("https://ovis.test/");
-  for (const key of frameGlobals) saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-  Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, value: () => 1 });
-  Object.defineProperty(globalThis, "cancelAnimationFrame", { configurable: true, value: () => {} });
-  Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: page.window.ResizeObserver });
-  const data = new Map<string, string>();
-  spyOn(paneLifetimes.paneStorage, "getItem").mockImplementation((key) => data.get(key) ?? null);
-  spyOn(paneLifetimes.paneStorage, "setItem").mockImplementation((key, value) => { data.set(key, value); });
-  spyOn(paneLifetimes.paneStorage, "removeItem").mockImplementation((key) => { data.delete(key); });
-  spyOn(settingsModule, "useSettings").mockImplementation(() => ({
-    settings: { ...DEFAULT_SETTINGS, showUsage: false, composerAttachLongPaste: optIn },
-    resolvedLanguage: "en",
-  }) as ReturnType<typeof settingsModule.useSettings>);
-  spyOn(commandsModule, "usePaneCommands").mockReturnValue([]);
-  spyOn(usageModule, "useUsage").mockReturnValue({ report: null } as ReturnType<typeof usageModule.useUsage>);
-  spyOn(facesModule, "useFacesArrived").mockReturnValue(0);
-  spyOn(voiceModule, "useDictation").mockReturnValue({ shown: false, voice: { state: "idle" }, forget() {} } as unknown as ReturnType<typeof voiceModule.useDictation>);
+  page = openComposerPage({ settings: () => ({ ...DEFAULT_SETTINGS, showUsage: false, composerAttachLongPaste: optIn }) });
   composerDrafts.set(draftKey, "", "replace");
 });
 
@@ -45,11 +22,6 @@ afterEach(async () => {
   await page.close();
   composerDrafts.set(draftKey, "", "replace");
   mock.restore();
-  for (const [key, descriptor] of saved) {
-    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-    else Reflect.deleteProperty(globalThis, key);
-  }
-  saved.clear();
 });
 
 function pasteEvent(text: string): Event {

@@ -34,7 +34,6 @@ const snapshot: SessionSnapshot = {
 };
 
 describe("the pane canvas on a PC the Herdr app lays out", () => {
-  const descriptors = new Map<string, PropertyDescriptor | undefined>();
   let page: Page;
   let phone = false;
   let mediaListeners = new Set<() => void>();
@@ -64,19 +63,11 @@ describe("the pane canvas on a PC the Herdr app lays out", () => {
     Object.defineProperty(page.window, "cancelAnimationFrame", { configurable: true, value: () => {} });
     Object.defineProperty(page.window.navigator, "platform", { configurable: true, value: "Linux" });
     Object.defineProperty(page.window.document, "visibilityState", { configurable: true, value: "visible" });
-    for (const [key, value] of Object.entries({ localStorage: page.window.localStorage, HTMLElement: page.window.HTMLElement })) {
-      descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-      Object.defineProperty(globalThis, key, { configurable: true, value });
-    }
+    page.setGlobals({ localStorage: page.window.localStorage });
   });
 
   afterEach(async () => {
     await page.close();
-    for (const [key, descriptor] of descriptors) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    descriptors.clear();
   });
 
   let actions: (target: HerdrPane) => RowMenuItem[] = () => [];

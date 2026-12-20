@@ -114,11 +114,19 @@ describe("OmO command catalog", () => {
     expect(withoutPlugin.find((row) => row.name === "doctor")?.provenance).toEqual({ transport: "static", verified: false });
   });
 
-  test("hides plugin bundled skills disabled in project config", () => {
-    const ctx = fixture();
-    writeFileSync(join(ctx.cwd, ".omo", "omo.jsonc"), JSON.stringify({ disabled_skills: ["bundled-x"] }));
+  function bundledSkill(ctx: ReturnType<typeof fixture>, config: string) {
+    writeFileSync(join(ctx.cwd, ".omo", "omo.jsonc"), config);
     const rows = source.discover({ ...ctx, repoRoot: ctx.cwd, env: null, roots: { pluginDir: ctx.pluginDir } });
-    expect(rows.some((row) => row.name === "skill:bundled-x")).toBe(false);
+    return rows.find((row) => row.name === "skill:bundled-x");
+  }
+
+  test("applies the project denylist at the top level and in both harness blocks", () => {
+    const ctx = fixture();
+    const disabled = { disabled_skills: ["bundled-x"] };
+    for (const config of [disabled, { "[senpi]": disabled }, { "[native]": disabled }]) {
+      const json = JSON.stringify(config);
+      expect(bundledSkill(ctx, json), json).toBeUndefined();
+    }
   });
 
   test("unions disabled skills from user, project, senpi, and selected profile config", () => {
@@ -141,53 +149,14 @@ describe("OmO command catalog", () => {
     }
   });
 
-  test("unions disabled skills from the legacy [senpi] harness block", () => {
+  test.each(["OCX_PROFILE", "OPENCODE_CONFIG_DIR"])("selects the profile's disabled skills via %s", (key) => {
     const ctx = fixture();
-    mkdirSync(join(ctx.pluginDir, "skills", "legacy-x"), { recursive: true });
-    writeFileSync(join(ctx.pluginDir, "skills", "legacy-x", "SKILL.md"), "---\nname: legacy-x\ndescription: fixture\n---\nBody\n");
-    writeFileSync(join(ctx.cwd, ".omo", "omo.jsonc"), JSON.stringify({
-      "[senpi]": { disabled_skills: ["legacy-x"] },
-    }));
-    const rows = source.discover({ ...ctx, repoRoot: ctx.cwd, env: null, roots: { pluginDir: ctx.pluginDir } });
-    expect(rows.some((row) => row.name === "skill:legacy-x")).toBe(false);
-  });
-
-  test("unions disabled skills from the canonical [native] harness block", () => {
-    const ctx = fixture();
-    mkdirSync(join(ctx.pluginDir, "skills", "native-x"), { recursive: true });
-    writeFileSync(join(ctx.pluginDir, "skills", "native-x", "SKILL.md"), "---\nname: native-x\ndescription: fixture\n---\nBody\n");
-    writeFileSync(join(ctx.cwd, ".omo", "omo.jsonc"), JSON.stringify({
-      "[native]": { disabled_skills: ["native-x"] },
-    }));
-    const rows = source.discover({ ...ctx, repoRoot: ctx.cwd, env: null, roots: { pluginDir: ctx.pluginDir } });
-    expect(rows.some((row) => row.name === "skill:native-x")).toBe(false);
-  });
-
-  test("selects disabled skills with OCX_PROFILE", () => {
-    const ctx = fixture();
-    mkdirSync(join(ctx.pluginDir, "skills", "ocx-x"), { recursive: true });
-    writeFileSync(join(ctx.pluginDir, "skills", "ocx-x", "SKILL.md"), "---\nname: ocx-x\ndescription: fixture\n---\nBody\n");
     writeFileSync(join(ctx.home, ".omo", "omo.jsonc"), JSON.stringify({
-      profiles: { selected: { disabled_skills: ["ocx-x"] } },
+      profiles: { selected: { disabled_skills: ["bundled-x"] } },
     }));
-    const ocxRows = source.discover({ ...ctx, repoRoot: ctx.cwd, env: ["OCX_PROFILE=selected"], roots: { pluginDir: ctx.pluginDir } });
-    expect(ocxRows.some((row) => row.name === "skill:ocx-x")).toBe(false);
-  });
-
-  test("selects disabled skills from OPENCODE_CONFIG_DIR profile path", () => {
-    const ctx = fixture();
-    mkdirSync(join(ctx.pluginDir, "skills", "opencode-x"), { recursive: true });
-    writeFileSync(join(ctx.pluginDir, "skills", "opencode-x", "SKILL.md"), "---\nname: opencode-x\ndescription: fixture\n---\nBody\n");
-    writeFileSync(join(ctx.home, ".omo", "omo.jsonc"), JSON.stringify({
-      profiles: { opencode: { disabled_skills: ["opencode-x"] } },
-    }));
-    const rows = source.discover({
-      ...ctx,
-      repoRoot: ctx.cwd,
-      env: [`OPENCODE_CONFIG_DIR=${join(ctx.home, ".omo", "profiles", "opencode")}`],
-      roots: { pluginDir: ctx.pluginDir },
-    });
-    expect(rows.some((row) => row.name === "skill:opencode-x")).toBe(false);
+    const profile = key === "OCX_PROFILE" ? "selected" : join(ctx.home, ".omo", "profiles", "selected");
+    const rows = source.discover({ ...ctx, repoRoot: ctx.cwd, env: [`${key}=${profile}`], roots: { pluginDir: ctx.pluginDir } });
+    expect(rows.some((row) => row.name === "skill:bundled-x")).toBe(false);
   });
 
   test("falls back to user and project omo.json when omo.jsonc is absent", () => {
@@ -205,121 +174,29 @@ describe("OmO command catalog", () => {
     expect(rows.some((row) => row.name === "skill:project-json-x")).toBe(false);
   });
 
-  test("strips a leading BOM before parsing JSONC denylist with comments and trailing commas", () => {
+  test("applies a JSONC denylist with a BOM, comments, trailing commas or comment-like text in a URL", () => {
     const ctx = fixture();
-    mkdirSync(join(ctx.pluginDir, "skills", "bom-x"), { recursive: true });
-    writeFileSync(join(ctx.pluginDir, "skills", "bom-x", "SKILL.md"), "---\nname: bom-x\ndescription: fixture\n---\nBody\n");
-    writeFileSync(join(ctx.cwd, ".omo", "omo.jsonc"), "\uFEFF{\n  // pinned loader accepts JSONC comments\n  \"disabled_skills\": [\"bom-x\",],\n}\n");
-    const rows = source.discover({ ...ctx, repoRoot: ctx.cwd, env: null, roots: { pluginDir: ctx.pluginDir } });
-    expect(rows.some((row) => row.name === "skill:bom-x")).toBe(false);
+    for (const config of [
+      "\uFEFF{\n  // pinned loader accepts JSONC comments\n  \"disabled_skills\": [\"bundled-x\",],\n}\n",
+      '{"disabled_skills":["bundled-x"],"url":"https://example.com/*x*/"}',
+    ]) expect(bundledSkill(ctx, config), config).toBeUndefined();
   });
 
-  test("ignores malformed JSONC layers like the upstream loader", () => {
+  test("ignores the entire malformed JSONC layer, including its otherwise valid denylist", () => {
     const ctx = fixture();
-    mkdirSync(join(ctx.pluginDir, "skills", "malformed-x"), { recursive: true });
-    writeFileSync(join(ctx.pluginDir, "skills", "malformed-x", "SKILL.md"), "---\nname: malformed-x\ndescription: fixture\n---\nBody\n");
-    writeFileSync(join(ctx.cwd, ".omo", "omo.jsonc"), '{"disabled_skills":["malformed-x"]} /* unterminated');
-    const rows = source.discover({ ...ctx, repoRoot: ctx.cwd, env: null, roots: { pluginDir: ctx.pluginDir } });
-    expect(rows.some((row) => row.name === "skill:malformed-x")).toBe(true);
-  });
-
-  test("discards JSONC layers when comments split a boolean token", () => {
-    const ctx = fixture();
-    mkdirSync(join(ctx.pluginDir, "skills", "split-bool-x"), { recursive: true });
-    writeFileSync(join(ctx.pluginDir, "skills", "split-bool-x", "SKILL.md"), "---\nname: split-bool-x\ndescription: fixture\n---\nBody\n");
-    writeFileSync(join(ctx.cwd, ".omo", "omo.jsonc"), '{"disabled_skills":["split-bool-x"],"task":tru/*comment*/e}');
-    const rows = source.discover({ ...ctx, repoRoot: ctx.cwd, env: null, roots: { pluginDir: ctx.pluginDir } });
-    expect(rows.some((row) => row.name === "skill:split-bool-x")).toBe(true);
-  });
-
-  test("discards JSONC layers when comments split a number token", () => {
-    const ctx = fixture();
-    mkdirSync(join(ctx.pluginDir, "skills", "split-number-x"), { recursive: true });
-    writeFileSync(join(ctx.pluginDir, "skills", "split-number-x", "SKILL.md"), "---\nname: split-number-x\ndescription: fixture\n---\nBody\n");
-    writeFileSync(join(ctx.cwd, ".omo", "omo.jsonc"), '{"disabled_skills":["split-number-x"],"task":1/*comment*/2}');
-    const rows = source.discover({ ...ctx, repoRoot: ctx.cwd, env: null, roots: { pluginDir: ctx.pluginDir } });
-    expect(rows.some((row) => row.name === "skill:split-number-x")).toBe(true);
-  });
-
-  test("preserves URL strings containing comment-like text in JSONC", () => {
-    const ctx = fixture();
-    mkdirSync(join(ctx.pluginDir, "skills", "url-x"), { recursive: true });
-    writeFileSync(join(ctx.pluginDir, "skills", "url-x", "SKILL.md"), "---\nname: url-x\ndescription: fixture\n---\nBody\n");
-    writeFileSync(join(ctx.cwd, ".omo", "omo.jsonc"), '{"disabled_skills":["url-x"],"url":"https://example.com/*x*/"}');
-    const rows = source.discover({ ...ctx, repoRoot: ctx.cwd, env: null, roots: { pluginDir: ctx.pluginDir } });
-    expect(rows.some((row) => row.name === "skill:url-x")).toBe(false);
-  });
-
-  test("discards JSONC with a malformed empty object comma", () => {
-    const ctx = fixture();
-    mkdirSync(join(ctx.pluginDir, "skills", "empty-object-x"), { recursive: true });
-    writeFileSync(join(ctx.pluginDir, "skills", "empty-object-x", "SKILL.md"), "---\nname: empty-object-x\ndescription: fixture\n---\nBody\n");
-    writeFileSync(join(ctx.cwd, ".omo", "omo.jsonc"), '{"disabled_skills":["empty-object-x"],"task":{,}}');
-    const rows = source.discover({ ...ctx, repoRoot: ctx.cwd, env: null, roots: { pluginDir: ctx.pluginDir } });
-    expect(rows.some((row) => row.name === "skill:empty-object-x")).toBe(true);
-  });
-
-  test("discards JSONC with a malformed empty array comma", () => {
-    const ctx = fixture();
-    mkdirSync(join(ctx.pluginDir, "skills", "empty-array-x"), { recursive: true });
-    writeFileSync(join(ctx.pluginDir, "skills", "empty-array-x", "SKILL.md"), "---\nname: empty-array-x\ndescription: fixture\n---\nBody\n");
-    writeFileSync(join(ctx.cwd, ".omo", "omo.jsonc"), '{"disabled_skills":["empty-array-x"],"disabled_agents":[,]}');
-    const rows = source.discover({ ...ctx, repoRoot: ctx.cwd, env: null, roots: { pluginDir: ctx.pluginDir } });
-    expect(rows.some((row) => row.name === "skill:empty-array-x")).toBe(true);
-  });
-
-  test("discards JSONC with NBSP after a comma", () => {
-    const ctx = fixture();
-    mkdirSync(join(ctx.pluginDir, "skills", "nbsp-x"), { recursive: true });
-    writeFileSync(join(ctx.pluginDir, "skills", "nbsp-x", "SKILL.md"), "---\nname: nbsp-x\ndescription: fixture\n---\nBody\n");
-    writeFileSync(join(ctx.cwd, ".omo", "omo.jsonc"), `{"disabled_skills":["nbsp-x"],\u00a0}`);
-    const rows = source.discover({ ...ctx, repoRoot: ctx.cwd, env: null, roots: { pluginDir: ctx.pluginDir } });
-    expect(rows.some((row) => row.name === "skill:nbsp-x")).toBe(true);
-  });
-
-  test("discards JSONC with a root-level trailing comma", () => {
-    const ctx = fixture();
-    mkdirSync(join(ctx.pluginDir, "skills", "root-comma-x"), { recursive: true });
-    writeFileSync(join(ctx.pluginDir, "skills", "root-comma-x", "SKILL.md"), "---\nname: root-comma-x\ndescription: fixture\n---\nBody\n");
-    writeFileSync(join(ctx.cwd, ".omo", "omo.jsonc"), '{"disabled_skills":["root-comma-x"]},');
-    const rows = source.discover({ ...ctx, repoRoot: ctx.cwd, env: null, roots: { pluginDir: ctx.pluginDir } });
-    expect(rows.some((row) => row.name === "skill:root-comma-x")).toBe(true);
-  });
-
-  test("discards JSONC with trailing non-comment garbage", () => {
-    const ctx = fixture();
-    mkdirSync(join(ctx.pluginDir, "skills", "garbage-x"), { recursive: true });
-    writeFileSync(join(ctx.pluginDir, "skills", "garbage-x", "SKILL.md"), "---\nname: garbage-x\ndescription: fixture\n---\nBody\n");
-    writeFileSync(join(ctx.cwd, ".omo", "omo.jsonc"), '{"disabled_skills":["garbage-x"]} garbage');
-    const rows = source.discover({ ...ctx, repoRoot: ctx.cwd, env: null, roots: { pluginDir: ctx.pluginDir } });
-    expect(rows.some((row) => row.name === "skill:garbage-x")).toBe(true);
-  });
-
-  test("discards JSONC when a comment splits a signed number", () => {
-    const ctx = fixture();
-    mkdirSync(join(ctx.pluginDir, "skills", "signed-x"), { recursive: true });
-    writeFileSync(join(ctx.pluginDir, "skills", "signed-x", "SKILL.md"), "---\nname: signed-x\ndescription: fixture\n---\nBody\n");
-    writeFileSync(join(ctx.cwd, ".omo", "omo.jsonc"), '{"disabled_skills":["signed-x"],"task":-/*c*/1}');
-    const rows = source.discover({ ...ctx, repoRoot: ctx.cwd, env: null, roots: { pluginDir: ctx.pluginDir } });
-    expect(rows.some((row) => row.name === "skill:signed-x")).toBe(true);
-  });
-
-  test("discards JSONC with a leading-dot number", () => {
-    const ctx = fixture();
-    mkdirSync(join(ctx.pluginDir, "skills", "leading-dot-x"), { recursive: true });
-    writeFileSync(join(ctx.pluginDir, "skills", "leading-dot-x", "SKILL.md"), "---\nname: leading-dot-x\ndescription: fixture\n---\nBody\n");
-    writeFileSync(join(ctx.cwd, ".omo", "omo.jsonc"), '{"disabled_skills":["leading-dot-x"],"task":.1}');
-    const rows = source.discover({ ...ctx, repoRoot: ctx.cwd, env: null, roots: { pluginDir: ctx.pluginDir } });
-    expect(rows.some((row) => row.name === "skill:leading-dot-x")).toBe(true);
-  });
-
-  test("discards JSONC with a trailing-dot number", () => {
-    const ctx = fixture();
-    mkdirSync(join(ctx.pluginDir, "skills", "trailing-dot-x"), { recursive: true });
-    writeFileSync(join(ctx.pluginDir, "skills", "trailing-dot-x", "SKILL.md"), "---\nname: trailing-dot-x\ndescription: fixture\n---\nBody\n");
-    writeFileSync(join(ctx.cwd, ".omo", "omo.jsonc"), '{"disabled_skills":["trailing-dot-x"],"task":1.}');
-    const rows = source.discover({ ...ctx, repoRoot: ctx.cwd, env: null, roots: { pluginDir: ctx.pluginDir } });
-    expect(rows.some((row) => row.name === "skill:trailing-dot-x")).toBe(true);
+    for (const config of [
+      '{"disabled_skills":["bundled-x"]} /* unterminated',
+      '{"disabled_skills":["bundled-x"],"task":tru/*comment*/e}',
+      '{"disabled_skills":["bundled-x"],"task":1/*comment*/2}',
+      '{"disabled_skills":["bundled-x"],"task":{,}}',
+      '{"disabled_skills":["bundled-x"],"disabled_agents":[,]}',
+      `{"disabled_skills":["bundled-x"],\u00a0}`,
+      '{"disabled_skills":["bundled-x"]},',
+      '{"disabled_skills":["bundled-x"]} garbage',
+      '{"disabled_skills":["bundled-x"],"task":-/*c*/1}',
+      '{"disabled_skills":["bundled-x"],"task":.1}',
+      '{"disabled_skills":["bundled-x"],"task":1.}',
+    ]) expect(bundledSkill(ctx, config), config).toBeDefined();
   });
 
   test("reads disabled skills from project config above the nearest git boundary", () => {

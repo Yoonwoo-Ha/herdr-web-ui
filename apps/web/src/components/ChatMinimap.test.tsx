@@ -7,7 +7,6 @@ import { SettingsProvider } from "../lib/settings.ts";
 import { ChatMinimap } from "./ChatMinimap.tsx";
 
 let page: Page;
-const descriptors = new Map<string, PropertyDescriptor | undefined>();
 
 beforeEach(() => {
   page = openPage();
@@ -20,19 +19,11 @@ beforeEach(() => {
       disconnect() {}
     },
   };
-  for (const [key, value] of Object.entries(values)) {
-    descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-  }
+  page.setGlobals(values);
 });
 
 afterEach(async () => {
   await page.close();
-  for (const [key, descriptor] of descriptors) {
-    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-    else Reflect.deleteProperty(globalThis, key);
-  }
-  descriptors.clear();
 });
 
 function Harness({ rows, onJump }: { rows: readonly MinimapRow[]; onJump: (row: number) => void }) {

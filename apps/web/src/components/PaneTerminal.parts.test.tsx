@@ -30,7 +30,6 @@ const TUI = appLayoutOf({ version: "0.9.5", protocol: 22 });
 const COLORS = { background: "#000000", foreground: "#ffffff", cursor: "#ffffff", selectionBackground: "#333333" };
 
 describe("PaneTerminal parts (characterisation)", () => {
-  const descriptors = new Map<string, PropertyDescriptor | undefined>();
   let page: Page;
   let sessions: MachineSessionRegistry;
   let fetchSpy: ReturnType<typeof spyOn> | null = null;
@@ -48,7 +47,7 @@ describe("PaneTerminal parts (characterisation)", () => {
     Object.defineProperty(page.window, "cancelAnimationFrame", { configurable: true, value: caf });
     Object.defineProperty(page.window.document, "visibilityState", { configurable: true, value: "visible" });
     Object.defineProperty(page.window.document, "hasFocus", { configurable: true, value: () => true });
-    for (const [key, value] of Object.entries({
+    page.setGlobals({
       WebSocket: IdleSocket,
       requestAnimationFrame: raf,
       cancelAnimationFrame: caf,
@@ -70,10 +69,7 @@ describe("PaneTerminal parts (characterisation)", () => {
       MouseEvent: page.window.MouseEvent,
       PointerEvent: page.window.PointerEvent,
       ResizeObserver: page.window.ResizeObserver,
-    })) {
-      descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-      Object.defineProperty(globalThis, key, { configurable: true, value });
-    }
+    });
     const realFetch = globalThis.fetch;
     fetchSpy = spyOn(globalThis, "fetch").mockImplementation(((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -88,11 +84,6 @@ describe("PaneTerminal parts (characterisation)", () => {
     await page.close();
     fetchSpy?.mockRestore();
     fetchSpy = null;
-    for (const [key, descriptor] of descriptors) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    descriptors.clear();
   });
 
   type Props = Partial<PaneTerminalProps> & { paneId: string | null };

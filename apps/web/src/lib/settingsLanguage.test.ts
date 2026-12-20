@@ -9,7 +9,6 @@ import { SettingsProvider, useSettings } from "./settings.ts";
 import { SETTINGS_STORAGE_KEY } from "./themeBoot.ts";
 
 describe("the language SettingsProvider shows", () => {
-  const descriptors = new Map<string, PropertyDescriptor | undefined>();
   let page: Page;
   let shown: string[];
 
@@ -17,20 +16,13 @@ describe("the language SettingsProvider shows", () => {
     page = openPage();
     shown = [];
     page.window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ language: "ja" }));
-    for (const [key, value] of Object.entries({ localStorage: page.window.localStorage })) {
-      descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-      Object.defineProperty(globalThis, key, { configurable: true, value });
-    }
+    page.setGlobals({ localStorage: page.window.localStorage });
     spyOn(dictionaries, "languageLoaded").mockImplementation((language) => language === "en");
   });
 
   afterEach(async () => {
     mock.restore();
     await page.close();
-    for (const [key, descriptor] of descriptors) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
   });
 
   function Probe() {

@@ -15,7 +15,6 @@ const pcOf = (over: Partial<MyPc> = {}): MyPc => ({ server_id: SERVER_ID, name: 
 const LIST: RelayShellState = { kind: "list", devices: [], account: { kind: "signed-in", provider: "github", error: null, pcs: [] } };
 
 describe("the Add-a-PC sheet", () => {
-  const descriptors = new Map<string, PropertyDescriptor | undefined>();
   let page: Page;
   let opener: HTMLButtonElement;
   let restored: number;
@@ -24,10 +23,7 @@ describe("the Add-a-PC sheet", () => {
   beforeEach(() => {
     calls = { joins: [], matches: [], cancels: 0, closes: 0, pairs: 0, retries: 0, opens: 0 };
     page = openPage("https://app.ovis.example/");
-    for (const [key, value] of Object.entries({ HTMLElement: page.window.HTMLElement, Event: page.window.Event, localStorage: page.window.localStorage, sessionStorage: page.window.sessionStorage, matchMedia: page.window.matchMedia.bind(page.window) })) {
-      descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-      Object.defineProperty(globalThis, key, { configurable: true, value });
-    }
+    page.setGlobals({ Event: page.window.Event, localStorage: page.window.localStorage, sessionStorage: page.window.sessionStorage, matchMedia: page.window.matchMedia.bind(page.window) });
     Object.assign(page.window, { setTimeout, clearTimeout });
     Object.defineProperty(page.window, "innerWidth", { configurable: true, value: 1280 });
     Object.defineProperty(page.window.HTMLElement.prototype, "getAnimations", { configurable: true, value: () => [] });
@@ -41,11 +37,6 @@ describe("the Add-a-PC sheet", () => {
   afterEach(async () => {
     jest.useRealTimers();
     await page.close();
-    for (const [key, descriptor] of descriptors) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    descriptors.clear();
   });
 
   const props = (mode: AddPcSheetProps["mode"], pc: MyPc, state: RelayShellState): AddPcSheetProps => ({

@@ -2570,106 +2570,7 @@ describe("transcript pages", () => {
     expect(texts(older.turns).slice(0, 3)).toEqual(["prompt 0", "[out 0] answer 0", "run the long job"]);
   });
 
-  it("refuses a cursor once the rollouts before the live file change, instead of pointing at other turns", () => {
-    const home = join(temp(), "codex");
-    const thread = "01a0a337-19e8-7712-92f5-aa0883392afd";
-    const task = (n: number) => [
-      { type: "event_msg", timestamp: "2026-09-23T00:00:00.000Z", payload: { type: "task_started" } },
-      { type: "response_item", timestamp: "2026-09-23T00:00:00.000Z", payload: { type: "message", role: "user", content: [{ type: "input_text", text: `prompt ${n}` }] } },
-      { type: "response_item", timestamp: "2026-09-23T00:00:01.000Z", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: `answer ${n}` }] } },
-    ].map((entry) => JSON.stringify(entry)).join("\n");
-    const meta = (extra = {}) => JSON.stringify({ type: "session_meta", payload: { source: "cli", thread_source: "user", ...extra } });
-    mkdirSync(join(home, "sessions", "2026", "09", "15"), { recursive: true });
-    mkdirSync(join(home, "sessions", "2026", "09", "23"), { recursive: true });
-    const kept = `${meta()}\n${Array.from({ length: 20 }, (_, n) => task(n)).join("\n")}\n`;
-    const segment = join(home, "sessions", "2026", "09", "23", `rollout-2026-09-23T10-46-43-${thread}_01a0cbf1-9b0e-7383-a345-80974b279c68.jsonl`);
-    writeFileSync(segment, `${meta({ history_base: { thread_id: thread, end_ordinal_exclusive: kept.split("\n").length - 1, end_byte_offset: Buffer.byteLength(kept) } })}\n${Array.from({ length: 60 }, (_, n) => task(20 + n)).join("\n")}\n`);
-    forgetHistoryChains();
-    const newest = transcriptPage("codex-transcript", segment, {}, home);
-    const older = transcriptPage("codex-transcript", segment, { before: newest.cursor! }, home);
-    expect(texts(older.turns)[0]).toBe("prompt 20");
-    writeFileSync(join(home, "sessions", "2026", "09", "15", `rollout-2026-09-15T12-58-12-${thread}.jsonl`), kept);
-    forgetHistoryChains();
-    expect(() => transcriptPage("codex-transcript", segment, { before: newest.cursor! }, home)).toThrow(HistoryChanged);
-    expect(() => transcriptPage("codex-transcript", segment, { from: newest.cursor! }, home)).toThrow(HistoryChanged);
-    const again = transcriptPage("codex-transcript", segment, {}, home);
-    const all = [...transcriptPage("codex-transcript", segment, { before: again.cursor! }, home).turns, ...again.turns];
-    expect(texts(all)[0]).toBe("prompt 0");
-  });
-
-  it("looks a remembered chain up again once a rollout in it is archived, instead of failing every read", () => {
-    const home = join(temp(), "codex");
-    const thread = "01a0a337-19e8-7712-92f5-aa0883392afd";
-    const task = (n: number) => [
-      { type: "event_msg", timestamp: "2026-09-23T00:00:00.000Z", payload: { type: "task_started" } },
-      { type: "response_item", timestamp: "2026-09-23T00:00:00.000Z", payload: { type: "message", role: "user", content: [{ type: "input_text", text: `prompt ${n}` }] } },
-      { type: "response_item", timestamp: "2026-09-23T00:00:01.000Z", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: `answer ${n}` }] } },
-    ].map((entry) => JSON.stringify(entry)).join("\n");
-    const meta = (extra = {}) => JSON.stringify({ type: "session_meta", payload: { source: "cli", thread_source: "user", ...extra } });
-    mkdirSync(join(home, "sessions", "2026", "09", "15"), { recursive: true });
-    mkdirSync(join(home, "sessions", "2026", "09", "23"), { recursive: true });
-    mkdirSync(join(home, "archived_sessions"), { recursive: true });
-    const kept = `${meta()}\n${Array.from({ length: 80 }, (_, n) => task(n)).join("\n")}\n`;
-    const parent = join(home, "sessions", "2026", "09", "15", `rollout-2026-09-15T12-58-12-${thread}.jsonl`);
-    writeFileSync(parent, kept);
-    const segment = join(home, "sessions", "2026", "09", "23", `rollout-2026-09-23T10-46-43-${thread}_01a0cbf1-9b0e-7383-a345-80974b279c68.jsonl`);
-    writeFileSync(segment, `${meta({ history_base: { thread_id: thread, end_ordinal_exclusive: kept.split("\n").length - 1, end_byte_offset: Buffer.byteLength(kept) } })}\n${Array.from({ length: 3 }, (_, n) => task(80 + n)).join("\n")}\n`);
-    forgetHistoryChains();
-    const before = transcriptPage("codex-transcript", segment, {}, home);
-    expect(texts(before.turns)[0]).toBe("prompt 33");
-    expect(before.cursor).not.toBeNull();
-    renameSync(parent, join(home, "archived_sessions", `rollout-2026-09-15T12-58-12-${thread}.jsonl`));
-    const after = transcriptPage("codex-transcript", segment, {}, home);
-    expect(texts(after.turns)).toEqual(["prompt 80", "answer 80", "prompt 81", "answer 81", "prompt 82", "answer 82"]);
-    expect(() => transcriptPage("codex-transcript", segment, { before: before.cursor! }, home)).toThrow(HistoryChanged);
-  });
-
-  it("answers nothing from another rollout that a folder swap puts at a parent rollout's path around its opens", () => {
-    const home = join(temp(), "codex");
-    const thread = "01a0a337-19e8-7712-92f5-aa0883392afd";
-    const task = (n: number, said = "prompt ") => [
-      { type: "event_msg", timestamp: "2026-09-23T00:00:00.000Z", payload: { type: "task_started" } },
-      { type: "response_item", timestamp: "2026-09-23T00:00:00.000Z", payload: { type: "message", role: "user", content: [{ type: "input_text", text: `${said}${n}` }] } },
-      { type: "response_item", timestamp: "2026-09-23T00:00:01.000Z", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: `answer ${n}` }] } },
-    ].map((entry) => JSON.stringify(entry)).join("\n");
-    const meta = (extra = {}) => JSON.stringify({ type: "session_meta", payload: { source: "cli", thread_source: "user", ...extra } });
-    const day = join(home, "sessions", "2026", "09", "15");
-    const elsewhere = join(temp(), "15");
-    mkdirSync(day, { recursive: true });
-    mkdirSync(elsewhere);
-    mkdirSync(join(home, "sessions", "2026", "09", "23"), { recursive: true });
-    const name = `rollout-2026-09-15T12-58-12-${thread}.jsonl`;
-    const kept = `${meta()}\n${Array.from({ length: 80 }, (_, n) => task(n)).join("\n")}\n`;
-    writeFileSync(join(day, name), kept);
-    writeFileSync(join(elsewhere, name), `${meta()}\n${Array.from({ length: 80 }, (_, n) => task(n, "FOREIGN")).join("\n")}\n`);
-    const segment = join(home, "sessions", "2026", "09", "23", `rollout-2026-09-23T10-46-43-${thread}_01a0cbf1-9b0e-7383-a345-80974b279c68.jsonl`);
-    writeFileSync(segment, `${meta({ history_base: { thread_id: thread, end_ordinal_exclusive: kept.split("\n").length - 1, end_byte_offset: Buffer.byteLength(kept) } })}\n${Array.from({ length: 3 }, (_, n) => task(80 + n)).join("\n")}\n`);
-    forgetHistoryChains();
-    const parent = join(day, name);
-    const away = join(temp(), "away");
-    let swaps = 0;
-    const { openSync } = fs;
-    const opens = spyOn(fs, "openSync").mockImplementation(((...args: Parameters<typeof fs.openSync>) => {
-      if (args[0] !== parent) return openSync(...args);
-      swaps++;
-      renameSync(day, away);
-      renameSync(elsewhere, day);
-      try { return openSync(...args); }
-      finally {
-        renameSync(day, elsewhere);
-        renameSync(away, day);
-      }
-    }) as typeof fs.openSync);
-    let answer: unknown;
-    try { answer = transcriptPage("codex-transcript", segment, {}, home); }
-    catch (error) { answer = error; }
-    finally { opens.mockRestore(); }
-    expect(swaps).toBeGreaterThan(0);
-    expect(JSON.stringify(answer)).not.toContain("FOREIGN");
-    expect(answer).toBeInstanceOf(ConversationReadPending);
-  });
-
-  const codexChain = () => {
+  function codexChain({ previous = 80, current = 3, missing = false } = {}) {
     const home = join(temp(), "codex");
     const thread = "01a0a337-19e8-7712-92f5-aa0883392afd";
     const task = (n: number, said = "prompt ") => [
@@ -2682,44 +2583,77 @@ describe("transcript pages", () => {
     mkdirSync(day, { recursive: true });
     mkdirSync(join(home, "sessions", "2026", "09", "23"), { recursive: true });
     const parent = join(day, `rollout-2026-09-15T12-58-12-${thread}.jsonl`);
-    const kept = `${meta()}\n${Array.from({ length: 80 }, (_, n) => task(n)).join("\n")}\n`;
-    writeFileSync(parent, kept);
+    const kept = `${meta()}\n${Array.from({ length: previous }, (_, n) => task(n)).join("\n")}\n`;
+    if (!missing) writeFileSync(parent, kept);
     const live = join(home, "sessions", "2026", "09", "23", `rollout-2026-09-23T10-46-43-${thread}_01a0cbf1-9b0e-7383-a345-80974b279c68.jsonl`);
-    writeFileSync(live, `${meta({ history_base: { thread_id: thread, end_ordinal_exclusive: kept.split("\n").length - 1, end_byte_offset: Buffer.byteLength(kept) } })}\n${Array.from({ length: 3 }, (_, n) => task(80 + n)).join("\n")}\n`);
-    const foreign = `${meta()}\n${Array.from({ length: 80 }, (_, n) => task(n, "FOREIGN")).join("\n")}\n`;
+    writeFileSync(live, `${meta({ history_base: { thread_id: thread, end_ordinal_exclusive: kept.split("\n").length - 1, end_byte_offset: Buffer.byteLength(kept) } })}\n${Array.from({ length: current }, (_, n) => task(previous + n)).join("\n")}\n`);
     forgetHistoryChains();
-    return { home, thread, day, parent, live, foreign, task };
-  };
+    return { home, thread, day, parent, live, kept, task, meta };
+  }
 
-  it("never resolves a Codex chain to another conversation's rollout because a folder swap hid the parent around its open", () => {
-    const { home, thread, day, parent, live, foreign } = codexChain();
-    mkdirSync(join(home, "sessions", "2026", "09", "14"));
-    writeFileSync(join(home, "sessions", "2026", "09", "14", `rollout-2026-09-14T12-58-12-${thread}.jsonl`), foreign);
-    const elsewhere = join(temp(), "15");
-    const away = join(temp(), "away");
-    mkdirSync(elsewhere);
-    writeFileSync(join(elsewhere, basename(parent)), "not a rollout\n");
-    let swaps = 0;
-    const { openSync } = fs;
-    const opens = spyOn(fs, "openSync").mockImplementation(((...args: Parameters<typeof fs.openSync>) => {
-      if (args[0] !== parent) return openSync(...args);
-      swaps++;
-      renameSync(day, away);
-      renameSync(elsewhere, day);
-      try { return openSync(...args); }
-      finally {
-        renameSync(day, elsewhere);
-        renameSync(away, day);
-      }
-    }) as typeof fs.openSync);
-    let answer: unknown;
-    try { answer = transcriptPage("codex-transcript", live, {}, home); }
-    catch (error) { answer = error; }
-    finally { opens.mockRestore(); }
-    expect(swaps).toBeGreaterThan(0);
-    expect(JSON.stringify(answer)).not.toContain("FOREIGN");
-    expect(answer).toBeInstanceOf(ConversationReadPending);
+  it("refuses a cursor once the rollouts before the live file change, instead of pointing at other turns", () => {
+    const { home, parent, live, kept } = codexChain({ previous: 20, current: 60, missing: true });
+    const newest = transcriptPage("codex-transcript", live, {}, home);
+    const older = transcriptPage("codex-transcript", live, { before: newest.cursor! }, home);
+    expect(texts(older.turns)[0]).toBe("prompt 20");
+    writeFileSync(parent, kept);
+    forgetHistoryChains();
+    expect(() => transcriptPage("codex-transcript", live, { before: newest.cursor! }, home)).toThrow(HistoryChanged);
+    expect(() => transcriptPage("codex-transcript", live, { from: newest.cursor! }, home)).toThrow(HistoryChanged);
+    const again = transcriptPage("codex-transcript", live, {}, home);
+    const all = [...transcriptPage("codex-transcript", live, { before: again.cursor! }, home).turns, ...again.turns];
+    expect(texts(all)[0]).toBe("prompt 0");
   });
+
+  it("looks a remembered chain up again once a rollout in it is archived, instead of failing every read", () => {
+    const { home, parent, live } = codexChain();
+    mkdirSync(join(home, "archived_sessions"), { recursive: true });
+    const before = transcriptPage("codex-transcript", live, {}, home);
+    expect(texts(before.turns)[0]).toBe("prompt 33");
+    expect(before.cursor).not.toBeNull();
+    renameSync(parent, join(home, "archived_sessions", basename(parent)));
+    const after = transcriptPage("codex-transcript", live, {}, home);
+    expect(texts(after.turns)).toEqual(["prompt 80", "answer 80", "prompt 81", "answer 81", "prompt 82", "answer 82"]);
+    expect(() => transcriptPage("codex-transcript", live, { before: before.cursor! }, home)).toThrow(HistoryChanged);
+  });
+
+  for (const swap of ["another conversation", "an invalid parent"] as const) {
+    it(`refuses to read a Codex chain when a folder swap exposes ${swap} during the parent open`, () => {
+      const { home, thread, day, parent, live, task, meta } = codexChain();
+      const foreign = `${meta()}\n${Array.from({ length: 80 }, (_, n) => task(n, "FOREIGN")).join("\n")}\n`;
+      const elsewhere = join(temp(), "15");
+      const away = join(temp(), "away");
+      mkdirSync(elsewhere);
+      if (swap === "another conversation") {
+        writeFileSync(join(elsewhere, basename(parent)), foreign);
+      } else {
+        // A second candidate would match if the swapped-out parent were treated as absent.
+        mkdirSync(join(home, "sessions", "2026", "09", "14"));
+        writeFileSync(join(home, "sessions", "2026", "09", "14", `rollout-2026-09-14T12-58-12-${thread}.jsonl`), foreign);
+        writeFileSync(join(elsewhere, basename(parent)), "not a rollout\n");
+      }
+      let swaps = 0;
+      const { openSync } = fs;
+      const opens = spyOn(fs, "openSync").mockImplementation(((...args: Parameters<typeof fs.openSync>) => {
+        if (args[0] !== parent) return openSync(...args);
+        swaps++;
+        renameSync(day, away);
+        renameSync(elsewhere, day);
+        try { return openSync(...args); }
+        finally {
+          renameSync(day, elsewhere);
+          renameSync(away, day);
+        }
+      }) as typeof fs.openSync);
+      let answer: unknown;
+      try { answer = transcriptPage("codex-transcript", live, {}, home); }
+      catch (error) { answer = error; }
+      finally { opens.mockRestore(); }
+      expect(swaps).toBeGreaterThan(0);
+      expect(JSON.stringify(answer)).not.toContain("FOREIGN");
+      expect(answer).toBeInstanceOf(ConversationReadPending);
+    });
+  }
 
   it("reads no replacement of a Codex parent rollout its remembered chain was resolved without", () => {
     const { home, parent, live, task } = codexChain();
@@ -2735,25 +2669,12 @@ describe("transcript pages", () => {
   });
 
   it("pages across the rollouts a backtracked Codex conversation continues", () => {
-    const home = join(temp(), "codex");
-    const thread = "01a0a337-19e8-7712-92f5-aa0883392afd";
-    const task = (n: number) => [
-      { type: "event_msg", timestamp: "2026-09-23T00:00:00.000Z", payload: { type: "task_started" } },
-      { type: "response_item", timestamp: "2026-09-23T00:00:00.000Z", payload: { type: "message", role: "user", content: [{ type: "input_text", text: `prompt ${n}` }] } },
-      { type: "response_item", timestamp: "2026-09-23T00:00:01.000Z", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: `answer ${n}` }] } },
-    ].map((entry) => JSON.stringify(entry)).join("\n");
-    const meta = (extra = {}) => JSON.stringify({ type: "session_meta", payload: { source: "cli", thread_source: "user", ...extra } });
-    mkdirSync(join(home, "sessions", "2026", "09", "15"), { recursive: true });
-    mkdirSync(join(home, "sessions", "2026", "09", "23"), { recursive: true });
-    const kept = `${meta()}\n${Array.from({ length: 60 }, (_, n) => task(n)).join("\n")}\n`;
-    const keptLines = kept.split("\n").length - 1;
-    writeFileSync(join(home, "sessions", "2026", "09", "15", `rollout-2026-09-15T12-58-12-${thread}.jsonl`), `${kept}${task(999)}\n`);
-    const segment = join(home, "sessions", "2026", "09", "23", `rollout-2026-09-23T10-46-43-${thread}_01a0cbf1-9b0e-7383-a345-80974b279c68.jsonl`);
-    writeFileSync(segment, `${meta({ history_base: { thread_id: thread, end_ordinal_exclusive: keptLines, end_byte_offset: Buffer.byteLength(kept) } })}\n${Array.from({ length: 10 }, (_, n) => task(60 + n)).join("\n")}\n`);
+    const { home, parent, live, task } = codexChain({ previous: 60, current: 10 });
+    appendFileSync(parent, `${task(999)}\n`); // discarded when Codex backtracked
 
-    const newest = transcriptPage("codex-transcript", segment, {}, home);
+    const newest = transcriptPage("codex-transcript", live, {}, home);
     expect(texts(newest.turns)[0]).toBe("prompt 20");
-    const older = transcriptPage("codex-transcript", segment, { before: newest.cursor! }, home);
+    const older = transcriptPage("codex-transcript", live, { before: newest.cursor! }, home);
     expect(older.cursor).toBeNull();
     const all = texts([...older.turns, ...newest.turns]);
     expect(all).toEqual(Array.from({ length: 70 }, (_, n) => [`prompt ${n}`, `answer ${n}`]).flat());
@@ -3418,44 +3339,24 @@ describe("a page read that settles its transcript's revision off the event loop"
     expect((await paneConversation(pane.pane_id, undefined, { since: newer.cursor! })).history_id).toBe(base.history_id);
   });
 
-  it("records nothing for a pane closed while its transcript settled", async () => {
+  it.each([0, 200])("records nothing for a pane closed mid-read, even after %i more closures", async (count) => {
     const stat = holdFirstStat();
     const read = paneConversation(pane.pane_id);
     await stat.holding;
     forgetPaneTranscriptState(pane.pane_id);
+    for (let other = 0; other < count; other++) forgetPaneTranscriptState(`cmd-closed-${other}`);
     stat.release();
     await expect(read).rejects.toMatchObject({ name: "ConversationUnavailable", message: "no_session_id" });
   });
 
-  it("records nothing for a pane closed while its transcript settled, however many panes close after it", async () => {
-    const stat = holdFirstStat();
-    const read = paneConversation(pane.pane_id);
-    await stat.holding;
-    forgetPaneTranscriptState(pane.pane_id);
-    for (let other = 0; other < 200; other++) forgetPaneTranscriptState(`cmd-closed-${other}`);
-    stat.release();
-    await expect(read).rejects.toMatchObject({ name: "ConversationUnavailable", message: "no_session_id" });
-  });
-
-  it("answers nothing from a pane bound to another transcript while its transcript settled", async () => {
+  it.each(["observed", "unobserved"])("refuses a pane rebound while its transcript settled (%s)", async (change) => {
     const other = join(root, "other.jsonl");
     writeFileSync(other, JSON.stringify({ type: "session", id: "cmd-other", version: 3 }) + "\n" + message("o1", null, "elsewhere"));
     const stat = holdFirstStat();
     const read = paneConversation(pane.pane_id);
     await stat.holding;
     restores.push(spyOn(cmd, "cmdTranscriptPath").mockResolvedValue({ path: other }));
-    expect((await paneTranscript(pane.pane_id)).path).toBe(other);
-    stat.release();
-    await expect(read).rejects.toMatchObject({ name: "ConversationUnavailable", message: "no_session_id" });
-  });
-
-  it("answers nothing from a pane rebound while its transcript settled, though nothing in Ovis looked at the pane meanwhile", async () => {
-    const other = join(root, "other.jsonl");
-    writeFileSync(other, JSON.stringify({ type: "session", id: "cmd-other", version: 3 }) + "\n" + message("o1", null, "elsewhere"));
-    const stat = holdFirstStat();
-    const read = paneConversation(pane.pane_id);
-    await stat.holding;
-    restores.push(spyOn(cmd, "cmdTranscriptPath").mockResolvedValue({ path: other }));
+    if (change === "observed") expect((await paneTranscript(pane.pane_id)).path).toBe(other);
     stat.release();
     await expect(read).rejects.toMatchObject({ name: "ConversationUnavailable", message: "no_session_id" });
   });
@@ -3494,57 +3395,7 @@ describe("a page read that settles its transcript's revision off the event loop"
     expect(parses).toHaveBeenCalledTimes(1);
   });
 
-  it("never answers the old history for a transcript rewritten in place and grown that keeps growing through every settle", async () => {
-    const base = await paneConversation(pane.pane_id);
-    writeFileSync(path, JSON.stringify({ type: "session", id: "cmd-settle", version: 3 }) + "\n" + message("u1", null, "HELLO, rewritten"));
-    const { open } = fsp;
-    let writes = 0;
-    restores.push(
-      spyOn(fsp, "open").mockImplementation((async (...args: Parameters<typeof fsp.open>) => {
-        const handle = await open(...args);
-        if (args[0] !== path) return handle;
-        const stat = handle.stat.bind(handle);
-        let stats = 0;
-        handle.stat = (async (...rest: Parameters<typeof stat>) => {
-          const taken = await stat(...rest);
-          if (++stats === 2) { writes++; appendFileSync(path, message(`w${writes}`, writes === 1 ? "u1" : `w${writes - 1}`, "more")); }
-          return taken;
-        }) as typeof handle.stat;
-        return handle;
-      }) as typeof fsp.open),
-    );
-    const answer = await paneConversation(pane.pane_id).catch((error: unknown) => error);
-    expect(writes).toBe(3);
-    expect(answer).toBeInstanceOf(ConversationReadPending);
-    for (const spy of restores.splice(3)) spy.mockRestore();
-    expect((await paneConversation(pane.pane_id)).history_id).not.toBe(base.history_id);
-  });
-
-  it("answers a transcript written to through every settle of two polls on the second, under another history", async () => {
-    const base = await paneConversation(pane.pane_id);
-    const { open } = fsp;
-    let writes = 0;
-    restores.push(
-      spyOn(fsp, "open").mockImplementation((async (...args: Parameters<typeof fsp.open>) => {
-        const handle = await open(...args);
-        if (args[0] !== path) return handle;
-        const stat = handle.stat.bind(handle);
-        let stats = 0;
-        handle.stat = (async (...rest: Parameters<typeof stat>) => {
-          const taken = await stat(...rest);
-          if (++stats === 2) { writes++; appendFileSync(path, message(`w${writes}`, writes === 1 ? "u1" : `w${writes - 1}`, "more")); }
-          return taken;
-        }) as typeof handle.stat;
-        return handle;
-      }) as typeof fsp.open),
-    );
-    await expect(paneConversation(pane.pane_id)).rejects.toBeInstanceOf(ConversationReadPending);
-    expect((await paneConversation(pane.pane_id)).history_id).not.toBe(base.history_id);
-    expect(writes).toBe(6);
-  });
-
-  it("answers a transcript written to through every settle under one history after its first pending poll, and sees a rewrite once writes stop", async () => {
-    const base = await paneConversation(pane.pane_id);
+  function growOnEverySettle() {
     const { open } = fsp;
     let writing = true;
     let writes = 0;
@@ -3562,19 +3413,29 @@ describe("a page read that settles its transcript's revision off the event loop"
         return handle;
       }) as typeof fsp.open),
     );
-    const polls: (string | "pending")[] = [];
-    for (let poll = 0; poll < 5; poll++) {
-      try { polls.push((await paneConversation(pane.pane_id)).history_id); }
-      catch (error) { if (!(error instanceof ConversationReadPending)) throw error; polls.push("pending"); }
-    }
-    expect(writes).toBe(15);
-    const answered = polls.findIndex((poll) => poll !== "pending");
-    expect(answered).toBeGreaterThanOrEqual(0);
-    expect(answered).toBeLessThanOrEqual(1);
-    const history = polls[answered] ?? "";
+    return { writes: () => writes, stop: () => { writing = false; } };
+  }
+
+  it("never answers the old history for a transcript rewritten in place and grown that keeps growing through every settle", async () => {
+    const base = await paneConversation(pane.pane_id);
+    writeFileSync(path, JSON.stringify({ type: "session", id: "cmd-settle", version: 3 }) + "\n" + message("u1", null, "HELLO, rewritten"));
+    const growth = growOnEverySettle();
+    await expect(paneConversation(pane.pane_id)).rejects.toBeInstanceOf(ConversationReadPending);
+    expect(growth.writes()).toBe(3);
+    growth.stop();
+    expect((await paneConversation(pane.pane_id)).history_id).not.toBe(base.history_id);
+  });
+
+  it("returns a new, stable history from the second poll of a growing transcript and detects a later rewrite", async () => {
+    const base = await paneConversation(pane.pane_id);
+    const growth = growOnEverySettle();
+    await expect(paneConversation(pane.pane_id)).rejects.toBeInstanceOf(ConversationReadPending);
+    const history = (await paneConversation(pane.pane_id)).history_id;
     expect(history).not.toBe(base.history_id);
-    expect(polls.slice(answered)).toEqual(polls.slice(answered).map(() => history));
-    writing = false;
+    expect(growth.writes()).toBe(6);
+    for (let poll = 2; poll < 5; poll++) expect((await paneConversation(pane.pane_id)).history_id).toBe(history);
+    expect(growth.writes()).toBe(15);
+    growth.stop();
     expect((await paneConversation(pane.pane_id)).history_id).toBe(history);
     writeFileSync(path, JSON.stringify({ type: "session", id: "cmd-settle", version: 3 }) + "\n" + message("u1", null, "HELLO, rewritten") + "x".repeat(4096) + "\n");
     expect((await paneConversation(pane.pane_id)).history_id).not.toBe(history);
@@ -3755,39 +3616,13 @@ describe("a page read that settles its transcript's revision off the event loop"
     expect(counts.swaps).toBeGreaterThan(0);
   });
 
-  it("answers a pending read, not the new file, when the agent replaces its transcript by atomic rename between the settle and the page read", async () => {
-    const project = join(root, "project");
-    mkdirSync(project);
-    path = join(project, "session.jsonl");
-    writeFileSync(path, JSON.stringify({ type: "session", id: "cmd-settle", version: 3 }) + "\n" + message("u1", null, "hello"));
-    restores.push(spyOn(cmd, "cmdTranscriptPath").mockResolvedValue({ path }));
-    await paneConversation(pane.pane_id);
-    let renames = 0;
-    const { open } = fsp;
-    restores.push(spyOn(fsp, "open").mockImplementation((async (...args: Parameters<typeof fsp.open>) => {
-      const handle = await open(...args);
-      if (args[0] !== path) return handle;
-      const close = handle.close.bind(handle);
-      handle.close = (async () => {
-        await close();
-        if (renames++ > 0) return;
-        const next = join(project, "session.jsonl.tmp");
-        writeFileSync(next, JSON.stringify({ type: "session", id: "cmd-settle", version: 3 }) + "\n" + message("u1", null, "hello") + message("u2", "u1", "rewritten"));
-        renameSync(next, path);
-      }) as typeof handle.close;
-      return handle;
-    }) as typeof fsp.open));
-    await expect(paneConversation(pane.pane_id)).rejects.toBeInstanceOf(ConversationReadPending);
-    expect(renames).toBe(1);
-  });
-
-  it("never answers another session's transcript renamed over the pane's own in its folder between the settle and the page read", async () => {
+  it.each(["rewritten", "foreign"])("holds a read when a %s transcript is renamed over the file after it settles", async (replacement) => {
     const project = join(root, "project");
     mkdirSync(project);
     path = join(project, "session.jsonl");
     const foreign = join(project, "other-session.jsonl");
     writeFileSync(path, JSON.stringify({ type: "session", id: "cmd-settle", version: 3 }) + "\n" + message("u1", null, "hello"));
-    writeFileSync(foreign, JSON.stringify({ type: "session", id: "cmd-foreign", version: 3 }) + "\n" + message("f1", null, "another session's secret"));
+    if (replacement === "foreign") writeFileSync(foreign, JSON.stringify({ type: "session", id: "cmd-foreign", version: 3 }) + "\n" + message("f1", null, "another session's secret"));
     restores.push(spyOn(cmd, "cmdTranscriptPath").mockResolvedValue({ path }));
     await paneConversation(pane.pane_id);
     let renames = 0;
@@ -3799,7 +3634,10 @@ describe("a page read that settles its transcript's revision off the event loop"
       handle.close = (async () => {
         await close();
         if (renames++ > 0) return;
-        renameSync(foreign, path);
+        if (replacement === "foreign") return renameSync(foreign, path);
+        const next = join(project, "session.jsonl.tmp");
+        writeFileSync(next, JSON.stringify({ type: "session", id: "cmd-settle", version: 3 }) + "\n" + message("u1", null, "hello") + message("u2", "u1", "rewritten"));
+        renameSync(next, path);
       }) as typeof handle.close;
       return handle;
     }) as typeof fsp.open));
@@ -3835,16 +3673,25 @@ describe("a page read that settles its transcript's revision off the event loop"
     expect(answer.history_id).toBe(base.history_id);
   });
 
-  it("answers no tool output for an OmO pane closed while its transcript settled", async () => {
-    const omoPane = { pane_id: "omo-settle", agent: "pi", agent_status: "idle", cwd: root } as HerdrPane;
-    const whole = "x".repeat(9_000);
-    writeFileSync(path, JSON.stringify({ type: "message", message: { role: "toolResult", toolCallId: "call_1", content: [{ type: "text", text: whole }] } }) + "\n");
+  function omoResult(toolCallId: string, text: string) {
+    return JSON.stringify({ type: "message", message: { role: "toolResult", toolCallId, content: [{ type: "text", text }] } }) + "\n";
+  }
+
+  async function setupOmoOutput(paneId: string, text: string) {
+    const omoPane = { pane_id: paneId, agent: "pi", agent_status: "idle", cwd: root } as HerdrPane;
+    writeFileSync(path, omoResult("call_1", text));
+    const session = spyOn(omo, "omoSessionForPane").mockResolvedValue({ path, pending: null });
     restores.push(
       spyOn(herdr, "sessionSnapshot").mockResolvedValue({ panes: [omoPane], agents: [omoPane] } as unknown as SessionSnapshot),
       spyOn(herdr, "herdrRpc").mockResolvedValue({ process_info: { foreground_processes: [{ argv: ["node", "/home/u/.nvm/versions/node/v24.18.0/bin/omo"] }] } } as never),
-      spyOn(omo, "omoSessionForPane").mockResolvedValue({ path, pending: null }),
+      session,
     );
-    expect(await toolOutput(omoPane.pane_id, "call_1")).toBe(whole);
+    expect(await toolOutput(paneId, "call_1")).toBe(text);
+    return { omoPane, session };
+  }
+
+  it("answers no tool output for an OmO pane closed while its transcript settled", async () => {
+    const { omoPane } = await setupOmoOutput("omo-settle", "x".repeat(9_000));
     const stat = holdFirstStat();
     const output = toolOutput(omoPane.pane_id, "call_1");
     await stat.holding;
@@ -3853,57 +3700,23 @@ describe("a page read that settles its transcript's revision off the event loop"
     expect(await output).toBeNull();
   });
 
-  it("answers no tool output for an OmO pane seen bound to another session while its transcript settled", async () => {
-    const omoPane = { pane_id: "omo-rebound", agent: "pi", agent_status: "idle", cwd: root } as HerdrPane;
+  it.each(["observed", "unobserved"])("withholds tool output when an OmO pane is rebound mid-read (%s)", async (change) => {
+    const { omoPane, session } = await setupOmoOutput(change === "observed" ? "omo-rebound" : "omo-unseen", "old session");
     const other = join(root, "other.jsonl");
-    writeFileSync(path, JSON.stringify({ type: "message", message: { role: "toolResult", toolCallId: "call_1", content: [{ type: "text", text: "old session" }] } }) + "\n");
-    writeFileSync(other, JSON.stringify({ type: "message", message: { role: "toolResult", toolCallId: "call_2", content: [{ type: "text", text: "new session" }] } }) + "\n");
-    restores.push(
-      spyOn(herdr, "sessionSnapshot").mockResolvedValue({ panes: [omoPane], agents: [omoPane] } as unknown as SessionSnapshot),
-      spyOn(herdr, "herdrRpc").mockResolvedValue({ process_info: { foreground_processes: [{ argv: ["node", "/home/u/.nvm/versions/node/v24.18.0/bin/omo"] }] } } as never),
-      spyOn(omo, "omoSessionForPane").mockResolvedValue({ path, pending: null }),
-    );
-    expect(await toolOutput(omoPane.pane_id, "call_1")).toBe("old session");
+    writeFileSync(other, omoResult("call_2", "new session"));
     const stat = holdFirstStat();
     const output = toolOutput(omoPane.pane_id, "call_1");
     await stat.holding;
-    restores.push(spyOn(omo, "omoSessionForPane").mockResolvedValue({ path: other, pending: null }));
-    expect((await paneTranscript(omoPane.pane_id)).path).toBe(other);
-    stat.release();
-    expect(await output).toBeNull();
-  });
-
-  it("answers no tool output for an OmO pane rebound while its transcript settled, though nothing in Ovis looked at the pane meanwhile", async () => {
-    const omoPane = { pane_id: "omo-unseen", agent: "pi", agent_status: "idle", cwd: root } as HerdrPane;
-    const other = join(root, "other.jsonl");
-    writeFileSync(path, JSON.stringify({ type: "message", message: { role: "toolResult", toolCallId: "call_1", content: [{ type: "text", text: "old session" }] } }) + "\n");
-    writeFileSync(other, JSON.stringify({ type: "message", message: { role: "toolResult", toolCallId: "call_2", content: [{ type: "text", text: "new session" }] } }) + "\n");
-    restores.push(
-      spyOn(herdr, "sessionSnapshot").mockResolvedValue({ panes: [omoPane], agents: [omoPane] } as unknown as SessionSnapshot),
-      spyOn(herdr, "herdrRpc").mockResolvedValue({ process_info: { foreground_processes: [{ argv: ["node", "/home/u/.nvm/versions/node/v24.18.0/bin/omo"] }] } } as never),
-      spyOn(omo, "omoSessionForPane").mockResolvedValue({ path, pending: null }),
-    );
-    expect(await toolOutput(omoPane.pane_id, "call_1")).toBe("old session");
-    const stat = holdFirstStat();
-    const output = toolOutput(omoPane.pane_id, "call_1");
-    await stat.holding;
-    restores.push(spyOn(omo, "omoSessionForPane").mockResolvedValue({ path: other, pending: null }));
+    session.mockResolvedValue({ path: other, pending: null });
+    if (change === "observed") expect((await paneTranscript(omoPane.pane_id)).path).toBe(other);
     stat.release();
     expect(await output).toBeNull();
   });
 
   it("answers no tool output for an OmO pane another read saw bound to another session while it was resolved for the last time", async () => {
-    const omoPane = { pane_id: "omo-last", agent: "pi", agent_status: "idle", cwd: root } as HerdrPane;
+    const { omoPane, session } = await setupOmoOutput("omo-last", "old session");
     const other = join(root, "other.jsonl");
-    writeFileSync(path, JSON.stringify({ type: "message", message: { role: "toolResult", toolCallId: "call_1", content: [{ type: "text", text: "old session" }] } }) + "\n");
-    writeFileSync(other, JSON.stringify({ type: "message", message: { role: "toolResult", toolCallId: "call_2", content: [{ type: "text", text: "new session" }] } }) + "\n");
-    const session = spyOn(omo, "omoSessionForPane").mockResolvedValue({ path, pending: null });
-    restores.push(
-      spyOn(herdr, "sessionSnapshot").mockResolvedValue({ panes: [omoPane], agents: [omoPane] } as unknown as SessionSnapshot),
-      spyOn(herdr, "herdrRpc").mockResolvedValue({ process_info: { foreground_processes: [{ argv: ["node", "/home/u/.nvm/versions/node/v24.18.0/bin/omo"] }] } } as never),
-      session,
-    );
-    expect(await toolOutput(omoPane.pane_id, "call_1")).toBe("old session");
+    writeFileSync(other, omoResult("call_2", "new session"));
     const last = Promise.withResolvers<{ path: string; pending: null }>();
     let resolving!: () => void;
     const began = new Promise<void>((resolve) => { resolving = resolve; });
@@ -3919,18 +3732,11 @@ describe("a page read that settles its transcript's revision off the event loop"
   });
 
   it("answers no tool output, not an error, for an OmO transcript replaced by rename while it settled", async () => {
-    const omoPane = { pane_id: "omo-replaced", agent: "pi", agent_status: "idle", cwd: root } as HerdrPane;
-    writeFileSync(path, JSON.stringify({ type: "message", message: { role: "toolResult", toolCallId: "call_1", content: [{ type: "text", text: "old file" }] } }) + "\n");
-    restores.push(
-      spyOn(herdr, "sessionSnapshot").mockResolvedValue({ panes: [omoPane], agents: [omoPane] } as unknown as SessionSnapshot),
-      spyOn(herdr, "herdrRpc").mockResolvedValue({ process_info: { foreground_processes: [{ argv: ["node", "/home/u/.nvm/versions/node/v24.18.0/bin/omo"] }] } } as never),
-      spyOn(omo, "omoSessionForPane").mockResolvedValue({ path, pending: null }),
-    );
-    expect(await toolOutput(omoPane.pane_id, "call_1")).toBe("old file");
+    const { omoPane } = await setupOmoOutput("omo-replaced", "old file");
     const stat = holdFirstStat();
     const output = toolOutput(omoPane.pane_id, "call_1");
     await stat.holding;
-    writeFileSync(`${path}.next`, JSON.stringify({ type: "message", message: { role: "toolResult", toolCallId: "call_1", content: [{ type: "text", text: "new file" }] } }) + "\n");
+    writeFileSync(`${path}.next`, omoResult("call_1", "new file"));
     renameSync(`${path}.next`, path);
     stat.release();
     expect(await output).toBeNull();

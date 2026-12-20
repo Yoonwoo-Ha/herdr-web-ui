@@ -37,7 +37,6 @@ const buttonNodes = (page: Page) => [...page.container.querySelectorAll("button"
 const words = (page: Page) => page.container.textContent ?? "";
 
 describe("signing in on the PC's own window", () => {
-  const descriptors = new Map<string, PropertyDescriptor | undefined>();
   let page: Page;
   let fake: FakeAccountService;
   let popupBlocked: boolean;
@@ -62,9 +61,10 @@ describe("signing in on the PC's own window", () => {
     exchange = null;
     revoke = null;
     page = openAccountPage();
-    for (const key of ["indexedDB", "location", "Event", "CustomEvent", "HTMLElement"]) descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: fakeIndexedDB().factory });
-    for (const key of ["location", "Event", "CustomEvent", "HTMLElement"] as const) Object.defineProperty(globalThis, key, { configurable: true, value: page.window[key] });
+    page.setGlobals({
+      indexedDB: fakeIndexedDB().factory, location: page.window.location,
+      Event: page.window.Event, CustomEvent: page.window.CustomEvent,
+    });
     Object.defineProperty(page.window, "open", { configurable: true, value: () => {
       if (popupBlocked) return null;
       let href = "about:blank";
@@ -93,11 +93,6 @@ describe("signing in on the PC's own window", () => {
     await page.close();
     setTransport(nativeTransport);
     mock.restore();
-    for (const [key, descriptor] of descriptors) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    descriptors.clear();
   });
 
   const buttons = (): string[] => buttonNodes(page).map((node) => (node.textContent ?? "").trim());
@@ -177,7 +172,6 @@ describe("the relay tab reopened already signed in", () => {
   const ACCOUNT = "acct_first";
   const status = (phase: "online" | "off"): RelayStatus => ({ phase, relay: "wss://relay.ovis.example", app: "https://app.ovis.example", sessions: 0, blocked: null, error: null });
   const relayOf = (phase: "online" | "off"): RelayState => ({ status: status(phase), unsupported: false, readFailed: false, pending: false, request: async () => status("online"), reread: () => {} });
-  const descriptors = new Map<string, PropertyDescriptor | undefined>();
   let page: Page;
   let state: { relay: "online" | "off"; pcAccount: string | null; enrolling: boolean };
   let service: FakeAccountService;
@@ -190,9 +184,10 @@ describe("the relay tab reopened already signed in", () => {
     linkGate = null;
     pressed = [];
     page = openAccountPage();
-    for (const key of ["indexedDB", "location", "Event", "CustomEvent", "HTMLElement"]) descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: fakeIndexedDB().factory });
-    for (const key of ["location", "Event", "CustomEvent", "HTMLElement"] as const) Object.defineProperty(globalThis, key, { configurable: true, value: page.window[key] });
+    page.setGlobals({
+      indexedDB: fakeIndexedDB().factory, location: page.window.location,
+      Event: page.window.Event, CustomEvent: page.window.CustomEvent,
+    });
     Object.defineProperty(page.window, "open", { configurable: true, value: () => null });
     const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
       const url = new URL(String(input instanceof Request ? input.url : input), `http://127.0.0.1:${PORT}`);
@@ -218,11 +213,6 @@ describe("the relay tab reopened already signed in", () => {
     await page.close();
     setTransport(nativeTransport);
     mock.restore();
-    for (const [key, descriptor] of descriptors) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    descriptors.clear();
   });
 
   const until = async (shown: () => boolean, within = 5_000): Promise<void> => {

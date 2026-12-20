@@ -667,14 +667,11 @@ const realStoppedAgentJob = transcriptPaths.stoppedAgentJob;
 let procs = 0;
 
 describe("native OpenCode ownership without a status event", () => {
-  it.each([
-    { label: "herdr's label changes", left: { agent: null, agent_status: "idle" } },
-    { label: "herdr's label stays", left: { agent: "opencode", agent_status: "unknown" } },
-  ] as const)("releases a verified pane whose agent left with no event, once its verification is due again ($label)", async ({ left }) => {
+  function trackedOpenCode(terminal_id: string) {
     jest.useFakeTimers();
     const h = hub();
     closeOpenCodeNative();
-    const pane: HerdrPane = { ...claude, ...opencode("ses_parent"), agent_status: "unknown", focused: false, revision: 0, terminal_id: "native-silent" };
+    const pane: HerdrPane = { ...claude, ...opencode("ses_parent"), agent_status: "unknown", focused: false, revision: 0, terminal_id };
     const lookup = spyOn(service, "openCodeService").mockResolvedValue({
       version: "2.0.32", config: { baseUrl: "http://127.0.0.1:1", port: 1, pid: process.pid, password: "fixture" },
     });
@@ -694,13 +691,39 @@ describe("native OpenCode ownership without a status event", () => {
       subscribe: (_subs, callbacks) => { queueMicrotask(() => callbacks.onStarted?.()); return { close() {} }; },
     });
     const untrack = trackVerifiedOpenCodePanes(collector.trackPane, collector.refresh);
-    let info: { mockRestore(): void } | undefined;
-    try {
+    async function verify() {
       await collector.ready;
       reconciled = Promise.withResolvers<void>();
       expect(await openCodePaneService(pane)).not.toBeNull();
       await reconciled.promise;
       expect(openCodeNativeState()).toEqual({ stream: true, panes: [pane.pane_id] });
+    }
+    async function recheck() {
+      reconciled = Promise.withResolvers<void>();
+      jest.advanceTimersByTime(PANE_VERIFIED_MS);
+      await reconciled.promise;
+    }
+    function cleanup(...spies: ({ mockRestore(): void } | undefined)[]) {
+      untrack();
+      collector.stop();
+      closeOpenCodeNative();
+      jest.useRealTimers();
+      for (const spy of spies) spy?.mockRestore();
+      events.mockRestore();
+      session.mockRestore();
+      lookup.mockRestore();
+    }
+    return { h, pane, verify, recheck, cleanup, closed: () => closed };
+  }
+
+  it.each([
+    { label: "herdr's label changes", left: { agent: null, agent_status: "idle" } },
+    { label: "herdr's label stays", left: { agent: "opencode", agent_status: "unknown" } },
+  ] as const)("releases a verified pane whose agent left with no event, once its verification is due again ($label)", async ({ left }) => {
+    const { h, pane, verify, recheck, cleanup, closed } = trackedOpenCode("native-silent");
+    let info: { mockRestore(): void } | undefined;
+    try {
+      await verify();
       // When OpenCode leaves and herdr's snapshot says so (the shell idle in front), but no status event
       // or lifecycle frame tells the collector (seen from herdr 0.9.3 on a loaded host).
       // herdr 0.9.3 can also keep the label, while its own process read finds the shell alone in front.
@@ -708,106 +731,36 @@ describe("native OpenCode ownership without a status event", () => {
       info = spyOn(herdr, "paneProcessInfo").mockResolvedValue({
         pane_id: pane.pane_id, shell_pid: 41000, foreground_processes: [{ pid: 41000, name: "bash", argv: ["/bin/bash", "--noprofile", "--norc"] }],
       });
-      reconciled = Promise.withResolvers<void>();
-      jest.advanceTimersByTime(PANE_VERIFIED_MS);
-      await reconciled.promise;
+      await recheck();
       expect(openCodeNativeState()).toEqual({ stream: false, panes: [] });
-      expect(closed).toBe(true);
-    } finally {
-      untrack();
-      collector.stop();
-      closeOpenCodeNative();
-      jest.useRealTimers();
-      info?.mockRestore();
-      events.mockRestore();
-      session.mockRestore();
-      lookup.mockRestore();
-    }
+      expect(closed()).toBe(true);
+    } finally { cleanup(info); }
   });
 
   it("keeps a verified pane whose OpenCode the shell stopped (Ctrl+Z), herdr's label staying with the shell alone in front", async () => {
-    jest.useFakeTimers();
-    const h = hub();
-    closeOpenCodeNative();
-    const pane: HerdrPane = { ...claude, ...opencode("ses_parent"), agent_status: "unknown", focused: false, revision: 0, terminal_id: "native-stopped" };
-    const lookup = spyOn(service, "openCodeService").mockResolvedValue({
-      version: "2.0.32", config: { baseUrl: "http://127.0.0.1:1", port: 1, pid: process.pid, password: "fixture" },
-    });
-    const session = spyOn(service, "openCodeHasSession").mockResolvedValue(true);
-    let closed = false;
-    const events = spyOn(service, "subscribeOpenCodeEvents").mockImplementation(() => ({ close() { closed = true; } }));
-    h.herdrSays(pane);
-    let reconciled = Promise.withResolvers<void>();
-    const collector = originalCollector({
-      onBaseline: handlers.onBaseline,
-      onReconciled: (panes) => { handlers.onReconciled(panes); reconciled.resolve(); },
-      onStatus: handlers.onStatus,
-      onPaneEnded: handlers.onPaneEnded,
-      onStructureChange() {},
-    }, {
-      snapshot: collectorSnapshot,
-      subscribe: (_subs, callbacks) => { queueMicrotask(() => callbacks.onStarted?.()); return { close() {} }; },
-    });
-    const untrack = trackVerifiedOpenCodePanes(collector.trackPane, collector.refresh);
+    const { h, pane, verify, recheck, cleanup, closed } = trackedOpenCode("native-stopped");
     let info: { mockRestore(): void } | undefined;
     const stopped = spyOn(transcriptPaths, "stoppedAgentJob").mockImplementation(async (shellPid, agent) => shellPid === 41000 && agent === "opencode");
     try {
-      await collector.ready;
-      reconciled = Promise.withResolvers<void>();
-      expect(await openCodePaneService(pane)).not.toBeNull();
-      await reconciled.promise;
+      await verify();
       // When the user stops OpenCode with Ctrl+Z: herdr 0.9.5 keeps calling the pane OpenCode and names the
       // shell alone in front, as right after an exit (live-checked), while OpenCode is the shell's stopped job.
       h.herdrSays(pane);
       info = spyOn(herdr, "paneProcessInfo").mockResolvedValue({
         pane_id: pane.pane_id, shell_pid: 41000, foreground_process_group_id: 41000, foreground_processes: [{ pid: 41000, name: "bash", argv: ["/bin/bash"] }],
       });
-      reconciled = Promise.withResolvers<void>();
-      jest.advanceTimersByTime(PANE_VERIFIED_MS);
-      await reconciled.promise;
+      await recheck();
       expect(openCodeNativeState()).toEqual({ stream: true, panes: [pane.pane_id] });
-      expect(closed).toBe(false);
-    } finally {
-      untrack();
-      collector.stop();
-      closeOpenCodeNative();
-      jest.useRealTimers();
-      stopped.mockRestore();
-      info?.mockRestore();
-      events.mockRestore();
-      session.mockRestore();
-      lookup.mockRestore();
-    }
+      expect(closed()).toBe(false);
+    } finally { cleanup(stopped, info); }
   });
 
   it.each([
     { case: "the user resumes it with fg while its job is looked for", fg: true, kept: true },
     { case: "another OpenCode stopped in the same shell is all that is left", fg: false, kept: false },
   ])("decides a verified pane with the shell alone in front by its own OpenCode when $case", async ({ fg, kept }) => {
-    jest.useFakeTimers();
-    const h = hub();
-    closeOpenCodeNative();
-    const pane: HerdrPane = { ...claude, ...opencode("ses_parent"), agent_status: "unknown", focused: false, revision: 0, terminal_id: "native-front" };
-    const lookup = spyOn(service, "openCodeService").mockResolvedValue({
-      version: "2.0.32", config: { baseUrl: "http://127.0.0.1:1", port: 1, pid: process.pid, password: "fixture" },
-    });
-    const session = spyOn(service, "openCodeHasSession").mockResolvedValue(true);
+    const { h, pane, verify, recheck, cleanup, closed } = trackedOpenCode("native-front");
     const roots = spyOn(transcriptPaths, "paneProcessRoots").mockResolvedValue({ omo: null, environ: null, pid: 41002, cwd: null });
-    let closed = false;
-    const events = spyOn(service, "subscribeOpenCodeEvents").mockImplementation(() => ({ close() { closed = true; } }));
-    h.herdrSays(pane);
-    let reconciled = Promise.withResolvers<void>();
-    const collector = originalCollector({
-      onBaseline: handlers.onBaseline,
-      onReconciled: (panes) => { handlers.onReconciled(panes); reconciled.resolve(); },
-      onStatus: handlers.onStatus,
-      onPaneEnded: handlers.onPaneEnded,
-      onStructureChange() {},
-    }, {
-      snapshot: collectorSnapshot,
-      subscribe: (_subs, callbacks) => { queueMicrotask(() => callbacks.onStarted?.()); return { close() {} }; },
-    });
-    const untrack = trackVerifiedOpenCodePanes(collector.trackPane, collector.refresh);
     const proc = join(root, `proc-${procs++}`);
     for (const [pid, children] of [[41000, [41001]], [41001, []]] as const) {
       mkdirSync(join(proc, String(pid), "task", String(pid)), { recursive: true });
@@ -824,29 +777,13 @@ describe("native OpenCode ownership without a status event", () => {
     const inFront = { pane_id: pane.pane_id, shell_pid: 41000, foreground_process_group_id: 41002, foreground_processes: [{ pid: 41002, name: "opencode", argv: ["/usr/bin/opencode"] }] };
     let info: { mockRestore(): void } | undefined;
     try {
-      await collector.ready;
-      reconciled = Promise.withResolvers<void>();
-      expect(await openCodePaneService(pane)).not.toBeNull();
-      await reconciled.promise;
+      await verify();
       h.herdrSays(pane);
       info = spyOn(herdr, "paneProcessInfo").mockImplementation(async () => resumed ? inFront : shellAlone);
-      reconciled = Promise.withResolvers<void>();
-      jest.advanceTimersByTime(PANE_VERIFIED_MS);
-      await reconciled.promise;
+      await recheck();
       expect(openCodeNativeState()).toEqual(kept ? { stream: true, panes: [pane.pane_id] } : { stream: false, panes: [] });
-      expect(closed).toBe(!kept);
-    } finally {
-      untrack();
-      collector.stop();
-      closeOpenCodeNative();
-      jest.useRealTimers();
-      stopped.mockRestore();
-      info?.mockRestore();
-      events.mockRestore();
-      roots.mockRestore();
-      session.mockRestore();
-      lookup.mockRestore();
-    }
+      expect(closed()).toBe(!kept);
+    } finally { cleanup(stopped, info, roots); }
   });
 
   it("ends a verified pane gone from herdr's snapshot while each read outlasts the recheck", async () => {
@@ -1347,13 +1284,15 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
     handlers.onStatus(h.pane.pane_id, status, "claude");
   };
 
-  it("holds the queue from the fire to the resumed turn's rest, whatever herdr reads meanwhile", async () => {
+  it.each(["loop fire", "task notice"] as const)("holds the queue from a %s until the resumed turn rests, whatever herdr reads meanwhile", async (source) => {
     const h = await rested();
     const id = h.pane.pane_id;
     queue(h);
     expect(h.pending.next(id)).not.toBeNull();
     const shown = h.last().status;
-    fires(h.path); h.poll();
+    if (source === "loop fire") fires(h.path);
+    else notices(h.path);
+    h.poll();
     expect(h.last().status).toBe(shown);
     expect(h.pending.current(id)).toBe("working");
     expect(h.pending.next(id)).toBeNull();
@@ -1409,11 +1348,13 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
     expect(h.pending.next(id)).toBeNull();
   });
 
-  it("keeps the queue held when herdr tells the resumed turn and then reads the pane at rest with no rest written, until the hold's time is up", async () => {
+  it.each(["loop fire", "task notice"] as const)("releases the queue once after a minute when a %s starts a turn that writes no rest", async (source) => {
     const drained: string[] = [];
     const h = await rested(drained);
     const id = h.pane.pane_id;
-    fires(h.path); resumes(h.path); h.poll();
+    if (source === "loop fire") { fires(h.path); resumes(h.path); }
+    else notices(h.path);
+    h.poll();
     queue(h);
     expect(h.pending.next(id)).toBeNull();
     says(h, "working");
@@ -1883,27 +1824,6 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
   });
 
   describe("a turn resumed on a background task's notice", () => {
-    it("holds the queue from the prompt of the notice's turn to that turn's rest, whatever herdr reads meanwhile", async () => {
-      const h = await rested();
-      const id = h.pane.pane_id;
-      queue(h);
-      expect(h.pending.next(id)).not.toBeNull();
-      const shown = h.last().status;
-      notices(h.path); h.poll();
-      expect(h.last().status).toBe(shown);
-      expect(h.pending.current(id)).toBe("working");
-      expect(h.pending.next(id)).toBeNull();
-      expect(h.status.queueHeld(id, false)).toBe(true);
-      expect((await h.snapshot()).panes[0]?.agent_status).toBe(shown);
-      handlers.onStatus(id, "idle", "claude");
-      expect(h.pending.next(id)).toBeNull();
-      expect(h.status.queueHeld(id, false)).toBe(true);
-      turnEnds(h); h.poll();
-      expect(h.pending.current(id)).toBe(shown);
-      expect(h.pending.next(id)).not.toBeNull();
-      expect(h.status.queueHeld(id, false)).toBe(false);
-    });
-
     it("keeps the queue held through herdr's idle word for the turn the notice came during, when the notice's turn began at that turn's rest", async () => {
       const h = await workingClaude();
       const id = h.pane.pane_id;
@@ -1920,36 +1840,6 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
       turnEnds(h); h.poll();
       expect(h.status.queueHeld(id, false)).toBe(false);
       expect(h.pending.next(id)).not.toBeNull();
-    });
-
-    it("lets the queue go, and tells it so, a minute after the prompt of a notice's turn that was interrupted and wrote no rest", async () => {
-      const drained: string[] = [];
-      const h = await rested(drained);
-      const id = h.pane.pane_id;
-      notices(h.path); h.poll();
-      queue(h);
-      expect(h.pending.next(id)).toBeNull();
-      says(h, "working");
-      expect(h.last().status).toBe("working");
-      const from = Date.now();
-      try {
-        setSystemTime(from + 10_000);
-        says(h, "idle");
-        expect(h.last().status).not.toBe("working");
-        expect(h.status.queueHeld(id, false)).toBe(true);
-        expect(h.pending.current(id)).toBe("working");
-        expect(h.pending.next(id)).toBeNull();
-        setSystemTime(from + 59_000);
-        h.poll();
-        expect(h.pending.next(id)).toBeNull();
-        const told = drained.length;
-        setSystemTime(from + 61_000);
-        h.poll();
-        expect(drained.slice(told)).toEqual([id]);
-        expect(h.status.queueHeld(id, false)).toBe(false);
-        expect(h.pending.current(id)).not.toBe("working");
-        expect(h.pending.next(id)).not.toBeNull();
-      } finally { setSystemTime(); }
     });
 
     it("shows a notice's turn begun under a background subagent's spinner at work, and at rest on that subagent again, as before", async () => {
@@ -3639,13 +3529,14 @@ describe("a Claude turn at rest while its teammate works, with no turn_duration 
     expect(h.waiting()).toEqual([]);
   });
 
-  it("sends no Enter when a teammate's message begins a turn after the reads before the Enter, and leaves the paste uncommitted", async () => {
+  it.each(["before", "after"])("withholds Enter for a new teammate message %s the watcher polls and leaves the paste uncertain", async (when) => {
     const h = await teammateAtWork();
     await h.submit(1, "pasted");
     await h.flush();
     h.on.keys = () => {
       delete h.on.keys;
       appendFileSync(h.path, line({ type: "user", isSidechain: false, turnPosition: { promptIndex: 1, turnIndex: 2 }, timestamp: ts(400), message: { role: "user", content: "Another Claude session sent a message: done" } }));
+      if (when === "after") h.poll();
     };
     answers(h.path, 200);
     hooksRan(h.path, 300);
@@ -3654,25 +3545,6 @@ describe("a Claude turn at rest while its teammate works, with no turn_duration 
     expect(h.writes).toEqual(["paste \u001b[200~pasted\u001b[201~"]);
     expect(h.waiting()).toEqual(["uncertain"]);
   });
-
-
-  it("sends no Enter when the watcher's poll has read a turn begun after the reads before the Enter", async () => {
-    const h = await teammateAtWork();
-    await h.submit(1, "pasted");
-    await h.flush();
-    h.on.keys = () => {
-      delete h.on.keys;
-      appendFileSync(h.path, line({ type: "user", isSidechain: false, turnPosition: { promptIndex: 1, turnIndex: 2 }, timestamp: ts(400), message: { role: "user", content: "Another Claude session sent a message: done" } }));
-      h.poll();
-    };
-    answers(h.path, 200);
-    hooksRan(h.path, 300);
-    h.poll();
-    await h.flush();
-    expect(h.writes).toEqual(["paste \u001b[200~pasted\u001b[201~"]);
-    expect(h.waiting()).toEqual(["uncertain"]);
-  });
-
 
   it("keeps the transcript's rest a newer read took when an older read that saw herdr at rest comes back after it", async () => {
     const h = await teammateAtWork();

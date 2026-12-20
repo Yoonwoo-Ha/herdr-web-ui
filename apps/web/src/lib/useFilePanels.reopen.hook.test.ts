@@ -6,15 +6,12 @@ import { FILE_PREVIEW_KEY, sheetStep } from "./historyKeys.ts";
 import { useFilePanels } from "./useFilePanels.ts";
 
 let page: Page;
-let savedHTMLElement: PropertyDescriptor | undefined;
 let panels: ReturnType<typeof useFilePanels>;
 let entries: (object | null)[];
 let index: number;
 
 beforeEach(() => {
   page = openPage("http://localhost:7317/");
-  savedHTMLElement = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
-  Object.defineProperty(globalThis, "HTMLElement", { configurable: true, value: page.window.HTMLElement });
   entries = [{ "ovis:nav": true }];
   index = 0;
   const go = (steps: number): void => {
@@ -32,8 +29,6 @@ beforeEach(() => {
 
 afterEach(async () => {
   await page.close();
-  if (savedHTMLElement) Object.defineProperty(globalThis, "HTMLElement", savedHTMLElement);
-  else Reflect.deleteProperty(globalThis, "HTMLElement");
 });
 
 async function mount(reopenFileOnReturn: boolean, filePanelAvailable = true): Promise<void> {

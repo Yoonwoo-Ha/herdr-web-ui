@@ -25,7 +25,6 @@ const snapshot: SessionSnapshot = {
 };
 
 describe("a press on a split pane's title (#3466 item 7)", () => {
-  const descriptors = new Map<string, PropertyDescriptor | undefined>();
   let page: Page;
   let coarse = false;
 
@@ -38,19 +37,11 @@ describe("a press on a split pane's title (#3466 item 7)", () => {
     Object.defineProperty(page.window, "requestAnimationFrame", { configurable: true, value: () => 1 });
     Object.defineProperty(page.window, "cancelAnimationFrame", { configurable: true, value: () => {} });
     Object.defineProperty(page.window.navigator, "platform", { configurable: true, value: "Linux" });
-    for (const [key, value] of Object.entries({ localStorage: page.window.localStorage, HTMLElement: page.window.HTMLElement })) {
-      descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-      Object.defineProperty(globalThis, key, { configurable: true, value });
-    }
+    page.setGlobals({ localStorage: page.window.localStorage });
   });
 
   afterEach(async () => {
     await page.close();
-    for (const [key, descriptor] of descriptors) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    descriptors.clear();
   });
 
   const draw = () => page.render(createElement(SettingsProvider, null, createElement(AppLayoutContext.Provider, { value: TUI },

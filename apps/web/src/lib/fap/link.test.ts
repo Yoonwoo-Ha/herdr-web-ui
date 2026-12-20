@@ -1,38 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import type { Transport, WebSocketLike } from "../transport.ts";
+import type { Transport } from "../transport.ts";
 import { createWebOvisTransport } from "../api-request-id.ts";
 import { LinkUnavailableError, OvisError, socketLink, StreamEndedError } from "./link.ts";
+import { fakeSocket } from "./socket.fixture.ts";
 import { linkSupport, transportLinkSupport } from "./support.ts";
-
-/** A socket held in memory: the test opens or refuses it, reads what the link sent, and answers. */
-function fakeSocket() {
-  const sent: Record<string, unknown>[] = [];
-  const waiters: ((frame: Record<string, unknown>) => void)[] = [];
-  let closeCalls = 0;
-  const socket = {
-    CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3,
-    readyState: 0, bufferedAmount: 0, binaryType: "blob" as BinaryType,
-    onopen: null as ((event: Event) => void) | null,
-    onmessage: null as ((event: MessageEvent) => void) | null,
-    onclose: null as ((event: CloseEvent) => void) | null,
-    onerror: null as ((event: Event) => void) | null,
-    send(data: string) {
-      const frame = JSON.parse(data) as Record<string, unknown>;
-      const waiter = waiters.shift();
-      if (waiter) waiter(frame); else sent.push(frame);
-    },
-    close() { closeCalls += 1; socket.readyState = 3; socket.onclose?.({ code: 1000 } as CloseEvent); },
-    addEventListener() {}, removeEventListener() {},
-  };
-  return {
-    socket: socket as unknown as WebSocketLike,
-    open() { socket.readyState = 1; socket.onopen?.({} as Event); },
-    refuse() { socket.readyState = 3; socket.onerror?.({} as Event); socket.onclose?.({ code: 1006 } as CloseEvent); },
-    answer(frame: object) { socket.onmessage?.({ data: JSON.stringify(frame) } as MessageEvent); },
-    next: () => sent.length > 0 ? Promise.resolve(sent.shift() as Record<string, unknown>) : new Promise<Record<string, unknown>>((resolve) => waiters.push(resolve)),
-    closed: () => closeCalls,
-  };
-}
 
 const HELLO = { link: 1, wire: 1, ops: ["thread_list"], access: "operate", preset_ceiling: "auto" };
 
@@ -83,9 +54,9 @@ describe("the web's agent link", () => {
     params["self"] = params;
     fake.open();
     expect(await fake.next()).toMatchObject({ id: 1, method: "hello" });
-    fake.answer({ jsonrpc: "2.0", id: 1, result: HELLO });
+    fake.reply(1, HELLO);
     expect(await fake.next()).toEqual({ jsonrpc: "2.0", id: 2, method: "call", params: { op: "thread_list", params: { limit: 5 } } });
-    fake.answer({ jsonrpc: "2.0", id: 2, result: { kind: "ok" } });
+    fake.reply(2, { kind: "ok" });
     expect(await answer).toEqual({ kind: "ok" } as never);
   });
 
@@ -110,7 +81,7 @@ describe("the web's agent link", () => {
     expect(await fake.next()).toMatchObject({ id: 1, method: "hello" });
     stop.abort();
     expect(await answer).toMatchObject({ kind: "error", error: { details: { reason: "aborted", link: { phase: "not_reached" } } } });
-    fake.answer({ jsonrpc: "2.0", id: 1, result: HELLO });
+    fake.reply(1, HELLO);
     // the stopped call took no id: the next call is the second request on this socket
     void link.call("thread_list", {});
     expect(await fake.next()).toMatchObject({ id: 2, method: "call" });
@@ -124,7 +95,7 @@ describe("the web's agent link", () => {
     fake.open();
     expect(await fake.next()).toMatchObject({ id: 1, method: "hello" });
     // the reply arrives, and the view closes before its continuation runs
-    fake.answer({ jsonrpc: "2.0", id: 1, result: HELLO });
+    fake.reply(1, HELLO);
     stop.abort();
     expect(((await ready.catch((caught: unknown) => caught)) as LinkUnavailableError).why).toEqual({ reason: "closed" });
     expect(await link.call("thread_list", {})).toMatchObject({ kind: "error", error: { details: { reason: "link_closed" } } });
@@ -136,7 +107,7 @@ describe("the web's agent link", () => {
     const ready = link.hello();
     fake.open();
     await fake.next();
-    fake.answer({ jsonrpc: "2.0", id: 1, result: HELLO });
+    fake.reply(1, HELLO);
     await ready;
     for (const op of ["install", ""]) expect(await link.call(op, {})).toMatchObject({ kind: "error", error: { code: "unsupported", details: { reason: "op_not_offered" } } });
     void link.call("thread_list", {});
@@ -152,7 +123,7 @@ describe("the web's agent link", () => {
     expect(await fake.next()).toMatchObject({ id: 1, method: "hello" });
     await values.return?.();
     expect(await first).toEqual({ done: true, value: undefined });
-    fake.answer({ jsonrpc: "2.0", id: 1, result: HELLO });
+    fake.reply(1, HELLO);
     void link.call("thread_list", {});
     expect(await fake.next()).toMatchObject({ method: "call" });
   });
@@ -166,7 +137,7 @@ describe("the web's agent link", () => {
     const first = values.next();
     fake.open();
     await fake.next();
-    fake.answer({ jsonrpc: "2.0", id: 1, result: HELLO });
+    fake.reply(1, HELLO);
     await fake.next();
     await fake.next();
     expect(listeners).toBe(1);
@@ -208,12 +179,12 @@ describe("the web's agent link", () => {
     fake.open();
     const hello = await fake.next();
     expect(hello).toEqual({ jsonrpc: "2.0", id: 1, method: "hello", params: { versions: [1] } });
-    fake.answer({ jsonrpc: "2.0", id: 1, result: HELLO });
+    fake.reply(1, HELLO);
     await ready;
     const answer = link.call("thread_list", {});
     const call = await fake.next();
     expect(call).toEqual({ jsonrpc: "2.0", id: 2, method: "call", params: { op: "thread_list", params: {} } });
-    fake.answer({ jsonrpc: "2.0", id: 2, result: { kind: "ok", threads: [] } });
+    fake.reply(2, { kind: "ok", threads: [] });
     expect(await answer).toEqual({ kind: "ok", threads: [] } as never);
     const stop = new AbortController();
     const stopped = link.call("thread_list", {}, { signal: stop.signal });
@@ -229,7 +200,7 @@ describe("the web's agent link", () => {
     const ready = link.hello();
     fake.open();
     await fake.next();
-    fake.answer({ jsonrpc: "2.0", id: 1, result: HELLO });
+    fake.reply(1, HELLO);
     await ready;
     const stop = new AbortController();
     const first = link.call("thread_list", {});
@@ -238,7 +209,7 @@ describe("the web's agent link", () => {
     expect((await fake.next())["id"]).toBe(3);
     stop.abort();
     expect(await fake.next()).toEqual({ jsonrpc: "2.0", method: "cancel", params: { id: 3 } });
-    fake.answer({ jsonrpc: "2.0", id: 2, result: { kind: "ok" } });
+    fake.reply(2, { kind: "ok" });
     expect(await first).toEqual({ kind: "ok" } as never);
     expect(await second).toMatchObject({ kind: "error", error: { details: { reason: "aborted" } } });
   });
@@ -251,7 +222,7 @@ describe("the web's agent link", () => {
     void values.next();
     fake.open();
     expect(await fake.next()).toMatchObject({ id: 1, method: "hello" });
-    fake.answer({ jsonrpc: "2.0", id: 1, result: HELLO });
+    fake.reply(1, HELLO);
     expect(await fake.next()).toEqual({ jsonrpc: "2.0", id: 2, method: "subscribe", params: { thread: "t", replay: true } });
     await values.return?.();
   });
@@ -263,7 +234,7 @@ describe("the web's agent link", () => {
     const first = values.next();
     fake.open();
     await fake.next();
-    fake.answer({ jsonrpc: "2.0", id: 1, result: HELLO });
+    fake.reply(1, HELLO);
     await fake.next();
     await fake.next();
     const error = { code: "device_unavailable", message: "too large", details: { reason: "too_large", seq: 7 } };
@@ -279,7 +250,7 @@ describe("the web's agent link", () => {
     const ready = app.hello();
     newer.open();
     await newer.next();
-    newer.answer({ jsonrpc: "2.0", id: 1, result: { ...HELLO, wire: 2 } });
+    newer.reply(1, { ...HELLO, wire: 2 });
     expect(((await ready.catch((caught: unknown) => caught)) as LinkUnavailableError).why).toEqual({ reason: "app_outdated" });
     const older = fakeSocket();
     const skill = socketLink(() => older.socket);
@@ -293,7 +264,7 @@ describe("the web's agent link", () => {
     const greeted = closed.hello();
     fine.open();
     await fine.next();
-    fine.answer({ jsonrpc: "2.0", id: 1, result: HELLO });
+    fine.reply(1, HELLO);
     await greeted;
     await closed.close();
     expect(((await closed.hello().catch((caught: unknown) => caught)) as LinkUnavailableError).error).toMatchObject({ code: "device_unavailable", details: { reason: "link_closed" } });
@@ -306,11 +277,11 @@ describe("the web's agent link", () => {
     const first = values.next();
     fake.open();
     expect(await fake.next()).toMatchObject({ id: 1, method: "hello" });
-    fake.answer({ jsonrpc: "2.0", id: 1, result: HELLO });
+    fake.reply(1, HELLO);
     expect(await fake.next()).toEqual({ jsonrpc: "2.0", id: 2, method: "subscribe", params: { thread: "t" } });
     expect(await fake.next()).toEqual({ jsonrpc: "2.0", method: "credit", params: { sub: 2, n: 64 } });
-    fake.answer({ jsonrpc: "2.0", id: 2, result: { sub: 2 } });
-    for (let seq = 0; seq < 33; seq += 1) fake.answer({ jsonrpc: "2.0", method: "event", params: { sub: 2, event: { kind: "cursor", seq } } });
+    fake.reply(2, { sub: 2 });
+    for (let seq = 0; seq < 33; seq += 1) fake.event(2, { kind: "cursor", seq });
     expect(await first).toMatchObject({ done: false, value: { seq: 0 } });
     for (let read = 1; read < 32; read += 1) await values.next();
     expect(await fake.next()).toEqual({ jsonrpc: "2.0", method: "credit", params: { sub: 2, n: 32 } });
@@ -325,7 +296,7 @@ describe("the web's agent link", () => {
     const localReady = localLink.hello();
     localFake.open();
     await localFake.next();
-    localFake.answer({ jsonrpc: "2.0", id: 1, result: HELLO });
+    localFake.reply(1, HELLO);
     await localReady;
     expect(paths).toEqual(["/ws/fap"]);
     await localLink.close();
@@ -394,7 +365,7 @@ describe("the web's agent link", () => {
 
     // Hold hello unanswered and abort signal: socket must close immediately without answering or probing.
     stop.abort();
-    expect(first.closed()).toBe(1);
+    expect(first.closedCount).toBe(1);
     expect(await connecting).toEqual({ unavailable: { reason: "closed" } });
     expect(probeCalls).toBe(0);
 
@@ -404,7 +375,7 @@ describe("the web's agent link", () => {
     const second = sockets[1]!;
     second.open();
     expect(await second.next()).toMatchObject({ id: 1, method: "hello" });
-    second.answer({ jsonrpc: "2.0", id: 1, result: HELLO });
+    second.reply(1, HELLO);
     const connected = await secondConnect;
     expect("link" in connected).toBe(true);
     if ("link" in connected) await connected.link.close();
@@ -427,7 +398,7 @@ describe("the web's agent link", () => {
     const connecting = support.connect("boot-connecting", { signal: stop.signal });
     expect(sockets).toHaveLength(1);
     stop.abort();
-    expect(sockets[0]!.closed()).toBe(1);
+    expect(sockets[0]!.closedCount).toBe(1);
     expect(await connecting).toEqual({ unavailable: { reason: "closed" } });
     expect(probeCalls).toBe(0);
   });
@@ -494,7 +465,7 @@ describe("the web's agent link", () => {
     expect(listeners).toBe(1);
     signal.aborted = true;
     for (const fn of [...abortCallbacks]) fn();
-    expect(fake.closed()).toBe(1);
+    expect(fake.closedCount).toBe(1);
     const caught = await greeting.catch((error: unknown) => error);
     expect(caught).toBeInstanceOf(LinkUnavailableError);
     expect((caught as LinkUnavailableError).why).toEqual({ reason: "closed" });

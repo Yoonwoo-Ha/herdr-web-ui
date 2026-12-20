@@ -13,13 +13,11 @@ const turn = (parts: ConversationPart[]): ConversationTurn => ({ role: "assistan
 describe("an answer still streaming", () => {
   let page: Page;
   let copyTextSpy: ReturnType<typeof spyOn>;
-  let resizeObserver: PropertyDescriptor | undefined;
 
   beforeEach(() => {
     page = openPage();
     // a tool's work block measures its rows
-    resizeObserver = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
-    Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: page.window.ResizeObserver });
+    page.setGlobals({ ResizeObserver: page.window.ResizeObserver });
     Object.defineProperty(page.window, "setTimeout", { configurable: true, value: () => 0 });
     copyTextSpy = spyOn(clipboard, "copyText").mockImplementation(() => Promise.resolve(true)); // the clipboard write is observed, not performed
   });
@@ -27,8 +25,6 @@ describe("an answer still streaming", () => {
   afterEach(async () => {
     await page.close();
     copyTextSpy.mockRestore();
-    if (resizeObserver) Object.defineProperty(globalThis, "ResizeObserver", resizeObserver);
-    else Reflect.deleteProperty(globalThis, "ResizeObserver");
   });
 
   const render = (parts: ConversationPart[], live: boolean) =>

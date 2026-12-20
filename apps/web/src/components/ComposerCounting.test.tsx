@@ -1,21 +1,14 @@
 import { afterEach, beforeEach, expect, it, mock, spyOn } from "bun:test";
 import { act } from "react";
-import { openPage, type Page } from "../lib/page.fixture.ts";
+import type { Page } from "../lib/page.fixture.ts";
+import { openComposerPage } from "./Composer.fixture.ts";
 import { Composer, type ComposerProps } from "./Composer.tsx";
-import * as settingsModule from "../lib/settings.ts";
 import { type Settings, DEFAULT_SETTINGS } from "../lib/settings-model.ts";
-import * as commandsModule from "../lib/usePaneCommands.ts";
-import * as usageModule from "../lib/usage.ts";
-import * as voiceModule from "./VoiceInput.tsx";
-import * as facesModule from "../lib/fontFaces.ts";
 import { composerDrafts } from "../lib/composerDraft.ts";
-import { paneLifetimes } from "../lib/paneLifetime.ts";
 import { usageCounters } from "../lib/usageCounters.ts";
 
 const pane = "count-pane", draftKey = `ovis:composer-draft:${pane}`;
 const otherPane = "count-other", otherKey = `ovis:composer-draft:${otherPane}`;
-const globals = ["requestAnimationFrame", "cancelAnimationFrame", "ResizeObserver"];
-const saved = new Map<string, PropertyDescriptor | undefined>();
 let page: Page;
 let pasteSend = true;
 let readText: (() => Promise<string>) | undefined;
@@ -26,21 +19,10 @@ let extraSettings: Partial<Settings> = {};
 beforeEach(() => {
   pasteSend = true;
   readText = async () => "from the clipboard";
-  page = openPage("https://ovis.test/");
+  page = openComposerPage({
+    settings: () => ({ ...DEFAULT_SETTINGS, showUsage: false, composerPasteSend: pasteSend, ...extraSettings }),
+  });
   Object.defineProperty(page.window.navigator, "clipboard", { configurable: true, get: () => readText === undefined ? undefined : { readText } });
-  for (const key of globals) saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-  Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, value: () => 1 });
-  Object.defineProperty(globalThis, "cancelAnimationFrame", { configurable: true, value: () => {} });
-  Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: page.window.ResizeObserver });
-  const data = new Map<string, string>();
-  spyOn(paneLifetimes.paneStorage, "getItem").mockImplementation((key) => data.get(key) ?? null);
-  spyOn(paneLifetimes.paneStorage, "setItem").mockImplementation((key, value) => { data.set(key, value); });
-  spyOn(paneLifetimes.paneStorage, "removeItem").mockImplementation((key) => { data.delete(key); });
-  spyOn(settingsModule, "useSettings").mockImplementation(() => ({ settings: { ...DEFAULT_SETTINGS, showUsage: false, composerPasteSend: pasteSend, ...extraSettings }, resolvedLanguage: "en" }) as ReturnType<typeof settingsModule.useSettings>);
-  spyOn(commandsModule, "usePaneCommands").mockReturnValue([]);
-  spyOn(usageModule, "useUsage").mockReturnValue({ report: null } as ReturnType<typeof usageModule.useUsage>);
-  spyOn(facesModule, "useFacesArrived").mockReturnValue(0);
-  spyOn(voiceModule, "useDictation").mockReturnValue({ shown: false, voice: { state: "idle" }, forget() {} } as unknown as ReturnType<typeof voiceModule.useDictation>);
   composerDrafts.set(draftKey, "", "replace");
   composerDrafts.set(otherKey, "", "replace");
   counted = [];
@@ -57,11 +39,6 @@ afterEach(async () => {
   composerDrafts.set(draftKey, "", "replace");
   composerDrafts.set(otherKey, "", "replace");
   mock.restore();
-  for (const [key, descriptor] of saved) {
-    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-    else Reflect.deleteProperty(globalThis, key);
-  }
-  saved.clear();
 });
 
 function props(sent: unknown[][], result: ReturnType<ComposerProps["onSend"]> = true): ComposerProps {

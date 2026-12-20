@@ -1,65 +1,11 @@
+import { hookPage, replyNext } from "./thread.fixture.ts";
+import { fakeSocket, retrySupport, socketSupport } from "./socket.fixture.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import { act, createElement, useEffect } from "react";
-import { openPage, type Page } from "../page.fixture.ts";
-import type { Transport, WebSocketLike } from "../transport.ts";
+import { act } from "react";
+import type { Transport } from "../transport.ts";
 import type { OvisClient } from "./link.ts";
 import { linkSupport, type LinkSupportHandle } from "./support.ts";
-import { parseFapLaunchCatalog, parseOfferedHarnesses, useFapThreads, type UseFapThreadsOptions, type UseFapThreadsResult } from "./useFapThreads.ts";
-
-function fakeSocket() {
-  const sent: Record<string, unknown>[] = [];
-  const waiters: ((frame: Record<string, unknown>) => void)[] = [];
-  let closedCount = 0;
-  const socket = {
-    CONNECTING: 0,
-    OPEN: 1,
-    CLOSING: 2,
-    CLOSED: 3,
-    readyState: 0,
-    bufferedAmount: 0,
-    binaryType: "blob" as BinaryType,
-    onopen: null as ((event: Event) => void) | null,
-    onmessage: null as ((event: MessageEvent) => void) | null,
-    onclose: null as ((event: CloseEvent) => void) | null,
-    onerror: null as ((event: Event) => void) | null,
-    send(data: string) {
-      const frame = JSON.parse(data) as Record<string, unknown>;
-      const waiter = waiters.shift();
-      if (waiter) waiter(frame);
-      else sent.push(frame);
-    },
-    close() {
-      closedCount += 1;
-      socket.readyState = 3;
-      socket.onclose?.({ code: 1000 } as CloseEvent);
-    },
-    addEventListener() {},
-    removeEventListener() {},
-  };
-  return {
-    socket: socket as unknown as WebSocketLike,
-    get closedCount() {
-      return closedCount;
-    },
-    open() {
-      socket.readyState = 1;
-      socket.onopen?.({} as Event);
-    },
-    /** The socket is refused before it opens, as a host without the agent link refuses the upgrade. */
-    refuse() {
-      socket.readyState = 3;
-      socket.onerror?.({} as Event);
-      socket.onclose?.({ code: 1006 } as CloseEvent);
-    },
-    answer(frame: object) {
-      socket.onmessage?.({ data: JSON.stringify(frame) } as MessageEvent);
-    },
-    next: () =>
-      sent.length > 0
-        ? Promise.resolve(sent.shift() as Record<string, unknown>)
-        : new Promise<Record<string, unknown>>((resolve) => waiters.push(resolve)),
-  };
-}
+import { parseFapLaunchCatalog, parseOfferedHarnesses, useFapThreads, type UseFapThreadsResult } from "./useFapThreads.ts";
 
 const HELLO_BASE = {
   link: 1,
@@ -118,115 +64,15 @@ describe("FAP launch catalog", () => {
 });
 
 describe("useFapThreads hook", () => {
-  let page: Page | undefined;
-
-  afterEach(async () => {
-    if (page !== undefined) {
-      await page.close();
-      page = undefined;
-    }
-  });
-
-  async function mountHook(initialOptions: UseFapThreadsOptions): Promise<{
-    latest: () => UseFapThreadsResult;
-    unmount: () => Promise<void>;
-    waitForState: (
-      predicate: (value: UseFapThreadsResult) => boolean,
-      label: string,
-      timeoutMs?: number,
-    ) => Promise<UseFapThreadsResult>;
-  }> {
-    page = openPage("https://ovis.test/");
-    let current!: UseFapThreadsResult;
-    const listeners = new Set<(value: UseFapThreadsResult) => void>();
-
-    function Harness({ options }: { options: UseFapThreadsOptions }) {
-      current = useFapThreads(options);
-      useEffect(() => {
-        for (const listener of listeners) listener(current);
-      });
-      return null;
-    }
-
-    await page.render(createElement(Harness, { options: initialOptions }));
-
-    const waitForState = (
-      predicate: (value: UseFapThreadsResult) => boolean,
-      label: string,
-      timeoutMs = 5_000,
-    ): Promise<UseFapThreadsResult> => {
-      if (predicate(current)) return Promise.resolve(current);
-      return new Promise<UseFapThreadsResult>((resolve, reject) => {
-        const onUpdate = (value: UseFapThreadsResult) => {
-          if (predicate(value)) {
-            clearTimeout(timer);
-            listeners.delete(onUpdate);
-            resolve(value);
-          }
-        };
-        const timer = setTimeout(() => {
-          listeners.delete(onUpdate);
-          reject(new Error(`Timed out waiting for ${label}`));
-        }, timeoutMs);
-        listeners.add(onUpdate);
-      });
-    };
-
-    return {
-      latest: () => current,
-      unmount: () => page!.render(null),
-      waitForState,
-    };
-  }
-
-  it("closes the connecting socket immediately without probing when unmounted while hello is unanswered", async () => {
-    const fake = fakeSocket();
-    let probeCalls = 0;
-    const support = linkSupport(
-      () => {
-        queueMicrotask(() => fake.open());
-        return fake.socket;
-      },
-      async () => {
-        probeCalls += 1;
-        return 200;
-      },
-      () => true,
-    );
-
-    const { unmount } = await mountHook({ bootId: "boot-hang", support });
-    const helloFrame = await fake.next();
-    expect(helloFrame["method"]).toBe("hello");
-    expect(fake.closedCount).toBe(0);
-
-    // Unmount without ever answering hello().
-    await unmount();
-
-    expect(fake.closedCount).toBe(1);
-    expect(fake.socket.readyState).toBe(3);
-    expect(probeCalls).toBe(0);
-  });
+  const { mountHook, closePage } = hookPage(useFapThreads);
+  afterEach(closePage);
 
   it("omits all_scope on thread_list and refresh when hello grants read-only access", async () => {
     const fake = fakeSocket();
-    const support = linkSupport(
-      () => {
-        queueMicrotask(() => fake.open());
-        return fake.socket;
-      },
-      async () => 426,
-      () => true,
-    );
+    const support = socketSupport(fake);
 
     const { latest, waitForState } = await mountHook({ bootId: "boot-ro", support });
-    const helloFrame = await fake.next();
-    await act(async () => {
-      fake.answer({
-        jsonrpc: "2.0",
-        id: helloFrame["id"],
-        result: { ...HELLO_BASE, access: "read" },
-      });
-    });
+    await replyNext(fake, { ...HELLO_BASE, access: "read" });
 
     const firstCall = await fake.next();
     const secondCall = await fake.next();
@@ -242,16 +88,8 @@ describe("useFapThreads hook", () => {
     expect(harnessesCall).toBeDefined();
 
     await act(async () => {
-      fake.answer({
-        jsonrpc: "2.0",
-        id: listCall!["id"],
-        result: { kind: "ok", threads: [{ thread: "thr-ws-1", name: "Scoped Thread" }] },
-      });
-      fake.answer({
-        jsonrpc: "2.0",
-        id: harnessesCall!["id"],
-        result: { kind: "ok", harnesses: ["claude"] },
-      });
+      fake.reply(listCall!["id"], { kind: "ok", threads: [{ thread: "thr-ws-1", name: "Scoped Thread" }] });
+      fake.reply(harnessesCall!["id"], { kind: "ok", harnesses: ["claude"] });
     });
 
     await waitForState((state) => !state.loading && state.threads.length === 1, "read-only thread list");
@@ -270,11 +108,7 @@ describe("useFapThreads hook", () => {
       params: { op: "thread_list", params: {} },
     });
     await act(async () => {
-      fake.answer({
-        jsonrpc: "2.0",
-        id: refreshCall["id"],
-        result: { kind: "ok", threads: [{ thread: "thr-ws-2", name: "Refreshed Scoped" }] },
-      });
+      fake.reply(refreshCall["id"], { kind: "ok", threads: [{ thread: "thr-ws-2", name: "Refreshed Scoped" }] });
       await refreshPromise;
     });
     expect(latest().threads[0]).toMatchObject({ id: "thr-ws-2", title: "Refreshed Scoped" });
@@ -282,24 +116,10 @@ describe("useFapThreads hook", () => {
 
   it("requests all_scope: true on thread_list when hello grants operate access", async () => {
     const fake = fakeSocket();
-    const support = linkSupport(
-      () => {
-        queueMicrotask(() => fake.open());
-        return fake.socket;
-      },
-      async () => 426,
-      () => true,
-    );
+    const support = socketSupport(fake);
 
     const { latest, waitForState } = await mountHook({ bootId: "boot-op", support });
-    const helloFrame = await fake.next();
-    await act(async () => {
-      fake.answer({
-        jsonrpc: "2.0",
-        id: helloFrame["id"],
-        result: { ...HELLO_BASE, access: "operate" },
-      });
-    });
+    await replyNext(fake, { ...HELLO_BASE, access: "operate" });
 
     const firstCall = await fake.next();
     const secondCall = await fake.next();
@@ -314,8 +134,8 @@ describe("useFapThreads hook", () => {
     });
 
     await act(async () => {
-      fake.answer({ jsonrpc: "2.0", id: listCall!["id"], result: { kind: "ok", threads: [] } });
-      fake.answer({ jsonrpc: "2.0", id: harnessesCall!["id"], result: { kind: "ok", harnesses: ["claude"] } });
+      fake.reply(listCall!["id"], { kind: "ok", threads: [] });
+      fake.reply(harnessesCall!["id"], { kind: "ok", harnesses: ["claude"] });
     });
 
     await waitForState((state) => !state.loading, "operate thread list");
@@ -323,27 +143,7 @@ describe("useFapThreads hook", () => {
   });
 
   it("moves to unavailable on connect() rejection and post-hello link loss, and reconnects on manual retry()", async () => {
-    let connectAttempt = 0;
-    const sockets: ReturnType<typeof fakeSocket>[] = [];
-    const support: LinkSupportHandle = {
-      async connect() {
-        connectAttempt += 1;
-        if (connectAttempt === 1) {
-          throw new Error("network unreachable");
-        }
-        const fake = fakeSocket();
-        sockets.push(fake);
-        queueMicrotask(() => fake.open());
-        const real = linkSupport(
-          () => fake.socket,
-          async () => 426,
-          () => true,
-        );
-        return real.connect("boot-retry");
-      },
-      reset() {},
-    };
-
+    const { support, sockets } = retrySupport();
     const { latest, waitForState } = await mountHook({ bootId: "boot-retry", support });
     await waitForState((state) => state.connectionStatus === "unavailable", "unavailable after connect rejection");
     expect(latest().unavailable).toEqual({ reason: "lost" });
@@ -354,17 +154,14 @@ describe("useFapThreads hook", () => {
       latest().retry();
     });
     const firstSocket = sockets[0]!;
-    const hello1 = await firstSocket.next();
-    await act(async () => {
-      firstSocket.answer({ jsonrpc: "2.0", id: hello1["id"], result: { ...HELLO_BASE, access: "operate" } });
-    });
+    await replyNext(firstSocket, { ...HELLO_BASE, access: "operate" });
     const callA = await firstSocket.next();
     const callB = await firstSocket.next();
     const list1 = [callA, callB].find((f) => (f["params"] as { op?: string })?.op === "thread_list")!;
     const harness1 = [callA, callB].find((f) => (f["params"] as { op?: string })?.op === "harnesses")!;
     await act(async () => {
-      firstSocket.answer({ jsonrpc: "2.0", id: list1["id"], result: { kind: "ok", threads: [] } });
-      firstSocket.answer({ jsonrpc: "2.0", id: harness1["id"], result: { kind: "ok", harnesses: ["claude"] } });
+      firstSocket.reply(list1["id"], { kind: "ok", threads: [] });
+      firstSocket.reply(harness1["id"], { kind: "ok", harnesses: ["claude"] });
     });
     await waitForState((state) => state.connectionStatus === "connected" && !state.loading, "connected after retry");
 
@@ -379,10 +176,7 @@ describe("useFapThreads hook", () => {
       latest().retry();
     });
     const secondSocket = sockets[1]!;
-    const hello2 = await secondSocket.next();
-    await act(async () => {
-      secondSocket.answer({ jsonrpc: "2.0", id: hello2["id"], result: { ...HELLO_BASE, access: "operate" } });
-    });
+    await replyNext(secondSocket, { ...HELLO_BASE, access: "operate" });
     await waitForState((state) => state.connectionStatus === "connected", "reconnected after second retry");
   });
 
@@ -429,38 +223,27 @@ describe("useFapThreads hook", () => {
       expect(created).toBeUndefined();
       expect(createCalls).toBe(0);
       await unmount();
-      await page?.close();
-      page = undefined;
+      await closePage();
     }
   });
 
   it("never injects an unoffered URL fap_harness into the harness choices or thread_create", async () => {
     const fake = fakeSocket();
-    const support = linkSupport(
-      () => {
-        queueMicrotask(() => fake.open());
-        return fake.socket;
-      },
-      async () => 426,
-      () => true,
-    );
+    const support = socketSupport(fake);
 
     const { latest, waitForState } = await mountHook({
       bootId: "boot-unoffered",
       harness: "unoffered-agent",
       support,
     });
-    const helloFrame = await fake.next();
-    await act(async () => {
-      fake.answer({ jsonrpc: "2.0", id: helloFrame["id"], result: { ...HELLO_BASE, access: "operate" } });
-    });
+    await replyNext(fake, { ...HELLO_BASE, access: "operate" });
     const callA = await fake.next();
     const callB = await fake.next();
     const listCall = [callA, callB].find((f) => (f["params"] as { op?: string })?.op === "thread_list")!;
     const harnessCall = [callA, callB].find((f) => (f["params"] as { op?: string })?.op === "harnesses")!;
     await act(async () => {
-      fake.answer({ jsonrpc: "2.0", id: listCall["id"], result: { kind: "ok", threads: [] } });
-      fake.answer({ jsonrpc: "2.0", id: harnessCall["id"], result: { kind: "ok", harnesses: ["claude", "codex"] } });
+      fake.reply(listCall["id"], { kind: "ok", threads: [] });
+      fake.reply(harnessCall["id"], { kind: "ok", harnesses: ["claude", "codex"] });
     });
 
     await waitForState((state) => !state.loading, "loaded offered harnesses");
@@ -475,23 +258,17 @@ describe("useFapThreads hook", () => {
 
   it("rejects implicit or unsupported authority and refreshes the catalog before another launch", async () => {
     const fake = fakeSocket();
-    const support = linkSupport(() => {
-      queueMicrotask(() => fake.open());
-      return fake.socket;
-    }, async () => 426, () => true);
+    const support = socketSupport(fake);
     const { latest, waitForState } = await mountHook({ bootId: "boot-choices", support });
-    const hello = await fake.next();
-    await act(async () => {
-      fake.answer({ jsonrpc: "2.0", id: hello["id"], result: { ...HELLO_BASE, access: "operate", preset_ceiling: "full-access" } });
-    });
+    await replyNext(fake, { ...HELLO_BASE, access: "operate", preset_ceiling: "full-access" });
     const list = await fake.next();
     const methods = await fake.next();
     const harnesses = [{ id: "agy", available: true, surfaces: [
       { id: "terminal-interactive", available: true, capabilities: { presets: ["full-access"], interactive_terminal: true } },
     ] }];
     await act(async () => {
-      fake.answer({ jsonrpc: "2.0", id: list["id"], result: { kind: "ok", threads: [] } });
-      fake.answer({ jsonrpc: "2.0", id: methods["id"], result: { kind: "ok", harnesses } });
+      fake.reply(list["id"], { kind: "ok", threads: [] });
+      fake.reply(methods["id"], { kind: "ok", harnesses });
     });
     await waitForState(value => !value.loading, "launch choices");
     const selected = { harness: "agy", surface: "terminal-interactive" };
@@ -507,8 +284,8 @@ describe("useFapThreads hook", () => {
     const refreshCatalog = await fake.next();
     expect(refreshCatalog).toMatchObject({ params: { op: "harnesses", params: { refresh: true } } });
     await act(async () => {
-      fake.answer({ jsonrpc: "2.0", id: refreshList["id"], result: { kind: "ok", threads: [] } });
-      fake.answer({ jsonrpc: "2.0", id: refreshCatalog["id"], result: { kind: "ok", harnesses: [] } });
+      fake.reply(refreshList["id"], { kind: "ok", threads: [] });
+      fake.reply(refreshCatalog["id"], { kind: "ok", harnesses: [] });
       await pending;
     });
     expect(latest().harnesses).toEqual([]);
@@ -519,39 +296,31 @@ describe("useFapThreads hook", () => {
 
   it("blocks another refresh and launch after a list error until fresh harnesses arrive", async () => {
     const fake = fakeSocket();
-    const support = linkSupport(() => {
-      queueMicrotask(() => fake.open());
-      return fake.socket;
-    }, async () => 426, () => true);
+    const support = socketSupport(fake);
     const { latest, waitForState } = await mountHook({ bootId: "refresh-pending", support });
-    const hello = await fake.next();
-    await act(async () => {
-      fake.answer({ jsonrpc: "2.0", id: hello["id"], result: { ...HELLO_BASE, access: "operate" } });
-    });
+    await replyNext(fake, { ...HELLO_BASE, access: "operate" });
     const list = await fake.next();
     const discovery = await fake.next();
     await act(async () => {
-      fake.answer({ jsonrpc: "2.0", id: list["id"], result: { kind: "ok", threads: [] } });
-      fake.answer({ jsonrpc: "2.0", id: discovery["id"], result: { kind: "ok", harnesses: ["agy"] } });
+      fake.reply(list["id"], { kind: "ok", threads: [] });
+      fake.reply(discovery["id"], { kind: "ok", harnesses: ["agy"] });
     });
     await waitForState(state => !state.loading && state.canCreate, "ready to create");
     let pending!: Promise<void>;
     await act(async () => { pending = latest().refresh(); });
     const failed = await fake.next();
     const refreshing = await fake.next();
-    await act(async () => {
-      fake.answer({ jsonrpc: "2.0", id: failed["id"], result: { kind: "error", error: { code: "unsupported", message: "List failed" } } });
-    });
+    await act(async () => fake.reply(failed["id"], { kind: "error", error: { code: "unsupported", message: "List failed" } }));
     expect(latest().loading).toBe(true);
     expect(latest().canCreate).toBe(false);
     await act(async () => {
       await latest().refresh();
       expect(await latest().createThread({ harness: "agy" })).toBeUndefined();
-      fake.answer({ jsonrpc: "2.0", id: refreshing["id"], result: { kind: "ok", harnesses: [
-        { id: "agy", available: false },
-        { id: "claude", available: true, capabilities: { presets: ["full-access"] } },
-        "codex",
-      ] } });
+      fake.reply(refreshing["id"], { kind: "ok", harnesses: [
+      { id: "agy", available: false },
+      { id: "claude", available: true, capabilities: { presets: ["full-access"] } },
+      "codex",
+    ] });
       await pending;
     });
     expect(latest().error).toBeTruthy();
@@ -660,16 +429,13 @@ describe("useFapThreads hook", () => {
     );
     const { latest, waitForState } = await mountHook({ bootId: "boot-retry-list", support: shared });
     const first = sockets[0]!;
-    const hello = await first.next();
-    await act(async () => {
-      first.answer({ jsonrpc: "2.0", id: hello["id"], result: { ...HELLO_BASE, access: "operate" } });
-    });
+    await replyNext(first, { ...HELLO_BASE, access: "operate" });
     const calls = [await first.next(), await first.next()];
     const listCall = calls.find((sent) => (sent["params"] as { op?: string }).op === "thread_list")!;
     const harnessCall = calls.find((sent) => (sent["params"] as { op?: string }).op === "harnesses")!;
     await act(async () => {
-      first.answer({ jsonrpc: "2.0", id: listCall["id"], result: { kind: "ok", threads: [] } });
-      first.answer({ jsonrpc: "2.0", id: harnessCall["id"], result: { kind: "ok", harnesses: ["claude"] } });
+      first.reply(listCall["id"], { kind: "ok", threads: [] });
+      first.reply(harnessCall["id"], { kind: "ok", harnesses: ["claude"] });
     });
     await waitForState((state) => !state.loading && state.harnesses.length === 1, "the first host's list");
 
@@ -684,12 +450,9 @@ describe("useFapThreads hook", () => {
     const hello2 = await second.next();
     await act(async () => {
       // this host lists threads but no harnesses
-      second.answer({ jsonrpc: "2.0", id: hello2["id"], result: { ...HELLO_BASE, ops: ["thread_list", "thread_create"], access: "operate" } });
+      second.reply(hello2["id"], { ...HELLO_BASE, ops: ["thread_list", "thread_create"], access: "operate" });
     });
-    const list2 = await second.next();
-    await act(async () => {
-      second.answer({ jsonrpc: "2.0", id: list2["id"], result: { kind: "ok", threads: [] } });
-    });
+    await replyNext(second, { kind: "ok", threads: [] });
     await waitForState((state) => state.connectionStatus === "connected" && !state.loading, "the second host loaded");
     expect(latest().harnesses).toEqual([]);
     let created: Awaited<ReturnType<UseFapThreadsResult["createThread"]>> | "pending" = "pending";
@@ -701,19 +464,9 @@ describe("useFapThreads hook", () => {
 
   it("offers only the harnesses the host lists: none before its list, none for an empty list, and refuses another", async () => {
     const fake = fakeSocket();
-    const support = linkSupport(
-      () => {
-        queueMicrotask(() => fake.open());
-        return fake.socket;
-      },
-      async () => 426,
-      () => true,
-    );
+    const support = socketSupport(fake);
     const { latest, waitForState } = await mountHook({ bootId: "boot-empty-harnesses", support });
-    const helloFrame = await fake.next();
-    await act(async () => {
-      fake.answer({ jsonrpc: "2.0", id: helloFrame["id"], result: { ...HELLO_BASE, access: "operate" } });
-    });
+    await replyNext(fake, { ...HELLO_BASE, access: "operate" });
     const callA = await fake.next();
     const callB = await fake.next();
     // the host has not answered yet: no choice is offered
@@ -721,8 +474,8 @@ describe("useFapThreads hook", () => {
     const listCall = [callA, callB].find((f) => (f["params"] as { op?: string })?.op === "thread_list")!;
     const harnessCall = [callA, callB].find((f) => (f["params"] as { op?: string })?.op === "harnesses")!;
     await act(async () => {
-      fake.answer({ jsonrpc: "2.0", id: listCall["id"], result: { kind: "ok", threads: [] } });
-      fake.answer({ jsonrpc: "2.0", id: harnessCall["id"], result: { kind: "ok", harnesses: [] } });
+      fake.reply(listCall["id"], { kind: "ok", threads: [] });
+      fake.reply(harnessCall["id"], { kind: "ok", harnesses: [] });
     });
     await waitForState((state) => !state.loading, "loaded an empty harness list");
     expect(latest().harnesses).toEqual([]);

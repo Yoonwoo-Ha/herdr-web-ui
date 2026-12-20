@@ -58,20 +58,6 @@ describe("pairing link access gate", () => {
     expect({ claimed, pairRequests }).toEqual({ claimed: 0, pairRequests: 0 });
   });
 
-  it("does not let the App effect submit a code already sent by the gate after unlock", async () => {
-    await page.render(view());
-    expect(access!.locked).toBe(false);
-    expect(pairRequests).toBe(1);
-    expect(access!.pairCode).toBe("");
-  });
-
-  it("leaves no link code in the field after a failed automatic attempt", async () => {
-    pairStatus = 401;
-    await page.render(view());
-    expect(pairRequests).toBe(1);
-    expect(page.one<HTMLInputElement>("#access-gate-code").value).toBe("");
-  });
-
   it("pairs an already-open browser from the address once, without mounting the gate", async () => {
     initiallyOpen = true;
     await page.render(view());
@@ -83,10 +69,11 @@ describe("pairing link access gate", () => {
     expect(pairRequests).toBe(1);
   });
 
-  it("does not replay a successful link when health rejects the cookie, and explains the relock", async () => {
+  it("consumes the link once on unlock and explains a relock without replaying it", async () => {
     await page.render(view());
     expect(pairRequests).toBe(1);
     expect(access!.locked).toBe(false);
+    expect(access!.pairCode).toBe("");
     await act(async () => { await access!.readBridgeHealth(); });
     expect(access!.locked).toBe(true);
     expect(pairRequests).toBe(1);
@@ -99,10 +86,11 @@ describe("pairing link access gate", () => {
     expect(input.getAttribute("aria-describedby")).toBeNull();
   });
 
-  it("does not replay a failed link when the gate remounts", async () => {
+  it("clears a failed link immediately and does not replay it on remount", async () => {
     pairStatus = 401;
     await page.render(view());
     expect(pairRequests).toBe(1);
+    expect(page.one<HTMLInputElement>("#access-gate-code").value).toBe("");
     gateKey++;
     await page.render(view());
     expect(pairRequests).toBe(1);

@@ -168,16 +168,6 @@ describe("a Claude pane whose turn ended on an API error", () => {
     expect(h.failures).toEqual([]);
   });
 
-  it("finishes a turn that answered, as before", async () => {
-    const h = await claudeHub("");
-    handlers.onStatus(h.pane.pane_id, "working", "claude");
-    writeFileSync(h.path, `${prompt("go")}${answer("Done")}`);
-    handlers.onStatus(h.pane.pane_id, "idle", "claude");
-    expect(h.last().status).toBe("done");
-    expect(h.alerts).toEqual(["working", "done"]);
-    expect(h.failures).toEqual([]);
-  });
-
   it("reads an API error written after the rest was told at the next snapshot, and a retry's answer after it as the finish", async () => {
     const h = await claudeHub("");
     handlers.onStatus(h.pane.pane_id, "working", "claude");
@@ -224,6 +214,8 @@ describe("a Claude pane whose turn ended on an API error", () => {
     writeFileSync(h.path, `${prompt("go")}${answer("Done")}`);
     handlers.onStatus(h.pane.pane_id, "idle", "claude");
     expect(h.last().status).toBe("done");
+    expect(h.alerts).toEqual(["working", "done"]);
+    expect(h.failures).toEqual([]);
     appendFileSync(h.path, `${prompt("next")}${failedEntry}`);
     h.herdrSays({ ...h.pane, agent_status: "done" });
     expect((await h.snapshot()).panes[0]!.agent_status).toBe("done");

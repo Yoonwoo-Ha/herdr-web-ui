@@ -22,7 +22,6 @@ interface NativeImeWindow extends Window {
 }
 
 describe("late Android native IME signals re-run the terminal resize path (#3328, #3329)", () => {
-  const saved = new Map<string, PropertyDescriptor | undefined>();
   let page: Page;
   let sessions: MachineSessionRegistry;
   let fetchSpy: { mockRestore(): void } | null = null;
@@ -129,7 +128,7 @@ describe("late Android native IME signals re-run the terminal resize path (#3328
       },
     });
 
-    for (const [key, value] of Object.entries({
+    page.setGlobals({
       WebSocket: FakeSocket,
       OffscreenCanvas: MockOffscreenCanvas,
       MutationObserver: page.window.MutationObserver,
@@ -152,10 +151,7 @@ describe("late Android native IME signals re-run the terminal resize path (#3328
       InputEvent: page.window.InputEvent,
       CompositionEvent: page.window.CompositionEvent,
       ResizeObserver: TrackedResizeObserver,
-    })) {
-      saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-      Object.defineProperty(globalThis, key, { configurable: true, value });
-    }
+    });
 
     const realFetch = globalThis.fetch;
     fetchSpy = spyOn(globalThis, "fetch").mockImplementation(((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
@@ -193,11 +189,6 @@ describe("late Android native IME signals re-run the terminal resize path (#3328
     await page.close();
     fetchSpy?.mockRestore();
     fetchSpy = null;
-    for (const [key, descriptor] of saved) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    saved.clear();
   });
 
   async function mountDirectTerminal() {

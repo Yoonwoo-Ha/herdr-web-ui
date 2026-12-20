@@ -25,13 +25,15 @@ function fakeClipboard(initial: string) {
 }
 
 describe("reserveOsc52Copy", () => {
-  it("puts the pane's copy on the clipboard through the write the click started", async () => {
+  it("fills the write started by the click exactly once, preserving the pane's text", async () => {
     const { state, access } = fakeClipboard("before");
     const reservation = reserveOsc52Copy(1000, access)!;
     expect(state.writes).toHaveLength(1);
     expect(await reservation.fulfil("한글 copy 📋")).toBe(true);
     expect(state.text).toBe("한글 copy 📋");
     expect(reservation.pending).toBe(false);
+    expect(await reservation.fulfil("second")).toBe(false);
+    expect(state.text).toBe("한글 copy 📋");
   });
 
   it("leaves the clipboard as it was when no copy comes in time", async () => {
@@ -50,14 +52,6 @@ describe("reserveOsc52Copy", () => {
     await expect(state.writes[0]!).rejects.toThrow("no copy from the pane");
     expect(await reservation.fulfil("after cancel")).toBe(false);
     expect(state.text).toBe("before");
-  });
-
-  it("fills only once", async () => {
-    const { state, access } = fakeClipboard("before");
-    const reservation = reserveOsc52Copy(1000, access)!;
-    expect(await reservation.fulfil("first")).toBe(true);
-    expect(await reservation.fulfil("second")).toBe(false);
-    expect(state.text).toBe("first");
   });
 
   it("is not made where the clipboard cannot take a pending item", () => {

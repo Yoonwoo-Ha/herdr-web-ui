@@ -40,15 +40,10 @@ let holdStart: Promise<void> | null = null;
 let polls: { ms: number | undefined; run: () => void }[];
 let fetchSpy: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
 let intervalSpy: ReturnType<typeof spyOn<typeof globalThis, "setInterval">>;
-const domGlobals = ["HTMLElement", "Element", "Node", "KeyboardEvent"] as const;
-const saved = new Map<string, PropertyDescriptor | undefined>();
 
 beforeEach(() => {
   page = openPage();
-  for (const key of domGlobals) {
-    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value: page.window[key] });
-  }
+  page.setGlobals({ KeyboardEvent: page.window.KeyboardEvent });
   answers = [offered];
   server = { answered: false, tried: false, refuses: false };
   reads = 0;
@@ -93,11 +88,6 @@ afterEach(async () => {
   await page.close();
   fetchSpy.mockRestore();
   intervalSpy.mockRestore();
-  for (const [key, descriptor] of saved) {
-    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-    else Reflect.deleteProperty(globalThis, key);
-  }
-  saved.clear();
 });
 
 /** lets the answers the page asked for arrive, a bounded number of turns, until `shown` holds */

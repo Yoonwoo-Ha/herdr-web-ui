@@ -6,8 +6,6 @@ import * as settingsModule from "../lib/settings.ts";
 import { DEFAULT_SETTINGS } from "../lib/settings-model.ts";
 import type { GalleryImage } from "../lib/imageViewer.ts";
 
-const domGlobals = ["ResizeObserver", "HTMLElement", "Element", "Node"] as const;
-const saved = new Map<string, PropertyDescriptor | undefined>();
 let page: Page;
 
 beforeEach(() => {
@@ -15,11 +13,7 @@ beforeEach(() => {
   for (const [key, value] of Object.entries({ languages: ["en"], userAgent: "test", maxTouchPoints: 0 })) {
     Object.defineProperty(page.window.navigator, key, { configurable: true, value });
   }
-  for (const key of domGlobals) saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-  Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, writable: true, value: page.window.ResizeObserver });
-  Object.defineProperty(globalThis, "HTMLElement", { configurable: true, writable: true, value: page.window.HTMLElement });
-  Object.defineProperty(globalThis, "Element", { configurable: true, writable: true, value: page.window.Element });
-  Object.defineProperty(globalThis, "Node", { configurable: true, writable: true, value: page.window.Node });
+  page.setGlobals({ ResizeObserver: page.window.ResizeObserver });
   spyOn(settingsModule, "useSettings").mockImplementation(() => ({
     settings: DEFAULT_SETTINGS,
     resolvedLanguage: "en",
@@ -29,11 +23,6 @@ beforeEach(() => {
 afterEach(async () => {
   await page.close();
   mock.restore();
-  for (const [key, descriptor] of saved) {
-    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-    else Reflect.deleteProperty(globalThis, key);
-  }
-  saved.clear();
 });
 
 const gallery = (names: string[]): GalleryImage[] =>
@@ -150,8 +139,7 @@ it("reads a thumbnail's picture only once the thumbnail comes into the strip's v
     }
     disconnect(): void {}
   }
-  saved.set("IntersectionObserver", Object.getOwnPropertyDescriptor(globalThis, "IntersectionObserver"));
-  Object.defineProperty(globalThis, "IntersectionObserver", { configurable: true, writable: true, value: StripObserver });
+  page.setGlobals({ IntersectionObserver: StripObserver });
   await page.render(<ImageLightbox images={gallery(["first.png", "second.png", "third.png"])} index={0} onClose={() => {}} />);
 
   const thumbs = [...dialog().querySelectorAll<HTMLButtonElement>(".image-lightbox-thumb")];

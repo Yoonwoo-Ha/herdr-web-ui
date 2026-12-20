@@ -1192,20 +1192,6 @@ describe("CLIProxyAPI v8", () => {
       expect(reads()).toEqual(["a", "b", "a", "b"]);
     });
 
-    it("reads no Hub account after a restart while the saved list is damaged and the hidden list is read only in part (#3428)", async () => {
-      await configure();
-      await service.report();
-      service.skipAccounts(() => new Set(["claude:cliproxy:claude-a.json"]));
-      service.hiddenChanged();
-      writeFileSync(join(dir, "cliproxy-hidden.json"), "{broken");
-      moveAlice();
-      const restarted = new CLIProxyService(dir);
-      restarted.skipAccounts(() => new Set(), () => false);
-      await restarted.report(false, new Set());
-      expect(reads()).toEqual(["a", "b"]);
-      expect(restarted.status()).toMatchObject({ ok: false, problem: expect.any(String) });
-    });
-
     it("says why it reads no Hub account, and reads again once each hidden key names a listed account (#3428)", async () => {
       await configure();
       await service.report();
@@ -1243,7 +1229,7 @@ describe("CLIProxyAPI v8", () => {
       expect(reads()).toEqual(["a", "b", "b"]);
     });
 
-    it("stays blind when the Hub is saved again while the hidden list is read only in part (#3428)", async () => {
+    it("reads no accounts with a damaged list and partial hidden keys, even after saving the Hub again (#3428)", async () => {
       await configure();
       await service.report();
       service.skipAccounts(() => new Set(["claude:cliproxy:claude-a.json"]));
@@ -1253,6 +1239,8 @@ describe("CLIProxyAPI v8", () => {
       const restarted = new CLIProxyService(dir);
       restarted.skipAccounts(() => new Set(), () => false);
       await restarted.report(false, new Set());
+      expect(reads()).toEqual(["a", "b"]);
+      expect(restarted.status()).toMatchObject({ ok: false, problem: expect.any(String) });
       await new CLIProxyRoutes(restarted).handle(new Request("http://localhost/api/cliproxy", { method: "PUT", body: JSON.stringify({ url: fake.server.url.origin, management_key: KEY }) }));
       expect(restarted.status()).toMatchObject({ ok: false, problem: expect.any(String) });
       const again = new CLIProxyService(dir);

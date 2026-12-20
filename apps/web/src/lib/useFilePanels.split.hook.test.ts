@@ -11,15 +11,12 @@ const PANE = { pane_id: "p1", tab_id: "t1", terminal_id: "p1:term" };
 const DIFF = { machineId: "local", paneId: "p1", directory: "/r", path: "src/app.ts", oldPath: null, scope: "workspace" as const, base: null, head: null, comparison: null };
 
 let page: Page;
-let savedHTMLElement: PropertyDescriptor | undefined;
 let panels: ReturnType<typeof useFilePanels>;
 let entries: (object | null)[];
 let index: number;
 
 beforeEach(() => {
   page = openPage("http://localhost:7317/");
-  savedHTMLElement = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
-  Object.defineProperty(globalThis, "HTMLElement", { configurable: true, value: page.window.HTMLElement });
   entries = [{ "ovis:nav": true }];
   index = 0;
   Object.defineProperties(page.window.history, Object.getOwnPropertyDescriptors({
@@ -37,8 +34,6 @@ beforeEach(() => {
 afterEach(async () => {
   docPanels.close("local", PANE);
   await page.close();
-  if (savedHTMLElement) Object.defineProperty(globalThis, "HTMLElement", savedHTMLElement);
-  else Reflect.deleteProperty(globalThis, "HTMLElement");
 });
 
 let params: Partial<FilePanelsParams>;
@@ -72,17 +67,13 @@ const kept = (over: Partial<BrowserPanel> = {}): BrowserPanel => ({
   owners: [{ tab_id: "t1", pane_id: "p1", terminal_id: "p1:term" }], ...over,
 });
 
-it("puts a file opened from the pane beside it, with no viewer over the app and no history entry", async () => {
+it("opens a pane's files beside it in one reusable tab and gives Files and changes their own tabs", async () => {
   await mount();
   await act(async () => { panels.openPaneFile({ path: "docs/guide.md", paneId: "p1", machineId: "local" }); });
   expect(tabs()).toEqual(["file docs/guide.md (reused)"]);
   expect(panels.viewing).toBeNull();
   expect(fileEntries()).toBe(0);
-});
 
-it("reuses that tab for the pane's next file, and gives a file from Files and a change tabs of their own", async () => {
-  await mount();
-  await act(async () => { panels.openPaneFile({ path: "docs/guide.md", paneId: "p1", machineId: "local" }); });
   await act(async () => { panels.openPaneFile({ path: "src/app.ts:7", paneId: "p1", machineId: "local" }); });
   await act(async () => { panels.viewFile("notes.txt"); });
   await act(async () => { panels.openDiff(DIFF); });

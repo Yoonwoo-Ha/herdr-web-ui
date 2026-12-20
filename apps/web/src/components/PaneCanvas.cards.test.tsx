@@ -45,7 +45,6 @@ const singleSnapshot: SessionSnapshot = {
 };
 
 describe("pane cards and 3-level surface hierarchy", () => {
-  const descriptors = new Map<string, PropertyDescriptor | undefined>();
   let page: Page;
 
   beforeEach(() => {
@@ -57,19 +56,11 @@ describe("pane cards and 3-level surface hierarchy", () => {
     Object.defineProperty(page.window, "cancelAnimationFrame", { configurable: true, value: () => {} });
     Object.defineProperty(page.window.navigator, "platform", { configurable: true, value: "Linux" });
     Object.defineProperty(page.window.document, "visibilityState", { configurable: true, value: "visible" });
-    for (const [key, value] of Object.entries({ localStorage: page.window.localStorage, HTMLElement: page.window.HTMLElement })) {
-      descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-      Object.defineProperty(globalThis, key, { configurable: true, value });
-    }
+    page.setGlobals({ localStorage: page.window.localStorage });
   });
 
   afterEach(async () => {
     await page.close();
-    for (const [key, descriptor] of descriptors) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    descriptors.clear();
   });
 
   it("insets single and split pane cards by the canvas gutter token", async () => {

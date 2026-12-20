@@ -17,7 +17,6 @@ import { MyPcRow, MyPcRows } from "./SettingsDevicesPage.tsx";
 const ssh = { id: "box", kind: "ssh", name: "Box", enabled: true, state: "connected", snapshot: null, error: null, action_required: null, server_id: "c".repeat(32) } as unknown as Machine;
 
 let page: Page;
-let htmlElement: PropertyDescriptor | undefined;
 
 beforeEach(() => {
   page = openPage();
@@ -30,15 +29,11 @@ beforeEach(() => {
   Object.defineProperty(page.window.HTMLElement.prototype, "getBoundingClientRect", {
     configurable: true, value: () => new page.window.DOMRect(0, 0, 200, 24),
   });
-  htmlElement = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
-  Object.defineProperty(globalThis, "HTMLElement", { configurable: true, value: page.window.HTMLElement });
 });
 
 afterEach(async () => {
   jest.useRealTimers();
   await page.close();
-  if (htmlElement) Object.defineProperty(globalThis, "HTMLElement", htmlElement);
-  else Reflect.deleteProperty(globalThis, "HTMLElement");
 });
 
 const draw = async (props: { outside?: boolean; removable?: boolean; onRemove?: () => void } = {}) => {

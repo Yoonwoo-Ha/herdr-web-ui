@@ -5,18 +5,13 @@ import { DEFAULT_SETTINGS } from "./settings-model.ts";
 import { useFilePanels } from "./useFilePanels.ts";
 
 let page: Page;
-let savedHTMLElement: PropertyDescriptor | undefined;
 let panels: ReturnType<typeof useFilePanels>;
 
 beforeEach(() => {
   page = openPage("http://localhost:7317/");
-  savedHTMLElement = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
-  Object.defineProperty(globalThis, "HTMLElement", { configurable: true, value: page.window.HTMLElement });
 });
 afterEach(async () => {
   await page.close();
-  if (savedHTMLElement) Object.defineProperty(globalThis, "HTMLElement", savedHTMLElement);
-  else Reflect.deleteProperty(globalThis, "HTMLElement");
 });
 
 it("closes a diff's file docked over a file that holds the page count onto that file, not past it (#3095)", async () => {

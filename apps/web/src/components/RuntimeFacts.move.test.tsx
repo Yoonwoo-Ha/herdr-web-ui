@@ -45,7 +45,6 @@ const readOne = () => {
   readWaiters = readWaiters.filter((waiter) => { if (reads < waiter.count) return true; waiter.resolve(); return false; });
 };
 
-const descriptors = new Map<string, PropertyDescriptor | undefined>();
 beforeEach(() => {
   page = openPage();
   requests = [];
@@ -54,21 +53,13 @@ beforeEach(() => {
   readWaiters = [];
   requestWaiters = [];
   // the dialogs' focus trap and sheet code read these as globals
-  for (const [key, value] of Object.entries({ HTMLElement: page.window.HTMLElement, Event: page.window.Event, matchMedia: page.window.matchMedia.bind(page.window) })) {
-    descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, { configurable: true, value });
-  }
+  page.setGlobals({ Event: page.window.Event, matchMedia: page.window.matchMedia.bind(page.window) });
 });
 afterEach(async () => {
   // the page unmounts on real timers: a test that faked them must not hold the next test's
   jest.useRealTimers();
   try { await page.close(); } finally {
     fetch.mockRestore();
-    for (const [key, descriptor] of descriptors) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    descriptors.clear();
   }
 });
 
@@ -126,17 +117,12 @@ const moveDialog = () => page.window.document.querySelector('[role="dialog"].run
 const switchConfirm = () => page.window.document.querySelector('[role="alertdialog"]');
 
 describe("Settings → Runtime on a PC serving herdr TUI", () => {
-  it("opens the move from the herdr-core row when the move is offered, and draws no second row for it", async () => {
+  it("offers a move on the herdr-core row and the plain switch inside the move plan", async () => {
     await mount(servingHerdr("herdr-core"), CORE, MOVE_OFFERED);
     await act(async () => { coreRowButton().click(); });
     expect(moveDialog()).not.toBeNull();
     expect(switchConfirm()).toBeNull();
     expect(page.container.querySelectorAll(".settings-row")).toHaveLength(2);
-  });
-
-  it("still offers the plain switch from inside the move's plan", async () => {
-    await mount(servingHerdr("herdr-core"), CORE, MOVE_OFFERED);
-    await act(async () => { coreRowButton().click(); });
     await act(async () => { document.querySelector<HTMLButtonElement>(".runtime-move-switch-only")!.click(); });
     expect(moveDialog()).toBeNull();
     expect(switchConfirm()).not.toBeNull();

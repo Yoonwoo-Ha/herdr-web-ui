@@ -25,14 +25,10 @@ let page: Page;
 let answer: MovePlanResponse;
 let fetchSpy: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
 let intervalSpy: ReturnType<typeof spyOn<typeof globalThis, "setInterval">>;
-const globals = new Map<string, PropertyDescriptor | undefined>();
 
 beforeEach(() => {
   page = openPage();
-  for (const [key, value] of Object.entries({ HTMLElement: page.window.HTMLElement, Element: page.window.Element, Node: page.window.Node, Event: page.window.Event, matchMedia: page.window.matchMedia.bind(page.window) })) {
-    globals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, { configurable: true, value });
-  }
+  page.setGlobals({ Event: page.window.Event, matchMedia: page.window.matchMedia.bind(page.window) });
   Object.defineProperty(page.window.HTMLElement.prototype, "getAnimations", { configurable: true, value: () => [] });
   fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request) => {
     const url = new URL(input instanceof Request ? input.url : input, "http://localhost");
@@ -44,11 +40,6 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await page.close();
-  for (const [key, descriptor] of globals) {
-    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-    else Reflect.deleteProperty(globalThis, key);
-  }
-  globals.clear();
   fetchSpy.mockRestore();
   intervalSpy.mockRestore();
 });

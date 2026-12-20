@@ -23,29 +23,22 @@ function Slot({ name }: { name: string }) {
 
 describe("reply comment drafts in two split slots of one pane", () => {
   let page: Page;
-  const saved = new Map<string, PropertyDescriptor | undefined>();
   // the comments another window saved on the pane
   const elsewhere: { id: string; quote: string; comment: string }[] = [];
   beforeEach(() => {
     KEY = `ovis:reply-comments:${crypto.randomUUID()}`;
     elsewhere.length = 0;
     page = openPage("http://ovis.test/");
-    for (const key of ["localStorage", "sessionStorage", "HTMLElement", "Element", "Node", "Text", "NodeFilter", "getSelection", "matchMedia", "requestAnimationFrame"] as const) {
-      saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-      Object.defineProperty(globalThis, key, { configurable: true, value: (page.window as unknown as Record<string, unknown>)[key] });
-    }
+    page.setGlobals({
+      localStorage: page.window.localStorage, sessionStorage: page.window.sessionStorage,
+      Text: page.window.Text, NodeFilter: page.window.NodeFilter,
+      getSelection: page.window.getSelection.bind(page.window), matchMedia: page.window.matchMedia.bind(page.window),
+    });
   });
   afterEach(async () => {
     // the pane's comment store outlives the page
     replyComments.clear(KEY);
-    try {
-      await page.close();
-    } finally {
-      for (const [key, descriptor] of saved) {
-        if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-        else Reflect.deleteProperty(globalThis, key);
-      }
-    }
+    await page.close();
   });
 
   const slot = (name: string): Element => document.querySelector(`[data-slot="${name}"]`)!;
@@ -345,29 +338,20 @@ describe("reply comment drafts in two split slots of one pane", () => {
 
 describe("ReplyCommentsChip UiPopover lifecycle", () => {
   let page: Page;
-  const saved = new Map<string, PropertyDescriptor | undefined>();
   let key = "";
 
   beforeEach(() => {
     key = `ovis:reply-comments:${crypto.randomUUID()}`;
     page = openPage("http://ovis.test/");
-    for (const prop of ["localStorage", "ResizeObserver", "MutationObserver"] as const) {
-      saved.set(prop, Object.getOwnPropertyDescriptor(globalThis, prop));
-      Object.defineProperty(globalThis, prop, { configurable: true, value: (page.window as unknown as Record<string, unknown>)[prop] });
-    }
+    page.setGlobals({
+      localStorage: page.window.localStorage,
+      ResizeObserver: page.window.ResizeObserver, MutationObserver: page.window.MutationObserver,
+    });
   });
 
   afterEach(async () => {
     replyComments.clear(key);
-    try {
-      await page.close();
-    } finally {
-      for (const [prop, descriptor] of saved) {
-        if (descriptor) Object.defineProperty(globalThis, prop, descriptor);
-        else Reflect.deleteProperty(globalThis, prop);
-      }
-      saved.clear();
-    }
+    await page.close();
   });
 
   it("opens the portaled comments popover, closes on Escape, and closes when its pane becomes hidden", async () => {

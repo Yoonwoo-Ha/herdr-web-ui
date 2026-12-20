@@ -13,18 +13,14 @@ const turnProps = (turn: ConversationTurn) => ({ paneId: "p1", turn, rowKey: "ro
 
 describe("Antigravity tool inputs and media thumbnails in ChatWork", () => {
   let page: Page;
-  let resizeObserver: PropertyDescriptor | undefined;
 
   beforeEach(() => {
     page = openPage();
-    resizeObserver = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
-    Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: page.window.ResizeObserver });
+    page.setGlobals({ ResizeObserver: page.window.ResizeObserver });
   });
 
   afterEach(async () => {
     await page.close();
-    if (resizeObserver) Object.defineProperty(globalThis, "ResizeObserver", resizeObserver);
-    else Reflect.deleteProperty(globalThis, "ResizeObserver");
   });
 
   const renderWithOpen = async (turn: ConversationTurn, opened: string[]) => {

@@ -5,13 +5,11 @@ import * as settingsModule from "../lib/settings.ts";
 import { DEFAULT_SETTINGS } from "../lib/settings-model.ts";
 import { MermaidLightbox } from "./MermaidLightbox.tsx";
 
-let savedMutationObserver: PropertyDescriptor | undefined;
 let page: Page;
 
 beforeEach(() => {
   page = openPage("https://ovis.test/");
-  savedMutationObserver = Object.getOwnPropertyDescriptor(globalThis, "MutationObserver");
-  Object.defineProperty(globalThis, "MutationObserver", { configurable: true, writable: true, value: page.window.MutationObserver });
+  page.setGlobals({ MutationObserver: page.window.MutationObserver });
   spyOn(settingsModule, "useSettings").mockImplementation(() => ({
     settings: DEFAULT_SETTINGS,
     resolvedLanguage: "en",
@@ -23,9 +21,6 @@ afterEach(async () => {
     await page.close();
   } finally {
     mock.restore();
-    if (savedMutationObserver) Object.defineProperty(globalThis, "MutationObserver", savedMutationObserver);
-    else Reflect.deleteProperty(globalThis, "MutationObserver");
-    savedMutationObserver = undefined;
   }
 });
 

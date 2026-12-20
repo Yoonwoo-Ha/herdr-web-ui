@@ -60,7 +60,6 @@ const splitSnapshot: SessionSnapshot = {
 };
 
 describe("header and banner diet", () => {
-  const descriptors = new Map<string, PropertyDescriptor | undefined>();
   let page: Page;
 
   beforeEach(() => {
@@ -72,26 +71,18 @@ describe("header and banner diet", () => {
     Object.defineProperty(page.window, "cancelAnimationFrame", { configurable: true, value: () => {} });
     Object.defineProperty(page.window.navigator, "platform", { configurable: true, value: "Linux" });
     Object.defineProperty(page.window.document, "visibilityState", { configurable: true, value: "visible" });
-    for (const [key, value] of Object.entries({
+    page.setGlobals({
       localStorage: page.window.localStorage,
       sessionStorage: page.window.sessionStorage,
       HTMLElement: page.window.HTMLElement,
       Node: page.window.Node,
       Element: page.window.Element,
       MutationObserver: page.window.MutationObserver,
-    })) {
-      descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-      Object.defineProperty(globalThis, key, { configurable: true, value });
-    }
+    });
   });
 
   afterEach(async () => {
     await page.close();
-    for (const [key, descriptor] of descriptors) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    descriptors.clear();
   });
 
   it("renders no header on a single pane even when headInMore is false", async () => {

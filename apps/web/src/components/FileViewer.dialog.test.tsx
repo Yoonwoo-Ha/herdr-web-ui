@@ -9,16 +9,10 @@ import { FilesDialog } from "./FilesDialog.tsx";
 
 describe("FileViewer and FilesDialog UiDialog & UiMenu behavior", () => {
   let page: Page;
-  let savedMutationObserver: PropertyDescriptor | undefined;
 
   beforeEach(() => {
     page = openPage("http://localhost:7317/");
-    savedMutationObserver = Object.getOwnPropertyDescriptor(globalThis, "MutationObserver");
-    Object.defineProperty(globalThis, "MutationObserver", {
-      configurable: true,
-      writable: true,
-      value: page.window.MutationObserver,
-    });
+    page.setGlobals({ MutationObserver: page.window.MutationObserver });
     Object.defineProperty(page.window, "matchMedia", {
       configurable: true,
       writable: true,
@@ -30,8 +24,6 @@ describe("FileViewer and FilesDialog UiDialog & UiMenu behavior", () => {
   afterEach(async () => {
     await page.close();
     setTransport(nativeTransport);
-    if (savedMutationObserver) Object.defineProperty(globalThis, "MutationObserver", savedMutationObserver);
-    else Reflect.deleteProperty(globalThis, "MutationObserver");
   });
 
   const flush = async (check: () => boolean): Promise<void> => {

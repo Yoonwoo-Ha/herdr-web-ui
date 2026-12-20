@@ -13,15 +13,11 @@ const OFFER_ID = "a".repeat(32);
 describe("the compact pairing window", () => {
   let page: Page;
   let fetch: ReturnType<typeof spyOn> | undefined;
-  const events = new Map<string, PropertyDescriptor | undefined>();
 
   beforeEach(() => {
     page = openPage();
     // the pairing window announces codes with window.dispatchEvent(new CustomEvent(...)): the page's own event classes
-    for (const [key, value] of Object.entries({ Event: page.window.Event, CustomEvent: page.window.CustomEvent })) {
-      events.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-      Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-    }
+    page.setGlobals({ Event: page.window.Event, CustomEvent: page.window.CustomEvent });
     Object.defineProperty(page.window.navigator, "platform", { configurable: true, value: "Linux" });
     fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({ code: "AB3DE7FGH", expires_at: new Date(Date.now() + 600_000).toISOString(), server_id: SERVER_ID }), { preconnect: globalThis.fetch.preconnect }));
   });
@@ -29,11 +25,6 @@ describe("the compact pairing window", () => {
   afterEach(async () => {
     fetch?.mockRestore();
     await page.close();
-    for (const [key, descriptor] of events) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    events.clear();
   });
 
   const keyIds = () => [...page.container.querySelectorAll('span.key-id[role="group"]')]

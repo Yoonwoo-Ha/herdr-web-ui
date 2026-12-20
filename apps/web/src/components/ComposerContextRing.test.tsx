@@ -1,43 +1,24 @@
-import { afterEach, beforeEach, expect, it, mock, spyOn } from "bun:test";
+import { afterEach, beforeEach, expect, it, mock } from "bun:test";
 import { act } from "react";
-import { openPage, type Page } from "../lib/page.fixture.ts";
+import type { Page } from "../lib/page.fixture.ts";
+import { openComposerPage } from "./Composer.fixture.ts";
 import { Composer, type ComposerProps } from "./Composer.tsx";
-import * as settingsModule from "../lib/settings.ts";
-import { DEFAULT_SETTINGS } from "../lib/settings-model.ts";
-import * as commandsModule from "../lib/usePaneCommands.ts";
-import * as usageModule from "../lib/usage.ts";
-import * as facesModule from "../lib/fontFaces.ts";
 import { composerDrafts } from "../lib/composerDraft.ts";
-import { paneLifetimes } from "../lib/paneLifetime.ts";
 
 const pane = "ring-pane", draftKey = `ovis:composer-draft:${pane}`;
 const NUMBER = "Context 42% left\u00a0· 116k of 200k tokens";
-const frameGlobals = ["requestAnimationFrame", "cancelAnimationFrame", "ResizeObserver"] as const;
-const saved = new Map<string, PropertyDescriptor | undefined>();
 let page: Page;
 let touch = true;
 
 beforeEach(() => {
   touch = true;
-  page = openPage("https://ovis.test/");
+  page = openComposerPage({ dictation: "real" });
   const matchMedia = page.window.matchMedia.bind(page.window);
   Object.defineProperty(page.window, "matchMedia", { configurable: true, value: (query: string) => {
     const media = matchMedia(query);
     Object.defineProperty(media, "matches", { value: touch && query.includes("(pointer: coarse)") });
     return media;
   } });
-  for (const key of frameGlobals) saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-  Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, value: () => 1 });
-  Object.defineProperty(globalThis, "cancelAnimationFrame", { configurable: true, value: () => {} });
-  Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: page.window.ResizeObserver });
-  const data = new Map<string, string>();
-  spyOn(paneLifetimes.paneStorage, "getItem").mockImplementation((key) => data.get(key) ?? null);
-  spyOn(paneLifetimes.paneStorage, "setItem").mockImplementation((key, value) => { data.set(key, value); });
-  spyOn(paneLifetimes.paneStorage, "removeItem").mockImplementation((key) => { data.delete(key); });
-  spyOn(settingsModule, "useSettings").mockImplementation(() => ({ settings: { ...DEFAULT_SETTINGS, showUsage: false }, resolvedLanguage: "en" }) as ReturnType<typeof settingsModule.useSettings>);
-  spyOn(commandsModule, "usePaneCommands").mockReturnValue([]);
-  spyOn(usageModule, "useUsage").mockReturnValue({ report: null } as ReturnType<typeof usageModule.useUsage>);
-  spyOn(facesModule, "useFacesArrived").mockReturnValue(0);
   composerDrafts.set(draftKey, "", "replace");
 });
 
@@ -45,11 +26,6 @@ afterEach(async () => {
   await page.close();
   composerDrafts.set(draftKey, "", "replace");
   mock.restore();
-  for (const [key, descriptor] of saved) {
-    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-    else Reflect.deleteProperty(globalThis, key);
-  }
-  saved.clear();
 });
 
 async function ring(over: Partial<ComposerProps> = {}): Promise<HTMLElement> {

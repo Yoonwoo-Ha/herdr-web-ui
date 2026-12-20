@@ -19,14 +19,11 @@ import * as signInAgainHere from "./useSignInAgainHere.ts";
 import { RegisteredDevices } from "./RegisteredDevices.tsx";
 
 let page: Page;
-let htmlElement: PropertyDescriptor | undefined;
 const spies: { mockRestore(): void }[] = [];
 let signedInHere: ReturnType<typeof spyOn<AccountService, "session">>;
 
 beforeEach(() => {
   page = openPage();
-  htmlElement = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
-  Object.defineProperty(globalThis, "HTMLElement", { configurable: true, value: page.window.HTMLElement });
   // this browser is signed in to no account: the account's own removal is not on offer, only this PC's. On the prototype,
   // so it answers every AccountService's read of the stored sign-in (on these paths only the shared client reads it)
   signedInHere = spyOn(AccountService.prototype, "session").mockResolvedValue(undefined);
@@ -37,8 +34,6 @@ afterEach(async () => {
   extraRows = [];
   for (const spy of spies.splice(0)) spy.mockRestore();
   await page.close();
-  if (htmlElement) Object.defineProperty(globalThis, "HTMLElement", htmlElement);
-  else Reflect.deleteProperty(globalThis, "HTMLElement");
 });
 
 const device = (id: string, label: string, over: Partial<PairedDevice> = {}): PairedDevice =>

@@ -132,7 +132,6 @@ export function dispatchTouch(target: EventTarget, type: "touchstart" | "touchmo
 }
 
 export function terminalMountHarness() {
-  const saved = new Map<string, PropertyDescriptor | undefined>();
   let page: Page;
   let sessions: MachineSessionRegistry;
   let fetchSpy: ReturnType<typeof spyOn> | null = null;
@@ -181,18 +180,15 @@ export function terminalMountHarness() {
     Object.defineProperty(page.window.navigator, "platform", { configurable: true, value: "Linux" });
     Object.defineProperty(page.window.document, "visibilityState", { configurable: true, value: "visible" });
     Object.defineProperty(page.window.document, "hasFocus", { configurable: true, value: () => true });
-    for (const [key, value] of Object.entries({
+    page.setGlobals({
       WebSocket: FakeSocket,
       requestAnimationFrame: raf,
       cancelAnimationFrame: caf,
       localStorage: page.window.localStorage,
       sessionStorage: page.window.sessionStorage,
-      HTMLElement: page.window.HTMLElement,
       HTMLDivElement: page.window.HTMLDivElement,
       HTMLInputElement: page.window.HTMLInputElement,
       HTMLTextAreaElement: page.window.HTMLTextAreaElement,
-      Element: page.window.Element,
-      Node: page.window.Node,
       Event: page.window.Event,
       CustomEvent: page.window.CustomEvent,
       KeyboardEvent: page.window.KeyboardEvent,
@@ -202,10 +198,7 @@ export function terminalMountHarness() {
       InputEvent: page.window.InputEvent,
       CompositionEvent: page.window.CompositionEvent,
       ResizeObserver: TrackedResizeObserver,
-    })) {
-      saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-      Object.defineProperty(globalThis, key, { configurable: true, value });
-    }
+    });
     const realFetch = globalThis.fetch;
     fetchSpy = spyOn(globalThis, "fetch").mockImplementation(((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -220,11 +213,6 @@ export function terminalMountHarness() {
     await page.close();
     fetchSpy?.mockRestore();
     fetchSpy = null;
-    for (const [key, descriptor] of saved) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    saved.clear();
   });
 
   const ref = <T,>(current: T): RefObject<T> => ({ current });

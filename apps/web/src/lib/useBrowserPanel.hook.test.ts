@@ -281,14 +281,6 @@ it("keeps a page for the tab it was opened from, though another tab is in front 
   expect(mounted.shown).toBe("http://127.0.0.1:5173/");
 });
 
-it("shows a window that opens anew the panel its tab already has, and asks for nothing more", async () => {
-  const backend = server([own("kept", "t1")]);
-  const mounted = await mount(backend);
-  expect(mounted.opened).toEqual(["http://127.0.0.1:5173/"]);
-  expect(mounted.panel?.held).toEqual({ page: "http://127.0.0.1:5173/", machineId: "local", panelId: "kept", tabId: "t1" });
-  expect(backend.calls).toEqual(["list"]);
-});
-
 it("follows its tab on a wide window: gone when another comes in front, back with its own, and still the tab's all along", async () => {
   const backend = server([own("first", "t1"), own("second", "t2", "http://localhost:3000/")]);
   const mounted = await mount(backend);
@@ -305,9 +297,12 @@ it("follows its tab on a wide window: gone when another comes in front, back wit
   expect(backend.kept.map((panel) => panel.owners.map((owner) => owner.tab_id))).toEqual([["t1"], ["t2"]]);
 });
 
-it("keeps showing its panel while no tab is in front, as while a roster is read again", async () => {
+it("restores the tab's existing panel on open and keeps it while the roster has no active tab", async () => {
   const backend = server([own("kept", "t1")]);
   const mounted = await mount(backend);
+  expect(mounted.opened).toEqual(["http://127.0.0.1:5173/"]);
+  expect(mounted.panel?.held).toEqual({ page: "http://127.0.0.1:5173/", machineId: "local", panelId: "kept", tabId: "t1" });
+  expect(backend.calls).toEqual(["list"]);
   await mounted.set({ pane: null });
   expect(mounted.shown).toBe("http://127.0.0.1:5173/");
   expect(mounted.closed).toEqual([]);

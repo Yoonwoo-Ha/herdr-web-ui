@@ -1,16 +1,10 @@
 import { afterEach, beforeEach, expect, it, mock, spyOn } from "bun:test";
 import { act } from "react";
-import { openPage, type Page } from "../lib/page.fixture.ts";
+import type { Page } from "../lib/page.fixture.ts";
+import { openComposerPage } from "./Composer.fixture.ts";
 import { Composer, type ComposerProps } from "./Composer.tsx";
 import { SideQuestions } from "./SideQuestions.tsx";
-import * as settingsModule from "../lib/settings.ts";
-import { DEFAULT_SETTINGS } from "../lib/settings-model.ts";
-import * as commandsModule from "../lib/usePaneCommands.ts";
-import * as usageModule from "../lib/usage.ts";
-import * as voiceModule from "./VoiceInput.tsx";
-import * as facesModule from "../lib/fontFaces.ts";
 import { composerDrafts } from "../lib/composerDraft.ts";
-import { paneLifetimes } from "../lib/paneLifetime.ts";
 import { PaneShownContext } from "../lib/paneSubmitContext.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { MAX_EXCHANGES, sideQuestions } from "../lib/sideQuestions.ts";
@@ -18,8 +12,6 @@ import { MAX_COMPOSER_CHARS } from "../lib/compose.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
 import type { SideQuestionAnswer } from "../../../../packages/protocol/protocol.ts";
 
-const globals = ["requestAnimationFrame", "cancelAnimationFrame", "ResizeObserver", "MutationObserver"];
-const saved = new Map<string, PropertyDescriptor | undefined>();
 let page: Page;
 let written: string[];
 let panes = 0;
@@ -27,23 +19,9 @@ let pane: string;
 
 beforeEach(() => {
   pane = `side-pane-${++panes}`;
-  page = openPage("https://ovis.test/");
+  page = openComposerPage({ globals: ["MutationObserver"] });
   written = [];
   Object.defineProperty(page.window.navigator, "clipboard", { configurable: true, get: () => ({ writeText: async (text: string) => { written.push(text); } }) });
-  for (const key of globals) saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-  Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, value: () => 1 });
-  Object.defineProperty(globalThis, "cancelAnimationFrame", { configurable: true, value: () => {} });
-  Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: page.window.ResizeObserver });
-  Object.defineProperty(globalThis, "MutationObserver", { configurable: true, value: page.window.MutationObserver });
-  const data = new Map<string, string>();
-  spyOn(paneLifetimes.paneStorage, "getItem").mockImplementation((key) => data.get(key) ?? null);
-  spyOn(paneLifetimes.paneStorage, "setItem").mockImplementation((key, value) => { data.set(key, value); });
-  spyOn(paneLifetimes.paneStorage, "removeItem").mockImplementation((key) => { data.delete(key); });
-  spyOn(settingsModule, "useSettings").mockImplementation(() => ({ settings: { ...DEFAULT_SETTINGS, showUsage: false }, resolvedLanguage: "en" }) as ReturnType<typeof settingsModule.useSettings>);
-  spyOn(commandsModule, "usePaneCommands").mockReturnValue([]);
-  spyOn(usageModule, "useUsage").mockReturnValue({ report: null } as ReturnType<typeof usageModule.useUsage>);
-  spyOn(facesModule, "useFacesArrived").mockReturnValue(0);
-  spyOn(voiceModule, "useDictation").mockReturnValue({ shown: false, voice: { state: "idle" }, forget() {} } as unknown as ReturnType<typeof voiceModule.useDictation>);
 });
 
 afterEach(async () => {
@@ -51,11 +29,6 @@ afterEach(async () => {
   await page.close();
   composerDrafts.set(draftKey(), "", "replace");
   mock.restore();
-  for (const [name, descriptor] of saved) {
-    if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-    else Reflect.deleteProperty(globalThis, name);
-  }
-  saved.clear();
 });
 
 const key = (): string => paneStorageId("local", pane);

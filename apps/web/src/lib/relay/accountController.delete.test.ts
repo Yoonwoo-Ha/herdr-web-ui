@@ -50,11 +50,8 @@ describe("deleting the account from the hosted shell", () => {
     drew = () => { if (holds()) { drew = undefined; resolve(); } };
   });
 
-  async function signedInShell(clock: () => number = Date.now, provider: "github" | "apple" = "github", onDelete?: (store: ReturnType<typeof memoryAccountStore>, fake: FakeAccountService) => Promise<void>, beforeDelete?: () => Promise<void>, registerDevices = false) {
-    const fake = new FakeAccountService(clock);
-    const accountStore = memoryAccountStore();
-    await accountStore.set("session", { service: SERVICE, account: ACCOUNT, provider, access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh", expires_at: clock() + 3_600_000 });
-    const mount: RelayShellMount = {
+  function accountShell(accountStore: ReturnType<typeof memoryAccountStore>): RelayShellMount {
+    return {
       container: {} as HTMLElement, entryUrl: "https://app.ovis.sh/", shellVersion: "0.0.0-test", label: "Test phone",
       renderApp: () => { throw new Error("the app is not expected here"); },
       createRoot: root,
@@ -62,6 +59,15 @@ describe("deleting the account from the hosted shell", () => {
       checkPc: async () => ({ kind: "offline", reason: "relay" }),
       reload: async () => {},
       accountService: SERVICE, accountProviders: ["github", "apple"], accountStore, store: noDevices,
+    };
+  }
+
+  async function signedInShell(clock: () => number = Date.now, provider: "github" | "apple" = "github", onDelete?: (store: ReturnType<typeof memoryAccountStore>, fake: FakeAccountService) => Promise<void>, beforeDelete?: () => Promise<void>, registerDevices = false) {
+    const fake = new FakeAccountService(clock);
+    const accountStore = memoryAccountStore();
+    await accountStore.set("session", { service: SERVICE, account: ACCOUNT, provider, access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh", expires_at: clock() + 3_600_000 });
+    const mount: RelayShellMount = {
+      ...accountShell(accountStore),
       accountFetch: async (input, init) => {
         const req = new Request(input, init);
         const path = new URL(req.url).pathname;
@@ -189,9 +195,30 @@ describe("deleting the account from the hosted shell", () => {
   describe("in the phone app, with a sign-in over ten minutes old", () => {
     const savedFetch = globalThis.fetch;
     afterEach(() => { Reflect.deleteProperty(globalThis, "Capacitor"); globalThis.fetch = savedFetch; });
+    function usePhone() {
+      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: { isNativePlatform: () => true, getPlatform: () => "ios", PluginHeaders: [{ name: "OvisAuth" }], nativePromise: async () => ({ idToken: "apple-id-token" }) } });
+    }
+
+    function signInResponse(fake: FakeAccountService, refresh_token: string) {
+      globalThis.fetch = Object.assign(async () => Response.json({
+        access_token: fake.issueToken(ACCOUNT), refresh_token, expires_in: 3600, account: ACCOUNT, provider: "apple",
+      }), { preconnect: savedFetch.preconnect });
+    }
+
+    function directoryRow(now: number) {
+      const boxPair = generateKeyPair();
+      const boxServerId = deriveServerId(boxPair.publicKey);
+      const boxPubHex = Array.from(importPublicKey(exportPublicKey(boxPair.publicKey)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      return {
+        server_id: boxServerId, label: "Desk", public_key: boxPubHex, relay: "wss://relay-ap.ovis.sh",
+        added_at: new Date(now - 2 * 864e5).toISOString(), last_seen_at: new Date(now - 60_000).toISOString(),
+        new_until: null,
+      };
+    }
+
     const nativeSignInTo = (fake: FakeAccountService, to: string): Promise<void> => {
       const tokened = Promise.withResolvers<void>();
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: { isNativePlatform: () => true, getPlatform: () => "ios", PluginHeaders: [{ name: "OvisAuth" }], nativePromise: async () => ({ idToken: "apple-id-token" }) } });
+      usePhone();
       globalThis.fetch = Object.assign(async () => { tokened.resolve(); return Response.json({ access_token: fake.issueToken(to), refresh_token: `refresh-${to}`, expires_in: 3600, account: to, provider: "apple" }); }, { preconnect: savedFetch.preconnect });
       return tokened.promise;
     };
@@ -264,7 +291,7 @@ describe("deleting the account from the hosted shell", () => {
         if (names.some((name) => name === "session") && installs > 0 && --installs === 0) { reached.resolve(); await gate.promise; }
         return updateMany(names, change);
       };
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: { isNativePlatform: () => true, getPlatform: () => "ios", PluginHeaders: [{ name: "OvisAuth" }], nativePromise: async () => ({ idToken: "apple-id-token" }) } });
+      usePhone();
       globalThis.fetch = Object.assign(async () => { installs = 2; return Response.json({ access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-again", expires_in: 3600, account: ACCOUNT, provider: "apple" }); }, { preconnect: savedFetch.preconnect });
       const done = shellAccountActions()?.deleteAccount();
       await reached.promise;
@@ -291,11 +318,11 @@ describe("deleting the account from the hosted shell", () => {
 
     it("registers a sign-in key for the new sign-in after in-place freshSignIn so account PC access stays alive", async () => {
       let now = Date.now();
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: { isNativePlatform: () => true, getPlatform: () => "ios", PluginHeaders: [{ name: "OvisAuth" }], nativePromise: async () => ({ idToken: "apple-id-token" }) } });
+      usePhone();
       const { fake, accountStore } = await signedInShell(() => now, "apple", undefined, undefined, true);
       const from = (await accountStore.get("session"))!;
       now += 11 * 60_000;
-      globalThis.fetch = Object.assign(async () => Response.json({ access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-fresh", expires_in: 3600, account: ACCOUNT, provider: "apple" }), { preconnect: savedFetch.preconnect });
+      signInResponse(fake, "refresh-fresh");
       const again = await shellAccountActions()?.freshSignIn?.(from, () => {});
       expect(again?.sign_in_id).toBeDefined();
       expect(again?.sign_in_id).not.toBe(from.sign_in_id);
@@ -307,7 +334,7 @@ describe("deleting the account from the hosted shell", () => {
 
     it("still returns the installed fresh session when registering signin_key hits a storage error, and retries bounded on later refreshes", async () => {
       let now = Date.now();
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: { isNativePlatform: () => true, getPlatform: () => "ios", PluginHeaders: [{ name: "OvisAuth" }], nativePromise: async () => ({ idToken: "apple-id-token" }) } });
+      usePhone();
       const { fake, accountStore } = await signedInShell(() => now, "apple", undefined, undefined, true);
       const from = (await accountStore.get("session"))!;
       // seed an older sign-in key so the old sign_in_id remains in storage when storing the new pending key fails
@@ -322,7 +349,7 @@ describe("deleting the account from the hosted shell", () => {
         }
         return origUpdateMany(names, change);
       };
-      globalThis.fetch = Object.assign(async () => Response.json({ access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-quota", expires_in: 3600, account: ACCOUNT, provider: "apple" }), { preconnect: savedFetch.preconnect });
+      signInResponse(fake, "refresh-quota");
       const again = await shellAccountActions()?.freshSignIn?.(from, () => {});
       expect(again?.refresh_token).toBe("refresh-quota");
       expect((await accountStore.get("session"))?.refresh_token).toBe("refresh-quota");
@@ -346,7 +373,7 @@ describe("deleting the account from the hosted shell", () => {
         }
         return origUpdateMany(names, change);
       };
-      globalThis.fetch = Object.assign(async () => Response.json({ access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-quota-2", expires_in: 3600, account: ACCOUNT, provider: "apple" }), { preconnect: savedFetch.preconnect });
+      signInResponse(fake, "refresh-quota-2");
       const again2 = await shellAccountActions()?.freshSignIn?.(again!, () => {});
       expect(again2?.refresh_token).toBe("refresh-quota-2");
       expect(keyWriteAttempts).toBe(1);
@@ -356,245 +383,148 @@ describe("deleting the account from the hosted shell", () => {
       expect(accountView()?.kind).toBe("signed-in");
     });
 
-    it("does not let an older paused refresh erase a new freshSignIn registration retry, and caps retries even after the pending key is saved", async () => {
-      let now = Date.now();
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: { isNativePlatform: () => true, getPlatform: () => "ios", PluginHeaders: [{ name: "OvisAuth" }], nativePromise: async () => ({ idToken: "apple-id-token" }) } });
-      let holdNextPcs: ReturnType<typeof Promise.withResolvers<void>> | null = null;
-      let pcsEntered: ReturnType<typeof Promise.withResolvers<void>> | null = null;
-      const fake = new FakeAccountService(() => now);
-      const accountStore = memoryAccountStore();
-      await accountStore.set("session", { service: SERVICE, account: ACCOUNT, provider: "apple", access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-old", expires_at: now + 3_600_000 });
-      let devicePosts = 0;
-      const postedKeys: string[] = [];
-      await mountRelayShell({
-        container: {} as HTMLElement, entryUrl: "https://app.ovis.sh/", shellVersion: "0.0.0-test", label: "Test phone",
-        renderApp: () => { throw new Error("the app is not expected here"); },
-        createRoot: root,
-        open: () => Promise.reject(new Error("no connection is expected here")),
-        checkPc: async () => ({ kind: "offline", reason: "relay" }),
-        reload: async () => {},
-        accountService: SERVICE, accountProviders: ["github", "apple"], accountStore, store: noDevices,
-        accountFetch: async (input, init) => {
-          const req = new Request(input, init);
-          const path = new URL(req.url).pathname;
-          if (path === "/v1/pcs" && holdNextPcs !== null) {
-            const gate = holdNextPcs; holdNextPcs = null;
-            pcsEntered?.resolve();
-            await gate.promise;
-          }
-          if (path === "/v1/devices/challenge" && req.method === "POST") return Response.json({ challenge_id: "12".repeat(16), challenge: "register-this-sign-in" });
-          if (path === "/v1/devices" && req.method === "POST") {
-            devicePosts += 1;
-            const { key } = JSON.parse(String(init?.body)) as { key: string };
-            postedKeys.push(key);
-            return Response.json({ no: 7, key });
-          }
-          return fake.fetch(input, init);
-        },
-      });
-      await until(() => accountView()?.kind === "signed-in", "initial signed-in front page");
-      const from = (await accountStore.get("session"))!;
-      await accountStore.set("signin_key", { account: ACCOUNT, sign_in_id: from.sign_in_id!, key: await accountStore.key(), no: 2 });
-
-      // 1. Pause a refresh for the OLD session, then complete freshSignIn with a one-time pre-pending quota error
-      const pcsGate = Promise.withResolvers<void>();
-      holdNextPcs = pcsGate;
-      pcsEntered = Promise.withResolvers<void>();
-      const oldRefresh = last().onRefreshAccount?.();
-      await pcsEntered.promise;
-
-      now += 11 * 60_000;
-      const origUpdateMany = accountStore.updateMany.bind(accountStore);
-      let failPendingSave = 1;
-      accountStore.updateMany = async (names, change) => {
-        if (names.some((name) => name === "signin_key") && failPendingSave > 0) {
-          failPendingSave -= 1;
-          throw new DOMException("Quota exceeded", "QuotaExceededError");
-        }
-        return origUpdateMany(names, change);
-      };
-      globalThis.fetch = Object.assign(async () => Response.json({ access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-new", expires_in: 3600, account: ACCOUNT, provider: "apple" }), { preconnect: savedFetch.preconnect });
-      const again = await shellAccountActions()?.freshSignIn?.(from, () => {});
-      expect(again?.refresh_token).toBe("refresh-new");
-      expect((await accountStore.get("signin_key"))?.sign_in_id).toBe(from.sign_in_id);
-
-      // Resume the OLD refresh: it must NOT erase the new session's pending retry, and its replacement refresh registers the new key
-      pcsGate.resolve();
-      await oldRefresh;
-      const recovered = await accountStore.get("signin_key");
-      expect(recovered?.sign_in_id).toBe(again!.sign_in_id);
-      expect(recovered?.no).toBe(7);
-
-      // 2. When storing the returned key number (`update("signin_key")`) fails AFTER the pending key was saved,
-      // retries stay capped at 3 and keep reusing the same pending key.
-      now += 11 * 60_000;
-      devicePosts = 0;
-      postedKeys.length = 0;
-      const origUpdate = accountStore.update.bind(accountStore);
-      accountStore.update = async (name, change) => {
-        if (name === "signin_key") throw new DOMException("Quota exceeded", "QuotaExceededError");
-        return origUpdate(name, change);
-      };
-      globalThis.fetch = Object.assign(async () => Response.json({ access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-post-pending", expires_in: 3600, account: ACCOUNT, provider: "apple" }), { preconnect: savedFetch.preconnect });
-      const again2 = await shellAccountActions()?.freshSignIn?.(again!, () => {});
-      expect(again2?.refresh_token).toBe("refresh-post-pending");
-      const pendingKey = await accountStore.get("signin_key");
-      expect(pendingKey?.sign_in_id).toBe(again2!.sign_in_id);
-      expect(pendingKey?.no).toBeNull();
-      expect(devicePosts).toBe(1);
-      for (let round = 0; round < 6; round += 1) await last().onRefreshAccount?.();
-      // 1 initial attempt + at most 3 bounded retries = 4 total, all registering the exact same pending key
-      expect(devicePosts).toBe(4);
-      expect(new Set(postedKeys).size).toBe(1);
-    });
-
-    it("preserves freshSignIn retry when an old SignedOutError refresh fails to reread storage, and caps retries after an initial service failure", async () => {
-      let now = Date.now();
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: { isNativePlatform: () => true, getPlatform: () => "ios", PluginHeaders: [{ name: "OvisAuth" }], nativePromise: async () => ({ idToken: "apple-id-token" }) } });
-      const fake = new FakeAccountService(() => now);
-      const accountStore = memoryAccountStore();
-      await accountStore.set("session", { service: SERVICE, account: ACCOUNT, provider: "apple", access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-1", expires_at: now + 3_600_000 });
-      let holdPcs: ReturnType<typeof Promise.withResolvers<Response>> | null = null;
-      let pcsEntered: ReturnType<typeof Promise.withResolvers<void>> | null = null;
-      let failChallenge = 0;
-      let devicePosts = 0;
-      const postedKeys: string[] = [];
-      await mountRelayShell({
-        container: {} as HTMLElement, entryUrl: "https://app.ovis.sh/", shellVersion: "0.0.0-test", label: "Test phone",
-        renderApp: () => { throw new Error("the app is not expected here"); },
-        createRoot: root,
-        open: () => Promise.reject(new Error("no connection is expected here")),
-        checkPc: async () => ({ kind: "offline", reason: "relay" }),
-        reload: async () => {},
-        accountService: SERVICE, accountProviders: ["github", "apple"], accountStore, store: noDevices,
-        accountFetch: async (input, init) => {
-          const req = new Request(input, init);
-          const path = new URL(req.url).pathname;
-          if (path === "/v1/pcs" && holdPcs !== null) {
-            const gate = holdPcs; holdPcs = null;
-            pcsEntered?.resolve();
-            return gate.promise;
-          }
-          if (path === "/v1/devices/challenge" && req.method === "POST") {
-            if (failChallenge > 0) {
-              failChallenge -= 1;
-              return Response.json({ error: { code: "unavailable", message: "Try later" } }, { status: 503 });
+    it.each([
+      { outcome: "resumes", lock: null },
+      { outcome: "is refused with storage locked during the session reread", lock: "reread" },
+      { outcome: "is refused with storage locked during the replacement refresh", lock: "replacement" },
+    ] as const)(
+      "preserves the new sign-in's registration retry when the old refresh $outcome",
+      async ({ lock }) => {
+        const refused = lock !== null;
+        let now = Date.now();
+        usePhone();
+        const fake = new FakeAccountService(() => now);
+        const accountStore = memoryAccountStore();
+        await accountStore.set("session", {
+          service: SERVICE, account: ACCOUNT, provider: "apple", access_token: fake.issueToken(ACCOUNT),
+          refresh_token: refused ? "refresh-1" : "refresh-old", expires_at: now + 3_600_000,
+        });
+        const pcsGate = Promise.withResolvers<void>();
+        const pcsEntered = Promise.withResolvers<void>();
+        let holdNextPcs = false;
+        let failChallenge = false;
+        const postedKeys: string[] = [];
+        await mountRelayShell({
+          ...accountShell(accountStore),
+          accountFetch: async (input, init) => {
+            const req = new Request(input, init);
+            const path = new URL(req.url).pathname;
+            if (path === "/v1/pcs" && holdNextPcs) {
+              holdNextPcs = false;
+              pcsEntered.resolve();
+              await pcsGate.promise;
+              if (refused) return Response.json({ error: { code: "unauthorized", message: "Revoked" } }, { status: 401 });
             }
-            return Response.json({ challenge_id: "12".repeat(16), challenge: "register-this-sign-in" });
+            if (path === "/v1/devices/challenge" && req.method === "POST") {
+              if (failChallenge) {
+                failChallenge = false;
+                return Response.json({ error: { code: "unavailable", message: "Try later" } }, { status: 503 });
+              }
+              return Response.json({ challenge_id: "12".repeat(16), challenge: "register-this-sign-in" });
+            }
+            if (path === "/v1/devices" && req.method === "POST") {
+              const { key } = JSON.parse(String(init?.body)) as { key: string };
+              postedKeys.push(key);
+              return Response.json({ no: 7, key });
+            }
+            return fake.fetch(input, init);
+          },
+        });
+        await until(() => accountView()?.kind === "signed-in", "initial signed-in front page");
+        const from = (await accountStore.get("session"))!;
+        await accountStore.set("signin_key", { account: ACCOUNT, sign_in_id: from.sign_in_id!, key: await accountStore.key(), no: 2 });
+
+        // Pause the old refresh, then fail the first save of the new sign-in's pending key.
+        holdNextPcs = true;
+        const oldRefresh = last().onRefreshAccount?.();
+        await pcsEntered.promise;
+        now += 11 * 60_000;
+        const origUpdateMany = accountStore.updateMany.bind(accountStore);
+        let failPendingSave = 1;
+        accountStore.updateMany = async (names, change) => {
+          if (names.some((name) => name === "signin_key") && failPendingSave > 0) {
+            failPendingSave -= 1;
+            throw new DOMException("Quota exceeded", "QuotaExceededError");
           }
-          if (path === "/v1/devices" && req.method === "POST") {
-            devicePosts += 1;
-            const { key } = JSON.parse(String(init?.body)) as { key: string };
-            postedKeys.push(key);
-            return Response.json({ no: 7, key });
-          }
-          return fake.fetch(input, init);
-        },
-      });
-      await until(() => accountView()?.kind === "signed-in", "initial signed-in front page");
-      const from = (await accountStore.get("session"))!;
-      await accountStore.set("signin_key", { account: ACCOUNT, sign_in_id: from.sign_in_id!, key: await accountStore.key(), no: 2 });
+          return origUpdateMany(names, change);
+        };
+        const token = refused ? "refresh-2" : "refresh-new";
+        signInResponse(fake, token);
+        const again = await shellAccountActions()?.freshSignIn?.(from, () => {});
+        expect(again?.refresh_token).toBe(token);
+        expect(failPendingSave).toBe(0);
+        expect((await accountStore.get("signin_key"))?.sign_in_id).toBe(from.sign_in_id);
 
-      // 1. Pause an old refresh, install freshSignIn with a one-time key-write failure, then make the old refresh
-      // hit SignedOutError while session storage temporarily fails to read: retry and signed-in view must survive.
-      const pcsGate = Promise.withResolvers<Response>();
-      holdPcs = pcsGate;
-      pcsEntered = Promise.withResolvers<void>();
-      const oldRefresh = last().onRefreshAccount?.();
-      await pcsEntered.promise;
+        const origUpdate = accountStore.update.bind(accountStore);
+        if (refused) {
+          const origGet = accountStore.get.bind(accountStore);
+          // A successful reread draws the replacement's heading with no directory yet.
+          // Lock storage on the chosen side of that transition, independent of call counts.
+          const replacing = () => {
+            const shown = accountView();
+            return shown?.kind === "signed-in" && shown.pcs === null;
+          };
+          expect(replacing()).toBe(false);
+          const lockNow = () => (replacing() ? "replacement" : "reread") === lock;
+          const failedReads: string[] = [];
+          const locked = (method: string): Promise<never> => {
+            failedReads.push(method);
+            return Promise.reject(new DOMException("Storage temporarily locked", "InvalidStateError"));
+          };
+          accountStore.update = (name, change) => name === "session" && lockNow() ? locked("update") : origUpdate(name, change);
+          accountStore.get = (name) => name === "session" && lockNow() ? locked("get") : origGet(name);
+          pcsGate.resolve();
+          await oldRefresh;
+          expect(failedReads).toEqual(["update", "get"]);
+          expect(accountView()).toMatchObject({ kind: "signed-in", error: expect.any(String) });
+          expect((await accountStore.get("signin_key"))?.sign_in_id).toBe(from.sign_in_id);
 
-      now += 11 * 60_000;
-      const origUpdateMany = accountStore.updateMany.bind(accountStore);
-      const origGet = accountStore.get.bind(accountStore);
-      let failPendingSave = 1;
-      accountStore.updateMany = async (names, change) => {
-        if (names.some((name) => name === "signin_key") && failPendingSave > 0) {
-          failPendingSave -= 1;
-          throw new DOMException("Quota exceeded", "QuotaExceededError");
+          // Once storage recovers, the next refresh picks up the fresh session and completes registration
+          accountStore.update = origUpdate;
+          accountStore.get = origGet;
+          await last().onRefreshAccount?.();
+        } else {
+          pcsGate.resolve();
+          await oldRefresh;
         }
-        return origUpdateMany(names, change);
-      };
-      globalThis.fetch = Object.assign(async () => Response.json({ access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-2", expires_in: 3600, account: ACCOUNT, provider: "apple" }), { preconnect: savedFetch.preconnect });
-      const again = await shellAccountActions()?.freshSignIn?.(from, () => {});
-      expect(again?.refresh_token).toBe("refresh-2");
+        const recovered = await accountStore.get("signin_key");
+        expect(recovered?.sign_in_id).toBe(again!.sign_in_id);
+        expect(recovered?.no).toBe(7);
+        if (lock === "replacement") return;
 
-      // Inject a transient storage error on BOTH update("session") and get("session") for the session reread
-      // inside the old refresh's SignedOutError handler (after listPcs's own current() check throws SignedOutError).
-      const origUpdate = accountStore.update.bind(accountStore);
-      let sessionUpdateCalls = 0;
-      let failRereadGet = 0;
-      accountStore.update = (async (name: Parameters<typeof origUpdate>[0], change: Parameters<typeof origUpdate>[1]) => {
-        if (name === "session") {
-          sessionUpdateCalls += 1;
-          // 1st call: AccountService.current() detects freshSignIn replaced the session and throws SignedOutError.
-          // 2nd call: accountController's SignedOutError handler rereads account.session() -> fail both update and fallback get.
-          if (sessionUpdateCalls === 2) {
-            failRereadGet = 1;
-            throw new DOMException("Storage temporarily locked", "InvalidStateError");
-          }
-        }
-        return origUpdate(name, change);
-      }) as typeof origUpdate;
-      accountStore.get = (async (name: Parameters<typeof origGet>[0]) => {
-        if (name === "session" && failRereadGet > 0) {
-          failRereadGet -= 1;
-          throw new DOMException("Storage temporarily locked", "InvalidStateError");
-        }
-        return origGet(name);
-      }) as typeof origGet;
-      pcsGate.resolve(Response.json({ error: { code: "unauthorized", message: "Revoked" } }, { status: 401 }));
-      await oldRefresh;
-      expect(sessionUpdateCalls).toBe(2);
-      expect(failRereadGet).toBe(0);
-      expect(accountView()?.kind).toBe("signed-in");
-      // The old refresh hit the storage-error fallback without signing out or erasing the pending retry
-      expect((await accountStore.get("signin_key"))?.sign_in_id).toBe(from.sign_in_id);
-
-      // Once storage recovers, the next refresh picks up the fresh session and completes registration
-      accountStore.update = origUpdate;
-      accountStore.get = origGet;
-      await last().onRefreshAccount?.();
-      const recovered = await accountStore.get("signin_key");
-      expect(recovered?.sign_in_id).toBe(again!.sign_in_id);
-      expect(recovered?.no).toBe(7);
-
-      // 2. Initial transient service failure (503 on challenge) leaves a pending key, followed by persistent
-      // key-number write errors: retries must stay capped at 3 and keep reusing the same pending key.
-      now += 11 * 60_000;
-      failChallenge = 1;
-      devicePosts = 0;
-      postedKeys.length = 0;
-      accountStore.update = async (name, change) => {
-        if (name === "signin_key") throw new DOMException("Quota exceeded", "QuotaExceededError");
-        return origUpdate(name, change);
-      };
-      globalThis.fetch = Object.assign(async () => Response.json({ access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-3", expires_in: 3600, account: ACCOUNT, provider: "apple" }), { preconnect: savedFetch.preconnect });
-      const again2 = await shellAccountActions()?.freshSignIn?.(again!, () => {});
-      expect(again2?.refresh_token).toBe("refresh-3");
-      expect(devicePosts).toBe(0);
-      expect((await accountStore.get("signin_key"))?.sign_in_id).toBe(again2!.sign_in_id);
-      expect((await accountStore.get("signin_key"))?.no).toBeNull();
-      for (let round = 0; round < 6; round += 1) await last().onRefreshAccount?.();
-      expect(devicePosts).toBe(3);
-      expect(new Set(postedKeys).size).toBe(1);
-    });
+        // Keep failing the key-number write. A failed challenge skips only the initial POST.
+        now += 11 * 60_000;
+        failChallenge = refused;
+        postedKeys.length = 0;
+        accountStore.update = async (name, change) => {
+          if (name === "signin_key") throw new DOMException("Quota exceeded", "QuotaExceededError");
+          return origUpdate(name, change);
+        };
+        const nextToken = refused ? "refresh-3" : "refresh-post-pending";
+        signInResponse(fake, nextToken);
+        const again2 = await shellAccountActions()?.freshSignIn?.(again!, () => {});
+        expect(again2?.refresh_token).toBe(nextToken);
+        const pendingKey = await accountStore.get("signin_key");
+        expect(pendingKey?.sign_in_id).toBe(again2!.sign_in_id);
+        expect(pendingKey?.no).toBeNull();
+        const initialPosts = refused ? 0 : 1;
+        expect(postedKeys).toHaveLength(initialPosts);
+        for (let round = 0; round < 6; round += 1) await last().onRefreshAccount?.();
+        expect(postedKeys).toHaveLength(initialPosts + 3);
+        expect(new Set(postedKeys).size).toBe(1);
+      },
+    );
 
     it("bounds initial key registration wait during freshSignIn and prevents an older registration failure from erasing a newer sign-in's retry", async () => {
       let now = Date.now();
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: { isNativePlatform: () => true, getPlatform: () => "ios", PluginHeaders: [{ name: "OvisAuth" }], nativePromise: async () => ({ idToken: "apple-id-token" }) } });
+      usePhone();
       const fake = new FakeAccountService(() => now);
       const accountStore = memoryAccountStore();
       await accountStore.set("session", { service: SERVICE, account: ACCOUNT, provider: "apple", access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-base", expires_at: now + 3_600_000 });
       let holdChallenge: ReturnType<typeof Promise.withResolvers<Response>> | null = null;
       const challengeHeld = Promise.withResolvers<void>();
       await mountRelayShell({
-        container: {} as HTMLElement, entryUrl: "https://app.ovis.sh/", shellVersion: "0.0.0-test", label: "Test phone",
-        renderApp: () => { throw new Error("the app is not expected here"); },
-        createRoot: root,
-        open: () => Promise.reject(new Error("no connection is expected here")),
-        checkPc: async () => ({ kind: "offline", reason: "relay" }),
-        reload: async () => {},
-        accountService: SERVICE, accountProviders: ["github", "apple"], accountStore, store: noDevices,
+        ...accountShell(accountStore),
         accountFetch: async (input, init) => {
           const req = new Request(input, init);
           const path = new URL(req.url).pathname;
@@ -619,7 +549,7 @@ describe("deleting the account from the hosted shell", () => {
       const stalledGate = Promise.withResolvers<Response>();
       holdChallenge = stalledGate;
       now += 11 * 60_000;
-      globalThis.fetch = Object.assign(async () => Response.json({ access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-slow-1", expires_in: 3600, account: ACCOUNT, provider: "apple" }), { preconnect: savedFetch.preconnect });
+      signInResponse(fake, "refresh-slow-1");
       jest.useFakeTimers();
       let firstFresh: typeof base | null = null;
       try {
@@ -643,7 +573,7 @@ describe("deleting the account from the hosted shell", () => {
         }
         return origUpdateMany(names, change);
       };
-      globalThis.fetch = Object.assign(async () => Response.json({ access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-newer-2", expires_in: 3600, account: ACCOUNT, provider: "apple" }), { preconnect: savedFetch.preconnect });
+      signInResponse(fake, "refresh-newer-2");
       const secondFresh = await shellAccountActions()!.freshSignIn!(firstFresh!, () => {});
       expect(secondFresh?.refresh_token).toBe("refresh-newer-2");
 
@@ -662,34 +592,22 @@ describe("deleting the account from the hosted shell", () => {
     it("coalesces stalled key registration so directory refresh publishes immediately, upgrades on late completion, and aborts hung challenges", async () => {
       setShellRoute({ visited: true });
       let now = Date.now();
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: { isNativePlatform: () => true, getPlatform: () => "ios", PluginHeaders: [{ name: "OvisAuth" }], nativePromise: async () => ({ idToken: "apple-id-token" }) } });
+      usePhone();
       const fake = new FakeAccountService(() => now);
       const accountStore = memoryAccountStore();
       await accountStore.set("session", {
         service: SERVICE, account: ACCOUNT, provider: "apple",
         access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-0", expires_at: now + 3_600_000,
       });
-      const boxPair = generateKeyPair();
-      const boxServerId = deriveServerId(boxPair.publicKey);
-      const boxPubHex = Array.from(importPublicKey(exportPublicKey(boxPair.publicKey)), (byte) => byte.toString(16).padStart(2, "0")).join("");
-      const dirRow = {
-        server_id: boxServerId, label: "Desk", public_key: boxPubHex, relay: "wss://relay-ap.ovis.sh",
-        added_at: new Date(now - 2 * 864e5).toISOString(), last_seen_at: new Date(now - 60_000).toISOString(),
-        new_until: null,
-      };
+      const dirRow = directoryRow(now);
 
       let challengeCalls = 0;
       let holdNextChallenge = false;
       const held: { gate: ReturnType<typeof Promise.withResolvers<Response>> | null; signal: AbortSignal | undefined; issued: ReturnType<typeof Promise.withResolvers<void>> } = { gate: null, signal: undefined, issued: Promise.withResolvers<void>() };
       await mountRelayShell({
-        container: {} as HTMLElement, entryUrl: "https://app.ovis.sh/", shellVersion: "0.0.0-test", label: "Test phone",
-        renderApp: () => { throw new Error("the app is not expected here"); },
-        createRoot: root,
+        ...accountShell(accountStore),
         navigate: () => {},
-        open: () => Promise.reject(new Error("no connection is expected here")),
         checkPc: async () => ({ kind: "offline", reason: "pc", at: now }),
-        reload: async () => {},
-        accountService: SERVICE, accountProviders: ["github", "apple"], accountStore, store: noDevices,
         accountFetch: async (input, init) => {
           const req = new Request(input, init);
           const path = new URL(req.url).pathname;
@@ -719,7 +637,7 @@ describe("deleting the account from the hosted shell", () => {
       // 1. Hold /v1/devices/challenge open: freshSignIn returns after FRESH_KEY_WAIT_MS while the single challenge stays open.
       holdNextChallenge = true;
       now += 11 * 60_000;
-      globalThis.fetch = Object.assign(async () => Response.json({ access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-stalled-1", expires_in: 3600, account: ACCOUNT, provider: "apple" }), { preconnect: savedFetch.preconnect });
+      signInResponse(fake, "refresh-stalled-1");
       jest.useFakeTimers();
       try {
         const runningFresh = shellAccountActions()!.freshSignIn!(base, () => {});
@@ -749,7 +667,7 @@ describe("deleting the account from the hosted shell", () => {
         const signalNow = (): AbortSignal | undefined => held.signal;
         resetHeld();
         now += 11 * 60_000;
-        globalThis.fetch = Object.assign(async () => Response.json({ access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-stalled-2", expires_in: 3600, account: ACCOUNT, provider: "apple" }), { preconnect: savedFetch.preconnect });
+        signInResponse(fake, "refresh-stalled-2");
         const runningSecond = shellAccountActions()!.freshSignIn!(fresh!, () => {});
         await held.issued.promise;
         expect(challengeCalls).toBe(2);
@@ -769,21 +687,14 @@ describe("deleting the account from the hosted shell", () => {
     it("releases a stalled signin_key storage read at ADMISSION_WAIT_MS and discards late Account Open upgrades after an account swap during store.list", async () => {
       setShellRoute({ visited: true });
       let now = Date.now();
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: { isNativePlatform: () => true, getPlatform: () => "ios", PluginHeaders: [{ name: "OvisAuth" }], nativePromise: async () => ({ idToken: "apple-id-token" }) } });
+      usePhone();
       const fake = new FakeAccountService(() => now);
       const accountStore = memoryAccountStore();
       await accountStore.set("session", {
         service: SERVICE, account: ACCOUNT, provider: "apple",
         access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-0", expires_at: now + 3_600_000,
       });
-      const boxPair = generateKeyPair();
-      const boxServerId = deriveServerId(boxPair.publicKey);
-      const boxPubHex = Array.from(importPublicKey(exportPublicKey(boxPair.publicKey)), (byte) => byte.toString(16).padStart(2, "0")).join("");
-      const dirRow = {
-        server_id: boxServerId, label: "Desk", public_key: boxPubHex, relay: "wss://relay-ap.ovis.sh",
-        added_at: new Date(now - 2 * 864e5).toISOString(), last_seen_at: new Date(now - 60_000).toISOString(),
-        new_until: null,
-      };
+      const dirRow = directoryRow(now);
 
       let holdFirstKeyRead = false;
       const stalledReadGate = Promise.withResolvers<undefined>();
@@ -825,14 +736,9 @@ describe("deleting the account from the hosted shell", () => {
       const heldChallenge: { gate: ReturnType<typeof Promise.withResolvers<Response>> | null; issued: ReturnType<typeof Promise.withResolvers<void>> } = { gate: null, issued: Promise.withResolvers<void>() };
       let holdNextChallenge = false;
       await mountRelayShell({
-        container: {} as HTMLElement, entryUrl: "https://app.ovis.sh/", shellVersion: "0.0.0-test", label: "Test phone",
-        renderApp: () => { throw new Error("the app is not expected here"); },
-        createRoot: root,
+        ...accountShell(accountStore),
         navigate: () => {},
-        open: () => Promise.reject(new Error("no connection is expected here")),
-        checkPc: async () => ({ kind: "offline", reason: "relay" }),
-        reload: async () => {},
-        accountService: SERVICE, accountProviders: ["github", "apple"], accountStore, store: gatedDevices,
+        store: gatedDevices,
         accountFetch: async (input, init) => {
           const req = new Request(input, init);
           const path = new URL(req.url).pathname;
@@ -861,7 +767,7 @@ describe("deleting the account from the hosted shell", () => {
       //    so the next refresh can register while the old read is still hung!
       holdFirstKeyRead = true;
       now += 11 * 60_000;
-      globalThis.fetch = Object.assign(async () => Response.json({ access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-storage-1", expires_in: 3600, account: ACCOUNT, provider: "apple" }), { preconnect: savedFetch.preconnect });
+      signInResponse(fake, "refresh-storage-1");
       jest.useFakeTimers();
       try {
         const runningFresh = shellAccountActions()!.freshSignIn!(base, () => {});
@@ -889,7 +795,7 @@ describe("deleting the account from the hosted shell", () => {
         //    A's late Account Open upgrade MUST be discarded (neither accountOpen nor openKey updated for A).
         holdNextChallenge = true;
         now += 11 * 60_000;
-        globalThis.fetch = Object.assign(async () => Response.json({ access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-swap-a", expires_in: 3600, account: ACCOUNT, provider: "apple" }), { preconnect: savedFetch.preconnect });
+        signInResponse(fake, "refresh-swap-a");
         const runningA = shellAccountActions()!.freshSignIn!(fresh!, () => {});
         await heldChallenge.issued.promise;
         jest.advanceTimersByTime(FRESH_KEY_WAIT_MS);
@@ -1010,17 +916,10 @@ describe("deleting the account from the hosted shell", () => {
     it("recovers device-key registration on a later refresh when an ordinary native sign-in times out before saving signin_key", async () => {
       setShellRoute({ visited: true });
       const now = Date.now();
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: { isNativePlatform: () => true, getPlatform: () => "ios", PluginHeaders: [{ name: "OvisAuth" }], nativePromise: async () => ({ idToken: "apple-id-token" }) } });
+      usePhone();
       const fake = new FakeAccountService(() => now);
       const accountStore = memoryAccountStore();
-      const boxPair = generateKeyPair();
-      const boxServerId = deriveServerId(boxPair.publicKey);
-      const boxPubHex = Array.from(importPublicKey(exportPublicKey(boxPair.publicKey)), (byte) => byte.toString(16).padStart(2, "0")).join("");
-      const dirRow = {
-        server_id: boxServerId, label: "Desk", public_key: boxPubHex, relay: "wss://relay-ap.ovis.sh",
-        added_at: new Date(now - 2 * 864e5).toISOString(), last_seen_at: new Date(now - 60_000).toISOString(),
-        new_until: null,
-      };
+      const dirRow = directoryRow(now);
 
       // Stall the VERY FIRST signin_key read inside ordinary signIn() past ADMISSION_WAIT_MS
       let holdFirstKeyRead = true;
@@ -1037,16 +936,11 @@ describe("deleting the account from the hosted shell", () => {
       }) as typeof accountStore.get;
 
       let challenges = 0;
-      globalThis.fetch = Object.assign(async () => Response.json({ access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-ordinary", expires_in: 3600, account: ACCOUNT, provider: "apple" }), { preconnect: savedFetch.preconnect });
+      signInResponse(fake, "refresh-ordinary");
       await mountRelayShell({
-        container: {} as HTMLElement, entryUrl: "https://app.ovis.sh/", shellVersion: "0.0.0-test", label: "Test phone",
-        renderApp: () => { throw new Error("the app is not expected here"); },
-        createRoot: root,
+        ...accountShell(accountStore),
         navigate: () => {},
-        open: () => Promise.reject(new Error("no connection is expected here")),
         checkPc: async () => ({ kind: "offline", reason: "pc", at: now }),
-        reload: async () => {},
-        accountService: SERVICE, accountProviders: ["github", "apple"], accountStore, store: noDevices,
         accountFetch: async (input, init) => {
           const req = new Request(input, init);
           const path = new URL(req.url).pathname;

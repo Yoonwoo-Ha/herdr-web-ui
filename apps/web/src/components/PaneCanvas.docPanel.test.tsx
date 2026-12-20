@@ -36,7 +36,6 @@ const pair = (zoomed: boolean): SessionSnapshot => ({
 });
 
 describe("a pane's document panel in its tab's layout", () => {
-  const descriptors = new Map<string, PropertyDescriptor | undefined>();
   let page: Page;
   let asked: string[];
   let selected: [string, boolean | undefined][];
@@ -51,10 +50,7 @@ describe("a pane's document panel in its tab's layout", () => {
     Object.defineProperty(page.window, "requestAnimationFrame", { configurable: true, value: () => 1 });
     Object.defineProperty(page.window, "cancelAnimationFrame", { configurable: true, value: () => {} });
     Object.defineProperty(page.window.navigator, "platform", { configurable: true, value: "Linux" });
-    for (const [key, value] of Object.entries({ localStorage: page.window.localStorage, HTMLElement: page.window.HTMLElement })) {
-      descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-      Object.defineProperty(globalThis, key, { configurable: true, value });
-    }
+    page.setGlobals({ localStorage: page.window.localStorage });
     setTransport({ ...nativeTransport, fetch: async (input) => { asked.push(typeof input === "string" ? input : input instanceof URL ? input.href : input.url); return Response.json({}); } });
   });
 
@@ -62,11 +58,6 @@ describe("a pane's document panel in its tab's layout", () => {
     await act(async () => { docPanels.close("local", P1); docPanels.close("local", P2); });
     setTransport(nativeTransport);
     await page.close();
-    for (const [key, descriptor] of descriptors) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    descriptors.clear();
   });
 
   const draw = (snapshot: SessionSnapshot, panels = true, selectedPaneId = "p1") => page.render(createElement(SettingsProvider, null, createElement(AppLayoutContext.Provider, { value: TUI },

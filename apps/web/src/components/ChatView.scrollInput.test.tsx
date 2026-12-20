@@ -60,7 +60,6 @@ const runFramesUntilMoved = async () => {
   return false;
 };
 
-const descriptors = new Map<string, PropertyDescriptor | undefined>();
 let page: Page;
 let scroller: Scroller;
 let fetchSpy: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
@@ -170,17 +169,14 @@ beforeEach(() => {
   Object.defineProperty(page.window, "requestAnimationFrame", { configurable: true, value: requestFrame });
   Object.defineProperty(page.window, "cancelAnimationFrame", { configurable: true, value: cancelFrame });
   const values = {
-    Node: page.window.Node, Element: page.window.Element, HTMLElement: page.window.HTMLElement, HTMLDivElement: page.window.HTMLDivElement,
-    DOMRect: page.window.DOMRect, CSS: page.window.CSS,
+    HTMLDivElement: page.window.HTMLDivElement,
+    CSS: page.window.CSS,
     requestAnimationFrame: requestFrame, cancelAnimationFrame: cancelFrame,
     WheelEvent: page.window.WheelEvent, KeyboardEvent: page.window.KeyboardEvent, PointerEvent: page.window.PointerEvent, TouchEvent: page.window.TouchEvent,
     ResizeObserver: TestResizeObserver, MutationObserver: page.window.MutationObserver,
     getSelection: page.window.getSelection.bind(page.window),
   };
-  for (const [key, value] of Object.entries(values)) {
-    descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-  }
+  page.setGlobals(values);
   fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () =>
     Response.json({ source: "scrollback", scrollback: "A transcript to read", messages: [], truncated: false }),
   { preconnect: globalThis.fetch.preconnect }));
@@ -198,11 +194,6 @@ afterEach(async () => {
     for (const restore of undo.splice(0)) restore();
     fetchSpy.mockRestore();
     translationSpy.mockRestore();
-    for (const [key, descriptor] of descriptors) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    descriptors.clear();
   }
 });
 

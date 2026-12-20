@@ -17,8 +17,6 @@ const text = (node: Element): string => node.textContent ?? "";
 describe("the PC's prompt for a device waiting for approval", () => {
   let page: Page;
   let decided: [string, unknown][];
-  const browserGlobals = ["HTMLElement", "Element", "Node", "Event", "CustomEvent", "fetch"] as const;
-  const savedBrowserGlobals = new Map<(typeof browserGlobals)[number], PropertyDescriptor | undefined>();
   let settings: HTMLElement;
   let opener: HTMLElement;
   let shift: number;
@@ -51,10 +49,7 @@ describe("the PC's prompt for a device waiting for approval", () => {
 
   beforeEach(async () => {
     page = openPage("http://127.0.0.1:7421/");
-    for (const key of browserGlobals) {
-      savedBrowserGlobals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-      if (key !== "fetch") Object.defineProperty(globalThis, key, { configurable: true, writable: true, value: page.window[key] });
-    }
+    page.setGlobals({ Event: page.window.Event, CustomEvent: page.window.CustomEvent });
     decided = [];
     inert = false;
     shift = 0;
@@ -78,7 +73,7 @@ describe("the PC's prompt for a device waiting for approval", () => {
     settings.setAttribute("aria-modal", "true");
     opener = inSettings();
     setActive(opener);
-    Object.defineProperty(globalThis, "fetch", { configurable: true, value: async (input: unknown, init?: RequestInit) => {
+    page.setGlobals({ fetch: async (input: unknown, init?: RequestInit) => {
       decided.push([new URL(String(input), "http://127.0.0.1:7421").pathname, init?.body === undefined ? null : JSON.parse(String(init.body))]);
       expect(init?.method).toBe("POST");
       return new Response(null, { status: 204 });
@@ -90,13 +85,7 @@ describe("the PC's prompt for a device waiting for approval", () => {
 
   afterEach(async () => {
     jest.useRealTimers();
-    try { await page.close(); } finally {
-      for (const [key, descriptor] of savedBrowserGlobals) {
-        if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-        else Reflect.deleteProperty(globalThis, key);
-      }
-      savedBrowserGlobals.clear();
-    }
+    await page.close();
   });
 
   const element = (pairings: RelayPairingRequest[]) => createElement(SettingsProvider, null, createElement(RelayPairingPrompt, { pairings }));

@@ -8,28 +8,14 @@ import { SettingsProvider } from "../lib/settings.ts";
 import { KeyBar } from "./KeyBar.tsx";
 
 describe("KeyBar pinned slots and customizable Send", () => {
-  const BAR_GLOBALS = ["ResizeObserver", "requestAnimationFrame", "cancelAnimationFrame"] as const;
   let page: Page;
-  let kept: Map<string, PropertyDescriptor | undefined>;
 
   beforeEach(() => {
     page = openPage();
-    kept = new Map(BAR_GLOBALS.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
-    Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: page.window.ResizeObserver });
-    Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, value: page.window.requestAnimationFrame.bind(page.window) });
-    Object.defineProperty(globalThis, "cancelAnimationFrame", { configurable: true, value: page.window.cancelAnimationFrame.bind(page.window) });
+    page.setGlobals({ ResizeObserver: page.window.ResizeObserver });
   });
 
-  afterEach(async () => {
-    try {
-      for (const [name, descriptor] of kept) {
-        if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-        else Reflect.deleteProperty(globalThis, name);
-      }
-    } finally {
-      await page.close();
-    }
-  });
+  afterEach(() => page.close());
 
   it("pins the keyboard toggle at the start and a trailing Send button at the end, outside the scrollable row", async () => {
     const onToggleKeyboard = mock(() => {});

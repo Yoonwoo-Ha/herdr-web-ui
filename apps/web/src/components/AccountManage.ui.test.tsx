@@ -80,7 +80,6 @@ function stubAccount(store: Store.AccountStore, myKey: string) {
 const textOf = (node: Element): string => node.textContent ?? "";
 
 describe("Manage account's devices and PCs", () => {
-  const descriptors = new Map<string, PropertyDescriptor | undefined>();
   let page: Page;
   let warn: typeof console.warn;
   let store: Store.AccountStore, ownKey: Store.AccountKey, MY_KEY: string;
@@ -116,10 +115,7 @@ describe("Manage account's devices and PCs", () => {
       { server_id: "b".repeat(32), label: "Dead box", public_key: null, relay: null, added_at: ago(60), last_seen_at: ago(30) },
     ] as DirectoryPc[];
     page = openPage("https://pc.example/");
-    for (const key of ["HTMLElement", "Event"] as const) {
-      descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-      Object.defineProperty(globalThis, key, { configurable: true, value: page.window[key] });
-    }
+    page.setGlobals({ Event: page.window.Event });
     Object.defineProperty(page.window, "requestAnimationFrame", { configurable: true, value: () => 1 });
     page.window.cancelAnimationFrame = () => {};
     page.window.innerWidth = 1440;
@@ -133,11 +129,6 @@ describe("Manage account's devices and PCs", () => {
       for (const spy of spies) spy.mockRestore();
       spies = [];
       console.warn = warn;
-      for (const [key, descriptor] of descriptors) {
-        if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-        else Reflect.deleteProperty(globalThis, key);
-      }
-      descriptors.clear();
     }
   });
 

@@ -26,7 +26,6 @@ const sshPc = (patch: Partial<Machine>): Machine =>
   ({ id: "hh", kind: "ssh", name: "HostHatch", enabled: true, state: "reconnecting", snapshot: null, error: "ssh: connect to host hh.example port 22: Connection refused", action_required: null, remote_ovis: null, ...patch }) as unknown as Machine;
 
 let page: Page;
-let htmlElement: PropertyDescriptor | undefined;
 const dimensions = { offsetWidth: 200, offsetHeight: 100 };
 const savedDimensions = new Map<string, PropertyDescriptor | undefined>();
 // restored here, before the page goes: a spy left live is put back by a later file's mock.restore() as an own
@@ -45,8 +44,6 @@ beforeEach(() => {
     savedDimensions.set(key, Object.getOwnPropertyDescriptor(page.window.HTMLElement.prototype, key));
     Object.defineProperty(page.window.HTMLElement.prototype, key, { configurable: true, value });
   }
-  htmlElement = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
-  Object.defineProperty(globalThis, "HTMLElement", { configurable: true, value: page.window.HTMLElement });
 });
 
 afterEach(async () => {
@@ -59,8 +56,6 @@ afterEach(async () => {
     else Reflect.deleteProperty(page.window.HTMLElement.prototype, key);
   }
   savedDimensions.clear();
-  if (htmlElement) Object.defineProperty(globalThis, "HTMLElement", htmlElement);
-  else Reflect.deleteProperty(globalThis, "HTMLElement");
 });
 
 const mount = async (machines: Machine[], watching = false) => {

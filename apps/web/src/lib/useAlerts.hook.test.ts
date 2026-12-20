@@ -9,15 +9,11 @@ import { SETTINGS_STORAGE_KEY } from "./themeBoot.ts";
 import { useAlertPrefs } from "./useAlerts.ts";
 
 describe("useAlertPrefs", () => {
-  const descriptors = new Map<string, PropertyDescriptor | undefined>();
   let page: Page;
 
   beforeEach(() => {
     page = openPage();
-    for (const [key, value] of Object.entries({ localStorage: page.window.localStorage })) {
-      descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-      Object.defineProperty(globalThis, key, { configurable: true, value });
-    }
+    page.setGlobals({ localStorage: page.window.localStorage });
     spyOn(i18n, "languageLoaded").mockReturnValue(true);
     spyOn(i18n, "loadLanguage").mockResolvedValue(undefined);
   });
@@ -25,10 +21,6 @@ describe("useAlertPrefs", () => {
   afterEach(async () => {
     mock.restore();
     await page.close();
-    for (const [key, descriptor] of descriptors) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
   });
 
   const setLanguages = (languages: readonly string[]): void => {

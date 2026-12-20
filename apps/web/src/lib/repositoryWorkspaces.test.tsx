@@ -180,29 +180,22 @@ describe("useRepositoryWorkspaces", () => {
     expect([...shown].sort()).toEqual(["w1", "w2"]);
   });
 
-  it("shows none of the last herdr's answers in the first render of another herdr's snapshot", async () => {
+  it("shows and starts no worktrees from the preceding herdr's answers after a restart", async () => {
     await page.render(<Reader online roster={herdr("a")} />);
     await answerAll();
     expect([...shown].sort()).toEqual(["w1", "w2"]);
+    expect(worktreesStartHere("pc", unmarked("w2"), "a")).toBe(true);
+
     drawn = [];
     await page.render(<Reader online roster={herdr("b")} />);
     expect(drawn.length).toBeGreaterThan(0);
     expect(drawn.filter((render) => render.lifetime !== "b")).toEqual([]);
     expect(drawn.flatMap((render) => render.shown)).toEqual([]);
-    await answerAll();
-    expect([...shown].sort()).toEqual(["w1", "w2"]);
-  });
-
-  it("starts no worktree from the last herdr's answer in a workspace of another herdr's snapshot", async () => {
-    await page.render(<Reader online roster={herdr("a")} />);
-    await answerAll();
-    expect(worktreesStartHere("pc", unmarked("w2"), "a")).toBe(true);
-    drawn = [];
-    await page.render(<Reader online roster={herdr("b")} />);
-    expect(drawn.length).toBeGreaterThan(0);
     expect(drawn.filter((render) => render.startsWorktrees)).toEqual([]);
     expect(worktreesStartHere("pc", unmarked("w2"), "b")).toBe(false);
+
     await answerAll();
+    expect([...shown].sort()).toEqual(["w1", "w2"]);
     expect(worktreesStartHere("pc", unmarked("w2"), "b")).toBe(true);
     expect(worktreesStartHere("pc", unmarked("w2"), "a")).toBe(false);
   });

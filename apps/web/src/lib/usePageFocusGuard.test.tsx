@@ -5,7 +5,6 @@ import { openPage, type Page } from "./page.fixture.ts";
 import { usePageFocusGuard } from "./usePageFocusGuard.ts";
 
 let page: Page;
-let savedHTMLElement: PropertyDescriptor | undefined;
 let grabs = 0;
 let shield = false;
 
@@ -21,8 +20,6 @@ function Guard() {
 
 beforeEach(async () => {
   page = openPage();
-  savedHTMLElement = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
-  Object.defineProperty(globalThis, "HTMLElement", { configurable: true, value: page.window.HTMLElement });
   Object.defineProperty(page.window.document, "hasFocus", { configurable: true, value: () => true });
   grabs = 0;
   jest.useFakeTimers();
@@ -35,8 +32,6 @@ afterEach(async () => {
   jest.runOnlyPendingTimers();
   jest.useRealTimers();
   await page.close();
-  if (savedHTMLElement) Object.defineProperty(globalThis, "HTMLElement", savedHTMLElement);
-  else Reflect.deleteProperty(globalThis, "HTMLElement");
 });
 
 const field = () => page.one<HTMLInputElement>("input");
@@ -57,13 +52,6 @@ test("a page that takes the focus by itself loses its scripts, and the focus goe
   await intoPage();
   expect(grabs).toBe(1);
   expect(document.activeElement).toBe(field());
-});
-
-test("a Tab from the control before the page puts the focus in it", async () => {
-  await tab();
-  await intoPage();
-  expect(grabs).toBe(0);
-  expect(shield).toBe(false);
 });
 
 test("a Tab the terminal kept for itself does not let the page take the focus", async () => {
@@ -90,9 +78,11 @@ test("a Tab that moved the focus inside the app does not let the page take it ne
   expect(grabs).toBe(1);
 });
 
-test("one Tab lets the focus in once", async () => {
+test("a Tab from the preceding control lets the page take focus only once", async () => {
   await tab();
   await intoPage();
+  expect(grabs).toBe(0);
+  expect(shield).toBe(false);
   await focusField();
   await intoPage();
   expect(grabs).toBe(1);

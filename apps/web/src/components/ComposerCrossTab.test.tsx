@@ -1,19 +1,15 @@
 import { afterEach, beforeEach, expect, it, jest, mock, setSystemTime, spyOn } from "bun:test";
 import { act, Profiler } from "react";
-import { openPage, type Page } from "../lib/page.fixture.ts";
+import type { Page } from "../lib/page.fixture.ts";
+import { openComposerPage } from "./Composer.fixture.ts";
 import { Composer, type ComposerProps } from "./Composer.tsx";
 import * as settingsModule from "../lib/settings.ts";
 import { DEFAULT_SETTINGS } from "../lib/settings-model.ts";
-import * as commandsModule from "../lib/usePaneCommands.ts";
 import * as usageModule from "../lib/usage.ts";
 import * as voiceModule from "./VoiceInput.tsx";
-import * as facesModule from "../lib/fontFaces.ts";
 import { composerDrafts } from "../lib/composerDraft.ts";
-import { paneLifetimes } from "../lib/paneLifetime.ts";
 
 const pane = "cross-tab-pane", draftKey = `ovis:composer-draft:${pane}`, lockName = `ovis-send:${draftKey}`;
-const globals = ["requestAnimationFrame", "cancelAnimationFrame"];
-const saved = new Map<string, PropertyDescriptor | undefined>();
 let page: Page;
 /** the storage every tab of the origin shares */
 let data: Map<string, string>;
@@ -35,38 +31,21 @@ function locks(): { request(name: string, run: () => unknown): Promise<unknown> 
   };
 }
 
-function setGlobals(lockManager?: ReturnType<typeof locks>): void {
+function setLocks(lockManager?: ReturnType<typeof locks>): void {
   Object.defineProperty(page.window.navigator, "locks", { configurable: true, value: lockManager });
-  const values: Record<string, unknown> = {
-    requestAnimationFrame: () => 1,
-    cancelAnimationFrame: () => {},
-  };
-  for (const key of globals) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value: values[key] });
 }
 
 beforeEach(() => {
-  page = openPage("https://ovis.test/");
-  for (const [key, value] of Object.entries({ ResizeObserver: page.window.ResizeObserver, HTMLElement: page.window.HTMLElement, Event: page.window.Event, CustomEvent: page.window.CustomEvent })) {
-    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, { configurable: true, value });
-  }
-  for (const key of globals) saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-  setGlobals();
   data = new Map<string, string>();
   onRead = null;
   shortcutOverrides = {};
-  spyOn(paneLifetimes.paneStorage, "getItem").mockImplementation((key) => {
-    const value = data.get(key) ?? null;
-    onRead?.(key);
-    return value;
+  page = openComposerPage({
+    globals: ["Event", "CustomEvent"],
+    settings: () => ({ ...DEFAULT_SETTINGS, showUsage: false, showQuickReplies: true, shortcutOverrides }),
+    storage: data,
+    onRead: (key) => onRead?.(key),
   });
-  spyOn(paneLifetimes.paneStorage, "setItem").mockImplementation((key, value) => { data.set(key, value); });
-  spyOn(paneLifetimes.paneStorage, "removeItem").mockImplementation((key) => { data.delete(key); });
-  spyOn(settingsModule, "useSettings").mockImplementation(() => ({ settings: { ...DEFAULT_SETTINGS, showUsage: false, showQuickReplies: true, shortcutOverrides }, resolvedLanguage: "en" }) as ReturnType<typeof settingsModule.useSettings>);
-  spyOn(commandsModule, "usePaneCommands").mockReturnValue([]);
-  spyOn(usageModule, "useUsage").mockReturnValue({ report: null } as ReturnType<typeof usageModule.useUsage>);
-  spyOn(facesModule, "useFacesArrived").mockReturnValue(0);
-  spyOn(voiceModule, "useDictation").mockReturnValue({ shown: false, voice: { state: "idle" }, forget() {} } as unknown as ReturnType<typeof voiceModule.useDictation>);
+  setLocks();
   composerDrafts.set(draftKey, "", "replace");
 });
 
@@ -74,11 +53,6 @@ afterEach(async () => {
   await page.close();
   composerDrafts.set(draftKey, "", "replace");
   mock.restore();
-  for (const [key, descriptor] of saved) {
-    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-    else Reflect.deleteProperty(globalThis, key);
-  }
-  saved.clear();
 });
 
 async function tabWith(draft: string, onSend: (message: string) => ReturnType<ComposerProps["onSend"]> = () => true): Promise<{ sent: string[]; press: () => Promise<void>; disconnect: () => Promise<void>; reconnect: () => Promise<void>; quickReply: () => Promise<string>; unmount: () => Promise<void> }> {
@@ -102,7 +76,7 @@ async function tabWith(draft: string, onSend: (message: string) => ReturnType<Co
 
 it("does not send a draft another tab sent while it held the pane's send lock", async () => {
   const lockManager = locks();
-  setGlobals(lockManager);
+  setLocks(lockManager);
   const tab = await tabWith("deploy");
   let release = (): void => {};
   const other = lockManager.request(lockName, () => new Promise<void>((resolve) => { release = resolve; }));
@@ -130,7 +104,7 @@ it("does not send a draft another tab sent before this one heard of it, without 
 });
 
 it("does not send a draft whose other tab's acknowledgement lands while this tab claims it", async () => {
-  setGlobals(locks());
+  setLocks(locks());
   const tab = await tabWith("deploy");
   data.set(leaseKey, JSON.stringify({ sent: "deploy", at: Date.now() }));
   onRead = (key) => {
@@ -144,7 +118,7 @@ it("does not send a draft whose other tab's acknowledgement lands while this tab
 });
 
 it("settles an acknowledged send as soon as it is acknowledged", async () => {
-  setGlobals(locks());
+  setLocks(locks());
   let acknowledge = (_ok: boolean): void => {};
   const tab = await tabWith("deploy", () => new Promise<boolean>((resolve) => { acknowledge = resolve; }));
   await tab.press();
@@ -156,7 +130,7 @@ it("settles an acknowledged send as soon as it is acknowledged", async () => {
 
 it("does not send a claim that waited for the lock once the terminal disconnected", async () => {
   const lockManager = locks();
-  setGlobals(lockManager);
+  setLocks(lockManager);
   const tab = await tabWith("deploy");
   let release = (): void => {};
   const other = lockManager.request(lockName, () => new Promise<void>((resolve) => { release = resolve; }));
@@ -169,7 +143,7 @@ it("does not send a claim that waited for the lock once the terminal disconnecte
 
 it("does not send a claim that waited for the lock across a disconnect and reconnect", async () => {
   const lockManager = locks();
-  setGlobals(lockManager);
+  setLocks(lockManager);
   const tab = await tabWith("deploy");
   let release = (): void => {};
   const other = lockManager.request(lockName, () => new Promise<void>((resolve) => { release = resolve; }));
@@ -183,7 +157,7 @@ it("does not send a claim that waited for the lock across a disconnect and recon
 
 it("does not send a quick reply that waited for the lock once its composer is gone", async () => {
   const lockManager = locks();
-  setGlobals(lockManager);
+  setLocks(lockManager);
   const tab = await tabWith("");
   let release = (): void => {};
   const other = lockManager.request(lockName, () => new Promise<void>((resolve) => { release = resolve; }));
@@ -196,7 +170,7 @@ it("does not send a quick reply that waited for the lock once its composer is go
 it("sends at once when the browser refuses the lock", async () => {
   refuseLocks = true;
   try {
-    setGlobals(locks());
+    setLocks(locks());
     const tab = await tabWith("deploy");
     await tab.press();
     expect(tab.sent).toEqual(["deploy"]);
@@ -204,7 +178,7 @@ it("sends at once when the browser refuses the lock", async () => {
 });
 
 it("sends a draft no other tab sent, once (control)", async () => {
-  setGlobals(locks());
+  setLocks(locks());
   const tab = await tabWith("deploy");
   await tab.press();
   await tab.press();

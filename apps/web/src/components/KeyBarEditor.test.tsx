@@ -22,22 +22,11 @@ const without = (items: readonly KeyBarItem[], item: KeyBarItem): KeyBarItem[] =
 describe("the key bar editor", () => {
   let page: Page;
   // the real key bar the editor draws watches its own size, a frame at a time
-  const BAR_GLOBALS = ["ResizeObserver", "requestAnimationFrame", "cancelAnimationFrame"] as const;
-  let kept: Map<string, PropertyDescriptor | undefined>;
   beforeEach(() => {
     page = openPage();
-    kept = new Map(BAR_GLOBALS.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
-    Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: page.window.ResizeObserver });
-    Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, value: page.window.requestAnimationFrame.bind(page.window) });
-    Object.defineProperty(globalThis, "cancelAnimationFrame", { configurable: true, value: page.window.cancelAnimationFrame.bind(page.window) });
+    page.setGlobals({ ResizeObserver: page.window.ResizeObserver });
   });
-  afterEach(async () => {
-    await page.close();
-    for (const [name, descriptor] of kept) {
-      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-      else Reflect.deleteProperty(globalThis, name);
-    }
-  });
+  afterEach(() => page.close());
 
   /** the editor on a phone, or on a desktop with `touch: false`, over the settings `saved` before it opens */
   const open = async ({ touch = true, saved = {} }: { touch?: boolean; saved?: Record<string, unknown> } = {}) => {
@@ -510,23 +499,12 @@ describe("the key bar editor", () => {
 
 describe("the Settings key bar layout chooser", () => {
   let page: Page;
-  const BAR_GLOBALS = ["ResizeObserver", "requestAnimationFrame", "cancelAnimationFrame"] as const;
-  let kept: Map<string, PropertyDescriptor | undefined>;
   beforeEach(() => {
     page = openPage();
-    kept = new Map(BAR_GLOBALS.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
-    Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: page.window.ResizeObserver });
-    Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, value: page.window.requestAnimationFrame.bind(page.window) });
-    Object.defineProperty(globalThis, "cancelAnimationFrame", { configurable: true, value: page.window.cancelAnimationFrame.bind(page.window) });
+    page.setGlobals({ ResizeObserver: page.window.ResizeObserver });
     Object.defineProperty(page.window, "matchMedia", { configurable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
   });
-  afterEach(async () => {
-    await page.close();
-    for (const [name, descriptor] of kept) {
-      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-      else Reflect.deleteProperty(globalThis, name);
-    }
-  });
+  afterEach(() => page.close());
 
   const activeOwn: KeyBarItem = { type: "text", text: "active own", enter: true };
   const asideOwn: KeyBarItem = { type: "text", text: "aside own", enter: true };

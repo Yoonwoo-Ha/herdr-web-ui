@@ -1,5 +1,6 @@
+import { stubGlobals, stubProperties } from "./test-helpers.ts";
 import { SocketListeners } from "./socketListeners.fixture.ts";
-import { afterAll, afterEach, beforeAll, expect, it, jest } from "bun:test";
+import { afterAll, beforeAll, expect, it, jest } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { backoffDelay, HerdrSocket, markTyped } from "./ws.ts";
@@ -51,20 +52,30 @@ function reconnectSocket(client: HerdrSocket, previous: FakeSocket): FakeSocket 
   return replacement;
 }
 
-const globals = globalThis as unknown as { WebSocket?: unknown; window?: unknown };
-const before = { WebSocket: globals.WebSocket, window: globals.window };
-beforeAll(() => { globals.WebSocket = FakeSocket; globals.window = globalThis; });
-afterAll(() => { globals.WebSocket = before.WebSocket; globals.window = before.window; });
+let restoreSocket: () => void;
+beforeAll(() => { restoreSocket = stubGlobals({ WebSocket: FakeSocket, window: globalThis }); });
+afterAll(() => restoreSocket());
 
 const snapshot = (features: string[]) => ({ type: "snapshot", snapshot: { workspaces: [], panes: [], agents: [], layouts: [] }, features });
 const secrets = (socket: FakeSocket) => socket.sent.filter((frame) => frame.type === "secret");
 const submissions = (socket: FakeSocket) => socket.sent.filter((frame) => ["submit", "input", "keys"].includes(frame.type));
 
-function timedOutOpening() {
-  const client = new HerdrSocket("ws://test/ws");
+// An omitted snapshot leaves capabilities unknown. An empty list is a known legacy bridge.
+function openSocket(client: HerdrSocket, features?: string[]): FakeSocket {
   client.connect();
   const socket = FakeSocket.last;
   socket.open();
+  if (features) socket.receive(snapshot(features));
+  return socket;
+}
+
+function openedClient(features?: string[]) {
+  const client = new HerdrSocket("ws://test/ws");
+  return { client, socket: openSocket(client, features) };
+}
+
+function timedOutOpening() {
+  const { client, socket } = openedClient();
   socket.receive({ type: "error", code: "timeout", message: "herdr session.snapshot timed out after 10000ms" });
   return { client, socket };
 }
@@ -145,11 +156,7 @@ it.each(["replaced", "recovered"] as const)("ignores a late opening snapshot che
 });
 
 it("refuses clear-and-send on a legacy bridge without sending payload or Enter", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot([]));
+  const { client, socket } = openedClient([]);
   try {
     expect(await client.submit("w1:p1", "chat message", "chat message", false, "immediate", "named draft"))
       .toMatchObject({ ok: false, code: "unsupported" });
@@ -161,10 +168,7 @@ it("refuses clear-and-send on a legacy bridge without sending payload or Enter",
 
 it("sends nothing when the bridge has not said what it supports by the end of the wait (#1591)", async () => {
   jest.useFakeTimers();
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
+  const { client, socket } = openedClient();
   try {
     const result = client.submit("w1:p1", "chat message", "chat message");
     jest.advanceTimersByTime(2_000);
@@ -184,9 +188,7 @@ it("waits for the snapshot when the features frame is not trusted: nothing leave
   jest.useFakeTimers();
   const client = new HerdrSocket("ws://test/ws");
   client.trustFeatures((frame) => frame.herdr_lifetime === "known");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
+  const socket = openSocket(client);
   socket.receive({ type: "features", features: ["submit", "terminal-insert"], connection: "c1", herdr_lifetime: "replaced" });
   try {
     const result = client.submit("w1:p1", "chat message", "chat message");
@@ -203,9 +205,7 @@ it("sends a chat message and an Insert once the server's features frame came, it
   const client = new HerdrSocket("ws://test/ws");
   client.trustFeatures((frame) => frame.herdr_lifetime === "known");
   client.attach("w1:p1", 80, 24);
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
+  const socket = openSocket(client);
   // the snapshot waits on herdr (10 s after a restart, under load); what the server takes does not
   socket.receive({ type: "features", features: ["submit", "input-ready", "terminal-insert"], connection: "c1", herdr_lifetime: "known" });
   socket.receive({ type: "input-ready", pane_id: "w1:p1" });
@@ -226,11 +226,7 @@ it("sends a chat message and an Insert once the server's features frame came, it
 });
 
 it("keeps ordinary immediate sends working on a legacy bridge", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot([]));
+  const { client, socket } = openedClient([]);
   try {
     expect(await client.submit("w1:p1", "chat message", "chat message")).toEqual({ ok: true, unconfirmed: true });
     expect(submissions(socket)).toEqual([{ type: "input", pane_id: "w1:p1", text: "chat message\r" }]);
@@ -240,11 +236,7 @@ it("keeps ordinary immediate sends working on a legacy bridge", async () => {
 });
 
 it("control: a held-copy id on a legacy bridge keeps its existing immediate input behavior", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot([]));
+  const { client, socket } = openedClient([]);
   try {
     expect(await client.submit("w1:p1", "held copy", "held copy", false, "immediate", undefined, false, "stable-copy-id")).toEqual({ ok: true, unconfirmed: true });
     expect(submissions(socket)).toEqual([{ type: "input", pane_id: "w1:p1", text: "held copy\r" }]);
@@ -252,11 +244,7 @@ it("control: a held-copy id on a legacy bridge keeps its existing immediate inpu
 });
 
 it("regression: sends the held-copy id independently of the connection request id", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit"]));
+  const { client, socket } = openedClient(["submit"]);
   try {
     const sent = socket.nextSubmission();
     const result = client.submit("w1:p1", "held copy", "held copy", false, "immediate", undefined, false, "stable-copy-id", 3);
@@ -269,11 +257,7 @@ it("regression: sends the held-copy id independently of the connection request i
 });
 
 it("refuses a held-copy resend combined with Send anyway without sending a frame", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit"]));
+  const { client, socket } = openedClient(["submit"]);
   try {
     const sent = socket.nextSubmission();
     const result = client.submit("w1:p1", "held copy", "held copy", false, "immediate", undefined, true, "combined-copy", 0);
@@ -287,11 +271,7 @@ it("refuses a held-copy resend combined with Send anyway without sending a frame
 });
 
 it("delivers partial clear outcomes unchanged and never retries the submission", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit"]));
+  const { client, socket } = openedClient(["submit"]);
   try {
     const sent = socket.nextSubmission();
     const result = client.submit("w1:p1", "keep composer text", "keep composer text", false, "immediate", "named draft");
@@ -306,10 +286,7 @@ it("delivers partial clear outcomes unchanged and never retries the submission",
 });
 
 it("waits for the bridge's pending-input capability before sending an explicit next turn", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
+  const { client, socket } = openedClient();
   expect(client.canQueueMessages()).toBe(false);
   const result = client.submit("w1:p1", "next turn", "\x1b[200~next turn\x1b[201~", false, "queue");
   await Promise.resolve();
@@ -326,11 +303,7 @@ it("waits for the bridge's pending-input capability before sending an explicit n
 
 it("refuses queued delivery on older bridges without writing its text or a fallback key", async () => {
   for (const features of [[], ["submit"], ["pending-input"]]) {
-    const client = new HerdrSocket("ws://test/ws");
-    client.connect();
-    const socket = FakeSocket.last;
-    socket.open();
-    socket.receive(snapshot(features));
+    const { client, socket } = openedClient(features);
     expect(client.canQueueMessages()).toBe(false);
     expect(await client.submit("w1:p1", "keep this draft", "keep this draft", false, "queue")).toMatchObject({ ok: false, code: "pending_input_unsupported" });
     expect(submissions(socket)).toEqual([]);
@@ -340,11 +313,7 @@ it("refuses queued delivery on older bridges without writing its text or a fallb
 
 it("holds a message for Send now on bridges that list pending-hold, and queues it on older ones", async () => {
   for (const [features, delivery] of [[["submit", "pending-input"], "queue"], [["submit", "pending-input", "pending-hold"], "hold"]] as const) {
-    const client = new HerdrSocket("ws://test/ws");
-    client.connect();
-    const socket = FakeSocket.last;
-    socket.open();
-    socket.receive(snapshot([...features]));
+    const { client, socket } = openedClient([...features]);
     expect(client.canHoldMessages()).toBe(delivery === "hold");
     const result = client.submit("w1:p1", "later", "later", false, "hold");
     for (let turn = 0; turn < 10 && submissions(socket).length === 0; turn++) await Promise.resolve();
@@ -358,10 +327,7 @@ it("holds a message for Send now on bridges that list pending-hold, and queues i
 
 it("refuses a hold-only message on bridges without pending-hold, writing nothing", async () => {
   for (const features of [["submit", "pending-input"], ["submit"], []]) {
-    const client = new HerdrSocket("ws://test/ws");
-    client.connect();
-    const socket = FakeSocket.last;
-    socket.open();
+    const { client, socket } = openedClient();
     const result = client.submit("w1:p1", "keep this draft", "keep this draft", false, "hold", undefined, false, undefined, undefined, false, true);
     socket.receive(snapshot(features));
     let settled = false;
@@ -372,11 +338,7 @@ it("refuses a hold-only message on bridges without pending-hold, writing nothing
     expect(socket.sent.filter((frame) => JSON.stringify(frame).includes("keep this draft"))).toEqual([]);
     client.close();
   }
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit", "pending-input", "pending-hold"]));
+  const { client, socket } = openedClient(["submit", "pending-input", "pending-hold"]);
   const result = client.submit("w1:p1", "later", "later", false, "hold", undefined, false, undefined, undefined, false, true);
   for (let turn = 0; turn < 10 && submissions(socket).length === 0; turn++) await Promise.resolve();
   expect(submissions(socket)).toEqual([{ type: "submit", id: 1, pane_id: "w1:p1", text: "later", payload: "later", delivery: "hold" }]);
@@ -386,10 +348,7 @@ it("refuses a hold-only message on bridges without pending-hold, writing nothing
 });
 
 it("decides a hold once the snapshot arrives, so a Send before it still holds", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
+  const { client, socket } = openedClient();
   const result = client.submit("w1:p1", "later", "later", false, "hold");
   await Promise.resolve();
   expect(submissions(socket)).toEqual([]);
@@ -402,11 +361,7 @@ it("decides a hold once the snapshot arrives, so a Send before it still holds", 
 });
 
 it("accepts an owner-only pending item as the submit receipt when its separate ACK was lost", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit", "pending-input"]));
+  const { client, socket } = openedClient(["submit", "pending-input"]);
   const result = client.submit("w1:p1", "one accepted message", "one accepted message", false, "queue");
   for (let turn = 0; turn < 10 && submissions(socket).length === 0; turn++) await Promise.resolve();
   const pending: PendingMessage = { id: "pending-1", request_id: 1, text: "one accepted message", state: "queued", created_at: "2026-10-06T00:00:00Z" };
@@ -418,11 +373,7 @@ it("accepts an owner-only pending item as the submit receipt when its separate A
 });
 
 it("matches live queue receipts only to queued submits for the same captured pane", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit", "pending-input"]));
+  const { client, socket } = openedClient(["submit", "pending-input"]);
   const queued = client.submit("w1:p1", "queued", "queued", false, "queue");
   const immediate = client.submit("w1:p1", "immediate", "immediate");
   const action = client.pendingAction("w1:p1", "pending-other", "steer");
@@ -448,15 +399,9 @@ it("matches live queue receipts only to queued submits for the same captured pan
 
 it("ignores a receipt from an old socket even when its request ID matches a new connection's queued submit", async () => {
   const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const old = FakeSocket.last;
-  old.open();
-  old.receive(snapshot(["submit", "pending-input"]));
+  const old = openSocket(client, ["submit", "pending-input"]);
   old.disconnect();
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit", "pending-input"]));
+  const socket = openSocket(client, ["submit", "pending-input"]);
   let settled = false;
   const result = client.submit("w1:p1", "new connection", "new connection", false, "queue");
   void result?.then(() => { settled = true; });
@@ -471,11 +416,7 @@ it("ignores a receipt from an old socket even when its request ID matches a new 
 });
 
 it("steers or discards an opaque pending ID once and waits for its action acknowledgement", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit", "pending-input"]));
+  const { client, socket } = openedClient(["submit", "pending-input"]);
   for (const [index, [action, withdrawalOnly]] of ([["steer", false], ["discard", false], ["discard", true]] as const).entries()) {
     const sent = new Promise<Record<string, unknown>>((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error("no pending-action frame")), 1_000);
@@ -525,10 +466,7 @@ it.each(["queued", "held", "unsupported", "sent"] as const)("keeps Stop's second
     return null;
   }
   try {
-    client.connect();
-    const socket = FakeSocket.last;
-    socket.open();
-    socket.receive(snapshot(mode === "unsupported" ? ["submit"] : ["submit", "pending-input"]));
+    const socket = openSocket(client, mode === "unsupported" ? ["submit"] : ["submit", "pending-input"]);
     renderToStaticMarkup(createElement(Composer));
     stop?.();
     expect(sent).toEqual(["\u001b"]);
@@ -560,11 +498,7 @@ it.each(["queued", "held", "unsupported", "sent"] as const)("keeps Stop's second
 });
 
 it("requires acknowledgement kind and target to match, so pending results cannot confirm an immediate submit or secret", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit", "pending-input", "secret-input"]));
+  const { client, socket } = openedClient(["submit", "pending-input", "secret-input"]);
   const immediate = client.submit("w1:p1", "immediate", "immediate");
   const secret = client.sendSecret("w1:p1", "Password:", "private", () => true);
   const action = client.pendingAction("w1:p1", "pending-1", "steer");
@@ -590,11 +524,7 @@ it("requires acknowledgement kind and target to match, so pending results cannot
 });
 
 it("refuses unsupported pending actions and never replays an action after disconnect", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit"]));
+  const { client, socket } = openedClient(["submit"]);
   expect(await client.pendingAction("w1:p1", "pending-1", "steer")).toMatchObject({ ok: false, code: "pending_input_unsupported" });
   expect(socket.sent.filter((frame) => frame.type === "pending-action")).toEqual([]);
   socket.receive(snapshot(["submit", "pending-input"]));
@@ -603,10 +533,7 @@ it("refuses unsupported pending actions and never replays an action after discon
   socket.disconnect();
   expect(await result).toMatchObject({ ok: false, code: "disconnected" });
   expect(client.pendingAction("w1:p1", "pending-1", "discard")).toBeNull();
-  client.connect();
-  const reconnect = FakeSocket.last;
-  reconnect.open();
-  reconnect.receive(snapshot(["submit", "pending-input"]));
+  const reconnect = openSocket(client, ["submit", "pending-input"]);
   expect(reconnect.sent.map((frame) => frame.type)).toEqual(["role"]);
   client.setMode("observe");
   expect(client.pendingAction("w1:p1", "pending-1", "steer")).toBeNull();
@@ -614,10 +541,7 @@ it("refuses unsupported pending actions and never replays an action after discon
 });
 
 it("settles a pending action whose connection dropped before it was sent as not transmitted (regression #541)", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
+  const { client, socket } = openedClient();
   const result = client.pendingAction("w1:p1", "pending-1", "steer");
   const submit = client.submit("w1:p1", "held copy", "held copy", false, "immediate", undefined, false, "pending-2", 0);
   socket.disconnect();
@@ -629,11 +553,7 @@ it("settles a pending action whose connection dropped before it was sent as not 
 
 it("keeps existing Enter submits and the older bridge's input fallback compatible", async () => {
   for (const features of [[], ["submit"], ["submit", "pending-input"]]) {
-    const client = new HerdrSocket("ws://test/ws");
-    client.connect();
-    const socket = FakeSocket.last;
-    socket.open();
-    socket.receive(snapshot(features));
+    const { client, socket } = openedClient(features);
     const result = client.submit("w1:p1", "steer now", "steer now", true);
     for (let turn = 0; turn < 10 && submissions(socket).length === 0; turn++) await Promise.resolve();
     if (features.includes("submit")) {
@@ -656,10 +576,7 @@ const lookupOn = (socket: FakeSocket) => new Promise<FakeSocket["sent"][number]>
   });
 });
 const receiptHost = (client: HerdrSocket): FakeSocket => {
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit", "task-receipts"]));
+  const socket = openSocket(client, ["submit", "task-receipts"]);
   return socket;
 };
 
@@ -732,10 +649,7 @@ it("asks about no send the PC answered, and about none once the socket is closed
 
 it("never replays a queued submit after disconnecting, including before its capability snapshot arrives", async () => {
   for (const known of [false, true]) {
-    const client = new HerdrSocket("ws://test/ws");
-    client.connect();
-    const socket = FakeSocket.last;
-    socket.open();
+    const { client, socket } = openedClient();
     client.attach("w1:p1", 80, 24);
     if (known) socket.receive(snapshot(["submit", "pending-input"]));
     const key = crypto.randomUUID();
@@ -746,10 +660,7 @@ it("never replays a queued submit after disconnecting, including before its capa
     expect(await result).toMatchObject({ ok: false, code: known ? "disconnected" : "not_transmitted" });
     expect(client.canQueueMessages()).toBe(false);
     expect(client.submit("w1:p1", "offline", "offline", false, "queue")).toBeNull();
-    client.connect();
-    const reconnect = FakeSocket.last;
-    reconnect.open();
-    reconnect.receive(snapshot(["submit", "pending-input"]));
+    const reconnect = openSocket(client, ["submit", "pending-input"]);
     await Promise.resolve();
     expect(reconnect.sent.map((frame) => frame.type)).toEqual(["role", "attach"]);
     expect(submissions(socket).length).toBe(known ? 1 : 0);
@@ -768,10 +679,7 @@ it("never replays a queued submit after disconnecting, including before its capa
 });
 
 it("sends no submit while observing, including a role change while waiting for the snapshot", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
+  const { client, socket } = openedClient();
   const pending = client.submit("w1:p1", "not while observing", "not while observing", false, "queue");
   client.setMode("observe");
   socket.receive(snapshot(["submit", "pending-input"]));
@@ -783,10 +691,7 @@ it("sends no submit while observing, including a role change while waiting for t
 });
 
 it("applies a server-forced observe acknowledgement before a pending submit wakes on the first snapshot", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
+  const { client, socket } = openedClient();
   const pending = client.submit("w1:p1", "keep this draft", "keep this draft", false, "queue");
   socket.receive({ type: "role-ack", mode: "observe" });
   socket.receive(snapshot(["submit", "pending-input"]));
@@ -803,10 +708,7 @@ it("applies a server-forced observe acknowledgement before a pending submit wake
 });
 
 it("sends a secret entered before the reconnect's snapshot arrived, once the snapshot lists masked input", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
+  const { client, socket } = openedClient();
   const result = client.sendSecret("w1:p1", "Password:", "hunter2", () => true);
   expect(result).not.toBeNull();
   await Promise.resolve();
@@ -971,11 +873,7 @@ it("sends a secret for a prompt of the wider set as a secret to a bridge that ta
 });
 
 it("answers unsupported, sending nothing, when the snapshot lists no masked input", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit"]));
+  const { client, socket } = openedClient(["submit"]);
   expect(await client.sendSecret("w1:p1", "Password:", "hunter2", () => true)).toMatchObject({ ok: false, code: "unsupported" });
   expect(secrets(socket)).toEqual([]);
   client.close();
@@ -984,11 +882,7 @@ it("answers unsupported, sending nothing, when the snapshot lists no masked inpu
 const zstdFrame = (text: string) => Buffer.from(Bun.zstdCompressSync(Buffer.from(text))).toString("base64");
 
 it("decodes zstd output as text only if a listener reads data, preserving a leading U+FEFF", () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit"]));
+  const { client, socket } = openedClient(["submit"]);
   client.attach("w1:p1", 80, 24);
   const text = "\uFEFF한글 출력 🚀 ".repeat(50);
   const zstd = zstdFrame(text);
@@ -1018,11 +912,7 @@ it("decodes zstd output as text only if a listener reads data, preserving a lead
 });
 
 it("offers zstd on attach and hands its listeners a zstd frame's output as text, in the order the frames came, beside an older server's plain frames", () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit"]));
+  const { client, socket } = openedClient(["submit"]);
   client.attach("w1:p1", 80, 24);
   expect(socket.sent.at(-1)).toMatchObject({ type: "attach", flow_control: "ack", compress: "zstd" });
   const seen: unknown[] = [];
@@ -1039,27 +929,24 @@ it("offers zstd on attach and hands its listeners a zstd frame's output as text,
   client.close();
 });
 
-it("draws nothing of a zstd frame that will not decode and drops the connection, so the pane attaches again for a fresh replay", () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit"]));
-  client.attach("w1:p1", 80, 24);
-  const seen: unknown[] = [];
-  client.on((message) => { if (message.type === "pty-data") seen.push(message); });
-  socket.receive({ type: "pty-data", pane_id: "w1:p1", data: "", zstd: Buffer.from("plain terminal text").toString("base64"), flow: { stream_id: "s1", offset: 19 } });
-  expect(seen).toEqual([]);
-  expect(socket.readyState).toBe(3);
-  client.close();
+it.each([
+  ["invalid base64", "!", 10],
+  ["uncompressed text", Buffer.from("plain terminal text").toString("base64"), 19],
+  ["a truncated frame", Buffer.from(zstdFrame("hello world\r\n".repeat(100)), "base64").subarray(0, -1).toString("base64"), 1_300],
+] as const)("drops the connection without drawing or ending the pane on %s in zstd output", (_, zstd, offset) => {
+  const { client, socket } = openedClient(["submit"]);
+  try {
+    client.attach("w1:p1", 80, 24);
+    const seen: string[] = [];
+    client.on(({ type }) => { if (type === "pty-data" || type === "pty-exit") seen.push(type); });
+    socket.receive({ type: "pty-data", pane_id: "w1:p1", data: "", zstd, flow: { stream_id: "s1", offset } });
+    expect(seen).toEqual([]);
+    expect(socket.readyState).toBe(3);
+  } finally { client.close(); }
 });
 
 it("drops a let-go pane's compressed output still in flight and keeps the connection and the other panes", () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit"]));
+  const { client, socket } = openedClient(["submit"]);
   client.attach("w1:old", 80, 24);
   client.attach("w1:other", 80, 24);
   const seen: string[] = [];
@@ -1075,11 +962,7 @@ it("drops a let-go pane's compressed output still in flight and keeps the connec
 });
 
 it("draws nothing of a stream that first shows up while its pane is let go, even once the pane is attached again", () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit"]));
+  const { client, socket } = openedClient(["submit"]);
   client.attach("w1:p1", 80, 24);
   client.detach("w1:p1");
   const seen: unknown[] = [];
@@ -1093,43 +976,8 @@ it("draws nothing of a stream that first shows up while its pane is let go, even
   client.close();
 });
 
-it("attaches again when a frame's zstd is not even base64", () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit"]));
-  client.attach("w1:p1", 80, 24);
-  const seen: string[] = [];
-  client.on((message) => { if (message.type === "pty-data" || message.type === "pty-exit") seen.push(message.type); });
-  socket.receive({ type: "pty-data", pane_id: "w1:p1", data: "", zstd: "!", flow: { stream_id: "s1", offset: 10 } });
-  expect(socket.readyState).toBe(3);
-  expect(seen).toEqual([]);
-  client.close();
-});
-
-it("attaches again when a zstd frame decodes to fewer bytes than its offset moved by", () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit"]));
-  client.attach("w1:p1", 80, 24);
-  const seen: unknown[] = [];
-  client.on((message) => { if (message.type === "pty-data" || message.type === "pty-exit") seen.push(message); });
-  const whole = Buffer.from(zstdFrame("hello world\r\n".repeat(100)), "base64");
-  socket.receive({ type: "pty-data", pane_id: "w1:p1", data: "", zstd: whole.subarray(0, -1).toString("base64"), flow: { stream_id: "s1", offset: 1_300 } });
-  expect(seen).toEqual([]);
-  expect(socket.readyState).toBe(3);
-  client.close();
-});
-
 it("requires attachment readiness and never replays held input after a detach", () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit", "input-ready"]));
+  const { client, socket } = openedClient(["submit", "input-ready"]);
   client.attach("w1:p1", 80, 24);
   expect(client.sendInput("w1:p1", "lost?")).toBe(false);
   expect(client.sendKeys("w1:p1", ["ctrl+alt+shift+left"])).toBe(false);
@@ -1154,11 +1002,7 @@ it("requires attachment readiness and never replays held input after a detach", 
 });
 
 it("marks only the composer's Stop as a Stop on the wire", () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit", "input-ready"]));
+  const { client, socket } = openedClient(["submit", "input-ready"]);
   client.attach("w1:p1", 80, 24);
   socket.receive({ type: "input-ready", pane_id: "w1:p1" });
   expect(client.sendInput("w1:p1", "\u001b")).toBe(true);
@@ -1184,10 +1028,7 @@ it("takes a held pane only from a server that knows how, while interacting with 
   old.close();
 
   const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  let socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit", "input-ready", "take-over"]));
+  let socket = openSocket(client, ["submit", "input-ready", "take-over"]);
   expect(client.takeOver("w1:p1")).toBe(false);
   client.attach("w1:p1", 80, 24);
   expect(client.takeOver("w1:p1")).toBe(true);
@@ -1242,10 +1083,7 @@ it("tells its listeners each size it sends for a pane, and not one it skips", ()
 });
 
 it("marks the grid announced to an attach that keeps the size, and no later frame or a sizing attach's", () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
+  const { client, socket } = openedClient();
   const seen: string[] = [];
   const off = client.on((message) => { if (message.type === "pane-geometry") seen.push(`${message.pane_id} ${message.cols}x${message.rows} ${client.announced(message)}`); });
   try {
@@ -1275,10 +1113,7 @@ it("marks the grid announced to an attach that keeps the size, and no later fram
 });
 
 it("offers the current local grid immediately before explicit Windows fit takeover", () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
+  const { client, socket } = openedClient();
   try {
     const pane = "w1:p1";
     socket.receive(snapshot(["input-ready", "take-over"]));
@@ -1296,9 +1131,7 @@ it("offers the current local grid immediately before explicit Windows fit takeov
 
 it("reattaches a newly shown pane at its own size before the server offers Windows fit", () => {
   const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  let socket = FakeSocket.last;
-  socket.open();
+  let socket = openSocket(client);
   try {
     const pane = "w1:p1";
     client.attach(pane, 120, 40, true, true);
@@ -1315,9 +1148,7 @@ it("reattaches a newly shown pane at its own size before the server offers Windo
 
 it("requests a fresh native fit after release, never by an observer or a replayed takeover", () => {
   const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  let socket = FakeSocket.last;
-  socket.open();
+  let socket = openSocket(client);
   try {
     const pane = "w1:p1";
     client.attach(pane, 40, 15, true, true);
@@ -1343,10 +1174,7 @@ it("requests a fresh native fit after release, never by an observer or a replaye
 });
 
 it("does not reclaim native fit on a late offer after the terminal releases its grid again", () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
+  const { client, socket } = openedClient();
   try {
     const pane = "w1:p1";
     client.attach(pane, 40, 15, true, true);
@@ -1361,9 +1189,7 @@ it("does not reclaim native fit on a late offer after the terminal releases its 
 
 it("releases the shared grid once when the chat lens covers a terminal this tab sized, never replayed", () => {
   const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  let socket = FakeSocket.last;
-  socket.open();
+  let socket = openSocket(client);
   const releases = () => socket.sent.filter((m) => m.type === "release-size");
   const lastAttach = () => socket.sent.filter((m) => m.type === "attach").at(-1);
   client.attach("w1:p1", 40, 20, true);
@@ -1410,9 +1236,7 @@ it("says a pane keeps the pty's size only while it is attached and does not size
 
 it("keeps a visible unfocused grid while changing only its reconnect policy", () => {
   const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  let socket = FakeSocket.last;
-  socket.open();
+  let socket = openSocket(client);
   const releases = () => socket.sent.filter((m) => m.type === "release-size");
   try {
     client.attach("w1:p1", 120, 40);
@@ -1434,9 +1258,7 @@ it("keeps a visible unfocused grid while changing only its reconnect policy", ()
 
 it("releases the shared grid once when a hidden terminal returns directly to Chat", () => {
   const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  let socket = FakeSocket.last;
-  socket.open();
+  let socket = openSocket(client);
   const releases = () => socket.sent.filter((m) => m.type === "release-size");
   try {
     client.attach("w1:p1", 53, 33);
@@ -1461,9 +1283,7 @@ it("releases the shared grid once when a hidden terminal returns directly to Cha
 
 it("sends no resize for a pane it let go of, and does not attach it again on a reconnect", () => {
   const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  let socket = FakeSocket.last;
-  socket.open();
+  let socket = openSocket(client);
   client.attach("w1:p1", 100, 30);
   // a tab out of use lets go of its pane: herdr gives the pane back to its own TUI
   client.detach("w1:p1");
@@ -1482,9 +1302,7 @@ it("watches a pane it let go of only on a server that can, again after a reconne
   const client = new HerdrSocket("ws://test/ws");
   const ended: string[] = [];
   client.on((message) => { if (message.type === "watch-end") ended.push(message.pane_id); });
-  client.connect();
-  let socket = FakeSocket.last;
-  socket.open();
+  let socket = openSocket(client);
   expect(client.watch("w1:p1", 100, 30)).toBe(true);
   expect(socket.sent.filter((m) => m.type === "watch")).toEqual([]);
   socket.receive(snapshot(["watch"]));
@@ -1526,10 +1344,7 @@ const watchClient = (features = ["watch", "ping"]) => {
   const client = new HerdrSocket("ws://test/ws");
   const ended: string[] = [];
   client.on((message) => { if (message.type === "watch-end") ended.push(message.pane_id); });
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(features));
+  const socket = openSocket(client, features);
   const frames = () => socket.sent.filter((m) => m.type === "watch" || m.type === "unwatch");
   return { client, ended, socket, frames };
 };
@@ -1638,9 +1453,7 @@ it("tracks no superseded end on a bridge without ping: a replaced view's late en
 it("restores watches and chat interest once per connection: on the features frame, not again on the snapshot", () => {
   const client = new HerdrSocket("ws://test/ws");
   client.trustFeatures(() => true);
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
+  const socket = openSocket(client);
   expect(client.watch("w1:p1", 100, 30)).toBe(true);
   socket.receive({ type: "features", features: ["watch", "submit"], connection: "c1" });
   expect(socket.sent.filter((m) => m.type === "watch")).toEqual([{ type: "watch", pane_id: "w1:p1", cols: 100, rows: 30 }]);
@@ -1652,10 +1465,7 @@ it("restores watches and chat interest once per connection: on the features fram
 
 it("lets a pane replace a background reconnect's attach with a watch before replay", () => {
   const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  let socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["watch"]));
+  let socket = openSocket(client, ["watch"]);
   client.attach("w1:p1", 140, 40);
   client.attach("w1:p2", 100, 30);
   const off = client.onBeforeReplay(() => {
@@ -1691,9 +1501,7 @@ it("discovers watch support anew before each connection's attach replay", () => 
   const capabilities: boolean[] = [];
   client.onBeforeReplay(() => capabilities.push(client.canWatch()));
   try {
-    client.connect();
-    let socket = FakeSocket.last;
-    socket.open();
+    let socket = openSocket(client);
     expect(client.canWatch()).toBe(true);
     socket.receive(snapshot([]));
     expect(client.canWatch()).toBe(false);
@@ -1715,9 +1523,7 @@ it("keeps a pane's scrollback in the browser only for a server that says it has 
   const seen: boolean[] = [];
   const off = client.on((message) => { if (message.type === "features") seen.push(client.hasTerminalHistory()); });
   try {
-    client.connect();
-    let socket = FakeSocket.last;
-    socket.open();
+    let socket = openSocket(client);
     expect(client.hasTerminalHistory()).toBe(false);
     socket.receive({ type: "features", features: ["submit", "terminal-history"], connection: "c1" });
     expect(seen).toEqual([true]);
@@ -1768,9 +1574,7 @@ it("reads the input ledger only where every forwarding PC on the way vouched for
 
   const client = new HerdrSocket("ws://test/ws");
   try {
-    client.connect();
-    const socket = FakeSocket.last;
-    socket.open();
+    const socket = openSocket(client);
     client.attach("w1:p1", 80, 24);
     expect(client.paneWrites("w1:p1")).toBeUndefined();
     socket.receive({ type: "pty-data", pane_id: "w1:p1", data: "a", writes: { through: 3, foreign: true, unknown: true } });
@@ -1830,9 +1634,7 @@ it("sends lease frames only on an open connection whose PC grants the lease", ()
   try {
     const request = { type: "lease-request", pane_id: "w1:p1", id: 1 } as const;
     expect(client.sendLease(request)).toBe(false);
-    client.connect();
-    const socket = FakeSocket.last;
-    socket.open();
+    const socket = openSocket(client);
     socket.receive({ type: "features", connection: "c1", features: ["submit"] });
     expect(client.sendLease(request)).toBe(false);
     socket.receive({ type: "features", connection: "c1", features: ["submit", "input-ledger", "typing-lease"] });
@@ -1847,9 +1649,7 @@ it("delivers a frame whose writes is no stamp without it, and a stamp as it came
   const heard: unknown[] = [];
   client.on((message) => { if (message.type === "pty-data") heard.push(message); });
   try {
-    client.connect();
-    const socket = FakeSocket.last;
-    socket.open();
+    const socket = openSocket(client);
     client.attach("w1:p1", 80, 24);
     socket.receive({ type: "pty-data", pane_id: "w1:p1", data: "a", writes: { through: 6, foreign: false } });
     socket.receive({ type: "pty-data", pane_id: "w1:p1", data: "b", writes: { through: 7, foreign: true } });
@@ -1867,9 +1667,7 @@ it("types a plain arrow as xterm encodes it only for a server whose attach carri
   let trusted = false;
   client.trustFeatures(() => trusted);
   try {
-    client.connect();
-    let socket = FakeSocket.last;
-    socket.open();
+    let socket = openSocket(client);
     // nothing known yet: an arrow stays a named key, as on every bridge before this
     expect(client.typesArrows()).toBe(false);
     // it decides what is sent: a features frame not trusted yet does not say it, its snapshot does
@@ -1956,26 +1754,20 @@ it("tells the server whether the page is in use: on connect, on a change, and ag
   const presence = (socket: FakeSocket) => socket.sent.filter((frame) => frame.type === "presence");
   const client = new HerdrSocket("ws://test/ws");
   client.setPresence(true);
-  client.connect();
-  const first = FakeSocket.last;
-  first.open();
+  const first = openSocket(client);
   expect(first.sent.map((frame) => frame.type)).toEqual(["role", "presence"]);
   client.setPresence(true);
   client.setPresence(false);
   expect(presence(first)).toEqual([{ type: "presence", active: true }, { type: "presence", active: false }]);
   first.disconnect();
-  client.connect();
-  const second = FakeSocket.last;
-  second.open();
+  const second = openSocket(client);
   expect(presence(second)).toEqual([{ type: "presence", active: false }]);
   client.close();
 });
 
 it("reconnects at once when the page wakes instead of waiting out the backoff, and starts the backoff over", () => {
   const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const first = FakeSocket.last;
-  first.open();
+  const first = openSocket(client);
   first.disconnect();
   for (let attempt = 0; attempt < 5; attempt++) {
     client.wake();
@@ -2161,10 +1953,7 @@ it("schedules the first jittered reconnect, at the 4s step, at the top of its wi
 });
 
 it("does not wake a connection whose output stopped, nor one that was closed", () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
+  const { client, socket } = openedClient();
   (socket as unknown as { emit(type: string, event: unknown): void }).emit("close", { code: OUTPUT_STALLED_CLOSE_CODE });
   client.wake();
   expect(FakeSocket.last).toBe(socket);
@@ -2206,9 +1995,7 @@ it("connects at once when the page wakes with a closed socket and no reconnect w
   const client = new HerdrSocket("ws://test/ws");
   let disconnects = 0;
   client.onDisconnect(() => { disconnects++; });
-  client.connect();
-  const frozen = FakeSocket.last;
-  frozen.open();
+  const frozen = openSocket(client);
   // the page froze: the socket died and its close event has not run, so no reconnect is scheduled
   frozen.close();
   client.wake();
@@ -2230,9 +2017,7 @@ it("leaves a CLOSING socket to its close event on wake, so the server's output-s
   const client = new HerdrSocket("ws://test/ws");
   const errors: string[] = [];
   client.on((message) => { if (message.type === "error") errors.push(message.code); });
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
+  const socket = openSocket(client);
   socket.closing();
   client.wake();
   expect(FakeSocket.last).toBe(socket);
@@ -2244,11 +2029,7 @@ it("leaves a CLOSING socket to its close event on wake, so the server's output-s
 });
 
 it("still delivers a submit-result that arrives while a woken socket is closing", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit"]));
+  const { client, socket } = openedClient(["submit"]);
   try {
     const sent = socket.nextSubmission();
     const result = client.submit("w1:p1", "hello", "hello");
@@ -2266,9 +2047,7 @@ it("stops output when the late close event of a socket wake() already ended says
   const client = new HerdrSocket("ws://test/ws");
   const errors: string[] = [];
   client.on((message) => { if (message.type === "error") errors.push(message.code); });
-  client.connect();
-  const frozen = FakeSocket.last;
-  frozen.open();
+  const frozen = openSocket(client);
   frozen.close();
   client.wake();
   const replacement = FakeSocket.last;
@@ -2317,19 +2096,41 @@ it("lets a slow handshake connect: each attempt given up doubles the next deadli
 function liveClient(features: string[]): { client: HerdrSocket; socket: FakeSocket } {
   const client = new HerdrSocket("ws://test/ws");
   client.attach("w1:p1", 100, 30);
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["input-ready", ...features]));
+  const socket = openSocket(client, ["input-ready", ...features]);
   socket.receive({ type: "input-ready", pane_id: "w1:p1" });
   return { client, socket };
 }
 const pings = (socket: FakeSocket) => socket.sent.filter((frame) => frame.type === "ping");
 
-it("drops an open socket that answers no ping, reconnects at once and replays the attach", async () => {
+function networkClient() {
+  const network = networkSwitch();
+  return { network, ...liveClient(["submit", "ping"]), restore: network.restore };
+}
+
+function pageClient(features: string[]) {
+  const page = fakePage();
+  return { page, ...liveClient(features), restore: page.restore };
+}
+
+type TimedClient = { client: HerdrSocket; restore?: () => void };
+
+async function withTimedClient<T extends TimedClient>(
+  open: () => T, check: (fixture: T) => void | Promise<void>,
+) {
   jest.useFakeTimers();
-  const { client, socket } = liveClient(["submit", "ping"]);
   try {
+    const fixture = open();
+    try {
+      const result = check(fixture);
+      if (result) await result;
+    } finally {
+      try { fixture.client.close(); } finally { fixture.restore?.(); }
+    }
+  } finally { jest.useRealTimers(); }
+}
+
+it("drops an open socket that answers no ping, reconnects at once and replays the attach", () => {
+  return withTimedClient(() => liveClient(["submit", "ping"]), async ({ client, socket }) => {
     let disconnects = 0;
     client.onDisconnect(() => { disconnects++; });
     const result = client.submit("w1:p1", "sent before the wake", "sent before the wake");
@@ -2358,10 +2159,7 @@ it("drops an open socket that answers no ping, reconnects at once and replays th
     socket.disconnect();
     expect(disconnects).toBe(1);
     expect(client.connected).toBe(true);
-  } finally {
-    client.close();
-    jest.useRealTimers();
-  }
+  });
 });
 
 it("gives up the reads still in flight when a connection found dead is replaced", async () => {
@@ -2396,9 +2194,7 @@ it("gives up the reads still in flight when a connection found dead is replaced"
 });
 
 it("keeps typing out of the socket while a probe waits, and takes it again only when its pong comes back", () => {
-  jest.useFakeTimers();
-  const { client, socket } = liveClient(["submit", "ping"]);
-  try {
+  return withTimedClient(() => liveClient(["submit", "ping"]), ({ client, socket }) => {
     expect(client.sendInput("w1:p1", "a")).toBe(true);
     expect(pings(socket)).toEqual([{ type: "ping", id: 1 }]);
     client.wake();
@@ -2420,24 +2216,18 @@ it("keeps typing out of the socket while a probe waits, and takes it again only 
     jest.advanceTimersByTime(10_000);
     expect(FakeSocket.last).toBe(socket);
     expect(socket.readyState).toBe(FakeSocket.OPEN);
-  } finally {
-    client.close();
-    jest.useRealTimers();
-  }
+  });
 });
 
 /** The browser's network state as navigator.onLine reads it, until restored. */
 function networkSwitch(): { set: (online: boolean) => void; restore: () => void } {
   let online = true;
-  Object.defineProperty(navigator, "onLine", { configurable: true, get: () => online });
-  return { set: (next) => { online = next; }, restore: () => { Reflect.deleteProperty(navigator, "onLine"); } };
+  const restore = stubProperties(navigator, { get onLine() { return online; } });
+  return { set: (next) => { online = next; }, restore };
 }
 
-it("keeps what is typed while the network is gone out of the socket, which would deliver it after the reconnect", async () => {
-  jest.useFakeTimers();
-  const network = networkSwitch();
-  const { client, socket } = liveClient(["submit", "ping"]);
-  try {
+it("keeps what is typed while the network is gone out of the socket, which would deliver it after the reconnect", () => {
+  return withTimedClient(networkClient, async ({ client, socket, network }) => {
     expect(client.sendInput("w1:p1", "once")).toBe(true);
     socket.receive({ type: "pong", id: 1 });
     // the socket still reads OPEN, and what it takes now waits in the browser until the network is back;
@@ -2458,11 +2248,7 @@ it("keeps what is typed while the network is gone out of the socket, which would
     await settle();
     expect(client.canInput("w1:p1")).toBe(true);
     expect(submissions(socket)).toEqual([{ type: "input", pane_id: "w1:p1", text: "once" }, expect.objectContaining({ type: "submit", text: "message" })]);
-  } finally {
-    client.close();
-    network.restore();
-    jest.useRealTimers();
-  }
+  });
 });
 
 it("never queues typing refused while the socket is closed: the connection that replaces it carries none of it", () => {
@@ -2544,10 +2330,7 @@ it("takes no typing while the network is gone over a remote connection until it 
 });
 
 it("reopens input after the network is back only on the pong of a ping sent once it went, not of a probe begun before", () => {
-  jest.useFakeTimers();
-  const network = networkSwitch();
-  const { client, socket } = liveClient(["submit", "ping"]);
-  try {
+  return withTimedClient(networkClient, ({ client, socket, network }) => {
     // a probe in flight while still online (a wake, the idle check, the network's last flap)
     client.wake();
     expect(pings(socket)).toEqual([{ type: "ping", id: 1 }]);
@@ -2563,18 +2346,11 @@ it("reopens input after the network is back only on the pong of a ping sent once
     socket.receive({ type: "pong", id: 2 });
     expect(client.canInput("w1:p1")).toBe(true);
     expect(submissions(socket)).toEqual([]);
-  } finally {
-    client.close();
-    network.restore();
-    jest.useRealTimers();
-  }
+  });
 });
 
 it("lets a probe answer only for the outage it was sent in, when the network goes again before its pong", () => {
-  jest.useFakeTimers();
-  const network = networkSwitch();
-  const { client, socket } = liveClient(["submit", "ping"]);
-  try {
+  return withTimedClient(networkClient, ({ client, socket, network }) => {
     network.set(false);
     globalThis.dispatchEvent(new Event("offline"));
     expect(pings(socket)).toEqual([{ type: "ping", id: 1 }]);
@@ -2593,11 +2369,7 @@ it("lets a probe answer only for the outage it was sent in, when the network goe
     socket.receive({ type: "pong", id: 2 });
     expect(client.canInput("w1:p1")).toBe(true);
     expect(submissions(socket)).toEqual([]);
-  } finally {
-    client.close();
-    network.restore();
-    jest.useRealTimers();
-  }
+  });
 });
 
 it("holds a key the socket took just before the network went, and sends it on no new connection by itself", () => {
@@ -2645,10 +2417,7 @@ function outage(client: HerdrSocket, socket: FakeSocket, network: ReturnType<typ
 }
 
 it("sends keys typed while connected at once, in order, each once, a probe answered meanwhile too", () => {
-  jest.useFakeTimers();
-  const network = networkSwitch();
-  const { client, socket } = liveClient(["submit", "ping"]);
-  try {
+  return withTimedClient(networkClient, ({ client, socket }) => {
     expect(client.sendInput("w1:p1", "a", false, false, false, markTyped())).toBe(true);
     expect(client.sendKeys("w1:p1", ["Left"], markTyped())).toBe(true);
     // queued for an attach (an idle pane taken back) while a routine probe asks: the link was never lost
@@ -2663,18 +2432,11 @@ it("sends keys typed while connected at once, in order, each once, a probe answe
       { type: "input", pane_id: "w1:p1", text: "b" },
       { type: "input", pane_id: "w1:p1", text: "c" },
     ]);
-  } finally {
-    client.close();
-    network.restore();
-    jest.useRealTimers();
-  }
+  });
 });
 
 it("holds keys an idle pane queued for its attach while the network was gone, after the same socket recovers", () => {
-  jest.useFakeTimers();
-  const network = networkSwitch();
-  const { client, socket } = liveClient(["submit", "ping"]);
-  try {
+  return withTimedClient(networkClient, ({ client, socket, network }) => {
     // useTerminalMount's resume queue: captured, then sent once the attach takes input
     const before = markTyped();
     let typed = 0;
@@ -2685,11 +2447,7 @@ it("holds keys an idle pane queued for its attach while the network was gone, af
     expect(client.sendInput("w1:p1", "ls", false, false, false, before)).toBe(false);
     expect(submissions(socket)).toEqual([]);
     expect(client.sendInput("w1:p1", "pwd", false, false, false, markTyped())).toBe(true);
-  } finally {
-    client.close();
-    network.restore();
-    jest.useRealTimers();
-  }
+  });
 });
 
 it("takes typing once a pong answers while the browser says offline all along, as a Galaxy Z Flip6's WebView did on Wi-Fi", () => {
@@ -2718,10 +2476,7 @@ it("takes typing once a pong answers while the browser says offline all along, a
 });
 
 it("holds typing on a socket that replaced a dropped one while the network is gone, until it answers once the network is back", () => {
-  jest.useFakeTimers();
-  const network = networkSwitch();
-  const { client, socket } = liveClient(["submit", "ping"]);
-  try {
+  return withTimedClient(networkClient, ({ client, socket, network }) => {
     network.set(false);
     expect(client.canInput("w1:p1")).toBe(false);
     // no pong through the dead path: the probe drops the socket, and a replacement opens on what is left of the network
@@ -2741,18 +2496,11 @@ it("holds typing on a socket that replaced a dropped one while the network is go
     expect(client.canInput("w1:p1")).toBe(true);
     expect(client.sendInput("w1:p1", "echo demo", false, false, false, offline)).toBe(false);
     expect(submissions(next)).toEqual([]);
-  } finally {
-    client.close();
-    network.restore();
-    jest.useRealTimers();
-  }
+  });
 });
 
 it("holds keys caught for a new terminal when the network went and came back before its tab took them", () => {
-  jest.useFakeTimers();
-  const network = networkSwitch();
-  const { client, socket } = liveClient(["submit", "ping"]);
-  try {
+  return withTimedClient(networkClient, ({ client, socket, network }) => {
     // typeAhead's catch is marked as New terminal is chosen; its keys go to the new tab once it attaches
     const caught = markTyped();
     outage(client, socket, network);
@@ -2761,18 +2509,11 @@ it("holds keys caught for a new terminal when the network went and came back bef
     expect(submissions(socket)).toEqual([]);
     // a catch begun with the link up takes its keys at once
     expect(client.sendInput("w1:p1", "echo demo", false, false, false, markTyped())).toBe(true);
-  } finally {
-    client.close();
-    network.restore();
-    jest.useRealTimers();
-  }
+  });
 });
 
 it("sends a key typed before a silent stall can be known, and holds keys from before the probe found it (a known limit)", () => {
-  jest.useFakeTimers();
-  const network = networkSwitch();
-  const { client, socket } = liveClient(["submit", "ping"]);
-  try {
+  return withTimedClient(networkClient, ({ client, socket }) => {
     // the path stalls: the browser still reports a network and the socket reads OPEN, so nothing says it is down yet
     expect(client.sendInput("w1:p1", "silent-path-key", false, false, false, markTyped())).toBe(true);
     // 20 s of silence: the idle check pings, and typing waits for its answer
@@ -2790,11 +2531,7 @@ it("sends a key typed before a silent stall can be known, and holds keys from be
     expect(client.sendInput("w1:p1", "typed-while-probing", false, false, false, waiting)).toBe(false);
     expect(submissions(socket)).toEqual([{ type: "input", pane_id: "w1:p1", text: "silent-path-key" }]);
     expect(submissions(next)).toEqual([]);
-  } finally {
-    client.close();
-    network.restore();
-    jest.useRealTimers();
-  }
+  });
 });
 
 it("holds an Enter queued behind a key held for review, though the link was back when it was pressed", () => {
@@ -2829,27 +2566,21 @@ it("holds an Enter queued behind a key held for review, though the link was back
 
 it("takes typing again on a bridge without ping when a page hidden as the network came back is shown", () => {
   jest.useFakeTimers();
-  const listeners = new Map<string, () => void>();
-  const page = { visibilityState: "visible", addEventListener: (type: string, listener: () => void) => { listeners.set(type, listener); }, removeEventListener: () => {} };
-  const globalDocument = globalThis as unknown as { document?: unknown };
-  const previous = globalDocument.document;
-  globalDocument.document = page;
+  const page = fakePage();
   const network = networkSwitch();
   const { client } = liveClient(["submit"]);
   try {
     network.set(false);
     expect(client.canInput("w1:p1")).toBe(false);
-    page.visibilityState = "hidden";
-    listeners.get("visibilitychange")!();
+    page.hide();
     network.set(true);
     globalThis.dispatchEvent(new Event("online"));
-    page.visibilityState = "visible";
-    listeners.get("visibilitychange")!();
+    page.show();
     expect(client.canInput("w1:p1")).toBe(true);
   } finally {
     client.close();
     network.restore();
-    globalDocument.document = previous;
+    page.restore();
     jest.useRealTimers();
   }
 });
@@ -2948,9 +2679,7 @@ it("keeps typing sent before the bridge said what it takes, and fences it once i
     // a features frame naming another herdr is not trusted: what the bridge takes waits for the snapshot
     client.trustFeatures(() => false);
     client.attach("w1:p1", 80, 24);
-    client.connect();
-    const socket = FakeSocket.last;
-    socket.open();
+    const socket = openSocket(client);
     socket.receive({ type: "features", features: ["input-ready", "ping"], connection: "c1", herdr_lifetime: "replaced" });
     socket.receive({ type: "input-ready", pane_id: "w1:p1" });
     expect(client.sendInput("w1:p1", "echo early")).toBe(true);
@@ -2998,34 +2727,33 @@ it("keeps a pane's unconfirmed typing across a second drop until its terminal ta
   }
 });
 
-it("never offers typing lost on one herdr to a pane of another that reuses its ID", () => {
-  const proven = (socket: FakeSocket, lifetime: string) => socket.receive({ type: "snapshot", snapshot: { workspaces: [], panes: [], agents: [], layouts: [], herdr_lifetime: lifetime }, features: ["input-ready", "ping"] });
-  const lostOn = (lifetime: string) => {
+it.each(["typing", "password"] as const)("returns unconfirmed %s only to the same herdr lifetime", (kind) => {
+  const prove = (socket: FakeSocket, lifetime: string) => socket.receive({
+    type: "snapshot", snapshot: { workspaces: [], panes: [], agents: [], layouts: [], herdr_lifetime: lifetime },
+    features: ["input-ready", "ping"],
+  });
+  for (const lifetime of ["herdr-b", "herdr-a"]) {
     const client = new HerdrSocket("ws://test/ws");
-    client.attach("w1:p1", 80, 24);
-    client.connect();
-    const socket = FakeSocket.last;
-    socket.open();
-    proven(socket, lifetime);
-    socket.receive({ type: "input-ready", pane_id: "w1:p1" });
-    expect(client.sendInput("w1:p1", "rm -rf build")).toBe(true);
-    socket.disconnect();
-    client.wake();
-    const again = FakeSocket.last;
-    again.open();
-    expect(client.takeUnconfirmedInput("w1:p1")).toEqual([]);
-    return { client, again };
-  };
-  const replaced = lostOn("herdr-a");
-  try {
-    proven(replaced.again, "herdr-b");
-    expect(replaced.client.takeUnconfirmedInput("w1:p1")).toEqual([]);
-  } finally { replaced.client.close(); }
-  const same = lostOn("herdr-a");
-  try {
-    proven(same.again, "herdr-a");
-    expect(same.client.takeUnconfirmedInput("w1:p1")).toEqual(["rm -rf build"]);
-  } finally { same.client.close(); }
+    try {
+      client.attach("w1:p1", 80, 24);
+      const socket = openSocket(client);
+      prove(socket, "herdr-a");
+      socket.receive({ type: "input-ready", pane_id: "w1:p1" });
+      const secret = kind === "password";
+      expect(secret ? client.sendInput("w1:p1", "hunter2", false, false, true) : client.sendInput("w1:p1", "rm -rf build")).toBe(true);
+      socket.disconnect();
+      client.wake();
+      const again = FakeSocket.last;
+      again.open();
+      // The replacement socket has not identified its herdr yet.
+      const take = () => secret ? client.takeUnconfirmedSecrets("w1:p1") : client.takeUnconfirmedInput("w1:p1");
+      expect(take()).toEqual(secret ? 0 : []);
+      prove(again, lifetime);
+      const same = lifetime === "herdr-a";
+      if (secret) expect(take()).toBe(same ? 1 : 0);
+      else expect(take()).toEqual(same ? ["rm -rf build"] : []);
+    } finally { client.close(); }
+  }
 });
 
 it("confirms a key sent as a password by its receipt, not by a pong, where the bridge gives receipts", () => {
@@ -3064,37 +2792,6 @@ it("fences a key sent as a password with a ping once the bridge says it gives no
   }
 });
 
-it("never says a key sent as a password on one herdr may not have arrived to a pane of another that reuses its ID", () => {
-  const proven = (socket: FakeSocket, lifetime: string) => socket.receive({ type: "snapshot", snapshot: { workspaces: [], panes: [], agents: [], layouts: [], herdr_lifetime: lifetime }, features: ["input-ready", "ping"] });
-  const lostOn = (lifetime: string) => {
-    const client = new HerdrSocket("ws://test/ws");
-    client.attach("w1:p1", 80, 24);
-    client.connect();
-    const socket = FakeSocket.last;
-    socket.open();
-    proven(socket, lifetime);
-    socket.receive({ type: "input-ready", pane_id: "w1:p1" });
-    expect(client.sendInput("w1:p1", "hunter2", false, false, true)).toBe(true);
-    socket.disconnect();
-    client.wake();
-    const again = FakeSocket.last;
-    again.open();
-    // a new connection that has not said which herdr it reads keeps the count back
-    expect(client.takeUnconfirmedSecrets("w1:p1")).toBe(0);
-    return { client, again };
-  };
-  const replaced = lostOn("herdr-a");
-  try {
-    proven(replaced.again, "herdr-b");
-    expect(replaced.client.takeUnconfirmedSecrets("w1:p1")).toBe(0);
-  } finally { replaced.client.close(); }
-  const same = lostOn("herdr-a");
-  try {
-    proven(same.again, "herdr-a");
-    expect(same.client.takeUnconfirmedSecrets("w1:p1")).toBe(1);
-  } finally { same.client.close(); }
-});
-
 it("holds nothing the server confirmed, a probe's pong included, nor anything typed to an older bridge", () => {
   jest.useFakeTimers();
   const live = liveClient(["submit", "ping"]);
@@ -3120,27 +2817,20 @@ it("holds nothing the server confirmed, a probe's pong included, nor anything ty
 });
 
 it("drops a socket whose only frames during a probe are stale ones", () => {
-  jest.useFakeTimers();
-  const { client, socket } = liveClient(["ping"]);
-  try {
+  return withTimedClient(() => liveClient(["ping"]), ({ client, socket }) => {
     client.wake();
     for (let step = 0; step < 6; step++) {
       socket.receive({ type: "pane-status", pane_id: "w1:p1", agent_status: "idle" });
       jest.advanceTimersByTime(1_000);
     }
     expect(FakeSocket.last).not.toBe(socket);
-  } finally {
-    client.close();
-    jest.useRealTimers();
-  }
+  });
 });
 
 const settle = async () => { for (let turn = 0; turn < 20; turn++) await Promise.resolve(); };
 
-it("holds a submit, a pending action and a secret until the probe's pong, then sends each once", async () => {
-  jest.useFakeTimers();
-  const { client, socket } = liveClient(["submit", "pending-input", "secret-input", "ping"]);
-  try {
+it("holds a submit, a pending action and a secret until the probe's pong, then sends each once", () => {
+  return withTimedClient(() => liveClient(["submit", "pending-input", "secret-input", "ping"]), async ({ client, socket }) => {
     client.wake();
     const submit = client.submit("w1:p1", "later", "later");
     const steer = client.pendingAction("w1:p1", "pending-1", "steer");
@@ -3154,16 +2844,11 @@ it("holds a submit, a pending action and a secret until the probe's pong, then s
     socket.receive({ type: "pong", id: 1 });
     await settle();
     expect(requests().map((frame) => frame.type)).toEqual(["submit", "pending-action", "secret"]);
-  } finally {
-    client.close();
-    jest.useRealTimers();
-  }
+  });
 });
 
-it("settles a submit that waited on a probe as not transmitted when the socket is dropped, having sent nothing", async () => {
-  jest.useFakeTimers();
-  const { client, socket } = liveClient(["submit", "secret-input", "ping"]);
-  try {
+it("settles a submit that waited on a probe as not transmitted when the socket is dropped, having sent nothing", () => {
+  return withTimedClient(() => liveClient(["submit", "secret-input", "ping"]), async ({ client, socket }) => {
     const submit = client.submit("w1:p1", "later", "later");
     client.wake();
     const secret = client.sendSecret("w1:p1", "Password:", "hunter2", () => true);
@@ -3173,72 +2858,44 @@ it("settles a submit that waited on a probe as not transmitted when the socket i
     expect(await submit).toMatchObject({ ok: false, code: "not_transmitted" });
     expect(await secret).toMatchObject({ ok: false, code: "disconnected" });
     expect(socket.sent.filter((frame) => ["submit", "secret"].includes(frame.type))).toEqual([]);
-  } finally {
-    client.close();
-    jest.useRealTimers();
-  }
+  });
 });
 
-it("probes a socket that has said nothing since a submit left, without waiting for the idle check", async () => {
-  jest.useFakeTimers();
-  const { client, socket } = liveClient(["submit", "ping"]);
-  try {
+it("probes a socket that has said nothing since a submit left, without waiting for the idle check", () => {
+  return withTimedClient(() => liveClient(["submit", "ping"]), async ({ client, socket }) => {
     void client.submit("w1:p1", "hello", "hello");
     await settle();
     expect(socket.sent.filter((frame) => frame.type === "submit")).toHaveLength(1);
     jest.advanceTimersByTime(3_000);
-    expect(socket.sent.filter((frame) => frame.type === "ping")).toHaveLength(1);
-  } finally {
-    client.close();
-    jest.useRealTimers();
-  }
+    expect(pings(socket)).toHaveLength(1);
+  });
 });
 
-it("leaves a silent submit to the page being shown again when it was hidden meanwhile", async () => {
-  jest.useFakeTimers();
-  const listeners = new Map<string, () => void>();
-  const page = { visibilityState: "visible", addEventListener: (type: string, listener: () => void) => { listeners.set(type, listener); }, removeEventListener: () => {} };
-  const globalDocument = globalThis as unknown as { document?: unknown };
-  const previous = globalDocument.document;
-  globalDocument.document = page;
-  const { client, socket } = liveClient(["submit", "ping"]);
-  try {
+it("leaves a silent submit to the page being shown again when it was hidden meanwhile", () => {
+  return withTimedClient(() => pageClient(["submit", "ping"]), async ({ client, socket, page }) => {
     void client.submit("w1:p1", "hello", "hello");
     await settle();
-    page.visibilityState = "hidden";
-    listeners.get("visibilitychange")!();
+    page.hide();
     jest.advanceTimersByTime(3_000);
-    expect(socket.sent.filter((frame) => frame.type === "ping")).toEqual([]);
-    page.visibilityState = "visible";
-    listeners.get("visibilitychange")!();
-    expect(socket.sent.filter((frame) => frame.type === "ping")).toHaveLength(1);
-  } finally {
-    client.close();
-    globalDocument.document = previous;
-    jest.useRealTimers();
-  }
+    expect(pings(socket)).toEqual([]);
+    page.show();
+    expect(pings(socket)).toHaveLength(1);
+  });
 });
 
-it("does not probe after a submit when the socket has answered meanwhile", async () => {
-  jest.useFakeTimers();
-  const { client, socket } = liveClient(["submit", "ping"]);
-  try {
+it("does not probe after a submit when the socket has answered meanwhile", () => {
+  return withTimedClient(() => liveClient(["submit", "ping"]), async ({ client, socket }) => {
     void client.submit("w1:p1", "hello", "hello");
     await settle();
     jest.advanceTimersByTime(1_000);
     socket.receive({ type: "pane-status", pane_id: "w1:p1", agent_status: "working" });
     jest.advanceTimersByTime(2_000);
-    expect(socket.sent.filter((frame) => frame.type === "ping")).toEqual([]);
-  } finally {
-    client.close();
-    jest.useRealTimers();
-  }
+    expect(pings(socket)).toEqual([]);
+  });
 });
 
 it("still stops output on a 4008 close that comes after a probe dropped the socket", () => {
-  jest.useFakeTimers();
-  const { client, socket } = liveClient(["ping"]);
-  try {
+  return withTimedClient(() => liveClient(["ping"]), ({ client, socket }) => {
     const errors: string[] = [];
     client.on((message) => { if (message.type === "error") errors.push(message.code); });
     client.wake();
@@ -3251,16 +2908,11 @@ it("still stops output on a 4008 close that comes after a probe dropped the sock
     expect(client.state).toBe("stopped");
     expect(fresh.readyState).toBe(3);
     expect(client.connected).toBe(false);
-  } finally {
-    client.close();
-    jest.useRealTimers();
-  }
+  });
 });
 
 it("does not drop a connection over a probe deadline that ran out while the page was frozen", () => {
-  jest.useFakeTimers();
-  const { client, socket } = liveClient(["ping"]);
-  try {
+  return withTimedClient(() => liveClient(["ping"]), ({ client, socket }) => {
     client.wake();
     // the page froze for a minute: the timers fire at once on resume, before the queued pong is read
     jest.setSystemTime(Date.now() + 60_000);
@@ -3271,44 +2923,26 @@ it("does not drop a connection over a probe deadline that ran out while the page
     expect(client.state).toBe("probing");
     socket.receive({ type: "pong", id: 2 });
     expect(client.state).toBe("open");
-  } finally {
-    client.close();
-    jest.useRealTimers();
-  }
+  });
 });
 
 it("pauses a probe when the page is hidden and pings again when it is shown", () => {
-  jest.useFakeTimers();
-  const listeners = new Map<string, () => void>();
-  const page = { visibilityState: "visible", addEventListener: (type: string, listener: () => void) => { listeners.set(type, listener); }, removeEventListener: () => {} };
-  const globalDocument = globalThis as unknown as { document?: unknown };
-  const previous = globalDocument.document;
-  globalDocument.document = page;
-  const { client, socket } = liveClient(["ping"]);
-  try {
+  return withTimedClient(() => pageClient(["ping"]), ({ client, socket, page }) => {
     client.wake();
-    page.visibilityState = "hidden";
-    listeners.get("visibilitychange")!();
+    page.hide();
     expect(client.state).toBe("probing");
     expect(client.canInput("w1:p1")).toBe(false);
     jest.advanceTimersByTime(60_000);
     expect(FakeSocket.last).toBe(socket);
-    page.visibilityState = "visible";
-    listeners.get("visibilitychange")!();
+    page.show();
     expect(pings(socket)).toEqual([{ type: "ping", id: 1 }, { type: "ping", id: 2 }]);
     socket.receive({ type: "pong", id: 2 });
     expect(client.state).toBe("open");
-  } finally {
-    client.close();
-    globalDocument.document = previous;
-    jest.useRealTimers();
-  }
+  });
 });
 
 it("probes a reconnected socket whose snapshot never came, on a bridge that listed ping before", () => {
-  jest.useFakeTimers();
-  const { client, socket } = liveClient(["ping"]);
-  try {
+  return withTimedClient(() => liveClient(["ping"]), ({ client, socket }) => {
     socket.disconnect();
     jest.advanceTimersByTime(250);
     const fresh = FakeSocket.last;
@@ -3318,16 +2952,11 @@ it("probes a reconnected socket whose snapshot never came, on a bridge that list
     expect(pings(fresh)).toHaveLength(1);
     jest.advanceTimersByTime(6_000);
     expect(FakeSocket.last).not.toBe(fresh);
-  } finally {
-    client.close();
-    jest.useRealTimers();
-  }
+  });
 });
 
 it("tells its handlers the probe's pong, so a view that read input as refused during the probe reads it again", () => {
-  jest.useFakeTimers();
-  const { client, socket } = liveClient(["ping"]);
-  try {
+  return withTimedClient(() => liveClient(["ping"]), ({ client, socket }) => {
     const seen: boolean[] = [];
     client.on((message) => { seen.push(message.type === "pong" && client.canInput("w1:p1")); });
     client.wake();
@@ -3335,16 +2964,11 @@ it("tells its handlers the probe's pong, so a view that read input as refused du
     expect(seen).toEqual([false]);
     socket.receive({ type: "pong", id: 1 });
     expect(seen).toEqual([false, true]);
-  } finally {
-    client.close();
-    jest.useRealTimers();
-  }
+  });
 });
 
-it("ends a probe sent before the snapshot when the reconnected bridge does not list ping, and keeps its connection", async () => {
-  jest.useFakeTimers();
-  const { client, socket } = liveClient(["submit", "ping"]);
-  try {
+it("ends a probe sent before the snapshot when the reconnected bridge does not list ping, and keeps its connection", () => {
+  return withTimedClient(() => liveClient(["submit", "ping"]), async ({ client, socket }) => {
     socket.disconnect();
     jest.advanceTimersByTime(250);
     const older = FakeSocket.last;
@@ -3363,50 +2987,32 @@ it("ends a probe sent before the snapshot when the reconnected bridge does not l
     expect(FakeSocket.last).toBe(older);
     expect(older.readyState).toBe(FakeSocket.OPEN);
     expect(pings(older)).toHaveLength(1);
-  } finally {
-    client.close();
-    jest.useRealTimers();
-  }
+  });
 });
 
-it("ends a probe the hidden page paused when the reconnected bridge's snapshot does not list ping", async () => {
-  jest.useFakeTimers();
-  const listeners = new Map<string, () => void>();
-  const page = { visibilityState: "visible", addEventListener: (type: string, listener: () => void) => { listeners.set(type, listener); }, removeEventListener: () => {} };
-  const globalDocument = globalThis as unknown as { document?: unknown };
-  const previous = globalDocument.document;
-  globalDocument.document = page;
-  const { client, socket } = liveClient(["submit", "ping"]);
-  try {
+it("ends a probe the hidden page paused when the reconnected bridge's snapshot does not list ping", () => {
+  return withTimedClient(() => pageClient(["submit", "ping"]), async ({ client, socket, page }) => {
     socket.disconnect();
     jest.advanceTimersByTime(250);
     const older = FakeSocket.last;
     older.open();
     client.wake();
     expect(pings(older)).toHaveLength(1);
-    page.visibilityState = "hidden";
-    listeners.get("visibilitychange")!();
+    page.hide();
     expect(client.state).toBe("probing");
     const submit = client.submit("w1:p1", "later", "later");
     older.receive(snapshot(["submit"]));
-    page.visibilityState = "visible";
-    listeners.get("visibilitychange")!();
+    page.show();
     expect(client.state).toBe("open");
     await settle();
     expect(older.sent.filter((frame) => frame.type === "submit").map((frame) => frame.text)).toEqual(["later"]);
     older.receive({ type: "submit-result", id: older.sent.find((frame) => frame.type === "submit")!.id, pane_id: "w1:p1", ok: true });
     expect(await submit).toEqual({ ok: true });
-  } finally {
-    client.close();
-    globalDocument.document = previous;
-    jest.useRealTimers();
-  }
+  });
 });
 
 it("waits the backoff's first step when the connection a probe drop opened at once fails too", () => {
-  jest.useFakeTimers();
-  const { client, socket } = liveClient(["ping"]);
-  try {
+  return withTimedClient(() => liveClient(["ping"]), ({ client, socket }) => {
     client.wake();
     jest.advanceTimersByTime(6_000);
     const replacement = FakeSocket.last;
@@ -3416,16 +3022,11 @@ it("waits the backoff's first step when the connection a probe drop opened at on
     expect(FakeSocket.last).toBe(replacement);
     jest.advanceTimersByTime(1);
     expect(FakeSocket.last).not.toBe(replacement);
-  } finally {
-    client.close();
-    jest.useRealTimers();
-  }
+  });
 });
 
 it("doubles the probe deadline after a probe drop, and starts over once a pong comes back", () => {
-  jest.useFakeTimers();
-  const { client, socket } = liveClient(["ping"]);
-  try {
+  return withTimedClient(() => liveClient(["ping"]), ({ client, socket }) => {
     client.wake();
     jest.advanceTimersByTime(6_000);
     const second = FakeSocket.last;
@@ -3442,16 +3043,11 @@ it("doubles the probe deadline after a probe drop, and starts over once a pong c
     client.wake();
     jest.advanceTimersByTime(6_000);
     expect(FakeSocket.last).not.toBe(second);
-  } finally {
-    client.close();
-    jest.useRealTimers();
-  }
+  });
 });
 
 it("pings a connection silent for 20s while visible, and not one that keeps receiving", () => {
-  jest.useFakeTimers();
-  const { client, socket } = liveClient(["ping"]);
-  try {
+  return withTimedClient(() => liveClient(["ping"]), ({ socket }) => {
     for (let second = 0; second < 60; second += 5) {
       jest.advanceTimersByTime(5_000);
       socket.receive({ type: "pane-status", pane_id: "w1:p1", agent_status: "working" });
@@ -3463,32 +3059,22 @@ it("pings a connection silent for 20s while visible, and not one that keeps rece
     expect(pings(socket)).toEqual([{ type: "ping", id: 1 }]);
     jest.advanceTimersByTime(6_000);
     expect(FakeSocket.last).not.toBe(socket);
-  } finally {
-    client.close();
-    jest.useRealTimers();
-  }
+  });
 });
 
 it("never pings a bridge whose snapshot does not list ping, and trusts its connection as before", () => {
-  jest.useFakeTimers();
-  const { client, socket } = liveClient(["submit"]);
-  try {
+  return withTimedClient(() => liveClient(["submit"]), ({ client, socket }) => {
     client.wake();
     jest.advanceTimersByTime(120_000);
     expect(pings(socket)).toEqual([]);
     expect(FakeSocket.last).toBe(socket);
     expect(client.state).toBe("open");
     expect(client.sendInput("w1:p1", "x")).toBe(true);
-  } finally {
-    client.close();
-    jest.useRealTimers();
-  }
+  });
 });
 
 it("leaves a socket the server is closing to its close event when a probe times out, so a 4008 still stops output", () => {
-  jest.useFakeTimers();
-  const { client, socket } = liveClient(["ping"]);
-  try {
+  return withTimedClient(() => liveClient(["ping"]), ({ client, socket }) => {
     const errors: string[] = [];
     client.on((message) => { if (message.type === "error") errors.push(message.code); });
     client.wake();
@@ -3500,32 +3086,20 @@ it("leaves a socket the server is closing to its close event when a probe times 
     expect(client.state).toBe("stopped");
     jest.advanceTimersByTime(10_000);
     expect(FakeSocket.last).toBe(socket);
-  } finally {
-    client.close();
-    jest.useRealTimers();
-  }
+  });
 });
 
-it("keeps a submit and a secret waiting when the page hides during a probe, and sends them after the next pong", async () => {
-  jest.useFakeTimers();
-  const listeners = new Map<string, () => void>();
-  const page = { visibilityState: "visible", addEventListener: (type: string, listener: () => void) => { listeners.set(type, listener); }, removeEventListener: () => {} };
-  const globalDocument = globalThis as unknown as { document?: unknown };
-  const previous = globalDocument.document;
-  globalDocument.document = page;
-  const { client, socket } = liveClient(["submit", "secret-input", "ping"]);
-  try {
+it("keeps a submit and a secret waiting when the page hides during a probe, and sends them after the next pong", () => {
+  return withTimedClient(() => pageClient(["submit", "secret-input", "ping"]), async ({ client, socket, page }) => {
     client.wake();
     const submit = client.submit("w1:p1", "later", "later");
     const secret = client.sendSecret("w1:p1", "Password:", "hunter2", () => true);
     await settle();
-    page.visibilityState = "hidden";
-    listeners.get("visibilitychange")!();
+    page.hide();
     await settle();
     const requests = () => socket.sent.filter((frame) => ["submit", "secret"].includes(frame.type));
     expect(requests()).toEqual([]);
-    page.visibilityState = "visible";
-    listeners.get("visibilitychange")!();
+    page.show();
     expect(pings(socket)).toEqual([{ type: "ping", id: 1 }, { type: "ping", id: 2 }]);
     await settle();
     expect(requests()).toEqual([]);
@@ -3534,17 +3108,11 @@ it("keeps a submit and a secret waiting when the page hides during a probe, and 
     expect(requests().map((frame) => frame.type)).toEqual(["submit", "secret"]);
     expect(submit).not.toBeNull();
     expect(secret).not.toBeNull();
-  } finally {
-    client.close();
-    globalDocument.document = previous;
-    jest.useRealTimers();
-  }
+  });
 });
 
-it("settles a submit waiting on a probe when a CLOSING socket is replaced, and takes input on the new one", async () => {
-  jest.useFakeTimers();
-  const { client, socket } = liveClient(["submit", "ping"]);
-  try {
+it("settles a submit waiting on a probe when a CLOSING socket is replaced, and takes input on the new one", () => {
+  return withTimedClient(() => liveClient(["submit", "ping"]), async ({ client, socket }) => {
     let disconnects = 0;
     client.onDisconnect(() => { disconnects++; });
     client.wake();
@@ -3568,10 +3136,7 @@ it("settles a submit waiting on a probe when a CLOSING socket is replaced, and t
     socket.closeEvent(1000);
     expect(disconnects).toBe(1);
     expect(client.connected).toBe(true);
-  } finally {
-    client.close();
-    jest.useRealTimers();
-  }
+  });
 });
 
 it("gives up an attempt with a grown deadline on wake and starts a fresh one with the shortest", () => {
@@ -3630,11 +3195,9 @@ it("never reconnects from a backoff retry left pending once the server stopped o
 function fakePage(): { hide(): void; show(): void; restore(): void } {
   const listeners = new Map<string, () => void>();
   const page = { visibilityState: "visible", addEventListener: (type: string, listener: () => void) => { listeners.set(type, listener); }, removeEventListener: () => {} };
-  const globalDocument = globalThis as unknown as { document?: unknown };
-  const previous = globalDocument.document;
-  globalDocument.document = page;
+  const restore = stubGlobals({ document: page });
   const change = (state: string) => { page.visibilityState = state; listeners.get("visibilitychange")?.(); };
-  return { hide: () => change("hidden"), show: () => change("visible"), restore: () => { globalDocument.document = previous; } };
+  return { hide: () => change("hidden"), show: () => change("visible"), restore };
 }
 
 it("marks a 4008 that came while the page was hidden, and an attach after it is shown reconnects and replays every attach", () => {
@@ -3654,7 +3217,7 @@ it("marks a 4008 that came while the page was hidden, and an attach after it is 
     const reconnected = FakeSocket.last;
     expect(reconnected).not.toBe(socket);
     reconnected.open();
-    expect(reconnected.sent.filter((frame) => frame.type === "attach").map((frame) => frame.pane_id).sort()).toEqual(["w1:p1", "w1:p2"]);
+    expect(reconnected.sent.filter((frame) => frame.type === "attach").map((frame) => frame.pane_id).sort((a, b) => String(a).localeCompare(String(b)))).toEqual(["w1:p1", "w1:p2"]);
   } finally {
     client.close();
     page.restore();
@@ -3662,10 +3225,7 @@ it("marks a 4008 that came while the page was hidden, and an attach after it is 
 });
 
 it("counts a 4008 read just after the page is shown again as the hidden page's, once", () => {
-  jest.useFakeTimers();
-  const page = fakePage();
-  const { client, socket } = liveClient([]);
-  try {
+  return withTimedClient(() => pageClient([]), ({ client, socket, page }) => {
     page.hide();
     page.show();
     // the frozen page reads the server's close only after it resumed
@@ -3678,18 +3238,11 @@ it("counts a 4008 read just after the page is shown again as the hidden page's, 
     reconnected.closeEvent(OUTPUT_STALLED_CLOSE_CODE);
     expect(client.outputStopped).toBe(true);
     expect(client.stoppedWhileHidden).toBe(false);
-  } finally {
-    client.close();
-    page.restore();
-    jest.useRealTimers();
-  }
+  });
 });
 
 it("keeps a 4008 while the page is in use final: no reconnect on its own, on wake or later", () => {
-  jest.useFakeTimers();
-  const page = fakePage();
-  const { client, socket } = liveClient([]);
-  try {
+  return withTimedClient(() => pageClient([]), ({ client, socket, page }) => {
     page.hide();
     page.show();
     jest.advanceTimersByTime(60_000);
@@ -3702,11 +3255,7 @@ it("keeps a 4008 while the page is in use final: no reconnect on its own, on wak
     jest.advanceTimersByTime(60_000);
     expect(FakeSocket.last).toBe(socket);
     expect(client.state).toBe("stopped");
-  } finally {
-    client.close();
-    page.restore();
-    jest.useRealTimers();
-  }
+  });
 });
 
 it("counts a page that connected while hidden as put away until it is first shown", () => {
@@ -3752,25 +3301,22 @@ it("ends the connection when the page is left, and connects again only when it i
   }
 });
 
-const traceGlobals = globalThis as unknown as { document?: unknown; fetch?: unknown };
-const traceBefore = { document: traceGlobals.document, fetch: traceGlobals.fetch };
-afterEach(() => { traceGlobals.document = traceBefore.document; traceGlobals.fetch = traceBefore.fetch; });
-
 function tracedClient(features: string[]) {
   const reports: ClientConnectionTrace[] = [];
-  traceGlobals.document = { createElement() {}, visibilityState: "visible", addEventListener() {}, removeEventListener() {} };
-  traceGlobals.fetch = async (_url: string, init: RequestInit) => { reports.push(JSON.parse(init.body as string)); return new Response(null, { status: 204 }); };
+  const restore = stubGlobals({
+    document: { createElement() {}, visibilityState: "visible", addEventListener() {}, removeEventListener() {} },
+    fetch: async (_url: string, init: RequestInit) => {
+      reports.push(JSON.parse(init.body as string));
+      return new Response(null, { status: 204 });
+    },
+  });
   const client = new HerdrSocket("ws://test/ws?machine_id=local");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open(); socket.receive(snapshot(features));
-  return { client, socket, reports };
+  const socket = openSocket(client); socket.receive(snapshot(features));
+  return { client, socket, reports, restore };
 }
 
-it("records the missed-heartbeat path and distinguishes a late old-socket close, without replaying input", async () => {
-  jest.useFakeTimers();
-  const { client, socket, reports } = tracedClient(["ping", "submit"]);
-  try {
+it("records the missed-heartbeat path and distinguishes a late old-socket close, without replaying input", () => {
+  return withTimedClient(() => tracedClient(["ping", "submit"]), async ({ client, socket, reports }) => {
     client.wake();
     jest.advanceTimersByTime(3000);
     expect(reports[0]!.events.map((event) => event.kind)).toContain("probe_retry");
@@ -3784,13 +3330,11 @@ it("records the missed-heartbeat path and distinguishes a late old-socket close,
     expect(reports.at(-1)!.events.at(-1)).toMatchObject({ kind: "close", connection: 1, socket_state: 3, code: 1005 });
     expect(reports.at(-1)!.events.map((event) => event.kind)).toContain("probe_drop");
     expect(submissions(fresh)).toEqual([]);
-  } finally { client.close(); jest.useRealTimers(); }
+  });
 });
 
-it("records pagehide versus a send receipt interruption without retaining the message or resending it", async () => {
-  jest.useFakeTimers();
-  const { client, socket, reports } = tracedClient(["submit"]);
-  try {
+it("records pagehide versus a send receipt interruption without retaining the message or resending it", () => {
+  return withTimedClient(() => tracedClient(["submit"]), async ({ client, socket, reports }) => {
     const frame = socket.nextSubmission();
     const pending = client.submit("private-pane", "private-message", "private-payload")!;
     await frame;
@@ -3802,25 +3346,21 @@ it("records pagehide versus a send receipt interruption without retaining the me
     (client as unknown as { onWake(event: Event): void }).onWake(new Event("pageshow"));
     const fresh = FakeSocket.last; fresh.open(); fresh.receive(snapshot(["submit"]));
     expect(submissions(fresh)).toEqual([]);
-  } finally { client.close(); jest.useRealTimers(); }
+  });
 });
 
 it("records a socket stuck closing without forcing a new connection or bypassing authority", () => {
-  jest.useFakeTimers();
-  const { client, socket, reports } = tracedClient(["ping"]);
-  try {
+  return withTimedClient(() => tracedClient(["ping"]), ({ client, socket, reports }) => {
     socket.closing();
     jest.advanceTimersByTime(5000);
     expect(reports[0]!.events.at(-1)).toMatchObject({ kind: "closing_wait", socket_state: 2 });
     expect(FakeSocket.last).toBe(socket);
     expect(client.sendInput("w1:p1", "private-draft")).toBe(false);
-  } finally { client.close(); jest.useRealTimers(); }
+  });
 });
 
-it("records an unanswered submit deadline without its input or an automatic retry", async () => {
-  jest.useFakeTimers();
-  const { client, socket, reports } = tracedClient(["submit"]);
-  try {
+it("records an unanswered submit deadline without its input or an automatic retry", () => {
+  return withTimedClient(() => tracedClient(["submit"]), async ({ client, socket, reports }) => {
     const frame = socket.nextSubmission();
     const result = client.submit("private-pane", "private-message", "private-payload")!;
     const sent = await frame;
@@ -3829,13 +3369,11 @@ it("records an unanswered submit deadline without its input or an automatic retr
     expect(reports[0]!.events.at(-1)).toMatchObject({ kind: "submit_timeout", request_id: sent.id });
     expect(JSON.stringify(reports)).not.toContain("private-");
     expect(submissions(socket)).toHaveLength(1);
-  } finally { client.close(); jest.useRealTimers(); }
+  });
 });
 
 it("records actual probe-blocked input once, not readiness polling or the text/chord", () => {
-  jest.useFakeTimers();
-  const { client, socket, reports } = tracedClient(["ping", "input-ready"]);
-  try {
+  return withTimedClient(() => tracedClient(["ping", "input-ready"]), ({ client, socket, reports }) => {
     client.attach("w1:p1", 80, 24);
     socket.receive({ type: "input-ready", pane_id: "w1:p1", ready: true });
     expect(client.canInput("w1:p1")).toBe(true);
@@ -3850,17 +3388,13 @@ it("records actual probe-blocked input once, not readiness polling or the text/c
     expect(submissions(socket)).toEqual([]);
     socket.receive({ type: "pong", id: pings(socket).at(-1)!.id });
     expect(client.canInput("w1:p1")).toBe(true);
-  } finally { client.close(); jest.useRealTimers(); }
+  });
 });
 
 const inputs = (socket: FakeSocket) => socket.sent.filter((frame) => ["insert", "submit", "input", "keys"].includes(frame.type));
 
 it("insert waits for matching acknowledgement", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit", "input-ready", "terminal-insert"]));
+  const { client, socket } = openedClient(["submit", "input-ready", "terminal-insert"]);
   try {
     client.attach("w1:p1", 80, 24);
     socket.receive({ type: "input-ready", pane_id: "w1:p1" });
@@ -3886,11 +3420,7 @@ it("insert waits for matching acknowledgement", async () => {
 });
 
 it("old bridge sends nothing", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit", "input-ready"]));
+  const { client, socket } = openedClient(["submit", "input-ready"]);
   try {
     client.attach("w1:p1", 80, 24);
     socket.receive({ type: "input-ready", pane_id: "w1:p1" });
@@ -3900,11 +3430,7 @@ it("old bridge sends nothing", async () => {
 });
 
 it("disconnect never replays insert", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit", "input-ready", "terminal-insert"]));
+  const { client, socket } = openedClient(["submit", "input-ready", "terminal-insert"]);
   try {
     client.attach("w1:p1", 80, 24);
     socket.receive({ type: "input-ready", pane_id: "w1:p1" });
@@ -3929,11 +3455,7 @@ it("disconnect never replays insert", async () => {
 });
 
 it("an insert waiting on a probe is dropped when the pane's input changed meanwhile", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit", "input-ready", "terminal-insert", "ping"]));
+  const { client, socket } = openedClient(["submit", "input-ready", "terminal-insert", "ping"]);
   try {
     client.attach("w1:p1", 80, 24);
     socket.receive({ type: "input-ready", pane_id: "w1:p1" });
@@ -3948,11 +3470,7 @@ it("an insert waiting on a probe is dropped when the pane's input changed meanwh
 });
 
 it("an input lease changes with every readiness or role of the pane's connection, even one that came back", () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit", "input-ready", "terminal-insert"]));
+  const { client, socket } = openedClient(["submit", "input-ready", "terminal-insert"]);
   try {
     client.attach("w1:p1", 80, 24);
     socket.receive({ type: "input-ready", pane_id: "w1:p1" });
@@ -3975,11 +3493,7 @@ it("an input lease changes with every readiness or role of the pane's connection
 });
 
 it("an observing connection and a liveness probe never carry an insert", async () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
-  socket.receive(snapshot(["submit", "input-ready", "terminal-insert", "ping"]));
+  const { client, socket } = openedClient(["submit", "input-ready", "terminal-insert", "ping"]);
   try {
     client.attach("w1:p1", 80, 24);
     socket.receive({ type: "input-ready", pane_id: "w1:p1" });
@@ -4002,10 +3516,7 @@ it("an observing connection and a liveness probe never carry an insert", async (
 it.each([[], ["submit"], ["submit", "agent-only"]].map((features) => ({ features })))("never types a targeted send on a bridge without the required features ($features)", async ({ features }) => {
   const client = new HerdrSocket("ws://test/ws");
   try {
-    client.connect();
-    const socket = FakeSocket.last;
-    socket.open();
-    socket.receive(snapshot(features));
+    const socket = openSocket(client, features);
     const result = await client.submit("w1:p1", "hello", "hello", false, "immediate", undefined, false, undefined, undefined, false, false,
       undefined, undefined, { expectedTarget: "selected", current: () => true });
     expect(result).toMatchObject({ ok: false, code: "session_target_unsupported" });
@@ -4016,9 +3527,7 @@ it.each([[], ["submit"], ["submit", "agent-only"]].map((features) => ({ features
 it.each(["queue", "hold", { queueAgent: "claude" }] as const)("negotiates the selection guard for %s separately from immediate delivery", async delivery => {
   const client = new HerdrSocket("ws://test/ws");
   try {
-    client.connect();
-    const socket = FakeSocket.last;
-    socket.open();
+    const socket = openSocket(client);
     const features = ["submit", "agent-only", "pending-input", "pending-hold", "session-target"];
     socket.receive(snapshot(features));
     const send = () => client.submit("w1:p1", "hello", "hello", false, delivery, undefined, false, undefined, undefined, false, false,
@@ -4043,10 +3552,7 @@ it.each(["queue", "hold", { queueAgent: "claude" }] as const)("negotiates the se
 it.each([true, false])("preserves agent-only mode on a bound OpenCode skill (%p)", async agentOnly => {
   const client = new HerdrSocket("ws://test/ws");
   try {
-    client.connect();
-    const socket = FakeSocket.last;
-    socket.open();
-    socket.receive(snapshot(["submit", "agent-only", "pending-input", "pending-target"]));
+    const socket = openSocket(client, ["submit", "agent-only", "pending-input", "pending-target"]);
     const frame = socket.nextSubmission();
     const sent = client.submit("w1:p1", "@effect apply it", "@effect apply it", false, "queue", undefined, false, undefined, undefined, agentOnly, false,
       undefined, undefined, { expectedTarget: "selected", current: () => true, openCode: true });
@@ -4062,10 +3568,7 @@ it.each([true, false])("preserves agent-only mode on a bound OpenCode skill (%p)
 it("uses an agent-only queue frame for native delivery and falls back on older hosts", async () => {
   const client = new HerdrSocket("ws://test/ws");
   try {
-    client.connect();
-    const socket = FakeSocket.last;
-    socket.open();
-    socket.receive(snapshot(["submit", "pending-input", "agent-only"]));
+    const socket = openSocket(client, ["submit", "pending-input", "agent-only"]);
     const send = () => client.submit("w1:p1", "hello", "hello", false, { queueAgent: "pi" });
     for (const [index, peer] of [socket, null].entries()) {
       const next = peer ?? reconnectSocket(client, socket);
@@ -4085,10 +3588,7 @@ it("uses an agent-only queue frame for native delivery and falls back on older h
 it("resends a held copy on a new connection only with its saved target", async () => {
   const client = new HerdrSocket("ws://test/ws");
   try {
-    client.connect();
-    const socket = FakeSocket.last;
-    socket.open();
-    socket.receive(snapshot(["submit", "agent-only", "pending-input", "pending-hold", "pending-target"]));
+    const socket = openSocket(client, ["submit", "agent-only", "pending-input", "pending-hold", "pending-target"]);
     const frame = socket.nextSubmission();
     const sent = client.submit("w1:p1", "old", "old", false, "immediate", undefined, false, "held-1", 0, true, false,
       undefined, undefined, { expectedTarget: "original", current: () => true });
@@ -4104,9 +3604,7 @@ it("resends a held copy on a new connection only with its saved target", async (
 it("checks the selection after the socket wait and never replays a targeted message after disconnect", async () => {
   const client = new HerdrSocket("ws://test/ws");
   try {
-    client.connect();
-    const socket = FakeSocket.last;
-    socket.open();
+    const socket = openSocket(client);
     let selected = "first";
     const send = (expectedTarget: string) => client.submit("w1:p1", "hello", "hello", false, "immediate", undefined, false, undefined, undefined, false, false,
       "5d97cee1-9c53-4a04-909e-2b57417d5f43", undefined, { expectedTarget, current: () => expectedTarget === selected });
@@ -4130,11 +3628,7 @@ it("checks the selection after the socket wait and never replays a targeted mess
 // #511: a message for an agent alone goes only to a bridge that refuses it where no agent runs
 it("refuses an agent-only message on a bridge without agent-only, and names it where the bridge has it", async () => {
   for (const features of [["submit"], ["submit", "agent-only"]]) {
-    const client = new HerdrSocket("ws://test/ws");
-    client.connect();
-    const socket = FakeSocket.last;
-    socket.open();
-    socket.receive(snapshot(features));
+    const { client, socket } = openedClient(features);
     try {
       const dispatched: number[] = [];
       const onSent = () => { dispatched.push(submissions(socket).length); };
@@ -4157,7 +3651,7 @@ it("refuses an agent-only message on a bridge without agent-only, and names it w
 
 it("runs on a transport's socket where the page has no global WebSocket", () => {
   setTransport({ ...nativeTransport, kind: "relay", openSocket: (url) => new FakeSocket(url) as unknown as WebSocketLike });
-  globals.WebSocket = undefined;
+  const restore = stubGlobals({ WebSocket: undefined });
   const client = new HerdrSocket("ws://test/ws");
   try {
     client.connect();
@@ -4168,7 +3662,7 @@ it("runs on a transport's socket where the page has no global WebSocket", () => 
     expect(client.connected).toBe(true);
   } finally {
     client.close();
-    globals.WebSocket = FakeSocket;
+    restore();
     setTransport(nativeTransport);
   }
 });
@@ -4185,9 +3679,7 @@ it("reopens the app stream as soon as the relay carrier is back, not when its ba
   const client = new HerdrSocket("ws://test/ws");
   try {
     relay.route = "relay";
-    client.connect();
-    const first = FakeSocket.last;
-    first.open();
+    const first = openSocket(client);
     // the carrier drops: the stream closes and waits out its backoff
     routeChanged(undefined);
     first.disconnect();
@@ -4220,9 +3712,7 @@ it("tells the typing leases the moment the relay carrier drops, before any close
   const stopped = { now: () => 0, wall: () => 0, setTimeout: () => 0, clearTimeout: () => {} };
   try {
     relay.route = "relay";
-    client.connect();
-    const socket = FakeSocket.last;
-    socket.open();
+    const socket = openSocket(client);
     socket.receive({ type: "features", connection: "c1", features: ["submit", "input-ledger", "typing-lease"] });
     const leases = sessionLeases(client, stopped, { document: Object.assign(new EventTarget(), { visibilityState: "visible" as const }), window: new EventTarget() });
     const erased: string[] = [];
@@ -4275,10 +3765,7 @@ it("backoffDelay keeps main's steps up to 2s whatever the draw, and jitters from
 });
 
 it("G5: offers the account to open every PC only on a PC that lists account-opens-all/1, from its snapshot or a trusted frame", () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
+  const { client, socket } = openedClient();
   try {
     socket.receive({ type: "features", features: ["submit", "account-opens-all/1"], connection: "c1" });
     expect(client.accountOpensAll()).toBe(false);
@@ -4297,9 +3784,7 @@ it("T57: a PC's notice replay reaches listeners", () => {
   const client = new HerdrSocket("ws://test/ws");
   const heard: string[] = [];
   client.on((message) => { if (message.type === "device-notice-replay" || message.type === "device-notice") heard.push(message.type); });
-  client.connect();
-  const socket = FakeSocket.last;
-  socket.open();
+  const socket = openSocket(client);
   try {
     socket.receive(snapshot(["submit", "account-opens-all/1"]));
     socket.receive({ type: "device-notice-replay", replay: { notices: [], cut: 0 } });
@@ -4335,9 +3820,7 @@ it("notifies the active transport to probe its carrier when a liveness probe dro
 it("drops a pane's stamp on detach, and keeps output that comes after detach from setting it again", () => {
   const client = new HerdrSocket("ws://test/ws");
   try {
-    client.connect();
-    const socket = FakeSocket.last;
-    socket.open();
+    const socket = openSocket(client);
     client.attach("w1:p1", 80, 24);
     socket.receive({ type: "pty-data", pane_id: "w1:p1", data: "a", writes: { through: 3, foreign: true } });
     expect(client.paneWrites("w1:p1")).toEqual({ through: 3, foreign: true });

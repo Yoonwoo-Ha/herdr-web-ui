@@ -163,12 +163,14 @@ it("pauses a pane whose output waits behind a large frame queued after its attac
   }
 });
 
-for (const [peers, core, name] of [
-  [0, true, "keeps a slow phone that is a herdr-core pane's only viewer paused, not stopped,"],
-  [1, true, "stops a slow viewer that holds a peer's herdr-core attach paused"],
-  [0, false, "stops a slow only viewer of a herdr attach, whose PTY host drops an exited attach's held output at 15 s,"],
+for (const [peers, core, target] of [
+  [0, true, "the only viewer of a herdr-core pane"],
+  [1, true, "a viewer sharing a herdr-core pane"],
+  [0, false, "the only viewer of a herdr attach"],
 ] as const) {
-  it(`${name} past ${OUTPUT_PAUSE_MAX_MS} ms while it acknowledges`, async () => {
+  // A core pane with no peer can wait. The legacy PTY host drops held output 15 s after exit.
+  const kept = core && peers === 0;
+  it.each(["slow", "silent"] as const)(`${kept ? "pauses" : "stops"} ${target} with %s ACKs`, async (acks) => {
     const ended: string[] = [];
     const flow: string[] = [];
     const viewer = () => ({
@@ -191,57 +193,23 @@ for (const [peers, core, name] of [
       for (const client of clients) await registry.terminalFrames.attach(client, { type: "attach", pane_id: "p", cols: 80, rows: 24, keep_size: true, flow_control: "ack" });
       const window = slow.data.output.get("p")!;
       window.write(OUTPUT_HIGH_BYTES);
-      let acknowledged = 0;
-      for (let at = 0; at <= OUTPUT_PAUSE_MAX_MS; at += OUTPUT_STALL_MS / 2) {
-        setSystemTime(start + at);
-        registry.terminalFrames["pty-ack"](slow, { type: "pty-ack", pane_id: "p", stream_id: window.id, offset: acknowledged += 1024 });
+      if (acks === "slow") {
+        let acknowledged = 0;
+        for (let at = 0; at <= OUTPUT_PAUSE_MAX_MS; at += OUTPUT_STALL_MS / 2) {
+          setSystemTime(start + at);
+          registry.terminalFrames["pty-ack"](slow, { type: "pty-ack", pane_id: "p", stream_id: window.id, offset: acknowledged += 1024 });
+        }
+        expect(ended).toEqual(kept ? [] : ["stalled"]);
+        if (kept) expect(flow.at(-1)).toBe("pause");
+        return;
       }
-      const kept = core && !peers;
-      expect(ended).toEqual(kept ? [] : ["stalled"]);
-      if (kept) expect(flow.at(-1)).toBe("pause");
-    } finally {
-      setSystemTime();
-      registry.closeAttachment("p");
-      registry.conversations.stop();
-    }
-  });
-}
 
-for (const [peers, core, name] of [
-  [0, true, "holds a herdr-core pane's only viewer whose ACKs stand still, then lets output flow when they move again,"],
-  [1, true, "stops a silent viewer that holds a peer's herdr-core attach paused"],
-  [0, false, "stops a silent only viewer of a herdr attach, whose PTY host drops an exited attach's held output at 15 s,"],
-] as const) {
-  it(`${name} once ${OUTPUT_STALL_MS} ms pass without an ACK`, async () => {
-    const ended: string[] = [];
-    const flow: string[] = [];
-    const viewer = () => ({
-      data: connectionData({ deviceId: undefined, readOnly: false }), readyState: WebSocket.OPEN,
-      getBufferedAmount: () => 0, send: (text: string) => text.length, close() {},
-    });
-    const slow = viewer();
-    attachment = {
-      kind: "pty", ready: true, cols: 80, rows: 24, clients: new Set(), grids: new Map(), stalled: new Map(), replay: new ReplayBuffer(1024),
-      process: Object.assign(Object.create(core ? coreAttach.CoreAttachSession.prototype : Object.prototype), { exited: Promise.resolve(), pause() { flow.push("pause"); }, resume() { flow.push("resume"); }, resize() {}, winch() {}, kill() {}, write() {} }) as Extract<PaneAttachment, { kind: "pty" }>["process"],
-    };
-    const clients = new Set([slow, ...Array.from({ length: peers }, viewer)]);
-    const registry = createTerminalRegistry({
-      options: {}, clients, stopped: () => false, terminalAttach: async () => true,
-      holdFor: 0, heldRetry: 0, retryFor: 0, relookupFor: 0,
-      holdPending() {}, holdPendingPane() {}, attached() {}, inputReady() {}, end: (client, reason) => { if (client === slow) ended.push(reason); },
-    });
-    const start = Date.now();
-    try {
-      for (const client of clients) await registry.terminalFrames.attach(client, { type: "attach", pane_id: "p", cols: 80, rows: 24, keep_size: true, flow_control: "ack" });
-      const window = slow.data.output.get("p")!;
-      window.write(OUTPUT_HIGH_BYTES);
       let stoppedAt: number | null = null;
       for (let at = 0; at <= 5 * OUTPUT_STALL_MS && stoppedAt === null; at += OUTPUT_STALL_MS / 2) {
         setSystemTime(start + at);
         registry.reconcileOutput("p");
         if (ended.length > 0) stoppedAt = at;
       }
-      const kept = core && !peers;
       expect({ ended, stoppedAt }).toEqual(kept ? { ended: [], stoppedAt: null } : { ended: ["stalled"], stoppedAt: OUTPUT_STALL_MS });
       if (!kept) return;
       expect(flow.at(-1)).toBe("pause");

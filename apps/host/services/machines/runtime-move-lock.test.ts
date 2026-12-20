@@ -117,6 +117,7 @@ it("frees the lock when its holder's process dies, with nothing but the kernel t
   expect(existsSync(lockPath)).toBe(true);
   const taken = await takeMoveLock(lockPath);
   expect(taken).not.toBeNull();
+  expect(await taken!.holds()).toBe(true);
   taken!.release();
 });
 
@@ -149,16 +150,6 @@ it("lets only one of two takers hold after a dead holder, even one that pauses b
   const holders = [first, second].filter((held) => held !== null);
   expect(holders).toHaveLength(1);
   for (const held of holders) held!.release();
-});
-
-it("holds the session with the kernel's own lock: refused while another process holds it, free once that one dies", async () => {
-  const holder = await holderProcess(lockPath);
-  expect(await takeMoveLock(lockPath)).toBeNull();
-  await holder.kill();
-  const taken = await takeMoveLock(lockPath);
-  expect(taken).not.toBeNull();
-  expect(await taken!.holds()).toBe(true);
-  taken!.release();
 });
 
 it("refuses a link or a folder at runtime-move.lock as unsafe, never following it", async () => {

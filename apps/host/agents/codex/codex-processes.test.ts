@@ -230,8 +230,14 @@ it.skipIf(process.platform !== "linux")("shows no conversation of the store the 
   }
 });
 
-it("reads no conversation when the read that decides the Kiro guard fails and a later one shows the wrapper", async () => {
-  agentFolders = { cwd: root, agent: "codex" } as typeof agentFolders;
+function kiroForeground() {
+  shellPid = 2147483647;
+  foreground = [{ pid: shellPid, argv: ["zsh (kiro-cli-term)"] }];
+}
+
+const nestedCodex = () => ({ pid: 2147483646, argv: ["codex"], identity: "10:1,20:1,2147483646:1" });
+
+function showFixtureReplies() {
   const replies = ["The first fixture is ready for careful inspection.", "The second fixture check is now fully complete."];
   writeFileSync(path, [
     { type: "session_meta", payload: { id: thread, cwd: root } },
@@ -241,11 +247,20 @@ it("reads no conversation when the read that decides the Kiro guard fails and a 
     ]),
   ].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
   screen = "OpenAI Codex (v0.165.0)\n" + replies.map((reply, index) => `› Fixture request ${index}\n\n• ${reply}\n\n`).join("") + "› ";
-  foreground = [{ pid: 2147483647, argv: ["zsh (kiro-cli-term)"] }];
-  shellPid = 2147483647;
+}
+
+const unlabelledSnapshot = () => ({ panes: [{
+  pane_id: root, workspace_id: root, tab_id: root, terminal_id: root,
+  cwd: root, agent_status: "unknown", focused: false, revision: 0,
+}], workspaces: [], tabs: [], agents: [], layouts: [], protocol: 1, version: "test" } satisfies SessionSnapshot);
+
+it("reads no conversation when the read that decides the Kiro guard fails and a later one shows the wrapper", async () => {
+  agentFolders = { cwd: root, agent: "codex" } as typeof agentFolders;
+  showFixtureReplies();
+  kiroForeground();
   failedReads = new Set([1]);
   const known = { shell_pid: 2147483647, foreground_processes: [{ pid: 2147483647, argv: ["zsh (kiro-cli-term)"] }] };
-  const nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue({ pid: 2147483646, argv: ["codex"], identity: "10:1,20:1,2147483646:1" });
+  const nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(nestedCodex());
   const mac = asOnMac();
   try {
     await expect(paneTranscript(root, home, labelledSnapshot(), undefined, undefined, undefined, undefined, undefined, known as never)).rejects.toMatchObject({ message: "no_session_path" });
@@ -255,10 +270,9 @@ it("reads no conversation when the read that decides the Kiro guard fails and a 
 it("asks again when herdr answers the lookup's own read without process facts, and resolves the nested Codex then", async () => {
   agentFolders = { cwd: root };
   screen = answer;
-  foreground = [{ pid: 2147483647, argv: ["zsh (kiro-cli-term)"] }];
-  shellPid = 2147483647;
+  kiroForeground();
   processReads = [foreground, null];
-  const nested = spyOn(kiro, "kiroCodexProcess").mockImplementation(async (info) => info === undefined ? null : { pid: 2147483646, argv: ["codex"], identity: "10:1,20:1,2147483646:1" });
+  const nested = spyOn(kiro, "kiroCodexProcess").mockImplementation(async (info) => info === undefined ? null : nestedCodex());
   const mac = asOnMac();
   try {
     expect(await paneTranscript(root, home, labelledSnapshot())).toMatchObject({ source: "codex-transcript", path });
@@ -267,18 +281,9 @@ it("asks again when herdr answers the lookup's own read without process facts, a
 
 it("keeps the Kiro guard when the pane became a Kiro wrapper after an earlier read saw a plain Codex", async () => {
   agentFolders = { cwd: root };
-  const replies = ["The first fixture is ready for careful inspection.", "The second fixture check is now fully complete."];
-  writeFileSync(path, [
-    { type: "session_meta", payload: { id: thread, cwd: root } },
-    ...replies.flatMap((message, index) => [
-      { type: "event_msg", payload: { type: "user_message", message: `Fixture request ${index}` } },
-      { type: "event_msg", payload: { type: "agent_message", message } },
-    ]),
-  ].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
-  screen = "OpenAI Codex (v0.165.0)\n" + replies.map((reply, index) => `› Fixture request ${index}\n\n• ${reply}\n\n`).join("") + "› ";
-  foreground = [{ pid: 2147483647, argv: ["zsh (kiro-cli-term)"] }];
-  shellPid = 2147483647;
-  const nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue({ pid: 2147483646, argv: ["codex"], identity: "10:1,20:1,2147483646:1" });
+  showFixtureReplies();
+  kiroForeground();
+  const nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(nestedCodex());
   const mac = asOnMac();
   try {
     const known = { foreground_processes: [{ pid: 2147483646, argv: ["codex"] }] };
@@ -288,11 +293,10 @@ it("keeps the Kiro guard when the pane became a Kiro wrapper after an earlier re
 
 it("reads an unlabelled pane only when the Kiro foreground check proves its nested Codex", async () => {
   unlabelled = true;
-  foreground = [{ pid: 2147483647, argv: ["zsh (kiro-cli-term)"] }];
-  shellPid = 2147483647;
+  kiroForeground();
   const mac = asOnMac();
   screen = answer;
-  const nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue({ pid: 2147483646, argv: ["codex"], identity: "10:1,20:1,2147483646:1" });
+  const nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(nestedCodex());
   const snapshot = { panes: [{ pane_id: root, cwd: root, agent_status: "unknown" }] } as SessionSnapshot;
   try {
     expect(await paneTranscript(root, home, snapshot)).toMatchObject({ source: "codex-transcript", path });
@@ -390,8 +394,7 @@ for (const agentFound of [true, false]) {
   it(`rejects another nested pane's short answers when agent.get ${agentFound ? "succeeds without a session" : "reports agent_not_found"}`, async () => {
     unlabelled = !agentFound;
     agentFolders = { cwd: root };
-    foreground = [{ pid: 2147483647, argv: ["zsh (kiro-cli-term)"] }];
-    shellPid = 2147483647;
+    kiroForeground();
     const mac = asOnMac();
     const otherThread = "01a0c7a1-56d9-7e20-9f08-f7a2d973bc02";
     const otherCwd = join(root, "elsewhere");
@@ -415,9 +418,7 @@ for (const agentFound of [true, false]) {
       pane_id, workspace_id: root, tab_id: root, terminal_id: pane_id,
       cwd: root, agent_status: "unknown", focused: false, revision: 0,
     })), workspaces: [], tabs: [], agents: [], layouts: [], protocol: 1, version: "test" } satisfies SessionSnapshot;
-    const nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue({
-      pid: 2147483646, argv: ["codex"], identity: "10:1,20:1,2147483646:1",
-    });
+    const nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(nestedCodex());
     try {
       await expect(paneTranscript(root, home, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
     } finally { nested.mockRestore(); mac.mockRestore(); }
@@ -426,22 +427,10 @@ for (const agentFound of [true, false]) {
 
 it("keeps a nested pane's guard when one Kiro probe in the middle cannot prove Codex (live, null, live)", async () => {
   agentFolders = { cwd: root };
-  foreground = [{ pid: 2147483647, argv: ["zsh (kiro-cli-term)"] }];
-  shellPid = 2147483647;
-  const replies = ["The first fixture is ready for careful inspection.", "The second fixture check is now fully complete."];
-  writeFileSync(path, [
-    { type: "session_meta", payload: { id: thread, cwd: root } },
-    ...replies.flatMap((message, index) => [
-      { type: "event_msg", payload: { type: "user_message", message: `Fixture request ${index}` } },
-      { type: "event_msg", payload: { type: "agent_message", message } },
-    ]),
-  ].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
-  screen = "OpenAI Codex (v0.165.0)\n" + replies.map((reply, index) => `› Fixture request ${index}\n\n• ${reply}\n\n`).join("") + "› ";
-  const snapshot = { panes: [{
-    pane_id: root, workspace_id: root, tab_id: root, terminal_id: root,
-    cwd: root, agent_status: "unknown", focused: false, revision: 0,
-  }], workspaces: [], tabs: [], agents: [], layouts: [], protocol: 1, version: "test" } satisfies SessionSnapshot;
-  const live = { pid: 2147483646, argv: ["codex"], identity: "10:1,20:1,2147483646:1" };
+  kiroForeground();
+  showFixtureReplies();
+  const snapshot = unlabelledSnapshot();
+  const live = nestedCodex();
   let probes = 0;
   const nested = spyOn(kiro, "kiroCodexProcess").mockImplementation(async () => ++probes === 2 ? null : live);
   const mac = asOnMac();
@@ -452,17 +441,13 @@ it("keeps a nested pane's guard when one Kiro probe in the middle cannot prove C
 
 it("takes no thread herdr reports for a nested pane on the report alone, however fresh it looks", async () => {
   agentFolders = { cwd: root };
-  foreground = [{ pid: 2147483647, argv: ["zsh (kiro-cli-term)"] }];
-  shellPid = 2147483647;
+  kiroForeground();
   screen = "";
   const db = new Database(join(home, "state_5.sqlite"));
   db.query("UPDATE threads SET created_at = 1001").run();
   db.close();
-  const snapshot = { panes: [{
-    pane_id: root, workspace_id: root, tab_id: root, terminal_id: root,
-    cwd: root, agent_status: "unknown", focused: false, revision: 0,
-  }], workspaces: [], tabs: [], agents: [], layouts: [], protocol: 1, version: "test" } satisfies SessionSnapshot;
-  const nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue({ pid: 2147483646, argv: ["codex"], identity: "10:1,20:1,2147483646:1" });
+  const snapshot = unlabelledSnapshot();
+  const nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(nestedCodex());
   const lower = spyOn(processStart, "processStartLowerBound").mockReturnValue(1_000_000);
   const upper = spyOn(processStart, "processStartUpperBound").mockReturnValue(1_000_000);
   const mac = asOnMac();
@@ -477,13 +462,9 @@ it("takes no thread herdr reports for a nested pane on the report alone, however
 
 it("takes no long answer a nested pane only quotes in a prompt or a queued message", async () => {
   agentFolders = { cwd: root };
-  foreground = [{ pid: 2147483647, argv: ["zsh (kiro-cli-term)"] }];
-  shellPid = 2147483647;
-  const snapshot = { panes: [{
-    pane_id: root, workspace_id: root, tab_id: root, terminal_id: root,
-    cwd: root, agent_status: "unknown", focused: false, revision: 0,
-  }], workspaces: [], tabs: [], agents: [], layouts: [], protocol: 1, version: "test" } satisfies SessionSnapshot;
-  const nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue({ pid: 2147483646, argv: ["codex"], identity: "10:1,20:1,2147483646:1" });
+  kiroForeground();
+  const snapshot = unlabelledSnapshot();
+  const nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(nestedCodex());
   const mac = asOnMac();
   try {
     for (const quoted of [
@@ -500,23 +481,11 @@ it("takes no long answer a nested pane only quotes in a prompt or a queued messa
 
 it("keeps a nested pane's guard when herdr's process facts are missing for agent.get's read", async () => {
   agentFolders = { cwd: root };
-  foreground = [{ pid: 2147483647, argv: ["zsh (kiro-cli-term)"] }];
-  shellPid = 2147483647;
-  const replies = ["The first fixture is ready for careful inspection.", "The second fixture check is now fully complete."];
-  writeFileSync(path, [
-    { type: "session_meta", payload: { id: thread, cwd: root } },
-    ...replies.flatMap((message, index) => [
-      { type: "event_msg", payload: { type: "user_message", message: `Fixture request ${index}` } },
-      { type: "event_msg", payload: { type: "agent_message", message } },
-    ]),
-  ].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
-  screen = "OpenAI Codex (v0.165.0)\n" + replies.map((reply, index) => `› Fixture request ${index}\n\n• ${reply}\n\n`).join("") + "› ";
-  const snapshot = { panes: [{
-    pane_id: root, workspace_id: root, tab_id: root, terminal_id: root,
-    cwd: root, agent_status: "unknown", focused: false, revision: 0,
-  }], workspaces: [], tabs: [], agents: [], layouts: [], protocol: 1, version: "test" } satisfies SessionSnapshot;
+  kiroForeground();
+  showFixtureReplies();
+  const snapshot = unlabelledSnapshot();
   processReads = [foreground, foreground, null];
-  const nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue({ pid: 2147483646, argv: ["codex"], identity: "10:1,20:1,2147483646:1" });
+  const nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(nestedCodex());
   const mac = asOnMac();
   try {
     await expect(paneTranscript(root, home, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
@@ -530,13 +499,9 @@ it.skipIf(process.platform !== "linux")("reads no conversation from the default 
   const defaultBefore = process.env["CODEX_HOME"];
   process.env["CODEX_HOME"] = home;
   agentFolders = { cwd: root };
-  foreground = [{ pid: 2147483647, argv: ["zsh (kiro-cli-term)"] }];
-  shellPid = 2147483647;
+  kiroForeground();
   screen = answer;
-  const snapshot = { panes: [{
-    pane_id: root, workspace_id: root, tab_id: root, terminal_id: root,
-    cwd: root, agent_status: "unknown", focused: false, revision: 0,
-  }], workspaces: [], tabs: [], agents: [], layouts: [], protocol: 1, version: "test" } satisfies SessionSnapshot;
+  const snapshot = unlabelledSnapshot();
   const live = { pid: child.pid, argv: ["codex"], identity: `10:1,20:1,${child.pid}:1` };
   let probes = 0;
   const nested = spyOn(kiro, "kiroCodexProcess");
@@ -559,15 +524,11 @@ it("reads no conversation from a fallback store when the Codex proven since cann
   const defaultBefore = process.env["CODEX_HOME"];
   process.env["CODEX_HOME"] = home;
   agentFolders = { cwd: root };
-  foreground = [{ pid: 2147483647, argv: ["zsh (kiro-cli-term)"] }];
-  shellPid = 2147483647;
+  kiroForeground();
   screen = answer;
-  const snapshot = { panes: [{
-    pane_id: root, workspace_id: root, tab_id: root, terminal_id: root,
-    cwd: root, agent_status: "unknown", focused: false, revision: 0,
-  }], workspaces: [], tabs: [], agents: [], layouts: [], protocol: 1, version: "test" } satisfies SessionSnapshot;
+  const snapshot = unlabelledSnapshot();
   let probes = 0;
-  const nested = spyOn(kiro, "kiroCodexProcess").mockImplementation(async () => ++probes === 2 ? null : { pid: 2147483646, argv: ["codex"], identity: "10:1,20:1,2147483646:1" });
+  const nested = spyOn(kiro, "kiroCodexProcess").mockImplementation(async () => ++probes === 2 ? null : nestedCodex());
   const mac = asOnMac();
   try {
     await expect(paneTranscript(root, undefined, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
@@ -589,10 +550,9 @@ it("takes no long answer the screen shows only as a tool's output", async () => 
 
 it("does not reuse a nested conversation binding after a process birth changes with the same PIDs", async () => {
   unlabelled = true;
-  foreground = [{ pid: 2147483647, argv: ["zsh (kiro-cli-term)"] }];
-  shellPid = 2147483647;
+  kiroForeground();
   const mac = asOnMac();
-  const original = { pid: 2147483646, argv: ["codex"], identity: "10:1,20:1,2147483646:1" };
+  const original = nestedCodex();
   const nested = spyOn(kiro, "kiroCodexProcess").mockResolvedValue(original);
   try {
     for (const identity of ["10:2,20:1,2147483646:1", "10:1,20:2,2147483646:1", "10:1,20:1,2147483646:2"]) {
@@ -614,17 +574,13 @@ it("does not reuse a nested conversation binding after a process birth changes w
 
 it("chooses no native chat when the final Kiro process probe cannot prove Codex", async () => {
   unlabelled = true;
-  foreground = [{ pid: 2147483647, argv: ["zsh (kiro-cli-term)"] }];
-  shellPid = 2147483647;
+  kiroForeground();
   const mac = asOnMac();
   screen = answer;
   const nested = spyOn(kiro, "kiroCodexProcess")
-    .mockResolvedValueOnce({ pid: 2147483646, argv: ["codex"], identity: "10:1,20:1,2147483646:1" })
+    .mockResolvedValueOnce(nestedCodex())
     .mockResolvedValue(null);
-  const snapshot = { panes: [{
-    pane_id: root, workspace_id: root, tab_id: root, terminal_id: root,
-    cwd: root, agent_status: "unknown", focused: false, revision: 0,
-  }], workspaces: [], tabs: [], agents: [], layouts: [], protocol: 1, version: "test" } satisfies SessionSnapshot;
+  const snapshot = unlabelledSnapshot();
   try {
     await expect(paneTranscript(root, home, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
   } finally { nested.mockRestore(); mac.mockRestore(); }
@@ -1157,23 +1113,15 @@ it("binds a conversation with a spaced local file link and keeps it when its scr
   expect(await resolve()).toBe(path);
 });
 
-it.skipIf(process.platform !== "linux")("keeps the screen binding with recovered argv while the same process runs", async () => {
+it.skipIf(process.platform !== "linux")("keeps a screen binding with recovered argv only until the same process exits", async () => {
   const child = await runningCodex();
   foreground = [{ pid: child.pid, name: "codex" }];
   screen = answer;
   expect(await resolve()).toBe(path);
   screen = "";
-  expect(await resolve()).toBe(path);
-});
-
-it.skipIf(process.platform !== "linux")("drops the recovered binding when its process has exited", async () => {
-  const child = await runningCodex();
-  foreground = [{ pid: child.pid, name: "codex" }];
-  screen = answer;
   expect(await resolve()).toBe(path);
   child.kill();
   await child.exited;
-  screen = "";
   expect(await resolve()).toBeNull();
 });
 
@@ -1418,19 +1366,12 @@ describe("the thread id a Codex pane's terminal title shows, from another folder
     foreground = picker;
     title = `Working | ${other}`;
     screen = answer;
+    expect(await resolve()).toBeNull();
     for (const [from, count] of [[0, 8], [8, 60]] as const) {
       appendFileSync(path, later(from, count));
       expect(await resolve()).toBeNull();
       expect(await codexOpenRollout(root, root, home)).toBeNull();
     }
-  });
-
-  it("leaves an answer both conversations gave lately undecided, rather than this folder's by elimination", async () => {
-    otherFolderThread([{ type: "agent_message", message: answer }]);
-    foreground = picker;
-    title = `Working | ${other}`;
-    screen = answer;
-    expect(await resolve()).toBeNull();
   });
 
   it("takes no id that a folder or a thread's name could have put in the title (R1)", async () => {
@@ -3022,15 +2963,25 @@ heldIt("refuses an idle Codex resume hint without the exact completed exchange o
   expect(await codexDisplayRollout(pane, hint, home)).toBeNull();
 });
 
-shortIt("ignores a same-directory peer that uses another Codex home", async () => {
-  await shortSession();
+function copiedCodexHome(): string {
   const otherHome = join(root, "other-codex-home");
   mkdirSync(otherHome);
   fs.copyFileSync(join(home, "state_5.sqlite"), join(otherHome, "state_5.sqlite"));
-  const peer = await runningCodex(false, { ...process.env, CODEX_HOME: otherHome });
-  foregrounds.set("peer", [{ pid: peer.pid, argv: [join(root, "codex")] }]);
-  peerScreens.set("peer", "Working…");
-  expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBe(path);
+  return otherHome;
+}
+
+async function startPeer(codexHome: string, shown: string, args: string[] = []) {
+  const peer = await runningCodex(false, { ...process.env, CODEX_HOME: codexHome });
+  foregrounds.set("peer", [{ pid: peer.pid, argv: [join(root, "codex"), ...args] }]);
+  peerScreens.set("peer", shown);
+}
+
+const resolveBesidePeer = () => transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")]);
+
+shortIt("ignores a same-directory peer that uses another Codex home", async () => {
+  await shortSession();
+  await startPeer(copiedCodexHome(), "Working…");
+  expect(await resolveBesidePeer()).toBe(path);
 });
 
 shortIt("ignores a default-home peer beside an isolated Codex profile", async () => {
@@ -3042,7 +2993,7 @@ shortIt("ignores a default-home peer beside an isolated Codex profile", async ()
   const peer = await runningCodex(false, { ...env, HOME: userHome });
   foregrounds.set("peer", [{ pid: peer.pid, argv: [join(root, "codex")] }]);
   peerScreens.set("peer", shortScreen);
-  expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBe(path);
+  expect(await resolveBesidePeer()).toBe(path);
 });
 
 shortIt("keeps a peer sharing the selected native database through a symlink ambiguous", async () => {
@@ -3050,18 +3001,14 @@ shortIt("keeps a peer sharing the selected native database through a symlink amb
   const otherHome = join(root, "other-codex-home");
   mkdirSync(otherHome);
   symlinkSync(join(home, "state_5.sqlite"), join(otherHome, "state_5.sqlite"));
-  const peer = await runningCodex(false, { ...process.env, CODEX_HOME: otherHome });
-  foregrounds.set("peer", [{ pid: peer.pid, argv: [join(root, "codex")] }]);
-  peerScreens.set("peer", shortScreen);
-  expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBeNull();
+  await startPeer(otherHome, shortScreen);
+  expect(await resolveBesidePeer()).toBeNull();
 });
 
 shortIt("takes no short answer for an unlabelled pane while an unlabelled peer on the same store shows it too", async () => {
   await shortSession();
   unlabelled = true;
-  const peer = await runningCodex(false, { ...process.env, CODEX_HOME: home });
-  foregrounds.set("peer", [{ pid: peer.pid, argv: [join(root, "codex")] }]);
-  peerScreens.set("peer", shortScreen);
+  await startPeer(home, shortScreen);
   const pane = (pane_id: string) => ({ pane_id, workspace_id: root, tab_id: root, terminal_id: pane_id, agent_status: "working" as const, cwd: root, focused: false, revision: 0 });
   expect(await transcriptPath(root, root, home, [pane(root), pane("peer")])).toBeNull();
 });
@@ -3073,13 +3020,8 @@ shortIt("compares the selected and actual databases through different Codex home
   symlinkSync(join(home, "state_5.sqlite"), join(actualHome, "state_5.sqlite"));
   const own = await runningCodex(false, { ...process.env, CODEX_HOME: actualHome });
   foreground = [{ pid: own.pid, argv: [join(root, "codex")] }];
-  const otherHome = join(root, "other-codex-home");
-  mkdirSync(otherHome);
-  fs.copyFileSync(join(home, "state_5.sqlite"), join(otherHome, "state_5.sqlite"));
-  const peer = await runningCodex(false, { ...process.env, CODEX_HOME: otherHome });
-  foregrounds.set("peer", [{ pid: peer.pid, argv: [join(root, "codex")] }]);
-  peerScreens.set("peer", "Working…");
-  expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBe(path);
+  await startPeer(copiedCodexHome(), "Working…");
+  expect(await resolveBesidePeer()).toBe(path);
 });
 
 for (const database of ["missing", "directory"]) {
@@ -3089,91 +3031,66 @@ for (const database of ["missing", "directory"]) {
     mkdirSync(otherHome);
     const file = join(otherHome, "state_5.sqlite");
     if (database === "directory") mkdirSync(file);
-    const peer = await runningCodex(false, { ...process.env, CODEX_HOME: otherHome });
-    foregrounds.set("peer", [{ pid: peer.pid, argv: [join(root, "codex")] }]);
-    peerScreens.set("peer", shortScreen);
-    expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBeNull();
+    await startPeer(otherHome, shortScreen);
+    expect(await resolveBesidePeer()).toBeNull();
   });
 }
 
 for (const remote of [["--remote", "ws://fixture.invalid:4500"], ["--remote=ws://fixture.invalid:4500"]]) {
   shortIt(`keeps a remote peer ambiguous with ${remote[0]}`, async () => {
     await shortSession();
-    const otherHome = join(root, "other-codex-home");
-    mkdirSync(otherHome);
-    fs.copyFileSync(join(home, "state_5.sqlite"), join(otherHome, "state_5.sqlite"));
-    const peer = await runningCodex(false, { ...process.env, CODEX_HOME: otherHome });
-    foregrounds.set("peer", [{ pid: peer.pid, argv: [join(root, "codex"), ...remote] }]);
-    peerScreens.set("peer", shortScreen);
-    expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBeNull();
+    await startPeer(copiedCodexHome(), shortScreen, remote);
+    expect(await resolveBesidePeer()).toBeNull();
   });
 
   shortIt(`keeps local peers ambiguous when this pane uses ${remote[0]}`, async () => {
     await shortSession();
     foreground[0]!.argv = [join(root, "codex"), ...remote];
-    const otherHome = join(root, "other-codex-home");
-    mkdirSync(otherHome);
-    fs.copyFileSync(join(home, "state_5.sqlite"), join(otherHome, "state_5.sqlite"));
-    const peer = await runningCodex(false, { ...process.env, CODEX_HOME: otherHome });
-    foregrounds.set("peer", [{ pid: peer.pid, argv: [join(root, "codex")] }]);
-    peerScreens.set("peer", shortScreen);
-    expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBeNull();
+    await startPeer(copiedCodexHome(), shortScreen);
+    expect(await resolveBesidePeer()).toBeNull();
   });
 }
 
 shortIt("keeps a peer ambiguous while any of its Codex processes shares the selected store", async () => {
   await shortSession();
-  const otherHome = join(root, "other-codex-home");
-  mkdirSync(otherHome);
-  fs.copyFileSync(join(home, "state_5.sqlite"), join(otherHome, "state_5.sqlite"));
+  const otherHome = copiedCodexHome();
   const elsewhere = await runningCodex(false, { ...process.env, CODEX_HOME: otherHome });
   const shared = await runningCodex(false, { ...process.env, CODEX_HOME: home });
   foregrounds.set("peer", [elsewhere, shared].map((child) => ({ pid: child.pid, argv: [join(root, "codex")] })));
   peerScreens.set("peer", "Working…");
-  expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBeNull();
+  expect(await resolveBesidePeer()).toBeNull();
 });
 
 shortIt("keeps a peer ambiguous while one of its foreground processes cannot be read", async () => {
   await shortSession();
-  const otherHome = join(root, "other-codex-home");
-  mkdirSync(otherHome);
-  fs.copyFileSync(join(home, "state_5.sqlite"), join(otherHome, "state_5.sqlite"));
+  const otherHome = copiedCodexHome();
   const elsewhere = await runningCodex(false, { ...process.env, CODEX_HOME: otherHome });
   foregrounds.set("peer", [{ pid: elsewhere.pid, argv: [join(root, "codex")] }, { pid: 2147483647 }]);
-  peerScreens.set("peer", "Working\u2026");
-  expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBeNull();
+  peerScreens.set("peer", "Working…");
+  expect(await resolveBesidePeer()).toBeNull();
 });
 
 shortIt("keeps peers ambiguous while one of this pane's foreground processes cannot be read", async () => {
   await shortSession();
   foreground.push({ pid: 2147483647 });
-  const otherHome = join(root, "other-codex-home");
-  mkdirSync(otherHome);
-  fs.copyFileSync(join(home, "state_5.sqlite"), join(otherHome, "state_5.sqlite"));
-  const peer = await runningCodex(false, { ...process.env, CODEX_HOME: otherHome });
-  foregrounds.set("peer", [{ pid: peer.pid, argv: [join(root, "codex")] }]);
-  peerScreens.set("peer", "Working\u2026");
-  expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBeNull();
+  await startPeer(copiedCodexHome(), "Working…");
+  expect(await resolveBesidePeer()).toBeNull();
 });
 
 shortIt("keeps peers ambiguous while any of this pane's Codex processes uses another store", async () => {
   await shortSession();
-  const otherHome = join(root, "other-codex-home");
-  mkdirSync(otherHome);
-  fs.copyFileSync(join(home, "state_5.sqlite"), join(otherHome, "state_5.sqlite"));
+  const otherHome = copiedCodexHome();
   const own = await runningCodex(false, { ...process.env, CODEX_HOME: otherHome });
   foreground.push({ pid: own.pid, argv: [join(root, "codex")] });
-  const peer = await runningCodex(false, { ...process.env, CODEX_HOME: otherHome });
-  foregrounds.set("peer", [{ pid: peer.pid, argv: [join(root, "codex")] }]);
-  peerScreens.set("peer", "Working…");
-  expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBeNull();
+  await startPeer(otherHome, "Working…");
+  expect(await resolveBesidePeer()).toBeNull();
 });
 
 shortIt("keeps a peer with an inaccessible environment ambiguous", async () => {
   await shortSession();
   foregrounds.set("peer", [{ pid: 2147483647, argv: [join(root, "codex")] }]);
   peerScreens.set("peer", "Working…");
-  expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBeNull();
+  expect(await resolveBesidePeer()).toBeNull();
 });
 
 for (const spelling of ["same", "trailing slash", "symlink"]) {
@@ -3182,24 +3099,18 @@ for (const spelling of ["same", "trailing slash", "symlink"]) {
     const alias = join(root, "codex-alias");
     if (spelling === "symlink") symlinkSync(home, alias, "dir");
     const peerHome = spelling === "symlink" ? alias : spelling === "trailing slash" ? `${home}/` : home;
-    const peer = await runningCodex(false, { ...process.env, CODEX_HOME: peerHome });
-    foregrounds.set("peer", [{ pid: peer.pid, argv: [join(root, "codex")] }]);
-    peerScreens.set("peer", "Working…");
-    expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBeNull();
+    await startPeer(peerHome, "Working…");
+    expect(await resolveBesidePeer()).toBeNull();
   });
 }
 
 shortIt("keeps peers ambiguous when the selected store differs from the pane's actual store", async () => {
   await shortSession();
-  const otherHome = join(root, "other-codex-home");
-  mkdirSync(otherHome);
-  fs.copyFileSync(join(home, "state_5.sqlite"), join(otherHome, "state_5.sqlite"));
+  const otherHome = copiedCodexHome();
   const own = await runningCodex(false, { ...process.env, CODEX_HOME: otherHome });
   foreground = [{ pid: own.pid, argv: [join(root, "codex")] }];
-  const peer = await runningCodex(false, { ...process.env, CODEX_HOME: home });
-  foregrounds.set("peer", [{ pid: peer.pid, argv: [join(root, "codex")] }]);
-  peerScreens.set("peer", "Working…");
-  expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBeNull();
+  await startPeer(home, "Working…");
+  expect(await resolveBesidePeer()).toBeNull();
 });
 
 shortIt("resolves one submitted short exchange without keeping a screenless binding", async () => {
@@ -3225,7 +3136,7 @@ shortIt("resolves its exact first exchange beside a different same-directory con
   shortRollout(other, "Other fixture", "A different short reply.");
   addShortThread("other", other, created - 60_000, "Other fixture");
   peerScreens.set("peer", "OpenAI Codex (v1.0)\n› Other fixture\n• A different short reply.\n› ");
-  expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBe(path);
+  expect(await resolveBesidePeer()).toBe(path);
 });
 
 shortIt("resolves a short first exchange beside an older same-directory conversation that Codex compressed (.jsonl.zst)", async () => {
@@ -3242,7 +3153,7 @@ shortIt("rejects unknown or matching peer screens when a header has scrolled awa
   await shortSession();
   for (const peer of [shortScreen.replace("OpenAI Codex (v1.0)\n", ""), "", "Working…", new Error("fixture pane disappeared")]) {
     peerScreens.set("peer", peer);
-    expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBeNull();
+    expect(await resolveBesidePeer()).toBeNull();
   }
 });
 
@@ -3252,14 +3163,14 @@ shortIt("accepts a headerless peer only with a substantial match to a different 
   shortRollout(other, "Other fixture", answer);
   addShortThread("other", other, created - 60_000, "Other fixture");
   peerScreens.set("peer", `› Other fixture\n• ${answer}\n› `);
-  expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBe(path);
+  expect(await resolveBesidePeer()).toBe(path);
   for (const mixed of [
     `${shortScreen}\n• ${answer}`,
     `${shortScreen.replace("OpenAI Codex (v1.0)\n", "")}\n• ${answer}`,
     `• ${answer}\n${shortScreen.replace("OpenAI Codex (v1.0)\n", "")}`,
   ]) {
     peerScreens.set("peer", mixed);
-    expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBeNull();
+    expect(await resolveBesidePeer()).toBeNull();
   }
 });
 
@@ -3366,7 +3277,7 @@ for (const quoted of [false, true]) shortIt(`${quoted ? "claims no thread" : "cl
     { type: "event_msg", payload: { type: "agent_message", message: quoted ? `${reply}\n└ Tip: Use /fork to branch the current chat into a new one.` : "Another answer entirely." } },
   ]);
   await loaded(quoting);
-  await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")]);
+  await resolveBesidePeer();
   if (quoted) expect(await codexOpenRollout("peer", root, home)).not.toBe(theirs);
   else expect(await codexOpenRollout("peer", root, home)).toBe(theirs);
 });
@@ -3402,14 +3313,14 @@ shortIt("leaves out its only new thread when herdr reports it for another pane",
   peerScreens.set("peer", "OpenAI Codex (v1.0)\n› Other fixture\n• A different short reply.\n› ");
   const peer = { ...fixturePane("peer"), agent_session: { source: "herdr:codex", agent: "codex", kind: "path", value: path } };
   expect(await transcriptPath(root, root, home, [fixturePane(root), peer])).toBeNull();
-  expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBe(path);
+  expect(await resolveBesidePeer()).toBe(path);
 });
 
 shortIt("still cannot tell when nothing ties the other thread to another pane", async () => {
   const created = await shortSession();
   peerNewThread(created + 1000, "ok");
   peerScreens.set("peer", peerScreenOf("ok"));
-  expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBeNull();
+  expect(await resolveBesidePeer()).toBeNull();
 });
 
 
@@ -3456,7 +3367,7 @@ shortIt("claims nothing for a long answer another pane shows under some other pr
   const created = await shortSession();
   peerNewThread(created + 1000);
   peerScreens.set("peer", `OpenAI Codex (v1.0)\n\n› what did the other pane say?\n\n• ${peerAnswer}\n\n› `);
-  expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBeNull();
+  expect(await resolveBesidePeer()).toBeNull();
 });
 
 shortIt("handles a Windows stored cwd prefix using a Linux fixture process", async () => {
@@ -3799,12 +3710,12 @@ describe("another session's conversation is never shown for a plain Codex pane",
       setCreated(1001);
       foregrounds.set("peer", [{ pid: 900002, argv: ["/usr/bin/codex"] }]);
       peerScreens.set("peer", "");
-      expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBeNull();
+      expect(await resolveBesidePeer()).toBeNull();
       starts.set(900005, 1_001_290);
       foregrounds.set("peer", [{ pid: 900005, argv: ["/usr/bin/codex"] }]);
-      expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBeNull();
+      expect(await resolveBesidePeer()).toBeNull();
       foregrounds.set("peer", [{ pid: 900003, argv: ["/usr/bin/codex"] }]);
-      expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBe(path);
+      expect(await resolveBesidePeer()).toBe(path);
       // another Codex pane in another folder, running when it began: `codex -C` or a resume opens a thread of this one
       foregrounds.set("peer", [{ pid: 900002, argv: ["/usr/bin/codex"] }]);
       expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer", join(root, "elsewhere"))])).toBeNull();
@@ -5265,8 +5176,7 @@ describe("a Codex pane whose last answer is shorter than 64 letters and digits b
       expect([index, await resolve()]).toEqual([index, index === 0 ? null : path]);
     }
     unlabelled = true;
-    foreground = [{ pid: 2147483647, argv: ["zsh (kiro-cli-term)"] }];
-    shellPid = 2147483647;
+    kiroForeground();
     const mac = asOnMac();
     const nested = spyOn(kiro, "kiroCodexProcess");
     try {
@@ -5406,56 +5316,31 @@ describe("a Codex pane whose last answer is shorter than 64 letters and digits b
     });
   }
 
-  it.skipIf(process.platform !== "linux")("answers nothing when a conversation that ended on the exchange shown was loaded after the loaded threads were read", async () => {
-    foreground = live;
-    writeRollout(path, thread, turn("t1", "thanks", "You're welcome!"));
-    const resumed = "01a16b22-7e1f-7072-8897-d5e46a0d5f70";
-    elsewhereThread(resumed, turn("x1", "thanks", "You're welcome!"));
-    await loaded(resumed);
-    screen = footed(["› thanks"], ["• You're welcome!"]);
-    const list = fs.readdirSync;
-    let scans = 0;
-    const scan = spyOn(fs, "readdirSync").mockImplementation(((directory: string, ...rest: unknown[]) =>
-      String(directory).endsWith("thread-writer-locks") && ++scans === 1 ? [] : (list as (...args: unknown[]) => unknown)(directory, ...rest)) as typeof fs.readdirSync);
-    try {
-      expect(await resolve()).toBeNull();
-      expect(scans).toBeGreaterThan(1);
-    } finally { scan.mockRestore(); }
-  }, 20_000);
+  for (const change of ["loaded", "unreadable", "unloaded"] as const) {
+    it.skipIf(process.platform !== "linux")(`rechecks competing threads at the final pane read (peer ${change})`, async () => {
+      foreground = live;
+      writeRollout(path, thread, turn("t1", "thanks", "You're welcome!"));
+      const peer = "01a16b22-7e1f-7072-8897-d5e46a0d5f70";
+      elsewhereThread(peer, change === "loaded" ? turn("x1", "thanks", "You're welcome!") : turn("x1", "Something else", "Unrelated."));
+      if (change === "unreadable") await loadedUnreadably(peer);
+      else await loaded(peer);
+      screen = footed(["› thanks"], ["• You're welcome!"]);
 
-  it.skipIf(process.platform !== "linux")("answers nothing when what Codex has loaded cannot be read once the pane is read the last time", async () => {
-    foreground = live;
-    writeRollout(path, thread, turn("t1", "thanks", "You're welcome!"));
-    const other = "01a16b22-7e1f-7072-8897-d5e46a0d5f79";
-    elsewhereThread(other, turn("x1", "Something else", "Unrelated."));
-    await loadedUnreadably(other);
-    screen = footed(["› thanks"], ["• You're welcome!"]);
-    const list = fs.readdirSync;
-    let scans = 0;
-    const scan = spyOn(fs, "readdirSync").mockImplementation(((directory: string, ...rest: unknown[]) =>
-      String(directory).endsWith("thread-writer-locks") && ++scans === 1 ? [] : (list as (...args: unknown[]) => unknown)(directory, ...rest)) as typeof fs.readdirSync);
-    try {
-      expect(await resolve()).toBeNull();
-      expect(scans).toBeGreaterThan(1);
-    } finally { scan.mockRestore(); }
-  }, 20_000);
-
-  it.skipIf(process.platform !== "linux")("keeps the conversation when a loaded thread that was weighed is unloaded before the pane is read the last time", async () => {
-    foreground = live;
-    writeRollout(path, thread, turn("t1", "thanks", "You're welcome!"));
-    const other = "01a16b22-7e1f-7072-8897-d5e46a0d5f76";
-    elsewhereThread(other, turn("x1", "Something else", "Unrelated."));
-    await loaded(other);
-    screen = footed(["› thanks"], ["• You're welcome!"]);
-    const list = fs.readdirSync;
-    let scans = 0;
-    const scan = spyOn(fs, "readdirSync").mockImplementation(((directory: string, ...rest: unknown[]) =>
-      String(directory).endsWith("thread-writer-locks") && ++scans > 1 ? [] : (list as (...args: unknown[]) => unknown)(directory, ...rest)) as typeof fs.readdirSync);
-    try {
-      expect(await resolve()).toBe(path);
-      expect(scans).toBeGreaterThan(1);
-    } finally { scan.mockRestore(); }
-  }, 20_000);
+      const list = fs.readdirSync;
+      let scans = 0;
+      const scan = spyOn(fs, "readdirSync").mockImplementation(((directory: string, ...rest: unknown[]) => {
+        if (String(directory).endsWith("thread-writer-locks")) {
+          const first = ++scans === 1;
+          if (change === "unloaded" ? !first : first) return [];
+        }
+        return (list as (...args: unknown[]) => unknown)(directory, ...rest);
+      }) as typeof fs.readdirSync);
+      try {
+        expect(await resolve()).toBe(change === "unloaded" ? path : null);
+        expect(scans).toBeGreaterThan(1);
+      } finally { scan.mockRestore(); }
+    }, 20_000);
+  }
 
   it("takes neither conversation for either of two panes that answered the same short text to the same prompt", async () => {
     foreground = live;
@@ -5701,7 +5586,7 @@ describe("a Codex pane keeps its conversation beside a second Codex that only st
     expect(await resolve()).toBe(path);
     startSecondCodex();
     peerScreens.set("peer", `OpenAI Codex (v0.164.0)\n\n› ${shortPrompt}\n\n• ok\n\n› `);
-    expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBe(path);
+    expect(await resolveBesidePeer()).toBe(path);
   });
 });
 

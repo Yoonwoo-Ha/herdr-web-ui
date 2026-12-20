@@ -88,25 +88,14 @@ function resolveCssInt(value: string): number {
   return Number.NaN;
 }
 
-const DOM_GLOBALS = ["Element", "HTMLElement", "SVGElement", "requestAnimationFrame"] as const;
 let page: Page;
-let savedGlobals: Map<string, PropertyDescriptor | undefined>;
 
 beforeEach(() => {
   page = openPage();
-  savedGlobals = new Map(DOM_GLOBALS.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
-  for (const name of DOM_GLOBALS) {
-    const value = name === "requestAnimationFrame" ? page.window.requestAnimationFrame.bind(page.window) : page.window[name];
-    Object.defineProperty(globalThis, name, { configurable: true, value });
-  }
 });
 
 afterEach(async () => {
   await page.close();
-  for (const [name, descriptor] of savedGlobals) {
-    if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-    else Reflect.deleteProperty(globalThis, name);
-  }
 });
 
 // the drawing's chunk is in before any test draws the map, as it is on a page drawn a second time: each test then sees

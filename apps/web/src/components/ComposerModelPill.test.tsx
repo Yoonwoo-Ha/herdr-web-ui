@@ -2,15 +2,11 @@ import { afterEach, beforeEach, expect, it, mock, spyOn } from "bun:test";
 import { act } from "react";
 import type { PaneModelState } from "../../../../packages/protocol/pane-model.ts";
 import type { SlashCommand } from "../../../../packages/protocol/protocol.ts";
-import { openPage, type Page } from "../lib/page.fixture.ts";
+import type { Page } from "../lib/page.fixture.ts";
+import { openComposerPage } from "./Composer.fixture.ts";
 import { Composer } from "./Composer.tsx";
-import * as settingsModule from "../lib/settings.ts";
-import { DEFAULT_SETTINGS } from "../lib/settings-model.ts";
 import * as commandsModule from "../lib/usePaneCommands.ts";
-import * as usageModule from "../lib/usage.ts";
-import * as facesModule from "../lib/fontFaces.ts";
 import { composerDrafts } from "../lib/composerDraft.ts";
-import { paneLifetimes } from "../lib/paneLifetime.ts";
 
 const LISTED: PaneModelState = {
   via: "claude",
@@ -33,27 +29,13 @@ let listed: PaneModelState;
 /** a change is answered once this settles; null answers it at once */
 let changeHolds: Promise<void> | null;
 const DRAFT = "ovis:composer-draft:pill-pane";
-const frameGlobals = ["requestAnimationFrame", "cancelAnimationFrame", "ResizeObserver"] as const;
-const saved = new Map<string, PropertyDescriptor | undefined>();
 let page: Page;
 
 beforeEach(() => {
   listed = LISTED;
   changeHolds = null;
-  page = openPage("https://ovis.test/");
-  for (const key of frameGlobals) saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-  Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, value: () => 1 });
-  Object.defineProperty(globalThis, "cancelAnimationFrame", { configurable: true, value: () => {} });
-  Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: page.window.ResizeObserver });
-  const data = new Map<string, string>();
-  spyOn(paneLifetimes.paneStorage, "getItem").mockImplementation((key) => data.get(key) ?? null);
-  spyOn(paneLifetimes.paneStorage, "setItem").mockImplementation((key, value) => { data.set(key, value); });
-  spyOn(paneLifetimes.paneStorage, "removeItem").mockImplementation((key) => { data.delete(key); });
+  page = openComposerPage({ dictation: "real" });
   composerDrafts.set(DRAFT, "", "replace");
-  spyOn(settingsModule, "useSettings").mockImplementation(() => ({ settings: { ...DEFAULT_SETTINGS, showUsage: false }, resolvedLanguage: "en" }) as ReturnType<typeof settingsModule.useSettings>);
-  spyOn(commandsModule, "usePaneCommands").mockReturnValue([]);
-  spyOn(usageModule, "useUsage").mockReturnValue({ report: null } as ReturnType<typeof usageModule.useUsage>);
-  spyOn(facesModule, "useFacesArrived").mockReturnValue(0);
   spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
     const { pathname } = new URL(input instanceof Request ? input.url : String(input), "http://localhost/");
     if (pathname !== "/api/pane/model") return new Response(null, { status: 404 });
@@ -67,11 +49,6 @@ afterEach(async () => {
   await page.close();
   composerDrafts.set(DRAFT, "", "replace");
   mock.restore();
-  for (const [key, descriptor] of saved) {
-    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-    else Reflect.deleteProperty(globalThis, key);
-  }
-  saved.clear();
 });
 
 /** Renders the composer and waits for its model button, which is drawn once the agent's lists were read. */

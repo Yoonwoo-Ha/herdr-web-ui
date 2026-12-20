@@ -50,9 +50,7 @@ const ownWindow = (listed: readonly MyPc[]): DesktopKeyPcs => ({
   fallbackFor: () => false,
 });
 
-const GLOBALS = ["ResizeObserver", "MutationObserver", "CSS", "Element", "HTMLElement", "SVGElement", "requestAnimationFrame", "__HERDR_TEST_HOOKS__", "__APP_VERSION__"] as const;
 let page: Page;
-let saved: Map<string, PropertyDescriptor | undefined>;
 let fetch: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
 /** GET /api/devices, answered by the test; any other request gets the 404 of a PC with no relay and no account */
 let deviceReads: ((devices: PairedDevice[]) => void)[];
@@ -65,14 +63,10 @@ beforeAll(async () => { await RelayOrbitStage.preload(); });
 beforeEach(() => {
   page = openPage();
   Object.defineProperty(page.window.navigator, "locks", { configurable: true, value: sweepLocks() });
-  saved = new Map(GLOBALS.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
-  for (const name of GLOBALS) {
-    Object.defineProperty(globalThis, name, {
-      configurable: true,
-      writable: true,
-      value: name === "__HERDR_TEST_HOOKS__" ? false : name === "__APP_VERSION__" ? "0.5.15" : name === "requestAnimationFrame" ? page.window.requestAnimationFrame.bind(page.window) : page.window[name],
-    });
-  }
+  page.setGlobals({
+    ResizeObserver: page.window.ResizeObserver, MutationObserver: page.window.MutationObserver,
+    CSS: page.window.CSS, __HERDR_TEST_HOOKS__: false, __APP_VERSION__: "0.5.15",
+  });
   deviceReads = [];
   undo = [];
   fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request) => {
@@ -88,10 +82,6 @@ afterEach(async () => {
   } finally {
     for (const put of undo.reverse()) put();
     fetch.mockRestore();
-    for (const [name, was] of saved) {
-      if (was) Object.defineProperty(globalThis, name, was);
-      else Reflect.deleteProperty(globalThis, name);
-    }
   }
 });
 

@@ -1,44 +1,21 @@
-import { afterEach, beforeEach, expect, it, jest, mock, spyOn } from "bun:test";
+import { afterEach, beforeEach, expect, it, jest, mock } from "bun:test";
 import { act } from "react";
-import { openPage, type Page } from "../lib/page.fixture.ts";
+import type { Page } from "../lib/page.fixture.ts";
+import { openComposerPage } from "./Composer.fixture.ts";
 import { Composer, type ComposerProps } from "./Composer.tsx";
-import * as settingsModule from "../lib/settings.ts";
-import { DEFAULT_SETTINGS } from "../lib/settings-model.ts";
-import * as commandsModule from "../lib/usePaneCommands.ts";
-import * as usageModule from "../lib/usage.ts";
-import * as voiceModule from "./VoiceInput.tsx";
-import * as facesModule from "../lib/fontFaces.ts";
 import { composerDrafts, onDraftStorage } from "../lib/composerDraft.ts";
 import { paneLifetimes } from "../lib/paneLifetime.ts";
 
 // #3216: a pasted or picked file's path goes where the paste or pick was made, however the text changes while it uploads
 const pane = "upload-place-pane", draftKey = `ovis:composer-draft:${pane}`;
-const globals = ["requestAnimationFrame", "cancelAnimationFrame", "ResizeObserver"] as const;
-const saved = new Map<string, PropertyDescriptor | undefined>();
 let page: Page;
 
 beforeEach(() => {
-  page = openPage("https://ovis.test/");
+  // Run the frame that places pending paths after composition ends.
+  page = openComposerPage({ frames: "immediate" });
   for (const [key, value] of Object.entries({ languages: ["en"], userAgent: "test", maxTouchPoints: 0 })) {
     Object.defineProperty(page.window.navigator, key, { configurable: true, value });
   }
-  const values = {
-    // Run the frame that places pending paths when a composition has ended.
-    requestAnimationFrame: (frame: FrameRequestCallback) => { frame(0); return 1; },
-    cancelAnimationFrame: () => {},
-    ResizeObserver: page.window.ResizeObserver,
-  };
-  for (const key of globals) saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-  for (const key of globals) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value: values[key] });
-  const data = new Map<string, string>();
-  spyOn(paneLifetimes.paneStorage, "getItem").mockImplementation((key) => data.get(key) ?? null);
-  spyOn(paneLifetimes.paneStorage, "setItem").mockImplementation((key, value) => { data.set(key, value); });
-  spyOn(paneLifetimes.paneStorage, "removeItem").mockImplementation((key) => { data.delete(key); });
-  spyOn(settingsModule, "useSettings").mockImplementation(() => ({ settings: { ...DEFAULT_SETTINGS, showUsage: false }, resolvedLanguage: "en" }) as ReturnType<typeof settingsModule.useSettings>);
-  spyOn(commandsModule, "usePaneCommands").mockReturnValue([]);
-  spyOn(usageModule, "useUsage").mockReturnValue({ report: null } as ReturnType<typeof usageModule.useUsage>);
-  spyOn(facesModule, "useFacesArrived").mockReturnValue(0);
-  spyOn(voiceModule, "useDictation").mockReturnValue({ shown: false, voice: { state: "idle" }, forget() {} } as unknown as ReturnType<typeof voiceModule.useDictation>);
   composerDrafts.set(draftKey, "", "replace");
 });
 
@@ -46,11 +23,6 @@ afterEach(async () => {
   await page.close();
   composerDrafts.set(draftKey, "", "replace");
   mock.restore();
-  for (const [key, descriptor] of saved) {
-    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-    else Reflect.deleteProperty(globalThis, key);
-  }
-  saved.clear();
   uploads.clear();
 });
 
@@ -488,22 +460,13 @@ it("follows the copy of repeated words the caret typed in", async () => {
   expect(draft()).toBe(`go go go @${path("shot")} now`);
 });
 
-it("never puts the path into a draft another tab replaced, whatever the two share", async () => {
+it("keeps another tab's replacement draft and announces the detached upload without blocking Send", async () => {
   await open();
   await type("hello world");
   await paste(11, "shot");
   await writeElsewhere("hello other");
   await finish("shot");
   expect(box().value).toBe("hello other");
-  expect(tiles().length).toBe(0);
-});
-
-it("detaches a file whose draft was replaced elsewhere, in one line for assistive tech, and holds no Send", async () => {
-  await open();
-  await type("hello world");
-  await paste(11, "shot");
-  await writeElsewhere("hello other");
-  await finish("shot");
   expect(tiles().length).toBe(0);
   // only detached from this message, said in one line for assistive tech, with nothing new on screen
   expect(announced()).toBe("shot.png detached from the message");

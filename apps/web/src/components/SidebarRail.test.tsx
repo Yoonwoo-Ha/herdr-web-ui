@@ -42,24 +42,15 @@ const activity: SidebarActivity = {
 } as unknown as SidebarActivity;
 
 describe("collapsible sidebar icon rail", () => {
-  const descriptors = new Map<string, PropertyDescriptor | undefined>();
   let page: Page;
 
   beforeEach(() => {
     page = openPage();
-    for (const [key, value] of Object.entries({ localStorage: page.window.localStorage, HTMLElement: page.window.HTMLElement })) {
-      descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-      Object.defineProperty(globalThis, key, { configurable: true, value });
-    }
+    page.setGlobals({ localStorage: page.window.localStorage });
   });
 
   afterEach(async () => {
     await page.close();
-    for (const [key, descriptor] of descriptors) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    descriptors.clear();
   });
 
   it("defines the 44px --sidebar-rail-w token and renders SidebarRail when collapsed on desktop", () => {

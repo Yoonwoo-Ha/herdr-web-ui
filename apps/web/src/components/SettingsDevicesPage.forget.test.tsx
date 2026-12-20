@@ -20,22 +20,16 @@ const here = "d".repeat(32);
 const host: Machine = { id: "local", server_id: here, name: "Host", kind: "local", enabled: true, state: "connected", error: null, snapshot: null };
 const closed: SecurityFacts = { state: "known", summary: { token_configured: false, pairing_gate: "closed" as SecuritySummary["pairing_gate"], bind_scope: "other", observed_ingress: "direct", public_exposure: "unknown" } };
 
-const GLOBALS = ["ResizeObserver", "MutationObserver", "CSS", "Element", "HTMLElement", "SVGElement", "requestAnimationFrame", "__HERDR_TEST_HOOKS__", "__APP_VERSION__"] as const;
 let page: Page;
-let saved: Map<string, PropertyDescriptor | undefined>;
 let undo: (() => void)[];
 
 beforeEach(() => {
   page = openPage();
   Object.defineProperty(page.window.navigator, "locks", { configurable: true, value: sweepLocks() });
-  saved = new Map(GLOBALS.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
-  for (const name of GLOBALS) {
-    Object.defineProperty(globalThis, name, {
-      configurable: true,
-      writable: true,
-      value: name === "__HERDR_TEST_HOOKS__" ? false : name === "__APP_VERSION__" ? "0.5.15" : name === "requestAnimationFrame" ? page.window.requestAnimationFrame.bind(page.window) : page.window[name],
-    });
-  }
+  page.setGlobals({
+    ResizeObserver: page.window.ResizeObserver, MutationObserver: page.window.MutationObserver,
+    CSS: page.window.CSS, __HERDR_TEST_HOOKS__: false, __APP_VERSION__: "0.5.15",
+  });
   const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => new Response(null, { status: 404 }), { preconnect: globalThis.fetch.preconnect }));
   const pairings = spyOn(indexedDeviceStore, "list").mockResolvedValue([]);
   undo = [() => fetch.mockRestore(), () => pairings.mockRestore()];
@@ -48,10 +42,6 @@ afterEach(async () => {
     await page.close();
   } finally {
     for (const put of undo.reverse()) put();
-    for (const [name, was] of saved) {
-      if (was) Object.defineProperty(globalThis, name, was);
-      else Reflect.deleteProperty(globalThis, name);
-    }
   }
 });
 

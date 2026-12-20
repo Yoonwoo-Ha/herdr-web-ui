@@ -36,21 +36,16 @@ const LAYOUT_ROWS = ["Rename tab", "Split pane right", "Split pane down", "Split
 
 describe("the command palette on a PC the Herdr app lays out", () => {
   let page: Page;
-  let htmlElement: PropertyDescriptor | undefined;
   let phone = false;
 
   beforeEach(() => {
     page = openPage("http://localhost:7317/");
     phone = false;
     Object.defineProperty(page.window, "matchMedia", { configurable: true, value: (query: string) => ({ get matches() { return phone && query.includes("max-height"); }, addEventListener() {}, removeEventListener() {} }) });
-    htmlElement = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
-    Object.defineProperty(globalThis, "HTMLElement", { configurable: true, value: page.window.HTMLElement });
   });
 
   afterEach(async () => {
     await page.close();
-    if (htmlElement) Object.defineProperty(globalThis, "HTMLElement", htmlElement);
-    else Reflect.deleteProperty(globalThis, "HTMLElement");
   });
 
   const oneInDoc = <E extends Element = HTMLElement>(selector: string): E => {

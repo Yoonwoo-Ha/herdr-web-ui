@@ -64,8 +64,15 @@ async function logFixture(held: readonly string[]) {
     expect(new TextDecoder().decode((await reader.read()).value)).toContain("ready");
   } catch (error) { await close(); throw error; }
   const environment = [`COPILOT_HOME=${root}`];
+  const log = join(root, "logs", `process-100-${child.pid}.log`);
+  const copy = (index: number) => log.replace(/\.log$/, `.${index}.log`);
+  const rotate = () => {
+    for (let index = 3; index >= 1; index--) if (fs.existsSync(copy(index))) fs.renameSync(copy(index), copy(index + 1));
+    fs.copyFileSync(log, copy(1));
+    fs.truncateSync(log, 0);
+  };
   return {
-    root, environment, pid: child.pid, log: join(root, "logs", `process-100-${child.pid}.log`), close,
+    root, environment, pid: child.pid, log, copy, rotate, close,
     binding: () => {
       const selected = copilotProcessSession(environment, ["copilot"], child.pid);
       return selected?.logged ? selected : null;
@@ -77,19 +84,22 @@ async function logFixture(held: readonly string[]) {
   };
 }
 
+async function withLog(held: readonly string[], check: (fixture: Awaited<ReturnType<typeof logFixture>>) => void | Promise<void>) {
+  const fixture = await logFixture(held);
+  try { await check(fixture); } finally { await fixture.close(); }
+}
+
 it.skipIf(process.platform !== "linux")("reads a log Copilot opens a second time to copy it as the one log", async () => {
-  const fixture = await logFixture([]);
-  const { environment, log, pid } = fixture;
-  try {
+  await withLog([], async ({ environment, log, pid, binding, command }) => {
     appendFileSync(log, register(session));
-    const before = fixture.binding();
+    const before = binding();
     expect(before?.sessionId).toBe(session);
     // Copilot 1.0 reads its open log on a second descriptor while it copies it for a rotation
-    await fixture.command("reread");
-    expect(fixture.binding()).toEqual(before);
+    await command("reread");
+    expect(binding()).toEqual(before);
     appendFileSync(log, register(other));
-    expect(fixture.binding()?.sessionId).toBe(other);
-    await fixture.command("extra");
+    expect(binding()?.sessionId).toBe(other);
+    await command("extra");
     const realLink = fs.readlinkSync;
     const links = spyOn(fs, "readlinkSync").mockImplementation(((path: fs.PathLike) => {
       const target = realLink(path, "utf8");
@@ -98,7 +108,7 @@ it.skipIf(process.platform !== "linux")("reads a log Copilot opens a second time
     try { expect(readCopilotProcessSession(environment, ["copilot"], pid).diagnostic).toBe("copilot_log_ambiguous"); }
     finally { links.mockRestore(); }
     expect(readCopilotProcessSession(environment, ["copilot"], pid).diagnostic).toBe("copilot_log_ambiguous");
-  } finally { await fixture.close(); }
+  });
 });
 
 for (const revoked of [false, true]) {
@@ -156,11 +166,9 @@ it.skipIf(process.platform !== "linux")("retains denial on unknown birth but rec
 });
 
 it.skipIf(process.platform !== "linux")("never reuses cached handoff unregister evidence when the process identity lookup fails", async () => {
-  const fixture = await logFixture([session]);
-  const { environment, log, pid } = fixture;
-  const read = () => copilotProcessSession(environment, ["copilot"], pid, "unregistered");
-  const realBirth = processOwner.readProcessBirth;
-  try {
+  await withLog([session], ({ environment, log, pid }) => {
+    const read = () => copilotProcessSession(environment, ["copilot"], pid, "unregistered");
+    const realBirth = processOwner.readProcessBirth;
     appendFileSync(log, register(session) + register(session, "Unregistering"));
     expect(read()?.sessionId).toBe(session);
     fs.truncateSync(log, 0);
@@ -169,15 +177,13 @@ it.skipIf(process.platform !== "linux")("never reuses cached handoff unregister 
     expect(read()).toBeNull();
     appendFileSync(log, register(other));
     expect(copilotProcessSession(environment, ["copilot"], pid)?.sessionId).toBe(other);
-  } finally { await fixture.close(); }
+  });
 });
 
 for (const observed of [false, true]) {
   it.skipIf(process.platform !== "linux")(`records legacy unregister proof from ${observed ? "continuous" : "initial"} log evidence without authorizing parent history`, async () => {
-    const fixture = await logFixture([session]);
-    const { environment, log, pid } = fixture;
-    const ended = () => copilotProcessSession(environment, ["copilot"], pid, "unregistered");
-    try {
+    await withLog([session], ({ environment, log, pid }) => {
+      const ended = () => copilotProcessSession(environment, ["copilot"], pid, "unregistered");
       appendFileSync(log, "CLI started\n");
       if (observed) expect(copilotProcessSession(environment, ["copilot"], pid)?.logged).toBe(false);
       appendFileSync(log, register(session, "Unregistering").trimEnd());
@@ -196,35 +202,31 @@ for (const observed of [false, true]) {
       expect(copilotProcessSession(environment, ["copilot"], pid)?.sessionId).toBe(other);
       appendFileSync(log, register(session, "Unregistering"));
       expect(ended()).toBeNull();
-    } finally { await fixture.close(); }
+    });
   });
 }
 
 for (const loss of ["rewrite", "descriptor gap"] as const) {
   it.skipIf(process.platform !== "linux")(`does not bootstrap legacy unregister proof after a log ${loss}`, async () => {
-    const fixture = await logFixture([session]);
-    const { environment, log, pid } = fixture;
-    try {
+    await withLog([session], async ({ environment, log, pid, command }) => {
       appendFileSync(log, "CLI started with an ordinary complete log\n");
       expect(copilotProcessSession(environment, ["copilot"], pid)?.logged).toBe(false);
       if (loss === "rewrite") writeFileSync(log, "replacement\n");
-      else await fixture.command("close");
+      else await command("close");
       expect(copilotProcessSession(environment, ["copilot"], pid)).toBeNull();
-      if (loss === "descriptor gap") await fixture.command("open");
+      if (loss === "descriptor gap") await command("open");
       appendFileSync(log, register(session, "Unregistering"));
       expect(copilotProcessSession(environment, ["copilot"], pid, "unregistered")).toBeNull();
       expect(copilotProcessSession(environment, ["copilot"], pid)).toBeNull();
-    } finally { await fixture.close(); }
+    });
   });
 }
 
 for (const archive of ["continued", "continued past large older copies", "unregistered in copy", "pruned", "missing"] as const) {
   it.skipIf(process.platform !== "linux")(`follows a copy-and-truncate log rotation when its copy is ${archive}`, async () => {
-    const fixture = await logFixture([session]);
-    const { environment, log, pid } = fixture;
-    try {
+    await withLog([session], ({ environment, log, pid, binding }) => {
       appendFileSync(log, register(session));
-      const before = fixture.binding();
+      const before = binding();
       expect(before?.sessionId).toBe(session);
       appendFileSync(log, archive === "unregistered in copy" ? register(session, "Unregistering") : "later output\n");
       const copy = log.replace(/\.log$/, ".1.log");
@@ -242,7 +244,7 @@ for (const archive of ["continued", "continued past large older copies", "unregi
       const after = copilotProcessSession(environment, ["copilot"], pid);
       if (archive.startsWith("continued")) expect(after).toEqual(before);
       else expect(after).toBeNull();
-    } finally { await fixture.close(); }
+    });
   });
 }
 
@@ -318,145 +320,124 @@ it.skipIf(process.platform !== "linux")("never carries a binding on through anot
 
 for (const [tail, copied] of ["empty", "written", "in the same bytes"].flatMap((tail) => ["to new files", "over the old copies"].map((copied) => [tail, copied] as const))) {
   it.skipIf(process.platform !== "linux")(`follows a rotation ${copied} after a binding read from the copies, with the open log ${tail}`, async () => {
-    const fixture = await logFixture([]);
-    const { log } = fixture;
-    const copy = (index: number) => log.replace(/\.log$/, `.${index}.log`);
-    try {
+    await withLog([], ({ log, binding, copy }) => {
       const output = tail === "in the same bytes" ? "earlier output\n" : "";
       writeFileSync(copy(1), "1970-01-01T00:00:00.104Z [INFO] CLI started\n" + register(session));
       appendFileSync(log, output);
-      expect(fixture.binding()?.sessionId).toBe(session);
+      expect(binding()?.sessionId).toBe(session);
       appendFileSync(log, register(other));
       if (copied === "to new files") fs.renameSync(copy(1), copy(2));
       else fs.copyFileSync(copy(1), copy(2));
       fs.copyFileSync(log, copy(1));
       fs.truncateSync(log, 0);
       appendFileSync(log, tail === "written" ? "later output\n" : output);
-      expect(fixture.binding()?.sessionId).toBe(other);
-    } finally { await fixture.close(); }
+      expect(binding()?.sessionId).toBe(other);
+    });
   });
 }
 
 it.skipIf(process.platform !== "linux")("never keeps the earlier session when two rotations bring the open log back to the bytes read", async () => {
-  const fixture = await logFixture([]);
-  const { log } = fixture;
-  const copy = (index: number) => log.replace(/\.log$/, `.${index}.log`);
-  const rotate = () => {
-    for (let index = 3; index >= 1; index--) if (fs.existsSync(copy(index))) fs.renameSync(copy(index), copy(index + 1));
-    fs.copyFileSync(log, copy(1));
-    fs.truncateSync(log, 0);
-  };
-  const output = "earlier output\n";
-  try {
+  await withLog([], ({ log, binding, copy, rotate }) => {
+    const output = "earlier output\n";
     writeFileSync(copy(1), "1970-01-01T00:00:00.104Z [INFO] CLI started\n" + register(session));
     appendFileSync(log, output);
-    expect(fixture.binding()?.sessionId).toBe(session);
+    expect(binding()?.sessionId).toBe(session);
     appendFileSync(log, register(other));
     rotate();
     appendFileSync(log, output);
     rotate();
     appendFileSync(log, output);
-    expect(fixture.binding()?.sessionId).toBe(other);
-  } finally { await fixture.close(); }
+    expect(binding()?.sessionId).toBe(other);
+  });
 });
 
 it.skipIf(process.platform !== "linux")("keeps a binding the copies carried on when Copilot touches its rotated log", async () => {
-  const fixture = await logFixture([session]);
-  const { log } = fixture;
-  const copy = log.replace(/\.log$/, ".1.log");
-  try {
+  await withLog([session], ({ log, binding }) => {
+    const copy = log.replace(/\.log$/, ".1.log");
     appendFileSync(log, register(session));
-    expect(fixture.binding()?.sessionId).toBe(session);
+    expect(binding()?.sessionId).toBe(session);
     writeFileSync(`${copy}.rotation-staging`, readFileSync(log));
     fs.renameSync(`${copy}.rotation-staging`, copy);
     fs.truncateSync(log, 0);
     appendFileSync(log, "later output\n");
-    const before = fixture.binding();
+    const before = binding();
     expect(before?.sessionId).toBe(session);
     // then refreshes the log's timestamps, as it does every 15 minutes
     const stat = statSync(log);
     fs.utimesSync(log, stat.atime, new Date(stat.mtimeMs + 1000));
-    expect(fixture.binding()).toEqual(before);
+    expect(binding()).toEqual(before);
     appendFileSync(log, register(other));
     fs.renameSync(copy, log.replace(/\.log$/, ".2.log"));
     writeFileSync(copy, readFileSync(log, "utf8"));
     writeFileSync(log, "later output\n");
     fs.utimesSync(log, stat.atime, new Date(stat.mtimeMs + 2000));
-    expect(fixture.binding()?.sessionId).toBe(other);
-  } finally { await fixture.close(); }
+    expect(binding()?.sessionId).toBe(other);
+  });
 });
 
 it.skipIf(process.platform !== "linux")("never keeps a binding when the log is emptied and rewritten to the same bytes", async () => {
-  const fixture = await logFixture([session]);
-  const { environment, log, pid } = fixture;
-  const copy = log.replace(/\.log$/, ".1.log");
-  try {
+  await withLog([session], ({ environment, log, pid, binding }) => {
+    const copy = log.replace(/\.log$/, ".1.log");
     appendFileSync(log, register(session));
-    expect(fixture.binding()?.sessionId).toBe(session);
+    expect(binding()?.sessionId).toBe(session);
     writeFileSync(`${copy}.rotation-staging`, readFileSync(log));
     fs.renameSync(`${copy}.rotation-staging`, copy);
     fs.truncateSync(log, 0);
     appendFileSync(log, "later output\n");
     const stat = statSync(log);
     fs.utimesSync(log, stat.atime, new Date(stat.mtimeMs - 10_000));
-    expect(fixture.binding()?.sessionId).toBe(session);
+    expect(binding()?.sessionId).toBe(session);
     appendFileSync(log, register(other));
     fs.truncateSync(log, 0);
     appendFileSync(log, "later output\n");
     expect(readCopilotProcessSession(environment, ["copilot"], pid)).toEqual({ session: null, diagnostic: "copilot_log_metadata_changed" });
-  } finally { await fixture.close(); }
+  });
 });
 
 it.skipIf(process.platform !== "linux")("never keeps a binding when a switch lost to a rewrite is followed by Copilot's timestamp refresh", async () => {
   // Copilot keeps holding the previous session's marker after a switch
-  const fixture = await logFixture([session, other]);
-  const { environment, log, pid } = fixture;
-  const copy = log.replace(/\.log$/, ".1.log");
-  try {
+  await withLog([session, other], ({ environment, log, pid, binding }) => {
+    const copy = log.replace(/\.log$/, ".1.log");
     appendFileSync(log, register(session));
     writeFileSync(`${copy}.rotation-staging`, readFileSync(log));
     fs.renameSync(`${copy}.rotation-staging`, copy);
     fs.truncateSync(log, 0);
     appendFileSync(log, "ordinary output\n");
-    expect(fixture.binding()?.sessionId).toBe(session);
+    expect(binding()?.sessionId).toBe(session);
     appendFileSync(log, register(session, "Unregistering") + register(other));
     fs.truncateSync(log, 0);
     appendFileSync(log, "ordinary output\n");
     const refreshed = new Date(statSync(log).mtimeMs + 1000);
     fs.utimesSync(log, refreshed, refreshed);
     expect(readCopilotProcessSession(environment, ["copilot"], pid)).toEqual({ session: null, diagnostic: "copilot_log_metadata_changed" });
-  } finally { await fixture.close(); }
+  });
 });
 
 it.skipIf(process.platform !== "linux")("leaves a timestamp refresh unproven while Copilot holds more than one session", async () => {
-  const fixture = await logFixture([session, other]);
-  const { environment, log, pid } = fixture;
-  const copy = log.replace(/\.log$/, ".1.log");
-  try {
+  await withLog([session, other], ({ environment, log, pid, binding }) => {
+    const copy = log.replace(/\.log$/, ".1.log");
     appendFileSync(log, register(session));
     writeFileSync(`${copy}.rotation-staging`, readFileSync(log));
     fs.renameSync(`${copy}.rotation-staging`, copy);
     fs.truncateSync(log, 0);
     appendFileSync(log, "later output\n");
-    expect(fixture.binding()?.sessionId).toBe(session);
+    expect(binding()?.sessionId).toBe(session);
     const refreshed = new Date(statSync(log).mtimeMs + 1000);
     fs.utimesSync(log, refreshed, refreshed);
     expect(readCopilotProcessSession(environment, ["copilot"], pid).diagnostic).toBe("copilot_log_metadata_changed");
-  } finally { await fixture.close(); }
+  });
 });
 
 it.skipIf(process.platform !== "linux")("reads a timestamp refresh again when the scan of held sessions cannot say", async () => {
-  const fixture = await logFixture([session]);
-  const { environment, log, pid } = fixture;
-  const copy = log.replace(/\.log$/, ".1.log");
-  const realOpendir = fs.opendirSync;
-  try {
+  await withLog([session], ({ environment, log, pid, binding }) => {
+    const copy = log.replace(/\.log$/, ".1.log");
+    const realOpendir = fs.opendirSync;
     appendFileSync(log, register(session));
     writeFileSync(`${copy}.rotation-staging`, readFileSync(log));
     fs.renameSync(`${copy}.rotation-staging`, copy);
     fs.truncateSync(log, 0);
     appendFileSync(log, "later output\n");
-    const before = fixture.binding();
+    const before = binding();
     expect(before?.sessionId).toBe(session);
     const refreshed = new Date(statSync(log).mtimeMs + 1000);
     fs.utimesSync(log, refreshed, refreshed);
@@ -467,16 +448,14 @@ it.skipIf(process.platform !== "linux")("reads a timestamp refresh again when th
     }) as typeof fs.opendirSync);
     try { expect(readCopilotProcessSession(environment, ["copilot"], pid).diagnostic).toBe("copilot_log_read_raced"); }
     finally { dirs.mockRestore(); }
-    expect(fixture.binding()).toEqual(before);
-  } finally { await fixture.close(); }
+    expect(binding()).toEqual(before);
+  });
 });
 
 it.skipIf(process.platform !== "linux")("keeps a released session for its handoff through Copilot's timestamp refresh", async () => {
-  const fixture = await logFixture([session]);
-  const { environment, log, pid } = fixture;
-  const copy = log.replace(/\.log$/, ".1.log");
-  const released = () => readCopilotProcessSession(environment, ["copilot"], pid, "unregistered").session?.sessionId;
-  try {
+  await withLog([session], ({ environment, log, pid }) => {
+    const copy = log.replace(/\.log$/, ".1.log");
+    const released = () => readCopilotProcessSession(environment, ["copilot"], pid, "unregistered").session?.sessionId;
     appendFileSync(log, register(session) + register(session, "Unregistering"));
     expect(released()).toBe(session);
     writeFileSync(`${copy}.rotation-staging`, readFileSync(log));
@@ -487,7 +466,7 @@ it.skipIf(process.platform !== "linux")("keeps a released session for its handof
     const refreshed = new Date(statSync(log).mtimeMs + 1000);
     fs.utimesSync(log, refreshed, refreshed);
     expect(released()).toBe(session);
-  } finally { await fixture.close(); }
+  });
 });
 
 it.skipIf(process.platform !== "linux")("replays a large rotated copy for a fresh reader without splitting it into every line", async () => {
@@ -512,112 +491,90 @@ it.skipIf(process.platform !== "linux")("replays a large rotated copy for a fres
 });
 
 it.skipIf(process.platform !== "linux")("never takes a log that still starts with the bytes read for an append across a rotation", async () => {
-  const fixture = await logFixture([]);
-  const { log } = fixture;
-  const copy = (index: number) => log.replace(/\.log$/, `.${index}.log`);
-  const output = "earlier output\n";
-  try {
+  await withLog([], ({ log, binding, copy }) => {
+    const output = "earlier output\n";
     writeFileSync(copy(1), "1970-01-01T00:00:00.104Z [INFO] CLI started\n" + register(session));
     appendFileSync(log, output);
-    expect(fixture.binding()?.sessionId).toBe(session);
+    expect(binding()?.sessionId).toBe(session);
     appendFileSync(log, register(other));
     fs.renameSync(copy(1), copy(2));
     fs.copyFileSync(log, copy(1));
     writeFileSync(log, output + "more output\n");
-    expect(fixture.binding()?.sessionId).toBe(other);
-  } finally { await fixture.close(); }
+    expect(binding()?.sessionId).toBe(other);
+  });
 });
 
 it.skipIf(process.platform !== "linux")("never trusts the same bytes again across a lookup inside Copilot's copy shift", async () => {
-  const fixture = await logFixture([]);
-  const { log } = fixture;
-  const copy = (index: number) => log.replace(/\.log$/, `.${index}.log`);
-  const output = "earlier output\n";
-  try {
+  await withLog([], ({ log, binding, copy }) => {
+    const output = "earlier output\n";
     writeFileSync(copy(1), "1970-01-01T00:00:00.104Z [INFO] CLI started\n" + register(session));
     appendFileSync(log, output);
-    expect(fixture.binding()?.sessionId).toBe(session);
+    expect(binding()?.sessionId).toBe(session);
     fs.renameSync(copy(1), copy(2));
     appendFileSync(log, "ordinary output\n");
-    fixture.binding();
+    binding();
     appendFileSync(log, register(other));
     fs.copyFileSync(log, copy(1));
     writeFileSync(log, output + "ordinary output\n");
     fs.renameSync(copy(2), copy(3));
     fs.renameSync(copy(1), copy(2));
-    expect(fixture.binding()?.sessionId).not.toBe(session);
-  } finally { await fixture.close(); }
+    expect(binding()?.sessionId).not.toBe(session);
+  });
 });
 
 it.skipIf(process.platform !== "linux")("never follows the newest of two copies that start with the bytes read", async () => {
-  const fixture = await logFixture([]);
-  const { log } = fixture;
-  const copy = (index: number) => log.replace(/\.log$/, `.${index}.log`);
-  const output = "earlier output\n";
-  const rotate = () => {
-    for (let index = 3; index >= 1; index--) if (fs.existsSync(copy(index))) fs.renameSync(copy(index), copy(index + 1));
-    fs.copyFileSync(log, copy(1));
-    fs.truncateSync(log, 0);
-  };
-  try {
+  await withLog([], ({ log, binding, copy, rotate }) => {
+    const output = "earlier output\n";
     writeFileSync(copy(1), "1970-01-01T00:00:00.104Z [INFO] CLI started\n" + register(session));
     appendFileSync(log, output);
-    expect(fixture.binding()?.sessionId).toBe(session);
+    expect(binding()?.sessionId).toBe(session);
     appendFileSync(log, register(other));
     rotate();
     appendFileSync(log, output);
     rotate();
     appendFileSync(log, "different output\n");
-    expect(fixture.binding()?.sessionId).toBe(other);
-  } finally { await fixture.close(); }
+    expect(binding()?.sessionId).toBe(other);
+  });
 });
 
 it.skipIf(process.platform !== "linux")("lets a pruned log's latest copied registration outrank an older held marker", async () => {
-  const fixture = await logFixture([session]);
-  const { log } = fixture;
-  try {
+  await withLog([session], ({ log, binding }) => {
     writeFileSync(log.replace(/\.log$/, ".1.log"), "1970-01-01T00:00:06.000Z [INFO] later output\n" + register(other));
     appendFileSync(log, "ordinary output\n");
-    expect(fixture.binding()?.sessionId).toBe(other);
-  } finally { await fixture.close(); }
+    expect(binding()?.sessionId).toBe(other);
+  });
 });
 
 it.skipIf(process.platform !== "linux")("does not take a lone held marker when the log starts after launch and records no session", async () => {
-  const fixture = await logFixture([session]);
-  const { log, environment, pid } = fixture;
-  try {
+  await withLog([session], ({ log, environment, pid, binding }) => {
     for (let index = 1; index <= 4; index++) {
       writeFileSync(log.replace(/\.log$/, `.${index}.log`), "1970-01-01T00:00:06.000Z [INFO] later output\n");
     }
     appendFileSync(log, "ordinary output\n");
     expect(readCopilotProcessSession(environment, ["copilot"], pid)).toEqual({ session: null, diagnostic: "copilot_log_gap" });
     appendFileSync(log, register(other));
-    expect(fixture.binding()?.sessionId).toBe(other);
-  } finally { await fixture.close(); }
+    expect(binding()?.sessionId).toBe(other);
+  });
 });
 
 it.skipIf(process.platform !== "linux")("does not replay an older registration after a shorter same-inode log loses an observed switch", async () => {
-  const fixture = await logFixture([session]);
-  const { log, environment, pid } = fixture;
-  try {
+  await withLog([session], ({ log, environment, pid, binding }) => {
     const old = register(session);
     appendFileSync(log, old);
-    expect(fixture.binding()?.sessionId).toBe(session);
+    expect(binding()?.sessionId).toBe(session);
     appendFileSync(log, register(other));
-    expect(fixture.binding()?.sessionId).toBe(other);
+    expect(binding()?.sessionId).toBe(other);
     writeFileSync(log, old);
     expect(readCopilotProcessSession(environment, ["copilot"], pid)).toEqual({ session: null, diagnostic: "copilot_log_truncated" });
     appendFileSync(log, register(other));
-    expect(fixture.binding()?.sessionId).toBe(other);
-  } finally { await fixture.close(); }
+    expect(binding()?.sessionId).toBe(other);
+  });
 });
 
 for (const variant of ["release", "rotation gap"] as const) {
   it.skipIf(process.platform !== "linux")(`does not replay an older registration after a cut with a ${variant}`, async () => {
-    const fixture = await logFixture([session]);
-    const { log, environment, pid } = fixture;
-    const read = () => readCopilotProcessSession(environment, ["copilot"], pid);
-    try {
+    await withLog([session], ({ log, environment, pid }) => {
+      const read = () => readCopilotProcessSession(environment, ["copilot"], pid);
       const old = register(session);
       appendFileSync(log, old + register(other));
       expect(read().session?.sessionId).toBe(other);
@@ -632,17 +589,14 @@ for (const variant of ["release", "rotation gap"] as const) {
       if (variant === "rotation gap") fs.unlinkSync(log.replace(/\.log$/, ".2.log"));
       appendFileSync(log, register(other));
       expect(read().session?.sessionId).toBe(other);
-    } finally { await fixture.close(); }
+    });
   });
 }
 
 it.skipIf(process.platform !== "linux")("proves the copies again while the open log is empty, so two rotations never leave the earlier session", async () => {
-  const fixture = await logFixture([]);
-  const { log } = fixture;
-  const copy = (index: number) => log.replace(/\.log$/, `.${index}.log`);
-  try {
+  await withLog([], ({ log, binding, copy }) => {
     writeFileSync(copy(1), "1970-01-01T00:00:00.104Z [INFO] CLI started\n" + register(session));
-    expect(fixture.binding()?.sessionId).toBe(session);
+    expect(binding()?.sessionId).toBe(session);
     appendFileSync(log, register(other));
     fs.renameSync(copy(1), copy(2));
     fs.copyFileSync(log, copy(1));
@@ -652,40 +606,34 @@ it.skipIf(process.platform !== "linux")("proves the copies again while the open 
     fs.renameSync(copy(1), copy(2));
     fs.copyFileSync(log, copy(1));
     fs.truncateSync(log, 0);
-    expect(fixture.binding()?.sessionId).toBe(other);
-  } finally { await fixture.close(); }
+    expect(binding()?.sessionId).toBe(other);
+  });
 });
 
 it.skipIf(process.platform !== "linux")("never binds a fresh reader to a session in the copies while the newest is missing", async () => {
-  const fixture = await logFixture([]);
-  const { environment, log, pid } = fixture;
-  const copy = (index: number) => log.replace(/\.log$/, `.${index}.log`);
-  try {
+  await withLog([], ({ environment, log, pid, binding, copy }) => {
     writeFileSync(copy(2), "1970-01-01T00:00:00.104Z [INFO] CLI started\n" + register(session));
     appendFileSync(log, "ordinary output\n");
     expect(readCopilotProcessSession(environment, ["copilot"], pid)).toEqual({ session: null, diagnostic: "copilot_log_read_raced" });
     writeFileSync(copy(1), register(other));
     fs.truncateSync(log, 0);
-    expect(fixture.binding()?.sessionId).toBe(other);
-  } finally { await fixture.close(); }
+    expect(binding()?.sessionId).toBe(other);
+  });
 });
 
 for (const rotations of [1, 2]) {
   it.skipIf(process.platform !== "linux")(`never shows a session left in the copies when a lookup lands inside rotation ${rotations}`, async () => {
-    const fixture = await logFixture([]);
-    const { log } = fixture;
-    const copy = (index: number) => log.replace(/\.log$/, `.${index}.log`);
-    // as Copilot 1.0 rotates: the copies move up by rename, and for a moment there is no newest copy;
-    // then the new one is written beside them, renamed into place, and the open log is emptied
-    const moveUp = () => { for (let index = 3; index >= 1; index--) if (fs.existsSync(copy(index))) fs.renameSync(copy(index), copy(index + 1)); };
-    const placeNewest = () => {
-      writeFileSync(`${copy(1)}.rotation-staging`, readFileSync(log));
-      fs.renameSync(`${copy(1)}.rotation-staging`, copy(1));
-      fs.truncateSync(log, 0);
-    };
-    try {
+    await withLog([], ({ log, binding, copy }) => {
+      // as Copilot 1.0 rotates: the copies move up by rename, and for a moment there is no newest copy;
+      // then the new one is written beside them, renamed into place, and the open log is emptied
+      const moveUp = () => { for (let index = 3; index >= 1; index--) if (fs.existsSync(copy(index))) fs.renameSync(copy(index), copy(index + 1)); };
+      const placeNewest = () => {
+        writeFileSync(`${copy(1)}.rotation-staging`, readFileSync(log));
+        fs.renameSync(`${copy(1)}.rotation-staging`, copy(1));
+        fs.truncateSync(log, 0);
+      };
       writeFileSync(copy(1), "1970-01-01T00:00:00.104Z [INFO] CLI started\n" + register(session));
-      expect(fixture.binding()?.sessionId).toBe(session);
+      expect(binding()?.sessionId).toBe(session);
       appendFileSync(log, register(other));
       if (rotations === 2) {
         moveUp();
@@ -693,20 +641,18 @@ for (const rotations of [1, 2]) {
         appendFileSync(log, "ordinary output\n");
       }
       moveUp();
-      expect(fixture.binding()?.sessionId).toBe(rotations === 1 ? other : undefined);
+      expect(binding()?.sessionId).toBe(rotations === 1 ? other : undefined);
       placeNewest();
       appendFileSync(log, register(other));
-      expect(fixture.binding()?.sessionId).toBe(other);
-    } finally { await fixture.close(); }
+      expect(binding()?.sessionId).toBe(other);
+    });
   });
 }
 
 it.skipIf(process.platform !== "linux")("never lets the copies stand in for a log emptied while it was read", async () => {
-  const fixture = await logFixture([]);
-  const { environment, log, pid } = fixture;
-  const realRead = fs.readSync;
-  let emptied = false;
-  try {
+  await withLog([], ({ environment, log, pid }) => {
+    const realRead = fs.readSync;
+    let emptied = false;
     writeFileSync(log.replace(/\.log$/, ".1.log"), "1970-01-01T00:00:00.104Z [INFO] CLI started\n" + register(session));
     appendFileSync(log, register(other));
     const identity = fs.statSync(log, { bigint: true });
@@ -722,7 +668,7 @@ it.skipIf(process.platform !== "linux")("never lets the copies stand in for a lo
     try { expect(readCopilotProcessSession(environment, ["copilot"], pid).session).toBeNull(); }
     finally { reads.mockRestore(); }
     expect(emptied).toBe(true);
-  } finally { await fixture.close(); }
+  });
 });
 
 it.skipIf(process.platform !== "linux")("reads the log again when it rotates while it is read", async () => {
@@ -775,49 +721,43 @@ function oneFileClockTick(file: string) {
 }
 
 it.skipIf(process.platform !== "linux")("keeps a logged binding when only the log's timestamps change", async () => {
-  const fixture = await logFixture([session]);
-  const { environment, log, pid } = fixture;
-  try {
+  await withLog([session], ({ environment, log, pid, binding }) => {
     appendFileSync(log, register(session));
-    const before = fixture.binding();
+    const before = binding();
     expect(before?.sessionId).toBe(session);
     const stat = statSync(log);
     fs.utimesSync(log, stat.atime, new Date(stat.mtimeMs + 1000));
-    expect(fixture.binding()).toEqual(before);
+    expect(binding()).toEqual(before);
     appendFileSync(log, register(other).slice(0, 60));
     const tick = oneFileClockTick(log);
     try {
       expect(readCopilotProcessSession(environment, ["copilot"], pid).diagnostic).toBe("copilot_log_partial");
       fs.truncateSync(log, register(session).length);
-      const reread = fixture.binding();
+      const reread = binding();
       expect(reread?.sessionId).toBe(session);
       expect(reread?.generation).not.toBe(before?.generation);
     } finally { tick.mockRestore(); }
     writeFileSync(log, "x".repeat(register(session).length - 1) + "\n");
     expect(readCopilotProcessSession(environment, ["copilot"], pid).diagnostic).toBe("copilot_log_rewritten");
-  } finally { await fixture.close(); }
+  });
 });
 
 it.skipIf(process.platform !== "linux")("never replays a log copy older than the bytes already read", async () => {
-  const fixture = await logFixture([session]);
-  const { environment, log, pid } = fixture;
-  try {
+  await withLog([session], ({ environment, log, pid, binding }) => {
     writeFileSync(log.replace(/\.log$/, ".1.log"), register(other));
     appendFileSync(log, register(session));
-    expect(fixture.binding()?.sessionId).toBe(session);
+    expect(binding()?.sessionId).toBe(session);
     fs.truncateSync(log, 0);
     appendFileSync(log, "after an uncopied truncation\n");
     expect(copilotProcessSession(environment, ["copilot"], pid)).toBeNull();
     appendFileSync(log, register(session));
     expect(copilotProcessSession(environment, ["copilot"], pid)).toMatchObject({ sessionId: session, logged: true });
-  } finally { await fixture.close(); }
+  });
 });
 
 it.skipIf(process.platform !== "linux")("keeps an observed release through a truncation no copy continues", async () => {
-  const fixture = await logFixture([session]);
-  const { environment, log, pid } = fixture;
-  const read = () => readCopilotProcessSession(environment, ["copilot"], pid);
-  try {
+  await withLog([session], ({ environment, log, pid }) => {
+    const read = () => readCopilotProcessSession(environment, ["copilot"], pid);
     appendFileSync(log, register(session) + register(session, "Unregistering"));
     expect(read().diagnostic).toBe("copilot_session_unregistered");
     fs.truncateSync(log, 0);
@@ -826,42 +766,36 @@ it.skipIf(process.platform !== "linux")("keeps an observed release through a tru
     expect(copilotProcessSession(environment, ["copilot"], pid, "unregistered")).toBeNull();
     appendFileSync(log, register(session));
     expect(read().session).toMatchObject({ sessionId: session, logged: true });
-  } finally { await fixture.close(); }
+  });
 });
 
 it.skipIf(process.platform !== "linux")("follows a second rotation that comes before the rotated log holds a line", async () => {
-  const fixture = await logFixture([session, other]);
-  const { log } = fixture;
-  const copy = (index: number) => log.replace(/\.log$/, `.${index}.log`);
-  const rotate = () => {
-    if (fs.existsSync(copy(1))) fs.renameSync(copy(1), copy(2));
-    writeFileSync(copy(1), readFileSync(log));
-    fs.truncateSync(log, 0);
-  };
-  try {
+  await withLog([session, other], ({ log, binding, copy }) => {
+    const rotate = () => {
+      if (fs.existsSync(copy(1))) fs.renameSync(copy(1), copy(2));
+      writeFileSync(copy(1), readFileSync(log));
+      fs.truncateSync(log, 0);
+    };
     appendFileSync(log, register(session));
-    expect(fixture.binding()?.sessionId).toBe(session);
+    expect(binding()?.sessionId).toBe(session);
     appendFileSync(log, register(other));
     rotate();
-    const switched = fixture.binding();
+    const switched = binding();
     expect(switched?.sessionId).toBe(other);
-    expect(fixture.binding()).toEqual(switched);
+    expect(binding()).toEqual(switched);
     appendFileSync(log, register(session));
     rotate();
     appendFileSync(log, "after the second rotation\n");
-    expect(fixture.binding()?.sessionId).toBe(session);
-  } finally { await fixture.close(); }
+    expect(binding()?.sessionId).toBe(session);
+  });
 });
 
 for (const between of ["output", "another registration"] as const) {
   it.skipIf(process.platform !== "linux")(`waits out a rotation moving its copies up after ${between}, then follows it`, async () => {
-    const fixture = await logFixture([session, other]);
-    const { environment, log, pid } = fixture;
-    const copy = (index: number) => log.replace(/\.log$/, `.${index}.log`);
-    const read = () => readCopilotProcessSession(environment, ["copilot"], pid);
-    try {
+    await withLog([session, other], ({ environment, log, pid, binding, copy }) => {
+      const read = () => readCopilotProcessSession(environment, ["copilot"], pid);
       appendFileSync(log, register(session));
-      const before = fixture.binding();
+      const before = binding();
       expect(before?.sessionId).toBe(session);
       appendFileSync(log, between === "output" ? "later output\n" : register(other));
       writeFileSync(copy(1), readFileSync(log));
@@ -874,23 +808,21 @@ for (const between of ["output", "another registration"] as const) {
       writeFileSync(copy(1), readFileSync(log));
       fs.truncateSync(log, 0);
       appendFileSync(log, "after the second rotation\n");
-      if (between === "output") expect(fixture.binding()).toEqual(before);
-      else expect(fixture.binding()?.sessionId).toBe(other);
-    } finally { await fixture.close(); }
+      if (between === "output") expect(binding()).toEqual(before);
+      else expect(binding()?.sessionId).toBe(other);
+    });
   });
 }
 
 it.skipIf(process.platform !== "linux")("binds a registration in the open log while a log copy stays missing", async () => {
-  const fixture = await logFixture([session, other]);
-  const { environment, log, pid } = fixture;
-  try {
+  await withLog([session, other], ({ environment, log, pid, binding }) => {
     appendFileSync(log, register(session));
-    expect(fixture.binding()?.sessionId).toBe(session);
+    expect(binding()?.sessionId).toBe(session);
     writeFileSync(log.replace(/\.log$/, ".2.log"), readFileSync(log));
     fs.truncateSync(log, 0);
     appendFileSync(log, register(other));
     expect(readCopilotProcessSession(environment, ["copilot"], pid).session?.sessionId).toBe(other);
-  } finally { await fixture.close(); }
+  });
 });
 
 it("parses persisted Copilot messages and tool rounds once, with failures and recorded metadata", () => {
@@ -1776,10 +1708,8 @@ it.skipIf(process.platform !== "linux")("uses only the process home and a canoni
 });
 
 it.skipIf(process.platform !== "linux")("keeps report-and-marker fallback for a complete CLI log without lifecycle events", async () => {
-  const fixture = await logFixture([session]);
-  const { root, log, pid, environment, binding } = fixture;
-  const path = join(root, "session-state", session, "events.jsonl");
-  try {
+  await withLog([session], async ({ root, log, pid, environment, binding, command }) => {
+    const path = join(root, "session-state", session, "events.jsonl");
     writeFileSync(path, start + prompt("existing conversation"));
     const argv = ["copilot", `--resume=${session}`];
     for (const content of ["", "2026-10-23T00:00:00.000Z [INFO] CLI started\n"]) {
@@ -1800,9 +1730,9 @@ it.skipIf(process.platform !== "linux")("keeps report-and-marker fallback for a 
     writeFileSync(log, "2026-10-23T00:00:00.000Z [INFO] CLI restarted\n");
     expect(copilotTranscriptFile(session, environment, argv, pid)).toBeNull();
     expect(copilotTranscriptFile(session, environment, argv, pid)).toBeNull();
-    await fixture.command("extra");
+    await command("extra");
     expect(copilotTranscriptFile(session, environment, argv, pid)).toBeNull();
-  } finally { await fixture.close(); }
+  });
 });
 
 it.skipIf(process.platform !== "linux")("suggests --ui-server for any failure of a single Copilot started without it", async () => {
@@ -1894,11 +1824,9 @@ it.skipIf(process.platform !== "linux")("shows the session the hook of the Copil
 });
 
 it.skipIf(process.platform !== "linux")("keeps marker fallback through ordinary partial lines but rejects pending and completed revocation", async () => {
-  const fixture = await logFixture([session]);
-  const { root, log, environment, pid } = fixture;
-  const path = join(root, "session-state", session, "events.jsonl");
-  const read = () => copilotTranscriptFile(session, environment, ["copilot"], pid);
-  try {
+  await withLog([session], ({ root, log, environment, pid }) => {
+    const path = join(root, "session-state", session, "events.jsonl");
+    const read = () => copilotTranscriptFile(session, environment, ["copilot"], pid);
     writeFileSync(path, start + prompt("existing conversation"));
     appendFileSync(log, "CLI started\n");
     expect(read()).toBe(path);
@@ -1917,14 +1845,12 @@ it.skipIf(process.platform !== "linux")("keeps marker fallback through ordinary 
     expect(readCopilotProcessSession(environment, ["copilot"], pid).diagnostic).toBe("copilot_session_unregistered");
     appendFileSync(log, "ordinary partial line");
     expect(readCopilotProcessSession(environment, ["copilot"], pid).diagnostic).toBe("copilot_session_unregistered");
-  } finally { await fixture.close(); }
+  });
 });
 
 it.skipIf(process.platform !== "linux")("retains the reason a warm reader lost marker fallback until a new registration", async () => {
-  const fixture = await logFixture([session]);
-  const { log, environment, pid } = fixture;
-  const read = () => readCopilotProcessSession(environment, ["copilot", `--resume=${session}`], pid);
-  try {
+  await withLog([session], async ({ log, environment, pid, command }) => {
+    const read = () => readCopilotProcessSession(environment, ["copilot", `--resume=${session}`], pid);
     appendFileSync(log, "CLI started\n");
     expect(read().session).toMatchObject({ sessionId: session, logged: false });
     const stat = statSync(log);
@@ -1938,20 +1864,19 @@ it.skipIf(process.platform !== "linux")("retains the reason a warm reader lost m
     expect(read()).toEqual({ session: null, diagnostic: "copilot_log_metadata_changed" });
     appendFileSync(log, register(session));
     expect(read().session).toMatchObject({ sessionId: session, logged: true });
-    await fixture.command("close");
+    await command("close");
     expect(read()).toEqual({ session: null, diagnostic: "copilot_log_missing" });
-  } finally { await fixture.close(); }
+  });
 });
 
 it.skipIf(process.platform !== "linux")("distinguishes no session hold from multiple session holds without using a resume argument", async () => {
   for (const held of [[], [session, other]]) {
-    const fixture = await logFixture(held);
-    try {
-      appendFileSync(fixture.log, "CLI started\n");
-      expect(readCopilotProcessSession(fixture.environment, ["copilot", `--resume=${session}`], fixture.pid)).toEqual({
+    await withLog(held, ({ log, environment, pid }) => {
+      appendFileSync(log, "CLI started\n");
+      expect(readCopilotProcessSession(environment, ["copilot", `--resume=${session}`], pid)).toEqual({
         session: null, diagnostic: held.length === 0 ? "copilot_marker_missing" : "copilot_marker_ambiguous",
       });
-    } finally { await fixture.close(); }
+    });
   }
 });
 
@@ -2264,15 +2189,13 @@ it.skipIf(process.platform !== "linux")("bypasses unchanged metadata after a fai
 
 for (const scenario of ["rewrite", "gap"] as const) {
   it.skipIf(process.platform !== "linux")(`recovers foreground discovery after a log ${scenario}`, async () => {
-    const fixture = await logFixture([]);
-    const { log, binding } = fixture;
-    let modifiedAt = Date.now();
-    const rewrite = (content: string) => {
-      writeFileSync(log, content);
-      modifiedAt += 1000;
-      fs.utimesSync(log, modifiedAt / 1000, modifiedAt / 1000);
-    };
-    try {
+    await withLog([], ({ log, binding }) => {
+      let modifiedAt = Date.now();
+      const rewrite = (content: string) => {
+        writeFileSync(log, content);
+        modifiedAt += 1000;
+        fs.utimesSync(log, modifiedAt / 1000, modifiedAt / 1000);
+      };
       appendFileSync(log, register(session));
       const original = binding();
       expect(original?.sessionId).toBe(session);
@@ -2296,14 +2219,12 @@ for (const scenario of ["rewrite", "gap"] as const) {
         expect(binding()?.sessionId).toBe(session);
         expect(binding()?.generation).not.toBe(original?.generation);
       }
-    } finally { await fixture.close(); }
+    });
   });
 }
 
 it.skipIf(process.platform !== "linux")("detects a growing mid-log rewrite with unchanged boundary bytes", async () => {
-  const fixture = await logFixture([]);
-  const { log, binding } = fixture;
-  try {
+  await withLog([], ({ log, binding }) => {
     const padding = "ordinary line\n".repeat(6000);
     writeFileSync(log, padding + register(session) + padding);
     const original = binding();
@@ -2311,7 +2232,7 @@ it.skipIf(process.platform !== "linux")("detects a growing mid-log rewrite with 
     writeFileSync(log, padding + register(other) + padding + "append\n");
     expect(binding()?.sessionId).toBe(other);
     expect(binding()?.generation).not.toBe(original?.generation);
-  } finally { await fixture.close(); }
+  });
 });
 
 it.skipIf(process.platform !== "linux")("reuses unchanged lifecycle log checks without reading the prefix again", async () => {
@@ -2468,9 +2389,7 @@ it.each([
 });
 
 it.skipIf(process.platform !== "linux")("keeps complete bindings through safe partial lines but blocks unfinished switches", async () => {
-  const fixture = await logFixture([]);
-  const { log, binding } = fixture;
-  try {
+  await withLog([], ({ log, binding }) => {
     appendFileSync(log, register(session));
     const original = binding();
     for (const tail of ["ordinary partial line", "2026-10-24T00:00:00.000Z [INFO] Writing session"]) {
@@ -2484,13 +2403,11 @@ it.skipIf(process.platform !== "linux")("keeps complete bindings through safe pa
     expect(binding()).toBeNull();
     appendFileSync(log, "\n");
     expect(binding()?.sessionId).toBe(other);
-  } finally { await fixture.close(); }
+  });
 });
 
 it.skipIf(process.platform !== "linux")("recovers from an ambiguous unregister only after a fresh registration", async () => {
-  const fixture = await logFixture([]);
-  const { log, binding } = fixture;
-  try {
+  await withLog([], ({ log, binding }) => {
     appendFileSync(log, register(session) + register(other) + register(session, "Unregistering"));
     expect(binding()).toBeNull();
     expect(binding()).toBeNull();
@@ -2502,34 +2419,30 @@ it.skipIf(process.platform !== "linux")("recovers from an ambiguous unregister o
     expect(binding()).toBeNull();
     appendFileSync(log, register(other));
     expect(binding()?.sessionId).toBe(other);
-  } finally { await fixture.close(); }
+  });
 });
 
 it.skipIf(process.platform !== "linux")("keeps an initially incomplete log unavailable after its descriptor closes", async () => {
-  const fixture = await logFixture([session]);
-  const { root, log, environment, pid } = fixture;
-  const path = join(root, "session-state", session, "events.jsonl");
-  try {
+  await withLog([session], async ({ root, log, environment, pid, command }) => {
+    const path = join(root, "session-state", session, "events.jsonl");
     writeFileSync(path, start + prompt("existing conversation"));
     const read = () => copilotTranscriptFile(session, environment, ["copilot"], pid);
     writeFileSync(log, register(session, "Unregistering").trimEnd());
     expect(read()).toBeNull();
-    await fixture.command("close");
+    await command("close");
     expect(read()).toBeNull();
-    await fixture.command("open");
+    await command("open");
     writeFileSync(log, "ordinary complete line\n");
     expect(read()).toBeNull();
     expect(read()).toBeNull();
     appendFileSync(log, register(session));
     expect(read()).toBe(path);
-  } finally { await fixture.close(); }
+  });
 });
 
 it.skipIf(process.platform !== "linux")("follows process-owned foreground evidence through fork and switch-back with multiple holds", async () => {
-  const fixture = await logFixture([session, other]);
-  const { root, log, environment: options, pid, binding } = fixture;
-  const args = ["copilot", "--resume", session];
-  try {
+  await withLog([session, other], ({ root, log, environment: options, pid, binding }) => {
+    const args = ["copilot", "--resume", session];
     for (const id of [session, other]) writeFileSync(join(root, "session-state", id, "events.jsonl"), line("session.start", { sessionId: id }) + prompt(id));
     appendFileSync(log, register(session));
     expect(heldSessions(pid, join(root, "session-state"))?.size).toBe(2);
@@ -2553,7 +2466,7 @@ it.skipIf(process.platform !== "linux")("follows process-owned foreground eviden
     appendFileSync(log, register(other).trimEnd());
     expect(binding()).toBeNull();
     expect(copilotTranscriptFile(session, options, args, pid)).toBeNull();
-  } finally { await fixture.close(); }
+  });
 });
 
 it("keeps a recorded turn whole when the pictures Copilot interned in it pass the page window (#2478)", () => {

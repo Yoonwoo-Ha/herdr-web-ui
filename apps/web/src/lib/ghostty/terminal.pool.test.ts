@@ -15,34 +15,25 @@ let page: Page;
 let terms: GhosttyTerminal[] = [];
 let hosts: HTMLElement[] = [];
 const failures = new Map<HTMLElement, TerminalFailure[]>();
-const saved = new Map<string, PropertyDescriptor | undefined>();
 const hostOf = (term: GhosttyTerminal) => hosts[terms.indexOf(term)]!;
 
 // the page's own classes as globals while a test runs, as useTerminalMount.hook.test.ts gives them a terminal
 beforeEach(() => {
   page = openPage();
   const window = page.window;
-  for (const [key, value] of Object.entries({
+  page.setGlobals({
     requestAnimationFrame: window.requestAnimationFrame.bind(window), cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
-    HTMLElement: window.HTMLElement, HTMLDivElement: window.HTMLDivElement, HTMLTextAreaElement: window.HTMLTextAreaElement,
-    Element: window.Element, Node: window.Node, Event: window.Event, CustomEvent: window.CustomEvent, KeyboardEvent: window.KeyboardEvent,
+    HTMLDivElement: window.HTMLDivElement, HTMLTextAreaElement: window.HTMLTextAreaElement,
+    Event: window.Event, CustomEvent: window.CustomEvent, KeyboardEvent: window.KeyboardEvent,
     MouseEvent: window.MouseEvent, PointerEvent: window.PointerEvent, WheelEvent: window.WheelEvent, InputEvent: window.InputEvent,
     CompositionEvent: window.CompositionEvent, ResizeObserver: window.ResizeObserver,
-  })) {
-    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, { configurable: true, value });
-  }
+  });
 });
 afterEach(async () => {
   for (const term of terms) term.dispose();
   terms = [];
   hosts = [];
   failures.clear();
-  for (const [key, descriptor] of saved) {
-    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-    else Reflect.deleteProperty(globalThis, key);
-  }
-  saved.clear();
   await page.close();
 });
 

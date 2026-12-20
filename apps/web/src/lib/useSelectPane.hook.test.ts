@@ -41,12 +41,6 @@ describe("selectPane", () => {
     await page.render(createElement(Probe));
   }
 
-  it("tells of a pane the user picked", async () => {
-    await mount();
-    await act(async () => { select("w1:p2"); });
-    expect(picks).toBe(1);
-  });
-
   it("does not tell of the app's own selection and leaves autoSelected/drawer intact until the user picks it", async () => {
     await mount();
     await act(async () => { select("w1:p2", false); });
@@ -59,10 +53,11 @@ describe("selectPane", () => {
     expect(drawerOpenValue).toBe(false);
   });
 
-  it("takes away the note an earlier link's landing left in the header", async () => {
+  it("reports a user pick once and clears the previous link's landing note", async () => {
     await mount();
     expect(note).toBe("pane-closed");
     await act(async () => { select("w1:p2"); });
+    expect(picks).toBe(1);
     expect(note).toBeNull();
   });
 

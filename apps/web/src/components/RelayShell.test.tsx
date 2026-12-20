@@ -217,11 +217,11 @@ describe("the hosted front page", () => {
 
   describe("in a browser", () => {
     let browser: Page;
-    const descriptors = new Map<string, PropertyDescriptor | undefined>();
+    let capacitorBefore: PropertyDescriptor | undefined;
 
     beforeEach(() => {
       browser = openPage("https://app.ovis.sh/");
-      descriptors.set("Capacitor", Object.getOwnPropertyDescriptor(globalThis, "Capacitor"));
+      capacitorBefore = Object.getOwnPropertyDescriptor(globalThis, "Capacitor");
       browser.window.happyDOM.settings.navigation.disableMainFrameNavigation = true;
       Object.defineProperty(browser.window.navigator, "onLine", { configurable: true, writable: true, value: true });
       // Keep the history boundary inert unless the test records a particular history action.
@@ -232,15 +232,12 @@ describe("the hosted front page", () => {
       Object.defineProperty(browser.window, "matchMedia", { configurable: true, writable: true, value: matchMedia });
       Object.defineProperty(browser.window, "setTimeout", { configurable: true, value: (...args: Parameters<typeof setTimeout>) => setTimeout(...args) });
       Object.defineProperty(browser.window, "clearTimeout", { configurable: true, value: clearTimeout });
-      for (const [key, value] of Object.entries({
+      browser.setGlobals({
         localStorage: browser.window.localStorage, sessionStorage: browser.window.sessionStorage, matchMedia,
-        HTMLElement: browser.window.HTMLElement, HTMLInputElement: browser.window.HTMLInputElement,
+        HTMLInputElement: browser.window.HTMLInputElement,
         requestAnimationFrame: () => 1, cancelAnimationFrame: () => {},
         IntersectionObserver: browser.window.IntersectionObserver, Event: browser.window.Event, CustomEvent: browser.window.CustomEvent,
-      })) {
-        descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-        Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-      }
+      });
     });
 
     afterEach(async () => {
@@ -250,11 +247,8 @@ describe("the hosted front page", () => {
         await act(async () => { for (let turn = 0; turn < 3; turn++) await new Promise((resolve) => setTimeout(resolve, 0)); });
       } finally {
         try { await browser.close(); } finally {
-          for (const [key, descriptor] of descriptors) {
-            if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-            else Reflect.deleteProperty(globalThis, key);
-          }
-          descriptors.clear();
+          if (capacitorBefore) Object.defineProperty(globalThis, "Capacitor", capacitorBefore);
+          else Reflect.deleteProperty(globalThis, "Capacitor");
         }
       }
     });
@@ -762,18 +756,17 @@ describe("the hosted front page", () => {
       for (const canCancel of [true, false]) {
         const called: string[] = [];
         const opened = Promise.withResolvers<unknown>();
-        const capacitor = Object.getOwnPropertyDescriptor(globalThis, "Capacitor");
-        Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
-          isNativePlatform: () => true, getPlatform: () => canCancel ? "android" : "ios",
-          PluginHeaders: [{ name: "HerdrShell", methods: ["getState", "open", ...(canCancel ? ["cancelOpen"] : [])].map((name) => ({ name })) }],
-          nativePromise: async (plugin: string, method: string) => {
-            called.push(`${plugin}.${method}`);
-            if (method === "getState") return { saved: ["https://desk.tail1e211e.ts.net"], names: { "https://desk.tail1e211e.ts.net": "Desk" } };
-            if (method === "open") return await opened.promise;
-            return {};
-          },
-        } });
-        try {
+        await withApp(async () => {
+          Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
+            isNativePlatform: () => true, getPlatform: () => canCancel ? "android" : "ios",
+            PluginHeaders: [{ name: "HerdrShell", methods: ["getState", "open", ...(canCancel ? ["cancelOpen"] : [])].map((name) => ({ name })) }],
+            nativePromise: async (plugin: string, method: string) => {
+              called.push(`${plugin}.${method}`);
+              if (method === "getState") return { saved: ["https://desk.tail1e211e.ts.net"], names: { "https://desk.tail1e211e.ts.net": "Desk" } };
+              if (method === "open") return await opened.promise;
+              return {};
+            },
+          } });
           await mount({ ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none });
           await act(async () => { one('button.relay-add-saved-pc', all<HTMLButtonElement>('button.relay-add-saved-pc').filter(shown)).click(); });
           const status = () => all("[data-opening]").filter(shown);
@@ -790,32 +783,28 @@ describe("the hosted front page", () => {
             expect(called).not.toContain("HerdrShell.cancelOpen");
           }
           await browser.render(null);
-        } finally {
-          if (capacitor) Object.defineProperty(globalThis, "Capacitor", capacitor);
-          else Reflect.deleteProperty(globalThis, "Capacitor");
-        }
+        });
       }
     });
 
     it("opens one PC at a time: a second tap while the app is asked about Tailscale drops the first, one already opening holds the next, and leaving drops a late answer", async () => {
       let tailscale = Promise.withResolvers<{ on?: boolean }>();
       const called: string[] = [];
-      const capacitor = Object.getOwnPropertyDescriptor(globalThis, "Capacitor");
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
-        isNativePlatform: () => true, getPlatform: () => "android",
-        PluginHeaders: [{ name: "HerdrShell", methods: ["getState", "open", "tailscale", "cancelOpen"].map((name) => ({ name })) }],
-        nativePromise: async (plugin: string, method: string, options: Record<string, unknown> = {}) => {
-          called.push(`${plugin}.${method}${typeof options.url === "string" ? ` ${options.url}` : ""}`);
-          if (method === "getState") return { saved: ["https://desk.tail1e211e.ts.net", "http://192.168.0.5:7317"], names: { "https://desk.tail1e211e.ts.net": "Desk" } };
-          if (method === "tailscale") return await tailscale.promise;
-          if (method === "open") return await new Promise(() => {});
-          return {};
-        },
-      } });
-      const opens = () => called.filter((call) => call.startsWith("HerdrShell.open "));
-      const row = (way: string) => element("button.relay-add-saved-pc", one(`li[data-pc-way="${way}"]`, all(`li[data-pc-way="${way}"]`).filter(shown)));
-      const status = () => all("[data-opening]").filter(shown).map(textOf);
-      try {
+      await withApp(async () => {
+        Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
+          isNativePlatform: () => true, getPlatform: () => "android",
+          PluginHeaders: [{ name: "HerdrShell", methods: ["getState", "open", "tailscale", "cancelOpen"].map((name) => ({ name })) }],
+          nativePromise: async (plugin: string, method: string, options: Record<string, unknown> = {}) => {
+            called.push(`${plugin}.${method}${typeof options.url === "string" ? ` ${options.url}` : ""}`);
+            if (method === "getState") return { saved: ["https://desk.tail1e211e.ts.net", "http://192.168.0.5:7317"], names: { "https://desk.tail1e211e.ts.net": "Desk" } };
+            if (method === "tailscale") return await tailscale.promise;
+            if (method === "open") return await new Promise(() => {});
+            return {};
+          },
+        } });
+        const opens = () => called.filter((call) => call.startsWith("HerdrShell.open "));
+        const row = (way: string) => element("button.relay-add-saved-pc", one(`li[data-pc-way="${way}"]`, all(`li[data-pc-way="${way}"]`).filter(shown)));
+        const status = () => all("[data-opening]").filter(shown).map(textOf);
         await mount({ ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none });
         await act(async () => { row("tailscale").click(); });
         // the tap says so at once, while the app is asked whether Tailscale is on
@@ -839,27 +828,23 @@ describe("the hosted front page", () => {
         await browser.render(null);
         await act(async () => { tailscale.resolve({ on: true }); await tailscale.promise; });
         expect(opens()).toHaveLength(1);
-      } finally {
-        if (capacitor) Object.defineProperty(globalThis, "Capacitor", capacitor);
-        else Reflect.deleteProperty(globalThis, "Capacitor");
-      }
+      });
     });
 
     it("waits for the Tailscale answer only so long, takes only an explicit off as off, and says so when the app cannot open an address at all", async () => {
       for (const [mode, methods] of [["silent", ["getState", "open", "tailscale"]], ["unsaid", ["getState", "open", "tailscale"]], ["no-open", ["getState", "tailscale"]]] as const) {
         const called: string[] = [];
-        const capacitor = Object.getOwnPropertyDescriptor(globalThis, "Capacitor");
-        Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
-          isNativePlatform: () => true, getPlatform: () => "android",
-          PluginHeaders: [{ name: "HerdrShell", methods: methods.map((name) => ({ name })) }],
-          nativePromise: async (plugin: string, method: string, options: Record<string, unknown> = {}) => {
-            called.push(`${plugin}.${method}${typeof options.url === "string" ? ` ${options.url}` : ""}`);
-            if (method === "getState") return { saved: ["https://desk.tail1e211e.ts.net"], names: {} };
-            if (method === "tailscale") return mode === "silent" ? await new Promise(() => {}) : {};
-            return {};
-          },
-        } });
-        try {
+        await withApp(async () => {
+          Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
+            isNativePlatform: () => true, getPlatform: () => "android",
+            PluginHeaders: [{ name: "HerdrShell", methods: methods.map((name) => ({ name })) }],
+            nativePromise: async (plugin: string, method: string, options: Record<string, unknown> = {}) => {
+              called.push(`${plugin}.${method}${typeof options.url === "string" ? ` ${options.url}` : ""}`);
+              if (method === "getState") return { saved: ["https://desk.tail1e211e.ts.net"], names: {} };
+              if (method === "tailscale") return mode === "silent" ? await new Promise(() => {}) : {};
+              return {};
+            },
+          } });
           await mount({ ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none });
           await act(async () => { one('button.relay-add-saved-pc', all<HTMLButtonElement>('button.relay-add-saved-pc').filter(shown)).click(); });
           const settled = () => called.some((call) => call.startsWith("HerdrShell.open ")) || all('[role="alert"]').filter(shown).length > 0;
@@ -875,28 +860,24 @@ describe("the hosted front page", () => {
             expect(called.some((call) => call.startsWith("HerdrShell.open "))).toBe(false);
           } else expect(called).toContain("HerdrShell.open https://desk.tail1e211e.ts.net/");
           await browser.render(null);
-        } finally {
-          if (capacitor) Object.defineProperty(globalThis, "Capacitor", capacitor);
-          else Reflect.deleteProperty(globalThis, "Capacitor");
-        }
+        });
       }
     });
 
     it("shows the one open in progress in both panes on a wide screen, and Add a PC's own form opens nothing more meanwhile", async () => {
       wide();
       const called: string[] = [];
-      const capacitor = Object.getOwnPropertyDescriptor(globalThis, "Capacitor");
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
-        isNativePlatform: () => true, getPlatform: () => "android",
-        PluginHeaders: [{ name: "HerdrShell", methods: ["getState", "open", "cancelOpen"].map((name) => ({ name })) }],
-        nativePromise: async (plugin: string, method: string, options: Record<string, unknown> = {}) => {
-          called.push(`${plugin}.${method}${typeof options.url === "string" ? ` ${options.url}` : ""}`);
-          if (method === "getState") return { saved: ["http://192.168.0.5:7317"], names: {} };
-          if (method === "open") return await new Promise(() => {});
-          return {};
-        },
-      } });
-      try {
+      await withApp(async () => {
+        Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
+          isNativePlatform: () => true, getPlatform: () => "android",
+          PluginHeaders: [{ name: "HerdrShell", methods: ["getState", "open", "cancelOpen"].map((name) => ({ name })) }],
+          nativePromise: async (plugin: string, method: string, options: Record<string, unknown> = {}) => {
+            called.push(`${plugin}.${method}${typeof options.url === "string" ? ` ${options.url}` : ""}`);
+            if (method === "getState") return { saved: ["http://192.168.0.5:7317"], names: {} };
+            if (method === "open") return await new Promise(() => {});
+            return {};
+          },
+        } });
         await mount(signedIn(four()));
         await act(async () => { element<HTMLButtonElement>('button.relay-add-saved-pc', element('li[data-pc-way="address"]')).click(); });
         await act(async () => { tab("tailscale").click(); });
@@ -909,24 +890,20 @@ describe("the hosted front page", () => {
         await act(async () => { element<HTMLButtonElement>("button", element("[data-opening]", element('[data-tab-panel="tailscale"]'))).click(); });
         expect(called.filter((call) => call === "HerdrShell.cancelOpen")).toHaveLength(1);
         expect(status()).toEqual([]);
-      } finally {
-        if (capacitor) Object.defineProperty(globalThis, "Capacitor", capacitor);
-        else Reflect.deleteProperty(globalThis, "Capacitor");
-      }
+      });
     });
 
     it("says it is opening a PC scanned on the plain wait and on a removed PC's screen too", async () => {
-      const capacitor = Object.getOwnPropertyDescriptor(globalThis, "Capacitor");
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
-        isNativePlatform: () => true, getPlatform: () => "android",
-        PluginHeaders: [{ name: "HerdrShell", methods: ["open", "cancelOpen"].map((name) => ({ name })) }, { name: "CapacitorBarcodeScanner", methods: [{ name: "scanBarcode" }] }],
-        nativePromise: async (_plugin: string, method: string) => {
-          if (method === "scanBarcode") return { ScanResult: "https://desk.tail1e211e.ts.net" };
-          if (method === "open") return await new Promise(() => {});
-          return {};
-        },
-      } });
-      try {
+      await withApp(async () => {
+        Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
+          isNativePlatform: () => true, getPlatform: () => "android",
+          PluginHeaders: [{ name: "HerdrShell", methods: ["open", "cancelOpen"].map((name) => ({ name })) }, { name: "CapacitorBarcodeScanner", methods: [{ name: "scanBarcode" }] }],
+          nativePromise: async (_plugin: string, method: string) => {
+            if (method === "scanBarcode") return { ScanResult: "https://desk.tail1e211e.ts.net" };
+            if (method === "open") return await new Promise(() => {});
+            return {};
+          },
+        } });
         for (const screen of [{ ...props({ kind: "connecting", name: "Mac", pairing: true }), sheetJoin: { mode: "join" as const, server_id: ids.mini }, launchJoin: true },
           { ...props({ kind: "failed", failure: "revoked", name: "Mac", detail: null, server_id: ids.mini }), signedIn: true, onAskAgain: none }]) {
           await mount(screen);
@@ -935,34 +912,27 @@ describe("the hosted front page", () => {
           expect(all("[data-opening]").map(textOf)).toEqual(["Opening desk.tail1e211e.ts.net…Cancel"]);
           await browser.render(null);
         }
-      } finally {
-        if (capacitor) Object.defineProperty(globalThis, "Capacitor", capacitor);
-        else Reflect.deleteProperty(globalThis, "Capacitor");
-      }
+      });
     });
 
     it("explains why the phone app could not open a PC from the app's reason, the Tailscale hint for a tailnet one, and tells of an SSH PC whose address another app took", async () => {
-      const capacitor = Object.getOwnPropertyDescriptor(globalThis, "Capacitor");
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
-        isNativePlatform: () => true, getPlatform: () => "android",
-        PluginHeaders: [{ name: "HerdrShell", methods: [{ name: "getState" }, { name: "open" }] }],
-        nativePromise: async (_plugin: string, method: string) => {
-          if (method === "getState") return { saved: ["https://desk.tail1e211e.ts.net"], names: {}, kind: "ssh-port", failure: "127.0.0.1:41234" };
-          if (method === "open") throw Object.assign(new Error("unknown-host"), { code: "unknown-host" });
-          return {};
-        },
-      } });
-      try {
+      await withApp(async () => {
+        Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
+          isNativePlatform: () => true, getPlatform: () => "android",
+          PluginHeaders: [{ name: "HerdrShell", methods: [{ name: "getState" }, { name: "open" }] }],
+          nativePromise: async (_plugin: string, method: string) => {
+            if (method === "getState") return { saved: ["https://desk.tail1e211e.ts.net"], names: {}, kind: "ssh-port", failure: "127.0.0.1:41234" };
+            if (method === "open") throw Object.assign(new Error("unknown-host"), { code: "unknown-host" });
+            return {};
+          },
+        } });
         await mount({ ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none });
         const alerts = () => all('[role="alert"]').map(textOf);
         expect(alerts().join(" ")).toContain("Another app on this phone took the address the SSH PC opens on (127.0.0.1:41234)");
         await act(async () => { element<HTMLButtonElement>('button.relay-add-saved-pc').click(); });
         expect(alerts()).toContain("desk.tail1e211e.ts.net was not found. Check the name, or open the address Ovis shows under Settings → PCs & devices on the PC. This is a Tailscale address, and Tailscale may be off on this phone: turn it on in the Tailscale app.");
         expect(alerts()).not.toContain("unknown-host");
-      } finally {
-        if (capacitor) Object.defineProperty(globalThis, "Capacitor", capacitor);
-        else Reflect.deleteProperty(globalThis, "Capacitor");
-      }
+      });
     });
 
     describe("with no internet on the device", () => {
@@ -1269,16 +1239,15 @@ describe("the hosted front page", () => {
     it("goes back to the PC the phone app still has open while the person chooses another, marking it In use now, whatever way it connects", async () => {
       for (const [current, mark, canGoBack] of [["https://desk.tail1e211e.ts.net", "DeskTailscale", true], [`https://app.ovis.sh/s/${ids.home}/`, "Home serverRelay", true], ["https://desk.tail1e211e.ts.net", "DeskTailscale", false]] as const) {
         const called: string[] = [];
-        const capacitor = Object.getOwnPropertyDescriptor(globalThis, "Capacitor");
-        Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
-          isNativePlatform: () => true, getPlatform: () => "android",
-          PluginHeaders: [{ name: "HerdrShell", methods: ["getState", "open", ...(canGoBack ? ["backToCurrent"] : [])].map((name) => ({ name })) }],
-          nativePromise: async (plugin: string, method: string) => {
-            called.push(`${plugin}.${method}`);
-            return method === "getState" ? { saved: ["https://desk.tail1e211e.ts.net"], names: { "https://desk.tail1e211e.ts.net": "Desk" }, choosing: true, current } : {};
-          },
-        } });
-        try {
+        await withApp(async () => {
+          Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
+            isNativePlatform: () => true, getPlatform: () => "android",
+            PluginHeaders: [{ name: "HerdrShell", methods: ["getState", "open", ...(canGoBack ? ["backToCurrent"] : [])].map((name) => ({ name })) }],
+            nativePromise: async (plugin: string, method: string) => {
+              called.push(`${plugin}.${method}`);
+              return method === "getState" ? { saved: ["https://desk.tail1e211e.ts.net"], names: { "https://desk.tail1e211e.ts.net": "Desk" }, choosing: true, current } : {};
+            },
+          } });
           await mount(signedIn(four()));
           expect(rowTexts().map(([, text]) => text.replace(/Forget$/, ""))).toContain(`${mark}In use now`.replace("DeskTailscale", "DeskTailscaledesk.tail1e211e.ts.net"));
           const backs = all<HTMLButtonElement>("button[aria-label]").filter((node) => node.getAttribute("aria-label")?.startsWith("Back to "));
@@ -1288,24 +1257,20 @@ describe("the hosted front page", () => {
             expect(called).toContain("HerdrShell.backToCurrent");
           }
           await browser.render(null);
-        } finally {
-          if (capacitor) Object.defineProperty(globalThis, "Capacitor", capacitor);
-          else Reflect.deleteProperty(globalThis, "Capacitor");
-        }
+        });
       }
     });
 
     it("draws the front page's controls when the phone app does not answer what it saved, and lists what a late answer brings", async () => {
-      const capacitor = Object.getOwnPropertyDescriptor(globalThis, "Capacitor");
-      const answer = Promise.withResolvers<unknown>();
-      let asked = 0;
-      const app = (methods: string[]) => ({
-        isNativePlatform: () => true, getPlatform: () => "ios",
-        PluginHeaders: [{ name: "HerdrShell", methods: methods.map((name) => ({ name })) }],
-        nativePromise: async (_plugin: string, method: string) => { if (method === "getState") { asked += 1; return await answer.promise; } return {}; },
-      });
-      const signedOut = { ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none } satisfies RelayShellProps;
-      try {
+      await withApp(async () => {
+        const answer = Promise.withResolvers<unknown>();
+        let asked = 0;
+        const app = (methods: string[]) => ({
+          isNativePlatform: () => true, getPlatform: () => "ios",
+          PluginHeaders: [{ name: "HerdrShell", methods: methods.map((name) => ({ name })) }],
+          nativePromise: async (_plugin: string, method: string) => { if (method === "getState") { asked += 1; return await answer.promise; } return {}; },
+        });
+        const signedOut = { ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none } satisfies RelayShellProps;
         // an app with no getState is asked nothing: the controls are there at once
         Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: app(["open"]) });
         await mount(signedOut);
@@ -1328,20 +1293,16 @@ describe("the hosted front page", () => {
         await act(async () => { answer.resolve({ saved: ["https://desk.tail1e211e.ts.net"], names: {} }); await answer.promise; });
         expect(view()).toBe("my-pcs");
         expect(rowTexts().map(([way]) => way)).toEqual(["tailscale"]);
-      } finally {
-        if (capacitor) Object.defineProperty(globalThis, "Capacitor", capacitor);
-        else Reflect.deleteProperty(globalThis, "Capacitor");
-      }
+      });
     });
 
     it("keeps a PC's own page on that PC's sign-in whatever the phone saved, and its Back on a relay with no accounts", async () => {
-      const capacitor = Object.getOwnPropertyDescriptor(globalThis, "Capacitor");
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
-        isNativePlatform: () => true, getPlatform: () => "android",
-        PluginHeaders: [{ name: "HerdrShell", methods: [{ name: "getState" }, { name: "open" }] }],
-        nativePromise: async (_plugin: string, method: string) => method === "getState" ? { saved: ["https://desk.tail1e211e.ts.net"], names: {} } : {},
-      } });
-      try {
+      await withApp(async () => {
+        Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
+          isNativePlatform: () => true, getPlatform: () => "android",
+          PluginHeaders: [{ name: "HerdrShell", methods: [{ name: "getState" }, { name: "open" }] }],
+          nativePromise: async (_plugin: string, method: string) => method === "getState" ? { saved: ["https://desk.tail1e211e.ts.net"], names: {} } : {},
+        } });
         await mount({ ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), onSignIn: none });
         expect(view()).toBe("add-pc");
         expect(title()).toBe("Connect a PC");
@@ -1352,10 +1313,7 @@ describe("the hosted front page", () => {
         expect(view()).toBe("add-pc");
         await act(async () => { back()[0]!.click(); });
         expect(backed).toBe(1);
-      } finally {
-        if (capacitor) Object.defineProperty(globalThis, "Capacitor", capacitor);
-        else Reflect.deleteProperty(globalThis, "Capacitor");
-      }
+      });
     });
 
     it("gives Add PC an entry of its own in the history, and moves the focus to its heading and back to Add PC", async () => {
@@ -1379,14 +1337,13 @@ describe("the hosted front page", () => {
     });
 
     it("offers QR, code and link in the phone app, signed out and signed in, all held while a sign-in is under way", async () => {
-      const capacitor = Object.getOwnPropertyDescriptor(globalThis, "Capacitor");
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
-        isNativePlatform: () => true, getPlatform: () => "android",
-        PluginHeaders: [{ name: "CapacitorBarcodeScanner", methods: [{ name: "scanBarcode" }] }],
-        nativePromise: async () => ({}),
-      } });
-      const ways = () => [action("scan-qr"), action("add-code"), action("add-link")].map((node) => [node.getAttribute("data-action"), node.disabled === true]);
-      try {
+      await withApp(async () => {
+        Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
+          isNativePlatform: () => true, getPlatform: () => "android",
+          PluginHeaders: [{ name: "CapacitorBarcodeScanner", methods: [{ name: "scanBarcode" }] }],
+          nativePromise: async () => ({}),
+        } });
+        const ways = () => [action("scan-qr"), action("add-code"), action("add-link")].map((node) => [node.getAttribute("data-action"), node.disabled === true]);
         await mount({ ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none });
         expect(ways()).toEqual([["scan-qr", false], ["add-code", false], ["add-link", false]]);
         await browser.render(createElement(SettingsProvider, { children: createElement(RelayShell, { ...props({ kind: "empty", account: { kind: "signing-in", provider: "google" } }), scoped: false, onSignIn: none }) }));
@@ -1395,27 +1352,23 @@ describe("the hosted front page", () => {
         await mount({ ...props({ kind: "empty", account: { kind: "signed-in", provider: "google", error: null, pcs: [] } }), scoped: false, onSignIn: none });
         await openAdd();
         expect(ways()).toEqual([["scan-qr", false], ["add-code", false], ["add-link", false]]);
-      } finally {
-        if (capacitor) Object.defineProperty(globalThis, "Capacitor", capacitor);
-        else Reflect.deleteProperty(globalThis, "Capacitor");
-      }
+      });
     });
 
     it("offers Open Tailscale for a saved Tailscale PC while the phone app says Tailscale is off, instead of waiting for its open to fail", async () => {
       for (const on of [false, true]) {
         const called: string[] = [];
-        const capacitor = Object.getOwnPropertyDescriptor(globalThis, "Capacitor");
-        Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
-          isNativePlatform: () => true, getPlatform: () => "android",
-          PluginHeaders: [{ name: "HerdrShell", methods: ["getState", "open", "tailscale", "openTailscale"].map((name) => ({ name })) }],
-          nativePromise: async (plugin: string, method: string, options: Record<string, unknown> = {}) => {
-            called.push(`${plugin}.${method}${typeof options.url === "string" ? ` ${options.url}` : ""}`);
-            if (method === "getState") return { saved: ["https://desk.tail1e211e.ts.net"], names: { "https://desk.tail1e211e.ts.net": "Desk" } };
-            if (method === "tailscale") return { on };
-            return {};
-          },
-        } });
-        try {
+        await withApp(async () => {
+          Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
+            isNativePlatform: () => true, getPlatform: () => "android",
+            PluginHeaders: [{ name: "HerdrShell", methods: ["getState", "open", "tailscale", "openTailscale"].map((name) => ({ name })) }],
+            nativePromise: async (plugin: string, method: string, options: Record<string, unknown> = {}) => {
+              called.push(`${plugin}.${method}${typeof options.url === "string" ? ` ${options.url}` : ""}`);
+              if (method === "getState") return { saved: ["https://desk.tail1e211e.ts.net"], names: { "https://desk.tail1e211e.ts.net": "Desk" } };
+              if (method === "tailscale") return { on };
+              return {};
+            },
+          } });
           await mount({ ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none });
           await act(async () => { element<HTMLButtonElement>('button.relay-add-saved-pc').click(); });
           const card = () => all("[data-tailscale-off]");
@@ -1429,10 +1382,7 @@ describe("the hosted front page", () => {
             expect(called).toContain("HerdrShell.openTailscale");
           }
           await browser.render(null);
-        } finally {
-          if (capacitor) Object.defineProperty(globalThis, "Capacitor", capacitor);
-          else Reflect.deleteProperty(globalThis, "Capacitor");
-        }
+        });
       }
     });
 
@@ -1440,18 +1390,17 @@ describe("the hosted front page", () => {
       screen.install();
       screen.set(false);
       const called: string[] = [];
-      const capacitor = Object.getOwnPropertyDescriptor(globalThis, "Capacitor");
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
-        isNativePlatform: () => true, getPlatform: () => "android",
-        PluginHeaders: [{ name: "HerdrShell", methods: ["getState", "open", "cancelOpen"].map((name) => ({ name })) }],
-        nativePromise: async (plugin: string, method: string) => {
-          called.push(`${plugin}.${method}`);
-          if (method === "getState") return { saved: ["http://192.168.0.5:7317"], names: {} };
-          if (method === "open") return await new Promise(() => {});
-          return {};
-        },
-      } });
-      try {
+      await withApp(async () => {
+        Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
+          isNativePlatform: () => true, getPlatform: () => "android",
+          PluginHeaders: [{ name: "HerdrShell", methods: ["getState", "open", "cancelOpen"].map((name) => ({ name })) }],
+          nativePromise: async (plugin: string, method: string) => {
+            called.push(`${plugin}.${method}`);
+            if (method === "getState") return { saved: ["http://192.168.0.5:7317"], names: {} };
+            if (method === "open") return await new Promise(() => {});
+            return {};
+          },
+        } });
         await mount({ ...props({ kind: "list", devices: many(9), account: { kind: "signed-in", provider: "github", error: null, pcs: [] } }), scoped: false, onSignIn: none });
         const search = () => one("searches", all<HTMLInputElement>('input[type="search"]'));
         await browser.type(search(), "192");
@@ -1468,10 +1417,7 @@ describe("the hosted front page", () => {
         // nothing was mounted again: the open goes on, never cancelled by the move
         expect(all("[data-opening]").filter(shown).map(textOf)).toEqual(["Opening 192.168.0.5:7317…Cancel"]);
         expect(called).not.toContain("HerdrShell.cancelOpen");
-      } finally {
-        if (capacitor) Object.defineProperty(globalThis, "Capacitor", capacitor);
-        else Reflect.deleteProperty(globalThis, "Capacitor");
-      }
+      });
     });
 
     it("leaves the pairing dialog the top of the history when the window narrows again under it, and gives Add PC its entry once the dialog closes", async () => {
@@ -1498,42 +1444,34 @@ describe("the hosted front page", () => {
 
     it("goes back from My PCs to the relay PC the app keeps open while the person chooses, signed out with nothing saved in this browser", async () => {
       const called: string[] = [];
-      const capacitor = Object.getOwnPropertyDescriptor(globalThis, "Capacitor");
-      const scope = `https://app.ovis.sh/s/${ids.home}/`;
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
-        isNativePlatform: () => true, getPlatform: () => "android",
-        PluginHeaders: [{ name: "HerdrShell", methods: ["getState", "open", "backToCurrent"].map((name) => ({ name })) }],
-        nativePromise: async (plugin: string, method: string) => { called.push(`${plugin}.${method}`); return method === "getState" ? { saved: [scope], names: {}, choosing: true, current: scope } : {}; },
-      } });
-      try {
+      await withApp(async () => {
+        const scope = `https://app.ovis.sh/s/${ids.home}/`;
+        Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
+          isNativePlatform: () => true, getPlatform: () => "android",
+          PluginHeaders: [{ name: "HerdrShell", methods: ["getState", "open", "backToCurrent"].map((name) => ({ name })) }],
+          nativePromise: async (plugin: string, method: string) => { called.push(`${plugin}.${method}`); return method === "getState" ? { saved: [scope], names: {}, choosing: true, current: scope } : {}; },
+        } });
         await mount({ ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none });
         expect(view()).toBe("my-pcs");
         const backs = all<HTMLButtonElement>('button[aria-label="Back to this PC"]').filter(shown);
         expect(backs).toHaveLength(1);
         await act(async () => { backs[0]!.click(); });
         expect(called).toContain("HerdrShell.backToCurrent");
-      } finally {
-        if (capacitor) Object.defineProperty(globalThis, "Capacitor", capacitor);
-        else Reflect.deleteProperty(globalThis, "Capacitor");
-      }
+      });
     });
 
     it("marks only the scope the app keeps open on a self-hosted relay's origin, and names it on Back", async () => {
-      const capacitor = Object.getOwnPropertyDescriptor(globalThis, "Capacitor");
-      const desk = `https://relay.example/s/${"e".repeat(32)}/`, laptop = `https://relay.example/s/${"f".repeat(32)}/`;
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
-        isNativePlatform: () => true, getPlatform: () => "android",
-        PluginHeaders: [{ name: "HerdrShell", methods: ["getState", "open", "backToCurrent"].map((name) => ({ name })) }],
-        nativePromise: async (_plugin: string, method: string) => method === "getState" ? { saved: [desk, laptop], names: { [desk]: "Desk", [laptop]: "Laptop" }, choosing: true, current: laptop } : {},
-      } });
-      try {
+      await withApp(async () => {
+        const desk = `https://relay.example/s/${"e".repeat(32)}/`, laptop = `https://relay.example/s/${"f".repeat(32)}/`;
+        Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
+          isNativePlatform: () => true, getPlatform: () => "android",
+          PluginHeaders: [{ name: "HerdrShell", methods: ["getState", "open", "backToCurrent"].map((name) => ({ name })) }],
+          nativePromise: async (_plugin: string, method: string) => method === "getState" ? { saved: [desk, laptop], names: { [desk]: "Desk", [laptop]: "Laptop" }, choosing: true, current: laptop } : {},
+        } });
         await mount(signedIn(four()));
         expect(rowTexts().filter(([, text]) => text.includes("In use now")).map(([, text]) => text.split("Address")[0])).toEqual(["Laptop"]);
         expect(all<HTMLButtonElement>('button[aria-label="Back to Laptop"]').filter(shown)).toHaveLength(1);
-      } finally {
-        if (capacitor) Object.defineProperty(globalThis, "Capacitor", capacitor);
-        else Reflect.deleteProperty(globalThis, "Capacitor");
-      }
+      });
     });
 
     it("says a failed sign-in once on a wide screen, beside the sign-in it can try again", async () => {
@@ -1763,17 +1701,16 @@ describe("the hosted front page", () => {
 
     it("lists the phone app's own PCs on My PCs after the relay's, each opened at its own address, Forget on a Tailscale or address one, and no list on the tabs", async () => {
       const called: string[] = [];
-      const capacitor = Object.getOwnPropertyDescriptor(globalThis, "Capacitor");
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
-        isNativePlatform: () => true, getPlatform: () => "android",
-        PluginHeaders: [{ name: "HerdrShell", methods: ["getState", "open", "forget"].map((name) => ({ name })) }],
-        nativePromise: async (plugin: string, method: string, options: Record<string, unknown> = {}) => {
-          called.push(`${plugin}.${method}${typeof options.url === "string" ? ` ${options.url}` : ""}`);
-          if (method === "getState") return { saved: ["https://desk.tail1e211e.ts.net", "http://192.168.0.5:7317", "http://127.0.0.1:41234"], names: { "https://desk.tail1e211e.ts.net": "Desk", "http://127.0.0.1:41234": "lab-linux" } };
-          return {};
-        },
-      } });
-      try {
+      await withApp(async () => {
+        Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
+          isNativePlatform: () => true, getPlatform: () => "android",
+          PluginHeaders: [{ name: "HerdrShell", methods: ["getState", "open", "forget"].map((name) => ({ name })) }],
+          nativePromise: async (plugin: string, method: string, options: Record<string, unknown> = {}) => {
+            called.push(`${plugin}.${method}${typeof options.url === "string" ? ` ${options.url}` : ""}`);
+            if (method === "getState") return { saved: ["https://desk.tail1e211e.ts.net", "http://192.168.0.5:7317", "http://127.0.0.1:41234"], names: { "https://desk.tail1e211e.ts.net": "Desk", "http://127.0.0.1:41234": "lab-linux" } };
+            return {};
+          },
+        } });
         await mount({ ...props({ kind: "list", devices: [device(ids.mac, "MacBook", AP)], account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none, onForgetSaved: none });
         expect(view()).toBe("my-pcs");
         // the relay's PC first, then the app's: Tailscale, then the others in the order the app saved them
@@ -1796,10 +1733,7 @@ describe("the hosted front page", () => {
           await act(async () => { tab(way).click(); });
           expect(all("[data-pc-way]").filter(shown)).toHaveLength(0);
         }
-      } finally {
-        if (capacitor) Object.defineProperty(globalThis, "Capacitor", capacitor);
-        else Reflect.deleteProperty(globalThis, "Capacitor");
-      }
+      });
     });
 
     it("scans a PC's QR from Add PC's relay tab in the phone app, and keeps the address field under Open Tailscale on the Tailscale tab while Tailscale is off", async () => {
@@ -1807,19 +1741,18 @@ describe("the hosted front page", () => {
       const called: string[] = [];
       (window.location as unknown as { assign: (href: string) => void }).assign = (href) => { assigned.push(href); };
       let tailscaleOn = true;
-      const capacitor = Object.getOwnPropertyDescriptor(globalThis, "Capacitor");
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
-        isNativePlatform: () => true, getPlatform: () => "android",
-        PluginHeaders: [{ name: "HerdrShell", methods: ["getState", "tailscale", "openTailscale", "open"].map((name) => ({ name })) }, { name: "CapacitorBarcodeScanner" }],
-        nativePromise: async (plugin: string, method: string, options: Record<string, unknown> = {}) => {
-          called.push(`${plugin}.${method}${typeof options.url === "string" ? ` ${options.url}` : ""}`);
-          if (method === "getState") return { saved: ["https://desk.tail1e211e.ts.net", "http://192.168.0.5:7317", "http://100.101.1.2:7317"], names: { "https://desk.tail1e211e.ts.net": "Desk" } };
-          if (method === "tailscale") return { on: tailscaleOn };
-          if (method === "scanBarcode") return { ScanResult: `https://app.ovis.sh/s/${ids.mini}/#offer=abc` };
-          return {};
-        },
-      } });
-      try {
+      await withApp(async () => {
+        Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
+          isNativePlatform: () => true, getPlatform: () => "android",
+          PluginHeaders: [{ name: "HerdrShell", methods: ["getState", "tailscale", "openTailscale", "open"].map((name) => ({ name })) }, { name: "CapacitorBarcodeScanner" }],
+          nativePromise: async (plugin: string, method: string, options: Record<string, unknown> = {}) => {
+            called.push(`${plugin}.${method}${typeof options.url === "string" ? ` ${options.url}` : ""}`);
+            if (method === "getState") return { saved: ["https://desk.tail1e211e.ts.net", "http://192.168.0.5:7317", "http://100.101.1.2:7317"], names: { "https://desk.tail1e211e.ts.net": "Desk" } };
+            if (method === "tailscale") return { on: tailscaleOn };
+            if (method === "scanBarcode") return { ScanResult: `https://app.ovis.sh/s/${ids.mini}/#offer=abc` };
+            return {};
+          },
+        } });
         const page = { ...props({ kind: "empty", account: { kind: "signed-in", provider: "google", error: null, pcs: [] } }), scoped: false, onSignIn: none } satisfies RelayShellProps;
         await mount(page);
         expect(rowTexts().map(([way, text]) => [way, text.replace(/Forget$/, "")])).toEqual([["tailscale", "DeskTailscaledesk.tail1e211e.ts.net"], ["tailscale", "100.101.1.2:7317Tailscale"], ["address", "192.168.0.5:7317Address"]]);
@@ -1843,23 +1776,19 @@ describe("the hosted front page", () => {
         expect(order).toEqual([card, field]);
         await act(async () => { button("Open Tailscale").click(); });
         expect(called).toContain("HerdrShell.openTailscale");
-      } finally {
-        if (capacitor) Object.defineProperty(globalThis, "Capacitor", capacitor);
-        else Reflect.deleteProperty(globalThis, "Capacitor");
-      }
+      });
     });
 
     it("opens an account PC's standing QR scanned from the relay tab, and still refuses another app's pairing link", async () => {
       const assigned: string[] = [];
       (window.location as unknown as { assign: (href: string) => void }).assign = (href) => { assigned.push(href); };
       let scanned = "";
-      const capacitor = Object.getOwnPropertyDescriptor(globalThis, "Capacitor");
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
-        isNativePlatform: () => true, getPlatform: () => "android",
-        PluginHeaders: [{ name: "CapacitorBarcodeScanner" }],
-        nativePromise: async (_plugin: string, method: string) => method === "scanBarcode" ? { ScanResult: scanned } : {},
-      } });
-      try {
+      await withApp(async () => {
+        Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
+          isNativePlatform: () => true, getPlatform: () => "android",
+          PluginHeaders: [{ name: "CapacitorBarcodeScanner" }],
+          nativePromise: async (_plugin: string, method: string) => method === "scanBarcode" ? { ScanResult: scanned } : {},
+        } });
         await mount({ ...props({ kind: "empty", account: { kind: "signed-in", provider: "google", error: null, pcs: [] } }), scoped: false, onSignIn: none });
         await openAdd();
         const scan = async (qr: string): Promise<string> => {
@@ -1882,10 +1811,7 @@ describe("the hosted front page", () => {
         // what opens is the PC's page built from its scope, not the address as scanned
         expect(await scan(`https://someone@app.ovis.sh/s/${ids.mini}/#sign-in=google`)).toBe("");
         expect(assigned.at(-1)).toBe(`https://app.ovis.sh/s/${ids.mini}/#sign-in=google`);
-      } finally {
-        if (capacitor) Object.defineProperty(globalThis, "Capacitor", capacitor);
-        else Reflect.deleteProperty(globalThis, "Capacitor");
-      }
+      });
     });
 
     it("says a scanned sign-in QR code signs a PC in, and opens nothing, on any account service and offline too", async () => {
@@ -1893,13 +1819,12 @@ describe("the hosted front page", () => {
       const assigned: string[] = [];
       (window.location as unknown as { assign: (href: string) => void }).assign = (href) => { assigned.push(href); };
       const called: string[] = [];
-      const capacitor = Object.getOwnPropertyDescriptor(globalThis, "Capacitor");
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
-        isNativePlatform: () => true, getPlatform: () => "ios",
-        PluginHeaders: [{ name: "HerdrShell", methods: [{ name: "open" }] }, { name: "CapacitorBarcodeScanner", methods: [{ name: "scanBarcode" }] }],
-        nativePromise: async (plugin: string, method: string) => { called.push(`${plugin}.${method}`); return method === "scanBarcode" ? { ScanResult: scanned } : {}; },
-      } });
-      try {
+      await withApp(async () => {
+        Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
+          isNativePlatform: () => true, getPlatform: () => "ios",
+          PluginHeaders: [{ name: "HerdrShell", methods: [{ name: "open" }] }, { name: "CapacitorBarcodeScanner", methods: [{ name: "scanBarcode" }] }],
+          nativePromise: async (plugin: string, method: string) => { called.push(`${plugin}.${method}`); return method === "scanBarcode" ? { ScanResult: scanned } : {}; },
+        } });
         // a page with no account service named (a build with accounts off): the link is known by its shape alone
         await mount({ ...props({ kind: "empty", account: { kind: "signed-in", provider: "google", error: null, pcs: [] } }), scoped: false, onSignIn: none });
         await openAdd();
@@ -1911,10 +1836,7 @@ describe("the hosted front page", () => {
         }
         expect(called).toEqual(["CapacitorBarcodeScanner.scanBarcode", "CapacitorBarcodeScanner.scanBarcode"]);
         expect(assigned).toEqual([]);
-      } finally {
-        if (capacitor) Object.defineProperty(globalThis, "Capacitor", capacitor);
-        else Reflect.deleteProperty(globalThis, "Capacitor");
-      }
+      });
     });
 
     it("hands SSH from the SSH tab's first field to the phone app's own SSH screen, with Add by address under it, and offers no SSH in a browser", async () => {
@@ -1931,16 +1853,15 @@ describe("the hosted front page", () => {
       expect(all<HTMLInputElement>("input")).toHaveLength(0);
       expect(button("Add by address").classList.contains("connect-address-link")).toBe(true);
       await browser.render(null);
-      const capacitor = Object.getOwnPropertyDescriptor(globalThis, "Capacitor");
-      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
-        isNativePlatform: () => true, getPlatform: () => "android",
-        PluginHeaders: [{ name: "HerdrShell", methods: [{ name: "open" }, { name: "openSshSetup" }] }, { name: "OvisSsh", methods: [{ name: "add" }] }],
-        nativePromise: async (plugin: string, method: string, options: Record<string, unknown> = {}) => {
-          called.push(`${plugin}.${method}${typeof options.target === "string" ? ` ${options.target}` : ""}`);
-          return {};
-        },
-      } });
-      try {
+      await withApp(async () => {
+        Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
+          isNativePlatform: () => true, getPlatform: () => "android",
+          PluginHeaders: [{ name: "HerdrShell", methods: [{ name: "open" }, { name: "openSshSetup" }] }, { name: "OvisSsh", methods: [{ name: "add" }] }],
+          nativePromise: async (plugin: string, method: string, options: Record<string, unknown> = {}) => {
+            called.push(`${plugin}.${method}${typeof options.target === "string" ? ` ${options.target}` : ""}`);
+            return {};
+          },
+        } });
         await mount(shown);
         await openAdd();
         await act(async () => { tab("ssh").click(); });
@@ -1950,10 +1871,7 @@ describe("the hosted front page", () => {
         expect(called.filter((call) => call !== "HerdrShell.getState")).toEqual(["HerdrShell.openSshSetup pi@192.168.0.20:2222"]);
         // the hosted page never adds an SSH PC itself: the app's own page does, after the person confirms there
         expect(called.some((line) => line.startsWith("OvisSsh."))).toBe(false);
-      } finally {
-        if (capacitor) Object.defineProperty(globalThis, "Capacitor", capacitor);
-        else Reflect.deleteProperty(globalThis, "Capacitor");
-      }
+      });
     });
 
     it("opens Add PC itself when asked by its address (/#add), types a code there signed out, and goes back to the PC it came from", async () => {

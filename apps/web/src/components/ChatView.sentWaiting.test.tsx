@@ -7,7 +7,6 @@ import { currentWaitingSends, forgetWaitingSends, WAITING_STUCK_MS, rememberWait
 import { SettingsProvider } from "../lib/settings.ts";
 import { ChatView } from "./ChatView.tsx";
 
-const descriptors = new Map<string, PropertyDescriptor | undefined>();
 let page: Page;
 let answer: ConversationResponse | Promise<ConversationResponse>;
 let fetchSpy: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
@@ -23,16 +22,13 @@ beforeEach(() => {
     return [...this.querySelectorAll("[data-chat-row]")].find((node) => node.getAttribute("data-chat-row") === key) ?? null;
   } });
   const values = {
-    Node: page.window.Node, Element: page.window.Element, HTMLElement: page.window.HTMLElement, HTMLDivElement: page.window.HTMLDivElement,
+    HTMLDivElement: page.window.HTMLDivElement,
     requestAnimationFrame: () => 1, cancelAnimationFrame() {},
     CSS: page.window.CSS,
     ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
     MutationObserver: page.window.MutationObserver,
   };
-  for (const [key, value] of Object.entries(values)) {
-    descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-  }
+  page.setGlobals(values);
   fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: RequestInfo | URL) =>
     (typeof input === "string" ? input : input instanceof URL ? input.href : input.url).includes("pane/conversation?") ? Response.json(await answer) : Response.json({ commands: [], prompt: null }), { preconnect: globalThis.fetch.preconnect }));
 });
@@ -46,11 +42,6 @@ async function within(signal: Promise<void>, ms: number, what: string): Promise<
 afterEach(async () => {
   await page.close();
   fetchSpy.mockRestore();
-  for (const [key, descriptor] of descriptors) {
-    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-    else Reflect.deleteProperty(globalThis, key);
-  }
-  descriptors.clear();
 });
 
 test.each([["working", false], ["idle", true]] as const)(

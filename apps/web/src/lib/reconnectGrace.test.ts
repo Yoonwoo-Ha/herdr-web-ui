@@ -46,25 +46,18 @@ describe("useReconnectGrace", () => {
     expect(shown).not.toContain(false);
   });
 
-  it("says the connection is lost once the grace runs out", async () => {
-    await render(live);
-    await render(dropped);
-    await wait(RECONNECT_GRACE_MS);
-    expect(shown.at(-1)).toBe(false);
-    expect(await render(live)).toBe(true);
-  });
-
   it("says it at once when input waits for the connection", async () => {
     await render(live);
     expect(await render(dropped)).toBe(true);
     expect(await render({ ...dropped, urgent: true })).toBe(false);
   });
 
-  it("gives each drop a grace of its own", async () => {
+  it("shows the loss after each grace period and resets it on reconnect", async () => {
     await render(live);
     await render(dropped);
     await wait(RECONNECT_GRACE_MS);
-    await render(live);
+    expect(shown.at(-1)).toBe(false);
+    expect(await render(live)).toBe(true);
     expect(await render(dropped)).toBe(true);
     await wait(RECONNECT_GRACE_MS);
     expect(shown.at(-1)).toBe(false);

@@ -152,10 +152,11 @@ describe("a security offer changed on the way (4012)", () => {
   });
 
   // the one refusal record (pcRefusals): after it, no retry or wake of this transport opens the PC again
-  it("opens nothing more by itself once the carrier its direct try brought up after a relay refusal ends: the refusal is said", async () => {
+  it("tries direct once after a relay refusal and reports the refusal when that carrier ends", async () => {
     const run = await harness({ relay: ["offer-changed"], direct: ["unreachable", "open"] });
     const transport = await bounded(run.opening);
     expect(transport.route).toBe("direct");
+    expect(run.opens).toEqual(["direct", "relay", "direct"]);
     run.connections.at(-1)!.stop();
     await bounded(run.fatalSeen, 10_000, "the refusal said through onFatal");
     run.clock.advance(PAST_EVERY_RETRY_MS);
@@ -173,13 +174,6 @@ describe("a security offer changed on the way (4012)", () => {
     expect(transport.route).toBe("direct");
     expect(run.opens).toEqual(["direct", "relay"]);
     expect(run.warned.filter((line) => line.includes("changed the security offer"))).toHaveLength(1);
-  });
-
-  it("tries the PC's direct carriers exactly once, alone, when no direct lane was under way, and runs the session there", async () => {
-    const run = await harness({ relay: ["offer-changed"], direct: ["unreachable", "open"] });
-    const transport = await bounded(run.opening);
-    expect(transport.route).toBe("direct");
-    expect(run.opens).toEqual(["direct", "relay", "direct"]);
   });
 
   it("is final when the direct-only attempt fails too: the PC's name on its own screen, and no timer tries again", async () => {
