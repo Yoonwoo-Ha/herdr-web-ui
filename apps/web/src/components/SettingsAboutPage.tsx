@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState, useSyncExternalStore } from "react";
-import { Box, Globe, History, MessagesSquare, Puzzle, SquareTerminal, Star } from "lucide-react";
+import { Box, Code, Globe, History, MessagesSquare, Puzzle, SquareTerminal } from "lucide-react";
 
 import { useT } from "../lib/i18n.ts";
 import { awaitRestart, restartState, subscribeRestart } from "../lib/runtimeSwitch.ts";
@@ -191,8 +191,11 @@ export function AboutPage({ updates, herdrVersion, herdrRuntime, herdrRuntimeFac
       {searching ? joined : <div className="settings-joined">{joined}</div>}
       <SettingsGroup title={t("About")} className="settings-about" section="about">
         <DeviceTimingRow />
-        <SettingsRow icon={Globe} label="ovis.sh" labelNode={<ExternalLink kind="link" className="settings-link" href="https://ovis.sh/">ovis.sh</ExternalLink>}>
-          <ExternalLink kind="link" className="btn" href="https://github.com/ovis-sh/ovis"><Star aria-hidden="true" />{t("Star on GitHub")}</ExternalLink>
+        <SettingsRow icon={Globe} label={t("Website")} keywords="ovis.sh">
+          <ExternalLink kind="link" className="btn" href="https://ovis.sh/">{t("Open ovis.sh")}</ExternalLink>
+        </SettingsRow>
+        <SettingsRow icon={Code} label={t("Source code")} keywords="GitHub ovis.sh">
+          <ExternalLink kind="link" className="btn" href="https://github.com/ovis-sh/ovis">{t("Star on GitHub")}</ExternalLink>
         </SettingsRow>
         <SettingsRow icon={MessagesSquare} label={t("Questions and chat")}>
           <ExternalLink kind="link" className="btn" href="https://ovis.sh/discord">{t("Join Discord")}</ExternalLink>
