@@ -33,6 +33,27 @@ describe("a multi-select's checks and typed answer", () => {
 });
 
 describe("answering a prompt from the chat", () => {
+  it("takes a message of several lines to a Codex queued question as the typed answer, never as an option", () => {
+    const queued = { ...prompt(["warm", "cool"], 2), agent: "codex", queued: "open" as const };
+    for (const text of ["warm\nmore", "1\n2", "2\nwarm", "line one\n\n  line two"]) {
+      expect(answerFromText(queued, text), text).toEqual({ custom_text: text.trim() });
+    }
+    // one line, a trailing break trimmed off included, still picks its option
+    expect(answerFromText(queued, "warm")).toEqual({ option_index: 0 });
+    expect(answerFromText(queued, "cool\n")).toEqual({ option_index: 1 });
+  });
+
+  it("never reads a Codex queued answer's line breaks as the spaces of an option's name, open or collapsed", () => {
+    for (const queued of ["open", "collapsed"] as const) {
+      const question = { ...prompt(["warm tone", "cool", "Other"], 2), agent: "codex", queued };
+      expect(answerFromText(question, "warm\ntone"), queued).toEqual({ custom_text: "warm\ntone" });
+      expect(answerFromText(question, "warm tone"), queued).toEqual({ option_index: 0 });
+      expect(answerFromText(question, "\nwarm tone\n"), queued).toEqual({ option_index: 0 });
+    }
+    // other agents, and Codex's own dialogs, as before
+    expect(answerFromText({ ...prompt(["warm tone", "cool", "Other"], 2), agent: "claude" }, "warm\ntone")).toEqual({ option_index: 0 });
+    expect(answerFromText({ ...prompt(["warm tone", "cool", "Other"], 2), agent: "codex" }, "warm\ntone")).toEqual({ option_index: 0 });
+  });
   it("keeps GJC's native numbers when Other precedes a numbered clarification choice", () => {
     const question = { ...prompt(["1. Read only", "2. Other (type your own)", "3. Ask about these choices", "Esc"], 1), agent: "gjc", kind: "menu" as const };
     const answer = answerFromText(question, "3");

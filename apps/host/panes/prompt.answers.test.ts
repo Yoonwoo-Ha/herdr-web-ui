@@ -668,6 +668,89 @@ ${questions[question]!.options.map((label, index) => `│  ${cursor === index ? 
     });
   });
 
+  test.each([
+    ["two lines", "line one\nline two", ["line one", "       line two"], 200],
+    ["Korean, a blank line, spaces before one", "첫 줄\n\n  둘째 줄", ["첫 줄", "", "         둘째 줄"], 200],
+    ["a line Codex wrapped", "line one line two", ["line one", "       line two"], 409],
+    ["a person's line added under it", "line one\nline two", ["line one", "       line two", "       zz"], 409],
+    ["a line ending in spaces", "line one  \nline two", [], 400],
+    ["a later line like an option", "pick\n4. test", [], 400],
+    ["a carriage return", "line one\rline two", [], 400],
+    // the terminal 40 columns wide, the field at column 7: a line of 34 letters, or 17 wide Korean ones, cannot fit
+    ["a line wider than the field", `fits\n${"x".repeat(34)}`, [], 400, 40],
+    ["Korean wider than the field", "한".repeat(17), [], 400, 40],
+    ["a line that fits the field", `fits\n${"x".repeat(33)}`, ["fits", `       ${"x".repeat(33)}`], 200, 40],
+  ] as const)("types a Codex queued answer of several lines once, its Enter only after the field reads it back: %s", async (...row) => {
+    // the row spread: a fifth parameter would be taken for a done callback
+    const [, text, drawn, status, cols] = row as unknown as [string, string, readonly string[], number, number | undefined];
+    const said = "The training data is split by date, so the evaluation never sees a later example.";
+    const collapsed = `• ${said}\n• WAITING\n• Queued follow-up inputs\n  ? 1 question · 8s\n    alt+↑ to answer\n› Ask Codex to do anything\n`;
+    const open = (at: number, rows: readonly string[] = ["Other"]) => `• ${said}\n• Queued follow-up inputs\n  Which split?\n  ${at === 0 ? "›" : " "} 1. train\n  ${at === 1 ? "›" : " "} 2. test\n  ${at === 2 ? "›" : " "} 3. ${rows.join("\n")}\n\n  enter submit   ctrl+] skip   alt+↓ main prompt\n`;
+    await withPane("codex", "working", collapsed, async pane => {
+      const home = join(pane.root, "codex");
+      pane.cwd = pane.root;
+      if (cols !== undefined) pane.grid = { cols, rows: 40 };
+      mkdirSync(join(home, "sessions"), { recursive: true });
+      const path = join(home, "sessions", "rollout.jsonl");
+      writeFileSync(path, [
+        { type: "session_meta", payload: { id: "original", source: "cli" } },
+        { type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: said }] } },
+        { type: "response_item", payload: { type: "function_call", name: "request_user_input_async", call_id: "first", arguments: JSON.stringify({ questions: [{ title: "Which split?", options: ["train", "test"] }] }) } },
+      ].map(entry => JSON.stringify(entry)).join("\n") + "\n");
+      pane.rollout = path;
+      const queued = (await card(home))!;
+      let at = 0;
+      pane.onSent = key => {
+        if (key === "alt+up") pane.screen = open(0);
+        if (key === "down") pane.screen = open(++at);
+        if (key === `text:${text}`) pane.screen = open(at, drawn);
+        if (key === "enter") pane.screen = "› Ask Codex to do anything\n";
+      };
+      const response = await answer(queued.id, { custom_text: text }, { codexHome: home });
+      expect(response.status).toBe(status);
+      const typed = pane.sent.filter(key => key.startsWith("text:"));
+      // refused before a letter is typed: the queue it opened is closed again, nothing of the answer went
+      if (status === 400) expect(pane.sent).toEqual(["alt+up", "alt+down"]);
+      else expect(typed).toEqual([`text:${text}`]);
+      expect(pane.sent.filter(key => key === "enter")).toHaveLength(status === 200 ? 1 : 0);
+      if (status === 409) expect(response).toEqual({ status: 409, code: "prompt_changed", answerTyped: true });
+    });
+  });
+
+  test.each([
+    ["three lines", "first note\n두 번째\n  third", ["  first note", "  두 번째", "    third"], 200],
+    ["one line", "one note", ["  one note"], 200],
+    ["a row of its own above the answer", "first note\nsecond", ["  zz", "  first note", "  second"], 409],
+  ] as const)("types a free-form Codex queued answer of several lines once, read at the question's column: %s", async (_, text, drawn, status) => {
+    const said = "The training data is split by date, so the evaluation never sees a later example.";
+    const collapsed = `• ${said}\n• WAITING\n• Queued follow-up inputs\n  ? 1 question · 8s\n    alt+↑ to answer\n› Ask Codex to do anything\n`;
+    // as Codex 0.178 draws it (isolated herdr-core): the field at the question's column, a blank row between them once typed in
+    const open = (rows: readonly string[]) => `• ${said}\n• Queued follow-up inputs\n  Any note?\n\n${rows.join("\n")}\n\n  enter submit   ctrl+] skip   alt+↓ main prompt\n`;
+    await withPane("codex", "working", collapsed, async pane => {
+      const home = join(pane.root, "codex");
+      pane.cwd = pane.root;
+      mkdirSync(join(home, "sessions"), { recursive: true });
+      const path = join(home, "sessions", "rollout.jsonl");
+      writeFileSync(path, [
+        { type: "session_meta", payload: { id: "original", source: "cli" } },
+        { type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: said }] } },
+        { type: "response_item", payload: { type: "function_call", name: "request_user_input_async", call_id: "first", arguments: JSON.stringify({ questions: [{ title: "Any note?" }] }) } },
+      ].map(entry => JSON.stringify(entry)).join("\n") + "\n");
+      pane.rollout = path;
+      const queued = (await card(home))!;
+      expect(queued.question).toBe("Any note?");
+      pane.onSent = key => {
+        if (key === "alt+up") pane.screen = open(["  Type your answer"]);
+        if (key === `text:${text}`) pane.screen = open(drawn);
+        if (key === "enter") pane.screen = "› Ask Codex to do anything\n";
+      };
+      const response = await answer(queued.id, { custom_text: text }, { codexHome: home });
+      expect(response.status).toBe(status);
+      expect(pane.sent.filter(key => key.startsWith("text:"))).toEqual([`text:${text}`]);
+      expect(pane.sent.filter(key => key === "enter")).toHaveLength(status === 200 ? 1 : 0);
+    });
+  });
+
   test.each(["cursor", "same-label skip", "custom", "edited input", "unpainted arrow key"])(
     "verifies the Codex menu after the final conversation lookup: %s", async scenario => {
       const said = "The training data is split by date, so the evaluation never sees a later example.";

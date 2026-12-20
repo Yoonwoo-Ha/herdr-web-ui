@@ -167,13 +167,31 @@ export function parseCodexNotes(screen: string, answer?: string): ParsedPrompt |
 }
 
 /**
+ * what a person (or Ovis) typed into a queued question's field, read off its rows: the first row from
+ * `skip` letters on (its number or inset), then each row under it at the field's column (`indent`), a blank row a blank
+ * line; blank rows at its end are the panel's. Null where a row stands elsewhere, or reads as a menu's row (a number and
+ * a dot, or the cursor): no guess whether a row Codex wrapped was typed as one line, or is the menu's own, so an answer
+ * it wrapped never reads as itself, and is refused, not sent.
+ */
+export const CODEX_MENU_ROW_LIKE = /^\s*(?:›\s*)?\d+\.\s/u;
+
+function typedRows([first]: [string], below: readonly string[], indent: string, skip = indent.length): string | null {
+  const rest = below.map((line) => line.trimEnd());
+  while (rest.length > 0 && rest.at(-1) === "") rest.pop();
+  if (!rest.every((line) => line === "" || line.startsWith(indent))) return null;
+  const lines = rest.map((line) => line.slice(indent.length));
+  if (lines.some((line) => CODEX_MENU_ROW_LIKE.test(line))) return null;
+  return [first.slice(skip), ...lines].join("\n");
+}
+
+/**
  * A question from Codex's queue, open: under the queue header, an optional "1 of 2", the
  * question (wrapped over as many lines as the pane needs), then its options and a last
  * row that takes a typed answer ("Other", or what was typed there). A free-form question
  * has no options, only that answer line ("Type your answer").
  */
-function parseCodexAsyncQuestion(screen: string, answer?: string): ParsedPrompt | null {
-  const lines = plainLines(screen);
+/** where an open queued question stands on `lines`: its hint row, its header's, the first row under it, its menu rows */
+function asyncLayout(lines: string[], answer?: string) {
   const hintIndex = findLastIndex(lines, (line, index) => CODEX_ASYNC_ASK_HINT_RE.test(wrapped(lines, index))
     && (answer === undefined || /^(?:enter|return)\s+submit\b/i.test(cleanLine(line))));
   if (hintIndex < 0) return null;
@@ -181,7 +199,33 @@ function parseCodexAsyncQuestion(screen: string, answer?: string): ParsedPrompt 
     && !/^(?:\S+ (?:skip|main prompt|prev question|next question|queued messages)|option \d+\/\d+)(?:\s|$)/i.test(line))) return null;
   const header = findLastIndex(lines.slice(Math.max(0, hintIndex - 48), hintIndex), (line) => CODEX_QUEUE_HEADER_RE.test(cleanLine(line)));
   const top = header < 0 ? Math.max(0, hintIndex - 48) : Math.max(0, hintIndex - 48) + header + 1;
-  const rows = menuRows(lines, top, hintIndex);
+  return { hintIndex, header, top, rows: menuRows(lines, top, hintIndex) };
+}
+
+/**
+ * the column an open queued question's field begins in, as drawn (the last row's text after its
+ * number; a free-form question's, the question's own column): null where it cannot be told.
+ */
+export function codexAsyncFieldColumn(screen: string): number | null {
+  const lines = plainLines(screen);
+  const layout = asyncLayout(lines);
+  if (layout === null) return null;
+  const last = layout.rows.at(-1);
+  if (last !== undefined) {
+    // selected or not, the row's number ends at the same column (the cursor stands in spaces otherwise)
+    const number = /^(\s*(?:› *)?\d+\. )/u.exec(lines[last.lineIndex] ?? "");
+    return number ? Bun.stringWidth(number[1]!) : null;
+  }
+  if (layout.header < 0) return null;
+  const question = lines.slice(layout.top, layout.hintIndex).find((line) => line.trim() !== "");
+  return question === undefined ? null : Bun.stringWidth(/^[ \t]*/u.exec(question)![0]);
+}
+
+function parseCodexAsyncQuestion(screen: string, answer?: string): ParsedPrompt | null {
+  const lines = plainLines(screen);
+  const layout = asyncLayout(lines, answer);
+  if (layout === null) return null;
+  const { hintIndex, header, top, rows } = layout;
   const text = (from: number, to: number) => lines.slice(from, to).map(cleanLine).filter((line) => line && !isDivider(line));
   let position: RegExpMatchArray | null = null;
   const questionLines = (to: number): string[] => {
@@ -198,23 +242,31 @@ function parseCodexAsyncQuestion(screen: string, answer?: string): ParsedPrompt 
     if (header < 0) return null;
     const answerLine = findLastIndex(lines.slice(0, hintIndex), (line) => Boolean(cleanLine(line)) && !isDivider(line));
     if (answerLine < top) return null;
+    // an answer of several lines takes as many rows, its last on the answer line
+    const answerStart = answer === undefined ? answerLine : answerLine - (answer.split("\n").length - 1);
     if (answer !== undefined) {
       // The free-form input and the question start in the same column. Remove
       // that inset, not spaces a person may have typed into the field.
-      const firstQuestionRow = lines.slice(top, answerLine).find((line) => line.trim() !== "");
+      const firstQuestionRow = lines.slice(top, answerStart).find((line) => line.trim() !== "");
       const inset = firstQuestionRow?.match(/^[ \t]*/u)?.[0];
-      if (inset === undefined || answer === "Type your answer" || lines[answerLine]?.trimEnd() !== inset + answer) return null;
+      const first = lines[answerStart]?.trimEnd() ?? "";
+      // a rule around the field may be Codex's own or a line typed of the same letters: either way the rows it stands
+      // between cannot be told to be all of the answer
+      if (inset === undefined || answer === "Type your answer" || answerStart <= top || !first.startsWith(inset)
+        || lines.slice(top, hintIndex).some((line) => isDivider(line))
+        || typedRows([first], lines.slice(answerStart + 1, answerLine + 1), inset) !== answer) return null;
     }
-    question = normalizeText(questionLines(answerLine).join(" ")) || null;
+    question = normalizeText(questionLines(answerStart).join(" ")) || null;
     options = [];
     menuLabels = [];
     selectedIndex = 0;
   } else {
     if (!sequentialRows(rows) || rows.length < 2 || rows.filter((row) => row.selected).length !== 1) return null;
     const lastRow = rows.at(-1)!;
-    if (answer !== undefined && (!lastRow.selected || answer === "Other" || answer === "Other (write an answer)"
-      || lines[lastRow.lineIndex]?.trimEnd().replace(/^\s*› *\d+\. /u, "") !== answer
-      || text(lastRow.lineIndex + 1, hintIndex).length !== 0)) return null;
+    // an answer of several lines goes on under its first, each line at the column its first begins in
+    const typedFirst = /^(\s*› *\d+\. )(.*)$/u.exec(lines[lastRow.lineIndex]?.trimEnd() ?? "");
+    if (answer !== undefined && (!lastRow.selected || answer === "Other" || answer === "Other (write an answer)" || !typedFirst
+      || typedRows([typedFirst[0]], lines.slice(lastRow.lineIndex + 1, hintIndex), " ".repeat(typedFirst[1]!.length), typedFirst[1]!.length) !== answer)) return null;
     // an old layout without the header must still end in its "Other" row, until an answer is typed there
     if (header < 0 && answer === undefined && !/^Other\b/i.test(rows.at(-1)!.label)) return null;
     // a wrapped option continues on the lines under it: these rows carry no descriptions
@@ -237,7 +289,12 @@ function parseCodexAsyncQuestion(screen: string, answer?: string): ParsedPrompt 
 }
 
 export function codexAsyncAnswerMatches(screen: string, expected: ParsedPrompt, answer: string): boolean {
-  return parseCodexAsyncQuestion(screen, answer)?.id === expected.id;
+  return codexAsyncAnswered(screen, answer)?.id === expected.id;
+}
+
+/** the queued question on `screen` read with `answer` in its field (its rows are no part of the question) */
+export function codexAsyncAnswered(screen: string, answer: string): ParsedPrompt | null {
+  return parseCodexAsyncQuestion(screen, answer);
 }
 
 /** The dialogs of an approval Codex asks a client on its app server (apps/host/approvals/codex.ts holds them), by kind. */

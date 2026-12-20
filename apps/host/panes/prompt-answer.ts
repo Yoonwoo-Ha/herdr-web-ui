@@ -19,7 +19,7 @@ import { copilotQuestion, copilotQuestionCommand } from "../dialogs/copilot-ques
 import { liveScreen, parsePrompt, promptTailIsActive } from "../dialogs/live.ts";
 import { lettaPick, lettaSearchShown } from "../dialogs/letta.ts";
 import { agyCustomEditorMatches, agySameQuestion, parseAgyQuestion } from "../dialogs/agy.ts";
-import { codexAsyncAnswerMatches, parseCodexNotes } from "../dialogs/codex.ts";
+import { codexAsyncAnswerMatches, codexAsyncFieldColumn, parseCodexNotes } from "../dialogs/codex.ts";
 import { dshFreeTextRow, dshTypedText } from "../dialogs/dsh.ts";
 import { ompCustomEditorMatches } from "../dialogs/omp.ts";
 import { openCodeV1CustomEditorMatches } from "../dialogs/opencode.ts";
@@ -623,6 +623,16 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
           || responder === "claude-question" || responder === "claude-plan" || responder === "omp-question" || responder === "omo-question" || responder === "omo-review" || responder === "hermes-question"
           || responder === "hermes-input" || responder === "opencode-v1-question")
           ? { prompt: parsed, text: body.custom_text.trim() } : undefined;
+        // a line wider than Codex's field can hold even to the terminal's last column is drawn wrapped, and a
+        // wrapped line cannot be read back as typed: refused before a letter goes, with what to do, where the terminal's
+        // own width and the field's column are known (no width is guessed; one that may fit is typed and read back)
+        const cols = pane.grid?.cols;
+        if (responder === "codex-async-question" && editorAnswer && cols !== undefined) {
+          const column = codexAsyncFieldColumn(await liveScreen(body.pane_id));
+          if (column !== null && editorAnswer.text.split("\n").some((line) => column + Bun.stringWidth(line) > cols)) {
+            throw new InvalidAnswer("A line of the answer is wider than Codex's field, which would wrap it: break it into shorter lines, or answer in the terminal.");
+          }
+        }
         // where the moves sent so far leave the cursor (↑ stops at the first row: omoWalk)
         let cursor = parsed.selectedIndex;
         // Claude's unnumbered rows and pi's models are read with no number to aim at: looked at
