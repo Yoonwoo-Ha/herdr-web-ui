@@ -887,6 +887,12 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
         >{face}<span className="workspace-toggle-fold absolute inset-0 hidden items-center justify-center group-hover/wh:flex group-focus-visible/wt:flex [@media(hover:none)]:flex [@media(pointer:coarse)]:start-[calc(var(--touch-target)-var(--side-box))]" aria-hidden="true">{collapsed ? <Folder /> : <FolderOpen />}</span></button> : face}
         <RosterPanes machineId={machineId} panes={statusPanes}>{(live) => {
           const pane = store.pane(machineId, initialPane);
+          const groupStatus = online ? rollupStatus(live.map((candidate) => sidebarStatus(machineId, candidate))) : undefined;
+          const foldedChildDone = collapsed && live.some((candidate) => candidate.workspace_id !== workspace.workspace_id && sidebarStatus(machineId, candidate) === "done");
+          // A sibling's unread completion must not mask work in the pane named on this row.
+          // Keep blocked, failed, and folded child worktree finishes, as well as normal rollups for other rows.
+          const rowStatus = groupStatus === "done" && !foldedChildDone && sidebarStatus(machineId, pane) === "working"
+            ? "working" : groupStatus;
           // Two lines lead with the workspace's name, as herdr's sidebar does, and say under it what the pane it opens is on;
           // a shell's "~" (its home folder) names nothing, nor does the pane id a pane without a title falls back to
           const rawPaneTitle = displayPaneTitle(pane);
@@ -973,7 +979,7 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
           </span>}
           <span className={PANE_META_CLASS}>
             <span className="visually-hidden">{markName(pane)}</span>
-            {online && pane.restore_error ? <RestoreErrorBadge reason={pane.restore_error} /> : <StatusBadge compact status={online ? rollupStatus(live.map((candidate) => sidebarStatus(machineId, candidate))) : undefined} />}
+            {online && pane.restore_error ? <RestoreErrorBadge reason={pane.restore_error} /> : <StatusBadge compact status={rowStatus} />}
           </span>
         </div>;
         }}</RosterPanes>
