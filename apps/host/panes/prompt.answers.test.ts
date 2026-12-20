@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import * as codexQuestions from "../agents/codex/codex-questions.ts";
 import * as agy from "./agy-selection.ts";
 
 import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -621,6 +622,95 @@ ${questions[question]!.options.map((label, index) => `│  ${cursor === index ? 
       const response = await answer(queued.id, scenario === "custom" ? { custom_text: "private" } : { option_index: 1 }, { codexHome: home });
       expect(response.status).toBe(200);
       expect(pane.sent).toEqual(scenario === "custom" ? ["alt+up", "down", "down", "text:private", "enter"] : ["alt+up", "down", "enter"]);
+    });
+  });
+
+  test("a numbered choice goes once when Codex appends to its rollout while the check reads its questions", async () => {
+    const said = "The training data is split by date, so the evaluation never sees a later example.";
+    const working = "• Working (40s • esc to interrupt) · 1 background terminal running\n";
+    const collapsed = `• ${said}\n${working}• Queued follow-up inputs\n  ? 1 question · 35s\n    alt+↑ to answer\n› Ask Codex to do anything\n`;
+    const open = (at: number) => `• ${said}\n${working}• Queued follow-up inputs\n  Which split?\n  ${at === 0 ? "›" : " "} 1. train\n  ${at === 1 ? "›" : " "} 2. test\n  ${at === 2 ? "›" : " "} 3. Other\n  enter submit   ctrl+] skip   alt+↓ main prompt\n`;
+    await withPane("codex", "working", collapsed, async pane => {
+      const home = join(pane.root, "codex");
+      pane.cwd = pane.root;
+      mkdirSync(join(home, "sessions"), { recursive: true });
+      const path = join(home, "sessions", "rollout.jsonl");
+      writeFileSync(path, [
+        { type: "session_meta", payload: { id: "original", source: "cli" } },
+        { type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: said }] } },
+        { type: "response_item", payload: { type: "function_call", name: "request_user_input_async", call_id: "first", arguments: JSON.stringify({ questions: [{ title: "Which split?", options: ["train", "test"] }] }) } },
+      ].map(entry => JSON.stringify(entry)).join("\n") + "\n");
+      pane.rollout = path;
+      const queued = (await card(home))!;
+      let at = 0;
+      pane.onSent = key => {
+        if (key === "alt+up") pane.screen = open(at);
+        if (key === "down") pane.screen = open(at += 1);
+        if (key === "enter") pane.screen = `${working}› Ask Codex to do anything\n`;
+      };
+      // the answer reads the card once more (the first read of its questions), then checks it: Codex writes its token
+      // count once, during the check's first read of the questions (the second read)
+      const real = codexQuestions.unansweredCodexQuestions;
+      let reads = 0, written = false;
+      using _ = spyOn(codexQuestions, "unansweredCodexQuestions").mockImplementation(async (file: string) => {
+        reads += 1;
+        if (reads === 2) {
+          appendFileSync(path, JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: null } }) + "\n");
+          written = true;
+        }
+        return await real(file);
+      });
+      const response = await answer(queued.id, { option_index: 1 }, { codexHome: home });
+      expect(written).toBe(true);
+      expect(response.status).toBe(200);
+      expect(pane.sent).toEqual(["alt+up", "down", "enter"]);
+    });
+  });
+
+  test.each([
+    ["bookkeeping only", "none", 200],
+    ["a reply to the question", "reply", 409],
+    ["a new question", "question", 409],
+  ] as const)("a numbered choice on a queued Codex question goes once, or not at all: %s lands while the question is checked", async (_name, lands, status) => {
+    const said = "The training data is split by date, so the evaluation never sees a later example.";
+    let seconds = 40;
+    const working = () => `• Working (${seconds}s • esc to interrupt) · 1 background terminal running\n`;
+    const collapsed = () => `• ${said}\n${working()}• Queued follow-up inputs\n  ? 1 question · ${seconds - 5}s\n    alt+↑ to answer\n› Ask Codex to do anything\n`;
+    const open = (at: number) => `• ${said}\n${working()}• Queued follow-up inputs\n  Which split?\n  ${at === 0 ? "›" : " "} 1. train\n  ${at === 1 ? "›" : " "} 2. test\n  ${at === 2 ? "›" : " "} 3. Other\n  enter submit   ctrl+] skip   alt+↓ main prompt\n`;
+    await withPane("codex", "working", collapsed(), async pane => {
+      const home = join(pane.root, "codex");
+      pane.cwd = pane.root;
+      mkdirSync(join(home, "sessions"), { recursive: true });
+      const path = join(home, "sessions", "rollout.jsonl");
+      const ask = (id: string) => JSON.stringify({ type: "response_item", payload: { type: "function_call", name: "request_user_input_async", call_id: id, arguments: JSON.stringify({ questions: [{ title: "Which split?", options: ["train", "test"] }] }) } }) + "\n";
+      writeFileSync(path, [
+        { type: "session_meta", payload: { id: "original", source: "cli" } },
+        { type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: said }] } },
+      ].map(entry => JSON.stringify(entry)).join("\n") + "\n" + ask("first"));
+      pane.rollout = path;
+      const queued = (await card(home))!;
+      let at = 0, shown: "collapsed" | "open" | "answered" = "collapsed", reads = 0;
+      const redraw = () => { pane.screen = shown === "collapsed" ? collapsed() : shown === "open" ? open(at) : `${working()}› Ask Codex to do anything\n`; };
+      pane.onRead = () => {
+        seconds += 1;
+        reads += 1;
+        appendFileSync(path, JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { total_tokens: seconds * 100 } } } }) + "\n");
+        // once the card is opened, its check finds Codex's own line under it
+        if (shown === "open" && reads === 3 && lands === "reply") appendFileSync(path, JSON.stringify({ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text",
+          text: `<send_user_message_question_reply>${JSON.stringify([{ questionItemId: JSON.stringify(["request_user_input_async", "first", 0]) }])}</send_user_message_question_reply>` }] } }) + "\n");
+        if (shown === "open" && reads === 3 && lands === "question") appendFileSync(path, ask("second"));
+        redraw();
+      };
+      pane.onSent = key => {
+        if (key === "alt+up") { shown = "open"; reads = 0; }
+        if (key === "down") at += 1;
+        if (key === "enter") shown = "answered";
+        redraw();
+      };
+      const response = await answer(queued.id, { option_index: 1 }, { codexHome: home });
+      expect(response.status).toBe(status);
+      expect(pane.sent.filter(key => key === "enter")).toHaveLength(status === 200 ? 1 : 0);
+      if (status === 200) expect(pane.sent).toEqual(["alt+up", "down", "enter"]);
     });
   });
 

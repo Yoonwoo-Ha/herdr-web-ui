@@ -9,7 +9,7 @@ import { labelledAgent } from "../../../packages/protocol/supported-agents.ts";
 import { ompTranscriptPath, paneRunsOmo } from "./transcript-paths.ts";
 import { ConversationNotStarted } from "../agents/common/conversation-shared.ts";
 import { codexTranscriptPath, paneCodexHomePlaced } from "../agents/codex/codex.ts";
-import { unansweredCodexQuestions } from "../agents/codex/codex-questions.ts";
+import { type QueuedQuestion, unansweredCodexQuestions } from "../agents/codex/codex-questions.ts";
 import { HerdrError, paneRead, paneScrollInfo } from "../herdr/client.ts";
 import { ovisWriter, admitted, inputController, inputLedger } from "../terminal/input-ledger.ts";
 import { piTranscriptPath } from "../agents/pi/pi.ts";
@@ -283,19 +283,18 @@ export async function queuedQuestionCurrent(paneId: string, queued: ParsedPrompt
     const beforeServed = servedSelection(paneId)?.selection;
     const beforeInput = inputLedger.mark(paneId);
     if (await rollout() !== source.path) return false;
-    const before = await stat(source.path);
     if (rolloutHeader(source.path)?.id !== source.thread) return false;
     const answered = target !== "collapsed" && target.answered === true;
-    // the unanswered questions as the lookup starts, all of them in order, and the rollout's last bytes they were read from
+    // the unanswered questions as the lookup starts, in order, and the rollout's last bytes, from a quiet pass
+    const first = await steadyRollout(source.path, !answered, source.thread);
+    if (first === null) return false;
+    const before = first.at, tail = first.tail;
     let asked: string | null = null;
     if (!answered) {
-      const unanswered = await unansweredCodexQuestions(source.path);
       // Skipping writes no reply. A new call can replace the current question even after a cursor move.
-      if (unanswered.at(-1)?.key !== source.latest || !unanswered.some(question => question.key === source.key)) return false;
-      asked = questionKeys(unanswered);
+      if (first.unanswered.at(-1)?.key !== source.latest || !first.unanswered.some(question => question.key === source.key)) return false;
+      asked = questionKeys(first.unanswered);
     }
-    const tail = await rolloutEnd(source.path, before.size);
-    if (!sameStat(before, await stat(source.path))) return false;
     // Resolve the owner after each viewport. Two conversations can show identical menus.
     const ownedScreen = async () => {
       const screen = await liveScreen(paneId);
@@ -309,19 +308,16 @@ export async function queuedQuestionCurrent(paneId: string, queued: ParsedPrompt
       const again = screen === null ? null : await ownedScreen();
       if (screen === null || again === null || withoutCodexClocks(again) !== withoutCodexClocks(screen)) return false;
     } else if (!matchesScreen(await liveScreen(paneId))) return false;
-    const after = await stat(source.path);
+    // Only an append is let through: a shorter file, a same-length rewrite or a changed old end is refused
+    const last = await steadyRollout(source.path, !answered, source.thread, { size: before.size, tail });
+    if (last === null) return false;
+    const after = last.at;
     if (before.ino !== after.ino) return false;
-    // Codex at work appends to its rollout all the time. Only an append is let through: a shorter file, one written
-    // over at the same length, or one whose old end changed is refused.
     if (after.size < before.size || (after.size === before.size && after.mtimeMs !== before.mtimeMs)) return false;
-    if (!(await rolloutEnd(source.path, before.size)).equals(tail)) return false;
-    if (rolloutHeader(source.path)?.id !== source.thread) return false;
-    if (!answered) {
-      // Then every unanswered question, in order, must be what it was: a reply to any of them, or a new one, changes that
-      const unanswered = await unansweredCodexQuestions(source.path);
-      // read again had the rollout moved while its questions were read: no answer on a half-read file
-      if (asked === null || !sameStat(after, await stat(source.path)) || questionKeys(unanswered) !== asked) return false;
-    }
+    // Then every unanswered question, in order, must be what it was: a reply to any of them, or a new one, changes that
+    if (!answered && (asked === null || questionKeys(last.unanswered) !== asked)) return false;
+    // and nothing written since that pass, such as a reply landing now
+    if (!sameStat(after, await stat(source.path))) return false;
     // Another Ovis client's key can precede its repaint.
     return servedSelection(paneId)?.selection === beforeServed && inputLedger.mark(paneId) === beforeInput;
   } catch { return false; }
@@ -1079,6 +1075,31 @@ function withoutCodexClocks(screen: string): string {
     if (below !== undefined && (QUEUE_HEADER.test(below) || /^[›»]/.test(below))) rows[status] = rows[status]!.trimEnd().replace(STATUS_ROW, "$1$2");
   }
   return rows.join("\n");
+}
+
+/**
+ * The rollout's stat, unanswered questions and last bytes from one pass in which it did not change. Codex appends while
+ * it works, so a pass that met an append is tried again (three passes in all). Any other change, or no quiet pass: null.
+ */
+async function steadyRollout(path: string, questions: boolean, thread: string, since?: { size: number; tail: Buffer }):
+  Promise<{ at: Stats; unanswered: QueuedQuestion[]; tail: Buffer } | null> {
+  let at = await stat(path);
+  let previous: { size: number; tail: Buffer } | undefined;
+  for (let tries = 0; tries < 3; tries += 1) {
+    // the end, the questions, then the ends known so far again: a rewrite during the pass is caught in it
+    const tail = await rolloutEnd(path, at.size);
+    const unanswered = questions ? await unansweredCodexQuestions(path) : [];
+    for (const end of [since, previous, { size: at.size, tail }]) {
+      if (end && !(await rolloutEnd(path, end.size)).equals(end.tail)) return null;
+    }
+    if (rolloutHeader(path)?.id !== thread) return null;
+    const then = await stat(path);
+    if (sameStat(at, then)) return { at, unanswered, tail };
+    if (then.ino !== at.ino || then.size <= at.size) return null;
+    previous = { size: at.size, tail };
+    at = then;
+  }
+  return null;
 }
 
 const sameStat = (one: Stats, other: Stats): boolean => one.ino === other.ino && one.size === other.size && one.mtimeMs === other.mtimeMs;
