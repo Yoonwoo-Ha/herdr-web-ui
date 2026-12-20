@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { bounded, deferred } from "../../../../host/relay/test-helpers.ts";
+import { within } from "../../../../../packages/mux/relay-carrier.test-helpers.ts";
 import { isRelayResourceTarget, relayResourcePath, relayResourceTarget } from "../../../../../packages/mux/relay-mux.ts";
 import { host } from "../host.ts";
 import { toolGalleryImage, userMessageImages } from "../chatImages.ts";
@@ -140,19 +140,19 @@ describe("the service worker resource path", () => {
     const worker = {};
     let receive: (event: MessageEvent) => void = () => {};
     controlledBy(worker, { controller: worker, addEventListener: (_: string, listener: typeof receive) => { receive = listener; }, removeEventListener() {} });
-    const requested = deferred<AbortSignal>();
+    const requested = Promise.withResolvers<AbortSignal>();
     const transport = { ...nativeTransport, fetch: async (_: RequestInfo | URL, init?: RequestInit) => {
       requested.resolve(init!.signal!);
       return new Response(new ReadableStream({ pull() {} }), { headers: { "content-type": "image/png" } });
     } };
     const stop = serveRelayResources(transport, id, () => true);
-    const aborted = deferred<void>();
+    const aborted = Promise.withResolvers<void>();
     const { port1, port2 } = new MessageChannel();
     receive({ data: { type: "ovis-relay-resource", serverId: id, target: "/api/fs/file?path=a.png", headers: [] }, ports: [port1], source: worker } as unknown as MessageEvent);
-    const signal = await bounded(requested.promise);
+    const signal = await within(requested.promise, "the relay request");
     signal.addEventListener("abort", () => aborted.resolve(), { once: true });
     if (signal.aborted) aborted.resolve();
-    await bounded(aborted.promise);
+    await within(aborted.promise, "the relay request to abort");
     port2.close();
     stop();
   });

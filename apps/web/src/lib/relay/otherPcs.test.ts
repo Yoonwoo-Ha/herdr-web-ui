@@ -1,7 +1,7 @@
 import { expect, it, spyOn } from "bun:test";
 import { act, createElement } from "react";
 import { openPage } from "../page.fixture.ts";
-import { bounded } from "../../../../host/relay/test-helpers.ts";
+import { within } from "../../../../../packages/mux/relay-carrier.test-helpers.ts";
 import type { Machine } from "../../../../../packages/protocol/machines.ts";
 import { MuxProtocolError } from "../../../../../packages/mux/relay-mux.ts";
 import { ACCOUNT_REREAD_MS, FOLD_CLOSE_MS, HIDDEN_CLOSE_MS, NO_ROSTER_MS, OtherPcs, otherPcId, RETRY_MS, useAccountOtherPcs, type AccountOtherPc, type OtherPcCandidate, type OtherPcEvents, type OtherPcsDeps, type OtherPcTransport } from "./otherPcs.ts";
@@ -65,7 +65,7 @@ function silentSessions(browser?: OtherPcCandidate["browser"]) {
     storage: null, foldKey: (machineId) => machineId,
   });
   // a session the list asked for has its events attached: the open it began has settled
-  const attached = (index: number) => bounded(sessions[index]!.attached, 3_000);
+  const attached = (index: number) => within(sessions[index]!.attached, "the PC session to attach", 3_000);
   const advance = async (ms: number) => {
     const end = now + ms;
     for (;;) {

@@ -287,12 +287,15 @@ export async function accountQa(h: RelayShellHarness): Promise<void> {
     await pcLink(a, "Mac mini").waitFor();
     assert.equal(await pcLink(a, "Mac mini").count(), 1, "the front page lists an account PC this device can open, once");
     assert.equal(await pcLink(a, "Mac mini").locator(".phone-pc-tag").textContent(), "Relay", "tagged as a relay PC");
-    // the front page a PC was left for (Back or Cancel): the load draws My PCs, and launches nothing
+    // Reloading during the first probe drops its answer, but the one-minute check budget survives navigation.
+    const macWord = pcLink(a, "Mac mini").locator(".my-pc-state");
+    const settled = () => until(async () => (await macWord.allTextContents())[0] !== "Checking…", "Mac mini's status check settled");
+    await settled();
+    // A return to My PCs still launches nothing and shows the completed check.
     await visitPcList(a);
     await a.locator('[data-view="my-pcs"]').waitFor();
     await pcLink(a, "Mac mini").waitFor();
-    const macWord = pcLink(a, "Mac mini").locator(".my-pc-state");
-    await until(async () => (await macWord.allTextContents())[0] !== "Checking…", "Mac mini's status check settled");
+    await settled();
     const said = (await macWord.allTextContents())[0] ?? null;
     assert.ok(said === null || said === "Seen recently" || said === "On", `Mac mini's word on My PCs: ${said}`);
     assert.equal(await front(a).getByText("Needs approval").count(), 0, "My PCs never says Needs approval");

@@ -15,9 +15,10 @@ import type { MyPc } from "../lib/account/myPcs.ts";
 import type { AccountPcsSource } from "../lib/account/useAccountPcs.ts";
 import { indexedDeviceStore } from "../lib/relay/device.ts";
 import { dropKeptPcFacts } from "../lib/relay/keptPcFacts.ts";
-import { installOtherPcs, otherPcId, OtherPcs } from "../lib/relay/otherPcs.ts";
+import { installOtherPcs, otherPcId, OtherPcs, type OtherPcsDeps } from "../lib/relay/otherPcs.ts";
 import * as probes from "../lib/relay/pcStatus.ts";
-import { sweepLocks } from "../lib/relay/pcSweepLocks.fixture.ts";
+import { within } from "../../../../packages/mux/relay-carrier.test-helpers.ts";
+import { heldPcCheck, sweepLocks } from "../lib/relay/pcSweepLocks.fixture.ts";
 import { RelayAdmissionTimeoutError } from "../../../../packages/mux/relay-channel.ts";
 import { exportPublicKey, generateKeyPair } from "../../../../packages/mux/relay-e2ee.ts";
 import { deriveServerId } from "../../../../packages/crypto/relay-server-proof.ts";
@@ -33,11 +34,6 @@ const sshPc = (patch: Partial<Machine>): Machine =>
   ({ id: "hh", kind: "ssh", name: "HostHatch", enabled: true, state: "reconnecting", snapshot: null, error: "ssh: connect to host hh.example port 22: Connection refused", action_required: null, remote_ovis: null, ...patch }) as unknown as Machine;
 
 let page: Page;
-const dimensions = { offsetWidth: 200, offsetHeight: 100 };
-const savedDimensions = new Map<string, PropertyDescriptor | undefined>();
-// restored here, before the page goes: a spy left live is put back by a later file's mock.restore() as an own
-// getBoundingClientRect on the prototype every page shares, hiding what those pages stub on Element
-let boxes: ReturnType<typeof spyOn> | null = null;
 
 beforeEach(() => {
   page = openPage();
@@ -47,39 +43,38 @@ beforeEach(() => {
   Object.defineProperty(page.window, "innerHeight", { configurable: true, value: 800 });
   Object.defineProperty(page.window, "requestAnimationFrame", { configurable: true, value: (run: FrameRequestCallback) => { run(0); return 1; } });
   Object.defineProperty(page.window, "cancelAnimationFrame", { configurable: true, value: () => {} });
-  for (const [key, value] of Object.entries(dimensions)) {
-    savedDimensions.set(key, Object.getOwnPropertyDescriptor(page.window.HTMLElement.prototype, key));
-    Object.defineProperty(page.window.HTMLElement.prototype, key, { configurable: true, value });
-  }
+  Object.defineProperties(page.window.HTMLElement.prototype, {
+    offsetWidth: { configurable: true, value: 200 }, offsetHeight: { configurable: true, value: 100 },
+  });
 });
 
 afterEach(async () => {
   jest.useRealTimers();
-  boxes?.mockRestore();
-  boxes = null;
   await page.close();
-  for (const [key, descriptor] of savedDimensions) {
-    if (descriptor) Object.defineProperty(page.window.HTMLElement.prototype, key, descriptor);
-    else Reflect.deleteProperty(page.window.HTMLElement.prototype, key);
-  }
-  savedDimensions.clear();
 });
 
-const mount = async (machines: Machine[], watching = false) => {
-  await page.render(createElement(SettingsProvider, null, createElement(MachineSidebar, {
-      machines, selectedMachineId: "local", selectedPaneId: null, activity, actions, watching,
-      onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
-    })));
+const sidebar = (machines: Machine[], watching = false) => createElement(MachineSidebar, {
+  machines, selectedMachineId: "local", selectedPaneId: null, activity, actions, watching,
+  onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
+});
+const showOffline = async () => {
   const offline = page.container.querySelector<HTMLButtonElement>('.machine-offline-toggle[aria-expanded="false"]');
   if (offline) await act(async () => { offline.click(); });
+};
+const mount = async (machines: Machine[], watching = false) => {
+  await page.render(<SettingsProvider>{sidebar(machines, watching)}</SettingsProvider>);
+  await showOffline();
 };
 const recheckButtons = () => [...page.container.querySelectorAll<HTMLButtonElement>("button.machine-recheck")];
 // a PC's menu follows its row and closes once the row has no room in view: happy-dom lays nothing out, so every box gets one
 const laidOut = () => {
-  for (const [key, value] of Object.entries({ clientWidth: 200, clientHeight: 800 })) Object.defineProperty(page.window.HTMLElement.prototype, key, { configurable: true, value });
-  // and it samples the row every frame: a frame that ran at once would sample forever
+  // The page restores these descriptors on close. A spy on the inherited method can outlive it.
+  Object.defineProperties(page.window.HTMLElement.prototype, {
+    clientWidth: { configurable: true, value: 200 }, clientHeight: { configurable: true, value: 800 },
+    getBoundingClientRect: { configurable: true, value: () => new page.window.DOMRect(0, 0, 200, 24) },
+  });
+  // Running every animation frame immediately would sample the menu forever.
   Object.defineProperty(page.window, "requestAnimationFrame", { configurable: true, value: () => 1 });
-  boxes = spyOn(page.window.HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new page.window.DOMRect(0, 0, 200, 24));
 };
 
 it("asks the server to try an off PC now on Check again, once per hold however often it is pressed or drawn again", async () => {
@@ -172,16 +167,10 @@ it("tells a failed ask on the off row, and drops it for good when the PC answers
     check?.click();
   });
   expect(failures()).toEqual([expect.stringContaining("Temporary gateway error")]);
-  await page.render(createElement(SettingsProvider, null, createElement(MachineSidebar, {
-    machines: [local, sshPc({ id: "gw", state: "connected", error: null })], selectedMachineId: "local", selectedPaneId: null, activity, actions,
-    onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
-  })));
+  await page.render(<SettingsProvider>{sidebar([local, sshPc({ id: "gw", state: "connected", error: null })])}</SettingsProvider>);
   expect(failures()).toEqual([]);
   expect(document.activeElement?.getAttribute("aria-label")).toBe("Collapse HostHatch");
-  await page.render(createElement(SettingsProvider, null, createElement(MachineSidebar, {
-    machines: [local, sshPc({ id: "gw" })], selectedMachineId: "local", selectedPaneId: null, activity, actions,
-    onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
-  })));
+  await page.render(<SettingsProvider>{sidebar([local, sshPc({ id: "gw" })])}</SettingsProvider>);
   expect(failures()).toEqual([]);
 });
 
@@ -202,45 +191,52 @@ it("says nothing of an earlier ask that fails after a later one", async () => {
   expect(page.container.querySelectorAll('p[role="alert"]')).toHaveLength(0);
 });
 
+const hereId = "a".repeat(32);
+const relay = "wss://relay.example";
+
+async function withHostedPc(name: string, check: (id: string, held: ReturnType<typeof heldPcCheck>) => Promise<void>, open?: OtherPcsDeps["open"]) {
+  const pair = generateKeyPair();
+  const id = deriveServerId(pair.publicKey);
+  const held = heldPcCheck(id);
+  page.window.history.replaceState({}, "", `/s/${hereId}/`);
+  page.window.document.head.insertAdjacentHTML("beforeend", '<meta name="ovis-shell" content="relay">');
+  Object.defineProperty(page.window.navigator, "locks", { configurable: true, value: sweepLocks() });
+  using _saved = spyOn(indexedDeviceStore, "list").mockResolvedValue([]);
+  using _lookup = spyOn(indexedDeviceStore, "get").mockResolvedValue(undefined);
+  using _probe = spyOn(probes, "checkPc").mockImplementation(held.check);
+  const others = new OtherPcs({
+    hidden: () => false, onVisibility: () => () => {}, setTimeout: () => () => {}, storage: null, foldKey: (key) => key,
+    open: open ?? (() => new Promise(() => {})), events: () => () => {},
+    account: { read: async () => true, rows: () => [{ server_id: id, server_public_key: exportPublicKey(pair.publicKey), name, relay, open: true, off: false }] },
+  });
+  await others.readAccount();
+  if (open) {
+    others.setFolded(otherPcId(id), false);
+    others.setCandidates([{ server_id: id, name, relay }]);
+  }
+  installOtherPcs(others);
+  try { await check(id, held); }
+  finally {
+    try { await page.render(null); }
+    finally { installOtherPcs(null); dropKeptPcFacts(); }
+  }
+}
+
 it("offers no Check again for a connected PC, offers it on an off PC of the relay as on every off row, and to a device that only watches says why without it", async () => {
   await mount([local, relayPc({ state: "connected", error: null })]);
   expect(recheckButtons()).toHaveLength(0);
   await page.render(null);
   // a hosted relay tree whose check found the PC off reads Off with Check again, as every off row does
-  const hereId = "a".repeat(32);
-  const hhPair = generateKeyPair();
-  const hhId = deriveServerId(hhPair.publicKey);
-  page.window.history.replaceState({}, "", `/s/${hereId}/`);
-  page.window.document.head.insertAdjacentHTML("beforeend", '<meta name="ovis-shell" content="relay">');
-  Object.defineProperty(page.window.navigator, "locks", { configurable: true, value: sweepLocks() });
-  const saved = spyOn(indexedDeviceStore, "list").mockResolvedValue([]);
-  const probe = spyOn(probes, "checkPc").mockResolvedValue({ kind: "offline", reason: "pc", at: Date.now() });
-  const others = new OtherPcs({
-    hidden: () => false, onVisibility: () => () => {}, setTimeout: () => () => {}, storage: null, foldKey: (key) => key,
-    open: () => new Promise(() => {}), events: () => () => {},
-    account: { read: async () => true, rows: () => [{ server_id: hhId, server_public_key: exportPublicKey(hhPair.publicKey), name: "HostHatch", relay: "wss://relay.example", open: true, off: false }] },
-  });
-  await others.readAccount();
-  installOtherPcs(others);
-  try {
-    const machines = [{ ...local, server_id: hereId }, relayPc({ id: otherPcId(hhId), relay: { server_id: hhId, relay: "wss://relay.example" } })];
-    await page.render(<SettingsProvider><PagePcs shown machines={machines}>{createElement(MachineSidebar, {
-      machines, selectedMachineId: "local", selectedPaneId: null, activity, actions,
-      onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
-    })}</PagePcs></SettingsProvider>);
-    for (let i = 0; i < 30 && page.container.querySelector('.machine-offline-toggle') === null; i++) await act(async () => {});
-    const offline = page.container.querySelector<HTMLButtonElement>('.machine-offline-toggle[aria-expanded="false"]');
-    if (offline) await act(async () => { offline.click(); });
+  await withHostedPc("HostHatch", async (hhId, held) => {
+    const machines = [{ ...local, server_id: hereId }, relayPc({ id: otherPcId(hhId), relay: { server_id: hhId, relay } })];
+    await page.render(<SettingsProvider><PagePcs shown machines={machines}>{sidebar(machines)}</PagePcs></SettingsProvider>);
+    await within(held.asked, "the sidebar to check HostHatch", 3_000);
+    await act(async () => { held.answer({ kind: "offline", reason: "pc", at: Date.now() }); });
+    await showOffline();
     expect(recheckButtons()).toHaveLength(1);
     expect(page.one('[class^="machine-dot"]').getAttribute("title")).toContain("Off · The relay answered, but the PC did not.");
     expect(page.one('.machine-off').textContent).toContain("Off · The relay answered, but the PC did not.");
-  } finally {
-    await page.render(null);
-    installOtherPcs(null);
-    dropKeptPcFacts();
-    probe.mockRestore();
-    saved.mockRestore();
-  }
+  });
   await mount([local, sshPc({})], true);
   expect(recheckButtons()).toHaveLength(0);
   expect(page.one('.machine-off').textContent).toContain("refused the SSH connection");
@@ -372,56 +368,31 @@ it("names the host beside account PCs even before the first connection is added"
 });
 
 it("says on the link row why an account PC that answers could not be opened, and checks it again through the page's list", async () => {
-  const hereId = "a".repeat(32);
-  const officePair = generateKeyPair();
-  const officeId = deriveServerId(officePair.publicKey);
   const asked: string[] = [];
   let failOpen = true;
-  page.window.history.replaceState({}, "", `/s/${hereId}/`);
-  page.window.document.head.insertAdjacentHTML("beforeend", '<meta name="ovis-shell" content="relay">');
-  Object.defineProperty(page.window.navigator, "locks", { configurable: true, value: sweepLocks() });
-  const saved = spyOn(indexedDeviceStore, "list").mockResolvedValue([]);
-  const lookup = spyOn(indexedDeviceStore, "get").mockResolvedValue(undefined);
-  const probe = spyOn(probes, "checkPc").mockResolvedValue({ kind: "answered", route: "relay", rttMs: 3 });
-  const others = new OtherPcs({
-    hidden: () => false, onVisibility: () => () => {}, setTimeout: () => () => {}, storage: null, foldKey: (key) => key,
-    open: (serverId, _signal, fatal) => {
-      asked.push(serverId);
-      if (failOpen) fatal(new RelayAdmissionTimeoutError("welcome"));
-      return new Promise(() => {});
-    },
-    events: () => () => {},
-    account: { read: async () => true, rows: () => [{ server_id: officeId, server_public_key: exportPublicKey(officePair.publicKey), name: "Office", relay: "wss://relay.example", open: true, off: false }] },
-  });
-  await others.readAccount();
-  others.setFolded(otherPcId(officeId), false);
-  others.setCandidates([{ server_id: officeId, name: "Office", relay: "wss://relay.example" }]);
-  installOtherPcs(others);
-  const row = () => page.container.querySelector(`a[href="/s/${officeId}/"]`)?.closest("li") ?? null;
-  const said = () => ({ state: row()?.getAttribute("data-pc-state") ?? null, reason: row()?.querySelector(".shell-pc-reason")?.textContent ?? null,
-    checkAgain: row()?.querySelector("button.shell-pc-check")?.textContent ?? null });
-  try {
-    await page.render(<SettingsProvider><PagePcs shown>{createElement(MachineSidebar, {
-      machines: [local], selectedMachineId: "local", selectedPaneId: null, activity, actions,
-      onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
-    })}</PagePcs></SettingsProvider>);
-    for (let i = 0; i < 30 && said().state !== "failed"; i++) await act(async () => {});
+  const open: OtherPcsDeps["open"] = (serverId, _signal, fatal) => {
+    asked.push(serverId);
+    if (failOpen) fatal(new RelayAdmissionTimeoutError("welcome"));
+    return new Promise(() => {});
+  };
+  await withHostedPc("Office", async (officeId, held) => {
+    const row = () => page.container.querySelector(`a[href="/s/${officeId}/"]`)?.closest("li") ?? null;
+    const said = () => ({ state: row()?.getAttribute("data-pc-state") ?? null, reason: row()?.querySelector(".shell-pc-reason")?.textContent ?? null,
+      checkAgain: row()?.querySelector("button.shell-pc-check")?.textContent ?? null });
+    await page.render(<SettingsProvider><PagePcs shown>{sidebar([local])}</PagePcs></SettingsProvider>);
+    await within(held.asked, "the sidebar to check Office", 3_000);
+    const answer = () => act(async () => { held.answer({ kind: "answered", route: "relay", rttMs: 3 }); });
+    await answer();
     expect(said()).toEqual({ state: "failed", reason: "Could not reach this machine", checkAgain: "Check again" });
     failOpen = false;
     asked.length = 0;
     await act(async () => { row()!.querySelector<HTMLButtonElement>("button.shell-pc-check")!.click(); });
     expect(asked).toEqual([officeId]);
-    for (let i = 0; i < 30 && said().state !== "on"; i++) await act(async () => {});
+    expect(held.checks()).toBe(2);
+    await answer();
     // with nothing failed, the same check reads as on
     expect(said()).toEqual({ state: "on", reason: null, checkAgain: null });
-  } finally {
-    await page.render(null);
-    installOtherPcs(null);
-    dropKeptPcFacts();
-    probe.mockRestore();
-    lookup.mockRestore();
-    saved.mockRestore();
-  }
+  }, open);
 });
 
 it("shows non-SSH timeout and permission errors on an SSH PC verbatim instead of SSH transport wording (#3439)", async () => {

@@ -10,7 +10,7 @@ import { AccountService } from "../../../../packages/account/service.ts";
 import { ACCOUNT_SESSION_EVENT, memoryAccountStore, newKey } from "../../../../packages/account/store.ts";
 import { requestedSettingsPage } from "../lib/paletteSettings.ts";
 import { takeAddConnection } from "../lib/addConnectionRequest.ts";
-import { bounded } from "../../../host/relay/test-helpers.ts";
+import { within } from "../../../../packages/mux/relay-carrier.test-helpers.ts";
 import { sweepLocks } from "../lib/relay/pcSweepLocks.fixture.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { pcRow } from "../lib/relay/pcRow.ts";
@@ -53,7 +53,12 @@ const answered = { kind: "answered", route: "lan", rttMs: 3 } as const;
 const off = { kind: "offline", reason: "pc", at: 1 } as const;
 const phone = { pcs: [], recent: [], current: null, sshPort: null, read: true, reread: noop };
 let page: Page;
-beforeEach(() => { page = openPage(); Object.defineProperty(page.window.navigator, "locks", { configurable: true, value: sweepLocks() }); });
+let locks: ReturnType<typeof sweepLocks>;
+beforeEach(() => {
+  page = openPage();
+  locks = sweepLocks();
+  Object.defineProperty(page.window.navigator, "locks", { configurable: true, value: locks });
+});
 afterEach(async () => {
   try { await page.close(); } finally {
     installOtherPcs(null);
@@ -420,7 +425,6 @@ async function listTreeAndMap(pc: Machine, options: { status?: PcFinding; failur
       <RelayOrbitMap machines={machines} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
     </PagePcs>);
     if (hosted && options.status !== undefined) await flushUntil(() => hosted.checked.mock.calls.length > 0);
-    await act(async () => {});
     const row = page.one(`li.devices-row[data-machine="${pc.id}"]`), node = page.one(`[data-orbit-node="machine:${pc.id}"]`);
     return {
       list: [row.querySelector(".settings-description")?.textContent, row.querySelector(".status-dot")?.getAttribute("data-state"), row.querySelector(".devices-kind")?.textContent],
@@ -593,7 +597,6 @@ async function sshOfAccountPc(state: "ready" | "offline", serverId = id, relayRo
       <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
     </PagePcs>);
     if (state === "ready") await flushUntil(() => hosted.checked.mock.calls.length > 0);
-    await act(async () => {});
     const list = [...page.container.querySelectorAll("[data-machine] .settings-description")].map(el => el.textContent);
     const sidebar = [...page.container.querySelectorAll(".machine-group .machine-state-word")].map(el => el.textContent);
     return {
@@ -754,8 +757,10 @@ it.each(oldPageChecks)("words the account PCs a hosted page lists by its own che
       {tree(trees)}<ul className="my-pcs">{trees.map(pc => <MyPcRow key={pc.id} machine={pc} outside={false} items={[]} />)}</ul>
       <RelayOrbitMap machines={roster} devices={devices} accountDevices={[]} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
     </PagePcs>);
-    if (status !== null) await flushUntil(() => hosted.checked.mock.calls.length >= (status === "pending" ? 1 : 3));
-    for (let i = 0; i < 20; i++) await act(async () => {});
+    if (status !== null) {
+      await flushUntil(() => hosted.checked.mock.calls.length >= (status === "pending" ? 1 : 3));
+      if (status !== "pending") await act(async () => { await locks.released(); });
+    }
     const sidebar = trees.map(pc => page.container.querySelector(`.machine-list [aria-label="PC ${pc.name}"] .machine-state`)?.textContent?.split(" · ")[0] ?? "");
     const list = trees.map(pc => page.container.querySelector(`.my-pcs [data-machine="${pc.id}"] .settings-description`)?.textContent?.split(" · ")[0]);
     const map = others.map(pc => page.container.querySelector(`[data-orbit-node="account:${pc.server_id}"]`)?.getAttribute("aria-label")?.split(", ")[1]);
@@ -1063,7 +1068,7 @@ it("a sign-in the account service says was removed drops account PCs, shows the 
     expect(sidebarAndMapPcs().map.Desk).toBe("Seen recently");
     removed = true;
     await act(async () => { page.window.dispatchEvent(new page.window.Event(ACCOUNT_PCS_CHANGED_EVENT)); });
-    await bounded(ended.promise, 4_000, "the sign-in ended");
+    await within(ended.promise, "the sign-in ended", 4_000);
     await act(async () => { page.window.dispatchEvent(new page.window.Event(ACCOUNT_SESSION_EVENT)); });
     await flushUntil(() => page.container.querySelector(".update-notice") !== null);
     const reason = "This device was removed from your account. Sign in again to connect to your other PCs.";

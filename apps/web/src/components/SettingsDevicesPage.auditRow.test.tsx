@@ -2,7 +2,7 @@ import { expect, it, spyOn } from "bun:test";
 import { act } from "react";
 import { openPage } from "../lib/page.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";
-import { bounded } from "../../../host/relay/test-helpers.ts";
+import { within } from "../../../../packages/mux/relay-carrier.test-helpers.ts";
 import { RemoteActionLogRow } from "./SettingsDevicesPage.tsx";
 
 it.each([
@@ -18,11 +18,11 @@ it.each([
   try {
     await page.render(<SettingsProvider><RemoteActionLogRow /></SettingsProvider>);
     const shown = () => page.container.querySelector(".settings-condition")?.textContent ?? null;
-    await act(() => bounded(new Promise<void>((resolve) => {
+    await act(() => within(new Promise<void>((resolve) => {
       if (shown() !== null) return resolve();
       const observer = new MutationObserver(() => { if (shown() !== null) { observer.disconnect(); resolve(); } });
       observer.observe(page.container, { subtree: true, childList: true, characterData: true });
-    }), 5_000, "the row's condition"));
+    }), "the row's condition", 5_000));
     expect(shown()).toBe(condition);
     expect(page.container.querySelector(".settings-row .text-text-dim")?.textContent).toBe(state);
   } finally {
