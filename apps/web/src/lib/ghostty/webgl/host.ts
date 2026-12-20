@@ -52,6 +52,7 @@ interface Programs {
   glyphPerSlot: WebGLUniformLocation;
   atlasSize: WebGLUniformLocation;
   atlasUnit: WebGLUniformLocation;
+  darkInk: WebGLUniformLocation;
 }
 
 function compile(gl: WebGL2RenderingContext, vertex: string, fragment: string): WebGLProgram {
@@ -88,7 +89,7 @@ function instanced(gl: WebGL2RenderingContext, quad: WebGLBuffer, buffer: WebGLB
   return vao;
 }
 
-const ATTRIBUTES: Readonly<Record<Pass, readonly number[]>> = { under: [4, 4], glyphs: [4, 4, 4, 1], over: [4, 4] };
+const ATTRIBUTES: Readonly<Record<Pass, readonly number[]>> = { under: [4, 4], glyphs: [4, 2, 4, 3], over: [4, 4] };
 
 function build(gl: WebGL2RenderingContext, onFace: () => void): Programs {
   const atlasSize = chooseAtlasSize(gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) || ATLAS_SIZE;
@@ -109,6 +110,7 @@ function build(gl: WebGL2RenderingContext, onFace: () => void): Programs {
     rectPlaces: gl.getUniformLocation(rect, "places")!, rectPerSlot: gl.getUniformLocation(rect, "perSlot")!,
     glyphPlaces: gl.getUniformLocation(glyph, "places")!, glyphPerSlot: gl.getUniformLocation(glyph, "perSlot")!,
     atlasSize: gl.getUniformLocation(glyph, "atlasSize")!, atlasUnit: gl.getUniformLocation(glyph, "atlas")!,
+    darkInk: gl.getUniformLocation(glyph, "darkInk")!,
   };
 }
 
@@ -432,7 +434,9 @@ export class GlHost {
       this.scale.addEventListener("change", this.scaleChanged);
     }
     this.dpr = dpr;
-    const width = Math.max(1, Math.round(container.clientWidth * dpr)), height = Math.max(1, Math.round(container.clientHeight * dpr));
+    // clientWidth/clientHeight round to CSS pixels first, losing a device pixel on fractional layouts.
+    const box = this.backdropBox();
+    const width = Math.max(1, Math.round(box.width * dpr)), height = Math.max(1, Math.round(box.height * dpr));
     if (this.canvas.width !== width) this.canvas.width = width;
     if (this.canvas.height !== height) this.canvas.height = height;
   }
@@ -544,6 +548,7 @@ export class GlHost {
         gl.useProgram(p.glyph);
         gl.uniform2f(p.glyphSize, width, height);
         gl.uniform2f(p.atlasSize, p.atlas.width, p.atlas.height);
+        gl.uniform1i(p.darkInk, p.atlas.darkInk ? 1 : 0);
         gl.uniform1i(p.glyphPlaces, 1);
         gl.uniform1i(p.glyphPerSlot, perSlot);
         gl.bindTexture(gl.TEXTURE_2D, p.atlas.texture);

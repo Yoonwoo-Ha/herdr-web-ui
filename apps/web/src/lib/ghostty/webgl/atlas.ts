@@ -19,6 +19,8 @@ export interface AtlasFont {
   readonly family: string;
   /** device pixels */
   readonly size: number;
+  /** The browser smooths dark text on a light theme differently from light text on a dark theme. */
+  readonly darkInk: boolean;
 }
 
 /** emoji drawn in their own colours, told by what the character is, never by its pixels (no read-back) */
@@ -41,7 +43,7 @@ const SCALE_STEP = 1024;
 const quantize = (scale: number): number => Math.round(scale * SCALE_STEP) / SCALE_STEP;
 
 /**
- * One page of glyphs for the page's one context, shared by every pane. A glyph is drawn white on transparent (a colour
+ * One page of glyphs for the page's one context, shared by every pane. A glyph is drawn as a mask (a colour
  * glyph in its own colours) by a high-water-mark 2D scratch canvas and uploaded as a `(w, h)` sub-rect with no pixel
  * read-back, so a browser that guards against fingerprinting by noising read-back pixels draws the same text. The
  * texture starts at `size × ATLAS_MIN_HEIGHT` (4 MiB at 4096px wide) and doubles height on demand via GPU-to-GPU
@@ -59,8 +61,10 @@ export class GlyphAtlas {
   private readonly slotsByStyle = Array.from({ length: 16 }, () => new Map<string, GlyphSlot>());
   /** each glyph's own advance by bold and italic (`natural`), measured without drawing it */
   private readonly naturalByStyle = Array.from({ length: 4 }, () => new Map<string, number>());
-  private readonly scratch = new OffscreenCanvas(SCRATCH_INITIAL, SCRATCH_INITIAL);
-  private readonly ctx = this.scratch.getContext("2d", { willReadFrequently: false })!;
+  // An opaque surface lets the browser keep the page's LCD text smoothing, with coverage in R, G and B.
+  // On macOS keep white on transparent (premultiplied RGB all equal the alpha).
+  private readonly ctx = new OffscreenCanvas(SCRATCH_INITIAL, SCRATCH_INITIAL).getContext("2d", { alpha: MAC })!;
+  private emoji: OffscreenCanvasRenderingContext2D | null = null;
   private scratchFont = "";
   private font: AtlasFont | null = null;
   private fontKey = "";
@@ -82,12 +86,13 @@ export class GlyphAtlas {
 
   get width(): number { return this.size; }
   get height(): number { return this._height; }
+  get darkInk(): boolean { return !MAC && this.font?.darkInk === true; }
 
   refuseForTest(text: string): void { this.refused = text; }
 
   /** the font the glyphs are drawn in; a different one empties the atlas */
   use(font: AtlasFont): void {
-    const key = `${font.family}|${font.size}`;
+    const key = `${font.family}|${font.size}|${font.darkInk}`;
     if (key === this.fontKey) return;
     this.fontKey = key;
     this.font = font;
@@ -222,11 +227,15 @@ export class GlyphAtlas {
     const font = this.font;
     if (!font || !(sx > 0) || !(sy > 0)) return null;
     const natural = this.natural(text, bold, italic);
-    const ctx = this.ctx;
+    const coloured = COLOUR_GLYPH.test(text);
+    // Colour glyphs need their own alpha, including the transparent pixels around the emoji.
+    const ctx = coloured && !MAC
+      ? (this.emoji ??= new OffscreenCanvas(SCRATCH_INITIAL, SCRATCH_INITIAL).getContext("2d")!)
+      : this.ctx;
     // the ink's reach each side of the glyph's origin, past its advance where the letter leans out of it
     let inkLeft = 0, inkRight = 0;
     if (overhang) {
-      this.setFont(this.css(font, bold, italic));
+      this.setFont(this.css(font, bold, italic), ctx);
       const ink = ctx.measureText(text);
       inkLeft = Math.max(0, Math.ceil(ink.actualBoundingBoxLeft * sx));
       inkRight = ink.actualBoundingBoxRight;
@@ -245,17 +254,24 @@ export class GlyphAtlas {
       this.clear();
       return null;
     }
-    const slot: GlyphSlot = { ...placed, baseline, inkLeft, coloured: COLOUR_GLYPH.test(text) };
-    if (w > this.scratch.width || h > this.scratch.height) {
-      this.scratch.width = Math.max(this.scratch.width, w);
-      this.scratch.height = Math.max(this.scratch.height, h);
+    const slot: GlyphSlot = { ...placed, baseline, inkLeft, coloured };
+    const scratch = ctx.canvas;
+    if (w > scratch.width || h > scratch.height) {
+      scratch.width = Math.max(scratch.width, w);
+      scratch.height = Math.max(scratch.height, h);
       // resizing resets the 2D context state
-      this.scratchFont = "";
+      if (ctx === this.ctx) this.scratchFont = "";
     }
-    ctx.clearRect(0, 0, w, h);
-    this.setFont(this.css(font, bold, italic));
-    ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#ffffff";
+    if (!coloured && this.darkInk) {
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = "#000000";
+    } else {
+      // clearRect clears opaque canvases to black and transparent ones to zero alpha.
+      ctx.clearRect(0, 0, w, h);
+    }
+    this.setFont(this.css(font, bold, italic), ctx);
+    ctx.textBaseline = "alphabetic";
     // drawn at its fitted size by the canvas, from the outline: a scaled bitmap would be blocky or blurred
     ctx.setTransform(sx, 0, 0, sy, 0, 0);
     ctx.fillText(text, inkLeft / sx, baseline / sy);
@@ -264,7 +280,7 @@ export class GlyphAtlas {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, slot.x, slot.y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, this.scratch);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, slot.x, slot.y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, scratch);
     slots.set(key, slot);
     return slot;
   }
@@ -281,10 +297,10 @@ export class GlyphAtlas {
    * (xtermjs/xterm.js#3993 is the same difference). Only on macOS: the smoothing rule does nothing elsewhere, and
    * geometric precision would switch hinting off on Linux, where the DOM rows keep it
    */
-  private setFont(css: string): void {
-    if (css === this.scratchFont) return;
-    this.ctx.font = css;
-    if (MAC) this.ctx.textRendering = "geometricPrecision";
-    this.scratchFont = css;
+  private setFont(css: string, ctx = this.ctx): void {
+    if (ctx === this.ctx && css === this.scratchFont) return;
+    ctx.font = css;
+    if (MAC) ctx.textRendering = "geometricPrecision";
+    if (ctx === this.ctx) this.scratchFont = css;
   }
 }

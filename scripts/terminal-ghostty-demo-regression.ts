@@ -35,12 +35,19 @@ async function drawnWithGl(page: Page): Promise<boolean> {
 /** a row's ink as drawn on screen, per cell: pixels unlike the row's blank background, whichever renderer drew them */
 interface RowInk { readonly cols: number; readonly height: number; readonly cell: number; readonly ink: (column: number, from?: number, to?: number) => { count: number; top: number; bottom: number; colour: number[] | null }; readonly line: (from: number, to: number) => { y: number; colour: number[] } | null }
 async function rowInk(page: Page, has: string, cols: number): Promise<RowInk> {
-  const at = await page.evaluate((has) => {
-    const layer = document.querySelector(".pane-frame.is-current .ghostty-layer")!;
+  // A refit can replace the WebGL mirror between locating a row and measuring it. Find the row and
+  // take its measurements in the same frame, waiting for the rebuilt mirror to have text again.
+  const measurement = await page.waitForFunction((has) => {
+    const layer = document.querySelector(".pane-frame.is-current .ghostty-layer");
+    if (!layer) return null;
+    const row = [...layer.querySelectorAll(".ghostty-text > .ghostty-row")].find((r) => r.textContent?.includes(has));
+    if (!row) return null;
     const style = getComputedStyle(layer);
-    const row = [...document.querySelectorAll<HTMLElement>(".pane-frame.is-current .ghostty-text > .ghostty-row")].find((r) => r.textContent?.includes(has))!;
     return { x: layer.getBoundingClientRect().left, y: row.getBoundingClientRect().top, cw: parseFloat(style.getPropertyValue("--ghostty-cw")), ch: parseFloat(style.getPropertyValue("--ghostty-ch")) };
   }, has);
+  const at = await measurement.jsonValue();
+  await measurement.dispose();
+  assert.ok(at);
   // a blank strip past the text tells the background
   const png = (await page.screenshot({ clip: { x: at.x, y: at.y, width: at.cw * (cols + 4), height: at.ch } })).toString("base64");
   const shot = await page.evaluate(async (data) => {

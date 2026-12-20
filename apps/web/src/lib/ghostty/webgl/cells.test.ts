@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { backgroundPieces, coveredFrom, overhangGlyph, selectionSpans, shownCells, wideGlyph } from "./cells.ts";
+import { backgroundPieces, coveredFrom, glyphSelection, overhangGlyph, selectionSpans, shownCells, wideGlyph } from "./cells.ts";
 
 test("a wide glyph drawn at its fitted size is centred in its two cells on a whole pixel and reads its slot texel for pixel", () => {
   // 20.1px of fitted ink in a 21px slot, centred in 28px: from 3.95, so from pixel 4, all 21 texels of the slot read
@@ -71,6 +71,15 @@ test("a grid row's selected cells give up their backgrounds over the selection, 
 
 test("the row over the first shows its strip of the selection under cells painted unselected, as the DOM edge row is", () => {
   expect(selectionSpans(-1, [0, 5])).toEqual({ rect: [0, 5], cells: null });
+});
+
+test("the glyph's background follows the selection rectangle even on the edge row and across an italic lean", () => {
+  const { rect } = selectionSpans(-1, [16, 32]);
+  expect(glyphSelection(8, 16, rect)).toBe("none");
+  expect(glyphSelection(8, 18, rect)).toBe("partial");
+  expect(glyphSelection(16, 32, rect)).toBe("full");
+  expect(glyphSelection(24, 34, rect)).toBe("partial");
+  expect(glyphSelection(32, 40, rect)).toBe("none");
 });
 
 test("a cell past the grid's last column shows nothing", () => {

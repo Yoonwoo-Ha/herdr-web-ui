@@ -49,14 +49,14 @@ async function cellPixels(page: Page, column: number, row: number, pane = PANE):
 }
 
 /** the same, with the crop's width in device pixels, so a column or a row of it can be read */
-async function cellImage(page: Page, column: number, row: number, pane = PANE): Promise<{ width: number; pixels: number[][] }> {
+async function cellImage(page: Page, column: number, row: number, pane = PANE, rows = 1): Promise<{ width: number; pixels: number[][] }> {
   const box = await page.evaluate((pane) => {
     const layer = document.querySelector(`${pane} .ghostty-layer`)!;
     const style = getComputedStyle(layer);
     const rect = layer.getBoundingClientRect();
     return { x: rect.left, y: rect.top, w: parseFloat(style.getPropertyValue("--ghostty-cw")), h: parseFloat(style.getPropertyValue("--ghostty-ch")) };
   }, pane);
-  const clip = { x: box.x + column * box.w, y: box.y + row * box.h, width: box.w, height: box.h };
+  const clip = { x: box.x + column * box.w, y: box.y + row * box.h, width: box.w, height: rows * box.h };
   const png = (await page.screenshot({ clip })).toString("base64");
   return page.evaluate(async (data) => {
     const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
@@ -85,6 +85,12 @@ async function cellPoint(page: Page, column: number, row: number, across = 0.5):
 }
 
 const twoFrames = (page: Page) => page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+
+const backdropFits = (page: Page) => page.waitForFunction(() => {
+  const canvas = document.querySelector<HTMLCanvasElement>("canvas.ghostty-backdrop");
+  const box = canvas?.getBoundingClientRect();
+  return !!canvas && !!box && canvas.width === Math.round(box.width * devicePixelRatio) && canvas.height === Math.round(box.height * devicePixelRatio);
+});
 
 const centre = (pixels: number[][]): number[] => pixels[Math.floor(pixels.length / 2)]!;
 const differs = (a: number[], b: number[]): boolean => a.some((value, i) => Math.abs(value - b[i]!) > 40);
@@ -160,6 +166,20 @@ await withDemoBrowser({
     try { await codexWheel(page, renderer); } finally { await page.context().close(); }
   }
   {
+    // At 125% the top bar leaves the backdrop half a device pixel down. The compositor must keep the
+    // boundary between two solid rows sharp, just as it must keep the edges of a glyph sharp.
+    const page = await open(browser, port, prefix, "webgl2", { ...DESKTOP, deviceScaleFactor: 1.25 });
+    await page.locator(".pane-canvas").evaluate((grid) => { grid.style.width = "676.4375px"; });
+    await print(page, "\x1b[2J\x1b[H\x1b[48;2;255;0;0m    \r\n\x1b[48;2;0;0;255m    \x1b[0m\r\n", "CRISP");
+    await backdropFits(page);
+    const { width, pixels } = await cellImage(page, 1, 0, PANE, 2);
+    const line = pixels.filter((_, i) => i % width === Math.floor(width / 2)).slice(3, -3);
+    assert.ok(line[0]![0]! > 250 && line.at(-1)![2]! > 250, "the sample crosses from red to blue");
+    assert.ok(line.every(([r, , b]) => r! > 250 || b! > 250), "the compositor must not blur adjacent device pixels together");
+    await page.context().close();
+    console.log("PASS WebGL2 fractional scale: the backdrop fits its fractional width and preserves a one-pixel edge");
+  }
+  {
     const page = await open(browser, port, prefix, "webgl2");
     assert.equal(await kind(page), "webgl2", "forced: the pane draws with WebGL2");
     await print(page, "\x1b[2J\x1b[H\x1b[48;2;255;0;0m \x1b[0m 한  \r\n", "FRAME-DRAWN");
@@ -220,18 +240,13 @@ await withDemoBrowser({
     console.log(`PASS WebGL2 stacking: a menu opened over the text is drawn over it (${menuPixel.join(",")}) and takes the pointer`);
 
     // the grid resized: the backdrop starts empty at its new size and every pane draws again where it is now
-    const backdropFits = () => page.waitForFunction(() => {
-      const canvas = document.querySelector<HTMLCanvasElement>("canvas.ghostty-backdrop");
-      const grid = canvas?.parentElement;
-      return !!canvas && !!grid && canvas.width === Math.round(grid.clientWidth * devicePixelRatio) && canvas.height === Math.round(grid.clientHeight * devicePixelRatio);
-    });
     await page.setViewportSize({ width: 820, height: 600 });
-    await backdropFits();
+    await backdropFits(page);
     await twoFrames(page);
     const resized = centre(await cellPixels(page, 0, 0));
     assert.ok(resized.every((value, i) => Math.abs(value - [255, 0, 0][i]!) <= 2), `resized: cell (0, 0) is drawn red where the pane is now (${resized.join(",")})`);
     await page.setViewportSize({ width: 1000, height: 700 });
-    await backdropFits();
+    await backdropFits(page);
     await twoFrames(page);
     console.log("PASS WebGL2 resized: the backdrop draws every pane again at its new place");
 
@@ -525,9 +540,11 @@ await withDemoBrowser({
       `\x1b[5;1H\x1b_Gf=100,a=T,i=41,c=4,r=2,z=0;${png([0, 200, 0])}\x1b\\`,
       `\x1b[5;11H\x1b]1337;File=inline=1;width=4;height=2;preserveAspectRatio=0:${png([0, 0, 220])}\x07`,
       `\x1b[5;21H${sixel}`,
+      "\x1b[9;1H\x1b[38;2;255;255;255;48;2;0;0;0m W한 \x1b[0m",
+      "\x1b[10;1H\x1b[48;2;0;255;0m \u{1f600} \x1b[0m",
       "\x1b[12;1H",
     ].join("");
-    type Look = { cjk: number[]; ink: number[]; powerline: { height: number; amount: number }; icon: number[]; italic: number[]; covered: number; pictures: number[][]; ime: boolean };
+    type Look = { cjk: number[]; lcd: number[]; ink: number[]; powerline: { height: number; amount: number }; icon: number[]; italic: number[]; covered: number; pictures: number[][]; ime: boolean };
     const look = async (renderer: string, screen: typeof DESKTOP, name: string): Promise<Look> => {
       const page = await open(browser, port, prefix, renderer, screen);
       assert.equal(await kind(page), renderer, `R-04 ${name}: the pane draws with ${renderer}`);
@@ -539,6 +556,15 @@ await withDemoBrowser({
       const inked = (pixels: number[][]): number => pixels.filter((pixel, i) => differs(pixel, blank[i] ?? blank[0]!)).length;
       const cjk = [];
       for (const column of [0, 1, 2, 3]) cjk.push(inked(await cellPixels(page, column, 0)));
+      // White on black has unequal RGB channels only where the browser smoothed an edge with subpixels.
+      // Compare with DOM on this machine: some systems use greyscale smoothing for all text.
+      const lcd = [];
+      for (const column of [1, 2]) lcd.push((await cellPixels(page, column, 8)).filter((pixel) => Math.max(...pixel) - Math.min(...pixel) > 30).length);
+      // An emoji uploaded from the opaque mask canvas would have a solid black box around it.
+      const emoji = await cellPixels(page, 1, 9);
+      const green = emoji.filter((pixel) => !differs(pixel, [0, 255, 0])).length;
+      assert.ok(green > emoji.length / 4, "the green cell shows through the emoji's transparent pixels");
+      assert.ok(emoji.length - green >= 3, "the emoji itself is visible over the green cell");
       const letter = await cellPixels(page, 0, 1);
       const distance = (pixel: number[]): number => pixel.reduce((sum, value) => sum + Math.abs(value - 100), 0);
       const ink = letter.reduce((best, pixel) => (distance(pixel) > distance(best) ? pixel : best), letter[0]!);
@@ -572,11 +598,14 @@ await withDemoBrowser({
       await cdp.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
       assert.equal(await drawnBy(), `${renderer}/`, `R-04 ${name}: still drawn with ${renderer} after the composition`);
       await page.context().close();
-      return { cjk, ink, powerline, icon, italic, covered, pictures, ime };
+      return { cjk, lcd, ink, powerline, icon, italic, covered, pictures, ime };
     };
     for (const [name, screen] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
       const dom = await look("dom", screen, name), gl = await look("webgl2", screen, name);
       const at = `R-04 ${name}`;
+      dom.lcd.forEach((pixels, i) => {
+        if (pixels >= 4) assert.ok(gl.lcd[i]! >= pixels / 2, `${at}: preserve subpixel edges on ${i ? "한" : "W"} (${gl.lcd[i]} vs DOM ${pixels})`);
+      });
       for (const column of [0, 1, 2, 3]) {
         assert.ok(gl.cjk[column]! >= 3 && gl.cjk[column]! >= dom.cjk[column]! / 2, `${at}: each Hangul syllable holds ink in column ${column} as DOM's does (${gl.cjk[column]} vs ${dom.cjk[column]})`);
       }

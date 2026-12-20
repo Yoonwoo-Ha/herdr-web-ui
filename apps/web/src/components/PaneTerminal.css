@@ -521,12 +521,11 @@
 /* the row over the view's first, shown a strip of while the view is scrolled part of a row (terminal.ts subRow) */
 .pane-terminal .ghostty-edge { position: absolute; left: 0; right: 0; top: calc(-1 * var(--ghostty-ch)); }
 .pane-terminal .ghostty-edge[hidden] { display: none; }
-/* the WebGL2 text layer: a see-through canvas one row taller than the grid (the row over the first on top), over its rows
-   kept as plain text for screen readers and scripts, which take no ink */
 /* The WebGL2 text layer draws on one backdrop under the pane grid (webgl/host.ts): every pane element stays above it and
    takes the pointer. The grid's own background is the terminal's, so the frames over it let the backdrop show through
-   (the viewport of a pane drawn this way is see-through too, terminal.ts paintViewport). */
-.pane-canvas > .ghostty-backdrop { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+   (the viewport of a pane drawn this way is see-through too, terminal.ts paintViewport). Glyphs are already antialiased
+   at device resolution. A fractional screen position must not make the compositor filter their pixels again. */
+.pane-canvas > .ghostty-backdrop { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; image-rendering: pixelated; }
 .pane-canvas[data-backdrop] > .pane-frame[data-backdrop-pane] { background: transparent; }
 .pane-canvas[data-backdrop] > .pane-frame[data-backdrop-pane]::before {
   content: "";

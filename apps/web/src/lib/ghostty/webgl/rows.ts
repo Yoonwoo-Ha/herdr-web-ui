@@ -6,7 +6,7 @@ import { sameRuns, type Grid, type RowSelection, type TextLayer } from "../textL
 import { STYLE_BOLD, STYLE_ITALIC, type GhosttyColors, type GhosttyRun } from "../vt.ts";
 import { MAX_WHEEL_ROWS, type WheelFrame } from "../wheelMotion.ts";
 import type { GlyphAtlas } from "./atlas.ts";
-import { backgroundPieces, coveredFrom, overhangGlyph, selectionSpans, shownCells, wideGlyph } from "./cells.ts";
+import { backgroundPieces, coveredFrom, glyphSelection, overhangGlyph, selectionSpans, shownCells, wideGlyph } from "./cells.ts";
 import { cellLines } from "./lines.ts";
 import { orderMoves, RowSlots } from "./slots.ts";
 import { PASSES, PER_CELL, type BackdropPane, type GlHost, type Pass, type PaneBuffers } from "./host.ts";
@@ -23,6 +23,10 @@ const sameContent = (a: RowContent, b: RowContent): boolean => a.from === b.from
 const PREDICTED_ALPHA = 0.45;
 const PREDICTED_OFFSET = 2;
 const TRANSPARENT: Rgba = [0, 0, 0, 0];
+/** A colour glyph keeps its own pixels, including alpha (GLYPH_FRAGMENT). */
+const COLOUR_GLYPH_BACKGROUND: Rgba = [-1, -1, -1, 0];
+/** A glyph over more than one background needs ordinary alpha blending against the actual pixels. */
+const MIXED_BACKGROUND: Rgba = [-2, -2, -2, 0];
 
 /** How long output must stay quiet before mirror DOM text catches up with GPU-painted rows. */
 const TEXT_SYNC_IDLE_MS = 400;
@@ -155,7 +159,15 @@ class RowScratch {
     data[this.length] = a; data[this.length + 1] = b; data[this.length + 2] = c; data[this.length + 3] = d;
     this.length += 4;
   }
-  push1(a: number): void { this.data[this.length++] = a; }
+  push2(a: number, b: number): void {
+    this.data[this.length++] = a;
+    this.data[this.length++] = b;
+  }
+  pushRgb(rgb: Rgba): void {
+    this.data[this.length++] = rgb[0];
+    this.data[this.length++] = rgb[1];
+    this.data[this.length++] = rgb[2];
+  }
 }
 
 /**
@@ -381,13 +393,16 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
     const { under, glyphs, over } = scratch;
     const style = currentStyle();
     const colors = palette();
+    const paper = rgba(colors.background);
+    const selection = rect ? rgba(style.theme?.selectionBackground ?? colors.foreground) : paper;
     const left = (x: number): number => Math.round(x * grid.cellW * dpr);
+    const selectedPixels = rect && [left(rect[0]), left(Math.min(rect[1], cols))] as const;
     const line = Math.max(1, Math.round(dpr));
     // the selection under the row's text, one rectangle over its columns in the selection's colour, as the DOM selection
     // layer draws it (layers.ts paintSelection); a selected cell leaves its own background out (cellPaint)
-    if (rect !== null && rect[1] > rect[0]) {
-      const [r, g, b, a] = rgba(style.theme?.selectionBackground ?? colors.foreground);
-      const x0 = left(rect[0]), x1 = left(Math.min(rect[1], cols));
+    if (selectedPixels) {
+      const [r, g, b, a] = selection;
+      const [x0, x1] = selectedPixels;
       if (x1 > x0) { under.push4(x0, 0, x1 - x0, -1); under.push4(r, g, b, a); }
     }
     // a leaning letter's ink is covered where a later piece paints its own background (the DOM rows draw that box over
@@ -460,9 +475,14 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
               sourceLeft = box.sourceLeft;
             }
             glyphs.push4(at, baseline - glyph.baseline, width, glyph.h);
-            glyphs.push4(glyph.x + sourceLeft, glyph.y, width, glyph.h);
+            glyphs.push2(glyph.x + sourceLeft, glyph.y);
             glyphs.push4(r, g, b, a);
-            glyphs.push1(glyph.coloured ? 1 : 0);
+            // A selection can run under an unselected glyph. An explicit cell background covers it.
+            // A later painted cell already clipped the right lean above, but the left may cover earlier ink.
+            const coverage = background ? "none" : glyphSelection(at, at + width, selectedPixels);
+            const surface = background ?? (coverage === "full" ? selection : paper);
+            const mixed = coverage === "partial" || surface[3] < 1 || at < x0 || (background !== null && at + width > x1);
+            glyphs.pushRgb(glyph.coloured ? COLOUR_GLYPH_BACKGROUND : mixed ? MIXED_BACKGROUND : surface);
           }
         }
         for (const kind of lines) {
@@ -499,7 +519,8 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
     if (!atlas || grid.cols === 0 || grid.rows === 0) return false;
     const dpr = dprNow();
     const style = currentStyle();
-    atlas.use({ family: style.fontFamily, size: style.fontSize * dpr });
+    const [r, g, b] = rgba(palette().foreground);
+    atlas.use({ family: style.fontFamily, size: style.fontSize * dpr, darkInk: 0.299 * r + 0.587 * g + 0.114 * b < 0.5 });
     if (motion) extra = MAX_WHEEL_ROWS;
     if (!host.current(pane, grid.rows + extra, grid.cols)) {
       pane = host.paneBuffers(grid.rows + extra, grid.cols, pane);

@@ -70,6 +70,12 @@ export function coveredFrom(cover: Int32Array, piece: number, from: number, unti
 
 type Span = readonly [number, number] | null;
 
+/** Selection behind the actual glyph in device pixels, including italic overhang and the partial top row. */
+export function glyphSelection(left: number, right: number, rect: Span): "none" | "full" | "partial" {
+  if (!rect || right <= rect[0] || left >= rect[1] || rect[1] <= rect[0]) return "none";
+  return left >= rect[0] && right <= rect[1] ? "full" : "partial";
+}
+
 /**
  * The selection a row draws, as the DOM draws it: the selection's rectangle under the row (`rect`, layers.ts
  * paintSelection), and the cells painted selected over it (`cells`, which give up their backgrounds and get readable
