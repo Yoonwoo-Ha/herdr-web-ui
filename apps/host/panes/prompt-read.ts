@@ -276,7 +276,7 @@ const OPENING_MS = 15_000;
 /** Told by openQueuedQuestion before its look and its key, for the card it opens; released by the request that opened it. */
 export function armQueueOpening(paneId: string, card: ParsedPrompt): { release(): void } {
   const opening: Opening = { card, armed: Date.now(), opened: false };
-  remember(openings, paneId, opening);
+  remember(openings, paneId, opening, 64);
   return { release: () => { if (openings.get(paneId) === opening) openings.delete(paneId); } };
 }
 
