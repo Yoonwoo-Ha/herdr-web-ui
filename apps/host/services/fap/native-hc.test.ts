@@ -1,6 +1,62 @@
-import { expect, it } from "bun:test";
+import { expect, it, spyOn } from "bun:test";
 import { FakeHcCore } from "../../../../packages/hc/core.fake.ts";
+import { CoreAttachSession } from "../../herdr-core/attach-session.ts";
 import { NativeHcConnection } from "./native-hc.ts";
+
+it("credits each small native terminal frame as it arrives unless the viewer pauses", async () => {
+  const original = new FakeHcCore();
+  const closed = Promise.withResolvers<null>();
+  const start = Promise.withResolvers<void>();
+  const first = Promise.withResolvers<void>();
+  const second = Promise.withResolvers<void>();
+  const terminal = { address: "t1", argv: [], cols: 80, rows: 24, created_ms: 1, cwd: "/", labels: {}, screen: "exact", state: "live" };
+  async function* frames() {
+    await start.promise;
+    for (const data of ["first", "second"]) {
+      yield { kind: "data" as const, bytes: Buffer.from(data) };
+    }
+    await closed.promise;
+  }
+  const client = new NativeHcConnection(() => original.transport(), "/test/socket", () => false, async () => ({
+    hello: { core: { id: "fake0000" }, features: [] },
+    async call() { throw new Error("Unexpected call"); },
+    async subscribe() { throw new Error("Unexpected subscription"); },
+    async attach() {
+      return {
+        result: { channel: 1, terminal, automatic_input: false, resize_notifications: false },
+        frames: frames(), closed: closed.promise, async close() { closed.resolve(null); },
+        write() {}, answer() {}, resize() {}, focus() {}, facts() {},
+      };
+    },
+    close() {},
+  }));
+  using opening = spyOn(client, "open");
+  const session = new CoreAttachSession({
+    hc: client, terminal: terminal.address, cols: terminal.cols, rows: terminal.rows,
+    onData(data, source) {
+      if (source === "display-query") return;
+      if (data.endsWith("first")) first.resolve();
+      if (data === "second") second.resolve();
+    },
+    onPaintEnd() {}, onExit() {},
+  });
+  try {
+    const { channel } = await (opening.mock.results[0]!.value as ReturnType<typeof client.open>);
+    using credit = spyOn(channel, "credit");
+    session.pause();
+    start.resolve();
+    await first.promise;
+    expect(credit).not.toHaveBeenCalled();
+    session.resume();
+    expect(credit.mock.calls).toEqual([[5]]);
+    await second.promise;
+    expect(credit.mock.calls).toEqual([[5], [6]]);
+  } finally {
+    session.kill();
+    await session.exited;
+    client.close();
+  }
+});
 
 it("refuses an old core before opening a native SDK connection", async () => {
   const original = new FakeHcCore({ version: "0.1.22" });

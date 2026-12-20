@@ -219,6 +219,8 @@ export interface Channel {
   writeAutomatic: (payload: Uint8Array | string) => void;
   /** the viewer's grid; hc takes it as the terminal's size, this being the last active viewer */
   resize: (cols: number, rows: number) => void;
+  /** This channel waits for credit before reading the next frame. Return credit immediately unless paused. */
+  readonly creditPerFrame?: boolean;
   credit: (bytes: number) => void;
   /** the viewer gained or lost focus: gaining it makes this viewer the active one */
   focus: (focused: boolean) => void;

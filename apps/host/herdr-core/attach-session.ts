@@ -502,7 +502,8 @@ export class CoreAttachSession {
 
   private settle(): void {
     if (this.paused || !this.channel || this.owed === 0) return;
-    if (this.owed >= CREDIT_BATCH_BYTES) {
+    // Native SDK iterators wait for each frame's credit. They cannot fill a batch while waiting.
+    if (this.channel.creditPerFrame || this.owed >= CREDIT_BATCH_BYTES) {
       this.flushCredit();
       return;
     }

@@ -68,6 +68,7 @@ function streamChannel(client: LocalCore, stream: Stream, frames: AsyncIterable<
   void consume();
   return {
     id, automaticInput: !!view?.result.automatic_input && client.hello.features.includes("automatic_input"),
+    creditPerFrame: true,
     write: payload => view?.write(payload),
     writeAutomatic: payload => view?.answer(typeof payload === "string" ? encoder.encode(payload) : payload),
     resize: (cols, rows) => view?.resize(cols, rows),
