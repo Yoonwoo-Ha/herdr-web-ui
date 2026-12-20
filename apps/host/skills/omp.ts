@@ -3,7 +3,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type { CommandForm, SlashCommand } from "../../../packages/protocol/protocol.ts";
 import type { AgentCommandContext, AgentCommandSource } from "./index.ts";
 import { SkillIgnore } from "../agents/common/skill-ignore.ts";
-import { description, environRecord, plainObject, readFrontmatter, readSkillText, walkSkills } from "./walk.ts";
+import { bodyWithoutFrontmatter, description, environRecord, plainObject, readFrontmatter, readSkillText, walkSkills } from "./walk.ts";
 
 /**
  * Builtins follow omp's own registry, can1357/oh-my-pi 53a0377db6845e0dae606146130766ec92d407fd
@@ -87,9 +87,6 @@ function files(directory: string, recursive = false): string[] {
 }
 // Foreign tools whose ~/ config omp treats as opt-in (capability/index.ts FOREIGN_USER_PROVIDERS).
 const FOREIGN_USER_PROVIDERS: ReadonlySet<string> = new Set(["cursor", "codex", "claude", "claude-plugins", "gemini", "opencode", "windsurf", "github"]);
-// only blanks after the opening `---`: `\s*` there made an unclosed header quadratic (walk.ts)
-const FRONTMATTER = /^\uFEFF?---[ \t]*\r?\n[\s\S]*?\r?\n---(?:\s*\r?\n|$)/;
-
 /** extensibility/skills.ts skillNamespace: the plugin, else the directory owning `skills/`, else the provider. */
 function skillNamespace(path: string, plugin: string | undefined, provider: string): string {
   let root = plugin;
@@ -108,7 +105,7 @@ interface Admitted { readonly raw: string; readonly path: string; readonly field
 /** Same content: identical body and frontmatter, as extensibility/skills.ts compares them. */
 function identical(left: Admitted, right: Admitted): boolean {
   try {
-    return Bun.deepEquals(left.fields, right.fields) && readSkillText(left.path).replace(FRONTMATTER, "") === readSkillText(right.path).replace(FRONTMATTER, "");
+    return Bun.deepEquals(left.fields, right.fields) && bodyWithoutFrontmatter(readSkillText(left.path)) === bodyWithoutFrontmatter(readSkillText(right.path));
   } catch { return false; }
 }
 

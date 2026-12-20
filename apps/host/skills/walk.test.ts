@@ -5,7 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { paneCommands } from "../panes/command-catalog.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
-import { ancestorsToRepoRoot, createWalkBudget, customCommands, customCommandSteps, readFrontmatter, walkSkills, walkSkillSteps } from "./walk.ts";
+import { ancestorsToRepoRoot, bodyWithoutFrontmatter, createWalkBudget, customCommands, customCommandSteps, readFrontmatter, walkSkills, walkSkillSteps } from "./walk.ts";
 import { source as claude } from "./claude.ts";
 import { source as devin } from "./devin.ts";
 import type { WalkRules } from "./walk.ts";
@@ -217,6 +217,24 @@ describe("shared skill walk", () => {
     put(join(root, "bad.md"), "---\ndescription: [\n---\n");
     expect(readFrontmatter(join(root, "bad.md"))).toBeNull();
     expect(readFrontmatter(join(root, "absent.md"))).toBeNull();
+  });
+
+  it("splits BOM-prefixed CRLF frontmatter once and preserves the raw body", () => {
+    const root = temp();
+    const path = join(root, "SKILL.md");
+    const markdown = "\uFEFF---\r\nname: crlf\r\ndescription: Present\r\n---\r\nBody\r\nsecond line\r\n";
+    put(path, markdown);
+    expect(readFrontmatter(path)).toEqual({ name: "crlf", description: "Present" });
+    expect(bodyWithoutFrontmatter(markdown)).toBe("Body\r\nsecond line\r\n");
+  });
+
+  it("does not treat an unclosed BOM-prefixed CRLF header as frontmatter", () => {
+    const root = temp();
+    const path = join(root, "SKILL.md");
+    const markdown = "\uFEFF---\r\nname: unfinished\r\ndescription: Present\r\n";
+    put(path, markdown);
+    expect(readFrontmatter(path)).toBeNull();
+    expect(bodyWithoutFrontmatter(markdown)).toBe(markdown);
   });
 
   it("reads a bounded prefix of regular files only, so a huge or device skill cannot stall discovery", () => {

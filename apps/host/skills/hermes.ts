@@ -3,7 +3,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import type { CommandForm, SlashCommand } from "../../../packages/protocol/protocol.ts";
 import { hermesHome as resolveHermesHome, platformHermesHome } from "../agents/hermes/hermes-home.ts";
 import type { AgentCommandContext, AgentCommandSource } from "./index.ts";
-import { canonicalFile as canonical, environRecord, plainObject, readFrontmatter, readSkillText } from "./walk.ts";
+import { bodyWithoutFrontmatter, canonicalFile as canonical, environRecord, plainObject, readFrontmatter, readSkillText } from "./walk.ts";
 
 // Hermes 0.21.5 CommandDefs at 354724fb085162678964c116ceb4c40fc57c717c; Chat-usable builtins and CLI aliases.
 // Gateway-only and terminal-only commands are omitted; CORE_NAMES retains the full core set for discover() collisions.
@@ -223,7 +223,7 @@ function discover(ctx: AgentCommandContext): SlashCommand[] {
       let description = typeof skill.fields.description === "string" ? skill.fields.description.trim() : "";
       if (!description) {
         try {
-          const body = readSkillText(skill.path).replace(/^\uFEFF?---[ \t]*\r?\n[\s\S]*?\r?\n---(?:\s*\r?\n|$)/, "");
+          const body = bodyWithoutFrontmatter(readSkillText(skill.path));
           description = body.split(/\r?\n/).find((line) => line.trim() && !line.trim().startsWith("#"))?.trim().slice(0, 80) ?? "";
         } catch { continue; }
       }
