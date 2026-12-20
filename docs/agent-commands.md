@@ -224,15 +224,40 @@ Messages in Chat carry no rewind action: an agent's own `/rewind` runs in the pa
 outside the store. Resume opens a new tab with the agent's own resume flag, only where that flag is
 cited in the code; a row without one has no Resume button.
 
-## Starting an agent with a first message
+## Choosing a model
 
-New workspace and New tab pass a model and an effort only where the agent's launch takes them
-(Claude Code and Codex); every other agent starts with its own configuration. Claude Code's
-Ultracode switch adds `--settings '{"ultracode":true}'` when on and nothing when off; on a Windows PC
-the same text goes as the path of a file holding it
-([`claude-settings-file.ts`](../apps/host/agents/claude/claude-settings-file.ts)). A resumed session starts with the
-agent's resume flag alone. The bridge checks launch arguments by the dialog's rules in
-`packages/protocol/launch-rules.ts`.
+**Settings → Models** saves a default for each agent. **New workspace**, **New tab** and
+**New worktree** can override it for one launch. **Default** omits the flag. Resume uses the
+agent's resume arguments and leaves these preferences alone.
+
+| Selection | Source | Value sent |
+| --- | --- | --- |
+| New native session | `GET /api/agents/models` on the selected PC | A launch ID or a manually entered ID, using the agent's own flags |
+| Running native session | `GET /api/pane/model` | One listed ID and the binding returned with that list |
+| FAP thread | The confirmed harness's `models` and the thread's `config` events | A model or reasoning level through the thread operation the link advertises |
+
+The launch capabilities and flags live in [agentLaunchMode.ts](../apps/web/src/lib/agentLaunchMode.ts).
+A driver can supply a launch list with `models` and a separate live control with `model` in
+[agent-driver.ts](../apps/host/agents/agent-driver.ts). Keep the two IDs separate when the agent
+does. Claude Code accepts an alias at launch and reports the resolved model ID in the transcript.
+Antigravity lists model and level combinations at launch and takes a model slug in its live picker.
+The [shared picker](../apps/web/src/components/ModelPicker.tsx) shows the full ID when names
+collide. A provider filter narrows the list within the current agent. Typing searches the whole
+list. An exact ID appears first. Stars are local to this browser, server, PC and agent.
+
+On a keyboard, use **↑** and **↓** to browse, **Shift+Enter** on a model to toggle its star,
+and **Enter** to select it. On a wide screen **←** and **→** move between the provider,
+model and reasoning columns. Picking a launch model moves focus to its available levels.
+In a running session, each choice closes the picker while the agent confirms the change.
+
+A model's reported efforts narrow the launch choices to levels the CLI accepts. If a new pick
+doesn't support the previous level, the selector returns to **Default**. DeepSeek Harness stores
+an explicit effort for later sessions, including sessions outside Ovis. Claude Code's Ultracode
+switch adds `--settings '{"ultracode":true}'` when on. On Windows the bridge passes the path
+to a [settings file](../apps/host/agents/claude/claude-settings-file.ts) with that content.
+The bridge validates launches using [launch-rules.ts](../packages/protocol/launch-rules.ts).
+
+## Starting an agent with a first message
 
 Codex takes a first message as its own argument after `--`. Every other agent gets it through the
 bridge's pending record (`first_message`), sent once when the agent is ready. Only the page that

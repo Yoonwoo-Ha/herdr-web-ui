@@ -3,13 +3,12 @@ import { ArrowUpDown, BookOpen, CalendarClock, Check, ChevronDown, ChevronRight,
 
 import type { AgentCatalogRow } from "../../../../packages/protocol/agent-catalog.ts";
 import type { AgentSkill, AgentSkillsChange, AgentSkillsResponse } from "../../../../packages/protocol/agent-skills.ts";
-import type { AgentModelChoice, AgentModelsMissing } from "../../../../packages/protocol/agent-models.ts";
 import type { AgentIntegration, CLIProxyStatus, ProviderUsage, UsageProviderId } from "../../../../packages/protocol/protocol.ts";
 import type { UsageLoginRequest } from "../../../../packages/protocol/usage-login.ts";
 
 type FollowedSignIn = Extract<UsageLoginRequest, { provider: "claude" | "codex" }>;
 import { agentsPage, signInState, type AgentsPageRow } from "../lib/agentsPage.ts";
-import { CLAUDE_LAUNCH_MODES, CODEX_LAUNCH_MODES, claudeModeName, codexModeName, launchChoiceFault, modelDraftAfterSync, modelSuggestions, type ClaudeLaunchMode, type CodexLaunchMode } from "../lib/agentLaunchMode.ts";
+import { CLAUDE_LAUNCH_MODES, CODEX_LAUNCH_MODES, claudeModeName, codexModeName, type ClaudeLaunchMode, type CodexLaunchMode } from "../lib/agentLaunchMode.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { changeAgentSkills, cliProxyRequest, fetchAgentCatalog, fetchAgentSkills } from "../lib/api.ts";
 import { copyText } from "../lib/clipboard.ts";
@@ -42,85 +41,6 @@ export interface AgentsSettingsProps {
   onOpenGuide: () => void;
   /** `accounts`: only the plan accounts no listed agent signs in to, with the hub (Settings → Usage); else the agents */
   view?: "agents" | "accounts";
-}
-
-/** the model picker's last choice, a name typed in the box instead: a model name holds no space, so none is this */
-const OTHER_MODEL = " other";
-
-/**
- * One agent's launch defaults on one row, as Settings → Models lists them: the model a new agent starts with and its
- * effort. New workspace and New tab fill them in, still changeable there; empty leaves them to the agent.
- */
-export function LaunchDefaultRow({ agent, name, mark, model, effort, efforts, onModel, onEffort, onReset }: { agent: string; name: string; mark: ReactNode; model: string; effort: string; efforts: readonly string[]; onModel: (model: string) => void; onEffort: (effort: string) => void; onReset: () => void }) {
-  const t = useT();
-  const { fetchAgentModels } = useMachineApi();
-  const [draft, setDraft] = useState(model);
-  useEffect(() => { setDraft((current) => modelDraftAfterSync(agent, current, model)); }, [agent, model]);
-  // the models the agent itself lists (GET /api/agents/models), those a launch takes; else the names it is known to
-  // take (Claude's aliases); null while unread or where there are none, and the box stays
-  const [listed, setListed] = useState<readonly AgentModelChoice[] | null>(null);
-  // why the agent lists none, where the user can change it: said in one line under the row's name
-  const [missing, setMissing] = useState<AgentModelsMissing | null>(null);
-  // a search draws every page at once: asking starts the agent on the PC, so a row asks only when its page is open
-  const searching = useContext(SettingsQuery).length > 0;
-  useEffect(() => {
-    if (searching) return;
-    const abort = new AbortController();
-    const known = modelSuggestions(agent).map((id) => ({ id, label: id }));
-    setListed(null);
-    setMissing(null);
-    const take = (models: readonly AgentModelChoice[], why: AgentModelsMissing | null = null): void => {
-      const usable = models.filter((choice) => launchChoiceFault(agent, { model: choice.id }) === null);
-      if (abort.signal.aborted) return;
-      setListed(usable.length > 0 ? usable : known.length > 0 ? known : null);
-      setMissing(why);
-    };
-    fetchAgentModels(agent, abort.signal).then((answer) => typeof answer === "string" ? take([], answer) : take(answer?.models ?? []), () => take([]));
-    return () => abort.abort();
-  }, [agent, fetchAgentModels, searching]);
-  // once the box is typed in, it stays a box: a list that arrives late does not take the field from under the typing
-  const [typing, setTyping] = useState(false);
-  // picking Other model swaps the select for the box: the keyboard goes with it, as it does not when a row first loads
-  const box = useRef<HTMLInputElement>(null);
-  const [toBox, setToBox] = useState(false);
-  useEffect(() => { if (toBox) { box.current?.focus(); setToBox(false); } }, [toBox]);
-  const picking = listed !== null && !typing && (model === "" || listed.some((choice) => choice.id === model));
-  const invalid = launchChoiceFault(agent, { model: draft }) === "model";
-  const suggestions = listed?.map((choice) => choice.id) ?? modelSuggestions(agent);
-  const modelId = `settings-${agent}-launch-model`;
-  return (
-    <SettingsRow mark={mark} label={name} keywords={[t("Model"), ...(efforts.length > 0 ? [t("Effort")] : [])].join(" ")} htmlFor={modelId} wide resetAlso={{ changed: model !== "" || effort !== "" || draft !== "", restore: () => { setDraft(""); onReset(); } }}
-      condition={invalid ? <span id={`${modelId}-error`} className="settings-condition" role="alert">{t("One model name, without spaces.")}</span>
-        : missing !== null ? <span className="settings-condition models-missing text-text-dim">{missing === "not_installed" ? t("Not installed") : t("Sign in to {agent} to see its models", { agent: name })}</span> : undefined}>
-      <span className="models-controls grid grid-cols-[minmax(0,12rem)_minmax(0,11.5rem)] [@media(max-width:640px)]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] [@media(max-width:640px)]:w-full gap-2 min-w-0">
-        {picking ? <SettingsSelect id={modelId} aria-label={`${name} · ${t("Model")}`} value={model} onChange={(event) => {
-          if (event.target.value === OTHER_MODEL) { setTyping(true); setToBox(true); return; }
-          setDraft(event.target.value);
-          onModel(event.target.value);
-        }}>
-          <option value="">{t("Model")}: {t("Default")}</option>
-          {listed.map((choice) => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
-          <option value={OTHER_MODEL}>{t("Other model…")}</option>
-        </SettingsSelect> : <input ref={box} id={modelId} className="input models-input w-full min-w-0" value={draft} placeholder={`${t("Model")}: ${t("Default")}`} aria-label={`${name} · ${t("Model")}`}
-          list={suggestions.length > 0 ? `${modelId}-list` : undefined} aria-invalid={invalid || undefined} aria-describedby={invalid ? `${modelId}-error` : undefined}
-          spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off"
-          onChange={(event) => {
-            const next = event.target.value;
-            setDraft(next);
-            setTyping(true);
-            if (launchChoiceFault(agent, { model: next }) === null && next.trim() !== model) onModel(next.trim());
-          }}
-          // an emptied box goes back to the agent's list
-          onBlur={() => { if (draft.trim() === "") setTyping(false); }} />}
-        {suggestions.length > 0 && <datalist id={`${modelId}-list`}>{suggestions.map((alias) => <option key={alias} value={alias} />)}</datalist>}
-        {/* an agent whose launch takes no effort level gets no effort choice: its cell stays, so the model boxes line up */}
-        {efforts.length > 0 ? <SettingsSelect aria-label={`${name} · ${t("Effort")}`} value={effort} onChange={(event) => onEffort(event.target.value)}>
-          <option value="">{t("Effort")}: {t("Default")}</option>
-          {efforts.map((level) => <option key={level} value={level}>{t("Effort")}: {level}</option>)}
-        </SettingsSelect> : <span aria-hidden="true" />}
-      </span>
-    </SettingsRow>
-  );
 }
 
 /** Whether a pi this PC's server starts asks before each shell command (apps/host/approvals/pi.ts). */

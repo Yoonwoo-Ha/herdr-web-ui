@@ -12,6 +12,7 @@ import { clockOffsetMs, endedSummary, formatElapsed, runGoing, spanMs } from "..
 import { formatTokens } from "../lib/compose.ts";
 import { planWaves } from "../lib/plan.ts";
 import { useT } from "../lib/i18n.ts";
+import { modelText } from "../lib/modelName.ts";
 import { useLiveElapsedRef } from "../lib/liveClock.ts";
 import { useVisibleAnimation } from "../lib/visibleAnimation.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
@@ -156,14 +157,14 @@ export function BackgroundTasks({ paneId, count, omo, subagents = false, plan = 
     const Icon = ICONS[task.status];
     const meta = joinMeta([
       task.status !== "running" && task.status !== "completed" ? words[task.status] : null,
-      task.category, task.model, elapsedMeta(task.started_at, task.ended_at, task.status === "running", offset),
+      task.category, modelText(task.model), elapsedMeta(task.started_at, task.ended_at, task.status === "running", offset),
       task.turns === null ? null : t(task.turns === 1 ? "{n} turn" : "{n} turns", { n: task.turns }),
       task.tool_calls === null ? null : t(task.tool_calls === 1 ? "{n} tool call" : "{n} tool calls", { n: task.tool_calls }),
       task.tokens === null ? null : t("{n} tokens", { n: formatTokens(task.tokens) }),
     ]);
     const main = <span className="bg-task-main">
       <span className="bg-task-title">{task.title}<span className="sr-only"> ({words[task.status]})</span></span>
-      {meta.length > 0 && <span className="bg-task-meta">{meta}</span>}
+      {meta.length > 0 && <span title={task.model ?? undefined} className="bg-task-meta">{meta}</span>}
     </span>;
     if (task.status === "running") {
       return <li key={key} className={`bg-task is-${task.status} is-openable`}>

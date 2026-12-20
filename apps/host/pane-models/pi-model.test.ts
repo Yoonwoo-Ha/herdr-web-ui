@@ -96,6 +96,13 @@ describe("pi model control", () => {
     expect(await piModelControl(pane(), target(socket)).read()).toBeNull();
   });
 
+  it("offers the one available model when pi runs another model outside its new scope", async () => {
+    const { socket } = bridge(() => Response.json({ ...STATE, models: [STATE.models[1]!] }));
+    const state = await piModelControl(pane(), target(socket)).read();
+    expect(state?.models.map((model) => model.id)).toEqual(["ollama/org/qwen:7b"]);
+    expect(state?.current.model).toBe("anthropic/claude-sonnet");
+  });
+
   it("has no control without a bridge, with one from before the model routes, or one answering for another pi", async () => {
     expect(await piModelControl(pane(), async () => null).read()).toBeNull();
     const older = bridge(() => Response.json({ ok: false, error: "not_found" }, { status: 404 }));

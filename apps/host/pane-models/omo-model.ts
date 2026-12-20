@@ -4,9 +4,10 @@
  * `set_model` (this session only, on a terminal endpoint) and `set_thinking_level` with `scope: "turn"` (this session
  * only, as `/efforts` sends it in command-data-send.ts) to change. A model is named `<provider>/<id>`.
  */
-import type { PaneModelChoice, PaneModelState } from "../../../packages/protocol/pane-model.ts";
+import { providerModelState } from "./provider-models.ts";
+import type { ModelChange, PaneModelState } from "../../../packages/protocol/pane-model.ts";
 import { omoControlCall } from "../agents/omo/omo-control.ts";
-import { ModelChangeFailed, type MayWrite, type ModelChange, type ModelControl } from "../agents/common/model-control.ts";
+import { ModelChangeFailed, selectableModels, type MayWrite, type ModelControl } from "../agents/common/model-control.ts";
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -29,24 +30,20 @@ const modelId = (model: unknown): string | null => {
 
 type SessionBinding = (id: string | null, path: string | null) => string;
 
-/** The models and levels OmO offers and the ones its session runs; null when it offers nothing to choose. */
-async function omoModelState(socket: string, bind?: SessionBinding): Promise<PaneModelState | null> {
+/** The models and levels OmO offers and the ones its session runs. */
+async function omoModelState(socket: string, bind?: SessionBinding): Promise<PaneModelState> {
   const [available, state] = await Promise.all([call(socket, { type: "get_available_models" }), call(socket, { type: "get_state" })]);
   const listed = isObject(available) && Array.isArray(available["models"]) ? available["models"] : [];
-  const models = listed.flatMap((model): (PaneModelChoice & { levels: unknown })[] => {
+  const models = listed.flatMap((model) => {
     const id = modelId(model);
-    return id === null ? [] : [{ id, label: text((model as Json)["name"]) ?? id, levels: (model as Json)["supportedThinkingLevels"] }];
+    if (id === null || !isObject(model)) return [];
+    const levels = model["supportedThinkingLevels"];
+    return [{ id, label: text(model["name"]) ?? id, levels: Array.isArray(levels) ? levels.filter((level): level is string => typeof level === "string") : [] }];
   });
-  const current = isObject(state) ? modelId(state["model"]) : null;
-  const levels = models.find((model) => model.id === current)?.levels;
-  // a model without reasoning offers only "off" (rpc.md, get_available_thinking_levels)
-  const efforts = Array.isArray(levels) && levels.length > 1 ? levels.flatMap((level) => typeof level === "string" ? [{ id: level, label: level }] : []) : [];
-  if (models.length < 2 && efforts.length === 0) return null;
-  return {
-    ...(bind && isObject(state) && { binding: bind(text(state["sessionId"]), text(state["sessionFile"])) }),
-    via: "omo", models: models.map(({ id, label }) => ({ id, label })), efforts,
-    current: { model: current, effort: isObject(state) ? text(state["thinkingLevel"]) : null },
-  };
+  const current = isObject(state) ? state : {};
+  const result = providerModelState("omo", models, { model: modelId(current["model"]), effort: text(current["thinkingLevel"]) });
+  if (bind && isObject(state)) result.binding = bind(text(state["sessionId"]), text(state["sessionFile"]));
+  return result;
 }
 
 async function changeOmoModel(socket: string, change: ModelChange, mayWrite: MayWrite): Promise<void> {
@@ -60,9 +57,9 @@ async function changeOmoModel(socket: string, change: ModelChange, mayWrite: May
 
 /** The model controls of the OmO terminal whose control socket is `socket`; a change asks `mayWrite` right before it goes. */
 export function omoModelControl(socket: string, mayWrite: MayWrite = () => true, bind?: SessionBinding): ModelControl {
-  return {
+  return selectableModels({
     // a socket that did not answer is no path to change the model through, as one that is not there
     read: () => omoModelState(socket, bind).catch((error: unknown) => { if (error instanceof ModelChangeFailed) return null; throw error; }),
     change: (change) => changeOmoModel(socket, change, mayWrite),
-  };
+  });
 }

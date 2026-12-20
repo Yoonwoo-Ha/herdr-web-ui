@@ -5,28 +5,15 @@ import type { PaneModelState } from "../../../../packages/protocol/pane-model.ts
 import type { ConversationMetadata } from "../../../../packages/protocol/protocol.ts";
 import * as api from "../lib/api.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
+import { beginSessionMove, observePaneSessions, paneSessionEvents } from "../lib/liveSessions.ts";
+import { MachineContext } from "../lib/machineContext.tsx";
 import { PaneShownContext } from "../lib/paneSubmitContext.ts";
 import { SettingsProvider } from "../lib/settings.ts";
-import { CHANGE_DEADLINE_MS, ModelSwitch, reportedModelName, rowNames, usePaneModel } from "./ComposerModel.tsx";
+import { ModelSwitch } from "./ComposerModel.tsx";
+import { CHANGE_DEADLINE_MS, usePaneModel } from "../lib/usePaneModel.ts";
 
 const PANE = "w9:p1";
 const NINE = ["Opus 5.5", "Sonnet 5", "Haiku 5", "Opus 5", "Sonnet 4.8", "Opus 4.7", "Haiku 4.6", "Sonnet 4.6", "Opus 4.5"].map((label) => ({ id: label.toLowerCase().replaceAll(" ", "-"), label }));
-
-it("draws a Claude model's row without the maker's word its mark shows, unless two rows would then read the same", () => {
-  const names = rowNames([{ id: "team/claude-opus-4-7", label: "Claude Opus 4.7" }, { id: "team/claude-sonnet-4-5", label: "Claude Sonnet 4.5" }, { id: "other/claude-sonnet-4-5", label: "Sonnet 4.5" },
-    { id: "gpt-6-sol", label: "GPT-6-Sol" }, { id: "claude-x", label: "Claude" }]);
-  expect([...names.values()]).toEqual(["Opus 4.7", "Claude Sonnet 4.5", "Sonnet 4.5", "GPT-6-Sol", "Claude"]);
-});
-
-it.each([
-  ["by the name known for its id", "claude-opus-5-5", "Opus 5.5"],
-  ["by the name the agent lists it by, where the agent spells it with its provider and no name is known for the id", "axwith/gpt-6.1-terra", "GPT-6.1 Terra (axwith)"],
-  ["by its id as received, where the agent lists no such model", "other/model", "other/model"],
-  ["by its id as received, where two providers' models end in that id", "shared-9", "shared-9"],
-] as const)("the pill names a model the conversation reports %s", (_name, id, name) => {
-  const offered = [{ id: "team/claude-opus-5-5", label: "Claude Opus 5.5" }, { id: "teamproxy/axwith/gpt-6.1-terra", label: "GPT-6.1 Terra (axwith)" }, { id: "one/shared-9", label: "Shared 9 (one)" }, { id: "two/shared-9", label: "Shared 9 (two)" }];
-  expect(reportedModelName(id, offered).text).toBe(name);
-});
 
 describe("the composer's model switch", () => {
   let page: Page;
@@ -77,7 +64,7 @@ describe("the composer's model switch", () => {
     reads = 0;
     spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
       const { pathname } = new URL(input instanceof Request ? input.url : String(input), "http://localhost/");
-      if (pathname !== "/api/pane/model") return new Response(null, { status: 404 });
+      if (!pathname.endsWith("/pane/model")) return new Response(null, { status: 404 });
       if (init?.method !== "POST") {
         reads += 1;
         const asked = structuredClone(agent);
@@ -115,8 +102,8 @@ describe("the composer's model switch", () => {
   const menu = () => document.querySelector<HTMLElement>(".composer-model-menu");
   const all = (selector: string) => [...(menu()?.querySelectorAll<HTMLElement>(selector) ?? [])];
   const side = () => menu()?.getAttribute("data-side");
-  const models = () => all('.composer-model-models [role="menuitemradio"]');
-  const efforts = () => all('.composer-model-efforts [role="menuitemradio"]');
+  const models = () => all('.composer-model-models [role="radio"]');
+  const efforts = () => all('.composer-model-efforts [role="radio"]');
   const names = (rows: HTMLElement[]) => rows.map((row) => row.textContent);
   const checks = (rows: HTMLElement[]) => rows.map((row) => [row.textContent, row.getAttribute("aria-checked")]);
   const field = () => all("input")[0] as HTMLInputElement;
@@ -226,6 +213,89 @@ describe("the composer's model switch", () => {
     await act(async () => old.resolve());
     expect(pill().textContent).toBe("sonnet low");
     expect(changes).toBe(0);
+  });
+
+  it("discards an outstanding write when switching PCs with the same pane and agent IDs", async () => {
+    const pc = (machine: string) => page.render(<MachineContext.Provider value={machine}>
+      <SettingsProvider><Pill kind="pi" status="idle" /></SettingsProvider>
+    </MachineContext.Provider>);
+    await pc("one");
+    await press(pill());
+    const first = Promise.withResolvers<void>();
+    holds = first.promise;
+    await press(models()[1]);
+    expect(pill().getAttribute("aria-busy")).toBe("true");
+    agent = { ...agent, current: { model: "opus", effort: "low" }, binding: "other-pc" };
+    await pc("two");
+    await until(() => switches() === 1 && pill().textContent === "opus low");
+    await act(async () => first.resolve());
+    expect(pill().textContent).toBe("opus low");
+    expect(pill().getAttribute("aria-busy")).toBeNull();
+  });
+
+  it("holds a stale pick through a runtime move until a fresh roster is observed", async () => {
+    const machine = "moving-pc";
+    const observe = (lifetime: string) => observePaneSessions([{ id: machine, snapshot: { herdr_lifetime: lifetime,
+      panes: [{ pane_id: PANE, terminal_id: "same", agent: "pi", agent_session: null }] } }], paneSessionEvents());
+    const render = () => page.render(<MachineContext.Provider value={machine}>
+      <SettingsProvider><Pill kind="pi" status="idle" /></SettingsProvider>
+    </MachineContext.Provider>);
+    observe("first");
+    try {
+      await render();
+      await press(pill());
+      beginSessionMove(machine);
+      await press(models()[1]);
+      expect(changes).toBe(0);
+      const before = reads;
+      await render();
+      expect(switches()).toBe(0);
+      expect(reads).toBe(before);
+      observe("second");
+      await render();
+      await until(() => switches() === 1);
+      expect(reads).toBeGreaterThan(before);
+    } finally {
+      observePaneSessions([{ id: machine, snapshot: { panes: [] } }], paneSessionEvents());
+    }
+  });
+
+  it("discards the late response to a pick after the host replaces the binding", async () => {
+    agent = { ...agent, binding: "original" };
+    const posted = spyOn(api, "changePaneModel");
+    await open();
+    const pending = Promise.withResolvers<void>();
+    holds = pending.promise;
+    await press(models()[1]);
+    agent = { ...agent, binding: "replacement", current: { model: "opus", effort: "low" } };
+    await show("done");
+    await until(() => pill().textContent === "opus low");
+    await act(async () => { pending.resolve(); await posted.mock.results[0]!.value; });
+    expect(pill().textContent).toBe("opus low");
+    expect(pill().getAttribute("aria-busy")).toBeNull();
+  });
+
+  it("does not overwrite a newer transcript with a late confirmation", async () => {
+    const pending = Promise.withResolvers<void>();
+    holds = pending.promise;
+    await open();
+    await press(models()[1]);
+    reports = { model: "newer-report", reasoning_effort: "medium" };
+    await show("done");
+    await act(async () => pending.resolve());
+    await until(() => pill().getAttribute("aria-busy") === null);
+    expect(pill().textContent).toBe("newer-report medium");
+  });
+
+  it("distinguishes identical labels by provider and sends only the selected ID", async () => {
+    agent = { ...agent, via: "pi", current: { model: "one/twin", effort: "high" },
+      models: [{ id: "one/twin", label: "Twin" }, { id: "two/twin", label: "Twin" }] };
+    await open(undefined, "pi");
+    expect(models().map((row) => row.getAttribute("aria-label"))).toEqual(["Twin · one/twin", "Twin · two/twin"]);
+    expect(all(".composer-model-detail").map((row) => row.textContent)).toEqual(["one/twin", "two/twin"]);
+    await press(models()[1]);
+    await until(() => posted.length === 1);
+    expect(posted[0]).toEqual({ pane_id: PANE, model: "two/twin" });
   });
 
   it("shows nothing of what one agent answered once the pane runs another agent", async () => {
@@ -396,6 +466,18 @@ describe("the composer's model switch", () => {
     expect(document.querySelectorAll(".composer-model-menu").length).toBe(0);
   });
 
+  it("leaves a keyboard's final IME keystroke to the search field, even after compositionend", async () => {
+    await open();
+    await page.type(field(), "sonnet");
+    for (const key of ["Enter", "ArrowDown", "Escape"]) {
+      await act(async () => {
+        field().dispatchEvent(new page.window.KeyboardEvent("keydown", { key, keyCode: 229, bubbles: true, cancelable: true }) as unknown as Event);
+      });
+      expect(document.activeElement === field()).toBe(true);
+      expect(changes).toBe(0);
+    }
+  });
+
   it("opens nothing while a change is out, and answers a press on the busy pill with its spinner", async () => {
     let answer = (): void => {};
     holds = new Promise<void>((resolve) => { answer = resolve; });
@@ -422,33 +504,69 @@ describe("the composer's model switch", () => {
     expect([document.querySelectorAll(".composer-model-menu").length, pill().classList.contains("is-failed")]).toEqual([0, false]);
   });
 
-  it("searches only a list long enough to need it, and takes the first match on Enter", async () => {
-    await open();
-    expect(all("input").length).toBe(0);
-    await press(pill());
-    agent = { ...agent, models: NINE, current: { model: NINE[0]!.id, effort: "high" } };
-    await show("working");
-    await press(pill());
-    await until(() => menu() !== null);
-    await page.type(field(), "son");
-    await act(async () => { field().dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }) as unknown as Event); });
-    await until(() => pill().textContent === "sonnet-5 high");
+  const key = (name: string, shiftKey = false) => act(async () => {
+    document.activeElement?.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: name, shiftKey, bubbles: true, cancelable: true }) as unknown as Event);
   });
 
-  it("moves within a part with the arrows, and between the models and the levels with Tab", async () => {
+  it("focuses search even in a short list, and takes the first match on Enter", async () => {
     await open();
-    const key = (name: string, shiftKey = false) => act(async () => {
-      document.activeElement?.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: name, shiftKey, bubbles: true, cancelable: true }) as unknown as Event);
-    });
-    const at = () => document.activeElement?.tagName === "INPUT" ? "field" : document.activeElement?.textContent;
-    models()[0]!.focus();
-    const reached: Array<string | null | undefined> = [];
-    for (const [name, shiftKey] of [["ArrowDown"], ["Tab"], ["ArrowLeft"], ["ArrowRight"], ["Tab", true], ["ArrowUp"]] as const) {
-      await key(name, shiftKey);
+    expect(document.activeElement === field()).toBe(true);
+    await page.type(field(), "son");
+    expect(names(models())).toEqual(["Sonnet 5"]);
+    await key("Enter");
+    await until(() => pill().textContent === "sonnet high");
+  });
+
+  it("moves between sources, search, models and reasoning without applying the highlighted choice", async () => {
+    await open();
+    const at = () => document.activeElement === field() ? "field" : document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
+    const reached = [];
+    for (const name of ["ArrowLeft", "ArrowDown", "ArrowRight", "ArrowDown", "ArrowDown", "Tab", "ArrowUp", "ArrowLeft", "ArrowRight"]) {
+      await key(name);
       reached.push(at());
     }
-    // the levels are one row: Left and Right move along it as Up and Down do
-    expect(reached).toEqual(["Sonnet 5", "high", "low", "high", "Opus 5.5", "Sonnet 5"]);
+    expect(reached).toEqual(["All models", "Favorites", "field", "Opus 5.5", "Sonnet 5", "high", "low", "field", "high"]);
+    await key("Tab", true);
+    expect(at()).toBe("Opus 5.5");
+    expect(changes).toBe(0);
+  });
+
+  it("stars exact provider IDs across openings and searches every source without changing the running model", async () => {
+    agent = { ...agent, via: "pi", current: { model: "one/twin", effort: "high" },
+      models: [{ id: "one/twin", label: "Twin" }, { id: "two/twin", label: "Twin" }, { id: "openai/gpt-6", label: "GPT-6" }] };
+    await open(undefined, "pi");
+    const ids = () => models().map((row) => row.dataset.modelId);
+    const source = (name: string) => all(`.picker-sources button[aria-label="${name}"]`)[0];
+    await press(all(".picker-star")[1]);
+    await press(source("Favorites"));
+    expect(ids()).toEqual(["two/twin"]);
+    await press(source("OpenAI"));
+    expect(ids()).toEqual(["openai/gpt-6"]);
+    await page.type(field(), "Twin");
+    expect(ids()).toEqual(["one/twin", "two/twin"]);
+    await press(all(".picker-clear")[0]);
+    expect(ids()).toEqual(["openai/gpt-6"]);
+    await press(pill());
+    await press(pill());
+    await press(source("Favorites"));
+    expect(ids()).toEqual(["two/twin"]);
+    models()[0]!.focus();
+    await key("Enter", true);
+    expect(ids()).toEqual([]);
+    expect(all('[role="status"]')[0]?.textContent).toBe("Star a model to find it here.");
+    expect(document.activeElement === source("Favorites")).toBe(true);
+    expect(changes).toBe(0);
+  });
+
+  it("opens Favorites when the active model is starred and keeps All models one click away", async () => {
+    await open();
+    await press(all(".picker-star")[0]);
+    await press(pill());
+    await press(pill());
+    expect(checks(models())).toEqual([["Opus 5.5", "true"]]);
+    await press(all('.picker-sources [aria-label="All models"]')[0]);
+    expect(names(models())).toEqual(["Opus 5.5", "Sonnet 5"]);
+    expect(changes).toBe(0);
   });
 
   it.each([
@@ -620,20 +738,34 @@ describe("the composer's model switch", () => {
     await until(() => document.activeElement === menu());
   });
 
-  it("keeps Tab inside the phone sheet, which comes round from its last part to its first", async () => {
+  it("keeps Tab inside a phone sheet and leaves the software keyboard closed on open", async () => {
     page.window.innerWidth = 390;
     await open();
+    expect(document.activeElement === models()[0]).toBe(true);
     efforts()[1]!.focus();
-    await act(async () => {
-      document.activeElement?.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }) as unknown as Event);
-    });
-    expect(document.activeElement?.textContent).toBe("Opus 5.5");
+    await key("Tab");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("All models");
+    await key("Tab", true);
+    expect(document.activeElement === efforts()[1]).toBe(true);
+    await key("ArrowLeft");
+    expect(document.activeElement === efforts()[0]).toBe(true);
+    expect(changes).toBe(0);
   });
 
   it("says under a Claude Code's lists that it may keep the pick for its new sessions", async () => {
     agent = { ...agent, via: "claude" };
     await open();
     expect(all(".composer-model-foot").map((note) => note.textContent)).toEqual(["Claude Code may also keep what you pick as its default for new sessions."]);
+  });
+
+  it("presents two labeled groups inside a single phone sheet", async () => {
+    page.window.innerWidth = 390;
+    await open();
+    const [models, levels] = all('[role="radiogroup"]');
+    expect(models?.getAttribute("aria-label")).toBe("Model");
+    expect(document.getElementById(levels!.getAttribute("aria-labelledby")!)?.textContent).toBe("Reasoning");
+    expect(document.querySelectorAll('.composer-model-menu[role="dialog"]')).toHaveLength(1);
+    expect(all('[role="radio"][aria-checked="true"]')).toHaveLength(2);
   });
 
   it("is a bottom sheet on a phone, which its scrim closes", async () => {

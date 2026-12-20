@@ -467,7 +467,7 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
         onShowDevicesFromSearch={() => openFromSearch("environments", [DEVICES_SECTION])}
         machines={machines} pcSettings={pcSettings} pcSettingsError={pcSettingsError} onPcSettings={(patch) => void updatePcSettings(patch)} />;
       case "permissions": return <PermissionsPage watching={auth?.role === "watch"} />;
-      case "models": return <ModelsPage />;
+      case "models": return <ModelsPage watching={auth?.role === "watch"} />;
       case "usage": return <>
         <UsagePage watching={auth?.role === "watch"} machines={machines} />
         <AgentsSettings view="accounts" watching={auth?.role === "watch"} onLocalLogin={onUsageLogin} onOpenPane={onOpenPane} onOpenGuide={onClose} />

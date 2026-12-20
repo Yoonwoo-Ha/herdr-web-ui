@@ -5,7 +5,6 @@
  * Register and fixed terms follow ../i18n.ko.ts; a key another feature also uses goes there.
  */
 export const WORKSPACE_KO: Record<string, string> = {
-  "This launch only": "이번 실행에만",
   "Open": "열기",
   "Use folder {path}": "{path} 폴더 사용",
   "{n} more recent folders": "최근 폴더 {n}개 더",
@@ -54,13 +53,10 @@ export const WORKSPACE_KO: Record<string, string> = {
   "Starting {agent}… up to 60s": "{agent} 시작 중… 최대 60초",
   "Starting shell…": "셸 시작 중…",
   "Directory not found": "폴더를 찾을 수 없습니다",
-  "model, effort": "모델, 노력 수준",
-  "Empty: the agent's own model.": "비우면 에이전트 자체 모델을 씁니다.",
-  "Levels depend on the model.": "고를 수 있는 수준은 모델에 따라 다릅니다.",
-  "Saved as dsh-tui's default for every later session, outside Ovis too. A default set in dsh-tui's /settings wins over it.": "이후 모든 dsh-tui 세션의 기본값으로 저장되며 Ovis 밖에서도 적용됩니다. dsh-tui의 /settings에 정해 둔 기본값이 있으면 그 값이 우선합니다.",
+  "model, effort": "모델, 추론 강도",
   "Ultracode": "Ultracode",
   "Claude Code 2.1.284 or later": "Claude Code 2.1.284 이상",
-  "Dynamic workflows at any effort level. Needs Claude Code 2.1.284 or later.": "어느 노력 수준에서든 동적 워크플로를 실행합니다. Claude Code 2.1.284 이상이 필요합니다.",
+  "Dynamic workflows at any effort level. Needs Claude Code 2.1.284 or later.": "어떤 추론 강도에서든 동적 워크플로를 실행합니다. Claude Code 2.1.284 이상이 필요합니다.",
   "First message": "첫 메시지",
   "Sent to {agent} as it starts.": "{agent}가 시작할 때 함께 보냅니다.",
   "Queued for {agent}'s first turn: sent once it is ready, shown as a pending message until then.": "{agent}의 첫 턴에 보낼 메시지로 대기합니다. 준비되면 보내고, 그때까지 대기 중인 메시지로 표시됩니다.",

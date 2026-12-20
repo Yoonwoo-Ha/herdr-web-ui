@@ -1,10 +1,4 @@
-import type { PaneModelState } from "../../../../packages/protocol/pane-model.ts";
-
-export type ModelChange = { model: string } | { effort: string };
-
-export function offersChange(state: PaneModelState, change: ModelChange): boolean {
-  return "model" in change ? state.models.some(({ id }) => id === change.model) : state.efforts.some(({ id }) => id === change.effort);
-}
+import { hasModelChoice, type ModelChange, type PaneModelState } from "../../../../packages/protocol/pane-model.ts";
 
 export const AGENT_CHANGED = "The agent in this pane changed: pick again from its list";
 export const CHOICE_LOST = "That choice is not one the agent offers now.";
@@ -35,4 +29,22 @@ export interface CommandRefusal {
 export interface ModelControl {
   read(refresh?: boolean): Promise<PaneModelState | null>;
   change(change: ModelChange): Promise<void>;
+}
+
+/** Hide fixed lists, except on the read that confirms a write. A switch can leave no other choice. */
+export function selectableModels(control: ModelControl): ModelControl {
+  let confirming = false;
+  return {
+    async read(refresh) {
+      const afterChange = confirming;
+      confirming = false;
+      const state = await control.read(refresh);
+      if (!state || afterChange || state.efforts.length || hasModelChoice(state.models, state.current.model)) return state;
+      return null;
+    },
+    async change(change) {
+      await control.change(change);
+      confirming = true;
+    },
+  };
 }

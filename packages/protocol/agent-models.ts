@@ -1,11 +1,9 @@
-import type { PaneModelEffort } from "./pane-model.ts";
+import type { PaneModelChoice, PaneModelEffort } from "./pane-model.ts";
 
 export const AGENT_MODELS_PATH = "/api/agents/models";
 
-export interface AgentModelChoice {
-  id: string;
-  label: string;
-  /** Per-model efforts, when the agent reports them (Codex). */
+export interface AgentModelChoice extends PaneModelChoice {
+  /** Per-model efforts, when reported. Omit for agents that only list models. */
   efforts?: PaneModelEffort[];
 }
 

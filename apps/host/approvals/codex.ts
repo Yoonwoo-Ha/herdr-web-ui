@@ -28,11 +28,11 @@ import type { PaneContext } from "../../../packages/protocol/protocol.ts";
 import type { TaskOutcome } from "../../../packages/protocol/session-turn.ts";
 import { VIEW_CHOICE, parseViewerMessage, publishChoice, validViewerId, viewerSelection, type ViewerChoice } from "./codex-selection.ts";
 import { askOf, tokenContext, type CodexAsk, type ServedStatus, type ServedThreadSettings } from "./codex-status.ts";
-import { modelPage, type CodexModel } from "./codex-models.ts";
-import type { PaneModelState } from "../../../packages/protocol/pane-model.ts";
+import { readCodexModels, type CodexModel } from "./codex-models.ts";
+import type { ModelChange, PaneModelState } from "../../../packages/protocol/pane-model.ts";
 import type { ApprovalHub } from "./hub.ts";
 import { publishConversationDelta } from "../agents/common/conversation-delta.ts";
-import { APPROVAL_METHODS, codexAnswer, codexCard, COMMAND_MS, COMPLETED_KEPT, isObject, MODEL_PAGES, runsTurn, SOURCE, supportsCodexServer, tellOutside, text, type FileChange, type Json, type Refused, type ServedTurn, type ThreadBinding, type TurnEnd, type TurnShape } from "./codex-server-wire.ts";
+import { APPROVAL_METHODS, codexAnswer, codexCard, COMMAND_MS, COMPLETED_KEPT, isObject, runsTurn, SOURCE, supportsCodexServer, tellOutside, text, type FileChange, type Json, type Refused, type ServedTurn, type ThreadBinding, type TurnEnd, type TurnShape } from "./codex-server-wire.ts";
 import type { CodexServers } from "./codex-servers.ts";
 import { socketHandler } from "../platform/socket-handler.ts";
 import { executeCommand, type CommandAnswer } from "../agents/codex/codex-command.ts";
@@ -291,19 +291,10 @@ export class Connection {
   /** Share ordinary reads. A pick must still be offered after the pane's write gate admits it. */
   private models(refresh: boolean): Promise<CodexModel[] | null> {
     if (!refresh && this.modelList) return this.modelList;
-    const listing = (async () => {
-      const models: CodexModel[] = [];
-      let cursor: string | null = null;
-      for (let page = 0; page < MODEL_PAGES; page++) {
-        const answer = await this.within("model/list", cursor === null ? {} : { cursor });
-        const read = answer === "unknown" ? null : modelPage(answer["result"]);
-        if (read === null) return null;
-        models.push(...read.models);
-        if (read.next === null) return models;
-        cursor = read.next;
-      }
-      return null;
-    })();
+    const listing = readCodexModels(async (params) => {
+      const answer = await this.within("model/list", params);
+      return answer === "unknown" ? null : answer["result"];
+    });
     this.modelList = listing;
     void listing.then(models => {
       if (models === null && this.modelList === listing) this.modelList = null;
@@ -356,7 +347,7 @@ export class Connection {
    * `unsent` when nothing went (any of that not known, or `mayWrite` saying no right before the request), `unknown`
    * when it went and no answer came.
    */
-  async changeSettings(threadId: string, change: { model: string } | { effort: string }, mayWrite: () => boolean = () => true): Promise<"applied" | "refused" | "unsent" | "unknown"> {
+  async changeSettings(threadId: string, change: ModelChange, mayWrite: () => boolean = () => true): Promise<"applied" | "refused" | "unsent" | "unknown"> {
     const selected = this.selection();
     const ready = (): boolean => selected?.threadId === threadId && this.selection() === selected;
     if (!ready()) return "unsent";

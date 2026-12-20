@@ -5,7 +5,6 @@
  * Register and fixed terms follow ../i18n.ja.ts; a key another feature also uses goes there.
  */
 export const WORKSPACE_JA: Record<string, string> = {
-  "This launch only": "今回の起動のみ",
   "Open": "開く",
   "Use folder {path}": "フォルダー {path} を使用",
   "{n} more recent folders": "最近のフォルダーをあと {n} 件",
@@ -55,9 +54,6 @@ export const WORKSPACE_JA: Record<string, string> = {
   "Starting shell…": "シェルを起動しています…",
   "Directory not found": "ディレクトリが見つかりません",
   "model, effort": "モデル、推論レベル",
-  "Empty: the agent's own model.": "空のままならエージェント自身のモデルを使います。",
-  "Levels depend on the model.": "選べるレベルはモデルによって異なります。",
-  "Saved as dsh-tui's default for every later session, outside Ovis too. A default set in dsh-tui's /settings wins over it.": "以降のすべての dsh-tui セッションの既定値として保存され、Ovis の外でも使われます。dsh-tui の /settings で既定値を設定している場合はそちらが優先されます。",
   "Ultracode": "Ultracode",
   "Claude Code 2.1.284 or later": "Claude Code 2.1.284 以降",
   "Dynamic workflows at any effort level. Needs Claude Code 2.1.284 or later.": "どの推論レベルでも動的ワークフローを実行します。Claude Code 2.1.284 以降が必要です。",

@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import type { ReadableStreamDefaultReader } from "node:stream/web";
-import type { AgentModelChoice, AgentModels, AgentModelsMissing } from "../../../packages/protocol/agent-models.ts";
-import { modelPage } from "../approvals/codex-models.ts";
+import type { AgentModels, AgentModelsMissing } from "../../../packages/protocol/agent-models.ts";
+import { readCodexModels } from "../approvals/codex-models.ts";
 import { cliModelLists, record, type CliModelList } from "./agent-model-cli.ts";
 
 const MAX_STDOUT_BYTES = 4 * 1024 * 1024;
@@ -19,16 +19,8 @@ interface Rpc {
 async function codexModels(rpc: Rpc): Promise<AgentModels | null> {
   if (await rpc.request("initialize", { clientInfo: { name: "ovis", title: "Ovis", version: "0" }, capabilities: { experimentalApi: true } }) === null) return null;
   await rpc.notify("initialized");
-  const models: AgentModelChoice[] = [];
-  let cursor: string | null = null;
-  for (let page = 0; page < 8; page++) {
-    const result = modelPage(await rpc.request("model/list", cursor === null ? {} : { cursor }));
-    if (result === null) return null;
-    models.push(...result.models);
-    if (result.next === null) return { models, efforts: [] };
-    cursor = result.next;
-  }
-  return null;
+  const models = await readCodexModels((params) => rpc.request("model/list", params));
+  return models === null ? null : { models, efforts: [] };
 }
 
 function parseMessage(line: string): Json | null {

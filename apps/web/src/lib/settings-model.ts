@@ -14,7 +14,7 @@ import type { PredictiveEcho } from "./terminalInput/predict.ts";
 import type { RendererChoice } from "./ghostty/rendererPick.ts";
 import type { WebLinkTarget } from "./webPanel.ts";
 import type { FileOpenTarget } from "./filePresentation.ts";
-import type { CLAUDE_EFFORTS, CODEX_EFFORTS, AgentModels, AgentPermissions, ClaudeLaunchMode, CodexLaunchMode } from "./agentLaunchMode.ts";
+import type { CLAUDE_EFFORTS, CODEX_EFFORTS, LaunchDefaultsByAgent, AgentPermissions, ClaudeLaunchMode, CodexLaunchMode } from "./agentLaunchMode.ts";
 
 export type Density = "compact" | "comfortable";
 export type PhoneTabs = "row" | "header";
@@ -258,7 +258,7 @@ export interface Settings {
   /** Settings -> Permissions: the permission flag each other agent starts with from Ovis (lib/agentLaunchMode.ts AGENT_PERMISSIONS); an agent absent adds none */
   agentPermissions: AgentPermissions;
   /** Settings -> Models: the model and effort each agent other than Claude Code and Codex starts with (lib/agentLaunchMode.ts) */
-  agentModels: AgentModels;
+  agentModels: LaunchDefaultsByAgent;
 }
 
 export const DIFF_STYLES = ["unified", "split"] as const;

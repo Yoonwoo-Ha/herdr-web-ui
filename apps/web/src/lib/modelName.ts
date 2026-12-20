@@ -1,26 +1,9 @@
+import type { PaneModelChoice, PaneModelState } from "../../../../packages/protocol/pane-model.ts";
+
 /**
- * A name is never guessed. Only an id that matches one of the patterns below WHOLE gets one,
- * and each pattern is the vendor's own regular id-to-name rule:
- * - Anthropic: `claude-<family>-<major>[-<minor>]` is "Claude <Family> <major>[.<minor>]"
- *   (claude-opus-5-5 is Claude Opus 5.5, claude-sonnet-5 is Claude Sonnet 5, claude-haiku-4-5 is
- *   Claude Haiku 4.5). The pill draws it as Claude Code's own status line does, without the
- *   vendor word ("Opus 5.5"): the agent mark beside it and the agent's read name say whose it is.
- *   The same id behind the vendor's own provider prefix (`anthropic/claude-opus-5-5`, as pi and
- *   omo record it) is the same model.
- * - OpenAI: `gpt-<version>` is "GPT-<version>" (gpt-5.6 is GPT-5.6), and `gpt-<version>-sol` is
- *   "GPT-<version>-Sol", written as Codex's own status line writes it (the "GPT-6-Sol" captured
- *   in apps/host/panes/prompt.test.ts). No other tier word has a source here, so none is named.
- * - Z.ai: `glm-<version>` is "GLM-<version>" (glm-5.3 is GLM-5.3).
- *
- * The patterns follow the vendor's id SYNTAX, not a list of released versions. That was chosen
- * so a new model needs no change here, and its cost is accepted: an id of the right shape for a
- * version that does not exist (claude-opus-9-9, gpt-10) is named too.
- *
- * In return the syntax is read strictly: an id that is not in the vendor's canonical form is not
- * named. A version part is one or two digits with no leading zero (claude-sonnet-5-05, gpt-05.6
- * and glm-5.03 stay ids), a major is never 0, and a minor of 0 is canonical only where the
- * vendor writes one: Anthropic does (claude-opus-4-0), OpenAI and Z.ai write the bare major
- * (gpt-5, not gpt-5.0). The id is lowercase, with nothing before, between or after its parts.
+ * Format only complete canonical vendor IDs. An unrecognized suffix, provider, leading zero
+ * or noncanonical version stays visible as received. Claude uses 4-0, GPT and GLM omit .0.
+ * Version syntax keeps the display independent of a particular release list.
  */
 export interface ModelLabel {
   text: string;
@@ -32,17 +15,12 @@ const CLAUDE = new RegExp(`^(?:anthropic/)?claude-(opus|sonnet|haiku|fable|mytho
 const GPT = new RegExp(`^gpt-(${NUMBER}(?:\\.${NUMBER})?)(-sol)?$`, "u");
 const GLM = new RegExp(`^glm-(${NUMBER}(?:\\.${NUMBER})?)$`, "u");
 
-/**
- * The agent mark drawn for a model's maker, from the vendor's own id prefix on the id's last path part (a router or
- * proxy names its own path before it: `teamproxy/axwith/gpt-6.1-sol`, `team-claude/claude-sonnet-5-5`): `claude-` is
- * Anthropic's (Claude's mark), `gpt-`, `codex-` and the o-series (`o3`, `o4-mini`) OpenAI's (Codex's mark), `gemini-`
- * Google's. Any other id has no maker here: null.
- */
-export function modelMakerMark(id: string): "claude" | "codex" | "gemini" | null {
+/** The last path component identifies a model even behind a router. Gemini uses the Antigravity mark. */
+export function modelMakerMark(id: string): "claude" | "codex" | "agy" | null {
   const model = id.slice(id.lastIndexOf("/") + 1);
   return model.startsWith("claude-") ? "claude"
     : /^(?:gpt-|codex-|o\d+(?:-|$))/u.test(model) ? "codex"
-    : model.startsWith("gemini-") ? "gemini" : null;
+    : /^gemini(?:-|\s|$)/iu.test(model) ? "agy" : null;
 }
 
 export function modelLabel(id: string): ModelLabel {
@@ -56,4 +34,92 @@ export function modelLabel(id: string): ModelLabel {
   const glm = GLM.exec(id);
   if (glm) return { text: `GLM-${glm[1]}`, named: true };
   return { text: id, named: false };
+}
+
+/** A task or thread summary has an ID but no live list to consult. */
+export function modelText(id: string | null): string | null {
+  return id ? modelLabel(id).text : null;
+}
+
+/** A name is for display only. Keep the complete ID for searching, identifying lookalikes and submitting. */
+export interface ModelOption extends PaneModelChoice {
+  name: string;
+  detail: string | null;
+}
+
+function counts(names: readonly string[]): Map<string, number> {
+  const result = new Map<string, number>();
+  for (const name of names) result.set(name, (result.get(name) ?? 0) + 1);
+  return result;
+}
+
+function displayName({ id, label }: PaneModelChoice): string {
+  return !label || label === id ? modelLabel(id).text : label;
+}
+
+/** Resolve collisions before filtering so that rows never change names as the user types. */
+export function modelOptions(choices: readonly PaneModelChoice[], layout: "compact" | "menu" = "compact"): ModelOption[] {
+  const unique = new Map<string, ModelOption>();
+  for (const choice of choices) {
+    if (!choice.id || unique.has(choice.id)) continue;
+    unique.set(choice.id, { ...choice, name: displayName(choice), detail: null });
+  }
+  const rows = [...unique.values()];
+
+  // The menu has a maker mark. Omit a repeated brand only if the short name is unambiguous.
+  if (layout === "menu") {
+    const short = rows.map(({ id, name }) => modelMakerMark(id) === "claude" && /^Claude \S/u.test(name) ? name.slice("Claude ".length) : name);
+    const occurrences = counts(short);
+    short.forEach((name, index) => { if (occurrences.get(name) === 1) rows[index]!.name = name; });
+  }
+
+  const groups = new Map<string, ModelOption[]>();
+  for (const row of rows) {
+    const group = groups.get(row.name);
+    if (group) group.push(row);
+    else groups.set(row.name, [row]);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    // A compact label has one line. Use a prefix when it distinguishes the row by itself.
+    const prefixes = group.map(({ id }) => id.includes("/") ? id.slice(0, id.indexOf("/")) : "");
+    const occurrences = counts(prefixes);
+    group.forEach((row, index) => {
+      if (row.name === row.id) return;
+      const prefix = prefixes[index]!;
+      row.detail = layout === "compact" && prefix && occurrences.get(prefix) === 1 ? prefix : row.id;
+    });
+  }
+  return rows;
+}
+
+export function modelOptionText({ name, detail }: ModelOption): string {
+  return detail === null ? name : `${name} · ${detail}`;
+}
+
+/** A transcript may omit the provider. An ambiguous suffix is never a reason to pick a provider. */
+export function reportedModelName(id: string, offered: readonly PaneModelChoice[]): ModelLabel {
+  const exact = offered.find((choice) => choice.id === id);
+  if (exact) {
+    const text = displayName(exact);
+    return { text, named: text !== id };
+  }
+  const known = modelLabel(id);
+  if (known.named) return known;
+  const matches = offered.filter((choice) => choice.id.endsWith(`/${id}`));
+  const label = matches.length === 1 ? matches[0]!.label : null;
+  return label ? { text: label, named: label !== id } : known;
+}
+
+/** Use a provider only when the live control identifies it and the transcript agrees on the model. */
+export function pillModel(id: string, state: PaneModelState | null): ModelLabel & { id: string } {
+  const current = state?.current.model;
+  const offered = state?.models ?? [];
+  const providerId = (state?.via === "pi" || state?.via === "omo") && current?.includes("/")
+    && (current === id || current.slice(current.indexOf("/") + 1) === id) ? current : null;
+  const actual = providerId ?? id;
+  const row = modelOptions(offered).find((choice) => choice.id === actual);
+  if (!row) return { id: actual, ...reportedModelName(actual, offered) };
+  const text = modelOptionText(row);
+  return { id: actual, text, named: text !== actual };
 }

@@ -5,12 +5,13 @@ import { useT } from "../lib/i18n.ts";
 import { useSettings } from "../lib/settings.ts";
 import { useMachineId } from "../lib/machineContext.tsx";
 import { fetchAgentCatalog } from "../lib/api.ts";
-import { AGENT_PERMISSIONS, CLAUDE_EFFORTS, CODEX_EFFORTS, launchCapabilities, PERMISSION_ON, permissionOptions, skipPermission, withPermission } from "../lib/agentLaunchMode.ts";
+import { AGENT_PERMISSIONS, launchCapabilities, PERMISSION_ON, permissionOptions, skipPermission, withPermission } from "../lib/agentLaunchMode.ts";
 import type { AgentCatalogRow } from "../../../../packages/protocol/agent-catalog.ts";
 import { agentDisplayName } from "../../../../packages/protocol/agent-names.ts";
 import { SUPPORTED_AGENT_KINDS } from "../../../../packages/protocol/supported-agents.ts";
 import { AgentMark } from "./AgentMark.tsx";
-import { ClaudePermissionRow, CodexPermissionRow, LaunchDefaultRow, PiApprovalsRow, PlanLimits } from "./AgentsSettings.tsx";
+import { ClaudePermissionRow, CodexPermissionRow, PiApprovalsRow, PlanLimits } from "./AgentsSettings.tsx";
+import { LaunchDefaultRow, LaunchDefaultsHeader } from "./LaunchModelFields.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { isHubAccount, PROVIDER_MARK, recordedNote, usageSourceNote, useUsage, visibleUsageAccounts, type UsageMachine } from "../lib/usage.ts";
 import { UsageProblemNote, UsageWindowRows } from "./UsageMeters.tsx";
@@ -125,29 +126,18 @@ function listed(agents: readonly AgentCatalogRow[] | null, saved: readonly strin
 }
 
 /** Settings → Models: the model and effort a new agent starts with, one row per agent whose launch takes them */
-export function ModelsPage() {
-  const { settings, update } = useSettings();
-  const { agents } = useCatalogAgents();
-  const name = (id: string, fallback: string): string => agents?.find((agent) => agent.id === id)?.name ?? fallback;
+export function ModelsPage({ watching = false }: { watching?: boolean }) {
+  const { settings } = useSettings();
+  const { agents, failed, retry } = useCatalogAgents();
+  // The two legacy settings are always available, including when the PC cannot list its agents.
+  const names = new Map(listed(agents, Object.keys(settings.agentModels)).map(({ id, name }) => [id, name]));
+  const rows = [...new Set(["claude", "codex", ...names.keys()])].filter((id) => launchCapabilities(id).model);
   return (
     <SettingsBare.Provider value="rows">
       <SettingsGroup section="agent-models">
-        <LaunchDefaultRow agent="claude" name={name("claude", "Claude Code")} mark={<AgentMark agent="claude" size={16} />} model={settings.claudeLaunchModel} effort={settings.claudeLaunchEffort} efforts={CLAUDE_EFFORTS}
-          onModel={(claudeLaunchModel) => update({ claudeLaunchModel })} onEffort={(effort) => update({ claudeLaunchEffort: CLAUDE_EFFORTS.find((level) => level === effort) ?? "" })}
-          onReset={() => update({ claudeLaunchModel: "", claudeLaunchEffort: "" })} />
-        <LaunchDefaultRow agent="codex" name={name("codex", "Codex")} mark={<AgentMark agent="codex" size={16} />} model={settings.codexLaunchModel} effort={settings.codexLaunchEffort} efforts={CODEX_EFFORTS}
-          onModel={(codexLaunchModel) => update({ codexLaunchModel })} onEffort={(effort) => update({ codexLaunchEffort: CODEX_EFFORTS.find((level) => level === effort) ?? "" })}
-          onReset={() => update({ codexLaunchModel: "", codexLaunchEffort: "" })} />
-        {/* every other agent whose launch takes a model (agentLaunchMode.ts CAPABILITIES), in the catalog's order */}
-        {listed(agents, Object.keys(settings.agentModels)).filter((agent) => agent.id !== "claude" && agent.id !== "codex" && launchCapabilities(agent.id).model).map((agent) => {
-          const chosen = settings.agentModels[agent.id] ?? { model: "", effort: "" };
-          const save = (next: { model: string; effort: string }): void => update((latest) => {
-            const { [agent.id]: _dropped, ...others } = latest.agentModels;
-            return { agentModels: next.model === "" && next.effort === "" ? others : { ...others, [agent.id]: next } };
-          });
-          return <LaunchDefaultRow key={agent.id} agent={agent.id} name={agent.name} mark={<AgentMark agent={agent.id} size={16} />} model={chosen.model} effort={chosen.effort} efforts={launchCapabilities(agent.id).efforts}
-            onModel={(model) => save({ ...chosen, model })} onEffort={(effort) => save({ ...chosen, effort })} onReset={() => save({ model: "", effort: "" })} />;
-        })}
+        <LaunchDefaultsHeader />
+        {rows.map((id) => <LaunchDefaultRow key={id} agent={id} name={names.get(id) ?? agentDisplayName(id)} watching={watching} />)}
+        {failed && <CatalogFailed retry={retry} />}
       </SettingsGroup>
     </SettingsBare.Provider>
   );

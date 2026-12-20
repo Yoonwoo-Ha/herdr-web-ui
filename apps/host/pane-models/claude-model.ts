@@ -12,67 +12,23 @@
  * other settings, an id names one. Claude's `default` is left out: it runs a model the list names again, and its answer
  * ("Default (recommended)") names no model to confirm.
  */
-import type { PaneModelChoice } from "../../../packages/protocol/pane-model.ts";
+import { claudeModelName, claudeModelRequest, initializeModels, type ClaudeModelInfo } from "../agents/claude/claude-models.ts";
 import type { ModelControl } from "../agents/common/model-control.ts";
-import { askCli, keptList, typedModelControl, type TypedModelSources } from "./typed-model.ts";
-
-/** One model of Claude's `initialize` answer, as much of it as is read here. */
-export interface ClaudeModelInfo {
-  value: string;
-  resolvedModel?: string;
-  displayName?: string;
-  description?: string;
-  supportedEffortLevels?: string[];
-}
-
-/** The name a model is listed by: the head of Claude's description where it names the model ("Opus 5.5 · …"), else its display name. */
-function nameOf(model: ClaudeModelInfo, id: string): string {
-  const head = model.description?.split(" · ")[0]?.trim();
-  const display = model.displayName?.trim();
-  return head && display && head.startsWith(display) ? head : display || id;
-}
+import { askCli, keptList, typedModelControl, type TypedChoice, type TypedModelSources } from "./typed-model.ts";
 
 /** The choices of Claude's list, each by the id the transcript reports, with its levels. */
-export function claudeChoices(listed: readonly ClaudeModelInfo[]): Map<string, { choice: PaneModelChoice; levels: readonly string[] }> {
-  const choices = new Map<string, { choice: PaneModelChoice; levels: readonly string[] }>();
+export function claudeChoices(listed: readonly ClaudeModelInfo[]): Map<string, TypedChoice> {
+  const choices = new Map<string, TypedChoice>();
   for (const model of listed) {
     const id = model.resolvedModel;
     if (model.value === "default" || !id || choices.has(id)) continue;
-    choices.set(id, { choice: { id, label: nameOf(model, id) }, levels: model.supportedEffortLevels ?? [] });
+    choices.set(id, { choice: { id, label: claudeModelName(model, id) }, levels: model.supportedEffortLevels ?? [] });
   }
   return choices;
 }
 
-/** The `models` of Claude's answer to `initialize` on stream-json `stdout`, or null where it gave none. */
-export function initializeModels(stdout: string): ClaudeModelInfo[] | null {
-  for (const line of stdout.split("\n")) {
-    let message: unknown;
-    try { message = JSON.parse(line); } catch { continue; }
-    const answer = message as { type?: unknown; response?: { response?: { models?: unknown } } } | null;
-    if (answer?.type !== "control_response") continue;
-    const models = answer.response?.response?.models;
-    return Array.isArray(models) ? models.flatMap(modelInfo) : null;
-  }
-  return null;
-}
-
-/** One model of Claude's answer with only the fields of the shape read here: a field of another shape is left out, a model without a `value` too. */
-function modelInfo(model: unknown): ClaudeModelInfo[] {
-  const { value, resolvedModel, displayName, description, supportedEffortLevels } = (model ?? {}) as Record<string, unknown>;
-  if (typeof value !== "string") return [];
-  return [{
-    value,
-    ...typeof resolvedModel === "string" && { resolvedModel },
-    ...typeof displayName === "string" && { displayName },
-    ...typeof description === "string" && { description },
-    ...Array.isArray(supportedEffortLevels) && { supportedEffortLevels: supportedEffortLevels.filter((level): level is string => typeof level === "string") },
-  }];
-}
-
 async function askClaude(): Promise<ClaudeModelInfo[] | null> {
-  const request = `${JSON.stringify({ type: "control_request", request_id: "ovis-models", request: { subtype: "initialize" } })}\n`;
-  const answer = await askCli(["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
-    "--strict-mcp-config", "--settings", JSON.stringify({ disableAllHooks: true })], request);
+  const answer = await askCli([...claudeModelRequest.args], claudeModelRequest.input);
   return answer === null ? null : initializeModels(answer);
 }
 

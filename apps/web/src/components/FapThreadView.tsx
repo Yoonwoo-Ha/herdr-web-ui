@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowLeft, Plus, RefreshCw, Square } from "lucide-react";
 import { FapTerminalJump, type ShowFapTerminal } from "./FapTerminalJump.tsx";
 
+import { ModelFieldButton, type ModelPickerData } from "./ModelPicker.tsx";
+import { modelOptions, modelOptionText, modelText } from "../lib/modelName.ts";
 import { useT } from "../lib/i18n.ts";
 import { isImeComposingKey } from "../lib/ime.ts";
 import { cn } from "./ui/cn.ts";
@@ -11,7 +13,7 @@ const FAP_THREAD_ROOT =
 const FAP_HEADER =
   "fap-header flex flex-wrap items-center gap-[var(--space-2)] px-[var(--space-3)] py-[var(--space-2)] border-b border-border bg-panel";
 const FAP_HEADER_IDENTITY = "fap-header-identity flex items-center gap-[var(--space-2)] min-w-0 mr-auto";
-const FAP_HEADER_CONTROLS = "fap-header-controls flex flex-wrap items-center gap-[var(--space-2)]";
+const FAP_HEADER_CONTROLS = "fap-header-controls flex min-w-0 max-w-full flex-wrap items-center gap-[var(--space-2)]";
 const FAP_HARNESS_BADGE =
   "fap-harness-badge inline-flex items-center py-[2px] px-[var(--space-2)] border border-border-strong rounded-pill bg-elevated text-accent font-mono text-2xs font-semibold uppercase";
 const FAP_THREAD_TITLE = "fap-thread-title overflow-hidden text-ellipsis whitespace-nowrap text-text-strong font-semibold";
@@ -682,7 +684,11 @@ function FapThreadLauncher({
                     >
                       <div className="fap-thread-row-main flex flex-col gap-[2px] min-w-0">
                         <span className="fap-thread-row-title text-text-strong font-semibold overflow-hidden text-ellipsis whitespace-nowrap">{item.title}</span>
-                        {item.cwd !== undefined && <span className="fap-thread-row-cwd text-text-dim font-mono text-2xs overflow-hidden text-ellipsis whitespace-nowrap">{item.cwd}</span>}
+                        {(item.model || item.cwd) && <span className="flex min-w-0 items-baseline gap-1 text-xs text-text-dim">
+                          {item.model && <span className="fap-thread-row-model truncate" title={item.model}>{modelText(item.model)}</span>}
+                          {item.model && item.cwd && <span aria-hidden="true">·</span>}
+                          {item.cwd && <span className="fap-thread-row-cwd truncate font-mono text-2xs">{item.cwd}</span>}
+                        </span>}
                       </div>
                       <div className="fap-thread-row-meta flex items-center gap-[var(--space-1-5)] shrink-0">
                         {item.harness !== undefined && <span className={FAP_HARNESS_BADGE}>{item.harness}</span>}
@@ -769,6 +775,23 @@ function FapActiveThreadView({
   );
 
   const writesDisabled = thread.connectionStatus !== "connected" || thread.readOnly;
+  const { availableModels, availableReasoning, modelLabels } = state.config;
+  const models = useMemo(() => modelOptions(availableModels.map((id) => ({ id, label: modelLabels.get(id) ?? id }))), [availableModels, modelLabels]);
+  const pending = thread.pendingConfig;
+  const model = pending?.field === "model" ? pending.value : state.config.model;
+  const reasoning = pending?.field === "reasoning" ? pending.value : state.config.reasoning;
+  const selected = models.find((row) => row.id === model);
+  const picker: ModelPickerData = {
+    agent: options.harness ?? null,
+    models: thread.canSetModel ? models : [],
+    efforts: thread.canSetReasoning ? availableReasoning.map((id) => ({ id, label: id })) : [],
+    current: { model: model ?? null, effort: reasoning ?? null },
+    onPick: (change) => {
+      if (writesDisabled || pending) return;
+      if ("model" in change) void thread.setModel(change.model);
+      else void thread.setReasoning(change.effort);
+    },
+  };
   const isWorking = state.turnStatus === "running" || state.interrupting;
   const statusTag = threadStatus(thread);
   const statusLabel = {
@@ -844,44 +867,14 @@ function FapActiveThreadView({
               show={onShowTerminal}
             />
           )}
-          <label className={FAP_PICKER}>
-            <span>Model</span>
-            <select
-              className={FAP_SELECT}
-              aria-label="Model"
-              value={state.config.model ?? ""}
-              disabled={writesDisabled || state.config.availableModels.length === 0}
-              onChange={(event) => void thread.setModel(event.target.value)}
-            >
-              {state.config.availableModels.length === 0 ? (
-                <option value="">Default</option>
-              ) : (
-                state.config.availableModels.map((modelOption) => (
-                  <option key={modelOption} value={modelOption}>
-                    {modelOption}
-                  </option>
-                ))
-              )}
-            </select>
-          </label>
-
-          <label className={FAP_PICKER}>
-            <span>Reasoning</span>
-            <select
-              className={FAP_SELECT}
-              aria-label="Reasoning"
-              value={state.config.reasoning ?? ""}
-              disabled={writesDisabled || state.config.availableReasoning.length === 0}
-              onChange={(event) => void thread.setReasoning(event.target.value)}
-            >
-              {state.config.reasoning === undefined && <option value="">Default</option>}
-              {state.config.availableReasoning.map((level) => (
-                <option key={level} value={level}>
-                  {level}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="fap-model-fields">
+            <ModelFieldButton picker={picker} part="model" label={t("Model")} busy={pending?.field === "model"}
+              text={selected ? modelOptionText(selected) : model ?? t("Default")}
+              disabled={writesDisabled || !!pending || !picker.models.some((row) => row.id !== model)} />
+            <ModelFieldButton picker={picker} part="effort" label={t("Reasoning")} busy={pending?.field === "reasoning"}
+              text={reasoning || t("Default")}
+              disabled={writesDisabled || !!pending || !picker.efforts.some((row) => row.id !== reasoning)} />
+          </div>
 
           {usageDisplay !== undefined && (usageDisplay.summary.length > 0 || usageDisplay.cost !== undefined) && (
             <span

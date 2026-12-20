@@ -45,3 +45,55 @@
     width: 100%;
   }
 }
+
+/* The settings sidebar takes room on a narrow desktop too. Size the columns by the card. */
+[data-section="agent-models"] {
+  container: launch-models / inline-size;
+}
+
+.models-heading {
+  display: flex;
+}
+
+.models-columns {
+  display: grid;
+  min-width: 0;
+  width: 24rem;
+  grid-template-columns: minmax(0, 1fr) 9rem;
+  gap: var(--space-2);
+}
+
+.models-label {
+  display: none;
+}
+
+@container launch-models (max-width: 640px) {
+  .models-heading {
+    display: none;
+  }
+
+  .settings-row.is-wide {
+    flex-direction: column;
+    align-items: stretch;
+    flex-wrap: nowrap;
+    gap: var(--space-2);
+  }
+
+  .settings-row.is-wide > .settings-row-condition {
+    flex-basis: auto;
+    padding-inline-start: 0;
+  }
+
+  .models-columns {
+    width: 100%;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  }
+
+  .models-controls > :only-child {
+    grid-column: 1 / -1;
+  }
+
+  .models-label {
+    display: block;
+  }
+}

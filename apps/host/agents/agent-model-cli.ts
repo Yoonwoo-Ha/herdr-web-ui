@@ -1,3 +1,4 @@
+import { claudeLaunchModels, claudeModelRequest } from "./claude/claude-models.ts";
 import type { AgentModelChoice } from "../../../packages/protocol/agent-models.ts";
 
 export const record = (value: unknown): Record<string, unknown> | null => typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -74,18 +75,6 @@ function agyModels(output: string): AgentModelChoice[] {
   });
 }
 
-/**
- * Claude Code's answer to the `initialize` control request (the Agent SDK's `supportedModels()`): `models` with each
- * one's `value`, as `--model` takes it. `default` is left out: the picker's own "Default" is no flag at all.
- */
-function claudeModels(output: string): AgentModelChoice[] {
-  for (const line of output.split("\n")) {
-    const models = record(record(record(json(line))?.["response"])?.["response"])?.["models"];
-    if (Array.isArray(models)) return jsonChoices(models, "value", "displayName").filter(({ id }) => id !== "default");
-  }
-  return [];
-}
-
 export interface CliModelList {
   readonly args: readonly [binary: string, ...flags: string[]];
   readonly parse: (output: string) => AgentModelChoice[];
@@ -99,12 +88,7 @@ export const cliModelLists = {
   "devin": { args: ["devin", "models", "list", "--format", "json"], parse: devinModels },
   "omp": { args: ["omp", "models", "--json", "--no-extensions"], parse: (output) => jsonChoices(record(json(output))?.["models"], "selector", "name") },
   "letta": { args: ["letta", "model", "list"], parse: (output) => jsonChoices(json(output), "handle", "label") },
-  // one control request and no prompt: no turn, so no tokens and no transcript; the user's hooks and MCP servers stay off
-  "claude": {
-    args: ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", '{"disableAllHooks":true}'],
-    input: `${JSON.stringify({ type: "control_request", request_id: "ovis-models", request: { subtype: "initialize" } })}\n`,
-    parse: claudeModels,
-  },
+  "claude": { ...claudeModelRequest, parse: claudeLaunchModels },
   "agy": { args: ["agy", "models"], parse: agyModels },
   "pi": { args: ["pi", "--list-models"], parse: providerTableModels },
   "omo": { args: ["omo", "--list-models"], parse: providerTableModels },

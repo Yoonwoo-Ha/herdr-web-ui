@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:te
 import { act } from "react";
 
 import { openPage, type Page } from "../lib/page.fixture.ts";
+import { SETTINGS_STORAGE_KEY } from "../lib/themeBoot.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { MachineContext } from "../lib/machineContext.tsx";
 import { BACK_QUERY } from "../lib/sheetHistory.ts";
@@ -9,6 +10,9 @@ import { clearNewSessionDrafts, NewSessionDialog } from "./NewSessionDialog.tsx"
 
 describe("NewSessionDialog", () => {
   let page: Page;
+  let createdAgent: unknown;
+  let models: () => Promise<Response>;
+  let asked: string[];
   const HTMLElementBefore = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
   const ResizeObserverBefore = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
 
@@ -29,13 +33,30 @@ describe("NewSessionDialog", () => {
       value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
     });
     clearNewSessionDrafts();
+    createdAgent = undefined;
+    asked = [];
+    models = async () => Response.json({ models: [
+      { id: "gpt-6", label: "GPT-6" },
+      { id: "gpt-6-mini", label: "GPT-6 Mini", efforts: [{ id: "low", label: "low" }] },
+    ], efforts: [] });
     spyOn(globalThis, "fetch").mockImplementation(
       Object.assign(
-        async (input: string | URL | Request) => {
+        async (input: string | URL | Request, init?: RequestInit) => {
           const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+          if (url.includes("/agents/models")) {
+            asked.push(new URL(url, "http://ovis.test").searchParams.get("agent")!);
+            return models();
+          }
+          if (url.includes("/agents/commands")) return Response.json({ commands: [] });
           if (url.includes("/agents/catalog")) return Response.json({ agents: [] });
-          if (url.includes("/agents")) return Response.json({ agents: [{ kind: "codex", label: "Codex" }] });
-          if (url.includes("/workspace/create")) return Response.json({ workspace_id: "w2", pane_id: "p2", agent_started: true });
+          if (url.includes("/agents")) return Response.json({ agents: [
+            { kind: "codex", label: "Codex" }, { kind: "dsh-tui", label: "DeepSeek Harness" }, { kind: "pi", label: "pi" },
+          ] });
+          if (url.includes("/workspace/create") || url.includes("/tab/create")) {
+            if (typeof init?.body !== "string") throw new Error("Expected a JSON launch request");
+            createdAgent = JSON.parse(init.body).agent;
+            return Response.json({ workspace_id: "w2", pane_id: "p2", agent_started: true });
+          }
           if (url.includes("/directories")) return Response.json({ path: "/work", home: "/home/dev", entries: [] });
           return Response.json({});
         },
@@ -108,6 +129,121 @@ describe("NewSessionDialog", () => {
     // Pressing Escape when picker is closed closes the dialog
     await dispatchEscape(trigger);
     expect(closed).toBe(1);
+  });
+
+  it.each(["workspace", "tab"])("starts a %s with the exact selected ID, leaving the saved model alone", async (kind) => {
+    page.window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ codexLaunchModel: "gpt-6", codexLaunchEffort: "high" }));
+    const tab = kind === "tab" ? { workspaceId: "w1", workspaceLabel: "Test", cwd: "/work", number: 2 } : null;
+    await page.render(<SettingsProvider>
+      <NewSessionDialog open defaultCwd="/work" tab={tab} prefill={{ cwd: null, name: null, agent: "codex" }}
+        onClose={() => {}} onCreated={() => {}} />
+    </SettingsProvider>);
+    const model = document.querySelector<HTMLButtonElement>("button#new-session-model")!;
+    expect(model.value).toBe("gpt-6");
+    expect(asked).toEqual(["codex"]);
+    await act(async () => { model.click(); });
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-model-id="gpt-6-mini"]')!.click(); });
+    expect(document.querySelector<HTMLButtonElement>("#new-session-effort")!.value).toBe("");
+    expect([...document.querySelectorAll<HTMLElement>("[data-effort-id]")].map((row) => row.dataset.effortId)).toEqual(["", "low"]);
+    expect(document.activeElement?.getAttribute("data-effort-id")).toBe("");
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-effort-id="low"]')!.click(); });
+    expect(document.querySelectorAll(".composer-model-menu")).toHaveLength(0);
+    await act(async () => {
+      document.querySelector("form.new-session-modal")!.dispatchEvent(new page.window.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event);
+    });
+    expect(createdAgent).toEqual({ kind: "codex", args: ["--model", "gpt-6-mini", "-c", "model_reasoning_effort=low"] });
+    const saved = JSON.parse(page.window.localStorage.getItem(SETTINGS_STORAGE_KEY) ?? "{}");
+    expect([saved.codexLaunchModel, saved.codexLaunchEffort]).toEqual(["gpt-6", "high"]);
+  });
+
+  it.each(["workspace", "tab"])("checks a saved effort before the %s can submit, even from the keyboard", async (kind) => {
+    const waiting = Promise.withResolvers<Response>();
+    models = () => waiting.promise;
+    page.window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ codexLaunchModel: "mini", codexLaunchEffort: "high" }));
+    const tab = kind === "tab" ? { workspaceId: "w1", workspaceLabel: "Test", cwd: "/work", number: 2 } : null;
+    await page.render(<SettingsProvider>
+      <NewSessionDialog open defaultCwd="/work" tab={tab} prefill={{ cwd: null, name: null, agent: "codex" }}
+        onClose={() => {}} onCreated={() => {}} />
+    </SettingsProvider>);
+    const start = document.querySelector<HTMLButtonElement>(".new-session-submit")!;
+    const submit = () => act(async () => {
+      document.querySelector("form.new-session-modal")!.dispatchEvent(new page.window.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event);
+    });
+    expect(start.disabled).toBe(true);
+    await submit();
+    expect(createdAgent).toBeUndefined();
+    await act(async () => { waiting.resolve(Response.json({ models: [{ id: "mini", label: "Mini", efforts: [{ id: "low", label: "low" }] }], efforts: [] })); });
+    expect(start.disabled).toBe(false);
+    expect(document.querySelector<HTMLButtonElement>("#new-session-effort")?.value).toBe("");
+    await submit();
+    expect(createdAgent).toEqual({ kind: "codex", args: ["--model", "mini"] });
+    expect(JSON.parse(page.window.localStorage.getItem(SETTINGS_STORAGE_KEY) ?? "{}").codexLaunchEffort).toBe("high");
+  });
+
+  it("keeps focus and a manual ID when a model list arrives late, and refuses malformed launches", async () => {
+    const waiting = Promise.withResolvers<Response>();
+    models = () => waiting.promise;
+    await page.render(<SettingsProvider>
+      <NewSessionDialog open defaultCwd="/work" prefill={{ cwd: null, name: null, agent: "codex" }}
+        onClose={() => {}} onCreated={() => {}} />
+    </SettingsProvider>);
+    const input = document.querySelector<HTMLInputElement>("input#new-session-model")!;
+    await act(async () => { input.focus(); });
+    await page.type(input, "my/local-model");
+    expect(document.querySelector<HTMLButtonElement>(".new-session-submit")?.disabled).toBe(false);
+    await act(async () => { waiting.resolve(Response.json({ models: [{ id: "gpt-6", label: "GPT-6" }], efforts: [] })); });
+    expect(document.activeElement === input).toBe(true);
+    expect(input.value).toBe("my/local-model");
+    await page.type(input, "bad --flag");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(document.querySelector<HTMLButtonElement>(".new-session-submit")?.disabled).toBe(true);
+    await act(async () => {
+      document.querySelector("form.new-session-modal")!.dispatchEvent(new page.window.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event);
+    });
+    expect(createdAgent).toBeUndefined();
+  });
+
+  it("does not carry a launch edit into DeepSeek's persistent effort or apply a stale list to another agent", async () => {
+    const slow = Promise.withResolvers<Response>();
+    models = () => slow.promise;
+    await page.render(<SettingsProvider>
+      <NewSessionDialog open defaultCwd="/work" prefill={{ cwd: null, name: null, agent: "codex" }}
+        onClose={() => {}} onCreated={() => {}} />
+    </SettingsProvider>);
+    const pickAgent = async (name: string) => {
+      const trigger = document.querySelector<HTMLButtonElement>(".agent-picker-trigger")!;
+      await act(async () => { trigger.click(); });
+      const row = [...document.querySelectorAll<HTMLElement>(".agent-picker-menu [role=option]")].find((node) =>
+        node.querySelector(".menu-item-main")?.textContent === name)!;
+      await act(async () => { row.click(); });
+    };
+    const effort = () => document.querySelector<HTMLButtonElement>("#new-session-effort")!;
+    await act(async () => { effort().click(); });
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-effort-id="high"]')!.click(); });
+    expect(effort().value).toBe("high");
+    await pickAgent("DeepSeek Harness");
+    expect(effort().value).toBe("");
+    expect(document.querySelector("#new-session-model")).toBeNull();
+    models = async () => Response.json({ models: [{ id: "pi/own", label: "Own" }], efforts: [] });
+    await pickAgent("pi");
+    await act(async () => { slow.resolve(Response.json({ models: [{ id: "stale", label: "Stale" }], efforts: [] })); });
+    await act(async () => { document.querySelector<HTMLButtonElement>("#new-session-model")!.click(); });
+    expect([...document.querySelectorAll<HTMLElement>("[data-model-id]")].map((row) => row.dataset.modelId)).toEqual(["pi/own"]);
+    expect(asked).toEqual(["codex", "pi"]);
+  });
+
+  it("shows the Antigravity icon for a Gemini model and keeps the selected pi harness and route", async () => {
+    const id = "google/gemini-4-neon";
+    models = async () => Response.json({ models: [{ id, label: "Gemini 4 Neon" }], efforts: [] });
+    await page.render(<SettingsProvider>
+      <NewSessionDialog open defaultCwd="/work" prefill={{ cwd: null, name: null, agent: "pi" }}
+        onClose={() => {}} onCreated={() => {}} />
+    </SettingsProvider>);
+    await act(async () => { document.querySelector<HTMLButtonElement>("#new-session-model")!.click(); });
+    await act(async () => { document.querySelector<HTMLButtonElement>("[data-model-id]")!.click(); });
+    expect(document.querySelectorAll("#new-session-model .agent-mark.agy")).toHaveLength(1);
+    expect(document.querySelector<HTMLButtonElement>("#new-session-model")?.value).toBe(id);
+    expect(document.querySelectorAll(".agent-picker-trigger .agent-mark.pi")).toHaveLength(1);
   });
 
   it("keeps 3-level nested phone Back handling without double-registering via UiDialog", async () => {

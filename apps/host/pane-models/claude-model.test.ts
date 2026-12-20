@@ -2,7 +2,8 @@ import { expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { parseConversationMetadata } from "../panes/conversation-metadata.ts";
 import { ConversationReadPending } from "../agents/common/conversation-shared.ts";
-import { claudeChoices, claudeModelControl, claudeModelList, initializeModels, type ClaudeModelSources } from "./claude-model.ts";
+import { claudeChoices, claudeModelControl, claudeModelList, type ClaudeModelSources } from "./claude-model.ts";
+import { initializeModels } from "../agents/claude/claude-models.ts";
 import { ModelChangeFailed } from "../agents/common/model-control.ts";
 
 const fixture = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8");
@@ -75,6 +76,19 @@ it("types Claude's own /model and /effort, and takes a change only once Claude w
   // the recorded answer to a model typed by its id is the same as to its alias
   await control.change({ model: "claude-sonnet-5-5" });
   expect(typed.at(-1)).toBe("/model claude-sonnet-5-5");
+});
+
+it("confirms a model even if switching to it leaves no more choices", async () => {
+  let current = "outside-scope";
+  const { control } = recordedClaude({
+    offered: async () => [{ value: "only", resolvedModel: "only" }],
+    reported: async () => ({ model: current, effort: null }),
+    type: async (line) => { if (line === "/model only") current = "only"; return null; },
+  });
+  expect((await control.read())?.models).toEqual([{ id: "only", label: "only" }]);
+  await control.change({ model: "only" });
+  expect((await control.read())?.current.model).toBe("only");
+  expect(await control.read()).toBeNull();
 });
 
 it("types nothing for what Claude reports already: a value that stood before the command cannot confirm it", async () => {

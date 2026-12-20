@@ -40,8 +40,11 @@ export interface PaneModelState {
   current: PaneModelSelection;
 }
 
-/** POST /api/pane/model: one change at a time, to a model or an effort the last GET listed. */
-export type PaneModelChange = { pane_id: string; binding?: string } & ({ model: string } | { effort: string });
+/** A single choice. The agent decides which efforts the new model supports. */
+export type ModelChange = { model: string } | { effort: string };
+
+/** POST /api/pane/model */
+export type PaneModelChange = { pane_id: string; binding?: string } & ModelChange;
 
 /**
  * The answer to a POST: the state read back from the agent after the change. `applied` is false when the agent took
@@ -51,6 +54,15 @@ export interface PaneModelChanged extends PaneModelState {
   applied: boolean;
 }
 
-export function changeApplied(state: PaneModelState, change: { model: string } | { effort: string }): boolean {
+/** A lone offered model is still a choice if the agent runs a different, unlisted model. */
+export function hasModelChoice(models: readonly PaneModelChoice[], current: string | null): boolean {
+  return models.length > 1 || (models.length === 1 && current !== null && models[0]!.id !== current);
+}
+
+export function offersChange(state: PaneModelState, change: ModelChange): boolean {
+  return "model" in change ? state.models.some(({ id }) => id === change.model) : state.efforts.some(({ id }) => id === change.effort);
+}
+
+export function changeApplied(state: PaneModelState, change: ModelChange): boolean {
   return "model" in change ? state.current.model === change.model : state.current.effort === change.effort;
 }

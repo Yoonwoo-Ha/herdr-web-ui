@@ -119,7 +119,7 @@ const modelAndRingTaps = async (page: Page, what: string): Promise<void> => {
 
 const app = mkdtempSync(join(tmpdir(), "herdr-composer-fit-demo-"));
 try {
-  const { server, withCard } = await composerFitDemo(app);
+  const { server, url, withCard } = await composerFitDemo(app);
   try {
     const browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
     try {
@@ -483,6 +483,64 @@ try {
         await modelAndRingTaps(page, `${width}x${height}px`);
       });
       if (own) console.log("PASS a phone's model switch and context ring each answer their own tap at 390x844, 360x800 and 360x374px, and their hit areas share no point");
+      // Distinct providers can publish the same name. The ID must survive wrapping and filtering.
+      if (part.next()) for (const width of [320, 1280]) {
+        const models = ["one", "two"].map((provider) => ({ id: `${provider}/org/large`, label: "Large" }));
+        models.push(...Array.from({ length: 6 }, (_, n) => ({ id: `other/m${n}`, label: `Model ${n}` })));
+        await withCard(browser, width, { agent: "pi", model: "two/org/large", models, status: "idle", pending: false }, async (page) => {
+          const menu = page.locator(".composer-model-menu");
+          const before = await page.evaluate(() => history.length);
+          await page.locator(".composer-model-switch").click();
+          await menu.waitFor();
+          assert.equal(await page.locator(".composer-model").textContent(), "Large · two");
+          assert.deepEqual(await menu.locator(".composer-model-detail").allTextContents(), ["one/org/large", "two/org/large"]);
+          assert.equal(await menu.locator(".composer-model-more").evaluate((more) => {
+            const list = more.parentElement!;
+            return list.scrollWidth <= list.clientWidth && more.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom + 1;
+          }), true, `${width}px: the folded list shows IDs and the full Show more row`);
+          const star = menu.locator('[data-model-id="one/org/large"]').locator("..").locator(".picker-star");
+          await star.click();
+          await menu.getByRole("button", { name: "Favorites", exact: true }).click();
+          assert.deepEqual(await menu.locator(".composer-model-detail").allTextContents(), ["one/org/large"]);
+          await menu.getByRole("button", { name: "other", exact: true }).click();
+          assert.equal(await menu.locator("[data-model-id]").count(), 6);
+          assert.equal(await page.locator(".composer-model").textContent(), "Large · two", "starring and filtering leave the model alone");
+          if (width === 320) assert.equal(await menu.locator("input").evaluate((field) => document.activeElement === field), false,
+            "tapping a provider leaves the phone keyboard closed");
+          await menu.locator("input").fill("two/ large");
+          assert.deepEqual(await menu.locator(".composer-model-detail").allTextContents(), ["two/org/large"]);
+          await menu.locator(".picker-clear").click();
+          assert.equal(await menu.locator("[data-model-id]").count(), 6, "clearing search returns to the selected source");
+          await menu.getByRole("button", { name: "Favorites", exact: true }).click();
+          await star.click();
+          await menu.getByRole("status").waitFor();
+          if (width === 320) {
+            assert.equal(await page.evaluate(() => history.length), before + 1, "both choice groups share one Back entry");
+            await page.goBack();
+          } else {
+            await page.keyboard.press("Escape");
+          }
+          await menu.waitFor({ state: "detached" });
+          await page.locator(".composer-model-switch").waitFor();
+        });
+      }
+      // Launch lists also have a default row and a manual-entry button around the folded models.
+      if (part.next()) for (const width of [390, 1280]) {
+        const launchModels = Array.from({ length: 12 }, (_, index) => ({ id: `model-${index}`, label: `Model ${index}` }));
+        await withCard(browser, width, { agent: "codex", model: "gpt-6", launchModels }, async (page) => {
+          await page.goto(`${url}&new=workspace&agent=codex`);
+          await page.locator("button#new-session-model").click();
+          const more = page.locator(".composer-model-menu .composer-model-more");
+          await more.waitFor();
+          assert.equal(await more.evaluate((row) => {
+            const list = row.closest(".composer-model-rows")!.getBoundingClientRect();
+            const custom = row.closest(".composer-model-menu")!.querySelector(".picker-custom")!.getBoundingClientRect();
+            return row.getBoundingClientRect().bottom <= list.bottom + 1 && list.bottom <= custom.top + 1;
+          }), true, `${width}px: Show more is fully visible above Other model without scrolling`);
+          await more.click();
+          await page.locator('[data-model-id="model-11"]').waitFor({ state: "attached" });
+        });
+      }
       own = part.next();
       if (own) for (const agent of ["pi", "omo"] as const) await withCard(browser, 390, { agent, model: LONG_MODEL, mic: true }, async (page) => {
         await draft(page);

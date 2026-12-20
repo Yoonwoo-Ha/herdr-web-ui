@@ -56,6 +56,13 @@ it("takes a row for a level only where its name and its slug both end in it, and
   ]);
 });
 
+it("resolves Agy's status against the same list it presents, even at a cache boundary", async () => {
+  let asks = 0;
+  const { control } = recordedAgy(["model-set-60"], { offered: async () => ++asks === 1 ? LISTED : null });
+  expect((await control.read())?.current.model).toBe("gemini-4-neon");
+  expect(asks).toBe(1);
+});
+
 it("types Agy's own /effort and /model with a slug, and takes a change only once its status row names it (Agy 1.5.32)", async () => {
   const { control, typed } = recordedAgy(["effort-panel-120", "effort-set-120", "model-set-120"]);
   // read with Agy's own panel open, which leaves the row's left side blank

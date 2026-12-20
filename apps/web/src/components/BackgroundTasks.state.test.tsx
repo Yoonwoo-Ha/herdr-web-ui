@@ -95,7 +95,7 @@ it("opens BackgroundTasks popover via UiPopover, nests BackgroundAgentDetail UiD
           title: "Investigate parser",
           status: "running",
           category: "explore",
-          model: "claude-sonnet",
+          model: "claude-sonnet-5",
           started_at: new Date().toISOString(),
           ended_at: null,
           turns: 2,
@@ -126,6 +126,7 @@ it("opens BackgroundTasks popover via UiPopover, nests BackgroundAgentDetail UiD
   expect(menu).not.toBeNull();
   const openBtn = menu!.querySelector<HTMLButtonElement>(".bg-task-open")!;
   expect(openBtn).not.toBeNull();
+  expect(openBtn.querySelector(".bg-task-meta")?.textContent).toContain("Sonnet 5");
 
   // Opening BackgroundAgentDetail opens a UiDialog above the popover without closing the popover
   await act(async () => { openBtn.click(); });
@@ -134,6 +135,8 @@ it("opens BackgroundTasks popover via UiPopover, nests BackgroundAgentDetail UiD
   }
   const detail = document.querySelector<HTMLElement>('.bg-agent-detail[role="dialog"]');
   expect(detail).not.toBeNull();
+  expect(detail?.querySelector(".bg-agent-detail-meta")?.textContent).toContain("Sonnet 5");
+  expect(detail?.querySelector(".bg-agent-detail-meta")?.getAttribute("title")).toBe("claude-sonnet-5");
   expect(document.querySelector(".bg-tasks-menu")).not.toBeNull();
 
   // First Escape closes only BackgroundAgentDetail, leaving the BackgroundTasks popover open

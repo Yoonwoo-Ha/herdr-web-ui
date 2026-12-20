@@ -172,22 +172,61 @@ test("picks Codex's launch model from the list Codex gives, and takes a typed on
   codexModels: { models: [{ id: "gpt-6", label: "GPT-6" }, { id: "gpt-6-mini", label: "GPT-6 Mini" }], efforts: [] },
 }, async (page) => {
   await act(async () => {});
-  const picker = page.one<HTMLSelectElement>("select#settings-codex-launch-model");
-  expect([...picker.options].map((option) => option.textContent)).toEqual(["Model: Default", "GPT-6", "GPT-6 Mini", "Other model…"]);
-  await act(async () => {
-    picker.value = "gpt-6-mini";
-    picker.dispatchEvent(new page.window.Event("change", { bubbles: true }) as unknown as Event);
-  });
+  const ids = () => [...document.querySelectorAll<HTMLElement>(".composer-model-menu [data-model-id]")].map((row) => row.dataset.modelId);
+  await act(async () => { page.one("button#settings-codex-launch-model").click(); });
+  expect(ids()).toEqual(["gpt-6", "gpt-6-mini"]);
+  expect(document.querySelector("[data-model-default]")?.getAttribute("aria-checked")).toBe("true");
+  await act(async () => { document.querySelector<HTMLButtonElement>('[data-model-id="gpt-6-mini"]')!.click(); });
   expect(JSON.parse(page.window.localStorage.getItem(SETTINGS_STORAGE_KEY) ?? "{}").codexLaunchModel).toBe("gpt-6-mini");
-  await act(async () => {
-    const shown = page.one<HTMLSelectElement>("select#settings-codex-launch-model");
-    shown.value = " other";
-    shown.dispatchEvent(new page.window.Event("change", { bubbles: true }) as unknown as Event);
-  });
+  await act(async () => { document.querySelector<HTMLButtonElement>(".picker-custom")!.click(); });
   expect(page.one("#settings-codex-launch-model")).toBeInstanceOf(page.window.HTMLInputElement);
   expect(page.window.document.activeElement?.id).toBe("settings-codex-launch-model");
-  // Claude lists none here: its row offers the aliases its launch is known to take
-  expect([...page.one<HTMLSelectElement>("select#settings-claude-launch-model").options].map((option) => option.value)).toEqual(["", "sonnet", "opus", "haiku", " other"]);
+  const manual = page.one<HTMLInputElement>("input#settings-codex-launch-model");
+  await page.type(manual, "my/local-model");
+  await act(async () => { manual.blur(); });
+  await act(async () => { page.one("button#settings-codex-launch-model").click(); });
+  expect(document.querySelector('[data-model-id="my/local-model"]')?.getAttribute("aria-checked")).toBe("true");
+  await act(async () => { document.querySelector<HTMLButtonElement>("[data-model-default]")!.click(); });
+  await act(async () => { document.querySelector<HTMLButtonElement>('[data-effort-id=""]')!.click(); });
+  expect(JSON.parse(page.window.localStorage.getItem(SETTINGS_STORAGE_KEY) ?? "{}").codexLaunchModel).toBe("");
+  // Claude lists none here: its row offers the aliases its launch is known to take.
+  await act(async () => { page.one("button#settings-claude-launch-model").click(); });
+  expect(ids()).toEqual(["sonnet", "opus", "haiku"]);
+  expect(document.querySelectorAll(".picker-custom")).toHaveLength(1);
+}));
+
+test("closes a launch picker when the new model has no levels and lets it use the agent's own model again", () => withAgentsPage({
+  installed: true, models: true,
+  codexModels: { models: [{ id: "fixed", label: "Fixed", efforts: [] }], efforts: [] },
+}, async (page) => {
+  await act(async () => { page.one("#settings-codex-launch-model").click(); });
+  await act(async () => { document.querySelector<HTMLButtonElement>('[data-model-id="fixed"]')!.click(); });
+  expect(document.querySelectorAll(".composer-model-menu")).toHaveLength(0);
+  expect(page.one<HTMLButtonElement>("#settings-codex-launch-effort").disabled).toBe(true);
+  await act(async () => { page.one("#settings-codex-launch-model").click(); });
+  await act(async () => { document.querySelector<HTMLButtonElement>("[data-model-default]")!.click(); });
+  expect(page.one<HTMLButtonElement>("#settings-codex-launch-effort").disabled).toBe(false);
+  expect(document.activeElement?.getAttribute("data-effort-id")).toBe("");
+}));
+
+test("changes model and clears an incompatible effort in one saved update", () => withAgentsPage({
+  installed: true, models: true,
+  codexModels: { models: [
+    { id: "large", label: "Large", efforts: [{ id: "high", label: "high" }] },
+    { id: "small", label: "Small", efforts: [{ id: "low", label: "low", default: true }] },
+  ], efforts: [] },
+}, async (page) => {
+  const click = (selector: string) => act(async () => { document.querySelector<HTMLButtonElement>(selector)!.click(); });
+  await click("#settings-codex-launch-model");
+  await click('[data-model-id="large"]');
+  await click('[data-effort-id="high"]');
+  expect(document.querySelectorAll(".composer-model-menu")).toHaveLength(0);
+  expect(JSON.parse(page.window.localStorage.getItem(SETTINGS_STORAGE_KEY) ?? "{}").codexLaunchEffort).toBe("high");
+  await click("#settings-codex-launch-model");
+  await click('[data-model-id="small"]');
+  const saved = JSON.parse(page.window.localStorage.getItem(SETTINGS_STORAGE_KEY) ?? "{}");
+  expect([saved.codexLaunchModel, saved.codexLaunchEffort]).toEqual(["small", ""]);
+  expect([...document.querySelectorAll<HTMLElement>("[data-effort-id]")].map((row) => row.dataset.effortId)).toEqual(["", "low"]);
 }));
 
 test("says under a model box when the agent is not installed or asks for a sign-in before it lists its models", () => withAgentsPage({

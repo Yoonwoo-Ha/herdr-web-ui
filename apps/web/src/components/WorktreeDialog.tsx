@@ -23,7 +23,9 @@ import { useT } from "../lib/i18n.ts";
 import { homeRelative } from "../lib/paletteFolders.ts";
 import { latestRead, READ_AGAIN_MS, READ_AGAIN_TIMES, readAgainUntil } from "../lib/latestRead.ts";
 import { useSettings } from "../lib/settings.ts";
-import { launchAgent, launchDefaults, permissionOptions, savedPermission, withPermission } from "../lib/agentLaunchMode.ts";
+import { LaunchModelFields } from "./LaunchModelFields.tsx";
+import { useLaunchAgent } from "../lib/useLaunchAgent.ts";
+import { launchAgent, launchChoiceFault, permissionOptions, savedPermission, withPermission } from "../lib/agentLaunchMode.ts";
 import { suggestWorktreeBranch, worktreeLabel } from "../lib/worktreeName.ts";
 import {
   fetchAgentKindsCached,
@@ -104,7 +106,9 @@ export function WorktreeDialog({ mode, workspace, machineName, onClose, onOpened
   const initialDraft = mode === "create" ? readWorktreeDraft(draftKey) : null;
   const { createWorktree, fetchAgentKinds, fetchDirectories, listWorktrees, openWorktree } = useMachineApi();
   const [agents, setAgents] = useState<AgentKind[]>(() => mode === "create" ? (peekAgentKinds(machineId) ?? []) : []);
-  const [agentKind, setAgentKind] = useState(() => initialDraft?.agentKind ?? rememberedAgent());
+  const agentLaunch = useLaunchAgent(() => initialDraft?.agentKind ?? rememberedAgent(), settings, mode === "create");
+  const agentKind = agentLaunch.kind;
+  const invalid = agentLaunch.checkingEffort || launchChoiceFault(agentKind, agentLaunch.selection) !== null;
   // this launch's permission mode: the agent's saved one (Settings → Permissions) until one is picked here
   const [permission, setPermission] = useState<string | null>(null);
   useEffect(() => { setPermission(null); }, [agentKind]);
@@ -149,7 +153,7 @@ export function WorktreeDialog({ mode, workspace, machineName, onClose, onOpened
       (next) => {
         if (cancelled || !latest()) return;
         setAgents(next);
-        setAgentKind((kind) => (kind && !next.some((agent) => agent.kind === kind) ? "" : kind));
+        agentLaunch.keepAvailable(next);
       },
       (reason: unknown) => { if (!cancelled && latest()) setError(said(reason)); },
     );
@@ -189,7 +193,7 @@ export function WorktreeDialog({ mode, workspace, machineName, onClose, onOpened
         if (!mounted.current) return true;
         if (outcome.kind === "answer") {
           setAgents(outcome.value);
-          if (outcome.value.some((agent) => agent.kind === kind)) { setAgentKind(kind); setError(null); setRefreshing(false); return true; }
+          if (outcome.value.some((agent) => agent.kind === kind)) { agentLaunch.pick(kind); setError(null); setRefreshing(false); return true; }
         }
         if (!last) { setError(t("It is installed. Waiting for this PC to offer it here…")); return false; }
         if (outcome.kind === "failed") setError(said(outcome.reason));
@@ -236,9 +240,9 @@ export function WorktreeDialog({ mode, workspace, machineName, onClose, onOpened
     if (made) { onOpened(made); return; }
     if (refreshing) return;
     const name = branch.trim();
-    if (!name) return;
+    if (!name || invalid) return;
     void run(t("Creating the checkout…"), async () => {
-      const result = await createWorktree({ workspace_id: workspace.workspace_id, branch: name, base: base.trim() || null, label: label.trim() || null, agent: launchAgent(agentKind, modes, launchDefaults(agentKind, settings)) });
+      const result = await createWorktree({ workspace_id: workspace.workspace_id, branch: name, base: base.trim() || null, label: label.trim() || null, agent: launchAgent(agentKind, modes, agentLaunch.selection) });
       if (!agentKind || result.agent_started === true) rememberAgent(agentKind);
       return result;
     });
@@ -300,7 +304,7 @@ export function WorktreeDialog({ mode, workspace, machineName, onClose, onOpened
             </label>
             <div className="field">
               <span className="field-label" id={`${id}-agent`}>{t("Agent")}</span>
-              <AgentPicker ref={picker} agents={agents} value={agentKind} disabled={locked} labelledBy={`${id}-agent`} addAgent={{ label: t("Add another agent…"), onSelect: () => setAdding(true) }} onChange={setAgentKind} />
+              <AgentPicker ref={picker} agents={agents} value={agentKind} disabled={locked} labelledBy={`${id}-agent`} addAgent={{ label: t("Add another agent…"), onSelect: () => setAdding(true) }} onChange={agentLaunch.pick} />
             </div>
             {permissions !== null && <label className="field">
               <span className="field-label">{t("Permissions")}</span>
@@ -309,6 +313,8 @@ export function WorktreeDialog({ mode, workspace, machineName, onClose, onOpened
               </select>
               <span className="field-hint">{t("This launch only")}</span>
             </label>}
+            <LaunchModelFields key={agentKind} agent={agentKind} name={agents.find(({ kind }) => kind === agentKind)?.label ?? agentKind}
+              prefix="worktree" selection={agentLaunch.selection} catalog={agentLaunch.catalog} disabled={locked} onChange={agentLaunch.change} />
           </>
         ) : others === null && !error ? (
           <p className="field-hint" role="status">{t("Reading worktrees…")}</p>
@@ -346,7 +352,7 @@ export function WorktreeDialog({ mode, workspace, machineName, onClose, onOpened
       </UiDialogBody>
       <UiDialogFooter>
         <button type="button" className="btn btn-ghost" disabled={pending !== null} onClick={cancelWorktree}>{t("Cancel")}</button>
-        {mode === "create" && <button type="submit" className="btn btn-primary" disabled={pending !== null || refreshing || (!made && !branch.trim())}>{t(made ? "Open" : "Create worktree")}</button>}
+        {mode === "create" && <button type="submit" className="btn btn-primary" disabled={pending !== null || refreshing || (!made && (!branch.trim() || invalid))}>{t(made ? "Open" : "Create worktree")}</button>}
       </UiDialogFooter></>}
     </UiDialog>
   );

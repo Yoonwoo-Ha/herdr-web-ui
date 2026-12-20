@@ -28,6 +28,7 @@ const LEVELLED = /^(.*\S)\s+\(([A-Za-z-]+)\)$/u;
  * share: the status row could not tell which of them runs, or `/model` which of them is meant.
  */
 export function agyChoices(listed: readonly AgentModelChoice[]): Map<string, TypedChoice> {
+  const nameBySlug = new Map<string, string | null>();
   const found = new Map<string, { slug: string; levels: Set<string> } | null>();
   for (const { id, label } of listed) {
     const [, head, tail] = LEVELLED.exec(label) ?? [];
@@ -35,16 +36,18 @@ export function agyChoices(listed: readonly AgentModelChoice[]): Map<string, Typ
     const levelled = head !== undefined && level !== undefined && LEVELS.includes(level) && id.endsWith(`-${level}`);
     const name = levelled ? head : label;
     const slug = levelled ? id.slice(0, -level.length - 1) : id;
+    const previous = nameBySlug.get(slug);
+    nameBySlug.set(slug, previous === undefined || previous === name ? name : null);
     const known = found.get(name);
     if (known === null || (known !== undefined && known.slug !== slug)) { found.set(name, null); continue; }
     const model = known ?? { slug, levels: new Set<string>() };
     if (levelled) model.levels.add(level);
     found.set(name, model);
   }
-  const named = [...found].flatMap(([name, model]) => model === null ? [] : [{ name, ...model }]);
   const choices = new Map<string, TypedChoice>();
-  for (const { name, slug, levels } of named) {
-    if (named.filter((other) => other.slug === slug).length === 1) choices.set(slug, { choice: { id: slug, label: name }, levels: LEVELS.filter((level) => levels.has(level)) });
+  for (const [label, model] of found) {
+    if (model === null || nameBySlug.get(model.slug) !== label) continue;
+    choices.set(model.slug, { choice: { id: model.slug, label }, levels: LEVELS.filter((level) => model.levels.has(level)) });
   }
   return choices;
 }
@@ -79,9 +82,9 @@ export function agyModelControl(sources: AgyModelSources): ModelControl {
     ...sources, via: "agy", agent: "Antigravity", reportsAtOnce: true, offered,
     unread: "Ovis could not read Antigravity's status row: change the model in its terminal with /model",
     // the row names a model as Agy's list does: the choice of that name, or the name itself where the list has none
-    reported: async () => {
+    reported: async (choices) => {
       const now = await sources.reported();
-      const listed = [...(await offered())?.values() ?? []].find(({ choice }) => choice.label === now.model);
+      const listed = [...choices?.values() ?? []].find(({ choice }) => choice.label === now.model);
       return { model: listed?.choice.id ?? now.model, effort: now.effort };
     },
   });

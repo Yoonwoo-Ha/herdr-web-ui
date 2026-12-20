@@ -256,6 +256,17 @@ minutes, returns a prompt to the terminal. For a `cmd` you start yourself, copy
 `apps/host/integrations/cmd-session.ts` to `~/.commandcode/mods/ovis-session.ts` and restart Command Code, so
 Chat follows that session.
 
+Choose a model and reasoning level for each agent in **Settings → Models**. You can override
+them when creating a workspace, tab or worktree. Pick a model to see its available reasoning
+levels. Choose **Other model…** to enter a model ID, or type it directly if the agent has no
+list. **Default** leaves the choice to the agent.
+
+To [change a running session](agent-commands.md#choosing-a-model), open the model beside the
+message box when available. A check marks the current choice. Search by name, provider or
+ID across the agent's list. Use the icons on the left to see one provider or your favorites.
+Star a model to save it in this browser for that PC and agent. The star has no effect on what
+the agent runs.
+
 A ring by the message box shows how much of the model's context the last request filled, with its
 token counts on a tap. A todo list the agent recorded folds into the turn's work block. The button
 by the message box lists background tasks (subagents, background commands, monitors and timers),

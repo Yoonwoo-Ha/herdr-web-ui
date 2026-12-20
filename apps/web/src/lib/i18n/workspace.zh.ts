@@ -5,7 +5,6 @@
  * Register and fixed terms follow ../i18n.zh.ts; a key another feature also uses goes there.
  */
 export const WORKSPACE_ZH: Record<string, string> = {
-  "This launch only": "仅本次启动",
   "Open": "打开",
   "Use folder {path}": "使用文件夹 {path}",
   "{n} more recent folders": "另外 {n} 个最近的文件夹",
@@ -55,9 +54,6 @@ export const WORKSPACE_ZH: Record<string, string> = {
   "Starting shell…": "正在启动 Shell…",
   "Directory not found": "找不到目录",
   "model, effort": "模型、推理强度",
-  "Empty: the agent's own model.": "留空则使用代理自身的模型。",
-  "Levels depend on the model.": "可选的级别取决于模型。",
-  "Saved as dsh-tui's default for every later session, outside Ovis too. A default set in dsh-tui's /settings wins over it.": "会保存为之后所有 dsh-tui 会话的默认值，在 Ovis 之外也生效。若在 dsh-tui 的 /settings 中设置了默认值，则以该值为准。",
   "Ultracode": "Ultracode",
   "Claude Code 2.1.284 or later": "Claude Code 2.1.284 或更高版本",
   "Dynamic workflows at any effort level. Needs Claude Code 2.1.284 or later.": "在任意推理强度下运行动态工作流。需要 Claude Code 2.1.284 或更高版本。",

@@ -52,6 +52,7 @@ import { outcomeChip, outcomeCommand, outcomeLabel, outcomeNote, outcomePath, ou
 import type { CommandOutcome, ConversationPart, ConversationTurn, OmoTaskResult } from "../../../../packages/protocol/protocol.ts";
 import { TurnTime } from "./TurnTime.tsx";
 import { currentLocale, useT } from "../lib/i18n.ts";
+import { modelText } from "../lib/modelName.ts";
 import { ImageGallery, ToolPathRootContext, turnWork, useUserImages, WorkBlockView } from "./ChatWork.tsx";
 
 export const userText = (turn: ConversationTurn): string => turn.parts.filter((part): part is Extract<ConversationPart, { kind: "text" }> => part.kind === "text").map((part) => part.text).join("\n\n");
@@ -297,7 +298,7 @@ function TaskResultRow({ task, onOpenChange }: { task: OmoTaskResult; onOpenChan
   const openFile = useContext(OpenFileContext);
   const word: Record<OmoTaskResult["status"], string> = { completed: t("done"), failed: t("failed"), cancelled: t("cancelled") };
   const details = [
-    task.model,
+    modelText(task.model),
     task.turns === null ? null : t(task.turns === 1 ? "{n} turn" : "{n} turns", { n: task.turns }),
     task.tool_calls === null ? null : t(task.tool_calls === 1 ? "{n} tool call" : "{n} tool calls", { n: task.tool_calls }),
     task.tokens === null || task.tokens === 0 ? null : t("{n} tokens", { n: formatTokens(task.tokens) }),
@@ -337,7 +338,7 @@ function TaskResultRow({ task, onOpenChange }: { task: OmoTaskResult; onOpenChan
       <span className="chat-task-result-main flex flex-1 flex-col min-w-0 gap-[var(--space-half)]">
         <span ref={titleRef} className={taskTitleCls}>{task.title}</span>
         {!open && preview !== null && <span className={`chat-task-result-preview overflow-hidden text-text-dim leading-[var(--lh-base)] whitespace-nowrap text-ellipsis ${isCommand ? "font-mono text-2xs" : "text-xs"}`}>{preview}</span>}
-        {meta.length > 0 && <span className="chat-task-result-meta overflow-hidden text-text-dim text-2xs [font-variant-numeric:var(--font-numeric)] whitespace-nowrap text-ellipsis">{meta}</span>}
+        {meta.length > 0 && <span title={task.model ?? undefined} className="chat-task-result-meta overflow-hidden text-text-dim text-2xs [font-variant-numeric:var(--font-numeric)] whitespace-nowrap text-ellipsis">{meta}</span>}
       </span>
       {showExitChip && <span className="chat-task-result-exit inline-flex items-center flex-none h-[var(--icon-size)] mt-[var(--hairline)] px-[var(--space-1-5)] rounded-sm bg-status-blocked-tint text-status-blocked font-mono text-2xs font-medium [font-variant-numeric:var(--font-numeric)] leading-none whitespace-nowrap">{t("exit {code}", { code: exitCode })}</span>}
       {task.status === "completed"

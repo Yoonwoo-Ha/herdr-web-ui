@@ -1,4 +1,4 @@
-/* Kept minimal in @layer legacy so Composer.css tight/wrap gap and parent :has() overflow rules apply cleanly. */
+/* Keep the composer's existing tight and wrapping layouts in control of the trigger. */
 .composer-model-switch {
   gap: var(--space-2);
 }
@@ -23,4 +23,331 @@
 .composer-model-search .input::-webkit-search-decoration {
   -webkit-appearance: none;
   appearance: none;
+}
+
+/* Shared triggers use the same selected name and effort as the panel. */
+.model-field-button,
+.fap-model-fields {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.model-field-button {
+  width: 100%;
+  min-height: var(--control-h);
+  border: var(--hairline) solid var(--border-input);
+  border-radius: var(--radius-md);
+  padding: var(--space-1) var(--space-2-5);
+  background: var(--bg-input);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  text-align: start;
+}
+
+.model-field-button:disabled { cursor: default; opacity: .6; }
+.model-field-button:is(:hover:not(:disabled), [aria-expanded="true"]) {
+  background: var(--bg-hover);
+  color: var(--text-strong);
+  border-color: var(--border-strong);
+}
+
+.model-field-button:focus-visible { outline: var(--ring); outline-offset: var(--ring-offset); }
+.model-field-button > svg { flex: none; color: var(--text-dim); width: var(--icon-size-md); height: var(--icon-size-md); }
+.model-field-button > svg:last-child { width: var(--icon-size-sm); }
+.model-field-button > span:first-child { display: inline-flex; flex: none; }
+.model-field-name,
+.picker-current { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fap-model-fields { max-width: 100%; }
+.fap-model-fields .model-field-button { width: auto; max-width: var(--popover-w); }
+
+/* Known levels use the same meter even when an agent reports its current choice first. */
+.picker-effort-glyph {
+  display: inline-flex;
+  flex: none;
+  width: var(--icon-size-md);
+  height: var(--icon-size-sm);
+  align-items: end;
+  gap: var(--space-half);
+  vertical-align: baseline;
+  color: var(--text);
+}
+
+.picker-effort-glyph > span { flex: 1; background: currentColor; border-radius: var(--radius-pill); height: 100%; opacity: .25; }
+.picker-effort-glyph > span:nth-child(1) { height: 35%; }
+.picker-effort-glyph > span:nth-child(2) { height: 56%; }
+.picker-effort-glyph > span:nth-child(3) { height: 78%; }
+.picker-effort-glyph > span[data-filled] { opacity: 1; }
+.composer-reasoning > .picker-effort-glyph { width: var(--icon-size-sm); height: var(--icon-size-xs); margin-inline-end: var(--space-1-5); }
+
+/* The source rail and the two lists scroll independently. A search never moves the heading. */
+.composer-model-menu {
+  --picker-row: calc(var(--control-h) - var(--space-half));
+  --picker-gutter: var(--space-2);
+  --picker-head: calc(var(--touch-target) + var(--space-half));
+  --picker-effort-w: 12rem;
+  display: flex;
+  flex-direction: column;
+  color: var(--text);
+  font-size: var(--fs-md);
+}
+
+.menu.composer-model-menu { width: var(--popover-w); }
+.menu.composer-model-menu:has(.has-effort-column) { width: calc(var(--popover-w) + var(--picker-effort-w)); }
+.menu.composer-model-menu:has(.picker-columns > .composer-model-efforts:only-child) { width: 14rem; }
+
+.picker-columns,
+.picker-catalog,
+.composer-model-models,
+.composer-model-efforts {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.picker-columns { --picker-height: 21.625rem; flex: 0 1 auto; max-height: var(--picker-height); }
+/* Launch lists also have Agent default and Other model. Leave room for both around
+   the six initial choices and Show more, including when rows grow for touch. */
+.picker-columns:has(.picker-custom) {
+  --picker-height: calc(var(--picker-head) + 9 * (var(--picker-row) + var(--space-half)) + 3 * var(--picker-gutter));
+}
+.picker-columns.is-long { height: var(--picker-height); }
+.picker-catalog, .composer-model-models { flex: 1; }
+.composer-model-models, .composer-model-efforts { flex-direction: column; }
+.composer-model-efforts { width: 100%; }
+
+.has-effort-column .composer-model-efforts {
+  flex: 0 0 var(--picker-effort-w);
+  border-inline-start: var(--hairline) solid var(--border);
+  background: color-mix(in srgb, var(--bg-panel) 48%, transparent);
+}
+
+.picker-heading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--picker-head);
+  margin-inline: var(--space-3);
+  border-bottom: var(--hairline) solid var(--border-strong);
+  color: var(--text-dim);
+}
+
+.picker-current, .picker-count, .composer-model-default, .composer-model-detail {
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+  font-weight: normal;
+}
+
+.picker-current { text-align: end; }
+.picker-count { font-variant-numeric: tabular-nums; }
+.composer-model-search:focus-within { border-bottom-color: var(--accent); }
+.composer-model-search > svg, .picker-row > svg, .picker-custom > svg, .picker-clear > svg, .picker-star > svg {
+  flex: none;
+  width: var(--icon-size-md);
+  height: var(--icon-size-md);
+  color: var(--text-dim);
+}
+
+.composer-model-search .input {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  align-self: stretch;
+  height: auto;
+  padding: 0;
+  background: transparent;
+  outline: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  appearance: none;
+  --field-fs: var(--fs-md);
+}
+
+.composer-model-menu button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  border-radius: var(--radius-md);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: start;
+}
+
+.composer-model-menu button:focus-visible {
+  outline: var(--ring);
+  outline-offset: var(--ring-inset-offset);
+}
+
+.picker-sources, .composer-model-rows, .composer-model-levels {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  min-height: 0;
+  padding: var(--picker-gutter);
+}
+
+.picker-sources {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  width: calc(var(--touch-target) + var(--space-1));
+  padding-inline: var(--space-1);
+  border-inline-end: var(--hairline) solid var(--border);
+  background: color-mix(in srgb, var(--bg-panel) 64%, transparent);
+  scrollbar-width: none;
+}
+
+.picker-sources button {
+  position: relative;
+  flex: none;
+  justify-content: center;
+  width: 100%;
+  min-height: var(--picker-row);
+  padding: var(--space-1);
+  color: var(--text-dim);
+}
+
+.picker-sources button > svg { width: var(--icon-size); height: var(--icon-size); }
+.picker-sources button[aria-pressed="true"] { color: var(--text-strong); background: var(--bg-hover); }
+.picker-sources button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 0;
+  width: var(--space-half);
+  height: var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+}
+
+.picker-initial { font-weight: var(--fw-semibold); }
+.picker-list, .composer-model-levels { display: flex; flex-direction: column; gap: var(--space-half); }
+.composer-model-rows { flex: 1 1 auto; }
+.picker-model-line { display: flex; align-items: stretch; min-width: 0; border-radius: var(--radius-md); }
+.composer-model-menu .picker-row {
+  flex: none;
+  width: 100%;
+  min-height: var(--picker-row);
+  padding: var(--space-1) var(--space-2);
+  gap: var(--space-2);
+  line-height: var(--lh-tight);
+}
+.picker-model-line > .picker-row { flex: 1; width: auto; padding-inline-end: var(--space-1); }
+.picker-label { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: var(--space-half); }
+.picker-row .menu-item-main { overflow-wrap: anywhere; }
+.picker-row .is-id, .composer-model-detail { font-family: var(--font-mono); overflow-wrap: anywhere; }
+.picker-row .is-id { font-size: var(--fs-sm); }
+.picker-row > span:not(.composer-model-mark, .picker-effort-glyph, .composer-model-default):first-of-type,
+.composer-model-levels .menu-item-main { flex: 1; }
+.composer-model-mark { display: inline-flex; flex: none; }
+.picker-model-line:has([aria-checked="true"]),
+.picker-list > .picker-row[aria-checked="true"],
+.composer-model-levels .picker-row[aria-checked="true"] {
+  color: var(--text-strong);
+  background: var(--primary-tint);
+}
+.picker-row[aria-checked="true"] > svg:last-child { color: var(--text-strong); width: var(--icon-size-sm); }
+.composer-model-menu .picker-clear, .composer-model-menu .picker-star {
+  flex: none;
+  justify-content: center;
+  width: var(--picker-row);
+  min-height: var(--picker-row);
+  padding: 0;
+}
+.picker-star > svg { width: var(--icon-size-sm); height: var(--icon-size-sm); }
+.picker-star[aria-pressed="true"] > svg, .picker-sources button:nth-child(2)[aria-pressed="true"] > svg {
+  color: var(--accent);
+  fill: currentColor;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .picker-model-line:not(:hover, :focus-within) .picker-star[aria-pressed="false"] { opacity: 0; }
+  .picker-model-line:hover, .composer-model-menu :is(.picker-clear, .picker-custom, .composer-model-more, .picker-sources button):hover,
+  .composer-model-levels .picker-row:hover, .picker-list > .picker-row:hover { background: var(--bg-hover); }
+}
+
+.composer-model-menu .composer-model-more, .composer-model-menu .picker-custom { color: var(--text-dim); font-size: var(--fs-sm); }
+.composer-model-menu .picker-custom {
+  gap: var(--space-2);
+  min-height: var(--picker-row);
+  margin: 0 var(--picker-gutter) var(--picker-gutter);
+  padding-inline: var(--space-2);
+  flex: none;
+}
+.composer-model-none { margin: var(--space-4) 0; font-size: var(--fs-sm); color: var(--text-dim); text-align: center; }
+.composer-model-note, .composer-model-refused, .composer-model-foot {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-2-5) var(--space-3);
+  margin: 0;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+  line-height: var(--lh-base);
+  user-select: text;
+}
+.composer-model-refused, .composer-model-note.is-failed { color: var(--status-blocked); }
+.composer-model-refused > svg, .composer-model-note > svg { flex: none; width: var(--icon-size-md); height: var(--icon-size-md); }
+.composer-model-foot { border-top: var(--hairline) solid var(--border); font-size: var(--fs-xs); }
+
+@media (pointer: coarse) {
+  .model-field-button { min-height: var(--touch-target); font-size: var(--fs-md); }
+  .composer-model-menu { --picker-row: var(--touch-target); }
+  .picker-sources { width: calc(var(--touch-target) + 2 * var(--space-1) + var(--hairline)); }
+}
+
+@media (max-width: 640px) {
+  .row-sheet.composer-model-menu { padding-inline: 0; padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom, 0px)); }
+  .composer-model-menu { --picker-row: var(--touch-target); }
+  .picker-columns { --picker-height: 30rem; flex-direction: column; max-height: none; overflow-y: auto; overscroll-behavior: contain; }
+  .picker-columns.has-effort-column:has(.picker-custom) { --picker-height: 38rem; }
+  .picker-columns.is-long { height: min(80dvh, var(--picker-height)); }
+  /* An auto-height sheet cannot resolve a percentage minimum. Reserve two results
+     above the keyboard and let reasoning scroll below them on very short screens. */
+  .picker-catalog {
+    flex: 1 1 auto;
+    min-height: calc(var(--picker-head) + 2 * var(--picker-row) + 2 * var(--picker-gutter) + var(--space-half));
+  }
+  .picker-catalog:has(.picker-custom) {
+    min-height: calc(var(--picker-head) + 3 * var(--picker-row) + 3 * var(--picker-gutter) + var(--space-half));
+  }
+  .has-effort-column .composer-model-efforts {
+    flex: none;
+    border: 0;
+    border-top: var(--hairline) solid var(--border);
+    background: transparent;
+  }
+  .composer-model-efforts .picker-heading { border: 0; height: var(--control-h); font-size: var(--fs-xs); }
+  .composer-model-levels {
+    flex-direction: row;
+    flex-wrap: wrap;
+    padding: 0 var(--space-3);
+    gap: var(--space-1);
+    max-height: 25dvh;
+  }
+  /* At most four per line. Five and six choices fit better in two groups of three. */
+  .composer-model-levels .picker-row {
+    flex: 1 0 22%;
+    justify-content: center;
+    min-width: var(--touch-target);
+    max-width: 100%;
+    width: auto;
+    background: var(--bg-input);
+    border: var(--hairline) solid var(--border);
+    font-size: var(--fs-sm);
+    text-align: center;
+  }
+  .composer-model-levels:has(> :nth-child(5):last-child, > :nth-child(6):last-child) .picker-row { flex-basis: 30%; }
+  .composer-model-levels .picker-row[aria-checked="true"] { border-color: var(--border-strong); font-weight: var(--fw-selected); }
+  .composer-model-levels .picker-effort-glyph, .composer-model-levels .composer-model-default, .composer-model-levels svg {
+    display: none;
+  }
 }

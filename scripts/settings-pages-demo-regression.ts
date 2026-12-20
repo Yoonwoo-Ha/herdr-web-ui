@@ -251,9 +251,7 @@ try {
             await page.waitForFunction((loading) => ![...document.querySelectorAll(".settings-body [role='status']")].some((node) => loading.includes(node.textContent?.trim() ?? "")),
               [label("Loading…")]);
             if (name === "Appearance" && process.env.UI_EVIDENCE_DIR) await page.screenshot({ path: join(process.env.UI_EVIDENCE_DIR, `select-arrows-${width}-${language}.png`), animations: "disabled" });
-            // Until a Models row's model list is read (GET /api/agents/models) it is a box to type in; the list makes it a
-            // select, which the arrow check and the picking below both need
-            if (name === "Models") await page.locator(".settings-body:not([hidden]) [data-section='agent-models'] select#settings-claude-launch-model").waitFor();
+            if (name === "Models") await page.locator(".settings-body:not([hidden]) [data-section='agent-models'] button#settings-claude-launch-model").waitFor();
             await checkSelectArrows(page);
             // the accounts no agent signs in to are Usage's (Other accounts); an agent's own are in its row on Agents
             if (name === "Usage") await page.locator(".usage-accounts-row").first().waitFor();
@@ -323,16 +321,56 @@ try {
               const effort = body.getByLabel(`Claude Code · ${label("Effort")}`, { exact: true });
               const launchDefaults = () => page.evaluate(() => { const stored = JSON.parse(localStorage.getItem("ovis:settings") ?? "{}"); return [stored.claudeLaunchModel ?? "", stored.claudeLaunchEffort ?? ""]; });
               // Claude Code lists no models of its own here: its row picks one of the aliases its launch takes, or Other model… to type one
-              await model.selectOption("opus");
-              await effort.selectOption("high");
+              const picker = page.locator(".composer-model-menu");
+              await model.tap();
+              await picker.locator("input").fill("op");
+              // The visual viewport can shrink while the layout viewport stays at full height.
+              const fits = await picker.evaluate((panel) => {
+                const root = document.documentElement;
+                const height = root.style.getPropertyValue("--app-height");
+                const keyboard = root.hasAttribute("data-keyboard");
+                try {
+                  root.setAttribute("data-keyboard", "");
+                  root.style.setProperty("--app-height", "254px");
+                  const box = (selector: string) => panel.querySelector(selector)!.getBoundingClientRect();
+                  const list = box(".composer-model-rows");
+                  const result = box('[data-model-id="opus"]');
+                  return result.top >= list.top && result.bottom <= Math.min(list.bottom, panel.getBoundingClientRect().bottom)
+                    && box(".picker-custom").bottom <= box(".composer-model-efforts").top;
+                } finally {
+                  root.style.setProperty("--app-height", height);
+                  root.toggleAttribute("data-keyboard", keyboard);
+                }
+              });
+              assert.ok(fits, `${width}px ${language}: the keyboard leaves a whole search result and no overlap with reasoning`);
+              await picker.locator('[data-model-id="opus"]').tap();
+              const rows = await picker.locator("[data-effort-id]").evaluateAll((levels) => {
+                const lines = new Map<number, number>();
+                for (const level of levels) {
+                  const top = level.getBoundingClientRect().top;
+                  lines.set(top, (lines.get(top) ?? 0) + 1);
+                }
+                return [...lines.values()];
+              });
+              assert.ok(rows.length > 0 && rows.every((count) => count > 1 && count <= 4),
+                `${width}px ${language}: reasoning buttons share the available space with no orphan: ${rows.join(", ")}`);
+              assert.equal(await picker.locator('[data-effort-id=""]').innerText(), label("Default"));
+              assert.equal(await picker.locator('[data-effort-id="xhigh"] .menu-item-main').innerText(), "xhigh");
+              await picker.locator('[data-effort-id="high"]').tap();
+              await picker.waitFor({ state: "detached" });
+              assert.equal(await effort.locator(".model-field-name").innerText(), "high");
               await page.waitForFunction(() => { const stored = JSON.parse(localStorage.getItem("ovis:settings")!); return stored.claudeLaunchModel === "opus" && stored.claudeLaunchEffort === "high"; });
-              await model.selectOption(" other");
+              await model.tap();
+              await picker.locator(".picker-custom").tap();
+              await picker.waitFor({ state: "detached" });
               await body.locator("input#settings-claude-launch-model").waitFor();
               await model.fill("opus --verbose");
               await body.locator("[role='alert']").filter({ hasText: label("One model name, without spaces.") }).waitFor();
               assert.deepEqual(await launchDefaults(), ["opus", "high"], "a name --model would refuse is not kept");
               await model.fill("");
-              await effort.selectOption("");
+              await effort.tap();
+              await picker.locator('[data-effort-id=""]').tap();
+              await picker.waitFor({ state: "detached" });
               await page.waitForFunction(() => { const stored = JSON.parse(localStorage.getItem("ovis:settings")!); return stored.claudeLaunchModel === "" && stored.claudeLaunchEffort === ""; });
               assert.equal(await body.getByLabel(`Codex · ${label("Effort")}`, { exact: true }).count(), 1, "and the effort New tab fills in for Codex");
             }

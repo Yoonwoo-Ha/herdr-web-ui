@@ -21,6 +21,8 @@ import type {
   ToolCallLine,
   UsageLine,
 } from "../../../../../packages/fap-link/link.ts";
+import { fapChoices, initialConfig, mergeConfigOptions, mergeModels, selectConfig, type ConfigField, type FapConfigState, type InitialFapThreadConfig } from "./modelConfig.ts";
+import type { PaneModelChoice } from "../../../../../packages/protocol/pane-model.ts";
 import { AGENT_KIND } from "../deepLink.ts";
 import { getTransport, type Transport } from "../transport.ts";
 import {
@@ -188,12 +190,7 @@ export interface FapUsageSnapshot {
   readonly costCurrency?: string | undefined;
 }
 
-export interface FapConfigState {
-  readonly model?: string | undefined;
-  readonly reasoning?: string | undefined;
-  readonly availableModels: readonly string[];
-  readonly availableReasoning: readonly string[];
-}
+export type { FapConfigState, InitialFapThreadConfig } from "./modelConfig.ts";
 
 export type FapTimelineEntry =
   | { readonly kind: "message"; readonly id: string }
@@ -221,30 +218,10 @@ export interface FapThreadState {
   readonly config: FapConfigState;
 }
 
-export interface InitialFapThreadConfig {
-  readonly model?: string | undefined;
-  readonly reasoning?: string | undefined;
-  readonly availableModels?: readonly string[] | undefined;
-  readonly availableReasoning?: readonly string[] | undefined;
-}
-
-const DEFAULT_REASONING_LEVELS: readonly string[] = ["low", "medium", "high"];
 const ACTIVE_SUBAGENT_STATES = new Set(["running", "requires_action"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function uniqueStrings(values: readonly string[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of values) {
-    const trimmed = raw.trim();
-    if (trimmed.length === 0 || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    out.push(trimmed);
-  }
-  return out;
 }
 
 function extractBlockText(block: { readonly type: string; readonly [field: string]: Json }): string {
@@ -335,48 +312,6 @@ function parseRequestOptions(raw: readonly Json[] | undefined): FapRequestOption
   return out;
 }
 
-function extractOptionValues(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return [];
-  const values: string[] = [];
-  for (const entry of raw) {
-    if (typeof entry === "string") {
-      values.push(entry);
-    } else if (isRecord(entry)) {
-      const candidate = entry["value"] ?? entry["id"] ?? entry["model"] ?? entry["name"];
-      if (typeof candidate === "string") values.push(candidate);
-    }
-  }
-  return uniqueStrings(values);
-}
-
-function mergeConfigOptions(current: FapConfigState, options: readonly Json[]): FapConfigState {
-  let model = current.model;
-  let reasoning = current.reasoning;
-  let availableModels = [...current.availableModels];
-  let availableReasoning = [...current.availableReasoning];
-
-  for (const item of options) {
-    if (!isRecord(item)) continue;
-    const rawKey = item["id"] ?? item["key"] ?? item["name"] ?? item["category"];
-    if (typeof rawKey !== "string") continue;
-    const key = rawKey.toLowerCase();
-    const currentValue = item["currentValue"] ?? item["current_value"] ?? item["value"] ?? item["current"];
-    const choices = extractOptionValues(item["options"] ?? item["values"] ?? item["choices"]);
-
-    if (key === "model" || key === "models") {
-      if (typeof currentValue === "string" && currentValue.length > 0) model = currentValue;
-      if (choices.length > 0) availableModels = uniqueStrings([...availableModels, ...choices]);
-      if (model !== undefined) availableModels = uniqueStrings([model, ...availableModels]);
-    } else if (key === "reasoning" || key === "reasoning_effort" || key === "thinking" || key === "thinking_level") {
-      if (typeof currentValue === "string" && currentValue.length > 0) reasoning = currentValue;
-      if (choices.length > 0) availableReasoning = uniqueStrings([...availableReasoning, ...choices]);
-      if (reasoning !== undefined) availableReasoning = uniqueStrings([reasoning, ...availableReasoning]);
-    }
-  }
-
-  return { model, reasoning, availableModels, availableReasoning };
-}
-
 function parseCost(cost: JsonObject | undefined): { usd?: number | undefined; currency?: string | undefined } {
   if (cost === undefined) return {};
   const usdCandidate = cost["usd"] ?? cost["total_usd"] ?? cost["total"] ?? cost["amount"];
@@ -447,14 +382,6 @@ function upsertById<T extends { readonly id: string }>(list: readonly T[], item:
 
 /** Creates an empty `FapThreadState`, optionally seeded with known model/reasoning choices. */
 export function createInitialFapThreadState(initial?: InitialFapThreadConfig): FapThreadState {
-  const models = uniqueStrings([
-    ...(initial?.model !== undefined ? [initial.model] : []),
-    ...(initial?.availableModels ?? []),
-  ]);
-  const reasoning = uniqueStrings([
-    ...(initial?.reasoning !== undefined ? [initial.reasoning] : []),
-    ...(initial?.availableReasoning ?? DEFAULT_REASONING_LEVELS),
-  ]);
   return {
     replayComplete: false,
     turnStatus: "idle",
@@ -466,12 +393,7 @@ export function createInitialFapThreadState(initial?: InitialFapThreadConfig): F
     subagents: [],
     pendingRequests: [],
     notices: [],
-    config: {
-      model: initial?.model,
-      reasoning: initial?.reasoning,
-      availableModels: models,
-      availableReasoning: reasoning,
-    },
+    config: initialConfig(initial),
   };
 }
 
@@ -481,7 +403,7 @@ export function createInitialFapThreadState(initial?: InitialFapThreadConfig): F
 function staleStatusEvent(event: Delivered, latest: number | undefined): boolean {
   if (latest === undefined || !("seq" in event) || event.seq > latest) return false;
   switch (event.kind) {
-    case "cursor": case "state": case "turn_started": case "turn_ended":
+    case "cursor": case "state": case "config": case "turn_started": case "turn_ended":
     case "request": case "request_resolved": return true;
     default: return false;
   }
@@ -765,21 +687,12 @@ function reduceThreadEvent(state: FapThreadState, event: Exclude<ThreadEvent, { 
 
   switch (event.kind) {
     case "turn_started": {
-      const nextModel = event.model.length > 0 ? event.model : base.config.model;
-      const nextModels =
-        nextModel !== undefined
-          ? uniqueStrings([nextModel, ...base.config.availableModels])
-          : base.config.availableModels;
       return {
         ...base,
         turnStatus: "running",
         activeTurnId: event.turn_id,
         interrupting: false,
-        config: {
-          ...base.config,
-          model: nextModel,
-          availableModels: nextModels,
-        },
+        config: event.model ? selectConfig(base.config, "model", event.model) : base.config,
       };
     }
 
@@ -865,9 +778,8 @@ type ReducerAction =
   | { readonly type: "reset"; readonly initial?: InitialFapThreadConfig | undefined }
   | { readonly type: "event"; readonly event: Delivered }
   | { readonly type: "set_interrupting"; readonly interrupting: boolean }
-  | { readonly type: "set_model"; readonly model: string }
-  | { readonly type: "set_reasoning"; readonly reasoning: string }
-  | { readonly type: "merge_models"; readonly models: readonly string[] }
+  | { readonly type: "set_config"; readonly field: ConfigField; readonly value: string; readonly revision: number }
+  | { readonly type: "merge_models"; readonly models: readonly PaneModelChoice[] }
   | { readonly type: "resolve_request_optimistic"; readonly requestId: string; readonly seq: number }
   | { readonly type: "mark_subagent_cancelling"; readonly entityId: string }
   | {
@@ -885,32 +797,12 @@ function threadReducer(state: FapThreadState, action: ReducerAction): FapThreadS
       return reduceFapEvent(state, action.event);
     case "set_interrupting":
       return state.interrupting === action.interrupting ? state : { ...state, interrupting: action.interrupting };
-    case "set_model":
-      return {
-        ...state,
-        config: {
-          ...state.config,
-          model: action.model,
-          availableModels: uniqueStrings([action.model, ...state.config.availableModels]),
-        },
-      };
-    case "set_reasoning":
-      return {
-        ...state,
-        config: {
-          ...state.config,
-          reasoning: action.reasoning,
-          availableReasoning: uniqueStrings([action.reasoning, ...state.config.availableReasoning]),
-        },
-      };
+    case "set_config":
+      // A live config event received while the request was out is more recent than the local choice.
+      if (state.config.revision[action.field] !== action.revision) return state;
+      return { ...state, config: selectConfig(state.config, action.field, action.value) };
     case "merge_models":
-      return {
-        ...state,
-        config: {
-          ...state.config,
-          availableModels: uniqueStrings([...state.config.availableModels, ...action.models]),
-        },
-      };
+      return { ...state, config: mergeModels(state.config, action.models) };
     case "resolve_request_optimistic":
       return {
         ...state,
@@ -935,20 +827,11 @@ function threadReducer(state: FapThreadState, action: ReducerAction): FapThreadS
   }
 }
 
-function parseModelListResponse(result: JsonObject): string[] {
-  const list = result["models"] ?? result["items"];
-  return extractOptionValues(list);
-}
-
-export interface UseFapThreadOptions {
+export interface UseFapThreadOptions extends InitialFapThreadConfig {
   readonly threadId: string;
   readonly bootId: string;
   readonly harness?: string | undefined;
   readonly offeredHarnesses?: readonly string[] | undefined;
-  readonly model?: string | undefined;
-  readonly reasoning?: string | undefined;
-  readonly availableModels?: readonly string[] | undefined;
-  readonly availableReasoning?: readonly string[] | undefined;
   /** Whether this PC's terminal socket is up, asked when the link needs it (a probe), never sampled earlier. */
   readonly terminalConnected?: (() => boolean) | undefined;
   readonly transport?: Transport | undefined;
@@ -968,6 +851,9 @@ export interface UseFapThreadResult {
   readonly state: FapThreadState;
   readonly send: (message: string) => Promise<boolean>;
   readonly interrupt: () => Promise<void>;
+  readonly canSetModel: boolean;
+  readonly canSetReasoning: boolean;
+  readonly pendingConfig: { field: ConfigField; value: string } | null;
   readonly setModel: (model: string) => Promise<void>;
   readonly setReasoning: (level: string) => Promise<void>;
   /** Answers the request as it was shown: refused when that request has since changed or gone. */
@@ -1015,6 +901,9 @@ export function useFapThread(options: UseFapThreadOptions): UseFapThreadResult {
   const [actionError, setActionError] = useState<string | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
 
+  const [configOps, setConfigOps] = useState<readonly string[]>([]);
+  const [pendingConfig, setPendingConfig] = useState<UseFapThreadResult["pendingConfig"]>(null);
+  const changing = useRef<ThreadHandle | null>(null);
   const threadRef = useRef<ThreadHandle | undefined>(undefined);
   const activeSupportRef = useRef<LinkSupportHandle | undefined>(undefined);
   const readOnlyRef = useRef(true);
@@ -1055,6 +944,9 @@ export function useFapThread(options: UseFapThreadOptions): UseFapThreadResult {
 
     threadRef.current = undefined;
     readOnlyRef.current = true;
+    changing.current = null;
+    setPendingConfig(null);
+    setConfigOps([]);
     setConnectionStatus("connecting");
     setTerminalHostId(undefined);
     setUnavailable(undefined);
@@ -1166,7 +1058,7 @@ export function useFapThread(options: UseFapThreadOptions): UseFapThreadResult {
             .models({ harness: validHarness, signal: streamController.signal })
             .then((modelsResult) => {
               if (cancelled || streamController.signal.aborted) return;
-              const parsed = parseModelListResponse(modelsResult);
+              const parsed = fapChoices(modelsResult["models"] ?? modelsResult["items"]);
               if (parsed.length > 0) dispatch({ type: "merge_models", models: parsed });
             })
             .catch(() => undefined);
@@ -1188,6 +1080,7 @@ export function useFapThread(options: UseFapThreadOptions): UseFapThreadResult {
       }
 
       threadRef.current = threadHandle;
+      setConfigOps(offeredOps);
       if (!readOnlyRef.current && offeredOps.includes("thread_read") && typeof hostId === "string") setTerminalHostId(hostId);
       setConnectionStatus("connected");
 
@@ -1274,39 +1167,31 @@ export function useFapThread(options: UseFapThreadOptions): UseFapThreadResult {
     }
   }, [handleActionFailure]);
 
-  const setModel = useCallback(
-    async (nextModel: string): Promise<void> => {
-      const handle = threadRef.current;
-      if (handle === undefined || readOnlyRef.current || nextModel.trim().length === 0) return;
-      const previousModel = stateRef.current.config.model;
-      setActionError(undefined);
-      dispatch({ type: "set_model", model: nextModel });
-      try {
-        await handle.setModel(nextModel);
-      } catch (error) {
-        if (previousModel !== undefined) dispatch({ type: "set_model", model: previousModel });
-        handleActionFailure(error, "Failed to change model.");
+  // Show a pending choice while keeping the last confirmed value for a possible refusal.
+  const canSetModel = configOps.includes("thread_set_model");
+  const canSetReasoning = configOps.includes("thread_set_reasoning");
+  const changeConfig = async (field: ConfigField, value: string): Promise<void> => {
+    const handle = threadRef.current;
+    if (!handle || readOnlyRef.current || changing.current || !value.trim()) return;
+    if (field === "model" ? !canSetModel : !canSetReasoning) return;
+    const { config } = stateRef.current;
+    if (value === config[field]) return;
+    changing.current = handle;
+    setPendingConfig({ field, value });
+    setActionError(undefined);
+    try {
+      if (field === "model") await handle.setModel(value);
+      else await handle.setReasoning(value);
+      if (threadRef.current === handle) dispatch({ type: "set_config", field, value, revision: config.revision[field] });
+    } catch (error) {
+      if (threadRef.current === handle) handleActionFailure(error, field === "model" ? "Failed to change model." : "Failed to change reasoning level.");
+    } finally {
+      if (changing.current === handle) {
+        changing.current = null;
+        setPendingConfig(null);
       }
-    },
-    [handleActionFailure],
-  );
-
-  const setReasoning = useCallback(
-    async (level: string): Promise<void> => {
-      const handle = threadRef.current;
-      if (handle === undefined || readOnlyRef.current || level.trim().length === 0) return;
-      const previousReasoning = stateRef.current.config.reasoning;
-      setActionError(undefined);
-      dispatch({ type: "set_reasoning", reasoning: level });
-      try {
-        await handle.setReasoning(level);
-      } catch (error) {
-        if (previousReasoning !== undefined) dispatch({ type: "set_reasoning", reasoning: previousReasoning });
-        handleActionFailure(error, "Failed to change reasoning level.");
-      }
-    },
-    [handleActionFailure],
-  );
+    }
+  };
 
   const answerRequest = useCallback(
     async (shown: FapRequestItem, input: FapRequestAnswerInput): Promise<void> => {
@@ -1412,8 +1297,11 @@ export function useFapThread(options: UseFapThreadOptions): UseFapThreadResult {
     state,
     send,
     interrupt,
-    setModel,
-    setReasoning,
+    canSetModel,
+    canSetReasoning,
+    pendingConfig,
+    setModel: (value) => changeConfig("model", value),
+    setReasoning: (value) => changeConfig("reasoning", value),
     answerRequest,
     cancelEntity,
     clearError,

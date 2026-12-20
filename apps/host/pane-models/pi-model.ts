@@ -6,9 +6,10 @@
  */
 import { connect } from "node:net";
 import { PI_BRIDGE_MODEL_VERSION, type PiBridgeModelChange, type PiBridgeModelError, type PiBridgeModelState } from "../../../packages/protocol/pi-ask-bridge.ts";
-import type { PaneModelState } from "../../../packages/protocol/pane-model.ts";
+import { providerModelState } from "./provider-models.ts";
+import type { ModelChange } from "../../../packages/protocol/pane-model.ts";
 import { fetchPiBridge, piBridgeConnection, type PiForegroundBridge } from "../agents/pi/pi.ts";
-import { ModelChangeFailed, type MayWrite, type ModelChange, type ModelControl } from "../agents/common/model-control.ts";
+import { ModelChangeFailed, selectableModels, type MayWrite, type ModelControl } from "../agents/common/model-control.ts";
 
 const READ_MS = 1_000;
 /** pi confirms a model switch after it saved its settings */
@@ -111,20 +112,6 @@ function modelState(body: unknown, pid: number): PiBridgeModelState | null {
   return { version: PI_BRIDGE_MODEL_VERSION, pid, models, current: text(body["current"]), thinkingLevel: text(body["thinkingLevel"]) };
 }
 
-/** The pane's lists, or null when pi leaves nothing to choose; the read that confirms a change reports what pi runs either way. */
-function paneState(state: PiBridgeModelState, confirming: boolean): PaneModelState | null {
-  const levels = state.models.find((model) => model.id === state.current)?.levels ?? [];
-  // a model without reasoning offers only "off"
-  const efforts = levels.length > 1 ? levels.map((level) => ({ id: level, label: level })) : [];
-  if (!confirming && state.models.length < 2 && efforts.length === 0) return null;
-  return {
-    via: "pi",
-    models: state.models.map(({ id, label }) => ({ id, label })),
-    efforts,
-    current: { model: state.current, effort: state.thinkingLevel },
-  };
-}
-
 /**
  * The pi process each pane's lists were last read from. The pill reads and changes in separate requests, each with a
  * control of its own: a change picked from one pi's lists must not go to a pi that took its place in between.
@@ -147,15 +134,12 @@ export function piModelControl(
 ): ModelControl {
   const shown = readFrom.get(paneId);
   let bound: number | null = null;
-  let confirming = false;
   const front = async (): Promise<PiForegroundBridge | null> => {
     const pi = await target();
     return pi !== null && (bound === null || pi.pid === bound) ? pi : null;
   };
-  return {
+  return selectableModels({
     read: async () => {
-      const confirm = confirming;
-      confirming = false;
       const pi = await front();
       if (pi === null) return null;
       const answer = await ask(pi.socket, READ_MS, platform);
@@ -165,7 +149,7 @@ export function piModelControl(
       readFrom.delete(paneId);
       readFrom.set(paneId, pi.pid);
       if (readFrom.size > READ_FROM_MAX) readFrom.delete(readFrom.keys().next().value!);
-      return paneState(state, confirm);
+      return providerModelState("pi", state.models, { model: state.current, effort: state.thinkingLevel });
     },
     change: async (change: ModelChange) => {
       const pi = bound === null ? null : await front();
@@ -180,15 +164,15 @@ export function piModelControl(
       if (answer === "unsent") throw new ModelChangeFailed("pi's extension could not be reached; nothing was sent");
       // pi sets the model before it awaits other extensions' model_select hooks, and answers after them: the read
       // that follows tells whether it took the change
-      if (answer === "late") { confirming = true; return; }
+      if (answer === "late") return;
       if (answer === null) throw new ModelChangeFailed("pi did not answer the change; check its terminal");
       const reply = answer.body;
       if (!isObject(reply) || reply["version"] !== PI_BRIDGE_MODEL_VERSION || reply["pid"] !== pi.pid) {
         throw new ModelChangeFailed("pi did not answer the change; check its terminal");
       }
-      if (reply["ok"] === true && answer.status === 200) { confirming = true; return; }
+      if (reply["ok"] === true && answer.status === 200) return;
       const error = reply["error"] as PiBridgeModelError;
       throw new ModelChangeFailed(Object.hasOwn(REFUSALS, error) ? REFUSALS[error] : REFUSALS.invalid_request);
     },
-  };
+  });
 }

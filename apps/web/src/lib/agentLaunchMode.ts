@@ -107,21 +107,23 @@ export function withPermission(modes: LaunchModes, kind: string, choice: string 
 }
 
 export interface LaunchCapabilities {
-  model: boolean;
-  efforts: readonly string[];
+  readonly model: boolean;
+  readonly efforts: readonly string[];
   /** the flag an effort level goes after; `--effort` where unset (Codex's is its `-c` override) */
-  effortFlag?: string;
+  readonly effortFlag?: string;
   /** Claude Code's Ultracode switch goes on the command line as one inline `--settings` object */
-  ultracode: boolean;
+  readonly ultracode: boolean;
   /**
    * the first prompt goes on the command line after an end-of-options separator, which the agent's
    * parser verifiably takes as the prompt and never as a subcommand or a flag; otherwise the bridge
    * queues the message for the agent's first ready turn (POST .../create `first_message`)
    */
-  positionalPrompt: boolean;
+  readonly positionalPrompt: boolean;
 }
 
 const NO_CAPABILITIES: LaunchCapabilities = { model: false, efforts: [], ultracode: false, positionalPrompt: false };
+
+const MODEL_ONLY: LaunchCapabilities = { ...NO_CAPABILITIES, model: true };
 
 const CAPABILITIES: Readonly<Record<string, LaunchCapabilities>> = {
   // `claude "query"` starts an interactive session with that prompt; `--model` takes an alias (sonnet,
@@ -140,7 +142,7 @@ const CAPABILITIES: Readonly<Record<string, LaunchCapabilities>> = {
   // `claude --effort medium --settings '{"ultracode":true}'` started at medium with Ultracode on, and a
   // model or a configuration without Ultracode ignores the key without an error. On a Windows PC the bridge
   // passes the same object as a settings file's path (apps/host/agents/claude/claude-settings-file.ts).
-  claude: { model: true, efforts: CLAUDE_EFFORTS, ultracode: true, positionalPrompt: false },
+  claude: { ...MODEL_ONLY, efforts: CLAUDE_EFFORTS, ultracode: true },
   // `codex [OPTIONS] [PROMPT]`: "Optional user prompt to start the session" (codex-rs/tui/src/cli.rs);
   // `--model`/`-m` (codex-rs/utils/cli/src/shared_options.rs); `-c model_reasoning_effort=<level>` is
   // a config.toml override on the command line (codex-rs/utils/cli/src/config_override.rs), 2026-10-20.
@@ -149,18 +151,19 @@ const CAPABILITIES: Readonly<Record<string, LaunchCapabilities>> = {
   // the PROMPT positional whatever it says; verified on codex 0.163.0 in an isolated CODEX_HOME on
   // 2026-10-20: `codex -- logout`, `-- update`, `-- --help` and `-- '-p x'` all started the TUI, and
   // `codex -- logout extra` failed with the root `[PROMPT]` usage, `codex logout extra` with the subcommand's
-  codex: { model: true, efforts: CODEX_EFFORTS, ultracode: false, positionalPrompt: true },
+  codex: { ...MODEL_ONLY, efforts: CODEX_EFFORTS, positionalPrompt: true },
   // dsh-tui 0.20.0 takes no effort flag: the bridge saves `--effort <level>` to ~/.dsh-tui/effort.json, which its
   // `/effort <id>` writes and its boot reads, and types the command without it (apps/host/panes/agent-launch.ts).
-  "dsh-tui": { model: false, efforts: DSH_EFFORTS, ultracode: false, positionalPrompt: false },
+  "dsh-tui": { ...NO_CAPABILITIES, efforts: DSH_EFFORTS },
   // the other agents' own `--help`, 2026-11-30: a model flag each, and an effort flag with the levels it lists
-  agy: { model: true, efforts: ["low", "medium", "high", "xhigh", "max"], ultracode: false, positionalPrompt: false }, // 1.5.20
-  copilot: { model: true, efforts: ["none", "minimal", "low", "medium", "high", "xhigh", "max"], effortFlag: "--reasoning-effort", ultracode: false, positionalPrompt: false }, // 1.0.109
-  muse: { model: true, efforts: ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"], effortFlag: "--reasoning-effort", ultracode: false, positionalPrompt: false }, // 1.4.25
-  hermes: { model: true, efforts: ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"], effortFlag: "--reasoning", ultracode: false, positionalPrompt: false }, // 0.21.5
-  "prime-agent": { model: true, efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], effortFlag: "--thinking", ultracode: false, positionalPrompt: false }, // 0.10.5
-  cmd: { model: true, efforts: ["low", "medium", "high"], ultracode: false, positionalPrompt: false }, // 1.88.2
-  ...Object.fromEntries(["devin", "grok", "omp", "omo", "gjc", "pi", "letta", "gemini", "kimi", "qwen"].map((kind) => [kind, { model: true, efforts: [], ultracode: false, positionalPrompt: false }])),
+  agy: { ...MODEL_ONLY, efforts: ["low", "medium", "high", "xhigh", "max"] }, // 1.5.20
+  copilot: { ...MODEL_ONLY, efforts: ["none", "minimal", "low", "medium", "high", "xhigh", "max"], effortFlag: "--reasoning-effort" }, // 1.0.109
+  muse: { ...MODEL_ONLY, efforts: ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"], effortFlag: "--reasoning-effort" }, // 1.4.25
+  hermes: { ...MODEL_ONLY, efforts: ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"], effortFlag: "--reasoning" }, // 0.21.5
+  "prime-agent": { ...MODEL_ONLY, efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], effortFlag: "--thinking" }, // 0.10.5
+  cmd: { ...MODEL_ONLY, efforts: ["low", "medium", "high"] }, // 1.88.2
+  devin: MODEL_ONLY, grok: MODEL_ONLY, omp: MODEL_ONLY, omo: MODEL_ONLY, gjc: MODEL_ONLY,
+  pi: MODEL_ONLY, letta: MODEL_ONLY, gemini: MODEL_ONLY, kimi: MODEL_ONLY, qwen: MODEL_ONLY,
 };
 
 const MODEL_ALIASES: Readonly<Record<string, readonly string[]>> = {
@@ -203,37 +206,53 @@ export interface LaunchDefaultSettings {
   claudeLaunchEffort: string;
   codexLaunchModel: string;
   codexLaunchEffort: string;
-  agentModels: AgentModels;
+  agentModels: LaunchDefaultsByAgent;
 }
 
 /** Settings → Models for the agents other than Claude Code and Codex: the model and effort each starts with */
-export type AgentModels = Readonly<Record<string, { readonly model: string; readonly effort: string }>>;
+export type LaunchDefaultsByAgent = Readonly<Record<string, LaunchSelection>>;
+export interface LaunchSelection {
+  readonly model: string;
+  readonly effort: string;
+}
+
+function validSelection(kind: string, model: string, effort: string): LaunchSelection {
+  return {
+    model: launchChoiceFault(kind, { model }) === null ? model.trim() : "",
+    effort: launchChoiceFault(kind, { effort }) === null ? effort : "",
+  };
+}
 
 /** a stored choice kept only where the agent's launch takes it: anything else would start it on a flag nobody chose */
-export function sanitizeAgentModels(value: unknown): AgentModels {
+export function sanitizeAgentModels(value: unknown): LaunchDefaultsByAgent {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
-  const kept: Record<string, { model: string; effort: string }> = {};
+  const kept: Record<string, LaunchSelection> = {};
   for (const [kind, entry] of Object.entries(value as Record<string, unknown>)) {
     if (kind === "claude" || kind === "codex" || !launchCapabilities(kind).model || typeof entry !== "object" || entry === null) continue;
     const { model, effort } = entry as Record<string, unknown>;
-    const choice = { model: typeof model === "string" ? model.trim() : "", effort: typeof effort === "string" ? effort : "" };
-    if (choice.model !== "" && launchChoiceFault(kind, { model: choice.model }) !== null) choice.model = "";
-    if (choice.effort !== "" && launchChoiceFault(kind, { effort: choice.effort }) !== null) choice.effort = "";
+    const choice = validSelection(kind, typeof model === "string" ? model : "", typeof effort === "string" ? effort : "");
     if (choice.model !== "" || choice.effort !== "") kept[kind] = choice;
   }
   return kept;
 }
 
-export function launchDefaults(kind: string, settings: LaunchDefaultSettings): { model: string; effort: string } {
+export function launchDefaults(kind: string, settings: LaunchDefaultSettings): LaunchSelection {
   const set = kind === "claude" ? { model: settings.claudeLaunchModel, effort: settings.claudeLaunchEffort }
     : kind === "codex" ? { model: settings.codexLaunchModel, effort: settings.codexLaunchEffort }
     : Object.hasOwn(settings.agentModels, kind) ? settings.agentModels[kind]! : null;
-  if (set === null) return { model: "", effort: "" };
-  const model = set.model.trim();
-  return {
-    model: launchChoiceFault(kind, { model }) === null ? model : "",
-    effort: launchChoiceFault(kind, { effort: set.effort }) === null ? set.effort : "",
-  };
+  return set ? validSelection(kind, set.model, set.effort) : { model: "", effort: "" };
+}
+
+/** Keep the legacy Claude and Codex storage keys at the boundary. Apply edits to the latest settings. */
+export function withLaunchDefaults(settings: LaunchDefaultSettings, kind: string, patch: Partial<LaunchSelection>) {
+  const next = { ...launchDefaults(kind, settings), ...patch };
+  const { model, effort } = validSelection(kind, next.model, next.effort);
+  if (kind === "claude") return { claudeLaunchModel: model, claudeLaunchEffort: CLAUDE_EFFORTS.find((id) => id === effort) ?? "" } as const;
+  if (kind === "codex") return { codexLaunchModel: model, codexLaunchEffort: CODEX_EFFORTS.find((id) => id === effort) ?? "" } as const;
+  const agentModels = { ...settings.agentModels };
+  if (model || effort) agentModels[kind] = { model, effort };
+  else delete agentModels[kind];
+  return { agentModels };
 }
 
 export function modelDraftAfterSync(kind: string, draft: string, model: string): string {
@@ -245,10 +264,11 @@ export function launchArgs(kind: string, modes: LaunchModes, choices: LaunchChoi
   if (kind === "claude" && modes.claudeLaunchMode !== "default") args.push("--permission-mode", modes.claudeLaunchMode);
   if (kind === "codex" && modes.codexLaunchMode !== "default") args.push(...CODEX_ARGS[modes.codexLaunchMode]);
   const can = launchCapabilities(kind);
-  const model = choices.model?.trim() ?? "";
-  if (model !== "" && can.model && MODEL_NAME.test(model)) args.push("--model", model);
-  if (choices.effort && can.efforts.includes(choices.effort)) {
-    args.push(...(kind === "codex" ? ["-c", `model_reasoning_effort=${choices.effort}`] : [can.effortFlag ?? "--effort", choices.effort]));
+  const { model, effort } = validSelection(kind, choices.model ?? "", choices.effort ?? "");
+  if (model) args.push("--model", model);
+  if (effort) {
+    if (kind === "codex") args.push("-c", `model_reasoning_effort=${effort}`);
+    else args.push(can.effortFlag ?? "--effort", effort);
   }
   if (choices.ultracode && can.ultracode) args.push("--settings", CLAUDE_ULTRACODE_SETTINGS);
   // the prompt last, after the end-of-options separator: nothing it says can be a flag or a subcommand there

@@ -252,18 +252,22 @@ describe("FapThreadView", () => {
     expect(page.container.querySelector('[data-testid="fap-usage-badge"]')?.textContent).toContain("50.0k / 200.0k (25%)");
     expect(page.container.querySelector('[data-testid="fap-usage-badge"]')?.textContent).toContain("$0.125");
 
-    // Test instant model picker
-    const modelSelect = page.container.querySelector<HTMLSelectElement>('select[aria-label="Model"]')!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(page!.window.HTMLSelectElement.prototype, "value")!.set!.call(modelSelect, "claude-opus-4-6");
-      modelSelect.dispatchEvent(new page!.window.Event("change", { bubbles: true }) as unknown as Event);
-    });
+    const modelSelect = page.container.querySelector<HTMLButtonElement>('button[aria-label="Model"]')!;
+    await act(async () => { modelSelect.click(); });
+    expect([...document.querySelectorAll(".composer-model-menu [data-model-id]")].map((row) => row.textContent)).toEqual(["Sonnet 4.5", "Opus 4.6"]);
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-model-id="claude-opus-4-6"]')!.click(); });
+    expect(document.querySelectorAll(".composer-model-menu")).toHaveLength(0);
+    expect(modelSelect.disabled).toBe(true);
+    expect(modelSelect.getAttribute("aria-busy")).toBe("true");
     const setModelCall = await fake.next();
     expect(setModelCall).toMatchObject({
       method: "call",
       params: { op: "thread_set_model", params: { thread: "thr-ui", model: "claude-opus-4-6" } },
     });
     await act(async () => fake.reply(setModelCall["id"], { kind: "ok" }));
+
+    expect(modelSelect.disabled).toBe(false);
+    expect(modelSelect.value).toBe("claude-opus-4-6");
 
     // Test subagent Cancel button
     const cancelBtn = findButton("Cancel");
@@ -350,8 +354,8 @@ describe("FapThreadView", () => {
     );
     const textarea = page.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
     expect(textarea.disabled).toBe(true);
-    expect(page.container.querySelector<HTMLSelectElement>('select[aria-label="Model"]')!.disabled).toBe(true);
-    expect(page.container.querySelector<HTMLSelectElement>('select[aria-label="Reasoning"]')!.disabled).toBe(true);
+    expect(page.container.querySelector<HTMLButtonElement>('button[aria-label="Model"]')!.disabled).toBe(true);
+    expect(page.container.querySelector<HTMLButtonElement>('button[aria-label="Reasoning"]')!.disabled).toBe(true);
     expect(findButton("Send")!.disabled).toBe(true);
   });
 
@@ -411,7 +415,7 @@ describe("FapThreadView", () => {
       launcherSocket.reply(listCall!["id"], {
         kind: "ok",
         threads: [
-          { thread: "thr-existing", name: "Existing Thread", harness: "claude", status: "idle", cwd: "/work/old" },
+          { thread: "thr-existing", name: "Existing Thread", harness: "claude", model: "claude-sonnet-4-5", status: "idle", cwd: "/work/old" },
         ],
       });
       launcherSocket.reply(harnessesCall!["id"], {
@@ -422,6 +426,7 @@ describe("FapThreadView", () => {
 
     expect(page.container.querySelector('[data-testid="fap-launcher"]')).not.toBeNull();
     expect(page.container.textContent).toContain("Existing Thread");
+    expect(page.container.querySelector(".fap-thread-row-model")?.textContent).toBe("Sonnet 4.5");
 
     const createBtn = page.container.querySelector<HTMLButtonElement>('[data-testid="fap-new-thread-btn"]')!;
     expect(createBtn.disabled).toBe(false);

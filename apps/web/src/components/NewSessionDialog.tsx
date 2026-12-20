@@ -28,7 +28,9 @@ import { loadSettings, useSettings } from "../lib/settings.ts";
 import { assignAgentGroup, folderAgentGroup, rememberFolderAgentGroup } from "../lib/namedAgentGroups.ts";
 import { sidebarPinKey } from "../lib/sidebarPins.ts";
 import { learnTabLabel } from "../lib/tabLabels.ts";
-import { launchCapabilities, launchDefaults, modelSuggestions, permissionOptions, savedPermission, withPermission } from "../lib/agentLaunchMode.ts";
+import { LaunchModelFields } from "./LaunchModelFields.tsx";
+import { useLaunchAgent } from "../lib/useLaunchAgent.ts";
+import { launchCapabilities, permissionOptions, savedPermission, withPermission } from "../lib/agentLaunchMode.ts";
 import { MAX_COMPOSER_CHARS } from "../lib/compose.ts";
 import { createRequest, dialogLaunch, firstMessageOutcome, startNewSession } from "../lib/newSession.ts";
 import { useMachineSessions } from "../lib/machineSessionContext.tsx";
@@ -163,13 +165,10 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
   const promptEdited = useRef(false);
   const gitFieldRef = useRef<HTMLInputElement>(null);
   const [agents, setAgents] = useState<AgentKind[]>(() => peekAgentKinds(machineId) ?? []);
-  const [agentKind, setAgentKind] = useState(rememberedAgent);
+  const agentLaunch = useLaunchAgent(() => prefill?.agent ?? rememberedAgent(), settings, open && !watching);
+  const agentKind = agentLaunch.kind;
   const [cwd, setCwd] = useState(defaultCwd ?? "");
   const [name, setName] = useState("");
-  const [model, setModel] = useState("");
-  const [effort, setEffort] = useState("");
-  const modelEdited = useRef(false);
-  const effortEdited = useRef(false);
   const [ultracode, setUltracode] = useState(false);
   const [prompt, setPrompt] = useState("");
   const cwdEdited = useRef(false);
@@ -255,12 +254,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
     setRecentFolders(recentDirectories.read(machineId));
     const remembered = rememberedAgent();
     const stored = filled?.agent ?? remembered;
-    setAgentKind(stored);
-    const preset = launchDefaults(stored, settings);
-    setModel(preset.model);
-    setEffort(preset.effort);
-    modelEdited.current = false;
-    effortEdited.current = false;
+    agentLaunch.reset(stored);
     const cachedKinds = peekAgentKinds(machineId);
     if (cachedKinds !== null) setAgents(cachedKinds);
     let cancelled = false;
@@ -269,18 +263,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
       .then((next) => {
         if (cancelled || !latest()) return;
         setAgents(next);
-        if (stored && !next.some((agent) => agent.kind === stored)) {
-          const kind = stored !== remembered && next.some((agent) => agent.kind === remembered) ? remembered : "";
-          setAgentKind(kind);
-          const can = launchCapabilities(kind);
-          const fallback = launchDefaults(kind, settings);
-          modelEdited.current = false;
-          setModel(fallback.model);
-          const picked = effortEdited.current && fallback.effort === "";
-          effortEdited.current = picked;
-          setEffort((current) => fallback.effort !== "" ? fallback.effort : picked && can.efforts.includes(current) ? current : "");
-          if (!can.ultracode) setUltracode(false);
-        }
+        agentLaunch.keepAvailable(next, remembered);
       })
       .catch((reason: unknown) => {
         if (!cancelled && latest()) setError(userErrorMessage(reason));
@@ -321,15 +304,12 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
 
   // this launch's permission mode: the agent's saved default until one is picked here, for this launch only
   const [permission, setPermission] = useState<string | null>(null);
-  useEffect(() => { setPermission(null); }, [open, agentKind]);
+  useEffect(() => {
+    setPermission(null);
+    if (!launchCapabilities(agentKind).ultracode) setUltracode(false);
+  }, [open, agentKind]);
   const modes = withPermission(settings, agentKind, permission);
   const permissions = permissionOptions(agentKind, t);
-  const defaults = launchDefaults(agentKind, settings);
-  useEffect(() => {
-    if (!open) return;
-    if (!modelEdited.current) setModel(defaults.model);
-    if (!effortEdited.current) setEffort(defaults.effort);
-  }, [open, agentKind, defaults.model, defaults.effort]);
   useEffect(() => {
     if (!open || tab || sourceMode !== "git") return;
     const raw = gitInput.trim();
@@ -380,29 +360,16 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
   const pendingLabel = pendingStep ?? (selectedAgent ? t("Starting {agent}… up to 60s", { agent: selectedAgent.label }) : t("Starting shell…"));
   const fieldsDisabled = pending || refreshing || createdPaneId !== null;
   const can = launchCapabilities(agentKind);
-  const launched = dialogLaunch({ agent: agentKind, model, effort, ultracode, prompt: agentKind !== "" ? prompt : "" }, modes);
-  const fault = "fault" in launched ? launched.fault : null;
-  const launch = "fault" in launched ? null : launched;
-  const suggestions = modelSuggestions(agentKind);
+  const launched = dialogLaunch({ agent: agentKind, ...agentLaunch.selection, ultracode, prompt: agentKind !== "" ? prompt : "" }, modes);
+  const launch = "fault" in launched || agentLaunch.checkingEffort ? null : launched;
   const pickerHints = Object.fromEntries(agents.flatMap((agent) => {
     const takes = launchCapabilities(agent.kind);
     return takes.model && takes.efforts.length > 0 ? [[agent.kind, t("model, effort")]] : [];
   }));
 
   const pickAgent = (kind: string): void => {
-    setAgentKind(kind);
+    agentLaunch.pick(kind);
     setSkills(null);
-    const next = launchCapabilities(kind);
-    let nextEffort = next.efforts.includes(effort) ? effort : "";
-    if (kind !== agentKind) {
-      const after = launchDefaults(kind, settings);
-      modelEdited.current = false;
-      setModel(after.model);
-      if (after.effort !== "" || !effortEdited.current) { nextEffort = after.effort; effortEdited.current = false; }
-    } else if (!next.model) setModel("");
-    if (nextEffort === "") effortEdited.current = false;
-    setEffort(nextEffort);
-    if (!next.ultracode) setUltracode(false);
   };
 
   // Its installer may still be editing the shell profile the PC reads the PATH from: until then the
@@ -921,38 +888,8 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
           </select>
           <span className="field-hint">{t("This launch only")}</span>
         </div>}
-        {(can.model || can.efforts.length > 0) && <div className="new-session-launch grid grid-cols-[repeat(auto-fit,minmax(min(9rem,calc((100%-var(--space-3))/2)),1fr))] gap-x-3">
-          {can.model && <div className="field min-w-0">
-            <label className="field-label" htmlFor="new-session-model">{t("Model")}</label>
-            <input
-              id="new-session-model"
-              className="input w-full min-w-0"
-              value={model}
-              list={suggestions.length > 0 ? "new-session-models" : undefined}
-              disabled={fieldsDisabled}
-              autoComplete="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              placeholder={t("Agent default")}
-              aria-invalid={fault === "model" || undefined}
-              aria-describedby="new-session-model-hint"
-              onChange={(event) => { modelEdited.current = true; setModel(event.target.value); }}
-            />
-            {suggestions.length > 0 && <datalist id="new-session-models">{suggestions.map((alias) => <option key={alias} value={alias} />)}</datalist>}
-            <span id="new-session-model-hint" className={cn("field-hint", fault === "model" && "new-session-error m-0 mb-3 text-status-blocked [overflow-wrap:anywhere]")} role={fault === "model" ? "alert" : undefined}>
-              {fault === "model" ? t("One model name, without spaces.") : t("Empty: the agent's own model.")}
-            </span>
-          </div>}
-          {can.efforts.length > 0 && <div className="field min-w-0">
-            <label className="field-label" htmlFor="new-session-effort">{t("Effort")}</label>
-            <select id="new-session-effort" className="select w-full min-w-0" value={effort} disabled={fieldsDisabled} aria-describedby="new-session-effort-hint" onChange={(event) => { effortEdited.current = true; setEffort(event.target.value); }}>
-              <option value="">{t("Agent default")}</option>
-              {can.efforts.map((level) => <option key={level} value={level}>{level}</option>)}
-            </select>
-            {/* dsh-tui keeps the level in its own file for every later session (apps/host/panes/agent-launch.ts) */}
-            <span id="new-session-effort-hint" className="field-hint">{agentKind === "dsh-tui" ? t("Saved as dsh-tui's default for every later session, outside Ovis too. A default set in dsh-tui's /settings wins over it.") : t("Levels depend on the model.")}</span>
-          </div>}
-        </div>}
+        <LaunchModelFields key={agentKind} agent={agentKind} name={agentLabel} prefix="new-session" selection={agentLaunch.selection}
+          disabled={fieldsDisabled} catalog={agentLaunch.catalog} onChange={agentLaunch.change} />
         {can.ultracode && <div className="new-session-ultracode relative mb-4 flex min-w-0 items-center gap-2 [&_.settings-toggle]:-ms-1 [&_.settings-toggle]:flex-none" title={t("Dynamic workflows at any effort level. Needs Claude Code 2.1.284 or later.")}>
           <Toggle id="new-session-ultracode" checked={ultracode} label={t("Ultracode")} disabled={fieldsDisabled} describedBy="new-session-ultracode-hint" onChange={setUltracode} />
           <label className={cn("new-session-ultracode-label flex-none text-sm", fieldsDisabled ? "cursor-default text-text-dim" : "cursor-pointer text-text")} htmlFor="new-session-ultracode">{t("Ultracode")}</label>
@@ -1000,7 +937,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
       </UiDialogBody>
       <UiDialogFooter>
         <button type="button" className="btn btn-ghost" disabled={pending} onClick={cancelDialog}>{t("Cancel")}</button>
-        <button type="submit" className="btn btn-primary new-session-submit min-w-[5.5rem]" disabled={pending || refreshing || fault !== null || (!tab && sourceMode === "git" && (gitResolving || gitResolved === null || gitError !== null))}>
+        <button type="submit" className="btn btn-primary new-session-submit min-w-[5.5rem]" disabled={pending || refreshing || (!createdPaneId && launch === null) || (!tab && sourceMode === "git" && (gitResolving || gitResolved === null || gitError !== null))}>
           {t(pending
             ? "Starting…"
             : createdPaneId !== null

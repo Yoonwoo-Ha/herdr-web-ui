@@ -18,7 +18,10 @@ import {
   COMPOSER_STATUS_META_CLS,
 } from "./composerClasses.ts";
 import { ContextRing } from "./ComposerContextRing.tsx";
-import { ModelSwitch, type usePaneModel } from "./ComposerModel.tsx";
+import { EffortGlyph } from "./ModelPickerChoices.tsx";
+import { ModelSwitch } from "./ComposerModel.tsx";
+import { modelMakerMark, pillModel } from "../lib/modelName.ts";
+import type { usePaneModel } from "../lib/usePaneModel.ts";
 import { cn } from "./ui/cn.ts";
 
 /** The plan meter of the pane's agent, read again when a window it shows resets. */
@@ -130,10 +133,6 @@ export interface ComposerStatusRowProps {
   hintText: string | null;
   agent: string | null;
   agentLabel: string;
-  model: { text: string; named: boolean } | null;
-  shownModel: string | null | undefined;
-  shownEffort: string | null | undefined;
-  modelShown: boolean;
   paneModel: ReturnType<typeof usePaneModel>;
   metadata: ConversationMetadata | null | undefined;
   mobile: boolean;
@@ -143,28 +142,35 @@ export interface ComposerStatusRowProps {
 
 /**
  * Between the two control groups of the card's last row. The agent's name, its separator and the
- * state word are read, not drawn: the mark and the header name the agent, and Stop, the live row and
+ * state word are read, not drawn: the header names the agent, and Stop, the live row and
  * the prompt card say the state. All state words stay available to assistive tech only.
  * The model's name is never cut: where the row is short, the rest gives way to it (fitComposerStatus marks data-model)
  */
 export function ComposerStatusRow({
-  statusRef, hintRef, active, connected, shownStatus, hint, hintText, agent, agentLabel, model, shownModel, shownEffort,
-  modelShown, paneModel, metadata, mobile, usage: { usage, usageActiveLimit, usageDetail, usageCaption, usageRecorded, usageAccessible, usageTitleHead }, backgroundTasks,
+  statusRef, hintRef, active, connected, shownStatus, hint, hintText, agent, agentLabel, paneModel,
+  metadata, mobile, usage: { usage, usageActiveLimit, usageDetail, usageCaption, usageRecorded, usageAccessible, usageTitleHead }, backgroundTasks,
 }: ComposerStatusRowProps) {
   const t = useT();
+  const { model: shownModel, effort: shownEffort } = paneModel.shown;
+  const model = useMemo(() => shownModel ? pillModel(shownModel, paneModel.state) : null, [shownModel, paneModel.state]);
+  const mark = model && modelMakerMark(model.id) === "agy" ? "agy" : agent;
+  const effortLabel = paneModel.state?.efforts.find(({ id }) => id === shownEffort)?.label || shownEffort;
+  const emptyLabel = paneModel.state && paneModel.state.models.length > 1 ? t("Select model") : t("Model —");
+  const modelShown = Boolean(model || shownEffort || paneModel.trouble || paneModel.state);
   const modelCls = !model ? COMPOSER_MODEL_NONE_CLS : model.named ? COMPOSER_MODEL_NAMED_CLS : COMPOSER_MODEL_ID_CLS;
   const modelInner = (
     <>
-      {/* a name where one is known for certain, or the agent lists the model by one (reportedModelName); any other id is drawn as received, in the identifier face */}
-      <span className={modelCls} title={shownModel ?? t("Model not available")}>{model?.text ?? t("Model —")}</span>
+      <span className={modelCls} title={model?.id ?? t("Model not available")}>{model?.text ?? emptyLabel}</span>
       {/* behind a name the id as received is still read; a touch cannot reach the title */}
-      {model?.named && <span className="composer-model-id visually-hidden">{shownModel}</span>}
+      {model?.named && <span className="composer-model-id visually-hidden">{model.id}</span>}
       {/* no level recorded: nothing is drawn for it, no dot and no dash; the sentence is still read */}
       <span className={shownEffort ? COMPOSER_REASONING_CLS : "composer-reasoning visually-hidden"} title={shownEffort ? t("Reasoning effort: {effort}", { effort: shownEffort }) : t("Reasoning effort not available")}>
-        <span className="composer-reasoning-full visually-hidden">{t("Reasoning {effort}", { effort: shownEffort ?? "—" })}</span>
+        <span className="composer-reasoning-full visually-hidden">{t("Reasoning {effort}", { effort: effortLabel ?? "—" })}</span>
         {shownEffort && <>
-          <span className="composer-reasoning-dot mr-[var(--space-2)]" aria-hidden="true">·</span>
-          <span className="composer-reasoning-short inline-block align-bottom first-letter:uppercase" aria-hidden="true">{shownEffort}</span>
+          {paneModel.state?.efforts.length
+            ? <EffortGlyph level={shownEffort} />
+            : <span className="composer-reasoning-dot mr-[var(--space-2)]" aria-hidden="true">·</span>}
+          <span className="composer-reasoning-short inline-block align-bottom" translate="no" aria-hidden="true">{effortLabel}</span>
         </>}
       </span>
     </>
@@ -182,7 +188,7 @@ export function ComposerStatusRow({
             number (ComposerContextRing.tsx). A pane that names no model draws no pill
             (.is-bare): the mark, a level if it has one, and the ring stand in the row as they are */}
         <span className={shownModel ? COMPOSER_PILL_CLS : COMPOSER_PILL_BARE_CLS}>
-          {agent && <AgentMark agent={agent} size={14} />}
+          {mark && <span className="contents" aria-hidden="true"><AgentMark agent={mark} size={14} /></span>}
           {modelShown && <ModelSwitch control={paneModel}>{modelInner}</ModelSwitch>}
           {/* plan mode (Claude Code's, or a Codex Ovis started) is the one mode the pill marks: in words on a desktop, as an
               icon on a phone, where the row has no room for them; every other mode draws nothing */}

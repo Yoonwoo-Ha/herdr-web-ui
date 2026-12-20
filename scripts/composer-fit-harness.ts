@@ -17,9 +17,9 @@ const LONG_MODEL = "gpt-5.6-sol-codex-preview-2026-10";
 /**
  * `models`: what the pane's agent lists to choose from (GET /api/pane/model), which makes the pill's model the button
  * that opens the picker; without it the demo's own answer stands (404: the pill is words alone). `height`: the
- * viewport's, where a case needs another than 844.
+ * viewport's, where a case needs another than 844. `launchModels` is the separate Codex list in a new workspace.
  */
-interface Case { model: string | null; models?: readonly PaneModelChoice[]; height?: number; agent?: "claude" | "codex" | "pi" | "omo"; provider?: string; pending?: boolean; effort?: string | null; status?: "working" | "idle"; mic?: boolean; ring?: boolean; chatFontSize?: number | null; showUsage?: boolean; weeklyOnly?: boolean; suggestion?: string | null; suggestionChip?: boolean; contextUsed?: number; stream?: number; freezeConversation?: boolean; language?: "en" | "ko" | "ja" | "zh"; theme?: "light" | "dark"; scale?: number; autoSend?: boolean; uiFontSize?: number; mode?: string; noChip?: boolean; step?: boolean }
+interface Case { model: string | null; models?: readonly PaneModelChoice[]; launchModels?: readonly PaneModelChoice[]; height?: number; agent?: "claude" | "codex" | "pi" | "omo"; provider?: string; pending?: boolean; effort?: string | null; status?: "working" | "idle"; mic?: boolean; ring?: boolean; chatFontSize?: number | null; showUsage?: boolean; weeklyOnly?: boolean; suggestion?: string | null; suggestionChip?: boolean; contextUsed?: number; stream?: number; freezeConversation?: boolean; language?: "en" | "ko" | "ja" | "zh"; theme?: "light" | "dark"; scale?: number; autoSend?: boolean; uiFontSize?: number; mode?: string; noChip?: boolean; step?: boolean }
 type Draw = "full" | "no-effort" | "tight" | "wrap";
 interface ComposerScrollGeometry {
   height: number;
@@ -175,7 +175,8 @@ const AFTER_TRANSPORT = `\n    <script>(() => { const Socket = window.WebSocket;
       return socket; }; Object.assign(Wrapped, { CONNECTING: Socket.CONNECTING, OPEN: Socket.OPEN, CLOSING: Socket.CLOSING, CLOSED: Socket.CLOSED }); window.WebSocket = Wrapped; const demoFetch = window.fetch; window.fetch = (input, init) => {
       const url = String(typeof input === "string" ? input : input.url ?? input);
       if (url.includes("/pane/image")) return new Promise(() => {});
-      if (window.fitCase.models && url.includes("/pane/model")) return Promise.resolve(Response.json({ via: "codex", models: window.fitCase.models,
+      if (window.fitCase.launchModels && url.includes("/agents/models?agent=codex")) return Promise.resolve(Response.json({ models: window.fitCase.launchModels, efforts: [] }));
+      if (window.fitCase.models && url.includes("/pane/model")) return Promise.resolve(Response.json({ via: window.fitCase.agent, models: window.fitCase.models,
         efforts: ["low", "medium", "high", "xhigh"].map((id) => ({ id, label: id })), current: { model: window.fitCase.model, effort: window.fitCase.effort } }));
       return demoFetch(input, init); }; })();</script>`;
 
