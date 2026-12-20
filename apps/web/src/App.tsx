@@ -65,7 +65,7 @@ import { lastViewedPane, rememberViewedPane } from "./lib/lastViewedPane.ts";
 import { movedSidebarPins } from "./lib/sidebarPins.ts";
 import { movedAgentGroup } from "./lib/namedAgentGroups.ts";
 import { ReorderContext } from "./lib/machineContext.tsx";
-import { pcLoadOn, shownSidebarLists, useSettings } from "./lib/settings.ts";
+import { MOBILE_TERMINAL_QUERY, pcLoadOn, shownSidebarLists, terminalFontSize, terminalLineHeightSetting, useSettings } from "./lib/settings.ts";
 import { usePaneLocked } from "./lib/paneLocks.ts";
 import { useHiddenMachines, useShownMachines } from "./lib/hiddenMachines.ts";
 import { formatKeys, shortcutDisplayKeys, useShortcuts } from "./lib/shortcuts.ts";
@@ -620,6 +620,9 @@ export function App() {
 
   const chatShown = showsChat(selectedPane, view);
   const tabTouchMenu = useMediaQuery("(pointer: coarse), (max-width: 768px)");
+  const mobileTerminal = useMediaQuery(MOBILE_TERMINAL_QUERY);
+  const resolvedTerminalFontSize = terminalFontSize(settings, mobileTerminal);
+  const resolvedTerminalLineHeight = terminalLineHeightSetting(settings, mobileTerminal);
   const tabHoverMenu = useMediaQuery("(hover: hover) and (pointer: fine) and (min-width: 769px)");
   const tabMenuButton = tabTouchMenu || tabHoverMenu;
   const hasTabMenu = tabMenuButton && !guideShown && shownSlots.some((slot) => {
@@ -883,7 +886,7 @@ export function App() {
         {/* Keep the native pane's local UI state while covered. Activity tears down its terminal effects. */}
         {!guideShown && <Activity mode={fapCoversPane ? "hidden" : "visible"}>
         <AppPaneSlots
-          apple={apple} terminalFontSize={settings.terminalFontSize} terminalLineHeight={settings.terminalLineHeight} terminalWheelSpeed={settings.terminalWheelSpeed} terminalFontFamily={settings.terminalFontFamily} terminalColors={resolvedEntry.terminal} auth={auth} machines={machines} selectedMachineId={selectedMachineId}
+          apple={apple} terminalFontSize={resolvedTerminalFontSize} terminalLineHeight={resolvedTerminalLineHeight} terminalWheelSpeed={settings.terminalWheelSpeed} terminalFontFamily={settings.terminalFontFamily} terminalColors={resolvedEntry.terminal} auth={auth} machines={machines} selectedMachineId={selectedMachineId}
           selectedMachine={selectedMachine} snapshot={snapshot} viewOnly={viewOnly} selectedPaneId={selectedPaneId} terminalPeek={terminalPeek}
           setTerminalPeek={setTerminalPeek} endPeek={endPeek} autoSelected={autoSelected} takesKeyboard={takesKeyboard} wideScreen={wideScreen} viewPicks={viewPicks} split={split}
           lastKeyAtRef={lastKeyAtRef} paneDragging={paneDragging} paneAreaRef={paneAreaRef} tabDrag={tabDrag} paneControls={paneControls} findRequest={findRequest}

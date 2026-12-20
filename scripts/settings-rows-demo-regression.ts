@@ -12,7 +12,7 @@ import { openSettingsFolds, openSettingsPage, themeSide } from "./settings-page.
 import { SETTINGS, closeSettings, dialogOf, historyHolds, openPalette, openSettings } from "./settings-pages-harness.ts";
 import { DEMO_HC_VERSION } from "../apps/web/site/demo/fixtures.ts";
 import machinesFixture from "../apps/web/site/demo/fixtures/machines.json";
-import { DEFAULT_SETTINGS } from "../apps/web/src/lib/settings-model.ts";
+import { DEFAULT_SETTINGS, TERMINAL_FONT_DEFAULT_DESKTOP, TERMINAL_FONT_DEFAULT_MOBILE } from "../apps/web/src/lib/settings-model.ts";
 import { TERMINAL_FONT_MAX, TERMINAL_FONT_MIN } from "../apps/web/src/lib/settings-sanitize.ts";
 import { checkChromeTmpdir } from "./chrome-path.ts";
 
@@ -190,11 +190,13 @@ async function dialogSearch(browser: import("playwright-core").Browser, url: str
       }
       assert.equal(await dialog.getByRole("tablist").isVisible(), width !== 390, `${width}px: a phone's results take the list's place`);
 
+      const baseSize = width === 390 ? TERMINAL_FONT_DEFAULT_MOBILE : TERMINAL_FONT_DEFAULT_DESKTOP;
+      const steppedSize = baseSize + 1;
       await results.getByRole("button", { name: "Increase terminal font size", exact: true }).click();
-      await page.waitForFunction(() => JSON.parse(localStorage.getItem("ovis:settings") ?? "{}").terminalFontSize === 15);
+      await page.waitForFunction((expected) => JSON.parse(localStorage.getItem("ovis:settings") ?? "{}").terminalFontSize === expected, steppedSize);
       const typedSize = results.getByRole("group", { name: "Terminal font size", exact: true }).getByRole("textbox", { name: "Terminal font size", exact: true });
-      assert.equal(await typedSize.inputValue(), "15");
-      assert.equal(await results.getByRole("group", { name: "Terminal font size", exact: true }).locator('[aria-live="polite"]').textContent(), "15px", `${width}px: a stepped size is announced`);
+      assert.equal(await typedSize.inputValue(), String(steppedSize));
+      assert.equal(await results.getByRole("group", { name: "Terminal font size", exact: true }).locator('[aria-live="polite"]').textContent(), `${steppedSize}px`, `${width}px: a stepped size is announced`);
       // a finger's typed size rests at the interface stepper's size and a tap arms it to --fs-input or larger, so iOS does
       // not zoom into it
       if (width === 390) {
@@ -214,7 +216,7 @@ async function dialogSearch(browser: import("playwright-core").Browser, url: str
       }
       await typedSize.fill("30");
       await typedSize.press("Enter");
-      assert.equal(await typedSize.inputValue(), "15", `${width}px: a size out of range is refused`);
+      assert.equal(await typedSize.inputValue(), String(steppedSize), `${width}px: a size out of range is refused`);
       const rangeLine = results.locator(`[id="${await typedSize.getAttribute("aria-describedby")}"]`);
       assert.equal(await rangeLine.textContent(), "Enter 9–22px", `${width}px: the field is described by its range`);
       assert.equal(await rangeLine.isVisible(), true, `${width}px: a refused size shows the range`);
@@ -224,8 +226,8 @@ async function dialogSearch(browser: import("playwright-core").Browser, url: str
       assert.equal(await typedSize.inputValue(), "200", `${width}px: a pasted number is kept whole`);
       assert.equal(await rangeLine.evaluate((node) => node.classList.contains("visually-hidden")), true, `${width}px: the next edit hides the range line`);
       await typedSize.press("Enter");
-      assert.equal(await typedSize.inputValue(), "15", `${width}px: a pasted size out of range is refused`);
-      assert.equal(await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(JSON.parse(localStorage.getItem("ovis:settings") ?? "{}").terminalFontSize)))), 15, `${width}px: a refused paste saves nothing`);
+      assert.equal(await typedSize.inputValue(), String(steppedSize), `${width}px: a pasted size out of range is refused`);
+      assert.equal(await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(JSON.parse(localStorage.getItem("ovis:settings") ?? "{}").terminalFontSize)))), steppedSize, `${width}px: a refused paste saves nothing`);
       await typedSize.fill("16");
       await typedSize.press("Enter");
       await page.waitForFunction(() => JSON.parse(localStorage.getItem("ovis:settings") ?? "{}").terminalFontSize === 16);
@@ -234,9 +236,9 @@ async function dialogSearch(browser: import("playwright-core").Browser, url: str
       await typedSize.press("Enter");
       await page.waitForFunction(() => JSON.parse(localStorage.getItem("ovis:settings") ?? "{}").terminalFontSize === 18);
       assert.equal(await typedSize.inputValue(), "18", `${width}px: a full-width size is shown in plain digits`);
-      await typedSize.fill("15");
+      await typedSize.fill(String(steppedSize));
       await typedSize.press("Enter");
-      await page.waitForFunction(() => JSON.parse(localStorage.getItem("ovis:settings") ?? "{}").terminalFontSize === 15);
+      await page.waitForFunction((expected) => JSON.parse(localStorage.getItem("ovis:settings") ?? "{}").terminalFontSize === expected, steppedSize);
 
       await search.fill("quick replies");
       // the Lean key bar carries a Quick replies key, so its layout row is found too
@@ -724,13 +726,13 @@ async function rowResets(browser: import("playwright-core").Browser, url: string
     assert.equal(await reset("Terminal font").count(), 0, "no ↺ while the terminal font and size are the defaults");
     await page.getByRole("button", { name: "Increase terminal font size", exact: true }).click();
     await reset("Terminal font").waitFor();
-    assert.equal((await saved())["terminalFontSize"], DEFAULT_SETTINGS.terminalFontSize + 1);
+    assert.equal((await saved())["terminalFontSize"], TERMINAL_FONT_DEFAULT_DESKTOP + 1);
     await reset("Terminal font").focus();
     await page.keyboard.press("Enter");
     await reset("Terminal font").waitFor({ state: "detached" });
     assert.equal(await page.evaluate(() => document.activeElement?.closest(".settings-row")?.querySelector(".settings-label")?.textContent), "Terminal font", "the row keeps the focus once its ↺ goes");
     const fonts = await saved();
-    assert.deepEqual([fonts["terminalFontSize"], fonts["terminalFontFamily"] ?? DEFAULT_SETTINGS.terminalFontFamily], [DEFAULT_SETTINGS.terminalFontSize, DEFAULT_SETTINGS.terminalFontFamily], "↺ puts back the size and the font of its row");
+    assert.deepEqual([fonts["terminalFontSize"], fonts["terminalFontFamily"] ?? DEFAULT_SETTINGS.terminalFontFamily], [TERMINAL_FONT_DEFAULT_DESKTOP, DEFAULT_SETTINGS.terminalFontFamily], "↺ puts back the size and the font of its row");
 
     const uiFont = page.getByLabel("Interface font", { exact: true });
     await uiFont.selectOption("custom");
@@ -956,10 +958,10 @@ async function rowSentences(browser: import("playwright-core").Browser, url: str
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Tab");
     await sentence.waitFor();
-    await size.fill(String(DEFAULT_SETTINGS.terminalFontSize + 2));
+    await size.fill(String(TERMINAL_FONT_DEFAULT_DESKTOP + 2));
     await sentence.waitFor({ state: "detached" });
     await page.keyboard.press("Escape");
-    assert.equal(await size.inputValue(), String(DEFAULT_SETTINGS.terminalFontSize), "Escape still takes a typed size back");
+    assert.equal(await size.inputValue(), String(TERMINAL_FONT_DEFAULT_DESKTOP), "Escape still takes a typed size back");
     assert.equal(await page.locator(".settings-dialog").count(), 1);
     await appearance(page);
     await size.click();

@@ -144,7 +144,7 @@ export async function checkTerminalPinch(browser: Browser, origin: string, paneI
     };
 
     const baseline = await probe();
-    assert.equal(baseline.fontPx, 14, "baseline font is 14 px");
+    assert.equal(baseline.fontPx, 12, "baseline font is 12 px on a phone");
     assert(!(await badge.isVisible()), "badge is hidden before pinching");
     const fast = await swipe(300, 2);
     const slow = await swipe(300, 30);
@@ -156,7 +156,7 @@ export async function checkTerminalPinch(browser: Browser, origin: string, paneI
     assert.equal(await swipe(Math.round(step * 0.3), 4), 0, `a flick of 0.3 step (${Math.round(step * 0.3)} px) sends none`);
     const r0 = resizes;
     const w0 = (await probe()).wheels;
-    await spreadTo(100, 143);
+    await spreadTo(100, 167);
     await until(async () => (await probe()).fontPx === 20, "pinch out renders 20 px before release");
     await until(async () => (await probe()).rows < baseline.rows, "pinch out refits fewer local rows before release");
     const moving = await probe();
@@ -164,7 +164,7 @@ export async function checkTerminalPinch(browser: Browser, origin: string, paneI
     assert.equal(moving.computedTransform, "none", "pinch leaves the terminal visually unscaled");
     assert.equal(moving.fontPx, 20, "pinch changes the rendered font live before release");
     assert(await badge.isVisible(), "pinch keeps the size badge visible");
-    assert.equal(await badge.textContent(), "20px", "badge shows the target font size during the 14 to 20 px pinch");
+    assert.equal(await badge.textContent(), "20px", "badge shows the target font size during the 12 to 20 px pinch");
     assert.equal(resizes, r0, "pinch sends no resize frames before release");
     assert.equal(moving.wheels, w0, "pinch sends no wheel events");
     assert(moving.rows < baseline.rows, "live larger font fits fewer rows than the baseline");
@@ -183,16 +183,16 @@ export async function checkTerminalPinch(browser: Browser, origin: string, paneI
     assert.equal(settled.scale, 1, "pinch leaves browser zoom unchanged");
 
     const rBack = resizes;
-    await spreadTo(143, 100);
-    await until(async () => (await probe()).fontPx === 14, "pinch in renders 14 px before release");
+    await spreadTo(167, 100);
+    await until(async () => (await probe()).fontPx === 12, "pinch in renders 12 px before release");
     assert.equal(resizes, rBack, "pinch in sends no resize frames before release");
     await release();
-    await until(async () => (await probe()).saved === 14, "pinch in commits and saves 14 px");
+    await until(async () => (await probe()).saved === 12, "pinch in commits and saves 12 px");
     await Bun.sleep(400);
     const reduced = await probe();
-    assert.equal(reduced.saved, 14, "pinch in saves 14 px after settling");
+    assert.equal(reduced.saved, 12, "pinch in saves 12 px after settling");
     assert.equal(resizes - rBack, reduced.focused ? 1 : 0, "pinch in release resizes exactly once only when the terminal is in use");
-    for (const [from, to, size] of [[100, 240, 22], [240, 60, 9], [100, 156, 14]] as const) {
+    for (const [from, to, size] of [[100, 240, 22], [240, 60, 9], [100, 134, 12]] as const) {
       const rClamp = resizes;
       await spreadTo(from, to);
       await until(async () => (await probe()).fontPx === size, `pinch ${from} to ${to} renders ${size} px before release`);
@@ -207,25 +207,25 @@ export async function checkTerminalPinch(browser: Browser, origin: string, paneI
     }
 
     const r1 = resizes;
-    await spreadTo(100, 143);
+    await spreadTo(100, 167);
     await until(async () => (await probe()).fontPx === 20, "cancelled pinch renders 20 px before cancellation");
     await cdp.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
-    await until(async () => (await probe()).fontPx === 14, "cancel restores the 14 px font");
+    await until(async () => (await probe()).fontPx === 12, "cancel restores the 12 px font");
     assert.equal((await probe()).transform, "", "cancel leaves the terminal untransformed");
     assert(!(await badge.isVisible()), "cancel hides the size badge");
     await Bun.sleep(400);
     const cancelled = await probe();
-    assert.equal(cancelled.fontPx, 14, "cancel restores the rendered font");
+    assert.equal(cancelled.fontPx, 12, "cancel restores the rendered font");
     assert.equal(cancelled.rows, baseline.rows, "cancel restores the baseline local row count");
-    assert.equal(cancelled.saved, 14, "cancel keeps the saved size");
+    assert.equal(cancelled.saved, 12, "cancel keeps the saved size");
     assert.equal(resizes, r1, "cancel sends no resize frames");
 
     await dragOne();
     const w1 = (await probe()).wheels;
     assert(w1 > w0, "a one-finger drag scrolls before pinching");
-    await spreadTo(100, 143);
+    await spreadTo(100, 167);
     // Chrome's CDP touchEnd points name the fingers to lift, not those left on screen.
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [{ x: cx + 71.5, y: cy, id: 2 }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [{ x: cx + 83.5, y: cy, id: 2 }] });
     assert.deepEqual((await probe()).remaining, [1], "partial release really leaves the original first finger down");
     await until(async () => (await probe()).saved === 20, "first lifted finger commits and saves 20 px");
     assert.equal((await probe()).fontPx, 20, "partial release keeps the live 20 px font");

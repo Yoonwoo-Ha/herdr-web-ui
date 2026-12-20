@@ -327,7 +327,7 @@ describe("settings across tabs", () => {
 
   it("skips re-rendering language, store, and selector consumers when unrelated settings change", async () => {
     const renders = { lang: 0, i18n: 0, store: 0, font: 0, custom: 0 };
-    let seenFont = 0;
+    let seenFont = undefined as number | null | undefined;
     let seenRows = "";
     let storeUpdate!: (patch: Partial<Settings>) => void;
 

@@ -9,7 +9,7 @@ import { FrameGate } from "./inputRow.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
 import type { ClientRole } from "../../../../packages/protocol/protocol.ts";
 import type { ConversationDeltaFrame } from "./conversationStream.ts";
-import { DEFAULT_SETTINGS, type Settings } from "./settings-model.ts";
+import { TERMINAL_LINE_HEIGHT_DEFAULT_DESKTOP, type Settings } from "./settings-model.ts";
 import type { TerminalColors } from "./themes.ts";
 import { isFontSettled, measurableFontStack, openingFontStack, TERMINAL_FONT_STACK, terminalFontStack } from "./fontFamily.ts";
 import type { Translate } from "./i18n.ts";
@@ -206,7 +206,7 @@ export interface TerminalMountDeps {
 
 
 export function useTerminalMount(deps: TerminalMountDeps): void {
-  const { setTerminalHistory, scrollbackBytesRef, predictiveEchoRef, typeAheadRef, activeRef, baseFontRef, chatViewRef, clipboardTimerRef, coarseRef, commitPendingText, draftHeldForRef, findOpenRef, fitRef, fittedRef, fixedGridRef, followCursorRef, followRef, keepWidthRef, frameGateRef, heldRef, hostRef, keyboardHoldsRef, lineScroll, machineId, machineSessions, mirroredRef, mirrorWrapRef, observeRef, openFileRef, openWebRef, reuseExternalLinkTabRef, colors, paneRef, pendingEpochRef, pendingScopeRef, presentedRef, reassertIfStaleRef, secretRef, secretNowRef, sessionRef, setConnected, setConnectedBefore, setConversationPushes, setInputError, setInputReady, setResumeHeld, setTerminal, sharedGridRef, shownRef, sizesPty, socketRef, syncNativeScrollRef, tRef, termRef, terminalFontFamily = "", terminalFontSize, terminalLineHeight = DEFAULT_SETTINGS.terminalLineHeight, wheelStateRef } = deps;
+  const { setTerminalHistory, scrollbackBytesRef, predictiveEchoRef, typeAheadRef, activeRef, baseFontRef, chatViewRef, clipboardTimerRef, coarseRef, commitPendingText, draftHeldForRef, findOpenRef, fitRef, fittedRef, fixedGridRef, followCursorRef, followRef, keepWidthRef, frameGateRef, heldRef, hostRef, keyboardHoldsRef, lineScroll, machineId, machineSessions, mirroredRef, mirrorWrapRef, observeRef, openFileRef, openWebRef, reuseExternalLinkTabRef, colors, paneRef, pendingEpochRef, pendingScopeRef, presentedRef, reassertIfStaleRef, secretRef, secretNowRef, sessionRef, setConnected, setConnectedBefore, setConversationPushes, setInputError, setInputReady, setResumeHeld, setTerminal, sharedGridRef, shownRef, sizesPty, socketRef, syncNativeScrollRef, tRef, termRef, terminalFontFamily = "", terminalFontSize, terminalLineHeight = TERMINAL_LINE_HEIGHT_DEFAULT_DESKTOP, wheelStateRef } = deps;
   const lineHeightRef = useRef(terminalLineHeight);
   lineHeightRef.current = terminalLineHeight;
 

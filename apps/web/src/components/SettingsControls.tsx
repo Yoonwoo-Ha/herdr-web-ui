@@ -513,7 +513,7 @@ export function typedStep(draft: string, min: number, max: number): number | nul
  * A valid number still in the field is kept when the field goes without a blur (a swipe or Back closing Settings),
  * and the -/+ buttons step from it (G-179).
  */
-export function Stepper({ label, value, text, min, max, decreaseLabel, increaseLabel, onChange, unit, range }: { label: string; value: number; text: string; min: number; max: number; decreaseLabel: string; increaseLabel: string; onChange: (value: number) => void; unit?: string; range?: string }) {
+export function Stepper({ label, value, text, min, max, decreaseLabel, increaseLabel, onChange, unit, range, commitSame = false }: { label: string; value: number; text: string; min: number; max: number; decreaseLabel: string; increaseLabel: string; onChange: (value: number) => void; unit?: string; range?: string; commitSame?: boolean }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [refused, setRefused] = useState(false);
   const rangeId = useId();
@@ -522,7 +522,7 @@ export function Stepper({ label, value, text, min, max, decreaseLabel, increaseL
   const typed = draft === null ? null : typedStep(draft, min, max);
   const current = typed ?? value;
   const commit = () => {
-    if (typed !== null && typed !== value) onChange(typed);
+    if (typed !== null && (typed !== value || commitSame)) onChange(typed);
     setRefused(draft !== null && typed === null);
     setDraft(null);
   };
@@ -534,7 +534,7 @@ export function Stepper({ label, value, text, min, max, decreaseLabel, increaseL
   };
   // the field can go without a blur (Settings closed by a swipe or Back): a valid size still in it is kept
   const pending = useRef<() => void>(() => {});
-  pending.current = () => { if (typed !== null && typed !== value) onChange(typed); };
+  pending.current = () => { if (typed !== null && (typed !== value || commitSame)) onChange(typed); };
   useEffect(() => () => pending.current(), []);
   const stepperButtonClass =
     "icon-button pointer-fine:h-[calc(var(--control-h)-var(--hairline)*2)] aria-disabled:opacity-70 aria-disabled:cursor-default aria-disabled:hover:bg-transparent aria-disabled:active:bg-transparent aria-disabled:active:border-transparent aria-disabled:active:text-text";

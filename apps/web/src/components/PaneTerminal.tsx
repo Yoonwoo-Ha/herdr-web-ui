@@ -58,7 +58,7 @@ import type { AgentStatus, ClientRole, PlanSummary } from "../../../../packages/
 import { rememberUploadedImage } from "../lib/uploadedImages.ts";
 import type { PaneControls, PaneView } from "../lib/actions.ts";
 import { usePaneLane } from "../lib/chatLane.ts";
-import { quickReplyButtons, secretFieldOn, terminalKeepsWidth, terminalScrollbackBytes, terminalWrapsWide } from "../lib/settings.ts";
+import { MOBILE_TERMINAL_QUERY, quickReplyButtons, secretFieldOn, terminalKeepsWidth, terminalLineHeightSetting, terminalScrollbackBytes, terminalWrapsWide } from "../lib/settings.ts";
 import { useSettingsSelector, useSettingsStore } from "../lib/settingsSelectors.ts";
 import type { KeyBarItem } from "../lib/keyBar.ts";
 import { clearSentHistory } from "../lib/sentHistory.ts";
@@ -456,7 +456,8 @@ export function PaneTerminal({
       a.terminalScrollbackMb === b.terminalScrollbackMb &&
       a.terminalSecretField === b.terminalSecretField,
   );
-  const lineHeightScale = terminalLineHeight ?? settings.terminalLineHeight;
+  const mobileTerminal = useMediaQuery(MOBILE_TERMINAL_QUERY);
+  const lineHeightScale = terminalLineHeight ?? terminalLineHeightSetting(settings, mobileTerminal);
   // the field stands in for the chat lens's composer and the input line, which a prompt puts away; typing straight
   // into the grid where it is not wanted (a mouse, by default) answers there, its keys out of every draft while
   // secretRef holds the prompt

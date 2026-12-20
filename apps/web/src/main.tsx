@@ -31,7 +31,7 @@ import { defaultLens } from "./lib/paneLens.ts";
 import { bootRelayShell } from "./lib/relay/boot.ts";
 import { loadLanguage, resolveLanguage } from "./lib/i18n.ts";
 import { loadRelayShell } from "./lib/relay.ts";
-import { loadSettings, SettingsProvider } from "./lib/settings.ts";
+import { loadSettings, mobileTerminalViewport, SettingsProvider, terminalFontSize } from "./lib/settings.ts";
 import { DEFAULT_SETTINGS } from "./lib/settings-model.ts";
 import { shellMode } from "./lib/shellMode.ts";
 import { isReportableWindowError } from "./lib/uncaughtErrors.ts";
@@ -67,7 +67,7 @@ if (signInReturn === null && reader === null && !query.get("settings")) {
   } else if (openingView === "terminal") {
     void preloadGhostty();
     // Defer terminal font preload past window.load so navigation never blocks if a font fetch is slow.
-    const preloadMono = () => { void monoFaceArrived(initialSettings.terminalFontSize); };
+    const preloadMono = () => { void monoFaceArrived(terminalFontSize(initialSettings, mobileTerminalViewport())); };
     if (document.readyState === "complete") preloadMono();
     else window.addEventListener("load", preloadMono, { once: true });
   }

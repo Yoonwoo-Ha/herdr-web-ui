@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act, createElement } from "react";
 import { openPage, type Page } from "../lib/page.fixture.ts";
-import { loadSettings, SettingsProvider, TERMINAL_LINE_HEIGHT_STORAGE_KEY } from "../lib/settings.ts";
+import { loadSettings, MOBILE_TERMINAL_QUERY, SettingsProvider, TERMINAL_LINE_HEIGHT_STORAGE_KEY } from "../lib/settings.ts";
 import { AppearancePage } from "./SettingsAppearancePage.tsx";
 
 describe("SettingsAppearancePage terminal line height", () => {
@@ -39,7 +39,7 @@ describe("SettingsAppearancePage terminal line height", () => {
     const reset = page.one<HTMLButtonElement>('button[aria-label="Restore defaults: Terminal line height"]');
     await act(async () => reset.click());
     expect(output().textContent).toBe("1.1×");
-    expect(loadSettings().terminalLineHeight).toBe(1.1);
+    expect(loadSettings().terminalLineHeight).toBeNull();
 
     // Step down to the floor and check aria-disabled
     await act(async () => dec().click());
@@ -58,5 +58,70 @@ describe("SettingsAppearancePage terminal line height", () => {
     expect(inc().getAttribute("aria-disabled")).toBe("true");
     await act(async () => inc().click());
     expect(output().textContent).toBe("1.6×");
+  });
+
+  it("defaults to 12px and 1.0× on narrow/mobile screens, persists overrides, and resets to mobile defaults", async () => {
+    page.window.matchMedia = ((query: string) => ({
+      matches: query === MOBILE_TERMINAL_QUERY,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof page.window.matchMedia;
+    await page.render(createElement(SettingsProvider, null, createElement(AppearancePage)));
+    const sizeInput = () => page.one<HTMLInputElement>('input[aria-label="Terminal font size"]');
+    const incSize = () => page.one<HTMLButtonElement>('button[aria-label="Increase terminal font size"]');
+    const lineOutput = () => page.one('[role="group"][aria-label="Terminal line height"] output');
+    const incLine = () => page.one<HTMLButtonElement>('button[aria-label="Increase terminal line height"]');
+
+    expect(sizeInput().value).toBe("12");
+    expect(lineOutput().textContent).toBe("1.0×");
+    expect(page.container.querySelector('button[aria-label="Restore defaults: Terminal font"]')).toBeNull();
+    expect(page.container.querySelector('button[aria-label="Restore defaults: Terminal line height"]')).toBeNull();
+
+    await act(async () => incSize().click());
+    await act(async () => incLine().click());
+    expect(sizeInput().value).toBe("13");
+    expect(lineOutput().textContent).toBe("1.05×");
+    expect(loadSettings().terminalFontSize).toBe(13);
+    expect(loadSettings().terminalLineHeight).toBe(1.05);
+
+    await act(async () => page.one<HTMLButtonElement>('button[aria-label="Restore defaults: Terminal font"]').click());
+    await act(async () => page.one<HTMLButtonElement>('button[aria-label="Restore defaults: Terminal line height"]').click());
+    expect(sizeInput().value).toBe("12");
+    expect(lineOutput().textContent).toBe("1.0×");
+    expect(loadSettings().terminalFontSize).toBeNull();
+    expect(loadSettings().terminalLineHeight).toBeNull();
+  });
+
+  it("records a deliberate typed font size matching the resolved default while leaving untouched inputs automatic", async () => {
+    await page.render(createElement(SettingsProvider, null, createElement(AppearancePage)));
+    const sizeInput = () => page.one<HTMLInputElement>('input[aria-label="Terminal font size"]');
+
+    // Focus and blur without editing leaves the setting automatic (null)
+    await act(async () => {
+      sizeInput().focus();
+      sizeInput().blur();
+    });
+    expect(loadSettings().terminalFontSize).toBeNull();
+
+    // Explicitly typing the desktop default (14) and pressing Enter persists 14
+    await page.type(sizeInput(), "");
+    await page.type(sizeInput(), "14");
+    await act(async () => {
+      sizeInput().dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }) as unknown as Event);
+    });
+    expect(loadSettings().terminalFontSize).toBe(14);
+
+    // Reset back to automatic, type 14 again, and unmount without blur: unmount commit persists 14
+    await act(async () => page.one<HTMLButtonElement>('button[aria-label="Restore defaults: Terminal font"]').click());
+    expect(loadSettings().terminalFontSize).toBeNull();
+    await page.type(sizeInput(), "");
+    await page.type(sizeInput(), "14");
+    await page.render(createElement("div"));
+    expect(loadSettings().terminalFontSize).toBe(14);
   });
 });

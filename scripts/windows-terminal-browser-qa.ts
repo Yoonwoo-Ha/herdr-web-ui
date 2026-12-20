@@ -64,6 +64,10 @@ try {
       // setViewportSize returns raced that follow, which may already have run (a slow resize on a VM).
       assert.equal(await host.evaluate((element) => element.scrollTop), 0, "the whole grid fits before resizing");
       await page.setViewportSize({ width: 390, height: 500 });
+      await waitUntil(async () => await host.evaluate((element) => {
+        const layer = element.querySelector<HTMLElement>(".ghostty-layer");
+        return layer !== null && Number.parseFloat(getComputedStyle(layer).fontSize) === 12;
+      }), "phone viewport applies compact 12px terminal default");
       await waitUntil(async () => await host.evaluate((element) => element.scrollWidth > element.clientWidth), "the native grid at its original width overflows a phone");
       await waitUntil(async () => await host.evaluate((element) => element.scrollTop > 100), "settled short mount follows the native prompt");
       const beforeWheelPan = await host.evaluate((element) => element.scrollTop);

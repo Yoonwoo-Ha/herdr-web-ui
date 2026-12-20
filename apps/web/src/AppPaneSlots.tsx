@@ -56,8 +56,8 @@ function SlotSessions({ slot, machineIds, children }: { slot: SplitSlot; machine
 
 export interface AppPaneSlotsProps {
   apple: boolean;
-  terminalFontSize: ReturnType<typeof useSettings>["settings"]["terminalFontSize"];
-  terminalLineHeight: ReturnType<typeof useSettings>["settings"]["terminalLineHeight"];
+  terminalFontSize: number;
+  terminalLineHeight: number;
   terminalWheelSpeed: ReturnType<typeof useSettings>["settings"]["terminalWheelSpeed"];
   terminalFontFamily: ReturnType<typeof useSettings>["settings"]["terminalFontFamily"];
   terminalColors: ReturnType<typeof useSettings>["resolvedEntry"]["terminal"];

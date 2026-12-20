@@ -4,7 +4,7 @@ import { type FontSettled, isFontSettled, loadFontStack, markFontSettled, measur
 import { modalOpen } from "./focus.ts";
 import { addServedFonts } from "./userFonts.ts";
 import { inUse, keepsCoreGrid, takeKeptCoreGrid } from "./paneTerminalShared.ts";
-import { DEFAULT_SETTINGS } from "./settings-model.ts";
+import { TERMINAL_LINE_HEIGHT_DEFAULT_DESKTOP } from "./settings-model.ts";
 import { fitLineHeight } from "./terminalLineHeight.ts";
 import type { TerminalPeek } from "./terminalPeek.ts";
 import type { HerdrSocket } from "./ws.ts";
@@ -48,7 +48,7 @@ export interface TerminalRefitsDeps {
 }
 
 export function useTerminalRefits(deps: TerminalRefitsDeps): void {
-  const { activeRef, autoSelected, baseFontRef, pinchingRef, fontSettledRef, chatView, chatViewRef, coarseRef, findOpenRef, fitRef, fittedRef, fixedGridRef, follow, keepWidth = false, keepWidthRef, reattachRef, retireOutputRef, followCursorRef, keyboardHoldsRef, observeRef, colors, paneRef, peekRef, releasedRef, sharedGridRef, shown, sizesPty, socketRef, termRef, terminalFontFamily, terminalFontSize, terminalLineHeight = DEFAULT_SETTINGS.terminalLineHeight } = deps;
+  const { activeRef, autoSelected, baseFontRef, pinchingRef, fontSettledRef, chatView, chatViewRef, coarseRef, findOpenRef, fitRef, fittedRef, fixedGridRef, follow, keepWidth = false, keepWidthRef, reattachRef, retireOutputRef, followCursorRef, keyboardHoldsRef, observeRef, colors, paneRef, peekRef, releasedRef, sharedGridRef, shown, sizesPty, socketRef, termRef, terminalFontFamily, terminalFontSize, terminalLineHeight = TERMINAL_LINE_HEIGHT_DEFAULT_DESKTOP } = deps;
   const keepingWidth = (): boolean => keepWidthRef?.current ?? keepWidth;
   // a fit that sizes no pty (out of use, or not this page's to size: a following split) leaves a kept herdr-core
   // pty drawn in its grid

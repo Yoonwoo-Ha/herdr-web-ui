@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ALargeSmall, ArrowDownUp, ChevronLeft, ChevronRight, CircleDot, FileText, Filter, Gauge, Languages, Layers, ListTree, MessageSquare, MousePointer2, MoveVertical, Palette, PanelLeft, PanelTop, Rows3, Search, Shapes, Smartphone, Sparkles, SquareTerminal, SunMoon, Tag, Type } from "lucide-react";
 
 import { Markdown } from "./Markdown.tsx";
-import { chatFontSize, MARKDOWN_STYLES, useSettings, uiFontSize, type MarkdownStyle } from "../lib/settings.ts";
+import { chatFontSize, MARKDOWN_STYLES, MOBILE_TERMINAL_QUERY, terminalFontSize, terminalLineHeightSetting, useSettings, uiFontSize, type MarkdownStyle } from "../lib/settings.ts";
 import { DEFAULT_SETTINGS, WORKING_STYLES, type WorkingStyle } from "../lib/settings-model.ts";
 import { CHAT_FONT_MAX, CHAT_FONT_MIN, TERMINAL_FONT_MAX, TERMINAL_FONT_MIN, TERMINAL_LINE_HEIGHT_MAX, TERMINAL_LINE_HEIGHT_MIN, TERMINAL_LINE_HEIGHT_STEP } from "../lib/settings-sanitize.ts";
 import { WorkingSpark, WorkingWool } from "./WorkingSpark.tsx";
@@ -326,6 +326,9 @@ export function AppearancePage() {
   const { settings, update } = useSettings();
   const t = useT();
   const phone = useTouchPhone();
+  const mobileTerminal = useMediaQuery(MOBILE_TERMINAL_QUERY);
+  const resolvedTerminalFontSize = terminalFontSize(settings, mobileTerminal);
+  const resolvedTerminalLineHeight = terminalLineHeightSetting(settings, mobileTerminal);
   // the Language select's choices by the names they show: a search finds the row by a language's own name too
   const languages = LANGUAGE_SETTINGS.map((language) => ({ language, name: language === "system" ? t("System") : LANGUAGE_NAMES[language] }));
   return (
@@ -346,14 +349,14 @@ export function AppearancePage() {
       <SettingsRow icon={SquareTerminal} label={t("Terminal font")} description={t("The font and text size of every terminal pane. Type fixed-width (monospace) font names separated by commas: the first one this device has is used.")} keywords={`${t("Terminal font size")} ${t("Applied to every terminal pane")}`} wide reset={["terminalFontFamily", "terminalFontSize"]}>
         <span className="settings-font-size flex flex-wrap justify-end items-center gap-2 min-w-0 flex-[0_1_auto]">
           <FontFamilyInput value={settings.terminalFontFamily} label={t("Terminal font")} fixedWidthFor="terminal" onCommit={(terminalFontFamily) => update({ terminalFontFamily })} />
-          <Stepper label={t("Terminal font size")} value={settings.terminalFontSize} text={`${settings.terminalFontSize}px`} min={TERMINAL_FONT_MIN} max={TERMINAL_FONT_MAX} decreaseLabel={t("Decrease terminal font size")} increaseLabel={t("Increase terminal font size")} onChange={(terminalFontSize) => update({ terminalFontSize })} unit="px" range={t("Enter {min}–{max}px", { min: TERMINAL_FONT_MIN, max: TERMINAL_FONT_MAX })} />
+          <Stepper label={t("Terminal font size")} value={resolvedTerminalFontSize} text={`${resolvedTerminalFontSize}px`} min={TERMINAL_FONT_MIN} max={TERMINAL_FONT_MAX} decreaseLabel={t("Decrease terminal font size")} increaseLabel={t("Increase terminal font size")} onChange={(size) => update({ terminalFontSize: size })} unit="px" range={t("Enter {min}–{max}px", { min: TERMINAL_FONT_MIN, max: TERMINAL_FONT_MAX })} commitSame={settings.terminalFontSize === null} />
         </span>
       </SettingsRow>
       <SettingsRow icon={MoveVertical} label={t("Terminal line height")} description={t("Vertical spacing between rows in every terminal pane on this device. Higher values add breathing room between lines.")} keywords={t("line height spacing leading rows terminal")} reset={["terminalLineHeight"]}>
         <Stepper
           label={t("Terminal line height")}
-          value={Math.round(settings.terminalLineHeight * TERMINAL_LINE_HEIGHT_STEPS)}
-          text={formatLineHeight(settings.terminalLineHeight)}
+          value={Math.round(resolvedTerminalLineHeight * TERMINAL_LINE_HEIGHT_STEPS)}
+          text={formatLineHeight(resolvedTerminalLineHeight)}
           min={Math.round(TERMINAL_LINE_HEIGHT_MIN * TERMINAL_LINE_HEIGHT_STEPS)}
           max={Math.round(TERMINAL_LINE_HEIGHT_MAX * TERMINAL_LINE_HEIGHT_STEPS)}
           decreaseLabel={t("Decrease terminal line height")}

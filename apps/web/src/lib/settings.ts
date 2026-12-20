@@ -18,7 +18,7 @@ import { chatFontStack, sanitizeFontFamily } from "./fontFamily.ts";
 import { fontScale, uiFontStack } from "./typography.ts";
 import { sanitizeKeyBarItems, withControls, withHistoryKey, withInputLineKey, withSendKey, type KeyBarItem } from "./keyBar.ts";
 import { applyThemeEntry, CUSTOM_ROWS_STORAGE_KEY, CUSTOM_THEMES_STORAGE_KEY, DARK_QUERY, DEFAULT_MARKDOWN_STYLE, defaultThemeSetting, MARKDOWN_STYLE_STORAGE_KEY, MARKDOWN_STYLES, readStoredAppearance, resolveTheme, savedMarkdownStyle, SETTINGS_STORAGE_KEY, THEMES_STORAGE_KEY, type MarkdownStyle, type ResolvedTheme, type ThemeSetting } from "./themeBoot.ts";
-import { DEFAULT_SETTINGS, isDictationLanguage, type Density, type DictationLanguage, type Palette, type SidebarLists, type Settings, type VoiceButton } from "./settings-model.ts";
+import { DEFAULT_SETTINGS, isDictationLanguage, TERMINAL_FONT_DEFAULT_DESKTOP, TERMINAL_FONT_DEFAULT_MOBILE, TERMINAL_LINE_HEIGHT_DEFAULT_DESKTOP, TERMINAL_LINE_HEIGHT_DEFAULT_MOBILE, type Density, type DictationLanguage, type Palette, type SidebarLists, type Settings, type VoiceButton } from "./settings-model.ts";
 import { sanitizeFileFontBase, sanitizeKeyBarRevision, sanitizeSettings } from "./settings-sanitize.ts";
 import { sanitizeTabPins } from "./tabPins.ts";
 import { followSettings, RENDERER_KEY, storedChoice } from "./ghostty/rendererPick.ts";
@@ -80,7 +80,7 @@ export function telemetrySettingsSnapshot(settings: Settings): TelemetrySettings
     palette: settings.palette,
     paletteLight: settings.paletteLight,
     paletteDark: settings.paletteDark,
-    terminalFontSize: Math.max(10, settings.terminalFontSize),
+    terminalFontSize: Math.max(10, terminalFontSize(settings, mobileTerminalViewport())),
     terminalWheelSpeed: settings.terminalWheelSpeed,
     paneClipboard: settings.paneClipboard,
     releasePaneAway: settings.releasePaneAway,
@@ -251,6 +251,7 @@ export function chatLaneLength(paneWidth: number): string {
  */
 export const UI_FONT_STORAGE_KEY = "ovis:ui-font";
 export const MIRROR_WRAP_STORAGE_KEY = "ovis:mirror-wrap";
+export const TERMINAL_FONT_SIZE_STORAGE_KEY = "ovis:terminal-font-size";
 export const TERMINAL_LINE_HEIGHT_STORAGE_KEY = "ovis:terminal-line-height";
 export const TERMINAL_DISPLAY_MODE_STORAGE_KEY = "ovis:terminal-display-mode";
 /** A new key:
@@ -412,6 +413,27 @@ function readEnterSends(record: boolean | null): boolean | null {
   return readChosen(ENTER_SENDS_STORAGE_KEY) ?? (record === false ? false : null);
 }
 
+function readTerminalFontSize(record: number | null): number | null {
+  const stored = readStorageJson(TERMINAL_FONT_SIZE_STORAGE_KEY);
+  if (typeof stored === "object" && stored !== null && "value" in stored && "mirrored" in stored) {
+    const { value, mirrored } = stored as { value: unknown; mirrored: unknown };
+    const clean = sanitizeSettings({ terminalFontSize: value }).terminalFontSize;
+    const mirror = sanitizeSettings({ terminalFontSize: mirrored }).terminalFontSize;
+    if (record !== null && mirror !== null && record !== mirror) return record;
+    return clean;
+  }
+  return record === TERMINAL_FONT_DEFAULT_DESKTOP ? null : record;
+}
+
+function readTerminalLineHeight(): number | null {
+  const stored = readStorageJson(TERMINAL_LINE_HEIGHT_STORAGE_KEY);
+  if (typeof stored === "object" && stored !== null && "value" in stored) {
+    return sanitizeSettings({ terminalLineHeight: (stored as { value: unknown }).value }).terminalLineHeight;
+  }
+  const clean = sanitizeSettings({ terminalLineHeight: stored }).terminalLineHeight;
+  return clean === TERMINAL_LINE_HEIGHT_DEFAULT_DESKTOP ? null : clean;
+}
+
 const SEPARATE_STORAGE_KEYS: readonly (readonly [keyof Settings, string])[] = [
   ["customThemes", CUSTOM_THEMES_STORAGE_KEY],
   ["markdownStyle", MARKDOWN_STYLE_STORAGE_KEY],
@@ -419,7 +441,6 @@ const SEPARATE_STORAGE_KEYS: readonly (readonly [keyof Settings, string])[] = [
   ["phoneTabs", PHONE_TABS_STORAGE_KEY],
   ["workingStyle", WORKING_STYLE_STORAGE_KEY],
   ["uiFontFamily", UI_FONT_STORAGE_KEY],
-  ["terminalLineHeight", TERMINAL_LINE_HEIGHT_STORAGE_KEY],
   ["terminalMirrorWrap", MIRROR_WRAP_STORAGE_KEY],
   ["terminalDisplayMode", TERMINAL_DISPLAY_MODE_STORAGE_KEY],
   ["sidebarFilter", SIDEBAR_FILTER_STORAGE_KEY],
@@ -463,8 +484,31 @@ const SEPARATE_STORAGE_KEYS: readonly (readonly [keyof Settings, string])[] = [
   ["terminalSecretField", TERMINAL_SECRET_FIELD_STORAGE_KEY],
 ];
 
+/** Phones in portrait or landscape and narrow screens under 769px take compact terminal defaults until the user chooses their own. */
+export const MOBILE_TERMINAL_QUERY = "(max-width: 768px), (pointer: coarse) and (max-height: 500px)";
+
 function coarsePointer(): boolean {
   return typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches === true;
+}
+
+export function mobileTerminalViewport(): boolean {
+  return typeof window !== "undefined" && window.matchMedia?.(MOBILE_TERMINAL_QUERY).matches === true;
+}
+
+export function defaultTerminalFontSize(mobile: boolean): number {
+  return mobile ? TERMINAL_FONT_DEFAULT_MOBILE : TERMINAL_FONT_DEFAULT_DESKTOP;
+}
+
+export function terminalFontSize(settings: Pick<Settings, "terminalFontSize">, mobile: boolean): number {
+  return settings.terminalFontSize ?? defaultTerminalFontSize(mobile);
+}
+
+export function defaultTerminalLineHeight(mobile: boolean): number {
+  return mobile ? TERMINAL_LINE_HEIGHT_DEFAULT_MOBILE : TERMINAL_LINE_HEIGHT_DEFAULT_DESKTOP;
+}
+
+export function terminalLineHeightSetting(settings: Pick<Settings, "terminalLineHeight">, mobile: boolean): number {
+  return settings.terminalLineHeight ?? defaultTerminalLineHeight(mobile);
 }
 
 export function pcLoadOn(settings: Pick<Settings, "pcLoad">, _machines: readonly { state: string }[]): boolean {
@@ -496,7 +540,7 @@ export function loadSettings(): Settings {
   const barInMain = typeof main === "object" && main !== null && (Array.isArray((main as Record<string, unknown>)["keyBarItems"]) || Array.isArray((main as Record<string, unknown>)["keyBarExtras"]));
   const merged = stored.themes === null ? settings : sanitizeSettings({ ...settings, ...stored.themes });
   const voiceLanguage = readStorageJson(VOICE_LANGUAGE_STORAGE_KEY);
-  const { agentGroups, agentGroupSort, agentSort, usageSort, usageSource, phoneTabs, workingStyle, keyBarCustomStyle, voiceEngine, sidebarLists, terminalScrollbackMb, predictiveEcho, terminalDisplayMode, terminalLineHeight } = sanitizeSettings({
+  const { agentGroups, agentGroupSort, agentSort, usageSort, usageSource, phoneTabs, workingStyle, keyBarCustomStyle, voiceEngine, sidebarLists, terminalScrollbackMb, predictiveEcho, terminalDisplayMode } = sanitizeSettings({
     agentGroups: readStorageJson(AGENT_GROUPS_STORAGE_KEY),
     agentSort: readStorageJson(AGENT_SORT_STORAGE_KEY),
     usageSort: readStorageJson(USAGE_SORT_STORAGE_KEY) ?? merged.usageSort,
@@ -510,14 +554,14 @@ export function loadSettings(): Settings {
     terminalScrollbackMb: readStorageJson(TERMINAL_SCROLLBACK_STORAGE_KEY),
     predictiveEcho: readStorageJson(PREDICTIVE_ECHO_STORAGE_KEY),
     terminalDisplayMode: readStorageJson(TERMINAL_DISPLAY_MODE_STORAGE_KEY),
-    terminalLineHeight: readStorageJson(TERMINAL_LINE_HEIGHT_STORAGE_KEY),
   });
   return {
     ...merged,
     ...readKeyBar(merged, barInMain),
     enterSends: readEnterSends(merged.enterSends),
+    terminalFontSize: readTerminalFontSize(merged.terminalFontSize),
     uiFontFamily: sanitizeFontFamily(readStorageJson(UI_FONT_STORAGE_KEY)),
-    terminalLineHeight,
+    terminalLineHeight: readTerminalLineHeight(),
     terminalMirrorWrap: readChosen(MIRROR_WRAP_STORAGE_KEY),
     terminalDisplayMode,
     sidebarFilter: readBool(SIDEBAR_FILTER_STORAGE_KEY, DEFAULT_SETTINGS.sidebarFilter),
@@ -594,8 +638,20 @@ function writeSettings(settings: Settings): { saved: boolean; keyBarRevision: nu
       darkTheme: mirrored.darkTheme, lightTheme: mirrored.lightTheme,
       mirror: { palette: mirrored.palette, paletteDark: mirrored.paletteDark, paletteLight: mirrored.paletteLight },
     }));
-    const main: Record<string, unknown> = { ...mirrored, enterSends: mirrored.enterSends ?? true, voiceLanguage: legacyDictationLanguage(mirrored.voiceLanguage) };
+    const mirroredTerminalFontSize = mirrored.terminalFontSize ?? defaultTerminalFontSize(mobileTerminalViewport());
+    const main: Record<string, unknown> = {
+      ...mirrored,
+      terminalFontSize: mirroredTerminalFontSize,
+      enterSends: mirrored.enterSends ?? true,
+      voiceLanguage: legacyDictationLanguage(mirrored.voiceLanguage),
+    };
     window.localStorage.setItem(VOICE_LANGUAGE_STORAGE_KEY, JSON.stringify(mirrored.voiceLanguage));
+    window.localStorage.setItem(TERMINAL_FONT_SIZE_STORAGE_KEY, JSON.stringify({ value: mirrored.terminalFontSize, mirrored: mirroredTerminalFontSize }));
+    delete main["terminalLineHeight"];
+    window.localStorage.setItem(
+      TERMINAL_LINE_HEIGHT_STORAGE_KEY,
+      JSON.stringify(mirrored.terminalLineHeight === TERMINAL_LINE_HEIGHT_DEFAULT_DESKTOP ? { value: mirrored.terminalLineHeight } : mirrored.terminalLineHeight),
+    );
     for (const [field, key] of SEPARATE_STORAGE_KEYS) {
       window.localStorage.setItem(key, JSON.stringify(mirrored[field]));
       delete main[field];
