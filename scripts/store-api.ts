@@ -1,14 +1,14 @@
 /**
- * What a store release workflow (.github/workflows/ios-testflight.yml) needs when it calls a store's API: a signed JWT,
- * a JSON request with a deadline whose failure names the endpoint and the status but never a credential, the step
- * outputs GitHub reads, how an X.Y.Z version moves past a store's, and the check that the tag being shipped is still
- * the newest release.
+ * What the store release workflows (.github/workflows/ios-testflight.yml and android-play.yml) share when they call App
+ * Store Connect and Google Play: a signed JWT, a JSON request with a deadline whose failure names the endpoint and the
+ * status but never a credential, the step outputs GitHub reads, how an X.Y.Z version moves past a store's, and the
+ * check that the tag being shipped is still the newest release.
  */
 import { createPrivateKey, sign } from "node:crypto";
 import { appendFileSync } from "node:fs";
 
 export class StoreApiError extends Error {
-  constructor(readonly status: number, readonly endpoint: string, body: string) {
+  constructor(readonly status: number, readonly endpoint: string, readonly body: string) {
     super(`${endpoint} returned HTTP ${status}: ${body.slice(0, 2000)}`);
     this.name = "StoreApiError";
   }
@@ -16,10 +16,11 @@ export class StoreApiError extends Error {
 
 const base64url = (value: Buffer | string): string => Buffer.from(value).toString("base64url");
 
-/** A JWT signed with `pem`, as App Store Connect takes it (ES256). */
-export function signJwt(alg: "ES256", pem: string, claims: Record<string, unknown>, header: Record<string, string> = {}): string {
+/** A JWT signed with `pem`: ES256 for App Store Connect, RS256 for a Google service account. */
+export function signJwt(alg: "ES256" | "RS256", pem: string, claims: Record<string, unknown>, header: Record<string, string> = {}): string {
   const unsigned = `${base64url(JSON.stringify({ alg, typ: "JWT", ...header }))}.${base64url(JSON.stringify(claims))}`;
-  const signature = sign("sha256", Buffer.from(unsigned), { key: createPrivateKey(pem), dsaEncoding: "ieee-p1363" });
+  const key = createPrivateKey(pem);
+  const signature = alg === "ES256" ? sign("sha256", Buffer.from(unsigned), { key, dsaEncoding: "ieee-p1363" }) : sign("sha256", Buffer.from(unsigned), key);
   return `${unsigned}.${base64url(signature)}`;
 }
 

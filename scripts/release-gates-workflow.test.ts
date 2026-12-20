@@ -29,8 +29,8 @@ const GATED: Record<string, { job: string; published: (workflow: Workflow) => st
   "remote-bundles.yml": { job: "ssh", published: () => "${{ github.sha }}", kinds: "host,bridge" },
   "relay-deploy.yml": { job: "gates", published: (workflow) => checkoutRef(workflow.jobs["deploy"]!), kinds: "relay" },
 };
-// a release or Pages write token, or a deploy by command (a Cloudflare token or App Store Connect API key comes from a secret, not a permission)
-const DEPLOYS = /gh release (?:create|upload|edit)\b|\bwrangler\S* (?:pages )?deploy\b|actions\/deploy-pages@|\bxcodebuild -exportArchive\b/;
+// a release or Pages write token, or a deploy by command (a Cloudflare token, an App Store Connect API key or a Play service account comes from a secret, not a permission)
+const DEPLOYS = /gh release (?:create|upload|edit)\b|\bwrangler\S* (?:pages )?deploy\b|actions\/deploy-pages@|\bxcodebuild -exportArchive\b|\bscripts\/google-play\.ts upload\b/;
 const PUBLISH_SCOPES = ["contents", "pages", "packages", "deployments"];
 /** Whether a permissions value can publish: a publishing scope that is not read or none, write-all, any other string, or none set (the repository default). */
 const canPublish = (permissions: unknown): boolean =>
@@ -82,7 +82,29 @@ const COVERED: Record<string, { why: string; holds: (workflow: Workflow, text: s
         waitsFor(workflow, "prepare", "verify") &&
         waitsFor(workflow, "upload", "verify") &&
         waitsFor(workflow, "upload", "prepare") &&
+        waitsFor(workflow, "submit", "upload") &&
         upload?.environment === "ios-release" &&
+        workflow.jobs["submit"]?.environment === "ios-release" &&
+        checkoutRef(verify!) === undefined &&
+        checkoutRef(prepare!) === "${{ needs.verify.outputs.sha }}" &&
+        checkoutRef(upload!) === "${{ needs.verify.outputs.sha }}" &&
+        runs(verify, 'if [ "$RELEASE_REF" != refs/heads/main ]; then') &&
+        runs(verify, '[[ ! "$RELEASE_TAG" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]]') &&
+        runs(verify, 'gh attestation verify "$dir/dist-shell.tar.gz"') &&
+        runs(verify, 'if [ "$attested_sha" != "$tag_sha" ]; then');
+    },
+  },
+  "android-play.yml": {
+    why: "releases only a vX.Y.Z release tag built from the verified attested commit SHA in an isolated main-only environment",
+    holds: (workflow) => {
+      const { verify, prepare, upload } = workflow.jobs;
+      return JSON.stringify(writeJobs(workflow)) === "[]" &&
+        readOnly(workflow, verify!) &&
+        readOnly(workflow, prepare!) &&
+        waitsFor(workflow, "prepare", "verify") &&
+        waitsFor(workflow, "upload", "verify") &&
+        waitsFor(workflow, "upload", "prepare") &&
+        upload?.environment === "android-release" &&
         checkoutRef(verify!) === undefined &&
         checkoutRef(prepare!) === "${{ needs.verify.outputs.sha }}" &&
         checkoutRef(upload!) === "${{ needs.verify.outputs.sha }}" &&

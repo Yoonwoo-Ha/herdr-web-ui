@@ -32,6 +32,10 @@ When a job fails:
 - After the tag: repair the GitHub release; never move the tag.
 - `server-binary-sign`: see [the signing key](#the-server-binarys-signing-key).
 - `desktop`: **Re-run failed jobs** on the Release run.
+- `ios-store` or `android-store`: **Re-run failed jobs**, or run the store's workflow by hand with the tag
+  ([iOS](../apps/mobile/store/ios.md#from-github-actions-no-mac-required),
+  [Android](../apps/mobile/store/android.md#from-github-actions)). Only the newest release ships: once a newer
+  one is out, ship that one instead.
 - No Rust PTY host on the release: run **Actions → Attach the Rust PTY host** with its tag.
 - The hosted shell was not deployed: see [its deploy](#the-hosted-shells-deploy).
 
@@ -65,6 +69,11 @@ The Release run deploys `app.ovis.sh` from the tag. To set it up again:
    `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` of the environment `production`, with the maintainer
    as its required reviewer.
 3. Keep the account on the Workers Paid plan (the relay needs it), with a billing alert at $20 a month.
+
+The Release run submits its tag to App Review and Google Play's production track once the shell is attached, while
+the repository variables `STORE_RELEASE_IOS` and `STORE_RELEASE_ANDROID` are `on` (each store's secrets are in
+its environment, `ios-release` or `android-release`). Turn one on with
+`gh variable set STORE_RELEASE_IOS --body on` and off with `gh variable delete STORE_RELEASE_IOS`.
 
 Desktop builds are signed once the repository variables `DESKTOP_MAC_SIGN` (with the `MAC_*` secrets) and
 `DESKTOP_WIN_SIGN` (with `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD`) are `true`.

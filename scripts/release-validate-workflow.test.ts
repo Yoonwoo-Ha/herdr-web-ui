@@ -222,6 +222,15 @@ describe("release.yml", () => {
     expect(Object.entries(release.jobs).filter(([, candidate]) => candidate.uses?.endsWith("/ci.yml")).map(([id]) => id)).toEqual([]);
   });
 
+  test("calls both store workflows for the tag once its shell is attached, each behind its own switch, with no write token", () => {
+    const stores = Object.keys(release.jobs).filter((id) => /\/(?:ios-testflight|android-play)\.yml$/.test(release.jobs[id]!.uses ?? "")).map((id) => [id, job(release, id)] as const);
+    expect(stores.map(([id, candidate]) => [id, candidate.uses, candidate.needs, candidate.if, candidate.with, candidate.permissions])).toEqual([
+      ["ios-store", "./.github/workflows/ios-testflight.yml", "shell-attach", "vars.STORE_RELEASE_IOS == 'on'", { tag: "v${{ inputs.version }}", submit_for_review: true }, { contents: "read" }],
+      ["android-store", "./.github/workflows/android-play.yml", "shell-attach", "vars.STORE_RELEASE_ANDROID == 'on'", { tag: "v${{ inputs.version }}", track: "production" }, { contents: "read" }],
+    ]);
+    expect(after("shell-attach").sort()).toEqual(["android-store", "ios-store"]);
+  });
+
   test("publishes only after validate, the PTY host and the attested server binaries, and first requires the verdict's name", () => {
     expect(publish.needs).toEqual(["validate", "pty-sidecar", "server-binary-sign", "server-binary-attest"]);
     expect(publish.if).toBeUndefined();
@@ -278,7 +287,7 @@ describe("release.yml", () => {
 
   test("publish and every job after it run on success alone: none carries a status function", () => {
     const later = after("publish");
-    expect(later.sort()).toEqual(["desktop", "shell-attach", "shell-build", "shell-deploy"]);
+    expect(later.sort()).toEqual(["android-store", "desktop", "ios-store", "shell-attach", "shell-build", "shell-deploy"]);
     // with one, a job would run although publish was skipped or had refused
     expect(["publish", ...later].filter((id) => STATUS_FUNCTION.test(release.jobs[id]!.if ?? ""))).toEqual([]);
     expect(STATUS_FUNCTION.test("always() && x")).toBe(true);

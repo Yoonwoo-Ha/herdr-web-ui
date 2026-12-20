@@ -604,6 +604,28 @@ jobs:
           cd "$RUNNER_TEMP/shell"
           echo "$EXPECTED_SHA256  dist-shell.tar.gz" | sha256sum --check --strict
           gh release upload "$RELEASE_TAG" dist-shell.tar.gz dist-shell.tar.gz.sha256 --clobber
+  # The store apps, built from the tag with the attested shell shell-attach put on the release: App Review (submitted,
+  # released once approved) and Google Play's production track. Called like desktop, so no token here can start a run;
+  # each one's secrets stay in its own environment (ios-release, android-release), and each runs only while its
+  # repository variable is on (docs/development.md#releasing).
+  ios-store:
+    needs: shell-attach
+    if: vars.STORE_RELEASE_IOS == 'on'
+    uses: ./.github/workflows/ios-testflight.yml
+    with:
+      tag: v${{ inputs.version }}
+      submit_for_review: true
+    permissions:
+      contents: read
+  android-store:
+    needs: shell-attach
+    if: vars.STORE_RELEASE_ANDROID == 'on'
+    uses: ./.github/workflows/android-play.yml
+    with:
+      tag: v${{ inputs.version }}
+      track: production
+    permissions:
+      contents: read
   desktop:
     needs: publish
     uses: ./.github/workflows/desktop.yml

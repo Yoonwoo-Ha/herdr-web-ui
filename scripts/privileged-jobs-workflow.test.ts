@@ -792,7 +792,7 @@ describe("a whole-run run (a Pages run, or one whose privileged job takes an art
   });
 
   test("finds every whole-run run in the repository: Pages, and each run with a privileged job that takes an artifact", () => {
-    expect(wholeRunRoots(repository)).toEqual(["beta.yml", "desktop-rollout.yml", "desktop.yml", "ios-testflight.yml", "pages.yml", "pty-sidecar-attach.yml", "pty-sidecar.yml", "release.yml", "remote-bundles.yml", "shell-preview.yml"]);
+    expect(wholeRunRoots(repository)).toEqual(["android-play.yml", "beta.yml", "desktop-rollout.yml", "desktop.yml", "ios-testflight.yml", "pages.yml", "pty-sidecar-attach.yml", "pty-sidecar.yml", "release.yml", "remote-bundles.yml", "shell-preview.yml"]);
   });
 
   test("does not throw on a null environment", () => {

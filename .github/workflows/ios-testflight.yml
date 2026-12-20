@@ -1,7 +1,7 @@
 name: iOS TestFlight
 # Builds the iOS app from a published release tag (vX.Y.Z), carrying that tag's attested dist-shell.tar.gz,
-# signs it by hand with the Apple Distribution certificate and its App Store profiles, and uploads it to TestFlight
-# (apps/mobile/store/ios.md).
+# signs it by hand with the Apple Distribution certificate and its App Store profiles, uploads it to TestFlight and, with
+# submit_for_review, sends it to App Review (apps/mobile/store/ios.md). Release runs it for each release (release.yml).
 #
 # Job isolation:
 # 1. verify (ubuntu-24.04, no secrets, no checkout): verifies main, the published tag, dist-shell SHA-256,
@@ -11,8 +11,10 @@ name: iOS TestFlight
 # 3. upload (macos-15, environment: ios-release): holds App Store Connect credentials strictly after
 #    verify + prepare, never runs bun install or Swift test code, picks the version and build number, fetches the
 #    App Store profiles, archives with manual signing set in this checkout only, verifies every bundled shell file
-#    and provenance field, and uploads to TestFlight. Its App Store Connect and signing scripts come from this
-#    workflow's own commit (github.sha), so a tag cut before them can still be shipped.
+#    and provenance field, and uploads to TestFlight.
+# 4. submit (ubuntu-24.04, environment: ios-release, submit_for_review only): waits for the build to be valid and
+#    submits its version for review, released once approved. The App Store Connect scripts of upload and submit come
+#    from this workflow's own commit (github.sha), so a tag cut before them can still be shipped.
 on:
   workflow_dispatch:
     inputs:
@@ -35,6 +37,51 @@ on:
         required: false
         type: boolean
         default: true
+      submit_for_review:
+        description: 'After the upload, submit the version for App Review, released once approved'
+        required: false
+        type: boolean
+        default: false
+      release_notes:
+        description: "What's New for every localization but Korean"
+        required: false
+        type: string
+        default: 'Bug fixes and stability improvements.'
+      release_notes_ko:
+        description: "What's New for the Korean localizations"
+        required: false
+        type: string
+        default: '버그 수정 및 안정성 개선.'
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Published release tag to build and upload (vX.Y.Z)'
+        required: true
+        type: string
+      version:
+        required: false
+        type: string
+        default: ''
+      build_number:
+        required: false
+        type: string
+        default: ''
+      upload:
+        required: false
+        type: boolean
+        default: true
+      submit_for_review:
+        required: false
+        type: boolean
+        default: false
+      release_notes:
+        required: false
+        type: string
+        default: 'Bug fixes and stability improvements.'
+      release_notes_ko:
+        required: false
+        type: string
+        default: '버그 수정 및 안정성 개선.'
 permissions:
   contents: read
 # one group for the app, whatever the tag: two runs would pick the same version and build number on App Store Connect
@@ -58,6 +105,8 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
           APP_VERSION: ${{ inputs.version }}
           APP_BUILD: ${{ inputs.build_number }}
+          UPLOAD: ${{ inputs.upload }}
+          SUBMIT: ${{ inputs.submit_for_review }}
         run: |
           if [ "$RELEASE_REF" != refs/heads/main ]; then
             echo "::error::Run an iOS TestFlight build from main, not $RELEASE_REF." >&2
@@ -73,6 +122,10 @@ jobs:
           fi
           if [ -n "$APP_BUILD" ] && [[ ! "$APP_BUILD" =~ ^[1-9][0-9]*$ ]]; then
             echo "::error::'$APP_BUILD' is not a positive integer build number." >&2
+            exit 1
+          fi
+          if [ "$SUBMIT" = true ] && [ "$UPLOAD" != true ]; then
+            echo "::error::submit_for_review needs upload: there is no build to submit." >&2
             exit 1
           fi
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -451,6 +504,9 @@ jobs:
     defaults:
       run:
         shell: bash
+    outputs:
+      version: ${{ steps.asc.outputs.version }}
+      build_number: ${{ steps.asc.outputs.build_number }}
     steps:
       - name: Select Xcode 26 and verify iOS SDK
         run: |
@@ -523,6 +579,7 @@ jobs:
           APP_VERSION: ${{ inputs.version }}
           PROJECT_VERSION: ${{ needs.prepare.outputs.version }}
           APP_BUILD: ${{ inputs.build_number }}
+          SUBMIT: ${{ inputs.submit_for_review }}
           # the public release list, read again as a re-run of this job alone skips verify
           RELEASE_TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ github.token }}
@@ -699,3 +756,48 @@ jobs:
           security delete-keychain "$RUNNER_TEMP/ovis-ios-build.keychain-db" 2>/dev/null || true
           rm -f "$RUNNER_TEMP/ovis-ios-build.keychain-db"
 
+  submit:
+    name: Submit for App Review
+    needs: upload
+    if: inputs.submit_for_review
+    runs-on: ubuntu-24.04
+    # Apple processes an upload in minutes to an hour; the script waits up to WAIT_MINUTES for it
+    timeout-minutes: 90
+    environment: ios-release
+    permissions: {}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: store-tools
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/app-store-connect.ts
+            scripts/store-api.ts
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+          no-cache: true
+      - name: Wait for the build and submit it for review
+        env:
+          ASC_KEY_P8: ${{ secrets.IOS_ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
+          APP_VERSION: ${{ needs.upload.outputs.version }}
+          APP_BUILD: ${{ needs.upload.outputs.build_number }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+          RELEASE_NOTES_KO: ${{ inputs.release_notes_ko }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          WAIT_MINUTES: '60'
+        run: bun store-tools/scripts/app-store-connect.ts submit
+      - name: Write review summary
+        env:
+          APP_VERSION: ${{ needs.upload.outputs.version }}
+          APP_BUILD: ${{ needs.upload.outputs.build_number }}
+        run: |
+          {
+            echo "### App Review"
+            echo "- Submitted \`$APP_VERSION ($APP_BUILD)\`, released once approved"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,495 @@
+name: Android Google Play
+# Builds the Android app from a published release tag (vX.Y.Z), carrying that tag's attested dist-shell.tar.gz, signs it
+# with the upload key and releases it on a Google Play track (apps/mobile/store/android.md). Release runs it for each
+# release (release.yml).
+#
+# Job isolation, as in ios-testflight.yml:
+# 1. verify (ubuntu-24.04, no secrets, no checkout): verifies main, the published tag, dist-shell SHA-256, and
+#    release.yml build attestation, then outputs the immutable attested commit SHA.
+# 2. prepare (ubuntu-24.04, no secrets): checks out the verified SHA, installs packages, builds the pages with the
+#    verified shell, syncs them into the Android project, and stages that project with the Capacitor modules it builds.
+# 3. upload (ubuntu-24.04, environment: android-release): holds the upload key and Play credentials strictly after
+#    verify + prepare, never runs bun install, picks versionCode and versionName from Google Play, builds the signed
+#    bundle with Gradle, checks its signer and every bundled shell file, and releases it on the track. Its Google Play
+#    script comes from this workflow's own commit (github.sha), so a tag cut before it can still be shipped.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Published release tag to build and upload (vX.Y.Z)'
+        required: true
+        type: string
+      version_code:
+        description: 'versionCode override (positive integer, above the track''s highest); leave empty for one above every versionCode on Google Play'
+        required: false
+        type: string
+        default: ''
+      version_name:
+        description: "versionName override (X.Y.Z); leave empty for the tag's, its patch raised past any name on Google Play"
+        required: false
+        type: string
+        default: ''
+      track:
+        description: 'Google Play track to release on'
+        required: false
+        type: choice
+        options:
+          - internal
+          - production
+        default: internal
+      release_notes:
+        description: 'Release notes (en-US)'
+        required: false
+        type: string
+        default: 'Bug fixes and stability improvements.'
+      release_notes_ko:
+        description: 'Release notes (ko-KR)'
+        required: false
+        type: string
+        default: '버그 수정 및 안정성 개선.'
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Published release tag to build and upload (vX.Y.Z)'
+        required: true
+        type: string
+      version_code:
+        required: false
+        type: string
+        default: ''
+      version_name:
+        required: false
+        type: string
+        default: ''
+      track:
+        required: false
+        type: string
+        default: internal
+      release_notes:
+        required: false
+        type: string
+        default: 'Bug fixes and stability improvements.'
+      release_notes_ko:
+        required: false
+        type: string
+        default: '버그 수정 및 안정성 개선.'
+permissions:
+  contents: read
+# one group for the app, whatever the tag: a second run's Play edit would end the open edit of one still uploading
+concurrency:
+  group: android-play
+  cancel-in-progress: false
+jobs:
+  verify:
+    name: Verify release and attested shell
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.release.outputs.sha }}
+      shell_sha256: ${{ steps.release.outputs.shell_sha256 }}
+    steps:
+      - name: Require a release tag from main
+        env:
+          RELEASE_REF: ${{ github.ref }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          TRACK: ${{ inputs.track }}
+        run: |
+          if [ "$RELEASE_REF" != refs/heads/main ]; then
+            echo "::error::Run an Android Google Play build from main, not $RELEASE_REF." >&2
+            exit 1
+          fi
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$RELEASE_TAG' is not a release tag (vX.Y.Z)." >&2
+            exit 1
+          fi
+          if [ -n "$VERSION_CODE" ] && [[ ! "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::'$VERSION_CODE' is not a positive integer versionCode." >&2
+            exit 1
+          fi
+          if [ -n "$VERSION_NAME" ] && [[ ! "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$VERSION_NAME' is not a versionName (X.Y.Z)." >&2
+            exit 1
+          fi
+          if [ "$TRACK" != internal ] && [ "$TRACK" != production ]; then
+            echo "::error::'$TRACK' is not a track this workflow releases on (internal or production)." >&2
+            exit 1
+          fi
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+          no-cache: true
+      - name: Verify release and download attested shell
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          # Confirm the release is published (not draft or prerelease) and resolve the tag's immutable commit SHA
+          meta=$(gh release view "$RELEASE_TAG" --repo "$GH_REPO" --json isDraft,isPrerelease,tagName)
+          bun -e '
+            const m = JSON.parse(process.argv[1]);
+            if (m.tagName !== process.argv[2] || m.isDraft || m.isPrerelease) {
+              console.error(`Release ${process.argv[2]} must be published (not draft or prerelease).`);
+              process.exit(1);
+            }
+          ' "$meta" "$RELEASE_TAG"
+          # an older release's store build would go out as an update over the newer one's: only the newest one ships
+          newest=$(gh release list --repo "$GH_REPO" --exclude-drafts --exclude-pre-releases --limit 5000 --json tagName --jq '.[].tagName' | bun -e '
+            const key = (tag: string) => tag.slice(1).split(".").map(Number);
+            const tags = (await Bun.stdin.text()).split("\n").filter((tag) => /^v\d+\.\d+\.\d+$/.test(tag));
+            console.log(tags.sort((a, b) => key(a)[0]! - key(b)[0]! || key(a)[1]! - key(b)[1]! || key(a)[2]! - key(b)[2]!).at(-1) ?? "");
+          ')
+          if [ "$newest" != "$RELEASE_TAG" ]; then
+            echo "::error::$RELEASE_TAG is not the newest release ($newest): its store build would replace $newest's. Ship $newest instead." >&2
+            exit 1
+          fi
+          ref_json=$(gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG")
+          ref_type=$(bun -e 'console.log(JSON.parse(process.argv[1]).object.type)' "$ref_json")
+          ref_sha=$(bun -e 'console.log(JSON.parse(process.argv[1]).object.sha)' "$ref_json")
+          if [ "$ref_type" = "tag" ]; then
+            tag_sha=$(gh api "repos/$GH_REPO/git/tags/$ref_sha" --jq '.object.sha')
+          else
+            tag_sha="$ref_sha"
+          fi
+          if [[ ! "$tag_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Could not resolve commit SHA for $RELEASE_TAG (got '$tag_sha')." >&2
+            exit 1
+          fi
+          dir="$RUNNER_TEMP/release-shell"
+          mkdir -p "$dir"
+          gh release download "$RELEASE_TAG" --repo "$GH_REPO" --pattern 'dist-shell.tar.gz' --pattern 'dist-shell.tar.gz.sha256' --dir "$dir"
+          sha256=$(cut -d ' ' -f 1 "$dir/dist-shell.tar.gz.sha256")
+          if [[ ! "$sha256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::$RELEASE_TAG's dist-shell.tar.gz.sha256 holds no SHA-256." >&2
+            exit 1
+          fi
+          actual=$(sha256sum "$dir/dist-shell.tar.gz" | cut -d ' ' -f 1)
+          if [ "$actual" != "$sha256" ]; then
+            echo "::error::$RELEASE_TAG's dist-shell.tar.gz ($actual) does not match its .sha256 ($sha256)." >&2
+            exit 1
+          fi
+          gh attestation verify "$dir/dist-shell.tar.gz" \
+            --repo "$GH_REPO" \
+            --cert-identity "https://github.com/$GH_REPO/.github/workflows/release.yml@refs/heads/main" \
+            --source-ref refs/heads/main \
+            --deny-self-hosted-runners \
+            --format json > "$dir/attestation.json"
+          attested_sha=$(bun -e '
+            const entries = JSON.parse(await Bun.file(process.argv[1]).text());
+            const shell = entries.find((entry) => (entry?.verificationResult?.statement?.subject ?? [])
+              .some((subject) => subject?.name === "dist-shell.tar.gz" && subject?.digest?.sha256 === process.argv[2]));
+            console.log(shell?.verificationResult?.statement?.predicate?.buildDefinition?.resolvedDependencies?.[0]?.digest?.gitCommit ?? "");
+          ' "$dir/attestation.json" "$sha256")
+          if [ "$attested_sha" != "$tag_sha" ]; then
+            echo "::error::$RELEASE_TAG's dist-shell.tar.gz was attested for commit '$attested_sha', not tag commit '$tag_sha'." >&2
+            exit 1
+          fi
+          echo "sha=$tag_sha" >> "$GITHUB_OUTPUT"
+          echo "shell_sha256=$sha256" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-verified-shell
+          path: |
+            ${{ runner.temp }}/release-shell/dist-shell.tar.gz
+            ${{ runner.temp }}/release-shell/dist-shell.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 1
+
+  prepare:
+    name: Prepare the Android project
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      mobile_root: ${{ steps.mobile.outputs.root }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+      - name: Locate the mobile app in this commit
+        id: mobile
+        run: |
+          for root in apps/mobile app; do
+            if [ -f "$root/android/app/build.gradle" ]; then
+              echo "root=$root" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "::error::No Android project under apps/mobile or app at $(git rev-parse HEAD)." >&2
+          exit 1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+          no-cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install packages
+        run: bun install --frozen-lockfile
+      - name: Install the mobile app's packages
+        if: hashFiles(format('{0}/bun.lock', steps.mobile.outputs.root)) != ''
+        working-directory: ${{ steps.mobile.outputs.root }}
+        run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-verified-shell
+          path: ${{ runner.temp }}/release-shell
+      - name: Re-verify downloaded release shell digest
+        env:
+          EXPECTED_SHA256: ${{ needs.verify.outputs.shell_sha256 }}
+        run: |
+          set -euo pipefail
+          actual=$(sha256sum "$RUNNER_TEMP/release-shell/dist-shell.tar.gz" | cut -d ' ' -f 1)
+          if [ "$actual" != "$EXPECTED_SHA256" ]; then
+            echo "::error::Downloaded release shell digest '$actual' does not match verified '$EXPECTED_SHA256'." >&2
+            exit 1
+          fi
+      - name: Build the pages with the verified release shell and sync them into Android
+        working-directory: ${{ steps.mobile.outputs.root }}
+        env:
+          OVIS_APP_SHELL_ARCHIVE: ${{ runner.temp }}/release-shell/dist-shell.tar.gz
+          OVIS_APP_SHELL_SHA256: ${{ needs.verify.outputs.shell_sha256 }}
+          OVIS_APP_SHELL_TAG: ${{ inputs.tag }}
+        run: bun run build:web && bunx cap sync android
+      - name: Compute expected bundled-shell manifest
+        env:
+          MOBILE_ROOT: ${{ steps.mobile.outputs.root }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          SHELL_SHA256: ${{ needs.verify.outputs.shell_sha256 }}
+          EXPECTED_SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/android-prepared"
+          bun -e '
+            import { createHash } from "node:crypto";
+            import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+            import { join, sep } from "node:path";
+            const base = join(process.env.MOBILE_ROOT!, "bundled-shell");
+            const prov = JSON.parse(readFileSync(join(base, "shell-provenance.json"), "utf8"));
+            if (prov.source !== "release" || prov.tag !== process.env.RELEASE_TAG || prov.sha256 !== process.env.SHELL_SHA256 || prov.revision !== process.env.EXPECTED_SHA || prov.dirty !== false) {
+              console.error("Unexpected shell-provenance.json:", prov);
+              process.exit(1);
+            }
+            const files: Record<string, string> = {};
+            for (const rel of readdirSync(base, { recursive: true, encoding: "utf8" }).sort()) {
+              const full = join(base, rel);
+              if (statSync(full).isFile()) files[rel.split(sep).join("/")] = createHash("sha256").update(readFileSync(full)).digest("hex");
+            }
+            writeFileSync(join(process.env.RUNNER_TEMP!, "android-prepared/expected-bundled-shell.json"), JSON.stringify({ provenance: prov, files }, null, 2) + "\n");
+          '
+      - name: Stage the prepared Android project for signing
+        env:
+          MOBILE_ROOT: ${{ steps.mobile.outputs.root }}
+        run: |
+          set -euo pipefail
+          paths=("$MOBILE_ROOT/android" "$MOBILE_ROOT/bundled-shell")
+          # the Capacitor modules Gradle builds from node_modules, at the paths capacitor.settings.gradle names
+          while IFS= read -r dir; do
+            paths+=("$(realpath -s --relative-to=. "$MOBILE_ROOT/android/$dir")")
+          done < <(sed -n "s/^project('[^']*').projectDir = new File('\(.*\)')$/\1/p" "$MOBILE_ROOT/android/capacitor.settings.gradle")
+          if [ "${#paths[@]}" -lt 3 ]; then
+            echo "::error::$MOBILE_ROOT/android/capacitor.settings.gradle names no Capacitor module." >&2
+            exit 1
+          fi
+          # -h dereferences Bun workspace symlinks so upload needs no bun install
+          tar -chzf "$RUNNER_TEMP/android-prepared/prepared.tar.gz" "${paths[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-prepared-bundle
+          path: ${{ runner.temp }}/android-prepared
+          if-no-files-found: error
+          retention-days: 1
+
+  upload:
+    name: Sign and release on Google Play
+    needs: [verify, prepare]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: android-release
+    permissions: {}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+      # the Google Play script of this workflow's own commit, which a tag cut before it lacks
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: store-tools
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/google-play.ts
+            scripts/store-api.ts
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+          no-cache: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-prepared-bundle
+          path: ${{ runner.temp }}/android-prepared
+      - name: Restore prepared Android inputs and verify shell provenance
+        env:
+          MOBILE_ROOT: ${{ needs.prepare.outputs.mobile_root }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          SHELL_SHA256: ${{ needs.verify.outputs.shell_sha256 }}
+          EXPECTED_SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          set -euo pipefail
+          tar -xzf "$RUNNER_TEMP/android-prepared/prepared.tar.gz" --no-same-owner --no-same-permissions
+          chmod +x "$MOBILE_ROOT/android/gradlew"
+          bun -e '
+            import { readFileSync } from "node:fs";
+            import { join } from "node:path";
+            const prov = JSON.parse(readFileSync(join(process.env.MOBILE_ROOT!, "bundled-shell/shell-provenance.json"), "utf8"));
+            if (prov.source !== "release" || prov.tag !== process.env.RELEASE_TAG || prov.sha256 !== process.env.SHELL_SHA256 || prov.revision !== process.env.EXPECTED_SHA || prov.dirty !== false) {
+              console.error("Prepared shell-provenance.json mismatch:", prov);
+              process.exit(1);
+            }
+          '
+      - name: Write the upload key, Firebase config and Play credentials
+        env:
+          ANDROID_UPLOAD_KEYSTORE: ${{ secrets.ANDROID_UPLOAD_KEYSTORE }}
+          ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          ANDROID_GOOGLE_SERVICES_JSON: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          missing=""
+          for name in ANDROID_UPLOAD_KEYSTORE ANDROID_UPLOAD_STORE_PASSWORD ANDROID_UPLOAD_KEY_ALIAS ANDROID_UPLOAD_KEY_PASSWORD ANDROID_GOOGLE_SERVICES_JSON PLAY_SERVICE_ACCOUNT_JSON; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing in the android-release environment:$missing (apps/mobile/store/android.md)." >&2
+            exit 1
+          fi
+          dir="$RUNNER_TEMP/android-signing"
+          umask 077
+          mkdir -p "$dir"
+          printf '%s' "$ANDROID_UPLOAD_KEYSTORE" | base64 --decode > "$dir/upload.jks"
+          # escaped as java.util.Properties reads them back, so a password keeps a leading space, a backslash or any letter
+          bun store-tools/scripts/google-play.ts upload-properties "$dir/upload.properties" "$dir/upload.jks"
+          printf '%s' "$ANDROID_GOOGLE_SERVICES_JSON" > "$dir/google-services.json"
+          printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > "$dir/play-service-account.json"
+      - name: Pick versionCode and versionName from Google Play
+        id: version
+        env:
+          MOBILE_ROOT: ${{ needs.prepare.outputs.mobile_root }}
+          PLAY_SERVICE_ACCOUNT_PATH: ${{ runner.temp }}/android-signing/play-service-account.json
+          VERSION_CODE: ${{ inputs.version_code }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          TRACK: ${{ inputs.track }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          # reads the public release list again, as a re-run of this job alone skips verify
+          GH_TOKEN: ${{ github.token }}
+        # rewrites defaultConfig's versionCode and versionName in this checkout's build.gradle only; done=true when the
+        # track already holds the tag, completed (a retry after a commit whose answer was lost), so nothing is left to do
+        run: bun store-tools/scripts/google-play.ts version "$MOBILE_ROOT/android/app/build.gradle"
+      - name: Build the signed app bundle
+        if: steps.version.outputs.done != 'true'
+        working-directory: ${{ needs.prepare.outputs.mobile_root }}/android
+        env:
+          OVIS_UPLOAD_PROPERTIES: ${{ runner.temp }}/android-signing/upload.properties
+          OVIS_GOOGLE_SERVICES: ${{ runner.temp }}/android-signing/google-services.json
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          ./gradlew --no-daemon bundleRelease
+      - name: Verify the bundle's signer and carried shell
+        if: steps.version.outputs.done != 'true'
+        env:
+          MOBILE_ROOT: ${{ needs.prepare.outputs.mobile_root }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          SHELL_SHA256: ${{ needs.verify.outputs.shell_sha256 }}
+          EXPECTED_SHA: ${{ needs.verify.outputs.sha }}
+          ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          aab="$MOBILE_ROOT/android/app/build/outputs/bundle/release/app-release.aab"
+          keytool="$JAVA_HOME_21_X64/bin/keytool"
+          "$JAVA_HOME_21_X64/bin/jarsigner" -verify "$aab" | grep -qx 'jar verified.'
+          signer=$("$keytool" -printcert -jarfile "$aab" | sed -n 's/^[[:space:]]*SHA256: //p')
+          upload=$("$keytool" -list -v -keystore "$RUNNER_TEMP/android-signing/upload.jks" -storepass:env ANDROID_UPLOAD_STORE_PASSWORD -alias "$ANDROID_UPLOAD_KEY_ALIAS" | sed -n 's/^[[:space:]]*SHA256: //p')
+          if [ -z "$upload" ] || [ "$signer" != "$upload" ]; then
+            echo "::error::app-release.aab is not signed with the upload key alone (signer '$signer', upload key '$upload')." >&2
+            exit 1
+          fi
+          unzip -q "$aab" 'base/assets/*' -d "$RUNNER_TEMP/aab"
+          ASSETS="$RUNNER_TEMP/aab/base/assets" \
+          EXPECTED_MANIFEST="$RUNNER_TEMP/android-prepared/expected-bundled-shell.json" \
+          bun -e '
+            import { createHash } from "node:crypto";
+            import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+            import { join, sep } from "node:path";
+            const expected = JSON.parse(readFileSync(process.env.EXPECTED_MANIFEST!, "utf8"));
+            const assets = process.env.ASSETS!;
+            const prov = JSON.parse(readFileSync(join(assets, "shell-provenance.json"), "utf8"));
+            if (prov.source !== "release" || prov.tag !== process.env.RELEASE_TAG || prov.sha256 !== process.env.SHELL_SHA256 || prov.revision !== process.env.EXPECTED_SHA || prov.dirty !== false) {
+              console.error("Bundle shell-provenance.json mismatch:", prov);
+              process.exit(1);
+            }
+            const actual: Record<string, string> = {};
+            for (const key of ["shell-policy.json", "shell-provenance.json"]) if (existsSync(join(assets, key))) actual[key] = createHash("sha256").update(readFileSync(join(assets, key))).digest("hex");
+            for (const rel of readdirSync(join(assets, "shell"), { recursive: true, encoding: "utf8" }).sort()) {
+              const full = join(assets, "shell", rel);
+              if (statSync(full).isFile()) actual[`shell/${rel.split(sep).join("/")}`] = createHash("sha256").update(readFileSync(full)).digest("hex");
+            }
+            const sorted = (files: Record<string, string>) => JSON.stringify(Object.fromEntries(Object.entries(files).sort(([a], [b]) => a.localeCompare(b))));
+            if (sorted(actual) !== sorted(expected.files)) {
+              console.error("The carried shell in the bundle does not match the expected manifest.");
+              process.exit(1);
+            }
+            console.log(`Verified ${Object.keys(actual).length} carried shell files for ${prov.tag} (${prov.revision.slice(0, 10)})`);
+          '
+      - name: Upload to Google Play
+        if: steps.version.outputs.done != 'true'
+        env:
+          MOBILE_ROOT: ${{ needs.prepare.outputs.mobile_root }}
+          PLAY_SERVICE_ACCOUNT_PATH: ${{ runner.temp }}/android-signing/play-service-account.json
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          TRACK: ${{ inputs.track }}
+          # the track's releases as the version step saw them: a rollout halted or staged during the build stops the upload
+          TRACK_STATE: ${{ steps.version.outputs.track_state }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          # asks again, right before the commit, whether the tag is still the newest release
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+          RELEASE_NOTES_KO: ${{ inputs.release_notes_ko }}
+        run: bun store-tools/scripts/google-play.ts upload "$MOBILE_ROOT/android/app/build/outputs/bundle/release/app-release.aab"
+      - name: Write build summary
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          TRACK: ${{ inputs.track }}
+          SHELL_SHA256: ${{ needs.verify.outputs.shell_sha256 }}
+          DONE: ${{ steps.version.outputs.done }}
+        run: |
+          {
+            echo "### Google Play release"
+            echo "- Release tag: \`$RELEASE_TAG\`"
+            if [ "$DONE" = true ]; then
+              echo "- Already released, completed, on the \`$TRACK\` track: nothing was built or uploaded"
+            else
+              echo "- App version: \`$VERSION_NAME ($VERSION_CODE)\` on the \`$TRACK\` track"
+            fi
+            echo "- Shell SHA-256: \`$SHELL_SHA256\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Clean up signing credentials
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/android-signing"

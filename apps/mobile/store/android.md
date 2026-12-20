@@ -69,6 +69,50 @@ cd android && OVIS_GOOGLE_SERVICES=~/.config/ovis-push/google-services.json \
 keytool -printcert -jarfile app/build/outputs/bundle/release/app-release.aab   # shows your upload key
 ```
 
+### From GitHub Actions
+
+The workflow **Android Google Play** (`.github/workflows/android-play.yml`) runs the same build from a tag and
+releases it on Google Play. Create the GitHub environment `android-release`, restricted to deployment branch
+`main`, with these secrets:
+
+- `ANDROID_UPLOAD_KEYSTORE` (base64 of the upload `.jks`), `ANDROID_UPLOAD_STORE_PASSWORD`,
+  `ANDROID_UPLOAD_KEY_ALIAS`, `ANDROID_UPLOAD_KEY_PASSWORD`
+- `ANDROID_GOOGLE_SERVICES_JSON` (the `google-services.json` for push)
+- `PLAY_SERVICE_ACCOUNT_JSON`: the JSON key of a Google Cloud service account invited in Play Console (Users and
+  permissions) with release rights for this app
+
+With the repository variable `STORE_RELEASE_ANDROID` set to `on`, every Release run calls it for its tag once the
+shell is attached, on the production track. By hand:
+
+```bash
+gh workflow run android-play.yml --ref main -f tag=v0.5.17                     # internal testing
+gh workflow run android-play.yml --ref main -f tag=v0.5.17 -f track=production
+```
+
+- `verify` (no secrets, no checkout) checks the release and its `dist-shell.tar.gz` as the iOS workflow does:
+  published, the newest release (`upload` asks again, so re-running an older release's failed job is refused
+  too), SHA-256, and the `release.yml@refs/heads/main` build attestation.
+- `prepare` (no secrets) checks out the attested commit, installs packages, runs `build:web` with the verified
+  shell and `cap sync android`, and stages the Android project with the Capacitor modules it builds.
+- `upload` (`environment: android-release`, Java 21, no package install) takes `versionCode` one above every
+  code on Google Play and `versionName` from the tag's `build.gradle`, its patch raised past the highest patch of
+  the same X.Y that Play has (`version_code` and `version_name` override them; a `version_code` must be above the
+  track's highest and at most 2100000000), writes both into its checkout's `build.gradle` only, builds
+  `bundleRelease` with `OVIS_UPLOAD_PROPERTIES` and `OVIS_GOOGLE_SERVICES`, checks that the upload key alone signed
+  the bundle and that it carries the verified shell, and releases it on `track` (`internal` or `production`)
+  with `release_notes` (en-US) and `release_notes_ko` (ko-KR) (`scripts/google-play.ts`). The release is named
+  `versionCode (versionName) tag`. A tag already released on the track, completed, is done: a retry after a
+  commit whose answer was lost builds and uploads nothing and succeeds. A release of the tag there in any other
+  state (halted, draft, in progress) is refused.
+- Right before it changes the track, `upload` reads the track again in its own edit and asks again whether the
+  tag is the newest release, so a change made during the build stops it: a release added, or a rollout halted,
+  staged or completed since `upload` picked the version (it compares every release's codes, status and rollout
+  fraction). Committing the release sends it for
+  review. On production, changes already in review (the last release, say) are withdrawn and sent again with
+  it; on `internal`, Play refuses while anything is in review, and the job fails with nothing committed. While
+  Play Console holds changes waiting for a manual **Send for review**, Play refuses as well: send those changes
+  or save them for later in Publishing overview, then re-run the job.
+
 `bundleRelease` refuses a shell that is not a release's (`apps/mobile/bundled-shell/shell-provenance.json`), one whose
 `shell/index.html` misses a file it starts with, and a build that loads the shell from the network
 (`OVIS_APP_SHELL=hosted`, the default with `OVIS_APP_URL`). The release that ships also adds its line to
@@ -287,5 +331,8 @@ phone's loopback. What Play's review needs to hear:
 
 ## 5. Every upload (the owner)
 
-Raise `versionCode`, build as in [section 2](#2-the-build), and upload `app-release.aab` to the
-track in Play Console (Test and release).
+While the repository variable `STORE_RELEASE_ANDROID` is `on`, the Release run builds and releases it on the
+production track ([section 2](#from-github-actions)). Otherwise, or when that job fails, release it by hand: run
+the workflow with `-f track=production` as in [section 2](#from-github-actions), or raise `versionCode`, build
+as in [section 2](#2-the-build), and upload `app-release.aab` to the production track in Play Console (Test and
+release).
