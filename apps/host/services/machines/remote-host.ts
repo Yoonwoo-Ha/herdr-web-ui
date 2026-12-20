@@ -336,7 +336,8 @@ export const posixHost: RemoteHost = {
     const remoteHerdr = shellQuote(herdrPath || `${inspection.home}/${BUNDLE_DIR}/bin/herdr`);
     if (herdr_socket !== undefined && !validHerdrSocket(herdr_socket)) throw new Error("Invalid herdr socket path");
     inspection.startupResult = `${inspection.registryDir}/startup-${randomUUID()}.result`;
-    refuseUnsafe((await ssh.run(REMOTE_PATH + `umask 077; ${POSIX_BRIDGES_READY(inspection.platform)} || exit 0; HERDR_REMOTE_SESSION=${shellQuote(session ?? "")} HERDR_REMOTE_SOCKET=${shellQuote(herdr_socket ?? "")} HERDR_REMOTE_START_NEW=${shellQuote(start_new_herdr ? "1" : "")} HERDR_REMOTE_RESULT=${shellQuote(inspection.startupResult)} OVIS_HERDR_BIN=${remoteHerdr} nohup "$HOME/${BUNDLE_DIR}/ovis-server" remote </dev/null >>"$ovis_p/bridge.log" 2>&1 &`)).split("\n"));
+    // the bridge and what it writes keep 077; the herdr it starts, and so every terminal, gets the account's own (remote-entry.ts)
+    refuseUnsafe((await ssh.run(REMOTE_PATH + `ovis_umask=$(umask); umask 077; ${POSIX_BRIDGES_READY(inspection.platform)} || exit 0; HERDR_REMOTE_UMASK=$ovis_umask HERDR_REMOTE_SESSION=${shellQuote(session ?? "")} HERDR_REMOTE_SOCKET=${shellQuote(herdr_socket ?? "")} HERDR_REMOTE_START_NEW=${shellQuote(start_new_herdr ? "1" : "")} HERDR_REMOTE_RESULT=${shellQuote(inspection.startupResult)} OVIS_HERDR_BIN=${remoteHerdr} nohup "$HOME/${BUNDLE_DIR}/ovis-server" remote </dev/null >>"$ovis_p/bridge.log" 2>&1 &`)).split("\n"));
   },
   async foundSessions(ssh, inspection) {
     if (!inspection.startupResult) return null;

@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { shellQuote } from "../access/machine-security.ts";
 import type { BridgeDescriptor } from "./bridge.ts";
 import { homeUnsafe, registryUnsafe } from "./machine-setup.ts";
-import { detectHost, LINUX_MOUNT_TYPE, MACOS_ACL, posixHost, windowsHost } from "./remote-host.ts";
+import { BUNDLE_DIR, detectHost, LINUX_MOUNT_TYPE, MACOS_ACL, posixHost, windowsHost } from "./remote-host.ts";
 import { SshConnection } from "./ssh.ts";
 
 const homes: string[] = [];
@@ -242,6 +243,26 @@ describe.skipIf(process.platform === "win32")("starting a bridge only into a bri
     // the bridge's start runs in the background: its log is opened by the shell before that returns
     expect([statSync(ovis).mode & 0o777, statSync(join(ovis, "bridges")).mode & 0o777, existsSync(log)]).toEqual([0o700, 0o700, true]);
   });
+
+  it("starts herdr, and so its terminals, under the account's own umask, while the bridge's own files stay 0600 (#6891)", async () => {
+    const { home, bridges } = pc();
+    // the installed bridge, run from this checkout; a herdr that writes down its umask and its bridge, then stops that
+    // bridge, which would otherwise wait for a socket that never comes
+    const server = join(home, BUNDLE_DIR, "ovis-server"), herdr = join(home, "herdr"), told = join(home, "herdr.umask");
+    mkdirSync(dirname(server), { recursive: true });
+    writeFileSync(server, `#!/bin/sh\nexec ${shellQuote(process.execPath)} ${shellQuote(join(import.meta.dir, "../../remote-entry.ts"))}\n`, { mode: 0o755 });
+    writeFileSync(herdr, `#!/bin/sh\nprintf '%s %s\\n' "$(umask)" "$PPID" > ${shellQuote(`${told}.tmp`)} && mv ${shellQuote(`${told}.tmp`)} ${shellQuote(told)}\nkill -KILL "$PPID"\n`, { mode: 0o755 });
+    // the PC's sh over SSH under the account's umask, herdr's config in this home alone
+    const account = { run: async (script: string) => Bun.$`sh -c ${`umask 027; ${script}`}`.env({ ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, "config") }).nothrow().text() } as unknown as SshConnection;
+    await posixHost.start(account, { session: undefined, herdrPath: herdr, inspection: { home, registryDir: bridges, platform: process.platform === "darwin" ? "darwin-arm64" : "linux-x64" }, herdr_socket: undefined, start_new_herdr: false } as never);
+    for (let i = 0; i < 300 && !existsSync(told); i++) await Bun.sleep(100);
+    const [umask, bridge] = readFileSync(told, "utf8").trim().split(" ");
+    const alive = () => { try { process.kill(Number(bridge), 0); return true; } catch { return false; } };
+    for (let i = 0; i < 100 && alive(); i++) await Bun.sleep(50);
+    // regression (fails on main): herdr ran under the start command's own umask 077
+    expect(umask).toBe("0027");
+    expect([statSync(join(bridges, "bridge.log")).mode & 0o777, statSync(join(bridges, "herdr.log")).mode & 0o777]).toEqual([0o600, 0o600]);
+  }, 60_000);
 });
 
 describe.skipIf(process.platform === "win32")("the file system a Linux path is on, read from /proc/self/mountinfo", () => {

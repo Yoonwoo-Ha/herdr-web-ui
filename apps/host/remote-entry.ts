@@ -140,6 +140,9 @@ try {
     const args = session ? ["--session", session, "server"] : ["server"];
     // one log per session on Windows: cmd holds the file a running daemon's output goes to
     const log = join(dirname(descriptor), windows && session ? `herdr-${session}.log` : "herdr.log");
+    // the umask the account had before the start command's 077 (remote-host.ts), octal digits alone: herdr, and so every
+    // terminal, gets it from a shell of its own, so this bridge and the log it opens keep 077; none valid, herdr keeps 077 too
+    const umask = process.env["HERDR_REMOTE_UMASK"] ?? "";
     if (windows) {
       const registry = dirname(descriptor);
       const status = windowsStartupStatus(registry, session);
@@ -156,7 +159,7 @@ try {
         }
       } else await startHeadlessWindowsHerdr(herdr, args, log);
     }
-    else Bun.spawn([herdr, ...args], { stdin: "ignore", stdout: Bun.file(log), stderr: Bun.file(log) }).unref();
+    else Bun.spawn([...(/^[0-7]{1,4}$/.test(umask) ? ["/bin/sh", "-c", 'umask "$1"; shift; exec "$@"', "herdr", umask] : []), herdr, ...args], { stdin: "ignore", stdout: Bun.file(log), stderr: Bun.file(log) }).unref();
     let ready = false;
     // a cold first start (fresh HOME, slow disk or CI runner) can take well over ten seconds
     for (let i = 0; i < 300; i++) { try { await bridgeIdentity(); ready = true; break; } catch { await Bun.sleep(100); } }

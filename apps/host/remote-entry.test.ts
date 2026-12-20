@@ -148,6 +148,25 @@ describe("remote entry startup lock", () => {
     expect(existsSync(resultFile)).toBe(false);
   }, 60_000);
 
+  it.skipIf(process.platform === "win32")("starts herdr under the umask the start command read, and under the bridge's 077 without a valid one (#6891)", async () => {
+    // the bridge under the start command's umask 077 (remote-host.ts); a herdr that writes down its umask, then stops the
+    // bridge, which would otherwise wait for a socket that never comes
+    const strict = join(home, "strict-umask.ts"), herdr = join(home, "umask-herdr"), told = join(home, "herdr.umask");
+    writeFileSync(strict, "process.umask(0o077);\n");
+    writeFileSync(herdr, `#!/bin/sh\numask > "$HOME/herdr.umask"\nkill -KILL "$PPID"\n`, { mode: 0o755 });
+    const herdrUmask = async (passed: string) => {
+      rmSync(told, { force: true });
+      rmSync(lock, { recursive: true, force: true });
+      await start(strict, { OVIS_HERDR_BIN: herdr, HERDR_REMOTE_UMASK: passed });
+      return readFileSync(told, "utf8").trim();
+    };
+    // regression (fails on main): herdr, and every terminal it starts, ran under 077
+    expect(await herdrUmask("0027")).toBe("0027");
+    // octal digits alone, or the bridge's own 077 as before
+    for (const passed of ["", "0o27", "27a", "00027", "0027; touch injected"]) expect(await herdrUmask(passed)).toBe("0077");
+    expect(existsSync(join(home, "injected"))).toBe(false);
+  }, 60_000);
+
   it.skipIf(process.platform === "win32")("offers another live session when the selected socket has disappeared", async () => {
     const chosen = join(home, "config/herdr/sessions/gone/herdr.sock");
     const other = fakeHerdr(join(home, "config/herdr/sessions/other/herdr.sock"));
