@@ -364,6 +364,18 @@ export function parseInline(source: string, links = true, depth = 0): InlineNode
 // `s`: the text may hold a line separator (U+2028) that `.` would stop at, and the pattern then
 // tries every split of the spaces before it; with it the line is an item, as it reads
 const listLine = /^(\s*)([-*]|\d+\.)\s+(.+)$/s;
+
+/** The list-item syntax shared with the streaming splitter, including the parser's source-width indent. */
+export function markdownListItemMatch(line: string): RegExpExecArray | null {
+  return listLine.exec(line);
+}
+
+/** After a blank line only a matching sibling or a nested item can continue the list. */
+export function continuesMarkdownList(item: RegExpExecArray, baseIndent: number, ordered: boolean): boolean {
+  const indent = item[1]!.length;
+  return (indent === baseIndent && /\d/.test(item[2]!) === ordered) || indent >= baseIndent + 2;
+}
+
 /**
  * The line under a table's header: two or more cells of dashes (`---`, `:-:`; one dash is enough, as on GitHub), with or without
  * the outer pipes. Read cell by cell: one pattern for the whole line tries every way to share
@@ -514,7 +526,7 @@ function listItem(text: string): ListItem {
 }
 
 function parseList(lines: string[], start: number, visualizations = false, depth = 0, html = false): { block: ListBlock; next: number } {
-  const first = listLine.exec(lineAt(lines, start));
+  const first = markdownListItemMatch(lineAt(lines, start));
   if (first === null) return { block: { type: "list", ordered: false, items: [] }, next: start + 1 };
   const baseIndent = (first[1] ?? "").length;
   const ordered = /\d/.test(first[2] ?? "");
@@ -529,9 +541,8 @@ function parseList(lines: string[], start: number, visualizations = false, depth
       while (ahead < lines.length && lineAt(lines, ahead).trim() === "") ahead += 1;
       const line = lineAt(lines, ahead);
       const indent = /^\s*/.exec(line)?.[0].length ?? 0;
-      const sibling = listLine.exec(line);
-      if (sibling !== null && (sibling[1] ?? "").length === baseIndent && /\d/.test(sibling[2] ?? "") === ordered) { index = ahead; continue; }
-      if (sibling !== null && (sibling[1] ?? "").length >= baseIndent + 2) { index = ahead; continue; }
+      const sibling = markdownListItemMatch(line);
+      if (sibling !== null && continuesMarkdownList(sibling, baseIndent, ordered)) { index = ahead; continue; }
       if (ahead < lines.length && sibling === null && indent >= baseIndent + 2 && startsTable(lines, ahead)) {
         const item = block.items.at(-1)!;
         const table = parseTable(lines, ahead, baseIndent + 2);
@@ -600,7 +611,7 @@ function parseList(lines: string[], start: number, visualizations = false, depth
       }
       break;
     }
-    const match = listLine.exec(lineAt(lines, index));
+    const match = markdownListItemMatch(lineAt(lines, index));
     if (match === null || (match[1] ?? "").length < baseIndent) break;
     if ((match[1] ?? "").length >= baseIndent + 2) {
       const parent = block.items.at(-1);
@@ -720,7 +731,7 @@ function tailInBlock(head: string, last: string): { inBlock: boolean; inListItem
       math = null;
     }
     if (line.trim() === "") continue;
-    const item = listLine.exec(line);
+    const item = markdownListItemMatch(line);
     if (item !== null) {
       const indent = (item[1] ?? "").length;
       const ordered = /\d/.test(item[2] ?? "");

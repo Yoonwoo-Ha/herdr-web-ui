@@ -4,9 +4,11 @@
  * `healStreamingMarkdown`.
  *
  * Returns `null` when splitting could change document semantics (reference link definitions,
- * footnote definitions, or raw HTML comments spanning blank lines), signaling callers to fall
- * back to a single-document parse.
+ * footnote definitions, or raw HTML comments spanning blank lines), signaling callers to fall back
+ * to a single-document parse.
  */
+
+import { continuesMarkdownList, markdownListItemMatch } from "../../../../packages/protocol/markdown.ts";
 
 const RE_REF_DEF = /^\s*\[[^\]]+\]:(?:\s|$)/;
 const RE_FOOTNOTE_DEF = /^\s*\[\^[^\]]+\]:/;
@@ -15,7 +17,6 @@ const RE_TOP_FENCE_OPEN = /^( {0,3})```(.*)$/;
 const RE_INDENTED_FENCE_OPEN = /^(\s*)```(.*)$/;
 const RE_TOP_FENCE_CLOSE = /^\s{0,3}```\s*$/;
 const RE_INDENTED_FENCE_CLOSE = /^\s*```\s*$/;
-const RE_LIST_ITEM = /^(\s*)([-*]|\d+\.)\s+/;
 const RE_INDENTED_CONTINUATION = /^(?:  |\t)/;
 const RE_QUOTE_LINE = /^\s*>/;
 
@@ -28,15 +29,15 @@ interface ListState {
   readonly ordered: boolean;
 }
 
-function visualIndent(line: string): number {
-  let cols = 0;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
-    if (ch === " ") cols += 1;
-    else if (ch === "\t") cols += 4;
+// A tab can continue a paragraph even though a list marker uses source offsets.
+function continuationIndent(line: string): number {
+  let columns = 0;
+  for (const ch of line) {
+    if (ch === " ") columns++;
+    else if (ch === "\t") columns += 4;
     else break;
   }
-  return cols;
+  return columns;
 }
 
 /**
@@ -107,17 +108,12 @@ function shouldContinueAcrossBlankLine(
   lastNonBlankLine: string,
   listState: ListState | null,
 ): boolean {
+  if (listState !== null) {
+    const nextList = markdownListItemMatch(nextLine);
+    if (nextList !== null) return continuesMarkdownList(nextList, listState.indent, listState.ordered);
+  }
   if (RE_INDENTED_CONTINUATION.test(nextLine)) return true;
   if (RE_QUOTE_LINE.test(lastNonBlankLine) && RE_QUOTE_LINE.test(nextLine)) return true;
-  if (listState !== null) {
-    const nextList = RE_LIST_ITEM.exec(nextLine);
-    if (nextList !== null) {
-      const nextIndent = visualIndent(nextList[1]!);
-      const nextOrdered = /\d/.test(nextList[2]!);
-      if (nextIndent === listState.indent && nextOrdered === listState.ordered) return true;
-      if (nextIndent >= listState.indent + 2) return true;
-    }
-  }
   return false;
 }
 
@@ -181,15 +177,16 @@ export function splitStreamingMarkdownBlocks(source: string): string[] | null {
 
     inHtmlComment = updateHtmlCommentState(line, inHtmlComment);
 
-    const listMatch = RE_LIST_ITEM.exec(line);
+    const listMatch = markdownListItemMatch(line);
     if (listMatch !== null) {
-      const indent = visualIndent(listMatch[1]!);
+      const indent = listMatch[1]!.length;
       const ordered = /\d/.test(listMatch[2]!);
-      if (listState === null || indent < listState.indent || (indent === listState.indent && ordered !== listState.ordered)) {
+      // A one-column indent starts another list, not a child of the previous one.
+      if (listState === null || !continuesMarkdownList(listMatch, listState.indent, listState.ordered)) {
         listState = { indent, ordered };
       }
     } else if (listState !== null) {
-      if (visualIndent(line) < listState.indent + 2) listState = null;
+      if (continuationIndent(line) < listState.indent + 2) listState = null;
     }
 
     currentLines.push(line);

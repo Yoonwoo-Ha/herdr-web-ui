@@ -136,6 +136,31 @@ describe("splitStreamingMarkdownBlocks", () => {
     ]);
   });
 
+  it("keeps siblings together across a tab and a single space", () => {
+    const source = "\t1. one\n\n 1. two";
+    expect(splitStreamingMarkdownBlocks(source)).toEqual([source]);
+    expect(parseMarkdown(source)).toHaveLength(1);
+  });
+
+  it("tracks a new list one column deeper before a blank line", () => {
+    const source = " 1. outer\n  1. one\n\n  1. two";
+    const blocks = splitStreamingMarkdownBlocks(source);
+    expect(blocks).toEqual([source]);
+    expect(blocks!.flatMap((block) => parseMarkdown(block))).toEqual(parseMarkdown(source));
+  });
+
+  it("uses the parser's list-marker indentation when a tab-indented list continues into a spaced nested item", () => {
+    const nested = "\t1. one\n  \n   1. two\n\nAfter";
+    const blocks = splitStreamingMarkdownBlocks(nested);
+    expect(blocks).toEqual(["\t1. one\n  \n   1. two", "After"]);
+    expect(blocks!.flatMap((chunk) => parseMarkdown(chunk))).toEqual(parseMarkdown(nested));
+
+    const notNested = "\t1. one\n\n  1. two";
+    const separateBlocks = splitStreamingMarkdownBlocks(notNested);
+    expect(separateBlocks).toEqual(["\t1. one", "  1. two"]);
+    expect(separateBlocks!.flatMap((chunk) => parseMarkdown(chunk))).toEqual(parseMarkdown(notNested));
+  });
+
   it("keeps continuing blockquotes together while splitting a paragraph before a blockquote", () => {
     expect(splitStreamingMarkdownBlocks("> Quote one\n\n> Quote two\n\nAfter")).toEqual([
       "> Quote one\n\n> Quote two",
