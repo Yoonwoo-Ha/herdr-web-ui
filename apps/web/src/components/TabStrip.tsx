@@ -184,6 +184,8 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
     set: (tabId: string, value: string) => { renameDraftStore.set(draftKey(tabId), value); },
     delete: (tabId: string) => { renameDraftStore.delete(draftKey(tabId)); },
   } };
+  const renameField = useRef<HTMLInputElement>(null);
+  const renameComposing = useRef(false);
   const editingNow = useRef(editing);
   editingNow.current = editing;
   useLayoutEffect(() => {
@@ -470,6 +472,8 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
 
   const beginRename = (tab: HerdrTab): void => {
     setError(null);
+    // a field closed mid-composition fires no compositionend
+    renameComposing.current = false;
     const saved = sent?.tabId === tab.tab_id ? sent.label : customTabLabel(tab, placeOf(tab)) ?? "";
     const draft = renameDrafts.current.get(tab.tab_id);
     setEditing({ tabId: tab.tab_id, value: draft !== undefined ? draft : saved });
@@ -553,8 +557,9 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
   };
 
   // an empty name is not sent: herdr would keep it, and its own tab row would show nothing
-  const saveRename = (tab: HerdrTab): void => {
-    const label = editing?.value.trim() ?? "";
+  // `typed`: the field's DOM value, which holds a composition's last syllable before any render does
+  const saveRename = (tab: HerdrTab, typed: string): void => {
+    const label = typed.trim();
     if (label === "") { setError(t("A tab needs a name.")); return; }
     renameDrafts.current.delete(tab.tab_id);
     refocus.current = tab.tab_id;
@@ -892,29 +897,41 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
               data-tab-index={index}
             >
               {editing?.tabId === tab.tab_id ? (
-                <input
-                  className="input tab-strip-rename"
-                  aria-label={t("Tab name")}
-                  autoFocus
-                  size={Math.max(8, editing.value.length + 1)}
-                  maxLength={MAX_LABEL_CHARS}
-                  placeholder={name}
-                  value={editing.value}
-                  onFocus={(event) => event.currentTarget.select()}
-                  onChange={(event) => {
-                    const nextValue = event.target.value;
-                    renameDrafts.current.set(tab.tab_id, nextValue);
-                    setEditing({ tabId: tab.tab_id, value: nextValue });
-                  }}
-                  onBlur={() => setEditing(null)}
-                  onKeyDown={(event) => {
-                    event.stopPropagation();
-                    // an IME's Enter and Escape are the composition's, not the field's
-                    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-                    if (event.key === "Enter") saveRename(tab);
-                    if (event.key === "Escape") { refocus.current = tab.tab_id; setEditing(null); }
-                  }}
-                />
+                // a form, so a keyboard's own submit (an action key, an Enter the handler below leaves alone) saves too;
+                // never while an IME composes
+                <form className="contents" onSubmit={(event) => {
+                  event.preventDefault();
+                  if (!renameComposing.current && renameField.current) saveRename(tab, renameField.current.value);
+                }}>
+                  <input
+                    ref={renameField}
+                    className="input tab-strip-rename"
+                    aria-label={t("Tab name")}
+                    enterKeyHint="done"
+                    autoFocus
+                    size={Math.max(8, editing.value.length + 1)}
+                    maxLength={MAX_LABEL_CHARS}
+                    placeholder={name}
+                    value={editing.value}
+                    onFocus={(event) => event.currentTarget.select()}
+                    onChange={(event) => {
+                      const nextValue = event.target.value;
+                      renameDrafts.current.set(tab.tab_id, nextValue);
+                      setEditing({ tabId: tab.tab_id, value: nextValue });
+                    }}
+                    onCompositionStart={() => { renameComposing.current = true; }}
+                    onCompositionEnd={() => { renameComposing.current = false; }}
+                    onBlur={() => { renameComposing.current = false; setEditing(null); }}
+                    onKeyDown={(event) => {
+                      event.stopPropagation();
+                      // an IME's Enter and Escape are the composition's, not the field's
+                      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || renameComposing.current) return;
+                      // its default would submit the form a second time
+                      if (event.key === "Enter") { event.preventDefault(); saveRename(tab, event.currentTarget.value); }
+                      if (event.key === "Escape") { refocus.current = tab.tab_id; setEditing(null); }
+                    }}
+                  />
+                </form>
               ) : (
                 <button
                   type="button"
