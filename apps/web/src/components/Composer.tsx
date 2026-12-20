@@ -905,7 +905,7 @@ export function Composer({
       const sendNow = enterSends && event.key === "Enter" && event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
       if (!shouldSend && !sendNow && !hold) return;
       event.preventDefault();
-      send(undefined, false, sendNow, hold);
+      if (!event.repeat) send(undefined, false, sendNow, hold);
     },
     [acceptSuggestion, agentStatus, carried.length, choices, connected, holdShortcutEnabled, menuDismissed, menuOpen, mobile, offered, onAbort, selectCompletion, selectedIndex, send, sendBeside, setTextAndCaret, enterSends, trigger, waitingAnswer],
   );

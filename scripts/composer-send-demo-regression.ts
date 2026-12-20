@@ -320,6 +320,24 @@ await withComposerFitDemo(async ({ browser, url, withCard }) => {
           await page.mouse.up();
         });
         console.log("PASS pressing Send or Stop keeps focus in the message box");
+
+        for (const query of ["$del", "/cle"]) await withCard(browser, 1440, { agent: "codex", status: "idle", model: "gpt-5.6" }, async (page) => {
+          const box = page.getByRole("textbox", { name: "Message", exact: true });
+          await box.fill(query);
+          await page.getByRole("option").first().waitFor();
+          const picked = query === "$del" ? "$delegate " : "/clear ";
+          await page.keyboard.down("Enter");
+          assert.equal(await box.inputValue(), picked);
+          // A second keydown without a keyup is the browser’s auto-repeat.
+          await page.keyboard.down("Enter");
+          await page.keyboard.up("Enter");
+          await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+          assert.equal(await page.evaluate(() => (window as unknown as { fitSubmitCount?: number }).fitSubmitCount ?? 0), 0);
+          assert.equal(await box.inputValue(), picked);
+          await box.press("Enter");
+          await page.waitForFunction(() => (window as unknown as { fitSubmitCount?: number }).fitSubmitCount === 1, undefined, { timeout: 5_000 });
+        });
+        console.log("PASS holding Enter to pick a skill or command waits for a fresh Enter to send");
       }
 
       // With focus kept, the tap does not end a composition (Gboard composes every word, a Korean
