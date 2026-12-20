@@ -18,10 +18,10 @@ describe("Codex patches", () => {
 
   it("finds the patch in an exec script of any size", () => {
     const line = '+const path = "C:\\\\tmp\\\\a.txt"; // a line of a large edit\n';
-    for (const lines of [3_000, 30_000]) {
+    for (const lines of [3_000, 38_000]) {
       const patch = `*** Begin Patch\n*** Add File: big.ts\n${line.repeat(lines)}*** End Patch\n`;
       expect(patchText(`text(await tools.apply_patch(${JSON.stringify(patch)}));`)).toBe(patch);
-      expect(patchText("await tools.apply_patch(`" + patch + "`)")).toBe(patch);
+      expect(patchText("await tools.apply_patch(  `" + patch + "`)")).toBe(patch);
     }
   });
 

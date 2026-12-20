@@ -21,22 +21,14 @@ describe("claudePlanFile", () => {
     return { config, transcript };
   }
 
-  it("reads the plan file the session's slug names, in the transcript's own config dir", async () => {
-    const { config, transcript } = store(["mellow-purring-pike"], { "plans/mellow-purring-pike.md": "# Plan\n\n1. Step one\n" });
-    expect(await claudePlanFile(transcript)).toEqual({ path: join(config, "plans", "mellow-purring-pike.md"), text: "# Plan\n\n1. Step one\n" });
-  });
-
-  it("takes the last slug when the session's slug changed", async () => {
-    const { transcript } = store(["old-slug", "new-slug"], { "plans/old-slug.md": "old", "plans/new-slug.md": "new" });
-    expect((await claudePlanFile(transcript))?.text).toBe("new");
-  });
-
-  it("finds the slug behind the large lines that carry none", async () => {
-    // recent Claude Code versions write request lines of 70 to 145 KB, without the slug
-    const { transcript } = store(["mellow-purring-pike"], { "plans/mellow-purring-pike.md": "# Plan\n" });
-    const request = JSON.stringify({ type: "api-request", sessionId: SESSION, body: "x".repeat(100 * 1024) });
-    appendFileSync(transcript, `${request}\n${request}\n${request}\n`);
-    expect((await claudePlanFile(transcript))?.text).toBe("# Plan\n");
+  it("reads the last slug's plan behind large requests in the transcript's own config dir (#1198)", async () => {
+    const { config, transcript } = store(["old-slug", "new-slug"], { "plans/old-slug.md": "old", "plans/new-slug.md": "# Plan\n" });
+    const current = { path: join(config, "plans", "new-slug.md"), text: "# Plan\n" };
+    expect(await claudePlanFile(transcript)).toEqual(current);
+    // The last slug can be several 70–145 KB requests behind the end.
+    const request = JSON.stringify({ type: "api-request", sessionId: SESSION, body: "x".repeat(145_000) });
+    appendFileSync(transcript, `${request}\n`.repeat(5));
+    expect(await claudePlanFile(transcript)).toEqual(current);
   });
 
   it("is null without a slug, a plan file or any text in it", async () => {

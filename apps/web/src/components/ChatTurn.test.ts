@@ -642,13 +642,11 @@ describe("a user message's images", () => {
     });
 
     it("copies a code block naming an image with its path as typed", async () => {
-      const copied = spyOn(clipboard, "copyText").mockImplementation(() => Promise.resolve(true));
-      try {
-        const turn: ConversationTurn = { role: "user", ts: null, parts: [text(`see\n\n\`\`\`\nopen @${shot}\n\`\`\``)] };
-        await page.render(createElement(SettingsProvider, { children: createElement(Turn, { paneId: "w1:p1", turn, rowKey: "turn:1", live: false, waiting: false, showThinking: false }) }));
-        await act(async () => { page.container.querySelector<HTMLButtonElement>(".markdown-code-copy")!.click(); });
-        expect(copied).toHaveBeenCalledWith(`open @${shot}`);
-      } finally { copied.mockRestore(); }
+      using copied = spyOn(clipboard, "copyText").mockImplementation(() => Promise.resolve(true));
+      const turn: ConversationTurn = { role: "user", ts: null, parts: [text(`see\n\n\`\`\`\nopen @${shot}\n\`\`\``)] };
+      await page.render(createElement(SettingsProvider, { children: createElement(Turn, { paneId: "w1:p1", turn, rowKey: "turn:1", live: false, waiting: false, showThinking: false }) }));
+      await act(async () => { page.container.querySelector<HTMLButtonElement>(".markdown-code-copy")!.click(); });
+      expect(copied).toHaveBeenCalledWith(`open @${shot}`);
     });
   });
 });
@@ -716,24 +714,22 @@ describe("work log disclosure", () => {
       id: "copy", title: "bun test", result, status: "failed", agent: "command", duration_ms: 1000,
       model: null, turns: null, tool_calls: null, tokens: null,
     }] }] };
-    const write = spyOn(clipboard, "copyText").mockResolvedValueOnce(false).mockResolvedValueOnce(true);
-    try {
-      await draw(task);
-      const head = page.one<HTMLButtonElement>(".chat-task-result-head");
-      expect(head.textContent).toContain("Fixture failure.");
-      expect(page.container.textContent).not.toContain("More details.");
-      await act(async () => { click(head, 0); });
-      expect(head.getAttribute("aria-expanded")).toBe("true");
-      expect(page.container.querySelector("pre")?.textContent).toContain("More details.");
-      const copy = page.one<HTMLButtonElement>('[aria-label="Copy output"]');
-      await act(async () => { copy.click(); });
-      expect(write).toHaveBeenLastCalledWith(result);
-      expect(page.one('[role="alert"]').textContent).toContain("Couldn't copy");
-      await act(async () => { copy.click(); });
-      expect(page.container.querySelector('[role="alert"]')).toBeNull();
-      await act(async () => { click(head, 0); });
-      expect(head.getAttribute("aria-expanded")).toBe("false");
-    } finally { write.mockRestore(); }
+    using write = spyOn(clipboard, "copyText").mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await draw(task);
+    const head = page.one<HTMLButtonElement>(".chat-task-result-head");
+    expect(head.textContent).toContain("Fixture failure.");
+    expect(page.container.textContent).not.toContain("More details.");
+    await act(async () => { click(head, 0); });
+    expect(head.getAttribute("aria-expanded")).toBe("true");
+    expect(page.container.querySelector("pre")?.textContent).toContain("More details.");
+    const copy = page.one<HTMLButtonElement>('[aria-label="Copy output"]');
+    await act(async () => { copy.click(); });
+    expect(write).toHaveBeenLastCalledWith(result);
+    expect(page.one('[role="alert"]').textContent).toContain("Couldn't copy");
+    await act(async () => { copy.click(); });
+    expect(page.container.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => { click(head, 0); });
+    expect(head.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("shows a compact notice and teammate preview before their full delivery is opened", async () => {
@@ -783,20 +779,16 @@ describe("turn changed-files summary and patch stats", () => {
       input: JSON.stringify({ file_path: "apps/web/src/app.ts", old_string: "a\nb", new_string: "a\nc\nd" }),
       output: "",
     };
-    const spy = spyOn(diff, "lineDiff");
-    try {
-      render([editTool, text("Streaming…")], { live: true }, "assistant", { foldWork: true });
-      render([editTool], { live: false }, "assistant", { foldWork: true });
-      expect(spy).not.toHaveBeenCalled();
+    using spy = spyOn(diff, "lineDiff");
+    render([editTool, text("Streaming…")], { live: true }, "assistant", { foldWork: true });
+    render([editTool], { live: false }, "assistant", { foldWork: true });
+    expect(spy).not.toHaveBeenCalled();
 
-      const settled = render([editTool, text("Done.")], { live: false }, "assistant", { foldWork: true });
-      expect(spy).toHaveBeenCalledTimes(1);
-      expect(settled).toContain("chat-turn-files-head");
-      expect(settled).toContain("+2");
-      expect(settled).toContain("-1");
-    } finally {
-      spy.mockRestore();
-    }
+    const settled = render([editTool, text("Done.")], { live: false }, "assistant", { foldWork: true });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(settled).toContain("chat-turn-files-head");
+    expect(settled).toContain("+2");
+    expect(settled).toContain("-1");
   });
 
   it("counts +++ and --- body lines inside PatchView diff cards", () => {

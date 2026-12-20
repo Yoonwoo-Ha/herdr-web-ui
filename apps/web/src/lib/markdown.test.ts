@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { loadKatex, Markdown, ParsedMarkdown } from "../components/Markdown.tsx";
 import { FILE_LINK_COUNT, FILE_LINK_LIMIT, linkFilePaths } from "../components/FilePathLink.tsx";
 import { HighlightedCode } from "../components/HighlightedCode.tsx";
+import { withLanguages } from "./test-helpers.ts";
 import { linear } from "./linearTime.test-helpers.ts";
 import { OpenFileContext } from "./filePaths.ts";
 import { parsePreviewMarkdown } from "./markdownCommonmark.ts";
@@ -24,33 +25,6 @@ describe("parseMarkdown", () => {
     ]);
   });
 
-  it("renders inline and display math while leaving fenced code untouched", async () => {
-    await loadKatex();
-    const languages = Object.getOwnPropertyDescriptor(navigator, "languages");
-    Object.defineProperty(navigator, "languages", { configurable: true, value: ["en"] });
-    try {
-      const html = renderToStaticMarkup(createElement(SettingsProvider, { children: createElement(Markdown, { children: "\\(x_i\\)\n\n\\[\\mathrm{ECA@}k=\\frac{1}{N}\\sum_i\\mathbf{1}[\\text{예측}_i=\\text{정답}_i]\\]" }) }));
-      expect(html).toContain("katex-display");
-      expect(html).toContain("katex-html");
-      expect(html).not.toContain("katex-error");
-    } finally {
-      if (languages) Object.defineProperty(navigator, "languages", languages);
-      else Reflect.deleteProperty(navigator, "languages");
-    }
-  });
-  it("draws Korean, Japanese or Chinese text written straight into an expression", async () => {
-    await loadKatex();
-    const languages = Object.getOwnPropertyDescriptor(navigator, "languages");
-    Object.defineProperty(navigator, "languages", { configurable: true, value: ["en"] });
-    try {
-      const html = renderToStaticMarkup(createElement(SettingsProvider, { children: createElement(Markdown, { children: "\\(가 + 1\\) and \\(日本 = x\\)" }) }));
-      expect(html.match(/class="katex"/g)?.length).toBe(2);
-      expect(html).not.toContain("\\(가");
-    } finally {
-      if (languages) Object.defineProperty(navigator, "languages", languages);
-      else Reflect.deleteProperty(navigator, "languages");
-    }
-  });
   it("parses level one through three headings", () => {
     expect(parseMarkdown("# One\n## Two\n### Three").map((block) => block.type === "heading" ? block.level : null)).toEqual([1, 2, 3]);
   });
@@ -115,12 +89,17 @@ describe("parseMarkdown", () => {
     expect(parseMarkdown("```math\nx^2\n```")).toEqual([{ type: "code", language: "math", value: "x^2" }]);
   });
 
-  it("draws $…$, $$…$$ and a math fence with KaTeX, and leaves prices as text", async () => {
+  it("renders localized math, preserves prices and falls back to source on invalid formulas", async () => {
     await loadKatex();
-    const languages = Object.getOwnPropertyDescriptor(navigator, "languages");
-    Object.defineProperty(navigator, "languages", { configurable: true, value: ["en"] });
-    try {
+    withLanguages(["en"], () => {
       const draw = (source: string): string => renderToStaticMarkup(createElement(SettingsProvider, { children: createElement(Markdown, { children: source }) }));
+      const math = draw("\\(x_i\\)\n\n\\[\\mathrm{ECA@}k=\\frac{1}{N}\\sum_i\\mathbf{1}[\\text{예측}_i=\\text{정답}_i]\\]");
+      expect(math).toContain("katex-display");
+      expect(math).toContain("katex-html");
+      expect(math).not.toContain("katex-error");
+      const localized = draw("\\(가 + 1\\) and \\(日本 = x\\)");
+      expect(localized.match(/class="katex"/g)?.length).toBe(2);
+      expect(localized).not.toContain("\\(가");
       expect(draw("$x^2$ costs $5 and $10")).toMatch(/^(?:(?!katex).)*class="katex"(?:(?!class="katex").)*\$5 and \$10/s);
       expect(draw("$$\na \\unknowncommand\nb\n$$")).toMatch(/<span class="markdown-math-source(?:\s[^"]*)?">\$\$\na \\unknowncommand\nb\n\$\$<\/span>/);
       expect(draw("$$\\unknowncommand$$")).toMatch(/<span class="markdown-math-source(?:\s[^"]*)?">\$\$\\unknowncommand\$\$<\/span>/);
@@ -131,10 +110,7 @@ describe("parseMarkdown", () => {
         expect(html).toContain("katex-display");
         expect(html).not.toContain("<pre");
       }
-    } finally {
-      if (languages) Object.defineProperty(navigator, "languages", languages);
-      else Reflect.deleteProperty(navigator, "languages");
-    }
+    });
   });
 
   it("keeps later markdown and code intact after an unclosed display formula", () => {
@@ -239,18 +215,13 @@ describe("inline markdown", () => {
 
   it("renders a Codex citation through the existing file opener", () => {
     const citation = ':codex-file-citation{path="/tmp/My report.pdf" purpose="output"}';
-    const languages = Object.getOwnPropertyDescriptor(navigator, "languages");
-    Object.defineProperty(navigator, "languages", { configurable: true, value: ["en"] });
-    try {
+    withLanguages(["en"], () => {
       const html = renderToStaticMarkup(createElement(SettingsProvider, { children: createElement(OpenFileContext.Provider, {
         value: () => {}, children: createElement(Markdown, { children: citation }),
       }) }));
       expect(html).toMatch(/<button type="button" class="markdown-file(?:\s[^"]*)?" title="Open \/tmp\/My report\.pdf"><span>My report\.pdf<\/span><\/button>/);
       expect(html).not.toContain("codex-file-citation");
-    } finally {
-      if (languages) Object.defineProperty(navigator, "languages", languages);
-      else Reflect.deleteProperty(navigator, "languages");
-    }
+    });
   });
 
   it("parses links and rejects unsafe protocols", () => {
@@ -386,17 +357,12 @@ describe("inline markdown", () => {
   });
 
   it("shows a link's title when the pointer rests on it", () => {
-    const languages = Object.getOwnPropertyDescriptor(navigator, "languages");
-    Object.defineProperty(navigator, "languages", { configurable: true, value: ["en"] });
-    try {
+    withLanguages(["en"], () => {
       const html = renderToStaticMarkup(createElement(SettingsProvider, { children: createElement(Markdown, { children: '[docs](https://docs.dev "Read the docs") [plain](https://plain.dev)' }) }));
       expect(html).toContain('<a href="https://docs.dev" target="_blank" rel="noopener noreferrer" class="markdown-ext-link is-web" title="Read the docs">');
       expect(html).toContain('<a href="https://plain.dev" target="_blank" rel="noopener noreferrer" class="markdown-ext-link is-web">');
       expect(html).not.toMatch(/href="https:\/\/plain\.dev"[^>]*title=/);
-    } finally {
-      if (languages) Object.defineProperty(navigator, "languages", languages);
-      else Reflect.deleteProperty(navigator, "languages");
-    }
+    });
   });
 
   it("parses inline code, bold, italic, and strikethrough", () => {
@@ -536,50 +502,39 @@ describe("foldToolOutput", () => {
 describe("text no one wrote by hand", () => {
   // what an agent prints, or a changelog holds, is not always prose: the page parses it while it
   // draws, so a line that takes seconds freezes the tab, and one that nests without end crashes it
-  const everyLine = (parts: string[], length: number): string[] => {
-    let lines = [""];
-    const all = [""];
-    for (let step = 0; step < length; step += 1) {
-      lines = lines.flatMap((line) => parts.map((part) => line + part));
-      all.push(...lines);
-    }
-    return all;
-  };
-
-  it("cuts a URL's closing parentheses as it did, counting them once", () => {
-    const asBefore = (url: string): string => {
-      let end = url.length;
-      for (;;) {
-        const last = url[end - 1];
-        if (last !== undefined && ".,:;!?'\"*_~".includes(last)) { end -= 1; continue; }
-        if (last === ")") {
-          const text = url.slice(0, end);
-          if (text.split(")").length > text.split("(").length) { end -= 1; continue; }
+  it("trims sentence punctuation and only unmatched closing delimiters from URLs", () => {
+    const base = "https://x.dev/";
+    for (const [left, right] of [["(", ")"], ["[", "]"], ["{", "}"]] as const) {
+      for (const trailing of ["", ".", "_", "?!", ".,:;!?'\"*_~"]) {
+        const group = `${left}a${right}`;
+        for (const kept of ["a", group, left + group + right, group + group]) {
+          const url = base + kept;
+          expect(trimUrl(url + trailing)).toBe(url);
+          expect(trimUrl(url + right + trailing + right)).toBe(url);
         }
-        break;
+        expect(trimUrl(base + left + trailing)).toBe(base + left);
       }
-      return url.slice(0, end);
-    };
-    const urls = everyLine(["a", "(", ")", ".", "_"], 6).map((tail) => `https://x.dev/${tail}`);
-    expect(urls.length).toBeGreaterThan(19_000);
-    for (const url of urls) expect(trimUrl(url)).toBe(asBefore(url));
+    }
+    expect(trimUrl(base + "a.)b)c")).toBe(base + "a.)b)c");
+    expect(trimUrl(base + "[a](b){c}).]")).toBe(base + "[a](b){c}");
     const closing = (count: number): string => `https://x.dev/${")".repeat(count)}`;
     expect(linear(closing, 48_000, trimUrl)).toBe("https://x.dev/");
     linear(closing, 48_000, (text) => parseMarkdown(text));
   });
 
-  it("knows a table's separator line as it did, cell by cell", () => {
-    const asBefore = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$/;
-    const lines = everyLine([" ", "|", "---", "--", ":", "x"], 6);
-    expect(lines.length).toBeGreaterThan(55_000);
-    let separators = 0;
-    for (const line of lines) {
-      expect(`${line}: ${isTableSeparator(line)}`).toBe(`${line}: ${asBefore.test(line)}`);
-      if (isTableSeparator(line)) separators += 1;
+  it("accepts at least two complete separator cells, with optional alignment and outer pipes", () => {
+    const valid = ["-", "--", "---", ":-", "--:", " :---: ", "\t---\t"];
+    for (const left of ["", "|", " | "]) for (const right of ["", "|", " | "]) {
+      for (const a of valid) for (const b of valid) {
+        const line = `${left}${a}|${b}${right}`;
+        expect(isTableSeparator(line), line).toBe(true);
+      }
     }
-    expect(separators).toBeGreaterThan(100);
-    for (const line of ["|---|---|", "---|---", " | :--- | ---: | :---: | ", "\t|---\t|\t---|\t", "|--|--|", "|---|:-:|-|"]) expect(isTableSeparator(line)).toBe(true);
-    for (const line of ["", "---", "|---|", "||---|---", "|---|---||", "|---|:|", "|---|-x-|"]) expect(isTableSeparator(line)).toBe(false);
+    for (const bad of ["", " ", ":", "::", "-x-", ":- -:", "-::", "::-"]) {
+      for (const line of [`|${bad}|---|`, `|---|${bad}|`, `---|${bad}|---`]) expect(isTableSeparator(line), line).toBe(false);
+    }
+    for (const line of ["", "---", "|---|", "||---|---", "|---|---||"]) expect(isTableSeparator(line)).toBe(false);
+    expect(isTableSeparator("|---|:-:|-|")).toBe(true);
     linear((spaces) => `a|b\n${" ".repeat(spaces)}x`, 96_000, (text) => parseMarkdown(text));
     linear((spaces) => `a|b\n---|---${" ".repeat(spaces)}x`, 96_000, (text) => parseMarkdown(text));
   });
@@ -595,7 +550,7 @@ describe("text no one wrote by hand", () => {
       if (search === "\\]") {
         const from = Math.max(0, Math.min(this.length, Number(position ?? 0)));
         scanned += (found === -1 ? this.length : found + search.length) - from;
-        expect(scanned).toBeLessThanOrEqual(expectedMaximum);
+        if (scanned > expectedMaximum) throw new Error(`formula scan exceeded ${expectedMaximum} characters`);
       }
       return found;
     });
@@ -670,38 +625,33 @@ describe("text no one wrote by hand", () => {
     for (const part of ['[a](b "', "[a](b '", "[a](b (", '[a](b  "c"', "[a](b (c)"]) {
       for (const count of [1_000, 10_000]) expect(counted(part.repeat(count))).toEqual([{ type: "text", value: part.repeat(count) }]);
     }
-    const asBefore = /(`[^`\n]+`|\\\(.+?\\\)|\[[^\]\n]+\]\([^\s)]+(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\)|<https?:\/\/[^\s<>]+>|file:\/\/\/[!#-;=?-_a-~]+|https?:\/\/[!-;=?-~]+|(?<![\w.@/-])www\.[!-;=?-~]+|\*\*[^*\n]+\*\*|(?<![\p{L}\p{N}\p{M}_])__(?=\S)[^\n]*?\S__(?![\p{L}\p{N}\p{M}_])|~~[^~\n]+~~|(?<!\*)\*[^*\n]+\*(?!\*)|(?<![\p{L}\p{N}\p{M}_])_(?=\S)[^\n]*?\S_(?![\p{L}\p{N}\p{M}_]))/gu;
-    const found = (marks: Iterable<RegExpMatchArray>): string => [...marks].map((mark) => `${mark.index}:${mark[0]}`).join("\n");
-    const lines = everyLine(["_", "a", " ", "[", "](", ")", "\\(", "\\)", "\n"], 5);
-    expect(lines.length).toBeGreaterThan(66_000);
-    let marked = 0;
-    for (const line of lines) {
-      const marks = found(inlineMarks(line));
-      expect(`${line}: ${marks}`).toBe(`${line}: ${found(line.matchAll(asBefore))}`);
-      if (marks !== "") marked += 1;
-    }
-    expect(marked).toBeGreaterThan(1000);
-    let titled = 0;
-    const titles = everyLine(["[a](b", " ", '"', "'", "(", ")"], 6);
-    expect(titles.length).toBeGreaterThan(55_000);
-    for (const line of titles) {
-      const marks = found(inlineMarks(line));
-      expect(`${line}: ${marks}`).toBe(`${line}: ${found(line.matchAll(asBefore))}`);
-      if (/^\d+:\[a\]\(b .*\)$/m.test(marks)) titled += 1;
-    }
-    expect(titled).toBeGreaterThan(40);
-    const withAngles = /\[[^\]\n]+\]\((?:<(?:[^<>\n\\]|\\[^\n])+>|[^\s)<][^\s)]*)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\)/gu;
-    let angled = 0;
-    const angles = everyLine(["[a](", "[a](<", "<", ">", "\\", " ", '"', ")", "b"], 5);
-    expect(angles.length).toBeGreaterThan(66_000);
-    for (const line of angles) {
-      const marks = found(inlineMarks(line));
-      expect(`${line}: ${marks}`).toBe(`${line}: ${found(line.matchAll(withAngles))}`);
-      if (/^\d+:\[a\]\(</m.test(marks)) angled += 1;
-    }
-    expect(angled).toBeGreaterThan(100);
     // it counts searches, not time: with titles it runs past bun's 5 s on a loaded host
   }, 20_000);
+
+  it("matches inline tokens at adjacent and malformed openers, including link titles and escaped angles", () => {
+    const asBefore = /(`[^`\n]+`|\\\(.+?\\\)|\[[^\]\n]+\]\([^\s)]+(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\)|<https?:\/\/[^\s<>]+>|file:\/\/\/[!#-;=?-_a-~]+|https?:\/\/[!-;=?-~]+|(?<![\w.@/-])www\.[!-;=?-~]+|\*\*[^*\n]+\*\*|(?<![\p{L}\p{N}\p{M}_])__(?=\S)[^\n]*?\S__(?![\p{L}\p{N}\p{M}_])|~~[^~\n]+~~|(?<!\*)\*[^*\n]+\*(?!\*)|(?<![\p{L}\p{N}\p{M}_])_(?=\S)[^\n]*?\S_(?![\p{L}\p{N}\p{M}_]))/gu;
+    const found = (marks: Iterable<RegExpMatchArray>): string => [...marks].map((mark) => `${mark.index}:${mark[0]}`).join("\n");
+    const withAngles = /\[[^\]\n]+\]\((?:<(?:[^<>\n\\]|\\[^\n])+>|[^\s)<][^\s)]*)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\)/gu;
+    // Compare the scanner with each grammar on short inputs only. Combine a complete
+    // or incomplete token with its neighbors so the cached closer must move forward.
+    const check = (line: string, grammar: RegExp) => {
+      expect(found(inlineMarks(line)), line).toBe(found(line.matchAll(grammar)));
+    };
+    const fragments = ["_", "__", "a", " ", "[", "](", ")", "\\(", "\\)", "\n"];
+    for (const left of fragments) for (const inside of fragments) for (const right of fragments) {
+      const text = left + inside + right;
+      for (const line of [text, `_${text}_`, `__${text}__`, `[${text}](a)`, `\\(${text}\\)`]) check(line, asBefore);
+    }
+    const titles = ["", ' ""', " ''", " ()", ' "title"', " 'title'", " (title)", "\t (t)", ' "open', " '", " (", ' "x" y', " ((x))", " (x) ", " )"];
+    const targets = ["b", "", " ", "a b", "a)", "b\\", "(a", "[a](b"];
+    const angles = ["<b>", "<a b>", "<", "<>", "<b", "<<b>", "<b<>", "<b>c", "<a\nb>", "<a\\>b>", "<a\\<b>", "<b\\\\>", "<b\\>", "<b\\"];
+    for (const prefix of ["", "[", "[a](", "[a](b ", "[a](b)", "[a](<"]) {
+      for (const title of titles) for (const close of ["", ")", "))"]) {
+        for (const target of targets) check(`${prefix}[a](${target}${title}${close}`, prefix.endsWith("<") ? withAngles : asBefore);
+        for (const target of angles) check(`${prefix}[a](${target}${title}${close}`, withAngles);
+      }
+    }
+  });
 
   it("reads a line of angle destinations that never close in linear time", () => {
     for (const part of ["[a](<", "[a](<b\\>", '[a](<b> "', "[a](<b> (", "[a](<\\"]) {

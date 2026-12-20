@@ -1,130 +1,59 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { readers } from "./index.ts";
 import { readersFor, type DialogReader, type ReaderContext } from "./registry.ts";
 import { onePerPass } from "./shared.ts";
 
-const snapshot: Record<string, readonly [DialogReader["reread"], DialogReader["list"]]> = {
-  "claude-question": ["none", "none"],
-  "claude-submit": ["none", "none"],
-  "claude-approval": ["none", "none"],
-  "claude-plan": ["none", "none"],
-  "claude-confirm": ["before-commit", "none"],
-  "claude-model": ["before-commit", "letter-window"],
-  "claude-effort": ["before-commit", "slider"],
-  "claude-held": ["none", "none"],
-  "claude-scrolled": ["none", "none"],
-  "claude-goal": ["before-commit", "none"],
-  "codex-menu": ["none", "none"],
-  "codex-question": ["none", "none"],
-  "codex-async-question": ["none", "none"],
-  "codex-approval": ["none", "none"],
-  "codex-model": ["before-commit", "letter-window"],
-  "copilot-question": ["each-move", "none"],
-  "letta-model": ["before-commit", "letter-window"],
-  "letta-effort": ["before-commit", "none"],
-  "omp-question": ["none", "none"],
-  "omp-submit": ["none", "none"],
-  "omp-form": ["none", "none"],
-  "omp-approval": ["none", "none"],
-  "omp-model": ["each-move", "none"],
-  "omp-handoff": ["before-commit", "none"],
-  "omo-model": ["before-commit", "none"],
-  "omo-question": ["before-commit", "none"],
-  "omo-typing": ["none", "none"],
-  "omo-review": ["none", "none"],
-  "omo-pending": ["none", "none"],
-  "pi-model": ["before-commit", "none"],
-  "pi-thinking": ["before-commit", "none"],
-  "pi-questionnaire-question": ["each-move", "none"],
-  "pi-questionnaire-submit": ["each-move", "none"],
-  "pi-ask-question": ["before-commit", "none"],
-  "pi-ask-submit": ["before-commit", "none"],
-  "pi-ask-user": ["before-commit", "none"],
-  "pi-question": ["none", "none"],
-  "pi-confirm": ["none", "none"],
-  "pi-input": ["none", "none"],
-  "hermes-question": ["none", "none"],
-  "hermes-input": ["none", "none"],
-  "hermes-approval": ["none", "none"],
-  "agy-question": ["none", "none"],
-  "agy-approval": ["none", "none"],
-  "agy-trust": ["before-commit", "none"],
-  "devin-trust": ["before-commit", "none"],
-  "dsh-question": ["before-commit", "none"],
-  "kiro-approval": ["none", "none"],
-  "cmd-question": ["before-commit", "none"],
-  "opencode-question": ["before-commit", "none"],
-  "opencode-permission": ["before-commit", "none"],
-  "opencode-v1-question": ["none", "none"],
-  "hermes-help": ["none", "none"],
-  "hermes-status": ["none", "none"],
-  "hermes-version": ["none", "none"],
-  "hermes-profile": ["none", "none"],
-  "hermes-reload-skills": ["none", "none"],
-  "fallback-menu": ["none", "none"],
-  "fallback-gjc-menu": ["before-commit", "none"],
-  "fallback-keys": ["none", "none"],
-};
-
-describe("dialog reader behavior snapshot", () => {
-  test("registers every snapshot reader once", () => {
-    const ids = readers.map((reader) => reader.id).sort();
-    expect(ids).toEqual(Object.keys(snapshot).sort());
-  });
-
-  for (const reader of readers) {
-    test(`preserves ${reader.id} reread and list behavior`, () => {
-      expect(snapshot[reader.id]?.[0]).toBe(reader.reread);
-      expect(snapshot[reader.id]?.[1]).toBe(reader.list);
-    });
-  }
-});
-
-test("keeps OmO cross-listing after each agent's own readers", () => {
-  const omo = ["omo-model", "omo-question", "omo-typing", "omo-review", "omo-pending"];
-  for (const agent of ["omo", "pi", "claude", ""]) {
-    const ids = readersFor(agent).map((reader) => reader.id);
-    expect(ids.filter((id) => id.startsWith("omo-"))).toEqual(omo);
-    if (agent === "pi") expect(ids.indexOf("omo-model")).toBeLessThan(ids.indexOf("pi-question"));
-    if (agent === "claude") expect(ids.indexOf("claude-held")).toBeLessThan(ids.indexOf("omo-model"));
-  }
-});
-
-test("keeps fallback readers last for known and unknown agents", () => {
-  for (const agent of ["claude", "codex", "omp", "omo", "pi", "hermes", "gjc", "opencode", "grok", "agy", "devin", "cmd", "dsh-tui", "", "unknown"]) {
-    expect(readersFor(agent).slice(-3).map((reader) => reader.id)).toEqual(["fallback-menu", "fallback-gjc-menu", "fallback-keys"]);
-  }
-});
-
+const fallback = ["fallback-menu", "fallback-gjc-menu", "fallback-keys"];
+const omoPrompts = ["omo-question", "omo-typing", "omo-review", "omo-pending"];
 const order: Record<string, readonly string[]> = {
-  "": ["omo-model", "omo-question", "omo-typing", "omo-review", "omo-pending", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
-  agy: ["agy-question", "agy-approval", "agy-trust", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
-  claude: ["claude-goal", "claude-question", "claude-submit", "claude-approval", "claude-plan", "claude-confirm", "claude-model", "claude-effort", "claude-held", "claude-scrolled", "omo-model", "omo-question", "omo-typing", "omo-review", "omo-pending", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
-  cmd: ["cmd-question", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
-  "dsh-tui": ["dsh-question", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
-  devin: ["devin-trust", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
-  codex: ["codex-menu", "codex-question", "codex-async-question", "codex-approval", "codex-model", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
-  copilot: ["copilot-question", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
-  kiro: ["kiro-approval", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
-  letta: ["letta-model", "letta-effort", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
-  hermes: ["hermes-question", "hermes-input", "hermes-approval", "hermes-status", "hermes-version", "hermes-profile", "hermes-reload-skills", "hermes-help", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
-  omo: ["omo-model", "pi-question", "pi-confirm", "pi-input", "omo-question", "omo-typing", "omo-review", "omo-pending", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
-  omp: ["omp-question", "omp-submit", "omp-form", "omp-approval", "omp-model", "omp-handoff", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
-  opencode: ["opencode-question", "opencode-permission", "opencode-v1-question", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
-  pi: ["pi-thinking", "pi-model", "omo-model", "pi-questionnaire-question", "pi-questionnaire-submit", "pi-ask-question", "pi-ask-submit", "pi-ask-user", "pi-question", "pi-confirm", "pi-input", "omo-question", "omo-typing", "omo-review", "omo-pending", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
+  "": ["omo-model", ...omoPrompts],
+  agy: ["agy-question", "agy-approval", "agy-trust"],
+  claude: ["claude-goal", "claude-question", "claude-submit", "claude-approval", "claude-plan", "claude-confirm", "claude-model", "claude-effort", "claude-held", "claude-scrolled", "omo-model", ...omoPrompts],
+  cmd: ["cmd-question"],
+  "dsh-tui": ["dsh-question"],
+  devin: ["devin-trust"],
+  codex: ["codex-menu", "codex-question", "codex-async-question", "codex-approval", "codex-model"],
+  copilot: ["copilot-question"],
+  kiro: ["kiro-approval"],
+  letta: ["letta-model", "letta-effort"],
+  hermes: ["hermes-question", "hermes-input", "hermes-approval", "hermes-status", "hermes-version", "hermes-profile", "hermes-reload-skills", "hermes-help"],
+  omo: ["omo-model", "pi-question", "pi-confirm", "pi-input", ...omoPrompts],
+  omp: ["omp-question", "omp-submit", "omp-form", "omp-approval", "omp-model", "omp-handoff"],
+  opencode: ["opencode-question", "opencode-permission", "opencode-v1-question"],
+  pi: ["pi-thinking", "pi-model", "omo-model", "pi-questionnaire-question", "pi-questionnaire-submit", "pi-ask-question", "pi-ask-submit", "pi-ask-user", "pi-question", "pi-confirm", "pi-input", ...omoPrompts],
 };
 
-describe("dialog reader order", () => {
-  test("covers every agent a reader names", () => {
-    const agents = [...new Set(readers.flatMap((reader) => reader.agents))].filter((agent) => agent !== "*").sort();
-    expect(agents).toEqual(Object.keys(order).sort());
-  });
-
+test("registers every reader once, in each agent's order with the fallbacks last", () => {
+  const agents = new Set(readers.flatMap((reader) => reader.agents));
+  agents.delete("*");
+  expect([...agents].sort()).toEqual(Object.keys(order).sort());
+  const expected = new Set([...Object.values(order).flat(), ...fallback]);
+  expect(readers.map((reader) => reader.id).sort()).toEqual([...expected].sort());
   for (const [agent, ids] of Object.entries(order)) {
-    test(`offers ${agent || "an unnamed agent"}'s screen to its readers in a fixed order`, () => {
-      expect(readersFor(agent).map((reader) => reader.id)).toEqual([...ids]);
-    });
+    expect(readersFor(agent).map((reader) => reader.id), agent).toEqual([...ids, ...fallback]);
   }
+  for (const agent of ["gjc", "grok", "unknown"]) {
+    expect(readersFor(agent).map((reader) => reader.id), agent).toEqual(fallback);
+  }
+});
+
+test("only the designated dialogs reread the screen or navigate a list", () => {
+  const matching = (accept: (reader: DialogReader) => boolean) => readers.filter(accept).map((reader) => reader.id).sort();
+  expect([...new Set(readers.map((r) => r.reread))].sort()).toEqual(["before-commit", "each-move", "none"]);
+  expect([...new Set(readers.map((r) => r.list))].sort()).toEqual(["letter-window", "none", "slider"]);
+  expect(matching((r) => r.reread !== "none")).toEqual([
+    "agy-trust", "claude-confirm", "claude-effort", "claude-goal", "claude-model",
+    "cmd-question", "codex-model", "copilot-question", "devin-trust", "dsh-question",
+    "fallback-gjc-menu", "letta-effort", "letta-model", "omo-model", "omo-question",
+    "omp-handoff", "omp-model", "opencode-permission", "opencode-question", "pi-ask-question",
+    "pi-ask-submit", "pi-ask-user", "pi-model", "pi-questionnaire-question", "pi-questionnaire-submit",
+    "pi-thinking",
+  ]);
+  expect(matching((r) => r.list !== "none")).toEqual([
+    "claude-effort", "claude-model", "codex-model", "letta-model",
+  ]);
+  expect(matching((r) => r.reread === "each-move")).toEqual(["copilot-question", "omp-model", "pi-questionnaire-question", "pi-questionnaire-submit"]);
+  expect(matching((r) => r.list === "slider")).toEqual(["claude-effort"]);
 });
 
 test("a parser several readers share runs once per screen and read pass", () => {

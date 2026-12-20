@@ -78,34 +78,30 @@ const laidOut = () => {
 it("asks the server to try an off PC now on Check again, once per hold however often it is pressed or drawn again", async () => {
   jest.useFakeTimers();
   const asked: { url: string; method: string | undefined }[] = [];
-  const fetched = spyOn(globalThis, "fetch").mockImplementation((async (input: RequestInfo | URL, init?: RequestInit) => {
+  using _fetched = spyOn(globalThis, "fetch").mockImplementation((async (input: RequestInfo | URL, init?: RequestInit) => {
     asked.push({ url: String(input), method: init?.method });
     return new Response(JSON.stringify({ error: { code: "machine_offline", message: "This PC is disconnected" } }), { status: 503, headers: { "content-type": "application/json" } });
   }) as typeof fetch);
-  try {
-    await mount([local, sshPc({})]);
-    const line = page.one('.machine-off');
-    expect(line.textContent).toContain("hh.example:22 refused the SSH connection");
-    const [button] = recheckButtons();
-    expect(button?.textContent).toBe("Check again");
-    await act(async () => { button!.click(); });
-    await act(async () => { recheckButtons()[0]!.click(); });
-    expect(asked).toEqual([{ url: expect.stringContaining("/api/machines/hh/session"), method: undefined }]);
-    expect([recheckButtons()[0]?.textContent, recheckButtons()[0]!.getAttribute("aria-disabled")]).toEqual(["Checking…", "true"]);
-    expect(page.container.querySelectorAll('.machine-error')).toHaveLength(0);
-    await page.render(null);
-    await mount([local, sshPc({})]);
-    await act(async () => { recheckButtons()[0]!.click(); });
-    expect(asked).toHaveLength(1);
-    await act(async () => { jest.advanceTimersByTime(RECHECK_HOLD_MS - 1); });
-    expect(recheckButtons()[0]!.getAttribute("aria-disabled")).toBe("true");
-    await act(async () => { jest.advanceTimersByTime(1); });
-    expect([recheckButtons()[0]?.textContent, recheckButtons()[0]!.getAttribute("aria-disabled")]).toEqual(["Check again", null]);
-    await act(async () => { recheckButtons()[0]!.click(); });
-    expect(asked).toHaveLength(2);
-  } finally {
-    fetched.mockRestore();
-  }
+  await mount([local, sshPc({})]);
+  const line = page.one('.machine-off');
+  expect(line.textContent).toContain("hh.example:22 refused the SSH connection");
+  const [button] = recheckButtons();
+  expect(button?.textContent).toBe("Check again");
+  await act(async () => { button!.click(); });
+  await act(async () => { recheckButtons()[0]!.click(); });
+  expect(asked).toEqual([{ url: expect.stringContaining("/api/machines/hh/session"), method: undefined }]);
+  expect([recheckButtons()[0]?.textContent, recheckButtons()[0]!.getAttribute("aria-disabled")]).toEqual(["Checking…", "true"]);
+  expect(page.container.querySelectorAll('.machine-error')).toHaveLength(0);
+  await page.render(null);
+  await mount([local, sshPc({})]);
+  await act(async () => { recheckButtons()[0]!.click(); });
+  expect(asked).toHaveLength(1);
+  await act(async () => { jest.advanceTimersByTime(RECHECK_HOLD_MS - 1); });
+  expect(recheckButtons()[0]!.getAttribute("aria-disabled")).toBe("true");
+  await act(async () => { jest.advanceTimersByTime(1); });
+  expect([recheckButtons()[0]?.textContent, recheckButtons()[0]!.getAttribute("aria-disabled")]).toEqual(["Check again", null]);
+  await act(async () => { recheckButtons()[0]!.click(); });
+  expect(asked).toHaveLength(2);
 });
 
 it("says an SSH PC that got in and kept failing could not be reached once it failed as long as a relay PC's open may, with why and Check again", async () => {
@@ -159,52 +155,44 @@ it("says on the off row how long until the server tries the PC again on its own,
 });
 
 it("tells a failed ask on the off row, and drops it for good when the PC answers", async () => {
-  const fetched = spyOn(globalThis, "fetch").mockImplementation((async (_input: RequestInfo | URL, _init?: RequestInit) =>
+  using _fetched = spyOn(globalThis, "fetch").mockImplementation((async (_input: RequestInfo | URL, _init?: RequestInit) =>
     new Response(JSON.stringify({ error: { code: "remote_unavailable", message: "Temporary gateway error" } }), { status: 502, headers: { "content-type": "application/json" } })) as typeof fetch);
   const failures = () => [...page.container.querySelectorAll('p[role="alert"]')].map((node) => node.textContent);
-  try {
-    await mount([local, sshPc({ id: "gw" })]);
-    await act(async () => {
-      const [check] = recheckButtons();
-      check?.focus();
-      check?.click();
-    });
-    expect(failures()).toEqual([expect.stringContaining("Temporary gateway error")]);
-    await page.render(createElement(SettingsProvider, null, createElement(MachineSidebar, {
-      machines: [local, sshPc({ id: "gw", state: "connected", error: null })], selectedMachineId: "local", selectedPaneId: null, activity, actions,
-      onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
-    })));
-    expect(failures()).toEqual([]);
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Collapse HostHatch");
-    await page.render(createElement(SettingsProvider, null, createElement(MachineSidebar, {
-      machines: [local, sshPc({ id: "gw" })], selectedMachineId: "local", selectedPaneId: null, activity, actions,
-      onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
-    })));
-    expect(failures()).toEqual([]);
-  } finally {
-    fetched.mockRestore();
-  }
+  await mount([local, sshPc({ id: "gw" })]);
+  await act(async () => {
+    const [check] = recheckButtons();
+    check?.focus();
+    check?.click();
+  });
+  expect(failures()).toEqual([expect.stringContaining("Temporary gateway error")]);
+  await page.render(createElement(SettingsProvider, null, createElement(MachineSidebar, {
+    machines: [local, sshPc({ id: "gw", state: "connected", error: null })], selectedMachineId: "local", selectedPaneId: null, activity, actions,
+    onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
+  })));
+  expect(failures()).toEqual([]);
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Collapse HostHatch");
+  await page.render(createElement(SettingsProvider, null, createElement(MachineSidebar, {
+    machines: [local, sshPc({ id: "gw" })], selectedMachineId: "local", selectedPaneId: null, activity, actions,
+    onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
+  })));
+  expect(failures()).toEqual([]);
 });
 
 it("says nothing of an earlier ask that fails after a later one", async () => {
   jest.useFakeTimers();
   const first = Promise.withResolvers<Response>();
   let calls = 0;
-  const fetched = spyOn(globalThis, "fetch").mockImplementation((async (_input: RequestInfo | URL, _init?: RequestInit) => {
+  using _fetched = spyOn(globalThis, "fetch").mockImplementation((async (_input: RequestInfo | URL, _init?: RequestInit) => {
     calls++;
     return calls === 1 ? first.promise : new Response(JSON.stringify({ error: { code: "machine_offline", message: "This PC is disconnected" } }), { status: 503, headers: { "content-type": "application/json" } });
   }) as typeof fetch);
-  try {
-    await mount([local, sshPc({ id: "late" })]);
-    await act(async () => { recheckButtons()[0]!.click(); });
-    await act(async () => { jest.advanceTimersByTime(RECHECK_HOLD_MS); });
-    await act(async () => { recheckButtons()[0]!.click(); });
-    await act(async () => { first.resolve(new Response(JSON.stringify({ error: { code: "remote_unavailable", message: "Temporary gateway error" } }), { status: 502, headers: { "content-type": "application/json" } })); });
-    expect(calls).toBe(2);
-    expect(page.container.querySelectorAll('p[role="alert"]')).toHaveLength(0);
-  } finally {
-    fetched.mockRestore();
-  }
+  await mount([local, sshPc({ id: "late" })]);
+  await act(async () => { recheckButtons()[0]!.click(); });
+  await act(async () => { jest.advanceTimersByTime(RECHECK_HOLD_MS); });
+  await act(async () => { recheckButtons()[0]!.click(); });
+  await act(async () => { first.resolve(new Response(JSON.stringify({ error: { code: "remote_unavailable", message: "Temporary gateway error" } }), { status: 502, headers: { "content-type": "application/json" } })); });
+  expect(calls).toBe(2);
+  expect(page.container.querySelectorAll('p[role="alert"]')).toHaveLength(0);
 });
 
 it("offers no Check again for a connected PC, offers it on an off PC of the relay as on every off row, and to a device that only watches says why without it", async () => {

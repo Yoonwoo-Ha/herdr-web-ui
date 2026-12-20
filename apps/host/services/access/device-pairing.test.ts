@@ -3,31 +3,20 @@
  * issue and guess limits, the relay failure limits per path, the end of a code on the wall clock and the store's own,
  * the codes made for a PC in no account or for one account, and the order in which a code's end is told.
  */
-import { afterEach, describe, expect, it, spyOn } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, it, spyOn } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { deviceStoreRows } from "../../account/device-store-rows.ts";
 import { PcAccountState } from "../../account/pc-binding.ts";
 import { TestClock } from "../../relay/test-helpers.ts";
 import { readDeviceRegistry } from "./device-registry.ts";
 import { CODE_TTL_MS, DeviceGoneError, DeviceReadOnlyError, DeviceStore, PAIRING_LINK_MS, PairingFinishingError, PairingGoneError, PairingRateLimitedError, PcInAccountError } from "./devices.ts";
+import { useDeviceFiles } from "./device-store.fixture.ts";
 
 const WINDOW = 10 * 60_000;
 /** A code's ten minutes written out here, not read from the code under test, so a longer life turns the pins red. */
 const TEN_MINUTES = 600_000;
-const dirs: string[] = [];
-const restores: (() => void)[] = [];
-afterEach(() => {
-  for (const restore of restores.splice(0)) restore();
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
-function folder(): string {
-  const dir = mkdtempSync(join(tmpdir(), "ovis-device-pairing-"));
-  dirs.push(dir);
-  return dir;
-}
+const { folder, restores } = useDeviceFiles("ovis-device-pairing-");
 
 /** A store with the account release flag off, on its own clock moved by hand. */
 function plain(): { store: DeviceStore; clock: TestClock; dir: string } {

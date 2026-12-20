@@ -24,7 +24,9 @@ describe("tab names", () => {
   });
 
   it("keeps a numeric custom name when its stable number differs from its place", () => {
-    expect(customTabLabel({ label: "3", number: 3 }, 2)).toBe("3");
+    const tab = { label: " 123 ", number: 123 };
+    expect(customTabLabel(tab, 123)).toBeNull();
+    expect(customTabLabel(tab, 2)).toBe("123");
     expect(tabLabel({ label: "3", number: 3 }, t, 2)).toBe("3");
   });
 
@@ -58,7 +60,9 @@ describe("tab names", () => {
     const pane = (fields: Record<string, string | null>) => ({ pane_id: "w1:p2", terminal_id: "term_b", agent: "codex", cwd: "/Users/me/app", ...fields });
 
     it("names the tab over its first message", () => {
-      expect(autoTabLabel(tab, [pane({ terminal_title_stripped: "Fix login footer overlap | app" })], "local", labels)).toBe("Fix login footer overlap");
+      const thread = pane({ terminal_title_stripped: "Fix login footer overlap | app" });
+      expect(autoTabLabel(tab, [thread], "local", labels)).toBe("Fix login footer overlap");
+      expect(autoTabLabel(tab, [thread], "local", { "w1:p2|term_b": "@/work/app/paste-42.png" })).toBe("Fix login footer overlap");
       expect(autoTabLabel(tab, [pane({ agent: "claude", terminal_title_stripped: "\u2733 Review the parser" })], "local", labels)).toBe("Review the parser");
       expect(autoTabLabel(tab, [pane({ title: "Retry budget", terminal_title_stripped: "Other thread | app" })], "local", labels)).toBe("Retry budget");
       expect(autoTabLabel(tab, [pane({ label: "Payments", terminal_title_stripped: "Other thread | app" })], "local", labels)).toBe("Payments");

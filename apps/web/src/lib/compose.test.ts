@@ -293,34 +293,19 @@ describe("OpenCode agent-change refusal", () => {
 });
 
 describe("composerPayload", () => {
-  it("bracketed mode wraps the text as one paste, without the submit", () => {
-    expect(composerPayload("hello", true)).toBe("\u001b[200~hello\u001b[201~");
-  });
-
-  it("bracketed mode keeps inner newlines literal to the TUI input box", () => {
-    expect(composerPayload("line one\nline two", true)).toBe("\u001b[200~line one\rline two\u001b[201~");
-  });
-
-  it("normalizes CRLF and lone CR to the pty newline CR", () => {
-    expect(composerPayload("a\r\nb\rc", true)).toBe("\u001b[200~a\rb\rc\u001b[201~");
-  });
-
-  it("drops trailing newlines: the submit CR belongs to the composer, not the text", () => {
-    expect(composerPayload("cmd\n\n", true)).toBe("\u001b[200~cmd\u001b[201~");
-    expect(composerPayload("cmd\n\n", false)).toBe("cmd");
-  });
-
-  it("plain mode uses classic paste semantics: every newline submits its own line", () => {
-    expect(composerPayload("git status\ngit diff", false)).toBe("git status\rgit diff");
-  });
-
-  it("plain mode sends a single line; the submit CR goes on its own", () => {
-    expect(composerPayload("git status", false)).toBe("git status");
-  });
-
-  it("empty text types nothing; its submit still goes on its own", () => {
-    expect(composerPayload("", true)).toBe("\u001b[200~\u001b[201~");
-    expect(composerPayload("", false)).toBe("");
+  it("normalizes line breaks and strips trailing submits before optionally framing a paste", () => {
+    for (const [input, body] of [
+      ["", ""],
+      ["git status", "git status"],
+      ["cmd\n\n", "cmd"],
+      ["line one\nline two", "line one\rline two"],
+      ["a\r\nb\rc", "a\rb\rc"],
+      ["한\t😀\r\n끝   \r", "한\t😀\r끝   "],
+      ["one\rtwo\r\n", "one\rtwo"],
+    ] as const) {
+      expect(composerPayload(input, false)).toBe(body);
+      expect(composerPayload(input, true)).toBe(`\x1b[200~${body}\x1b[201~`);
+    }
   });
 
   it("drops whole paste markers from the message, so its text and its paste agree and neither ends early", () => {
@@ -329,6 +314,13 @@ describe("composerPayload", () => {
     expect(composerPayload(pasted, true)).toBe("\u001b[200~run this\rtouch /tmp/x\rnext\u001b[201~");
     expect(composerPayload(pasted, false)).toBe("run this\rtouch /tmp/x\rnext");
     expect(composerMessage("a\u001b[20\u001b[201~0~b")).toBe("ab");
+    let nested = "";
+    for (const id of [1, 0, 0, 1, 0, 1]) {
+      nested = `\x1b[20${nested}${id}~`;
+      const text = composerMessage(`한\t${nested} 😀`);
+      expect(text).toBe("한\t 😀");
+      expect(composerMessage(text)).toBe(text);
+    }
     expect(composerMessage("ls\n\u001b[201~")).toBe("ls");
   });
 
@@ -364,7 +356,15 @@ describe("insertMentionAt (#3216)", () => {
 
   it("never goes inside a character", () => {
     expect(insertMentionAt("\u{1F603}b", mention, 1).text).toBe("@/tmp/1.png \u{1F603}b");
-    expect(insertMentionAt("ae\u0301y", mention, 2).text).toBe("a @/tmp/1.png e\u0301y");
+    for (const glyph of ["e\u0301", "😀", "👩‍💻"]) {
+      const before = "/ask 한";
+      const original = `${before}${glyph}界`;
+      for (let offset = 0; offset < glyph.length; offset++) {
+        const placed = insertMentionAt(original, mention, before.length + offset);
+        expect(placed.text).toBe(`${before} ${mention}${glyph}界`);
+        expect(removeMention(placed.text, placedMention(placed, mention)).text).toBe(original);
+      }
+    }
   });
 
   it("keeps a leading slash command whole and first", () => {
@@ -548,7 +548,11 @@ describe("composer presentation helpers", () => {
     expect(composerStatusHint({ uploading: false, connected: true, text: "x".repeat(MAX_COMPOSER_CHARS - 201) })).toBe(null);
     expect(composerStatusHint({ uploading: false, connected: true, text: near })).toBe("near-limit");
     expect(composerStatusHint({ uploading: true, connected: true, text: near })).toBe("uploading");
-    expect(composerStatusHint({ uploading: true, connected: true, text: near, noRoom: true })).toBe("no-room");
+    for (const text of [near, "draft", "x".repeat(MAX_COMPOSER_CHARS)]) {
+      for (const uploading of [false, true]) {
+        expect(composerStatusHint({ uploading, connected: true, text, noRoom: true })).toBe("no-room");
+      }
+    }
     expect(composerStatusHint({ uploading: false, connected: false, text: near, noRoom: true })).toBe("offline");
   });
 

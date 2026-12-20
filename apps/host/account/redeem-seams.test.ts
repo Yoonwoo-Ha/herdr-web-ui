@@ -1,20 +1,15 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tempFolders } from "../../../packages/protocol/fs-test-helpers.ts";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { exportAccountKey } from "../../../packages/crypto/account-records.ts";
 import { DeviceStore, PairingRateLimitedError } from "../services/access/devices.ts";
 import { relayFixture, TestClock } from "../relay/test-helpers.ts";
 import { PcAccountState } from "./pc-binding.ts";
 
-const dirs: string[] = [];
-afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+const dir = tempFolders("ovis-redeem-");
+afterEach(dir.removeAll);
 
-function dir(): string {
-  const made = mkdtempSync(join(tmpdir(), "ovis-redeem-"));
-  dirs.push(made);
-  return made;
-}
 function store(at: string, opensAll = true): DeviceStore {
   if (!opensAll) return new DeviceStore(at);
   return new DeviceStore(at, null, null, { pc: PcAccountState.open(at) });

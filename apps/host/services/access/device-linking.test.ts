@@ -5,77 +5,21 @@
  * key approved on this PC's screen replaced only by a confirm there, the pairings a new link renews, a code's
  * redemption reserved and released, and that a write that fails leaves the row waiting or the PC closed.
  */
-import { afterEach, describe, expect, it, spyOn } from "bun:test";
-import { createHash } from "node:crypto";
-import { mkdtempSync, type PathLike, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
-import { exportAccountKey } from "../../../../packages/crypto/account-records.ts";
+import { describe, expect, it } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { PcAccountState } from "../../account/pc-binding.ts";
-import { privateStateFs } from "../../platform/private-state.ts";
 import type { MuxClock } from "../../../../packages/mux/relay-mux-engine.ts";
 import { TestClock } from "../../relay/test-helpers.ts";
 import type { StoredDevice } from "./device-registry.ts";
 import { CODE_TTL_MS, DeviceStore, PAIRING_LINK_MS, PairingRateLimitedError, PENDING_PER_CODE, ReplacementNeedsAppError } from "./devices.ts";
+import { useDeviceFiles, publicKey as key, hash, registryFile, rowOnDisk } from "./device-store.fixture.ts";
 
 const ACCOUNT = "acct_1";
 const REPLACEMENT_TTL_MS = 5 * 60_000;
-const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 
-const dirs: string[] = [];
-const restores: (() => void)[] = [];
-afterEach(() => {
-  for (const restore of restores.splice(0)) restore();
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+const { folder, recordWrites, quiet } = useDeviceFiles("ovis-device-linking-");
 
-function folder(): string {
-  const dir = mkdtempSync(join(tmpdir(), "ovis-device-linking-"));
-  dirs.push(dir);
-  return dir;
-}
-
-async function key(): Promise<string> {
-  const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
-  return exportAccountKey(keys.publicKey);
-}
-
-/** The real rename, taken before any spy. */
-const rename = privateStateFs.renameSync;
-
-/**
- * Every private-state write, by file, in order. A file in `fail` fails each write as a full disk would; `failNth`
- * fails only the n-th write of a file (1 is the first) counted from the moment it is set, once.
- */
-function recordWrites(log: string[], fail: Set<string>, failNth: Map<string, number>): void {
-  const spy = spyOn(privateStateFs, "renameSync").mockImplementation((from: PathLike, to: PathLike) => {
-    const file = basename(String(to));
-    const left = failNth.get(file);
-    const nth = left === 1;
-    if (left !== undefined) {
-      if (nth) failNth.delete(file);
-      else failNth.set(file, left - 1);
-    }
-    if (fail.has(file) || nth) {
-      log.push(`fail ${file}`);
-      throw Object.assign(new Error(`EIO: planted write failure, ${file}`), { code: "EIO" });
-    }
-    rename(from, to);
-    log.push(`write ${file}`);
-  });
-  restores.push(() => spy.mockRestore());
-}
-
-/** What console[`level`] printed, kept off the test output. */
-function quiet(level: "error" | "warn"): string[] {
-  const lines: string[] = [];
-  const spy = spyOn(console, level).mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(" ")); });
-  restores.push(() => spy.mockRestore());
-  return lines;
-}
-
-const registryFile = (dir: string) => JSON.parse(readFileSync(join(dir, "devices.json"), "utf8")) as { gate_closed_at: string | null; devices: StoredDevice[] };
-const rowOnDisk = (dir: string, id: string) => registryFile(dir).devices.find(row => row.id === id);
 const pcFile = (dir: string) => JSON.parse(readFileSync(join(dir, "account-pc.json"), "utf8")) as { binding: { account: string; pending?: true } | null; next_admit: number };
 
 /**
@@ -95,7 +39,7 @@ function world(dir = folder()) {
   const name = (id: string) => names.get(id) ?? id;
   store.onPaired(event => log.push(`paired ${name(event.device_id)} disk ${registryFile(dir).devices.map(row => name(row.id)).join(",")}`));
   store.onPairingEnded(() => log.push("code ended"));
-  recordWrites(log, fail, failNth);
+  recordWrites({ log, fail, failNth });
   const follow = (id: string, as: string) => {
     names.set(id, as);
     store.onLinked(id, session => log.push(`relinked ${as} ${JSON.stringify(session)}`));

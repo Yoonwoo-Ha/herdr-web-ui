@@ -92,13 +92,11 @@ describe("shared skill walk", () => {
       lattice(root);
       if (kind === "one-level") for (let entry = 0; entry < 200; entry++) put(join(root, `plain-${entry}`));
       const budget = { folders: 4096, entries: 128, reads: 1024 };
-      const stats = spyOn(fs, "statSync");
-      try {
-        if (kind === "commands") customCommands(root, "skill", budget);
-        else walkSkills(root, { ...recursive, depth: kind === "one-level" ? "one" : "recursive", ignoreFiles: false, budget });
-        expect(stats.mock.calls.length).toBeLessThanOrEqual(128 + 1024 - budget.reads);
-        expect(budget.entries).toBeLessThan(128);
-      } finally { stats.mockRestore(); }
+      using stats = spyOn(fs, "statSync");
+      if (kind === "commands") customCommands(root, "skill", budget);
+      else walkSkills(root, { ...recursive, depth: kind === "one-level" ? "one" : "recursive", ignoreFiles: false, budget });
+      expect(stats.mock.calls.length).toBeLessThanOrEqual(128 + 1024 - budget.reads);
+      expect(budget.entries).toBeLessThan(128);
     });
   }
 
@@ -107,13 +105,11 @@ describe("shared skill walk", () => {
       const root = temp();
       lattice(root);
       const budget = { folders: 4096, entries: 32768, reads: 16 };
-      const opens = spyOn(fs, "openSync");
-      try {
-        if (kind === "commands") customCommands(root, "skill", budget);
-        else walkSkills(root, { ...recursive, looseMarkdown: "nested", requireDescription: false, ignoreFiles: false, budget });
-        expect(opens.mock.calls.length).toBeGreaterThan(0);
-        expect(opens.mock.calls.length).toBeLessThanOrEqual(16);
-      } finally { opens.mockRestore(); }
+      using opens = spyOn(fs, "openSync");
+      if (kind === "commands") customCommands(root, "skill", budget);
+      else walkSkills(root, { ...recursive, looseMarkdown: "nested", requireDescription: false, ignoreFiles: false, budget });
+      expect(opens.mock.calls.length).toBeGreaterThan(0);
+      expect(opens.mock.calls.length).toBeLessThanOrEqual(16);
     });
   }
 
@@ -129,12 +125,10 @@ describe("shared skill walk", () => {
       for (const base of [home, project]) {
         put(join(base, ".claude", "skills", "7", "SKILL.md"), "---\ndescription: Leaf\n---\nBody\n");
       }
-      const opens = spyOn(fs, "openSync");
-      try {
-        source.discover({ home, cwd: project, repoRoot: project, env: null, roots: {} });
-        expect(opens.mock.calls.length).toBeGreaterThan(0);
-        expect(opens.mock.calls.length).toBeLessThanOrEqual(createWalkBudget().reads);
-      } finally { opens.mockRestore(); }
+      using opens = spyOn(fs, "openSync");
+      source.discover({ home, cwd: project, repoRoot: project, env: null, roots: {} });
+      expect(opens.mock.calls.length).toBeGreaterThan(0);
+      expect(opens.mock.calls.length).toBeLessThanOrEqual(createWalkBudget().reads);
     });
   }
 
@@ -164,12 +158,10 @@ describe("shared skill walk", () => {
         }
         const expected = fs.readdirSync(commands).slice(0, createWalkBudget().reads)
           .filter((name) => name !== "task-0001.md" && name !== "task-4095.md").map((name) => name.slice(0, -3));
-        const opens = spyOn(fs, "openSync");
-        try {
-          const rows = source.discover({ home, cwd: project, repoRoot: project, env: null, roots: {} });
-          expect(rows.filter(({ source }) => source !== "builtin").map(({ name }) => name)).toEqual(expected);
-          expect(opens.mock.calls.length).toBeLessThanOrEqual(createWalkBudget().reads);
-        } finally { opens.mockRestore(); }
+        using opens = spyOn(fs, "openSync");
+        const rows = source.discover({ home, cwd: project, repoRoot: project, env: null, roots: {} });
+        expect(rows.filter(({ source }) => source !== "builtin").map(({ name }) => name)).toEqual(expected);
+        expect(opens.mock.calls.length).toBeLessThanOrEqual(createWalkBudget().reads);
       });
     }
   }

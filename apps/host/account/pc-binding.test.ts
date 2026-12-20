@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { tempFolders } from "../../../packages/protocol/fs-test-helpers.ts";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { exportAccountKey, newRecordId, signAccountRecord } from "../../../packages/crypto/account-records.ts";
 import { DeviceStore } from "../services/access/devices.ts";
@@ -14,18 +14,12 @@ import { signPairProof } from "../../../packages/protocol/pair-fingerprint.ts";
 
 const SERVER_ID = "0123456789abcdef0123456789abcdef";
 const ACCOUNT = "acct_1";
-const dirs: string[] = [];
+const stateDir = tempFolders("ovis-pc-binding-");
 const fixtures: ReturnType<typeof relayFixture>[] = [];
 afterEach(async () => {
   for (const fixture of fixtures.splice(0)) await fixture.close();
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  stateDir.removeAll();
 });
-
-function stateDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), "ovis-pc-binding-"));
-  dirs.push(dir);
-  return dir;
-}
 
 test("a rolled-back first link does not publish a binding change or cancel another pending pairing", async () => {
   const dir = stateDir();
@@ -434,8 +428,7 @@ describe("the binding's file, shared by the Ovis servers of one folder", () => {
 });
 
 test("a stale lock another server took over first is not removed again: only the lock seen stale goes", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "ovis-lock-race-"));
-  dirs.push(dir);
+  const dir = stateDir("ovis-lock-race-");
   const path = join(dir, ADMISSION_FILE);
   const lock = `${path}.lock`;
   // a lock whose process is gone, and a server that is alive

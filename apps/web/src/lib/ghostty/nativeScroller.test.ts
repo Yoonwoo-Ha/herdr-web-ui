@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { stubGlobals } from "../test-helpers.ts";
 import { createNativeScroller } from "./nativeScroller.ts";
 import { LAYOUT_SCROLL_END, LAYOUT_SCROLL_START } from "../layoutScroll.ts";
 import { GhosttyVt, type GhosttyRun } from "./vt.ts";
@@ -87,51 +88,28 @@ function makeFakeEl(tagName: string, clientHeight = 0): FakeEl {
   return el;
 }
 
-const origDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
-const origRaf = Object.getOwnPropertyDescriptor(globalThis, "requestAnimationFrame");
-const origCancelRaf = Object.getOwnPropertyDescriptor(globalThis, "cancelAnimationFrame");
-
-afterEach(() => {
-  if (origDocument) Object.defineProperty(globalThis, "document", origDocument);
-  else delete (globalThis as { document?: unknown }).document;
-  if (origRaf) Object.defineProperty(globalThis, "requestAnimationFrame", origRaf);
-  else delete (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame;
-  if (origCancelRaf) Object.defineProperty(globalThis, "cancelAnimationFrame", origCancelRaf);
-  else delete (globalThis as { cancelAnimationFrame?: unknown }).cancelAnimationFrame;
+const atBottom = Object.freeze({
+  baseY: 200, rows: 20, cellH: 16, fromBottom: 0, subRow: 0,
+  hadOutput: true, selection: () => null, syncScrollTop: true,
 });
+
+const restores: (() => void)[] = [];
+afterEach(() => { for (const restore of restores.splice(0).reverse()) restore(); });
 
 function setup(options: { clientHeight?: number; totalLines?: number; withRaf?: boolean; scrollEnd?: boolean } = {}) {
   const { clientHeight = 320, totalLines = 220, withRaf = false, scrollEnd = false } = options;
-  Object.defineProperty(globalThis, "document", {
-    configurable: true,
-    value: { createElement: (tag: string) => makeFakeEl(tag) },
-  });
-  const rafQueue: Array<() => void> = [];
-  if (withRaf) {
-    let nextId = 1;
-    const byId = new Map<number, () => void>();
-    Object.defineProperty(globalThis, "requestAnimationFrame", {
-      configurable: true,
-      value: (cb: () => void) => {
-        const id = nextId++;
-        byId.set(id, cb);
-        rafQueue.push(() => {
-          const fn = byId.get(id);
-          if (!fn) return;
-          byId.delete(id);
-          fn();
-        });
-        return id;
-      },
-    });
-    Object.defineProperty(globalThis, "cancelAnimationFrame", {
-      configurable: true,
-      value: (id: number) => { byId.delete(id); },
-    });
-  } else {
-    delete (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame;
-    delete (globalThis as { cancelAnimationFrame?: unknown }).cancelAnimationFrame;
-  }
+  const frames = new Map<number, () => void>();
+  let nextId = 1;
+  const raf = (callback: () => void) => {
+    const id = nextId++;
+    frames.set(id, callback);
+    return id;
+  };
+  restores.push(stubGlobals({
+    document: { createElement: (tag: string) => makeFakeEl(tag) },
+    requestAnimationFrame: withRaf ? raf : undefined,
+    cancelAnimationFrame: withRaf ? (id: number) => { frames.delete(id); } : undefined,
+  }));
 
   const lines = Array.from({ length: totalLines }, (_, i) => `LINE-${i}`);
   const container = makeFakeEl("div", clientHeight);
@@ -153,25 +131,19 @@ function setup(options: { clientHeight?: number; totalLines?: number; withRaf?: 
     },
   });
   const flushRaf = () => {
-    const batch = rafQueue.splice(0);
-    for (const fn of batch) fn();
+    for (const id of [...frames.keys()]) {
+      const fn = frames.get(id);
+      frames.delete(id);
+      fn?.();
+    }
   };
   return { scroller, container, lines, userScrolls, flushRaf };
 }
 
-test("mounts overscan window in ascending DOM order with visible rows tagged .ghostty-row", () => {
-  const { scroller, container } = setup({ clientHeight: 320, totalLines: 220 });
+test("mounts the overscan window in order and recycles its rows when scrolling to the top", () => {
+  const { scroller, container, userScrolls } = setup();
   scroller.activate();
-  scroller.sync({
-    baseY: 200,
-    rows: 20,
-    cellH: 16,
-    fromBottom: 0,
-    subRow: 0,
-    hadOutput: true,
-    selection: () => null,
-    syncScrollTop: true,
-  });
+  scroller.sync(atBottom);
 
   const spacer = container.children.find((c) => c.className === "ghostty-scroll-spacer");
   expect(spacer?.style["height"]).toBe("3520px");
@@ -185,25 +157,13 @@ test("mounts overscan window in ascending DOM order with visible rows tagged .gh
   expect(buffered.length).toBe(36);
   expect(buffered[0]!.innerHTML).toBe("LINE-164");
 
-  const activeRows = container.children.filter((c) => c.className !== "ghostty-scroll-spacer" && c.style["display"] !== "none");
-  const tops = activeRows.map((c) => Number.parseFloat(c.style["top"] ?? "0"));
-  for (let i = 1; i < tops.length; i++) expect(tops[i]!).toBeGreaterThan(tops[i - 1]!);
-  scroller.dispose();
-});
+  const checkOrder = () => {
+    const activeRows = container.children.filter((c) => c.className !== "ghostty-scroll-spacer" && c.style["display"] !== "none");
+    const tops = activeRows.map((c) => Number.parseFloat(c.style["top"] ?? "0"));
+    for (let i = 1; i < tops.length; i++) expect(tops[i]!).toBeGreaterThan(tops[i - 1]!);
+  };
+  checkOrder();
 
-test("scrolling up refills overscan, recycles rows without leaking DOM nodes, and preserves ascending order", () => {
-  const { scroller, container, userScrolls } = setup({ clientHeight: 320, totalLines: 220 });
-  scroller.activate();
-  scroller.sync({
-    baseY: 200,
-    rows: 20,
-    cellH: 16,
-    fromBottom: 0,
-    subRow: 0,
-    hadOutput: true,
-    selection: () => null,
-    syncScrollTop: true,
-  });
   // First synthetic scroll matching programmatic scrollTop is ignored.
   container.dispatch("scroll");
   expect(userScrolls).toEqual([]);
@@ -213,10 +173,10 @@ test("scrolling up refills overscan, recycles rows without leaking DOM nodes, an
   container.dispatch("scroll");
   expect(userScrolls).toEqual([{ fromBottom: 80, subRow: 4 }]);
 
-  const visible = container.children.filter((c) => c.className === "ghostty-row");
-  expect(visible.length).toBe(20);
-  expect(visible[0]!.innerHTML).toBe("LINE-120");
-  expect(visible[19]!.innerHTML).toBe("LINE-139");
+  const scrolled = container.children.filter((c) => c.className === "ghostty-row");
+  expect(scrolled.length).toBe(20);
+  expect(scrolled[0]!.innerHTML).toBe("LINE-120");
+  expect(scrolled[19]!.innerHTML).toBe("LINE-139");
 
   // Scroll all the way to the top: total DOM rows remain bounded by viewport + 2*overscan.
   container.scrollTop = 0;
@@ -229,42 +189,21 @@ test("scrolling up refills overscan, recycles rows without leaking DOM nodes, an
   const totalRowNodes = container.children.filter((c) => c.className !== "ghostty-scroll-spacer").length;
   expect(totalRowNodes).toBeLessThanOrEqual(20 + 72);
 
-  const activeRows = container.children.filter((c) => c.className !== "ghostty-scroll-spacer" && c.style["display"] !== "none");
-  const tops = activeRows.map((c) => Number.parseFloat(c.style["top"] ?? "0"));
-  for (let i = 1; i < tops.length; i++) expect(tops[i]!).toBeGreaterThan(tops[i - 1]!);
+  checkOrder();
   scroller.dispose();
 });
 
 test("re-indexes surviving rows in place when a page leaves the top of a full history", () => {
-  const { scroller, container, lines } = setup({ clientHeight: 320, totalLines: 225 });
+  const { scroller, container, lines } = setup({ totalLines: 225 });
   scroller.activate();
-  scroller.sync({
-    baseY: 200,
-    rows: 20,
-    cellH: 16,
-    fromBottom: 50,
-    subRow: 0,
-    hadOutput: true,
-    selection: () => null,
-    syncScrollTop: true,
-  });
+  scroller.sync({ ...atBottom, fromBottom: 50 });
   const beforeTop = container.scrollTop;
   // The byte budget is full: five rows leave the top as five new ones arrive, so the history keeps 200 rows.
   lines.splice(0, 5);
   lines.push(...Array.from({ length: 5 }, (_, i) => `LINE-${225 + i}`));
   // the frame decoded only the one viewport row the write changed: the rest must be read again all the same
   const run = (text: string): GhosttyRun[] => [{ x: 0, fg: null, bg: null, flags: 0, cells: [{ text, wide: false }] }];
-  scroller.sync({
-    baseY: 200,
-    rows: 20,
-    cellH: 16,
-    fromBottom: 55,
-    subRow: 0,
-    hadOutput: true,
-    selection: () => null,
-    frameRows: new Map([[19, run(lines[164]!)]]),
-    syncScrollTop: false,
-  });
+  scroller.sync({ ...atBottom, fromBottom: 55, frameRows: new Map([[19, run(lines[164]!)]]), syncScrollTop: false });
   expect(container.scrollTop).toBe(beforeTop - 5 * 16);
   const visible = container.children.filter((c) => c.className === "ghostty-row");
   // Line 145 now holds what line 150 held: the view shows the very line it showed before the page left.
@@ -274,18 +213,9 @@ test("re-indexes surviving rows in place when a page leaves the top of a full hi
 });
 
 test("programmatic jump cancels fling and snaps back a stale 1-frame compositor delta without emitting user scroll", () => {
-  const { scroller, container, userScrolls, flushRaf } = setup({ clientHeight: 320, totalLines: 220, withRaf: true });
+  const { scroller, container, userScrolls, flushRaf } = setup({ withRaf: true });
   scroller.activate();
-  scroller.sync({
-    baseY: 200,
-    rows: 20,
-    cellH: 16,
-    fromBottom: 0,
-    subRow: 0,
-    hadOutput: true,
-    selection: () => null,
-    syncScrollTop: true,
-  });
+  scroller.sync(atBottom);
   expect(container.scrollToCalls.at(-1)).toEqual({ top: 3200, behavior: "instant" });
 
   // Stale in-flight compositor fling frame subtracts 36px on the next BeginMainFrame.
@@ -302,16 +232,7 @@ test("programmatic jump cancels fling and snaps back a stale 1-frame compositor 
   expect(userScrolls).toEqual([{ fromBottom: 2, subRow: 0 }]);
 
   // A new programmatic jump followed immediately by user touchstart releases the pin at once.
-  scroller.sync({
-    baseY: 200,
-    rows: 20,
-    cellH: 16,
-    fromBottom: 0,
-    subRow: 0,
-    hadOutput: false,
-    selection: () => null,
-    syncScrollTop: true,
-  });
+  scroller.sync({ ...atBottom, hadOutput: false });
   container.dispatch("touchstart");
   container.scrollTop = 3200 - 48;
   container.dispatch("scroll");
@@ -320,9 +241,9 @@ test("programmatic jump cancels fling and snaps back a stale 1-frame compositor 
 });
 
 test("a touch on moving history is left to scroll, and only its tap's mouse events and focus are taken", () => {
-  const { scroller, container, userScrolls } = setup({ clientHeight: 320, totalLines: 220, scrollEnd: true });
+  const { scroller, container, userScrolls } = setup({ scrollEnd: true });
   scroller.activate();
-  scroller.sync({ baseY: 200, rows: 20, cellH: 16, fromBottom: 0, subRow: 0, hadOutput: true, selection: () => null, syncScrollTop: true });
+  scroller.sync(atBottom);
   // the terminal's input keeps the focus after Back put the soft keyboard away
   class FakeElement {}
   class FakeTextArea extends FakeElement {
@@ -334,9 +255,7 @@ test("a touch on moving history is left to scroll, and only its tap's mouse even
   const field = new FakeTextArea();
   let keyboard = false;
   Object.assign(document, { activeElement: field, documentElement: { hasAttribute: (name: string) => name === "data-keyboard" && keyboard } });
-  const names = ["HTMLElement", "HTMLTextAreaElement", "HTMLInputElement"] as const;
-  const saved = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
-  Object.assign(globalThis, { HTMLElement: FakeElement, HTMLTextAreaElement: FakeTextArea, HTMLInputElement: class extends FakeElement {} });
+  const restore = stubGlobals({ HTMLElement: FakeElement, HTMLTextAreaElement: FakeTextArea, HTMLInputElement: class extends FakeElement {} });
   try {
     const event = (type: string) => {
       const made = { type, cancelable: true, defaultPrevented: false, stopped: false,
@@ -383,17 +302,11 @@ test("a touch on moving history is left to scroll, and only its tap's mouse even
     expect(field.blurs).toBe(1);
     scroller.dispose();
     for (const type of ["touchmove", "touchend", "mousedown", "mouseup", "click"]) expect(container.listeners.get(type)?.size ?? 0).toBe(0);
-  } finally {
-    names.forEach((name, index) => {
-      const descriptor = saved[index];
-      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-      else delete (globalThis as Record<string, unknown>)[name];
-    });
-  }
+  } finally { restore(); }
 });
 
 test("a fractional native drag coalesced with output while scrolled up keeps its movement", () => {
-  const { scroller, container, userScrolls } = setup({ clientHeight: 320, totalLines: 2100 });
+  const { scroller, container, userScrolls } = setup({ totalLines: 2100 });
   const atCap = { baseY: 2000, rows: 20, cellH: 16, subRow: 0, selection: () => null };
   scroller.activate();
   scroller.sync({ ...atCap, fromBottom: 60, hadOutput: false, syncScrollTop: true });
@@ -430,29 +343,11 @@ test("a native drag while scrolled up does not pick up the browser's rounding of
 });
 
 test("PTY output arriving during a programmatic pin updates the pinned bottom target", () => {
-  const { scroller, container, lines, userScrolls, flushRaf } = setup({ clientHeight: 320, totalLines: 225, withRaf: true });
+  const { scroller, container, lines, userScrolls, flushRaf } = setup({ totalLines: 225, withRaf: true });
   scroller.activate();
-  scroller.sync({
-    baseY: 200,
-    rows: 20,
-    cellH: 16,
-    fromBottom: 0,
-    subRow: 0,
-    hadOutput: true,
-    selection: () => null,
-    syncScrollTop: true,
-  });
+  scroller.sync(atBottom);
   // Before the 2-rAF pin finishes, 5 new lines arrive at bottom (`baseY` 200 -> 205).
-  scroller.sync({
-    baseY: 205,
-    rows: 20,
-    cellH: 16,
-    fromBottom: 0,
-    subRow: 0,
-    hadOutput: true,
-    selection: () => null,
-    syncScrollTop: false,
-  });
+  scroller.sync({ ...atBottom, baseY: 205, syncScrollTop: false });
   expect(container.scrollTop).toBe(205 * 16);
   // The scroll event for the updated bottom is accepted without snapping back to 200 * 16.
   container.dispatch("scroll");
@@ -466,18 +361,9 @@ test("PTY output arriving during a programmatic pin updates the pinned bottom ta
 });
 
 test("deactivate and dispose clean up scrollTop and listeners", () => {
-  const { scroller, container, userScrolls } = setup({ clientHeight: 320, totalLines: 220 });
+  const { scroller, container, userScrolls } = setup();
   scroller.activate();
-  scroller.sync({
-    baseY: 200,
-    rows: 20,
-    cellH: 16,
-    fromBottom: 0,
-    subRow: 0,
-    hadOutput: true,
-    selection: () => null,
-    syncScrollTop: true,
-  });
+  scroller.sync(atBottom);
   scroller.deactivate();
   expect(scroller.active).toBe(false);
   expect(container.scrollTop).toBe(0);
@@ -493,33 +379,14 @@ test("deactivate and dispose clean up scrollTop and listeners", () => {
 test("applies dirty frameRows on reset even when hadOutput is false", () => {
   const { scroller, container, lines } = setup({ clientHeight: 80, totalLines: 5 });
   scroller.activate();
-  scroller.sync({
-    baseY: 0,
-    rows: 5,
-    cellH: 16,
-    fromBottom: 0,
-    subRow: 0,
-    hadOutput: true,
-    selection: () => null,
-    syncScrollTop: true,
-  });
+  scroller.sync({ ...atBottom, baseY: 0, rows: 5 });
   expect(container.children.filter((c) => c.className === "ghostty-row")[0]!.innerHTML).toBe(lines[0]!);
 
   // Dirty frameRows from reset (`hadOutput: false`) clears stale text without requiring a pool reset.
   const blankFrame = new Map<number, GhosttyRun[]>(
     Array.from({ length: 5 }, (_, y) => [y, [{ x: 0, fg: null, bg: null, flags: 0, cells: [{ text: "", wide: false }] }]]),
   );
-  scroller.sync({
-    baseY: 0,
-    rows: 5,
-    cellH: 16,
-    fromBottom: 0,
-    subRow: 0,
-    hadOutput: false,
-    selection: () => null,
-    frameRows: blankFrame,
-    syncScrollTop: false,
-  });
+  scroller.sync({ ...atBottom, baseY: 0, rows: 5, hadOutput: false, frameRows: blankFrame, syncScrollTop: false });
   const visible = container.children.filter((c) => c.className === "ghostty-row");
   expect(visible.every((c) => c.innerHTML === "")).toBe(true);
   scroller.dispose();
@@ -528,32 +395,14 @@ test("applies dirty frameRows on reset even when hadOutput is false", () => {
 test("keeps mounted rows inside the visible scrollport when output arrives while stopped a fraction of a row above bottom", () => {
   const { scroller, container, lines } = setup({ clientHeight: 80, totalLines: 140 });
   scroller.activate();
-  scroller.sync({
-    baseY: 20,
-    rows: 5,
-    cellH: 16,
-    fromBottom: 0,
-    subRow: 0,
-    hadOutput: true,
-    selection: () => null,
-    syncScrollTop: true,
-  });
+  scroller.sync({ ...atBottom, baseY: 20, rows: 5 });
   // Stop 8px (half a row) above bottom: fromBottom === 0, subRow === 8.
   container.dispatch("scroll");
   container.scrollTop = 20 * 16 - 8;
   container.dispatch("scroll");
 
   // 100 new lines arrive (`baseY` grows 20 -> 120, well past OVERSCAN).
-  scroller.sync({
-    baseY: 120,
-    rows: 5,
-    cellH: 16,
-    fromBottom: 0,
-    subRow: 8,
-    hadOutput: true,
-    selection: () => null,
-    syncScrollTop: false,
-  });
+  scroller.sync({ ...atBottom, baseY: 120, rows: 5, subRow: 8, syncScrollTop: false });
 
   expect(container.scrollTop).toBe(120 * 16 - 8);
   const visible = container.children.filter((c) => c.className === "ghostty-row");
@@ -566,10 +415,7 @@ test("keeps mounted rows inside the visible scrollport when output arrives while
 });
 
 test("refreshes overscan history rows across real Ghostty page eviction at the history's byte budget", async () => {
-  Object.defineProperty(globalThis, "document", {
-    configurable: true,
-    value: { createElement: (tag: string) => makeFakeEl(tag) },
-  });
+  restores.push(stubGlobals({ document: { createElement: (tag: string) => makeFakeEl(tag) } }));
   const vt = await GhosttyVt.create(40, 5);
   try {
     vt.resize(40, 5, 8, 16);
@@ -588,17 +434,7 @@ test("refreshes overscan history rows across real Ghostty page eviction at the h
       vt.frame((y, runs) => { frameRows.set(y, runs); });
       const history = vt.history();
       const baseY = history.scrollback;
-      scroller.sync({
-        baseY,
-        rows: 5,
-        cellH: 16,
-        fromBottom: 0,
-        subRow: 0,
-        hadOutput: true,
-        selection: () => null,
-        frameRows,
-        syncScrollTop,
-      });
+      scroller.sync({ ...atBottom, baseY, rows: 5, frameRows, syncScrollTop });
       return { history, baseY };
     };
 
@@ -624,18 +460,9 @@ test("refreshes overscan history rows across real Ghostty page eviction at the h
 });
 
 test("a window that moves down and back up keeps one row per line, in line order, with none mounted outside it", () => {
-  const { scroller, container, lines, userScrolls } = setup({ clientHeight: 320, totalLines: 520 });
+  const { scroller, container, lines, userScrolls } = setup({ totalLines: 520 });
   scroller.activate();
-  scroller.sync({
-    baseY: 500,
-    rows: 20,
-    cellH: 16,
-    fromBottom: 300,
-    subRow: 0,
-    hadOutput: true,
-    selection: () => null,
-    syncScrollTop: true,
-  });
+  scroller.sync({ ...atBottom, baseY: 500, fromBottom: 300 });
   // The scroll event of that programmatic move is ignored.
   container.dispatch("scroll");
   const mounted = () => container.children.filter((c) => c.className !== "ghostty-scroll-spacer" && c.style["display"] !== "none");
@@ -659,7 +486,7 @@ test("a window that moves down and back up keeps one row per line, in line order
 });
 
 test("tells its own scroll writes as layout scrolls, so a drawer swipe begun on the terminal keeps its stroke while output is followed", () => {
-  const { scroller, container } = setup({ clientHeight: 320, totalLines: 225 });
+  const { scroller, container } = setup({ totalLines: 225 });
   const told: string[] = [];
   Object.assign(container, { dispatchEvent: (event: Event) => { told.push(event.type); return true; } });
   const scrollTo = container.scrollTo.bind(container);
@@ -668,8 +495,7 @@ test("tells its own scroll writes as layout scrolls, so a drawer swipe begun on 
     scrollTo(opts);
   };
   scroller.activate();
-  const atBottom = { rows: 20, cellH: 16, fromBottom: 0, subRow: 0, hadOutput: true, selection: () => null };
-  scroller.sync({ ...atBottom, baseY: 200, syncScrollTop: true });
+  scroller.sync(atBottom);
   expect(told).toEqual([LAYOUT_SCROLL_START, "write", LAYOUT_SCROLL_END]);
 
   // Five new lines while the view follows the bottom: the move to the new end is told too.

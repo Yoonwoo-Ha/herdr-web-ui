@@ -113,62 +113,58 @@ it("filters a late remote status before alert listeners see it, including within
 });
 
 it("closes a session that sends no roster in time, tries twice more with longer waits, then leaves the PC to its link with the reason", async () => {
-  const warn = spyOn(console, "warn").mockImplementation(() => {});
-  try {
-    const { pcs, sessions, attached, advance, row } = silentSessions();
-    await attached(0);
-    expect(sessions.length).toBe(1);
-    await advance(NO_ROSTER_MS - 1);
-    expect(sessions.map((session) => session.closed)).toEqual([0]);
-    await advance(1);
-    // the session is closed and its slot given back, as for one that did not open
-    expect(sessions.map((session) => session.closed)).toEqual([1]);
-    // each try waits longer for its roster, so a big one on a slow link still gets through on a later try
-    await advance(RETRY_MS[0]);
-    await advance(2 * NO_ROSTER_MS - 1);
-    expect(sessions.map((session) => session.closed)).toEqual([1, 0]);
-    await advance(1);
-    await advance(RETRY_MS[1]);
-    await advance(3 * NO_ROSTER_MS - 1);
-    expect(sessions.map((session) => session.closed)).toEqual([1, 1, 0]);
-    await advance(1);
-    expect(sessions.map((session) => session.closed)).toEqual([1, 1, 1]);
-    expect({ row: row(), failure: pcs.failure("pc1") }).toEqual({ row: undefined, failure: "pc-unresponsive" });
-    // nothing opens it again by itself: not time, nor a newer check that it answered (it answers its checks)
-    await advance(60_000);
-    pcs.setCandidates([{ server_id: "pc1", name: "Desk", relay: "wss://relay.ovis.sh", check: { kind: "answered" } }]);
-    expect({ sessions: sessions.length, failure: pcs.failure("pc1") }).toEqual({ sessions: 3, failure: "pc-unresponsive" });
+  using _warn = spyOn(console, "warn").mockImplementation(() => {});
+  const { pcs, sessions, attached, advance, row } = silentSessions();
+  await attached(0);
+  expect(sessions.length).toBe(1);
+  await advance(NO_ROSTER_MS - 1);
+  expect(sessions.map((session) => session.closed)).toEqual([0]);
+  await advance(1);
+  // the session is closed and its slot given back, as for one that did not open
+  expect(sessions.map((session) => session.closed)).toEqual([1]);
+  // each try waits longer for its roster, so a big one on a slow link still gets through on a later try
+  await advance(RETRY_MS[0]);
+  await advance(2 * NO_ROSTER_MS - 1);
+  expect(sessions.map((session) => session.closed)).toEqual([1, 0]);
+  await advance(1);
+  await advance(RETRY_MS[1]);
+  await advance(3 * NO_ROSTER_MS - 1);
+  expect(sessions.map((session) => session.closed)).toEqual([1, 1, 0]);
+  await advance(1);
+  expect(sessions.map((session) => session.closed)).toEqual([1, 1, 1]);
+  expect({ row: row(), failure: pcs.failure("pc1") }).toEqual({ row: undefined, failure: "pc-unresponsive" });
+  // nothing opens it again by itself: not time, nor a newer check that it answered (it answers its checks)
+  await advance(60_000);
+  pcs.setCandidates([{ server_id: "pc1", name: "Desk", relay: "wss://relay.ovis.sh", check: { kind: "answered" } }]);
+  expect({ sessions: sessions.length, failure: pcs.failure("pc1") }).toEqual({ sessions: 3, failure: "pc-unresponsive" });
 
-    // Check again: a session that sends its roster in time keeps it
-    pcs.retry("pc1");
-    await attached(3);
-    expect({ sessions: sessions.length, failure: pcs.failure("pc1") }).toEqual({ sessions: 4, failure: undefined });
-    sessions[3]!.events!.live(true);
-    sessions[3]!.events!.machines([desk]);
-    await advance(3 * NO_ROSTER_MS);
-    expect({ closed: sessions[3]!.closed, state: row()?.state }).toEqual({ closed: 0, state: "connected" });
-  } finally { warn.mockRestore(); }
+  // Check again: a session that sends its roster in time keeps it
+  pcs.retry("pc1");
+  await attached(3);
+  expect({ sessions: sessions.length, failure: pcs.failure("pc1") }).toEqual({ sessions: 4, failure: undefined });
+  sessions[3]!.events!.live(true);
+  sessions[3]!.events!.machines([desk]);
+  await advance(3 * NO_ROSTER_MS);
+  expect({ closed: sessions[3]!.closed, state: row()?.state }).toEqual({ closed: 0, state: "connected" });
 });
 
 // herdr on the PC is away (its socket gone: 502) or hung: the PC's server still sends its roster, its own entry carrying the error
 const herdrAway: Machine = { ...desk, state: "error", error: "Remote herdr unavailable (502)" };
 
 it("fails a session whose PC sends only a roster with an error as one that sends none, and leaves the PC to its link with the reason", async () => {
-  const warn = spyOn(console, "warn").mockImplementation(() => {});
-  try {
-    const { pcs, sessions, attached, advance, row } = silentSessions();
-    for (const [index, wait] of [NO_ROSTER_MS, 2 * NO_ROSTER_MS, 3 * NO_ROSTER_MS].entries()) {
-      await attached(index);
-      sessions[index]!.events!.live(true);
-      sessions[index]!.events!.machines([herdrAway]);
-      await advance(wait - 1);
-      expect(sessions[index]!.closed).toBe(0);
-      await advance(1);
-      expect(sessions[index]!.closed).toBe(1);
-      if (index < RETRY_MS.length) await advance(RETRY_MS[index]!);
-    }
-    expect({ sessions: sessions.length, row: row(), failure: pcs.failure("pc1") }).toEqual({ sessions: 3, row: undefined, failure: "pc-unresponsive" });
-  } finally { warn.mockRestore(); }
+  using _warn = spyOn(console, "warn").mockImplementation(() => {});
+  const { pcs, sessions, attached, advance, row } = silentSessions();
+  for (const [index, wait] of [NO_ROSTER_MS, 2 * NO_ROSTER_MS, 3 * NO_ROSTER_MS].entries()) {
+    await attached(index);
+    sessions[index]!.events!.live(true);
+    sessions[index]!.events!.machines([herdrAway]);
+    await advance(wait - 1);
+    expect(sessions[index]!.closed).toBe(0);
+    await advance(1);
+    expect(sessions[index]!.closed).toBe(1);
+    if (index < RETRY_MS.length) await advance(RETRY_MS[index]!);
+  }
+  expect({ sessions: sessions.length, row: row(), failure: pcs.failure("pc1") }).toEqual({ sessions: 3, row: undefined, failure: "pc-unresponsive" });
 });
 
 it("keeps saying a PC's herdr is away through its tries, never Connecting or Disconnected between them, and opens it now on Check again", async () => {
@@ -217,84 +213,78 @@ it("opens a PC whose herdr is away at once on Check again while its next try wai
 });
 
 it("says a herdr-away error only for the tries that roster began: not after a try that found nothing, nor once the page was hidden", async () => {
-  const warn = spyOn(console, "warn").mockImplementation(() => {});
-  try {
-    const { sessions, attached, advance, setHidden, row } = silentSessions();
-    await attached(0);
-    sessions[0]!.events!.live(true);
-    sessions[0]!.events!.machines([herdrAway]);
-    await advance(NO_ROSTER_MS);
-    await advance(RETRY_MS[0]);
-    await attached(1);
-    // the next try's session, no roster yet: still the herdr that was away
-    expect({ state: row()?.state, error: row()?.error }).toEqual({ state: "error", error: herdrAway.error });
-    // hidden while that try is open, then shown: a new open, which says nothing yet of that herdr
-    setHidden(true);
-    expect(sessions[1]!.closed).toBe(1);
-    setHidden(false);
-    await attached(2);
-    expect({ state: row()?.state, error: row()?.error }).toEqual({ state: "connecting", error: null });
-    // a try that ends with no roster at all says nothing of the herdr either: the next wait is just connecting
-    sessions[2]!.events!.live(true);
-    sessions[2]!.events!.machines([herdrAway]);
-    await advance(NO_ROSTER_MS);
-    await advance(RETRY_MS[0]);
-    await attached(3);
-    await advance(2 * NO_ROSTER_MS);
-    expect({ closed: sessions[3]!.closed, state: row()?.state, error: row()?.error }).toEqual({ closed: 1, state: "connecting", error: null });
-  } finally { warn.mockRestore(); }
+  using _warn = spyOn(console, "warn").mockImplementation(() => {});
+  const { sessions, attached, advance, setHidden, row } = silentSessions();
+  await attached(0);
+  sessions[0]!.events!.live(true);
+  sessions[0]!.events!.machines([herdrAway]);
+  await advance(NO_ROSTER_MS);
+  await advance(RETRY_MS[0]);
+  await attached(1);
+  // the next try's session, no roster yet: still the herdr that was away
+  expect({ state: row()?.state, error: row()?.error }).toEqual({ state: "error", error: herdrAway.error });
+  // hidden while that try is open, then shown: a new open, which says nothing yet of that herdr
+  setHidden(true);
+  expect(sessions[1]!.closed).toBe(1);
+  setHidden(false);
+  await attached(2);
+  expect({ state: row()?.state, error: row()?.error }).toEqual({ state: "connecting", error: null });
+  // a try that ends with no roster at all says nothing of the herdr either: the next wait is just connecting
+  sessions[2]!.events!.live(true);
+  sessions[2]!.events!.machines([herdrAway]);
+  await advance(NO_ROSTER_MS);
+  await advance(RETRY_MS[0]);
+  await attached(3);
+  await advance(2 * NO_ROSTER_MS);
+  expect({ closed: sessions[3]!.closed, state: row()?.state, error: row()?.error }).toEqual({ closed: 1, state: "connecting", error: null });
 });
 
 it("gives a PC whose roster turns to an error the same deadline, and keeps it when the roster is good again in time", async () => {
-  const warn = spyOn(console, "warn").mockImplementation(() => {});
-  try {
-    const { pcs, sessions, attached, advance } = silentSessions();
-    await attached(0);
-    const events = sessions[0]!.events!;
-    events.live(true);
-    events.machines([desk]);
-    // herdr hangs after the tree was shown: the roster turns to an error, and the deadline starts again
-    events.machines([herdrAway]);
-    await advance(NO_ROSTER_MS - 1);
-    events.machines([desk]);
-    await advance(NO_ROSTER_MS);
-    expect({ closed: sessions[0]!.closed, failure: pcs.failure("pc1") }).toEqual({ closed: 0, failure: undefined });
-    events.machines([herdrAway]);
-    await advance(NO_ROSTER_MS);
-    expect(sessions[0]!.closed).toBe(1);
-  } finally { warn.mockRestore(); }
+  using _warn = spyOn(console, "warn").mockImplementation(() => {});
+  const { pcs, sessions, attached, advance } = silentSessions();
+  await attached(0);
+  const events = sessions[0]!.events!;
+  events.live(true);
+  events.machines([desk]);
+  // herdr hangs after the tree was shown: the roster turns to an error, and the deadline starts again
+  events.machines([herdrAway]);
+  await advance(NO_ROSTER_MS - 1);
+  events.machines([desk]);
+  await advance(NO_ROSTER_MS);
+  expect({ closed: sessions[0]!.closed, failure: pcs.failure("pc1") }).toEqual({ closed: 0, failure: undefined });
+  events.machines([herdrAway]);
+  await advance(NO_ROSTER_MS);
+  expect(sessions[0]!.closed).toBe(1);
 });
 
 it("counts tries afresh once a session brought its roster, and forgets a try left waiting when the row is folded", async () => {
-  const warn = spyOn(console, "warn").mockImplementation(() => {});
-  try {
-    const { pcs, sessions, attached, advance } = silentSessions();
-    const id = otherPcId("pc1");
-    await attached(0);
-    await advance(NO_ROSTER_MS);
-    await advance(RETRY_MS[0]);
-    // the second try brings its roster: the next session's wait is the first try's again
-    sessions[1]!.events!.live(true);
-    sessions[1]!.events!.machines([desk]);
-    pcs.setInUse(null);
-    pcs.setFolded(id, true);
-    await advance(FOLD_CLOSE_MS);
-    expect(sessions[1]!.closed).toBe(1);
-    pcs.setFolded(id, false);
-    expect(sessions.length).toBe(3);
-    await attached(2);
-    await advance(NO_ROSTER_MS);
-    expect(sessions[2]!.closed).toBe(1);
-    // folded while its next try waits: that try is called off, and unfolding starts from the first try's wait
-    pcs.setFolded(id, true);
-    await advance(RETRY_MS[0]);
-    expect(sessions.length).toBe(3);
-    pcs.setFolded(id, false);
-    expect(sessions.length).toBe(4);
-    await attached(3);
-    await advance(NO_ROSTER_MS);
-    expect(sessions[3]!.closed).toBe(1);
-  } finally { warn.mockRestore(); }
+  using _warn = spyOn(console, "warn").mockImplementation(() => {});
+  const { pcs, sessions, attached, advance } = silentSessions();
+  const id = otherPcId("pc1");
+  await attached(0);
+  await advance(NO_ROSTER_MS);
+  await advance(RETRY_MS[0]);
+  // the second try brings its roster: the next session's wait is the first try's again
+  sessions[1]!.events!.live(true);
+  sessions[1]!.events!.machines([desk]);
+  pcs.setInUse(null);
+  pcs.setFolded(id, true);
+  await advance(FOLD_CLOSE_MS);
+  expect(sessions[1]!.closed).toBe(1);
+  pcs.setFolded(id, false);
+  expect(sessions.length).toBe(3);
+  await attached(2);
+  await advance(NO_ROSTER_MS);
+  expect(sessions[2]!.closed).toBe(1);
+  // folded while its next try waits: that try is called off, and unfolding starts from the first try's wait
+  pcs.setFolded(id, true);
+  await advance(RETRY_MS[0]);
+  expect(sessions.length).toBe(3);
+  pcs.setFolded(id, false);
+  expect(sessions.length).toBe(4);
+  await attached(3);
+  await advance(NO_ROSTER_MS);
+  expect(sessions[3]!.closed).toBe(1);
 });
 
 it("marks a row whose roster comes from reads rather than a live stream, and drops the mark when the stream is back", async () => {
@@ -311,21 +301,19 @@ it("marks a row whose roster comes from reads rather than a live stream, and dro
 });
 
 it("tells its subscribers once the account's PCs were first read, an empty read and a failed one too, so a list waiting on them goes on", async () => {
-  const warn = spyOn(console, "warn").mockImplementation(() => {});
-  try {
-    for (const fails of [false, true]) {
-      const pcs = new OtherPcs({
-        open: async () => { throw new Error("no session in this test"); }, events: () => () => {}, hidden: () => false, onVisibility: () => () => {},
-        setTimeout: () => () => {}, storage: null, foldKey: (machineId) => machineId,
-        account: { rows: () => [], read: async () => { if (fails) throw new Error("the account service did not answer"); return true; } },
-      });
-      let told = 0;
-      pcs.subscribe(() => { told += 1; });
-      expect(pcs.accountSettled()).toBe(false);
-      await pcs.readAccount();
-      expect({ settled: pcs.accountSettled(), told }).toEqual({ settled: true, told: 1 });
-    }
-  } finally { warn.mockRestore(); }
+  using _warn = spyOn(console, "warn").mockImplementation(() => {});
+  for (const fails of [false, true]) {
+    const pcs = new OtherPcs({
+      open: async () => { throw new Error("no session in this test"); }, events: () => () => {}, hidden: () => false, onVisibility: () => () => {},
+      setTimeout: () => () => {}, storage: null, foldKey: (machineId) => machineId,
+      account: { rows: () => [], read: async () => { if (fails) throw new Error("the account service did not answer"); return true; } },
+    });
+    let told = 0;
+    pcs.subscribe(() => { told += 1; });
+    expect(pcs.accountSettled()).toBe(false);
+    await pcs.readAccount();
+    expect({ settled: pcs.accountSettled(), told }).toEqual({ settled: true, told: 1 });
+  }
 });
 
 /** One account PC whose sessions the test opens, with no timers, events or storage of its own. */

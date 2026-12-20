@@ -213,7 +213,10 @@ test("matches an exact reply while another conversation asked the prompt only be
   const later = { path: "other", text: [...turn("a", prompt, "The build cache was cleared and the dependencies were installed again."),
     ...turn("b", "Summarize the release notes.", notes)].join("\n") };
   for (const [shown, recorded] of [[shownAs(spaced[0]), spaced[0]], [screen, answer]] as const) {
-    expect(matchCodexTranscript(shown, [candidate("own", recorded), later], new Set(), new Map(), false, owners)).toBe("own");
+    const own = candidate("own", recorded);
+    for (const order of [[own, later], [later, own]]) {
+      expect(matchCodexTranscript(shown, order, new Set(), new Map(), false, owners)).toBe("own");
+    }
   }
   const literal = `${text} Read report for details.`;
   for (const said of [notes, `${text} Read [report][ref] for details.\n\n[ref]: https://example.com/a-long-reference-target-not-on-screen`]) {

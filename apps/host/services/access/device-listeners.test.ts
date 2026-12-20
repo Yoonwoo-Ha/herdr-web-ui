@@ -3,64 +3,23 @@
  * onGateClosed, endWithGate, told after the write and in a later turn), a durable enrollment (onPaired, with its event
  * and after its write), and the end of a row's authority (onRevoke, at once for an id no store holds).
  */
-import { afterEach, describe, expect, it, spyOn } from "bun:test";
-import { mkdtempSync, type PathLike, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
-import { exportAccountKey } from "../../../../packages/crypto/account-records.ts";
+import { describe, expect, it } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { DevicePairedEvent } from "../../../../packages/protocol/protocol.ts";
 import type { AccountRow, AccountRowSource } from "../../account/account-devices.ts";
 import { PcAccountState } from "../../account/pc-binding.ts";
-import { privateStateFs } from "../../platform/private-state.ts";
 import { TestClock } from "../../relay/test-helpers.ts";
 import type { StoredDevice } from "./device-registry.ts";
 import { DeviceStore } from "./devices.ts";
+import { useDeviceFiles, publicKey as key, registryFile } from "./device-store.fixture.ts";
 
-const dirs: string[] = [];
-const restores: (() => void)[] = [];
-afterEach(() => {
-  for (const restore of restores.splice(0)) restore();
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
-function folder(): string {
-  const dir = mkdtempSync(join(tmpdir(), "ovis-device-listeners-"));
-  dirs.push(dir);
-  return dir;
-}
-
-async function key(): Promise<string> {
-  const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
-  return exportAccountKey(keys.publicKey);
-}
+const { folder, recordWrites, quiet } = useDeviceFiles("ovis-device-listeners-");
 
 const day = (n: number) => new Date(Date.UTC(2026, 9, n)).toISOString();
-const registryFile = (dir: string) => JSON.parse(readFileSync(join(dir, "devices.json"), "utf8")) as { gate_closed_at: string | null; devices: StoredDevice[] };
 
 function row(id: string, fields: Partial<StoredDevice> = {}): StoredDevice {
   return { id, label: id.slice(0, 4), role: "drive", token_hash: "0".repeat(64), created_at: day(1), last_seen_at: null, ...fields };
-}
-
-/** Every private-state write, by file, into `log` from now on; a file in `fail` fails its write as a full disk would. */
-function recordWrites(log: string[], fail: ReadonlySet<string> = new Set()): void {
-  const rename = privateStateFs.renameSync;
-  const spy = spyOn(privateStateFs, "renameSync").mockImplementation((from: PathLike, to: PathLike) => {
-    const file = basename(String(to));
-    if (fail.has(file)) {
-      log.push(`fail ${file}`);
-      throw Object.assign(new Error(`EIO: planted write failure, ${file}`), { code: "EIO" });
-    }
-    rename(from, to);
-    log.push(`write ${file}`);
-  });
-  restores.push(() => spy.mockRestore());
-}
-
-function quiet(level: "error" | "warn"): string[] {
-  const lines: string[] = [];
-  const spy = spyOn(console, level).mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(" ")); });
-  restores.push(() => spy.mockRestore());
-  return lines;
 }
 
 describe("the gate closing to strangers (closeGate, onGateClosed, endWithGate)", () => {
@@ -78,7 +37,7 @@ describe("the gate closing to strangers (closeGate, onGateClosed, endWithGate)",
     let ended = 0;
     store.endWithGate(() => { ended++; });
     const warned = quiet("warn");
-    recordWrites(log);
+    recordWrites({ log });
     const before = Date.now();
     store.closeGate();
     log.push("closeGate returned");
@@ -106,7 +65,7 @@ describe("the gate closing to strangers (closeGate, onGateClosed, endWithGate)",
     const stop = a.endWithGate(() => { ended++; });
     expect(ended).toBe(1);
     stop();
-    recordWrites(log);
+    recordWrites({ log });
     a.closeGate();
     b.closeGate();
     await Promise.resolve();
@@ -121,7 +80,7 @@ describe("the gate closing to strangers (closeGate, onGateClosed, endWithGate)",
     store.onGateClosed(() => log.push("gate closed"));
     let ended = 0;
     store.endWithGate(() => { ended++; });
-    recordWrites(log, new Set(["devices.json"]));
+    recordWrites({ log, fail: new Set(["devices.json"]) });
     expect(() => store.closeGate()).toThrow("EIO: planted write failure");
     await Promise.resolve();
     expect([log, ended, store.gated, store.activePairing() === null]).toEqual([["fail devices.json"], 0, false, false]);
@@ -162,7 +121,7 @@ describe("a durable enrollment told (onPaired)", () => {
       log.push(`paired ${event.label} origin ${origin.join("+")} disk ${registryFile(dir).devices.map(d => d.label).join(",")}`);
     });
     store.onPaired(() => log.push("unsubscribed told"))();
-    recordWrites(log);
+    recordWrites({ log });
     const issuedAt = Date.UTC(2026, 10, 2, 3, 4, 5);
     const confirmedAt = issuedAt + 60_000;
     const laterAt = confirmedAt + 60_000;

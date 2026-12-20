@@ -116,7 +116,7 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
         createElement(Sidebar, { snapshot: shown, online: false, selectedPaneId: "root:p", actions })))));
     const group = [workspace("root", worktree(false)), workspace("child", worktree(true))];
     const closes: unknown[] = [];
-    const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
+    using _fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
       if (String(input).endsWith("/workspace/close")) closes.push(JSON.parse(String(init?.body)));
       return Response.json({ ok: true });
     }, { preconnect: globalThis.fetch.preconnect }));
@@ -129,20 +129,16 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
       await page.render(null);
       clearOptimisticRoster();
     };
-    try {
-      await confirmAfter(roster(group));
-      expect(closes).toEqual([{ workspace_id: "root", close_group: true }]);
-      closes.length = 0;
-      page.window.localStorage.setItem("ovis:settings", JSON.stringify({ agentLocks: true, lockedAgents: ["local:late:p"] }));
-      setSidebarPins(["local:late:p"]);
-      await confirmAfter(roster([...group, workspace("late", worktree(true))]));
-      page.window.localStorage.setItem("ovis:settings", JSON.stringify({}));
-      setSidebarPins([]);
-      await confirmAfter(roster([...group, workspace("late", worktree(true))]));
-      expect(closes).toEqual([]);
-    } finally {
-      fetch.mockRestore();
-    }
+    await confirmAfter(roster(group));
+    expect(closes).toEqual([{ workspace_id: "root", close_group: true }]);
+    closes.length = 0;
+    page.window.localStorage.setItem("ovis:settings", JSON.stringify({ agentLocks: true, lockedAgents: ["local:late:p"] }));
+    setSidebarPins(["local:late:p"]);
+    await confirmAfter(roster([...group, workspace("late", worktree(true))]));
+    page.window.localStorage.setItem("ovis:settings", JSON.stringify({}));
+    setSidebarPins([]);
+    await confirmAfter(roster([...group, workspace("late", worktree(true))]));
+    expect(closes).toEqual([]);
   });
 
   it("deletes the checkout the confirmation named, even when a later snapshot draws the workspace on another (#4211)", async () => {
@@ -151,27 +147,23 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
       createElement(AppLayoutContext.Provider, { value: OVIS_CORE }, createElement(ReorderContext.Provider, { value: new ReorderCoordinator() },
         createElement(Sidebar, { snapshot: shown, online: false, selectedPaneId: "root:p", actions })))));
     const removes: unknown[] = [];
-    const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
+    using _fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
       if (String(input).endsWith("/worktree/remove")) {
         removes.push(JSON.parse(String(init?.body)));
         return Response.json({ error: { code: "dirty_worktree_requires_force", message: "contains modified or untracked files" } }, { status: 404 });
       }
       return Response.json({ ok: true });
     }, { preconnect: globalThis.fetch.preconnect }));
-    try {
-      await draw(roster([workspace("root", worktree(false)), workspace("child", at("/checkouts/a", "1:2:3"))]), OVIS_CORE);
-      await menuOf("child");
-      await pressMenu("delete-worktree");
-      await page.render(view(roster([workspace("root", worktree(false)), workspace("child", at("/checkouts/b", "1:2:4"))])));
-      await confirm();
-      expect({ error: confirmError(), action: confirmButton()?.textContent }).toEqual({ error: "contains modified or untracked files", action: "Delete anyway" });
-      // git refused a dirty checkout: Delete anyway names the same folder
-      await confirm();
-      expect(confirmError()).toBe("contains modified or untracked files");
-      expect(removes).toEqual([{ workspace_id: "child", expected_checkout: "/checkouts/a", expected_git_id: "1:2:3" }, { workspace_id: "child", force: true, expected_checkout: "/checkouts/a", expected_git_id: "1:2:3" }]);
-    } finally {
-      fetch.mockRestore();
-    }
+    await draw(roster([workspace("root", worktree(false)), workspace("child", at("/checkouts/a", "1:2:3"))]), OVIS_CORE);
+    await menuOf("child");
+    await pressMenu("delete-worktree");
+    await page.render(view(roster([workspace("root", worktree(false)), workspace("child", at("/checkouts/b", "1:2:4"))])));
+    await confirm();
+    expect({ error: confirmError(), action: confirmButton()?.textContent }).toEqual({ error: "contains modified or untracked files", action: "Delete anyway" });
+    // git refused a dirty checkout: Delete anyway names the same folder
+    await confirm();
+    expect(confirmError()).toBe("contains modified or untracked files");
+    expect(removes).toEqual([{ workspace_id: "child", expected_checkout: "/checkouts/a", expected_git_id: "1:2:3" }, { workspace_id: "child", force: true, expected_checkout: "/checkouts/a", expected_git_id: "1:2:3" }]);
   });
 
   it("leaves rename, the worktree actions and the checkout's delete out on a core PC, and keeps pin, earlier sessions, close and the fold", async () => {
@@ -213,61 +205,49 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
   });
 
   it("opens a new tab in a row's workspace from its menu, on a connected PC to a device that drives (#3772)", async () => {
-    const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({ error: "not_found" }, { status: 404 }), { preconnect: globalThis.fetch.preconnect }));
+    using _fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({ error: "not_found" }, { status: 404 }), { preconnect: globalThis.fetch.preconnect }));
+    const opened: unknown[] = [];
+    const spying = new Proxy({}, { get: (_, name) => name === "openNewTab" ? (target: unknown) => opened.push(target) : () => {} }) as AppActions;
+    await draw(roster([workspace("a"), workspace("b")]), TUI, true, { actions: spying });
+    expect(await menuOf("b")).toEqual(["pin-workspace", "new-tab", "rename-workspace", "session-history", "close"]);
+    const told: string[] = [];
+    const counting = spyOn(usageCounters, "paneUse").mockImplementation((name, machineId) => { told.push(`${name}@${machineId}`); });
     try {
-      const opened: unknown[] = [];
-      const spying = new Proxy({}, { get: (_, name) => name === "openNewTab" ? (target: unknown) => opened.push(target) : () => {} }) as AppActions;
-      await draw(roster([workspace("a"), workspace("b")]), TUI, true, { actions: spying });
-      expect(await menuOf("b")).toEqual(["pin-workspace", "new-tab", "rename-workspace", "session-history", "close"]);
-      const told: string[] = [];
-      const counting = spyOn(usageCounters, "paneUse").mockImplementation((name, machineId) => { told.push(`${name}@${machineId}`); });
-      try {
-        await pressMenu("new-tab");
-      } finally { counting.mockRestore(); }
-      expect(opened).toEqual([{ machineId: "local", workspaceId: "b" }]);
-      expect(told).toEqual(["new_tab_by_menu@local"]);
-      await page.render(null);
+      await pressMenu("new-tab");
+    } finally { counting.mockRestore(); }
+    expect(opened).toEqual([{ machineId: "local", workspaceId: "b" }]);
+    expect(told).toEqual(["new_tab_by_menu@local"]);
+    await page.render(null);
 
-      await draw(roster([workspace("a"), workspace("b")]), TUI, true, { actions: spying, watching: true });
-      expect(await menuOf("b")).not.toContain("new-tab");
-    } finally {
-      fetch.mockRestore();
-    }
+    await draw(roster([workspace("a"), workspace("b")]), TUI, true, { actions: spying, watching: true });
+    expect(await menuOf("b")).not.toContain("new-tab");
   });
 
   it("leaves a folded repository's saved fold alone when New tab with agent… runs while Agents under workspaces is off", async () => {
     page.window.localStorage.setItem("ovis:worktree-group-collapsed:local:r", "1");
-    const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({ error: "not_found" }, { status: 404 }), { preconnect: globalThis.fetch.preconnect }));
-    try {
-      const opened: unknown[] = [];
-      const spying = new Proxy({}, { get: (_, name) => name === "openNewTab" ? (target: unknown) => opened.push(target) : () => {} }) as AppActions;
-      await draw(roster([workspace("root", worktree(false)), workspace("child", worktree(true))]), TUI, true, { actions: spying });
-      expect(await menuOf("root")).toContain("new-tab");
-      await pressMenu("new-tab");
-      expect(opened).toEqual([{ machineId: "local", workspaceId: "root" }]);
-      expect(page.window.localStorage.getItem("ovis:worktree-group-collapsed:local:r")).toBe("1");
-      expect(await menuOf("root")).toContain("fold");
-      expect(menuItem("fold").textContent?.trim()).toBe("Expand");
-    } finally {
-      fetch.mockRestore();
-    }
+    using _fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({ error: "not_found" }, { status: 404 }), { preconnect: globalThis.fetch.preconnect }));
+    const opened: unknown[] = [];
+    const spying = new Proxy({}, { get: (_, name) => name === "openNewTab" ? (target: unknown) => opened.push(target) : () => {} }) as AppActions;
+    await draw(roster([workspace("root", worktree(false)), workspace("child", worktree(true))]), TUI, true, { actions: spying });
+    expect(await menuOf("root")).toContain("new-tab");
+    await pressMenu("new-tab");
+    expect(opened).toEqual([{ machineId: "local", workspaceId: "root" }]);
+    expect(page.window.localStorage.getItem("ovis:worktree-group-collapsed:local:r")).toBe("1");
+    expect(await menuOf("root")).toContain("fold");
+    expect(menuItem("fold").textContent?.trim()).toBe("Expand");
   });
 
   it("unfolds a workspace whose fold outlived its agents when New tab with agent… makes a new one there", async () => {
     page.window.localStorage.setItem("ovis:sidebar-agent-tree", "true");
     page.window.localStorage.setItem("ovis:workspace-agents-folded:local", JSON.stringify(["a"]));
-    const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({ error: "not_found" }, { status: 404 }), { preconnect: globalThis.fetch.preconnect }));
-    try {
-      const opened: unknown[] = [];
-      const spying = new Proxy({}, { get: (_, name) => name === "openNewTab" ? (target: unknown) => opened.push(target) : () => {} }) as AppActions;
-      await draw(roster([workspace("a"), workspace("b")]), TUI, true, { actions: spying });
-      await menuOf("a");
-      await pressMenu("new-tab");
-      expect(opened).toEqual([{ machineId: "local", workspaceId: "a" }]);
-      expect(page.window.localStorage.getItem("ovis:workspace-agents-folded:local")).toBe(JSON.stringify([]));
-    } finally {
-      fetch.mockRestore();
-    }
+    using _fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({ error: "not_found" }, { status: 404 }), { preconnect: globalThis.fetch.preconnect }));
+    const opened: unknown[] = [];
+    const spying = new Proxy({}, { get: (_, name) => name === "openNewTab" ? (target: unknown) => opened.push(target) : () => {} }) as AppActions;
+    await draw(roster([workspace("a"), workspace("b")]), TUI, true, { actions: spying });
+    await menuOf("a");
+    await pressMenu("new-tab");
+    expect(opened).toEqual([{ machineId: "local", workspaceId: "a" }]);
+    expect(page.window.localStorage.getItem("ovis:workspace-agents-folded:local")).toBe(JSON.stringify([]));
   });
 
   it("drops a workspace's saved fold when New tab with agent… makes an agent there while the sidebar filter is on", async () => {
@@ -275,18 +255,14 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
     page.window.localStorage.setItem("ovis:workspace-agents-folded:local", JSON.stringify(["a"]));
     const kept = new Set(["a"]);
     const filter: SidebarFilter = { query: "a", active: true, matches: 1, machines: new Map([["local", { shown: true, matched: false, workspaces: kept, matchedWorkspaces: kept, revealedWorkspaces: kept, panes: new Set(["a:p"]), matchedPanes: new Set() }]]) };
-    const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({ error: "not_found" }, { status: 404 }), { preconnect: globalThis.fetch.preconnect }));
-    try {
-      const opened: unknown[] = [];
-      const spying = new Proxy({}, { get: (_, name) => name === "openNewTab" ? (target: unknown) => opened.push(target) : () => {} }) as AppActions;
-      await draw(roster([workspace("a"), workspace("b")]), TUI, true, { actions: spying, filter });
-      await menuOf("a");
-      await pressMenu("new-tab");
-      expect(opened).toEqual([{ machineId: "local", workspaceId: "a" }]);
-      expect(page.window.localStorage.getItem("ovis:workspace-agents-folded:local")).toBe(JSON.stringify([]));
-    } finally {
-      fetch.mockRestore();
-    }
+    using _fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({ error: "not_found" }, { status: 404 }), { preconnect: globalThis.fetch.preconnect }));
+    const opened: unknown[] = [];
+    const spying = new Proxy({}, { get: (_, name) => name === "openNewTab" ? (target: unknown) => opened.push(target) : () => {} }) as AppActions;
+    await draw(roster([workspace("a"), workspace("b")]), TUI, true, { actions: spying, filter });
+    await menuOf("a");
+    await pressMenu("new-tab");
+    expect(opened).toEqual([{ machineId: "local", workspaceId: "a" }]);
+    expect(page.window.localStorage.getItem("ovis:workspace-agents-folded:local")).toBe(JSON.stringify([]));
   });
 
   it("offers Collapse and Expand for a row's agents while Agents under workspaces is on, one fold per row (#3771)", async () => {
@@ -320,25 +296,21 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
     it(`folds and unfolds a repository row's agents from its menu as from its row when ${name} (#3884)`, async () => {
       page.window.localStorage.setItem("ovis:sidebar-agent-tree", "true");
       setSidebarPins(pins);
-      const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({ error: "not_found" }, { status: 404 }), { preconnect: globalThis.fetch.preconnect }));
-      try {
-        const withAgents = (shown: SessionSnapshot): SessionSnapshot => ({ ...shown, panes: shown.panes.map((entry) => ({ ...entry, agent: "claude" })) });
-        await draw(withAgents(roster([workspace("root", worktree(false)), workspace("child", worktree(true))])), TUI, true, filter === undefined ? {} : { filter });
-        expect(agentsUnder("root")).toEqual(["root:p"]);
-        await act(async () => { row("root").click(); });
-        expect(agentsUnder("root")).toEqual([]);
-        await menuOf("root");
-        expect(menuItem("fold").textContent?.trim()).toBe("Expand");
-        await pressMenu("fold");
-        expect(agentsUnder("root")).toEqual(["root:p"]);
-        await act(async () => { row("root").click(); });
-        await menuOf("root");
-        await pressMenu("new-tab");
-        expect(agentsUnder("root")).toEqual(["root:p"]);
-        expect(page.window.localStorage.getItem("ovis:worktree-group-collapsed:local:r")).toBeNull();
-      } finally {
-        fetch.mockRestore();
-      }
+      using _fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({ error: "not_found" }, { status: 404 }), { preconnect: globalThis.fetch.preconnect }));
+      const withAgents = (shown: SessionSnapshot): SessionSnapshot => ({ ...shown, panes: shown.panes.map((entry) => ({ ...entry, agent: "claude" })) });
+      await draw(withAgents(roster([workspace("root", worktree(false)), workspace("child", worktree(true))])), TUI, true, filter === undefined ? {} : { filter });
+      expect(agentsUnder("root")).toEqual(["root:p"]);
+      await act(async () => { row("root").click(); });
+      expect(agentsUnder("root")).toEqual([]);
+      await menuOf("root");
+      expect(menuItem("fold").textContent?.trim()).toBe("Expand");
+      await pressMenu("fold");
+      expect(agentsUnder("root")).toEqual(["root:p"]);
+      await act(async () => { row("root").click(); });
+      await menuOf("root");
+      await pressMenu("new-tab");
+      expect(agentsUnder("root")).toEqual(["root:p"]);
+      expect(page.window.localStorage.getItem("ovis:worktree-group-collapsed:local:r")).toBeNull();
     });
   }
 
@@ -368,60 +340,56 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
   it("keeps the workspace header highlighted when a selected agent's workspace or repository row is folded (#3884)", async () => {
     loadSidebarCss();
     page.window.localStorage.setItem("ovis:sidebar-agent-tree", "true");
-    const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({ error: "not_found" }, { status: 404 }), { preconnect: globalThis.fetch.preconnect }));
-    try {
-      const api = workspace("api");
-      const root = workspace("root", worktree(false));
-      const child = workspace("child", worktree(true));
-      const snapshot: SessionSnapshot = {
-        protocol: 22, version: "test", workspaces: [api, root, child], layouts: [], agents: [],
-        tabs: [
-          { tab_id: "api:t1", workspace_id: "api", label: "1", number: 1, pane_count: 1, focused: true, agent_status: "idle" },
-          { tab_id: "api:t2", workspace_id: "api", label: "2", number: 2, pane_count: 1, focused: false, agent_status: "idle" },
-          { tab_id: "root:t1", workspace_id: "root", label: "1", number: 1, pane_count: 1, focused: true, agent_status: "idle" },
-          { tab_id: "child:t1", workspace_id: "child", label: "1", number: 1, pane_count: 1, focused: true, agent_status: "idle" },
-        ],
-        panes: [
-          { pane_id: "api:claude", workspace_id: "api", tab_id: "api:t1", terminal_id: "t1", revision: 1, focused: true, agent: "claude", agent_status: "idle", title: "Claude" },
-          { pane_id: "api:codex", workspace_id: "api", tab_id: "api:t2", terminal_id: "t2", revision: 1, focused: false, agent: "codex", agent_status: "idle", title: "Codex" },
-          { pane_id: "root:claude", workspace_id: "root", tab_id: "root:t1", terminal_id: "t3", revision: 1, focused: true, agent: "claude", agent_status: "idle", title: "Root" },
-          { pane_id: "child:claude", workspace_id: "child", tab_id: "child:t1", terminal_id: "t4", revision: 1, focused: true, agent: "claude", agent_status: "idle", title: "Child" },
-        ],
-      };
-      const headerBg = (id: string) => window.getComputedStyle(page.one(`li[data-workspace="${id}"] > .workspace-header`)).backgroundColor;
-      const groupOf = (id: string) => page.one(`li[data-workspace="${id}"]`);
+    using _fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({ error: "not_found" }, { status: 404 }), { preconnect: globalThis.fetch.preconnect }));
+    const api = workspace("api");
+    const root = workspace("root", worktree(false));
+    const child = workspace("child", worktree(true));
+    const snapshot: SessionSnapshot = {
+      protocol: 22, version: "test", workspaces: [api, root, child], layouts: [], agents: [],
+      tabs: [
+        { tab_id: "api:t1", workspace_id: "api", label: "1", number: 1, pane_count: 1, focused: true, agent_status: "idle" },
+        { tab_id: "api:t2", workspace_id: "api", label: "2", number: 2, pane_count: 1, focused: false, agent_status: "idle" },
+        { tab_id: "root:t1", workspace_id: "root", label: "1", number: 1, pane_count: 1, focused: true, agent_status: "idle" },
+        { tab_id: "child:t1", workspace_id: "child", label: "1", number: 1, pane_count: 1, focused: true, agent_status: "idle" },
+      ],
+      panes: [
+        { pane_id: "api:claude", workspace_id: "api", tab_id: "api:t1", terminal_id: "t1", revision: 1, focused: true, agent: "claude", agent_status: "idle", title: "Claude" },
+        { pane_id: "api:codex", workspace_id: "api", tab_id: "api:t2", terminal_id: "t2", revision: 1, focused: false, agent: "codex", agent_status: "idle", title: "Codex" },
+        { pane_id: "root:claude", workspace_id: "root", tab_id: "root:t1", terminal_id: "t3", revision: 1, focused: true, agent: "claude", agent_status: "idle", title: "Root" },
+        { pane_id: "child:claude", workspace_id: "child", tab_id: "child:t1", terminal_id: "t4", revision: 1, focused: true, agent: "claude", agent_status: "idle", title: "Child" },
+      ],
+    };
+    const headerBg = (id: string) => window.getComputedStyle(page.one(`li[data-workspace="${id}"] > .workspace-header`)).backgroundColor;
+    const groupOf = (id: string) => page.one(`li[data-workspace="${id}"]`);
 
-      await draw(snapshot, TUI, true, { selectedPaneId: "api:claude" });
-      expect(groupOf("api").classList.contains("is-selected")).toBe(true);
-      expect(groupOf("api").classList.contains("has-selected-agent")).toBe(true);
-      expect(page.one('li[data-agent-pane="api:claude"]').classList.contains("is-selected")).toBe(true);
-      expect(headerBg("api")).toBe("transparent");
+    await draw(snapshot, TUI, true, { selectedPaneId: "api:claude" });
+    expect(groupOf("api").classList.contains("is-selected")).toBe(true);
+    expect(groupOf("api").classList.contains("has-selected-agent")).toBe(true);
+    expect(page.one('li[data-agent-pane="api:claude"]').classList.contains("is-selected")).toBe(true);
+    expect(headerBg("api")).toBe("transparent");
 
-      // folding hides the selected agent row, so the workspace header itself takes the selection fill
-      await act(async () => { page.one('li[data-workspace="api"] > .workspace-header .workspace-select').click(); });
-      expect(agentsUnder("api")).toEqual([]);
-      expect(groupOf("api").classList.contains("is-selected")).toBe(true);
-      expect(groupOf("api").classList.contains("has-selected-agent")).toBe(false);
-      expect(headerBg("api")).toBe("rgb(42, 38, 33)");
+    // folding hides the selected agent row, so the workspace header itself takes the selection fill
+    await act(async () => { page.one('li[data-workspace="api"] > .workspace-header .workspace-select').click(); });
+    expect(agentsUnder("api")).toEqual([]);
+    expect(groupOf("api").classList.contains("is-selected")).toBe(true);
+    expect(groupOf("api").classList.contains("has-selected-agent")).toBe(false);
+    expect(headerBg("api")).toBe("rgb(42, 38, 33)");
 
-      // unfolding gives the fill back to the visible agent row
-      await act(async () => { page.one('li[data-workspace="api"] > .workspace-header .workspace-select').click(); });
-      expect(agentsUnder("api")).toEqual(["api:claude", "api:codex"]);
-      expect(groupOf("api").classList.contains("has-selected-agent")).toBe(true);
-      expect(headerBg("api")).toBe("transparent");
+    // unfolding gives the fill back to the visible agent row
+    await act(async () => { page.one('li[data-workspace="api"] > .workspace-header .workspace-select').click(); });
+    expect(agentsUnder("api")).toEqual(["api:claude", "api:codex"]);
+    expect(groupOf("api").classList.contains("has-selected-agent")).toBe(true);
+    expect(headerBg("api")).toBe("transparent");
 
-      // repository row with worktrees: folding while its own agent is selected highlights the repo header
-      await draw(snapshot, TUI, true, { selectedPaneId: "root:claude" });
-      expect(groupOf("root").classList.contains("has-selected-agent")).toBe(true);
-      expect(headerBg("root")).toBe("transparent");
-      await act(async () => { page.one('li[data-workspace="root"] > .workspace-header .workspace-select').click(); });
-      expect(agentsUnder("root")).toEqual([]);
-      expect(groupOf("root").classList.contains("is-selected")).toBe(true);
-      expect(groupOf("root").classList.contains("has-selected-agent")).toBe(false);
-      expect(headerBg("root")).toBe("rgb(42, 38, 33)");
-    } finally {
-      fetch.mockRestore();
-    }
+    // repository row with worktrees: folding while its own agent is selected highlights the repo header
+    await draw(snapshot, TUI, true, { selectedPaneId: "root:claude" });
+    expect(groupOf("root").classList.contains("has-selected-agent")).toBe(true);
+    expect(headerBg("root")).toBe("transparent");
+    await act(async () => { page.one('li[data-workspace="root"] > .workspace-header .workspace-select').click(); });
+    expect(agentsUnder("root")).toEqual([]);
+    expect(groupOf("root").classList.contains("is-selected")).toBe(true);
+    expect(groupOf("root").classList.contains("has-selected-agent")).toBe(false);
+    expect(headerBg("root")).toBe("rgb(42, 38, 33)");
   });
 
   for (const [mode, configure] of [
@@ -435,111 +403,107 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
     it(`keeps non-agent shell panes reachable under foldable workspace rows in ${mode} (#3884)`, async () => {
       loadSidebarCss();
       configure();
-      const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({ error: "not_found" }, { status: 404 }), { preconnect: globalThis.fetch.preconnect }));
-      try {
-        const api: WorkspaceInfo = { ...workspace("api"), active_tab_id: "api:t3", tab_count: 3, pane_count: 3 };
-        const ops = workspace("ops");
-        const root = workspace("root", worktree(false));
-        const child: WorkspaceInfo = { ...workspace("child", worktree(true)), tab_count: 2, pane_count: 2 };
-        const snapshot: SessionSnapshot = {
-          protocol: 22, version: "test", workspaces: [api, ops, root, child], layouts: [], agents: [],
-          tabs: [
-            { tab_id: "api:t1", workspace_id: "api", label: "1", number: 1, pane_count: 1, focused: false, agent_status: "idle" },
-            { tab_id: "api:t2", workspace_id: "api", label: "2", number: 2, pane_count: 1, focused: false, agent_status: "idle" },
-            { tab_id: "api:t3", workspace_id: "api", label: "shell", number: 3, pane_count: 1, focused: true, agent_status: "idle" },
-            { tab_id: "ops:t1", workspace_id: "ops", label: "1", number: 1, pane_count: 1, focused: true, agent_status: "idle" },
-            { tab_id: "root:t1", workspace_id: "root", label: "1", number: 1, pane_count: 1, focused: true, agent_status: "idle" },
-            { tab_id: "child:t1", workspace_id: "child", label: "1", number: 1, pane_count: 1, focused: true, agent_status: "idle" },
-            { tab_id: "child:t2", workspace_id: "child", label: "2", number: 2, pane_count: 1, focused: false, agent_status: "idle" },
-          ],
-          panes: [
-            { pane_id: "api:claude", workspace_id: "api", tab_id: "api:t1", terminal_id: "t1", revision: 1, focused: false, agent: "claude", agent_status: "idle", title: "Claude" },
-            { pane_id: "api:codex", workspace_id: "api", tab_id: "api:t2", terminal_id: "t2", revision: 1, focused: false, agent: "codex", agent_status: "idle", title: "Codex" },
-            { pane_id: "api:shell", workspace_id: "api", tab_id: "api:t3", terminal_id: "t3", revision: 1, focused: true, agent_status: "idle", title: "zsh" },
-            { pane_id: "ops:shell", workspace_id: "ops", tab_id: "ops:t1", terminal_id: "t4", revision: 1, focused: true, agent_status: "idle", title: "bash" },
-            { pane_id: "root:claude", workspace_id: "root", tab_id: "root:t1", terminal_id: "t5", revision: 1, focused: true, agent: "claude", agent_status: "idle", title: "Root" },
-            { pane_id: "child:claude", workspace_id: "child", tab_id: "child:t1", terminal_id: "t6", revision: 1, focused: true, agent: "claude", agent_status: "idle", title: "Child agent" },
-            { pane_id: "child:shell", workspace_id: "child", tab_id: "child:t2", terminal_id: "t7", revision: 1, focused: false, agent_status: "idle", title: "child-sh" },
-          ],
-        };
-        const selected: string[] = [];
-        const prefetched: string[] = [];
-        const spying = new Proxy({}, { get: (_, name) => name === "selectPane" ? (id: string) => selected.push(id) : () => {} }) as AppActions;
-        await draw(snapshot, TUI, true, { actions: spying, selectedPaneId: "ops:shell", pressPane: (_m, paneId) => prefetched.push(paneId) });
+      using _fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({ error: "not_found" }, { status: 404 }), { preconnect: globalThis.fetch.preconnect }));
+      const api: WorkspaceInfo = { ...workspace("api"), active_tab_id: "api:t3", tab_count: 3, pane_count: 3 };
+      const ops = workspace("ops");
+      const root = workspace("root", worktree(false));
+      const child: WorkspaceInfo = { ...workspace("child", worktree(true)), tab_count: 2, pane_count: 2 };
+      const snapshot: SessionSnapshot = {
+        protocol: 22, version: "test", workspaces: [api, ops, root, child], layouts: [], agents: [],
+        tabs: [
+          { tab_id: "api:t1", workspace_id: "api", label: "1", number: 1, pane_count: 1, focused: false, agent_status: "idle" },
+          { tab_id: "api:t2", workspace_id: "api", label: "2", number: 2, pane_count: 1, focused: false, agent_status: "idle" },
+          { tab_id: "api:t3", workspace_id: "api", label: "shell", number: 3, pane_count: 1, focused: true, agent_status: "idle" },
+          { tab_id: "ops:t1", workspace_id: "ops", label: "1", number: 1, pane_count: 1, focused: true, agent_status: "idle" },
+          { tab_id: "root:t1", workspace_id: "root", label: "1", number: 1, pane_count: 1, focused: true, agent_status: "idle" },
+          { tab_id: "child:t1", workspace_id: "child", label: "1", number: 1, pane_count: 1, focused: true, agent_status: "idle" },
+          { tab_id: "child:t2", workspace_id: "child", label: "2", number: 2, pane_count: 1, focused: false, agent_status: "idle" },
+        ],
+        panes: [
+          { pane_id: "api:claude", workspace_id: "api", tab_id: "api:t1", terminal_id: "t1", revision: 1, focused: false, agent: "claude", agent_status: "idle", title: "Claude" },
+          { pane_id: "api:codex", workspace_id: "api", tab_id: "api:t2", terminal_id: "t2", revision: 1, focused: false, agent: "codex", agent_status: "idle", title: "Codex" },
+          { pane_id: "api:shell", workspace_id: "api", tab_id: "api:t3", terminal_id: "t3", revision: 1, focused: true, agent_status: "idle", title: "zsh" },
+          { pane_id: "ops:shell", workspace_id: "ops", tab_id: "ops:t1", terminal_id: "t4", revision: 1, focused: true, agent_status: "idle", title: "bash" },
+          { pane_id: "root:claude", workspace_id: "root", tab_id: "root:t1", terminal_id: "t5", revision: 1, focused: true, agent: "claude", agent_status: "idle", title: "Root" },
+          { pane_id: "child:claude", workspace_id: "child", tab_id: "child:t1", terminal_id: "t6", revision: 1, focused: true, agent: "claude", agent_status: "idle", title: "Child agent" },
+          { pane_id: "child:shell", workspace_id: "child", tab_id: "child:t2", terminal_id: "t7", revision: 1, focused: false, agent_status: "idle", title: "child-sh" },
+        ],
+      };
+      const selected: string[] = [];
+      const prefetched: string[] = [];
+      const spying = new Proxy({}, { get: (_, name) => name === "selectPane" ? (id: string) => selected.push(id) : () => {} }) as AppActions;
+      await draw(snapshot, TUI, true, { actions: spying, selectedPaneId: "ops:shell", pressPane: (_m, paneId) => prefetched.push(paneId) });
 
-        // shell-only workspace stays a direct leaf row with no child list
-        expect(agentsUnder("ops")).toEqual([]);
-        expect(page.one('li[data-workspace="ops"] > .workspace-header .workspace-select').getAttribute("aria-expanded")).toBeNull();
-        await act(async () => { page.one('li[data-workspace="ops"] > .workspace-header .workspace-select').click(); });
-        expect(selected).toEqual(["ops:shell"]);
+      // shell-only workspace stays a direct leaf row with no child list
+      expect(agentsUnder("ops")).toEqual([]);
+      expect(page.one('li[data-workspace="ops"] > .workspace-header .workspace-select').getAttribute("aria-expanded")).toBeNull();
+      await act(async () => { page.one('li[data-workspace="ops"] > .workspace-header .workspace-select').click(); });
+      expect(selected).toEqual(["ops:shell"]);
 
-        // mixed workspace keeps click-to-fold on its header while listing its shell pane alongside its agents
-        expect(agentsUnder("api")).toEqual(["api:claude", "api:codex", "api:shell"]);
-        expect(agentsUnder("child")).toEqual(["child:claude", "child:shell"]);
-        const shellRow = page.one('li[data-agent-pane="api:shell"]');
-        const shellButton = page.one<HTMLButtonElement>('li[data-agent-pane="api:shell"] > .workspace-agent-select');
-        expect(shellRow.querySelector(".agent-mark")).toBeNull();
-        expect(shellRow.querySelector(".sidebar-status")).toBeNull();
-        await act(async () => {
-          shellButton.dispatchEvent(new window.Event("pointerdown", { bubbles: true }));
-          shellButton.click();
-        });
-        expect(prefetched).toEqual([]);
-        expect(selected).toEqual(["ops:shell", "api:shell"]);
+      // mixed workspace keeps click-to-fold on its header while listing its shell pane alongside its agents
+      expect(agentsUnder("api")).toEqual(["api:claude", "api:codex", "api:shell"]);
+      expect(agentsUnder("child")).toEqual(["child:claude", "child:shell"]);
+      const shellRow = page.one('li[data-agent-pane="api:shell"]');
+      const shellButton = page.one<HTMLButtonElement>('li[data-agent-pane="api:shell"] > .workspace-agent-select');
+      expect(shellRow.querySelector(".agent-mark")).toBeNull();
+      expect(shellRow.querySelector(".sidebar-status")).toBeNull();
+      await act(async () => {
+        shellButton.dispatchEvent(new window.Event("pointerdown", { bubbles: true }));
+        shellButton.click();
+      });
+      expect(prefetched).toEqual([]);
+      expect(selected).toEqual(["ops:shell", "api:shell"]);
 
-        // nested worktree's shell pane is also directly reachable
-        await act(async () => { page.one<HTMLButtonElement>('li[data-agent-pane="child:shell"] > .workspace-agent-select').click(); });
-        expect(selected).toEqual(["ops:shell", "api:shell", "child:shell"]);
+      // nested worktree's shell pane is also directly reachable
+      await act(async () => { page.one<HTMLButtonElement>('li[data-agent-pane="child:shell"] > .workspace-agent-select').click(); });
+      expect(selected).toEqual(["ops:shell", "api:shell", "child:shell"]);
 
-        // shell row's menu carries the tab actions without agent-only items
-        expect(await menuOf("zsh")).toEqual(["move-workspace", "new-agent-tab", "rename-tab", "close-tab"]);
+      // shell row's menu carries the tab actions without agent-only items
+      expect(await menuOf("zsh")).toEqual(["move-workspace", "new-agent-tab", "rename-tab", "close-tab"]);
 
-        // folding api puts all 3 child rows away without opening a pane, and highlights the header when api:shell is selected
-        await draw(snapshot, TUI, true, { actions: spying, selectedPaneId: "api:shell" });
-        const apiGroup = page.one('li[data-workspace="api"]');
-        const apiHeader = page.one('li[data-workspace="api"] > .workspace-header');
-        expect(apiGroup.classList.contains("has-selected-agent")).toBe(true);
-        expect(window.getComputedStyle(apiHeader).backgroundColor).toBe("transparent");
-        await act(async () => { page.one('li[data-workspace="api"] > .workspace-header .workspace-select').click(); });
-        expect(selected).toEqual(["ops:shell", "api:shell", "child:shell"]);
-        expect(agentsUnder("api")).toEqual([]);
-        expect(apiGroup.querySelector(".workspace-fold-count")?.textContent).toBe("+3");
-        expect(apiGroup.classList.contains("has-selected-agent")).toBe(false);
-        expect(window.getComputedStyle(apiHeader).backgroundColor).toBe("rgb(42, 38, 33)");
+      // folding api puts all 3 child rows away without opening a pane, and highlights the header when api:shell is selected
+      await draw(snapshot, TUI, true, { actions: spying, selectedPaneId: "api:shell" });
+      const apiGroup = page.one('li[data-workspace="api"]');
+      const apiHeader = page.one('li[data-workspace="api"] > .workspace-header');
+      expect(apiGroup.classList.contains("has-selected-agent")).toBe(true);
+      expect(window.getComputedStyle(apiHeader).backgroundColor).toBe("transparent");
+      await act(async () => { page.one('li[data-workspace="api"] > .workspace-header .workspace-select').click(); });
+      expect(selected).toEqual(["ops:shell", "api:shell", "child:shell"]);
+      expect(agentsUnder("api")).toEqual([]);
+      expect(apiGroup.querySelector(".workspace-fold-count")?.textContent).toBe("+3");
+      expect(apiGroup.classList.contains("has-selected-agent")).toBe(false);
+      expect(window.getComputedStyle(apiHeader).backgroundColor).toBe("rgb(42, 38, 33)");
 
-        // filter matching only one agent does not leak unselected shell panes, while matching the workspace keeps them
-        const agentOnlyFilter: SidebarFilter = {
-          query: "claude", active: true, matches: 1,
-          machines: new Map([["local", { shown: true, matched: false, workspaces: new Set(["api"]), matchedWorkspaces: new Set<string>(), revealedWorkspaces: new Set(["api"]), panes: new Set(["api:claude"]), matchedPanes: new Set(["api:claude"]) }]]),
-        };
-        await draw(snapshot, TUI, true, { actions: spying, selectedPaneId: "api:claude", filter: agentOnlyFilter });
-        expect(agentsUnder("api")).toEqual(["api:claude"]);
+      // filter matching only one agent does not leak unselected shell panes, while matching the workspace keeps them
+      const agentOnlyFilter: SidebarFilter = {
+        query: "claude", active: true, matches: 1,
+        machines: new Map([["local", { shown: true, matched: false, workspaces: new Set(["api"]), matchedWorkspaces: new Set<string>(), revealedWorkspaces: new Set(["api"]), panes: new Set(["api:claude"]), matchedPanes: new Set(["api:claude"]) }]]),
+      };
+      await draw(snapshot, TUI, true, { actions: spying, selectedPaneId: "api:claude", filter: agentOnlyFilter });
+      expect(agentsUnder("api")).toEqual(["api:claude"]);
 
-        const workspaceFilter: SidebarFilter = {
-          query: "api", active: true, matches: 1,
-          machines: new Map([["local", { shown: true, matched: false, workspaces: new Set(["api"]), matchedWorkspaces: new Set(["api"]), revealedWorkspaces: new Set(["api"]), panes: new Set(["api:claude", "api:codex", "api:shell"]), matchedPanes: new Set(["api:claude", "api:codex", "api:shell"]) }]]),
-        };
-        await draw(snapshot, TUI, true, { actions: spying, selectedPaneId: "api:claude", filter: workspaceFilter });
-        expect(agentsUnder("api")).toEqual(["api:claude", "api:codex", "api:shell"]);
+      const workspaceFilter: SidebarFilter = {
+        query: "api", active: true, matches: 1,
+        machines: new Map([["local", { shown: true, matched: false, workspaces: new Set(["api"]), matchedWorkspaces: new Set(["api"]), revealedWorkspaces: new Set(["api"]), panes: new Set(["api:claude", "api:codex", "api:shell"]), matchedPanes: new Set(["api:claude", "api:codex", "api:shell"]) }]]),
+      };
+      await draw(snapshot, TUI, true, { actions: spying, selectedPaneId: "api:claude", filter: workspaceFilter });
+      expect(agentsUnder("api")).toEqual(["api:claude", "api:codex", "api:shell"]);
 
-        // filter matching only a sibling shell pane still renders that shell row and unfolds its workspace (#5438)
-        page.window.localStorage.setItem("ovis:workspace-agents-folded:local", JSON.stringify(["api"]));
-        const shellOnlyMatchFilter: SidebarFilter = {
-          query: "zsh", active: true, matches: 1,
-          machines: new Map([["local", { shown: true, matched: false, workspaces: new Set(["api", "ops"]), matchedWorkspaces: new Set<string>(), revealedWorkspaces: new Set(["api"]), panes: new Set(["api:shell", "ops:shell"]), matchedPanes: new Set(["api:shell"]) }]]),
-        };
-        await draw(snapshot, TUI, true, { actions: spying, selectedPaneId: "ops:shell", filter: shellOnlyMatchFilter });
-        expect(agentsUnder("api")).toEqual(["api:shell"]);
-        expect(page.one('li[data-agent-pane="api:shell"]').classList.contains("is-filter-context")).toBe(false);
-        expect(agentsUnder("ops")).toEqual([]);
-      } finally {
-        fetch.mockRestore();
-      }
+      // filter matching only a sibling shell pane still renders that shell row and unfolds its workspace (#5438)
+      page.window.localStorage.setItem("ovis:workspace-agents-folded:local", JSON.stringify(["api"]));
+      const shellOnlyMatchFilter: SidebarFilter = {
+        query: "zsh", active: true, matches: 1,
+        machines: new Map([["local", { shown: true, matched: false, workspaces: new Set(["api", "ops"]), matchedWorkspaces: new Set<string>(), revealedWorkspaces: new Set(["api"]), panes: new Set(["api:shell", "ops:shell"]), matchedPanes: new Set(["api:shell"]) }]]),
+      };
+      await draw(snapshot, TUI, true, { actions: spying, selectedPaneId: "ops:shell", filter: shellOnlyMatchFilter });
+      expect(agentsUnder("api")).toEqual(["api:shell"]);
+      expect(page.one('li[data-agent-pane="api:shell"]').classList.contains("is-filter-context")).toBe(false);
+      expect(agentsUnder("ops")).toEqual([]);
     });
   }
 
   it("filters non-agent shell rows in MachineSidebar when the workspace tree is shown and excludes them otherwise (#5438)", async () => {
-    const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({ error: "not_found" }, { status: 404 }), { preconnect: globalThis.fetch.preconnect }));
+    using _fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({ error: "not_found" }, { status: 404 }), { preconnect: globalThis.fetch.preconnect }));
     const activity = { seqs: () => new Map<string, number>(), status: () => undefined };
     const api: WorkspaceInfo = { ...workspace("api"), label: "checkout-api", active_tab_id: "api:t2", tab_count: 2, pane_count: 2 };
     const ops = workspace("ops");
@@ -576,45 +540,41 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
     const emptyMessage = () => [...page.container.querySelectorAll(".sidebar-filter-empty")].map((el) => el.textContent?.trim()).filter(Boolean);
     const suggestionValues = () => [...page.container.querySelectorAll<HTMLOptionElement>(".sidebar-filter datalist option")].map((option) => option.value);
 
-    try {
-      const treeConfigs: Record<string, string>[] = [
-        { "ovis:sidebar-agent-tree": "true" },
-        { "ovis:sidebar-agent-tree": "false", "ovis:sidebar-list-switch": "true", "ovis:sidebar-lists": JSON.stringify("workspaces") },
-      ];
-      for (const stored of treeConfigs) {
-        await mountSidebar(stored);
-        expect(suggestionValues()).toContain("Tag v1.4.0");
-        expect(suggestionValues()).not.toContain("Deploy scripts");
+    const treeConfigs: Record<string, string>[] = [
+      { "ovis:sidebar-agent-tree": "true" },
+      { "ovis:sidebar-agent-tree": "false", "ovis:sidebar-list-switch": "true", "ovis:sidebar-lists": JSON.stringify("workspaces") },
+    ];
+    for (const stored of treeConfigs) {
+      await mountSidebar(stored);
+      expect(suggestionValues()).toContain("Tag v1.4.0");
+      expect(suggestionValues()).not.toContain("Deploy scripts");
 
-        await page.type(filterField(), "Tag v1.4.0");
-        expect(agentsUnder("api")).toEqual(["api:shell"]);
-        expect(emptyMessage()).toEqual([]);
-
-        await page.type(filterField(), "release");
-        expect(agentsUnder("api")).toEqual(["api:shell"]);
-        expect(emptyMessage()).toEqual([]);
-
-        // shell-only workspace pane title stays unsearched even with the tree on
-        await page.type(filterField(), "Deploy scripts");
-        expect(agentsUnder("api")).toEqual([]);
-        expect(agentsUnder("ops")).toEqual([]);
-        expect(emptyMessage()[0]).toContain("No workspaces or agents match");
-      }
-
-      // Tree off: shell rows are not shown, so filtering by shell title or tab name reports no match.
-      await mountSidebar({ "ovis:sidebar-agent-tree": "false", "ovis:sidebar-list-switch": "false" });
-      expect(suggestionValues()).not.toContain("Tag v1.4.0");
       await page.type(filterField(), "Tag v1.4.0");
+      expect(agentsUnder("api")).toEqual(["api:shell"]);
+      expect(emptyMessage()).toEqual([]);
+
+      await page.type(filterField(), "release");
+      expect(agentsUnder("api")).toEqual(["api:shell"]);
+      expect(emptyMessage()).toEqual([]);
+
+      // shell-only workspace pane title stays unsearched even with the tree on
+      await page.type(filterField(), "Deploy scripts");
+      expect(agentsUnder("api")).toEqual([]);
+      expect(agentsUnder("ops")).toEqual([]);
       expect(emptyMessage()[0]).toContain("No workspaces or agents match");
-
-      // Agents-only switch view hides the workspace tree even if sidebarAgentTree is on.
-      await mountSidebar({ "ovis:sidebar-agent-tree": "true", "ovis:sidebar-list-switch": "true", "ovis:sidebar-lists": JSON.stringify("agents") });
-      expect(suggestionValues()).not.toContain("Tag v1.4.0");
-      await page.type(filterField(), "Tag v1.4.0");
-      expect(emptyMessage()[0]).toContain("No agents match");
-    } finally {
-      fetch.mockRestore();
     }
+
+    // Tree off: shell rows are not shown, so filtering by shell title or tab name reports no match.
+    await mountSidebar({ "ovis:sidebar-agent-tree": "false", "ovis:sidebar-list-switch": "false" });
+    expect(suggestionValues()).not.toContain("Tag v1.4.0");
+    await page.type(filterField(), "Tag v1.4.0");
+    expect(emptyMessage()[0]).toContain("No workspaces or agents match");
+
+    // Agents-only switch view hides the workspace tree even if sidebarAgentTree is on.
+    await mountSidebar({ "ovis:sidebar-agent-tree": "true", "ovis:sidebar-list-switch": "true", "ovis:sidebar-lists": JSON.stringify("agents") });
+    expect(suggestionValues()).not.toContain("Tag v1.4.0");
+    await page.type(filterField(), "Tag v1.4.0");
+    expect(emptyMessage()[0]).toContain("No agents match");
   });
 
   it("syncs workspace agent tree titles with TabStrip for generic/status titles and renamed tabs", async () => {
@@ -716,7 +676,7 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
   });
 
   it("asks a TUI PC which unmarked rows are repositories, and a core PC not at all", async () => {
-    const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request) => {
+    using _fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       requested.push(url);
       const notCheckout = { status: 404, code: "not_git_worktree", message: "not a git worktree" };
@@ -725,17 +685,13 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
         : Response.json({ error: "not_found" }, { status: 404 });
     }, { preconnect: globalThis.fetch.preconnect }));
     const asked = () => requested.filter((url) => /^\/api\/worktree\/(list|inventory)\?/.test(url));
-    try {
-      await draw(roster([workspace("a"), workspace("b")]), TUI, true);
-      expect(asked()).toEqual(["/api/worktree/inventory?workspace_id=a&workspace_id=b"]);
-      await page.render(null);
+    await draw(roster([workspace("a"), workspace("b")]), TUI, true);
+    expect(asked()).toEqual(["/api/worktree/inventory?workspace_id=a&workspace_id=b"]);
+    await page.render(null);
 
-      requested = [];
-      await draw(roster([workspace("a"), workspace("b")]), APP_CORE, true);
-      expect(asked()).toEqual([]);
-    } finally {
-      fetch.mockRestore();
-    }
+    requested = [];
+    await draw(roster([workspace("a"), workspace("b")]), APP_CORE, true);
+    expect(asked()).toEqual([]);
   });
 
   const answerFor = (url: string, refusal: { code: string; message: string } | null): Response => {

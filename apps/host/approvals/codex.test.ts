@@ -916,21 +916,17 @@ describe("Ovis on the pane's Codex server", () => {
   it("can observe an existing shell without a launch watch and limits repeated retries to foreground checks", async () => {
     const { codex, servers, foreground, drop } = await droppedShellObserver({ watchLaunch: () => { throw new Error("watch failed"); } });
     const now = Date.now();
-    const clock = spyOn(Date, "now").mockReturnValue(now);
-    try {
-      foreground();
-      await request(codex, "thread/resume");
-      await drop();
-      foreground();
-      expect(servers.connection("shell")).toBeNull();
-      clock.mockReturnValue(now + 5_000);
-      expect(servers.connection("shell")).toBeNull();
-      foreground();
-      await request(codex, "thread/resume");
-      expect(foreground()?.value).toBe("one");
-    } finally {
-      clock.mockRestore();
-    }
+    using clock = spyOn(Date, "now").mockReturnValue(now);
+    foreground();
+    await request(codex, "thread/resume");
+    await drop();
+    foreground();
+    expect(servers.connection("shell")).toBeNull();
+    clock.mockReturnValue(now + 5_000);
+    expect(servers.connection("shell")).toBeNull();
+    foreground();
+    await request(codex, "thread/resume");
+    expect(foreground()?.value).toBe("one");
   });
 
   it("ignores a late approval for another conversation", async () => {
@@ -2503,21 +2499,19 @@ describe("Ovis on the pane's Codex server", () => {
     await running(codex);
     idle(codex);
     await read(codex);
-    const pane = spyOn(herdr, "paneGet").mockResolvedValue({ pane_id: "w1:p1", terminal_id: "term-1", agent: "codex", agent_status: "idle" } as HerdrPane);
-    try {
-      const control = (await paneControl("w1:p1", (_id, run) => run()))!;
-      const choices = control.read();
-      const first = await request(codex, "model/list");
-      codex.send({ id: first["id"], result: MODELS });
-      expect((await choices)?.models.map(model => model.id)).toContain("gpt-5.5");
-      const changing = control.change({ model: "gpt-5.5" });
-      const again = await codex.next(message => message["method"] === "model/list" && message["id"] !== first["id"]);
-      codex.send({ id: again["id"], result: { ...MODELS, data: MODELS.data.slice(0, 1) } });
-      const refusal = await changing.catch((error: unknown) => error);
-      expect(refusal).toMatchObject({ message: "That choice is not one the agent offers now." });
-      expect(codex.received.filter(message => message["method"] === "thread/settings/update")).toEqual([]);
-      expect((await control.read())?.models.map(model => model.id)).toEqual(["gpt-6.2-sol"]);
-    } finally { pane.mockRestore(); }
+    using _pane = spyOn(herdr, "paneGet").mockResolvedValue({ pane_id: "w1:p1", terminal_id: "term-1", agent: "codex", agent_status: "idle" } as HerdrPane);
+    const control = (await paneControl("w1:p1", (_id, run) => run()))!;
+    const choices = control.read();
+    const first = await request(codex, "model/list");
+    codex.send({ id: first["id"], result: MODELS });
+    expect((await choices)?.models.map(model => model.id)).toContain("gpt-5.5");
+    const changing = control.change({ model: "gpt-5.5" });
+    const again = await codex.next(message => message["method"] === "model/list" && message["id"] !== first["id"]);
+    codex.send({ id: again["id"], result: { ...MODELS, data: MODELS.data.slice(0, 1) } });
+    const refusal = await changing.catch((error: unknown) => error);
+    expect(refusal).toMatchObject({ message: "That choice is not one the agent offers now." });
+    expect(codex.received.filter(message => message["method"] === "thread/settings/update")).toEqual([]);
+    expect((await control.read())?.models.map(model => model.id)).toEqual(["gpt-6.2-sol"]);
   });
 
   it("sets a model for the thread's next turns as /model does, and answers with the settings Codex reads back", async () => {
@@ -2669,17 +2663,15 @@ describe("Ovis on the pane's Codex server", () => {
     await running(codex);
     idle(codex);
     await read(codex);
-    const pane = spyOn(herdr, "paneGet").mockResolvedValue({ pane_id: "w1:p1", terminal_id: "term-1", agent: "codex", agent_status: "idle" } as HerdrPane);
-    try {
-      const control = (await paneControl("w1:p1", (_paneId, task) => task()))!;
-      const before = inputLedger.mark("w1:p1");
-      const changing = control.change({ effort: "high" });
-      const update = await request(codex, "thread/settings/update");
-      expect(inputLedger.mark("w1:p1")).toBe(before + 1);
-      codex.send({ id: update["id"], result: {} });
-      await changing;
-      expect(inputLedger.mark("w1:p1")).toBe(before + 1);
-    } finally { pane.mockRestore(); }
+    using _pane = spyOn(herdr, "paneGet").mockResolvedValue({ pane_id: "w1:p1", terminal_id: "term-1", agent: "codex", agent_status: "idle" } as HerdrPane);
+    const control = (await paneControl("w1:p1", (_paneId, task) => task()))!;
+    const before = inputLedger.mark("w1:p1");
+    const changing = control.change({ effort: "high" });
+    const update = await request(codex, "thread/settings/update");
+    expect(inputLedger.mark("w1:p1")).toBe(before + 1);
+    codex.send({ id: update["id"], result: {} });
+    await changing;
+    expect(inputLedger.mark("w1:p1")).toBe(before + 1);
   });
 
   it("leaves a server of a version not measured to the TUI and the screen", async () => {

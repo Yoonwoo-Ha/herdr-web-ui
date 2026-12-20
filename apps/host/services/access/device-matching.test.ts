@@ -5,19 +5,17 @@
  * held, out of its list, changed while the proof is checked), what a session's row shows, and that a PC that fails
  * closed lets no credential in (S14, S19, S22, T54, T66).
  */
-import { afterEach, describe, expect, it, spyOn } from "bun:test";
-import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, type PathLike, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
-import { accountDeviceId, exportAccountKey } from "../../../../packages/crypto/account-records.ts";
+import { describe, expect, it, spyOn } from "bun:test";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { accountDeviceId } from "../../../../packages/crypto/account-records.ts";
 import type { AccountRowSource } from "../../account/account-devices.ts";
 import { deviceStoreRows } from "../../account/device-store-rows.ts";
 import { PcAccountState } from "../../account/pc-binding.ts";
-import { privateStateFs } from "../../platform/private-state.ts";
 import { TestClock } from "../../relay/test-helpers.ts";
 import type { StoredDevice } from "./device-registry.ts";
 import { CODE_TTL_MS, DeviceStore, PAIRING_LINK_MS } from "./devices.ts";
+import { useDeviceFiles, key, type Key, registry, hash, registryFile, rowOnDisk, unreadableRows } from "./device-store.fixture.ts";
 
 const SERVER = "0123456789abcdef0123456789abcdef";
 const ACCOUNT = "acct_1";
@@ -26,26 +24,8 @@ const HOLD_UNTIL = "2026-11-20T00:00:00.000Z";
 /** A fixed noon, so a day's throttle never meets a midnight. */
 const T = Date.UTC(2026, 10, 2, 12);
 const iso = (at: number) => new Date(at).toISOString();
-const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 
-const dirs: string[] = [];
-const restores: (() => void)[] = [];
-afterEach(() => {
-  for (const restore of restores.splice(0)) restore();
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
-function folder(): string {
-  const dir = mkdtempSync(join(tmpdir(), "ovis-device-matching-"));
-  dirs.push(dir);
-  return dir;
-}
-
-interface Key { keys: CryptoKeyPair; spki: string }
-async function key(): Promise<Key> {
-  const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
-  return { keys, spki: await exportAccountKey(keys.publicKey) };
-}
+const { folder, recordWrites, restores } = useDeviceFiles("ovis-device-matching-");
 
 /** A relay AUTH proof: `signer`'s signature over a fresh nonce and `serverId`. */
 async function proof(signer: Key, serverId = SERVER): Promise<{ nonce: Uint8Array; signature: string }> {
@@ -53,28 +33,6 @@ async function proof(signer: Key, serverId = SERVER): Promise<{ nonce: Uint8Arra
   const message = Buffer.concat([Buffer.from("ovis-relay-auth/1"), nonce, Buffer.from(serverId)]);
   return { nonce, signature: Buffer.from(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, signer.keys.privateKey, message)).toString("base64url") };
 }
-
-/** The real rename, taken before any spy: a second recorder in one test replaces the first instead of calling it. */
-const rename = privateStateFs.renameSync;
-
-/** Every private-state write, by file, in order; a file in `fail` fails its write as a full disk would. */
-function recordWrites(log: string[], fail: Set<string>): void {
-  const spy = spyOn(privateStateFs, "renameSync").mockImplementation((from: PathLike, to: PathLike) => {
-    const file = basename(String(to));
-    if (fail.has(file)) {
-      log.push(`fail ${file}`);
-      throw Object.assign(new Error(`EIO: planted write failure, ${file}`), { code: "EIO" });
-    }
-    rename(from, to);
-    log.push(`write ${file}`);
-  });
-  restores.push(() => spy.mockRestore());
-}
-
-const registryFile = (dir: string) => JSON.parse(readFileSync(join(dir, "devices.json"), "utf8")) as { gate_closed_at: string | null; devices: StoredDevice[] };
-const rowOnDisk = (dir: string, id: string) => registryFile(dir).devices.find(row => row.id === id);
-const registry = (dir: string, devices: StoredDevice[], gate: string | null = devices[0]?.created_at ?? null) =>
-  writeFileSync(join(dir, "devices.json"), JSON.stringify({ gate_closed_at: gate, devices }), { mode: 0o600 });
 
 /** A cookie row whose token is `token`, made a day before T. */
 function cookieRow(id: string, token: string, fields: Partial<StoredDevice> = {}): StoredDevice {
@@ -90,12 +48,9 @@ function watch(store: DeviceStore, dir: string) {
     log.push(`paired ${event.label} at ${event.enrolled_at} origin ${origin.join("+") || "-"} disk ${disk}`);
   });
   store.onPairingEnded(() => log.push("code ended"));
-  recordWrites(log, fail);
+  recordWrites({ log, fail });
   return { log, fail };
 }
-
-/** An account-row source that says the account state cannot be read: the store fails closed with the flag on. */
-const unreadableRows = { blocked: () => "account rows unreadable", missing: () => false, rows: () => [], row: () => null, rowsByKey: () => [] } as unknown as AccountRowSource;
 
 type Name = "P" | "M" | "H" | "U";
 
@@ -135,7 +90,7 @@ async function accountWorld(accountBlocked: string | null = null, listedAccount 
   const store = new DeviceStore(dir, null, accountBlocked, { pc, joinedRows: devices => (rows = deviceStoreRows({ stateDir: dir, pc, serverId: () => SERVER }, devices, () => false)) });
   const log: string[] = [];
   const fail = new Set<string>();
-  recordWrites(log, fail);
+  recordWrites({ log, fail });
   return { dir, pc, store, rows: rows!, log, fail, ids, keys };
 }
 

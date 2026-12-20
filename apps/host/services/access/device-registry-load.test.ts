@@ -4,38 +4,20 @@
  * from before the upgrade are stamped and its binding migrated (or the PC fails closed), each with the writes it makes
  * in order; and the store's one sequence of times (nextStamp).
  */
-import { afterEach, describe, expect, it, spyOn } from "bun:test";
-import { existsSync, mkdtempSync, type PathLike, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
-import { exportAccountKey } from "../../../../packages/crypto/account-records.ts";
+import { describe, expect, it, spyOn } from "bun:test";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { AccountRow, AccountRowSource } from "../../account/account-devices.ts";
 import { legacyOrigin, type RowOrigin } from "../../account/admission-order.ts";
 import { type AccountClear, PcAccountState } from "../../account/pc-binding.ts";
-import { privateStateFs } from "../../platform/private-state.ts";
 import type { StoredDevice } from "./device-registry.ts";
 import { DeviceStore } from "./devices.ts";
+import { useDeviceFiles, publicKey as key, registryFile } from "./device-store.fixture.ts";
 
 const ACCOUNT = "acct_1";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const dirs: string[] = [];
-const restores: (() => void)[] = [];
-afterEach(() => {
-  for (const restore of restores.splice(0)) restore();
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
-function folder(): string {
-  const dir = mkdtempSync(join(tmpdir(), "ovis-device-registry-load-"));
-  dirs.push(dir);
-  return dir;
-}
-
-async function key(): Promise<string> {
-  const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
-  return exportAccountKey(keys.publicKey);
-}
+const { folder, recordWrites, quiet, restores } = useDeviceFiles("ovis-device-registry-load-");
 
 const day = (n: number) => new Date(Date.UTC(2026, 9, n)).toISOString();
 const ahead = (days: number) => new Date(Date.now() + days * DAY_MS).toISOString();
@@ -53,31 +35,8 @@ function writeTombstones(dir: string, tombstones: { key: string; account: string
   writeFileSync(join(dir, name), JSON.stringify({ v: 1, tombstones }), { mode: 0o600 });
 }
 
-const registryFile = (dir: string) => JSON.parse(readFileSync(join(dir, "devices.json"), "utf8")) as { gate_closed_at: string | null; devices: StoredDevice[] };
 const tombstoneFile = (dir: string) => JSON.parse(readFileSync(join(dir, "account-tombstones.json"), "utf8")) as { v: number; tombstones: { key: string }[] };
 const othersEver = (dir: string) => (JSON.parse(readFileSync(join(dir, "account-pc.json"), "utf8")) as { others_ever: boolean }).others_ever;
-
-/** Every private-state write, by file, in order, from now on; a file in `fail` fails its write as a full disk would. */
-function recordWrites(fail: ReadonlySet<string> = new Set()): string[] {
-  const log: string[] = [];
-  const rename = privateStateFs.renameSync;
-  const spy = spyOn(privateStateFs, "renameSync").mockImplementation((from: PathLike, to: PathLike) => {
-    const file = basename(String(to));
-    if (fail.has(file)) {
-      log.push(`fail ${file}`);
-      throw Object.assign(new Error(`EIO: planted write failure, ${file}`), { code: "EIO" });
-    }
-    rename(from, to);
-    log.push(`write ${file}`);
-  });
-  restores.push(() => spy.mockRestore());
-  return log;
-}
-
-function quiet(level: "error" | "warn"): void {
-  const spy = spyOn(console, level).mockImplementation(() => {});
-  restores.push(() => spy.mockRestore());
-}
 
 /** An account-joined row source over `rows` that logs each removal it is asked for, with its reason and close. */
 function joinedSource(rows: AccountRow[], log: string[]): AccountRowSource {
@@ -216,7 +175,7 @@ describe("a legacy pairing time ahead of the clock", () => {
     const rows = [row("f1", { created_at: future, origin: legacyOrigin(future) }), row("a1", { relay_public_key: ka, created_at: day(1), origin: legacyOrigin(day(1)) })];
     writeRegistry(dir, rows, day(1));
     writeTombstones(dir, [{ key: ka, account: ACCOUNT, record_id: "r", removed_at: day(2) }]);
-    const log = recordWrites(new Set(["devices.json"]));
+    const log = recordWrites({ fail: new Set(["devices.json"]) });
     const store = new DeviceStore(dir, null, null, { pc });
     expect(log).toEqual(["fail devices.json"]);
     expect(store.accountError).toStartWith("Cannot record an untrusted pairing time: EIO: planted write failure, devices.json");
@@ -283,7 +242,7 @@ describe("the one-time migration of a PC from before the upgrade", () => {
     const dir = folder();
     const pc = PcAccountState.open(dir);
     writeRegistry(dir, [row("a1", { account: ACCOUNT })], day(1));
-    const log = recordWrites(new Set(["devices.json"]));
+    const log = recordWrites({ fail: new Set(["devices.json"]) });
     const store = new DeviceStore(dir, null, null, { pc });
     expect(log).toEqual(["fail devices.json"]);
     expect(pc.strict).toContain("The rows from before the upgrade could not be migrated");

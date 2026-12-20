@@ -579,10 +579,11 @@ describe("a damaged preferences file", () => {
     store.set({ settings: { agentOrder: "activity" } });
     expect(readFileSync(bad(dir))).toEqual(current);
     expect(files(dir)).toEqual(["preferences-id.json", "preferences.json", "preferences.json.bad"]);
-    const again = Buffer.from("\u0000\u0001 not json either");
+    const again = Buffer.from([0, 1, 0xff, 0xfe, 0x80]);
     writeFileSync(file(dir), again);
-    new PreferenceStore(dir).set({ settings: { theme: "dark" } });
+    new PreferenceStore(dir).set({ settings: { theme: "dark" }, pins: ["local:fixture"] });
     expect(readFileSync(bad(dir))).toEqual(again);
+    expect(new PreferenceStore(dir).get().pins).toEqual(["local:fixture"]);
     expect(files(dir)).toEqual(["preferences-id.json", "preferences.json", "preferences.json.bad"]);
   });
 

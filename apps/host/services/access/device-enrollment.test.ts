@@ -5,68 +5,26 @@
  * by a key confirmed on this PC's screen or by recover, an account's verified add, and for each: who is admitted, with
  * which account, key and number, what is written in which order, what is told, and what a failed write leaves.
  */
-import { afterEach, describe, expect, it, spyOn } from "bun:test";
-import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, type PathLike, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
-import { accountDeviceId, exportAccountKey } from "../../../../packages/crypto/account-records.ts";
+import { describe, expect, it } from "bun:test";
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { accountDeviceId } from "../../../../packages/crypto/account-records.ts";
 import type { AccountRowSource } from "../../account/account-devices.ts";
 import { deviceStoreRows } from "../../account/device-store-rows.ts";
 import { PcAccountState } from "../../account/pc-binding.ts";
-import { privateStateFs } from "../../platform/private-state.ts";
 import { TestClock } from "../../relay/test-helpers.ts";
 import type { StoredDevice } from "./device-registry.ts";
 import { CODE_TTL_MS, DeviceStore, PAIRING_LINK_MS, PAIRING_USES, PairingFinishingError, PairingRateLimitedError, type PairingFailurePath } from "./devices.ts";
+import { useDeviceFiles, key, type Key, registry, hash, registryFile, rowOnDisk, unreadableRows } from "./device-store.fixture.ts";
 
 const SERVER = "0123456789abcdef0123456789abcdef";
 const ACCOUNT = "acct_1";
 const LISTED_AT = "2026-11-01T00:00:00.000Z";
 const T = Date.UTC(2026, 10, 2, 12);
 const iso = (at: number) => new Date(at).toISOString();
-const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 const HEX64 = /^[0-9a-f]{64}$/;
 
-const dirs: string[] = [];
-const restores: (() => void)[] = [];
-afterEach(() => {
-  for (const restore of restores.splice(0)) restore();
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
-function folder(): string {
-  const dir = mkdtempSync(join(tmpdir(), "ovis-device-enrollment-"));
-  dirs.push(dir);
-  return dir;
-}
-
-interface Key { keys: CryptoKeyPair; spki: string }
-async function key(): Promise<Key> {
-  const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
-  return { keys, spki: await exportAccountKey(keys.publicKey) };
-}
-
-/** The real rename, taken before any spy. */
-const rename = privateStateFs.renameSync;
-
-/** Every private-state write, by file, in order; a file in `fail` fails its write as a full disk would. */
-function recordWrites(log: string[], fail: Set<string>): void {
-  const spy = spyOn(privateStateFs, "renameSync").mockImplementation((from: PathLike, to: PathLike) => {
-    const file = basename(String(to));
-    if (fail.has(file)) {
-      log.push(`fail ${file}`);
-      throw Object.assign(new Error(`EIO: planted write failure, ${file}`), { code: "EIO" });
-    }
-    rename(from, to);
-    log.push(`write ${file}`);
-  });
-  restores.push(() => spy.mockRestore());
-}
-
-const registryFile = (dir: string) => JSON.parse(readFileSync(join(dir, "devices.json"), "utf8")) as { gate_closed_at: string | null; devices: StoredDevice[] };
-const rowOnDisk = (dir: string, id: string) => registryFile(dir).devices.find(row => row.id === id);
-const registry = (dir: string, devices: StoredDevice[], gate: string | null = devices[0]?.created_at ?? null) =>
-  writeFileSync(join(dir, "devices.json"), JSON.stringify({ gate_closed_at: gate, devices }), { mode: 0o600 });
+const { folder, recordWrites } = useDeviceFiles("ovis-device-enrollment-");
 
 function cookieRow(id: string, token: string, fields: Partial<StoredDevice> = {}): StoredDevice {
   return { id, label: id, role: "drive", token_hash: hash(token), created_at: iso(T - 86_400_000), last_seen_at: null, ...fields };
@@ -84,7 +42,7 @@ function watch(store: DeviceStore, dir: string) {
     log.push(`paired ${event.label} id ${event.device_id === undefined ? "-" : "ok"} by ${event.approved_by?.label ?? "-"} at ${event.enrolled_at} origin ${origin.join("+") || "-"} disk ${disk}`);
   });
   store.onPairingEnded(() => log.push("code ended"));
-  recordWrites(log, fail);
+  recordWrites({ log, fail });
   return { log, fail };
 }
 
@@ -101,8 +59,6 @@ function blocked(store: DeviceStore, path: PairingFailurePath = "code"): boolean
 
 /** A code other than `code`: one wrong guess. */
 const wrong = (code: string) => code.slice(0, 5) + String((Number(code[5]) + 1) % 10);
-
-const unreadableRows = { blocked: () => "account rows unreadable", missing: () => false, rows: () => [], row: () => null, rowsByKey: () => [] } as unknown as AccountRowSource;
 
 /** A store with the release flag on, in no account, numbering from a fresh account file. */
 function flagOn(dir = folder()): { dir: string; store: DeviceStore; pc: PcAccountState } {

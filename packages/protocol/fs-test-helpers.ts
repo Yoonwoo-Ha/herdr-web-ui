@@ -6,6 +6,21 @@ export function tempDir(prefix: string): string {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
+/** One suite's folders. Register removeAll after any servers and files that use them are closed. */
+export function tempFolders(prefix = "ovis-test-") {
+  const paths: string[] = [];
+  const make = (name = prefix) => {
+    const path = tempDir(name);
+    paths.push(path);
+    return path;
+  };
+  return Object.assign(make, {
+    removeAll: () => {
+      for (const path of paths.splice(0)) rmSync(path, { recursive: true, force: true });
+    },
+  });
+}
+
 function withCleanup<T>(run: () => T, cleanup: () => void): T;
 function withCleanup(run: () => unknown, cleanup: () => void): unknown {
   let result: unknown;

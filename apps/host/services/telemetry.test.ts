@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { tempFolders } from "../../../packages/protocol/fs-test-helpers.ts";
 import * as fs from "node:fs";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SUPPORTED_AGENT_KINDS } from "../../../packages/protocol/supported-agents.ts";
 import { ACTIVE_LATE_DAYS, COUNTS_LATE_DAYS, emptyUsage, harnessOf, TELEMETRY_COUNT_MAX, TELEMETRY_HARNESSES, type TelemetryActive, type TelemetryChange, type TelemetryCounts, type TelemetryEvent, type TelemetryRuntime, type TelemetrySettings, type TelemetryUsage } from "../../../packages/protocol/telemetry.ts";
@@ -11,16 +11,15 @@ import { DEFAULT_SETTINGS, type Settings } from "../../web/src/lib/settings-mode
 import { handleTelemetryRequest, Telemetry } from "./telemetry.ts";
 import { COUNTS_SETTLE_MS, installMethod, telemetryBlocked, USAGE_RESEND_MS, visitSurface, type VisitPane } from "./telemetry-records.ts";
 
-const dirs: string[] = [];
-afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+const newDir = tempFolders("telemetry-");
+afterEach(newDir.removeAll);
 
 /** a fixture receiver: never the real ACTIVE_URL */
 const TEST_ACTIVE_URL = "https://telemetry.test/v1/active";
 const TEST_COUNTS_URL = "https://telemetry.test/v1/counts";
 
 function setup(options: { version?: string; env?: Record<string, string>; status?: number; previous?: string | null; stateDir?: string; grace?: number; fetch?: typeof fetch; now?: string; runtime?: TelemetryRuntime; countsOn?: boolean } = {}) {
-  const stateDir = options.stateDir ?? mkdtempSync(join(tmpdir(), "telemetry-"));
-  if (!options.stateDir) dirs.push(stateDir);
+  const stateDir = options.stateDir ?? newDir();
   const sent: TelemetryEvent[] = [];
   const actives: TelemetryActive[] = [];
   const counts: TelemetryCounts[] = [];
@@ -71,12 +70,24 @@ const settled = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 const telemetryPost = (body: unknown) => new Request("http://localhost/api/telemetry", { method: "POST", headers: { "content-type": "application/json", "x-herdr-update": "1" }, body: JSON.stringify(body) });
 
+// File written by an older build. Tests add the fields that existed at the time of each migration.
+const reported = {
+  install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: true, notice_seen_at: "2026-10-01T00:00:00.000Z",
+  notice_version: NOTICE_VERSION, reported_version: "0.4.1", settings: null,
+};
+
 function savedFile(stateDir: string) {
   return JSON.parse(readFileSync(join(stateDir, "telemetry.json"), "utf8"));
 }
 
 function seen(telemetry: Telemetry) {
   telemetry.change({ notice_seen: true, notice_version: NOTICE_VERSION });
+}
+
+function setupAfterNotice(options?: Parameters<typeof setup>[0]) {
+  const server = setup(options);
+  seen(server.telemetry);
+  return server;
 }
 
 /** `server`'s off as if its server went between marking it and writing telemetry.json */
@@ -104,8 +115,7 @@ describe("telemetry events", () => {
   });
 
   test("the install event and the day's active message name the runtime the server serves", async () => {
-    const { telemetry, sent, actives } = setup({ runtime: "herdr-core" });
-    seen(telemetry);
+    const { telemetry, sent, actives } = setupAfterNotice({ runtime: "herdr-core" });
     await telemetry.report();
     await telemetry.active(panes("claude"));
     expect(sent.map((event) => event.runtime)).toEqual(["herdr-core"]);
@@ -147,8 +157,7 @@ describe("telemetry events", () => {
   });
 
   test("after a blocked start removed the state file, the next event names no version the updater says it replaced", async () => {
-    const { telemetry, stateDir } = setup({ grace: 600_000, previous: "0.5.4" });
-    seen(telemetry);
+    const { stateDir } = setupAfterNotice({ grace: 600_000, previous: "0.5.4" });
     mkdirSync(join(stateDir, `telemetry.json.${process.pid}.tmp`));
     const errors = spyOn(console, "error").mockImplementation(() => {});
     try { setup({ stateDir, env: { OVIS_TELEMETRY: "0" }, previous: "0.5.4" }); } finally { errors.mockRestore(); }
@@ -243,8 +252,7 @@ describe("telemetry events", () => {
   });
 
   test("a state directory that cannot be written leaves the app running and sends nothing", async () => {
-    const parent = mkdtempSync(join(tmpdir(), "telemetry-"));
-    dirs.push(parent);
+    const parent = newDir();
     writeFileSync(join(parent, "file"), "");
     const { telemetry, sent } = setup({ stateDir: join(parent, "file", "state") });
     await telemetry.report();
@@ -325,8 +333,7 @@ describe("telemetry events", () => {
   });
 
   test("notice upgrades preserve the install ID and disabled state, and invalid or legacy settings become null", async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-    dirs.push(stateDir);
+    const stateDir = newDir();
     const settings = settingsSnapshot();
     writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({
       install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84",
@@ -359,41 +366,39 @@ describe("telemetry events", () => {
 });
 
 describe("daily active message", () => {
-  test("(a) a visit sends one active message with the harness kinds, and the same kinds again send nothing", async () => {
-    const { telemetry, actives, urls } = setup();
-    seen(telemetry);
-    await telemetry.active(panes("claude", null, "claude", "weird"));
-    expect(urls.filter((url) => url === TEST_ACTIVE_URL)).toHaveLength(1);
-    expect(actives).toEqual([{ event: "active", day: "2026-10-08", install_id: expect.stringMatching(/^[0-9a-f-]{36}$/), version: "0.4.1", os: "linux", arch: "x64", install_method: "source", harnesses: ["claude", "other"], usage: { ...emptyUsage(), agents: seenAgents({ claude: 2, other: 1 }) }, runtime: "herdr" }]);
-    await telemetry.active(panes("claude", null, "claude", "weird"));
+  test("sends a visit once, then resends only the larger set of harnesses", async () => {
+    const { telemetry, actives, urls } = setupAfterNotice();
+    const visit = panes("claude", null, "claude", "weird");
+    await telemetry.active(visit);
+    expect(urls.filter(url => url === TEST_ACTIVE_URL)).toHaveLength(1);
+    expect(actives).toEqual([{
+      event: "active", day: "2026-10-08", install_id: expect.stringMatching(/^[0-9a-f-]{36}$/), version: "0.4.1",
+      os: "linux", arch: "x64", install_method: "source", harnesses: ["claude", "other"], runtime: "herdr",
+      usage: { ...emptyUsage(), agents: seenAgents({ claude: 2, other: 1 }) },
+    }]);
+    await telemetry.active(visit);
     expect(actives).toHaveLength(1);
-  });
-
-  test("(b) a new kind the same day resends the grown set", async () => {
-    const { telemetry, actives } = setup();
-    seen(telemetry);
-    await telemetry.active(panes("claude", "weird"));
     await telemetry.active(panes("codex"));
-    expect(actives.map((active) => [active.day, active.harnesses])).toEqual([["2026-10-08", ["claude", "other"]], ["2026-10-08", ["claude", "codex", "other"]]]);
+    expect(actives.map(active => [active.day, active.harnesses])).toEqual([
+      ["2026-10-08", ["claude", "other"]], ["2026-10-08", ["claude", "codex", "other"]],
+    ]);
   });
 
-  test("(c) the next day sends its own message and does not resend the day before", async () => {
-    const { telemetry, actives, clock } = setup();
-    seen(telemetry);
+  test("the next day starts fresh when yesterday's usage was delivered", async () => {
+    const { telemetry, actives, clock } = setupAfterNotice();
     await telemetry.active(panes("claude"));
     clock.now += 86_400_000;
     await telemetry.active(panes());
-    expect(actives.map((active) => [active.day, active.harnesses])).toEqual([["2026-10-08", ["claude"]], ["2026-10-09", []]]);
+    expect(actives.map(active => [active.day, active.harnesses])).toEqual([["2026-10-08", ["claude"]], ["2026-10-09", []]]);
   });
 
-  test("(d) nothing is sent while off, blocked, before the notice, after only an older notice, or inside the grace", async () => {
+  test("nothing is sent while off, blocked, before the notice, after only an older notice, or inside the grace", async () => {
     const off = setup();
     off.telemetry.change({ enabled: false, notice_seen: true, notice_version: NOTICE_VERSION });
     await off.telemetry.active(panes("claude"));
     expect(off.actives).toEqual([]);
 
-    const blocked = setup({ env: { OVIS_TELEMETRY: "0" } });
-    seen(blocked.telemetry);
+    const blocked = setupAfterNotice({ env: { OVIS_TELEMETRY: "0" } });
     await blocked.telemetry.active(panes("claude"));
     expect(blocked.actives).toEqual([]);
 
@@ -401,9 +406,8 @@ describe("daily active message", () => {
     await unseen.telemetry.active(panes("claude"));
     expect(unseen.actives).toEqual([]);
 
-    const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-    dirs.push(stateDir);
-    writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: true, notice_seen_at: "2026-10-01T00:00:00.000Z", notice_version: 3, reported_version: "0.4.1", settings: null }));
+    const stateDir = newDir();
+    writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ ...reported, notice_version: 3 }));
     const older = setup({ stateDir });
     await older.telemetry.active(panes("claude"));
     expect(older.actives).toEqual([]);
@@ -416,8 +420,7 @@ describe("daily active message", () => {
     expect(off.telemetry.counting()).toBe(true);
     expect(blocked.telemetry.counting()).toBe(false);
 
-    const grace = setup({ grace: 600_000 });
-    seen(grace.telemetry);
+    const grace = setupAfterNotice({ grace: 600_000 });
     await grace.telemetry.active(panes("claude"));
     expect(grace.actives).toEqual([]);
     expect(grace.timers.at(-1)?.ms).toBe(600_000);
@@ -427,9 +430,8 @@ describe("daily active message", () => {
     expect(await delivered).toMatchObject({ day: "2026-10-08", harnesses: ["claude"] });
   });
 
-  test("(e) a refused active message stays undelivered and the next visit retries it", async () => {
-    const { telemetry, actives, answer, stateDir } = setup({ status: 500 });
-    seen(telemetry);
+  test("a refused active message stays undelivered and the next visit retries it", async () => {
+    const { telemetry, actives, answer, stateDir } = setupAfterNotice({ status: 500 });
     await telemetry.active(panes("claude"));
     expect(actives).toHaveLength(1);
     // refused, the message still went on the wire: the hour counts from it
@@ -441,9 +443,8 @@ describe("daily active message", () => {
     expect(savedFile(stateDir).active).toEqual([{ day: "2026-10-08", harnesses: ["claude"], sent: ["claude"], visited: true, usage, sent_usage: usage, wire_usage: usage, sent_at: expect.any(Number), answer_counts: {} }]);
   });
 
-  test("(f) the delivered day survives a restart and is not resent", async () => {
-    const first = setup();
-    seen(first.telemetry);
+  test("the delivered day survives a restart and is not resent", async () => {
+    const first = setupAfterNotice();
     await first.telemetry.active(panes("claude"));
     expect(first.actives).toHaveLength(1);
     const again = setup({ stateDir: first.stateDir });
@@ -454,33 +455,21 @@ describe("daily active message", () => {
     expect(again.telemetry.status().active).toMatchObject({ day: "2026-10-08", harnesses: ["claude"], install_id: first.actives[0]!.install_id });
   });
 
-  test("(g) status().active previews today's message as it would be sent", async () => {
-    const { telemetry } = setup();
-    seen(telemetry);
+  test("status().active previews today's message as it would be sent", async () => {
+    const { telemetry } = setupAfterNotice();
     const before = telemetry.status().active;
     expect(before).toEqual({ event: "active", day: "2026-10-08", install_id: expect.stringMatching(/^[0-9a-f-]{36}$/), version: "0.4.1", os: "linux", arch: "x64", install_method: "source", harnesses: [], usage: emptyUsage(), runtime: "herdr" });
     await telemetry.active(panes("codex", "claude", undefined));
     expect(telemetry.status().active).toEqual({ ...before, harnesses: ["claude", "codex"], usage: { ...emptyUsage(), agents: seenAgents({ claude: 1, codex: 1 }) } });
   });
 
-  test("(h) every supported agent kind is a telemetry harness, or other until the Worker lists it", () => {
+  test("every supported agent kind is a telemetry harness, or other until the Worker lists it", () => {
     // the deployed Worker refuses a harness it does not list, so these count as other until a deploy adds them
     const undeployed = new Set(["letta", "copilot", "dsh-tui", "cmd", "gemini"]);
     for (const kind of undeployed) expect(harnessOf(kind)).toBe("other");
     const missing = [...SUPPORTED_AGENT_KINDS].filter((kind) => !undeployed.has(kind) && !(TELEMETRY_HARNESSES as readonly string[]).includes(kind));
     if (missing.length > 0) throw new Error(`${missing.join(", ")}: add it to TELEMETRY_HARNESSES and deploy the Worker`);
     expect(missing).toEqual([]);
-  });
-
-  test("(j) a visit before the notice is not kept: once it is seen, only a later visit goes, after the grace", async () => {
-    const { telemetry, actives, clock } = setup({ grace: 600_000 });
-    await telemetry.active(panes("claude"), { surface: "ios-app", ingress: "tailscale" });
-    expect(telemetry.status().active).toMatchObject({ harnesses: [], usage: emptyUsage() });
-    expect((await handleTelemetryRequest(telemetryPost({ notice_seen: true, notice_version: NOTICE_VERSION }), telemetry)).status).toBe(200);
-    await settled();
-    clock.now += 600_001;
-    await telemetry.active(panes());
-    expect(actives.map((active) => [active.day, active.harnesses, active.usage.surfaces])).toEqual([["2026-10-08", [], []]]);
   });
 
   test("nothing is kept before the current notice: a new install, and one whose older notice did not name it", async () => {
@@ -491,27 +480,30 @@ describe("daily active message", () => {
     expect((await handleTelemetryRequest(telemetryPost({ settings: settingsSnapshot() }), fresh.telemetry)).status).toBe(200);
     expect(fresh.telemetry.status()).toMatchObject({ notice_seen: false, active: { harnesses: [], usage: emptyUsage() }, next: { settings: null } });
     expect(existsSync(join(fresh.stateDir, "telemetry.json")) ? savedFile(fresh.stateDir) : { active: [], settings: null }).toMatchObject({ active: [], settings: null });
+    expect((await handleTelemetryRequest(telemetryPost({ notice_seen: true, notice_version: NOTICE_VERSION }), fresh.telemetry)).status).toBe(200);
+    await settled();
+    fresh.clock.now += 600_001;
+    await fresh.telemetry.active(panes());
+    expect(fresh.actives.map(active => [active.day, active.harnesses, active.usage])).toEqual([["2026-10-08", [], emptyUsage()]]);
+
     // an older build may have kept a visit day or a settings snapshot from before its notice: from a file without the mark
     // neither is kept, whatever notice it saw
     const day = { day: "2026-10-07", harnesses: ["claude"], sent: null, visited: true, usage: { ...emptyUsage(), prompt_answers: 2 }, sent_usage: null, sent_at: null };
-    const cases: [number, { active: (typeof day)[]; settings: TelemetrySettings | null }][] = [[2, { active: [], settings: null }], [3, { active: [], settings: null }], [4, { active: [], settings: null }]];
-    for (const [older, kept] of cases) {
-      const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-      dirs.push(stateDir);
-      writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: true, notice_seen_at: "2026-10-01T00:00:00.000Z", notice_version: older, reported_version: "0.4.1", settings: settingsSnapshot(), active: [day] }));
+    for (const older of [2, 3, 4]) {
+      const stateDir = newDir();
+      writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ ...reported, notice_version: older, settings: settingsSnapshot(), active: [day] }));
       const { telemetry, actives } = setup({ stateDir });
       expect(telemetry.status().notice_seen).toBe(false);
       telemetry.change({ notice_seen: true, notice_version: NOTICE_VERSION });
       await settled();
-      expect(savedFile(stateDir).settings).toEqual(kept.settings);
-      expect(actives.map((active): unknown[] => [active.day, active.harnesses, active.usage])).toEqual(kept.active.map((entry) => [entry.day, entry.harnesses, entry.usage]));
+      expect(savedFile(stateDir).settings).toBeNull();
+      expect(actives).toEqual([]);
     }
   });
 
   test("an off drops every visit day and usage not yet sent, and on again sends nothing from before it", async () => {
     for (const off of ["here", "another server"] as const) {
-      const { telemetry, actives, clock, stateDir } = setup({ grace: 600_000 });
-      seen(telemetry);
+      const { telemetry, actives, clock, stateDir } = setupAfterNotice({ grace: 600_000 });
       await telemetry.active(panes("claude"), { surface: "ios-app", ingress: "tailscale" });
       telemetry.tally("prompt_answers");
       expect(savedFile(stateDir).active).toHaveLength(1);
@@ -530,9 +522,8 @@ describe("daily active message", () => {
   });
 
   test("an event owed across an off goes after the on with what holds then: no settings, no version it replaced", async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-    dirs.push(stateDir);
-    writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: true, notice_seen_at: "2026-10-01T00:00:00.000Z", notice_version: NOTICE_VERSION, reported_version: "0.4.0", settings: null, active: [], usage_after_notice: true, counts: [] }));
+    const stateDir = newDir();
+    writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ ...reported, reported_version: "0.4.0", active: [], usage_after_notice: true, counts: [] }));
     const { telemetry, sent } = setup({ stateDir, status: 503 });
     expect((await handleTelemetryRequest(telemetryPost({ settings: settingsSnapshot({ theme: "light" }), generation: 0 }), telemetry)).status).toBe(200);
     expect(telemetry.status().next).toMatchObject({ event: "update", previous_version: "0.4.0", settings: settingsSnapshot({ theme: "light" }) });
@@ -546,9 +537,8 @@ describe("daily active message", () => {
   });
 
   test("an on with nothing owed names the version running then as what a later update replaced", async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-    dirs.push(stateDir);
-    writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: true, notice_seen_at: "2026-10-01T00:00:00.000Z", notice_version: NOTICE_VERSION, reported_version: "0.4.1", settings: null, active: [], usage_after_notice: true, counts: [] }));
+    const stateDir = newDir();
+    writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ ...reported, active: [], usage_after_notice: true, counts: [] }));
     const { telemetry } = setup({ stateDir });
     telemetry.change({ enabled: false });
     telemetry.change({ enabled: true });
@@ -557,10 +547,9 @@ describe("daily active message", () => {
   });
 
   test("a day a 0.5.4 file kept and did not deliver is dropped (it may be from before the notice); a delivered one stays delivered", async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-    dirs.push(stateDir);
+    const stateDir = newDir();
     writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({
-      install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: true, notice_seen_at: "2026-10-01T00:00:00.000Z", notice_version: NOTICE_VERSION, reported_version: "0.4.1", settings: null, usage_after_notice: true, counts: [],
+      ...reported, usage_after_notice: true, counts: [],
       active: [
         { day: "2026-10-07", harnesses: ["codex"], sent: ["codex"], visited: true, usage: emptyUsage(), sent_usage: emptyUsage(), wire_usage: emptyUsage(), sent_at: Date.parse("2026-10-07T09:00:00Z") },
         { day: "2026-10-08", harnesses: ["claude"], sent: null, visited: true, usage: emptyUsage(), sent_usage: null, wire_usage: null, sent_at: null },
@@ -574,8 +563,7 @@ describe("daily active message", () => {
   });
 
   test("a pane read across an off and an on adds nothing to a later visit of the same day", async () => {
-    const { telemetry, actives, stateDir } = setup({ grace: 600_000 });
-    seen(telemetry);
+    const { telemetry, actives, stateDir } = setupAfterNotice({ grace: 600_000 });
     const before = Promise.withResolvers<VisitPane[]>();
     const first = telemetry.active(before.promise);
     telemetry.change({ enabled: false });
@@ -588,8 +576,7 @@ describe("daily active message", () => {
   });
 
   test("a send begun before another server's off and on neither sends nor writes back the days that off deleted", async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-    dirs.push(stateDir);
+    const stateDir = newDir();
     const days: string[] = [];
     const { telemetry, clock } = setup({
       stateDir,
@@ -617,8 +604,7 @@ describe("daily active message", () => {
 
   test("a day kept before the environment forbade sending is not sent once it allows it again", async () => {
     for (const env of [{ OVIS_TELEMETRY: "0" }, { DO_NOT_TRACK: "1" }] as Record<string, string>[]) {
-      const { telemetry, stateDir } = setup({ grace: 600_000 });
-      seen(telemetry);
+      const { telemetry, stateDir } = setupAfterNotice({ grace: 600_000 });
       telemetry.change({ settings: settingsSnapshot({ theme: "light" }) });
       await telemetry.active(panes("claude"), { surface: "ios-app", ingress: "tailscale" });
       telemetry.tally("prompt_answers");
@@ -632,9 +618,8 @@ describe("daily active message", () => {
   });
 
   test("an older build's settings snapshot is not sent: it waits for a page to tell them again", async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-    dirs.push(stateDir);
-    writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: true, notice_seen_at: "2026-10-01T00:00:00.000Z", notice_version: NOTICE_VERSION, reported_version: "0.4.0", settings: settingsSnapshot({ theme: "dark" }), active: [], usage_after_notice: true, counts: [] }));
+    const stateDir = newDir();
+    writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ ...reported, reported_version: "0.4.0", settings: settingsSnapshot({ theme: "dark" }), active: [], usage_after_notice: true, counts: [] }));
     const { telemetry, sent } = setup({ stateDir });
     expect(telemetry.status().next).toMatchObject({ event: "update", previous_version: "0.4.0", settings: null });
     telemetry.change({ settings: settingsSnapshot({ theme: "light" }), generation: 0 });
@@ -643,9 +628,8 @@ describe("daily active message", () => {
   });
 
   test("a start with sending forbidden is an off: a later update names no version from before it, and settings told then are not kept", async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-    dirs.push(stateDir);
-    writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: true, notice_seen_at: "2026-10-01T00:00:00.000Z", notice_version: NOTICE_VERSION, reported_version: "0.4.1", settings: null, active: [], usage_after_notice: true, visits_after_notice: true, counts: [] }));
+    const stateDir = newDir();
+    writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ ...reported, active: [], usage_after_notice: true, visits_after_notice: true, counts: [] }));
     const blocked = setup({ stateDir, env: { OVIS_TELEMETRY: "0" } });
     expect((await handleTelemetryRequest(telemetryPost({ settings: settingsSnapshot({ theme: "light" }) }), blocked.telemetry)).status).toBe(200);
     expect(savedFile(stateDir).settings).toBeNull();
@@ -654,9 +638,8 @@ describe("daily active message", () => {
   });
 
   test("an install event answered after another server's off and on does not count as reported", async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-    dirs.push(stateDir);
-    writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: true, notice_seen_at: "2026-10-01T00:00:00.000Z", notice_version: NOTICE_VERSION, reported_version: "0.4.0", settings: null, active: [], usage_after_notice: true, visits_after_notice: true, counts: [] }));
+    const stateDir = newDir();
+    writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ ...reported, reported_version: "0.4.0", active: [], usage_after_notice: true, visits_after_notice: true, counts: [] }));
     const sent: TelemetryEvent[] = [];
     const telemetry = new Telemetry({
       stateDir, version: "0.4.1", env: {}, url: "https://telemetry.test/v1/events", activeUrl: TEST_ACTIVE_URL, platform: "linux", arch: "x64", noticeGraceMs: 0, now: () => Date.parse("2026-10-08T12:00:00Z"),
@@ -676,8 +659,7 @@ describe("daily active message", () => {
   });
 
   test("a write from before another server's off neither lowers its counter nor brings its days back", async () => {
-    const { telemetry, stateDir } = setup({ grace: 600_000 });
-    seen(telemetry);
+    const { telemetry, stateDir } = setupAfterNotice({ grace: 600_000 });
     await telemetry.active(panes("claude"));
     const before = savedFile(stateDir).forgotten;
     setup({ stateDir }).telemetry.change({ enabled: false });
@@ -687,11 +669,10 @@ describe("daily active message", () => {
   });
 
   test("a 0.5.4 file's delivered day is cut back to what was delivered: what was added after it is not sent", async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-    dirs.push(stateDir);
+    const stateDir = newDir();
     const sentUsage = { ...emptyUsage(), surfaces: ["browser"] };
     writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({
-      install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: true, notice_seen_at: "2026-10-01T00:00:00.000Z", notice_version: NOTICE_VERSION, reported_version: "0.4.1", settings: null, usage_after_notice: true, counts: [],
+      ...reported, usage_after_notice: true, counts: [],
       active: [{ day: "2026-10-08", harnesses: ["claude", "codex"], sent: ["claude"], visited: true, usage: { ...emptyUsage(), surfaces: ["browser", "ios-app"], prompt_answers: 3 }, sent_usage: sentUsage, wire_usage: sentUsage, sent_at: Date.parse("2026-10-08T09:00:00Z") }],
     }));
     const { telemetry, actives } = setup({ stateDir });
@@ -702,8 +683,7 @@ describe("daily active message", () => {
   });
 
   test("a start with sending forbidden whose deletion cannot be written removes the state file instead", async () => {
-    const { telemetry, stateDir } = setup({ grace: 600_000 });
-    seen(telemetry);
+    const { telemetry, stateDir } = setupAfterNotice({ grace: 600_000 });
     await telemetry.active(panes("claude"));
     mkdirSync(join(stateDir, `telemetry.json.${process.pid}.tmp`));
     const errors = spyOn(console, "error").mockImplementation(() => {});
@@ -712,8 +692,7 @@ describe("daily active message", () => {
   });
 
   test("settings told with a generation from before an off the page did not hear are not kept, nor any that name none", async () => {
-    const { telemetry, stateDir } = setup({ grace: 600_000 });
-    seen(telemetry);
+    const { telemetry, stateDir } = setupAfterNotice({ grace: 600_000 });
     expect(telemetry.status().counts_generation).toBe(0);
     telemetry.change({ enabled: false });
     telemetry.change({ enabled: true });
@@ -728,8 +707,7 @@ describe("daily active message", () => {
   });
 
   test("a 0.5.4 file that is off with days and a snapshot holds none of them after one start", async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-    dirs.push(stateDir);
+    const stateDir = newDir();
     const day = { day: "2026-10-08", harnesses: ["claude"], sent: null, visited: true, usage: emptyUsage(), sent_usage: null, wire_usage: null, sent_at: null };
     writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: false, notice_seen_at: "2026-10-01T00:00:00.000Z", notice_version: NOTICE_VERSION, reported_version: "0.4.1", settings: settingsSnapshot(), usage_after_notice: true, active: [day], counts: [{ day: "2026-10-08", version: "0.4.1", narrow: null, wide: { counts: { chat_send: 2 }, shown: [] } }] }));
     setup({ stateDir });
@@ -737,8 +715,7 @@ describe("daily active message", () => {
   });
 
   test("a marked file left off with a snapshot (a stop between the mark and the cleaned write) holds none after one start", async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-    dirs.push(stateDir);
+    const stateDir = newDir();
     writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: true, notice_seen_at: "2026-10-01T00:00:00.000Z", notice_version: NOTICE_VERSION, reported_version: "0.4.1", replaced_forgotten: false, forgotten: 0, visits_after_notice: true, settings: settingsSnapshot(), usage_after_notice: true, active: [], counts: [] }));
     writeFileSync(join(stateDir, "telemetry-off"), "");
     setup({ stateDir });
@@ -746,8 +723,7 @@ describe("daily active message", () => {
   });
 
   test("an off another server makes while this server applies an on wins: the on writes nothing and leaves the mark", () => {
-    const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-    dirs.push(stateDir);
+    const stateDir = newDir();
     writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: true, notice_seen_at: null, notice_version: NOTICE_VERSION, reported_version: "0.4.1", replaced_forgotten: false, forgotten: 0, visits_after_notice: true, settings: null, usage_after_notice: true, active: [], counts: [] }));
     let offAtClock = false;
     const telemetry = new Telemetry({
@@ -768,8 +744,7 @@ describe("daily active message", () => {
   });
 
   test("a lock another live server holds keeps a count out, but an off still goes and nothing is sent after it", async () => {
-    const { telemetry, actives, stateDir } = setup({ grace: 600_000 });
-    seen(telemetry);
+    const { telemetry, actives, stateDir } = setupAfterNotice({ grace: 600_000 });
     await telemetry.active(panes("claude"));
     writeFileSync(join(stateDir, "telemetry.lock"), `${process.ppid} ${Date.now()}`);
     const errors = spyOn(console, "error").mockImplementation(() => {});
@@ -787,53 +762,32 @@ describe("daily active message", () => {
     expect(actives).toEqual([]);
   });
 
-  test("a lock whose server is gone, this process's own from an earlier run, one never given a pid, or one held for minutes is taken over; a live holder's is not", () => {
-    {
-      const { telemetry, stateDir } = setup({ grace: 600_000 });
-      seen(telemetry);
-      void telemetry.active(panes("claude"));
-      writeFileSync(join(stateDir, "telemetry.lock"), `${process.ppid} ${Date.now() - 60_000}`);
-      const errors = spyOn(console, "error").mockImplementation(() => {});
-      try { telemetry.tally("prompt_answers"); } finally { errors.mockRestore(); }
-      expect(savedFile(stateDir).active[0].usage.prompt_answers).toBe(0);
-      expect(existsSync(join(stateDir, "telemetry.lock"))).toBe(true);
-    }
-    {
-      const { telemetry, stateDir } = setup({ grace: 600_000 });
-      seen(telemetry);
-      void telemetry.active(panes("claude"));
-      writeFileSync(join(stateDir, "telemetry.lock"), "");
-      const errors = spyOn(console, "error").mockImplementation(() => {});
-      try { telemetry.tally("prompt_answers"); } finally { errors.mockRestore(); }
-      expect(savedFile(stateDir).active[0].usage.prompt_answers).toBe(0);
-    }
-    for (const lock of [`${process.pid} ${Date.now()} earlier-run`, `${process.ppid} ${Date.now() - 10 * 60_000}`]) {
-      const { telemetry, stateDir } = setup({ grace: 600_000 });
-      seen(telemetry);
+  test("takes over a stale or abandoned lock and leaves live or newly created locks alone", () => {
+    const now = Date.now();
+    for (const [description, contents, age, busy] of [
+      ["live", `${process.ppid} ${now - 60_000}`, 0, true],
+      ["just created", "", 0, true],
+      ["earlier run", `${process.pid} ${now} earlier-run`, 0, false],
+      ["expired", `${process.ppid} ${now - 600_000}`, 600_000, false],
+      ["dead", `999999999 ${now}`, 0, false],
+      ["malformed", "garbage", 60_000, false],
+    ] as const) {
+      const { telemetry, stateDir } = setupAfterNotice({ grace: 600_000 });
       void telemetry.active(panes("claude"));
       const file = join(stateDir, "telemetry.lock");
-      writeFileSync(file, lock);
-      if (lock.startsWith(`${process.ppid} `)) utimesSync(file, new Date(Date.now() - 10 * 60_000), new Date(Date.now() - 10 * 60_000));
-      telemetry.tally("prompt_answers");
-      expect(savedFile(stateDir).active[0].usage.prompt_answers).toBe(1);
-      expect(existsSync(file)).toBe(false);
-    }
-    for (const lock of [`999999999 ${Date.now()}`, "garbage"]) {
-      const { telemetry, stateDir } = setup({ grace: 600_000 });
-      seen(telemetry);
-      void telemetry.active(panes("claude"));
-      const file = join(stateDir, "telemetry.lock");
-      writeFileSync(file, lock);
-      if (lock === "garbage") utimesSync(file, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
-      telemetry.tally("prompt_answers");
-      expect(savedFile(stateDir).active[0].usage.prompt_answers).toBe(1);
-      expect(existsSync(file)).toBe(false);
+      writeFileSync(file, contents);
+      if (age) utimesSync(file, new Date(now - age), new Date(now - age));
+      if (busy) {
+        using _errors = spyOn(console, "error").mockImplementation(() => {});
+        telemetry.tally("prompt_answers");
+      } else telemetry.tally("prompt_answers");
+      expect(savedFile(stateDir).active[0].usage.prompt_answers, description).toBe(busy ? 0 : 1);
+      expect(existsSync(file), description).toBe(busy);
     }
   });
 
   test("a lock another server holds for a moment is waited for", async () => {
-    const { telemetry, stateDir } = setup({ grace: 600_000 });
-    seen(telemetry);
+    const { telemetry, stateDir } = setupAfterNotice({ grace: 600_000 });
     await telemetry.active(panes("claude"));
     const file = join(stateDir, "telemetry.lock");
     const child = Bun.spawn(["bun", "-e", `const fs = require("node:fs"); fs.writeFileSync(${JSON.stringify(file)}, process.pid + " " + Date.now(), { flag: "wx" }); console.log("HELD"); setTimeout(() => fs.rmSync(${JSON.stringify(file)}), 40);`], { stdout: "pipe" });
@@ -845,8 +799,7 @@ describe("daily active message", () => {
   });
 
   test("a server removes only the lock it took, not one another server holds since", () => {
-    const { telemetry, stateDir } = setup({ grace: 600_000 });
-    seen(telemetry);
+    const { telemetry, stateDir } = setupAfterNotice({ grace: 600_000 });
     const file = join(stateDir, "telemetry.lock");
     (telemetry as unknown as { locked<T>(section: () => T, busy: () => T): T }).locked(() => { writeFileSync(file, `${process.ppid} ${Date.now()} other`); }, () => undefined);
     expect(readFileSync(file, "utf8")).toContain("other");
@@ -854,8 +807,7 @@ describe("daily active message", () => {
   });
 
   test("a section whose lock was taken over while it held it writes nothing back", async () => {
-    const { telemetry, stateDir } = setup({ grace: 600_000 });
-    seen(telemetry);
+    const { telemetry, stateDir } = setupAfterNotice({ grace: 600_000 });
     await telemetry.active(panes("claude"));
     const file = join(stateDir, "telemetry.lock");
     const errors = spyOn(console, "error").mockImplementation(() => {});
@@ -873,8 +825,7 @@ describe("daily active message", () => {
   });
 
   test("an off is marked before it waits for another server's lock, so that server's next send already finds it", async () => {
-    const { telemetry, stateDir } = setup({ grace: 600_000 });
-    seen(telemetry);
+    const { telemetry, stateDir } = setupAfterNotice({ grace: 600_000 });
     const lock = join(stateDir, "telemetry.lock");
     const off = join(stateDir, "telemetry-off");
     const child = Bun.spawn(["bun", "-e", `const fs = require("node:fs"); fs.writeFileSync(${JSON.stringify(lock)}, process.pid + " " + Date.now(), { flag: "wx" }); console.log("HELD"); const start = Date.now(); let seen = false; while (Date.now() - start < 150) { if (fs.existsSync(${JSON.stringify(off)})) { seen = true; break; } Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2); } console.log(seen ? "SEEN" : "NOT"); fs.rmSync(${JSON.stringify(lock)});`], { stdout: "pipe" });
@@ -902,9 +853,8 @@ describe("daily active message", () => {
     expect(existsSync(join(stateDir, "telemetry.lock"))).toBe(false);
   });
 
-  test("(k) an install that was never visited sends no active message", async () => {
-    const { telemetry, actives, sent } = setup();
-    seen(telemetry);
+  test("an install that was never visited sends no active message", async () => {
+    const { telemetry, actives, sent } = setupAfterNotice();
     telemetry.change({ enabled: false });
     telemetry.change({ enabled: true });
     await settled();
@@ -912,9 +862,8 @@ describe("daily active message", () => {
     expect(sent.map((event) => event.event)).toEqual(["install"]);
   });
 
-  test("(l) a visit held by the grace across midnight is delivered for its own day", async () => {
-    const { telemetry, actives, clock, nextActive, fireTimer } = setup({ grace: 600_000, now: "2026-10-08T23:55:00Z" });
-    seen(telemetry);
+  test("a visit held by the grace across midnight is delivered for its own day", async () => {
+    const { telemetry, actives, clock, nextActive, fireTimer } = setupAfterNotice({ grace: 600_000, now: "2026-10-08T23:55:00Z" });
     clock.now = Date.parse("2026-10-08T23:56:00Z");
     await telemetry.active(panes("claude"));
     clock.now = Date.parse("2026-10-09T00:07:00Z");
@@ -926,9 +875,8 @@ describe("daily active message", () => {
     expect(telemetry.status().active).toMatchObject({ day: "2026-10-09", harnesses: [] });
   });
 
-  test("(m) an undelivered day older than ACTIVE_LATE_DAYS is dropped and never sent", async () => {
-    const { telemetry, actives, clock, stateDir } = setup({ grace: ACTIVE_LATE_DAYS * 86_400_000 });
-    seen(telemetry);
+  test("an undelivered day older than ACTIVE_LATE_DAYS is dropped and never sent", async () => {
+    const { telemetry, actives, clock, stateDir } = setupAfterNotice({ grace: ACTIVE_LATE_DAYS * 86_400_000 });
     await telemetry.active(panes("claude"));
     clock.now += 86_400_000;
     await telemetry.active(panes("codex"));
@@ -939,9 +887,8 @@ describe("daily active message", () => {
     expect(savedFile(stateDir).active.map((entry: { day: string }) => entry.day)).toEqual(["2026-10-09"]);
   });
 
-  test("(n) agents read after midnight still count for the day of the visit", async () => {
-    const { telemetry, actives, clock } = setup({ now: "2026-10-08T23:59:59Z" });
-    seen(telemetry);
+  test("agents read after midnight still count for the day of the visit", async () => {
+    const { telemetry, actives, clock } = setupAfterNotice({ now: "2026-10-08T23:59:59Z" });
     const agents = Promise.withResolvers<VisitPane[]>();
     const visit = telemetry.active(agents.promise);
     clock.now = Date.parse("2026-10-09T00:00:05Z");
@@ -951,9 +898,8 @@ describe("daily active message", () => {
     expect(telemetry.status().active).toMatchObject({ day: "2026-10-09", harnesses: [] });
   });
 
-  test("(p) a visit whose panes are read across an off and an on is not kept, and nothing of it is sent", async () => {
-    const { telemetry, actives, stateDir } = setup({ grace: 600_000 });
-    seen(telemetry);
+  test("a visit whose panes are read across an off and an on is not kept, and nothing of it is sent", async () => {
+    const { telemetry, actives, stateDir } = setupAfterNotice({ grace: 600_000 });
     const agents = Promise.withResolvers<VisitPane[]>();
     const visit = telemetry.active(agents.promise);
     expect(savedFile(stateDir).active).toHaveLength(1);
@@ -966,19 +912,17 @@ describe("daily active message", () => {
     expect(actives).toEqual([]);
   });
 
-  test("(o) a pane read that fails still counts the visit", async () => {
-    const { telemetry, actives, stateDir } = setup();
-    seen(telemetry);
+  test("a pane read that fails still counts the visit", async () => {
+    const { telemetry, actives, stateDir } = setupAfterNotice();
     await telemetry.active(Promise.reject(new Error("herdr down")));
     expect(actives.map((active) => [active.day, active.harnesses])).toEqual([["2026-10-08", []]]);
     expect(savedFile(stateDir).active).toEqual([{ day: "2026-10-08", harnesses: [], sent: [], visited: true, usage: emptyUsage(), sent_usage: emptyUsage(), wire_usage: emptyUsage(), sent_at: expect.any(Number), answer_counts: {} }]);
   });
 
   test("an unreadable active list in the state file is read as no visits", async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-    dirs.push(stateDir);
+    const stateDir = newDir();
     writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({
-      install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: true, notice_seen_at: "2026-10-01T00:00:00.000Z", notice_version: NOTICE_VERSION, reported_version: "0.4.1", settings: null,
+      ...reported,
       active: [{ day: "yesterday", harnesses: [], sent: null }, { day: "2026-10-07", harnesses: ["pi", "claude"], sent: null }, { day: "2026-10-07", harnesses: ["cursor"], sent: null }, { day: "2026-10-08", harnesses: ["claude"], sent: ["claude"] }],
     }));
     const { telemetry, actives } = setup({ stateDir });
@@ -991,8 +935,7 @@ describe("daily active message", () => {
 describe("daily usage", () => {
   const tap = () => new Request("http://localhost/api/telemetry", { method: "POST", headers: { "content-type": "application/json", "x-herdr-update": "1" }, body: JSON.stringify({ alert_opened: true }) });
   test("a visit names its kind of screen and way in, and the day's message carries them sorted, once each", async () => {
-    const { telemetry, actives, clock } = setup();
-    seen(telemetry);
+    const { telemetry, actives, clock } = setupAfterNotice();
     await telemetry.active(panes("claude"), { surface: "mobile-pwa", ingress: "tailscale" });
     await telemetry.active(panes("claude"), { surface: "browser", ingress: "local" });
     await telemetry.active(panes("claude"), { surface: "mobile-pwa", ingress: "tailscale" });
@@ -1005,8 +948,7 @@ describe("daily usage", () => {
   });
 
   test("today's usage goes at most once an hour, with the next visit after it: a new screen, way in, agent or tap sends no fresher usage", async () => {
-    const { telemetry, actives, clock } = setup();
-    seen(telemetry);
+    const { telemetry, actives, clock } = setupAfterNotice();
     await telemetry.active(panes("claude"), { surface: "browser", ingress: "local" });
     clock.now += 1_000;
     telemetry.tally("prompt_answers");
@@ -1032,15 +974,13 @@ describe("daily usage", () => {
 
   test("usage that went out without its answer still holds the hour, across a restart: a retry carries what went", async () => {
     for (const restart of [false, true]) {
-      const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-      dirs.push(stateDir);
+      const stateDir = newDir();
       const bodies: TelemetryActive[] = [];
       const lost = (async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
         if (String(url) === TEST_ACTIVE_URL) bodies.push(JSON.parse(String(init?.body)) as TelemetryActive);
         throw new Error("connection reset");
       }) as typeof fetch;
-      const first = setup({ stateDir, fetch: lost });
-      seen(first.telemetry);
+      const first = setupAfterNotice({ stateDir, fetch: lost });
       await first.telemetry.active(panes("claude"), { surface: "browser", ingress: "local" });
       const later = restart ? setup({ stateDir, fetch: lost, now: "2026-10-08T12:00:01Z" }) : first;
       if (!restart) later.clock.now += 1_000;
@@ -1054,8 +994,7 @@ describe("daily usage", () => {
   });
 
   test("a state file that cannot be written just before a message goes stops only that try: the next visit sends", async () => {
-    const { telemetry, actives, stateDir, clock, fireTimer } = setup({ grace: 60_000 });
-    seen(telemetry);
+    const { telemetry, actives, stateDir, clock, fireTimer } = setupAfterNotice({ grace: 60_000 });
     await telemetry.active(panes("claude"));
     clock.now += 60_000;
     const temp = join(stateDir, `telemetry.json.${process.pid}.tmp`);
@@ -1076,8 +1015,7 @@ describe("daily usage", () => {
         if (lose) throw new Error("connection reset");
         return new Response(null, { status: 204 });
       }) as typeof fetch;
-      const { telemetry, clock } = setup({ fetch: receiver, now: "2026-10-08T23:59:59Z" });
-      seen(telemetry);
+      const { telemetry, clock } = setupAfterNotice({ fetch: receiver, now: "2026-10-08T23:59:59Z" });
       await telemetry.active(panes("claude"));
       telemetry.tally("prompt_answers");
       clock.now += 1_000;
@@ -1092,8 +1030,7 @@ describe("daily usage", () => {
   });
 
   test("fresh usage goes only with a visit: a settings change or a late notice timer past the hour sends none", async () => {
-    const { telemetry, actives, clock, fireTimer } = setup({ grace: 60_000 });
-    seen(telemetry);
+    const { telemetry, actives, clock, fireTimer } = setupAfterNotice({ grace: 60_000 });
     await telemetry.active(panes("claude"));
     clock.now += 60_000;
     fireTimer();
@@ -1110,8 +1047,7 @@ describe("daily usage", () => {
 
   test("nothing of the day's usage is kept before the current notice, on a new install or after an older notice", async () => {
     for (const older of [null, NOTICE_VERSION - 1]) {
-      const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-      dirs.push(stateDir);
+      const stateDir = newDir();
       if (older !== null) {
         writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: true, notice_seen_at: "2026-10-01T00:00:00.000Z", notice_version: older, reported_version: "0.4.1", settings: null, active: [] }));
       }
@@ -1122,8 +1058,7 @@ describe("daily usage", () => {
       expect((await handleTelemetryRequest(tap(), before.telemetry)).status).toBe(200);
       expect(existsSync(join(stateDir, "telemetry.json")) ? savedFile(stateDir).active : []).toEqual([]);
       // after a restart and the notice, the day goes out without anything counted before it
-      const after = setup({ stateDir });
-      seen(after.telemetry);
+      const after = setupAfterNotice({ stateDir });
       await after.telemetry.active(panes("claude"));
       expect(after.actives.map((active) => [active.harnesses, active.usage])).toEqual([[["claude"], { ...emptyUsage(), agents: seenAgents({ claude: 1 }) }]]);
       expect(before.actives).toEqual([]);
@@ -1131,11 +1066,10 @@ describe("daily usage", () => {
   });
 
   test("usage a build before the notice rule kept is dropped once, and sends nothing for it", async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-    dirs.push(stateDir);
+    const stateDir = newDir();
     const kept = { surfaces: ["ios-app"], ingress: ["tailscale"], prompt_answers: 3, alerts_delivered: 2, alerts_opened: 1 };
     writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({
-      install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: true, notice_seen_at: "2026-10-01T00:00:00.000Z", notice_version: NOTICE_VERSION, reported_version: "0.4.1", settings: null,
+      ...reported,
       active: [
         { day: "2026-10-06", harnesses: [], sent: null, visited: false, usage: { ...emptyUsage(), alerts_delivered: 1 }, sent_usage: null, sent_at: null },
         { day: "2026-10-07", harnesses: ["claude"], sent: ["claude"], visited: true, usage: { ...kept, prompt_answers: 5 }, sent_usage: kept, sent_at: Date.parse("2026-10-07T09:00:00Z") },
@@ -1151,8 +1085,7 @@ describe("daily usage", () => {
   });
 
   test("a day's last counts go out with the next day's visit, under their own day", async () => {
-    const { telemetry, actives, clock } = setup();
-    seen(telemetry);
+    const { telemetry, actives, clock } = setupAfterNotice();
     await telemetry.active(panes("claude"));
     telemetry.tally("alerts_delivered");
     telemetry.tally("alerts_opened");
@@ -1164,8 +1097,7 @@ describe("daily usage", () => {
   });
 
   test("a count on a day the app is not opened is kept for that day's visit and never sent alone", async () => {
-    const { telemetry, actives, clock, stateDir } = setup();
-    seen(telemetry);
+    const { telemetry, actives, clock, stateDir } = setupAfterNotice();
     telemetry.tally("alerts_delivered");
     await settled();
     expect(actives).toEqual([]);
@@ -1175,8 +1107,7 @@ describe("daily usage", () => {
     clock.now += 86_400_000;
     await telemetry.active(panes());
     expect(actives.map((active) => active.day)).toEqual(["2026-10-10"]);
-    const later = setup();
-    seen(later.telemetry);
+    const later = setupAfterNotice();
     later.telemetry.tally("alerts_opened");
     await later.telemetry.active(panes("claude"), { surface: "ios-app" });
     expect(later.actives.map((active) => active.usage)).toEqual([{ ...emptyUsage(), surfaces: ["ios-app"], alerts_opened: 1, agents: seenAgents({ claude: 1 }) }]);
@@ -1191,18 +1122,16 @@ describe("daily usage", () => {
     blocked.telemetry.tally("prompt_answers");
     expect(savedFile(blocked.stateDir).active ?? []).toEqual([]);
 
-    const { telemetry, stateDir } = setup();
-    seen(telemetry);
+    const { telemetry, stateDir } = setupAfterNotice();
     writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ ...savedFile(stateDir), active: [{ day: "2026-10-08", harnesses: [], sent: null, visited: true, usage: { ...emptyUsage(), prompt_answers: TELEMETRY_COUNT_MAX }, sent_usage: null, sent_at: null }] }));
     telemetry.tally("prompt_answers");
     expect(telemetry.status().active.usage.prompt_answers).toBe(TELEMETRY_COUNT_MAX);
   });
 
   test("a state file from before usage keeps its delivered days delivered", async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-    dirs.push(stateDir);
+    const stateDir = newDir();
     writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({
-      install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: true, notice_seen_at: "2026-10-01T00:00:00.000Z", notice_version: NOTICE_VERSION, reported_version: "0.4.1", settings: null,
+      ...reported,
       active: [{ day: "2026-10-07", harnesses: ["claude"], sent: ["claude"] }, { day: "2026-10-08", harnesses: ["claude"], sent: ["claude"] }],
     }));
     const { telemetry, actives } = setup({ stateDir });
@@ -1219,8 +1148,7 @@ describe("daily usage", () => {
   });
 
   test("an oversized change is refused, announced or measured, and counts nothing", async () => {
-    const { telemetry } = setup();
-    seen(telemetry);
+    const { telemetry } = setupAfterNotice();
     const change = (body: string, headers: Record<string, string> = {}) => new Request("http://localhost/api/telemetry", { method: "POST", headers: { "content-type": "application/json", "x-herdr-update": "1", ...headers }, body });
     expect((await handleTelemetryRequest(change(JSON.stringify({ alert_opened: true }), { "content-length": "100000" }), telemetry)).status).toBe(413);
     expect((await handleTelemetryRequest(change(`${" ".repeat(20_000)}${JSON.stringify({ alert_opened: true })}`), telemetry)).status).toBe(413);
@@ -1230,8 +1158,7 @@ describe("daily usage", () => {
   });
 
   test("POST alert_opened counts a tap and nothing else, and takes only true", async () => {
-    const { telemetry } = setup();
-    seen(telemetry);
+    const { telemetry } = setupAfterNotice();
     const post = (body: unknown) => new Request("http://localhost/api/telemetry", { method: "POST", headers: { "content-type": "application/json", "x-herdr-update": "1" }, body: JSON.stringify(body) });
     expect((await handleTelemetryRequest(post({ alert_opened: false }), telemetry)).status).toBe(400);
     expect((await handleTelemetryRequest(post({ alert_opened: 1 }), telemetry)).status).toBe(400);
@@ -1304,8 +1231,7 @@ describe("another server on the same state directory", () => {
   });
 
   test("an on told while another server's off is marked but not written keeps no settings", () => {
-    const { telemetry, stateDir } = setup();
-    seen(telemetry);
+    const { telemetry, stateDir } = setupAfterNotice();
     const generation = telemetry.status().counts_generation!;
     // the other server's off has marked, and is paused before it writes telemetry.json
     writeFileSync(join(stateDir, "telemetry-off"), "paused off");
@@ -1314,40 +1240,24 @@ describe("another server on the same state directory", () => {
     expect(savedFile(stateDir).settings).toBeNull();
   });
 
-  test("a write made while another server's off is marked but not written keeps no settings from before it", async () => {
+  test.each(["write", "startup"])("discards pre-opt-out settings when a second server sees the mark on %s", async action => {
     const { telemetry, sent, clock, stateDir } = setup({ grace: 60_000 });
-    const observer = setup({ stateDir, grace: 60_000 });
+    const writer = action === "write" ? setup({ stateDir, grace: 60_000 }).telemetry : telemetry;
     const snapshot = settingsSnapshot({ theme: "light" });
-    observer.telemetry.change({ notice_seen: true, notice_version: NOTICE_VERSION, settings: snapshot, generation: 0 });
-    const generation = telemetry.status().counts_generation!;
-    // the other server's off marked, and its server went before it wrote telemetry.json
-    writeFileSync(join(stateDir, "telemetry-off"), "an off never written");
-    observer.telemetry.change({ settings: snapshot, generation });
-    clock.now += 60_000;
-    // a page that never heard the off turns the counts on with the counter from before it
-    telemetry.change({ enabled: true, settings: snapshot, generation });
-    await telemetry.report();
-    observer.telemetry.stop();
-    expect(sent.map((event) => event.settings)).toEqual([null]);
-  });
-
-  test("a server started while another server's off is marked but not written keeps no settings from before it", async () => {
-    const { telemetry, sent, clock, stateDir } = setup({ grace: 60_000 });
-    const snapshot = settingsSnapshot({ theme: "light" });
-    telemetry.change({ notice_seen: true, notice_version: NOTICE_VERSION, settings: snapshot, generation: 0 });
+    writer.change({ notice_seen: true, notice_version: NOTICE_VERSION, settings: snapshot, generation: 0 });
     const generation = telemetry.status().counts_generation!;
     writeFileSync(join(stateDir, "telemetry-off"), "an off never written");
-    // its start writes telemetry.json without the settings the off dropped
-    setup({ stateDir, grace: 60_000 });
+    if (action === "write") writer.change({ settings: snapshot, generation });
+    else setup({ stateDir, grace: 60_000 });
     clock.now += 60_000;
     telemetry.change({ enabled: true, settings: snapshot, generation });
     await telemetry.report();
-    expect(sent.map((event) => event.settings)).toEqual([null]);
+    writer.stop();
+    expect(sent.map(event => event.settings)).toEqual([null]);
   });
 
   test("an off another server marked and never wrote is counted though the file already says off", async () => {
-    const { telemetry, sent, clock, stateDir } = setup({ grace: 60_000 });
-    seen(telemetry);
+    const { telemetry, sent, clock, stateDir } = setupAfterNotice({ grace: 60_000 });
     const generation = telemetry.change({ enabled: false }).counts_generation!;
     offNeverWritten(setup({ stateDir }).telemetry, stateDir);
     // a page that heard the first off and not the second turns the counts on
@@ -1358,8 +1268,7 @@ describe("another server on the same state directory", () => {
   });
 
   test("a page that heard the counter while one off was marked and not written keeps nothing past a second such off", async () => {
-    const { telemetry, sent, clock, stateDir } = setup({ grace: 60_000 });
-    seen(telemetry);
+    const { telemetry, sent, clock, stateDir } = setupAfterNotice({ grace: 60_000 });
     offNeverWritten(setup({ stateDir }).telemetry, stateDir);
     const generation = telemetry.status().counts_generation!;
     offNeverWritten(setup({ stateDir }).telemetry, stateDir);
@@ -1385,8 +1294,7 @@ describe("another server on the same state directory", () => {
   });
 
   test("an off's last mark that lands after another off's first one does not bring back the generation heard before it", async () => {
-    const { telemetry, sent, clock, stateDir } = setup({ grace: 60_000 });
-    seen(telemetry);
+    const { telemetry, sent, clock, stateDir } = setupAfterNotice({ grace: 60_000 });
     const off = join(stateDir, "telemetry-off");
     const generation = telemetry.change({ enabled: false }).counts_generation!;
     const heardMark = readFileSync(off, "utf8");
@@ -1417,8 +1325,7 @@ describe("another server on the same state directory", () => {
   });
 
   test("a page that heard an off turns the counts on with its settings, and the generation it hears grows with each off", async () => {
-    const { telemetry, sent, clock } = setup({ grace: 60_000 });
-    seen(telemetry);
+    const { telemetry, sent, clock } = setupAfterNotice({ grace: 60_000 });
     const before = telemetry.status().counts_generation!;
     const generation = telemetry.change({ enabled: false }).counts_generation!;
     const snapshot = settingsSnapshot({ theme: "light" });
@@ -1472,8 +1379,7 @@ describe("another server on the same state directory", () => {
   });
 
   test("an older off's mark that lands late over a newer unwritten one still counts that newer off", async () => {
-    const { telemetry, sent, clock, stateDir } = setup({ grace: 60_000 });
-    seen(telemetry);
+    const { telemetry, sent, clock, stateDir } = setupAfterNotice({ grace: 60_000 });
     const off = join(stateDir, "telemetry-off");
     // a server's off writes its first mark and goes before the rename lands
     let late = "";
@@ -1497,8 +1403,7 @@ describe("another server on the same state directory", () => {
   });
 
   test("an off whose first mark lands after another server's off took the same counter counts past it", async () => {
-    const { telemetry, sent, clock, stateDir } = setup({ grace: 60_000 });
-    seen(telemetry);
+    const { telemetry, sent, clock, stateDir } = setupAfterNotice({ grace: 60_000 });
     const late = setup({ stateDir });
     const off = join(stateDir, "telemetry-off");
     const renameSync = fs.renameSync;
@@ -1702,8 +1607,7 @@ describe("another server on the same state directory", () => {
 
   for (const call of ["tally", "active"] as const) {
     test(`turning the counts off while another server is midway through a ${call === "tally" ? "count" : "visit"} keeps them off, and nothing is sent`, async () => {
-      const { telemetry, actives, stateDir } = setup();
-      seen(telemetry);
+      const { telemetry, actives, stateDir } = setupAfterNotice();
       const writer = await pausedWriter(stateDir, call === "tally" ? "telemetry.tally(\"prompt_answers\");" : "await telemetry.active([{ agent: \"claude\" }]);");
       try {
         expect(await writer.next()).toBe("PAUSED");
@@ -1742,10 +1646,9 @@ describe("another server on the same state directory", () => {
   });
 
   test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("an older build's off that could not be marked at start is marked at the next read", () => {
-    const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-    dirs.push(stateDir);
+    const stateDir = newDir();
     const file = join(stateDir, "telemetry.json");
-    const older = { install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: false, notice_seen_at: "2026-10-01T00:00:00.000Z", notice_version: NOTICE_VERSION, reported_version: "0.4.1", settings: null, active: [] };
+    const older = { ...reported, enabled: false, active: [] };
     writeFileSync(file, JSON.stringify(older));
     chmodSync(stateDir, 0o500);
     const telemetry = (() => { try { return setup({ stateDir }).telemetry; } finally { chmodSync(stateDir, 0o700); } })();
@@ -1755,10 +1658,9 @@ describe("another server on the same state directory", () => {
   });
 
   test("a switch an older build turned off stays off when a late write of the state file says on", () => {
-    const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-    dirs.push(stateDir);
+    const stateDir = newDir();
     const file = join(stateDir, "telemetry.json");
-    const older = { install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: false, notice_seen_at: "2026-10-01T00:00:00.000Z", notice_version: NOTICE_VERSION, reported_version: "0.4.1", settings: null, active: [] };
+    const older = { ...reported, enabled: false, active: [] };
     writeFileSync(file, JSON.stringify(older));
     const { telemetry } = setup({ stateDir });
     expect(telemetry.status().enabled).toBe(false);
@@ -1767,8 +1669,7 @@ describe("another server on the same state directory", () => {
   });
 
   test("days still to send stop going once another server turns the counts off", async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-    dirs.push(stateDir);
+    const stateDir = newDir();
     const days: string[] = [];
     const { telemetry, clock } = setup({
       grace: 129_600_000,
@@ -1792,8 +1693,7 @@ describe("another server on the same state directory", () => {
   });
 
   test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("a state directory that cannot be read sends nothing, even with the counts on in memory", async () => {
-    const { telemetry, sent, actives, clock, stateDir, fireTimer } = setup({ grace: 60_000 });
-    seen(telemetry);
+    const { telemetry, sent, actives, clock, stateDir, fireTimer } = setupAfterNotice({ grace: 60_000 });
     await telemetry.active(panes("claude"));
     clock.now += 60_000;
     chmodSync(stateDir, 0o000);
@@ -1823,8 +1723,7 @@ describe("another server on the same state directory", () => {
   });
 
   test("an install event held back by an off marked just before it goes is sent once the counts are on again", async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-    dirs.push(stateDir);
+    const stateDir = newDir();
     writeFileSync(join(stateDir, "telemetry.json"), JSON.stringify({ install_id: "0b5f3c2e-8a51-4c47-9d0e-3f6a2b1c9e84", enabled: true, notice_seen_at: "2026-10-01T00:00:00.000Z", notice_version: NOTICE_VERSION, reported_version: null, settings: null, active: [] }));
     const sent: TelemetryEvent[] = [];
     let markAtClock = false;
@@ -1848,8 +1747,7 @@ describe("another server on the same state directory", () => {
   });
 
   test("turning the counts on again from either server turns them on", async () => {
-    const first = setup();
-    seen(first.telemetry);
+    const first = setupAfterNotice();
     first.telemetry.change({ enabled: false });
     const second = setup({ stateDir: first.stateDir });
     expect(second.telemetry.status().enabled).toBe(false);
@@ -1999,8 +1897,7 @@ describe("telemetry counts", () => {
   });
 
   test("a day still waiting is not sent once another server on the same state turned the counts off and on again", async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-    dirs.push(stateDir);
+    const stateDir = newDir();
     const taken: TelemetryCounts[] = [];
     let other: Telemetry | null = null;
     const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
@@ -2023,8 +1920,7 @@ describe("telemetry counts", () => {
     expect(taken.map((counts) => counts.day)).toEqual(["2026-10-06"]);
   });
   test("a day's counts wait COUNTS_SETTLE_MS after its midnight, so a batch from its last minute still goes with it", async () => {
-    const { telemetry, counts, clock } = setup({ countsOn: true });
-    seen(telemetry);
+    const { telemetry, counts, clock } = setupAfterNotice({ countsOn: true });
     clock.now = Date.parse("2026-11-15T23:59:30Z");
     telemetry.change({ counts: { width: "wide", add: { chat_send: 2 }, shown: [], generation: 0 } });
     clock.now = Date.parse("2026-11-16T00:00:20Z");
@@ -2040,8 +1936,7 @@ describe("telemetry counts", () => {
     expect(counts.map((sent) => [sent.day, sent.wide?.counts])).toEqual([["2026-11-15", { chat_send: 2 }]]);
   });
   test("a day still settling at the only visit goes when the settle time ends, with no other visit", async () => {
-    const { telemetry, counts, clock, timers, fireTimer } = setup({ countsOn: true });
-    seen(telemetry);
+    const { telemetry, counts, clock, timers, fireTimer } = setupAfterNotice({ countsOn: true });
     clock.now = Date.parse("2026-11-15T20:00:00Z");
     telemetry.change({ counts: { width: "wide", add: { chat_send: 1 }, shown: [], generation: 0 } });
     clock.now = Date.parse("2026-11-16T00:01:00Z");
@@ -2055,8 +1950,7 @@ describe("telemetry counts", () => {
     expect(counts.map((sent) => sent.day)).toEqual(["2026-11-15"]);
   });
   test("a batch for the ended day that arrives after the only visit arms the settle flush too", async () => {
-    const { telemetry, counts, clock, timers, fireTimer } = setup({ countsOn: true });
-    seen(telemetry);
+    const { telemetry, counts, clock, timers, fireTimer } = setupAfterNotice({ countsOn: true });
     clock.now = Date.parse("2026-11-16T00:00:20Z");
     await telemetry.active(panes());
     await settled();
@@ -2070,8 +1964,7 @@ describe("telemetry counts", () => {
     expect(counts.map((sent) => sent.day)).toEqual(["2026-11-15"]);
   });
   test("a batch is counted under the day it names, yesterday or today; any other day is dropped", () => {
-    const { telemetry, clock, stateDir } = setup({ countsOn: true });
-    seen(telemetry);
+    const { telemetry, clock, stateDir } = setupAfterNotice({ countsOn: true });
     clock.now = Date.parse("2026-11-16T00:00:20Z");
     const change = (day: string) => telemetry.change({ counts: { width: "wide", add: { chat_send: 1 }, shown: [], generation: 0, day } });
     change("2026-11-15");
@@ -2083,15 +1976,13 @@ describe("telemetry counts", () => {
     expect(savedFile(stateDir).counts.map((entry: { day: string }) => entry.day)).toEqual(["2026-11-15"]);
   });
   test("a day the receiver took is not sent again when its removal could not be written", async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), "telemetry-"));
-    dirs.push(stateDir);
+    const stateDir = newDir();
     const taken: TelemetryCounts[] = [];
     const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
       if (String(url) === TEST_COUNTS_URL) { taken.push(JSON.parse(String(init?.body))); chmodSync(stateDir, 0o500); }
       return new Response(null, { status: 204 });
     }) as typeof globalThis.fetch;
-    const { telemetry, clock } = setup({ countsOn: true, stateDir, fetch });
-    seen(telemetry);
+    const { telemetry, clock } = setupAfterNotice({ countsOn: true, stateDir, fetch });
     telemetry.change({ counts: { width: "wide", add: { chat_send: 2 }, shown: [], generation: 0 } });
     clock.now += 86_400_000;
     try {
@@ -2104,8 +1995,7 @@ describe("telemetry counts", () => {
     expect(taken).toHaveLength(1);
   });
   test("a batch counted before an off (another tab's) is dropped; the current generation's is kept", () => {
-    const { telemetry } = setup({ countsOn: true });
-    seen(telemetry);
+    const { telemetry } = setupAfterNotice({ countsOn: true });
     expect(telemetry.status().counts_generation).toBe(0);
     telemetry.change({ enabled: false });
     const generation = telemetry.change({ enabled: true }).counts_generation!;
@@ -2117,19 +2007,16 @@ describe("telemetry counts", () => {
     expect(telemetry.status().counts?.wide).toEqual({ counts: { chat_send: 1 }, shown: [] });
   });
   test("POST counts is refused with 400 while this build counts nothing, as before counts existed", async () => {
-    const off = setup({ countsOn: false });
-    seen(off.telemetry);
+    const off = setupAfterNotice({ countsOn: false });
     const post = (telemetry: Telemetry) => handleTelemetryRequest(new Request("http://localhost/api/telemetry", { method: "POST", headers: { "content-type": "application/json", "x-herdr-update": "1" }, body: JSON.stringify({ counts: { width: "wide", add: { chat_send: 1 }, shown: [], generation: 0 } }) }), telemetry);
     const refused = await post(off.telemetry);
     expect(refused.status).toBe(400);
     expect((await refused.json()).error.code).toBe("invalid_body");
-    const on = setup({ countsOn: true });
-    seen(on.telemetry);
+    const on = setupAfterNotice({ countsOn: true });
     expect((await post(on.telemetry)).status).toBe(200);
   });
   test("the shipped default counts and sends nothing before the notice that says so (version 6)", async () => {
-    const { telemetry, counts, clock, stateDir } = setup();
-    seen(telemetry);
+    const { telemetry, counts, clock, stateDir } = setupAfterNotice();
     telemetry.change({ counts: { width: "wide", add: { chat_send: 3 }, shown: ["composer"], generation: 0 } });
     clock.now += 86_400_000;
     await telemetry.active(panes());
@@ -2139,8 +2026,7 @@ describe("telemetry counts", () => {
     expect([counts.length > 0, telemetry.status().counts !== undefined, savedFile(stateDir).counts.length > 0 || counts.length > 0]).toEqual([on, on, on]);
   });
   test("off in this build (its notice is below COUNTS_NOTICE_VERSION): nothing is counted, sent or previewed", async () => {
-    const { telemetry, counts, clock, stateDir } = setup({ countsOn: false });
-    seen(telemetry);
+    const { telemetry, counts, clock, stateDir } = setupAfterNotice({ countsOn: false });
     telemetry.change({ counts: { width: "narrow", add: { chat_send: 3 }, shown: ["composer"], generation: 0 } });
     expect(savedFile(stateDir).counts).toEqual([]);
     expect(telemetry.status().counts).toBeUndefined();
@@ -2172,8 +2058,7 @@ describe("telemetry counts", () => {
   });
 
   test("a finished day goes once, at the next visit, as buckets per width under that day's version", async () => {
-    const { telemetry, counts, clock, stateDir } = setup({ version: "0.5.5", countsOn: true });
-    seen(telemetry);
+    const { telemetry, counts, clock, stateDir } = setupAfterNotice({ version: "0.5.5", countsOn: true });
     telemetry.change(narrow({ chat_send: 2, view_terminal_claude: 3, view_terminal_by_header: 3 }, ["view_switch_header", "composer"]));
     telemetry.change(narrow({ chat_send: 8 }, ["composer"]));
     telemetry.change({ counts: { width: "wide", add: { composer_voice: 30, inbox_enter: 9 }, shown: ["composer_voice"], generation: 0 } });
@@ -2197,8 +2082,7 @@ describe("telemetry counts", () => {
   });
 
   test("the buckets: 1-2, 3-9, 10-29, 30 or more, and the count stops at TELEMETRY_COUNT_MAX", () => {
-    const { telemetry } = setup({ countsOn: true });
-    seen(telemetry);
+    const { telemetry } = setupAfterNotice({ countsOn: true });
     const bucketOf = (n: number) => {
       const { telemetry: one } = setup({ countsOn: true });
       seen(one);
@@ -2212,8 +2096,7 @@ describe("telemetry counts", () => {
   });
 
   test("turned off, the days not sent yet are dropped, and turned on again nothing from before goes", async () => {
-    const { telemetry, counts, clock, stateDir } = setup({ countsOn: true });
-    seen(telemetry);
+    const { telemetry, counts, clock, stateDir } = setupAfterNotice({ countsOn: true });
     telemetry.change(narrow({ chat_send: 4 }));
     telemetry.change({ enabled: false });
     expect(savedFile(stateDir).counts).toEqual([]);
@@ -2227,8 +2110,7 @@ describe("telemetry counts", () => {
   });
 
   test("a day the receiver did not take is tried again at the next visit, and one past COUNTS_LATE_DAYS is dropped", async () => {
-    const { telemetry, counts, answer, clock, stateDir } = setup({ countsOn: true });
-    seen(telemetry);
+    const { telemetry, counts, answer, clock, stateDir } = setupAfterNotice({ countsOn: true });
     telemetry.change(narrow({ chat_send: 1 }));
     answer.status = 500;
     clock.now += DAY_MS;
@@ -2252,8 +2134,7 @@ describe("telemetry counts", () => {
   });
 
   test("a notice older than the current one drops the counts a file holds", () => {
-    const { telemetry, stateDir } = setup({ countsOn: true });
-    seen(telemetry);
+    const { telemetry, stateDir } = setupAfterNotice({ countsOn: true });
     telemetry.change(narrow({ chat_send: 1 }));
     const file = savedFile(stateDir);
     expect(file.counts).toHaveLength(1);
@@ -2264,8 +2145,7 @@ describe("telemetry counts", () => {
   });
 
   test("POST counts: known names are added, a newer page's unknown names are dropped, and a bad shape is refused", async () => {
-    const { telemetry } = setup({ countsOn: true });
-    seen(telemetry);
+    const { telemetry } = setupAfterNotice({ countsOn: true });
     const post = (body: unknown) => handleTelemetryRequest(new Request("http://localhost/api/telemetry", { method: "POST", headers: { "content-type": "application/json", "x-herdr-update": "1" }, body: JSON.stringify(body) }), telemetry);
     const ok = await post({ counts: { width: "wide", add: { chat_send: 2, composer_rewind: 1 }, shown: ["composer", "future_panel"], generation: 0 } });
     expect(ok.status).toBe(200);
@@ -2285,8 +2165,7 @@ describe("telemetry counts", () => {
 
 describe("agents and answers", () => {
   test("a day keeps, per kind of agent, the most panes seen at once that Ovis started and others, and the versions named", async () => {
-    const { telemetry, actives, clock } = setup();
-    seen(telemetry);
+    const { telemetry, actives, clock } = setupAfterNotice();
     await telemetry.active([{ agent: "claude", ovis: true, version: "2.1.330" }, { agent: "claude", version: "2.1.331" }, { agent: "codex", version: "0.171.0" }, { agent: null }]);
     const first = { claude: { ovis: 1, other: 1, versions: ["2.1"] }, codex: { ovis: 0, other: 1, versions: ["0.171"] } };
     expect(actives.map((active) => active.usage.agents)).toEqual([first]);
@@ -2298,8 +2177,7 @@ describe("agents and answers", () => {
   });
 
   test("answers from Ovis are counted by the way they went, sent as buckets, and as prompt answers", () => {
-    const { telemetry } = setup();
-    seen(telemetry);
+    const { telemetry } = setupAfterNotice();
     for (let count = 0; count < 3; count += 1) telemetry.answering("w1:p1")("screen");
     telemetry.answering("w1:p1")("native");
     telemetry.answering("w1:p1")(null);
@@ -2307,8 +2185,7 @@ describe("agents and answers", () => {
   });
 
   test("a wait the agent reported that ends with no answer from Ovis counts as answered at the terminal, once", () => {
-    const { telemetry, stateDir } = setup();
-    seen(telemetry);
+    const { telemetry, stateDir } = setupAfterNotice();
     const answers = () => telemetry.status().active.usage.answers;
     telemetry.paneStatus("w1:p1", "blocked");
     telemetry.paneStatus("w1:p1", "blocked");
@@ -2331,8 +2208,7 @@ describe("agents and answers", () => {
   });
 
   test("an answer begun before the agent's wait was reported is that wait's: one answer, no terminal", () => {
-    const { telemetry } = setup();
-    seen(telemetry);
+    const { telemetry } = setupAfterNotice();
     const ended = telemetry.answering("w1:p1");
     telemetry.paneStatus("w1:p1", "blocked");
     telemetry.paneStatus("w1:p1", "working");
@@ -2341,8 +2217,7 @@ describe("agents and answers", () => {
   });
 
   test("a wait or an answer begun while the counts were off is not counted when it ends after they are on again", () => {
-    const { telemetry } = setup();
-    seen(telemetry);
+    const { telemetry } = setupAfterNotice();
     telemetry.change({ enabled: false });
     telemetry.paneStatus("w1:p1", "blocked");
     const ended = telemetry.answering("w1:p2");
@@ -2353,8 +2228,7 @@ describe("agents and answers", () => {
   });
 
   test("nothing of agents or answers is kept while the counts are off", async () => {
-    const { telemetry } = setup();
-    seen(telemetry);
+    const { telemetry } = setupAfterNotice();
     telemetry.change({ enabled: false });
     telemetry.paneStatus("w1:p1", "blocked");
     telemetry.paneStatus("w1:p1", "idle");

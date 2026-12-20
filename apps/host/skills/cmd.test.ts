@@ -209,13 +209,11 @@ describe("Command Code command catalog", () => {
     const aliases = Array.from({ length: 512 }, (_, i) => `alias-${i}`);
     for (const alias of aliases) symlinkSync(shared, join(repo, alias), "dir");
     put(join(repo, ".commandcode", "settings.json"), JSON.stringify({ skills: aliases }));
-    const reads = spyOn(fs, "readdirSync");
-    try {
-      const rows = source.discover(context(home, repo));
-      const dirents = reads.mock.results.reduce((count, result) => count + (result.type === "return" ? result.value.length : 0), 0);
-      expect(dirents).toBe(createWalkBudget().entries);
-      expect(rows.filter(({ name }) => name.startsWith("personal-"))).toHaveLength(100);
-    } finally { reads.mockRestore(); }
+    using reads = spyOn(fs, "readdirSync");
+    const rows = source.discover(context(home, repo));
+    const dirents = reads.mock.results.reduce((count, result) => count + (result.type === "return" ? result.value.length : 0), 0);
+    expect(dirents).toBe(createWalkBudget().entries);
+    expect(rows.filter(({ name }) => name.startsWith("personal-"))).toHaveLength(100);
   }, 15000);
 
   it("keeps the catalog when a project command root is a plain file", () => {
@@ -302,14 +300,12 @@ describe("Command Code command catalog", () => {
     const configured = Array.from({ length: 1000 }, (_, i) => `alias-${i}`);
     for (const name of configured) symlinkSync(shared, join(repo, name), "dir");
     put(join(repo, ".commandcode", "settings.json"), JSON.stringify({ skills: configured }));
-    const reads = spyOn(fs, "readdirSync");
-    try {
-      source.discover(context(home, repo));
-      const dirents = reads.mock.results.reduce((count, result) => count + (result.type === "return" ? result.value.length : 0), 0);
-      expect(reads.mock.calls.length).toBeGreaterThan(0);
-      expect(reads.mock.calls.length).toBeLessThanOrEqual(createWalkBudget().entries / size);
-      expect(dirents).toBeLessThanOrEqual(createWalkBudget().entries);
-    } finally { reads.mockRestore(); }
+    using reads = spyOn(fs, "readdirSync");
+    source.discover(context(home, repo));
+    const dirents = reads.mock.results.reduce((count, result) => count + (result.type === "return" ? result.value.length : 0), 0);
+    expect(reads.mock.calls.length).toBeGreaterThan(0);
+    expect(reads.mock.calls.length).toBeLessThanOrEqual(createWalkBudget().entries / size);
+    expect(dirents).toBeLessThanOrEqual(createWalkBudget().entries);
   });
 
   it("charges missing configured root probes against the folder bound", () => {
@@ -319,14 +315,12 @@ describe("Command Code command catalog", () => {
     const configured = Array.from({ length: 6000 }, (_, i) => String(i));
     const paths = new Set(configured.map((name) => join(repo, name)));
     put(join(repo, ".commandcode", "settings.json"), JSON.stringify({ skills: configured }));
-    const exists = spyOn(fs, "existsSync");
-    const canonical = spyOn(fs, "realpathSync");
-    try {
-      source.discover(context(home, repo));
-      const probes = [...exists.mock.calls, ...canonical.mock.calls].filter(([path]) => paths.has(String(path)));
-      expect(probes.length).toBeGreaterThan(0);
-      expect(probes.length).toBeLessThanOrEqual(createWalkBudget().folders);
-    } finally { exists.mockRestore(); canonical.mockRestore(); }
+    using exists = spyOn(fs, "existsSync");
+    using canonical = spyOn(fs, "realpathSync");
+    source.discover(context(home, repo));
+    const probes = [...exists.mock.calls, ...canonical.mock.calls].filter(([path]) => paths.has(String(path)));
+    expect(probes.length).toBeGreaterThan(0);
+    expect(probes.length).toBeLessThanOrEqual(createWalkBudget().folders);
   });
 
   it("shares one work bound across distinct configured folders", () => {
@@ -336,14 +330,12 @@ describe("Command Code command catalog", () => {
       for (let i = 0; i < 2200; i++) put(join(folder, `${i}.md`), `---\nname: skill-${i}\ndescription: Present\n---\n`);
     }
     put(join(home, ".commandcode", "settings.json"), JSON.stringify({ skills: folders }));
-    const opens = spyOn(fs, "openSync");
-    try {
-      source.discover(context(home));
-      const skillReads = opens.mock.calls.filter(([path]) => folders.some((folder) => String(path).startsWith(folder + "/")));
-      expect(skillReads.some(([path]) => String(path).startsWith(folders[0] + "/"))).toBeTrue();
-      expect(skillReads.some(([path]) => String(path).startsWith(folders[1] + "/"))).toBeTrue();
-      expect(skillReads.length).toBeLessThanOrEqual(createWalkBudget().reads);
-    } finally { opens.mockRestore(); }
+    using opens = spyOn(fs, "openSync");
+    source.discover(context(home));
+    const skillReads = opens.mock.calls.filter(([path]) => folders.some((folder) => String(path).startsWith(folder + "/")));
+    expect(skillReads.some(([path]) => String(path).startsWith(folders[0] + "/"))).toBeTrue();
+    expect(skillReads.some(([path]) => String(path).startsWith(folders[1] + "/"))).toBeTrue();
+    expect(skillReads.length).toBeLessThanOrEqual(createWalkBudget().reads);
   });
 
   it("protects personal and configured skills from a huge project command root", () => {

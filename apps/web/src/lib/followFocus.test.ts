@@ -18,16 +18,17 @@ const base = {
 
 describe("following herdr's focus", () => {
   it("opens the pane herdr's focus moved to on the PC this device has open", () => {
-    expect(followsHerdrFocus(base)).toBe(true);
     expect(followsHerdrFocus({ ...base, selection: { machineId: "local", paneId: null } })).toBe(true);
   });
 
-  it("does nothing until this device turns it on", () => {
-    expect(followsHerdrFocus({ ...base, enabled: false })).toBe(false);
-  });
-
-  it("leaves another PC's focus to that PC", () => {
-    expect(followsHerdrFocus({ ...base, machineId: "remote" })).toBe(false);
+  it("holds focus while disabled, busy, changing focus locally or following a link (#1470, #1803)", () => {
+    for (const splitOthers of [[], [{ machineId: "local", paneId: "w1:p3" }]]) {
+      const input = { ...base, splitOthers };
+      expect(followsHerdrFocus(input)).toBe(true);
+      for (const blocker of [{ enabled: false }, { busy: true }, { ownMove: true }, { linkPending: true }, { machineId: "remote" }]) {
+        expect(followsHerdrFocus({ ...input, ...blocker })).toBe(false);
+      }
+    }
   });
 
   it("leaves a pane already in front where it is", () => {
@@ -35,18 +36,6 @@ describe("following herdr's focus", () => {
     expect(followsHerdrFocus({ ...base, splitOthers: [{ machineId: "local", paneId: "w1:p2" }] })).toBe(false);
     expect(followsHerdrFocus({ ...base, splitOthers: [{ machineId: "remote", paneId: "w1:p2" }] })).toBe(true);
     expect(followsHerdrFocus({ ...base, splitOthers: [{ machineId: "remote", paneId: "w1:p2" }, { machineId: "local", paneId: "w1:p2" }] })).toBe(false);
-  });
-
-  it("lets a link that is still landing go first", () => {
-    expect(followsHerdrFocus({ ...base, linkPending: true })).toBe(false);
-  });
-
-  it("keeps the pane of someone using this device (#1470)", () => {
-    expect(followsHerdrFocus({ ...base, busy: true })).toBe(false);
-  });
-
-  it("leaves a move this device asked for to its own answer (#1470)", () => {
-    expect(followsHerdrFocus({ ...base, ownMove: true })).toBe(false);
   });
 });
 

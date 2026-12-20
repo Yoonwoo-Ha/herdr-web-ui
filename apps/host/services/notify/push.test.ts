@@ -1236,13 +1236,11 @@ describe("push delivery health (#1039)", () => {
     expect(await push.sendTest(fake.subscription.endpoint)).toEqual({ ok: false, status: 410, gone: true });
     rmSync(join(stateDir, "push-retired.json"));
     mkdirSync(join(stateDir, "push-retired.json"));
-    const quiet = spyOn(console, "error").mockImplementation(() => undefined);
-    try {
-      push.revokeDevice("device-a");
-      expect(push.retired(fake.subscription.endpoint)).toBe(false);
-      expect(push.status(fake.subscription, "device-a")).toBeNull();
-      expect(JSON.parse(readFileSync(join(stateDir, "push-delivery.json"), "utf8"))).toEqual([]);
-    } finally { quiet.mockRestore(); }
+    using _quiet = spyOn(console, "error").mockImplementation(() => undefined);
+    push.revokeDevice("device-a");
+    expect(push.retired(fake.subscription.endpoint)).toBe(false);
+    expect(push.status(fake.subscription, "device-a")).toBeNull();
+    expect(JSON.parse(readFileSync(join(stateDir, "push-delivery.json"), "utf8"))).toEqual([]);
   });
 
   it("foreign and unknown health are indistinguishable", async () => {
@@ -1378,38 +1376,34 @@ describe("push delivery health (#1039)", () => {
 
   it("forgets a retired subscription when the retired list cannot be written, and keeps the mark in memory", async () => {
     mkdirSync(join(stateDir, "push-retired.json"));
-    const quiet = spyOn(console, "error").mockImplementation(() => undefined);
-    try {
-      const push = createPushService({ loopbackHttp: true, stateDir });
-      push.subscribe(fake.subscription, undefined, null);
-      fake.answerWith(410);
-      expect(await push.sendTest(fake.subscription.endpoint)).toEqual({ ok: false, status: 410, gone: true });
-      expect(JSON.parse(readFileSync(join(stateDir, "push-subscriptions.json"), "utf8"))).toEqual([]);
-      expect(await push.sendTest(fake.subscription.endpoint)).toBeNull();
-      expect(push.retired(fake.subscription.endpoint)).toBe(true);
-      // the browser handing it over again is still told to subscribe anew
-      const response = await handlePushRequest(new Request("http://localhost/api/push/subscribe", {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ subscription: fake.subscription }),
-      }), "/api/push/subscribe", push, null);
-      expect(response?.status).toBe(410);
-      expect(quiet.mock.calls.some(([line]) => String(line).includes("push-retired.json"))).toBe(true);
-    } finally { quiet.mockRestore(); }
+    using quiet = spyOn(console, "error").mockImplementation(() => undefined);
+    const push = createPushService({ loopbackHttp: true, stateDir });
+    push.subscribe(fake.subscription, undefined, null);
+    fake.answerWith(410);
+    expect(await push.sendTest(fake.subscription.endpoint)).toEqual({ ok: false, status: 410, gone: true });
+    expect(JSON.parse(readFileSync(join(stateDir, "push-subscriptions.json"), "utf8"))).toEqual([]);
+    expect(await push.sendTest(fake.subscription.endpoint)).toBeNull();
+    expect(push.retired(fake.subscription.endpoint)).toBe(true);
+    // the browser handing it over again is still told to subscribe anew
+    const response = await handlePushRequest(new Request("http://localhost/api/push/subscribe", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ subscription: fake.subscription }),
+    }), "/api/push/subscribe", push, null);
+    expect(response?.status).toBe(410);
+    expect(quiet.mock.calls.some(([line]) => String(line).includes("push-retired.json"))).toBe(true);
   });
 
   it("counts a push's outcome, a retirement included, when its record cannot be written", async () => {
     mkdirSync(join(stateDir, "push-delivery.json"));
-    const quiet = spyOn(console, "error").mockImplementation(() => undefined);
-    try {
-      const push = createPushService({ loopbackHttp: true, stateDir });
-      push.subscribe(fake.subscription, undefined, null);
-      expect(await push.sendTest(fake.subscription.endpoint)).toEqual({ ok: true });
-      expect(push.status(fake.subscription, null)?.last_success_at).not.toBeNull();
-      fake.answerWith(410);
-      expect(await push.sendTest(fake.subscription.endpoint)).toEqual({ ok: false, status: 410, gone: true });
-      expect(push.retired(fake.subscription.endpoint)).toBe(true);
-      expect(push.status(fake.subscription, null)).toMatchObject({ registered: false, last_failure: "gone" });
-      expect(quiet.mock.calls.some(([line]) => String(line).includes("push-delivery.json"))).toBe(true);
-    } finally { quiet.mockRestore(); }
+    using quiet = spyOn(console, "error").mockImplementation(() => undefined);
+    const push = createPushService({ loopbackHttp: true, stateDir });
+    push.subscribe(fake.subscription, undefined, null);
+    expect(await push.sendTest(fake.subscription.endpoint)).toEqual({ ok: true });
+    expect(push.status(fake.subscription, null)?.last_success_at).not.toBeNull();
+    fake.answerWith(410);
+    expect(await push.sendTest(fake.subscription.endpoint)).toEqual({ ok: false, status: 410, gone: true });
+    expect(push.retired(fake.subscription.endpoint)).toBe(true);
+    expect(push.status(fake.subscription, null)).toMatchObject({ registered: false, last_failure: "gone" });
+    expect(quiet.mock.calls.some(([line]) => String(line).includes("push-delivery.json"))).toBe(true);
   });
 });
 

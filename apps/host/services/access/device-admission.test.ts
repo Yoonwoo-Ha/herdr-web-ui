@@ -6,19 +6,17 @@
  * PC sessions, who may revoke whom, the binding a first link writes, keeps or takes back, the number a row admitted
  * now carries, the account approvers, and that a PC that fails closed lets nobody speak, sign or be admitted.
  */
-import { afterEach, describe, expect, it, spyOn } from "bun:test";
-import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, type PathLike, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
-import { accountDeviceId, exportAccountKey } from "../../../../packages/crypto/account-records.ts";
+import { describe, expect, it } from "bun:test";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { accountDeviceId } from "../../../../packages/crypto/account-records.ts";
 import type { AccessAnswer, AccountRow, AccountRowSource, ListCommit } from "../../account/account-devices.ts";
 import { deviceStoreRows } from "../../account/device-store-rows.ts";
 import { PcAccountState } from "../../account/pc-binding.ts";
-import { privateStateFs } from "../../platform/private-state.ts";
 import type { Access } from "./access.ts";
 import type { StoredDevice } from "./device-registry.ts";
 import { type ConfirmProof, DeviceStore } from "./devices.ts";
+import { useDeviceFiles, key, hash, registryFile, rowOnDisk, unreadableRows } from "./device-store.fixture.ts";
 
 const SERVER = "0123456789abcdef0123456789abcdef";
 const ACCOUNT = "acct_1";
@@ -27,51 +25,11 @@ const LISTED_AT = "2026-11-01T00:00:00.000Z";
 const T = Date.UTC(2026, 10, 2, 12);
 const iso = (at: number) => new Date(at).toISOString();
 const made = (day: number) => iso(Date.UTC(2026, 9, day));
-const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 
-const dirs: string[] = [];
-const restores: (() => void)[] = [];
-afterEach(() => {
-  for (const restore of restores.splice(0)) restore();
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
-function folder(): string {
-  const dir = mkdtempSync(join(tmpdir(), "ovis-device-admission-"));
-  dirs.push(dir);
-  return dir;
-}
+const { folder, recordWrites } = useDeviceFiles("ovis-device-admission-");
 
 interface Key { spki: string }
-async function key(): Promise<Key> {
-  const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
-  return { spki: await exportAccountKey(keys.publicKey) };
-}
 
-/** The real rename, taken before any spy. */
-const rename = privateStateFs.renameSync;
-
-/** Every private-state write, by file, in order; the write numbered n of a file in `failAt` fails as a full disk would. */
-function recordWrites(failAt: ReadonlyMap<string, number> = new Map()): string[] {
-  const log: string[] = [];
-  const seen = new Map<string, number>();
-  const spy = spyOn(privateStateFs, "renameSync").mockImplementation((from: PathLike, to: PathLike) => {
-    const file = basename(String(to));
-    const n = (seen.get(file) ?? 0) + 1;
-    seen.set(file, n);
-    if (failAt.get(file) === n) {
-      log.push(`fail ${file}`);
-      throw Object.assign(new Error(`EIO: planted write failure, ${file}`), { code: "EIO" });
-    }
-    rename(from, to);
-    log.push(`write ${file}`);
-  });
-  restores.push(() => spy.mockRestore());
-  return log;
-}
-
-const registryFile = (dir: string) => JSON.parse(readFileSync(join(dir, "devices.json"), "utf8")) as { gate_closed_at: string | null; devices: StoredDevice[] };
-const rowOnDisk = (dir: string, id: string) => registryFile(dir).devices.find(row => row.id === id);
 const registry = (dir: string, devices: StoredDevice[]) =>
   writeFileSync(join(dir, "devices.json"), JSON.stringify({ gate_closed_at: devices[0]?.created_at ?? made(1), devices }), { mode: 0o600 });
 const pcFile = (dir: string) => JSON.parse(readFileSync(join(dir, "account-pc.json"), "utf8")) as { binding: Record<string, unknown> | null; first: unknown; others_ever: boolean };
@@ -79,9 +37,6 @@ const pcFile = (dir: string) => JSON.parse(readFileSync(join(dir, "account-pc.js
 function row(id: string, k: Key | undefined, day: number, fields: Partial<StoredDevice> = {}): StoredDevice {
   return { id, label: id.slice(0, 2), role: "drive", token_hash: hash(id), ...(k === undefined ? {} : { relay_public_key: k.spki }), created_at: made(day), last_seen_at: null, ...fields };
 }
-
-/** An account-row source that says the account state cannot be read: the store fails closed with the flag on. */
-const unreadableRows = { blocked: () => "account rows unreadable", missing: () => false, rows: () => [], row: () => null, rowsByKey: () => [] } as unknown as AccountRowSource;
 
 const listedRow = (k: Key, no: number, label: string, held = false) => ({
   id: accountDeviceId(SERVER, k.spki), key: k.spki, no, label,
@@ -367,7 +322,7 @@ describe("a first link's binding (bindingWith) and the number a linked row carri
     const k = await key();
     const w = world(null, () => []);
     const paired = w.store.pairRelay(w.store.startPairing(T).code, "R", k.spki, T)!.device;
-    const log = recordWrites(new Map([["devices.json", 1]]));
+    const log = recordWrites({ failNth: new Map([["devices.json", 1]]) });
     expect(() => w.store.linkAccountKey(paired.id, k.spki, k.spki, ACCOUNT)).toThrow("EIO");
     expect(log).toEqual(["write account-pc.json", "fail devices.json", "write account-pc.json"]);
     expect(w.pc.account()).toBeNull();
@@ -381,7 +336,7 @@ describe("a first link's binding (bindingWith) and the number a linked row carri
     const k = await key();
     const w = world(null, () => []);
     const paired = w.store.pairRelay(w.store.startPairing(T).code, "R", k.spki, T)!.device;
-    const log = recordWrites(new Map([["account-pc.json", 2]]));
+    const log = recordWrites({ failNth: new Map([["account-pc.json", 2]]) });
     expect(() => w.store.linkAccountKey(paired.id, k.spki, k.spki, ACCOUNT)).toThrow("EIO");
     expect(log).toEqual(["write account-pc.json", "write devices.json", "fail account-pc.json"]);
     expect(rowOnDisk(w.dir, paired.id)?.account).toBe(ACCOUNT);

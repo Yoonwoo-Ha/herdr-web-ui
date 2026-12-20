@@ -89,8 +89,8 @@ it("diagnoses fallback and recovery without changing the conversation or 304 res
   const pane = `private-pane-${crypto.randomUUID()}`;
   const url = new URL(`http://x/api/pane/conversation?pane_id=${pane}`);
   const lines: string[] = [];
-  const warn = spyOn(console, "warn").mockImplementation((line: unknown) => { lines.push(String(line)); });
-  const read = spyOn(conversation, "paneConversation").mockRejectedValueOnce(
+  using _warn = spyOn(console, "warn").mockImplementation((line: unknown) => { lines.push(String(line)); });
+  using _read = spyOn(conversation, "paneConversation").mockRejectedValueOnce(
     new conversation.ConversationUnavailable("no_session_path", undefined, "copilot_process_lookup_failed"),
   ).mockResolvedValue({
     source: "copilot-transcript", turns: [], metadata: { model: null, reasoning_effort: null },
@@ -98,52 +98,48 @@ it("diagnoses fallback and recovery without changing the conversation or 304 res
   });
   const ask = (headers?: HeadersInit) => requestIdContext.run({ id, route: "unmatched" }, () =>
     handlePaneRequest(new Request(url, { headers: headers ?? {} }), url, "/api/pane/conversation", {}, agents));
-  try {
-    const fallback = (await ask())!;
-    expect(fallback.status).toBe(200);
-    expect(await fallback.json()).toEqual({ source: "scrollback", turns: [] });
-    const recovered = (await ask({ "if-none-match": 'W/"fixture"' }))!;
-    expect(recovered.status).toBe(304);
-    expect(recovered.headers.get("etag")).toBe('W/"fixture"');
-    const records = lines.map((line) => JSON.parse(line));
-    expect(records[0]).toMatchObject({ event: "conversation.failed", operation: "conversation.copilot_process_lookup_failed", request_id: id });
-    expect(records[1]).toMatchObject({ event: "conversation.recovered", episode_id: records[0].episode_id, request_id: id });
-    expect(lines.join("\n")).not.toContain(pane);
-    expect(lines.join("\n")).not.toContain("private-history");
-  } finally { read.mockRestore(); warn.mockRestore(); }
+  const fallback = (await ask())!;
+  expect(fallback.status).toBe(200);
+  expect(await fallback.json()).toEqual({ source: "scrollback", turns: [] });
+  const recovered = (await ask({ "if-none-match": 'W/"fixture"' }))!;
+  expect(recovered.status).toBe(304);
+  expect(recovered.headers.get("etag")).toBe('W/"fixture"');
+  const records = lines.map((line) => JSON.parse(line));
+  expect(records[0]).toMatchObject({ event: "conversation.failed", operation: "conversation.copilot_process_lookup_failed", request_id: id });
+  expect(records[1]).toMatchObject({ event: "conversation.recovered", episode_id: records[0].episode_id, request_id: id });
+  expect(lines.join("\n")).not.toContain(pane);
+  expect(lines.join("\n")).not.toContain("private-history");
 });
 
 it("answers a conversation with the PC's clock, which its turns' times are on", async () => {
   const url = new URL(`http://x/api/pane/conversation?pane_id=${crypto.randomUUID()}`);
-  const read = spyOn(conversation, "paneConversation").mockResolvedValue({
+  using _read = spyOn(conversation, "paneConversation").mockResolvedValue({
     source: "claude-transcript", turns: [], metadata: { model: null, reasoning_effort: null }, cursor: null, history_id: "h", version: "clock-fixture",
   });
   const ask = (headers?: HeadersInit) => handlePaneRequest(new Request(url, { headers: headers ?? {} }), url, "/api/pane/conversation", {}, agents);
-  try {
-    const before = Date.now();
-    const answered = (await ask())!;
-    const body = await answered.json() as { server_time?: string };
-    expect(Date.parse(body.server_time ?? "")).toBeGreaterThanOrEqual(before);
-    expect(Date.parse(body.server_time ?? "")).toBeLessThanOrEqual(Date.now());
-    expect(answered.headers.get("x-server-time")).toBe(body.server_time!);
-    const after = Date.now();
-    const unchanged = (await ask({ "if-none-match": 'W/"clock-fixture"' }))!;
-    expect(unchanged.status).toBe(304);
-    expect(Date.parse(unchanged.headers.get("x-server-time") ?? "")).toBeGreaterThanOrEqual(after);
-    expect(Date.parse(unchanged.headers.get("x-server-time") ?? "")).toBeLessThanOrEqual(Date.now());
-  } finally { read.mockRestore(); }
+  const before = Date.now();
+  const answered = (await ask())!;
+  const body = await answered.json() as { server_time?: string };
+  expect(Date.parse(body.server_time ?? "")).toBeGreaterThanOrEqual(before);
+  expect(Date.parse(body.server_time ?? "")).toBeLessThanOrEqual(Date.now());
+  expect(answered.headers.get("x-server-time")).toBe(body.server_time!);
+  const after = Date.now();
+  const unchanged = (await ask({ "if-none-match": 'W/"clock-fixture"' }))!;
+  expect(unchanged.status).toBe(304);
+  expect(Date.parse(unchanged.headers.get("x-server-time") ?? "")).toBeGreaterThanOrEqual(after);
+  expect(Date.parse(unchanged.headers.get("x-server-time") ?? "")).toBeLessThanOrEqual(Date.now());
 });
 
 it.each(["omp", "omo", "pi"] as const)("uses %s's live context without rereading its screen, and keeps the fallback", async (kind) => {
   const pane = crypto.randomUUID();
   const url = new URL(`http://x/api/pane/conversation?pane_id=${pane}`);
   const fileContext = { used: 32_002, window: null };
-  const read = spyOn(conversation, "paneConversation").mockResolvedValue({
+  using _read = spyOn(conversation, "paneConversation").mockResolvedValue({
     source: `${kind}-transcript`, turns: [], metadata: { model: null, reasoning_effort: null, context: fileContext },
     cursor: null, history_id: "stable", version: "stable",
   });
-  const scroll = spyOn(herdr, "paneScrollInfo").mockResolvedValue({ offset_from_bottom: 0, max_offset_from_bottom: 100, viewport_rows: 24 });
-  const screen = spyOn(herdr, "paneRead").mockResolvedValue({
+  using scroll = spyOn(herdr, "paneScrollInfo").mockResolvedValue({ offset_from_bottom: 0, max_offset_from_bottom: 100, viewport_rows: 24 });
+  using _screen = spyOn(herdr, "paneRead").mockResolvedValue({
     pane_id: pane, tab_id: "t", workspace_id: "w", format: "text", source: "visible", text: "◫ 48.1%/1M", revision: 1, truncated: false,
   });
   let sample: PaneContext | null | undefined = { used: 42_013, window: 200_000 };
@@ -154,21 +150,19 @@ it.each(["omp", "omo", "pi"] as const)("uses %s's live context without rereading
     return response;
   };
   const context = async (response: Response) => ((await response.json()) as ConversationResponse).metadata?.context;
-  try {
-    const first = await ask();
-    expect(await context(first)).toEqual({ used: 42_013, window: 200_000 });
-    const etag = first.headers.get("etag") ?? undefined;
-    expect((await ask(etag)).status).toBe(304);
+  const first = await ask();
+  expect(await context(first)).toEqual({ used: 42_013, window: 200_000 });
+  const etag = first.headers.get("etag") ?? undefined;
+  expect((await ask(etag)).status).toBe(304);
 
-    sample = null;
-    const unknown = await ask(etag);
-    expect(unknown.status).toBe(200);
-    expect(await context(unknown)).toEqual(fileContext);
-    expect(scroll).not.toHaveBeenCalled();
+  sample = null;
+  const unknown = await ask(etag);
+  expect(unknown.status).toBe(200);
+  expect(await context(unknown)).toEqual(fileContext);
+  expect(scroll).not.toHaveBeenCalled();
 
-    sample = undefined;
-    expect(await context(await ask())).toEqual(kind === "omp" ? { used: 481_000, window: 1_000_000 } : fileContext);
-  } finally { read.mockRestore(); scroll.mockRestore(); screen.mockRestore(); }
+  sample = undefined;
+  expect(await context(await ask())).toEqual(kind === "omp" ? { used: 481_000, window: 1_000_000 } : fileContext);
 });
 
 it("prefers the first omp report when it arrives during a screen read", async () => {
@@ -203,127 +197,110 @@ it("asks a chat showing a history to wait only when Copilot's rejection may be w
   const pane = crypto.randomUUID();
   const ask = async (diagnostic: NonNullable<conversation.ConversationUnavailable["diagnostic"]>, history: boolean) => {
     const url = new URL(`http://x/api/pane/conversation?pane_id=${pane}${history ? "&history_id=shown" : ""}`);
-    const read = spyOn(conversation, "paneConversation").mockRejectedValue(new conversation.ConversationUnavailable("no_session_path", undefined, diagnostic));
-    try { return await (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}, agents))!.json(); }
-    finally { read.mockRestore(); }
+    using _read = spyOn(conversation, "paneConversation").mockRejectedValue(new conversation.ConversationUnavailable("no_session_path", undefined, diagnostic));
+    return await (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}, agents))!.json();
   };
-  const warn = spyOn(console, "warn").mockImplementation(() => {});
-  try {
-    expect(await ask("copilot_log_truncated", true)).toEqual({ source: "scrollback", turns: [], recovery: "waiting" });
-    expect(await ask("copilot_log_truncated", false)).toEqual({ source: "scrollback", turns: [] });
-    expect(await ask("copilot_session_unregistered", true)).toEqual({ source: "scrollback", turns: [] });
-    expect(await ask("copilot_api_rpc_timeout", true)).toEqual({ source: "scrollback", turns: [], recovery: "waiting" });
-    expect(await ask("copilot_api_unsupported_protocol", true)).toEqual({ source: "scrollback", turns: [] });
-    expect(await ask("copilot_api_no_foreground", true)).toEqual({ source: "scrollback", turns: [] });
-    expect(await ask("copilot_api_foreground_changed", true)).toEqual({ source: "scrollback", turns: [] });
-  } finally { warn.mockRestore(); }
+  using _warn = spyOn(console, "warn").mockImplementation(() => {});
+  expect(await ask("copilot_log_truncated", true)).toEqual({ source: "scrollback", turns: [], recovery: "waiting" });
+  expect(await ask("copilot_log_truncated", false)).toEqual({ source: "scrollback", turns: [] });
+  expect(await ask("copilot_session_unregistered", true)).toEqual({ source: "scrollback", turns: [] });
+  expect(await ask("copilot_api_rpc_timeout", true)).toEqual({ source: "scrollback", turns: [], recovery: "waiting" });
+  expect(await ask("copilot_api_unsupported_protocol", true)).toEqual({ source: "scrollback", turns: [] });
+  expect(await ask("copilot_api_no_foreground", true)).toEqual({ source: "scrollback", turns: [] });
+  expect(await ask("copilot_api_foreground_changed", true)).toEqual({ source: "scrollback", turns: [] });
 });
 
 it("passes on what the user could change for a Copilot pane to be read, beside a wait", async () => {
   const pane = crypto.randomUUID();
   const url = new URL(`http://x/api/pane/conversation?pane_id=${pane}&history_id=shown`);
-  const read = spyOn(conversation, "paneConversation").mockRejectedValue(
+  using _read = spyOn(conversation, "paneConversation").mockRejectedValue(
     new conversation.ConversationUnavailable("no_session_path", undefined, "copilot_log_truncated", "copilot_ui_server"));
-  const warn = spyOn(console, "warn").mockImplementation(() => {});
-  try {
-    expect(await (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}, agents))!.json())
-      .toEqual({ source: "scrollback", turns: [], recovery: "waiting", hint: "copilot_ui_server" });
-  } finally { read.mockRestore(); warn.mockRestore(); }
+  using _warn = spyOn(console, "warn").mockImplementation(() => {});
+  expect(await (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}, agents))!.json())
+    .toEqual({ source: "scrollback", turns: [], recovery: "waiting", hint: "copilot_ui_server" });
 });
 
 it("says why a conversation could not be read, in the few words the chat can explain", async () => {
   const pane = crypto.randomUUID();
   const ask = async (error: conversation.ConversationUnavailable) => {
     const url = new URL(`http://x/api/pane/conversation?pane_id=${pane}`);
-    const read = spyOn(conversation, "paneConversation").mockRejectedValue(error);
-    try { return await (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}, agents))!.json(); }
-    finally { read.mockRestore(); }
+    using _read = spyOn(conversation, "paneConversation").mockRejectedValue(error);
+    return await (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}, agents))!.json();
   };
-  const warn = spyOn(console, "warn").mockImplementation(() => {});
-  try {
-    const { ConversationUnavailable: Unavailable } = conversation;
-    expect(await ask(new Unavailable("no_session_id"))).toEqual({ source: "scrollback", turns: [], unavailable: "not_found" });
-    expect(await ask(new Unavailable("no_session_path"))).toEqual({ source: "scrollback", turns: [], unavailable: "not_found" });
-    expect(await ask(new Unavailable("transcript_missing"))).toEqual({ source: "scrollback", turns: [], unavailable: "unreadable" });
-    expect(await ask(new Unavailable("transcript_unreadable"))).toEqual({ source: "scrollback", turns: [], unavailable: "unreadable" });
-    expect(await ask(new Unavailable("branch_unreadable"))).toEqual({ source: "scrollback", turns: [], unavailable: "unreadable" });
-    expect(await ask(new Unavailable("no_recognized_transcript", undefined, "agent_cwd_missing"))).toEqual({ source: "scrollback", turns: [], unavailable: "no_folder" });
+  using _warn = spyOn(console, "warn").mockImplementation(() => {});
+  const { ConversationUnavailable: Unavailable } = conversation;
+  expect(await ask(new Unavailable("no_session_id"))).toEqual({ source: "scrollback", turns: [], unavailable: "not_found" });
+  expect(await ask(new Unavailable("no_session_path"))).toEqual({ source: "scrollback", turns: [], unavailable: "not_found" });
+  expect(await ask(new Unavailable("transcript_missing"))).toEqual({ source: "scrollback", turns: [], unavailable: "unreadable" });
+  expect(await ask(new Unavailable("transcript_unreadable"))).toEqual({ source: "scrollback", turns: [], unavailable: "unreadable" });
+  expect(await ask(new Unavailable("branch_unreadable"))).toEqual({ source: "scrollback", turns: [], unavailable: "unreadable" });
+  expect(await ask(new Unavailable("no_recognized_transcript", undefined, "agent_cwd_missing"))).toEqual({ source: "scrollback", turns: [], unavailable: "no_folder" });
+  expect(await ask(new Unavailable("no_recognized_transcript"))).toEqual({ source: "scrollback", turns: [] });
+  panes[pane] = { agent: "droid", process: [] };
+  expect(await ask(new Unavailable("no_recognized_transcript"))).toEqual({ source: "scrollback", turns: [], unavailable: "no_reader" });
+  for (const agent of ["devin", "gemini"]) {
+    panes[pane] = { agent, process: [] };
     expect(await ask(new Unavailable("no_recognized_transcript"))).toEqual({ source: "scrollback", turns: [] });
-    panes[pane] = { agent: "droid", process: [] };
-    expect(await ask(new Unavailable("no_recognized_transcript"))).toEqual({ source: "scrollback", turns: [], unavailable: "no_reader" });
-    for (const agent of ["devin", "gemini"]) {
-      panes[pane] = { agent, process: [] };
-      expect(await ask(new Unavailable("no_recognized_transcript"))).toEqual({ source: "scrollback", turns: [] });
-    }
-    panes[pane] = { agent: "copilot", process: [] };
-    expect(await ask(new Unavailable("transcript_missing"))).toEqual({ source: "scrollback", turns: [] });
-    expect(await ask(new Unavailable("no_session_id"))).toEqual({ source: "scrollback", turns: [] });
-    delete panes[pane];
-    expect(await ask(new Unavailable("no_session_path", undefined, "copilot_log_truncated"))).toEqual({ source: "scrollback", turns: [] });
-    expect(await ask(new Unavailable("pane_not_found"))).toEqual({ source: "scrollback", turns: [] });
-    expect(await ask(new Unavailable("dsh_transcript_unavailable"))).toEqual({ source: "scrollback", turns: [] });
-  } finally { warn.mockRestore(); }
+  }
+  panes[pane] = { agent: "copilot", process: [] };
+  expect(await ask(new Unavailable("transcript_missing"))).toEqual({ source: "scrollback", turns: [] });
+  expect(await ask(new Unavailable("no_session_id"))).toEqual({ source: "scrollback", turns: [] });
+  delete panes[pane];
+  expect(await ask(new Unavailable("no_session_path", undefined, "copilot_log_truncated"))).toEqual({ source: "scrollback", turns: [] });
+  expect(await ask(new Unavailable("pane_not_found"))).toEqual({ source: "scrollback", turns: [] });
+  expect(await ask(new Unavailable("dsh_transcript_unavailable"))).toEqual({ source: "scrollback", turns: [] });
 });
 
 it("names herdr's missing integration as the reason an OpenCode or Grok pane has no conversation", async () => {
   const ask = async (paneId: string) => {
     const url = new URL(`http://x/api/pane/conversation?pane_id=${paneId}`);
-    const read = spyOn(conversation, "paneConversation").mockRejectedValue(new conversation.ConversationUnavailable("no_session_id"));
-    try { return await (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}, agents))!.json(); }
-    finally { read.mockRestore(); }
+    using _read = spyOn(conversation, "paneConversation").mockRejectedValue(new conversation.ConversationUnavailable("no_session_id"));
+    return await (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}, agents))!.json();
   };
   const integration = (target: string, state: string) => ({ target, label: target, command: target, available: true, state });
   panes = { opencode: { agent: "opencode", process: [] }, grok: { agent: "grok", process: [] }, claude: { agent: "claude", process: [] } };
   integrations = [integration("opencode", "not_installed"), integration("grok", "current"), integration("claude", "not_installed")];
-  const warn = spyOn(console, "warn").mockImplementation(() => {});
-  try {
-    expect(await ask("opencode")).toEqual({ source: "scrollback", turns: [], unavailable: "no_integration" });
-    expect(await ask("grok")).toEqual({ source: "scrollback", turns: [], unavailable: "not_found" });
-    expect(await ask("claude")).toEqual({ source: "scrollback", turns: [], unavailable: "not_found" });
-  } finally { warn.mockRestore(); }
+  using _warn = spyOn(console, "warn").mockImplementation(() => {});
+  expect(await ask("opencode")).toEqual({ source: "scrollback", turns: [], unavailable: "no_integration" });
+  expect(await ask("grok")).toEqual({ source: "scrollback", turns: [], unavailable: "not_found" });
+  expect(await ask("claude")).toEqual({ source: "scrollback", turns: [], unavailable: "not_found" });
 });
 
 it("diagnoses pending reads while preserving the retry response", async () => {
   const url = new URL(`http://x/api/pane/conversation?pane_id=${crypto.randomUUID()}`);
   const lines: string[] = [];
-  const warn = spyOn(console, "warn").mockImplementation((line: unknown) => { lines.push(String(line)); });
-  const read = spyOn(conversation, "paneConversation").mockRejectedValue(new conversation.ConversationReadPending());
-  try {
-    const response = (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}, agents))!;
-    expect(response.status).toBe(503);
-    expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(await response.json()).toEqual({ error: {
-      code: "conversation_read_pending", message: new conversation.ConversationReadPending().message,
-    } });
-    expect(JSON.parse(lines[0]!)).toMatchObject({ event: "conversation.failed", operation: "conversation.read_pending" });
-  } finally { read.mockRestore(); warn.mockRestore(); }
+  using _warn = spyOn(console, "warn").mockImplementation((line: unknown) => { lines.push(String(line)); });
+  using _read = spyOn(conversation, "paneConversation").mockRejectedValue(new conversation.ConversationReadPending());
+  const response = (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}, agents))!;
+  expect(response.status).toBe(503);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(await response.json()).toEqual({ error: {
+    code: "conversation_read_pending", message: new conversation.ConversationReadPending().message,
+  } });
+  expect(JSON.parse(lines[0]!)).toMatchObject({ event: "conversation.failed", operation: "conversation.read_pending" });
 });
 
 it("does not report a plain shell's scrollback view as a conversation failure", async () => {
   panes["w:shell"] = { process: [{ pid: 2147483645, argv: ["/bin/bash"], cwd: root }] };
   const url = new URL("http://x/api/pane/conversation?pane_id=w:shell");
   const lines: string[] = [];
-  const warn = spyOn(console, "warn").mockImplementation((line: unknown) => { lines.push(String(line)); });
-  try {
-    for (let i = 0; i < 3; i++) {
-      const response = (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}, agents))!;
-      expect(await response.json()).toMatchObject({ source: "scrollback", turns: [] });
-    }
-    expect(lines.filter((line) => line.includes("conversation."))).toEqual([]);
-  } finally { warn.mockRestore(); }
+  using _warn = spyOn(console, "warn").mockImplementation((line: unknown) => { lines.push(String(line)); });
+  for (let i = 0; i < 3; i++) {
+    const response = (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}, agents))!;
+    expect(await response.json()).toMatchObject({ source: "scrollback", turns: [] });
+  }
+  expect(lines.filter((line) => line.includes("conversation."))).toEqual([]);
 });
 
 it("still reports an agent pane herdr gives no folder, and does not count it as a recovery", async () => {
   panes["w:nocwd"] = { agent: "copilot", cwd: "", process: [] };
   const url = new URL("http://x/api/pane/conversation?pane_id=w:nocwd");
   const lines: string[] = [];
-  const warn = spyOn(console, "warn").mockImplementation((line: unknown) => { lines.push(String(line)); });
-  try {
-    const response = (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}, agents))!;
-    expect(await response.json()).toMatchObject({ source: "scrollback", turns: [] });
-    const records = lines.filter((line) => line.includes("conversation.")).map((line) => JSON.parse(line));
-    expect(records).toEqual([expect.objectContaining({ event: "conversation.failed", operation: "conversation.agent_cwd_missing" })]);
-  } finally { warn.mockRestore(); }
+  using _warn = spyOn(console, "warn").mockImplementation((line: unknown) => { lines.push(String(line)); });
+  const response = (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}, agents))!;
+  expect(await response.json()).toMatchObject({ source: "scrollback", turns: [] });
+  const records = lines.filter((line) => line.includes("conversation.")).map((line) => JSON.parse(line));
+  expect(records).toEqual([expect.objectContaining({ event: "conversation.failed", operation: "conversation.agent_cwd_missing" })]);
 });
 
 it("offers Gemini commands for an unlabeled Node launch and drops them when the shell returns", async () => {
@@ -728,14 +705,12 @@ it("reads an OpenCode pane's version with the reader its source hands in, and no
 });
 
 it("asks the share rule about the folder an agent's commands are listed for, as one nobody chose and no pane's", async () => {
-  const expanded = spyOn(directories, "expandedDirectory").mockReturnValue(null);
-  try {
-    const url = new URL("http://x/api/agent/commands?agent=claude&cwd=%2F%2Fhost%2Fshare");
-    const response = (await handlePaneRequest(new Request(url), url, "/api/agent/commands", {}, agents))!;
-    expect([response.status, ((await response.json()) as { error: { code: string } }).error.code]).toEqual([400, "invalid_cwd"]);
-    // on a Windows PC a share no pane works on is refused before it is read (directories.ts expandedPath)
-    expect(expanded.mock.calls).toEqual([["//host/share"]]);
-  } finally { expanded.mockRestore(); }
+  using expanded = spyOn(directories, "expandedDirectory").mockReturnValue(null);
+  const url = new URL("http://x/api/agent/commands?agent=claude&cwd=%2F%2Fhost%2Fshare");
+  const response = (await handlePaneRequest(new Request(url), url, "/api/agent/commands", {}, agents))!;
+  expect([response.status, ((await response.json()) as { error: { code: string } }).error.code]).toEqual([400, "invalid_cwd"]);
+  // on a Windows PC a share no pane works on is refused before it is read (directories.ts expandedPath)
+  expect(expanded.mock.calls).toEqual([["//host/share"]]);
 });
 
 const summaryUrl = (ids: string[]) => new URL(`http://x/api/pane/summary?${new URLSearchParams(ids.map((id) => ["pane_id", id]))}`);
@@ -749,70 +724,60 @@ const said = (text: string, ts: string): conversation.RecognizedConversation => 
 });
 
 it("answers each pane's last words once, reading one prompt of each", async () => {
-  const read = spyOn(conversation, "paneConversation").mockImplementation(async (paneId) => said(`hello from ${paneId}`, "2026-11-12T10:00:00Z"));
-  try {
-    const response = (await askSummary(["w:p1", "w:p2", "w:p1", " "]))!;
-    expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe("no-store");
-    const body = await response.json() as PaneSummaries;
-    expect(Number.isNaN(Date.parse(body.server_time))).toBe(false);
-    expect(body.summaries).toEqual({
-      "w:p1": { role: "user", text: "hello from w:p1", at: "2026-11-12T10:00:00Z", asked_at: "2026-11-12T10:00:00Z" },
-      "w:p2": { role: "user", text: "hello from w:p2", at: "2026-11-12T10:00:00Z", asked_at: "2026-11-12T10:00:00Z" },
-    });
-    expect(read.mock.calls.map((call) => [call[0], call[2]])).toEqual([["w:p1", { prompts: 1 }], ["w:p2", { prompts: 1 }]]);
-  } finally { read.mockRestore(); }
+  using read = spyOn(conversation, "paneConversation").mockImplementation(async (paneId) => said(`hello from ${paneId}`, "2026-11-12T10:00:00Z"));
+  const response = (await askSummary(["w:p1", "w:p2", "w:p1", " "]))!;
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  const body = await response.json() as PaneSummaries;
+  expect(Number.isNaN(Date.parse(body.server_time))).toBe(false);
+  expect(body.summaries).toEqual({
+    "w:p1": { role: "user", text: "hello from w:p1", at: "2026-11-12T10:00:00Z", asked_at: "2026-11-12T10:00:00Z" },
+    "w:p2": { role: "user", text: "hello from w:p2", at: "2026-11-12T10:00:00Z", asked_at: "2026-11-12T10:00:00Z" },
+  });
+  expect(read.mock.calls.map((call) => [call[0], call[2]])).toEqual([["w:p1", { prompts: 1 }], ["w:p2", { prompts: 1 }]]);
 });
 
 it("gives null for a pane with no conversation to read, beside the panes it can", async () => {
-  const read = spyOn(conversation, "paneConversation").mockImplementation(async (paneId) => {
+  using _read = spyOn(conversation, "paneConversation").mockImplementation(async (paneId) => {
     if (paneId === "shell") throw new conversation.ConversationUnavailable("no_session_path");
     if (paneId === "fresh") throw new conversation.ConversationNotStarted("s1");
     return said("fine", "2026-11-12T10:00:00Z");
   });
-  try {
-    const body = await (await askSummary(["shell", "w:p1", "fresh"]))!.json() as PaneSummaries;
-    expect(body.summaries).toEqual({ shell: null, "w:p1": { role: "user", text: "fine", at: "2026-11-12T10:00:00Z", asked_at: "2026-11-12T10:00:00Z" }, fresh: null });
-  } finally { read.mockRestore(); }
+  const body = await (await askSummary(["shell", "w:p1", "fresh"]))!.json() as PaneSummaries;
+  expect(body.summaries).toEqual({ shell: null, "w:p1": { role: "user", text: "fine", at: "2026-11-12T10:00:00Z", asked_at: "2026-11-12T10:00:00Z" }, fresh: null });
 });
 
 it("leaves out a pane whose read failed for now, beside the panes it can, and reads it anew for the next request", async () => {
-  const read = spyOn(conversation, "paneConversation").mockImplementation(async (paneId) => {
+  using read = spyOn(conversation, "paneConversation").mockImplementation(async (paneId) => {
     if (paneId === "pending") throw new conversation.ConversationReadPending();
     if (paneId === "busy") throw new FileBusyError("every file thread is busy");
     if (paneId === "herdr") throw new HerdrError("timeout", "herdr did not answer");
     if (paneId === "changed") throw new conversation.HistoryChanged();
     return said("fine", "2026-11-12T10:00:00Z");
   });
-  try {
-    const body = await (await askSummary(["pending", "busy", "w:p1", "herdr", "changed"]))!.json() as PaneSummaries;
-    expect(body.summaries).toEqual({ "w:p1": { role: "user", text: "fine", at: "2026-11-12T10:00:00Z", asked_at: "2026-11-12T10:00:00Z" } });
-    await askSummary(["pending"]);
-    expect(read.mock.calls.filter((call) => call[0] === "pending")).toHaveLength(2);
-  } finally { read.mockRestore(); }
+  const body = await (await askSummary(["pending", "busy", "w:p1", "herdr", "changed"]))!.json() as PaneSummaries;
+  expect(body.summaries).toEqual({ "w:p1": { role: "user", text: "fine", at: "2026-11-12T10:00:00Z", asked_at: "2026-11-12T10:00:00Z" } });
+  await askSummary(["pending"]);
+  expect(read.mock.calls.filter((call) => call[0] === "pending")).toHaveLength(2);
 });
 
 it("leaves out a pane whose summary cannot be made from its turns, beside the panes it can", async () => {
-  const read = spyOn(conversation, "paneConversation").mockImplementation(async (paneId) => paneId === "malformed"
+  using _read = spyOn(conversation, "paneConversation").mockImplementation(async (paneId) => paneId === "malformed"
     ? { ...said("x", "2026-11-12T10:00:00Z"), turns: [{ role: "assistant", ts: null, parts: null }] as unknown as ConversationTurn[] }
     : said("fine", "2026-11-12T10:00:00Z"));
-  try {
-    const response = (await askSummary(["malformed", "w:p1"]))!;
-    expect(response.status).toBe(200);
-    expect(((await response.json()) as PaneSummaries).summaries).toEqual({ "w:p1": { role: "user", text: "fine", at: "2026-11-12T10:00:00Z", asked_at: "2026-11-12T10:00:00Z" } });
-  } finally { read.mockRestore(); }
+  const response = (await askSummary(["malformed", "w:p1"]))!;
+  expect(response.status).toBe(200);
+  expect(((await response.json()) as PaneSummaries).summaries).toEqual({ "w:p1": { role: "user", text: "fine", at: "2026-11-12T10:00:00Z", asked_at: "2026-11-12T10:00:00Z" } });
 });
 
 it("refuses a summary with no pane, too many panes or another method", async () => {
-  const read = spyOn(conversation, "paneConversation");
+  using read = spyOn(conversation, "paneConversation");
   const code = async (response: Response | null) => [response!.status, ((await response!.json()) as { error: { code: string } }).error.code];
-  try {
-    expect(await code(await askSummary([]))).toEqual([400, "missing_pane_id"]);
-    expect(await code(await askSummary(["", "  "]))).toEqual([400, "missing_pane_id"]);
-    expect(await code(await askSummary(Array.from({ length: PANE_SUMMARY_MAX_IDS + 1 }, (_, index) => `w:p${index}`)))).toEqual([400, "too_many_panes"]);
-    expect(await code(await askSummary(["w:p1"], "POST"))).toEqual([400, "method_not_allowed"]);
-    expect(read).not.toHaveBeenCalled();
-  } finally { read.mockRestore(); }
+  expect(await code(await askSummary([]))).toEqual([400, "missing_pane_id"]);
+  expect(await code(await askSummary(["", "  "]))).toEqual([400, "missing_pane_id"]);
+  expect(await code(await askSummary(Array.from({ length: PANE_SUMMARY_MAX_IDS + 1 }, (_, index) => `w:p${index}`)))).toEqual([400, "too_many_panes"]);
+  expect(await code(await askSummary(["w:p1"], "POST"))).toEqual([400, "method_not_allowed"]);
+  expect(read).not.toHaveBeenCalled();
 });
 
 it("reports only the panes it has no time left to start reading as skipped", async () => {
@@ -837,12 +802,10 @@ it("reports only the panes it has no time left to start reading as skipped", asy
 });
 
 it("keeps a pane id such as __proto__ as an ordinary key", async () => {
-  const read = spyOn(conversation, "paneConversation").mockImplementation(async () => said("fine", "2026-11-12T10:00:00Z"));
-  try {
-    const body = await (await askSummary(["__proto__", "w:p1"]))!.json() as PaneSummaries;
-    expect(Object.keys(body.summaries)).toEqual(["__proto__", "w:p1"]);
-    expect(Object.getOwnPropertyDescriptor(body.summaries, "__proto__")?.value).toEqual({ role: "user", text: "fine", at: "2026-11-12T10:00:00Z", asked_at: "2026-11-12T10:00:00Z" });
-  } finally { read.mockRestore(); }
+  using _read = spyOn(conversation, "paneConversation").mockImplementation(async () => said("fine", "2026-11-12T10:00:00Z"));
+  const body = await (await askSummary(["__proto__", "w:p1"]))!.json() as PaneSummaries;
+  expect(Object.keys(body.summaries)).toEqual(["__proto__", "w:p1"]);
+  expect(Object.getOwnPropertyDescriptor(body.summaries, "__proto__")?.value).toEqual({ role: "user", text: "fine", at: "2026-11-12T10:00:00Z", asked_at: "2026-11-12T10:00:00Z" });
 });
 
 function paneTimers(late: string) {
@@ -1079,21 +1042,17 @@ it("reads pane summaries in parallel with bounded concurrency and preserves requ
 it("broadcasts session-changed immediately on POST /api/pane/close", async () => {
   const closed: unknown[] = [];
   const sent: unknown[] = [];
-  const closeSpy = spyOn(agents.sessions, "close").mockImplementation(async (target) => { closed.push(target); });
-  try {
-    const url = new URL("http://x/api/pane/close");
-    const response = await handlePaneRequest(
-      new Request(url, { method: "POST", body: JSON.stringify({ pane_id: "w:p1" }) }),
-      url, "/api/pane/close",
-      { broadcastAll: (message) => sent.push(message) },
-      agents,
-    );
-    expect(response?.status).toBe(200);
-    expect(closed).toEqual([{ paneId: "w:p1" }]);
-    expect(sent).toEqual([{ type: "session-changed" }]);
-  } finally {
-    closeSpy.mockRestore();
-  }
+  using _closeSpy = spyOn(agents.sessions, "close").mockImplementation(async (target) => { closed.push(target); });
+  const url = new URL("http://x/api/pane/close");
+  const response = await handlePaneRequest(
+    new Request(url, { method: "POST", body: JSON.stringify({ pane_id: "w:p1" }) }),
+    url, "/api/pane/close",
+    { broadcastAll: (message) => sent.push(message) },
+    agents,
+  );
+  expect(response?.status).toBe(200);
+  expect(closed).toEqual([{ paneId: "w:p1" }]);
+  expect(sent).toEqual([{ type: "session-changed" }]);
 });
 
 it("answers a scroll read on herdr-core without asking it, as hc keeps no viewport to scroll", async () => {
@@ -1207,10 +1166,10 @@ it("types each line end into a shell as the Enter a person presses (CR), and an 
 it("reports non-empty HTTP /api/pane/input and /api/pane/keys through options.personTyped before writing, and skips empty or refused requests", async () => {
   const events: string[] = [];
   const personTyped = (paneId: string) => { events.push(`typed:${paneId}`); };
-  const sendText = spyOn(herdr, "paneSendText").mockImplementation(async (paneId, text) => { events.push(`text:${paneId}:${text}`); });
-  const sendKeys = spyOn(herdr, "paneSendKeys").mockImplementation(async (paneId, keys) => { events.push(`keys:${paneId}:${keys.join(",")}`); });
+  using _sendText = spyOn(herdr, "paneSendText").mockImplementation(async (paneId, text) => { events.push(`text:${paneId}:${text}`); });
+  using _sendKeys = spyOn(herdr, "paneSendKeys").mockImplementation(async (paneId, keys) => { events.push(`keys:${paneId}:${keys.join(",")}`); });
   const rewindScreen = readFileSync(join(import.meta.dir, "../fixtures/claude-rewind-2.1.304-confirm-apple-summarize-from-120.txt"), "utf8");
-  const readSpy = spyOn(herdr, "paneRead").mockResolvedValue({
+  using _readSpy = spyOn(herdr, "paneRead").mockResolvedValue({
     pane_id: "w:claude", tab_id: "w:t1", workspace_id: "w", format: "text", source: "detection", text: rewindScreen, revision: 1, truncated: false,
   });
   panes["w:claude"] = { agent: "claude", process: [] };
@@ -1222,27 +1181,21 @@ it("reports non-empty HTTP /api/pane/input and /api/pane/keys through options.pe
       stores,
       agents,
     );
-  try {
-    expect((await post("/api/pane/input", { pane_id: "w:p1", text: "hi" }, { personTyped }))!.status).toBe(200);
-    expect((await post("/api/pane/keys", { pane_id: "w:p1", keys: ["Enter"] }, { personTyped }))!.status).toBe(200);
-    expect((await post("/api/pane/input", { pane_id: "w:p1", text: "" }, { personTyped }))!.status).toBe(200);
-    expect((await post("/api/pane/keys", { pane_id: "w:p1", keys: [] }, { personTyped }))!.status).toBe(200);
-    expect((await post("/api/pane/input", { pane_id: "w:p1" }, { personTyped }))!.status).toBe(400);
-    expect((await post("/api/pane/keys", { pane_id: "w:p1", keys: [1] }, { personTyped }))!.status).toBe(400);
-    expect((await post("/api/pane/input", { pane_id: "w:claude", text: "blocked" }, { personTyped }))!.status).toBe(409);
-    expect((await post("/api/pane/input", { pane_id: "w:p2", text: "direct" }, {}))!.status).toBe(200);
-    expect(events).toEqual([
-      "typed:w:p1", "text:w:p1:hi",
-      "typed:w:p1", "keys:w:p1:Enter",
-      "text:w:p1:",
-      "keys:w:p1:",
-      "text:w:p2:direct",
-    ]);
-  } finally {
-    readSpy.mockRestore();
-    sendText.mockRestore();
-    sendKeys.mockRestore();
-  }
+  expect((await post("/api/pane/input", { pane_id: "w:p1", text: "hi" }, { personTyped }))!.status).toBe(200);
+  expect((await post("/api/pane/keys", { pane_id: "w:p1", keys: ["Enter"] }, { personTyped }))!.status).toBe(200);
+  expect((await post("/api/pane/input", { pane_id: "w:p1", text: "" }, { personTyped }))!.status).toBe(200);
+  expect((await post("/api/pane/keys", { pane_id: "w:p1", keys: [] }, { personTyped }))!.status).toBe(200);
+  expect((await post("/api/pane/input", { pane_id: "w:p1" }, { personTyped }))!.status).toBe(400);
+  expect((await post("/api/pane/keys", { pane_id: "w:p1", keys: [1] }, { personTyped }))!.status).toBe(400);
+  expect((await post("/api/pane/input", { pane_id: "w:claude", text: "blocked" }, { personTyped }))!.status).toBe(409);
+  expect((await post("/api/pane/input", { pane_id: "w:p2", text: "direct" }, {}))!.status).toBe(200);
+  expect(events).toEqual([
+    "typed:w:p1", "text:w:p1:hi",
+    "typed:w:p1", "keys:w:p1:Enter",
+    "text:w:p1:",
+    "keys:w:p1:",
+    "text:w:p2:direct",
+  ]);
 });
 
 it("wires HTTP /api/pane/input and /api/pane/keys through core.serialize and returns accurate HerdrError HTTP statuses", async () => {

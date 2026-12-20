@@ -1,19 +1,14 @@
 import { afterEach, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tempFolders } from "../../../packages/protocol/fs-test-helpers.ts";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { paneCommands } from "../panes/command-catalog.ts";
 import { commandSendFrom } from "../panes/command-sends.ts";
 import type { CommandForm, HerdrPane } from "../../../packages/protocol/protocol.ts";
 import { source } from "./agy.ts";
 
-const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-function temp(): string {
-  const root = mkdtempSync(join(tmpdir(), "agy-skills-"));
-  roots.push(root);
-  return root;
-}
+const temp = tempFolders("agy-skills-");
+afterEach(temp.removeAll);
 function put(path: string, content: string): void {
   mkdirSync(join(path, ".."), { recursive: true });
   writeFileSync(path, content);

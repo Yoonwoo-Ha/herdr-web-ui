@@ -144,23 +144,7 @@ describe("conversation polling", () => {
     expect([peekPaneConversation(pane), peekPaneConversation(pane, "local", 10), peekPaneConversation(pane, "local", 25)]).toEqual([undefined, undefined, undefined]);
   });
 
-  it("revalidates a new finish with the known ETag and returns a fresh copy on 304", async () => {
-    const sent: (string | null)[] = [];
-    const body: ConversationResponse = { source: "claude-transcript", turns: [] };
-    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
-      const asked = new Headers(init?.headers).get("if-none-match");
-      sent.push(asked);
-      if (asked === '"same-answer"') return new Response(null, { status: 304, headers: { etag: '"same-answer"' } });
-      return Response.json(body, { headers: { etag: '"same-answer"' } });
-    }) as typeof fetch;
-    const first = await fetchPaneConversation("finish-proof-revalidate");
-    const next = await fetchPaneConversation("finish-proof-revalidate", "local", { fresh: true });
-    expect(sent).toEqual([null, '"same-answer"']);
-    expect(next).not.toBe(first);
-    expect(next).toEqual(first);
-  });
-
-  it("asks with the last ETag and reuses the very same answer on a 304", async () => {
+  it("reuses a 304 answer except when a finish requires a fresh copy and keeps cursors separate", async () => {
     const sent: (string | null)[] = [];
     let version = "\"v1\"";
     globalThis.fetch = (async (_url: string, init?: RequestInit) => {
@@ -172,13 +156,16 @@ describe("conversation polling", () => {
     const first = await fetchPaneConversation("w1:p1");
     const again = await fetchPaneConversation("w1:p1");
     expect(again).toBe(first);
+    const fresh = await fetchPaneConversation("w1:p1", "local", { fresh: true });
+    expect(fresh).not.toBe(first);
+    expect(fresh).toEqual(first);
     version = "\"v2\"";
     const changed = await fetchPaneConversation("w1:p1");
     expect(changed).not.toBe(first);
     expect((changed as unknown as { v: string }).v).toBe("\"v2\"");
     await fetchPaneConversation("w1:p1", "local", { before: "c:10" });
     await fetchPaneConversation("w1:p1", "local", { before: "c:10" });
-    expect(sent).toEqual([null, "\"v1\"", "\"v1\"", null, null]);
+    expect(sent).toEqual([null, "\"v1\"", "\"v1\"", "\"v1\"", null, null]);
   });
 
   it("bounds a send by the PC's clock from each answered read, a 304's too, timed as the answer arrived", async () => {
@@ -497,24 +484,21 @@ describe("conversation read started by a press", () => {
 });
 
 describe("conversation peek", () => {
-  it("hands back the newest page last answered, without asking the server", async () => {
+  it("peeks at the newest answer without another read and never crosses PCs", async () => {
     let asked = 0;
-    globalThis.fetch = (async (_url: string) => {
-      asked += 1;
-      return new Response(JSON.stringify({ source: "claude-transcript", turns: [], cursor: null }), { status: 200, headers: { etag: "\"p\"" } });
-    }) as typeof fetch;
-    const answer = await fetchPaneConversation("peek:p1");
-    expect(peekPaneConversation("peek:p1")).toBe(answer);
-    expect(peekPaneConversation("peek:p1", "local")).toBe(answer);
-    expect(asked).toBe(1);
-  });
-
-  it("has nothing for a pane never read, or read on another PC", async () => {
-    globalThis.fetch = (async (_url: string) => new Response(JSON.stringify({ source: "claude-transcript", turns: [], cursor: null }), { status: 200, headers: { etag: "\"q\"" } })) as typeof fetch;
-    expect(peekPaneConversation("peek:never")).toBeUndefined();
-    await fetchPaneConversation("peek:p2", "pc-a");
-    expect(peekPaneConversation("peek:p2", "pc-a")).toBeDefined();
-    expect(peekPaneConversation("peek:p2")).toBeUndefined();
+    globalThis.fetch = Object.assign(async () => {
+      asked++;
+      return Response.json({ source: "claude-transcript", turns: [], cursor: null }, { headers: { etag: '"p"' } });
+    }, { preconnect: realFetch.preconnect });
+    const pane = "peek:p1";
+    expect(peekPaneConversation(pane)).toBeUndefined();
+    const remote = await fetchPaneConversation(pane, "pc-a");
+    expect(peekPaneConversation(pane, "pc-a")).toBe(remote);
+    expect(peekPaneConversation(pane)).toBeUndefined();
+    const local = await fetchPaneConversation(pane);
+    expect(peekPaneConversation(pane)).toBe(local);
+    expect(peekPaneConversation(pane, "local")).toBe(local);
+    expect(asked).toBe(2);
   });
 
   it("hands back the newest turns a held read brought, not the page from before the chat held its start", async () => {
@@ -640,22 +624,6 @@ describe("conversation peek", () => {
   });
 });
 
-it("reports a newest read in flight, so a fresh attach's connected edge can leave it to that read", async () => {
-  refreshClock();
-  const refresh = new ConversationRefresh();
-  const { promise, resolve } = Promise.withResolvers<void>();
-  let reads = 0;
-  refresh.setRead(async () => { reads += 1; await promise; });
-  expect(refresh.reading).toBe(false);
-  refresh.refresh();
-  expect(refresh.reading).toBe(true);
-  resolve();
-  await settleRefresh();
-  expect(refresh.reading).toBe(false);
-  expect(reads).toBe(1);
-  refresh.stop();
-});
-
 it("counts a compressed answer by its parsed body, not the bytes on the wire", () => {
   const body = { turns: [{ text: "x".repeat(5000) }] } as unknown as Parameters<typeof conversationAnswerBytes>[0];
   expect(conversationAnswerBytes(body, "300")).toBe(300);
@@ -728,12 +696,15 @@ describe("conversation invalidation refresh", () => {
       try { answers.push(await fetchPaneConversation("refresh-burst:p1")); }
       finally { active -= 1; }
     });
+    expect(refresh.reading).toBe(false);
     refresh.refresh();
+    expect(refresh.reading).toBe(true);
     clock.advance(100);
     for (let push = 0; push < 8; push++) refresh.invalidate();
     requests[0]!.resolve(new Response(JSON.stringify({ source: "claude-transcript", turns: [], cursor: null }), { headers: { etag: "\"push-v1\"" } }));
     await settleRefresh();
     expect(requests).toHaveLength(1);
+    expect(refresh.reading).toBe(false);
     clock.advance(899);
     refresh.invalidate();
     expect(requests).toHaveLength(1);
@@ -1029,80 +1000,40 @@ describe("conversation invalidation refresh", () => {
     expect(started).toBe(false);
   });
 
-  it("drops an old reader's in-flight trailing work on replacement without starting the new reader", async () => {
-    const clock = refreshClock();
-    const refresh = pushedRefresh();
-    const old = Promise.withResolvers<void>();
-    const reads: string[] = [];
-    refresh.setRead(async () => { reads.push("old"); await old.promise; });
-    refresh.refresh();
-    refresh.invalidate();
-    refresh.setRead(async () => { reads.push("current"); });
-    old.resolve();
-    await settleRefresh();
-    clock.advance(1999);
-    expect(reads).toEqual(["old"]);
-    refresh.refresh();
-    await settleRefresh();
-    expect(reads).toEqual(["old", "current"]);
-    refresh.stop();
-  });
-
-  it("drops delayed push work on reader replacement even without stop", async () => {
-    const clock = refreshClock();
-    const refresh = pushedRefresh();
-    const reads: string[] = [];
-    refresh.setRead(async () => { reads.push("old"); });
-    refresh.refresh();
-    await settleRefresh();
-    clock.advance(100);
-    refresh.invalidate();
-    refresh.setRead(async () => { reads.push("current"); });
-    clock.advance(30_000);
-    await settleRefresh();
-    expect(reads).toEqual(["old"]);
-    expect(clock.pending()).toBe(0);
-    refresh.invalidate();
-    await settleRefresh();
-    expect(reads).toEqual(["old", "current"]);
-    refresh.stop();
-  });
-
-  it("cancels the delayed trailing read and its timer when the chat becomes hidden", async () => {
-    const clock = refreshClock();
-    const refresh = pushedRefresh();
-    let reads = 0;
-    refresh.setRead(async () => { reads += 1; });
-    refresh.refresh();
-    await settleRefresh();
-    clock.advance(100);
-    refresh.invalidate();
-    refresh.stop();
-    expect(clock.pending()).toBe(0);
-    clock.advance(30_000);
-    await settleRefresh();
-    expect(reads).toBe(1);
-    expect(clock.pending()).toBe(0);
-  });
-
-  it("drops pending pushes and timers while hidden, even when a read is still in flight", async () => {
-    const clock = refreshClock();
-    const refresh = pushedRefresh();
-    const result = Promise.withResolvers<void>();
-    let reads = 0;
-    refresh.setRead(async () => { reads += 1; await result.promise; });
-    refresh.refresh();
-    refresh.invalidate();
-    refresh.stop();
-    refresh.invalidate();
-    refresh.refresh();
-    expect(clock.pending()).toBe(0);
-    result.resolve();
-    await settleRefresh();
-    clock.advance(30_000);
-    expect(reads).toBe(1);
-    expect(clock.pending()).toBe(0);
-  });
+  for (const inFlight of [false, true]) {
+    it.each(["stop", "replace"])(`drops the previous reader's scheduled push on %s (in-flight: ${inFlight})`, async (change) => {
+      const clock = refreshClock();
+      const refresh = pushedRefresh();
+      const old = Promise.withResolvers<void>();
+      const reads: string[] = [];
+      refresh.setRead(async () => { reads.push("old"); if (inFlight) await old.promise; });
+      refresh.refresh();
+      if (!inFlight) { await settleRefresh(); clock.advance(100); }
+      refresh.invalidate();
+      if (change === "stop") {
+        refresh.stop();
+        refresh.invalidate();
+        refresh.refresh();
+      } else {
+        refresh.setRead(async () => { reads.push("current"); });
+      }
+      expect(clock.pending()).toBe(0);
+      old.resolve();
+      await settleRefresh();
+      // Completing a replaced read arms the new reader's regular backstop.
+      clock.advance(inFlight && change === "replace" ? 9_999 : 30_000);
+      await settleRefresh();
+      expect(reads).toEqual(["old"]);
+      if (change === "replace") {
+        if (inFlight) refresh.refresh();
+        else refresh.invalidate();
+        await settleRefresh();
+        expect(reads).toEqual(["old", "current"]);
+      }
+      refresh.stop();
+      expect(clock.pending()).toBe(0);
+    });
+  }
 
   it("reads every 2s without pushes and moves a waiting backstop when pushes come and go", async () => {
     const clock = refreshClock();

@@ -383,33 +383,29 @@ describe("the pane canvas on a PC the Herdr app lays out", () => {
     };
     page.window.localStorage.setItem(PINNED_TABS_STORAGE_KEY, JSON.stringify([tabPinKey("local", two.panes[0]!)]));
     const bodies: unknown[] = [];
-    const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
+    using _fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (url.endsWith("/pane/close") && typeof init?.body === "string") bodies.push(JSON.parse(init.body));
       return Response.json({});
     }, { preconnect: globalThis.fetch.preconnect }));
-    try {
-      await draw(TUI, two);
-      const closeOf = (target: HerdrPane) => actionsRef.current!(target, { counted: false }).find((item) => item.id === "close")!;
-      await act(async () => { closeOf(two.panes[0] as HerdrPane).run(); });
-      expect(bodies).toEqual([]);
-      expect(asking()).toHaveLength(1);
-      const saidOfPinned = asking()[0]!.querySelector("p")?.textContent;
-      await page.render(null);
-      await draw(TUI, two);
-      await act(async () => { closeOf(two.panes[1] as HerdrPane).run(); });
-      expect(bodies).toEqual([{ pane_id: "p2" }]);
-      expect(asking()).toHaveLength(0);
-      // the question of a pane at work, in a tab that is not pinned, says another thing: it closes no pinned tab
-      await page.render(null);
-      const atWork: SessionSnapshot = { ...two, panes: [two.panes[0]!, { ...two.panes[1]!, agent_status: "working" }] };
-      await draw(TUI, atWork);
-      await act(async () => { closeOf(atWork.panes[1] as HerdrPane).run(); });
-      expect(asking()).toHaveLength(1);
-      expect(asking()[0]!.querySelector("p")?.textContent).not.toBe(saidOfPinned);
-    } finally {
-      fetch.mockRestore();
-    }
+    await draw(TUI, two);
+    const closeOf = (target: HerdrPane) => actionsRef.current!(target, { counted: false }).find((item) => item.id === "close")!;
+    await act(async () => { closeOf(two.panes[0] as HerdrPane).run(); });
+    expect(bodies).toEqual([]);
+    expect(asking()).toHaveLength(1);
+    const saidOfPinned = asking()[0]!.querySelector("p")?.textContent;
+    await page.render(null);
+    await draw(TUI, two);
+    await act(async () => { closeOf(two.panes[1] as HerdrPane).run(); });
+    expect(bodies).toEqual([{ pane_id: "p2" }]);
+    expect(asking()).toHaveLength(0);
+    // the question of a pane at work, in a tab that is not pinned, says another thing: it closes no pinned tab
+    await page.render(null);
+    const atWork: SessionSnapshot = { ...two, panes: [two.panes[0]!, { ...two.panes[1]!, agent_status: "working" }] };
+    await draw(TUI, atWork);
+    await act(async () => { closeOf(atWork.panes[1] as HerdrPane).run(); });
+    expect(asking()).toHaveLength(1);
+    expect(asking()[0]!.querySelector("p")?.textContent).not.toBe(saidOfPinned);
   });
 
   it("closes nothing on a double click's second press, which may land on the neighbour that took the corner", async () => {
@@ -420,26 +416,22 @@ describe("the pane canvas on a PC the Herdr app lays out", () => {
   it("closes no second pane of a workspace until the roster has dropped the first, then asks for its last one (#3286)", async () => {
     await draw(TUI);
     const bodies: unknown[] = [];
-    const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
+    using _fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
       if (String(input).endsWith("/pane/close") && typeof init?.body === "string") bodies.push(JSON.parse(init.body));
       return Response.json({});
     }, { preconnect: globalThis.fetch.preconnect }));
     const closeOf = (id: string) => actions(snapshot.panes.find((item) => item.pane_id === id)!).find((item) => item.id === "close")!;
-    try {
-      await act(async () => { closeOf("p2").run(); });
-      await act(async () => { closeOf("p1").run(); });
-      await act(async () => { closeOf("p2").run(); });
-      expect(bodies).toEqual([{ pane_id: "p2" }]);
-      expect(asking()).toHaveLength(0);
-      const after: SessionSnapshot = { ...snapshot, panes: [snapshot.panes[0]!] };
-      await page.render(createElement(SettingsProvider, null, createElement(AppLayoutContext.Provider, { value: TUI },
-        createElement(PaneCanvas, { snapshot: after, pane: after.panes[0] as HerdrPane, selectedPaneId: "p1", onSelect: () => {}, onChanged: () => {}, renderPane: () => null, actionsRef }))));
-      await act(async () => { actions(after.panes[0]!).find((item) => item.id === "close")!.run(); });
-      expect(bodies).toEqual([{ pane_id: "p2" }]);
-      expect(asking()).toHaveLength(1);
-    } finally {
-      fetch.mockRestore();
-    }
+    await act(async () => { closeOf("p2").run(); });
+    await act(async () => { closeOf("p1").run(); });
+    await act(async () => { closeOf("p2").run(); });
+    expect(bodies).toEqual([{ pane_id: "p2" }]);
+    expect(asking()).toHaveLength(0);
+    const after: SessionSnapshot = { ...snapshot, panes: [snapshot.panes[0]!] };
+    await page.render(createElement(SettingsProvider, null, createElement(AppLayoutContext.Provider, { value: TUI },
+      createElement(PaneCanvas, { snapshot: after, pane: after.panes[0] as HerdrPane, selectedPaneId: "p1", onSelect: () => {}, onChanged: () => {}, renderPane: () => null, actionsRef }))));
+    await act(async () => { actions(after.panes[0]!).find((item) => item.id === "close")!.run(); });
+    expect(bodies).toEqual([{ pane_id: "p2" }]);
+    expect(asking()).toHaveLength(1);
   });
 
   it("shows a watching device the title's Close, which it cannot use", async () => {
@@ -502,36 +494,106 @@ describe("the pane canvas on a PC the Herdr app lays out", () => {
   it("counts its Close pane as the menu's only when the menu was pressed, and closes even when the count fails", async () => {
     await draw(OVIS_CORE);
     const told: string[] = [];
-    const counting = spyOn(usageCounters, "paneUse").mockImplementation((name) => { told.push(name); });
+    using counting = spyOn(usageCounters, "paneUse").mockImplementation((name) => { told.push(name); });
     const close = (options?: { counted?: boolean }) => actionsRef.current!(snapshot.panes[1] as HerdrPane, options).find((item) => item.id === "close")!;
-    try {
-      await act(async () => { close({ counted: false }).run(); });
-      expect(told).toEqual([]);
-      counting.mockImplementation(() => { throw new Error("storage full"); });
-      const logged = spyOn(console, "error").mockImplementation(() => {});
-      try { await act(async () => { expect(() => close().run()).not.toThrow(); }); } finally { logged.mockRestore(); }
-      counting.mockImplementation((name) => { told.push(name); });
-      await act(async () => { close().run(); });
-      expect(told).toEqual(["close_pane_by_menu"]);
-    } finally { counting.mockRestore(); }
+    await act(async () => { close({ counted: false }).run(); });
+    expect(told).toEqual([]);
+    counting.mockImplementation(() => { throw new Error("storage full"); });
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    try { await act(async () => { expect(() => close().run()).not.toThrow(); }); } finally { logged.mockRestore(); }
+    counting.mockImplementation((name) => { told.push(name); });
+    await act(async () => { close().run(); });
+    expect(told).toEqual(["close_pane_by_menu"]);
   });
 
-  it("releases the global layout resize hold when a dragged divider unmounts across narrow mode or arrange changes", async () => {
-    const startDividerDrag = (): void => {
-      const divider = page.container.querySelector<HTMLDivElement>('[role="separator"]');
-      expect(divider).not.toBeNull();
-      const captured = new Set<number>();
-      divider!.setPointerCapture = (id: number) => { captured.add(id); };
-      divider!.hasPointerCapture = (id: number) => captured.has(id);
-      divider!.releasePointerCapture = (id: number) => { captured.delete(id); };
-      act(() => {
-        divider!.dispatchEvent(new page.window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1, clientX: 50, clientY: 20 }) as unknown as Event);
-      });
-    };
+  const area = { x: 0, y: 0, width: 1000, height: 400 };
+  const separators = () => [...page.container.querySelectorAll<HTMLDivElement>('[role="separator"]')];
+  const values = () => separators().map(el => el.getAttribute("aria-valuenow"));
 
+  function wireDividers() {
+    for (const canvas of page.container.querySelectorAll<HTMLDivElement>(".pane-canvas")) {
+      Object.defineProperty(canvas, "getBoundingClientRect", {
+        configurable: true, value: () => ({ ...area, left: 0, top: 0, right: area.width, bottom: area.height, toJSON: () => ({}) }),
+      });
+    }
+    for (const divider of separators()) {
+      const captured = new Set<number>();
+      divider.setPointerCapture = id => { captured.add(id); };
+      divider.hasPointerCapture = id => captured.has(id);
+      divider.releasePointerCapture = id => { captured.delete(id); };
+    }
+  }
+
+  function pointer(index: number, type: string, pointerId: number, clientX: number, clientY = 200) {
+    const event = new page.window.PointerEvent(type, { bubbles: true, button: 0, pointerId, clientX, clientY });
+    separators()[index]!.dispatchEvent(event as unknown as Event);
+  }
+
+  function drag(id: number, fromX: number, toX: number, index = 0) {
+    act(() => {
+      pointer(index, "pointerdown", id, fromX);
+      pointer(index, "pointerup", id, toX);
+    });
+  }
+
+  const arrowRight = () => act(() => {
+    separators()[0]!.dispatchEvent(new page.window.KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight" }) as unknown as Event);
+  });
+
+  /** Each ratio POST waits for its own reply. Other requests complete immediately. */
+  function holdWrites() {
+    type Write = { tab_id: string; path: boolean[]; ratio: number };
+    const requests: (Write & { resolve: (response: Response) => void })[] = [];
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (!url.endsWith("/layout/ratio")) return Promise.resolve(Response.json({ ok: true }));
+      if (typeof init?.body !== "string") throw new Error("Missing split ratio body");
+      const { promise, resolve } = Promise.withResolvers<Response>();
+      requests.push({ ...JSON.parse(init.body) as Write, resolve });
+      return promise;
+    }, { preconnect: globalThis.fetch.preconnect }));
+    return {
+      requests,
+      sent: () => requests.map(r => Math.round(r.ratio * 100)),
+      finish: (index: number, status = 200) => act(async () => {
+        requests[index]!.resolve(Response.json({ ok: status === 200 }, { status }));
+      }),
+      [Symbol.dispose]() {
+        for (const req of requests) req.resolve(Response.json({ ok: true }));
+        fetch.mockRestore();
+      },
+    };
+  }
+
+  function split(ratio: number, child?: number): SessionSnapshot {
+    const left = Math.round(area.width * ratio);
+    const right = { ...area, x: left, width: area.width - left };
+    const top = Math.round(area.height * (child ?? 1));
+    const layout = snapshot.layouts[0]!;
+    const result: SessionSnapshot = {
+      ...snapshot, tabs: [...snapshot.tabs], panes: [...snapshot.panes],
+      layouts: [{
+        ...layout, area,
+        panes: [
+          { pane_id: "p1", focused: true, rect: { ...area, width: left } },
+          { pane_id: "p2", focused: false, rect: { ...right, height: top } },
+        ],
+        splits: [{ ...layout.splits[0]!, ratio, rect: area }],
+      }],
+    };
+    if (child !== undefined) {
+      result.panes.push(pane("p3"));
+      result.layouts[0]!.panes.push({ pane_id: "p3", focused: false, rect: { ...right, y: top, height: area.height - top } });
+      result.layouts[0]!.splits.push({ id: "split_1_1", direction: "down", ratio: child, rect: right });
+    }
+    return result;
+  }
+
+  it("releases the global layout resize hold when a dragged divider unmounts across narrow mode or arrange changes", async () => {
     await draw(TUI);
     expect(isLayoutResizing()).toBe(false);
-    startDividerDrag();
+    wireDividers();
+    act(() => pointer(0, "pointerdown", 1, 50, 20));
     expect(isLayoutResizing()).toBe(true);
 
     // Crossing the 768px breakpoint hides split dividers without changing layout topology.
@@ -548,7 +610,8 @@ describe("the pane canvas on a PC the Herdr app lays out", () => {
       for (const listener of [...mediaListeners]) listener();
     });
     expect(dividers()).toBe(1);
-    startDividerDrag();
+    wireDividers();
+    act(() => pointer(0, "pointerdown", 1, 50, 20));
     expect(isLayoutResizing()).toBe(true);
 
     await draw(APP_CORE);
@@ -557,148 +620,43 @@ describe("the pane canvas on a PC the Herdr app lays out", () => {
   });
 
   it("ignores secondary pointers and their capture loss while a split drag is active", async () => {
-    const sent: Array<{ path: boolean[]; ratio: number }> = [];
-    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      if (url.endsWith("/layout/ratio") && typeof init?.body === "string") {
-        const body = JSON.parse(init.body) as { path: boolean[]; ratio: number };
-        sent.push({ path: body.path, ratio: body.ratio });
-      }
-      return Response.json({ ok: true });
-    }, { preconnect: globalThis.fetch.preconnect }));
-    try {
-      await draw(TUI);
-      const canvas = page.container.querySelector<HTMLDivElement>(".pane-canvas")!;
-      Object.defineProperty(canvas, "getBoundingClientRect", {
-        configurable: true,
-        value: () => ({ left: 0, top: 0, right: 1000, bottom: 400, width: 1000, height: 400, x: 0, y: 0, toJSON: () => ({}) }),
-      });
-      const divider = page.container.querySelector<HTMLDivElement>('[role="separator"]')!;
-      const captured = new Set<number>();
-      divider.setPointerCapture = (id: number) => { captured.add(id); };
-      divider.hasPointerCapture = (id: number) => captured.has(id);
-      divider.releasePointerCapture = (id: number) => { captured.delete(id); };
-      const fire = (type: string, pointerId: number, clientX: number) => act(() => {
-        divider.dispatchEvent(new page.window.PointerEvent(type, { bubbles: true, button: 0, pointerId, clientX, clientY: 200 }) as unknown as Event);
-      });
-
-      fire("pointerdown", 1, 500);
+    using writes = holdWrites();
+    await draw(TUI);
+    wireDividers();
+    act(() => pointer(0, "pointerdown", 1, 500));
+    expect(isLayoutResizing()).toBe(true);
+    for (const type of ["pointerdown", "lostpointercapture", "pointercancel"]) {
+      act(() => pointer(0, type, 2, 600));
       expect(isLayoutResizing()).toBe(true);
-      // Second pointer pressing, losing capture, or cancelling must not disturb pointer 1.
-      fire("pointerdown", 2, 600);
-      fire("lostpointercapture", 2, 600);
-      fire("pointercancel", 2, 600);
-      expect(isLayoutResizing()).toBe(true);
-
-      fire("pointerup", 1, 300);
-      expect(isLayoutResizing()).toBe(false);
-      expect(sent).toHaveLength(1);
-      expect(sent[0]!.ratio).toBeCloseTo(0.3, 4);
-    } finally {
-      fetchSpy.mockRestore();
     }
+    act(() => pointer(0, "pointerup", 1, 300));
+    expect(isLayoutResizing()).toBe(false);
+    expect(writes.requests).toHaveLength(1);
+    expect(writes.requests[0]!.ratio).toBeCloseTo(0.3, 4);
+    await writes.finish(0);
   });
 
-  it("preserves an unacknowledged parent split drag while dragging and settling a nested child split", async () => {
-    const makeNested = (parentRatio: number, childRatio: number): SessionSnapshot => {
-      const leftW = Math.round(1000 * parentRatio);
-      const rightW = 1000 - leftW;
-      const topH = Math.round(400 * childRatio);
-      const botH = 400 - topH;
-      return {
-        ...snapshot,
-        panes: [pane("p1", "named"), pane("p2"), pane("p3")],
-        layouts: [{
-          tab_id: "t1", workspace_id: "w1", focused_pane_id: "p1", zoomed: false, area: { x: 0, y: 0, width: 1000, height: 400 },
-          panes: [
-            { pane_id: "p1", focused: true, rect: { x: 0, y: 0, width: leftW, height: 400 } },
-            { pane_id: "p2", focused: false, rect: { x: leftW, y: 0, width: rightW, height: topH } },
-            { pane_id: "p3", focused: false, rect: { x: leftW, y: topH, width: rightW, height: botH } },
-          ],
-          splits: [
-            { id: "split_0_root", direction: "right", ratio: parentRatio, rect: { x: 0, y: 0, width: 1000, height: 400 } },
-            { id: "split_1_1", direction: "down", ratio: childRatio, rect: { x: leftW, y: 0, width: rightW, height: 400 } },
-          ],
-        }],
-      };
-    };
-
-    const resolvers: Array<() => void> = [];
-    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign((input: string | URL | Request) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      if (url.endsWith("/layout/ratio")) {
-        const { promise, resolve } = Promise.withResolvers<Response>();
-        resolvers.push(() => resolve(Response.json({ ok: true })));
-        return promise;
-      }
-      return Promise.resolve(Response.json({ ok: true }));
-    }, { preconnect: globalThis.fetch.preconnect }));
-
-    const wire = (el: HTMLDivElement): void => {
-      const captured = new Set<number>();
-      el.setPointerCapture = (id: number) => { captured.add(id); };
-      el.hasPointerCapture = (id: number) => captured.has(id);
-      el.releasePointerCapture = (id: number) => { captured.delete(id); };
-    };
-
-    try {
-      await draw(TUI, makeNested(0.5, 0.5));
-      const canvas = page.container.querySelector<HTMLDivElement>(".pane-canvas")!;
-      Object.defineProperty(canvas, "getBoundingClientRect", {
-        configurable: true,
-        value: () => ({ left: 0, top: 0, right: 1000, bottom: 400, width: 1000, height: 400, x: 0, y: 0, toJSON: () => ({}) }),
-      });
-
-      const separators = () => [...page.container.querySelectorAll<HTMLDivElement>('[role="separator"]')];
-      const [parentDiv] = separators();
-      wire(parentDiv!);
-
-      // 1) Drag parent split from 50% to 30% while host response is still pending.
-      act(() => {
-        parentDiv!.dispatchEvent(new page.window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1, clientX: 500, clientY: 200 }) as unknown as Event);
-        parentDiv!.dispatchEvent(new page.window.PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 1, clientX: 300, clientY: 200 }) as unknown as Event);
-      });
-      expect(separators()[0]!.getAttribute("aria-valuenow")).toBe("30");
-
-      // 2) Before parent's host response arrives, drag nested child split from 50% to 70%.
-      const childDiv = separators()[1]!;
-      wire(childDiv);
-      act(() => {
-        childDiv.dispatchEvent(new page.window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 2, clientX: 600, clientY: 200 }) as unknown as Event);
-      });
-      // Parent must NOT snap back to 50% when child drag begins.
-      expect(separators()[0]!.getAttribute("aria-valuenow")).toBe("30");
-      act(() => {
-        childDiv.dispatchEvent(new page.window.PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 2, clientX: 600, clientY: 280 }) as unknown as Event);
-      });
-      expect(separators()[0]!.getAttribute("aria-valuenow")).toBe("30");
-      expect(separators()[1]!.getAttribute("aria-valuenow")).toBe("70");
-
-      // 3) Parent's snapshot arrives first (0.3, 0.5): child's optimistic 70% must stay intact.
-      await act(async () => { resolvers[0]?.(); });
-      await draw(TUI, makeNested(0.3, 0.5));
-      expect(separators()[0]!.getAttribute("aria-valuenow")).toBe("30");
-      expect(separators()[1]!.getAttribute("aria-valuenow")).toBe("70");
-
-      // 4) Child's snapshot arrives (0.3, 0.7): both stay settled at (30%, 70%).
-      await act(async () => { resolvers[1]?.(); });
-      await draw(TUI, makeNested(0.3, 0.7));
-      expect(separators()[0]!.getAttribute("aria-valuenow")).toBe("30");
-      expect(separators()[1]!.getAttribute("aria-valuenow")).toBe("70");
-    } finally {
-      fetchSpy.mockRestore();
+  it("keeps both split previews as a nested drag starts and each snapshot arrives", async () => {
+    using writes = holdWrites();
+    await draw(TUI, split(0.5, 0.5));
+    wireDividers();
+    drag(1, 500, 300);
+    expect(values()).toEqual(["30", "50"]);
+    act(() => pointer(1, "pointerdown", 2, 600));
+    expect(values()[0]).toBe("30");
+    act(() => pointer(1, "pointerup", 2, 600, 280));
+    expect(values()).toEqual(["30", "70"]);
+    expect(writes.requests.map(r => r.path)).toEqual([[], [true]]);
+    expect(writes.sent()).toEqual([30, 70]);
+    for (const [index, child] of [0.5, 0.7].entries()) {
+      await writes.finish(index);
+      await draw(TUI, split(0.3, child));
+      expect(values()).toEqual(["30", "70"]);
     }
   });
 
   it.each(["failed", "settled", "superseded"])("reconciles a split write %s behind the background panel", async outcome => {
-    const pending = Promise.withResolvers<Response>();
-    let posts = 0;
-    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign((url: string | URL | Request) => {
-      const path = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
-      if (!path.endsWith("/layout/ratio")) return Promise.resolve(Response.json({}));
-      posts++;
-      return pending.promise;
-    }, { preconnect: globalThis.fetch.preconnect }));
+    using writes = holdWrites();
     const store = new RosterStore();
     let changes = 0;
     const show = (hidden: boolean, ratio = 0.5) => {
@@ -713,365 +671,144 @@ describe("the pane canvas on a PC the Herdr app lays out", () => {
         </AppLayoutContext.Provider></SettingsProvider></RosterContext.Provider>,
       );
     };
-    const divider = () => page.one<HTMLDivElement>('[role="separator"]');
-    const adjust = () => act(() => {
-      divider().dispatchEvent(new page.window.KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight" }) as unknown as Event);
+    await show(false);
+    arrowRight();
+    expect(values()[0]).toBe("55");
+    if (outcome === "superseded") {
+      // No matching tab in the store while covered. The queue must withdraw the second preview.
+      arrowRight();
+      expect(values()[0]).toBe("60");
+    }
+    await show(true);
+    await writes.finish(0, outcome === "failed" ? 409 : 200);
+    expect(writes.sent()).toEqual([55]);
+    expect(changes).toBe(0);
+    await show(false);
+    expect(values()[0]).toBe(outcome === "settled" ? "55" : "50");
+    // A later authoritative update supersedes a completed preview even if the ack came while hidden.
+    await show(false, 0.4);
+    expect(values()[0]).toBe("40");
+  });
+
+  it("serializes drags on one divider and ignores stale snapshots before and after the last reply", async () => {
+    using writes = holdWrites();
+    await draw(TUI, split(0.5));
+    wireDividers();
+    drag(1, 500, 300);
+    expect(writes.sent()).toEqual([30]);
+    expect(values()).toEqual(["30"]);
+    drag(2, 300, 600);
+    drag(3, 600, 700);
+    expect(writes.sent()).toEqual([30]);
+    expect(values()).toEqual(["70"]);
+    await writes.finish(0);
+    expect(writes.sent()).toEqual([30, 70]);
+    await draw(TUI, split(0.3));
+    expect(values()).toEqual(["70"]);
+    await writes.finish(1);
+    expect(values()).toEqual(["70"]);
+    for (const ratio of [0.3, 0.7]) {
+      await draw(TUI, split(ratio));
+      expect(values()).toEqual(["70"]);
+    }
+  });
+
+  const canvas = (snap: SessionSnapshot, active = snap.panes[0]!) =>
+    <PaneCanvas snapshot={snap} pane={active} selectedPaneId={active.pane_id} onSelect={() => {}} onChanged={() => changed()}
+      renderPane={() => null} onNewTab={() => {}} onNewTerminal={async () => {}} onMoveToWorkspace={async () => {}} />;
+
+  it("coalesces a queued drag and ArrowRight on the original tab even after switching tabs", async () => {
+    using writes = holdWrites();
+    const pair = split(0.5);
+    const p3 = { ...pane("p3", "other"), tab_id: "t2" };
+    pair.tabs.push({ ...pair.tabs[0]!, tab_id: "t2", label: "second", number: 2, pane_count: 1, focused: false });
+    pair.panes.push(p3);
+    pair.layouts.push({
+      ...pair.layouts[0]!, tab_id: "t2", focused_pane_id: "p3",
+      panes: [{ pane_id: "p3", focused: true, rect: area }], splits: [],
     });
-    try {
-      await show(false);
-      adjust();
-      expect(divider().getAttribute("aria-valuenow")).toBe("55");
-      if (outcome === "superseded") {
-        // No matching tab in the store while covered. The queue must withdraw the second preview.
-        adjust();
-        expect(divider().getAttribute("aria-valuenow")).toBe("60");
-      }
-      await show(true);
-      await act(async () => { pending.resolve(outcome === "failed" ? Response.json({}, { status: 409 }) : Response.json({ ok: true })); });
-      expect(posts).toBe(1);
-      expect(changes).toBe(0);
-      await show(false);
-      expect(divider().getAttribute("aria-valuenow")).toBe(outcome === "settled" ? "55" : "50");
-      // A later authoritative update supersedes a completed preview even if the ack came while hidden.
-      await show(false, 0.4);
-      expect(divider().getAttribute("aria-valuenow")).toBe("40");
-    } finally { fetchSpy.mockRestore(); }
+    const show = (active: HerdrPane) => page.render(
+      <SettingsProvider><AppLayoutContext.Provider value={TUI}>{canvas(pair, active)}</AppLayoutContext.Provider></SettingsProvider>,
+    );
+    await show(pair.panes[0]!);
+    wireDividers();
+    drag(1, 500, 300);
+    drag(2, 300, 700);
+    arrowRight();
+    expect(writes.sent()).toEqual([30]);
+    expect(values()).toEqual(["75"]);
+    await show(p3);
+    await writes.finish(0);
+    expect(writes.requests.map(r => [r.tab_id, Math.round(r.ratio * 100)])).toEqual([["t1", 30], ["t1", 75]]);
+    await writes.finish(1);
   });
 
-  it("serializes rapid commits to the same divider, coalesces intermediate drags, and ignores stale snapshots", async () => {
-    const makePair = (ratio: number): SessionSnapshot => {
-      const leftW = Math.round(1000 * ratio);
-      return {
-        ...snapshot,
-        layouts: [{
-          tab_id: "t1", workspace_id: "w1", focused_pane_id: "p1", zoomed: false, area: { x: 0, y: 0, width: 1000, height: 400 },
-          panes: [
-            { pane_id: "p1", focused: true, rect: { x: 0, y: 0, width: leftW, height: 400 } },
-            { pane_id: "p2", focused: false, rect: { x: leftW, y: 0, width: 1000 - leftW, height: 400 } },
-          ],
-          splits: [{ id: "split_0_root", direction: "right", ratio, rect: { x: 0, y: 0, width: 1000, height: 400 } }],
-        }],
-      };
-    };
+  it("steps from the latest resolved write when the previous snapshot arrives late", async () => {
+    using writes = holdWrites();
+    await draw(TUI, split(0.5));
+    wireDividers();
+    drag(1, 500, 300);
+    await writes.finish(0);
+    drag(2, 300, 700);
+    await writes.finish(1);
+    expect(values()).toEqual(["70"]);
+    await draw(TUI, split(0.3));
+    expect(values()).toEqual(["70"]);
+    arrowRight();
+    expect(writes.sent()).toEqual([30, 70, 75]);
+    await writes.finish(2);
+    await draw(TUI, split(0.75));
+    expect(values()).toEqual(["75"]);
+  });
 
-    const requests: Array<{ ratio: number; resolve: () => void }> = [];
-    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign((input: string | URL | Request, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      if (url.endsWith("/layout/ratio") && typeof init?.body === "string") {
-        const body = JSON.parse(init.body) as { ratio: number };
-        const { promise, resolve } = Promise.withResolvers<Response>();
-        requests.push({ ratio: body.ratio, resolve: () => resolve(Response.json({ ok: true })) });
-        return promise;
+  it("flushes a queued write after unmount only if the original split still exists", async () => {
+    using writes = holdWrites();
+    const store = new RosterStore();
+    const publish = (snap: SessionSnapshot) => store.setMachines([{ id: "local", name: "local", kind: "local", online: true, snapshot: snap } as never]);
+    const show = (snap: SessionSnapshot | null) => page.render(
+      <RosterContext.Provider value={store}>
+        {snap && <SettingsProvider><AppLayoutContext.Provider value={TUI}>{canvas(snap)}</AppLayoutContext.Provider></SettingsProvider>}
+      </RosterContext.Provider>,
+    );
+    for (const replacedLayout of [false, true]) {
+      const snap = split(0.5);
+      publish(snap);
+      await show(snap);
+      wireDividers();
+      const first = writes.requests.length;
+      drag(1, 500, 400);
+      drag(2, 400, 600);
+      await show(null);
+      if (replacedLayout) {
+        const replaced = split(0.5);
+        replaced.layouts[0]!.splits[0]!.direction = "down";
+        publish(replaced);
       }
-      return Promise.resolve(Response.json({ ok: true }));
-    }, { preconnect: globalThis.fetch.preconnect }));
-
-    const wire = (el: HTMLDivElement): void => {
-      const captured = new Set<number>();
-      el.setPointerCapture = (id: number) => { captured.add(id); };
-      el.hasPointerCapture = (id: number) => captured.has(id);
-      el.releasePointerCapture = (id: number) => { captured.delete(id); };
-    };
-
-    try {
-      await draw(TUI, makePair(0.5));
-      const canvas = page.container.querySelector<HTMLDivElement>(".pane-canvas")!;
-      Object.defineProperty(canvas, "getBoundingClientRect", {
-        configurable: true,
-        value: () => ({ left: 0, top: 0, right: 1000, bottom: 400, width: 1000, height: 400, x: 0, y: 0, toJSON: () => ({}) }),
-      });
-      const sep = () => page.container.querySelector<HTMLDivElement>('[role="separator"]')!;
-      wire(sep());
-
-      const dragTo = (pointerId: number, fromX: number, toX: number) => act(() => {
-        sep().dispatchEvent(new page.window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId, clientX: fromX, clientY: 200 }) as unknown as Event);
-        sep().dispatchEvent(new page.window.PointerEvent("pointerup", { bubbles: true, button: 0, pointerId, clientX: toX, clientY: 200 }) as unknown as Event);
-      });
-
-      const sentPercents = () => requests.map((r) => Math.round(r.ratio * 100));
-
-      // Drag 1: 50% -> 30% (POST #1 in-flight).
-      dragTo(1, 500, 300);
-      expect(sentPercents()).toEqual([30]);
-      expect(sep().getAttribute("aria-valuenow")).toBe("30");
-
-      // Drag 2 (30% -> 60%) and Drag 3 (60% -> 70%) while POST #1 is still in-flight:
-      // neither fires a concurrent POST, and 60% coalesces into 70%.
-      dragTo(2, 300, 600);
-      dragTo(3, 600, 700);
-      expect(sentPercents()).toEqual([30]);
-      expect(sep().getAttribute("aria-valuenow")).toBe("70");
-
-      // POST #1 finishes -> POST #2 fires ONLY for the coalesced final 0.7 ratio.
-      await act(async () => { requests[0]!.resolve(); });
-      expect(sentPercents()).toEqual([30, 70]);
-
-      // Intermediate snapshot for Drag 1 (0.3) arrives after POST #2 starts and even after POST #2 resolves:
-      // the UI must stay at 70% rather than snapping back to 30%.
-      await draw(TUI, makePair(0.3));
-      expect(sep().getAttribute("aria-valuenow")).toBe("70");
-      await act(async () => { requests[1]!.resolve(); });
-      expect(sep().getAttribute("aria-valuenow")).toBe("70");
-      await draw(TUI, makePair(0.3));
-      expect(sep().getAttribute("aria-valuenow")).toBe("70");
-
-      // Authoritative snapshot for Drag 3 (0.7) arrives -> settles cleanly at 70%.
-      await draw(TUI, makePair(0.7));
-      expect(sep().getAttribute("aria-valuenow")).toBe("70");
-    } finally {
-      fetchSpy.mockRestore();
+      await writes.finish(first);
+      expect(writes.sent().slice(first)).toEqual(replacedLayout ? [40] : [40, 60]);
+      if (!replacedLayout) await writes.finish(first + 1);
     }
   });
 
-  it("preserves queued split commits across tab switches and serializes keyboard arrow adjustments", async () => {
-    const p3 = { ...pane("p3", "other"), tab_id: "t2" } as HerdrPane;
-    const makeTwoTabs = (ratio: number): SessionSnapshot => {
-      const leftW = Math.round(1000 * ratio);
-      return {
-        ...snapshot,
-        tabs: [snapshot.tabs[0]!, { ...snapshot.tabs[0]!, tab_id: "t2", label: "second", number: 2, pane_count: 1, focused: false }],
-        panes: [pane("p1", "named"), pane("p2"), p3],
-        layouts: [
-          {
-            tab_id: "t1", workspace_id: "w1", focused_pane_id: "p1", zoomed: false, area: { x: 0, y: 0, width: 1000, height: 400 },
-            panes: [
-              { pane_id: "p1", focused: true, rect: { x: 0, y: 0, width: leftW, height: 400 } },
-              { pane_id: "p2", focused: false, rect: { x: leftW, y: 0, width: 1000 - leftW, height: 400 } },
-            ],
-            splits: [{ id: "split_0_root", direction: "right", ratio, rect: { x: 0, y: 0, width: 1000, height: 400 } }],
-          },
-          {
-            tab_id: "t2", workspace_id: "w1", focused_pane_id: "p3", zoomed: false, area: { x: 0, y: 0, width: 1000, height: 400 },
-            panes: [{ pane_id: "p3", focused: true, rect: { x: 0, y: 0, width: 1000, height: 400 } }],
-            splits: [],
-          },
-        ],
-      };
+  it("retires the first canvas's preview when another canvas writes the same divider", async () => {
+    using writes = holdWrites();
+    const store = new RosterStore();
+    const show = (snap: SessionSnapshot) => {
+      store.setMachines([{ id: "local", name: "local", kind: "local", online: true, snapshot: snap } as never]);
+      return page.render(
+        <RosterContext.Provider value={store}><SettingsProvider><AppLayoutContext.Provider value={TUI}>
+          <div>{canvas(snap)}{canvas(snap)}</div>
+        </AppLayoutContext.Provider></SettingsProvider></RosterContext.Provider>,
+      );
     };
-
-    const requests: Array<{ tabId: string; ratio: number; resolve: () => void }> = [];
-    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign((input: string | URL | Request, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      if (url.endsWith("/layout/ratio") && typeof init?.body === "string") {
-        const body = JSON.parse(init.body) as { tab_id: string; ratio: number };
-        const { promise, resolve } = Promise.withResolvers<Response>();
-        requests.push({ tabId: body.tab_id, ratio: body.ratio, resolve: () => resolve(Response.json({ ok: true })) });
-        return promise;
-      }
-      return Promise.resolve(Response.json({ ok: true }));
-    }, { preconnect: globalThis.fetch.preconnect }));
-
-    const renderTab = async (snap: SessionSnapshot, activePane: HerdrPane) => {
-      await page.render(createElement(SettingsProvider, null, createElement(AppLayoutContext.Provider, { value: TUI },
-        createElement(PaneCanvas, { snapshot: snap, pane: activePane, selectedPaneId: activePane.pane_id, onSelect: () => {}, onChanged: () => changed(),
-          renderPane: () => null, actionsRef, onNewTab: () => {}, onNewTerminal: async () => {}, onMoveToWorkspace: async () => {} }))));
-    };
-
-    try {
-      const initial = makeTwoTabs(0.5);
-      await renderTab(initial, initial.panes[0]!);
-      const canvas = page.container.querySelector<HTMLDivElement>(".pane-canvas")!;
-      Object.defineProperty(canvas, "getBoundingClientRect", {
-        configurable: true,
-        value: () => ({ left: 0, top: 0, right: 1000, bottom: 400, width: 1000, height: 400, x: 0, y: 0, toJSON: () => ({}) }),
-      });
-      const sep = () => page.container.querySelector<HTMLDivElement>('[role="separator"]')!;
-      const captured = new Set<number>();
-      sep().setPointerCapture = (id: number) => { captured.add(id); };
-      sep().hasPointerCapture = (id: number) => captured.has(id);
-      sep().releasePointerCapture = (id: number) => { captured.delete(id); };
-
-      // 1) Drag to 30% (POST #1 in-flight), drag to 70% (queued), then press ArrowRight -> coalesces to 75%.
-      act(() => {
-        sep().dispatchEvent(new page.window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1, clientX: 500, clientY: 200 }) as unknown as Event);
-        sep().dispatchEvent(new page.window.PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 1, clientX: 300, clientY: 200 }) as unknown as Event);
-      });
-      act(() => {
-        sep().dispatchEvent(new page.window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 2, clientX: 300, clientY: 200 }) as unknown as Event);
-        sep().dispatchEvent(new page.window.PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 2, clientX: 700, clientY: 200 }) as unknown as Event);
-      });
-      act(() => {
-        sep().dispatchEvent(new page.window.KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight" }) as unknown as Event);
-      });
-      expect(requests.map((r) => Math.round(r.ratio * 100))).toEqual([30]);
-      expect(sep().getAttribute("aria-valuenow")).toBe("75");
-
-      // 2) Switch to tab t2 before POST #1 resolves; the queued 75% commit for t1 must still dispatch!
-      await renderTab(initial, p3);
-      await act(async () => { requests[0]!.resolve(); });
-      expect(requests.map((r) => [r.tabId, Math.round(r.ratio * 100)])).toEqual([["t1", 30], ["t1", 75]]);
-      await act(async () => { requests[1]!.resolve(); });
-    } finally {
-      fetchSpy.mockRestore();
-    }
-  });
-
-  it("flushes queued split writes across canvas unmount and ignores delayed snapshots between consecutive resolved writes", async () => {
-    const makePair = (ratio: number): SessionSnapshot => {
-      const leftW = Math.round(1000 * ratio);
-      return {
-        ...snapshot,
-        layouts: [{
-          tab_id: "t1", workspace_id: "w1", focused_pane_id: "p1", zoomed: false, area: { x: 0, y: 0, width: 1000, height: 400 },
-          panes: [
-            { pane_id: "p1", focused: true, rect: { x: 0, y: 0, width: leftW, height: 400 } },
-            { pane_id: "p2", focused: false, rect: { x: leftW, y: 0, width: 1000 - leftW, height: 400 } },
-          ],
-          splits: [{ id: "split_0_root", direction: "right", ratio, rect: { x: 0, y: 0, width: 1000, height: 400 } }],
-        }],
-      };
-    };
-
-    const requests: Array<{ ratio: number; resolve: () => void }> = [];
-    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign((input: string | URL | Request, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      if (url.endsWith("/layout/ratio") && typeof init?.body === "string") {
-        const body = JSON.parse(init.body) as { ratio: number };
-        const { promise, resolve } = Promise.withResolvers<Response>();
-        requests.push({ ratio: body.ratio, resolve: () => resolve(Response.json({ ok: true })) });
-        return promise;
-      }
-      return Promise.resolve(Response.json({ ok: true }));
-    }, { preconnect: globalThis.fetch.preconnect }));
-
-    const wire = (el: HTMLDivElement): void => {
-      const captured = new Set<number>();
-      el.setPointerCapture = (id: number) => { captured.add(id); };
-      el.hasPointerCapture = (id: number) => captured.has(id);
-      el.releasePointerCapture = (id: number) => { captured.delete(id); };
-    };
-
-    try {
-      // Part A: consecutive resolved writes before either snapshot arrives.
-      await draw(TUI, makePair(0.5));
-      const canvas = page.container.querySelector<HTMLDivElement>(".pane-canvas")!;
-      Object.defineProperty(canvas, "getBoundingClientRect", {
-        configurable: true,
-        value: () => ({ left: 0, top: 0, right: 1000, bottom: 400, width: 1000, height: 400, x: 0, y: 0, toJSON: () => ({}) }),
-      });
-      const sep = () => page.container.querySelector<HTMLDivElement>('[role="separator"]')!;
-      wire(sep());
-
-      // Commit 30% and resolve its POST before any snapshot arrives.
-      act(() => {
-        sep().dispatchEvent(new page.window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1, clientX: 500, clientY: 200 }) as unknown as Event);
-        sep().dispatchEvent(new page.window.PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 1, clientX: 300, clientY: 200 }) as unknown as Event);
-      });
-      await act(async () => { requests[0]!.resolve(); });
-
-      // Commit 70% in a brand-new write queue and resolve its POST before either snapshot arrives.
-      act(() => {
-        sep().dispatchEvent(new page.window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 2, clientX: 300, clientY: 200 }) as unknown as Event);
-        sep().dispatchEvent(new page.window.PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 2, clientX: 700, clientY: 200 }) as unknown as Event);
-      });
-      await act(async () => { requests[1]!.resolve(); });
-      expect(sep().getAttribute("aria-valuenow")).toBe("70");
-
-      // Delayed 30% snapshot arrives: 70% must stay intact, and ArrowRight must step from 70% -> 75%.
-      await draw(TUI, makePair(0.3));
-      expect(sep().getAttribute("aria-valuenow")).toBe("70");
-      act(() => {
-        sep().dispatchEvent(new page.window.KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight" }) as unknown as Event);
-      });
-      expect(requests.map((r) => Math.round(r.ratio * 100))).toEqual([30, 70, 75]);
-      await act(async () => { requests[2]!.resolve(); });
-      await draw(TUI, makePair(0.75));
-
-      // Part B: unmount PaneCanvas (machine switch) with a machine-scoped RosterStore:
-      // 1) flushes queued write when the originating tab's topology in RosterStore is unchanged,
-      // 2) discards queued write when the originating tab's topology changes after unmount.
-      const store = new RosterStore();
-      const publishLayout = (snap: SessionSnapshot) => {
-        store.setMachines([{ id: "local", name: "local", kind: "local", online: true, snapshot: snap } as never]);
-      };
-      const renderWithStore = async (snap: SessionSnapshot | null) => {
-        if (snap) publishLayout(snap);
-        await page.render(createElement(RosterContext.Provider, { value: store },
-          snap ? createElement(SettingsProvider, null, createElement(AppLayoutContext.Provider, { value: TUI },
-            createElement(PaneCanvas, { snapshot: snap, pane: snap.panes[0]!, selectedPaneId: "p1", onSelect: () => {}, onChanged: () => changed(),
-              renderPane: () => null, actionsRef, onNewTab: () => {}, onNewTerminal: async () => {}, onMoveToWorkspace: async () => {} }))) : null));
-      };
-      const setBox = () => {
-        const el = page.container.querySelector<HTMLDivElement>(".pane-canvas")!;
-        Object.defineProperty(el, "getBoundingClientRect", {
-          configurable: true,
-          value: () => ({ left: 0, top: 0, right: 1000, bottom: 400, width: 1000, height: 400, x: 0, y: 0, toJSON: () => ({}) }),
-        });
-      };
-
-      await renderWithStore(makePair(0.75));
-      setBox();
-      wire(sep());
-      act(() => {
-        sep().dispatchEvent(new page.window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 3, clientX: 750, clientY: 200 }) as unknown as Event);
-        sep().dispatchEvent(new page.window.PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 3, clientX: 400, clientY: 200 }) as unknown as Event);
-      });
-      act(() => {
-        sep().dispatchEvent(new page.window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 4, clientX: 400, clientY: 200 }) as unknown as Event);
-        sep().dispatchEvent(new page.window.PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 4, clientX: 600, clientY: 200 }) as unknown as Event);
-      });
-      await renderWithStore(null);
-      await act(async () => { requests[3]!.resolve(); });
-      expect(requests.map((r) => Math.round(r.ratio * 100))).toEqual([30, 70, 75, 40, 60]);
-      await act(async () => { requests[4]!.resolve(); });
-
-      // Topology replacement at the same path after unmount must discard the queued write.
-      await renderWithStore(makePair(0.6));
-      setBox();
-      wire(sep());
-      act(() => {
-        sep().dispatchEvent(new page.window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 5, clientX: 600, clientY: 200 }) as unknown as Event);
-        sep().dispatchEvent(new page.window.PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 5, clientX: 350, clientY: 200 }) as unknown as Event);
-      });
-      act(() => {
-        sep().dispatchEvent(new page.window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 6, clientX: 350, clientY: 200 }) as unknown as Event);
-        sep().dispatchEvent(new page.window.PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 6, clientX: 800, clientY: 200 }) as unknown as Event);
-      });
-      await renderWithStore(null);
-      const replaced = makePair(0.6);
-      replaced.layouts[0]!.splits[0]!.direction = "down";
-      publishLayout(replaced);
-      await act(async () => { requests[5]!.resolve(); });
-      expect(requests.map((r) => Math.round(r.ratio * 100))).toEqual([30, 70, 75, 40, 60, 35]);
-
-      // Part C: two mounted canvases sharing the same machine & tab — canvas B superseding canvas A
-      // retires canvas A's optimistic entry so canvas A settles on B's final ratio rather than stranding 30%.
-      const pair = makePair(0.5);
-      const renderDual = async (snap: SessionSnapshot) => {
-        publishLayout(snap);
-        await page.render(createElement(RosterContext.Provider, { value: store },
-          createElement(SettingsProvider, null, createElement(AppLayoutContext.Provider, { value: TUI },
-            createElement("div", null,
-              createElement(PaneCanvas, { snapshot: snap, pane: snap.panes[0]!, selectedPaneId: "p1", onSelect: () => {}, onChanged: () => changed(),
-                renderPane: () => null, onNewTab: () => {}, onNewTerminal: async () => {}, onMoveToWorkspace: async () => {} }),
-              createElement(PaneCanvas, { snapshot: snap, pane: snap.panes[0]!, selectedPaneId: "p1", onSelect: () => {}, onChanged: () => changed(),
-                renderPane: () => null, onNewTab: () => {}, onNewTerminal: async () => {}, onMoveToWorkspace: async () => {} }))))));
-      };
-      await renderDual(pair);
-      const canvases = [...page.container.querySelectorAll<HTMLDivElement>(".pane-canvas")];
-      for (const el of canvases) {
-        Object.defineProperty(el, "getBoundingClientRect", {
-          configurable: true,
-          value: () => ({ left: 0, top: 0, right: 1000, bottom: 400, width: 1000, height: 400, x: 0, y: 0, toJSON: () => ({}) }),
-        });
-      }
-      const dualSeps = () => [...page.container.querySelectorAll<HTMLDivElement>('[role="separator"]')];
-      for (const el of dualSeps()) wire(el);
-      act(() => {
-        dualSeps()[0]!.dispatchEvent(new page.window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 7, clientX: 500, clientY: 200 }) as unknown as Event);
-        dualSeps()[0]!.dispatchEvent(new page.window.PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 7, clientX: 300, clientY: 200 }) as unknown as Event);
-      });
-      act(() => {
-        dualSeps()[1]!.dispatchEvent(new page.window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 8, clientX: 500, clientY: 200 }) as unknown as Event);
-        dualSeps()[1]!.dispatchEvent(new page.window.PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 8, clientX: 700, clientY: 200 }) as unknown as Event);
-      });
-      await act(async () => { requests[6]!.resolve(); });
-      await act(async () => { requests[7]!.resolve(); });
-      await renderDual(makePair(0.7));
-      expect(dualSeps().map((el) => el.getAttribute("aria-valuenow"))).toEqual(["70", "70"]);
-    } finally {
-      for (const req of requests) req.resolve();
-      fetchSpy.mockRestore();
-    }
+    await show(split(0.5));
+    wireDividers();
+    drag(1, 500, 300);
+    drag(2, 500, 700, 1);
+    await writes.finish(0);
+    expect(writes.sent()).toEqual([30, 70]);
+    await writes.finish(1);
+    await show(split(0.7));
+    expect(values()).toEqual(["70", "70"]);
   });
 });

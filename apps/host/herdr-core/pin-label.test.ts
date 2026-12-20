@@ -17,6 +17,18 @@ const AGENT = { app: "claude-code", state: "idle" };
 function fakeCore(terminals: Held[], id = "c1") {
   const written: { terminal: string; labels: Record<string, string> }[] = [];
   const state = { failing: false, early: [] as Record<string, unknown>[], held: null as Record<string, unknown>[] | null, answer: null as Promise<void> | null };
+  let paused: { started: PromiseWithResolvers<void>; finish: PromiseWithResolvers<void>; retry: boolean } | undefined;
+  /** Pause a label write before it lands. For a retry, reject the first attempt immediately. */
+  const pauseWrite = (retry = false) => {
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    paused = { started, finish, retry };
+    return {
+      started: started.promise,
+      apply: finish.resolve,
+      fail: () => finish.reject(new Error("hc is not answering")),
+    };
+  };
   let writing = Promise.withResolvers<void>();
   let onData: ((chunk: Uint8Array) => void) | null = null;
   let onClose: (() => void) | null = null;
@@ -26,6 +38,16 @@ function fakeCore(terminals: Held[], id = "c1") {
     hello: async () => ({ version: "0.1.17", core: { id, name: "lab" } }),
     call: async (method: string, params: { terminal: string; labels: Record<string, string> }) => {
       if (method !== "terminal.label") throw new Error(`unexpected ${method}`);
+      if (paused) {
+        if (paused.retry) {
+          paused.retry = false;
+          throw new Error("hc is not answering");
+        }
+        const write = paused;
+        paused = undefined;
+        write.started.resolve();
+        await write.finish.promise;
+      }
       if (state.failing) throw new Error("hc is not answering");
       written.push(params);
       writing.resolve();
@@ -53,7 +75,7 @@ function fakeCore(terminals: Held[], id = "c1") {
   /** the stream ends, as when hc restarts; resolves once the bridge has read the next snapshot */
   const drop = () => { opened = Promise.withResolvers<void>(); onClose?.(); return opened.promise; };
   const release = () => { const held = state.held ?? []; state.held = null; for (const event of held) tell(event); };
-  return { hc: hc as never, written, state, tell, drop, release, opened: () => opened.promise, writing: () => writing.promise };
+  return { hc: hc as never, pauseWrite, written, state, tell, drop, release, opened: () => opened.promise, writing: () => writing.promise };
 }
 
 let cleanups: (() => void)[] = [];
@@ -80,24 +102,43 @@ function bridge(core: ReturnType<typeof fakeCore>, preferences: PreferenceStore,
   return pins;
 }
 
+function terminal(address: string, pinned = false): Held {
+  return { address, state: "live", labels: pinned ? { "herdr.pinned": "1" } : {} };
+}
+
+async function connected(terminals: Held[], initial?: string[], dir = stateDir()) {
+  const preferences = store(dir, initial);
+  const core = fakeCore(terminals);
+  const pins = bridge(core, preferences, dir);
+  await core.opened();
+  return { core, preferences, pins, dir };
+}
+
+async function agreed(pinned: boolean, ...others: Held[]) {
+  const first = terminal("t1", pinned);
+  const start = await connected([first, ...others], pinned ? ["local:t1"] : []);
+  await start.pins.idle();
+  return { ...start, first };
+}
+
 describe("bridgePins", () => {
   it("never takes a pin of one core's terminal for another core's terminal of the same address, and keeps it for its own", async () => {
     const dir = stateDir();
     const preferences = store(dir, ["local:t1"]);
     // the app's own session's core, where t1 is a pinned agent
-    const own = fakeCore([{ address: "t1", state: "live", labels: { "herdr.pinned": "1" } }], "core-ovis");
+    const own = fakeCore([terminal("t1", true)], "core-ovis");
     const first = bridge(own, preferences, dir);
     await own.opened();
     await first.idle();
     first.stop();
     // the shared session's core, where another agent happens to have the address t1
-    const shared = fakeCore([{ address: "t1", state: "live", labels: {} }], "core-default");
+    const shared = fakeCore([terminal("t1")], "core-default");
     const second = bridge(shared, preferences, dir);
     await shared.opened();
     await second.idle();
     expect({ written: shared.written, pins: preferences.get().pins }).toEqual({ written: [], pins: ["local:t1"] });
     second.stop();
-    const back = fakeCore([{ address: "t1", state: "live", labels: { "herdr.pinned": "1" } }], "core-ovis");
+    const back = fakeCore([terminal("t1", true)], "core-ovis");
     const third = bridge(back, preferences, dir);
     await back.opened();
     await third.idle();
@@ -108,9 +149,9 @@ describe("bridgePins", () => {
     const dir = stateDir();
     const preferences = store(dir, ["local:t2", "local:workspace:s1", "remote:t9"]);
     const core = fakeCore([
-      { address: "t1", state: "live", labels: { "herdr.pinned": "1" } },
-      { address: "t2", state: "live", labels: {} },
-      { address: "t3", state: "live", labels: {} },
+      terminal("t1", true),
+      terminal("t2"),
+      terminal("t3"),
     ]);
     const pins = bridge(core, preferences, dir);
     await core.opened();
@@ -123,8 +164,8 @@ describe("bridgePins", () => {
     const dir = stateDir();
     const preferences = store(dir, ["local:t1"]);
     const core = fakeCore([
-      { address: "t1", state: "live", labels: { "herdr.pinned": "1" } },
-      { address: "t2", state: "live", labels: {} },
+      terminal("t1", true),
+      terminal("t2"),
     ]);
     const pins = bridge(core, preferences, dir);
     await core.opened();
@@ -145,8 +186,8 @@ describe("bridgePins", () => {
   it("keeps an unpin made in the Herdr app while Ovis was stopped, and one made in Ovis while hc was away", async () => {
     const dir = stateDir();
     const terminals: Held[] = [
-      { address: "t1", state: "live", labels: { "herdr.pinned": "1" } },
-      { address: "t2", state: "live", labels: {} },
+      terminal("t1", true),
+      terminal("t2"),
     ];
     const core = fakeCore(terminals);
     const first = bridge(core, store(dir, ["local:t1"]), dir);
@@ -165,11 +206,7 @@ describe("bridgePins", () => {
   });
 
   it("writes a pin made while hc refused it once hc is back, instead of taking it for an unpin", async () => {
-    const dir = stateDir();
-    const preferences = store(dir, []);
-    const core = fakeCore([{ address: "t1", state: "live", labels: {} }]);
-    const pins = bridge(core, preferences, dir);
-    await core.opened();
+    const { preferences, core, pins } = await connected([terminal("t1")], []);
     core.state.failing = true;
     preferences.set({ settings: {}, pins: ["local:t1"] });
     await pins.idle();
@@ -183,7 +220,7 @@ describe("bridgePins", () => {
   it("applies an event that came before its stream's snapshot after it", async () => {
     const dir = stateDir();
     const preferences = store(dir, []);
-    const core = fakeCore([{ address: "t1", state: "live", labels: {} }]);
+    const core = fakeCore([terminal("t1")]);
     core.state.early.push({ type: "labels", terminal: "t1", data: { labels: { "herdr.pinned": "1" } } });
     bridge(core, preferences, dir);
     await core.opened();
@@ -194,7 +231,7 @@ describe("bridgePins", () => {
     const dir = stateDir();
     const full = Array.from({ length: MAX_PINS }, (_, index) => `local:workspace:w${index}`);
     const preferences = store(dir, full);
-    const core = fakeCore([{ address: "t1", state: "live", labels: { "herdr.pinned": "1" } }]);
+    const core = fakeCore([terminal("t1", true)]);
     const pins = bridge(core, preferences, dir);
     await core.opened();
     await pins.idle();
@@ -211,11 +248,7 @@ describe("bridgePins", () => {
   });
 
   it("leaves a shell's pin to the Herdr app, so the Agents list pruning it unpins nothing, and syncs it once an agent runs there", async () => {
-    const dir = stateDir();
-    const preferences = store(dir, []);
-    const core = fakeCore([{ address: "t1", state: "live", status: null, labels: { "herdr.pinned": "1" } }, { address: "t2", state: "live", labels: {} }]);
-    const pins = bridge(core, preferences, dir);
-    await core.opened();
+    const { preferences, core, pins } = await connected([{ address: "t1", state: "live", status: null, labels: { "herdr.pinned": "1" } }, terminal("t2")], []);
     await pins.idle();
     expect(preferences.get().pins).toEqual([]);
     preferences.set({ settings: {}, pins: ["local:t2"] });
@@ -226,11 +259,7 @@ describe("bridgePins", () => {
   });
 
   it("leaves another hc machine's terminals alone: this PC shows none of them, so its list never unpins them (#2768)", async () => {
-    const dir = stateDir();
-    const preferences = store(dir, []);
-    const core = fakeCore([{ address: "t1", state: "live", labels: {} }, { address: "vps/t2", state: "live", labels: { "herdr.pinned": "1" } }]);
-    const pins = bridge(core, preferences, dir);
-    await core.opened();
+    const { preferences, core, pins } = await connected([terminal("t1"), terminal("vps/t2", true)], []);
     core.tell({ type: "created", terminal: "vps/t3", data: { address: "vps/t3", state: "live", status: AGENT, labels: { "herdr.pinned": "1" } } });
     await pins.idle();
     expect(preferences.get().pins).toEqual([]);
@@ -240,11 +269,7 @@ describe("bridgePins", () => {
   });
 
   it("stops syncing a terminal told again without an agent, as a remote PC coming back tells it", async () => {
-    const dir = stateDir();
-    const preferences = store(dir, []);
-    const core = fakeCore([{ address: "t1", state: "live", labels: { "herdr.pinned": "1" } }, { address: "t2", state: "live", labels: {} }]);
-    const pins = bridge(core, preferences, dir);
-    await core.opened();
+    const { preferences, core, pins } = await connected([terminal("t1", true), terminal("t2")], []);
     await pins.idle();
     expect(preferences.get().pins).toEqual(["local:t1"]);
     core.tell({ type: "created", terminal: "t1", data: { address: "t1", state: "live", status: null, labels: { "herdr.pinned": "1" } } });
@@ -256,8 +281,8 @@ describe("bridgePins", () => {
   it("keeps the Herdr app's pin of a terminal that quit its agent while Ovis was stopped, once an agent runs there again", async () => {
     const dir = stateDir();
     const terminals: Held[] = [
-      { address: "t1", state: "live", labels: { "herdr.pinned": "1" } },
-      { address: "t2", state: "live", labels: {} },
+      terminal("t1", true),
+      terminal("t2"),
     ];
     const first = fakeCore(terminals);
     const earlier = bridge(first, store(dir, ["local:t1"]), dir);
@@ -280,7 +305,7 @@ describe("bridgePins", () => {
   for (const when of ["while Ovis was stopped", "after Ovis came back"] as const) {
     it(`keeps an unpin made in the Herdr app ${when}, of a terminal that came back a shell, once an agent runs there again`, async () => {
       const dir = stateDir();
-      const terminals: Held[] = [{ address: "t1", state: "live", labels: { "herdr.pinned": "1" } }];
+      const terminals: Held[] = [terminal("t1", true)];
       const first = fakeCore(terminals);
       const earlier = bridge(first, store(dir, ["local:t1"]), dir);
       await first.opened();
@@ -302,7 +327,7 @@ describe("bridgePins", () => {
 
   it("keeps the Herdr app's pin of a terminal whose agent quit before Ovis stopped and came back while it was stopped", async () => {
     const dir = stateDir();
-    const terminals: Held[] = [{ address: "t1", state: "live", labels: { "herdr.pinned": "1" } }, { address: "t2", state: "live", labels: {} }];
+    const terminals: Held[] = [terminal("t1", true), terminal("t2")];
     const first = fakeCore(terminals);
     const preferences = store(dir, ["local:t1"]);
     const earlier = bridge(first, preferences, dir);
@@ -324,7 +349,7 @@ describe("bridgePins", () => {
     const dir = stateDir();
     const full = Array.from({ length: MAX_PINS - 1 }, (_, index) => `local:workspace:w${index}`);
     const preferences = store(dir, ["local:t1"]);
-    const core = fakeCore([{ address: "t1", state: "live", labels: { "herdr.pinned": "1" } }]);
+    const core = fakeCore([terminal("t1", true)]);
     const pins = bridge(core, preferences, dir);
     await core.opened();
     await pins.idle();
@@ -343,7 +368,7 @@ describe("bridgePins", () => {
   it("keeps the Herdr app's pin of a terminal whose agent quit while its events were cut off, once an agent runs there again", async () => {
     const dir = stateDir();
     const preferences = store(dir, []);
-    const terminals: Held[] = [{ address: "t1", state: "live", labels: {} }, { address: "t2", state: "live", labels: {} }];
+    const terminals: Held[] = [terminal("t1"), terminal("t2")];
     const core = fakeCore(terminals);
     const pins = bridge(core, preferences, dir);
     await core.opened();
@@ -360,35 +385,23 @@ describe("bridgePins", () => {
   });
 
   it("keeps an unpin made in Ovis whose label write failed, of a terminal that came back a shell, once an agent runs there again", async () => {
-    const dir = stateDir();
-    const preferences = store(dir, ["local:t1"]);
-    const terminals: Held[] = [{ address: "t1", state: "live", labels: { "herdr.pinned": "1" } }];
-    const core = fakeCore(terminals);
-    const pins = bridge(core, preferences, dir);
-    await core.opened();
-    await pins.idle();
+    const { preferences, core, pins, first } = await agreed(true);
     core.state.failing = true;
     preferences.set({ settings: {}, pins: [] });
     await pins.idle();
-    terminals[0]!.status = null;
+    first.status = null;
     await core.drop();
     await pins.idle();
     core.state.failing = false;
     core.tell({ type: "status", terminal: "t1", data: { status: AGENT } });
     await pins.idle();
     expect(preferences.get().pins).toEqual([]);
-    expect(terminals[0]!.labels).toEqual({});
+    expect(first.labels).toEqual({});
     expect(core.written).toEqual([{ terminal: "t1", labels: { "herdr.pinned": "" } }]);
   });
 
   it("keeps a pin the Herdr app made again after an Ovis unpin whose label write failed, while the terminal was a shell", async () => {
-    const dir = stateDir();
-    const preferences = store(dir, ["local:t1"]);
-    const terminals: Held[] = [{ address: "t1", state: "live", labels: { "herdr.pinned": "1" } }];
-    const core = fakeCore(terminals);
-    const pins = bridge(core, preferences, dir);
-    await core.opened();
-    await pins.idle();
+    const { preferences, core, pins } = await agreed(true);
     core.state.failing = true;
     preferences.set({ settings: {}, pins: [] });
     await pins.idle();
@@ -403,11 +416,7 @@ describe("bridgePins", () => {
   });
 
   it("takes a pin whose write landed but whose answer failed for no pending change of Ovis's", async () => {
-    const dir = stateDir();
-    const preferences = store(dir, []);
-    const core = fakeCore([{ address: "t1", state: "live", labels: {} }, { address: "t2", state: "live", labels: {} }]);
-    const pins = bridge(core, preferences, dir);
-    await core.opened();
+    const { preferences, core, pins } = await connected([terminal("t1"), terminal("t2")], []);
     await pins.idle();
     const answer = Promise.withResolvers<void>();
     core.state.answer = answer.promise;
@@ -425,381 +434,176 @@ describe("bridgePins", () => {
     expect(preferences.get().pins).toEqual(["local:t2", "local:t1"]);
   });
 
-  it("takes an Ovis unpin that failed after Ovis pinned again for no pending change", async () => {
-    const dir = stateDir();
-    const preferences = store(dir, ["local:t1"]);
-    const core = fakeCore([{ address: "t1", state: "live", labels: { "herdr.pinned": "1" } }, { address: "t2", state: "live", labels: {} }]);
-    const gate = Promise.withResolvers<void>();
-    const hc = core.hc as unknown as { call: (method: string, params: unknown) => Promise<unknown> };
-    const call = hc.call;
-    const hanging = { on: false };
-    const reached = Promise.withResolvers<void>();
-    hc.call = async (method, params) => {
-      if (!hanging.on) return call(method, params);
-      reached.resolve();
-      await gate.promise;
-      throw new Error("hc is not answering");
-    };
-    const pins = bridge(core, preferences, dir);
-    await core.opened();
-    await pins.idle();
-    hanging.on = true;
-    preferences.set({ settings: {}, pins: [] });
-    await reached.promise;
-    preferences.set({ settings: {}, pins: ["local:t1"] });
-    core.tell({ type: "status", terminal: "t1", data: { status: null } });
-    gate.resolve();
-    await pins.idle();
-    hanging.on = false;
-    preferences.set({ settings: {}, pins: ["local:t2"] });
-    await pins.idle();
-    core.tell({ type: "status", terminal: "t1", data: { status: AGENT } });
-    await pins.idle();
-    expect(preferences.get().pins).toEqual(["local:t2", "local:t1"]);
-  });
-
-  it("keeps a pin made again in Ovis while the retry of its failed unpin waited, once the retry fails too", async () => {
-    const dir = stateDir();
-    const preferences = store(dir, ["local:t1"]);
-    const core = fakeCore([{ address: "t1", state: "live", labels: { "herdr.pinned": "1" } }, { address: "t2", state: "live", labels: {} }]);
-    const gate = Promise.withResolvers<void>();
-    const reached = Promise.withResolvers<void>();
-    const hc = core.hc as unknown as { call: (method: string, params: unknown) => Promise<unknown> };
-    const call = hc.call;
-    const mode = { now: "pass" as "pass" | "fail" | "hang" };
-    hc.call = async (method, params) => {
-      if (mode.now === "pass") return call(method, params);
-      if (mode.now === "hang") { reached.resolve(); await gate.promise; }
-      else mode.now = "hang";
-      throw new Error("hc is not answering");
-    };
-    const pins = bridge(core, preferences, dir);
-    await core.opened();
-    await pins.idle();
-    mode.now = "fail";
-    preferences.set({ settings: {}, pins: [] });
-    await reached.promise;
-    preferences.set({ settings: {}, pins: ["local:t1"] });
-    core.tell({ type: "status", terminal: "t1", data: { status: null } });
-    gate.resolve();
-    await pins.idle();
-    mode.now = "pass";
-    preferences.set({ settings: {}, pins: ["local:t2"] });
-    await pins.idle();
-    core.tell({ type: "status", terminal: "t1", data: { status: AGENT } });
-    await pins.idle();
-    expect(preferences.get().pins).toEqual(["local:t2", "local:t1"]);
-    expect(core.written).toEqual([{ terminal: "t2", labels: { "herdr.pinned": "1" } }]);
-  });
-
-  for (const first of ["hangs", "fails and its retry hangs"] as const) {
-    it(`keeps a pin made again in Ovis when an unpin's write ${first}, and the shell's row is pruned before it fails`, async () => {
-      const dir = stateDir();
-      const preferences = store(dir, ["local:t1"]);
-      const core = fakeCore([{ address: "t1", state: "live", labels: { "herdr.pinned": "1" } }, { address: "t2", state: "live", labels: {} }]);
-      const gate = Promise.withResolvers<void>();
-      const reached = Promise.withResolvers<void>();
-      const hc = core.hc as unknown as { call: (method: string, params: unknown) => Promise<unknown> };
-      const call = hc.call;
-      const mode = { now: "pass" as "pass" | "fail" | "hang" };
-      hc.call = async (method, params) => {
-        if (mode.now === "pass") return call(method, params);
-        if (mode.now === "hang") { reached.resolve(); await gate.promise; }
-        else mode.now = "hang";
-        throw new Error("hc is not answering");
-      };
-      const pins = bridge(core, preferences, dir);
-      await core.opened();
-      await pins.idle();
-      mode.now = first === "hangs" ? "hang" : "fail";
-      preferences.set({ settings: {}, pins: [] });
-      await reached.promise;
-      preferences.set({ settings: {}, pins: ["local:t1"] });
-      core.tell({ type: "status", terminal: "t1", data: { status: null } });
-      mode.now = "pass";
-      preferences.set({ settings: {}, pins: ["local:t2"] });
-      mode.now = "hang";
-      gate.resolve();
-      await pins.idle();
-      mode.now = "pass";
-      await pins.idle();
-      core.tell({ type: "status", terminal: "t1", data: { status: AGENT } });
-      await pins.idle();
-      expect(preferences.get().pins).toEqual(["local:t2", "local:t1"]);
-      expect(core.written.filter((write) => write.terminal === "t1")).toEqual([]);
-    });
+  for (const attempt of ["first write", "retry"]) {
+    for (const prune of ["before", "after"]) {
+      it(`keeps a pin made again while an unpin waits, pruning the shell ${prune} the ${attempt} fails`, async () => {
+        const { preferences, core, pins } = await agreed(true, terminal("t2"));
+        const unpin = core.pauseWrite(attempt === "retry");
+        preferences.set({ settings: {}, pins: [] });
+        await unpin.started;
+        preferences.set({ settings: {}, pins: ["local:t1"] });
+        core.tell({ type: "status", terminal: "t1", data: { status: null } });
+        const pruneShell = () => preferences.set({ settings: {}, pins: ["local:t2"] });
+        if (prune === "before") pruneShell();
+        unpin.fail();
+        await pins.idle();
+        if (prune === "after") pruneShell();
+        await pins.idle();
+        core.tell({ type: "status", terminal: "t1", data: { status: AGENT } });
+        await pins.idle();
+        expect(preferences.get().pins).toEqual(["local:t2", "local:t1"]);
+        expect(core.written).toEqual([{ terminal: "t2", labels: { "herdr.pinned": "1" } }]);
+      });
+    }
   }
 
   for (const order of ["hangs", "fails and its retry hangs", "hangs while Ovis pins it again and unpins it once more"] as const) {
     it(`keeps an unpin made in Ovis whose write ${order}, failing only after the agent quit, once an agent runs there again (#2787)`, async () => {
-      const dir = stateDir();
-      const preferences = store(dir, ["local:t1"]);
-      const terminals: Held[] = [{ address: "t1", state: "live", labels: { "herdr.pinned": "1" } }];
-      const core = fakeCore(terminals);
-      const gate = Promise.withResolvers<void>();
-      const reached = Promise.withResolvers<void>();
-      const hc = core.hc as unknown as { call: (method: string, params: unknown) => Promise<unknown> };
-      const call = hc.call;
-      const mode = { now: "pass" as "pass" | "fail" | "hang" };
-      hc.call = async (method, params) => {
-        if (mode.now === "pass") return call(method, params);
-        if (mode.now === "hang") { reached.resolve(); await gate.promise; }
-        else mode.now = "hang";
-        throw new Error("hc is not answering");
-      };
-      const pins = bridge(core, preferences, dir);
-      await core.opened();
-      await pins.idle();
-      mode.now = order === "fails and its retry hangs" ? "fail" : "hang";
+      const { dir, preferences, first, core, pins } = await agreed(true);
+      const unpin = core.pauseWrite(order === "fails and its retry hangs");
       preferences.set({ settings: {}, pins: [] });
-      await reached.promise;
+      await unpin.started;
       if (order === "hangs while Ovis pins it again and unpins it once more") {
         preferences.set({ settings: {}, pins: ["local:t1"] });
         preferences.set({ settings: {}, pins: [] });
       }
       core.tell({ type: "status", terminal: "t1", data: { status: null } });
-      gate.resolve();
+      unpin.fail();
       await pins.idle();
       expect(JSON.parse(readFileSync(join(dir, "herdr-core-pins.json"), "utf8")).pending).toEqual(["c1/t1"]);
-      mode.now = "pass";
       core.tell({ type: "status", terminal: "t1", data: { status: AGENT } });
       await pins.idle();
       expect(preferences.get().pins).toEqual([]);
-      expect(terminals[0]!.labels).toEqual({});
+      expect(first.labels).toEqual({});
       expect(core.written).toEqual([{ terminal: "t1", labels: { "herdr.pinned": "" } }]);
     });
   }
 
   for (const quit of ["after", "before"] as const) {
     it(`keeps a pin the Herdr app made again after an Ovis unpin that landed while Ovis stopped, with the agent quitting ${quit} Ovis stopped`, async () => {
-      const dir = stateDir();
-      const preferences = store(dir, ["local:t1"]);
-      const terminals: Held[] = [{ address: "t1", state: "live", labels: { "herdr.pinned": "1" } }];
-      const first = fakeCore(terminals);
-      const reached = Promise.withResolvers<void>();
-      const hc = first.hc as unknown as { call: (method: string, params: unknown) => Promise<unknown> };
-      const call = hc.call;
-      const hanging = { on: false };
-      hc.call = async (method, params) => {
-        if (!hanging.on) return call(method, params);
-        reached.resolve();
-        return new Promise(() => {});
-      };
-      const earlier = bridge(first, preferences, dir);
-      await first.opened();
-      await earlier.idle();
-      hanging.on = true;
+      const { dir, preferences, first, core, pins } = await agreed(true);
+      const unpin = core.pauseWrite();
       preferences.set({ settings: {}, pins: [] });
-      await reached.promise;
-      if (quit === "before") first.tell({ type: "status", terminal: "t1", data: { status: null } });
-      earlier.stop();
-      terminals[0]!.status = null;
-      const core = fakeCore(terminals);
-      const pins = bridge(core, new PreferenceStore(dir), dir);
-      await core.opened();
-      core.tell({ type: "status", terminal: "t1", data: { status: AGENT } });
-      await pins.idle();
+      await unpin.started;
+      if (quit === "before") core.tell({ type: "status", terminal: "t1", data: { status: null } });
+      pins.stop();
+      first.status = null;
+      const next = await connected([first], undefined, dir);
+      next.core.tell({ type: "status", terminal: "t1", data: { status: AGENT } });
+      await next.pins.idle();
       expect(new PreferenceStore(dir).get().pins).toEqual(["local:t1"]);
-      expect(core.written).toEqual([]);
+      expect(next.core.written).toEqual([]);
     });
   }
 
   for (const order of ["event first", "answer first"] as const) {
     it(`keeps an unpin made in Ovis while its pin's write waited, when the pin lands after the agent quit (${order}) (#2913)`, async () => {
-      const dir = stateDir();
-      const preferences = store(dir, []);
-      const terminals: Held[] = [{ address: "t1", state: "live", labels: {} }];
-      const core = fakeCore(terminals);
-      const gate = Promise.withResolvers<void>();
-      const reached = Promise.withResolvers<void>();
-      const hc = core.hc as unknown as { call: (method: string, params: unknown) => Promise<unknown> };
-      const call = hc.call;
-      const slow = { on: false };
-      hc.call = async (method, params) => {
-        if (slow.on) { reached.resolve(); await gate.promise; }
-        return call(method, params);
-      };
-      const pins = bridge(core, preferences, dir);
-      await core.opened();
-      await pins.idle();
-      slow.on = true;
+      const { dir, preferences, core, pins, first } = await agreed(false);
+      const pin = core.pauseWrite();
       preferences.set({ settings: {}, pins: ["local:t1"] });
-      await reached.promise;
+      await pin.started;
       preferences.set({ settings: {}, pins: [] });
       core.tell({ type: "status", terminal: "t1", data: { status: null } });
-      slow.on = false;
       if (order === "answer first") core.state.held = [];
-      gate.resolve();
+      pin.apply();
       await pins.idle();
       core.release();
       expect(JSON.parse(readFileSync(join(dir, "herdr-core-pins.json"), "utf8")).pending).toEqual(["c1/t1"]);
       core.tell({ type: "status", terminal: "t1", data: { status: AGENT } });
       await pins.idle();
       expect(preferences.get().pins).toEqual([]);
-      expect(terminals[0]!.labels).toEqual({});
+      expect(first.labels).toEqual({});
     });
   }
 
   it("keeps a pin made again in Ovis while its unpin's write waited, when the unpin lands after the agent quit and the row was pruned (#2913)", async () => {
-    const dir = stateDir();
-    const preferences = store(dir, ["local:t1"]);
-    const terminals: Held[] = [{ address: "t1", state: "live", labels: { "herdr.pinned": "1" } }, { address: "t2", state: "live", labels: {} }];
-    const core = fakeCore(terminals);
-    const gate = Promise.withResolvers<void>();
-    const reached = Promise.withResolvers<void>();
-    const hc = core.hc as unknown as { call: (method: string, params: unknown) => Promise<unknown> };
-    const call = hc.call;
-    const slow = { on: false };
-    hc.call = async (method, params) => {
-      if (slow.on) { reached.resolve(); await gate.promise; }
-      return call(method, params);
-    };
-    const pins = bridge(core, preferences, dir);
-    await core.opened();
-    await pins.idle();
-    slow.on = true;
+    const { preferences, core, pins, first } = await agreed(true, terminal("t2"));
+    const unpin = core.pauseWrite();
     preferences.set({ settings: {}, pins: [] });
-    await reached.promise;
+    await unpin.started;
     preferences.set({ settings: {}, pins: ["local:t1"] });
     core.tell({ type: "status", terminal: "t1", data: { status: null } });
-    slow.on = false;
     preferences.set({ settings: {}, pins: ["local:t2"] });
-    gate.resolve();
+    unpin.apply();
     await pins.idle();
     core.tell({ type: "status", terminal: "t1", data: { status: AGENT } });
     await pins.idle();
     expect(preferences.get().pins).toEqual(["local:t2", "local:t1"]);
-    expect(terminals[0]!.labels).toEqual({ "herdr.pinned": "1" });
+    expect(first.labels).toEqual({ "herdr.pinned": "1" });
   });
 
   for (const order of ["another label changes while its unpin waits", "its pin's event comes before the agent quits"] as const) {
     it(`keeps Ovis's last change after the agent quit when ${order} (#2913)`, async () => {
-      const dir = stateDir();
       const unpinOnly = order === "another label changes while its unpin waits";
-      const preferences = store(dir, unpinOnly ? ["local:t1"] : []);
-      const terminals: Held[] = [{ address: "t1", state: "live", labels: unpinOnly ? { "herdr.pinned": "1" } : {} }];
-      const core = fakeCore(terminals);
-      const beforeWrite = Promise.withResolvers<void>();
-      const reached = Promise.withResolvers<void>();
+      const { preferences, core, pins, first } = await agreed(unpinOnly);
+      const write = core.pauseWrite();
       const answer = Promise.withResolvers<void>();
-      const hc = core.hc as unknown as { call: (method: string, params: unknown) => Promise<unknown> };
-      const call = hc.call;
-      const slow = { on: false };
-      hc.call = async (method, params) => {
-        if (slow.on) { reached.resolve(); await beforeWrite.promise; }
-        return call(method, params);
-      };
-      const pins = bridge(core, preferences, dir);
-      await core.opened();
-      await pins.idle();
-      slow.on = true;
       core.state.answer = answer.promise;
+      preferences.set({ settings: {}, pins: unpinOnly ? [] : ["local:t1"] });
+      await write.started;
       if (unpinOnly) {
-        preferences.set({ settings: {}, pins: [] });
-        await reached.promise;
         core.tell({ type: "status", terminal: "t1", data: { status: null } });
-        terminals[0]!.labels["other"] = "x";
-        core.tell({ type: "labels", terminal: "t1", data: { labels: { ...terminals[0]!.labels } } });
-        const wrote = core.writing();
-        beforeWrite.resolve();
-        await wrote;
+        first.labels["other"] = "x";
+        core.tell({ type: "labels", terminal: "t1", data: { labels: { ...first.labels } } });
       } else {
-        preferences.set({ settings: {}, pins: ["local:t1"] });
-        await reached.promise;
         preferences.set({ settings: {}, pins: [] });
-        const wrote = core.writing();
-        beforeWrite.resolve();
-        await wrote;
-        core.tell({ type: "status", terminal: "t1", data: { status: null } });
       }
-      slow.on = false;
+      const wrote = core.writing();
+      write.apply();
+      await wrote;
+      if (!unpinOnly) core.tell({ type: "status", terminal: "t1", data: { status: null } });
       answer.resolve();
       await pins.idle();
       core.state.answer = null;
       core.tell({ type: "status", terminal: "t1", data: { status: AGENT } });
       await pins.idle();
       expect(preferences.get().pins).toEqual([]);
-      expect(terminals[0]!.labels["herdr.pinned"]).toBeUndefined();
+      expect(first.labels["herdr.pinned"]).toBeUndefined();
     });
   }
 
   it("keeps a pin made again in Ovis when the agent starts again while its unpin's write still waits, after the row was pruned (#2913)", async () => {
-    const dir = stateDir();
-    const preferences = store(dir, ["local:t1"]);
-    const terminals: Held[] = [{ address: "t1", state: "live", labels: { "herdr.pinned": "1" } }, { address: "t2", state: "live", labels: {} }];
-    const core = fakeCore(terminals);
-    const gate = Promise.withResolvers<void>();
-    const reached = Promise.withResolvers<void>();
-    const hc = core.hc as unknown as { call: (method: string, params: unknown) => Promise<unknown> };
-    const call = hc.call;
-    const slow = { on: false };
-    hc.call = async (method, params) => {
-      if (!slow.on) return call(method, params);
-      reached.resolve();
-      await gate.promise;
-      throw new Error("hc is not answering");
-    };
-    const pins = bridge(core, preferences, dir);
-    await core.opened();
-    await pins.idle();
-    slow.on = true;
+    const { preferences, core, pins, first } = await agreed(true, terminal("t2"));
+    const unpin = core.pauseWrite();
     preferences.set({ settings: {}, pins: [] });
-    await reached.promise;
+    await unpin.started;
     preferences.set({ settings: {}, pins: ["local:t1"] });
     core.tell({ type: "status", terminal: "t1", data: { status: null } });
     preferences.set({ settings: {}, pins: ["local:t2"] });
     core.tell({ type: "status", terminal: "t1", data: { status: AGENT } });
-    gate.resolve();
-    slow.on = false;
+    unpin.fail();
     await pins.idle();
     expect(preferences.get().pins).toEqual(["local:t2", "local:t1"]);
-    expect(terminals[0]!.labels).toEqual({ "herdr.pinned": "1" });
+    expect(first.labels).toEqual({ "herdr.pinned": "1" });
   });
 
   it("keeps an Ovis unpin across a restart when its pin's event came before the agent quit and the answer after (#2913)", async () => {
-    const dir = stateDir();
-    const preferences = store(dir, []);
-    const terminals: Held[] = [{ address: "t1", state: "live", labels: {} }];
-    const first = fakeCore(terminals);
-    const beforeWrite = Promise.withResolvers<void>();
-    const reached = Promise.withResolvers<void>();
+    const { dir, preferences, core, pins, first } = await agreed(false);
+    const pin = core.pauseWrite();
     const answer = Promise.withResolvers<void>();
-    const hc = first.hc as unknown as { call: (method: string, params: unknown) => Promise<unknown> };
-    const call = hc.call;
-    const slow = { on: false };
-    hc.call = async (method, params) => {
-      if (slow.on) { reached.resolve(); await beforeWrite.promise; }
-      return call(method, params);
-    };
-    const earlier = bridge(first, preferences, dir);
-    await first.opened();
-    await earlier.idle();
-    slow.on = true;
-    first.state.answer = answer.promise;
+    core.state.answer = answer.promise;
     preferences.set({ settings: {}, pins: ["local:t1"] });
-    await reached.promise;
+    await pin.started;
     preferences.set({ settings: {}, pins: [] });
-    const wrote = first.writing();
-    beforeWrite.resolve();
+    const wrote = core.writing();
+    pin.apply();
     await wrote;
-    first.tell({ type: "status", terminal: "t1", data: { status: null } });
+    core.tell({ type: "status", terminal: "t1", data: { status: null } });
     answer.resolve();
-    await earlier.idle();
-    earlier.stop();
-    terminals[0]!.status = null;
-    const core = fakeCore(terminals);
-    const pins = bridge(core, new PreferenceStore(dir), dir);
-    await core.opened();
-    core.tell({ type: "status", terminal: "t1", data: { status: AGENT } });
     await pins.idle();
+    pins.stop();
+    first.status = null;
+    const next = await connected([first], undefined, dir);
+    next.core.tell({ type: "status", terminal: "t1", data: { status: AGENT } });
+    await next.pins.idle();
     expect(new PreferenceStore(dir).get().pins).toEqual([]);
-    expect(terminals[0]!.labels).toEqual({});
+    expect(first.labels).toEqual({});
   });
 
   it("saves the pending mark of a failed Ovis unpin on a later failed write when the first save failed", async () => {
     const dir = stateDir();
     const preferences = store(dir, ["local:t1"]);
-    const core = fakeCore([{ address: "t1", state: "live", labels: { "herdr.pinned": "1" } }]);
+    const core = fakeCore([terminal("t1", true)]);
     const hc = core.hc as unknown as { call: (method: string, params: unknown) => Promise<unknown> };
     const call = hc.call;
     let attempts = 0;
@@ -826,11 +630,7 @@ describe("bridgePins", () => {
   });
 
   it("keeps the last of a quick pin and unpin, whatever order hc's answer and event come in", async () => {
-    const dir = stateDir();
-    const preferences = store(dir, []);
-    const core = fakeCore([{ address: "t1", state: "live", labels: {} }]);
-    const pins = bridge(core, preferences, dir);
-    await core.opened();
+    const { preferences, core, pins } = await connected([terminal("t1")], []);
     await pins.idle();
     core.state.held = [];
     const reached = core.writing();
@@ -845,14 +645,14 @@ describe("bridgePins", () => {
 
   it("writes no label from an old agreement while no browser has shared its pins", async () => {
     const dir = stateDir();
-    const first = fakeCore([{ address: "t1", state: "live", labels: { "herdr.pinned": "1" } }]);
+    const first = fakeCore([terminal("t1", true)]);
     const earlier = bridge(first, store(dir, []), dir);
     await first.opened();
     await earlier.idle();
     earlier.stop();
     rmSync(join(dir, "preferences.json"), { force: true });
     const preferences = new PreferenceStore(dir);
-    const core = fakeCore([{ address: "t1", state: "live", labels: { "herdr.pinned": "1" } }]);
+    const core = fakeCore([terminal("t1", true)]);
     const pins = bridge(core, preferences, dir);
     await core.opened();
     await pins.idle();
@@ -860,11 +660,7 @@ describe("bridgePins", () => {
   });
 
   it("keeps two pins made in the Herdr app one right after the other", async () => {
-    const dir = stateDir();
-    const preferences = store(dir, []);
-    const core = fakeCore([{ address: "t1", state: "live", labels: {} }, { address: "t2", state: "live", labels: {} }]);
-    const pins = bridge(core, preferences, dir);
-    await core.opened();
+    const { preferences, core, pins } = await connected([terminal("t1"), terminal("t2")], []);
     await pins.idle();
     core.tell({ type: "labels", terminal: "t1", data: { labels: { "herdr.pinned": "1" } } });
     core.tell({ type: "labels", terminal: "t2", data: { labels: { "herdr.pinned": "1" } } });
@@ -874,11 +670,7 @@ describe("bridgePins", () => {
   });
 
   it("takes our own writes' labels events for ours even when they come after hc's answers", async () => {
-    const dir = stateDir();
-    const preferences = store(dir, []);
-    const core = fakeCore([{ address: "t1", state: "live", labels: {} }]);
-    const pins = bridge(core, preferences, dir);
-    await core.opened();
+    const { preferences, core, pins } = await connected([terminal("t1")], []);
     await pins.idle();
     core.state.held = [];
     preferences.set({ settings: {}, pins: ["local:t1"] });
@@ -894,7 +686,7 @@ describe("bridgePins", () => {
   it("keeps an unpin made in the Herdr app while our own pin write waits for hc's answer", async () => {
     const dir = stateDir();
     const preferences = store(dir, []);
-    const terminals: Held[] = [{ address: "t1", state: "live", labels: {} }];
+    const terminals: Held[] = [terminal("t1")];
     const core = fakeCore(terminals);
     const pins = bridge(core, preferences, dir);
     await core.opened();
@@ -926,7 +718,7 @@ describe("bridgePins", () => {
       },
       subscribe: (listener: Parameters<PreferenceStore["subscribe"]>[0]) => preferences.subscribe(listener),
     };
-    const terminals: Held[] = [{ address: "t1", state: "live", labels: { "herdr.pinned": "1" } }];
+    const terminals: Held[] = [terminal("t1", true)];
     const core = fakeCore(terminals);
     const pins = bridgePins(core.hc, flaky, "local", dir, 0);
     cleanups.push(pins.stop);
@@ -945,7 +737,7 @@ describe("bridgePins", () => {
 
   it("keeps an agreed pin when preferences.json is lost and another pinned terminal starts the list", async () => {
     const dir = stateDir();
-    const first = fakeCore([{ address: "t2", state: "live", labels: { "herdr.pinned": "1" } }]);
+    const first = fakeCore([terminal("t2", true)]);
     const earlier = bridge(first, store(dir, []), dir);
     await first.opened();
     await earlier.idle();
@@ -953,8 +745,8 @@ describe("bridgePins", () => {
     rmSync(join(dir, "preferences.json"), { force: true });
     const preferences = new PreferenceStore(dir);
     const core = fakeCore([
-      { address: "t1", state: "live", labels: { "herdr.pinned": "1" } },
-      { address: "t2", state: "live", labels: { "herdr.pinned": "1" } },
+      terminal("t1", true),
+      terminal("t2", true),
     ]);
     const pins = bridge(core, preferences, dir);
     await core.opened();
@@ -965,12 +757,11 @@ describe("bridgePins", () => {
 
   it("takes a late labels event of an answered write for no newer agreement", async () => {
     const dir = stateDir();
-    const terminals: Held[] = [{ address: "t1", state: "live", labels: {} }];
+    const terminals: Held[] = [terminal("t1")];
     const core = fakeCore(terminals);
     const first = bridge(core, store(dir, []), dir);
     await core.opened();
     await first.idle();
-    core.state.held = [];
     const preferences = new PreferenceStore(dir);
     first.stop();
     const again = fakeCore(terminals);
@@ -997,7 +788,7 @@ describe("bridgePins", () => {
   it("unpins no agreed pin a list started past its limit leaves out", async () => {
     const dir = stateDir();
     const last = `t${MAX_PINS}`;
-    const first = fakeCore([{ address: last, state: "live", labels: { "herdr.pinned": "1" } }]);
+    const first = fakeCore([terminal(last, true)]);
     const earlier = bridge(first, store(dir, []), dir);
     await first.opened();
     await earlier.idle();
@@ -1027,7 +818,7 @@ describe("bridgePins", () => {
       },
       subscribe: (listener: Parameters<PreferenceStore["subscribe"]>[0]) => preferences.subscribe(listener),
     };
-    const core = fakeCore([{ address: "t1", state: "live", labels: { "herdr.pinned": "1" } }]);
+    const core = fakeCore([terminal("t1", true)]);
     const pins = bridgePins(core.hc, flaky, "local", dir, 0);
     cleanups.push(pins.stop);
     await core.opened();
@@ -1040,11 +831,7 @@ describe("bridgePins", () => {
   });
 
   it("unpins nothing while no browser has shared its pins", async () => {
-    const dir = stateDir();
-    const preferences = store(dir);
-    const core = fakeCore([{ address: "t1", state: "live", labels: {} }]);
-    const pins = bridge(core, preferences, dir);
-    await core.opened();
+    const { preferences, core, pins } = await connected([terminal("t1")]);
     preferences.set({ settings: { theme: "dark" } });
     await pins.idle();
     expect(core.written).toEqual([]);

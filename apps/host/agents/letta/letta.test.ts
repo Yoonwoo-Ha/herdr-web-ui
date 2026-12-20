@@ -174,19 +174,17 @@ describe("Letta transcript", () => {
     const path = join(root, "transcript.jsonl");
     writeFileSync(path, `${call("Bash-0-0", "x".repeat(1024 * 1024))}${call("Bash-1-1", "past the first read")}`);
     let ticks = 0;
-    const clock = spyOn(Date, "now").mockImplementation(() => ticks++);
-    try {
-      expect(() => lettaToolOutput(path, "Bash-1-1", 1)).toThrow(LettaScanCut);
-      ticks = 0;
-      expect(() => lettaToolOutput(path, "Bash-9-9", 1)).toThrow(LettaScanCut);
-      ticks = 0;
-      expect(lettaToolOutput(path, "Bash-1-1", 100)).toBe("past the first read");
-      ticks = 0;
-      expect(lettaToolOutput(path, "Bash-9-9", 100)).toBeNull();
-      writeFileSync(path, call("Bash-1-1", "the only line"));
-      ticks = 0;
-      expect(lettaToolOutput(path, "Bash-9-9", 1)).toBeNull();
-    } finally { clock.mockRestore(); }
+    using _clock = spyOn(Date, "now").mockImplementation(() => ticks++);
+    expect(() => lettaToolOutput(path, "Bash-1-1", 1)).toThrow(LettaScanCut);
+    ticks = 0;
+    expect(() => lettaToolOutput(path, "Bash-9-9", 1)).toThrow(LettaScanCut);
+    ticks = 0;
+    expect(lettaToolOutput(path, "Bash-1-1", 100)).toBe("past the first read");
+    ticks = 0;
+    expect(lettaToolOutput(path, "Bash-9-9", 100)).toBeNull();
+    writeFileSync(path, call("Bash-1-1", "the only line"));
+    ticks = 0;
+    expect(lettaToolOutput(path, "Bash-9-9", 1)).toBeNull();
   });
 
   test("a file thread reads only the file the lookup authorized, and cuts the output to the cap there", async () => {
@@ -608,11 +606,11 @@ describe("Letta conversation binding", () => {
     // one that cannot be resolved (no permission, an I/O error) may hide one
     const { realpath } = fsp;
     for (const code of ["EACCES", "EIO"]) {
-      const failing = spyOn(fsp, "realpath").mockImplementation((async (path: fs.PathLike, ...rest: [never]) => {
+      using _failing = spyOn(fsp, "realpath").mockImplementation((async (path: fs.PathLike, ...rest: [never]) => {
         if (String(path) === join(root, "gone")) throw Object.assign(new Error(`${code}: cannot read the peer's folder`), { code });
         return realpath(path, ...rest);
       }) as typeof fsp.realpath);
-      try { expect(await lettaTranscriptFor(silent, [silent, gone], owner)).toBeNull(); } finally { failing.mockRestore(); }
+      expect(await lettaTranscriptFor(silent, [silent, gone], owner)).toBeNull();
     }
   });
 
@@ -686,17 +684,15 @@ describe("Letta conversation binding", () => {
     const reached = Promise.withResolvers<void>();
     const gate = Promise.withResolvers<void>();
     const { open } = fsp;
-    const opening = spyOn(fsp, "open").mockImplementation((async (path: fs.PathLike, ...rest: [never]) => {
+    using _opening = spyOn(fsp, "open").mockImplementation((async (path: fs.PathLike, ...rest: [never]) => {
       if (String(path).endsWith("settings.local.json")) { reached.resolve(); await gate.promise; }
       return open(path, ...rest);
     }) as typeof fsp.open);
-    try {
-      const result = lettaTranscriptFor(silent, peers, owner);
-      await reached.promise;
-      writeFileSync(join(owner.cwd, ".letta", "settings.local.json"), JSON.stringify({ sessionsByServer: { local: { agentId: AGENT, conversationId: "local-conv-2" } } }));
-      gate.resolve();
-      expect(await result).toBeNull();
-    } finally { opening.mockRestore(); }
+    const result = lettaTranscriptFor(silent, peers, owner);
+    await reached.promise;
+    writeFileSync(join(owner.cwd, ".letta", "settings.local.json"), JSON.stringify({ sessionsByServer: { local: { agentId: AGENT, conversationId: "local-conv-2" } } }));
+    gate.resolve();
+    expect(await result).toBeNull();
   });
 
   peerTest("a peer's .letta swapped for a decoy just as its record is opened, and put back at once, is still not read as its own", async () => {
@@ -1152,33 +1148,26 @@ describe("Letta conversation binding", () => {
     agentRecord({ id: AGENT, model: "anthropic/claude-sonnet-4-5", model_settings: { provider_type: "anthropic", effort: "high" } });
     const own = conversationRecord("conversation:local-conv-1", JSON.parse(localConversation));
     const target = pane("w1:p1", "local-conv-1", root);
-    const resolution = spyOn(lettaStore, "resolveLettaTranscript").mockResolvedValue({ path, session: "local-conv-1", agent: AGENT, conversation: "local-conv-1", store: store(), startedAt: Date.now() });
-    const snapshot = spyOn(herdr, "sessionSnapshot").mockResolvedValue({ panes: [target], agents: [], workspaces: [], tabs: [], layouts: [], version: "fixture", protocol: 22 } as never);
-    const info = spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: target.pane_id, foreground_processes: [] } as never);
-    const rpc = spyOn(herdr, "herdrRpc").mockImplementation(async () => ({}) as never);
-    try {
-      const cached = transcriptPage("letta-transcript", path);
-      const first = await paneConversation(target.pane_id);
-      expect(first.metadata).toMatchObject({ model: "anthropic/claude-sonnet-4-5", reasoning_effort: "high" });
-      expect((await paneConversation(target.pane_id)).version).toBe(first.version);
-      // /model in the conversation writes its record, not the transcript
-      conversationRecord("conversation:local-conv-1", { ...JSON.parse(localConversation), model: "anthropic/claude-opus-4-5", model_settings: { effort: "low" } });
-      const second = await paneConversation(target.pane_id);
-      expect(second.metadata).toMatchObject({ model: "anthropic/claude-opus-4-5", reasoning_effort: "low" });
-      expect(second.version).not.toBe(first.version);
-      expect(first.metadata).toMatchObject({ model: "anthropic/claude-sonnet-4-5", reasoning_effort: "high" });
-      expect(cached.metadata).toMatchObject({ model: null, reasoning_effort: null });
-      expect(transcriptPage("letta-transcript", path)).toEqual(cached);
-      writeFileSync(own, "{");
-      const third = await paneConversation(target.pane_id);
-      expect(third.metadata).toMatchObject({ model: null, reasoning_effort: null });
-      expect(new Set([first.version, second.version, third.version]).size).toBe(3);
-    } finally {
-      rpc.mockRestore();
-      info.mockRestore();
-      snapshot.mockRestore();
-      resolution.mockRestore();
-    }
+    using _resolution = spyOn(lettaStore, "resolveLettaTranscript").mockResolvedValue({ path, session: "local-conv-1", agent: AGENT, conversation: "local-conv-1", store: store(), startedAt: Date.now() });
+    using _snapshot = spyOn(herdr, "sessionSnapshot").mockResolvedValue({ panes: [target], agents: [], workspaces: [], tabs: [], layouts: [], version: "fixture", protocol: 22 } as never);
+    using _info = spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: target.pane_id, foreground_processes: [] } as never);
+    using _rpc = spyOn(herdr, "herdrRpc").mockImplementation(async () => ({}) as never);
+    const cached = transcriptPage("letta-transcript", path);
+    const first = await paneConversation(target.pane_id);
+    expect(first.metadata).toMatchObject({ model: "anthropic/claude-sonnet-4-5", reasoning_effort: "high" });
+    expect((await paneConversation(target.pane_id)).version).toBe(first.version);
+    // /model in the conversation writes its record, not the transcript
+    conversationRecord("conversation:local-conv-1", { ...JSON.parse(localConversation), model: "anthropic/claude-opus-4-5", model_settings: { effort: "low" } });
+    const second = await paneConversation(target.pane_id);
+    expect(second.metadata).toMatchObject({ model: "anthropic/claude-opus-4-5", reasoning_effort: "low" });
+    expect(second.version).not.toBe(first.version);
+    expect(first.metadata).toMatchObject({ model: "anthropic/claude-sonnet-4-5", reasoning_effort: "high" });
+    expect(cached.metadata).toMatchObject({ model: null, reasoning_effort: null });
+    expect(transcriptPage("letta-transcript", path)).toEqual(cached);
+    writeFileSync(own, "{");
+    const third = await paneConversation(target.pane_id);
+    expect(third.metadata).toMatchObject({ model: null, reasoning_effort: null });
+    expect(new Set([first.version, second.version, third.version]).size).toBe(3);
   });
 
   test("only a regular file at the path Letta derives is read, never one reached through a link", () => {
@@ -1240,17 +1229,15 @@ describe("Letta conversation binding", () => {
         let held = 0;
         reported = { pid: child.pid, cwd: project };
         const { open } = fsp;
-        const opening = spyOn(fsp, "open").mockImplementation((async (path: fs.PathLike, ...rest: [never]) => {
+        using _opening = spyOn(fsp, "open").mockImplementation((async (path: fs.PathLike, ...rest: [never]) => {
           if (held === 0 && String(path).startsWith(other)) { held++; reached.resolve(); await gate.promise; }
           return open(path, ...rest);
         }) as typeof fsp.open);
-        try {
-          const resolving = resolveLettaTranscript(silent, [silent, peer]);
-          await reached.promise;
-          reported = now;
-          gate.resolve();
-          return await resolving;
-        } finally { opening.mockRestore(); }
+        const resolving = resolveLettaTranscript(silent, [silent, peer]);
+        await reached.promise;
+        reported = now;
+        gate.resolve();
+        return await resolving;
       };
       expect(await during(null)).toBeNull();
       expect(await during({ pid: child.pid, cwd: other })).toBeNull();
@@ -1299,10 +1286,10 @@ describe("Letta conversation binding", () => {
     try {
       expect(await resolveLettaTranscript(target, [target, peer])).not.toBeNull();
       // a peer folder on a mount that never answers: it may be this very folder, so past the deadline the record is not this pane's
-      const hanging = spyOn(fsp, "realpath").mockImplementation(((path: fs.PathLike, ...rest: [never]) =>
+      using _hanging = spyOn(fsp, "realpath").mockImplementation(((path: fs.PathLike, ...rest: [never]) =>
         String(path) === away ? new Promise<string>(() => {}) : realpath(path, ...rest)) as typeof fsp.realpath);
       lettaStore.peerClaimDeadline.ms = 0;
-      try { expect(await resolveLettaTranscript(target, [target, peer])).toBeNull(); } finally { hanging.mockRestore(); }
+      expect(await resolveLettaTranscript(target, [target, peer])).toBeNull();
     } finally {
       lettaStore.peerClaimDeadline.ms = deadline;
       await letta.stop();

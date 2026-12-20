@@ -2,18 +2,6 @@ import { expect, test } from "bun:test";
 
 import { isMouseReport, isTerminalReply, sightingFacts, typingGuards } from "./input-guard.ts";
 
-const attach = (...members: string[]) => ({ clients: new Set(members), ready: true, process: {}, kind: "pty" as const, cols: 80 });
-const typedThen = (origin: ReturnType<typeof attach> | undefined, current: ReturnType<typeof attach> | undefined, client: string): boolean =>
-  typingGuards.herdrTyping(sightingFacts({ attachment: origin, process: origin?.process, claim: undefined, member: origin !== undefined },
-    { attachment: current, claim: undefined }, client));
-
-test("typing taken with no attach is refused once someone attaches meanwhile", () => {
-  expect(typedThen(undefined, undefined, "a")).toBe(true);
-  expect(typedThen(undefined, attach("b"), "a")).toBe(false);
-  // attaching yourself meanwhile is a new attach too: what was typed before it takes none of it
-  expect(typedThen(undefined, attach("a"), "a")).toBe(false);
-});
-
 test("a click or a wheel is told from typing, so a queued one keeps the attach input path", () => {
   expect(isMouseReport("\x1b[<0;5;3M")).toBe(true);
   expect(isMouseReport("\x1b[<0;5;3M\x1b[<0;5;3m")).toBe(true);
@@ -37,53 +25,30 @@ test("the terminal's own answers are told from typing, so queued ones go to the 
   }
 });
 
-test("typing taken into an attach goes only into that attach, while it still has the typist", () => {
-  const origin = attach("a");
-  expect(typedThen(origin, origin, "a")).toBe(true);
-  expect(typedThen(origin, undefined, "a")).toBe(false);
-  expect(typedThen(origin, attach("a"), "a")).toBe(false);
-  origin.clients.delete("a");
-  expect(typedThen(origin, origin, "a")).toBe(false);
-});
-
 type Attachment = { clients: Set<unknown>; ready: boolean; held?: boolean | undefined; process: object; kind: "pty" | "mirror"; cols: number };
-type Scenario = {
-  label: string;
-  message: { pane_id: string };
-  attachments: Map<string, Attachment>;
-  client: { data: { attached: Map<string, object> } };
-  attachment: Attachment | undefined;
-  origin: Attachment | undefined;
-  pty: object | undefined;
-  attachmentPty: object | undefined;
-  claim: object | undefined;
-  facts: ReturnType<typeof sightingFacts>;
-};
-
 function originalSameAttachment<Client, A extends { clients: { has(client: Client): boolean } }>(origin: A | undefined, current: A | undefined, client: Client): boolean {
   return origin ? current === origin && origin.clients.has(client) : current === undefined;
 }
 
-function* scenarios(): Generator<Scenario> {
+test("derives the facts and applies each input guard to every distinct attachment and claim transition", () => {
+  let checked = 0;
   const states = [undefined, false, true];
   for (const seenOne of [false, true])
   for (const memberThen of seenOne ? [false, true] : [false])
   for (const now of seenOne ? ["none", "seen", "other"] as const : ["none", "other"] as const)
-  for (const memberNow of [false, true])
-  for (const replaced of [false, true])
-  for (const ready of [false, true])
-  for (const held of states)
+  // With no original attachment these properties change no input to the guard.
+  for (const memberNow of seenOne ? [false, true] : [false])
+  for (const replaced of seenOne ? [false, true] : [false])
+  for (const ready of seenOne ? [false, true] : [false])
+  for (const held of seenOne ? states : [undefined])
   for (const otherHeld of now === "other" ? states : [undefined])
   for (const otherMember of now === "other" ? [false, true] : [false])
   for (const claimThen of [undefined, {}])
   for (const claimNow of claimThen ? ["none", "same", "other"] as const : ["none", "other"] as const) {
-    const client = { data: { attached: new Map<string, object>() } };
-    const paneId = "w1:p1";
+    const client = {};
     const before = {};
     const seen: Attachment | undefined = seenOne ? { clients: new Set(memberThen ? [client] : []), ready: true, process: before, kind: "pty", cols: 80 } : undefined;
     const origin = seen?.clients.has(client) ? seen : undefined;
-    const pty = origin?.process as object | undefined;
-    const attachmentPty = seen?.process;
     const sighting = { attachment: seen, process: seen?.process, claim: claimThen, member: seen?.clients.has(client) === true };
     if (seen) {
       seen.clients = new Set(memberNow ? [client] : []);
@@ -93,77 +58,34 @@ function* scenarios(): Generator<Scenario> {
     }
     const other: Attachment = { clients: new Set(otherMember ? [client] : []), ready: true, held: otherHeld, process: {}, kind: "pty", cols: 80 };
     const current = now === "seen" ? seen : now === "other" ? other : undefined;
-    const attachments = new Map<string, Attachment>(current ? [[paneId, current]] : []);
     const claimed = claimNow === "same" ? claimThen : claimNow === "other" ? {} : undefined;
-    if (claimed) client.data.attached.set(paneId, claimed);
-    yield {
-      label: JSON.stringify({ seenOne, memberThen, now, memberNow, replaced, ready, held, otherHeld, otherMember, claimThen: !!claimThen, claimNow }),
-      message: { pane_id: paneId }, attachments, client, attachment: seen, origin, pty, attachmentPty, claim: claimThen,
-      facts: sightingFacts(sighting, { attachment: current, claim: client.data.attached.get(paneId) }, client),
+    const facts = sightingFacts(sighting, { attachment: current, claim: claimed }, client);
+    const expected = {
+      attached: current !== undefined, origin: origin !== undefined, sameAttachment: current === seen,
+      samePty: !seen || !replaced, sameClaim: claimed === claimThen, claimed: claimed !== undefined,
+      member: memberNow, ready, held: held === true, currentHeld: current?.held === true,
+      mirror: false, cols: seen?.cols,
     };
-  }
-}
+    const label = JSON.stringify({ seenOne, memberThen, now, memberNow, replaced, ready, held, otherHeld, otherMember, claimThen: !!claimThen, claimNow });
+    expect(facts, label).toEqual(expected);
 
-test("each typing guard answers every state as the check it replaced", () => {
-  let checked = 0;
-  for (const s of scenarios()) {
-    const { message, attachments, client, origin, pty, claim, facts } = s;
-    const verdicts: Record<string, [boolean, boolean]> = {
-      herdrTyping: [typingGuards.herdrTyping(facts), client.data.attached.get(message.pane_id) === claim
-        && originalSameAttachment(origin, attachments.get(message.pane_id), client)],
-      herdrTypingTurn: [!typingGuards.herdrTyping(facts), client.data.attached.get(message.pane_id) !== claim
-        || !originalSameAttachment(origin, attachments.get(message.pane_id), client)],
-      keys: [typingGuards.keys(facts), !attachments.get(message.pane_id)?.held
-        && (!origin || (attachments.get(message.pane_id) === origin && origin.process === pty && origin.ready
-          && client.data.attached.get(message.pane_id) === claim && origin.clients.has(client)))],
-    };
-    // queued typing and a secret are taken only in an attach the client is in
-    if (s.attachment && origin) {
-      const attachment = s.attachment;
-      const pty = s.attachmentPty;
-      verdicts["queuedTyping"] = [typingGuards.queuedTyping(facts), attachments.get(message.pane_id) === attachment && attachment.process === pty
-        && client.data.attached.get(message.pane_id) === claim && attachment.clients.has(client) && attachment.ready && !attachment.held];
-      verdicts["queuedTypingTurn"] = [!typingGuards.queuedTyping(facts), attachments.get(message.pane_id) !== attachment || attachment.process !== pty
-        || client.data.attached.get(message.pane_id) !== claim
-        || !attachment.clients.has(client) || !attachment.ready || !!attachment.held];
-      verdicts["mirrorSecret"] = [typingGuards.mirrorSecret(facts), attachments.get(message.pane_id) === attachment
-        && attachment.process === pty && client.data.attached.get(message.pane_id) === claim && attachment.clients.has(client)];
+    // Independent checks on the original objects, including a replacement that kept the same client.
+    const sameClaim = claimed === claimThen;
+    const ownPty = !!origin && current === origin && origin.process === before && origin.clients.has(client);
+    expect(typingGuards.herdrTyping(facts), label).toBe(sameClaim && originalSameAttachment(origin, current, client));
+    expect(typingGuards.keys(facts), label).toBe(!current?.held && (!origin || (ownPty && origin.ready && sameClaim)));
+    if (origin) {
+      expect(typingGuards.queuedTyping(facts), label).toBe(ownPty && sameClaim && origin.ready && !origin.held);
+      expect(typingGuards.mirrorSecret(facts), label).toBe(ownPty && sameClaim);
     }
-    // a pending lease is taken on any attachment; one that is held fails before the rest is asked
-    if (s.attachment) {
-      const lease = { attachment: s.attachment, pty: s.attachmentPty };
-      const owner = client;
-      const paneId = message.pane_id;
-      const attachment = attachments.get(paneId);
-      verdicts["pendingHeld"] = [facts.currentHeld, !!attachment?.held];
-      if (!attachment?.held) {
-        verdicts["pendingLease"] = [typingGuards.pendingLease(facts), !(attachment !== lease.attachment || attachment.process !== lease.pty
-          || !owner.data.attached.has(paneId) || !attachment.clients.has(owner) || !attachment.ready)];
-      }
+    if (seen && !current?.held) {
+      expect(typingGuards.pendingLease(facts), label).toBe(current === seen && seen.process === before
+        && claimed !== undefined && seen.clients.has(client) && seen.ready);
     }
-    for (const [check, [guard, oracle]] of Object.entries(verdicts)) {
-      if (guard !== oracle) throw new Error(`${check} differs for ${s.label}: guard ${guard}, original ${oracle}`);
-      checked += 1;
-    }
+    checked++;
   }
-  expect(checked).toBeGreaterThan(10_000);
-});
-
-test("each fact is the expression it stands for in the input paths' ordered checks", () => {
-  for (const s of scenarios()) {
-    const { message, attachments, client, claim, facts } = s;
-    const current = attachments.get(message.pane_id);
-    expect(facts.attached).toBe(current !== undefined);
-    expect(facts.origin).toBe(s.origin !== undefined);
-    expect(facts.sameAttachment).toBe(current === s.attachment);
-    if (s.attachment) expect(facts.samePty).toBe(s.attachment.process === s.attachmentPty);
-    expect(facts.sameClaim).toBe(client.data.attached.get(message.pane_id) === claim);
-    expect(facts.claimed).toBe(client.data.attached.has(message.pane_id));
-    expect(facts.member).toBe(!!s.attachment?.clients.has(client));
-    expect(facts.ready).toBe(!!s.attachment?.ready);
-    expect(facts.held).toBe(!!s.attachment?.held);
-    expect(facts.currentHeld).toBe(!!current?.held);
-  }
+  // 5 claim transitions for each of 7 unattached and 2 * 24 * 8 attached states.
+  expect(checked).toBe(1_955);
 });
 
 test("a sighting with no attachment is no origin, and a mirrored one says so with its grid", () => {

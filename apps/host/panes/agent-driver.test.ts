@@ -66,79 +66,66 @@ it("reads the version from the store the agent uses and keeps unknown or unreada
 
 it("sends the command and the next turn only to the thread still shown, asking the writer at delivery", async () => {
   const target = { ...pane, agent: "codex", agent_session: { kind: "id", source: "herdr:codex", value: "thread", agent: "codex" } } satisfies HerdrPane;
-  const live = spyOn(herdr, "paneGet").mockResolvedValue(target);
-  const status = spyOn(codex, "servedStatus").mockReturnValue({ threadId: "thread", model: null, context: null });
-  const plan = spyOn(codex, "servedPlan").mockImplementation(async (_pane, _thread, mayWrite) => mayWrite() ? "applied" : "unsent");
+  using live = spyOn(herdr, "paneGet").mockResolvedValue(target);
+  using _status = spyOn(codex, "servedStatus").mockReturnValue({ threadId: "thread", model: null, context: null });
+  using plan = spyOn(codex, "servedPlan").mockImplementation(async (_pane, _thread, mayWrite) => mayWrite() ? "applied" : "unsent");
   const over = Promise.resolve(true);
-  const turn = spyOn(codex, "servedTurn").mockImplementation(async (_pane, _thread, _text, _id, mayWrite) =>
+  using turn = spyOn(codex, "servedTurn").mockImplementation(async (_pane, _thread, _text, _id, mayWrite) =>
     mayWrite() ? { turn: "started", over } : "unsent");
-  try {
-    const command = route("codex", "/plan")!;
-    expect(await sendCommandAsData(target, command, () => false)).toBeNull();
-    expect(await sendCommandAsData(target, command, () => true)).toMatchObject({ ran: true });
-    const driver = agentDriver(resolveAgent(target).agent);
-    expect(await driver.text?.send(target, "hello", () => true, "client")).toMatchObject({ turn: "started", over });
-    expect(turn.mock.calls[0]?.slice(0, 4)).toEqual(["driver", "thread", "hello", "client"]);
-    const sessionOnly = { ...pane, agent_session: target.agent_session };
-    const sessionDriver = agentDriver(resolveAgent(sessionOnly).agent);
-    expect(sessionDriver).toBe(driver);
-    expect(await sessionDriver.text?.send(sessionOnly, "next", () => true, "client")).toMatchObject({ turn: "started", over });
-    plan.mockResolvedValueOnce("unknown");
-    await expect(sendCommandAsData(target, command, () => true)).rejects.toMatchObject({ code: "timeout" });
-    live.mockResolvedValue({ ...target, agent_session: { ...target.agent_session, value: "replacement" } });
-    expect(await sendCommandAsData(target, command, () => true)).toBeNull();
-    await expect(driver.text?.send(target, "late", () => true)).rejects.toMatchObject({ code: "pending_target_changed" });
-    expect(plan).toHaveBeenCalledTimes(3);
-    expect(turn).toHaveBeenCalledTimes(2);
-  } finally {
-    live.mockRestore();
-    status.mockRestore();
-    plan.mockRestore();
-    turn.mockRestore();
-  }
+  const command = route("codex", "/plan")!;
+  expect(await sendCommandAsData(target, command, () => false)).toBeNull();
+  expect(await sendCommandAsData(target, command, () => true)).toMatchObject({ ran: true });
+  const driver = agentDriver(resolveAgent(target).agent);
+  expect(await driver.text?.send(target, "hello", () => true, "client")).toMatchObject({ turn: "started", over });
+  expect(turn.mock.calls[0]?.slice(0, 4)).toEqual(["driver", "thread", "hello", "client"]);
+  const sessionOnly = { ...pane, agent_session: target.agent_session };
+  const sessionDriver = agentDriver(resolveAgent(sessionOnly).agent);
+  expect(sessionDriver).toBe(driver);
+  expect(await sessionDriver.text?.send(sessionOnly, "next", () => true, "client")).toMatchObject({ turn: "started", over });
+  plan.mockResolvedValueOnce("unknown");
+  await expect(sendCommandAsData(target, command, () => true)).rejects.toMatchObject({ code: "timeout" });
+  live.mockResolvedValue({ ...target, agent_session: { ...target.agent_session, value: "replacement" } });
+  expect(await sendCommandAsData(target, command, () => true)).toBeNull();
+  await expect(driver.text?.send(target, "late", () => true)).rejects.toMatchObject({ code: "pending_target_changed" });
+  expect(plan).toHaveBeenCalledTimes(3);
+  expect(turn).toHaveBeenCalledTimes(2);
 });
 
 it("takes a Codex command's answer from the thread still shown, leaves one that never went to the terminal, and refuses one that may have run", async () => {
   const target = { ...pane, agent: "codex", agent_session: { kind: "id", source: "herdr:codex", value: "thread", agent: "codex" } } satisfies HerdrPane;
-  const live = spyOn(herdr, "paneGet").mockResolvedValue(target);
-  const status = spyOn(codex, "servedStatus").mockReturnValue({ threadId: "thread", model: null, context: null });
+  using live = spyOn(herdr, "paneGet").mockResolvedValue(target);
+  using _status = spyOn(codex, "servedStatus").mockReturnValue({ threadId: "thread", model: null, context: null });
   const chosen = { threadId: "thread", selection: "choice" };
   let selected: typeof chosen | null = chosen;
   let answer: CommandAnswer = { text: "State: idle" };
   const command = mock(async (_route: CodexCommand, _mayWrite: () => boolean): Promise<CommandAnswer> => answer);
-  const connection = spyOn(codex, "servedConnection").mockReturnValue({ selection: () => selected, command } as unknown as codex.Connection);
-  try {
-    const asked = route("codex", "/status")!;
-    expect(asked).toEqual({ agent: "codex", kind: "status" });
-    expect(await sendCommandAsData(target, asked, () => true)).toMatchObject({ ran: true, resultText: "State: idle" });
-    const over = Promise.resolve(true);
-    answer = { over };
-    const started = await sendCommandAsData(target, route("codex", "/review")!, () => true);
-    expect(started).toMatchObject({ ran: true, over });
-    expect(started).not.toHaveProperty("resultText");
-    answer = "unsent";
-    expect(await sendCommandAsData(target, asked, () => true)).toBeNull();
-    answer = "changed";
-    await expect(sendCommandAsData(target, asked, () => true)).rejects.toMatchObject({ code: "pending_target_changed" });
-    answer = "unknown";
-    await expect(sendCommandAsData(target, asked, () => true)).rejects.toMatchObject({ code: "timeout" });
-    // the TUI moved to another thread and back while the command was out: its answer is of no thread Chat chose
-    command.mockImplementationOnce(async () => { selected = { ...chosen }; return { text: "late" }; });
-    await expect(sendCommandAsData(target, asked, () => true)).rejects.toMatchObject({ code: "timeout" });
-    expect(command).toHaveBeenCalledTimes(6);
-    live.mockResolvedValue({ ...target, agent_session: { ...target.agent_session, value: "replacement" } });
-    await expect(sendCommandAsData(target, asked, () => true)).rejects.toMatchObject({ code: "pending_target_changed" });
-    live.mockResolvedValue(target);
-    selected = null;
-    expect(await sendCommandAsData(target, asked, () => true)).toBeNull();
-    connection.mockReturnValue(null);
-    expect(await sendCommandAsData(target, asked, () => true)).toBeNull();
-    expect(command).toHaveBeenCalledTimes(6);
-  } finally {
-    live.mockRestore();
-    status.mockRestore();
-    connection.mockRestore();
-  }
+  using connection = spyOn(codex, "servedConnection").mockReturnValue({ selection: () => selected, command } as unknown as codex.Connection);
+  const asked = route("codex", "/status")!;
+  expect(asked).toEqual({ agent: "codex", kind: "status" });
+  expect(await sendCommandAsData(target, asked, () => true)).toMatchObject({ ran: true, resultText: "State: idle" });
+  const over = Promise.resolve(true);
+  answer = { over };
+  const started = await sendCommandAsData(target, route("codex", "/review")!, () => true);
+  expect(started).toMatchObject({ ran: true, over });
+  expect(started).not.toHaveProperty("resultText");
+  answer = "unsent";
+  expect(await sendCommandAsData(target, asked, () => true)).toBeNull();
+  answer = "changed";
+  await expect(sendCommandAsData(target, asked, () => true)).rejects.toMatchObject({ code: "pending_target_changed" });
+  answer = "unknown";
+  await expect(sendCommandAsData(target, asked, () => true)).rejects.toMatchObject({ code: "timeout" });
+  // the TUI moved to another thread and back while the command was out: its answer is of no thread Chat chose
+  command.mockImplementationOnce(async () => { selected = { ...chosen }; return { text: "late" }; });
+  await expect(sendCommandAsData(target, asked, () => true)).rejects.toMatchObject({ code: "timeout" });
+  expect(command).toHaveBeenCalledTimes(6);
+  live.mockResolvedValue({ ...target, agent_session: { ...target.agent_session, value: "replacement" } });
+  await expect(sendCommandAsData(target, asked, () => true)).rejects.toMatchObject({ code: "pending_target_changed" });
+  live.mockResolvedValue(target);
+  selected = null;
+  expect(await sendCommandAsData(target, asked, () => true)).toBeNull();
+  connection.mockReturnValue(null);
+  expect(await sendCommandAsData(target, asked, () => true)).toBeNull();
+  expect(command).toHaveBeenCalledTimes(6);
 });
 
 it("matches each native resume command to the session the host locks and rejects shell operands", () => {
@@ -206,17 +193,13 @@ it("binds native prompts to the owning reader and keeps inactive pickers out of 
 it.skipIf(process.platform === "win32")("locates only the installed agent's declared model probe", async () => {
   const binaries: string[] = [];
   const locate = async (name: string, binary: string) => { binaries.push(name, binary); return null; };
-  const machine = spyOn(runtime, "hcMachine").mockReturnValue(null);
-  try {
-    expect(await probeAgentModels("codex", locate)).toBe("not_installed");
-    expect(await probeAgentModels("prime-agent", locate)).toBe("not_installed");
-    expect(await probeAgentModels("opencode", locate)).toBeNull();
-    expect(await probeAgentModels("constructor", locate)).toBeNull();
-    expect(binaries).toEqual(["codex", "codex", "prime-agent", "prime-agent"]);
-    machine.mockReturnValue({ name: "remote", id: "other" });
-    expect(await probeAgentModels("codex", locate)).toBeNull();
-    expect(binaries).toHaveLength(4);
-  } finally {
-    machine.mockRestore();
-  }
+  using machine = spyOn(runtime, "hcMachine").mockReturnValue(null);
+  expect(await probeAgentModels("codex", locate)).toBe("not_installed");
+  expect(await probeAgentModels("prime-agent", locate)).toBe("not_installed");
+  expect(await probeAgentModels("opencode", locate)).toBeNull();
+  expect(await probeAgentModels("constructor", locate)).toBeNull();
+  expect(binaries).toEqual(["codex", "codex", "prime-agent", "prime-agent"]);
+  machine.mockReturnValue({ name: "remote", id: "other" });
+  expect(await probeAgentModels("codex", locate)).toBeNull();
+  expect(binaries).toHaveLength(4);
 });

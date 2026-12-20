@@ -116,7 +116,11 @@ describe("omp's predicted next prompt", () => {
     expect(parseOmpSuggestion(screen(rule, `\u001b[38;5;244m❯ ${RESET}\u001b[38;5;244mopen the PR${RESET}`, rule, status))).toBe("open the PR");
     // and its empty composer's right-aligned hint is no prediction, nor read from the `❯ ` on. omp draws the hint's
     // key (⇧⇥) in its accent; here all of it is in the dim, the case where only the `❯ ` reading could take it
-    expect(parseOmpSuggestion(screen(rule, `\u001b[38;5;244m❯ ${RESET}${" ".repeat(80)}\u001b[38;5;244mShift+Tab effort${RESET}`, rule, status))).toBeNull();
+    for (const spaces of [40, 80, 125]) {
+      const edge = `${fg(61, 66, 74)}${"─".repeat(spaces + 20)}${RESET}`;
+      const hint = `\u001b[38;5;244m❯ ${RESET}${" ".repeat(spaces)}\u001b[38;5;244mShift+Tab effort${RESET}`;
+      expect(parseOmpSuggestion(screen(edge, hint, edge, status))).toBeNull();
+    }
     for (const cap of ["+ ", "▐ ", "▎ ", "╰─ "]) expect(parseOmpSuggestion(screen(rule, `${DARK_DIM}${cap}check the diff${RESET}`, rule, status)), cap).toBe(`${cap}check the diff`);
     expect(parseOmpSuggestion(screen(`${fg(61, 66, 74)}╭─ π > GPT-6.1 Sol ${"─".repeat(90)}╮${RESET}`, `${fg(61, 66, 74)}│ ${RESET}${DARK_DIM}open the PR${RESET}`, `${fg(61, 66, 74)}╰${"─".repeat(116)}╯${RESET}`))).toBe("open the PR");
   });

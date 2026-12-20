@@ -25,21 +25,25 @@ describe("chatMinimap", () => {
     expect(minimapSlots(10, 0)).toBe(10);
     expect(minimapSlots(10, 4)).toBe(2);
     expect(minimapSlots(3, 4)).toBe(2);
-    for (let rail = 1; rail <= 40; rail++) {
-      for (const count of [4, 5, 10, 200]) {
-        const slots = minimapSlots(count, rail);
+    for (const edge of [1, 2, 5, 10]) {
+      for (const offset of [-0.125, 0, 0.125]) {
+        const rail = edge * MINIMAP_TICK_MIN_PX + offset;
+        const slots = minimapSlots(200, rail);
+        expect(slots).toBe(offset < 0 ? edge : edge + 1);
+        expect(minimapSlots(1, rail)).toBe(1);
         if (slots > 1) expect(rail * (minimapTop(1, slots) - minimapTop(0, slots)) / 100).toBeGreaterThanOrEqual(MINIMAP_TICK_MIN_PX - 1e-9);
       }
     }
     for (const [count, slots] of [[10, 3], [2000, 151], [151, 150], [7, 7]] as const) {
       expect(minimapSlotTurn(0, slots, count)).toBe(0);
-      for (let turn = 0; turn < count; turn++) {
-        const slot = minimapTurnSlot(turn, slots, count);
+      // The first and last turn of each group must both map back to that tick.
+      for (let slot = 0; slot < slots; slot++) {
+        const first = minimapSlotTurn(slot, slots, count);
         const next = slot + 1 < slots ? minimapSlotTurn(slot + 1, slots, count) : count;
-        expect(minimapSlotTurn(slot, slots, count) <= turn && turn < next).toBe(true);
+        expect(minimapTurnSlot(first, slots, count)).toBe(slot);
+        expect(minimapTurnSlot(next - 1, slots, count)).toBe(slot);
       }
     }
-    expect(minimapTurnSlot(1999, 151, 2000)).toBe(150);
     for (const [count, slots] of [[2000, 151], [200, 50], [80, 20], [7, 7]] as const) {
       expect(minimapSlotTarget(slots - 1, slots, count)).toBe(count - 1);
       expect(minimapSlotTarget(0, slots, count)).toBe(0);

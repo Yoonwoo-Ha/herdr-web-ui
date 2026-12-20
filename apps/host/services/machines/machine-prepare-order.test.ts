@@ -1,8 +1,7 @@
 /**
  * What MachineManager.prepare asks of an SSH PC, in order, for each kind of connect: the host's calls, the commands
- * run over SSH, the ports forwarded, the bridge's answers read and the setup stages shown, then how it ends. It pins
- * prepare before its phases, setup, the update flow and the members that never read the manager move out (CUTS 8.3,
- * unit 4): a step reordered, dropped or added there changes a row.
+ * run over SSH, the ports forwarded, the bridge's answers read and the setup stages shown, then how it ends. The trace includes both the start and end
+ * of a remote step to catch work started before the previous call was answered.
  *
  * Only the edges are stand-ins: the host's calls, the SSH connection and the bridge's HTTP answers. Everything the
  * manager does between them is its own code.
@@ -67,46 +66,179 @@ const coreIdentity = (descriptor: BridgeDescriptor) => ({ ...descriptor, socket_
 const ownOffer = { managed: true, revision_bound_install: true, available: true, latest_revision: REV, current_version: "0.5.15", latest_version: "0.5.17", port: 41000 };
 const newBridge = bridge({ pid: 4200, port: 42000, token: token(2) });
 
-const SCENARIOS: Record<string, Scenario> = {
-  "reconnect to a live bridge": { listed: [bridge()], alive: [4100] },
-  "an older herdr before any remote change": { job: { auto: true }, listed: [], herdrVersion: "herdr 0.9.2", bundleReady: false },
-  "reconnect after the bridge died": { listed: [bridge()], started: newBridge },
-  "setup on a PC without the bridge bundle": { job: { auto: true }, listed: [], bundleReady: false, started: newBridge },
-  "setup that waits for the person's approval": { job: {}, listed: [], bundleReady: false, started: newBridge },
-  "setup cancelled while the bundle installs": { job: { auto: true }, listed: [], bundleReady: false, started: newBridge, during: { step: "host.installBundle", then: "cancel" } },
-  "a setup cancelled while the new bridge answers": { job: { auto: true }, listed: [], bundleReady: false, started: newBridge, during: { step: "fetch /api/bridge", then: "cancel" } },
+// The trace is independent of the manager. Reuse the same expected steps up to each
+// decision so cancellation or a stale reply cannot silently perform part of the next phase.
+const detect = "detectHost session=- socket=-";
+const checked = [detect, "host.herdrVersion"];
+const running = [...checked, "host.alive 4100"];
+const currentBridge = ["ssh.forward 41000", "fetch GET /api/bridge (bridge 4100)"];
+const readOffer = ["ssh.forward 41000", "fetch GET /api/updates (bridge 4100)"];
+const reviewOffer = [...running, ...readOffer, 'stage installing own_update_ask {"target":"0.5.17"}', ...readOffer];
+const installing = ['stage installing install_bundle {"platform":"linux-x64"}', "host.installBundle linux-x64"];
+const installed = [...installing, "host.installBundle done"];
+const starting = ["stage starting start_bridge", "host.start /usr/local/bin/herdr session=- ", "host.start done", "host.descriptors"];
+const newEndpoint = ["ssh.forward 42000", "fetch GET /api/bridge (bridge 4200)"];
+const setup = [...installed, ...starting, ...newEndpoint];
+const connected = (pid: number) => ["connected", `endpoint of bridge ${pid} at 127.0.0.1, on its tunnel`];
+const reconnected = [...running, ...currentBridge, ...connected(4100)];
+const cancelled = ["refused: Setup cancelled", "endpoint none"];
+const superseded = ["newer connect", ...cancelled];
+
+const SCENARIOS: Record<string, Scenario & { expected: string[] }> = {
+  "reconnect to a live bridge": {
+    listed: [bridge()], alive: [4100],
+    expected: reconnected,
+  },
+  "an older herdr before any remote change": {
+    job: { auto: true }, listed: [], herdrVersion: "herdr 0.9.2", bundleReady: false,
+    expected: [
+      ...checked,
+      "refused: The installed herdr is incompatible. Update it to 0.9.3 or newer before connecting. It was left unchanged.",
+      "endpoint none",
+    ],
+  },
+  "reconnect after the bridge died": {
+    listed: [bridge()], started: newBridge,
+    expected: [
+      ...running, "host.start /usr/local/bin/herdr session=- ", "host.start done", "host.descriptors",
+      ...newEndpoint, ...connected(4200),
+    ],
+  },
+  "setup on a PC without the bridge bundle": {
+    job: { auto: true }, listed: [], bundleReady: false, started: newBridge,
+    expected: [...checked, ...setup, ...connected(4200)],
+  },
+  "setup that waits for the person's approval": {
+    job: {}, listed: [], bundleReady: false, started: newBridge,
+    expected: [
+      ...checked, "stage approval review", "waits for the person", "waits for the person done",
+      ...setup, ...connected(4200),
+    ],
+  },
+  "setup cancelled while the bundle installs": {
+    job: { auto: true }, listed: [], bundleReady: false, started: newBridge, during: { step: "host.installBundle", then: "cancel" },
+    expected: [...checked, ...installing, "cancelled", "host.installBundle done", ...cancelled],
+  },
+  "a setup cancelled while the new bridge answers": {
+    job: { auto: true }, listed: [], bundleReady: false, started: newBridge, during: { step: "fetch /api/bridge", then: "cancel" },
+    expected: [...checked, ...setup, "cancelled", ...cancelled],
+  },
   "an update whose current bridge answers from an older version": {
     job: { update: true, auto: true }, listed: [bridge()], alive: [4100], identity: (descriptor) => ({ ...managedIdentity(descriptor), bundle_version: olderBundle }),
+    expected: [
+      ...running, ...currentBridge,
+      "refused bridge_conflict: The running bridge is incompatible with this app. Another app may have reconnected with a different version. Update or disconnect the other app, then reconnect here. The remote bridge was left running.",
+      "endpoint none",
+    ],
   },
-  "a newer connect while the bridge answers": { listed: [bridge()], alive: [4100], during: { step: "fetch /api/bridge", then: "newer connect" } },
-  "update of an older bridge": { job: { update: true, auto: true }, listed: [bridge({ bundle_version: olderBundle })], alive: [4100], started: newBridge },
+  "a newer connect while the bridge answers": {
+    listed: [bridge()], alive: [4100], during: { step: "fetch /api/bridge", then: "newer connect" },
+    expected: [...running, ...currentBridge, ...superseded],
+  },
+  "update of an older bridge": {
+    job: { update: true, auto: true }, listed: [bridge({ bundle_version: olderBundle })], alive: [4100], started: newBridge,
+    expected: [
+      ...running, ...installed, ...currentBridge, "stage starting restart_bridge",
+      "ssh.run pinned stop of bridge 4100", "host.alive 4100", ...starting, ...newEndpoint,
+      ...connected(4200),
+    ],
+  },
   "reconnect to the PC's own Ovis": {
     target: { own_ovis: CORE_SOCKET }, listed: [bridge({ socket_path: CORE_SOCKET, managed_remote: false })], alive: [4100], identity: coreIdentity,
+    expected: [
+      detect, "host.alive 4100", "ssh.run registration of bridge 4100", "ssh.forward 41000",
+      "fetch GET /api/bridge?discover=herdr (bridge 4100)", "host.alive 4100", ...currentBridge,
+      "ssh.run registration of bridge 4100", "ssh.run confined socket", ...connected(4100),
+    ],
   },
   "the PC's own Ovis is older": {
     listed: [bridge({ managed_remote: false, bundle_version: olderBundle })], alive: [4100], updates: { managed: false },
+    expected: [
+      ...running, ...readOffer, "fetch GET /api/access (bridge 4100)",
+      "refused setup: This socket uses an independently managed web server. Update it through its own Settings, then reconnect; it was left running. It cannot be updated from here: That PC's Ovis does not update itself: it was not started by its updater.",
+      "endpoint none",
+    ],
   },
   "the PC's own Ovis updates itself": {
     job: { update: true, auto: true, expectedRevision: REV }, listed: [bridge({ managed_remote: false, bundle_version: olderBundle })], alive: [4100], updates: ownOffer,
     updated: bridge({ pid: 4300, port: 43000, token: token(3), managed_remote: false }),
+    expected: [
+      ...reviewOffer, "fetch POST /api/updates/install (bridge 4100)",
+      "asked to install the release shown", "host.descriptors", "host.alive 4300",
+      "stage starting own_update_connect", "ssh.forward 43000", "fetch GET /api/bridge (bridge 4300)",
+      ...connected(4300),
+    ],
   },
   "the PC's own Ovis offers another release than the one shown": {
     job: { update: true, auto: true, expectedRevision: "b".repeat(40) }, listed: [bridge({ managed_remote: false, bundle_version: olderBundle })], alive: [4100], updates: ownOffer,
+    expected: [
+      ...reviewOffer,
+      "refused: That PC offers another release now than the one shown. Look at it again, then update.",
+      "endpoint none",
+    ],
   },
-  "the PC's own Ovis last seen here is away": { ownOvisAt: true, listed: [] },
+  "the PC's own Ovis last seen here is away": {
+    ownOvisAt: true, listed: [],
+    expected: [
+      ...checked,
+      "refused: This PC's own Ovis is not running; this PC tries again until it is back. If it stays away, start it on that PC.",
+      "endpoint none",
+    ],
+  },
   "a bridge registered as this app's answers as the PC's own Ovis": {
     ownOvisAt: true, job: { update: true, auto: true }, listed: [bridge({ bundle_version: olderBundle })], alive: [4100],
     identity: (descriptor) => ({ ...managedIdentity(descriptor), managed_remote: false }),
+    expected: [
+      ...running, ...currentBridge,
+      "refused setup: This socket uses an independently managed web server. Update it through its own Settings, then reconnect; it was left running.",
+      "endpoint none",
+    ],
   },
-  "the chosen session is gone when the bridge starts": { job: { auto: true }, listed: [], found: { gone: true, sessions: [{ socket_path: `${HOME}/.config/herdr/sessions/work/herdr.sock`, label: "work" }] } },
+  "the chosen session is gone when the bridge starts": {
+    job: { auto: true }, listed: [], found: { gone: true, sessions: [{ socket_path: `${HOME}/.config/herdr/sessions/work/herdr.sock`, label: "work" }] },
+    expected: [
+      ...checked, ...starting, "host.foundSessions",
+      "refused choose_herdr: The herdr session chosen for this PC is no longer running. Start it on that PC and reconnect, or choose again. (offers: work at /home/fixture/.config/herdr/sessions/work/herdr.sock)",
+      "endpoint none",
+    ],
+  },
   "a newer connect while the old bridge is checked for its update": {
     job: { update: true, auto: true }, listed: [bridge({ bundle_version: olderBundle })], alive: [4100], started: newBridge, during: { step: "fetch /api/bridge", then: "newer connect" },
+    expected: [...running, ...installed, ...currentBridge, ...superseded],
   },
-  "an update when the bridge is already this app's": { job: { update: true, auto: true }, listed: [bridge()], alive: [4100] },
-  "a Windows PC without herdr": { kind: "windows", job: { auto: true }, listed: [], herdrPath: "", started: newBridge },
-  "a setup that moves the PC to another session": { job: { auto: true }, moveTo: { session: "work" }, listed: [], started: bridge({ pid: 4200, port: 42000, token: token(2), socket_path: `${HOME}/.config/herdr/sessions/work/herdr.sock` }) },
-  "an account add": { job: { accountAdd: true }, listed: [bridge({ managed_remote: false, recover_socket: `${HOME}/.config/ovis/recover.sock` })], alive: [4100] },
-  "a Windows PC waiting for its sign-in": { kind: "windows", job: { update: true, auto: true }, listed: [], notice: WAITING_FOR_WINDOWS_LOGIN },
+  "an update when the bridge is already this app's": {
+    job: { update: true, auto: true }, listed: [bridge()], alive: [4100],
+    expected: reconnected,
+  },
+  "a Windows PC without herdr": {
+    kind: "windows", job: { auto: true }, listed: [], herdrPath: "", started: newBridge,
+    expected: [
+      detect, "stage installing install_herdr", "host.installHerdr", "host.installHerdr done",
+      "stage starting start_bridge", "host.start C:\\Users\\fixture\\herdr\\herdr.exe session=- ",
+      "host.start done", "host.descriptors", ...newEndpoint, ...connected(4200),
+    ],
+  },
+  "a setup that moves the PC to another session": {
+    job: { auto: true }, moveTo: { session: "work" }, listed: [], started: bridge({ pid: 4200, port: 42000, token: token(2), socket_path: `${HOME}/.config/herdr/sessions/work/herdr.sock` }),
+    expected: [
+      "detectHost session=work socket=-", "host.herdrVersion", "stage starting start_bridge",
+      "host.start /usr/local/bin/herdr session=work ", "host.start done", "host.descriptors",
+      ...newEndpoint, ...connected(4200), "herdr kept apart for the move",
+    ],
+  },
+  "an account add": {
+    job: { accountAdd: true }, listed: [bridge({ managed_remote: false, recover_socket: `${HOME}/.config/ovis/recover.sock` })], alive: [4100],
+    expected: [...reconnected, "account add through /home/fixture/.config/ovis/recover.sock"],
+  },
+  "a Windows PC waiting for its sign-in": {
+    kind: "windows", job: { update: true, auto: true }, listed: [], notice: WAITING_FOR_WINDOWS_LOGIN,
+    expected: [
+      ...checked, "stage installing install_bundle {\"platform\":\"win32-x64\"}",
+      "host.installBundle win32-x64", "host.installBundle done", ...starting, "host.foundSessions",
+      "host.startupNotice", "refused windows_login: Waiting for Windows sign-in on this PC.",
+      "endpoint none",
+    ],
+  },
 };
 
 let dir = "";
@@ -123,8 +255,7 @@ const asked = (command: string) => command.includes(" remote --stop-pinned ") ? 
  */
 const underWay = async (name: string) => { await Promise.resolve(); steps.push(`${name} done`); };
 
-async function connect(name: string): Promise<string[]> {
-  const scenario = SCENARIOS[name]!;
+async function connect(scenario: Scenario): Promise<string[]> {
   const saved: SshTarget = { destination: "fixture", ...scenario.target };
   const target: SshTarget = { ...saved, ...scenario.moveTo };
   const expectedSocket = scenario.target?.own_ovis ?? (target.session ? `${HOME}/.config/herdr/sessions/${target.session}/herdr.sock` : DEFAULT_SOCKET);
@@ -272,290 +403,6 @@ async function connect(name: string): Promise<string[]> {
   return steps;
 }
 
-const EXPECTED: Record<string, string[]> = {
-  "reconnect to a live bridge": [
-    "detectHost session=- socket=-",
-    "host.herdrVersion",
-    "host.alive 4100",
-    "ssh.forward 41000",
-    "fetch GET /api/bridge (bridge 4100)",
-    "connected",
-    "endpoint of bridge 4100 at 127.0.0.1, on its tunnel",
-  ],
-  "an older herdr before any remote change": [
-    "detectHost session=- socket=-",
-    "host.herdrVersion",
-    "refused: The installed herdr is incompatible. Update it to 0.9.3 or newer before connecting. It was left unchanged.",
-    "endpoint none",
-  ],
-  "reconnect after the bridge died": [
-    "detectHost session=- socket=-",
-    "host.herdrVersion",
-    "host.alive 4100",
-    "host.start /usr/local/bin/herdr session=- ",
-    "host.start done",
-    "host.descriptors",
-    "ssh.forward 42000",
-    "fetch GET /api/bridge (bridge 4200)",
-    "connected",
-    "endpoint of bridge 4200 at 127.0.0.1, on its tunnel",
-  ],
-  "setup on a PC without the bridge bundle": [
-    "detectHost session=- socket=-",
-    "host.herdrVersion",
-    "stage installing install_bundle {\"platform\":\"linux-x64\"}",
-    "host.installBundle linux-x64",
-    "host.installBundle done",
-    "stage starting start_bridge",
-    "host.start /usr/local/bin/herdr session=- ",
-    "host.start done",
-    "host.descriptors",
-    "ssh.forward 42000",
-    "fetch GET /api/bridge (bridge 4200)",
-    "connected",
-    "endpoint of bridge 4200 at 127.0.0.1, on its tunnel",
-  ],
-  "setup that waits for the person's approval": [
-    "detectHost session=- socket=-",
-    "host.herdrVersion",
-    "stage approval review",
-    "waits for the person",
-    "waits for the person done",
-    "stage installing install_bundle {\"platform\":\"linux-x64\"}",
-    "host.installBundle linux-x64",
-    "host.installBundle done",
-    "stage starting start_bridge",
-    "host.start /usr/local/bin/herdr session=- ",
-    "host.start done",
-    "host.descriptors",
-    "ssh.forward 42000",
-    "fetch GET /api/bridge (bridge 4200)",
-    "connected",
-    "endpoint of bridge 4200 at 127.0.0.1, on its tunnel",
-  ],
-  "setup cancelled while the bundle installs": [
-    "detectHost session=- socket=-",
-    "host.herdrVersion",
-    "stage installing install_bundle {\"platform\":\"linux-x64\"}",
-    "host.installBundle linux-x64",
-    "cancelled",
-    "host.installBundle done",
-    "refused: Setup cancelled",
-    "endpoint none",
-  ],
-  "a setup cancelled while the new bridge answers": [
-    "detectHost session=- socket=-",
-    "host.herdrVersion",
-    "stage installing install_bundle {\"platform\":\"linux-x64\"}",
-    "host.installBundle linux-x64",
-    "host.installBundle done",
-    "stage starting start_bridge",
-    "host.start /usr/local/bin/herdr session=- ",
-    "host.start done",
-    "host.descriptors",
-    "ssh.forward 42000",
-    "fetch GET /api/bridge (bridge 4200)",
-    "cancelled",
-    "refused: Setup cancelled",
-    "endpoint none",
-  ],
-  "an update whose current bridge answers from an older version": [
-    "detectHost session=- socket=-",
-    "host.herdrVersion",
-    "host.alive 4100",
-    "ssh.forward 41000",
-    "fetch GET /api/bridge (bridge 4100)",
-    "refused bridge_conflict: The running bridge is incompatible with this app. Another app may have reconnected with a different version. Update or disconnect the other app, then reconnect here. The remote bridge was left running.",
-    "endpoint none",
-  ],
-  "a newer connect while the bridge answers": [
-    "detectHost session=- socket=-",
-    "host.herdrVersion",
-    "host.alive 4100",
-    "ssh.forward 41000",
-    "fetch GET /api/bridge (bridge 4100)",
-    "newer connect",
-    "refused: Setup cancelled",
-    "endpoint none",
-  ],
-  "update of an older bridge": [
-    "detectHost session=- socket=-",
-    "host.herdrVersion",
-    "host.alive 4100",
-    "stage installing install_bundle {\"platform\":\"linux-x64\"}",
-    "host.installBundle linux-x64",
-    "host.installBundle done",
-    "ssh.forward 41000",
-    "fetch GET /api/bridge (bridge 4100)",
-    "stage starting restart_bridge",
-    "ssh.run pinned stop of bridge 4100",
-    "host.alive 4100",
-    "stage starting start_bridge",
-    "host.start /usr/local/bin/herdr session=- ",
-    "host.start done",
-    "host.descriptors",
-    "ssh.forward 42000",
-    "fetch GET /api/bridge (bridge 4200)",
-    "connected",
-    "endpoint of bridge 4200 at 127.0.0.1, on its tunnel",
-  ],
-  "reconnect to the PC's own Ovis": [
-    "detectHost session=- socket=-",
-    "host.alive 4100",
-    "ssh.run registration of bridge 4100",
-    "ssh.forward 41000",
-    "fetch GET /api/bridge?discover=herdr (bridge 4100)",
-    "host.alive 4100",
-    "ssh.forward 41000",
-    "fetch GET /api/bridge (bridge 4100)",
-    "ssh.run registration of bridge 4100",
-    "ssh.run confined socket",
-    "connected",
-    "endpoint of bridge 4100 at 127.0.0.1, on its tunnel",
-  ],
-  "the PC's own Ovis is older": [
-    "detectHost session=- socket=-",
-    "host.herdrVersion",
-    "host.alive 4100",
-    "ssh.forward 41000",
-    "fetch GET /api/updates (bridge 4100)",
-    "fetch GET /api/access (bridge 4100)",
-    "refused setup: This socket uses an independently managed web server. Update it through its own Settings, then reconnect; it was left running. It cannot be updated from here: That PC's Ovis does not update itself: it was not started by its updater.",
-    "endpoint none",
-  ],
-  "the PC's own Ovis updates itself": [
-    "detectHost session=- socket=-",
-    "host.herdrVersion",
-    "host.alive 4100",
-    "ssh.forward 41000",
-    "fetch GET /api/updates (bridge 4100)",
-    "stage installing own_update_ask {\"target\":\"0.5.17\"}",
-    "ssh.forward 41000",
-    "fetch GET /api/updates (bridge 4100)",
-    "fetch POST /api/updates/install (bridge 4100)",
-    "asked to install the release shown",
-    "host.descriptors",
-    "host.alive 4300",
-    "stage starting own_update_connect",
-    "ssh.forward 43000",
-    "fetch GET /api/bridge (bridge 4300)",
-    "connected",
-    "endpoint of bridge 4300 at 127.0.0.1, on its tunnel",
-  ],
-  "the PC's own Ovis offers another release than the one shown": [
-    "detectHost session=- socket=-",
-    "host.herdrVersion",
-    "host.alive 4100",
-    "ssh.forward 41000",
-    "fetch GET /api/updates (bridge 4100)",
-    "stage installing own_update_ask {\"target\":\"0.5.17\"}",
-    "ssh.forward 41000",
-    "fetch GET /api/updates (bridge 4100)",
-    "refused: That PC offers another release now than the one shown. Look at it again, then update.",
-    "endpoint none",
-  ],
-  "the PC's own Ovis last seen here is away": [
-    "detectHost session=- socket=-",
-    "host.herdrVersion",
-    "refused: This PC's own Ovis is not running; this PC tries again until it is back. If it stays away, start it on that PC.",
-    "endpoint none",
-  ],
-  "a bridge registered as this app's answers as the PC's own Ovis": [
-    "detectHost session=- socket=-",
-    "host.herdrVersion",
-    "host.alive 4100",
-    "ssh.forward 41000",
-    "fetch GET /api/bridge (bridge 4100)",
-    "refused setup: This socket uses an independently managed web server. Update it through its own Settings, then reconnect; it was left running.",
-    "endpoint none",
-  ],
-  "the chosen session is gone when the bridge starts": [
-    "detectHost session=- socket=-",
-    "host.herdrVersion",
-    "stage starting start_bridge",
-    "host.start /usr/local/bin/herdr session=- ",
-    "host.start done",
-    "host.descriptors",
-    "host.foundSessions",
-    "refused choose_herdr: The herdr session chosen for this PC is no longer running. Start it on that PC and reconnect, or choose again. (offers: work at /home/fixture/.config/herdr/sessions/work/herdr.sock)",
-    "endpoint none",
-  ],
-  "a newer connect while the old bridge is checked for its update": [
-    "detectHost session=- socket=-",
-    "host.herdrVersion",
-    "host.alive 4100",
-    "stage installing install_bundle {\"platform\":\"linux-x64\"}",
-    "host.installBundle linux-x64",
-    "host.installBundle done",
-    "ssh.forward 41000",
-    "fetch GET /api/bridge (bridge 4100)",
-    "newer connect",
-    "refused: Setup cancelled",
-    "endpoint none",
-  ],
-  "an update when the bridge is already this app's": [
-    "detectHost session=- socket=-",
-    "host.herdrVersion",
-    "host.alive 4100",
-    "ssh.forward 41000",
-    "fetch GET /api/bridge (bridge 4100)",
-    "connected",
-    "endpoint of bridge 4100 at 127.0.0.1, on its tunnel",
-  ],
-  "a Windows PC without herdr": [
-    "detectHost session=- socket=-",
-    "stage installing install_herdr",
-    "host.installHerdr",
-    "host.installHerdr done",
-    "stage starting start_bridge",
-    "host.start C:\\Users\\fixture\\herdr\\herdr.exe session=- ",
-    "host.start done",
-    "host.descriptors",
-    "ssh.forward 42000",
-    "fetch GET /api/bridge (bridge 4200)",
-    "connected",
-    "endpoint of bridge 4200 at 127.0.0.1, on its tunnel",
-  ],
-  "a setup that moves the PC to another session": [
-    "detectHost session=work socket=-",
-    "host.herdrVersion",
-    "stage starting start_bridge",
-    "host.start /usr/local/bin/herdr session=work ",
-    "host.start done",
-    "host.descriptors",
-    "ssh.forward 42000",
-    "fetch GET /api/bridge (bridge 4200)",
-    "connected",
-    "endpoint of bridge 4200 at 127.0.0.1, on its tunnel",
-    "herdr kept apart for the move",
-  ],
-  "an account add": [
-    "detectHost session=- socket=-",
-    "host.herdrVersion",
-    "host.alive 4100",
-    "ssh.forward 41000",
-    "fetch GET /api/bridge (bridge 4100)",
-    "connected",
-    "endpoint of bridge 4100 at 127.0.0.1, on its tunnel",
-    "account add through /home/fixture/.config/ovis/recover.sock",
-  ],
-  "a Windows PC waiting for its sign-in": [
-    "detectHost session=- socket=-",
-    "host.herdrVersion",
-    "stage installing install_bundle {\"platform\":\"win32-x64\"}",
-    "host.installBundle win32-x64",
-    "host.installBundle done",
-    "stage starting start_bridge",
-    "host.start /usr/local/bin/herdr session=- ",
-    "host.start done",
-    "host.descriptors",
-    "host.foundSessions",
-    "host.startupNotice",
-    "refused windows_login: Waiting for Windows sign-in on this PC.",
-    "endpoint none",
-  ],
-};
-
-test.each(Object.keys(SCENARIOS))("prepare asks the PC in the same order: %s", async (name: string) => {
-  expect(await connect(name)).toEqual(EXPECTED[name]!);
+test.each(Object.entries(SCENARIOS))("prepare asks the PC in the same order: %s", async (_name, scenario) => {
+  expect(await connect(scenario)).toEqual(scenario.expected);
 });

@@ -3,11 +3,6 @@ import { groupTabBoundary, herdrTabBoundary, movedTabOrder } from "./tabOrder.ts
 
 const drawnOf = (order: readonly string[], pinned: ReadonlySet<string>): string[] => [...order.filter((id) => pinned.has(id)), ...order.filter((id) => !pinned.has(id))];
 
-function permutations(ids: readonly string[]): string[][] {
-  if (ids.length < 2) return [[...ids]];
-  return ids.flatMap((id, at) => permutations([...ids.slice(0, at), ...ids.slice(at + 1)]).map((rest) => [id, ...rest]));
-}
-
 function subsets(ids: readonly string[]): Set<string>[] {
   return Array.from({ length: 2 ** ids.length }, (_, mask) => new Set(ids.filter((_, at) => (mask >> at) & 1)));
 }
@@ -33,12 +28,13 @@ describe("a move asked for in the drawn row, told to herdr in its own order", ()
     expect(herdrTabBoundary(order, ["c", "a", "b", "d"], 1, "c", 2)).toBeNull();
   });
 
-  it("draws every allowed move as asked, for every order, pin set and boundary of four tabs", () => {
-    const ids = ["a", "b", "c", "d"];
+  it("draws the requested move for every pin layout, source position and boundary", () => {
+    // The functions compare IDs only for equality. Fix their names by original position.
+    const order = ["z", "m", "a", "b"];
     let moves = 0;
-    for (const order of permutations(ids)) for (const pinned of subsets(ids)) {
+    for (const pinned of subsets(order)) {
       const drawn = drawnOf(order, pinned);
-      for (const tabId of ids) for (let boundary = 0; boundary <= ids.length; boundary++) {
+      for (const tabId of order) for (let boundary = 0; boundary <= order.length; boundary++) {
         const asked = movedTabOrder(drawn, tabId, boundary);
         const told = herdrTabBoundary(order, drawn, pinned.size, tabId, boundary);
         const stays = asked !== null && pinned.has(tabId) === (asked.indexOf(tabId) < pinned.size);

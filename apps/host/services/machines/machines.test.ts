@@ -519,20 +519,18 @@ describe("setup job labels", () => {
         const runtime = drive.runtime({ id: "machine", name: "pc", kind: "ssh", enabled: true, target: { destination: "pc" }, snapshot: null, error: null });
         runtime.ssh = { run: async () => { throw new Error("no sh on Windows"); }, close() {} };
         const starts: boolean[] = [];
-        const start = spyOn(windowsHost, "start").mockImplementation(async (_ssh, options) => {
+        using _start = spyOn(windowsHost, "start").mockImplementation(async (_ssh, options) => {
           starts.push(options.headless === true);
           if (options.headless) throw new Error("forced launch failed");
         });
-        try {
-          const outcome = drive.prepare(runtime, job).then(() => null, (error: Error) => error);
-          await within(waiting.promise, "the setup did not wait for Windows sign-in");
-          if (decision === "move") expect(runtime.machine.action_required).not.toBe("windows_login");
-          manager.action("job", { action: decision === "cancel" ? "cancel" : "start_headless" });
-          resume.resolve();
-          expect((await outcome)?.message).toBe(decision === "cancel" ? "Setup cancelled" : "forced launch failed");
-          expect(starts).toEqual(decision === "cancel" ? [false] : [false, true]);
-          expect(job.headlessStart).toBe(false);
-        } finally { start.mockRestore(); }
+        const outcome = drive.prepare(runtime, job).then(() => null, (error: Error) => error);
+        await within(waiting.promise, "the setup did not wait for Windows sign-in");
+        if (decision === "move") expect(runtime.machine.action_required).not.toBe("windows_login");
+        manager.action("job", { action: decision === "cancel" ? "cancel" : "start_headless" });
+        resume.resolve();
+        expect((await outcome)?.message).toBe(decision === "cancel" ? "Setup cancelled" : "forced launch failed");
+        expect(starts).toEqual(decision === "cancel" ? [false] : [false, true]);
+        expect(job.headlessStart).toBe(false);
       }
     } finally { for (const mock of mocks) mock.mockRestore(); }
   });
@@ -1338,16 +1336,14 @@ describe("bridge verification failures", () => {
   it("says a bridge that did not answer in time timed out, without HOST advice", async () => {
     // the channel opens; the bridge's answer to the request inside it is what times out
     const port = answering(200, "{}");
-    const timedOut = spyOn(globalThis, "fetch").mockRejectedValue(new DOMException("The operation timed out.", "TimeoutError"));
-    try {
-      expect(await told(port)).toBe(`This PC's Ovis did not answer at 127.0.0.1:${port} through SSH within 15 seconds. Reconnect after checking that it runs.`);
-    } finally { timedOut.mockRestore(); }
+    using _timedOut = spyOn(globalThis, "fetch").mockRejectedValue(new DOMException("The operation timed out.", "TimeoutError"));
+    expect(await told(port)).toBe(`This PC's Ovis did not answer at 127.0.0.1:${port} through SSH within 15 seconds. Reconnect after checking that it runs.`);
   });
 
   it("says a bridge that stops halfway through its answer timed out", async () => {
     // the deadline is what is tested: 200 ms here, not 15 s
     const realTimeout = AbortSignal.timeout.bind(AbortSignal);
-    const short = spyOn(AbortSignal, "timeout").mockImplementation(() => realTimeout(200));
+    using _short = spyOn(AbortSignal, "timeout").mockImplementation(() => realTimeout(200));
     const manager = new MachineManager(temp(), {} as PushService, {} as CompletionTracker);
     stops.push(() => manager.stop());
     // the bridge behind its channel starts its answer and stops: the channel opens, the answer never ends
@@ -1360,9 +1356,7 @@ describe("bridge verification failures", () => {
     } } as unknown as SshConnection;
     const descriptor = { port: 18472, token: TOKEN, pid: process.pid, socket_path: "/s", bridge_protocol: 0, bundle_version: "", ...fixtureChannel(18472) } as BridgeDescriptor;
     const verify = (manager as unknown as { verify(ssh: SshConnection, descriptor: BridgeDescriptor, socket: string): Promise<unknown> }).verify.bind(manager);
-    try {
-      expect(await verify(ssh, descriptor, "/s").then(() => "verified", (error: Error) => error.message)).toBe("This PC's Ovis did not answer at 127.0.0.1:18472 through SSH within 15 seconds. Reconnect after checking that it runs.");
-    } finally { short.mockRestore(); }
+    expect(await verify(ssh, descriptor, "/s").then(() => "verified", (error: Error) => error.message)).toBe("This PC's Ovis did not answer at 127.0.0.1:18472 through SSH within 15 seconds. Reconnect after checking that it runs.");
   });
 
   it("tunnels only to the PC's loopback, whatever address a descriptor names", async () => {

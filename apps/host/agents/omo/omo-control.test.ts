@@ -1,29 +1,24 @@
 import { afterEach, expect, it, mock, spyOn } from "bun:test";
+import { tempFolders } from "../../../../packages/protocol/fs-test-helpers.ts";
 import * as transcriptPaths from "../../panes/transcript-paths.ts";
 import * as herdr from "../../herdr/client.ts";
 import * as control from "./omo-control.ts";
 import { sendCommandAsData } from "../../panes/command-data-send.ts";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createServer, type Server } from "node:net";
 import { omoControlCall, omoControlSocket } from "./omo-control.ts";
 import { commandDataRoute } from "../../panes/command-data-send.ts";
 import type { CommandSend } from "../../panes/outcome.ts";
 
-const roots: string[] = [];
+const root = tempFolders("omo-control-");
 const servers: Server[] = [];
 afterEach(() => {
   for (const server of servers.splice(0)) server.close();
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  root.removeAll();
 });
 
-function root(): string {
-  const dir = mkdtempSync(join(tmpdir(), "omo-control-"));
-  roots.push(dir);
-  return dir;
-}
 
 /** A /proc with one process (`pid`) holding the listed socket inodes, and /proc/net/unix naming `sockets` by inode. */
 function fakeProc(dir: string, pid: number, held: string[], sockets: Record<string, string>): string {

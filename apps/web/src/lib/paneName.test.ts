@@ -54,9 +54,10 @@ it("keeps the thread of a Codex title and drops the project folder Codex adds af
 });
 
 it("strips a Codex title to its thread for a row, and keeps the folder for an alert and for other agents", () => {
-  expect(stripPaneChrome("Respond to greeting | worktree-rapid-valley...", "codex")).toBe("Respond to greeting");
-  expect(stripPaneChrome("Respond to greeting | worktree-rapid-valley...", "codex", true)).toBe("Respond to greeting | worktree-rapid-valley...");
-  expect(stripPaneChrome("Fix the build | api", "claude")).toBe("Fix the build | api");
+  const title = "Compare A | B | 한글 🦉 | api";
+  expect(stripPaneChrome(title, "codex")).toBe("Compare A | B | 한글 🦉");
+  expect(stripPaneChrome(title, "codex", true)).toBe(title);
+  expect(stripPaneChrome(title, "claude")).toBe(title);
   expect(stripPaneChrome("me@host:~/work | notes", null)).toBe("~/work | notes");
 });
 

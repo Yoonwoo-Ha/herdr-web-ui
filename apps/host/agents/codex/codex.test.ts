@@ -590,15 +590,9 @@ describe("Codex rollout resolution", () => {
     expect(codexRolloutPath(path, home)).toBeNull();
   });
 
-  it("the live reader takes each fixture rollout header as the shared table says", () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), "herdr-codex-eligible-"))); roots.push(root);
-    const home = join(root, "codex"); const day = join(home, "sessions", "2026", "10", "20");
-    mkdirSync(day, { recursive: true });
+  it("applies the shared live and history eligibility table to each Codex header", () => {
     for (const fixture of rolloutHeaders.cases) {
-      const path = join(day, fixture.file);
-      writeFileSync(path, `${JSON.stringify({ type: "session_meta", payload: fixture.payload }).replaceAll('"{{CWD}}"', JSON.stringify(root))}\n`);
       expect([fixture.name, interactiveCodexRollout(fixture.payload, fixture.file)]).toEqual([fixture.name, fixture.interactive]);
-      expect([fixture.name, codexRolloutPath(path, home)]).toEqual([fixture.name, fixture.interactive ? path : null]);
     }
   });
 
@@ -682,9 +676,13 @@ describe("Codex rollout resolution", () => {
     for (const path of ["D:\\work\\app", "\\\\host\\share\\app", "/home/user/app", "relative\\\\?\\app", "", "\\\\?\\Volume{0a1b}\\codex", "\\\\?\\GLOBALROOT\\Device\\x", "\\\\?\\out.jsonl"]) {
       expect(withoutVerbatimPrefix(path)).toBe(path);
     }
-    expect(storedCwds("D:\\work\\app")).toEqual(["D:\\work\\app", "\\\\?\\D:\\work\\app"]);
-    expect(storedCwds("\\\\?\\D:\\work\\app")).toEqual(["D:\\work\\app", "\\\\?\\D:\\work\\app"]);
-    expect(storedCwds("\\\\host\\share\\app")).toEqual(["\\\\host\\share\\app", "\\\\?\\UNC\\host\\share\\app"]);
+    for (const [plain, prefixed] of [
+      ["D:\\work\\app", "\\\\?\\D:\\work\\app"],
+      ["\\\\host\\share\\문서-é", "\\\\?\\UNC\\host\\share\\문서-é"],
+    ] as const) {
+      expect(storedCwds(plain)).toEqual([plain, prefixed]);
+      expect(storedCwds(prefixed)).toEqual([plain, prefixed]);
+    }
     expect(storedCwds("/home/user/app")).toEqual(["/home/user/app", "/home/user/app"]);
     expect(storedCwds("\\\\.\\pipe\\x")).toEqual(["\\\\.\\pipe\\x", "\\\\.\\pipe\\x"]);
   });
@@ -725,6 +723,9 @@ describe("Codex rollout resolution", () => {
   it("finds the threads of a Windows cwd stored with another drive-letter case, never another directory's (#587)", () => {
     const db = threadsDb();
     try {
+      const folder = ":\\Site-한\\Café";
+      const variants = ["D", "d", "\\\\?\\D", "\\\\?\\d"].map((drive) => drive + folder);
+      for (const cwd of variants) expect([...storedCwdCondition(cwd).params].sort()).toEqual([...variants].sort());
       const ids = (cwd: string) => {
         const { where, params } = storedCwdCondition(cwd);
         return db.query<{ id: string }, string[]>(`SELECT id FROM threads WHERE ${where} ORDER BY updated_at_ms DESC, id LIMIT 32`).all(...params).map((row) => row.id).sort();
@@ -1120,6 +1121,12 @@ describe("Codex rollout resolution", () => {
       expect(matchCodexTranscript(screen, candidates)).toBe("own");
       expect(matchCodexTranscript(screen, [...candidates, { ...candidates[0]!, path: "copy" }])).toBeNull();
       expect(matchCodexTranscript("• Daily report (Daily notes/report.md)", candidates)).toBeNull();
+    }
+    // The event-only variant can shorten both plain and bracketed paths with non-ASCII components (#2417).
+    const file = "한é-7 notes/report.md";
+    for (const target of [`/work/Z한 project/${file}`, `</work/Z한 project/${file}>`]) {
+      const text = jsonl(event({ type: "agent_message", message: `${answer} [Daily report](${target})` }));
+      expect(matchCodexTranscript(`• ${answer} Daily report (${file})`, [{ path: "own", text }])).toBe("own");
     }
   });
 

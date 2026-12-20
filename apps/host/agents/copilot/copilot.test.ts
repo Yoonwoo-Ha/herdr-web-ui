@@ -888,7 +888,7 @@ it("names the pictures a recorded 1.0.105 session interned, attached and tool-re
 it.each(["assistant.message", "tool.execution_start"])("preserves string arguments from %s with bounded display and verified tool output", (type) => {
   const dir = mkdtempSync(join(tmpdir(), "copilot-string-arguments-"));
   const path = join(dir, "events.jsonl");
-  const inputs = ['{ "command": "pwd" }', "{not valid JSON", '"freeform"', "x".repeat(16_001)];
+  const inputs = ['{ "command": "pwd" }', '{\n  "command" : "한글 \\"a\\""\n}\n', "{not valid JSON", '"freeform"', "opaque:\t\n", "x".repeat(16_001)];
   try {
     writeFileSync(path, start + prompt("Check") + inputs.map((input, index) => {
       const request = { toolCallId: `string-${index}`, arguments: input };

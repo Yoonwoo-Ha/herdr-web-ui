@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tempFolders } from "../../../packages/protocol/fs-test-helpers.ts";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { exportAccountKey, signAccountRecord } from "../../../packages/crypto/account-records.ts";
 import { mergeAccountState } from "./account-merge.ts";
@@ -9,13 +9,8 @@ import { relayIdentityPath } from "../relay/identity.ts";
 /** Where an older release kept its removal evidence (legacy-state.ts reads it once). */
 const REMOVAL_FILE = "account-removed.json";
 
-const dirs: string[] = [];
-afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
-function dir(): string {
-  const made = mkdtempSync(join(tmpdir(), "ovis-account-merge-"));
-  dirs.push(made);
-  return made;
-}
+const dir = tempFolders("ovis-account-merge-");
+afterEach(dir.removeAll);
 const put = (at: string, file: string, value: unknown) => writeFileSync(join(at, file), JSON.stringify(value), { mode: 0o600 });
 
 describe("merging two folders' account state fails closed on what it cannot trust (T28, T48, S19)", () => {

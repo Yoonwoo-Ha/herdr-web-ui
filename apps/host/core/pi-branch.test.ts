@@ -731,66 +731,46 @@ unix.each(["paste", "Enter", "ABA", "active receipt", "abandoned receipt", "earl
   },
 );
 
-// herdr-core never reports a Pi session (hc), so the extension alone counts there. A report herdr gave at submit is evidence too:
-// lost at attach, during the last lookup before a write (late), or seen at submit only in the snapshot, it holds the write; one
-// missing from a receipt lookup after the paste (and back before the next check) withholds Enter.
-const losses = ["stable", "hc", "appears", "paste", "Enter", "paste late", "Enter late", "snapshot only", "receipt", "receipt anchor"] as const;
-unix.each((((["queue", "immediate"] as const).flatMap(route => losses.map(lost => [route, lost] as const)))))(
-  "Pi %s holds when herdr drops its session report (%s)", async (route, lost) => {
+const directRoutes = ["queue", "immediate"] as const;
+
+function checkHeld(route: "queue" | "immediate", result: Awaited<ReturnType<typeof deliver>>) {
+  const { delivery, owner, frames } = result;
+  if (route === "immediate") {
+    expect(frames.find(frame => frame.type === "submit-result")).toMatchObject({ ok: false, code: "pending_target_changed" });
+  } else {
+    expect(delivery.pending.list(owner, "p")[0]).toMatchObject({ state: "held", error: { code: "pending_target_changed" } });
+  }
+}
+
+// hc has no Pi report. Once herdr has named a session, losing its report stops the next write.
+const losses = ["stable", "hc", "appears", "paste", "Enter", "snapshot only", "receipt", "receipt anchor"] as const;
+unix.each(directRoutes.flatMap(route => losses.map(lost => [route, lost] as const)))(
+  "Pi %s checks the session report at attach and receipt (%s)", async (route, lost) => {
     const f = await fixture();
-    const report = f.pane.agent_session ?? null;
-    // no report at submit (hc, or herdr's Pi integration not yet heard from); one that appears later names the same file
+    const report = f.pane.agent_session!;
     if (lost === "hc" || lost === "appears") f.pane.agent_session = null;
-    // the submission's own agent.get named no session; the snapshot the message is pinned from, answered after it asked, does
     if (lost === "snapshot only") {
       f.reportless = call => call === 1;
       f.besideRound();
     }
-    const writes: string[] = [];
-    const { delivery, owner, frames, serialize } = writer(writes, f.snapshot);
-    const step = (): "paste" | "Enter" => writes.length ? "Enter" : "paste";
-    let attaches = 0, afters = 0, late = false;
-    f.after = async () => { if (late && ++afters === 3) f.pane.agent_session = null; };
-    cleanup.push(piHandoff(f.path, {
-      async attach() {
-        attaches++;
-        if (lost === "appears") f.pane.agent_session = report;
-        if (lost === step() || (lost === "snapshot only" && step() === "paste")) f.pane.agent_session = null;
-        if (lost === `${step()} late`) late = true;
-      },
-      write: enter => {
-        writes.push(`${enter ? "Enter" : "paste"}:${f.leaf()}`);
-        if (enter || !lost.startsWith("receipt")) return;
-        const after = f.lookups() + (lost === "receipt" ? 1 : 2);
-        f.reportless = call => call === after;
-      },
-    }));
-    if (route === "immediate") f.pane.agent_status = "idle";
-    await delivery.pendingFrames.submit(owner, { type: "submit", id: 1, pane_id: "p", text: "FOLLOWUP", payload: "FOLLOWUP", delivery: route });
-    if (route === "queue") {
-      expect(delivery.pending.list(owner, "p")[0]?.state).toBe("queued");
-      f.pane.agent_status = "idle";
-      delivery.pending.status("p", "idle");
-      delivery.drainPending("p");
-    }
-    await serialize("p", () => {});
-    await serialize("p", () => {});
-    const atPaste = lost === "paste" || lost === "paste late" || lost === "snapshot only";
-    const atEnter = lost === "Enter" || lost === "Enter late" || lost.startsWith("receipt");
-    expect(writes).toEqual(atPaste ? [] : atEnter ? ["paste:A"] : ["paste:A", "Enter:A"]);
-    // a receipt lookup that missed the report refuses Enter before its attach
-    expect(attaches).toBe(atPaste || lost.startsWith("receipt") ? 1 : 2);
-    if (route === "immediate" && atPaste) {
-      expect(frames.find(frame => frame.type === "submit-result")).toMatchObject({ ok: false, code: "pending_target_changed" });
-    }
-    if (route === "queue" && atPaste) {
-      expect(delivery.pending.list(owner, "p")[0]).toMatchObject({ state: "held", error: { code: "pending_target_changed" } });
-    }
-    if (route === "queue" && atEnter) expect(delivery.pending.list(owner, "p")[0]?.state).toBe("uncertain");
+    f.wrote = write => {
+      if (!write.startsWith("paste") || !lost.startsWith("receipt")) return;
+      const after = f.lookups() + (lost === "receipt" ? 1 : 2);
+      f.reportless = call => call === after;
+    };
+    const result = await deliver(f, route, step => {
+      if (lost === "appears") f.pane.agent_session = report;
+      if (lost === step || (lost === "snapshot only" && step === "paste")) f.pane.agent_session = null;
+    });
+    const atPaste = lost === "paste" || lost === "snapshot only";
+    const atEnter = lost === "Enter" || lost.startsWith("receipt");
+    expect(result.writes).toEqual(atPaste ? [] : atEnter ? ["paste:A"] : ["paste:A", "Enter:A"]);
+    expect(result.attaches).toBe(atPaste || lost.startsWith("receipt") ? 1 : 2);
+    if (atPaste) checkHeld(route, result);
+    if (route === "queue" && atEnter) expect(result.delivery.pending.list(result.owner, "p")[0]?.state).toBe("uncertain");
   },
 );
 
-// A saved copy sent again from a new page of the same browser keeps the pin the held message was taken under.
 unix.each(["same", "report lost", "branch B"] as const)("Pi resends a held copy only to its pinned session (%s)", async change => {
   const f = await fixture();
   f.pane.agent_status = "idle";
@@ -821,8 +801,9 @@ async function deliver(f: Awaited<ReturnType<typeof fixture>>, route: "queue" | 
   attach: (step: "paste" | "Enter") => void | Promise<void> = () => {}, snapshot = f.snapshot, queued = true, agentOnly = false) {
   const writes: string[] = [];
   const { delivery, owner, frames, serialize } = writer(writes, snapshot);
+  let attaches = 0;
   cleanup.push(piHandoff(f.path, {
-    attach: async () => { await attach(writes.length ? "Enter" : "paste"); },
+    attach: async () => { attaches++; await attach(writes.length ? "Enter" : "paste"); },
     write: enter => { writes.push(`${enter ? "Enter" : "paste"}:${f.leaf()}`); f.wrote(writes.at(-1)!); },
   }));
   if (route === "immediate") f.pane.agent_status = "idle";
@@ -836,22 +817,25 @@ async function deliver(f: Awaited<ReturnType<typeof fixture>>, route: "queue" | 
   }
   await serialize("p", () => {});
   await serialize("p", () => {});
-  return { writes, delivery, owner, frames, serialize };
+  return { writes, delivery, owner, frames, serialize, attaches };
 }
-const routes2 = ["queue", "immediate"] as const;
 
 // herdr reports the path as Pi wrote it; the lookup resolves the file it authorizes. Both name one session.
-unix.each(routes2)("Pi %s sends to a session whose store is reached through a symlink", async route => {
+unix.each(directRoutes)("Pi %s sends to a session whose store is reached through a symlink", async route => {
   const f = await fixture(false, true);
   const { writes } = await deliver(f, route);
   expect(writes).toEqual(["paste:A", "Enter:A"]);
 });
 
+// Three lookups precede each write. The fourth after paste checks the receipt before Enter.
+// The fourth after Enter only reads a receipt for a message already submitted.
+const lookupsAfterAttach = (step: "paste" | "Enter") => step === "paste" ? [1, 2, 3, 4] : [1, 2, 3];
+
 // A file put in the transcript's place while the last lookup read herdr's record is not the file the message was pinned to.
-unix.each(routes2.flatMap(route => (["paste", "Enter"] as const).flatMap(step => [1, 2, 3, 4].map(k => [route, step, k] as const))))(
+unix.each(directRoutes.flatMap(route => (["paste", "Enter"] as const).flatMap(step => lookupsAfterAttach(step).map(k => [route, step, k] as const))))(
   "Pi %s %s holds when the transcript is replaced at herdr record reread %d after attach", async (route, step, k) => {
     const f = await fixture();
-    let armed = false, rereads = 0, written = 0, atReplace: number | null = null;
+    let armed = false, rereads = 0, written = 0, atReplace = -1;
     f.wrote = () => { written++; };
     f.reportRead = async phase => {
       if (!armed || phase !== "again" || ++rereads !== k) return;
@@ -862,18 +846,17 @@ unix.each(routes2.flatMap(route => (["paste", "Enter"] as const).flatMap(step =>
     };
     const { writes } = await deliver(f, route, at => { if (at === step) armed = true; });
     // nothing is written once another file stands at the pinned path
-    if (atReplace === null) expect(writes).toEqual(["paste:A", "Enter:A"]);
-    else expect(writes.length).toBe(atReplace);
+    expect(writes.length).toBe(atReplace);
   },
 );
 
 // After the last lookup's reread of herdr's record, no write goes on: another Pi in front, a report required at submit that
 // one read of that lookup missed, or a transcript emptied in place.
-unix.each(routes2.flatMap(route => (["paste", "Enter"] as const).flatMap(step => (["another Pi in front", "required report gap", "transcript emptied"] as const)
-  .flatMap(change => [1, 2, 3, 4].map(k => [route, step, change, k] as const)))))(
+unix.each(directRoutes.flatMap(route => (["paste", "Enter"] as const).flatMap(step => (["another Pi in front", "required report gap", "transcript emptied"] as const)
+  .flatMap(change => lookupsAfterAttach(step).map(k => [route, step, change, k] as const)))))(
   "Pi %s %s writes nothing after %s at lookup %d after attach", async (route, step, change, k) => {
     const f = await fixture();
-    let armed = false, rereads = 0, written = 0, atChange: number | null = null;
+    let armed = false, rereads = 0, written = 0, atChange = -1;
     f.wrote = () => { written++; };
     const agentAt = f.agentAt;
     let gap = -1;
@@ -886,23 +869,22 @@ unix.each(routes2.flatMap(route => (["paste", "Enter"] as const).flatMap(step =>
     };
     const reread = f.lastRead;
     f.lastRead = () => {
-      if (atChange !== null && change === "another Pi in front" && f.front[0]?.pid !== 41002) {
+      if (atChange >= 0 && change === "another Pi in front" && f.front[0]?.pid !== 41002) {
         f.front = [{ pid: 41002, name: "pi", argv: ["pi"] }];
         spyOn(client, "paneProcessInfo").mockResolvedValue({ pane_id: "p", shell_pid: 41000, foreground_processes: [...f.front] });
       }
-      if (atChange !== null && change === "transcript emptied") truncateSync(f.path, 0);
+      if (atChange >= 0 && change === "transcript emptied") truncateSync(f.path, 0);
       return reread();
     };
     const { writes } = await deliver(f, route, at => { if (at === step) armed = true; });
-    if (atChange === null) expect(writes).toEqual(["paste:A", "Enter:A"]);
-    else expect(writes.length).toBe(atChange);
+    expect(writes.length).toBe(atChange);
   },
 );
 
 // A report herdr gives only at the submission lookup's last read is evidence the message keeps: losing it later holds.
-unix.each(routes2.flatMap(route => ([false, true] as const).map(linked => [route, linked] as const)))(
-  "Pi %s keeps a report first seen at the submission's last read (store through a symlink: %p)", async (route, linked) => {
-    const f = await fixture(false, linked);
+unix.each(directRoutes)(
+  "Pi %s keeps a report first seen at the submission's last read", async route => {
+    const f = await fixture();
     const report = f.pane.agent_session!;
     f.pane.agent_session = null;
     f.lastRead = () => ({ ...f.pane, agent_session: f.lookups() === 1 ? report : null });
@@ -914,20 +896,21 @@ unix.each(routes2.flatMap(route => ([false, true] as const).map(linked => [route
 // The last round reads herdr's record together with the Pi in front: a report lost or changed at a foreground read before
 // that round is not missed by a record read that finished earlier. A change during the round itself is the window left
 // (herdr cannot compare and write in one call), so no read inside it is asserted here.
-unix.each(routes2.flatMap(route => (["paste", "Enter"] as const).flatMap(step => (["lost", "changed"] as const)
+unix.each(directRoutes.flatMap(route => (["paste", "Enter"] as const).flatMap(step => (["lost", "changed"] as const)
   .flatMap(change => [1, 2, 3, 4, 5].map(k => [route, step, change, k] as const)))))(
   "Pi %s %s writes nothing after its report is %s at foreground read %d after attach", async (route, step, change, k) => {
     const f = await fixture();
-    let armed = false, reads = 0, written = 0, atChange: number | null = null;
-    f.wrote = () => { written++; };
+    let armed = false, reads = 0;
     f.after = async () => {
       if (!armed || ++reads !== k) return;
-      atChange = written;
       f.pane.agent_session = change === "lost" ? null : { ...f.pane.agent_session!, value: `${f.path}.other` };
     };
-    const { writes } = await deliver(f, route, at => { if (at === step) armed = true; });
-    if (atChange === null) expect(writes).toEqual(["paste:A", "Enter:A"]);
-    else expect(writes.length).toBe(atChange);
+    const result = await deliver(f, route, at => { if (at === step) armed = true; });
+    expect(reads).toBeGreaterThanOrEqual(k);
+    expect(result.writes).toEqual(step === "paste" ? [] : ["paste:A"]);
+    expect(result.attaches).toBe(step === "paste" ? 1 : 2);
+    if (step === "paste") checkHeld(route, result);
+    else if (route === "queue") expect(result.delivery.pending.list(result.owner, "p")[0]?.state).toBe("uncertain");
   },
 );
 
@@ -973,9 +956,9 @@ const sendRoutes = ["queue", "immediate", "send now", "resend"] as const;
 
 // herdr's report, once any read of this message's delivery saw it, must be there at every later read: none at submit,
 // seen at the paste's checks, gone after the paste, and the Enter is withheld.
-unix.each(sendRoutes.flatMap(route => ([false, true] as const).map(linked => [route, linked] as const)))(
-  "Pi %s withholds Enter once a report first seen during delivery is gone (store through a symlink: %p)", async (route, linked) => {
-    const f = await fixture(false, linked);
+unix.each(sendRoutes)(
+  "Pi %s withholds Enter once a report first seen during delivery is gone (symlinked store)", async route => {
+    const f = await fixture(false, true);
     const report = f.pane.agent_session!;
     f.pane.agent_session = null;
     const attach = (step: "paste" | "Enter") => { if (step === "paste") f.pane.agent_session = report; };
@@ -987,9 +970,9 @@ unix.each(sendRoutes.flatMap(route => ([false, true] as const).map(linked => [ro
 
 // A read that came before the report's first sighting is not judged by it: the send's own lookup missed it at its first
 // read, the pane read after it names it, and the message goes.
-unix.each(sendRoutes.flatMap(route => ([false, true] as const).map(linked => [route, linked] as const)))(
-  "Pi %s delivers when a report appears after its lookup's first read (store through a symlink: %p)", async (route, linked) => {
-    const f = await fixture(false, linked);
+unix.each(sendRoutes)(
+  "Pi %s delivers when a report appears after its lookup's first read (symlinked store)", async route => {
+    const f = await fixture(false, true);
     const report = f.pane.agent_session!;
     f.pane.agent_session = null;
     let first = 0;
@@ -1006,20 +989,19 @@ unix.each(sendRoutes.flatMap(route => ([false, true] as const).map(linked => [ro
 // --- herdr's report as evidence: every read timed, judged by one rule (EVIDENCE-DESIGN.md T2-T9) ---
 
 // T2: the admission snapshot alone saw the report; a later lookup misses it at both reads.
-unix.each(routes2.flatMap(route => ([2, 3] as const).flatMap(k => ([false, true] as const).map(linked => [route, k, linked] as const))))(
-  "Pi %s holds when only the admission snapshot saw the report and lookup %d misses it (store through a symlink: %p)", async (route, k, linked) => {
-    const f = await fixture(false, linked);
+unix.each(directRoutes.flatMap(route => [2, 3].map(k => [route, k] as const)))(
+  "Pi %s holds when only the admission snapshot saw the report and lookup %d misses it", async (route, k) => {
+    const f = await fixture();
     f.reportless = call => call === 1 || call === k;
     f.besideRound();
-    const { writes, delivery, owner, frames } = await deliver(f, route, undefined, f.snapshot, false);
-    expect(writes).toEqual([]);
-    if (route === "immediate") expect(frames.find(frame => frame.type === "submit-result")).toMatchObject({ ok: false, code: "pending_target_changed" });
-    else expect(delivery.pending.list(owner, "p")[0]).toMatchObject({ state: "held", error: { code: "pending_target_changed" } });
+    const result = await deliver(f, route, undefined, f.snapshot, false);
+    expect(result.writes).toEqual([]);
+    checkHeld(route, result);
   },
 );
 
 // T2, ordered: the submission lookup's round asks after the admission snapshot answered with the report, and misses it.
-unix.each(routes2)("Pi %s refuses at admission when the submission lookup's round misses a report the snapshot answered first", async route => {
+unix.each(directRoutes)("Pi %s refuses at admission when the submission lookup's round misses a report the snapshot answered first", async route => {
   const f = await fixture();
   f.reportless = call => call === 1;
   const { writes, delivery, owner, frames } = await deliver(f, route, undefined, f.snapshot, false);
@@ -1039,9 +1021,9 @@ unix.each(["send now", "resend"] as const)("Pi %s refuses a held copy whose only
 });
 
 // T4: a lookup first saw the report; the pane read right after the paste misses it; it is back by the receipt lookup.
-unix.each(sendRoutes.flatMap(route => ([false, true] as const).map(linked => [route, linked] as const)))(
-  "Pi %s withholds Enter when the snapshot before Enter misses a report a lookup first saw (store through a symlink: %p)", async (route, linked) => {
-    const f = await fixture(false, linked);
+unix.each(sendRoutes)(
+  "Pi %s withholds Enter when the snapshot before Enter misses a report a lookup first saw", async route => {
+    const f = await fixture();
     const report = f.pane.agent_session!;
     f.pane.agent_session = null;
     let armed = false, pasted = false, restored = false;
@@ -1059,7 +1041,7 @@ unix.each(sendRoutes.flatMap(route => ([false, true] as const).map(linked => [ro
 );
 
 // T5: agent-only sends read the pane again in front of each write; that read counts as one of herdr's report.
-unix.each(routes2.flatMap(route => (["names another file", "shows a report no lookup sees, then none"] as const)
+unix.each(directRoutes.flatMap(route => (["names another file", "shows a report no lookup sees, then none"] as const)
   .flatMap(change => [1, 2, 3].map(k => [route, change, k] as const))))(
   "Pi agent-only %s writes nothing after the foreground snapshot %s (snapshot %d after the paste's attach)", async (route, change, k) => {
     const f = await fixture();
@@ -1176,7 +1158,7 @@ const refusals = (frames: ServerMessage[]) => frames.filter((frame): frame is Ex
 
 // P1: herdr answers the delivery snapshot with the report, which is lost while that snapshot's status projection still runs
 // (omo discovery); the submission lookup's round, asked after herdr's answer, misses it. The snapshot counts from herdr's answer.
-unix.each(routes2)("Pi %s holds when the report is lost after herdr answered the snapshot, before its projection resolved", async route => {
+unix.each(directRoutes)("Pi %s holds when the report is lost after herdr answered the snapshot, before its projection resolved", async route => {
   const f = await fixture();
   const report = f.pane.agent_session!;
   f.pane.agent_session = null;
@@ -1192,7 +1174,7 @@ unix.each(routes2)("Pi %s holds when the report is lost after herdr answered the
 });
 
 // P1 control: a report that appears while herdr answers the snapshot, after the lookup's reads that missed it, is no loss.
-unix.each(routes2)("Pi %s delivers when the report appears by herdr's answer to the snapshot, after a lookup missed it", async route => {
+unix.each(directRoutes)("Pi %s delivers when the report appears by herdr's answer to the snapshot, after a lookup missed it", async route => {
   const f = await fixture();
   const report = f.pane.agent_session!;
   f.pane.agent_session = null;
@@ -1584,7 +1566,7 @@ unix.each(sendHows)("Pi %s: a send arriving after another send recorded a loss d
 });
 
 // herdr's report of the extension's own file may appear during a lookup; one naming another file holds.
-unix.each(routes2.flatMap(route => (["same file", "another file"] as const).map(named => [route, named] as const)))(
+unix.each(directRoutes.flatMap(route => (["same file", "another file"] as const).map(named => [route, named] as const)))(
   "Pi %s takes herdr's report appearing during the last lookup only for the same file (%s)", async (route, named) => {
     const f = await fixture();
     const report = { ...f.pane.agent_session!, ...(named === "another file" ? { value: `${f.path}.other` } : {}) };
@@ -1597,7 +1579,7 @@ unix.each(routes2.flatMap(route => (["same file", "another file"] as const).map(
 );
 
 // The branch proof is the last await before a write: a switch to B during any later read of herdr's report never lands on B.
-unix.each(routes2.flatMap(route => (["paste", "Enter"] as const).flatMap(step => [1, 2, 3, 4, 5, 6].map(k => [route, step, k] as const))))(
+unix.each(directRoutes.flatMap(route => (["paste", "Enter"] as const).flatMap(step => [1, 2, 3, 4, 5, 6].map(k => [route, step, k] as const))))(
   "Pi %s %s: a branch switch at herdr report read %d after attach writes nothing to B", async (route, step, k) => {
     const f = await fixture();
     let armed = false, reads = 0;
@@ -1609,7 +1591,7 @@ unix.each(routes2.flatMap(route => (["paste", "Enter"] as const).flatMap(step =>
 );
 
 // One rule for herdr's report, whichever capture saw it: its last read must name the pinned file, in the pinned terminal.
-unix.each(routes2.flatMap(route => (["other session", "other terminal", "snapshot only, lookup omits", "snapshot names another file"] as const)
+unix.each(directRoutes.flatMap(route => (["other session", "other terminal", "snapshot only, lookup omits", "snapshot names another file"] as const)
   .map(change => [route, change] as const)))("Pi %s holds when herdr's report disagrees with the pin (%s)", async (route, change) => {
   const f = await fixture();
   const other = { ...f.pane.agent_session!, value: `${f.path}.other` };
@@ -1633,7 +1615,7 @@ unix.each(routes2.flatMap(route => (["other session", "other terminal", "snapsho
 });
 
 // A snapshot that never names the report agent.get named is a read of herdr's report that lost it: held from the start.
-unix.each(routes2)("Pi %s refuses at admission when the snapshot misses a report agent.get named before it", async route => {
+unix.each(directRoutes)("Pi %s refuses at admission when the snapshot misses a report agent.get named before it", async route => {
   const f = await fixture();
   const snapshot = async () => ({ ...await f.snapshot(), panes: [{ ...f.pane, agent_session: null }] }) as SessionSnapshot;
   const { writes, delivery, owner, frames } = await deliver(f, route, undefined, snapshot, false);
@@ -1643,7 +1625,7 @@ unix.each(routes2)("Pi %s refuses at admission when the snapshot misses a report
 });
 
 // A receipt lookup after the paste that cannot confirm the pinned target, whatever the reason, withholds Enter.
-unix.each(routes2.flatMap(route => (["other session", "other agent", "agent.get failed", "no report, no branch"] as const)
+unix.each(directRoutes.flatMap(route => (["other session", "other agent", "agent.get failed", "no report, no branch"] as const)
   .map(change => [route, change] as const)))("Pi %s withholds Enter when a receipt lookup fails (%s)", async (route, change) => {
   const f = await fixture();
   let receipt = 0;

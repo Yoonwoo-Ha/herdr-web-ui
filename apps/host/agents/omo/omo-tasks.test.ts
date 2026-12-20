@@ -1,20 +1,19 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tempFolders } from "../../../../packages/protocol/fs-test-helpers.ts";
+import { mkdirSync, renameSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { omoRuns, omoTasks } from "./omo-tasks.ts";
 import { projectStateKey } from "./omo-state-dir.ts";
 
-const dirs: string[] = [];
-afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+const newDir = tempFolders();
+afterEach(newDir.removeAll);
 
 const NOW = Date.parse("2026-10-02T06:00:00Z");
 const SESSION = "01a0fafe-00cc-7ff6-aed6-74582533a347";
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
 
 function folder(records: Record<string, unknown>[], extra: Record<string, string> = {}): string {
-  const cwd = mkdtempSync(join(tmpdir(), "omo-tasks-"));
-  dirs.push(cwd);
+  const cwd = newDir("omo-tasks-");
   const dir = join(cwd, ".omo", "senpi-task", "tasks");
   mkdirSync(dir, { recursive: true });
   records.forEach((record, index) => writeFileSync(join(dir, `st_${index}.json`), JSON.stringify({ task_id: `st_${index}`, parent_session_id: SESSION, host_pid: 1, ...record })));
@@ -84,8 +83,7 @@ test("external project records supply tasks and workflows, unless legacy records
 });
 
 function runs(records: Record<string, unknown>[]): string {
-  const cwd = mkdtempSync(join(tmpdir(), "omo-runs-"));
-  dirs.push(cwd);
+  const cwd = newDir("omo-runs-");
   const dir = join(cwd, ".omo", "senpi-task", "dag", "runs");
   mkdirSync(dir, { recursive: true });
   records.forEach((record, index) => writeFileSync(join(dir, `dag_${index}.json`), JSON.stringify({ runId: `dag_${index}`, parentSessionId: SESSION, ...record })));

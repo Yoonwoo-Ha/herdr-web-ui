@@ -142,9 +142,11 @@ describe.skipIf(process.platform === "win32")("AgentDetector", () => {
     // missing path, Node's version and all, and exits 127
     stub("opencode", `exec '${join(bin, "missing", "node", "v22.17.1", "bin", "opencode")}' "$@"`);
     stub("pi", "echo 'pi 1.2.3' >&2");
+    stub("claude", "echo 'claude 2.1.3'; echo 'cannot run target v3.1.1' >&2; exit 1");
     const detector = new AgentDetector({ home: emptyHome, locate });
     expect(await detector.state(entry("opencode"), "linux")).toEqual({ installed: true, binary: "opencode", on_path: true, version: null, version_error: "failed", meets_min_version: null });
     expect(await detector.state(entry("pi"), "linux")).toEqual({ installed: true, binary: "pi", on_path: true, version: null, version_error: "unreadable", meets_min_version: null });
+    expect(await detector.state(entry("claude"), "linux")).toMatchObject({ installed: true, version: null, version_error: "failed" });
   });
 
   it("asks a failed version flag again after a while, so an install repaired behind an unchanged wrapper shows", async () => {

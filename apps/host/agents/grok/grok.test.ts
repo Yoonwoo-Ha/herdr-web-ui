@@ -789,59 +789,51 @@ describe("exact store lookup", () => {
         } finally { both.mockRestore(); }
 
         // 2) launcher ONLY listed (herdr-core / hc): resolves its single direct Grok child
-        const launcherOnly = spyOn(herdr, "paneProcessInfo").mockResolvedValue({
+        using _launcherOnly = spyOn(herdr, "paneProcessInfo").mockResolvedValue({
           pane_id: basePane.pane_id,
           foreground_processes: [
             { pid: single.launcherPid, name: "node", argv: ["node", "/home/user/.local/bin/grok"] },
           ],
         });
-        try {
-          expect(await resolveGrokStore(basePane)).toBe(transcript);
-          expect(await resolveGrokStore(reportedPane)).toBe(transcript);
-          expect(await grokHeldTranscript(basePane, undefined, "linux")).toBe(transcript);
-        } finally { launcherOnly.mockRestore(); }
+        expect(await resolveGrokStore(basePane)).toBe(transcript);
+        expect(await resolveGrokStore(reportedPane)).toBe(transcript);
+        expect(await grokHeldTranscript(basePane, undefined, "linux")).toBe(transcript);
       } finally { await single.stop(); }
 
       // 3) launcher with 0 Grok children -> null
       const zero = await startLauncher(0);
       try {
-        const info = spyOn(herdr, "paneProcessInfo").mockResolvedValue({
+        using _info = spyOn(herdr, "paneProcessInfo").mockResolvedValue({
           pane_id: basePane.pane_id,
           foreground_processes: [{ pid: zero.launcherPid, name: "node", argv: ["node", "/home/user/.local/bin/grok"] }],
         });
-        try {
-          expect(await resolveGrokStore(basePane)).toBeNull();
-          expect(await resolveGrokStore(reportedPane)).toBeNull();
-          expect(await grokHeldTranscript(basePane, undefined, "linux")).toBeNull();
-        } finally { info.mockRestore(); }
+        expect(await resolveGrokStore(basePane)).toBeNull();
+        expect(await resolveGrokStore(reportedPane)).toBeNull();
+        expect(await grokHeldTranscript(basePane, undefined, "linux")).toBeNull();
       } finally { await zero.stop(); }
 
       // 4) launcher with 2 direct Grok children -> ambiguous -> null
       const two = await startLauncher(2);
       try {
-        const info = spyOn(herdr, "paneProcessInfo").mockResolvedValue({
+        using _info = spyOn(herdr, "paneProcessInfo").mockResolvedValue({
           pane_id: basePane.pane_id,
           foreground_processes: [{ pid: two.launcherPid, name: "node", argv: ["node", "/home/user/.local/bin/grok"] }],
         });
-        try {
-          expect(await resolveGrokStore(basePane)).toBeNull();
-          expect(await resolveGrokStore(reportedPane)).toBeNull();
-          expect(await grokHeldTranscript(basePane, undefined, "linux")).toBeNull();
-        } finally { info.mockRestore(); }
+        expect(await resolveGrokStore(basePane)).toBeNull();
+        expect(await resolveGrokStore(reportedPane)).toBeNull();
+        expect(await grokHeldTranscript(basePane, undefined, "linux")).toBeNull();
       } finally { await two.stop(); }
 
       // 5) the launcher's single Grok child moved out of its process group is not the pane's job -> null
       const detached = await startLauncher(1, true);
       try {
-        const info = spyOn(herdr, "paneProcessInfo").mockResolvedValue({
+        using _info = spyOn(herdr, "paneProcessInfo").mockResolvedValue({
           pane_id: basePane.pane_id,
           foreground_processes: [{ pid: detached.launcherPid, name: "node", argv: ["node", "/home/user/.local/bin/grok"] }],
         });
-        try {
-          expect(await resolveGrokStore(basePane)).toBeNull();
-          expect(await resolveGrokStore(reportedPane)).toBeNull();
-          expect(await grokHeldTranscript(basePane, undefined, "linux")).toBeNull();
-        } finally { info.mockRestore(); }
+        expect(await resolveGrokStore(basePane)).toBeNull();
+        expect(await resolveGrokStore(reportedPane)).toBeNull();
+        expect(await grokHeldTranscript(basePane, undefined, "linux")).toBeNull();
       } finally { await detached.stop(); }
     },
   );
@@ -1137,17 +1129,15 @@ describe("macOS held-file evidence", () => {
   test("a timed-out lsof is no listing", async () => {
     const store = place(100);
     const native = Bun.spawn;
-    const info = spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: "grok-fixture", foreground_processes: [{ pid: 4242, name: "grok", argv: [exe] }] });
-    const startTime = spyOn(darwinProcess, "startTime").mockReturnValue(1792929600000001n);
+    using _info = spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: "grok-fixture", foreground_processes: [{ pid: 4242, name: "grok", argv: [exe] }] });
+    using _startTime = spyOn(darwinProcess, "startTime").mockReturnValue(1792929600000001n);
     const timeouts: (number | undefined)[] = [];
-    const spawned = spyOn(Bun, "spawn").mockImplementation(((argv: string[], options: { timeout?: number }) => {
+    using _spawned = spyOn(Bun, "spawn").mockImplementation(((argv: string[], options: { timeout?: number }) => {
       timeouts.push(options.timeout);
       return native(["/bin/sleep", "5"], { stdout: "pipe", stderr: "ignore", timeout: 50 });
     }) as unknown as typeof Bun.spawn);
-    try {
-      expect(await resolveGrokStore(pane(), store.home, "darwin")).toBeNull();
-      expect(timeouts).toEqual([3000]);
-    } finally { spawned.mockRestore(); info.mockRestore(); startTime.mockRestore(); }
+    expect(await resolveGrokStore(pane(), store.home, "darwin")).toBeNull();
+    expect(timeouts).toEqual([3000]);
   });
 
   test("an inode lsof prints past 2^53 is not a match", () => {

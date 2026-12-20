@@ -6,9 +6,8 @@ import { testTerminal } from "./testTerminal.test-support.ts";
 
 const SEPARATORS = " ()[]{}',\"`";
 async function readSelection<T>(cols: number, rows: number, stream: string, read: (rows: ScreenRows) => T): Promise<T> {
-  const term = await testTerminal({ cols, rows, scrollback: 1_000_000 });
-  try { term.write(stream); return read(viewRows(term)); }
-  finally { term.dispose(); }
+  using term = await testTerminal({ cols, rows, scrollback: 1_000_000 });
+  term.write(stream); return read(viewRows(term));
 }
 
 const SCREEN = "$ ls (src/lib) 한글단어 x\r\n👨‍👩‍👧 emoji-word, \"quoted\"\r\n" + "averyveryverylongwordthatwraps".repeat(2) + " tail\r\n  \tindented   line   \r\n";
@@ -96,28 +95,24 @@ test("a wide glyph's second column is taken as xterm takes it: in a double click
 });
 
 test("selection reads the visible cells before and after scrolling", async () => {
-  const term = await testTerminal({ cols: 80, rows: 3, scrollback: 1_000_000 });
-  try {
-    const lines = [1, 2, 3, 4, 5, 6].map((n) => String(n).repeat(100));
-    term.write(lines.join("\r\n"));
-    term.resize(120, 3);
-    const shown = () => {
-      const rows = viewRows(term);
-      return Array.from({ length: 3 }, (_, y) => rows.getLine(rows.viewportY + y)?.translateToString(true));
-    };
-    expect(shown()).toEqual(lines.slice(-3));
-    term.scrollFromBottom(50);
-    expect(shown()).toEqual(lines.slice(0, 3));
-  } finally { term.dispose(); }
+  using term = await testTerminal({ cols: 80, rows: 3, scrollback: 1_000_000 });
+  const lines = [1, 2, 3, 4, 5, 6].map((n) => String(n).repeat(100));
+  term.write(lines.join("\r\n"));
+  term.resize(120, 3);
+  const shown = () => {
+    const rows = viewRows(term);
+    return Array.from({ length: 3 }, (_, y) => rows.getLine(rows.viewportY + y)?.translateToString(true));
+  };
+  expect(shown()).toEqual(lines.slice(-3));
+  term.scrollFromBottom(50);
+  expect(shown()).toEqual(lines.slice(0, 3));
 });
 
 test("a triple click includes the start of a wrapped line above the view", async () => {
-  const term = await testTerminal({ cols: 10, rows: 2, scrollback: 1_000_000 });
-  try {
-    term.write("abcdefghijklmnopqrstuvwxyz123\r\n$ ");
-    const rows = viewRows(term);
-    const { first, last } = wrappedRange(rows, rows.viewportY);
-    expect({ first, last }).toEqual({ first: 0, last: 2 });
-    expect(selectionText(rows, [0, first], [10, last], false, "\n")).toBe("abcdefghijklmnopqrstuvwxyz123");
-  } finally { term.dispose(); }
+  using term = await testTerminal({ cols: 10, rows: 2, scrollback: 1_000_000 });
+  term.write("abcdefghijklmnopqrstuvwxyz123\r\n$ ");
+  const rows = viewRows(term);
+  const { first, last } = wrappedRange(rows, rows.viewportY);
+  expect({ first, last }).toEqual({ first: 0, last: 2 });
+  expect(selectionText(rows, [0, first], [10, last], false, "\n")).toBe("abcdefghijklmnopqrstuvwxyz123");
 });

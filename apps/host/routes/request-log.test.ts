@@ -1,22 +1,21 @@
 import { afterEach, expect, it, spyOn } from "bun:test";
+import { tempFolders } from "../../../packages/protocol/fs-test-helpers.ts";
 import * as fs from "node:fs";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { clientRequestId, RequestLog, requestMethod } from "./request-log.ts";
 import { setRequestRoute } from "../platform/http.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
 
-const roots: string[] = [];
+const newDir = tempFolders();
 const writers: RequestLog[] = [];
 afterEach(() => {
   for (const writer of writers.splice(0)) writer.close();
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  newDir.removeAll();
 });
 
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "herdr-request-log-"));
-  roots.push(root);
+  const root = newDir("herdr-request-log-");
   const writer = new RequestLog(root);
   writers.push(writer);
   const path = join(root, "http-requests.jsonl");
@@ -25,8 +24,7 @@ function fixture() {
 }
 
 it.skipIf(process.platform === "win32")("preserves an existing state directory's permissions", () => {
-  const root = mkdtempSync(join(tmpdir(), "herdr-request-permissions-"));
-  roots.push(root);
+  const root = newDir("herdr-request-permissions-");
   chmodSync(root, 0o750);
   const writer = new RequestLog(root);
   writers.push(writer);
@@ -35,8 +33,7 @@ it.skipIf(process.platform === "win32")("preserves an existing state directory's
 });
 
 it.skipIf(process.platform === "win32")("neither follows nor writes a symlinked log path", async () => {
-  const root = mkdtempSync(join(tmpdir(), "herdr-request-symlink-"));
-  roots.push(root);
+  const root = newDir("herdr-request-symlink-");
   const target = join(root, "untouched.txt");
   writeFileSync(target, "unchanged", { mode: 0o640 });
   symlinkSync(target, join(root, "http-requests.jsonl"));
@@ -63,23 +60,39 @@ it("validates client correlation without trusting uniqueness", async () => {
   }
 });
 
-it("rotates within two one-MiB files", async () => {
-  const { root, writer, path } = fixture();
+it("rotates complete records at one MiB, retaining only the previous file even after an external append", async () => {
+  const { root, writer, path, records } = fixture();
+  const limit = 1024 * 1024;
   const request = new Request("http://localhost/api/session");
-  for (let i = 0; i < 16000; i++) await writer.handle(request, async () => new Response(null, { status: 204 }));
-  writer.close();
-  for (const file of [path, `${path}.1`]) {
-    expect(statSync(file).size).toBeLessThanOrEqual(1024 * 1024);
-    for (const line of readFileSync(file, "utf8").trim().split("\n")) {
-      expect(Buffer.byteLength(line + "\n")).toBeLessThanOrEqual(1024);
-      expect(JSON.parse(line).status).toBe(204);
-    }
-    if (process.platform !== "win32") expect(statSync(file).mode & 0o777).toBe(0o600);
+  const write = () => writer.handle(request, async () => new Response(null, { status: 204 }));
+  await write();
+  for (let rotation = 0; rotation < 2; rotation++) {
+    // Leave room for a real append, but not two. The second write must rotate before writing.
+    const first = readFileSync(path, "utf8");
+    const bytes = Buffer.byteLength(first);
+    expect(bytes).toBeLessThanOrEqual(1024);
+    const fill = limit - bytes - (bytes + 16);
+    const copies = Math.floor(fill / bytes);
+    appendFileSync(path, first.repeat(copies) + " ".repeat(fill % bytes));
+    await write();
+    const full = readFileSync(path, "utf8");
+    const rows = records();
+    expect(rows).toHaveLength(copies + 2);
+    expect(rows.at(-1)?.request_id).not.toBe(rows[0]?.request_id);
+    expect(Buffer.byteLength(full)).toBeLessThanOrEqual(limit);
+    await write();
+    expect(statSync(path).size).toBeLessThanOrEqual(1024);
+    expect(readFileSync(`${path}.1`, "utf8")).toBe(full);
+    expect(records()).toEqual([expect.objectContaining({ status: 204 })]);
+    expect(existsSync(`${path}.2`)).toBe(false);
   }
-  expect(existsSync(`${path}.2`)).toBe(false);
-  if (process.platform !== "win32") expect(statSync(root).mode & 0o777).toBe(0o700);
+  if (process.platform !== "win32") {
+    for (const file of [path, `${path}.1`]) expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(statSync(root).mode & 0o777).toBe(0o700);
+  }
+  writer.close();
   const size = statSync(path).size;
-  await writer.handle(request, async () => new Response(null, { status: 204 }));
+  await write();
   expect(statSync(path).size).toBe(size);
 });
 

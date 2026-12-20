@@ -17,6 +17,12 @@ describe("unwrapAgentRows", () => {
     expect(unwrapAgentRows(copied, 158, 2, [REPLY])).toBe(REPLY.replaceAll("`", ""));
     expect(unwrapAgentRows("⏺ The reply wraps\n  here.", 18, 0, ["The reply wraps here."])).toBe("⏺ The reply wraps here.");
     expect(unwrapAgentRows("⏺ The reply wraps\n  he", 18, 0, ["The reply wraps here."])).toBe("⏺ The reply wraps he");
+    for (const [marker, column, newline] of [["- ", 0, "\n"], ["* ", 2, "\r\n"], ["1. ", 1, "\n"], ["23. ", 5, "\r\n"]] as const) {
+      const indent = column + marker.length;
+      const rows = `${marker}left${newline}${" ".repeat(indent)}right`;
+      expect(unwrapAgentRows(rows, indent + 4, column, ["left right"])).toBe(`${marker}left right`);
+      expect(unwrapAgentRows(rows, indent + 4, column, ["left\nright"])).toBe(rows);
+    }
   });
 
   it("uses the cells of a ZWJ family, not its code points, to recognize a wrap", () => {

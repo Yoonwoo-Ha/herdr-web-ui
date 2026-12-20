@@ -30,6 +30,9 @@ it("does not repeat the workspace when the pane title is the workspace", () => {
 
 it("counts the PC name as said only while the line shows it", () => {
   const devbox = { ...base, machine: "devbox", cwd: "/home/me/src/devbox" };
+  const windows = { ...base, machine: "작업-🦉", cwd: "C:\\work\\작업-🦉" };
+  expect(headerCrumb({ ...windows, machineCount: 1 }).folder).toBe(windows.machine);
+  expect(headerCrumb(windows).folder).toBeNull();
   const one = headerCrumb({ ...devbox, machineCount: 1 });
   expect(one.showMachine).toBe(false);
   expect(one.folder).toBe("devbox");

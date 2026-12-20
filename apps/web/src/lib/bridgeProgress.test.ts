@@ -29,18 +29,12 @@ describe("bridge update progress", () => {
   });
 
   it("rounds megabytes to tenths below 10 MB and whole megabytes from 10 MB", () => {
-    expect(formatBytes(Math.round(1.3 * MB))).toBe("1.3 MB");
-    expect(formatBytes(2 * MB)).toBe("2 MB");
-    expect(formatBytes(Math.ceil(1.95 * MB))).toBe("2 MB");
-
-    const onePointTwentyFiveMb = 1.25 * MB;
-    expect(formatBytes(onePointTwentyFiveMb - 1)).toBe("1.2 MB");
-    expect(formatBytes(onePointTwentyFiveMb + 1)).toBe("1.3 MB");
-
-    const ninePointNineFiveMb = 9.95 * MB;
-    expect(formatBytes(Math.floor(ninePointNineFiveMb))).toBe("9.9 MB");
-    expect(formatBytes(Math.ceil(ninePointNineFiveMb))).toBe("10 MB");
-
+    // Compare both sides of every rounding threshold, including the exact 1.25 MiB tie.
+    for (let tenths = 10; tenths < 100; tenths++) {
+      const next = Math.ceil((2 * tenths + 1) * MB / 20);
+      expect(formatBytes(next - 1)).toBe(`${tenths / 10} MB`);
+      expect(formatBytes(next)).toBe(`${(tenths + 1) / 10} MB`);
+    }
     expect(formatBytes(10 * MB)).toBe("10 MB");
     expect(formatBytes(10.5 * MB)).toBe("11 MB");
     expect(formatBytes(MB - 1)).toBe("1024 KB");

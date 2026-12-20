@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { tempFolders } from "../../../packages/protocol/fs-test-helpers.ts";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { newRecordId } from "../../../packages/crypto/account-records.ts";
 import { DeviceStore } from "../services/access/devices.ts";
@@ -12,14 +12,8 @@ import { PcAccountState } from "./pc-binding.ts";
 
 const ACCOUNT = "acct_1";
 const REVOKE_ALL_FILE = "revoke-all.json";
-const dirs: string[] = [];
-afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
-
-function stateDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), "ovis-removal-commit-"));
-  dirs.push(dir);
-  return dir;
-}
+const stateDir = tempFolders("ovis-removal-commit-");
+afterEach(stateDir.removeAll);
 
 async function key(): Promise<string> {
   const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);

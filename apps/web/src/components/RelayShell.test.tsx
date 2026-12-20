@@ -36,12 +36,6 @@ const pc = (server_id: string, name: string, facts: Partial<MyPc> = {}): MyPc =>
 describe("the front page's account part", () => {
   // the dashboard is a page opened on purpose, by its address: a front page with none is Add a PC
 
-  it("offers GitHub alone until the service is set up for Apple", () => {
-    const html = render({ ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none });
-    expect(html).toContain("Continue with GitHub");
-    expect(html).not.toContain("Continue with Apple");
-  });
-
   const saved = (server_id: string, name: string) => ({ server_id, server_public_key: "k", relay: "wss://relay.example", name, device_id: "0".repeat(16), label: "Phone" }) as unknown as Extract<RelayShellProps["state"], { kind: "list" }>["devices"][number];
 
   const tabsOf = (html: string) => [...html.matchAll(/<button type="button" aria-pressed="(true|false)" data-tab="(\w+)">([^<]+)</g)].map(([, pressed, tab, label]) => [tab, label, pressed]);
@@ -55,7 +49,6 @@ describe("the front page's account part", () => {
   it("says on Connect a PC that this browser cleared what Ovis saved here, and not over My PCs", () => {
     const signedOut = { ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none };
     expect(render({ ...signedOut, wiped: true })).toMatch(/<p class="relay-shell-wiped[^"]*" role="status">This browser no longer has your Ovis sign-in or pairings/);
-    expect(render(signedOut)).not.toContain("relay-shell-wiped");
     expect(render({ ...props({ kind: "list", devices: [saved(EXPECTED, "Desk")], account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none, wiped: true })).not.toContain("relay-shell-wiped");
   });
 
@@ -86,6 +79,7 @@ describe("the front page's account part", () => {
   it("opens signed out on My PCs once this device saved a PC, its pairings by their pages and Add PC under them, the sign-in behind it", () => {
     const two = render({ ...props({ kind: "list", devices: [saved("a".repeat(32), "p620"), saved("b".repeat(32), "nuc")], account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none });
     expect(viewOf(two)).toBe("my-pcs");
+    expect(two).not.toContain("Sign out");
     expect(titleOf(two)).toBe("Your PCs");
     expect(rowsOf(two)).toEqual([[`/s/${"a".repeat(32)}/`, "p620 Relay"], [`/s/${"b".repeat(32)}/`, "nuc Relay"]]);
     expect(shownOf(two)).not.toContain("Continue with GitHub");
@@ -101,17 +95,19 @@ describe("the front page's account part", () => {
     expect(viewOf(accountless)).toBeNull();
   });
 
-  it("returns to Connect a PC after sign-out when nothing is saved here, and stays on My PCs when something is", () => {
+  it("opens My PCs with pairings and a signed-in account", () => {
     const devices = [saved("a".repeat(32), "p620"), saved("b".repeat(32), "nuc")];
     const signedIn = render({ ...props({ kind: "list", devices, account: { kind: "signed-in", provider: "github", error: null, pcs: [pc("a".repeat(32), "p620", { paired: true, linked: true })] } }), scoped: false, onSignIn: none });
     expect(viewOf(signedIn)).toBe("my-pcs");
     expect(shownOf(signedIn)).not.toContain("Continue with GitHub");
-    const after = render({ ...props({ kind: "list", devices, account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none });
-    expect(viewOf(after)).toBe("my-pcs");
-    expect(after).not.toContain("Sign out");
-    const none_ = render({ ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none });
-    expect(tabsOf(none_).map(([tab, , pressed]) => [tab, pressed])).toEqual([["relay", "true"], ["tailscale", "false"], ["ssh", "false"]]);
-    expect(panelOf(none_, "relay")).toContain("Continue with GitHub");
+  });
+
+  it("defaults to the relay tab and GitHub alone when signed out with no saved PCs", () => {
+    const html = render({ ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none });
+    expect(html).not.toContain("relay-shell-wiped");
+    expect(tabsOf(html).map(([tab, , pressed]) => [tab, pressed])).toEqual([["relay", "true"], ["tailscale", "false"], ["ssh", "false"]]);
+    expect(panelOf(html, "relay")).toContain("Continue with GitHub");
+    expect(html).not.toContain("Continue with Apple");
   });
 
   it("opens signed in with no PC on My PCs with nothing listed, saying what to do on the PC, and Add PC", () => {
@@ -125,6 +121,8 @@ describe("the front page's account part", () => {
     expect(rowsOf(html)).toEqual([]);
     expect(html).toContain('data-action="add-pc"');
     expect(shownOf(html)).not.toContain("Continue with");
+    expect(html).not.toContain("data-approval-wait=");
+    expect(html).not.toContain("Other ways to connect");
   });
 
   it("says of a PC what this device found first: its Ovis too old, a check that found it off or on, then the account's word", () => {
@@ -2462,21 +2460,6 @@ describe("#16 sweep, folded into My PCs: a signed-in front page with nothing on 
     expect(html).toContain('data-view="my-pcs"');
     expect(rows(html)).toEqual(["Desk Relay Off"]);
     expect(html).toContain("No PC is online");
-  });
-
-  it("10: an account with no PC yet is My PCs with nothing listed, saying to sign in on the PC, and Add PC", () => {
-    const html = front({ kind: "empty", account: signedIn([]) });
-    expect(plain(html)).toBeNull();
-    expect(html).toContain('data-view="my-pcs"');
-    expect(rows(html)).toEqual([]);
-    expect(html).toContain("Sign in with the same account on the PC where Ovis runs");
-    expect(html).toContain('data-action="add-pc"');
-    expect(shownOf(html)).not.toContain("data-tab=");
-    expect(html).not.toContain("Other ways to connect");
-  });
-
-  it("13: a front page the person chose (Cancel, Back) is the same My PCs", () => {
-    expect(front({ kind: "empty", account: signedIn([]) })).toContain('data-view="my-pcs"');
   });
 
   it("5, 9: the join a launch asked ends in one line: declined or removed with Ask again, the PC off with Check again", () => {

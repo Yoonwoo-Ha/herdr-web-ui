@@ -1,15 +1,14 @@
 import { afterEach, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tempFolders } from "../../../../packages/protocol/fs-test-helpers.ts";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileSuiteHistory } from "./suite-history.ts";
 
-const dirs: string[] = [];
-afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+const newDir = tempFolders("ovis-suite-history-");
+afterEach(newDir.removeAll);
 
 test("writes nothing over a history file it cannot read, and keeps every other PC's entry", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "ovis-suite-history-"));
-  dirs.push(dir);
+  const dir = newDir();
   const path = join(dir, "relay-pc-suites.json");
   const other = JSON.stringify({ "pc-other": { key: "other-key", suite: { best: 2 } } });
   writeFileSync(path, other, { mode: 0o600 });
@@ -23,8 +22,7 @@ test("writes nothing over a history file it cannot read, and keeps every other P
 });
 
 test("starts a history that is not there yet", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "ovis-suite-history-"));
-  dirs.push(dir);
+  const dir = newDir();
   const path = join(dir, "relay-pc-suites.json");
   await fileSuiteHistory(path).update("pc-this", "this-key", () => ({ best: 1 }));
   expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ "pc-this": { key: "this-key", suite: { best: 1 } } });

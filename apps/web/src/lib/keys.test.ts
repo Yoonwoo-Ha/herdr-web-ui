@@ -184,16 +184,18 @@ describe("altOtherKeySequence", () => {
   const key = (value: string, shiftKey = false) => ({ key: value, shiftKey });
 
   it("encodes Alt with a character as Ghostty and xterm do under modifyOtherKeys level 2 (#4898)", () => {
-    expect(altOtherKeySequence(key("k"), "\u001bk", 2)).toBe("\u001b[27;3;107~");
-    expect(altOtherKeySequence(key("K", true), "\u001bK", 2)).toBe("\u001b[27;4;75~");
-    expect(altOtherKeySequence(key(" "), "\u001b ", 2)).toBe("\u001b[27;3;32~");
-    expect(altOtherKeySequence(key("😀"), "\u001b😀", 2)).toBe("\u001b[27;3;128512~");
-    expect(altOtherKeySequence(key("Dead"), "\u001bn", 2)).toBe("\u001b[27;3;110~");
+    for (const [character, code] of [["k", 107], ["K", 75], [" ", 32], ["界", 30028], ["😀", 128512], ["n", 110]] as const) {
+      for (const shifted of [false, true]) for (const reported of [character, "Dead"]) {
+        const input = key(reported, shifted);
+        const typed = `\u001b${character}`;
+        expect(altOtherKeySequence(input, typed, 2)).toBe(`\u001b[27;${shifted ? 4 : 3};${code}~`);
+        expect(altOtherKeySequence(input, typed, 1)).toBeNull();
+      }
+    }
   });
 
   it("keeps ESC before the character below level 2, and every control or non-Alt key at any level", () => {
     expect(altOtherKeySequence(key("k"), "\u001bk", 0)).toBeNull();
-    expect(altOtherKeySequence(key("k"), "\u001bk", 1)).toBeNull();
     for (const typed of ["\u001b\r", "\u001b\u000b", "\u001b\u007f", "\u001b[1;3D", "\u001b", "k"]) expect(altOtherKeySequence(key("k"), typed, 2)).toBeNull();
   });
 

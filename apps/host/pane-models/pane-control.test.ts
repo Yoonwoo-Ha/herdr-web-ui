@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
-import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tempFolders } from "../../../packages/protocol/fs-test-helpers.ts";
+import { renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import type { PaneModelState } from "../../../packages/protocol/pane-model.ts";
@@ -110,8 +110,8 @@ function leaseHeld(paneId: string, connection = `c-${crypto.randomUUID()}`) {
   return { revoked: revoked.promise, ack: () => typingLeases.ack(paneId, connection, grant.seq) };
 }
 
-const scratch: string[] = [];
-afterEach(() => { for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+const newDir = tempFolders("pane-control-");
+afterEach(newDir.removeAll);
 
 describe("a pane's model controls, as each agent offers them (today's paths, kept)", () => {
   it("asks and tells a Codex on the server Ovis started for it as data, on the thread the pane shows", async () => {
@@ -321,8 +321,7 @@ describe("a pane's model controls, as each agent offers them (today's paths, kep
   it("asks and tells an OmO through its terminal's control socket", async () => {
     const paneId = freshPane();
     panes({ [paneId]: { agent: "omo" } });
-    const dir = mkdtempSync(join(tmpdir(), "pane-control-"));
-    scratch.push(dir);
+    const dir = newDir();
     const socket = join(dir, "t-0123456789abcdef.sock");
     writeFileSync(socket, "");
     spy(omoSocket, "omoPaneSocket", (async () => socket) as typeof omoSocket.omoPaneSocket);
@@ -511,8 +510,7 @@ describe("a model change at the pane's write gate", () => {
   it("sends nothing to an OmO control socket made again at the same path", async () => {
     const paneId = freshPane();
     panes({ [paneId]: { agent: "omo" } });
-    const dir = mkdtempSync(join(tmpdir(), "pane-control-"));
-    scratch.push(dir);
+    const dir = newDir();
     const socket = join(dir, "t-0123456789abcdef.sock");
     writeFileSync(socket, "");
     spy(omoSocket, "omoPaneSocket", (async () => socket) as typeof omoSocket.omoPaneSocket);
@@ -530,8 +528,7 @@ describe("a model change at the pane's write gate", () => {
     const paneId = freshPane();
     panes({ [paneId]: { agent: "pi" } });
     spy(omoSocket, "omoPaneSocket", (async () => null) as typeof omoSocket.omoPaneSocket);
-    const dir = mkdtempSync(join(tmpdir(), "pane-control-"));
-    scratch.push(dir);
+    const dir = newDir();
     const socket = join(dir, "4242.sock");
     let session = "/sessions/a.jsonl";
     let posts = 0;
@@ -571,8 +568,7 @@ describe("a model change at the pane's write gate", () => {
     const paneId = freshPane();
     const herdrPanes = panes({ [paneId]: showing("s1", "pi") });
     spy(omoSocket, "omoPaneSocket", (async () => null) as typeof omoSocket.omoPaneSocket);
-    const dir = mkdtempSync(join(tmpdir(), "pane-control-"));
-    scratch.push(dir);
+    const dir = newDir();
     const socket = join(dir, "4242.sock");
     writeFileSync(socket, "");
     spy(pi, "piForegroundBridge", (async () => ({ pid: 4242, socket, still: async () => true })) as typeof pi.piForegroundBridge);

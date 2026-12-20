@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tempFolders } from "../../packages/protocol/fs-test-helpers.ts";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { FakeAccountService } from "../../packages/mux/account-service-fake.ts";
@@ -25,12 +25,11 @@ const FINISHED = `${ADDED_HERE}Finished without letting a device in. ${FIRST_JOI
 const SERVICE = "https://account.test";
 const RELAY = "wss://relay.test";
 
-const scratch: string[] = [];
-afterEach(() => { for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+const newDir = tempFolders();
+afterEach(newDir.removeAll);
 
 function identity() {
-  const dir = mkdtempSync(join(tmpdir(), "ovis-link-"));
-  scratch.push(dir);
+  const dir = newDir("ovis-link-");
   return loadRelayIdentity(dir);
 }
 
@@ -48,7 +47,7 @@ function localPc(route: (request: Request, path: string) => Response | Promise<R
   return { fetch, calls };
 }
 
-function clock() {
+function clock(input: "keyboard" | "silent" = "keyboard") {
   let now = Date.parse("2026-11-06T12:00:00Z");
   const waits: number[] = [];
   const due: (() => void)[] = [];
@@ -60,7 +59,8 @@ function clock() {
     wait: async (ms: number, signal: AbortSignal) => {
       signal.throwIfAborted();
       waits.push(ms);
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      // Only a keyboard can win the race with a poll. With silent input the simulated wait is the only event.
+      if (input === "keyboard") await new Promise((resolve) => setTimeout(resolve, 0));
       now += ms;
       const acts = due.splice(0);
       for (const act of acts) act();
@@ -257,38 +257,24 @@ describe("ovis link, on the PC itself", () => {
     expect(cancelled).toBe(1);
   });
 
-  it("--code on a machine profile says that it takes devices through its account, and makes and takes back nothing", async () => {
-    const pc = identity();
-    for (const refusing of ["/api/relay/code", "/api/relay/offer"]) {
+  it("--code cancels no pairing if neither the typed code nor the QR code was issued", async () => {
+    for (const refusal of ["code", "offer", "offline"]) {
       const local = localPc((request, path) => {
         if (path === "/api/relay" && request.method === "GET") return Response.json({ phase: "online", blocked: null });
-        if (path === refusing) return Response.json({ error: { code: "machine_profile", message: "A machine takes devices through its account." } }, { status: 409 });
-        if (path === "/api/relay/code") return Response.json({ error: { code: "code_unavailable", message: "no typed code" } }, { status: 409 });
-        if (path === "/api/relay/offer") return Response.json({ url: encodeOffer({ v: 1, server_id: pc.server_id, server_public_key: pc.public_key, relay: RELAY, code: "123456" }, "https://app.ovis.sh"), expires_at: new Date(Date.now() + 600_000).toISOString() });
-        if (path === "/api/devices/pair/cancel") return Response.json({ ok: true });
+        if (path === "/api/relay/code" || path === "/api/relay/offer") {
+          const error = refusal === "offline" ? { code: "relay_offline", message: "The relay is not reachable." }
+            : path.endsWith(refusal) ? { code: "machine_profile", message: "A machine takes devices through its account." }
+            : { code: "code_unavailable", message: "no typed code" };
+          return Response.json({ error }, { status: 409 });
+        }
         return undefined;
       });
       const out: string[] = [];
-      expect(await link(["--code"], { origin: ORIGIN, headers: {}, fetch: local.fetch, out: (text) => out.push(text), signal: new AbortController().signal, lines: answers(), accountService: SERVICE })).toBe(1);
-      expect([refusing, out.join("")]).toEqual([refusing, "This PC runs the machine profile, which takes devices through its Ovis account, not with a code. Run ovis add to add this machine to your Ovis account; every device of that account can then use it.\n"]);
-      const posts = local.calls.filter((call) => call.method === "POST").map((call) => call.path);
-      expect(posts).toEqual(refusing === "/api/relay/code" ? ["/api/relay/code"] : ["/api/relay/code", "/api/relay/offer"]);
-    }
-  });
-
-  it("--code takes nothing back when neither the code nor the QR code was made: the pairing pending stays", async () => {
-    for (const refusal of [{ code: "machine_profile", message: "A machine takes devices through its account." }, { code: "relay_offline", message: "The relay is not reachable." }]) {
-      const local = localPc((request, path) => {
-        if (path === "/api/relay" && request.method === "GET") return Response.json({ phase: "online", blocked: null });
-        if (path === "/api/relay/code" || path === "/api/relay/offer") return Response.json({ error: refusal }, { status: 409 });
-        if (path === "/api/devices/pair/cancel" || path === "/api/relay/code/cancel") return Response.json({ ok: true });
-        return undefined;
-      });
-      const out: string[] = [];
-      expect(await link(["--code"], { origin: ORIGIN, headers: {}, fetch: local.fetch, out: (text) => out.push(text), signal: new AbortController().signal, lines: answers(), accountService: SERVICE })).toBe(1);
-      const posts = local.calls.filter((call) => call.method === "POST").map((call) => call.path);
-      expect([refusal.code, posts]).toEqual([refusal.code, refusal.code === "machine_profile" ? ["/api/relay/code"] : ["/api/relay/code", "/api/relay/offer"]]);
-      expect(out.join("")).not.toContain("Stopped");
+      expect(await link(["--code"], { origin: ORIGIN, headers: {}, fetch: local.fetch, out: text => out.push(text), signal: new AbortController().signal, lines: answers(), accountService: SERVICE })).toBe(1);
+      const posts = local.calls.filter(call => call.method === "POST").map(call => call.path);
+      expect(posts, refusal).toEqual(refusal === "code" ? ["/api/relay/code"] : ["/api/relay/code", "/api/relay/offer"]);
+      if (refusal === "offline") expect(out.join("")).not.toContain("Stopped");
+      else expect(out.join("")).toBe("This PC runs the machine profile, which takes devices through its Ovis account, not with a code. Run ovis add to add this machine to your Ovis account; every device of that account can then use it.\n");
     }
   });
 
@@ -350,7 +336,7 @@ describe("ovis link, on the PC itself", () => {
 
   async function waiting(status: (polls: number, elapsed: number) => { account: string | null; enrolling?: boolean }, down: (elapsed: number) => boolean = () => false, latency: number | ((polls: number, elapsed: number) => number) = 0) {
     const pc = identity();
-    const time = clock();
+    const time = clock("silent");
     let began: number | null = null;
     const elapsed = () => began === null ? -1 : time.now() - began;
     const service = new FakeAccountService(time.now);
@@ -369,18 +355,21 @@ describe("ovis link, on the PC itself", () => {
       if (path === "/api/relay/pairings") { polls++; time.pass(typeof latency === "number" ? latency : latency(polls, elapsed())); return Response.json({ pairings: [] }); }
       return undefined;
     });
-    const out: string[] = [];
-    const code = await link(["--approve"], {
-      origin: ORIGIN, headers: {}, fetch: local.fetch, now: time.now, wait: time.wait, signal: new AbortController().signal, lines: silent(), terminal: true, accountService: SERVICE,
-      serviceFetch: (input, init) => {
-        const request = new Request(input, init);
-        if (request.method === "PUT" || request.method === "DELETE") writes.push(`${request.method} ${new URL(request.url).pathname} at poll ${polls}`);
-        if (request.method === "PUT") putAt.push(elapsed());
-        return service.fetch(request);
-      },
-      out: (text) => { out.push(text); const shown = /code:? ([A-Z0-9-]{4,16})\b/.exec(text); if (shown) service.approveDevice(shown[1]!, "acct_1"); },
-    });
-    return { code, out, text: out.join(""), calls: local.calls, writes, time, pc, polls: () => polls, linkAt, putAt, named, service };
+    const run = async () => {
+      const out: string[] = [];
+      const code = await link(["--approve"], {
+        origin: ORIGIN, headers: {}, fetch: local.fetch, now: time.now, wait: time.wait, signal: new AbortController().signal, lines: silent(), terminal: true, accountService: SERVICE,
+        serviceFetch: (input, init) => {
+          const request = new Request(input, init);
+          if (request.method === "PUT" || request.method === "DELETE") writes.push(`${request.method} ${new URL(request.url).pathname} at poll ${polls}`);
+          if (request.method === "PUT") putAt.push(elapsed());
+          return service.fetch(request);
+        },
+        out: (text) => { out.push(text); const shown = /code:? ([A-Z0-9-]{4,16})\b/.exec(text); if (shown) service.approveDevice(shown[1]!, "acct_1"); },
+      });
+      return { code, out, text: out.join("") };
+    };
+    return { ...await run(), run, calls: local.calls, writes, time, pc, polls: () => polls, linkAt, putAt, named, service };
   }
 
   it("asks for its approve-here window again after 30 seconds of waiting, without writing to the account's list", async () => {
@@ -396,71 +385,41 @@ describe("ovis link, on the PC itself", () => {
     expect(writes).toEqual([`PUT /v1/pcs/${pc.server_id} at poll 0`]);
   });
 
-  it("stops by itself after 30 minutes of waiting", async () => {
-    const { code, out, time, polls } = await waiting(() => ({ account: null }));
+  it("ends the listing and approval window on time, then lets the PC join on a new sign-in", async () => {
+    let joinsAt = Infinity;
+    const first = await waiting(polls => ({ account: polls >= joinsAt ? "acct_1" : null }));
+    const { code, out, time, polls, linkAt, pc, writes, service } = first;
     expect(code).toBe(1);
     expect(out.at(-1)).toBe("Stopped waiting after 30 minutes. Run this again to keep waiting.\n");
-    expect(time.waits.filter((ms) => ms === 2_000)).toHaveLength(900);
+    expect(time.waits.filter(ms => ms === 2_000)).toHaveLength(900);
     expect(polls()).toBe(901);
-  });
 
-  it("keeps waiting when run again after it stopped, though the earlier run's listing is not this sign-in's to renew", async () => {
-    const pc = identity();
-    const time = clock();
-    const service = new FakeAccountService(time.now);
-    let account: string | null = null;
-    let polls = 0;
-    // the look from which this PC is in the account: none in the first run
-    let joinsAt = Number.POSITIVE_INFINITY;
-    const local = localPc(async (request, path) => {
-      if (path === "/api/account/status") return Response.json({ account, unlinked: [], removals: [], adds: [], blocked: [] });
-      if (path === "/api/relay" && request.method === "GET") return Response.json({ phase: "online", blocked: null });
-      if (path === "/api/relay/link") return Response.json({ url: encodeOffer({ v: 1, server_id: pc.server_id, server_public_key: pc.public_key, relay: RELAY, name: "old-desktop" }, "https://app.ovis.sh") });
-      if (path === "/api/relay/pairings") { if (++polls >= joinsAt) account = "acct_1"; return Response.json({ pairings: [] }); }
-      return undefined;
-    });
-    const run = async () => {
-      const out: string[] = [];
-      const code = await link(["--approve"], {
-        origin: ORIGIN, headers: {}, fetch: local.fetch, now: time.now, wait: time.wait, signal: new AbortController().signal, lines: silent(), terminal: true, accountService: SERVICE,
-        serviceFetch: (input, init) => service.fetch(new Request(input, init)),
-        out: (text) => { out.push(text); const shown = /code:? ([A-Z0-9-]{4,16})\b/.exec(text); if (shown) service.approveDevice(shown[1]!, "acct_1"); },
-      });
-      return { code, text: out.join("") };
-    };
-    const first = await run();
-    expect([first.code, first.text.endsWith("Stopped waiting after 30 minutes. Run this again to keep waiting.\n")]).toEqual([1, true]);
-    // the listing the first run renewed last is more than nine minutes old: due for renewal, by another sign-in
-    joinsAt = polls + 3;
-    const { code, text } = await run();
-    expect(text).not.toContain("Could not link this PC");
-    expect(text).toContain("This PC stays listed, but an earlier run listed it, so your other devices may no longer show it as new.\n");
-    expect(code).toBe(0);
-    expect(service.pcs("acct_1").map((entry) => entry.server_id)).toEqual([pc.server_id]);
-  });
-
-  it("never asks for a window that would outlive its 30 minutes, nor shows this PC as new past it: neither in the last ten", async () => {
-    const { code, linkAt, writes, pc } = await waiting(() => ({ account: null }));
-    expect(code).toBe(1);
-    // the server keeps a window ten minutes from when it was asked for: the last one ends as the run does
+    // A window lasts ten minutes. Refresh until the last possible poll and never list beyond the wait.
     expect(Math.max(...linkAt)).toBe(20 * 60_000);
-    // every look of the last half minute asks, so the last one in time is among them whatever a look takes
-    expect(linkAt.filter((at) => at > 19 * 60_000)).toEqual(Array.from({ length: 16 }, (_, look) => 19 * 60_000 + 30_000 + look * 2_000));
-    // listed, then listed anew at 9 and 18 minutes (2-second polls) and with the first of those last looks, at 19:30,
-    // so the account's devices offer Add until the run is all but over. Not after: the card would outlive the window and the run
+    expect(linkAt.filter(at => at > 19 * 60_000)).toEqual(Array.from({ length: 16 }, (_, i) => 19 * 60_000 + 30_000 + i * 2_000));
     const entry = `/v1/pcs/${pc.server_id}`;
-    expect(writes).toEqual([`PUT ${entry} at poll 0`, ...[271, 541, 586].flatMap((poll) => [`DELETE ${entry} at poll ${poll}`, `PUT ${entry} at poll ${poll}`])]);
+    expect(writes).toEqual([`PUT ${entry} at poll 0`, ...[271, 541, 586].flatMap(poll => [`DELETE ${entry} at poll ${poll}`, `PUT ${entry} at poll ${poll}`])]);
+
+    // The last listing is over nine minutes old and another sign-in owns it.
+    joinsAt = polls() + 3;
+    const again = await first.run();
+    expect(again.code).toBe(0);
+    expect(again.text).not.toContain("Could not link this PC");
+    expect(again.text).toContain("This PC stays listed, but an earlier run listed it, so your other devices may no longer show it as new.\n");
+    expect(service.pcs("acct_1").map(entry => entry.server_id)).toEqual([pc.server_id]);
   });
 
-  it("asks for its last window with the last look before the last ten minutes, however long the calls take", async () => {
-    for (const latency of [300, 500, 700, 900, 1_300, 1_900, 2_500]) {
+  it("asks for the last window on the last poll that still fits", async () => {
+    const cutoff = 20 * 60_000;
+    // An exact landing, a poll on either side of the cutoff, and a request slower than the polling interval.
+    for (const latency of [500, 300, 1_900, 2_500]) {
       const { code, linkAt, writes } = await waiting(() => ({ account: null }), () => false, latency);
       expect(code).toBe(1);
-      expect(Math.max(...linkAt)).toBeLessThanOrEqual(20 * 60_000);
-      expect(Math.max(...linkAt)).toBeGreaterThan(20 * 60_000 - 2 * (2_000 + latency));
-      expect(writes.filter((write) => write.startsWith("PUT")).length).toBe(4);
+      const last = Math.max(...linkAt);
+      expect(last).toBeLessThanOrEqual(cutoff);
+      expect(last + latency + 2_000).toBeGreaterThan(cutoff);
+      expect(writes.filter(write => write.startsWith("PUT"))).toHaveLength(4);
     }
-  // seven runs of 30 minutes: more than the default five seconds on a busy host
   }, 60_000);
 
   it("asks for its last window and lists this PC anew in time when a look near the end takes longer than every look before it", async () => {
@@ -539,7 +498,7 @@ describe("ovis link, on the PC itself", () => {
   });
 
   it("run again while the account's other devices are still coming in, it waits for them without a sign-in", async () => {
-    const time = clock();
+    const time = clock("silent");
     let looks = 0;
     let until = 4;
     const local = localPc((_request, path) => path === "/api/account/status" ? Response.json({ account: "acct_1", enrolling: ++looks < until, unlinked: [], removals: [], adds: [], blocked: [] }) : undefined);
@@ -3658,8 +3617,7 @@ describe("ovis link, on the PC itself", () => {
   });
 
   it("runs the copy of link the app updated to, as phone-setup does", async () => {
-    const scratchDir = mkdtempSync(join(tmpdir(), "ovis-link-release-"));
-    scratch.push(scratchDir);
+    const scratchDir = newDir("ovis-link-release-");
     const root = join(import.meta.dir, "../..");
     const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (request) => new URL(request.url).pathname === "/api/health"
       ? Response.json({ ok: true, herdr: { version: "0.9.5", protocol: 1 }, auth: { required: false, authenticated: true } })
@@ -3684,8 +3642,7 @@ describe("ovis link, on the PC itself", () => {
   });
 
   it("add refuses an output that is not a terminal, --print too, only under the fleet preview, set in its environment or in the plugin's settings file", async () => {
-    const scratchDir = mkdtempSync(join(tmpdir(), "ovis-link-preview-"));
-    scratch.push(scratchDir);
+    const scratchDir = newDir("ovis-link-preview-");
     const root = join(import.meta.dir, "../..");
     const paths: string[] = [];
     const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (request) => {
@@ -3734,8 +3691,7 @@ describe("ovis link, on the PC itself", () => {
 
   for (const signal of ["SIGTERM", "SIGHUP"] as const) {
     it.skipIf(process.platform === "win32")(`--code takes its code back when ${signal} ends it, not only on Ctrl+C`, async () => {
-      const scratchDir = mkdtempSync(join(tmpdir(), "ovis-link-signal-"));
-      scratch.push(scratchDir);
+      const scratchDir = newDir("ovis-link-signal-");
       const pc = identity();
       const root = join(import.meta.dir, "../..");
       const cancels: unknown[] = [];
@@ -3776,8 +3732,7 @@ describe("ovis link, on the PC itself", () => {
   }
 
   it.skipIf(process.platform === "win32")("passes a SIGTERM on to the copy of link the app updated to, so it can take its code back", async () => {
-    const scratchDir = mkdtempSync(join(tmpdir(), "ovis-link-release-term-"));
-    scratch.push(scratchDir);
+    const scratchDir = newDir("ovis-link-release-term-");
     const root = join(import.meta.dir, "../..");
     const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response(null, { status: 404 }) });
     try {

@@ -327,28 +327,23 @@ describe("git inventories", () => {
     const root = fixture();
     gitRepository(root);
     process.env["GIT_DIR"] = join(root, "elsewhere");
-    const spawn = spyOn(Bun, "spawn");
-    const spawnSync = spyOn(Bun, "spawnSync");
-    try {
-      await paneFiles(root, "", 100);
-      await filesNamed(root, "api.ts");
-      const argv = ["git", ...INERT_ARGV, "-C", root, "ls-files", "-z", "-co", "--exclude-standard"];
-      const calls = spawn.mock.calls as unknown as [string[], { stdin?: string; env?: Record<string, string> }][];
-      expect(calls).toHaveLength(2);
-      for (const [command, options] of calls) {
-        expect(command).toEqual(argv);
-        expect(options.stdin).toBe("ignore");
-        expect(options.env?.["GIT_DIR"]).toBeUndefined();
-        expect(options.env).toMatchObject({ GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" });
-      }
-      // a synchronous listing holds the whole server's event loop for up to its deadline (#1404)
-      expect(spawnSync).not.toHaveBeenCalled();
-      expect(GIT_LIST_MAX_BYTES).toBe(16 * 1024 * 1024);
-      expect(GIT_LIST_DEADLINE_MS).toBe(3_000);
-    } finally {
-      spawn.mockRestore();
-      spawnSync.mockRestore();
+    using spawn = spyOn(Bun, "spawn");
+    using spawnSync = spyOn(Bun, "spawnSync");
+    await paneFiles(root, "", 100);
+    await filesNamed(root, "api.ts");
+    const argv = ["git", ...INERT_ARGV, "-C", root, "ls-files", "-z", "-co", "--exclude-standard"];
+    const calls = spawn.mock.calls as unknown as [string[], { stdin?: string; env?: Record<string, string> }][];
+    expect(calls).toHaveLength(2);
+    for (const [command, options] of calls) {
+      expect(command).toEqual(argv);
+      expect(options.stdin).toBe("ignore");
+      expect(options.env?.["GIT_DIR"]).toBeUndefined();
+      expect(options.env).toMatchObject({ GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" });
     }
+    // a synchronous listing holds the whole server's event loop for up to its deadline (#1404)
+    expect(spawnSync).not.toHaveBeenCalled();
+    expect(GIT_LIST_MAX_BYTES).toBe(16 * 1024 * 1024);
+    expect(GIT_LIST_DEADLINE_MS).toBe(3_000);
   });
 
   it("disables a local fsmonitor for both inventories", async () => {
@@ -462,20 +457,16 @@ describe("git inventories", () => {
     const { git, folder } = fakeGit((dir) => `read _ < "${dir}/go"\nprintf 'slow-name\\0'`);
     expect(Bun.spawnSync(["mkfifo", join(folder, "go")]).exitCode).toBe(0);
     setGitListOptions({ git });
-    const spawn = spyOn(Bun, "spawn");
-    try {
-      let answered = false;
-      const named = filesNamed(root, "slow-name").finally(() => { answered = true; });
-      const again = filesNamed(root, "api.ts");
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(answered).toBe(false);
-      await within(writeFile(join(folder, "go"), "\n"), 5_000, "git's release");
-      expect(await within(named, 5_000, "the name lookup")).toEqual(["slow-name"]);
-      expect(await within(again, 5_000, "the second lookup")).toEqual(["src/api.ts"]);
-      expect(spawn).toHaveBeenCalledTimes(1);
-    } finally {
-      spawn.mockRestore();
-    }
+    using spawn = spyOn(Bun, "spawn");
+    let answered = false;
+    const named = filesNamed(root, "slow-name").finally(() => { answered = true; });
+    const again = filesNamed(root, "api.ts");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(answered).toBe(false);
+    await within(writeFile(join(folder, "go"), "\n"), 5_000, "git's release");
+    expect(await within(named, 5_000, "the name lookup")).toEqual(["slow-name"]);
+    expect(await within(again, 5_000, "the second lookup")).toEqual(["src/api.ts"]);
+    expect(spawn).toHaveBeenCalledTimes(1);
   });
 
   it("keeps a listing begun before clearFileCache out of the cache it cleared", async () => {
@@ -582,18 +573,14 @@ describe("git inventories", () => {
     const heldA = fakeGit((dir) => `read _ < "${dir}/go"\nprintf 'git-a\\0'`);
     expect(Bun.spawnSync(["mkfifo", join(heldA.folder, "go")]).exitCode).toBe(0);
     setGitListOptions({ git: heldA.git });
-    const optSpawn = spyOn(Bun, "spawn");
-    try {
-      const reqA = paneFiles(dirA, "", 20);
-      await waitCondition(() => optSpawn.mock.calls.length >= 1, "heldA spawn");
-      setGitListOptions({ git: fastB.git });
-      const reqB = paneFiles(dirA, "", 20);
-      expect(await within(reqB, 5_000, "git B lookup")).toEqual(["from-b"]);
-      await within(writeFile(join(heldA.folder, "go"), "\n"), 5_000, "release heldA");
-      expect(await within(reqA, 5_000, "git A lookup")).toEqual(["git-a"]);
-    } finally {
-      optSpawn.mockRestore();
-    }
+    using optSpawn = spyOn(Bun, "spawn");
+    const reqA = paneFiles(dirA, "", 20);
+    await waitCondition(() => optSpawn.mock.calls.length >= 1, "heldA spawn");
+    setGitListOptions({ git: fastB.git });
+    const reqB = paneFiles(dirA, "", 20);
+    expect(await within(reqB, 5_000, "git B lookup")).toEqual(["from-b"]);
+    await within(writeFile(join(heldA.folder, "go"), "\n"), 5_000, "release heldA");
+    expect(await within(reqA, 5_000, "git A lookup")).toEqual(["git-a"]);
   });
 
   it("evicts expired inventories before fresh ones at cache capacity", async () => {
@@ -607,47 +594,38 @@ describe("git inventories", () => {
     const { git } = fakeGit(() => `printf 'only.txt\\0'`);
     setGitListOptions({ git });
     let now = 1_000_000;
-    const nowSpy = spyOn(Date, "now").mockImplementation(() => now);
-    const spawnSpy = spyOn(Bun, "spawn");
-    try {
-      await paneFiles(dirs[0]!, "", 10); // expires at 1_005_000
-      now = 1_002_000;
-      for (let i = 1; i < 64; i += 1) await paneFiles(dirs[i]!, "", 10); // expire at 1_007_000
-      now = 1_004_900;
-      await paneFiles(dirs[0]!, "", 10); // promotes dirs[0] to MRU without extending expiry
-      now = 1_005_100; // dirs[0] is now expired, dirs[1..63] are still fresh
-      await paneFiles(dirs[64]!, "", 10);
-      const scansBefore = spawnSpy.mock.calls.length;
-      expect(await paneFiles(dirs[1]!, "", 10)).toEqual(["only.txt"]);
-      expect(spawnSpy.mock.calls.length).toBe(scansBefore);
-    } finally {
-      nowSpy.mockRestore();
-      spawnSpy.mockRestore();
-    }
+    using _nowSpy = spyOn(Date, "now").mockImplementation(() => now);
+    using spawnSpy = spyOn(Bun, "spawn");
+    await paneFiles(dirs[0]!, "", 10); // expires at 1_005_000
+    now = 1_002_000;
+    for (let i = 1; i < 64; i += 1) await paneFiles(dirs[i]!, "", 10); // expire at 1_007_000
+    now = 1_004_900;
+    await paneFiles(dirs[0]!, "", 10); // promotes dirs[0] to MRU without extending expiry
+    now = 1_005_100; // dirs[0] is now expired, dirs[1..63] are still fresh
+    await paneFiles(dirs[64]!, "", 10);
+    const scansBefore = spawnSpy.mock.calls.length;
+    expect(await paneFiles(dirs[1]!, "", 10)).toEqual(["only.txt"]);
+    expect(spawnSpy.mock.calls.length).toBe(scansBefore);
   });
 
   it("defers lowercase index construction until the first nonempty query and shares it across queries", async () => {
     const root = fixture();
     const { git } = fakeGit(() => `printf 'Alpha.ts\\0Beta.ts\\0Gamma.ts\\0Delta.ts\\0'`);
     setGitListOptions({ git });
-    const toLowerSpy = spyOn(String.prototype, "toLowerCase");
-    try {
-      expect(await paneFiles(root, "", 2)).toEqual(["Alpha.ts", "Beta.ts"]);
-      // Only query.trim().toLowerCase() runs for an empty query — zero file paths are lowercased.
-      expect(toLowerSpy.mock.calls.length).toBe(1);
+    using toLowerSpy = spyOn(String.prototype, "toLowerCase");
+    expect(await paneFiles(root, "", 2)).toEqual(["Alpha.ts", "Beta.ts"]);
+    // Only query.trim().toLowerCase() runs for an empty query — zero file paths are lowercased.
+    expect(toLowerSpy.mock.calls.length).toBe(1);
 
-      toLowerSpy.mockClear();
-      expect(await paneFiles(root, "alpha", 10)).toEqual(["Alpha.ts"]);
-      const afterFirstQuery = toLowerSpy.mock.calls.length;
-      expect(afterFirstQuery).toBeGreaterThanOrEqual(5); // 1 query + 4 paths
+    toLowerSpy.mockClear();
+    expect(await paneFiles(root, "alpha", 10)).toEqual(["Alpha.ts"]);
+    const afterFirstQuery = toLowerSpy.mock.calls.length;
+    expect(afterFirstQuery).toBeGreaterThanOrEqual(5); // 1 query + 4 paths
 
-      toLowerSpy.mockClear();
-      expect(await paneFiles(root, "beta", 10)).toEqual(["Beta.ts"]);
-      // Cached search index reused: only the query itself is lowercased.
-      expect(toLowerSpy.mock.calls.length).toBe(1);
-    } finally {
-      toLowerSpy.mockRestore();
-    }
+    toLowerSpy.mockClear();
+    expect(await paneFiles(root, "beta", 10)).toEqual(["Beta.ts"]);
+    // Cached search index reused: only the query itself is lowercased.
+    expect(toLowerSpy.mock.calls.length).toBe(1);
   });
 
   it("keeps a paneFiles scan begun before clearFileCache out of the cleared cache and preserves top-K order", async () => {

@@ -102,7 +102,11 @@ const large = (bytes: number): MachineEvent => ({
   type: "machine-message", machine_id: "local",
   message: { type: "pane-status", pane_id: "x".repeat(bytes), agent_status: "idle", finish_epoch: "e", finish_id: 0 },
 });
-const frameBytes = (event: MachineEvent): number => `data: ${JSON.stringify(event)}\n\n`.length;
+const frameBytes = (event: MachineEvent): number => Buffer.byteLength(`data: ${JSON.stringify(event)}\n\n`);
+/** Fill the real SSE queue to a byte boundary. The burst test separately checks ordering of many small frames. */
+const sized = (bytes: number): MachineEvent => large(bytes - frameBytes(large(0)));
+const MiB = 1024 * 1024;
+const ROSTER_BYTES = 5_339_058; // a 5,000-pane roster
 
 async function open(manager: MachineManager, onRevoke?: (end: () => void) => () => void) {
   const abort = new AbortController();
@@ -127,56 +131,39 @@ async function open(manager: MachineManager, onRevoke?: (end: () => void) => () 
   };
   const close = async () => { abort.abort(); await reader.cancel().catch(() => undefined); };
   const leave = () => abort.abort();
-  return { events, readUntil, close, leave };
+  return { events, readUntil, close, leave, [Symbol.asyncDispose]: close };
 }
 
 describe("the machine events stream", () => {
   it("keeps a browser that reads on through a burst of status frames written before it caught up", async () => {
     const { manager, emit } = managerStandIn();
-    const stream = await open(manager);
-    try {
-      for (let index = 0; index < 300; index++) emit(status(index));
-      expect(await stream.readUntil(300)).toBe("open");
-      expect(stream.events.map((event) => event.type === "machine-message" && event.message.type === "pane-status" ? event.message.pane_id : null))
-        .toEqual(Array.from({ length: 300 }, (_, index) => `p${index}`));
-      emit(status(300));
-      expect(await stream.readUntil(301)).toBe("open");
-    } finally {
-      await stream.close();
-    }
+    await using stream = await open(manager);
+    const burst = Array.from({ length: 300 }, (_, index) => status(index));
+    for (const event of burst) emit(event);
+    expect(await stream.readUntil(burst.length)).toBe("open");
+    expect(stream.events).toEqual(burst);
+    emit(status(300));
+    expect(await stream.readUntil(301)).toBe("open");
   });
 
-  it("keeps a stream open after a frame larger than its allowance, as a roster of thousands of panes is", async () => {
+  it.each([STREAM_BYTES, TOTAL_BYTES])("delivers a roster exceeding %i bytes and the status frames that follow", async budget => {
     const { manager, emit } = managerStandIn();
-    const stream = await open(manager);
-    try {
-      emit(large(STREAM_BYTES + 1024));
-      for (let index = 0; index < 20; index++) emit(status(index));
-      expect(await stream.readUntil(21)).toBe("open");
-      emit(status(20));
-      expect(await stream.readUntil(22)).toBe("open");
-    } finally {
-      await stream.close();
-    }
-  });
-
-  it("gives a stream that opens with a roster larger than every stream's budget that roster and what follows it", async () => {
-    const { manager, emit } = managerStandIn();
-    const stream = await open(manager);
-    try {
-      emit(large(TOTAL_BYTES + 1024 * 1024));
-      for (let index = 0; index < 20; index++) emit(status(index));
-      expect(await stream.readUntil(21)).toBe("open");
-    } finally {
-      await stream.close();
-    }
+    await using stream = await open(manager);
+    emit(sized(budget + 1));
+    emit(status(0));
+    emit(status(1));
+    expect(await stream.readUntil(3)).toBe("open");
+    expect(stream.events.slice(1)).toEqual([status(0), status(1)]);
+    emit(status(2));
+    expect(await stream.readUntil(4)).toBe("open");
+    expect(stream.events[3]).toEqual(status(2));
   });
 
   it("gives seven browsers opening together a 5,000-pane roster each, ending none of them", async () => {
     const { manager, emit, listening } = managerStandIn();
     const streams = await Promise.all(Array.from({ length: 7 }, () => open(manager)));
     try {
-      emit(large(5_339_058));
+      emit(sized(ROSTER_BYTES));
       emit(status(0));
       expect(listening()).toBe(7);
       for (const stream of streams) expect(await stream.readUntil(2)).toBe("open");
@@ -235,62 +222,42 @@ describe("the machine events stream", () => {
     }
   });
 
-  it("ends a stream that stopped reading past 4 MiB, and drops what waited for it", async () => {
+  it.each([false, true])("drops a stalled stream only past 4 MiB (oversized roster already read %p)", async afterRoster => {
     const { manager, emit, listening } = managerStandIn();
-    const stream = await open(manager);
-    try {
-      const within = Math.floor(STREAM_BYTES / frameBytes(status(0)));
-      for (let sent = 0; sent < within; sent++) emit(status(0));
-      expect(listening()).toBe(1);
-      emit(status(0));
-      expect(listening()).toBe(0);
-      expect(await stream.readUntil(1)).toBe("failed");
-      expect(stream.events).toEqual([]);
-      expect(machineEventsQueuedBytes()).toBe(0);
-    } finally {
-      await stream.close();
-    }
-  });
-
-  it("gives a large frame room only while it waits: once read, the stream is held to 4 MiB again", async () => {
-    const { manager, emit, listening } = managerStandIn();
-    const stream = await open(manager);
-    try {
-      emit(large(2 * STREAM_BYTES));
+    await using stream = await open(manager);
+    if (afterRoster) {
+      emit(sized(2 * STREAM_BYTES));
       expect(await stream.readUntil(1)).toBe("open");
-      const within = Math.floor(STREAM_BYTES / frameBytes(status(0)));
-      for (let sent = 0; sent < within; sent++) emit(status(0));
-      expect(listening()).toBe(1);
-      emit(status(0));
-      emit(status(0));
-      expect(listening()).toBe(0);
-    } finally {
-      await stream.close();
     }
+    emit(sized(STREAM_BYTES - frameBytes(status(0))));
+    emit(status(0));
+    expect(machineEventsQueuedBytes()).toBe(STREAM_BYTES);
+    expect(listening()).toBe(1);
+    emit(status(1));
+    expect(listening()).toBe(0);
+    expect(await stream.readUntil(stream.events.length + 1)).toBe("failed");
+    expect(stream.events).toHaveLength(afterRoster ? 1 : 0);
+    expect(machineEventsQueuedBytes()).toBe(0);
   });
 
-  it("ends a stream that stopped reading with a second large frame waiting behind the first", async () => {
+  it("ends a stalled stream with a second oversized frame behind the first", async () => {
     const { manager, emit, listening } = managerStandIn();
-    const stream = await open(manager);
-    try {
-      emit(large(STREAM_BYTES + 1024));
-      expect(listening()).toBe(1);
-      emit(large(TOTAL_BYTES + 1024));
-      expect(listening()).toBe(0);
-      expect(machineEventsQueuedBytes()).toBe(0);
-    } finally {
-      await stream.close();
-    }
+    await using stream = await open(manager);
+    emit(sized(STREAM_BYTES + 1));
+    expect(listening()).toBe(1);
+    emit(sized(TOTAL_BYTES + 1));
+    expect(listening()).toBe(0);
+    expect(machineEventsQueuedBytes()).toBe(0);
+    expect(await stream.readUntil(1)).toBe("failed");
   });
 
   it("ends the streams that stopped reading, the one holding the most first, never one sent its frames just now", async () => {
     const { manager, emit, listening, group, newest } = managerStandIn();
-    const size = frameBytes(status(0));
     const more = await Promise.all(Array.from({ length: 5 }, () => open(manager)));
     const moreListen = group();
-    for (let sent = 0; sent < Math.floor(0.9 * 1024 * 1024 / size); sent++) emit(status(0));
+    emit(sized(Math.floor(0.9 * MiB)));
     const less = await Promise.all(Array.from({ length: 5 }, () => open(manager)));
-    for (let sent = 0; sent < Math.floor(3.0 * 1024 * 1024 / size); sent++) emit(status(0));
+    emit(sized(3 * MiB));
     try {
       expect(listening()).toBe(10);
       clock += STALL_MS;
@@ -310,21 +277,21 @@ describe("the machine events stream", () => {
     }
   });
 
-  it("holds every stream together to 64 MiB while none has stopped reading, and to 32 MiB once they have", async () => {
+  it("trims queued events to 32 MiB at 30 seconds of inactivity, leaving readers room", async () => {
     const { manager, emit, listening } = managerStandIn();
     const stalled = await Promise.all(Array.from({ length: 12 }, () => open(manager)));
     try {
-      const frames = Math.floor(3.5 * 1024 * 1024 / frameBytes(status(0)));
-      for (let sent = 0; sent < frames; sent++) {
-        emit(status(0));
-        expect(machineEventsQueuedBytes()).toBeLessThanOrEqual(CEILING_BYTES);
-      }
+      emit(sized(3.5 * MiB));
+      expect(machineEventsQueuedBytes()).toBe(42 * MiB);
       expect(listening()).toBe(12);
-      clock += STALL_MS;
+      clock = STALL_MS - 1;
       emit(status(0));
+      expect(listening()).toBe(12);
+      clock++;
+      emit(status(1));
       expect(machineEventsQueuedBytes()).toBeLessThanOrEqual(TOTAL_BYTES);
-      expect(listening()).toBeLessThan(12);
-      expect(listening()).toBeGreaterThan(0);
+      expect(listening()).toBe(9);
+
       const healthy = await open(manager);
       try {
         for (let index = 0; index < 300; index++) emit(status(index));
@@ -339,16 +306,18 @@ describe("the machine events stream", () => {
     expect(machineEventsQueuedBytes()).toBe(0);
   });
 
-  it("counts large frames in the total: 128 browsers sent a 5.3 MB roster each hold 64 MiB at once, 32 MiB once stopped", async () => {
+  it("counts every oversized roster towards the ceiling and towards the lower limit after a stall", async () => {
     const { manager, emit, listening } = managerStandIn();
-    const streams = await Promise.all(Array.from({ length: 128 }, () => open(manager)));
+    const fits = Math.floor(CEILING_BYTES / ROSTER_BYTES);
+    const streams = await Promise.all(Array.from({ length: fits + 1 }, () => open(manager)));
     try {
-      emit(large(5_339_058));
-      expect(machineEventsQueuedBytes()).toBeLessThanOrEqual(CEILING_BYTES);
-      expect(listening()).toBeLessThan(128);
-      expect(listening()).toBeGreaterThan(0);
+      emit(sized(ROSTER_BYTES));
+      expect(listening()).toBe(fits);
+      expect(machineEventsQueuedBytes()).toBe(fits * ROSTER_BYTES);
+      expect(await streams[fits]!.readUntil(1)).toBe("failed");
       clock += STALL_MS;
       emit(status(0));
+      expect(listening()).toBe(Math.floor(TOTAL_BYTES / (ROSTER_BYTES + frameBytes(status(0)))));
       expect(machineEventsQueuedBytes()).toBeLessThanOrEqual(TOTAL_BYTES);
     } finally {
       await Promise.all(streams.map((stream) => stream.close()));
@@ -360,19 +329,20 @@ describe("the machine events stream", () => {
     const { manager, emit, listening, newest } = managerStandIn();
     const steady = await open(manager);
     const steadyListens = newest();
-    const mib = Math.floor(1024 * 1024 / frameBytes(status(0)));
+    const half = sized(MiB / 2);
     try {
-      for (let sent = 0; sent < 2 * mib; sent++) emit(status(0));
+      for (let frame = 0; frame < 4; frame++) emit(half);
       for (let second = 0; second < 31; second++) {
         clock += 1000;
-        for (let sent = 0; sent < mib; sent++) emit(status(0));
-        expect(await steady.readUntil(steady.events.length + mib)).toBe("open");
+        emit(half);
+        emit(half);
+        expect(await steady.readUntil(steady.events.length + 2)).toBe("open");
       }
       const fresh = await Promise.all(Array.from({ length: 11 }, () => open(manager)));
       try {
         for (let step = 0; step < 6; step++) {
-          for (let sent = 0; sent < mib / 2; sent++) emit(status(0));
-          expect(await steady.readUntil(steady.events.length + Math.floor(mib / 2))).toBe("open");
+          emit(half);
+          expect(await steady.readUntil(steady.events.length + 1)).toBe("open");
         }
         expect(machineEventsQueuedBytes()).toBeGreaterThan(TOTAL_BYTES);
         expect(steadyListens()).toBe(true);
@@ -385,37 +355,36 @@ describe("the machine events stream", () => {
     }
   });
 
-  it("lets every stream together reach 64 MiB and no further while none has stopped reading", async () => {
-    const { manager, emit } = managerStandIn();
-    const streams = await Promise.all(Array.from({ length: 20 }, () => open(manager)));
+  it("accepts exactly 64 MiB across fresh streams and drops only the next one over budget", async () => {
+    const { manager, emit, listening } = managerStandIn();
+    const streams = await Promise.all(Array.from({ length: 32 }, () => open(manager)));
     try {
-      let most = 0;
-      for (let sent = 0; sent < Math.floor(3.9 * 1024 * 1024 / frameBytes(status(0))); sent++) {
-        emit(status(0));
-        most = Math.max(most, machineEventsQueuedBytes());
-      }
-      expect(most).toBeLessThanOrEqual(CEILING_BYTES);
-      expect(most).toBeGreaterThan(CEILING_BYTES - 1024);
+      emit(sized(2 * MiB));
+      expect(machineEventsQueuedBytes()).toBe(CEILING_BYTES);
+      expect(listening()).toBe(32);
+      emit(status(0));
+      expect(listening()).toBe(31);
+      expect(machineEventsQueuedBytes()).toBe(31 * (2 * MiB + frameBytes(status(0))));
     } finally {
-      await Promise.all(streams.map((stream) => stream.close()));
+      await Promise.all(streams.map(stream => stream.close()));
     }
   });
 
   it("drops what waited for a browser that went away, so the streams opened after it get the whole total", async () => {
     const { manager, emit, listening } = managerStandIn();
-    const gone = await open(manager);
-    const size = frameBytes(status(0));
-    for (let sent = 0; sent < Math.floor(3.9 * 1024 * 1024 / size); sent++) emit(status(0));
+    await using gone = await open(manager);
+    emit(sized(4 * MiB - frameBytes(status(0))));
     gone.leave();
     expect(listening()).toBe(0);
     expect(machineEventsQueuedBytes()).toBe(0);
     expect(await gone.readUntil(1)).toBe("failed");
     const next = await Promise.all(Array.from({ length: 8 }, () => open(manager)));
     try {
-      for (let sent = 0; sent < Math.floor(3.9 * 1024 * 1024 / size); sent++) emit(status(0));
+      emit(sized(4 * MiB - frameBytes(status(0))));
       clock += STALL_MS;
       emit(status(0));
       expect(listening()).toBe(8);
+      expect(machineEventsQueuedBytes()).toBe(TOTAL_BYTES);
     } finally {
       await Promise.all(next.map((stream) => stream.close()));
     }

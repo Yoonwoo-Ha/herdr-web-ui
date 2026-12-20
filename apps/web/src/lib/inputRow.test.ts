@@ -15,24 +15,16 @@ const parse = (term: TestTerminal, data: string): Promise<void> => new Promise((
 const terminal = (cols: number, rows = 40) => testTerminal({ cols, rows });
 
 test("logical screen lines preserve spaces across wraps but not hard line breaks", async () => {
-  const term = await terminal(40, 5);
+  using term = await terminal(40, 5);
   const text = `${"a".repeat(39)} b`;
-  try {
-    await parse(term, `${text}\r\nnext`);
-    expect(readScreenLines(term.buffer.active, term.rows)).toEqual([text, "next", "", ""]);
-  } finally {
-    term.dispose();
-  }
+  await parse(term, `${text}\r\nnext`);
+  expect(readScreenLines(term.buffer.active, term.rows)).toEqual([text, "next", "", ""]);
 });
 
 test("logical screen lines reject a wrapped line clipped at the screen top", async () => {
-  const term = await terminal(40, 2);
-  try {
-    await parse(term, `${"a".repeat(81)}\r\nnext`);
-    expect(readScreenLines(term.buffer.active, term.rows)).toBeNull();
-  } finally {
-    term.dispose();
-  }
+  using term = await terminal(40, 2);
+  await parse(term, `${"a".repeat(81)}\r\nnext`);
+  expect(readScreenLines(term.buffer.active, term.rows)).toBeNull();
 });
 
 async function screenOf(text: string, cols: number): Promise<ScreenSnapshot> {

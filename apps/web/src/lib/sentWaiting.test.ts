@@ -1,4 +1,5 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
+import { stubGlobals } from "./test-helpers.ts";
 
 import { clearMachineWaitingSends, currentWaitingSends, dismissWaitingSend, forgetMachineWaitingSends, forgetWaitingBaseline, forgetWaitingSends, expireWaitingSends, markUnanswered, observeWaitingClock, pruneWaitingSends, rememberWaitingSend, restingSince, settleWaitingSends, stampedBaseline, WAITING_SEND_MS, WAITING_STUCK_MS, waitingBaseline, waitingKey } from "./sentWaiting.ts";
 import type { ConversationTurn } from "../../../../packages/protocol/protocol.ts";
@@ -21,6 +22,11 @@ const waitingText = (send: { text: string; at: number } | null, turns: readonly 
   send === null || transcriptHolds(send, turns) ? null : send.text;
 
 describe("waitingText", () => {
+  const key = waitingKey("local", "w1:p1");
+  const pc = Date.parse("2026-10-29T10:00:00Z");
+  const second = pc + 2_000;
+  afterEach(() => forgetWaitingSends(key));
+
   const send = { pane: "p1", text: "还有发消息提示：未确认。重新发送前请检查终端。", at: 1 };
 
   it("keeps a sent message in view until the transcript has it", () => {
@@ -40,15 +46,16 @@ describe("waitingText", () => {
     expect(transcriptHolds({ ...send, text: "rename user id" }, [user("renameuserid")])).toBe(false);
   });
 
+  const leftWaiting = (sends: readonly string[], recorded: string, source: "pi-transcript" | "agy-transcript" | "claude-transcript"): string[] => {
+    const key = waitingKey("local", `probe-${++probes}`);
+    try {
+      sends.forEach((text, index) => rememberWaitingSend(key, text, index + 1));
+      settleWaitingSends(key, [user(recorded, sends.length + 1)], sends.length + 2, true, source);
+      return currentWaitingSends(key).map((waiting) => waiting.text);
+    } finally { forgetWaitingSends(key); }
+  };
+
   it("reads a tab as four spaces in a Pi transcript only, where Pi records it so", () => {
-    const leftWaiting = (sends: readonly string[], recorded: string, source: "pi-transcript" | "claude-transcript"): string[] => {
-      const key = waitingKey("local", `probe-${++probes}`);
-      try {
-        sends.forEach((text, index) => rememberWaitingSend(key, text, index + 1));
-        settleWaitingSends(key, [user(recorded, sends.length + 1)], sends.length + 2, true, source);
-        return currentWaitingSends(key).map((waiting) => waiting.text);
-      } finally { forgetWaitingSends(key); }
-    };
     expect(leftWaiting(["compare A\tB"], "compare A    B", "pi-transcript")).toEqual([]);
     expect(leftWaiting(["compare A\tB", "compare A    B"], "compare A    B", "pi-transcript")).toEqual(["compare A    B"]);
     expect(leftWaiting(["compare A\tB"], "compare A    B", "claude-transcript")).toEqual(["compare A\tB"]);
@@ -57,14 +64,6 @@ describe("waitingText", () => {
   });
 
   it("reads an Agy transcript without the private-use icons Agy drops, and only an Agy one", () => {
-    const leftWaiting = (sends: readonly string[], recorded: string, source: "agy-transcript" | "claude-transcript"): string[] => {
-      const key = waitingKey("local", `probe-${++probes}`);
-      try {
-        sends.forEach((text, index) => rememberWaitingSend(key, text, index + 1));
-        settleWaitingSends(key, [user(recorded, sends.length + 1)], sends.length + 2, true, source);
-        return currentWaitingSends(key).map((waiting) => waiting.text);
-      } finally { forgetWaitingSends(key); }
-    };
     const pasted = "\uE0A0 \uF113 main \u2262 ?26 \u{F0C8E} & adb devices -l";
     expect(leftWaiting([pasted], "  main \u2262 ?26  & adb devices -l", "agy-transcript")).toEqual([]);
     expect(leftWaiting([pasted], "  main \u2262 ?26  & adb devices -l", "claude-transcript")).toEqual([pasted]);
@@ -88,159 +87,111 @@ describe("waitingText", () => {
     expect(waitingText(repeated, [earlier])).toBe(send.text);
   });
 
-  it("does not settle pending yes from yes, please proceed with the changes", () => {
+  it("requires the entire message, even for a plausible prefix or an ellipsis", () => {
+    const sentence = "Please inspect the deployment configuration and then apply safe changes";
+    const prefix = "Please inspect the deployment configuration";
+    for (const shown of [prefix, prefix + "…", prefix + "..."]) {
+      expect(transcriptHolds({ ...send, text: sentence }, [user(shown)]), shown).toBe(false);
+    }
     expect(waitingText({ ...send, text: "yes" }, [user("yes, please proceed with the changes")])).toBe("yes");
   });
 
-  it("does not settle an unmarked shortened copy", () => {
-    const text = "Please review the complete implementation and report the remaining issues";
-    expect(transcriptHolds({ ...send, text }, [user("Please review the complete implementation")])).toBe(false);
-  });
-
-  it("does not take an ellipsized opening for the whole message: the transcript keeps user turns whole", () => {
-    const text = "Please inspect the deployment configuration and then apply safe changes";
-    expect(transcriptHolds({ ...send, text }, [user("Please inspect the deployment configuration…")])).toBe(false);
-    expect(transcriptHolds({ ...send, text }, [user("Please inspect the deployment configuration...")])).toBe(false);
-  });
-
   it("gives a command no waiting line: Claude writes it as a command, never as this user turn", () => {
-    const key = waitingKey("local", "commands");
-    try {
-      for (const command of ["/cost", "  /model sonnet", "! ls"]) rememberWaitingSend(key, command, 1);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    for (const command of ["/cost", "  /model sonnet", "! ls"]) rememberWaitingSend(key, command, 1);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
   it("settles a send from a browser whose clock runs ahead of the PC, by the turns the chat held when it was sent", () => {
-    const key = waitingKey("local", "clock-ahead");
-    const pc = Date.parse("2026-10-29T10:00:00Z");
-    try {
-      const earlier = user("earlier", pc);
-      settleWaitingSends(key, [earlier], pc + 60_000 + 200);
-      rememberWaitingSend(key, "hello", pc + 60_000 + 500, waitingBaseline(key));
-      settleWaitingSends(key, [earlier, user("hello", pc + 800)], pc + 60_000 + 900);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    const earlier = user("earlier", pc);
+    settleWaitingSends(key, [earlier], pc + 60_000 + 200);
+    rememberWaitingSend(key, "hello", pc + 60_000 + 500, waitingBaseline(key));
+    settleWaitingSends(key, [earlier, user("hello", pc + 800)], pc + 60_000 + 900);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
   it("retains the reading time through streamed text but refreshes it on a changed timestamp or user turn", () => {
-    const key = waitingKey("local", "streamed-baseline");
     const page = { current: null };
     const first = user("first", 5);
     const read = (turns: ConversationTurn[], at: number) => settleWaitingSends(key, turns, at, true, undefined, page);
-    try {
-      read([first, assistant("working")], 10);
-      const baseline = waitingBaseline(key);
-      read([first, assistant("working…")], 20);
-      expect(waitingBaseline(key)).toEqual(baseline);
-      const reply = { ...assistant("finished"), ts: new Date(7).toISOString() };
-      read([first, reply], 30);
-      expect(waitingBaseline(key)).toMatchObject({ latest: 7, takenAt: 30 });
-      const edited = user("edited", 5);
-      read([edited, reply], 40);
-      expect(waitingBaseline(key)).toMatchObject({ latest: 7, takenAt: 40 });
-      forgetWaitingBaseline(key);
-      read([edited, reply], 50);
-      expect(waitingBaseline(key)).toMatchObject({ latest: 7, takenAt: 50 });
-    } finally { forgetWaitingSends(key); }
+    read([first, assistant("working")], 10);
+    const baseline = waitingBaseline(key);
+    read([first, assistant("working…")], 20);
+    expect(waitingBaseline(key)).toEqual(baseline);
+    const reply = { ...assistant("finished"), ts: new Date(7).toISOString() };
+    read([first, reply], 30);
+    expect(waitingBaseline(key)).toMatchObject({ latest: 7, takenAt: 30 });
+    const edited = user("edited", 5);
+    read([edited, reply], 40);
+    expect(waitingBaseline(key)).toMatchObject({ latest: 7, takenAt: 40 });
+    forgetWaitingBaseline(key);
+    read([edited, reply], 50);
+    expect(waitingBaseline(key)).toMatchObject({ latest: 7, takenAt: 50 });
   });
 
   it("waits through a streamed reply until a repeated user turn has its own occurrence", () => {
-    const key = waitingKey("local", "streamed-repeat");
     const page = { current: null };
     const first = user("repeat", 1_000);
     const read = (turns: ConversationTurn[]) => settleWaitingSends(key, turns, 1_000, true, undefined, page);
-    try {
-      read([first, assistant("working")]);
-      read([first, assistant("finished")]);
-      rememberWaitingSend(key, "repeat", 1_000, waitingBaseline(key));
-      read([first, assistant("finished")]);
-      expect(currentWaitingSends(key)).toHaveLength(1);
-      read([first, first]);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    read([first, assistant("working")]);
+    read([first, assistant("finished")]);
+    rememberWaitingSend(key, "repeat", 1_000, waitingBaseline(key));
+    read([first, assistant("finished")]);
+    expect(currentWaitingSends(key)).toHaveLength(1);
+    read([first, first]);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
   it("counts a read that changes only an assistant reply when a late send receipt arrives", () => {
-    const key = waitingKey("local", "streamed-read");
     const page = { current: null };
-    try {
-      settleWaitingSends(key, [assistant("working")], 100, true, undefined, page);
-      restingSince(key, 110);
-      observeWaitingClock(key, undefined, 0, 120);
-      settleWaitingSends(key, [assistant("finished")], 120, true, undefined, page);
-      rememberWaitingSend(key, "absent", 105);
-      markUnanswered(key, 105 + WAITING_SEND_MS);
-      expect(currentWaitingSends(key).map((send) => send.unanswered)).toEqual([true]);
-    } finally { forgetWaitingSends(key); }
+    settleWaitingSends(key, [assistant("working")], 100, true, undefined, page);
+    restingSince(key, 110);
+    observeWaitingClock(key, undefined, 0, 120);
+    settleWaitingSends(key, [assistant("finished")], 120, true, undefined, page);
+    rememberWaitingSend(key, "absent", 105);
+    markUnanswered(key, 105 + WAITING_SEND_MS);
+    expect(currentWaitingSends(key).map((send) => send.unanswered)).toEqual([true]);
   });
 
   it("reads an in-place edit when the caller did not opt into immutable turns", () => {
-    const key = waitingKey("local", "mutable");
     const turns = [user("first")];
-    try {
-      settleWaitingSends(key, turns, 10);
-      turns[0]!.parts[0] = { kind: "text", text: "changed" };
-      settleWaitingSends(key, turns, 20);
-      expect(waitingBaseline(key)?.takenAt).toBe(20);
-    } finally { forgetWaitingSends(key); }
+    settleWaitingSends(key, turns, 10);
+    turns[0]!.parts[0] = { kind: "text", text: "changed" };
+    settleWaitingSends(key, turns, 20);
+    expect(waitingBaseline(key)?.takenAt).toBe(20);
   });
 
   it("keeps a repeated send waiting past the identical turn the chat held when it was sent, whatever the browser's clock", () => {
-    const key = waitingKey("local", "clock-behind");
-    const pc = Date.parse("2026-10-29T10:00:00Z");
-    try {
-      const earlier = user("repeat", pc);
-      settleWaitingSends(key, [earlier], pc - 60_000 + 200);
-      rememberWaitingSend(key, "repeat", pc - 60_000 + 500, waitingBaseline(key));
-      settleWaitingSends(key, [earlier], pc - 60_000 + 700);
-      expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["repeat"]);
-      settleWaitingSends(key, [earlier, user("repeat", pc + 5_000)]);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    const earlier = user("repeat", pc);
+    settleWaitingSends(key, [earlier], pc - 60_000 + 200);
+    rememberWaitingSend(key, "repeat", pc - 60_000 + 500, waitingBaseline(key));
+    settleWaitingSends(key, [earlier], pc - 60_000 + 700);
+    expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["repeat"]);
+    settleWaitingSends(key, [earlier, user("repeat", pc + 5_000)]);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
-  it("keeps a second send's own waiting line without overwriting the first", () => {
-    const key = waitingKey("local", "two-sends");
-    try {
-      rememberWaitingSend(key, "first message", 1);
-      rememberWaitingSend(key, "second message", 2);
-      expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["first message", "second message"]);
-      const firstTurn = user("first message", 3);
-      settleWaitingSends(key, [firstTurn]);
-      expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["second message"]);
-      settleWaitingSends(key, [firstTurn, user("second message", 4)]);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
-  });
-
-  it("one turn settles only one of two identical sends, even across refreshes", () => {
-    const key = waitingKey("local", "identical-sends");
-    try {
-      rememberWaitingSend(key, "repeat", 1);
-      rememberWaitingSend(key, "repeat", 1);
-      const original = currentWaitingSends(key);
-      const firstTurn = user("repeat", 3);
-      settleWaitingSends(key, [firstTurn]);
+  it.each([["first", "second"], ["repeat", "repeat"]])("settles only one send per turn across refreshes (%s, %s)", (first, next) => {
+    rememberWaitingSend(key, first, 1);
+    rememberWaitingSend(key, next, first === next ? 1 : 2);
+    const original = currentWaitingSends(key);
+    expect(original.map(send => send.text)).toEqual([first, next]);
+    const turn = user(first, 3);
+    for (let read = 0; read < 2; read++) {
+      settleWaitingSends(key, [turn]);
       expect(currentWaitingSends(key)).toEqual([original[1]!]);
-      settleWaitingSends(key, [firstTurn]);
-      expect(currentWaitingSends(key)).toEqual([original[1]!]);
-      settleWaitingSends(key, [firstTurn, user("repeat", 4)]);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    }
+    settleWaitingSends(key, [turn, user(next, 4)]);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
   it("keeps a send with no transcript turn and settles it when its delayed turn appears", () => {
-    const key = waitingKey("local", "delayed-send");
-    try {
-      rememberWaitingSend(key, "delayed", 1);
-      const before = currentWaitingSends(key);
-      settleWaitingSends(key, []);
-      expect(currentWaitingSends(key)).toBe(before);
-      expect(currentWaitingSends(key)).toHaveLength(1);
-      settleWaitingSends(key, [user("delayed", 10_000)]);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    rememberWaitingSend(key, "delayed", 1);
+    const before = currentWaitingSends(key);
+    settleWaitingSends(key, []);
+    expect(currentWaitingSends(key)).toBe(before);
+    expect(currentWaitingSends(key)).toHaveLength(1);
+    settleWaitingSends(key, [user("delayed", 10_000)]);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
   it("never treats an undated or invalidly dated turn as evidence for a new send", () => {
@@ -250,154 +201,112 @@ describe("waitingText", () => {
   });
 
   it("keeps a send waiting past an identical turn written before it that the chat had not shown yet", () => {
-    const key = waitingKey("local", "refresh-lag");
-    try {
-      settleWaitingSends(key, [user("earlier", 1000)], 1500);
-      rememberWaitingSend(key, "repeat", 3000, waitingBaseline(key));
-      settleWaitingSends(key, [user("earlier", 1000), user("repeat", 2037)], 3200);
-      expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["repeat"]);
-      settleWaitingSends(key, [user("earlier", 1000), user("repeat", 2037), user("repeat", 3500)], 3600);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    settleWaitingSends(key, [user("earlier", 1000)], 1500);
+    rememberWaitingSend(key, "repeat", 3000, waitingBaseline(key));
+    settleWaitingSends(key, [user("earlier", 1000), user("repeat", 2037)], 3200);
+    expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["repeat"]);
+    settleWaitingSends(key, [user("earlier", 1000), user("repeat", 2037), user("repeat", 3500)], 3600);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
   it("keeps a send waiting past an identical turn another device wrote just before it, though the chat read its turns long after the newest", () => {
-    const key = waitingKey("local", "other-device");
-    const pc = Date.parse("2026-11-05T10:00:00Z");
-    try {
-      const earlier = user("earlier", pc + 37);
-      settleWaitingSends(key, [earlier], pc + 12_100, true);
-      observeWaitingClock(key, new Date(pc + 10_037).toISOString(), 100);
-      rememberWaitingSend(key, "repeat", pc + 14_500, waitingBaseline(key, 2_500));
-      settleWaitingSends(key, [earlier, user("repeat", pc + 11_037)], pc + 15_000, true);
-      expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["repeat"]);
-      settleWaitingSends(key, [earlier, user("repeat", pc + 11_037), user("repeat", pc + 12_800)], pc + 15_200, true);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    const earlier = user("earlier", pc + 37);
+    settleWaitingSends(key, [earlier], pc + 12_100, true);
+    observeWaitingClock(key, new Date(pc + 10_037).toISOString(), 100);
+    rememberWaitingSend(key, "repeat", pc + 14_500, waitingBaseline(key, 2_500));
+    settleWaitingSends(key, [earlier, user("repeat", pc + 11_037)], pc + 15_000, true);
+    expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["repeat"]);
+    settleWaitingSends(key, [earlier, user("repeat", pc + 11_037), user("repeat", pc + 12_800)], pc + 15_200, true);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
   it("bounds an idle chat's send by its last read, a 304 from a bridge upgraded since its turns were read too", () => {
-    const key = waitingKey("local", "idle-chat");
-    const pc = Date.parse("2026-11-05T10:00:00Z");
-    try {
-      const earlier = user("earlier", pc + 37);
-      settleWaitingSends(key, [earlier], pc + 602_100, true);
-      observeWaitingClock(key, undefined, 0);
-      observeWaitingClock(key, new Date(pc + 1_200_000).toISOString(), 600_050);
-      rememberWaitingSend(key, "same words", pc + 1_207_000, waitingBaseline(key, 605_000));
-      settleWaitingSends(key, [earlier, user("same words", pc + 1_204_700)], pc + 1_207_300, true);
-      expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["same words"]);
-      settleWaitingSends(key, [earlier, user("same words", pc + 1_204_700), user("same words", pc + 1_205_200)], pc + 1_207_500, true);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    const earlier = user("earlier", pc + 37);
+    settleWaitingSends(key, [earlier], pc + 602_100, true);
+    observeWaitingClock(key, undefined, 0);
+    observeWaitingClock(key, new Date(pc + 1_200_000).toISOString(), 600_050);
+    rememberWaitingSend(key, "same words", pc + 1_207_000, waitingBaseline(key, 605_000));
+    settleWaitingSends(key, [earlier, user("same words", pc + 1_204_700)], pc + 1_207_300, true);
+    expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["same words"]);
+    settleWaitingSends(key, [earlier, user("same words", pc + 1_204_700), user("same words", pc + 1_205_200)], pc + 1_207_500, true);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
   it("keeps the clock of the answer that arrived last, though an older read's body was parsed after it", () => {
-    const key = waitingKey("local", "late-body");
-    const pc = Date.parse("2026-11-05T10:00:00Z");
-    try {
-      settleWaitingSends(key, [], pc, true);
-      observeWaitingClock(key, new Date(pc).toISOString(), 300);
-      observeWaitingClock(key, new Date(pc + 10_000).toISOString(), 200);
-      rememberWaitingSend(key, "after the correction", pc + 500, waitingBaseline(key, 500));
-      settleWaitingSends(key, [user("after the correction", pc + 301)], pc + 700, true);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    settleWaitingSends(key, [], pc, true);
+    observeWaitingClock(key, new Date(pc).toISOString(), 300);
+    observeWaitingClock(key, new Date(pc + 10_000).toISOString(), 200);
+    rememberWaitingSend(key, "after the correction", pc + 500, waitingBaseline(key, 500));
+    settleWaitingSends(key, [user("after the correction", pc + 301)], pc + 700, true);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
   it("counts a sleep the monotonic clock missed: another device's identical turn during it is not this send's", () => {
-    const key = waitingKey("local", "slept");
-    const pc = Date.parse("2026-11-05T10:00:00Z");
-    try {
-      settleWaitingSends(key, [], pc, true);
-      observeWaitingClock(key, new Date(pc).toISOString(), 1_000, pc);
-      rememberWaitingSend(key, "repeat", pc + 3_600_000, waitingBaseline(key, 2_000, pc + 3_600_000));
-      settleWaitingSends(key, [user("repeat", pc + 3_590_000)], pc + 3_600_300, true);
-      expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["repeat"]);
-      settleWaitingSends(key, [user("repeat", pc + 3_590_000), user("repeat", pc + 3_600_200)], pc + 3_600_500, true);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    settleWaitingSends(key, [], pc, true);
+    observeWaitingClock(key, new Date(pc).toISOString(), 1_000, pc);
+    rememberWaitingSend(key, "repeat", pc + 3_600_000, waitingBaseline(key, 2_000, pc + 3_600_000));
+    settleWaitingSends(key, [user("repeat", pc + 3_590_000)], pc + 3_600_300, true);
+    expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["repeat"]);
+    settleWaitingSends(key, [user("repeat", pc + 3_590_000), user("repeat", pc + 3_600_200)], pc + 3_600_500, true);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
   it("allows for the two clocks drifting apart since the chat's last read", () => {
-    const key = waitingKey("local", "clock-drift");
-    const pc = Date.parse("2026-11-05T10:00:00Z");
-    try {
-      const earlier = user("earlier", pc + 37);
-      settleWaitingSends(key, [earlier], pc + 600_000, true);
-      observeWaitingClock(key, new Date(pc + 600_000).toISOString(), 0);
-      rememberWaitingSend(key, "an hour later", pc + 4_200_000, waitingBaseline(key, 3_600_000));
-      settleWaitingSends(key, [earlier, user("an hour later", pc + 4_199_900)], pc + 4_200_300, true);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    const earlier = user("earlier", pc + 37);
+    settleWaitingSends(key, [earlier], pc + 600_000, true);
+    observeWaitingClock(key, new Date(pc + 600_000).toISOString(), 0);
+    rememberWaitingSend(key, "an hour later", pc + 4_200_000, waitingBaseline(key, 3_600_000));
+    settleWaitingSends(key, [earlier, user("an hour later", pc + 4_199_900)], pc + 4_200_300, true);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
   it("settles an immediate send by the PC's stamp though the PC's clock was set back since the chat's last read", () => {
-    const key = waitingKey("local", "pc-set-back");
-    const pc = Date.parse("2026-11-05T10:00:00Z");
-    try {
-      const earlier = user("earlier", pc + 37);
-      settleWaitingSends(key, [earlier], pc + 10_100, true);
-      observeWaitingClock(key, new Date(pc + 10_037).toISOString(), 100);
-      const sent = stampedBaseline(waitingBaseline(key, 2_100), new Date(pc - 17_963).toISOString(), pc + 12_100);
-      rememberWaitingSend(key, "after the correction", pc + 12_100, sent);
-      settleWaitingSends(key, [earlier, user("after the correction", pc - 17_800)], pc + 12_400, true);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    const earlier = user("earlier", pc + 37);
+    settleWaitingSends(key, [earlier], pc + 10_100, true);
+    observeWaitingClock(key, new Date(pc + 10_037).toISOString(), 100);
+    const sent = stampedBaseline(waitingBaseline(key, 2_100), new Date(pc - 17_963).toISOString(), pc + 12_100);
+    rememberWaitingSend(key, "after the correction", pc + 12_100, sent);
+    settleWaitingSends(key, [earlier, user("after the correction", pc - 17_800)], pc + 12_400, true);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
   it("keeps an immediate send past an identical turn written just before it an hour after the chat's last read", () => {
-    const key = waitingKey("local", "stamped-late");
-    const pc = Date.parse("2026-11-05T10:00:00Z");
-    try {
-      const earlier = user("earlier", pc + 37);
-      settleWaitingSends(key, [earlier], pc + 600_000, true);
-      observeWaitingClock(key, new Date(pc + 600_000).toISOString(), 0);
-      const sent = stampedBaseline(waitingBaseline(key, 3_600_000), new Date(pc + 4_199_037).toISOString(), pc + 4_200_000);
-      rememberWaitingSend(key, "repeat", pc + 4_200_000, sent);
-      settleWaitingSends(key, [earlier, user("repeat", pc + 4_198_037)], pc + 4_200_300, true);
-      expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["repeat"]);
-      settleWaitingSends(key, [earlier, user("repeat", pc + 4_198_037), user("repeat", pc + 4_199_237)], pc + 4_200_500, true);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    const earlier = user("earlier", pc + 37);
+    settleWaitingSends(key, [earlier], pc + 600_000, true);
+    observeWaitingClock(key, new Date(pc + 600_000).toISOString(), 0);
+    const sent = stampedBaseline(waitingBaseline(key, 3_600_000), new Date(pc + 4_199_037).toISOString(), pc + 4_200_000);
+    rememberWaitingSend(key, "repeat", pc + 4_200_000, sent);
+    settleWaitingSends(key, [earlier, user("repeat", pc + 4_198_037)], pc + 4_200_300, true);
+    expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["repeat"]);
+    settleWaitingSends(key, [earlier, user("repeat", pc + 4_198_037), user("repeat", pc + 4_199_237)], pc + 4_200_500, true);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
   it("settles a send by its own turn though this browser's wall clock stepped since the chat's read", () => {
-    const key = waitingKey("local", "clock-step");
-    const pc = Date.parse("2026-11-05T10:00:00Z");
-    try {
-      const earlier = user("earlier", pc + 37);
-      settleWaitingSends(key, [earlier], pc + 10_100, true);
-      observeWaitingClock(key, new Date(pc + 10_037).toISOString(), 100);
-      rememberWaitingSend(key, "after the step", pc + 13_500, waitingBaseline(key, 2_500));
-      settleWaitingSends(key, [earlier, user("after the step", pc + 12_600)], pc + 13_700, true);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    const earlier = user("earlier", pc + 37);
+    settleWaitingSends(key, [earlier], pc + 10_100, true);
+    observeWaitingClock(key, new Date(pc + 10_037).toISOString(), 100);
+    rememberWaitingSend(key, "after the step", pc + 13_500, waitingBaseline(key, 2_500));
+    settleWaitingSends(key, [earlier, user("after the step", pc + 12_600)], pc + 13_700, true);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
   it("bounds an empty chat's read by the PC's clock too: another device's identical first message is not this send's", () => {
-    const key = waitingKey("local", "other-device-empty");
-    const pc = Date.parse("2026-11-05T10:00:00Z");
-    try {
-      settleWaitingSends(key, [], pc + 60_100, true);
-      observeWaitingClock(key, new Date(pc + 37).toISOString(), 0);
-      rememberWaitingSend(key, "first", pc + 68_000, waitingBaseline(key, 7_963));
-      settleWaitingSends(key, [user("first", pc + 5_037)], pc + 68_500, true);
-      expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["first"]);
-      settleWaitingSends(key, [user("first", pc + 5_037), user("first", pc + 8_300)], pc + 68_900, true);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    settleWaitingSends(key, [], pc + 60_100, true);
+    observeWaitingClock(key, new Date(pc + 37).toISOString(), 0);
+    rememberWaitingSend(key, "first", pc + 68_000, waitingBaseline(key, 7_963));
+    settleWaitingSends(key, [user("first", pc + 5_037)], pc + 68_500, true);
+    expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["first"]);
+    settleWaitingSends(key, [user("first", pc + 5_037), user("first", pc + 8_300)], pc + 68_900, true);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
   it("waits for the text that was typed: paste markers the composer strips are not part of it", () => {
-    const key = waitingKey("local", "paste-markers");
-    try {
-      rememberWaitingSend(key, "\u001b[200~/cost\u001b[201~", 1);
-      expect(currentWaitingSends(key)).toEqual([]);
-      rememberWaitingSend(key, "hello\u001b[201~", 1);
-      settleWaitingSends(key, [user("hello", 2)]);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    rememberWaitingSend(key, "\u001b[200~/cost\u001b[201~", 1);
+    expect(currentWaitingSends(key)).toEqual([]);
+    rememberWaitingSend(key, "hello\u001b[201~", 1);
+    settleWaitingSends(key, [user("hello", 2)]);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
   const readAt = (key: string, turns: ConversationTurn[], at: number) => {
@@ -406,106 +315,88 @@ describe("waitingText", () => {
   };
 
   it("says a send unanswered a minute on, the agent at rest and the chat read since, and keeps it", () => {
-    const key = waitingKey("local", "unanswered");
     const earlier = user("earlier", 500);
-    try {
-      readAt(key, [earlier], 900);
-      rememberWaitingSend(key, "the turn the agent failed before writing it", 1_000);
-      markUnanswered(key, 1_000 + WAITING_SEND_MS);
-      expect(currentWaitingSends(key).map((send) => send.unanswered)).toEqual([undefined]);
-      restingSince(key, 1_000 + WAITING_SEND_MS);
-      markUnanswered(key, 1_000 + WAITING_SEND_MS + 1);
-      expect(currentWaitingSends(key).map((send) => send.unanswered)).toEqual([undefined]);
-      readAt(key, [earlier], 1_000 + WAITING_SEND_MS + 2);
-      markUnanswered(key, 1_000 + WAITING_SEND_MS + 3);
-      expect(currentWaitingSends(key).map((send) => [send.text, send.unanswered])).toEqual([["the turn the agent failed before writing it", true]]);
-      readAt(key, [earlier, user("the turn the agent failed before writing it", 1_000 + WAITING_SEND_MS + 5)], 1_000 + WAITING_SEND_MS + 10);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    readAt(key, [earlier], 900);
+    rememberWaitingSend(key, "the turn the agent failed before writing it", 1_000);
+    markUnanswered(key, 1_000 + WAITING_SEND_MS);
+    expect(currentWaitingSends(key).map((send) => send.unanswered)).toEqual([undefined]);
+    restingSince(key, 1_000 + WAITING_SEND_MS);
+    markUnanswered(key, 1_000 + WAITING_SEND_MS + 1);
+    expect(currentWaitingSends(key).map((send) => send.unanswered)).toEqual([undefined]);
+    readAt(key, [earlier], 1_000 + WAITING_SEND_MS + 2);
+    markUnanswered(key, 1_000 + WAITING_SEND_MS + 3);
+    expect(currentWaitingSends(key).map((send) => [send.text, send.unanswered])).toEqual([["the turn the agent failed before writing it", true]]);
+    readAt(key, [earlier, user("the turn the agent failed before writing it", 1_000 + WAITING_SEND_MS + 5)], 1_000 + WAITING_SEND_MS + 10);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
   it("counts an unchanged read (a 304) as a read since the agent came to rest", async () => {
-    const key = waitingKey("local", "unchanged-read");
-    try {
-      readAt(key, [user("earlier", 500)], 900);
-      rememberWaitingSend(key, "never recorded", 1_000);
-      restingSince(key, 1_000 + WAITING_SEND_MS);
-      observeWaitingClock(key, new Date(1_000 + WAITING_SEND_MS + 5).toISOString(), 0, Date.now(), true);
-      await Promise.resolve();
-      expect(currentWaitingSends(key).map((send) => send.unanswered)).toEqual([true]);
-    } finally { forgetWaitingSends(key); }
+    readAt(key, [user("earlier", 500)], 900);
+    rememberWaitingSend(key, "never recorded", 1_000);
+    restingSince(key, 1_000 + WAITING_SEND_MS);
+    observeWaitingClock(key, new Date(1_000 + WAITING_SEND_MS + 5).toISOString(), 0, Date.now(), true);
+    await Promise.resolve();
+    expect(currentWaitingSends(key).map((send) => send.unanswered)).toEqual([true]);
   });
 
   it("judges a send by the turns of the read that came at rest, once the chat holds them, not by the read before", async () => {
-    const key = waitingKey("local", "production-order");
-    try {
-      readAt(key, [user("earlier", 500)], 900);
-      rememberWaitingSend(key, "the turn", 1_000);
-      restingSince(key, 1_500);
-      observeWaitingClock(key, new Date(1_000 + WAITING_SEND_MS).toISOString(), 0, 1_000 + WAITING_SEND_MS);
-      await Promise.resolve();
-      expect(currentWaitingSends(key).map((send) => send.unanswered)).toEqual([undefined]);
-      settleWaitingSends(key, [user("earlier", 500), user("the turn, reworded", 2_000)], 1_000 + WAITING_SEND_MS, true);
-      await Promise.resolve();
-      expect(currentWaitingSends(key)).toEqual([]);
-      rememberWaitingSend(key, "another", 1_000 + WAITING_SEND_MS + 1);
-      restingSince(key, null);
-      restingSince(key, 1_000 + 2 * WAITING_SEND_MS);
-      settleWaitingSends(key, [user("earlier", 500), user("the turn, reworded", 2_000)], 1_000 + 3 * WAITING_SEND_MS, true);
-      markUnanswered(key, 1_000 + 3 * WAITING_SEND_MS);
-      expect(currentWaitingSends(key).map((send) => send.unanswered)).toEqual([undefined]);
-    } finally { forgetWaitingSends(key); }
+    readAt(key, [user("earlier", 500)], 900);
+    rememberWaitingSend(key, "the turn", 1_000);
+    restingSince(key, 1_500);
+    observeWaitingClock(key, new Date(1_000 + WAITING_SEND_MS).toISOString(), 0, 1_000 + WAITING_SEND_MS);
+    await Promise.resolve();
+    expect(currentWaitingSends(key).map((send) => send.unanswered)).toEqual([undefined]);
+    settleWaitingSends(key, [user("earlier", 500), user("the turn, reworded", 2_000)], 1_000 + WAITING_SEND_MS, true);
+    await Promise.resolve();
+    expect(currentWaitingSends(key)).toEqual([]);
+    rememberWaitingSend(key, "another", 1_000 + WAITING_SEND_MS + 1);
+    restingSince(key, null);
+    restingSince(key, 1_000 + 2 * WAITING_SEND_MS);
+    settleWaitingSends(key, [user("earlier", 500), user("the turn, reworded", 2_000)], 1_000 + 3 * WAITING_SEND_MS, true);
+    markUnanswered(key, 1_000 + 3 * WAITING_SEND_MS);
+    expect(currentWaitingSends(key).map((send) => send.unanswered)).toEqual([undefined]);
   });
 
   it("takes no other send's own turn for the one an earlier send never got", () => {
-    const key = waitingKey("local", "claimed");
-    try {
-      readAt(key, [user("earlier", 500)], 900);
-      rememberWaitingSend(key, "failed first", 1_000);
-      rememberWaitingSend(key, "answered second", 1_100);
-      restingSince(key, 1_500);
-      readAt(key, [user("earlier", 500), user("answered second", 1_200)], 1_000 + WAITING_SEND_MS);
-      markUnanswered(key, 1_000 + WAITING_SEND_MS + 1);
-      expect(currentWaitingSends(key).map((send) => [send.text, send.unanswered])).toEqual([["failed first", true]]);
-    } finally { forgetWaitingSends(key); }
+    readAt(key, [user("earlier", 500)], 900);
+    rememberWaitingSend(key, "failed first", 1_000);
+    rememberWaitingSend(key, "answered second", 1_100);
+    restingSince(key, 1_500);
+    readAt(key, [user("earlier", 500), user("answered second", 1_200)], 1_000 + WAITING_SEND_MS);
+    markUnanswered(key, 1_000 + WAITING_SEND_MS + 1);
+    expect(currentWaitingSends(key).map((send) => [send.text, send.unanswered])).toEqual([["failed first", true]]);
   });
 
   it("gives the same words sent again after one went unanswered their own turn, and keeps the first said unanswered", () => {
-    const key = waitingKey("local", "resent");
     const earlier = assistant("earlier");
-    try {
-      readAt(key, [earlier], 900);
-      rememberWaitingSend(key, "fix the bug", 1_000, waitingBaseline(key, 0, 1_000));
-      restingSince(key, 1_500);
-      readAt(key, [earlier], 1_000 + WAITING_SEND_MS);
-      markUnanswered(key, 1_000 + WAITING_SEND_MS + 1);
-      const again = 1_000 + 2 * WAITING_SEND_MS;
-      restingSince(key, null);
-      rememberWaitingSend(key, "fix the bug", again, waitingBaseline(key, 0, again));
-      const answered = [earlier, user("fix the bug", again + 100), { ...user("fixed", again + 200), role: "assistant" as const }];
-      readAt(key, answered, again + 300);
-      expect(currentWaitingSends(key).map((send) => [send.at, send.unanswered])).toEqual([[1_000, true]]);
-      restingSince(key, again + 400);
-      readAt(key, answered, again + WAITING_SEND_MS + 500);
-      markUnanswered(key, again + WAITING_SEND_MS + 501);
-      expect(currentWaitingSends(key).map((send) => [send.at, send.unanswered])).toEqual([[1_000, true]]);
-    } finally { forgetWaitingSends(key); }
+    readAt(key, [earlier], 900);
+    rememberWaitingSend(key, "fix the bug", 1_000, waitingBaseline(key, 0, 1_000));
+    restingSince(key, 1_500);
+    readAt(key, [earlier], 1_000 + WAITING_SEND_MS);
+    markUnanswered(key, 1_000 + WAITING_SEND_MS + 1);
+    const again = 1_000 + 2 * WAITING_SEND_MS;
+    restingSince(key, null);
+    rememberWaitingSend(key, "fix the bug", again, waitingBaseline(key, 0, again));
+    const answered = [earlier, user("fix the bug", again + 100), { ...user("fixed", again + 200), role: "assistant" as const }];
+    readAt(key, answered, again + 300);
+    expect(currentWaitingSends(key).map((send) => [send.at, send.unanswered])).toEqual([[1_000, true]]);
+    restingSince(key, again + 400);
+    readAt(key, answered, again + WAITING_SEND_MS + 500);
+    markUnanswered(key, again + WAITING_SEND_MS + 501);
+    expect(currentWaitingSends(key).map((send) => [send.at, send.unanswered])).toEqual([[1_000, true]]);
   });
 
   it("keeps a send on its way while the agent rests, past the long while, until a read says what became of it", () => {
-    const key = waitingKey("local", "reopened");
-    try {
-      readAt(key, [assistant("earlier")], 900);
-      rememberWaitingSend(key, "sent, then the chat was closed", 1_000);
-      const reopened = 1_000 + WAITING_STUCK_MS + 5 * 60_000;
-      restingSince(key, reopened);
-      markUnanswered(key, reopened);
-      expireWaitingSends(key, reopened);
-      expect(currentWaitingSends(key).map((send) => send.unanswered)).toEqual([undefined]);
-      readAt(key, [assistant("earlier")], reopened + 1);
-      markUnanswered(key, reopened + 2);
-      expect(currentWaitingSends(key).map((send) => [send.text, send.unanswered])).toEqual([["sent, then the chat was closed", true]]);
-    } finally { forgetWaitingSends(key); }
+    readAt(key, [assistant("earlier")], 900);
+    rememberWaitingSend(key, "sent, then the chat was closed", 1_000);
+    const reopened = 1_000 + WAITING_STUCK_MS + 5 * 60_000;
+    restingSince(key, reopened);
+    markUnanswered(key, reopened);
+    expireWaitingSends(key, reopened);
+    expect(currentWaitingSends(key).map((send) => send.unanswered)).toEqual([undefined]);
+    readAt(key, [assistant("earlier")], reopened + 1);
+    markUnanswered(key, reopened + 2);
+    expect(currentWaitingSends(key).map((send) => [send.text, send.unanswered])).toEqual([["sent, then the chat was closed", true]]);
   });
 
   it("lets a send go, not unanswered, when the agent wrote a turn for it the chat does not match", () => {
@@ -523,14 +414,11 @@ describe("waitingText", () => {
   });
 
   it("lets a send still on its way go after a long while, the agent never at rest", () => {
-    const key = waitingKey("local", "stuck");
-    try {
-      rememberWaitingSend(key, "sent while it works", 1_000);
-      expireWaitingSends(key, 1_000 + WAITING_STUCK_MS - 1);
-      expect(currentWaitingSends(key)).toHaveLength(1);
-      expireWaitingSends(key, 1_000 + WAITING_STUCK_MS);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    rememberWaitingSend(key, "sent while it works", 1_000);
+    expireWaitingSends(key, 1_000 + WAITING_STUCK_MS - 1);
+    expect(currentWaitingSends(key)).toHaveLength(1);
+    expireWaitingSends(key, 1_000 + WAITING_STUCK_MS);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
   const unanswered = (api: typeof import("./sentWaiting.ts"), machine: string, key: string, text: string, at: number) => {
@@ -556,236 +444,185 @@ describe("waitingText", () => {
     } finally { forgetWaitingSends(key); }
   });
 
-  it("reads this tab's unanswered sends back after a reload, under the herdr they were kept under only", async () => {
+  function openTab() {
     const items = new Map<string, string>();
-    const store = { getItem: (name: string) => items.get(name) ?? null, setItem: (name: string, value: string) => { items.set(name, value); }, removeItem: (name: string) => { items.delete(name); } };
-    Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: store });
+    const restore = stubGlobals({ sessionStorage: {
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => { items.set(key, value); },
+      removeItem: (key: string) => { items.delete(key); },
+    } });
     const load = (page: string): Promise<typeof import("./sentWaiting.ts")> => import(`./sentWaiting.ts?${page}`);
-    try {
-      const before = await load("before-reload");
-      const now = Date.now();
-      const same = before.waitingKey("reload-same", "w1:p1");
-      const replaced = before.waitingKey("reload-replaced", "w1:p1");
-      unanswered(before, "reload-same", same, "lost on reload before", now - WAITING_SEND_MS);
-      unanswered(before, "reload-replaced", replaced, "said to another herdr's pane", now - WAITING_SEND_MS);
-      before.rememberWaitingSend(same, "still on its way", now);
-      paneLifetimes.observe([{ id: "reload-replaced", snapshot: { panes: [], herdr_lifetime: "a-new-herdr" } } as unknown as Machine], (item) => item.pane_id);
-      const after = await load("after-reload");
-      expect(after.currentWaitingSends(same).map((send) => [send.text, send.unanswered])).toEqual([["lost on reload before", true]]);
-      expect(after.currentWaitingSends(replaced)).toEqual([]);
-      after.dismissWaitingSend(same, after.currentWaitingSends(same)[0]!.id);
-      expect(items.size).toBe(0);
-    } finally { Reflect.deleteProperty(globalThis, "sessionStorage"); }
+    return { items, load, [Symbol.dispose]: restore };
+  }
+
+  it("reads this tab's unanswered sends back after a reload, under the herdr they were kept under only", async () => {
+    using tab = openTab();
+    const before = await tab.load("before-reload");
+    const now = Date.now();
+    const same = before.waitingKey("reload-same", "w1:p1");
+    const replaced = before.waitingKey("reload-replaced", "w1:p1");
+    unanswered(before, "reload-same", same, "lost on reload before", now - WAITING_SEND_MS);
+    unanswered(before, "reload-replaced", replaced, "said to another herdr's pane", now - WAITING_SEND_MS);
+    before.rememberWaitingSend(same, "still on its way", now);
+    paneLifetimes.observe([{ id: "reload-replaced", snapshot: { panes: [], herdr_lifetime: "a-new-herdr" } } as unknown as Machine], (item) => item.pane_id);
+    const after = await tab.load("after-reload");
+    expect(after.currentWaitingSends(same).map((send) => [send.text, send.unanswered])).toEqual([["lost on reload before", true]]);
+    expect(after.currentWaitingSends(replaced)).toEqual([]);
+    after.dismissWaitingSend(same, after.currentWaitingSends(same)[0]!.id);
+    expect(tab.items.size).toBe(0);
   });
 
-  const openTab = () => {
-    const items = new Map<string, string>();
-    Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: { getItem: (name: string) => items.get(name) ?? null, setItem: (name: string, value: string) => { items.set(name, value); }, removeItem: (name: string) => { items.delete(name); } } });
-    return { items, load: (page: string): Promise<typeof import("./sentWaiting.ts")> => import(`./sentWaiting.ts?${page}`) };
-  };
   const readOn = (api: typeof import("./sentWaiting.ts"), key: string, turns: ConversationTurn[], at: number, source?: "agy-transcript") => {
     api.observeWaitingClock(key, new Date(at).toISOString(), 0, at);
     api.settleWaitingSends(key, turns, at, true, source);
   };
 
   it("matches an unanswered send after a reload to no turn it would not have taken before", async () => {
-    const tab = openTab();
-    try {
-      const before = await tab.load("kept-turns-before");
-      paneLifetimes.observe([{ id: "kept-turns", snapshot: { panes: [], herdr_lifetime: "kept-turns-herdr" } } as unknown as Machine], (item) => item.pane_id);
-      const sent = Date.now() - 10 * WAITING_SEND_MS;
-      const taken = before.waitingKey("kept-turns", "taken");
-      const takenTurns = [assistant("earlier"), user("yes", sent + 200)];
-      readOn(before, taken, [assistant("earlier")], sent - 50);
-      before.rememberWaitingSend(taken, "yes", sent, before.waitingBaseline(taken, 0, sent));
-      before.rememberWaitingSend(taken, "yes", sent + 100, before.waitingBaseline(taken, 0, sent + 100));
-      before.restingSince(taken, sent + 300);
-      readOn(before, taken, takenTurns, sent + WAITING_SEND_MS + 100);
-      before.markUnanswered(taken, sent + WAITING_SEND_MS + 101);
-      const held = before.waitingKey("kept-turns", "held");
-      const heldTurns = [user("go", sent + 3_000), assistant("ok")];
-      readOn(before, held, heldTurns, sent);
-      before.rememberWaitingSend(held, "go", sent + 10, before.waitingBaseline(held, 0, sent + 10));
-      before.restingSince(held, sent + 20);
-      readOn(before, held, heldTurns, sent + WAITING_SEND_MS + 100);
-      before.markUnanswered(held, sent + WAITING_SEND_MS + 101);
-      const after = await tab.load("kept-turns-after");
-      after.currentWaitingSends(taken);
-      after.currentWaitingSends(held);
-      readOn(after, taken, takenTurns, sent + WAITING_SEND_MS + 500);
-      readOn(after, held, heldTurns, sent + WAITING_SEND_MS + 500);
-      expect(after.currentWaitingSends(taken).map((send) => [send.text, send.unanswered])).toEqual([["yes", true]]);
-      expect(after.currentWaitingSends(held).map((send) => [send.text, send.unanswered])).toEqual([["go", true]]);
-    } finally { Reflect.deleteProperty(globalThis, "sessionStorage"); }
+    using tab = openTab();
+    const before = await tab.load("kept-turns-before");
+    paneLifetimes.observe([{ id: "kept-turns", snapshot: { panes: [], herdr_lifetime: "kept-turns-herdr" } } as unknown as Machine], (item) => item.pane_id);
+    const sent = Date.now() - 10 * WAITING_SEND_MS;
+    const taken = before.waitingKey("kept-turns", "taken");
+    const takenTurns = [assistant("earlier"), user("yes", sent + 200)];
+    readOn(before, taken, [assistant("earlier")], sent - 50);
+    before.rememberWaitingSend(taken, "yes", sent, before.waitingBaseline(taken, 0, sent));
+    before.rememberWaitingSend(taken, "yes", sent + 100, before.waitingBaseline(taken, 0, sent + 100));
+    before.restingSince(taken, sent + 300);
+    readOn(before, taken, takenTurns, sent + WAITING_SEND_MS + 100);
+    before.markUnanswered(taken, sent + WAITING_SEND_MS + 101);
+    const held = before.waitingKey("kept-turns", "held");
+    const heldTurns = [user("go", sent + 3_000), assistant("ok")];
+    readOn(before, held, heldTurns, sent);
+    before.rememberWaitingSend(held, "go", sent + 10, before.waitingBaseline(held, 0, sent + 10));
+    before.restingSince(held, sent + 20);
+    readOn(before, held, heldTurns, sent + WAITING_SEND_MS + 100);
+    before.markUnanswered(held, sent + WAITING_SEND_MS + 101);
+    const after = await tab.load("kept-turns-after");
+    after.currentWaitingSends(taken);
+    after.currentWaitingSends(held);
+    readOn(after, taken, takenTurns, sent + WAITING_SEND_MS + 500);
+    readOn(after, held, heldTurns, sent + WAITING_SEND_MS + 500);
+    expect(after.currentWaitingSends(taken).map((send) => [send.text, send.unanswered])).toEqual([["yes", true]]);
+    expect(after.currentWaitingSends(held).map((send) => [send.text, send.unanswered])).toEqual([["go", true]]);
   });
 
   it("keeps an Agy turn recorded before the send barred after a reload, though Agy dropped the send's icons", async () => {
-    const tab = openTab();
-    try {
-      const before = await tab.load("kept-agy-before");
-      paneLifetimes.observe([{ id: "kept-agy", snapshot: { panes: [], herdr_lifetime: "kept-agy-herdr" } } as unknown as Machine], (item) => item.pane_id);
-      const sent = Date.now() - 10 * WAITING_SEND_MS;
-      const held = before.waitingKey("kept-agy", "held");
-      const heldTurns = [user("go", sent + 3_000), assistant("ok")];
-      readOn(before, held, heldTurns, sent, "agy-transcript");
-      before.rememberWaitingSend(held, "\uE0A0 go", sent + 10, before.waitingBaseline(held, 0, sent + 10));
-      before.restingSince(held, sent + 20);
-      readOn(before, held, heldTurns, sent + WAITING_SEND_MS + 100, "agy-transcript");
-      before.markUnanswered(held, sent + WAITING_SEND_MS + 101);
-      const after = await tab.load("kept-agy-after");
-      after.currentWaitingSends(held);
-      readOn(after, held, heldTurns, sent + WAITING_SEND_MS + 500, "agy-transcript");
-      expect(after.currentWaitingSends(held).map((send) => [send.text, send.unanswered])).toEqual([["\uE0A0 go", true]]);
-    } finally { Reflect.deleteProperty(globalThis, "sessionStorage"); }
+    using tab = openTab();
+    const before = await tab.load("kept-agy-before");
+    paneLifetimes.observe([{ id: "kept-agy", snapshot: { panes: [], herdr_lifetime: "kept-agy-herdr" } } as unknown as Machine], (item) => item.pane_id);
+    const sent = Date.now() - 10 * WAITING_SEND_MS;
+    const held = before.waitingKey("kept-agy", "held");
+    const heldTurns = [user("go", sent + 3_000), assistant("ok")];
+    readOn(before, held, heldTurns, sent, "agy-transcript");
+    before.rememberWaitingSend(held, "\uE0A0 go", sent + 10, before.waitingBaseline(held, 0, sent + 10));
+    before.restingSince(held, sent + 20);
+    readOn(before, held, heldTurns, sent + WAITING_SEND_MS + 100, "agy-transcript");
+    before.markUnanswered(held, sent + WAITING_SEND_MS + 101);
+    const after = await tab.load("kept-agy-after");
+    after.currentWaitingSends(held);
+    readOn(after, held, heldTurns, sent + WAITING_SEND_MS + 500, "agy-transcript");
+    expect(after.currentWaitingSends(held).map((send) => [send.text, send.unanswered])).toEqual([["\uE0A0 go", true]]);
   });
 
   it("keeps the sends read back after a reload through a lost connection, before the page knows the PC's herdr", async () => {
-    const tab = openTab();
+    using tab = openTab();
     const machine = "kept-offline";
-    try {
-      const before = await tab.load("kept-offline-before");
-      const key = before.waitingKey(machine, "w1:p1");
-      unanswered(before, machine, key, "said before the reload", Date.now() - WAITING_SEND_MS);
-      const kept = new Map(tab.items);
-      paneLifetimes.observe([{ id: machine, snapshot: { panes: [] } } as unknown as Machine], (item) => item.pane_id);
-      for (const [name, value] of kept) tab.items.set(name, value);
-      const after = await tab.load("kept-offline-after");
-      expect(after.currentWaitingSends(key)).toEqual([]);
-      after.settleWaitingSends(key, [], Date.now(), true);
-      after.clearMachineWaitingSends(machine);
-      paneLifetimes.observe([{ id: machine, snapshot: { panes: [], herdr_lifetime: `${machine}-herdr` } } as unknown as Machine], (item) => item.pane_id);
-      expect(after.currentWaitingSends(key).map((send) => [send.text, send.unanswered])).toEqual([["said before the reload", true]]);
-    } finally { Reflect.deleteProperty(globalThis, "sessionStorage"); }
+    const before = await tab.load("kept-offline-before");
+    const key = before.waitingKey(machine, "w1:p1");
+    unanswered(before, machine, key, "said before the reload", Date.now() - WAITING_SEND_MS);
+    const kept = new Map(tab.items);
+    paneLifetimes.observe([{ id: machine, snapshot: { panes: [] } } as unknown as Machine], (item) => item.pane_id);
+    for (const [name, value] of kept) tab.items.set(name, value);
+    const after = await tab.load("kept-offline-after");
+    expect(after.currentWaitingSends(key)).toEqual([]);
+    after.settleWaitingSends(key, [], Date.now(), true);
+    after.clearMachineWaitingSends(machine);
+    paneLifetimes.observe([{ id: machine, snapshot: { panes: [], herdr_lifetime: `${machine}-herdr` } } as unknown as Machine], (item) => item.pane_id);
+    expect(after.currentWaitingSends(key).map((send) => [send.text, send.unanswered])).toEqual([["said before the reload", true]]);
   });
 
   it("lets a replaced herdr's waiting sends go: the new herdr gives the same pane ids to other panes", () => {
     const roster = (lifetime: string) => [{ id: "local", snapshot: { panes: [], herdr_lifetime: lifetime } } as unknown as Machine];
-    const key = waitingKey("local", "w1:p1");
-    try {
-      paneLifetimes.observe(roster("waiting-herdr-a"), (item) => item.pane_id);
-      rememberWaitingSend(key, "deploy it", Date.now());
-      paneLifetimes.observe(roster("waiting-herdr-b"), (item) => item.pane_id);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    paneLifetimes.observe(roster("waiting-herdr-a"), (item) => item.pane_id);
+    rememberWaitingSend(key, "deploy it", Date.now());
+    paneLifetimes.observe(roster("waiting-herdr-b"), (item) => item.pane_id);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
   it("bounds an unshown earlier turn by the newest turn the chat showed, the agent's included", () => {
-    const key = waitingKey("local", "assistant-latest");
-    try {
-      const shownTurns = [user("earlier", 1_000), { ...assistant("answer"), ts: new Date(100_000).toISOString() }];
-      settleWaitingSends(key, shownTurns, 101_000, true);
-      rememberWaitingSend(key, "yes", 151_123, waitingBaseline(key));
-      settleWaitingSends(key, [...shownTurns, user("yes", 150_123)], 152_000, true);
-      expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["yes"]);
-      settleWaitingSends(key, [...shownTurns, user("yes", 150_123), user("yes", 151_500)], 153_000, true);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    const shownTurns = [user("earlier", 1_000), { ...assistant("answer"), ts: new Date(100_000).toISOString() }];
+    settleWaitingSends(key, shownTurns, 101_000, true);
+    rememberWaitingSend(key, "yes", 151_123, waitingBaseline(key));
+    settleWaitingSends(key, [...shownTurns, user("yes", 150_123)], 152_000, true);
+    expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["yes"]);
+    settleWaitingSends(key, [...shownTurns, user("yes", 150_123), user("yes", 151_500)], 153_000, true);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
   it("settles the first message of an empty chat whatever the browser's clock says", () => {
-    const key = waitingKey("local", "empty-chat");
-    const pc = Date.parse("2026-10-29T10:00:00Z");
-    try {
-      settleWaitingSends(key, [], pc + 60_000, true);
-      rememberWaitingSend(key, "first", pc + 60_500, waitingBaseline(key));
-      settleWaitingSends(key, [user("first", pc + 900)], pc + 61_000, true);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    settleWaitingSends(key, [], pc + 60_000, true);
+    rememberWaitingSend(key, "first", pc + 60_500, waitingBaseline(key));
+    settleWaitingSends(key, [user("first", pc + 900)], pc + 61_000, true);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
   it("keeps the time the chat first showed its turns: settling again for the waiting list is no new read", () => {
-    const key = waitingKey("local", "unchanged-read");
-    try {
-      settleWaitingSends(key, [user("earlier", 1_000)], 1_500, true);
-      rememberWaitingSend(key, "first follow-up", 3_000, waitingBaseline(key));
-      settleWaitingSends(key, [user("earlier", 1_000)], 3_200, true);
-      rememberWaitingSend(key, "repeat", 3_300, waitingBaseline(key));
-      settleWaitingSends(key, [user("earlier", 1_000), user("repeat", 2_037)], 3_400, true);
-      expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["first follow-up", "repeat"]);
-    } finally { forgetWaitingSends(key); }
+    settleWaitingSends(key, [user("earlier", 1_000)], 1_500, true);
+    rememberWaitingSend(key, "first follow-up", 3_000, waitingBaseline(key));
+    settleWaitingSends(key, [user("earlier", 1_000)], 3_200, true);
+    rememberWaitingSend(key, "repeat", 3_300, waitingBaseline(key));
+    settleWaitingSends(key, [user("earlier", 1_000), user("repeat", 2_037)], 3_400, true);
+    expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["first follow-up", "repeat"]);
   });
 
   it("settles a send by its own turn when the transcript keeps whole seconds", () => {
-    const key = waitingKey("local", "whole-seconds");
-    try {
-      settleWaitingSends(key, [user("earlier", 1_000)], 1_500, true);
-      rememberWaitingSend(key, "next", 2_500, waitingBaseline(key));
-      settleWaitingSends(key, [user("earlier", 1_000), user("next", 2_000)], 2_700, true);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    settleWaitingSends(key, [user("earlier", 1_000)], 1_500, true);
+    rememberWaitingSend(key, "next", 2_500, waitingBaseline(key));
+    settleWaitingSends(key, [user("earlier", 1_000), user("next", 2_000)], 2_700, true);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
-  it("settles a whole-second turn for a send made before the chat's first read on the turn itself when nothing was written after it", () => {
-    const key = waitingKey("local", "whole-seconds-first-read");
-    const second = Date.parse("2026-10-29T10:00:02Z");
-    try {
-      rememberWaitingSend(key, "next", second + 500, waitingBaseline(key));
-      settleWaitingSends(key, [user("earlier", second - 60_000), user("next", second)], second + 800, true);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+  const sameSecond = { ...assistant("ok"), ts: new Date(second).toISOString() };
+  const later = { ...assistant("more"), ts: new Date(second + 1_000).toISOString() };
+
+  it.each([1, 500, 999])("accepts a final whole-second match on the first read (offset %i ms)", offset => {
+    const text = "check 한😀 now";
+    rememberWaitingSend(key, text, second + offset, waitingBaseline(key));
+    const turns = offset === 500 ? [user("earlier", second - 60_000), user(text, second)] : [user(text, second)];
+    settleWaitingSends(key, turns, second + offset + 1, true);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
-  it("keeps a send made before the chat's first read waiting past a same-second turn with an undated turn after it", () => {
-    const key = waitingKey("local", "whole-seconds-first-read-undated");
-    const second = Date.parse("2026-10-29T10:00:02Z");
-    try {
-      rememberWaitingSend(key, "next", second + 500, waitingBaseline(key));
-      settleWaitingSends(key, [user("next", second), { ...assistant("ok"), ts: null }], second + 800, true);
-      expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["next"]);
-    } finally { forgetWaitingSends(key); }
+  it.each([
+    ["undated", { ...assistant("ok"), ts: null }],
+    ["in the same second", sameSecond],
+  ] as const)("waits when the first read has another turn %s after the match", (_when, reply) => {
+    const turns = [user("next", second), reply];
+    rememberWaitingSend(key, "next", second + 500, waitingBaseline(key));
+    settleWaitingSends(key, turns, second + 800, true);
+    expect(currentWaitingSends(key).map(send => send.text)).toEqual(["next"]);
+    settleWaitingSends(key, [...turns, later], second + 1_400, true);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
-  it("settles a whole-second turn for a send made before the chat's first read once a turn after it is in a later second", () => {
-    const key = waitingKey("local", "whole-seconds-first-read-answered");
-    const second = Date.parse("2026-10-29T10:00:02Z");
-    const sameSecond = { ...assistant("done"), ts: new Date(second).toISOString() };
-    const later = { ...assistant("more"), ts: new Date(second + 1_000).toISOString() };
-    try {
-      rememberWaitingSend(key, "next", second + 500, waitingBaseline(key));
-      settleWaitingSends(key, [user("next", second), sameSecond], second + 800, true);
-      expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["next"]);
-      settleWaitingSends(key, [user("next", second), sameSecond, later], second + 1_400, true);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
-  });
-
-  it("keeps a new send waiting before the first read when only an older identical turn of the same second is there", () => {
-    const key = waitingKey("local", "unread-second-send");
-    const second = Date.parse("2026-10-29T10:00:02Z");
-    const older = [user("repeat", second), { ...assistant("ok"), ts: new Date(second).toISOString() }];
-    try {
-      rememberWaitingSend(key, "repeat", second + 700, waitingBaseline(key));
-      settleWaitingSends(key, older, second + 800, true);
-      expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["repeat"]);
-      settleWaitingSends(key, [...older, user("repeat", second), { ...assistant("ok"), ts: new Date(second + 1_000).toISOString() }], second + 1_400, true);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
-  });
-
-  it("keeps a send the PC stamped before the chat's first read waiting past an older identical turn of the stamp's second", () => {
-    const key = waitingKey("local", "unread-second-stamped");
-    const second = Date.parse("2026-10-29T10:00:02Z");
-    const older = [user("repeat", second), { ...assistant("ok"), ts: new Date(second).toISOString() }];
-    try {
-      rememberWaitingSend(key, "repeat", second + 700, stampedBaseline(waitingBaseline(key), new Date(second + 700).toISOString(), second + 700));
-      settleWaitingSends(key, older, second + 800, true);
-      expect(currentWaitingSends(key).map((send) => send.text)).toEqual(["repeat"]);
-      settleWaitingSends(key, [...older, user("repeat", second), { ...assistant("ok"), ts: new Date(second + 1_000).toISOString() }], second + 1_400, true);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+  it.each([false, true])("ignores a previous identical exchange in the same second on the first read (stamped %p)", stamped => {
+    const earlier = [user("repeat", second), sameSecond];
+    const at = second + 700;
+    const baseline = waitingBaseline(key);
+    rememberWaitingSend(key, "repeat", at, stamped ? stampedBaseline(baseline, new Date(at).toISOString(), at) : baseline);
+    settleWaitingSends(key, earlier, second + 800, true);
+    expect(currentWaitingSends(key).map(send => send.text)).toEqual(["repeat"]);
+    settleWaitingSends(key, [...earlier, user("repeat", second), later], second + 1_400, true);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
   it("settles a stamped send after the chat's read by its own whole-second turn though the answer began in that second", () => {
-    const key = waitingKey("local", "read-second-stamped");
-    const second = Date.parse("2026-10-29T10:00:02Z");
     const earlier = user("earlier", second - 60_000);
-    try {
-      settleWaitingSends(key, [earlier], second, true);
-      // stamped at 02.400, written at 02.600 and answered from 02.800: Grok keeps both as 02
-      rememberWaitingSend(key, "next", second + 400, stampedBaseline(waitingBaseline(key), new Date(second + 400).toISOString(), second + 400));
-      settleWaitingSends(key, [earlier, user("next", second), { ...assistant("ok"), ts: new Date(second).toISOString() }], second + 900, true);
-      expect(currentWaitingSends(key)).toEqual([]);
-    } finally { forgetWaitingSends(key); }
+    settleWaitingSends(key, [earlier], second, true);
+    // stamped at 02.400, written at 02.600 and answered from 02.800: Grok keeps both as 02
+    rememberWaitingSend(key, "next", second + 400, stampedBaseline(waitingBaseline(key), new Date(second + 400).toISOString(), second + 400));
+    settleWaitingSends(key, [earlier, user("next", second), sameSecond], second + 900, true);
+    expect(currentWaitingSends(key)).toEqual([]);
   });
 
   it("drops every waiting send of a PC whose connection went, and only that PC's", () => {
@@ -883,14 +720,11 @@ describe("waitingText", () => {
   });
 
   it("keeps a chat's baseline while it remounts empty before its read", () => {
-    const key = waitingKey("local", "remounted");
-    try {
-      settleWaitingSends(key, [user("earlier", 1_000)], 3_000, true);
-      const baseline = waitingBaseline(key);
-      settleWaitingSends(key, [], 9_000, false);
-      settleWaitingSends(key, [user("earlier", 1_000)], 9_100, true);
-      expect(waitingBaseline(key)).toEqual(baseline);
-    } finally { forgetWaitingSends(key); }
+    settleWaitingSends(key, [user("earlier", 1_000)], 3_000, true);
+    const baseline = waitingBaseline(key);
+    settleWaitingSends(key, [], 9_000, false);
+    settleWaitingSends(key, [user("earlier", 1_000)], 9_100, true);
+    expect(waitingBaseline(key)).toEqual(baseline);
   });
 
   it("forgets a replaced transcript's baseline before the next send", () => {
@@ -909,10 +743,7 @@ describe("waitingText", () => {
   });
 
   it("records no baseline for a chat that has not read its transcript", () => {
-    const key = waitingKey("local", "unread");
-    try {
-      settleWaitingSends(key, [], 1_000, false);
-      expect(waitingBaseline(key)).toBeNull();
-    } finally { forgetWaitingSends(key); }
+    settleWaitingSends(key, [], 1_000, false);
+    expect(waitingBaseline(key)).toBeNull();
   });
 });

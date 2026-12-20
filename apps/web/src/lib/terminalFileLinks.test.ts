@@ -28,6 +28,12 @@ describe("hyperlinkFilter", () => {
     expect(underlined(term, 0, 30)).toBe("0".repeat(30));
     expect(underlined(term, 1, 30)).toBe("0".repeat(30));
     expect(term.buffer.active.getLine(0)?.translateToString(true).trimEnd()).toBe(" M .gitignore");
+    // End the last open panel, then repeat with explicit OSC 8 ids, including punctuation.
+    expect(term.filter.handler(";")).toBe(false);
+    for (const id of ["a", "Z_7-", "1234567890"]) {
+      expect(term.filter.handler(`id=${id};omo-panel:${id}`)).toBe(true);
+      expect(term.filter.handler(";")).toBe(false);
+    }
   });
 
   it("keeps the links it opens, and an SGR underline", async () => {

@@ -99,6 +99,7 @@ describe("highlightNow", () => {
     expect(text(highlight("a\n\n", "ts"))).toEqual(["a", "", ""]);
   });
   it("splits CRLF without keeping the carriage return", () => {
+    expect(normalizeCode("a\r\n한😀\n\r\n\t  \r\n")).toBe("a\n한😀\n\n\t  \n");
     expect(text(highlight("a\r\nb", "ts"))).toEqual(["a", "b"]);
   });
   it("reads a class name as a type and a function's name as a function", () => {

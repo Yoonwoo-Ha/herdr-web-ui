@@ -318,6 +318,8 @@ describe("a subagent's hand-back through the page reader (#3658)", () => {
   for (const [order, between] of [["a prompt", () => [user("next"), assistant([{ type: "text", text: "On it." }], "end_turn")]], ["another session's message", () => [peerSays]]] as const) {
     it(`pairs a hand-back with its notification only within one turn, warm as cold, with ${order} between them`, () => {
       const { handback, ended, pointer } = handbackRecords();
+      const queued = parseClaudeTranscript(jsonl(user("Price it"), handback, ...between(), enqueue(ended)));
+      expect(tasks(queued).map((task) => task.result)).toEqual([pointer.trim()]);
       const root = mkdtempSync(join(tmpdir(), "ovis-handback-page-")); roots.push(root);
       const path = join(root, "session.jsonl");
       const head = [user("Price it"), assistant([{ type: "text", text: "Started." }], "end_turn")];

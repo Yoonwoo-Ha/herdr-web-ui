@@ -99,30 +99,26 @@ it("withholds an immediate prompt when target confirmation outlasts the submit d
   pane = { agent: "codex", argv: ["codex"] };
   screens.visible = "› Ask Codex to do anything\n";
   const start = Date.now();
-  const clock = spyOn(Date, "now").mockReturnValue(start);
+  using clock = spyOn(Date, "now").mockReturnValue(start);
   const send = createSubmitText({
     options: {}, lastTyped: new Map(), attachments: new Map(), terminalAttach: async () => false,
     SUBMIT_DEADLINE_MS: 1000, TYPED_SETTLE_MS: 0, DRAFT_CLEAR_WAIT_MS: 0, DRAFT_CLEAR_POLL_MS: 0, SUBMIT_DELAY_MS: 0,
   });
-  try {
-    const confirm = async () => { clock.mockReturnValue(start + 1001); return true; };
-    const message = "/tmp/picture.png";
-    await expect(send("w:p1", message, message, start, false, undefined, {
-      writer: { kind: "ovis", source: "composer", targetGuard: { confirm } },
-    })).rejects.toMatchObject({ code: "submit_timeout" });
-    expect(prompted()).toBe(false);
-  } finally { clock.mockRestore(); }
+  const confirm = async () => { clock.mockReturnValue(start + 1001); return true; };
+  const message = "/tmp/picture.png";
+  await expect(send("w:p1", message, message, start, false, undefined, {
+    writer: { kind: "ovis", source: "composer", targetGuard: { confirm } },
+  })).rejects.toMatchObject({ code: "submit_timeout" });
+  expect(prompted()).toBe(false);
 });
 
 it("only sends an immediate agy message while the same conversation is selected", async () => {
   pane = { agent: "agy", argv: ["agy"] };
-  const owner = spyOn(agy, "agySelection").mockResolvedValueOnce("first").mockResolvedValue("second");
-  try {
-    expect((await refused()).code).toBe("pending_target_changed");
-    expect(prompted()).toBe(false);
-    await submit();
-    expect(prompted()).toBe(true);
-  } finally { owner.mockRestore(); }
+  using _owner = spyOn(agy, "agySelection").mockResolvedValueOnce("first").mockResolvedValue("second");
+  expect((await refused()).code).toBe("pending_target_changed");
+  expect(prompted()).toBe(false);
+  await submit();
+  expect(prompted()).toBe(true);
 });
 
 it("rejects stale targets and never degrades a selected send to a pane-only prompt", async () => {
@@ -162,26 +158,21 @@ it("keeps the selected Codex thread through admission and never pastes if the da
   let runtime = "original";
   let replace = false;
   const turns: string[] = [];
-  const status = spyOn(codex, "servedStatus").mockReturnValue({ threadId: "selected", model: null, context: null });
-  const turn = spyOn(codex, "servedTurn").mockImplementation(async (_pane, threadId, _text, _clientId, mayWrite) => {
+  using status = spyOn(codex, "servedStatus").mockReturnValue({ threadId: "selected", model: null, context: null });
+  using _turn = spyOn(codex, "servedTurn").mockImplementation(async (_pane, threadId, _text, _clientId, mayWrite) => {
     if (replace) runtime = "new";
     if (!mayWrite()) return "unsent";
     turns.push(threadId);
     return { turn: "started", over: Promise.resolve(true) };
   });
-  try {
-    await submit(target, () => runtime);
-    replace = true;
-    await expect(submit(target, () => runtime)).rejects.toMatchObject({ code: "pending_target_changed" });
-    runtime = "original";
-    status.mockReturnValue({ threadId: "other", model: null, context: null });
-    await expect(submit(target, () => runtime)).rejects.toMatchObject({ code: "session_target_unsupported" });
-    expect(turns).toEqual(["selected"]);
-    expect(prompted()).toBe(false);
-  } finally {
-    status.mockRestore();
-    turn.mockRestore();
-  }
+  await submit(target, () => runtime);
+  replace = true;
+  await expect(submit(target, () => runtime)).rejects.toMatchObject({ code: "pending_target_changed" });
+  runtime = "original";
+  status.mockReturnValue({ threadId: "other", model: null, context: null });
+  await expect(submit(target, () => runtime)).rejects.toMatchObject({ code: "session_target_unsupported" });
+  expect(turns).toEqual(["selected"]);
+  expect(prompted()).toBe(false);
 });
 
 it.each(["hello", "/plan"])("checks the Codex selection when %s leaves for the server", async text => {
@@ -198,30 +189,23 @@ it.each(["hello", "/plan"])("checks the Codex selection when %s leaves for the s
     writes.push(threadId);
     return true;
   };
-  const status = spyOn(codex, "servedStatus").mockReturnValue({ threadId: "thread", model: null, context: null });
-  const selected = spyOn(codex, "servedSelection").mockImplementation(() => ({ threadId: "thread", selection }));
-  const turn = spyOn(codex, "servedTurn").mockImplementation(async (_pane, thread, _text, _id, mayWrite) =>
+  using status = spyOn(codex, "servedStatus").mockReturnValue({ threadId: "thread", model: null, context: null });
+  using _selected = spyOn(codex, "servedSelection").mockImplementation(() => ({ threadId: "thread", selection }));
+  using _turn = spyOn(codex, "servedTurn").mockImplementation(async (_pane, thread, _text, _id, mayWrite) =>
     write(thread, mayWrite) ? { turn: "started", over: Promise.resolve(true) } : "unsent");
-  const plan = spyOn(codex, "servedPlan").mockImplementation(async (_pane, thread, mayWrite) =>
+  using _plan = spyOn(codex, "servedPlan").mockImplementation(async (_pane, thread, mayWrite) =>
     write(thread, mayWrite) ? "applied" : "unsent");
-  try {
-    await submit(target, () => "runtime", text);
-    status.mockImplementationOnce(() => {
-      pane = { agent: "codex", argv: ["codex"] };
-      return { threadId: "thread", model: null, context: null };
-    });
-    await expect(submit(target, () => "runtime", text)).rejects.toMatchObject({ code: "pending_target_changed" });
-    pane = { agent: "codex", argv: ["codex"], session };
-    replace = true;
-    await expect(submit(target, () => "runtime", text)).rejects.toMatchObject({ code: "pending_target_changed" });
-    expect(writes).toEqual(["thread"]);
-    expect(prompted()).toBe(false);
-  } finally {
-    status.mockRestore();
-    selected.mockRestore();
-    turn.mockRestore();
-    plan.mockRestore();
-  }
+  await submit(target, () => "runtime", text);
+  status.mockImplementationOnce(() => {
+    pane = { agent: "codex", argv: ["codex"] };
+    return { threadId: "thread", model: null, context: null };
+  });
+  await expect(submit(target, () => "runtime", text)).rejects.toMatchObject({ code: "pending_target_changed" });
+  pane = { agent: "codex", argv: ["codex"], session };
+  replace = true;
+  await expect(submit(target, () => "runtime", text)).rejects.toMatchObject({ code: "pending_target_changed" });
+  expect(writes).toEqual(["thread"]);
+  expect(prompted()).toBe(false);
 });
 
 it("ends a Codex command on its own server's answer, has the queue wait for a turn it starts, and types only one the server never took", async () => {
@@ -234,9 +218,9 @@ it("ends a Codex command on its own server's answer, has the queue wait for a tu
   const taken: string[] = [];
   let uncertain = 0;
   const send = (text: string) => submit(undefined, undefined, text, () => { uncertain++; });
-  const status = spyOn(codex, "servedStatus").mockReturnValue({ threadId: "thread", model: null, context: null });
-  const selected = spyOn(codex, "servedSelection").mockReturnValue(chosen);
-  const connection = spyOn(codex, "servedConnection").mockReturnValue({
+  using _status = spyOn(codex, "servedStatus").mockReturnValue({ threadId: "thread", model: null, context: null });
+  using _selected = spyOn(codex, "servedSelection").mockReturnValue(chosen);
+  using _connection = spyOn(codex, "servedConnection").mockReturnValue({
     selection: () => chosen, confirmsSelection: async () => true,
     command: async (route: CodexCommand, mayWrite: () => boolean): Promise<CommandAnswer> => {
       if (!mayWrite()) return "unsent";
@@ -244,43 +228,34 @@ it("ends a Codex command on its own server's answer, has the queue wait for a tu
       return answers.shift() ?? "unknown";
     },
   } as unknown as codex.Connection);
-  const evidence = spyOn(commandSends, "noteCommandEvidence");
-  try {
-    expect(await send("/status")).toBeUndefined();
-    expect(evidence.mock.calls.at(-1)?.[2]).toMatchObject({ kind: "native", resultText: "State: idle" });
-    // a bare /review has no bare form in the plain catalog: it still goes to the server, never to the TUI's picker
-    expect(await send("/review")).toEqual({ over });
-    await expect(send("/rename mine")).rejects.toMatchObject({ code: "timeout" });
-    expect(uncertain).toBe(1);
-    // Codex refused it: nothing ran, so it is neither typed nor left uncertain, and its reason is said
-    const refused = await send("/review").catch((error: unknown) => error);
-    expect(refused).toMatchObject({ code: "agent_refused" });
-    expect(String((refused as Error).message)).toContain("thread not found: thread");
-    expect(uncertain).toBe(1);
-    await expect(send("/goal clear")).rejects.toMatchObject({ code: "pending_target_changed" });
-    expect(prompted()).toBe(false);
-    await send("/rename mine");
-    expect(prompted()).toBe(true);
-    expect(taken).toEqual(["status", "review", "rename", "review", "goal", "rename"]);
-  } finally {
-    status.mockRestore();
-    selected.mockRestore();
-    connection.mockRestore();
-    evidence.mockRestore();
-  }
+  using evidence = spyOn(commandSends, "noteCommandEvidence");
+  expect(await send("/status")).toBeUndefined();
+  expect(evidence.mock.calls.at(-1)?.[2]).toMatchObject({ kind: "native", resultText: "State: idle" });
+  // a bare /review has no bare form in the plain catalog: it still goes to the server, never to the TUI's picker
+  expect(await send("/review")).toEqual({ over });
+  await expect(send("/rename mine")).rejects.toMatchObject({ code: "timeout" });
+  expect(uncertain).toBe(1);
+  // Codex refused it: nothing ran, so it is neither typed nor left uncertain, and its reason is said
+  const refused = await send("/review").catch((error: unknown) => error);
+  expect(refused).toMatchObject({ code: "agent_refused" });
+  expect(String((refused as Error).message)).toContain("thread not found: thread");
+  expect(uncertain).toBe(1);
+  await expect(send("/goal clear")).rejects.toMatchObject({ code: "pending_target_changed" });
+  expect(prompted()).toBe(false);
+  await send("/rename mine");
+  expect(prompted()).toBe(true);
+  expect(taken).toEqual(["status", "review", "rename", "review", "goal", "rename"]);
 });
 
 it("holds an unpinned send once the pane no longer shows the thread its server named", async () => {
   pane = { agent: "codex", argv: ["codex"] };
   screens.visible = recorded("codex-0.167.0/composer-ultra-empty-100.ansi");
-  const status = spyOn(codex, "servedStatus").mockImplementation(() => {
+  using _status = spyOn(codex, "servedStatus").mockImplementation(() => {
     pane.session = { agent: "codex", source: "herdr:codex", kind: "id", value: "other" };
     return { threadId: "original", model: null, context: null };
   });
-  try {
-    await expect(submit()).rejects.toMatchObject({ code: "pending_target_changed" });
-    expect(prompted()).toBe(false);
-  } finally { status.mockRestore(); }
+  await expect(submit()).rejects.toMatchObject({ code: "pending_target_changed" });
+  expect(prompted()).toBe(false);
 });
 
 it.each(["disconnect", "return"])("refuses immediate Codex fallback after a peer %s", async change => {
@@ -288,21 +263,15 @@ it.each(["disconnect", "return"])("refuses immediate Codex fallback after a peer
   pane = { agent: "codex", argv: ["codex"], session };
   screens.visible = recorded("codex-0.167.0/composer-ultra-empty-100.ansi");
   let selection: string | null = "first";
-  const status = spyOn(codex, "servedStatus").mockReturnValue({ threadId: "thread", model: null, context: null });
-  const selected = spyOn(codex, "servedSelection").mockImplementation(() => selection ? { threadId: "thread", selection } : null);
-  const turn = spyOn(codex, "servedTurn").mockImplementation(async () => {
+  using _status = spyOn(codex, "servedStatus").mockReturnValue({ threadId: "thread", model: null, context: null });
+  using _selected = spyOn(codex, "servedSelection").mockImplementation(() => selection ? { threadId: "thread", selection } : null);
+  using turn = spyOn(codex, "servedTurn").mockImplementation(async () => {
     selection = change === "return" ? "resumed" : null;
     return "unsent";
   });
-  try {
-    await expect(submit()).rejects.toMatchObject({ code: "pending_target_changed" });
-    expect(turn).toHaveBeenCalledTimes(1);
-    expect(prompted()).toBe(false);
-  } finally {
-    status.mockRestore();
-    selected.mockRestore();
-    turn.mockRestore();
-  }
+  await expect(submit()).rejects.toMatchObject({ code: "pending_target_changed" });
+  expect(turn).toHaveBeenCalledTimes(1);
+  expect(prompted()).toBe(false);
 });
 
 it("never pastes a selected turn that Codex refused or did not acknowledge", async () => {
@@ -310,20 +279,14 @@ it("never pastes a selected turn that Codex refused or did not acknowledge", asy
   pane = { agent: "codex", argv: ["codex"], session };
   screens.visible = recorded("codex-0.167.0/composer-ultra-empty-100.ansi");
   const target = sessionBinding({ pane_id: "w:p1", terminal_id: "t1", agent: "codex", agent_session: session }, "runtime")!;
-  const status = spyOn(codex, "servedStatus").mockReturnValue({ threadId: "thread", model: null, context: null });
-  const selected = spyOn(codex, "servedSelection").mockReturnValue({ threadId: "thread", selection: "first" });
-  const turn = spyOn(codex, "servedTurn").mockResolvedValueOnce("unsent")
+  using _status = spyOn(codex, "servedStatus").mockReturnValue({ threadId: "thread", model: null, context: null });
+  using _selected = spyOn(codex, "servedSelection").mockReturnValue({ threadId: "thread", selection: "first" });
+  using turn = spyOn(codex, "servedTurn").mockResolvedValueOnce("unsent")
     .mockImplementationOnce(async (_pane, _thread, _text, _id, mayWrite) => mayWrite() ? "unknown" : "unsent");
-  try {
-    await expect(submit(target, () => "runtime")).rejects.toMatchObject({ code: "session_target_unsupported" });
-    await expect(submit(target, () => "runtime")).rejects.toMatchObject({ code: "submit_changed" });
-    expect(turn).toHaveBeenCalledTimes(2);
-    expect(prompted()).toBe(false);
-  } finally {
-    status.mockRestore();
-    selected.mockRestore();
-    turn.mockRestore();
-  }
+  await expect(submit(target, () => "runtime")).rejects.toMatchObject({ code: "session_target_unsupported" });
+  await expect(submit(target, () => "runtime")).rejects.toMatchObject({ code: "submit_changed" });
+  expect(turn).toHaveBeenCalledTimes(2);
+  expect(prompted()).toBe(false);
 });
 
 async function refused(): Promise<HerdrError> {

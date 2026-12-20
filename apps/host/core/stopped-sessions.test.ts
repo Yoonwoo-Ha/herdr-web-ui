@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tempFolders } from "../../../packages/protocol/fs-test-helpers.ts";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import { folderClaims, OFFER_KEPT_MS, STOPPED_GRACE_MS, STOPPED_SETTLE_MS, StoppedSessions, stoppedSessionsFile, type PaneNow, type StoppedSessionPorts } from "./stopped-sessions.ts";
@@ -10,8 +10,8 @@ const SEEN = 1_000_000;
 const pane = (pane_id: string, agent: string | null, cwd = `/work/${pane_id}`, extra: Partial<HerdrPane> = {}): HerdrPane =>
   ({ pane_id, workspace_id: "w1", tab_id: "t1", terminal_id: `term-${pane_id}`, revision: 1, focused: false, agent_status: "idle", agent, cwd, ...extra }) as HerdrPane;
 
-const dirs: string[] = [];
-afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+const newDir = tempFolders();
+afterEach(newDir.removeAll);
 
 /** Answers kept between two servers of one runtime: what one restored or set aside, the other offers no more. */
 const sharedClaims = () => {
@@ -22,8 +22,7 @@ const sharedClaims = () => {
 
 /** A runtime the test restarts by naming another lifetime, and the panes it shows meanwhile. */
 function runtime(claims = sharedClaims()) {
-  const dir = mkdtempSync(join(tmpdir(), "ovis-stopped-"));
-  dirs.push(dir);
+  const dir = newDir("ovis-stopped-");
   const state = {
     lifetime: "life-1",
     panes: [] as HerdrPane[],
@@ -275,8 +274,7 @@ describe("offers across restarts and servers", () => {
 
 describe("the claims every server of a runtime shares", () => {
   it("takes a pane once, and lets go of claims older than an offer is kept", () => {
-    const dir = mkdtempSync(join(tmpdir(), "ovis-claims-"));
-    dirs.push(dir);
+    const dir = newDir("ovis-claims-");
     const claims = folderClaims(() => join(dir, "claims"));
     expect([claims.claim("r1", "p1"), claims.claim("r1", "p1"), claims.answered("r1", "p1")]).toEqual([true, false, true]);
     mkdirSync(join(dir, "claims"), { recursive: true });

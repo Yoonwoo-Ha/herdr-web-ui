@@ -75,6 +75,10 @@ describe("sidebar agent pins", () => {
       { workspace: "other", children: [] },
     ];
     const split = (ids: string[]) => splitPinnedGroups(groups, ids, (id) => id);
+    const heads = [{ workspace: "second", children: ["wt3"] }, ...groups];
+    for (const order of [["repo", "second"], ["second", "repo"]]) {
+      expect(splitPinnedGroups(heads, order, id => id).pinned).toEqual(order.map(workspace => ({ workspace, children: [] })));
+    }
     expect(split([])).toEqual({ pinned: [], rest: groups });
     expect(split(["wt2", "other"])).toEqual({
       pinned: [{ workspace: "wt2", children: [] }, { workspace: "other", children: [] }],

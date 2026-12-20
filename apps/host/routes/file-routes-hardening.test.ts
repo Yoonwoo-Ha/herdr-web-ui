@@ -85,7 +85,7 @@ describe("shared file routes hardening (#6520)", () => {
     symlinkSync(join(outsideDir, "outside.txt"), leafLink);
     symlinkSync(outsideDir, dirLink);
 
-    const get = spyOn(herdr, "paneGet").mockImplementation(async (paneId) => ({
+    using _get = spyOn(herdr, "paneGet").mockImplementation(async (paneId) => ({
       pane_id: paneId,
       workspace_id: "w1",
       tab_id: "w1:t1",
@@ -93,28 +93,24 @@ describe("shared file routes hardening (#6520)", () => {
       agent_status: "idle",
     }) as unknown as Awaited<ReturnType<typeof herdr.paneGet>>);
 
-    try {
-      for (const rel of ["link-secret.txt", "link-dir/outside.txt", "../outside/outside.txt"]) {
-        const res = await fetch(url(`/api/fs/file?pane_id=w1:p1&path=${q(rel)}`));
-        expect(res.status).toBe(403);
-        const text = await res.text();
-        expect(text).not.toContain("OUTSIDE-SECRET");
-        assertNoAbsolutePath(text);
-      }
-
-      const dirRes = await fetch(url(`/api/workspace/directories?pane_id=w1:p1&path=link-dir`));
-      expect(dirRes.status).toBe(403);
-      assertNoAbsolutePath(await dirRes.text());
-    } finally {
-      get.mockRestore();
+    for (const rel of ["link-secret.txt", "link-dir/outside.txt", "../outside/outside.txt"]) {
+      const res = await fetch(url(`/api/fs/file?pane_id=w1:p1&path=${q(rel)}`));
+      expect(res.status).toBe(403);
+      const text = await res.text();
+      expect(text).not.toContain("OUTSIDE-SECRET");
+      assertNoAbsolutePath(text);
     }
+
+    const dirRes = await fetch(url(`/api/workspace/directories?pane_id=w1:p1&path=link-dir`));
+    expect(dirRes.status).toBe(403);
+    assertNoAbsolutePath(await dirRes.text());
   });
 
   it("refuses hardlinks (link count > 1) to a protected file", async () => {
     const hardlink = join(workspaceDir, "hardlinked-secret.txt");
     linkSync(join(stateDir, "secret.txt"), hardlink);
 
-    const get = spyOn(herdr, "paneGet").mockImplementation(async (paneId) => ({
+    using _get = spyOn(herdr, "paneGet").mockImplementation(async (paneId) => ({
       pane_id: paneId,
       workspace_id: "w1",
       tab_id: "w1:t1",
@@ -122,48 +118,40 @@ describe("shared file routes hardening (#6520)", () => {
       agent_status: "idle",
     }) as unknown as Awaited<ReturnType<typeof herdr.paneGet>>);
 
-    try {
-      const res = await fetch(url(`/api/fs/file?pane_id=w1:p1&path=hardlinked-secret.txt`));
-      expect(res.status).toBe(403);
-      const text = await res.text();
-      expect(text).not.toContain("STATE-SECRET");
-      assertNoAbsolutePath(text);
+    const res = await fetch(url(`/api/fs/file?pane_id=w1:p1&path=hardlinked-secret.txt`));
+    expect(res.status).toBe(403);
+    const text = await res.text();
+    expect(text).not.toContain("STATE-SECRET");
+    assertNoAbsolutePath(text);
 
-      const absRes = await fetch(url(`/api/fs/file?path=${q(hardlink)}`));
-      expect(absRes.status).toBe(403);
-      assertNoAbsolutePath(await absRes.text());
-    } finally {
-      get.mockRestore();
-    }
+    const absRes = await fetch(url(`/api/fs/file?path=${q(hardlink)}`));
+    expect(absRes.status).toBe(403);
+    assertNoAbsolutePath(await absRes.text());
   });
 
   it("refuses a workspace root that is itself a protected folder, its ancestor, or inside it", async () => {
-    const get = spyOn(herdr, "paneGet");
-    try {
-      for (const [label, cwd, rel] of [
-        ["stateDir", stateDir, "secret.txt"],
-        ["inside stateDir", join(stateDir, "nested"), "token.txt"],
-        ["ancestor of stateDir", root, "workspace/hello.txt"],
-      ] as const) {
-        get.mockImplementation(async (paneId) => ({
-          pane_id: paneId,
-          workspace_id: "w1",
-          tab_id: "w1:t1",
-          cwd,
-          agent_status: "idle",
-        }) as unknown as Awaited<ReturnType<typeof herdr.paneGet>>);
+    using get = spyOn(herdr, "paneGet");
+    for (const [label, cwd, rel] of [
+      ["stateDir", stateDir, "secret.txt"],
+      ["inside stateDir", join(stateDir, "nested"), "token.txt"],
+      ["ancestor of stateDir", root, "workspace/hello.txt"],
+    ] as const) {
+      get.mockImplementation(async (paneId) => ({
+        pane_id: paneId,
+        workspace_id: "w1",
+        tab_id: "w1:t1",
+        cwd,
+        agent_status: "idle",
+      }) as unknown as Awaited<ReturnType<typeof herdr.paneGet>>);
 
-        const res = await fetch(url(`/api/fs/file?pane_id=w1:p1&path=${q(rel)}`));
-        expect([label, res.status]).toEqual([label, 403]);
-        assertNoAbsolutePath(await res.text());
-      }
-    } finally {
-      get.mockRestore();
+      const res = await fetch(url(`/api/fs/file?pane_id=w1:p1&path=${q(rel)}`));
+      expect([label, res.status]).toEqual([label, 403]);
+      assertNoAbsolutePath(await res.text());
     }
   });
 
   it("refuses config directly under a workspace root that is itself .git", async () => {
-    const get = spyOn(herdr, "paneGet").mockImplementation(async (paneId) => ({
+    using _get = spyOn(herdr, "paneGet").mockImplementation(async (paneId) => ({
       pane_id: paneId,
       workspace_id: "w1",
       tab_id: "w1:t1",
@@ -171,15 +159,11 @@ describe("shared file routes hardening (#6520)", () => {
       agent_status: "idle",
     }) as unknown as Awaited<ReturnType<typeof herdr.paneGet>>);
 
-    try {
-      const res = await fetch(url(`/api/fs/file?pane_id=w1:p1&path=config`));
-      expect(res.status).toBe(403);
-      const text = await res.text();
-      expect(text).not.toContain("repositoryformatversion");
-      assertNoAbsolutePath(text);
-    } finally {
-      get.mockRestore();
-    }
+    const res = await fetch(url(`/api/fs/file?pane_id=w1:p1&path=config`));
+    expect(res.status).toBe(403);
+    const text = await res.text();
+    expect(text).not.toContain("repositoryformatversion");
+    assertNoAbsolutePath(text);
   });
 
   it.skipIf(process.platform === "win32")("refuses a FIFO leaf without blocking", async () => {

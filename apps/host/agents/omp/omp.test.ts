@@ -721,33 +721,29 @@ describe("an omp pane's chat", () => {
       const continued = storeTranscript(pane.cwd!);
       listing = listed([continued]);
       const asked = Date.now() - 60_000;
-      const now = spyOn(Date, "now").mockReturnValue(asked);
-      try {
-        const known = await herdr.paneProcessInfo(pane.pane_id);
-        now.mockReturnValue(asked + 60_000);
-        const heldBy = async () => {
-          clock += 10_000;
-          const route = await ompPaneRoute(pane.pane_id, known);
-          return route === null || route === "unproved" ? null : ompRouteTranscript(await ompHeldOpen(route, true), pane.cwd!);
-        };
-        startOf = (asking) => asking === pid ? BigInt(asked + 30_000) * 1000n : null;
-        expect(await heldBy()).toBeNull();
-        startOf = (asking) => asking === pid ? BigInt(asked - 30_000) * 1000n : null;
-        expect(await heldBy()).toBe(continued);
-      } finally { now.mockRestore(); }
+      using now = spyOn(Date, "now").mockReturnValue(asked);
+      const known = await herdr.paneProcessInfo(pane.pane_id);
+      now.mockReturnValue(asked + 60_000);
+      const heldBy = async () => {
+        clock += 10_000;
+        const route = await ompPaneRoute(pane.pane_id, known);
+        return route === null || route === "unproved" ? null : ompRouteTranscript(await ompHeldOpen(route, true), pane.cwd!);
+      };
+      startOf = (asking) => asking === pid ? BigInt(asked + 30_000) * 1000n : null;
+      expect(await heldBy()).toBeNull();
+      startOf = (asking) => asking === pid ? BigInt(asked - 30_000) * 1000n : null;
+      expect(await heldBy()).toBe(continued);
     });
 
     it("refuses a process that started in the very instant herdr was asked", async () => {
       const continued = storeTranscript(pane.cwd!);
       listing = listed([continued]);
       const asked = Date.now();
-      const now = spyOn(Date, "now").mockReturnValue(asked);
-      try {
-        startOf = (asking) => asking === pid ? BigInt(asked) * 1000n : null;
-        expect(await held()).toBeNull();
-        startOf = (asking) => asking === pid ? BigInt(asked) * 1000n - 1n : null;
-        expect(await held()).toBe(continued);
-      } finally { now.mockRestore(); }
+      using _now = spyOn(Date, "now").mockReturnValue(asked);
+      startOf = (asking) => asking === pid ? BigInt(asked) * 1000n : null;
+      expect(await held()).toBeNull();
+      startOf = (asking) => asking === pid ? BigInt(asked) * 1000n - 1n : null;
+      expect(await held()).toBe(continued);
     });
 
     it("binds nothing for a held subagent file whose parent transcript is a link", async () => {
@@ -777,13 +773,13 @@ describe("an omp pane's chat", () => {
       const inode = 9_007_199_254_740_993n;
       listing = `p${pid}\nfcwd\nn${pane.cwd}\nf23\nD0x1\ni${inode}\nn${continued}\n`;
       const realStat = fs.statSync;
-      const stat = spyOn(fs, "statSync").mockImplementation(((path: fs.PathLike, options?: { bigint?: boolean }) => {
+      using _stat = spyOn(fs, "statSync").mockImplementation(((path: fs.PathLike, options?: { bigint?: boolean }) => {
         const real = realStat(path, options as never);
         if (path !== continued || real === undefined) return real;
         const big = options?.bigint === true;
         return Object.assign(Object.create(Object.getPrototypeOf(real) as object) as object, real, { dev: big ? 1n : 1, ino: big ? inode : Number(inode) });
       }) as unknown as typeof fs.statSync);
-      try { expect(await held()).toBe(continued); } finally { stat.mockRestore(); }
+      expect(await held()).toBe(continued);
     });
 
     it("binds nothing when a held session's header cannot be read as one", async () => {
@@ -887,17 +883,15 @@ describe("an omp pane's chat", () => {
       let fire: (() => void) | null = null;
       let armed: () => void = () => {};
       const deadlineSet = new Promise<void>((resolve) => { armed = resolve; });
-      const timer = spyOn(globalThis, "setTimeout").mockImplementation(((callback: () => void, ms?: number) => {
+      using _timer = spyOn(globalThis, "setTimeout").mockImplementation(((callback: () => void, ms?: number) => {
         if (lsofCalls.length === 1 && fire === null) { fire = callback; armed(); return 0; }
         return realSetTimeout(callback, ms);
       }) as unknown as typeof setTimeout);
-      try {
-        const pending = held();
-        await deadlineSet;
-        fire!();
-        expect(await pending).toBeNull();
-        expect(kills).toEqual(["SIGKILL"]);
-      } finally { timer.mockRestore(); }
+      const pending = held();
+      await deadlineSet;
+      fire!();
+      expect(await pending).toBeNull();
+      expect(kills).toEqual(["SIGKILL"]);
     });
 
     it("runs lsof only on herdr-core, and only when herdr's report gives no usable session path", async () => {

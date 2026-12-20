@@ -3,32 +3,20 @@
  * and how one is kept, the `remove`s behind its tombstones, and the member counts; on a real store over a temp dir,
  * with every write recorded and stale rows left out.
  */
-import { afterEach, describe, expect, it, spyOn } from "bun:test";
-import { mkdtempSync, type PathLike, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { describe, expect, it, spyOn } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import * as records from "../../../../packages/crypto/account-records.ts";
 import { type AddRecord, exportAccountKey, newRecordId, type RemoveRecord, signAccountRecord } from "../../../../packages/crypto/account-records.ts";
 import { legacyOrigin } from "../../account/admission-order.ts";
 import { PcAccountState } from "../../account/pc-binding.ts";
-import { privateStateFs } from "../../platform/private-state.ts";
 import type { StoredDevice } from "./device-registry.ts";
 import { DeviceStore } from "./devices.ts";
+import { useDeviceFiles, registryFile } from "./device-store.fixture.ts";
 
 const ACCOUNT = "acct_1";
 
-const dirs: string[] = [];
-const restores: (() => void)[] = [];
-afterEach(() => {
-  for (const restore of restores.splice(0)) restore();
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
-function folder(): string {
-  const dir = mkdtempSync(join(tmpdir(), "ovis-device-account-adds-"));
-  dirs.push(dir);
-  return dir;
-}
+const { folder, recordWrites, restores } = useDeviceFiles("ovis-device-account-adds-");
 
 interface Signer { readonly key: string; readonly privateKey: CryptoKey }
 
@@ -51,25 +39,6 @@ function remove(by: Signer, key: string, account = ACCOUNT): Promise<RemoveRecor
 
 function row(id: string, fields: Partial<StoredDevice> = {}): StoredDevice {
   return { id, label: id.slice(0, 4), role: "drive", token_hash: "0".repeat(64), created_at: day(1), last_seen_at: null, origin: legacyOrigin(day(1)), ...fields };
-}
-
-const registryFile = (dir: string) => JSON.parse(readFileSync(join(dir, "devices.json"), "utf8")) as { devices: StoredDevice[] };
-
-/** Every private-state write, by file, in order, from now on; a file in `fail` fails its write as a full disk would. */
-function recordWrites(fail: ReadonlySet<string> = new Set()): string[] {
-  const log: string[] = [];
-  const rename = privateStateFs.renameSync;
-  const spy = spyOn(privateStateFs, "renameSync").mockImplementation((from: PathLike, to: PathLike) => {
-    const file = basename(String(to));
-    if (fail.has(file)) {
-      log.push(`fail ${file}`);
-      throw Object.assign(new Error(`EIO: planted write failure, ${file}`), { code: "EIO" });
-    }
-    rename(from, to);
-    log.push(`write ${file}`);
-  });
-  restores.push(() => spy.mockRestore());
-  return log;
 }
 
 interface World { dir: string; store: DeviceStore }
@@ -158,7 +127,7 @@ describe("keeping an approver's add on the row it is for (keepAccountAdd)", () =
     const [k1, k2] = [(await signer()).key, (await signer()).key];
     const stale = world([row("m1", { relay_public_key: k1, added_by: "s1" })], { staleKeys: [k1] });
     const failing = world([row("m2", { relay_public_key: k2, added_by: "s1" })]);
-    const log = recordWrites(new Set(["devices.json"]));
+    const log = recordWrites({ fail: new Set(["devices.json"]) });
     stale.store.keepAccountAdd(await add(s, k1), "s1");
     const a2 = await add(s, k2);
     expect(() => failing.store.keepAccountAdd(a2, "s1")).toThrow("EIO: planted write failure");

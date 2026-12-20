@@ -1,18 +1,17 @@
 import { afterEach, describe, expect, it } from "bun:test";
+import { tempFolders } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { REMOTE_BUNDLE_VERSION } from "../../../../packages/protocol/machines.ts";
 import { INSTALL_UPLOAD_TIMEOUT_S, installLockOwner, posixHost, POSIX_INSTALL_LOCK, POSIX_INSTALL_RELEASE, windowsHost, WINDOWS_INSTALL_LOCK, WINDOWS_INSTALL_RELEASE, withWindowsInstallAttempt } from "./remote-host.ts";
 import type { SshConnection } from "./ssh.ts";
 
-const dirs: string[] = [];
-afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+const newDir = tempFolders();
+afterEach(newDir.removeAll);
 
 function acquire() {
-  const base = mkdtempSync(join(tmpdir(), "install-lock-"));
-  dirs.push(base);
+  const base = newDir("install-lock-");
   const lock = join(base, "install.lock");
   const run = () => Bun.spawnSync(["sh", "-c", `set -eu; base=${JSON.stringify(base)}; ${POSIX_INSTALL_LOCK} printf acquired`]);
   const sh = (script: string) => Bun.spawnSync(["sh", "-c", `set -eu; base=${JSON.stringify(base)}; ${script}`]);
@@ -112,8 +111,7 @@ const pwsh = Bun.which("pwsh");
 const psq = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
 it("keeps both reclaim ages beyond the actual SSH install timeouts", async () => {
-  const base = mkdtempSync(join(tmpdir(), "install-timeouts-"));
-  dirs.push(base);
+  const base = newDir("install-timeouts-");
   const bytes = Buffer.from("test runtime bundle");
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   writeFileSync(join(base, "bundle.tgz"), bytes);
@@ -152,8 +150,7 @@ it("keeps both reclaim ages beyond the actual SSH install timeouts", async () =>
 });
 
 function acquireWindows(reclaim = "test-host") {
-  const base = mkdtempSync(join(tmpdir(), "install-lock-win-"));
-  dirs.push(base);
+  const base = newDir("install-lock-win-");
   const lock = join(base, "install.lock");
   let attempt = 0;
   const script = (body: string) => ["-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference = 'Stop'; $base = ${psq(base)}; $reclaim = ${psq(reclaim)}; $owner = ${psq(`${reclaim}:owner`)}; ${body}`] as const;

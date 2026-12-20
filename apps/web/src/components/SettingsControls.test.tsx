@@ -115,6 +115,11 @@ describe("typedStep", () => {
     expect(typedStep("１６", 10, 22)).toBe(16);
     expect(typedStep("1６", 10, 22)).toBe(16);
     expect(typedStep(" ２２ ", 10, 22)).toBe(22);
+    expect(typedStep(" １0 ", 10, 22)).toBe(10);
+    for (const [i, digit] of Array.from("０１２３４５６７８９").entries()) {
+      const value = 200 + i;
+      expect(typedStep(` ２0${digit} `, value, value)).toBe(value);
+    }
   });
 
   it("still refuses a full-width number out of range, and anything that is not a whole number", () => {

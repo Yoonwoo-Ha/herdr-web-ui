@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tempFolders } from "../../../packages/protocol/fs-test-helpers.ts";
+import { appendFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { AgentTaskStatus, agyTasks, readTaskLine, taskCount, type SessionTasks, type TaskCount } from "./agent-tasks.ts";
@@ -133,8 +133,8 @@ describe("grok background tasks", () => {
 });
 
 describe("AgentTaskStatus", () => {
-  const roots: string[] = [];
-  afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+  const newDir = tempFolders("agent-tasks-");
+  afterEach(newDir.removeAll);
   const pane = (agent: string | null): HerdrPane => ({ pane_id: "p1", agent } as HerdrPane);
   function lookups(status: AgentTaskStatus): () => Promise<void> {
     const begun: Promise<void>[] = [];
@@ -144,8 +144,7 @@ describe("AgentTaskStatus", () => {
   }
 
   it("checks an Agy move against the first task lookup and any work since the last poll", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const path = join(root, "agy.jsonl");
     const store = { root, path, session: SID, pid: 42, started: "birth" };
     const lookup = Promise.withResolvers<{ path: string; started: number; owner: string }>();
@@ -165,8 +164,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it("cannot verify an idle Agy without a readable transcript for the same lock and process", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const path = join(root, "agy.jsonl");
     const store = { root, path, session: SID, pid: 42, started: "birth" };
     let now = T0;
@@ -186,8 +184,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it("holds the turn across polls that read a split Grok reminder, until a real prompt", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const path = join(root, "grok.jsonl");
     const lines = (...entries: unknown[]) => entries.map((entry) => `${JSON.stringify(entry)}\n`).join("");
     writeFileSync(path, lines(grok.prompt(0, "watch CI", 0), grok.tasks(1, [["watch", "running", 1]])));
@@ -205,8 +202,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it("counts a Grok job past the first megabyte on the first read, so its turn hold starts at once", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const path = join(root, "grok.jsonl");
     const lines = (...entries: unknown[]) => entries.map((entry) => `${JSON.stringify(entry)}\n`).join("");
     const padding = Array.from({ length: 1200 }, () => ({ pad: "x".repeat(1000) }));
@@ -218,8 +214,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it("reads a session's file on from where it stopped, starts again on another session, and lets a pane go", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const files = [join(root, "a.jsonl"), join(root, "b.jsonl")];
     for (const file of files) writeFileSync(file, `${JSON.stringify(agy.prompt(0))}\n`);
     let path = files[0]!;
@@ -254,8 +249,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it("keeps the wait of the same process whose start reads a little differently, and resets for another process", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const path = join(root, "a.jsonl");
     writeFileSync(path, `${JSON.stringify(agy.prompt(0))}\n${JSON.stringify(agy.start(3, 1))}\n`);
     let owner = "1:boot:100", started = T0 - 5;
@@ -275,8 +269,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it("takes no agy lookup for a pane that runs grok by the time it finishes", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const path = join(root, "a.jsonl");
     writeFileSync(path, `${JSON.stringify(agy.prompt(0))}\n${JSON.stringify(agy.start(3, 1))}\n`);
     const lookup = Promise.withResolvers<{ path: string; started: null; owner: null } | null>();
@@ -293,8 +286,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it("keeps a grok lookup that a snapshot naming no session for the pane comes in during", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const path = join(root, "one.jsonl");
     writeFileSync(path, `${JSON.stringify(grok.prompt(0))}\n${JSON.stringify(grok.tasks(1, [["watch", "running", 1]]))}\n`);
     const session = { ...pane("grok"), agent_session: { agent: "grok", kind: "id", source: "herdr:grok", value: "one" } } as HerdrPane;
@@ -310,8 +302,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it("takes the grok session the newest snapshot names back, after one named another during the lookup", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const path = join(root, "one.jsonl");
     writeFileSync(path, `${JSON.stringify(grok.prompt(0))}\n${JSON.stringify(grok.tasks(1, [["watch", "running", 1]]))}\n`);
     const session = (value: string): HerdrPane => ({ ...pane("grok"), agent_session: { agent: "grok", kind: "id", source: "herdr:grok", value } } as HerdrPane);
@@ -328,8 +319,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it("keeps the grok session a pane holds when a snapshot names it again during a lookup of another", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const file = (name: string, tasks: [string, string, number][]) => {
       const path = join(root, name);
       writeFileSync(path, `${JSON.stringify(grok.prompt(0))}\n${JSON.stringify(grok.tasks(1, tasks))}\n`);
@@ -352,8 +342,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it("keeps a held agy timer's own lookup from taking the place of the grok one a snapshot started", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const files = { agy: join(root, "agy.jsonl"), grok: join(root, "grok.jsonl") };
     writeFileSync(files.agy, `${JSON.stringify(agy.prompt(0))}\n${JSON.stringify(agy.start(3, 1, "Timer: 2h, Prompt: x"))}\n`);
     writeFileSync(files.grok, `${JSON.stringify(grok.prompt(0))}\n${JSON.stringify(grok.tasks(1, [["build", "running", 1], ["serve", "running", 1]]))}\n`);
@@ -373,8 +362,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it("drops a lookup that finishes after the pane was let go", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const path = join(root, "a.jsonl");
     writeFileSync(path, `${JSON.stringify(agy.prompt(0))}\n${JSON.stringify(agy.start(3, 1))}\n`);
     const lookup = Promise.withResolvers<{ path: string; started: null; owner: null }>();
@@ -390,8 +378,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it.skipIf(process.platform === "win32")("refuses a FIFO in place of the session file without waiting for a writer", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const path = join(root, "fifo.jsonl");
     expect(Bun.spawnSync(["mkfifo", path]).exitCode).toBe(0);
     const told: TaskCount[] = [];
@@ -401,8 +388,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it("drops a gone process's tasks once the pane's process start can be read", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const path = join(root, "a.jsonl");
     writeFileSync(path, `${JSON.stringify(agy.prompt(0))}\n${JSON.stringify(agy.start(3, 1))}\n`);
     let started: number | null = null;
@@ -418,8 +404,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it("drops a timer's pane once its session cannot be looked up twice in a row, looking it up again by itself", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const path = join(root, "a.jsonl");
     writeFileSync(path, `${JSON.stringify(agy.prompt(0))}\n${JSON.stringify(agy.start(3, 1, "Timer: 2h, Prompt: x"))}\n`);
     const live = { path, started: null, owner: "1:boot:100" };
@@ -461,8 +446,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it("keeps what a pane holds through one lookup that failed, and takes a miss after a good lookup for a first one", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const path = join(root, "a.jsonl");
     writeFileSync(path, `${JSON.stringify(agy.prompt(0))}\n${JSON.stringify(agy.start(3, 1, "Timer: 2h, Prompt: x"))}\n`);
     const live = { path, started: null, owner: "1:boot:100" };
@@ -500,8 +484,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it("asks for a session that was not found only each ten seconds over the snapshots, and at once for a status of the pane", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const path = join(root, "a.jsonl");
     writeFileSync(path, `${JSON.stringify(agy.prompt(0))}\n${JSON.stringify(agy.start(3, 1))}\n`);
     let found: { path: string; started: null; owner: null } | null = null;
@@ -525,8 +508,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it("asks again by itself for a pane whose lookup failed, whatever it holds", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const path = join(root, "updates.jsonl");
     writeFileSync(path, `${JSON.stringify(grok.prompt(0))}\n${JSON.stringify(grok.tasks(1, [["watch", "running", 1]]))}\n`);
     const session = (value: string): HerdrPane => ({ ...pane("grok"), agent_session: { agent: "grok", kind: "id", source: "herdr:grok", value } } as HerdrPane);
@@ -570,8 +552,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it("takes the grok session herdr reports next at once: what the pane held was the session before's", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const file = (name: string, tasks: [string, string, number][]) => {
       const path = join(root, name);
       writeFileSync(path, `${JSON.stringify(grok.prompt(0))}\n${JSON.stringify(grok.tasks(1, tasks))}\n`);
@@ -617,8 +598,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it("keeps what a grok pane holds when herdr names no session for it, and asks by the session known", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const path = join(root, "one.jsonl");
     writeFileSync(path, `${JSON.stringify(grok.prompt(0))}\n${JSON.stringify(grok.tasks(1, [["watch", "running", 1]]))}\n`);
     const session = (value: string): HerdrPane => ({ ...pane("grok"), agent_session: { agent: "grok", kind: "id", source: "herdr:grok", value } } as HerdrPane);
@@ -671,8 +651,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it("asks for a grok pane herdr names no session for as reported, when the session known is another agent's or the pane is let go meanwhile", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const file = (name: string, lines: unknown[]) => {
       const path = join(root, name);
       writeFileSync(path, lines.map((line) => `${JSON.stringify(line)}\n`).join(""));
@@ -711,8 +690,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it("remembers a grok miss with the session it was of: it holds no lookup of another session off", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const path = join(root, "two.jsonl");
     writeFileSync(path, `${JSON.stringify(grok.prompt(0))}\n${JSON.stringify(grok.tasks(1, [["build", "running", 1], ["serve", "running", 1]]))}\n`);
     const session = (agent: "agy" | "grok", value: string, paneId = "p1"): HerdrPane => ({ pane_id: paneId, agent, agent_session: { agent, kind: "id", source: `herdr:${agent}`, value } } as HerdrPane);
@@ -770,8 +748,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it("starts the spacing over once a lookup finds a session: one that is found and one that is not, named in turn, are asked for at every snapshot", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const path = join(root, "one.jsonl");
     writeFileSync(path, `${JSON.stringify(grok.prompt(0))}\n${JSON.stringify(grok.tasks(1, [["watch", "running", 1]]))}\n`);
     const session = (value: string): HerdrPane => ({ ...pane("grok"), agent_session: { agent: "grok", kind: "id", source: "herdr:grok", value } } as HerdrPane);
@@ -796,8 +773,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it("lets a pane go at once when the lookup that failed is another agent's there", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const path = join(root, "a.jsonl");
     writeFileSync(path, `${JSON.stringify(agy.prompt(0))}\n${JSON.stringify(agy.start(3, 1))}\n`);
     let found: { path: string; started: null; owner: null } | null = { path, started: null, owner: null };
@@ -823,8 +799,7 @@ describe("AgentTaskStatus", () => {
   });
 
   it("gives a status that asked during a lookup that failed one of its own, and holds no snapshot off for a status's lookup of a pane with no session", async () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
-    roots.push(root);
+    const root = newDir();
     const path = join(root, "a.jsonl");
     writeFileSync(path, `${JSON.stringify(agy.prompt(0))}\n${JSON.stringify(agy.start(3, 1))}\n`);
     const live = { path, started: null, owner: null };

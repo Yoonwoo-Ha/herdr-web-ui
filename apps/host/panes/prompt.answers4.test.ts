@@ -70,15 +70,15 @@ describe("an answer and the menu it was made for (4/4)", () => {
       content: [{ type: "toolCall", id, name: "ask_user_question", arguments: { waitForAnswer: false,
         questions: tails.map((tail, at) => ({ header: `Q${at}`, question: `Question ${id}${at}`, options: [{ label: prefix + tail }, { label: "Cancel" }] })) } }] } }) + "\n";
     const rule = "\u2500".repeat(60);
-    const screen = [rule, ` \u2192 1. ${prefix}`, "y checks", "   2. Cancel", "   Type your own answer...",
+    const screen = [rule, ` \u2192 1. ${prefix}`, "y check 42", "   2. Cancel", "   Type your own answer...",
       " Your answer (enter to save, \u2191\u2193 back to options, esc to", " discard)", " > custom draft", " Submit (0/1 answered) \u2014 Enter advances",
       " enter save and next  \u2191\u2193 back to options  tab next question", " esc discard", rule, "/tmp/work \u2022 main", "(\ud83d\ude3a OmO Native)", ""].join("\n");
-    const actual = call("visible", ["y checks"]);
+    const actual = call("visible", ["y check 42"]);
     const read = (calls: string) => parseInteractivePrompt("pi", screen, null, false, openOmoAsks(calls));
     const alone = read(actual);
     expect(alone).toMatchObject({ agent: "omo", kind: "menu", question: "Question visible0" });
-    expect(read(`${actual}${call("incompatible", ["y report", "y summary"])}`)?.id).toBe(alone!.id);
-    expect(read(`${actual}${call("twin", ["y checks", "y checks"])}`)).toBeNull();
+    expect(read(`${actual}${call("incompatible", ["y check 4", "y check 420"])}`)?.id).toBe(alone!.id);
+    expect(read(`${actual}${call("twin", ["y check 42", "y check 42"])}`)).toBeNull();
   });
 
   test.skipIf(process.platform !== "linux")("answers no call when the opened form is clipped and another call fits it too (#2092)", async () => {

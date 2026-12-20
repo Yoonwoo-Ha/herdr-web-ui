@@ -63,24 +63,19 @@ it("lists each ended task of an id OmO gave twice, each row its own: none droppe
     turns: null, tool_calls: null, tokens: null, detail_kind: null,
   });
   const tasks = [task("2026-12-09T13:22:56.000Z", "completed"), task("2026-12-13T13:42:41.000Z", "ended")];
-  const fetched = spyOn(api, "fetchPaneOmoActivity").mockResolvedValue({ tasks, runs: [], moreRunning: 0, serverTime: null } as never);
-  const errors = spyOn(console, "error");
-  try {
-    await page.render(<SettingsProvider><BackgroundTasks paneId="p1" count={0} omo={true} agentStatus="idle" /></SettingsProvider>);
-    await act(async () => { page.one<HTMLButtonElement>(".bg-tasks-toggle").click(); });
-    // the popover is drawn in a portal on the page (UiPopover), a step after the press
-    for (let i = 0; i < 6 && !document.querySelector(".bg-ended-toggle"); i += 1) await act(async () => { await Promise.resolve(); });
-    await act(async () => { document.querySelector<HTMLButtonElement>(".bg-ended-toggle")!.click(); });
-    expect([...document.querySelectorAll(".bg-task-title")].map((title) => title.firstChild?.textContent)).toEqual(tasks.map((each) => each.title));
-    expect(errors.mock.calls.filter((args) => String(args[0]).includes("same key"))).toEqual([]);
-  } finally {
-    fetched.mockRestore();
-    errors.mockRestore();
-  }
+  using _fetched = spyOn(api, "fetchPaneOmoActivity").mockResolvedValue({ tasks, runs: [], moreRunning: 0, serverTime: null } as never);
+  using errors = spyOn(console, "error");
+  await page.render(<SettingsProvider><BackgroundTasks paneId="p1" count={0} omo={true} agentStatus="idle" /></SettingsProvider>);
+  await act(async () => { page.one<HTMLButtonElement>(".bg-tasks-toggle").click(); });
+  // the popover is drawn in a portal on the page (UiPopover), a step after the press
+  for (let i = 0; i < 6 && !document.querySelector(".bg-ended-toggle"); i += 1) await act(async () => { await Promise.resolve(); });
+  await act(async () => { document.querySelector<HTMLButtonElement>(".bg-ended-toggle")!.click(); });
+  expect([...document.querySelectorAll(".bg-task-title")].map((title) => title.firstChild?.textContent)).toEqual(tasks.map((each) => each.title));
+  expect(errors.mock.calls.filter((args) => String(args[0]).includes("same key"))).toEqual([]);
 });
 
 it("opens BackgroundTasks popover via UiPopover, nests BackgroundAgentDetail UiDialog, and stacks Escape cleanly", async () => {
-  const fetched = spyOn(globalThis, "fetch").mockImplementation(
+  using _fetched = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(async (input: string | URL | Request) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (url.includes("background-agent")) {
@@ -115,53 +110,49 @@ it("opens BackgroundTasks popover via UiPopover, nests BackgroundAgentDetail UiD
     }, globalThis.fetch),
   );
 
-  try {
-    await page.render(
-      <SettingsProvider>
-        <BackgroundTasks paneId="p1" count={1} omo={false} agentStatus="working" />
-      </SettingsProvider>,
-    );
+  await page.render(
+    <SettingsProvider>
+      <BackgroundTasks paneId="p1" count={1} omo={false} agentStatus="working" />
+    </SettingsProvider>,
+  );
 
-    const toggle = page.one<HTMLButtonElement>(".bg-tasks-toggle");
-    await act(async () => { toggle.click(); });
-    for (let i = 0; i < 6 && !document.querySelector(".bg-task-open"); i += 1) {
-      await act(async () => { await Promise.resolve(); });
-    }
-
-    const menu = document.querySelector<HTMLElement>('.bg-tasks-menu[role="dialog"]');
-    expect(menu).not.toBeNull();
-    const openBtn = menu!.querySelector<HTMLButtonElement>(".bg-task-open")!;
-    expect(openBtn).not.toBeNull();
-
-    // Opening BackgroundAgentDetail opens a UiDialog above the popover without closing the popover
-    await act(async () => { openBtn.click(); });
-    for (let i = 0; i < 6 && !document.querySelector(".bg-agent-detail"); i += 1) {
-      await act(async () => { await Promise.resolve(); });
-    }
-    const detail = document.querySelector<HTMLElement>('.bg-agent-detail[role="dialog"]');
-    expect(detail).not.toBeNull();
-    expect(document.querySelector(".bg-tasks-menu")).not.toBeNull();
-
-    // First Escape closes only BackgroundAgentDetail, leaving the BackgroundTasks popover open
-    await act(async () => {
-      detail!.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }) as unknown as Event);
-    });
-    expect(document.querySelector(".bg-agent-detail")).toBeNull();
-    expect(document.querySelector(".bg-tasks-menu")).not.toBeNull();
-
-    // Second Escape closes the BackgroundTasks popover
-    await act(async () => {
-      document.querySelector(".bg-tasks-menu")!.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }) as unknown as Event);
-    });
-    expect(document.querySelector(".bg-tasks-menu")).toBeNull();
-  } finally {
-    fetched.mockRestore();
+  const toggle = page.one<HTMLButtonElement>(".bg-tasks-toggle");
+  await act(async () => { toggle.click(); });
+  for (let i = 0; i < 6 && !document.querySelector(".bg-task-open"); i += 1) {
+    await act(async () => { await Promise.resolve(); });
   }
+
+  const menu = document.querySelector<HTMLElement>('.bg-tasks-menu[role="dialog"]');
+  expect(menu).not.toBeNull();
+  const openBtn = menu!.querySelector<HTMLButtonElement>(".bg-task-open")!;
+  expect(openBtn).not.toBeNull();
+
+  // Opening BackgroundAgentDetail opens a UiDialog above the popover without closing the popover
+  await act(async () => { openBtn.click(); });
+  for (let i = 0; i < 6 && !document.querySelector(".bg-agent-detail"); i += 1) {
+    await act(async () => { await Promise.resolve(); });
+  }
+  const detail = document.querySelector<HTMLElement>('.bg-agent-detail[role="dialog"]');
+  expect(detail).not.toBeNull();
+  expect(document.querySelector(".bg-tasks-menu")).not.toBeNull();
+
+  // First Escape closes only BackgroundAgentDetail, leaving the BackgroundTasks popover open
+  await act(async () => {
+    detail!.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }) as unknown as Event);
+  });
+  expect(document.querySelector(".bg-agent-detail")).toBeNull();
+  expect(document.querySelector(".bg-tasks-menu")).not.toBeNull();
+
+  // Second Escape closes the BackgroundTasks popover
+  await act(async () => {
+    document.querySelector(".bg-tasks-menu")!.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }) as unknown as Event);
+  });
+  expect(document.querySelector(".bg-tasks-menu")).toBeNull();
 });
 
 it("closes BackgroundTasks and Artifacts popovers when PaneShownContext becomes false", async () => {
   page.window.localStorage.setItem("ovis:composer-artifacts", "true");
-  const fetched = spyOn(globalThis, "fetch").mockImplementation(
+  using _fetched = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(async (input: string | URL | Request) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (url.includes("artifacts")) {
@@ -182,29 +173,25 @@ it("closes BackgroundTasks and Artifacts popovers when PaneShownContext becomes 
     </SettingsProvider>,
   );
 
-  try {
-    await renderPair(true);
-    for (let i = 0; i < 6 && document.querySelectorAll(".bg-tasks-toggle").length < 2; i += 1) {
-      await act(async () => { await Promise.resolve(); });
-    }
-    const [tasksToggle, artifactsToggle] = [...document.querySelectorAll<HTMLButtonElement>(".bg-tasks-toggle")];
-    expect(tasksToggle).toBeDefined();
-    expect(artifactsToggle).toBeDefined();
-
-    // Open BackgroundTasks popover, then hide the pane -> portaled popover must close immediately
-    await act(async () => { tasksToggle!.click(); });
-    expect(document.querySelector(".bg-tasks-menu")).not.toBeNull();
-    await renderPair(false);
-    expect(document.querySelector(".bg-tasks-menu")).toBeNull();
-
-    // Show pane again, open Artifacts popover, then hide the pane -> portaled popover must close immediately
-    await renderPair(true);
-    const artifactsBtn = [...document.querySelectorAll<HTMLButtonElement>(".bg-tasks-toggle")][1]!;
-    await act(async () => { artifactsBtn.click(); });
-    expect(document.querySelector(".bg-tasks-menu")).not.toBeNull();
-    await renderPair(false);
-    expect(document.querySelector(".bg-tasks-menu")).toBeNull();
-  } finally {
-    fetched.mockRestore();
+  await renderPair(true);
+  for (let i = 0; i < 6 && document.querySelectorAll(".bg-tasks-toggle").length < 2; i += 1) {
+    await act(async () => { await Promise.resolve(); });
   }
+  const [tasksToggle, artifactsToggle] = [...document.querySelectorAll<HTMLButtonElement>(".bg-tasks-toggle")];
+  expect(tasksToggle).toBeDefined();
+  expect(artifactsToggle).toBeDefined();
+
+  // Open BackgroundTasks popover, then hide the pane -> portaled popover must close immediately
+  await act(async () => { tasksToggle!.click(); });
+  expect(document.querySelector(".bg-tasks-menu")).not.toBeNull();
+  await renderPair(false);
+  expect(document.querySelector(".bg-tasks-menu")).toBeNull();
+
+  // Show pane again, open Artifacts popover, then hide the pane -> portaled popover must close immediately
+  await renderPair(true);
+  const artifactsBtn = [...document.querySelectorAll<HTMLButtonElement>(".bg-tasks-toggle")][1]!;
+  await act(async () => { artifactsBtn.click(); });
+  expect(document.querySelector(".bg-tasks-menu")).not.toBeNull();
+  await renderPair(false);
+  expect(document.querySelector(".bg-tasks-menu")).toBeNull();
 });

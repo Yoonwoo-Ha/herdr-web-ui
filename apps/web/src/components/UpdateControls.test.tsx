@@ -90,17 +90,15 @@ describe("update failure announcements", () => {
   });
 
   it.each(["request", "output"] as const)("announces a runtime update %s failure", (source) => {
-    const hook = spyOn(herdrUpdate, "useHerdrUpdate").mockReturnValue({
+    using _hook = spyOn(herdrUpdate, "useHerdrUpdate").mockReturnValue({
       status: { supported: true, phase: source === "output" ? "error" : "idle", server_version: "1.0", binary_version: "1.0", stale: false, output: source === "output" ? "Download failed" : null, finished_at: null },
       error: source === "request" ? "The update request was refused" : null,
       busy: false, request: async () => undefined,
     });
-    try {
-      const html = withLanguages(["en"], () => renderToStaticMarkup(createElement(SettingsProvider, null,
-        createElement(HerdrUpdateControls, { enabled: true, herdrVersion: "1.0" }))));
-      expect(html).toContain('role="alert"');
-      expect(html).toContain(source === "request" ? "The update request was refused" : "Download failed");
-    } finally { hook.mockRestore(); }
+    const html = withLanguages(["en"], () => renderToStaticMarkup(createElement(SettingsProvider, null,
+      createElement(HerdrUpdateControls, { enabled: true, herdrVersion: "1.0" }))));
+    expect(html).toContain('role="alert"');
+    expect(html).toContain(source === "request" ? "The update request was refused" : "Download failed");
   });
 
   it.each(["Download failed", ""])("announces a refused retry once, not again with the failed update's output (%p) still shown", (output) => {
@@ -124,16 +122,14 @@ describe("update failure announcements", () => {
   });
 
   it.each([true, false])("announces a runtime update that failed without output (bare %p)", (bare) => {
-    const hook = spyOn(herdrUpdate, "useHerdrUpdate").mockReturnValue({
+    using _hook = spyOn(herdrUpdate, "useHerdrUpdate").mockReturnValue({
       status: { supported: true, phase: "error", server_version: "1.0", binary_version: "1.0", stale: false, output: null, finished_at: null },
       error: null, busy: false, request: async () => undefined,
     });
-    try {
-      const html = withLanguages(["en"], () => renderToStaticMarkup(createElement(SettingsProvider, null,
-        createElement(SettingsBare.Provider, { value: bare }, createElement(HerdrUpdateControls, { enabled: true, herdrVersion: "1.0" })))));
-      expect(html).toContain('role="alert"');
-      expect(html).toContain("Update herdr");
-    } finally { hook.mockRestore(); }
+    const html = withLanguages(["en"], () => renderToStaticMarkup(createElement(SettingsProvider, null,
+      createElement(SettingsBare.Provider, { value: bare }, createElement(HerdrUpdateControls, { enabled: true, herdrVersion: "1.0" })))));
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Update herdr");
   });
 });
 
@@ -141,8 +137,8 @@ describe("About's row for the desktop app itself", () => {
   const desktopServer = updates({ ...blocked, managed: false, blocked_reason: DESKTOP_APP_UPDATES });
   const idle: desktopUpdate.AppUpdate = { version: "0.5.8", phase: "idle", update: null, percent: null, error: null, channel: null };
   const row = (state: desktopUpdate.AppUpdate | null, model = desktopServer): string => {
-    const hook = spyOn(desktopUpdate, "useDesktopAppUpdate").mockReturnValue(state && { state, installing: false, check: () => undefined, install: () => undefined, setChannel: null });
-    try { return render(true, model); } finally { hook.mockRestore(); }
+    using _hook = spyOn(desktopUpdate, "useDesktopAppUpdate").mockReturnValue(state && { state, installing: false, check: () => undefined, install: () => undefined, setChannel: null });
+    return render(true, model);
   };
 
   it("puts the app's version and Check for updates where the sentence said updates come with the app", () => {

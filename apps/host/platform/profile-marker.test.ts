@@ -1,17 +1,12 @@
 import { afterEach, expect, it, spyOn } from "bun:test";
+import { tempFolders } from "../../../packages/protocol/fs-test-helpers.ts";
 import * as fs from "node:fs";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MARKER, markedByProfile } from "./profile-marker.ts";
 
-const folders: string[] = [];
-afterEach(() => { for (const dir of folders.splice(0)) rmSync(dir, { recursive: true, force: true }); });
-function folder() {
-  const dir = mkdtempSync(join(tmpdir(), "ovis-profile-marker-"));
-  folders.push(dir);
-  return dir;
-}
+const folder = tempFolders("ovis-profile-marker-");
+afterEach(folder.removeAll);
 const marker = '{"profile":"machine"}';
 
 it("takes the profile's own small file for its marker", () => {

@@ -35,7 +35,7 @@ describe("workspace-relative paths", () => {
     // a UNC folder written with forward slashes is not a POSIX folder
     expect(toolPathRoot("//server/share/app")).toBeNull();
     expect(toolPathRoot("//server/share/app/")).toBeNull();
-    expect(label("//server/share/app/a.ts", "//server/share/app")).toBe("//server/share/app/a.ts");
+    expect(label("//server/share/한/a.ts", "//server/share/한/")).toBe("//server/share/한/a.ts");
     expect(label("/work/app/src/a.ts", null)).toBe("/work/app/src/a.ts");
     expect(label("/work/app/src/a.ts", "/")).toBe("/work/app/src/a.ts");
     expect(label("C:\\work\\app\\src\\a.ts", "C:\\work\\app")).toBe("C:\\work\\app\\src\\a.ts");

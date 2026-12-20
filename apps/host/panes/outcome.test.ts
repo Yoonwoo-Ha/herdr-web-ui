@@ -368,71 +368,69 @@ it("serves bounded outcomes, strips observer previews, and records only a succes
         ["route-result-1", "result-observed"], ["route-result-2", "result-observed"],
       ]);
       let now = Date.now();
-      const clock = spyOn(Date, "now").mockImplementation(() => now);
+      using _clock = spyOn(Date, "now").mockImplementation(() => now);
       const poll = async () => (await (await handlePromptRequest(new Request(url), url))?.json() as PanePromptResponse).outcomes?.at(-1);
-      try {
-        for (const [kind, name] of [["hermes", "help"], ["claude", "goal"]] as const) {
-          agent = kind;
-          status = "idle";
-          screen = `> /${name}\nfixture-unrecognized-layout`;
-          noteSubmitted(paneId, `/${name}`, { ...send(`/${name}`, kind, [row(name, "dialog")]), at: now - 1,
-            id: `settling-${name}`, identity: kind === "claude" ? selected.identity : JSON.stringify([undefined, undefined]), store: null });
-          expect((await poll())?.state).toBe("accepted");
-          now += 1999;
-          expect((await poll())?.state).toBe("accepted");
-          screen += "\nfixture-output-progress";
-          expect((await poll())?.state).toBe("accepted");
-          now += 1999;
-          expect((await poll())?.state).toBe("accepted");
-          status = "working";
-          expect((await poll())?.state).toBe("accepted");
-          now += 1000;
-          status = "done";
-          expect((await poll())?.state).toBe("accepted");
-          now += 2000;
-          expect((await poll())?.state).toBe("terminal-required");
-          screen = `> /${name}\n${block}`;
-          now += 100;
-          expect((await poll())?.state).toBe("terminal-required");
-        }
-        agent = "hermes";
+      for (const [kind, name] of [["hermes", "help"], ["claude", "goal"]] as const) {
+        agent = kind;
         status = "idle";
-        readers.mockReturnValue([{ ...resultReader, chromeStart: (lines) => lines.findIndex((line) => line.startsWith("fixture-chrome:")) }]);
-        screen = "fixture-help-top\nfixture-help-tail\nfixture-chrome: 1s";
-        noteSubmitted(paneId, "/help", { ...send("/help", agent, [row("help", "dialog")]), at: now - 1,
-          id: "settling-chrome", identity: JSON.stringify([undefined, undefined]), store: null });
+        screen = `> /${name}\nfixture-unrecognized-layout`;
+        noteSubmitted(paneId, `/${name}`, { ...send(`/${name}`, kind, [row(name, "dialog")]), at: now - 1,
+          id: `settling-${name}`, identity: kind === "claude" ? selected.identity : JSON.stringify([undefined, undefined]), store: null });
         expect((await poll())?.state).toBe("accepted");
-        now += 2000;
-        screen = screen.replace("1s", "3s");
-        expect((await poll())?.state).toBe("terminal-required");
-        for (const [kind, name] of [["hermes", "status"], ["claude", "goal"]] as const) {
-          agent = kind;
-          screen = `${tail}\nfixture-chrome: 1s`;
-          const silent = { ...send(`/${name}`, kind, [row(name, "dialog")]), at: now - 1, screen,
-            id: `silent-${name}`, identity: kind === "claude" ? selected.identity : JSON.stringify([undefined, undefined]), store: null };
-          noteSubmitted(paneId, silent.text, silent);
-          expect((await poll())?.state).toBe("accepted");
-          now += 2100;
-          expect((await poll())?.state).toBe("accepted");
-          screen = screen.replace("1s", "3s");
-          expect((await poll())?.state).toBe("accepted");
-          now = silent.at + 600_000;
-          expect((await poll())?.state).toBe("unknown");
-        }
-        agent = "hermes";
-        readers.mockReturnValue([resultReader]);
-        screen = tail;
-        const slow = { ...send("/status", agent, [row("status", "dialog")]), at: now - 1, screen,
-          id: "slow-status", identity: JSON.stringify([undefined, undefined]), store: null };
-        noteSubmitted(paneId, slow.text, slow);
-        screen += "\n> /status";
+        now += 1999;
+        expect((await poll())?.state).toBe("accepted");
+        screen += "\nfixture-output-progress";
+        expect((await poll())?.state).toBe("accepted");
+        now += 1999;
+        expect((await poll())?.state).toBe("accepted");
+        status = "working";
+        expect((await poll())?.state).toBe("accepted");
+        now += 1000;
+        status = "done";
         expect((await poll())?.state).toBe("accepted");
         now += 2000;
         expect((await poll())?.state).toBe("terminal-required");
+        screen = `> /${name}\n${block}`;
         now += 100;
-        screen += `\n${block}`;
-        expect(await poll()).toMatchObject({ state: "result-observed", evidence: [{ kind: "recognized-result" }] });
-      } finally { clock.mockRestore(); }
+        expect((await poll())?.state).toBe("terminal-required");
+      }
+      agent = "hermes";
+      status = "idle";
+      readers.mockReturnValue([{ ...resultReader, chromeStart: (lines) => lines.findIndex((line) => line.startsWith("fixture-chrome:")) }]);
+      screen = "fixture-help-top\nfixture-help-tail\nfixture-chrome: 1s";
+      noteSubmitted(paneId, "/help", { ...send("/help", agent, [row("help", "dialog")]), at: now - 1,
+        id: "settling-chrome", identity: JSON.stringify([undefined, undefined]), store: null });
+      expect((await poll())?.state).toBe("accepted");
+      now += 2000;
+      screen = screen.replace("1s", "3s");
+      expect((await poll())?.state).toBe("terminal-required");
+      for (const [kind, name] of [["hermes", "status"], ["claude", "goal"]] as const) {
+        agent = kind;
+        screen = `${tail}\nfixture-chrome: 1s`;
+        const silent = { ...send(`/${name}`, kind, [row(name, "dialog")]), at: now - 1, screen,
+          id: `silent-${name}`, identity: kind === "claude" ? selected.identity : JSON.stringify([undefined, undefined]), store: null };
+        noteSubmitted(paneId, silent.text, silent);
+        expect((await poll())?.state).toBe("accepted");
+        now += 2100;
+        expect((await poll())?.state).toBe("accepted");
+        screen = screen.replace("1s", "3s");
+        expect((await poll())?.state).toBe("accepted");
+        now = silent.at + 600_000;
+        expect((await poll())?.state).toBe("unknown");
+      }
+      agent = "hermes";
+      readers.mockReturnValue([resultReader]);
+      screen = tail;
+      const slow = { ...send("/status", agent, [row("status", "dialog")]), at: now - 1, screen,
+        id: "slow-status", identity: JSON.stringify([undefined, undefined]), store: null };
+      noteSubmitted(paneId, slow.text, slow);
+      screen += "\n> /status";
+      expect((await poll())?.state).toBe("accepted");
+      now += 2000;
+      expect((await poll())?.state).toBe("terminal-required");
+      now += 100;
+      screen += `\n${block}`;
+      expect(await poll()).toMatchObject({ state: "result-observed", evidence: [{ kind: "recognized-result" }] });
     } finally { readers.mockRestore(); }
   } finally {
     if (previous === undefined) delete process.env.HERDR_SOCKET;
@@ -765,17 +763,13 @@ describe("session-scoped command outcomes", () => {
     await withFakeHerdr(pane, async (paneId, _keys, processReads) => {
       const fresh = await resumed(paneId, pane);
       const later = fresh.at + 11 * 60_000;
-      const clock = spyOn(Date, "now").mockImplementation(() => later);
-      try {
-        expect((await served(paneId)).outcomes?.map(({ id }) => id)).toEqual([fresh.id]);
-        const reads = processReads();
-        expect((await served(paneId)).outcomes?.map(({ id }) => id)).toEqual([fresh.id]);
-        expect(processReads()).toBe(reads + 1);
-        pane.agent_session = session("other");
-        expect((await served(paneId)).outcomes).toBeUndefined();
-      } finally {
-        clock.mockRestore();
-      }
+      using _clock = spyOn(Date, "now").mockImplementation(() => later);
+      expect((await served(paneId)).outcomes?.map(({ id }) => id)).toEqual([fresh.id]);
+      const reads = processReads();
+      expect((await served(paneId)).outcomes?.map(({ id }) => id)).toEqual([fresh.id]);
+      expect(processReads()).toBe(reads + 1);
+      pane.agent_session = session("other");
+      expect((await served(paneId)).outcomes).toBeUndefined();
     });
   });
 
@@ -787,12 +781,8 @@ describe("session-scoped command outcomes", () => {
       await withFakeHerdr(pane, async (paneId) => {
         const fresh = await resumed(paneId, pane);
         pane.agent_session = session("typed-in-terminal");
-        const clock = spyOn(Date, "now").mockImplementation(() => fresh.at + lag);
-        try {
-          expect((await served(paneId)).outcomes?.map(({ id }) => id)).toEqual(kept ? [fresh.id] : undefined);
-        } finally {
-          clock.mockRestore();
-        }
+        using _clock = spyOn(Date, "now").mockImplementation(() => fresh.at + lag);
+        expect((await served(paneId)).outcomes?.map(({ id }) => id)).toEqual(kept ? [fresh.id] : undefined);
       });
     });
   }
@@ -832,65 +822,52 @@ describe("session-scoped command outcomes", () => {
 
   it("leaves a send unidentified when its process answers as started after the send, and never adopts it", async () => {
     const pane = { ...target(null), pid: 2147483645 };
-    const late = spyOn(processStart, "processStartUpperBoundAsync").mockImplementation(async () => Date.now() + 1000);
-    try {
-      await withFakeHerdr(pane, async (paneId) => {
-        const command = await submit(paneId, pane, "/context");
-        expect((await served(paneId)).outcomes?.map(({ id }) => id)).toEqual([command.id]);
-        pane.pid++;
-        expect((await served(paneId)).outcomes?.map(({ id }) => id)).toEqual([command.id]);
-        pane.agent_session = session("first-turn");
-        expect((await served(paneId)).outcomes).toBeUndefined();
-      });
-    } finally {
-      late.mockRestore();
-    }
+    using _late = spyOn(processStart, "processStartUpperBoundAsync").mockImplementation(async () => Date.now() + 1000);
+    await withFakeHerdr(pane, async (paneId) => {
+      const command = await submit(paneId, pane, "/context");
+      expect((await served(paneId)).outcomes?.map(({ id }) => id)).toEqual([command.id]);
+      pane.pid++;
+      expect((await served(paneId)).outcomes?.map(({ id }) => id)).toEqual([command.id]);
+      pane.agent_session = session("first-turn");
+      expect((await served(paneId)).outcomes).toBeUndefined();
+    });
   });
 
   it("hides a send whose process cannot be told apart only after two misses in a row", async () => {
     const pane = { ...target(), pid: 2147483645 as number | undefined };
     let bound = false;
-    const started = spyOn(processStart, "processStartedAt").mockImplementation(() => bound ? 1000 : null);
-    const alive = spyOn(processStart, "processAlive").mockReturnValue(true);
+    using _started = spyOn(processStart, "processStartedAt").mockImplementation(() => bound ? 1000 : null);
+    using _alive = spyOn(processStart, "processAlive").mockReturnValue(true);
     // macOS takes a live pid as the same process (a pid is handed out again only after the whole range)
     const counted = process.platform !== "darwin";
-    try {
-      await withFakeHerdr(pane, async (paneId) => {
-        const command = await submit(paneId, pane, "/context");
-        const shown = async () => (await served(paneId)).outcomes?.map(({ id }) => id);
-        expect(await shown()).toEqual([command.id]);
-        bound = true;
-        pane.pid = undefined;
-        expect(await shown()).toEqual([command.id]);
-        pane.pid = 2147483645;
-        expect(await shown()).toEqual([command.id]);
-        pane.pid = undefined;
-        expect(await shown()).toEqual([command.id]);
-        expect(await shown()).toEqual(counted ? undefined : [command.id]);
-      });
-    } finally {
-      alive.mockRestore();
-      started.mockRestore();
-    }
+    await withFakeHerdr(pane, async (paneId) => {
+      const command = await submit(paneId, pane, "/context");
+      const shown = async () => (await served(paneId)).outcomes?.map(({ id }) => id);
+      expect(await shown()).toEqual([command.id]);
+      bound = true;
+      pane.pid = undefined;
+      expect(await shown()).toEqual([command.id]);
+      pane.pid = 2147483645;
+      expect(await shown()).toEqual([command.id]);
+      pane.pid = undefined;
+      expect(await shown()).toEqual([command.id]);
+      expect(await shown()).toEqual(counted ? undefined : [command.id]);
+    });
   });
 
   it("keeps a send while its live process is out of the foreground (Ctrl+Z)", async () => {
     const pane = { ...target(), pid: process.pid as number | undefined };
-    const before = spyOn(processStart, "processStartUpperBoundAsync").mockImplementation(async () => Date.now() - 60_000);
-    try {
-      await withFakeHerdr(pane, async (paneId) => {
-        const command = await submit(paneId, pane, "/context");
-        const shown = async () => (await served(paneId)).outcomes?.map(({ id }) => id);
-        expect(await shown()).toEqual([command.id]);
-        pane.pid = undefined;
-        expect(await shown()).toEqual([command.id]);
-        // Windows hands a finished process's number to the next one at once: there a live pid proves nothing
-        expect(await shown()).toEqual(process.platform === "win32" ? undefined : [command.id]);
-        expect(await shown()).toEqual(process.platform === "win32" ? undefined : [command.id]);
-      });
-    } finally {
-      before.mockRestore();
-    }
+    using _before = spyOn(processStart, "processStartUpperBoundAsync").mockImplementation(async () => Date.now() - 60_000);
+    await withFakeHerdr(pane, async (paneId) => {
+      const command = await submit(paneId, pane, "/context");
+      const shown = async () => (await served(paneId)).outcomes?.map(({ id }) => id);
+      expect(await shown()).toEqual([command.id]);
+      pane.pid = undefined;
+      expect(await shown()).toEqual([command.id]);
+      // Windows hands a finished process's number to the next one at once: there a live pid proves nothing
+      expect(await shown()).toEqual(process.platform === "win32" ? undefined : [command.id]);
+      expect(await shown()).toEqual(process.platform === "win32" ? undefined : [command.id]);
+    });
   });
 
   it("hides a send at the first look without its process once that process is gone", async () => {
@@ -1406,16 +1383,14 @@ describe("anchored result echo ownership", () => {
   let pane = 0;
   const queued = (screens: string[], registeredReaders = readers, commands?: readonly string[]): CommandSend[] => {
     const paneId = `result-order-${++pane}`;
-    const registered = spyOn(registry, "readersFor").mockReturnValue(registeredReaders);
-    try {
-      return screens.map((screen, index) => {
-        const text = commands?.[index] ?? "/status";
-        const command = { ...send(text, "hermes", [row(text.slice(1), "unknown")]), screen,
-          id: `${paneId}-${index}`, at: at + index, store: null };
-        noteSubmitted(paneId, command.text, command);
-        return command;
-      });
-    } finally { registered.mockRestore(); }
+    using _registered = spyOn(registry, "readersFor").mockReturnValue(registeredReaders);
+    return screens.map((screen, index) => {
+      const text = commands?.[index] ?? "/status";
+      const command = { ...send(text, "hermes", [row(text.slice(1), "unknown")]), screen,
+        id: `${paneId}-${index}`, at: at + index, store: null };
+      noteSubmitted(paneId, command.text, command);
+      return command;
+    });
   };
 
   it("does not resolve a redraw duplicating an old echo and block before the snapshot tail", () => {

@@ -269,7 +269,9 @@ describe("translate", () => {
   });
 
   it("skips unsupported languages and falls back to English when none match", () => {
-    expect(resolveLanguage("system", ["fr-FR", "en-US", "ja-JP"])).toBe("en");
+    for (const preferred of ["en-US", "en-Latn-CA", "EN-au"]) {
+      expect(resolveLanguage("system", ["fr-FR", preferred, "ja-JP", "ko", "zh-TW"])).toBe("en");
+    }
     expect(resolveLanguage("system", ["fr-FR", "ja-JP", "en-US"])).toBe("ja");
     expect(resolveLanguage("system", ["fr-FR", "de-DE"])).toBe("en");
     expect(resolveLanguage("system", ["tr-TR", "en-US"])).toBe("en");

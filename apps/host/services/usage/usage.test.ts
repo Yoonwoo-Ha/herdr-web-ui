@@ -8,7 +8,7 @@ import { delimiter, join } from "node:path";
 import type { UsageReport } from "../../../../packages/protocol/protocol.ts";
 import { handleSharedUsageRequest, handleStatuslineRequest, handleUsageRequest, MIN_REFRESH_MS, RETRY_MS, sameAccountTag, USAGE_PROVIDERS, UsageService } from "./usage.ts";
 import { runCommand } from "./usage-system.ts";
-import { FRESH_MS, MAX_READ_BYTES, UsageHttpError, type KeychainRead, type UsageContext, type UsageProvider } from "./usage-read.ts";
+import { FRESH_MS, MAX_READ_BYTES, UsageHttpError, type Found, type KeychainRead, type UsageContext, type UsageProvider } from "./usage-read.ts";
 import { installStatusline } from "../../agents/claude/statusline-install.ts";
 import { STALE_MS } from "../../agents/claude/statusline.ts";
 import { UsageLoginService } from "./usage-login.ts";
@@ -2071,46 +2071,57 @@ describe("the service", () => {
     expect((await service.report()).providers.map((usage) => usage.account)).toEqual(["other@example.com"]);
   });
 
-  it("stops looking up a provider's sign-ins once every account it lists is hidden or removed, until one is shown again", async () => {
-    let searches = 0;
-    const copilot: UsageProvider = {
+  const account = (id: string, source = id, token = `token-${id}`): Found =>
+    ({ source, token, expiresAt: null, account: { id, label: id } });
+
+  /** Discovery and reads are independent. Keep a provider's calls visible when a sign-in moves or disappears. */
+  function copilotAccounts(found: Found[]) {
+    const fixture = { found, failing: false, searches: 0, reads: [] as string[], hidden: new Set<string>() };
+    const service = new UsageService(context(), [{
       id: "copilot",
       async signIns() {
-        searches += 1;
-        return ["a", "b", "none"].map((id) => ({ source: id, token: `token-${id}`, expiresAt: null, account: { id, label: id } }));
+        fixture.searches++;
+        if (fixture.failing) throw new Error("gh did not answer");
+        return fixture.found;
       },
-      async read(_ctx, signIn) { return signIn.token === "token-none" ? null : { plan: "pro", windows: [] }; },
+      async read(_ctx, signIn) {
+        fixture.reads.push(signIn.token);
+        return signIn.token === "token-none" ? null : { plan: "pro", windows: [] };
+      },
+    }]);
+    service.skipAccounts(() => fixture.hidden);
+    const search = (next = fixture.found) => {
+      fixture.found = next;
+      service.invalidate("copilot");
+      return service.report();
     };
-    let skipped = new Set(["copilot:a"]);
-    const service = new UsageService(context(), [copilot]);
-    service.skipAccounts(() => skipped);
-    await service.report();
-    now += FRESH_MS;
-    await service.report();
-    expect(searches).toBe(2);
+    return Object.assign(fixture, { service, search });
+  }
 
-    skipped = new Set(["copilot:a", "copilot:b"]);
+  it("searches at the fresh interval until every listed account is hidden, and resumes when one is shown", async () => {
+    const f = copilotAccounts([account("a"), account("b"), account("none")]);
+    f.hidden.add("copilot:a");
+    await f.service.report();
     now += FRESH_MS;
-    const report = await service.report(true);
-    expect(searches).toBe(2);
-    expect(report.providers.map((usage) => usage.key)).toEqual(["copilot:a", "copilot:b"]);
-
-    skipped = new Set(["copilot:a"]);
-    await service.report(true);
-    expect(searches).toBe(3);
+    await f.service.report();
+    now += 1000;
+    await f.service.report();
+    expect(f.searches).toBe(2);
+    f.hidden.add("copilot:b");
+    now += FRESH_MS;
+    const report = await f.service.report(true);
+    expect(f.searches).toBe(2);
+    expect(report.providers.map(usage => usage.key)).toEqual(["copilot:a", "copilot:b"]);
+    f.hidden.delete("copilot:b");
+    await f.service.report(true);
+    expect(f.searches).toBe(3);
   });
 
-  it("still finds a provider's accounts the first time, whatever the hidden list names", async () => {
-    let searches = 0;
-    const copilot: UsageProvider = {
-      id: "copilot",
-      async signIns() { searches += 1; return [{ source: "new", token: "token-new", expiresAt: null, account: { id: "new", label: "new" } }]; },
-      async read() { return { plan: "pro", windows: [] }; },
-    };
-    const service = new UsageService(context(), [copilot]);
-    service.skipAccounts(() => new Set(["copilot:old"]));
-    expect((await service.report()).providers.map((usage) => usage.key)).toEqual(["copilot:new"]);
-    expect(searches).toBe(1);
+  it("searches a provider on the first read even when an old sign-in is hidden", async () => {
+    const f = copilotAccounts([account("new")]);
+    f.hidden.add("copilot:old");
+    expect((await f.service.report()).providers.map(usage => usage.key)).toEqual(["copilot:new"]);
+    expect(f.searches).toBe(1);
   });
 
   it("keeps a fully hidden Copilot unread when another provider's sign-in ends", async () => {
@@ -2129,173 +2140,78 @@ describe("the service", () => {
     expect([tokenReads(), claudeSearches]).toEqual([1, 2]);
   });
 
-  it("asks the usage endpoint nothing for a provider's hidden accounts when its own sign-in ends", async () => {
-    const reads: string[] = [];
-    const copilot: UsageProvider = {
-      id: "copilot",
-      async signIns() { return ["a", "b"].map((id) => ({ source: id, token: `token-${id}`, expiresAt: null, account: { id, label: id } })); },
-      async read(_ctx, signIn) { reads.push(signIn.token); return { plan: "pro", windows: [] }; },
-    };
-    const service = new UsageService(context(), [copilot]);
-    service.skipAccounts(() => new Set(["copilot:a"]));
-    await service.report();
-    service.invalidate("copilot");
-    const report = await service.report();
-    // a hidden account is listed but never read, not even by the first report (#3423)
-    expect(reads).toEqual(["token-b", "token-b"]);
-    expect(report.providers.map((usage) => usage.key)).toEqual(["copilot:a", "copilot:b"]);
+  it.each(["before", "after"])("skips accounts hidden %s the first report, including on invalidation (#3423)", async (when) => {
+    const f = copilotAccounts([account("a"), account("b")]);
+    if (when === "before") f.hidden.add("copilot:a");
+    const keys = ["copilot:a", "copilot:b"];
+    expect((await f.service.report()).providers.map(usage => usage.key)).toEqual(keys);
+    expect(f.reads).toEqual(when === "before" ? ["token-b"] : ["token-a", "token-b"]);
+    f.hidden.add("copilot:a");
+    f.reads.length = 0;
+    expect((await f.search()).providers.map(usage => usage.key)).toEqual(keys);
+    expect(f.reads).toEqual(["token-b"]);
   });
 
-  it("asks the usage endpoint nothing for an account hidden since the last report when its provider's sign-in ends", async () => {
-    const reads: string[] = [];
-    const copilot: UsageProvider = {
-      id: "copilot",
-      async signIns() { return ["a", "b"].map((id) => ({ source: id, token: `token-${id}`, expiresAt: null, account: { id, label: id } })); },
-      async read(_ctx, signIn) { reads.push(signIn.token); return { plan: "pro", windows: [] }; },
-    };
-    let skipped = new Set<string>();
-    const service = new UsageService(context(), [copilot]);
-    service.skipAccounts(() => skipped);
-    await service.report();
-    skipped = new Set(["copilot:a"]);
-    service.invalidate("copilot");
-    await service.report();
-    expect(reads).toEqual(["token-a", "token-b", "token-b"]);
-  });
-
-  it.each([
-    ["fails", () => { throw new Error("gh did not answer"); }],
-    ["leaves the hidden account out", () => ["b"]],
-  ])("asks the usage endpoint nothing for a hidden account after its provider's search %s once", async (_name, failed) => {
-    const reads: string[] = [];
-    let failing = false;
-    const copilot: UsageProvider = {
-      id: "copilot",
-      async signIns() { return (failing ? failed() : ["a", "b"]).map((id) => ({ source: id, token: `token-${id}`, expiresAt: null, account: { id, label: id } })); },
-      async read(_ctx, signIn) { reads.push(signIn.token); return { plan: "pro", windows: [] }; },
-    };
-    const service = new UsageService(context(), [copilot]);
-    service.skipAccounts(() => new Set(["copilot:a"]));
-    await service.report();
-    service.invalidate("copilot");
-    failing = true;
-    await service.report();
-    failing = false;
+  it.each(["failed", "missing"])("keeps an initially hidden account unread after a %s search", async (mode) => {
+    const both = [account("a"), account("b")];
+    const f = copilotAccounts(both);
+    f.hidden.add("copilot:a");
+    await f.service.report();
+    f.failing = mode === "failed";
+    await f.search([account("b")]);
+    f.failing = false;
+    f.found = both;
     now += FRESH_MS;
-    const report = await service.report();
-    expect(reads.filter((token) => token === "token-a")).toEqual([]);
-    expect(report.providers.map((usage) => usage.key)).toEqual(["copilot:a", "copilot:b"]);
+    const report = await f.service.report();
+    expect(f.reads).not.toContain("token-a");
+    expect(report.providers.map(usage => usage.key)).toEqual(["copilot:a", "copilot:b"]);
   });
 
-  it("asks the usage endpoint nothing for a hidden account found at a new place, keeping one entry for it", async () => {
-    let place = 0;
-    const reads: string[] = [];
-    const copilot: UsageProvider = {
-      id: "copilot",
-      async signIns() { return [{ source: `place-${place}`, token: `token-${place}`, expiresAt: null, account: { id: "a", label: "a" } }]; },
-      async read(_ctx, signIn) { reads.push(signIn.token); return { plan: "pro", windows: [] }; },
-    };
-    const service = new UsageService(context(), [copilot]);
-    service.skipAccounts(() => new Set(["copilot:a"]));
-    await service.report();
-    for (place = 1; place <= 3; place++) {
-      service.invalidate("copilot");
-      await service.report();
+  it("keeps one entry for an initially hidden account that moves", async () => {
+    const f = copilotAccounts([account("a", "place-0", "token-0")]);
+    f.hidden.add("copilot:a");
+    await f.service.report();
+    for (let place = 1; place <= 3; place++) await f.search([account("a", `place-${place}`, `token-${place}`)]);
+    expect(f.reads).toEqual([]);
+    expect([...f.service["entries"].keys()]).toEqual(["copilot|place-3"]);
+  });
+
+  it("keeps only the most recent missing account's reading after repeated replacements (#3391)", async () => {
+    const found = (n: number) => account(`a${n}`, `place-${n}`, `token-${n}`);
+    const f = copilotAccounts([found(0)]);
+    await f.service.report();
+    for (let n = 1; n <= 50; n++) {
+      f.hidden.add(`copilot:a${n - 1}`);
+      await f.search([found(n)]);
     }
-    expect(reads).toEqual([]);
-    expect([...service["entries"].keys()]).toEqual(["copilot|place-3"]);
+    expect(f.reads).toHaveLength(51);
+    expect([...f.service["entries"].keys()].sort()).toEqual(["copilot|place-49", "copilot|place-50"]);
   });
 
-  it("drops a hidden account's kept reading once a search has not found it for a report (#3391)", async () => {
-    let account = 0;
-    const reads: string[] = [];
-    const copilot: UsageProvider = {
-      id: "copilot",
-      async signIns() { return [{ source: `place-${account}`, token: `token-${account}`, expiresAt: null, account: { id: `a${account}`, label: `a${account}` } }]; },
-      async read(_ctx, signIn) { reads.push(signIn.token); return { plan: "pro", windows: [] }; },
-    };
-    const hidden = new Set<string>();
-    const service = new UsageService(context(), [copilot]);
-    service.skipAccounts(() => hidden);
-    await service.report();
-    for (account = 1; account <= 50; account++) {
-      hidden.add(`copilot:a${account - 1}`);
-      service.invalidate("copilot");
-      await service.report();
-    }
-    expect(reads).toHaveLength(51);
-    expect([...service["entries"].keys()].sort()).toEqual(["copilot|place-49", "copilot|place-50"]);
-  });
-
-  it("keeps a hidden account unread when it is found again the search after it went missing", async () => {
-    let present = true;
-    const reads: string[] = [];
-    const copilot: UsageProvider = {
-      id: "copilot",
-      async signIns() { return present ? [{ source: "a", token: "token-a", expiresAt: null, account: { id: "a", label: "a" } }] : []; },
-      async read(_ctx, signIn) { reads.push(signIn.token); return { plan: "pro", windows: [] }; },
-    };
-    const service = new UsageService(context(), [copilot]);
-    await service.report();
-    service.skipAccounts(() => new Set(["copilot:a"]));
-    present = false;
-    service.invalidate("copilot");
-    await service.report();
-    present = true;
-    service.invalidate("copilot");
-    await service.report();
-    present = false;
-    service.invalidate("copilot");
-    await service.report();
-    present = true;
-    service.invalidate("copilot");
-    await service.report();
-    expect(reads).toEqual(["token-a"]);
-  });
-
-  it("keeps a hidden sign-in that names no account unread when it comes back the search after it went missing", async () => {
-    let present = true;
-    const reads: string[] = [];
-    const opencode: UsageProvider = {
-      id: "copilot",
-      async signIns() { return present ? [{ source: "auth", token: "token-auth", expiresAt: null }] : []; },
-      async read(_ctx, signIn) { reads.push(signIn.token); return { plan: "pro", windows: [] }; },
-    };
-    const service = new UsageService(context(), [opencode]);
-    const [first] = (await service.report()).providers;
-    service.skipAccounts(() => new Set([first!.key]));
-    for (const found of [false, true, false, true]) {
-      present = found;
-      service.invalidate("copilot");
-      await service.report();
-    }
-    expect(reads).toEqual(["token-auth"]);
-  });
-
-  it("looks a provider up at once when an account it dropped while hidden is shown again", async () => {
-    let present = true;
-    const copilot: UsageProvider = {
-      id: "copilot",
-      async signIns() {
-        const visible = { source: "b", token: "token-b", expiresAt: null, account: { id: "b", label: "b" } };
-        return present ? [{ source: "a", token: "token-a", expiresAt: null, account: { id: "a", label: "a" } }, visible] : [visible];
-      },
-      async read() { return { plan: "pro", windows: [] }; },
-    };
-    let skipped = new Set(["copilot:a"]);
-    const service = new UsageService(context(), [copilot]);
-    await service.report();
-    service.skipAccounts(() => skipped);
-    present = false;
+  it.each(["named", "unnamed"])("keeps the hidden sign-in unread across intermittent misses (%s)", async (kind) => {
+    const original = kind === "named" ? account("a") : { source: "auth", token: "token-auth", expiresAt: null };
+    const f = copilotAccounts([original]);
+    const [first] = (await f.service.report()).providers;
+    f.hidden.add(first!.key);
     for (let round = 0; round < 2; round++) {
-      service.invalidate("copilot");
-      await service.report();
+      await f.search([]);
+      await f.search([original]);
     }
-    expect([...service["entries"].keys()]).toEqual(["copilot|b"]);
-    present = true;
-    skipped = new Set();
+    expect(f.reads).toEqual([kind === "named" ? "token-a" : "token-auth"]);
+  });
+
+  it("refreshes a hidden account immediately when it is shown after eviction", async () => {
+    const both = [account("a"), account("b")];
+    const f = copilotAccounts(both);
+    await f.service.report();
+    f.hidden.add("copilot:a");
+    await f.search([account("b")]);
+    await f.search();
+    expect([...f.service["entries"].keys()]).toEqual(["copilot|b"]);
+    f.found = both;
+    f.hidden.clear();
     now += MIN_REFRESH_MS;
-    expect((await service.report()).providers.map((usage) => usage.account).sort()).toEqual(["a", "b"]);
+    expect((await f.service.report()).providers.map(usage => usage.account).sort()).toEqual(["a", "b"]);
   });
 
   it.each([
@@ -2364,90 +2280,35 @@ describe("the service", () => {
     expect(reads).toEqual(["token-alice", "token-bob"]);
   });
 
-  it("never reads an account the hidden list names, even with no reading kept for it", async () => {
-    const reads: string[] = [];
-    const copilot: UsageProvider = {
-      id: "copilot",
-      async signIns() { return [{ source: "a", token: "token-a", expiresAt: null, account: { id: "a", label: "a" } }, { source: "b", token: "token-b", expiresAt: null, account: { id: "b", label: "b" } }]; },
-      async read(_ctx, signIn) { reads.push(signIn.token); return { plan: "pro", windows: [] }; },
-    };
-    const service = new UsageService(context(), [copilot]);
-    service.skipAccounts(() => new Set(["copilot:a"]));
-    expect((await service.report()).providers.map((usage) => usage.key).sort()).toEqual(["copilot:a", "copilot:b"]);
-    expect(reads).toEqual(["token-b"]);
-  });
-
-  it("does not look a fully hidden provider up when an account of the same name elsewhere is shown again", async () => {
-    let searches = 0;
-    const copilot: UsageProvider = {
-      id: "copilot",
-      async signIns() { searches += 1; return [{ source: "a", token: "token-a", expiresAt: null, account: { id: "a", label: "a" } }]; },
-      async read() { return { plan: "pro", windows: [] }; },
-    };
-    let skipped = new Set(["copilot:a", "copilot:cliproxy:hub"]);
-    const service = new UsageService(context(), [copilot]);
-    service.skipAccounts(() => skipped);
-    await service.report();
-    skipped = new Set(["copilot:a"]);
+  it("showing a Hub account leaves a hidden provider alone, showing its own account reads it immediately", async () => {
+    const f = copilotAccounts([account("a")]);
+    f.hidden.add("copilot:a");
+    f.hidden.add("copilot:cliproxy:hub");
+    await f.service.report();
+    f.hidden.delete("copilot:cliproxy:hub");
     now += MIN_REFRESH_MS;
-    await service.report();
-    expect(searches).toBe(1);
-  });
-
-  it("looks a provider up again and reads it anew as soon as one of its accounts is shown again", async () => {
-    let searches = 0;
-    const copilot: UsageProvider = {
-      id: "copilot",
-      async signIns() { searches += 1; return [{ source: "a", token: "token-a", expiresAt: null, account: { id: "a", label: "a" } }]; },
-      async read() { return { plan: "pro", windows: [] }; },
-    };
-    let skipped = new Set(["copilot:a"]);
-    const service = new UsageService(context(), [copilot]);
-    service.skipAccounts(() => skipped);
-    await service.report();
-    skipped = new Set();
+    await f.service.report();
+    expect(f.searches).toBe(1);
+    expect(f.reads).toEqual([]);
+    f.hidden.clear();
     now += MIN_REFRESH_MS;
-    const [shown] = (await service.report()).providers;
-    expect(searches).toBe(2);
+    const [shown] = (await f.service.report()).providers;
+    expect(f.searches).toBe(2);
     expect(shown!.checked_at).toBe(new Date(now).toISOString());
   });
 
-  it("reads only the account shown again, not its provider's accounts still hidden", async () => {
-    const reads: string[] = [];
-    const copilot: UsageProvider = {
-      id: "copilot",
-      async signIns() { return ["a", "b"].map((id) => ({ source: id, token: `token-${id}`, expiresAt: null, account: { id, label: id } })); },
-      async read(_ctx, signIn) { reads.push(signIn.token); return { plan: "pro", windows: [] }; },
-    };
-    let skipped = new Set(["copilot:a", "copilot:b"]);
-    const service = new UsageService(context(), [copilot]);
-    service.skipAccounts(() => skipped);
-    await service.report();
-    skipped = new Set(["copilot:b"]);
+  it("reads only the visible account once per FRESH_MS", async () => {
+    const f = copilotAccounts([account("a"), account("b")]);
+    f.hidden.add("copilot:a");
+    f.hidden.add("copilot:b");
+    await f.service.report();
+    f.hidden.delete("copilot:a");
     now += FRESH_MS;
-    await service.report();
-    expect(reads).toEqual(["token-a"]);
-  });
-
-  it("searches a provider with one hidden and one visible account once per FRESH_MS", async () => {
-    let searches = 0;
-    const copilot: UsageProvider = {
-      id: "copilot",
-      async signIns() { searches++; return ["a", "b"].map((id) => ({ source: id, token: `token-${id}`, expiresAt: null, account: { id, label: id } })); },
-      async read() { return { plan: "pro", windows: [] }; },
-    };
-    let skipped = new Set<string>();
-    const service = new UsageService(context(), [copilot]);
-    service.skipAccounts(() => skipped);
-    await service.report();
-    skipped = new Set(["copilot:a"]);
-    now += FRESH_MS;
-    await service.report();
-    now += 1000;
-    await service.report();
-    now += 1000;
-    await service.report();
-    expect(searches).toBe(2);
+    await f.service.report();
+    now += 1_000;
+    await f.service.report();
+    expect(f.reads).toEqual(["token-a"]);
+    expect(f.searches).toBe(2);
   });
 
   it("reads a hidden account's place anew once it holds another account's sign-in", async () => {

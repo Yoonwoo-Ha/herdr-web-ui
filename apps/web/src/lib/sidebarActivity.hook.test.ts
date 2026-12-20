@@ -322,7 +322,7 @@ describe("sidebar finish acknowledgement through React effects", () => {
       jest.useFakeTimers();
       const delivered: unknown[] = [];
       let attempts = 0;
-      const post = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      using post = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (_url: RequestInfo | URL, init?: RequestInit) => {
         attempts++;
         if (attempts === 1) {
           if (failure === "network") throw new TypeError("offline");
@@ -331,21 +331,19 @@ describe("sidebar finish acknowledgement through React effects", () => {
         delivered.push(JSON.parse(String(init?.body)));
         return new Response(null, { status: 200 });
       }, { preconnect: fetch.preconnect }));
-      try {
-        const client = await open(roster({ a: 1 }), "a", false, shareSeen);
+      const client = await open(roster({ a: 1 }), "a", false, shareSeen);
 
-        for (let index = 0; index < 20; index++) await client.update(roster({ a: 1 }), "a");
-        await act(async () => { jest.advanceTimersByTime(999); });
-        expect(attempts).toBe(1);
-        await act(async () => { jest.advanceTimersByTime(1); });
+      for (let index = 0; index < 20; index++) await client.update(roster({ a: 1 }), "a");
+      await act(async () => { jest.advanceTimersByTime(999); });
+      expect(attempts).toBe(1);
+      await act(async () => { jest.advanceTimersByTime(1); });
 
-        await client.update(roster({ a: 1 }), "a");
-        await act(async () => { jest.advanceTimersByTime(60_000); });
-        expect(post.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
-          ["/api/seen", "POST"], ["/api/seen", "POST"],
-        ]);
-        expect(delivered).toEqual([{ pc: "local", epoch: "server-a", pane: "a", id: 1, presented: "held" }]);
-      } finally { post.mockRestore(); }
+      await client.update(roster({ a: 1 }), "a");
+      await act(async () => { jest.advanceTimersByTime(60_000); });
+      expect(post.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
+        ["/api/seen", "POST"], ["/api/seen", "POST"],
+      ]);
+      expect(delivered).toEqual([{ pc: "local", epoch: "server-a", pane: "a", id: 1, presented: "held" }]);
     });
   }
 
@@ -406,27 +404,25 @@ describe("sidebar finish acknowledgement through React effects", () => {
   it("resumes a 401 only after authentication succeeds without reloading", async () => {
     jest.useFakeTimers();
     let authenticated = false;
-    const health = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () =>
+    using health = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () =>
       Response.json({ auth: { authenticated } }), { preconnect: fetch.preconnect }));
     const told: SeenFinish[] = [];
-    try {
-      const client = await open(roster({ a: 1 }), "a", false, async (finish) => {
-        told.push(finish);
-        if (!authenticated) throw Object.assign(new Error("unauthorized"), { status: 401 });
-      });
-      await act(async () => { jest.advanceTimersByTime(1_000); });
-      await client.update(roster({ a: 1 }), "a");
-      expect(told).toHaveLength(1);
+    const client = await open(roster({ a: 1 }), "a", false, async (finish) => {
+      told.push(finish);
+      if (!authenticated) throw Object.assign(new Error("unauthorized"), { status: 401 });
+    });
+    await act(async () => { jest.advanceTimersByTime(1_000); });
+    await client.update(roster({ a: 1 }), "a");
+    expect(told).toHaveLength(1);
 
-      authenticated = true;
-      await act(async () => { jest.advanceTimersByTime(2_000); });
+    authenticated = true;
+    await act(async () => { jest.advanceTimersByTime(2_000); });
 
-      await act(async () => { jest.advanceTimersByTime(60_000); });
-      expect(told).toHaveLength(2);
-      expect(health.mock.calls.map(([url]) => url)).toEqual([
-        "/api/health?scope=bridge", "/api/health?scope=bridge",
-      ]);
-    } finally { health.mockRestore(); }
+    await act(async () => { jest.advanceTimersByTime(60_000); });
+    expect(told).toHaveLength(2);
+    expect(health.mock.calls.map(([url]) => url)).toEqual([
+      "/api/health?scope=bridge", "/api/health?scope=bridge",
+    ]);
   });
 
   it("does not send again a finish the server answered with an error", async () => {
@@ -447,51 +443,47 @@ describe("sidebar finish acknowledgement through React effects", () => {
 
   it("uses one health request per backoff window for 100 unauthorized finishes", async () => {
     jest.useFakeTimers();
-    const health = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () =>
+    using health = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () =>
       Response.json({ auth: { authenticated: false } }), { preconnect: fetch.preconnect }));
     const share = async () => { throw Object.assign(new Error("unauthorized"), { status: 401 }); };
-    try {
-      const client = await open(roster({ p0: 1 }), "p0", false, share);
-      for (let index = 1; index < 100; index++) await client.update(roster({ [`p${index}`]: 1 }), `p${index}`);
+    const client = await open(roster({ p0: 1 }), "p0", false, share);
+    for (let index = 1; index < 100; index++) await client.update(roster({ [`p${index}`]: 1 }), `p${index}`);
 
-      let windows = 0;
-      for (const delay of [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000]) {
-        await act(async () => { jest.advanceTimersByTime(delay); });
-        windows++;
+    let windows = 0;
+    for (const delay of [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000]) {
+      await act(async () => { jest.advanceTimersByTime(delay); });
+      windows++;
 
-        expect(health.mock.calls.map(([url]) => url)).toEqual(
-          Array.from({ length: windows }, () => "/api/health?scope=bridge"),
-        );
-      }
-    } finally { health.mockRestore(); }
+      expect(health.mock.calls.map(([url]) => url)).toEqual(
+        Array.from({ length: windows }, () => "/api/health?scope=bridge"),
+      );
+    }
   });
 
   it("sends each of 100 paused finishes once after one successful auth observation", async () => {
     jest.useFakeTimers();
     let authenticated = false;
     const delivered: SeenFinish[] = [];
-    const health = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () =>
+    using health = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () =>
       Response.json({ auth: { authenticated } }), { preconnect: fetch.preconnect }));
     const share = async (finish: SeenFinish) => {
       if (!authenticated) throw Object.assign(new Error("unauthorized"), { status: 401 });
       delivered.push(finish);
     };
-    try {
-      const client = await open(roster({ p0: 1 }), "p0", false, share);
-      for (let index = 1; index < 100; index++) await client.update(roster({ [`p${index}`]: 1 }), `p${index}`);
-      await act(async () => { jest.advanceTimersByTime(1_000); });
+    const client = await open(roster({ p0: 1 }), "p0", false, share);
+    for (let index = 1; index < 100; index++) await client.update(roster({ [`p${index}`]: 1 }), `p${index}`);
+    await act(async () => { jest.advanceTimersByTime(1_000); });
 
-      authenticated = true;
-      await act(async () => { jest.advanceTimersByTime(2_000); });
-      for (let index = 0; index < 100; index++) await client.update(roster({ p99: 1 }), "p99");
-      await act(async () => { jest.advanceTimersByTime(60_000); });
+    authenticated = true;
+    await act(async () => { jest.advanceTimersByTime(2_000); });
+    for (let index = 0; index < 100; index++) await client.update(roster({ p99: 1 }), "p99");
+    await act(async () => { jest.advanceTimersByTime(60_000); });
 
-      expect(delivered).toHaveLength(100);
-      expect(delivered.map(({ pane }) => pane).sort()).toEqual(
-        Array.from({ length: 100 }, (_, index) => `p${index}`).sort(),
-      );
-      expect(health).toHaveBeenCalledTimes(2);
-    } finally { health.mockRestore(); }
+    expect(delivered).toHaveLength(100);
+    expect(delivered.map(({ pane }) => pane).sort()).toEqual(
+      Array.from({ length: 100 }, (_, index) => `p${index}`).sort(),
+    );
+    expect(health).toHaveBeenCalledTimes(2);
   });
 
   for (const failure of [503, "network"] as const) {
@@ -531,27 +523,25 @@ describe("sidebar finish acknowledgement through React effects", () => {
   it("does not duplicate an in-flight auth probe or resume shares after unmount", async () => {
     jest.useFakeTimers();
     const reply = Promise.withResolvers<Response>();
-    const health = spyOn(globalThis, "fetch").mockImplementation(Object.assign(
+    using health = spyOn(globalThis, "fetch").mockImplementation(Object.assign(
       () => reply.promise, { preconnect: fetch.preconnect },
     ));
     let attempts = 0;
-    try {
-      const client = await open(roster({ p0: 1 }), "p0", false, async () => {
-        attempts++;
-        throw Object.assign(new Error("unauthorized"), { status: 401 });
-      });
-      for (let index = 1; index < 100; index++) await client.update(roster({ [`p${index}`]: 1 }), `p${index}`);
-      await act(async () => { jest.advanceTimersByTime(1_000); });
+    const client = await open(roster({ p0: 1 }), "p0", false, async () => {
+      attempts++;
+      throw Object.assign(new Error("unauthorized"), { status: 401 });
+    });
+    for (let index = 1; index < 100; index++) await client.update(roster({ [`p${index}`]: 1 }), `p${index}`);
+    await act(async () => { jest.advanceTimersByTime(1_000); });
 
-      await act(async () => { jest.advanceTimersByTime(60_000); });
-      await client.update(roster({ p99: 1 }), "p99");
-      await client.unmount();
-      await act(async () => { reply.resolve(Response.json({ auth: { authenticated: true } })); });
-      await act(async () => { jest.advanceTimersByTime(60_000); });
+    await act(async () => { jest.advanceTimersByTime(60_000); });
+    await client.update(roster({ p99: 1 }), "p99");
+    await client.unmount();
+    await act(async () => { reply.resolve(Response.json({ auth: { authenticated: true } })); });
+    await act(async () => { jest.advanceTimersByTime(60_000); });
 
-      expect(health).toHaveBeenCalledTimes(1);
-      expect(attempts).toBe(1);
-    } finally { health.mockRestore(); }
+    expect(health).toHaveBeenCalledTimes(1);
+    expect(attempts).toBe(1);
   });
 
   it("says whether a shared finish's pane just came into view, and tells a held finish again when the pane is shown again", async () => {
@@ -877,18 +867,16 @@ describe("sidebar finish acknowledgement through React effects", () => {
     const client = await open(roster({ a: 1 }, {}, "retire-1"), "a");
     const set = Map.prototype.set;
     let cached: unknown[] = [];
-    const spy = spyOn(Map.prototype, "set").mockImplementation(function (this: Map<unknown, unknown>, key: unknown, value: unknown) {
+    using _spy = spyOn(Map.prototype, "set").mockImplementation(function (this: Map<unknown, unknown>, key: unknown, value: unknown) {
       if (value && typeof value === "object" && !Object.hasOwn(value, "epoch")) cached.push(key);
       return set.call(this, key, value);
     });
-    try {
-      for (let epoch = 2; epoch <= 4; epoch++) {
-        cached = [];
-        await client.update(roster({ a: 1 }, {}, `retire-${epoch}`), "a");
-        expect(cached).not.toContain(JSON.stringify(["local", `retire-${epoch - 1}`]));
-        expect(client.status("a")).toBe("idle");
-      }
-    } finally { spy.mockRestore(); }
+    for (let epoch = 2; epoch <= 4; epoch++) {
+      cached = [];
+      await client.update(roster({ a: 1 }, {}, `retire-${epoch}`), "a");
+      expect(cached).not.toContain(JSON.stringify(["local", `retire-${epoch - 1}`]));
+      expect(client.status("a")).toBe("idle");
+    }
   });
 
   it("drops the prior epoch even if pane IDs and finish counters are identical", async () => {

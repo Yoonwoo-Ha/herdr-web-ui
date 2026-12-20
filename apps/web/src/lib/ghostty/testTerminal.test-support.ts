@@ -22,6 +22,7 @@ export async function testTerminal({ cols = 80, rows = 24, scrollback = 0 } = {}
     scrollFromBottom(lines: number) { vt.scrollFromBottom(lines); },
     reset() { write.reset(); vt.reset(); },
     dispose() { holdScreenRows(term, null); vt.dispose(); },
+    [Symbol.dispose]() { this.dispose(); },
   };
   holdScreenRows(term, read);
   return term;

@@ -181,7 +181,9 @@ describe("listSessions", () => {
     expect(rows.map((row) => [row.id, row.firstMessage, row.resume?.argv])).toEqual([...eligible].reverse()
       .map((fixture) => [String(fixture.payload.id), fixture.name, ["codex", "resume", String(fixture.payload.id)]]));
     for (const fixture of rolloutHeaders.cases) {
-      expect([fixture.name, codexRolloutPath(join(day, fixture.file), join(home, ".codex")) !== null]).toEqual([fixture.name, fixture.interactive]);
+      const path = join(day, fixture.file);
+      expect([fixture.name, codexRolloutPath(path, join(home, ".codex"))])
+        .toEqual([fixture.name, fixture.interactive ? realpathSync(path) : null]);
     }
     expect(reads.files).toBe(rolloutHeaders.cases.length);
   });
@@ -201,7 +203,7 @@ describe("listSessions", () => {
     expect(listSessions("codex", CWD, { home, env: {} })).toEqual([]);
   });
 
-  it("refuses an explicit null identity in live and history alike", () => {
+  it("rechecks the source and refuses null identities in live and history alike (#1592)", () => {
     const home = newHome();
     const day = join(home, ".codex", "sessions", "2026", "10", "20");
     mkdirSync(day, { recursive: true });
@@ -212,7 +214,10 @@ describe("listSessions", () => {
       writeFileSync(path, `${JSON.stringify({ type: "session_meta", payload })}\n`);
       return [codexRolloutPath(path, join(home, ".codex")) !== null, listSessions("codex", CWD, { home, env: {} }).map((row) => row.resume?.argv)];
     };
-    expect(eligible(base)).toEqual([true, [["codex", "resume", thread]]]);
+    for (const source of ["cli", "vscode"]) {
+      expect(eligible({ ...base, source })).toEqual([true, [["codex", "resume", thread]]]);
+      expect(eligible({ ...base, source: "exec" })).toEqual([false, []]);
+    }
     expect(eligible({ ...base, session_id: null })).toEqual([false, []]);
     expect(eligible({ ...base, id: null })).toEqual([false, []]);
   });

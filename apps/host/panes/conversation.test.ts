@@ -21,7 +21,7 @@ import * as filePool from "../platform/file-pool.ts";
 import { agyStoreFromLocks } from "../agents/agy/agy-store.ts";
 import * as agyStore from "../agents/agy/agy-store.ts";
 import * as herdr from "../herdr/client.ts";
-import { forgetHistoryChains } from "../agents/codex/codex.ts";
+import * as codexHistory from "../agents/codex/codex.ts";
 import { DevinHistoryChanged } from "../agents/devin/devin.ts";
 import * as devinSession from "../agents/devin/devin-session.ts";
 import * as omo from "../agents/omo/omo.ts";
@@ -34,7 +34,7 @@ import * as served from "../runtime/capabilities.ts";
 import { HERDR, HERDR_CORE } from "../runtime/capabilities.ts";
 import { claudeProjectDir } from "../agents/claude/claude-store.ts";
 import { launchedAgents } from "./launched-agents.ts";
-import { agyStopScreen, ConversationReadPending, ConversationUnavailable, devinSessionForPane, HistoryChanged, isDevinProcess, isOmoProcess, paneConversation, parseClaudeTranscript, unwrapPastes, toolOutput, transcriptToolOutput, TRANSCRIPT_WINDOW_BYTES } from "./conversation.ts";
+import { agyStopScreen, ConversationReadPending, ConversationUnavailable, devinSessionForPane, HistoryChanged, isDevinProcess, paneConversation, parseClaudeTranscript, unwrapPastes, toolOutput, transcriptToolOutput, TRANSCRIPT_WINDOW_BYTES } from "./conversation.ts";
 import { forgetPaneTranscriptState, forgetTranscriptState } from "./transcript-state.ts";
 import { claudePanePid, claudePaneSession } from "../agents/claude/transcript-claude.ts";
 import { ompSessionStore, paneProcessRoots, paneRunsOmo, paneTranscript, stoppedAgentJob } from "./transcript-paths.ts";
@@ -212,146 +212,103 @@ describe("omo skill roots", () => {
   it("finds the bundled plugin from a Windows canonical launcher path", async () => {
     const canonical = win32.join("C:\\Users\\demo", "node_modules", "omo-ai", "dist", "cli.js");
     const directory = fs.statSync(import.meta.dir);
-    const rpc = spyOn(herdr, "herdrRpc").mockResolvedValue({
+    using _rpc = spyOn(herdr, "herdrRpc").mockResolvedValue({
       process_info: { foreground_processes: [{ pid: -1, argv: ["node", "/install/omo-ai/dist/cli.js"] }] },
     });
-    const realpath = spyOn(fs, "realpathSync").mockReturnValue(canonical);
-    const stat = spyOn(fs, "statSync").mockReturnValue(directory);
-    try {
-      const roots = await paneProcessRoots("omo-windows-fixture", "pi");
-      expect(roots.omo?.pluginDir).toBe(win32.join(win32.dirname(win32.dirname(canonical)), "plugin"));
-    } finally {
-      stat.mockRestore();
-      realpath.mockRestore();
-      rpc.mockRestore();
-    }
+    using _realpath = spyOn(fs, "realpathSync").mockReturnValue(canonical);
+    using _stat = spyOn(fs, "statSync").mockReturnValue(directory);
+    const roots = await paneProcessRoots("omo-windows-fixture", "pi");
+    expect(roots.omo?.pluginDir).toBe(win32.join(win32.dirname(win32.dirname(canonical)), "plugin"));
   });
 
   it("keeps the agent directory already resolved by process identity when cwd is missing", async () => {
     const agentDir = import.meta.dir;
-    const rpc = spyOn(herdr, "herdrRpc").mockResolvedValue({
+    using _rpc = spyOn(herdr, "herdrRpc").mockResolvedValue({
       process_info: { foreground_processes: [{ pid: -1, argv: ["omo"] }] },
     });
-    const identity = spyOn(omo, "omoProcessIdentity").mockReturnValue({ agentDir, heldIds: [], custom: false, held: false });
-    try {
-      expect((await paneProcessRoots("omo-cwd-fixture", "omo")).omo?.agentDir).toBe(agentDir);
-    } finally {
-      identity.mockRestore();
-      rpc.mockRestore();
-    }
+    using _identity = spyOn(omo, "omoProcessIdentity").mockReturnValue({ agentDir, heldIds: [], custom: false, held: false });
+    expect((await paneProcessRoots("omo-cwd-fixture", "omo")).omo?.agentDir).toBe(agentDir);
   });
 });
 
 describe("pane process roots", () => {
   it("binds an omo pane to the omo process holding a session, not an omo-looking one listed before it", async () => {
-    const rpc = spyOn(herdr, "herdrRpc").mockResolvedValue({
+    using _rpc = spyOn(herdr, "herdrRpc").mockResolvedValue({
       process_info: { foreground_processes: [
         { pid: 301, argv: ["/install/omo-ai/node_modules/claude-sdk/cli.js"], cwd: "/repo" },
         { pid: 302, argv: ["omo"], cwd: "/repo" },
       ] },
     });
-    const identity = spyOn(omo, "omoProcessIdentity").mockImplementation((process) =>
+    using identity = spyOn(omo, "omoProcessIdentity").mockImplementation((process) =>
       ({ agentDir: "/fixture-agent", heldIds: process.pid === 302 ? ["sess-1"] : [], custom: false, held: process.pid === 302 }));
-    const environ = spyOn(processEnv, "processEnviron").mockReturnValue(null);
-    try {
-      const roots = await paneProcessRoots("omo-held-fixture", "claude");
-      expect(roots.pid).toBe(302);
-      expect(roots.omo?.held).toBeTrue();
-      identity.mockImplementation(() => ({ agentDir: "/fixture-agent", heldIds: [], custom: false, held: false }));
-      expect(await paneProcessRoots("omo-held-fixture", "claude")).toMatchObject({ pid: 301, omo: { held: false } });
-    } finally {
-      environ.mockRestore();
-      identity.mockRestore();
-      rpc.mockRestore();
-    }
+    using _environ = spyOn(processEnv, "processEnviron").mockReturnValue(null);
+    const roots = await paneProcessRoots("omo-held-fixture", "claude");
+    expect(roots.pid).toBe(302);
+    expect(roots.omo?.held).toBeTrue();
+    identity.mockImplementation(() => ({ agentDir: "/fixture-agent", heldIds: [], custom: false, held: false }));
+    expect(await paneProcessRoots("omo-held-fixture", "claude")).toMatchObject({ pid: 301, omo: { held: false } });
   });
 
   for (const agent of ["claude", "codex", "omp", "gjc", "pi", "opencode", "devin", "grok", "hermes", "agy", "letta"]) {
     it(`reads ${agent}'s environment from its foreground executable`, async () => {
-      const rpc = spyOn(herdr, "paneProcessInfo").mockResolvedValue({
+      using rpc = spyOn(herdr, "paneProcessInfo").mockResolvedValue({
         pane_id: "process-fixture",
         foreground_processes: [
           { pid: 101, name: "sh", argv: ["sh", "-c", agent], cwd: "/shell" },
           { pid: 102, name: agent, argv: [`C:\\tools\\${agent}.exe`], cwd: "/agent" },
         ],
       });
-      const identity = spyOn(omo, "omoProcessIdentity").mockReturnValue(null);
-      const environ = spyOn(processEnv, "processEnviron").mockReturnValue(["AGENT_HOME=/fixture"]);
-      try {
-        expect(await paneProcessRoots("process-fixture", agent)).toMatchObject({
-          omo: null, environ: ["AGENT_HOME=/fixture"], pid: 102, cwd: "/agent",
-        });
-        expect(rpc).toHaveBeenCalledTimes(1);
-        expect(rpc).toHaveBeenCalledWith("process-fixture");
-        expect(environ).toHaveBeenCalledWith(102);
-      } finally {
-        environ.mockRestore();
-        identity.mockRestore();
-        rpc.mockRestore();
-      }
+      using _identity = spyOn(omo, "omoProcessIdentity").mockReturnValue(null);
+      using environ = spyOn(processEnv, "processEnviron").mockReturnValue(["AGENT_HOME=/fixture"]);
+      expect(await paneProcessRoots("process-fixture", agent)).toMatchObject({
+        omo: null, environ: ["AGENT_HOME=/fixture"], pid: 102, cwd: "/agent",
+      });
+      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(rpc).toHaveBeenCalledWith("process-fixture");
+      expect(environ).toHaveBeenCalledWith(102);
     });
   }
 
   it("reads the environment of the bundled pi gentle-shell runs under node (#4198)", async () => {
     const recorded = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/herdr-0.9.5-gentle-shell-pane.json"), "utf8"));
     const front = recorded["pane.process_info"].process_info.foreground_processes[0];
-    const rpc = spyOn(herdr, "herdrRpc").mockResolvedValue(recorded["pane.process_info"]);
-    const identity = spyOn(omo, "omoProcessIdentity").mockReturnValue(null);
-    const environ = spyOn(processEnv, "processEnviron").mockReturnValue(["PI_CODING_AGENT_DIR=/home/user/.gentle-shell/agent"]);
-    try {
-      expect(await paneProcessRoots("gentle-shell-fixture", "pi")).toMatchObject({
-        omo: null, environ: ["PI_CODING_AGENT_DIR=/home/user/.gentle-shell/agent"], pid: front.pid, cwd: front.cwd,
-      });
-    } finally {
-      environ.mockRestore();
-      identity.mockRestore();
-      rpc.mockRestore();
-    }
+    using _rpc = spyOn(herdr, "herdrRpc").mockResolvedValue(recorded["pane.process_info"]);
+    using _identity = spyOn(omo, "omoProcessIdentity").mockReturnValue(null);
+    using _environ = spyOn(processEnv, "processEnviron").mockReturnValue(["PI_CODING_AGENT_DIR=/home/user/.gentle-shell/agent"]);
+    expect(await paneProcessRoots("gentle-shell-fixture", "pi")).toMatchObject({
+      omo: null, environ: ["PI_CODING_AGENT_DIR=/home/user/.gentle-shell/agent"], pid: front.pid, cwd: front.cwd,
+    });
   });
 
   it("matches a runtime launcher but never an agent name in unrelated arguments", async () => {
-    const rpc = spyOn(herdr, "herdrRpc").mockResolvedValue({
+    using _rpc = spyOn(herdr, "herdrRpc").mockResolvedValue({
       process_info: { foreground_processes: [
         { pid: 101, argv: ["echo", "codex"] },
         { pid: 102, argv: ["node", "/tools/codex.js"], cwd: "/repo" },
       ] },
     });
-    const identity = spyOn(omo, "omoProcessIdentity").mockReturnValue(null);
-    const environ = spyOn(processEnv, "processEnviron").mockReturnValue(null);
-    try {
-      expect((await paneProcessRoots("runtime-fixture", "codex")).pid).toBe(102);
-      expect(await paneProcessRoots("runtime-fixture", "claude")).toMatchObject({ omo: null, environ: null, pid: null, cwd: null });
-    } finally {
-      environ.mockRestore();
-      identity.mockRestore();
-      rpc.mockRestore();
-    }
+    using _identity = spyOn(omo, "omoProcessIdentity").mockReturnValue(null);
+    using _environ = spyOn(processEnv, "processEnviron").mockReturnValue(null);
+    expect((await paneProcessRoots("runtime-fixture", "codex")).pid).toBe(102);
+    expect(await paneProcessRoots("runtime-fixture", "claude")).toMatchObject({ omo: null, environ: null, pid: null, cwd: null });
   });
 
   it("reads an npm Codex's roots from its native child, not the node launcher listed before it", async () => {
-    const rpc = spyOn(herdr, "herdrRpc").mockResolvedValue({
+    using _rpc = spyOn(herdr, "herdrRpc").mockResolvedValue({
       process_info: { foreground_processes: [
         { pid: 201, argv: ["node", "/tools/bin/codex"], cwd: "/launcher" },
         { pid: 202, argv: ["/tools/vendor/x86_64-unknown-linux-musl/bin/codex"], cwd: "/native" },
       ] },
     });
-    const identity = spyOn(omo, "omoProcessIdentity").mockReturnValue(null);
-    const environ = spyOn(processEnv, "processEnviron").mockReturnValue(["CODEX_HOME=/fixture"]);
-    try {
-      expect(await paneProcessRoots("launcher-fixture", "codex")).toMatchObject({ pid: 202, cwd: "/native", environ: ["CODEX_HOME=/fixture"] });
-      expect(environ).toHaveBeenCalledWith(202);
-    } finally {
-      environ.mockRestore();
-      identity.mockRestore();
-      rpc.mockRestore();
-    }
+    using _identity = spyOn(omo, "omoProcessIdentity").mockReturnValue(null);
+    using environ = spyOn(processEnv, "processEnviron").mockReturnValue(["CODEX_HOME=/fixture"]);
+    expect(await paneProcessRoots("launcher-fixture", "codex")).toMatchObject({ pid: 202, cwd: "/native", environ: ["CODEX_HOME=/fixture"] });
+    expect(environ).toHaveBeenCalledWith(202);
   });
 
   it("returns no process roots when the process probe fails", async () => {
-    const rpc = spyOn(herdr, "herdrRpc").mockRejectedValue(new Error("fixture unavailable"));
-    try {
-      expect(await paneProcessRoots("missing-fixture", "pi")).toEqual({ omo: null, environ: null, pid: null, cwd: null });
-    } finally { rpc.mockRestore(); }
+    using _rpc = spyOn(herdr, "herdrRpc").mockRejectedValue(new Error("fixture unavailable"));
+    expect(await paneProcessRoots("missing-fixture", "pi")).toEqual({ omo: null, environ: null, pid: null, cwd: null });
   });
 });
 
@@ -534,12 +491,10 @@ describe("Devin pane identity", () => {
       mockedProcesses = [{ argv: ["/usr/local/bin/devin", "--resume=one"] }];
       expect((await paneConversation(pane.pane_id, undefined, {}, dbPath)).turns).toEqual(answer.turns);
       let snapshots = 0;
-      const snapshot = spyOn(herdr, "sessionSnapshot").mockImplementation(async () => ({
+      using _snapshot = spyOn(herdr, "sessionSnapshot").mockImplementation(async () => ({
         panes: [snapshots++ === 0 ? pane : { ...pane, agent_session: { agent: "devin", kind: "id", value: "two" } }],
       } as SessionSnapshot));
-      try {
-        await expect(paneConversation(pane.pane_id, undefined, {}, dbPath)).rejects.toThrow(ConversationUnavailable);
-      } finally { snapshot.mockRestore(); }
+      await expect(paneConversation(pane.pane_id, undefined, {}, dbPath)).rejects.toThrow(ConversationUnavailable);
     } finally {
       mockedPanes = [];
       mockedProcesses = [];
@@ -967,44 +922,11 @@ describe("parseClaudeTranscript", () => {
     expect(parseClaudeTranscript(record)).toEqual([{ role: "user", ts: null, parts: [{ kind: "text", text }] }]);
   });
 
-  it("preserves literal stream tags inside bash stdout without fabricating stderr", () => {
-    const stdout = "before</bash-stdout><bash-stderr>fake error</bash-stderr><bash-stdout>after";
-    const user = (content: string) => JSON.stringify({ type: "user", message: { role: "user", content } });
-    const records = [user("<bash-input>printf tags</bash-input>"), user(`<bash-stdout>${stdout}</bash-stdout><bash-stderr></bash-stderr>`)];
-    expect(parseClaudeTranscript(records.join("\n"))[0]?.parts).toEqual([{ kind: "shell", command: "printf tags", stdout: `${stdout}</bash-stdout><bash-stderr>`, stderr: "" }]);
-    expect(turnStarts(Buffer.from(records.join("\n")), "claude-transcript")).toEqual([0]);
-  });
-
-  it("preserves literal stream tags inside bash stderr", () => {
-    const stderr = "before</bash-stderr><bash-stderr>after";
-    const user = (content: string) => JSON.stringify({ type: "user", message: { role: "user", content } });
-    const records = [user("<bash-input>printf tags</bash-input>"), user(`<bash-stdout></bash-stdout><bash-stderr>${stderr}</bash-stderr>`)];
-    const parts = parseClaudeTranscript(records.join("\n")).flatMap((turn) => turn.parts);
-    expect(parts).toEqual([{ kind: "shell", command: "printf tags", stdout: "", stderr }]);
-  });
-
-  for (const [stdout, stderr] of [
-    ["", "before</bash-stdout><bash-stderr>after"],
-    ["out", "x</bash-stdout>y"],
-  ] as const) {
-    it(`keeps a printed stdout close inside stderr ${JSON.stringify(stderr)} without adding a turn`, () => {
-      const user = (content: string) => JSON.stringify({ type: "user", message: { role: "user", content } });
-      const records = [
-        user("<bash-input>printf tags</bash-input>"),
-        user(`<bash-stdout>${stdout}</bash-stdout><bash-stderr>${stderr}</bash-stderr>`),
-      ].join("\n");
-      const ambiguous = stderr.includes("</bash-stdout><bash-stderr>");
-      expect(parseClaudeTranscript(records)).toEqual([
-        { role: "user", ts: null, parts: [{ kind: "shell", command: "printf tags",
-          stdout: ambiguous ? `${stdout}</bash-stdout><bash-stderr>${stderr}` : stdout,
-          stderr: ambiguous ? "" : stderr }] },
-      ]);
-      expect(turnStarts(Buffer.from(records), "claude-transcript")).toEqual([0]);
-    });
-  }
-
   for (const { name, stdout, stderr, ambiguous } of [
-    { name: "N1", stdout: "a</bash-stdout><bash-stderr>b", stderr: "", ambiguous: true },
+    { name: "nested stdout and stderr", stdout: "before</bash-stdout><bash-stderr>fake error</bash-stderr><bash-stdout>after", stderr: "", ambiguous: true },
+    { name: "repeated stderr", stdout: "", stderr: "before</bash-stderr><bash-stderr>after", ambiguous: false },
+    { name: "separator inside stderr", stdout: "", stderr: "before</bash-stdout><bash-stderr>after", ambiguous: true },
+    { name: "stdout close inside stderr", stdout: "out", stderr: "x</bash-stdout>y", ambiguous: false },
     { name: "N2", stdout: 'user("<bash-stdout>Hello</bash-stdout><bash-stderr></bash-stderr>", 1)', stderr: "", ambiguous: true },
     {
       name: "N3",
@@ -1016,7 +938,7 @@ describe("parseClaudeTranscript", () => {
     { name: "N6", stdout: "", stderr: "x</bash-stderr><bash-stdout>y", ambiguous: false },
     { name: "N7", stdout: "o", stderr: "a</bash-stderr><bash-stdout>b</bash-stdout><bash-stderr>c", ambiguous: true },
     { name: "H", stdout: "ok", stderr: "x</bash-stdout><bash-stderr>y", ambiguous: true },
-    { name: "Codex R1", stdout: "before</bash-stdout><bash-stderr>after", stderr: "", ambiguous: true },
+    { name: "separator inside stdout", stdout: "before</bash-stdout><bash-stderr>after", stderr: "", ambiguous: true },
     { name: "Codex R2", stdout: "", stderr: "before</bash-stderr><bash-stdout>middle</bash-stdout><bash-stderr>after", ambiguous: true },
     { name: "empty-candidate collision", stdout: "x", stderr: "y</bash-stdout><bash-stderr>", ambiguous: true },
     { name: "ambiguous trailing whitespace", stdout: "x</bash-stdout>\n<bash-stderr>y", stderr: "z \n", ambiguous: true },
@@ -1063,12 +985,11 @@ describe("parseClaudeTranscript", () => {
         if (shell?.kind !== "shell") throw new Error("Expected one shell card");
         expect(shell.stderr === "" || shell.stderr === stderr).toBe(true);
         const shown = `${shell.stdout ?? ""}${shell.stderr ?? ""}`;
-        let at = 0;
-        for (const character of stdout + stderr) {
-          const found = shown.indexOf(character, at);
-          expect(found).toBeGreaterThanOrEqual(at);
-          at = found + 1;
-        }
+        // Embedded closing tags may remain, but all original payload characters must survive in order.
+        const original = stdout + stderr;
+        let kept = 0;
+        for (const character of shown) if (character === original[kept]) kept++;
+        expect(kept, records).toBe(original.length);
         expect(turnStarts(Buffer.from(records), "claude-transcript")).toEqual([0]);
       }
     }
@@ -1714,22 +1635,6 @@ describe("parseOmpTranscript", () => {
   });
 });
 
-describe("omo transcript resolution", () => {
-  it("recognizes omo from a pane's foreground processes, not from herdr's label", () => {
-    // argv exactly as herdr's pane.process_info reported them for an omo pane
-    expect(isOmoProcess(["node", "/home/u/.nvm/versions/node/v24.18.0/bin/omo"])).toBeTrue();
-    expect(isOmoProcess(["bun", "/home/u/lib/node_modules/omo-ai/bin/omo.js"])).toBeTrue();
-    expect(isOmoProcess(["bun", "/home/u/lib/node_modules/omo-ai/node_modules/@code-yeongyu/senpi/dist/bundle/cli.js", "--extension", "/home/u/lib/node_modules/omo-ai/plugin"])).toBeTrue();
-    expect(isOmoProcess(["/home/u/lib/node_modules/omo-ai/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude", "--output-format", "stream-json"])).toBeTrue();
-
-    expect(isOmoProcess(["/home/u/.local/bin/claude"])).toBeFalse();
-    expect(isOmoProcess(["omp"])).toBeFalse();
-    expect(isOmoProcess(["node", "/home/u/omo-tools/watch.js"])).toBeFalse();
-    expect(isOmoProcess(["printf", "%s\\n", "/home/u/.local/bin:/home/u/lib/node_modules/omo-ai/node_modules/.bin:/usr/bin"])).toBeFalse();
-    expect(isOmoProcess(["printf", "%s\\n", "/usr/bin:/home/u/.nvm/versions/node/v24.18.0/bin/omo"])).toBeFalse();
-  });
-});
-
 describe("omp session store", () => {
   it("accepts the path herdr reports only inside the user's own store", () => {
     const home = "/home/u", store = "/home/u/.omp/agent/sessions";
@@ -1928,18 +1833,24 @@ describe("gjc sessions", () => {
   it("ends a turn at an answer that stopped, so a hidden wake-up's work does not fold that answer away", () => {
     // omo 5.x: a monitor notification (display:false) wakes the agent after its final answer
     const assistant = (ts: string, stopReason: string, content: unknown[]) => JSON.stringify({ type: "message", timestamp: ts, message: { role: "assistant", content, stopReason } });
+    const wake = JSON.stringify({ type: "custom_message", customType: "senpi-monitor:notification", display: false, timestamp: "2026-10-05T22:14:54.500Z", content: "<system-reminder>READY</system-reminder>" });
     const text = [
       JSON.stringify({ type: "message", timestamp: "2026-10-05T22:09:00.000Z", message: { role: "user", content: [{ type: "text", text: "review #368" }] } }),
       assistant("2026-10-05T22:09:15.000Z", "toolUse", [{ type: "toolCall", id: "c1", name: "read", arguments: { path: "a.ts" } }]),
       JSON.stringify({ type: "message", timestamp: "2026-10-05T22:09:16.000Z", message: { role: "toolResult", toolCallId: "c1", content: [{ type: "text", text: "ok" }] } }),
       assistant("2026-10-05T22:14:54.000Z", "stop", [{ type: "thinking", thinking: "done" }, { type: "text", text: "The full review." }]),
-      JSON.stringify({ type: "custom_message", customType: "senpi-monitor:notification", display: false, timestamp: "2026-10-05T22:14:54.500Z", content: "<system-reminder>READY</system-reminder>" }),
+      wake,
       assistant("2026-10-05T22:14:58.000Z", "stop", [{ type: "thinking", thinking: "nothing new" }, { type: "text", text: "Nothing new to do." }]),
     ].join("\n");
     const turns = parseOmpTranscript(text);
     expect(turns.map((turn) => turn.role)).toEqual(["user", "assistant", "assistant"]);
     expect(turns[1]!.parts.at(-1)).toEqual({ kind: "text", text: "The full review.", phase: "final_answer" });
     expect(turns[2]).toEqual({ role: "assistant", ts: "2026-10-05T22:14:58.000Z", end_ts: "2026-10-05T22:14:58.000Z", parts: [{ kind: "thinking", text: "nothing new" }, { kind: "text", text: "Nothing new to do.", phase: "final_answer" }] });
+    const more = Array.from({ length: 6 }, (_, n) => `follow-up ${n}`);
+    const sequence = more.flatMap((reply, i) => [wake, assistant(`2026-10-05T22:15:0${i}.000Z`, "stop", [{ type: "text", text: reply }])]);
+    const resumed = parseOmpTranscript([text, ...sequence, wake].join("\n"));
+    expect(resumed.slice(0, turns.length)).toEqual(turns);
+    expect(resumed.slice(turns.length).map(turn => turn.parts)).toEqual(more.map(text => [{ kind: "text", text, phase: "final_answer" }]));
   });
 
   it("says which kind of notice the runtime delivered, and nothing where the runtime named none", () => {
@@ -2072,6 +1983,19 @@ describe("transcript pages", () => {
   ].map((entry) => JSON.stringify(entry)).join("\n");
   const texts = (turns: { parts: { kind: string; text?: string; output?: string }[] }[]) =>
     turns.map((turn) => turn.parts.map((part) => part.kind === "tool" ? `[${part.output}]` : part.text).join(" "));
+
+  it("uses the last omp settings between the metadata head and the visible page (#279)", () => {
+    const path = join(temp(), "omp.jsonl");
+    writeFileSync(path, [
+      { type: "model_change", modelId: "before" }, { type: "thinking_level_change", thinkingLevel: "high" },
+      { type: "padding", text: "x".repeat(95_000) },
+      { type: "model_change", modelId: "after" }, { type: "thinking_level_change", thinkingLevel: "xhigh" },
+      ...Array.from({ length: 155 }, (_, i) => ({ type: "message", message: { role: "user", content: [{ type: "text", text: `turn ${i}` }] } })),
+    ].map(record => JSON.stringify(record)).join("\n") + "\n");
+    const page = transcriptPage("omp-transcript", path);
+    expect(typeof page.cursor).toBe("string");
+    expect(page.metadata).toEqual({ model: "after", reasoning_effort: "xhigh" });
+  });
 
   it("shows another session's message as its own notice turn, so the work it starts is not appended to the answer before it", () => {
     const path = join(temp(), "peer.jsonl");
@@ -2587,7 +2511,7 @@ describe("transcript pages", () => {
     if (!missing) writeFileSync(parent, kept);
     const live = join(home, "sessions", "2026", "09", "23", `rollout-2026-09-23T10-46-43-${thread}_01a0cbf1-9b0e-7383-a345-80974b279c68.jsonl`);
     writeFileSync(live, `${meta({ history_base: { thread_id: thread, end_ordinal_exclusive: kept.split("\n").length - 1, end_byte_offset: Buffer.byteLength(kept) } })}\n${Array.from({ length: current }, (_, n) => task(previous + n)).join("\n")}\n`);
-    forgetHistoryChains();
+    codexHistory.forgetHistoryChains();
     return { home, thread, day, parent, live, kept, task, meta };
   }
 
@@ -2597,7 +2521,7 @@ describe("transcript pages", () => {
     const older = transcriptPage("codex-transcript", live, { before: newest.cursor! }, home);
     expect(texts(older.turns)[0]).toBe("prompt 20");
     writeFileSync(parent, kept);
-    forgetHistoryChains();
+    codexHistory.forgetHistoryChains();
     expect(() => transcriptPage("codex-transcript", live, { before: newest.cursor! }, home)).toThrow(HistoryChanged);
     expect(() => transcriptPage("codex-transcript", live, { from: newest.cursor! }, home)).toThrow(HistoryChanged);
     const again = transcriptPage("codex-transcript", live, {}, home);
@@ -3121,18 +3045,16 @@ describe("a cut tool output and the whole of it", () => {
       appendFileSync(path, "\n" + record("recent", "inside"));
       const original = fs.readSync;
       let bytes = 0;
-      const reads = spyOn(fs, "readSync").mockImplementation(((...args: Parameters<typeof fs.readSync>) => {
+      using _reads = spyOn(fs, "readSync").mockImplementation(((...args: Parameters<typeof fs.readSync>) => {
         const got = original(...args); bytes += got; return got;
       }) as typeof fs.readSync);
-      try {
-        expect(transcriptToolOutput("omo-transcript", path, "recent")).toBe("inside");
-        expect(bytes).toBeGreaterThan(0);
-        expect(bytes).toBeLessThanOrEqual(2 * TRANSCRIPT_WINDOW_BYTES + 1024);
-        bytes = 0;
-        expect(transcriptToolOutput("omo-transcript", path, "old")).toBeNull();
-        expect(bytes).toBeGreaterThan(0);
-        expect(bytes).toBeLessThanOrEqual(2 * TRANSCRIPT_WINDOW_BYTES + 1024);
-      } finally { reads.mockRestore(); }
+      expect(transcriptToolOutput("omo-transcript", path, "recent")).toBe("inside");
+      expect(bytes).toBeGreaterThan(0);
+      expect(bytes).toBeLessThanOrEqual(2 * TRANSCRIPT_WINDOW_BYTES + 1024);
+      bytes = 0;
+      expect(transcriptToolOutput("omo-transcript", path, "old")).toBeNull();
+      expect(bytes).toBeGreaterThan(0);
+      expect(bytes).toBeLessThanOrEqual(2 * TRANSCRIPT_WINDOW_BYTES + 1024);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
@@ -3197,6 +3119,7 @@ it("keeps a transcript's history_id across a touch that leaves its bytes alone",
     const touch = (seconds: number) => utimesSync(path, new Date(), new Date(Date.now() + seconds * 1000));
     writeFileSync(path, prompt(0, "alpha") + prompt(1, "bravo"));
     const base = id();
+    expect(typeof base).toBe("string");
     touch(1);
     expect(id()).toBe(base);
     appendFileSync(path, prompt(2, "charlie"));
@@ -3864,11 +3787,16 @@ it("expands inherited Codex tool output without exposing output discarded by a b
     expect(transcriptToolOutput("codex-transcript", leaf, "kept", home)).toBe(long);
     expect(transcriptToolOutput("codex-transcript", leaf, "current", home)).toBe("current output");
     expect(transcriptToolOutput("codex-transcript", leaf, "discarded", home)).toBeNull();
-    // an inherited rollout that can no longer be read costs its own output, not the leaf's
-    // (a directory in its place fails to read even for root, unlike a mode change)
-    rmSync(parent);
-    mkdirSync(parent);
+    // Archive the parent between resolution and reading. Removing it earlier lets discovery skip the read entirely.
+    const segments = codexHistory.codexHistorySegments;
+    using history = spyOn(codexHistory, "codexHistorySegments").mockImplementationOnce((...args) => {
+      const resolved = segments(...args);
+      renameSync(parent, join(home, "archived.jsonl"));
+      return resolved;
+    });
     expect(transcriptToolOutput("codex-transcript", leaf, "current", home)).toBe("current output");
+    expect(history.mock.calls).toHaveLength(1);
+    expect(transcriptToolOutput("codex-transcript", leaf, "kept", home)).toBeNull();
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
@@ -4198,11 +4126,9 @@ describe("Agy native ledger through shared paging", () => {
     add(0, "USER_INPUT", "one"); add(1, "GENERIC", "x".repeat(5000));
     const tool = (await page()).turns.flatMap((turn) => turn.parts).find((part) => part.kind === "tool");
     if (tool?.kind !== "tool") throw new Error("missing tool");
-    const spy = spyOn(filePool, "fileTask").mockRejectedValue(new filePool.FileBusyError("every file thread is busy"));
-    try {
-      expect(await page().catch((error: unknown) => error)).toBeInstanceOf(filePool.FileBusyError);
-      expect(await agyToolOutput(path, tool.output_ref!).catch((error: unknown) => error)).toBeInstanceOf(filePool.FileBusyError);
-    } finally { spy.mockRestore(); }
+    using _spy = spyOn(filePool, "fileTask").mockRejectedValue(new filePool.FileBusyError("every file thread is busy"));
+    expect(await page().catch((error: unknown) => error)).toBeInstanceOf(filePool.FileBusyError);
+    expect(await agyToolOutput(path, tool.output_ref!).catch((error: unknown) => error)).toBeInstanceOf(filePool.FileBusyError);
   });
   it("rejects a page whose ledger is cut while its catalog is read again", async () => {
     add(0, "USER_INPUT", "one");
@@ -4267,76 +4193,68 @@ describe("Agy native ledger through shared paging", () => {
   it("falls back when the transcript path cannot be inspected", async () => {
     const loop = join(root, "loop"); symlinkSync(loop, loop);
     const pane = { pane_id: "agy-pane", cwd: root, agent: "agy" } as HerdrPane;
-    const store = spyOn(agyStore, "resolveAgyStore").mockResolvedValue({ root, session: "test", path: loop, pid: 2, started: "test" });
-    const rpc = spyOn(herdr, "herdrRpc").mockResolvedValue({ process_info: { foreground_processes: [] } } as never);
-    try {
-      await expect(paneTranscript(pane.pane_id, undefined, { panes: [pane] } as SessionSnapshot)).rejects.toMatchObject({
-        name: "ConversationUnavailable", message: "transcript_missing",
-      });
-    } finally { store.mockRestore(); rpc.mockRestore(); }
+    using _store = spyOn(agyStore, "resolveAgyStore").mockResolvedValue({ root, session: "test", path: loop, pid: 2, started: "test" });
+    using _rpc = spyOn(herdr, "herdrRpc").mockResolvedValue({ process_info: { foreground_processes: [] } } as never);
+    await expect(paneTranscript(pane.pane_id, undefined, { panes: [pane] } as SessionSnapshot)).rejects.toMatchObject({
+      name: "ConversationUnavailable", message: "transcript_missing",
+    });
   });
   it("keeps the unwritten greeting while Agy works on its first turn before flushing the JSONL ledger", async () => {
     const session = "00000000-0000-4000-8000-000000000001";
     rmSync(path);
     const pane = { pane_id: "agy-first-turn", cwd: root, agent: "agy", agent_status: "working" } as HerdrPane;
-    const snapshot = spyOn(herdr, "sessionSnapshot").mockImplementation(async () => ({ panes: [pane], agents: [] }) as unknown as SessionSnapshot);
-    const store = spyOn(agyStore, "resolveAgyStore").mockResolvedValue({ root, session, path, pid: 2, started: "test" });
-    const rpc = spyOn(herdr, "herdrRpc").mockResolvedValue({ process_info: { foreground_processes: [] } } as never);
-    try {
-      const greeting = await paneConversation(pane.pane_id);
-      expect(greeting).toMatchObject({ source: "agy-transcript", turns: [], history_id: `unwritten:${session}` });
-      db.query("INSERT INTO steps(idx) VALUES (0)").run();
-      expect(await paneConversation(pane.pane_id, undefined, { history_id: greeting.history_id })).toMatchObject({ source: "agy-transcript", turns: [], history_id: `unwritten:${session}` });
-      writeFileSync(path, row(0, "USER_INPUT", "first prompt"));
-      const written = await paneConversation(pane.pane_id);
-      expect(written.turns).toHaveLength(1);
-      rmSync(path);
-      expect(await paneConversation(pane.pane_id).catch((error: unknown) => error)).toMatchObject({ name: "ConversationUnavailable", message: "transcript_missing" });
-      forgetTranscriptState();
-      db.query("INSERT INTO steps(idx) VALUES (1)").run();
-      expect(await paneConversation(pane.pane_id).catch((error: unknown) => error)).toMatchObject({ name: "ConversationUnavailable", message: "transcript_missing" });
-      forgetTranscriptState();
-      db.exec("DELETE FROM steps");
-      db.query("INSERT INTO steps(idx) VALUES (500)").run();
-      expect(await paneConversation(pane.pane_id).catch((error: unknown) => error)).toMatchObject({ name: "ConversationUnavailable", message: "transcript_missing" });
-    } finally { snapshot.mockRestore(); store.mockRestore(); rpc.mockRestore(); }
+    using _snapshot = spyOn(herdr, "sessionSnapshot").mockImplementation(async () => ({ panes: [pane], agents: [] }) as unknown as SessionSnapshot);
+    using _store = spyOn(agyStore, "resolveAgyStore").mockResolvedValue({ root, session, path, pid: 2, started: "test" });
+    using _rpc = spyOn(herdr, "herdrRpc").mockResolvedValue({ process_info: { foreground_processes: [] } } as never);
+    const greeting = await paneConversation(pane.pane_id);
+    expect(greeting).toMatchObject({ source: "agy-transcript", turns: [], history_id: `unwritten:${session}` });
+    db.query("INSERT INTO steps(idx) VALUES (0)").run();
+    expect(await paneConversation(pane.pane_id, undefined, { history_id: greeting.history_id })).toMatchObject({ source: "agy-transcript", turns: [], history_id: `unwritten:${session}` });
+    writeFileSync(path, row(0, "USER_INPUT", "first prompt"));
+    const written = await paneConversation(pane.pane_id);
+    expect(written.turns).toHaveLength(1);
+    rmSync(path);
+    expect(await paneConversation(pane.pane_id).catch((error: unknown) => error)).toMatchObject({ name: "ConversationUnavailable", message: "transcript_missing" });
+    forgetTranscriptState();
+    db.query("INSERT INTO steps(idx) VALUES (1)").run();
+    expect(await paneConversation(pane.pane_id).catch((error: unknown) => error)).toMatchObject({ name: "ConversationUnavailable", message: "transcript_missing" });
+    forgetTranscriptState();
+    db.exec("DELETE FROM steps");
+    db.query("INSERT INTO steps(idx) VALUES (500)").run();
+    expect(await paneConversation(pane.pane_id).catch((error: unknown) => error)).toMatchObject({ name: "ConversationUnavailable", message: "transcript_missing" });
   });
   it("does not greet on a cold Agy read with only catalog step zero and no ledger", async () => {
     rmSync(path);
     db.query("INSERT INTO steps(idx) VALUES (0)").run();
     const pane = { pane_id: "agy-cold", cwd: root, agent: "agy", agent_status: "working" } as HerdrPane;
-    const snapshot = spyOn(herdr, "sessionSnapshot").mockResolvedValue({
+    using _snapshot = spyOn(herdr, "sessionSnapshot").mockResolvedValue({
       panes: [pane], agents: [], layouts: [], tabs: [], workspaces: [], protocol: 1, version: "test",
     });
-    const store = spyOn(agyStore, "resolveAgyStore").mockResolvedValue({ root, session: "test", path, pid: 2, started: "test" });
-    const rpc = spyOn(herdr, "herdrRpc").mockResolvedValue({ process_info: { foreground_processes: [] } } as never);
-    try {
-      await expect(paneConversation(pane.pane_id)).rejects.toMatchObject({ name: "ConversationUnavailable", message: "transcript_missing" });
-    } finally { snapshot.mockRestore(); store.mockRestore(); rpc.mockRestore(); }
+    using _store = spyOn(agyStore, "resolveAgyStore").mockResolvedValue({ root, session: "test", path, pid: 2, started: "test" });
+    using _rpc = spyOn(herdr, "herdrRpc").mockResolvedValue({ process_info: { foreground_processes: [] } } as never);
+    await expect(paneConversation(pane.pane_id)).rejects.toMatchObject({ name: "ConversationUnavailable", message: "transcript_missing" });
   });
 
   it("records nothing for a pane forgotten while its status row was read", async () => {
     const session = "00000000-0000-4000-8000-000000000001";
     add(0, "USER_INPUT", "one");
     const pane = { pane_id: "agy-forgotten", cwd: root, agent: "agy", agent_status: "idle" } as HerdrPane;
-    const snapshot = spyOn(herdr, "sessionSnapshot").mockImplementation(async () => ({ panes: [pane], agents: [] }) as unknown as SessionSnapshot);
-    const store = spyOn(agyStore, "resolveAgyStore").mockResolvedValue({ root, session, path, pid: 2, started: "test" });
-    const rpc = spyOn(herdr, "herdrRpc").mockImplementation(async (method: string) => (method === "pane.get"
+    using _snapshot = spyOn(herdr, "sessionSnapshot").mockImplementation(async () => ({ panes: [pane], agents: [] }) as unknown as SessionSnapshot);
+    using _store = spyOn(agyStore, "resolveAgyStore").mockResolvedValue({ root, session, path, pid: 2, started: "test" });
+    using _rpc = spyOn(herdr, "herdrRpc").mockImplementation(async (method: string) => (method === "pane.get"
       ? { pane: { ...pane, scroll: { offset_from_bottom: 0, max_offset_from_bottom: 10, viewport_rows: 40 } } }
       : { process_info: { foreground_processes: [] } }) as never);
     let forget = true;
-    const read = spyOn(herdr, "paneRead").mockImplementation(async () => {
+    using _read = spyOn(herdr, "paneRead").mockImplementation(async () => {
       if (forget) forgetPaneTranscriptState(pane.pane_id);
       return { text: " ? for shortcuts   Gemini 3.8 Flash \u00b7 high\n" } as never;
     });
-    try {
-      expect(await paneConversation(pane.pane_id).catch((error: unknown) => error)).toMatchObject({ name: "ConversationUnavailable", message: "no_session_id" });
-      // the refused read left no mark that this session was written: agy starting it afresh greets
-      forget = false;
-      db.exec("DELETE FROM steps");
-      rmSync(path);
-      expect(await paneConversation(pane.pane_id)).toMatchObject({ history_id: `unwritten:${session}`, turns: [] });
-    } finally { snapshot.mockRestore(); store.mockRestore(); rpc.mockRestore(); read.mockRestore(); }
+    expect(await paneConversation(pane.pane_id).catch((error: unknown) => error)).toMatchObject({ name: "ConversationUnavailable", message: "no_session_id" });
+    // the refused read left no mark that this session was written: agy starting it afresh greets
+    forget = false;
+    db.exec("DELETE FROM steps");
+    rmSync(path);
+    expect(await paneConversation(pane.pane_id)).toMatchObject({ history_id: `unwritten:${session}`, turns: [] });
   });
   it("names no model on an unwritten conversation's greeting, whose screen may already show another conversation", async () => {
     const session = "00000000-0000-4000-8000-000000000001";
@@ -4366,23 +4284,21 @@ describe("Agy native ledger through shared paging", () => {
     const pane = { pane_id: "agy-model", cwd: root, agent: "agy", agent_status: "idle" } as HerdrPane;
     const footer = " ? for shortcuts   Gemini 3.8 Flash · high\n";
     let offset = 0;
-    const snapshot = spyOn(herdr, "sessionSnapshot").mockImplementation(async () => ({ panes: [pane], agents: [] }) as unknown as SessionSnapshot);
-    const store = spyOn(agyStore, "resolveAgyStore").mockResolvedValue({ root, session, path, pid: 2, started: "test" });
-    const rpc = spyOn(herdr, "herdrRpc").mockImplementation(async (method: string) => (method === "pane.get"
+    using _snapshot = spyOn(herdr, "sessionSnapshot").mockImplementation(async () => ({ panes: [pane], agents: [] }) as unknown as SessionSnapshot);
+    using _store = spyOn(agyStore, "resolveAgyStore").mockResolvedValue({ root, session, path, pid: 2, started: "test" });
+    using _rpc = spyOn(herdr, "herdrRpc").mockImplementation(async (method: string) => (method === "pane.get"
       ? { pane: { ...pane, scroll: { offset_from_bottom: offset, max_offset_from_bottom: 10, viewport_rows: 40 } } }
       : { process_info: { foreground_processes: [] } }) as never);
-    const read = spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: footer }) as never);
-    try {
-      const shown = await paneConversation(pane.pane_id);
-      expect(shown.turns).toHaveLength(1);
-      expect(shown.metadata).toMatchObject({ model: "Gemini 3.8 Flash", reasoning_effort: "high" });
-      expect(shown.screen).toBe(true);
-      offset = 4;
-      const scrolled = await paneConversation(pane.pane_id);
-      expect(scrolled.screen).toBe(true);
-      expect(scrolled.metadata?.model ?? null).toBeNull();
-      expect(scrolled.metadata?.reasoning_effort ?? null).toBeNull();
-    } finally { snapshot.mockRestore(); store.mockRestore(); rpc.mockRestore(); read.mockRestore(); }
+    using _read = spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: footer }) as never);
+    const shown = await paneConversation(pane.pane_id);
+    expect(shown.turns).toHaveLength(1);
+    expect(shown.metadata).toMatchObject({ model: "Gemini 3.8 Flash", reasoning_effort: "high" });
+    expect(shown.screen).toBe(true);
+    offset = 4;
+    const scrolled = await paneConversation(pane.pane_id);
+    expect(scrolled.screen).toBe(true);
+    expect(scrolled.metadata?.model ?? null).toBeNull();
+    expect(scrolled.metadata?.reasoning_effort ?? null).toBeNull();
   });
   it("falls back to the agy transcript model when scroll info is absent (herdr-core) and lets the live status row override it", async () => {
     const session = "00000000-0000-4000-8000-000000000002";
@@ -4390,19 +4306,17 @@ describe("Agy native ledger through shared paging", () => {
     add(1, "PLANNER_RESPONSE", "Hi", { model: "gemini-4-neon-medium" });
     const pane = { pane_id: "agy-model-fallback", cwd: root, agent: "agy", agent_status: "idle" } as HerdrPane;
     let hasScroll = false;
-    const snapshot = spyOn(herdr, "sessionSnapshot").mockImplementation(async () => ({ panes: [pane], agents: [] }) as unknown as SessionSnapshot);
-    const store = spyOn(agyStore, "resolveAgyStore").mockResolvedValue({ root, session, path, pid: 2, started: "test" });
-    const rpc = spyOn(herdr, "herdrRpc").mockImplementation(async (method: string) => (method === "pane.get"
+    using _snapshot = spyOn(herdr, "sessionSnapshot").mockImplementation(async () => ({ panes: [pane], agents: [] }) as unknown as SessionSnapshot);
+    using _store = spyOn(agyStore, "resolveAgyStore").mockResolvedValue({ root, session, path, pid: 2, started: "test" });
+    using _rpc = spyOn(herdr, "herdrRpc").mockImplementation(async (method: string) => (method === "pane.get"
       ? { pane: hasScroll ? { ...pane, scroll: { offset_from_bottom: 0, max_offset_from_bottom: 10, viewport_rows: 40 } } : pane }
       : { process_info: { foreground_processes: [] } }) as never);
-    const read = spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: " ? for shortcuts   Gemini 3.8 Flash · high\n" }) as never);
-    try {
-      const noScroll = await paneConversation(pane.pane_id);
-      expect(noScroll.metadata).toMatchObject({ model: "Gemini 4 Neon", reasoning_effort: "medium" });
-      hasScroll = true;
-      const live = await paneConversation(pane.pane_id);
-      expect(live.metadata).toMatchObject({ model: "Gemini 3.8 Flash", reasoning_effort: "high" });
-    } finally { snapshot.mockRestore(); store.mockRestore(); rpc.mockRestore(); read.mockRestore(); }
+    using _read = spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: " ? for shortcuts   Gemini 3.8 Flash · high\n" }) as never);
+    const noScroll = await paneConversation(pane.pane_id);
+    expect(noScroll.metadata).toMatchObject({ model: "Gemini 4 Neon", reasoning_effort: "medium" });
+    hasScroll = true;
+    const live = await paneConversation(pane.pane_id);
+    expect(live.metadata).toMatchObject({ model: "Gemini 3.8 Flash", reasoning_effort: "high" });
   });
   it("refuses a conversation whose pane was forgotten or rebound while its status row was read", async () => {
     const session = "00000000-0000-4000-8000-000000000001";
@@ -4560,38 +4474,36 @@ describe("Agy native ledger through shared paging", () => {
     let currentScreen = screen;
     let argv = ["agy"];
     let scrolledUp = 0;
-    const snapshot = spyOn(herdr, "sessionSnapshot").mockImplementation(async () => ({ panes: [pane], agents: [] }) as unknown as SessionSnapshot);
-    const rpc = spyOn(herdr, "herdrRpc").mockImplementation(async (method: string) => (method === "pane.get"
+    using _snapshot = spyOn(herdr, "sessionSnapshot").mockImplementation(async () => ({ panes: [pane], agents: [] }) as unknown as SessionSnapshot);
+    using _rpc = spyOn(herdr, "herdrRpc").mockImplementation(async (method: string) => (method === "pane.get"
       ? { pane: { ...pane, scroll: { offset_from_bottom: scrolledUp, max_offset_from_bottom: 10, viewport_rows: 40 } } }
       : { process_info: { pane_id: pane.pane_id, foreground_processes: [{ pid: process.pid, name: "agy", argv }] } }) as never);
     let afterFirstRead: string | null = null;
-    const read = spyOn(herdr, "paneRead").mockImplementation(async () => {
+    using _read = spyOn(herdr, "paneRead").mockImplementation(async () => {
       const text = currentScreen;
       if (afterFirstRead !== null) currentScreen = afterFirstRead;
       return { text } as never;
     });
-    try {
-      const greeting = await paneConversation(pane.pane_id);
-      expect(greeting).toMatchObject({
-        source: "agy-transcript", turns: [], cursor: null, screen: true,
-        metadata: { model: "Gemini 3.8 Flash", reasoning_effort: "high" },
-      });
-      expect(greeting.history_id).toStartWith(`unwritten:agy:${pane.pane_id}:${process.pid}:`);
-      // the model comes from the frame proven to be the unused start screen, not a later one that
-      // may already show another conversation
-      afterFirstRead = screen.replace(" >", " > hello\n\n \u2726 Hi there\n\n \u2500\u2500\u2500\u2500\n >").replace("Gemini 3.8 Flash \u00b7 high", "Gemini 4 Hydrogen \u00b7 medium");
-      expect((await paneConversation(pane.pane_id)).metadata).toMatchObject({ model: "Gemini 3.8 Flash", reasoning_effort: "high" });
-      afterFirstRead = null;
-      currentScreen = screen;
-      argv = ["agy", "--continue"];
-      await expect(paneConversation(pane.pane_id)).rejects.toBeInstanceOf(ConversationUnavailable);
-      argv = ["agy"];
-      scrolledUp = 2;
-      await expect(paneConversation(pane.pane_id)).rejects.toBeInstanceOf(ConversationUnavailable);
-      scrolledUp = 0;
-      currentScreen = screen.replace(" >", " > hello\n\n ✦ Hi there\n\n ────────────────────────────────────────\n >");
-      await expect(paneConversation(pane.pane_id)).rejects.toBeInstanceOf(ConversationUnavailable);
-    } finally { snapshot.mockRestore(); rpc.mockRestore(); read.mockRestore(); }
+    const greeting = await paneConversation(pane.pane_id);
+    expect(greeting).toMatchObject({
+      source: "agy-transcript", turns: [], cursor: null, screen: true,
+      metadata: { model: "Gemini 3.8 Flash", reasoning_effort: "high" },
+    });
+    expect(greeting.history_id).toStartWith(`unwritten:agy:${pane.pane_id}:${process.pid}:`);
+    // the model comes from the frame proven to be the unused start screen, not a later one that
+    // may already show another conversation
+    afterFirstRead = screen.replace(" >", " > hello\n\n \u2726 Hi there\n\n \u2500\u2500\u2500\u2500\n >").replace("Gemini 3.8 Flash \u00b7 high", "Gemini 4 Hydrogen \u00b7 medium");
+    expect((await paneConversation(pane.pane_id)).metadata).toMatchObject({ model: "Gemini 3.8 Flash", reasoning_effort: "high" });
+    afterFirstRead = null;
+    currentScreen = screen;
+    argv = ["agy", "--continue"];
+    await expect(paneConversation(pane.pane_id)).rejects.toBeInstanceOf(ConversationUnavailable);
+    argv = ["agy"];
+    scrolledUp = 2;
+    await expect(paneConversation(pane.pane_id)).rejects.toBeInstanceOf(ConversationUnavailable);
+    scrolledUp = 0;
+    currentScreen = screen.replace(" >", " > hello\n\n ✦ Hi there\n\n ────────────────────────────────────────\n >");
+    await expect(paneConversation(pane.pane_id)).rejects.toBeInstanceOf(ConversationUnavailable);
   });
   it.skipIf(process.platform === "win32")("greets an Agy on herdr-core, whose pane tells no scroll, by its live start screen", async () => {
     const screen = [
@@ -4609,25 +4521,23 @@ describe("Agy native ledger through shared paging", () => {
     const pane = { pane_id: "agy-greet-core", cwd: root, foreground_cwd: root, agent: "agy", agent_status: "idle" } as HerdrPane;
     let currentScreen = screen;
     let core = true;
-    const serving = spyOn(served, "capabilities").mockImplementation(() => (core ? HERDR_CORE : HERDR) as never);
-    const snapshot = spyOn(herdr, "sessionSnapshot").mockImplementation(async () => ({ panes: [pane], agents: [] }) as unknown as SessionSnapshot);
+    using _serving = spyOn(served, "capabilities").mockImplementation(() => (core ? HERDR_CORE : HERDR) as never);
+    using _snapshot = spyOn(herdr, "sessionSnapshot").mockImplementation(async () => ({ panes: [pane], agents: [] }) as unknown as SessionSnapshot);
     // herdr-core's pane carries no scroll: its terminal has no scrolled view of its own
-    const rpc = spyOn(herdr, "herdrRpc").mockImplementation(async (method: string) => (method === "pane.get"
+    using _rpc = spyOn(herdr, "herdrRpc").mockImplementation(async (method: string) => (method === "pane.get"
       ? { pane: { ...pane } }
       : { process_info: { pane_id: pane.pane_id, foreground_processes: [{ pid: process.pid, name: "agy", argv: ["agy"] }] } }) as never);
-    const read = spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: currentScreen }) as never);
-    try {
-      const greeting = await paneConversation(pane.pane_id);
-      // Agy 1.5.31 names its model only in the banner: its status row at rest tells none to read
-      expect(greeting).toMatchObject({ source: "agy-transcript", turns: [], cursor: null, screen: true });
-      expect(greeting.history_id).toStartWith(`unwritten:agy:${pane.pane_id}:${process.pid}:`);
-      // a herdr pane that tells no scroll proves nothing of its viewport, and a live screen that is no start screen none
-      core = false;
-      await expect(paneConversation(pane.pane_id)).rejects.toBeInstanceOf(ConversationUnavailable);
-      core = true;
-      currentScreen = screen.replace(" > Auto mode: edits & safe commands auto-approved (shift+tab to cycle)", " > hello\n\n ✦ Hi there\n\n ────────────────────────────────────────\n >");
-      await expect(paneConversation(pane.pane_id)).rejects.toBeInstanceOf(ConversationUnavailable);
-    } finally { serving.mockRestore(); snapshot.mockRestore(); rpc.mockRestore(); read.mockRestore(); }
+    using _read = spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: currentScreen }) as never);
+    const greeting = await paneConversation(pane.pane_id);
+    // Agy 1.5.31 names its model only in the banner: its status row at rest tells none to read
+    expect(greeting).toMatchObject({ source: "agy-transcript", turns: [], cursor: null, screen: true });
+    expect(greeting.history_id).toStartWith(`unwritten:agy:${pane.pane_id}:${process.pid}:`);
+    // a herdr pane that tells no scroll proves nothing of its viewport, and a live screen that is no start screen none
+    core = false;
+    await expect(paneConversation(pane.pane_id)).rejects.toBeInstanceOf(ConversationUnavailable);
+    core = true;
+    currentScreen = screen.replace(" > Auto mode: edits & safe commands auto-approved (shift+tab to cycle)", " > hello\n\n ✦ Hi there\n\n ────────────────────────────────────────\n >");
+    await expect(paneConversation(pane.pane_id)).rejects.toBeInstanceOf(ConversationUnavailable);
   });
 });
 

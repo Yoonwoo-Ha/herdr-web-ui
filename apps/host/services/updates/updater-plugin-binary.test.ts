@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from "bun:test";
+import { tempFolders } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { layout } from "../../../desktop/src/children.ts";
 import { BUNDLE_DIR, WINDOWS_BUNDLE_BASE } from "../machines/remote-host.ts";
@@ -11,12 +11,11 @@ import { type BinaryUpdates, INSTALLED_BINARY_REASON, installedBinaryAt, PLUGIN_
 // folder inside the checkout's .ovis/server, where git still finds the checkout. Settings must say the update runs
 // through herdr, never that the source checkout should switch to main (following that builds a release the binary
 // never runs), and nothing may be installed from the app.
-const dirs: string[] = [];
-afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+const newDir = tempFolders();
+afterEach(newDir.removeAll);
 
 function pluginCheckout(): { checkout: string; root: string; stateDir: string } {
-  const scratch = mkdtempSync(join(tmpdir(), "ovis-plugin-binary-"));
-  dirs.push(scratch);
+  const scratch = newDir("ovis-plugin-binary-");
   const checkout = join(scratch, "checkout");
   mkdirSync(checkout);
   writeFileSync(join(checkout, "package.json"), '{"version":"0.5.4"}\n');
@@ -46,8 +45,7 @@ it("tells a plugin's compiled server to update through herdr, and offers no in-a
 });
 
 it("tells a compiled server the installers put in place to run the installer again, never to switch to a Git checkout", async () => {
-  const scratch = mkdtempSync(join(tmpdir(), "ovis-installed-binary-"));
-  dirs.push(scratch);
+  const scratch = newDir("ovis-installed-binary-");
   const root = join(scratch, ".local", "share", "ovis", "releases", "0.5.4-abcd");
   mkdirSync(root, { recursive: true });
   // the signed manifest the installer checked the binary against stays beside it, and names the version
@@ -62,8 +60,7 @@ it("tells a compiled server the installers put in place to run the installer aga
 });
 
 it("takes an installed server's version only from a small regular ovis-server.json that names a release's", async () => {
-  const scratch = mkdtempSync(join(tmpdir(), "ovis-installed-manifest-"));
-  dirs.push(scratch);
+  const scratch = newDir("ovis-installed-manifest-");
   const valid = '{"schema":1,"version":"0.5.4"}\n';
   const versionOf = async (name: string, place: (manifest: string) => void) => {
     const root = join(scratch, name, ".local", "share", "ovis", "releases", "0.5.4-abcd");
@@ -91,8 +88,7 @@ it("takes an installed server's version only from a small regular ovis-server.js
 // An installed binary under a launcher that points its link (apps/host/services/updates/binary-updates.ts): its releases come from tags, and
 // an install hands the downloaded release to the launcher.
 function installedUpdates(latest: { version: string; revision: string } | null, options: { ships?: boolean; fresh?: boolean } = {}) {
-  const scratch = mkdtempSync(join(tmpdir(), "ovis-binary-updater-"));
-  dirs.push(scratch);
+  const scratch = newDir("ovis-binary-updater-");
   const staged = join(scratch, "ovis", "releases", "0.5.15-ab");
   const binary: BinaryUpdates = {
     running: { directory: join(scratch, "ovis", "releases", "0.5.14-ab"), version: "0.5.14", revision: "1".repeat(40) },

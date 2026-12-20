@@ -17,6 +17,13 @@ describe("parsePreviewMarkdown", () => {
   });
 
   it("sends a reference to a path to the file, as an inline link to it", () => {
+    for (const target of ["./a7.md", "https://example.com/a7"]) {
+      const definition = `[ref-a7]: ${target} "Document 7"`;
+      const reference = "[Read 7][REF-A7]";
+      const inline = parsePreviewMarkdown(`[Read 7](${target} "Document 7")`);
+      expect(parsePreviewMarkdown(`${definition}\n\n${reference}`)).toEqual(inline);
+      expect(parsePreviewMarkdown(`${reference}\n\n${definition}`)).toEqual(inline);
+    }
     expect(parsePreviewMarkdown("[plan][p]\n\n[p]: docs/plan.md")).toEqual(parsePreviewMarkdown("[plan](docs/plan.md)"));
     expect(parsePreviewMarkdown("[plan](docs/plan.md)")[0]).toMatchObject({ lines: [[{ type: "file", path: "docs/plan.md" }]] });
   });

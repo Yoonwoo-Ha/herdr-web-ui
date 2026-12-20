@@ -32,14 +32,12 @@ test("Add this PC is kept in the device's record of its PCs only from the PC's o
         return Response.json({});
       };
       setTransport({ ...nativeTransport, fetch: answer });
-      const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(answer as typeof fetch);
+      using _fetchSpy = spyOn(globalThis, "fetch").mockImplementation(answer as typeof fetch);
       const service = { listPcs: async () => [], putPc: async () => {}, deletePc: async () => {}, session: async () => ({ account: "acct_1" }), forSignIn() { return this; } } as unknown as AccountService;
-      try {
-        await listThisPc(service, { relistMs: 540_000 });
-        // the record is written behind the add, in turns of this thread: fifty of them pass before it is read
-        for (let turn = 0; turn < 50; turn += 1) await Promise.resolve();
-        expect(readSeenPcs("acct_1").pcs[Buffer.from(keys.publicKey).toString("hex")]).toEqual(kept as never);
-      } finally { fetchSpy.mockRestore(); }
+      await listThisPc(service, { relistMs: 540_000 });
+      // the record is written behind the add, in turns of this thread: fifty of them pass before it is read
+      for (let turn = 0; turn < 50; turn += 1) await Promise.resolve();
+      expect(readSeenPcs("acct_1").pcs[Buffer.from(keys.publicKey).toString("hex")]).toEqual(kept as never);
     }
   } finally {
     warn.mockRestore();
@@ -61,15 +59,13 @@ test("a failure of the relay pass setup never keeps Add this PC from its pairing
     return Response.json({ error: { code: "internal", message: "relay/account.json is not writable" } }, { status: 500 });
   };
   setTransport({ ...nativeTransport, fetch: answer });
-  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(answer as typeof fetch);
-  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  using _fetchSpy = spyOn(globalThis, "fetch").mockImplementation(answer as typeof fetch);
+  using _warn = spyOn(console, "warn").mockImplementation(() => {});
   const listed: string[] = [];
   const service = { listPcs: async () => [], putPc: async (id: string) => { listed.push(id); }, deletePc: async () => {}, session: async () => ({ account: "acct_1" }), forSignIn() { return this; } } as unknown as AccountService;
-  try {
-    expect(await listThisPc(service, { relistMs: 540_000 })).toEqual({ name: "desk", serverId, account: "acct_1" });
-    expect(listed).toEqual([serverId]);
-    expect(asked).toContain("/api/account/relay-account");
-  } finally { fetchSpy.mockRestore(); warn.mockRestore(); }
+  expect(await listThisPc(service, { relistMs: 540_000 })).toEqual({ name: "desk", serverId, account: "acct_1" });
+  expect(listed).toEqual([serverId]);
+  expect(asked).toContain("/api/account/relay-account");
 });
 
 test("Add this PC lists it with the system this browser runs, which a device of the account shows while the listing asks", async () => {
@@ -114,12 +110,10 @@ test("a pass setup that never answers does not hold Add this PC either", async (
     return new Promise<Response>(() => {});
   };
   setTransport({ ...nativeTransport, fetch: answer });
-  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(answer as typeof fetch);
+  using _fetchSpy = spyOn(globalThis, "fetch").mockImplementation(answer as typeof fetch);
   const service = { listPcs: async () => [], putPc: async () => {}, deletePc: async () => {}, session: async () => ({ account: "acct_1" }), forSignIn() { return this; } } as unknown as AccountService;
-  try {
-    expect((await listThisPc(service, { relistMs: 540_000 })).name).toBe("desk");
-    expect(asked).toContain("/api/account/relay-account");
-  } finally { fetchSpy.mockRestore(); }
+  expect((await listThisPc(service, { relistMs: 540_000 })).name).toBe("desk");
+  expect(asked).toContain("/api/account/relay-account");
 });
 
 test("reopening the add window asks the link route alone, for an approve-here window", async () => {
@@ -129,11 +123,9 @@ test("reopening the add window asks the link route alone, for an approve-here wi
     return Response.json({ url: "https://app.ovis.sh/#not-read" });
   };
   setTransport({ ...nativeTransport, fetch: answer });
-  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(answer as typeof fetch);
-  try {
-    expect((await reopenAddWindow()).serverId).toBeNull();
-    expect(asked).toEqual([{ path: "/api/relay/link", localOnly: "1" }]);
-  } finally { fetchSpy.mockRestore(); }
+  using _fetchSpy = spyOn(globalThis, "fetch").mockImplementation(answer as typeof fetch);
+  expect((await reopenAddWindow()).serverId).toBeNull();
+  expect(asked).toEqual([{ path: "/api/relay/link", localOnly: "1" }]);
 });
 
 test("reopening the add window says which PC opened it", async () => {
@@ -141,8 +133,8 @@ test("reopening the add window says which PC opened it", async () => {
   const serverId = deriveServerId(importPublicKey(publicKey));
   const answer = async (_input: RequestInfo | URL): Promise<Response> => Response.json({ url: encodeOffer({ v: 1, server_id: serverId, server_public_key: publicKey, relay: "wss://relay.ovis.sh", name: "desk" }, "https://app.ovis.sh") });
   setTransport({ ...nativeTransport, fetch: answer });
-  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(answer as typeof fetch);
-  try { expect((await reopenAddWindow()).serverId).toBe(serverId); } finally { fetchSpy.mockRestore(); }
+  using _fetchSpy = spyOn(globalThis, "fetch").mockImplementation(answer as typeof fetch);
+  expect((await reopenAddWindow()).serverId).toBe(serverId);
 });
 
 function listing(signedIn: { account: string | null }) {
@@ -271,17 +263,15 @@ test.each([
   const keys = generateKeyPair();
   const publicKey = exportPublicKey(keys.publicKey);
   const offer = { v: 1 as const, server_id: deriveServerId(importPublicKey(publicKey)), server_public_key: publicKey, relay: "wss://relay.ovis.sh", name: "desk", code: "123456" };
-  const pcCalls = spyOn(globalThis, "fetch");
+  using pcCalls = spyOn(globalThis, "fetch");
   const written: string[] = [];
   const entry = { server_id: offer.server_id, label: "desk", added_at: new Date(Date.now() - (age ?? 0)).toISOString(), last_seen_at: null, public_key: null, relay: null };
   const service = { listPcs: async () => age === null ? [] : [entry], putPc: async () => { written.push("put"); }, deletePc: async () => { written.push("delete"); }, session: async () => ({ account: stored }), forSignIn() { return this; } } as unknown as AccountService;
-  try {
-    const listed = listOfferedPc(service, offer, "acct_1");
-    if (stored === "acct_1") await listed;
-    else await expect(listed).rejects.toBeInstanceOf(AddPcWaitOver);
-    expect(written).toEqual([...writes]);
-    expect(pcCalls).not.toHaveBeenCalled();
-  } finally { pcCalls.mockRestore(); }
+  const listed = listOfferedPc(service, offer, "acct_1");
+  if (stored === "acct_1") await listed;
+  else await expect(listed).rejects.toBeInstanceOf(AddPcWaitOver);
+  expect(written).toEqual([...writes]);
+  expect(pcCalls).not.toHaveBeenCalled();
 });
 
 
@@ -412,14 +402,12 @@ test("Add this PC in one press from a sign-in made just now: as before, nothing 
     return new Response(null, { status: 204 });
   };
   setTransport({ ...nativeTransport, fetch: pcSide });
-  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(pcSide as typeof fetch);
-  const warn = spyOn(console, "warn").mockImplementation(() => {});
-  try {
-    const listed = await listThisPc(signedIn.service, { relistMs: 540_000 });
-    expect(await addInOnePress(signedIn.service, listed.serverId, "acct_1", () => true, true)).toBe("added");
-    expect(signedIn.challenges()).toBe(0);
-    expect(signedIn.fake.pcs("acct_1").map((pc) => [pc.server_id, pc.listed_by_device, pc.admitted_at !== null])).toEqual([[signedIn.serverId, false, true]]);
-  } finally { fetchSpy.mockRestore(); warn.mockRestore(); }
+  using _fetchSpy = spyOn(globalThis, "fetch").mockImplementation(pcSide as typeof fetch);
+  using _warn = spyOn(console, "warn").mockImplementation(() => {});
+  const listed = await listThisPc(signedIn.service, { relistMs: 540_000 });
+  expect(await addInOnePress(signedIn.service, listed.serverId, "acct_1", () => true, true)).toBe("added");
+  expect(signedIn.challenges()).toBe(0);
+  expect(signedIn.fake.pcs("acct_1").map((pc) => [pc.server_id, pc.listed_by_device, pc.admitted_at !== null])).toEqual([[signedIn.serverId, false, true]]);
 });
 
 test("one press from a sign-in days old is refused as before: sign-in-again, after one bare admit", async () => {

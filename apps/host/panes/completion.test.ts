@@ -327,10 +327,14 @@ describe("CompletionTracker", () => {
 
   it("reads legacy idle finishes without assigning their unknown identity to a new agent", () => withTempDir("herdr-completion-legacy-", (dir) => {
     const file = join(dir, "completions.json");
-    writeFileSync(file, JSON.stringify({ herdr: "herdr-a", finished: ["idle", "unknown"] }));
+    writeFileSync(file, JSON.stringify({ herdr: "herdr-a", finished: ["idle", "unknown", "also-finished"], worked: ["running", "still-running"] }));
     const tracker = new CompletionTracker(file, () => "herdr-a");
-    const shown = tracker.present(snapshot([{ id: "idle", agent: "gjc", status: "idle" }, { id: "unknown", agent: "codex", status: "unknown" }]));
-    expect(shown.panes.map((pane) => pane.agent_status)).toEqual(["done", "unknown"]);
+    const shown = tracker.present(snapshot([
+      { id: "idle", agent: "gjc", status: "idle" }, { id: "unknown", agent: "codex", status: "unknown" },
+      { id: "also-finished", agent: "gjc", status: "idle" },
+      { id: "running", agent: "gjc", status: "idle" }, { id: "still-running", agent: "gjc", status: "idle" },
+    ]));
+    expect(shown.panes.map(pane => pane.agent_status)).toEqual(["done", "unknown", "done", "idle", "idle"]);
     expect(tracker.seen("unknown")).toBe(false);
     expect(tracker.seen("idle")).toBe(true);
   }));

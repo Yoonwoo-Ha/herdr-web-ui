@@ -2,24 +2,18 @@
  * Pins of who keeps access after a Revoke or a Revoke all, on a real store over a temp dir: what is written, in which
  * order, and when sessions close, listeners hear and removals are announced relative to those writes (P8, S19, T20).
  */
-import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, type PathLike, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { deviceStoreRows } from "../../account/device-store-rows.ts";
 import { PcAccountState } from "../../account/pc-binding.ts";
-import { privateStateFs } from "../../platform/private-state.ts";
 import { TestClock } from "../../relay/test-helpers.ts";
 import { DeviceStore } from "./devices.ts";
 import { TailnetNodes } from "./tailnet-nodes.ts";
+import { useDeviceFiles } from "./device-store.fixture.ts";
 
-const dirs: string[] = [];
-const restores: (() => void)[] = [];
-afterEach(() => {
-  for (const restore of restores.splice(0)) restore();
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+const { folder, recordWrites } = useDeviceFiles("ovis-device-revocations-");
 
 async function relayKey(): Promise<string> {
   const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
@@ -29,8 +23,7 @@ async function relayKey(): Promise<string> {
 type Row = { id: string; label: string; key?: string; nodes?: string[] };
 
 function fixture(rows: readonly Row[]): string {
-  const dir = mkdtempSync(join(tmpdir(), "ovis-device-revocations-"));
-  dirs.push(dir);
+  const dir = folder();
   writeFileSync(join(dir, "devices.json"), JSON.stringify({ gate_closed_at: "2026-11-01T00:00:00.000Z", devices: rows.map((row, index) => ({
     id: row.id, label: row.label, role: "drive", token_hash: randomBytes(32).toString("hex"),
     ...(row.key === undefined ? {} : { relay_public_key: row.key }), ...(row.nodes === undefined ? {} : { tailnet_nodes: row.nodes }),
@@ -48,21 +41,6 @@ const onDisk = (dir: string, labels: ReadonlyMap<string, string>): string => {
   const registry = JSON.parse(readFileSync(join(dir, "devices.json"), "utf8")) as { devices: { id: string }[] };
   return registry.devices.map(row => labels.get(row.id) ?? row.id).join(",") || "none";
 };
-
-/** Every private-state write, by file, in order; a file in `fail` fails its write as a full disk would. */
-function recordWrites(log: string[], fail: Set<string>): void {
-  const rename = privateStateFs.renameSync;
-  const spy = spyOn(privateStateFs, "renameSync").mockImplementation((from: PathLike, to: PathLike) => {
-    const file = basename(String(to));
-    if (fail.has(file)) {
-      log.push(`fail ${file}`);
-      throw Object.assign(new Error(`EIO: planted write failure, ${file}`), { code: "EIO" });
-    }
-    rename(from, to);
-    log.push(`write ${file}`);
-  });
-  restores.push(() => spy.mockRestore());
-}
 
 type World = { dir: string; store: DeviceStore; log: string[]; fail: Set<string>; ids: Map<string, string>; labels: Map<string, string> };
 
@@ -87,7 +65,7 @@ function world(rows: readonly Row[], { pc, holder }: { pc: boolean; holder?: str
   store.onPairingEnded(() => log.push("code ended"));
   log.splice(0);
   const fail = new Set<string>();
-  recordWrites(log, fail);
+  recordWrites({ log, fail });
   return { dir, store, log, fail, ids, labels };
 }
 
@@ -285,15 +263,14 @@ describe("revoke all without an intent file", () => {
   });
 
   it("closes an open gate with the empty registry, and tells it after the call", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "ovis-device-revocations-open-"));
-    dirs.push(dir);
+    const dir = folder();
     const store = new DeviceStore(dir);
     const candidate = store.pair(store.startPairing().code, "Candidate", "drive");
     if (!candidate) throw new Error("the first pairing failed");
     const log: string[] = [];
     store.onGateClosed(() => log.push("gate closed"));
     store.onRevokeAll(() => log.push("revoke-all heard"));
-    recordWrites(log, new Set());
+    recordWrites({ log });
     expect(store.revokeAll()).toEqual([]);
     expect(log).toEqual(["write devices.json", "revoke-all heard"]);
     await Promise.resolve();

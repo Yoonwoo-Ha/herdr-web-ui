@@ -148,11 +148,9 @@ describe("agentLaunch", () => {
       starts.length = 0;
       runtime.mockReturnValue(served.HERDR);
       // on herdr the pane's shell starts Command Code (shell-agents.ts), without the mod
-      const typed = spyOn(shellAgent, "startShellAgent").mockResolvedValue(null);
-      try {
-        expect(await agentLaunch(PANE, { kind: "cmd", name: "cmd-launch-test", args: plain }, undefined, undefined, { platform: "linux", settingsDir: dir })).toEqual({ agent_started: true });
-        expect(typed.mock.calls.map((call) => call[2])).toEqual([plain]);
-      } finally { typed.mockRestore(); }
+      using typed = spyOn(shellAgent, "startShellAgent").mockResolvedValue(null);
+      expect(await agentLaunch(PANE, { kind: "cmd", name: "cmd-launch-test", args: plain }, undefined, undefined, { platform: "linux", settingsDir: dir })).toEqual({ agent_started: true });
+      expect(typed.mock.calls.map((call) => call[2])).toEqual([plain]);
     } finally { found.mockRestore(); runtime.mockRestore(); useApprovalHub(null); hub.stop(); }
   });
 
@@ -168,20 +166,18 @@ describe("agentLaunch", () => {
           const original = '[tui]\nstatus_line = ["current-dir"]\n';
           writeFileSync(config, original);
           const seen: string[] = [];
-          const start = spyOn(herdr, "agentStart").mockImplementation(async (params) => {
+          using _start = spyOn(herdr, "agentStart").mockImplementation(async (params) => {
             expect(params.args).toEqual(args);
             expect(params.program).toBeUndefined();
             seen.push(readFileSync(config, "utf8"));
             return {};
           });
           const run = () => agentLaunch(PANE, { kind: "codex", name: "codex", args }, undefined, undefined, { platform: "linux", codexStatuslineHome: () => home });
-          try {
-            expect(await run()).toEqual({ agent_started: true });
-            expect(Bun.TOML.parse(seen[0]!)).toEqual({ tui: { status_line: ["current-dir", "thread-id"] } });
-            writeFileSync(config, original);
-            expect(await run()).toEqual({ agent_started: true });
-            expect(seen[1]).toBe(original);
-          } finally { start.mockRestore(); }
+          expect(await run()).toEqual({ agent_started: true });
+          expect(Bun.TOML.parse(seen[0]!)).toEqual({ tui: { status_line: ["current-dir", "thread-id"] } });
+          writeFileSync(config, original);
+          expect(await run()).toEqual({ agent_started: true });
+          expect(seen[1]).toBe(original);
         }
       }
     } finally { here.mockRestore(); snapshot.mockRestore(); }
@@ -484,48 +480,39 @@ describe("agentLaunch", () => {
   });
 
   it("refuses a shell-started agent on another machine of the core, typing nothing into its shell", async () => {
-    const machine = spyOn(runtime, "hcMachine").mockReturnValue({ name: "lab", id: "lab-id" });
-    const typed = spyOn(herdr, "paneSendText").mockImplementation(async () => ({}) as never);
-    try {
-      const answer = await agentLaunch(PANE, { kind: "gjc" });
-      expect(answer).toMatchObject({ agent_started: false, error: { code: "other_machine" } });
-      expect(typed).not.toHaveBeenCalled();
-    } finally {
-      machine.mockRestore();
-      typed.mockRestore();
-    }
+    using _machine = spyOn(runtime, "hcMachine").mockReturnValue({ name: "lab", id: "lab-id" });
+    using typed = spyOn(herdr, "paneSendText").mockImplementation(async () => ({}) as never);
+    const answer = await agentLaunch(PANE, { kind: "gjc" });
+    expect(answer).toMatchObject({ agent_started: false, error: { code: "other_machine" } });
+    expect(typed).not.toHaveBeenCalled();
   });
 });
 
 describe("a failed agent start's answer", () => {
   it("is worded by the request's view of failed herdr calls, and answers as before without one", async () => {
     const view = () => ({ code: "worded", message: "the view's words" });
-    const start = spyOn(herdr, "agentStart").mockImplementation(async () => { throw new herdr.HerdrError("agent_name_taken", "herdr's own words", true, true); });
-    try {
-      const plain = await agentLaunch(PANE, { kind: "claude", name: "claude-view-test" });
-      expect(plain).toEqual({ agent_started: false, error: { code: "agent_name_taken", message: "herdr's own words" } });
-      const worded = await requestIdContext.run({ id: "r", route: "" }, async () => {
-        wordHerdrFailures(view, (reason) => reason);
-        return agentLaunch(PANE, { kind: "claude", name: "claude-view-test" });
-      });
-      expect(worded).toEqual({ agent_started: false, error: view() });
-    } finally { start.mockRestore(); }
+    using _start = spyOn(herdr, "agentStart").mockImplementation(async () => { throw new herdr.HerdrError("agent_name_taken", "herdr's own words", true, true); });
+    const plain = await agentLaunch(PANE, { kind: "claude", name: "claude-view-test" });
+    expect(plain).toEqual({ agent_started: false, error: { code: "agent_name_taken", message: "herdr's own words" } });
+    const worded = await requestIdContext.run({ id: "r", route: "" }, async () => {
+      wordHerdrFailures(view, (reason) => reason);
+      return agentLaunch(PANE, { kind: "claude", name: "claude-view-test" });
+    });
+    expect(worded).toEqual({ agent_started: false, error: view() });
   });
 });
 
 describe("an agent start that failed in the bridge", () => {
   it("keeps agent_start_failed in the view's sentence, and its own words without a view", async () => {
     const view = () => ({ code: "worded", message: "the view's words" });
-    const start = spyOn(herdr, "agentStart").mockImplementation(async () => { throw new TypeError("a fault of the bridge's own"); });
-    try {
-      const plain = await agentLaunch(PANE, { kind: "claude", name: "claude-type-test" });
-      const worded = await requestIdContext.run({ id: "r", route: "" }, async () => {
-        wordHerdrFailures(view, (reason) => reason);
-        return agentLaunch(PANE, { kind: "claude", name: "claude-type-test" });
-      });
-      expect([plain, worded]).toEqual([{ agent_started: false, error: { code: "agent_start_failed", message: "a fault of the bridge's own" } },
-        { agent_started: false, error: { code: "agent_start_failed", message: view().message } }]);
-    } finally { start.mockRestore(); }
+    using _start = spyOn(herdr, "agentStart").mockImplementation(async () => { throw new TypeError("a fault of the bridge's own"); });
+    const plain = await agentLaunch(PANE, { kind: "claude", name: "claude-type-test" });
+    const worded = await requestIdContext.run({ id: "r", route: "" }, async () => {
+      wordHerdrFailures(view, (reason) => reason);
+      return agentLaunch(PANE, { kind: "claude", name: "claude-type-test" });
+    });
+    expect([plain, worded]).toEqual([{ agent_started: false, error: { code: "agent_start_failed", message: "a fault of the bridge's own" } },
+      { agent_started: false, error: { code: "agent_start_failed", message: view().message } }]);
   });
 });
 

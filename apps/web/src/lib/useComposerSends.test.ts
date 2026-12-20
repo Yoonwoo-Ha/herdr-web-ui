@@ -272,27 +272,23 @@ for (const autoSendQueued of [false, true]) {
     ["idle without waiting evidence", [...idleBox], false],
     ["permission dialog", [waiting, "Do you want to proceed?", "❯ 1. Yes", "  2. No", "esc to cancel"], false],
   ] as const)(`Claude %s chooses safe delivery with autoSendQueued=${autoSendQueued}`, async (_name, rows, immediate) => {
-    const term = await testTerminal({ cols: 40, rows: 60, scrollback: 0 });
-    try {
-      await new Promise<void>((resolve) => term.write(rows.join("\r\n"), resolve));
-      const shown: string[] = [], deliveries: SubmitDelivery[] = [];
-      const actions = sends("claude-at-rest", { ok: true }, shown, {
-        agentStatus: "working",
-        settings: { autoSendQueued },
-        inputAtRest: () => {
-          const screen = readScreen(term.buffer.active, term.cols, term.rows);
-          return claudeMainAtRest(inputRowState("claude", screen), readScreenLines(term.buffer.active, term.rows) ?? []);
-        },
-        submitComposerMessage: (_text, delivery) => {
-          deliveries.push(delivery);
-          return Promise.resolve({ ok: true });
-        },
-      });
-      expect(await actions.composerSend("follow up")).toBe(true);
-      expect(deliveries).toEqual([autoSendQueued ? { queueAgent: "claude" } : immediate ? "immediate" : "hold"]);
-    } finally {
-      term.dispose();
-    }
+    using term = await testTerminal({ cols: 40, rows: 60, scrollback: 0 });
+    await new Promise<void>((resolve) => term.write(rows.join("\r\n"), resolve));
+    const shown: string[] = [], deliveries: SubmitDelivery[] = [];
+    const actions = sends("claude-at-rest", { ok: true }, shown, {
+      agentStatus: "working",
+      settings: { autoSendQueued },
+      inputAtRest: () => {
+        const screen = readScreen(term.buffer.active, term.cols, term.rows);
+        return claudeMainAtRest(inputRowState("claude", screen), readScreenLines(term.buffer.active, term.rows) ?? []);
+      },
+      submitComposerMessage: (_text, delivery) => {
+        deliveries.push(delivery);
+        return Promise.resolve({ ok: true });
+      },
+    });
+    expect(await actions.composerSend("follow up")).toBe(true);
+    expect(deliveries).toEqual([autoSendQueued ? { queueAgent: "claude" } : immediate ? "immediate" : "hold"]);
   });
 }
 

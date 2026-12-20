@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdtempSync, symlinkSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tempFolders } from "../../../packages/protocol/fs-test-helpers.ts";
+import { existsSync, symlinkSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DeviceStore } from "../services/access/devices.ts";
 import { privateStateFs } from "../platform/private-state.ts";
@@ -10,14 +10,8 @@ import { migrateAccountState } from "./legacy-state.ts";
 import { ACCOUNT_DEVICES_FILE, AccountDeviceStore, type AccountRowPorts } from "./account-devices.ts";
 import { accountRowsFor } from "./account-row-source.ts";
 import { keyOf, listOrigins, snapshotList as list, nameOf, SERVER } from "./account-devices.test-helpers.ts";
-const dirs: string[] = [];
-afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
-
-function stateDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), "s2-25-"));
-  dirs.push(dir);
-  return dir;
-}
+const stateDir = tempFolders("s2-25-");
+afterEach(stateDir.removeAll);
 
 function fileKeys(dir: string): string[] {
   const path = join(dir, ACCOUNT_DEVICES_FILE);

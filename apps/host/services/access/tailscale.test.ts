@@ -64,8 +64,8 @@ async function withCachedStatus(status: string | null | undefined, minutesAgo: n
   });
   if (status !== undefined) await source.freshIdentity(null);
   const start = Date.now();
-  const clock = spyOn(Date, "now").mockImplementation(() => start + minutesAgo * 60_000);
-  try { await body(source); } finally { clock.mockRestore(); }
+  using _clock = spyOn(Date, "now").mockImplementation(() => start + minutesAgo * 60_000);
+  await body(source);
 }
 
 describe("freshIdentity", () => {
@@ -327,26 +327,22 @@ describe("httpsPorts", () => {
 
 describe("tailscale whois", () => {
   it("is never the real CLI under bun test: a source with only a status reader spawns nothing for a node", async () => {
-    const spawn = spyOn(Bun, "spawn");
-    try {
-      expect(await tailscaleWhois.read("100.64.0.9")).toBeNull();
-      expect(await new TailnetIdentitySource(async () => null).node("100.64.0.9")).toBeNull();
-      expect(spawn).not.toHaveBeenCalled();
-    } finally { spawn.mockRestore(); }
+    using spawn = spyOn(Bun, "spawn");
+    expect(await tailscaleWhois.read("100.64.0.9")).toBeNull();
+    expect(await new TailnetIdentitySource(async () => null).node("100.64.0.9")).toBeNull();
+    expect(spawn).not.toHaveBeenCalled();
   });
 
   it("asks a WhoIs that named nothing again only after five seconds", async () => {
     let reads = 0;
     const source = new TailnetIdentitySource(async () => null, async () => { reads++; return null; });
     const start = Date.now();
-    const clock = spyOn(Date, "now").mockImplementation(() => start);
-    try {
-      await source.node("100.64.0.9");
-      await source.node("100.64.0.9");
-      expect(reads).toBe(1);
-      clock.mockImplementation(() => start + 5_000);
-      await source.node("100.64.0.9");
-      expect(reads).toBe(2);
-    } finally { clock.mockRestore(); }
+    using clock = spyOn(Date, "now").mockImplementation(() => start);
+    await source.node("100.64.0.9");
+    await source.node("100.64.0.9");
+    expect(reads).toBe(1);
+    clock.mockImplementation(() => start + 5_000);
+    await source.node("100.64.0.9");
+    expect(reads).toBe(2);
   });
 });

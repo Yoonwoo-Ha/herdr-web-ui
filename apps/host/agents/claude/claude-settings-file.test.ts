@@ -64,7 +64,7 @@ describe("claudeSettingsDir", () => {
   });
 
   it("gives a path herdr-core's PowerShell start takes from a profile folder cmd would read part of (#3084)", () => {
-    const dir = claudeSettingsDir({ LOCALAPPDATA: "C:\\Users\\R&D\\AppData\\Local" });
+    const dir = claudeSettingsDir({ LOCALAPPDATA: "C:\\Users\\한 글 & Dév\\AppData\\Local" });
     const path = join(dir, `${"0".repeat(64)}.json`);
     for (const program of ["powershell", "pwsh"] as const) expect(powershellNativeArgs(program, ["--settings", path])).toEqual(["--settings", path]);
   });
@@ -167,13 +167,9 @@ describe("agentStartArgs", () => {
       const dir = join(root, "ovis", "claude-settings");
       if (component === "claude-settings") mkdirSync(dirname(dir));
       symlinkSync(outside, component === "ovis" ? dirname(dir) : dir, "junction");
-      const logged = spyOn(console, "error").mockImplementation(() => {});
-      try {
-        expect(agentStartArgs("claude", args, { platform: "win32", dir })).toBe(args);
-        expect(readdirSync(outside)).toEqual([]);
-      } finally {
-        logged.mockRestore();
-      }
+      using _logged = spyOn(console, "error").mockImplementation(() => {});
+      expect(agentStartArgs("claude", args, { platform: "win32", dir })).toBe(args);
+      expect(readdirSync(outside)).toEqual([]);
     });
   }
 
@@ -185,13 +181,9 @@ describe("agentStartArgs", () => {
     writeFileSync(outside, ULTRACODE);
     const path = join(dir, `${createHash("sha256").update(ULTRACODE).digest("hex")}.json`);
     symlinkSync(outside, path, "file");
-    const logged = spyOn(console, "error").mockImplementation(() => {});
-    try {
-      expect(agentStartArgs("claude", args, { platform: "win32", dir })).toBe(args);
-      expect(readFileSync(outside, "utf8")).toBe(ULTRACODE);
-    } finally {
-      logged.mockRestore();
-    }
+    using _logged = spyOn(console, "error").mockImplementation(() => {});
+    expect(agentStartArgs("claude", args, { platform: "win32", dir })).toBe(args);
+    expect(readFileSync(outside, "utf8")).toBe(ULTRACODE);
   });
 
   it("refuses a matching entry replaced by a symlink during open", () => {
@@ -201,21 +193,16 @@ describe("agentStartArgs", () => {
     const outside = join(root, "outside.json");
     writeFileSync(outside, ULTRACODE);
     const open = fs.openSync;
-    const opens = spyOn(fs, "openSync").mockImplementation((...parameters) => {
+    using _opens = spyOn(fs, "openSync").mockImplementation((...parameters) => {
       if (parameters[0] === path && (Number(parameters[1]) & fs.constants.O_CREAT) === 0) {
         rmSync(path);
         symlinkSync(outside, path, "file");
       }
       return open(...parameters);
     });
-    const logged = spyOn(console, "error").mockImplementation(() => {});
-    try {
-      expect(agentStartArgs("claude", args, { platform: "win32", dir })).toBe(args);
-      expect(readFileSync(outside, "utf8")).toBe(ULTRACODE);
-    } finally {
-      opens.mockRestore();
-      logged.mockRestore();
-    }
+    using _logged = spyOn(console, "error").mockImplementation(() => {});
+    expect(agentStartArgs("claude", args, { platform: "win32", dir })).toBe(args);
+    expect(readFileSync(outside, "utf8")).toBe(ULTRACODE);
   });
 
   it("hands Claude Code's args on unchanged off Windows, and other agents' on Windows", () => {
@@ -239,12 +226,8 @@ describe("agentStartArgs", () => {
   it("hands the JSON on as it is when the file cannot be written", () => {
     const blocker = join(tempRoot(), "a-file");
     writeFileSync(blocker, "");
-    const logged = spyOn(console, "error").mockImplementation(() => {});
-    try {
-      expect(agentStartArgs("claude", args, { platform: "win32", dir: join(blocker, "claude-settings") })).toBe(args);
-      expect(String(logged.mock.calls[0]?.[0])).toStartWith("claude --settings file: ");
-    } finally {
-      logged.mockRestore();
-    }
+    using logged = spyOn(console, "error").mockImplementation(() => {});
+    expect(agentStartArgs("claude", args, { platform: "win32", dir: join(blocker, "claude-settings") })).toBe(args);
+    expect(String(logged.mock.calls[0]?.[0])).toStartWith("claude --settings file: ");
   });
 });

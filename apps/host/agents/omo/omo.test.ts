@@ -29,6 +29,7 @@ it("takes omo from the program a process runs: its own binary, or the script of 
   expect(isOmoProcess(["node", "/home/u/.nvm/versions/node/v24.18.0/bin/omo"])).toBeTrue();
   expect(isOmoProcess(["node", "--enable-source-maps", `${OMO_AI}/bin/omo.js`, "--session-id", "abcdefgh"])).toBeTrue();
   expect(isOmoProcess(["omo"])).toBeTrue();
+  expect(isOmoProcess(["bun", `${OMO_AI}/bin/omo.js`])).toBeTrue();
   expect(isOmoProcess(["/home/u/.local/bin/omo", "--session-id", "abcdefgh"])).toBeTrue();
   expect(isOmoProcess([`${OMO_AI}/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude`, "--output-format", "stream-json"])).toBeTrue();
 });
@@ -61,7 +62,16 @@ it("takes the engine a global bun install hoists next to omo-ai for omo when it 
 
 it("does not take an omo path given to another program for omo", () => {
   expect(isOmoProcess(["grep", "-q", `${OMO_AI}/x`])).toBeFalse();
-  expect(isOmoProcess(["cat", "/home/u/.nvm/versions/node/v24.18.0/bin/omo"])).toBeFalse();
+  const executable = "/home/u123/.nvm/versions/node/v24.18.0/bin/omo";
+  expect(isOmoProcess([executable])).toBeTrue();
+  for (const argv of [["cat"], ["ls", "-d"], ["node", "/opt/watcher.js"], ["bun", "/opt/watcher.ts"]]) {
+    expect(isOmoProcess([...argv, executable])).toBeFalse();
+  }
+  for (const program of ["/home/u/.local/bin/claude", "omp"]) expect(isOmoProcess([program])).toBeFalse();
+  expect(isOmoProcess(["node", "/home/u/omo-tools/watch.js"])).toBeFalse();
+  for (const path of [`/usr/bin:${executable}`, `/home/u/.local/bin:${OMO_AI}/node_modules/.bin:/usr/bin`]) {
+    expect(isOmoProcess(["printf", "%s\\n", path])).toBeFalse();
+  }
   expect(isOmoProcess(["ls", "omo"])).toBeFalse();
   expect(isOmoProcess(["node", "/home/u/tools/watch.js", `${OMO_AI}/plugin`])).toBeFalse();
   expect(isOmoProcess(["bun", "--version"])).toBeFalse();

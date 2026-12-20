@@ -569,19 +569,21 @@ describe("settings saved across app versions", () => {
     apply({ chatFontSize: 11, fileFontSize: 12 });
     expect(Number(props.get("--file-source-scale"))).toBeGreaterThan(1);
     const base = { size: 24, chat: 21, ui: 14 };
-    apply({ chatFontSize: 21, fileFontSize: 24, fileFontBase: base });
-    const chosen = props.get("--file-source-scale");
-    apply({ chatFontSize: 11, fileFontSize: 24, fileFontBase: base });
-    expect(props.get("--file-source-scale")).toBe(chosen);
-    apply({ chatFontSize: 24, fileFontSize: 24, fileFontBase: base });
-    expect(props.get("--file-source-scale")).toBe(chosen);
-    const source = (): number => Number(props.get("--ui-scale")) * Number(props.get("--file-source-scale"));
-    apply({ uiFontSize: 14, chatFontSize: 21, fileFontSize: 24, fileFontBase: base });
-    const kept = source();
-    apply({ uiFontSize: 21, chatFontSize: 21, fileFontSize: 24, fileFontBase: base });
-    expect(source()).toBeCloseTo(kept, 12);
-    apply({ uiFontSize: 11, fileFontSize: 24, fileFontBase: base });
-    expect(source()).toBeCloseTo(kept, 12);
+    const source = () => Number(props.get("--ui-scale")) * Number(props.get("--file-source-scale"));
+    for (const anchor of [base, { size: 12, chat: 16, ui: 20 }]) {
+      const choice = { fileFontSize: anchor.size, fileFontBase: anchor, chatFontSize: anchor.chat, uiFontSize: anchor.ui };
+      apply(choice);
+      const chosen = props.get("--file-source-scale");
+      const kept = source();
+      for (const chatFontSize of [11, 24]) {
+        apply({ ...choice, chatFontSize });
+        expect(props.get("--file-source-scale")).toBe(chosen);
+      }
+      for (const uiFontSize of [11, 21]) {
+        apply({ ...choice, uiFontSize });
+        expect(source()).toBeCloseTo(kept, 12);
+      }
+    }
     apply({ chatFontSize: 21, fileFontSize: 20, fileFontBase: base });
     expect(props.get("--file-source-scale")).toBe(String(20 / 21));
     apply({ chatFontSize: 21 });
@@ -618,29 +620,76 @@ describe("settings saved across app versions", () => {
 
 it("accepts only booleans for switches and keeps device choices local", () => {
   const fresh = sanitizeSettings({});
-  for (const key of [
-    "releasePaneAway", "followHerdrFocus", "codexDrag", "sidebarPeek", "herdrPrefixKeys", "sidebarBackgroundWorkspaces",
-    "composerArtifacts", "composerPasteSend", "composerAttachLongPaste", "expandThinking", "foldWork", "keepScreenOn", "terminalKeyboardOnRequest",
-    "terminalFoldKeyBar", "chatKeyRow", "terminalDoubleTapPaste", "keyBarHaptics", "terminalAttachButton", "showPullRequests",
-  ] as const) {
-    const initial = key === "foldWork" || key === "composerAttachLongPaste" || key === "showPullRequests";
-    expect(DEFAULT_SETTINGS[key], key).toBe(initial);
-    expect(fresh[key], key).toBe(initial);
-    expect(sanitizeSettings({ [key]: !initial })[key], key).toBe(!initial);
-    expect(sanitizeSettings({ [key]: String(!initial) })[key], key).toBe(initial);
-    expect(SETTING_SCOPE[key], key).toBe(key === "showPullRequests" ? "shared" : "device");
+  const switches = [
+    ["device", false, [
+      "releasePaneAway", "followHerdrFocus", "codexDrag", "sidebarPeek", "herdrPrefixKeys", "sidebarBackgroundWorkspaces",
+      "composerArtifacts", "composerPasteSend", "expandThinking", "keepScreenOn", "terminalKeyboardOnRequest",
+      "terminalFoldKeyBar", "chatKeyRow", "terminalDoubleTapPaste", "keyBarHaptics", "terminalAttachButton",
+      "suggestionChip", "alertSound", "wrapCode", "filesPanel", "reuseExternalLinkTab",
+    ]],
+    ["device", true, ["foldWork", "composerAttachLongPaste", "predictiveEchoUnderline", "paneClipboard", "alertsOn"]],
+    ["shared", false, ["showQuickReplies", "showUsage"]],
+    ["shared", true, ["autoSendQueued", "showPullRequests", "piApprovals"]],
+  ] as const;
+  for (const [scope, initial, keys] of switches) {
+    for (const key of keys) {
+      expect(SETTING_SCOPE[key], key).toBe(scope);
+      expect(DEFAULT_SETTINGS[key], key).toBe(initial);
+      expect(fresh[key], key).toBe(initial);
+      // Flip just this switch to catch accidental reads from a neighboring key.
+      expect(sanitizeSettings({ [key]: !initial })[key], key).toBe(!initial);
+    }
   }
+  for (const value of ["true", "false", "yes", "no", "off", 0, 1, null]) {
+    const invalid = sanitizeSettings(Object.fromEntries(switches.flatMap(([, , keys]) => keys.map(key => [key, value]))));
+    for (const [, initial, keys] of switches) for (const key of keys) expect(invalid[key], key).toBe(initial);
+  }
+});
+
+it("keeps only supported choices and falls back to each setting's default", () => {
+  const choices = [
+    ["terminalRenderer", "auto", ["webgl2", "dom"], ["canvas"]],
+    ["predictiveEcho", "off", ["auto", "always"], ["on", 0]],
+    ["sidebarRows", "one", ["two"], ["three", 2]],
+    ["agentMarks", "color", ["mono"], ["Mono", "off"]],
+    ["phoneTabs", "row", ["header"], ["sheet"]],
+    ["keyBarCustomStyle", "full", ["lean"], ["custom"]],
+    ["voiceEngine", "auto", VOICE_ENGINES, ["openai", "Browser"]],
+    ["voiceLanguage", "auto", DICTATION_LANGUAGES, ["hu", "hu-hu", "xx-XX", "auto "]],
+    ["language", "system", ["ko", "ja", "zh", "en"], ["tr"]],
+    ["usageCount", "left", ["used"], ["half"]],
+    ["usageGlance", "session", ["week"], ["nearest"]],
+    ["usageSort", "manual", ["remaining", "used"], ["alphabetical"]],
+    ["defaultView", "auto", ["chat", "terminal"], ["split"]],
+    ["fileOpen", "popup", ["panel"], ["tab"]],
+    ["webLinks", "tab", ["panel"], ["popup"]],
+    ["markdownStyle", "editorial", ["tinted", "colorful", "plain"], ["Editorial", "classic"]],
+    ["workingStyle", "wool", WORKING_STYLES, ["Wool", "pulse"]],
+  ] as const;
+  const fresh = sanitizeSettings({});
+  for (const [key, fallback, valid, invalid] of choices) {
+    expect(DEFAULT_SETTINGS[key], key).toBe(fallback);
+    expect(fresh[key], key).toBe(fallback);
+    for (const value of new Set([fallback, ...valid])) expect(sanitizeSettings({ [key]: value })[key], key).toBe(value);
+    for (const value of [null, true, 1, "", ...invalid]) expect(sanitizeSettings({ [key]: value })[key], key).toBe(fallback);
+  }
+  expect(SETTING_SCOPE).toMatchObject({
+    terminalRenderer: "device", predictiveEcho: "device", keyBarCustomStyle: "device", voiceEngine: "device",
+    workingStyle: "device", markdownStyle: "shared", usageSort: "shared",
+  });
+  expect(sanitizeSettings({ voiceLanguage: "es-419" }).voiceLanguage).toBe("es-419");
 });
 
 it("ignores retired settings and reports their fixed values", () => {
   const retired = {
     historyPrompts: 50, composerNewTabButton: true, markdownWidth: "full", alertInApp: false, splitGrid: false,
     chatRequestDetails: false, markdownOutline: false, filesDocuments: false, sidebarGrouping: "directory",
+    claudeMark: "mascot", codexMark: "app", showSuggestionChip: true,
   };
   const settings = sanitizeSettings(retired);
   for (const key of Object.keys(retired)) expect(settings).not.toHaveProperty(key);
-  expect(telemetrySettingsSnapshot(settings).markdownWidth).toBe("readable");
-  expect(telemetrySettingsSnapshot(settings).alertInApp).toBe(true);
+  expect(settings.suggestionChip).toBe(false);
+  expect(telemetrySettingsSnapshot(settings)).toMatchObject({ markdownWidth: "readable", alertInApp: true });
 });
 
 it("shows the selected PC's load until this device turns it off, however many PCs are connected", () => {
@@ -670,44 +719,6 @@ it("keeps a terminal's scrollback at one of the offered sizes, and gives a new t
   expect([null, 2, 20].map((terminalScrollbackMb) => terminalScrollbackBytes({ terminalScrollbackMb }))).toEqual([10_000_000, 2_000_000, 20_000_000]);
 });
 
-it("keeps the terminal renderer on Auto unless WebGL2 or DOM was chosen, for this device", () => {
-  const kept = (value: unknown) => sanitizeSettings({ terminalRenderer: value }).terminalRenderer;
-  expect([kept(undefined), kept("webgl2"), kept("dom"), kept("auto"), kept("canvas"), kept(true)]).toEqual(["auto", "webgl2", "dom", "auto", "auto", "auto"]);
-  expect(SETTING_SCOPE.terminalRenderer).toBe("device");
-});
-
-it("keeps predictive echo Off, an experiment nobody gets unless they turn it on, with its underline on unless turned off", () => {
-  const kept = (value: unknown) => sanitizeSettings({ predictiveEcho: value }).predictiveEcho;
-  expect([kept(undefined), kept("auto"), kept("always"), kept("off"), kept("on"), kept(true), kept(0)]).toEqual(["off", "auto", "always", "off", "off", "off", "off"]);
-  const underline = (value: unknown) => sanitizeSettings({ predictiveEchoUnderline: value }).predictiveEchoUnderline;
-  expect([underline(undefined), underline(true), underline(false), underline("false")]).toEqual([true, true, false, true]);
-  expect([SETTING_SCOPE.predictiveEcho, SETTING_SCOPE.predictiveEchoUnderline]).toEqual(["device", "device"]);
-});
-
-it("keeps the suggestion chip off until this device turns it on, whatever an older version stored", () => {
-  expect(sanitizeSettings({}).suggestionChip).toBe(false);
-  expect(sanitizeSettings({ showSuggestionChip: true }).suggestionChip).toBe(false);
-  expect(sanitizeSettings({ suggestionChip: true }).suggestionChip).toBe(true);
-  expect(sanitizeSettings({ suggestionChip: "true" }).suggestionChip).toBe(false);
-});
-
-it("keeps sidebar rows on one line unless two lines were chosen", () => {
-  expect(sanitizeSettings({}).sidebarRows).toBe("one");
-  expect(sanitizeSettings({ sidebarRows: "two" }).sidebarRows).toBe("two");
-  for (const sidebarRows of [null, true, "three", 2]) {
-    expect(sanitizeSettings({ sidebarRows }).sidebarRows).toBe("one");
-  }
-});
-
-it("draws agent logos in their brand colors unless Mono was chosen", () => {
-  expect(DEFAULT_SETTINGS.agentMarks).toBe("color");
-  expect(sanitizeSettings({}).agentMarks).toBe("color");
-  expect(sanitizeSettings({ agentMarks: "mono" }).agentMarks).toBe("mono");
-  for (const agentMarks of [null, "Mono", "off", 1]) {
-    expect(sanitizeSettings({ agentMarks }).agentMarks).toBe("color");
-  }
-});
-
 describe("telemetry settings snapshot", () => {
   it("does not send the new dictation locale to older PCs and collectors", () => {
     const snapshot = telemetrySettingsSnapshot(sanitizeSettings({ voiceLanguage: "es-419" }));
@@ -715,7 +726,7 @@ describe("telemetry settings snapshot", () => {
   });
 
   it("reports current enum, boolean and bounded scalar values", () => {
-    const settings = sanitizeSettings({
+    const choices = {
       terminalInputMode: "direct",
       theme: "light",
       density: "compact",
@@ -743,40 +754,10 @@ describe("telemetry settings snapshot", () => {
       lightTheme: "catppuccin",
       uiFontSize: 18,
       diffStyle: "split",
-    });
-    const snapshot = telemetrySettingsSnapshot(settings);
-
+    } as const;
+    const snapshot = telemetrySettingsSnapshot(sanitizeSettings({ ...choices }));
     expect(NOTICE_VERSION).toBe(6);
-    expect(snapshot).toMatchObject({
-      terminalInputMode: "direct",
-      theme: "light",
-      density: "compact",
-      sidebarRows: "one",
-      agentOrder: "activity",
-      agentMarks: "mono",
-      statusIndicators: "symbols",
-      palette: "catppuccin",
-      terminalFontSize: 22,
-      terminalWheelSpeed: 10,
-      chatFontSize: 11,
-      chatWidth: "wide",
-      autoSendQueued: false,
-      language: "ko",
-      alertDone: "always",
-      usageCount: "left",
-      usageGlance: "session",
-      defaultView: "chat",
-      voiceInput: "on",
-      voiceLanguage: "ko-KR",
-      wrapCode: true,
-      markdownWidth: "readable",
-      paletteLight: "catppuccin",
-      paletteDark: "amber",
-      darkTheme: "amber",
-      lightTheme: "catppuccin",
-      uiFontSize: 18,
-      diffStyle: "split",
-    });
+    expect(snapshot).toMatchObject({ ...choices, markdownWidth: "readable" });
     expect(telemetrySettings(snapshot)).toEqual(snapshot);
     expect(telemetrySettingsSnapshot(DEFAULT_SETTINGS)).toMatchObject({
       statusIndicators: "classic",
@@ -822,12 +803,6 @@ describe("telemetry settings snapshot", () => {
     for (const raw of ["private-terminal-font", "private-chat-font", "private-ui-font", "private quick reply", "private-order-account-id", "private-hidden-account-id"]) {
       expect(serialized).not.toContain(raw);
     }
-  });
-
-  it("keeps a phone's tabs under the header unless In the header was chosen", () => {
-    expect(sanitizeSettings({}).phoneTabs).toBe("row");
-    expect(sanitizeSettings({ phoneTabs: "header" }).phoneTabs).toBe("header");
-    expect(sanitizeSettings({ phoneTabs: "sheet" }).phoneTabs).toBe("row");
   });
 
   it("reports every status indicator choice in a valid snapshot", () => {
@@ -893,11 +868,6 @@ describe("telemetry settings snapshot", () => {
 });
 
 describe("clipboard from a pane", () => {
-  it("is on in a fresh install", () => {
-    expect(DEFAULT_SETTINGS.paneClipboard).toBe(true);
-    expect(sanitizeSettings({}).paneClipboard).toBe(true);
-  });
-
   it("turns on for a 0.4.1 record, whose false was saved with any other change", () => {
     const loaded = sanitizeSettings(JSON.parse(JSON.stringify({ theme: "light", terminalOsc52: false })));
     expect(loaded.paneClipboard).toBe(true);
@@ -926,13 +896,6 @@ it("keeps a set-aside custom key bar on this device only, sanitized like the bar
   expect(sanitizeSettings({ keyBarCustomItems: "x" }).keyBarCustomItems).toBeNull();
   expect(sanitizeSettings({ keyBarCustomItems: [{ type: "key", key: "F5" }, { type: "key", key: "rm -rf /" }] }).keyBarCustomItems).toEqual([{ type: "key", key: "F5" }]);
   expect(SETTING_SCOPE.keyBarCustomItems).toBe("device");
-});
-
-it("draws a Custom key bar as Basic's bar until this device chooses Lean's rounded row for it", () => {
-  expect(sanitizeSettings({}).keyBarCustomStyle).toBe("full");
-  expect(sanitizeSettings({ keyBarCustomStyle: "lean" }).keyBarCustomStyle).toBe("lean");
-  expect(sanitizeSettings({ keyBarCustomStyle: "custom" }).keyBarCustomStyle).toBe("full");
-  expect(SETTING_SCOPE.keyBarCustomStyle).toBe("device");
 });
 
 it("keeps the person's own key bar keys on this device only, sanitized like the bar itself", () => {
@@ -967,16 +930,6 @@ describe("chat font size", () => {
     expect(sanitizeSettings({ chatFontSize: 15.6 }).chatFontSize).toBe(16);
     expect(sanitizeSettings({ chatFontSize: "18" }).chatFontSize).toBeNull();
     expect(sanitizeSettings({ terminalFontSize: 15 }).chatFontSize).toBeNull();
-  });
-
-});
-
-describe("queued messages", () => {
-  it("sends queued messages by themselves unless that was turned off", () => {
-    expect(DEFAULT_SETTINGS.autoSendQueued).toBe(true);
-    expect(sanitizeSettings({}).autoSendQueued).toBe(true);
-    expect(sanitizeSettings({ autoSendQueued: false }).autoSendQueued).toBe(false);
-    expect(sanitizeSettings({ autoSendQueued: "yes" }).autoSendQueued).toBe(true);
   });
 });
 
@@ -1152,19 +1105,6 @@ describe("font families", () => {
 });
 
 describe("alert choices", () => {
-  it("keep alerts on unless this device turned them off with the bell", () => {
-    expect(DEFAULT_SETTINGS.alertsOn).toBe(true);
-    expect(sanitizeSettings({}).alertsOn).toBe(true);
-    expect(sanitizeSettings({ alertsOn: false }).alertsOn).toBe(false);
-    expect(sanitizeSettings({ alertsOn: "no" }).alertsOn).toBe(true);
-  });
-
-  it("keep the alert sound off until this device chooses it", () => {
-    expect(DEFAULT_SETTINGS.alertSound).toBe(false);
-    expect(sanitizeSettings({ alertSound: true }).alertSound).toBe(true);
-    expect(sanitizeSettings({ alertSound: "yes" }).alertSound).toBe(false);
-  });
-
   it("default to questions and long turns, and drop anything unknown to the default", () => {
     expect(alertPrefs(sanitizeSettings({ language: "en" }))).toEqual({ input: true, done: "long", language: "en" });
     expect(alertPrefs(sanitizeSettings({ language: "en", alertInput: false, alertDone: "always" }))).toEqual({ input: false, done: "always", language: "en" });
@@ -1207,21 +1147,6 @@ describe("microphone button", () => {
     for (const voiceInput of [null, 1, "yes", "ON"]) expect(sanitizeSettings({ voiceInput }).voiceInput).toBe("off");
   });
 
-  it("listens for the browser's language until another is chosen from the list", () => {
-    expect(DEFAULT_SETTINGS.voiceLanguage).toBe("auto");
-    expect(sanitizeSettings({}).voiceLanguage).toBe("auto");
-    for (const voiceLanguage of DICTATION_LANGUAGES) expect(sanitizeSettings({ voiceLanguage }).voiceLanguage).toBe(voiceLanguage);
-    expect(sanitizeSettings({ voiceLanguage: "es-419" }).voiceLanguage).toBe("es-419");
-    for (const voiceLanguage of [null, 1, "", "hu", "hu-hu", "xx-XX", "auto "]) expect(sanitizeSettings({ voiceLanguage }).voiceLanguage).toBe("auto");
-  });
-
-  it("keeps the chosen speech recognition per device, auto until one is chosen", () => {
-    expect(DEFAULT_SETTINGS.voiceEngine).toBe("auto");
-    expect(SETTING_SCOPE.voiceEngine).toBe("device");
-    for (const voiceEngine of VOICE_ENGINES) expect(sanitizeSettings({ voiceEngine }).voiceEngine).toBe(voiceEngine);
-    for (const voiceEngine of [null, 1, "", "openai", "Browser"]) expect(sanitizeSettings({ voiceEngine }).voiceEngine).toBe("auto");
-  });
-
   it("is asked for in the chat off a phone on auto, everywhere when on and nowhere when off", () => {
     for (const mode of ["chat", "terminal"] as const) for (const phone of [false, true]) expect(wantsVoiceInput(sanitizeSettings({}).voiceInput, mode, phone)).toBe(false);
     expect(wantsVoiceInput(sanitizeSettings({ voiceInput: "auto" }).voiceInput, "chat", false)).toBe(true);
@@ -1238,46 +1163,15 @@ describe("microphone button", () => {
   });
 });
 
-describe("quick replies row", () => {
-  it("stays hidden until chosen in settings", () => {
-    expect(DEFAULT_SETTINGS.showQuickReplies).toBe(false);
-    expect(sanitizeSettings({ showQuickReplies: true }).showQuickReplies).toBe(true);
-    expect(sanitizeSettings({ showQuickReplies: "yes" }).showQuickReplies).toBe(false);
-    expect(DEFAULT_SETTINGS.showUsage).toBe(false);
-    expect(sanitizeSettings({ showUsage: true }).showUsage).toBe(true);
-    expect(sanitizeSettings({ showUsage: 1 }).showUsage).toBe(false);
-    expect(DEFAULT_SETTINGS.usageCount).toBe("left");
-    expect(sanitizeSettings({ usageCount: "used" }).usageCount).toBe("used");
-    expect(sanitizeSettings({ usageCount: "half" }).usageCount).toBe("left");
-    expect(DEFAULT_SETTINGS.usageGlance).toBe("session");
-    expect(sanitizeSettings({ usageGlance: "week" }).usageGlance).toBe("week");
-    expect(sanitizeSettings({ usageGlance: "nearest" }).usageGlance).toBe("session");
-    expect(DEFAULT_SETTINGS.usageSort).toBe("manual");
-    expect(sanitizeSettings({ usageSort: "remaining" }).usageSort).toBe("remaining");
-    expect(sanitizeSettings({ usageSort: "used" }).usageSort).toBe("used");
-    expect(sanitizeSettings({ usageSort: "alphabetical" }).usageSort).toBe("manual");
-    expect(SETTING_SCOPE.usageSort).toBe("shared");
-    expect(DEFAULT_SETTINGS.usageSource).toBe("*");
-    expect(sanitizeSettings({ usageSource: "*" }).usageSource).toBe("*");
-    expect(sanitizeSettings({ usageSource: "" }).usageSource).toBe("");
-    expect(sanitizeSettings({ usageSource: "home-server" }).usageSource).toBe("home-server");
-    expect(sanitizeSettings({ usageSource: "pc_1.east-2" }).usageSource).toBe("pc_1.east-2");
-    expect(sanitizeSettings({ usageSource: "local" }).usageSource).toBe("");
-    expect(sanitizeSettings({ usageSource: "../etc" }).usageSource).toBe("*");
-    expect(sanitizeSettings({ usageSource: "a/b" }).usageSource).toBe("*");
-    expect(sanitizeSettings({ usageSource: "bad space" }).usageSource).toBe("*");
-    expect(SETTING_SCOPE.usageSource).toBe("shared");
-    expect(sanitizeSettings({ usageOrder: ["codex:a", 3, "codex:a", "", "claude:b"] }).usageOrder).toEqual(["codex:a", "claude:b"]);
-    expect(sanitizeSettings({ usageHidden: Array.from({ length: 100 }, (_, index) => `k${index}`) }).usageHidden).toHaveLength(64);
-    expect(sanitizeSettings({ usageHidden: "codex:a" }).usageHidden).toEqual([]);
-  });
-});
-
-describe("language", () => {
-  it("keeps a listed language and loads a removed one (Turkish) as System", () => {
-    expect(sanitizeSettings({ language: "ko" }).language).toBe("ko");
-    expect(sanitizeSettings({ language: "tr" }).language).toBe("system");
-  });
+it("shares usage sources and bounds the custom order and hidden list", () => {
+  expect(SETTING_SCOPE.usageSource).toBe("shared");
+  expect(DEFAULT_SETTINGS.usageSource).toBe("*");
+  for (const usageSource of ["*", "", "home-server", "pc_1.east-2"]) expect(sanitizeSettings({ usageSource }).usageSource).toBe(usageSource);
+  expect(sanitizeSettings({ usageSource: "local" }).usageSource).toBe("");
+  for (const usageSource of ["../etc", "a/b", "bad space"]) expect(sanitizeSettings({ usageSource }).usageSource).toBe("*");
+  expect(sanitizeSettings({ usageOrder: ["codex:a", 3, "codex:a", "", "claude:b"] }).usageOrder).toEqual(["codex:a", "claude:b"]);
+  expect(sanitizeSettings({ usageHidden: Array.from({ length: 100 }, (_, index) => `k${index}`) }).usageHidden).toHaveLength(64);
+  expect(sanitizeSettings({ usageHidden: "codex:a" }).usageHidden).toEqual([]);
 });
 
 describe("palette", () => {
@@ -1459,14 +1353,6 @@ describe("palette", () => {
   });
 });
 
-describe("agent marks", () => {
-  it("drops the icon choice 0.3.36 stored, so every pane shows its provider logo", () => {
-    const settings = sanitizeSettings({ claudeMark: "mascot", codexMark: "app" });
-    expect(settings).not.toHaveProperty("claudeMark");
-    expect(settings).not.toHaveProperty("codexMark");
-  });
-});
-
 it("sanitizes input modes and shortcut overrides without accepting arbitrary commands", () => {
   expect(sanitizeSettings({ terminalInputMode: "bad" }).terminalInputMode).toBe("auto");
   expect(sanitizeSettings({ terminalInputMode: "line" }).terminalInputMode).toBe("line");
@@ -1503,11 +1389,6 @@ describe("key bar settings", () => {
 });
 
 describe("default lens", () => {
-  it("keeps only a known choice, auto by default", () => {
-    expect(DEFAULT_SETTINGS.defaultView).toBe("auto");
-    expect(sanitizeSettings({ defaultView: "chat" }).defaultView).toBe("chat");
-    expect(sanitizeSettings({ defaultView: "split" }).defaultView).toBe("auto");
-  });
   it("forgets every pane's own lens and nothing else", () => {
     const data = new Map<string, string>([["ovis:view:local:w1:p1", "terminal"], ["ovis:view:remote:pc:w2:p1", "chat"], ["ovis:settings", "{}"]]);
     const storage = { get length() { return data.size; }, key: (i: number) => [...data.keys()][i] ?? null, removeItem: (k: string) => { data.delete(k); } };
@@ -1516,25 +1397,7 @@ describe("default lens", () => {
   });
 });
 
-it("keeps the file viewer's wrap setting only when it is a boolean", () => {
-  expect(DEFAULT_SETTINGS.wrapCode).toBe(false);
-  expect(sanitizeSettings({ wrapCode: true }).wrapCode).toBe(true);
-  expect(sanitizeSettings({ wrapCode: "yes" }).wrapCode).toBe(false);
-});
-
-it("keeps where web links open to a tab or the panel, a tab by default", () => {
-  expect(DEFAULT_SETTINGS.webLinks).toBe("tab");
-  expect(DEFAULT_SETTINGS.reuseExternalLinkTab).toBe(false);
-  expect(DEFAULT_SETTINGS.fileOpen).toBe("popup");
-  expect(DEFAULT_SETTINGS.filesPanel).toBe(false);
-  expect(sanitizeSettings({ filesPanel: true }).filesPanel).toBe(true);
-  for (const bad of ["true", 1, null]) expect(sanitizeSettings({ filesPanel: bad }).filesPanel).toBe(false);
-  expect(sanitizeSettings({ fileOpen: "panel" }).fileOpen).toBe("panel");
-  for (const bad of ["tab", "", null, true]) expect(sanitizeSettings({ fileOpen: bad }).fileOpen).toBe("popup");
-  expect(sanitizeSettings({ webLinks: "panel" }).webLinks).toBe("panel");
-  for (const bad of ["popup", "", null, true]) expect(sanitizeSettings({ webLinks: bad }).webLinks).toBe("tab");
-  expect(sanitizeSettings({ reuseExternalLinkTab: true }).reuseExternalLinkTab).toBe(true);
-  for (const bad of ["true", 1, null]) expect(sanitizeSettings({ reuseExternalLinkTab: bad }).reuseExternalLinkTab).toBe(false);
+it("rejects invalid agent launch modes, model IDs and effort values", () => {
   // an agent's start mode never widens by accident: anything unknown starts it with no flag
   expect(DEFAULT_SETTINGS.claudeLaunchMode).toBe("default");
   expect(DEFAULT_SETTINGS.codexLaunchMode).toBe("default");
@@ -1559,12 +1422,6 @@ it("keeps each agent's permission only where its launch takes it, and none by de
   expect(sanitizeSettings({ agentPermissions: { copilot: "on", devin: "smart", grok: "yolo", gjc: "on", omo: 1, kiro: "off" } }).agentPermissions).toEqual({ copilot: "on", devin: "smart" });
   expect(sanitizeSettings({ agentPermissions: ["copilot"] }).agentPermissions).toEqual({});
   expect(sanitizeSettings({}).agentPermissions).toEqual({});
-});
-
-it("keeps pi's approvals on unless turned off", () => {
-  expect(DEFAULT_SETTINGS.piApprovals).toBe(true);
-  expect(sanitizeSettings({ piApprovals: false }).piApprovals).toBe(false);
-  for (const bad of ["off", 0, null]) expect(sanitizeSettings({ piApprovals: bad }).piApprovals).toBe(true);
 });
 
 describe("shared settings", () => {
@@ -1598,27 +1455,4 @@ describe("shared settings", () => {
     const kept = sanitizeSettings({ agentNamedGroups: true, agentGroupNames: ["Tasks", "", "Tasks"], agentGroupOf: { "local:p1": "Tasks", "local:p2": 1 } });
     expect([kept.agentNamedGroups, kept.agentGroupNames, kept.agentGroupOf]).toEqual([true, ["Tasks"], { "local:p1": "Tasks" }]);
   });
-
-  it("defaults Chat Markdown style to editorial, sanitizes unknown values, and shares it across browsers", () => {
-    expect(DEFAULT_SETTINGS.markdownStyle).toBe("editorial");
-    expect(SETTING_SCOPE.markdownStyle).toBe("shared");
-    for (const style of ["editorial", "tinted", "colorful", "plain"] as const) {
-      expect(sanitizeSettings({ markdownStyle: style }).markdownStyle).toBe(style);
-    }
-    for (const bad of [null, "", "Editorial", "classic", 1]) {
-      expect(sanitizeSettings({ markdownStyle: bad }).markdownStyle).toBe("editorial");
-    }
-  });
-
-  it("defaults workingStyle to wool, sanitizes unknown values, and keeps it per-device", () => {
-    expect(DEFAULT_SETTINGS.workingStyle).toBe("wool");
-    expect(SETTING_SCOPE.workingStyle).toBe("device");
-    for (const style of WORKING_STYLES) {
-      expect(sanitizeSettings({ workingStyle: style }).workingStyle).toBe(style);
-    }
-    for (const bad of [null, "", "Wool", "pulse", 1]) {
-      expect(sanitizeSettings({ workingStyle: bad }).workingStyle).toBe("wool");
-    }
-  });
 });
-

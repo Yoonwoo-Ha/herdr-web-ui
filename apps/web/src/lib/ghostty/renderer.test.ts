@@ -199,18 +199,14 @@ test("announces a new line without its placeholders", () => {
 });
 
 test("folded row HTML replaces Kitty Unicode placeholders with spaces", async () => {
-  const term = await testTerminal({ cols: 20, rows: 4 });
-  try {
-    term.write("\x1b[38;2;0;0;1m\u{10eeee}\u0305\u0305\u{10eeee}\u0305\u030d\x1b[0m Swarm");
-    const rows = term.buffer.active;
-    const line = rows.getLine(rows.baseY);
-    if (!line) throw new Error("missing line");
-    const html = rowHtml(line, 20, { foreground: "#d4d4d4", background: "#1e1e1e" }, rows.getNullCell(), 4.5);
-    expect(html).not.toContain("\u{10eeee}");
-    expect(html.replace(/<[^>]*>/g, "")).toBe("   Swarm");
-  } finally {
-    term.dispose();
-  }
+  using term = await testTerminal({ cols: 20, rows: 4 });
+  term.write("\x1b[38;2;0;0;1m\u{10eeee}\u0305\u0305\u{10eeee}\u0305\u030d\x1b[0m Swarm");
+  const rows = term.buffer.active;
+  const line = rows.getLine(rows.baseY);
+  if (!line) throw new Error("missing line");
+  const html = rowHtml(line, 20, { foreground: "#d4d4d4", background: "#1e1e1e" }, rows.getNullCell(), 4.5);
+  expect(html).not.toContain("\u{10eeee}");
+  expect(html.replace(/<[^>]*>/g, "")).toBe("   Swarm");
 });
 
 const textRow = (text: string): GhosttyRun[] => [{ x: 0, fg: null, bg: null, flags: 0, cells: [...text].map((ch) => ({ text: ch, wide: false })) }];
