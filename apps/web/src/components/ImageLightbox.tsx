@@ -12,7 +12,7 @@ import { imageFile, saveInApp, saveRoute, shareFile } from "../lib/saveImage.ts"
 import { nativeModalOver } from "../lib/useFocusTrap.ts";
 import { useResourceUrl } from "../lib/useResourceUrl.ts";
 import { usesRelay } from "../lib/transport.ts";
-import { FIT, MAX_ZOOM, MIN_ZOOM, PAN_STEP, STEP, zoomAt, type View } from "./MermaidLightbox.tsx";
+import { FIT, MAX_ZOOM, MIN_ZOOM, PAN_STEP, STEP, usePanZoom, zoomAt } from "./usePanZoom.ts";
 import { cn } from "./ui/cn.ts";
 import { UiDialog } from "./ui/Dialog.tsx";
 
@@ -72,16 +72,15 @@ export function ImageLightbox({ images, index, onClose, filmstrip = true }: {
     stage.current = node;
     setStageNode(node);
   }, []);
+  const panZoom = usePanZoom(stageNode);
+  const { view, setView, dragging, pointers: activePointers, onPointerUp: up } = panZoom;
   const picture = useRef<HTMLImageElement>(null);
   const [current, setCurrent] = useState(() => wrapIndex(index, images.length));
-  const [view, setView] = useState<View>(FIT);
   const latest = useRef(view);
   latest.current = view;
   const [fit, setFit] = useState(1);
   const [failed, setFailed] = useState<string | null>(null);
   const [copied, setCopied] = useState<"done" | "failed" | null>(null);
-  const [dragging, setDragging] = useState(false);
-  const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<{ primary: boolean; downOnImage: boolean; moved: boolean; multi: boolean; x: number; y: number } | null>(null);
   const count = images.length;
   const activeIndex = Math.min(current, Math.max(0, count - 1));
@@ -193,27 +192,12 @@ export function ImageLightbox({ images, index, onClose, filmstrip = true }: {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [count, activeIndex]);
 
-  // React's onWheel is passive and could not stop the page behind from scrolling
-  useEffect(() => {
-    const node = stageNode;
-    if (!node) return;
-    const onWheel = (event: WheelEvent): void => {
-      event.preventDefault();
-      const box = node.getBoundingClientRect();
-      // a trackpad pinch (ctrl) sends small deltas; a mouse wheel notch is a fixed step
-      const factor = Math.exp(-event.deltaY * (event.ctrlKey ? 0.01 : 0.0015));
-      setView((v) => zoomAt(v, factor, event.clientX - box.left, event.clientY - box.top));
-    };
-    node.addEventListener("wheel", onWheel, { passive: false });
-    return () => node.removeEventListener("wheel", onWheel);
-  }, [stageNode]);
-
   const isOnImage = (target: EventTarget | null): boolean =>
     picture.current !== null && target instanceof Node && (target === picture.current || picture.current.contains(target));
 
   const down = (event: ReactPointerEvent<HTMLDivElement>): void => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
-    if (pointers.current.size === 0) {
+    if (activePointers.current.size === 0) {
       gesture.current = {
         primary: event.button === 0,
         downOnImage: isOnImage(event.target),
@@ -225,40 +209,19 @@ export function ImageLightbox({ images, index, onClose, filmstrip = true }: {
     } else if (gesture.current !== null) {
       gesture.current.multi = true;
     }
-    try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch {}
-    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    setDragging(true);
+    panZoom.onPointerDown(event);
   };
   const move = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    const held = pointers.current;
-    const before = held.get(event.pointerId);
-    if (!before) return;
-    const after = { x: event.clientX, y: event.clientY };
+    if (!activePointers.current.has(event.pointerId)) return;
     if (gesture.current !== null && !gesture.current.moved
-      && Math.hypot(after.x - gesture.current.x, after.y - gesture.current.y) > CLICK_DRAG_PX) {
+      && Math.hypot(event.clientX - gesture.current.x, event.clientY - gesture.current.y) > CLICK_DRAG_PX) {
       gesture.current.moved = true;
     }
-    const box = event.currentTarget.getBoundingClientRect();
-    if (held.size === 2) {
-      const other = [...held.entries()].find(([id]) => id !== event.pointerId)![1];
-      const was = Math.hypot(before.x - other.x, before.y - other.y);
-      const now = Math.hypot(after.x - other.x, after.y - other.y);
-      const mid = { x: (after.x + other.x) / 2 - box.left, y: (after.y + other.y) / 2 - box.top };
-      const shift = { x: (after.x - before.x) / 2, y: (after.y - before.y) / 2 };
-      if (was > 0) setView((v) => { const z = zoomAt(v, now / was, mid.x, mid.y); return { ...z, x: z.x + shift.x, y: z.y + shift.y }; });
-    } else {
-      setView((v) => ({ ...v, x: v.x + after.x - before.x, y: v.y + after.y - before.y }));
-    }
-    held.set(event.pointerId, after);
-  };
-  const up = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    pointers.current.delete(event.pointerId);
-    if (pointers.current.size === 0) setDragging(false);
+    panZoom.onPointerMove(event);
   };
   const cancel = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    pointers.current.delete(event.pointerId);
-    if (pointers.current.size === 0) {
-      setDragging(false);
+    panZoom.onPointerCancel(event);
+    if (activePointers.current.size === 0) {
       gesture.current = null;
     }
   };

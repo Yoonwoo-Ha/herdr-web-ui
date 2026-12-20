@@ -1,0 +1,87 @@
+import { useCallback, useEffect, useRef, useState, type Dispatch, type PointerEvent as ReactPointerEvent, type SetStateAction } from "react";
+
+export const MIN_ZOOM = 0.5;
+export const MAX_ZOOM = 16;
+export const STEP = 1.25;
+export const PAN_STEP = 80;
+
+export interface View { scale: number; x: number; y: number }
+export const FIT: View = { scale: 1, x: 0, y: 0 };
+
+const clamp = (value: number): number => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value));
+
+export function zoomAt(view: View, factor: number, px: number, py: number): View {
+  const scale = clamp(view.scale * factor);
+  const k = scale / view.scale;
+  return { scale, x: px - (px - view.x) * k, y: py - (py - view.y) * k };
+}
+
+interface Point { x: number; y: number }
+
+interface PanZoom {
+  readonly pointers: { readonly current: ReadonlyMap<number, Point> };
+  readonly view: View;
+  readonly setView: Dispatch<SetStateAction<View>>;
+  readonly dragging: boolean;
+  readonly onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  readonly onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  readonly onPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  readonly onPointerCancel: (event: ReactPointerEvent<HTMLDivElement>) => void;
+}
+
+/** Shared wheel zoom, one-pointer pan and two-pointer pinch behavior for full-screen viewers. */
+export function usePanZoom(stage: HTMLDivElement | null): PanZoom {
+  const [view, setView] = useState<View>(FIT);
+  const [dragging, setDragging] = useState(false);
+  const pointers = useRef(new Map<number, Point>());
+
+  useEffect(() => {
+    if (stage === null) return;
+    // React's synthetic wheel listener may be passive, so prevent page scrolling with a native listener.
+    const onWheel = (event: WheelEvent): void => {
+      event.preventDefault();
+      const box = stage.getBoundingClientRect();
+      // A trackpad pinch (ctrl) sends small deltas; a mouse wheel notch is a fixed step.
+      const factor = Math.exp(-event.deltaY * (event.ctrlKey ? 0.01 : 0.0015));
+      setView((current) => zoomAt(current, factor, event.clientX - box.left, event.clientY - box.top));
+    };
+    stage.addEventListener("wheel", onWheel, { passive: false });
+    return () => stage.removeEventListener("wheel", onWheel);
+  }, [stage]);
+
+  const onPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>): void => {
+    try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch {}
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    setDragging(true);
+  }, []);
+
+  const onPointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>): void => {
+    const held = pointers.current;
+    const before = held.get(event.pointerId);
+    if (before === undefined) return;
+    const after = { x: event.clientX, y: event.clientY };
+    const box = event.currentTarget.getBoundingClientRect();
+    if (held.size === 2) {
+      const other = [...held.entries()].find(([id]) => id !== event.pointerId)![1];
+      const was = Math.hypot(before.x - other.x, before.y - other.y);
+      const now = Math.hypot(after.x - other.x, after.y - other.y);
+      // Scale about the initial midpoint before applying its movement exactly once.
+      const mid = { x: (before.x + other.x) / 2 - box.left, y: (before.y + other.y) / 2 - box.top };
+      const shift = { x: (after.x - before.x) / 2, y: (after.y - before.y) / 2 };
+      if (was > 0) setView((current) => {
+        const zoomed = zoomAt(current, now / was, mid.x, mid.y);
+        return { ...zoomed, x: zoomed.x + shift.x, y: zoomed.y + shift.y };
+      });
+    } else {
+      setView((current) => ({ ...current, x: current.x + after.x - before.x, y: current.y + after.y - before.y }));
+    }
+    held.set(event.pointerId, after);
+  }, []);
+
+  const onPointerUp = useCallback((event: ReactPointerEvent<HTMLDivElement>): void => {
+    pointers.current.delete(event.pointerId);
+    if (pointers.current.size === 0) setDragging(false);
+  }, []);
+
+  return { pointers, view, setView, dragging, onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp };
+}
