@@ -944,6 +944,86 @@ describe("useTerminalMount deferred layout resize refit", () => {
     }
   });
 
+  it("preserves a user pan made during the resize settle window on an adopted grid, while still re-following a pre-resize pan", async () => {
+    const observers: ResizeObserverCallback[] = [];
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+    class CapturingResizeObserver {
+      private readonly cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) { this.cb = cb; }
+      observe(): void { observers.push(this.cb); }
+      unobserve(): void {}
+      disconnect(): void {
+        const idx = observers.indexOf(this.cb);
+        if (idx !== -1) observers.splice(idx, 1);
+      }
+    }
+    Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: CapturingResizeObserver });
+    const timers = new Map<number, () => void>();
+    let nextTimerId = 1;
+    const origSetTimeout = window.setTimeout;
+    const origClearTimeout = window.clearTimeout;
+    let interceptTimers = false;
+    Object.defineProperty(window, "setTimeout", {
+      configurable: true,
+      value: (fn: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => {
+        if (!interceptTimers) return Reflect.apply(origSetTimeout, window, [fn, delay, ...args]);
+        const id = nextTimerId++;
+        timers.set(id, () => fn(...args));
+        return id;
+      },
+    });
+    Object.defineProperty(window, "clearTimeout", {
+      configurable: true,
+      value: (id?: number) => {
+        if (id !== undefined && timers.delete(id)) return;
+        origClearTimeout.call(window, id);
+      },
+    });
+    try {
+      const { host, followCursorRef, receivePty } = await mountTerminal({ fixed: true, mirrorWrap: false, cols: 120, rows: 50 });
+      await receivePty("\x1b[26;1H$ ");
+      const trackedTop = host.scrollTop;
+      expect(trackedTop).toBeGreaterThan(0);
+
+      const fireResize = () => {
+        for (const cb of [...observers]) cb([], {} as ResizeObserver);
+      };
+      const flushTimers = () => {
+        while (timers.size > 0) {
+          const pending = [...timers.entries()];
+          timers.clear();
+          for (const [, run] of pending) run();
+        }
+      };
+
+      interceptTimers = true;
+
+      // 1) Resize schedules a settle timer; font refit calls followCursorRef, then user pans before timer fires.
+      fireResize();
+      followCursorRef.current();
+      expect(host.scrollTop).toBe(trackedTop);
+      dispatchTouch(host, "touchstart", 200, 200, 100);
+      dispatchTouch(host, "touchmove", 200, 500, 120);
+      dispatchTouch(host, "touchend", 200, 500, 140);
+      expect(host.scrollTop).toBe(0);
+
+      // Pending settle timer fires later and new PTY output arrives: user's post-resize pan stays intact.
+      flushTimers();
+      expect(host.scrollTop).toBe(0);
+      await receivePty("Q");
+      expect(host.scrollTop).toBe(0);
+
+      // 2) A subsequent host resize while already panned still brings the cursor back into view on settle.
+      fireResize();
+      flushTimers();
+      expect(host.scrollTop).toBe(trackedTop);
+    } finally {
+      Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: OriginalResizeObserver });
+      Object.defineProperty(window, "setTimeout", { configurable: true, value: origSetTimeout });
+      Object.defineProperty(window, "clearTimeout", { configurable: true, value: origClearTimeout });
+    }
+  });
+
   it("pans sideways in original-width display mode and folds rows in wrap-to-screen mode without resizing the PTY", async () => {
     const { host, box, ws, followCursorRef, receivePty, deps } = await mountTerminal({
       keepWidth: true,

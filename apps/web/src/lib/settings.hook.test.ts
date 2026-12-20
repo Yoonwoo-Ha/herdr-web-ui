@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act, createElement, memo, StrictMode } from "react";
 import { openPage, type Page } from "./page.fixture.ts";
-import { COMPOSER_ARTIFACTS_STORAGE_KEY, ENTER_SENDS_STORAGE_KEY, enterSendsOn, FOLD_UPDATES_STORAGE_KEY, FOLD_WORK_STORAGE_KEY, KEY_BAR_CUSTOM_STYLE_STORAGE_KEY, KEY_BAR_OWN_STORAGE_KEY, KEY_BAR_REVISION_STORAGE_KEY, KEY_BAR_STORAGE_KEY, PHONE_TABS_STORAGE_KEY, SettingsProvider, SIDEBAR_LIST_SWITCH_STORAGE_KEY, SIDEBAR_LISTS_STORAGE_KEY, useSettings, VOICE_ENGINE_STORAGE_KEY } from "./settings.ts";
+import { COMPOSER_ARTIFACTS_STORAGE_KEY, ENTER_SENDS_STORAGE_KEY, enterSendsOn, FOLD_UPDATES_STORAGE_KEY, FOLD_WORK_STORAGE_KEY, KEY_BAR_CUSTOM_STYLE_STORAGE_KEY, KEY_BAR_OWN_STORAGE_KEY, KEY_BAR_REVISION_STORAGE_KEY, KEY_BAR_STORAGE_KEY, PHONE_TABS_STORAGE_KEY, SettingsProvider, SIDEBAR_LIST_SWITCH_STORAGE_KEY, SIDEBAR_LISTS_STORAGE_KEY, TERMINAL_FONT_SIZE_STORAGE_KEY, terminalFontSize, useSettings, VOICE_ENGINE_STORAGE_KEY } from "./settings.ts";
 import { shallowEqual, useResolvedLanguage, useSettingsSelector, useSettingsStore } from "./settingsSelectors.ts";
 import { useLocale, useT } from "./i18n.ts";
 import { DEFAULT_SETTINGS, type Settings } from "./settings-model.ts";
@@ -55,12 +55,12 @@ describe("settings across tabs", () => {
   it("updates a mounted consumer when another tab saves an override", async () => {
     await open();
     expect(settings.shortcutOverrides).toEqual({});
-    writeRecord(SETTINGS_STORAGE_KEY, JSON.stringify({ shortcutOverrides: { palette: "ctrl+k" }, terminalFontSize: 22 }));
+    writeRecord(SETTINGS_STORAGE_KEY, JSON.stringify({ shortcutOverrides: { palette: "ctrl+k" }, chatWidth: "wide" }));
 
     await storage(SETTINGS_STORAGE_KEY);
 
     expect(settings.shortcutOverrides).toEqual({ palette: "ctrl+k" });
-    expect(settings.terminalFontSize).toBe(DEFAULT_SETTINGS.terminalFontSize);
+    expect(settings.chatWidth).toBe(DEFAULT_SETTINGS.chatWidth);
     expect(writes).toBe(0);
   });
 
@@ -391,6 +391,38 @@ describe("settings across tabs", () => {
     await act(async () => { storeUpdate({ sidebarRows: nextRows }); });
     expect(renders).toEqual({ lang: 1, i18n: 1, store: 1, font: 2, custom: 2 });
     expect(seenRows).toBe(nextRows);
+  });
+
+  it("propagates terminalFontSize choices (including explicit resolved defaults and resets) to already-open tabs", async () => {
+    await open();
+    expect(settings.terminalFontSize).toBeNull();
+    expect(terminalFontSize(settings, true)).toBe(11);
+    expect(terminalFontSize(settings, false)).toBe(14);
+
+    // Another tab explicitly picks the desktop default (14px): mirrored main value may match,
+    // so the dedicated key event must update this open tab and stay 14px across mobile/desktop transitions.
+    writeRecord(SETTINGS_STORAGE_KEY, JSON.stringify({ terminalFontSize: 14 }));
+    writeRecord(TERMINAL_FONT_SIZE_STORAGE_KEY, JSON.stringify({ value: 14, mirrored: 14 }));
+    await storage(TERMINAL_FONT_SIZE_STORAGE_KEY);
+    expect(settings.terminalFontSize).toBe(14);
+    expect(terminalFontSize(settings, true)).toBe(14);
+    expect(terminalFontSize(settings, false)).toBe(14);
+    expect(writes).toBe(0);
+
+    // Another tab explicitly picks 11px (mobile default): desktop viewport now resolves 11px too.
+    writeRecord(SETTINGS_STORAGE_KEY, JSON.stringify({ terminalFontSize: 11 }));
+    writeRecord(TERMINAL_FONT_SIZE_STORAGE_KEY, JSON.stringify({ value: 11, mirrored: 11 }));
+    await storage(TERMINAL_FONT_SIZE_STORAGE_KEY);
+    expect(settings.terminalFontSize).toBe(11);
+    expect(terminalFontSize(settings, false)).toBe(11);
+
+    // Another tab resets to automatic (null): viewport-aware defaults resume.
+    writeRecord(SETTINGS_STORAGE_KEY, JSON.stringify({ terminalFontSize: 11 }));
+    writeRecord(TERMINAL_FONT_SIZE_STORAGE_KEY, JSON.stringify({ value: null, mirrored: 11 }));
+    await storage(TERMINAL_FONT_SIZE_STORAGE_KEY);
+    expect(settings.terminalFontSize).toBeNull();
+    expect(terminalFontSize(settings, true)).toBe(11);
+    expect(terminalFontSize(settings, false)).toBe(14);
   });
 
   it("compares shallow selector slices accurately via shallowEqual", () => {

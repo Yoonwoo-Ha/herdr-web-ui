@@ -90,6 +90,7 @@ export interface TerminalMount {
   foreignGrids: number;
 
   // the effect's own functions
+  readonly settingFontSize: () => number;
   readonly syncInputViewport: () => void;
   readonly keepsCoreGrid: () => boolean;
   readonly adopted: () => boolean;

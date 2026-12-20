@@ -576,7 +576,7 @@ await withDemoBrowser({ tempPrefix: "herdr-core-history-demo-", afterTransport: 
       await pasteKey.tap();
       const review = page.getByRole("alertdialog", { name: "Paste text with line breaks?" });
       await review.waitFor({ timeout: 5000 });
-      await page.evaluate(() => window.historyFixture.output("\x1b[?2004h\x1b[6;1Hrollback"));
+      await page.evaluate(() => window.historyFixture.output("\x1b[?2004h\x1b[8;1Hrollback"));
       const upper = page.locator(".pane-frame.is-current .ghostty-row", { hasText: "rollback" });
       const upperBox = await upper.boundingBox({ timeout: 5000 });
       assert.ok(upperBox);

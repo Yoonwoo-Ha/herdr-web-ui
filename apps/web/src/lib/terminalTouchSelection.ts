@@ -8,10 +8,80 @@ import { createTouchWheelPacer } from "./touchWheelPacer.ts";
 import { terminalTouchSelections, TOUCH_STROKE_CLAIMED } from "./touchClaim.ts";
 import { computeHandleRects, edgeScrollDelta, extendTouchRange, extractNativeSelectText, touchSelectionLength, touchWord, type TouchSelectionRange } from "./touchSelection.ts";
 import { canPanTerminalGrid, oneRowWheel } from "./terminalWheel.ts";
-import { terminalScreen } from "./terminalScreen.ts";
+import { terminalScreen, type ScreenCell, type ScreenLine, type ScreenRows } from "./terminalScreen.ts";
 import { inUse } from "./paneTerminalShared.ts";
 import { copyOnSelect } from "./herdrUi.ts";
 import type { TerminalMount, Cell } from "./terminalMountContext.ts";
+
+// Matches Codex's prompt markers (`›` normally, `»` at Ultra effort; packages/protocol/input-row.ts),
+// excluding arbitrary `>` text such as Markdown blockquotes.
+const isCodexPromptMarker = (text: string): boolean => /^[›»](?: |$)/.test(text.trimStart());
+const isCodexNumberedRow = (text: string): boolean => /^[›»] \d+\./.test(text.trimStart());
+const CODEX_PICKER_HINT = /\besc (?:back|cancel|close|exit|dismiss)\b|\benter (?:select|submit|save|continue|open|resume)\b/;
+
+function rowBgKey(line: ScreenLine | undefined, scratch: ScreenCell): string | null {
+  if (!line) return null;
+  const cell = line.getCell(0, scratch);
+  if (!cell || cell.isBgDefault()) return null;
+  return `${cell.isBgRGB() ? "r" : "p"}:${cell.getBgColor()}`;
+}
+
+/**
+ * Zero-based row inside Codex's scrollable transcript for touch wheel reports, or null when
+ * the grid has no visible transcript row between Codex's header and composer.
+ *
+ * Inspects the rendered screen when available to clear both multi-row top headers (top bar +
+ * wrapped pinned prompt sharing a non-default background) and bottom composers (including tall
+ * multiline drafts starting with `›`). Falls back to a safe interior band on blank grids.
+ */
+export function codexTranscriptRow(rows: number, screen?: ScreenRows | null): number | null {
+  if (rows <= 2) return null;
+  let top = 2;
+  let bottom = Math.max(top, rows - 7);
+  if (screen) {
+    const base = screen.viewportY;
+    const scratch = screen.getNullCell();
+    const textAt = (y: number): string => screen.getLine(base + y)?.translateToString(true) ?? "";
+
+    const bg0 = rowBgKey(screen.getLine(base), scratch);
+    const bg1 = rowBgKey(screen.getLine(base + 1), scratch);
+    const promptAt0 = isCodexPromptMarker(textAt(0)) && !isCodexNumberedRow(textAt(0));
+    const promptAt1 = isCodexPromptMarker(textAt(1)) && !isCodexNumberedRow(textAt(1));
+    let headerEnd = 0;
+    if (promptAt1) {
+      headerEnd = 2;
+      if (bg1 !== null) {
+        while (headerEnd < rows && rowBgKey(screen.getLine(base + headerEnd), scratch) === bg1) headerEnd++;
+      }
+    } else if (promptAt0) {
+      headerEnd = 1;
+      if (bg0 !== null) {
+        while (headerEnd < rows && rowBgKey(screen.getLine(base + headerEnd), scratch) === bg0) headerEnd++;
+      }
+    }
+
+    // Bottom landmark: last composer prompt (`› ` or Ultra `» `) below any pinned header band.
+    // Skip numbered picker items (`› 1.`) only when a picker hint sits below them so a user's
+    // numbered composer draft (`› 1. ...`) is still recognized as the composer boundary.
+    let composerTop = -1;
+    let sawPickerHintBelow = false;
+    for (let y = rows - 1; y >= Math.max(1, headerEnd); y--) {
+      const lineText = textAt(y);
+      if (isCodexPromptMarker(lineText) && !(sawPickerHintBelow && isCodexNumberedRow(lineText))) {
+        composerTop = y;
+        break;
+      }
+      if (CODEX_PICKER_HINT.test(lineText)) sawPickerHintBelow = true;
+    }
+    if (headerEnd > 0) top = headerEnd;
+    else if (composerTop >= 0) top = 1;
+    if (composerTop >= 0) bottom = composerTop - 1;
+    if (composerTop >= 0 && bottom < top) return null;
+  }
+  if (top >= rows) return null;
+  const clampedBottom = Math.min(rows - 1, Math.max(top, bottom));
+  return Math.floor((top + clampedBottom) / 2);
+}
 
 /**
  * Touch on the terminal, made inside the terminal mount's effect: a swipe scrolls (herdr's history, the program's wheel or
@@ -173,7 +243,7 @@ export function createTouchSelection(m: TerminalMount) {
   const finishPinch = (save: boolean): void => {
     const finished = m.pinch;
     pinchingRef.current = false;
-    if (finished && (!save || finished.size === finished.startSize)) applyLiveFont(finished.startSize);
+    if (finished && (!save || finished.size === finished.startSize)) applyLiveFont(m.settingFontSize());
     m.pinch = null;
     const current = paneRef.current;
     if (m.pinchWatchPending && current && releasedRef.current && watchingRef.current) socket.watch(current, term.cols, term.rows);
@@ -433,15 +503,28 @@ export function createTouchSelection(m: TerminalMount) {
     if (pane === null || !socket.canInput(pane)) return;
     const generation = m.outputGeneration;
     const clientX = touchX;
-    // Codex ignores wheels over the pinned first row and the composer. Keep the swipe and its
-    // glide on the second row, inside the transcript even when the keyboard leaves a short grid.
-    const screen = route === "app-wheel" && agentRef.current === "codex" ? target.querySelector(".xterm-screen")?.getBoundingClientRect() : null;
-    const clientY = screen ? screen.top + 1.5 * screen.height / term.rows : touchY;
+    // Codex ignores wheels over its top bar, pinned prompt header and composer. Recompute the
+    // transcript band from the live screen as each queued report emits so wrapped headers,
+    // composer redraws, and scrolled adopted/folded views stay inside the scrollable region;
+    // drop any report when no transcript fits.
+    const codexAppWheel = route === "app-wheel" && agentRef.current === "codex";
+    const resolveClientY = (): number | null => {
+      if (!codexAppWheel) return touchY;
+      const codexRow = codexTranscriptRow(term.rows, terminalScreen(term).active());
+      if (codexRow === null) return null;
+      const screen = target.querySelector(".xterm-screen")?.getBoundingClientRect();
+      return screen && term.rows > 0
+        ? screen.top + (codexRow + 0.5) * screen.height / term.rows
+        : touchY;
+    };
+    if (codexAppWheel && resolveClientY() === null) return;
     touchPacer.push(steps, {
       allowed: () => !m.disposed && paneRef.current === pane && generation === m.outputGeneration
         && !chatViewRef.current && !observeRef.current && !heldRef.current && !releasedRef.current && (!adopted() || interactiveAdopted()) && socket.canInput(pane)
         && mode === touchScrollMode(),
       emit: (sign) => {
+        const clientY = resolveClientY();
+        if (clientY === null) return;
         m.touchWheelDispatching = true;
         try {
           target.dispatchEvent(new WheelEvent("wheel", {

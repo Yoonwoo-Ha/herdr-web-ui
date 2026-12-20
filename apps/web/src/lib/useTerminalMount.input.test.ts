@@ -8,7 +8,9 @@ import * as herdrUi from "./herdrUi.ts";
 import { NO_STICKY_MODIFIERS, terminalChord } from "./keys.ts";
 import { MachineSessionRegistry } from "./machineSession.ts";
 import { IDLE_RELEASE_MS, RESUME_HOLD_HINT_MS } from "./paneTerminalShared.ts";
+import { readFileSync } from "node:fs";
 import { TOUCH_STROKE_CLAIMED } from "./touchClaim.ts";
+import { codexTranscriptRow } from "./terminalTouchSelection.ts";
 import { terminalScreen } from "./terminalScreen.ts";
 import { dispatchTouch, FakeSocket, PANE, terminalMountHarness } from "./useTerminalMount.fixture.ts";
 import type { TerminalPasteReview, TerminalSelectionOffer } from "./useTerminalMount.ts";
@@ -239,11 +241,183 @@ describe("useTerminalMount input controllers", () => {
         flushRaf();
         return inputs();
       };
-      return { screen, inputs, swipe, ws, socket: deps.socketRef.current! };
+      return { screen, inputs, swipe, ws, receivePty, socket: deps.socketRef.current! };
     }
 
-    // At 39×11 Codex 0.177.4 scrolls only on rows 2–5. Row 1 pins the prompt and rows 6–11 hold the composer and footer.
-    const transcriptWheels = (button: 64 | 65) => [2, 3, 4, 5].map(row => `\x1b[<${button};5;${row}M`.repeat(4));
+    // At 39×11 Codex 0.179+ can place a top bar on row 1 and the pinned prompt on row 2 while rows 6–11 hold the composer and footer.
+    // Swipes must land in rows 3–5 to clear both a 2-row header and the composer.
+    const transcriptWheels = (button: 64 | 65) => [3, 4, 5].map(row => `\x1b[<${button};5;${row}M`.repeat(4));
+
+    it("targets the transcript band below Codex's top bar and pinned prompt and above its composer across layouts", () => {
+      // Blank fallback grid sizes
+      expect(codexTranscriptRow(1)).toBeNull();
+      expect(codexTranscriptRow(2)).toBeNull();
+      expect(codexTranscriptRow(3)).toBe(2);
+      expect(codexTranscriptRow(11)).toBe(3);
+      expect(codexTranscriptRow(24)).toBe(9);
+      expect(codexTranscriptRow(120)).toBe(57);
+
+      const mockScreen = (rows: number, lines: Record<number, { text: string; bg?: number }>) => ({
+        length: rows,
+        baseY: 0,
+        viewportY: 0,
+        cursorX: 0,
+        cursorY: 0,
+        getNullCell: () => ({
+          getChars: () => " ", getWidth: () => 1, isBold: () => 0, isDim: () => 0, isItalic: () => 0,
+          isUnderline: () => 0, isStrikethrough: () => 0, isOverline: () => 0, isInverse: () => 0, isInvisible: () => 0,
+          isFgDefault: () => true, isBgDefault: () => true, isFgRGB: () => false, isBgRGB: () => false, getFgColor: () => 0, getBgColor: () => 0,
+        }),
+        getLine: (y: number) => {
+          const entry = lines[y];
+          return {
+            isWrapped: false,
+            length: 50,
+            translateToString: () => entry?.text ?? "",
+            getCell: () => ({
+              getChars: () => entry?.text[0] ?? " ", getWidth: () => 1, isBold: () => 0, isDim: () => 0, isItalic: () => 0,
+              isUnderline: () => 0, isStrikethrough: () => 0, isOverline: () => 0, isInverse: () => 0, isInvisible: () => 0,
+              isFgDefault: () => true, isBgDefault: () => entry?.bg === undefined, isFgRGB: () => false, isBgRGB: () => entry?.bg !== undefined,
+              getFgColor: () => 0, getBgColor: () => entry?.bg ?? 0,
+            }),
+          };
+        },
+      });
+
+      // Top bar on row 0 + wrapped 4-row pinned prompt (rows 1–4, shared bg) + composer at row 18
+      const wrappedHeader = mockScreen(24, {
+        0: { text: "                                             ‹" },
+        1: { text: "› wrapped prompt line 1", bg: 0x3c3c3c },
+        2: { text: "  wrapped prompt line 2", bg: 0x3c3c3c },
+        3: { text: "  wrapped prompt line 3", bg: 0x3c3c3c },
+        4: { text: "  wrapped prompt line 4", bg: 0x3c3c3c },
+        18: { text: "› Ask Codex to do anything" },
+      });
+      const wrappedRow = codexTranscriptRow(24, wrappedHeader);
+      expect(wrappedRow).not.toBeNull();
+      expect(wrappedRow!).toBeGreaterThanOrEqual(5);
+      expect(wrappedRow!).toBeLessThan(18);
+
+      // Tall 12-line multiline draft puts composer prompt at row 9 on a 24-row screen
+      const tallDraft = mockScreen(24, {
+        0: { text: "                                             ‹" },
+        1: { text: "› pinned user prompt", bg: 0x3c3c3c },
+        9: { text: "› multiline draft line 1" },
+      });
+      const draftRow = codexTranscriptRow(24, tallDraft);
+      expect(draftRow).not.toBeNull();
+      expect(draftRow!).toBeGreaterThanOrEqual(2);
+      expect(draftRow!).toBeLessThan(9);
+
+      // Real Codex Ultra fixture (40-col screen with `» Ask Codex to do anything` at row 11, rows 0..10 transcript)
+      const ultraLines = readFileSync(new URL("./fixtures-input-rows/codex-0.167.0/composer-ultra-empty-40.txt", import.meta.url), "utf8").split("\n");
+      const ultraRecord: Record<number, { text: string }> = {};
+      ultraLines.forEach((text, i) => { ultraRecord[i] = { text }; });
+      const ultraComposerRow = ultraLines.findIndex((line) => line.startsWith("» "));
+      expect(ultraComposerRow).toBeGreaterThan(2);
+      const ultraRow = codexTranscriptRow(40, mockScreen(40, ultraRecord));
+      expect(ultraRow).not.toBeNull();
+      expect(ultraRow!).toBeGreaterThanOrEqual(1);
+      expect(ultraRow!).toBeLessThan(ultraComposerRow);
+
+      // Markdown blockquotes (`> quote`) and numbered picker rows (`› 1.` over a picker hint) must not masquerade as the composer
+      const markdownTranscript = mockScreen(24, {
+        0: { text: "‹" },
+        1: { text: "› pinned user prompt", bg: 0x3c3c3c },
+        5: { text: "> quoted markdown text" },
+        12: { text: "› 1. First choice" },
+        19: { text: "› Ask Codex to do anything" },
+      });
+      const mdRow = codexTranscriptRow(24, markdownTranscript);
+      expect(mdRow).not.toBeNull();
+      expect(mdRow!).toBeGreaterThanOrEqual(2);
+      expect(mdRow!).toBeLessThan(19);
+
+      // A numbered picker over `enter select · esc back` is skipped rather than treated as the composer
+      const numberedPicker = mockScreen(24, {
+        0: { text: "‹" },
+        1: { text: "› pinned user prompt", bg: 0x3c3c3c },
+        12: { text: "› 1. Allow once" },
+        14: { text: "  enter select · esc back" },
+      });
+      expect(codexTranscriptRow(24, numberedPicker)).toBe(9);
+
+      // A real numbered draft in the composer (`› 1. ...` with model/footer below, no picker hint) IS recognized as the composer
+      const numberedDraft = mockScreen(24, {
+        0: { text: "‹" },
+        1: { text: "› pinned user prompt", bg: 0x3c3c3c },
+        9: { text: "› 1. First step in draft" },
+        10: { text: "  2. Second step in draft" },
+        22: { text: "  GPT-6.3-Astra · Context 95% left" },
+        23: { text: "  ← for agents · ? for shortcuts" },
+      });
+      const numberedDraftRow = codexTranscriptRow(24, numberedDraft);
+      expect(numberedDraftRow).not.toBeNull();
+      expect(numberedDraftRow!).toBeGreaterThanOrEqual(2);
+      expect(numberedDraftRow!).toBeLessThan(9);
+
+      // No-transcript screen: wrapped header meets composer with zero rows between
+      const noTranscript = mockScreen(10, {
+        0: { text: "‹" },
+        1: { text: "› pinned line 1", bg: 0x3c3c3c },
+        2: { text: "  pinned line 2", bg: 0x3c3c3c },
+        3: { text: "› composer filling remaining rows" },
+      });
+      expect(codexTranscriptRow(10, noTranscript)).toBeNull();
+    });
+
+    it("clears a 2-row top bar + pinned prompt header and stays inside the transcript on a real Codex screen and fling", async () => {
+      const { screen, receivePty, inputs } = await fullscreen("codex");
+      // Draw a Codex 0.179-style screen: row 1 top bar, row 2 pinned prompt with bg, rows 3–5 transcript, row 6 composer.
+      await receivePty("\x1b[1;37H‹\x1b[2;1H\x1b[48;2;60;60;60m› pinned prompt   \x1b[0m\x1b[3;1Hline A\x1b[4;1Hline B\x1b[5;1Hline C\x1b[6;1H› Ask Codex");
+      // Simulate an adopted/scrolled host shifting .xterm-screen above the viewport top.
+      const rect = screen.getBoundingClientRect();
+      spies.push(spyOn(screen, "getBoundingClientRect").mockReturnValue({
+        left: rect.left, right: rect.right, width: rect.width, height: rect.height, x: rect.x,
+        top: rect.top - 120, bottom: rect.bottom - 120, y: rect.y - 120, toJSON: () => ({}),
+      } as DOMRect));
+      const start = at(4, 4), end = at(4, 8);
+      dispatchTouch(screen, "touchstart", start.clientX, start.clientY, 100);
+      dispatchTouch(screen, "touchmove", end.clientX, end.clientY, 125);
+      dispatchTouch(screen, "touchend", end.clientX, end.clientY, 130);
+      flushRaf();
+      const reports = inputs().split("\x1b[<64;").slice(1).map((part) => Number(part.match(/^\d+;(\d+)M/)?.[1]));
+      expect(reports.length).toBeGreaterThanOrEqual(4);
+      for (const row of reports) {
+        expect(row).toBeGreaterThanOrEqual(3);
+        expect(row).toBeLessThanOrEqual(5);
+      }
+    });
+
+    it("drops synthetic Codex wheels when the visible grid has no transcript row between header and composer", async () => {
+      const { receivePty, swipe } = await fullscreen("codex");
+      // Fill rows 1–2 with header and start composer immediately at row 3.
+      await receivePty("\x1b[1;1H‹\x1b[2;1H\x1b[48;2;60;60;60m› pinned prompt\x1b[0m\x1b[3;1H› multiline draft");
+      expect(swipe(8)).toBe("");
+    });
+
+    it("recomputes the Codex transcript row as queued touch wheels emit after a composer redraw", async () => {
+      const { screen, receivePty, inputs } = await fullscreen("codex");
+      // Start with transcript on rows 3–8 (0-indexed 2..7) and composer at row 9 (1-indexed midpoint row 5).
+      await receivePty("\x1b[1;1H‹\x1b[2;1H\x1b[48;2;60;60;60m› pinned prompt\x1b[0m\x1b[3;1Hline A\x1b[9;1H› Ask Codex");
+      // Swipe 10 rows so TouchWheelPacer emits 6 reports on the first frame and queues 4 for the next.
+      const start = at(4, 1), end = at(4, 11);
+      dispatchTouch(screen, "touchstart", start.clientX, start.clientY, 100);
+      dispatchTouch(screen, "touchmove", end.clientX, end.clientY, 180);
+      dispatchTouch(screen, "touchend", end.clientX, end.clientY, 260);
+      flushRaf();
+      const beforeRedraw = inputs().split("\x1b[<64;").slice(1).map((part) => Number(part.match(/^\d+;(\d+)M/)?.[1]));
+      expect(beforeRedraw.length).toBe(6);
+      for (const row of beforeRedraw) expect(row).toBe(5);
+
+      // Before the queued tail drains, Codex expands its composer up to row 5 (leaving rows 3–4, midpoint row 3).
+      await receivePty("\x1b[2J\x1b[1;1H‹\x1b[2;1H\x1b[48;2;60;60;60m› pinned prompt\x1b[0m\x1b[3;1Hline A\x1b[5;1H› expanded draft");
+      flushRaf();
+      const allReports = inputs().split("\x1b[<64;").slice(1).map((part) => Number(part.match(/^\d+;(\d+)M/)?.[1]));
+      const tailReports = allReports.slice(beforeRedraw.length);
+      expect(tailReports.length).toBe(4);
+      for (const row of tailReports) expect(row).toBe(3);
+    });
 
     for (const { gesture, row, move, lift, reconnectBeforeLift } of [
       { gesture: "swipe", row: 8, move: 200, lift: 300, reconnectBeforeLift: false },
