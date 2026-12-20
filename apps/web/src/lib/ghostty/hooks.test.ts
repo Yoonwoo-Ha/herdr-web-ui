@@ -8,6 +8,21 @@ function stream() {
   return { hooks, write, engine, sent: () => engine.join("") };
 }
 
+function countCodeReads(write: (text: string) => void, text: string): number {
+  let reads = 0;
+  const origCharCodeAt = String.prototype.charCodeAt;
+  String.prototype.charCodeAt = function (index: number) {
+    if (this.valueOf() === text) reads++;
+    return origCharCodeAt.call(this, index);
+  };
+  try {
+    write(text);
+    return reads;
+  } finally {
+    String.prototype.charCodeAt = origCharCodeAt;
+  }
+}
+
 describe("hookedStream", () => {
   it("passes text with no hooked sequence through in one piece", () => {
     const { write, engine } = stream();
@@ -193,22 +208,41 @@ describe("hookedStream", () => {
     }
   });
 
+  it("streams a Kitty image without stepping through its payload and handles a split ST", () => {
+    const { hooks, write, engine, sent } = stream();
+    const head = "\x1b_Ga=T,f=100;";
+    const payload = "AB+/".repeat(1024);
+    write(head);
+    expect(countCodeReads(write, payload)).toBeLessThanOrEqual(1);
+    expect(engine).toEqual([head, payload]);
+    expect(write.idle()).toBe(false);
+    write("\x1b");
+    const seen: string[] = [];
+    hooks.registerCsiHandler({ final: "n" }, () => { seen.push(sent()); return true; });
+    write("\\\x1b[6nafter");
+    expect(seen).toEqual([head + payload + "\x1b\\"]);
+    expect(sent()).toBe(head + payload + "\x1b\\after");
+    expect(write.idle()).toBe(true);
+  });
+
+  it("stops a string at cancellation, BEL, ST or a C1 introducer before a hooked sequence", () => {
+    for (const end of ["\x18", "\x1a", "\x07", "\x9c", ""]) {
+      const { hooks, write, sent } = stream();
+      const seen: string[] = [];
+      hooks.registerOscHandler(52, (data) => { seen.push(data); return true; });
+      write("\x1b_Gabc" + end + "\x9d52;c;QQ==\x07tail");
+      expect(seen).toEqual(["c;QQ=="]);
+      expect(sent()).toBe("\x1b_Gabc" + (end === "\x9c" || !end ? "\x1b\\" : end) + "tail");
+      expect(write.idle()).toBe(true);
+    }
+  });
+
   it("fast-skips plain SGR when only a prefixed handler shares the final byte", () => {
     const { hooks, write, sent } = stream();
     const seen: HookParams[] = [];
     hooks.registerCsiHandler({ prefix: ">", final: "m" }, (params) => { seen.push(params); return true; });
     const sgr = "\x1b[38;2;123;234;125mhello\x1b[0m";
-    let reads = 0;
-    const origCharCodeAt = String.prototype.charCodeAt;
-    String.prototype.charCodeAt = function (index: number) {
-      if (this.valueOf() === sgr) reads++;
-      return origCharCodeAt.call(this, index);
-    };
-    try {
-      write(sgr);
-    } finally {
-      String.prototype.charCodeAt = origCharCodeAt;
-    }
+    const reads = countCodeReads(write, sgr);
     expect(sent()).toBe(sgr);
     expect(seen).toEqual([]);
     // Single-pass scan over the 28-char string (a double scan of SGR params would exceed 45 charCodeAt calls)

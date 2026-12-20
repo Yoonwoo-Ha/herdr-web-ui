@@ -20,6 +20,7 @@ const PAYLOAD_MAX = 10_000_000;
 const GROUND = 0, ESC = 1, CSI = 2, OSC = 3, DCS_HEAD = 4, DCS = 5, STRING = 6, CSI_IGNORE = 7;
 /** C1 introducers, which begin a sequence anywhere: one inside another ends that one, as in xterm's parser */
 const C1_INTRODUCERS = new Set([0x90, 0x98, 0x9b, 0x9d, 0x9e, 0x9f]);
+const PRINTABLE_ASCII = /[\x20-\x7e]+/y;
 
 const idKey = (id: SequenceId): string => `${id.prefix ?? ""}|${id.intermediates ?? ""}|${id.final}`;
 
@@ -354,6 +355,16 @@ export function hookedStream(hooks: ParserHooks, engine: (text: string) => void)
         if (next > at) out += text.slice(at, next);
         at = next;
         if (at >= length) break;
+      } else if (state === STRING) {
+        // APC, PM and SOS have no hooks. Pass whole runs of Kitty image data through
+        // and leave every control to step, even when a write splits the terminator.
+        PRINTABLE_ASCII.lastIndex = at;
+        const run = PRINTABLE_ASCII.exec(text);
+        if (run) {
+          out += run[0];
+          at += run[0].length;
+          if (at === length) break;
+        }
       }
       // a character that ended a string and began the next sequence is read again in that sequence
       if (step(text.charAt(at), text.charCodeAt(at))) at++;
