@@ -17,5 +17,5 @@
    space, so a folded PC still meets the next and an open one keeps its --space-2 gap (issue 2617) */
 .machine-group:not([hidden]) ~ .machine-group:not([hidden]),
 .machine-group:not([hidden]) ~ .machine-header {
-  border-top: var(--hairline) solid var(--border);
+  border-top: var(--hairline) solid var(--border-hairline);
 }

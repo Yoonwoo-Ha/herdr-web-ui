@@ -3,6 +3,7 @@
 .terminal-find-hit.is-current { background: color-mix(in srgb, var(--accent) 38%, transparent); outline: var(--hairline) solid var(--accent); outline-offset: calc(-1 * var(--hairline)); }
 .terminal-jump-bottom {
   position: absolute;
+  background: var(--surface-overlay);
   border-color: var(--border-input);
   translate: calc(-100% - var(--space-2)) calc(-100% - var(--space-2));
   width: var(--control-h);
@@ -10,7 +11,7 @@
   padding: 0;
   justify-content: center;
   border-radius: var(--radius-pill);
-  box-shadow: var(--shadow-pop);
+  box-shadow: var(--shadow-menu);
   pointer-events: auto;
 }
 .terminal-jump-bottom svg { width: var(--icon-size); height: var(--icon-size); }

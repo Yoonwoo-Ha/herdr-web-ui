@@ -1,6 +1,7 @@
 import type { ReactNode, RefObject } from "react";
 import { ChevronDown, Ellipsis, Eye, FolderOpen, GitPullRequest, Menu, MessageCircle, MessagesSquare, PanelLeft, Plus, Search, SquareTerminal, Target, X } from "lucide-react";
 import { cn } from "./components/ui/cn.ts";
+import { badgeClasses } from "./components/ui/Badge.tsx";
 import { AgentMark } from "./components/AgentMark.tsx";
 import { agentName } from "./lib/runtimeMove.ts";
 import { TabStrip } from "./components/TabStrip.tsx";
@@ -44,10 +45,14 @@ export const LENS_OPTION_CLS =
 const LENS_LABEL_CLS =
   "lens-label font-ui font-semibold [@media(max-width:768px)]:hidden [:root[data-fold-rail]_&]:hidden";
 
-const PILL_SHAPE_CLS =
-  "pill inline-flex items-center h-[var(--chip-h)] px-[var(--space-2)] border [border-width:var(--hairline)] rounded-pill text-meta [font-variant-numeric:var(--font-numeric)] whitespace-nowrap";
-const PILL_CLS = `${PILL_SHAPE_CLS} border-border font-mono text-text-dim`;
-const PILL_OFFLINE_CLS = `${PILL_SHAPE_CLS} pill-offline font-mono text-status-blocked border-status-blocked bg-danger-tint [@media(max-width:480px)]:hidden [:root[data-fold-rail]_&]:hidden`;
+const PILL_STALE_CLS = badgeClasses(
+  "pill pill-stale [@media(max-width:480px)]:hidden [:root[data-fold-rail]_&]:hidden",
+  { tone: "neutral" },
+);
+const PILL_OFFLINE_CLS = badgeClasses(
+  "pill pill-offline [@media(max-width:480px)]:hidden [:root[data-fold-rail]_&]:hidden",
+  { tone: "danger" },
+);
 const BRAND_CLS =
   "brand inline-flex items-center gap-[var(--space-2)] flex-none m-0 text-lg font-bold tracking-[var(--tracking-tight)] leading-[var(--lh-tight)] text-text-strong whitespace-nowrap";
 const CONTEXT_BASE_CLS =
@@ -59,18 +64,20 @@ const CONTEXT_TITLE_CLS =
 const CONTEXT_TITLE_STACKED_CLS =
   "[@media(max-width:768px)]:shrink-0 [@media(max-width:768px)]:min-h-0 [@media(max-width:768px)]:leading-none";
 const CONTEXT_SUB_LAYOUT_CLS =
-  "context-sub flex items-center gap-[var(--space-1)] flex-none text-xs whitespace-nowrap [&_.machine-context-name]:max-w-none [&_.machine-context-name]:overflow-visible";
+  "context-sub flex items-center gap-[var(--space-1)] flex-none text-meta whitespace-nowrap [&_.machine-context-name]:max-w-none [&_.machine-context-name]:overflow-visible";
 const CONTEXT_SUB_CLS = `${CONTEXT_SUB_LAYOUT_CLS} text-text-dim`;
 const CONTEXT_SUB_STACKED_CLS =
   "[@media(max-width:768px)]:shrink-0 [@media(max-width:768px)]:min-h-0 [@media(max-width:768px)]:mt-[var(--space-px-3)] [@media(max-width:768px)]:leading-none";
-const HEADER_TEXT_BTN_CLS =
-  "header-text-button inline-flex items-center gap-[var(--space-1)] flex-none h-[var(--bar-control-h)] bg-[var(--tool-pill-bg,transparent)] bg-clip-padding border [border-width:var(--hairline)] border-[var(--tool-pill-border,transparent)] rounded-pill [.app-header.has-tab-row_&]:shadow-[var(--tab-open-shadow)] text-text text-xs font-medium whitespace-nowrap cursor-pointer transition-[background-color,border-color,color,box-shadow] duration-[var(--dur-fast)] ease-out motion-reduce:transition-none [&_svg]:flex-none [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)] hover-fine:hover:bg-hover hover-fine:hover:text-text-strong focus-visible:bg-hover focus-visible:text-text-strong active:bg-hover active:text-text-strong aria-pressed:bg-hover aria-pressed:text-text-strong [@media(max-width:768px)]:justify-center [@media(max-width:768px)]:min-w-[var(--touch-target-header)] [@media(max-width:768px)]:h-[var(--touch-target-header)]";
+const HEADER_ICON_BASE_CLS =
+  "relative w-[var(--bar-control-h)] h-[var(--bar-control-h)] rounded-sm border-transparent bg-transparent shadow-none text-text [@media(min-width:769px)]:[&_svg]:w-[var(--icon-size-sm)] [@media(min-width:769px)]:[&_svg]:h-[var(--icon-size-sm)] hover-fine:hover:enabled:bg-[var(--tab-hover-bg)] hover-fine:hover:enabled:text-text-strong hover-fine:active:bg-hover hover-fine:active:border-transparent hover-fine:active:text-text-strong hover-fine:aria-expanded:bg-hover hover-fine:aria-expanded:border-transparent hover-fine:aria-expanded:text-text-strong pointer-coarse:after:content-[''] pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:min-h-[var(--touch-target)] pointer-coarse:after:w-full pointer-coarse:after:h-full [@media(max-width:768px)]:w-[var(--touch-target-header)] [@media(max-width:768px)]:h-[var(--touch-target-header)]";
+const HEADER_UTIL_BTN_CLS =
+  `icon-button ${HEADER_ICON_BASE_CLS} aria-pressed:bg-hover aria-pressed:text-text-strong aria-pressed:border-transparent`;
 
 function HeaderNote({ note }: { note: string | null }) {
   const shown = useAnnouncedText(note);
   return (
     <div className={shown === null ? "visually-hidden" : `${CONTEXT_BASE_CLS} flex-wrap max-h-[var(--context-line)] [:root[data-fold-cover][data-fold-rail]_&]:max-h-none`}>
-      <span className={shown === null ? undefined : `${PILL_SHAPE_CLS} border-border font-ui text-text-dim header-note`} role="status" style={{ minWidth: 0 }}>
+      <span className={shown === null ? undefined : badgeClasses("pill header-note [&.header-note]:shrink min-w-0 max-w-full", { tone: "neutral" })} role="status">
         <span className="header-note-text min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{shown}</span>
       </span>
     </div>
@@ -87,7 +94,21 @@ function ConnectionChip({ connected, word, title, quiet }: { connected: boolean;
   const shown = useAnnouncedText(word);
   const hidden = connected || quiet;
   return (
-    <span className={cn("conn inline-flex items-center gap-[var(--space-2)] whitespace-nowrap rounded-pill", hidden ? "absolute w-[1px] h-[1px] -m-[1px] p-0 overflow-hidden [clip:rect(0,0,0,0)]" : "relative h-[var(--chip-h)] px-[var(--space-2)] bg-elevated [@media(max-width:480px)]:px-[var(--space-1)] [@media(max-width:480px)]:bg-transparent [:root[data-fold-rail]_&]:gap-0", connected ? "conn-live text-text-dim" : "conn-reconnecting text-status-reconnecting [@media(max-width:900px)]:[.app-header:not(.has-tab-row)_&]:gap-0", quiet && "conn-quiet")} role="status" title={title}>
+    <span
+      className={cn(
+        "conn whitespace-nowrap",
+        hidden
+          ? "inline-flex items-center gap-[var(--space-2)] rounded-pill absolute w-[1px] h-[1px] -m-[1px] p-0 overflow-hidden [clip:rect(0,0,0,0)]"
+          : badgeClasses(
+              "relative gap-[var(--space-2)] [@media(max-width:480px)]:px-[var(--space-1)] [@media(max-width:480px)]:bg-transparent [:root[data-fold-rail]_&]:gap-0",
+              { tone: "neutral" },
+            ),
+        connected ? "conn-live text-text-dim" : "conn-reconnecting [&.conn-reconnecting]:text-status-reconnecting [@media(max-width:900px)]:[.app-header:not(.has-tab-row)_&]:gap-0",
+        quiet && "conn-quiet",
+      )}
+      role="status"
+      title={title}
+    >
       <span className={cn("conn-dot flex-none w-[var(--dot-size)] h-[var(--dot-size)] rounded-pill", connected ? "bg-status-done" : "bg-status-reconnecting", !connected && !quiet && "[animation:pulse_var(--dur-pulse)_var(--ease-pulse)_infinite] motion-reduce:animate-none")} aria-hidden="true" />
       <span className={cn("conn-text", !connected && "[@media(max-width:900px)]:[.app-header:not(.has-tab-row)_&]:absolute [@media(max-width:900px)]:[.app-header:not(.has-tab-row)_&]:w-[1px] [@media(max-width:900px)]:[.app-header:not(.has-tab-row)_&]:h-[1px] [@media(max-width:900px)]:[.app-header:not(.has-tab-row)_&]:overflow-hidden [@media(max-width:900px)]:[.app-header:not(.has-tab-row)_&]:[clip:rect(0,0,0,0)] [@media(max-width:900px)]:[.app-header:not(.has-tab-row)_&]:whitespace-nowrap")}>{shown}</span>
     </span>
@@ -254,7 +275,7 @@ export function AppHeader({
     <span className="header-more relative inline-flex">
       <button
         type="button"
-        className={`icon-button header-more-button${stripInHeader && !phoneTabRow ? " w-[var(--bar-control-h)] h-[var(--bar-control-h)] bg-[var(--tool-pill-bg)] border-[var(--tool-pill-border)] shadow-[var(--tab-open-shadow)] rounded-pill" : ""}`}
+        className="icon-button header-more-button"
         aria-label={moreLabel}
         title={moreLabel}
         aria-haspopup={isSheetWidth ? "dialog" : "menu"}
@@ -275,7 +296,7 @@ export function AppHeader({
           <button
             type="button"
             id="drawer-toggle"
-            className={cn("icon-button drawer-toggle hidden [@media(max-width:768px)]:inline-flex", drawerHead && "is-mark")}
+            className={cn("icon-button drawer-toggle hidden [@media(max-width:768px)]:inline-flex", HEADER_ICON_BASE_CLS, drawerHead && "is-mark")}
             aria-label={t(drawerOpen ? "Close workspace list" : "Open workspace list")}
             aria-haspopup="dialog"
             aria-expanded={drawerOpen}
@@ -288,15 +309,15 @@ export function AppHeader({
           >
             {drawerHead ? <OvisMark width="22" height="22" /> : drawerOpen ? <X /> : <Menu />}
           </button>
-          {wideScreen && !sidebarCollapsed && settings.sidebarRows !== "two" && <button type="button" className="icon-button new-workspace-button" disabled={viewOnly(selectedMachineId) || selectedMachine?.state !== "connected"} aria-label={t("New workspace")} title={viewOnly(selectedMachineId) ? `${t("New workspace")} · ${t("View only")}` : t("New workspace")} onClick={() => { actions.counted?.("new_workspace", "button"); actions.openNewSession(); }}>
+          {wideScreen && !sidebarCollapsed && settings.sidebarRows !== "two" && <button type="button" className={`icon-button new-workspace-button ${HEADER_ICON_BASE_CLS}`} disabled={viewOnly(selectedMachineId) || selectedMachine?.state !== "connected"} aria-label={t("New workspace")} title={viewOnly(selectedMachineId) ? `${t("New workspace")} · ${t("View only")}` : t("New workspace")} onClick={() => { actions.counted?.("new_workspace", "button"); actions.openNewSession(); }}>
             <Plus aria-hidden="true" />
           </button>}
-          <button type="button" className="icon-button palette-button [@media(max-width:480px)]:hidden [:root[data-fold-cover][data-fold-rail]_&]:inline-flex" aria-label={t("Command palette")} title={shortcutTitle(t("Command palette"), "palette")} onClick={() => openPalette()}>
+          <button type="button" className={`icon-button palette-button ${HEADER_ICON_BASE_CLS} [@media(max-width:480px)]:hidden [:root[data-fold-cover][data-fold-rail]_&]:inline-flex`} aria-label={t("Command palette")} title={shortcutTitle(t("Command palette"), "palette")} onClick={() => openPalette()}>
             <Search />
           </button>
           <button
             type="button"
-            className="icon-button header-desktop-only sidebar-toggle [@media(max-width:768px)]:hidden"
+            className={`icon-button header-desktop-only sidebar-toggle ${HEADER_ICON_BASE_CLS} [@media(max-width:768px)]:hidden`}
             aria-label={t(sidebarCollapsed ? "Show workspace list" : "Hide workspace list")}
             aria-pressed={!sidebarCollapsed}
             title={shortcutTitle(t("Toggle sidebar"), "toggle-sidebar")}
@@ -328,11 +349,11 @@ export function AppHeader({
                 }} />
             </PanePressContext.Provider>
             </RenderBoundary>
-            {phoneTabRow && headerConnection !== null && <span className={`header-tabs-connection is-${headerConnection} flex-[0_1_auto] min-w-0 mx-[var(--space-1)] overflow-hidden text-xs text-ellipsis whitespace-nowrap ${headerConnection === "connected" ? "text-status-done" : "text-text-dim"}`}>{connectionWord(headerConnection, t)}</span>}
+            {phoneTabRow && headerConnection !== null && <span className={`header-tabs-connection is-${headerConnection} flex-[0_1_auto] min-w-0 mx-[var(--space-1)] overflow-hidden text-meta text-ellipsis whitespace-nowrap ${headerConnection === "connected" ? "text-status-done" : "text-text-dim"}`}>{connectionWord(headerConnection, t)}</span>}
             {phoneTabRow && viewOnly(selectedMachineId) && <span className="header-tabs-watch inline-flex items-center flex-none text-text-dim [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)]" title={t("View only")}><Eye aria-hidden="true" /><span className="visually-hidden">{t("View only")}</span></span>}
             {phoneTabRow && <button type="button" className="icon-button header-tabs-sheet flex-none gap-[var(--space-half)] w-auto min-w-[var(--touch-target)] h-[var(--touch-target)] px-[var(--space-1-5)] [&_svg]:w-[var(--icon-size-md)] [&_svg]:h-[var(--icon-size-md)]" aria-label={t("Tabs of {workspace}", { workspace: selectedWorkspace.label })}
               title={t("Tabs of {workspace}", { workspace: selectedWorkspace.label })} aria-haspopup="dialog" aria-expanded={tabSheet !== null} onClick={(event) => toggleTabSheet(event.currentTarget)}>
-              {workspaceTabCount > 1 && <span className="header-tabs-count text-text-dim text-xs font-medium tabular-nums" aria-hidden="true">{workspaceTabCount}</span>}
+              {workspaceTabCount > 1 && <span className="header-tabs-count text-text-dim text-meta font-medium tabular-nums" aria-hidden="true">{workspaceTabCount}</span>}
               <ChevronDown aria-hidden="true" />
             </button>}
           </div>
@@ -348,7 +369,7 @@ export function AppHeader({
             <div className={`${CONTEXT_TITLE_CLS}${stacked ? ` ${CONTEXT_TITLE_STACKED_CLS}` : ""}`}>
               {selectedAgent && <AgentMark agent={selectedAgent} size={18} />}
               <span className="context-title-text min-w-0 overflow-hidden text-ellipsis whitespace-nowrap" role="group" aria-label={[selectedAgent ? agentName(selectedAgent) : null, crumb.fullContext].filter((part) => part !== null).join(" · ")}>{title}</span>
-              {position && <span className="context-position flex-none text-xs font-medium tabular-nums text-text-dim [@media(max-width:419px)]:hidden" title={position.words}>
+              {position && <span className="context-position flex-none text-meta font-medium tabular-nums text-text-dim [@media(max-width:419px)]:hidden" title={position.words}>
                 <span aria-hidden="true">{position.index}/{position.count}</span>
                 <span className="visually-hidden">{position.words}</span>
               </span>}
@@ -400,7 +421,7 @@ export function AppHeader({
               onClick={() => { setView("terminal", "header"); setDrawerOpen(false); }}>
               <SquareTerminal aria-hidden="true" />
               <span className={LENS_LABEL_CLS}>{t("Terminal")}</span>
-              {!terminalAttach && <span className="pill pill-soon inline-flex items-center h-auto px-[var(--space-1)] ml-[var(--space-1)] border [border-width:var(--hairline)] border-accent rounded-pill bg-accent-tint font-mono text-meta [font-variant-numeric:var(--font-numeric)] text-accent uppercase whitespace-nowrap [:root[data-fold-rail]_&]:hidden">{t("soon")}</span>}
+              {!terminalAttach && <span className={badgeClasses("pill pill-soon [&.pill-soon]:min-h-0 h-auto [&.pill-soon]:px-[var(--space-1)] [&.pill-soon]:py-[var(--space-half)] ml-[var(--space-1)] [:root[data-fold-rail]_&]:hidden", { tone: "accent", radius: "sm" })}>{t("soon")}</span>}
             </button>
             <span className={cn("lens-thumb absolute top-[var(--space-half)] bottom-[var(--space-half)] left-[var(--space-half)] w-[calc(50%-var(--space-px-3))] bg-[var(--tab-open-bg)] rounded-sm shadow-thumb [transition:transform_var(--dur-base)_var(--ease-spring)] motion-reduce:transition-none [:root[data-fold-rail=right]_&,:root[data-fold-rail=left]_&]:right-[var(--space-half)] [:root[data-fold-rail=right]_&,:root[data-fold-rail=left]_&]:w-auto [:root[data-fold-rail=right]_&,:root[data-fold-rail=left]_&]:h-[calc(50%-var(--space-px-3))] [:root[data-fold-rail=right]_&,:root[data-fold-rail=left]_&]:bottom-auto", view === "terminal" && "[transform:translateX(calc(100%+var(--space-half)))] [:root[data-fold-rail=right]_&,:root[data-fold-rail=left]_&]:[transform:translateY(calc(100%+var(--space-half)))]")} aria-hidden="true" />
           </div>
@@ -408,7 +429,7 @@ export function AppHeader({
         {fapAvailable && onToggleFap && (
           <button
             type="button"
-            className={`${HEADER_TEXT_BTN_CLS} is-icon w-[var(--bar-control-h)] p-0 justify-center aria-pressed:bg-accent-tint aria-pressed:text-accent`}
+            className={`${HEADER_UTIL_BTN_CLS} is-icon`}
             title={t("Agents")}
             aria-label={t("Agents")}
             data-testid="fap-toggle-btn"
@@ -419,16 +440,16 @@ export function AppHeader({
           </button>
         )}
         {onOpenPullRequests && wideScreen && (
-          <button type="button" className={`${HEADER_TEXT_BTN_CLS} is-icon w-[var(--bar-control-h)] p-0 justify-center`} aria-label={t("Pull requests")} title={t("Pull requests")} onClick={onOpenPullRequests}>
+          <button type="button" className={`${HEADER_UTIL_BTN_CLS} is-icon`} aria-label={t("Pull requests")} title={t("Pull requests")} onClick={onOpenPullRequests}>
             <GitPullRequest aria-hidden="true" />
           </button>
         )}
         {selectedPane && wideScreen && (
-          <button type="button" className={`${HEADER_TEXT_BTN_CLS} header-files-button is-icon w-[var(--bar-control-h)] p-0 justify-center`} aria-label={t("Browse files")} title={t("Files")} aria-pressed={filesDocked ? filesBeside : undefined} onPointerEnter={preloadFiles} onFocus={preloadFiles} onClick={toggleFiles}>
+          <button type="button" className={`${HEADER_UTIL_BTN_CLS} header-files-button is-icon`} aria-label={t("Browse files")} title={t("Files")} aria-pressed={filesDocked ? filesBeside : undefined} onPointerEnter={preloadFiles} onFocus={preloadFiles} onClick={toggleFiles}>
             <FolderOpen aria-hidden="true" />
           </button>
         )}
-        <div className="header-meta inline-flex items-center gap-[var(--space-2)] flex-none ml-auto text-xs [:root[data-fold-rail]_&]:ml-0 [:root[data-fold-rail=left]_&]:flex-col [:root[data-fold-rail=right]_&]:flex-col">
+        <div className="header-meta inline-flex items-center gap-[var(--space-2)] flex-none ml-auto text-meta [:root[data-fold-rail]_&]:ml-0 [:root[data-fold-rail=left]_&]:flex-col [:root[data-fold-rail=right]_&]:flex-col">
           {!guideShown && <ConnectionChip
             connected={chipConnected}
             word={connWord}
@@ -439,7 +460,7 @@ export function AppHeader({
             // a PC out of the roster (one the window opens again as it shows, lib/useSelection.ts) says nothing of its herdr
             ? selectedMachine !== undefined && !targetHerdr && <span className={PILL_OFFLINE_CLS}>{t("herdr offline")}</span>
             : localFreshness === "unknown"
-              ? <span className={`${PILL_CLS} pill-stale [@media(max-width:480px)]:hidden [:root[data-fold-rail]_&]:hidden`} title={health ? (health.herdr.runtime === "herdr-core" ? t("The last health check failed. Last seen: herdr-core {version} · protocol {protocol}", { version: health.herdr.version, protocol: health.herdr.protocol }) : t("The last health check failed. Last seen: herdr {version} · protocol {protocol}", { version: health.herdr.version, protocol: health.herdr.protocol })) : t("The health check failed")}>{t("Status unknown")}</span>
+              ? <span className={PILL_STALE_CLS} title={health ? (health.herdr.runtime === "herdr-core" ? t("The last health check failed. Last seen: herdr-core {version} · protocol {protocol}", { version: health.herdr.version, protocol: health.herdr.protocol }) : t("The last health check failed. Last seen: herdr {version} · protocol {protocol}", { version: health.herdr.version, protocol: health.herdr.protocol })) : t("The health check failed")}>{t("Status unknown")}</span>
               : localFreshness === "unavailable" && (health?.herdr.runtime === "herdr-core"
                 ? <span className={PILL_OFFLINE_CLS} title={t("Open the Herdr app on this PC, or check HC_SESSION and HC_SOCKET.")}>{t("herdr-core unavailable")}</span>
                 : <span className={PILL_OFFLINE_CLS} title={t("Start herdr on this PC, or check HERDR_SOCKET.")}>{t("herdr unavailable")}</span>)}
@@ -452,7 +473,7 @@ export function AppHeader({
           anchor={more.anchor}
           title={t("More")}
           header={waiting.crumb && ((!statusBarShown && waiting.crumb.path !== null) || moreCrumbGoal !== null) ? (
-            <div className="header-more-crumb flex flex-col max-h-[calc(6em*var(--lh-base))] overflow-y-auto overscroll-contain text-text-dim text-xs leading-[var(--lh-base)] [overflow-wrap:anywhere]">
+            <div className="header-more-crumb flex flex-col max-h-[calc(6em*var(--lh-base))] overflow-y-auto overscroll-contain text-text-dim text-meta leading-[var(--lh-base)] [overflow-wrap:anywhere]">
               {!statusBarShown && waiting.crumb.path !== null && <span className="header-more-path text-text font-mono whitespace-pre-wrap select-text">{waiting.crumb.path}</span>}
               {moreCrumbGoal !== null && <span>{moreCrumbGoal}</span>}
             </div>

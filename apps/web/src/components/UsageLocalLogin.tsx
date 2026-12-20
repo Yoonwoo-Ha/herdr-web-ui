@@ -4,23 +4,25 @@ import type { UsageLoginProvider, UsageLoginRequest } from "../../../../packages
 import { fetchUsageLoginAccounts, startUsageLogin } from "../lib/api.ts";
 import { useT } from "../lib/i18n.ts";
 import { usageName } from "../lib/usage.ts";
+import { Button } from "./ui/Button.tsx";
 import { UsageSignInDialog } from "./UsageSignInDialog.tsx";
 
 /**
  * Signs in again to an expired account this PC lists: the same sign-in as Add account, in a new
  * terminal tab, but in that account's own credential home, which the server finds by its key.
  */
-export function UsageSignInAgain({ usage, onStarted, onFollow }: {
+export function UsageSignInAgain({ usage, onStarted, onFollow, compact = false }: {
   readonly usage: ProviderUsage;
   readonly onStarted: (paneId: string) => void;
   readonly onFollow?: (request: Extract<UsageLoginRequest, { provider: "claude" | "codex" }>) => void;
+  readonly compact?: boolean | undefined;
 }) {
   const t = useT();
   const [request, setRequest] = useState<Extract<UsageLoginRequest, { provider: "claude" | "codex" }> | null>(null);
   const provider = usage.id;
   if (provider !== "claude" && provider !== "codex") return null;
   return <span className="usage-sign-in-again flex flex-col items-start gap-1">
-    <button type="button" className="btn" aria-label={t("Sign in again to {name}", { name: usageName(usage) })} onClick={() => (onFollow ?? setRequest)({ provider, account: usage.key })}>{t("Sign in again")}</button>
+    <Button size={compact ? "bar" : "md"} aria-label={t("Sign in again to {name}", { name: usageName(usage) })} onClick={() => (onFollow ?? setRequest)({ provider, account: usage.key })}>{t("Sign in again")}</Button>
     {request && <UsageSignInDialog request={request} onOpenTerminal={(paneId) => { setRequest(null); onStarted(paneId); }} onClose={() => setRequest(null)} />}
   </span>;
 }
@@ -44,7 +46,7 @@ export function UsageLocalLogin({ provider, onStarted, onFollowed }: { readonly 
   if (accounts === null) return <p className={`settings-hint${error ? " account-error text-status-blocked" : ""}`} role={error ? "alert" : "status"}>{error ?? t("Loading…")}</p>;
   if (accounts.length > 0 && !confirmed) return <div className="account-auth-form flex flex-col gap-4 min-w-0 [&_.input]:w-full [&_.input]:min-w-0">
     <p className="settings-hint">{t("Signed in as {account}. Continuing may replace it.", { account: accounts.map((account) => account ?? t("an existing account")).join(", ") })}</p>
-    <button ref={action} type="button" className="btn" onClick={() => setConfirmed(true)}>{t("Continue")}</button>
+    <Button ref={action} variant="primary" onClick={() => setConfirmed(true)}>{t("Continue")}</Button>
   </div>;
   return <form className="account-auth-form flex flex-col gap-4 min-w-0 [&_.input]:w-full [&_.input]:min-w-0" onSubmit={(event) => {
     event.preventDefault();
@@ -60,17 +62,17 @@ export function UsageLocalLogin({ provider, onStarted, onFollowed }: { readonly 
       setError(cause instanceof Error ? cause.message : t("Could not start account sign-in"));
     }).finally(() => setBusy(false));
   }}>
-    {provider.separate_home && <>
-    <label className="settings-label" htmlFor="usage-account-name">{t("Account name")}</label>
-    <input className="input" id="usage-account-name" name="name" pattern="[a-z0-9-]{1,32}" maxLength={32} required autoComplete="off" placeholder="work" disabled={busy} />
-    <p className="settings-hint">{t("Lowercase letters, numbers and hyphens")}</p>
-    </>}
-    <p className="settings-hint">{provider.id === "claude" || provider.id === "codex"
+    {provider.separate_home && <div className="flex flex-col gap-1.5 min-w-0">
+      <label className="settings-label" htmlFor="usage-account-name">{t("Account name")}</label>
+      <input className="input" id="usage-account-name" name="name" pattern="[a-z0-9-]{1,32}" maxLength={32} required autoComplete="off" placeholder="work" disabled={busy} />
+      <p className="settings-hint m-0">{t("Lowercase letters, numbers and hyphens")}</p>
+    </div>}
+    <p className="settings-hint m-0">{provider.id === "claude" || provider.id === "codex"
       ? t("The sign-in page, and the code it asks for, show here in the browser.")
       : provider.id === "opencode" ? t("Choose OpenCode Go or Zen for plan limits.")
           : t("Follow the steps in the new tab.")}</p>
-    {error && <p className="settings-hint account-error text-status-blocked" role="alert">{error}</p>}
-    <button ref={action} className="btn" type="submit" disabled={busy}>{busy ? t("Starting…") : t("Start sign-in")}</button>
+    {error && <p className="settings-hint account-error m-0 text-status-blocked" role="alert">{error}</p>}
+    <Button ref={action} variant="primary" type="submit" disabled={busy}>{busy ? t("Starting…") : t("Start sign-in")}</Button>
     {following && <UsageSignInDialog request={following} onOpenTerminal={(paneId) => { setFollowing(null); onStarted(paneId); }} onClose={() => { setFollowing(null); onFollowed?.(); }} />}
   </form>;
 }

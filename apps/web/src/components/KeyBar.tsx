@@ -5,6 +5,7 @@ import { BookOpen, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardP
 import "./KeyBar.css";
 
 import { cn } from "./ui/cn.ts";
+import { MENU_SEPARATOR_CLS, menuItemClasses } from "./ui/menuClasses.ts";
 import type { KeyBarKey, StickyModifiers } from "../lib/keys.ts";
 import { CLEAR_LINE_KEY, KEY_BAR_SHOWN_QUERY, keyBarItemId, keyBarItemLabel, keyBarStepItems, type KeyBarControl, type KeyBarItem, type KeyBarKeyItem, type KeyBarPanel, type KeyBarTextItem } from "../lib/keyBar.ts";
 import { createKeyRepeat, isRepeatableKeyBarItem, type KeyRepeat } from "../lib/keyRepeat.ts";
@@ -192,11 +193,11 @@ function Key({ dataKey, label, pressed, latch, expanded, floating = false, class
         KEY_BASE_CLASS,
         floating
           ? sendKey
-            ? "group/send h-[var(--touch-target)] py-0 rounded-pill [&:not(.is-picked)]:border-transparent [&:not(.is-picked)]:bg-transparent [&:active:not(:disabled)]:border-transparent [&:active:not(:disabled)]:bg-transparent"
-            : "h-[var(--touch-target)] py-0 rounded-pill [&:not(.is-picked):not(.is-armed):not(:active)]:border-transparent [&:not(.is-picked):not(.is-armed):not(:active)]:bg-panel [&:active:not([aria-disabled=true])]:bg-accent-tint"
+            ? "group/send h-[var(--touch-target)] py-0 rounded-pill [&:not(.is-picked)]:border-transparent [&:not(.is-picked)]:bg-transparent [&:not(.is-picked)]:shadow-none [&:active:not(:disabled)]:border-transparent [&:active:not(:disabled)]:bg-transparent"
+            : "h-[var(--touch-target)] py-0 rounded-pill [&:not(.is-picked):not(.is-armed):not(:active)]:border-transparent [&:not(.is-picked):not(.is-armed):not(:active)]:bg-panel [&:not(.is-picked)]:shadow-none [&:active:not([aria-disabled=true])]:bg-accent-tint"
           : sendKey
-            ? "group/send [&:not(.is-picked)]:border-transparent [&:not(.is-picked)]:bg-transparent hover-fine:[&:hover:not(.is-picked)]:bg-transparent [&:active:not(:disabled)]:border-transparent [&:active:not(:disabled)]:bg-transparent"
-            : "[&:active:not([aria-disabled=true])]:bg-elevated",
+            ? "group/send [&:not(.is-picked)]:border-transparent [&:not(.is-picked)]:bg-transparent [&:not(.is-picked)]:shadow-none hover-fine:[&:hover:not(.is-picked)]:bg-transparent [&:active:not(:disabled)]:border-transparent [&:active:not(:disabled)]:bg-transparent"
+            : "[&:active:not([aria-disabled=true])]:bg-hover",
         dataKey === "paste" && !floating && "mx-[var(--space-1)]",
         pressed && "is-armed",
         armedLit && KEY_ARMED_BASE_CLASS,
@@ -408,11 +409,39 @@ function KeyPanel({ bar, anchorKey, label, className, dock, onTop, onClose, chil
     };
   }, [anchor, onClose]);
   return createPortal(
-    <div ref={ref} className={cn("key-panel fixed z-[var(--z-popover)] p-[var(--space-1-5)] bg-panel [border:var(--hairline)_solid_var(--border)] rounded-lg shadow-pop", className)} role="group" aria-label={label}
+    <div ref={ref} className={cn("key-panel fixed z-[var(--z-popover)] p-[var(--space-1)] bg-surface-overlay border [border-width:var(--hairline)] border-border-hairline-active rounded-lg shadow-menu", className)} role="group" aria-label={label}
       style={place === null ? { visibility: "hidden" } : { left: place.left, top: place.top }}>
       {children}
     </div>,
     document.body,
+  );
+}
+
+function PanelMenuItem({ dataKey, label, disabled, className, onPress, children }: {
+  dataKey: string; label: string; disabled?: boolean | undefined; className?: string | undefined; onPress: () => void; children: ReactNode;
+}) {
+  const haptics = useContext(HapticsContext);
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      data-key={dataKey}
+      aria-label={label}
+      title={label}
+      className={menuItemClasses(
+        cn("w-full min-h-[var(--touch-target)] touch-manipulation focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)] disabled:opacity-55 disabled:cursor-default", className),
+        { minHeight: "custom" },
+      )}
+      onPointerDown={(event) => {
+        keepFocus(event);
+        if (event.pointerType === "touch" && haptics && !disabled) navigator.vibrate?.(KEY_HAPTIC_MS);
+      }}
+      onMouseDown={keepFocus}
+      onContextMenu={keepFocus}
+      onClick={() => { if (!disabled) onPress(); }}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -611,8 +640,8 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
       className={cn(
         "key-bar relative z-[1] [--key-h:calc(var(--keybar-h)-3*var(--space-1))] [--keybar-fade:var(--space-6)] [--keybar-fade-start:0px] [--keybar-fade-end:0px] flex-none items-stretch gap-[var(--space-1)]",
         floating
-          ? "is-floating h-auto mx-[var(--space-2)] mt-[var(--space-1)] mb-[var(--space-2)] p-[var(--space-half)] [border:var(--hairline)_solid_var(--border)] rounded-pill bg-elevated shadow-pop [&.is-at-screen-bottom]:h-auto [&.is-at-screen-bottom]:mb-[max(var(--space-2),env(safe-area-inset-bottom,0px))] [&.is-at-screen-bottom]:pb-[var(--space-half)]"
-          : "h-[var(--keybar-h)] px-[var(--space-2)] py-0 [border-top:var(--hairline)_solid_var(--border)] bg-panel [&.is-at-screen-bottom]:h-[calc(var(--keybar-h)+max(0px,env(safe-area-inset-bottom,0px)-var(--space-2)))] [&.is-at-screen-bottom]:pb-[max(0px,calc(env(safe-area-inset-bottom,0px)-var(--space-2)))]",
+          ? "is-floating h-auto mx-[var(--space-2)] mt-[var(--space-1)] mb-[var(--space-2)] p-[var(--space-half)] border [border-width:var(--hairline)] border-border-hairline-active rounded-pill bg-surface-overlay shadow-menu [&.is-at-screen-bottom]:h-auto [&.is-at-screen-bottom]:mb-[max(var(--space-2),env(safe-area-inset-bottom,0px))] [&.is-at-screen-bottom]:pb-[var(--space-half)]"
+          : "h-[var(--keybar-h)] px-[var(--space-2)] py-0 [border-top:var(--hairline)_solid_var(--border-hairline)] bg-panel [&.is-at-screen-bottom]:h-[calc(var(--keybar-h)+max(0px,env(safe-area-inset-bottom,0px)-var(--space-2)))] [&.is-at-screen-bottom]:pb-[max(0px,calc(env(safe-area-inset-bottom,0px)-var(--space-2)))]",
       )}
       ref={barRef}
       role="group"
@@ -631,21 +660,24 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
           <BookOpen aria-hidden="true" />
         </Key>}
       </KeyPanel>}
-      {panelShown && bar !== null && panel === "replies" && <KeyPanel bar={bar} anchorKey="panel:replies" label={t("Quick replies")} className="key-panel-replies flex flex-wrap gap-[var(--space-1)] max-w-[calc(100vw-4*var(--space-2))] max-h-[min(45dvh,var(--key-panel-room,45dvh))] overflow-y-auto overscroll-contain" onTop={onPanelTop} onClose={closePanel}>
+      {panelShown && bar !== null && panel === "replies" && <KeyPanel bar={bar} anchorKey="panel:replies" label={t("Quick replies")} className="key-panel-replies flex flex-col gap-[var(--space-half)] min-w-[min(14rem,calc(100vw-4*var(--space-2)))] max-w-[min(22rem,calc(100vw-4*var(--space-2)))] max-h-[min(45dvh,var(--key-panel-room,45dvh))] overflow-y-auto overscroll-contain" onTop={onPanelTop} onClose={closePanel}>
         {replies.length === 0 || onReply === undefined
-          ? <p className="key-panel-empty max-w-[16rem] m-0 p-[var(--space-1)] text-text-dim text-sm">{t("No quick replies yet. Add them in Settings, under Chat.")}</p>
-          : replies.map((reply, index) => <Key key={`reply:${index}`} disabled={disabled} command className="max-w-full h-auto min-h-[var(--touch-target)] py-[var(--space-1)] px-[var(--space-2)] rounded-lg [font-family:inherit] whitespace-normal [overflow-wrap:anywhere] text-start" dataKey={`reply:${index}`} label={t("Send {reply}", { reply })}
-            onPress={() => { setPanel(null); onReply(reply); }}>{reply}</Key>)}
+          ? <p className="key-panel-empty max-w-[16rem] m-0 p-[var(--space-2)] text-text-dim text-sm">{t("No quick replies yet. Add them in Settings, under Chat.")}</p>
+          : replies.map((reply, index) => <PanelMenuItem key={`reply:${index}`} disabled={disabled} className="whitespace-normal [overflow-wrap:anywhere]" dataKey={`reply:${index}`} label={t("Send {reply}", { reply })}
+            onPress={() => { setPanel(null); onReply(reply); }}>{reply}</PanelMenuItem>)}
       </KeyPanel>}
-      {panelShown && bar !== null && panel === "history" && <KeyPanel bar={bar} anchorKey="panel:history" label={t("History")} className="key-panel-history flex flex-col gap-[var(--space-1)] w-[min(22rem,calc(100vw-4*var(--space-2)))] max-h-[min(45dvh,var(--key-panel-room,45dvh))] overflow-y-auto overscroll-contain" onTop={onPanelTop} onClose={closePanel}>
+      {panelShown && bar !== null && panel === "history" && <KeyPanel bar={bar} anchorKey="panel:history" label={t("History")} className="key-panel-history flex flex-col gap-[var(--space-half)] w-[min(22rem,calc(100vw-4*var(--space-2)))] max-h-[min(45dvh,var(--key-panel-room,45dvh))] overflow-y-auto overscroll-contain" onTop={onPanelTop} onClose={closePanel}>
         {history.length === 0 || onRecall === undefined
-          ? <p className="key-panel-empty max-w-[16rem] m-0 p-[var(--space-1)] text-text-dim text-sm">{t("Nothing sent from this device yet. Lines you send to this PC's terminals show here.")}</p>
+          ? <p className="key-panel-empty max-w-[16rem] m-0 p-[var(--space-2)] text-text-dim text-sm">{t("Nothing sent from this device yet. Lines you send to this PC's terminals show here.")}</p>
           : <>
-            {history.map((line, index) => <Key key={`history:${index}`} disabled={disabled || (directTyping && directDisabled)} command className="justify-start h-auto min-h-[var(--touch-target)] py-[var(--space-1)] px-[var(--space-2)]" dataKey={`history:${index}`} label={t("Put {line} in the input line", { line })}
-              onPress={() => { setPanel(null); onRecall(line); }}><span className="key-label max-w-full overflow-hidden text-ellipsis">{line}</span></Key>)}
-            {onClearHistory && <Key command className="justify-start h-auto min-h-[var(--touch-target)] py-[var(--space-1)] px-[var(--space-2)] gap-[var(--space-1)] border-transparent text-text-dim [font-family:inherit]" dataKey="history-clear" label={t("Clear history")} onPress={() => { setPanel(null); onClearHistory(); }}>
-              <Trash2 aria-hidden="true" />{t("Clear history")}
-            </Key>}
+            {history.map((line, index) => <PanelMenuItem key={`history:${index}`} disabled={disabled || (directTyping && directDisabled)} className="font-mono" dataKey={`history:${index}`} label={t("Put {line} in the input line", { line })}
+              onPress={() => { setPanel(null); onRecall(line); }}><span className="key-label max-w-full overflow-hidden text-ellipsis">{line}</span></PanelMenuItem>)}
+            {onClearHistory && <>
+              <div role="separator" className={MENU_SEPARATOR_CLS} />
+              <PanelMenuItem className="text-text-dim" dataKey="history-clear" label={t("Clear history")} onPress={() => { setPanel(null); onClearHistory(); }}>
+                <Trash2 aria-hidden="true" />{t("Clear history")}
+              </PanelMenuItem>
+            </>}
           </>}
       </KeyPanel>}
       {pinnedStart}

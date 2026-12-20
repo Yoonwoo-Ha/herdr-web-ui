@@ -24,6 +24,14 @@ import { pcWordText } from "./relayPcState.tsx";
 import { StatusDot } from "./StatusDot.tsx";
 import { usePagePcs } from "./PagePcs.tsx";
 import { pcRemovalFailure, usePcRemoval } from "./usePcRemoval.tsx";
+import { UiFrame, UiFramePanel } from "./ui/Frame.tsx";
+
+const ACCOUNT_HEAD_BTN_CLS =
+  "btn account-head-btn h-auto min-h-[var(--pointer-target)] pointer-coarse:min-h-[var(--touch-target)] px-2 py-1 text-meta";
+const ACCOUNT_ROW_CLS =
+  "account-manage-row flex min-h-[var(--control-h)] pointer-coarse:min-h-[var(--touch-target)] items-center gap-2 px-3 py-1.5";
+const ACCOUNT_ROW_PROMPT_CLS =
+  "account-manage-row account-manage-row-prompt flex min-h-[var(--control-h)] pointer-coarse:min-h-[var(--touch-target)] flex-wrap items-center gap-2 px-3 py-2";
 
 /**
  * Whether `row` can be disconnected from every PC from here: another device of the account, and a
@@ -110,8 +118,8 @@ function AccountDevices({ account, pcHere, settling, onLeave, onSignedOut }: { r
       setNote(check);
     }
   };
-  const leaveButton = onLeave && <button type="button" className="btn account-head-btn h-auto min-h-[var(--pointer-target)] px-2 py-1 text-xs" data-action="leave-account" onClick={() => setAsked("self")}>{t("Disconnect")}</button>;
-  const leaveRow = leaveButton && <li className="account-manage-row flex min-h-[var(--pointer-target)] items-center gap-2 border-b border-border">
+  const leaveButton = onLeave && <button type="button" className={ACCOUNT_HEAD_BTN_CLS} data-action="leave-account" onClick={() => setAsked("self")}>{t("Disconnect")}</button>;
+  const leaveRow = leaveButton && <li className={ACCOUNT_ROW_CLS}>
     <StatusDot state="ready" />
     <span className="account-manage-name min-w-0 flex-auto truncate">{t("This device")}</span>
     {leaveButton}
@@ -121,20 +129,24 @@ function AccountDevices({ account, pcHere, settling, onLeave, onSignedOut }: { r
     if (managed && Array.isArray(visible) && visible.length === 0) return null;
     return (
     <section className="account-manage-part" aria-label={t("Devices")}>
-      <h3 className="account-manage-h m-0 mb-1 text-xs font-semibold text-text-dim">{t("Devices")}</h3>
-      <ul className="account-manage-list m-0 list-none p-0" data-testid={managed ? "account-pairings" : "account-devices"}>
-        {!managed && leaveRow}
-        {visible === null ? <li className="account-manage-row account-manage-dim flex min-h-[var(--pointer-target)] items-center gap-2 border-b border-border text-text-dim" role="status">{t("Loading…")}</li>
-          : visible === "failed" ? <li className="account-manage-row account-manage-dim flex min-h-[var(--pointer-target)] items-center gap-2 border-b border-border text-text-dim" role="alert">{t("Devices could not be loaded.")} <button type="button" className="btn" onClick={() => { setDevices(null); void read(); }}>{t("Try again")}</button></li>
-          : visible.map((device) => (
-            <li key={device.id} className="account-manage-row flex min-h-[var(--pointer-target)] items-center gap-2 border-b border-border" data-device-id={device.id}>
-              <StatusDot state={device.connection ? "ready" : "offline"} />
-              <span className="visually-hidden">{device.connection ? t("Online") : t("Offline")}</span>
-              <span className="account-manage-name min-w-0 flex-auto truncate">{device.label}</span>
-              <button type="button" className="btn account-head-btn h-auto min-h-[var(--pointer-target)] px-2 py-1 text-xs" data-action="disconnect-device" onClick={() => setAsked(device)}>{t("Disconnect")}</button>
-            </li>
-          ))}
-      </ul>
+      <h3 className="account-manage-h m-0 mb-1.5 px-[var(--space-1)] text-meta font-semibold text-text-dim">{t("Devices")}</h3>
+      <UiFrame>
+        <UiFramePanel className="overflow-hidden">
+          <ul className="account-manage-list m-0 list-none divide-y divide-border-hairline p-0" data-testid={managed ? "account-pairings" : "account-devices"}>
+            {!managed && leaveRow}
+            {visible === null ? <li className={`${ACCOUNT_ROW_CLS} account-manage-dim text-text-dim`} role="status">{t("Loading…")}</li>
+              : visible === "failed" ? <li className={`${ACCOUNT_ROW_CLS} account-manage-dim text-text-dim`} role="alert">{t("Devices could not be loaded.")} <button type="button" className="btn" onClick={() => { setDevices(null); void read(); }}>{t("Try again")}</button></li>
+              : visible.map((device) => (
+                <li key={device.id} className={ACCOUNT_ROW_CLS} data-device-id={device.id}>
+                  <StatusDot state={device.connection ? "ready" : "offline"} />
+                  <span className="visually-hidden">{device.connection ? t("Online") : t("Offline")}</span>
+                  <span className="account-manage-name min-w-0 flex-auto truncate">{device.label}</span>
+                  <button type="button" className={ACCOUNT_HEAD_BTN_CLS} data-action="disconnect-device" onClick={() => setAsked(device)}>{t("Disconnect")}</button>
+                </li>
+              ))}
+          </ul>
+        </UiFramePanel>
+      </UiFrame>
       {asked !== null && asked !== "self" && (
         <ConfirmDialog title={t("Disconnect {name}?", { name: asked.label })} body={t("{name} loses access to every PC of your account. Pairings it made outside the account stay.", { name: asked.label })}
           confirmLabel={t("Disconnect")} onClose={() => setAsked(null)}
@@ -207,28 +219,32 @@ function AccountPcs({ account, watching, settling }: { readonly account: string;
     && (pcs.some((pc) => pc.server_id === removal.promptFor) || unconfirmed.some((pc) => pc.server_id === removal.promptFor));
   return (
     <section className="account-manage-part" aria-label={t("PCs")}>
-      <h3 className="account-manage-h m-0 mb-1 text-xs font-semibold text-text-dim">{t("PCs")}</h3>
-      <ul className="account-manage-list m-0 list-none p-0" data-testid="account-pcs">
-        {pcs === null ? <li className="account-manage-row account-manage-dim flex min-h-[var(--pointer-target)] items-center gap-2 border-b border-border text-text-dim" role="status">{t("Loading…")}</li>
-          : pcs === "failed" ? <li className="account-manage-row account-manage-dim flex min-h-[var(--pointer-target)] items-center gap-2 border-b border-border text-text-dim" role="alert">{t("PCs could not be loaded.")}</li>
-          : pcs.map((pc) => {
-            const prompt = removal.promptFor === pc.server_id ? removal.prompt : null;
-            return <DirectoryPcRow key={pc.server_id} pc={pc} now={now} tail={tails.get(pc.server_id)} prompt={prompt}
-              onRemove={watching || settling ? undefined : () => ask(pc, pc.label)} />;
-          })}
-        {Array.isArray(pcs) && unconfirmed.map((pc) => {
-          const promptHere = removal.promptFor === pc.server_id && removal.prompt !== null;
-          return (
-            <li key={pc.server_id} className={promptHere ? "account-manage-row account-manage-row-prompt flex min-h-[var(--pointer-target)] flex-wrap items-center gap-2 border-b border-border pb-2" : "account-manage-row flex min-h-[var(--pointer-target)] items-center gap-2 border-b border-border"} data-pc-id={pc.server_id} data-unconfirmed-pc-row="">
-              <StatusDot state="needs-you" />
-              <span className="account-manage-name account-manage-pc flex min-w-0 flex-auto truncate [&>*]:min-w-0 [&>*]:truncate [&>.relay-shell-pc-tail]:flex-none [&>.relay-shell-pc-tail]:whitespace-pre [&>[data-pc-note]]:shrink-[100] [&>[data-pc-note]]:whitespace-pre"><span>{accountLabel(pc.label)}</span><NameTail tail={tails.get(pc.server_id)} /><span className="settings-hint" data-pc-note=""> · {t("Not added: listed with a sign-in code")}</span></span>
-              {/* removed by its listing's ID only, so a listing replaced or added meanwhile is never the one removed */}
-              {!watching && typeof pc.listing_id === "string" && <button type="button" className="btn account-head-btn h-auto min-h-[var(--pointer-target)] px-2 py-1 text-xs" data-action="remove-pc" onClick={() => ask(pc, accountLabel(pc.label))}>{t("Remove")}</button>}
-              {promptHere && <div className="account-manage-prompt flex-[1_0_100%]">{removal.prompt}</div>}
-            </li>
-          );
-        })}
-      </ul>
+      <h3 className="account-manage-h m-0 mb-1.5 px-[var(--space-1)] text-meta font-semibold text-text-dim">{t("PCs")}</h3>
+      <UiFrame>
+        <UiFramePanel className="overflow-hidden">
+          <ul className="account-manage-list m-0 list-none divide-y divide-border-hairline p-0" data-testid="account-pcs">
+            {pcs === null ? <li className={`${ACCOUNT_ROW_CLS} account-manage-dim text-text-dim`} role="status">{t("Loading…")}</li>
+              : pcs === "failed" ? <li className={`${ACCOUNT_ROW_CLS} account-manage-dim text-text-dim`} role="alert">{t("PCs could not be loaded.")}</li>
+              : pcs.map((pc) => {
+                const prompt = removal.promptFor === pc.server_id ? removal.prompt : null;
+                return <DirectoryPcRow key={pc.server_id} pc={pc} now={now} tail={tails.get(pc.server_id)} prompt={prompt}
+                  onRemove={watching || settling ? undefined : () => ask(pc, pc.label)} />;
+              })}
+            {Array.isArray(pcs) && unconfirmed.map((pc) => {
+              const promptHere = removal.promptFor === pc.server_id && removal.prompt !== null;
+              return (
+                <li key={pc.server_id} className={promptHere ? ACCOUNT_ROW_PROMPT_CLS : ACCOUNT_ROW_CLS} data-pc-id={pc.server_id} data-unconfirmed-pc-row="">
+                  <StatusDot state="needs-you" />
+                  <span className="account-manage-name account-manage-pc flex min-w-0 flex-auto truncate [&>*]:min-w-0 [&>*]:truncate [&>.relay-shell-pc-tail]:flex-none [&>.relay-shell-pc-tail]:whitespace-pre [&>[data-pc-note]]:shrink-[100] [&>[data-pc-note]]:whitespace-pre"><span>{accountLabel(pc.label)}</span><NameTail tail={tails.get(pc.server_id)} /><span className="settings-hint" data-pc-note=""> · {t("Not added: listed with a sign-in code")}</span></span>
+                  {/* removed by its listing's ID only, so a listing replaced or added meanwhile is never the one removed */}
+                  {!watching && typeof pc.listing_id === "string" && <button type="button" className={ACCOUNT_HEAD_BTN_CLS} data-action="remove-pc" onClick={() => ask(pc, accountLabel(pc.label))}>{t("Remove")}</button>}
+                  {promptHere && <div className="account-manage-prompt flex-[1_0_100%]">{removal.prompt}</div>}
+                </li>
+              );
+            })}
+          </ul>
+        </UiFramePanel>
+      </UiFrame>
       {removal.prompt !== null && !shownRemoval && <p className="settings-condition">{removal.prompt}</p>}
       {asked !== null && (
         <ConfirmDialog title={t("Remove {name} from your account?", { name: asked.name })}
@@ -263,11 +279,11 @@ export function DirectoryPcRow({ pc, now, tail, prompt, onRemove }: { pc: Direct
   const offline = accountSilentSince(pc.last_seen_at ?? pc.added_at, now);
   const row = shared ?? pcRow({ pc: { ...pc, offline, listed: true } });
   const dot = shared !== undefined ? row.dot : row.dot ?? (row.word === "seen" ? "ready" : undefined);
-  return <li className={prompt ? "account-manage-row account-manage-row-prompt flex min-h-[var(--pointer-target)] flex-wrap items-center gap-2 border-b border-border pb-2" : "account-manage-row flex min-h-[var(--pointer-target)] items-center gap-2 border-b border-border"} data-pc-id={pc.server_id}>
+  return <li className={prompt ? ACCOUNT_ROW_PROMPT_CLS : ACCOUNT_ROW_CLS} data-pc-id={pc.server_id}>
     {dot && <StatusDot state={dot} />}
     <span className="visually-hidden">{pcWordText(row.word, t)}</span>
     <span className="account-manage-name account-manage-pc flex min-w-0 flex-auto truncate [&>*]:min-w-0 [&>*]:truncate [&>.relay-shell-pc-tail]:flex-none [&>.relay-shell-pc-tail]:whitespace-pre [&>[data-pc-note]]:shrink-[100] [&>[data-pc-note]]:whitespace-pre"><span>{pc.label}</span><NameTail tail={tail} /></span>
-    {offline && onRemove && <button type="button" className="btn account-head-btn h-auto min-h-[var(--pointer-target)] px-2 py-1 text-xs" data-action="remove-pc" onClick={onRemove}>{t("Remove")}</button>}
+    {offline && onRemove && <button type="button" className={ACCOUNT_HEAD_BTN_CLS} data-action="remove-pc" onClick={onRemove}>{t("Remove")}</button>}
     {prompt && <div className="account-manage-prompt flex-[1_0_100%]">{prompt}</div>}
   </li>;
 }

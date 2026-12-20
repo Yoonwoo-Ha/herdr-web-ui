@@ -4,8 +4,9 @@ import type { PendingMessageView } from "../lib/pendingMessages.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { grokQueueNote, openCodeRefusalNote, submitNote } from "../lib/compose.ts";
 import { useT, type Vars } from "../lib/i18n.ts";
+import { CHAT_BUBBLE_BASE_CLS } from "./chatClasses.ts";
 
-const PENDING_NOTE_CLASS = "pending-message-note m-0 text-text-dim text-xs [overflow-wrap:anywhere]";
+const PENDING_NOTE_CLASS = "pending-message-note m-0 text-text-dim text-meta [overflow-wrap:anywhere]";
 const PENDING_ACTION_CLASS =
   "icon-button pending-message-action text-text-dim [@media(max-width:480px)]:min-w-[var(--touch-target)] [@media(max-width:480px)]:min-h-[var(--touch-target)]";
 const PENDING_SEND_CLASS =
@@ -72,7 +73,7 @@ export function PendingMessages({ messages, active = true, connected, agent, agy
       const sent = message.error?.code === "pi_transcript_pending" || message.error?.code === "transcript_unconfirmed" || message.error?.code === "pi_transcript_target_changed";
       const status = pendingStatus(message, busy, t, agyBackground);
       return <li key={message.id} className="pending-message flex flex-col items-end mt-[var(--space-2)] first:mt-0" data-state={message.state}>
-        <div className="pending-message-bubble block max-w-[80%] min-h-[var(--control-h)] py-[var(--space-3)] px-[var(--space-4)] [border:var(--hairline)_solid_var(--bubble-edge)] rounded-lg bg-[var(--bubble-bg)] text-text-strong leading-[var(--lh-prose)] whitespace-pre-wrap [overflow-wrap:anywhere] text-start cursor-text select-text" aria-busy={busy || undefined}>{message.text}</div>
+        <div className={`pending-message-bubble ${CHAT_BUBBLE_BASE_CLS} block min-h-[var(--control-h)] text-text-strong whitespace-pre-wrap text-start cursor-text select-text`} aria-busy={busy || undefined}>{message.text}</div>
         <div className="pending-message-meta flex items-center justify-end gap-[var(--space-1)] max-w-full">
           <span className={PENDING_NOTE_CLASS} role="status">{status}</span>
           {!uncertain && !sent && message.error?.code !== "first_message_unverified" && <button type="button" className={PENDING_SEND_CLASS}

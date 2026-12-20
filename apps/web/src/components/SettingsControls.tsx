@@ -376,7 +376,7 @@ function describedByRow(children: ReactNode, sentence: string | undefined): Reac
   });
 }
 
-export function SettingsRow({ label, description, keywords, held = false, htmlFor, wide = false, reset, onReset, resetAlso, icon: Icon, mark, preview, condition, children }: { label: string; description?: ReactNode; keywords?: string | undefined; held?: boolean; htmlFor?: string; wide?: boolean; reset?: readonly (keyof Settings)[];
+export function SettingsRow({ label, labelNode, description, keywords, held = false, htmlFor, wide = false, reset, onReset, resetAlso, icon: Icon, mark, preview, condition, children }: { label: string; labelNode?: ReactNode; description?: ReactNode; keywords?: string | undefined; held?: boolean; htmlFor?: string; wide?: boolean; reset?: readonly (keyof Settings)[];
   onReset?: (() => void) | undefined;
   resetAlso?: { changed: boolean; restore: () => void };
   icon?: LucideIcon;
@@ -400,7 +400,7 @@ export function SettingsRow({ label, description, keywords, held = false, htmlFo
     if (reset !== undefined) update(Object.fromEntries(reset.map((key) => [key, DEFAULT_SETTINGS[key]])) as Partial<Settings>);
     resetAlso?.restore();
   };
-  const label_ = htmlFor !== undefined ? <label className="settings-label" htmlFor={htmlFor}>{label}</label> : <span className="settings-label">{label}</span>;
+  const label_ = htmlFor !== undefined ? <label className="settings-label" htmlFor={htmlFor}>{labelNode ?? label}</label> : <span className="settings-label">{labelNode ?? label}</span>;
   return (
     <div ref={sentence.row} className={`settings-row${wide ? " is-wide" : ""}${sentence.opened ? " is-explained" : ""}`} data-setting="" {...sentence.rowEvents}>
       <div className={`settings-row-text${Icon !== undefined || mark !== undefined ? " has-icon" : ""}`}>

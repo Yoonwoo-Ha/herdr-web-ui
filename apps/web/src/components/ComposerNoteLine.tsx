@@ -51,7 +51,7 @@ export function ComposerNoteLine({ note, attachments, connected, sending, cannot
   const iconCls = `composer-note-icon flex-none w-[var(--icon-size-md)] h-[var(--icon-size-md)] ${isInfo ? "text-accent" : "text-status-blocked"}`;
   return (
     <div
-      className={`${COMPOSER_NOTE_BASE_CLS} ${isInfo ? "is-info bg-elevated [border:var(--hairline)_solid_var(--border)]" : "bg-danger-tint [border:var(--hairline)_solid_color-mix(in_srgb,var(--status-blocked)_35%,transparent)]"}`}
+      className={`${COMPOSER_NOTE_BASE_CLS} ${isInfo ? "is-info bg-surface-frame-panel border [border-width:var(--hairline)] border-border-hairline shadow-highlight" : "bg-danger-tint border [border-width:var(--hairline)] border-[color-mix(in_srgb,var(--status-blocked)_35%,transparent)]"}`}
       role={isInfo ? "status" : "alert"}
     >
       {isInfo ? <FileText className={iconCls} aria-hidden="true" /> : <TriangleAlert className={iconCls} aria-hidden="true" />}

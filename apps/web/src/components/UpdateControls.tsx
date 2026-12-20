@@ -54,10 +54,10 @@ function ReleaseNotes({ notes, label }: { notes: Pick<UpdateNotes, "releases" | 
   const groups: Record<SummaryGroup, string> = { new: t("New features"), improved: t("Improvements"), fixed: t("Bug fixes") };
   return <>
     <span className="settings-label">{label}</span>
-    <div className="update-notes [--chat-fs-body:var(--fs-sm)] flex flex-col gap-4 p-3 text-text bg-elevated border border-border rounded-sm [&_.markdown_h3]:mt-3 [&_.markdown_h3]:mb-1 [&_.markdown_h3]:mx-0 [&_.markdown_h3]:text-text-dim [&_.markdown_h3]:text-2xs [&_.markdown_h3]:font-semibold [&_.markdown_h3]:tracking-[var(--tracking-caps)] [&_.markdown_h3]:uppercase [&_.markdown>h3:first-child]:mt-0" role="region" aria-label={label}>
+    <div className="update-notes [--chat-fs-body:var(--fs-sm)] flex flex-col gap-4 p-3 text-text bg-surface-well border border-border-hairline rounded-md [&_.markdown_h3]:mt-3 [&_.markdown_h3]:mb-1 [&_.markdown_h3]:mx-0 [&_.markdown_h3]:text-text-dim [&_.markdown_h3]:text-meta [&_.markdown_h3]:font-semibold [&_.markdown_h3]:tracking-[var(--tracking-caps)] [&_.markdown_h3]:uppercase [&_.markdown>h3:first-child]:mt-0" role="region" aria-label={label}>
       {notes.releases.map((release) => {
         const summary = summaryFor(release, resolvedLanguage);
-        const section = <div className="update-changelog max-h-[min(24rem,calc(var(--app-height,100dvh)*0.5))] overflow-y-auto overscroll-contain py-2 px-3 border border-border rounded-sm" role="region" aria-label={t("Full changelog")} tabIndex={0}>
+        const section = <div className="update-changelog max-h-[min(24rem,calc(var(--app-height,100dvh)*0.5))] overflow-y-auto overscroll-contain pt-2 border-t border-border-hairline" role="region" aria-label={t("Full changelog")} tabIndex={0}>
           <RenderBoundary resetKey={release.notes} fallback={() => <p className="settings-hint">{t("These notes could not be shown.")} <ExternalLink kind="link" href={CHANGELOG}>{t("Full changelog")}</ExternalLink></p>}>
             <Suspense fallback={null}>
               <Markdown>{release.notes}</Markdown>
@@ -65,16 +65,16 @@ function ReleaseNotes({ notes, label }: { notes: Pick<UpdateNotes, "releases" | 
           </RenderBoundary>
         </div>;
         return <section key={release.version}>
-          <h4 className="flex flex-wrap items-baseline gap-2 m-0 mb-2 text-text-strong text-md font-semibold">v{release.version}{release.date && <time className="text-text-dim text-xs font-normal">{release.date}</time>}</h4>
+          <h4 className="flex flex-wrap items-baseline gap-2 m-0 mb-2 text-text-strong text-md font-semibold">v{release.version}{release.date && <time className="text-text-dim text-meta font-normal">{release.date}</time>}</h4>
           {summary === null ? section : <>
             <div className="update-summary flex flex-col gap-3 text-text text-sm leading-[var(--lh-base)] [overflow-wrap:anywhere]">
               {SUMMARY_GROUPS.map((group) => summary[group] && <div key={group}>
-                <h5 className="m-0 mb-1 text-text-dim text-2xs font-semibold tracking-[var(--tracking-caps)] uppercase">{groups[group]}</h5>
+                <h5 className="m-0 mb-1 text-text-dim text-meta font-semibold tracking-[var(--tracking-caps)] uppercase">{groups[group]}</h5>
                 <ul className="flex flex-col gap-1 m-0 ps-4">{summary[group].map((line, index) => <li key={index}>{line}</li>)}</ul>
               </div>)}
             </div>
             <details className="update-details group mt-2">
-              <summary className="w-fit text-text-dim text-xs cursor-pointer group-open:mb-2">{t("Show every change")}</summary>
+              <summary className="w-fit text-text-dim text-meta cursor-pointer group-open:mb-2">{t("Show every change")}</summary>
               {section}
             </details>
           </>}

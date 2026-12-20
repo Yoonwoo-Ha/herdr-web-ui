@@ -68,7 +68,7 @@ export function RelayTab({ relay, closesGate, signedIn, accountId = null, provid
   const accountAdd = pcAddFromAccount === true && onConnectMachine && !(signedIn && joinBySignIn) ? (
       <div className="connect-found flex flex-col gap-2" data-testid="pc-add-source-bound">
         <p className="settings-hint">{t("This PC is in an account. Add PCs from your account.")}</p>
-        <button type="button" className="btn btn-secondary" onClick={() => { (onAccountSetup ?? account?.onOpen)?.(); }}>{t("Add from account")}</button>
+        <button type="button" className="btn" onClick={() => { (onAccountSetup ?? account?.onOpen)?.(); }}>{t("Add from account")}</button>
       </div>
   ) : null;
   const [switchError, setSwitchError] = useState<string | null>(null);

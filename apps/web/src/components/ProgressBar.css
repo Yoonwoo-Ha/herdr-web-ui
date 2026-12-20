@@ -21,15 +21,16 @@
 }
 
 .bridge-progress-bar span.is-indeterminate {
+  left: 0;
   width: 35%;
   animation: bridge-progress-slide 1.4s ease-in-out infinite;
 }
 
 @keyframes bridge-progress-slide {
-  from { left: -35%; }
-  to { left: 100%; }
+  from { transform: translateX(-100%); }
+  to { transform: translateX(385%); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bridge-progress-bar span.is-indeterminate { left: 0; width: 100%; animation: none; opacity: 0.5; }
+  .bridge-progress-bar span.is-indeterminate { left: 0; width: 100%; transform: none; animation: none; opacity: 0.5; }
 }

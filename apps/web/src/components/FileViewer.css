@@ -64,8 +64,8 @@
 
 .markdown-outline-item[aria-current] {
   background: var(--bg-hover);
-  color: var(--accent);
-  font-weight: var(--fw-medium);
+  color: var(--text-strong);
+  font-weight: var(--fw-selected);
 }
 
 @media (hover: hover) {

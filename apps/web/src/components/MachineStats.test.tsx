@@ -130,7 +130,7 @@ describe("PC load details popover in the desktop status bar (#3447 item 1)", () 
       expect(popover.textContent).toContain("220 GB / 500 GB");
       expect(popover.textContent).toContain("/data");
       expect(popover.textContent).toContain("100 GB / 1000 GB");
-      expect(popover.querySelectorAll('[role="meter"]')).toHaveLength(2);
+      expect(popover.querySelectorAll('[role="meter"]')).toHaveLength(5);
 
       // hover background in StatusBar.css resolves a root token (not sidebar-scoped --side-hover)
       const statusBarCss = readFileSync(join(import.meta.dir, "StatusBar.css"), "utf8");

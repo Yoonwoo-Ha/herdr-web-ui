@@ -44,15 +44,15 @@ function LightboxThumb({ image, active, label, onSelect }: {
       ref={ref}
       type="button"
       className={cn(
-        "image-lightbox-thumb flex-none w-[var(--lightbox-thumb)] h-[var(--lightbox-thumb)] p-[var(--space-1)] border rounded-sm cursor-pointer touch-manipulation focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]",
-        active ? "is-active border-accent bg-accent" : "border-border bg-panel hover:border-border-strong hover:bg-hover",
+        "image-lightbox-thumb flex-none w-[var(--lightbox-thumb)] h-[var(--lightbox-thumb)] p-[var(--space-half)] border [border-width:var(--hairline)] rounded-sm bg-panel cursor-pointer touch-manipulation transition-[border-color,box-shadow,background-color] duration-[var(--dur-fast)] ease-out motion-reduce:transition-none focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]",
+        active ? "is-active border-accent ring-2 ring-accent" : "border-border-hairline hover-fine:hover:border-border-hairline-active hover-fine:hover:bg-hover",
       )}
       aria-label={label}
       aria-current={active ? "true" : undefined}
       title={image.name}
       onClick={onSelect}
     >
-      <img className="block w-full h-full object-cover" src={src ?? undefined} alt="" draggable={false} />
+      <img className="block w-full h-full rounded-xs object-cover" src={src ?? undefined} alt="" draggable={false} />
     </button>
   );
 }
@@ -302,7 +302,7 @@ export function ImageLightbox({ images, index, onClose, filmstrip = true }: {
         showStrip && "has-strip",
       )}
     >
-      <div className="image-lightbox-bar absolute top-[calc(var(--space-3)+env(safe-area-inset-top,0px))] right-[calc(var(--space-3)+env(safe-area-inset-right,0px))] z-[1] flex items-center gap-[var(--space-1)] p-[var(--space-1)] bg-elevated border border-border rounded-lg shadow-pop [@media(display-mode:window-controls-overlay)]:top-[calc(var(--space-3)+env(titlebar-area-y,0px)+env(titlebar-area-height,0px))] [html[data-mac-title-bar]_&]:top-[calc(var(--space-3)+var(--mac-title-bar-h,0px))]">
+      <div className="image-lightbox-bar absolute top-[calc(var(--space-3)+env(safe-area-inset-top,0px))] right-[calc(var(--space-3)+env(safe-area-inset-right,0px))] z-[1] flex items-center gap-[var(--space-1)] p-[var(--space-1)] bg-[var(--card-glass)] [-webkit-backdrop-filter:var(--glass-blur)] [backdrop-filter:var(--glass-blur)] border [border-width:var(--hairline)] border-border-hairline-active bg-clip-padding rounded-lg shadow-menu [@media(display-mode:window-controls-overlay)]:top-[calc(var(--space-3)+env(titlebar-area-y,0px)+env(titlebar-area-height,0px))] [html[data-mac-title-bar]_&]:top-[calc(var(--space-3)+var(--mac-title-bar-h,0px))]">
         <button type="button" className="icon-button" onClick={() => zoomBy(1 / STEP)} disabled={view.scale <= MIN_ZOOM} aria-label={t("Zoom out")} title={t("Zoom out")}><Minus aria-hidden="true" /></button>
         <span className="image-lightbox-zoom min-w-[4ch] text-center text-text-dim font-mono text-xs tabular-nums" aria-live="off">{zoomPercent(view.scale, fit)}%</span>
         <button type="button" className="icon-button" onClick={() => zoomBy(STEP)} disabled={view.scale >= MAX_ZOOM} aria-label={t("Zoom in")} title={t("Zoom in")}><Plus aria-hidden="true" /></button>
@@ -346,7 +346,7 @@ export function ImageLightbox({ images, index, onClose, filmstrip = true }: {
         </div>
         {unavailable && <p className="image-lightbox-failed absolute inset-0 flex flex-col items-center justify-center gap-[var(--space-2)] m-0 text-text-dim text-sm [&_svg]:w-[var(--space-6)] [&_svg]:h-[var(--space-6)]" role="alert"><ImageOff aria-hidden="true" /><span>{t("Image unavailable")}</span></p>}
       </div>
-      <div className="image-lightbox-foot absolute bottom-[calc(var(--space-3)+env(safe-area-inset-bottom,0px))] left-[calc(var(--space-3)+env(safe-area-inset-left,0px))] right-[calc(var(--space-3)+env(safe-area-inset-right,0px))] z-[1] w-fit max-w-[calc(100%-2*var(--space-3)-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))] mx-auto flex flex-col items-center gap-[var(--space-1)] p-[var(--space-1)] bg-elevated border border-border rounded-lg shadow-pop">
+      <div className="image-lightbox-foot absolute bottom-[calc(var(--space-3)+env(safe-area-inset-bottom,0px))] left-[calc(var(--space-3)+env(safe-area-inset-left,0px))] right-[calc(var(--space-3)+env(safe-area-inset-right,0px))] z-[1] w-fit max-w-[calc(100%-2*var(--space-3)-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))] mx-auto flex flex-col items-center gap-[var(--space-1)] p-[var(--space-1)] bg-[var(--card-glass)] [-webkit-backdrop-filter:var(--glass-blur)] [backdrop-filter:var(--glass-blur)] border [border-width:var(--hairline)] border-border-hairline-active bg-clip-padding rounded-lg shadow-menu">
         <div className="image-lightbox-foot-row flex items-center gap-[var(--space-1)] min-w-0 max-w-full">
           {many && <button type="button" className="icon-button" onClick={() => step(-1)} aria-label={t("Previous image")} title={t("Previous image")}><ChevronLeft aria-hidden="true" /></button>}
           <p className="image-lightbox-caption flex items-baseline gap-[var(--space-2)] min-w-0 m-0 px-[var(--space-2)] text-text text-sm" aria-live="polite">

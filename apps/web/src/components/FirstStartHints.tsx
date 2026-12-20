@@ -134,9 +134,9 @@ export function FirstStartHints({ active }: { active: boolean }) {
         initialFocus={false}
         finalFocus={false}
         positionerClassName="z-[var(--z-popover)]"
-        className="first-hint relative flex flex-col gap-[var(--space-2)] w-[min(320px,calc(100vw-var(--space-6)))] p-[var(--space-4)] border border-border rounded-lg bg-elevated shadow-menu text-text"
+        className="first-hint relative flex flex-col gap-[var(--space-2)] w-[min(320px,calc(100vw-var(--space-6)))] p-[var(--space-4)] border [border-width:var(--hairline)] border-border-hairline-active rounded-lg bg-surface-overlay shadow-menu text-text"
       >
-        <Popover.Arrow className="w-[var(--space-2-5)] h-[var(--space-2-5)] rotate-45 border border-border bg-elevated data-[side=bottom]:-top-[var(--space-1-5)] data-[side=bottom]:border-r-0 data-[side=bottom]:border-b-0 data-[side=right]:-left-[var(--space-1-5)] data-[side=right]:border-t-0 data-[side=right]:border-r-0 data-[side=top]:-bottom-[var(--space-1-5)] data-[side=top]:border-t-0 data-[side=top]:border-l-0 data-[side=left]:-right-[var(--space-1-5)] data-[side=left]:border-b-0 data-[side=left]:border-l-0" />
+        <Popover.Arrow className="w-[var(--space-2-5)] h-[var(--space-2-5)] rotate-45 border [border-width:var(--hairline)] border-border-hairline-active bg-surface-overlay data-[side=bottom]:-top-[var(--space-1-5)] data-[side=bottom]:border-r-0 data-[side=bottom]:border-b-0 data-[side=right]:-left-[var(--space-1-5)] data-[side=right]:border-t-0 data-[side=right]:border-r-0 data-[side=top]:-bottom-[var(--space-1-5)] data-[side=top]:border-t-0 data-[side=top]:border-l-0 data-[side=left]:-right-[var(--space-1-5)] data-[side=left]:border-b-0 data-[side=left]:border-l-0" />
         <h2 id="first-hint-title" className="first-hint-title m-0 pe-[var(--space-6)] text-text-strong text-md font-semibold leading-[var(--lh-tight)]">{hint.title}</h2>
         <p className="first-hint-text m-0 text-md leading-[var(--lh-base)] text-pretty">{hint.text}</p>
         <div className="first-hint-foot flex items-center justify-between mt-[var(--space-1)]">

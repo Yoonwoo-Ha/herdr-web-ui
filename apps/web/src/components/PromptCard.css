@@ -7,7 +7,7 @@
   flex: none;
   height: var(--space-3);
   margin-top: calc(-1 * var(--space-2));
-  background: linear-gradient(transparent, var(--bg-elevated));
+  background: linear-gradient(transparent, var(--surface-well));
   pointer-events: none;
 }
 
@@ -17,7 +17,7 @@
   bottom: 0;
   display: block;
   height: var(--space-2);
-  background: linear-gradient(transparent, var(--bg));
+  background: linear-gradient(transparent, var(--surface-frame-panel));
   pointer-events: none;
 }
 

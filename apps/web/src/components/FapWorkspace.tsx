@@ -6,6 +6,7 @@ import type { FapSurfaceLink } from "../lib/fapSurface.ts";
 import { useT } from "../lib/i18n.ts";
 import type { FapTab } from "../lib/useFapSurface.ts";
 import { cn } from "./ui/cn.ts";
+import { UiSegmentedControl, UiSegmentedItem } from "./ui/SegmentedControl.tsx";
 import { FapLiveViews, useViewsAvailable } from "./FapLiveViews.tsx";
 import { FapTaskTree } from "./FapTaskTree.tsx";
 import { FapThreadView, type FapThreadViewProps } from "./FapThreadView.tsx";
@@ -25,7 +26,7 @@ export interface FapWorkspaceProps extends Omit<FapThreadViewProps, "threadId" |
   readonly onOpenPane: (paneId: string) => boolean;
 }
 
-const control = "inline-flex shrink-0 items-center justify-center gap-[var(--space-1-5)] h-[var(--bar-control-h)] pointer-coarse:h-[var(--touch-target-header)] rounded-md border-0 bg-transparent px-[var(--space-2)] text-text-dim text-xs cursor-pointer hover:text-text-strong hover:bg-hover aria-pressed:bg-elevated aria-pressed:text-text-strong [&_svg]:size-[var(--icon-size-sm)]";
+const control = "inline-flex shrink-0 items-center justify-center gap-[var(--space-1-5)] h-[var(--bar-control-h)] pointer-coarse:h-[var(--touch-target-header)] rounded-md border-0 bg-transparent px-[var(--space-2)] text-text-dim text-xs cursor-pointer hover-fine:hover:text-text-strong hover-fine:hover:bg-hover aria-pressed:bg-elevated aria-pressed:text-text-strong [&_svg]:size-[var(--icon-size-sm)]";
 const icon = cn(control, "w-[var(--bar-control-h)] pointer-coarse:w-[var(--touch-target-header)] px-0");
 
 /** Only the foreground thread holds a stream. Switching panels or dismissing a tab never stops the worker. */
@@ -45,18 +46,28 @@ export function FapWorkspace({ link, tabs, workspaceId, snapshot, from, readOnly
 
   return (
     <section aria-label={t("Agents")} className="flex flex-auto min-w-0 min-h-0 flex-col bg-bg text-text">
-      <nav className="flex items-center gap-[var(--space-1)] py-[var(--space-1)] px-[var(--space-2)] border-b border-border bg-nav" aria-label={t("Agents")}>
-        <div className="flex flex-auto min-w-0 items-center gap-[var(--space-1)] overflow-x-auto overscroll-x-contain">
-          <button type="button" data-testid="fap-directory-tab" className={control} ref={!showTasks && !link.threadId ? selected : null}
-            aria-pressed={!live && !showTasks && !link.threadId} onClick={() => navigate(undefined)}>
-            <MessagesSquare aria-hidden="true" />{t("Agents")}
-          </button>
-          {workspaceId && (
-            <button type="button" data-testid="fap-tasks-tab" className={control} ref={showTasks ? selected : null}
-              aria-pressed={showTasks} onClick={() => navigate(undefined, undefined, undefined, true)}>
-              <ListChecks aria-hidden="true" />{t("Tasks")}
-            </button>
-          )}
+      <nav className="flex items-center gap-[var(--space-1)] py-[var(--space-1)] px-[var(--space-2)] border-b border-border-hairline bg-nav" aria-label={t("Agents")}>
+        <div className="flex flex-auto min-w-0 items-center gap-[var(--space-1-5)] overflow-x-auto overscroll-x-contain">
+          <UiSegmentedControl shadow="thumb" size="toolbar" className="shrink-0" aria-label={t("Agents")}>
+            <UiSegmentedItem
+              data-testid="fap-directory-tab"
+              ref={!showTasks && !link.threadId ? selected : null}
+              active={!live && !showTasks && !link.threadId}
+              onClick={() => navigate(undefined)}
+            >
+              <MessagesSquare aria-hidden="true" />{t("Agents")}
+            </UiSegmentedItem>
+            {workspaceId && (
+              <UiSegmentedItem
+                data-testid="fap-tasks-tab"
+                ref={showTasks ? selected : null}
+                active={showTasks}
+                onClick={() => navigate(undefined, undefined, undefined, true)}
+              >
+                <ListChecks aria-hidden="true" />{t("Tasks")}
+              </UiSegmentedItem>
+            )}
+          </UiSegmentedControl>
           {tabs.map(tab => {
             const active = !live && link.threadId === tab.id;
             const name = tab.title || (tab.harness ? `${tab.harness} · ${tab.id.slice(-6)}` : tab.id);

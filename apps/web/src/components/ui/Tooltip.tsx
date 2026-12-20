@@ -1,9 +1,8 @@
 import { Tooltip } from "@base-ui/react/tooltip";
 import type { ReactNode } from "react";
-import { safeAreaInsets } from "../../lib/safeArea.ts";
 import { cn } from "./cn.ts";
-
-const EDGE = 8;
+import { UiKbd } from "./Kbd.tsx";
+import { safeCollisionPadding } from "./useViewportBoundary.ts";
 
 export interface UiTooltipProviderProps extends Tooltip.Provider.Props {}
 
@@ -31,6 +30,8 @@ export interface UiTooltipContentProps extends Omit<Tooltip.Popup.Props, "classN
   sideOffset?: number | undefined;
   collisionPadding?: Tooltip.Positioner.Props["collisionPadding"];
   positionerClassName?: string | undefined;
+  /** Optional shortcut hint shown beside the tooltip label (rendered in `UiKbd` when a string). */
+  shortcut?: ReactNode | undefined;
   className?: string | undefined;
   children?: ReactNode;
 }
@@ -41,17 +42,11 @@ export function UiTooltipContent({
   sideOffset = 6,
   collisionPadding,
   positionerClassName,
+  shortcut,
   className,
   children,
   ...popupProps
 }: UiTooltipContentProps) {
-  const safe = safeAreaInsets();
-  const padding = collisionPadding ?? {
-    top: safe.top + EDGE,
-    right: safe.right + EDGE,
-    bottom: safe.bottom + EDGE,
-    left: safe.left + EDGE,
-  };
   return (
     <Tooltip.Portal>
       <Tooltip.Positioner
@@ -59,17 +54,19 @@ export function UiTooltipContent({
         side={side}
         align={align}
         sideOffset={sideOffset}
-        collisionPadding={padding}
+        collisionPadding={collisionPadding ?? safeCollisionPadding()}
         className={cn("z-[calc(var(--z-modal)+6)] pointer-events-none", positionerClassName)}
       >
         <Tooltip.Popup
           className={cn(
-            "hidden hover-fine:block rounded-md border border-border-hairline-active bg-surface-overlay bg-clip-padding px-2 py-1 text-xs font-medium text-text-strong shadow-menu",
+            "max-w-[260px] rounded-md border border-border-hairline-active bg-surface-overlay bg-clip-padding px-2 py-1 text-meta font-medium text-text-strong shadow-menu",
+            shortcut !== undefined && "inline-flex items-center gap-[var(--space-2)]",
             className,
           )}
           {...popupProps}
         >
           {children}
+          {shortcut !== undefined && (typeof shortcut === "string" ? <UiKbd>{shortcut}</UiKbd> : shortcut)}
         </Tooltip.Popup>
       </Tooltip.Positioner>
     </Tooltip.Portal>

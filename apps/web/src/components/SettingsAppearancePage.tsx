@@ -113,7 +113,7 @@ function FontFamilyInput({ value, label, onCommit, placeholder = FONT_FAMILY_PLA
       </div>
       {unavailable && <p className="settings-font-note m-0 px-2 py-1 text-text-dim text-xs" role="status">{t("Installed fonts could not be listed. Type the name instead.")}</p>}
       {browsing && families !== null && (
-        <div className="settings-font-picker box-border flex min-w-0 flex-col gap-2 p-2 bg-elevated border border-border rounded-md">
+        <div className="settings-font-picker box-border flex min-w-0 flex-col gap-2 p-2 bg-surface-well border border-border-hairline rounded-md">
           <input
             className="input settings-font-search box-border min-w-0"
             type="search"
@@ -251,8 +251,8 @@ function ThemePicker() {
             {others.length > 0 && <span className="theme-cards-rule flex-none self-stretch w-[var(--hairline)] mt-[var(--space-1-5)] mb-5 bg-border-strong" aria-hidden="true" />}
             {others.map(card)}
           </div>
-          {!ends.start && <Button variant="icon" className="theme-strip-arrow is-start absolute top-[30px] -left-2 -translate-y-1/2 w-[28px] h-[28px] border-border-strong rounded-pill bg-elevated shadow-card [@media(hover:none)]:hidden" aria-label={t("Earlier themes")} title={t("Earlier themes")} tabIndex={-1} onClick={() => scroll(-1)}><ChevronLeft aria-hidden="true" /></Button>}
-          {!ends.end && <Button variant="icon" className="theme-strip-arrow is-end absolute top-[30px] -right-2 -translate-y-1/2 w-[28px] h-[28px] border-border-strong rounded-pill bg-elevated shadow-card [@media(hover:none)]:hidden" aria-label={t("Later themes")} title={t("Later themes")} tabIndex={-1} onClick={() => scroll(1)}><ChevronRight aria-hidden="true" /></Button>}
+          {!ends.start && <Button variant="icon" size="bar" className="theme-strip-arrow is-start absolute top-[calc(var(--bar-control-h)+var(--space-half))] -left-2 -translate-y-1/2 border-border-hairline-active rounded-pill bg-surface-overlay shadow-card [@media(hover:none)]:hidden" aria-label={t("Earlier themes")} title={t("Earlier themes")} tabIndex={-1} onClick={() => scroll(-1)}><ChevronLeft aria-hidden="true" /></Button>}
+          {!ends.end && <Button variant="icon" size="bar" className="theme-strip-arrow is-end absolute top-[calc(var(--bar-control-h)+var(--space-half))] -right-2 -translate-y-1/2 border-border-hairline-active rounded-pill bg-surface-overlay shadow-card [@media(hover:none)]:hidden" aria-label={t("Later themes")} title={t("Later themes")} tabIndex={-1} onClick={() => scroll(1)}><ChevronRight aria-hidden="true" /></Button>}
         </div>
       </div>
       {/* the side drawn now when the theme has it, so the change shows; its only side otherwise */}
@@ -314,7 +314,7 @@ function MarkdownStylePicker() {
       </SettingsRow>
       {/* Chat's markdown rules read data-markdown-style on <html>, so the sample is the style in use */}
       <div className="settings-item markdown-style-sample border-t-0 pt-0" data-testid="markdown-style-sample">
-        <div className="chat-turn-agent px-3 py-2 border border-border rounded-md bg-bg"><Markdown>{sample}</Markdown></div>
+        <div className="chat-turn-agent px-3 py-2 border border-border-hairline rounded-md bg-surface-well"><Markdown>{sample}</Markdown></div>
       </div>
     </>
   );
@@ -336,7 +336,7 @@ export function AppearancePage() {
       <MarkdownStylePicker />
     </SettingsGroup>
 
-    <SettingsGroup title={t("Typography")} section="typography">
+    <SettingsGroup title={t("Typography")} section="typography" heading>
       <SettingsRow icon={ALargeSmall} label={t("Interface font size")} description={t("The text size of menus, lists, dialogs and the sidebar. The chat follows it until Chat font is given a size of its own, and the terminal keeps its own.")} reset={["uiFontSize"]}>
         <Stepper label={t("Interface font size")} value={uiFontSize(settings)} text={`${uiFontSize(settings)}px`} min={UI_FONT_MIN} max={UI_FONT_MAX} decreaseLabel={t("Decrease interface font size")} increaseLabel={t("Increase interface font size")} onChange={(size) => update({ uiFontSize: size })} />
       </SettingsRow>
@@ -370,7 +370,7 @@ export function AppearancePage() {
       </SettingsRow>
     </SettingsGroup>
 
-    <SettingsGroup title={t("Sidebar")} section="sidebar">
+    <SettingsGroup title={t("Sidebar")} section="sidebar" heading>
       <SettingsRow icon={PanelLeft} preview={<SidebarRowsPreview rows={settings.sidebarRows} />} label={t("Sidebar rows")} description={t("One line gives each workspace and each agent in the sidebar a single line with its name; Two lines add a second line: under a workspace's name, what its pane is on, and in the Agents list, under an agent's task, its workspace. The choice applies on every device.")} wide reset={["sidebarRows"]}>
         <Segmented label={t("Sidebar rows")} value={settings.sidebarRows} onChange={(sidebarRows) => update({ sidebarRows })} options={[{ value: "one", label: t("One line") }, { value: "two", label: t("Two lines") }]} />
       </SettingsRow>
@@ -385,7 +385,7 @@ export function AppearancePage() {
     </SettingsGroup>
 
     <SettingsFold kind="more" keys={["autoTabNames", "sidebarFilter", ...(phone ? [] : ["sidebarPeek"] as const), "sidebarBackgroundWorkspaces", "sidebarContext", "sidebarAgentTree", ...(settings.sidebarAgentTree ? ["sidebarHideAgentsList"] as const : []), ...(settings.sidebarAgentTree && settings.sidebarHideAgentsList ? [] : ["sidebarListSwitch"] as const), "foldHelpers", "agentMarks", "statusIndicators", "fileFontSize", "workingStyle"]}>
-      <SettingsGroup title={t("Sidebar")} section="sidebar-more">
+      <SettingsGroup title={t("Sidebar")} section="sidebar-more" heading>
         <SettingsRow icon={Tag} label={t("Name tabs from the first message")} description={t("On every device, a tab that has only a number shows the first few words of the first message sent in it. A name you gave a tab is never replaced.")} reset={["autoTabNames"]}>
           <Toggle label={t("Name tabs from the first message")} checked={settings.autoTabNames} onChange={(autoTabNames) => update({ autoTabNames })} />
         </SettingsRow>
@@ -419,10 +419,10 @@ export function AppearancePage() {
           <Segmented label={t("Status indicators")} value={settings.statusIndicators} onChange={(statusIndicators) => update({ statusIndicators })} options={[{ value: "classic", label: t("Classic") }, { value: "dots", label: t("Dots") }, { value: "symbols", label: t("Symbols") }]} />
         </SettingsRow>
       </SettingsGroup>
-      <SettingsGroup title={t("Typography")} section="typography-more">
+      <SettingsGroup title={t("Typography")} section="typography-more" heading>
         <FileTextSizeRow />
       </SettingsGroup>
-      <SettingsGroup title={t("Chat")} section="chat-more">
+      <SettingsGroup title={t("Chat")} section="chat-more" heading>
         <SettingsRow icon={Sparkles} preview={<WorkingStylePreview style={settings.workingStyle} />} label={t("Working indicator")} description={t("How an active turn shows it is working in Chat, on this device. Wool uses a bouncy cloud-like fleece puff; Spark uses a turning sunburst; Minimal shows only the text, with nothing moving; Dot keeps the quiet blinking dot.")} keywords={t("working indicator animation wool fleece spark minimal dot progress motion")} wide reset={["workingStyle"]}>
           <Segmented label={t("Working indicator")} value={settings.workingStyle} onChange={(workingStyle) => update({ workingStyle })} options={WORKING_STYLES.map((style) => ({ value: style, label: workingStyleName(t, style) }))} />
         </SettingsRow>

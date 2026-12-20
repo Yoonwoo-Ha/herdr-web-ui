@@ -8,10 +8,11 @@
 
 .agents-details .agents-accounts,
 .agents-details .agents-detail-card {
-  border: 0;
-  border-top: var(--hairline) solid var(--border);
-  border-radius: 0;
-  background: transparent;
+  border-top: var(--hairline) solid var(--border-hairline);
+}
+
+.agents-details .agents-detail-card {
+  padding-top: var(--space-2);
 }
 
 .agents-details .agents-detail-card > .settings-row,

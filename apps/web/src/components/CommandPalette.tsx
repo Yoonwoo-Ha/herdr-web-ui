@@ -39,8 +39,10 @@ import { paneCovered } from "../lib/panePresentation.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { Button } from "./ui/Button.tsx";
+import { badgeClasses } from "./ui/Badge.tsx";
 import { cn } from "./ui/cn.ts";
 import { UiDialog } from "./ui/Dialog.tsx";
+import { kbdClasses, UiKbd } from "./ui/Kbd.tsx";
 import { useSessionHistoryOffered } from "../lib/useSessionHistoryOffered.ts";
 import { useRepositoryWorkspaces } from "../lib/repositoryWorkspaces.ts";
 import { useWorktreeBranches } from "../lib/useWorktreeBranches.ts";
@@ -155,7 +157,7 @@ function PaletteFilters({ label, onKeyDown, children }: { label: string; onKeyDo
   return (
     <div
       ref={row}
-      className="palette-filters flex flex-none gap-1.5 px-3 py-2 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden bg-panel border-b border-border-hairline"
+      className="palette-filters flex flex-none gap-1.5 px-3 py-2 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden bg-transparent border-b border-border-hairline"
       role="radiogroup"
       aria-label={label}
       onKeyDown={onKeyDown}
@@ -165,22 +167,21 @@ function PaletteFilters({ label, onKeyDown, children }: { label: string; onKeyDo
   );
 }
 
-const KBD_CLS =
-  "kbd inline-flex items-center justify-center min-w-[var(--kbd-h)] h-[var(--kbd-h)] px-[var(--space-1)] border [border-width:var(--hairline)] border-border-strong border-b-[length:var(--space-half)] rounded-xs bg-elevated shadow-[var(--surface-highlight)] text-text-dim font-mono text-2xs leading-none";
+const KBD_CLS = kbdClasses("kbd min-w-[var(--kbd-h)]");
 
 function ShortcutHint({ shortcutId }: { shortcutId?: ShortcutId | undefined }) {
   const { settings } = useSettings();
   if (!shortcutId) return null;
   const keys = formatKeys(shortcutDisplayKeys(shortcutId, settings.shortcutOverrides));
   if (keys.length === 0) return null;
-  return <span className="palette-shortcut [@media(min-width:481px)]:inline-flex [@media(max-width:480px)]:hidden flex-none gap-1 ml-auto" aria-label={keys.join(" + ")}>{keys.map((key) => <kbd className={KBD_CLS} key={key}>{key}</kbd>)}</span>;
+  return <span className="palette-shortcut [@media(min-width:481px)]:inline-flex [@media(max-width:480px)]:hidden flex-none gap-1 ml-auto" aria-label={keys.join(" + ")}>{keys.map((key) => <UiKbd className={KBD_CLS} key={key}>{key}</UiKbd>)}</span>;
 }
 
 const PALETTE_SCRIM_CLASS =
   "palette-scrim [@media(min-width:641px)]:[&.palette-scrim]:items-start [@media(min-width:641px)]:pt-[var(--palette-top)] [@media(max-width:640px)]:[&.palette-scrim]:items-end [@media(max-width:640px)]:pt-0";
 const PALETTE_DIALOG_CLASS =
   "menu command-palette [&.command-palette]:bg-surface-overlay [&.command-palette]:border-border-hairline-active [&.command-palette]:shadow-dialog [@media(min-width:641px)]:[&.command-palette]:rounded-xl [@media(max-width:640px)]:[&.command-palette]:rounded-t-xl [@media(max-width:640px)]:[&.command-palette]:rounded-b-none px-0 pt-0 [@media(min-width:641px)]:w-[min(100%,var(--palette-w))] [@media(min-width:641px)]:max-h-[calc(100%-var(--palette-top)-var(--space-4))] [@media(min-width:641px)]:pb-0 [@media(max-width:640px)]:w-full [@media(max-width:640px)]:h-[calc(100%-max(var(--space-8),calc(env(safe-area-inset-top,0px)+var(--space-2))))] [@media(max-width:640px)]:max-h-[calc(100%-max(var(--space-8),calc(env(safe-area-inset-top,0px)+var(--space-2))))] [@media(max-width:640px)]:pb-[env(safe-area-inset-bottom,0px)] [@media(max-width:640px)]:[[data-keyboard]_&]:pb-0";
-const PALETTE_FILTER_CHECKED_DEFAULT = "aria-checked:bg-hover aria-checked:border-border-strong aria-checked:text-text-strong";
+const PALETTE_FILTER_CHECKED_DEFAULT = "aria-checked:bg-hover aria-checked:text-text-strong";
 const PALETTE_FILTER_CHECKED: Partial<Record<PaletteStatusFilter, string>> = {
   blocked: "aria-checked:bg-status-blocked-tint aria-checked:border-transparent aria-checked:text-status-blocked forced-colors:aria-checked:border-current",
   working: "aria-checked:bg-status-working-tint aria-checked:border-transparent aria-checked:text-status-working forced-colors:aria-checked:border-current",
@@ -742,9 +743,9 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
     >
       <div className="contents" data-sheet-stroke={running !== null ? "own" : undefined}>
       {!watching && machines.filter((machine) => machineOnline(machine)).map((machine) => <MachineContext.Provider key={machine.id} value={machine.id}><PaletteBranchReader machine={machine} onChange={onInventory} /></MachineContext.Provider>)}
-      <div className="palette-search flex flex-none items-center gap-2.5 px-3.5 py-3 bg-panel border-b border-border-hairline [@media(max-width:640px)]:sticky [@media(max-width:640px)]:top-0 [@media(max-width:640px)]:z-[var(--z-popover)] [@media(max-width:640px)]:pt-4">
+      <div className="palette-search flex flex-none items-center gap-2.5 px-3.5 py-2.5 bg-transparent border-b border-border-hairline focus-within:border-b-accent [@media(max-width:640px)]:sticky [@media(max-width:640px)]:top-0 [@media(max-width:640px)]:z-[var(--z-popover)] [@media(max-width:640px)]:bg-surface-overlay [@media(max-width:640px)]:pt-4">
         <Search className="flex-none w-[var(--icon-size-md)] h-[var(--icon-size-md)] text-text-dim pointer-events-none" aria-hidden="true" />
-        <input ref={inputRef} className="input flex-auto min-w-0 [@media(pointer:coarse)]:h-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]" type="search" value={query} placeholder={t("Search panes and actions…")} aria-label={t("Search panes and actions")} aria-controls="palette-results" aria-activedescendant={itemCount ? `palette-item-${activeIndex}` : undefined} onKeyDown={onInputKeyDown} onChange={(event) => { setQuery(event.target.value); setSelection(NO_SELECTION); }} />
+        <input ref={inputRef} className="input flex-auto min-w-0 bg-transparent border-0 shadow-none px-0 rounded-sm focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)] [@media(pointer:coarse)]:h-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]" type="search" value={query} placeholder={t("Search panes and actions…")} aria-label={t("Search panes and actions")} aria-controls="palette-results" aria-activedescendant={itemCount ? `palette-item-${activeIndex}` : undefined} onKeyDown={onInputKeyDown} onChange={(event) => { setQuery(event.target.value); setSelection(NO_SELECTION); }} />
         <Button variant="icon" className="[&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)] [@media(pointer:coarse)]:w-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)]" aria-label={t("Close command palette")} title={t("Close command palette")} onClick={onClose}><X /></Button>
       </div>
       {!actionsOnly && folder === null && (
@@ -758,9 +759,12 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
                 key={status}
                 type="button"
                 role="radio"
-                className={cn(
-                  "palette-filter relative inline-flex flex-none items-center gap-1 h-[calc(var(--control-h)-var(--space-2))] px-2 bg-transparent border border-border rounded-pill text-text-dim text-meta font-medium tracking-[var(--tracking-caps)] uppercase whitespace-nowrap cursor-pointer transition-[background-color,border-color,color] duration-[var(--dur-fast)] ease-out data-[empty]:border-dashed active:bg-hover hover:bg-hover hover:text-text-strong aria-checked:font-[var(--fw-selected)] [@media(pointer:coarse)]:h-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]",
-                  PALETTE_FILTER_CHECKED[status] ?? PALETTE_FILTER_CHECKED_DEFAULT,
+                className={badgeClasses(
+                  cn(
+                    "palette-filter h-[calc(var(--control-h)-var(--space-2))] tracking-[var(--tracking-caps)] uppercase transition-[background-color,border-color,color] duration-[var(--dur-fast)] ease-out data-[empty]:border-dashed data-[empty]:border-border data-[empty]:bg-transparent active:bg-hover hover-fine:hover:bg-hover hover-fine:hover:text-text-strong aria-checked:font-[var(--fw-selected)] [@media(pointer:coarse)]:h-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]",
+                    PALETTE_FILTER_CHECKED[status] ?? PALETTE_FILTER_CHECKED_DEFAULT,
+                  ),
+                  { tone: "neutral", interactive: true },
                 )}
                 data-status={status}
                 aria-checked={filter === status}
@@ -842,29 +846,35 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
             </div>
           );
         })}
-        {(itemCount === 0 || listingFailed) && <p className="palette-empty my-6 mx-3 text-text-dim text-sm text-center" role="status">{emptyText}</p>}
-        {/* the empty list says what to do next (G-118): a query or a filter narrowed it, and both are a key away */}
-        {itemCount === 0 && folder === null && (text !== "" || filter !== "all") && <p className="palette-empty palette-empty-hint my-6 mx-3 text-text-dim text-sm text-center">{t(filter !== "all" ? "Try fewer words, or pick All above to search every pane." : "Try fewer words, or clear the search.")}</p>}
-        {listingFailed && (
-          <p className="palette-empty my-6 mx-3 text-text-dim text-sm text-center">
-            <Button className="[@media(pointer:coarse)]:h-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]" onClick={(event) => {
-              setBrowseAttempt((attempt) => attempt + 1);
-              // the button goes while the listing is asked again: a key or a mouse goes back to the search, a finger keeps its keyboard down
-              if (event.detail === 0 || !touch) inputRef.current?.focus();
-            }}>{t("Try again")}</Button>
-          </p>
+        {(itemCount === 0 || listingFailed) && (
+          <div className="py-8 px-3 flex flex-col items-center gap-1.5 text-center">
+            <p className="palette-empty m-0 text-text-dim text-sm" role="status">{emptyText}</p>
+            {/* the empty list says what to do next (G-118): a query or a filter narrowed it, and both are a key away */}
+            {itemCount === 0 && folder === null && (text !== "" || filter !== "all") && (
+              <p className="palette-empty palette-empty-hint m-0 text-text-dim text-meta">{t(filter !== "all" ? "Try fewer words, or pick All above to search every pane." : "Try fewer words, or clear the search.")}</p>
+            )}
+            {listingFailed && (
+              <p className="palette-empty m-0 mt-1 text-text-dim text-sm">
+                <Button className="[@media(pointer:coarse)]:h-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]" onClick={(event) => {
+                  setBrowseAttempt((attempt) => attempt + 1);
+                  // the button goes while the listing is asked again: a key or a mouse goes back to the search, a finger keeps its keyboard down
+                  if (event.detail === 0 || !touch) inputRef.current?.focus();
+                }}>{t("Try again")}</Button>
+              </p>
+            )}
+          </div>
         )}
       </div>
-      <footer className="palette-footer flex flex-none items-center gap-3 min-h-[var(--control-h)] px-3.5 py-2 bg-surface-chrome border-t border-border-hairline text-text-dim text-meta">
+      <footer className="palette-footer flex flex-none items-center gap-3 min-h-[var(--control-h)] px-3.5 py-2 bg-surface-well border-t border-border-hairline text-text-dim text-meta">
         <div className="palette-footer-where flex flex-auto flex-col min-w-0" aria-live="polite">
           {footerPlace && <span className="palette-footer-place truncate text-text font-medium" title={footerPlace}>{footerPlace}</span>}
           <span className="palette-footer-path truncate min-h-[calc(1em*var(--lh-base))] font-mono text-meta" title={footerPath || undefined}>{footerPath}</span>
         </div>
         <div className="palette-footer-keys [@media(min-width:641px)]:flex [@media(max-width:640px)]:hidden flex-none gap-3" aria-hidden="true">
-          <span className="palette-footer-key inline-flex items-center gap-1"><kbd className={KBD_CLS}>←</kbd><kbd className={KBD_CLS}>→</kbd>{t("Workspace")}</span>
-          <span className="palette-footer-key inline-flex items-center gap-1"><kbd className={KBD_CLS}>&gt;</kbd>{t("Actions")}</span>
-          <span className="palette-footer-key inline-flex items-center gap-1"><kbd className={KBD_CLS}>a</kbd><kbd className={KBD_CLS}>b</kbd><kbd className={KBD_CLS}>w</kbd><kbd className={KBD_CLS}>i</kbd><kbd className={KBD_CLS}>d</kbd>{t("Status filter")}</span>
-          <span className="palette-footer-key inline-flex items-center gap-1"><kbd className={KBD_CLS}>/</kbd>{t("Search")}</span>
+          <span className="palette-footer-key inline-flex items-center gap-1"><UiKbd className={KBD_CLS}>←</UiKbd><UiKbd className={KBD_CLS}>→</UiKbd>{t("Workspace")}</span>
+          <span className="palette-footer-key inline-flex items-center gap-1"><UiKbd className={KBD_CLS}>&gt;</UiKbd>{t("Actions")}</span>
+          <span className="palette-footer-key inline-flex items-center gap-1"><UiKbd className={KBD_CLS}>a</UiKbd><UiKbd className={KBD_CLS}>b</UiKbd><UiKbd className={KBD_CLS}>w</UiKbd><UiKbd className={KBD_CLS}>i</UiKbd><UiKbd className={KBD_CLS}>d</UiKbd>{t("Status filter")}</span>
+          <span className="palette-footer-key inline-flex items-center gap-1"><UiKbd className={KBD_CLS}>/</UiKbd>{t("Search")}</span>
         </div>
       </footer>
       </div>

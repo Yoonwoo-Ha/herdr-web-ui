@@ -17,7 +17,7 @@ export function LensToggle({ view, peek, terminalAttach, title, onToggle }: {
   // a Windows PC's live terminal is not there yet: the button says so, as the wide switch's pill does
   const soon = toTerminal && !terminalAttach;
   return (
-    <button type="button" className="icon-button is-outlined lens-toggle relative before:content-[''] before:absolute before:inset-[calc(-1*var(--hairline))]" data-view={shown}
+    <button type="button" className="icon-button lens-toggle relative rounded-sm border-transparent hover-fine:active:bg-hover hover-fine:active:border-transparent before:content-[''] before:absolute before:inset-[calc(-1*var(--hairline))]" data-view={shown}
       aria-label={soon ? `${label} · ${t("soon")}` : label}
       title={soon ? t("Live terminal: coming to Windows PCs once herdr can attach there") : title(label)}
       onPointerEnter={toTerminal ? undefined : loadChatView}

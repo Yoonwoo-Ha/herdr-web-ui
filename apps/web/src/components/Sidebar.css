@@ -253,7 +253,15 @@
 .sidebar-footer-settings svg { margin-inline: auto; }
 
 @media (pointer: coarse) {
-  .sidebar-shell { --side-row: var(--touch-target); --side-action: var(--touch-target); }
+  .sidebar-shell { --side-row: var(--touch-target); --side-action: var(--space-6); }
+  .sidebar-row-action { position: relative; }
+  .sidebar-row-action::before {
+    content: "";
+    position: absolute;
+    inset-block: min(0px, calc((100% - var(--touch-target)) / 2));
+    inset-inline: min(0px, calc((100% - var(--touch-target)) / 2));
+  }
+  .sidebar-lists-new { width: var(--touch-target); }
   .sidebar-footer-row > .sidebar-footer-settings { position: relative; }
   .sidebar-footer-row > .sidebar-footer-settings::before {
     content: "";
@@ -290,50 +298,80 @@
   padding: var(--space-2) var(--side-gutter) 0;
   container-type: inline-size;
 }
-.sidebar-lists-options { display: flex; flex: 1 1 auto; align-items: center; gap: var(--space-half); min-width: 0; }
-.sidebar-lists-option {
-  display: inline-flex;
-  flex: 0 1 auto;
+.sidebar-lists-options {
+  display: flex;
+  flex: 1 1 auto;
   align-items: center;
+  gap: var(--space-half);
+  min-width: 0;
+  padding: var(--space-half);
+  background: var(--segmented-track-bg);
+  border: var(--hairline) solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-inset);
+}
+.sidebar-lists-option {
+  position: relative;
+  display: inline-flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
   gap: var(--space-1-5);
   min-width: 0;
-  height: var(--side-row);
+  height: calc(var(--side-row) - var(--segmented-inset));
   padding: 0 var(--space-2);
   background: transparent;
   border: 0;
   border-radius: var(--radius-sm);
   color: var(--text-dim);
   font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   white-space: nowrap;
   cursor: pointer;
-  transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+  transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 .sidebar-lists-option > span:first-child { overflow: hidden; text-overflow: ellipsis; }
 @media (hover: hover) {
-  .sidebar-lists-option:hover:not([aria-pressed="true"]) { color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); }
+  .sidebar-lists-option:hover:not([aria-pressed="true"]) { color: var(--text); }
 }
 .sidebar-lists-option[aria-pressed="true"] {
   color: var(--text-strong);
   font-weight: var(--fw-selected);
-  background: color-mix(in srgb, var(--text) 9%, transparent);
-  box-shadow: var(--surface-highlight);
+  background: var(--segmented-chosen-bg);
+  box-shadow: var(--shadow-thumb);
 }
-.sidebar-lists-option:focus-visible { outline-offset: calc(var(--ring-offset) * -1); }
+@media (prefers-contrast: more) {
+  .sidebar-lists-option[aria-pressed="true"] {
+    box-shadow: inset 0 0 0 var(--hairline) var(--text);
+  }
+}
+.sidebar-lists-option:focus-visible { outline-offset: var(--ring-inset-offset); }
 .sidebar-lists-count {
   flex: none;
   min-width: calc(var(--space-4) + var(--space-1));
   padding: 0 var(--space-1);
-  border: var(--hairline) solid var(--border);
-  border-radius: var(--radius-sm);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
   color: var(--text-dim);
   font-size: var(--fs-meta);
-  font-weight: normal;
+  font-weight: var(--fw-medium);
   line-height: calc(var(--space-4) + var(--space-half));
   text-align: center;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: var(--font-numeric);
+}
+.sidebar-lists-option[aria-pressed="true"] .sidebar-lists-count {
+  background: var(--switch-track-bg);
+  color: var(--text);
 }
 @media (pointer: coarse) {
-  .sidebar-lists-option { min-width: var(--touch-target); justify-content: center; }
+  .sidebar-lists-option { min-width: var(--touch-target); }
+  .sidebar-lists-option::before {
+    content: "";
+    position: absolute;
+    inset-block: min(0px, calc((100% - var(--touch-target)) / 2));
+    inset-inline: 0;
+  }
 }
 @container (max-width: 300px) {
   .sidebar-lists-option { gap: var(--space-1); padding: 0 var(--space-1-5); }

@@ -22,8 +22,8 @@ function WrapPreview({ wrap }: { wrap: boolean }) {
     <span
       className={
         wrap
-          ? "settings-wrap-preview is-wrapped relative block w-[88px] h-[30px] py-[2px] px-1 overflow-hidden border border-border rounded-sm bg-bg text-[9px] leading-[12px] whitespace-pre-wrap [overflow-wrap:anywhere]"
-          : "settings-wrap-preview relative block w-[88px] h-[30px] py-[2px] px-1 overflow-hidden border border-border rounded-sm bg-bg text-[9px] leading-[12px] whitespace-pre after:content-[''] after:absolute after:inset-y-0 after:right-0 after:w-[18px] after:bg-[linear-gradient(to_right,transparent,var(--bg))]"
+          ? "settings-wrap-preview is-wrapped relative block w-[88px] h-[30px] py-[var(--space-half)] px-1 overflow-hidden border border-border-hairline rounded-sm bg-surface-well text-2xs leading-[var(--lh-tight)] whitespace-pre-wrap [overflow-wrap:anywhere]"
+          : "settings-wrap-preview relative block w-[88px] h-[30px] py-[var(--space-half)] px-1 overflow-hidden border border-border-hairline rounded-sm bg-surface-well text-2xs leading-[var(--lh-tight)] whitespace-pre after:content-[''] after:absolute after:inset-y-0 after:right-0 after:w-[18px] after:bg-[linear-gradient(to_right,transparent,var(--surface-well))]"
       }
     >
       <code>{WRAP_PREVIEW_CODE}</code>

@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { useLocale, useT, type Translate } from "../lib/i18n.ts";
 import type { RelayNoticeInfo } from "../lib/relayNotice.ts";
 
-import "./LanExposureNotice.css";
+import "./UpdateControls.css";
 
 export function relayNoticeText(t: Translate, notice: RelayNoticeInfo, locale?: string): { text: string; actionLabel: string } {
   switch (notice.kind) {
@@ -44,7 +44,7 @@ export function RelayNotice({ notice, onOpen, onDismiss }: { notice: RelayNotice
   return (
     <div className="update-notice" role="status" data-testid="relay-notice" data-relay-notice={notice.kind}>
       <span>{text}</span>
-      <div className="lan-exposure-actions">
+      <div className="notice-actions">
         <button type="button" className="btn" onClick={onOpen}>{actionLabel}</button>
         <button type="button" className="icon-button update-notice-dismiss" aria-label={t("Dismiss")} title={t("Dismiss")} onClick={onDismiss}><X /></button>
       </div>

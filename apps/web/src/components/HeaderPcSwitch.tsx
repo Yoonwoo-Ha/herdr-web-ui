@@ -82,7 +82,7 @@ export function HeaderPcSwitch({ name, className, machines, listed = machines, s
         type="button"
         className={cn(
           className,
-          "pc-switch inline-flex items-center gap-[var(--space-1)] min-w-0 max-w-full p-0 border-0 bg-transparent text-inherit cursor-pointer focus-visible:rounded-sm focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]",
+          "pc-switch inline-flex items-center gap-[var(--space-1)] min-w-0 max-w-full py-0 px-[var(--space-1-5)] -mx-[var(--space-1-5)] border-0 rounded-sm bg-transparent text-inherit cursor-pointer transition-[background-color] duration-[var(--dur-fast)] ease-out motion-reduce:transition-none hover-fine:hover:bg-[var(--tab-hover-bg)] focus-visible:rounded-sm focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]",
         )}
         aria-haspopup={sheet ? "dialog" : "menu"}
         aria-expanded={open}

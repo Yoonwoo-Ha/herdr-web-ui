@@ -5,11 +5,17 @@ import { SHEET_HISTORY_KEY } from "../../lib/historyKeys.ts";
 import { openPage, type Page } from "../../lib/page.fixture.ts";
 import { PANE_COVER_SELECTOR } from "../../lib/panePresentation.ts";
 import * as sheetHistory from "../../lib/sheetHistory.ts";
+import { UiBadge } from "./Badge.tsx";
 import { Button } from "./Button.tsx";
 import { cn } from "./cn.ts";
-import { Field, FieldError, FieldHint, FieldLabel, Input, Select } from "./Field.tsx";
-import { UiMenu, UiMenuContent, UiMenuItem, UiMenuTrigger } from "./Menu.tsx";
+import { Field, FieldError, FieldHint, FieldLabel, Input, Select, UiTextarea } from "./Field.tsx";
+import { UiFrame, UiFrameDescription, UiFrameFooter, UiFrameHeader, UiFramePanel, UiFrameTitle } from "./Frame.tsx";
+import { UiKbd } from "./Kbd.tsx";
+import { UiMenu, UiMenuCheckboxItem, UiMenuContent, UiMenuGroup, UiMenuGroupLabel, UiMenuItem, UiMenuSeparator, UiMenuShortcut, UiMenuTrigger } from "./Menu.tsx";
+import { clampMeterPercent, UiMeter, UiMeterBar } from "./Meter.tsx";
 import { UiPopover, UiPopoverContent, UiPopoverTrigger } from "./Popover.tsx";
+import { segmentedClasses } from "./segmented.ts";
+import { UiSegmentedControl, UiSegmentedItem } from "./SegmentedControl.tsx";
 import { UiSwitch } from "./Switch.tsx";
 import { UiTabs, UiTabsList, UiTabsPanel, UiTabsTab } from "./Tabs.tsx";
 import { UiTooltip, UiTooltipContent, UiTooltipProvider, UiTooltipTrigger } from "./Tooltip.tsx";
@@ -360,15 +366,138 @@ describe("ui primitives", () => {
     }
   });
 
-  it("UiTooltip renders controlled open content", async () => {
+  it("UiTooltip renders controlled open content and optional shortcut", async () => {
     await page.render(
       <UiTooltipProvider>
         <UiTooltip open>
           <UiTooltipTrigger>Hover me</UiTooltipTrigger>
-          <UiTooltipContent>Shortcut hint</UiTooltipContent>
+          <UiTooltipContent shortcut="⌘K">Shortcut hint</UiTooltipContent>
         </UiTooltip>
       </UiTooltipProvider>,
     );
     expect(document.body.textContent).toContain("Shortcut hint");
+    expect(document.querySelector("kbd")?.textContent).toBe("⌘K");
+  });
+
+  it("Button drops control shadow from primary, supports size variants and loading spinner", async () => {
+    await page.render(
+      <div>
+        <Button variant="primary">Submit</Button>
+        <Button size="bar">Bar</Button>
+        <Button size="sm" loading>Saving</Button>
+      </div>,
+    );
+    const [primary, bar, loadingBtn] = [...document.querySelectorAll<HTMLButtonElement>("button")];
+    expect(primary!.className).toContain("shadow-none");
+    expect(primary!.className).not.toContain("shadow-control");
+    expect(bar!.className).toContain("h-[var(--bar-control-h)]");
+    expect(loadingBtn!.disabled).toBe(true);
+    expect(loadingBtn!.getAttribute("aria-busy")).toBe("true");
+    expect(loadingBtn!.hasAttribute("data-loading")).toBe(true);
+    expect(loadingBtn!.className).toContain("opacity-0");
+    expect(loadingBtn!.className).not.toContain("invisible");
+    expect(loadingBtn!.querySelector("[data-button-spinner]")).not.toBeNull();
+    expect(loadingBtn!.querySelector("svg")).toBeNull();
+    const seg = segmentedClasses();
+    expect(seg).toContain("[&>button[aria-pressed='true']]:bg-[var(--segmented-pill-bg)]");
+    expect(seg).toContain("[&>button[aria-checked='true']]:bg-[var(--segmented-pill-bg)]");
+    expect(seg).toContain("[&>button[aria-selected='true']]:bg-[var(--segmented-pill-bg)]");
+  });
+
+  it("UiFrame, UiBadge, UiKbd, UiTextarea and UiSegmentedControl render expected structure and tokens", async () => {
+    await page.render(
+      <div>
+        <UiFrame radius="xl">
+          <UiFrameHeader>
+            <UiFrameTitle>Usage</UiFrameTitle>
+            <UiFrameDescription>Account quotas</UiFrameDescription>
+          </UiFrameHeader>
+          <UiFramePanel padded>
+            <UiBadge tone="success">Active</UiBadge>
+            <UiBadge tone="meta" size="compact" radius="sm">Draft</UiBadge>
+            <UiKbd>Esc</UiKbd>
+            <Field>
+              <FieldLabel>Notes</FieldLabel>
+              <UiTextarea defaultValue="hello" aria-invalid="true" />
+            </Field>
+          </UiFramePanel>
+          <UiFrameFooter>Updated 1m ago</UiFrameFooter>
+        </UiFrame>
+        <UiSegmentedControl role="radiogroup" size="sm" aria-label="Sort">
+          <UiSegmentedItem active selectionMode="checked">Name</UiSegmentedItem>
+          <UiSegmentedItem active={false} selectionMode="checked">Usage</UiSegmentedItem>
+        </UiSegmentedControl>
+      </div>,
+    );
+    expect(document.querySelector(".bg-surface-well")).not.toBeNull();
+    expect(document.querySelector(".bg-surface-frame-panel")).not.toBeNull();
+    expect(document.querySelector("kbd")?.textContent).toBe("Esc");
+    expect(document.querySelector<HTMLTextAreaElement>("textarea.input")?.value).toBe("hello");
+    const radios = [...document.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+    expect(radios.map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false"]);
+  });
+
+  it("UiMeter and UiMeterBar apply CodexBar edge rounding and aria meter semantics", async () => {
+    expect(clampMeterPercent(0.4)).toBe(0);
+    expect(clampMeterPercent(0.5)).toBe(0.5);
+    expect(clampMeterPercent(50)).toBe(50);
+    expect(clampMeterPercent(99.5)).toBe(100);
+    expect(clampMeterPercent(120)).toBe(100);
+    expect(clampMeterPercent(Number.NaN)).toBe(0);
+
+    await page.render(
+      <div>
+        <UiMeter value={72} tone="warn" label="5h window" valueLabel="72%" />
+        <UiMeterBar value={0.3} label="Idle disk" />
+        <UiMeterBar value={99.7} tone="danger" label="Full disk" />
+      </div>,
+    );
+    const meters = [...document.querySelectorAll<HTMLElement>('[role="meter"]')];
+    expect(meters).toHaveLength(3);
+    expect(meters[1]!.querySelector("span")!.style.width).toBe("0%");
+    expect(meters[2]!.querySelector("span")!.style.width).toBe("100%");
+  });
+
+  it("UiMenu exports separator, group, group label, checkbox item, shortcut and danger tone", async () => {
+    const toggled: boolean[] = [];
+    await page.render(
+      <UiMenu open>
+        <UiMenuTrigger>More</UiMenuTrigger>
+        <UiMenuContent>
+          <UiMenuGroup>
+            <UiMenuGroupLabel>View</UiMenuGroupLabel>
+            <UiMenuCheckboxItem checked={false} onCheckedChange={(next) => { toggled.push(next); }}>
+              Wrap lines
+              <UiMenuShortcut>⌘W</UiMenuShortcut>
+            </UiMenuCheckboxItem>
+          </UiMenuGroup>
+          <UiMenuSeparator />
+          <UiMenuItem tone="danger">Delete</UiMenuItem>
+        </UiMenuContent>
+      </UiMenu>,
+    );
+    expect(document.querySelector('[role="separator"]')).not.toBeNull();
+    expect(document.querySelector(".menu-heading")?.textContent).toBe("View");
+    const danger = [...document.querySelectorAll<HTMLButtonElement>(".menu-item")].at(-1)!;
+    expect(danger.className).toContain("text-status-blocked");
+    const checkbox = document.querySelector<HTMLButtonElement>('[role="menuitemcheckbox"]')!;
+    await act(async () => { checkbox.click(); });
+    expect(toggled).toEqual([true]);
+  });
+
+  it("UiTabs supports chrome and segmented variants via UiTabsList context", async () => {
+    await page.render(
+      <UiTabs defaultValue="one">
+        <UiTabsList variant="segmented">
+          <UiTabsTab value="one">One</UiTabsTab>
+          <UiTabsTab value="two">Two</UiTabsTab>
+        </UiTabsList>
+        <UiTabsPanel value="one">First</UiTabsPanel>
+      </UiTabs>,
+    );
+    const list = document.querySelector<HTMLElement>('[role="tablist"]')!;
+    const tab = document.querySelector<HTMLElement>('[role="tab"]')!;
+    expect(list.className).toContain("bg-segmented-track");
+    expect(tab.className).toContain("aria-selected:shadow-thumb");
   });
 });

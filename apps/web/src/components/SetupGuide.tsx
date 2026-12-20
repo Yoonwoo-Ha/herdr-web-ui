@@ -213,7 +213,7 @@ function SetupGuidePopup({ hidden, onClose, firstFocus, surfaceRef, children }: 
         ref={setSurface}
         initialFocus={false}
         finalFocus={false}
-        className="modal setup-dialog flex flex-col overflow-hidden rounded-xl border border-border bg-panel shadow-menu max-[640px]:rounded-b-none w-[min(100%,1200px)] min-[641px]:h-auto min-[641px]:min-h-[min(100%,440px)] min-[641px]:max-h-[min(100%,675px)] focus:outline-none"
+        className="modal setup-dialog flex flex-col overflow-hidden rounded-xl border border-border-hairline-active bg-panel shadow-dialog max-[640px]:rounded-b-none w-[min(100%,1200px)] min-[641px]:h-auto min-[641px]:min-h-[min(100%,440px)] min-[641px]:max-h-[min(100%,675px)] focus:outline-none"
         render={(popupProps) => (
           // stepped aside (hidden) it is no dialog: the app's checks for an open modal (typing, the drawer, Escape) must not
           // find it, as the drawer and the docked WebPanel drop theirs
@@ -605,7 +605,7 @@ function StepList({ page, agent }: { page: GuidePage; agent: boolean }) {
           const isDone = done(step, index);
           const isCurrent = !isDone && index === at;
           return (
-            <li key={step} className={cn("h-[3px] rounded-[2px]", isCurrent ? "is-current w-[40px] bg-text-strong" : isDone ? "is-done w-[28px] bg-text-dim" : "w-[28px] bg-border")} aria-current={index === at ? "step" : undefined}>
+            <li key={step} className={cn("h-[var(--relay-step-bar)] rounded-pill", isCurrent ? "is-current w-10 bg-primary" : isDone ? "is-done w-7 bg-text-dim" : "w-7 bg-switch-track shadow-inset")} aria-current={index === at ? "step" : undefined}>
               <span className="visually-hidden">{labels[step]}</span>
             </li>
           );

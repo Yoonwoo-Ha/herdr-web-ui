@@ -6,7 +6,9 @@ import type { NativeTask } from "../../../../packages/protocol/native-task.ts";
 import { createWebOvisClient, type OvisClient } from "../lib/fap/link.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { getTransport, type Transport } from "../lib/transport.ts";
+import { badgeClasses, type BadgeTone } from "./ui/Badge.tsx";
 import { cn } from "./ui/cn.ts";
+import { UiFrame, UiFramePanel } from "./ui/Frame.tsx";
 
 export interface FapTaskTreeProps {
   readonly workspaceId: string;
@@ -62,7 +64,7 @@ function taskStatus(task: NativeTask, t: Translate) {
   }
 }
 
-const control = "inline-flex items-center justify-center gap-1 min-h-[var(--control-h)] pointer-coarse:min-h-[var(--touch-target-header)] px-2 text-xs font-medium text-text-strong border border-border-strong rounded-sm bg-elevated hover:enabled:bg-hover disabled:opacity-55 cursor-pointer disabled:cursor-not-allowed";
+const control = "btn gap-1 px-2 text-xs";
 
 function canStop(task: NativeTask): boolean {
   if (task.report) return false;
@@ -104,16 +106,14 @@ function TaskBranch({ node, actions }: { node: Branch; actions: Actions }) {
   const attention = task.waiting || task.state === "needs_terminal" || task.state === "failed" ||
     report?.outcome === "blocked" || report?.outcome === "failed";
   const complete = report?.outcome === "completed" || task.state === "done";
+  const statusTone: BadgeTone = attention ? "danger" : complete ? "success" : task.state === "working" ? "info" : "neutral";
   return (
     <li className="min-w-0" data-task-id={task.id}>
-      <div className="flex flex-col gap-1 rounded-md border border-border bg-panel px-3 py-2">
+      <div className="flex flex-col gap-1 px-3 py-2.5">
         <div className="flex min-w-0 items-center flex-wrap gap-2">
           <strong className="text-text-strong [overflow-wrap:anywhere]">{agentDisplayName(task.agent)}</strong>
-          <span className="text-text-dim text-xs">{borrowed ? t("Shared with FAP") : fap ? t("Background") : t("Terminal")}</span>
-          <span className={cn("rounded-pill text-xs px-2 py-0.5",
-            attention ? "text-status-blocked bg-status-blocked-tint" :
-              complete ? "text-status-done bg-status-done-tint" :
-              task.state === "working" ? "text-status-working bg-status-working-tint" : "text-text-dim bg-elevated")}>
+          <span className="text-text-dim text-meta">{borrowed ? t("Shared with FAP") : fap ? t("Background") : t("Terminal")}</span>
+          <span className={badgeClasses("fap-task-status max-w-full [&.fap-task-status]:whitespace-normal [&.fap-task-status]:shrink [overflow-wrap:anywhere]", { tone: statusTone })}>
             {taskStatus(task, t)}
           </span>
           <div className="flex flex-wrap gap-2 ml-auto">
@@ -130,23 +130,23 @@ function TaskBranch({ node, actions }: { node: Branch; actions: Actions }) {
             )}
           </div>
         </div>
-        <div className="text-text-dim font-mono text-xs truncate" title={task.id}>
+        <div className="text-text-dim font-mono text-meta truncate" title={task.id}>
           {task.from} {target && <>→ {target}</>} · {task.id}
         </div>
-        {fap && task.surface && <div className="text-xs text-text-dim [overflow-wrap:anywhere]">{task.surface}{task.permission && <> · {task.permission}</>}</div>}
-        {actions.failed.has(task.id) && <p role="alert" className="m-0 text-xs text-status-blocked">{t("The change was not confirmed. Refresh to check this task.")}</p>}
+        {fap && task.surface && <div className="text-meta text-text-dim [overflow-wrap:anywhere]">{task.surface}{task.permission && <> · {task.permission}</>}</div>}
+        {actions.failed.has(task.id) && <p role="alert" className="m-0 text-meta text-status-blocked">{t("The change was not confirmed. Refresh to check this task.")}</p>}
         {stopping && actions.stop && (
-          <div className="flex flex-wrap items-center gap-2 mt-1 text-xs">
+          <div className="flex flex-wrap items-center gap-2 mt-1 text-meta">
             <span className="flex-auto">{borrowed ? t("Return control to the terminal? Work already sent may continue.") : !fap ? t("Stop waiting for this task? The agent and its tab will stay open.")
               : t("Remove this request from the queue or interrupt it if running? The conversation will stay open.")}</span>
             <button type="button" className={control} disabled={actions.busy} onClick={() => actions.request(null)}>{t("Cancel")}</button>
-            <button type="button" className={cn(control, "text-status-blocked")} disabled={actions.busy} onClick={() => actions.stop?.(task)}>{stopLabel}</button>
+            <button type="button" className={cn(control, "btn-danger")} disabled={actions.busy} onClick={() => actions.stop?.(task)}>{stopLabel}</button>
           </div>
         )}
         {report && (
           <details className="min-w-0 text-sm">
-            <summary className="text-accent cursor-pointer text-xs py-1">{t("View worker report")}</summary>
-            <div className="max-h-56 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
+            <summary className="text-accent cursor-pointer text-meta py-1">{t("View worker report")}</summary>
+            <div className="max-h-56 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded-sm bg-surface-well p-2">
               <p className="my-1">{report.summary}</p>
               {report.artifacts.map((path, index) => <code className="block text-text-dim" key={index}>{path}</code>)}
             </div>
@@ -154,7 +154,7 @@ function TaskBranch({ node, actions }: { node: Branch; actions: Actions }) {
         )}
       </div>
       {children.length > 0 && (
-        <ul className="flex flex-col gap-2 list-none m-0 mt-2 ml-1 pl-2 border-l border-border-strong">
+        <ul className="flex flex-col divide-y divide-border-hairline list-none m-0 mb-2 ml-3 pl-2 border-l border-border-hairline-active">
           {children.map(child => <TaskBranch key={child.task.id} node={child} actions={actions} />)}
         </ul>
       )}
@@ -296,25 +296,30 @@ function WorkspaceTasks({ workspaceId, transport = getTransport(), owner, onThre
   };
   return (
     <section aria-label={t("Delegated tasks")} className="flex flex-col min-h-0 h-full min-w-0 text-sm text-text bg-bg">
-      <header className="flex items-center justify-between gap-2 bg-panel px-3 py-2 border-b border-border">
-        <h2 className="text-sm font-semibold text-text-strong m-0">
-          {t("Delegated tasks")} {!loading && tasks.length > 0 && <span className="text-text-dim">{tasks.length}</span>}
+      <header className="flex items-center justify-between gap-2 bg-panel px-3 py-2 border-b border-border-hairline">
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-text-strong m-0">
+          <span>{t("Delegated tasks")}</span>
+          {!loading && tasks.length > 0 && <span className={badgeClasses("font-mono tabular-nums", { tone: "neutral" })}>{tasks.length}</span>}
         </h2>
         <button type="button" className={control} disabled={actions.busy} onClick={() => setAttempt(value => value + 1)}>
           <RefreshCw aria-hidden="true" size={14} />{t("Refresh")}
         </button>
       </header>
       <div className="min-h-0 overflow-y-auto p-3">
-        {failed && <p role="alert" className="text-danger-text bg-danger-tint p-2 rounded-md">
+        {failed && <p role="alert" className="rounded-md border border-[color-mix(in_srgb,var(--status-blocked)_28%,transparent)] bg-danger-tint p-2.5 text-danger-text">
           {failed === "pane" ? t("Worker terminal unavailable") :
             failed === "open" ? t("This agent is unavailable on the current host.") : t("Refresh and try again.")}
         </p>}
         {loading && <p role="status" className="text-text-dim">{t("Loading…")}</p>}
         {!loading && !failed && !tasks.length && <p role="status" className="text-text-dim">{t("No delegated tasks in this workspace.")}</p>}
         {!!tasks.length && (
-          <ul aria-busy={loading} className="flex flex-col list-none gap-2 m-0 p-0 max-w-[760px]">
-            {branches(tasks).map(node => <TaskBranch key={node.task.id} node={node} actions={actions} />)}
-          </ul>
+          <UiFrame className="max-w-[760px]">
+            <UiFramePanel className="overflow-hidden">
+              <ul aria-busy={loading} className="flex flex-col divide-y divide-border-hairline list-none m-0 p-0">
+                {branches(tasks).map(node => <TaskBranch key={node.task.id} node={node} actions={actions} />)}
+              </ul>
+            </UiFramePanel>
+          </UiFrame>
         )}
       </div>
     </section>

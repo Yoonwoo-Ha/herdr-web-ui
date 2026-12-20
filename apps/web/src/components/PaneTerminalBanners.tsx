@@ -8,6 +8,7 @@ import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
 import { useOwnPcRow } from "./PagePcs.tsx";
 import { pcWordText } from "./relayPcState.tsx";
 import { StoppedPaneBanner } from "./StoppedSessionsNotice.tsx";
+import { Button } from "./ui/Button.tsx";
 
 function TerminalInputStatus({ waiting, resumeHeld, showPcFailure }: { waiting: boolean; resumeHeld: boolean; showPcFailure: boolean }) {
   const t = useT();
@@ -19,9 +20,9 @@ function TerminalInputStatus({ waiting, resumeHeld, showPcFailure }: { waiting: 
         : waiting ? t("Waiting for terminal input…")
           : null,
   );
-  return <div className={!failed && words === null ? "visually-hidden" : "terminal-banner"}>
+  return <div className={!failed && words === null ? "visually-hidden" : failed?.retryOpen ? "terminal-banner terminal-banner-interactive" : "terminal-banner"}>
     <span role="status" aria-live="polite">{words}</span>
-    {failed?.retryOpen && <button type="button" className="btn terminal-banner-action" onClick={failed.retryOpen}>{t("Check again")}</button>}
+    {failed?.retryOpen && <Button size="bar" className="terminal-banner-action" onClick={failed.retryOpen}>{t("Check again")}</Button>}
   </div>;
 }
 
@@ -94,26 +95,26 @@ export function PaneTerminalBanners({ paneId, chatView, presented, shown, notice
       <div className="terminal-banners">
         {paneId !== null && !observing && <StoppedPaneBanner paneId={paneId} />}
         {paneId !== null && held && !noticesDocked && (
-          <div className="terminal-banner terminal-banner-warning" role="status">
+          <div className="terminal-banner terminal-banner-interactive terminal-banner-warning" role="status">
             <span>{t("Another app has this pane open. It connects here as soon as that app lets go.")}</span>
             {!observing && canTakeOver && (
-               <button type="button" className="btn terminal-banner-action" title={t("Take this pane from another web app or terminal attach. That connection will close.")} onClick={() => { if (paneId !== null) onOpenHere(paneId); }}>{t("Open here")}</button>
+               <Button size="bar" className="terminal-banner-action" title={t("Take this pane from another web app or terminal attach. That connection will close.")} onClick={() => { if (paneId !== null) onOpenHere(paneId); }}>{t("Open here")}</Button>
             )}
           </div>
         )}
         {paneId !== null && !chatView && unsupported && (
-          <div className="terminal-banner terminal-banner-soon" role="status">
+          <div className="terminal-banner terminal-banner-interactive terminal-banner-soon" role="status">
             <span>{t("Live terminal is coming to Windows PCs: herdr cannot attach a terminal there yet. The chat lens works now.")}</span>
           </div>
         )}
         {/* hidden cached tabs and zoomed-out split siblings share the socket's 4008 state; only visible panes draw the banner */}
         {presented && shown && paneId !== null && outputError && !noticesDocked && (
-          <div className="terminal-banner terminal-banner-warning terminal-banner-output-error" role="status">
+          <div className="terminal-banner terminal-banner-interactive terminal-banner-warning terminal-banner-output-error" role="status">
             <span>{outputError}</span>
-            <button type="button" className="btn" onClick={() => reattachRef.current()}>{t("Reconnect")}</button>
+            <Button size="bar" className="terminal-banner-action" onClick={() => reattachRef.current()}>{t("Reconnect")}</Button>
           </div>
         )}
-        {!chatView && inputError && <div className="terminal-banner" role="status">{inputError}<button type="button" className="btn terminal-banner-action" onClick={() => setInputError(null)}>{t("Dismiss")}</button></div>}
+        {!chatView && inputError && <div className="terminal-banner terminal-banner-interactive" role="status"><span>{inputError}</span><Button size="bar" className="terminal-banner-action" onClick={() => setInputError(null)}>{t("Dismiss")}</Button></div>}
         <TerminalInputStatus waiting={paneId !== null && !chatView && !observing && connected && !inputReady && !held && !ended && !released}
           resumeHeld={paneId !== null && !chatView && !observing && connected && !held && !ended && !released && resumeHeld}
           showPcFailure={presented && shown && !inputReady && !held && !released} />
@@ -130,7 +131,7 @@ export function PaneTerminalBanners({ paneId, chatView, presented, shown, notice
           </div>
         )}
         {paneId !== null && peek !== null && (
-          <div className="terminal-banner terminal-banner-command" role="status">
+          <div className="terminal-banner terminal-banner-interactive terminal-banner-command" role="status">
             <span className="terminal-command-label">
               <SquareTerminal aria-hidden="true" />
               <span className="terminal-command-words">
@@ -139,13 +140,13 @@ export function PaneTerminalBanners({ paneId, chatView, presented, shown, notice
               </span>
             </span>
             <span className="terminal-command-actions">
-              <button type="button" className="btn btn-ghost" onClick={() => onEndPeek?.(peek)}><ArrowLeft aria-hidden="true" />{t("Back to Chat")}</button>
-              {onOpenTerminal && <button type="button" className="btn btn-ghost" onClick={onOpenTerminal}>{t("Keep Terminal")}</button>}
+              <Button variant="ghost" size="bar" onClick={() => onEndPeek?.(peek)}><ArrowLeft aria-hidden="true" />{t("Back to Chat")}</Button>
+              {onOpenTerminal && <Button variant="ghost" size="bar" onClick={onOpenTerminal}>{t("Keep Terminal")}</Button>}
             </span>
           </div>
         )}
         {paneId !== null && !ended && connected && !draftIsEmpty(draft) && !noticesDocked && (
-          <div className="terminal-banner terminal-banner-draft" role="status">
+          <div className="terminal-banner terminal-banner-interactive terminal-banner-draft" role="status">
             <span className="visually-hidden">{t("Input held:")}</span>
             {draft.text.length > 0 && <code className="draft-text" title={draft.text}>{draft.text}</code>}
             <span className="draft-actions">

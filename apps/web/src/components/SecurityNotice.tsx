@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { TriangleAlert } from "lucide-react";
 
 import { LOCAL_MACHINE, type Machine } from "../../../../packages/protocol/machines.ts";
 import { securityNoticeSeen } from "../lib/api.ts";
@@ -7,8 +8,8 @@ import { useT } from "../lib/i18n.ts";
 import { currentOtherPcs, otherPcServer, useOtherPcSecurity } from "../lib/relay/otherPcs.ts";
 import { getTransport } from "../lib/transport.ts";
 
-import "./LanExposureNotice.css";
 import "./SecurityNotice.css";
+import "./UpdateControls.css";
 import { Button } from "./ui/Button.tsx";
 import { UiTooltip, UiTooltipContent, UiTooltipProvider, UiTooltipTrigger } from "./ui/Tooltip.tsx";
 
@@ -58,7 +59,7 @@ export function SecurityNotice({ machineId, pc, row }: { readonly machineId: str
             <UiTooltipContent>{quiet.words}</UiTooltipContent>
           </UiTooltip>
         </UiTooltipProvider>
-        <div className="lan-exposure-actions">
+        <div className="notice-actions">
           <Button className="pointer-coarse:[&.btn]:min-h-[var(--touch-target)]" onClick={() => { dismissedRows.add(quiet.key); dismissedNow((count) => count + 1); }}>{t("OK")}</Button>
         </div>
       </div>
@@ -85,7 +86,8 @@ export function SecurityNotice({ machineId, pc, row }: { readonly machineId: str
     : t("Security downgraded: {name} turned its stronger encryption off.", { name });
   const line = notice === "pc_older" ? text : t("{name} turned off stronger encryption.", { name });
   return (
-    <div className="update-notice is-security flex-nowrap" role="alert" data-testid="security-notice" data-security-notice={notice}>
+    <div className="update-notice is-security is-warning flex-nowrap" role="alert" data-testid="security-notice" data-security-notice={notice}>
+      <TriangleAlert className="flex-none w-[var(--icon-size-md)] h-[var(--icon-size-md)] text-notice" aria-hidden="true" />
       <UiTooltipProvider>
         <UiTooltip>
           <UiTooltipTrigger render={<span className="security-notice-text min-w-0 overflow-hidden text-ellipsis whitespace-nowrap" title={text} aria-hidden={line === text ? undefined : "true"} />}>{line}</UiTooltipTrigger>
@@ -93,7 +95,7 @@ export function SecurityNotice({ machineId, pc, row }: { readonly machineId: str
         </UiTooltip>
       </UiTooltipProvider>
       {line !== text && <span className="visually-hidden">{text}</span>}
-      <div className="lan-exposure-actions">
+      <div className="notice-actions">
         <Button className="pointer-coarse:[&.btn]:min-h-[var(--touch-target)]" onClick={ok}>{t("OK")}</Button>
       </div>
     </div>

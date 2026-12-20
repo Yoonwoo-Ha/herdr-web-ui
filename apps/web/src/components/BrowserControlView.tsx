@@ -82,8 +82,16 @@ export function BrowserControlView({ state, onInput, onHandBack }: BrowserContro
           them beside another: what was last done goes under the sentence once less than a short phrase's width is left
           beside it, the button goes under them rather than out of the panel, and the sentence itself breaks only once
           it has a line to itself. */}
-      <div className="browser-control-status flex flex-none flex-wrap items-center gap-x-[var(--space-2)] gap-y-[var(--space-1)] border-b border-border px-[var(--space-3)] py-[var(--space-2)] text-sm" role="status">
-        <span className={cn("browser-control-holder min-w-0 font-medium", person ? "text-text-strong" : "text-accent")}>
+      <div className={cn(
+        "browser-control-status flex flex-none flex-wrap items-center gap-x-[var(--space-2)] gap-y-[var(--space-1)] border-b border-border-hairline px-[var(--space-3)] py-[var(--space-2)] text-sm",
+        person ? "bg-elevated" : "bg-status-working-tint",
+      )} role="status">
+        <span className={cn(
+          "browser-control-holder min-w-0 font-medium",
+          person
+            ? "text-text-strong"
+            : "text-status-working before:content-[''] before:inline-block before:w-[var(--dot-size-sm)] before:h-[var(--dot-size-sm)] before:rounded-pill before:bg-status-working before:me-[var(--space-1-5)] before:align-middle",
+        )}>
           {person ? t("You have this page. The agent waits.") : t("An agent is using this page")}
         </span>
         {done !== null && <span className="browser-control-action min-w-0 flex-[1_1_8rem] truncate text-text-dim" title={done}>{done}</span>}

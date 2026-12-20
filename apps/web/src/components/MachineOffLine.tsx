@@ -92,7 +92,7 @@ export function MachineOffLine({ word, reason, nextStep = null, title, retryAt, 
         {nextStep !== null && <span className="machine-state-next text-text">{nextStep}</span>}
       </p>
       {/* outside the status: read when the reader comes to it, not out loud every second */}
-      {retryIn !== null && <p className="machine-state-detail machine-retry-in m-0 block overflow-visible text-xs leading-[var(--lh-base)] wrap-anywhere text-text-dim select-text [-webkit-touch-callout:default]">{t("Trying again in {n} s", { n: retryIn })}</p>}
+      {retryIn !== null && <p className="machine-state-detail machine-retry-in m-0 block overflow-visible text-xs tabular-nums leading-[var(--lh-base)] wrap-anywhere text-text-dim select-text [-webkit-touch-callout:default]">{t("Trying again in {n} s", { n: retryIn })}</p>}
     </div>
     {onCheck !== undefined && <button ref={button} type="button" className="btn machine-recheck flex-none aria-disabled:cursor-default aria-disabled:opacity-55 hover:aria-disabled:bg-elevated" aria-disabled={checking || undefined} aria-busy={checking || undefined} onClick={() => { if (!checking) onCheck(); }}>{t(checking ? "Checking…" : "Check again")}</button>}
     {/* a removed PC: its one way back (PagePcs.addBack) */}

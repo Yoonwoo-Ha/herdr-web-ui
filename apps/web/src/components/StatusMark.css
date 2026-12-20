@@ -17,7 +17,8 @@
   background: transparent;
 }
 
-[data-status="done"] > .sidebar-status-dot {
+/* Fallback L-shape only for raw empty `.sidebar-status-dot` (SetupGuide.tsx); StatusMark renders a crisp Check icon. */
+[data-status="done"] > .sidebar-status-dot:empty {
   width: calc(var(--space-1) + 1px);
   height: calc(var(--space-2) + 1px);
   margin-top: calc(-1 * var(--hairline) * 2);
@@ -26,6 +27,13 @@
   border-radius: 0;
   background: transparent;
   transform: rotate(45deg);
+}
+
+[data-status="done"] > .sidebar-status-dot.sidebar-status-done {
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: transparent;
 }
 
 .sidebar-status-glyph { color: var(--indicator-unknown); }

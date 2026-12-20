@@ -7,7 +7,7 @@
   --terminal-input-pad-bottom: var(--space-1);
   position: relative;
   flex-shrink: 0;
-  height: calc(var(--hairline) + var(--space-1) + var(--terminal-input-pad-bottom) + var(--fs-chat) * var(--lh-tight) + var(--space-2)
+  height: calc(var(--hairline) + var(--space-1) + var(--terminal-input-pad-bottom) + var(--fs-meta) * var(--lh-tight) + var(--space-2)
     + max(var(--touch-target), max(var(--fs-input), var(--fs-xl)) * var(--lh-base) + 2 * var(--space-2) + 2 * var(--hairline)));
 }
 
@@ -36,7 +36,7 @@
   gap: var(--space-2);
   align-items: end;
   padding: var(--space-1) var(--space-2) var(--terminal-input-pad-bottom);
-  border-top: var(--hairline) solid var(--border);
+  border-top: var(--hairline) solid var(--border-hairline);
   background: var(--bg-panel);
 }
 
@@ -63,7 +63,7 @@
   grid-row: 1;
   align-self: end;
   color: var(--text-dim);
-  font-size: var(--fs-chat);
+  font-size: var(--fs-meta);
   line-height: var(--lh-tight);
 }
 
@@ -87,7 +87,7 @@
   min-height: var(--touch-target);
   max-height: 100%;
   padding: var(--space-2) var(--space-3);
-  border: var(--hairline) solid var(--border);
+  border: var(--hairline) solid var(--border-input);
   border-radius: var(--radius-lg);
   background: var(--bg-elevated);
   color: var(--text);
@@ -138,7 +138,7 @@
 }
 
 .terminal-input-caption {
-  font-size: var(--fs-chat);
+  font-size: var(--fs-meta);
   line-height: var(--lh-tight);
   white-space: nowrap;
 }
@@ -154,8 +154,15 @@
 }
 
 .terminal-input-send .terminal-input-face {
-  background: var(--accent);
-  color: var(--bg);
+  background: var(--primary);
+  color: var(--primary-text);
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .terminal-input-send:hover:not(:disabled) .terminal-input-face {
+    background: var(--primary-hover);
+  }
 }
 
 /* Insert is the quieter of the two: an outline on the elevated surface, so Send alone is the
@@ -214,7 +221,7 @@
   grid-column: 1 / -1;
   margin: 0;
   color: var(--danger-text);
-  font-size: var(--fs-chat);
+  font-size: var(--fs-meta);
   line-height: var(--lh-tight);
 }
 

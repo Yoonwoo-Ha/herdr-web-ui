@@ -1,10 +1,10 @@
 import { cn } from "./cn.ts";
 
 export interface MenuSurfaceOptions {
-  padding?: "1" | "none";
-  shadow?: "menu" | "none";
-  overflow?: "hidden" | "y-auto";
-  rounded?: "lg" | "custom";
+  padding?: "1" | "none" | undefined;
+  shadow?: "menu" | "none" | undefined;
+  overflow?: "hidden" | "y-auto" | undefined;
+  rounded?: "lg" | "custom" | undefined;
 }
 
 export function menuSurfaceClasses(
@@ -21,15 +21,18 @@ export function menuSurfaceClasses(
   );
 }
 
+export type MenuItemTone = "default" | "danger";
+
 export interface MenuItemOptions {
-  align?: "center" | "start";
-  minHeight?: "control" | "custom";
-  padding?: "default" | "custom";
-  text?: "sm" | "custom";
-  bg?: "transparent" | "custom";
-  color?: "text" | "custom";
-  hover?: boolean;
-  selected?: boolean;
+  align?: "center" | "start" | undefined;
+  minHeight?: "control" | "custom" | undefined;
+  padding?: "default" | "custom" | undefined;
+  text?: "sm" | "custom" | undefined;
+  bg?: "transparent" | "custom" | undefined;
+  color?: "text" | "custom" | undefined;
+  tone?: MenuItemTone | undefined;
+  hover?: boolean | undefined;
+  selected?: boolean | undefined;
 }
 
 export function menuItemClasses(
@@ -41,20 +44,27 @@ export function menuItemClasses(
     text = "sm",
     bg = "transparent",
     color = "text",
+    tone = "default",
     hover = true,
     selected = true,
   }: MenuItemOptions = {},
 ): string {
   return cn(
-    "menu-item flex gap-[var(--space-2)] flex-none border-0 rounded-md text-left cursor-pointer [&_svg]:w-[var(--icon-size-md)] [&_svg]:h-[var(--icon-size-md)] [&_svg]:flex-none [&_svg]:text-text-dim [&_.ovis-mark]:w-[var(--icon-size-md)] [&_.ovis-mark]:h-[var(--icon-size-md)] [&_.ovis-mark]:flex-none [:where(&>.menu-item-main)]:flex-auto [:where(&>.menu-item-main)]:min-w-0 [:where(&>.menu-item-main)]:overflow-hidden [:where(&>.menu-item-main)]:text-ellipsis [:where(&>.menu-item-main)]:whitespace-nowrap [:where(&>.menu-item-hint)]:flex-none [:where(&>.menu-item-hint)]:text-xs [:where(&>.menu-item-hint)]:[font-variant-numeric:var(--font-numeric)] [:where(&>.menu-item-hint)]:text-text-dim active:bg-hover active:text-text-strong [@media(hover:none)_and_(pointer:coarse)]:active:opacity-100",
+    "menu-item flex gap-[var(--space-2)] flex-none border-0 rounded-md text-left cursor-pointer [&_svg]:w-[var(--icon-size-md)] [&_svg]:h-[var(--icon-size-md)] [&_svg]:flex-none [&_svg]:text-text-dim [&_.ovis-mark]:w-[var(--icon-size-md)] [&_.ovis-mark]:h-[var(--icon-size-md)] [&_.ovis-mark]:flex-none [:where(&>.menu-item-main)]:flex-auto [:where(&>.menu-item-main)]:min-w-0 [:where(&>.menu-item-main)]:overflow-hidden [:where(&>.menu-item-main)]:text-ellipsis [:where(&>.menu-item-main)]:whitespace-nowrap [:where(&>.menu-item-hint)]:flex-none [:where(&>.menu-item-hint)]:text-xs [:where(&>.menu-item-hint)]:[font-variant-numeric:var(--font-numeric)] [:where(&>.menu-item-hint)]:text-text-dim active:bg-hover active:text-text-strong [@media(hover:none)_and_(pointer:coarse)]:active:opacity-100 data-[highlighted]:bg-hover data-[highlighted]:text-text-strong aria-disabled:opacity-55 aria-disabled:cursor-default",
     align === "center" ? "items-center" : "items-start",
     minHeight === "control" && "min-h-[var(--control-h)]",
     padding === "default" && "py-[var(--space-1)] px-[var(--space-2)]",
     text === "sm" && "text-sm",
     bg === "transparent" && "bg-transparent",
-    color === "text" && "text-text",
-    selected && "aria-selected:bg-hover aria-selected:text-text-strong aria-selected:font-[var(--fw-selected)] aria-selected:[box-shadow:var(--surface-highlight)]",
-    hover && "hover-fine:hover:bg-hover hover-fine:hover:text-text-strong",
+    color === "text" && (tone === "danger" ? "text-status-blocked [&_svg]:text-current" : "text-text"),
+    tone === "danger" &&
+      "hover-fine:hover:text-status-blocked active:text-status-blocked data-[highlighted]:text-status-blocked",
+    selected &&
+      "aria-selected:bg-hover aria-selected:text-text-strong aria-selected:font-[var(--fw-selected)] aria-selected:shadow-highlight",
+    hover &&
+      (tone === "danger"
+        ? "hover-fine:hover:bg-hover"
+        : "hover-fine:hover:bg-hover hover-fine:hover:text-text-strong"),
     extra,
   );
 }
@@ -66,3 +76,6 @@ export const MENU_ITEM_HINT_CLS =
 
 export const MENU_HEADING_CLS =
   "menu-heading px-[var(--space-2)] pt-[var(--space-2)] pb-[var(--space-1)] text-meta font-semibold leading-[1.35] tracking-[var(--tracking-caps)] uppercase text-text-dim";
+
+export const MENU_SEPARATOR_CLS =
+  "mx-[var(--space-2)] my-[var(--space-1)] h-[var(--hairline)] bg-border-hairline";

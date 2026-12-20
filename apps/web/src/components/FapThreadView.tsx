@@ -6,80 +6,75 @@ import { ModelFieldButton, type ModelPickerData } from "./ModelPicker.tsx";
 import { modelOptions, modelOptionText, modelText } from "../lib/modelName.ts";
 import { useT } from "../lib/i18n.ts";
 import { isImeComposingKey } from "../lib/ime.ts";
+import { badgeClasses, type BadgeTone } from "./ui/Badge.tsx";
 import { cn } from "./ui/cn.ts";
+import { frameClasses, framePanelClasses, UiFrame, UiFramePanel } from "./ui/Frame.tsx";
 
 const FAP_THREAD_ROOT =
   "fap-thread flex flex-col h-full min-h-0 min-w-0 overflow-hidden bg-bg text-text font-sans text-sm";
 const FAP_HEADER =
-  "fap-header flex flex-wrap items-center gap-[var(--space-2)] px-[var(--space-3)] py-[var(--space-2)] border-b border-border bg-panel";
+  "fap-header flex flex-wrap items-center gap-[var(--space-2)] px-[var(--space-3)] py-[var(--space-2)] border-b border-border-hairline bg-panel";
 const FAP_HEADER_IDENTITY = "fap-header-identity flex items-center gap-[var(--space-2)] min-w-0 mr-auto";
 const FAP_HEADER_CONTROLS = "fap-header-controls flex min-w-0 max-w-full flex-wrap items-center gap-[var(--space-2)]";
-const FAP_HARNESS_BADGE =
-  "fap-harness-badge inline-flex items-center py-[2px] px-[var(--space-2)] border border-border-strong rounded-pill bg-elevated text-accent font-mono text-2xs font-semibold uppercase";
+const FAP_HARNESS_BADGE = badgeClasses("fap-harness-badge font-mono font-semibold uppercase", { tone: "accent" });
 const FAP_THREAD_TITLE = "fap-thread-title overflow-hidden text-ellipsis whitespace-nowrap text-text-strong font-semibold";
-const FAP_PICKER = "fap-picker inline-flex items-center gap-[var(--space-1)] text-text-dim text-xs";
-const FAP_SELECT =
-  "fap-select py-[4px] px-[var(--space-2)] border border-border-strong rounded-sm bg-input text-text text-xs disabled:opacity-55 disabled:cursor-not-allowed";
+const FAP_PICKER = "fap-picker inline-flex items-center gap-[var(--space-1)] text-text-dim text-meta";
+const FAP_SELECT = "fap-select select text-xs";
 const FAP_BANNER_BASE =
-  "fap-banner flex flex-wrap items-center gap-[var(--space-2)] px-[var(--space-3)] py-[var(--space-2)] border-b border-border text-xs";
-const FAP_BANNER_ACTION =
-  "fap-banner-action ml-auto py-[3px] px-[var(--space-2)] border border-border-strong rounded-sm bg-panel text-text-strong text-xs cursor-pointer hover:enabled:bg-hover";
+  "fap-banner flex flex-wrap items-center gap-[var(--space-2)] px-[var(--space-3)] py-[var(--space-2)] border-b border-border-hairline text-xs";
+const FAP_BANNER_ACTION = "fap-banner-action btn ml-auto min-h-[var(--bar-control-h)] pointer-coarse:min-h-[var(--touch-target)] px-[var(--space-2)] text-xs";
 const FAP_TIMELINE =
-  "fap-timeline flex-auto min-h-0 overflow-y-auto flex flex-col gap-[var(--space-2)] p-[var(--space-3)]";
-const FAP_REQUEST_INPUT =
-  "fap-request-input flex-auto min-w-0 px-[var(--space-2)] py-[var(--space-1-5)] border border-border-strong rounded-sm bg-input text-text text-xs";
-const FAP_EMPTY = "fap-empty text-text-dim text-xs py-[var(--space-4)] px-[var(--space-2)]";
+  "fap-timeline flex-auto min-h-0 overflow-y-auto flex flex-col gap-[var(--space-3)] p-[var(--space-3)]";
+const FAP_REQUEST_INPUT = "fap-request-input input flex-auto min-w-0 text-xs";
+const FAP_EMPTY = "fap-empty text-text-dim text-meta py-[var(--space-4)] px-[var(--space-3)]";
 const FAP_MESSAGE_BODY = "fap-message-body m-0 whitespace-pre-wrap break-words leading-normal";
 
 function fapBtnClass(variant: "default" | "primary" | "stop" = "default", compact = false): string {
   return cn(
-    "fap-btn inline-flex items-center justify-center gap-[var(--space-1)] border rounded-sm text-xs font-semibold cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed",
-    compact ? "fap-btn-compact py-[4px] px-[var(--space-2)]" : "py-[var(--space-1-5)] px-[var(--space-3)]",
+    "fap-btn btn gap-[var(--space-1)] text-xs",
+    compact && "fap-btn-compact min-h-[var(--bar-control-h)] pointer-coarse:min-h-[var(--touch-target)] px-[var(--space-2)]",
     variant === "primary"
-      ? "fap-btn-primary border-primary bg-primary text-primary-text hover:enabled:bg-primary-hover"
+      ? "fap-btn-primary btn-primary"
       : variant === "stop"
-        ? "fap-btn-stop border-status-blocked bg-status-blocked-tint text-status-blocked hover:enabled:bg-hover"
-        : "border-border-strong bg-elevated text-text-strong hover:enabled:bg-hover",
+        ? "fap-btn-stop btn-danger"
+        : undefined,
   );
 }
 
 function fapStatusPillClass(status: string): string {
-  return cn(
-    "fap-status-pill inline-flex items-center py-[2px] px-[var(--space-2)] rounded-pill text-2xs",
+  const tone: BadgeTone =
     status === "running"
-      ? "bg-status-working-tint text-status-working"
+      ? "info"
       : status === "interrupting"
-        ? "bg-notice-tint text-notice"
+        ? "warning"
         : status === "unavailable" || status === "blocked" || status === "failed"
-          ? "bg-status-blocked-tint text-status-blocked"
-          : "bg-elevated text-text-dim",
-  );
+          ? "danger"
+          : "neutral";
+  return badgeClasses("fap-status-pill", { tone });
 }
 
 function fapSubagentStateClass(state: string): string {
-  return cn(
-    "fap-subagent-state py-[2px] px-[var(--space-2)] rounded-pill text-2xs",
+  const tone: BadgeTone =
     state === "running"
-      ? "bg-status-working-tint text-status-working"
+      ? "info"
       : state === "completed"
-        ? "bg-status-done-tint text-status-done"
+        ? "success"
         : state === "failed" || state === "cancelled"
-          ? "bg-status-blocked-tint text-status-blocked"
-          : "bg-elevated text-text-dim",
-  );
+          ? "danger"
+          : "neutral";
+  return badgeClasses("fap-subagent-state", { tone });
 }
 
 function fapToolStatusClass(status: string): string {
-  return cn(
-    "fap-tool-status ml-auto py-[2px] px-[var(--space-1-5)] rounded-pill text-2xs",
+  const tone: BadgeTone =
     status === "completed"
-      ? "bg-status-done-tint text-status-done"
+      ? "success"
       : status === "failed" || status === "cancelled"
-        ? "bg-status-blocked-tint text-status-blocked"
+        ? "danger"
         : status === "in_progress"
-          ? "bg-status-working-tint text-status-working"
-          : "bg-elevated text-text-dim",
-  );
+          ? "info"
+          : "neutral";
+  return badgeClasses("fap-tool-status ml-auto", { tone });
 }
 import {
   formatRequestSubject,
@@ -206,31 +201,35 @@ function PlanPanel({ plan }: { readonly plan: FapPlanItem }) {
   const label = total > 0 ? `Plan (${completed}/${total})` : "Plan";
 
   return (
-    <details className="fap-plan border border-border rounded-md bg-panel px-[var(--space-3)] py-[var(--space-2)]" open>
-      <summary className="fap-plan-summary cursor-pointer text-text-strong font-semibold text-xs">{label}</summary>
-      {plan.entries.length > 0 ? (
-        <ul className="fap-plan-list list-none mt-[var(--space-2)] mb-0 mx-0 p-0 flex flex-col gap-[var(--space-1)]">
-          {plan.entries.map((entry) => (
-            <li
-              key={entry.id}
-              className={cn(
-                "fap-plan-entry flex items-baseline gap-[var(--space-2)] text-xs",
-                entry.status === "completed" && "text-status-done",
-                entry.status === "in_progress" && "text-status-working",
-              )}
-              data-status={entry.status}
-            >
-              <span aria-hidden="true">
-                {entry.status === "completed" ? "[x]" : entry.status === "in_progress" ? "[~]" : "[ ]"}
-              </span>
-              <span>{entry.text}</span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        plan.markdown !== undefined && <p className={FAP_MESSAGE_BODY}>{plan.markdown}</p>
-      )}
-    </details>
+    <UiFrame>
+      <UiFramePanel padded>
+        <details className="fap-plan" open>
+          <summary className="fap-plan-summary cursor-pointer text-text-strong font-semibold text-meta tabular-nums">{label}</summary>
+          {plan.entries.length > 0 ? (
+            <ul className="fap-plan-list list-none mt-[var(--space-2)] mb-0 mx-0 p-0 flex flex-col gap-[var(--space-1)]">
+              {plan.entries.map((entry) => (
+                <li
+                  key={entry.id}
+                  className={cn(
+                    "fap-plan-entry flex items-baseline gap-[var(--space-2)] text-xs",
+                    entry.status === "completed" && "text-status-done",
+                    entry.status === "in_progress" && "text-status-working",
+                  )}
+                  data-status={entry.status}
+                >
+                  <span aria-hidden="true" className="font-mono">
+                    {entry.status === "completed" ? "[x]" : entry.status === "in_progress" ? "[~]" : "[ ]"}
+                  </span>
+                  <span>{entry.text}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            plan.markdown !== undefined && <p className={FAP_MESSAGE_BODY}>{plan.markdown}</p>
+          )}
+        </details>
+      </UiFramePanel>
+    </UiFrame>
   );
 }
 
@@ -276,78 +275,82 @@ function RequestCard({
 
   return (
     <section
-      className="fap-request-card flex flex-col gap-[var(--space-2)] p-[var(--space-3)] border border-accent rounded-md bg-accent-tint"
+      className={frameClasses("fap-request-card", { radius: "lg" })}
       aria-label={request.title}
       data-request-id={request.requestId}
     >
-      <div className="fap-request-head flex items-center gap-[var(--space-2)]">
-        <span className="fap-request-kind py-[2px] px-[var(--space-1-5)] rounded-pill bg-panel text-accent text-2xs uppercase">{request.approvalKind ?? request.requestKind}</span>
+      <div className="fap-request-head flex flex-wrap items-center gap-[var(--space-2)] px-[var(--space-2)] py-[var(--space-1)]">
+        <span className={badgeClasses("fap-request-kind uppercase", { tone: "accent" })}>
+          {request.approvalKind ?? request.requestKind}
+        </span>
         <span className="fap-request-title text-text-strong font-semibold">{request.title}</span>
         {request.digest !== undefined && (
           <span
-            className="fap-request-digest ml-auto py-[2px] px-[var(--space-1-5)] border border-border rounded-pill bg-panel text-text-dim font-mono text-2xs"
+            className={badgeClasses("fap-request-digest ml-auto font-mono tabular-nums", { tone: "neutral" })}
             data-testid="fap-request-digest"
           >
             {request.digest}
           </span>
         )}
       </div>
-      {request.description !== undefined && <p className="fap-request-desc m-0 text-text text-xs">{request.description}</p>}
-      {formattedSubject !== undefined && (
-        <pre
-          className="fap-request-subject m-0 p-[var(--space-2)] border border-border-strong rounded-sm bg-bg text-text-strong font-mono text-xs whitespace-pre-wrap break-words overflow-x-auto"
-          data-testid="fap-request-subject"
-        >
-          {formattedSubject}
-        </pre>
-      )}
-      {approvalBlocked && (
-        <p
-          className="fap-request-warning m-0 py-[var(--space-1-5)] px-[var(--space-2)] rounded-sm bg-danger-tint text-danger-text text-xs font-semibold"
-          role="status"
-          data-testid="fap-request-unshowable"
-        >
-          Cannot approve: request details could not be shown.
-        </p>
-      )}
-      {request.options.length > 0 && (
-        <div className="fap-request-options flex flex-wrap gap-[var(--space-2)]">
-          {request.options.map((option) => {
-            const optionBlocked = approvalBlocked && !isDeclineRequestOption(option);
-            return (
-              <button
-                key={option.id}
-                type="button"
-                className={fapBtnClass()}
-                disabled={isDisabled || optionBlocked}
-                onClick={() => void submitOption(option.id)}
-              >
-                {option.label}
-              </button>
-            );
-          })}
-        </div>
-      )}
-      {isQuestion && (
-        <form className="fap-request-form flex gap-[var(--space-2)]" onSubmit={(event) => void submitText(event)}>
-          <input
-            type="text"
-            className={FAP_REQUEST_INPUT}
-            aria-label={`Answer for ${request.title}`}
-            placeholder="Type your response..."
-            value={textAnswer}
-            disabled={isDisabled || approvalBlocked}
-            onChange={(event) => setTextAnswer(event.target.value)}
-          />
-          <button
-            type="submit"
-            className={fapBtnClass("primary")}
-            disabled={isDisabled || approvalBlocked || textAnswer.trim().length === 0}
+      <UiFramePanel padded className="flex flex-col gap-[var(--space-2)]">
+        {request.description !== undefined && <p className="fap-request-desc m-0 text-text text-sm">{request.description}</p>}
+        {formattedSubject !== undefined && (
+          <pre
+            className="fap-request-subject m-0 p-[var(--space-2)] rounded-sm bg-surface-well text-text-strong font-mono text-xs whitespace-pre-wrap break-words overflow-x-auto"
+            data-testid="fap-request-subject"
           >
-            Submit
-          </button>
-        </form>
-      )}
+            {formattedSubject}
+          </pre>
+        )}
+        {approvalBlocked && (
+          <p
+            className="fap-request-warning m-0 py-[var(--space-1-5)] px-[var(--space-2)] rounded-sm bg-danger-tint text-danger-text text-xs font-semibold"
+            role="status"
+            data-testid="fap-request-unshowable"
+          >
+            Cannot approve: request details could not be shown.
+          </p>
+        )}
+        {request.options.length > 0 && (
+          <div className="fap-request-options flex flex-wrap gap-[var(--space-2)]">
+            {request.options.map((option) => {
+              const optionBlocked = approvalBlocked && !isDeclineRequestOption(option);
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  className={fapBtnClass()}
+                  disabled={isDisabled || optionBlocked}
+                  onClick={() => void submitOption(option.id)}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {isQuestion && (
+          <form className="fap-request-form flex gap-[var(--space-2)]" onSubmit={(event) => void submitText(event)}>
+            <input
+              type="text"
+              className={FAP_REQUEST_INPUT}
+              aria-label={`Answer for ${request.title}`}
+              placeholder="Type your response..."
+              value={textAnswer}
+              disabled={isDisabled || approvalBlocked}
+              onChange={(event) => setTextAnswer(event.target.value)}
+            />
+            <button
+              type="submit"
+              className={fapBtnClass("primary")}
+              disabled={isDisabled || approvalBlocked || textAnswer.trim().length === 0}
+            >
+              Submit
+            </button>
+          </form>
+        )}
+      </UiFramePanel>
     </section>
   );
 }
@@ -364,23 +367,25 @@ function FapUnavailableCard({
   const info = describeUnavailable(why);
   return (
     <section
-      className="fap-unavailable flex flex-col gap-[var(--space-2)] max-w-[560px] p-[var(--space-4)] border border-border-strong rounded-md bg-panel"
+      className={frameClasses("fap-unavailable max-w-[560px]", { radius: "lg" })}
       role="status"
       data-testid="fap-unavailable"
     >
-      <h2 className="fap-unavailable-title m-0 text-text-strong text-md font-semibold">{info.title}</h2>
-      <p className="fap-unavailable-body m-0 text-text-dim leading-normal">{info.body}</p>
-      {info.detail !== undefined && <p className="fap-unavailable-detail m-0 text-text-dim leading-normal font-mono text-xs">{info.detail}</p>}
-      <div className="fap-unavailable-actions flex gap-[var(--space-2)] mt-[var(--space-1)]">
-        <button type="button" className={fapBtnClass()} onClick={onRetry}>
-          Retry
-        </button>
-        {onSwitchToTerminal !== undefined && (
-          <button type="button" className={fapBtnClass("primary")} onClick={onSwitchToTerminal}>
-            Open Terminal View
+      <UiFramePanel padded className="flex flex-col gap-[var(--space-2)]">
+        <h2 className="fap-unavailable-title m-0 text-text-strong text-md font-semibold">{info.title}</h2>
+        <p className="fap-unavailable-body m-0 text-text-dim leading-normal">{info.body}</p>
+        {info.detail !== undefined && <p className="fap-unavailable-detail m-0 text-text-dim leading-normal font-mono text-meta">{info.detail}</p>}
+        <div className="fap-unavailable-actions flex gap-[var(--space-2)] mt-[var(--space-1)]">
+          <button type="button" className={fapBtnClass()} onClick={onRetry}>
+            Retry
           </button>
-        )}
-      </div>
+          {onSwitchToTerminal !== undefined && (
+            <button type="button" className={fapBtnClass("primary")} onClick={onSwitchToTerminal}>
+              Open Terminal View
+            </button>
+          )}
+        </div>
+      </UiFramePanel>
     </section>
   );
 }
@@ -538,11 +543,12 @@ function FapThreadLauncher({
           />
         ) : (
           <div className="fap-launcher-body flex flex-col gap-[var(--space-3)] max-w-[760px] w-full">
-            <form
-              className="fap-launcher-create flex flex-wrap items-center gap-[var(--space-2)] p-[var(--space-3)] border border-border-strong rounded-md bg-panel"
-              data-testid="fap-create-form"
-              onSubmit={(event) => void handleCreate(event)}
-            >
+            <UiFrame>
+              <form
+                className={framePanelClasses("fap-launcher-create flex flex-wrap items-center gap-[var(--space-2)]", { padded: true })}
+                data-testid="fap-create-form"
+                onSubmit={(event) => void handleCreate(event)}
+              >
               <label className={FAP_PICKER}>
                 <span>{t("Harness")}</span>
                 <select
@@ -643,13 +649,14 @@ function FapThreadLauncher({
                 </label>
               )}
               {!directory.loading && !directory.readOnly && (!choices.length || !directory.canCreate) && (
-                <span className="w-full text-xs text-text-dim" role="status">
+                <span className="w-full text-meta text-text-dim" role="status">
                   {directory.canCreate ? t("No agent is available. Check the installation on this PC and refresh.") : t("This host cannot start agents.")}
                 </span>
               )}
-            </form>
+              </form>
+            </UiFrame>
             {unavailable.length > 0 && (
-              <details className="text-xs text-text-dim">
+              <details className="text-meta text-text-dim">
                 <summary className="cursor-pointer">{t("Unavailable methods ({count})", { count: unavailable.length })}</summary>
                 <ul className="mt-[var(--space-2)] break-words">
                   {unavailable.map((row, index) => (
@@ -659,49 +666,53 @@ function FapThreadLauncher({
               </details>
             )}
 
-            <section className="fap-launcher-list flex flex-col gap-[var(--space-2)]" aria-label={t("Background agents")} data-testid="fap-thread-list">
-              <div className="fap-launcher-list-head flex items-center gap-[var(--space-2)]">
-                <h2 className="fap-launcher-heading m-0 text-text-strong text-sm font-semibold">{t("Background agents")}</h2>
-                <span className="fap-launcher-count py-[1px] px-[var(--space-2)] rounded-pill bg-elevated text-text-dim font-mono text-2xs">{directory.threads.length}</span>
-              </div>
+            <section className="fap-launcher-list flex flex-col" aria-label={t("Background agents")} data-testid="fap-thread-list">
+              <UiFrame>
+                <div className="fap-launcher-list-head flex items-center gap-[var(--space-2)] px-[var(--space-2)] py-[var(--space-1)]">
+                  <h2 className="fap-launcher-heading m-0 text-text-dim text-meta font-semibold">{t("Background agents")}</h2>
+                  <span className={badgeClasses("fap-launcher-count font-mono tabular-nums", { tone: "neutral" })}>{directory.threads.length}</span>
+                </div>
 
-              {directory.loading && directory.threads.length === 0 ? (
-                <div className={FAP_EMPTY}>
-                  {t("Loading…")}
-                </div>
-              ) : directory.threads.length === 0 ? (
-                <div className={FAP_EMPTY}>{t("No background agents.")}</div>
-              ) : (
-                <div className="fap-thread-rows flex flex-col gap-[var(--space-1-5)]">
-                  {directory.threads.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className="fap-thread-row flex items-center justify-between gap-[var(--space-2)] w-full px-[var(--space-3)] py-[var(--space-2)] border border-border rounded-md bg-panel text-text text-left cursor-pointer hover:border-border-strong hover:bg-hover"
-                      data-testid="fap-thread-item"
-                      data-thread-id={item.id}
-                      onClick={() => onSelectThread(item.id, item.harness, directory.harnesses, item.title)}
-                    >
-                      <div className="fap-thread-row-main flex flex-col gap-[2px] min-w-0">
-                        <span className="fap-thread-row-title text-text-strong font-semibold overflow-hidden text-ellipsis whitespace-nowrap">{item.title}</span>
-                        {(item.model || item.cwd) && <span className="flex min-w-0 items-baseline gap-1 text-xs text-text-dim">
-                          {item.model && <span className="fap-thread-row-model truncate" title={item.model}>{modelText(item.model)}</span>}
-                          {item.model && item.cwd && <span aria-hidden="true">·</span>}
-                          {item.cwd && <span className="fap-thread-row-cwd truncate font-mono text-2xs">{item.cwd}</span>}
-                        </span>}
-                      </div>
-                      <div className="fap-thread-row-meta flex items-center gap-[var(--space-1-5)] shrink-0">
-                        {item.harness !== undefined && <span className={FAP_HARNESS_BADGE}>{item.harness}</span>}
-                        {item.status !== undefined && (
-                          <span className={fapStatusPillClass(item.status)} data-status={item.status}>
-                            {item.status}
-                          </span>
-                        )}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
+                <UiFramePanel className="overflow-hidden">
+                  {directory.loading && directory.threads.length === 0 ? (
+                    <div className={FAP_EMPTY}>
+                      {t("Loading…")}
+                    </div>
+                  ) : directory.threads.length === 0 ? (
+                    <div className={FAP_EMPTY}>{t("No background agents.")}</div>
+                  ) : (
+                    <div className="fap-thread-rows flex flex-col divide-y divide-border-hairline">
+                      {directory.threads.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className="fap-thread-row flex items-center justify-between gap-[var(--space-2)] w-full px-[var(--space-3)] py-[var(--space-2)] border-0 bg-transparent text-text text-left cursor-pointer transition-colors hover-fine:hover:bg-hover focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)]"
+                          data-testid="fap-thread-item"
+                          data-thread-id={item.id}
+                          onClick={() => onSelectThread(item.id, item.harness, directory.harnesses, item.title)}
+                        >
+                          <div className="fap-thread-row-main flex flex-col gap-[2px] min-w-0">
+                            <span className="fap-thread-row-title text-text-strong font-semibold overflow-hidden text-ellipsis whitespace-nowrap">{item.title}</span>
+                            {(item.model || item.cwd) && <span className="flex min-w-0 items-baseline gap-1 text-meta text-text-dim">
+                              {item.model && <span className="fap-thread-row-model truncate" title={item.model}>{modelText(item.model)}</span>}
+                              {item.model && item.cwd && <span aria-hidden="true">·</span>}
+                              {item.cwd && <span className="fap-thread-row-cwd truncate font-mono text-meta">{item.cwd}</span>}
+                            </span>}
+                          </div>
+                          <div className="fap-thread-row-meta flex items-center gap-[var(--space-1-5)] shrink-0">
+                            {item.harness !== undefined && <span className={FAP_HARNESS_BADGE}>{item.harness}</span>}
+                            {item.status !== undefined && (
+                              <span className={fapStatusPillClass(item.status)} data-status={item.status}>
+                                {item.status}
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </UiFramePanel>
+              </UiFrame>
             </section>
           </div>
         )}
@@ -878,7 +889,7 @@ function FapActiveThreadView({
 
           {usageDisplay !== undefined && (usageDisplay.summary.length > 0 || usageDisplay.cost !== undefined) && (
             <span
-              className="fap-usage-badge inline-flex items-center gap-[var(--space-2)] py-[3px] px-[var(--space-2)] border border-border rounded-pill bg-elevated text-text-dim font-mono text-2xs"
+              className={badgeClasses("fap-usage-badge gap-[var(--space-2)] font-mono tabular-nums", { tone: "neutral" })}
               data-testid="fap-usage-badge"
             >
               {usageDisplay.summary.length > 0 && <span>{usageDisplay.summary}</span>}
@@ -913,34 +924,38 @@ function FapActiveThreadView({
             ))}
 
             {state.subagents.length > 0 && (
-              <section className="fap-subagents flex flex-col gap-[var(--space-1)]" aria-label="Subagents">
-                {state.subagents.map((subagent) => (
-                  <div
-                    key={subagent.id}
-                    className="fap-subagent-row flex items-center gap-[var(--space-2)] px-[var(--space-3)] py-[var(--space-2)] border border-border rounded-md bg-panel"
-                    data-subagent-id={subagent.id}
-                  >
-                    <div className="fap-subagent-meta flex flex-col min-w-0 mr-auto">
-                      <span className="fap-subagent-title text-text-strong font-semibold text-xs">{subagent.title}</span>
-                      {subagent.description !== undefined && (
-                        <span className="fap-subagent-desc text-text-dim text-2xs">{subagent.description}</span>
-                      )}
-                    </div>
-                    <span className={fapSubagentStateClass(subagent.state)} data-state={subagent.state}>
-                      {subagent.state}
-                    </span>
-                    {subagent.cancellable && (
-                      <button
-                        type="button"
-                        className={fapBtnClass()}
-                        disabled={writesDisabled}
-                        onClick={() => void thread.cancelEntity(subagent.id, "subagent")}
+              <section className="fap-subagents flex flex-col" aria-label="Subagents">
+                <UiFrame>
+                  <UiFramePanel className="overflow-hidden divide-y divide-border-hairline">
+                    {state.subagents.map((subagent) => (
+                      <div
+                        key={subagent.id}
+                        className="fap-subagent-row flex items-center gap-[var(--space-2)] px-[var(--space-3)] py-[var(--space-2)]"
+                        data-subagent-id={subagent.id}
                       >
-                        Cancel
-                      </button>
-                    )}
-                  </div>
-                ))}
+                        <div className="fap-subagent-meta flex flex-col min-w-0 mr-auto">
+                          <span className="fap-subagent-title text-text-strong font-semibold text-sm">{subagent.title}</span>
+                          {subagent.description !== undefined && (
+                            <span className="fap-subagent-desc text-text-dim text-meta">{subagent.description}</span>
+                          )}
+                        </div>
+                        <span className={fapSubagentStateClass(subagent.state)} data-state={subagent.state}>
+                          {subagent.state}
+                        </span>
+                        {subagent.cancellable && (
+                          <button
+                            type="button"
+                            className={fapBtnClass("default", true)}
+                            disabled={writesDisabled}
+                            onClick={() => void thread.cancelEntity(subagent.id, "subagent")}
+                          >
+                            Cancel
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </UiFramePanel>
+                </UiFrame>
               </section>
             )}
 
@@ -958,16 +973,16 @@ function FapActiveThreadView({
                   <article
                     key={`msg-${message.id}`}
                     className={cn(
-                      "fap-message flex flex-col gap-[var(--space-1)] px-[var(--space-3)] py-[var(--space-2)] border rounded-md",
+                      "fap-message flex flex-col gap-[var(--space-1)] px-[var(--space-3)] py-[var(--space-2)] border [border-width:var(--hairline)] rounded-md",
                       message.role === "user"
-                        ? "border-border-strong bg-elevated"
+                        ? "border-border-hairline-active bg-elevated"
                         : message.role === "thought"
-                          ? "border-border border-dashed bg-panel text-text-dim"
-                          : "border-border bg-panel",
+                          ? "border-border-hairline border-dashed bg-surface-well text-text-dim"
+                          : "border-border-hairline bg-surface-frame-panel",
                     )}
                     data-role={message.role}
                   >
-                    <div className="fap-message-head flex items-center gap-[var(--space-2)] text-2xs text-text-dim uppercase">
+                    <div className="fap-message-head flex items-center gap-[var(--space-2)] text-meta text-text-dim uppercase">
                       <span>{message.name ?? roleLabel(message.role)}</span>
                       {message.streaming && <span className="fap-message-streaming text-status-working">Streaming...</span>}
                     </div>
@@ -982,7 +997,7 @@ function FapActiveThreadView({
                 return (
                   <details
                     key={`tool-${tool.id}`}
-                    className="fap-tool-call border border-border rounded-md bg-panel px-[var(--space-3)] py-[var(--space-2)]"
+                    className="fap-tool-call border [border-width:var(--hairline)] border-border-hairline rounded-md bg-surface-frame-panel px-[var(--space-3)] py-[var(--space-2)]"
                     data-tool-status={tool.status}
                   >
                     <summary className="fap-tool-head flex items-center gap-[var(--space-2)] cursor-pointer text-xs">
@@ -995,7 +1010,7 @@ function FapActiveThreadView({
                       </span>
                     </summary>
                     {tool.outputText.length > 0 && (
-                      <pre className="fap-tool-output mt-[var(--space-2)] mb-0 mx-0 p-[var(--space-2)] rounded-sm bg-bg text-text font-mono text-xs whitespace-pre-wrap overflow-x-auto">
+                      <pre className="fap-tool-output mt-[var(--space-2)] mb-0 mx-0 p-[var(--space-2)] rounded-sm bg-surface-well text-text font-mono text-xs whitespace-pre-wrap overflow-x-auto">
                         {tool.outputText}
                       </pre>
                     )}
@@ -1009,12 +1024,12 @@ function FapActiveThreadView({
                 <div
                   key={`notice-${notice.id}`}
                   className={cn(
-                    "fap-notice px-[var(--space-3)] py-[var(--space-2)] border border-border rounded-md text-xs",
+                    "fap-notice px-[var(--space-3)] py-[var(--space-2)] border [border-width:var(--hairline)] rounded-md text-xs",
                     notice.severity === "warning"
-                      ? "bg-notice-tint text-notice"
+                      ? "border-border-hairline bg-notice-tint text-notice"
                       : notice.severity === "error"
-                        ? "bg-danger-tint text-danger-text"
-                        : "bg-elevated",
+                        ? "border-[color-mix(in_srgb,var(--status-blocked)_28%,transparent)] bg-danger-tint text-danger-text"
+                        : "border-border-hairline bg-elevated",
                   )}
                   data-severity={notice.severity}
                   role="status"
@@ -1037,7 +1052,7 @@ function FapActiveThreadView({
         )}
       </main>
 
-      <footer className="fap-composer flex flex-col border-t border-border bg-panel">
+      <footer className="fap-composer flex flex-col border-t border-border-hairline bg-panel">
         {thread.readOnly && (
           <div className={cn(FAP_BANNER_BASE, "fap-banner-readonly bg-elevated text-text-dim")} role="status" data-testid="fap-readonly-banner">
             <span>Read-only session: sending messages and changing settings are disabled.</span>
@@ -1055,7 +1070,7 @@ function FapActiveThreadView({
 
         <form className="fap-composer-row flex items-end gap-[var(--space-2)] px-[var(--space-3)] py-[var(--space-2)]" onSubmit={(event) => void handleSend(event)}>
           <textarea
-            className="fap-composer-input flex-auto min-w-0 min-h-[40px] max-h-[160px] resize-y p-[var(--space-2)] border border-border-strong rounded-md bg-input text-text text-sm disabled:opacity-60 disabled:cursor-not-allowed"
+            className="fap-composer-input input flex-auto min-w-0 h-auto min-h-[44px] max-h-[160px] resize-y py-[var(--space-2)] text-sm"
             aria-label="Message"
             placeholder={
               thread.readOnly

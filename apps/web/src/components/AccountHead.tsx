@@ -34,8 +34,8 @@ export function AccountHead({ provider, plan = null, onManage, onSignOut }: { pr
         <span className="settings-label">{t("Signed in with {provider}", { provider: name })}</span>
       </span>
       <span className="account-head-actions flex flex-none gap-2">
-        {onManage !== undefined && <button type="button" className="btn account-head-btn h-auto min-h-[var(--pointer-target)] px-2 py-1 text-xs" data-action="manage-account" onClick={onManage}>{t("Manage account")}</button>}
-        <button type="button" className="btn account-head-btn h-auto min-h-[var(--pointer-target)] px-2 py-1 text-xs" aria-label={t("Sign out of {provider}", { provider: name })} onClick={onSignOut}>{t("Sign out")}</button>
+        {onManage !== undefined && <button type="button" className="btn account-head-btn h-auto min-h-[var(--pointer-target)] pointer-coarse:min-h-[var(--touch-target)] px-2 py-1 text-meta" data-action="manage-account" onClick={onManage}>{t("Manage account")}</button>}
+        <button type="button" className="btn account-head-btn h-auto min-h-[var(--pointer-target)] pointer-coarse:min-h-[var(--touch-target)] px-2 py-1 text-meta" aria-label={t("Sign out of {provider}", { provider: name })} onClick={onSignOut}>{t("Sign out")}</button>
       </span>
     </div>
   );
@@ -66,7 +66,7 @@ export function ManageAccountSheet({ onClose, account, children }: { onClose: ()
         <button type="button" className="icon-button" aria-label={t("Close")} onClick={onClose}><X aria-hidden="true" /></button>
       </UiDialogHeader>
       <UiDialogBody className="account-manage-body flex flex-col gap-3">
-        {account !== undefined && <div className="settings-row account-plan-row flex items-center justify-between gap-2" data-account-id><span className="settings-label">{t("Account ID")}</span><span className="account-plan text-xs tabular-nums text-text-dim" translate="no">{account.slice(0, 12)}</span></div>}
+        {account !== undefined && <div className="settings-row account-plan-row flex items-center justify-between gap-2" data-account-id><span className="settings-label">{t("Account ID")}</span><span className="account-plan text-meta tabular-nums text-text-dim" translate="no">{account.slice(0, 12)}</span></div>}
         {children}
       </UiDialogBody>
     </UiDialog>
@@ -136,7 +136,7 @@ function HostedManageSheet({ signIn, watching, pcHere, onClose }: { signIn: Host
       {signIn !== null && settling === null && <div className="settings-item account-delete">
         {deleting === "asked" && <p className="settings-description" role="status" data-testid="delete-account-says">{t("This deletes your Ovis account for good: your sign-in methods, your list of PCs and your plan. It cannot be undone. Devices stay paired with your PCs until you revoke them on each PC. A subscription that still renews has to be cancelled first.")}</p>}
         <div className="account-delete-actions flex flex-wrap items-center gap-2">
-          <button type="button" className={deleting === "asked" ? "btn btn-danger" : "account-delete-link list-none self-start cursor-pointer border-0 bg-transparent p-0 font-[inherit] text-xs text-text-dim hover:enabled:text-text-strong forced-colors:border [&::-webkit-details-marker]:hidden"} data-action="delete-account" data-confirm={deleting === "asked" ? "delete-account" : undefined}
+          <button type="button" className={deleting === "asked" ? "btn btn-danger" : "account-delete-link list-none self-start cursor-pointer border-0 bg-transparent p-0 font-[inherit] text-meta text-text-dim hover-fine:hover:enabled:text-text-strong forced-colors:border [&::-webkit-details-marker]:hidden"} data-action="delete-account" data-confirm={deleting === "asked" ? "delete-account" : undefined}
             disabled={deleting === "out"} aria-busy={deleting === "out" ? "true" : undefined} onClick={() => remove(signIn)}>{deleting === "asked" ? t("Delete account for good?") : t("Delete account")}</button>
           {deleting === "asked" && <button type="button" className="btn btn-ghost" onClick={() => setDeleting(null)}>{t("Cancel")}</button>}
         </div>

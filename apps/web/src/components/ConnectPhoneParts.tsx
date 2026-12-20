@@ -244,7 +244,7 @@ export function CodeRoute({ pairUrl, startAtOnce, shared, phone = false, compact
       ) : phone ? (
         <div className="devices-pairing devices-pairing-phone flex flex-col items-start gap-2 p-4 bg-elevated border border-border rounded-md [&_.settings-label]:block [&_.phone-actions]:mt-3" role="status">
           <p className="settings-label">{t("On the other device, enter this code")}</p>
-          <p className="devices-code devices-code-large m-0 font-mono text-[length:calc(var(--fs-pairing)*1.25)] font-semibold tracking-[0.12em] text-text-strong">{spaced}</p>
+          <p className="devices-code devices-code-large m-0 font-mono text-[length:calc(var(--fs-pairing)*1.25)] font-semibold tracking-[var(--tracking-code)] text-text-strong">{spaced}</p>
           <p className="settings-description">{t("Open the app's address on that device and enter it.")} {t("Expires in {time}.", { time: left })}</p>
           {qrValue !== null ? <ShareLink url={qrValue} copyLabel={t("Copy link")}>{newCode}</ShareLink> : <div className="phone-actions flex gap-2">{newCode}</div>}
           {qrValue !== null && <QrReveal value={qrValue} label={t("QR code that pairs a phone with code {code}", { code: code.code })} hint={t("Scan it with the other device's camera.")} />}
@@ -254,7 +254,7 @@ export function CodeRoute({ pairUrl, startAtOnce, shared, phone = false, compact
           {qrValue !== null && <QrCode value={qrValue} label={t("QR code that pairs a phone with code {code}", { code: code.code })} />}
           <div>
             <p className="settings-label">{t("On the other device, enter this code")}</p>
-            <p className="devices-code mt-1 mb-2 mx-0 font-mono text-pairing font-semibold tracking-[0.12em] text-text-strong">{spaced}</p>
+            <p className="devices-code mt-1 mb-2 mx-0 font-mono text-pairing font-semibold tracking-[var(--tracking-code)] text-text-strong">{spaced}</p>
             <p className="settings-description">
               {t(qrValue !== null ? "Or scan the QR code: it opens the app with the code filled in." : "Open the app's address on that device and enter it.")} {t("Expires in {time}.", { time: left })}
             </p>

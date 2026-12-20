@@ -185,10 +185,10 @@ export const AppPaneSlots = memo(function AppPaneSlots({
             event.dataTransfer.setData(PANE_DRAG_TYPE, paneDragData({ machineId, paneId }));
           }}>
           {machines.length > 1 && <span className="pane-slot-machine flex-none text-text-dim">{machine?.name ?? machineId}</span>}
-          {pane && <button type="button" className="icon-button pane-slot-action w-[24px] h-[24px] [@media(pointer:coarse)]:w-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)] [&_svg]:w-[14px] [&_svg]:h-[14px]" aria-label={t(shownView === "chat" ? "Show the terminal" : "Show the chat")} title={t(shownView === "chat" ? "Show the terminal" : "Show the chat")} onClick={toggleSlotView}>
+          {pane && <button type="button" className="icon-button pane-slot-action w-[var(--pointer-target)] h-[var(--pointer-target)] [@media(pointer:coarse)]:w-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)] [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)]" aria-label={t(shownView === "chat" ? "Show the terminal" : "Show the chat")} title={t(shownView === "chat" ? "Show the terminal" : "Show the chat")} onClick={toggleSlotView}>
             {shownView === "chat" ? <SquareTerminal /> : <MessageSquare />}
           </button>}
-          <button type="button" className="icon-button pane-slot-action w-[24px] h-[24px] [@media(pointer:coarse)]:w-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)] [&_svg]:w-[14px] [&_svg]:h-[14px]" aria-label={t(shownSlots.length > 2 ? "Remove from the split" : "Close this half")} title={t(shownSlots.length > 2 ? "Remove from the split" : "Close this half")} onClick={() => closeSlot(slot)}>
+          <button type="button" className="icon-button pane-slot-action w-[var(--pointer-target)] h-[var(--pointer-target)] [@media(pointer:coarse)]:w-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)] [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)]" aria-label={t(shownSlots.length > 2 ? "Remove from the split" : "Close this half")} title={t(shownSlots.length > 2 ? "Remove from the split" : "Close this half")} onClick={() => closeSlot(slot)}>
             <X />
           </button>
         </div> : undefined;
@@ -229,7 +229,7 @@ export const AppPaneSlots = memo(function AppPaneSlots({
                   return paneActionsRef.current(target).map((item) => ({ ...item, run: () => paneActionsRef.current?.(target).find((fresh) => fresh.id === item.id)?.run() }));
                 } : undefined} />
             )}
-            <main className={cn("terminal-host relative flex-auto min-w-0 min-h-0 overflow-hidden bg-[var(--term-bg)] pt-0 pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] [&.has-composer]:pb-0 [@media(pointer:coarse),(max-width:768px)]:[&.has-key-bar]:pb-0 [:root[data-fold-rail=right]_&]:pr-0 [:root[data-fold-rail=left]_&]:pl-0", paneSplit && !active && "opacity-[0.88]")}>
+            <main className="terminal-host relative flex-auto min-w-0 min-h-0 overflow-hidden bg-[var(--term-bg)] pt-0 pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] [&.has-composer]:pb-0 [@media(pointer:coarse),(max-width:768px)]:[&.has-key-bar]:pb-0 [:root[data-fold-rail=right]_&]:pr-0 [:root[data-fold-rail=left]_&]:pl-0">
               <div id={slotPanelId} className="terminal-tabpanel contents" role={slotPanelLabel === null ? undefined : "tabpanel"} aria-label={slotPanelLabel ?? undefined}>
               <PaneCanvas key={machineId} snapshot={slotSnapshot} pane={pane} selectedPaneId={paneId} onSelect={onSelect} onChanged={actions.refresh} actionsRef={active ? paneActionsRef : undefined} watching={viewOnly(machineId)}
                 mirrored={herdr?.terminal_attach === false || herdr?.terminal_mirror === true}

@@ -35,7 +35,7 @@ export function OtherAccountNotice({ state, onMove, onCancel, onSignIn }: { read
       <p className="settings-hint" role={state.kind === "moving" ? "status" : "note"} data-testid="connect-other-account">{line()}</p>
       {state.kind === "choose" && (
         <>
-          <div className="account-device-actions">
+          <div className="account-device-actions flex flex-wrap gap-2">
             <button type="button" className="btn btn-primary" disabled={state.busy} aria-busy={state.busy} onClick={onMove}>{t("Move this PC to this account")}</button>
             {state.cancellable
               ? <button type="button" className="btn btn-ghost" onClick={onCancel}>{t("Cancel")}</button>

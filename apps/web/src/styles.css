@@ -14,7 +14,7 @@
  * colors. Edit a color here and regenerate; never edit those copies.
  * Component-scoped rules live beside their component (Sidebar.css,
  * PaneTerminal.css, ...); this file owns the app shell, the header and the
- * primitives (.icon-button, .btn, .pill, .badge, .segmented, .modal, .menu, .kbd)
+ * primitives (.icon-button, .btn, .modal, .field, .input, .select)
  * that more than one component uses.
  */
 
@@ -271,6 +271,8 @@
   --surface-card: var(--bg-panel);
   --surface-raised: var(--bg-elevated);
   --surface-overlay: var(--bg-elevated);
+  --surface-well: color-mix(in srgb, var(--bg-panel) 84%, #000);
+  --surface-frame-panel: color-mix(in srgb, var(--text-strong) 3%, var(--bg-panel));
   --bg-nav: var(--surface-chrome);
   --border-hairline: color-mix(in srgb, var(--text-strong) 10%, transparent);
   --border-hairline-active: color-mix(in srgb, var(--text-strong) 22%, transparent);
@@ -292,9 +294,9 @@
   --shadow-inset: inset 0 1px 2px rgba(0, 0, 0, 0.24);
   --side-hover: color-mix(in srgb, var(--bg-hover) 50%, var(--bg-nav));
   --side-selected: var(--bg-hover);
-  --segmented-track-bg: var(--bg-elevated);
-  --segmented-track-input-bg: var(--bg-input);
-  --segmented-chosen-bg: var(--bg-hover);
+  --segmented-track-bg: var(--surface-well);
+  --segmented-track-input-bg: var(--surface-well);
+  --segmented-chosen-bg: var(--tab-open-bg);
 
   /* control edge, status & marker contrast roles >= 3:1 (G-028, G-074, G-148, G-194) */
   --border-input: color-mix(in srgb, var(--text-dim) 78%, var(--border-strong));
@@ -443,6 +445,8 @@
   --surface-card: var(--bg-panel);
   --surface-raised: var(--bg-panel);
   --surface-overlay: var(--bg-input);
+  --surface-well: color-mix(in srgb, var(--text-strong) 4%, var(--bg-panel));
+  --surface-frame-panel: var(--bg-panel);
   --bg-nav: var(--surface-chrome);
   --border-hairline: color-mix(in srgb, var(--text-strong) 11%, transparent);
   --border-hairline-active: color-mix(in srgb, var(--text-strong) 24%, transparent);
@@ -1667,6 +1671,12 @@
   --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.35);
 }
 
+/* Pure black surface cannot darken via color-mix(..., #000); lift well and frame panel cleanly off #000. */
+[data-palette="black"] {
+  --surface-well: color-mix(in srgb, var(--text-strong) 4%, var(--bg));
+  --surface-frame-panel: color-mix(in srgb, var(--text-strong) 8%, var(--bg));
+}
+
 [data-chat-width="narrow"] {
   --chat-w: var(--content-w);
 }
@@ -2023,6 +2033,58 @@ button {
   .app:not(.sidebar-collapsed) .header-side .icon-button svg {
     width: 15px;
     height: 15px;
+  }
+}
+
+.app-header .header-more-button {
+  position: relative;
+  width: var(--bar-control-h);
+  height: var(--bar-control-h);
+  border-radius: var(--radius-sm);
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+}
+
+@media (min-width: 769px) {
+  .app-header .header-more-button svg {
+    width: var(--icon-size-sm);
+    height: var(--icon-size-sm);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .app-header .header-more-button:hover:enabled {
+    background: var(--tab-hover-bg);
+    color: var(--text-strong);
+  }
+
+  .app-header .header-more-button:active,
+  .app-header .header-more-button[aria-expanded="true"] {
+    background: var(--bg-hover);
+    border-color: transparent;
+    color: var(--text-strong);
+  }
+}
+
+@media (pointer: coarse) {
+  .app-header .header-more-button::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    min-height: var(--touch-target);
+    width: 100%;
+    height: 100%;
+  }
+}
+
+@media (max-width: 768px) {
+  .app-header .header-more-button {
+    width: var(--touch-target-header);
+    height: var(--touch-target-header);
   }
 }
 
@@ -2394,13 +2456,13 @@ button {
 }
 
 .field-label {
-  font-size: var(--fs-xs);
+  font-size: var(--fs-meta);
   font-weight: var(--fw-medium);
   color: var(--text-dim);
 }
 
 .field-hint {
-  font-size: var(--fs-xs);
+  font-size: var(--fs-meta);
   color: var(--text-dim);
 }
 
@@ -2432,6 +2494,18 @@ button {
   .select:hover:not(:disabled):not(:focus) {
     border-color: color-mix(in srgb, var(--text) 35%, var(--border-input));
   }
+}
+
+.input:disabled,
+.select:disabled {
+  opacity: 0.55;
+  cursor: default;
+  background: var(--bg-elevated);
+}
+
+.input[aria-invalid="true"],
+.select[aria-invalid="true"] {
+  border-color: var(--status-blocked);
 }
 
 .input[data-armed],

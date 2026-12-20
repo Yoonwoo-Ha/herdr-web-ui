@@ -12,6 +12,7 @@ import { AgentPicker, rememberAgent, rememberedAgent } from "./AgentPicker.tsx";
 import { DirectoryBrowser, homeRelative } from "./DirectoryBrowser.tsx";
 import { RecentFolderChips } from "./RecentFolderChips.tsx";
 import { Toggle } from "./SettingsControls.tsx";
+import { UiBadge } from "./ui/Badge.tsx";
 import { cn } from "./ui/cn.ts";
 import {
   UiDialog,
@@ -20,6 +21,7 @@ import {
   UiDialogHeader,
   UiDialogTitle,
 } from "./ui/Dialog.tsx";
+import { segmentedClasses } from "./ui/segmented.ts";
 import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { useAgentSkills } from "../lib/useAgentSkills.ts";
 import { useT } from "../lib/i18n.ts";
@@ -127,9 +129,6 @@ export function clearNewSessionDrafts(): void {
 
 /** how long the fields rest before the address follows them: Safari refuses a burst of history writes */
 const DRAFT_MS = 400;
-
-const SOURCE_TAB_CLASS =
-  "inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-md border-0 px-2.5 text-xs font-medium cursor-pointer transition-colors bg-transparent text-text-dim hover:text-text aria-selected:bg-elevated aria-selected:text-text-strong aria-selected:shadow-xs aria-selected:hover:text-text-strong";
 
 function directoryBasename(value: string): string {
   const trimmed = value.replace(/\\/g, "/").replace(/\/+$/, "");
@@ -682,13 +681,13 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
               if (mode === "folder") setSourceMode("folder");
               else if (mode === "git") { setSourceMode("git"); setBrowsing(false); window.setTimeout(() => gitFieldRef.current?.focus(), 0); }
             }}>
-              <Tabs.List className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-bg p-0.5" aria-label={t("Workspace source")}>
-                <Tabs.Tab value="folder" disabled={fieldsDisabled} className={SOURCE_TAB_CLASS}>
-                  <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+              <Tabs.List className={segmentedClasses("w-full [&>button]:flex-1", { display: "flex", surface: "input", shadow: "thumb" })} aria-label={t("Workspace source")}>
+                <Tabs.Tab value="folder" disabled={fieldsDisabled}>
+                  <FolderOpen aria-hidden="true" />
                   {t("Folder on PC")}
                 </Tabs.Tab>
-                <Tabs.Tab value="git" disabled={fieldsDisabled} className={SOURCE_TAB_CLASS}>
-                  <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
+                <Tabs.Tab value="git" disabled={fieldsDisabled}>
+                  <GitBranch aria-hidden="true" />
                   {t("Git / Issue / PR")}
                 </Tabs.Tab>
               </Tabs.List>
@@ -751,21 +750,13 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
                         {gitResolved.host_name} · {gitResolved.kind === "repo" ? t("Repository") : gitResolved.kind === "issue" ? `Issue #${gitResolved.number}` : `${gitResolved.host === "gitlab" ? "MR !" : "PR #"}${gitResolved.number}`}
                       </span>
                       {gitResolved.checks_summary ? (
-                        <span className={cn(
-                          "rounded-full px-2 py-0.5 font-medium",
-                          gitResolved.checks_state === "fail" ? "bg-status-blocked-tint text-status-blocked"
-                            : gitResolved.checks_state === "pending" ? "bg-status-working-tint text-status-working"
-                              : "bg-status-done-tint text-status-done",
-                        )}>
+                        <UiBadge tone={gitResolved.checks_state === "fail" ? "danger" : gitResolved.checks_state === "pending" ? "info" : "success"}>
                           {gitResolved.checks_summary}
-                        </span>
+                        </UiBadge>
                       ) : (
-                        <span className={cn(
-                          "rounded-full px-2 py-0.5 font-medium",
-                          gitResolved.existing ? "bg-status-done-tint text-status-done" : "bg-status-working-tint text-status-working",
-                        )}>
+                        <UiBadge tone={gitResolved.existing ? "success" : "info"}>
                           {gitResolved.existing ? t("Already on PC") : t("Will clone")}
-                        </span>
+                        </UiBadge>
                       )}
                     </div>
 
@@ -798,7 +789,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
                           onClick={() => setGitPrAction("worktree")}
                         >
                           <span className="font-semibold text-text-strong">{t("Work on PR")}</span>
-                          <span className="text-[11px] text-text-dim">{t("Checkout in worktree")}</span>
+                          <span className="text-meta text-text-dim">{t("Checkout in worktree")}</span>
                         </button>
                         <button
                           type="button"
@@ -810,7 +801,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
                           onClick={() => setGitPrAction("ask")}
                         >
                           <span className="font-semibold text-text-strong">{t("Just ask")}</span>
-                          <span className="text-[11px] text-text-dim">{t("No checkout")}</span>
+                          <span className="text-meta text-text-dim">{t("No checkout")}</span>
                         </button>
                       </div>
                     )}
@@ -937,7 +928,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
       </UiDialogBody>
       <UiDialogFooter>
         <button type="button" className="btn btn-ghost" disabled={pending} onClick={cancelDialog}>{t("Cancel")}</button>
-        <button type="submit" className="btn btn-primary new-session-submit min-w-[5.5rem]" disabled={pending || refreshing || (!createdPaneId && launch === null) || (!tab && sourceMode === "git" && (gitResolving || gitResolved === null || gitError !== null))}>
+        <button type="submit" className="btn btn-primary new-session-submit" disabled={pending || refreshing || (!createdPaneId && launch === null) || (!tab && sourceMode === "git" && (gitResolving || gitResolved === null || gitError !== null))}>
           {t(pending
             ? "Starting…"
             : createdPaneId !== null

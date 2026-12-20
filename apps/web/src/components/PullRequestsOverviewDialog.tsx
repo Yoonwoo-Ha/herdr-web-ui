@@ -6,8 +6,11 @@ import { ExternalLink } from "../lib/externalLink.ts";
 import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { useT } from "../lib/i18n.ts";
 import { userErrorMessage, type UserError } from "../lib/userError.ts";
+import { prPresentation, prStateText } from "./WorkspacePrBadge.tsx";
+import { badgeClasses } from "./ui/Badge.tsx";
 import { cn } from "./ui/cn.ts";
 import { UiDialog, UiDialogBody, UiDialogHeader, UiDialogTitle } from "./ui/Dialog.tsx";
+import { UiFrame, UiFramePanel } from "./ui/Frame.tsx";
 
 export interface PullRequestsOverviewDialogProps {
   open: boolean;
@@ -16,13 +19,6 @@ export interface PullRequestsOverviewDialogProps {
   onSelectPane: (paneId: string) => void;
   onOpenGitUrl: (url: string) => void;
   onOpenNewWorkspace: () => void;
-}
-
-function dotTone(item: PullRequestOverviewItem): string {
-  if (item.checks_state === "fail" || item.review_decision === "CHANGES_REQUESTED") return "bg-status-blocked";
-  if (item.checks_state === "pending") return "bg-status-working";
-  if (item.checks_state === "pass") return "bg-status-done";
-  return "bg-status-idle";
 }
 
 function needsAttention(item: PullRequestOverviewItem): boolean {
@@ -88,7 +84,7 @@ export function PullRequestsOverviewDialog({
     <UiDialog
       open={open}
       onClose={onClose}
-      className="w-[min(100%,520px)] max-[640px]:w-full"
+      className="w-[min(100%,var(--dialog-w-form))] max-[640px]:w-full"
       aria-labelledby="pr-overview-title"
     >
       <UiDialogHeader>
@@ -105,7 +101,13 @@ export function PullRequestsOverviewDialog({
             disabled={loading}
             onClick={() => { load(true); }}
           >
-            <span className={cn("inline-flex", loading && "animate-spin")} aria-hidden="true">
+            <span
+              className={cn(
+                "inline-flex items-center justify-center",
+                loading && "animate-[boot-spin_var(--dur-spin)_steps(8)_infinite] motion-reduce:animate-none",
+              )}
+              aria-hidden="true"
+            >
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
             </span>
           </button>
@@ -123,16 +125,16 @@ export function PullRequestsOverviewDialog({
         )}
 
         {error && (
-          <div className="rounded-lg border border-status-blocked/40 bg-status-blocked-tint p-3 text-sm text-text-strong" role="alert">
+          <div className="rounded-lg border border-[color-mix(in_srgb,var(--status-blocked)_28%,transparent)] bg-danger-tint p-3 text-sm text-text-strong" role="alert">
             <p className="m-0 font-medium">{error.message}</p>
-            {error.detail && <p className="mt-1 mb-0 font-mono text-xs text-text-dim">{error.detail}</p>}
+            {error.detail && <p className="mt-1 mb-0 font-mono text-meta text-text-dim">{error.detail}</p>}
           </div>
         )}
 
         {data?.cli_warning && (
-          <div className="flex flex-col gap-3 rounded-lg border border-accent/35 bg-accent-tint p-3.5 text-sm text-text-strong" role="status">
+          <div className="flex flex-col gap-3 rounded-lg border border-border-hairline bg-accent-tint p-3.5 text-sm text-text-strong" role="status">
             <p className="m-0 leading-relaxed">{data.cli_warning.message}</p>
-            <p className="m-0 text-xs text-text-dim">
+            <p className="m-0 text-meta text-text-dim">
               {t("Ovis stores no GitHub tokens. Cloning a repository with git still works in New workspace.")}
             </p>
             <div className="flex justify-end">
@@ -165,50 +167,63 @@ export function PullRequestsOverviewDialog({
         )}
 
         {groups.map((group) => (
-          <section key={group.key} className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between px-1 text-xs font-semibold text-text-dim">
-              <span>{group.label}</span>
-              <span className="font-mono">{group.list.length}</span>
-            </div>
-            {group.list.map((item) => (
-              <div
-                key={`${item.repo}#${item.number}`}
-                className="flex items-start justify-between gap-2 rounded-lg border border-border bg-elevated p-2.5 transition-colors hover:border-border-strong hover:bg-hover"
-              >
-                <button
-                  type="button"
-                  className="flex min-w-0 flex-1 flex-col gap-1 border-0 bg-transparent p-0 text-left text-inherit cursor-pointer focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]"
-                  onClick={() => {
-                    onClose();
-                    if (item.pane_id) onSelectPane(item.pane_id);
-                    else onOpenGitUrl(item.url);
-                  }}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className={cn("h-2 w-2 flex-none rounded-full", dotTone(item))} aria-hidden="true" />
-                    <span className="truncate text-sm font-medium text-text-strong">{item.title}</span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-4 text-xs text-text-dim">
-                    <span className="font-mono">{item.repo_name} #{item.number}</span>
-                    <span>·</span>
-                    <span>{item.checks_label}</span>
-                    {item.author && <><span>·</span><span>@{item.author}</span></>}
-                    <span className="ml-auto font-medium text-accent">
-                      {item.pane_id ? t("Open worktree →") : t("Start in worktree →")}
-                    </span>
-                  </div>
-                </button>
-                <ExternalLink
-                  href={item.url}
-                  kind="link"
-                  className="icon-button flex-none"
-                  aria-label={t("Open PR #{number} in browser", { number: item.number })}
-                  title={t("Open in browser")}
-                >
-                  <ExternalLinkIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                </ExternalLink>
+          <section key={group.key} className="flex flex-col">
+            <UiFrame>
+              <div className="flex items-center justify-between px-[var(--space-2)] py-[var(--space-1)] text-meta font-semibold text-text-dim">
+                <span>{group.label}</span>
+                <span className="font-mono font-normal tabular-nums">{group.list.length}</span>
               </div>
-            ))}
+              <UiFramePanel className="overflow-hidden">
+                <ul className="m-0 flex flex-col divide-y divide-border-hairline p-0 list-none">
+                  {group.list.map((item) => {
+                    const p = prPresentation(item);
+                    const ItemIcon = p.Icon;
+                    const showChecksDetail = /\d/.test(item.checks_label);
+                    return (
+                      <li
+                        key={`${item.repo}#${item.number}`}
+                        className="flex items-center justify-between gap-2 px-3 py-2.5 transition-colors hover-fine:hover:bg-hover"
+                      >
+                        <button
+                          type="button"
+                          className="flex min-w-0 flex-1 items-start gap-2 border-0 bg-transparent p-0 text-left text-inherit cursor-pointer focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]"
+                          onClick={() => {
+                            onClose();
+                            if (item.pane_id) onSelectPane(item.pane_id);
+                            else onOpenGitUrl(item.url);
+                          }}
+                        >
+                          <ItemIcon className={cn("mt-0.5 h-4 w-4 flex-none", p.iconClass)} aria-hidden />
+                          <span className="flex min-w-0 flex-1 flex-col gap-1">
+                            <span className="truncate text-sm font-medium text-text-strong">{item.title}</span>
+                            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-text-dim">
+                              <span className={badgeClasses("font-medium", { tone: p.tone })}>
+                                {prStateText(item, t)}
+                              </span>
+                              <span className="font-mono tabular-nums">{item.repo_name} #{item.number}</span>
+                              {showChecksDetail && <span className="font-mono tabular-nums">{item.checks_label}</span>}
+                              {item.author && <span className="font-mono">@{item.author}</span>}
+                              <span className="ml-auto font-medium text-accent">
+                                {item.pane_id ? t("Open worktree →") : t("Start in worktree →")}
+                              </span>
+                            </span>
+                          </span>
+                        </button>
+                        <ExternalLink
+                          href={item.url}
+                          kind="link"
+                          className="icon-button flex-none text-text-dim"
+                          aria-label={t("Open PR #{number} in browser", { number: item.number })}
+                          title={t("Open in browser")}
+                        >
+                          <ExternalLinkIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                        </ExternalLink>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </UiFramePanel>
+            </UiFrame>
           </section>
         ))}
       </UiDialogBody>

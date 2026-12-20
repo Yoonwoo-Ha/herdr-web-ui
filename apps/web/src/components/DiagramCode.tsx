@@ -16,8 +16,8 @@ function Piece({ piece }: { piece: GridPiece }) {
       // the bar's characters stay in the text, unseen, so a copy or a find reads what the agent wrote
       return (
         <span className="diagram-bar relative inline-block align-top text-transparent" style={{ width: `${piece.cols}ch` }}>
-          {piece.fill < piece.cols && <span aria-hidden="true" className="absolute inset-x-0 top-[22%] bottom-[22%] rounded-[3px] bg-[color-mix(in_srgb,var(--text-dim)_22%,transparent)]" />}
-          {piece.fill > 0 && <span aria-hidden="true" className="diagram-bar-fill absolute left-0 top-[22%] bottom-[22%] rounded-[3px] bg-accent" style={{ width: `${piece.fill}ch` }} />}
+          {piece.fill < piece.cols && <span aria-hidden="true" className="absolute inset-x-0 top-[22%] bottom-[22%] rounded-xs bg-[color-mix(in_srgb,var(--text-dim)_22%,transparent)]" />}
+          {piece.fill > 0 && <span aria-hidden="true" className="diagram-bar-fill absolute left-0 top-[22%] bottom-[22%] rounded-xs bg-accent" style={{ width: `${piece.fill}ch` }} />}
           {piece.text}
         </span>
       );

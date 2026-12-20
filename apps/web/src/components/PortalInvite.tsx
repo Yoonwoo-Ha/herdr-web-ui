@@ -61,7 +61,7 @@ export function PortalInvite({ auth }: { auth: PortalAuth }) {
         </form>
       ) : (
         <div className="portal-secret flex flex-col gap-3 min-w-0" role="status">
-          <p className="portal-warning py-2 px-3 border border-status-blocked rounded-sm bg-danger-tint text-danger-text">{t("This link lets anyone who has it watch this PC's terminals until it expires, without typing or making changes. Send it only to {name}. It is shown once and this app keeps no copy.", { name: issued.name })}</p>
+          <p className="portal-warning py-2 px-3 border border-border-hairline rounded-md bg-notice-tint text-text-strong">{t("This link lets anyone who has it watch this PC's terminals until it expires, without typing or making changes. Send it only to {name}. It is shown once and this app keeps no copy.", { name: issued.name })}</p>
           <div className="phone-command flex items-center gap-2 py-2 pr-2 pl-3 bg-input border border-border rounded-md">
             <input ref={linkRef} className="portal-link flex-1 min-w-0 p-0 bg-transparent border-0 text-text-strong font-mono text-[length:var(--fs-input)] min-[641px]:text-sm text-ellipsis" readOnly value={issued.url} aria-label={t("Private link for {name}", { name: issued.name })} autoComplete="off" onFocus={(event) => event.currentTarget.select()} />
             <button type="button" className="btn" onClick={() => void copyText(issued.url, linkRef.current).then((ok) => { if (ok) { setCopied(true); window.setTimeout(() => setCopied(false), 1600); } })}>{t(copied ? "Copied" : "Copy")}</button>

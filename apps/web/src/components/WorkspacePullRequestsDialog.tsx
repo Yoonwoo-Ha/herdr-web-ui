@@ -7,8 +7,10 @@ import { useT } from "../lib/i18n.ts";
 import type { WorkspacePrSelection } from "../lib/useSidebarPullRequests.ts";
 import { PullRequestPanel } from "./PullRequestPanel.tsx";
 import { prPresentation, prStateText } from "./WorkspacePrBadge.tsx";
+import { badgeClasses } from "./ui/Badge.tsx";
 import { cn } from "./ui/cn.ts";
 import { UiDialog, UiDialogBody, UiDialogHeader, UiDialogTitle } from "./ui/Dialog.tsx";
+import { UiFrame, UiFramePanel } from "./ui/Frame.tsx";
 
 export interface WorkspacePullRequestsDialogProps {
   target: WorkspacePrSelection;
@@ -64,7 +66,7 @@ export function WorkspacePullRequestsDialog({ target, machineName, onClose }: Wo
       onClose={onClose}
       className="workspace-pr-dialog w-[min(100%,var(--dialog-w))]"
     >
-      <UiDialogHeader className="flex items-center gap-[var(--space-2)] border-b border-border px-[var(--space-5)] py-[var(--space-4)]">
+      <UiDialogHeader bordered className="flex items-center gap-[var(--space-2)] px-[var(--space-5)] py-[var(--space-4)]">
         {selectedPr ? (
           <button
             type="button"
@@ -85,21 +87,21 @@ export function WorkspacePullRequestsDialog({ target, machineName, onClose }: Wo
           {target.workspaceTitle}
         </UiDialogTitle>
         {selectedPr ? (
-          <span className="flex-none rounded bg-elevated px-2 py-0.5 font-mono text-[11px] text-text-dim">
+          <span className={badgeClasses("font-mono tabular-nums", { tone: "neutral", radius: "sm" })}>
             #{selectedPr.number}
           </span>
         ) : (
           <>
             {branch && (
               <span
-                className="hidden sm:inline-flex max-w-[200px] truncate rounded bg-elevated px-2 py-0.5 font-mono text-[11px] text-text-dim"
+                className={badgeClasses("hidden sm:inline-flex max-w-[200px] truncate font-mono", { tone: "neutral", radius: "sm" })}
                 title={branch}
                 dir="ltr"
               >
                 {branch}
               </span>
             )}
-            <span className="flex-none rounded-full bg-elevated px-2 py-0.5 font-mono text-[11px] text-text-dim">
+            <span className={badgeClasses("font-mono tabular-nums", { tone: "neutral", radius: "pill" })}>
               {target.prs.length}
             </span>
           </>
@@ -122,65 +124,69 @@ export function WorkspacePullRequestsDialog({ target, machineName, onClose }: Wo
         )}
       >
         {selectedPr === null ? (
-          <ul
-            className="workspace-pr-list m-0 flex flex-col gap-2 p-0 list-none"
-            aria-label={t("Pull requests on this worktree")}
-          >
-            {target.prs.map((item) => {
-              const key = prKey(item);
-              const p = prPresentation(item);
-              const ItemIcon = p.Icon;
-              const showChecksDetail = /\d/.test(item.checks_label);
-              return (
-                <li
-                  key={key}
-                  className="flex items-stretch overflow-hidden rounded-lg border border-border bg-surface-raised transition-colors hover:bg-hover"
-                >
-                  <button
-                    ref={(node) => {
-                      if (node) rowRefs.current.set(key, node);
-                      else rowRefs.current.delete(key);
-                    }}
-                    type="button"
-                    className="workspace-pr-row flex min-w-0 flex-1 items-start gap-2.5 border-0 bg-transparent px-3 py-2.5 text-left cursor-pointer focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[calc(-1*var(--ring-offset))]"
-                    onClick={() => setSelectedKey(key)}
-                  >
-                    <ItemIcon className={cn("mt-0.5 h-4 w-4 flex-none", p.iconClass)} aria-hidden />
-                    <span className="flex min-w-0 flex-1 flex-col gap-1">
-                      <span className="line-clamp-2 text-sm font-medium leading-snug text-text-strong">
-                        <span className="mr-1.5 font-mono text-xs text-text-dim">#{item.number}</span>
-                        {item.title}
-                      </span>
-                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-dim">
-                        <span className={cn("rounded px-1.5 py-0.5 font-mono text-[11px] font-medium", p.badgeClass)}>
-                          {prStateText(item, t)}
+          <UiFrame>
+            <UiFramePanel className="overflow-hidden">
+              <ul
+                className="workspace-pr-list m-0 flex flex-col divide-y divide-border-hairline p-0 list-none"
+                aria-label={t("Pull requests on this worktree")}
+              >
+                {target.prs.map((item) => {
+                  const key = prKey(item);
+                  const p = prPresentation(item);
+                  const ItemIcon = p.Icon;
+                  const showChecksDetail = /\d/.test(item.checks_label);
+                  return (
+                    <li
+                      key={key}
+                      className="flex items-center transition-colors hover-fine:hover:bg-hover"
+                    >
+                      <button
+                        ref={(node) => {
+                          if (node) rowRefs.current.set(key, node);
+                          else rowRefs.current.delete(key);
+                        }}
+                        type="button"
+                        className="workspace-pr-row flex min-w-0 flex-1 items-start gap-2.5 border-0 bg-transparent px-3 py-2.5 text-left cursor-pointer focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[calc(-1*var(--ring-offset))]"
+                        onClick={() => setSelectedKey(key)}
+                      >
+                        <ItemIcon className={cn("mt-0.5 h-4 w-4 flex-none", p.iconClass)} aria-hidden />
+                        <span className="flex min-w-0 flex-1 flex-col gap-1">
+                          <span className="line-clamp-2 text-sm font-medium leading-snug text-text-strong">
+                            <span className="mr-1.5 font-mono text-meta text-text-dim tabular-nums">#{item.number}</span>
+                            {item.title}
+                          </span>
+                          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-text-dim">
+                            <span className={badgeClasses("font-medium", { tone: p.tone })}>
+                              {prStateText(item, t)}
+                            </span>
+                            {showChecksDetail && (
+                              <span className="font-mono text-meta tabular-nums">{item.checks_label}</span>
+                            )}
+                            <span className="min-w-0 truncate font-mono text-meta" dir="ltr">
+                              {item.head_ref} → {item.base_ref}
+                            </span>
+                            {item.author && (
+                              <span className="font-mono text-meta">@{item.author}</span>
+                            )}
+                          </span>
                         </span>
-                        {showChecksDetail && (
-                          <span className="font-mono text-[11px]">{item.checks_label}</span>
-                        )}
-                        <span className="min-w-0 truncate font-mono text-[11px]" dir="ltr">
-                          {item.head_ref} → {item.base_ref}
-                        </span>
-                        {item.author && (
-                          <span className="font-mono text-[11px]">@{item.author}</span>
-                        )}
-                      </span>
-                    </span>
-                    <ChevronRight className="mt-1 h-4 w-4 flex-none text-text-dim" aria-hidden="true" />
-                  </button>
-                  <ExternalLink
-                    href={item.url}
-                    kind="link"
-                    className="flex w-10 flex-none items-center justify-center border-l border-border text-text-dim transition-colors hover:bg-elevated hover:text-text-strong focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[calc(-1*var(--ring-offset))]"
-                    aria-label={t("Open #{number} on GitHub", { number: item.number })}
-                    title={t("Open #{number} on GitHub", { number: item.number })}
-                  >
-                    <ExternalLinkIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                  </ExternalLink>
-                </li>
-              );
-            })}
-          </ul>
+                        <ChevronRight className="mt-1 h-4 w-4 flex-none text-text-dim" aria-hidden="true" />
+                      </button>
+                      <ExternalLink
+                        href={item.url}
+                        kind="link"
+                        className="icon-button mr-1.5 flex-none text-text-dim"
+                        aria-label={t("Open #{number} on GitHub", { number: item.number })}
+                        title={t("Open #{number} on GitHub", { number: item.number })}
+                      >
+                        <ExternalLinkIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                      </ExternalLink>
+                    </li>
+                  );
+                })}
+              </ul>
+            </UiFramePanel>
+          </UiFrame>
         ) : (
           <div className="min-h-0 flex-1 overflow-y-auto">
             <PullRequestPanel
@@ -190,6 +196,7 @@ export function WorkspacePullRequestsDialog({ target, machineName, onClose }: Wo
               prNumber={selectedPr.number}
               prRepo={selectedPr.repo}
               machineName={machineName}
+              embedded
             />
           </div>
         )}

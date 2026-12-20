@@ -2469,7 +2469,7 @@ describe("the relay tab's QR code behind a press", () => {
     expect(text(notice)).not.toContain("This PC is in your account");
     expect(buttons()).toEqual(["Not me: revoke every device", "Keep it"]);
     const [notMe, keep] = all<HTMLButtonElement>("button", section());
-    expect(notMe!.className).toContain("btn-danger");
+    expect(notMe!.className).not.toContain("btn-danger");
     expect(keep!.className).not.toContain("btn-primary");
   });
 
@@ -2487,7 +2487,7 @@ describe("the relay tab's QR code behind a press", () => {
     expect(text(notice())).toContain("If your own device did not just say that it added this PC, this was not you: revoke every device, and this PC leaves that account.");
     expect(buttons()).toEqual(["Not me: revoke every device", "Keep it"]);
     const [notMe, keep] = all<HTMLButtonElement>("button", section());
-    expect(notMe!.className).toContain("btn-danger");
+    expect(notMe!.className).not.toContain("btn-danger");
     expect(keep!.className).not.toContain("btn-primary");
     await update({ signedIn: true, accountId: "acct_mine_0000000000000" });
     expect(notice().getAttribute("data-account")).toBe("other");

@@ -1,5 +1,5 @@
 import type { AnimationEvent, ReactNode } from "react";
-import { TriangleAlert } from "lucide-react";
+import { Check, TriangleAlert } from "lucide-react";
 
 import { indicatorGlyph, type KnownStatus, type StatusIndicators } from "../lib/status.ts";
 import { useVisibleAnimation, VISIBLE_ANIMATION_VAR } from "../lib/visibleAnimation.ts";
@@ -55,6 +55,13 @@ export function StatusMark({ status, indicators }: { status: KnownStatus; indica
   if (indicators !== "classic") return <span ref={working ? visibleRef : undefined} className="sidebar-status-glyph font-mono text-sm font-[var(--fw-semibold)] leading-none" aria-hidden="true" onAnimationStart={breathes}>{indicatorGlyph(status, indicators)}</span>;
   if (status === "blocked") return <span className="sidebar-status-mark" aria-hidden="true">?</span>;
   if (status === "failed") return <TriangleAlert className="sidebar-status-alert flex-none w-[var(--icon-size-sm)] h-[var(--icon-size-sm)]" aria-hidden="true" />;
-  if (status === "working" || status === "done" || status === "waiting") return <span ref={working ? visibleRef : undefined} className="sidebar-status-dot" aria-hidden="true" onAnimationStart={breathes} />;
+  if (status === "done") {
+    return (
+      <span className="sidebar-status-dot sidebar-status-done inline-flex items-center justify-center w-auto h-auto rounded-none bg-transparent" aria-hidden="true">
+        <Check className="w-[var(--icon-size-sm)] h-[var(--icon-size-sm)] flex-none [.sidebar-rail-status_&]:w-[var(--icon-size-xs)] [.sidebar-rail-status_&]:h-[var(--icon-size-xs)]" strokeWidth={2.25} aria-hidden="true" />
+      </span>
+    );
+  }
+  if (status === "working" || status === "waiting") return <span ref={working ? visibleRef : undefined} className="sidebar-status-dot" aria-hidden="true" onAnimationStart={breathes} />;
   return null;
 }

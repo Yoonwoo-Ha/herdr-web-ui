@@ -3,6 +3,7 @@ import { ClipboardCheck, X } from "lucide-react";
 import { copyText } from "../lib/clipboard.ts";
 import { useT } from "../lib/i18n.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
+import { Button } from "./ui/Button.tsx";
 
 interface Props {
   open: boolean;
@@ -73,14 +74,14 @@ export function TerminalSelectOverlay({ open, text, fontFamily, fontSize, onClos
       <div className="terminal-select-bar">
         <span className="terminal-select-hint">{t("Select text as in a browser")}</span>
         <div className="terminal-select-actions">
-          <button type="button" className="terminal-banner terminal-banner-action terminal-quote" onClick={copySelectedOrAll}>
+          <Button onClick={copySelectedOrAll}>
             <ClipboardCheck aria-hidden="true" />
             {hasNativeSelection ? t("Copy") : t("Copy all")}
-          </button>
-          <button type="button" className="terminal-banner terminal-banner-action terminal-quote" onClick={onClose}>
+          </Button>
+          <Button variant="primary" onClick={onClose}>
             <X aria-hidden="true" />
             {t("Done")}
-          </button>
+          </Button>
         </div>
       </div>
       <div className="terminal-select-body" ref={bodyRef}>

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ShieldOff } from "lucide-react";
 
 import { useT } from "../lib/i18n.ts";
@@ -14,9 +14,12 @@ import { ClaudePermissionRow, CodexPermissionRow, PiApprovalsRow, PlanLimits } f
 import { LaunchDefaultRow, LaunchDefaultsHeader } from "./LaunchModelFields.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { isHubAccount, PROVIDER_MARK, recordedNote, usageSourceNote, useUsage, visibleUsageAccounts, type UsageMachine } from "../lib/usage.ts";
-import { UsageProblemNote, UsageWindowRows } from "./UsageMeters.tsx";
+import { AccountLabel, UsageProblemNote, UsageWindowRows } from "./UsageMeters.tsx";
 import { PROVIDER_NAME } from "../lib/usage-provider-names.ts";
 import { SettingsBare, SettingsGroup, SettingsRow, SettingsSelect, Toggle } from "./SettingsControls.tsx";
+import { badgeClasses } from "./ui/Badge.tsx";
+import { cn } from "./ui/cn.ts";
+import { framePanelClasses, UiFrame } from "./ui/Frame.tsx";
 
 /** the agents this PC's catalog lists, harnesses and assistants such as Hermes alike (null until it answers) */
 function useCatalogAgents(): { agents: AgentCatalogRow[] | null; failed: boolean; retry: () => void } {
@@ -167,49 +170,76 @@ export function UsagePage({ watching, machines = [] }: { watching: boolean; mach
   return (
     <SettingsBare.Provider value="rows">
       <PlanLimits watching={watching} machines={machines} />
-      {settings.showUsage && <SettingsGroup section="usage-accounts">
-        {sourceNote && <p className="settings-item settings-hint usage-source-note" role="status">{sourceNote}</p>}
-        {providers.length === 0
-          ? <p className="settings-item settings-hint" role="status">{usage.loading ? t("Loading…") : t("No accounts yet.")}</p>
-          // each account grouped by provider and ordered by settings.usageSort, with a consistent header for single and multi-account providers
-          : groups.map((group) => (
-            <Fragment key={group.id}>
-              <div className="settings-item usage-group-head flex flex-row items-center gap-2 pt-3.5 pb-1 text-text-strong text-xs font-semibold tracking-[-0.01em]">
-                <AgentMark agent={PROVIDER_MARK[group.id]} size={16} />
-                <span>{PROVIDER_NAME[group.id]}</span>
-              </div>
-              {group.accounts.map((entry) => {
-                const originLabel = usage.sourceStatus?.kind === "remote" ? usage.sourceStatus.name : t("this PC");
-                const readOnLabel = entry.originPc !== undefined
-                  ? (isHubAccount(entry) ? `${entry.originPc} · ${t("Hub")}` : entry.originPc)
-                  : entry.readOn !== undefined
-                    ? entry.readOn.pc
-                    : entry.mergedSources === "local+hub"
-                      ? `${originLabel} · ${t("Hub")}`
-                      : isHubAccount(entry) ? t("Hub")
-                        : usage.sourceStatus?.kind === "remote" ? usage.sourceStatus.name : null;
-                const recorded = recordedNote(entry, now);
-                const hasHeader = entry.account !== null || entry.plan !== null || readOnLabel !== null;
-                return (
-                  <section key={entry.key} className={`settings-item usage-provider usage-settings-account${entry.recorded?.stale ? " is-stale" : ""} flex flex-col gap-[var(--space-2)] m-0 py-3 first:border-t-0`} aria-label={entry.account === null ? PROVIDER_NAME[entry.id] : `${PROVIDER_NAME[entry.id]} · ${entry.account}`}>
-                    {hasHeader && (
-                      <header className="usage-provider-head flex items-center gap-2 min-w-0">
-                        {entry.account !== null && (
-                          <span className="usage-account min-w-0 flex-1 overflow-hidden text-text-strong text-sm font-medium text-ellipsis whitespace-nowrap" title={entry.account}>{entry.account}</span>
+      {settings.showUsage && (
+        <section className="settings-section" data-section="usage-accounts" tabIndex={-1}>
+          {sourceNote && (
+            <p
+              className={cn(
+                "settings-description settings-note usage-source-note m-0 px-[var(--settings-inset)]",
+                usage.sourceStatus?.kind === "fallback" && "text-notice",
+              )}
+              role="status"
+            >
+              {sourceNote}
+            </p>
+          )}
+          {providers.length === 0 ? (
+            <div className="settings-card">
+              <p className="settings-item settings-hint" role="status">{usage.loading ? t("Loading…") : t("No accounts yet.")}</p>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {/* each account grouped by provider and ordered by settings.usageSort, with a consistent header for single and multi-account providers */}
+              {groups.map((group) => (
+                <UiFrame key={group.id} className="gap-[var(--space-1-5)]">
+                  <div className="usage-group-head flex flex-row items-center gap-2 px-3 pt-2 pb-1 text-text-strong text-meta font-semibold tracking-[var(--tracking-tight)]">
+                    <AgentMark agent={PROVIDER_MARK[group.id]} size={16} />
+                    <span>{PROVIDER_NAME[group.id]}</span>
+                  </div>
+                  {group.accounts.map((entry) => {
+                    const originLabel = usage.sourceStatus?.kind === "remote" ? usage.sourceStatus.name : t("this PC");
+                    const readOnLabel = entry.originPc !== undefined
+                      ? (isHubAccount(entry) ? `${entry.originPc} · ${t("Hub")}` : entry.originPc)
+                      : entry.readOn !== undefined
+                        ? entry.readOn.pc
+                        : entry.mergedSources === "local+hub"
+                          ? `${originLabel} · ${t("Hub")}`
+                          : isHubAccount(entry) ? t("Hub")
+                            : usage.sourceStatus?.kind === "remote" ? usage.sourceStatus.name : null;
+                    const recorded = recordedNote(entry, now);
+                    const hasHeader = entry.account !== null || entry.plan !== null || readOnLabel !== null;
+                    return (
+                      <section
+                        key={entry.key}
+                        className={framePanelClasses(
+                          cn(
+                            "usage-provider usage-settings-account flex flex-col gap-[var(--space-2)] m-0 px-4 py-3",
+                            entry.recorded?.stale && "is-stale",
+                          ),
                         )}
-                        {entry.plan && <span className="usage-plan inline-flex items-center h-[var(--chip-h)] px-2 rounded-[5px] bg-[color-mix(in_srgb,var(--text)_8%,transparent)] text-text font-medium text-2xs leading-none capitalize shrink-0">{entry.plan}</span>}
-                        {readOnLabel && <span className="usage-read-on ml-auto min-w-0 max-w-[40%] overflow-hidden text-text-dim text-xs text-ellipsis whitespace-nowrap shrink-0" title={entry.readOn?.pc ?? readOnLabel}>{readOnLabel}</span>}
-                      </header>
-                    )}
-                    {recorded && <p className="usage-note usage-recorded m-0 text-text-dim text-xs [&>span]:block">{recorded.map((line) => <span key={line}>{line}</span>)}</p>}
-                    <UsageProblemNote usage={entry} />
-                    {entry.windows.length === 0 && !entry.credits && !entry.resets ? <p className="usage-note m-0 text-text-dim text-sm">{t("No limits read")}</p> : <UsageWindowRows usage={entry} now={now} count={settings.usageCount} />}
-                  </section>
-                );
-              })}
-            </Fragment>
-          ))}
-      </SettingsGroup>}
+                        aria-label={entry.account === null ? PROVIDER_NAME[entry.id] : `${PROVIDER_NAME[entry.id]} · ${entry.account}`}
+                      >
+                        {hasHeader && (
+                          <header className="usage-provider-head flex items-center gap-2 min-w-0">
+                            {entry.account !== null && (
+                              <AccountLabel value={entry.account} className="flex-1 text-text-strong text-sm font-medium" />
+                            )}
+                            {entry.plan && <span className={badgeClasses("usage-plan capitalize [&.usage-plan]:text-text", { tone: "neutral", size: "compact", radius: "sm" })}>{entry.plan}</span>}
+                            {readOnLabel && <span className={badgeClasses("usage-read-on ml-auto max-w-[40%] overflow-hidden text-ellipsis", { tone: "neutral", size: "compact", radius: "sm" })} title={entry.readOn?.pc ?? readOnLabel}>{readOnLabel}</span>}
+                          </header>
+                        )}
+                        {recorded && <p className="usage-note usage-recorded m-0 text-text-dim text-xs [&>span]:block">{recorded.map((line) => <span key={line}>{line}</span>)}</p>}
+                        <UsageProblemNote usage={entry} />
+                        {entry.windows.length === 0 && !entry.credits && !entry.resets ? <p className="usage-note m-0 text-text-dim text-sm">{t("No limits read")}</p> : <UsageWindowRows usage={entry} now={now} count={settings.usageCount} />}
+                      </section>
+                    );
+                  })}
+                </UiFrame>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
     </SettingsBare.Provider>
   );
 }

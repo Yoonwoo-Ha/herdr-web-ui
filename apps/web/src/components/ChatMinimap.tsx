@@ -124,11 +124,11 @@ const MinimapRail = memo(function MinimapRail({ rows, turnRows, slots, currentSl
     })}
     {previewSlot !== null && previewTurnIndex !== null && preview && (
       <div
-        className="chat-minimap-preview absolute left-[calc(100%+var(--space-2))] z-[var(--z-popover)] flex flex-col gap-[2px] w-60 max-w-[32vw] px-[var(--space-3)] py-[var(--space-2)] border border-border-strong rounded-lg bg-elevated shadow-pop -translate-y-1/2 pointer-events-none"
+        className="chat-minimap-preview absolute left-[calc(100%+var(--space-2))] z-[var(--z-popover)] flex flex-col gap-[var(--space-half)] w-60 max-w-[32vw] px-[var(--space-3)] py-[var(--space-2)] border [border-width:var(--hairline)] border-border-hairline-active rounded-lg bg-surface-overlay shadow-menu -translate-y-1/2 pointer-events-none"
         style={{ top: `${minimapTop(previewSlot, slots)}%` }}
         aria-hidden="true"
       >
-        <span className="chat-minimap-preview-label text-text-dim text-2xs font-semibold">{t("Turn {n}", { n: previewTurnIndex + 1 })}</span>
+        <span className="chat-minimap-preview-label text-text-dim text-meta font-semibold">{t("Turn {n}", { n: previewTurnIndex + 1 })}</span>
         <span className="chat-minimap-preview-text line-clamp-2 text-text-strong text-xs leading-[var(--lh-base)] [overflow-wrap:anywhere]">{preview}</span>
       </div>
     )}

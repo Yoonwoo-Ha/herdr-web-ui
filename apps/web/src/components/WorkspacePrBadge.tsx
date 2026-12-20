@@ -4,6 +4,7 @@ import type { PullRequestOverviewItem } from "../../../../packages/protocol/pull
 import { ExternalLink } from "../lib/externalLink.ts";
 import { useT } from "../lib/i18n.ts";
 import { isPrNeedingAttention } from "../lib/useSidebarPullRequests.ts";
+import { badgeClasses, type BadgeTone } from "./ui/Badge.tsx";
 import { cn } from "./ui/cn.ts";
 import { UiPopover, UiPopoverContent, UiPopoverTrigger } from "./ui/Popover.tsx";
 
@@ -11,6 +12,7 @@ const MAX_PREVIEW_ITEMS = 8;
 
 export interface PrPresentation {
   Icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
+  tone: BadgeTone;
   badgeClass: string;
   iconClass: string;
 }
@@ -19,41 +21,47 @@ export function prPresentation(item: PullRequestOverviewItem): PrPresentation {
   if (item.state === "merged") {
     return {
       Icon: GitMerge,
-      badgeClass: "bg-purple-500/12 text-purple-700 dark:text-purple-300",
-      iconClass: "text-purple-600 dark:text-purple-400",
+      tone: "meta",
+      badgeClass: badgeClasses("tabular-nums", { tone: "meta" }),
+      iconClass: "text-[var(--syntax-meta)]",
     };
   }
   if (item.state === "closed") {
     return {
       Icon: GitPullRequestClosed,
-      badgeClass: "bg-status-blocked-tint/70 text-status-blocked",
-      iconClass: "text-status-blocked",
+      tone: "neutral",
+      badgeClass: badgeClasses("tabular-nums", { tone: "neutral" }),
+      iconClass: "text-text-dim",
     };
   }
   if (item.draft) {
     return {
       Icon: GitPullRequestDraft,
-      badgeClass: "bg-elevated text-text-dim border border-border",
+      tone: "neutral",
+      badgeClass: badgeClasses("tabular-nums", { tone: "neutral" }),
       iconClass: "text-text-dim",
     };
   }
   if (isPrNeedingAttention(item)) {
     return {
       Icon: GitPullRequest,
-      badgeClass: "bg-status-blocked-tint text-status-blocked",
+      tone: "danger",
+      badgeClass: badgeClasses("tabular-nums", { tone: "danger" }),
       iconClass: "text-status-blocked",
     };
   }
   if (item.checks_state === "pending") {
     return {
       Icon: GitPullRequest,
-      badgeClass: "bg-amber-500/12 text-amber-700 dark:text-amber-300",
-      iconClass: "text-amber-600 dark:text-amber-400",
+      tone: "warning",
+      badgeClass: badgeClasses("tabular-nums", { tone: "warning" }),
+      iconClass: "text-notice",
     };
   }
   return {
     Icon: GitPullRequest,
-    badgeClass: "bg-status-done-tint text-status-done",
+    tone: "success",
+    badgeClass: badgeClasses("tabular-nums", { tone: "success" }),
     iconClass: "text-status-done",
   };
 }
@@ -152,9 +160,9 @@ export function WorkspacePrBadge({ prs, onOpenPanel }: WorkspacePrBadgeProps) {
         openOnHover
         delay={160}
         closeDelay={180}
-        className={cn(
-          "workspace-pr-badge inline-flex flex-none items-center gap-1 rounded px-1.5 py-[1px] ml-[var(--space-1)] mr-[var(--space-1)] border-0 font-mono text-[11px] font-semibold leading-tight cursor-pointer transition-opacity duration-[var(--dur-fast)] hover:opacity-85 focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]",
-          presentation.badgeClass,
+        className={badgeClasses(
+          "workspace-pr-badge ml-[var(--space-1)] mr-[var(--space-1)] font-mono font-semibold tabular-nums transition-opacity duration-[var(--dur-fast)] hover-fine:hover:opacity-85",
+          { tone: presentation.tone, radius: "sm", interactive: true },
         )}
         aria-label={label}
         aria-keyshortcuts="ArrowDown"
@@ -178,7 +186,7 @@ export function WorkspacePrBadge({ prs, onOpenPanel }: WorkspacePrBadgeProps) {
         }}
       >
         <Icon className="h-3 w-3 flex-none" aria-hidden />
-        <span>{multiple ? `+${prs.length}` : `#${primary.number}`}</span>
+        <span className="tabular-nums">{multiple ? `+${prs.length}` : `#${primary.number}`}</span>
       </UiPopoverTrigger>
 
       <UiPopoverContent
@@ -189,7 +197,7 @@ export function WorkspacePrBadge({ prs, onOpenPanel }: WorkspacePrBadgeProps) {
         align="start"
         sideOffset={8}
         constrainHeight
-        className="w-[320px] max-w-[calc(100vw-2rem)] rounded-lg border border-border bg-panel p-2 text-left shadow-card"
+        className="w-[320px] max-w-[calc(100vw-2rem)] rounded-lg border border-border-hairline-active bg-surface-overlay p-2 text-left shadow-menu"
         onClick={(event) => event.stopPropagation()}
       >
         <ul className="m-0 flex flex-col gap-1 p-0 list-none">
@@ -197,7 +205,7 @@ export function WorkspacePrBadge({ prs, onOpenPanel }: WorkspacePrBadgeProps) {
             const p = prPresentation(item);
             const ItemIcon = p.Icon;
             return (
-              <li key={`${item.repo}#${item.number}`} className="group/prlink flex items-start gap-1 rounded-md transition-colors hover:bg-hover">
+              <li key={`${item.repo}#${item.number}`} className="group/prlink flex items-start gap-1 rounded-md transition-colors hover-fine:hover:bg-hover">
                 <button
                   type="button"
                   className="flex min-w-0 flex-1 items-start gap-2 rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-inherit cursor-pointer focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[calc(-1*var(--ring-offset))]"
@@ -210,10 +218,10 @@ export function WorkspacePrBadge({ prs, onOpenPanel }: WorkspacePrBadgeProps) {
                   <ItemIcon className={cn("mt-0.5 h-3.5 w-3.5 flex-none", p.iconClass)} aria-hidden />
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="line-clamp-2 text-xs font-medium leading-snug text-text-strong">
-                      <span className="mr-1 font-mono text-text-dim">#{item.number}</span>
+                      <span className="mr-1 font-mono text-text-dim tabular-nums">#{item.number}</span>
                       {item.title}
                     </span>
-                    <span className="truncate font-mono text-[10.5px] text-text-dim">
+                    <span className="truncate font-mono text-meta text-text-dim tabular-nums">
                       {item.checks_label}
                       {item.author ? ` · @${item.author}` : ""}
                     </span>
@@ -222,7 +230,7 @@ export function WorkspacePrBadge({ prs, onOpenPanel }: WorkspacePrBadgeProps) {
                 <ExternalLink
                   href={item.url}
                   kind="link"
-                  className="mt-1 mr-1 inline-flex h-6 w-6 flex-none items-center justify-center rounded text-text-dim opacity-60 transition-opacity hover:bg-elevated hover:text-text-strong group-hover/prlink:opacity-100 focus-visible:opacity-100 focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[calc(-1*var(--ring-offset))]"
+                  className="mt-1 mr-1 inline-flex h-6 w-6 flex-none items-center justify-center rounded text-text-dim opacity-60 transition-opacity hover-fine:hover:bg-elevated hover-fine:hover:text-text-strong group-hover/prlink:opacity-100 focus-visible:opacity-100 focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[calc(-1*var(--ring-offset))]"
                   aria-label={t("Open #{number} on GitHub", { number: item.number })}
                   title={t("Open #{number} on GitHub", { number: item.number })}
                 >
@@ -233,14 +241,14 @@ export function WorkspacePrBadge({ prs, onOpenPanel }: WorkspacePrBadgeProps) {
           })}
         </ul>
         {hiddenCount > 0 && (
-          <p className="m-0 px-2 pt-1 text-[11px] text-text-dim">
+          <p className="m-0 px-2 pt-1 text-meta text-text-dim tabular-nums">
             {t("+{count} more", { count: hiddenCount })}
           </p>
         )}
-        <div className="mt-1.5 border-t border-border pt-1.5">
+        <div className="mt-1.5 border-t border-border-hairline pt-1.5">
           <button
             type="button"
-            className="flex w-full items-center justify-between rounded-md border-0 bg-transparent px-2 py-1 text-xs font-medium text-accent cursor-pointer transition-colors hover:bg-hover focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[calc(-1*var(--ring-offset))]"
+            className="flex w-full items-center justify-between rounded-md border-0 bg-transparent px-2 py-1 text-xs font-medium text-accent cursor-pointer transition-colors hover-fine:hover:bg-hover focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[calc(-1*var(--ring-offset))]"
             onClick={(event) => {
               event.stopPropagation();
               setOpen(false);

@@ -53,16 +53,17 @@ import { optimisticRoster, useOptimisticSnapshot } from "../lib/optimisticRoster
 import { invalidateWorktreeListing, prefetchAgentKinds, prefetchWorktreeListing } from "../lib/dialogCache.ts";
 import { EMPTY_AGENTS, EMPTY_PANES, EMPTY_TABS, indexAgentsByWorkspace, indexPaneCountByTab, indexPanesByWorkspace, indexTabsByWorkspace } from "../lib/sidebarIndex.ts";
 import { cancelHoverPrefetch, immediatePanePrefetch, scheduleHoverPrefetch, warmPaneSwitch } from "../lib/hoverPrefetch.ts";
+import { badgeClasses } from "./ui/Badge.tsx";
 import { cn } from "./ui/cn.ts";
 import { indexPrsByWorkspace, useMachinePullRequests, useSidebarPullRequestsContext } from "../lib/useSidebarPullRequests.ts";
 import { WorkspacePrBadge } from "./WorkspacePrBadge.tsx";
 
-const FILTER_NOTE_CLASS = "sidebar-filter-note flex-none py-0 px-[var(--space-1)] [border:var(--hairline)_solid_var(--border-strong)] rounded-sm text-text-dim text-md font-[var(--fw-medium)] leading-[calc(var(--fs-md)+var(--space-1))] whitespace-nowrap";
+const FILTER_NOTE_CLASS = badgeClasses("sidebar-filter-note flex-none", { tone: "neutral", radius: "sm" });
 const PANE_META_CLASS = "sidebar-pane-meta absolute inset-y-0 right-0 inline-flex items-center justify-center flex-none w-[var(--space-6)] [&>.sidebar-status]:basis-full [&>.sidebar-status]:w-full";
 const INLINE_ERROR_CLASS = "sidebar-inline-error m-0 pt-[var(--space-1)] pr-[var(--space-2)] pb-[var(--space-2)] pl-[var(--side-box)] text-status-blocked text-xs [overflow-wrap:anywhere]";
-const PINNED_LABEL_CLASS = "sidebar-pinned-label relative z-[1] flex items-center justify-center mt-[var(--space-1)] mx-0 mb-[calc(var(--fs-meta)*var(--lh-tight)/-2)] text-text-dim text-meta font-[var(--fw-semibold)] tracking-[var(--tracking-caps)] leading-[var(--lh-tight)] uppercase pointer-events-none";
-const PINNED_LABEL_SPAN_CLASS = "inline-flex items-center gap-[var(--space-1)] px-[var(--space-2)] bg-nav [&_svg]:flex-none [&_svg]:w-[1em] [&_svg]:h-[1em]";
-const PINNED_LIST_CLASS = "sidebar-pinned pt-[var(--space-2)] px-[var(--space-1)] pb-[var(--space-1)] [border:var(--hairline)_solid_var(--border-hairline)] rounded-lg [&+ul]:mt-[var(--space-2)]";
+const PINNED_LABEL_CLASS = "sidebar-pinned-label flex items-center mt-[var(--space-1)] mx-0 mb-[var(--space-1)] px-[var(--space-2)] text-text-dim text-meta font-[var(--fw-semibold)] tracking-[var(--tracking-caps)] leading-[var(--lh-tight)] uppercase pointer-events-none";
+const PINNED_LABEL_SPAN_CLASS = "inline-flex items-center gap-[var(--space-1)] [&_svg]:flex-none [&_svg]:w-[1em] [&_svg]:h-[1em]";
+const PINNED_LIST_CLASS = "sidebar-pinned p-[var(--space-1)] rounded-lg bg-surface-well contrast-more:border contrast-more:border-border-contrast [&+ul]:mt-[var(--space-2)]";
 const WORKSPACE_LIST_CLASS = "workspace-list m-0 p-0 list-none";
 const FILTER_DIM_TEXT = "[.machine-group:not(.is-offline)_&]:text-text-dim";
 const FILTER_DIM_MARK = "[.machine-group:not(.is-offline)_&]:text-text-dim [.machine-group:not(.is-offline)_&_.agent-mark]:text-text-dim";
@@ -1069,9 +1070,9 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
           </>}
           <ul className={WORKSPACE_LIST_CLASS}>{visibleParts.people.map(renderGroup)}</ul>
           {visibleParts.background.length > 0 && <>
-            <button type="button" className="workspace-background-toggle flex items-center w-full min-h-[var(--side-row)] mt-[var(--space-2)] mx-0 mb-0 p-0 border-0 rounded-md bg-transparent text-text-dim text-meta font-[var(--fw-semibold)] tracking-[var(--tracking-caps)] leading-[var(--lh-tight)] uppercase cursor-pointer hover:text-text" aria-expanded={!backgroundFolded} aria-controls={`${rosterId}-background`} onClick={toggleBackground}>
+            <button type="button" className="workspace-background-toggle flex items-center w-full min-h-[var(--side-row)] mt-[var(--space-2)] mx-0 mb-0 p-0 border-0 rounded-md bg-transparent text-text-dim text-meta font-[var(--fw-semibold)] leading-[var(--lh-tight)] cursor-pointer hover-fine:hover:text-text" aria-expanded={!backgroundFolded} aria-controls={`${rosterId}-background`} onClick={toggleBackground}>
               {backgroundFolded ? <ChevronRight className="workspace-background-caret flex-none w-[var(--space-4)] h-[var(--space-4)] mx-[calc((var(--side-box)-var(--space-4))/2)]" aria-hidden="true" /> : <ChevronDown className="workspace-background-caret flex-none w-[var(--space-4)] h-[var(--space-4)] mx-[calc((var(--side-box)-var(--space-4))/2)]" aria-hidden="true" />}
-              <span>{t("Background workspaces")}</span><span className="workspace-background-count w-[var(--side-box)] ml-auto tabular-nums text-center">{visibleParts.background.length}</span>
+              <span>{t("Background workspaces")}</span><span className="workspace-background-count w-[var(--side-box)] ml-auto font-normal text-text-dim tabular-nums text-center">{visibleParts.background.length}</span>
             </button>
             <ul className={cn(WORKSPACE_LIST_CLASS, "workspace-list-background")} id={`${rosterId}-background`} aria-label={t("Background workspaces")}>{visibleParts.shown.map(renderGroup)}</ul>
           </>}

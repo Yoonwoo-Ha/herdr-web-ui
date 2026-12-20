@@ -326,7 +326,7 @@ export function VoiceRecordingPill({ dictation, align }: { dictation: Dictation;
   return (
     <div
       className={cn(
-        "voice-pill absolute bottom-[calc(100%+var(--space-2))] z-[var(--z-popover)] flex items-center gap-[var(--space-2)] max-w-[calc(100%-var(--space-4))] h-[calc(var(--control-h)+var(--space-1))] px-[var(--space-1)] py-0 [border:var(--hairline)_solid_var(--border)] rounded-pill bg-elevated shadow-pop text-text-strong text-sm whitespace-nowrap motion-reduce:transition-none motion-reduce:transform-none",
+        "voice-pill absolute bottom-[calc(100%+var(--space-2))] z-[var(--z-popover)] flex items-center gap-[var(--space-2)] max-w-[calc(100%-var(--space-4))] h-[calc(var(--control-h)+var(--space-1))] px-[var(--space-1)] py-0 border [border-width:var(--hairline)] border-border-hairline-active rounded-pill bg-surface-overlay shadow-menu text-text-strong text-sm whitespace-nowrap motion-reduce:transition-none motion-reduce:transform-none",
         align === "start" ? "origin-bottom-left" : "right-[var(--space-2)] origin-bottom-right",
         open
           ? "is-open opacity-100 transform-none visible pointer-events-auto [transition:opacity_var(--dur-base)_var(--ease-spring),transform_var(--dur-base)_var(--ease-spring),visibility_0s]"
@@ -360,13 +360,13 @@ export function VoiceRecordingPill({ dictation, align }: { dictation: Dictation;
       >
         {Array.from({ length: BAR_COUNT }, (_, index) => <span key={index} data-voice-bar="" className="w-[var(--space-px-3)] h-full rounded-pill bg-accent origin-center [transform:scaleY(0.12)] will-change-transform" />)}
       </span>
-      <span className="voice-meter hidden motion-reduce:block flex-none w-[var(--thumb-w)] h-[var(--space-1)] overflow-hidden rounded-pill bg-accent-tint" aria-hidden="true">
+      <span className="voice-meter hidden motion-reduce:block flex-none w-[var(--thumb-w)] h-[var(--space-1)] overflow-hidden rounded-pill bg-switch-track shadow-inset" aria-hidden="true">
         <span ref={voice.bindMeter} className="block w-full h-full bg-accent [transform-origin:left_center] [transform:scaleX(0)]" />
       </span>
-      <span className={cn("voice-timer flex-none min-w-[4ch] font-mono text-xs tabular-nums text-right", ending ? "is-ending text-accent font-semibold" : "text-text-dim")} aria-hidden="true">
+      <span className={cn("voice-timer flex-none min-w-[4ch] font-mono text-meta tabular-nums text-right", ending ? "is-ending text-accent font-semibold" : "text-text-dim")} aria-hidden="true">
         {clock(ending ? Math.max(0, left) : seconds)}
       </span>
-      <button type="button" className={cn(PILL_BUTTON_CLASS, "voice-done bg-accent text-bg")} aria-label={t("Insert dictation")} title={t("Insert dictation")}
+      <button type="button" className={cn(PILL_BUTTON_CLASS, "voice-done bg-primary text-primary-text hover-fine:hover:enabled:bg-primary-hover")} aria-label={t("Insert dictation")} title={t("Insert dictation")}
         tabIndex={open ? 0 : -1} disabled={state === "transcribing"} onPointerDown={(event) => event.preventDefault()} onClick={() => voice.finish()}>
         <Check aria-hidden="true" />
       </button>

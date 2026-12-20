@@ -1,3 +1,4 @@
+/* Retained for external consumers (MoveSuggestion.tsx) and standalone raw-CSS harnesses; shared .notice-actions and 3-tier banner tones live in UpdateControls.css. */
 .update-notice.is-exposed {
   background: var(--danger-tint);
   color: var(--danger-text);

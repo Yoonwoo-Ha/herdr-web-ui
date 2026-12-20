@@ -3,7 +3,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  border-top: var(--hairline) solid var(--border);
+  border-top: 0;
 }
 
 /* the name keeps 10rem: when its buttons would leave it less (a phone's "Use the relay"), they drop to a line of their own */
@@ -15,7 +15,21 @@
   gap: var(--space-1) var(--space-3);
   min-height: var(--row-h);
   padding: var(--space-2) 0;
-  border-bottom: var(--hairline) solid var(--border);
+  border-bottom: var(--hairline) solid var(--border-hairline);
+}
+
+.devices-list > .devices-row:last-child,
+.devices-panel .devices-row:last-child {
+  border-bottom: 0;
+}
+
+.devices-panel .devices-list > .devices-row,
+.devices-panel .devices-self .devices-row {
+  padding-inline: var(--space-3);
+}
+
+.devices-panel .devices-list > .devices-row.is-orbit-selected {
+  margin-inline: 0;
 }
 
 .devices-name {
@@ -33,27 +47,31 @@
 .devices-actions {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-2);
 }
 
 .devices-row > .devices-actions {
   margin-left: auto;
 }
 
-.devices-actions > .btn:not(:last-child) {
-  margin-right: var(--space-2);
-}
-
 .devices-kind {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--chip-h);
   margin-left: var(--space-2);
-  padding: 0 var(--space-2);
+  padding: 0 calc(var(--space-2) - var(--hairline));
+  border: var(--hairline) solid transparent;
   border-radius: var(--radius-pill);
-  background: var(--bg-input);
+  background: var(--bg-elevated);
   color: var(--text-dim);
-  font-size: var(--fs-2xs);
-  font-weight: var(--fw-semibold);
+  font-family: var(--font-ui);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-medium);
+  font-variant-numeric: var(--font-numeric);
+  line-height: 1;
   vertical-align: middle;
+  white-space: nowrap;
 }
 
 /* a held press opens the row's menu: no text selection or system callout under the finger */
@@ -73,9 +91,27 @@
 }
 
 button.devices-kind {
-  border: 0;
-  font-family: inherit;
+  position: relative;
   cursor: pointer;
+}
+
+button.devices-kind:focus-visible {
+  outline: var(--ring);
+  outline-offset: var(--ring-offset);
+}
+
+@media (pointer: coarse) {
+  button.devices-kind::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    min-width: var(--touch-target);
+    min-height: var(--touch-target);
+    width: 100%;
+    height: 100%;
+  }
 }
 
 .devices-kind.is-outside {
@@ -91,6 +127,7 @@ button.devices-kind {
 .my-devices {
   display: flex;
   flex-direction: column;
+  gap: var(--space-2);
 }
 
 .my-devices > .my-pcs,

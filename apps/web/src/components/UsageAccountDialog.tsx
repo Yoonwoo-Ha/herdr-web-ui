@@ -7,12 +7,14 @@ import { useT } from "../lib/i18n.ts";
 import { PROVIDER_MARK, PROVIDER_NAME } from "../lib/usage.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { CLIProxyAccountLogin } from "./CLIProxyLogin.tsx";
+import { Button } from "./ui/Button.tsx";
 import { UiDialog, UiDialogBody, UiDialogHeader, UiDialogTitle } from "./ui/Dialog.tsx";
+import { UiFrame } from "./ui/Frame.tsx";
 import { UsageHubConnect } from "./UsageHubConnect.tsx";
 import { UsageLocalLogin } from "./UsageLocalLogin.tsx";
 
 const ACCOUNT_CHOICE_CLASS =
-  "account-choice flex items-center gap-3 w-full min-h-[var(--touch-target)] p-4 text-start bg-input border border-border rounded-md text-text-strong cursor-pointer hover:enabled:bg-hover disabled:text-text-dim disabled:cursor-default [&>svg]:shrink-0 [&>.agent-mark]:shrink-0 [&>span]:flex [&>span]:flex-col [&>span]:gap-1 [&>span]:min-w-0";
+  "account-choice flex items-center gap-3 w-full min-h-[var(--touch-target)] p-4 text-start bg-elevated border [border-width:var(--hairline)] border-border-hairline [box-shadow:var(--control-shadow)] rounded-md text-text-strong cursor-pointer transition-[background-color,border-color] duration-[var(--dur-fast)] ease-out motion-reduce:transition-none hover-fine:hover:enabled:bg-hover hover-fine:hover:enabled:border-border disabled:bg-transparent disabled:border-transparent disabled:shadow-none disabled:text-text-dim disabled:cursor-default [&>svg]:shrink-0 [&>.agent-mark]:shrink-0 [&>span]:flex [&>span]:flex-col [&>span]:gap-1 [&>span]:min-w-0";
 
 type Step = { readonly kind: "provider" } | { readonly kind: "hub"; readonly returnTo: UsageLoginProvider | null }
   | { readonly kind: "account"; readonly provider: UsageLoginProvider; readonly method: "choose" | "local" | "hub" };
@@ -115,7 +117,10 @@ export function UsageAccountDialog({ editHub, provider: preset = null, hub, onHu
         {local}
         {showHub && hubProvider !== null && (hub?.ok
           ? <CLIProxyAccountLogin provider={hubProvider} active={active} onStarted={() => setStep({ ...step, method: "hub" })} onAccountsChanged={done} />
-          : <><button type="button" className={ACCOUNT_CHOICE_CLASS} disabled><Network size={24} aria-hidden="true" /><span><strong>{t("Through the hub")}</strong></span></button><button className="btn btn-ghost" type="button" onClick={() => setStep({ kind: "hub", returnTo: step.provider })}>{t("Connect a hub first")}</button></>)}
+          : <UiFrame className="gap-1">
+              <button type="button" className={ACCOUNT_CHOICE_CLASS} disabled><Network size={24} aria-hidden="true" /><span><strong>{t("Through the hub")}</strong></span></button>
+              <Button variant="ghost" className="w-full justify-center" onClick={() => setStep({ kind: "hub", returnTo: step.provider })}>{t("Connect a hub first")}</Button>
+            </UiFrame>)}
       </div>;
       break;
     }
@@ -137,7 +142,7 @@ export function UsageAccountDialog({ editHub, provider: preset = null, hub, onHu
         <button className="icon-button" type="button" aria-label={t("Close")} onClick={onClose}><X size={18} aria-hidden="true" /></button>
       </UiDialogHeader>
       <UiDialogBody className="flex flex-col gap-4 min-w-0">
-        <ol className="account-steps flex items-center gap-3 p-0 m-0 list-none text-text-dim text-xs [&_li+li]:before:content-['/'] [&_li+li]:before:me-3 [&_[aria-current=step]]:text-text-strong [&_[aria-current=step]]:font-medium" aria-label={t("Account setup")}>{steps.map((label, index) => <li key={label} aria-current={index === current ? "step" : undefined}>{label}</li>)}</ol>
+        <ol className="account-steps flex items-center gap-3 p-0 m-0 list-none text-text-dim text-meta [&_li+li]:before:content-['/'] [&_li+li]:before:me-3 [&_[aria-current=step]]:text-text-strong [&_[aria-current=step]]:font-medium" aria-label={t("Account setup")}>{steps.map((label, index) => <li key={label} aria-current={index === current ? "step" : undefined}>{label}</li>)}</ol>
         <div ref={content} className="account-step-content flex flex-col gap-4 min-w-0">{body}</div>
       </UiDialogBody>
     </UiDialog>

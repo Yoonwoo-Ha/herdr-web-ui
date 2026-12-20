@@ -516,8 +516,8 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, nothing, selecte
       </div>
       {/* The corner is clear of the rings, so the count takes no space from the drawing. */}
       {folded !== null && (onShowList === undefined
-        ? <p className="relay-orbit-folded absolute top-2 start-3 m-0 text-2xs text-text-dim">{folded}</p>
-        : <button type="button" className="relay-orbit-folded absolute top-2 start-3 m-0 text-2xs min-h-[var(--pointer-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)] px-2 border border-border rounded-md bg-panel text-text cursor-pointer hover:bg-hover" onClick={onShowList}>{folded}</button>
+        ? <p className="relay-orbit-folded absolute top-2 start-3 m-0 text-meta text-text-dim">{folded}</p>
+        : <button type="button" className="relay-orbit-folded absolute top-2 start-3 m-0 text-meta min-h-[var(--pointer-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)] px-2 border border-border-hairline rounded-md bg-panel text-text cursor-pointer hover-fine:hover:bg-hover" onClick={onShowList}>{folded}</button>
       )}
       {/* The foot of the box is clear of the rings too, so the line takes no space from the drawing and moves nothing in it. */}
       {nothing !== null && <p className="settings-hint relay-orbit-empty absolute right-0 bottom-3 left-0 px-4 text-center pointer-events-none">{nothing}</p>}
@@ -528,7 +528,7 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, nothing, selecte
 function OrbitInspector({ node, onClear }: { readonly node: Pick<OrbitNode, "status" | "label" | "routeLabel" | "rttMs">; readonly onClear: () => void }) {
   const t = useT();
   return (
-    <div className="relay-orbit-inspector flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2 px-3 border-t border-border bg-[color-mix(in_srgb,var(--accent)_7%,var(--bg-panel))] text-xs" data-testid="orbit-inspector">
+    <div className="relay-orbit-inspector flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2 px-3 border-t border-border-hairline bg-[color-mix(in_srgb,var(--accent)_7%,var(--bg-panel))] text-meta" data-testid="orbit-inspector">
       <div className="relay-orbit-inspector-meta inline-flex flex-wrap items-center gap-2 text-text-dim min-w-0">
         {node.status !== null && <StatusDot state={node.status} size="inline" />}
         <span className="relay-orbit-inspector-name font-semibold text-text-strong">{node.label}</span>
@@ -635,7 +635,7 @@ export function RelayOrbitDialog({ onClose, onShowList, ...roster }: RelayOrbitD
       <div className="relay-orbit-head flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2 px-3 border-b border-border bg-panel">
         <div className="relay-orbit-head-text flex flex-col min-w-0">
           <span id={titleId} className="settings-label">{t("Connection map")}</span>
-          <span className="relay-orbit-summary min-w-0 overflow-hidden text-xs text-text-dim text-ellipsis whitespace-nowrap">
+          <span className="relay-orbit-summary min-w-0 overflow-hidden text-meta text-text-dim text-ellipsis whitespace-nowrap">
             {orbitSummary(t, devices, drawn ?? { connected: 0, total: 0 })}
           </span>
         </div>
@@ -647,7 +647,7 @@ export function RelayOrbitDialog({ onClose, onShowList, ...roster }: RelayOrbitD
       </div>
       <OrbitCanvas model={model} pending={pending} nothing={nothing} selectedId={selected?.id ?? null} onSelect={onSelect} onShowList={onShowList} onDrawn={setDrawn} />
       {selected !== null && <OrbitInspector node={selected} onClear={() => onSelect(null)} />}
-      <div className="relay-orbit-footer flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2 px-3 border-t border-border bg-panel text-2xs text-text-dim">
+      <div className="relay-orbit-footer flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2 px-3 border-t border-border-hairline bg-panel text-meta text-text-dim">
         <OrbitLegend />
         <span>{t("Click a node to highlight · Esc to close")}</span>
       </div>

@@ -3,8 +3,8 @@
   --droplet-w: min(396px, calc(100vw - 2 * var(--space-4) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
   --droplet-h: 64px;
   --droplet-drop: 44px;
-  --droplet-radius: 24px;
-  --droplet-close: 28px;
+  --droplet-radius: var(--radius-2xl);
+  --droplet-close: var(--bar-control-h);
   --droplet-close-inset: var(--space-2);
 }
 

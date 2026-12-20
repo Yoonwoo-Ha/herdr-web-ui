@@ -10,6 +10,7 @@ import { MAX_LABEL_CHARS } from "../../../../packages/protocol/labels.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { AddAgentPanel } from "./AddAgentPanel.tsx";
 import { AgentPicker, rememberAgent, rememberedAgent } from "./AgentPicker.tsx";
+import { UiBadge } from "./ui/Badge.tsx";
 import { cn } from "./ui/cn.ts";
 import {
   UiDialog,
@@ -18,6 +19,7 @@ import {
   UiDialogHeader,
   UiDialogTitle,
 } from "./ui/Dialog.tsx";
+import { UiFrame, UiFramePanel } from "./ui/Frame.tsx";
 import { MachineContext, useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { useT } from "../lib/i18n.ts";
 import { homeRelative } from "../lib/paletteFolders.ts";
@@ -321,31 +323,35 @@ export function WorktreeDialog({ mode, workspace, machineName, onClose, onOpened
         ) : others && others.length === 0 ? (
           <p className="field-hint worktree-empty m-0">{t("No other worktrees of this repository.")}</p>
         ) : others && (
-          <ul className="worktree-list m-0 flex list-none flex-col gap-1 p-0">
-            {others.map((entry) => {
-              const branchText = entry.branch ?? (entry.is_detached ? t("Detached HEAD") : entry.label);
-              const displayPath = home === null ? entry.path : homeRelative(entry.path, home);
-              const pathTitle = displayPath === entry.path ? entry.path : `${displayPath} (${entry.path})`;
-              return (
-                <li key={entry.path}>
-                  <button
-                    type="button"
-                    className="worktree-row flex min-h-[var(--row-h)] w-full cursor-pointer touch-manipulation items-center gap-3 rounded-md border border-border bg-transparent px-3 py-2 text-left font-[inherit] text-text hover:enabled:bg-hover hover:enabled:text-text-strong focus-visible:bg-hover focus-visible:text-text-strong focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)] disabled:cursor-default disabled:opacity-60"
-                    title={pathTitle}
-                    disabled={pending !== null || entry.is_prunable}
-                    onClick={() => open(entry)}
-                  >
-                    <GitBranch className="h-[var(--icon-size)] w-[var(--icon-size)] flex-none text-text-dim" aria-hidden="true" />
-                    <span className="worktree-copy flex min-w-0 flex-auto flex-col gap-1">
-                      <span className={cn("worktree-branch truncate text-sm font-medium text-text-strong", entry.branch !== null && "is-literal font-mono")} title={branchText}>{branchText}</span>
-                      <span className="worktree-path truncate text-left font-mono text-xs text-text-dim [direction:rtl]" title={pathTitle}><span dir="ltr">{displayPath}</span></span>
-                    </span>
-                    {entry.open_workspace_id ? <span className="pill inline-flex flex-none items-center h-[var(--chip-h)] px-[var(--space-2)] border [border-width:var(--hairline)] border-border rounded-pill font-mono text-xs [font-variant-numeric:var(--font-numeric)] text-text-dim whitespace-nowrap">{t("Already open")}</span> : entry.is_prunable && <span className="pill inline-flex flex-none items-center h-[var(--chip-h)] px-[var(--space-2)] border [border-width:var(--hairline)] border-border rounded-pill font-mono text-xs [font-variant-numeric:var(--font-numeric)] text-text-dim whitespace-nowrap">{t("Checkout missing")}</span>}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+          <UiFrame>
+            <UiFramePanel className="overflow-hidden">
+              <ul className="worktree-list m-0 flex list-none flex-col divide-y divide-border-hairline p-0">
+                {others.map((entry) => {
+                  const branchText = entry.branch ?? (entry.is_detached ? t("Detached HEAD") : entry.label);
+                  const displayPath = home === null ? entry.path : homeRelative(entry.path, home);
+                  const pathTitle = displayPath === entry.path ? entry.path : `${displayPath} (${entry.path})`;
+                  return (
+                    <li key={entry.path}>
+                      <button
+                        type="button"
+                        className="worktree-row flex min-h-[var(--row-h)] w-full cursor-pointer touch-manipulation items-center gap-3 rounded-none border-0 bg-transparent px-3 py-2.5 text-left font-[inherit] text-text hover-fine:hover:enabled:bg-hover hover-fine:hover:enabled:text-text-strong focus-visible:bg-hover focus-visible:text-text-strong focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)] disabled:cursor-default disabled:opacity-60"
+                        title={pathTitle}
+                        disabled={pending !== null || entry.is_prunable}
+                        onClick={() => open(entry)}
+                      >
+                        <GitBranch className="h-[var(--icon-size)] w-[var(--icon-size)] flex-none text-text-dim" aria-hidden="true" />
+                        <span className="worktree-copy flex min-w-0 flex-auto flex-col gap-1">
+                          <span className={cn("worktree-branch truncate text-sm font-medium text-text-strong", entry.branch !== null && "is-literal font-mono")} title={branchText}>{branchText}</span>
+                          <span className="worktree-path truncate text-left font-mono text-meta text-text-dim [direction:rtl]" title={pathTitle}><span dir="ltr">{displayPath}</span></span>
+                        </span>
+                        {entry.open_workspace_id ? <UiBadge tone="neutral" className="pill">{t("Already open")}</UiBadge> : entry.is_prunable && <UiBadge tone="warning" className="pill">{t("Checkout missing")}</UiBadge>}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </UiFramePanel>
+          </UiFrame>
         )}
         {pending && <p className="field-hint" role="status">{pending}</p>}
         {error && <p className="field-hint worktree-error text-status-blocked [overflow-wrap:anywhere]" role="alert">{error}</p>}

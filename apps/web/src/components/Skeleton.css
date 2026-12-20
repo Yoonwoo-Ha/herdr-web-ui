@@ -2,7 +2,18 @@
 :where(.skeleton) {
   height: var(--space-2);
   border-radius: var(--radius-pill);
-  animation: pulse var(--dur-pulse) var(--ease-pulse) infinite;
+  opacity: 0.65;
+  animation: skeleton-breathe var(--dur-pulse) var(--ease-pulse) infinite;
+}
+
+@keyframes skeleton-breathe {
+  0%,
+  100% {
+    opacity: 0.65;
+  }
+  50% {
+    opacity: 0.35;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

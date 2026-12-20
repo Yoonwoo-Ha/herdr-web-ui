@@ -118,6 +118,8 @@ The glass and alias tokens are expressions over the palette above:
 | Surface/card | `--surface-card` | `var(--bg-panel)` | `var(--bg-panel)` |
 | Surface/raised | `--surface-raised` | `var(--bg-elevated)` | `var(--bg-panel)` |
 | Surface/overlay | `--surface-overlay` | `var(--bg-elevated)` | `var(--bg-input)` |
+| Surface/well | `--surface-well` | `color-mix(in srgb, var(--bg-panel) 84%, #000)` | `color-mix(in srgb, var(--text-strong) 4%, var(--bg-panel))` |
+| Surface/frame panel | `--surface-frame-panel` | `color-mix(in srgb, var(--text-strong) 3%, var(--bg-panel))` | `var(--bg-panel)` |
 | Surface/navigation | `--bg-nav` | `var(--surface-chrome)` | `var(--surface-chrome)` |
 | Border/hairline | `--border-hairline` | `color-mix(in srgb, var(--text-strong) 10%, transparent)` | `color-mix(in srgb, var(--text-strong) 11%, transparent)` |
 | Border/hairline active | `--border-hairline-active` | `color-mix(in srgb, var(--text-strong) 22%, transparent)` | `color-mix(in srgb, var(--text-strong) 24%, transparent)` |
@@ -139,9 +141,9 @@ The glass and alias tokens are expressions over the palette above:
 | Inset control shadow | `--shadow-inset` | `inset 0 1px 2px rgba(0, 0, 0, 0.24)` | `inset 0 1px 2px rgba(40, 32, 22, 0.06)` |
 | Sidebar hover | `--side-hover` | `color-mix(in srgb, var(--bg-hover) 50%, var(--bg-nav))` | `color-mix(in srgb, var(--text-strong) 6%, transparent)` |
 | Sidebar selected | `--side-selected` | `var(--bg-hover)` | `var(--tab-open-bg)` |
-| Segmented track | `--segmented-track-bg` | `var(--bg-elevated)` | `var(--surface-chrome)` |
-| Segmented input track | `--segmented-track-input-bg` | `var(--bg-input)` | `var(--surface-chrome)` |
-| Segmented selected | `--segmented-chosen-bg` | `var(--bg-hover)` | `var(--tab-open-bg)` |
+| Segmented track | `--segmented-track-bg` | `var(--surface-well)` | `var(--surface-chrome)` |
+| Segmented input track | `--segmented-track-input-bg` | `var(--surface-well)` | `var(--surface-chrome)` |
+| Segmented selected | `--segmented-chosen-bg` | `var(--tab-open-bg)` | `var(--tab-open-bg)` |
 | Border/input | `--border-input` | `color-mix(in srgb, var(--text-dim) 78%, var(--border-strong))` | same expression |
 | Border/contrast | `--border-contrast` | `var(--border-strong)` | `var(--border-strong)` |
 | Status/reconnecting | `--status-reconnecting` | `var(--notice)` | `var(--notice)` |
@@ -271,6 +273,7 @@ All spacing derives from a 4px base.
 | `--radius-xs` | `4px` | Preview miniatures and grip bars |
 | `--radius-sm` | `6px` | Chips, tabs and inner controls |
 | `--radius-md` | `8px` | Buttons, inputs, selected rows |
+| `--radius-cta` | `10px` | Full-width call-to-action buttons |
 | `--radius-lg` | `12px` | Menus and chat surfaces |
 | `--radius-xl` | `16px` | Modals and bottom sheets |
 | `--radius-2xl` | `24px` | The composer's input card |
@@ -439,10 +442,10 @@ The values are the ones in `apps/web/src/styles.css`.
 | Hairline | `var(--hairline) solid var(--border)` | Shell, fields, controls |
 | Strong edge | `var(--border-strong)` | Hover/focus separation |
 | Dashed edge | `var(--hairline) dashed var(--border)` | Unknown/empty states |
-| Tonal lift | `--bg-elevated` on `--bg-panel` | Selection, chips, tracks |
+| Tonal lift | `--bg-elevated` on `--bg-panel`; `--surface-frame-panel` in `--surface-well` | Selection, chips, tracks, two-tier frames |
 | Tinted lift | Named tint over an opaque surface | Primary and agent states |
 | Drawer shadow | `--shadow-drawer` | Mobile drawer |
-| Overlay shadow | `--shadow-pop` | Menus, palette and modal cards |
+| Overlay shadow | `--shadow-menu`, `--shadow-dialog`, `--shadow-pop` | Menus, popovers, palette and modal cards |
 | Card shadow | `--shadow-card` | The composer's input box — the one resting card in chat mode |
 
 ## 8. Accessibility

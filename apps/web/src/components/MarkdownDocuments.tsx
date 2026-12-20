@@ -5,6 +5,7 @@ import { DIR_BROWSER } from "./DirectoryBrowser.tsx";
 import { FileGlyph } from "./FileGlyph.tsx";
 import { Skeleton } from "./Skeleton.tsx";
 import { cn } from "./ui/cn.ts";
+import { UiFramePanel } from "./ui/Frame.tsx";
 
 import type { PaneDocuments } from "../../../../packages/protocol/files.ts";
 import { ApiError } from "@ovis/sdk/host";
@@ -93,49 +94,51 @@ export function MarkdownDocuments({ paneId, onOpenFile }: MarkdownDocumentsProps
             }} />
         </div>
       </div>
-      {load.status === "error" ? <p className={DIR_BROWSER.errorNote} role="alert">{load.oldBridge ? t("This PC's bridge cannot list documents yet.") : t("Documents could not be loaded.")}</p> : (
-        <ul className={DIR_BROWSER.list} aria-label={t("Markdown files")}>
-          {load.status === "pending" && (
-            <li className="md-docs-loading flex flex-col" role="status">
-              <span className="dir-browser-note md-docs-loading-note m-0 px-[var(--space-3)] py-0 flex items-center min-h-[var(--control-h)] pointer-coarse:min-h-[var(--touch-target)] text-text-dim text-sm pointer-coarse:text-dense-row">{loadingWords}</span>
-              {shownBefore > 1 && skeletonRows(shownBefore - 1).map((width, index) => (
-                <span key={index} className="md-docs-skeleton flex items-center gap-[var(--space-2)] min-h-[var(--control-h)] pointer-coarse:min-h-[var(--touch-target)] px-[var(--space-3)] py-0" aria-hidden="true">
-                  <Skeleton className="md-docs-skeleton-glyph w-[var(--icon-size)] h-[var(--icon-size)] rounded-sm" />
-                  <Skeleton width={width} />
-                  <Skeleton className="md-docs-skeleton-time w-[3em] ml-auto" />
-                </span>
-              ))}
-            </li>
-          )}
-          {documents.map((document) => {
-            const slash = document.path.lastIndexOf("/");
-            const name = document.path.slice(slash + 1);
-            return (
-              <li key={document.path}>
-                <button type="button" className={cn(DIR_BROWSER.item, DIR_BROWSER.fileItem, "md-docs-item")} title={document.path} onClick={() => open(document.path)}>
-                  <FileGlyph name={name} />
-                  <span className="md-docs-name flex-initial min-w-0">{name}</span>
-                  {slash > 0 && <span className="md-docs-folder flex-1 basis-0 min-w-0 [direction:rtl] text-left text-text-dim font-mono text-meta"><span dir="ltr">{document.path.slice(0, slash)}</span></span>}
-                  <time className="md-docs-time flex-none ml-auto text-text-dim text-meta [font-variant-numeric:var(--font-numeric)] whitespace-nowrap" dateTime={document.modified} title={new Date(document.modified).toLocaleString(locale)}>{lastSeen(document.modified)}</time>
-                </button>
+      <UiFramePanel className="flex-auto min-h-0 flex flex-col overflow-hidden">
+        {load.status === "error" ? <p className={DIR_BROWSER.errorNote} role="alert">{load.oldBridge ? t("This PC's bridge cannot list documents yet.") : t("Documents could not be loaded.")}</p> : (
+          <ul className={DIR_BROWSER.list} aria-label={t("Markdown files")}>
+            {load.status === "pending" && (
+              <li className="md-docs-loading flex flex-col" role="status">
+                <span className="dir-browser-note md-docs-loading-note m-0 px-[var(--space-3)] py-0 flex items-center min-h-[var(--control-h)] pointer-coarse:min-h-[var(--touch-target)] text-text-dim text-sm pointer-coarse:text-dense-row">{loadingWords}</span>
+                {shownBefore > 1 && skeletonRows(shownBefore - 1).map((width, index) => (
+                  <span key={index} className="md-docs-skeleton flex items-center gap-[var(--space-2)] min-h-[var(--control-h)] pointer-coarse:min-h-[var(--touch-target)] px-[var(--space-3)] py-0" aria-hidden="true">
+                    <Skeleton className="md-docs-skeleton-glyph w-[var(--icon-size)] h-[var(--icon-size)] rounded-sm" />
+                    <Skeleton width={width} />
+                    <Skeleton className="md-docs-skeleton-time w-[3em] ml-auto" />
+                  </span>
+                ))}
               </li>
-            );
-          })}
-          {listing !== null && listing.documents.length === 0 && !listing.truncated && (
-            <li className={DIR_BROWSER.note}>
-              {t("No Markdown files in this folder")}
-              <span className={DIR_BROWSER.hint}>{t("See every file in Browse or refresh the list.")}</span>
-            </li>
-          )}
-          {listing !== null && listing.documents.length > 0 && documents.length === 0 && (
-            <li className={DIR_BROWSER.note} role="status">
-              {t("No matching documents")}
-              <span className={DIR_BROWSER.hint}>{t("Clear or change the filter.")}</span>
-            </li>
-          )}
-          {listing?.truncated && <li className={DIR_BROWSER.note}>{t("Some Markdown files here are not listed.")}</li>}
-        </ul>
-      )}
+            )}
+            {documents.map((document) => {
+              const slash = document.path.lastIndexOf("/");
+              const name = document.path.slice(slash + 1);
+              return (
+                <li key={document.path}>
+                  <button type="button" className={cn(DIR_BROWSER.item, DIR_BROWSER.fileItem, "md-docs-item")} title={document.path} onClick={() => open(document.path)}>
+                    <FileGlyph name={name} />
+                    <span className="md-docs-name flex-initial min-w-0">{name}</span>
+                    {slash > 0 && <span className="md-docs-folder flex-1 basis-0 min-w-0 [direction:rtl] text-left text-text-dim font-mono text-meta"><span dir="ltr">{document.path.slice(0, slash)}</span></span>}
+                    <time className="md-docs-time flex-none ml-auto text-text-dim text-meta [font-variant-numeric:var(--font-numeric)] whitespace-nowrap" dateTime={document.modified} title={new Date(document.modified).toLocaleString(locale)}>{lastSeen(document.modified)}</time>
+                  </button>
+                </li>
+              );
+            })}
+            {listing !== null && listing.documents.length === 0 && !listing.truncated && (
+              <li className={DIR_BROWSER.note}>
+                {t("No Markdown files in this folder")}
+                <span className={DIR_BROWSER.hint}>{t("See every file in Browse or refresh the list.")}</span>
+              </li>
+            )}
+            {listing !== null && listing.documents.length > 0 && documents.length === 0 && (
+              <li className={DIR_BROWSER.note} role="status">
+                {t("No matching documents")}
+                <span className={DIR_BROWSER.hint}>{t("Clear or change the filter.")}</span>
+              </li>
+            )}
+            {listing?.truncated && <li className={DIR_BROWSER.note}>{t("Some Markdown files here are not listed.")}</li>}
+          </ul>
+        )}
+      </UiFramePanel>
     </div>
   );
 }

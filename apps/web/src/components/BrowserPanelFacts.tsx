@@ -4,7 +4,7 @@
  * the page's place while there is no page to frame: it is being opened, the server said why it cannot be shown, or it
  * is a site, which only the agent's browser draws.
  */
-import { Info } from "lucide-react";
+import { Globe, Info, Lock, TriangleAlert, WifiOff } from "lucide-react";
 
 import type { PanelFailure } from "../lib/browserPanels.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
@@ -41,14 +41,24 @@ export function BrowserPanelDetails({ facts, className, modal }: { facts: PanelF
       <UiPopoverTrigger type="button" className={className} aria-label={label} title={label}><Info aria-hidden="true" /></UiPopoverTrigger>
       {/* region, not dialog: a read-only card holds no focus and must not count as a surface over the pane */}
       <UiPopoverContent side="bottom" align="end" role="region" aria-label={label} initialFocus={false} finalFocus={false} overModal={modal}
-        className="browser-panel-facts flex w-[min(var(--popover-w),calc(100vw-var(--space-4)))] flex-col gap-[var(--space-2)] px-[var(--space-3)] pt-[var(--space-2)] pb-[var(--space-3)] text-xs leading-[var(--lh-base)] whitespace-normal">
-        <header className="browser-panel-facts-head truncate text-sm font-semibold text-text-strong">{address}</header>
-        <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-[var(--space-3)] gap-y-[var(--space-1-5)] [&_dd]:m-0 [&_dd]:wrap-anywhere [&_dd]:text-text [&_dt]:text-text-dim">
-          {!site && <><dt>{t("Served by")}</dt><dd>{forwarded ? t("{pc}, over SSH", { pc }) : pc}</dd></>}
-          <dt>{t("Shown in")}</dt><dd>{agent || site ? t("The agent's browser on {pc}, with a profile of its own: not this browser's cookies or sign-ins", { pc }) : t("This window, with this browser's own cookies and sign-ins")}</dd>
-          <dt>{t("Held by tab")}</dt>
-          <dd>{tab === null ? t("None: this window alone shows it") : tab.workspace === null ? tab.name : t("{tab} in {workspace}", { tab: tab.name, workspace: tab.workspace })}</dd>
-          <dt>{t("Closing it")}</dt><dd>{closing(t, facts)}</dd>
+        className="browser-panel-facts flex w-[min(var(--popover-w),calc(100vw-var(--space-4)))] flex-col gap-[var(--space-2)] px-[var(--space-3)] pt-[var(--space-2-5)] pb-[var(--space-3)] text-meta leading-[var(--lh-base)] whitespace-normal">
+        <header className="browser-panel-facts-head truncate border-b border-border-hairline pb-[var(--space-2)] font-mono text-meta font-semibold text-text-strong" title={address}>{address}</header>
+        <dl className="m-0 flex flex-col divide-y divide-border-hairline [&_dd]:m-0 [&_dd]:wrap-anywhere [&_dd]:text-text [&_dt]:text-text-dim">
+          {!site && (
+            <div className="grid grid-cols-[auto_1fr] gap-x-[var(--space-3)] py-[var(--space-1-5)] first:pt-0 last:pb-0">
+              <dt>{t("Served by")}</dt><dd>{forwarded ? t("{pc}, over SSH", { pc }) : pc}</dd>
+            </div>
+          )}
+          <div className="grid grid-cols-[auto_1fr] gap-x-[var(--space-3)] py-[var(--space-1-5)] first:pt-0 last:pb-0">
+            <dt>{t("Shown in")}</dt><dd>{agent || site ? t("The agent's browser on {pc}, with a profile of its own: not this browser's cookies or sign-ins", { pc }) : t("This window, with this browser's own cookies and sign-ins")}</dd>
+          </div>
+          <div className="grid grid-cols-[auto_1fr] gap-x-[var(--space-3)] py-[var(--space-1-5)] first:pt-0 last:pb-0">
+            <dt>{t("Held by tab")}</dt>
+            <dd>{tab === null ? t("None: this window alone shows it") : tab.workspace === null ? tab.name : t("{tab} in {workspace}", { tab: tab.name, workspace: tab.workspace })}</dd>
+          </div>
+          <div className="grid grid-cols-[auto_1fr] gap-x-[var(--space-3)] py-[var(--space-1-5)] first:pt-0 last:pb-0">
+            <dt>{t("Closing it")}</dt><dd>{closing(t, facts)}</dd>
+          </div>
         </dl>
       </UiPopoverContent>
     </UiPopover>
@@ -88,11 +98,14 @@ function refusal(t: Translate, failure: PanelFailure, pc: string): string {
   }
 }
 
+const NOTICE_ICON_CLASS = "flex-none w-[var(--avatar-size)] h-[var(--avatar-size)] text-text-dim";
+
 /** In a site's place while no agent drives it: no window frames a site, the agent's browser on `pc` draws it. */
 export function BrowserSiteNotice({ url, pc }: { url: string; pc: string }) {
   const t = useT();
   return (
     <div className="web-panel-notice m-auto flex max-w-[var(--popover-w)] flex-col items-center gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-6)] text-center text-sm text-text-dim" data-site="">
+      <Globe aria-hidden="true" className={NOTICE_ICON_CLASS} />
       <p className="m-0" role="status">{t("The agent's browser on {pc} shows this site while an agent drives it.", { pc })}</p>
       <ExternalLink kind="link" className="btn" href={url}>{t("Open in a new tab")}</ExternalLink>
     </div>
@@ -101,8 +114,16 @@ export function BrowserSiteNotice({ url, pc }: { url: string; pc: string }) {
 
 export function BrowserPanelNotice({ address, pc, failure, onRetry }: { address: string; pc: string; failure: PanelFailure | null; onRetry: () => void }) {
   const t = useT();
+  const Glyph = failure === null
+    ? Globe
+    : failure === "owner_only" || failure === "read_only"
+      ? Lock
+      : failure === "machine_offline" || failure === "machine_not_found"
+        ? WifiOff
+        : TriangleAlert;
   return (
     <div className="web-panel-notice m-auto flex max-w-[var(--popover-w)] flex-col items-center gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-6)] text-center text-sm text-text-dim" data-failure={failure ?? undefined}>
+      <Glyph aria-hidden="true" className={NOTICE_ICON_CLASS} />
       {failure === null
         ? <p className="m-0" role="status">{t("Opening {address} on {pc}…", { address, pc })}</p>
         : <p className="m-0" role="alert">{refusal(t, failure, pc)}</p>}

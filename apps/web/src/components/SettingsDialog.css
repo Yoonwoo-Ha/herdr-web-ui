@@ -79,17 +79,26 @@
 }
 
 .usage-accounts-row + .usage-accounts-row {
-  border-top: var(--hairline) solid var(--border);
+  border-top: var(--hairline) solid var(--border-hairline);
 }
 
 .usage-accounts-account {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
+  color: var(--text-strong);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.usage-removed {
+  padding: var(--space-2) var(--space-4);
+}
+
+.usage-removed .usage-accounts-row {
+  padding-inline: 0;
 }
 
 .usage-accounts-actions {
@@ -151,18 +160,4 @@
   flex: none;
   max-width: none;
   white-space: nowrap;
-}
-
-[data-section="access"] :is(.settings-label, .settings-description) {
-  font-size: var(--fs-md);
-}
-
-@media (max-width: 640px) {
-  [data-section="access"] :is(.settings-label, .settings-fact) {
-    font-size: var(--fs-xl);
-  }
-
-  [data-section="access"] .settings-description {
-    font-size: var(--fs-chat);
-  }
 }

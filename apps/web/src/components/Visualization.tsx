@@ -17,9 +17,9 @@ export function Visualization({ path, title }: VisualizationReference) {
   const open = useContext(OpenFileContext);
   const name = visualizationName(path), second = visualizationTitle({ path, title });
   const named = useId();
-  return <div className="markdown-visualization flex items-center justify-between gap-[var(--space-3)] min-w-0 max-w-full my-[var(--space-4)]">
-    <div className="markdown-visualization-text flex flex-col gap-[var(--space-1)] min-w-0">
-      <span id={named} className="markdown-visualization-name wrap-anywhere">{name}</span>
+  return <div className="markdown-visualization flex items-center justify-between gap-[var(--space-3)] min-w-0 max-w-full my-[var(--space-4)] rounded-lg border [border-width:var(--hairline)] border-border-hairline bg-surface-frame-panel bg-clip-padding px-[var(--space-3)] py-[var(--space-2-5)] shadow-highlight">
+    <div className="markdown-visualization-text flex flex-col gap-[var(--space-half)] min-w-0">
+      <span id={named} className="markdown-visualization-name font-medium text-text-strong wrap-anywhere">{name}</span>
       {/* the hidden break is for a copy alone: the rich text of a selection (lib/markdownClipboard.ts) keeps no
           line for a span, so the name and the title would run together there; the page draws them as two rows */}
       {second !== null && <><br hidden /><span className="markdown-visualization-title text-text-dim text-sm wrap-anywhere">{second}</span></>}

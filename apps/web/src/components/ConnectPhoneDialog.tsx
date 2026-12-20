@@ -186,7 +186,7 @@ export function ConnectPhoneDialog({ asked = null, plan: givenPlan, tailscale: g
         manageBack={false}
         zIndex="z-[calc(var(--z-modal)+3)]"
         aria-labelledby={`${id}-title`}
-        className="connect-phone-dialog w-[min(100%,520px)] max-[640px]:w-full min-[641px]:max-h-[min(calc(100dvh-2*var(--space-4)),var(--dialog-max-h))] focus:outline-none"
+        className="connect-phone-dialog w-[min(100%,var(--relay-sheet-w))] max-[640px]:w-full min-[641px]:max-h-[min(calc(100dvh-2*var(--space-4)),var(--dialog-max-h))] focus:outline-none"
       >
         <UiDialogHeader>
           <h1 className="modal-title m-0 flex-1 text-lg font-semibold text-text-strong" id={`${id}-title`} tabIndex={-1}>{t("Add a connection")}</h1>
@@ -195,7 +195,7 @@ export function ConnectPhoneDialog({ asked = null, plan: givenPlan, tailscale: g
         {/* the tabs stay put above the body, which scrolls: a long tab (many PCs) never takes them out of reach */}
         {tabs.length > 0 && (
           <div className="connect-tabs-bar flex flex-col flex-none pt-4 px-5 pb-0">
-            <div className={segmentedClasses("connect-tabs self-stretch min-w-0 [&>button]:flex-1")} role="group" aria-label={t("How to connect")}>
+            <div className={segmentedClasses("connect-tabs self-stretch min-w-0 [&>button]:flex-1", { display: "flex", surface: "input", shadow: "thumb" })} role="group" aria-label={t("How to connect")}>
               {tabs.map((way) => <button key={way} type="button" aria-pressed={tab === way} data-tab={way} onClick={() => setChosen(way)}>{label[way]}</button>)}
             </div>
           </div>

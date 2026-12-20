@@ -25,6 +25,7 @@ import { AgentMark } from "./AgentMark.tsx";
 import { AgentTile } from "./AgentTile.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { Segmented, SettingsBare, SettingsGroup, SettingsQuery, SettingsRow, SettingsSelect, Toggle } from "./SettingsControls.tsx";
+import { badgeClasses } from "./ui/Badge.tsx";
 import { UsageAccountDialog } from "./UsageAccountDialog.tsx";
 import { UsageSignInAgain } from "./UsageLocalLogin.tsx";
 import { UsageSignInDialog } from "./UsageSignInDialog.tsx";
@@ -216,17 +217,17 @@ function ProviderAccounts({ id, providers, removed, onLocalLogin, onFollow }: { 
       ].filter((fact): fact is string => Boolean(fact));
       return <li key={usage.key} className={`usage-accounts-row${hidden ? " is-hidden" : ""}`}>
         <div className="usage-account-identity flex flex-1 flex-col min-w-0 gap-1 py-2">
-          <span className="usage-accounts-account" title={usage.account ?? undefined}>{usage.account ?? PROVIDER_NAME[id]}</span>
+          <span className="usage-accounts-account text-text-strong text-sm font-medium" title={usage.account ?? undefined}>{usage.account ?? PROVIDER_NAME[id]}</span>
           <span className="usage-account-meta flex items-center flex-wrap gap-2 text-text-dim text-xs">
             <span>{facts.map((fact, nth) => <Fragment key={nth}>{nth > 0 && " "}<span className="usage-account-fact inline-block">{fact}{nth < facts.length - 1 && " ·"}</span></Fragment>)}</span>
-            <span className={`usage-account-status${usage.problem ? " has-problem" : ""}${recordOnly ? " is-recorded" : ""} inline-flex items-center gap-1 before:content-[''] before:w-1 before:h-1 before:rounded-pill ${recordOnly ? "before:bg-text-dim" : usage.problem ? "before:bg-status-blocked" : "before:bg-status-done"}`} title={recordedNote(shown, now)?.join("\n")}>{status}</span>
+            <span className={`usage-account-status${usage.problem ? " has-problem" : ""}${recordOnly ? " is-recorded" : ""} inline-flex items-center gap-1.5 before:content-[''] before:w-[var(--dot-size-sm)] before:h-[var(--dot-size-sm)] before:rounded-pill ${recordOnly ? "before:bg-text-dim" : usage.problem ? "before:bg-status-blocked" : "before:bg-status-done"}`} title={recordedNote(shown, now)?.join("\n")}>{status}</span>
           </span>
           {onLocalLogin && canSignInAgain(usage) && <UsageSignInAgain usage={usage} onStarted={onLocalLogin} onFollow={onFollow} />}
         </div>
         <span className="usage-accounts-actions">
           <button type="button" className="icon-button" aria-label={t("Move {name} up", { name })} title={t("Move {name} up", { name })} disabled={index === 0} onClick={() => move(usage.key, -1)}><ChevronUp aria-hidden="true" /></button>
           <button type="button" className="icon-button" aria-label={t("Move {name} down", { name })} title={t("Move {name} down", { name })} disabled={index === ordered.length - 1} onClick={() => move(usage.key, 1)}><ChevronDown aria-hidden="true" /></button>
-          <button type="button" className="icon-button usage-accounts-visibility" role="switch" aria-checked={!hidden} aria-label={t("Show {name}", { name })} title={t("Show {name}", { name })}
+          <button type="button" className="icon-button usage-accounts-visibility hover-fine:hover:text-text-strong" role="switch" aria-checked={!hidden} aria-label={t("Show {name}", { name })} title={t("Show {name}", { name })}
             onClick={() => update({ usageHidden: hidden ? settings.usageHidden.filter((key) => key !== usage.key) : [...settings.usageHidden, usage.key] })}>
             {hidden ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
           </button>
@@ -300,7 +301,7 @@ function AgentItem({ mode = "accordion", entry, open, onToggle, allProviders, re
       {!usesGeminiApiKey && provider !== null && (read ? <>
         {entry.missing !== null && <p className="agents-detail-note settings-condition m-0 text-text-dim text-sm leading-[var(--lh-base)]" role="status">{t("Ovis reads {agent}'s sign-in from the desktop keyring with {command}, which this PC does not have. Install it (the libsecret-tools package on Debian and Ubuntu, libsecret on Fedora and Arch), then open this page again.", { agent: agent.name, command: entry.missing })}</p>}
         <div className="agents-detail-head flex items-center justify-between text-text-dim text-sm [&_.btn]:inline-flex [&_.btn]:items-center [&_.btn]:gap-[var(--space-1-5)] [&_.btn_svg]:w-[var(--icon-size-md)] [&_.btn_svg]:h-[var(--icon-size-md)]">
-          <span>{t("Accounts")} <span className="usage-account-count text-text-dim text-xs font-normal ms-1">{accounts.length}</span></span>
+          <span className="inline-flex items-center">{t("Accounts")} <span className={badgeClasses("usage-account-count ms-1.5", { tone: "neutral", size: "compact", radius: "pill" })}>{accounts.length}</span></span>
           {!watching && <button type="button" className="btn btn-ghost" onClick={() => onAddAccount(provider)}><Plus aria-hidden="true" />{t("Add account")}</button>}
         </div>
         {(entry.missing === null || accounts.length > 0) && <ProviderAccounts id={provider} providers={allProviders} removed={removed} onLocalLogin={watching ? undefined : onLocalLogin} onFollow={onFollow} />}
@@ -310,7 +311,7 @@ function AgentItem({ mode = "accordion", entry, open, onToggle, allProviders, re
         : !local && signIn.provider !== null ? <p className="agents-detail-note m-0 text-text-dim text-sm leading-[var(--lh-base)]">{t("Accounts are read on the PC Ovis runs on: they are under Other accounts.")}</p> : null)}
       {local && <AgentRuntimeRows agent={agent} />}
       {entry.integration !== null
-        ? <div className="settings-card agents-detail-card"><IntegrationRow integration={entry.integration} label={t("Session resume")} /></div>
+        ? <div className="agents-detail-card"><IntegrationRow integration={entry.integration} label={t("Session resume")} /></div>
         : integrationsRead && <p className="agents-detail-note m-0 text-text-dim text-sm leading-[var(--lh-base)]">{t("herdr has no session resume for {agent}.", { agent: agent.name })}</p>}
   </>;
   if (mode === "detail") return (
@@ -397,7 +398,7 @@ export function PlanLimits({ watching, machines = [] }: { watching: boolean; mac
           <Toggle label={t("Read Claude's limits from its status line")} checked={statusline.state.installed} disabled={statusline.busy || watching}
             onChange={(enabled) => void statusline.set(enabled)} />
         </SettingsRow>}
-        {statusline.error && <p className="settings-hint account-error" role="alert">{statusline.error}</p>}
+        {statusline.error && <p className="settings-item settings-hint account-error text-status-blocked" role="alert">{statusline.error}</p>}
       </>}
     </SettingsGroup>
   );
@@ -407,7 +408,7 @@ export function PlanLimits({ watching, machines = [] }: { watching: boolean; mac
 function AgentRuntimeRows({ agent }: { agent: AgentCatalogRow }) {
   const t = useT();
   return (
-    <div className="settings-card agents-detail-card" data-section={`agent-runtime-${agent.id}`}>
+    <div className="agents-detail-card" data-section={`agent-runtime-${agent.id}`}>
       <SettingsRow icon={SquareTerminal} label={t("Executable")}><code className="settings-fact agents-binary max-w-full overflow-hidden text-ellipsis whitespace-nowrap">{agent.state.binary ?? "—"}</code></SettingsRow>
     </div>
   );
@@ -553,7 +554,7 @@ export function AgentsSettings({ watching, onLocalLogin, onOpenPane, onOpenGuide
         {settings.showUsage && page !== null && otherProviders.map((id) => <SettingsGroup key={id} className="usage-accounts usage-provider" section={page === null ? undefined : `accounts-${id}`}>
           <div className="settings-item usage-provider-heading flex-row items-center gap-2 text-text-strong font-medium">
             <AgentMark agent={PROVIDER_MARK[id]} size={20} /><span>{PROVIDER_NAME[id]}</span>
-            <span className="usage-account-count text-text-dim text-xs font-normal ms-1">{providers.filter((entry) => entry.id === id).length}</span>
+            <span className={badgeClasses("usage-account-count ms-1", { tone: "neutral", size: "compact", radius: "pill" })}>{providers.filter((entry) => entry.id === id).length}</span>
           </div>
           <ProviderAccounts id={id} providers={providers} removed={removed} onLocalLogin={watching ? undefined : onLocalLogin} onFollow={setSigningIn} />
         </SettingsGroup>)}

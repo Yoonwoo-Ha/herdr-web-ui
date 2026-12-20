@@ -9,6 +9,7 @@ import type { AccessRefusal } from "../../../../packages/protocol/protocol.ts";
 import { useT } from "../lib/i18n.ts";
 import { changePc, inNativeApp } from "../lib/nativeApp.ts";
 import { userErrorMessage, type UserError } from "../lib/userError.ts";
+import { Button } from "./ui/Button.tsx";
 
 
 export interface AccessGateProps {
@@ -39,18 +40,16 @@ export function AccessGate(props: AccessGateProps) {
 
 const SCREEN_CLS = "access-gate-screen grid place-items-center bg-bg";
 const CARD_CLS =
-  "access-gate flex flex-col items-stretch w-[min(100%,calc(var(--sidebar-w)+2*var(--space-6)))] m-0 p-[var(--space-6)] bg-surface-raised border border-border contrast-more:border-border-contrast rounded-md";
+  "access-gate flex flex-col items-stretch w-[min(100%,calc(var(--sidebar-w)+2*var(--space-6)))] m-0 p-[var(--space-6)] bg-panel border border-border-hairline contrast-more:border-border-contrast rounded-xl shadow-card";
 const MARK_CLS = "access-gate-mark block w-[calc(var(--mark-size)*2)] h-[calc(var(--mark-size)*2)] mb-[var(--space-4)] rounded-md";
 const COPY_CLS = "access-gate-copy m-0 mb-[var(--space-5)] text-md text-text-dim";
 const LABEL_CLS = "access-gate-label mb-[var(--space-1)] text-sm font-medium text-text";
 const INPUT_CLS =
-  "access-gate-input appearance-none w-full h-[var(--control-h)] pointer-coarse:h-[var(--touch-target)] px-[var(--space-3)] bg-elevated border border-border-input contrast-more:border-border-contrast aria-[invalid=true]:border-status-blocked rounded-sm text-text-strong font-[inherit] transition-[border-color] duration-[var(--dur-fast)] ease-out motion-reduce:transition-none focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]";
-const SUBMIT_CLS =
-  "access-gate-submit mt-[var(--space-3)] h-[var(--control-h)] pointer-coarse:h-[var(--touch-target)] px-[var(--space-4)] bg-accent border border-accent rounded-sm text-bg text-md font-semibold cursor-pointer transition-[background-color,border-color,opacity] duration-[var(--dur-fast)] ease-out motion-reduce:transition-none hover:bg-[color-mix(in_srgb,var(--accent)_88%,var(--text-strong))] hover:border-[color-mix(in_srgb,var(--accent)_88%,var(--text-strong))] active:bg-[color-mix(in_srgb,var(--accent)_80%,var(--bg))] active:border-[color-mix(in_srgb,var(--accent)_80%,var(--bg))] disabled:opacity-60 disabled:cursor-progress";
+  "input access-gate-input w-full pointer-coarse:h-[var(--touch-target)] contrast-more:border-border-contrast";
 const ERROR_CLS =
   "access-gate-error mt-[var(--space-3)] mb-0 py-[var(--space-2)] px-[var(--space-3)] border border-status-blocked rounded-sm bg-danger-tint text-sm text-danger-text [overflow-wrap:anywhere]";
 const REFUSED_CLS =
-  "access-gate-refused m-0 mb-[var(--space-3)] py-[var(--space-2)] px-[var(--space-3)] border border-border-strong contrast-more:border-border-contrast rounded-sm bg-elevated text-sm text-text";
+  "access-gate-refused m-0 mb-[var(--space-3)] py-[var(--space-2)] px-[var(--space-3)] border border-border-hairline contrast-more:border-border-contrast rounded-sm bg-elevated text-sm text-text";
 
 function LockedGate() {
   const t = useT();
@@ -144,7 +143,7 @@ function PairingGate({ reason, initialCode, consumePairCode, pairingUnconfirmed,
           <input
             ref={codeRef}
             id="access-gate-code"
-            className={`${INPUT_CLS} font-mono text-xl tracking-[0.25em] text-center`}
+            className={`${INPUT_CLS} font-mono text-xl tracking-[var(--tracking-code)] text-center`}
             type="text"
             inputMode="numeric"
             autoComplete="one-time-code"
@@ -158,9 +157,9 @@ function PairingGate({ reason, initialCode, consumePairCode, pairingUnconfirmed,
             onChange={(event) => { setCodeShort(false); setCode(event.target.value.replace(/\D/g, "").slice(0, 6)); }}
           />
           {codeShort && <p id="access-gate-code-error" className={ERROR_CLS} role="alert">{t("Enter all 6 digits of the pairing code.")}</p>}
-          <button type="submit" className={SUBMIT_CLS} disabled={submitting !== null}>
+          <Button type="submit" variant="primary" className="access-gate-submit mt-3 w-full" disabled={submitting !== null}>
             {t(submitting === "code" ? "Pairing…" : "Pair this device")}
-          </button>
+          </Button>
         </form>
         <details className="access-gate-alt mt-[var(--space-4)] text-sm text-text-dim">
           <summary className="flex items-center min-h-[var(--pointer-target)] pointer-coarse:min-h-[var(--touch-target)] cursor-pointer text-text">{t("Have an access token instead?")}</summary>
@@ -175,9 +174,9 @@ function PairingGate({ reason, initialCode, consumePairCode, pairingUnconfirmed,
               autoComplete="current-password"
               inputMode="text"
             />
-            <button type="submit" className={SUBMIT_CLS} disabled={submitting !== null}>
+            <Button type="submit" variant="primary" className="access-gate-submit mt-3 w-full" disabled={submitting !== null}>
               {t(submitting === "token" ? "Unlocking…" : "Unlock")}
-            </button>
+            </Button>
           </form>
         </details>
         {pairingUnconfirmed && error === null && (

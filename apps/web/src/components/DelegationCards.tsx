@@ -11,6 +11,8 @@ import { useMachineId } from "../lib/machineContext.tsx";
 import { useMachineSessions } from "../lib/machineSessionContext.tsx";
 import { PaneOpenContext } from "../lib/paneSubmitContext.ts";
 import { CHAT_OUTCOME_ACTION_CLS } from "./chatClasses.ts";
+import { UiBadge, type BadgeTone } from "./ui/Badge.tsx";
+import { UiFrame, UiFramePanel } from "./ui/Frame.tsx";
 
 const NONE: readonly Delegation[] = [];
 
@@ -40,6 +42,24 @@ function stateLabel(task: Delegation, t: Translate): string {
   }
 }
 
+function stateTone(task: Delegation): BadgeTone {
+  if (task.waiting) return "warning";
+  switch (task.state) {
+    case "sent":
+    case "accepted":
+    case "working":
+      return "info";
+    case "done":
+      return "success";
+    case "failed":
+      return "danger";
+    case "cancelled":
+    case "released":
+    case "unknown":
+      return "neutral";
+  }
+}
+
 /** Read on demand, only for a driver. A worker's text and paths are untrusted display data. */
 function WorkerReport({ id, delegation }: { id: string; delegation: string }) {
   const t = useT();
@@ -58,12 +78,12 @@ function WorkerReport({ id, delegation }: { id: string; delegation: string }) {
       onClick={() => visible ? setReport(null) : void load()}>
       {visible ? t("Hide worker report") : t("View worker report")}
     </button>
-    {report === "missing" && <span role="status" className="ml-2 text-text-muted">{t("No worker report yet")}</span>}
-    {report === "error" && <span role="alert" className="ml-2 text-danger">{t("Could not read the worker report")}</span>}
-    {visible && <div className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
-      <strong>{report.outcome === "completed" ? t("Reported complete") : report.outcome === "blocked" ? t("Reported blocked") : t("Reported failure")}</strong>
+    {report === "missing" && <span role="status" className="ml-2 text-text-dim">{t("No worker report yet")}</span>}
+    {report === "error" && <span role="alert" className="ml-2 text-status-blocked">{t("Could not read the worker report")}</span>}
+    {visible && <div className="mt-[var(--space-2)] max-h-48 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] bg-surface-well rounded-md p-[var(--space-2)]">
+      <strong className="text-text-strong">{report.outcome === "completed" ? t("Reported complete") : report.outcome === "blocked" ? t("Reported blocked") : t("Reported failure")}</strong>
       <p className="my-1">{report.summary}</p>
-      {report.artifacts.map((path, index) => <code className="block text-text-muted" key={index}>{path}</code>)}
+      {report.artifacts.map((path, index) => <code className="block text-meta text-text-dim" key={index}>{path}</code>)}
     </div>}
   </div>;
 }
@@ -86,27 +106,30 @@ export function DelegationCards({ paneId, interactive }: { paneId: string; inter
       setFailed(error instanceof Error && error.message ? error.message : t("Could not cancel the task"));
     });
   };
-  return <div className="chat-delegations flex flex-col gap-[var(--space-1)] w-full my-[var(--space-1)]" aria-label={t("Delegated tasks")}>
-    {tasks.map((task) => {
-      const outgoing = task.from === paneId;
-      const other = outgoing ? task.to : task.from;
-      const agent = agentDisplayLabel(outgoing ? task.to_agent : task.from_agent);
-      const cancellable = interactive && machineId === LOCAL_MACHINE && !DELEGATION_ENDED.has(task.state);
-      return <div key={task.id} className="chat-delegation flex flex-wrap items-center gap-[var(--space-2)] min-w-0 px-[var(--space-2)] py-[var(--space-1)] rounded-md border border-border text-sm"
-        data-state={task.waiting ? "waiting" : task.state}>
-        <Forward aria-hidden="true" className={`shrink-0 size-4 ${outgoing ? "" : "-scale-x-100"}`} />
-        <span className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap" title={task.summary}>
-          <span className="font-medium">{outgoing ? t("Delegated to {agent}", { agent }) : t("Task from {agent}", { agent })}</span>
-          <span className="text-text-muted"> · {stateLabel(task, t)} · {task.summary}</span>
-        </span>
-        {openPane && <button type="button" className={CHAT_OUTCOME_ACTION_CLS} title={t("Opens the other pane")} onClick={() => openPane(machineId, other)}>
-          {t("Open pane")}<ArrowUpRight aria-hidden="true" className="size-3" />
-        </button>}
-        {cancellable && <button type="button" className={CHAT_OUTCOME_ACTION_CLS} onClick={() => cancel(task)}>{t("Cancel")}</button>}
-        {interactive && machineId === LOCAL_MACHINE && task.task_id &&
-          <WorkerReport id={task.task_id} delegation={task.id} key={task.task_id} />}
-      </div>;
-    })}
-    {failed && <p className="m-0 text-sm text-danger" role="alert">{failed}</p>}
-  </div>;
+  return <UiFrame className="chat-delegations w-full my-[var(--space-1)]" aria-label={t("Delegated tasks")}>
+    <UiFramePanel className="divide-y divide-border-hairline overflow-hidden">
+      {tasks.map((task) => {
+        const outgoing = task.from === paneId;
+        const other = outgoing ? task.to : task.from;
+        const agent = agentDisplayLabel(outgoing ? task.to_agent : task.from_agent);
+        const cancellable = interactive && machineId === LOCAL_MACHINE && !DELEGATION_ENDED.has(task.state);
+        return <div key={task.id} className="chat-delegation flex flex-wrap items-center gap-[var(--space-2)] min-w-0 px-[var(--space-3)] py-[var(--space-2)] text-sm"
+          data-state={task.waiting ? "waiting" : task.state}>
+          <Forward aria-hidden="true" className={`shrink-0 size-4 text-text-dim ${outgoing ? "" : "-scale-x-100"}`} />
+          <span className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap" title={task.summary}>
+            <span className="font-medium text-text-strong">{outgoing ? t("Delegated to {agent}", { agent }) : t("Task from {agent}", { agent })}</span>
+            <span className="text-text-dim"> · {task.summary}</span>
+          </span>
+          <UiBadge tone={stateTone(task)}>{stateLabel(task, t)}</UiBadge>
+          {openPane && <button type="button" className={CHAT_OUTCOME_ACTION_CLS} title={t("Opens the other pane")} onClick={() => openPane(machineId, other)}>
+            {t("Open pane")}<ArrowUpRight aria-hidden="true" className="size-3" />
+          </button>}
+          {cancellable && <button type="button" className={CHAT_OUTCOME_ACTION_CLS} onClick={() => cancel(task)}>{t("Cancel")}</button>}
+          {interactive && machineId === LOCAL_MACHINE && task.task_id &&
+            <WorkerReport id={task.task_id} delegation={task.id} key={task.task_id} />}
+        </div>;
+      })}
+    </UiFramePanel>
+    {failed && <p className="m-0 px-[var(--space-2)] py-[var(--space-1)] text-sm text-status-blocked" role="alert">{failed}</p>}
+  </UiFrame>;
 }

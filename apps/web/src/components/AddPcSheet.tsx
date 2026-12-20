@@ -67,10 +67,10 @@ const PROBLEM_CLASS = "add-pc-problem m-0 mb-1 text-md font-medium text-status-b
 const WAIT_CLASS = "relay-shell-wait m-0 grid place-items-center [&_.relay-shell-detail]:mt-2 [&_.relay-shell-detail]:text-center";
 
 function barClass(status: AddPcStepStatus): string {
-  if (status === "done") return "h-[var(--rail-w)] rounded-pill bg-status-done";
-  if (status === "running" || status === "current") return "h-[var(--rail-w)] rounded-pill bg-primary";
-  if (status === "failed") return "h-[var(--rail-w)] rounded-pill bg-status-blocked";
-  return "h-[var(--rail-w)] rounded-pill bg-border";
+  if (status === "done") return "h-[var(--relay-step-bar)] rounded-pill bg-status-done";
+  if (status === "running" || status === "current") return "h-[var(--relay-step-bar)] rounded-pill bg-primary";
+  if (status === "failed") return "h-[var(--relay-step-bar)] rounded-pill bg-status-blocked";
+  return "h-[var(--relay-step-bar)] rounded-pill bg-switch-track shadow-inset";
 }
 
 function markClass(status: AddPcStepStatus): string {

@@ -60,9 +60,6 @@ export interface DocPanelProps {
 
 const HEAD_BUTTON = "icon-button doc-panel-action flex-none w-[var(--pointer-target)] h-[var(--pointer-target)] rounded-sm text-inherit [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)] pointer-coarse:w-[var(--touch-target)] pointer-coarse:h-[var(--touch-target)]";
 
-/** Over the tab primitive's own look (ui/Tabs.tsx), which is a settings row's: a tab here is a name in the panel's title row. */
-const TAB_CLASS = "doc-panel-tab [&.doc-panel-tab]:flex [&.doc-panel-tab]:flex-auto [&.doc-panel-tab]:justify-start [&.doc-panel-tab]:gap-[var(--space-1)] [&.doc-panel-tab]:min-w-0 [&.doc-panel-tab]:h-full [&.doc-panel-tab]:px-[var(--space-1)] [&.doc-panel-tab]:rounded-sm [&.doc-panel-tab]:text-[length:inherit] [&.doc-panel-tab]:text-inherit [&.doc-panel-tab]:font-[var(--fw-regular)] [&.doc-panel-tab]:hover:bg-transparent [&.doc-panel-tab]:hover:text-inherit [&.doc-panel-tab]:aria-selected:bg-transparent [&.doc-panel-tab]:aria-selected:text-inherit [&.doc-panel-tab]:aria-selected:font-[var(--fw-selected)] [&.doc-panel-tab]:focus-visible:outline-offset-[var(--ring-inset-offset)]";
-
 const nameOf = ({ doc }: DocTab, machineId: string): string => {
   if (doc.kind === "web") return pageLabel(shownAddress(doc.url, machineId, window.location));
   const { stem, extension } = pathParts(fileLineTarget(doc.path).path);
@@ -182,13 +179,13 @@ export function DocPanel({ pane, panel, shown, editable, watching, reachable, ma
 
   return (
     <UiTabs className="doc-panel-tabs flex-auto min-w-0 min-h-0" value={panel.active} onValueChange={(next) => { if (typeof next === "string") docPanels.activate(machineId, pane, next); }}>
-      <div ref={head} className="doc-panel-head">
-        <UiTabsList ref={list} className="doc-panel-list flex-auto min-w-0 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] [&.doc-panel-list]:gap-[var(--space-half)]" aria-label={t("Documents beside {name}", { name: displayPaneTitle(pane) })}>
+      <div ref={head} className="doc-panel-head bg-surface-chrome">
+        <UiTabsList ref={list} variant="chrome" className="doc-panel-list flex-auto" aria-label={t("Documents beside {name}", { name: displayPaneTitle(pane) })}>
           {panel.tabs.map((tab) => {
             const name = nameOf(tab, machineId);
             const selected = tab.id === panel.active;
             return <div key={tab.id} className={cn("doc-panel-item", several && "is-tabbed", selected && "is-active")}>
-              <UiTabsTab value={tab.id} className={TAB_CLASS} title={tab.doc.kind === "diff" ? t("Changes to {name}", { name: tab.doc.path }) : tab.doc.kind === "web" ? shownAddress(tab.doc.url, machineId, window.location) : tab.doc.path}>
+              <UiTabsTab value={tab.id} variant="chrome" className="doc-panel-tab" title={tab.doc.kind === "diff" ? t("Changes to {name}", { name: tab.doc.path }) : tab.doc.kind === "web" ? shownAddress(tab.doc.url, machineId, window.location) : tab.doc.path}>
                 {tab.doc.kind === "diff" ? <FileDiff aria-hidden="true" className="doc-panel-glyph" /> : tab.doc.kind === "web" ? <Globe aria-hidden="true" className="doc-panel-glyph" /> : <FileGlyph name={name} className="doc-panel-glyph" />}
                 <span className={cn("doc-panel-name", several && tab.reused && "italic")}>{name}</span>
               </UiTabsTab>

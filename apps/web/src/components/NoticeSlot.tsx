@@ -27,6 +27,18 @@ const MUTATION_ATTRIBUTES = [
   "hidden",
 ];
 
+const DANGER_TONE_SELECTOR = ".is-danger, .is-exposed, .is-failure";
+const WARNING_TONE_SELECTOR = ".is-warning, .is-tone-warning, .is-security";
+
+type NoticeTone = "neutral" | "warning" | "danger";
+
+function toneOfNode(node: HTMLElement | undefined): NoticeTone {
+  if (!node) return "neutral";
+  if (node.matches(DANGER_TONE_SELECTOR) || node.querySelector(DANGER_TONE_SELECTOR) !== null) return "danger";
+  if (node.matches(WARNING_TONE_SELECTOR) || node.querySelector(WARNING_TONE_SELECTOR) !== null) return "warning";
+  return "neutral";
+}
+
 function isActiveAlert(node: HTMLElement): boolean {
   return node.matches(ACTIVE_ALERT_SELECTOR) || node.querySelector(ACTIVE_ALERT_SELECTOR) !== null;
 }
@@ -78,6 +90,7 @@ export function NoticeSlot({ children }: NoticeSlotProps) {
   const [count, setCount] = useState(0);
   const [index, setIndex] = useState(0);
   const [expanded, setExpanded] = useState(false);
+  const [tone, setTone] = useState<NoticeTone>("neutral");
 
   const sync = useCallback((currentIndex: number, isExpanded: boolean): void => {
     const host = itemsRef.current;
@@ -101,6 +114,8 @@ export function NoticeSlot({ children }: NoticeSlotProps) {
     knownSignaturesRef.current = new Set(signatures);
     initializedRef.current = true;
 
+    const nextTone = isExpanded ? "neutral" : toneOfNode(nodes[targetIndex]);
+    setTone((prev) => (prev === nextTone ? prev : nextTone));
     if (targetIndex !== currentIndex) setIndex(targetIndex);
     for (let i = 0; i < nodes.length; i += 1) {
       const folded = !isExpanded && i !== targetIndex;
@@ -129,12 +144,13 @@ export function NoticeSlot({ children }: NoticeSlotProps) {
   return (
     <div
       className={cn(
-        "notice-slot flex items-center gap-[var(--space-2)] flex-none min-w-0 bg-panel border-t [border-top-width:var(--hairline)] border-border data-[count='0']:hidden [@media(max-width:768px)]:flex-col [@media(max-width:768px)]:items-stretch [@media(max-width:768px)]:gap-0",
+        "notice-slot flex items-center gap-[var(--space-2)] flex-none min-w-0 bg-elevated data-[notice-tone=warning]:bg-notice-tint data-[notice-tone=danger]:bg-danger-tint data-[notice-tone=danger]:text-danger-text border-t [border-top-width:var(--hairline)] border-border-hairline data-[count='0']:hidden [@media(max-width:768px)]:flex-col [@media(max-width:768px)]:items-stretch [@media(max-width:768px)]:gap-0",
         expanded && "flex-col items-stretch gap-0 max-h-[min(40dvh,20rem)] overflow-y-auto",
       )}
       role="region"
       aria-label={t("Notices")}
       data-count={count}
+      data-notice-tone={expanded ? "neutral" : tone}
       data-expanded={expanded ? "true" : undefined}
     >
       <div
@@ -151,8 +167,8 @@ export function NoticeSlot({ children }: NoticeSlotProps) {
           className={cn(
             "notice-slot-controls inline-flex items-center gap-[var(--space-1)] flex-none text-text-dim text-meta tabular-nums",
             expanded
-              ? "justify-end py-[var(--space-1)] px-[var(--space-3)] border-t [border-top-width:var(--hairline)] border-border bg-elevated"
-              : "py-[var(--space-1)] pr-[var(--space-2)] pl-0 [@media(max-width:768px)]:justify-end [@media(max-width:768px)]:py-[var(--space-1)] [@media(max-width:768px)]:px-[var(--space-3)] [@media(max-width:768px)]:border-t [@media(max-width:768px)]:[border-top-width:var(--hairline)] [@media(max-width:768px)]:border-border [@media(max-width:768px)]:bg-elevated",
+              ? "justify-end py-[var(--space-1)] px-[var(--space-3)] border-t [border-top-width:var(--hairline)] border-border-hairline bg-surface-well"
+              : "py-[var(--space-1)] pr-[var(--space-2)] pl-0 bg-transparent [@media(max-width:768px)]:justify-end [@media(max-width:768px)]:py-[var(--space-1)] [@media(max-width:768px)]:px-[var(--space-3)] [@media(max-width:768px)]:border-t [@media(max-width:768px)]:[border-top-width:var(--hairline)] [@media(max-width:768px)]:border-border-hairline",
           )}
         >
           <span className="notice-slot-counter px-[var(--space-1)] whitespace-nowrap" aria-live="polite">{`${activeIndex + 1} / ${count}`}</span>
@@ -180,7 +196,7 @@ export function NoticeSlot({ children }: NoticeSlotProps) {
           )}
           <button
             type="button"
-            className="notice-slot-toggle h-[var(--pointer-target)] px-[var(--space-2)] border-[length:var(--hairline)] border-solid border-border rounded-sm bg-transparent text-text text-meta font-medium whitespace-nowrap cursor-pointer hover:bg-hover hover:text-text-strong [@media(pointer:coarse)]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]"
+            className="notice-slot-toggle h-[var(--pointer-target)] px-[var(--space-2)] border-[length:var(--hairline)] border-solid border-border-hairline rounded-sm bg-transparent text-text text-meta font-medium whitespace-nowrap cursor-pointer hover-fine:hover:bg-hover hover-fine:hover:text-text-strong [@media(pointer:coarse)]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]"
             aria-expanded={expanded}
             onClick={() => { userNavRef.current = true; setExpanded((open) => !open); }}
           >

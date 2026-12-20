@@ -102,8 +102,8 @@ export function MarkdownOutline({ id, entries, scroller, drawer, toggle, onClose
     ref={list}
     id={id}
     className={drawer
-      ? "markdown-outline is-drawer absolute inset-y-0 end-0 z-[1] flex-none w-[min(85%,var(--file-panel-min-w))] overflow-auto overscroll-contain py-[var(--space-3)] px-[var(--space-2)] border-s border-border bg-surface-overlay shadow-menu"
-      : "markdown-outline relative flex-none w-[var(--outline-w)] overflow-auto overscroll-contain py-[var(--space-3)] px-[var(--space-2)] border-s border-border bg-surface-canvas"}
+      ? "markdown-outline is-drawer absolute inset-y-0 end-0 z-[1] flex-none w-[min(85%,var(--file-panel-min-w))] overflow-auto overscroll-contain py-[var(--space-3)] px-[var(--space-2)] border-s border-border-hairline-active bg-surface-overlay shadow-menu"
+      : "markdown-outline relative flex-none w-[var(--outline-w)] overflow-auto overscroll-contain py-[var(--space-3)] px-[var(--space-2)] border-s border-border-hairline bg-surface-canvas"}
     aria-label={t("Outline")}
     data-sheet-stroke="own"
   >

@@ -1,7 +1,7 @@
-:root { color-scheme: dark light; --bg: #12100e; --panel: #181613; --border: #2d2924; --text: #d8d0c3; --dim: #9b9183; --strong: #f2ebdf; --primary: #f0a830; --primary-text: #1b1407; --ok: #7fc97f; --danger: #ff7b70; }
+:root { color-scheme: dark light; --bg: #12100e; --panel: #181613; --border: #2d2924; --text: #d8d0c3; --dim: #9b9183; --strong: #f2ebdf; --accent: #f0a830; --primary: #e8e0d3; --primary-text: #181613; --ok: #93c36b; --danger: #ff7b70; }
 /* DESIGN.md's light column (amber) */
 @media (prefers-color-scheme: light) {
-  :root { --bg: #eeeae2; --panel: #faf8f3; --border: #dcd4c6; --text: #2a251f; --dim: #685e52; --strong: #16120d; --primary: #8c5000; --primary-text: #faf8f3; --ok: #2f6317; --danger: #a82323; }
+  :root { --bg: #eeeae2; --panel: #faf8f3; --border: #dcd4c6; --text: #2a251f; --dim: #685e52; --strong: #16120d; --accent: #8c5000; --primary: #2a251f; --primary-text: #faf8f3; --ok: #2f6317; --danger: #a82323; }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 15px/1.45 -apple-system, system-ui, sans-serif; }
@@ -16,7 +16,7 @@ h1 { color: var(--strong); font-size: 1.35rem; font-weight: 600; margin: 0 0 1.2
 .version { color: var(--dim); font-size: .85em; }
 .state { color: var(--dim); font-size: .9em; }
 .mark { width: .7rem; height: .7rem; border-radius: 50%; border: 2px solid var(--dim); flex: none; }
-li[data-state="pending"] .mark { border-color: var(--primary); border-top-color: transparent; animation: spin 0.9s linear infinite; }
+li[data-state="pending"] .mark { border-color: var(--primary); border-top-color: transparent; animation: spin 1600ms steps(8) infinite; }
 li[data-state="waiting"] .mark { border-color: var(--border); }
 li[data-state="ok"] .mark { background: var(--ok); border-color: var(--ok); }
 li[data-state="failed"] .mark, li[data-state="stopped"] .mark { background: var(--danger); border-color: var(--danger); }
@@ -35,7 +35,7 @@ button.link:hover { color: var(--strong); }
 button { font: inherit; border-radius: .6rem; padding: .6rem 1rem; border: 1px solid var(--border); background: var(--panel); color: var(--strong); cursor: pointer; }
 button.primary { background: var(--primary); color: var(--primary-text); border-color: var(--primary); font-weight: 600; }
 button:disabled { opacity: .6; cursor: default; }
-button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .update { display: flex; align-items: center; gap: .7rem; margin-top: 1.25rem; padding-top: 1.25rem; border-top: 1px solid var(--border); }
 .update[hidden] { display: none; }
 .update span { flex: 1; min-width: 0; color: var(--strong); }

@@ -2,6 +2,7 @@ import { BellOff, X } from "lucide-react";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { dismissPushNotice, repairFailed, usePushHealth, type PushActionResult } from "../lib/pushHealth.ts";
 
+import "./UpdateControls.css";
 import "./PushHealthNotice.css";
 import { Button } from "./ui/Button.tsx";
 
@@ -31,13 +32,13 @@ export function PushHealthNotice({ onRepair, onOpen }: { onRepair: () => void; o
     : "[&.btn]:shrink [&.btn]:h-auto min-h-[var(--control-h)] pointer-coarse:[&.btn]:min-h-[var(--touch-target)] [&.btn]:whitespace-normal text-balance";
   return (
     <div
-      className={`update-notice is-line is-alerts bg-status-blocked-tint text-text-strong ${isFailure ? "is-failure" : ""}`}
+      className={isFailure ? "update-notice is-line is-alerts is-danger is-failure" : "update-notice is-line is-alerts is-tone-warning"}
       role="status"
       data-testid="push-health-notice"
       data-problem={health.problem}
       data-result={result ?? undefined}
     >
-      <BellOff className="flex-none w-[var(--icon-size)] h-[var(--icon-size)] text-status-blocked" aria-hidden="true" />
+      <BellOff className={isFailure ? "flex-none w-[var(--icon-size)] h-[var(--icon-size)] text-status-blocked" : "flex-none w-[var(--icon-size)] h-[var(--icon-size)] text-notice"} aria-hidden="true" />
       <span
         className={isFailure ? "whitespace-normal overflow-visible [text-overflow:clip] [overflow-wrap:anywhere]" : "basis-0"}
         title={text}

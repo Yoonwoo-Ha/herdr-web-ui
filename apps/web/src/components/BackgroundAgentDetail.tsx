@@ -6,6 +6,7 @@ import { useT } from "../lib/i18n.ts";
 import { modelText } from "../lib/modelName.ts";
 import { useMachineApi } from "../lib/machineContext.tsx";
 import type { OmoTask, PaneBackgroundAgentDetail } from "../../../../packages/protocol/protocol.ts";
+import { badgeClasses } from "./ui/Badge.tsx";
 import { Button } from "./ui/Button.tsx";
 import { UiDialog, UiDialogBody, UiDialogHeader, UiDialogTitle } from "./ui/Dialog.tsx";
 
@@ -70,8 +71,8 @@ export function BackgroundAgentDetail({ paneId, task, onClose }: { paneId: strin
     <p
       className={
         isFailure
-          ? "bg-agent-note is-failure flex flex-col gap-1 m-0 px-3 py-2 border border-status-blocked rounded-md bg-danger-tint text-danger-text text-md leading-[var(--lh-base)] [@media(max-width:640px)]:text-chat"
-          : "bg-agent-note flex flex-col gap-1 m-0 text-text-dim text-md leading-[var(--lh-base)] [@media(max-width:640px)]:text-chat"
+          ? "bg-agent-note is-failure flex flex-col gap-1 m-0 px-3 py-2 border border-[color-mix(in_srgb,var(--status-blocked)_28%,transparent)] rounded-md bg-danger-tint text-danger-text text-sm leading-[var(--lh-base)]"
+          : "bg-agent-note flex flex-col gap-1 m-0 text-text-dim text-sm leading-[var(--lh-base)]"
       }
       role={role}
     >
@@ -93,13 +94,13 @@ export function BackgroundAgentDetail({ paneId, task, onClose }: { paneId: strin
       <UiDialogHeader className="bg-agent-detail-header [&.bg-agent-detail-header]:items-start [@media(pointer:coarse)]:[&_.icon-button]:w-[var(--touch-target)] [@media(pointer:coarse)]:[&_.icon-button]:h-[var(--touch-target)] [@media(pointer:coarse)]:[&_.icon-button]:my-[calc((var(--control-h)-var(--touch-target))/2)]">
         <CircleDot className="bg-agent-detail-icon w-4 h-4 flex-none mt-[3px] text-status-working" aria-hidden="true" />
         <div className="bg-agent-detail-heading flex flex-auto flex-col gap-1 min-w-0 [@media(pointer:coarse)]:select-text [@media(pointer:coarse)]:[-webkit-touch-callout:default]">
-          <UiDialogTitle className="bg-agent-detail-title [overflow-wrap:anywhere] [@media(max-width:640px)]:[&.bg-agent-detail-title]:text-xl" id={`${id}-title`}>{detail?.title ?? task.title}</UiDialogTitle>
-          {meta.length > 0 && <p title={task.model ?? undefined} className="bg-agent-detail-meta m-0 text-text-dim text-md [overflow-wrap:anywhere] [@media(max-width:640px)]:text-chat">{meta}</p>}
+          <UiDialogTitle className="bg-agent-detail-title [overflow-wrap:anywhere]" id={`${id}-title`}>{detail?.title ?? task.title}</UiDialogTitle>
+          {meta.length > 0 && <p title={task.model ?? undefined} className="bg-agent-detail-meta m-0 text-text-dim text-meta [overflow-wrap:anywhere]">{meta}</p>}
         </div>
         {supported && <Button variant="icon" aria-label={t("Refresh")} title={t("Refresh")} disabled={loading} onClick={load}><RefreshCw aria-hidden="true" /></Button>}
         <Button variant="icon" aria-label={t("Close details")} title={t("Close details")} onClick={onClose}><X aria-hidden="true" /></Button>
       </UiDialogHeader>
-      <UiDialogBody className="bg-agent-detail-body flex flex-col gap-3 focus-visible:outline-offset-[calc(-1*var(--ring-offset))]" role="region" aria-labelledby={`${id}-title`} tabIndex={0}>
+      <UiDialogBody className="bg-agent-detail-body flex flex-col gap-4 focus-visible:outline-offset-[calc(-1*var(--ring-offset))]" role="region" aria-labelledby={`${id}-title`} tabIndex={0}>
         {loading && detail === null && note([t("Loading…")])}
         {failure !== null && note(notes[failure], true, "status")}
         {failure !== null && detail !== null && note([t("Couldn't refresh: this is what it last read")])}
@@ -107,20 +108,20 @@ export function BackgroundAgentDetail({ paneId, task, onClose }: { paneId: strin
         {detail?.truncated === true && note([t("The agent wrote more than this view reads."), t("The middle part is left out.")])}
         {detail?.incomplete === true && note([t("Some records couldn't be read and are left out")])}
         {detail?.prompt !== null && detail?.prompt !== undefined && <section className="bg-agent-section flex flex-col gap-2 min-w-0">
-          <h3 className="bg-agent-heading m-0 text-md font-semibold tracking-[var(--tracking-caps)] uppercase text-text-dim [@media(max-width:640px)]:text-chat">{t("Prompt")}</h3>
-          <p className="bg-agent-text max-w-[52ch] m-0 text-text text-chat leading-[var(--lh-base)] whitespace-pre-wrap [overflow-wrap:anywhere] [@media(max-width:640px)]:text-xl">{detail.prompt}</p>
+          <h3 className="bg-agent-heading m-0 text-meta font-semibold tracking-[var(--tracking-caps)] uppercase text-text-dim">{t("Prompt")}</h3>
+          <p className="bg-agent-text max-w-[52ch] m-0 text-text text-chat leading-[var(--lh-prose)] whitespace-pre-wrap [overflow-wrap:anywhere]">{detail.prompt}</p>
         </section>}
         {detail !== null && detail.events.length > 0 && <section className="bg-agent-section flex flex-col gap-2 min-w-0">
-          <h3 className="bg-agent-heading m-0 text-md font-semibold tracking-[var(--tracking-caps)] uppercase text-text-dim [@media(max-width:640px)]:text-chat">{t("Work so far")}</h3>
+          <h3 className="bg-agent-heading m-0 text-meta font-semibold tracking-[var(--tracking-caps)] uppercase text-text-dim">{t("Work so far")}</h3>
           <ol className="bg-agent-events flex flex-col gap-2 m-0 p-0 list-none">
             {detail.events.map((event, index) => {
-              if (event.kind === "text") return <li key={index} className="bg-agent-event is-text"><p className="bg-agent-text max-w-[52ch] m-0 text-text text-chat leading-[var(--lh-base)] whitespace-pre-wrap [overflow-wrap:anywhere] [@media(max-width:640px)]:text-xl">{event.text}</p></li>;
+              if (event.kind === "text") return <li key={index} className="bg-agent-event is-text"><p className="bg-agent-text max-w-[52ch] m-0 text-text text-chat leading-[var(--lh-prose)] whitespace-pre-wrap [overflow-wrap:anywhere]">{event.text}</p></li>;
               const space = event.text.indexOf(" ");
               const name = space === -1 ? event.text : event.text.slice(0, space);
               const args = space === -1 ? "" : event.text.slice(space + 1);
               return <li key={index} className="bg-agent-event is-tool flex flex-wrap items-baseline gap-2 min-w-0">
-                <span className="bg-agent-tool-name flex-none px-2 min-h-[var(--chip-h)] border border-border rounded-pill text-text font-mono text-md leading-[var(--chip-h)] [@media(max-width:640px)]:text-chat">{name}</span>
-                {args.length > 0 && args !== "{}" && <code className="bg-agent-tool-args flex-[1_1_0] min-w-0 text-text-dim font-mono text-md leading-[var(--lh-code)] whitespace-pre-wrap [overflow-wrap:anywhere] [@media(max-width:640px)]:text-chat">{args}</code>}
+                <span className={badgeClasses("bg-agent-tool-name flex-none font-mono", { tone: "neutral" })}>{name}</span>
+                {args.length > 0 && args !== "{}" && <code className="bg-agent-tool-args flex-[1_1_0] min-w-0 text-text-dim font-mono text-sm leading-[var(--lh-code)] whitespace-pre-wrap [overflow-wrap:anywhere]">{args}</code>}
               </li>;
             })}
           </ol>

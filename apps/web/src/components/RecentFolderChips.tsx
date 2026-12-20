@@ -70,9 +70,11 @@ export function RecentFolderChips({ folders, disabled, labelledBy, basename, onP
   const showMore = (): void => setLimit((count) => count + RECENT_FOLDERS_PAGE);
   const items: RowMenuItem[] = rest.map((path) => ({ id: path, label: basename(path), hint: path, title: path, icon: FolderOpen, run: () => onPick(path) }));
   if (unloaded > 0) items.push({ id: "show-more", label: t("Show {n} more", { n: next }), icon: ChevronDown, divider: rest.length > 0, keepOpen: true, run: showMore });
+  const chipBase =
+    "new-session-folder-chip inline-flex items-center justify-center gap-[var(--space-1-5)] min-h-[var(--control-h)] pointer-coarse:min-h-[var(--touch-target)] min-w-0 max-w-64 px-[var(--space-3)] rounded-pill bg-elevated border [border-width:var(--hairline)] border-border-hairline shadow-none text-text text-sm font-medium whitespace-nowrap cursor-pointer transition-[background-color,color,border-color] duration-[var(--dur-fast)] ease-out hover-fine:hover:enabled:bg-hover hover-fine:hover:enabled:text-text-strong hover-fine:hover:enabled:border-border-hairline-active disabled:opacity-55 disabled:cursor-default focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)] [&_svg]:size-[var(--icon-size-sm)] [&_svg]:text-text-dim";
   const rowChipClass =
-    "btn new-session-folder-chip min-w-0 max-w-64 rounded-pill flex-none first:flex-initial [@media(max-width:640px),(pointer:coarse)]:flex-none [@media(max-width:640px),(pointer:coarse)]:first:flex-none [@media(max-width:640px),(pointer:coarse)]:max-w-48 [@media(max-width:640px),(pointer:coarse)]:snap-start";
-  const measureChipClass = "btn new-session-folder-chip min-w-0 max-w-64 rounded-pill";
+    `${chipBase} flex-none first:flex-initial [@media(max-width:640px),(pointer:coarse)]:flex-none [@media(max-width:640px),(pointer:coarse)]:first:flex-none [@media(max-width:640px),(pointer:coarse)]:max-w-48 [@media(max-width:640px),(pointer:coarse)]:snap-start`;
+  const measureChipClass = chipBase;
   const chip = (path: string) => <button type="button" className={rowChipClass} key={path}
     disabled={disabled} title={path} aria-label={t("Use folder {path}", { path })} onClick={() => onPick(path)}>
     <FolderOpen className="flex-none" aria-hidden="true" /><span className="truncate">{basename(path)}</span>

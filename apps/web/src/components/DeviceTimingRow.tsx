@@ -27,7 +27,7 @@ export function DeviceTimingRow() {
     void copyText(text).then((ok) => setCopy(ok ? "copied" : "failed"));
   };
   return <SettingsRow icon={Gauge} label={t("This device's speed")}
-    condition={<span className="settings-condition" role="status">{note}</span>}>
+    condition={<span className="settings-condition tabular-nums" role="status">{note}</span>}>
     <button type="button" className="btn" disabled={report.count === 0} aria-disabled={copy === "pending" || undefined} onClick={copyReport}>{t("Copy")}</button>
   </SettingsRow>;
 }

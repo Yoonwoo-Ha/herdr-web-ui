@@ -13,7 +13,7 @@ export function Skeleton({ className, width }: { className?: string; width?: Ske
   return (
     <span
       className={cn(
-        "skeleton inline-block flex-none bg-hover",
+        "skeleton inline-block flex-none bg-[color-mix(in_srgb,var(--text)_10%,transparent)]",
         width !== undefined && WIDTH_CLASS[width],
         className,
       )}

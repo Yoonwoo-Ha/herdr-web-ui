@@ -52,4 +52,4 @@
 .bg-task-icon { width: var(--icon-size-sm); height: var(--icon-size-sm); flex: none; margin-top: 3px; color: var(--text-dim); }
 .bg-task-main { display: flex; flex-direction: column; min-width: 0; }
 .bg-task-title { color: var(--text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.bg-task-meta { color: var(--text-dim); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.bg-task-meta { color: var(--text-dim); font-size: var(--fs-meta); font-variant-numeric: var(--font-numeric); overflow-wrap: anywhere; }

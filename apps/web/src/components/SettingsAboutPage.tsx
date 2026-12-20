@@ -191,18 +191,12 @@ export function AboutPage({ updates, herdrVersion, herdrRuntime, herdrRuntimeFac
       {searching ? joined : <div className="settings-joined">{joined}</div>}
       <SettingsGroup title={t("About")} className="settings-about" section="about">
         <DeviceTimingRow />
-        <div className="settings-row">
-          <div className="settings-row-text">
-            <span className="settings-label-line"><Globe className="settings-row-icon" aria-hidden="true" /><ExternalLink kind="link" className="settings-link" href="https://ovis.sh/">ovis.sh</ExternalLink></span>
-          </div>
+        <SettingsRow icon={Globe} label="ovis.sh" labelNode={<ExternalLink kind="link" className="settings-link" href="https://ovis.sh/">ovis.sh</ExternalLink>}>
           <ExternalLink kind="link" className="btn" href="https://github.com/ovis-sh/ovis"><Star aria-hidden="true" />{t("Star on GitHub")}</ExternalLink>
-        </div>
-        <div className="settings-row">
-          <div className="settings-row-text">
-            <span className="settings-label-line"><MessagesSquare className="settings-row-icon" aria-hidden="true" />{t("Questions and chat")}</span>
-          </div>
+        </SettingsRow>
+        <SettingsRow icon={MessagesSquare} label={t("Questions and chat")}>
           <ExternalLink kind="link" className="btn" href="https://ovis.sh/discord">{t("Join Discord")}</ExternalLink>
-        </div>
+        </SettingsRow>
       </SettingsGroup>
     </SettingsBare.Provider>
   );

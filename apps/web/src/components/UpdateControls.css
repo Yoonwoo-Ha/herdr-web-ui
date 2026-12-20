@@ -10,8 +10,40 @@
   padding: var(--space-2) var(--space-4);
   color: var(--text-strong);
   background: var(--bg-elevated);
-  border-bottom: var(--hairline) solid var(--border);
-  font-size: var(--fs-xs);
+  border-bottom: var(--hairline) solid var(--border-hairline);
+  font-size: var(--fs-sm);
+}
+
+.update-notice.is-warning,
+.update-notice.is-tone-warning,
+.update-notice.is-security {
+  background: var(--notice-tint);
+  color: var(--text-strong);
+}
+
+.update-notice:is(.is-warning, .is-tone-warning, .is-security) > svg {
+  flex: 0 0 auto;
+  color: var(--notice);
+}
+
+.update-notice.is-danger,
+.update-notice.is-exposed,
+.update-notice.is-alerts.is-failure {
+  background: var(--danger-tint);
+  color: var(--danger-text);
+}
+
+.update-notice:is(.is-danger, .is-exposed, .is-alerts.is-failure) > svg {
+  flex: 0 0 auto;
+  color: var(--status-blocked);
+}
+
+.notice-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
 }
 
 .update-notice > span {
@@ -90,11 +122,11 @@
   max-height: 14em;
   overflow: auto;
   color: var(--text);
-  background: var(--bg-elevated);
-  border: var(--hairline) solid var(--border);
+  background: var(--surface-well);
+  border: var(--hairline) solid var(--border-hairline);
   border-radius: var(--radius-sm);
   font-family: var(--font-mono);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-meta);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

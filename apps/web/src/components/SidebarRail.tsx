@@ -139,7 +139,7 @@ export function SidebarRail({
         </button>
       </div>
 
-      <div className="sidebar-rail-divider w-[var(--space-5)] h-[var(--hairline)] my-[var(--space-1)] mx-0 bg-border flex-none" aria-hidden="true" />
+      <div className="sidebar-rail-divider w-[var(--space-5)] h-[var(--hairline)] my-[var(--space-1)] mx-0 bg-border-hairline flex-none" aria-hidden="true" />
 
       <div className={cn("sidebar-rail-list flex-auto w-full min-h-0 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [@media(pointer:coarse)]:py-[calc((var(--touch-target)-var(--control-h))/2)]", RAIL_COLUMN_CLASS)}>
         {entries.map((entry) => (
@@ -157,7 +157,7 @@ export function SidebarRail({
             {entry.status !== null && (
               <span
                 className={cn(
-                  "sidebar-rail-status pointer-events-none absolute right-[calc(var(--hairline)*2)] bottom-[calc(var(--hairline)*2)] inline-flex items-center justify-center min-w-[var(--icon-size-xs)] h-[var(--icon-size-xs)] px-[calc(var(--hairline)*2)] py-0 rounded-pill bg-nav [box-shadow:0_0_0_var(--hairline)_var(--bg-nav)] group-aria-[current=true]:bg-hover group-aria-[current=true]:[box-shadow:0_0_0_var(--hairline)_var(--bg-hover)] [&_.sidebar-status-mark]:text-2xs [&_.sidebar-status-mark]:font-[var(--fw-bold)] [&_.sidebar-status-mark]:leading-none [&_.sidebar-status-glyph]:text-2xs [&_.sidebar-status-glyph]:font-[var(--fw-bold)] [&_.sidebar-status-glyph]:leading-none",
+                  "sidebar-rail-status pointer-events-none absolute right-[calc(var(--hairline)*2)] bottom-[calc(var(--hairline)*2)] inline-flex items-center justify-center min-w-[var(--icon-size-xs)] h-[var(--icon-size-xs)] px-[calc(var(--hairline)*2)] py-0 rounded-pill bg-nav [box-shadow:0_0_0_var(--hairline)_var(--bg-nav)] group-aria-[current=true]:bg-side-selected group-aria-[current=true]:[box-shadow:0_0_0_var(--hairline)_var(--side-selected)] [&_.sidebar-status-mark]:text-2xs [&_.sidebar-status-mark]:font-[var(--fw-bold)] [&_.sidebar-status-mark]:leading-none [&_.sidebar-status-glyph]:text-2xs [&_.sidebar-status-glyph]:font-[var(--fw-bold)] [&_.sidebar-status-glyph]:leading-none",
                   RAIL_STATUS_COLOR[entry.status],
                   entry.status === "done"
                     ? "[&>.sidebar-status-dot]:w-[var(--space-1)] [&>.sidebar-status-dot]:h-[var(--space-2)] [&>.sidebar-status-dot]:mt-[calc(-1*var(--hairline))]"
@@ -173,6 +173,8 @@ export function SidebarRail({
           </button>
         ))}
       </div>
+
+      <div className="sidebar-rail-divider w-[var(--space-5)] h-[var(--hairline)] my-[var(--space-1)] mx-0 bg-border-hairline flex-none" aria-hidden="true" />
 
       <div className={cn("sidebar-rail-footer flex-none", RAIL_COLUMN_CLASS)}>
         <button

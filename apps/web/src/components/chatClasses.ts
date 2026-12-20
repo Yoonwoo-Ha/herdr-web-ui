@@ -1,3 +1,6 @@
+import { badgeClasses } from "./ui/Badge.tsx";
+import { cn } from "./ui/cn.ts";
+
 /**
  * Shared Tailwind v4 utility class strings for ChatView, ChatTurn, ChatWork, ChatFallback,
  * SentWaiting, TurnTime, and Markdown.
@@ -16,7 +19,7 @@ export const CHAT_USER_ROW_CLS =
   "chat-user-row self-stretch flex flex-col items-end gap-[var(--space-1)] [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))_and_(min-width:481px)]:flex-row-reverse [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))_and_(min-width:481px)]:justify-start [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))_and_(min-width:481px)]:gap-[var(--space-2)]";
 
 export const CHAT_BUBBLE_BASE_CLS =
-  "chat-bubble max-w-[80%] [@media(max-width:480px)]:max-w-[92%] px-[var(--space-4)] py-[var(--space-3)] border-[length:var(--hairline)] border-solid border-[color-mix(in_srgb,var(--border-strong)_70%,transparent)] rounded-tl-xl rounded-tr-xl rounded-br-sm rounded-bl-xl bg-[color-mix(in_srgb,var(--bg-elevated)_90%,var(--accent))] bg-clip-padding [box-shadow:var(--surface-highlight),var(--shadow-thumb)] text-[length:var(--chat-fs-body)] leading-[var(--lh-prose)] wrap-anywhere [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))_and_(min-width:481px)]:min-w-0";
+  "chat-bubble max-w-[80%] [@media(max-width:480px)]:max-w-[92%] px-[var(--space-4)] py-[var(--space-3)] border-[length:var(--hairline)] border-solid border-[var(--bubble-edge)] rounded-tl-xl rounded-tr-xl rounded-br-sm rounded-bl-xl bg-[var(--bubble-bg)] bg-clip-padding text-[length:var(--chat-fs-body,calc(var(--fs-chat)*var(--chat-scale,1)))] leading-[var(--lh-prose)] wrap-anywhere [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))_and_(min-width:481px)]:min-w-0";
 
 export const CHAT_BUBBLE_CLS = `${CHAT_BUBBLE_BASE_CLS} text-text-strong`;
 
@@ -56,7 +59,7 @@ export const CHAT_COPY_BTN_CLS =
   "icon-button chat-copy w-[var(--chip-h)] h-[var(--chip-h)] min-w-[var(--chip-h)] [&_svg]:w-[var(--fs-sm)] [&_svg]:h-[var(--fs-sm)] [@media(pointer:fine)]:relative [@media(pointer:fine)]:before:content-[''] [@media(pointer:fine)]:before:absolute [@media(pointer:fine)]:before:inset-[calc((var(--chip-h)-var(--pointer-target))/2-var(--hairline))] [@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:w-[var(--touch-target)] [@media(pointer:coarse)]:touch-manipulation";
 
 export const CHAT_META_BTN_CLS =
-  "chat-meta-btn inline-flex items-center gap-[var(--space-1)] h-[var(--chip-h)] px-[var(--space-1)] border-0 rounded-sm bg-transparent text-text-dim text-2xs font-semibold tracking-[var(--tracking-caps)] cursor-pointer hover:bg-hover hover:text-text-strong [&_svg]:w-[var(--fs-sm)] [&_svg]:h-[var(--fs-sm)] [@media(pointer:fine)]:h-[var(--pointer-target)] [@media(pointer:fine)]:my-[calc((var(--chip-h)-var(--pointer-target))/2)] [@media(pointer:coarse)]:touch-manipulation";
+  "chat-meta-btn inline-flex items-center gap-[var(--space-1)] h-[var(--chip-h)] px-[var(--space-1)] border-0 rounded-sm bg-transparent text-text-dim text-meta font-semibold tracking-[var(--tracking-caps)] cursor-pointer hover:bg-hover hover:text-text-strong [&_svg]:w-[var(--fs-sm)] [&_svg]:h-[var(--fs-sm)] [@media(pointer:fine)]:h-[var(--pointer-target)] [@media(pointer:fine)]:my-[calc((var(--chip-h)-var(--pointer-target))/2)] [@media(pointer:coarse)]:touch-manipulation";
 
 export const CHAT_AGENT_META_BTN_CLS =
   `${CHAT_META_BTN_CLS} [@media(pointer:coarse)]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)] [@media(pointer:coarse)]:px-[var(--space-2)] [@media(pointer:coarse)]:my-[calc((var(--chip-h)-var(--touch-target))/2)] [@media(pointer:coarse)]:first:pl-0`;
@@ -72,7 +75,7 @@ export function chatToolIoCls(opts?: { unbounded?: boolean; integrated?: boolean
   const heightOverflow = opts?.unbounded ? "max-h-none overflow-visible" : "max-h-[calc(var(--row-h)*5)] overflow-auto";
   const frame = opts?.integrated
     ? "pt-[var(--space-1)] pb-[var(--space-2)] border-0 rounded-none bg-transparent"
-    : "py-[var(--space-2)] border-[length:var(--hairline)] border-solid border-border rounded-md bg-panel";
+    : "py-[var(--space-2)] border-[length:var(--hairline)] border-solid border-border-hairline rounded-md bg-surface-frame-panel shadow-highlight";
   const tone = opts?.error ? "text-status-blocked" : "text-text";
   return `${CHAT_TOOL_IO_CORE_CLS} ${heightOverflow} ${frame} ${tone}`;
 }
@@ -92,8 +95,7 @@ export const CHAT_CMD_PROMPT_CLS =
 export const CHAT_CMD_LINE_CLS =
   "chat-cmd-line flex-1 min-w-0 m-0 text-text-strong font-mono text-xs leading-[var(--lh-base)] whitespace-pre-wrap wrap-anywhere";
 
-export const WORK_ROW_DIFFSTAT_CLS =
-  "work-row-diffstat flex-none inline-flex items-center gap-[var(--space-1)] px-[var(--space-1-5)] rounded-pill bg-[color-mix(in_srgb,var(--bg-elevated)_65%,transparent)] shadow-[inset_0_0_0_var(--hairline)_var(--border-hairline)] font-mono text-2xs font-medium [font-variant-numeric:var(--font-numeric)] whitespace-nowrap";
+export const WORK_ROW_DIFFSTAT_CLS = cn("work-row-diffstat", badgeClasses("[&.work-row-diffstat]:font-mono", { tone: "neutral" }));
 
 export const CHAT_CODE_MORE_CLS =
   "markdown-code-more w-full min-h-[var(--control-h)] px-[var(--space-3)] border-0 border-t-[length:var(--hairline)] border-t-border bg-transparent text-text-dim font-mono text-meta text-left cursor-pointer select-none hover:bg-hover hover:text-text [@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:touch-manipulation";

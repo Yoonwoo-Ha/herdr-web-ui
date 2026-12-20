@@ -76,6 +76,8 @@ export interface UiDialogProps
   paused?: boolean | undefined;
   /** Registers a phone Back history entry while open (default `true`). */
   manageBack?: boolean | undefined;
+  /** Renders the mobile sheet drag grip when swipe-to-dismiss is active (default `true`). */
+  sheetGrip?: boolean | undefined;
   disablePointerDismissal?: boolean | undefined;
   role?: "dialog" | "alertdialog" | undefined;
   /** Tailwind z-index class (e.g. `z-[calc(var(--z-modal)+4)]`) or inline CSS `zIndex` value. */
@@ -93,6 +95,7 @@ export function UiDialog({
   busy = false,
   paused = false,
   manageBack = true,
+  sheetGrip = true,
   disablePointerDismissal = false,
   role = "dialog",
   render,
@@ -256,7 +259,8 @@ export function UiDialog({
     return () => syncHeldSurface(null, false);
   }, [open, paused, focusDialog, syncHeldSurface]);
 
-  useSheetSwipe(surface, open && !busy && !paused ? onClose : null);
+  const swipeActive = open && !busy && !paused;
+  useSheetSwipe(surface, swipeActive ? onClose : null);
   usePhoneSheetBack(() => (busy || paused ? false : (onClose(), undefined)), open && manageBack);
 
   // Trap Tab / Shift+Tab synchronously inside this dialog and any visible `.relay-pairing-prompt`
@@ -371,6 +375,12 @@ export function UiDialog({
               className,
             )}
           >
+            {swipeActive && sheetGrip && (
+              <span
+                aria-hidden="true"
+                className="hidden max-[640px]:block w-[var(--sheet-grip-w)] h-[var(--sheet-grip-h)] rounded-pill bg-border-strong mx-auto mt-[var(--space-2)] shrink-0"
+              />
+            )}
             {children}
           </Dialog.Popup>
         </Dialog.Viewport>
@@ -379,10 +389,19 @@ export function UiDialog({
   );
 }
 
-export function UiDialogHeader({ className, ...props }: ComponentPropsWithRef<"header">) {
+export interface UiDialogHeaderProps extends ComponentPropsWithRef<"header"> {
+  /** Opt-in hairline divider below the header when scrolling or tabbed body needs separation. */
+  bordered?: boolean | undefined;
+}
+
+export function UiDialogHeader({ bordered = false, className, ...props }: UiDialogHeaderProps) {
   return (
     <header
-      className={cn("modal-header flex items-center gap-2 border-b border-border px-5 py-4", className)}
+      className={cn(
+        "modal-header flex items-center gap-2 px-5 py-4",
+        bordered && "border-b border-border-hairline",
+        className,
+      )}
       {...props}
     />
   );
@@ -395,7 +414,10 @@ export interface UiDialogTitleProps extends Omit<Dialog.Title.Props, "className"
 export function UiDialogTitle({ className, ...props }: UiDialogTitleProps) {
   return (
     <Dialog.Title
-      className={cn("modal-title m-0 flex-1 text-lg font-semibold text-text-strong", className)}
+      className={cn(
+        "modal-title m-0 flex-1 text-lg font-semibold leading-[var(--lh-tight)] tracking-[var(--tracking-tight)] text-text-strong",
+        className,
+      )}
       {...props}
     />
   );
@@ -418,10 +440,20 @@ export function UiDialogBody({ className, ...props }: ComponentPropsWithRef<"div
   );
 }
 
-export function UiDialogFooter({ className, ...props }: ComponentPropsWithRef<"footer">) {
+export type UiDialogFooterVariant = "well" | "bare";
+
+export interface UiDialogFooterProps extends ComponentPropsWithRef<"footer"> {
+  variant?: UiDialogFooterVariant | undefined;
+}
+
+export function UiDialogFooter({ variant = "well", className, ...props }: UiDialogFooterProps) {
   return (
     <footer
-      className={cn("modal-footer flex justify-end gap-2 border-t border-border px-5 py-3 [&_.btn-primary]:min-w-[var(--btn-submit-min-w)]", className)}
+      className={cn(
+        "modal-footer flex justify-end gap-2 px-5 py-3 [&_.btn-primary]:min-w-[var(--btn-submit-min-w)]",
+        variant === "well" ? "border-t border-border-hairline bg-surface-well" : "border-t-0 bg-transparent",
+        className,
+      )}
       {...props}
     />
   );

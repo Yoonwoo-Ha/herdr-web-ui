@@ -9,6 +9,7 @@ import { addedReplyComments, replyComments, type ReplyComment } from "../lib/rep
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { useSettingsSelector } from "../lib/settingsSelectors.ts";
 import { formatKeys, isMacPlatform, isRecordingShortcut, matchShortcut, modalOpenBesides, shortcutDisplayKeys } from "../lib/shortcuts.ts";
+import { badgeClasses } from "./ui/Badge.tsx";
 import { cn } from "./ui/cn.ts";
 import { UiPopover, UiPopoverContent, UiPopoverTrigger } from "./ui/Popover.tsx";
 
@@ -350,7 +351,7 @@ export function ReplyCommentAction({ scroller, storageKey, paneKey }: { scroller
       <p
         id={quoteNote}
         className={cn(
-          "selection-note pointer-events-none absolute inset-x-[var(--space-2)] m-0 px-[var(--space-3)] py-[var(--space-2)] border border-border rounded-xl bg-elevated shadow-pop text-text-strong text-sm text-center",
+          "selection-note pointer-events-none absolute inset-x-[var(--space-2)] m-0 px-[var(--space-3)] py-[var(--space-2)] border [border-width:var(--hairline)] border-border-hairline-active rounded-xl bg-surface-overlay shadow-menu text-text-strong text-sm text-center",
           offer.top < (layer.current?.clientHeight ?? 0) / 2
             ? "is-below top-auto bottom-[calc(var(--composer-over,0px)+var(--touch-target)+2*var(--space-2))]"
             : "top-[var(--space-2)]",
@@ -362,7 +363,7 @@ export function ReplyCommentAction({ scroller, storageKey, paneKey }: { scroller
     )}
     {offer !== null && form === null && (
       <div
-        className="selection-offer pointer-events-auto absolute inline-flex items-stretch min-h-[var(--control-h)] overflow-hidden border border-border rounded-pill bg-elevated shadow-pop select-none [-webkit-touch-callout:none]"
+        className="selection-offer pointer-events-auto absolute inline-flex items-stretch min-h-[var(--control-h)] overflow-hidden border [border-width:var(--hairline)] border-border-hairline-active rounded-pill bg-surface-overlay shadow-menu select-none [-webkit-touch-callout:none]"
         role="group"
         aria-label={t("Selection")}
         style={{ left: offer.left, top: offer.top }}
@@ -389,7 +390,7 @@ export function ReplyCommentAction({ scroller, storageKey, paneKey }: { scroller
         <button
           type="button"
           className={cn(
-            "reply-comment-offer inline-flex items-center justify-center gap-[var(--space-1)] min-w-[var(--control-h)] border-y-0 border-r-0 border-border bg-transparent px-[var(--space-2)] text-text-dim text-sm whitespace-nowrap cursor-pointer touch-manipulation hover:bg-hover hover:text-text-strong [@media(pointer:coarse),(max-width:640px)]:min-h-[var(--touch-target)] [@media(pointer:coarse),(max-width:640px)]:min-w-[var(--touch-target)] focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[calc(var(--ring-offset)*-1)] [&_svg]:flex-none [&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)]",
+            "reply-comment-offer inline-flex items-center justify-center gap-[var(--space-1)] min-w-[var(--control-h)] border-y-0 border-r-0 border-border-hairline bg-transparent px-[var(--space-2)] text-text-dim text-sm whitespace-nowrap cursor-pointer touch-manipulation hover:bg-hover hover:text-text-strong [@media(pointer:coarse),(max-width:640px)]:min-h-[var(--touch-target)] [@media(pointer:coarse),(max-width:640px)]:min-w-[var(--touch-target)] focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[calc(var(--ring-offset)*-1)] [&_svg]:flex-none [&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)]",
             paneKey !== null ? "border-l" : "border-l-0",
           )}
           aria-label={t("Comment")}
@@ -413,7 +414,7 @@ function ReplyCommentForm({ form, comment, onComment, onKeyDown, onSave, onCance
   useLayoutEffect(() => { field.current?.focus({ preventScroll: true }); }, []);
   return <form
     className={cn(
-      "reply-comment-form pointer-events-auto absolute grid gap-[var(--space-2)] p-[var(--space-3)] border border-border rounded-xl bg-elevated shadow-pop",
+      "reply-comment-form pointer-events-auto absolute grid gap-[var(--space-2)] p-[var(--space-3)] border [border-width:var(--hairline)] border-border-hairline-active rounded-xl bg-surface-overlay shadow-menu",
       form.docked
         ? "is-docked inset-x-[var(--space-2)] bottom-[calc(var(--space-2)+var(--composer-over,0px))] w-auto"
         : "w-[min(var(--popover-w),calc(100%-2*var(--space-2)))]",
@@ -468,19 +469,23 @@ export function ReplyCommentsChip({ comments, storageKey, waiting }: { comments:
       <div
         ref={chipRef}
         className={cn(
-          "reply-comments-chip inline-flex items-center max-w-full min-h-[var(--control-h)] border border-border rounded-pill text-sm [@media(pointer:coarse),(max-width:640px)]:min-h-[var(--touch-target)]",
-          waiting ? "is-waiting border-dashed bg-elevated text-text-dim" : "bg-accent-tint text-text-strong",
+          "reply-comments-chip",
+          badgeClasses(
+            "max-w-full [&.reply-comments-chip]:min-h-[var(--control-h)] [&.reply-comments-chip]:px-0 [&.reply-comments-chip]:gap-0 [&.reply-comments-chip]:text-sm [@media(pointer:coarse),(max-width:640px)]:[&.reply-comments-chip]:min-h-[var(--touch-target)] [&.reply-comments-chip_svg]:w-[var(--icon-size-sm)] [&.reply-comments-chip_svg]:h-[var(--icon-size-sm)]",
+            { tone: waiting ? "neutral" : "accent" },
+          ),
+          waiting ? "is-waiting" : "[&.reply-comments-chip]:text-text-strong",
         )}
       >
         <UiPopoverTrigger
-          className="reply-comments-open inline-flex items-center gap-[var(--space-1)] min-w-0 min-h-[var(--control-h)] pl-[var(--space-3)] pr-[var(--space-1)] border-0 bg-transparent text-inherit cursor-pointer touch-manipulation [@media(pointer:coarse),(max-width:640px)]:min-h-[var(--touch-target)] [&_svg]:flex-none [&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)]"
+          className="reply-comments-open inline-flex items-center gap-[var(--space-1)] min-w-0 min-h-[var(--control-h)] pl-[var(--space-3)] pr-[var(--space-1)] border-0 bg-transparent text-inherit cursor-pointer touch-manipulation [@media(pointer:coarse),(max-width:640px)]:min-h-[var(--touch-target)] [&_svg]:flex-none [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)]"
           title={waiting ? t("They go with your next message, not with this one") : t("They go first in your next message, each as a quote")}
         >
           <MessageSquareQuote aria-hidden="true" /><span className="overflow-hidden text-ellipsis whitespace-nowrap">{label}</span>
         </UiPopoverTrigger>
         <button
           type="button"
-          className="reply-comments-clear inline-flex items-center justify-center gap-[var(--space-1)] min-w-[var(--control-h)] min-h-[var(--control-h)] border-0 bg-transparent text-text-dim cursor-pointer touch-manipulation hover:text-text-strong [@media(pointer:coarse),(max-width:640px)]:min-h-[var(--touch-target)] [@media(pointer:coarse),(max-width:640px)]:min-w-[var(--touch-target)] [&_svg]:flex-none [&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)]"
+          className="reply-comments-clear inline-flex items-center justify-center gap-[var(--space-1)] min-w-[var(--control-h)] min-h-[var(--control-h)] border-0 bg-transparent text-text-dim cursor-pointer touch-manipulation hover-fine:hover:text-text-strong [@media(pointer:coarse),(max-width:640px)]:min-h-[var(--touch-target)] [@media(pointer:coarse),(max-width:640px)]:min-w-[var(--touch-target)] [&_svg]:flex-none [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)]"
           aria-label={t("Remove all comments")}
           title={t("Remove all comments")}
           onClick={() => { setOpen(false); replyComments.removeSent(storageKey, comments); }}
@@ -496,11 +501,11 @@ export function ReplyCommentsChip({ comments, storageKey, waiting }: { comments:
         role="dialog"
         aria-label={t("Comments on the reply")}
         positionerClassName="z-[var(--z-popover)]"
-        className="reply-comments-list w-[min(var(--menu-w-wide),calc(100vw-2*var(--space-3)))] max-h-[min(50dvh,var(--menu-w-wide))] overflow-y-auto border border-border [&.reply-comments-list]:rounded-xl [&.reply-comments-list]:bg-elevated shadow-pop"
+        className="reply-comments-list w-[min(var(--menu-w-wide),calc(100vw-2*var(--space-3)))] max-h-[min(50dvh,var(--menu-w-wide))] overflow-y-auto border [border-width:var(--hairline)] border-border-hairline-active [&.reply-comments-list]:rounded-lg [&.reply-comments-list]:bg-surface-overlay shadow-menu"
       >
         <ol className="m-0 p-0 list-none">
           {comments.map((item) => (
-            <li key={item.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-[var(--space-2)] gap-y-[var(--space-1)] p-[var(--space-3)] [&+li]:border-t [&+li]:border-border">
+            <li key={item.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-[var(--space-2)] gap-y-[var(--space-1)] p-[var(--space-3)] [&+li]:border-t [&+li]:border-border-hairline">
               <blockquote className={cn(REPLY_COMMENT_QUOTE_CLASS, "col-start-1")}>{item.quote}</blockquote>
               <p className="col-start-1 m-0 text-text text-sm whitespace-pre-wrap [overflow-wrap:anywhere] [@media(pointer:coarse),(max-width:640px)]:text-lg">{item.comment}</p>
               <button

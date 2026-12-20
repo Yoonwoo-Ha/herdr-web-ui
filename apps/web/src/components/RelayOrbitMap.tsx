@@ -176,7 +176,7 @@ function OrbitCard({ machines, devices, accountDevices, relayStatus, watching, g
       <div className="relay-orbit-card [--orbit-stage:calc(var(--space-8)*10)] flex flex-col min-w-0 overflow-clip rounded-[calc(var(--radius-lg)-var(--hairline))] [&>.relay-orbit-stage]:flex-none [&>.relay-orbit-stage]:h-[var(--orbit-stage)]" data-testid="relay-orbit-map">
         <div className="relay-orbit-head flex items-center justify-between gap-x-3 gap-y-2 py-2 px-3 border-b border-border bg-panel">
           {/* one line whatever it says: the head is as tall before the devices are read as after */}
-          <span className="relay-orbit-summary min-w-0 overflow-hidden text-xs text-text-dim text-ellipsis whitespace-nowrap">{orbitSummary(t, list, shown ?? orbitCounts(orbitInventory(machines, list ?? NO_DEVICES, links, { accountDevices, read: pcLinks }), rowOf))}</span>
+          <span className="relay-orbit-summary min-w-0 overflow-hidden text-meta text-text-dim text-ellipsis whitespace-nowrap">{orbitSummary(t, list, shown ?? orbitCounts(orbitInventory(machines, list ?? NO_DEVICES, links, { accountDevices, read: pcLinks }), rowOf))}</span>
           <div className="relay-orbit-actions inline-flex flex-none items-center gap-2 ml-auto">
             <button ref={opener} type="button" className="icon-button" aria-label={t("Open map")} title={t("Open map")} aria-haspopup="dialog" aria-expanded={open} disabled={map === "failed"} data-testid="relay-orbit-open" onClick={openMap}>
               <Maximize2 aria-hidden="true" />
@@ -188,7 +188,7 @@ function OrbitCard({ machines, devices, accountDevices, relayStatus, watching, g
             <RelayOrbitStage {...drawn} covered={open} onShowList={onShowList} onDrawn={setShown} />
           </Suspense>
         </RenderBoundary>
-        <div className="relay-orbit-footer flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2 px-3 border-t border-border bg-panel text-2xs text-text-dim"><OrbitLegend /></div>
+        <div className="relay-orbit-footer flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2 px-3 border-t border-border-hairline bg-panel text-meta text-text-dim"><OrbitLegend /></div>
       </div>
       {open && <RelayOrbitDialog {...drawn} onClose={close} onShowList={showList} />}
     </SettingsGroup>

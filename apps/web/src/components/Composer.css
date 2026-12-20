@@ -50,6 +50,7 @@
   --chat-fs-md: calc(var(--fs-md) * var(--chat-scale, 1));
   --chat-fs-lg: calc(var(--fs-lg) * var(--chat-scale, 1));
   --chat-fs-xl: calc(var(--fs-xl) * var(--chat-scale, 1));
+  --chat-fs-meta: calc(var(--fs-meta) * var(--chat-scale, 1));
 }
 
 .prompt-dock > .prompt-card {
@@ -59,6 +60,7 @@
   --fs-md: var(--chat-fs-md);
   --fs-lg: var(--chat-fs-lg);
   --fs-xl: var(--chat-fs-xl);
+  --fs-meta: var(--chat-fs-meta);
 }
 
 @media (min-height: 560px) {
@@ -167,12 +169,13 @@
   bottom: calc(100% + var(--space-2));
   z-index: 2;
   padding: var(--space-1) var(--space-2);
-  border: var(--hairline) solid var(--border-strong);
+  border: var(--hairline) solid var(--border-hairline-active);
   border-radius: var(--radius-sm);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-card);
+  background: var(--surface-overlay);
+  box-shadow: var(--shadow-menu);
   color: var(--text-strong);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-meta);
+  font-variant-numeric: var(--font-numeric);
   line-height: var(--lh-tight);
   white-space: nowrap;
   pointer-events: none;

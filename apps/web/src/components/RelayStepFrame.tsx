@@ -19,7 +19,7 @@ export function RelayStepFrame({ step, back, note, children }: {
       <div className="relay-step-top flex min-h-8">
         {back && <button type="button" className="relay-step-back relative grid size-8 cursor-pointer place-items-center rounded-pill border border-border bg-elevated p-0 text-text-dim before:absolute before:top-1/2 before:left-1/2 before:h-[var(--touch-target)] before:w-[var(--touch-target)] before:-translate-x-1/2 before:-translate-y-1/2 before:content-[''] hover:border-border-strong hover:text-text-strong focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)] [&>svg]:size-[var(--icon-size)]" aria-label={back.label} onClick={back.onClick}><ChevronLeft aria-hidden="true" /></button>}
       </div>
-      {step !== null && <div className="relay-step-progress mt-4 mb-6 h-[var(--relay-step-bar)] overflow-hidden rounded-pill bg-border" role="progressbar" aria-label={t("Pair")} aria-valuemin={1} aria-valuemax={3} aria-valuenow={step} aria-valuetext={t("Step {n} of {total}", { n: String(step), total: "3" })} data-step={step}><span className={`block h-full rounded-[inherit] bg-text-strong ${step === 3 ? "w-full" : step === 2 ? "w-2/3" : "w-1/3"}`} /></div>}
+      {step !== null && <div className="relay-step-progress mt-4 mb-6 h-[var(--relay-step-bar)] overflow-hidden rounded-pill bg-switch-track shadow-inset" role="progressbar" aria-label={t("Pair")} aria-valuemin={1} aria-valuemax={3} aria-valuenow={step} aria-valuetext={t("Step {n} of {total}", { n: String(step), total: "3" })} data-step={step}><span className={`block h-full rounded-[inherit] bg-primary ${step === 3 ? "w-full" : step === 2 ? "w-2/3" : "w-1/3"}`} /></div>}
       {children}
     </div>
   );

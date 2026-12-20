@@ -8,7 +8,9 @@ import { createWebOvisClient, type LiveSession, type OvisClient } from "../lib/f
 import { useT } from "../lib/i18n.ts";
 import { useRosterSnapshot } from "../lib/rosterStore.ts";
 import type { Transport } from "../lib/transport.ts";
+import { badgeClasses, type BadgeTone } from "./ui/Badge.tsx";
 import { cn } from "./ui/cn.ts";
+import { UiFrame, UiFramePanel } from "./ui/Frame.tsx";
 
 interface Props {
   snapshot: SessionSnapshot;
@@ -20,9 +22,15 @@ interface Props {
   onAssigned: () => void;
 }
 
-const action = "inline-flex shrink-0 gap-1 items-center justify-center rounded-sm px-2 min-h-[var(--control-h)] bg-elevated text-xs text-text-strong hover:enabled:bg-hover cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed";
+const action = "btn shrink-0 gap-1 px-2 text-xs";
 const ready = (status: string) => status === "idle" || status === "done";
 const supported = (name: string | null): name is TaskAgent => TASK_AGENTS.some(agent => agent === name);
+function agentStatusTone(status: string | undefined): BadgeTone {
+  if (status === "working" || status === "waiting") return "info";
+  if (status === "done") return "success";
+  if (status === "blocked" || status === "failed") return "danger";
+  return "neutral";
+}
 
 /** Opening the directory uses only the live roster. Resolve the conversation when a person selects a worker. */
 export function WorkspaceAgents({ snapshot, workspace, from, owner, transport, onOpen, onAssigned }: Props) {
@@ -94,43 +102,52 @@ export function WorkspaceAgents({ snapshot, workspace, from, owner, transport, o
   };
   if (!rows.length) return null;
   return (
-    <section className="flex flex-col gap-1 max-w-[760px] w-full" data-testid="workspace-agents">
-      <h2 className="text-sm font-semibold text-text-strong mb-1">{t("Agents in this workspace")}</h2>
-      {rows.map(({ pane, agentLabel, canonicalAgent: kind }) => {
-        const id = pane.pane_id;
-        const terminal = pane.terminal_id;
-        const name = agentDisplayName(kind ?? "");
-        const child = rows.some(row => row.pane.pane_id === pane.parent_pane_id);
-        return <div className={cn("flex flex-wrap items-center gap-2 rounded-md border border-border bg-panel px-3 py-2", child && "ml-4")} key={id}>
-          {child && <CornerDownRight size={14} className="text-text-dim" aria-hidden="true" />}
-          <button type="button" className="flex min-w-0 flex-1 items-center gap-1 text-text-strong text-left hover:underline cursor-pointer"
-            onClick={() => onOpen(id)} disabled={busy}>
-            <span className="truncate">{agentLabel && agentLabel !== name ? name + " · " + agentLabel : name}</span>
-            <ArrowUpRight size={14} className="shrink-0 text-text-dim" aria-hidden="true" />
-          </button>
-          <span className="text-text-dim text-xs">{id === from ? t("Current tab") : pane.agent_status}</span>
-          {owner && supported(kind) && from !== id && terminal && <button className={action} type="button" disabled={busy || !ready(pane.agent_status)}
-            onClick={() => void select(id, terminal)}>{t("Assign task")}</button>}
-          {choosing === id && <div className="flex flex-col gap-2 basis-full min-w-0">
-            {selected && <>
-              <textarea rows={2} aria-label={t("Task instructions")} placeholder={t("Task instructions")} maxLength={19000}
-                className="w-full rounded-sm border border-border-strong bg-input p-2 text-sm resize-y"
-                value={draft} disabled={busy || !!request.current?.key} onChange={event => setDraft(event.target.value)} />
-              {supportedHere && <label className="flex items-start gap-2 text-xs text-text-dim">
-                <input type="checkbox" checked={track} disabled={busy || !!request.current?.key} onChange={event => setTrack(event.target.checked)} />
-                {t("Track this task with FAP. Allow the full access ceiling and keep this tab’s permissions.")}
-              </label>}
-            </>}
-            {alert ? <span role="alert" className="text-danger-text text-xs">{alert}</span> : !selected && <span role="status">{t("Loading…")}</span>}
-            <div className="flex justify-end gap-2">
-              <button className={action} type="button" disabled={busy} onClick={() => { clear(); setChoosing(undefined); }}>{t("Cancel")}</button>
-              {selected && <button type="button" className={action} disabled={busy || !draft.trim()} onClick={() => void assign()}>
-                <Send size={13} aria-hidden="true" />{busy ? t("Sending…") : t("Send task")}
-              </button>}
-            </div>
-          </div>}
-        </div>;
-      })}
+    <section className="flex flex-col max-w-[760px] w-full" data-testid="workspace-agents">
+      <UiFrame>
+        <div className="flex items-center justify-between gap-2 px-[var(--space-2)] py-[var(--space-1)]">
+          <h2 className="m-0 text-meta font-semibold text-text-dim">{t("Agents in this workspace")}</h2>
+          <span className={badgeClasses("font-mono tabular-nums", { tone: "neutral" })}>{rows.length}</span>
+        </div>
+        <UiFramePanel className="overflow-hidden divide-y divide-border-hairline">
+          {rows.map(({ pane, agentLabel, canonicalAgent: kind }) => {
+            const id = pane.pane_id;
+            const terminal = pane.terminal_id;
+            const name = agentDisplayName(kind ?? "");
+            const child = rows.some(row => row.pane.pane_id === pane.parent_pane_id);
+            return <div className={cn("flex flex-wrap items-center gap-2 px-3 py-2", child && "pl-7")} key={id}>
+              {child && <CornerDownRight size={14} className="text-text-dim" aria-hidden="true" />}
+              <button type="button" className="flex min-w-0 flex-1 items-center gap-1 border-0 bg-transparent p-0 text-text-strong text-left hover-fine:hover:underline cursor-pointer"
+                onClick={() => onOpen(id)} disabled={busy}>
+                <span className="truncate">{agentLabel && agentLabel !== name ? name + " · " + agentLabel : name}</span>
+                <ArrowUpRight size={14} className="shrink-0 text-text-dim" aria-hidden="true" />
+              </button>
+              <span className={badgeClasses(undefined, { tone: id === from ? "accent" : agentStatusTone(pane.agent_status) })}>
+                {id === from ? t("Current tab") : pane.agent_status}
+              </span>
+              {owner && supported(kind) && from !== id && terminal && <button className={action} type="button" disabled={busy || !ready(pane.agent_status)}
+                onClick={() => void select(id, terminal)}>{t("Assign task")}</button>}
+              {choosing === id && <div className="flex flex-col gap-2 basis-full min-w-0 pt-1">
+                {selected && <>
+                  <textarea rows={2} aria-label={t("Task instructions")} placeholder={t("Task instructions")} maxLength={19000}
+                    className="input h-auto min-h-[4rem] w-full py-2 text-sm resize-y"
+                    value={draft} disabled={busy || !!request.current?.key} onChange={event => setDraft(event.target.value)} />
+                  {supportedHere && <label className="flex items-start gap-2 text-meta text-text-dim">
+                    <input type="checkbox" checked={track} disabled={busy || !!request.current?.key} onChange={event => setTrack(event.target.checked)} />
+                    {t("Track this task with FAP. Allow the full access ceiling and keep this tab’s permissions.")}
+                  </label>}
+                </>}
+                {alert ? <span role="alert" className="text-danger-text text-meta">{alert}</span> : !selected && <span role="status" className="text-meta text-text-dim">{t("Loading…")}</span>}
+                <div className="flex justify-end gap-2">
+                  <button className={action} type="button" disabled={busy} onClick={() => { clear(); setChoosing(undefined); }}>{t("Cancel")}</button>
+                  {selected && <button type="button" className={cn(action, "btn-primary")} disabled={busy || !draft.trim()} onClick={() => void assign()}>
+                    <Send size={13} aria-hidden="true" />{busy ? t("Sending…") : t("Send task")}
+                  </button>}
+                </div>
+              </div>}
+            </div>;
+          })}
+        </UiFramePanel>
+      </UiFrame>
     </section>
   );
 }

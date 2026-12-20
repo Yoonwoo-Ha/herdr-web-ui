@@ -406,7 +406,7 @@ export function MachineSidebar(props: Props) {
       {!agentsOnly && signInNotice}
     </Fragment>,
     offCount > 0 && <div key="offline-pcs" className="machine-header is-compact relative flex items-center px-[var(--side-gutter)] select-none [-webkit-touch-callout:none]">
-      <button type="button" className="machine-title machine-offline-toggle m-0 flex min-h-[var(--side-row)] min-w-0 flex-auto cursor-pointer items-center rounded-sm border-0 bg-transparent p-0 text-left font-[inherit] text-xs leading-[var(--lh-tight)] font-normal text-text-dim hover:bg-[var(--side-hover)] focus-visible:outline-offset-[calc(var(--ring-offset)*-1)]" aria-expanded={offShown} onClick={() => setOffOpen(!offShown)}>
+      <button type="button" className="machine-title machine-offline-toggle m-0 flex min-h-[var(--side-row)] min-w-0 flex-auto cursor-pointer items-center rounded-sm border-0 bg-transparent p-0 text-left font-[inherit] text-meta leading-[var(--lh-tight)] font-[var(--fw-semibold)] tabular-nums text-text-dim hover-fine:hover:bg-[var(--side-hover)] hover-fine:hover:text-text focus-visible:outline-offset-[calc(var(--ring-offset)*-1)]" aria-expanded={offShown} onClick={() => setOffOpen(!offShown)}>
         <span className="sidebar-mark" aria-hidden="true">{offShown ? <ChevronDown /> : <ChevronRight />}</span>
         {offCount === 1 ? t("1 PC off") : t("{count} PCs off", { count: offCount })}
       </button>
@@ -781,16 +781,18 @@ export function BridgeUpdateProgress({ update }: { update: MachineUpdate }) {
   const view = describeProgress(update.progress);
   const seconds = useStageSeconds(update);
   if (!view) return <p className="bridge-progress-step">{update.step}</p>;
-  return <ProgressLine label={view.label} count={view.step} percent={view.percent}><p className="bridge-progress-detail">{view.detail ?? `${seconds} s`}</p></ProgressLine>;
+  return <ProgressLine label={view.label} count={view.step} percent={view.percent}><p className="bridge-progress-detail tabular-nums">{view.detail ?? `${seconds} s`}</p></ProgressLine>;
 }
 
 /** What ssh printed while it waits, with its https addresses as links (Tailscale SSH's browser check). */
 export function SshOutput({ text }: { text: string }) {
   const t = useT();
-  return <pre className="machine-ssh-output mt-2 mb-0 max-h-[9em] overflow-auto rounded-md border border-border bg-input p-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere text-text [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-4" aria-label={t("SSH output")}>{sshOutputParts(text).map((part, i) => part.type === "link" ? <ExternalLink kind="link" key={i} href={part.href}>{part.value}</ExternalLink> : part.value)}</pre>;
+  return <pre className="machine-ssh-output mt-2 mb-0 max-h-[9em] overflow-auto rounded-md border border-border-hairline bg-input p-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere text-text [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-4" aria-label={t("SSH output")}>{sshOutputParts(text).map((part, i) => part.type === "link" ? <ExternalLink kind="link" key={i} href={part.href}>{part.value}</ExternalLink> : part.value)}</pre>;
 }
 
-const ACTION_BASE = "mt-0 mr-3 mb-2 ml-[var(--machine-indent)] flex flex-col items-start gap-2 rounded-md border bg-elevated px-3 py-2 text-xs leading-[var(--lh-tight)]";
+const ACTION_BASE = "mt-0 mr-3 mb-2 ml-[var(--machine-indent)] flex flex-col items-start gap-2 rounded-md border [border-width:var(--hairline)] px-3 py-2 text-xs leading-[var(--lh-tight)]";
+const ACTION_NEUTRAL = `${ACTION_BASE} border-border-hairline bg-elevated`;
+const ACTION_DANGER = `${ACTION_BASE} border-[color-mix(in_srgb,var(--status-blocked)_28%,transparent)] bg-danger-tint`;
 const ACTION_TEXT_BASE = "machine-action-text m-0 flex flex-col gap-[2px] text-text-dim [&_strong]:font-medium";
 const ACTION_ERROR = "machine-error m-0 text-xs wrap-anywhere text-status-blocked";
 
@@ -804,35 +806,35 @@ function MachineActionNotice({ machine, onSetup }: { machine: Machine; onSetup(m
   };
   if (machine.updating && machine.action_required !== "windows_login" && machine.action_required !== "windows_start_failed") {
     const updating = machine.updating;
-    return <div className={`machine-action is-updating ${ACTION_BASE} w-[calc(100%-var(--space-3)-var(--machine-indent))] border-border`} role="status">
+    return <div className={`machine-action is-updating ${ACTION_NEUTRAL} w-[calc(100%-var(--space-3)-var(--machine-indent))]`} role="status">
       <p className={`${ACTION_TEXT_BASE} [&_strong]:text-status-working`}><strong>{t(updating.ovis ? "Updating this PC's Ovis" : "Updating the bridge")}</strong><span>{t("You can keep using the app; this PC reconnects when it is done.")}</span></p>
       <BridgeUpdateProgress update={updating} />
       <button type="button" className="btn" disabled={busy} onClick={() => void run(() => answerMachineSetup(updating.job_id, { action: "cancel" }))}>{t("Cancel update")}</button>
       {error && <p className={ACTION_ERROR} role="alert">{error}</p>}
     </div>;
   }
-  if (machine.action_required === "connect") return <div className={`machine-action is-setup ${ACTION_BASE} border-border`} role="status">
+  if (machine.action_required === "connect") return <div className={`machine-action is-setup ${ACTION_NEUTRAL}`} role="status">
     <p className={`${ACTION_TEXT_BASE} [&_strong]:text-text`}><strong>{t("Saved in herdr")}</strong><span>{t("Connect once to enable automatic reconnection. Installation and startup need separate approval.")}</span></p>
     <button type="button" className="btn btn-primary" onClick={() => onSetup(machine, false)}>{t("Connect")}</button>
   </div>;
-  if (machine.action_required === "windows_login" || machine.action_required === "windows_start_failed") return <div className={`machine-action ${ACTION_BASE} border-status-blocked`} role="status">
+  if (machine.action_required === "windows_login" || machine.action_required === "windows_start_failed") return <div className={`machine-action ${ACTION_DANGER}`} role="status">
     <p className={`${ACTION_TEXT_BASE} [&_strong]:text-status-blocked`}><strong>{t(machine.action_required === "windows_start_failed" ? "Windows desktop startup failed" : "Waiting for Windows sign-in")}</strong>{machine.action_required === "windows_login" && <span>{t("Sign in to Windows on this PC; Ovis will reconnect automatically.")}</span>}</p>
     {machine.error && machine.error !== "Waiting for Windows sign-in on this PC." && <p className="machine-action-reason wrap-anywhere">{machineErrorText(machine.error, t)}</p>}
     <p className="field-hint">{t("Signing out of Windows ends herdr and its panes; lock the PC instead.")}</p>
     <button type="button" className="btn" onClick={() => onSetup(machine, false)}>{t("Review startup options")}</button>
   </div>;
-  if (machine.action_required === "tailscale_check") return <div className={`machine-action ${ACTION_BASE} border-status-blocked`} role="status">
+  if (machine.action_required === "tailscale_check") return <div className={`machine-action ${ACTION_DANGER}`} role="status">
     <p className={`${ACTION_TEXT_BASE} [&_strong]:text-status-blocked`}><strong>{t("Approve this SSH login in Tailscale")}</strong><span>{t("Tailscale holds this PC's SSH login until you approve it in a browser. Open the link and approve it; this PC then connects by itself.")}</span></p>
     {machine.error && <SshOutput text={machine.error} />}
   </div>;
   if (machine.action_required === "choose_herdr" && (machine.found_herdr_sessions || machine.found_ovis) && machine.target) return <FoundHerdrChoices sessions={machine.found_herdr_sessions ?? []} ownOvis={machine.found_ovis} error={machine.error} busy={busy || !machine.enabled} onChoose={(choice) => onSetup({ ...machine, target: { ...machine.target!, ...choice, ...(machine.herdr_profile_id ? { session: machine.target?.session } : {}) } }, false)} />;
-  if (machine.action_required === "bridge_conflict") return <div className={`machine-action ${ACTION_BASE} border-status-blocked`} role="alert">
+  if (machine.action_required === "bridge_conflict") return <div className={`machine-action ${ACTION_DANGER}`} role="alert">
     <p className={`${ACTION_TEXT_BASE} [&_strong]:text-status-blocked`}><strong>{t("Bridge connection conflict")}</strong><span>{t("Update the apps connected to this PC to the same version, or disconnect the other app, then reconnect here. Sessions keep running.")}</span>{machine.error && <span className="machine-action-reason wrap-anywhere">{machineErrorText(machine.error, t)}</span>}</p>
     <button type="button" className="btn btn-primary" onClick={() => onSetup(machine, false)}>{t("Reconnect")}</button>
   </div>;
   const own = ownOvisAction(machine);
   const failure = ownUpdateFailure(machine);
-  if (own?.updatable) return <div className={`machine-action ${ACTION_BASE} border-status-blocked`} role="alert">
+  if (own?.updatable) return <div className={`machine-action ${ACTION_DANGER}`} role="alert">
     <p className={`${ACTION_TEXT_BASE} [&_strong]:text-status-blocked`}>
       <strong>{t(failure ? "Updating this PC's Ovis failed" : "This PC's Ovis is older than this app")}</strong>
       <span>{t("It updates itself through its own updater, then this PC reconnects; herdr sessions keep running.")}</span>
@@ -844,7 +846,7 @@ function MachineActionNotice({ machine, onSetup }: { machine: Machine; onSetup(m
     </div>
     {error && <p className={ACTION_ERROR} role="alert">{error}</p>}
   </div>;
-  if (own) return <div className={`machine-action is-setup ${ACTION_BASE} border-border`} role="status">
+  if (own) return <div className={`machine-action is-setup ${ACTION_NEUTRAL}`} role="status">
     <p className={`${ACTION_TEXT_BASE} [&_strong]:text-text`}>
       <strong>{t("Update this PC's Ovis on that PC")}</strong>
       <span>{t("It is older than this app and runs on its own, so it cannot be updated from here.")}</span>
@@ -854,7 +856,7 @@ function MachineActionNotice({ machine, onSetup }: { machine: Machine; onSetup(m
     <button type="button" className="btn" onClick={() => onSetup(machine, false)}>{t("Reconnect")}</button>
   </div>;
   const update = machine.action_required === "update_bridge";
-  return <div className={`machine-action${update ? ` ${ACTION_BASE} border-status-blocked` : ` is-setup ${ACTION_BASE} border-border`}`} role={update ? "alert" : "status"}>
+  return <div className={`machine-action${update ? ` ${ACTION_DANGER}` : ` is-setup ${ACTION_NEUTRAL}`}`} role={update ? "alert" : "status"}>
     <p className={`${ACTION_TEXT_BASE} ${update ? "[&_strong]:text-status-blocked" : "[&_strong]:text-text"}`}>
       <strong>{t(update ? "Bridge update needed" : "Setup needed")}</strong>
       <span>{t(update ? "This PC runs a bridge from a different version of Ovis. Update it to reconnect; herdr sessions keep running." : "Browser access uses a bridge on this PC. Review any installation or startup changes before connecting.")}</span>

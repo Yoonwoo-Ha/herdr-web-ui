@@ -16,7 +16,8 @@ import { useT } from "../lib/i18n.ts";
 import { followedOutcome, type SignInOutcome } from "../lib/signInOutcome.ts";
 import { PROVIDER_NAME } from "../lib/usage.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
-import { UiDialog, UiDialogBody, UiDialogHeader, UiDialogTitle } from "./ui/Dialog.tsx";
+import { Button } from "./ui/Button.tsx";
+import { UiDialog, UiDialogBody, UiDialogFooter, UiDialogHeader, UiDialogTitle } from "./ui/Dialog.tsx";
 
 const PROMPT_POLL_MS = 1000;
 /** Codex's device code lives 15 minutes; a login still open past this is left to its terminal */
@@ -47,6 +48,8 @@ export function UsageSignInDialog({ request, onOpenTerminal, onSignedIn, onClose
   const [sent, setSent] = useState(false);
   const [codeError, setCodeError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const copiedTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(copiedTimer.current), []);
   const before = useRef<readonly (string | null)[] | null>(null);
   const following = useRef<string | null>(null);
   const cancelling = useRef<Promise<void> | null>(null);
@@ -142,7 +145,11 @@ export function UsageSignInDialog({ request, onOpenTerminal, onSignedIn, onClose
       .finally(() => setSending(false));
   };
   const copyCode = async (code: string): Promise<void> => {
-    if (await copyText(code, null)) setCopied(true);
+    if (await copyText(code, null)) {
+      setCopied(true);
+      window.clearTimeout(copiedTimer.current);
+      copiedTimer.current = window.setTimeout(() => setCopied(false), 1500);
+    }
   };
   // the private sign-in still running, if any: closing the dialog in any way stops it
   const stopFollowing = (): Promise<void> => {
@@ -179,32 +186,36 @@ export function UsageSignInDialog({ request, onOpenTerminal, onSignedIn, onClose
       break;
     case "confirm":
       body = <div className="account-auth-form flex flex-col gap-4 min-w-0 [&_.input]:w-full [&_.input]:min-w-0">
-        <p className="settings-hint">{t("{agent} is already signed in on this PC. Continuing may replace that sign-in.", { agent: provider === "claude" ? "Claude Code" : PROVIDER_NAME[provider] })}</p>
-        <button type="button" className="btn" onClick={() => { setReplace(true); setPhase({ kind: "starting" }); }}>{t("Continue")}</button>
+        <p className="settings-hint m-0">{t("{agent} is already signed in on this PC. Continuing may replace that sign-in.", { agent: provider === "claude" ? "Claude Code" : PROVIDER_NAME[provider] })}</p>
+        <Button variant="primary" onClick={() => { setReplace(true); setPhase({ kind: "starting" }); }}>{t("Continue")}</Button>
       </div>;
       break;
     case "following":
       body = prompt === null || prompt.url === null
-        ? <p className="settings-hint" role="status">{t("Waiting for {provider} to show its sign-in page…", { provider: PROVIDER_NAME[provider] })}</p>
+        ? <p className="settings-hint m-0" role="status">{t("Waiting for {provider} to show its sign-in page…", { provider: PROVIDER_NAME[provider] })}</p>
         : <div className="account-auth-form usage-sign-in-steps flex flex-col items-start gap-4 min-w-0 [&_.input]:w-full [&_.input]:min-w-0">
-          <p className="settings-hint">{prompt.user_code !== null ? t("1. Open the sign-in page and sign in.") : t("Open the sign-in page and sign in.")}</p>
-          <ExternalLink kind="sign-in" className="btn usage-sign-in-open inline-flex items-center gap-2 no-underline [&_svg]:w-4 [&_svg]:h-4" href={prompt.url}><ExternalLinkIcon aria-hidden="true" />{t("Open sign-in page")}</ExternalLink>
-          <span className="settings-hint usage-sign-in-host -mt-1 [overflow-wrap:anywhere]">{new URL(prompt.url).host}</span>
-          {prompt.user_code !== null && <>
-            <p className="settings-hint">{t("2. Enter this one-time code there:")}</p>
+          <div className="flex flex-col items-start gap-2 min-w-0">
+            <p className="settings-hint m-0">{prompt.user_code !== null ? t("1. Open the sign-in page and sign in.") : t("Open the sign-in page and sign in.")}</p>
+            <ExternalLink kind="sign-in" className="btn btn-primary usage-sign-in-open inline-flex items-center gap-2 no-underline [&_svg]:w-4 [&_svg]:h-4" href={prompt.url}><ExternalLinkIcon aria-hidden="true" />{t("Open sign-in page")}</ExternalLink>
+            <span className="settings-hint usage-sign-in-host [overflow-wrap:anywhere]">{new URL(prompt.url).host}</span>
+          </div>
+          {prompt.user_code !== null && <div className="flex flex-col items-start gap-2 min-w-0">
+            <p className="settings-hint m-0">{t("2. Enter this one-time code there:")}</p>
             <span className="usage-sign-in-code inline-flex items-center gap-2 [&_.btn_svg]:w-4 [&_.btn_svg]:h-4">
-              <code className="px-3 py-1 border border-border rounded-md text-lg tracking-[0.08em] select-all">{prompt.user_code}</code>
-              <button type="button" className="btn btn-ghost" aria-label={t("Copy the code")} onClick={() => void copyCode(prompt.user_code!)}>{copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}</button>
+              <code className="font-mono tracking-[var(--tracking-code)] bg-input border [border-width:var(--hairline)] border-border-hairline rounded-md px-[var(--space-3)] py-[var(--space-2)] text-lg select-all">{prompt.user_code}</code>
+              <Button variant="ghost" aria-label={t("Copy the code")} title={copied ? t("Copied") : t("Copy the code")} onClick={() => void copyCode(prompt.user_code!)}>{copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}</Button>
             </span>
-            <p className="settings-hint" role="status">{t("Waiting for the page to approve it…")}</p>
-          </>}
-          {prompt.wants_code && !sent && <form className="usage-sign-in-paste flex flex-col gap-2 self-stretch [&_.btn]:self-start" onSubmit={sendCode}>
-            <label className="settings-label" htmlFor="usage-sign-in-code">{t("Paste the code the page shows")}</label>
-            <input ref={codeInput} className="input" id="usage-sign-in-code" name="code" autoComplete="off" spellCheck={false} required maxLength={2048} pattern="[A-Za-z0-9._~#\-]+" disabled={sending} />
-            {codeError && <p className="settings-hint account-error text-status-blocked" role="alert">{codeError}</p>}
-            <button type="submit" className="btn" disabled={sending}>{sending ? t("Sending…") : t("Send code")}</button>
+            <p className="settings-hint m-0" role="status">{t("Waiting for the page to approve it…")}</p>
+          </div>}
+          {prompt.wants_code && !sent && <form className="usage-sign-in-paste flex flex-col gap-3 self-stretch [&_.btn]:self-start" onSubmit={sendCode}>
+            <div className="flex flex-col gap-1.5 min-w-0">
+              <label className="settings-label" htmlFor="usage-sign-in-code">{t("Paste the code the page shows")}</label>
+              <input ref={codeInput} className="input" id="usage-sign-in-code" name="code" autoComplete="off" spellCheck={false} required maxLength={2048} pattern="[A-Za-z0-9._~#\-]+" disabled={sending} />
+              {codeError && <p className="settings-hint account-error m-0 text-status-blocked" role="alert">{codeError}</p>}
+            </div>
+            <Button variant="primary" type="submit" disabled={sending}>{sending ? t("Sending…") : t("Send code")}</Button>
           </form>}
-          {(sent || (prompt.user_code === null && !prompt.wants_code)) && <p className="settings-hint" role="status">{t("Finishing the sign-in…")}</p>}
+          {(sent || (prompt.user_code === null && !prompt.wants_code)) && <p className="settings-hint m-0" role="status">{t("Finishing the sign-in…")}</p>}
         </div>;
       break;
     case "ended":
@@ -238,11 +249,13 @@ export function UsageSignInDialog({ request, onOpenTerminal, onSignedIn, onClose
       </UiDialogHeader>
       <UiDialogBody className="flex flex-col gap-4 min-w-0">
         <div className="account-step-content flex flex-col gap-4 min-w-0">{body}</div>
-        <div className="usage-sign-in-footer flex justify-end gap-2 mt-4 [&_.btn]:inline-flex [&_.btn]:items-center [&_.btn]:gap-2 [&_.btn_svg]:w-4 [&_.btn_svg]:h-4">
-          {terminalOffered && <button type="button" className="btn btn-ghost" onClick={toTerminal}><SquareTerminal aria-hidden="true" />{t("Open terminal")}</button>}
-          {(phase.kind === "ended" || phase.kind === "failed") && <button type="button" className="btn" onClick={close}>{t("Done")}</button>}
-        </div>
       </UiDialogBody>
+      {(terminalOffered || phase.kind === "ended") && (
+        <UiDialogFooter className="usage-sign-in-footer [&_.btn]:inline-flex [&_.btn]:items-center [&_.btn]:gap-2 [&_.btn_svg]:w-4 [&_.btn_svg]:h-4">
+          {terminalOffered && <Button variant="ghost" onClick={toTerminal}><SquareTerminal aria-hidden="true" />{t("Open terminal")}</Button>}
+          {(phase.kind === "ended" || phase.kind === "failed") && <Button variant="primary" onClick={close}>{t("Done")}</Button>}
+        </UiDialogFooter>
+      )}
     </UiDialog>
   );
 }

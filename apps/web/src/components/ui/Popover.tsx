@@ -1,37 +1,11 @@
 import { Popover } from "@base-ui/react/popover";
-import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useRef, useState, type ReactNode, type Ref } from "react";
 
-import { safeAreaInsets } from "../../lib/safeArea.ts";
 import { usePhoneSheetBack } from "../../lib/sheetHistory.ts";
 import { cn } from "./cn.ts";
+import { safeCollisionPadding, useViewportBoundary } from "./useViewportBoundary.ts";
 
-const EDGE = 8;
-
-export function safeCollisionPadding(edge = EDGE) {
-  const safe = safeAreaInsets();
-  return {
-    top: safe.top + edge,
-    right: safe.right + edge,
-    bottom: safe.bottom + edge,
-    left: safe.left + edge,
-  };
-}
-
-function useViewportBoundary() {
-  const [viewport, setViewport] = useState(() => ({
-    x: 0,
-    y: 0,
-    width: typeof window === "undefined" ? 0 : window.innerWidth,
-    height: typeof window === "undefined" ? 0 : window.innerHeight,
-  }));
-  useEffect(() => {
-    const sync = (): void =>
-      setViewport({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight });
-    window.addEventListener("resize", sync);
-    return () => window.removeEventListener("resize", sync);
-  }, []);
-  return viewport;
-}
+export { safeCollisionPadding };
 
 export interface UiPopoverProps extends Omit<Popover.Root.Props, "modal"> {
   modal?: Popover.Root.Props["modal"];
@@ -166,7 +140,7 @@ export function UiPopoverContent({
         <Popover.Popup
           role={role}
           className={cn(
-            "rounded-xl border border-border-hairline-active bg-surface-overlay bg-clip-padding text-text shadow-menu outline-none",
+            "rounded-lg border border-border-hairline-active bg-surface-overlay bg-clip-padding text-text shadow-menu outline-none focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]",
             constrainHeight && "max-h-[var(--available-height)] overflow-y-auto",
             className,
           )}

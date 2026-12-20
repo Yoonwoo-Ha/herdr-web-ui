@@ -11,9 +11,10 @@ import type { FapTab } from "../lib/useFapSurface.ts";
 import { usePageVisible } from "../lib/visibility.ts";
 import { BrowserControlView } from "./BrowserControlView.tsx";
 import type { ShowFapTerminal } from "./FapTerminalJump.tsx";
+import { UiFrame, UiFramePanel } from "./ui/Frame.tsx";
 
-const button = "inline-flex cursor-pointer items-center gap-[var(--space-1-5)] min-h-[var(--bar-control-h)] rounded-md border border-border bg-transparent px-[var(--space-2)] text-xs text-text-dim hover:bg-hover hover:text-text-strong disabled:opacity-50";
-const info = "px-[var(--space-3)] py-[var(--space-2)] text-xs text-text-dim";
+const button = "btn min-h-[var(--bar-control-h)] h-auto pointer-coarse:min-h-[var(--touch-target)] px-[var(--space-2)] py-0 text-xs";
+const info = "px-[var(--space-3)] py-[var(--space-2)] text-meta text-text-dim";
 type Props = Pick<UseFapThreadOptions, "transport" | "client"> & {
   bootId: string;
   tabs: readonly FapTab[];
@@ -127,21 +128,21 @@ function Desktop({ identity, call, snapshot }: Source & { snapshot: ViewSnapshot
   };
   const running = mode === "publishing" || mode === "watching";
   if (!running && !share && !snapshot.local) return null;
-  return <div className="border-t border-border">
+  return <div className="border-t border-border-hairline">
     <div className="flex flex-wrap items-center gap-[var(--space-2)] p-[var(--space-2)]">
       {running ? <button type="button" className={button} onClick={end}><Square size={13} />
         {mode === "publishing" ? t("Stop sharing") : t("Stop watching")}</button>
         : <button className={button} type="button" onClick={() => void start()} disabled={mode === "selecting" ||
           (!share && !navigator.mediaDevices?.getDisplayMedia) || (!preview && typeof RTCPeerConnection === "undefined")}>
           <ScreenShare size={15} />{share ? t("Watch shared screen") : t("Share a window or screen")}</button>}
-      <span className="text-xs text-text-dim">{t("View only · Direct owner connections")}</span>
-      {!running && !share && <label className="flex items-center gap-2 text-xs text-text-dim">
+      <span className="text-meta text-text-dim">{t("View only · Direct owner connections")}</span>
+      {!running && !share && <label className="flex items-center gap-2 text-meta text-text-dim">
         <input type="checkbox" checked={viaHost} disabled={mode === "selecting"} onChange={event => setViaHost(event.target.checked)} />
         {t("Send preview frames through this Ovis host instead of direct video")}</label>}
-      {preview && (running || share) && <span className="text-xs text-text-dim">{t("Preview via host")}</span>}
+      {preview && (running || share) && <span className="text-meta text-text-dim">{t("Preview via host")}</span>}
     </div>
     {mode === "failed" && <p className={info} role="alert">{t("Could not share or connect to this screen")}</p>}
-    <video className="w-full bg-black" hidden={!running || (mode === "watching" && !!preview)} ref={video} muted autoPlay playsInline />
+    <video className="w-full bg-[var(--droplet-bg)]" hidden={!running || (mode === "watching" && !!preview)} ref={video} muted autoPlay playsInline />
     {mode === "watching" && picture && <img data-testid="view-preview" className="w-full" alt={t("Preview via host")} src={picture} />}
   </div>;
 }
@@ -174,26 +175,28 @@ function Worker({ tab, call, identity, onShowTerminal, onThread }: Source & Pick
       old.paneId === terminal.paneId && old.lifetime === terminal.lifetime) onShowTerminal?.(old.paneId, old.terminalId, old.lifetime);
     else setState(null);
   };
-  return <article className="flex min-w-0 flex-col self-start overflow-hidden rounded-lg border border-border bg-bg" data-live-thread={tab.id}>
-    <div className="flex items-center gap-[var(--space-2)] p-[var(--space-2)]">
-      <AppWindow size={16} className="shrink-0 text-text-dim" />
-      <button className="min-w-0 flex-auto cursor-pointer truncate border-0 bg-transparent text-start text-sm font-medium hover:underline" type="button"
-        onClick={() => onThread(tab)}>{tab.title || state?.name || tab.harness || t("Agents")}
-        {!tab.title?.endsWith(tab.id.slice(-6)) && <span className="text-text-dim"> · {tab.id.slice(-6)}</span>}</button>
-      {state?.terminal && onShowTerminal && <button type="button" className={button} onClick={() => void open()}>
-        <Terminal size={14} />{t("Terminal")}</button>}
-    </div>
-    {state === null && <p role="status" className={info}>{t("Worker view unavailable")}</p>}
-    {state?.browser_ref && state.terminal
-      ? <Page key={state.browser_ref.control_id} snapshot={state} identity={identity} call={call} />
-      : state && !state.desktop_ref && !state.report && <p className={info}>{t("Waiting for a browser controlled by this worker")}</p>}
-    {state && <Desktop identity={identity} snapshot={state} call={call} />}
-    {state?.report && <details className="border-t border-border p-[var(--space-3)] text-sm">
-      <summary className="cursor-pointer">{t("Worker report")}</summary>
-      <p className="whitespace-pre-wrap break-words">{state.report.summary}</p>
-      {state.report.artifacts.map((name, index) => <code key={index} className="block break-all">{name}</code>)}
-    </details>}
-  </article>;
+  return <UiFramePanel className="self-start overflow-hidden" radius="lg">
+    <article className="flex min-w-0 flex-col" data-live-thread={tab.id}>
+      <div className="flex items-center gap-[var(--space-2)] p-[var(--space-2)]">
+        <AppWindow size={16} className="shrink-0 text-text-dim" />
+        <button className="min-w-0 flex-auto cursor-pointer truncate border-0 bg-transparent text-start text-sm font-medium text-text-strong hover-fine:hover:underline" type="button"
+          onClick={() => onThread(tab)}>{tab.title || state?.name || tab.harness || t("Agents")}
+          {!tab.title?.endsWith(tab.id.slice(-6)) && <span className="text-text-dim font-mono"> · {tab.id.slice(-6)}</span>}</button>
+        {state?.terminal && onShowTerminal && <button type="button" className={button} onClick={() => void open()}>
+          <Terminal size={14} />{t("Terminal")}</button>}
+      </div>
+      {state === null && <p role="status" className={info}>{t("Worker view unavailable")}</p>}
+      {state?.browser_ref && state.terminal
+        ? <Page key={state.browser_ref.control_id} snapshot={state} identity={identity} call={call} />
+        : state && !state.desktop_ref && !state.report && <p className={info}>{t("Waiting for a browser controlled by this worker")}</p>}
+      {state && <Desktop identity={identity} snapshot={state} call={call} />}
+      {state?.report && <details className="border-t border-border-hairline p-[var(--space-3)] text-sm">
+        <summary className="cursor-pointer">{t("Worker report")}</summary>
+        <p className="whitespace-pre-wrap break-words">{state.report.summary}</p>
+        {state.report.artifacts.map((name, index) => <code key={index} className="block break-all">{name}</code>)}
+      </details>}
+    </article>
+  </UiFramePanel>;
 }
 
 export function FapLiveViews({ bootId, tabs, selected, client, transport, onBack, ...actions }: Props) {
@@ -211,15 +214,15 @@ export function FapLiveViews({ bootId, tabs, selected, client, transport, onBack
     items.sort((a, b) => Number(b.id === selected) - Number(a.id === selected));
     return items.slice(0, VIEW_LIMIT).map(tab => ({ tab, identity: { thread: tab.id, hostId: host ?? "", bootId } }));
   }, [tabs, selected, bootId, host]);
-  return <div className="min-h-0 flex-auto overflow-auto bg-elevated p-[var(--space-3)]" data-testid="fap-live-views">
-    <div className="mb-[var(--space-3)] flex flex-wrap items-center gap-[var(--space-2)]">
+  return <UiFrame className="min-h-0 flex-auto gap-[var(--space-3)] overflow-auto rounded-none p-[var(--space-3)]" data-testid="fap-live-views">
+    <div className="flex flex-wrap items-center gap-[var(--space-2)]">
       <button className={button} type="button" onClick={onBack}><ArrowLeft size={15}/>{t("Back")}</button>
-      <MonitorPlay className="text-accent" size={18}/><h2 className="text-sm font-semibold">{t("Live views")}</h2>
-      <span className="text-xs text-text-dim">{t("Up to four agents")}</span>
+      <MonitorPlay className="text-accent" size={18}/><h2 className="m-0 text-sm font-semibold text-text-strong">{t("Live views")}</h2>
+      <span className="text-meta text-text-dim">{t("Up to four agents")}</span>
     </div>
     {host === null && <p className={info}>{t("Worker view unavailable")}</p>}
     <div className="grid gap-[var(--space-3)]" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 26rem), 1fr))" }}>
       {host && cards.map(({ tab, identity }) => <Worker key={JSON.stringify([host, tab.id])} tab={tab} identity={identity} call={call} {...actions} />)}
     </div>
-  </div>;
+  </UiFrame>;
 }

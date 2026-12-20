@@ -30,6 +30,18 @@
   --color-surface-card: var(--surface-card);
   --color-surface-raised: var(--surface-raised);
   --color-surface-overlay: var(--surface-overlay);
+  --color-surface-well: var(--surface-well);
+  --color-surface-frame-panel: var(--surface-frame-panel);
+  --color-control-bg: var(--control-bg);
+  --color-tab-open-bg: var(--tab-open-bg);
+  --color-tab-hover-bg: var(--tab-hover-bg);
+  --color-switch-track: var(--switch-track-bg);
+  --color-switch-thumb-on: var(--switch-thumb-on);
+  --color-segmented-track: var(--segmented-track-bg);
+  --color-segmented-track-input: var(--segmented-track-input-bg);
+  --color-segmented-chosen: var(--segmented-chosen-bg);
+  --color-side-hover: var(--side-hover);
+  --color-side-selected: var(--side-selected);
   --color-scrim: var(--scrim);
 
   /* Borders */
@@ -39,6 +51,9 @@
   --color-border-hairline-active: var(--border-hairline-active);
   --color-border-input: var(--border-input);
   --color-border-contrast: var(--border-contrast);
+  --color-control-border: var(--control-border);
+  --color-tab-open-border: var(--tab-open-border);
+  --color-divider: var(--divider);
 
   /* Text */
   --color-text: var(--text);
@@ -111,6 +126,9 @@
   --shadow-dialog: var(--shadow-dialog);
   --shadow-thumb: var(--shadow-thumb);
   --shadow-inset: var(--shadow-inset);
+  --shadow-highlight: var(--surface-highlight);
+  --shadow-control: var(--control-shadow);
+  --shadow-tab-open: var(--tab-open-shadow);
 
   /* Easing */
   --ease-out: var(--ease-out);

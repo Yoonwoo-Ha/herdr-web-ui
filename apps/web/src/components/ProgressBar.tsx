@@ -7,8 +7,8 @@ import { cn } from "./ui/cn.ts";
 
 /** A wait's thin bar: filled to `percent`, or sliding while how far it is cannot be told (null). */
 export function ProgressBar({ label, percent, valueText }: { readonly label: string; readonly percent: number | null; readonly valueText?: string | undefined }) {
-  return <div className="bridge-progress-bar relative h-[6px] overflow-hidden rounded-pill bg-bg" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} {...(percent === null ? {} : { "aria-valuenow": percent })} {...(valueText === undefined ? {} : { "aria-valuetext": valueText })}>
-    <span className={cn("absolute inset-y-0 left-0 [border-radius:inherit] bg-status-working [transition:width_0.3s_ease] motion-reduce:transition-none", percent === null && "is-indeterminate")} style={percent === null ? undefined : { width: `${percent}%` }} />
+  return <div className="bridge-progress-bar relative h-[6px] overflow-hidden rounded-pill bg-switch-track shadow-inset" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} {...(percent === null ? {} : { "aria-valuenow": percent })} {...(valueText === undefined ? {} : { "aria-valuetext": valueText })}>
+    <span className={cn("absolute inset-y-0 left-0 [border-radius:inherit] bg-status-working transition-[width] duration-[var(--dur-base)] ease-out motion-reduce:transition-none", percent === null && "is-indeterminate")} style={percent === null ? undefined : { width: `${percent}%` }} />
   </div>;
 }
 

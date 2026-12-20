@@ -27,17 +27,17 @@ export interface WebPanelProps {
 }
 
 const FILE_PANEL_CLASS =
-  "file-panel web-panel relative flex flex-col w-[var(--file-panel-shown-w,min(42vw,var(--dialog-w)))] flex-[0_0_var(--file-panel-shown-w,min(42vw,var(--dialog-w)))] min-w-0 min-h-0 border-l border-border bg-surface-canvas @container/file-panel";
+  "file-panel web-panel relative flex flex-col w-[var(--file-panel-shown-w,min(42vw,var(--dialog-w)))] flex-[0_0_var(--file-panel-shown-w,min(42vw,var(--dialog-w)))] min-w-0 min-h-0 border-l border-border-hairline bg-surface-canvas @container/file-panel";
 const MODAL_SCRIM_CLASS =
   "modal-scrim file-viewer-scrim fixed inset-0 z-[calc(var(--z-modal)+1)] flex items-center justify-center bg-scrim [@media(max-width:640px)]:items-end [@media(max-width:640px)]:p-0 [@media(pointer:coarse)]:p-0 [@media(pointer:coarse)]:bottom-auto [@media(pointer:coarse)]:h-[var(--app-height,100dvh)] [@media(pointer:coarse)]:items-stretch";
 const DOCKED_SECTION_CLASS =
   "file-viewer file-viewer-docked flex-auto w-full max-w-none min-h-0 max-h-none flex flex-col";
 const MODAL_SECTION_CLASS =
-  "modal file-viewer web-panel-popup w-[min(96vw,var(--dialog-w-lg))] max-w-full min-w-0 max-h-[min(92dvh,100%)] flex flex-col overflow-hidden rounded-xl border border-border bg-panel shadow-menu [@media(max-width:640px)]:rounded-b-none [@media(pointer:coarse)]:w-full [@media(pointer:coarse)]:max-h-full [@media(pointer:coarse)]:h-full [@media(pointer:coarse)]:rounded-none [@media(pointer:coarse)]:pt-[env(safe-area-inset-top,0px)] [@media(pointer:coarse)]:pr-[env(safe-area-inset-right,0px)] [@media(pointer:coarse)]:pb-[env(safe-area-inset-bottom,0px)] [@media(pointer:coarse)]:pl-[env(safe-area-inset-left,0px)]";
+  "modal file-viewer web-panel-popup w-[min(96vw,var(--dialog-w-lg))] max-w-full min-w-0 max-h-[min(92dvh,100%)] flex flex-col overflow-hidden rounded-xl border border-border-hairline-active bg-panel bg-clip-padding shadow-dialog [@media(max-width:640px)]:rounded-b-none [@media(pointer:coarse)]:w-full [@media(pointer:coarse)]:max-h-full [@media(pointer:coarse)]:h-full [@media(pointer:coarse)]:rounded-none [@media(pointer:coarse)]:pt-[env(safe-area-inset-top,0px)] [@media(pointer:coarse)]:pr-[env(safe-area-inset-right,0px)] [@media(pointer:coarse)]:pb-[env(safe-area-inset-bottom,0px)] [@media(pointer:coarse)]:pl-[env(safe-area-inset-left,0px)]";
 const DOCKED_HEADER_CLASS =
-  "file-viewer-header file-viewer-header-docked flex-none min-w-0 flex items-center gap-[var(--space-2)] min-h-[calc(var(--control-h)+var(--space-2))] pr-[var(--space-2)] pl-[var(--space-3)] py-0 border-b border-border";
+  "file-viewer-header file-viewer-header-docked flex-none min-w-0 flex items-center gap-[var(--space-2)] min-h-[calc(var(--control-h)+var(--space-2))] pr-[var(--space-2)] pl-[var(--space-3)] py-0 border-b border-border-hairline bg-surface-chrome";
 const MODAL_HEADER_CLASS =
-  'modal-header file-viewer-header file-viewer-header-stacked flex-none min-w-0 flex items-center gap-[var(--space-4)] border-b border-border px-[var(--space-5)] py-[var(--space-4)] [@media(max-width:600px)]:grid [@media(max-width:600px)]:grid-cols-[minmax(0,1fr)_auto_auto] [@media(max-width:600px)]:[grid-template-areas:"title_actions_close"] [@media(max-width:600px)]:items-center [@media(max-width:600px)]:gap-x-[var(--space-1)]';
+  'modal-header file-viewer-header file-viewer-header-stacked flex-none min-w-0 flex items-center gap-[var(--space-4)] border-b border-border-hairline px-[var(--space-5)] py-[var(--space-4)] [@media(max-width:600px)]:grid [@media(max-width:600px)]:grid-cols-[minmax(0,1fr)_auto_auto] [@media(max-width:600px)]:[grid-template-areas:"title_actions_close"] [@media(max-width:600px)]:items-center [@media(max-width:600px)]:gap-x-[var(--space-1)]';
 const DOCKED_ACTION_CLASS =
   "icon-button file-viewer-action flex-none text-text-dim hover:text-text-strong w-[var(--bar-control-h)] h-[var(--bar-control-h)] rounded-sm [&_svg]:w-[var(--icon-size-md)] [&_svg]:h-[var(--icon-size-md)] pointer-coarse:w-[var(--touch-target)] pointer-coarse:h-[var(--touch-target)]";
 const MODAL_ACTION_CLASS =
@@ -46,7 +46,7 @@ const SOURCE_DOCKED_CLASS = "web-panel-source flex-none max-w-[50%] truncate pl-
 const SOURCE_MODAL_CLASS = "web-panel-source min-w-0 truncate text-sm text-text-dim font-[var(--fw-regular)]";
 /** The row under a document panel's tabs, as a file's tab has it (components/FileViewer.tsx): what the tab shows, then its controls. */
 const TAB_TOOLBAR_CLASS =
-  "file-viewer-toolbar flex-none flex items-center gap-[var(--space-3)] min-h-[calc(var(--control-h)-var(--space-1))] pr-[var(--space-2)] pl-[var(--space-3)] py-0 border-b border-border";
+  "file-viewer-toolbar flex-none flex items-center gap-[var(--space-3)] min-h-[calc(var(--control-h)-var(--space-1))] pr-[var(--space-2)] pl-[var(--space-3)] py-0 border-b border-border-hairline bg-panel";
 const TAB_ADDRESS_CLASS = "file-viewer-meta flex-auto min-w-0 m-0 flex gap-[var(--space-2)] overflow-hidden text-text-dim font-mono text-xs whitespace-nowrap";
 
 /**
@@ -130,7 +130,7 @@ export function WebPanel({ url, onClose, docked = true, panelStart, covered = fa
         <header className={docked ? DOCKED_HEADER_CLASS : MODAL_HEADER_CLASS}>
           {docked && <Globe aria-hidden="true" className="file-viewer-glyph flex-none w-[calc(var(--icon-size)-2px)] h-[calc(var(--icon-size)-2px)] text-text-dim [@container_file-panel_(max-width:300px)]:hidden" />}
           <div className={docked ? "file-viewer-name flex-auto flex min-w-0 m-0 whitespace-nowrap text-text-strong text-sm font-medium leading-[var(--lh-tight)]" : "file-viewer-title flex-auto min-w-0 [@media(max-width:600px)]:[grid-area:title]"}>
-            <h2 className={docked ? "flex min-w-0 m-0 text-sm font-medium leading-[var(--lh-tight)]" : cn("modal-title m-0 flex-1 flex min-w-0 whitespace-nowrap text-lg font-semibold text-text-strong", source !== undefined && "flex-col")} id="web-panel-title" title={url}>
+            <h2 className={docked ? "flex min-w-0 m-0 text-sm font-medium leading-[var(--lh-tight)]" : cn("modal-title m-0 flex-1 flex min-w-0 whitespace-nowrap text-lg font-semibold leading-[var(--lh-tight)] tracking-[var(--tracking-tight)] text-text-strong", source !== undefined && "flex-col")} id="web-panel-title" title={url}>
               <span className="file-viewer-stem min-w-0 overflow-hidden text-ellipsis">{label}</span>
               {/* the PC keeps its name whole where the address is cut: beside it in the panel's one row, under it in a popup */}
               {source !== undefined && <span className={docked ? SOURCE_DOCKED_CLASS : SOURCE_MODAL_CLASS}>{docked ? `· ${source}` : source}</span>}

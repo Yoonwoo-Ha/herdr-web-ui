@@ -27,6 +27,8 @@ import { currentLocale, useT, type Translate } from "../lib/i18n.ts";
 import { lastSeen } from "../lib/lastSeen.ts";
 import { pairThisBrowser, UnconfirmedPairing } from "../lib/pairing.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
+import { badgeClasses } from "./ui/Badge.tsx";
+import { UiFrame, UiFramePanel } from "./ui/Frame.tsx";
 import { usePageVisible } from "../lib/visibility.ts";
 import { blockInAccount, useSignInAgainToRemove, type BlockOutcome } from "./useSignInAgainToRemove.ts";
 
@@ -471,7 +473,7 @@ export function DevicesPanel({ accountList, onDevicePaired, auth, onPaired, onRe
       )}
       {/* the account's own devices alone are no reason for Revoke all: each has its own Revoke */}
       {devices !== null && devices.some((d) => !d.through_account) && !guest && (
-        <div className="devices-revoke-all pt-3 border-t border-border">
+        <div className="devices-revoke-all pt-3 border-t border-border-hairline">
           <SettingsRow label={t("Revoke every device")} description={t(watching
             ? "Every paired device, this one included, would lose its pairing access at once. A device that only watches cannot do it: use the PC or a device that can drive."
             : "Every paired device, this one included, loses its pairing access at once, and every Tailscale device this PC has seen is kept out until you allow it here. The access token and this PC are not affected.")}>
@@ -496,7 +498,7 @@ export function DevicesPanel({ accountList, onDevicePaired, auth, onPaired, onRe
       ) : (
         <>
           <div className="devices-name">
-            <span className="settings-label">{d.label}{kindOf?.(d.label) != null && <span className="devices-kind">{kindOf(d.label)}</span>}{d.through_account && <span className="devices-kind">{t("Through your account")}</span>}{d.current && <span className="devices-current inline-block ml-2 px-2 rounded-pill bg-accent-tint text-accent text-2xs font-semibold tracking-[var(--tracking-caps)] uppercase align-middle">{t("This device now")}</span>}</span>
+            <span className="settings-label">{d.label}{kindOf?.(d.label) != null && <span className={badgeClasses("devices-kind ml-[var(--space-2)] align-middle", { tone: "neutral" })}>{kindOf(d.label)}</span>}{d.through_account && <span className={badgeClasses("devices-kind ml-[var(--space-2)] align-middle", { tone: "neutral" })}>{t("Through your account")}</span>}{d.current && <span className={badgeClasses("devices-current max-w-full [&.devices-current]:whitespace-normal ml-[var(--space-2)] align-middle", { tone: "accent" })}>{t("This device now")}</span>}</span>
             {d.connection
               ? <ConnectionLine state={{ kind: "connected", here: true, route: d.connection.route, ...(d.connection.relay === undefined ? {} : { relay: d.connection.relay }), rttMs: d.connection.rtt_ms }} />
               // a device the account let in may be connected to another PC of the account right now: no reason is guessed
@@ -554,36 +556,48 @@ export function DevicesPanel({ accountList, onDevicePaired, auth, onPaired, onRe
   const leavingNow = leaving === null ? null : devices?.find((d) => d.id === leaving.id) ?? leaving;
   const pruningNow = pruning === null ? null : { ...pruning, older: pruning.older.map((each) => devices?.find((d) => d.id === each.id) ?? each) };
   return (
-    <div className="devices-panel flex flex-col gap-3 [&>.devices-row:last-child]:border-b-0">
+    <div className="devices-panel flex flex-col gap-3">
       {devices === null ? <p className="settings-hint" role="status">{deviceListWords(devices, t)}</p> : devices.length === 0 ? (
         // through the open gate what the list says of no paired device is the name of this browser's own row below
         openGate ? null : <p className="settings-hint">{deviceListWords(devices, t, openGate)}</p>
       ) : (
         <>
         {check !== null && (checkSlot !== null ? createPortal(check, checkSlot) : <div className="devices-check flex justify-end">{check}</div>)}
-        <ul className="devices-list">
-          {[...devices].sort((a, b) => Number(b.current) - Number(a.current)).filter((d) => !folded.has(d.id)).flatMap((d) => [deviceRow(d), ...foldOf(d)])}
-        </ul>
+        <UiFrame>
+          <UiFramePanel className="overflow-hidden">
+            <ul className="devices-list divide-y divide-border-hairline">
+              {[...devices].sort((a, b) => Number(b.current) - Number(a.current)).filter((d) => !folded.has(d.id)).flatMap((d) => [deviceRow(d), ...foldOf(d)])}
+            </ul>
+          </UiFramePanel>
+        </UiFrame>
         </>
       )}
       {justPaired !== null && <p className="settings-hint" role="status">{t("Paired: {name}.", { name: justPaired })}</p>}
       {removedNote !== null && <p className="settings-hint" role="status">{removedNote}</p>}
       {currentAction !== null && devices !== null && !devices.some((d) => d.current) && (
-        <div className="devices-row devices-self">
-          <div className="devices-name"><span className="settings-label">{t("This device")}</span></div>
-          {currentAction}
-        </div>
+        <UiFrame className="devices-self">
+          <UiFramePanel className="overflow-hidden">
+            <div className="devices-row">
+              <div className="devices-name"><span className="settings-label">{t("This device")}</span></div>
+              {currentAction}
+            </div>
+          </UiFramePanel>
+        </UiFrame>
       )}
       {/* nothing paired yet: one row for this browser, named by what the list says of no paired device through the open gate */}
       {openGate && (
-        <div className="devices-row devices-self">
-          <div className="devices-name">
-            <span className="settings-label">{deviceListWords(NONE_PAIRED, t, openGate)}</span>
-            {/* why this browser is in, and what the press changes for everyone else, where it is pressed and seen */}
-            <span className="settings-description">{t("Anyone who can reach this address gets in until a device is paired.")}</span>
-          </div>
-          <button type="button" className="btn btn-primary" onClick={() => void pairSelf()} disabled={pairingSelf}>{t("Pair this device now")}</button>
-        </div>
+        <UiFrame className="devices-self">
+          <UiFramePanel className="overflow-hidden">
+            <div className="devices-row">
+              <div className="devices-name">
+                <span className="settings-label">{deviceListWords(NONE_PAIRED, t, openGate)}</span>
+                {/* why this browser is in, and what the press changes for everyone else, where it is pressed and seen */}
+                <span className="settings-description">{t("Anyone who can reach this address gets in until a device is paired.")}</span>
+              </div>
+              <button type="button" className="btn btn-primary" onClick={() => void pairSelf()} disabled={pairingSelf}>{t("Pair this device now")}</button>
+            </div>
+          </UiFramePanel>
+        </UiFrame>
       )}
       {more !== null ? createPortal(elsewhere, more) : elsewhere}
       {confirmingAll && (

@@ -18,13 +18,14 @@ export function ContextRing({ context, pressable }: { readonly context: PaneCont
   // a no-break space before the dot: where the number wraps (Composer.css), the dot ends a line and never starts one
   const number = `${t("Context {percent}% left", { percent: left })}\u00a0· ${t("{used} of {window} tokens", { used: formatTokens(context.used), window: formatTokens(context.window) })}`;
   const isLow = left <= 20;
+  const isWarn = !isLow && left <= 35;
   const className = cn(
     "composer-context inline-flex flex-none items-center rounded-pill focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)] [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)] [&_svg]:flex-none",
-    isLow ? "is-low text-status-blocked" : "text-text-dim",
+    isLow ? "is-low text-status-blocked" : isWarn ? "is-warn text-notice" : "text-text-dim",
     pressable
       ? cn(
           "static p-0 border-0 bg-transparent cursor-pointer [--context-hit:var(--pointer-target)] [@media(pointer:coarse)]:[--context-hit:var(--touch-target)]",
-          !isLow && "hover:text-text-strong active:text-text-strong aria-expanded:text-text-strong",
+          !isLow && !isWarn && "hover-fine:hover:text-text-strong active:text-text-strong aria-expanded:text-text-strong",
         )
       : "relative",
   );

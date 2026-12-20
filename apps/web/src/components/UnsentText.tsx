@@ -18,6 +18,7 @@ import { displayPaneTitle } from "./SidebarParts.tsx";
 import { Button } from "./ui/Button.tsx";
 import { cn } from "./ui/cn.ts";
 import { UiDialog, UiDialogBody, UiDialogFooter, UiDialogHeader, UiDialogTitle } from "./ui/Dialog.tsx";
+import { UiFrame, UiFramePanel } from "./ui/Frame.tsx";
 
 interface Props {
   machines: readonly Machine[];
@@ -82,37 +83,41 @@ export function UnsentTextDialog({ machines, target, canRecover, onRecover, onCl
       </UiDialogHeader>
       <UiDialogBody>
         <p className="unsent-lead m-0 mb-3 text-sm text-text-dim">{canRecover ? t("Put in message box adds this text to {destination}. Nothing is sent.", { destination }) : t("Text you had not sent before herdr restarted. Copy it and paste it where you need it. Nothing here is sent.")}</p>
-        <ul className="unsent-list m-0 flex list-none flex-col p-0">
-          {allItems.map((item) => {
-            const isDiscarded = discardedIds.has(item.id);
-            const isPrimary = !isDiscarded && item.id === firstActiveId;
-            return (
-              <li key={item.id} className={cn("unsent-item flex flex-col gap-2 border-t border-border py-3", isDiscarded && "is-discarded")}>
-                <p className="unsent-meta m-0 flex flex-wrap gap-x-2 gap-y-1 text-xs tabular-nums text-text-dim [&>*+*]:before:mr-2 [&>*+*]:before:content-['·']">
-                  <span>{pcName(item)}</span>
-                  <span>{item.pane_title ?? item.pane_id}</span>
-                  <span>{item.kind === "message" ? t("Message box") : item.kind === "line" ? t("Terminal line") : item.kind === "held" ? t("Held input") : t("Held message")}</span>
-                  <time dateTime={new Date(item.at).toISOString()} title={exactWhen(item.at)}>{relativeWhen(item.at)}</time>
-                </p>
-                <pre className={cn("unsent-text m-0 max-h-[10lh] overflow-auto rounded-sm bg-elevated px-3 py-2 text-sm leading-[var(--lh-base)] whitespace-pre-wrap text-text [overflow-wrap:anywhere]", item.kind === "line" ? "font-mono" : "font-sans", isDiscarded && "opacity-60")} data-kind={item.kind}>{item.text}</pre>
-                <div className="unsent-actions flex flex-wrap gap-2">
-                  {canRecover && (
-                    <Button variant={isPrimary ? "primary" : "default"} disabled={isDiscarded} title={t("Adds the text to this pane's message box. Nothing is sent.")}
-                      onClick={() => { if (onRecover(item.text, item.agent_only === true)) paneLifetimes.discard(item.id, 0); onClose(); }}>{t("Put in message box")}</Button>
-                  )}
-                  <Button disabled={isDiscarded} onClick={() => {
-                    void copyText(item.text).then((done) => { if (done) setCopied(item.id); });
-                  }}>{copied === item.id ? t("Copied") : t("Copy")}</Button>
-                  {isDiscarded ? (
-                    <Button className="unsent-undo min-w-20" onClick={() => { paneLifetimes.restore(item.id); }}>{t("Undo")}</Button>
-                  ) : (
-                    <Button variant="ghost" className="unsent-discard min-w-20 text-status-blocked hover:enabled:bg-danger-tint hover:enabled:text-danger-text" onClick={() => { paneLifetimes.discard(item.id); }}>{t("Discard")}</Button>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+        <UiFrame>
+          <UiFramePanel className="overflow-hidden">
+            <ul className="unsent-list m-0 flex list-none flex-col p-0 divide-y divide-border-hairline">
+              {allItems.map((item) => {
+                const isDiscarded = discardedIds.has(item.id);
+                const isPrimary = !isDiscarded && item.id === firstActiveId;
+                return (
+                  <li key={item.id} className={cn("unsent-item flex flex-col gap-2 p-[var(--space-3)]", isDiscarded && "is-discarded")}>
+                    <p className="unsent-meta m-0 flex flex-wrap gap-x-2 gap-y-1 text-meta tabular-nums text-text-dim [&>*+*]:before:mr-2 [&>*+*]:before:content-['·']">
+                      <span>{pcName(item)}</span>
+                      <span>{item.pane_title ?? item.pane_id}</span>
+                      <span>{item.kind === "message" ? t("Message box") : item.kind === "line" ? t("Terminal line") : item.kind === "held" ? t("Held input") : t("Held message")}</span>
+                      <time dateTime={new Date(item.at).toISOString()} title={exactWhen(item.at)}>{relativeWhen(item.at)}</time>
+                    </p>
+                    <pre className={cn("unsent-text m-0 max-h-[10lh] overflow-auto rounded-md bg-surface-well px-3 py-2 text-sm leading-[var(--lh-base)] whitespace-pre-wrap text-text [overflow-wrap:anywhere]", item.kind === "line" ? "font-mono" : "font-sans", isDiscarded && "opacity-60")} data-kind={item.kind}>{item.text}</pre>
+                    <div className="unsent-actions flex flex-wrap gap-2">
+                      {canRecover && (
+                        <Button variant={isPrimary ? "primary" : "default"} disabled={isDiscarded} title={t("Adds the text to this pane's message box. Nothing is sent.")}
+                          onClick={() => { if (onRecover(item.text, item.agent_only === true)) paneLifetimes.discard(item.id, 0); onClose(); }}>{t("Put in message box")}</Button>
+                      )}
+                      <Button disabled={isDiscarded} onClick={() => {
+                        void copyText(item.text).then((done) => { if (done) setCopied(item.id); });
+                      }}>{copied === item.id ? t("Copied") : t("Copy")}</Button>
+                      {isDiscarded ? (
+                        <Button className="unsent-undo min-w-20" onClick={() => { paneLifetimes.restore(item.id); }}>{t("Undo")}</Button>
+                      ) : (
+                        <Button variant="ghost" className="unsent-discard min-w-20 [&.unsent-discard]:text-text-dim hover-fine:[&.unsent-discard]:hover:enabled:bg-danger-tint hover-fine:[&.unsent-discard]:hover:enabled:text-danger-text" onClick={() => { paneLifetimes.discard(item.id); }}>{t("Discard")}</Button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </UiFramePanel>
+        </UiFrame>
       </UiDialogBody>
       <UiDialogFooter><Button ref={closeButton} onClick={onClose}>{t("Close")}</Button></UiDialogFooter>
     </UiDialog>

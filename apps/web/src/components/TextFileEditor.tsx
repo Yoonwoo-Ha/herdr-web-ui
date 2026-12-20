@@ -117,6 +117,7 @@ export function TextFileEditor({ path, paneId, name, docked = false, onDone, onC
   };
 
   const barClass = "file-editor-bar flex-none flex flex-wrap items-center justify-end gap-[var(--space-2)]";
+  const alertBarClass = `${barClass} file-editor-alert rounded-md px-[var(--space-3)] py-[var(--space-2)] bg-notice-tint border-b border-border-hairline text-notice`;
   const statusClass = "file-editor-status flex-[1_1_12rem] min-w-0 text-text-dim text-sm";
   const alertStatusClass = "file-editor-status flex-[1_1_12rem] min-w-0 text-notice font-medium text-sm [@media(max-width:600px)]:basis-full";
   const cancel = <button type="button" className="btn btn-ghost" onClick={() => finish(false)}>{t("Cancel")}</button>;
@@ -141,13 +142,13 @@ export function TextFileEditor({ path, paneId, name, docked = false, onDone, onC
           <span className={statusClass} role="status">{t("Saving…")}</span>
         </div>;
       case "conflict":
-        return <div className={`${barClass} file-editor-alert`} role="alert">
+        return <div className={alertBarClass} role="alert">
           <span className={alertStatusClass}>{t("This file changed since you opened it, so your changes were not saved. Copy them before you reload it.")}</span>
           {cancel}
           <button type="button" className="btn" onClick={() => setOpens((count) => count + 1)}>{t("Reload file")}</button>
         </div>;
       case "refused":
-        return <div className={`${barClass} file-editor-alert`} role="alert">
+        return <div className={alertBarClass} role="alert">
           <span className={alertStatusClass}>{refusal(state.code)}</span>
           {cancel}
           {state.opened && <button type="button" className="btn" onClick={() => setState({ kind: "editing" })}>{t("Keep editing")}</button>}
@@ -159,7 +160,7 @@ export function TextFileEditor({ path, paneId, name, docked = false, onDone, onC
     ? "file-editor flex-auto self-stretch min-w-0 min-h-[min(60dvh,28rem)] flex flex-col gap-[var(--space-2)] px-[var(--space-3)]"
     : "file-editor flex-auto self-stretch min-w-0 min-h-[min(60dvh,28rem)] flex flex-col gap-[var(--space-2)]"}>
     {bar}
-    {file !== null && <textarea className="file-editor-text flex-auto min-h-0 w-full m-0 p-[var(--space-3)] border border-border rounded-md bg-input text-text font-mono text-[length:calc(var(--fs-xs)*var(--file-source-scale,1))] pointer-coarse:text-[length:max(var(--fs-input),calc(var(--fs-xs)*var(--file-source-scale,1)))] leading-[var(--lh-base)] whitespace-pre resize-none" value={draft} onChange={(event) => setDraft(event.target.value)}
+    {file !== null && <textarea className="file-editor-text flex-auto min-h-0 w-full m-0 p-[var(--space-3)] border border-border-hairline rounded-md bg-input text-text font-mono text-[length:calc(var(--fs-xs)*var(--file-source-scale,1))] pointer-coarse:text-[length:max(var(--fs-input),calc(var(--fs-xs)*var(--file-source-scale,1)))] leading-[var(--lh-base)] whitespace-pre resize-none" value={draft} onChange={(event) => setDraft(event.target.value)}
       readOnly={state.kind === "saving" || state.kind === "confirming"} aria-label={t("Text of {name}", { name })}
       spellCheck={false} autoCapitalize="off" autoCorrect="off" />}
   </div>;

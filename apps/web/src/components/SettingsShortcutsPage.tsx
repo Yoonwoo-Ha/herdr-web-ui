@@ -10,6 +10,7 @@ import { HERDR_PREFIX_ACTIONS, type HerdrKeys, type HerdrPrefixAction } from "..
 import { useSettings } from "../lib/settings.ts";
 import { useT } from "../lib/i18n.ts";
 import { SettingsFold, SettingsGroup, SettingsRow, SettingsSelect, Toggle } from "./SettingsControls.tsx";
+import { UiKbd } from "./ui/Kbd.tsx";
 
 function compactKeys(keys: readonly string[]): string {
   return formatKeys(keys).map((key) => ({ Shift: "⇧", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" }[key] ?? (key.length === 1 ? key.toUpperCase() : key))).join("+");
@@ -81,7 +82,12 @@ export function ShortcutsPage() {
           };
           return (
             <SettingsRow key={shortcut.id} label={t(shortcut.label)} onReset={Object.hasOwn(settings.shortcutOverrides, shortcut.id) && !shortcutConflict(shortcut.id, shortcutKeys(shortcut.id, {}), settings.shortcutOverrides) ? resetShortcut : undefined} held={recording?.id === shortcut.id || confirming !== null} wide description={rowText === undefined ? undefined : <span role="status">{rowText}</span>}>
-                <span className="settings-shortcut-control inline-flex items-center gap-2 [@media(max-width:640px)]:w-full">
+                <span className="settings-shortcut-control inline-flex flex-wrap items-center justify-end gap-2 [@media(max-width:640px)]:w-full">
+                {displayedKeys.length > 0 && !confirming && (
+                  <span className="settings-keys inline-flex items-center gap-1" aria-hidden="true">
+                    {formatKeys(displayedKeys).map((key) => <UiKbd className="kbd" key={key}>{key}</UiKbd>)}
+                  </span>
+                )}
                 {!fixed && <button type="button" className="btn settings-shortcut-record aria-pressed:border-accent aria-pressed:text-text-strong" ref={(button) => { if (button) recordButtons.current.set(shortcut.id, button); else recordButtons.current.delete(shortcut.id); }} aria-pressed={recording?.id === shortcut.id} aria-label={t("Record shortcut for {name}", { name: t(shortcut.label) })} onClick={() => { setPending(null); setRecording(recording?.id === shortcut.id ? null : { id: shortcut.id, problem: null }); }}>{recording?.id === shortcut.id ? t("Press keys…") : t("Record")}</button>}
                 {confirming ? <>
                   <button type="button" className="btn settings-shortcut-confirm" onClick={() => {
@@ -89,7 +95,7 @@ export function ShortcutsPage() {
                     update({ shortcutOverrides: { ...settings.shortcutOverrides, [confirming.id]: confirming.value } });
                   }}>{t("Save anyway")}</button>
                   <button type="button" className="btn" onClick={() => settlePending(confirming.id)}>{t("Cancel")}</button>
-                </> : <SettingsSelect className="settings-shortcut-select w-[14rem] [@media(max-width:640px)]:w-full [@media(max-width:640px)]:flex-1 [@media(max-width:640px)]:min-w-0" aria-label={t(shortcut.label)} value={override ?? (unbound || displayedKeys.length > 0 ? "default" : "off")} onChange={(event) => {
+                </> : <SettingsSelect className="settings-shortcut-select w-[9.5rem] [@media(max-width:640px)]:w-full [@media(max-width:640px)]:flex-1 [@media(max-width:640px)]:min-w-0" aria-label={t(shortcut.label)} value={override ?? (unbound || displayedKeys.length > 0 ? "default" : "off")} onChange={(event) => {
                   const next = { ...settings.shortcutOverrides };
                   if (event.target.value === "default") delete next[shortcut.id];
                   else next[shortcut.id] = event.target.value === "off" ? null : event.target.value;
@@ -170,11 +176,11 @@ function HerdrPrefixKeys() {
       {status !== null && <p className="settings-item settings-description" role="status">{status}</p>}
       {on && read !== null && map !== null && <>
         <SettingsRow label={t("Prefix")}>
-          <span className="settings-keys inline-flex gap-1">{read.prefixes.map((prefix) => <kbd className="kbd inline-flex items-center h-[var(--kbd-h)] px-[var(--space-1)] border [border-width:var(--hairline)] border-border-strong border-b-[length:var(--space-half)] rounded-sm bg-elevated text-text-dim font-mono text-meta leading-none" key={prefix}>{prefix}</kbd>)}</span>
+          <span className="settings-keys inline-flex gap-1">{read.prefixes.map((prefix) => <UiKbd className="kbd" key={prefix}>{prefix}</UiKbd>)}</span>
         </SettingsRow>
         {rows.map((row) => (
           <SettingsRow key={row.label} label={t(row.label)}>
-            <span className="settings-keys inline-flex gap-1">{row.keys.map((key) => <kbd className="kbd inline-flex items-center h-[var(--kbd-h)] px-[var(--space-1)] border [border-width:var(--hairline)] border-border-strong border-b-[length:var(--space-half)] rounded-sm bg-elevated text-text-dim font-mono text-meta leading-none" key={key}>{key}</kbd>)}</span>
+            <span className="settings-keys inline-flex gap-1">{row.keys.map((key) => <UiKbd className="kbd" key={key}>{key}</UiKbd>)}</span>
           </SettingsRow>
         ))}
       </>}

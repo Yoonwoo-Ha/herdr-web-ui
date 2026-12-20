@@ -109,11 +109,11 @@ export function FilesDialog({ start, paneId, viewing, onOpenFile, onOpenDiff, on
     : "[@media(max-width:480px)]:flex-auto [@media(max-width:480px)]:min-w-0 [@media(max-width:480px)]:px-[var(--space-1)]";
   const content = <>
     <header className={docked
-      ? "modal-header flex items-center gap-[var(--space-2)] border-b border-border min-h-[calc(var(--control-h)+var(--space-2))] pr-[var(--space-2)] pl-[var(--space-3)] py-0 [@container_file-panel_(max-width:480px)]:flex-wrap [@container_file-panel_(max-width:480px)]:py-[var(--space-1)]"
-      : "modal-header flex items-center gap-[var(--space-2)] border-b border-border px-[var(--space-5)] py-[var(--space-4)] [@media(max-width:480px)]:flex-wrap"}>
+      ? "modal-header flex items-center gap-[var(--space-2)] border-b border-border-hairline bg-surface-chrome min-h-[calc(var(--control-h)+var(--space-2))] pr-[var(--space-2)] pl-[var(--space-3)] py-0 [@container_file-panel_(max-width:480px)]:flex-wrap [@container_file-panel_(max-width:480px)]:py-[var(--space-1)]"
+      : "modal-header flex items-center gap-[var(--space-2)] border-b border-border-hairline px-[var(--space-5)] py-[var(--space-4)] [@media(max-width:480px)]:flex-wrap"}>
       <h2 className={docked
         ? "modal-title m-0 flex-1 text-sm font-medium text-text-strong [@container_file-panel_(max-width:360px)]:hidden"
-        : "modal-title m-0 flex-1 text-lg font-semibold text-text-strong"} id="files-dialog-title">{t("Files")}</h2>
+        : "modal-title m-0 flex-1 text-lg font-semibold leading-[var(--lh-tight)] tracking-[var(--tracking-tight)] text-text-strong"} id="files-dialog-title">{t("Files")}</h2>
       <div className={segmentedClasses(docked
         ? "files-dialog-tabs flex-none [@container_file-panel_(max-width:480px)]:order-1 [@container_file-panel_(max-width:480px)]:flex-[1_1_100%] [@container_file-panel_(max-width:480px)]:flex"
         : "files-dialog-tabs flex-none [@media(max-width:480px)]:order-1 [@media(max-width:480px)]:flex-[1_1_100%] [@media(max-width:480px)]:flex")} role="group" aria-label={t("Show")}>
@@ -154,7 +154,7 @@ export function FilesDialog({ start, paneId, viewing, onOpenFile, onOpenDiff, on
     <aside
       ref={dockedSurface}
       className={cn(
-        "file-panel files-panel relative flex flex-col w-[var(--file-panel-shown-w,min(42vw,var(--dialog-w)))] flex-[0_0_var(--file-panel-shown-w,min(42vw,var(--dialog-w)))] min-w-0 min-h-0 border-l border-border bg-surface-canvas @container/file-panel",
+        "file-panel files-panel relative flex flex-col w-[var(--file-panel-shown-w,min(42vw,var(--dialog-w)))] flex-[0_0_var(--file-panel-shown-w,min(42vw,var(--dialog-w)))] min-w-0 min-h-0 border-l border-border-hairline bg-surface-canvas @container/file-panel",
         covered && "hidden",
       )}
       aria-labelledby="files-dialog-title"

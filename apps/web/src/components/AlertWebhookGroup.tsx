@@ -149,7 +149,7 @@ export function AlertWebhookGroup() {
           </form>
           {saved && !line?.error && <p className="settings-hint">{t("Saved on this PC. Leave the field empty to keep it.")}</p>}
           {saved && link && !view.reachable_link && <p className="settings-hint">{t("Messages have no link a phone can open yet. Save once from this PC's network address, not localhost or the relay.")}</p>}
-          <p className={line?.error || lastError ? "settings-hint alert-webhook-error text-danger-text" : "settings-hint"} role={line?.error ? "alert" : "status"}>{line?.text ?? lastError}</p>
+          <p className={line?.error || lastError ? "settings-hint alert-webhook-error text-danger-text empty:hidden" : "settings-hint empty:hidden"} role={line?.error ? "alert" : "status"}>{line?.text ?? lastError ?? ""}</p>
         </div>
         <SettingsRow label={t("Needs input")} description={t("Also sends there when an agent asks you something. Chosen apart from this device's own alerts.")}>
           <Toggle disabled={busy} label={t("Needs input")} checked={alerts.input} onChange={(input) => choose({ input })} />

@@ -1,6 +1,16 @@
 /* Retained for raw-CSS test harnesses (HeaderBannerDiet.test.tsx, notice-prompt-geometry-regression.ts). */
 .notice-slot {
   flex: 0 0 auto;
+  background: var(--bg-elevated);
+}
+
+.notice-slot[data-notice-tone="warning"] {
+  background: var(--notice-tint);
+}
+
+.notice-slot[data-notice-tone="danger"] {
+  background: var(--danger-tint);
+  color: var(--danger-text);
 }
 
 .notice-slot[data-count="0"] {

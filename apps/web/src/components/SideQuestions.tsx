@@ -4,6 +4,7 @@ import { ArrowUp, ChevronRight, CornerDownRight, Ellipsis, LoaderCircle, X } fro
 import "./SideQuestions.css";
 
 import { Markdown } from "./Markdown.tsx";
+import { badgeClasses, UiBadge } from "./ui/Badge.tsx";
 import { UiMenu, UiMenuContent, UiMenuItem, UiMenuTrigger } from "./ui/Menu.tsx";
 import { cn } from "./ui/cn.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
@@ -15,9 +16,9 @@ import { MAX_EXCHANGES, quotedSideAnswer, sideQuestions, type SideExchange, type
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 
 const ACTION_CLASS =
-  "side-question-action py-[2px] px-[var(--space-1)] border-0 rounded-sm bg-transparent text-text-dim text-xs cursor-pointer hover:bg-hover hover:text-text";
+  "side-question-action py-[var(--space-half)] px-[var(--space-1)] border-0 rounded-sm bg-transparent text-text-dim text-meta cursor-pointer hover-fine:hover:bg-hover hover-fine:hover:text-text";
 const ICON_ACTION_CLASS =
-  "side-question-action is-icon inline-flex p-[2px] border-0 rounded-sm bg-transparent text-text-dim text-xs cursor-pointer hover:bg-hover hover:text-text [&_svg]:w-[14px] [&_svg]:h-[14px]";
+  "side-question-action is-icon inline-flex p-[var(--space-half)] border-0 rounded-sm bg-transparent text-text-dim text-meta cursor-pointer hover-fine:hover:bg-hover hover-fine:hover:text-text [&_svg]:w-[14px] [&_svg]:h-[14px]";
 
 type T = ReturnType<typeof useT>;
 
@@ -52,7 +53,7 @@ export function SideQuestions({ paneId, readOnly = false, onAddToMessage }: { pa
     {folded.length > 0 && <div className="side-question-chips flex flex-wrap gap-[var(--space-1)]">
       {folded.map((item) => {
         const question = item.exchanges[0]?.question ?? "";
-        return <button key={item.id} type="button" className="side-question-chip inline-flex items-center gap-[var(--space-1)] max-w-[min(100%,320px)] py-[2px] px-[var(--space-2)] [border:var(--hairline)_solid_var(--accent)] rounded-pill bg-accent-tint text-text text-xs cursor-pointer [&_svg]:flex-none [&_svg]:w-[12px] [&_svg]:h-[12px] [&_svg]:text-accent" title={question}
+        return <button key={item.id} type="button" className={cn("side-question-chip max-w-[min(100%,320px)]", badgeClasses("hover-fine:hover:bg-hover hover-fine:hover:text-text-strong", { tone: "accent", interactive: true }))} title={question}
           aria-label={t("Open side question: {question}", { question })} onClick={() => sideQuestions.open(key, item.id)}>
           <CornerDownRight aria-hidden="true" /><span className="side-question-chip-text overflow-hidden text-ellipsis whitespace-nowrap">{question}</span><ChevronRight aria-hidden="true" />
         </button>;
@@ -99,9 +100,9 @@ function SideQuestionCard({ item, readOnly, onFold, onClose, onFollow, onAdd }: 
     onFollow(question);
     setReply("");
   };
-  return <section className="side-question flex flex-col gap-[var(--space-1)] max-h-[50dvh] overflow-y-auto pt-[var(--space-1)] px-[var(--space-2)] pb-[var(--space-2)] [border:var(--hairline)_dashed_var(--accent)] rounded-md bg-accent-tint text-text text-sm" aria-label={t("Side question")} data-state={last.state}>
-    <div className="side-question-head flex items-center gap-[var(--space-1)] min-h-[24px] text-xs text-text-dim">
-      <span className="side-question-label inline-flex items-center gap-[var(--space-1)] font-semibold text-accent [&_svg]:w-[12px] [&_svg]:h-[12px]"><CornerDownRight aria-hidden="true" />{t("Side question")}</span>
+  return <section className="side-question flex flex-col gap-[var(--space-1-5)] max-h-[50dvh] overflow-y-auto pt-[var(--space-2)] px-[var(--space-3)] pb-[var(--space-2)] rounded-xl bg-surface-frame-panel border [border-width:var(--hairline)] border-border-hairline shadow-highlight text-text text-sm" aria-label={t("Side question")} data-state={last.state}>
+    <div className="side-question-head flex items-center gap-[var(--space-1-5)] min-h-[var(--pointer-target)] text-meta text-text-dim">
+      <UiBadge tone="accent" className="side-question-label"><CornerDownRight aria-hidden="true" />{t("Side question")}</UiBadge>
       {via === "summary" && <span className="side-question-via overflow-hidden text-ellipsis whitespace-nowrap" title={t("This agent's terminal could not take /btw now, so a new conversation was asked with a summary of this one.")}>· {t("Asked with a summary")}</span>}
       <span className="side-question-actions flex items-center gap-[var(--space-1)] ml-auto">
         {last.state === "asking" && <button type="button" className={ACTION_CLASS} onClick={onClose}>{t("Cancel")}</button>}
@@ -129,7 +130,7 @@ function SideQuestionCard({ item, readOnly, onFold, onClose, onFollow, onAdd }: 
     </div>
     {earlier.map((exchange, index) => <Exchange key={index} exchange={exchange} t={t} />)}
     <p className="side-question-text m-0 font-semibold text-text-strong whitespace-pre-wrap [overflow-wrap:anywhere]">{last.question}</p>
-    {last.state === "asking" && <p className="side-question-progress flex items-center gap-[var(--space-1)] m-0 text-xs text-text-dim" role="status"><LoaderCircle className="side-question-spinner w-[12px] h-[12px] [animation:side-question-spin_var(--dur-spin)_steps(8)_infinite] motion-reduce:animate-none" aria-hidden="true" />{t("Asking the agent…")}</p>}
+    {last.state === "asking" && <p className="side-question-progress flex items-center gap-[var(--space-1)] m-0 text-meta text-text-dim" role="status"><span className="side-question-spinner inline-flex flex-none w-[var(--icon-size-xs)] h-[var(--icon-size-xs)] [animation:side-question-spin_var(--dur-spin)_steps(8)_infinite] motion-reduce:animate-none" aria-hidden="true"><LoaderCircle className="w-full h-full" /></span>{t("Asking the agent…")}</p>}
     {last.state === "failed" && <p className="side-question-error flex items-center gap-[var(--space-1)] m-0 text-xs text-text-dim" role="alert">{failure(t, last.error)}</p>}
     {last.state === "answered" && <>
       <div ref={answer} className={cn("side-question-answer overflow-hidden [overflow-wrap:anywhere] [&>:first-child]:mt-0 [&>:last-child]:mb-0", more ? "is-more max-h-none" : "max-h-[calc(var(--fs-sm)*1.5*4)]")}><Markdown>{last.answer ?? ""}</Markdown></div>

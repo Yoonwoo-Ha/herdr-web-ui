@@ -1,11 +1,17 @@
 import { Menu } from "@base-ui/react/menu";
-import { useEffect, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
+import { Check } from "lucide-react";
+import type { ComponentPropsWithoutRef, ComponentPropsWithRef, ReactNode } from "react";
 
-import { safeAreaInsets } from "../../lib/safeArea.ts";
 import { usePhoneSheetBack } from "../../lib/sheetHistory.ts";
 import { cn } from "./cn.ts";
-
-const EDGE = 8;
+import {
+  MENU_HEADING_CLS,
+  MENU_SEPARATOR_CLS,
+  menuItemClasses,
+  menuSurfaceClasses,
+  type MenuItemTone,
+} from "./menuClasses.ts";
+import { safeCollisionPadding, useViewportBoundary } from "./useViewportBoundary.ts";
 
 /**
  * Renders a native `<button type="button">` for Base UI menu items, omitting `aria-disabled="false"`
@@ -23,9 +29,6 @@ export function renderMenuButton({
     />
   );
 }
-
-const ITEM_CLASS =
-  "menu-item flex items-center gap-2 flex-none min-h-[var(--control-h)] px-2 py-1 bg-transparent border-0 rounded-md text-text text-sm text-left cursor-pointer [&_svg]:w-[var(--icon-size-md)] [&_svg]:h-[var(--icon-size-md)] [&_svg]:flex-none [&_svg]:text-text-dim [&_.ovis-mark]:w-[var(--icon-size-md)] [&_.ovis-mark]:h-[var(--icon-size-md)] [&_.ovis-mark]:flex-none hover:bg-hover hover:text-text-strong active:bg-hover active:text-text-strong [@media(hover:none)_and_(pointer:coarse)]:active:opacity-100 data-[highlighted]:bg-hover data-[highlighted]:text-text-strong aria-selected:bg-hover aria-selected:text-text-strong aria-selected:font-semibold aria-disabled:opacity-55 aria-disabled:cursor-default";
 
 export type UiMenuProps = Menu.Root.Props;
 
@@ -76,30 +79,11 @@ function UiMenuSurface({
   children,
   ...popupProps
 }: UiMenuContentProps) {
-  const [viewport, setViewport] = useState(() => ({
-    x: 0,
-    y: 0,
-    width: typeof window === "undefined" ? 0 : window.innerWidth,
-    height: typeof window === "undefined" ? 0 : window.innerHeight,
-  }));
-  useEffect(() => {
-    const sync = (): void =>
-      setViewport({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight });
-    window.addEventListener("resize", sync);
-    return () => window.removeEventListener("resize", sync);
-  }, []);
+  const viewport = useViewportBoundary();
 
   usePhoneSheetBack(() => {
     onBack?.();
   }, onBack !== undefined);
-
-  const safe = safeAreaInsets();
-  const padding = collisionPadding ?? {
-    top: safe.top + EDGE,
-    right: safe.right + EDGE,
-    bottom: safe.bottom + EDGE,
-    left: safe.left + EDGE,
-  };
 
   return (
     <Menu.Positioner
@@ -110,7 +94,7 @@ function UiMenuSurface({
       alignOffset={alignOffset}
       positionMethod={positionMethod}
       collisionBoundary={collisionBoundary ?? viewport}
-      collisionPadding={padding}
+      collisionPadding={collisionPadding ?? safeCollisionPadding()}
       collisionAvoidance={collisionAvoidance}
       className={cn(
         overModal ? "z-[calc(var(--z-modal)+2)]" : "z-[calc(var(--z-drawer)+1)]",
@@ -118,10 +102,9 @@ function UiMenuSurface({
       )}
     >
       <Menu.Popup
-        className={cn(
-          "menu flex max-h-[var(--available-height)] flex-col overflow-x-hidden overflow-y-auto rounded-lg border border-border-hairline-active bg-surface-overlay bg-clip-padding p-1 shadow-menu",
-          className,
-        )}
+        className={menuSurfaceClasses(cn("max-h-[var(--available-height)]", className), {
+          overflow: "y-auto",
+        })}
         {...popupProps}
       >
         {children}
@@ -139,12 +122,14 @@ export function UiMenuContent(props: UiMenuContentProps) {
 }
 
 export interface UiMenuItemProps extends Omit<Menu.Item.Props, "className"> {
+  tone?: MenuItemTone | undefined;
   className?: string | undefined;
 }
 
 export function UiMenuItem({
   render = renderMenuButton,
   nativeButton = true,
+  tone = "default",
   className,
   ...props
 }: UiMenuItemProps) {
@@ -152,7 +137,7 @@ export function UiMenuItem({
     <Menu.Item
       render={render}
       nativeButton={nativeButton}
-      className={cn(ITEM_CLASS, className)}
+      className={menuItemClasses(className, { tone })}
       {...props}
     />
   );
@@ -174,7 +159,76 @@ export function UiMenuRadioItem({
     <Menu.RadioItem
       render={render}
       nativeButton={nativeButton}
-      className={cn(ITEM_CLASS, className)}
+      className={menuItemClasses(className)}
+      {...props}
+    />
+  );
+}
+
+export interface UiMenuCheckboxItemProps extends Omit<Menu.CheckboxItem.Props, "className"> {
+  /** Renders a trailing check mark when checked (default `true`). */
+  showIndicator?: boolean | undefined;
+  className?: string | undefined;
+}
+
+export function UiMenuCheckboxItem({
+  render = renderMenuButton,
+  nativeButton = true,
+  showIndicator = true,
+  className,
+  children,
+  ...props
+}: UiMenuCheckboxItemProps) {
+  return (
+    <Menu.CheckboxItem
+      render={render}
+      nativeButton={nativeButton}
+      className={menuItemClasses(className)}
+      {...props}
+    >
+      {children}
+      {showIndicator && (
+        <Menu.CheckboxItemIndicator className="ml-auto inline-flex items-center text-text-strong">
+          <Check className="w-[var(--icon-size-sm)] h-[var(--icon-size-sm)]" aria-hidden="true" />
+        </Menu.CheckboxItemIndicator>
+      )}
+    </Menu.CheckboxItem>
+  );
+}
+
+export interface UiMenuSeparatorProps extends Omit<Menu.Separator.Props, "className"> {
+  className?: string | undefined;
+}
+
+export function UiMenuSeparator({ className, ...props }: UiMenuSeparatorProps) {
+  return <Menu.Separator className={cn(MENU_SEPARATOR_CLS, className)} {...props} />;
+}
+
+export interface UiMenuGroupProps extends Omit<Menu.Group.Props, "className"> {
+  className?: string | undefined;
+}
+
+export function UiMenuGroup({ className, ...props }: UiMenuGroupProps) {
+  return <Menu.Group className={cn("flex flex-col", className)} {...props} />;
+}
+
+export interface UiMenuGroupLabelProps extends Omit<Menu.GroupLabel.Props, "className"> {
+  className?: string | undefined;
+}
+
+export function UiMenuGroupLabel({ className, ...props }: UiMenuGroupLabelProps) {
+  return <Menu.GroupLabel className={cn(MENU_HEADING_CLS, className)} {...props} />;
+}
+
+export type UiMenuShortcutProps = ComponentPropsWithRef<"span">;
+
+export function UiMenuShortcut({ className, ...props }: UiMenuShortcutProps) {
+  return (
+    <span
+      className={cn(
+        "ml-auto pl-[var(--space-3)] font-mono text-meta text-text-dim [font-variant-numeric:var(--font-numeric)]",
+        className,
+      )}
       {...props}
     />
   );

@@ -218,25 +218,28 @@ export const AgentPicker = forwardRef<HTMLButtonElement, AgentPickerProps>(funct
             </div>
           ))}
           {addAgent && addIndex !== null && (
-            <div
-              id={`${listId}-${addIndex}`}
-              className={menuItemClasses(
-                cn(
-                  "agent-picker-add mt-1 shrink-0 border-t border-border [@media(pointer:coarse)]:min-h-[var(--touch-target)]",
-                  active === addIndex ? "bg-hover text-text-strong" : "bg-transparent text-text-dim",
-                ),
-                { bg: "custom", color: "custom", selected: false },
-              )}
-              role="option"
-              aria-selected={false}
-              data-active={active === addIndex || undefined}
-              onPointerEnter={() => setActive(addIndex)}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => choose(addIndex)}
-            >
-              <span className="agent-picker-shell inline-flex flex-none"><Plus className="h-[var(--icon-size-md)] w-[var(--icon-size-md)] text-text-dim" aria-hidden="true" /></span>
-              <span className="menu-item-main">{addAgent.label}</span>
-            </div>
+            <>
+              <div role="separator" className="mx-[var(--space-2)] my-[var(--space-1)] h-[var(--hairline)] shrink-0 border-t border-border-hairline" />
+              <div
+                id={`${listId}-${addIndex}`}
+                className={menuItemClasses(
+                  cn(
+                    "agent-picker-add shrink-0 [@media(pointer:coarse)]:min-h-[var(--touch-target)]",
+                    active === addIndex ? "bg-hover text-text-strong" : "bg-transparent text-text-dim",
+                  ),
+                  { bg: "custom", color: "custom", selected: false },
+                )}
+                role="option"
+                aria-selected={false}
+                data-active={active === addIndex || undefined}
+                onPointerEnter={() => setActive(addIndex)}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => choose(addIndex)}
+              >
+                <span className="agent-picker-shell inline-flex flex-none"><Plus className="h-[var(--icon-size-md)] w-[var(--icon-size-md)] text-text-dim" aria-hidden="true" /></span>
+                <span className="menu-item-main">{addAgent.label}</span>
+              </div>
+            </>
           )}
         </div>
       )}

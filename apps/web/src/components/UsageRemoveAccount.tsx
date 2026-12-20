@@ -51,17 +51,17 @@ export function UsageRemovedAccounts({ removed }: { readonly removed: readonly P
       setBusy(false);
     }
   };
-  return <div ref={list} className="usage-removed flex flex-col gap-2">
-    <p className="usage-removed-title m-0 text-text-dim text-xs font-medium">{t("Removed from Ovis")}</p>
+  return <div ref={list} className="usage-removed flex flex-col gap-1.5 pb-1">
+    <p className="usage-removed-title m-0 px-[var(--space-4)] pt-2 [.agents-details_&]:px-0 [.agents-details_&]:pt-0 text-text-dim text-meta font-medium">{t("Removed from Ovis")}</p>
     <ul className="agents-accounts" aria-label={t("Removed from Ovis")}>
       {removed.map((usage) => {
         const name = usageName(usage);
         return <li key={usage.key} className="usage-accounts-row">
-          <span className="usage-accounts-account text-text text-sm" title={usage.account ?? undefined}>{usage.account ?? PROVIDER_NAME[usage.id]}</span>
+          <span className="usage-accounts-account text-text-dim text-sm" title={usage.account ?? undefined}>{usage.account ?? PROVIDER_NAME[usage.id]}</span>
           <button type="button" className="btn btn-ghost" aria-label={t("Restore {name}", { name })} disabled={busy} onClick={() => void restore(usage)}>{t("Restore")}</button>
         </li>;
       })}
     </ul>
-    {error && <p className="settings-hint account-error text-status-blocked" role="alert">{error}</p>}
+    {error && <p className="settings-hint account-error m-0 px-[var(--space-4)] [.agents-details_&]:px-0 text-status-blocked" role="alert">{error}</p>}
   </div>;
 }

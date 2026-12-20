@@ -18,9 +18,10 @@
   min-width: var(--touch-target);
   height: var(--key-h);
   padding: 0 var(--space-1);
-  background: transparent;
-  border: var(--hairline) solid var(--border);
+  background: var(--bg-elevated);
+  border: var(--hairline) solid var(--border-hairline);
   border-radius: var(--radius-sm);
+  box-shadow: var(--surface-highlight);
   color: var(--text);
   font-family: var(--font-mono);
   font-size: var(--fs-sm);

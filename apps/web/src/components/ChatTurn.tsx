@@ -54,6 +54,9 @@ import { TurnTime } from "./TurnTime.tsx";
 import { currentLocale, useT } from "../lib/i18n.ts";
 import { modelText } from "../lib/modelName.ts";
 import { ImageGallery, ToolPathRootContext, turnWork, useUserImages, WorkBlockView } from "./ChatWork.tsx";
+import { badgeClasses } from "./ui/Badge.tsx";
+import { cn } from "./ui/cn.ts";
+import { frameClasses, framePanelClasses } from "./ui/Frame.tsx";
 
 export const userText = (turn: ConversationTurn): string => turn.parts.filter((part): part is Extract<ConversationPart, { kind: "text" }> => part.kind === "text").map((part) => part.text).join("\n\n");
 
@@ -337,10 +340,10 @@ function TaskResultRow({ task, onOpenChange }: { task: OmoTaskResult; onOpenChan
       <span className={`chat-task-result-icon relative inline-flex items-center justify-center flex-none w-[var(--icon-size-md)] h-[calc(var(--icon-size-md)+var(--space-1))] [&>svg]:w-[var(--icon-size-sm)] [&>svg]:h-[var(--icon-size-sm)] ${taskIconTone}`} aria-hidden="true">{icon}</span>
       <span className="chat-task-result-main flex flex-1 flex-col min-w-0 gap-[var(--space-half)]">
         <span ref={titleRef} className={taskTitleCls}>{task.title}</span>
-        {!open && preview !== null && <span className={`chat-task-result-preview overflow-hidden text-text-dim leading-[var(--lh-base)] whitespace-nowrap text-ellipsis ${isCommand ? "font-mono text-2xs" : "text-xs"}`}>{preview}</span>}
-        {meta.length > 0 && <span title={task.model ?? undefined} className="chat-task-result-meta overflow-hidden text-text-dim text-2xs [font-variant-numeric:var(--font-numeric)] whitespace-nowrap text-ellipsis">{meta}</span>}
+        {!open && preview !== null && <span className={`chat-task-result-preview overflow-hidden text-text-dim leading-[var(--lh-base)] whitespace-nowrap text-ellipsis ${isCommand ? "font-mono text-meta" : "text-meta"}`}>{preview}</span>}
+        {meta.length > 0 && <span title={task.model ?? undefined} className="chat-task-result-meta overflow-hidden text-text-dim text-meta [font-variant-numeric:var(--font-numeric)] whitespace-nowrap text-ellipsis">{meta}</span>}
       </span>
-      {showExitChip && <span className="chat-task-result-exit inline-flex items-center flex-none h-[var(--icon-size)] mt-[var(--hairline)] px-[var(--space-1-5)] rounded-sm bg-status-blocked-tint text-status-blocked font-mono text-2xs font-medium [font-variant-numeric:var(--font-numeric)] leading-none whitespace-nowrap">{t("exit {code}", { code: exitCode })}</span>}
+      {showExitChip && <span className={cn("chat-task-result-exit mt-[var(--hairline)]", badgeClasses("[&.chat-task-result-exit]:font-mono", { tone: "danger", radius: "sm" }))}>{t("exit {code}", { code: exitCode })}</span>}
       {task.status === "completed"
         ? <span className="visually-hidden">{word[task.status]}</span>
         : <span className={`chat-task-result-status inline-flex items-center flex-none h-[calc(var(--icon-size-md)+var(--space-1))] text-xs whitespace-nowrap ${task.status === "failed" ? "text-status-blocked" : "text-text-dim"}`}>{word[task.status]}</span>}
@@ -356,7 +359,7 @@ function TaskResultRow({ task, onOpenChange }: { task: OmoTaskResult; onOpenChan
         </div>}
         {task.result.length > 0 ? <>
           <div className="chat-task-result-body-head flex items-center justify-between gap-[var(--space-2)] mb-[var(--space-1)]">
-            <span className={`chat-task-result-body-label text-2xs font-medium tracking-[var(--tracking-caps)] uppercase ${task.status === "failed" ? "text-status-blocked" : "text-text-dim"}`}>{t(task.status === "failed" ? "Error" : "Output")}</span>
+            <span className={`chat-task-result-body-label text-meta font-medium tracking-[var(--tracking-caps)] uppercase ${task.status === "failed" ? "text-status-blocked" : "text-text-dim"}`}>{t(task.status === "failed" ? "Error" : "Output")}</span>
             <CopyButton className={CHAT_TASK_RESULT_COPY_CLS} text={task.result} label={t("Copy output")} onResult={(ok) => setCopyFailed(!ok)} />
           </div>
           {copyFailed && <p className={CHAT_COPY_ERROR_CLS} role="alert">{t("Couldn't copy. Select the text and copy it manually.")}</p>}
@@ -434,7 +437,7 @@ function TeammateMessageRow({ message, stateKey }: { message: TeammateMessage; s
     <AnimatedHeight open={open} animateContent={false}>
       <div className="chat-task-result-body mt-[var(--space-1)] mb-[var(--space-2)] ml-[calc(var(--space-1)+var(--space-2))] py-[var(--space-1)] pr-[var(--space-2)] pl-[var(--space-3)] border-l-[length:var(--hairline)] border-l-border wrap-anywhere">
         {copyPayload.length > 0 && <div className="chat-task-result-body-head flex items-center justify-between gap-[var(--space-2)] mb-[var(--space-1)]">
-          <span className="chat-task-result-body-label text-text-dim text-2xs font-medium tracking-[var(--tracking-caps)] uppercase">{t("Output")}</span>
+          <span className="chat-task-result-body-label text-text-dim text-meta font-medium tracking-[var(--tracking-caps)] uppercase">{t("Output")}</span>
           <CopyButton className={CHAT_TASK_RESULT_COPY_CLS} text={copyPayload} label={t("Copy output")} onResult={(ok) => setCopyFailed(!ok)} />
         </div>}
         {copyFailed && <p className={CHAT_COPY_ERROR_CLS} role="alert">{t("Couldn't copy. Select the text and copy it manually.")}</p>}
@@ -512,7 +515,7 @@ function NoticeRow({ notice, time, fresh }: { notice: Extract<ConversationPart, 
       <span className={`chat-task-result-icon relative inline-flex items-center justify-center flex-none w-[var(--icon-size-md)] h-[calc(var(--icon-size-md)+var(--space-1))] [&>svg]:w-[var(--icon-size-sm)] [&>svg]:h-[var(--icon-size-sm)] ${isError ? "text-status-blocked" : "text-text-dim"}`} aria-hidden="true">{icon}</span>
       <span className="chat-task-result-main flex flex-1 flex-col min-w-0 gap-[var(--space-half)]">
         <span className={noticeTitleCls}>{label}</span>
-        {!open && preview !== null && <span className={`chat-task-result-preview overflow-hidden text-text-dim leading-[var(--lh-base)] whitespace-nowrap text-ellipsis ${isShell ? "font-mono text-2xs" : "text-xs"}`}>{preview}</span>}
+        {!open && preview !== null && <span className={`chat-task-result-preview overflow-hidden text-text-dim leading-[var(--lh-base)] whitespace-nowrap text-ellipsis ${isShell ? "font-mono text-meta" : "text-meta"}`}>{preview}</span>}
       </span>
       {time !== null && <span className="chat-task-result-time inline-flex items-center flex-none h-[calc(var(--icon-size-md)+var(--space-1))] text-text-dim text-xs [font-variant-numeric:var(--font-numeric)] whitespace-nowrap">{time}</span>}
       <ChevronRight className={`chat-task-result-caret w-[var(--icon-size-sm)] h-[var(--icon-size-sm)] mt-[var(--space-px-3)] flex-none text-text-dim transition-[transform,opacity] duration-[var(--dur-fast)] ease-out motion-reduce:transition-none group-hover/thead:opacity-90 ${open ? "rotate-90 opacity-85" : "opacity-55"}`} aria-hidden="true" />
@@ -520,7 +523,7 @@ function NoticeRow({ notice, time, fresh }: { notice: Extract<ConversationPart, 
     <AnimatedHeight open={open} animateContent={false}>
       <div className="chat-task-result-body mt-[var(--space-1)] mb-[var(--space-2)] ml-[calc(var(--space-1)+var(--space-2))] py-[var(--space-1)] pr-[var(--space-2)] pl-[var(--space-3)] border-l-[length:var(--hairline)] border-l-border wrap-anywhere">
         {notice.text.length > 0 && <div className="chat-task-result-body-head flex items-center justify-between gap-[var(--space-2)] mb-[var(--space-1)]">
-          <span className={`chat-task-result-body-label text-2xs font-medium tracking-[var(--tracking-caps)] uppercase ${isError ? "text-status-blocked" : "text-text-dim"}`}>{t(isError ? "Error" : "Output")}</span>
+          <span className={`chat-task-result-body-label text-meta font-medium tracking-[var(--tracking-caps)] uppercase ${isError ? "text-status-blocked" : "text-text-dim"}`}>{t(isError ? "Error" : "Output")}</span>
           <CopyButton className={CHAT_TASK_RESULT_COPY_CLS} text={notice.text} label={t("Copy output")} onResult={(ok) => setCopyFailed(!ok)} />
         </div>}
         {copyFailed && <p className={CHAT_COPY_ERROR_CLS} role="alert">{t("Couldn't copy. Select the text and copy it manually.")}</p>}
@@ -592,21 +595,21 @@ function TurnFilesSummary({ parts }: { parts: readonly ConversationPart[] }) {
   const preview = files.slice(0, TURN_FILES_PREVIEW_LIMIT);
   const extra = files.length - preview.length;
   const showTotalStats = hasAnyStats && (totalAdded > 0 || totalRemoved > 0);
-  const fileBtnBase = "chat-turn-file-btn group/fbtn flex items-center gap-[var(--space-2)] w-full min-h-[calc(var(--control-h)-2px)] px-[var(--space-2)] py-[var(--space-1)] border-[length:var(--hairline)] border-solid border-transparent rounded-md bg-transparent text-text font-mono text-xs text-left select-text [-webkit-touch-callout:default] transition-[border-color,background-color,color] duration-[var(--dur-fast)] ease-out motion-reduce:transition-none [@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:px-[var(--space-3)] [@media(pointer:coarse)]:touch-manipulation";
-  return <section className={`chat-turn-files${expanded ? " is-open overflow-hidden border-border rounded-lg bg-panel" : " border-transparent rounded-md bg-transparent"} w-full flex flex-col mt-[var(--space-1)] border-[length:var(--hairline)] border-solid transition-[border-color,background-color] duration-[var(--dur-fast)] ease-out`} aria-label={heading}>
-    <button type="button" className={`chat-turn-files-head flex items-center gap-[var(--space-2)] w-full min-h-[var(--control-h)] [@media(pointer:fine)]:min-h-[28px] [@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:touch-manipulation border-0 text-text-dim text-xs font-medium text-left cursor-pointer transition-[background-color,color] duration-[var(--dur-fast)] ease-out hover:bg-hover hover:text-text focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[-2px] ${expanded ? "px-[var(--space-3)] py-[var(--space-1)] rounded-none border-b-[length:var(--hairline)] border-b-border bg-[color-mix(in_srgb,var(--bg-elevated)_40%,var(--bg-panel))]" : "px-[var(--space-1)] py-0 rounded-md bg-transparent"}`} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+  const fileBtnBase = "chat-turn-file-btn group/fbtn flex items-center gap-[var(--space-2)] w-full min-h-[calc(var(--control-h)-2px)] px-[var(--space-2)] py-[var(--space-1)] border-0 rounded-md bg-transparent text-text font-mono text-xs text-left select-text [-webkit-touch-callout:default] transition-[background-color,color] duration-[var(--dur-fast)] ease-out motion-reduce:transition-none [@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:px-[var(--space-3)] [@media(pointer:coarse)]:touch-manipulation";
+  return <section className={cn("chat-turn-files w-full mt-[var(--space-1)] transition-[background-color] duration-[var(--dur-fast)] ease-out", expanded ? cn("is-open", frameClasses(undefined, { radius: "lg" })) : "flex flex-col rounded-md bg-transparent")} aria-label={heading}>
+    <button type="button" className={`chat-turn-files-head flex items-center gap-[var(--space-2)] w-full min-h-[var(--control-h)] [@media(pointer:fine)]:min-h-[28px] [@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:touch-manipulation border-0 rounded-md bg-transparent text-text-dim text-meta font-medium text-left cursor-pointer transition-[background-color,color] duration-[var(--dur-fast)] ease-out hover-fine:hover:bg-hover hover-fine:hover:text-text focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[-2px] ${expanded ? "px-[var(--space-2)] py-[var(--space-1)]" : "px-[var(--space-1)] py-0"}`} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
       <FileDiff className="chat-turn-files-icon flex-none w-[var(--fs-sm)] h-[var(--fs-sm)] text-text-dim" aria-hidden="true" />
       <span className="chat-turn-files-title flex-none text-text-strong font-semibold whitespace-nowrap">{heading}</span>
       {!expanded && <span className="chat-turn-files-preview inline-flex items-center gap-[var(--space-1)] flex-1 min-w-0 overflow-hidden" aria-hidden="true">
         {preview.map((file) => {
           const statusLetter = file.action === "write" ? "A" : file.action === "delete" ? "D" : "M";
           const { base } = splitDisplayPath(toolPathLabel(file.path, root));
-          return <span key={file.path} className="chat-turn-file-chip inline-flex items-center gap-[4px] max-w-[13rem] py-[1px] pr-[var(--space-2)] pl-[3px] border-0 rounded-sm bg-[color-mix(in_srgb,var(--bg-elevated)_60%,transparent)] text-text font-mono text-2xs whitespace-nowrap overflow-hidden text-ellipsis [&>span:last-child]:overflow-hidden [&>span:last-child]:text-ellipsis">
+          return <span key={file.path} className="chat-turn-file-chip inline-flex items-center gap-[var(--space-1)] max-w-[13rem] py-[1px] pr-[var(--space-2)] pl-[var(--space-px-3)] border-0 rounded-sm bg-elevated text-text font-mono text-meta whitespace-nowrap overflow-hidden text-ellipsis [&>span:last-child]:overflow-hidden [&>span:last-child]:text-ellipsis">
             <span className={`chat-turn-file-status is-${file.action} flex-none inline-grid place-items-center w-[18px] h-[18px] rounded-sm font-mono text-2xs font-bold ${FILE_STATUS_TONES[file.action] ?? ""}`}>{statusLetter}</span>
             <span>{base}</span>
           </span>;
         })}
-        {extra > 0 && <span className="chat-turn-file-more flex-none text-text-dim font-mono text-2xs">+{extra}</span>}
+        {extra > 0 && <span className="chat-turn-file-more flex-none text-text-dim font-mono text-meta">+{extra}</span>}
       </span>}
       {showTotalStats && <span className={`${WORK_ROW_DIFFSTAT_CLS} ml-auto`} aria-hidden="true">
         {totalAdded > 0 && <span className="diffstat-add text-status-done">+{formatCompactCount(totalAdded)}</span>}
@@ -614,7 +617,7 @@ function TurnFilesSummary({ parts }: { parts: readonly ConversationPart[] }) {
       </span>}
       <span className={`chat-turn-files-caret flex-none inline-flex items-center justify-center w-[var(--fs-md)] h-[var(--fs-md)] text-text-dim [&_svg]:w-full [&_svg]:h-full ${showTotalStats ? "ml-0" : "ml-auto"}`} aria-hidden="true">{expanded ? <ChevronDown /> : <ChevronRight />}</span>
     </button>
-    {expanded && <ul className="chat-turn-files-list flex flex-col m-0 p-[var(--space-1)] list-none gap-[2px]">
+    {expanded && <ul className={cn("chat-turn-files-list flex flex-col m-0 p-[var(--space-1)] list-none gap-[var(--space-half)]", framePanelClasses(undefined, { radius: "lg" }))}>
       {files.map((file) => {
         const statusLetter = file.action === "write" ? "A" : file.action === "delete" ? "D" : "M";
         const label = toolPathLabel(file.path, root);
@@ -626,7 +629,7 @@ function TurnFilesSummary({ parts }: { parts: readonly ConversationPart[] }) {
         const statusCls = `chat-turn-file-status is-${file.action} flex-none inline-grid place-items-center w-[18px] h-[18px] rounded-sm font-mono text-2xs font-bold ${FILE_STATUS_TONES[file.action] ?? ""}`;
         return <li key={file.path} className={`chat-turn-file is-${file.action}`}>
           {open !== null ? (
-            <button type="button" className={`${fileBtnBase} cursor-pointer hover:border-border hover:bg-hover hover:text-text-strong focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]`} aria-label={t("Open {path}", { path: file.path })} title={t("Open {path}", { path: file.path })} onClick={() => open(file.path)}>
+            <button type="button" className={`${fileBtnBase} cursor-pointer hover-fine:hover:bg-hover hover-fine:hover:text-text-strong focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]`} aria-label={t("Open {path}", { path: file.path })} title={t("Open {path}", { path: file.path })} onClick={() => open(file.path)}>
               <span className={statusCls} aria-hidden="true">{statusLetter}</span>
               {pathNode}
               {badge}

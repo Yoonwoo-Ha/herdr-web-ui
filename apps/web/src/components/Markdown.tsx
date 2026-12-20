@@ -1,4 +1,6 @@
 import { Visualization } from "./Visualization.tsx";
+import { badgeClasses } from "./ui/Badge.tsx";
+import { cn } from "./ui/cn.ts";
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { BookOpen, Check, CircleDot, Copy, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Globe, ImageOff, Info, Lightbulb, Maximize2, MessageSquareWarning, OctagonAlert, TriangleAlert, WrapText } from "lucide-react";
 
@@ -49,8 +51,10 @@ const SkillMatcherContext = createContext<SkillMatcher | null>(null);
 export interface InlineImages extends ImageTokens { text: string; open: (mention: ImageMention) => void }
 export const InlineImagesContext = createContext<InlineImages | null>(null);
 
-const IMAGE_CHIP_CLS =
-  "markdown-image-chip inline-block px-[var(--space-2)] border border-solid border-border rounded-pill bg-accent-tint text-text-strong font-mono text-[0.9em] leading-[1.5] whitespace-nowrap";
+const IMAGE_CHIP_CLS = cn(
+  "markdown-image-chip",
+  badgeClasses("[&.markdown-image-chip]:font-mono [&.markdown-image-chip]:text-text-strong align-baseline", { tone: "accent", radius: "pill" }),
+);
 
 /** An image a message names, labelled in its place as Claude Code labels a pasted one. */
 export function ImageChip({ mention, onOpen }: { mention: ImageMention; onOpen?: ((mention: ImageMention) => void) | undefined }) {
@@ -58,7 +62,7 @@ export function ImageChip({ mention, onOpen }: { mention: ImageMention; onOpen?:
   const label = t("[Image #{n}]", { n: mention.n });
   if (onOpen === undefined) return <span className={IMAGE_CHIP_CLS}>{label}</span>;
   // focused first, so the viewer gives the focus back here on close, as a thumbnail does (ChatWork.tsx)
-  return <button type="button" className={`${IMAGE_CHIP_CLS} m-0 [font-weight:inherit] cursor-zoom-in hover:border-accent [@media(pointer:coarse)]:touch-manipulation`} title={t("Open image")} onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); onOpen(mention); }}>{label}</button>;
+  return <button type="button" className={`${IMAGE_CHIP_CLS} m-0 [font-weight:inherit] cursor-zoom-in hover-fine:hover:border-border-hairline-active [@media(pointer:coarse)]:touch-manipulation`} title={t("Open image")} onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); onOpen(mention); }}>{label}</button>;
 }
 
 type Katex = typeof import("katex").default;
@@ -377,7 +381,14 @@ function Inline({ nodes, interactive = true, standalone = false }: { nodes: Inli
       case "link": {
         const meta = linkHasVisibleText(node.children) ? classifyExternalLink(node.href) : null;
         const compact = meta !== null && meta.shortLabel !== null && isBareUrlLink(node.children, node.href);
-        const className = meta === null ? undefined : `markdown-ext-link is-${meta.kind}${compact ? " is-chip inline-flex items-center gap-0 px-[var(--space-2)] border-[length:var(--hairline)] border-solid border-border rounded-sm bg-[color-mix(in_srgb,var(--bg-elevated)_72%,transparent)] text-text-strong font-mono text-[0.87em] no-underline align-baseline transition-[background-color,border-color] duration-[var(--dur-fast)] ease-out hover:bg-hover hover:border-border-strong" : ""}`;
+        const className = meta === null
+          ? undefined
+          : compact
+            ? cn(
+                `markdown-ext-link is-${meta.kind} is-chip`,
+                badgeClasses("[&.is-chip]:gap-0 [&.is-chip]:font-mono [&.is-chip]:text-text-strong no-underline align-baseline transition-colors duration-[var(--dur-fast)] ease-out hover-fine:hover:bg-hover", { tone: "neutral", radius: "sm" }),
+              )
+            : `markdown-ext-link is-${meta.kind}`;
         const title = node.title ?? (compact ? node.href : undefined);
         return <ExternalLink kind="link" key={key} className={className} href={node.href} title={title} onClick={webClick(node.href)}>
           {meta === null ? <Inline nodes={node.children} interactive={false} standalone={standalone} />
@@ -486,7 +497,7 @@ function CodeBlock({ language, value, state }: { language: string; value: string
   const diagram = (plain || grammar === null) && isDiagram(shown);
   return (
     <div className={`markdown-code${wrapped ? " is-wrapped [&_.hl-code]:whitespace-pre-wrap [&_.hl-code]:wrap-anywhere [&_.hl-code_code]:whitespace-pre-wrap [&_.hl-code_code]:wrap-anywhere" : ""} w-full mb-[var(--space-3)] overflow-hidden border-[length:var(--hairline)] border-solid border-border-hairline-active rounded-xl bg-[color-mix(in_srgb,var(--bg-panel)_60%,var(--bg))] bg-clip-padding shadow-[var(--surface-highlight)] [.chat-bubble_&]:bg-panel text-text [&_.hl-note]:select-none [&_.hl-code]:px-[var(--space-4)] [&_.hl-code]:py-[var(--space-3)] [&_.hl-code]:text-sm ${diagram ? DIAGRAM_CODE_CLS : "[&_.hl-code]:leading-[var(--lh-code)] [.chat-compact-text_&_.hl-code]:leading-[var(--lh-base)]"} [.chat-compact-text_&_.hl-code]:text-xs`} ref={block} data-state={state}>
-      <div className="markdown-code-header min-h-[calc(var(--control-h)-var(--space-1))] py-[var(--space-1)] pr-[var(--space-2)] pl-[var(--space-3)] flex items-center justify-between gap-[var(--space-2)] border-b-[length:var(--hairline)] border-b-border-hairline bg-[color-mix(in_srgb,var(--bg-elevated)_60%,var(--bg-panel))] text-text-dim font-mono text-2xs select-none motion-reduce:transition-none">
+      <div className="markdown-code-header min-h-[calc(var(--control-h)-var(--space-1))] py-[var(--space-1)] pr-[var(--space-2)] pl-[var(--space-3)] flex items-center justify-between gap-[var(--space-2)] border-b-[length:var(--hairline)] border-b-border-hairline bg-[color-mix(in_srgb,var(--bg-elevated)_60%,var(--bg-panel))] text-text-dim font-mono text-meta select-none motion-reduce:transition-none">
         <span className="markdown-code-meta inline-flex items-center gap-[var(--space-2)] min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
           <span>{fenceTitle ?? fenceLang}</span>
           {fenceTitle !== null && parsedLang !== "" && parsedLang !== "text" && <span className="markdown-code-lang text-text-dim opacity-75">{parsedLang}</span>}
@@ -496,7 +507,7 @@ function CodeBlock({ language, value, state }: { language: string; value: string
           <button type="button" className={`icon-button markdown-code-wrap${wrapped ? " is-active bg-accent-tint text-accent" : " text-text-dim"} w-[var(--pointer-target)] h-[var(--pointer-target)] min-w-[var(--pointer-target)] rounded-sm [&_svg]:w-[var(--fs-sm)] [&_svg]:h-[var(--fs-sm)]`} aria-pressed={wrapped} onClick={() => setWrapped(!wrapped)} aria-label={t(wrapped ? "Disable line wrap" : "Wrap lines")} title={t(wrapped ? "Disable line wrap" : "Wrap lines")}>
             <WrapText aria-hidden="true" />
           </button>
-          <button type="button" className={`icon-button markdown-code-copy${copied ? " is-copied text-status-done" : " text-text-dim"} w-auto h-[var(--pointer-target)] min-w-[var(--pointer-target)] px-[var(--space-2)] gap-[var(--space-1)] rounded-sm font-ui text-2xs font-medium [&_svg]:w-[var(--fs-sm)] [&_svg]:h-[var(--fs-sm)] [@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:w-[var(--touch-target)] [@media(pointer:coarse)]:touch-manipulation`} onClick={() => void copy()} aria-label={t(copied ? "Code copied" : "Copy code")} title={t(copied ? "Code copied" : "Copy code")}>
+          <button type="button" className={`icon-button markdown-code-copy${copied ? " is-copied text-status-done" : " text-text-dim"} w-auto h-[var(--pointer-target)] min-w-[var(--pointer-target)] px-[var(--space-2)] gap-[var(--space-1)] rounded-sm font-ui text-meta font-medium [&_svg]:w-[var(--fs-sm)] [&_svg]:h-[var(--fs-sm)] [@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:w-[var(--touch-target)] [@media(pointer:coarse)]:touch-manipulation`} onClick={() => void copy()} aria-label={t(copied ? "Code copied" : "Copy code")} title={t(copied ? "Code copied" : "Copy code")}>
             {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
             <span className="markdown-code-copy-label inline [@media(pointer:coarse)]:hidden" aria-hidden="true">{t(copied ? "Copied" : "Copy")}</span>
           </button>
@@ -537,20 +548,20 @@ function TableBlock({ block }: { block: Extract<MarkdownBlock, { type: "table" }
     setCopied(format);
     window.setTimeout(() => setCopied((current) => current === format ? null : current), 1500);
   };
-  const copyBtnBase = "markdown-table-copy inline-flex items-center gap-[var(--space-1)] min-h-[var(--pointer-target)] px-[var(--space-2)] border-[length:var(--hairline)] border-solid rounded-sm bg-panel font-ui text-2xs font-medium cursor-pointer [&_svg]:w-[var(--fs-xs)] [&_svg]:h-[var(--fs-xs)] hover:border-border-strong hover:bg-hover hover:text-text-strong";
+  const copyBtnBase = "icon-button markdown-table-copy w-auto h-[var(--pointer-target)] min-w-[var(--pointer-target)] px-[var(--space-2)] gap-[var(--space-1)] border-0 bg-transparent rounded-sm font-ui text-meta font-medium [&_svg]:w-[var(--icon-size-xs)] [&_svg]:h-[var(--icon-size-xs)] [@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:touch-manipulation";
   return (
     <div className="markdown-table-card group/table w-full mb-[var(--space-3)]">
-      <div className="markdown-table-wrap w-full mb-0 [.markdown-list_&]:my-[var(--space-1)] overflow-x-auto">
+      <div className="markdown-table-wrap w-full mb-0 [.markdown-list_&]:my-[var(--space-1)] overflow-x-auto overflow-y-hidden rounded-lg border [border-width:var(--hairline)] border-border-hairline bg-surface-frame-panel bg-clip-padding [&_thead_th]:bg-surface-well [&_tbody_tr:last-child_td]:border-b-0">
         <table><thead><tr>{header.map((cell, cellIndex) => <th key={cellIndex}><Inline nodes={cell} /></th>)}</tr></thead>
           <tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex}><Inline nodes={cell} /></td>)}</tr>)}</tbody>
         </table>
       </div>
       <div className="markdown-table-bar flex items-center justify-end gap-[var(--space-1)] mt-[var(--space-1)] opacity-0 transition-opacity duration-[var(--dur-fast)] ease-out select-none group-focus-within/table:opacity-100 group-hover/table:opacity-100 [@media(pointer:coarse)]:opacity-100">
-        <button type="button" className={`${copyBtnBase}${copied === "md" ? " is-copied border-status-done text-status-done" : " border-border text-text-dim"}`} onClick={() => void copy("md")} aria-label={t("Copy table as Markdown")} title={t("Copy table as Markdown")}>
+        <button type="button" className={`${copyBtnBase}${copied === "md" ? " is-copied text-status-done" : " text-text-dim"}`} onClick={() => void copy("md")} aria-label={t("Copy table as Markdown")} title={t("Copy table as Markdown")}>
           {copied === "md" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
           <span>{copied === "md" ? t("Copied") : "MD"}</span>
         </button>
-        <button type="button" className={`${copyBtnBase}${copied === "csv" ? " is-copied border-status-done text-status-done" : " border-border text-text-dim"}`} onClick={() => void copy("csv")} aria-label={t("Copy table as CSV")} title={t("Copy table as CSV")}>
+        <button type="button" className={`${copyBtnBase}${copied === "csv" ? " is-copied text-status-done" : " text-text-dim"}`} onClick={() => void copy("csv")} aria-label={t("Copy table as CSV")} title={t("Copy table as CSV")}>
           {copied === "csv" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
           <span>{copied === "csv" ? t("Copied") : "CSV"}</span>
         </button>
@@ -603,7 +614,7 @@ function ExternalLinkIcon({ kind }: { kind: ExternalLinkKind }) {
     : kind === "gitlab-mr" ? <GitMerge aria-hidden="true" />
     : kind === "gitlab" || kind === "git" ? <GitBranch aria-hidden="true" />
     : <Globe aria-hidden="true" />;
-  return <span className={`markdown-link-icon is-${kind} inline-block w-[0.9em] h-[0.9em] me-[0.28em] align-[-0.14em] [.is-chip_&]:align-[0] [&_svg]:block [&_svg]:w-full [&_svg]:h-full ${LINK_ICON_TONES[kind] ?? "text-text-dim"}`} aria-hidden="true">{glyph}</span>;
+  return <span className={`markdown-link-icon is-${kind} inline-block w-[0.9em] h-[0.9em] me-[0.28em] align-[-0.14em] [.is-chip_&]:w-[var(--icon-size-xs)] [.is-chip_&]:h-[var(--icon-size-xs)] [.is-chip_&]:align-[0] [&_svg]:block [&_svg]:w-full [&_svg]:h-full ${LINK_ICON_TONES[kind] ?? "text-text-dim"}`} aria-hidden="true">{glyph}</span>;
 }
 
 const ALERT_ICONS: Record<MarkdownAlertKind, typeof Info> = {
@@ -641,8 +652,8 @@ function BlockquoteBlock({ blocks }: { blocks: MarkdownBlock[] }) {
     : alert.kind === "warning" ? t("Warning")
     : t("Caution");
   return (
-    <div role="note" className={`markdown-alert is-${alert.kind} mb-[var(--space-3)] px-[var(--space-3)] py-[var(--space-2)] border-l-2 rounded-r-md [&>:last-child]:mb-0 ${ALERT_BOX_TONES[alert.kind]}`} data-markdown-alert={alert.kind}>
-      <p className={`markdown-alert-title flex items-center gap-[6px] m-0 mb-[var(--space-1)] text-xs font-semibold [&_svg]:flex-none [&_svg]:w-[14px] [&_svg]:h-[14px] ${ALERT_TITLE_TONES[alert.kind]}`}><Icon aria-hidden="true" /><span>{label}</span></p>
+    <div role="note" className={`markdown-alert is-${alert.kind} mb-[var(--space-3)] px-[var(--space-3)] py-[var(--space-2)] border-l-[length:var(--rail-w)] rounded-r-md [&>:last-child]:mb-0 ${ALERT_BOX_TONES[alert.kind]}`} data-markdown-alert={alert.kind}>
+      <p className={`markdown-alert-title flex items-center gap-[var(--space-1-5)] m-0 mb-[var(--space-1)] text-meta font-semibold [&_svg]:flex-none [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)] ${ALERT_TITLE_TONES[alert.kind]}`}><Icon aria-hidden="true" /><span>{label}</span></p>
       {alert.blocks.length > 0 && <Blocks blocks={alert.blocks} />}
     </div>
   );

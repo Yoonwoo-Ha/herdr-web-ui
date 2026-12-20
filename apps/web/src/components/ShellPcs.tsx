@@ -199,8 +199,8 @@ export function ShellPcs({ pcs, status, accountOff, accountAnswers, recheck, tai
               {why?.title !== text && <span>{text}</span>}
               {why !== null && why.title !== text && <span aria-hidden="true">·</span>}
               {why !== null && <span className="shell-pc-reason min-w-0 truncate" title={why.copy}>{why.title}</span>}
-              {actions.recheck && <button type="button" className="btn shell-pc-check min-h-[var(--touch-target)] px-3 text-sm" aria-busy={checking || undefined} onClick={() => recheck(pc.server_id)}>{t("Check again")}</button>}
-              {word === "removed" && addBack?.(pc.server_id) !== undefined && <button type="button" className="btn shell-pc-check min-h-[var(--touch-target)] px-3 text-sm" onClick={addBack(pc.server_id)}>{t("Add back")}</button>}
+              {actions.recheck && <button type="button" className="btn shell-pc-check min-h-[var(--control-h)] pointer-coarse:min-h-[var(--touch-target)] px-3 text-sm" aria-busy={checking || undefined} onClick={() => recheck(pc.server_id)}>{t("Check again")}</button>}
+              {word === "removed" && addBack?.(pc.server_id) !== undefined && <button type="button" className="btn shell-pc-check min-h-[var(--control-h)] pointer-coarse:min-h-[var(--touch-target)] px-3 text-sm" onClick={addBack(pc.server_id)}>{t("Add back")}</button>}
             </span>
           </li>
         );

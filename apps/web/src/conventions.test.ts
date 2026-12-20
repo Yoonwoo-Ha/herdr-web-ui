@@ -663,3 +663,53 @@ describe("herdr focus", () => {
       `These files no longer name focusPane: remove them from USERS in ${web}/conventions.test.ts.`);
   });
 });
+
+describe("design system drift ratchets", () => {
+  const prodTsx = under([web], "**/*.tsx").filter((name) => !/\.test\.|\.fixture\./.test(name));
+  const prodCss = under([web], "**/*.css").filter((name) => name !== `${web}/styles.css` && name !== `${web}/tailwind.css`);
+  const RAW_PALETTE = /\b(?:bg|text|border)-(?:red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone|black|white)(?:-[0-9]{2,3})?(?:\/[0-9]+)?\b/g;
+
+  it("uses scaled type tokens and radius tokens in production TSX (no raw text-[Npx], rounded-[Npx], or rounded-full)", () => {
+    const offenders: string[] = [];
+    for (const file of prodTsx) {
+      const code = stripComments(read(file));
+      for (const match of code.matchAll(/\btext-\[[0-9.]+px\]|\brounded-\[[0-9.]+px\]|\brounded-full\b/g)) {
+        offenders.push(`${file}:${lineOf(code, match.index)}: ${match[0]}`);
+      }
+    }
+    fail(offenders, "Use DESIGN.md scale tokens (text-meta, text-xs, text-2xs, rounded-pill, rounded-xs..2xl) so interface font scaling and radii stay consistent across every theme.");
+  });
+
+  it("uses Ovis theme tokens instead of raw Tailwind palette colors in production TSX", () => {
+    const offenders: string[] = [];
+    for (const file of prodTsx) {
+      const code = stripComments(read(file));
+      for (const match of code.matchAll(RAW_PALETTE)) {
+        offenders.push(`${file}:${lineOf(code, match.index)}: ${match[0]}`);
+      }
+    }
+    fail(offenders, "Use semantic Ovis theme tokens (var(--status-*), var(--notice-tint), var(--syntax-meta), var(--bg-*), etc.) so every built-in and imported palette keeps WCAG contrast.");
+  });
+
+  it("avoids unstepped animate-spin utilities and legacy shadow-pop double rings", () => {
+    const spinOffenders: string[] = [];
+    const shadowOffenders: string[] = [];
+    for (const file of prodTsx) {
+      const code = stripComments(read(file));
+      for (const match of code.matchAll(/\banimate-spin\b/g)) {
+        spinOffenders.push(`${file}:${lineOf(code, match.index)}`);
+      }
+      for (const match of code.matchAll(/\bshadow-pop\b/g)) {
+        shadowOffenders.push(`${file}:${lineOf(code, match.index)}`);
+      }
+    }
+    for (const file of prodCss) {
+      const css = stripComments(read(file));
+      for (const match of css.matchAll(/var\(--shadow-pop\)/g)) {
+        shadowOffenders.push(`${file}:${lineOf(css, match.index)}`);
+      }
+    }
+    fail(spinOffenders, "Wrap spinning icons in an HTML box using stepped --dur-spin and motion-reduce:animate-none (DESIGN.md §6), never raw animate-spin on an SVG element.");
+    fail(shadowOffenders, "Use --shadow-menu or --shadow-dialog paired with a single --border-hairline-active border instead of --shadow-pop (which bakes in an extra 1px border ring).");
+  });
+});

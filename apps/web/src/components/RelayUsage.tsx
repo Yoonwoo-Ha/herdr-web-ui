@@ -7,8 +7,8 @@ import { useRelayUsage } from "../lib/useRelayUsage.ts";
 import { formatRelayBytes } from "./AccountSection.tsx";
 import { matchesSettingsQuery, SettingsGroup, SettingsQuery } from "./SettingsControls.tsx";
 
-const NUMBER_HEAD = "min-w-16 p-0 ps-3 text-end font-normal";
-const NUMBER_CELL = "p-0 py-1 ps-3 text-end text-sm text-text whitespace-nowrap";
+const NUMBER_HEAD = "min-w-16 p-0 pb-1.5 ps-3 text-end font-medium";
+const NUMBER_CELL = "p-0 py-1.5 ps-3 text-end text-sm font-medium text-text whitespace-nowrap";
 
 /** One PC's sums, drawn only once that PC said it passed something through the relay. */
 function PcRelayUsage({ machine }: { machine: Machine }) {
@@ -23,21 +23,21 @@ function PcRelayUsage({ machine }: { machine: Machine }) {
   return (
     <div className="settings-item relay-usage-pc" data-machine={machine.id}>
       <table className="w-full border-collapse tabular-nums">
-        <caption className="pb-1 text-start">
+        <caption className="pb-2 text-start">
           <span className="settings-label">{machine.name}</span>
           {machine.kind === "local" && <span className="devices-kind is-self">{t("This PC")}</span>}
         </caption>
-        <thead>
-          <tr className="text-xs text-text-dim">
-            <td className="p-0" />
+        <thead className="border-b border-border-hairline">
+          <tr className="text-meta font-medium text-text-dim">
+            <td className="p-0 pb-1.5" />
             <th scope="col" className={NUMBER_HEAD}>{t("Sent|relay data")}</th>
             <th scope="col" className={NUMBER_HEAD}>{t("Received|relay data")}</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody className="divide-y divide-border-hairline">
           {sums.map(({ label, sum }) => (
             <tr key={label}>
-              <th scope="row" className="w-full p-0 py-1 text-start text-xs font-normal text-text-dim">{label}</th>
+              <th scope="row" className="w-full p-0 py-1.5 pe-2 text-start text-meta font-normal text-text-dim">{label}</th>
               <td className={NUMBER_CELL}>{formatRelayBytes(sum.sent)}</td>
               <td className={NUMBER_CELL}>{formatRelayBytes(sum.received)}</td>
             </tr>

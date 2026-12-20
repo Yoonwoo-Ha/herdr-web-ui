@@ -5,7 +5,7 @@ import type { AgentStatus, ConversationMetadata } from "../../../../packages/pro
 import { composerModelDraw, composerStatusWord } from "../lib/compose.ts";
 import { useT } from "../lib/i18n.ts";
 import type { Settings } from "../lib/settings-model.ts";
-import { composerUsage, formatPercent, formatResetIn, HIGH_PERCENT, isCurrent, meterPercent, meterText, planForPane, recordedNote, resetSinceReadText, startedOver, statusWindows, usageName, useUsage, windowLabel } from "../lib/usage.ts";
+import { composerUsage, formatPercent, formatResetIn, HIGH_PERCENT, isCurrent, meterPercent, meterText, planForPane, recordedNote, resetSinceReadText, startedOver, statusWindows, usageName, useUsage, WARN_PERCENT, windowLabel } from "../lib/usage.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import {
   COMPOSER_MODEL_ID_CLS,
@@ -202,8 +202,12 @@ export function ComposerStatusRow({
           {metadata?.context && <ContextRing context={metadata.context} pressable={mobile} />}
           {usage !== undefined && isCurrent(usage) && usageActiveLimit !== undefined && <span
             className={cn(
-              "composer-usage flex-none text-xs",
-              usageActiveLimit.used_percent >= HIGH_PERCENT ? "is-high text-status-blocked" : "text-text-dim",
+              "composer-usage flex-none text-xs tabular-nums",
+              usageActiveLimit.used_percent >= HIGH_PERCENT
+                ? "is-high text-status-blocked"
+                : usageActiveLimit.used_percent >= WARN_PERCENT
+                  ? "is-warn text-notice"
+                  : "text-text-dim",
               usage.recorded && "is-recorded underline decoration-dotted underline-offset-[3px]",
             )}
             title={`${usageTitleHead}${usageRecorded ? `\n${usageRecorded.join("\n")}` : ""}\n${usageDetail}`}

@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 
-import "./LanExposureNotice.css";
+import "./UpdateControls.css";
 
 import type { StoppedSession, StoppedSessionsOutcome } from "../../../../packages/protocol/stopped-sessions.ts";
 import { agentDisplayName } from "../../../../packages/protocol/agent-names.ts";
@@ -66,7 +66,7 @@ export function StoppedSessionsNotice({ api, pcName }: { api: StoppedSessionsApi
     <div className="update-notice is-line is-warning" role="status" data-testid="stopped-sessions">
       <span>{count === 0 ? said : count === 1 ? t("1 agent session was stopped by the restart.") : t("{count} agent sessions were stopped by the restart.", { count })}</span>
       {count > 0 && (
-        <div className="lan-exposure-actions">
+        <div className="notice-actions">
           <button type="button" className="btn" disabled={busy} onClick={() => void all("restore")}>{busy ? t("Restoring…") : t("Restore all")}</button>
           <button type="button" className="btn btn-ghost" disabled={busy} aria-expanded={choosing} onClick={() => setChoosing((open) => !open)}>{t("Choose…|stopped sessions")}</button>
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void all("dismiss")}>{t("Not now")}</button>

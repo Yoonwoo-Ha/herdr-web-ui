@@ -28,7 +28,7 @@ const PAIRED_CLS = "setup-paired inline-flex items-center gap-[var(--space-1)] t
 const RELAY_STATE_CLS = "setup-phone-relay-state inline-flex items-center gap-[var(--space-2)] [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)]";
 const QR_ADDRESS_CLS = "setup-qr-address flex items-center gap-[var(--space-1)] min-w-0 [&_code]:[overflow-wrap:anywhere] [&_code]:text-text-strong [&_code]:font-mono [&_code]:text-sm";
 const PATH_HEAD_CLS = "setup-path-head flex items-center gap-[var(--space-2)] text-text-strong text-md font-semibold";
-const PATH_NUM_CLS = "setup-path-num inline-grid flex-none place-items-center w-5 h-5 rounded-full bg-accent-tint text-accent text-xs";
+const PATH_NUM_CLS = "setup-path-num inline-grid flex-none place-items-center w-5 h-5 rounded-pill bg-accent-tint text-accent text-meta";
 
 const PAIRING_POLL_MS = 3000;
 
@@ -297,7 +297,7 @@ function PhoneQr({ auth, onOpenSettings, onPaired, onPhonePaired, given, large =
   return (
     <div className="setup-phone-qr flex flex-wrap items-center gap-[var(--space-4)] p-[var(--space-4)] border border-border rounded-md bg-panel">
       <QrCode value={value} label={code === null ? t("Open this address on your phone") : t("QR code that pairs a phone with code {code}", { code: code.code })} size={136} />
-      <div className="setup-phone-qr-text flex flex-1 flex-col gap-[var(--space-1)] min-w-0 text-text-dim text-sm [&_code]:[overflow-wrap:anywhere] [&_code]:text-text-strong [&_code]:font-mono [&_strong]:text-text-strong [&_strong]:font-mono [&_strong]:tracking-[0.1em]">
+      <div className="setup-phone-qr-text flex flex-1 flex-col gap-[var(--space-1)] min-w-0 text-text-dim text-sm [&_code]:[overflow-wrap:anywhere] [&_code]:text-text-strong [&_code]:font-mono [&_strong]:text-text-strong [&_strong]:font-mono [&_strong]:tracking-[var(--tracking-code)]">
         {paired !== null && <span className={PAIRED_CLS} role="status"><Check aria-hidden="true" />{t("Paired: {name}.", { name: paired })}</span>}
         {pairedHere && <span className={PAIRED_CLS} role="status"><Check aria-hidden="true" />{t("This browser is connected first.")}</span>}
         {failure !== null && <span className={ERROR_CLS} role="alert">{failure}</span>}
@@ -341,7 +341,7 @@ function QrPanel({ value, label, address, scanLine, children }: { value: string;
   return (
     <div className="setup-qr-panel flex items-start gap-[var(--space-4)] max-[640px]:flex-wrap [&>.qr]:flex-none">
       <QrCode value={value} label={label} size={168} />
-      <div className="setup-qr-panel-text flex flex-[1_1_12em] flex-col gap-[var(--space-2)] min-w-0 text-text-dim text-sm [&_strong]:text-text-strong [&_strong]:font-mono [&_strong]:tracking-[0.1em]">
+      <div className="setup-qr-panel-text flex flex-[1_1_12em] flex-col gap-[var(--space-2)] min-w-0 text-text-dim text-sm [&_strong]:text-text-strong [&_strong]:font-mono [&_strong]:tracking-[var(--tracking-code)]">
         <p className="setup-qr-scan m-0 text-text text-md">{scanLine ?? t("Scan with your phone's camera.")}</p>
         <div className={QR_ADDRESS_CLS}>
           <code>{address}</code>
@@ -504,7 +504,7 @@ export function PhonePanel(props: MethodProps) {
         </li>
         <li className="flex flex-col gap-[var(--space-2)]">
           <span className={PATH_HEAD_CLS} id="setup-path-ways"><span className={PATH_NUM_CLS} aria-hidden="true">2</span>{t("Pick how to connect")}</span>
-          <UiTabsList aria-labelledby="setup-path-ways" className="setup-path-tabs gap-[var(--space-1)] border-b border-border max-[640px]:grid max-[640px]:grid-cols-3">
+          <UiTabsList aria-labelledby="setup-path-ways" className="setup-path-tabs gap-[var(--space-1)] border-b border-border-hairline max-[640px]:grid max-[640px]:grid-cols-3">
             {facts.map((fact) => (
               <UiTabsTab
                 key={fact.id}
@@ -515,7 +515,7 @@ export function PhonePanel(props: MethodProps) {
                 onKeyDown={(event) => { if (relayBusy && (event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "Home" || event.key === "End")) event.preventDefault(); }}
                 onClick={() => { if (!relayBusy && store !== null) setStore(null); }}
               >
-                {fact.icon}<span>{fact.name}</span>{fact.recommended && <span className="setup-badge py-0 px-[var(--space-1)] rounded-sm bg-accent-tint text-accent text-xs font-medium">{t("Recommended")}</span>}
+                {fact.icon}<span>{fact.name}</span>{fact.recommended && <span className="setup-badge py-0 px-[var(--space-1)] rounded-sm bg-accent-tint text-accent text-meta font-medium">{t("Recommended")}</span>}
               </UiTabsTab>
             ))}
           </UiTabsList>
@@ -523,7 +523,7 @@ export function PhonePanel(props: MethodProps) {
         </li>
         <li className="flex flex-col gap-[var(--space-2)]">
           <span className={PATH_HEAD_CLS}><span className={PATH_NUM_CLS} aria-hidden="true">3</span>{t("Scan with your phone")}</span>
-          <div id="setup-path-panel" className="setup-method-area pt-[var(--space-3)] border-t border-border [&>.setup-muted]:m-0 [&>.setup-note]:m-0" ref={area}>
+          <div id="setup-path-panel" className="setup-method-area pt-[var(--space-1)] [&>.setup-muted]:m-0 [&>.setup-note]:m-0" ref={area}>
             {store !== null && <StoreQr store={store} />}
             {/* a way once opened stays mounted while hidden: going back to it asks for no new code (one only on New code) */}
             {facts.map((fact) => (
