@@ -5,8 +5,6 @@ import { act, createElement } from "react";
 import { bounded } from "../../../host/relay/test-helpers.ts";
 import { exportPublicKey, generateKeyPair } from "../../../../packages/mux/relay-e2ee.ts";
 import { deriveServerId } from "../../../../packages/crypto/relay-server-proof.ts";
-import { useDesktopKeyPcs, type KeyPcsDeps } from "../lib/account/desktopPcs.ts";
-import { desktopSignedIn } from "../lib/account/desktopSignedIn.test-helpers.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import type { RelayDevice, RelayDeviceStore } from "../lib/relay/device.ts";
 import type { AccountOtherPc } from "../lib/relay/otherPcs.ts";
@@ -45,14 +43,6 @@ function heldCheck() {
 
 type Held = ReturnType<typeof heldCheck>;
 
-/** The desktop app's list: the account read through its own sign-in key, as useDesktopKeyPcs lists and checks it. */
-async function desktopList(held: Held, off: boolean): Promise<void> {
-  const { deps } = await desktopSignedIn("parity-desk", "fresh");
-  const load = async (): Promise<KeyPcsDeps> => ({ ...deps, openable: () => [{ ...office, ...(off ? { off: true as const } : {}) }], check: held.check });
-  function Desktop() { return createElement(ShellPcs, useDesktopKeyPcs("links", true, load)); }
-  await page!.render(createElement(SettingsProvider, null, createElement(Desktop)));
-}
-
 /** The sidebar's own pairings (none here) and sweep, its checks answered by `check`. */
 function hostedLoad(check: (target: ProbeTarget) => Promise<PcFinding>): () => Promise<ShellPcsDeps> {
   const nothingSaved: RelayDeviceStore = {
@@ -75,8 +65,6 @@ async function hostedList(held: Held, off: boolean): Promise<void> {
   await renderHosted(hostedLoad(async (target) => held.check(target)), [accountRow(office, off)]);
 }
 
-const surfaces = { desktop: desktopList, hosted: hostedList } as const;
-
 const row = () => page!.container.querySelector(`a[href="/s/${office.server_id}/"]`)?.closest("li") ?? null;
 const said = () => ({ state: row()?.getAttribute("data-pc-state") ?? null, checkAgain: row()?.querySelector("button.shell-pc-check") !== null && row() !== null });
 
@@ -89,29 +77,27 @@ const cases: readonly (readonly [string, PcFinding, boolean, { readonly state: s
   ["the relay turned this device away", { kind: "offline", reason: "refused", at: 1 }, false, { state: "failed", checkAgain: true }],
 ];
 
-for (const [name, list] of Object.entries(surfaces)) {
-  it.each(cases)(`the ${name} list says what every list says of an account PC when %s`, async (_, found, off, expected) => {
-    page = openPage();
-    const held = heldCheck();
-    await list(held, off);
-    await held.asked;
-    await act(async () => { held.answer(found); });
-    await act(async () => {});
-    // The hosted sweep retains no negative finding on the first path failure. Its next one publishes the failure.
-    if (name === "hosted" && expected.state === "failed") {
-      expect(said()).toEqual({ state: "unknown", checkAgain: true });
-      await act(async () => { row()!.querySelector<HTMLButtonElement>(".shell-pc-check")!.click(); });
-      expect(held.checks()).toBe(2);
-      await act(async () => { held.answer(found); });
-    }
-    expect(said()).toEqual(expected);
-  });
-}
-
-it.each(Object.entries(surfaces))("the %s list checks an account PC again on Check again, and keeps its row", async (_, list) => {
+it.each(cases)("the hosted list says what every list says of an account PC when %s", async (_, found, off, expected) => {
   page = openPage();
   const held = heldCheck();
-  await list(held, false);
+  await hostedList(held, off);
+  await held.asked;
+  await act(async () => { held.answer(found); });
+  await act(async () => {});
+  // The hosted sweep retains no negative finding on the first path failure. Its next one publishes the failure.
+  if (expected.state === "failed") {
+    expect(said()).toEqual({ state: "unknown", checkAgain: true });
+    await act(async () => { row()!.querySelector<HTMLButtonElement>(".shell-pc-check")!.click(); });
+    expect(held.checks()).toBe(2);
+    await act(async () => { held.answer(found); });
+  }
+  expect(said()).toEqual(expected);
+});
+
+it("the hosted list checks an account PC again on Check again, and keeps its row", async () => {
+  page = openPage();
+  const held = heldCheck();
+  await hostedList(held, false);
   await held.asked;
   await act(async () => { held.answer({ kind: "offline", reason: "relay", at: 1 }); });
   await act(async () => {});

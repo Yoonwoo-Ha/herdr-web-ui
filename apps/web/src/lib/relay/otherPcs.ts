@@ -69,7 +69,15 @@ export interface OtherPcCandidate {
   /** the last finished check's finding object: a failed open is tried again only after a newer one that answered */
   readonly check?: { readonly kind: string } | undefined;
   /** On a PC-served page only this browser sign-in and this verified directory route can open the row. */
-  readonly browser?: { readonly account: string; readonly signInId: string; readonly serverPublicKey: string; readonly pairedAt?: string; readonly deviceId?: string };
+  readonly browser?: { readonly account: string; readonly signInId: string; readonly serverPublicKey: string };
+  /** A browser-saved pairing in IndexedDB (migrated from legacy host relay-pcs or paired directly), opened without an account. */
+  readonly saved?: {
+    readonly deviceId?: string;
+    readonly publicSpki?: string;
+    readonly relay?: string;
+    readonly serverPublicKey: string;
+    readonly direct?: readonly string[] | undefined;
+  };
 }
 
 /**
@@ -358,14 +366,25 @@ export class OtherPcs {
 
   /** The PCs this device may list as trees: the front page's off ones stay its links, as do ones that failed to open. */
   setCandidates(candidates: readonly OtherPcCandidate[]): void {
-    // Never carry a browser's transport, retry or cached terminal roster across sign-ins or unlisting.
+    const sameSaved = (a: OtherPcCandidate["saved"], b: OtherPcCandidate["saved"]): boolean => {
+      if (a === undefined && b === undefined) return true;
+      if (a === undefined || b === undefined) return false;
+      return a.deviceId === b.deviceId && a.publicSpki === b.publicSpki
+        && a.serverPublicKey === b.serverPublicKey && a.relay === b.relay;
+    };
+    // Never carry a browser's transport, retry or cached terminal roster across sign-ins, unlisting,
+    // or removal/replacement of a saved pairing (including a saved fallback beneath an account candidate).
     for (const prior of this.candidates) {
-      if (!prior.browser) continue;
+      if (!prior.browser && !prior.saved) continue;
       const next = candidates.find(pc => pc.server_id === prior.server_id);
-      if (next?.browser?.signInId === prior.browser.signInId && next.browser.account === prior.browser.account
-        && next.browser.serverPublicKey === prior.browser.serverPublicKey && next.browser.pairedAt === prior.browser.pairedAt
-        && next.browser.deviceId === prior.browser.deviceId && next.relay === prior.relay) continue;
+      const browserSame = prior.browser === undefined
+        ? next?.browser === undefined
+        : next?.browser?.signInId === prior.browser.signInId && next.browser.account === prior.browser.account
+          && next.browser.serverPublicKey === prior.browser.serverPublicKey && next.relay === prior.relay;
       const id = otherPcId(prior.server_id);
+      const savedSame = sameSaved(prior.saved, next?.saved);
+      const liveAccountWithoutSaved = prior.saved === undefined && this.connections.get(id)?.transport !== undefined;
+      if (browserSame && (savedSame || liveAccountWithoutSaved)) continue;
       this.lastSelf.delete(id);
       this.herdrOf.delete(id);
       this.watched.delete(id);
@@ -476,7 +495,7 @@ export class OtherPcs {
       // a changed security offer is final, never tried again by a timer (DESIGN 2.3, the guard on 4012)
       // a refusal for a changed offer is recorded for every opener, whoever's open said it (pcRefusals)
       if (error instanceof SecurityOfferChangedError) refusePc(serverId, error);
-      const wait = fatal || pcRefusal(serverId) !== undefined ? undefined : pcRetryDelay("page", retry.count);
+      const wait = fatal || pcRefusal(serverId) !== undefined ? undefined : pcRetryDelay(retry.count);
       if (wait !== undefined) {
         retry.count += 1;
         retry.cancel = this.deps.setTimeout(() => { retry.cancel = null; this.reconcile(); }, wait);
@@ -595,8 +614,8 @@ export class OtherPcs {
   }
 
   private publish(): void {
-    // Hosted pages fall back to their link on failure. A PC-served page keeps its retry in the same tree.
-    const rows = this.candidates.filter((candidate) => candidate.browser || this.listed(otherPcId(candidate.server_id))).map((candidate): Machine => {
+    // Hosted pages fall back to their link on failure. A PC-served page keeps retry and removal on the same tree (both account and saved pairings).
+    const rows = this.candidates.filter((candidate) => candidate.browser || candidate.saved || this.listed(otherPcId(candidate.server_id))).map((candidate): Machine => {
       const id = otherPcId(candidate.server_id);
       const connection = this.connections.get(id);
       const self = connection?.self ?? this.lastSelf.get(id) ?? null;
@@ -630,7 +649,7 @@ export class OtherPcs {
 
   /** a newer answer offers a failed PC again, but not one only a kept removal failed: nothing opens that by itself */
   private reoffers(serverId: string, newer: boolean): boolean {
-    return !this.kept.has(serverId) && pcRefusal(serverId) === undefined && reofferOnEvidence("page", this.failedWhy.get(serverId), newer);
+    return !this.kept.has(serverId) && pcRefusal(serverId) === undefined && reofferOnEvidence(this.failedWhy.get(serverId), newer);
   }
 
   /** Forgets that `serverId` failed (a newer check answered, the account was read again, Check again): whether it had. */
@@ -867,7 +886,6 @@ export function routedTransport(base: Transport, pcs: Pick<OtherPcs, "transportO
     get route() { return base.route; },
     get unreached() { return base.unreached; },
     get security() { return base.security; },
-    ...(base.acknowledgeNotice ? { acknowledgeNotice: (security: Transport["security"]) => base.acknowledgeNotice!(security) } : {}),
     ...(base.onRouteChange ? { onRouteChange: (listener: () => void) => base.onRouteChange!(listener) } : {}),
     ...(base.reconnectNow ? { reconnectNow: () => base.reconnectNow?.() } : {}),
     fetch(input, init) {

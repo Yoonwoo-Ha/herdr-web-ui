@@ -76,7 +76,7 @@ else console.log(JSON.stringify({ root: import.meta.dir, command, rest, config: 
 }
 
 /**
- * apps/cli/plugin-link-answers.ts, as a stand-in: the code that asks about the device that adds the PC. `new` tells a line
+ * scripts/plugin-link.ts, as a stand-in: the marker that tells older installers this release checks answers. `new` tells a line
  * typed ahead from an answer, by the function install.sh knows such a release by; `old` is v0.5.2's, which asks
  * [y/N] and takes the next line the terminal hands it (the words are its own).
  */
@@ -706,7 +706,7 @@ describe.skipIf(platform() === "win32")("the ovis launcher install.sh writes", (
     expect(stale.addCalls()).toEqual([]);
     // the word in a comment is not the function
     expect(readerScript("old")).toContain("answerOf");
-    expect(readFileSync(join(ROOT, "apps", "cli", "plugin-link-answers.ts"), "utf8")).toContain("\nexport function answerOf(");
+    expect(readFileSync(join(ROOT, "scripts", "plugin-link.ts"), "utf8")).toContain("export function answerOf");
   });
 
   // the checkout's script hands the add on to the release that runs, which Settings → Updates may have moved either way

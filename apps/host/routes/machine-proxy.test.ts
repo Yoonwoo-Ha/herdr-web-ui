@@ -510,7 +510,6 @@ it("has no watching device hurry a disconnected PC's reconnect for its roster, n
     retryNow: (id: string) => { retried.push(id); },
     verifySourceBoot: async (id: string) => { verified.push(id); return { refused: "unverified" }; },
     list: () => [],
-    ownWindowDrives: () => false,
     trackTerminal: () => () => undefined,
   } as unknown as MachineManager;
   const roster = "http://127.0.0.1/api/machines/pc1/session";

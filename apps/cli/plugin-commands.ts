@@ -14,7 +14,7 @@ import { discardTyped } from "../../scripts/libc.ts";
 import { accountServiceOrigin, DEFAULT_ACCOUNT_SERVICE } from "../host/routes/static.ts";
 import { APP_STATE_DIR, env, GIVEN_STATE_DIR, GIVEN_STATE_DIR_VARIABLE, machineProfile, origin, pluginFile, port, ROOT } from "./plugin-context.ts";
 import { health, notRunning, ownerFetch, serverDoor, serverFetch } from "./plugin-server.ts";
-import { link, pair, pairingParts, profileRelayOnly } from "./plugin-pair.ts";
+import { link, pair, pairingParts, pairWithRelay, profileRelayOnly } from "./plugin-pair.ts";
 
 /**
  * Runs the release Settings → Updates installed (its apps/cli/plugin.ts, `active`) with `args` in this terminal, and gives
@@ -102,12 +102,34 @@ export async function linkCommand(args: readonly string[]): Promise<number> {
     ...linkSettings(env),
     out: (text) => process.stdout.write(text),
     lines: console[Symbol.asyncIterator](),
-    // a pipe, a file or a closed stdin approves nothing, whatever it carries and whenever (`yes | ovis add`)
+    // a pipe, a file or a closed stdin confirms nothing, whatever it carries and whenever (`yes | ovis add`)
     terminal: process.stdin.isTTY === true,
     discard: discardTyped,
-    // the QR code that adds this PC is a key to it: drawn on a terminal only, unless --print asks for it anyway
     isTty: process.stdout.isTTY === true,
-    size: () => process.stdout.isTTY === true ? { rows: process.stdout.rows, columns: process.stdout.columns } : null,
+  });
+}
+
+export async function pairRelayCommand(): Promise<number> {
+  const active = activePluginScript(ROOT, port, APP_STATE_DIR);
+  if (active !== join(resolve(ROOT), "scripts", "plugin.ts") && resolve(active) !== resolve(pluginFile)) return await handOn(active, ["pair", "--relay"]);
+  if (machineProfile) {
+    process.stderr.write(`${profileRelayOnly()}\n`);
+    return 1;
+  }
+  // load packages before contacting the server so a broken checkout changes nothing
+  const { linkSettings } = await import("./plugin-link-local.ts");
+  if (!(await health())) return notRunning();
+  const headers: Record<string, string> = {};
+  if ((env["OVIS_TOKEN"] ?? "") !== "") headers["authorization"] = `Bearer ${env["OVIS_TOKEN"]}`;
+  const signal = stopOnSignals();
+  return pairWithRelay({
+    ...ownerCalls(), headers, signal,
+    accountService: null,
+    ...linkSettings(env),
+    out: (text) => process.stdout.write(text),
+    lines: console[Symbol.asyncIterator](),
+    terminal: process.stdin.isTTY === true,
+    isTty: process.stdout.isTTY === true,
   });
 }
 

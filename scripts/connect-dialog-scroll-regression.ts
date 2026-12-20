@@ -39,7 +39,7 @@ export async function checkConnectDialogScroll(browser: Browser): Promise<void> 
   const status = tailscaleStatus();
   const server = createServer({ distDir: runClientDir(),
     port: 0, hostname: "127.0.0.1", stateDir, token: "", tailscaleOwner: null, sidecar: false, usage: new UsageService(undefined, []), registerBridge: false,
-    tailnetPcs: { readStatus: async () => status }, sshCandidates: { sshDir, home: stateDir, readStatus: async () => status },
+    sshCandidates: { sshDir, home: stateDir, readStatus: async () => status },
   });
   const context = await appContext(browser, { viewport: { width: 1280, height: WINDOW_H } });
   try {

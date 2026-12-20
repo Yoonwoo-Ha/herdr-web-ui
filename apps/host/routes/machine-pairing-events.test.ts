@@ -16,11 +16,9 @@ function heard(access: Access, peer: ServerContext["peer"], keys: Record<string,
     onPaired: (listener: (event: DevicePairedEvent, origin: readonly string[]) => void) => { paired.add(listener); return () => paired.delete(listener); },
     onRemoved: () => () => {},
     relayKeyOf: (id: string) => keys[id],
-    relayPairingApprovalScope: () => null,
   };
   const joins = { waiting: () => waiting.map((deviceId) => ({ event: joinEvent(deviceId), origin: [] })), onSeen: () => () => {} };
-  const relay = { approvals: { subscribe: () => () => {}, subscribeRemote: () => () => {} } };
-  const ctx = { services: { devices, joins, relay, pendingRedemptions: undefined }, peer } as unknown as ServerContext;
+  const ctx = { services: { devices, joins }, peer } as unknown as ServerContext;
   const told: string[] = [];
   machinePairingEvents(ctx, access, [], viewer).subscribe((event) => { if (event.type === "device-paired") told.push(event.device_id); });
   const enroll = (deviceId: string) => { for (const listener of paired) listener(joinEvent(deviceId), []); };
@@ -73,37 +71,4 @@ test("this PC's own window hears every join on it, signed in or not; a window th
   const open = heard({ level: "full", via: "open", role: "drive" }, { kind: "socket" }, keys);
   for (const window of [own, token, open]) window.enroll("phone-new-row");
   expect([own.told, token.told, open.told]).toEqual([["phone-new-row"], ["phone-new-row"], []]);
-});
-
-
-test("what a device on the relay is told of the waiting joins is asked for again at every telling: one that lost the right is told once that nothing waits, and nothing after", () => {
-  const device = { id: "phone-own-pairing", label: "Phone", role: "drive" as const };
-  const waiting = [{ id: "join", label: "Tablet", intent: "account", choices: ["111111", "222222", "333333"], expires_at: JOINED_AT, key: "tablet-key" }];
-  // the right as this PC holds it now: its devices' word for a member
-  let may = true;
-  const remote = new Set<(pairings: typeof waiting) => void>();
-  const subscribed = (listener: (pairings: typeof waiting) => void) => { remote.add(listener); listener(waiting); return () => remote.delete(listener); };
-  const changed = new Set<() => void>();
-  const devices = { onPaired: () => () => {}, onRemoved: () => () => {}, relayKeyOf: () => PHONE_KEY, relayPairingApprovalScope: () => may ? "account" : null,
-    onListedChange: (listener: () => void) => { changed.add(listener); return () => changed.delete(listener); } };
-  const joins = { waiting: () => [], onSeen: () => () => {} };
-  const relay = { approvals: { subscribe: () => () => {}, subscribeRemote: subscribed, remoteList: () => waiting } };
-  const ctx = { services: { devices, joins, relay, pendingRedemptions: undefined }, peer: { kind: "relay", device, sessionId: "s", serverId: "pc", key: PHONE_KEY } } as unknown as ServerContext;
-  const told: number[] = [];
-  machinePairingEvents(ctx, { level: "full", via: "relay", role: "drive", device }, [], { ownWindow: false, since: undefined })
-    .subscribe((event) => { if (event.type === "remote-pairings") told.push(event.pairings.length); });
-  expect(told).toEqual([1]);
-  // the device lost its right since it subscribed: the subscription is older than that
-  may = false;
-  for (const listener of remote) listener(waiting);
-  for (const listener of remote) listener(waiting);
-  expect(told).toEqual([1, 0]);
-  may = true;
-  for (const listener of remote) listener(waiting);
-  expect(told).toEqual([1, 0, 1]);
-  // what this PC lets in changes while no join comes or goes: the device is told then
-  may = false;
-  for (const listener of changed) listener();
-  for (const listener of changed) listener();
-  expect(told).toEqual([1, 0, 1, 0]);
 });

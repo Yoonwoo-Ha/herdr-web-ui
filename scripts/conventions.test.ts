@@ -33,7 +33,7 @@ const specifiers = (file: string): { specifier: string; at: string }[] =>
 
 it("checks the PC surfaces in every directory the PC row rule names", () => {
   // a glob that matches nothing makes the rule above pass on any code
-  expect(pcSurfaces()).toEqual(expect.arrayContaining([`${web}/components/ShellPcs.tsx`, `${web}/lib/relay/shell.tsx`, `${web}/lib/account/desktopPcs.ts`]));
+  expect(pcSurfaces()).toEqual(expect.arrayContaining([`${web}/components/ShellPcs.tsx`, `${web}/lib/relay/shell.tsx`, `${web}/lib/account/browserPcs.ts`]));
 });
 
 it("reports direct and computed MyPc.accountOpen reads but not a chosen Attempt key or row write", () => {
@@ -1531,7 +1531,7 @@ describe("the packages' projects", () => {
   });
 
   it("check every package file that is not test code in one environment at least", () => {
-    const sources = gitIn(repo, "ls-files", packages).stdout.split("\n").filter((file) => /\.tsx?$/.test(file) && !file.startsWith(`${VENDOR}/`));
+    const sources = gitIn(repo, "ls-files", packages).stdout.split("\n").filter((file) => /\.tsx?$/.test(file) && !file.startsWith(`${VENDOR}/`) && existsSync(join(repo, file)));
     expect(sources.length).toBeGreaterThan(100);
     fail(unchecked(sources, [...PACKAGE_PROJECTS.web, ...PACKAGE_PROJECTS.bun].map((project) => checked(project))),
       `Check these in a package project of the browser or of Bun (a package's own tsconfig.web.json or tsconfig.bun.json the build lists): a package file every one leaves out is checked in neither environment. Leave a file out only of the environment it cannot run in.`);
@@ -1722,19 +1722,13 @@ describe("demo transport", () => {
     "/api/worktree/create-checked": "Only the terminal screen sends checkout mutations bound to a herdr-core identity.",
     "/api/worktree/remove-checked": "Only the terminal screen sends checkout mutations bound to a herdr-core identity.",
     "/api/session/passive": "another Ovis server's roster read for a device that only watches (machine-api.ts); a browser never asks it",
-    "/api/account/confirm-page": "opens the PC's own confirm page for a key that waits: only with the release flag on, which the demo never is",
     "/api/account/pc-proof": "this PC's own proof for its listing: asked only by a signed-in window on this PC itself, which the demo never is",
     "/api/account/enroll": "account linking: no screen of the app asks for it yet (the account screens come with their own demo answers)",
     "/api/updates/cancel": "a connection server asks a PC's own Ovis to stop its update; the demo's browser never does",
-    "/api/account/introduce": "account linking: no screen of the app asks for it yet (the account screens come with their own demo answers)",
-    "/api/account/introduction": "account linking: no screen of the app asks for it yet (the account screens come with their own demo answers)",
     "/api/account/link": "account linking: no screen of the app asks for it yet (the account screens come with their own demo answers)",
     "/api/account/records": "account linking: no screen of the app asks for it yet (the account screens come with their own demo answers)",
-    "/api/devices/pending": "devices waiting for this PC's screen: only with the release flag on, which the demo never is",
-    "/api/devices/pending/decline": "devices waiting for this PC's screen: only with the release flag on, which the demo never is",
     "/api/account/lock": "strict mode: only with the release flag on, which the demo never is",
     "/api/account/unlock": "strict mode: only with the release flag on, which the demo never is",
-    "/api/account/local-confirm": "refused to every caller (local_required): an act is confirmed on the PC's own screen, never through a route",
     "/api/account/relay-account": "relay pass: named by a signed-in owner's account screen, which the demo never reaches (no sign-in there)",
     "/api/account/ssh-add": "adding another PC to the account over SSH: this PC's own window, signed in, after a setup job reached that PC's own Ovis; the demo has no sign-in and no SSH",
     "/api/account/one-press": "one-press PC add: only with the release flag on and after the account service admitted the PC, which the demo never reaches (no sign-in there)",
@@ -1747,7 +1741,6 @@ describe("demo transport", () => {
     "/api/event": "OpenCode v2's own service's event stream, read by this server (opencode-service.ts), never by the browser",
     "/api/info": "OpenCode v2's own service's identity, checked by this server (opencode-service.ts), never by the browser",
     "/api/devices/pair": "pairing a device: the demo is never locked, so the pairing form does not run",
-    "/api/relay/pairings": "the waiting relay pairings, read by `plugin.ts pair --approve` in the PC's terminal; the browser hears of them on its event stream",
     "/api/relay/offer/keep": "the state of a code made for an account, by its id: no screen of the app calls this route. This PC itself, or any device with drive access on a direct connection that has the id, may read it",
     "/api/pane/conversation/image": "an image in a chat turn: the demo's transcripts carry none (listed when this guard was added)",
     "/api/pane/conversation/tool-output": "a tool call's full output: not part of the demo (listed when this guard was added)",

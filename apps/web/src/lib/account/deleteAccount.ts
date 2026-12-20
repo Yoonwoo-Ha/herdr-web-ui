@@ -20,11 +20,7 @@ export async function deleteAccount(options: {
   // the same (only this sign-in goes)
   const key = await options.accountStore.key().then((held) => held.public_spki, () => null);
   if (key === null) {
-    await options.accountStore.updateMany(["session", "browser_pairs"], current => {
-      if (current.session && !sameSignIn(current.session, options.session)) return current;
-      const pairs = current.browser_pairs;
-      return { browser_pairs: pairs?.account === options.session.account && pairs.sign_in_id === options.session.sign_in_id ? undefined : pairs };
-    });
+    await options.accountStore.update("session", (current) => current !== undefined && sameSignIn(current, options.session) ? undefined : current);
     return;
   }
   // the sign-in, the key and the records were the deleted account's: a later sign-in gets a new key (a kept pairing
@@ -48,8 +44,7 @@ export function holdingSessionStore(store: AccountStore): AccountStore {
     set: (name, value) => name === "session" ? Promise.resolve() : store.set(name, value),
     updateMany: (names, change) => store.updateMany(names, (current) => {
       const next = change(current);
-      return { ...next, session: "session" in current ? current.session : undefined,
-        ...("browser_pairs" in current ? { browser_pairs: current.browser_pairs } : {}) };
+      return { ...next, session: "session" in current ? current.session : undefined };
     }),
   };
 }

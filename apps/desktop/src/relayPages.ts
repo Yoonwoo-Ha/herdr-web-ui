@@ -1,12 +1,10 @@
 /**
- * The app's window opens the account's other PCs itself, through the Ovis relay, with the key its own sign-in registered
- * (apps/web/src/lib/account/desktopPcs.ts, docs/account.md "The desktop app opens a saved relay pairing immediately"): the same page code app.ovis.sh runs, on each PC's
- * page of this app's server (`/s/<id>/`). Its server's policy admits no relay, so this window's own session adds Ovis's
- * relays to `connect-src` of that server's pages, and `blob:` to `media-src` and `frame-src` for the files such a page
- * fetches over the relay (packages/protocol/web-policy.ts, SHELL_SOURCES). The server's header is left as it is for any browser, LAN
- * device or Portal window, and a self-hosted relay is not added: only the relays named here.
+ * The app's window opens the account's other PCs itself, through the Ovis relay, with the key its own sign-in registered.
+ * Its server's policy may admit no relay, so this window's own session adds Ovis's relays to `connect-src` of that
+ * server's pages, and `blob:` to `media-src` and `frame-src` for the files fetched over the relay
+ * (packages/protocol/web-policy.ts, SHELL_SOURCES). The server's header is left as it is for any browser, LAN device or
+ * Portal window, and a self-hosted relay is not added: only the relays named here.
  */
-import { SERVER_ID_PATTERN } from "../../../packages/protocol/relay-id.ts";
 import { GLOBAL_RELAY, REGIONAL_RELAYS } from "../../../packages/protocol/relay-regions.ts";
 
 /** Ovis's relays, and the one OVIS_RELAY_URL names (a staging app's), when it is a wss origin. */
@@ -47,28 +45,6 @@ function widenOne(policy: string, relays: readonly string[]): string {
 export function widenedHeaders(headers: Record<string, string[]>, relays: readonly string[]): Record<string, string[]> {
   return Object.fromEntries(Object.entries(headers).map(([name, values]) =>
     [name, name.toLowerCase() === "content-security-policy" ? values.map((value) => withRelays(value, relays)) : values]));
-}
-
-/** A PC's page of the app's own server, which holds a relay session to that PC while it is open. */
-export function onPcPage(url: string, origin: string | null): boolean {
-  try {
-    const page = new URL(url);
-    const id = /^\/s\/([^/]+)(?:\/|$)/.exec(page.pathname)?.[1];
-    return origin !== null && page.origin === origin && id !== undefined && SERVER_ID_PATTERN.test(id);
-  } catch { return false; }
-}
-
-/** A request to the server at `server` (its http origin), its WebSocket (`ws:`/`wss:`, as webRequest names it) included. */
-export function serverRequest(url: string, server: string | null): boolean {
-  if (server === null) return false;
-  try {
-    const target = new URL(url);
-    if (target.protocol === "ws:") target.protocol = "http:";
-    else if (target.protocol === "wss:") target.protocol = "https:";
-    return target.origin === server;
-  } catch {
-    return false;
-  }
 }
 
 /** Whether a frame is the app's server page: a top frame whose real origin is the server's and whose address is on it. */

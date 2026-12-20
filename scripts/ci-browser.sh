@@ -260,7 +260,6 @@ run_script scripts/unconfirmed-pc-notice-regression.ts
 run_script scripts/notice-prompt-geometry-regression.ts
 run_script scripts/my-pcs-row-layout-regression.ts
 run_script scripts/browser-control-status-layout-regression.ts
-run_script scripts/relay-second-device-join-regression.ts
 run_script scripts/relay-new-pc-press-regression.ts
 run_script scripts/herdr-profiles-browser-qa.ts
 run_script scripts/relay-e2e-regression.ts

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { scanWorkspaceBatch } from "../workspace-imports.ts";
 
@@ -32,7 +32,7 @@ function purposeProblems(workspaces: ReadonlyMap<string, Manifest>, importers: R
 /** For each workspace, the other workspaces whose code imports it. */
 function workspaceImporters(dirs: readonly string[]): Map<string, Set<string>> {
   const files = spawnSync("git", ["ls-files", "-z", "--", ...dirs], { cwd: repo, encoding: "utf8" }).stdout.split("\0")
-    .filter((file) => /\.(?:[cm]?[jt]sx?)$/.test(file) && !file.endsWith(".d.ts"));
+    .filter((file) => /\.(?:[cm]?[jt]sx?)$/.test(file) && !file.endsWith(".d.ts") && existsSync(join(repo, file)));
   const dirOf = new Map([...workspaces].map(([dir, manifest]) => [manifest.name, dir]));
   const owner = (path: string) => dirs.find((dir) => path === dir || path.startsWith(`${dir}/`));
   const importers = new Map<string, Set<string>>();

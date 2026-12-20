@@ -112,9 +112,7 @@ const SETTINGS_LEFT_OUT: Record<string, string> = {
 };
 
 /** Paths that name a page the app no longer has on purpose, each with why. */
-const OLD_NAMES: Record<string, { paths: string[]; why: string }> = {
-  "docs/remote-pcs.md": { paths: ["Settings → Devices and PCs"], why: "says where releases before 0.5.12 showed the PC's ID, by the page's name then" },
-};
+const OLD_NAMES: Record<string, { paths: string[]; why: string }> = {};
 const oldName = (offender: string): boolean => {
   const file = offender.slice(0, offender.indexOf(":"));
   return OLD_NAMES[file]?.paths.some((path) => offender.includes(`: ${path}`)) === true;

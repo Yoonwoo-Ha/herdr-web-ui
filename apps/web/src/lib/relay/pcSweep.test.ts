@@ -752,7 +752,7 @@ it("sweeps immediately on visibilitychange back to visible once CHECK_GAP_MS has
   });
 });
 
-it("sweeps verified unpaired account targets, merges Ovis directory relay hints onto saved pairings, and hands back empty sweeps", async () => {
+it("sweeps verified unpaired account targets without overriding a saved pairing's relay, and hands back empty sweeps", async () => {
   jest.useFakeTimers();
   const { devices, store } = await savedPcs(1);
   const pair = generateKeyPair();
@@ -773,36 +773,13 @@ it("sweeps verified unpaired account targets, merges Ovis directory relay hints 
 
   seenTargets.length = 0;
   jest.advanceTimersByTime(60_000);
-  const savedDirectoryHint: ProbeTarget = { server_id: devices[0]!.server_id, server_public_key: devices[0]!.server_public_key, relay: "wss://relay-ap.ovis.sh", name: "Desk" };
-  const sweep = createPcSweep(store, activePage, { probe, extraTargets: () => [savedDirectoryHint, accountPc] });
+  const savedDirectoryEntry: ProbeTarget = { server_id: devices[0]!.server_id, server_public_key: devices[0]!.server_public_key, relay: "wss://relay-ap.ovis.sh", name: "Desk" };
+  const sweep = createPcSweep(store, activePage, { probe, extraTargets: () => [savedDirectoryEntry, accountPc] });
   await sweep.check();
   expect(seenTargets).toHaveLength(2);
   expect(seenTargets[0]!.server_id).toBe(devices[0]!.server_id);
-  expect(seenTargets[0]!.relays).toEqual(["wss://relay.ovis.sh", "wss://relay-ap.ovis.sh"]);
+  expect(seenTargets[0]!.relay).toBe(devices[0]!.relay);
   expect(seenTargets[1]!.server_id).toBe(accountPc.server_id);
-});
-
-it("never lets an ineligible or unauthenticated directory hint suppress fallback or override an authenticated relay list", async () => {
-  const { devices } = await savedPcs(2);
-  const regionalSaved: RelayDevice = { ...devices[0]!, relay: "wss://relay-ap.ovis.sh" };
-  const authedGlobal: RelayDevice = { ...devices[1]!, relay: "wss://relay.ovis.sh", relays: ["wss://relay.ovis.sh"] };
-  const store: RelayDeviceStore = {
-    list: async () => [regionalSaved, authedGlobal],
-    get: async (id) => [regionalSaved, authedGlobal].find((d) => d.server_id === id),
-    remove: async () => {},
-    update: async () => { throw new Error("sweep cannot change pairings"); },
-  };
-  const seenTargets: ProbeTarget[] = [];
-  const probe = async (target: ProbeTarget): Promise<Found> => { seenTargets.push(target); return { kind: "offline", reason: "pc" }; };
-  const extras: ProbeTarget[] = [
-    { server_id: regionalSaved.server_id, server_public_key: regionalSaved.server_public_key, relay: "wss://self-hosted.example", name: "SelfHostedDir" },
-    { server_id: authedGlobal.server_id, server_public_key: authedGlobal.server_public_key, relay: "wss://relay-ap.ovis.sh", name: "RegionalDir" },
-  ];
-  const sweep = createPcSweep(store, activePage, { probe, extraTargets: () => extras });
-  await sweep.check();
-  expect(seenTargets).toHaveLength(2);
-  expect(seenTargets[0]!.relays).toBeUndefined();
-  expect(seenTargets[1]!.relays).toEqual(["wss://relay.ovis.sh"]);
 });
 
 function directoryTarget(relay: string, pair = generateKeyPair()): ProbeTarget {
@@ -936,7 +913,7 @@ it("keeps checkOne waiting across replacement relay probes even when joining a b
   expect(sweep.status.get(server_id)).toMatchObject({ kind: "offline", reason: "pc" });
 });
 
-it("immediately prunes completed statuses when a directory relay moves during cooldown or a saved pairing gains a new relay hint", async () => {
+it("immediately prunes completed statuses when a directory relay moves during cooldown", async () => {
   const { store, devices } = await savedPcs(1);
   const saved = devices[0]!;
   const dirPair = generateKeyPair();
@@ -945,29 +922,18 @@ it("immediately prunes completed statuses when a directory relay moves during co
   const dirGlobal: ProbeTarget = { server_id: dirId, server_public_key: dirKey, relay: "wss://relay.ovis.sh", name: "Dir Box" };
   const dirSeoul: ProbeTarget = { server_id: dirId, server_public_key: dirKey, relay: "wss://relay-ap.ovis.sh", name: "Dir Box" };
   let extras: ProbeTarget[] = [dirGlobal];
-  let nextSavedResult: Found = { kind: "offline", reason: "pc", at: Date.now() };
-  const probe = async (target: ProbeTarget): Promise<Found> =>
-    target.server_id === saved.server_id ? nextSavedResult : { kind: "offline", reason: "pc", at: Date.now() };
+  const probe = async (): Promise<Found> => ({ kind: "offline", reason: "pc", at: Date.now() });
   const sweep = createPcSweep(store, activePage, { probe, extraTargets: () => extras, extraOwner: () => "acct-a" });
   await sweep.check();
   expect(sweep.status.get(dirId)).toMatchObject({ kind: "offline", reason: "pc" });
   expect(sweep.status.get(saved.server_id)).toMatchObject({ kind: "offline", reason: "pc" });
 
-  // During the cooldown (no new sweep starts):
-  // 1. Directory PC moves relays -> old offline result disappears immediately from sweep.status
-  // 2. Saved pairing gains a regional relay hint -> old global-only offline result disappears immediately
-  extras = [
-    dirSeoul,
-    { server_id: saved.server_id, server_public_key: saved.server_public_key, relay: "wss://relay-ap.ovis.sh", name: saved.name },
-  ];
+  // During the cooldown (no new sweep starts), a directory PC that moves relays drops its old offline result immediately.
+  extras = [dirSeoul];
   await sweep.checkIfDue();
   expect(sweep.status.has(dirId)).toBe(false);
-  expect(sweep.status.has(saved.server_id)).toBe(false);
-
-  // 3. When the saved pairing's hinted check gets a refusal, the old global-only offline result must NOT be restored
-  nextSavedResult = { kind: "offline", reason: "refused", at: Date.now() };
-  await sweep.checkOne(saved.server_id);
-  expect(sweep.status.has(saved.server_id)).toBe(false);
+  expect(sweep.status.get(saved.server_id)).toMatchObject({ kind: "offline", reason: "pc" });
+  sweep.stop();
 });
 
 it("keeps a launch checkOne waiting when a competing sweep supersedes its running probe with a same-owner replacement relay", async () => {
@@ -1021,54 +987,20 @@ it("reads extraTargets only once per sweep.status prune pass across multiple com
   expect(targetReads).toBe(1);
 });
 
-it("chains a saved-pairing replacement probe when a new regional directory hint arrives while a negative probe is in flight", async () => {
+it("retains a conclusive saved-pairing offline/pc result and clears saved status on forget", async () => {
   const { store, devices } = await savedPcs(1);
   const saved = devices[0]!;
-  let extras: ProbeTarget[] = [];
-  const { probe, pending, targets, arrived } = heldProbe();
-  const sweep = createPcSweep(store, activePage, { probe, extraTargets: () => extras, extraOwner: () => "acct-a" });
-
-  // 1. checkOne starts probing saved pairing on global relay alone (no directory hint yet)
-  let checkDone = false;
-  const checking = sweep.checkOne(saved.server_id, "front", saved).then(() => { checkDone = true; });
-  await arrived(1);
-  expect(targets.map((target) => target.relays)).toEqual([undefined]);
-
-  // 2. Directory loads a Seoul relay hint while the global-only probe is running
-  extras = [{ server_id: saved.server_id, server_public_key: saved.server_public_key, relay: "wss://relay-ap.ovis.sh", name: saved.name }];
-
-  // 3. Global-only probe finishes offline: sweep MUST enqueue a replacement probe with Seoul and keep checkOne waiting
-  pending[0]!.resolve({ kind: "offline", reason: "pc", at: Date.now() });
-  await arrived(2);
-  expect(targets.map((target) => target.relays)).toEqual([undefined, ["wss://relay.ovis.sh", "wss://relay-ap.ovis.sh"]]);
-  expect(checkDone).toBe(false);
-  expect(sweep.status.get(saved.server_id)?.kind).toBe("checking");
-
-  // 4. Replacement probe answers on Seoul: checkOne resolves with answered status!
-  pending[1]!.resolve({ kind: "answered", route: "relay", relay: "wss://relay-ap.ovis.sh", rttMs: 14 });
-  await checking;
-  expect(checkDone).toBe(true);
-  expect(sweep.status.get(saved.server_id)).toEqual({ kind: "answered", route: "relay", relay: "wss://relay-ap.ovis.sh", rttMs: 14 });
-});
-
-it("retains a conclusive saved-pairing offline/pc result when a regional hint is withdrawn mid-flight, and clears saved status on forget", async () => {
-  const { store, devices } = await savedPcs(1);
-  const saved = devices[0]!;
-  let extras: ProbeTarget[] = [{ server_id: saved.server_id, server_public_key: saved.server_public_key, relay: "wss://relay-ap.ovis.sh", name: saved.name }];
   const { pending, probe, arrived } = heldProbe();
-  const sweep = createPcSweep(store, activePage, { probe, extraTargets: () => extras, extraOwner: () => "acct-a" });
+  const sweep = createPcSweep(store, activePage, { probe });
 
-  // 1. Saved probe starts covering [global, seoul]; Seoul hint is withdrawn while the probe runs
   const checking = sweep.checkOne(saved.server_id, "front", saved);
   await arrived(1);
-  extras = [];
 
-  // 2. Probe finishes offline/pc (every relay including global was silent): conclusive offline result MUST survive pruning!
   pending[0]!.resolve({ kind: "offline", reason: "pc", at: Date.now() });
   await checking;
   expect(sweep.status.get(saved.server_id)).toMatchObject({ kind: "offline", reason: "pc" });
 
-  // 3. Forgetting the saved pairing immediately clears the old saved status so a directory row won't inherit it
+  // Forgetting the saved pairing immediately clears the old saved status so a directory row won't inherit it
   sweep.forget(saved.server_id);
   expect(sweep.status.has(saved.server_id)).toBe(false);
 });
@@ -1171,42 +1103,6 @@ it("lets a launch whose queued check a newer ask replaced end with that ask's ch
   workersFree.resolve();
   await Promise.all([...others, launch, again, replacement]);
   expect(await seen).toBe("answered");
-});
-
-it("probes a Check again's new pairing though an older sweep's check of the old one queued a relay-hint follow-up meanwhile", async () => {
-  const { old, next } = await changedPairing("wss://relay.ovis.sh", "wss://self.example");
-  const { listAsked, listed, getAsked, got, store } = heldPairings();
-  let extras: ProbeTarget[] = [];
-  const probed: string[] = [];
-  // the old pairing's checks wait for the test; the new pairing's relay answers
-  const held: ReturnType<typeof Promise.withResolvers<Found>>[] = [];
-  const heldArrived = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
-  const sweep = createPcSweep(store, activePage, {
-    extraTargets: () => extras, extraOwner: () => "account",
-    probe: async (device) => {
-      probed.push(device.relay);
-      if (device.relay === next.relay) return { kind: "answered", route: "relay", relay: device.relay, rttMs: 1 };
-      const answer = Promise.withResolvers<Found>();
-      heldArrived[held.length]?.resolve();
-      held.push(answer);
-      return answer.promise;
-    },
-  });
-  const sweeping = sweep.check();
-  await listAsked.promise;
-  const again = sweep.checkOne(old.server_id);
-  await getAsked.promise;
-  listed.resolve([old]);
-  await heldArrived[0]!.promise;
-  // a regional hint arrives while the old pairing's check runs: its follow-up checks that same old pairing again
-  extras = [{ server_id: old.server_id, server_public_key: old.server_public_key, relay: "wss://relay-ap.ovis.sh" }];
-  held[0]!.resolve({ kind: "offline", reason: "pc", at: Date.now() });
-  await heldArrived[1]!.promise;
-  got.resolve(next);
-  held[1]!.resolve({ kind: "offline", reason: "pc", at: Date.now() });
-  await Promise.all([sweeping, again]);
-  expect(probed).toContain(next.relay);
-  expect(sweep.status.get(old.server_id)?.kind).toBe("answered");
 });
 
 it.each([false, true])("follows consecutive Check again replacements while both workers are busy (sweep overtakes second check: %s)", async (overtaken) => {

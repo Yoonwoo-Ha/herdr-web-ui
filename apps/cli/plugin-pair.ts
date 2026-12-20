@@ -1,11 +1,10 @@
 /**
- * `ovis pair` (and `pair --approve`) and `ovis phone`: a pairing code, the relay offer, and Tailscale serve.
+ * `ovis pair` (and `ovis pair --relay`) and `ovis phone`: a pairing code, the relay offer, and Tailscale serve.
  */
 import { platform } from "node:os";
-import type { OwnJoin, WaitingDevice } from "./plugin-link.ts";
-import { discardTyped } from "../../scripts/libc.ts";
 import { HTTPS_PORT_VARIABLE, HTTPS_PORTS, httpsPorts, parseTailscale, parseTailscaleIp, parseTailscaleOwner, readTailscale, tailscaleBinary } from "../host/services/access/tailscale.ts";
-import { desktopListenerIsCurrent, env, host, machineProfile, origin, port } from "./plugin-context.ts";
+import { env, host, machineProfile, origin, port } from "./plugin-context.ts";
+import type { Api, LinkOptions, Mine } from "./plugin-link-local.ts";
 import { health, notRunning, serverFetch, serverOrigin } from "./plugin-server.ts";
 
 /** `tailscale serve` waits while the user turns HTTPS on for the tailnet at the link it prints */
@@ -19,11 +18,11 @@ const PHONE_AGAIN = platform() === "win32"
 /**
  * What `pair`, `phone` and `phone-setup` say for a machine profile instead of an address, a pairing code or a Tailscale
  * serve: its TCP port answers liveness only (apps/host/services/machines/machine-profile.ts machineTcpAnswer), and a phone pairs with it
- * through the Ovis relay.
+ * through the Ovis relay via your Ovis account.
  */
 export function profileRelayOnly(): string {
   const cli = env["OVIS_CLI_NAME"] || "ovis";
-  return `A phone reaches this machine profile through the Ovis relay only, not at an address: run ${cli} add to add this machine to your Ovis account, or ${cli} link --code to pair one device.`;
+  return `A phone reaches this machine profile through the Ovis relay only, not at an address: run ${cli} login (or ${cli} add) to add this machine to your Ovis account.`;
 }
 
 /** A request that ran past its `AbortSignal.timeout`: the server answered health, then stopped answering. */
@@ -54,8 +53,7 @@ export async function pairingParts(): Promise<{ qr: (text: string) => string; de
   return { qr, decodeOffer };
 }
 
-export async function pair(args: readonly string[], parts?: Awaited<ReturnType<typeof pairingParts>>): Promise<number> {
-  if (args.includes("--approve")) return approvePairings();
+export async function pair(_args: readonly string[], parts?: Awaited<ReturnType<typeof pairingParts>>): Promise<number> {
   if (machineProfile) {
     process.stderr.write(`${profileRelayOnly()}\n`);
     return 1;
@@ -125,97 +123,84 @@ export async function pair(args: readonly string[], parts?: Awaited<ReturnType<t
 }
 
 /**
- * The PC's terminal is the PC itself, so this is approval on this PC (docs/relay.md, "Who gets in"): the
- * devices waiting with their digits, and the account joins this PC's own route lists (GET /api/relay/joins, as its own
- * window's card does), each let in with all six digits its device shows typed here: one a member could also approve
- * (#28), and a first join, which only this PC may let in (the first device that opens a PC added in one press).
+ * Takes back the relay pairing offer `pair --relay` made, however it ends (Ctrl+C, an error): the six-digit code the
+ * QR code carries. With a signal of its own, since Ctrl+C aborted the command's. `mine` names the pairing it made, so
+ * one started since (in Settings, on another device) stays.
  */
-async function approvePairings(): Promise<number> {
-  const { approveJoins, approveWaiting, lockRefusal } = await import("./plugin-link.ts");
-  if (!(await health())) return notRunning();
-  const listenerGone = new Error("Desktop listener closed");
-  const approvalFetch = async (path: string, init: RequestInit): Promise<Response> => {
-    if (desktopListenerIsCurrent !== undefined && !(await desktopListenerIsCurrent())) throw listenerGone;
-    return serverFetch(path, init);
-  };
-  const headers: Record<string, string> = { "content-type": "application/json", "x-herdr-machine": "1", "x-herdr-update": "1", origin: serverOrigin() };
-  if ((env["OVIS_TOKEN"] ?? "") !== "") headers["authorization"] = `Bearer ${env["OVIS_TOKEN"]}`;
-  const errorCode = async (response: Response): Promise<unknown> => ((await response.json().catch(() => null)) as { error?: { code?: unknown } } | null)?.error?.code;
-  // a locked or strict PC refuses its terminal too (apps/host/lock-boundary.ts), and says so in words
-  const refused = async (what: string, response: Response): Promise<number> => {
-    const text = await response.text();
-    let code: unknown;
-    try { code = (JSON.parse(text) as { error?: { code?: unknown } }).error?.code; } catch {}
-    process.stderr.write(code === "locked" || code === "strict" ? lockRefusal(code) : `could not read ${what} (${response.status}): ${text}\n`);
-    return 1;
-  };
-  let pairings: WaitingDevice[];
-  let joins: OwnJoin[];
-  let account: string | null = null;
+async function takeBackOffer(api: Api, out: (text: string) => void, mine: Mine): Promise<void> {
+  const signal = AbortSignal.timeout(5_000);
   try {
-    const listed = await approvalFetch("/api/relay/pairings", { headers, signal: AbortSignal.timeout(15_000) });
-    if (!listed.ok) return await refused("the waiting pairings", listed);
-    ({ pairings } = (await listed.json()) as { pairings: WaitingDevice[] });
-    // an Ovis older than this route lists none (404, 405)
-    const asked = await approvalFetch("/api/relay/joins", { headers, signal: AbortSignal.timeout(15_000) });
-    if (asked.status === 404 || asked.status === 405) joins = [];
-    else if (!asked.ok) return await refused("the waiting account joins", asked);
-    else joins = ((await asked.json()) as { joins: OwnJoin[] }).joins;
-    // a first join's admission came from this PC's account, named beside its device; left out when it cannot be read
-    if (joins.some((join) => join.digits !== undefined)) {
-      const status = await approvalFetch("/api/account/status", { headers, signal: AbortSignal.timeout(5_000) }).catch(() => null);
-      const named = status?.ok === true ? ((await status.json().catch(() => null)) as { account?: unknown } | null)?.account : null;
-      if (typeof named === "string") account = named;
+    const answer = await api<{ cancelled?: boolean }>("POST", "/api/devices/pair/cancel", { signal, body: mine });
+    out(answer.cancelled === false ? "Stopped: the pairing link had already ended on this PC.\n" : "Stopped: the pairing link and QR code no longer work.\n");
+  } catch (failure) {
+    out(`Stopped, but taking the pairing link back was not confirmed (${failure instanceof Error ? failure.message : String(failure)}): it may work until it runs out.\n`);
+  }
+}
+
+/**
+ * `ovis pair --relay`: shows the relay QR code and pairing link, renewed as each offer runs out until Ctrl+C.
+ * Talks only to a server on this machine (a loopback address) and calls `POST /api/relay/offer` only.
+ */
+export async function pairWithRelay(options: LinkOptions): Promise<number> {
+  const [{ isLoopbackHost }, { decodeOffer }, { LocalError, cli, groups, localApi, mineOf, onMachine, qr, relayOnline, remaining, waitFor }] = await Promise.all([
+    import("../host/services/access/access.ts"),
+    import("../../packages/mux/relay-offer.ts"),
+    import("./plugin-link-local.ts"),
+  ]);
+  let hostName: string;
+  try { hostName = new URL(options.origin).host; } catch { hostName = ""; }
+  if (!isLoopbackHost(hostName)) {
+    options.out(`The server at ${options.origin} is not on a loopback address. Run pair --relay only on the PC itself, with Ovis listening on 127.0.0.1 (HOST unset).\n`);
+    return 1;
+  }
+  const { out, signal } = options;
+  const now = options.now ?? Date.now;
+  const wait = options.wait ?? waitFor;
+  const api = localApi(options);
+  // the offer this run made, as its answers named it: only that one is taken back, not one started since
+  let mine: Mine | null = null;
+  let shown = false;
+  try {
+    try {
+      await relayOnline(options, api);
+      for (;;) {
+        let offer: { url: string; expires_at: string; pairing?: { readonly id: string } };
+        try {
+          offer = await api<{ url: string; expires_at: string; pairing?: { readonly id: string } }>("POST", "/api/relay/offer", { headers: { "x-ovis-pairing": "new" } });
+        } catch (error) {
+          if (!onMachine(error)) throw error;
+          out(`This PC runs the machine profile, which takes devices through its Ovis account, not with a code. Run ${cli(options)} add to add this machine to your Ovis account; every device of that account can then use it.\n`);
+          return 1;
+        }
+        const decoded = decodeOffer(offer.url);
+        if (decoded === null) throw new LocalError("The relay's pairing link did not parse.");
+        mine = mineOf(decoded.code, offer.pairing?.id) ?? mine;
+        const until = Date.parse(offer.expires_at);
+        const left = Number.isFinite(until) ? remaining(Math.max(0, until - now())) : "10:00";
+        out([
+          "",
+          `Scan this QR code with your phone, or open this link (works once, expires in ${left}):`,
+          offer.url,
+          "",
+          qr(offer.url),
+          `That device then shows an ID: pair only if it matches this PC's ID, every group: ${groups(decoded.server_id)}`,
+          "A new one comes when this one runs out. Press Ctrl+C to stop.",
+          "",
+        ].join("\n"));
+        shown = true;
+        await wait(Number.isFinite(until) ? Math.max(1_000, until - now()) : 600_000, signal);
+      }
+    } finally {
+      if (mine !== null) await takeBackOffer(api, out, mine);
     }
   } catch (error) {
-    if (error === listenerGone) return notRunning();
-    if (!timedOut(error)) throw error;
-    process.stderr.write(`Ovis at ${origin} did not answer in time; try again\n`);
+    if (signal.aborted) {
+      if (!shown && mine === null) out("Stopped.\n");
+      return shown ? 0 : 1;
+    }
+    out(`Could not pair through the Ovis relay: ${error instanceof Error ? error.message : String(error)}\n`);
     return 1;
   }
-  if (pairings.length === 0 && joins.length === 0) {
-    process.stdout.write("No device is waiting to pair.\n");
-    return 0;
-  }
-  const out = (text: string): void => { process.stdout.write(text); };
-  const lines = console[Symbol.asyncIterator]();
-  // a pipe, a file or a closed stdin approves nothing, whatever it carries and whenever
-  const terminal = process.stdin.isTTY === true;
-  const signal = new AbortController().signal;
-  if (joins.length > 0) {
-    const code = await approveJoins(joins, {
-      out, lines, terminal, discard: discardTyped, signal, account, command: `${env["OVIS_CLI_NAME"] || "ovis"} approve`,
-      approve: async (id, digits) => {
-        try {
-          const typed = await approvalFetch("/api/relay/join", { method: "POST", headers, body: JSON.stringify({ id, digits }), signal: AbortSignal.timeout(15_000) });
-          if (typed.ok) {
-            const answer = await typed.json().catch(() => ({})) as { held_why?: unknown };
-            return typeof answer.held_why === "string" || answer.held_why === null ? { held_why: answer.held_why } : "approved";
-          }
-          const code = await errorCode(typed);
-          if (code === "wrong_digits" || code === "locked" || code === "strict") return code;
-          return code === "relay_pairing_gone" ? "gone" : "away";
-        } catch { return "away"; }
-      },
-    });
-    if (code !== 0 || pairings.length === 0) return code;
-  }
-  // asked as `ovis add` asks (apps/cli/plugin-link.ts): a line answers only the request it was typed under
-  return approveWaiting(pairings, {
-    out, lines, terminal, discard: discardTyped, signal,
-    // read again before three digits approve: a request that came since may end in the same three
-    list: async () => {
-      const again = await approvalFetch("/api/relay/pairings", { headers, signal: AbortSignal.timeout(15_000) });
-      if (!again.ok) throw new Error(`could not read the waiting pairings (${again.status})`);
-      return ((await again.json()) as { pairings: WaitingDevice[] }).pairings;
-    },
-    decide: async (id, decision) => {
-      try {
-        const decided = await approvalFetch("/api/relay/pairing", { method: "POST", headers, body: JSON.stringify({ id, decision }), signal: AbortSignal.timeout(15_000) });
-        return decided.ok ? "taken" : "gone";
-      } catch { return "away"; }
-    },
-  });
 }
 
 /**

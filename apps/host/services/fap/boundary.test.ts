@@ -1,4 +1,6 @@
 import { describe, expect, it } from "bun:test";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import * as ts from "typescript/ast";
 import { HOME, isTestCode, read, relativeImports, repo, SOURCE_EXTENSIONS, stripComments } from "../../../../scripts/source-scan.ts";
 import { parseSourceFile } from "../../../../scripts/ts-api.ts";
@@ -13,7 +15,7 @@ const CORE = Object.entries(FOLDERS).filter(([, layer]) => layer === "agents" ||
 function tracked(...folders: string[]): string[] {
   const listed = Bun.spawnSync(["git", "ls-files", "-z", "--", ...folders], { cwd: repo, stdout: "pipe", stderr: "pipe" });
   if (listed.exitCode !== 0) throw new Error(`git ls-files failed: ${listed.stderr.toString()}`);
-  return listed.stdout.toString().split("\0").filter((file) => file !== "");
+  return listed.stdout.toString().split("\0").filter((file) => file !== "" && existsSync(join(repo, file)));
 }
 
 const isSource = (file: string): boolean => SOURCE_EXTENSIONS.some((extension) => file.endsWith(extension));

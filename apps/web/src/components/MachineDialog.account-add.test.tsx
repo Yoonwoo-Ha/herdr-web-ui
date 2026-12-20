@@ -55,7 +55,7 @@ async function dialog(options: { admit: (AccountServiceError | null)[]; takes: (
       return stored;
     }),
     spyOn(AccountService.prototype, "listPcs").mockResolvedValue([]),
-    spyOn(AccountService.prototype, "putPc").mockResolvedValue(undefined),
+    spyOn(AccountService.prototype, "putPc").mockResolvedValue(null),
     spyOn(AccountService.prototype, "admitPc").mockImplementation(async () => {
       const refusal = options.admit.shift() ?? null;
       if (refusal !== null) throw refusal;

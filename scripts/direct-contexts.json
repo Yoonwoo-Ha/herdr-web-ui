@@ -31,7 +31,6 @@
   "scripts/relay-media-browser-qa.ts": 2,
   "scripts/relay-new-pc-press-regression.ts": 1,
   "scripts/relay-offline-reasons-regression.ts": 1,
-  "scripts/relay-second-device-join-regression.ts": 1,
   "scripts/relay-shell-browser-qa.ts": 1,
   "scripts/relay-shell-qa-account.ts": 1,
   "scripts/relay-shell-qa-harness.ts": 1,

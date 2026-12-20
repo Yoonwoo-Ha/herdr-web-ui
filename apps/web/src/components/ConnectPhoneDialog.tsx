@@ -10,11 +10,11 @@ import { type AccountProvider } from "../../../../packages/account/store.ts";
 import { type PcAccountStatus } from "../lib/account/join.ts";
 import type { AddConnectionTab } from "../lib/addConnectionRequest.ts";
 import { ACCOUNT_QR_WATCH_EVENT, accountQrNoticeWaiting } from "../lib/accountQrWatch.ts";
-import { addAddressPc, fetchRemoteAccess, findSshCandidates, findTailnetPcs, openTailscaleApp, serveOnTailscale } from "../lib/api.ts";
+import { addAddressPc, fetchRemoteAccess, findSshCandidates, openTailscaleApp, serveOnTailscale } from "../lib/api.ts";
 import { ApiError, type SshCandidate } from "@ovis/sdk/host";
 import { useT } from "../lib/i18n.ts";
 import { tailscalePlan, type PhonePlan } from "../lib/phone.ts";
-import { reachablePcs, reachableState, savedAt, type ReachableFacts, type ReachablePc, type ReachableState } from "../lib/reachablePcs.ts";
+import { reachablePcs, reachableState, savedAt, type ReachablePc, type ReachableState } from "../lib/reachablePcs.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { inRelayShell, type RelayState } from "../lib/useRelay.ts";
@@ -248,18 +248,6 @@ export function useFoundPcs(machines: readonly Machine[], enabled = true) {
   // the server keeps its list from this window (owner_only): one line under the list's place says where it can be seen
   const [withheld, setWithheld] = useState(false);
   const [reads, setReads] = useState(0);
-  // what each PC of the Tailscale login says of itself, by its MagicDNS name: its Ovis's age and its relay ID
-  const [tailnet, setTailnet] = useState<ReachableFacts["tailnet"]["pcs"]>(new Map());
-  const [tailnetRead, setTailnetRead] = useState(false);
-  useEffect(() => {
-    if (!enabled) return;
-    let live = true;
-    setTailnetRead(false);
-    findTailnetPcs().then(({ pcs }) => {
-      if (live) setTailnet(new Map(pcs.map((pc) => [new URL(pc.url).hostname.toLowerCase(), { outdated: pc.outdated, server_id: pc.server_id ?? null }])));
-    }, () => undefined).finally(() => { if (live) setTailnetRead(true); });
-    return () => { live = false; };
-  }, [reads, enabled]);
   useEffect(() => {
     if (!enabled) return;
     let live = true;
@@ -279,9 +267,7 @@ export function useFoundPcs(machines: readonly Machine[], enabled = true) {
     return () => { live = false; };
   }, [reads, enabled]);
   const rows = useMemo(() => found === null ? null : reachablePcs(found), [found]);
-  // until the Tailscale PCs' Ovis is known (it asks each PC, a few seconds), one of them waits, so an older one is not added
-  const facts = { machines, tailnet: { read: tailnetRead, pcs: tailnet } };
-  const rowState = (row: ReachablePc, accountPcs?: ReadonlySet<string>): ReachableState => reachableState(row, accountPcs === undefined ? facts : { ...facts, accountPcs });
+  const rowState = (row: ReachablePc, accountPcs?: ReadonlySet<string>): ReachableState => reachableState(row, accountPcs === undefined ? { machines } : { machines, accountPcs });
   const stateOf = (pc: SshCandidate): ReachableState => rowState(reachablePcs([pc])[0]!);
   const retry = () => { setFound(null); setReads((count) => count + 1); };
   const saved = (row: ReachablePc): Machine | undefined => savedAt(row, machines);
@@ -326,8 +312,7 @@ export function TailscaleTab({ found: { rows, unread, failed, withheld, rowState
                     <span className="connect-found-name col-start-1 row-start-1 min-w-0 text-text-strong font-medium [overflow-wrap:anywhere]">{pc.name}</span>
                     <span className="connect-found-detail col-span-2 row-start-2 min-w-0 text-text-dim text-sm overflow-visible [text-overflow:clip] whitespace-normal break-words">{atDots(pc.address)}</span>
                     {state === "added" ? <span className="connect-found-added col-start-2 row-start-1 justify-self-end ms-0 inline-flex flex-none items-center gap-1 text-status-done text-sm [&_svg]:w-[14px] [&_svg]:h-[14px]"><Check aria-hidden="true" />{t("Added")}</span>
-                      : state === "outdated" ? <span className="settings-hint col-start-2 row-start-1 justify-self-end ms-0 max-w-[16em] text-end">{t("Update Ovis on that PC to 0.5 first.")}</span>
-                      : <button type="button" className="btn col-start-2 row-start-1 justify-self-end ms-0" disabled={state === "waiting"} aria-label={`${t("Connect")} ${pc.name}`} onClick={() => onAddPc({ destination: pc.destination, name: pc.name })}>{t("Connect")}</button>}
+                      : <button type="button" className="btn col-start-2 row-start-1 justify-self-end ms-0" aria-label={`${t("Connect")} ${pc.name}`} onClick={() => onAddPc({ destination: pc.destination, name: pc.name })}>{t("Connect")}</button>}
                   </li>
                 );
               })}
@@ -378,8 +363,7 @@ export function ReachablePcList({ found: { rows, failed, withheld, rowState, sav
                   <span className="connect-found-detail col-span-2 row-start-2 min-w-0 text-text-dim text-sm overflow-visible [text-overflow:clip] whitespace-normal break-words">{way[pc.way]} · {atDots(pc.address)}</span>
                   {state === "in-account" ? <span className="connect-found-added col-start-2 row-start-1 justify-self-end ms-0 inline-flex flex-none items-center gap-1 text-status-done text-sm [&_svg]:w-[14px] [&_svg]:h-[14px]"><Check aria-hidden="true" />{t("In your account")}</span>
                     : state === "added" ? <span className="connect-found-added col-start-2 row-start-1 justify-self-end ms-0 inline-flex flex-none items-center gap-1 text-status-done text-sm [&_svg]:w-[14px] [&_svg]:h-[14px]"><Check aria-hidden="true" />{t("Added")}</span>
-                    : state === "outdated" ? <span className="settings-hint col-start-2 row-start-1 justify-self-end ms-0 max-w-[16em] text-end">{t("Update Ovis on that PC to 0.5 first.")}</span>
-                    : <button type="button" className="btn col-start-2 row-start-1 justify-self-end ms-0" disabled={state === "waiting"} aria-label={`${t("Add")} ${pc.name}`} onClick={() => onAddPc({ destination: pc.destination, name: pc.name, ...(here === undefined ? {} : { machine_id: here.id }) })}>{t("Add")}</button>}
+                    : <button type="button" className="btn col-start-2 row-start-1 justify-self-end ms-0" aria-label={`${t("Add")} ${pc.name}`} onClick={() => onAddPc({ destination: pc.destination, name: pc.name, ...(here === undefined ? {} : { machine_id: here.id }) })}>{t("Add")}</button>}
                 </li>
               );
             })}
@@ -459,7 +443,6 @@ export function SshTab({ found: { found, stateOf }, machines, onAddPc, onConnect
   const t = useT();
   const saved = machines.filter((machine) => machine.herdr_profile_id !== undefined && machine.action_required === "connect");
   const hosts = (found?.filter((pc) => pc.source === "ssh_config") ?? []).map((pc) => ({ pc, state: stateOf(pc) }));
-  const outdated = hosts.filter(({ state }) => state === "outdated").map(({ pc }) => pc.name);
   return (
     <>
       <TypedPcForm onAddPc={onAddPc} onConnectMachine={onConnectMachine} />
@@ -473,7 +456,6 @@ export function SshTab({ found: { found, stateOf }, machines, onAddPc, onConnect
               : <button key={pc.destination} type="button" className="btn" disabled={state !== "open"} data-pick-state={state} title={pc.detail ?? undefined}
                   onClick={() => onAddPc({ destination: pc.destination, name: pc.name })}>{pc.name}</button>)}
           </div>
-          {outdated.length > 0 && <p className="settings-hint">{outdated.join(", ")}: {t("Update Ovis on that PC to 0.5 first.")}</p>}
         </section>
       )}
       {found === null && <p className="settings-hint" role="status">{t("Looking for PCs…")}</p>}

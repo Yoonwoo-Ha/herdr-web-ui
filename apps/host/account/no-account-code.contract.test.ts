@@ -290,8 +290,7 @@ test("the link of a waiting device makes it a member, announced once; the code e
   expect(await ended(other.session)).toBe("auth_revoked");
   expect(f.devices.activePairing()).toBeNull();
   const next = await phone();
-  expect(f.devices.redeemCode(code, "code", next.spki)).toEqual({ ok: false, reason: "invalid_code" });
-  expect(await pair(f, code, next)).toEqual({ error: "unsupported_version" });
+  expect(await pair(f, code, next)).toEqual({ error: "auth_failed" });
 });
 
 test(`the code takes ${PAIRING_USES} pairings and no more; it ends as the last device that waited under it goes`, async () => {

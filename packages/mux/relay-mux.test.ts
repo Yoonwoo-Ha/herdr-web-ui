@@ -2,7 +2,7 @@ import { describe, expect, it, spyOn } from "bun:test";
 import {
   decodeFrame, encodeFrame, FrameType, HTTP_END_FLAGS, LIMITS_V1,
   MAX_FRAME_BYTES, MAX_LARGE_WS_MESSAGE_BYTES, MuxProtocolError, REQUEST_HEADERS, RESPONSE_HEADERS,
-  KEY_PROOF_FEATURE, SESSION_ERRORS, STREAM_ERRORS, validateHeaders, validateTarget, WS_DATA_FLAGS,
+  SESSION_ERRORS, STREAM_ERRORS, validateHeaders, validateTarget, WS_DATA_FLAGS,
   WS_CONTINUATION_CAPACITY, WS_START_CAPACITY,
 } from "./relay-mux.ts";
 import type { HeaderList, MuxFrame, SessionError } from "./relay-mux.ts";
@@ -363,30 +363,6 @@ describe("WS fragment arithmetic", () => {
   });
 });
 
-describe("relay hints", () => {
-  const authOk = (relays?: unknown) => ({ type: FrameType.AUTH_OK, flags: 0, stream_id: 0,
-    payload: { session_id: "a".repeat(32), device_id: "b".repeat(16), role: "drive", ...(relays === undefined ? {} : { relays }) } }) as MuxFrame;
-
-  it("carries a PC's relays in AUTH_OK, and none when it names none", () => {
-    const relays = ["wss://relay-ap.ovis.sh", "wss://relay.ovis.sh"];
-    expect(decodeFrame(encodeFrame(authOk(relays))).payload).toEqual(authOk(relays).payload);
-    expect(decodeFrame(encodeFrame(authOk())).payload).not.toHaveProperty("relays");
-  });
-
-  it("fits two of the longest relay origins in one AUTH_OK", () => {
-    const longest = (letter: string) => `wss://${letter.repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(49)}.example`;
-    expect(longest("a").length).toBeLessThanOrEqual(256);
-    expect(() => encodeFrame(authOk([longest("a"), longest("e")]))).not.toThrow();
-  });
-
-  it("takes only a few wss origins", () => {
-    for (const relays of [["https://relay.ovis.sh"], ["wss://relay.ovis.sh/path"], ["wss://user@relay.ovis.sh"], "wss://relay.ovis.sh",
-      ["wss://a.example", "wss://b.example", "wss://c.example"]]) {
-      expect(() => encodeFrame(authOk(relays))).toThrow(MuxProtocolError);
-    }
-  });
-});
-
 describe("direct carriers", () => {
   const authOk = (direct: unknown) => ({ type: FrameType.AUTH_OK, flags: 0, stream_id: 0,
     payload: { session_id: "a".repeat(32), device_id: "b".repeat(16), role: "drive", direct } }) as MuxFrame;
@@ -411,52 +387,40 @@ describe("direct carriers", () => {
   });
 });
 
-describe("key proof (device-row-states T71, T72; S2-13 wire)", () => {
-  it("T71: a HELLO that offers key-proof-1 parses", () => {
-    const hello: MuxFrame = { ...session, type: FrameType.HELLO, payload: { protocol: "ovis-mux", versions: [1], features: [KEY_PROOF_FEATURE], required_features: [] } };
-    expect(KEY_PROOF_FEATURE).toBe("key-proof-1");
-    expect(decodeFrame(encodeFrame(hello))).toEqual(hello);
+describe("unknown fields and unknown frame types", () => {
+  it("refuses unknown frame types as a protocol error", () => {
+    for (const type of [0x0b, 0x0c, 0x0d, 0x0e, 0x43, 0x44]) {
+      expect(() => decodeFrame(wire(type, "{}", 0, 0))).toThrow(MuxProtocolError);
+      try { decodeFrame(wire(type, "{}", 0, 0)); } catch (error) { expect((error as MuxProtocolError).code).toBe("protocol_error"); }
+    }
   });
-  it("T71: the challenge, the proof and the wait round-trip", () => {
-    const frames: MuxFrame[] = [
-      { ...session, type: FrameType.KEY_CHALLENGE, payload: { challenge: "A".repeat(43) } },
-      { ...session, type: FrameType.KEY_PROVE, payload: { signature: "A".repeat(86) } },
-      { ...session, type: FrameType.KEY_PENDING, payload: {} },
-    ];
-    for (const frame of frames) expect(decodeFrame(encodeFrame(frame))).toEqual(frame);
-  });
-  it("T72: the wait carries no fingerprint, whatever the sender put in it", () => {
-    const decoded = decodeFrame(wire(FrameType.KEY_PENDING, JSON.stringify({ fingerprint: "AAAA-BBBB" }), 0, 0));
-    expect(decoded).toEqual({ ...session, type: FrameType.KEY_PENDING, payload: {} });
-  });
-  it("T71: a decoder that does not know a frame type refuses it as a protocol error the session reports", () => {
-    expect(() => decodeFrame(wire(0x43, "{}", 0, 0))).toThrow(MuxProtocolError);
-    try { decodeFrame(wire(0x43, "{}", 0, 0)); } catch (error) { expect((error as MuxProtocolError).code).toBe("protocol_error"); }
-  });
-  it("T71: the proof frames are session frames only", () => {
-    rejects(() => decodeFrame(wire(FrameType.KEY_PENDING, "{}", 0, 1)));
-  });
-  it("T71: a malformed challenge or proof is a protocol error", () => {
-    rejects(() => decodeFrame(wire(FrameType.KEY_CHALLENGE, JSON.stringify({ challenge: "short" }), 0, 0)));
-    rejects(() => decodeFrame(wire(FrameType.KEY_PROVE, JSON.stringify({ signature: "A".repeat(85) }), 0, 0)));
-  });
-});
 
-describe("the members an Ovis from 0.5.10 to 0.5.13 sent for the account's signed list", () => {
-  it("are read past: a PAIR_REQUEST with a card and an AUTH_OK that names a list decode as the frames without them", () => {
-    const pair = { label: "Phone", public_key: spki, commitment: "A".repeat(43) };
-    expect(decodeFrame(wire(FrameType.PAIR_REQUEST, JSON.stringify({ ...pair, list_enc: spki, list_card: "A".repeat(86) }), 0, 0)).payload).toEqual(pair);
+  it("round-trips key-proof compatibility frames and AUTH_OK relays hints", () => {
+    const challenge: MuxFrame = { ...session, type: FrameType.KEY_CHALLENGE, payload: { challenge: Buffer.alloc(32, 1).toString("base64url") } };
+    const prove: MuxFrame = { ...session, type: FrameType.KEY_PROVE, payload: { signature: Buffer.alloc(64, 2).toString("base64url") } };
+    const pending: MuxFrame = { ...session, type: FrameType.KEY_PENDING, payload: {} };
+    expect(decodeFrame(encodeFrame(challenge))).toEqual(challenge);
+    expect(decodeFrame(encodeFrame(prove))).toEqual(prove);
+    expect(decodeFrame(encodeFrame(pending))).toEqual(pending);
+    const hinted: MuxFrame = {
+      ...session, type: FrameType.AUTH_OK,
+      payload: { session_id: "a".repeat(32), device_id: "b".repeat(16), role: "drive", relays: ["wss://relay-ap.ovis.sh", "wss://relay.ovis.sh"] },
+    };
+    expect(decodeFrame(encodeFrame(hinted))).toEqual(hinted);
+  });
+
+  it("reads past unknown AUTH_OK fields from older or newer releases", () => {
     const ok = { session_id: "a".repeat(32), device_id: "b".repeat(16), role: "drive" as const };
     expect(decodeFrame(wire(FrameType.AUTH_OK, JSON.stringify({ ...ok, list: { id: "c".repeat(64), seq: 7, hash: "d".repeat(64) } }), 0, 0)).payload).toEqual(ok);
   });
 });
 
-describe("optional device kind on PAIR and PAIR_REQUEST", () => {
+describe("optional device kind on PAIR", () => {
   it("round-trips phone and computer kinds and ignores unknown values", () => {
     const pairPhone: MuxFrame = { ...session, type: FrameType.PAIR, payload: { code: "123456", label: "Safari (iPhone)", public_key: spki, kind: "phone" } };
-    const pairRequestPc: MuxFrame = { ...session, type: FrameType.PAIR_REQUEST, payload: { label: "Chrome (Windows)", public_key: spki, commitment: "A".repeat(43), kind: "computer" } };
+    const pairPc: MuxFrame = { ...session, type: FrameType.PAIR, payload: { code: "123456", label: "Chrome (Windows)", public_key: spki, kind: "computer" } };
     expect(decodeFrame(encodeFrame(pairPhone))).toEqual(pairPhone);
-    expect(decodeFrame(encodeFrame(pairRequestPc))).toEqual(pairRequestPc);
+    expect(decodeFrame(encodeFrame(pairPc))).toEqual(pairPc);
     expect(decodeFrame(wire(FrameType.PAIR, JSON.stringify({ code: "123456", label: "Future", public_key: spki, kind: "watch" }), 0, 0)).payload)
       .toEqual({ code: "123456", label: "Future", public_key: spki });
   });

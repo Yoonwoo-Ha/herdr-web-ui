@@ -9,7 +9,7 @@ import { decodeOffer } from "../../../packages/mux/relay-offer.ts";
 import { PAIRING_LINK_MS } from "../services/access/devices.ts";
 import { bounded, TestClock } from "../relay/test-helpers.ts";
 import { VOUCH_READ_GAP_MS, VOUCH_READ_MS } from "./mailbox.ts";
-import { ask, ended, linkRecord, memberRow, nextAsk, pair, pairingPc, phone, sendLink, setUpFor, signedInWith, untilNextRead, vouchFor, type Answer, type Pc } from "./pairing.test-helpers.ts";
+import { ask, ended, linkRecord, nextAsk, pair, pairingPc, phone, sendLink, setUpFor, signedInWith, untilNextRead, vouchFor, type Answer, type Pc } from "./pairing.test-helpers.ts";
 
 const pcs: Pc[] = [];
 afterEach(async () => {
@@ -350,21 +350,10 @@ test("a quiet admission lets in the PC's first member, a device that paired with
   expect(f.stored().map((row) => [row.account, row.joined_by])).toEqual([["acct_owner", "service"]]);
 });
 
-test("joining by digits counts only the ordinary admissions of the PC's account, never the quiet ones", async () => {
-  const f = await pc({ rows: [(await memberRow("acct_1")).row] });
-  const mailbox = f.app.context.services.accountMailbox;
-  const [quiet, ordinary] = [await phone(), await phone()];
-  await vouchFor(f, "acct_1", quiet, { quiet: true });
-  await vouchFor(f, "acct_1", ordinary);
-  await mailbox.pull();
-  expect(mailbox.error).toBeNull();
-  expect([await mailbox.admitted(quiet.spki), await mailbox.admitted(ordinary.spki)]).toEqual([false, true]);
-});
-
 test("a PC whose account service is turned off makes no code to put it in an account, and its plain codes stay", async () => {
   const f = await pc({ accountService: "off" });
   await setUpFor(f, "acct_owner");
-  for (const path of ["/api/relay/offer", "/api/relay/code"]) expect([path, ...refusal(await forAccount(f, "acct_owner", path))]).toEqual([path, 409, "account_service_off"]);
+  expect(refusal(await forAccount(f, "acct_owner", "/api/relay/offer"))).toEqual([409, "account_service_off"]);
   const tab = await f.local("/api/relay/offer", { method: "POST", headers: { "x-herdr-update": "1", "x-ovis-no-account-only": "1" } });
   expect(refusal(tab)).toEqual([409, "account_service_off"]);
   expect(f.devices.activePairing()).toBeNull();

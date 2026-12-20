@@ -83,11 +83,6 @@ describe("Connect a phone on a phone", () => {
   let requests: string[];
   let assigned: string[];
   const relayCodes = new Map<string, string>();
-  let tailnetAnswer: Promise<void>;
-  let tailnetOutdated: boolean;
-  let tailnetRelay: string | null;
-  /** the relay ID the Tailscale PC names in its own health */
-  let tailnetServerId: string | null;
   let extraCandidates: object[];
   let candidatesRefused: string | null;
   /** the bodies of POST /api/machines/address, and whether the next one is refused as a wrong code */
@@ -115,8 +110,6 @@ describe("Connect a phone on a phone", () => {
   let accessNow: RemoteAccess;
   let serveReply: () => Response;
   let openReply: () => Response;
-  /** the app POST /api/relay/code names, as a PC on a relay of its own does; none: an older PC's answer */
-  let codeApp: string | undefined;
 
   beforeEach(() => {
     accessNow = tailscaleAccess({ state: "stopped" });
@@ -129,14 +122,9 @@ describe("Connect a phone on a phone", () => {
     offerGates = [];
     offersOut = 0;
     offerRoads = [];
-    codeApp = undefined;
     requests = [];
     assigned = [];
     relayCodes.clear();
-    tailnetAnswer = Promise.resolve();
-    tailnetOutdated = true;
-    tailnetRelay = "online";
-    tailnetServerId = null;
     extraCandidates = [];
     candidatesRefused = null;
     addressAsked = [];
@@ -181,10 +169,6 @@ describe("Connect a phone on a phone", () => {
         if (held.refused) return Response.json({ error: { code: "pairing_unavailable", message: "refused" } }, { status: 503 });
         return Response.json({ code: held.code, expires_at });
       }
-      if (path === "/api/machines/tailnet") {
-        await tailnetAnswer;
-        return Response.json({ pcs: [{ name: "winvm", url: "https://winvm.tail.ts.net:8443", relay: tailnetRelay, outdated: tailnetOutdated, server_id: tailnetServerId }] });
-      }
       if (path === "/api/machines/ssh-candidates" && candidatesRefused !== null) return Response.json({ error: { code: candidatesRefused, message: "refused" } }, { status: 403 });
       if (path === "/api/machines/ssh-candidates") return Response.json({ pcs: [
         { name: "nuc12", destination: "nuc12", detail: "rise@100.127.218.1", source: "ssh_config" },
@@ -202,7 +186,6 @@ describe("Connect a phone on a phone", () => {
       if (path === "/api/access") return Response.json(accessNow);
       if (path === "/api/access/tailscale/serve") return serveReply();
       if (path === "/api/access/tailscale/open") return openReply();
-      if (path === "/api/relay/code") { pending = "777111"; pendingOwn = false; return Response.json({ code: "7K3QD-M2XHA", expires_at, server_id: SERVER_ID, ...(codeApp === undefined ? {} : { app: codeApp }) }); }
       return Response.json({ error: { code: "not_found", message: "no" } }, { status: 404 });
     };
     spyOn(globalThis, "fetch").mockImplementation(Object.assign(fetch, { preconnect: globalThis.fetch.preconnect }));
@@ -448,20 +431,6 @@ describe("Connect a phone on a phone", () => {
     expect(offersAsked).toEqual(["1", "1"]);
   });
 
-  it("a code to type starts a new six-digit code, and the pairing code shown beside it follows", async () => {
-    await mount(<><RelayPairing /><CodeRoute pairUrl="https://workstation.example.ts.net" startAtOnce={false} /></>);
-    for (let flush = 0; flush < 3; flush += 1) await act(async () => {});
-    const shown = () => all('p[class*="devices-code"]').map(text);
-    // the relay QR code's own code is not drawn as digits until they are asked for here
-    expect(shown()).toEqual([]);
-    await act(async () => { button("Get a pairing code").click(); });
-    for (let flush = 0; flush < 3; flush += 1) await act(async () => {});
-    expect(shown()).toEqual(["482 913"]);
-    await act(async () => { button("Show a code to type").click(); });
-    for (let flush = 0; flush < 3; flush += 1) await act(async () => {});
-    expect(shown()).toEqual(["777 111"]);
-  });
-
   it("never shows as digits the code of a QR code shown alone, and drops the code it showed, which that one replaced", async () => {
     await mount(<CodeRoute pairUrl="https://workstation.example.ts.net" startAtOnce />);
     const shown = () => all('p[class*="devices-code"]').map(text);
@@ -472,36 +441,6 @@ describe("Connect a phone on a phone", () => {
     expect(qrCodes()).toHaveLength(0);
     await act(async () => { announcePairingCode({ code: "246801", expires_at }); });
     expect(shown()).toEqual(["246 801"]);
-  });
-
-  it("names the app to type the code in beside the QR code only when it is this PC's own", async () => {
-    const hint = async (app: string | undefined) => {
-      codeApp = app;
-      await mount(<RelayPairing compact />);
-      for (let flush = 0; flush < 3; flush += 1) await act(async () => {});
-      const hints = all("p").map(text).filter((line) => line.startsWith("Type the code in"));
-      await mount(null);
-      return hints;
-    };
-    expect(await hint("https://app.example.test")).toEqual(["Type the code in app.example.test."]);
-    expect(await hint("https://app.ovis.sh")).toEqual([]);
-    expect(await hint("https://app-ap.ovis.sh")).toEqual([]);
-    expect(await hint(undefined)).toEqual([]);
-  });
-
-  it("names the app the code is looked up by under the full panel's code to type", async () => {
-    const hint = async (app: string | undefined) => {
-      codeApp = app;
-      await mount(<RelayPairing />);
-      for (let flush = 0; flush < 3; flush += 1) await act(async () => {});
-      await act(async () => { button("Show a code to type").click(); });
-      for (let flush = 0; flush < 3; flush += 1) await act(async () => {});
-      const hints = all("p").map(text).flatMap((line) => /^On the other device, open ([^,]+),/.exec(line)?.[1] ?? []);
-      await mount(null);
-      return hints;
-    };
-    expect(await hint("https://app.example.test")).toEqual(["app.example.test"]);
-    expect(await hint(undefined)).toEqual(["app.ovis.sh"]);
   });
 
   it("pairs this phone through the relay in one tap: its own offer opens in this browser", async () => {
@@ -888,8 +827,6 @@ describe("Connect a phone on a phone", () => {
   }
 
   it("lists only the PCs of the Tailscale login: Connect opens Add PC with that address, an added one says so", async () => {
-    tailnetOutdated = false;
-    tailnetRelay = null;
     const added: (AddPcPreset | undefined)[] = [];
     await mount(<Tailscale machines={[]} onAddPc={(preset) => { added.push(preset); }} />);
     await flushReads();
@@ -905,7 +842,6 @@ describe("Connect a phone on a phone", () => {
   });
 
   it("lists an ssh config host written as a tailnet IP by its Tailscale name and MagicDNS name, and adds it under that name at that IP", async () => {
-    tailnetOutdated = false;
     extraCandidates = [{ name: "100.123.228.51", destination: "100.123.228.51", detail: "devswha@100.123.228.51", source: "ssh_config", tailnet: "old-desktop.tail.ts.net" }];
     const added: (AddPcPreset | undefined)[] = [];
     await mount(<Tailscale machines={[]} onAddPc={(preset) => { added.push(preset); }} />);
@@ -919,7 +855,6 @@ describe("Connect a phone on a phone", () => {
   });
 
   it("Connect opens SSH without requesting a relay add even when the Tailscale peer is online", async () => {
-    tailnetOutdated = false;
     const ssh = mock(() => {});
     await mount(<Tailscale machines={[]} onAddPc={ssh} />);
     await flushReads();
@@ -930,28 +865,7 @@ describe("Connect a phone on a phone", () => {
     expect(requests).not.toContain("/api/machines/tailnet");
   });
 
-  it("holds a Tailscale PC's Connect until its Ovis is known, so an older one is not added meanwhile", async () => {
-    let answer = () => undefined as void;
-    tailnetAnswer = new Promise((resolve) => { answer = resolve; });
-    tailnetOutdated = false;
-    await mount(<Tailscale machines={[]} onAddPc={() => undefined} />);
-    await flushReads();
-    expect(one<HTMLButtonElement>('[aria-label="Connect winvm"]').disabled).toBe(true);
-    await act(async () => { answer(); });
-    await flushReads();
-    expect(one<HTMLButtonElement>('[aria-label="Connect winvm"]').disabled).toBe(false);
-  });
-
-  it("tells a Tailscale PC with an older Ovis, one row with the ssh config host that reaches it, to update it there instead of offering Connect", async () => {
-    extraCandidates = [{ name: "lab", destination: "lab", detail: "rise@winvm.tail.ts.net", source: "ssh_config", tailnet: "winvm.tail.ts.net" }];
-    await mount(<Tailscale machines={[]} onAddPc={() => undefined} />);
-    await flushReads();
-    expect(all<HTMLButtonElement>('[aria-label="Connect winvm"]')).toHaveLength(0);
-    expect(all("span").filter((node) => text(node) === "Update Ovis on that PC to 0.5 first.")).toHaveLength(1);
-  });
-
   it("lists one row per Tailscale PC: the config aliases the server resolved to it go under its machine name, Connect opening the first", async () => {
-    tailnetOutdated = false;
     extraCandidates = [
       { name: "mymac", destination: "mymac", detail: "me@100.64.0.7", source: "ssh_config", tailnet: "macbookpro.tail.ts.net", user: "me" },
       { name: "macbook", destination: "macbook", detail: "me@macbookpro.tail.ts.net", source: "ssh_config", tailnet: "macbookpro.tail.ts.net", user: "me" },
@@ -973,14 +887,12 @@ describe("Connect a phone on a phone", () => {
   });
 
   it("lists in the relay tab the Tailscale PCs and ssh config hosts as one list, each with its way: Add opens Add PC for that host", async () => {
-    tailnetOutdated = false;
-    tailnetServerId = "srv_winvm";
     extraCandidates = [
       { name: "mymac", destination: "mymac", detail: "me@100.64.0.7", source: "ssh_config", tailnet: "macbookpro.tail.ts.net", user: "me" },
       { name: "macbook", destination: "macbook", detail: "me@macbookpro.tail.ts.net", source: "ssh_config", tailnet: "macbookpro.tail.ts.net", user: "me" },
     ];
     const added: (AddPcPreset | undefined)[] = [];
-    await mount(<Reachable machines={[]} accountPcs={new Set(["srv_winvm"])} onAddPc={(preset) => { added.push(preset); }} />);
+    await mount(<Reachable machines={[ssh("winvm.tail.ts.net", { server_id: "srv_winvm" })]} accountPcs={new Set(["srv_winvm"])} onAddPc={(preset) => { added.push(preset); }} />);
     await flushReads();
     const rows = all(".connect-found-row");
     const cell = (row: Element, className: string) => text(one(`.${className}`, row));
@@ -1014,7 +926,6 @@ describe("Connect a phone on a phone", () => {
   });
 
   it("in the relay tab's list, keeps an alias on another port of a Tailscale PC a row of its own: Add on the PC opens the PC", async () => {
-    tailnetOutdated = false;
     extraCandidates = [{ name: "winvm-wsl", destination: "winvm-wsl", detail: "rise@winvm.tail.ts.net", source: "ssh_config", tailnet: "winvm.tail.ts.net", user: "rise", port: 2222 }];
     const added: (AddPcPreset | undefined)[] = [];
     await mount(<Reachable machines={[]} accountPcs={new Set()} onAddPc={(preset) => { added.push(preset); }} />);
@@ -1026,20 +937,18 @@ describe("Connect a phone on a phone", () => {
     expect(added).toEqual([{ destination: "winvm.tail.ts.net", name: "winvm" }, { destination: "winvm-wsl", name: "winvm-wsl" }]);
   });
 
-  it("in the relay tab's list, says what keeps a PC from being added: here already, or an older Ovis", async () => {
-    tailnetOutdated = true;
-    await mount(<Reachable machines={[ssh("nuc12")]} accountPcs={new Set()} onAddPc={() => undefined} />);
+  it("in the relay tab's list, says what keeps a PC from being added: here already, or in the account", async () => {
+    await mount(<Reachable machines={[ssh("nuc12"), ssh("winvm.tail.ts.net", { server_id: "srv_winvm" })]} accountPcs={new Set(["srv_winvm"])} onAddPc={() => undefined} />);
     await flushReads();
     const rows = all(".connect-found-row");
-    expect(rows.map((row) => row.getAttribute("data-reachable-state"))).toEqual(["added", "outdated"]);
+    expect(rows.map((row) => row.getAttribute("data-reachable-state"))).toEqual(["added", "in-account"]);
     expect(text(rows[0]!)).toContain("Added");
-    expect(text(rows[1]!)).toContain("Update Ovis on that PC to 0.5 first.");
+    expect(text(rows[1]!)).toContain("In your account");
     expect(all('button[aria-label^="Add "]')).toHaveLength(0);
   });
 
   // r14b: an SSH add that stopped at the account (an old sign-in) leaves the PC saved here: Add stays, on that same PC entry
   it("in the relay tab's list, offers Add again for a PC saved here whose own Ovis is not in the account, on the PC already saved", async () => {
-    tailnetOutdated = false;
     const added: (AddPcPreset | undefined)[] = [];
     await mount(<Reachable machines={[ssh("nuc12", { server_id: "srv_nuc" })]} accountPcs={new Set()} onAddPc={(preset) => { added.push(preset); }} />);
     await flushReads();
@@ -1209,15 +1118,16 @@ describe("Connect a phone on a phone", () => {
     expect(all("a")).toEqual([]);
   });
 
-  it("in SSH, says an added host is added and an older-Ovis Tailscale host needs an update, in words, and offers neither", async () => {
+  it("in SSH, says an added host is added and offers an open config host", async () => {
     extraCandidates = [{ name: "lab", destination: "lab", detail: "rise@winvm.tail.ts.net", source: "ssh_config", tailnet: "winvm.tail.ts.net" }];
     const added: (AddPcPreset | undefined)[] = [];
     await mount(<Ssh machines={[ssh("nuc12")]} onAddPc={(preset) => { added.push(preset); }} onConnectMachine={() => undefined} />);
     await flushReads();
     expect(buttons()).toEqual(["Connect", "Add by address", "lab"]);
-    expect(button("lab").disabled).toBe(true);
+    expect(button("lab").disabled).toBe(false);
     expect(text(document.body)).toContain("nuc12 · Added");
-    expect(text(document.body)).toContain("lab: Update Ovis on that PC to 0.5 first.");
+    await act(async () => { button("lab").click(); });
+    expect(added).toEqual([{ destination: "lab", name: "lab" }]);
   });
 
   it("reads the found PCs once for both tabs, so they agree, and the one Try again, the Tailscale tab's, reads them again for both", async () => {
@@ -1225,16 +1135,16 @@ describe("Connect a phone on a phone", () => {
     extraCandidates = [{ name: "lab", destination: "lab", detail: "rise@winvm.tail.ts.net", source: "ssh_config", tailnet: "winvm.tail.ts.net" }];
     await mount(<Both machines={[]} />);
     await flushReads();
-    const reads = () => requests.filter((path) => path === "/api/machines/ssh-candidates" || path === "/api/machines/tailnet").length;
-    expect(reads()).toBe(2);
+    const reads = () => requests.filter((path) => path === "/api/machines/ssh-candidates").length;
+    expect(reads()).toBe(1);
     expect(all<HTMLButtonElement>("button").filter((node) => text(node).includes("Try again"))).toHaveLength(1);
     candidatesRefused = null;
     await act(async () => { all<HTMLButtonElement>("button").filter((node) => text(node).includes("Try again"))[0]!.click(); });
     await flushReads();
-    expect(reads()).toBe(4);
+    expect(reads()).toBe(2);
     expect(all<HTMLButtonElement>("button").filter((node) => text(node).includes("Try again"))).toHaveLength(0);
-    expect(all("span").filter((node) => text(node) === "Update Ovis on that PC to 0.5 first.")).toHaveLength(1);
-    expect(text(document.body)).toContain("lab: Update Ovis on that PC to 0.5 first.");
+    expect(all<HTMLButtonElement>('[aria-label="Connect winvm"]')).toHaveLength(1);
+    expect(button("lab").disabled).toBe(false);
   });
 
   it("says where the list can be seen when the server keeps it from this window, and still takes a typed address", async () => {
@@ -1259,13 +1169,15 @@ describe("Connect a phone on a phone", () => {
     expect(text(document.body)).not.toContain("No other PC of this Tailscale login was found.");
   });
 
-  it("without the Ovis account here, the relay tab keeps the relay's own pairing: its switch, QR code and code to type", async () => {
+  it("without the Ovis account here, the relay tab keeps the relay's own pairing: its switch, QR code, link copy, and PC ID", async () => {
     const tab = (relay: RelayState) => <RelayTab relay={relay} closesGate={false} signedIn={false} joinBySignIn={false} account={null} phone={false} />;
     await mount(tab(relayState()));
     for (let flush = 0; flush < 3; flush += 1) await act(async () => {});
     expect(all(relaySwitch + '[aria-checked="true"]')).toHaveLength(1);
     expect(qrCodes()).toHaveLength(1);
-    expect(text(document.body)).toContain("7K3QD-M2XHA");
+    expect(buttons()).toContain("Copy link");
+    expect(buttons()).toContain("New code");
+    expect(text(document.body)).toContain(SERVER_ID);
     expect(buttons()).not.toContain("Sign in to Ovis");
     await page.render(<SettingsProvider>{tab(relayState({ ...ONLINE, phase: "off" }))}</SettingsProvider>);
     expect(all(relaySwitch + '[aria-checked="false"]')).toHaveLength(1);

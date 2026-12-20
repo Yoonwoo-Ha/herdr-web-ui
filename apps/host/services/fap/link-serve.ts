@@ -1,7 +1,6 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
-import { WINDOW_SECRET_ENV } from "../../../../packages/protocol/machines.ts";
 import { heldCoreEndpoint } from "../../herdr-core/runtime.ts";
 import type { Unavailable } from "../../../../packages/fap-link/socket.ts";
 import type { LinePipe } from "./pipe-link.ts";
@@ -61,7 +60,6 @@ export function childEnv(env: Env = process.env, endpoint = heldCoreEndpoint()):
     delete clean["OVIS_HC_ENV"];
   }
   delete clean["OVIS_TOKEN"];
-  delete clean[WINDOW_SECRET_ENV];
   return clean;
 }
 

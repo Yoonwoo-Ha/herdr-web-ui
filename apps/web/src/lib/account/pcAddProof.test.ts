@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import { pcAddSigningBytes, type PcAddPurpose } from "../../../../../packages/crypto/account-records.ts";
 import { FakeAccountService, WEB_REDIRECT } from "../../../../../packages/mux/account-service-fake.ts";
 import { generateKeyPair } from "../../../../../packages/mux/relay-e2ee.ts";
-import { fromBase64Url } from "../../../../../packages/crypto/relay-pair-sas.ts";
+import { fromBase64Url } from "../../../../../packages/crypto/base64url.ts";
 import { deriveServerId } from "../../../../../packages/crypto/relay-server-proof.ts";
 import { AccountService } from "../../../../../packages/account/service.ts";
 import { AccountServiceError, PC_ADD_FRESH_MS } from "../../../../../packages/account/service-wire.ts";

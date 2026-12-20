@@ -416,11 +416,6 @@ export class ClientResumeLane {
     return this.requested.request;
   }
 
-  /** A relay this lane races assigned its socket, before the race picked one: only what it says of the PC is taken. */
-  raced(pcOnline: boolean | undefined): void {
-    if (this.owns("lane")) this.attempt.heard("relay", pcOnline);
-  }
-
   /**
    * An `e2ee_resumed` on this lane's socket, before any keys are installed on it (client steps 0 to 4). Whose answer it
    * is comes first, and only for a first answer of the current attempt is the clock read.

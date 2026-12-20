@@ -136,7 +136,7 @@ function crossingInOneTurn(tap: ReturnType<typeof relayTap>, seen: { released?: 
     send: (data) => {
       if (typeof data === "string" || seen.released) return daemon.send(data);
       const frame = decodeFrame(new Uint8Array(data));
-      if (frame.type !== FrameType.WELCOME || frame.payload.provisional || !frame.payload.features.includes(E2EE_REKEY)) return daemon.send(data);
+      if (frame.type !== FrameType.WELCOME || !frame.payload.features.includes(E2EE_REKEY)) return daemon.send(data);
       tap.hold();
       const sent = daemon.send(data);
       const receipt = encodeFrame({ type: FrameType.RECEIVED, flags: 0, stream_id: 0, payload: 1n });
@@ -282,11 +282,9 @@ describe("E-01 periodic rekey, real host session and real phone channel", () => 
     const welcomes: MuxFrame[] = [];
     asking.onFrame = (frame) => { if (frame.type === FrameType.WELCOME) welcomes.push(frame); };
     await asking.auth(await relayDevice(fixture), [E2EE_REKEY]);
-    // the first WELCOME may have come before onFrame was set: the session sends it as it is made
-    welcomes.unshift(await asking.welcome);
-    const final = welcomes.find((frame) => frame.type === FrameType.WELCOME && !frame.payload.provisional);
-    expect(final?.type === FrameType.WELCOME && final.payload.rekey_every).toBe(65_536);
-    expect(final?.type === FrameType.WELCOME && final.payload.features).toContain(E2EE_REKEY);
+    const final = await asking.welcome;
+    expect(final.type === FrameType.WELCOME && final.payload.rekey_every).toBe(65_536);
+    expect(final.type === FrameType.WELCOME && final.payload.features).toContain(E2EE_REKEY);
 
     const old = await relayConnection(fixture);
     const oldWelcomes: MuxFrame[] = [];

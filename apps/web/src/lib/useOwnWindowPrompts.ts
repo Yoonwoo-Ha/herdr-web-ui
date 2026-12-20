@@ -1,29 +1,20 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 
-import type { PendingKey, RelayPairingRequest } from "../../../../packages/protocol/machines.ts";
-import { useOwnJoins } from "../components/OwnJoins.tsx";
-import { firstJoinPrompts, pendingKeyPrompts, tailnetPrompts, type PromptPairing } from "../components/RelayPairingPrompt.tsx";
+import { tailnetPrompts, type PromptPairing } from "../components/RelayPairingPrompt.tsx";
 import { GONE_CHECK_MS, moveFromGoneAccount, resumePcMove } from "./account/movePc.ts";
 import { ACCOUNT_SESSION_EVENT } from "../../../../packages/account/store.ts";
 import type { MachineSessionRegistry } from "./machineSession.ts";
 import { useTailnetNodes } from "./useTailnetNodes.ts";
 
 /**
- * What this PC's window asks in one place (RelayPairingPrompt): devices waiting with digits, and, in the PC's own window
- * alone, a first join with Approve beside its digits, a key waiting for its screen beside a button that opens the confirm
- * page, and a removed Tailscale device asking to get back in (apps/host/services/access/tailnet-nodes.ts). `ownWindow` is a display hint
- * only: the routes and the confirm page enforce their own rules. `reread` reads the PC's local prompts again.
+ * Own-window prompts and account-move recovery: removed Tailscale devices asking to get back in
+ * (apps/host/services/access/tailnet-nodes.ts), plus resuming pending PC moves or leaving a deleted account.
  */
-export function useOwnWindowPrompts(relayPairings: readonly RelayPairingRequest[], pendingKeys: readonly PendingKey[], { ownWindow, unlocked = true, machineSessions }: {
+export function useOwnWindowPrompts({ ownWindow, unlocked = true, machineSessions }: {
   readonly ownWindow: boolean;
   readonly unlocked?: boolean;
   readonly machineSessions?: MachineSessionRegistry;
-}): { readonly prompts: readonly PromptPairing[]; readonly reread: () => void } {
-  const [reads, setReads] = useState(0);
-  // a locked PC refuses the list: it is read again once the lock is gone
-  const joins = useOwnJoins(ownWindow && unlocked, reads, machineSessions);
-  // a first join's deadline is counted from its own read: an unrelated update rebuilds the list, never that deadline
-  const firstJoins = useMemo(() => firstJoinPrompts(joins), [joins]);
+}): { readonly prompts: readonly PromptPairing[] } {
   // a lock closes the local socket: only an unlocked window listens, to the socket opened after it
   const tailnet = useTailnetNodes(ownWindow, 0, unlocked ? machineSessions : undefined)?.pending ?? null;
   const tailnetAsks = useMemo(() => tailnetPrompts(tailnet), [tailnet?.id, tailnet?.asked_at]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -59,7 +50,6 @@ export function useOwnWindowPrompts(relayPairings: readonly RelayPairingRequest[
     const timer = window.setInterval(look, GONE_CHECK_MS);
     return () => { resume.abort(); window.removeEventListener(ACCOUNT_SESSION_EVENT, signedIn); window.clearInterval(timer); };
   }, [ownWindow, unlocked]);
-  const prompts = useMemo(() => [...relayPairings, ...firstJoins, ...(ownWindow ? [...pendingKeyPrompts(pendingKeys), ...tailnetAsks] : [])], [relayPairings, firstJoins, ownWindow, pendingKeys, tailnetAsks]);
-  const reread = useMemo(() => () => setReads((count) => count + 1), []);
-  return { prompts, reread };
+  const prompts = useMemo(() => ownWindow ? tailnetAsks : [], [ownWindow, tailnetAsks]);
+  return { prompts };
 }

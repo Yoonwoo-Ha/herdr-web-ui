@@ -17,14 +17,13 @@ const phone = { id: "0123456789abcdef", label: "Phone", role: "drive" as const }
 const relay: Access = { level: "full", via: "relay", role: "drive", device: phone };
 const local: Access = { level: "full", via: "local", role: "drive" };
 const facts = (access: Access, extra: Partial<Parameters<typeof auditActor>[0]> = {}) => ({
-  access, ownWindow: access.level === "full" && access.via === "local", bridge: false, vouchedPeer: false, address: null, node: null, headers: new Headers(), ...extra,
+  access, ownWindow: access.level === "full" && access.via === "local", bridge: false, address: null, node: null, headers: new Headers(), ...extra,
 });
 const phoneActor: AuditActor = { who: { via: "relay", device: phone.id, label: "Phone" } };
 
 describe("who a request is", () => {
   it("names a remote device, another PC and a program that names itself, and nobody for this PC's own window", () => {
     expect(auditActor(facts(relay))).toEqual(phoneActor);
-    expect(auditActor(facts(relay, { vouchedPeer: true }))).toEqual({ who: { via: "relay", device: phone.id, label: "Phone", pc: true } });
     expect(auditActor(facts({ level: "full", via: "tailscale", role: "drive", login: "me@example.com" }, { node: "laptop" })))
       .toEqual({ who: { via: "tailscale", login: "me@example.com", node: "laptop" } });
     expect(auditActor(facts({ level: "full", via: "token", role: "drive" }, { address: "192.168.1.7" }))).toEqual({ who: { via: "token", address: "192.168.1.7" } });

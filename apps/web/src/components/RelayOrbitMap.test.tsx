@@ -111,7 +111,7 @@ const map = ({ devices = [iphone], ...props }: MapProps & { readonly devices?: r
   return <RelayOrbitMap machines={[localPc, gpuPc]} devices={list} relayStatus={relayStatus} watching={false} guest={false} selectedTarget={null} onSelectTarget={select} {...props} />;
 };
 const signedIn = (props: Parameters<typeof map>[0]) => <SettingsProvider><PagePcs shown watching
-  accountSource={{ account: async () => "viewer", list: async () => ({ account: "viewer", pcs: [] }), admit: async () => {} }}>
+  accountSource={{ account: async () => "viewer", list: async () => ({ account: "viewer", pcs: [] }) }}>
   {map({ ...props, machines: [localPc] })}</PagePcs></SettingsProvider>;
 const registered = { key: "viewer-key", no: 1, label: "Account phone", current: true, lastUse: null, os: null };
 
@@ -161,7 +161,7 @@ it("counts in its head exactly the green dots it draws, this PC's own satellites
   const ssh = (id: string): Machine => ({ ...localPc, id, kind: "ssh", name: id, target: { destination: `me@${id}.lan` } } as Machine);
   const list = createDeviceListStore();
   list.set([]);
-  await page.render(<SettingsProvider><PagePcs shown watching accountSource={{ account: async () => "viewer", list: async () => ({ account: "viewer", pcs: [] }), admit: async () => {} }}>
+  await page.render(<SettingsProvider><PagePcs shown watching accountSource={{ account: async () => "viewer", list: async () => ({ account: "viewer", pcs: [] }) }}>
     <RelayOrbitMap machines={[localPc, ssh("build"), ssh("lab"), ssh("nas")]} devices={list} accountDevices={[registered]} relayStatus={relayStatus} watching={false} guest={false} selectedTarget={null} onSelectTarget={select} />
   </PagePcs></SettingsProvider>);
   const green = card()!.querySelectorAll('svg .relay-orbit-status[data-state="ready"]').length;
@@ -188,7 +188,7 @@ it("says in each card's head exactly the green dots that card draws, on the phon
   const size = spyOn(page.window.HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() =>
     ({ ...box, x: 0, y: 0, top: 0, left: 0, right: box.width, bottom: box.height, toJSON: () => ({}) }) as unknown as ReturnType<typeof page.window.HTMLElement.prototype.getBoundingClientRect>);
   try {
-    await page.render(<SettingsProvider><PagePcs shown watching accountSource={{ account: async () => "viewer", list: async () => ({ account: "viewer", pcs: [] }), admit: async () => {} }}>
+    await page.render(<SettingsProvider><PagePcs shown watching accountSource={{ account: async () => "viewer", list: async () => ({ account: "viewer", pcs: [] }) }}>
       <RelayOrbitMap machines={roster} devices={list} accountDevices={accountDevices} relayStatus={relayStatus} watching={false} guest={false} selectedTarget={null} onSelectTarget={select} />
     </PagePcs></SettingsProvider>);
     // a PC of the account has the phone connected now: its dot is green by the union
@@ -222,7 +222,7 @@ it("keeps the PCs that are on among more satellites than it draws, folds the fai
   list.set([]);
   // listed failed first: an order that would draw them if the fold went by the list
   const roster = [localPc, ssh("a-down", false), ssh("b-down", false), ssh("c-on"), ssh("d-on"), ssh("e-on"), ssh("f-on")];
-  await page.render(<SettingsProvider><PagePcs shown watching accountSource={{ account: async () => "viewer", list: async () => ({ account: "viewer", pcs: [] }), admit: async () => {} }}>
+  await page.render(<SettingsProvider><PagePcs shown watching accountSource={{ account: async () => "viewer", list: async () => ({ account: "viewer", pcs: [] }) }}>
     <RelayOrbitMap machines={roster} devices={list} accountDevices={[registered]} relayStatus={relayStatus} watching={false} guest={false} selectedTarget={null} onSelectTarget={select} />
   </PagePcs></SettingsProvider>);
   const drawn = [...card()!.querySelectorAll("[data-orbit-satellite]")];

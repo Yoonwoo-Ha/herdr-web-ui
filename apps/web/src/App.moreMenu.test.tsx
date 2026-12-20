@@ -3,15 +3,12 @@ import { act } from "react";
 
 import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { App } from "./App.tsx";
-import * as desktopPcs from "./lib/account/desktopPcs.ts";
-import { desktopSignedIn } from "./lib/account/desktopSignedIn.test-helpers.ts";
 import { indexedAccountStore, type AccountStore } from "../../../packages/account/store.ts";
 import { DeviceNoticeWire, NOTICE_SNAPSHOT } from "./lib/deviceNoticeWire.fixture.ts";
 import { TERMINAL_FAILED_EVENT, type TerminalFailure } from "./lib/ghostty/terminal.ts";
 import { GhosttyVt } from "./lib/ghostty/vt.ts";
 import { holdIntervals, openPage, type Page } from "./lib/page.fixture.ts";
 import { CRAMPED_QUERY } from "./lib/paneCanvas.ts";
-import { NO_ROSTER_MS } from "./lib/relay/pcHub.ts";
 import { SettingsProvider } from "./lib/settings.ts";
 import { SHEET_QUERY } from "./lib/sheets.ts";
 import { storeSelection } from "./lib/useSplitView.ts";
@@ -149,39 +146,4 @@ it("the narrow window's pane says so once its terminal gives up", async () => {
     jest.useRealTimers();
     create.mockRestore();
   }
-});
-
-it("the narrow header PC switch shows the sidebar's failed word without opening the drawer", async () => {
-  const pc = { server_id: "b".repeat(32), server_public_key: "test-key", name: "NoRoster", relay: "wss://relay.example" };
-  const { deps, store } = await desktopSignedIn("narrow-window", "fresh");
-  await desktopPcs.readKeyPcs(deps, "Desktop");
-  let checks = 0;
-  const load = async (): Promise<desktopPcs.KeyPcsDeps> => ({ ...deps, openable: () => [pc], check: async () => {
-    checks++;
-    return { kind: "answered", route: "relay", rttMs: 1 };
-  } });
-  const useDesktop = desktopPcs.useDesktopKeyPcs;
-  const source = spyOn(desktopPcs, "useDesktopKeyPcs").mockImplementation((on, shown, _load, machines) => useDesktop(on, shown, load, machines));
-  try {
-    await withNarrowHeader(async page => {
-      const drawer = page.one<HTMLButtonElement>("#drawer-toggle");
-      expect(drawer.getAttribute("aria-expanded")).toBe("false");
-      expect(checks).toBe(0);
-      jest.useFakeTimers();
-      try {
-        await act(async () => page.one<HTMLButtonElement>("header .pc-switch").click());
-        const item = () => document.querySelector(`[data-item="link:${pc.server_id}"]`);
-        expect(item()?.querySelector(".row-sheet-label")?.textContent).toBe("NoRoster");
-        await act(async () => { jest.advanceTimersByTime(NO_ROSTER_MS); });
-        const word = item()?.querySelector(".row-sheet-hint")?.textContent;
-        expect(word).toBe("Could not reach this machine");
-        expect(item()?.parentElement?.querySelector('[aria-label="Check again"]')).not.toBeNull();
-        expect(drawer.getAttribute("aria-expanded")).toBe("false");
-        await act(async () => document.querySelector<HTMLButtonElement>(".row-sheet-cancel")!.click());
-        await act(async () => drawer.click());
-        expect(page.one(`a[href="/s/${pc.server_id}/"]`).closest("li")?.querySelector(".shell-pc-reason")?.textContent).toBe(word);
-        expect(checks).toBe(1);
-      } finally { jest.useRealTimers(); }
-    }, { accountStore: store });
-  } finally { source.mockRestore(); }
 });

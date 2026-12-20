@@ -50,8 +50,6 @@ export interface UsagePeer {
   readonly id: string;
   readonly name: string;
   readonly endpoint: { readonly url: string; readonly token: string };
-  /** True for account PCs opened privately by the desktop window (`ownWindowDrives`); never exposed without `windowCredential` and never re-offered to any peer. */
-  readonly windowOnly: boolean;
 }
 
 export interface PeerUsageSyncOptions {
@@ -70,7 +68,6 @@ export interface PeerUsageSyncOptions {
 
 export interface PeerMergeOptions {
   readonly refresh?: boolean;
-  readonly includeWindowPcs?: boolean;
   /** Live opt-in check re-evaluated before every outbound phase (Phase 1 and Phase 2) and before merge. */
   readonly isEnabled?: (() => boolean) | undefined;
   /** Live exclusion check (removed + hidden keys) re-evaluated before every outbound phase; `null` aborts the phase. */
@@ -111,13 +108,11 @@ export interface PeerSnapshot {
   readonly sourcePeerId: string | null;
   readonly receivedFrom: string | null;
   readonly originBootId: string | null;
-  readonly fromWindowOnly: boolean;
 }
 
 export interface PeerState {
   endpointUrl: string;
   endpointToken: string;
-  windowOnly: boolean;
   bootId: string | null;
   canPublish: boolean;
   batchCursor: number;

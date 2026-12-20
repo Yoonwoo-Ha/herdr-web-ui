@@ -4,9 +4,9 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 
 import { FakeAccountService } from "../../../../packages/mux/account-service-fake.ts";
 import { exportPublicKey, generateKeyPair, importPublicKey } from "../../../../packages/mux/relay-e2ee.ts";
-import { encodeOffer } from "../../../../packages/mux/relay-offer.ts";
 import { deriveServerId } from "../../../../packages/crypto/relay-server-proof.ts";
 import { handOverReturn } from "../lib/account/ownWindow.ts";
+import { AccountService } from "../../../../packages/account/service.ts";
 import { indexedAccountStore } from "../../../../packages/account/store.ts";
 import { fakeIndexedDB } from "../lib/indexedDB.fake.ts";
 import { SettingsProvider } from "../lib/settings.ts";
@@ -21,7 +21,6 @@ const SERVICE = "https://account.ovis.example";
 const PORT = 7317;
 const publicKey = exportPublicKey(generateKeyPair().publicKey);
 const SERVER = deriveServerId(importPublicKey(publicKey));
-const OFFER = encodeOffer({ v: 1, server_id: SERVER, server_public_key: publicKey, relay: "wss://relay.ovis.example", name: "desk" }, "https://app.ovis.example");
 
 function openAccountPage(): Page {
   const page = openPage(`http://127.0.0.1:${PORT}/`);
@@ -41,7 +40,7 @@ describe("signing in on the PC's own window", () => {
   let fake: FakeAccountService;
   let popupBlocked: boolean;
   let sent: ReturnType<typeof Promise.withResolvers<string>>;
-  let links: number;
+  let pcPuts: number;
   let relayPhase: "online" | "off";
   let pcAccount: string | null;
   let enrolling: boolean;
@@ -51,10 +50,11 @@ describe("signing in on the PC's own window", () => {
 
   beforeEach(() => {
     fake = new FakeAccountService();
+    fake.opensAll = true;
     fake.offerLinkPage(["google"]);
     popupBlocked = false;
     sent = Promise.withResolvers<string>();
-    links = 0;
+    pcPuts = 0;
     relayPhase = "online";
     pcAccount = null;
     enrolling = false;
@@ -74,12 +74,18 @@ describe("signing in on the PC's own window", () => {
       const url = new URL(String(input instanceof Request ? input.url : input), `http://127.0.0.1:${PORT}`);
       if (url.origin !== SERVICE) {
         if (url.pathname === "/api/health") return Response.json({ ok: true, bridge_protocol: 1, own_window: { port: PORT }, auth: { required: false, authenticated: true, via: "local", role: "drive" } });
-        if (url.pathname === "/api/relay") return Response.json({ phase: relayPhase, relay: "wss://relay.ovis.example", app: "https://app.ovis.example", sessions: 0, blocked: null, error: null });
+        if (url.pathname === "/api/relay") return Response.json({ phase: relayPhase, relay: "wss://relay.ovis.example", app: "https://app.ovis.example", sessions: 0, blocked: null, error: null, server_id: SERVER, public_key: publicKey, name: "desk" });
+        if (url.pathname === "/api/account/relay-account") return new Response(null, { status: 204 });
+        if (url.pathname === "/api/account/one-press") {
+          const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as { account?: string };
+          pcAccount = body.account ?? "acct_1";
+          return Response.json({ account: pcAccount });
+        }
         if (url.pathname === "/api/account/status") return Response.json({ account: pcAccount, enrolling, unlinked: [], removals: [], adds: [], blocked: [] });
-        if (url.pathname === "/api/relay/link") { links++; return Response.json({ url: OFFER, window_id: "1".repeat(32) }); }
-        if (url.pathname === "/api/relay/link/close") return Response.json({ ok: true });
         return Response.json({ error: { code: "not_found", message: "no such route" } }, { status: 404 });
       }
+      const method = input instanceof Request ? input.method : init?.method ?? "GET";
+      if (url.pathname === `/v1/pcs/${SERVER}` && method === "PUT") pcPuts++;
       if (url.pathname === "/v1/token" && exchange !== null) { exchange.asked.resolve(); await exchange.release.promise; }
       if (url.pathname === "/v1/signout" && revoke !== null) { revoke.resolve(); return new Response(null, { status: 503 }); }
       return fake.fetch(input, init);
@@ -112,8 +118,8 @@ describe("signing in on the PC's own window", () => {
   };
   const back = async (start: string): Promise<string> => new URL((await fake.fetch(start)).headers.get("location") ?? "").search;
 
-  it("offers the providers, says it adds this PC, and lists the PC once the return comes back", async () => {
-    await page.render(<SettingsProvider><AccountSection /></SettingsProvider>);
+  it("offers the providers, says it adds this PC, and adds the PC once the return comes back", async () => {
+    await page.render(<SettingsProvider><AccountSection opensAll={() => true} /></SettingsProvider>);
     await until(() => words(page).includes("Signing in adds this PC to your account."));
     expect(buttons()).toContain("Continue with Google");
     expect(buttons()).not.toContain("Sign in and add this PC");
@@ -121,10 +127,11 @@ describe("signing in on the PC's own window", () => {
     const start = await sent.promise;
     expect(new URL(start).searchParams.get("redirect_uri")).toBe(`http://127.0.0.1:${PORT}/callback`);
     const stop = handOverReturn(await back(start), () => undefined);
-    await until(() => buttons().includes("Stop waiting"));
+    await until(() => words(page).includes("Added"));
     stop();
     expect((await indexedAccountStore.get("session"))?.provider).toBe("google");
-    expect(links).toBeGreaterThan(0);
+    expect(pcPuts).toBeGreaterThan(0);
+    expect((await new AccountService({ store: indexedAccountStore }).listPcs()).map((pc) => pc.server_id)).toEqual([SERVER]);
   });
 
   it("offers the provider's page as a link when the tab was blocked, and keeps no sign-in cancelled while its code was exchanged", async () => {
@@ -145,7 +152,7 @@ describe("signing in on the PC's own window", () => {
     await until(() => buttons().includes("Continue with Google"));
     stop();
     expect(await indexedAccountStore.get("session")).toBeUndefined();
-    expect(links).toBe(0);
+    expect(pcPuts).toBe(0);
   });
 
   it("shows no sign-in failure when revocation fails after Cancel", async () => {
@@ -170,18 +177,18 @@ describe("signing in on the PC's own window", () => {
 
 describe("the relay tab reopened already signed in", () => {
   const ACCOUNT = "acct_first";
-  const status = (phase: "online" | "off"): RelayStatus => ({ phase, relay: "wss://relay.ovis.example", app: "https://app.ovis.example", sessions: 0, blocked: null, error: null });
+  const status = (phase: "online" | "off"): RelayStatus => ({ phase, relay: "wss://relay.ovis.example", app: "https://app.ovis.example", sessions: 0, blocked: null, error: null, server_id: SERVER, public_key: publicKey, name: "desk" });
   const relayOf = (phase: "online" | "off"): RelayState => ({ status: status(phase), unsupported: false, readFailed: false, pending: false, request: async () => status("online"), reread: () => {} });
   let page: Page;
   let state: { relay: "online" | "off"; pcAccount: string | null; enrolling: boolean };
   let service: FakeAccountService;
-  let linkGate: ReturnType<typeof Promise.withResolvers<void>> | null;
+  let relayGate: ReturnType<typeof Promise.withResolvers<void>> | null;
   let pressed: string[];
 
   beforeEach(async () => {
     state = { relay: "off", pcAccount: null, enrolling: false };
     service = new FakeAccountService();
-    linkGate = null;
+    relayGate = null;
     pressed = [];
     page = openAccountPage();
     page.setGlobals({
@@ -192,10 +199,9 @@ describe("the relay tab reopened already signed in", () => {
     const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
       const url = new URL(String(input instanceof Request ? input.url : input), `http://127.0.0.1:${PORT}`);
       if (url.pathname === "/api/health") return Response.json({ ok: true, bridge_protocol: 1, own_window: { port: PORT }, auth: { required: false, authenticated: true, via: "local", role: "drive" }, security: { pairing_gate: "closed", token_configured: false } });
-      if (url.pathname === "/api/relay") return Response.json(status(state.relay));
+      if (url.pathname === "/api/relay") { if (relayGate !== null && state.relay === "online") await relayGate.promise; return Response.json(status(state.relay)); }
       if (url.pathname === "/api/relay/start") { state.relay = "online"; return Response.json(status("online")); }
-      if (url.pathname === "/api/relay/link") { if (linkGate !== null) await linkGate.promise; return Response.json({ url: OFFER, window_id: "1".repeat(32) }); }
-      if (url.pathname === "/api/relay/link/close" || url.pathname === "/api/account/relay-account") return Response.json({ ok: true });
+      if (url.pathname === "/api/account/relay-account") return Response.json({ ok: true });
       if (url.pathname === "/api/account/one-press") { pressed.push(url.pathname); state.pcAccount = ACCOUNT; return Response.json({ account: ACCOUNT }); }
       if (url.origin === SERVICE && /^\/v1\/pcs\/[0-9a-f]{32}\/admit$/.test(url.pathname)) { pressed.push("admit"); return Response.json({ server_id: url.pathname.split("/")[3], account: ACCOUNT, admitted_at: new Date().toISOString(), new_until: new Date(Date.now() + 86_400_000).toISOString() }); }
       if (url.pathname === "/api/account/status") return Response.json({ account: state.pcAccount, enrolling: state.enrolling, unlinked: [], removals: [], adds: [], blocked: [] });
@@ -266,24 +272,30 @@ describe("the relay tab reopened already signed in", () => {
   });
 
   it("offers the one press again when the relay's switch turns it off, and that press adds the PC", async () => {
+    opensAll = true;
     state.relay = "online";
-    await mount("online");
-    await until(() => button("Add this PC to my account").length === 1);
-    state.relay = "off";
-    await page.render(tabAt("off"));
-    await until(() => relayButton().length === 1);
-    await act(async () => { page.one('button[data-relay="off"]').click(); });
-    await until(() => button("Stop waiting").length === 1);
+    try {
+      await mount("online");
+      await until(() => button("Add this PC to my account").length === 1);
+      state.relay = "off";
+      await page.render(tabAt("off"));
+      await until(() => relayButton().length === 1);
+      await act(async () => { page.one('button[data-relay="off"]').click(); });
+      await until(() => words(page).includes("Added"));
+    } finally { opensAll = false; }
   });
 
   it("goes on with a press of the add that turns the relay on while the relay's state is read again", async () => {
-    await mount("off");
-    await until(() => relayButton().length === 1);
-    linkGate = Promise.withResolvers<void>();
-    await act(async () => { page.one('button[data-relay="off"]').click(); });
-    await page.render(tabAt("online"));
-    linkGate.resolve();
-    await until(() => button("Stop waiting").length === 1);
+    opensAll = true;
+    try {
+      await mount("off");
+      await until(() => relayButton().length === 1);
+      relayGate = Promise.withResolvers<void>();
+      await act(async () => { page.one('button[data-relay="off"]').click(); });
+      await page.render(tabAt("online"));
+      relayGate.resolve();
+      await until(() => words(page).includes("Added"));
+    } finally { opensAll = false; }
   });
 
   it("adds the PC in one press from the relay tab where the PC's step-2 switch is on, as Settings does", async () => {

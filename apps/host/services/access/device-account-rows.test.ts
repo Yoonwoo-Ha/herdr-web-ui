@@ -9,7 +9,6 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { accountDeviceId } from "../../../../packages/crypto/account-records.ts";
-import { RELAY_COMPAT_TAGS, tagTree } from "../../../../scripts/tag-tree.ts";
 import { ADMISSION_FILE } from "../../account/admission-order.ts";
 import type { AccountRowSource } from "../../account/account-devices.ts";
 import { deviceStoreRows } from "../../account/device-store-rows.ts";
@@ -118,55 +117,6 @@ async function world(binding: Binding, { listedAccount = ACCOUNT, listed = true,
   recordAccountLog(log);
   return { dir, store, pc, log, fail, ids, keys, names, approvedIn };
 }
-
-it("keeps Add to this PC account-only across a rollback to v0.5.16 and a subsequent upgrade", async () => {
-  const { dir, store, ids } = await world("service");
-  const peer = await key();
-  const id = store.pairRelayApproved("Other PC", peer.spki, { path: "vouched", vouchedIn: ACCOUNT })!.device.id;
-  const local = store.pairRelayApproved("Phone", (await key()).spki, { path: "code" })!.device.id;
-  const restart = () => new DeviceStore(dir, null, null, { pc: PcAccountState.open(dir) });
-  const current = restart();
-  expect(current.accountOnly(id)).toBe(true);
-  expect(current.wasAddedByMember(peer.spki)).toBe(false);
-  expect(current.isVouchedPeerPcSession(id, peer.spki)).toBe(true);
-
-  const [tag, commit] = RELAY_COMPAT_TAGS.find(([version]) => version === "v0.5.16")!;
-  const tree = await tagTree(tag, commit, ["server/devices.ts", "server/account/pc-binding.ts"]);
-  try {
-    const old: typeof import("./devices.ts") = await import(join(tree.root, "server/devices.ts"));
-    const binding: typeof import("../../account/pc-binding.ts") = await import(join(tree.root, "server/account/pc-binding.ts"));
-    const rollback = () => new old.DeviceStore(dir, null, null, { pc: binding.PcAccountState.open(dir) });
-    const previous = rollback();
-    expect(previous.accountOnly(id)).toBe(true);
-    expect(previous.isVouchedPeerPcSession(id, peer.spki)).toBe(true);
-    expect(previous.accountOnly(local)).toBe(false);
-    const { nonce, signature } = await proof(peer);
-    expect(await previous.matchRelay(id, nonce, signature, SERVER)).toMatchObject({ id, role: "watch" });
-    expect(previous.update(id, { label: "Renamed PC" })?.label).toBe("Renamed PC");
-    const newer = restart();
-    expect(newer.accountOnly(id)).toBe(true);
-    expect(newer.update(id, { label: "Other PC" })?.label).toBe("Other PC");
-    expect(rollback().clearAccountBinding("unlisted", "account")).toBe(true);
-  } finally { tree.remove(); }
-  const upgraded = restart();
-  expect(upgraded.hasKey(peer.spki)).toBe(false);
-  expect(upgraded.has(local)).toBe(true);
-  expect(upgraded.has(ids.P)).toBe(true);
-});
-
-it("never reports an account-vouched PC as added by a member, even in a sibling registry without the original admission order", async () => {
-  const { dir, store } = await world("service");
-  const peer = await key();
-  const id = store.pairRelayApproved("Other PC", peer.spki, { path: "vouched", vouchedIn: ACCOUNT })!.device.id;
-  const rows = registry(dir);
-  const copy = rows.find(row => row.id === id)!;
-  delete copy.origin;
-  copy.imported = true;
-  writeFileSync(join(dir, "devices.json"), JSON.stringify({ gate_closed_at: LISTED_AT, devices: rows }));
-  const imported = new DeviceStore(dir, null, null, { pc: PcAccountState.open(dir) });
-  expect(imported.accountOnly(id)).toBe(true);
-  expect(imported.wasAddedByMember(peer.spki)).toBe(false);
-});
 
 describe("the binding the store reads", () => {
   it("reads a binding a device's link made: its id as the link binding, no listing, no wait, and pins a listing once for that binding only", async () => {

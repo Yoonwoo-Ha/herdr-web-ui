@@ -9,7 +9,7 @@ import { describeProgress } from "../lib/bridgeProgress.ts";
 import { keepDismissed, noticeKey, readDismissed, waitingMachines, writeDismissed } from "../lib/machineNotice.ts";
 import type { AppActions } from "../lib/actions.ts";
 import { Sidebar } from "./Sidebar.tsx";
-import { BrowserPairStatus, MachineHeader, useMachineFold } from "./MachineHeader.tsx";
+import { MachineHeader, useMachineFold } from "./MachineHeader.tsx";
 import { logoutWarningText, machineLogoutWarning } from "./MachineLogoutMark.tsx";
 import { AgentSidebar } from "./AgentSidebar.tsx";
 import { useAgentOwnMenu } from "./agentOwnMenu.ts";
@@ -28,7 +28,7 @@ import { ROSTER_POLL_MS } from "../lib/rosterFeed.ts";
 import { DesktopSignInAgain } from "./DesktopSignInAgain.tsx";
 import { askAddConnection } from "../lib/addConnectionRequest.ts";
 import { requestSettingsPage } from "../lib/paletteSettings.ts";
-import { keepRemovedHere, useLinkPcs, useMachineRow, usePagePcs } from "./PagePcs.tsx";
+import { useLinkPcs, useMachineRow, usePagePcs } from "./PagePcs.tsx";
 import { relayFailureText } from "./relayFailureText.ts";
 import { nameTails, tailedName } from "../lib/pcNames.ts";
 import { RowMenu, rowMenuAnchor, type RowMenuItem } from "./RowMenu.tsx";
@@ -143,7 +143,7 @@ export function MachineSidebar(props: Props) {
 
   const [addExit] = useState(() => addPcExit({ nativeApp: inNativeApp(), relayShell: shellMode() === "relay", pathname: window.location.pathname }));
   const page = usePagePcs();
-  const { relayPage, desktop: keyPcs, account: accountPcs, others, hosted: pagePcs, failures, reasons: accountReasons } = page;
+  const { relayPage, account: accountPcs, others, hosted: pagePcs, failures, reasons: accountReasons } = page;
   const machineRow = useMachineRow();
   const listedPcs = props.allMachines ?? props.machines;
   // the PCs this page's PC lists itself, without the other PCs this page opens on their own sessions
@@ -389,14 +389,14 @@ export function MachineSidebar(props: Props) {
   // another PC the page opens itself is driven or watched as that PC admitted this device, whatever the page's PC did
   const group = (machine: Machine, neighbours: readonly Machine[], offlineFolded = false) => <MachineGroup key={machine.id} {...props} agentOwnItems={(paneId) => { const row = ownMenu.rowOf(machine.id, paneId); return row === undefined ? [] : ownMenu.items(row, { listed: !hideAgentsList }); }} watching={otherPcServer(machine.id) === null ? props.watching || machine.view_only === true : machine.view_only === true} machine={machine} headerless={headerless && machine.id === loneHost} offlineFolded={offlineFolded} canHide={canHideMachine(roster, hiddenIds, machine.id)} onHide={() => hideMachine(machine.id)} tail={tails.get(machine.id)} arrange={offlineFolded ? null : pcArrange(machine.id, neighbours)} />;
   // One keyed row list: a recovering PC moves up without remounting, so Check again can return focus to its header.
-  const signInNotice = keyPcs?.removedSignIn !== undefined
+  const signInNotice = page.removedSignIn !== undefined
     // a signed-out desktop signs in on Add a connection's relay tab (AccountSection signInElsewhere), not in an account group
-    ? <DesktopSignInAgain key={keyPcs.removedSignIn.sign_in_id} removed={keyPcs.removedSignIn} onSignIn={() => {
+    ? <DesktopSignInAgain key={page.removedSignIn.sign_in_id} removed={page.removedSignIn} onSignIn={() => {
         requestSettingsPage({ page: "environments" });
         askAddConnection("relay");
         props.actions.openSettings();
       }} />
-    : keyPcs?.signInAgain && <DesktopSignInAgain key={keyPcs.signInAgain.sign_in_id} session={keyPcs.signInAgain} />;
+    : page.signInAgain && <DesktopSignInAgain key={page.signInAgain.sign_in_id} session={page.signInAgain} />;
   const pcRows = [
     ...otherMachines.map((machine) => group(machine, otherMachines)),
     <Fragment key="other-pcs">
@@ -538,7 +538,6 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
   const page = usePagePcs();
   const browserPeer = page.others && !page.relayPage && (machine.view_only || otherPcServer(machine.id) !== null)
     ? machine.relay?.server_id : undefined;
-  const pair = machine.view_only && !page.watching ? page.pairBrowser(browserPeer) : undefined;
   // The server and the browser use different transport IDs for the same PC. Share only its fold.
   const [collapsed, toggleCollapsed] = useMachineFold(machine.id, browserPeer ? otherPcId(browserPeer) : undefined);
   const [menu, setMenu] = useState<{ anchor: HTMLElement; point: { x: number; y: number } | undefined } | null>(null);
@@ -717,15 +716,14 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
     /> : undefined;
   return <section className={`machine-group${current ? " is-current" : ""}${online || resting ? "" : " is-offline"}${context ? " is-filter-context" : ""}${headerless ? " is-headerless" : ""}${folded ? " is-folded" : ""}${compact ? "" : " is-two-line"}${arrange?.dragging ? " is-dragging [&>.machine-header]:opacity-50" : ""}${!folded ? " [&:not([hidden])]:pb-2" : ""} data-[drop=after]:shadow-[inset_0_calc(-2*var(--hairline))_0_var(--accent)] data-[drop=before]:shadow-[inset_0_calc(2*var(--hairline))_0_var(--accent)]`} hidden={offlineFolded || (hidden && lostWords === null)} aria-label={t("PC {name}", { name: machine.name })}
     data-drop={arrange?.drop} onDragOver={arrange?.onDragOver} onDragLeave={arrange?.onDragLeave} onDrop={arrange?.onDrop}>
-    {!headerless && <MachineHeader machine={machine} pair={pair}
-      accountStatus={browserPeer && !machine.polling ? { dot: dot ?? undefined, title: quietWords } : undefined} folded={folded} onToggle={toggle} compact={compact || machine.own_window_drives === true} current={current} name={renameField} tail={tail} titleRef={titleButton}
+    {!headerless && <MachineHeader machine={machine}
+      accountStatus={browserPeer && !machine.polling ? { dot: dot ?? undefined, title: quietWords } : undefined} folded={folded} onToggle={toggle} compact={compact} current={current} name={renameField} tail={tail} titleRef={titleButton}
       // connected with its roster read every few seconds (relay/otherPcs.ts polling): a ring, not the live stream's nothing
       dot={online && !row.retryOpen && machine.polling ? { state: "polling", title: t("{state} · updated every {seconds} s", { state: words, seconds: ROSTER_POLL_MS / 1000 }) } : browserPeer || ((online || resting) && !row.retryOpen) || lostWords !== null || dot === null ? null : { state: machineDotState(dot, row.word), title: quiet ? quietWords : stateWords }}
       actions={lostWords !== null ? <button type="button" className="sidebar-row-action machine-lost w-[var(--side-action)]" aria-label={lostWords.word} title={lostWords.word} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={lostMenu !== null} onClick={(event) => setLostMenu(lostMenu === null ? event.currentTarget : null)}><span className="machine-dot is-error ml-0 size-[var(--dot-size)] flex-none rounded-pill bg-status-blocked" aria-hidden="true" /></button> : null}
       menu={{ handlers: pressMenu, open: menu !== null, sheet, onOpen: (anchor) => setMenu({ anchor, point: undefined }) }}
       arrange={arrange === null ? undefined : { onDragStart: arrange.onDragStart, onDragEnd: arrange.onDragEnd, onMove: movePc }}
       onNew={renameField === undefined ? newHere : undefined} />}
-    {pair && <BrowserPairStatus pair={pair} name={machine.name} />}
     {noticed && <MachineActionNotice machine={machine} onSetup={props.onSetup} />}
     {lostWords !== null ? <p className="machine-state visually-hidden p-0" role="status">{lostWords.word}</p>
     : showRecheckLine ? <MachineOffLine word={words} reason={reason} nextStep={machine.kind === "local" && lost === null ? nextStep : null} title={reason ?? words} retryAt={retryDeadline(machine, Date.now())} checking={recheck.checking} failure={recheck.failure} onCheck={row.actions.recheck ? recheck.check : undefined} onAddBack={row.addBack} returnFocus={() => titleButton.current} />
@@ -750,7 +748,7 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
     </span>} />}
     {confirmRemove && <ConfirmDialog title={t("Remove PC {name}?", { name: tailedName(machine.name, tail) })} body={t(pairedPc(machine) ? "Removes this PC here. To end its access too, revoke it under Settings → PCs & devices on that PC." : "Removes this registration. Remote sessions keep running.")} confirmLabel={t("Remove PC")}
       onConfirm={async () => {
-        if (await mutate("DELETE", undefined, true)) keepRemovedHere(page.desktop, machine);
+        await mutate("DELETE", undefined, true);
         setConfirmRemove(false);
       }} onClose={() => setConfirmRemove(false)} />}
     {error && <p className="machine-error m-0 pt-0 pr-3 pb-2 pl-[var(--machine-indent)] text-xs wrap-anywhere text-status-blocked" role="alert">{error}</p>}

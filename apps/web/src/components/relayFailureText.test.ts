@@ -23,26 +23,16 @@ describe.each(["en", "ko", "ja", "zh"] as const)("a PC that could not be opened 
     ]);
   });
 
-  it("says the way back after a removal by how this device came: a join the PC approves for its account's key, a new QR code for a pairing", () => {
-    const byAccount = relayFailureText(t, "revoked", "pc-a", null, "account-key"), paired = relayFailureText(t, "revoked", "pc-a");
-    expect([byAccount.title, byAccount.copy, paired.title, paired.copy]).toEqual([
-      t("This device was removed from {name}", { name: "pc-a" }), t("Ask again, then press [Approve] on {name}.", { name: "pc-a" }),
-      t("This device was removed from {name}", { name: "pc-a" }), t("Its pairing was revoked on the PC, so this device's key for it is gone. To pair again, scan a new QR code on the PC."),
+  it("says how to re-pair after a removal", () => {
+    const paired = relayFailureText(t, "revoked", "pc-a");
+    expect([paired.title, paired.copy]).toEqual([
+      t("This device was removed from {name}", { name: "pc-a" }),
+      t("Its pairing was revoked on the PC, so this device's key for it is gone. To pair again, scan a new QR code on the PC."),
     ]);
   });
 
   it("names the PC in what to do next where the PC is the cause", () => {
     expect((["pc-offline", "pc-unresponsive"] as const).map((failure) => relayFailureText(t, failure, "pc-a").copy.includes("pc-a"))).toEqual([true, true]);
-  });
-
-  it("on the join sheet, a PC that could not reach the account says the PC is on and cannot take the device now, never that it is off", () => {
-    const text = relayFailureText(t, "account-unreachable", "pc-a", null, "join");
-    expect([text.title, text.copy, text.retry]).toEqual([
-      t("{name} could not reach your Ovis account", { name: "pc-a" }),
-      t("{name} is on, but it could not reach your Ovis account, so it cannot take this device right now. Try again in a moment.", { name: "pc-a" }),
-      true,
-    ]);
-    expect(text.copy).not.toBe(t("Off|pc state"));
   });
 });
 

@@ -6,7 +6,7 @@
  */
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
-import { fromBase64Url, toBase64Url } from "./relay-pair-sas.ts";
+import { fromBase64Url, toBase64Url } from "./base64url.ts";
 
 /** Signing bytes start with this; `AUTH` signs `ovis-relay-auth/1 ...`, which differs at the sixth byte. */
 export const ACCOUNT_RECORD_PREFIX = "ovis-account/1";

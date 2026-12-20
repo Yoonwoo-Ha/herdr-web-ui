@@ -36,17 +36,12 @@ describe("deleting the account", () => {
   it.each([false, true])("forgets only the deleted browser sign-in if the account key is unreadable (replaced=%s)", async replaced => {
     const { store, session, service } = await signedIn();
     const sign_in_id = replaced ? "replacement" : session.sign_in_id!;
-    const pairs = { account: session.account, sign_in_id, devices: { desk: {
-      device_id: "device", server_public_key: "desk", added_at: "listed", key: await store.key(),
-    } } };
     const accountStore: AccountStore = { ...store, key: async () => {
       if (replaced) await store.set("session", { ...session, sign_in_id, refresh_token: "replacement" });
-      await store.set("browser_pairs", pairs);
       throw new Error("unreadable key");
     } };
     await deleteAccount({ service, accountStore, session });
     expect((await store.get("session"))?.sign_in_id).toBe(replaced ? sign_in_id : undefined);
-    expect(await store.get("browser_pairs")).toBe(replaced ? pairs : undefined);
   });
 
   it("erases the account at the service, ends the sign-in here and forgets the account key", async () => {

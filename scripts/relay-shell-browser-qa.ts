@@ -25,7 +25,6 @@ import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { herdrRpc, workspaceClose, workspaceCreate } from "../apps/host/herdr/client.ts";
 import { shellContentSecurityPolicy } from "../apps/host/routes/static.ts";
-import { REGIONAL_APPS } from "../packages/protocol/relay-regions.ts";
 import { exportPublicKey, generateKeyPair } from "../packages/mux/relay-e2ee.ts";
 import type { RelayOffer } from "../packages/mux/relay-offer.ts";
 import { ADMISSION_MS, ASSIGNMENT_MS, PC_ANSWER_MS } from "../apps/web/src/lib/relay/channel.ts";
@@ -191,13 +190,13 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
         for (const theme of ["light", "dark"] as const) {
           const { context, page } = await open({ width, height, theme });
           const response = await page.goto(`${origin}/`);
-          assert.equal(response?.headers()["content-security-policy"], shellContentSecurityPolicy(Object.values(REGIONAL_APPS)), "the front page carries the shell policy");
+          assert.equal(response?.headers()["content-security-policy"], shellContentSecurityPolicy(), "the front page carries the shell policy");
           assert.equal(await page.evaluate(() => document.documentElement.dataset["theme"]), theme);
           await state(page, "empty").waitFor();
           await page.getByRole("heading", { name: "Connect a PC" }).waitFor();
           assert.equal(await page.getByRole("button", { name: "Back" }).count(), 0, "the front page offers no Back");
           assert.deepEqual(await page.locator(".connect-start-tabs > button").evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("data-tab"))), ["relay", "tailscale", "ssh"], "the front page is Connect a PC's three tabs");
-          assert.deepEqual(await page.locator('[data-tab-panel="relay"] button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute("data-action"))), ["add-code", "add-link"], "a browser on an accountless relay offers a short code and a pairing link");
+          assert.deepEqual(await page.locator('[data-tab-panel="relay"] button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute("data-action"))), ["add-link"], "a browser on an accountless relay offers a pairing link");
           assert.equal(await page.locator('[data-view="my-pcs"], .relay-add-saved-pc').count(), 0, "no list with nothing saved");
           await shot(page, `empty-${device}-${theme}`);
           await closeMarked(context);
@@ -532,7 +531,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
     if (screens) {
       const { context, page } = await open();
       const response = await page.goto(scope);
-      assert.equal(response?.headers()["content-security-policy"], shellContentSecurityPolicy(Object.values(REGIONAL_APPS)));
+      assert.equal(response?.headers()["content-security-policy"], shellContentSecurityPolicy());
       await state(page, "empty").waitFor();
       const facts = await page.evaluate(async (id) => {
         const registration = await navigator.serviceWorker.ready;

@@ -94,14 +94,13 @@ test("R3: a signed-in account row renames devices on this PC as a paired device 
   expect(accountRows?.row(device.id)?.label).toBe("Work laptop");
 });
 
-test("R5, R6, R8: registered relay controls, the confirm page and the Tailscale controls refuse relayed callers at their handler guards", async () => {
+test("R5, R6, R8: registered relay controls and the Tailscale controls refuse relayed callers at their handler guards", async () => {
   const { rows, device, request, ctx } = await listedDispatcher();
   expect(rows.access(device.id)).toEqual({ ok: true });
-  for (const path of [...Object.values(RELAY_CONTROLS), "/api/account/confirm-page", ...Object.values(TAILSCALE_CONTROLS)]) {
+  for (const path of [...Object.values(RELAY_CONTROLS), ...Object.values(TAILSCALE_CONTROLS)]) {
     const response = await request("POST", path);
     expect(response?.status, path).toBe(403);
-    const code = path === RELAY_CONTROLS.pairing ? "account_required" : "local_required";
-    expect(await response?.json(), path).toMatchObject({ error: { code } });
+    expect(await response?.json(), path).toMatchObject({ error: { code: "local_required" } });
   }
   const peerPush = await handleRequest(new Request("https://relay.ovis.invalid/api/usage/peer", {
     method: "POST",
@@ -113,15 +112,5 @@ test("R5, R6, R8: registered relay controls, the confirm page and the Tailscale 
   }), ctx);
   expect(peerPush?.status).toBe(403);
   expect(await peerPush?.json()).toMatchObject({ error: { code: "forbidden" } });
-});
-
-test("a listed account device can read the empty introduction but cannot write an introduction receipt", async () => {
-  const { request } = await listedDispatcher();
-  const receipt = await request("POST", "/api/account/introduce");
-  expect(receipt?.status).toBe(403);
-  expect(await receipt?.json()).toMatchObject({ error: { code: "account_required" } });
-  const introduction = await request("GET", "/api/account/introduction");
-  expect(introduction?.status).toBe(404);
-  expect(await introduction?.json()).toMatchObject({ error: { code: "introduction_none" } });
 });
 

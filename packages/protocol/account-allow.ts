@@ -1,5 +1,5 @@
 import { isAccountKeyEncoding, isIsoTime } from "../crypto/account-records.ts";
-import { fromBase64Url, toBase64Url } from "../crypto/relay-pair-sas.ts";
+import { fromBase64Url, toBase64Url } from "../crypto/base64url.ts";
 
 /** A one-PC hold release, never an account membership record. */
 export interface AccountAllow {

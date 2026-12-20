@@ -10,13 +10,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { accountDeviceId, exportAccountKey, newRecordId, signAccountRecord } from "../../../packages/crypto/account-records.ts";
-import { channelBinding, importPublicKey } from "../../../packages/mux/relay-e2ee.ts";
-import { fromBase64Url, pairCommitment, pairDigits, randomPairNonce, toBase64Url } from "../../../packages/crypto/relay-pair-sas.ts";
+import { importPublicKey } from "../../../packages/mux/relay-e2ee.ts";
 import { handleRequest, type ServerContext } from "../routes/dispatch.ts";
 import { createServer } from "../index.ts";
-import { ask, firstPairingRead, linkRecord, memberRow, pairingPc, phone, provingDevice, sendLink, setUpFor, signedInWith, vouchFor, type Pc, type Phone } from "./pairing.test-helpers.ts";
+import { ask, firstPairingRead, linkRecord, memberRow, pairingPc, phone, sendLink, setUpFor, signedInWith, vouchFor, type Pc, type Phone } from "./pairing.test-helpers.ts";
 import { bounded, relayConnection, TestClock } from "../relay/test-helpers.ts";
-import { ACCOUNT_OPENS_ALL_FEATURE, FrameType, PAIR_INTENT_ACCOUNT, PAIR_SAS_FEATURE } from "../../../packages/mux/relay-mux.ts";
+import { ACCOUNT_OPENS_ALL_FEATURE, FrameType } from "../../../packages/mux/relay-mux.ts";
 import { privateStateFs } from "../platform/private-state.ts";
 import { pressOnce } from "./one-press.ts";
 
@@ -493,11 +492,12 @@ test.each([
 });
 
 test("upgrade: while the service does not say, a device another device of the account approved waits, and a linked phone paired at the PC approves nothing for the account", async () => {
-  const { f, serverId, mine, reopen } = await pcWithLocalPhone();
+  const { f, serverId, mine } = await pcWithLocalPhone();
   const tablet = await phone();
   f.account.registerDevice("acct_1", tablet.spki, "Tablet");
   expect(await f.app.context.services.accountMailbox.readSnapshot()).toMatchObject({ committed: true });
-  expect(await remoteJoin(f, serverId, await reopen(), tablet)).toBe("admitted");
+  const code = f.devices.startPairing(Date.now(), { remote: true, startedBy: mine.id, memberRequired: true, by: null }).code;
+  expect(f.devices.pairRelay(code, "Tablet", tablet.spki)).not.toBeNull();
   const approved = f.stored().find(row => row.relay_public_key === tablet.spki)!;
   expect(approved).toMatchObject({ member_approved_in: "acct_1" });
   f.account.saysListingAdmitted = false;
@@ -805,35 +805,6 @@ test.each([
   expect((await f.status()).pc_add_required).toBe(atPc ? undefined : true);
 });
 
-/** A device asks to join by comparing digits, and the account member on `approver` approves it: "admitted", or the code the PC ended it with. */
-async function remoteJoin(f: Pc, serverId: string, approver: Awaited<ReturnType<typeof relayConnection>>, key: Phone): Promise<string> {
-  f.app.context.services.relay.approvals.openWindow();
-  const joiner = await relayConnection(f, { serverId });
-  await joiner.hello([PAIR_SAS_FEATURE, PAIR_INTENT_ACCOUNT]);
-  const binding = channelBinding(joiner.channel);
-  if (!binding) throw new Error("Missing SAS binding");
-  const nonce = randomPairNonce();
-  const challenge = Promise.withResolvers<string>();
-  const outcome = Promise.withResolvers<string>();
-  joiner.onFrame = frame => {
-    if (frame.type === FrameType.PAIR_CHALLENGE) challenge.resolve(frame.payload.nonce);
-    if (frame.type === FrameType.AUTH_OK) outcome.resolve("admitted");
-    if (frame.type === FrameType.SESSION_ERROR) outcome.resolve(frame.payload.code);
-  };
-  joiner.mux.sendSession({ type: FrameType.PAIR_REQUEST, flags: 0, stream_id: 0, payload: { label: "Tablet", public_key: key.spki, commitment: toBase64Url(pairCommitment(binding, key.spki, nonce)) } });
-  const digits = pairDigits(binding, key.spki, nonce, fromBase64Url(await bounded(challenge.promise)));
-  const request = Promise.withResolvers<string>();
-  const unsubscribe = f.app.context.services.relay.approvals.subscribeRemote(list => {
-    const prompt = list.find(entry => entry.key === key.spki);
-    if (prompt) request.resolve(prompt.id);
-  });
-  joiner.mux.sendSession({ type: FrameType.PAIR_REVEAL, flags: 0, stream_id: 0, payload: { nonce: toBase64Url(nonce) } });
-  const id = await bounded(request.promise).finally(unsubscribe);
-  expect((await ask(approver, "/api/relay/pairing", { method: "POST", body: { id, decision: "approve", digits } })).status).toBe(200);
-  joiner.mux.sendSession({ type: FrameType.PAIR_CONFIRM, flags: 0, stream_id: 0, payload: { confirmed: true } });
-  return bounded(outcome.promise);
-}
-
 test("a device-list outage does not suspend the local pairing of a linked phone", async () => {
   const f = await pc();
   const clock = new TestClock();
@@ -863,7 +834,7 @@ test("a device-list outage does not suspend the local pairing of a linked phone"
 test("update: a removal from before the add-at-the-PC rule whose state folder takes no write does not keep the PC from starting, and counts no approval", async () => {
   const { f, serverId, remove } = await pcWithLocalPhone();
   const old = await phone();
-  const kept = f.devices.pairRelayApproved("Old", old.spki, { path: "code" })?.device;
+  const kept = f.devices.pairRelay(f.devices.startPairing().code, "Old", old.spki)?.device;
   if (!kept) throw new Error("The PC approved no device");
   await remove();
   await f.app.context.services.accountMailbox.readSnapshot();
@@ -880,21 +851,6 @@ test("update: a removal from before the add-at-the-PC rule whose state folder ta
     const session = await relayConnection(now, { serverId });
     expect(await session.auth({ id: kept.id, keys: old.keys, publicKey: old.spki })).toMatchObject({ role: "drive" });
   } finally { fault.mockRestore(); }
-});
-
-test("listing confirmation: a join a member approves from afar makes no device while the listing cannot be confirmed", async () => {
-  let offline = false;
-  const { f, serverId, clock, reopen } = await pcWithLocalPhone({ accountFetch: async (req, svc) => offline && pathOf(req) === "/v1/pc/complete" ? new Response(null, { status: 503 }) : svc.fetch(req) });
-  const tablet = await phone();
-  f.account.registerDevice("acct_1", tablet.spki, "Tablet");
-  expect(await f.app.context.services.accountMailbox.readSnapshot()).toMatchObject({ committed: true });
-  clock.advance(LISTING_CONFIRMED_MS);
-  offline = true;
-  // a comparison offers no account codes: the outage is an error of the PC's, not a decline
-  expect(await remoteJoin(f, serverId, await reopen(), tablet)).toBe("internal_error");
-  expect(f.stored().some(row => row.relay_public_key === tablet.spki)).toBe(false);
-  offline = false;
-  expect(await remoteJoin(f, serverId, await reopen(), tablet)).toBe("admitted");
 });
 
 test("a snapshot whose listing cannot be confirmed releases nothing", async () => {
@@ -967,24 +923,6 @@ test("listing confirmation: a yes that arrives after a later check failed is not
   release.resolve();
   expect(await first).toBe("account_unreachable");
   expect(await signIn(f, serverId, device)).toBe("account_unreachable");
-});
-
-test("removed PC: a device whose digits the owner approves on the PC after it left brings it into the account again", async () => {
-  const { f, serverId, remove, reopen, link } = await pcWithLocalPhone();
-  await remove();
-  await f.app.context.services.accountMailbox.readSnapshot();
-  expect(f.devices.account()).toBeNull();
-  // the PC's own Add this PC screen waits, and its owner approves the digits a device of the account shows
-  const key = await phone();
-  const approved = f.devices.pairRelayApproved("Tablet", key.spki, { path: "code" })?.device;
-  if (!approved) throw new Error("The PC approved no device");
-  expect(f.devices.originOf(approved.id)).toMatchObject({ how: "digits", by: null });
-  // the phone it kept paired from before is still not the one to add it
-  expect((await sendLink(await reopen(), await link())).status).toBe(409);
-  const session = await relayConnection(f, { serverId });
-  await session.auth({ id: approved.id, keys: key.keys, publicKey: key.spki });
-  expect((await sendLink(session, await linkOf(serverId, approved.id, "acct_1", key))).status).toBe(200);
-  expect(f.devices.account()).toBe("acct_1");
 });
 
 /**
@@ -1097,32 +1035,6 @@ test("a PC a device's link brought into the account that is still not listed ten
   await f.app.context.services.accountMailbox.pull();
   expect(f.devices.account()).toBeNull();
   expect(f.devices.addAtPcRequired()).toBe(true);
-});
-
-test("update: an account's removal from before the add-at-the-PC rule counts no approval from before this version first read it", async () => {
-  const { f, serverId, remove } = await pcWithLocalPhone();
-  // digits this PC approved while it was in the account: a pairing of its own, which the removal keeps
-  const old = await phone();
-  const kept = f.devices.pairRelayApproved("Old", old.spki, { path: "code" })?.device;
-  if (!kept) throw new Error("The PC approved no device");
-  expect(f.devices.originOf(kept.id)).toMatchObject({ how: "digits", by: null });
-  await remove();
-  await f.app.context.services.accountMailbox.readSnapshot();
-  expect(f.devices.account()).toBeNull();
-  // as an older version wrote the clear: with no word of what was admitted before it
-  const now = await restartedFrom(f, { edit: state => { delete state.clears.at(-1)!["admits"]; } });
-  const linkAs = async (id: string, key: Phone) => {
-    const session = await relayConnection(now, { serverId });
-    await session.auth({ id, keys: key.keys, publicKey: key.spki });
-    return (await sendLink(session, await linkOf(serverId, id, "acct_1", key))).status;
-  };
-  expect(await linkAs(kept.id, old)).toBe(409);
-  expect(now.devices.account()).toBeNull();
-  const fresh = await phone();
-  const approved = now.devices.pairRelayApproved("New", fresh.spki, { path: "code" })?.device;
-  if (!approved) throw new Error("The PC approved no device");
-  expect(await linkAs(approved.id, fresh)).toBe(200);
-  expect(now.devices.account()).toBe("acct_1");
 });
 
 test("removed PC: restarting after a bare relist cannot release the old phone row", async () => {
@@ -1270,24 +1182,21 @@ test("service unlisting clears one-press status without a screen channel", async
   expect(await f.status()).toMatchObject({ account: null });
 });
 
-test.skipIf(process.platform !== "linux").each(["herdr-web-ui", "ovis"])("sibling unlisting: offline restart from %s keeps only this PC's pairings", async restartFolder => {
-  const screen = new TransformStream<Uint8Array, Uint8Array>();
-  const writer = screen.writable.getWriter();
+test.each(["herdr-web-ui", "ovis"])("sibling unlisting: offline restart from %s keeps only this PC's pairings", async restartFolder => {
   const legacy = await memberRow("acct_1");
   const { account: _, ...plain } = legacy.row;
-  const f = await pc({ rows: [plain], server: { desktopOwner: { input: screen.readable, write() {} } } });
+  const f = await pc({ rows: [plain] });
   await setUpFor(f, "acct_1");
   await admitAt(f, "acct_1");
   expect((await press(f, "acct_1")).status).toBe(200);
-  const { devices, relay, accountMailbox, localConfirms } = f.app.context.services;
+  const { devices, relay, accountMailbox } = f.app.context.services;
   const serverId = relay.currentIdentity()!.server_id;
   const listed = await phone();
   f.account.registerDevice("acct_1", listed.spki, "Listed only");
   expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
   const link = (id: string, key: string) => expect(devices.linkAccountKey(id, key, key, "acct_1")).not.toBeNull();
   link(plain.id, legacy.key.spki);
-  const code = await phone(), localDigits = await phone(), memberDigits = await phone(), memberCode = await phone();
-  f.account.registerDevice("acct_1", memberDigits.spki, "Member digits");
+  const code = await phone(), memberCode = await phone();
   f.account.registerDevice("acct_1", memberCode.spki, "Member code");
   expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
   const coded = devices.pairRelay(devices.startPairing().code, "Local code", code.spki)!;
@@ -1296,19 +1205,6 @@ test.skipIf(process.platform !== "linux").each(["herdr-web-ui", "ovis"])("siblin
   const memberCoded = devices.pairRelay(devices.startPairing(Date.now(), { remote: true, startedBy: plain.id, memberRequired: true, by: null }).code, "Member code", memberCode.spki)!;
   link(memberCoded.device.id, memberCode.spki);
   expect(devices.originOf(memberCoded.device.id)).toMatchObject({ from: "remote", how: "member", by: legacy.key.spki });
-  const digits = devices.pairRelayApproved("Local digits", localDigits.spki, { path: "account" })!;
-  link(digits.device.id, localDigits.spki);
-  const member = devices.pairRelayApproved("Member digits", memberDigits.spki, { path: "account", addedBy: plain.id })!;
-  const proof = await provingDevice(f, await f.offerCode());
-  await proof.pending;
-  const approval = localConfirms!.pending().find(e => e.action.kind === "approve_key")!;
-  const admitted = Promise.withResolvers<string>();
-  proof.link.onFrame = frame => { if (frame.type === FrameType.AUTH_OK) admitted.resolve(frame.payload.device_id); };
-  await writer.write(new TextEncoder().encode(`${JSON.stringify({ approve: approval.id })}\n`));
-  const screened = await bounded(admitted.promise);
-  link(screened, proof.device.spki);
-  expect(devices.originOf(digits.device.id)).toMatchObject({ from: "remote", how: "digits", by: null });
-  expect(devices.originOf(member.device.id)).toMatchObject({ from: "remote", how: "promoted", by: legacy.key.spki });
   await f.app.stop();
   const root = mkdtempSync(join(tmpdir(), "unlisting-siblings-"));
   try {
@@ -1333,34 +1229,27 @@ test.skipIf(process.platform !== "linux").each(["herdr-web-ui", "ovis"])("siblin
     const closes: (() => void)[] = [];
     try {
       const statuses: number[] = [];
-      for (const [id, key] of [[plain.id, legacy.key], [coded.device.id, code], [memberCoded.device.id, memberCode], [screened, proof.device],
-        [digits.device.id, localDigits], [member.device.id, memberDigits], [accountDeviceId(serverId, listed.spki), listed]] as const) {
+      for (const [id, key] of [[plain.id, legacy.key], [coded.device.id, code], [memberCoded.device.id, memberCode],
+        [accountDeviceId(serverId, listed.spki), listed]] as const) {
         const session = await relayConnection({ app: offline, stateDir, closes, close() {} });
         statuses.push(await session.auth({ id, keys: key.keys, publicKey: key.spki })
           .then(async () => (await ask(session, "/api/devices")).status, () => 401));
       }
       const own = await fetch(`http://127.0.0.1:${offline.port}/api/account/status`);
-      expect({ own: own.status, account: (await own.json()).account, statuses }).toEqual({ own: 200, account: null, statuses: [200, 200, 401, 200, 200, 401, 401] });
+      expect({ own: own.status, account: (await own.json()).account, statuses }).toEqual({ own: 200, account: null, statuses: [200, 200, 401, 401] });
     } finally { for (const close of closes) close(); await offline.stop(); }
-  } finally { rmSync(root, { recursive: true, force: true }); writer.releaseLock(); }
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test.skipIf(process.platform !== "linux" || process.getuid?.() === 0).each(["writable", "read-only"])("sibling unlisting: re-added to the same account in that session, a restart gives the kept pairing no old membership (sibling %s at the unlisting)", async siblingAtUnlisting => {
-  const screen = new TransformStream<Uint8Array, Uint8Array>();
-  const writer = screen.writable.getWriter();
-  const f = await pc({ server: { desktopOwner: { input: screen.readable, write() {} } } });
+  const f = await pc();
   await setUpFor(f, "acct_1");
   await admitAt(f, "acct_1");
   expect((await press(f, "acct_1")).status).toBe(200);
-  const proof = await provingDevice(f, await f.offerCode());
-  await proof.pending;
-  const approval = f.app.context.services.localConfirms!.pending().find(e => e.action.kind === "approve_key")!;
-  const admitted = Promise.withResolvers<string>();
-  proof.link.onFrame = frame => { if (frame.type === FrameType.AUTH_OK) admitted.resolve(frame.payload.device_id); };
-  await writer.write(new TextEncoder().encode(`${JSON.stringify({ approve: approval.id })}\n`));
-  const id = await bounded(admitted.promise);
-  await vouchFor(f, "acct_1", proof.device);
-  expect((await sendLink(proof.link, await linkRecord(id, "acct_1", proof.device))).status).toBe(200);
+  const paired = await signedInWith(f, await f.offerCode());
+  const id = paired.id;
+  await vouchFor(f, "acct_1", paired.key);
+  expect((await sendLink(paired.session, await linkRecord(id, "acct_1", paired.key))).status).toBe(200);
   const serverId = f.app.context.services.relay.currentIdentity()!.server_id;
   await f.app.stop();
   const root = mkdtempSync(join(tmpdir(), "unlisting-readd-"));
@@ -1394,13 +1283,11 @@ test.skipIf(process.platform !== "linux" || process.getuid?.() === 0).each(["wri
       expect({ bound: restarted.context.services.devices.account(), active: membership(active), sibling: membership(sibling), owed: existsSync(join(active, "account-sibling-strips.json")) })
         .toEqual({ bound: "acct_1", active: null, sibling: null, owed: false });
     } finally { await restarted.stop(); }
-  } finally { rmSync(root, { recursive: true, force: true }); writer.releaseLock(); }
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test.skipIf(process.platform !== "linux")("service unlisting keeps a locally paired linked phone through offline restart", async () => {
-  const screen = new TransformStream<Uint8Array, Uint8Array>();
-  const writer = screen.writable.getWriter();
-  const f = await pc({ server: { desktopOwner: { input: screen.readable, write() {} } } });
+test("service unlisting keeps a locally paired linked phone through offline restart", async () => {
+  const f = await pc();
   await setUpFor(f, "acct_1");
   await admitAt(f, "acct_1");
   const laptop = await phone();
@@ -1409,17 +1296,11 @@ test.skipIf(process.platform !== "linux")("service unlisting keeps a locally pai
   const serverId = f.app.context.services.relay.currentIdentity()!.server_id;
   const listedId = accountDeviceId(serverId, laptop.spki);
   expect(f.devices.has(listedId)).toBe(true);
-  const pairing = await provingDevice(f, await f.offerCode());
-  await pairing.pending;
-  const confirm = f.app.context.services.localConfirms?.pending().find(e => e.action.kind === "approve_key");
-  if (!confirm) throw new Error("Missing local pairing approval");
-  const admitted = Promise.withResolvers<string>();
-  pairing.link.onFrame = frame => { if (frame.type === FrameType.AUTH_OK) admitted.resolve(frame.payload.device_id); };
-  await writer.write(new TextEncoder().encode(`${JSON.stringify({ approve: confirm.id })}\n`));
-  const id = await bounded(admitted.promise);
-  await vouchFor(f, "acct_1", pairing.device);
-  expect((await sendLink(pairing.link, await linkRecord(id, "acct_1", pairing.device))).status).toBe(200);
-  expect(f.stored().find(d => d.id === id)).toMatchObject({ account: "acct_1", origin: { from: "pc" } });
+  const paired = await signedInWith(f, await f.offerCode());
+  const id = paired.id;
+  await vouchFor(f, "acct_1", paired.key);
+  expect((await sendLink(paired.session, await linkRecord(id, "acct_1", paired.key))).status).toBe(200);
+  expect(f.stored().find(d => d.id === id)).toMatchObject({ account: "acct_1", origin: { from: "remote", how: "code" } });
   const removed = await f.account.fetch(new Request(`https://account.test/v1/pcs/${serverId}`, { method: "DELETE", headers: { authorization: `Bearer ${f.account.issueToken("acct_1")}` } }));
   expect(removed.status).toBe(204);
   await f.app.context.services.accountMailbox.readSnapshot();
@@ -1435,14 +1316,14 @@ test.skipIf(process.platform !== "linux")("service unlisting keeps a locally pai
     const base = `http://127.0.0.1:${offline.port}`;
     const local = await fetch(`${base}/api/devices`);
     const signed = await relayConnection({ stateDir: f.stateDir, app: offline, closes, close() {} });
-    const pairedStatus = await signed.auth({ id, keys: pairing.device.keys, publicKey: pairing.device.spki })
+    const pairedStatus = await signed.auth({ id, keys: paired.key.keys, publicKey: paired.key.spki })
       .then(async () => (await ask(signed, "/api/devices")).status, () => 401);
     expect({ pairedStatus, local: local.status, account: atClear?.account, linked: atClear?.linked_at,
       stored: atClear?.id }).toEqual({ pairedStatus: 200, local: 200, account: undefined, linked: undefined, stored: id });
     expect(offline.context.services.devices.accountError).toBeNull();
     const listed = await relayConnection({ stateDir: f.stateDir, app: offline, closes, close() {} });
     await expect(listed.auth({ id: listedId, keys: laptop.keys, publicKey: laptop.spki })).rejects.toThrow();
-  } finally { for (const close of closes) close(); await offline.stop(); writer.releaseLock(); }
+  } finally { for (const close of closes) close(); await offline.stop(); }
 });
 
 test("first-PC exemption: an account never used, signed in with Google whose two-step is unknown, adds its first PC in one press", async () => {

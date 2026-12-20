@@ -12,9 +12,8 @@ import { rotateRelayIdentity } from "../relay/identity.ts";
 import { bounded, deferred, relayAccountFixture, relayConnection, relayDevice, relayFixture, TestClock } from "../relay/test-helpers.ts";
 import { registerSnapshotPc } from "./listed-pc.test-helpers.ts";
 import { AccountMailbox, MAILBOX_PULL_MS, SIGN_IN_PULL_GAP_MS, SIGN_IN_PULL_MS } from "./mailbox.ts";
-import { exportPublicKey, generateKeyPair, importPublicKey } from "../../../packages/mux/relay-e2ee.ts";
+import { importPublicKey } from "../../../packages/mux/relay-e2ee.ts";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { deriveServerId } from "../../../packages/crypto/relay-server-proof.ts";
 import { applyAccountRecords } from "./records.ts";
 import { createServer } from "../index.ts";
 import { pullForRefusedSignIn } from "../relay/refused-signin.ts";
@@ -145,17 +144,21 @@ test("P22: the account link route refuses a key move for a screen-approved devic
   const f = fixture({ accountOpensAll: true });
   const devices = f.app.context.services.devices;
   const old = await accountKey();
-  const redeemed = devices.redeemCode(devices.startPairing().code, "code", old.spki);
-  if (!redeemed.ok) throw new Error(redeemed.reason);
-  const approved = devices.admitConfirmed({ codeId: redeemed.codeId, key: old.spki, label: "Phone", source: "screen" });
-  if (approved === null) throw new Error("Screen confirmation failed");
-  const device = { id: approved.id, keys: old.keys, publicKey: old.spki };
-  const link = await signedIn(f, device);
+  const paired = devices.pairRelay(devices.startPairing().code, "Phone", old.spki);
+  if (paired === null) throw new Error("Pairing failed");
+  await f.app.stop();
+  const regPath = join(f.stateDir, "devices.json");
+  const reg = JSON.parse(readFileSync(regPath, "utf8")) as { gate_closed_at: string; devices: { id: string; origin?: { from: string; how: string; by: null; admit_no: number; at: string } }[] };
+  reg.devices[0]!.origin!.from = "pc";
+  writeFileSync(regPath, JSON.stringify(reg), { mode: 0o600 });
+  const reopened = fixture({ stateDir: f.stateDir, accountOpensAll: true });
+  const device = { id: paired.device.id, keys: old.keys, publicKey: old.spki };
+  const link = await signedIn(reopened, device);
 
   const response = await post(link, "/api/account/link", { record: await linkRecord(device, await accountKey()) });
 
   expect(response).toMatchObject({ status: 409, body: { error: { code: "replacement_needs_app" } } });
-  expect(registryRow(f, device.id)).toMatchObject({ relay_public_key: old.spki });
+  expect(registryRow(reopened, device.id)).toMatchObject({ relay_public_key: old.spki });
 });
 
 test("a link is refused for another row, another PC, a stale key, a key another row holds, or off the relay", async () => {
@@ -548,12 +551,11 @@ test("a pairing on this PC cut off before it cleared the tombstone keeps its dev
 
 test("an unreadable tombstone file refuses every account way in, and the mailbox collects nothing until it is fixed", async () => {
   const f = fixture();
-  const { device, key } = await member(f);
+  const { key } = await member(f);
   writeFileSync(join(f.stateDir, "account-tombstones.json"), "{not json", { mode: 0o600 });
   const store = new DeviceStore(f.stateDir);
   expect(store.accountError).not.toBeNull();
   expect((await applyAccountRecords(store, [await remove(key, (await accountKey()).spki)], SERVER_ID))[0]).toMatchObject({ outcome: "refused", code: "account_unavailable" });
-  expect(store.pairRelayApproved("Phone", (await accountKey()).spki, { path: "account", addedBy: device.id })).toBeNull();
   const service = new FakeAccountService();
   const mailbox = new AccountMailbox({ devices: store, identity: () => rotateRelayIdentity(f.stateDir), service: "https://account.test", fetch: service.fetch });
   expect(await mailbox.pull()).toBe(0);
@@ -959,21 +961,6 @@ test("a PC that changed account does not wait out the Retry-After its former acc
   } finally { moved.mockRestore(); }
 });
 
-test("a v0.5.15 introduction write acknowledges the paired key without leaving an introduction for it to read", async () => {
-  const f = fixture();
-  const { device, link } = await member(f);
-  const joining = await accountKey();
-  const { publicKey } = generateKeyPair();
-  const body = { key: joining.spki, pcs: [{ server_id: deriveServerId(publicKey), server_public_key: exportPublicKey(publicKey), relay: "wss://relay.ovis.sh", name: "Desk" }] };
-  expect(await post(link, "/api/account/introduce", body)).toMatchObject({ status: 404, body: { error: { code: "introduction_unknown_key" } } });
-  await listedDevice(f, joining, "New phone");
-  const paired = f.app.context.services.devices.pairRelayApproved("New phone", joining.spki, { path: "account", addedBy: device.id });
-  if (!paired) throw new Error("The joined phone has no row");
-  expect((await post(link, "/api/account/introduce", body)).status).toBe(204);
-  const joined = await signedIn(f, { id: paired.device.id, keys: joining.keys, publicKey: joining.spki });
-  expect((await joined.open("/api/account/introduction").response).status).toBe(404);
-});
-
 test("the device list shows account members' account and key to a driving device, and to a watching one nothing of it", async () => {
   const f = fixture();
   const { device, key, link } = await member(f);
@@ -1002,17 +989,6 @@ test("the session that linked a row, still on the row's former key, acts as no m
   const fresh = await signedIn(f, { keys: key.keys, publicKey: key.spki, id: legacy.id });
   expect((await post(fresh, "/api/account/relay-account", { account: ACCOUNT })).status).toBe(204);
   expect((await post(first, "/api/account/relay-account", { account: ACCOUNT })).body.error?.code).toBe("account_required");
-});
-
-test("an account PC refuses code pairing without key proof before granting a session", async () => {
-  const f = fixture();
-  await member(f);
-  const key = await accountKey();
-  const link = await relayConnection(f);
-  const code = f.app.context.services.devices.startPairing();
-  await expect(link.pair(code.code, key.spki)).rejects.toThrow();
-  expect(await bounded(link.serverError)).toBe("unsupported_version");
-  expect(f.app.context.services.devices.hasKey(key.spki)).toBe(false);
 });
 
 test("a device paired with a code a relay device started on a PC in no account is that device's addition, so an older remove takes it", async () => {
@@ -1048,23 +1024,6 @@ test("a link ends the row's other sessions from its former key, and keeps the on
   expect(await bounded(stale.serverError)).toBe("auth_changed");
   // the linking session goes on (with the old key's rights until it signs in again)
   expect((await first.open("/api/devices").response).status).toBe(200);
-});
-
-test("an admission counts only for the account and relay identity it was made for", async () => {
-  const f = fixture();
-  await member(f);
-  let identity = rotateRelayIdentity(f.stateDir);
-  const service = new FakeAccountService();
-  const token = service.issueToken(ACCOUNT);
-  await service.fetch(new Request(`https://account.test/v1/pcs/${identity.server_id}`, { method: "PUT", headers: { authorization: `Bearer ${token}` },
-    body: JSON.stringify({ label: "PC", public_key: bytesToHex(importPublicKey(identity.public_key)), relay: "wss://relay.ovis.sh" }) }));
-  const waiting = await accountKey();
-  await service.fetch(new Request("https://account.test/v1/admissions", { method: "POST", headers: { authorization: `Bearer ${token}` },
-    body: JSON.stringify({ server_id: identity.server_id, label: "Mac", key: waiting.spki }) }));
-  const mailbox = new AccountMailbox({ devices: f.app.context.services.devices, identity: () => identity, service: "https://account.test", fetch: service.fetch });
-  expect(await mailbox.admitted(waiting.spki)).toBe(true);
-  identity = rotateRelayIdentity(f.stateDir);
-  expect(await mailbox.admitted(waiting.spki)).toBe(false);
 });
 
 test("a remove that reaches the PC after its paired signer joins the account applies", async () => {

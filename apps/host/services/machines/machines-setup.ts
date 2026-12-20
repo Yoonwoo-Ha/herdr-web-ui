@@ -16,7 +16,7 @@ import { BRIDGE_ANSWER_MS, bridgeUnreachable, independentBridge, MachineActionRe
 import type { PrepareManager } from "./prepare-run.ts";
 import type { OwnUpdateManager } from "./own-update.ts";
 import { warmSshAddresses } from "./ssh-address.ts";
-import { actionStep, ADDRESS_PC_UPDATES, HC_MACHINE_MANAGED, JOBS_FULL, type JobState, pastThisApp, PcUpdateRefused, PREVIEW_INSTALLS_NOTHING, PREVIEW_NO_ACCOUNT_ADD, RELAY_PC_UPDATES, type Runtime, sameRelease, SETUP_JOBS_AT_ONCE, type SetupRun, SSH_REFUSED, TERMINAL, UNREAD_RELEASE, verificationFailure, waitsOnApproval } from "./machines-parts.ts";
+import { actionStep, ADDRESS_PC_UPDATES, HC_MACHINE_MANAGED, JOBS_FULL, type JobState, pastThisApp, PcUpdateRefused, PREVIEW_INSTALLS_NOTHING, PREVIEW_NO_ACCOUNT_ADD, type Runtime, sameRelease, SETUP_JOBS_AT_ONCE, type SetupRun, SSH_REFUSED, TERMINAL, UNREAD_RELEASE, verificationFailure, waitsOnApproval } from "./machines-parts.ts";
 
 /** How a setup was asked for (MachineManager.setup): by the server for an update, or as an install's own connect. */
 export interface SetupOptions { auto?: boolean; expectedRevision?: string; keysOnly?: boolean; fromInstall?: boolean }
@@ -198,7 +198,6 @@ export class MachineSetups {
     if (accountAdd && (request.update_remote || options.auto || options.fromInstall || options.keysOnly)) throw new Error("An account add is its own setup, asked in its dialog");
     if (accountAdd && (target.herdr_socket || target.start_new_herdr)) throw new Error("An account add connects to that PC's own Ovis, not to a herdr session");
     if (accountAdd && this.ports.previewProfile()) throw new Error(PREVIEW_NO_ACCOUNT_ADD);
-    if (existing?.machine.kind === "relay") throw new Error(RELAY_PC_UPDATES);
     if (existing?.machine.kind === "address") throw new Error(ADDRESS_PC_UPDATES);
     if (existing?.machine.kind === "hc") throw new Error(HC_MACHINE_MANAGED);
     if (existing && [...this.state.jobs.values()].some((j) => j.public.machine_id === existing.machine.id && !["connected", "failed", "cancelled"].includes(j.public.phase))) throw new Error("A connection job for this PC is already running");

@@ -22,17 +22,15 @@ export function accountOpenRefusalFrame(code: "held" | "not_listed" | "admission
 
 export function accountOpenPeer(identity: ReturnType<typeof generateKeyPair>, peer: {
   readonly features: readonly string[];
-  readonly provisional?: boolean;
   readonly auth: (frame: Extract<MuxFrame, { type: typeof FrameType.AUTH }>) => Uint8Array;
   readonly hello?: (frame: Extract<MuxFrame, { type: typeof FrameType.HELLO }>) => void;
-  readonly pair?: (frame: Extract<MuxFrame, { type: typeof FrameType.PAIR | typeof FrameType.KEY_PROVE }>) => Uint8Array | Promise<Uint8Array>;
+  readonly pair?: (frame: Extract<MuxFrame, { type: typeof FrameType.PAIR }>) => Uint8Array | Promise<Uint8Array>;
 }): RelaySocket & { sendFrame(frame: MuxFrame): Promise<void> } {
   const nonce = Buffer.alloc(32, 7).toString("base64url");
-  const welcome = (features: readonly string[], provisional = false) => encodeFrame({
+  const welcome = (features: readonly string[]) => encodeFrame({
     type: FrameType.WELCOME, stream_id: 0, flags: 0, payload: {
       protocol: "ovis-mux", version: 1, limits: LIMITS_V1, nonce, features,
       server_version: "1.0.0", relay_protocol: RELAY_PROTOCOL, min_supported_client: "0.0.0",
-      ...(provisional ? { provisional: true } : {}),
     },
   });
   let closed = false;
@@ -67,24 +65,21 @@ export function accountOpenPeer(identity: ReturnType<typeof generateKeyPair>, pe
           if (frame.payload.required_features.some((feature) => !peer.features.includes(feature))) {
             reply = encodeFrame({ type: FrameType.SESSION_ERROR, stream_id: 0, flags: 0, payload: { code: "unsupported_extension", message: "" } });
           } else {
-            if (peer.provisional && peer.features.length === 0) return;
             reply = welcome(peer.features);
           }
           break;
         case FrameType.AUTH: reply = peer.auth(frame); break;
-        case FrameType.PAIR:
-        case FrameType.KEY_PROVE: reply = peer.pair?.(frame); break;
+        case FrameType.PAIR: reply = peer.pair?.(frame); break;
         case FrameType.WELCOME:
         case FrameType.AUTH_OK:
+        case FrameType.KEY_CHALLENGE:
+        case FrameType.KEY_PROVE:
+        case FrameType.KEY_PENDING:
         case FrameType.SESSION_ERROR:
         case FrameType.GOAWAY:
         case FrameType.PING:
         case FrameType.PONG:
         case FrameType.RECEIVED:
-        case FrameType.PAIR_REQUEST:
-        case FrameType.PAIR_CHALLENGE:
-        case FrameType.PAIR_REVEAL:
-        case FrameType.PAIR_CONFIRM:
         case FrameType.HTTP_OPEN:
         case FrameType.HTTP_ACCEPT:
         case FrameType.HTTP_HEADERS:
@@ -97,14 +92,11 @@ export function accountOpenPeer(identity: ReturnType<typeof generateKeyPair>, pe
         case FrameType.WS_CLOSE:
         case FrameType.CREDIT:
         case FrameType.RESET:
-        case FrameType.KEY_CHALLENGE:
-        case FrameType.KEY_PENDING:
         default: return;
       }
       if (reply !== undefined) void Promise.all([opening, reply]).then(([secure, bytes]) => secure.send(bytes.slice().buffer)).catch(() => socket.close());
     } },
   });
-  void opening.then((secure) => peer.provisional ? secure.send(welcome([], true).slice().buffer) : undefined).catch(() => socket.close());
   queueMicrotask(() => deliver(JSON.stringify({ type: "assigned", connection_id: "ef".repeat(16) })));
   return socket;
 }

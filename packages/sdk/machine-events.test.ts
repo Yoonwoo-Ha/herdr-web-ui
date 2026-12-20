@@ -65,7 +65,7 @@ describe("machine routing", () => {
     for (const scoped of [path, "/api/machines", "/api/machines?compact=1", "/ws", "/assets/x"]) {
       expect(machinePath("pc", scoped)).toBe(scoped);
     }
-    for (const suffix of ["machines/relay/account/check", "machines/relay/account/check?account=a+b", "machines/other/action"]) {
+    for (const suffix of ["machines/ssh-candidates", "machines/setup?account=a+b", "machines/other/action"]) {
       expect(machinePath("pc", suffix)).toBe(`/api/machines/pc/${suffix}`);
       expect(machinePath("local", suffix)).toBe(`/api/${suffix}`);
     }

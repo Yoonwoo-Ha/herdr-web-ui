@@ -15,7 +15,6 @@
 import { FAP_SOCKET_PATH } from "../fap/ops.ts";
 import { timingSafeEqual } from "node:crypto";
 import type { AccessRefusal } from "../../../../packages/protocol/access.ts";
-import { WINDOW_SECRET_HEADER } from "../../../../packages/protocol/machines.ts";
 
 import { isLoopbackAddress } from "./access.ts";
 import { PAGE_MEDIA_ROUTE } from "../files/file-view.ts";
@@ -85,12 +84,6 @@ function matches(candidate: string, token: string): boolean {
   const left = encoder.encode(candidate);
   const right = encoder.encode(token);
   return left.length === right.length && timingSafeEqual(left, right);
-}
-
-/** The request carries the secret the desktop app started this server with (shared/machines.ts WINDOW_SECRET_ENV); never without one. */
-export function windowSecretMatches(request: Request, secret: string): boolean {
-  const presented = request.headers.get(WINDOW_SECRET_HEADER);
-  return secret !== "" && presented !== null && matches(presented, secret);
 }
 
 export function isAuthenticated(request: Request, token: string): boolean {

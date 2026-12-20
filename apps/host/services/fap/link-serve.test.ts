@@ -53,16 +53,15 @@ describe("childEnv", () => {
     expect(childEnv({ HC_SOCKET: "/chosen", OVIS_FAP_LINK_COMMAND: '["custom"]' }, "/served")["HC_SOCKET"]).toBe("/chosen");
   });
 
-  it("hands the child neither the bridge token nor the window's secret", () => {
-    expect(childEnv({ OVIS_TOKEN: "t", OVIS_WINDOW_SECRET: "w", PATH: "/usr/bin", HOME: "/home/u" })).toEqual({ PATH: "/usr/bin", HOME: "/home/u" });
+  it("hands the child no bridge token", () => {
+    expect(childEnv({ OVIS_TOKEN: "t", PATH: "/usr/bin", HOME: "/home/u" })).toEqual({ PATH: "/usr/bin", HOME: "/home/u" });
   });
 
   it("is what a spawned child sees when no environment is named", async () => {
     const dir = mkdtempSync(join(tmpdir(), "fap-env-"));
     const record = join(dir, "record.ndjson");
-    const saved = { token: process.env["OVIS_TOKEN"], secret: process.env["OVIS_WINDOW_SECRET"] };
+    const saved = { token: process.env["OVIS_TOKEN"] };
     process.env["OVIS_TOKEN"] = "bridge-token";
-    process.env["OVIS_WINDOW_SECRET"] = "window-secret";
     process.env["FAKE_RECORD"] = record;
     try {
       const child = spawnLinkServe([process.execPath, fileURLToPath(new URL("./link-serve.fake.ts", import.meta.url))], { cwd: dir });
@@ -72,9 +71,8 @@ describe("childEnv", () => {
       const seen = JSON.parse(readFileSync(record, "utf8").split("\n")[0] ?? "{}") as { env: string[] };
       expect(seen.env).toContain("FAKE_RECORD");
       expect(seen.env).not.toContain("OVIS_TOKEN");
-      expect(seen.env).not.toContain("OVIS_WINDOW_SECRET");
     } finally {
-      for (const [name, value] of [["OVIS_TOKEN", saved.token], ["OVIS_WINDOW_SECRET", saved.secret], ["FAKE_RECORD", undefined]] as const) {
+      for (const [name, value] of [["OVIS_TOKEN", saved.token], ["FAKE_RECORD", undefined]] as const) {
         if (value === undefined) delete process.env[name]; else process.env[name] = value;
       }
       rmSync(dir, { recursive: true, force: true });

@@ -4,7 +4,7 @@ import type { PcAccountState } from "../../account/pc-binding.ts";
 import type { DeviceRemovedEvent } from "../../../../packages/protocol/protocol.ts";
 import { ownerAccess, type Access } from "./access.ts";
 import { keepsPairingOnUnlist, type StoredDevice } from "./device-registry.ts";
-import type { ConfirmProof, DeviceStoreState, KeptOut } from "./devices.ts";
+import type { DeviceStoreState, KeptOut } from "./devices.ts";
 
 /** What the admission group asks of the DeviceStore it belongs to: read at each call, so a spy on the store still binds. */
 export interface AdmissionPorts {
@@ -43,24 +43,24 @@ export class DeviceAdmission {
    * Recheck the PC's current state in the admission turn. A local Revoke ends only when the
    * key is paired again on this PC, never because the service lists that key.
    */
-  admits(key: string | undefined, confirm?: ConfirmProof, options?: { pairingHere?: boolean; retainId?: string }): boolean {
+  admits(key: string | undefined, options?: { pairingHere?: boolean; retainId?: string }): boolean {
     if (options?.retainId !== undefined) {
       const row = this.state.devices.find(device => device.id === options.retainId);
-      return row !== undefined && row.relay_public_key === key && this.admissionVerdict(key, confirm) === null;
+      return row !== undefined && row.relay_public_key === key && this.admissionVerdict(key, undefined) === null;
     }
-    return this.admissionVerdict(key, confirm, options) === null;
+    return this.admissionVerdict(key, undefined, options) === null;
   }
 
   /**
-   * Why admits() would refuse a pairing of `key` with no key confirm, read and nothing written; null when it would let it
-   * in (server/relay/join-verdict.ts). `pairingHere`: approved on this PC itself, which a Revoke here does not keep out.
+   * Why admits() would refuse a pairing of `key`, read and nothing written; null when it would let it
+   * in. `pairingHere`: approved on this PC itself, which a Revoke here does not keep out.
    */
   keptOut(key: string, options?: { pairingHere?: boolean }): KeptOut | null {
     return this.admissionVerdict(key, undefined, options);
   }
 
   /** The admission guard itself: what keeps `key` out, in the order it is asked, or null when nothing does. */
-  private admissionVerdict(key: string | undefined, proof: ConfirmProof | "list" | "legacy_credential" | undefined, options?: { pairingHere?: boolean }): KeptOut | null {
+  private admissionVerdict(key: string | undefined, proof: "list" | "legacy_credential" | undefined, options?: { pairingHere?: boolean }): KeptOut | null {
     if (this.ports.failsClosed() || (this.ports.opensAll() && proof !== "legacy_credential" && this.ports.accountError() !== null)) return "closed";
     if (!this.ports.pc() || key === undefined || options?.pairingHere) return null;
     if (this.ports.isTombstoned(key)) return "revoked";
@@ -161,23 +161,6 @@ export class DeviceAdmission {
     // a key this folder numbers is its own here, whatever copy the row came in as (P21)
     const { imported: _copied, ...own } = device;
     return { ...own, origin: this.ports.pc()!.admit("remote", how, by, now) };
-  }
-
-  /**
-   * Whether `id` is a vouched peer PC AND the current relay session proved that row's registered key
-   * (non-empty `sessionKey` matching `row.relay_public_key`); an unproved generic digit comparison
-   * reusing an existing vouched row never inherits publish rights.
-   */
-  isVouchedPeerPcSession(id: string, sessionKey: string): boolean {
-    if (sessionKey === "") return false;
-    const row = this.state.devices.find((d) => d.id === id);
-    return row !== undefined
-      && row.role === "watch"
-      && row.relay_public_key === sessionKey
-      && row.member_approved_in !== undefined
-      && row.origin?.how === "digits"
-      && row.account_add === undefined
-      && row.account === undefined;
   }
 
   /** A drive account member whose session signed in with the row's current key: a session left from an older key acts as no member. */

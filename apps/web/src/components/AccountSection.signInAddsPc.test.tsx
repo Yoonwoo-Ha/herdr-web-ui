@@ -4,7 +4,6 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 
 import { FakeAccountService } from "../../../../packages/mux/account-service-fake.ts";
 import { exportPublicKey, generateKeyPair, importPublicKey } from "../../../../packages/mux/relay-e2ee.ts";
-import { encodeOffer } from "../../../../packages/mux/relay-offer.ts";
 import { deriveServerId } from "../../../../packages/crypto/relay-server-proof.ts";
 import { AccountService } from "../../../../packages/account/service.ts";
 import { indexedAccountStore, type AccountSession } from "../../../../packages/account/store.ts";
@@ -21,13 +20,12 @@ const ACCOUNT = "acct_one";
 const MARKER = "ovis-add-pc-waiting";
 const publicKey = exportPublicKey(generateKeyPair().publicKey);
 const SERVER = deriveServerId(importPublicKey(publicKey));
-const OFFER = encodeOffer({ v: 1, server_id: SERVER, server_public_key: publicKey, relay: "wss://relay.ovis.example", name: "desk" }, "https://app.ovis.example");
 
 describe("signing in on a PC's own page", () => {
   let page: Page;
   let fake: FakeAccountService;
   let pcAccount: string | null;
-  let asked: { path: string; localOnly: boolean }[];
+  let asked: string[];
   let userCode: string | null;
   let approveWith: "github" | "google";
   let ahead: number;
@@ -49,6 +47,7 @@ describe("signing in on a PC's own page", () => {
     ended = undefined;
     approveWith = "github";
     fake = new FakeAccountService(() => Date.now() + ahead);
+    fake.opensAll = true;
     fake.offerLinkPage(["github", "google"]);
     pcAccount = null;
     asked = [];
@@ -70,12 +69,13 @@ describe("signing in on a PC's own page", () => {
     const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
       const url = new URL(String(input instanceof Request ? input.url : input), "https://workstation.example.ts.net");
       if (url.origin !== SERVICE) {
-        asked.push({ path: url.pathname, localOnly: new Headers(input instanceof Request ? input.headers : init?.headers).get("x-ovis-local-only") === "1" });
+        asked.push(url.pathname);
         if (url.pathname === "/api/account/status" && statusHangs) return new Promise<Response>(() => {});
-        if (url.pathname === "/api/relay") return Response.json({ phase: relay, relay: "wss://relay.ovis.example", app: "https://app.ovis.example", sessions: 0, blocked: null, error: null });
+        if (url.pathname === "/api/relay") return Response.json({ phase: relay, relay: "wss://relay.ovis.example", app: "https://app.ovis.example", sessions: 0, blocked: null, error: null, server_id: SERVER, public_key: publicKey, name: "desk" });
         if (url.pathname === "/api/relay/start") { relay = "online"; return Response.json({ phase: "connecting", relay: "wss://relay.ovis.example", app: "https://app.ovis.example", sessions: 0, blocked: null, error: null }); }
         if (url.pathname === "/api/health") return Response.json({ ok: true, bridge_protocol: 1, auth: { required: false, authenticated: true, via: "loopback", role }, security: { pairing_gate: "closed", token_configured: false } });
-        if (url.pathname === "/api/relay/link" && relay === "off") return Response.json({ error: { code: "relay_off", message: "Start the relay before pairing." } }, { status: 409 });
+        if (url.pathname === "/api/account/one-press") return Response.json({ error: { code: "no_admission", message: "none" } }, { status: 404 });
+        if (url.pathname === "/api/account/relay-account") return new Response(null, { status: 204 });
         if (url.pathname === "/api/account/status") {
           if (membershipGate?.afterToken) {
             membershipGate.requested = true;
@@ -84,8 +84,6 @@ describe("signing in on a PC's own page", () => {
           }
           return Response.json({ account: pcAccount, unlinked: [], removals: [], adds: [], blocked: [] });
         }
-        if (url.pathname === "/api/relay/link") return Response.json({ url: OFFER, window_id: "1".repeat(32) });
-        if (url.pathname === "/api/relay/link/close") return Response.json({ ok: true });
         return Response.json({ error: { code: "not_found", message: "no such route" } }, { status: 404 });
       }
       if (refuses) {
@@ -128,10 +126,10 @@ describe("signing in on a PC's own page", () => {
     expect(shown()).toBe(true);
   };
   const mount = async (): Promise<void> => {
-    await page.render(<SettingsProvider><AccountSection /></SettingsProvider>);
+    await page.render(<SettingsProvider><AccountSection opensAll={() => true} /></SettingsProvider>);
   };
   const recheck = async (count: number): Promise<void> => {
-    await page.render(<SettingsProvider><AccountSection recheck={count} /></SettingsProvider>);
+    await page.render(<SettingsProvider><AccountSection recheck={count} opensAll={() => true} /></SettingsProvider>);
   };
   const press = async (label: string): Promise<void> => {
     const found = [...document.body.querySelectorAll<HTMLButtonElement>("button")].filter((node) => text(node) === label);
@@ -140,32 +138,31 @@ describe("signing in on a PC's own page", () => {
   };
   /** the one button that also turns the relay on: it reads like the plain one, and is marked apart */
   const relayButtons = (): HTMLButtonElement[] => [...document.body.querySelectorAll<HTMLButtonElement>('button[data-relay="off"]')];
-  const links = (): { path: string; localOnly: boolean }[] => asked.filter((request) => request.path === "/api/relay/link");
 
   it("lists the PC and waits once the sign-in finishes, with no second press, and only then", async () => {
     await mount();
     await until(() => buttons().includes("Sign in and add this PC"));
-    expect(links()).toHaveLength(0);
+    expect(directoryWrites).toEqual([]);
     await press("Sign in and add this PC");
     await until(() => buttons().includes("Stop waiting"));
     expect((await indexedAccountStore.get("session"))?.account).toBe(ACCOUNT);
     expect(text(document.body)).toContain("On another device of your account, choose Add on desk.");
-    // listed once in the account's directory, behind a window only this PC approves; the relay was not asked to start
-    expect(links()).toEqual([{ path: "/api/relay/link", localOnly: true }]);
-    expect(asked.some((request) => request.path === "/api/relay/start")).toBe(false);
-    expect((await new AccountService({ store: indexedAccountStore }).listPcs()).map((pc) => pc.server_id)).toEqual([SERVER]);
+    // listed once in the account's directory from GET /api/relay; the relay was not asked to start
+    expect(directoryWrites).toEqual(["PUT"]);
+    expect(asked.includes("/api/relay/start")).toBe(false);
+    expect((await new AccountService({ store: indexedAccountStore }).listUnconfirmedPcs()).map((pc) => pc.server_id)).toEqual([SERVER]);
     expect(JSON.parse(page.window.sessionStorage.getItem(MARKER)!)).toMatchObject({ name: "desk", serverId: SERVER, account: ACCOUNT });
 
     await press("Stop waiting");
-    await until(() => asked.some((request) => request.path === "/api/relay/link/close"));
-    expect(buttons()).toContain("Add this PC to my account");
+    await until(() => buttons().includes("Add this PC to my account"));
+    expect(page.window.sessionStorage.getItem(MARKER)).toBeNull();
 
     await page.render(null);
     const before = asked.length;
     await mount();
     await until(() => buttons().includes("Add this PC to my account"));
     expect(text(document.body)).not.toContain("Signed in. Adding this PC to your account…");
-    expect(asked.slice(before).map((request) => request.path).filter((path) => path !== "/api/account/status" && path !== "/api/health")).toEqual([]);
+    expect(asked.slice(before).filter((path) => path !== "/api/account/status" && path !== "/api/health")).toEqual([]);
   });
 
   it.each([true, false])("asks the link page to link a first sign-in by its email only where the service offers it (%p)", async (offered) => {
@@ -249,7 +246,7 @@ describe("signing in on a PC's own page", () => {
     await press("Stop waiting");
 
     const service = new AccountService({ store: indexedAccountStore });
-    const [listed] = await service.listPcs();
+    const [listed] = await service.listUnconfirmedPcs();
     // Start with an actually stale row in the fake: the browser and service use the same time for this retry.
     const realNow = Date.now;
     const clock = spyOn(Date, "now").mockImplementation(() => realNow() + 2 * 60_000);
@@ -259,7 +256,7 @@ describe("signing in on a PC's own page", () => {
       await press("Add this PC to my account");
       await until(() => text(document.body).includes("Added") || buttons().includes("Stop waiting"));
       expect(directoryWrites).toEqual(bound ? [] : ["DELETE", "PUT"]);
-      const [after] = await service.listPcs();
+      const [after] = await service.listUnconfirmedPcs();
       expect(after?.server_id).toBe(SERVER);
       if (bound) {
         expect(after?.added_at).toBe(listed?.added_at);
@@ -267,7 +264,6 @@ describe("signing in on a PC's own page", () => {
         expect(text(document.body)).toContain("Added");
         expect(buttons()).not.toContain("Stop waiting");
       } else {
-        expect(Date.parse(after?.added_at ?? "")).toBeGreaterThan(Date.parse(listed?.added_at ?? ""));
         expect(buttons()).toContain("Stop waiting");
       }
     } finally {
@@ -305,7 +301,7 @@ describe("signing in on a PC's own page", () => {
     expect(buttons()).not.toContain("Stop waiting");
     expect(text(document.body)).not.toContain("Signed in. Adding this PC to your account…");
     // Manage account's own device list reads this PC's devices; nothing writes to the PC or lists it
-    expect(asked.slice(before).map((request) => request.path).filter((path) => path !== "/api/account/status" && path !== "/api/health" && path !== "/api/devices")).toEqual([]);
+    expect(asked.slice(before).filter((path) => path !== "/api/account/status" && path !== "/api/health" && path !== "/api/devices")).toEqual([]);
   });
 
   it("says only Sign in on a PC already in an account, and adds nothing after it", async () => {
@@ -322,7 +318,7 @@ describe("signing in on a PC's own page", () => {
     // IndexedDB session read, the state update) is microtasks only, so once a setImmediate runs the answer is applied.
     await act(async () => { resolve(); await new Promise<void>((done) => { setImmediate(done); }); });
     expect(gate.answered).toBe(true);
-    expect(links()).toHaveLength(0);
+    expect(directoryWrites).toEqual([]);
     expect(buttons()).not.toContain("Stop waiting");
     expect(buttons()).not.toContain("Add this PC to my account");
   });
@@ -336,13 +332,13 @@ describe("signing in on a PC's own page", () => {
     expect(buttons()).not.toContain("Sign in and add this PC");
     await press("Sign in");
     await until(() => relayButtons().length === 1);
-    expect(asked.some((request) => request.path === "/api/relay/start")).toBe(false);
+    expect(asked.includes("/api/relay/start")).toBe(false);
     expect(await new AccountService({ store: indexedAccountStore }).listPcs()).toEqual([]);
     await act(async () => { relayButtons()[0]!.click(); });
     await until(() => buttons().includes("Stop waiting"));
-    expect(asked.filter((request) => request.path === "/api/relay/start")).toHaveLength(1);
-    expect(links().every((request) => request.localOnly)).toBe(true);
-    expect((await new AccountService({ store: indexedAccountStore }).listPcs()).map((pc) => pc.server_id)).toEqual([SERVER]);
+    expect(asked.filter((path) => path === "/api/relay/start")).toHaveLength(1);
+    expect(directoryWrites).toEqual(["PUT"]);
+    expect((await new AccountService({ store: indexedAccountStore }).listUnconfirmedPcs()).map((pc) => pc.server_id)).toEqual([SERVER]);
   });
 
   it("says only Sign in to a device that only watches this PC", async () => {
@@ -362,7 +358,7 @@ describe("signing in on a PC's own page", () => {
     await until(() => buttons().includes("Sign out"));
     // fixed wait: proves that nothing is listed, opened or offered after the sign-in
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
-    expect(links()).toHaveLength(0);
+    expect(directoryWrites).toEqual([]);
     expect(text(document.body)).not.toContain("Adding this PC");
     expect(text(document.body)).not.toContain("could not be listed");
     expect(buttons()).not.toContain("Add this PC to my account");
@@ -381,7 +377,7 @@ describe("signing in on a PC's own page", () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
     expect(text(document.body)).not.toContain("Signed in. Adding this PC to your account…");
     expect(buttons()).not.toContain("Stop waiting");
-    expect(links()).toHaveLength(0);
+    expect(directoryWrites).toEqual([]);
     expect(await new AccountService({ store: indexedAccountStore }).listPcs()).toEqual([]);
     expect((page.window.sessionStorage.getItem(MARKER) !== null)).toBe(false);
   });
@@ -397,7 +393,7 @@ describe("signing in on a PC's own page", () => {
     const deadline = Date.now() + 8_000;
     while (!buttons().includes("Sign in") && Date.now() < deadline) await act(async () => { await Bun.sleep(25); });
     expect(buttons()).toContain("Sign in");
-    expect(links()).toHaveLength(0);
+    expect(directoryWrites).toEqual([]);
   });
 
   it("a provider's own button says nothing of adding the PC, so its sign-in adds nothing: the offer stays", async () => {
@@ -411,7 +407,7 @@ describe("signing in on a PC's own page", () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
     expect(text(document.body)).not.toContain("Signed in. Adding this PC to your account…");
     expect(buttons()).not.toContain("Stop waiting");
-    expect(links()).toHaveLength(0);
+    expect(directoryWrites).toEqual([]);
     expect(await new AccountService({ store: indexedAccountStore }).listPcs()).toEqual([]);
   });
 
@@ -425,7 +421,7 @@ describe("signing in on a PC's own page", () => {
     await recheck(1);
     await until(() => text(document.body).includes("Your sign-in ended."));
     expect(ended?.account).toBe(ACCOUNT);
-    expect(links()).toHaveLength(0);
+    expect(directoryWrites).toEqual([]);
 
     refuses = false;
     statusHangs = false;
@@ -435,7 +431,7 @@ describe("signing in on a PC's own page", () => {
     // fixed wait: proves that nothing is listed or opened by itself
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
     expect(buttons()).not.toContain("Stop waiting");
-    expect(links()).toHaveLength(0);
+    expect(directoryWrites).toEqual([]);
     expect(await new AccountService({ store: indexedAccountStore }).listPcs()).toEqual([]);
   });
 });

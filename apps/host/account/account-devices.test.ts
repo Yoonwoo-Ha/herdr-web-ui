@@ -6,7 +6,6 @@ import { DeviceStore } from "../services/access/devices.ts";
 import { privateStateFs } from "../platform/private-state.ts";
 import { accountDeviceId } from "../../../packages/crypto/account-records.ts";
 import { PcAccountState } from "./pc-binding.ts";
-import { migrateAccountState } from "./legacy-state.ts";
 import { ACCOUNT_DEVICES_FILE, AccountDeviceStore, type AccountRowPorts } from "./account-devices.ts";
 import { accountRowsFor } from "./account-row-source.ts";
 import { keyOf, listOrigins, snapshotList as list, nameOf, SERVER } from "./account-devices.test-helpers.ts";
@@ -83,7 +82,6 @@ describe("S2-25 account-joined rows in their own file (T34, T35, T44, T49)", () 
     const original = new AccountDeviceStore(dir, SERVER, p);
     original.commitList(list(["present"]));
     writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), v: 1, devices: original.rows() }), { mode: 0o600 });
-    expect(migrateAccountState(dir)).toBeNull();
     const migrated = new AccountDeviceStore(dir, SERVER, p);
     migrated.seen(original.rows()[0]!.id);
     const restarted = new AccountDeviceStore(dir, SERVER, p);
@@ -93,10 +91,15 @@ describe("S2-25 account-joined rows in their own file (T34, T35, T44, T49)", () 
 
   test("remove replay preserves a listed twin of a later local pairing, but a newer remove drops both", () => {
     const dir = stateDir(), key = keyOf("repaired"), account = "acct_1";
-    const devices = new DeviceStore(dir, null, null, { pc: PcAccountState.open(dir) });
-    devices.bindByService(account);
+    const initial = new DeviceStore(dir, null, null, { pc: PcAccountState.open(dir) });
+    initial.bindByService(account);
     const id = accountDeviceId(SERVER, key), now = Date.now();
-    expect(devices.pairRelayApproved("Phone", key, { path: "code", id }, now)?.device.id).toBe(id);
+    const paired = initial.pairRelay(initial.startPairing(now).code, "Phone", key, now);
+    expect(paired).not.toBeNull();
+    const registry = JSON.parse(readFileSync(join(dir, "devices.json"), "utf8")) as { gate_closed_at: string; devices: { id: string }[] };
+    registry.devices[0]!.id = id;
+    writeFileSync(join(dir, "devices.json"), JSON.stringify(registry), { mode: 0o600 });
+    const devices = new DeviceStore(dir, null, null, { pc: PcAccountState.open(dir) });
     const listed = new AccountDeviceStore(dir, SERVER, ports(dir).ports);
     listed.commitList(list(["repaired"]));
     devices.attachAccountRows(listed);

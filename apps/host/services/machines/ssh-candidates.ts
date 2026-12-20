@@ -8,10 +8,48 @@ import { isIP } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import { tailscaleBinary } from "../access/tailscale.ts";
 import { type ConfigHost, MAX_HOSTS, sshConfigHosts } from "./ssh-config.ts";
 import { includer, MAX_FILE_BYTES, readCapped } from "./ssh-include.ts";
 import { canonicalIp, RESOLVE_TIMEOUT_MS, resolveWithin, systemResolve } from "./ssh-lookup.ts";
-import { readTailscaleStatus, tailnetPeers } from "./tailnet-pcs.ts";
+
+const TAILSCALE_PROBE_MS = 2500;
+const MAX_TAILNET_PEERS = 32;
+const PHONE_OS = new Set(["ios", "android"]);
+
+interface PeerJson { DNSName?: string; UserID?: string; Online?: boolean; OS?: string; Tags?: string[]; TailscaleIPs?: string[] }
+interface StatusJson { BackendState?: string; Self?: PeerJson; Peer?: Record<string, PeerJson> }
+
+/** Online, untagged peers of this PC's own login, phones aside, from `tailscale status --json`. */
+export function tailnetPeers(status: string | null): { name: string; dnsName: string; ips: string[] }[] {
+  if (status === null) return [];
+  let parsed: StatusJson;
+  // user ids pass 2^53: kept as the digits written, or two ids can become one
+  try { parsed = JSON.parse(status.replace(/("UserID"\s*:\s*)(\d+)/g, '$1"$2"')) as StatusJson; } catch { return []; }
+  const own = parsed.Self?.UserID;
+  if (parsed.BackendState !== "Running" || own === undefined || (parsed.Self?.Tags?.length ?? 0) > 0) return [];
+  return Object.values(parsed.Peer ?? {})
+    .filter((peer) => peer.Online === true && (peer.Tags?.length ?? 0) === 0 && String(peer.UserID) === String(own)
+      && typeof peer.DNSName === "string" && peer.DNSName !== "" && !PHONE_OS.has((peer.OS ?? "").toLowerCase()))
+    .slice(0, MAX_TAILNET_PEERS)
+    .map((peer) => {
+      const dnsName = peer.DNSName!.replace(/\.$/, "");
+      // the machine name Tailscale's admin console shows and lets the person rename, not the OS hostname
+      return { name: dnsName.split(".")[0]!.slice(0, 100), dnsName, ips: (peer.TailscaleIPs ?? []).filter((ip) => typeof ip === "string") };
+    });
+}
+
+/** `tailscale status --json` from this PC's own CLI, or null when Tailscale is not here or does not answer in time */
+export const readTailscaleStatus = async (): Promise<string | null> => {
+  const binary = tailscaleBinary();
+  if (binary === null) return null;
+  const proc = Bun.spawn([binary, "status", "--json"], { windowsHide: true, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+  const timer = setTimeout(() => proc.kill(), TAILSCALE_PROBE_MS);
+  try {
+    const [text, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+    return code === 0 ? text : null;
+  } catch { return null; } finally { clearTimeout(timer); }
+};
 
 export interface SshCandidate {
   /** the Host alias, or the Tailscale machine name */

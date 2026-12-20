@@ -12,14 +12,13 @@ export const PC_RECHECK_MS = 60_000;
 export const ACCOUNT_READ_WAIT_MS = 8_000;
 export const PAGE_SLOTS = 3;
 export const PAGE_RETRIES = [2_000, 6_000] as const;
-export const WINDOW_RETRY_MS = 10_000;
 export { NO_ROSTER_MS } from "../../../../../packages/protocol/ssh-failure.ts";
 
 export function probeInSight(shown: boolean, hidden: boolean): boolean {
   return shown && !hidden;
 }
 
-/** The page supplies its cross-tab stamp; the desktop supplies this target's last probe. A forced check bypasses both. */
+/** The page supplies its cross-tab stamp. A forced check bypasses it. */
 export function pcProbeWait(now: number, last: number): number {
   return PC_RECHECK_MS - (now - last);
 }
@@ -55,18 +54,15 @@ export function accountOpenablePcs(pcs: readonly MyPc[]): AccountTarget[] {
   });
 }
 
-type Demand<T> =
-  | { readonly adapter: "page"; readonly active: T | null; readonly unfolded: readonly T[] }
-  | { readonly adapter: "desktop"; readonly directory: readonly T[] };
+type Demand<T> = { readonly adapter: "page"; readonly active: T | null; readonly unfolded: readonly T[] };
 
-/** Page-held slots are scarce. The window offers every eligible PC in directory order; the server owns those sessions. */
+/** Page-held slots are scarce: active PC first, then most recently unfolded up to PAGE_SLOTS. */
 export function pcOpenSlots<T>(demand: Demand<T>, eligible: (pc: T) => boolean): Set<T> {
-  const page = demand.adapter === "page";
-  const order = page ? [...(demand.active === null ? [] : [demand.active]), ...[...demand.unfolded].reverse()] : demand.directory;
+  const order = [...(demand.active === null ? [] : [demand.active]), ...[...demand.unfolded].reverse()];
   const slots = new Set<T>();
   for (const pc of order) {
     if (eligible(pc)) slots.add(pc);
-    if (page && slots.size === PAGE_SLOTS) break;
+    if (slots.size === PAGE_SLOTS) break;
   }
   return slots;
 }
@@ -74,41 +70,18 @@ export function pcOpenSlots<T>(demand: Demand<T>, eligible: (pc: T) => boolean):
 /**
  * Whether a PC's roster lets it be shown as a tree: its own entry (`local`) is connected. A PC whose herdr is away or hung
  * still sends its roster, its own entry carrying the error: that is no roster, and it fails at the roster deadline as one
- * that sends none (no-roster deadline: otherPcs NO_ROSTER_MS, the window's in windowPcTunnels).
+ * that sends none (no-roster deadline: otherPcs NO_ROSTER_MS).
  */
 export function rosterUsable(self: Pick<Machine, "state"> | null | undefined): boolean {
   return self?.state === "connected";
 }
 
-/** A page PC that exhausted its roster/admission deadlines answers probes all the same; only a press re-offers it.
- * A window open deadline is not a roster deadline: a newer answered check may get past the PC's join hold. */
-export function reofferOnEvidence(adapter: "page" | "desktop", reason: RelayFailure | undefined, newer: boolean): boolean {
-  return newer && (adapter === "desktop" || reason !== "pc-unresponsive");
+/** A page PC that exhausted its roster/admission deadlines answers probes all the same; only a press re-offers it. */
+export function reofferOnEvidence(reason: RelayFailure | undefined, newer: boolean): boolean {
+  return newer && reason !== "pc-unresponsive";
 }
 
-/**
- * A window's "already listed" is a roster fact, not a relay refusal. An ordinary failure needs a new answered check; one
- * that opened and brought no good roster in time (`roster`) answers its checks all the same, so only Check again.
- */
-export type WindowOffer =
-  | { readonly state: "pending" }
-  | { readonly state: "opened" }
-  | { readonly state: "failed"; readonly answered: number; readonly reason: RelayFailure | undefined; readonly roster?: true }
-  | { readonly state: "refused"; readonly roster: string };
-
-export function windowCanOffer(last: WindowOffer | undefined, facts: { readonly answered: number; readonly roster: string; readonly reached: boolean }): boolean {
-  if (!facts.reached) return false;
-  switch (last?.state) {
-    case undefined: return true;
-    case "opened": case "pending": return false;
-    case "failed": return last.roster !== true && reofferOnEvidence("desktop", last.reason, facts.answered > last.answered);
-    case "refused": return facts.roster !== last.roster;
-  }
-}
-
-/** After a page failure retry the open; after a window failure retry the probe (the PC may enforce its join hold). */
-export function pcRetryDelay(adapter: "desktop", previous: number): number;
-export function pcRetryDelay(adapter: "page", previous: number): number | undefined;
-export function pcRetryDelay(adapter: "page" | "desktop", previous: number): number | undefined {
-  return adapter === "page" ? PAGE_RETRIES[previous] : Math.min(PC_RECHECK_MS, WINDOW_RETRY_MS * 2 ** previous);
+/** After a page failure retry the open with bounded backoff. */
+export function pcRetryDelay(previous: number): number | undefined {
+  return PAGE_RETRIES[previous];
 }

@@ -27,14 +27,13 @@ export function serviceRoutes(route: RouteRequest): RouteAnswer | Promise<RouteA
 
 /** Plan usage: this PC's readings, a peer PC's exchange, its accounts, the status line and the sign-in a reading needs. */
 export function usageRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAnswer> {
-  const { request, url, pathname, ctx, relayPeer, access, bridgeAuthorized, windowCredential, readOnly, loginOwner, vouchedPeerDevice } = route;
+  const { request, url, pathname, ctx, relayPeer, access, bridgeAuthorized, readOnly, loginOwner } = route;
   const { options, token, preferences, usageLogin, usage } = ctx.services;
   const { collector } = ctx.services.core;
   if (pathname === "/api/usage") {
     setRequestRoute(pathname);
     return handleUsageRequest(request, url, ctx.services.usageAccounts, {
       peerSync: ctx.services.peerUsageSync,
-      includeWindowPcs: windowCredential,
       isEnabled: () => preferences.get().settings.showUsage === true,
       excludedKeys: () => ctx.services.usageAccounts.peerExcludedKeys(preferences.get().settings.usageHidden),
       onReport: (report) => {
@@ -101,11 +100,9 @@ export function usageRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAns
     const managedBridgeAuthorized = options.bridgeOnly === true && relayPeer === undefined && ctx.lanHttps !== true && bearerMatches(request, token);
     const verifiedPeerPc = bridgeAuthorized || managedBridgeAuthorized
       ? { senderId: "bridge", canPublish: true }
-      : vouchedPeerDevice !== null
-        ? { senderId: `device:${vouchedPeerDevice.id}`, canPublish: true }
-        : access.level === "full" && !readOnly && access.device !== undefined
-          ? { senderId: `device:${access.device.id}`, canPublish: false }
-          : null;
+      : access.level === "full" && !readOnly && access.device !== undefined
+        ? { senderId: `device:${access.device.id}`, canPublish: false }
+        : null;
     if (verifiedPeerPc === null) {
       return jsonResponse({ error: { code: "forbidden", message: "Only an authenticated peer connection can exchange usage readings" } }, 403);
     }

@@ -58,9 +58,7 @@ interface ForwardRequest {
 export async function forwardMachineRequest(manager: Pick<MachineManager, "endpoint" | "retryNow" | "trackTerminal" | "refreshAfterMove" | "moveOfferSoon" | "list">, input: ForwardRequest): Promise<Response> {
   const { request, url, path, id, kind, readOnly, owner, herdrSidebar } = input;
   const movePath = kind === "move";
-  const accountPc = kind === "account-pc";
   const accountRecords = kind === "account-records";
-  const windowLinks = kind === "window-links";
   // A passive roster read (a watching device's, the passive route, or `?passive=1`) is asked of the PC's passive
   // route, which reads it without delivering queued input there. A PC without that route (0.5.16) answers it 404 and
   // gives no roster, never an active read; nor does a passive read or any read of a watcher hurry a disconnected
@@ -70,7 +68,7 @@ export async function forwardMachineRequest(manager: Pick<MachineManager, "endpo
   if (!endpoint) {
     // nor does a read of its browser panels, which a shown panel's control asks again every few seconds
     const panelRead = request.method === "GET" && path.startsWith("browser-panels");
-    if (!windowLinks && !readOnly && !passiveRoster && !panelRead) manager.retryNow(id);
+    if (!readOnly && !passiveRoster && !panelRead) manager.retryNow(id);
     return fail("machine_offline", "This PC is disconnected", 503);
   }
   // Explicit header allowlist: cookies, browser Authorization, forwarded headers
@@ -83,8 +81,8 @@ export async function forwardMachineRequest(manager: Pick<MachineManager, "endpo
   // an SDK caller stays one on the receiving PC: a delegated pane's approvals there stay with its person
   if (fromSdkCaller(request.headers)) headers.set(SDK_CLIENT_HEADER, request.headers.get(SDK_CLIENT_HEADER)!);
   // The receiver's app mutation markers; this server has already checked the caller.
-  if (movePath || accountPc) headers.set("x-herdr-update", "1");
-  if (accountRecords || accountPc) headers.set("x-herdr-machine", "1");
+  if (movePath) headers.set("x-herdr-update", "1");
+  if (accountRecords) headers.set("x-herdr-machine", "1");
   const abort = new AbortController();
   if (path === "fs/file") {
     // a file (a video, say) streams through, with its ranges, never held here; it can play for longer than any
@@ -118,18 +116,6 @@ export async function forwardMachineRequest(manager: Pick<MachineManager, "endpo
         return new Response(scrubbed, { status: response.status, headers: passed });
       }
       return new Response(response.body, { status: response.status, headers: passed });
-    } catch (error) { return transportFailure(id, path, error); }
-  }
-  if (accountPc) {
-    // passed on as it comes, never held: `pair` is a stream of lines whose first, `waiting`, tells the person to approve
-    // on another device while that PC waits for a member's approval, up to 180 s there (machine-routing.ts machineRoute timeoutSeconds); held 200 s here
-    try {
-      const response = await fetch(`${endpoint.url}/api/${path}`, { method: "POST", headers, body: request.body, redirect: "error",
-        signal: AbortSignal.any([request.signal, AbortSignal.timeout(path.endsWith("/pair") ? 200_000 : 75_000)]) });
-      return new Response(response.body, { status: response.status, headers: {
-        "content-type": response.headers.get("content-type") ?? "application/json", "cache-control": "no-store", "x-accel-buffering": "no",
-        "x-content-type-options": "nosniff", "content-security-policy": "sandbox; default-src 'none'",
-      } });
     } catch (error) { return transportFailure(id, path, error); }
   }
   // A watching device gets a plan card as the PC's screen shows it, never Claude's plan file:

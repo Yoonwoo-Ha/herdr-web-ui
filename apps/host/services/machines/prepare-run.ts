@@ -50,7 +50,7 @@ export const ACCOUNT_ADD_BRIDGE_ONLY = "That PC runs only a bridge this app star
 
 export const ACCOUNT_ADD_NO_OVIS = "Ovis is not running on that PC. Install it there, then add it to your account.";
 
-const ACCOUNT_ADD_WINDOWS = "Adding a Windows PC to your account over SSH is not supported yet. Add it with the number on its Ovis page.";
+const ACCOUNT_ADD_WINDOWS = "Adding a Windows PC to your account over SSH is not supported yet. Sign in or scan the QR code on its Ovis page instead.";
 
 const PREVIEW_LEAVES_OWN_OVIS = "This PC runs its own Ovis, which this preview app leaves alone: it neither connects to that Ovis nor updates it. Use the released Ovis app for this PC.";
 
@@ -552,6 +552,11 @@ async function startBridge(c: PrepareContext): Promise<void> {
           const identity = c.runtime.remoteIdentity;
           c.descriptor = [...strict, ...await legacyRegistrations(c.ssh, c.host, strict, [c.expectedSocket], (socket) => identity === undefined || c.manager.bridgePinned(remotePin(identity, socket)))]
             .find((d) => d.socket_path === c.expectedSocket && d.pid !== c.stalePid);
+          // A fresh bridge writes ~/.ovis/bridges before the legacy folder; re-read strict once if it raced between the two calls.
+          if (c.descriptor?.legacy) {
+            const retry = (await c.host.descriptors(c.ssh)).find((d) => d.socket_path === c.expectedSocket && d.pid !== c.stalePid);
+            if (retry) c.descriptor = retry;
+          }
           // a PC's own Ovis that registered there meanwhile is not the bridge started here: a preview leaves it alone
           if (c.descriptor && c.manager.previewProfile && !c.descriptor.managed_remote) throw new MachineActionRequired(PREVIEW_LEAVES_OWN_OVIS, "setup");
           if (c.descriptor) break;

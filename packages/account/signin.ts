@@ -4,7 +4,7 @@
  * back with the code in the fragment, which no request carries, so the code never reaches the
  * host that serves the app.
  */
-import { toBase64Url } from "../crypto/relay-pair-sas.ts";
+import { toBase64Url } from "../crypto/base64url.ts";
 import { AccountService } from "./service.ts";
 import { AccountServiceError, requestToken, SignedOutError } from "./service-wire.ts";
 import type { AccountProvider, AccountSession, AccountStore, LinkSignIn, PendingPairing, PendingSignIn, ResumeAdd } from "./store.ts";

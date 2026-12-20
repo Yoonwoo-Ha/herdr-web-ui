@@ -5,7 +5,7 @@
  * length-framed behind a domain tag, so bytes cannot move between fields.
  */
 import { signingBytes } from "../crypto/account-records.ts";
-import { fromBase64Url, toBase64Url } from "../crypto/relay-pair-sas.ts";
+import { fromBase64Url, toBase64Url } from "../crypto/base64url.ts";
 
 /** Time the PC allows for on-screen confirmation of a pending key. */
 export const PENDING_MS = 5 * 60_000;

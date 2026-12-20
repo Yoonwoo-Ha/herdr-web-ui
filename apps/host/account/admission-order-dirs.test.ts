@@ -205,18 +205,6 @@ describe("a row's age is its own folder's word (P21, P22, T50)", () => {
     expect(PcAccountState.open(linked)).toBe(PcAccountState.open(at));
   });
 
-  test("P22: digits approved with no member name the path digits and no approver, whatever code is pending", async () => {
-    const at = dir();
-    const memberKey = exportAccountKey((await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign"])).publicKey);
-    put(at, [row("aaaaaaaaaaaaaaaa", { relay_public_key: await memberKey, account: "acct", linked_at: AT })]);
-    const devices = start(at, undefined, true).app.context.services.devices;
-    devices.startPairing(Date.now(), { remote: true, startedBy: "aaaaaaaaaaaaaaaa", memberRequired: true, by: null });
-    const key = exportAccountKey((await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign"])).publicKey);
-    const id = devices.pairRelayApproved("Digits", await key, { path: "code" })!.device.id;
-    expect(persisted(at)?.[id]).toMatchObject({ how: "digits", by: null });
-  });
-
-
   test("P21: one folder has one order handle, and no number is given twice", () => {
     const at = dir();
     const first = PcAccountState.open(at);

@@ -86,7 +86,7 @@ async function harness(plan: Record<Lane, Step[]> & { readonly learns?: true; re
     return open(lane, config);
   };
   const transport = new RelayTransport(offer, {
-    clock, store: new MemoryStore(), relayWinners: new Set(),
+    clock, store: new MemoryStore(),
     ...(plan.browserPage ? {} : { directSocket: () => { throw new Error("the plan opens no socket"); } }),
     onFatal: (error) => { fatal.push(error); fatalSeen.resolve(); },
     openChannel: (_offer, configGiven?: RelayChannelOptions) => { const config = configGiven ?? {};

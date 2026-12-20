@@ -61,7 +61,7 @@ describe("a paired PC's own panels, as this server passes them on", () => {
     const kinds: Record<string, Machine["kind"]> = { desk: "relay", door: "address", box: "ssh", core: "hc" };
     const manager = {
       endpoint: (id: string) => id in kinds ? { url: pc.url.origin, token: "pc-credential" } : undefined,
-      kindOf: (id: string) => kinds[id], list: () => [], trackTerminal: () => () => {}, retryNow: () => {}, ownWindowDrives: () => false,
+      kindOf: (id: string) => kinds[id], list: () => [], trackTerminal: () => () => {}, retryNow: () => {},
     } as unknown as MachineManager;
     // `person`: what browser-routes.ts personCaller found of the caller, as machine-routes.ts hands it on
     const send = async (method: string, path: string, { origin = true, readOnly = false, key = false }: { origin?: boolean; readOnly?: boolean; key?: boolean } = {}) => {

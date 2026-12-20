@@ -54,8 +54,8 @@ export const ONE_BY_ONE: readonly string[] = ["relay", "account"];
  */
 export const FILE_LAYER: Record<string, Layer> = {
   "relay/routes.ts": "routes", "relay/session.ts": "routes", "relay/link.ts": "routes", "relay/direct.ts": "routes", "relay/service.ts": "routes",
-  "relay/join-verdict.ts": "routes", "relay/virtual-socket.ts": "routes", "relay/refused-signin.ts": "routes", "relay/session-options.ts": "routes",
-  "account/routes.ts": "routes", "account/pending-routes.ts": "routes", "account/recovery-server.ts": "routes",
+  "relay/virtual-socket.ts": "routes", "relay/refused-signin.ts": "routes", "relay/session-options.ts": "routes",
+  "account/routes.ts": "routes", "account/recovery-server.ts": "routes",
 };
 
 /**

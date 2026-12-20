@@ -2,7 +2,6 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { accountDeviceId, exportAccountKey } from "../../../packages/crypto/account-records.ts";
 import { FakeAccountService } from "../../../packages/mux/account-service-fake.ts";
 import type { PairedDevice } from "../../../packages/protocol/protocol.ts";
-import { windowPcId } from "../../../packages/protocol/machines.ts";
 import { ACCOUNT_OPENS_ALL_FEATURE } from "../../../packages/mux/relay-mux.ts";
 import { accountRowOf, blockAccountDevice, DISCONNECT_STATUS, readAccountDevices, refreshConnectedPcs, removableInAccount } from "../../web/src/lib/account/removeDevice.ts";
 import { handleMachineRequest } from "../routes/machine-api.ts";
@@ -105,10 +104,9 @@ test("a Disconnect on the desktop ends the device's session on a PC its own serv
   await blockAccountDevice(client, ACCOUNT, { key: target.spki, no: targetNo },
     { account: ACCOUNT, sign_in_id: "desktop", no, key: { private_key: signer.keys.privateKey, public_spki: signer.spki } });
   // the desktop window's own server: it holds the other PC as a connected PC and passes its routes on (machine-api.ts)
-  // that PC as the own window's roster lists it: opened with the window's sign-in key, so watched by everyone else
-  // (server/machines.ts), and a PC this window only watches, which is asked nothing
-  const driven = windowPcId(other.serverId);
-  const roster = [{ id: driven, kind: "relay", name: "Other PC", state: "connected", view_only: true, own_window_drives: true },
+  // that PC as the roster lists it: driven here, and a PC this window only watches, which is asked nothing
+  const driven = "other-pc";
+  const roster = [{ id: driven, kind: "ssh", name: "Other PC", state: "connected" },
     { id: "watched", kind: "relay", name: "Watched PC", state: "connected", view_only: true }];
   const manager = { endpoint: (pc: string) => pc === driven ? { url: `http://127.0.0.1:${other.fixture.app.port}`, token: "" } : undefined,
     trackTerminal: () => () => undefined } as unknown as MachineManager;

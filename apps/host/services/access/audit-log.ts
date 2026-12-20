@@ -25,7 +25,7 @@ const TYPING_GAP_MS = 60_000;
 const BODY_BYTES = 64 * 1024;
 
 export type AuditWho =
-  | { readonly via: "relay" | "device"; readonly device: string; readonly label: string; readonly pc?: true }
+  | { readonly via: "relay" | "device"; readonly device: string; readonly label: string }
   | { readonly via: "tailscale"; readonly login: string; readonly node?: string }
   | { readonly via: "portal"; readonly user: string }
   | { readonly via: "token" | "open"; readonly address?: string }
@@ -59,8 +59,6 @@ export function auditActor(facts: {
   readonly ownWindow: boolean;
   /** the request carries another PC's bridge token, or came through its protected channel */
   readonly bridge: boolean;
-  /** a relay row this PC vouched for as one of the owner's PCs */
-  readonly vouchedPeer: boolean;
   readonly address: string | null;
   readonly node: string | null;
   readonly headers: Headers;
@@ -77,7 +75,7 @@ export function auditActor(facts: {
     case "relay":
     case "device":
       return access.device === undefined ? { who: { via: "token", ...address }, ...labels }
-        : { who: { via: access.via, device: access.device.id, label: access.device.label, ...(facts.vouchedPeer ? { pc: true as const } : {}) }, ...labels };
+        : { who: { via: access.via, device: access.device.id, label: access.device.label }, ...labels };
     case "tailscale": return { who: { via: "tailscale", login: access.login ?? "", ...(facts.node === null ? {} : { node: facts.node }) }, ...labels };
     case "portal": return { who: { via: "portal", user: access.portal?.user ?? "" }, ...labels };
     case "local":

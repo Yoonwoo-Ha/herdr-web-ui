@@ -1,28 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { Machine, MachineEvent } from "../../../packages/protocol/machines.ts";
 import { handleMachineRequest, machineEventsClock, machineEventsQueuedBytes } from "./machine-api.ts";
 import type { MachineManager } from "../services/machines/machines.ts";
-import { AccountPcError } from "../services/machines/account-pc-offer.ts";
-import { requestIdContext } from "../platform/http.ts";
 
 const STREAM_BYTES = 4 * 1024 * 1024;
-
-it("logs the streamed PC pairing failure code and request ID without the ticket or error text", async () => {
-  using info = spyOn(console, "info").mockImplementation(() => {});
-  const manager = {
-    async pairAccountPc() { throw new AccountPcError("refused", "private detail"); },
-  } as unknown as MachineManager;
-  const id = crypto.randomUUID();
-  const response = await requestIdContext.run({ id, route: "unmatched" }, () => handleMachineRequest(new Request("https://app.example/api/machines/relay/account/pair", {
-    method: "POST", headers: { origin: "https://app.example", "x-herdr-machine": "1", "x-herdr-update": "1", "content-type": "application/json" },
-    body: JSON.stringify({ ticket: "private ticket" }),
-  }), manager, { readOnly: false, owner: true }));
-  expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({ error: { code: "account_pc_refused" } });
-  expect(info.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
-    { time: expect.any(String), event: "relay.account_pc.failed", code: "account_pc_refused", request_id: id },
-  ]);
-});
 
 it("T60: the machine router forwards only the records POST with the target PC credential", async () => {
   const calls: { method: string; path: string; authorization: string | null; body: unknown }[] = [];
@@ -85,7 +66,6 @@ function managerStandIn(initial?: MachineEvent) {
       if (initial) listener(initial);
       return () => { listeners.delete(listener); };
     },
-    ownWindowDrives: () => false,
   } as unknown as MachineManager;
   return {
     manager, emit: (event: MachineEvent) => { for (const listener of [...listeners]) listener(event); }, listening: () => listeners.size,
@@ -429,7 +409,7 @@ it("answers every roster read, the verified one too, without a PC's own agent_re
     agents: [{ pane_id: "pA", agent: "codex", agent_status: "working", tokens: { quota: "SECRET" } }],
     agent_refs: [{ pane_id: "pA", agent: "codex", agent_status: "done", tokens: { quota: "SECRET" } }] };
   const remote = { id: "remote", name: "Away", kind: "ssh", enabled: true, state: "connected", error: null, snapshot } as unknown as Machine;
-  const manager = { list: () => [remote], verifySourceBoot: async () => ({ boot_id: "R" }), ownWindowDrives: () => false } as unknown as MachineManager;
+  const manager = { list: () => [remote], verifySourceBoot: async () => ({ boot_id: "R" }) } as unknown as MachineManager;
   const rows = { rows: [{ name: "quota", rules: [{ equals: "SECRET", hide: true }] }], by_agent: {} };
   const herdrSidebar = { get: () => rows, subscribe: () => () => {} };
   for (const query of ["", "?compact_agents=1", "?verify_source_boot=remote"]) {

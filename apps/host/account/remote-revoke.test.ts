@@ -106,10 +106,8 @@ describe("remote Revokes reach account rows regardless of age", () => {
     const owner = "owner@example.com";
     const { f, devices } = pc(token);
     const screen = await key();
-    const redemption = devices.redeemCode(devices.startPairing().code, "code", screen.spki);
-    if (!("codeId" in redemption)) throw new Error("Could not redeem a pairing");
-    const target = devices.admitConfirmed({ codeId: redemption.codeId, key: screen.spki, label: "Screen", source: "screen" });
-    if (!target) throw new Error("Could not set up a screen-confirmed row");
+    const target = devices.pairRelay(devices.startPairing().code, "Screen", screen.spki)?.device;
+    if (!target) throw new Error("Could not set up a paired row");
     const other = await member(devices);
     const path = action === "Revoke all" ? "/api/devices/revoke-all" : `/api/devices/${target.id}`;
     const request = (credentials: Record<string, string> = {}, verb: string = method, route = path) =>

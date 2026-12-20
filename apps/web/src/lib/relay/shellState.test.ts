@@ -11,7 +11,7 @@ import { bootRelayShell, showStart, takeEntryUrl } from "./boot.ts";
 import { RelayAdmissionTimeoutError, RelayUnreachableError, UnsafeRelayDestinationError } from "./channel.ts";
 import { ServerIdentityChangedError } from "./device.ts";
 import { testOffer } from "./device.fixture.ts";
-import { failureOf, forgedOffer, forgetsDevice, iosBrowserTab, keyMismatch, offerOf, pairsAgainWithoutKey, shellEntry, openWayOf } from "./shellState.ts";
+import { failureOf, forgedOffer, forgetsDevice, iosBrowserTab, keyMismatch, offerOf, shellEntry, openWayOf } from "./shellState.ts";
 
 const APP = "https://app.example";
 
@@ -108,7 +108,6 @@ describe("the screen a failure lands on", () => {
       const refusal = Object.assign(new MuxProtocolError("protocol_error", "PC refused"), { code });
       expect<string>(failureOf(refusal, paired)).toBe(failure!);
       expect(forgetsDevice(failureOf(refusal, paired))).toBe(false);
-      expect(pairsAgainWithoutKey(refusal, { code: false, paired: true, codeless: true })).toBe(false);
     }
   });
 
@@ -263,44 +262,12 @@ describe("the offer fragment", () => {
   });
 });
 
-describe("a link without a code on a phone that holds an old key", () => {
+describe("auth_failed failure screens", () => {
   const refused = new MuxProtocolError("auth_failed", "auth_failed");
-  it("drops the key and compares digits once, after the PC refused the old key", () => {
-    expect(pairsAgainWithoutKey(refused, { code: false, paired: false, codeless: true })).toBe(true);
-  });
-  it("never for a code, after digits were compared, a second time, or another error", () => {
-    expect(pairsAgainWithoutKey(refused, { code: true, paired: false, codeless: false })).toBe(false);
-    expect(pairsAgainWithoutKey(refused, { code: false, paired: false, codeless: true, compared: true })).toBe(false);
-    expect(pairsAgainWithoutKey(refused, { code: false, paired: false, codeless: true, refreshed: true })).toBe(false);
-    expect(pairsAgainWithoutKey(refused, { code: false, paired: true, codeless: false })).toBe(false);
-    expect(pairsAgainWithoutKey(new MuxProtocolError("timeout", "timeout"), { code: false, paired: false, codeless: true })).toBe(false);
-  });
-});
-
-describe("a link without a code that the PC refused before any digits", () => {
-  const refused = new MuxProtocolError("auth_failed", "auth_failed");
-  it("says the PC is not taking new phones now, not that a code expired", () => {
-    expect(failureOf(refused, { code: false, paired: false, codeless: true })).toBe("pair-unavailable");
-  });
   it("keeps the code and saved-key screens for the attempts that have them", () => {
     expect(failureOf(refused, { code: true, paired: false })).toBe("code-expired");
+    expect(failureOf(refused, { code: false, paired: false })).toBe("code-expired");
     expect(failureOf(refused, { code: false, paired: true })).toBe("revoked");
-    expect(failureOf(refused, { code: false, paired: false, codeless: true, compared: true })).toBe("pair-declined");
-  });
-
-  it("preview-qa #16: once the number was shown, only the PC's refusal reads as declined; a timeout or a lost session is no answer", () => {
-    const compared = { code: false, paired: false, codeless: true, compared: true };
-    expect(failureOf(new MuxProtocolError("auth_failed", "declined"), compared)).toBe("pair-declined");
-    // a PC that keeps the device out by a block or a freeze there says so
-    expect(failureOf(new MuxProtocolError("auth_failed", "list_held_here"), compared)).toBe("list-pc-held");
-    // any other word of the PC's is a decline, as before: the causes of a PC that followed a signed list included
-    for (const word of ["list_something_new", "list_not_in", "list_refused"]) expect(failureOf(new MuxProtocolError("auth_failed", word), compared)).toBe("pair-declined");
-    // a word that names something every object has is no cause either
-    for (const word of ["constructor", "toString", "__proto__", "hasOwnProperty"]) expect(failureOf(new MuxProtocolError("auth_failed", word), compared)).toBe("pair-declined");
-    expect(failureOf(new MuxProtocolError("timeout", "no approval in time"), compared)).toBe("pair-unanswered");
-    expect(failureOf(new RelayAdmissionTimeoutError("welcome"), compared)).toBe("pair-unanswered");
-    expect(failureOf(new MuxProtocolError("internal_error", "upstream_lost"), compared)).toBe("pair-unanswered");
-    expect(failureOf(new RelayUnreachableError(null), compared)).toBe("pair-unanswered");
   });
 });
 

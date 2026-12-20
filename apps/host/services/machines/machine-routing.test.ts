@@ -1,5 +1,4 @@
 import { expect, it } from "bun:test";
-import { machineVisibility } from "./machine-events.ts";
 import { forwardKind, hostTarget, machineRoute, nonCanonicalPath } from "./machine-routing.ts";
 
 const target = (path: string) => hostTarget(new URL(path, "http://localhost"));
@@ -20,34 +19,16 @@ it("selects local aliases and socket destinations independently of unrelated que
 });
 
 it("forwards only registered operations and keeps the timeout of each hop", () => {
-  const manager = { ownWindowDrives: (id: string) => id === "window" };
-  const forward = (path: string, method = "GET", account = false, ownWindow = false) =>
-    forwardKind(machineRoute("/api/machines/" + path), method, manager, account, ownWindow);
+  const forward = (path: string, method = "GET", account = false) =>
+    forwardKind(machineRoute("/api/machines/" + path), method, account);
   expect(forward("desk/session")).toBe("api");
   expect(forward("desk/unknown")).toBeNull();
   expect(forward("desk/account/records", "POST")).toBeNull();
   expect(forward("desk/account/records", "POST", true)).toBe("account-records");
-  expect(forward("desk/machines/relay/account/pair", "POST")).toBe("account-pc");
-  expect(forward("window/pc-links")).toBeNull();
-  expect(forward("desk/pc-links", "GET", false, true)).toBeNull();
-  expect(forward("window/pc-links", "GET", false, true)).toBe("window-links");
+  expect(forward("desk/pc-links")).toBeNull();
   for (const [path, timeoutSeconds] of [
-    ["events", 0], ["relay/account/signs", 0], ["desk/session", 80], ["desk/sessions/resume", 180],
-    ["relay/account/pair", 180], ["desk/machines/relay/account/pair", 210], ["desk/runtime/move/install", 210],
+    ["events", 0], ["desk/session", 80], ["desk/sessions/resume", 180], ["desk/runtime/move/install", 210],
   ] as const) {
     expect(machineRoute("/api/machines/" + path).timeoutSeconds).toBe(timeoutSeconds);
   }
-});
-
-it("checks window-only machines again as a device's roster changes", () => {
-  const open = new Set<string>();
-  const registry = { ownWindowDrives: (id: string) => open.has(id) };
-  const device = machineVisibility(registry, false);
-  const ownerWindow = machineVisibility(registry, true);
-  expect(device.hidden?.("desk")).toBe(false);
-  open.add("desk");
-  expect(device.hidden?.("desk")).toBe(true);
-  expect(ownerWindow.hidden).toBeUndefined();
-  open.delete("desk");
-  expect(device.hidden?.("desk")).toBe(false);
 });

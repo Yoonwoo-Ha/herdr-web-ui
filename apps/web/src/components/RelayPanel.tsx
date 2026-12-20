@@ -1,22 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import { Keyboard, Link2, RefreshCw, ShieldAlert } from "lucide-react";
+import { RefreshCw, ShieldAlert } from "lucide-react";
 
 import "./RelayPanel.css";
 
-import { copyText } from "../lib/clipboard.ts";
-import { ApiError, type RelayCode, type RelayOffer } from "@ovis/sdk/host";
-import { cancelRelayCode, endPairing, requestRelayCode, requestRelayLink, requestRelayOffer, startPairing } from "../lib/api.ts";
+import { ApiError, type RelayOffer } from "@ovis/sdk/host";
+import { endPairing, requestRelayOffer, startPairing } from "../lib/api.ts";
 import { useT } from "../lib/i18n.ts";
 import { callNative, hasNativePlugin } from "../lib/nativeApp.ts";
 import { failureText, announcePairingCode, PAIRING_CODE_EVENT, QR_CODE_ENDED_CHANNEL, tellOtherWindowsQrCodeEnded, type AnnouncedCode, type RelayState } from "../lib/useRelay.ts";
 import type { DirectFirewall, RelayStatus } from "../../../../packages/protocol/protocol.ts";
-import { GLOBAL_APP, REGIONAL_APPS } from "../../../../packages/protocol/relay-regions.ts";
 import { decodeOffer } from "../../../../packages/mux/relay-offer.ts";
 import { QrReveal, ShareLink } from "./PhonePanel.tsx";
 import { KeyId } from "./KeyId.tsx";
 import { QrCode } from "./QrCode.tsx";
 import { CommandToCopy } from "./CommandToCopy.tsx";
-import { CompactPair } from "./CompactPair.tsx";
 import { SettingsRow, Toggle } from "./SettingsControls.tsx";
 
 export function statusText(t: ReturnType<typeof useT>, status: RelayStatus): string {
@@ -61,9 +58,7 @@ export async function openOwnOffer(url: string): Promise<void> {
 /**
  * Settings → Devices and PCs → More settings → Devices and access, in sight while the relay is on: whether a device on
  * the relay moves to a direct carrier, on this PC's home network or Tailscale address (docs/relay.md, "Direct on the
- * same network"); off unless turned on, so a relay connection stays on the relay. Its line says on is a listener on
- * those addresses; it is found by the networks' names whichever line shows. The switch only where the relay can be
- * changed from (a direct connection by someone who drives this PC).
+ * same network"); off unless turned on, so a relay connection stays on the relay.
  */
 export function RelayDirectRow({ relay, readOnly }: { relay: RelayState; readOnly: boolean }) {
   const t = useT();
@@ -103,11 +98,7 @@ let relayAnnouncing = false;
 
 /**
  * The relay tab's QR codes on this page (RelayPairing `qrOnly`), each as what it does when another relay QR code has
- * a code: it asks for its own again. They are called with the code of an offer that is not the relay tab's whenever
- * that code will not be announced: its QR code came down for the relay tab's code (the code it showed, or one that
- * reaches it afterwards), is gone, or has asked again since. The PC may have started that code after the relay
- * tab's, which it then ended, whatever order the answers came in. Only the PC knows, and the relay tab's offer,
- * asked for again, carries the code the PC has: the same one, or a new one.
+ * a code: it asks for its own again.
  */
 const relayTabQrCodes = new Set<(code: string | undefined) => void>();
 function askRelayTabQrCodes(code: string | undefined): void {
@@ -119,21 +110,9 @@ function announceFromRelay(code: AnnouncedCode): void {
 }
 
 /**
- * The QR code of the pending pairing offer, counted down to its expiry. An offer is asked for when
- * this opens with the relay online, when the Devices group starts a new code (the server keeps one
- * pending code, so both show the same), when the code ran out, and on New code, which starts a
- * new code first; never on a timer or a render. The setup guide's and Settings' relay QR codes can be
- * up at once: a code another one announces is the one this shows already, or this asks for the offer
- * again without announcing it (the server's offer reuses its pending code), so the two never keep
- * answering each other. The code of a QR code shown alone (`qrOnly`) is the exception: no other offer
- * carries it, so when one is announced this QR code comes down (This code expired, New code) instead
- * of asking again.
- * `qrOnly`: the QR code alone, with New code. No code to type is asked for (`POST /api/relay/code` is never sent), so
- * nothing on the screen can be read and typed on another device: the relay tab's account QR code, which puts a PC in
- * the account of whoever redeems it (ConnectPhoneDialog `AccountQr`). Its offer says so to the PC
- * (`x-ovis-no-account-only`), which makes it only while it is in no account, with a code of its own that no other
- * place started; New code ends that code and asks again. `onInAccount`: the PC refused the offer for its account: it is
- * in one by now, or none is named for it.
+ * The QR code and pairing link of the pending pairing offer, counted down to its expiry.
+ * `qrOnly`: the QR code alone, with New code (`x-ovis-no-account-only`).
+ * `compact`: QR code + Copy link + New code + This PC's ID (used inside Add a connection when no account service is active).
  */
 export function RelayPairing({ phone = false, compact = false, qrOnly = false, onInAccount, onOffer }: { phone?: boolean; compact?: boolean; qrOnly?: boolean; onInAccount?: (() => void) | undefined; onOffer?: (offer: RelayOffer) => void }) {
   const t = useT();
@@ -146,22 +125,14 @@ export function RelayPairing({ phone = false, compact = false, qrOnly = false, o
   const shown = useRef<string | null>(null);
   const quiet = useRef(false);
   const heard = useRef<string | null>(null);
-  // how often the relay tab's code was announced to this QR code, which is not the relay tab's: each time took it
-  // down, and an offer asked for at one count and answered at another was overtaken by the relay tab's code
   const taken = useRef(0);
   const again = () => setGeneration((value) => value + 1);
   const refused = useRef(onInAccount);
   refused.current = onInAccount;
   const drawn = useRef(onOffer);
   drawn.current = onOffer;
-  // a six-digit code started anywhere else ends the typed code on the PC (apps/host/relay/pair-code.ts): its words go too
-  const [typedReset, setTypedReset] = useState(0);
-  const [typedId, setTypedId] = useState<string | null>(null);
-  const dropTyped = () => setTypedReset((value) => value + 1);
 
   useEffect(() => {
-    // Asked for together, a new six-digit code the offer starts ends the code being minted on the PC.
-    if (compact && !qrOnly && generation === 0) return;
     let cancelled = false;
     let finishing: number | undefined;
     const asked = taken.current;
@@ -169,11 +140,6 @@ export function RelayPairing({ phone = false, compact = false, qrOnly = false, o
     quiet.current = false;
     setState("minting");
     requestRelayOffer({ noAccountOnly: qrOnly }).then((next) => {
-      // An answer nobody waits for (this QR code is gone, or has asked again since), or one the relay tab's code
-      // overtook by taking this QR code down while the offer was out: it shows nothing and changes nothing here. An
-      // offer that is not the relay tab's may have ended the relay tab's code on the PC all the same, so the relay
-      // tab's QR codes on the page ask for their own again (relayTabQrCodes). The relay tab's own offer never ends
-      // the relay tab's code, and asking for it again on each such answer would never end
       if (cancelled || asked !== taken.current) {
         if (!qrOnly) askRelayTabQrCodes(decodeOffer(next.url)?.code);
         return;
@@ -189,13 +155,9 @@ export function RelayPairing({ phone = false, compact = false, qrOnly = false, o
         try { announceFromRelay({ code, expires_at: next.expires_at, ...(qrOnly ? { qrOnly: true } : {}) }); } finally { announcing.current = false; }
       }
     }, (reason: unknown) => {
-      // nobody waits for it, or it was overtaken, as above: nothing to show
       if (cancelled || asked !== taken.current) return;
       setOffer(null);
-      // a device that paired with the code as it ran out may still link, and a new code would end its pairing: this QR
-      // code goes on getting one, and asks again once the time the PC named is over
       if (qrOnly && reason instanceof ApiError && reason.code === "pairing_finishing") {
-        // fixed wait: the device's time to link, as the PC named it (retry-after)
         finishing = window.setTimeout(again, reason.retryAfterMs ?? 1000);
         return;
       }
@@ -223,20 +185,14 @@ export function RelayPairing({ phone = false, compact = false, qrOnly = false, o
   }, [qrOnly]);
 
   useEffect(() => {
-    // another relay QR code has the code `code`: this one asks for the offer again, quietly, unless it shows that code
     const follow = (code: string | undefined) => {
       heard.current = code ?? null;
       if (code === undefined || code !== shown.current) { quiet.current = true; again(); }
     };
     const onCode = (event: Event) => {
       if (announcing.current) return;
-      dropTyped();
       const announced = (event as CustomEvent<AnnouncedCode | undefined>).detail;
       if (relayAnnouncing) {
-        // the relay tab's QR code has a code of its own, which replaced the PC's one pending code: the code this QR
-        // code showed is gone, and an offer asked for now would start another code, which ends the relay tab's. So
-        // it comes down, as the digits do (ConnectPhoneDialog CodeRoute), until New code asks for one. An offer it
-        // has out is overtaken with it (`taken`), and for a code it showed the relay tab's QR code asks again
         if (!qrOnly && announced?.qrOnly === true) {
           const had = shown.current;
           taken.current += 1;
@@ -268,7 +224,7 @@ export function RelayPairing({ phone = false, compact = false, qrOnly = false, o
         setOffer(null);
         // a code that ran out while shown is replaced by itself; one that arrived already expired
         // (the PC's clock and this one apart) is not, or the asking would never end
-        if (wasLive) { if (!compact || qrOnly) again(); } else setState("expired");
+        if (wasLive) again(); else setState("expired");
         return;
       }
       wasLive = true;
@@ -281,10 +237,7 @@ export function RelayPairing({ phone = false, compact = false, qrOnly = false, o
 
   const renew = async () => {
     setState("minting");
-    dropTyped();
     if (qrOnly) {
-      // the PC keeps this QR code's own code until it ends: ended here, the offer asked for next carries a new one.
-      // No code is started the way the Devices group starts one, which the PC would make on a PC in an account too
       try {
         const ended = shown.current;
         if (ended !== null && (await endPairing(ended)).cancelled) tellOtherWindowsQrCodeEnded(ended);
@@ -308,6 +261,10 @@ export function RelayPairing({ phone = false, compact = false, qrOnly = false, o
     }
   };
 
+  const serverId = offer === null ? null : decodeOffer(offer.url)?.server_id ?? null;
+  const pcId = serverId !== null && <ThisPcId id={serverId} />;
+  const newCode = <button type="button" className="btn" disabled={state === "minting"} aria-busy={state === "minting" || undefined} onClick={() => void renew()}><RefreshCw aria-hidden="true" />{t("New code")}</button>;
+
   if (qrOnly) return (
     <div className="relay-pairing-compact relay-pairing-qr-only" role="status">
       <div className="compact-pair">
@@ -318,14 +275,33 @@ export function RelayPairing({ phone = false, compact = false, qrOnly = false, o
             {state === "expired" && t("This code expired.")}
           </p>
           <div className="compact-pair-actions">
-            <button type="button" className="btn" disabled={state === "minting"} aria-busy={state === "minting" || undefined} onClick={() => void renew()}><RefreshCw aria-hidden="true" />{t("New code")}</button>
+            {newCode}
           </div>
         </div>
       </div>
       {state === "failed" && failure !== null && <p className="settings-hint relay-error" role="alert">{failure}</p>}
     </div>
   );
-  if (compact) return <CompactRelay qr={offer?.url ?? null} qrExpires={offer?.expires_at ?? null} failure={state === "failed" ? failure : null} reset={typedReset} onMinted={again} />;
+
+  if (compact) return (
+    <div className="relay-pairing-compact" role="status">
+      <div className="compact-pair">
+        {offer !== null ? <QrCode value={offer.url} label={t("QR code that pairs a phone through the relay")} size={132} /> : <div className="compact-pair-qr-empty" role="status">{state === "minting" ? t("Getting a code…") : ""}</div>}
+        <div className="compact-pair-side">
+          <p className="settings-description">
+            {state === "live" && t("Expires in {time}.", { time: left })}
+            {state === "expired" && t("This code expired.")}
+          </p>
+          <div className="compact-pair-actions">
+            {offer !== null ? <ShareLink url={offer.url} copyLabel={t("Copy link")}>{newCode}</ShareLink> : newCode}
+          </div>
+        </div>
+      </div>
+      {pcId}
+      {state === "failed" && failure !== null && <p className="settings-hint relay-error" role="alert">{failure}</p>}
+    </div>
+  );
+
   const countdown = (
     <>
       {state === "live" && t("Expires in {time}.", { time: left })}
@@ -333,12 +309,6 @@ export function RelayPairing({ phone = false, compact = false, qrOnly = false, o
       {state === "minting" && t("Getting a code…")}
     </>
   );
-  // the id a phone shows when a link carries another key: compared here, on the PC itself
-  // the typed code names the PC too, so its ID stays to compare with while the QR offer is being fetched again
-  const offerId = offer === null ? undefined : decodeOffer(offer.url)?.server_id;
-  const serverId = offerId ?? typedId;
-  const pcId = serverId !== null && <ThisPcId id={serverId} />;
-  const newCode = <button type="button" className="btn" disabled={state === "minting"} onClick={() => void renew()}><RefreshCw aria-hidden="true" />{t("New code")}</button>;
   if (phone) return (
     <div className="relay-pairing-phone" role="status">
       <p className="settings-label">{t("Connect another device")}</p>
@@ -347,7 +317,6 @@ export function RelayPairing({ phone = false, compact = false, qrOnly = false, o
       {offer !== null && <ShareLink url={offer.url} copyLabel={t("Copy link")}>{newCode}</ShareLink>}
       {offer === null && <div className="phone-actions">{newCode}</div>}
       {offer !== null && <QrReveal value={offer.url} label={t("QR code that pairs a phone through the relay")} hint={t("Scan it with the other device's camera.")} />}
-      <TypedCode reset={typedReset} onMinted={(minted) => { setTypedId(minted.server_id); again(); }} />
       {pcId}
     </div>
   );
@@ -358,91 +327,12 @@ export function RelayPairing({ phone = false, compact = false, qrOnly = false, o
         <p className="settings-label">{t("Scan it with the phone's camera")}</p>
         <p className="settings-description">
           {t("It opens Ovis on the phone and pairs it with this PC.")}{" "}
-          {state === "live" && t("Expires in {time}.", { time: left })}
-          {state === "expired" && t("This code expired.")}
-          {state === "minting" && t("Getting a code…")}
+          {countdown}
         </p>
         {state === "failed" && failure !== null && <p className="settings-hint relay-error" role="alert">{failure}</p>}
-        <div className="phone-actions">
-          <button type="button" className="btn" disabled={state === "minting"} onClick={() => void renew()}><RefreshCw aria-hidden="true" />{t("New code")}</button>
-        </div>
-        <CodelessLink />
-        <TypedCode reset={typedReset} onMinted={(minted) => { setTypedId(minted.server_id); again(); }} />
+        {offer !== null ? <ShareLink url={offer.url} copyLabel={t("Copy link")}>{newCode}</ShareLink> : <div className="phone-actions">{newCode}</div>}
         {pcId}
       </div>
-    </div>
-  );
-}
-
-/**
- * The relay's two ways in Connect a device: its QR code (`qr`, the pending offer) and a code to type on the
- * other device, asked for as the dialog opens, again on Refresh, and again when either runs out while shown:
- * one renewal for both, the code first. Asking for one starts a new six-digit code, so the offer is asked for
- * only after it (`onMinted`), never beside it. A code is never kept for the next opening: one looked up by a
- * device is spent even when its person cancels at the ID comparison, and nothing here would know. A six-digit code started anywhere
- * else ends this one on the PC (`reset`): it goes, and Refresh asks for another, never on its own, or the two
- * would keep ending each other.
- */
-export function CompactRelay({ qr, qrExpires, failure, reset, onMinted }: { qr: string | null; qrExpires: string | null; failure: string | null; reset: number; onMinted: () => void }) {
-  const t = useT();
-  const [code, setCode] = useState<RelayCode | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const request = useRef(0);
-  const mint = async () => {
-    const mine = ++request.current;
-    setBusy(true);
-    setError(null);
-    try {
-      const minted = await requestRelayCode();
-      if (mine !== request.current) return;
-      setCode(minted);
-    } catch (reason) {
-      if (mine === request.current) { setCode(null); setError(failureText(reason)); }
-    } finally {
-      if (mine === request.current) {
-        setBusy(false);
-        onMinted();
-      }
-    }
-  };
-  const opened = useRef(false);
-  useEffect(() => {
-    if (opened.current) return;
-    opened.current = true;
-    void mint();
-  });
-  const lastReset = useRef(reset);
-  useEffect(() => {
-    if (lastReset.current === reset) return;
-    lastReset.current = reset;
-    request.current++;
-    setCode(null);
-    setBusy(false);
-  }, [reset]);
-  const deadline = code !== null ? code.expires_at : qrExpires;
-  // a code on this PC's own relay is found only through the app beside it, so that app is named; Ovis's is the default
-  const ownApp = code?.app !== undefined && code.app !== GLOBAL_APP && !Object.values(REGIONAL_APPS).includes(code.app) ? code.app : null;
-  useEffect(() => {
-    if (deadline === null) return;
-    const ms = Date.parse(deadline) - Date.now();
-    // one that arrived already expired (the PC's clock and this one apart) says so and waits for Refresh,
-    // rather than asking again and again; one that ran out while shown is renewed
-    if (ms <= 0) {
-      if (code !== null) { setCode(null); setError(t("This code expired.")); }
-      return;
-    }
-    const timer = window.setTimeout(() => void mint(), ms);
-    return () => window.clearTimeout(timer);
-  }, [code, deadline]);
-  // Refresh can return a new code while the QR still carries the previous identity.
-  const serverId = code?.server_id ?? (qr === null ? undefined : decodeOffer(qr)?.server_id) ?? null;
-  return (
-    <div className="relay-pairing-compact" role="status">
-      <CompactPair qr={qr} qrLabel={t("QR code that pairs a phone through the relay")} code={code?.code ?? null} codeLabel={t("Code to type")} busy={busy} onRefresh={() => void mint()} />
-      {ownApp !== null && <p className="settings-hint">{t("Type the code in {app}.", { app: new URL(ownApp).host })}</p>}
-      {serverId !== null && <ThisPcId id={serverId} />}
-      {(error ?? failure) !== null && <p className="settings-hint relay-error" role="alert">{error ?? failure}</p>}
     </div>
   );
 }
@@ -454,107 +344,5 @@ function ThisPcId({ id }: { id: string }) {
       <p className="settings-description">{t("This PC's ID")}</p>
       <KeyId id={id} label={t("This PC's ID")} />
     </div>
-  );
-}
-
-/**
- * It starts a new six-digit code, so the QR code above is asked for again (`onMinted`). The other
- * device then shows this PC's ID to compare with the one below.
- */
-function TypedCode({ reset, onMinted }: { reset: number; onMinted: (code: RelayCode) => void }) {
-  const t = useT();
-  const [code, setCode] = useState<RelayCode | null>(null);
-  const request = useRef(0);
-  // one Show or Hide at a time: their requests could reach the PC out of order
-  const [busy, setBusy] = useState(false);
-  useEffect(() => { request.current++; setCode(null); }, [reset]);
-  const [failure, setFailure] = useState<string | null>(null);
-  const [left, setLeft] = useState("");
-  useEffect(() => {
-    if (code === null) return;
-    const tick = () => {
-      const ms = Date.parse(code.expires_at) - Date.now();
-      if (ms <= 0) { setCode(null); return; }
-      setLeft(`${Math.floor(ms / 60_000)}:${String(Math.floor((ms % 60_000) / 1000)).padStart(2, "0")}`);
-    };
-    tick();
-    const timer = window.setInterval(tick, 1000);
-    return () => window.clearInterval(timer);
-  }, [code]);
-  const show = async () => {
-    const mine = ++request.current;
-    setFailure(null);
-    setBusy(true);
-    try {
-      const minted = await requestRelayCode();
-      if (mine !== request.current) return;
-      setCode(minted);
-      onMinted(minted);
-    } catch (reason) {
-      if (mine !== request.current) return;
-      setCode(null);
-      setFailure(failureText(reason));
-    } finally { setBusy(false); }
-  };
-  const hide = async () => {
-    const mine = ++request.current;
-    setFailure(null);
-    setBusy(true);
-    try {
-      await cancelRelayCode();
-      if (mine === request.current) setCode(null);
-    } catch (reason) {
-      // the code may still work on the relay: it stays on screen, with why it did not go
-      if (mine === request.current) setFailure(failureText(reason));
-    } finally { setBusy(false); }
-  };
-  return (
-    <>
-      <div className="phone-actions">
-        <button type="button" className="btn" disabled={busy} onClick={() => void show()}><Keyboard aria-hidden="true" />{code === null ? t("Show a code to type") : t("New code to type")}</button>
-        {code !== null && <button type="button" className="btn" disabled={busy} onClick={() => void hide()}>{t("Hide the code")}</button>}
-      </div>
-      {code !== null && (
-        <div className="relay-typed-code mt-2" role="status">
-          <p className="relay-typed-code-value font-mono text-pairing font-semibold tracking-[var(--tracking-code)] select-all" aria-label={t("Code to type")}>{code.code}</p>
-          <p className="settings-hint">{t("On the other device, open {app}, choose Pair with a code and type it. Expires in {time}. It works once.", { app: new URL(code.app ?? GLOBAL_APP).host, time: left })}</p>
-          <p className="settings-hint">{t("That device then shows an ID: pair only if it matches this PC's ID below, every group.")}</p>
-        </div>
-      )}
-      {failure !== null && <p className="settings-hint relay-error" role="alert">{failure}</p>}
-    </>
-  );
-}
-
-/**
- * No camera: a link without a code, sent to the phone any way at all. It holds nothing secret, so
- * the phone that opens it and this PC show six digits to compare, and the owner approves the
- * phone here (RelayPairingPrompt).
- */
-function CodelessLink() {
-  const t = useT();
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
-  const [link, setLink] = useState<{ url: string; select: boolean } | null>(null);
-  const linkRef = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    if (link?.select && linkRef.current) window.getSelection()?.selectAllChildren(linkRef.current);
-  }, [link]);
-  const copy = async () => {
-    const initiator = document.activeElement;
-    try {
-      const { url } = await requestRelayLink();
-      // where the browser refuses the clipboard (plain http on the LAN), the link stays on screen, selected once drawn
-      if (await copyText(url)) { setLink(null); setNote({ ok: true, text: t("Copied. Open it on the phone within 10 minutes: both screens show six digits to compare, and you approve the phone here.") }); }
-      else { setLink({ url, select: document.activeElement === initiator }); setNote(null); }
-    } catch (reason) { setNote({ ok: false, text: failureText(reason) }); }
-  };
-  return (
-    <>
-      <div className="phone-actions">
-        <button type="button" className="btn" onClick={() => void copy()}><Link2 aria-hidden="true" />{t("Copy a link without a code")}</button>
-      </div>
-      {link !== null && <code className="settings-hint relay-codeless-link block wrap-anywhere select-all" ref={linkRef}>{link.url}</code>}
-      {note !== null && <p className={note.ok ? "settings-hint" : "settings-hint relay-error"} role={note.ok ? "status" : "alert"}>{note.text}</p>}
-    </>
   );
 }

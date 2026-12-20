@@ -91,8 +91,7 @@ export class PeerUsageSync {
     const current = this.options.peers().find((candidate) => candidate.id === peer.id);
     return current !== undefined
       && current.endpoint.url === peer.endpoint.url
-      && current.endpoint.token === peer.endpoint.token
-      && current.windowOnly === peer.windowOnly;
+      && current.endpoint.token === peer.endpoint.token;
   }
 
   private prune(now: number): void {
@@ -113,7 +112,6 @@ export class PeerUsageSync {
           this.peers.delete(peerId);
           continue;
         }
-        state.windowOnly = live.windowOnly;
       }
     }
     for (const [keyHash, bySource] of this.received) {
@@ -149,7 +147,6 @@ export class PeerUsageSync {
       sourcePeerId: null,
       receivedFrom: null,
       originBootId: this.bootId,
-      fromWindowOnly: false,
     };
   }
 
@@ -157,18 +154,16 @@ export class PeerUsageSync {
     keyHash: string,
     id: UsageProviderId,
     now: number,
-    options: { readonly includeWindowPcs: boolean; readonly forRelay?: boolean },
+    options: { readonly forRelay?: boolean } = {},
   ): PeerSnapshot[] {
     const list: PeerSnapshot[] = [];
     const consider = (candidate: PeerSnapshot | undefined) => {
       if (candidate === undefined || candidate.id !== id) return;
       if (Math.round(now - candidate.readAt) > MAX_PEER_AGE_MS) return;
       if (options.forRelay && now - (candidate.readAt + candidate.confirmedAfterMs) >= RELAY_CONFIRMATION_MS) return;
-      if (candidate.fromWindowOnly && !options.includeWindowPcs) return;
       list.push(candidate);
     };
     for (const peerState of this.peers.values()) {
-      if (peerState.windowOnly && !options.includeWindowPcs) continue;
       consider(peerState.readings.get(keyHash));
     }
     const inbound = this.received.get(keyHash);
@@ -183,11 +178,10 @@ export class PeerUsageSync {
     id: UsageProviderId,
     local: PeerSnapshot | null,
     now: number,
-    options: { readonly includeWindowPcs: boolean },
   ): PeerSnapshot | null {
     // Apply the wire age limit to local candidates too so one old (>7d) row never causes a 400 or blocks fresh rows.
     let best: PeerSnapshot | null = local !== null && Math.round(now - local.readAt) <= MAX_PEER_AGE_MS ? local : null;
-    for (const candidate of this.eligibleSnapshots(keyHash, id, now, { ...options, forRelay: true })) {
+    for (const candidate of this.eligibleSnapshots(keyHash, id, now, { forRelay: true })) {
       if (best === null || candidate.readAt > best.readAt) best = candidate;
     }
     return best;
@@ -204,7 +198,7 @@ export class PeerUsageSync {
   ): PeerSnapshot | null {
     const candidates: PeerSnapshot[] = [];
     if (local !== null && Math.round(now - local.readAt) <= MAX_PEER_AGE_MS) candidates.push(local);
-    for (const candidate of this.eligibleSnapshots(keyHash, id, now, { includeWindowPcs: false, forRelay: true })) {
+    for (const candidate of this.eligibleSnapshots(keyHash, id, now, { forRelay: true })) {
       if (candidate.sourcePeerId === excludePeerId || candidate.originBootId === excludeBootId) continue;
       candidates.push(candidate);
     }
@@ -251,7 +245,6 @@ export class PeerUsageSync {
     now: number,
     localOwnObsId: string | null,
     sourcePeerId: string | null,
-    fromWindowOnly: boolean,
   ): PeerSnapshot | null {
     if (localOwnObsId !== null && obs.obs_id === localOwnObsId) return null;
     const seen = this.seenObsIds.get(obs.obs_id);
@@ -285,7 +278,6 @@ export class PeerUsageSync {
       sourcePeerId,
       receivedFrom: senderId,
       originBootId,
-      fromWindowOnly,
     };
   }
 
@@ -298,9 +290,8 @@ export class PeerUsageSync {
     now: number,
     localOwnObsId: string | null,
     target: Map<string, PeerSnapshot>,
-    fromWindowOnly: boolean,
   ): void {
-    const snapshot = this.buildAcceptedSnapshot(keyHash, id, obs, peerId, originBootId, now, localOwnObsId, peerId, fromWindowOnly);
+    const snapshot = this.buildAcceptedSnapshot(keyHash, id, obs, peerId, originBootId, now, localOwnObsId, peerId);
     if (snapshot === null) return;
     target.set(keyHash, retainedObservation(snapshot, target.get(keyHash), now));
   }
@@ -343,7 +334,6 @@ export class PeerUsageSync {
       this.evictOriginBoot(cached.bootId);
       this.peers.delete(peer.id);
     } else if (cached !== undefined) {
-      cached.windowOnly = peer.windowOnly;
       const due = now >= cached.nextAt || (refresh && now - cached.fetchedAt >= MIN_REFRESH_MS);
       if (!due) return Promise.resolve();
     }
@@ -382,7 +372,7 @@ export class PeerUsageSync {
         offeredByHash.set(keyHash, own.id);
         const previouslyMatched = effectiveState !== undefined && effectiveState.matched.has(keyHash);
         const bestOverall = previouslyMatched
-          ? this.bestForHash(keyHash, own.id, local, attemptNow, { includeWindowPcs: false })
+          ? this.bestForHash(keyHash, own.id, local, attemptNow)
           : null;
         if (bestOverall !== null) sentHaveObsId.add(keyHash);
         discoveryOffers.push({
@@ -428,7 +418,6 @@ export class PeerUsageSync {
           this.peers.set(peer.id, {
             endpointUrl: peer.endpoint.url,
             endpointToken: peer.endpoint.token,
-            windowOnly: peer.windowOnly,
             bootId: parsed.boot_id,
             canPublish,
             batchCursor: 0,
@@ -477,7 +466,6 @@ export class PeerUsageSync {
             heardAt,
             localObsByHash.get(match.key_hash) ?? null,
             readings,
-            peer.windowOnly,
           );
         }
 
@@ -485,7 +473,6 @@ export class PeerUsageSync {
         this.peers.set(peer.id, {
           endpointUrl: peer.endpoint.url,
           endpointToken: peer.endpoint.token,
-          windowOnly: peer.windowOnly,
           bootId: parsed.boot_id,
           canPublish,
           batchCursor: parsed.warming ? start : nextCursor,
@@ -562,7 +549,6 @@ export class PeerUsageSync {
           this.peers.set(peer.id, {
             endpointUrl: peer.endpoint.url,
             endpointToken: peer.endpoint.token,
-            windowOnly: peer.windowOnly,
             bootId: parsed2.boot_id,
             canPublish: parsed2.can_publish !== false,
             batchCursor: 0,
@@ -606,13 +592,11 @@ export class PeerUsageSync {
             heardAt2,
             localObsByHash.get(match.key_hash) ?? null,
             nextReadings,
-            peer.windowOnly,
           );
         }
         this.peers.set(peer.id, {
           endpointUrl: peer.endpoint.url,
           endpointToken: peer.endpoint.token,
-          windowOnly: peer.windowOnly,
           bootId: parsed2.boot_id,
           canPublish: parsed2.can_publish !== false,
           batchCursor: parsed2.warming ? start : nextCursor,
@@ -648,7 +632,6 @@ export class PeerUsageSync {
     this.peers.set(peer.id, {
       endpointUrl: peer.endpoint.url,
       endpointToken: peer.endpoint.token,
-      windowOnly: peer.windowOnly,
       bootId: previous?.bootId ?? null,
       canPublish: previous?.canPublish ?? true,
       batchCursor: previous?.batchCursor ?? 0,
@@ -667,7 +650,6 @@ export class PeerUsageSync {
   async merge(localReport: UsageReport, options: PeerMergeOptions = {}): Promise<UsageReport> {
     if (options.isEnabled && !options.isEnabled()) return localReport;
     const refresh = options.refresh === true;
-    const includeWindowPcs = options.includeWindowPcs === true;
     const now = this.now();
     this.prune(now);
 
@@ -680,9 +662,7 @@ export class PeerUsageSync {
       return [{ own, keyHash, local: this.localSnapshot(own, keyHash) }];
     });
 
-    const eligiblePeers = localAccounts.length > 0
-      ? this.options.peers().filter((peer) => includeWindowPcs || !peer.windowOnly)
-      : [];
+    const eligiblePeers = localAccounts.length > 0 ? this.options.peers() : [];
     if (eligiblePeers.length > 0) {
       await Promise.all(eligiblePeers.map((peer) => this.syncPeer(peer, localAccounts, now, refresh, {
         isEnabled: options.isEnabled,
@@ -700,7 +680,7 @@ export class PeerUsageSync {
       if (!isPeerDiscoverableUsageKey(own) || (excludedAfter !== null && excludedAfter.has(own.key))) return own;
       const keyHash = usageAccountHash(own.key);
       const local = this.localSnapshot(own, keyHash);
-      const peerCandidates = this.eligibleSnapshots(keyHash, own.id, mergeNow, { includeWindowPcs });
+      const peerCandidates = this.eligibleSnapshots(keyHash, own.id, mergeNow);
       if (peerCandidates.length === 0) return own;
       let best: PeerSnapshot | null = local !== null && Math.round(mergeNow - local.readAt) <= MAX_PEER_AGE_MS ? local : null;
       for (const candidate of peerCandidates) {
@@ -860,11 +840,10 @@ export class PeerUsageSync {
           now,
           matched.local?.obsId ?? null,
           null,
-          false,
         );
         if (snapshot !== null) this.storeReceived(offer.key_hash, sourceKey, snapshot, now);
       }
-      const best = this.bestForHash(offer.key_hash, offer.id, matched.local, now, { includeWindowPcs: false });
+      const best = this.bestForHash(offer.key_hash, offer.id, matched.local, now);
       if (offer.reading !== undefined) {
         // Record acceptance when the receiver retained this observation (including fresher-window pushes) or holds a newer one.
         const offerReadAt = now - offer.reading.age_ms;

@@ -15,7 +15,7 @@ import { deviceStoreRows } from "../../account/device-store-rows.ts";
 import { PcAccountState } from "../../account/pc-binding.ts";
 import type { Access } from "./access.ts";
 import type { StoredDevice } from "./device-registry.ts";
-import { type ConfirmProof, DeviceStore } from "./devices.ts";
+import { DeviceStore } from "./devices.ts";
 import { useDeviceFiles, key, hash, registryFile, rowOnDisk, unreadableRows } from "./device-store.fixture.ts";
 
 const SERVER = "0123456789abcdef0123456789abcdef";
@@ -94,8 +94,6 @@ async function accountWorld(options: { listed?: string; accountBlocked?: string 
   return { ...w, rows: w.rows!, keys, l1: accountDeviceId(SERVER, keys.L1.spki), lh: accountDeviceId(SERVER, keys.H.spki), ln: accountDeviceId(SERVER, keys.N.spki) };
 }
 
-const proofOf = (k: Key): ConfirmProof => ({ codeId: "c".repeat(32), key: k.spki, source: "screen" });
-
 describe("the admission guard (admits, keptOut, admitsFromList)", () => {
   it("with the release flag off admits every key, a revoked one and a cookie included, while a list read never takes a revoked key", async () => {
     const dir = folder();
@@ -116,7 +114,7 @@ describe("the admission guard (admits, keptOut, admitsFromList)", () => {
     expect(blocked.admits(k.spki)).toBe(true);
   });
 
-  it("with the flag on keeps a revoked key out but for a pairing approved here, and a row's untrusted pairing time but for a confirm", async () => {
+  it("with the flag on keeps a revoked key out but for a pairing approved here, and keeps a row's untrusted pairing time out", async () => {
     const x = await key();
     const q = await key();
     const r = await key();
@@ -131,14 +129,12 @@ describe("the admission guard (admits, keptOut, admitsFromList)", () => {
     expect(store.keptOut(x.spki)).toBe("revoked");
     expect(store.keptOut(x.spki, { pairingHere: true })).toBeNull();
     expect(store.admits(x.spki)).toBe(false);
-    expect(store.admits(x.spki, proofOf(x))).toBe(false);
-    expect(store.admits(x.spki, undefined, { pairingHere: true })).toBe(true);
+    expect(store.admits(x.spki, { pairingHere: true })).toBe(true);
     expect(store.admitsFromList(x.spki)).toBe(false);
 
     expect(store.keptOut(q.spki)).toBe("untrusted");
     expect(store.keptOut(q.spki, { pairingHere: true })).toBeNull();
     expect(store.admits(q.spki)).toBe(false);
-    expect(store.admits(q.spki, proofOf(q))).toBe(true);
     expect(store.admitsFromList(q.spki)).toBe(true);
 
     expect(store.keptOut(k.spki)).toBeNull();
@@ -156,15 +152,14 @@ describe("the admission guard (admits, keptOut, admitsFromList)", () => {
       row(I.P, r, 1, { origin: pc.admit("pc", "code", null, Date.parse(made(1))) }),
       row(I.U, q, 2, { untrusted_created_at: made(2), origin: pc.admit("pc", "code", null, Date.parse(made(2))) }),
     ]);
-    expect(store.admits(r.spki, undefined, { retainId: I.P })).toBe(true);
-    expect(store.admits(k.spki, undefined, { retainId: I.P })).toBe(false);
-    expect(store.admits(r.spki, undefined, { retainId: "ffffffffffffffff" })).toBe(false);
-    expect(store.admits(q.spki, undefined, { retainId: I.U })).toBe(false);
-    expect(store.admits(q.spki, undefined, { retainId: I.U, pairingHere: true })).toBe(false);
-    expect(store.admits(q.spki, proofOf(q), { retainId: I.U })).toBe(true);
+    expect(store.admits(r.spki, { retainId: I.P })).toBe(true);
+    expect(store.admits(k.spki, { retainId: I.P })).toBe(false);
+    expect(store.admits(r.spki, { retainId: "ffffffffffffffff" })).toBe(false);
+    expect(store.admits(q.spki, { retainId: I.U })).toBe(false);
+    expect(store.admits(q.spki, { retainId: I.U, pairingHere: true })).toBe(false);
   });
 
-  it("while the PC fails closed keeps every key out, a pairing here, a confirm, a list read and a cookie included", async () => {
+  it("while the PC fails closed keeps every key out, a pairing here, a list read and a cookie included", async () => {
     const k = await key();
     const { store } = world(null, () => []);
     expect(store.keptOut(k.spki)).toBeNull();
@@ -172,7 +167,7 @@ describe("the admission guard (admits, keptOut, admitsFromList)", () => {
     expect(store.failsClosed).toBe(true);
     expect(store.keptOut(k.spki)).toBe("closed");
     expect(store.keptOut(k.spki, { pairingHere: true })).toBe("closed");
-    expect(store.admits(k.spki, proofOf(k), { pairingHere: true })).toBe(false);
+    expect(store.admits(k.spki, { pairingHere: true })).toBe(false);
     expect(store.admits(undefined)).toBe(false);
     expect(store.admitsFromList(k.spki)).toBe(false);
     const blocked = world(null, () => [], { accountBlocked: "a sibling's tombstones could not be merged" });
@@ -401,16 +396,13 @@ describe("a first link's binding (bindingWith) and the number a linked row carri
 });
 
 describe("the number a row admitted now carries (admitted) and the approver it names", () => {
-  it("numbers a code's row as a code, approved digits as digits, a member's code as that member's approval, and a non-member's as a plain code", async () => {
+  it("numbers a code's row as a code, a member's code as that member's approval, and a non-member's as a plain code", async () => {
     const w = await accountWorld();
     const s = w.store;
-    const k = { c: await key(), d: await key(), m: await key(), p: await key() };
+    const k = { c: await key(), m: await key(), p: await key() };
     let next = w.pc.nextAdmission();
     const byCode = s.pairRelay(s.startPairing(T).code, "C", k.c.spki, T)!.device;
     expect(s.originOf(byCode.id)).toEqual({ from: "remote", how: "code", by: null, admit_no: next, at: iso(T) });
-    next = w.pc.nextAdmission();
-    const byDigits = s.pairRelayApproved("D", k.d.spki, { path: "code" }, T + 1)!.device;
-    expect(s.originOf(byDigits.id)).toEqual({ from: "remote", how: "digits", by: null, admit_no: next, at: iso(T + 1) });
     next = w.pc.nextAdmission();
     const byMember = s.pairRelay(s.startPairing(T + 2, { remote: true, startedBy: I.M, memberRequired: true }).code, "Mm", k.m.spki, T + 2)!.device;
     expect(s.originOf(byMember.id)).toEqual({ from: "remote", how: "member", by: w.keys.M.spki, admit_no: next, at: iso(T + 2) });
@@ -429,21 +421,6 @@ describe("the number a row admitted now carries (admitted) and the approver it n
     const paired = store.pairRelay(store.startPairing(T).code, "R", (await key()).spki, T)!.device;
     expect(rowOnDisk(dir, paired.id)?.origin).toBeUndefined();
     expect(store.originOf(paired.id)).toBeNull();
-  });
-
-  it("counts only usable drivers of this account for peer PCs without recording a sign-in", async () => {
-    const k = await key();
-    const listed = { listed: ACCOUNT, listedKeys: [k] };
-    const { store, rows } = world(ACCOUNT, () => [], listed);
-    expect(store.hasAccountPcDriver(() => false)).toBe(true);
-    expect(store.hasAccountPcDriver(key => key === k.spki)).toBe(false);
-    expect(rows!.rows()[0]!.last_signin_day).toBeNull();
-    expect(store.hasAccountApprover()).toBe(false);
-    expect(world(ACCOUNT, () => [], { ...listed, listed: OTHER }).store.hasAccountPcDriver(() => false)).toBe(false);
-    expect(world(ACCOUNT, () => [], { listed: ACCOUNT, heldKeys: [k] }).store.hasAccountPcDriver(() => false)).toBe(false);
-    expect(world(ACCOUNT, () => [], { ...listed, accountBlocked: "unreadable" }).store.hasAccountPcDriver(() => false)).toBe(false);
-    const watch = world(ACCOUNT, () => [row(I.M, k, 1, { role: "watch", account: ACCOUNT })], listed);
-    expect(watch.store.hasAccountPcDriver(() => false)).toBe(false);
   });
 
   it("names the account approvers: drive members that may speak, each only with its own current key", async () => {
@@ -532,30 +509,6 @@ describe("who may revoke whom from afar (remoteRevoke)", () => {
     const w = await accountWorld({ accountBlocked: "a sibling's tombstones could not be merged" });
     expect(w.store.remoteRevoke(I.P, I.P)).toBe("unorderable");
     expect(w.store.remoteRevoke(I.H, I.M)).toBe("unorderable");
-  });
-});
-
-describe("a vouched peer PC's session (isVouchedPeerPcSession)", () => {
-  it("is only a watching row a member's digits let in, with no account or add, whose session proved its own key", async () => {
-    const k = { V: await key(), D: await key(), N: await key(), C: await key(), Ad: await key(), Ac: await key() };
-    const ids = { V: "20202020202020a0", D: "20202020202020a1", N: "20202020202020a2", C: "20202020202020a3", Ad: "20202020202020a4", Ac: "20202020202020a5" };
-    const by = (await key()).spki;
-    const { store } = world(ACCOUNT, pc => {
-      const peer = (day: number, how: "digits" | "code" = "digits") => ({ role: "watch" as const, member_approved_in: ACCOUNT, origin: pc.admit("remote", how, by, Date.parse(made(day))) });
-      return [
-        row(ids.V, k.V, 1, peer(1)),
-        row(ids.D, k.D, 2, { ...peer(2), role: "drive" }),
-        row(ids.N, k.N, 3, (({ member_approved_in: _in, ...rest }) => rest)(peer(3))),
-        row(ids.C, k.C, 4, peer(4, "code")),
-        row(ids.Ad, k.Ad, 5, { ...peer(5), account_add: { kind: "add" } }),
-        row(ids.Ac, k.Ac, 6, { ...peer(6), account: ACCOUNT }),
-      ];
-    });
-    expect(store.isVouchedPeerPcSession(ids.V, k.V.spki)).toBe(true);
-    expect(store.isVouchedPeerPcSession(ids.V, "")).toBe(false);
-    expect(store.isVouchedPeerPcSession(ids.V, k.D.spki)).toBe(false);
-    expect(store.isVouchedPeerPcSession("ffffffffffffffff", k.V.spki)).toBe(false);
-    expect((["D", "N", "C", "Ad", "Ac"] as const).map(name => store.isVouchedPeerPcSession(ids[name], k[name].spki))).toEqual([false, false, false, false, false]);
   });
 });
 

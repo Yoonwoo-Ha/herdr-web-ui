@@ -6,7 +6,6 @@ import { homedir } from "node:os";
 import { basename, dirname, join, posix } from "node:path";
 import type { Saved } from "../../../packages/protocol/desktop-command-listener.ts";
 import { hcCliVersion, HC_UPDATE_REQUIRED, supportedHcVersion } from "../../../packages/protocol/hc-version.ts";
-import { WINDOW_SECRET_ENV } from "../../../packages/protocol/machines.ts";
 import { RENAMED } from "../../host/platform/legacy-env.ts";
 import { APP_SESSION_FILE, SHARED_SESSION, removableAddress, writeAppSession } from "../../../packages/hc/app-session.ts";
 import { selectedHc, selectHc } from "../../../packages/hc/app-hc.ts";
@@ -63,7 +62,7 @@ export function coreEnv(base: Env, chosen: string, execPath: string = process.ex
  * with its state in the app's own folder. A herdr plugin's or supervisor's settings the app was
  * started under are dropped: this server is neither.
  */
-export async function serverEnv(base: Env, options: { hc: string; stateDir: string; port: number; session: string; appSessionFile?: string; commandDir?: string; windowSecret?: string; terminalPath?: () => Promise<string | null> }, platform: NodeJS.Platform = process.platform): Promise<Env> {
+export async function serverEnv(base: Env, options: { hc: string; stateDir: string; port: number; session: string; appSessionFile?: string; commandDir?: string; terminalPath?: () => Promise<string | null> }, platform: NodeJS.Platform = process.platform): Promise<Env> {
   const env: Env = {
     ...coreEnv(base, options.session),
     OVIS_RUNTIME: "herdr-core",
@@ -78,11 +77,9 @@ export async function serverEnv(base: Env, options: { hc: string; stateDir: stri
     ...(options.appSessionFile ? { OVIS_APP_SESSION_FILE: options.appSessionFile } : {}),
     // the folder of the app's `ovis` command (terminalCommand.ts), put last on its terminals' PATH (apps/host/herdr-core/terminal-env.ts)
     ...(options.commandDir ? { OVIS_TERMINAL_COMMAND_DIR: options.commandDir } : {}),
-    // what the app's own window proves itself with (main.ts markOwnWindow); only the one made for this launch
-    ...(options.windowSecret ? { [WINDOW_SECRET_ENV]: options.windowSecret } : {}),
   };
   // an endpoint the app did not name (none on Windows) is not taken from the environment it was started in
-  const dropped = new Set(["HERDR_PLUGIN_ROOT", "HERDR_SOCKET", "OVIS_MANAGED", "OVIS_BOOT_ID", "OVIS_TOKEN", "OVIS_HC_ENV", "OVIS_HC_MACHINE", "OVIS_HC_MACHINE_ID", ...(options.windowSecret ? [] : [WINDOW_SECRET_ENV])]);
+  const dropped = new Set(["HERDR_PLUGIN_ROOT", "HERDR_SOCKET", "OVIS_MANAGED", "OVIS_BOOT_ID", "OVIS_TOKEN", "OVIS_HC_ENV", "OVIS_HC_MACHINE", "OVIS_HC_MACHINE_ID"]);
   // the server would take a dropped setting back from its name before the rename (apps/host/platform/legacy-env.ts)
   for (const name of Object.keys(env)) if (dropped.has(name) || dropped.has(RENAMED[name] ?? "")) delete env[name];
   if (platform === "darwin" && options.terminalPath) {

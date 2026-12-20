@@ -8,7 +8,7 @@ import { exportPublicKey, generateKeyPair, importPublicKey, MAX_CARRIER_BINARY_B
 import type { SecureChannel, Transport } from "../../../packages/mux/relay-e2ee.ts";
 import { MUX_FLIGHT } from "../../../packages/mux/relay-mux-engine.ts";
 import type { WsStream } from "../../../packages/mux/relay-mux-engine.ts";
-import { decodeFrame, E2EE_RESUME, FrameType, PC_CODE_ACCOUNT_ONLY } from "../../../packages/mux/relay-mux.ts";
+import { decodeFrame, E2EE_RESUME, FrameType } from "../../../packages/mux/relay-mux.ts";
 import { createHash } from "node:crypto";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,7 +22,7 @@ import { nextResumeStep, RESUME_ANSWER_MS, RESUME_CONFIRM_MS, RESUME_MAX_FRAMES,
 import type { AttemptReport, ClientResumeAttempt, SuspensionUse } from "../../../packages/mux/relay-resume.ts";
 import { AcceptedResume, encodeResumeRequest, parseResumeRequest, ResumeCandidates, ResumeClient, RESUME_STALE_GENERATION, RESUME_UNKNOWN_SESSION, ResumeTrafficKeys } from "../../../packages/crypto/resume-keys.ts";
 import { ResumeTable } from "./resume.ts";
-import { GLOBAL_RELAY, SEOUL_RELAY } from "../../../packages/protocol/relay-regions.ts";
+import { SEOUL_RELAY } from "../../../packages/protocol/relay-regions.ts";
 import { encodeFrame } from "../../../packages/mux/relay-mux.ts";
 import type { ResumeEvent } from "./resume.ts";
 import { RelaySession } from "./session.ts";
@@ -416,11 +416,10 @@ async function setup({ windowMs = RESUME_WINDOW_MS, resumable = true, pane = fal
       return attempt;
     },
     /** A lane of `attempt`: the relay, or the direct carrier. */
-    lane(attempt: ClientResumeAttempt, plan: TapPlan & { direct?: boolean; race?: TapPlan; signal?: AbortSignal; relay?: string } = {}): Promise<RelayChannel> {
+    lane(attempt: ClientResumeAttempt, plan: TapPlan & { direct?: boolean; signal?: AbortSignal; relay?: string } = {}): Promise<RelayChannel> {
       plans.push(plan);
-      if (plan.race) plans.push(plan.race);
-      const lane = openRelayChannel(plan.race ? { ...offer, relay: SEOUL_RELAY } : plan.relay ? { ...offer, relay: plan.relay } : offer,
-        { store, socket, resume: attempt, ...plan.direct ? { direct: DIRECT } : {}, ...plan.race ? { race: true } : {}, ...plan.signal ? { signal: plan.signal } : {} });
+      const lane = openRelayChannel(plan.relay ? { ...offer, relay: plan.relay } : offer,
+        { store, socket, resume: attempt, ...plan.direct ? { direct: DIRECT } : {}, ...plan.signal ? { signal: plan.signal } : {} });
       lane.catch(() => {});
       return lane;
     },
@@ -1971,16 +1970,17 @@ describe("E-02 resume: the Sol code review's findings", () => {
     expect((await attempt.report).lanes.find((lane) => lane.route === "direct")?.direct).toBe("failed");
   });
 
-  it("m3 race: a relay race of a lane ends with its attempt, and leaves no socket open", async () => {
+  it("m3 lane: a relay lane ends with its attempt, and leaves no socket open", async () => {
     const h = await setup();
     await suspended(h);
     const attempt = h.attempt();
-    const lane = h.lane(attempt, { assigned: "manual", race: { assigned: "manual" } });
-    const raced = h.taps.slice(-2);
-    expect(raced).toHaveLength(2);
+    const before = h.taps.length;
+    const lane = h.lane(attempt, { assigned: "manual", relay: SEOUL_RELAY });
+    const opened = h.taps.slice(before);
+    expect(opened).toHaveLength(1);
     h.clock.advance(attempt.deadline - h.clock.now());
     expect(await bounded(settle(lane), WAIT, "the lane's end")).toBeInstanceOf(Error);
-    expect(raced.map((tap) => tap.phone.readyState)).toEqual([3, 3]);
+    expect(opened.map((tap) => tap.phone.readyState)).toEqual([3]);
   });
 
   it("Replay (Sol m3, invariant 2): a request with a forged tag at a generation already accepted gets 4011, never 4010", async () => {
@@ -2058,17 +2058,19 @@ describe("E-02 resume: the second Sol code review's findings", () => {
     expect(h.table.size).toBe(0);
   });
 
-  it("H3 race owned by its lane: a direct lane's answer closes the losing relay lane's race sockets at once, while the direct carrier is still provisional", async () => {
+  it("H3 lane owned by its attempt: a direct lane's answer closes the losing relay lane's socket at once, while the direct carrier is still provisional", async () => {
     const h = await setup();
     await suspended(h);
     const attempt = h.attempt();
-    void h.lane(attempt, { assigned: "manual", race: { assigned: "manual" } });
-    const raced = h.taps.slice(-2);
+    const before = h.taps.length;
+    void h.lane(attempt, { assigned: "manual", relay: SEOUL_RELAY });
+    const relayTaps = h.taps.slice(before);
+    expect(relayTaps).toHaveLength(1);
     const confirmed = h.next("confirmed");
     void h.lane(attempt, { direct: true, setup: (tap) => { tap.holdRecords.toPhone = true; } });
     await confirmed;
     expect(attempt.phase).toBe("provisional");
-    expect(raced.map((tap) => tap.phone.readyState)).toEqual([3, 3]);
+    expect(relayTaps.map((tap) => tap.phone.readyState)).toEqual([3]);
   });
 
   it("The caller's signal on the attempt's only lane (E-12): an abort after the lane took its place settles it as aborted, not as a missed resume", async () => {
@@ -2083,24 +2085,13 @@ describe("E-02 resume: the second Sol code review's findings", () => {
     expect(h.taps.at(-1)!.phone.readyState).toBe(3);
   });
 
-  it("A lane that does not race (E-12): it dials the relay a fresh open would, one the PC still names, never one it dropped", async () => {
-    const h = await setup();
-    await suspended(h);
-    // the PC named only the global relay in its AUTH_OK; the offer still says Seoul
-    (h.channel.device as { relays?: readonly string[] }).relays = [GLOBAL_RELAY];
-    const dialled = h.dialled.length;
-    const lane = h.lane(h.attempt(), { relay: SEOUL_RELAY });
-    expect(await bounded(settle(lane), WAIT, "the resume")).toBe(h.channel);
-    expect(h.dialled.slice(dialled).map((url) => new URL(url).origin)).toEqual([GLOBAL_RELAY]);
-  });
-
-  it("H3 race and the caller's signal: a lane whose caller already aborted opens no relay socket", async () => {
+  it("H3 lane and the caller's signal: a lane whose caller already aborted opens no relay socket", async () => {
     const h = await setup();
     await suspended(h);
     const before = h.taps.length;
     const aborted = new AbortController();
     aborted.abort();
-    const lane = h.lane(h.attempt(), { race: {}, signal: aborted.signal });
+    const lane = h.lane(h.attempt(), { relay: SEOUL_RELAY, signal: aborted.signal });
     expect(await bounded(settle(lane), WAIT, "the lane's end")).toBeInstanceOf(Error);
     expect(h.taps.length).toBe(before);
     h.plans.length = 0;
@@ -2735,65 +2726,11 @@ for (const suite of [1, 2] as const) describe(`E-02 resume: the final review fol
     return { seen, onStore: () => { seen.atStore ??= state(); } };
   };
 
-  it("D, a sign-in whose PC answered with a provisional WELCOME and did not select resume: the client signs with its credentials undecided, and they are ended before the device store is called", async () => {
+  it("D, a sign-in whose PC's authoritative WELCOME did not select resume: the client's resume credentials are ended before the signer is called", async () => {
     const { seen, onStore } = watchClient();
     const h = await setup({ suite, pcResumes: false, onStore });
-    expect(h.channel.resumable).toBe(false);
-    // a provisional WELCOME selects nothing yet: it is no decision
-    expect(seen).toEqual({ atSigner: { made: true, ended: false }, atStore: { made: true, ended: true } });
-  });
-
-  it("D, a sign-in whose PC's final WELCOME did not select resume: the client's resume credentials are ended before the signer is called", async () => {
-    const { seen, onStore } = watchClient();
-    // an open pairing window: the PC sends no provisional WELCOME, its first is the final answer to HELLO
-    const h = await setup({ suite, pcResumes: false, onStore, prepare: (fixture) => { fixture.app.context.services.relay.approvals.openWindow(); } });
     expect(h.channel.resumable).toBe(false);
     expect(seen).toEqual({ atSigner: { made: true, ended: true }, atStore: { made: true, ended: true } });
-  });
-
-  it("D, a sign-in whose final WELCOME, after the provisional one it signed in on, did not select resume: the client's credentials end at that WELCOME, while the PC still checks the AUTH", async () => {
-    const ended = deferred<void>();
-    const client = ResumeClient.prototype as unknown as { end: (this: ResumeClient) => void };
-    const end = client.end;
-    const ending = spyOn(client, "end").mockImplementation(function (this: ResumeClient) { ended.resolve(); end.call(this); });
-    cleanup.push(() => ending.mockRestore());
-    const checking = deferred<void>();
-    const release = deferred<void>();
-    const opening = setup({ suite, pcResumes: false, prepare: (fixture) => {
-      const devices = fixture.app.context.services.devices;
-      const match = devices.matchRelay.bind(devices);
-      const verifier = spyOn(devices, "matchRelay").mockImplementation(async (...args: Parameters<typeof match>) => {
-        checking.resolve();
-        await release.promise;
-        return match(...args);
-      });
-      cleanup.push(() => verifier.mockRestore());
-    } });
-    await bounded(checking.promise, WAIT, "the PC checking the AUTH");
-    // the PC answered HELLO before it took the AUTH, and no AUTH_OK can exist while the check is held
-    await bounded(ended.promise, WAIT, "the credentials ending at the final WELCOME");
-    release.resolve();
-    const h = await opening;
-    expect(h.channel.resumable).toBe(false);
-  });
-
-  it("D, a sign-in whose PC sent only the provisional WELCOME, then AUTH_OK: the client's credentials end at AUTH_OK, before the device store is called", async () => {
-    const { seen, onStore } = watchClient();
-    const host = RelaySession.prototype as unknown as { welcome: (...args: unknown[]) => void };
-    const welcome = host.welcome;
-    // a PC that answers HELLO with no WELCOME of its own: the provisional one is the only one it sends
-    const sent: unknown[] = [];
-    const answer = spyOn(host, "welcome").mockImplementation(function (this: unknown, ...args: unknown[]) {
-      if (args[1] !== true) return;
-      sent.push(args[1]);
-      welcome.apply(this, args);
-    });
-    cleanup.push(() => answer.mockRestore());
-    const h = await setup({ suite, pcResumes: false, onStore });
-    // the PC would have answered HELLO, and did not: the provisional WELCOME is the only one that went out
-    expect([answer.mock.calls.length, sent]).toEqual([2, [true]]);
-    expect(h.channel.resumable).toBe(false);
-    expect(seen).toEqual({ atSigner: { made: true, ended: false }, atStore: { made: true, ended: true } });
   });
 
   it("D, a HELLO that did not offer resume: the PC's resume candidates are ended before the device store verifies the AUTH", async () => {
@@ -2829,8 +2766,8 @@ for (const suite of [1, 2] as const) describe(`E-02 resume: the final review fol
     const policy = devices.accountPolicyActive.bind(devices);
     const spy = spyOn(devices, "accountPolicyActive").mockImplementation(() => { atPolicy ??= held(); return policy(); });
     cleanup.push(() => spy.mockRestore());
-    // a device adding this PC by its code offers PC_CODE_ACCOUNT_ONLY, and never resume
-    await link.hello([PC_CODE_ACCOUNT_ONLY]);
+    // a HELLO that omits E2EE_RESUME ends the PC's resume candidates before checking accountPolicyActive
+    await link.hello([]);
     // the PC may have welcomed before this HELLO: its answer to it is in once both senders are idle
     await link.flush();
     expect(atPolicy).toEqual({ made: true, ended: true });

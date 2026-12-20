@@ -4,7 +4,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { exportAccountKey, newRecordId, pcAddSigningBytes, signAccountRecord, signSafetyRecord, type AccountRecord, type PcAddPurpose } from "../crypto/account-records.ts";
 import { assembleSnapshot, parseSnapshotPage, type AccountSnapshotPage } from "../protocol/account-snapshot.ts";
 import { SNAPSHOT_PAGE, ACCESS_TOKEN_TTL_S, ADMISSION_TTL_MS, ACCOUNT_RING, ADMISSIONS_PER_WINDOW, DEVICE_POLL_S, DIRECTORY_MAX, FakeAccountService, isAllowedRedirect, LISTING_ASKS_MS, MAILBOX_TTL_MS, PC_ADD_CHALLENGE_TTL_MS, PC_LEFT_MS, WEB_REDIRECT, type FakePc } from "./account-service-fake.ts";
-import { toBase64Url } from "../crypto/relay-pair-sas.ts";
+import { toBase64Url } from "../crypto/base64url.ts";
 import { answerServerChallenge, deriveServerId, serverChallenge, verifyServerProof, type ProofRoute } from "../crypto/relay-server-proof.ts";
 
 const BASE = "https://account.test";

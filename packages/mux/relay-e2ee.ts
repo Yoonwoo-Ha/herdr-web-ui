@@ -11,7 +11,7 @@ import { importPublicKey as importKey } from "../crypto/vendor/paseo-e2ee/e2ee.t
 import type { SecureChannel as Channel } from "../crypto/vendor/paseo-e2ee/e2ee.ts";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { concatBytes, utf8ToBytes } from "@noble/hashes/utils.js";
-import { toBase64Url } from "../crypto/relay-pair-sas.ts";
+import { toBase64Url } from "../crypto/base64url.ts";
 import { MAX_FRAME_BYTES } from "./relay-mux.ts";
 import type { ResumeTrafficKeys } from "../crypto/resume-keys.ts";
 

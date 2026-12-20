@@ -546,17 +546,4 @@ describe("the rows that wait to link", () => {
     expect(w.log).toEqual(["closed Late (waiting)", "code ended"]);
     expect(w.store.accountPairingState(codeId)).toMatchObject({ state: "ended", ended: { why: "expired" } });
   });
-
-  it("ends a key's reservation of a code as the key is removed", async () => {
-    const dir = folder();
-    const pc = PcAccountState.open(dir);
-    const store = new DeviceStore(dir, null, null, { pc, joinedRows: devices => deviceStoreRows({ stateDir: dir, pc, serverId: () => null }, devices, () => false) });
-    store.useClock(new TestClock());
-    const reserved = await key();
-    const code = store.startPairing(Date.now()).code;
-    const redeemed = store.redeemCode(code, "code", reserved);
-    expect(redeemed.ok).toBe(true);
-    store.removeAccountKey(reserved, ACCOUNT, { id: RECORD, issuedAt: new Date().toISOString() });
-    expect(store.admitConfirmed({ codeId: (redeemed as { codeId: string }).codeId, key: reserved, label: "Phone", source: "screen" })).toBeNull();
-  });
 });

@@ -9,57 +9,23 @@ import type { FinishEpochLedger } from "../../panes/finish-epoch-ledger.ts";
 import type { RemoteFailures } from "./remote-failures.ts";
 import { appBuild } from "../updates/app-revision.ts";
 import { type SshConnection, waitsOnTailscale } from "./ssh.ts";
-import { isWssOrigin, type RelayOffer, SERVER_ID_PATTERN } from "../../../../packages/mux/relay-offer.ts";
+import { isWssOrigin, SERVER_ID_PATTERN } from "../../../../packages/mux/relay-offer.ts";
 import type { InstallPlan } from "./pc-install.ts";
 import type { WebForwards } from "./port-forward.ts";
 import type { BridgeDescriptor } from "./bridge.ts";
-import { AccountPcError } from "./account-pc-offer.ts";
-import { RelayAdmissionTimeoutError } from "../../../../packages/mux/relay-channel.ts";
-import { MuxProtocolError, PAIR_PC_INELIGIBLE } from "../../../../packages/mux/relay-mux.ts";
-import { type RelayPcKey, RelayPcOutdated, RelayPcRefused, type RelayPcTunnel, type RouteProbes, type WindowRelayPcKey } from "./relay-pc.ts";
 import { importPublicKey } from "../../../../packages/mux/relay-e2ee.ts";
 import { deriveServerId } from "../../../../packages/crypto/relay-server-proof.ts";
 import type { MachineBridge } from "../../herdr-core/machine-bridge.ts";
 import type { AccountAddChannel } from "./account-add-channel.ts";
 import { addressOrigin, type AddressPcForward } from "./address-pc.ts";
 
-/** a PC keeps the six-digit code in its offer for 10 minutes at most (apps/host/services/access/devices.ts) */
-export const RELAY_FOUND_MS = 10 * 60_000;
-/** the account service keeps an admission for 10 minutes: a key made for another PC of the account waits no longer */
-export const ACCOUNT_PC_MS = 10 * 60_000;
-/** shared across every tab viewing this PC: cap automatic status checks well below the relay's 30 connections/min limit */
-export const ACCOUNT_PC_CHECK_WINDOW_MS = 60_000;
-export const ACCOUNT_PC_CHECKS_PER_WINDOW = 8;
-export const ACCOUNT_PC_NEGATIVE_CACHE_MS = 1_000;
-export const ACCOUNT_PC_CHECK_CACHE_MAX = 128;
-
-export class WindowPcError extends Error {
-  constructor(readonly code: "invalid_body" | "already_listed" | "machine_unavailable" | "offer_changed", message: string) { super(message); }
-}
-
-export class WindowSignatureTimeout extends Error {
-  constructor() { super("The desktop window did not sign in time."); }
-}
-
-export interface WindowChallenge { readonly id: string; readonly server_id: string; readonly nonce: string }
-export interface WindowSigner { send(line: WindowChallenge | { ready: true; retained?: string[] }): void; close(): void }
-
-
-
-
-/** A key this PC made for another PC of the account (startAccountPc), in memory only, and its comparison while one runs. */
-export type HeldAccountPc = { offer: RelayOffer; key: RelayPcKey; id: string; name: string; at: number; running?: { comparison: AbortController; done: Promise<void> } | undefined };
-
 export type StoredMachine = { id: string; name: string; enabled: boolean; snapshot?: SessionSnapshot | null }
-  & ({ kind?: "ssh"; target: SshTarget; server_id?: string; bridge_fallback?: true } | { kind: "relay"; relay: NonNullable<Machine["relay"]> } | { kind: "address"; address: string });
+  & ({ kind?: "ssh"; target: SshTarget; server_id?: string; bridge_fallback?: true } | { kind: "address"; address: string });
 export interface Runtime {
   machine: Machine;
   ssh?: SshConnection | undefined;
   webForwards?: WebForwards | undefined;
-  tunnel?: RelayPcTunnel | undefined;
-  windowKey?: WindowRelayPcKey;
   forward?: AddressPcForward | undefined;
-  routeProbes?: RouteProbes;
   hc?: { id: string; name: string; bridge?: MachineBridge | undefined };
   endpoint?: { url: string; token: string } | undefined;
   observer?: WebSocket | undefined;
@@ -168,7 +134,6 @@ export const DEFAULT_SETTINGS: MachineSettings = { auto_update_bridges: true };
 export const INSTALL_FROM_CARD = "This PC needs Ovis installed again over SSH, which changes more on it than an update: read what it does first, then start it for this PC alone.";
 export const OWN_UPDATES_AT_ONCE = 4;
 export const TERMINAL = new Set<SetupJob["phase"]>(["connected", "failed", "cancelled"]);
-export const RELAY_PC_UPDATES = "A PC added through the relay runs its own Ovis, which updates itself: use Update on its card.";
 export const ADDRESS_PC_UPDATES = "A PC added by its address runs its own Ovis, which updates itself: use Update on its card.";
 export function savedOrigin(value: unknown): value is string {
   try { return addressOrigin(value) === value; } catch { return false; }
@@ -275,41 +240,6 @@ export function waitsOnApproval(runtime: Runtime, message: string): boolean {
   if (runtime.machine.kind !== "ssh" || !waitsOnTailscale(message)) return false;
   runtime.machine.action_required = "tailscale_check"; runtime.failingSince = undefined; runtime.attempts = 0;
   return true;
-}
-
-export function accountPcFailure(error: unknown, { confirmationSent, aborted }: { confirmationSent: boolean; aborted: boolean }): AccountPcError {
-  if (aborted) return new AccountPcError("cancelled", "Cancelled. Nothing was added.", { cause: error });
-  if (error instanceof RelayPcOutdated) return new AccountPcError("outdated", error.message, { cause: error });
-  if (confirmationSent) {
-    for (let at: unknown = error; at instanceof Error; at = at.cause) {
-      if (at instanceof MuxProtocolError && at.code === "resource_exhausted") {
-        return new AccountPcError("throttled", "Too many connections right now. Try again shortly.", { cause: error });
-      }
-      if (at instanceof RelayAdmissionTimeoutError || (at instanceof MuxProtocolError && at.code === "timeout")) {
-        return new AccountPcError("unanswered", "That PC did not finish adding this one in time. Nothing was added.", { cause: error });
-      }
-      if (at instanceof MuxProtocolError && (at.code === "auth_failed" || at.code === "auth_revoked")) {
-        if (at.code === "auth_failed" && at.message === PAIR_PC_INELIGIBLE) {
-          return new AccountPcError("refused", "That PC can no longer accept the connection. Check account access and try again.", { cause: error });
-        }
-        return new AccountPcError("declined", "That PC did not let this one in. Nothing was added.", { cause: error });
-      }
-    }
-  }
-  if (error instanceof RelayPcRefused) return new AccountPcError("refused", "That PC did not take the request. Check account access and the Ovis version on that PC.", { cause: error });
-  return new AccountPcError("offline", `That PC could not be reached through the relay: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
-}
-
-/** A PC that admitted this one only to watch says so, so no device here is offered writes that PC refuses. */
-export function viewOnlyFrom(runtime: Runtime, tunnel: RelayPcTunnel): void {
-  const { machine } = runtime;
-  if (runtime.windowKey) {
-    // a PC the own window opened: everyone else here watches it, and the window drives it only if that PC lets its key
-    machine.view_only = true;
-    if (tunnel.role === "drive") machine.own_window_drives = true; else delete machine.own_window_drives;
-    return;
-  }
-  if (tunnel.role === "watch") machine.view_only = true; else delete machine.view_only;
 }
 
 export function forAlerts(panes: readonly HerdrPane[]): HerdrPane[] {

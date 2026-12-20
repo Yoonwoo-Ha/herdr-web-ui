@@ -8,13 +8,11 @@ const OFF: CliContext = { tui: false };
 describe("the public names", () => {
   it.each([
     [["login"], "link", []],
-    [["add", "--approve"], "link", ["--approve"]],
-    [["link", "--code"], "link", ["--code"]],
+    [["add"], "link", []],
     [["login", "--no-browser", "--google"], "link", ["--no-browser", "--google"]],
+    [["login", "--account", "acct_1234567890ab"], "link", ["--account", "acct_1234567890ab"]],
     [["login", "--device-auth"], "link", ["--device-auth"]],
-    [["pair", "--relay"], "link", ["--code"]],
-    [["approve"], "pair", ["--approve"]],
-    [["pair", "--approve"], "pair", ["--approve"]],
+    [["pair", "--relay"], "pair", ["--relay"]],
     [["pair"], "pair", []],
     [["logout"], "logout", []],
     [["phone-setup"], "phone-setup", []],
@@ -23,7 +21,7 @@ describe("the public names", () => {
     [["skill"], "skill", []],
     [["skill", "install"], "skill", ["install"]],
     [["skill", "status", "--json"], "skill", ["status", "--json"]],
-  ] as const)("%j runs %s %j, the names every release speaks", (words, command, args) => {
+  ] as const)("%j runs %s %j", (words, command, args) => {
     expect(parseCommand(words, ON)).toEqual({ kind: "run", command, args });
   });
 
@@ -51,19 +49,26 @@ describe("help and version", () => {
 
   it("hides the old spellings, and tui where it cannot run", () => {
     const help = mainHelp(OFF);
-    for (const hidden of ["  link ", "phone-setup", "--approve", "--code", "  tui ", "recover", "confirm", "  join "]) expect(help).not.toContain(hidden);
+    for (const hidden of ["  link ", "phone-setup", "approve", "--approve", "--code", "--qr", "--print", "  tui ", "recover", "confirm", "  join "]) expect(help).not.toContain(hidden);
     expect(mainHelp(ON)).toContain("  tui ");
     expect(mainHelp(ON)).toContain("  login      Add this PC to your Ovis account (also: add)\n  logout     Take this PC out of its Ovis account\n");
+    const loginHelp = parseCommand(["login", "--help"], ON);
+    expect(loginHelp.kind).toBe("help");
+    if (loginHelp.kind === "help") {
+      for (const removed of ["--qr", "--print", "--approve", "--code"]) expect(loginHelp.text).not.toContain(removed);
+    }
   });
 });
 
 describe("what is refused", () => {
   it.each([
-    [["login", "--aprove"], "ovis login: unknown flag --aprove"],
+    [["login", "--approve"], "ovis login: unknown flag --approve"],
+    [["login", "--qr"], "ovis login: unknown flag --qr"],
+    [["login", "--print"], "ovis login: unknown flag --print"],
+    [["link", "--code"], "ovis link: unknown flag --code"],
+    [["pair", "--approve"], "ovis pair: unknown flag --approve"],
     [["stop", "--force"], "ovis stop: unknown flag --force"],
     [["status", "now"], "ovis status: unexpected argument now"],
-    [["approve", "--approve"], "ovis approve: unknown flag --approve"],
-    [["pair", "--relay", "--approve"], "ovis pair: --relay and --approve do not go together"],
   ])("%j exits 2 without running", (words, line) => {
     const parsed = parseCommand(words, ON);
     expect(parsed.kind).toBe("bad");
@@ -74,7 +79,7 @@ describe("what is refused", () => {
     expect(parseCommand(["a-later-command", "--x"], ON)).toEqual({ kind: "unknown", word: "a-later-command" });
   });
 
-  it.each(["recover", "confirm"])("%s is no longer a command", (word) => {
+  it.each(["approve", "recover", "confirm"])("%s is no longer a command", (word) => {
     expect(parseCommand([word], ON)).toEqual({ kind: "unknown", word });
     expect(parseCommand(["help", word], ON)).toEqual({ kind: "help", text: mainHelp(ON) });
   });

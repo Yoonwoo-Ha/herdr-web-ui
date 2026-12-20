@@ -5,23 +5,8 @@ import type { MoveStatus, MoveUnavailable } from "./runtime-move.ts";
 import type { SeenFinish } from "./seen.ts";
 
 export const LOCAL_MACHINE = "local";
-/**
- * The desktop app's own window proves itself to the server it started with a secret made for each launch: the app hands
- * it to the server in this environment variable and adds it to every request its own window sends there, in this header
- * (apps/desktop/src/main.ts). Only such a request may sign for, open and drive the account PCs that window opened.
- */
-export const WINDOW_SECRET_ENV = "OVIS_WINDOW_SECRET";
-export const WINDOW_SECRET_HEADER = "x-ovis-window";
-/** Grace for an absent window signer, also the limit on keeping it connected before the reloaded window reads its directory. */
-export const WINDOW_PC_GRACE_MS = 15_000;
-/** The roster ID of an account PC the own window opened: the same each time it opens it again (no other PC's starts so). */
-export const windowPcId = (serverId: string): string => `account-${serverId}`;
-export const isWindowPc = (machineId: string): boolean => machineId.startsWith("account-");
-/**
- * Whether the page reading this roster drives `pc`: a PC it does not only watch, or one the own desktop window opened
- * with its sign-in key and drives (`own_window_drives`; every other device watches it, and only that window is shown it).
- */
-export const drivenHere = (pc: Pick<Machine, "view_only" | "own_window_drives">): boolean => pc.view_only !== true || pc.own_window_drives === true;
+/** Whether the page reading this roster drives `pc` (not a view-only PC). */
+export const drivenHere = (pc: Pick<Machine, "view_only">): boolean => pc.view_only !== true;
 export const BRIDGE_PROTOCOL = 1;
 export const REMOTE_BUNDLE_VERSION = "61";
 export interface PaneTarget { machine_id: string; pane_id: string }
@@ -67,28 +52,12 @@ export interface Machine {
   /** on a direct `route`, which network carries it: Tailscale's, or the PC's own (`lan`). Absent otherwise, and from an older server. */
   direct_via?: "lan" | "tailscale";
   /**
-   * A connected relay PC's carrier runs a weaker suite than this server had with that PC (DESIGN 2.3): `pc_older`, it runs
-   * older Ovis; `pc_suite_off`, its owner turned the stronger suite off, used up once a device showed it
-   * (POST /api/machines/:id/security-notice-seen). Absent with no downgrade, while not connected, and from an older server.
-   */
-  security_notice?: "pc_older" | "pc_suite_off";
-  /**
-   * The carrier that names `security_notice`, with it: each carrier the server installs gets its own. A device keys its
-   * OK by it, and names it when it tells the server the notice was seen, so an OK never uses up a later carrier's.
-   */
-  security_carrier?: string;
-  /**
    * Connected, its roster read every few seconds instead of pushed: the PC ended or refused its event stream to this
    * device (the hosted app's other PCs, relay/otherPcs.ts). No server sends it.
    */
   polling?: true;
   /** A relay PC that devices of this server may only watch. */
   view_only?: true;
-  /**
-   * The own desktop window drives this relay PC with its sign-in key. Absent when that PC admitted the key only to watch.
-   * Such a PC is listed to the own window alone (apps/host/services/machines/machine-events.ts).
-   */
-  own_window_drives?: true;
   /**
    * The PC's relay ID (apps/host/relay/identity.ts) as its own server has it: the local PC's own, an SSH PC's
    * from its /api/health. Absent where that server has none, or is older. What a device turns its alerts off by.
@@ -552,59 +521,6 @@ export interface DevicePairedSeenEvent {
   type: "device-paired-seen";
   event_id: string;
 }
-/** What a comparison asks for (docs/relay.md, "Who gets in"): pairing this PC only, or joining the account. */
-export type PairingIntent = "pc" | "account";
-/**
- * An account join taken outside the pairing window, as this PC's own window lists it (GET /api/relay/joins): never its
- * digits, which the owner types from the new device's screen (POST /api/relay/join). `digits`: a first join, asked while
- * the PC had no member to approve it, which the owner compares and allows or declines by a tap there.
- */
-export interface OwnJoinRequest {
-  id: string;
-  label: string;
-  asked_at: string;
-  left_ms: number;
-  digits?: string;
-}
-/**
- * A phone asking to pair through the relay by comparing digits (docs/relay.md): the six digits its
- * screen shows too, waiting for the owner to approve it until `expires_at`.
- */
-export interface RelayPairingRequest {
-  id: string;
-  label: string;
-  digits: string;
-  expires_at: string;
-  /** absent from an older server: `pc` */
-  intent?: PairingIntent;
-  /**
-   * Asked while this PC waited to be added to an account (docs/account.md, "Adding a PC"): the device
-   * added from shows no digits, its person types this PC's there. It follows the PC's window, so a
-   * device that came by an ordinary link meanwhile has it too and shows digits to compare.
-   * Absent from an older server, or when false.
-   */
-  local_only?: boolean;
-  /**
-   * How long the request still waits, counted by the PC when it told this list: a window counts down
-   * from when it heard, since its own clock need not match the PC's `expires_at`. Absent from an older server.
-   */
-  left_ms?: number;
-}
-/**
- * The same request as an account member connected through the relay sees it: three candidates
- * instead of the digits, one of them the new device's, which the approver must pick
- * (`POST /api/relay/pairing` with `digits`).
- */
-export interface RemotePairingRequest {
-  id: string;
-  label: string;
-  intent: PairingIntent;
-  /** empty only from an older PC, for another PC of the account, which no device approves any more: nothing to show */
-  choices: [] | [string, string, string];
-  expires_at: string;
-  /** the new device's key (P-256 SPKI, base64url) from PAIR_REQUEST, bound by its commitment and the digits: what the approver signs an `add` for */
-  key: string;
-}
 
 export type MachineEvent = { type: "machines"; machines: Machine[] } | { type: "machine-message"; machine_id: string; message: ServerMessage }
   /** `preferences`: what every browser of this server shares changed (packages/protocol/preferences.ts) */
@@ -617,28 +533,7 @@ export type MachineEvent = { type: "machines"; machines: Machine[] } | { type: "
   | { type: "seen"; finishes: SeenFinish[] }
   | DevicePairedEvent
   | DevicePairedSeenEvent
-  | DeviceRemovedEvent
-  | RelayPairingsEvent
-  | RemotePairingsEvent
-  | PendingRedemptionsEvent;
-/**
- * A device that redeemed a code and proved its key, waiting for this PC's screen to approve that key (device table S31,
- * T71). `label` is what the device says about itself; `fingerprint` is what its own screen shows for the same key.
- */
-export interface PendingKey {
-  id: string;
-  label: string;
-  fingerprint: string;
-  via: "relay" | "address";
-  redeemed_at: string;
-  slots: { used: number; of: number };
-}
-/** every device waiting for this PC's screen, after each change; to streams that may drive (approving stays on the screen) */
-export interface PendingRedemptionsEvent { type: "pending-redemptions"; pending: PendingKey[] }
-/** every relay pairing waiting for approval, after each change; only to the PC's own windows that may approve one */
-export interface RelayPairingsEvent { type: "relay-pairings"; pairings: RelayPairingRequest[] }
-/** every relay pairing waiting for approval, after each change; only to drive account members connected through the relay */
-export interface RemotePairingsEvent { type: "remote-pairings"; pairings: RemotePairingRequest[] }
+  | DeviceRemovedEvent;
 /**
  * `security`: authenticated requests only, absent from an older server (packages/protocol/protocol.ts SecuritySummary).
  * `web_ui.boot_id`: this server lifetime's id, as in the full health answer. `runtime`: the runtime it

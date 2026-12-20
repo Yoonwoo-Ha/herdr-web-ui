@@ -12,11 +12,10 @@ import { PcAccountState } from "../../account/pc-binding.ts";
 import type { MuxClock } from "../../../../packages/mux/relay-mux-engine.ts";
 import { TestClock } from "../../relay/test-helpers.ts";
 import type { StoredDevice } from "./device-registry.ts";
-import { CODE_TTL_MS, DeviceStore, PAIRING_LINK_MS, PairingRateLimitedError, PENDING_PER_CODE, ReplacementNeedsAppError } from "./devices.ts";
+import { DeviceStore, PAIRING_LINK_MS, ReplacementNeedsAppError } from "./devices.ts";
 import { useDeviceFiles, publicKey as key, hash, registryFile, rowOnDisk } from "./device-store.fixture.ts";
 
 const ACCOUNT = "acct_1";
-const REPLACEMENT_TTL_MS = 5 * 60_000;
 
 const { folder, recordWrites, quiet } = useDeviceFiles("ovis-device-linking-");
 
@@ -59,16 +58,21 @@ async function waiting(w: World, label: string, k?: string, code?: string): Prom
   return { id: paired.device.id, key: named, code: made };
 }
 
-/** A row on disk paired by a plain code made at the PC, with its key confirmed on this PC's screen: origin `pc`. */
-async function screenApproved(w: World, label: string): Promise<{ id: string; key: string }> {
+/** A row on disk with origin `pc`, as a row approved on this PC's screen holds. */
+async function screenApprovedRow(label: string): Promise<{ w: World; id: string; key: string }> {
+  const dir = folder();
+  const pc = PcAccountState.open(dir);
+  pc.migrate(null, false);
   const k = await key();
-  const code = w.store.startPairing(Date.now()).code;
-  const redeemed = w.store.redeemCode(code, "code", k);
-  if (!redeemed.ok) throw new Error("not redeemed");
-  const row = w.store.admitConfirmed({ codeId: redeemed.codeId, key: k, label, source: "screen" });
-  if (row === null) throw new Error("not admitted");
-  w.follow(row.id, label);
-  return { id: row.id, key: k };
+  const id = "s1s1s1s1s1s1s1s1";
+  const made = new Date().toISOString();
+  writeFileSync(join(dir, "devices.json"), JSON.stringify({
+    gate_closed_at: made,
+    devices: [{ id, label, role: "drive", token_hash: hash(id), relay_public_key: k, created_at: made, last_seen_at: null, origin: pc.admit("pc", "code", null, Date.parse(made)) }],
+  }), { mode: 0o600 });
+  const w = world(dir);
+  w.follow(id, label);
+  return { w, id, key: k };
 }
 
 /** A row on disk paired by a plain code through the relay: a drive row of `k`, in no account. */
@@ -130,7 +134,7 @@ describe("a row that waits to link, linked (promote)", () => {
     expect([w.store.provisionalStands(a.id), w.store.account()]).toEqual([true, "acct_other"]);
   });
 
-  it("writes nothing for a link to a key an account removed, and asks no replacement", async () => {
+  it("writes nothing for a link to a key an account removed", async () => {
     const dir = folder();
     const removed = await key();
     writeFileSync(join(dir, "account-tombstones.json"), JSON.stringify({ v: 1, tombstones: [{ key: removed, account: ACCOUNT, record_id: "a".repeat(32), removed_at: new Date(Date.now() - 60_000).toISOString() }] }), { mode: 0o600 });
@@ -139,28 +143,11 @@ describe("a row that waits to link, linked (promote)", () => {
     const a = await waiting(w, "A");
     const b = await waiting(w, "B", removed, a.code);
     w.log.splice(0);
-    expect(w.store.linkAccountKey(a.id, a.key, removed, ACCOUNT, "s1", true, true)).toBeNull();
+    expect(w.store.linkAccountKey(a.id, a.key, removed, ACCOUNT, "s1", true)).toBeNull();
     // a vouched link from the code made at the PC passes the admission guard as a pairing here: only this check refuses it
     expect(w.store.linkAccountKey(b.id, removed, removed, ACCOUNT, "s1", true)).toBeNull();
     expect(w.log).toEqual([]);
-    expect([w.store.pendingReplacement(a.id), w.store.provisionalStands(b.id), w.store.removedByAccount(removed)]).toEqual([null, true, true]);
-  });
-
-  it("takes no other row once a key is confirmed under the code", async () => {
-    const w = world();
-    const a = await waiting(w, "A");
-    const c = await key();
-    const redeemed = w.store.redeemCode(a.code, "qr", c);
-    if (!redeemed.ok) throw new Error("not redeemed");
-    const confirmed = w.store.admitConfirmed({ codeId: redeemed.codeId, key: c, label: "C", source: "screen" })!;
-    w.follow(confirmed.id, "C");
-    w.log.splice(0);
-    expect(w.store.linkAccountKey(a.id, a.key, a.key, ACCOUNT, "s1", true)).toBeNull();
-    expect(w.log).toEqual([]);
-    // the confirmed row links with its screen origin
-    const next = w.pc.nextAdmission();
-    expect(w.store.linkAccountKey(confirmed.id, c, c, ACCOUNT, "s2", false)?.role).toBe("drive");
-    expect(rowOnDisk(w.dir, confirmed.id)).toMatchObject({ origin: { from: "pc", how: "qr", by: null, admit_no: next }, joined_by: "code" });
+    expect([w.store.provisionalStands(b.id), w.store.removedByAccount(removed)]).toEqual([true, true]);
   });
 
   it("lets a key revoked here back in only on a vouched link from the code made at the PC, then clears its tombstone", async () => {
@@ -204,10 +191,9 @@ describe("a row that waits to link, linked (promote)", () => {
 
   it("writes nothing when a pairing of its key may not be renewed", async () => {
     const w = world();
-    const old = await screenApproved(w, "Old");
-    // a key waiting to replace the row's own makes it no pairing a new link may stand in for
-    const moved = await key();
-    w.store.linkAccountKey(old.id, old.key, moved, ACCOUNT, "", false, true);
+    const old = await relayRow(w, "Old");
+    // a watching row of the key makes it no pairing a new link may stand in for
+    w.store.update(old.id, { role: "watch" });
     expect(w.store.pairingsRenewedBy(old.key)).toBeNull();
     const a = await waiting(w, "A", old.key);
     w.log.splice(0);
@@ -245,61 +231,13 @@ describe("a row that waits to link, linked (promote)", () => {
 });
 
 describe("a link that moves the key of a row that waits", () => {
-  it("needs an app that shows the replacement: without one it throws and nothing changes", async () => {
+  it("refuses moving the key of a waiting row and changes nothing", async () => {
     const w = world();
     const a = await waiting(w, "A");
     w.log.splice(0);
     expect(() => w.store.linkAccountKey(a.id, a.key, "x", ACCOUNT, "s1", true)).toThrow(ReplacementNeedsAppError);
     expect(w.log).toEqual([]);
-    expect([w.store.pendingReplacement(a.id), w.store.provisionalStands(a.id)]).toEqual([null, true]);
-  });
-
-  it("waits for a confirm on this PC's screen, its link timer replaced; the confirm makes it a member with a screen origin", async () => {
-    const w = world();
-    const a = await waiting(w, "A");
-    const moved = await key();
-    w.log.splice(0);
-    const shown = w.store.linkAccountKey(a.id, a.key, moved, ACCOUNT, "s1", true, true);
-    expect(shown).toMatchObject({ id: a.id, label: "A", role: "watch", current: false, via_relay: true, last_seen_at: null });
-    expect(w.log).toEqual([]);
-    const asked = w.store.pendingReplacement(a.id)!;
-    expect(asked).toMatchObject({ key: moved, account: ACCOUNT });
-    expect(asked.challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    // the link timer is the replacement's now: moving past the link window fires nothing
-    w.clock.advance(PAIRING_LINK_MS - 1);
-    expect(w.log).toEqual([]);
-    expect(w.store.replaceConfirmed({ row: a.id, key: await key(), source: "screen" })).toBeNull();
-    expect(w.store.pendingReplacement(a.id)?.key).toBe(moved);
-    const next = w.pc.nextAdmission();
-    expect(w.store.replaceConfirmed({ row: a.id, key: moved, source: "screen" })).toEqual({ id: a.id, label: "A", role: "drive" });
-    expect(w.store.pendingReplacement(a.id)).toBeNull();
-    expect(rowOnDisk(w.dir, a.id)).toMatchObject({ relay_public_key: moved, account: ACCOUNT, link_moved_key: true, joined_by: "service", origin: { from: "pc", how: "link", by: null, admit_no: next } });
-    expect(w.log.at(-1)).toBe("relinked A \"s1\"");
-  });
-
-  it("goes past its link window at the first look, its replacement confirm then admits nothing", async () => {
-    const w = world();
-    const a = await waiting(w, "A");
-    const moved = await key();
-    w.store.linkAccountKey(a.id, a.key, moved, ACCOUNT, "s1", true, true);
-    w.log.splice(0);
-    w.clock.advance(PAIRING_LINK_MS);
-    expect(w.log).toEqual([]);
-    expect(w.store.replaceConfirmed({ row: a.id, key: moved, source: "screen" })).toBeNull();
-    expect(w.log).toEqual(["closed A (waiting)"]);
-  });
-
-  it("drops the replacement after five minutes, not before", async () => {
-    const w = world();
-    const a = await waiting(w, "A");
-    const moved = await key();
-    const at = Date.now();
-    w.store.linkAccountKey(a.id, a.key, moved, ACCOUNT, "s1", true, true);
-    const asked = w.store.pendingReplacement(a.id)!;
-    expect(asked.at).toBeGreaterThanOrEqual(at);
-    expect(w.store.pendingReplacement(a.id, asked.at + REPLACEMENT_TTL_MS)?.key).toBe(moved);
-    expect(w.store.pendingReplacement(a.id, asked.at + REPLACEMENT_TTL_MS + 1)).toBeNull();
-    expect(w.store.pendingReplacement(a.id, asked.at)).toBeNull();
+    expect(w.store.provisionalStands(a.id)).toBe(true);
   });
 });
 
@@ -371,26 +309,6 @@ describe("a link from a row on disk (linkAccountKey)", () => {
     expect(w.log.filter(line => line.startsWith("relinked"))).toEqual([]);
   });
 
-  it("ends the row's sessions when the confirmed replacement's enrollment refuses it and the binding's last write then fails", async () => {
-    const w = world();
-    const s = await screenApproved(w, "S");
-    const moved = await key();
-    w.store.linkAccountKey(s.id, s.key, moved, ACCOUNT, "s1", true, true);
-    let confirming = false;
-    const blocked = () => {
-      if (!confirming || !w.log.includes("write devices.json")) return null;
-      w.fail.add("account-pc.json");
-      return "account rows unreadable";
-    };
-    w.store.attachAccountRows({ blocked, missing: () => false, rows: () => [], row: () => null, rowsByKey: () => [] } as never);
-    w.log.splice(0);
-    confirming = true;
-    expect(() => w.store.replaceConfirmed({ row: s.id, key: moved, source: "screen" })).toThrow("planted write failure");
-    expect(w.log.slice(w.log.indexOf("write devices.json"))).toEqual(expect.arrayContaining(["write devices.json", "fail account-pc.json"]));
-    expect(w.log).toContain("closed S");
-    expect(w.log.filter(line => line.startsWith("relinked"))).toEqual([]);
-  });
-
   it("refuses a moved key the admission guard keeps out, writing nothing", async () => {
     const w = world();
     const r = await relayRow(w, "R");
@@ -401,45 +319,13 @@ describe("a link from a row on disk (linkAccountKey)", () => {
     expect(w.log).toEqual([]);
   });
 
-  it("asks a replacement of a key approved on this PC's screen, and only from an app; the confirm moves it with a screen origin", async () => {
-    const w = world();
-    const s = await screenApproved(w, "S");
+  it("refuses moving the key of a row approved on this PC's screen", async () => {
+    const { w, id, key: oldKey } = await screenApprovedRow("S");
     const moved = await key();
     w.log.splice(0);
-    expect(() => w.store.linkAccountKey(s.id, s.key, moved, ACCOUNT, "s1", true)).toThrow(ReplacementNeedsAppError);
-    expect(w.store.linkAccountKey(s.id, s.key, moved, ACCOUNT, "s1", true, true)).toMatchObject({ id: s.id, label: "S" });
+    expect(() => w.store.linkAccountKey(id, oldKey, moved, ACCOUNT, "s1", true)).toThrow(ReplacementNeedsAppError);
     expect(w.log).toEqual([]);
-    expect(rowOnDisk(w.dir, s.id)?.relay_public_key).toBe(s.key);
-    const next = w.pc.nextAdmission();
-    expect(w.store.replaceConfirmed({ row: s.id, key: moved, source: "screen" })).toEqual({ id: s.id, label: "S", role: "drive" });
-    expect(w.log.at(-1)).toBe("relinked S \"s1\"");
-    expect(rowOnDisk(w.dir, s.id)).toMatchObject({ relay_public_key: moved, account: ACCOUNT, link_moved_key: true, joined_by: "service", origin: { from: "pc", how: "link", by: null, admit_no: next } });
-    expect(w.store.replaceConfirmed({ row: s.id, key: moved, source: "screen" })).toBeNull();
-  });
-
-  it("tells no link, relinks nothing and ends the row's sessions when the confirmed replacement's enrollment refuses it", async () => {
-    const w = world();
-    const s = await screenApproved(w, "S");
-    const moved = await key();
-    w.store.linkAccountKey(s.id, s.key, moved, ACCOUNT, "s1", true, true);
-    // the account rows turn unreadable as the confirm writes the row: enroll lets it in no further and answers false
-    let confirming = false;
-    w.store.attachAccountRows({ blocked: () => confirming && w.log.includes("write devices.json") ? "account rows unreadable" : null, missing: () => false, rows: () => [], row: () => null, rowsByKey: () => [] } as never);
-    w.log.splice(0);
-    confirming = true;
-    expect(w.store.replaceConfirmed({ row: s.id, key: moved, source: "screen" })).toBeNull();
-    expect(w.log).toContain("write devices.json");
-    expect(w.log.filter(line => line.startsWith("relinked"))).toEqual([]);
-    // the row holds the new key on disk by then: every session signed in with the old one ends
-    expect(w.log).toContain("closed S");
-  });
-
-  it("drops a declined replacement", async () => {
-    const w = world();
-    const s = await screenApproved(w, "S");
-    w.store.linkAccountKey(s.id, s.key, await key(), ACCOUNT, "s1", false, true);
-    w.store.declineReplacement(s.id);
-    expect(w.store.pendingReplacement(s.id)).toBeNull();
+    expect(rowOnDisk(w.dir, id)?.relay_public_key).toBe(oldKey);
   });
 
   it("refuses a row that is listed before a move, and one whose pairing time is untrusted", async () => {
@@ -545,64 +431,5 @@ describe("pairingsRenewedBy", () => {
     expect(store.pairingsRenewedBy(k2)).toBeNull();
     expect(store.pairingsRenewedBy(k3)).toBeNull();
     expect(store.pairingsRenewedBy(await key())).toEqual([]);
-  });
-});
-
-describe("redeemCode and releaseRedemption", () => {
-  it("takes no code with the release flag off, and no key that is no relay key, counting nothing", async () => {
-    expect(new DeviceStore(folder()).redeemCode("123456", "code", await key())).toEqual({ ok: false, reason: "flag_off" });
-    const w = world();
-    const code = w.store.startPairing(Date.now()).code;
-    for (let i = 0; i < 19; i++) w.store.noteRelayFailure("code");
-    expect(w.store.redeemCode(code, "code", "x")).toEqual({ ok: false, reason: "invalid_key" });
-    expect(() => w.store.assertRelayPairing("code")).not.toThrow();
-  });
-
-  it("counts a wrong code, and refuses every redemption while the code path is blocked", async () => {
-    const w = world();
-    const code = w.store.startPairing(Date.now()).code;
-    const k = await key();
-    for (let i = 0; i < 19; i++) w.store.noteRelayFailure("code");
-    const wrong = code.slice(0, 5) + String((Number(code[5]) + 1) % 10);
-    expect(w.store.redeemCode(wrong, "code", k)).toEqual({ ok: false, reason: "invalid_code" });
-    expect(() => w.store.redeemCode(code, "code", k)).toThrow(PairingRateLimitedError);
-  });
-
-  it("reserves the code's use for a key, at most PENDING_PER_CODE keys at once, writing nothing; a release frees one", async () => {
-    const w = world();
-    const now = Date.now();
-    const code = w.store.startPairing(now).code;
-    const keys = await Promise.all(Array.from({ length: PENDING_PER_CODE + 1 }, () => key()));
-    w.log.splice(0);
-    const first = w.store.redeemCode(code, "qr", keys[0]!, now);
-    expect(first).toEqual({ ok: true, codeId: w.store.pairingId()!, closesAt: new Date(now + CODE_TTL_MS).toISOString(), origin: "pc", accountScope: null });
-    for (const k of keys.slice(1, PENDING_PER_CODE)) expect(w.store.redeemCode(code, "code", k, now).ok).toBe(true);
-    expect(w.store.redeemCode(code, "code", keys[0]!, now).ok).toBe(true);
-    expect(w.store.redeemCode(code, "code", keys[PENDING_PER_CODE]!, now)).toEqual({ ok: false, reason: "in_use" });
-    w.store.releaseRedemption("not-this-code", keys[0]!);
-    expect(w.store.redeemCode(code, "code", keys[PENDING_PER_CODE]!, now)).toEqual({ ok: false, reason: "in_use" });
-    w.store.releaseRedemption((first as { codeId: string }).codeId, keys[0]!);
-    expect(w.store.redeemCode(code, "code", keys[PENDING_PER_CODE]!, now).ok).toBe(true);
-    expect(w.log).toEqual([]);
-  });
-
-  it("names the PC's account as the scope of a redemption", async () => {
-    const w = world();
-    w.store.bindByService(ACCOUNT);
-    const code = w.store.startPairing(Date.now()).code;
-    expect(w.store.redeemCode(code, "code", await key())).toMatchObject({ ok: true, origin: "pc", accountScope: ACCOUNT });
-  });
-
-  it("refuses every key once one is confirmed under a code made for a PC in no account, counting nothing", async () => {
-    const w = world();
-    const code = w.store.pairingForNoAccount(null, Date.now()).code;
-    const c = await key();
-    const redeemed = w.store.redeemCode(code, "qr", c);
-    if (!redeemed.ok) throw new Error("not redeemed");
-    w.store.admitConfirmed({ codeId: redeemed.codeId, key: c, label: "C", source: "screen" });
-    for (let i = 0; i < 19; i++) w.store.noteRelayFailure("code");
-    const wrong = code.slice(0, 5) + String((Number(code[5]) + 1) % 10);
-    expect(w.store.redeemCode(wrong, "code", await key())).toEqual({ ok: false, reason: "in_use" });
-    expect(() => w.store.assertRelayPairing("code")).not.toThrow();
   });
 });

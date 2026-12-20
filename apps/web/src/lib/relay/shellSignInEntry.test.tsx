@@ -66,12 +66,13 @@ describe("a link that opens the hosted shell on a provider's sign-in (#sign-in=<
     };
   }
 
-  async function load(bar: ReturnType<typeof addressBar>, fake: FakeAccountService, accountStore: AccountStore, signIns: string[], accountFetch: typeof fetch = fake.fetch as typeof fetch, page: { navigate?: (path: string) => void; drawn?: RelayShellProps[] } = {}) {
+  async function load(bar: ReturnType<typeof addressBar>, fake: FakeAccountService, accountStore: AccountStore, signIns: string[], accountFetch: typeof fetch = fake.fetch as typeof fetch, page: { navigate?: (path: string) => void; drawn?: RelayShellProps[]; open?: Parameters<typeof mountRelayShell>[0]["open"] } = {}) {
     const find = (node: ReactElement): RelayShellProps => node.type === RelayShell ? node.props as RelayShellProps : find((node.props as { children: ReactElement }).children);
     await mountRelayShell({
       container: {} as HTMLElement, entryUrl: takeEntryUrl(bar), renderApp: () => { throw new Error("the app is not expected here"); },
       ...mountOptions(fake, accountStore, signIns, accountFetch),
       ...(page.navigate ? { navigate: page.navigate } : {}),
+      ...(page.open ? { open: page.open } : {}),
       ...(page.drawn ? { createRoot: () => ({ render(element: ReactElement) { page.drawn!.push(find(element)); changed(); }, unmount() {} }) } : {}),
     });
   }
@@ -398,10 +399,20 @@ describe("a link that opens the hosted shell on a provider's sign-in (#sign-in=<
       expect(went).toEqual([]);
     });
 
-    it("a sign-in that finishes on the page itself (the phone app's sheet) joins that PC once the account's PCs are read", async () => {
+    it("a sign-in that finishes on the page itself (the phone app's sheet) opens that PC by the account key once the account's PCs are read", async () => {
       const fake = service();
       const other = accountPc("Other", 60_000), scanned = accountPc("Scanned", 10 * 60_000);
-      const fetchPcs = listing(fake, [other, scanned]);
+      const base = listing(fake, [other, scanned]);
+      const fetchPcs = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const path = new URL(request.url).pathname;
+        if (request.method === "POST" && path === "/v1/devices/challenge") return Response.json({ challenge_id: "12".repeat(16), challenge: "register-this-sign-in" });
+        if (request.method === "POST" && path === "/v1/devices") {
+          const body = await request.json() as { key: string };
+          return Response.json({ no: 1, key: body.key });
+        }
+        return base(input, init);
+      }) as typeof fetch;
       Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
         isNativePlatform: () => true, PluginHeaders: [{ name: "OvisAuth" }],
         nativePromise: async (_plugin: string, method: string, options: { url: string }) => {
@@ -412,10 +423,16 @@ describe("a link that opens the hosted shell on a provider's sign-in (#sign-in=<
       // the app's own sheet trades its code with the page's fetch: the fake account service answers it
       const trade = spyOn(globalThis, "fetch").mockImplementation(Object.assign(fetchPcs, { preconnect: globalThis.fetch.preconnect }));
       try {
-        const went: string[] = [];
-        await load(addressBar(`${ORIGIN}/s/${scanned.server_id}/#sign-in=github`), fake, memoryAccountStore(), [], fetchPcs, { navigate: (path) => { went.push(path); changed(); } });
-        await until(() => went.length > 0);
-        expect(went).toEqual([expect.stringMatching(new RegExp(`^/s/${scanned.server_id}/#offer=`))]);
+        const opened: { serverId: string; accountOpensAll: boolean }[] = [];
+        await load(addressBar(`${ORIGIN}/s/${scanned.server_id}/#sign-in=github`), fake, memoryAccountStore(), [], fetchPcs, {
+          open: async (offer, options) => {
+            opened.push({ serverId: offer.server_id, accountOpensAll: options?.accountOpensAll === true });
+            changed();
+            return new Promise<never>(() => {});
+          },
+        });
+        await until(() => opened.length > 0);
+        expect(opened).toEqual([{ serverId: scanned.server_id, accountOpensAll: true }]);
       } finally { trade.mockRestore(); }
     });
   });

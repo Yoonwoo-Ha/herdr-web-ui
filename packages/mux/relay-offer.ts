@@ -7,7 +7,7 @@
 import { importPublicKey } from "./relay-e2ee.ts";
 import { SERVER_ID_PATTERN } from "../protocol/relay-id.ts";
 import { isDirectCarrier, isTailnetCarrier, MAX_DIRECT_CARRIERS } from "./relay-mux.ts";
-import { fromBase64Url as decodeBase64UrlBytes, toBase64Url as encodeBase64UrlBytes } from "../crypto/relay-pair-sas.ts";
+import { fromBase64Url as decodeBase64UrlBytes, toBase64Url as encodeBase64UrlBytes } from "../crypto/base64url.ts";
 
 export { SERVER_ID_PATTERN };
 

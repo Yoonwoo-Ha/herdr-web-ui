@@ -135,8 +135,8 @@ None of these limits move for resume: no frame type, window, flight cap or credi
 ## Reproduce
 
 ```sh
-# Deterministic acceptance and original credit/fairness/isolation/deadlock tests.
-bun test packages/protocol/relay-mux-throughput.test.ts packages/mux/relay-mux-engine.test.ts
+# Credit, fairness, isolation, deadlock and property tests.
+bun test packages/mux/relay-mux-engine.test.ts packages/mux/relay-mux-engine.property.test.ts
 ```
 
 The carrier accepts sends immediately, then serializes protected-wire byte costs

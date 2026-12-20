@@ -84,10 +84,10 @@ describe("adding another PC to the account over SSH, from this PC's own window",
     }
   });
 
-  it("Google without two-step on a used account: told to add it with the number on that PC, and nothing is handed over", async () => {
+  it("Google without two-step on a used account: returns no-two-step and hands nothing over", async () => {
     const { service, take, takes } = await window({ twoStep: false });
     const target = pcFields();
-    expect(await addOverSsh(service, { id: "job-1", account_add: target }, { account: ACCOUNT, running: () => true, take })).toBe("number");
+    expect(await addOverSsh(service, { id: "job-1", account_add: target }, { account: ACCOUNT, running: () => true, take })).toBe("no-two-step");
     expect(takes).toEqual([]);
   });
 

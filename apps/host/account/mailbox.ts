@@ -6,7 +6,7 @@
  */
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { writePrivateState } from "../platform/private-state.ts";
-import { ACCOUNT_RECORDS_MAX, isAccountKeyEncoding } from "../../../packages/crypto/account-records.ts";
+import { ACCOUNT_RECORDS_MAX } from "../../../packages/crypto/account-records.ts";
 import { importPublicKey, importSecretKey } from "../../../packages/mux/relay-e2ee.ts";
 import { parseRelayPass } from "../../../packages/protocol/relay-pass.ts";
 import { answerServerChallenge } from "../../../packages/crypto/relay-server-proof.ts";
@@ -17,7 +17,7 @@ import { readAccountSnapshot, snapshotReadDevices, type ListingVerdict, type Nam
 import { applyAccountRecords, type AddGates } from "./records.ts";
 import { askListingDevices, askServiceListing, ListingChecks, listingKeyDevices } from "./mailbox-listing.ts";
 import {
-  AccountServiceOff, AccountServiceRefusal, ADMISSION_TTL_MS, admissionKeys, ASKED_PULL_MS, completed, isAllow, LISTING_ID,
+  AccountServiceOff, AccountServiceRefusal, admissionKeys, completed, isAllow, LISTING_ID,
   listingAdmitted, listingChanged, MAILBOX_PULL_MS, MAX_PAGES, namedListing, PENDING_MAX, readCompletion, readPending, refusalOf, removedKey,
   retryAfterSeconds, scope, SERVICE_RETRY_MAX_MS, SIGN_IN_IDS_MAX, SIGN_IN_PULL_GAP_MS, SIGN_IN_PULL_MS, SIGN_IN_WAIT_MS, SNAPSHOT_RECHECK_MS,
   snapshotVersion, VOUCH_READ_GAP_MS, VOUCH_READ_MS, waits, type AccountMailboxOptions, type CompletionScope, type SignInBatch, type Vouch,
@@ -33,8 +33,6 @@ export type { ListingVerdict };
 
 export class AccountMailbox {
   lastPullAt: string | null = null;
-  private admissions = new Map<string, number>();
-  private lastAskedPull = Number.NEGATIVE_INFINITY;
   private readonly signInPulls = new Map<string, SignInBatch>();
   private pendingSignIn: SignInBatch | undefined;
   private signInNextAt = Number.NEGATIVE_INFINITY;
@@ -48,13 +46,6 @@ export class AccountMailbox {
   private pulling: Promise<number> | undefined;
   private nextFreshAt = -Infinity;
   private queuedFresh: Promise<number> | undefined;
-  /**
-   * The last read of the mailbox got no answer from the account service: its calls failed on the way or ran out of time.
-   * Only the last drain sets it (a join that starts no read sees an earlier one's, and a drain that stops early leaves
-   * it); a TypeError can also be a fault of this PC's, and a 503 or 429 counts as answered. It only chooses the words of
-   * a refusal (joinAdmitted), never who is let in.
-   */
-  private unanswered = false;
 
   private pending: unknown[];
   private draining: unknown[] = [];
@@ -407,39 +398,6 @@ export class AccountMailbox {
     this.timer.unref?.();
   }
 
-  /**
-   * Whether the account service has an admission at most 10 minutes old naming `key` for this PC's
-   * current account and relay identity. A miss pulls again, at most once every 10 seconds, so refused
-   * requests cannot make the PC call the service at will.
-   */
-  currentAdmission(key: string): boolean {
-    const account = this.options.devices.account();
-    const identity = this.options.identity();
-    if (account === null || !identity) return false;
-    const at = this.admissions.get(scope(account, identity.server_id, key));
-    const now = Date.now();
-    return at !== undefined && now - at < ADMISSION_TTL_MS && at <= now + 60_000;
-  }
-
-  async admitted(key: string): Promise<boolean> {
-    if (this.currentAdmission(key)) return true;
-    if (this.pulling) await this.pulling;
-    else if (Date.now() - this.lastAskedPull >= ASKED_PULL_MS) {
-      this.lastAskedPull = Date.now();
-      await this.pull();
-    }
-    return this.currentAdmission(key);
-  }
-
-  /**
-   * `admitted`, telling an account service that did not answer apart from one that holds no admission for the key:
-   * "unanswered" when the read it waited for got no answer from the service, false when the service answered.
-   */
-  async joinAdmitted(key: string): Promise<boolean | "unanswered"> {
-    if (await this.admitted(key)) return true;
-    return this.unanswered ? "unanswered" : false;
-  }
-
   /** The account service is turned off on purpose: nothing can be asked of it, so nothing waits for its word. */
   serviceOff(): boolean {
     return this.options.service instanceof AccountServiceOff;
@@ -755,14 +713,12 @@ export class AccountMailbox {
     let complete = false;
     this.drainedAt = null;
     try {
-      const admissions = new Map<string, number>();
       await retry();
       for (let page = 0; ; page++) {
         const seq = page === 0 && linked !== null ? this.listing.nextSeq() : null;
-        const { entries, waiting, listing, version } = await this.page(identity, account, ack);
+        const { entries, listing, version } = await this.page(identity, account, ack);
         if (seq !== null && linked !== null) this.drainedListing = { binding: linked, account, listing, seq };
         if (page === 0) this.drainedVersion = version;
-        for (const admission of waiting) admissions.set(scope(account, identity.server_id, admission.key), Date.parse(admission.at));
         if (entries.length === 0) { complete = true; break; }
         if (page === MAX_PAGES) break;
         const opensAll = this.options.devices.opensAll();
@@ -800,15 +756,11 @@ export class AccountMailbox {
       save();
       this.pending = [...early, ...this.pending];
       this.draining = [];
-      this.admissions = admissions;
       this.lastPullAt = new Date().toISOString();
       this.error = null;
-      this.unanswered = false;
       if (complete) { this.drainedAt = Date.now(); this.drainedScope = scope(account, identity.server_id, ""); }
     } catch (error) {
       this.error = error instanceof Error ? error.message : String(error);
-      // fetch fails with a TypeError only when no answer came; a call's own deadline ends it as a TimeoutError
-      this.unanswered = error instanceof TypeError || (error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError"));
       try { save(); } catch {}
       this.pending = [...early, ...this.pending];
       this.draining = [];
@@ -893,15 +845,12 @@ export class AccountMailbox {
     return page === null ? { snapshot_gone: true } : { page };
   }
 
-  private async page(identity: RelayIdentity, account: string, ack: number | null): Promise<{ entries: { seq: number; record: unknown }[]; waiting: { key: string; at: string }[]; listing: string | null | undefined; admitted: boolean | undefined; version: string | undefined }> {
+  private async page(identity: RelayIdentity, account: string, ack: number | null): Promise<{ entries: { seq: number; record: unknown }[]; listing: string | null | undefined; admitted: boolean | undefined; version: string | undefined }> {
     const mailbox = (await this.proved(identity, "/v1/pc/mailbox", { account, ack, with_listing_id: true, with_snapshot_version: true }))!;
     const records = mailbox.records;
     if (!Array.isArray(records) || !records.every((entry) => typeof entry === "object" && entry !== null && Number.isSafeInteger((entry as { seq?: unknown }).seq))) {
       throw new Error("The account service sent a malformed mailbox");
     }
-    const admissions = Array.isArray(mailbox.admissions) ? mailbox.admissions : [];
-    const waiting = admissions.filter((a): a is { key: string; at: string } => typeof a === "object" && a !== null
-      && isAccountKeyEncoding((a as { key?: unknown }).key) && typeof (a as { at?: unknown }).at === "string" && !Number.isNaN(Date.parse((a as { at: string }).at)));
-    return { entries: records as { seq: number; record: unknown }[], waiting, listing: namedListing(mailbox), admitted: listingAdmitted(mailbox), version: snapshotVersion(mailbox) };
+    return { entries: records as { seq: number; record: unknown }[], listing: namedListing(mailbox), admitted: listingAdmitted(mailbox), version: snapshotVersion(mailbox) };
   }
 }

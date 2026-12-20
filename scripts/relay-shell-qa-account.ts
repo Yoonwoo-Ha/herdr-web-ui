@@ -10,6 +10,7 @@ import { join } from "node:path";
 import type { BrowserContext, Locator, Page } from "playwright-core";
 import { decodeOffer, encodeOffer } from "../packages/mux/relay-offer.ts";
 import type { RelayOffer } from "../packages/mux/relay-offer.ts";
+import { importPublicKey } from "../packages/mux/relay-e2ee.ts";
 import { watchCsp } from "./csp-violations.ts";
 import { fulfillFromPages } from "./pages-static.ts";
 import { closeMarked, whileOpen } from "./relay-qa-teardown.ts";
@@ -49,13 +50,6 @@ export async function accountQa(h: RelayShellHarness): Promise<void> {
     await shot9(page, name);
     log9(`capture ${name}: scrollWidth ${size.scroll} <= clientWidth ${size.client}, innerWidth ${size.inner}`);
   };
-  const settledSheet = async (page: Page): Promise<void> => {
-    await page.waitForFunction(() => {
-      const sheet = document.querySelector("[role=dialog]");
-      const finite = document.getAnimations().filter((animation) => Number.isFinite(animation.effect?.getTiming().iterations ?? 1));
-      return sheet !== null && finite.every((animation) => animation.playState === "finished") && sheet.getBoundingClientRect().bottom <= window.innerHeight + 0.5;
-    });
-  };
 
   const pcs9: { stop: () => Promise<void> }[] = [];
   const accountPc = async (name: string) => {
@@ -68,15 +62,13 @@ export async function accountQa(h: RelayShellHarness): Promise<void> {
     } });
     const pcHerdrConfig = join(dir, "config.toml");
     writeFileSync(pcHerdrConfig, "[ui]\ncopy_on_select = true\n");
-    const screen = new TransformStream<Uint8Array, Uint8Array>();
-    const owner = screen.writable.getWriter();
     const pc = createServer({ port: 0, hostname: "127.0.0.1", stateDir: dir, token: "", tailscaleOwner: null, sidecar: false, relay: pcRelay, herdrConfigPath: pcHerdrConfig,
-      platform: "linux", desktopOwner: { input: screen.readable, write() {} }, accountService: { url: ACCOUNT_SERVICE, fetch: (request) => fake.fetch(request) } });
-    const stop = async (): Promise<void> => { await pcRelay.shutdown(); await pc.stop(); owner.releaseLock(); rmSync(dir, { recursive: true, force: true }); };
+      platform: "linux", accountService: { url: ACCOUNT_SERVICE, fetch: (request) => fake.fetch(request) } });
+    const stop = async (): Promise<void> => { await pcRelay.shutdown(); await pc.stop(); rmSync(dir, { recursive: true, force: true }); };
     pcs9.push({ stop });
     const at = `http://127.0.0.1:${pc.port}`;
     const local = (path: string, options: { body?: unknown; headers?: Record<string, string> } = {}) => fetch(`${at}${path}`, {
-      method: "POST", headers: { origin: at, "x-herdr-update": "1", "content-type": "application/json", ...options.headers },
+      method: "POST", headers: { origin: at, "x-herdr-machine": "1", "x-herdr-update": "1", "content-type": "application/json", ...options.headers },
       ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
     });
     assert.equal((await local("/api/relay/start")).status, 200);
@@ -88,16 +80,7 @@ export async function accountQa(h: RelayShellHarness): Promise<void> {
     const services = pc.context.services;
     return {
       offer, id: offer.server_id, local, mailbox: services.accountMailbox,
-      approveFingerprint: async (page: Page) => {
-        const fingerprint = await page.locator(".pending-key-fingerprint").innerText();
-        await until(() => services.localConfirms?.pending().some(({ action }) => action.kind === "approve_key" && action.fingerprint === fingerprint) === true, "matching key on PC screen");
-        const entry = services.localConfirms!.pending().find(({ action }) => action.kind === "approve_key" && action.fingerprint === fingerprint)!;
-        const answer = services.localConfirms!.answer(entry.id);
-        await owner.write(new TextEncoder().encode(`${JSON.stringify({ approve: entry.id })}\n`));
-        assert.equal(await answer, "approved");
-      },
       joined: (): boolean => services.devices.account() === ACCT && !services.accountHolds.enrolling(),
-      pairings: async () => (await (await fetch(`${at}/api/relay/pairings`, { headers: { origin: at } })).json() as { pairings: { id: string; digits: string }[] }).pairings,
       resync: (): Promise<void> => { ready = deferred<void>(); return ready.promise; },
       lastSeen: (): string | null => fake.pcs(ACCT).find((entry) => entry.server_id === offer.server_id)?.last_seen_at ?? null,
     };
@@ -105,41 +88,6 @@ export async function accountQa(h: RelayShellHarness): Promise<void> {
 
   const contexts: BrowserContext[] = [];
   const consoleLines: string[] = [];
-  /**
-   * The PC's own page from its row on My PCs, recording the sheet's phases from its load: its join sheet waits for
-   * one press (`confirm`).
-   */
-  const joinFromFront = async (page: Page, name: string, serverId: string, mode: "new" | "join"): Promise<Locator> => {
-    await page.addInitScript(() => {
-      const seen: string[] = [];
-      Object.assign(window, { qaAddPcPhases: seen });
-      const note = (node: Node): void => {
-        if (!(node instanceof Element)) return;
-        for (const element of [node, ...node.querySelectorAll("[data-add-pc-phase]")]) {
-          const phase = element.getAttribute("data-add-pc-phase");
-          if (phase !== null && seen.at(-1) !== phase) seen.push(phase);
-        }
-      };
-      new MutationObserver((records) => { for (const record of records) { if (record.type === "attributes") note(record.target); else record.addedNodes.forEach(note); } })
-        .observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-add-pc-phase"] });
-    });
-    await pcLink(page, name).click();
-    const sheet = page.locator(`[role=dialog][data-add-pc-mode="${mode}"][data-add-pc-phase="confirm"]`);
-    await sheet.waitFor({ timeout: 45_000 });
-    assert.equal(new URL(page.url()).pathname, `/s/${serverId}/`, `${mode}: ${name}'s join sheet is on its own page`);
-    return sheet;
-  };
-  /** The sheet's one press: what the page shows from here on is the pairing it started. */
-  const pressOnce = async (page: Page, primary: Locator): Promise<void> => {
-    await page.evaluate(() => { (window as unknown as { qaAddPcPhases: string[] }).qaAddPcPhases.length = 0; });
-    await primary.click();
-  };
-  const askedOnce = async (page: Page, mode: "new" | "join"): Promise<void> => {
-    const seen = await page.evaluate(() => (window as unknown as { qaAddPcPhases: string[] }).qaAddPcPhases);
-    assert.ok(!seen.includes("confirm"), `${mode}: one press is the consent, no "Pair with {name}?" step (phases ${seen.join(" -> ")})`);
-    assert.equal(seen.at(-1), "compare", `${mode}: the press reached the comparison (phases ${seen.join(" -> ")})`);
-    assert.equal(await page.locator(`[role=dialog][data-add-pc-mode="${mode}"]`).getByRole("button", { name: "Pair", exact: true }).count(), 0, `${mode}: no second Pair button`);
-  };
   const hosted = async (options: { width: number; height: number; theme: "dark" | "light" }) => {
     const browser = h.browser;
     if (!browser) throw new Error("no browser");
@@ -319,15 +267,20 @@ export async function accountQa(h: RelayShellHarness): Promise<void> {
     log9(`relay stopped: PC pulled again (last_seen_at ${seenDown}), no page error; Desk PC on Add a PC -> relay-unreachable "Could not reach this machine"; relay back -> Check again -> app`);
 
     const pc2 = await accountPc("Mac mini");
+    assert.equal((await pc2.local("/api/account/relay-account", { body: { account: ACCT } })).status, 204, "Mac mini named its account");
     const own = fake.issueToken(ACCT);
     const put = await fake.fetch(new Request(`${ACCOUNT_SERVICE}/v1/pcs/${pc2.id}`, {
       method: "PUT", headers: { authorization: `Bearer ${own}`, "content-type": "application/json" },
-      body: JSON.stringify({ label: "Mac mini", public_key: Buffer.from(pc2.offer.server_public_key, "base64").toString("hex"), relay: RELAY }),
+      body: JSON.stringify({ label: "Mac mini", public_key: Buffer.from(importPublicKey(pc2.offer.server_public_key)).toString("hex"), relay: RELAY }),
     }));
     assert.equal(put.status, 200, `Mac mini listed itself: ${await put.text()}`);
-    assert.equal((await pc2.local("/api/relay/link", { headers: { "x-ovis-local-only": "1" } })).status, 200);
-    // #27 (the owner's word): My PCs also lists the account's PCs this device can open (Mac mini listed its key and relay,
-    // so its own page joins it), once each
+    const admitted = await fake.fetch(new Request(`${ACCOUNT_SERVICE}/v1/pcs/${pc2.id}/admit`, {
+      method: "POST", headers: { authorization: `Bearer ${own}`, "content-type": "application/json" }, body: JSON.stringify({}),
+    }));
+    assert.equal(admitted.status, 200, `Mac mini admitted: ${await admitted.text()}`);
+    assert.equal((await pc2.local("/api/account/one-press", { body: { account: ACCT } })).status, 200, "Mac mini completed one-press add");
+    await pc2.mailbox.readSnapshot();
+    // #27 (the owner's word): My PCs also lists the account's PCs this device can open (Mac mini listed its key and relay), once each
     await visitPcList(a);
     await pcLink(a, "Desk PC").waitFor();
     // the account's read landing draws its row: waited for, not timed
@@ -337,43 +290,20 @@ export async function accountQa(h: RelayShellHarness): Promise<void> {
     // the front page a PC was left for (Back or Cancel): the load draws My PCs, and launches nothing
     await visitPcList(a);
     await a.locator('[data-view="my-pcs"]').waitFor();
-    // a PC this device is not let into yet is said of like any other, never Needs approval (its own page asks for that):
-    // Seen recently once the account heard from it, nothing before, On only from a check
     await pcLink(a, "Mac mini").waitFor();
     const macWord = pcLink(a, "Mac mini").locator(".my-pc-state");
-    const said = await macWord.count() === 0 ? null : await macWord.textContent();
+    await until(async () => (await macWord.allTextContents())[0] !== "Checking…", "Mac mini's status check settled");
+    const said = (await macWord.allTextContents())[0] ?? null;
     assert.ok(said === null || said === "Seen recently" || said === "On", `Mac mini's word on My PCs: ${said}`);
     assert.equal(await front(a).getByText("Needs approval").count(), 0, "My PCs never says Needs approval");
-    // This PC has only listed itself, not completed its add: the ordinary digit pairing remains.
-    const sheetNew = await joinFromFront(a, "Mac mini", pc2.id, "new");
-    await settledSheet(a);
-    await capture(a, "sheet-new-1440-dark");
-    await pressOnce(a, sheetNew.getByRole("button", { name: "Ask to join" }));
-    const typed = a.getByRole("textbox", { name: "Number on Mac mini" });
-    await typed.waitFor();
-    await askedOnce(a, "new");
-    await until(async () => (await pc2.pairings()).length === 1, "Mac mini's own screen shows the comparison");
-    const [asked] = await pc2.pairings();
-    await settledSheet(a);
-    await capture(a, "sheet-typed-1440-dark");
-    await typed.fill(asked!.digits);
-    await a.locator("[role=dialog]").getByRole("button", { name: "Add this PC" }).click();
-    await a.getByText("Approve this device on Mac mini within 90 seconds to finish.").waitFor();
-    assert.equal((await pc2.local("/api/relay/pairing", { body: { id: asked!.id, decision: "approve" } })).status, 200);
-    await pairedStraightIn(a);
+    await pcLink(a, "Mac mini").click();
     await inApp(a);
-    await until(async () => pc2.joined() && (await saved(a, pc2.id))?.enrollment === "complete", "Mac mini joined the account and this device recorded completion", 75_000);
+    assert.equal(new URL(a.url()).pathname, `/s/${pc2.id}/`, "Mac mini opened directly with the account key");
     await pc2.mailbox.pull();
     await visitPcList(a);
     await pcLink(a, "Mac mini").waitFor();
-    // Mac mini is this device's own PC now, which it can forget: the ⋮ menu's Forget PCs puts Forget on its row
     assert.equal(await pcLink(a, "Mac mini").count(), 1, "Mac mini is listed once");
-    await front(a).locator('[data-action="account-menu"]').click();
-    await a.locator('.row-menu [data-item="forget-pcs"], .row-sheet [data-item="forget-pcs"]').click();
-    await front(a).locator("li.my-pc", { hasText: "Mac mini" }).locator('[data-action="forget-pc"]').waitFor();
-    await front(a).locator('[data-action="forget-done"]').click();
-    await front(a).locator("li.my-pc", { hasText: "Mac mini" }).locator("a.relay-add-saved-pc").waitFor();
-    log9(`new PC: Mac mini ${pc2.id} listed itself and opened its local-only window -> My PCs notes it On -> its own page's sheet (new) -> Ask to join (no confirm step after it, no second Pair) -> typed the ${asked!.digits.length} digits its own screen listed -> approved on the PC -> app -> listed as this device's own`);
+    log9(`new PC: Mac mini ${pc2.id} joined ${ACCT} via one-press -> My PCs listed it once -> opened directly via account key`);
 
     await a.goto(`${APP}/s/${pc1.id}/`);
     await inApp(a);
@@ -388,16 +318,15 @@ export async function accountQa(h: RelayShellHarness): Promise<void> {
     await b.goto(encodeOffer({ ...phoneLink, name: "Desk PC" }, APP));
     await state(b, "confirm").waitFor();
     await b.getByRole("button", { name: "Pair", exact: true }).click();
-    await pc1.approveFingerprint(b);
     await pairedStraightIn(b);
     await inApp(b);
     const provedPhone = await saved(b, pc1.id);
-    assert.ok(provedPhone?.device_id, "the signed-out phone saved its screen-confirmed pairing");
+    assert.ok(provedPhone?.device_id, "the signed-out phone saved its local pairing");
     await visitPcList(b);
     await b.locator('[data-action="add-pc"]').click();
     await b.getByRole("button", { name: "Continue with GitHub" }).click();
     await inApp(b);
-    // Signing in is not permission to replace the key already confirmed on the PC. Renew on the saved local key.
+    // Signing in preserves the existing local pairing on Desk PC.
     await b.reload();
     await inApp(b);
     assert.equal((await saved(b, pc1.id))?.device_id, provedPhone.device_id, "account sign-in preserved the independent local pairing");
@@ -412,11 +341,9 @@ export async function accountQa(h: RelayShellHarness): Promise<void> {
     await inApp(b);
     assert.equal(new URL(b.url()).pathname, `/s/${pc2.id}/`);
     assert.equal(decodeOffer(b.url()), null, "account-key open leaves no pairing offer in the app URL");
-    assert.equal(await b.locator("[data-add-pc-phase]").count(), 0, "account-key open does not ask to join");
     assert.equal(await saved(b, pc2.id), null, "opening with the account key does not persist a local Mac mini pairing");
 
-    // the signed-in front page (My PCs) at both widths and themes, and the pairing dialog a code typed in its Add a PC's
-    // relay tab opens (a code that does not read: no lookup goes out), whose Escape closes it and leaves no sheet entry
+    // the signed-in front page (My PCs) at both widths and themes, and the pairing link field in its Add a PC's relay tab
     for (const [page, width] of [[a, 1440], [b, 390]] as const) {
       for (const theme of ["dark", "light"] as const) {
         await visitPcList(page);
@@ -427,18 +354,17 @@ export async function accountQa(h: RelayShellHarness): Promise<void> {
         const desk = width >= 1024;
         if (desk) assert.equal(await front(page).locator('[data-view="add-pc"]').count(), 1, "Add a PC stands open beside My PCs at 1440");
         else await front(page).locator('[data-action="add-pc"]').click();
-        // the code is one line that opens its field in place, where it is looked up: a code that does not read says so
-        // there and stays to correct (no lookup goes out for it), and Cancel closes the field
-        await front(page).locator('[data-tab-panel="relay"] [data-action="add-code"]').click();
-        const codeField = front(page).locator('[data-code-form] input[name="code"]');
-        await codeField.pressSequentially("ab3de");
-        assert.equal(await codeField.inputValue(), "AB3DE-", `the field puts the dash in after five characters (${width}px)`);
-        await front(page).locator('[data-code-form] button[type="submit"]').click();
-        await front(page).locator('[data-code-form] [role="alert"]').waitFor();
-        assert.equal(await codeField.inputValue(), "AB3DE-", `a code that does not read stays in its field to correct (${width}px)`);
-        await capture(page, `code-field-${width}-${theme}`);
-        await front(page).locator("[data-code-form]").getByRole("button", { name: "Cancel", exact: true }).click();
-        await front(page).locator("[data-code-form]").waitFor({ state: "detached" });
+        // Paste pairing link opens its field in place: a bad link says so there and stays to correct
+        const linkToggle = front(page).locator('[data-tab-panel="relay"] [data-action="add-link"]');
+        await linkToggle.click();
+        const linkField = front(page).locator('[data-tab-panel="relay"] input');
+        await linkField.fill("not-a-pairing-link");
+        await front(page).locator('[data-tab-panel="relay"] button[type="submit"]').click();
+        await front(page).locator('[data-tab-panel="relay"] [role="alert"]').waitFor();
+        assert.equal(await linkField.inputValue(), "not-a-pairing-link", `a link that does not read stays in its field to correct (${width}px)`);
+        await capture(page, `link-field-${width}-${theme}`);
+        await linkToggle.click();
+        await linkField.waitFor({ state: "detached" });
         // back to My PCs: on a phone Add a PC's Back (and with it goes its own history entry); beside it at 1440 there is none
         if (!desk) await front(page).locator('[data-view="add-pc"] .relay-add-back').click();
         await pcLink(page, "Desk PC").waitFor();
@@ -468,8 +394,8 @@ export async function accountQa(h: RelayShellHarness): Promise<void> {
         await page.waitForFunction(() => !Object.keys(history.state ?? {}).includes("ovis:sheet"));
       }
     }
-    // a short desktop window with more PCs than it can hold: each pane scrolls on its own under a mouse wheel, so Pair
-    // under an opened code field and the last PC stay within reach of a pointer
+    // a short desktop window with more PCs than it can hold: each pane scrolls on its own under a mouse wheel, so Connect
+    // under an opened pairing link field and the last PC stay within reach of a pointer
     const extra = Array.from({ length: 14 }, (_, index) => ({ server_id: (index + 16).toString(16).repeat(16), server_public_key: "qa-extra-key", name: `QA PC ${index + 1}` }));
     await a.setViewportSize({ width: 1024, height: 400 });
     await seed(a, extra);
@@ -478,7 +404,7 @@ export async function accountQa(h: RelayShellHarness): Promise<void> {
     await pcLink(a, "QA PC 14").waitFor();
     const listPane = front(a).locator('[data-view="my-pcs"]');
     assert.ok(await listPane.evaluate((pane) => pane.scrollHeight > pane.clientHeight + 100), "My PCs is taller than the 1024x400 window, so its own pane has to scroll");
-    await front(a).locator('[data-tab-panel="relay"] [data-action="add-code"]').click();
+    await front(a).locator('[data-tab-panel="relay"] [data-action="add-link"]').click();
     const reachable = async (pane: Locator, target: Locator, what: string): Promise<void> => {
       const box = await pane.boundingBox();
       assert.ok(box !== null, `${what}: its pane is drawn`);
@@ -488,7 +414,7 @@ export async function accountQa(h: RelayShellHarness): Promise<void> {
         .catch(() => assert.fail(`${what} is out of reach at 1024x400: the wheel does not bring it into the window`));
       await target.click({ trial: true });
     };
-    await reachable(front(a).locator('[data-view="add-pc"]'), front(a).locator('[data-code-form] button[type="submit"]'), "Pair under the opened code field");
+    await reachable(front(a).locator('[data-view="add-pc"]'), front(a).locator('[data-tab-panel="relay"] button[type="submit"]'), "Connect under the opened pairing link field");
     await reachable(listPane, front(a).locator(".relay-add-saved-pc").last(), "the last PC of 16 in My PCs");
     assert.ok(await listPane.evaluate((pane) => pane.scrollTop > 0), "the wheel scrolled My PCs' own pane");
     await capture(a, "short-window-1024x400");
@@ -499,7 +425,7 @@ export async function accountQa(h: RelayShellHarness): Promise<void> {
     }, extra.map((pc) => pc.server_id));
     await a.setViewportSize({ width: 1440, height: 900 });
     assert.deepEqual([...A.errors, ...B.errors], [], "no page error on either device");
-    log9("front page: My PCs, its Add a PC's code field (a code that does not read stays to correct, Cancel closes it), the account menu (Forget PCs first) and Forget PCs' edit state at 1440 and 390, dark and light; at 1024x400 with 16 PCs My PCs scrolls on its own, and Pair and the last PC are reached with the wheel; page errors on both devices: none");
+    log9("front page: My PCs, its Add a PC's pairing link field (a bad link stays to correct, toggle closes it), the account menu (Forget PCs first) and Forget PCs' edit state at 1440 and 390, dark and light; at 1024x400 with 16 PCs My PCs scrolls on its own, and Connect and the last PC are reached with the wheel; page errors on both devices: none");
     keep("task-9-account.txt", `# relay-shell-browser-qa (n): the sign-in screen and Add a PC on ${APP} (routed to ${origin}), account service ${ACCOUNT_SERVICE} (packages/mux/account-service-fake.ts), PCs on the Bun relay as ${RELAY}\n${lines.join("\n")}\n`);
   } finally {
     keep("task-9-console.txt", `${consoleLines.join("\n")}\n`);

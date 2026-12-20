@@ -524,7 +524,7 @@ it("PCR-1: a removal that wants a fresh sign-in closes the confirm, shows Sign i
     const none = () => {};
     await page.render(createElement(SettingsProvider, { children: createElement(RelayShell, {
         state: { kind: "list", devices: [], account: { kind: "signed-in", provider: "github", error: null, pcs: [] } },
-        scoped: false, iosTab: false, onSignIn: none, onPair: none, onRetry: none, onCancel: none, onBack: none, onForget: none, onUpdate: none, onMatch: none, onCodeStart: none, onCodeSubmit: none, onCodeMatch: none,
+        scoped: false, iosTab: false, onSignIn: none, onPair: none, onRetry: none, onCancel: none, onBack: none, onForget: none, onUpdate: none,
       }) }));
     return body();
   };

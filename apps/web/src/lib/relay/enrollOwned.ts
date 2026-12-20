@@ -123,13 +123,14 @@ export async function enrollOwned(ports: EnrollPorts, opened: RelayTransport, se
     const status = await pcAccountStatus(fetch);
     signal?.throwIfAborted();
     /**
-     * The pairing stays this device's own, with nothing said of an account at its row. `refusedLink`: the PC refused
-     * the link this attempt sent, so the key it kept as pending goes too: a later revoked sign-in never promotes it.
+     * The pairing stays this device's own, with nothing said of an account at its row. `refusedPendingKey`: the key
+     * this enrollment itself staged before its link was refused, so only that pending key is removed and any recovery
+     * key staged concurrently by another tab is preserved.
      */
-    const keptOwn = async (refusedLink = false): Promise<"local"> => {
+    const keptOwn = async (refusedPendingKey?: string): Promise<"local"> => {
       await enrollmentStore.update(serverId, (current) => {
         const { account: _left, account_enrollment: _steps, ...own } = assertPairing(current) as SavedDevice;
-        if (!refusedLink) return own;
+        if (refusedPendingKey === undefined || own.pending_key?.public_spki !== refusedPendingKey) return own;
         const { pending_key: _refused, ...kept } = own;
         return kept;
       });
@@ -139,6 +140,10 @@ export async function enrollOwned(ports: EnrollPorts, opened: RelayTransport, se
     // kept still opens it, as a device of its own: no link goes out and nothing is listed. A new pairing sends its
     // link as ever, since only the PC knows whether a code it issued itself was used
     if (!fresh && status.account === null && status.pcAddRequired === true) return await keptOwn();
+    // An existing independent local pairing (made with its own key) on a PC already in this account stays local:
+    // signing in must not overwrite its key with the legacy account key, which is not in the account's device list.
+    // Do not strip pending_key here: this enrollment sent no link, so another tab's concurrently staged recovery key must stand.
+    if (!fresh && status.account === session.account && device.public_spki !== key.public_spki) return await keptOwn();
     const linking = needsLink(status, device, session.account);
     // a PC this link brings into the account, or one still waiting for the member that linked it (who may be gone),
     // gets this client's enrollment: the account's removals first, read from its other PCs
@@ -210,7 +215,7 @@ export async function enrollOwned(ports: EnrollPorts, opened: RelayTransport, se
       }
       if (listAlone) {
         settled?.();
-        return await keptOwn(true);
+        return await keptOwn(key.public_spki);
       }
     }
     // a PC of another account is not this account's to list or introduce from

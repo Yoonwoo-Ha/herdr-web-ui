@@ -10,11 +10,6 @@ import { ACCOUNT_PROVIDERS, type AccountLock, type AccountProvider, type Account
 /** How long a PC added to the account counts as new: its invitation lasts as long (myPcs.ts invitationEndsAt). */
 export const NEW_PC_MS = 10 * 60_000;
 
-export interface PcApprovalRequest extends AccountAsker {
-  readonly request: string; readonly key: string; readonly server_id: string;
-  readonly label: string; readonly pc: string; readonly at: string;
-}
-
 /**
  * The account service this page signs in with, from `<meta name="ovis-account-service">`: an https
  * origin, or http on loopback for a local test. None, or one that is neither, and the page offers

@@ -7,13 +7,7 @@ import { Room } from "../../relay/core.ts";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { importPublicKey, openClientSecureChannel } from "../../../packages/mux/relay-e2ee.ts";
 import type { Transport } from "../../../packages/mux/relay-e2ee.ts";
-import { decodeOffer, validateOffer } from "../../../packages/mux/relay-offer.ts";
-import { GLOBAL_APP, GLOBAL_RELAY } from "../../../packages/protocol/relay-regions.ts";
-import { WINDOW_SECRET_HEADER } from "../../../packages/protocol/machines.ts";
-import { createHostClient } from "../../../packages/sdk/host.ts";
-import { normalizePairCode, PairCodeExpiredError, PairCodeGuest, splitPairCode } from "../../../packages/crypto/relay-pair-code.ts";
-import { PAIR_CLOSE } from "../../relay/pair-room.ts";
-import { offerFromCode } from "../../web/src/lib/relay/pairCode.ts";
+import { decodeOffer } from "../../../packages/mux/relay-offer.ts";
 import { fetchMachines } from "../../web/src/lib/api.ts";
 import { openRelayChannel } from "../../web/src/lib/relay/channel.ts";
 import { openRelayTransport } from "../../web/src/lib/relay/transport.ts";
@@ -23,7 +17,6 @@ import type { RelayOffer } from "../../../packages/mux/relay-offer.ts";
 import { MuxEngine } from "../../../packages/mux/relay-mux-engine.ts";
 import type { HttpRequest, SessionFrame } from "../../../packages/mux/relay-mux-engine.ts";
 import { decodeFrame, E2EE_SUITE, FrameType } from "../../../packages/mux/relay-mux.ts";
-import { verifySuiteRecord } from "../../../packages/crypto/suite-record.ts";
 import type { SessionError } from "../../../packages/mux/relay-mux.ts";
 import type { RelayStatus, RelayUsage, ServerMessage } from "../../../packages/protocol/protocol.ts";
 import { createServer } from "../index.ts";
@@ -166,7 +159,7 @@ async function fixture(serveOnly?: boolean, options: ServiceOverrides = {}, appO
 }
 
 async function client(f: Awaited<ReturnType<typeof fixture>>, offer: RelayOffer, pair = true,
-  device?: { id: string; keys: CryptoKeyPair }) {
+  device?: { id: string; keys: CryptoKeyPair }, features: readonly string[] = []) {
   const socket = new WebSocket(`ws://127.0.0.1:${f.localRelay.port}/v1/ws?server_id=${offer.server_id}&role=client&v=1`);
   socket.binaryType = "arraybuffer";
   const assigned = deferred<void>();
@@ -212,7 +205,7 @@ async function client(f: Awaited<ReturnType<typeof fixture>>, offer: RelayOffer,
   });
   const engine = mux;
   engine.sendSession({ type: FrameType.HELLO, flags: 0, stream_id: 0,
-    payload: { protocol: "ovis-mux", versions: [1], features: [], required_features: [] } });
+    payload: { protocol: "ovis-mux", versions: [1], features, required_features: [] } });
   const greeting = (await bounded(welcome.promise)).payload;
   const keys = device?.keys ?? await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
   if (pair) {
@@ -227,7 +220,7 @@ async function client(f: Awaited<ReturnType<typeof fixture>>, offer: RelayOffer,
   }
   const principal = (await bounded(admitted.promise)).payload;
   return {
-    device: { id: principal.device_id, keys }, welcome: greeting, error: error.promise, goaway: goaway.promise, closed: closed.promise, mux: engine,
+    device: { id: principal.device_id, keys }, principal, welcome: greeting, error: error.promise, goaway: goaway.promise, closed: closed.promise, mux: engine,
     close: () => channel.close(),
     /** `body`: sent as the request's body, which `init.body` then says is a stream */
     async http(target: string, init: Partial<Omit<HttpRequest, "target" | "device_id">> = {}, body?: string) {
@@ -306,21 +299,24 @@ it("relay off makes no connection", async () => {
   expect(f.app.context.services.devices.gated).toBe(false);
 });
 
-it("serves the sidebar auto-link opt-in on the next relay status request", async () => {
-  const key = "OVIS_SIDEBAR_AUTO_LINK_ACCOUNT_PCS";
-  const before = process.env[key];
+it("includes public_key, server_id and name in GET /api/relay for this PC's own window, and omits them for relayed devices", async () => {
   const f = await fixture();
-  try {
-    delete process.env[key];
-    expect(await (await f.request()).json()).not.toHaveProperty("sidebar_auto_link_account_pcs");
-    process.env[key] = "1";
-    expect(await (await f.request()).json()).toHaveProperty("sidebar_auto_link_account_pcs", true);
-    process.env[key] = "0";
-    expect(await (await f.request()).json()).not.toHaveProperty("sidebar_auto_link_account_pcs");
-  } finally {
-    if (before === undefined) delete process.env[key]; else process.env[key] = before;
-  }
-}, 2000);
+  await f.start();
+  const identity = loadRelayIdentity(f.stateDir);
+  const ownBody = await (await f.request()).json() as Record<string, unknown>;
+  expect(ownBody).toMatchObject({
+    phase: "online",
+    server_id: identity.server_id,
+    public_key: identity.public_key,
+    name: hostname().slice(0, 64),
+  });
+  const peer = await client(f, await f.offer());
+  const remoteBody = await (await peer.http("/api/relay")).json() as Record<string, unknown>;
+  expect(remoteBody["phase"]).toBe("online");
+  expect(remoteBody).not.toHaveProperty("server_id");
+  expect(remoteBody).not.toHaveProperty("public_key");
+  expect(remoteBody).not.toHaveProperty("name");
+});
 
 it("reuses the active device pairing code for the relay offer", async () => {
   const f = await fixture();
@@ -345,8 +341,8 @@ it("reuses the active device pairing code for the relay offer", async () => {
   expect(f.app.context.services.devices.activePairing()?.code).toBe(subsequentOffer.code);
 });
 
-it("ends the relay offer's code, and a typed code, with the paired device that asked for it", async () => {
-  const f = await fixture(false, { pairCodeRelay: "wss://pair.test" });
+it("ends the relay offer's code with the paired device that asked for it", async () => {
+  const f = await fixture();
   await f.start();
   const devices = f.app.context.services.devices;
   const guard = { origin: f.base, "x-herdr-machine": "1" };
@@ -375,22 +371,14 @@ it("ends the relay offer's code, and a typed code, with the paired device that a
   expect(handed?.code).toBe(own.code);
   devices.revoke(tablet.id);
   expect(devices.activePairing()).toBeNull();
-  // and the code to type it asked for, with the six digits behind it
-  const phone = await pairHere("Phone");
-  expect((await phone.ask("/code")).status).toBe(200);
-  expect(devices.activePairing()).not.toBeNull();
-  devices.revoke(phone.id);
-  expect(devices.activePairing()).toBeNull();
   // a code this PC asked for itself outlives the removal of a device that never had it
   const other = await pairHere("Other");
   const kept = await f.offer();
   devices.revoke(other.id);
   expect(devices.activePairing()?.code).toBe(kept.code);
   // a device revoked while its request was on its way is handed nothing and starts nothing
-  for (const path of ["/api/relay/offer", "/api/relay/code"]) {
-    const late = await handleRelayRequest(new Request(f.base + path, { method: "POST", headers: { origin: f.base, "x-herdr-update": "1" } }), path, f.app.context, other.id);
-    expect([path, late.status, await late.json()]).toEqual([path, 401, { error: { code: "unauthorized", message: "this device is no longer paired" } }]);
-  }
+  const late = await handleRelayRequest(new Request(f.base + "/api/relay/offer", { method: "POST", headers: { origin: f.base, "x-herdr-update": "1" } }), "/api/relay/offer", f.app.context, other.id);
+  expect([late.status, await late.json()]).toEqual([401, { error: { code: "unauthorized", message: "this device is no longer paired" } }]);
 });
 
 it("makes the relay tab's QR code only once an account was named for the PC, says in its state whether one is, and names it in the offer", async () => {
@@ -594,116 +582,7 @@ it("names the PC in the relay offer as Ovis lists it", async () => {
   expect(offer.name).toBe(hostname().slice(0, 64));
 });
 
-it("names the PC in the pairing link without a code as Ovis lists it", async () => {
-  const f = await fixture();
-  await f.start();
-  const response = await f.request("/link", "POST");
-  expect(response.status).toBe(200);
-  const offer = decodeOffer((await response.json() as { url: string }).url);
-  expect(offer?.code).toBeUndefined();
-  expect(offer?.name).toBe(hostname().slice(0, 64));
-});
-
-it("closes the pairing window on request, and keeps it closed for the next start", async () => {
-  const f = await fixture();
-  await f.start();
-  expect((await f.request("/link", "POST")).status).toBe(200);
-  expect(f.service.approvals.windowOpen()).toBe(true);
-  // Given the request does not come from this app's relay controls, it changes nothing
-  expect((await f.request("/link/close", "POST", false)).status).toBe(403);
-  expect(f.service.approvals.windowOpen()).toBe(true);
-  const closed = await f.request("/link/close", "POST");
-  expect(closed.status).toBe(200);
-  expect(await closed.json()).toEqual({ ok: true });
-  expect(f.service.approvals.windowOpen()).toBe(false);
-  // Then a restart does not bring it back
-  await f.restart();
-  expect(f.service.approvals.windowOpen()).toBe(false);
-  expect(await (await f.request("/link/close", "POST")).json()).toEqual({ ok: true });
-});
-
-it.each(["desktop cleanup", "desktop Stop waiting", "legacy header only"])("closes the right pairing window with %s", async (scenario) => {
-  const windowSecret = "desktop-launch-secret";
-  const f = await fixture(false, {}, { windowSecret });
-  await f.start();
-  const { access } = createHostClient({
-    fetch(path, init) {
-      const headers = new Headers(init?.headers);
-      headers.set("origin", f.base);
-      if (scenario === "legacy header only") headers.delete("x-ovis-pairing-window");
-      else headers.set(WINDOW_SECRET_HEADER, windowSecret);
-      return fetch(f.base + path, { ...init, headers });
-    },
-  });
-  const first = await access.requestRelayLink({ localOnly: true });
-  const next = await access.requestRelayLink({ localOnly: true });
-  expect(first.window_id).toBeDefined();
-  expect(next.window_id).toBeDefined();
-  await access.closeRelayLink(first.window_id);
-  expect(f.service.approvals.windowOpen()).toBe(true);
-  await access.closeRelayLink(scenario === "desktop Stop waiting" ? undefined : next.window_id);
-  expect(f.service.approvals.windowOpen()).toBe(false);
-  expect(f.service.approvals.localOnlyOpen()).toBe(false);
-});
-
-it("keeps the pairing window, local-only as it was opened, across a restart", async () => {
-  const f = await fixture();
-  await f.start();
-  const linked = await fetch(f.base + "/api/relay/link", { method: "POST", headers: { origin: f.base, "x-herdr-update": "1", "x-ovis-local-only": "1" } });
-  expect(linked.status).toBe(200);
-  await f.restart();
-  expect(f.service.approvals.windowOpen()).toBe(true);
-  expect(f.service.approvals.localOnlyOpen()).toBe(true);
-});
-
-it("closes the pairing window on Revoke all, Reset relay identity and turning the relay off", async () => {
-  const f = await fixture();
-  await f.start();
-  const open = async () => {
-    expect((await f.request("/link", "POST")).status).toBe(200);
-    expect(f.service.approvals.windowOpen()).toBe(true);
-  };
-  const closedForGood = async () => {
-    expect(f.service.approvals.windowOpen()).toBe(false);
-    expect(f.service.approvals.localOnlyOpen()).toBe(false);
-    expect(JSON.parse(readFileSync(join(f.stateDir, "relay", "pairing-window.json"), "utf8"))).toEqual({ v: 1, window_until: 0, local_only_until: 0 });
-  };
-  await open();
-  f.app.context.services.devices.revokeAll();
-  await closedForGood();
-  await open();
-  await f.service.resetIdentity();
-  await closedForGood();
-  await open();
-  expect((await f.request("/stop", "POST")).status).toBe(200);
-  await closedForGood();
-});
-
-it("signs a suite record with this PC's identity for a device that offers the strip check, and drops its seqs with that identity on reset", async () => {
-  const f = await fixture();
-  await f.start();
-  // the last seq there is: the identity that issued it can issue no other, a new identity starts again from the clock
-  writeFileSync(join(f.stateDir, "relay", "suites.json"), JSON.stringify({ v: 1, seq: Number.MAX_SAFE_INTEGER, suites: [2, 1] }));
-  const open = async (offer: RelayOffer) => {
-    const store = new MemoryStore();
-    const channel = await bounded(openRelayChannel(offer, { store,
-      socket: (url) => { const target = new URL(url); return new WebSocket(`ws://127.0.0.1:${f.localRelay.port}${target.pathname}${target.search}`); } }));
-    cleanup.push(() => channel.close());
-    expect(channel.server.features).toContain(E2EE_SUITE);
-    await bounded(channel.historySaved!, 10_000, "the suite history's write");
-    expect(channel.security).toEqual({ suite: 2 });
-    const record = store.saved?.suite?.record;
-    expect(record !== undefined && verifySuiteRecord(record, offer.server_id)).toBe(true);
-    expect(record?.suites).toEqual([2, 1]);
-    return record!;
-  };
-  expect((await open(await f.offer())).seq).toBe(Number.MAX_SAFE_INTEGER);
-  await f.service.resetIdentity();
-  expect(existsSync(join(f.stateDir, "relay", "suites.json"))).toBe(false);
-  expect((await open(await f.offer())).seq).toBeLessThan(Number.MAX_SAFE_INTEGER);
-});
-
-it("runs suite 2 with a [2, 1] record, then suite 1 with pc_suite_off and a [1] record once OVIS_RELAY_SUITE2=0 is set on the running PC", async () => {
+it("runs suite 2 with E2EE_SUITE strip check, and falls back to suite 1 when OVIS_RELAY_SUITE2=0 is set on the running PC", async () => {
   const f = await fixture();
   await f.start();
   const offer = await f.offer();
@@ -712,24 +591,18 @@ it("runs suite 2 with a [2, 1] record, then suite 1 with pc_suite_off and a [1] 
     const channel = await bounded(openRelayChannel(through, { store,
       socket: (url) => { const target = new URL(url); return new WebSocket(`ws://127.0.0.1:${f.localRelay.port}${target.pathname}${target.search}`); } }));
     cleanup.push(() => channel.close());
-    await bounded(channel.historySaved!, 10_000, "the suite history's write");
     return channel;
   };
   const channel = await open(offer);
   expect(channel.server.features).toContain(E2EE_SUITE);
   expect(channel.security).toEqual({ suite: 2 });
-  const record = store.saved?.suite?.record;
-  expect(record !== undefined && verifySuiteRecord(record, offer.server_id)).toBe(true);
-  expect(record?.suites).toEqual([2, 1]);
-  // the kill switch, read by the running PC for the next connection: suite 1, said once, and a record over [1]
   const warn = spyOn(console, "warn").mockImplementation(() => {});
   process.env["OVIS_RELAY_SUITE2"] = "0";
   cleanup.push(() => { delete process.env["OVIS_RELAY_SUITE2"]; warn.mockRestore(); });
   channel.close();
   // signed in this time: the offer's code was spent by the first pairing
   const { code: _, ...signIn } = offer;
-  expect((await open(signIn)).security).toEqual({ suite: 1, notice: "pc_suite_off" });
-  expect(store.saved?.suite?.record?.suites).toEqual([1]);
+  expect((await open(signIn)).security).toEqual({ suite: 1 });
 });
 
 it("creates a new active code when the relay offer has none to reuse", async () => {
@@ -776,7 +649,7 @@ it("starts, decodes an offer, pairs, authenticates, and carries full HTTP and WS
   const returning = await client(f, offer, false, paired.device);
   expect((await returning.http("/api/relay")).status).toBe(200);
   expect(await (await returning.http("/api/access")).json()).toMatchObject({ relay: { phase: "online" } });
-  for (const path of ["/api/relay/offer", "/api/relay/code", "/api/relay/code/cancel", "/api/relay/link/close", "/api/relay/reset-identity", "/api/relay/start", "/api/relay/stop"]) {
+  for (const path of ["/api/relay/offer", "/api/relay/reset-identity", "/api/relay/start", "/api/relay/stop"]) {
     const refused = await returning.http(path, { method: "POST", headers: [["x-herdr-update", "1"]] });
     expect(refused.status).toBe(403);
     expect(await refused.json()).toMatchObject({ error: { code: "local_required" } });
@@ -1158,7 +1031,7 @@ it("never evicts a signed-in session to make room", async () => {
 
 async function regionalFixture({ rtt = { global: 130, regional: 13 } as Record<string, number | null>,
   stateDir = undefined as string | undefined, probeGate = undefined as Promise<void> | undefined, named = undefined as string | undefined,
-  regionalRelays = undefined as readonly string[] | undefined, pairCodeRelay = undefined as string | undefined } = {}) {
+  regionalRelays = undefined as readonly string[] | undefined, clock = undefined as TestClock | undefined } = {}) {
   const names = named ? [named] : (regionalRelays ?? ["wss://regional.test"]);
   const relays: Record<string, ReturnType<typeof startBunRelay>> = { global: startBunRelay({ port: 0 }) };
   const synced: Record<string, ReturnType<typeof deferred<void>>> = { global: deferred<void>() };
@@ -1175,10 +1048,11 @@ async function regionalFixture({ rtt = { global: 130, regional: 13 } as Record<s
   if (!stateDir) cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
   const globalHost = named ? "relay.ovis.sh" : "global.test";
   const probed: string[] = [];
+  const dialed: string[] = [];
   const signals: AbortSignal[] = [];
   const service = new RelayService({
     stateDir: dir, ...(named ? { relay: named } : { relay: "wss://global.test", regionalRelays: names }),
-    ...(pairCodeRelay !== undefined ? { pairCodeRelay } : {}),
+    ...(clock ? { clock, random: () => 0 } : {}),
     probe: async (relay, signal) => {
       probed.push(relay);
       signals.push(signal);
@@ -1189,6 +1063,7 @@ async function regionalFixture({ rtt = { global: 130, regional: 13 } as Record<s
     },
     connect: (url) => {
       const target = new URL(url);
+      dialed.push(target.hostname);
       const which = target.hostname === globalHost ? "global" : (relays[target.hostname] ? target.hostname : "regional");
       const socket = new WebSocket(`ws://127.0.0.1:${relays[which]!.port}${target.pathname}${target.search}`);
       socket.addEventListener("message", (event) => {
@@ -1205,33 +1080,59 @@ async function regionalFixture({ rtt = { global: 130, regional: 13 } as Record<s
   return { dir, relays: relays as { global: ReturnType<typeof startBunRelay>; regional: ReturnType<typeof startBunRelay>; [key: string]: ReturnType<typeof startBunRelay> },
     synced: synced as { global: ReturnType<typeof deferred<void>>; regional: ReturnType<typeof deferred<void>>; [key: string]: ReturnType<typeof deferred<void>> },
     lost: lost as { global: ReturnType<typeof deferred<void>>; regional: ReturnType<typeof deferred<void>>; [key: string]: ReturnType<typeof deferred<void>> },
-    probed, signals, service, post,
+    probed, dialed, signals, service, post,
     async offer(): Promise<RelayOffer & { code: string }> {
       const offer = decodeOffer(((await (await post("/offer")).json()) as { url: string }).url);
       if (offer?.code === undefined) throw new Error("The fresh offer carries no pairing code");
       return { ...offer, code: offer.code };
-    },
-    async link() { return decodeOffer(((await (await post("/link")).json()) as { url: string }).url)!; } };
+    } };
 }
 
-it("advertises a regional relay that answers much faster, stays on the global one too, and keeps the choice", async () => {
+it("advertises a regional relay that answers much faster, keeps transitional global reachability with RELAY_HINTS, and keeps the choice", async () => {
   const f = await regionalFixture();
   expect((await f.post("/start")).status).toBe(200);
-  await bounded(Promise.all([f.synced.global.promise, f.synced.regional.promise]));
+  await bounded(f.synced.regional.promise);
+  await bounded(f.synced.global.promise);
   expect(f.service.status()).toMatchObject({ phase: "online", relay: "wss://regional.test" });
+  expect(new Set(f.dialed)).toEqual(new Set(["global.test", "regional.test"]));
   const offer = await f.offer();
   expect(offer.relay).toBe("wss://regional.test");
-  for (const port of [f.relays.regional.port, f.relays.global.port]) {
-    const phone = await client({ localRelay: { port } } as Awaited<ReturnType<typeof fixture>>, { ...offer, code: (await f.offer()).code });
-    expect((await phone.http("/api/health")).status).toBe(200);
-    phone.close();
-  }
+  const phone = await client({ localRelay: { port: f.relays.regional.port } } as Awaited<ReturnType<typeof fixture>>, offer);
+  expect((await phone.http("/api/health")).status).toBe(200);
+  phone.close();
+
+  // Released v0.5.17 global-only mobile clients offer the literal "relay-hints" feature name and learn the regional relay via AUTH_OK.relays.
+  const globalPeer = await client(
+    { localRelay: { port: f.relays.global.port } } as Awaited<ReturnType<typeof fixture>>,
+    { ...offer, relay: "wss://global.test" }, false, phone.device, ["relay-hints"],
+  );
+  expect(globalPeer.principal.relays).toEqual(["wss://regional.test", "wss://global.test"]);
+  expect((await globalPeer.http("/api/health")).status).toBe(200);
+  globalPeer.close();
+
   await f.service.shutdown();
   const again = await regionalFixture({ rtt: { global: null, regional: null }, stateDir: f.dir });
   expect((await again.post("/start")).status).toBe(200);
   await bounded(again.synced.regional.promise);
+  await bounded(again.synced.global.promise);
   expect(again.probed).toEqual([]);
+  expect(new Set(again.dialed)).toEqual(new Set(["regional.test", "global.test"]));
   expect((await again.offer()).relay).toBe("wss://regional.test");
+});
+
+it("opens the global relay immediately while measuring so offers work before measurement settles", async () => {
+  const gate = deferred<void>();
+  const f = await regionalFixture({ probeGate: gate.promise });
+  expect((await f.post("/start")).status).toBe(200);
+  await bounded(f.synced.global.promise);
+  const offer = await f.offer();
+  expect(offer.relay).toBe("wss://global.test");
+  const phone = await client({ localRelay: { port: f.relays.global.port } } as Awaited<ReturnType<typeof fixture>>, offer);
+  expect((await phone.http("/api/health")).status).toBe(200);
+  phone.close();
+  gate.resolve();
+  await bounded(f.synced.regional.promise);
+  expect(f.service.status()).toMatchObject({ phase: "online", relay: "wss://regional.test" });
 });
 
 it("stays on the global relay alone when a regional one is not much faster or the global one does not answer", async () => {
@@ -1250,7 +1151,7 @@ it("keeps no measurement that finishes after the relay was turned off", async ()
   const gate = deferred<void>();
   const f = await regionalFixture({ probeGate: gate.promise });
   expect((await f.post("/start")).status).toBe(200);
-  await bounded(f.synced.global.promise);
+  await Promise.resolve();
   expect((await f.post("/stop")).status).toBe(200);
   expect(f.signals.length).toBe(2);
   expect(f.signals.every((signal) => signal.aborted)).toBe(true);
@@ -1260,38 +1161,29 @@ it("keeps no measurement that finishes after the relay was turned off", async ()
   expect(f.service.status()).toMatchObject({ phase: "off", relay: "wss://global.test" });
 });
 
-it("names the relay new offers name in a pairing link without a code too", async () => {
-  const f = await regionalFixture();
+it("fails over cleanly to the global relay when a non-pinned regional relay stays unreachable", async () => {
+  const clock = new TestClock();
+  const f = await regionalFixture({ clock });
   expect((await f.post("/start")).status).toBe(200);
-  await bounded(Promise.all([f.synced.global.promise, f.synced.regional.promise]));
-  expect((await f.link()).relay).toBe("wss://regional.test");
+  await bounded(f.synced.regional.promise);
+  expect(f.service.status()).toMatchObject({ phase: "online", relay: "wss://regional.test" });
   await f.relays.regional.stop();
   await bounded(f.lost.regional.promise);
-  expect((await f.link()).relay).toBe("wss://global.test");
-  const plain = await regionalFixture({ rtt: { global: 100, regional: 60 } });
-  expect((await plain.post("/start")).status).toBe(200);
-  await bounded(plain.synced.global.promise);
-  expect((await plain.link()).relay).toBe("wss://global.test");
-});
-
-it("names the global relay in new offers while the regional link is down, and reports the global link's state", async () => {
-  const f = await regionalFixture();
-  expect((await f.post("/start")).status).toBe(200);
-  await bounded(Promise.all([f.synced.global.promise, f.synced.regional.promise]));
-  await f.relays.regional.stop();
-  await bounded(f.lost.regional.promise);
+  for (let step = 0; step < 3; step += 1) {
+    clock.advance(10_000);
+    await Bun.sleep(20);
+  }
+  await bounded(f.synced.global.promise);
   expect(f.service.status()).toMatchObject({ phase: "online", relay: "wss://global.test", error: null });
   expect((await f.offer()).relay).toBe("wss://global.test");
-  await f.relays.global.stop();
-  await bounded(f.lost.global.promise);
-  expect(f.service.status().phase).toBe("error");
 });
 
-it("keeps a PC whose OVIS_RELAY_URL names a regional relay on the global relay too, without measuring", async () => {
+it("keeps a PC whose OVIS_RELAY_URL names a regional relay pinned to that relay without measuring", async () => {
   const f = await regionalFixture({ named: "wss://relay-ap.ovis.sh" });
   expect((await f.post("/start")).status).toBe(200);
-  await bounded(Promise.all([f.synced.global.promise, f.synced.regional.promise]));
+  await bounded(f.synced.regional.promise);
   expect(f.probed).toEqual([]);
+  expect(f.dialed.every((host) => host === "relay-ap.ovis.sh")).toBe(true);
   expect((await f.offer()).relay).toBe("wss://relay-ap.ovis.sh");
   expect(existsSync(join(f.dir, "relay", "region.json"))).toBe(false);
 });
@@ -1302,34 +1194,8 @@ it("opens the regional link and keeps running when the choice cannot be saved", 
   mkdirSync(join(dir, "relay", "region.json"), { recursive: true });
   const f = await regionalFixture({ stateDir: dir });
   expect((await f.post("/start")).status).toBe(200);
-  await bounded(Promise.all([f.synced.global.promise, f.synced.regional.promise]));
+  await bounded(f.synced.regional.promise);
   expect((await f.offer()).relay).toBe("wss://regional.test");
-});
-
-it("stays online and mints regional offers while the global relay is down, while refusing typed pair codes until global recovers", async () => {
-  const f = await regionalFixture({ pairCodeRelay: "wss://global.test" });
-  expect((await f.post("/start")).status).toBe(200);
-  await bounded(Promise.all([f.synced.global.promise, f.synced.regional.promise]));
-  await f.relays.global.stop();
-  await bounded(f.lost.global.promise);
-  expect(f.service.status()).toMatchObject({ phase: "online", relay: "wss://regional.test", error: null, error_code: null });
-  const offerRes = await f.post("/offer");
-  expect(offerRes.status).toBe(200);
-  const offer = decodeOffer(((await offerRes.json()) as { url: string }).url)!;
-  expect(offer.relay).toBe("wss://regional.test");
-  // A phone scanning that QR code pairs and connects over the surviving regional relay.
-  const phone = await client({ localRelay: { port: f.relays.regional.port } } as Awaited<ReturnType<typeof fixture>>, offer);
-  expect((await phone.http("/api/relay")).status).toBe(200);
-  phone.close();
-  // Typed pairing codes use the global relay, so /code still refuses fast as relay_offline.
-  const codeRes = await f.post("/code");
-  expect(codeRes.status).toBe(409);
-  expect(await codeRes.json()).toMatchObject({ error: { code: "relay_offline" } });
-  // Once the regional link drops too, both links are down and status reports error.
-  await f.relays.regional.stop();
-  await bounded(f.lost.regional.promise);
-  expect(f.service.status().phase).toBe("error");
-  expect((await f.post("/offer")).status).toBe(409);
 });
 
 it("re-probes an expired saved regional choice, switches or drops stale region.json, and keeps it during a global probe outage", async () => {
@@ -1338,7 +1204,7 @@ it("re-probes an expired saved regional choice, switches or drops stale region.j
     rtt: { global: 150, "ap.test": 20, "eu.test": 140 },
   });
   expect((await f.post("/start")).status).toBe(200);
-  await bounded(Promise.all([f.synced.global.promise, f.synced["ap.test"]!.promise]));
+  await bounded(f.synced["ap.test"]!.promise);
   const saved = JSON.parse(readFileSync(join(f.dir, "relay", "region.json"), "utf8")) as { relay: string; measured_at?: number };
   expect(saved.relay).toBe("wss://ap.test");
   expect(typeof saved.measured_at).toBe("number");
@@ -1352,7 +1218,7 @@ it("re-probes an expired saved regional choice, switches or drops stale region.j
     rtt: { global: 150, "ap.test": 140, "eu.test": 20 },
   });
   expect((await inEu.post("/start")).status).toBe(200);
-  await bounded(Promise.all([inEu.synced.global.promise, inEu.synced["eu.test"]!.promise]));
+  await bounded(inEu.synced["eu.test"]!.promise);
   expect([...inEu.probed].sort()).toEqual(["wss://ap.test", "wss://eu.test", "wss://global.test"]);
   expect((await inEu.offer()).relay).toBe("wss://eu.test");
   await inEu.service.shutdown();
@@ -1383,145 +1249,6 @@ it("re-probes an expired saved regional choice, switches or drops stale region.j
   expect(nearGlobal.service.status().relay).toBe("wss://global.test");
 });
 
-async function typeCode(f: Awaited<ReturnType<typeof fixture>>, code: string): Promise<{ offer?: string; error?: unknown; close?: number }> {
-  const { nameplate } = splitPairCode(code);
-  const socket = new WebSocket(`ws://127.0.0.1:${f.localRelay.port}/v1/pair?nameplate=${nameplate}&role=guest&v=1`);
-  socket.binaryType = "arraybuffer";
-  cleanup.push(() => socket.close());
-  const guest = new PairCodeGuest(code);
-  const done = deferred<{ offer?: string; error?: unknown; close?: number }>();
-  let answered = false;
-  socket.onmessage = (event) => {
-    if (typeof event.data === "string") return;
-    const frame = new Uint8Array(event.data as ArrayBuffer);
-    try {
-      if (!answered) { answered = true; socket.send(guest.answer(frame)); return; }
-      done.resolve({ offer: guest.open(frame) });
-    } catch (error) { done.resolve({ error }); }
-  };
-  socket.onclose = (event) => done.resolve({ close: event.code });
-  return bounded(done.promise);
-}
-
-async function mintCode(f: Awaited<ReturnType<typeof fixture>>) {
-  const response = await f.request("/code", "POST");
-  expect(response.status).toBe(200);
-  const body = await response.json() as { code: string; expires_at: string; server_id: string; app?: string };
-  expect(body.code).toMatch(/^[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$/);
-  return body;
-}
-
-const wrong = (code: string) => { const canonical = normalizePairCode(code)!; return canonical.slice(0, -1) + (canonical.endsWith("Z") ? "Y" : "Z"); };
-
-it("a device that types the code gets the QR code's offer, pairs with its six-digit code, and the code is spent", async () => {
-  const f = await fixture(false, { pairCodeRelay: "wss://pair.test" });
-  await f.start();
-  const minted = await mintCode(f);
-  const devices = f.app.context.services.devices;
-  expect(Date.parse(minted.expires_at)).toBe(Date.parse(devices.activePairing()!.expires_at));
-  const typed = await typeCode(f, minted.code.toLowerCase());
-  const offer = validateOffer(JSON.parse(typed.offer!));
-  expect(offer.server_id).toBe(minted.server_id);
-  expect(offer.code).toBe(devices.activePairing()!.code);
-  const paired = await client(f, offer);
-  expect((await paired.http("/api/health")).status).toBe(200);
-  expect(await typeCode(f, minted.code)).toEqual({ close: PAIR_CLOSE.NO_HOST });
-});
-
-it("three wrong codes end it, deliver nothing, and never pause pairing with the QR code", async () => {
-  const f = await fixture(false, { pairCodeRelay: "wss://pair.test" });
-  await f.start();
-  const minted = await mintCode(f);
-  for (let index = 0; index < 3; index++) {
-    expect(await typeCode(f, wrong(minted.code))).toEqual({ close: PAIR_CLOSE.DROPPED });
-  }
-  expect(await typeCode(f, minted.code)).toEqual({ close: PAIR_CLOSE.NO_HOST });
-  const devices = f.app.context.services.devices;
-  expect(() => devices.assertRelayPairing()).not.toThrow();
-  expect((await client(f, await f.offer())).device).toBeDefined();
-});
-
-it("a code whose six-digit code a phone spent with the QR code tells a device that knew it, and hands over no offer", async () => {
-  const f = await fixture(false, { pairCodeRelay: "wss://pair.test" });
-  await f.start();
-  const minted = await mintCode(f);
-  await client(f, await f.offer());
-  const typed = await typeCode(f, minted.code);
-  expect(typed.error).toBeInstanceOf(PairCodeExpiredError);
-});
-
-it("a new six-digit code takes the typed code off the relay", async () => {
-  const f = await fixture(false, { pairCodeRelay: "wss://pair.test" });
-  await f.start();
-  const minted = await mintCode(f);
-  f.app.context.services.devices.startPairing();
-  expect(await typeCode(f, minted.code)).toEqual({ close: PAIR_CLOSE.NO_HOST });
-});
-
-it("a typed code made for an account: its answer names the account and the code, the offer for that account carries the same code, and the device that types it waits to link", async () => {
-  const f = await fixture(false, { pairCodeRelay: "wss://pair.test" });
-  await f.start();
-  const ask = (path: string, account?: string) => fetch(`${f.base}/api/relay${path}`, { method: "POST", headers: { origin: f.base, "x-herdr-update": "1", ...(account ? { "x-ovis-expect-account": account } : {}) } });
-  // without the header the answer is what it always was, and names its code by its id
-  expect(Object.keys(await mintCode(f)).sort()).toEqual(["app", "code", "expires_at", "pairing", "relay", "server_id"]);
-  const minted = await (await ask("/code", "acct_owner")).json() as { code: string; expect_account: string; pairing: { id: string } };
-  expect(minted.expect_account).toBe("acct_owner");
-  const devices = f.app.context.services.devices;
-  const offered = await (await ask("/offer", "acct_owner")).json() as { url: string; expect_account: string; pairing: { id: string } };
-  expect([decodeOffer(offered.url)?.code, offered.pairing.id]).toEqual([devices.activePairing()!.code, minted.pairing.id]);
-  const typed = validateOffer(JSON.parse((await typeCode(f, minted.code)).offer!));
-  expect(typed.code).toBe(devices.activePairing()!.code);
-  // the offer the typed code delivers carries the mark, as the QR code's does
-  expect([typed.admission, decodeOffer(offered.url)?.admission]).toEqual([1, 1]);
-  const paired = await client(f, typed);
-  expect(devices.list(null)).toEqual([]);
-  expect((await paired.http("/api/health")).status).toBe(403);
-});
-
-it("a relay that is not Ovis's own has no codes to type while the app is Ovis's, which looks for them on Ovis's relay", async () => {
-  // named, since OVIS_RELAY_APP_URL is read when the options leave it out; a regional copy of Ovis's app looks on Ovis's relay too
-  for (const app of [GLOBAL_APP, "https://app-ap.ovis.sh"]) {
-    const f = await fixture(false, { app });
-    await f.start();
-    const response = await f.request("/code", "POST");
-    expect(response.status).toBe(409);
-    // the refusal names the setting a self-hosted relay is missing
-    expect(await response.json()).toMatchObject({ error: { code: "code_unavailable", message: expect.stringContaining("OVIS_RELAY_APP_URL") } });
-  }
-});
-
-it("a relay of its own beside an app of its own: the code meets on that relay, the reply names that app, and the app pairs through it", async () => {
-  const f = await fixture(false, { app: "https://app.example.test" });
-  await f.start();
-  const minted = await mintCode(f);
-  expect(minted.app).toBe("https://app.example.test");
-  const ownRelay = `wss://127.0.0.1:${f.localRelay.port}`;
-  const offer = await offerFromCode(minted.code, { relay: ownRelay, connect: (url) => new WebSocket(url.replace(ownRelay, `ws://127.0.0.1:${f.localRelay.port}`)) });
-  expect(offer.server_id).toBe(minted.server_id);
-  const paired = await client(f, offer);
-  expect((await paired.http("/api/health")).status).toBe(200);
-});
-
-it("Ovis's relay beside an app of its own: the code meets on Ovis's relay, where a shell built with no relay of its own looks", async () => {
-  // the PC is on Ovis's relay; its app is not Ovis's, and still finds the code there
-  const f = await fixture(false, { relay: GLOBAL_RELAY, app: "https://app.example.test" });
-  await f.start();
-  const minted = await mintCode(f) as Awaited<ReturnType<typeof mintCode>> & { relay?: string };
-  expect({ app: minted.app, relay: minted.relay }).toEqual({ app: "https://app.example.test", relay: GLOBAL_RELAY });
-  expect((await typeCode(f, minted.code)).offer).toBeString();
-});
-
-it("end to end: the hosted app's code screen finds the PC through the relay and the phone pairs with what it gets", async () => {
-  const f = await fixture(false, { pairCodeRelay: "wss://relay.ovis.sh" });
-  await f.start();
-  const minted = await mintCode(f);
-  const offer = await offerFromCode(minted.code, { connect: (url) => new WebSocket(url.replace("wss://relay.ovis.sh", `ws://127.0.0.1:${f.localRelay.port}`)) });
-  expect(offer.server_id).toBe(minted.server_id);
-  const paired = await client(f, offer);
-  expect((await paired.http("/api/health")).status).toBe(200);
-  expect(f.app.context.services.devices.list(null).some((device) => device.via_relay)).toBe(true);
-});
-
 async function machineFixture(appOptions: NonNullable<Parameters<typeof createServer>[0]> = {}, relayOptions: ServiceOverrides = {}) {
   const account = new FakeAccountService();
   const options = { profile: "machine" as const, accountService: { url: "https://account.test", fetch: account.fetch }, ...appOptions };
@@ -1540,7 +1267,7 @@ const errorCode = async (response: Response) => (await response.json() as { erro
 
 it.each(["an ordinary server", "the machine profile"])("pairing codes on %s in no account: a machine makes one only for an account, an ordinary server as today", async (kind) => {
   const machine = kind === "the machine profile";
-  const f = machine ? await machineFixture({}, { pairCodeRelay: "wss://pair.test" }) : await fixture(false, { pairCodeRelay: "wss://pair.test" });
+  const f = machine ? await machineFixture() : await fixture();
   await f.start();
   const devices = f.app.context.services.devices;
   const peer = await client(f, await f.offer());
@@ -1549,7 +1276,7 @@ it.each(["an ordinary server", "the machine profile"])("pairing codes on %s in n
   devices.onPairingStarted(() => { started++; });
   const plain = { "x-ovis-no-account-only": "1" };
   const answers: [string, number, string | undefined][] = [];
-  for (const [path, headers] of [["/offer", {}], ["/offer", plain], ["/code", {}], ["/code", plain]] as const) {
+  for (const [path, headers] of [["/offer", {}], ["/offer", plain]] as const) {
     const response = await f.request(path, "POST", true, headers);
     answers.push([`${path} ${JSON.stringify(headers)}`, response.status, await errorCode(response)]);
   }
@@ -1562,19 +1289,17 @@ it.each(["an ordinary server", "the machine profile"])("pairing codes on %s in n
     // nothing was made, and the code pending stays as it was
     expect([started, devices.activePairing()?.code]).toEqual([0, pending]);
   } else {
-    expect(answers).toEqual([['/offer {}', 200, undefined], ['/offer {"x-ovis-no-account-only":"1"}', 409, "no_account_named"], ['/code {}', 200, undefined],
-      ['/code {"x-ovis-no-account-only":"1"}', 200, undefined], ["pair/start on this PC", 200, undefined], ["pair/start through the relay", 200, undefined]]);
+    expect(answers).toEqual([['/offer {}', 200, undefined], ['/offer {"x-ovis-no-account-only":"1"}', 409, "no_account_named"],
+      ["pair/start on this PC", 200, undefined], ["pair/start through the relay", 200, undefined]]);
   }
   // a code for an account is made as on any PC
-  for (const path of ["/offer", "/code"]) {
-    const named = await f.request(path, "POST", true, { "x-ovis-expect-account": "acct_owner" });
-    expect([path, named.status, (await named.json() as { expect_account?: string }).expect_account]).toEqual([path, 200, "acct_owner"]);
-  }
+  const named = await f.request("/offer", "POST", true, { "x-ovis-expect-account": "acct_owner" });
+  expect([named.status, (await named.json() as { expect_account?: string }).expect_account]).toEqual([200, "acct_owner"]);
 });
 
 it("machine profile refuses a code for no account while its relay reconnects, and the code pending for an account stays", async () => {
   const clock = new TestClock();
-  const f = await machineFixture({}, { clock, random: () => 0.5, pairCodeRelay: "wss://pair.test" });
+  const f = await machineFixture({}, { clock, random: () => 0.5 });
   await f.start();
   const devices = f.app.context.services.devices;
   const named = await f.request("/offer", "POST", true, { "x-ovis-expect-account": "acct_owner" });
@@ -1586,17 +1311,13 @@ it("machine profile refuses a code for no account while its relay reconnects, an
   await bounded(lost);
   expect(f.service.status().phase).toBe("error");
   // the answer is the profile's, whatever the relay's state: the command line takes nothing back after it
-  const answers: [string, number, string | undefined][] = [];
-  for (const path of ["/code", "/offer"]) {
-    const response = await f.request(path, "POST");
-    answers.push([path, response.status, await errorCode(response)]);
-  }
-  expect(answers).toEqual([["/code", 409, "machine_profile"], ["/offer", 409, "machine_profile"]]);
+  const response = await f.request("/offer", "POST");
+  expect([response.status, await errorCode(response)]).toEqual([409, "machine_profile"]);
   expect(devices.activePairing()?.code).toBe(pending);
 });
 
-it("machine profile: the relay service itself makes no code and no offer for no account, whoever calls it", async () => {
-  const f = await machineFixture({}, { pairCodeRelay: "wss://pair.test" });
+it("machine profile: the relay service itself makes no offer for no account, whoever calls it", async () => {
+  const f = await machineFixture();
   await f.start();
   const devices = f.app.context.services.devices;
   const pending = devices.startPairing().code;
@@ -1604,7 +1325,6 @@ it("machine profile: the relay service itself makes no code and no offer for no 
   devices.onPairingStarted(() => { started++; });
   expect(() => f.service.offer()).toThrow(MachineCodeForAccountError);
   expect(() => f.service.offer(null, { noAccountOnly: true })).toThrow(MachineCodeForAccountError);
-  await expect(f.service.pairCode()).rejects.toBeInstanceOf(MachineCodeForAccountError);
   expect([started, devices.activePairing()?.code]).toEqual([0, pending]);
 });
 

@@ -86,7 +86,7 @@ async function fixture(mode: Mode, newSessions: boolean | undefined, enforceAt =
   /** how far ahead of the real clock the PC's pass keeper reads the time (ms): it stops sending a pass 5 minutes before it runs out */
   const passTime = { ahead: 0 };
   const passClock = { now: () => Date.now() + passTime.ahead, setTimeout: (callback: () => void, ms: number) => { const timer = setTimeout(callback, ms); return () => clearTimeout(timer); } };
-  const service = new RelayService({ stateDir, relay: origin, regionalRelays: [], connect, random: () => 0, accountService: "https://account.test", accountFetch, ovisRelays: [origin], pairCodeRelay: origin, passClock });
+  const service = new RelayService({ stateDir, relay: origin, regionalRelays: [], connect, random: () => 0, accountService: "https://account.test", accountFetch, ovisRelays: [origin], passClock });
   // These clients use Step 1 pairing to exercise the relay's new-session pass versions.
   const app = createServer({ port: 0, hostname: "127.0.0.1", stateDir, token: "", tailscaleOwner: null, sidecar: false, relay: service, accountOpensAll: false });
   cleanup.push(async () => { await service.shutdown(); await app.stop(); });

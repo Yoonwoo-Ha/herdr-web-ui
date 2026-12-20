@@ -22,7 +22,6 @@ export const GIVEN_STATE_DIR_VARIABLE = "OVIS_PLUGIN_GIVEN_STATE_DIR";
 export interface Settled {
   readonly early: Parsed;
   readonly desktopPort: number | null;
-  readonly desktopListenerIsCurrent: (() => Promise<boolean>) | undefined;
   readonly CONFIG_DIR: string;
   readonly ROOT: string;
   readonly LIFECYCLE_LOCK: string;
@@ -46,7 +45,6 @@ export interface Settled {
 
 export let early: Parsed;
 export let desktopPort: number | null;
-export let desktopListenerIsCurrent: (() => Promise<boolean>) | undefined;
 export let CONFIG_DIR: string;
 export let ROOT: string;
 export let REQUESTED_STATE_DIR: string;
@@ -70,7 +68,7 @@ export let machineProfile: boolean;
 export let pluginFile: string;
 
 export function settleContext(settled: Settled): void {
-  ({ early, desktopPort, desktopListenerIsCurrent, CONFIG_DIR, ROOT, LIFECYCLE_LOCK, CONFIG_FILES, fileVars, shadowed, env, GIVEN_STATE_DIR, configuredSocketValue, configuredSocket, PATH_KEY, APP_STATE_DIR, PORT_FILE, portSet, port, host, ipv6Loopback, machineProfile, pluginFile } = settled);
+  ({ early, desktopPort, CONFIG_DIR, ROOT, LIFECYCLE_LOCK, CONFIG_FILES, fileVars, shadowed, env, GIVEN_STATE_DIR, configuredSocketValue, configuredSocket, PATH_KEY, APP_STATE_DIR, PORT_FILE, portSet, port, host, ipv6Loopback, machineProfile, pluginFile } = settled);
   origin = originOf(host, port);
 }
 

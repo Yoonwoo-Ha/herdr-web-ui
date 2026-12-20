@@ -69,78 +69,16 @@ headless server into the desktop session, and Ovis never restarts it or its pane
 An initial connection can be cancelled while waiting; already-started work stays running.
 ## Through the relay
 
-In **PCs & devices → Add a connection → Tailscale**, **Connect** opens SSH setup with the PC's address filled in, whether or not either PC is in an account. The relay one-tap API uses a code and is separate from this tab. For a PC in an account, use **Ovis relay → Add from account** to connect through the relay.
+Remote PCs stored on the host are **SSH** (`kind: "ssh"`, above), **herdr-core machines**
+(`kind: "hc"`), and **HTTPS Address** (`kind: "address"`, below). The host no longer stores or
+proxies relay-paired PCs (`kind: "relay"`).
 
-PCs already added through the relay keep working. Clients that support pairing links or typed codes can still use them between unbound PCs: both PCs only connect out to the relay that holds the code (the [Ovis relay](relay.md), or a relay of that PC's own beside an app of its own). On the other PC, open
-**Settings → PCs & devices** (with the relay on) and type the ten-character code it shows
-beside its QR code here (its pairing link works too):
-this PC's server finds that PC through the relay as a phone does ([Pairing with a typed code](relay.md)),
-keeps what it found, and shows that PC's ID. Choose **It matches** only if every group matches the ID
-under the code on that PC's screen. On older versions, look for the ID in **Settings → Devices and PCs →
-Connected to this PC**, or go back and use a code from **Settings → Agents → Setup guide → Other ways →
-Show a code to type**. This PC's server then pairs with that one exactly as a phone does: the same one-time code, the same
-end-to-end encryption and the same device key, kept on this server in
-`<stateDir>/relay-pcs/<pc id>.json` (mode `0600`). The other PC lists it under Devices as
-`Ovis on <this PC's name>`, with the access any paired device has. The PC itself is saved in
-`<stateDir>/relay-pcs.json`, apart from `machines.json`, so going back to an older release still starts.
-
-**PCs on your Tailscale**, in the dialog of an older Ovis, saved typing the code: it lists
-the other PCs of this PC's own Tailscale login whose Ovis already lets this PC in as you (served by
-`tailscale serve`, no token), and **Add PC** adds one through the relay in one tap. This PC reads
-`tailscale status`, asks only online, untagged peers of its own login that do not report iOS or
-Android (the first 32 of them in that list; type a code for one past that), asks the
-chosen PC for its code over Tailscale, and checks that the code names the relay ID that PC's health
-named and that the relay found the same PC (`server_id`) before it pairs; on a mismatch nothing is
-added. A code held on a relay of that PC's own is looked up there only when the relay is one of
-Ovis's or at a public address: a loopback, LAN, Tailscale or link-local relay is refused. A PC whose relay is off shows **Turn the relay on
-on that PC first**. PCs of another login, tagged nodes and iOS or Android devices are never asked, and Tailscale
-alone never adds a PC to your account (`GET` and `POST /api/machines/tailnet`; the `GET` lists a PC
-already added too, with the relay ID it names itself (`server_id`, shown only: the relay tab marks a PC
-of your account by it), and the `POST` takes only an address the latest look found in the last 10
-minutes and refuses a PC already added).
-
-Its workspaces then join the sidebar as an SSH PC's do. Nothing is installed on that PC: it runs
-its own Ovis, which updates itself, so it has no bridge controls; its update can still be started
-from here ([Updating PCs from here](#updating-pcs-from-here)). Its connection carries the PC's
-status, its API routes and its terminals as streams of one relay session, which holds at most 8
-WebSockets, so about 7 of its terminals can be open at once. A dropped connection comes back with
-the same backoff as an SSH PC's and signs in with the saved key; nothing typed is sent again.
-
-The connection takes the best route it can, as the phone apps do ([Direct on the same
-network](relay.md#direct-on-the-same-network)): that PC's direct carriers first (addresses on its own
-network before Tailscale ones), then the relay. That PC names direct carriers while its **Direct
-connection** is on (on by default); with none named, the relay carries it. The carriers come from that PC inside the encrypted
-channel on each sign-in (this server always offers `direct-tailnet`, so a Tailscale address is named
-too) and are kept with the key, so they follow it to another network. This server dials only those on
-a private network or Tailscale's, on the direct listener's port 7319: never link-local or another port,
-whatever that PC names (a PC whose listener had to take another port is reached through the relay). A sign-in
-tries them within 1.5 s, then the relay. A try through the relay that found none answering, at a sign-in or a
-check, holds the next one back for that PC across reconnects until the check is due again (5 minutes,
-longer after a carrier that answered but could not carry a session), unless this PC is on another
-network or slept meanwhile. A route that works (Tailscale, say, while the PC's own network does not
-answer from here) is always tried first. While a later route carries it, this server checks the
-earlier ones (a Noise handshake to the pinned key, no session) after each sign-in, then at most every
-5 minutes, and at once when its own addresses change or a read comes a minute or more late (it slept);
-it reads its addresses every 30 s and sends nothing for that. Once one proves to be that PC and no request or terminal input
-is under way for 3 s, it signs in there first and only then closes the old session: requests that
-start meanwhile wait for it and go on the new route, and input on an open terminal in that window
-keeps the old session for a later try. The PC stays connected (unless that PC already holds as many
-sessions of this key as it allows, when letting the new one in can end the old one first and the PC
-shows `reconnecting` for a moment), its status socket reopens on the new route, and open terminals
-reconnect as after any drop. `GET /api/machines` names the route of a connected relay PC as `route`:
-`direct` or `relay`.
-
-**Revoke** under PCs & devices on the other PC ends this PC's access: the PC turns to an error
-that says so and is not tried again. **Remove PC** here forgets the PC and its key; revoke it on
-the other PC as well to remove it there. To add it again, paste a new link or type a new code.
-
-`POST /api/machines/relay` with `{ "link": "<pairing link>", "name"?: "<PC name>" }` adds one
-(201 `{ machine }`, with `kind: "relay"`), under the same guards as every PC change. With a typed
-code, `POST /api/machines/relay/code` with `{ "code": "<code>" }` runs one exchange and answers
-`{ ticket, server_id, name }` (the one-time pairing code it found stays on this server for up to
-10 minutes, under that random ticket), or `typed_code_<failure>` (`not-a-code`, `no-pc`, `wrong`, `expired`, `busy`,
-`unreachable`, `forged`); then `POST /api/machines/relay` with `{ "found": "<ticket>" }` adds
-that PC, once.
+Instead, every client — browsers, phone apps, and the Electron desktop app — opens other PCs of
+your Ovis account directly from the client over the Ovis relay using its registered sign-in key
+(`OtherPcs` / `RelayTransport`; [Linking devices with an account](account.md#adding-a-pc)). In
+**PCs & devices → Add a connection → Tailscale**, **Connect** opens SSH setup with the PC's
+address filled in. To add another PC into your Ovis account over SSH, see
+[Adding a PC over SSH](account.md#adding-a-pc-over-ssh).
 
 ## By its address
 
@@ -151,8 +89,8 @@ type the six-digit code it shows here with its address. This PC's server sends t
 only the code and the label `Ovis on <this PC's name>` (`POST /api/devices/pair`), and keeps the
 device token it answers in `<stateDir>/address-pcs/<pc id>.json` (mode `0600`), never in a PC list, a
 log or an answer. That PC lists it under Devices as one more paired device that **drives** it. The
-PC itself is saved in `<stateDir>/address-pcs.json`, apart from `machines.json`. Like the relay PCs'
-keys and SSH keys beside it, that token file is readable to whoever may drive this PC (through its
+PC itself is saved in `<stateDir>/address-pcs.json`, apart from `machines.json`. Like the SSH keys
+beside it, that token file is readable to whoever may drive this PC (through its
 terminals or file view), and so is the control of the other PC it gives: add a PC by its address only
 on a PC whose driving devices you would trust with that one.
 
@@ -167,8 +105,8 @@ connection, or an address written in a NAT64 form, is not checked again; the htt
 is what stands in front of it.
 
 A loopback forward on this PC (127.0.0.1, a bearer made fresh for each connection) carries that PC's
-status, API routes and terminals with `Authorization: Device <token>`, so it joins the sidebar as a
-relay PC does: it runs its own Ovis, which updates itself, and has no bridge controls. Only the
+status, API routes and terminals with `Authorization: Device <token>`, so it joins the sidebar as an
+SSH PC does: it runs its own Ovis, which updates itself, and has no bridge controls. Only the
 relay's header allowlists cross the forward, so no cookie, `Authorization` or forwarding header of
 either side reaches the other. A dropped connection comes back with an SSH PC's backoff. A 401 from
 that PC (it revoked this one), on a request or a socket that never opened, ends the forward: the PC
@@ -184,11 +122,11 @@ open LAN window are refused (`owner_only`).
 
 ## Updating PCs from here
 
-Every PC added here, through the relay (direct or relayed) or over SSH, is updated from the PC in
+Every PC added here, over SSH or by its address, is updated from the PC in
 use, without going to it. Each PC in `GET /api/machines` (and the machine events) carries
 `ovis_update` when it has an update it can take from here, unasked:
 
-- `how: "own"`: the PC runs its own Ovis (a relay PC, or an SSH PC's own server) and its updater
+- `how: "own"`: the PC runs its own Ovis (an address PC, or an SSH PC's own server) and its updater
   offers a newer release. A connected PC is asked through its connection (`GET /api/updates`
   there) when it connects and every 5 minutes; an SSH PC whose own Ovis is older than this app
   says so on its connect.
@@ -228,7 +166,7 @@ once its `steps` are read). Up-to-date PCs are not listed. At most four PCs' own
 
 One rule covers every change to this PC's PCs: every `POST`, `PATCH` and `DELETE` under
 `/api/machines/` except a PC's own routes (its panes, workspaces and files, which are driven as this
-PC's are). That covers adding a PC (SSH setup, relay, Tailscale), answering, approving or cancelling a
+PC's are). That covers adding a PC (SSH setup, HTTPS address), answering, approving or cancelling a
 setup, its settings, renaming, turning on or off and removing a PC, and every update
 (`/:id/update`, `update-all`, `/:id/update-bridge`, which takes `{ "revision" }` and otherwise uses
 the release its card shows). The same rule covers installing an update on this PC itself:
@@ -246,11 +184,10 @@ server's bridge token, which asks for its own install by revision.
 The request must also come from this app's own page: the `X-Herdr-Update: 1` header, same origin,
 no query. Anything else gets 403 `forbidden`. The app sends the header on every PC request.
 
-Saved server connections to a PC of the account ([account.md](account.md#adding-a-pc-of-your-account)) follow the same
-table. A signed-in browser can also open that PC from the sidebar with its own device permissions.
-A saved server connection provides read-only access. The destination sees one device for the whole
-server and cannot revoke individual clients of that server. It rejects terminal input and requests
-to add another PC over the shared connection with 403 `read_only`.
+Other PCs of your Ovis account are not stored on the host; browsers, phone apps and the desktop app
+open them directly over the relay with their own registered sign-in keys
+([account.md](account.md#adding-a-pc)), and the destination PC enforces that client's permissions
+directly.
 
 ### Installing Ovis on a PC over SSH
 

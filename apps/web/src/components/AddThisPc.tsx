@@ -2,7 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import { Check } from "lucide-react";
 
 import { PcNameForm } from "./PcNameForm.tsx";
-import { AddPcWaitOver, AddPcWindows, PcNameTaken, addInOnePress, closeAddWindow, keepAddPcWaiting, listedInAccount, listThisPc, onAddPcWaiting, pagePc, pcAnswers, readAddPcWaiting, reopenAddWindow, thisPcMembership, type AddPcWaiting, type OnePress, type ListedPc } from "../lib/account/addThisPc.ts";
+import { AddPcWaitOver, AddPcWaitToken, PcNameTaken, addInOnePress, findListingInAccount, keepAddPcWaiting, listThisPc, onAddPcWaiting, pagePc, pcAnswers, readAddPcWaiting, takeOnePress, thisPcMembership, type AddPcWaiting, type OnePress, type ListedPc } from "../lib/account/addThisPc.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { fetchBridgeHealth, fetchRelay, requestRelay } from "../lib/api.ts";
 import { ADDED_POLL_MS, announceRelayStatus } from "../lib/useRelay.ts";
@@ -43,7 +43,7 @@ type AddThisPcState =
    * `resumed`: taken up after a reload; `signedIn`: begun by a sign-in on this screen, not by a press
    */
   | { kind: "waiting"; name: string; until: number; mark: AddPcWaiting | null; resumed: boolean; signedIn?: boolean }
-  | { kind: "expired" }
+  | { kind: "expired"; readonly minutes?: number; readonly lapsed?: true }
   /** another device of the account denied the request (removed its listing): the PC is not added, and a press asks anew */
   | { kind: "declined" }
   /** `enrolling`: the device that added the PC has not let the account's other devices in yet */
@@ -61,28 +61,29 @@ const offering = (state: AddThisPcState): boolean => state.kind === "offer" || s
 
 export const warned = (what: string) => (error: unknown): void => console.warn(what, error instanceof Error ? error.name : error);
 
+/** Runs `run` with a cancellation predicate flipped when `ms` elapses so timed-out continuations never issue late mutations. */
+function boundedRun(ms: number, run: (timedOut: () => boolean) => Promise<void>): Promise<void> {
+  let expired = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => { expired = true; reject(new Error("Timed out")); }, ms);
+  });
+  return Promise.race([run(() => expired), timeout]).finally(() => { if (timer !== undefined) clearTimeout(timer); });
+}
+
+function expiredStateOf(mark: AddPcWaiting | null): Extract<AddThisPcState, { kind: "expired" }> {
+  if (mark?.waitMinutes === 0) return { kind: "expired", lapsed: true };
+  if (mark?.waitMinutes !== undefined) return { kind: "expired", minutes: mark.waitMinutes };
+  return { kind: "expired" };
+}
+
 /** Whether a kept wait is one this page may take up: within the thirty minutes of its press, and for the PC this page shows. */
 function resumable(kept: AddPcWaiting, now: number): boolean {
   const pc = pagePc();
   return kept.until > now && kept.until <= now + WAITING_MS && (pc === null || pc === kept.serverId);
 }
 
-/**
- * Automatic cleanup names the window this attempt opened. Only an explicit stop closes without an ID.
- */
-function closeWindow(windowId?: string): void {
-  closeAddWindow(windowId).catch((error: unknown) => {
-    if (!(error instanceof ApiError && error.status === 404)) console.warn("Ovis: this PC's pairing window was not closed", error instanceof Error ? error.name : error);
-  });
-}
-
-function finishWaiting(owned: AddPcWindows): void {
-  owned.joined = true;
-  for (const id of owned.ids) closeWindow(id);
-  owned.ids.clear();
-}
-
-/** Whether this tab keeps a wait that still runs: its window is then not closed under it. */
+/** Whether this tab keeps a wait that still runs. */
 const waitKept = (): boolean => { const kept = readAddPcWaiting(); return kept !== null && resumable(kept, Date.now()); };
 
 /**
@@ -103,15 +104,19 @@ type Again =
   | { readonly until: number; readonly step: "adding" }
   | { readonly until: number; readonly step: "failed"; readonly message: string };
 
-/** Why a press added nothing, and what adds this PC all the same: said under the wait, which goes on. */
-function onePressRefusal(t: Translate, pressed: Exclude<OnePress, "added">): string {
-  const otherWays = t("Add this PC from another device of your account and approve the number it shows here, or scan this PC's QR code with your phone.");
-  return pressed === "no-two-step"
-    ? `${t("This sign-in has no two-step sign-in.")} ${otherWays} ${t("To add it in one press, turn on two-step sign-in with your sign-in provider and sign in again.")}`
-    : `${t("This PC was not added in one press.")} ${otherWays}`;
+/** Why a one-press add was refused, and the supported recovery path (QR scan, or turning on 2FA and signing in again). */
+function onePressRefusal(t: Translate, pressed: Exclude<OnePress, "added" | "await-device">): string {
+  const scanQr = t("Scan this PC's QR code with your phone to add it.");
+  if (pressed === "no-two-step") {
+    return `${t("This sign-in has no two-step sign-in.")} ${scanQr} ${t("To add it in one press, turn on two-step sign-in with your sign-in provider and sign in again.")}`;
+  }
+  if (pressed === "sign-in-again") {
+    return `${t("Sign in again to add it: your sign-in is more than ten minutes old.")} ${scanQr}`;
+  }
+  return `${t("This PC was not added in one press.")} ${scanQr}`;
 }
 
-let relistOnItsWay: { readonly windows: AddPcWindows; readonly listed: Promise<ListedPc> } | null = null;
+let relistOnItsWay: { readonly token: AddPcWaitToken; readonly listed: Promise<ListedPc> } | null = null;
 
 /**
  * This PC, signed in and in no account yet: listed in the account with one tap, then it waits for a
@@ -222,8 +227,7 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
           // stored, and only of the PC that waited (this address may answer for another PC of the account now)
           const added = kept.account === account && session?.account === account && await within(ANSWER_MS, pcAnswers(kept.serverId));
           if (!live) return;
-          if (added) finishWaiting(kept.windows);
-          if (readAddPcWaiting()?.windows === kept.windows) keepAddPcWaiting(null);
+          if (readAddPcWaiting()?.token === kept.token) keepAddPcWaiting(null);
           if (added) setState({ kind: "done", account, enrolling });
           return;
         }
@@ -254,26 +258,23 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
           return;
         }
         if (resumable(stored, Date.now())) { waited = true; again = setTimeout(read, ADDED_POLL_MS); }
-        else if (waited) { keepAddPcWaiting(null); setState({ kind: "expired" }); }
+        else if (waited) { keepAddPcWaiting(null); setState(expiredStateOf(stored)); }
       });
     };
     read();
     return () => { live = false; if (again !== null) clearTimeout(again); };
   }, [accountService, joinedAs, signedInHere]);
-  const pressedWait = useRef<AddPcWindows | null>(null);
-  /** how many listings and relay starts this copy began: a window is closed late only while none began since */
-  const starts = useRef(0);
-  const stops = useRef(0);
+  const pressedWait = useRef<AddPcWaitToken | null>(null);
   const idle = offering(state);
   useEffect(() => {
     if (!idle) return;
     let live = true;
     const off = onAddPcWaiting((kept) => {
-      if (kept === null || kept.windows === pressedWait.current || !resumable(kept, Date.now())) return;
+      if (kept === null || kept.token === pressedWait.current || !resumable(kept, Date.now())) return;
       accountService().session().then((session) => {
         const now = readAddPcWaiting();
         // only under the sign-in the wait was begun in, and only while it is still the wait the tab keeps
-        if (!live || session?.account !== kept.account || now === null || now.windows !== kept.windows) return;
+        if (!live || session?.account !== kept.account || now === null || now.token !== kept.token) return;
         setState((current) => offering(current) ? { kind: "waiting", name: now.name, until: now.until, mark: now, resumed: false } : current);
       }, warned("Ovis: the account's sign-in could not be read"));
     });
@@ -281,47 +282,54 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
   }, [idle, accountService]);
   const begun = state.kind === "waiting" ? state : null;
   const listed = useEffectEvent(() => onListed?.());
+  const supportsOnePress = useEffectEvent(() => opensAll());
   useEffect(() => { if (begun !== null) listed(); }, [begun !== null]);
   useEffect(() => {
     if (begun === null) return;
     const until = begun.until;
     let live = true;
     let mark = begun.mark;
-    const owned = mark?.windows ?? pressedWait.current ?? new AddPcWindows();
-    const shared = mark !== null && readAddPcWaiting()?.windows === owned;
-    /** Another copy of this screen ended this wait: nothing more is opened, listed or kept for it. */
-    const withdrawn = (): boolean => shared && readAddPcWaiting()?.windows !== owned;
-    const forget = (): void => { const now = readAddPcWaiting(); if (now === null || now.windows === owned) keepAddPcWaiting(null); };
+    const owned = mark?.token ?? pressedWait.current ?? new AddPcWaitToken();
+    const shared = mark !== null && readAddPcWaiting()?.token === owned;
+    /** Another copy of this screen ended this wait: nothing more is checked, listed or kept for it. */
+    const withdrawn = (): boolean => shared && readAddPcWaiting()?.token !== owned;
+    const forget = (): void => { const now = readAddPcWaiting(); if (now === null || now.token === owned) keepAddPcWaiting(null); };
     const left = (): void => {
+      live = false;
       const now = readAddPcWaiting();
-      setState(now !== null && now.windows !== owned && now.account === mark?.account && resumable(now, Date.now())
+      setState(now !== null && now.token !== owned && now.account === mark?.account && resumable(now, Date.now())
         ? { kind: "waiting", name: now.name, until: now.until, mark: now, resumed: false }
         : { kind: "offer" });
     };
-    const stopped = (): void => { forget(); left(); };
+    const stopped = (): void => { live = false; forget(); left(); };
     /**
      * The listing this wait made, gone from the account once it was seen there: a device of the account denied the
-     * request (Deny on its join request). The wait ends rather than list the PC again, which would ask once more.
+     * request (No on its notice). The wait ends rather than list the PC again, which would ask once more.
      */
-    let seenListed = false;
+    // If the server confirmed the listing on PUT (mark.listed === true), start seenListed=true so an immediate
+    // decline before the first 30s check is detected right away. For resumed waits (including v0.5.17 markers
+    // persisted without listed/listingId), require an existing directory row and capture its listingId when present.
+    let seenListed = mark?.listed === true || mark?.listingId !== undefined;
     const deniedElsewhere = async (): Promise<boolean> => {
       if (mark === null) return false;
-      const listed = await listedInAccount(accountService(), mark.serverId, mark.account);
-      if (listed === true) seenListed = true;
-      return listed === false && seenListed;
+      const found = await findListingInAccount(accountService(), mark.serverId, mark.account, mark.listingId);
+      if (found === null) return false;
+      if (found.present) {
+        seenListed = true;
+        if (mark.listed !== true || (found.listingId !== undefined && mark.listingId !== found.listingId)) {
+          mark = { ...mark, listed: true, ...(found.listingId === undefined ? {} : { listingId: found.listingId }) };
+          if (live && shared && !withdrawn()) keepAddPcWaiting(mark);
+        }
+        return false;
+      }
+      return seenListed || begun.resumed;
     };
-    const declined = (): void => { forget(); setState({ kind: "declined" }); };
-    const stopsThen = stops.current;
-    const startsThen = starts.current;
-    const closeLate = (windowId: string): boolean => {
-      if (!owned.joined && !((stops.current !== stopsThen || withdrawn()) && starts.current === startsThen && !waitKept())) return false;
-      if (owned.ids.delete(windowId)) closeWindow(windowId);
-      return true;
-    };
+    const declined = (): void => { live = false; forget(); setState({ kind: "declined" }); };
     const expired = (): boolean => {
       if (Date.now() < until) return false;
+      live = false;
       forget();
-      setState({ kind: "expired" });
+      setState(expiredStateOf(mark));
       return true;
     };
     /** Whether the sign-in stored now is the one the press was made under: another tab may have signed out, or in as someone else. */
@@ -332,58 +340,64 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
       // already, and of that one the screen says nothing, as on a page that kept no wait
       const next: AddThisPcState = mark === null || await pcAnswers(mark.serverId) ? await joinedAs(account, enrolling) : { kind: "hidden" };
       if (!live) return;
-      finishWaiting(owned);
+      live = false;
       forget();
       setState(next);
     };
-    let reopening = false;
-    /** Opens the window again; never under a hidden page, past the thirty minutes of the press, or under another sign-in. */
-    const reopen = (): void => {
-      if (expired() || pageHidden() || reopening || withdrawn()) return;
-      reopening = true;
-      within(ANSWER_MS, (async (): Promise<void> => {
-        if (!await stillSignedIn()) { if (live) stopped(); return; }
-        if (!live || withdrawn()) return;
-        // asked before the window, of a request that opens nothing: the address may answer for another PC than the
-        // one that waited, and no window is opened on that one
-        if (mark !== null && !await pcAnswers(mark.serverId)) { if (live) stopped(); return; }
-        if (!live || withdrawn()) return;
-        if (await deniedElsewhere()) { if (live && !withdrawn()) declined(); return; }
-        if (!live || withdrawn()) return;
-        const { serverId: pc, windowId } = await reopenAddWindow(owned);
-        const closed = windowId !== undefined && closeLate(windowId);
-        // it changed PC between that question and the window: the wait is not this one's
-        if (pc === null || mark === null || pc === mark.serverId) return;
-        if (live) stopped();
-        // Release the window on the other PC if this tab did not start another wait meanwhile.
-        if (!closed && windowId !== undefined && starts.current === startsThen && !waitKept()) closeWindow(windowId);
-      })()).catch(warned("Ovis: this PC's pairing window was not reopened")).finally(() => { reopening = false; });
+    let checking = false;
+    /** Checks that this wait is still for this PC and sign-in, and has not been declined on another device. */
+    const checkWait = (): void => {
+      if (expired() || pageHidden() || checking || withdrawn()) return;
+      checking = true;
+      boundedRun(ANSWER_MS, async (timedOut): Promise<void> => {
+        const active = (): boolean => live && !timedOut();
+        if (!await stillSignedIn()) { if (active()) stopped(); return; }
+        if (!active() || withdrawn()) return;
+        if (mark !== null && !await pcAnswers(mark.serverId)) { if (active()) stopped(); return; }
+        if (!active() || withdrawn()) return;
+        if (await deniedElsewhere()) { if (active() && !withdrawn()) declined(); return; }
+      }).catch(warned("Ovis: this PC's add wait could not be checked")).finally(() => { checking = false; });
     };
     let asking = false;
     const ask = (): void => {
-      if (pageHidden() || asking) return;
+      if (expired() || pageHidden() || asking) return;
       asking = true;
-      within(ANSWER_MS, (async (): Promise<void> => {
+      boundedRun(ANSWER_MS, async (timedOut): Promise<void> => {
+        const active = (): boolean => live && !timedOut();
+        // When another device presses Add on this PC's unconfirmed notice, the PC takes that admission via POST /api/account/one-press.
+        // Revalidate PC identity first, then sign-in and wait token immediately before sending the mutating bind request.
+        let validForBind = true;
+        if (mark !== null && supportsOnePress() && !withdrawn()) {
+          const samePc = await pcAnswers(mark.serverId);
+          if (!active()) return;
+          const signedIn = samePc && !withdrawn() ? await stillSignedIn() : false;
+          if (!active()) return;
+          validForBind = samePc && signedIn;
+          if (validForBind && !withdrawn() && !expired()) {
+            const taken = await takeOnePress(mark.account);
+            if (!active()) return;
+            if (taken === "added") { listed(); await joined(mark.account, false); return; }
+            if (taken === "expired") { live = false; forget(); setState({ kind: "expired", lapsed: true }); return; }
+          }
+        }
         const { account, enrolling } = await thisPcMembership();
-        if (!live) return;
+        if (!active()) return;
         if (account !== null) await joined(account, enrolling);
         else if (withdrawn()) left();
-      })()).catch(warned("Ovis: this PC's account could not be read")).finally(() => { asking = false; });
+        else if (!validForBind) stopped();
+      }).catch(warned("Ovis: this PC's account could not be read")).finally(() => { asking = false; });
     };
     let relisting: ReturnType<typeof setTimeout> | null = null;
     const due = (): number => Math.min(RELIST_MS, Math.max(0, (mark?.listedAt ?? Date.now()) + RELIST_MS - Date.now()));
     /**
-     * Lists the PC anew when its entry is about to leave the account's devices (which also opens the window),
-     * `RELIST_MS` after it was last listed; a listing that failed is tried again as soon as the window is.
-     * Also under a hidden page, unlike the reopening: the entry would leave the account's devices otherwise.
+     * Lists the PC anew when its entry is about to leave the account's devices,
+     * `RELIST_MS` after it was last listed; a listing that failed is tried again after `REOPEN_MS`.
      */
     const relist = (): void => {
       relisting = null;
       if (expired()) return;
       let mine: typeof relistOnItsWay = null;
       let over = false;
-      let windowId: string | undefined;
-      const closeAsked = (): void => { if (windowId !== undefined && closeLate(windowId)) windowId = undefined; };
       void within(2 * REOPEN_MS, (async (): Promise<boolean> => {
         const { account, enrolling } = await thisPcMembership();
         if (!live) return true;
@@ -392,40 +406,43 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
         // listed only under the account the press was made in: another sign-in since then ends the wait
         if (!await stillSignedIn()) { if (live) stopped(); return true; }
         if (!live || over) return true;
-        // denied on another device since a reopen saw it listed: never listed again by itself
-        if (seenListed && await deniedElsewhere()) { if (live && !withdrawn()) declined(); return true; }
+        // denied on another device since a check saw it listed (or absent on a resumed wait): never listed again by itself
+        if ((seenListed || begun.resumed) && await deniedElsewhere()) { if (live && !withdrawn()) declined(); return true; }
         if (!live || over) return true;
         if (withdrawn()) { left(); return true; }
         const kept = shared ? readAddPcWaiting() : null;
-        if (mark !== null && kept !== null && kept.windows === owned && kept.listedAt > mark.listedAt) { mark = kept; return true; }
-        // listed for this wait alone: nothing is written for another PC, under another sign-in, or once the wait
-        // was stopped (here or in another copy) while the listing was on its way
-        const wait = mark === null ? undefined : { serverId: mark.serverId, account: mark.account, running: (): boolean => live && !withdrawn() };
-        const flying = shared && relistOnItsWay?.windows === owned ? relistOnItsWay : null;
-        // listed again under the name it was listed under, which may be one the person gave it
-        const listed = flying?.listed ?? listThisPc(accountService(), {
-          relistMs: RELIST_MS, for: wait, windows: owned, opened: (id) => { if (!closeLate(id)) windowId = id; }, ...(mark === null ? {} : { name: mark.name }),
+        if (mark !== null && kept !== null && kept.token === owned) {
+          if (kept.listedAt > mark.listedAt) { mark = kept; return true; }
+          if (kept.listingId !== undefined && mark.listingId === undefined) mark = kept;
+        }
+        const wait = mark === null ? undefined : {
+          serverId: mark.serverId, account: mark.account, running: (): boolean => live && !withdrawn(),
+          ...(seenListed ? { seenListed: true } : {}),
+          ...(mark.listingId === undefined ? {} : { listingId: mark.listingId }),
+        };
+        const flying = shared && relistOnItsWay?.token === owned ? relistOnItsWay : null;
+        const listedNow = flying?.listed ?? listThisPc(accountService(), {
+          relistMs: RELIST_MS, for: wait, ...(mark === null ? {} : { name: mark.name }),
         });
-        // its request for the window may reach the PC only after this attempt was given up for getting no answer in
-        // time, and after Stop waiting closed the window: closed once more when the listing itself is over, and
-        // when the attempt is (a listing whose directory never answers is never over)
-        if (flying === null) void listed.then(closeAsked, closeAsked);
-        if (shared && flying === null) relistOnItsWay = mine = { windows: owned, listed };
-        const { membership } = await listed;
-        if (membership !== undefined) finishWaiting(owned);
+        if (shared && flying === null) relistOnItsWay = mine = { token: owned, listed: listedNow };
+        const { membership, listingId: nextListingId, invitedAt: nextInvitedAt } = await listedNow;
         if (!live) return true;
-        // another copy stopped the wait while the PC was being listed: what it forgot is not kept again
         if (withdrawn()) { left(); return true; }
         if (membership !== undefined) { await joined(membership.account, membership.enrolling); return true; }
+        seenListed = true;
         if (mark !== null) {
-          mark = { ...mark, listedAt: Date.now() };
+          const now = Date.now();
+          const listedAt = nextInvitedAt !== undefined && nextInvitedAt <= now && nextInvitedAt + RELIST_MS > now
+            ? Math.max(mark.listedAt, nextInvitedAt)
+            : now;
+          mark = { ...mark, listed: true, listedAt, ...(nextListingId === undefined ? {} : { listingId: nextListingId }) };
           keepAddPcWaiting(mark);
         }
         return true;
       })()).catch((error: unknown) => {
         if (error instanceof AddPcWaitOver) {
           if (!live) return true;
-          // the address answers for another PC now, or the tab is signed in to another account: the wait is not this one's
+          if (error.why === "declined") { if (!withdrawn()) declined(); return true; }
           if (error.why !== "ended") { stopped(); return true; }
           if (withdrawn()) { left(); return true; }
           return false;
@@ -434,18 +451,16 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
         return false;
       }).then((ok) => {
         over = true;
-        closeAsked();
         if (mine !== null && relistOnItsWay === mine) relistOnItsWay = null;
         if (live && relisting === null) relisting = setTimeout(relist, ok ? due() || RELIST_MS : REOPEN_MS);
       });
     };
-    const shown = (): void => { if (!pageHidden()) { reopen(); ask(); } };
-    const timers = [setInterval(reopen, REOPEN_MS), setInterval(ask, ADDED_POLL_MS)];
+    const shown = (): void => { if (!pageHidden()) { checkWait(); ask(); } };
+    const timers = [setInterval(checkWait, REOPEN_MS), setInterval(ask, ADDED_POLL_MS)];
     relisting = setTimeout(relist, due());
-    // a hidden page's timers run late or not at all: the end of the thirty minutes has a timer of its own
     const end = setTimeout(expired, Math.max(0, until - Date.now()));
     document.addEventListener("visibilitychange", shown);
-    if (begun.resumed) reopen();
+    if (begun.resumed) checkWait();
     return () => {
       live = false;
       for (const timer of timers) clearInterval(timer);
@@ -484,77 +499,102 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
   const dropped = useRef<(() => void) | null>(null);
   useEffect(() => () => { dropped.current?.(); dropped.current = null; }, []);
   /**
-   * Lists this PC and waits, thirty minutes from this press, or from the sign-in that just finished here
-   * (`as`, its account): that one says what it is doing, lists under that account alone, is given up after
-   * `ADDING_MS` (the button again) or when its screen goes, and a relay that is off is offered with one button,
-   * never started. The window such an attempt opened is closed again when nobody comes to wait on it.
+   * Lists this PC and adds it to the account:
+   * - One press succeeds -> `"done"`.
+   * - Device-code sign-in (`"await-device"`) -> `"waiting"`, polling `POST /api/account/one-press` while another
+   *   signed-in device approves Add on its unconfirmed PC notice.
+   * - Stale own sign-in (`"sign-in-again"`) -> offers in-place Sign in again when available, else QR recovery error.
+   * - No two-step or other refusal -> honest error with QR recovery (never a dead numeric-approval wait).
    */
-  const add = (as: string | null = null, chosenName?: string): void => {
+  const add = (as: string | null = null, chosenName?: string, allowSignInAgain = true): void => {
     const mine = ++attempt.current;
-    const began = ++starts.current;
     const current = (): boolean => attempt.current === mine;
     if (as !== null) setState({ kind: "adding" });
-    let windowId: string | undefined;
     let writing = false;
-    /** Closes the window this attempt opened, once: never under a wait the tab keeps, or a listing begun since. */
-    const closeOpened = (): void => {
-      if (windowId === undefined || starts.current !== began || waitKept()) return;
-      closeWindow(windowId);
-      windowId = undefined;
-    };
-    const drop = as === null ? null : (): void => { if (current()) attempt.current++; closeOpened(); };
+    const drop = as === null ? null : (): void => { if (current()) attempt.current++; };
     dropped.current = drop;
     const over = (): void => { if (dropped.current === drop) dropped.current = null; };
     const listing = (async (): Promise<AddThisPcState | null> => {
-      // the window outlives a wait that stopped by up to ten minutes: a device may have added this PC through it, and then nothing is listed again
       const { account: joined, enrolling } = await thisPcMembership();
       if (!current()) return null;
       if (joined !== null) { keepAddPcWaiting(null); return await joinedAs(joined, enrolling); }
-      const { name, serverId, account, membership } = await listThisPc(accountService(), {
+      const { name, serverId, account, membership, unconfirmed: listedUnconfirmed, waitUntil, listingId } = await listThisPc(accountService(), {
         relistMs: RELIST_MS,
-        opened: (id) => { windowId = id; },
         ...(chosenName === undefined ? {} : { name: chosenName }),
         ...(as === null ? {} : { as: { account: as, running: current, writing: () => { writing = true; } } }),
       });
       if (!current()) return null;
       if (membership !== undefined) {
-        closeOpened();
         keepAddPcWaiting(null);
         return await joinedAs(membership.account, membership.enrolling);
       }
-      // in one press when the account service admits it; the window this listing opened is then needed no more
       const pressed = account === null ? "refused" : await addInOnePress(accountService(), serverId, account, current, opensAll());
-      if (account !== null && pressed === "added") {
-        // an attempt given up or replaced meanwhile clears nothing that a newer one owns
-        if (!current()) return null;
-        // the account lists this PC now: whoever shows the account's PCs reads them again
+      if (pressed === "added") {
+        if (!current() || account === null) return null;
         listed();
         keepAddPcWaiting(null);
-        closeOpened();
         return await joinedAs(account, false);
       }
-      // refused for the sign-in itself: the wait offers one fresh sign-in here, never again after it
-      const from = pressed === "sign-in-again" && signInAgain !== undefined ? await accountService().session() : undefined;
+      if (pressed === "await-device") {
+        const now = Date.now();
+        // Confirmed listings produce no Add notice on other devices, and expired unconfirmed notices lose their Add button.
+        // Match CLI behavior (plugin-link-press.ts): check once for an already-standing admission, then stop rather than waiting blindly.
+        if (listedUnconfirmed === false || (waitUntil !== undefined && waitUntil <= now)) {
+          const samePc = account !== null && await pcAnswers(serverId);
+          if (!current()) return null;
+          const session = samePc ? await accountService().session() : undefined;
+          if (!current()) return null;
+          if (account !== null && samePc && session?.account === account) {
+            const taken = await takeOnePress(account);
+            if (!current()) return null;
+            if (taken === "added") {
+              listed();
+              keepAddPcWaiting(null);
+              return await joinedAs(account, false);
+            }
+          }
+          keepAddPcWaiting(null);
+          return listedUnconfirmed === false
+            ? { kind: "error", message: onePressRefusal(t, "refused") }
+            : { kind: "expired", lapsed: true };
+        }
+        const from = allowSignInAgain && signInAgain !== undefined ? await accountService().session() : undefined;
+        if (!current()) return null;
+        const deadline = waitUntil !== undefined ? Math.min(now + WAITING_MS, waitUntil) : now + WAITING_MS;
+        const remainingMs = deadline - now;
+        const waitMinutes = remainingMs < 60_000 ? 0
+          : deadline < now + WAITING_MS - 30_000 ? Math.round(remainingMs / 60_000)
+          : undefined;
+        const token = new AddPcWaitToken();
+        const mark = account === null ? null : {
+          name, until: deadline, serverId, account, listedAt: now,
+          ...(waitMinutes === undefined ? {} : { waitMinutes }),
+          ...(listedUnconfirmed !== undefined ? { listed: true as const } : {}),
+          ...(listingId === undefined ? {} : { listingId }),
+          token,
+        };
+        pressedWait.current = token;
+        keepAddPcWaiting(mark);
+        if (from !== undefined && mark !== null && from.account === account) setAgain({ until: mark.until, step: "offered", from, mark, shared: readAddPcWaiting()?.token === token });
+        return { kind: "waiting", name, until: deadline, mark, resumed: false, signedIn: as !== null };
+      }
+      if (pressed === "sign-in-again" && allowSignInAgain && signInAgain !== undefined) {
+        const from = await accountService().session();
+        if (!current()) return null;
+        keepAddPcWaiting(null);
+        if (from !== undefined && from.account === account) {
+          return { kind: "error", message: t("Sign in again to add it: your sign-in is more than ten minutes old."), again: { from, step: "offered", link: null } };
+        }
+      }
       if (!current()) return null;
-      const now = Date.now();
-      const windows = new AddPcWindows(windowId);
-      const mark = account === null ? null : { name, until: now + WAITING_MS, serverId, account, listedAt: now, windows };
-      pressedWait.current = windows;
-      keepAddPcWaiting(mark);
-      if (from !== undefined && mark !== null && from.account === account) setAgain({ until: mark.until, step: "offered", from, mark, shared: readAddPcWaiting()?.windows === windows });
-      // a sign-in without two-step is refused again however often it signs in: the wait says what works
-      else if (pressed === "no-two-step" && mark !== null) setAgain({ until: mark.until, step: "failed", message: onePressRefusal(t, pressed) });
-      return { kind: "waiting", name, until: now + WAITING_MS, mark, resumed: false, signedIn: as !== null };
+      keepAddPcWaiting(null);
+      return { kind: "error", message: onePressRefusal(t, pressed) };
     })();
-    // an attempt given up, or whose screen went, while its window was still being opened: closed once it is open
-    if (as !== null) void listing.then(() => {}, () => {}).then(() => { if (!current()) closeOpened(); });
     (as === null ? listing : within(ADDING_MS, listing)).then((next) => { over(); if (next !== null && current()) setState(next); }, (error: unknown) => {
       over();
       if (!current()) return;
       attempt.current++;
       console.warn("Ovis: this PC was not listed in the account", error instanceof Error ? error.name : error);
-      // nobody waits on the window a listing no press began opened
-      closeOpened();
       // nothing was listed: the person names this PC, and the same listing goes on with that name
       if (error instanceof PcNameTaken) { setState({ kind: "name-taken", taken: error.taken, as }); return; }
       // another sign-in, or none, is stored than the one that just finished here: nothing was listed, and the button lists under that one
@@ -571,7 +611,7 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
         : writing ? t("This PC may not have been listed in your account. Try again.") : t("This PC could not be listed in your account. Try again.") };
       setState(shown);
       // the same press goes on after this page's own sign-in again, offered here for the sign-in stored now
-      if (stale && signInAgain !== undefined) void accountService().session().then((from) => {
+      if (stale && allowSignInAgain && signInAgain !== undefined) void accountService().session().then((from) => {
         if (from !== undefined) setState((now) => now === shown ? { ...shown, again: { from, step: "offered", link: null } } : now);
       }, warned("Ovis: the sign-in could not be read"));
     });
@@ -625,7 +665,6 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
    */
   const startRelayAndAdd = (account: string): void => {
     const mine = ++attempt.current;
-    starts.current++;
     const current = (): boolean => attempt.current === mine;
     // the screen shows no button meanwhile: a start that answers after its screen went lists nothing
     const drop = (): void => { if (current()) attempt.current++; };
@@ -663,34 +702,26 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
         : t("The relay could not be turned on. Try again.") });
     });
   };
-  /**
-   * Stops waiting, in every copy of this screen, and closes the window on the PC so nothing more is taken;
-   * an older Ovis has no such route and lets it run out. A reopen or a listing still on its way to the PC may
-   * open the window again after that close: the wait's own effect closes it once more when they answer (`closeLate`),
-   * also a listing that was given up for getting no answer in time.
-   */
+  /** Stops waiting in every copy of this screen. */
   const stop = (): void => {
-    stops.current++;
     keepAddPcWaiting(null);
     setState({ kind: "offer" });
-    closeWindow();
   };
   /**
    * The wait's one sign-in again, with the provider of the sign-in it began under. It runs only while its wait does, in
    * this copy of the screen and in every other (a Stop waiting anywhere ends it, and its sign-in is then not stored).
    * Stored in that one's place, the fresh sign-in and no other presses again, for the PC that waited and only while
-   * this address still answers for it (it is listed already): a refusal then is the plain wait, with no offer again.
-   * Another account's sign-in stores nothing and the wait goes on; a cancelled or failed one too.
+   * this address still answers for it.
    */
   const signInAgainNow = ({ until, from, mark, shared }: { until: number; from: AccountSession; mark: AddPcWaiting; shared: boolean }): void => {
     if (signInAgain === undefined) return;
     // another copy of this screen stopped the wait, or began another, before this press: no sign-in is started
-    if (shared && readAddPcWaiting()?.windows !== mark.windows) { setAgain(null); return; }
+    if (shared && readAddPcWaiting()?.token !== mark.token) { setAgain(null); return; }
     const controller = new AbortController();
     againRun.current = controller;
     const running = (): boolean => !controller.signal.aborted;
     // and one that does so while it runs ends it at once
-    const off = onAddPcWaiting((kept) => { if (shared && kept?.windows !== mark.windows) controller.abort(); });
+    const off = onAddPcWaiting((kept) => { if (shared && kept?.token !== mark.token) controller.abort(); });
     const over = (next: Again | null): void => {
       off();
       if (againRun.current !== controller) return;
@@ -706,12 +737,16 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
         const pressed = await within(ANSWER_MS, pcAnswers(mark.serverId)) && running()
           ? await addInOnePress(accountService(), mark.serverId, mark.account, running, opensAll(), session) : "refused";
         if (!running()) { over(null); return; }
-        // the one offer is spent: the wait goes on, and says why this press added nothing
-        if (pressed !== "added") { over({ until, step: "failed", message: onePressRefusal(t, pressed) }); return; }
+        if (pressed === "await-device") { over({ until, step: "failed", message: onePressRefusal(t, "refused") }); return; }
+        if (pressed !== "added") {
+          over(null);
+          keepAddPcWaiting(null);
+          setState((current) => current.kind === "waiting" && current.until === until ? { kind: "error", message: onePressRefusal(t, pressed) } : current);
+          return;
+        }
         over(null);
         listed();
         keepAddPcWaiting(null);
-        finishWaiting(mark.windows);
         const next = await joinedAs(mark.account, false);
         setState((current) => current.kind === "waiting" && current.until === until ? next : current);
       } catch (error) {
@@ -744,7 +779,7 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
       if (session === null) { offered(message); return; }
       againRun.current = null;
       // as a sign-in that just finished here: under that account only, cancellable, and given up with the screen
-      add(session.account);
+      add(session.account, undefined, false);
     }, (error: unknown) => {
       if (!running()) return;
       if (error instanceof DOMException && error.name === "AbortError") { offered(message); return; }
@@ -809,7 +844,12 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
         </>
       ) : state.kind === "expired" ? (
         <>
-          <p className="settings-description" role="status">{t("This PC stopped waiting after 30 minutes.")}</p>
+          <p className="settings-description" role="status">
+            {state.lapsed ? t("This PC's add request expired. Start again to keep waiting.")
+              : state.minutes === 1 ? t("This PC stopped waiting after 1 minute.")
+              : state.minutes !== undefined ? t("This PC stopped waiting after {minutes} minutes.", { minutes: state.minutes })
+              : t("This PC stopped waiting after 30 minutes.")}
+          </p>
           <button type="button" className="btn btn-primary" onClick={() => add()}>{t("Keep waiting")}</button>
         </>
       ) : state.kind === "error" && state.again !== undefined ? (

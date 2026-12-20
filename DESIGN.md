@@ -239,7 +239,7 @@ The values are the ones in `apps/web/src/styles.css`. Every `--fs-*` token but `
 - Ovis Hangul Mono, the terminal's Hangul, is D2Coding renamed, because D2Coding's license reserves its name.
 
 ### Line breaking
-- `apps/web/src/styles.css` sets line breaking on `body` by `<html lang>`: Korean is `word-break: keep-all`, Japanese and Chinese are `line-break: strict`, and English keeps the browser's defaults. Code, keys, the terminal and the text boxes reset it (`pre`, `code`, `kbd`, `samp`, `.xterm`, `.composer-text`, `.composer-measure`, `.terminal-input-text`), and a few rules set it again for their own text: the Korean message box and its placeholder in `apps/web/src/styles.css`, and rules in `PaneTerminal.css`, `Composer.css`, `BackgroundTasks.css`, `SettingsControls.css`, `PushHealthNotice.css` and `AddPcSheet.css`.
+- `apps/web/src/styles.css` sets line breaking on `body` by `<html lang>`: Korean is `word-break: keep-all`, Japanese and Chinese are `line-break: strict`, and English keeps the browser's defaults. Code, keys, the terminal and the text boxes reset it (`pre`, `code`, `kbd`, `samp`, `.xterm`, `.composer-text`, `.composer-measure`, `.terminal-input-text`), and a few rules set it again for their own text: the Korean message box and its placeholder in `apps/web/src/styles.css`, and rules in `PaneTerminal.css`, `Composer.css`, `BackgroundTasks.css`, `SettingsControls.css` and `PushHealthNotice.css`.
 
 ### Settings
 - Settings are saved in `localStorage["ovis:settings"]`, except those `apps/web/src/lib/settings.ts` keeps in keys of their own: the theme pair, the voice language, Enter sends, and every setting in `SEPARATE_STORAGE_KEYS` (the interface font among them).

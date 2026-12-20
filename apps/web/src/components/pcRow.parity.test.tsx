@@ -18,8 +18,7 @@ it("the accountless saved-PC list and the sidebar both keep the last answer duri
   const page = openPage("https://app.ovis.sh/");
   try {
     await page.render(<SettingsProvider><RelayShell state={{ kind: "list", devices: [device] }} scoped={false} iosTab={false} pcStatus={status}
-      onPair={noop} onRetry={noop} onCancel={noop} onBack={noop} onForget={noop} onUpdate={noop} onMatch={noop}
-      onCodeStart={noop} onCodeSubmit={noop} onCodeMatch={noop} /></SettingsProvider>);
+      onPair={noop} onRetry={noop} onCancel={noop} onBack={noop} onForget={noop} onUpdate={noop} /></SettingsProvider>);
     const glyph = `a[href="/s/${server_id}/"] .status-dot`;
     const saved = page.one(glyph).getAttribute("data-state");
     await page.render(<SettingsProvider><ShellPcs pcs={[{ server_id, name: device.name }]} status={status} accountOff={new Set()} recheck={noop} /></SettingsProvider>);

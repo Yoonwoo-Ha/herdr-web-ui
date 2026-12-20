@@ -139,7 +139,7 @@ export async function uiOtherPart(m: UiShared, s: UiSetup) {
   }
 
   if (part === "access") {
-    const secured = createServer({ distDir: runClientDir(), port: 0, hostname: "127.0.0.1", token: "browser-test-token", stateDir: join(root, "secured"), tailscaleOwner: null, tailnetPcs: { readStatus: async () => null }, sshCandidates: { sshDir: join(root, "no-ssh"), readStatus: async () => null } });
+    const secured = createServer({ distDir: runClientDir(), port: 0, hostname: "127.0.0.1", token: "browser-test-token", stateDir: join(root, "secured"), tailscaleOwner: null, sshCandidates: { sshDir: join(root, "no-ssh"), readStatus: async () => null } });
     releases.push(() => secured.stop());
     const securedOrigin = `http://127.0.0.1:${secured.port}`;
     const securedContext = await appContext(browser, { viewport: { width: 1280, height: 800 } });

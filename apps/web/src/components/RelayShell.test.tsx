@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, jest, mock } from "bun:test";
 import { act, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { openPage, reactProps, type Page } from "../lib/page.fixture.ts";
+import { openPage, type Page } from "../lib/page.fixture.ts";
 import type { MyPc } from "../lib/account/myPcs.ts";
-import { endPairCodeComposition, typePairCode } from "../lib/pairCodeInput.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { signInLink } from "./ConnectPhoneParts.tsx";
 import { keyIdGroups } from "./KeyId.tsx";
@@ -14,7 +13,7 @@ import * as UnconfirmedPcNoticesModule from "./UnconfirmedPcNotices.tsx";
 const EXPECTED = "0123456789abcdef0123456789abcdef";
 const RECEIVED = "01234567ffffcdef0123456789abeeee";
 const none = () => {};
-const props = (state: RelayShellProps["state"]): RelayShellProps => ({ state, scoped: true, iosTab: false, onPair: none, onRetry: none, onCancel: none, onBack: none, onForget: none, onUpdate: none, onMatch: none, onCodeStart: none, onCodeSubmit: none, onCodeMatch: none });
+const props = (state: RelayShellProps["state"]): RelayShellProps => ({ state, scoped: true, iosTab: false, onPair: none, onRetry: none, onCancel: none, onBack: none, onForget: none, onUpdate: none });
 let staticPage: Page | undefined;
 afterEach(async () => {
   const page = staticPage;
@@ -65,9 +64,9 @@ describe("the front page's account part", () => {
     const buttons = [...relay.matchAll(/<button type="button" class="([^"]+)"[^>]*>(?:<svg[\s\S]*?<\/svg>)?(Continue with [^<]+)</g)].map(([, kind, label]) => [kind!.split(/\s+/).filter((token) => token === "btn" || token === "account-provider").join(" "), label]);
     expect(buttons).toEqual([["btn account-provider", "Continue with GitHub"], ["btn account-provider", "Continue with Apple"]]);
     expect(relay.indexOf("Continue with Apple")).toBeLessThan(relay.indexOf("First time? Your account is made right away."));
-    // a browser has no scanner: the code instead, folded to one line
+    // a browser has no scanner: pasting a pairing link instead, folded to one line
     expect(ways(relay)).toEqual([]);
-    expect(relay).toMatch(/<button type="button" class="connect-address-link[^"]*" data-action="add-code" aria-expanded="false">Pair with a code<\/button>/);
+    expect(relay).toMatch(/<button type="button" class="connect-address-link[^"]*" data-action="add-link" aria-expanded="false">Paste pairing link<\/button>/);
     expect(html).not.toContain("Your PCs, anywhere.");
     expect(html).not.toContain("Sign in to your Ovis account");
     expect(html).not.toContain("Start without signing in");
@@ -187,16 +186,6 @@ describe("the front page's account part", () => {
     expect(text).not.toContain("Connected");
   });
 
-  it("asks for the number the new PC shows instead of showing one, and says so when it was wrong", () => {
-    const typed = render(props({ kind: "compare", name: "desk2", digits: "123456", confirmed: false, typed: true }));
-    expect(typed).toContain("Type the number desk2 shows");
-    expect(typed).not.toContain("123 456");
-    expect(typed).toContain('name="digits"');
-    const wrong = render(props({ kind: "compare", name: "desk2", digits: "", confirmed: false, typed: true, wrong: true }));
-    expect(wrong).toContain("That is not the number desk2 shows");
-    expect(wrong).not.toContain('name="digits"');
-  });
-
 });
 
 describe("the hosted front page", () => {
@@ -273,8 +262,6 @@ describe("the hosted front page", () => {
     };
     const all = <E extends Element = HTMLElement,>(selector: string, root: Element = document.body): E[] => [...root.querySelectorAll<E>(selector)];
     const element = <E extends Element = HTMLElement,>(selector: string, root?: Element): E => one(selector, all<E>(selector, root));
-    const dialogs = () => all('[role="dialog"]');
-    const dialog = () => one("dialogs", dialogs());
     const textOf = (node: Element): string => node.textContent ?? "";
     const shown = (node: Element): boolean => node.closest("[hidden]") === null;
     const buttons = (label: string) => all("button").filter((node) => textOf(node).trim() === label && shown(node));
@@ -302,10 +289,9 @@ describe("the hosted front page", () => {
       const backOf = () => all<HTMLButtonElement>('button.relay-step-back');
       const stepOf = () => all('div.relay-step-progress')[0]?.getAttribute("data-step") ?? null;
 
-      it("cancels the pairing from its round Back on the confirm, the comparison and the connection, each named for what it does", async () => {
+      it("cancels the pairing from its round Back on the confirm and the connection, each named for what it does", async () => {
         const steps: [RelayShellProps["state"], string, number][] = [
           [{ kind: "confirm", offer, account: "unlisted" }, "Back", 1],
-          [{ kind: "compare", name: "Desk", digits: "123456", confirmed: false }, "Back", 2],
           [{ kind: "connecting", name: "Desk", pairing: true }, "Cancel", 2],
           [{ kind: "connecting", name: "Desk", approved: true, pairing: true }, "Cancel", 3],
         ];
@@ -319,26 +305,6 @@ describe("the hosted front page", () => {
           expect(stepOf()).toBe(String(step));
           await browser.render(null);
         }
-      });
-
-      it("moves the focus to the heading when the press takes the focused button away", async () => {
-        const focused: string[] = [];
-        trackFocus(focused);
-        const draw = (confirmed: boolean) => createElement(SettingsProvider, { children: createElement(RelayShell, props({ kind: "compare", name: "Desk", digits: "123456", confirmed })) });
-        await browser.render(draw(false));
-        expect(focused).toEqual([]);
-        await browser.render(draw(true));
-        expect(focused).toEqual(["h1"]);
-        expect(textOf(element("h1"))).toBe("Approve if you see the same number");
-      });
-
-      it("drops the round Back once this phone confirmed the digits, leaving the comparison's own Cancel", async () => {
-        let cancelled = 0;
-        await mount({ ...props({ kind: "compare", name: "Desk", digits: "123456", confirmed: true }), onCancel: () => { cancelled++; } });
-        expect(backOf()).toEqual([]);
-        expect(stepOf()).toBe("2");
-        await act(async () => { button("Cancel").click(); });
-        expect(cancelled).toBe(1);
       });
 
       it("says the PC approved, on screen and to a screen reader, once the account steps go on", async () => {
@@ -378,55 +344,16 @@ describe("the hosted front page", () => {
       });
     });
 
-    it("goes on in the sheet over the PC's own page for the join it started: the link's question, the digits, and the sheet's own Step 4 of 4 ready phase; a plain visit keeps the screens", async () => {
-      const offer = { v: 1 as const, server_id: ids.mini, server_public_key: "k", relay: AP, name: "Mac mini" };
-      let paired = 0;
-      await mount({ ...props({ kind: "confirm", offer }), onPair: () => { paired += 1; }, sheetJoin: { mode: "new", server_id: ids.mini } });
-      expect(dialog().getAttribute("data-add-pc-phase")).toBe("confirm");
-      expect(all("h1")).toHaveLength(0);
-      await act(async () => { button("Pair").click(); });
-      expect(paired).toBe(1);
-      await browser.render(null);
-      const typed: (string | undefined)[] = [];
-      await mount({ ...props({ kind: "compare", name: "Mac mini", digits: "123456", confirmed: false, typed: true }), onMatch: (digits) => { typed.push(digits); }, sheetJoin: { mode: "new", server_id: ids.mini } });
-      expect(dialog().getAttribute("data-add-pc-phase")).toBe("compare");
-      const form = element<HTMLFormElement>("form", dialog());
-      await submit(form, "123 456");
-      expect(typed).toEqual(["123456"]);
-      await browser.render(null);
-      let openedPc = 0;
-      await mount({ ...props({ kind: "ready", name: "Mac mini", server_id: ids.mini }), onOpenPc: () => { openedPc += 1; }, sheetJoin: { mode: "new", server_id: ids.mini } });
-      expect(dialog().getAttribute("data-add-pc-mode")).toBe("new");
-      expect(dialog().getAttribute("data-add-pc-phase")).toBe("ready");
-      expect(all('div[role="progressbar"]', dialog()).map((n) => n.getAttribute("aria-valuenow"))).toEqual(["4"]);
-      expect(all("li", dialog()).map((n) => n.getAttribute("data-step"))).toEqual(["done", "done", "done", "done"]);
-      await act(async () => { button("Open PC").click(); });
-      expect(openedPc).toBe(1);
-      await browser.render(null);
-      await mount({ ...props({ kind: "confirm", offer }), sheetJoin: { mode: "join", server_id: ids.desk } });
-      expect(dialogs()).toHaveLength(0);
-      expect(textOf(element("h1"))).toBe("Pair with Mac mini?");
-    });
-
-    it("shows how the sheet's join failed in the sheet, with Try again, only for that PC, and suppresses raw close-code details in the RelayShell failure path", async () => {
+    it("suppresses raw close-code details in the RelayShell failure path and offers Forget this PC on identity-changed", async () => {
       let retried = 0;
       const offline = { kind: "failed", failure: "pc-offline", name: "Mac mini", detail: "The relay closed the connection (0)" } as const;
-      await mount({ ...props({ ...offline, server_id: ids.mini }), onRetry: () => { retried += 1; }, sheetJoin: { mode: "join", server_id: ids.mini } });
-      expect(dialog().getAttribute("data-add-pc-phase")).toBe("failed");
-      expect(textOf(dialog())).toContain("Off");
-      expect(textOf(dialog())).not.toContain("The relay closed the connection (0)");
-      await act(async () => { button("Try again").click(); });
+      await mount({ ...props({ ...offline, server_id: ids.mini }), onRetry: () => { retried += 1; } });
+      expect(textOf(element("h1"))).toBe("Off");
+      expect(textOf(document.body)).not.toContain("The relay closed the connection (0)");
+      await act(async () => { button("Check again").click(); });
       expect(retried).toBe(1);
       await browser.render(null);
-      for (const state of [{ ...offline, server_id: ids.desk }, offline]) {
-        await mount({ ...props(state), sheetJoin: { mode: "join", server_id: ids.mini } });
-        expect(dialogs()).toHaveLength(0);
-        expect(textOf(element("h1"))).toBe("Off");
-        expect(textOf(document.body)).not.toContain("The relay closed the connection (0)");
-        await browser.render(null);
-      }
-      await mount({ ...props({ kind: "failed", failure: "identity-changed", name: "Mac mini", detail: null, server_id: ids.mini }), sheetJoin: { mode: "join", server_id: ids.mini } });
-      expect(dialogs()).toHaveLength(0);
+      await mount(props({ kind: "failed", failure: "identity-changed", name: "Mac mini", detail: null, server_id: ids.mini }));
       expect(button("Forget this PC")).toBeDefined();
     });
 
@@ -446,18 +373,6 @@ describe("the hosted front page", () => {
       expect(title()).toBe("Add PC");
     };
     const rowTexts = () => all("li[data-pc-way]").filter(shown).map((node) => [node.getAttribute("data-pc-way"), textOf(node)] as const);
-    /** where there is no scanner, the code is one small line that opens its field in place; its Pair hands the code on */
-    const typeCode = async (code: string) => {
-      const line = action("add-code");
-      expect([line.classList.contains("connect-address-link"), line.getAttribute("aria-expanded")]).toEqual([true, "false"]);
-      expect(all<HTMLInputElement>('input[name="code"]')).toHaveLength(0);
-      await act(async () => { line.click(); });
-      const form = element<HTMLFormElement>("form[data-code-form]");
-      const field = reactProps(element<HTMLInputElement>("input", form));
-      expect([field.onInput, field.onCompositionEnd]).toEqual([typePairCode, endPairCodeComposition]);
-      expect(all<HTMLButtonElement>('button[type="submit"]', form).map(textOf)).toEqual(["Pair"]);
-      await submit(form, code);
-    };
     /** a wide screen (a desktop browser): My PCs and Add a PC side by side */
     /** the window's width as media queries read it, which a test can move across 1024 px as a rotation or a resize does */
     const screen = (() => {
@@ -555,108 +470,19 @@ describe("the hosted front page", () => {
       expect(opened).toEqual([link]);
     });
 
-    it("keeps an unfinished code when returning to My PCs and reopening Add PC", async () => {
-      const submitCode = mock(() => {});
-      await mount({ ...props({ kind: "list", devices: devices(), account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none, onCodeSubmit: submitCode });
-      await openAdd();
-      await act(async () => { action("add-code").click(); });
-      const field = () => element<HTMLInputElement>('input[name="code"]');
-      await browser.type(field(), "7K3Q");
-      await act(async () => { back()[0]!.click(); });
-      await openAdd();
-      expect(action("add-code").getAttribute("aria-expanded")).toBe("true");
-      expect(field().value).toBe("7K3Q");
-      expect(submitCode).not.toHaveBeenCalled();
-    });
-
-    for (const accounts of [true, false]) it(`switches a pending code lookup to paste in one tap ${accounts ? "signed out" : "without accounts"} and clears the link when switching back`, async () => {
-      const cancel = mock(() => {});
-      const draw = (shown: RelayShellProps) => browser.render(createElement(SettingsProvider, { children: createElement(RelayShell, shown) }));
-      const front: RelayShellProps = { ...props({ kind: "empty", account: accounts ? { kind: "signed-out", error: null } : null }), scoped: false,
-        ...(accounts ? { onSignIn: none } : {}), onCancel: cancel };
-      await mount(front);
-      await typeCode("ABCDE-12345");
-      await draw({ ...front, state: { kind: "code-looking" } });
-      await act(async () => { button("Paste pairing link").click(); });
-      expect(cancel).toHaveBeenCalledTimes(1);
-      const field = () => element<HTMLInputElement>("input");
-      expect(all('input[aria-label="Pairing link"]').filter(shown)).toHaveLength(1);
-      await browser.type(field(), "https://app.ovis.sh/");
-      await draw(front);
-      expect(field().value).toBe("https://app.ovis.sh/");
-      await act(async () => { button("Pair with a code").click(); });
-      expect(field().name).toBe("code");
-      await act(async () => { button("Paste pairing link").click(); });
-      expect(field().value).toBe("");
-    });
-
-    it("clears the pasted link on Back while Cancel is still reading saved PCs", async () => {
-      const cancel = mock(() => {});
-      const front: RelayShellProps = { ...props({ kind: "list", devices: devices(), account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none, onCancel: cancel };
-      const draw = (state: RelayShellProps["state"]) => browser.render(createElement(SettingsProvider, { children: createElement(RelayShell, { ...front, state }) }));
+    it("clears the pasted link when returning to My PCs and reopening Add PC", async () => {
+      const front: RelayShellProps = { ...props({ kind: "list", devices: devices(), account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none };
       await mount(front);
       await openAdd();
-      await typeCode("ABCDE-12345");
-      await draw({ kind: "code-looking" });
       await act(async () => { action("add-link").click(); });
       const field = () => element<HTMLInputElement>('input[aria-label="Pairing link"]');
       await browser.type(field(), "https://app.ovis.sh/");
       await act(async () => { back()[0]!.click(); });
       expect(view()).toBe("my-pcs");
-      expect(cancel).toHaveBeenCalledTimes(1);
-      await draw(front.state);
       await openAdd();
       expect(action("add-link").getAttribute("aria-expanded")).toBe("false");
       await act(async () => { action("add-link").click(); });
       expect(field().value).toBe("");
-    });
-
-    it("opens the code screen when a scan fails while the cancelled lookup is returning to the front page", async () => {
-      app([{ name: "CapacitorBarcodeScanner", methods: ["scanBarcode"] }], () => { throw new Error("no camera"); });
-      const start = mock(() => {});
-      const front: RelayShellProps = { ...props({ kind: "empty" }), scoped: false, onCodeStart: start };
-      const draw = (state: RelayShellProps["state"]) => browser.render(createElement(SettingsProvider, { children: createElement(RelayShell, { ...front, state }) }));
-      await mount(front);
-      await typeCode("ABCDE-12345");
-      await draw({ kind: "code-looking" });
-      await act(async () => { action("add-link").click(); });
-      await act(async () => { action("scan-qr").click(); });
-      expect(start).toHaveBeenCalledTimes(2);
-      await draw({ kind: "code-entry", failure: null });
-      expect(all('input[name="code"]').filter(shown)).toHaveLength(1);
-    });
-
-    it("keeps a code typed in the relay tab's folded field through its lookup and a failure to correct, and its Cancel clears it", async () => {
-      const calls: string[] = [];
-      const draw = (shown: RelayShellProps) => browser.render(createElement(SettingsProvider, { children: createElement(RelayShell, shown) }));
-      const front: RelayShellProps = { ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none,
-        onCodeStart: () => { calls.push("start"); }, onCodeSubmit: (code) => { calls.push(`submit ${code}`); }, onCancel: () => { calls.push("cancel"); void draw(front); } };
-      await mount(front);
-      await typeCode("ABCDE-1234");
-      expect(calls).toEqual(["start", "submit ABCDE-1234"]);
-      const field = () => element<HTMLInputElement>("form[data-code-form] input");
-      // the field keeps its own open state, which a field mounted again would have lost (closed): so it is the same field
-      const same = () => action("add-code").getAttribute("aria-expanded") === "true" && field() !== undefined;
-      // looking, then a failure the person can correct: the same field, still holding what was typed, on the same page
-      await draw({ ...front, state: { kind: "code-looking" } });
-      expect(same()).toBe(true);
-      expect(view()).toBe("add-pc");
-      expect(textOf(element("[data-code-form]"))).toContain("Looking for the PC…");
-      await draw({ ...front, state: { kind: "code-entry", failure: "not-a-code" } });
-      expect(view()).toBe("add-pc");
-      expect(same()).toBe(true);
-      expect(all('[role="alert"]').map(textOf)).toContain("A code has ten letters and digits, like 7K3QD-M2XHA.");
-      // its Cancel ends the code, which brings the tabs back with the field closed
-      await act(async () => { one("button", all<HTMLButtonElement>("button", element("[data-code-form]")).filter((node) => textOf(node) === "Cancel")).click(); });
-      expect(calls.at(-1)).toBe("cancel");
-      expect(title()).toBe("Connect a PC");
-      expect(all("[data-code-form]")).toHaveLength(0);
-      // a code found goes on to its own screen; back on the front page, the field is closed
-      await typeCode("ABCDE-12345");
-      await draw({ ...front, state: { kind: "code-compare", offer: { v: 1, server_id: ids.mini, server_public_key: "k", relay: AP, code: "ABCDE-12345", name: "Mac mini" } } });
-      expect(all("h1").map(textOf)).toEqual(["Does Mac mini's screen show this ID?"]);
-      await draw(front);
-      expect(all("[data-code-form]")).toHaveLength(0);
     });
 
     it("reads the account's PCs again when a notice changed them (a PC confirmed or removed), so Your PCs shows it at once", async () => {
@@ -665,31 +491,6 @@ describe("the hosted front page", () => {
       expect(refreshed).toBe(0);
       await act(async () => { browser.window.dispatchEvent(new browser.window.Event("ovis:account-pcs-changed")); });
       expect(refreshed).toBe(1);
-    });
-
-    it("pairs with a code from Add PC's relay tab, signed in with no PC: the lookup in the field, the PC it found in the pairing dialog, over the tabs it closes back to", async () => {
-      const calls: string[] = [];
-      const draw = (shown: RelayShellProps) => browser.render(createElement(SettingsProvider, { children: createElement(RelayShell, shown) }));
-      const shown: RelayShellProps = { ...props({ kind: "empty", account: { kind: "signed-in", provider: "google", error: null, pcs: [] } }), scoped: false, onSignIn: none,
-        onCodeStart: () => { calls.push("start"); }, onCodeSubmit: (code: string) => { calls.push(`submit ${code}`); }, onCancel: () => { calls.push("cancel"); void draw(shown); } };
-      await mount(shown);
-      await openAdd();
-      expect(panel()).toBe("relay");
-      // what to do on the PC comes first, the code under it
-      const relayText = textOf(element('[data-tab-panel="relay"]'));
-      expect(relayText.indexOf("Turn on Ovis on the PC and sign in with the same account.")).toBe(0);
-      expect(relayText).toContain("Pair with a code");
-      await typeCode("ABCDE-12345");
-      expect(calls).toEqual(["start", "submit ABCDE-12345"]);
-      await draw({ ...shown, state: { kind: "code-looking" } });
-      expect(dialogs()).toHaveLength(0);
-      await draw({ ...shown, state: { kind: "code-compare", offer: { v: 1, server_id: ids.mini, server_public_key: "k", relay: AP, code: "ABCDE-12345", name: "Mac mini" } } });
-      expect(dialog().getAttribute("data-pair-dialog")).toBe("compare");
-      await act(async () => { button("Cancel").click(); });
-      expect(calls.at(-1)).toBe("cancel");
-      expect(dialogs()).toHaveLength(0);
-      expect(view()).toBe("add-pc");
-      expect(all("[data-code-form]")).toHaveLength(0);
     });
 
     it("opens an account with no PC yet on My PCs' empty state, whose Add PC opens the tabs and comes back to it", async () => {
@@ -871,22 +672,6 @@ describe("the hosted front page", () => {
       expect(status()).toEqual([]);
     });
 
-    it("says it is opening a PC scanned on the plain wait and on a removed PC's screen too", async () => {
-      app([{ name: "HerdrShell", methods: ["open", "cancelOpen"] }, { name: "CapacitorBarcodeScanner", methods: ["scanBarcode"] }], async method => {
-        if (method === "scanBarcode") return { ScanResult: "https://desk.tail1e211e.ts.net" };
-        if (method === "open") return await new Promise(() => {});
-        return {};
-      });
-      for (const screen of [{ ...props({ kind: "connecting", name: "Mac", pairing: true }), sheetJoin: { mode: "join" as const, server_id: ids.mini }, launchJoin: true },
-        { ...props({ kind: "failed", failure: "revoked", name: "Mac", detail: null, server_id: ids.mini }), signedIn: true, onAskAgain: none }]) {
-        await mount(screen);
-        await act(async () => { action("approval-wait-qr").click(); });
-        await act(async () => { await Promise.resolve(); });
-        expect(all("[data-opening]").map(textOf)).toEqual(["Opening desk.tail1e211e.ts.net…Cancel"]);
-        await browser.render(null);
-      }
-    });
-
     it("explains why the phone app could not open a PC from the app's reason, the Tailscale hint for a tailnet one, and tells of an SSH PC whose address another app took", async () => {
       app([{ name: "HerdrShell", methods: ["getState", "open"] }], method => {
         if (method === "getState") return { saved: ["https://desk.tail1e211e.ts.net"], names: {}, kind: "ssh-port", failure: "127.0.0.1:41234" };
@@ -1008,7 +793,7 @@ describe("the hosted front page", () => {
         });
       };
 
-      for (const action of ["keep open", "Paste pairing link", "Pair with a code", "Back", "Back from a bookmarked link", "invalid replacement", "edit without resubmitting"]) {
+      for (const action of ["keep open", "Paste pairing link", "Back", "Back from a bookmarked link", "invalid replacement", "edit without resubmitting"]) {
         it(`only opens a pasted pairing link still current when the network answers (${action})`, async () => {
           const { asks, restore } = heldAsks();
           const opened: string[] = [];
@@ -1046,7 +831,7 @@ describe("the hosted front page", () => {
         });
       }
 
-      for (const next of ["keep scan", "Paste pairing link", "Pair with a code", "Back"]) {
+      for (const next of ["keep scan", "Paste pairing link", "Back"]) {
         it(`only opens a scanned pairing link still current when the network answers (${next})`, async () => {
           const link = `https://app.ovis.sh/s/${ids.mini}/#offer=abc`;
           const opened: string[] = [];
@@ -1267,17 +1052,17 @@ describe("the hosted front page", () => {
       expect(pushed).toHaveLength(2);
     });
 
-    it("offers QR, code and link in the phone app, signed out and signed in, all held while a sign-in is under way", async () => {
+    it("offers QR and link in the phone app, signed out and signed in, both held while a sign-in is under way", async () => {
       app([{ name: "CapacitorBarcodeScanner", methods: ["scanBarcode"] }], () => ({}));
-      const ways = () => [action("scan-qr"), action("add-code"), action("add-link")].map((node) => [node.getAttribute("data-action"), node.disabled === true]);
+      const ways = () => [action("scan-qr"), action("add-link")].map((node) => [node.getAttribute("data-action"), node.disabled === true]);
       await mount(signedOutPage());
-      expect(ways()).toEqual([["scan-qr", false], ["add-code", false], ["add-link", false]]);
+      expect(ways()).toEqual([["scan-qr", false], ["add-link", false]]);
       await browser.render(createElement(SettingsProvider, { children: createElement(RelayShell, { ...props({ kind: "empty", account: { kind: "signing-in", provider: "google" } }), scoped: false, onSignIn: none }) }));
-      expect(ways()).toEqual([["scan-qr", true], ["add-code", true], ["add-link", true]]);
+      expect(ways()).toEqual([["scan-qr", true], ["add-link", true]]);
       await browser.render(null);
       await mount(googlePage());
       await openAdd();
-      expect(ways()).toEqual([["scan-qr", false], ["add-code", false], ["add-link", false]]);
+      expect(ways()).toEqual([["scan-qr", false], ["add-link", false]]);
     });
 
     it("offers Open Tailscale for a saved Tailscale PC while the phone app says Tailscale is off, instead of waiting for its open to fail", async () => {
@@ -1329,28 +1114,6 @@ describe("the hosted front page", () => {
       expect(called).not.toContain("HerdrShell.cancelOpen");
       await browser.render(null);
       expect(called.filter((call) => call === "HerdrShell.cancelOpen")).toHaveLength(1);
-    });
-
-    it("leaves the pairing dialog the top of the history when the window narrows again under it, and gives Add PC its entry once the dialog closes", async () => {
-      screen.install();
-      screen.set(false);
-      const pushed: unknown[] = [];
-      (window.history as unknown as { pushState: (state: unknown) => void }).pushState = (state) => { pushed.push(state); };
-      const draw = (shown_: RelayShellProps) => browser.render(createElement(SettingsProvider, { children: createElement(RelayShell, shown_) }));
-      const front: RelayShellProps = { ...props({ kind: "empty", account: { kind: "signed-in", provider: "google", error: null, pcs: [] } }), scoped: false, onSignIn: none, onCancel: () => { void draw(front); } };
-      await mount(front);
-      await openAdd();
-      expect(pushed).toHaveLength(1);
-      await act(async () => { screen.set(true); });
-      await typeCode("ABCDE-12345");
-      await draw({ ...front, state: { kind: "code-compare", offer: { v: 1, server_id: ids.mini, server_public_key: "k", relay: AP, code: "ABCDE-12345", name: "Mac mini" } } });
-      expect(dialog().getAttribute("data-pair-dialog")).toBe("compare");
-      await act(async () => { screen.set(false); });
-      expect(pushed).toHaveLength(1);
-      await act(async () => { button("Cancel").click(); });
-      expect(dialogs()).toHaveLength(0);
-      expect(view()).toBe("add-pc");
-      expect(pushed).toHaveLength(2);
     });
 
     it("goes back from My PCs to the relay PC the app keeps open while the person chooses, signed out with nothing saved in this browser", async () => {
@@ -1456,57 +1219,6 @@ describe("the hosted front page", () => {
       expect(asked()).toBe(3);
     });
 
-    it("ends a code's lookup when the person leaves it: folding its field, Add PC's Back, another tab, the comparison's Cancel or a sign-in, after which its result changes nothing", async () => {
-      const compare = { kind: "code-compare" as const, offer: { v: 1 as const, server_id: ids.mini, server_public_key: "k", relay: AP, code: "ABCDE-12345", name: "Mac mini" } };
-      // folding its field, Add PC's Back, another tab
-      const leave: (() => Promise<void>)[] = [
-        async () => { await act(async () => { action("add-code").click(); }); },
-        async () => { await act(async () => { back()[0]!.click(); }); },
-        async () => { await act(async () => { tab("tailscale").click(); }); },
-      ];
-      for (const go of leave) {
-        const calls: string[] = [];
-        const draw = (shown_: RelayShellProps) => browser.render(createElement(SettingsProvider, { children: createElement(RelayShell, shown_) }));
-        const page: RelayShellProps = { ...props({ kind: "empty", account: { kind: "signed-in", provider: "google", error: null, pcs: [] } }), scoped: false, onSignIn: none, onCancel: () => { calls.push("cancel"); } };
-        await mount(page);
-        await openAdd();
-        await typeCode("ABCDE-12345");
-        await draw({ ...page, state: { kind: "code-looking" } });
-        // the field is read-only while it looks
-        expect(element<HTMLInputElement>('input[name="code"]').readOnly).toBe(true);
-        await go();
-        expect(calls).toEqual(["cancel"]);
-        // the shell, cancelled, reads the front page again
-        await draw(page);
-        // a result that arrives after: nothing opens over the page
-        await draw({ ...page, state: compare });
-        expect(dialogs()).toHaveLength(0);
-        await draw(page);
-        await browser.render(null);
-      }
-      // the comparison's Cancel, while the front page the shell reads again is still on its way: the dialog stays closed
-      const calls: string[] = [];
-      const page: RelayShellProps = { ...props({ kind: "empty", account: { kind: "signed-in", provider: "google", error: null, pcs: [] } }), scoped: false, onSignIn: none, onCancel: () => { calls.push("cancel"); } };
-      await mount(page);
-      await openAdd();
-      await typeCode("ABCDE-12345");
-      await browser.render(createElement(SettingsProvider, { children: createElement(RelayShell, { ...page, state: compare }) }));
-      expect(dialog().getAttribute("data-pair-dialog")).toBe("compare");
-      await act(async () => { button("Cancel").click(); });
-      expect(calls).toEqual(["cancel"]);
-      expect(dialogs()).toHaveLength(0);
-      await browser.render(null);
-      // a sign-in started over a failed code ends the code first
-      const signed: string[] = [];
-      const out: RelayShellProps = { ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: () => { signed.push("sign-in"); }, onCancel: () => { signed.push("cancel"); } };
-      await mount(out);
-      await typeCode("x");
-      await browser.render(createElement(SettingsProvider, { children: createElement(RelayShell, { ...out, state: { kind: "code-entry", failure: "not-a-code" } }) }));
-      expect(element<HTMLInputElement>('input[name="code"]').readOnly).toBe(false);
-      await act(async () => { button("Continue with GitHub").click(); });
-      expect(signed).toEqual(["cancel", "sign-in"]);
-    });
-
     it("moves the focus to Add PC's title when Add PC opens it, never when the window narrows under it", async () => {
       screen.install();
       screen.set(false);
@@ -1610,8 +1322,8 @@ describe("the hosted front page", () => {
       await mount(page);
       expect(rowTexts().map(([way, text]) => [way, text.replace(/Forget$/, "")])).toEqual([["tailscale", "DeskTailscaledesk.tail1e211e.ts.net"], ["tailscale", "100.101.1.2:7317Tailscale"], ["address", "192.168.0.5:7317Address"]]);
       await openAdd();
-      // the code line too, beside the QR way: the PC offers both
-      expect(all<HTMLButtonElement>('button[data-action="add-code"]')).toHaveLength(1);
+      // the pairing link control too, beside the QR way: the PC offers both
+      expect(all<HTMLButtonElement>('button[data-action="add-link"]')).toHaveLength(1);
       await act(async () => { action("scan-qr").click(); });
       expect(assigned).toEqual([`https://app.ovis.sh/s/${ids.mini}/#offer=abc`]);
       await act(async () => { tab("tailscale").click(); });
@@ -1703,7 +1415,7 @@ describe("the hosted front page", () => {
       expect(called.some((line) => line.startsWith("OvisSsh."))).toBe(false);
     });
 
-    it("opens Add PC itself when asked by its address (/#add), types a code there signed out, and goes back to the PC it came from", async () => {
+    it("opens Add PC itself when asked by its address (/#add), signed out, and goes back to the PC it came from", async () => {
       (window.location as { hash?: string }).hash = "#add";
       const went: string[] = [];
       (window.history as { back: () => void }).back = () => { went.push("back"); };
@@ -1712,26 +1424,8 @@ describe("the hosted front page", () => {
       await mount(shown);
       expect(view()).toBe("add-pc");
       expect(back()).toHaveLength(1);
-      await typeCode("ABCDE-12345");
-      // the lookup and a failure stay in Add PC's own field
-      await browser.render(createElement(SettingsProvider, { children: createElement(RelayShell, { ...shown, state: { kind: "code-entry", failure: "no-pc" } }) }));
-      expect(view()).toBe("add-pc");
-      expect(all<HTMLInputElement>('input[name="code"]')).toHaveLength(1);
-      // Cancel: back on Add PC, whose Back goes back to the PC page, not to a list of PCs to pick from
-      await browser.render(createElement(SettingsProvider, { children: createElement(RelayShell, shown) }));
-      expect(view()).toBe("add-pc");
       await act(async () => { back()[0]!.click(); });
       expect(went).toEqual(["back"]);
-    });
-
-    it("takes a code typed in /#add's Add PC on to the pairing dialog once it found its PC, signed in too", async () => {
-      (window.location as { hash?: string }).hash = "#add";
-      const shown = { ...signedIn(four()), addEntry: true };
-      await mount(shown);
-      expect(view()).toBe("add-pc");
-      await typeCode("ABCDE-12345");
-      await browser.render(createElement(SettingsProvider, { children: createElement(RelayShell, { ...shown, state: { kind: "code-compare", offer: { v: 1, server_id: ids.mini, server_public_key: "k", relay: AP, code: "ABCDE-12345", name: "Mac mini" } } }) }));
-      expect(dialog().getAttribute("data-pair-dialog")).toBe("compare");
     });
 
     it("opens no list of PCs to pick from on /#add, signed in: Add PC's Back goes back to the PC it was opened from, the mark serving that opening alone", async () => {
@@ -2102,7 +1796,7 @@ describe("the hosted front page", () => {
       const at = (words: string) => relay.indexOf(words);
       expect(at("Reach your PCs from anywhere with your Ovis account")).toBeGreaterThanOrEqual(0);
       expect(at("Reach your PCs from anywhere with your Ovis account")).toBeLessThan(at("Continue with GitHub"));
-      expect(at("Tailscale and SSH need no sign-in.")).toBeGreaterThan(at("Pair with a code"));
+      expect(at("Tailscale and SSH need no sign-in.")).toBeGreaterThan(at("Paste pairing link"));
       await browser.render(null);
       // signed in, neither: there is no sign-in to explain
       await mount(signedIn(four()));
@@ -2168,33 +1862,6 @@ describe("a key that is not the PC's", () => {
   });
 });
 
-describe("pairing with a typed code", () => {
-  it("shows every group of the ID a code found before anything is paired", () => {
-    const html = render(props({ kind: "code-compare", offer: { v: 1, server_id: EXPECTED, server_public_key: "k", relay: "wss://relay.example", code: "123456", name: "Desk" } }));
-    for (const group of keyIdGroups(EXPECTED)) expect(html).toContain(`>${group}<`);
-    expect(html).toContain("It matches");
-    expect(html).toContain('data-relay-state="code-compare"');
-  });
-
-  it("keeps the code in its field only, names the current path without legacy parentheticals, and says why the last one gave no PC", () => {
-    const html = render(props({ kind: "code-entry", failure: "no-pc" }));
-    expect(html).toMatch(/<input[^>]*name="code"/);
-    expect(html).not.toMatch(/<input[^>]*name="code"[^>]*value=/);
-    expect(html).toContain("Settings → PCs &amp; devices");
-    expect(html).not.toContain("older Ovis");
-    expect(html).toContain("No PC shows this code");
-  });
-});
-
-describe("a pairing's step frame", () => {
-  it("shows a typed comparison's waiting card without digits, which only the PC holds", () => {
-    const html = render(props({ kind: "compare", name: "Desk", digits: "", confirmed: true, typed: true }));
-    expect(html).toContain("Approve on the PC if it shows the same number");
-    expect(html).not.toContain("relay-shell-digits");
-    expect(html).toContain("Approve this device on Desk within 90 seconds to finish.");
-  });
-});
-
 describe("Back from Add a PC opened by its address", () => {
   const history = () => { const calls: string[] = []; return { calls, back: () => { calls.push("back"); }, replaceState: (_state: unknown, _title: string, url?: string | URL | null) => { calls.push(`replace ${String(url)}`); } }; };
   it("goes back to the PC page that opened it, and otherwise stays, dropping #add", () => {
@@ -2206,32 +1873,6 @@ describe("Back from Add a PC opened by its address", () => {
     leaveAddEntry(null, linked);
     expect(linked.calls).toEqual(["replace /"]);
   });
-});
-
-describe("#16: the one plain screen a phone waits on after its sign-in", () => {
-  const id = "a".repeat(32);
-  const noTabsNoList = (html: string): void => {
-    expect(shownOf(html)).not.toContain("data-tab=");
-    expect(html).not.toContain("New PC added to your account");
-    expect(html).not.toContain("Needs approval");
-    expect(html).not.toContain("add-pc-sheet");
-  };
-
-  it("names the PC and what to press there while the join a launch asked waits, with the number when it shows one", () => {
-    const waiting = render({ ...props({ kind: "connecting", name: "Mac", pairing: true }), sheetJoin: { mode: "join", server_id: id }, launchJoin: true });
-    expect(waiting).toContain('data-approval-wait="pc"');
-    expect(waiting).toContain("Press [Approve] on Mac");
-    expect(waiting).toContain("Or pair with a code");
-    noTabsNoList(waiting);
-    const first = render({ ...props({ kind: "compare", name: "Mac", digits: "123456", confirmed: true, alone: true, approveOn: "mac" }), sheetJoin: { mode: "join", server_id: id }, launchJoin: true });
-    expect(first).toContain("Press [Approve] on Mac");
-    expect(first).toContain("123 456");
-    // a PC that already has a member asks for the number typed on its own window
-    const typed = render({ ...props({ kind: "compare", name: "Mac", digits: "123456", confirmed: true, alone: true }), sheetJoin: { mode: "join", server_id: id }, launchJoin: true });
-    expect(typed).toContain("Type this number on Mac");
-    expect(typed).toContain("123 456");
-  });
-
 });
 
 describe("#16 sweep, folded into My PCs: a signed-in front page with nothing on or nothing yet is My PCs, never a page of its own", () => {
@@ -2263,53 +1904,10 @@ describe("#16 sweep, folded into My PCs: a signed-in front page with nothing on 
     expect(html).toContain("No PC is online");
   });
 
-  it("5, 9: the join a launch asked ends in one line: declined or removed with Ask again, the PC off with Check again", () => {
-    const failed = (failure: string) => render({ ...props({ kind: "failed", failure, name: "Mac", detail: null, server_id: id } as RelayShellProps["state"]), sheetJoin: { mode: "join", server_id: id }, launchJoin: true });
-    const declined = failed("pair-declined");
-    expect(plain(declined)).toBe("declined");
-    expect(declined).toContain("Not approved. Ask again, then press [Approve] on Mac.");
-    expect(declined).toContain('data-action="ask-again"');
-    const unanswered = failed("pair-unanswered");
-    expect(plain(unanswered)).toBe("unanswered");
-    expect(unanswered).toContain("No answer from Mac");
-    expect(unanswered).toContain('data-action="ask-again"');
-    expect(unanswered).not.toContain("Not approved");
-    const removed = failed("revoked");
-    expect(plain(removed)).toBe("removed");
-    expect(removed).toContain("This device was removed from Mac");
-    expect(removed).toContain('data-action="ask-again"');
-    // refused before anybody was asked (a PC in no account yet, one paused after too many tries): nobody declined it
-    const refused = failed("pair-unavailable");
-    expect(plain(refused)).toBe("refused");
-    expect(refused).toContain("Mac cannot take this device yet");
-    expect(refused).toContain('data-action="ask-again"');
-    expect(refused).not.toContain("Not approved");
-    expect(refused).not.toContain("[Approve]");
-    const off = failed("pc-offline");
-    expect(plain(off)).toBe("off");
-    expect(off).toContain('data-action="check-again"');
-  });
-
-  it("9: a signed-in device removed from a PC it had opened says so in one line, with Ask again", () => {
-    const html = render({ ...props({ kind: "failed", failure: "revoked", name: "Mac", detail: null, server_id: id }), signedIn: true, onAskAgain: none });
-    expect(plain(html)).toBe("removed");
-    expect(html).toContain('data-action="ask-again"');
-  });
-
-  it("a device the PC removed sees one screen with its way back to the PC's approval, before and after a sign-out is known", () => {
-    // by the account's key: Ask again asks the PC to approve a join, whether this page still thinks it is signed in or not
-    const byAccount = props({ kind: "failed", failure: "revoked", accountSignIn: true, name: "Mac", detail: null, server_id: id });
-    const signedOut = render({ ...byAccount, signedIn: false, onAskAgain: none });
-    expect(render({ ...byAccount, signedIn: true, onAskAgain: none })).toBe(signedOut);
-    expect(plain(signedOut)).toBe("removed");
-    expect(signedOut).toContain("This device was removed from Mac");
-    expect(signedOut).toContain("Ask again, then press [Approve] on Mac.");
-    expect(signedOut).toContain('data-action="ask-again"');
-    // a pairing on a device with no sign-in has no join to ask: the same words, and its way back is a new QR code on the PC
-    const paired = render({ ...props({ kind: "failed", failure: "revoked", name: "Mac", detail: null, server_id: id }), signedIn: false, onAskAgain: none });
+  it("says a device removed from a PC must scan a new QR code on the PC to pair again", () => {
+    const paired = render(props({ kind: "failed", failure: "revoked", name: "Mac", detail: null, server_id: id }));
     expect(paired).toContain(">This device was removed from Mac</h1>");
     expect(paired).toContain("To pair again, scan a new QR code on the PC.");
     expect(paired).toMatch(/<button[^>]*>Back<\/button>/);
-    expect(paired).not.toContain('data-action="ask-again"');
   });
 });

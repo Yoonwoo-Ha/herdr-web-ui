@@ -33,7 +33,7 @@ import type { AccountSession } from "../../../../../packages/account/store.ts";
  * - `refused`: anything else, the attempt given up or the sign-in changed included.
  */
 export type SshAddOutcome = "added" | "already" | "added-unchecked" | "already-unchecked" | "added-unanswered" | "already-unanswered"
-  | "not-online" | "relay-off" | "maybe" | "other-account" | "number" | "sign-in-again" | "account-changed" | "disconnected" | "refused";
+  | "not-online" | "relay-off" | "maybe" | "other-account" | "no-two-step" | "sign-in-again" | "account-changed" | "disconnected" | "refused";
 
 /**
  * What this PC said of the take: that PC's relay as it answered (null: not said; `unanswered`: the take's answer was lost and
@@ -156,7 +156,7 @@ async function adding(service: AccountService, job: { readonly id: string; reado
     if (!options.running()) return "refused";
     await directory.admitPc(target.server_id);
   } catch (error) {
-    if (error instanceof AccountServiceError && error.code === "two_step_required") return "number";
+    if (error instanceof AccountServiceError && error.code === "two_step_required") return "no-two-step";
     if (error instanceof AccountServiceError && (error.code === "session_not_fresh" || error.code === "own_sign_in_required")) return "sign-in-again";
     console.warn("Ovis: the account service did not admit that PC", error instanceof AccountServiceError ? error.code : error instanceof Error ? error.name : error);
     return "refused";

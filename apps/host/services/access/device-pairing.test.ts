@@ -139,7 +139,7 @@ describe("guesses per code", () => {
 
 describe("relay failures per path", () => {
   it("holds a path for ten minutes after twenty failures in the window, and no other path", () => {
-    for (const path of ["code", "account", "vouched", "lan"] as const) {
+    for (const path of ["code", "lan"] as const) {
       const { store } = plain();
       for (let i = 0; i < 19; i++) store.noteRelayFailure(path, 1000 + i);
       expect(() => store.assertRelayPairing(path, 1100)).not.toThrow();
@@ -148,7 +148,7 @@ describe("relay failures per path", () => {
       expect([held instanceof PairingRateLimitedError, held.retryAfter]).toEqual([true, 600]);
       expect((thrown(() => store.assertRelayPairing(path, 1019 + WINDOW - 1)) as PairingRateLimitedError).retryAfter).toBe(1);
       expect(() => store.assertRelayPairing(path, 1019 + WINDOW)).not.toThrow();
-      for (const other of (["code", "account", "vouched", "lan"] as const).filter(each => each !== path)) {
+      for (const other of (["code", "lan"] as const).filter(each => each !== path)) {
         expect(() => store.assertRelayPairing(other, 1100)).not.toThrow();
       }
     }
@@ -163,7 +163,7 @@ describe("relay failures per path", () => {
     expect(() => store.assertRelayPairing("code", WINDOW)).not.toThrow();
     store.noteRelayFailure(undefined, WINDOW);
     expect(() => store.assertRelayPairing("code", WINDOW)).toThrow(PairingRateLimitedError);
-    expect(() => store.assertRelayPairing("account", WINDOW)).not.toThrow();
+    expect(() => store.assertRelayPairing("lan", WINDOW)).not.toThrow();
   });
 });
 
@@ -171,11 +171,9 @@ describe("a code's ten minutes", () => {
   it("ends on the wall clock and stays ended when that clock goes back", () => {
     const { store } = plain();
     const started = store.startPairing(1000);
-    const id = store.pairingId()!;
     expect(store.activePairing(1000 + TEN_MINUTES)).toEqual(started);
-    expect(store.codeLive(id, 1000 + TEN_MINUTES)).toBe(true);
     expect(store.activePairing(1001 + TEN_MINUTES)).toBeNull();
-    expect([store.activePairing(1000), store.codeLive(id, 1000)]).toEqual([null, false]);
+    expect(store.activePairing(1000)).toBeNull();
     expect(store.pair(started.code, "Late", "drive", 1000)).toBeNull();
     expect(store.pairingId()).toBeNull();
   });
@@ -188,7 +186,6 @@ describe("a code's ten minutes", () => {
     expect(store.activePairing(now)).toEqual(started);
     clock.advance(1);
     expect(store.activePairing(now)).toBeNull();
-    expect(store.codeLive(store.pairingId()!, now)).toBe(false);
     expect(store.pair(started.code, "Late", "drive", now)).toBeNull();
   });
 

@@ -7,18 +7,6 @@
  */
 import { applyThemeEntry, savedMarkdownStyle, savedThemeEntry, SETTINGS_STORAGE_KEY } from "./lib/themeBoot.ts";
 import { preloadDictionary } from "./lib/i18n/language.ts";
-import { regionalAppReady, regionalAppUrl } from "../../../packages/protocol/relay-regions.ts";
-
-// a pairing link for a regional relay opens on the app's copy beside it once that copy answers with
-// this build, while this host is still sending the bundle; not once the app took the offer off the
-// address (apps/web/src/lib/relay/boot.ts), which means it started pairing here
-const regional = regionalAppUrl(window.location, "Capacitor" in window);
-if (regional !== null) {
-  const offer = window.location.hash;
-  void regionalAppReady(new URL(regional).origin).then((ready) => {
-    if (ready && window.location.hash === offer) window.location.replace(regional);
-  });
-}
 
 const root = document.documentElement;
 const entry = savedThemeEntry(() => window.localStorage);

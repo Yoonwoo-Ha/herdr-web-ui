@@ -67,14 +67,14 @@ describe("OVIS_APP_NAME", () => {
   });
 
   it("frames the other ports of the request's own host and no other host", () => {
-    expect(contentSecurityPolicy("http://100.123.228.51:7317")).toContain("frame-src 'self' http://100.123.228.51:* https://100.123.228.51:*;");
-    expect(contentSecurityPolicy("https://pc.tailnet.ts.net")).toContain("frame-src 'self' http://pc.tailnet.ts.net:* https://pc.tailnet.ts.net:*;");
-    expect(contentSecurityPolicy("http://[::1]:7317")).toContain("frame-src 'self' http://[::1]:* https://[::1]:*;");
-    expect(contentSecurityPolicy("http://100.123.228.51:7317").replace(/ http:\/\/\S+ https:\/\/\S+;/, ";")).toBe(contentSecurityPolicy());
+    expect(contentSecurityPolicy("http://100.123.228.51:7317")).toContain("frame-src 'self' http://100.123.228.51:* https://100.123.228.51:* blob:;");
+    expect(contentSecurityPolicy("https://pc.tailnet.ts.net")).toContain("frame-src 'self' http://pc.tailnet.ts.net:* https://pc.tailnet.ts.net:* blob:;");
+    expect(contentSecurityPolicy("http://[::1]:7317")).toContain("frame-src 'self' http://[::1]:* https://[::1]:* blob:;");
+    expect(contentSecurityPolicy("http://100.123.228.51:7317").replace(/ http:\/\/\S+ https:\/\/\S+/, "")).toBe(contentSecurityPolicy());
   });
 
-  it("keeps frame-src to itself without an origin or with a host that is no host name", () => {
-    expect(contentSecurityPolicy()).toContain("frame-src 'self';");
+  it("keeps frame-src to itself (and blob: while the account service is enabled) without an origin or with a host that is no host name", () => {
+    expect(contentSecurityPolicy()).toContain("frame-src 'self' blob:;");
     expect(contentSecurityPolicy("not a url")).toBe(contentSecurityPolicy());
     expect(contentSecurityPolicy("http://a_b;script-src *")).toBe(contentSecurityPolicy());
     expect(CONTENT_SECURITY_POLICY).toContain("frame-src 'self';");
@@ -115,24 +115,32 @@ describe("the hosted shell's policy", () => {
 
 describe("the PC's own pages and the account service", () => {
   const connect = () => contentSecurityPolicy().split("; ").find((directive) => directive.startsWith("connect-src "));
+  const frame = () => contentSecurityPolicy().split("; ").find((directive) => directive.startsWith("frame-src "));
   const saved = process.env["OVIS_ACCOUNT_SERVICE_URL"];
   const restore = () => { if (saved === undefined) delete process.env["OVIS_ACCOUNT_SERVICE_URL"]; else process.env["OVIS_ACCOUNT_SERVICE_URL"] = saved; };
 
-  it("allows the account and browser relay origins only while the account service is enabled", () => {
+  it("allows browser relay origins even when the account service is off, and allows the account origin only when enabled", () => {
     const prior = process.env["OVIS_RELAY_URL"];
     try {
       delete process.env["OVIS_ACCOUNT_SERVICE_URL"];
       delete process.env["OVIS_RELAY_URL"];
       expect(connect()).toBe("connect-src 'self' https://account.ovis.sh wss://relay.ovis.sh wss://relay-ap.ovis.sh");
+      expect(frame()).toBe("frame-src 'self' blob:");
       process.env["OVIS_RELAY_URL"] = "wss://relay.example.com:8443";
       expect(connect()).toEndWith(" wss://relay.example.com:8443");
       process.env["OVIS_RELAY_URL"] = "wss://*.example.com";
       process.env["OVIS_ACCOUNT_SERVICE_URL"] = "https://account.example.com/some/path";
       expect(connect()).toBe("connect-src 'self' https://account.example.com wss://relay.ovis.sh wss://relay-ap.ovis.sh");
+      expect(frame()).toBe("frame-src 'self' blob:");
       process.env["OVIS_ACCOUNT_SERVICE_URL"] = "off";
-      expect(connect()).toBe("connect-src 'self'");
+      expect(connect()).toBe("connect-src 'self' wss://relay.ovis.sh wss://relay-ap.ovis.sh");
+      expect(frame()).toBe("frame-src 'self'");
+      process.env["OVIS_RELAY_URL"] = "wss://relay.example.com:8443";
+      expect(connect()).toBe("connect-src 'self' wss://relay.ovis.sh wss://relay-ap.ovis.sh wss://relay.example.com:8443");
+      delete process.env["OVIS_RELAY_URL"];
       process.env["OVIS_ACCOUNT_SERVICE_URL"] = "http://127.0.0.1:8787";
-      expect(connect()).toBe("connect-src 'self'");
+      expect(connect()).toBe("connect-src 'self' wss://relay.ovis.sh wss://relay-ap.ovis.sh");
+      expect(frame()).toBe("frame-src 'self'");
       expect(accountServiceOrigin("https://bad host")).toBeNull();
     } finally {
       restore();

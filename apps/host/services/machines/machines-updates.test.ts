@@ -11,7 +11,7 @@ import type { PushService } from "../notify/push-payload.ts";
 import { appBuild } from "../updates/app-revision.ts";
 import { CHANGED_OFFER, MachineActionRequired } from "./machine-setup.ts";
 import { MachineManager } from "./machines.ts";
-import { ADDRESS_PC_UPDATES, DEFAULT_SESSION_ONLY, HC_MACHINE_MANAGED, INSTALL_FROM_CARD, NOT_BRIDGE_APPROVED, NOT_CONNECT_APPROVED, PcUpdateRefused, RELAY_PC_UPDATES, type JobState, type Runtime } from "./machines-parts.ts";
+import { ADDRESS_PC_UPDATES, DEFAULT_SESSION_ONLY, HC_MACHINE_MANAGED, INSTALL_FROM_CARD, NOT_BRIDGE_APPROVED, NOT_CONNECT_APPROVED, PcUpdateRefused, type JobState, type Runtime } from "./machines-parts.ts";
 import { appRelease } from "./pc-install.ts";
 import { cancelledWords } from "./pc-update.ts";
 
@@ -85,25 +85,25 @@ describe("updateOffer: what each PC is offered", () => {
     const core = add("core", { kind: "hc", state: "connected" }, { ownOffer: offered() });
     const bare = add("bare", { kind: "ssh", state: "connected" });
     const lab = add("lab", { kind: "ssh", state: "connected" }, { ownOffer: offered(), offerRevision: R("a") });
-    const relay = add("relay", { kind: "relay", state: "connected" }, { ownOffer: offered() });
+    const address = add("address", { kind: "address", address: "https://pc.invalid:7317", state: "connected" }, { ownOffer: offered() });
     expect(inside.updateOffer(off)).toBeNull();
     expect(inside.updateOffer(core)).toBeNull();
     expect(inside.updateOffer(bare)).toBeNull();
     expect(inside.updateOffer(lab)).toEqual({ ...offered(), revision: R("a") });
-    expect(inside.updateOffer(relay)).toEqual({ ...offered(), revision: null });
+    expect(inside.updateOffer(address)).toEqual({ ...offered(), revision: null });
     const listed = manager.list();
     expect(listed.find((m) => m.id === "lab")?.ovis_update).toEqual({ ...offered(), revision: R("a") });
     expect(listed.find((m) => m.id === "core")?.ovis_update).toBeUndefined();
   });
 
-  it("refuses a connected SSH PC a release newer than this app or one without a version, not a relay PC", () => {
+  it("refuses a connected SSH PC a release newer than this app or one without a version, not an address PC", () => {
     const { inside, add } = fixture();
     const newer = add("newer", { kind: "ssh", state: "connected" }, { ownOffer: offered({ latest_version: "0.6.0" }) });
     const unnamed = add("unnamed", { kind: "ssh", state: "connected" }, { ownOffer: offered({ latest_version: null }) });
-    const relay = add("relay", { kind: "relay", state: "connected" }, { ownOffer: offered({ latest_version: "0.6.0" }) });
+    const address = add("address", { kind: "address", address: "https://pc.invalid:7317", state: "connected" }, { ownOffer: offered({ latest_version: "0.6.0" }) });
     expect(inside.updateOffer(newer)).toMatchObject({ how: "own", updatable: false, reason: expect.stringMatching(NEWER) });
     expect(inside.updateOffer(unnamed)).toMatchObject({ updatable: false, reason: expect.stringContaining("does not tell its version") });
-    expect(inside.updateOffer(relay)).toMatchObject({ updatable: true, reason: null });
+    expect(inside.updateOffer(address)).toMatchObject({ updatable: true, reason: null });
   });
 
   it("offers a disconnected SSH PC its own Ovis's update, at the release its last connect read", () => {
@@ -151,7 +151,6 @@ describe("updateOffer: what each PC is offered", () => {
     const { inside, add } = fixture();
     expect(inside.updateOffer(add("a", { kind: "ssh" }))).toBeNull();
     expect(inside.updateOffer(add("b", { kind: "ssh", action_required: "connect" }))).toBeNull();
-    expect(inside.updateOffer(add("c", { kind: "relay" }, { ownOffer: offered() }))).toBeNull();
     expect(inside.updateOffer(add("d", { kind: "address", address: "https://pc.invalid:7317" }, { ownOffer: offered() }))).toBeNull();
     expect(inside.updateOffer(add("e", { kind: "ssh", state: "connected", action_required: "update_bridge" }))).toBeNull();
   });
@@ -182,10 +181,10 @@ describe("watchOwnOffer: the offer a PC's own Ovis makes", () => {
   }
   const status = (over: Record<string, unknown> = {}) => Response.json({ phase: "idle", available: true, managed: true, revision_bound_install: true, latest_revision: R("a"), latest_version: "0.5.9", current_version: "0.5.8", ...over });
 
-  it("reads a relay PC's offer through its connection with its token, tells it once, and again only when it changes", async () => {
+  it("reads an address PC's offer through its connection with its token, tells it once, and again only when it changes", async () => {
     const { asked, state } = ownStatus(() => status());
     const { inside, events, add } = fixture({ ownUpdate: { offerMs: 5 } });
-    const runtime = add("relay", { kind: "relay", state: "connected" }, { endpoint: { url: OWN_URL, token: "tok" } });
+    const runtime = add("address", { kind: "address", address: "https://pc.invalid:7317", state: "connected" }, { endpoint: { url: OWN_URL, token: "tok" } });
     const ended = reads(runtime);
     inside.watchOwnOffer(runtime, runtime.generation);
     await ended(1);
@@ -207,7 +206,7 @@ describe("watchOwnOffer: the offer a PC's own Ovis makes", () => {
     const answer = Promise.withResolvers<Response>();
     const { asked } = ownStatus(() => answer.promise);
     const { inside, events, add } = fixture();
-    const runtime = add("relay", { kind: "relay", state: "connected" }, { endpoint: { url: OWN_URL, token: "tok" } });
+    const runtime = add("address", { kind: "address", address: "https://pc.invalid:7317", state: "connected" }, { endpoint: { url: OWN_URL, token: "tok" } });
     const ended = reads(runtime);
     inside.watchOwnOffer(runtime, runtime.generation);
     expect(asked).toHaveLength(1);
@@ -223,23 +222,23 @@ describe("watchOwnOffer: the offer a PC's own Ovis makes", () => {
   it("starts no second read while one for this connection runs, and none without a connection or once stopping", async () => {
     const { asked } = ownStatus(() => status());
     const { inside, add } = fixture();
-    const busy = add("busy", { kind: "relay", state: "connected" }, { endpoint: { url: OWN_URL, token: "tok" } });
+    const busy = add("busy", { kind: "address", address: "https://pc.invalid:7317", state: "connected" }, { endpoint: { url: OWN_URL, token: "tok" } });
     busy.offerReading = busy.generation;
     inside.watchOwnOffer(busy, busy.generation);
-    const away = add("away", { kind: "relay", state: "connected" });
+    const away = add("away", { kind: "address", address: "https://pc.invalid:7317", state: "connected" });
     inside.watchOwnOffer(away, away.generation);
     expect(asked).toHaveLength(0);
     expect(busy.offerTimer).toBeDefined();
     clearInterval(busy.offerTimer); clearInterval(away.offerTimer);
     inside.stopped = true;
-    const late = add("late", { kind: "relay", state: "connected" }, { endpoint: { url: OWN_URL, token: "tok" } });
+    const late = add("late", { kind: "address", address: "https://pc.invalid:7317", state: "connected" }, { endpoint: { url: OWN_URL, token: "tok" } });
     inside.watchOwnOffer(late, late.generation);
     inside.stopped = false;
     expect(asked).toHaveLength(0);
     clearInterval(late.offerTimer);
   });
 
-  it("reads only a PC whose own Ovis serves it: relay and address PCs, and an SSH PC at the address its Ovis was seen", async () => {
+  it("reads only a PC whose own Ovis serves it: address PCs, and an SSH PC at the address its Ovis was seen", async () => {
     const { asked } = ownStatus(() => status());
     const { inside, add } = fixture();
     const endpoint = { url: OWN_URL, token: "tok" };
@@ -264,7 +263,7 @@ describe("watchOwnOffer: the offer a PC's own Ovis makes", () => {
   it("takes an Ovis that does not answer as offering nothing", async () => {
     ownStatus(() => { throw new Error("connection reset"); });
     const { inside, events, add } = fixture();
-    const runtime = add("relay", { kind: "relay", state: "connected" }, { endpoint: { url: OWN_URL, token: "tok" }, ownOffer: offered(), offerRevision: R("a") });
+    const runtime = add("address", { kind: "address", address: "https://pc.invalid:7317", state: "connected" }, { endpoint: { url: OWN_URL, token: "tok" }, ownOffer: offered(), offerRevision: R("a") });
     const ended = reads(runtime);
     inside.watchOwnOffer(runtime, runtime.generation);
     await ended(1);
@@ -312,13 +311,12 @@ describe("updateBridge", () => {
     return { ...f, setup };
   }
 
-  it("refuses an unknown, relay, address or herdr-core PC and one whose own Ovis is updating, before anything else", () => {
+  it("refuses an unknown, address or herdr-core PC and one whose own Ovis is updating, before anything else", () => {
     const { manager, add, setup, herdr } = bridge();
     herdr(false, false);
-    add("relay", { kind: "relay" }); add("address", { kind: "address", address: "https://pc.invalid:7317" }); add("core", { kind: "hc" });
+    add("address", { kind: "address", address: "https://pc.invalid:7317" }); add("core", { kind: "hc" });
     add("busy", { kind: "ssh", herdr_profile_id: "profile" }, { ownJob: { id: "own", abort: new AbortController() } });
     expect(() => manager.updateBridge("missing")).toThrow("PC not found");
-    expect(() => manager.updateBridge("relay")).toThrow(RELAY_PC_UPDATES);
     expect(() => manager.updateBridge("address")).toThrow(ADDRESS_PC_UPDATES);
     expect(() => manager.updateBridge("core")).toThrow(HC_MACHINE_MANAGED);
     let refused: unknown;
@@ -424,11 +422,11 @@ describe("update: the Update tap on one PC", () => {
     // an offer that names no release takes the one shown as it is
     expect(manager.update("replace", "shown")).toEqual({ job_id: "install-1" });
     expect(install.mock.calls).toEqual([[{ machine_id: "restart" }, R("c")], [{ machine_id: "restart" }, R("c")], [{ machine_id: "replace" }, "shown"]]);
-    const relay = add("relay", { kind: "relay", state: "connected" }, { ownOffer: offered() });
+    const address = add("address", { kind: "address", address: "https://pc.invalid:7317", state: "connected" }, { ownOffer: offered() });
     expect(manager.update("lab")).toEqual({ job_id: "own-1" });
     expect(manager.update("lab", R("a"))).toEqual({ job_id: "own-1" });
-    expect(manager.update("relay", R("e"))).toEqual({ job_id: "own-1" });
-    expect(own.mock.calls).toEqual([[lab, R("a")], [lab, R("a")], [relay, R("e")]]);
+    expect(manager.update("address", R("e"))).toEqual({ job_id: "own-1" });
+    expect(own.mock.calls).toEqual([[lab, R("a")], [lab, R("a")], [address, R("e")]]);
     expect(manager.update("away")).toEqual({ job_id: "bridge-1" });
     expect(manager.update("old")).toEqual({ job_id: "bridge-1" });
     expect(bridge.mock.calls).toEqual([["away", false, R("b")], ["old", false, undefined]]);
@@ -456,7 +454,6 @@ describe("updateAll", () => {
     const lab = add("lab", { kind: "ssh", state: "connected" }, { ownOffer: offered(), offerRevision: R("a") });
     add("away", { kind: "ssh", remote_ovis: ovis() }, { remoteRevision: R("b") });
     add("old", { kind: "ssh", action_required: "update_bridge" });
-    add("window", { kind: "relay", state: "connected" }, { ownOffer: offered(), windowKey: {} as NonNullable<Runtime["windowKey"]> });
     add("busy", { kind: "ssh", state: "connected" }, { ownOffer: offered() }); inside.updateQueued.set("busy", Symbol("busy"));
     add("stuck", { kind: "ssh", remote_ovis: ovis({ updatable: false, reason: "its own words" }) });
     add("install", { kind: "ssh", remote_ovis: ovis({ updatable: false, reason: "x" }) }, { installFix: { mode: "replace", pid: 1, target: { destination: "me@install.invalid" } } });
@@ -475,7 +472,6 @@ describe("updateAll", () => {
     expect(inside.ownViaSetup).toEqual(new Set(["away"]));
     expect(inside.machines.get("old")!.machine.updating).toEqual({ job_id: "", step: "Waiting for the PCs before it to finish updating…", progress: null, queued: true });
     expect(events).toHaveLength(1);
-    expect(manager.updateAll(true).started).toEqual([{ machine_id: "window", job_id: "own-window" }]);
     await turns(() => finishes.has("old"));
     expect(bridge.mock.calls[1]).toEqual(["old", false, undefined]);
     finishes.get("old")!.finish();

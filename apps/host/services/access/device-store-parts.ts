@@ -4,7 +4,6 @@
  */
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { blockMade } from "../../account/legacy-state.ts";
 import type { RevokeAllIntent } from "../../account/revoke-all-intent.ts";
 import { isIsoTime } from "../../../../packages/crypto/account-records.ts";
 import type { DeviceKind } from "../../../../packages/protocol/access.ts";
@@ -24,26 +23,14 @@ export const MONOTONIC: MuxClock = {
   },
 };
 
-/** What a key confirm proves to the admission guard: that code's reserved key, confirmed on this PC's screen or by ovis recover. */
-export interface ConfirmProof { readonly codeId: string; readonly key: string; readonly source: "screen" | "recover"; readonly recoveredOver?: readonly string[] }
-/**
- * Why a key is kept out of a join: this PC cannot trust its account state (`closed`); a row of the key here has a pairing
- * time it cannot trust (`untrusted`); it was revoked here (`revoked`, never for a pairing on this PC); or the account
- * holds the key back (`account_hold`, server/relay/join-verdict.ts).
- */
 export type KeptOut = "closed" | "untrusted" | "account_hold" | "revoked";
 export type KeyRemovedCause = "revoke" | "remove" | "block" | "revoke_all";
 
 /** The marks of a member something other than the device itself vouched for: every other mark is its own word. */
 export const VOUCHED: ReadonlySet<unknown> = new Set<JoinedBy>(["code", "service"]);
 
-/**
- * The three ways relay pairing failures are counted (docs/relay.md, "Who gets in"): codes
- * and comparisons for this PC alone, comparisons asking to join the account, and another PC of the
- * account vouched for, so a flood of one kind cannot pause the others.
- */
-export type PairingPath = "code" | "account" | "vouched";
-/** The relay's paths, and codes typed on the LAN HTTPS listener (server/lan-https.ts), counted apart so LAN guessing cannot pause relay pairing. */
+/** Relay pairing failures are counted per path; LAN HTTPS codes are counted apart so LAN guessing cannot pause relay pairing. */
+export type PairingPath = "code";
 export type PairingFailurePath = PairingPath | "lan";
 
 interface UnconfirmedFirstPair {
@@ -94,7 +81,7 @@ export interface DeviceStoreState {
  * `expires`: the wall-clock end of its ten minutes, which its `expires_at` shows; `deadline`: the same end on the
  * store's clock, which only moves forward; `over`: set the first time either says its ten minutes are over (codeOver)
  */
-export interface PendingCode { code: string; id: string; expires: number; deadline: number; over?: true; attempts: number; lanAttempts?: number; remote: boolean; startedBy: string | null; approvedIn?: string; memberRequired: boolean; ownPc?: boolean; open?: boolean; noAccountOnly?: boolean; atPc?: true; holders: Set<string>; waiting?: WaitingRows; named?: { readonly account: string }; issuedUnder?: string; reserved?: Map<string, { readonly key: string; readonly how: "code" | "qr" }>; cancelExpiry?: (() => void) | undefined }
+export interface PendingCode { code: string; id: string; expires: number; deadline: number; over?: true; attempts: number; lanAttempts?: number; remote: boolean; startedBy: string | null; approvedIn?: string; memberRequired: boolean; ownPc?: boolean; open?: boolean; noAccountOnly?: boolean; atPc?: true; holders: Set<string>; waiting?: WaitingRows; named?: { readonly account: string }; issuedUnder?: string; cancelExpiry?: (() => void) | undefined }
 
 /**
  * A browser's stream keys (shared/protocol.ts, "Browser stream keys"): HttpOnly cookies named
@@ -167,8 +154,7 @@ export function readTombstones(path: string): AccountTombstone[] | null {
   try { parsed = JSON.parse(readFileSync(path, "utf8")); } catch (error) {
     return (error as NodeJS.ErrnoException).code === "ENOENT" ? [] : null;
   }
-  // a tombstone blocks alone made ("Not me") keeps nobody out any more: it is read as gone
-  return parseTombstones(parsed)?.filter((tombstone) => !blockMade(tombstone.records)) ?? null;
+  return parseTombstones(parsed);
 }
 
 /**
@@ -176,8 +162,6 @@ export function readTombstones(path: string): AccountTombstone[] | null {
  * devices.json, and shown to its own relay session alone (DeviceStore.sessionRow).
  */
 export interface ProvisionalRow {
-  /** a screen or recover confirm of its key (T72): its link admits it with that origin */
-  readonly confirmed?: { readonly proof: ConfirmProof; readonly how: "code" | "qr" };
   readonly id: string;
   readonly label: string;
   readonly kind?: DeviceKind;

@@ -1,9 +1,10 @@
 import { setShellRoute, shellRoute } from "./shellRoute.ts";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { isValidElement, type ReactNode } from "react";
-import { decodeOffer, encodeOffer } from "../../../../../packages/mux/relay-offer.ts";
+import { encodeOffer } from "../../../../../packages/mux/relay-offer.ts";
 import { exportPublicKey, generateKeyPair } from "../../../../../packages/mux/relay-e2ee.ts";
 import { deriveServerId } from "../../../../../packages/crypto/relay-server-proof.ts";
+import { newKey } from "../../../../../packages/account/store.ts";
 import { RelayShell, type RelayShellProps } from "../../components/RelayShell.tsx";
 import { nativeTransport, setTransport } from "../transport.ts";
 import type { RelayDevice, ShellDeviceStore } from "./device.ts";
@@ -32,7 +33,7 @@ describe("a PC's own page on a device that has no pairing for it", () => {
   beforeEach(() => { browser = createShellTestPage(); browser.setVisibility("hidden"); });
   afterEach(() => { setTransport(nativeTransport); browser.dispose(); });
 
-  const land = (page: PcKey, options: { readonly listed: readonly PcKey[]; readonly saved?: boolean; readonly held?: boolean; readonly heldStore?: boolean; readonly heldSession?: boolean; readonly signInId?: string; readonly entryUrl?: string }) => {
+  const land = (page: PcKey, options: { readonly listed: readonly PcKey[]; readonly saved?: boolean; readonly keyed?: boolean; readonly held?: boolean; readonly heldStore?: boolean; readonly heldSession?: boolean; readonly signInId?: string; readonly entryUrl?: string }) => {
     const memory = browser.accountStore;
     let holdSession = false;
     const accountStore: typeof memory = { ...memory, update: async (name, change) => {
@@ -42,10 +43,10 @@ describe("a PC's own page on a device that has no pairing for it", () => {
     const now = Date.now();
     const pcs = options.listed.map((pc, index) => ({ server_id: pc.server_id, label: `PC ${index}`, relay: RELAY, public_key: pc.public_key,
       added_at: new Date(now - 3_600_000).toISOString(), last_seen_at: new Date(now - 30_000).toISOString() }));
-    const held = Promise.withResolvers<void>(), fetched = Promise.withResolvers<void>(), compared = Promise.withResolvers<void>(), connected = Promise.withResolvers<void>(), stored = Promise.withResolvers<void>(), session = Promise.withResolvers<void>();
+    const held = Promise.withResolvers<void>(), fetched = Promise.withResolvers<void>(), connected = Promise.withResolvers<void>(), stored = Promise.withResolvers<void>(), session = Promise.withResolvers<void>();
     const paths: string[] = [];
     const drawn: RelayShellProps[] = [];
-    const opened: { readonly code: boolean; readonly compares: boolean }[] = [];
+    const opened: { readonly code: boolean; readonly accountOpensAll: boolean }[] = [];
     const render = (node: ReactNode): void => {
       if (!isValidElement<{ readonly children?: ReactNode }>(node)) return;
       if (node.type === RelayShell && isValidElement<RelayShellProps>(node)) { drawn.push(node.props); return; }
@@ -70,42 +71,33 @@ describe("a PC's own page on a device that has no pairing for it", () => {
       renderApp: () => { throw new TypeError("Pairing has not finished"); },
       navigate: (path) => { paths.push(path); },
       open: async (offer, connect) => {
-        opened.push({ code: offer.code !== undefined, compares: connect?.compare !== undefined });
+        opened.push({ code: offer.code !== undefined, accountOpensAll: connect?.accountOpensAll === true });
         connected.resolve();
-        if (connect?.compare) { await connect.compare("123456"); compared.resolve(); }
         return await new Promise<never>(() => {});
       },
     };
     const mounted = (async () => {
-      await accountStore.set("session", { service: SERVICE, account: "acct-test", provider: "github", access_token: "access", refresh_token: "refresh", expires_at: now + 3_600_000, ...(options.signInId ? { sign_in_id: options.signInId } : {}) });
+      const signInId = options.signInId ?? (options.keyed ? "sign-in-keyed" : undefined);
+      await accountStore.set("session", { service: SERVICE, account: "acct-test", provider: "github", access_token: "access", refresh_token: "refresh", expires_at: now + 3_600_000, ...(signInId ? { sign_in_id: signInId } : {}) });
+      if (options.keyed) await accountStore.set("signin_key", { account: "acct-test", sign_in_id: signInId!, no: 1, key: await newKey() });
       await mountRelayShell(mount);
     })();
-    return { paths, drawn, opened, mount, mounted, connected: connected.promise, stored: stored.promise, session: session.promise, held, fetched: fetched.promise, compared: compared.promise, last: () => drawn.at(-1) };
+    return { paths, drawn, opened, mount, mounted, connected: connected.promise, stored: stored.promise, session: session.promise, held, fetched: fetched.promise, last: () => drawn.at(-1) };
   };
 
-  it("offers that PC's join there, with no list of PCs, asks nothing until its press, then runs it with no second press", async () => {
+  it("opens an account-openable PC directly on its own page, and shows empty without a registered sign-in key", async () => {
     const page = pcKey();
-    const at = land(page, { listed: [page] });
-    await within("the page's load", at.mounted);
-    expect(at.drawn.map((props) => props.state.kind).filter((kind) => kind === "list" || kind === "empty")).toEqual([]);
-    expect(at.paths).toHaveLength(1);
-    const link = new URL(at.paths[0]!, at.mount.entryUrl);
-    expect(link.pathname).toBe(`/s/${page.server_id}/`);
-    expect(decodeOffer(link.href)?.server_id).toBe(page.server_id);
-    expect((await browser.accountStore.get("pairing_handoffs"))?.[shellRoute().handoff ?? ""]?.sheet).toMatchObject({ mode: "join", server_id: page.server_id, alone: true });
-    expect((await browser.accountStore.get("pairing_handoffs"))?.[shellRoute().handoff ?? ""]?.confirmed).toBeUndefined();
+    const unkeyed = land(page, { listed: [page] });
+    await within("the unkeyed page's load", unkeyed.mounted);
+    expect(unkeyed.paths).toEqual([]);
+    expect(unkeyed.opened).toEqual([]);
+    expect(unkeyed.last()?.state.kind).toBe("empty");
 
-    const join = land(page, { listed: [page], entryUrl: link.href });
-    await within("the join page's load", join.mounted);
-    expect(join.last()?.state).toMatchObject({ kind: "confirm", alone: true });
-    expect(join.opened).toEqual([]);
-    expect(join.last()?.sheetJoin).toMatchObject({ mode: "join", server_id: page.server_id, alone: true });
-    expect("continuedAccount" in join.last()!).toBe(false);
-
-    join.last()!.onPair();
-    await within("the join's comparison", join.compared);
-    expect(join.opened).toEqual([{ code: false, compares: true }]);
-    expect(join.last()?.state).toMatchObject({ kind: "compare", digits: "123456", confirmed: true, alone: true });
+    const keyed = land(page, { listed: [page], keyed: true });
+    await within("the account-key open", keyed.connected);
+    expect(keyed.drawn.map((props) => props.state.kind).filter((kind) => kind === "list" || kind === "empty" || kind === "confirm")).toEqual([]);
+    expect(keyed.paths).toEqual([]);
+    expect(keyed.opened).toEqual([{ code: false, accountOpensAll: true }]);
   });
 
   it.each([true, false])("lets a link opened while the page reads the account win (the account lists the PC: %p)", async (listed) => {

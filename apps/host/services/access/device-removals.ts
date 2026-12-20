@@ -144,9 +144,7 @@ export class DeviceRemovals {
    * kept). So a tombstone that stands when a waiting row links stood when that row paired.
    */
   dropWaiting(keys: readonly string[], cause: KeyRemovedCause = "remove"): boolean {
-    // every key a deny takes ends its reservation and is told, each listener on its own (S2-13)
     for (const key of keys) {
-      this.state.pending?.reserved?.delete(key);
       for (const listener of [...this.keyRemovedListeners]) {
         try { listener(key, cause); } catch (error) { console.warn(`[devices] a key removal listener failed: ${error instanceof Error ? error.message : String(error)}`); }
       }

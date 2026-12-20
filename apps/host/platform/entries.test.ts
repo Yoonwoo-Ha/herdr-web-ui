@@ -47,7 +47,7 @@ describe("server entries", () => {
     await new Promise<void>((resolve) => probe.close(() => resolve()));
     // were the entry to run, it would serve this throwaway state and home, and reach no herdr
     const isolated = { HOST: "127.0.0.1", PORT: String(port), HOME: dir, USERPROFILE: dir, OVIS_STATE_DIR: dir, HERDR_SOCKET: join(dir, "none.sock"), HERDR_SOCKET_PATH: join(dir, "none.sock") };
-    for (const args of [["serve", "--help"], ["serve", "-h"], ["serve", "--desktop-owner-fd", "3", "--help"], ["machine", "--help"]]) {
+    for (const args of [["serve", "--help"], ["serve", "-h"], ["machine", "--help"]]) {
       const { code, stdout, stderr } = await main(args, isolated, 10_000);
       expect([args, code]).toEqual([args, 0]);
       expect(stdout).toContain("usage: ovis-server <");

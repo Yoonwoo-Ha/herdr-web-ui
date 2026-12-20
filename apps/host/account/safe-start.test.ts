@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { exportAccountKey } from "../../../packages/crypto/account-records.ts";
 import { DeviceStore } from "../services/access/devices.ts";
 import { readDeviceRegistry } from "../services/access/device-registry.ts";
-import { relayConnection, relayDevice, relayFixture } from "../relay/test-helpers.ts";
+import { relayDevice, relayFixture } from "../relay/test-helpers.ts";
 import { loadRelayIdentity, relayIdentityPath, savedServerId } from "../relay/identity.ts";
 import { PcAccountState } from "./pc-binding.ts";
 
@@ -144,30 +144,6 @@ describe("a safe PC state before any listener (T41, T48)", () => {
     expect(rowIds(sibling)).not.toContain(row.id);
 
   });
-
-
-  test("P24, T46: with the start blocked, a row the journal removed is refused at relay sign-in though it is still in devices.json", async () => {
-    const dir = stateDir();
-    const first = relayFixture(false, { stateDir: dir, accountOpensAll: true });
-    const device = await relayDevice(first);
-    const kept = readFileSync(join(dir, "devices.json"));
-    await first.app.stop();
-    // A previous release persisted the local removal in its device journal before its registry replacement.
-    writeFileSync(join(dir, "device-journal.json"), JSON.stringify({ v: 1, next_seq: 2, entries: [{ seq: 1, id: "1".repeat(32), at: new Date().toISOString(),
-      kind: "remove", how: "revoke", row: device.id, key: device.publicKey, account: null, no: null, label: "Phone", by: null }], seen: {}, open: [], trimmed: 0 }), { mode: 0o600 });
-    writeFileSync(join(dir, "devices.json"), kept, { mode: 0o600 });
-    // a sibling whose registry will not parse: the start is blocked and the finisher cannot write
-    const sibling = stateDir();
-    writeFileSync(join(sibling, "devices.json"), "not json", { mode: 0o600 });
-    const f = relayFixture(false, { stateDir: dir, siblingStateDir: sibling, accountOpensAll: true });
-    fixtures.push(f);
-    dirs.splice(dirs.indexOf(dir), 1);
-    const link = await relayConnection(f);
-    expect(await link.auth(device).then(() => "in", () => "refused")).toBe("refused");
-  });
-
-
-
 
 
   test("T48: a sibling folder of another relay identity merges none of its rows into this PC", async () => {

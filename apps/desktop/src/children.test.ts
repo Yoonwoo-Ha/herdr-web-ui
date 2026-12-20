@@ -129,12 +129,6 @@ describe("environments", () => {
     expect(env).not.toHaveProperty(old("OVIS_TOKEN"));
     expect(env).toHaveProperty(old("OVIS_TELEMETRY"), "0");
   });
-
-  it("passes the own window's secret only when the app made one, never one it was started with", async () => {
-    const inherited = { OVIS_WINDOW_SECRET: "from-elsewhere" };
-    expect(await serverEnv(inherited, options)).not.toHaveProperty("OVIS_WINDOW_SECRET");
-    expect(await serverEnv(inherited, { ...options, windowSecret: "this-launch" })).toHaveProperty("OVIS_WINDOW_SECRET", "this-launch");
-  });
 });
 
 describe("withoutInherited", () => {

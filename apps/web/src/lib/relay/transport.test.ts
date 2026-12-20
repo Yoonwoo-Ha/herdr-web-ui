@@ -13,8 +13,7 @@ import { RelayPcOfflineError, RelayUnreachableError } from "./channel.ts";
 import { GLOBAL_RELAY, REGIONAL_RELAYS } from "../../../../../packages/protocol/relay-regions.ts";
 import type { RelayChannelOptions, RelaySocket } from "./channel.ts";
 import type { RelayDevice, RelayDeviceStore } from "./device.ts";
-import { type RelayTransportOptions, CARRIER_PROBE_MIN_MS, CARRIER_PROBE_MS, DIRECT_BUDGET_MS, isFatalRelayError, openRelayTransport, RECONNECT_PC_ANSWER_MS, RelayWebSocket, RERACE_EVERY_MS, RETRY_AT_ONCE_AFTER_MS, RETRY_FIRST_MS, RETRY_HIDDEN_FIRST_MS, SSE_BUFFER_LIMIT } from "./transport.ts";
-import { PING, relayStubs } from "./relayRace.fixture.ts";
+import { type RelayTransportOptions, CARRIER_PROBE_MIN_MS, CARRIER_PROBE_MS, DIRECT_BUDGET_MS, isFatalRelayError, openRelayTransport, RECONNECT_PC_ANSWER_MS, RelayWebSocket, RETRY_AT_ONCE_AFTER_MS, RETRY_FIRST_MS, RETRY_HIDDEN_FIRST_MS, SSE_BUFFER_LIMIT } from "./transport.ts";
 import { LIMITS_V1, MuxProtocolError } from "../../../../../packages/mux/relay-mux.ts";
 import { RelayResourceTooLargeError } from "./resources.ts";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -39,9 +38,8 @@ afterEach(async () => {
 
 type Connection = Awaited<ReturnType<typeof relayConnection>>;
 
-async function fixture(options: Partial<RelaySessionOptions> = {}, { relay = "wss://relay.example", unreachable = 0, named, socket, handOffSavedRefusals = false, carrierCloseError = new TypeError("Carrier dropped"), time, admitted, stopped }: {
-  /** `named`: the relays the PC names on admission; `socket`: what a re-race opens its pings with */
-  relay?: string; unreachable?: number; named?: readonly string[]; socket?: RelayChannelOptions["socket"]; handOffSavedRefusals?: boolean;
+async function fixture(options: Partial<RelaySessionOptions> = {}, { relay = "wss://relay.example", unreachable = 0, handOffSavedRefusals = false, carrierCloseError = new TypeError("Carrier dropped"), time, admitted, stopped }: {
+  relay?: string; unreachable?: number; handOffSavedRefusals?: boolean;
   carrierCloseError?: Error;
   time?: Pick<RelayTransportOptions, "now" | "wakeClock">;
   admitted?: (mux: Connection["mux"], index: number) => void;
@@ -55,7 +53,7 @@ async function fixture(options: Partial<RelaySessionOptions> = {}, { relay = "ws
   const carriers: { open: boolean }[] = [];
   const callbacks: NonNullable<RelayChannelOptions["onClose"]>[] = [];
   const attempts = { count: 0, failures: 0, offline: 0, away: 0, unreachable, refusal: null as Error | null,
-    pcAnswerMs: [] as (number | undefined)[], relays: [] as string[], offered: [] as string[], headStarts: [] as (number | undefined)[],
+    pcAnswerMs: [] as (number | undefined)[], relays: [] as string[], offered: [] as string[],
     /** attempts whose socket stays CONNECTING until aborted or failed through `stuck` (a page frozen mid-connect) */
     hang: 0, stuck: [] as ((error: Error) => void)[],
     /** a hanging attempt's socket the relay took, waiting for the PC (the channel's `assigned`) */
@@ -64,14 +62,13 @@ async function fixture(options: Partial<RelaySessionOptions> = {}, { relay = "ws
   const offer = { v: 1 as const, server_id: "0123456789abcdef0123456789abcdef",
     server_public_key: "", relay };
   const transport = await openRelayTransport(offer, {
-    clock, ...time, handOffSavedRefusals, ...(socket ? { socket } : {}),
+    clock, ...time, handOffSavedRefusals,
     onFatal: (error) => fatal.push(error),
     onPcAway: () => { attempts.away++; },
     openChannel: async (channelOffer, configGiven?: RelayChannelOptions) => { const config = configGiven ?? {};
       attempts.count++;
       attempts.pcAnswerMs.push(config.pcAnswerMs);
       attempts.relays.push(config.carrier ?? channelOffer.relay);
-      attempts.headStarts.push(config.raceHeadStartMs);
       attempts.offered.push(channelOffer.relay);
       if (attempts.hang > 0) {
         attempts.hang--;
@@ -100,7 +97,7 @@ async function fixture(options: Partial<RelaySessionOptions> = {}, { relay = "ws
         mux: connection.mux, role: "drive", connectionId: "ef".repeat(16), sessionId: "ab".repeat(16),
         server: { version: "0.4.20", relayProtocol: 1 },
         device: { server_id: offer.server_id, device_id: device.id, private_key: device.keys.privateKey,
-          public_spki: device.publicKey, label: "Test", server_public_key: "", relay: offer.relay, ...(named ? { relays: named } : {}) },
+          public_spki: device.publicKey, label: "Test", server_public_key: "", relay: offer.relay },
         close: () => { stopped?.(); connection.stop(); },
       };
     },
@@ -598,36 +595,6 @@ it("reconnects a carrier that had been up a while at once, and one that dropped 
   f.clock.advance(RETRY_AT_ONCE_AFTER_MS - 1);
   await f.drop();
   expect([...f.clock.tasks.values()].map((task) => task.at - f.clock.now())).toEqual([RETRY_FIRST_MS]);
-});
-
-it("gives a move to a faster relay that fails its usual pause, though the carrier it left had been up a while", async () => {
-  const shown = page("visible");
-  const regional = REGIONAL_RELAYS[0]!;
-  const pings = relayStubs();
-  const f = await fixture({ dispatch: async () => Response.json({ ok: true }) }, { relay: GLOBAL_RELAY, named: [regional, GLOBAL_RELAY], socket: pings.socket });
-  const first = { global: pings.at(GLOBAL_RELAY), regional: pings.at(regional) };
-  await Promise.all([first.global.pinged.promise, first.regional.pinged.promise]);
-  f.clock.advance(20);
-  first.regional.pong();
-  f.clock.advance(10);
-  first.global.pong();
-  await Promise.all([first.global.shut.promise, first.regional.shut.promise]);
-  await turns();
-  expect(f.attempts.relays).toEqual([GLOBAL_RELAY]);
-  f.clock.advance(Math.max(RERACE_EVERY_MS, RETRY_AT_ONCE_AFTER_MS));
-  f.attempts.offline = 1;
-  shown.hide();
-  shown.show();
-  const again = { global: pings.at(GLOBAL_RELAY), regional: pings.at(regional) };
-  await Promise.all([again.global.pinged.promise, again.regional.pinged.promise]);
-  f.clock.advance(4);
-  again.regional.pong();
-  f.clock.advance(136);
-  again.global.pong();
-  await bounded(f.connections[0]!.closed);
-  await expect(f.transport.connect()).rejects.toBeInstanceOf(RelayPcOfflineError);
-  expect(f.attempts.relays).toEqual([GLOBAL_RELAY, regional]);
-  expect([...f.clock.tasks.values()].map((task) => task.at - f.clock.now())).toEqual([1000]);
 });
 
 it("tries again a second after each attempt the relay held waiting for a PC that is away, so a restarted PC is reached at once", async () => {
@@ -1209,72 +1176,6 @@ it("uploads a JSON string body larger than the 3 MiB nonterminal queue over the 
   expect(buffered.status).toBe(200);
   expect(await buffered.json()).toEqual({ length: payload.length, matches: true });
 }, 30_000);
-
-async function turns(): Promise<void> {
-  for (let i = 0; i < 10; i++) await Promise.resolve();
-}
-
-it("races the relays a PC names on admission that its connection did not, and moves to one at most half as far once idle", async () => {
-  const regional = REGIONAL_RELAYS[0]!;
-  const pings = relayStubs();
-  const f = await fixture({ dispatch: async () => Response.json({ ok: true }) }, { relay: GLOBAL_RELAY, named: [regional, GLOBAL_RELAY], socket: pings.socket });
-  const first = { global: pings.at(GLOBAL_RELAY), regional: pings.at(regional) };
-  await Promise.all([first.global.pinged.promise, first.regional.pinged.promise]);
-  f.clock.advance(4);
-  first.regional.pong();
-  f.clock.advance(136);
-  first.global.pong();
-  await bounded(f.connections[0]!.closed);
-  await f.transport.connect();
-  expect(f.attempts.relays).toEqual([GLOBAL_RELAY, regional]);
-  // the relay it moved to is raced first with a head start, so the time to open a socket cannot send it straight back
-  expect(f.attempts.headStarts).toEqual([undefined, 300]);
-  expect([first.global.sent, first.regional.sent, first.global.closed, first.regional.closed]).toEqual([[PING], [PING], 4000, 4000]);
-  expect((await f.transport.fetch("/api/health")).status).toBe(200);
-  expect(f.fatal).toEqual([]);
-});
-
-it("stays on a relay another is not clearly faster than, and races again on showing the page at most once a minute", async () => {
-  const shown = page("visible");
-  const regional = REGIONAL_RELAYS[0]!;
-  const log: string[] = [];
-  const pings = relayStubs(log);
-  const f = await fixture({}, { relay: GLOBAL_RELAY, named: [regional, GLOBAL_RELAY], socket: pings.socket });
-  const first = { global: pings.at(GLOBAL_RELAY), regional: pings.at(regional) };
-  await Promise.all([first.global.pinged.promise, first.regional.pinged.promise]);
-  f.clock.advance(20);
-  first.regional.pong();
-  f.clock.advance(10);
-  first.global.pong();
-  await Promise.all([first.global.shut.promise, first.regional.shut.promise]);
-  await turns();
-  expect([f.attempts.relays, f.carriers[0]!.open]).toEqual([[GLOBAL_RELAY], true]);
-  const pinged = (): number => log.filter((entry) => entry.endsWith(" ping")).length;
-  shown.hide();
-  shown.show();
-  await turns();
-  expect(pinged()).toBe(2);
-  f.clock.advance(RERACE_EVERY_MS);
-  shown.hide();
-  shown.show();
-  await Promise.all([pings.at(GLOBAL_RELAY).pinged.promise, pings.at(regional).pinged.promise]);
-  expect(pinged()).toBe(4);
-  expect(f.attempts.relays).toEqual([GLOBAL_RELAY]);
-});
-
-it("moves nothing when the relay it is on did not answer its ping, though another one did", async () => {
-  const regional = REGIONAL_RELAYS[0]!;
-  const pings = relayStubs();
-  const f = await fixture({}, { relay: GLOBAL_RELAY, named: [regional, GLOBAL_RELAY], socket: pings.socket });
-  const first = { global: pings.at(GLOBAL_RELAY), regional: pings.at(regional) };
-  await Promise.all([first.global.pinged.promise, first.regional.pinged.promise]);
-  f.clock.advance(4);
-  first.regional.pong();
-  first.global.end(1006);
-  await Promise.all([first.global.shut.promise, first.regional.shut.promise]);
-  await turns();
-  expect([f.attempts.relays, f.carriers[0]!.open]).toEqual([[GLOBAL_RELAY], true]);
-});
 
 /** Exercise the real reconnect path. Each check waits for the old channel to close and its successor to authenticate. */
 async function probedCarrier(configure?: (mux: Connection["mux"], index: number) => void, time: Pick<RelayTransportOptions, "now" | "wakeClock"> = {}) {

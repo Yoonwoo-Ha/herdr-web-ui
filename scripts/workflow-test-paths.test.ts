@@ -119,7 +119,7 @@ describe("the paths workflows name", () => {
     const workflows = new Map(workflowAndActionFiles().filter((p) => p.startsWith(".github/workflows/") ? /\.ya?ml$/.test(p) : /\/action\.ya?ml$/.test(p))
       .map((p) => [p, readFileSync(join(root, p), "utf8")] as const));
     expect(workflows.size).toBeGreaterThan(0);
-    const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" }).split("\0").filter(Boolean);
+    const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" }).split("\0").filter((file) => file !== "" && existsSync(join(root, file)));
     expect([
       ...missingTestPaths(workflows, (path) => existsSync(join(root, path))),
       ...[...workflows].flatMap(([file, text]) => file.startsWith(".github/workflows/") ? missingWorkflowPaths(file, Bun.YAML.parse(text) as PathWorkflow, tracked) : []),

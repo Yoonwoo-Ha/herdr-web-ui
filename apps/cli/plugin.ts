@@ -52,7 +52,7 @@ import { forgetServer, liveProcess, provedServer, recordedPid, recordedServer, t
 import { type AppHealth, appHealth, bridgeHealth, health, healthError, profileRecord, serverFetch, type ShownDevice, stateDirWayOut } from "./plugin-server.ts";
 import { stop, stopDependencies, stopSpawned } from "./plugin-stop.ts";
 import { pair, phone } from "./plugin-pair.ts";
-import { handOn, linkCommand, phoneSetup, skillCommand } from "./plugin-commands.ts";
+import { handOn, linkCommand, pairRelayCommand, phoneSetup, skillCommand } from "./plugin-commands.ts";
 
 // a setting the shell still holds under its name from before the rename: this run reads it under its name now, and nothing it
 // starts (`ovis tui`'s terminals, the server) is handed the old one; renameLegacySettings below writes it to the settings files
@@ -79,7 +79,6 @@ if (early.kind === "run" && (early.command === "sdk" || early.command === "mcp")
 if (import.meta.main) await dispatchBareCommand(words);
 
 let desktopPort: number | null = null;
-let desktopListenerIsCurrent: (() => Promise<boolean>) | undefined;
 // help and the version are answered here without a server, so they work with the app closed
 if (process.env["OVIS_DESKTOP_COMMAND"] === "1" && early.kind !== "help" && early.kind !== "version") {
   // The app owns its server; these commands only explain how to start or stop it.
@@ -95,10 +94,6 @@ if (process.env["OVIS_DESKTOP_COMMAND"] === "1" && early.kind !== "help" && earl
     process.exit(1);
   }
   desktopPort = listener.port;
-  desktopListenerIsCurrent = async () => {
-    const current = await desktopCommandListener(record);
-    return current?.port === listener.port && current.identity === listener.identity;
-  };
 }
 
 const CONFIG_DIR = pluginConfigDir(process.env, homedir());
@@ -170,7 +165,7 @@ const machineProfile = fleetPreview(env) && env["OVIS_PROFILE"] === "machine";
 
 
 settleContext({
-  early, desktopPort, desktopListenerIsCurrent, CONFIG_DIR, ROOT, LIFECYCLE_LOCK, CONFIG_FILES, fileVars, shadowed, env,
+  early, desktopPort, CONFIG_DIR, ROOT, LIFECYCLE_LOCK, CONFIG_FILES, fileVars, shadowed, env,
   GIVEN_STATE_DIR, configuredSocketValue, configuredSocket, PATH_KEY, APP_STATE_DIR, PORT_FILE, portSet, port: settledPort(env, PORT_FILE), host,
   ipv6Loopback, machineProfile, pluginFile: import.meta.filename,
 });
@@ -913,7 +908,7 @@ export async function runPlugin(): Promise<void> {
     case "stop": process.exit(await stop(stopDependencies, { ifDown: args.includes("--if-down") }));
     case "status": process.exit(await status(args));
     case "audit": process.exit(await audit(args));
-    case "pair": process.exit(await pair(args));
+    case "pair": process.exit(args.includes("--relay") ? await pairRelayCommand() : await pair(args));
     case "link": process.exit(await linkCommand(args));
     case "logout": process.exit(await logout());
     case "phone": process.exit(await phone());

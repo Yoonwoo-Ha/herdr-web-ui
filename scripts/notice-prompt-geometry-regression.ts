@@ -1,5 +1,5 @@
 /**
- * Regression: live actionable prompts (UnconfirmedPcNotices, RelayPairingPrompt, PendingKeys)
+ * Regression: live actionable prompts (UnconfirmedPcNotices, RelayPairingPrompt)
  * rendered in `.pane-column` must never sit underneath a fixed relay pairing card at phone or
  * desktop viewports, regardless of whether passive notices (e.g. DevicePairedNotice) are
  * present or dismissed inside NoticeSlot.
@@ -8,7 +8,6 @@ import { fileURLToPath } from "node:url";
 import { act, createElement as h } from "react";
 import { DevicePairedNotice } from "../apps/web/src/components/DevicePairedNotice.tsx";
 import { NoticeSlot } from "../apps/web/src/components/NoticeSlot.tsx";
-import { PendingKeys } from "../apps/web/src/components/PendingKeys.tsx";
 import { RelayPairingPrompt } from "../apps/web/src/components/RelayPairingPrompt.tsx";
 import { UnconfirmedPcNotices } from "../apps/web/src/components/UnconfirmedPcNotices.tsx";
 import { openPage } from "../apps/web/src/lib/page.fixture.ts";
@@ -21,14 +20,12 @@ const CSS_FILES = [
   "components/SettingsControls.css",
   "components/UpdateControls.css",
   "components/DevicePairedNotice.css",
-  "components/PendingKeys.css",
   "components/RelayPairingPrompt.css",
   "components/NoticeSlot.css",
 ];
 
 const UTILITY_FILES = [
   "components/DevicePairedNotice.tsx",
-  "components/PendingKeys.tsx",
   "components/RelayPairingPrompt.tsx",
   "components/UnconfirmedPcNotices.tsx",
 ];
@@ -44,27 +41,22 @@ interface Combo {
   readonly paired: boolean;
   readonly pcCount: 0 | 1 | 2;
   readonly relayCount: 0 | 1;
-  readonly pendingKeys: boolean;
 }
 
 const COMBOS: readonly Combo[] = [
-  // Full 2 x 3 x 2 matrix: paired (dismissed/undismissed) x 0-2 live PCs x 0-1 relay prompts
+  // Full 2 x 3 x 2 matrix: paired (dismissed/undismissed) x 0-2 live PCs x 0-1 tailnet prompts
   ...[false, true].flatMap((paired) =>
     ([0, 1, 2] as const).flatMap((pcCount) =>
       ([0, 1] as const)
         .filter((relayCount) => pcCount > 0 || relayCount > 0)
         .map((relayCount) => ({
-          label: `paired=${paired ? 1 : 0},pcs=${pcCount},relay=${relayCount},keys=0`,
+          label: `paired=${paired ? 1 : 0},pcs=${pcCount},relay=${relayCount}`,
           paired,
           pcCount,
           relayCount,
-          pendingKeys: false,
         })),
     ),
   ),
-  // Plus PendingKeys alongside live PC + relay prompt + paired notice
-  { label: "paired=1,pcs=1,relay=1,keys=1", paired: true, pcCount: 1, relayCount: 1, pendingKeys: true },
-  { label: "paired=0,pcs=0,relay=1,keys=1", paired: false, pcCount: 0, relayCount: 1, pendingKeys: true },
 ];
 
 const VIEWPORTS: readonly { readonly width: number; readonly height: number; readonly phone: boolean }[] = [
@@ -115,17 +107,14 @@ async function renderFixtureHtml(width: number, height: number, combo: Combo): P
       }),
     };
     const pairings = Array.from({ length: combo.relayCount }, (_, i) => ({
-      id: `relay-${i}`,
+      id: `tailnet-${i}`,
       label: `Phone ${i + 1}`,
-      digits: "482910",
-      left_ms: 120_000,
-      expires_at: iso(120_000),
+      digits: `node-${i + 1}`,
+      login: "owner@example.com",
+      own_window: "tailnet" as const,
     }));
     const pairedEvents = combo.paired
       ? [{ type: "device-paired" as const, device_id: "dev-y", label: "Yesterday's phone", event_id: "y", enrolled_at: iso(-120_000) }]
-      : [];
-    const pendingKeys = combo.pendingKeys
-      ? [{ id: "key-1", label: "Tablet", fingerprint: "F1-1234", via: "relay" as const, redeemed_at: iso(-10_000), slots: { used: 1, of: 5 } }]
       : [];
 
     await page.render(h(
@@ -143,7 +132,6 @@ async function renderFixtureHtml(width: number, height: number, combo: Combo): P
             { className: "pane-column" },
             combo.relayCount > 0 ? h(RelayPairingPrompt, { pairings }) : null,
             combo.pcCount > 0 ? h(UnconfirmedPcNotices, { service: service as never, enabled: true, now: () => now }) : null,
-            combo.pendingKeys ? h(PendingKeys, { pending: pendingKeys, onDecline: () => {} }) : null,
             h("div", { className: "pane-split" }, h("div", { className: "pane-slot is-active" })),
             h(
               NoticeSlot,
@@ -196,8 +184,6 @@ await withBrowser(undefined, async (browser) => {
             { kind: "pc-action", selector: "[data-unconfirmed-pc] button" },
             { kind: "relay-text", selector: '[data-testid="relay-pairing-prompt"] .device-notice-text' },
             { kind: "relay-action", selector: '[data-testid="relay-pairing-prompt"] button' },
-            { kind: "pending-key-name", selector: ".pending-keys .connect-found-name" },
-            { kind: "pending-key-action", selector: ".pending-keys li button" },
           ];
           const results: TargetCheck[] = [];
           for (const { kind, selector } of selectors) {

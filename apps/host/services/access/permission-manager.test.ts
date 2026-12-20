@@ -7,11 +7,11 @@ const source = { loopback: true, forwarded: false, portalRecheckMs: 300, untilRe
 const device = { id: "d1", label: "Phone", role: "watch" as const };
 const watch: Access = { level: "full", role: "watch", via: "device", device };
 
-function refusal(access: Access, pathname: string, method = "GET", extras: { provisional?: boolean; vouchedPeer?: boolean } = {}) {
+function refusal(access: Access, pathname: string, method = "GET", extras: { provisional?: boolean } = {}) {
   const permissions = new PermissionManager(access, source);
   const target = hostTarget(new URL(pathname, "http://localhost"));
   return permissions.refusal(pathname, method, target, {
-    bridgeAuthorized: false, funnel: false, provisional: false, vouchedPeer: false, ...extras,
+    bridgeAuthorized: false, funnel: false, provisional: false, ...extras,
   })?.code;
 }
 
@@ -32,8 +32,6 @@ it("applies the same watch policy to this host, its local alias and a different 
 it("keeps narrow watch exceptions tied to their own verb, principal and route", () => {
   const relay: Access = { ...watch, via: "relay" };
   expect(refusal(relay, "/api/usage/peer", "POST")).toBe("read_only");
-  expect(refusal(relay, "/api/usage/peer", "POST", { vouchedPeer: true })).toBeUndefined();
-  expect(refusal(relay, "/api/machines/desk/usage/peer", "POST", { vouchedPeer: true })).toBe("read_only");
   expect(refusal(relay, "/api/account/link", "POST", { provisional: true })).toBeUndefined();
   expect(refusal(relay, "/api/account/link", "PUT", { provisional: true })).toBe("read_only");
   expect(refusal(watch, "/api/push/subscribe", "POST")).toBeUndefined();

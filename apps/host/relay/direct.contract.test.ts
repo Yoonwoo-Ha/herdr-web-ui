@@ -131,7 +131,7 @@ describe("direct carrier", () => {
     expect((again as MuxProtocolError).code).toBe("auth_failed");
   });
 
-  it("pairs a new device with a six-digit code directly over Noise without any relay, while still refusing codeless SAS pairing", async () => {
+  it("pairs a new device with a six-digit code directly over Noise without any relay", async () => {
     const { fixture, offer, url } = await directFixture();
     const store = fixture.app.context.services.devices;
     const code = store.startPairing().code;
@@ -145,11 +145,6 @@ describe("direct carrier", () => {
     const reuse = await bounded(openRelayChannel({ ...offer, code }, { store: empty, socket: () => new WebSocket(url()) })).catch((caught: unknown) => caught);
     expect(reuse).toBeInstanceOf(MuxProtocolError);
     expect((reuse as MuxProtocolError).code).toBe("auth_failed");
-    // Codeless SAS pairing stays refused on a direct carrier (PAIR_SAS_FEATURE is never selected)
-    const sasEmpty: RelayDeviceStore = { get: async () => undefined, update: async (_id, change) => change(undefined), list: async () => [], remove: async () => {} };
-    const sasError = await bounded(openRelayChannel(offer, { store: sasEmpty, socket: () => new WebSocket(url()), compare: async () => {} })).catch((caught: unknown) => caught);
-    expect(sasError).toBeInstanceOf(MuxProtocolError);
-    expect((sasError as MuxProtocolError).code).toBe("unsupported_extension");
   });
 
   it("still mints a pairing offer with direct hints when the relay is unreachable if direct connections are on", async () => {
@@ -457,19 +452,6 @@ describe("direct carrier", () => {
     await direct.stop();
     await bounded(closed.promise);
     expect(direct.port).toBeNull();
-  });
-});
-
-describe("a sign-in-only session", () => {
-  it("refuses a comparison of digits as a sign-in failure, whatever the phone offered", async () => {
-    const fixture = relayFixture();
-    cleanup.push(() => fixture.close());
-    const connection = await relayConnection(fixture, { signInOnly: true });
-    await connection.hello(["pair-sas", "pair-intent-pc"]);
-    const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
-    const publicKey = Buffer.from(await crypto.subtle.exportKey("spki", keys.publicKey)).toString("base64url");
-    connection.mux.sendSession({ type: FrameType.PAIR_REQUEST, flags: 0, stream_id: 0, payload: { label: "Phone", public_key: publicKey, commitment: Buffer.alloc(32).toString("base64url") } });
-    expect(await bounded(connection.serverError)).toBe("auth_failed");
   });
 });
 

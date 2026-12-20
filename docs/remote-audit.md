@@ -27,8 +27,7 @@ anywhere.
 ```
 
 - `who`: how the party came in, with what names it.
-  - `relay` or `device`: the paired device's id and label. A relay row this PC vouched for as one of your PCs adds
-    `"pc": true`.
+  - `relay` or `device`: the paired device's id and label.
   - `tailscale`: the login and its tailnet node.
   - `portal`: the Portal user.
   - `token` and `open`: the address.

@@ -12,8 +12,10 @@ export class MemoryDeviceStore implements ShellDeviceStore {
   }
   async list(): Promise<RelayDevice[]> { return [...this.devices.values()]; }
   async remove(id: string): Promise<void> { this.devices.delete(id); }
-  async removeRow(id: string, deviceId: string): Promise<boolean> {
-    if (this.devices.get(id)?.device_id !== deviceId) return false;
+  async removeRow(id: string, deviceId: string | null, publicSpki?: string | null): Promise<boolean> {
+    const row = this.devices.get(id);
+    if (row?.device_id !== deviceId) return false;
+    if (publicSpki != null && row.public_spki !== publicSpki) return false;
     this.devices.delete(id);
     return true;
   }

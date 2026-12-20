@@ -16,7 +16,6 @@ import { sourceBucket, sourceTag } from "./address.ts";
 import { IDLE_MS, KEEPALIVE_PING, KEEPALIVE_PONG, passRefusal } from "./room-wire.ts";
 import { CLOSE, Room, admit, parseSocketRequest, type Frame, type RateLimiter, type RoomAuthorization, type RoomHost, type SocketInfo, type UsageReport } from "./core.ts";
 import { PASS_OFF, passPolicy, type PassPolicy, type PassResult, type PassSettings } from "./pass.ts";
-import { PairRoom, isPairInfo, parsePairRequest, type PairInfo } from "./pair-room.ts";
 
 export interface HibernatableSocket {
   send(frame: Frame): void;
@@ -123,22 +122,19 @@ function isInfo(value: unknown): value is SocketInfo {
     && (info["pass_kid"] === undefined || typeof info["pass_kid"] === "string")
     && (info["pass_no_new"] === undefined || info["pass_no_new"] === true)
     && (info["pass_state"] === undefined || ["ok", "missing", "invalid", "expired"].includes(info["pass_state"] as string))
-    && (info["channel"] === undefined || info["channel"] === "control")
     && (info["source"] === undefined || (typeof info["source"] === "string" && SOURCE_TAG_PATTERN.test(info["source"])))
     && (info["ended"] === undefined || info["ended"] === true);
 }
 
 export class RelayRoom {
   private readonly room: Room<HibernatableSocket>;
-  /** a pairing rendezvous (pair-room.ts): its Durable Object is named for its nameplate and holds no PC's sockets */
-  private readonly pairRoom: PairRoom<HibernatableSocket>;
   /** ephemeral per-DO key for opaque source tags; created lazily inside fetch() (Workers forbids global-scope randomness) */
   private sourceKey: Uint8Array | undefined;
   /** alarm reads and writes, one after another, so a later one never undoes an earlier one */
   private alarmWrites: Promise<void> = Promise.resolve();
   private policy: PassPolicy | undefined;
   private passUntil: RoomAuthorization | null = null;
-  /** the saved authorization, read once and only for a PC's room while passes are on: off, and pairing rooms, never touch storage */
+  /** the saved authorization, read once while passes are on: off never touches storage */
   private passLoad: Promise<void> | undefined;
   private passLoaded = false;
 
@@ -203,37 +199,10 @@ export class RelayRoom {
       },
     };
     this.room = new Room(host);
-    const pairInfos = new WeakMap<HibernatableSocket, PairInfo>();
-    this.pairRoom = new PairRoom<HibernatableSocket>({
-      sockets: host.sockets,
-      info: (socket) => {
-        let info = pairInfos.get(socket);
-        if (!info) {
-          const saved = socket.deserializeAttachment();
-          if (!isPairInfo(saved)) return null;
-          info = saved;
-          pairInfos.set(socket, info);
-        }
-        return info;
-      },
-      setInfo: (socket, info) => {
-        pairInfos.set(socket, info);
-        try { socket.serializeAttachment(info); } catch {}
-      },
-      send: (socket, frame) => {
-        try { socket.send(frame); } catch { queueMicrotask(() => this.pairRoom.end(socket, CLOSE.GOING_AWAY, "relay send failed")); }
-      },
-      close: host.close,
-      wake: host.wake,
-      keepaliveAt: host.keepaliveAt,
-      now: host.now,
-      get pass() { return room.policy; },
-    });
   }
 
   async fetch(request: Request): Promise<Response> {
-    const url = new URL(request.url);
-    const socket = url.pathname === "/v1/pair" ? parsePairRequest(url) : parseSocketRequest(url);
+    const socket = parseSocketRequest(new URL(request.url));
     if ("error" in socket) return new Response(socket.error, { status: 400 });
     const pair = new (runtime().WebSocketPair)();
     this.state.acceptWebSocket(pair[1]);
@@ -241,14 +210,11 @@ export class RelayRoom {
     try { pass = JSON.parse(request.headers.get(PASS_CHECKED) ?? "null"); } catch { pass = null; }
     const checked = isPassResult(pass) ? { pass } : {};
     const sourceHeader = request.headers.get(SOURCE_BUCKET);
-    const source = !("kind" in socket) && socket.role === "client" && sourceHeader !== null && sourceHeader !== ""
+    const source = socket.role === "client" && sourceHeader !== null && sourceHeader !== ""
       ? { source: sourceTag(sourceHeader, (this.sourceKey ??= crypto.getRandomValues(new Uint8Array(32)))) }
       : {};
-    if ("kind" in socket) this.pairRoom.open(pair[1], { ...socket, ...checked });
-    else {
-      await this.loadPass();
-      this.room.open(pair[1], { ...socket, ...checked, ...source });
-    }
+    await this.loadPass();
+    this.room.open(pair[1], { ...socket, ...checked, ...source });
     await this.armBy(Date.now() + IDLE_MS);
     return new Response(null, { status: 101, webSocket: pair[0] } as ResponseInit);
   }
@@ -267,14 +233,12 @@ export class RelayRoom {
   }
 
   webSocketMessage(socket: HibernatableSocket, message: string | ArrayBuffer): void | Promise<void> {
-    if (this.pairRoom.owns(socket)) return this.pairRoom.message(socket, message);
     const loading = this.loadPass();
     return loading ? loading.then(() => this.room.message(socket, message)) : this.room.message(socket, message);
   }
 
   webSocketClose(socket: HibernatableSocket, code?: number, reason?: string, _wasClean?: boolean): void {
-    if (this.pairRoom.owns(socket)) this.pairRoom.closed(socket);
-    else this.room.closed(socket);
+    this.room.closed(socket);
     // A hibernatable socket's close is not answered by the runtime: without this the peer waits in
     // CLOSING until its own timeout (a phone showed itself connected for 17 s) and counts the drop
     // as 1006. The code is echoed when it is 1000 or 3000-4999; any other is answered 1000.
@@ -283,15 +247,12 @@ export class RelayRoom {
   }
 
   webSocketError(socket: HibernatableSocket): void {
-    if (this.pairRoom.owns(socket)) this.pairRoom.closed(socket);
-    else this.room.closed(socket);
+    this.room.closed(socket);
   }
 
   async alarm(): Promise<void> {
     if (!this.room.empty) await this.loadPass();
-    const roomNext = this.room.sweep();
-    const pairNext = this.pairRoom.sweep();
-    const next = roomNext === null ? pairNext : pairNext === null ? roomNext : Math.min(roomNext, pairNext);
+    const next = this.room.sweep();
     // the alarm that fired is spent: set the next one outright
     if (next !== null) await (this.alarmWrites = this.alarmWrites.catch(() => undefined).then(() => this.state.storage.setAlarm(Math.max(next, Date.now() + 1000))));
   }
@@ -316,10 +277,10 @@ export async function handle(request: Request, env: Env): Promise<Response> {
   headers.delete(PASS_CHECKED);
   headers.delete(SOURCE_BUCKET);
   if (admitted.pass) headers.set(PASS_CHECKED, JSON.stringify(admitted.pass));
-  if (!("kind" in admitted) && admitted.role === "client" && clientAddress !== "") {
+  if (admitted.role === "client" && clientAddress !== "") {
     headers.set(SOURCE_BUCKET, clientAddress);
   }
-  return env.RELAY.get(env.RELAY.idFromName("kind" in admitted ? `pair:${admitted.nameplate}` : admitted.server_id)).fetch(new Request(request, { headers }));
+  return env.RELAY.get(env.RELAY.idFromName(admitted.server_id)).fetch(new Request(request, { headers }));
 }
 
 export default {

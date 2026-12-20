@@ -19,12 +19,6 @@ it("draws no running check and offers Check again for a newly joined PC while no
   expect([idle.word, idle.dot, idle.actions.recheck]).toEqual(["checking", undefined, true]);
   const running = pcRow({ pc, canRecheck: true, probe: { kind: "checking" } });
   expect([running.word, running.dot, running.actions.recheck]).toEqual(["checking", "checking", false]);
-  // the account's own pending check of a PC is under way: its row keeps the running dot and no button
-  const asking = pcRow({ accountCheck: { state: undefined, adding: false }, canRecheck: true });
-  expect([asking.word, asking.dot, asking.actions.recheck]).toEqual(["checking", "checking", false]);
-  // an account check that could not be made (an older PC's server) says nothing, so nothing of it runs either
-  const unanswerable = pcRow({ pc, accountCheck: { state: "unreachable", adding: false }, canRecheck: true });
-  expect([unanswerable.word, unanswerable.dot, unanswerable.actions.recheck]).toEqual(["checking", undefined, true]);
 });
 
 it("words a route as its PC, keeping the route's own finding as its detail and nothing for a route that knows nothing yet", () => {
@@ -41,20 +35,7 @@ it("words a route as its PC, keeping the route's own finding as its detail and n
     .toEqual([["on", "ready", "off"], ["on", "ready", undefined], ["on", "ready", undefined], ["on", "ready", undefined]]);
 });
 
-it("says what the account check found of a newly joined PC only while this page has no finding of its own", () => {
-  const pc = { listed: true, joined: true, last_seen_at: null } as const;
-  const ready = pcRow({ pc, accountAnswer: "ready", canRecheck: true });
-  expect([ready.word, ready.dot, ready.actions.recheck]).toEqual(["on", "ready", false]);
-  expect(pcRow({ pc, accountAnswer: "offline" }).word).toBe("off");
-  // a check of its own just started still knows nothing: the answer stands
-  expect(pcRow({ pc, accountAnswer: "ready", probe: { kind: "checking" } }).word).toBe("on");
-  // this page's own finding is the row's word
-  expect(pcRow({ pc, accountAnswer: "ready", probe: { kind: "offline", reason: "pc" } }).word).toBe("off");
-  // the account calls it off (missed mailbox pulls): an older ready answer never turns that On
-  expect(pcRow({ pc: { ...pc, offline: true }, accountAnswer: "ready" })).toMatchObject({ word: "off", dot: "offline" });
-});
-
-it("lets every stronger fact of a row outrank the account check's answer", () => {
+it("lets every stronger fact of a row outrank a newly joined PC's Checking state", () => {
   const pc = { listed: true, joined: true, last_seen_at: null } as const;
   const resting = { resting: true, errorState: false, state: "disconnected" as const, away: null, update: false };
   const trying = { ...resting, resting: false, state: "reconnecting" as const };
@@ -63,12 +44,11 @@ it("lets every stronger fact of a row outrank the account check's answer", () =>
     { name: "kept failed open", facts: { pc, failure: "pc-unresponsive" as const }, word: "failed" },
     { name: "removed", facts: { pc, removed: true }, word: "removed" },
     { name: "pairing refused", facts: { pc, session: { ...trying, state: "error" as const, errorState: true, pairingRefused: true } }, word: "pairing-refused" },
-    { name: "account key hand-off", facts: { pc, session: { ...trying, state: "error" as const, errorState: true, pairingRefused: true }, accountFallback: true }, word: "reconnecting" },
     { name: "session away", facts: { pc, session: { ...trying, away: "off" as const } }, word: "off" },
     { name: "outdated", facts: { pc: { ...pc, outdated: true } }, word: "update" },
     { name: "saved pairing outdated", facts: { pc, savedOutdated: true }, word: "update" },
   ];
-  for (const { name, facts, word } of cases) expect([name, pcRow({ ...facts, accountAnswer: "ready" }).word]).toEqual([name, word]);
+  for (const { name, facts, word } of cases) expect([name, pcRow(facts).word]).toEqual([name, word]);
 });
 
 it("keeps the live finding while rechecking a newly listed PC", () => {
@@ -128,21 +108,6 @@ it("offers Check again on a session in error only where the page can check or re
   expect(pcRow({ session: { ...error, errorState: false, state: "connected" }, canRecheck: true, retrySession: true }).actions.recheck).toBe(false);
 });
 
-it("shows reconnection instead of a failed pairing while the account takes over", () => {
-  const facts = {
-    session: { resting: false, errorState: true, state: "error" as const, away: null, update: false },
-    accountFallback: true,
-    canRecheck: true,
-    retrySession: true,
-  };
-  expect(pcRow(facts)).toMatchObject({ word: "reconnecting", actions: { recheck: false } });
-  expect(pcRow({ ...facts, accountFallback: false })).toMatchObject({ word: "failed", actions: { recheck: true } });
-  expect(pcRow({ ...facts, removed: true }).word).toBe("removed");
-  expect(pcRow({ ...facts, probe: { kind: "offline", reason: "pc" } }).word).toBe("off");
-  const unreachable = { ...facts.session, errorState: false, state: "reconnecting" as const, away: "unreachable" as const };
-  expect(pcRow({ ...facts, session: unreachable }).word).toBe("failed");
-});
-
 it("words a folded tree's PC as its check found it, and as a link row with no check before one answers", () => {
   const resting = { resting: true, errorState: false, state: "disconnected" as const, away: null, update: false };
   expect(pcRow({ session: resting, probe: { kind: "answered", route: "relay", rttMs: 9 } }).word).toBe("on");
@@ -160,8 +125,8 @@ it("words a folded tree's PC as its check found it, and as a link row with no ch
 });
 
 it("shows an open failure, a current answer or an update without a new-PC hold", () => {
-  const facts = { probe: { kind: "answered", route: "lan", rttMs: 8 }, canAdd: true } as const;
-  expect(pcRow({ ...facts, failure: "pc-unresponsive" })).toMatchObject({ word: "failed", actions: { add: false } });
+  const facts = { probe: { kind: "answered", route: "lan", rttMs: 8 } } as const;
+  expect(pcRow({ ...facts, failure: "pc-unresponsive" })).toMatchObject({ word: "failed" });
   expect(pcRow({ ...facts, pc: { paired: true } }).word).toBe("on");
   expect(pcRow({ ...facts, pc: { outdated: true } }).word).toBe("update");
 });

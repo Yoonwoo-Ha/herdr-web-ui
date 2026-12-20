@@ -4,10 +4,9 @@
  * edge; a token is never logged or put in an error's text.
  */
 import { accountLabel, accountOsOf, deviceOs, type AccountOs } from "../protocol/account-asker.ts";
-import { signAllow } from "../protocol/account-allow.ts";
 import type { AccountLimits } from "../protocol/protocol.ts";
-import { isAccountKeyEncoding, isIsoTime, pcAddSigningBytes, registerSigningBytes, type AccountRecord, type BlockRecord, type RemoveRecord, type PcAddPurpose } from "../crypto/account-records.ts";
-import { toBase64Url } from "../crypto/relay-pair-sas.ts";
+import { isIsoTime, pcAddSigningBytes, registerSigningBytes, type AccountRecord, type BlockRecord, type RemoveRecord, type PcAddPurpose } from "../crypto/account-records.ts";
+import { toBase64Url } from "../crypto/base64url.ts";
 import { identityAnswer, type AccountIdentityList } from "./identityAnswers.ts";
 import { registeredDevices } from "./registeredDevices.ts";
 import type { PcProofFields } from "./pcProof.ts";
@@ -16,7 +15,7 @@ import { ACCOUNT_PROVIDERS, accountLock, indexedAccountStore } from "./store.ts"
 import {
   AccountRefreshError, AccountServiceError, AccountServiceUnreachableError, PC_ADD_FRESH_MS, REFRESH_EARLY_MS, SignedOutError, UNNAMED_DEVICE,
   deleteDoorbell, failure, holdsDoorbell, isRecord, listingChanged, parseAccountLimits, parsePc, requestToken, sameSignIn, signInIdOf,
-  type AccountServiceOptions, type Admission, type DirectoryPc, type Fetch, type JoinedAccount, type PcAddProof, type PcApprovalRequest, type SendAgain, type SignInSnapshot,
+  type AccountServiceOptions, type Admission, type DirectoryPc, type Fetch, type JoinedAccount, type PcAddProof, type SendAgain, type SignInSnapshot,
 } from "./service-wire.ts";
 // apps/cli/plugin-link.ts sits at its long-files entry, so it keeps one import line from here
 export { AccountServiceError, DEVICE_PROVIDERS, offeredProviders, type DeviceProvider, type DirectoryPc } from "./service-wire.ts";
@@ -98,14 +97,13 @@ export class AccountService {
     if (session.sign_in_generation === undefined) return false;
     let kept = false;
     let replaced: AccountSession | undefined;
-    await store.updateMany(["session", "generation", "doorbell", "removed_signin", "listed_pcs", "browser_pairs"], (current) => {
+    await store.updateMany(["session", "generation", "doorbell", "removed_signin"], (current) => {
       kept = current.generation === session.sign_in_generation
         && (options.wanted?.(current.session) ?? true);
       if (!kept) return current;
       const { replacing } = options;
       replaced = replacing !== undefined && current.session !== undefined && sameSignIn(current.session, replacing) && holdsDoorbell(current.doorbell, current.session) ? current.session : undefined;
-      return { ...current, session, removed_signin: undefined, listed_pcs: undefined,
-        browser_pairs: current.browser_pairs?.account === session.account && current.browser_pairs.sign_in_id === session.sign_in_id ? current.browser_pairs : undefined,
+      return { ...current, session, removed_signin: undefined,
         ...(replaced === undefined ? {} : { doorbell: undefined }) };
     });
     const ended = replaced;
@@ -222,6 +220,14 @@ export class AccountService {
     return pcs.map(parsePc).filter((pc): pc is DirectoryPc => pc !== null && pc.unconfirmed === true);
   }
 
+  /** One consistent snapshot containing both confirmed and unconfirmed listings for the account. */
+  async listAllPcs(signal?: AbortSignal): Promise<DirectoryPc[]> {
+    const body = await this.call("GET", "/v1/pcs?include=unconfirmed", undefined, signal);
+    const pcs = isRecord(body) && Array.isArray(body.pcs) ? body.pcs : null;
+    if (pcs === null) throw new AccountServiceError(502, "invalid_answer", "The account service sent no PC list");
+    return pcs.map(parsePc).filter((pc): pc is DirectoryPc => pc !== null);
+  }
+
   /**
    * PCL-1/PCL-4: this own sign-in says the PC is the account's, with the key and relay its listing gave. The service refuses
    * a device code's sign-in (`own_sign_in_required`), one older than ten minutes (`session_not_fresh`) and one without
@@ -271,18 +277,20 @@ export class AccountService {
    * saved pairing lists with no proof), and upkeep of a listed PC proves nothing. A proof whose challenge was spent or ran
    * out on the way (a send again after no answer) is made anew once.
    */
-  async putPc(serverId: string, entry: { label: string; public_key: string; relay: string; os?: AccountOs } & PcProofFields, signal?: AbortSignal, again?: SendAgain, { prove = false }: { readonly prove?: boolean } = {}): Promise<void> {
+  async putPc(serverId: string, entry: { label: string; public_key: string; relay: string; os?: AccountOs } & PcProofFields, signal?: AbortSignal, again?: SendAgain, { prove = false }: { readonly prove?: boolean } = {}): Promise<DirectoryPc | null> {
     const account = await this.forOperation();
     const proved = (): Promise<PcAddProof | null> => prove
       ? account.addProof("list", serverId, async () => await account.listingOf(serverId, signal, again) === null ? "" : null, signal, again)
       : Promise.resolve(null);
     const send = (proof: PcAddProof | null) => account.proving(proof, () => account.call("PUT", `/v1/pcs/${serverId}`, proof === null ? entry : { ...entry, key_proof: proof }, signal, again));
     const proof = await proved();
-    try { await send(proof); }
+    let body: unknown;
+    try { body = await send(proof); }
     catch (error) {
       if (proof === null || !(error instanceof AccountServiceError && error.status === 400 && error.code === "challenge_invalid")) throw error;
-      await send(await proved());
+      body = await send(await proved());
     }
+    return isRecord(body) ? parsePc(body.pc) : null;
   }
 
   /**
@@ -445,46 +453,6 @@ export class AccountService {
     });
   }
 
-  // Kept for the legacy server contract until its approval endpoints are removed.
-  async askListedApproval(server_id: string, request: string, key: string, os: AccountOs | null): Promise<void> {
-    await this.call("POST", "/v1/approval-requests", { server_id, request, key, os });
-  }
-
-  async listedApprovals(): Promise<PcApprovalRequest[]> {
-    if (!await this.registeredKey(await this.bound())) return [];
-    const body = await this.call("GET", "/v1/approval-requests");
-    if (!isRecord(body) || !Array.isArray(body.requests)) return [];
-    return body.requests.slice(0, 100).flatMap(r => {
-      if (!isRecord(r) || typeof r.request !== "string" || !/^[a-f0-9]{32}$/.test(r.request) ||
-        typeof r.server_id !== "string" || !/^[a-f0-9]{32}$/.test(r.server_id) ||
-        !isAccountKeyEncoding(r.key) || !isIsoTime(r.at) || typeof r.pc !== "string") return [];
-      return [{ request: r.request, server_id: r.server_id, key: r.key, at: r.at,
-        pc: accountLabel(r.pc) || r.server_id.slice(0, 8), label: typeof r.label === "string" ? accountLabel(r.label) : "",
-        os: accountOsOf(r.os), city: typeof r.city === "string" ? accountLabel(r.city) : null,
-        country: typeof r.country === "string" && /^[A-Z]{2}$/.test(r.country) ? r.country : null }];
-    });
-  }
-
-  async allowRequest(shown: PcApprovalRequest): Promise<void> {
-    const session = await this.bound();
-    const key = await this.registeredKey(session);
-    if (!key) throw new SignedOutError();
-    const devices = await this.call("GET", "/v1/devices");
-    const rows: unknown[] = isRecord(devices) && Array.isArray(devices.devices) ? devices.devices : [];
-    const order = (spki: string) => {
-      const row = rows.find(r => isRecord(r) && r.key === spki && r.eligible === true && r.signed_in === true && r.removed === false);
-      return isRecord(row) && typeof row.no === "number" && Number.isSafeInteger(row.no) && row.no > 0 ? row.no : null;
-    };
-    const signer = order(key.public_spki), target = order(shown.key);
-    // The account can check eligibility and order, not this PC's live rows or local pairings.
-    if (signer === null || target === null || signer >= target) throw new AccountServiceError(403, "older_device", "Use an older device already allowed on this PC");
-    const current = (await this.listedApprovals()).find(r => r.request === shown.request && r.server_id === shown.server_id);
-    if (!current || JSON.stringify(current) !== JSON.stringify(shown)) throw new AccountServiceError(409, "request_changed", "The request has changed");
-    const record = await signAllow({ kind: "allow", account: session.account, server_id: shown.server_id, key: shown.key,
-      request: shown.request, signer: key.public_spki, issued_at: new Date(this.now()).toISOString() }, key.private_key);
-    await this.call("POST", "/v1/approval-requests/allow", record);
-  }
-
   /** The account service's VAPID key (GET /v1/push/key), which a phone registers at the push relay for: no sign-in is sent. */
   async pushKey(signal?: AbortSignal): Promise<string> {
     const { session } = await this.snapshot();
@@ -597,12 +565,11 @@ export class AccountService {
     // under the lock sign-out and refresh take: the answer replaces only the sign-in that asked for it
     const replaced = await this.lock(async () => {
       let previous: AccountSession | undefined;
-      await this.options.store.updateMany(["session", "generation", "doorbell", "browser_pairs"], (current) => {
+      await this.options.store.updateMany(["session", "generation", "doorbell"], (current) => {
         if (current.generation !== started.generation || current.session === undefined || current.session.account !== before.account || current.session.sign_in_id !== before.sign_in_id) return current;
         previous = current.session;
         doorbell = holdsDoorbell(current.doorbell, current.session);
-        return { ...current, session: after, doorbell: doorbell ? undefined : current.doorbell,
-          browser_pairs: current.browser_pairs?.account === after.account && current.browser_pairs.sign_in_id === after.sign_in_id ? current.browser_pairs : undefined };
+        return { ...current, session: after, doorbell: doorbell ? undefined : current.doorbell };
       });
       return previous;
     });
@@ -687,7 +654,7 @@ export class AccountService {
 
   private async forgetEnded(started: SignInSnapshot): Promise<boolean> {
     let cleared = false;
-    await this.options.store.updateMany(["session", "generation", "doorbell", "listed_pcs", "browser_pairs"], (current) => {
+    await this.options.store.updateMany(["session", "generation", "doorbell"], (current) => {
       cleared = current.generation === started.generation && current.session !== undefined && sameSignIn(current.session, started.session);
       return cleared ? { generation: crypto.randomUUID(), doorbell: undefined } : current;
     });
@@ -728,7 +695,7 @@ export class AccountService {
     let cleared = false;
     // the doorbell this phone put for the sign-in that ends, taken in the same write: its removal goes with the revoke
     let doorbell = false;
-    await this.options.store.updateMany(["session", "generation", "doorbell", "listed_pcs", "browser_pairs"], (current) => {
+    await this.options.store.updateMany(["session", "generation", "doorbell"], (current) => {
       const from = this.options.signIn;
       if (from !== undefined && (current.session === undefined || !sameSignIn(current.session, from))) ended = from;
       else if (current.session !== undefined) { ended = current.session; cleared = true; }
@@ -747,13 +714,11 @@ export class AccountService {
 
   /** Forgets the refused token only while it and its generation are still current. */
   private async signedOut(started: SignInSnapshot, from: AccountSession, removed = false): Promise<never> {
-    await this.options.store.updateMany(["session", "generation", "removed_signin", "listed_pcs", "browser_pairs"], (current) => {
+    await this.options.store.updateMany(["session", "generation", "removed_signin"], (current) => {
       if (current.generation !== started.generation || current.session?.refresh_token !== from.refresh_token) return current;
       const signIn = from.sign_in_id === undefined ? undefined : { account: from.account, sign_in_id: from.sign_in_id };
-      // the names this sign-in last listed go into the removal's record, in the same write that ends it
-      const listed = signIn !== undefined && current.listed_pcs?.account === signIn.account && current.listed_pcs.sign_in_id === signIn.sign_in_id ? current.listed_pcs.pcs : undefined;
       return { generation: crypto.randomUUID(),
-        removed_signin: removed && signIn !== undefined ? { ...signIn, ...(listed === undefined ? {} : { pcs: listed }) } : undefined };
+        removed_signin: removed && signIn !== undefined ? signIn : undefined };
     });
     throw new SignedOutError();
   }

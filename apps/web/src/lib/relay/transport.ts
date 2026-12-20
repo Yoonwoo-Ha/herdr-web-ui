@@ -4,17 +4,17 @@ import { LIMITS_V1, REQUEST_HEADERS } from "../../../../../packages/mux/relay-mu
 import { isTailnetCarrier, MuxProtocolError } from "../../../../../packages/mux/relay-mux.ts";
 import { isOfferDirectCarrier } from "../../../../../packages/mux/relay-offer.ts";
 import type { RelayOffer } from "../../../../../packages/mux/relay-offer.ts";
+import { KEY_APPROVAL_CAUSES } from "../../../../../packages/protocol/pair-fingerprint.ts";
 import type { ResumeNotice, Transport } from "../transport.ts";
 import { CarrierDownError } from "../transport.ts";
 import { attemptReached, nextResumeStep, unknownSession } from "../../../../../packages/mux/relay-resume.ts";
 import type { AttemptReport, ClientResumeAttempt, SuspensionUse } from "../../../../../packages/mux/relay-resume.ts";
 import { t } from "../i18n.ts";
-import { openRelayChannel, RelayNewSessionsRefusedError, RelayOverCapError, RelayPcOfflineError, SecurityOfferChangedError, UnsafeRelayDestinationError } from "./channel.ts";
-import { AccountOpenUnsupportedError, DirectCarrierUnusableError, openRelayChannelWithFallback, pingRelays, probeDirect } from "../../../../../packages/mux/relay-channel.ts";
-import { relayCandidates } from "../../../../../packages/protocol/relay-regions.ts";
+import { openRelayChannel, RelayNewSessionsRefusedError, RelayPcOfflineError, SecurityOfferChangedError, UnsafeRelayDestinationError } from "./channel.ts";
+import { AccountOpenUnsupportedError, DirectCarrierUnusableError, openRelayChannelWithFallback, probeDirect } from "../../../../../packages/mux/relay-channel.ts";
 import { openRefusalOf } from "../account/openPc.ts";
 import type { RelayChannel, RelayChannelOptions, RelayServerInfo, RelaySocket } from "./channel.ts";
-import { indexedDeviceStore, ServerIdentityChangedError, type RelayDevice } from "./device.ts";
+import { indexedDeviceStore, ServerIdentityChangedError } from "./device.ts";
 import { pcRefusal, refusePc, refuseRoute, routeRefused } from "./pcRefusals.ts";
 import { attemptHeard, ReachCause } from "./reachCause.ts";
 import { relayResourceUrl, serveRelayResources } from "./resources.ts";
@@ -42,48 +42,20 @@ export interface RelayTransportOptions extends RelayChannelOptions {
    */
   readonly directSocket?: (url: string) => RelaySocket;
   readonly directTailnet?: () => boolean;
-  /** PCs whose last direct-vs-relay race was won by the relay (0 ms head start on the next race); module cache by default. */
-  readonly relayWinners?: Set<string>;
   /** Clock for OS sleep/wake checks (with `now`, the wall clock, Date.now by default); real clock in production when `clock` is omitted. */
   readonly wakeClock?: MuxClock;
 }
 
 export const DIRECT_BUDGET_MS = 1_500;
 export const DIRECT_HEAD_START_MS = 100;
-/** PCs remembered in the adaptive relay-winner cache: bounded so long-lived apps stay O(1) in memory. */
-const MAX_RELAY_WINNERS = 256;
-const defaultRelayWinners = new Set<string>();
-
-/** Clears the module-level adaptive direct-vs-relay winner cache. */
-export function clearRelayWinners(): void { defaultRelayWinners.clear(); }
-
-function rememberRelayWinner(winners: Set<string>, serverId: string): void {
-  winners.delete(serverId);
-  winners.add(serverId);
-  while (winners.size > MAX_RELAY_WINNERS) {
-    const oldest = winners.values().next().value;
-    if (oldest === undefined) break;
-    winners.delete(oldest);
-  }
-}
 /** Direct carriers tried at once: the apps' plugins open at most two sockets (OvisDirectPlugin MAX_SOCKETS). */
 export const DIRECT_SOCKETS = 2;
 /** The longest a probe waits for the plugin to let a closed socket go, its place taken till then (iOS: up to 5 s). */
 const DIRECT_RELEASE_MS = 5_000;
-const DIRECT_PROBE_EVERY_MS = 5 * 60_000;
+export const DIRECT_PROBE_EVERY_MS = 5 * 60_000;
 const DIRECT_IDLE_CHECK_MS = 5_000;
 const DIRECT_IDLE_CHECKS = 12;
 const SOCKET_QUIET_MS = 3_000;
-/** The least time between two races of a connected PC's relays (on showing the page, or the network coming back). */
-export const RERACE_EVERY_MS = 60_000;
-const RERACE_PING_MS = 3_000;
-/** Another relay is moved to only when its ping comes back in at most half this one's time, and this much sooner. */
-const RERACE_MARGIN_MS = 20;
-/**
- * The relay a re-race moved to gets this head start in the reconnect's race: the re-race measured its ping alone, and
- * a race also counts opening the socket, which could otherwise send the reconnect straight back.
- */
-const RERACE_HEAD_START_MS = 300;
 /**
  * A change of the network's type (Wi-Fi joined or left: `navigator.connection`, which Android's WebView and Chrome have)
  * re-probes the PC's direct carriers at once, at most this often: changes inside the wait probe once when it ends. A
@@ -91,34 +63,6 @@ const RERACE_HEAD_START_MS = 300;
  * stay on the relay until the next probe, five minutes or more away.
  */
 export const NETWORK_REPROBE_MIN_MS = 10_000;
-/**
- * After the network changed, the direct carrier was lost, or the page started on the relay (a settle window), while the
- * relay carries the connection: when the PC's direct carriers are probed again, counted from the start of the window,
- * besides the probe at its start; then every DIRECT_PROBE_EVERY_MS as before. A handover leaves the new network
- * unsettled for seconds to a minute or more (Wi-Fi joined and not yet the default network, Tailscale reconnecting over
- * it), so the reconnect and the probe right after it often find no direct carrier; without these the relay kept a phone
- * that had just joined the PC's Wi-Fi for five minutes or more. 2 s, then every 5 s for two minutes and every 10 s up to
- * three: a carrier that answers again in the first two minutes is used within 10 s, even when the plugin takes its full
- * DIRECT_RELEASE_MS to let the proving socket go, at the cost of one socket per carrier the PC names (at most four, two
- * at a time) per probe, and none once one answers. A probe that runs past the next time (silent carriers, a plugin slow
- * to let sockets go) is followed by the next one at once, never by a burst of them. Fixed times, not gaps a probe uses
- * up: a probe run out of turn (the page shown again) or one its channel ended moves none of them.
- */
-export const SETTLE_PROBES_AT_MS: readonly number[] = [
-  2_000,
-  ...Array.from({ length: 24 }, (_, step) => (step + 1) * 5_000),
-  ...Array.from({ length: 6 }, (_, step) => 130_000 + step * 10_000),
-];
-
-/**
- * When the next probe of the direct carriers is due: the first settle time after the last probe started, inside a
- * settle window that began at `settledFrom`, else DIRECT_PROBE_EVERY_MS (times `backoff`) after it.
- */
-export function nextDirectProbeAt(probedAt: number, settledFrom: number, backoff: number): number {
-  const steady = probedAt + DIRECT_PROBE_EVERY_MS * backoff;
-  const settle = SETTLE_PROBES_AT_MS.map((at) => settledFrom + at).find((due) => due > probedAt);
-  return settle === undefined ? steady : Math.min(settle, steady);
-}
 
 /** One lane of a transport's probes of the PC's direct carriers (upgrade): its Tailscale carriers or its LAN ones. */
 interface ProbeLane { readonly tailnet: boolean; running: boolean; probedAt: number; reprobe: boolean; cancel: (() => void) | undefined }
@@ -132,8 +76,8 @@ function networkInformation(): NetworkInformationLike | undefined {
 
 /** A direct carrier admitted beside the relay for an upgrade, and how its close is told to the attempt that adopts it. */
 interface AdmittedBeside { readonly channel: RelayChannel; bind(onClose: (error: Error) => void): void }
-/** One attempt `opening` runs: its abort, and whether the page was hidden at any time since it began. */
-interface Attempt { readonly abort: AbortController; hidden: boolean; pendingApproval?: true }
+/** One attempt `opening` runs: its abort, whether the page was hidden, and whether it is waiting on PC approval. */
+interface Attempt { readonly abort: AbortController; hidden: boolean; waiting?: boolean }
 
 function deferred(): { readonly promise: Promise<void>; readonly resolve: () => void; readonly reject: (error: unknown) => void } {
   let resolve = (): void => {};
@@ -147,8 +91,8 @@ type Opening = ReturnType<typeof deferred>;
 /** Whether to hand a refusal back to the shell rather than retry it on this transport. The shell retries account holds and temporary refusals with the same key. */
 export function isFatalRelayError(error: unknown, { accountOpensAll = false, handOffSavedRefusals = false }: Pick<RelayTransportOptions, "accountOpensAll" | "handOffSavedRefusals"> = {}): error is Error {
   if (error instanceof ServerIdentityChangedError || error instanceof UnsafeRelayDestinationError || error instanceof AccountOpenUnsupportedError) return true;
-  // the relay takes no new device for this PC while its account is past its limits, or closed metered traffic at its byte cap
-  if (error instanceof RelayNewSessionsRefusedError || error instanceof RelayOverCapError) return true;
+  // the relay takes no new device for this PC while its account is past its limits
+  if (error instanceof RelayNewSessionsRefusedError) return true;
   return error instanceof MuxProtocolError && (((accountOpensAll || handOffSavedRefusals) && openRefusalOf(error, accountOpensAll) !== null) || error.code === "auth_revoked" || error.code === "auth_failed"
     || error.code === "account_unreachable" || error.code === "account_readd_required"
     || error.code === "unsupported_version" || error.code === "unsupported_extension" || error.code === "unsupported_transport");
@@ -238,22 +182,11 @@ export class RelayTransport implements Transport {
   private preparingHttp = 0;
   /** upgrade()'s two lanes: the PC's Tailscale carriers and its LAN ones */
   private readonly lanes: readonly ProbeLane[] = [true, false].map((tailnet) => ({ tailnet, running: false, probedAt: -Infinity, reprobe: false, cancel: undefined }));
-  /** when the current settle window began (SETTLE_PROBES_AT_MS), -Infinity outside one */
-  private settledFrom = -Infinity;
   private upgradeAbort: AbortController | undefined;
   private switching: RelayChannel | undefined;
   /** a direct carrier an upgrade admitted beside the relay: the reconnect after the relay's planned close takes it */
   private adopted: AdmittedBeside | undefined;
-  /** the channel was closed for a relay a re-race found faster: its reconnect races again, from that relay */
-  private switchingRelay = false;
-  /** the reconnects after such a close, until one opens: the relay it moved to (`relay`) gets RERACE_HEAD_START_MS */
-  private movedRelay = false;
-  /** the relay the PC did not answer on when this transport last connected: a re-race leaves it out */
-  private missed: string | undefined;
-  private reracedAt = -Infinity;
-  private reracing: AbortController | undefined;
   private readonly reach = new ReachCause(() => this.routeChanged());
-  private readonly relayWinners: Set<string>;
   private wakeDetector: WakeDetector | undefined;
   /** the armed resume pause's check of its end on the session's clock, run on every wake detector tick */
   private pauseTick: (() => void) | undefined;
@@ -293,12 +226,11 @@ export class RelayTransport implements Transport {
   private readonly sleptWake = (): void => {
     if (this.stopped) return;
     // a sleep may end on a different network and with half-open sockets still reporting OPEN
-    this.relayWinners.delete(this.offer.server_id);
     if (this.channel) { this.dropCarrier(this.channel); return; }
     // the PC refused for a changed security offer: a wake neither ends the one direct try under way nor starts another
     if (this.standsDown()) return;
     if (this.opening) {
-      if (this.attempt?.pendingApproval) return;
+      if (this.attempt?.waiting) return;
       ++this.generation;
       this.attempt?.abort.abort();
       this.cancelRetry?.();
@@ -329,9 +261,8 @@ export class RelayTransport implements Transport {
     if (wait <= 0) probe(); else this.cancelNetworkProbe = timers.setTimeout(probe, wait);
   };
   private readonly networkBack = (): void => {
-    // a network change may have brought the device back onto the PC's LAN or Tailscale: give direct its head start again
-    this.relayWinners.delete(this.offer.server_id);
-    this.settle();
+    // a network change may have brought the device back onto the PC's LAN or Tailscale: probe direct once
+    for (const lane of this.lanes) { lane.probedAt = -Infinity; lane.reprobe = lane.running; }
     this.wake();
   };
   private readonly wake = (): void => {
@@ -345,12 +276,11 @@ export class RelayTransport implements Transport {
       if (this.via === undefined && !this.resuming) {
         for (const lane of this.lanes) { lane.probedAt = -Infinity; lane.reprobe = lane.running; }
         this.upgrade(this.channel);
-        this.rerace(this.channel);
       }
     }
     // its socket may still be connecting from before a freeze, and would fail only seconds from now: start again at once
     if (this.standsDown()) return;
-    if (!this.stopped && this.opening && this.attempt?.hidden && !this.attempt.pendingApproval) {
+    if (!this.stopped && this.opening && this.attempt?.hidden && !this.attempt.waiting) {
       ++this.generation;
       this.attempt.abort.abort();
       this.cancelRetry?.();
@@ -380,7 +310,6 @@ export class RelayTransport implements Transport {
   constructor(private readonly offer: RelayOffer, private readonly options: RelayTransportOptions = {}) {
     options.signal?.throwIfAborted();
     this.relay = offer.relay;
-    this.relayWinners = options.relayWinners ?? defaultRelayWinners;
     this.stopResources = serveRelayResources(this, offer.server_id, () => !this.stopped && this.channel?.mux.active === true);
     options.signal?.addEventListener("abort", this.aborted, { once: true });
     globalThis.addEventListener?.("online", this.networkBack);
@@ -440,14 +369,8 @@ export class RelayTransport implements Transport {
     const first = this.known === undefined;
     const { code, ...savedOffer } = this.offer;
     const offer = first ? this.offer : savedOffer;
-    const keyProof = this.options.keyProof;
     const options: RelayChannelOptions & { readonly signal: AbortSignal } = {
       ...this.options, signal: AbortSignal.any([this.abort.signal, attempt.abort.signal]),
-      ...(keyProof ? { keyProof: (fingerprint: string) => {
-        if (this.attempt !== attempt) return;
-        attempt.pendingApproval = true;
-        keyProof(fingerprint);
-      } } : {}),
       ...(first ? {} : { pcAnswerMs: RECONNECT_PC_ANSWER_MS }),
       // a sign-in offers resume (DESIGN 2.5): a lost carrier is then held for a resume, not reported closed
       resumable: true,
@@ -457,6 +380,11 @@ export class RelayTransport implements Transport {
         this.reach.relayAnswered(pcOnline);
         if (!attempt.hidden) this.options.onAssigned?.(pcOnline);
       },
+      ...(this.options.keyProof ? { keyProof: (fingerprint: string) => {
+        if (generation !== this.generation || this.channel) return;
+        attempt.waiting = true;
+        this.options.keyProof?.(fingerprint);
+      } } : {}),
       onPcHeard: () => { if (generation === this.generation && !this.channel) this.reach.pcHeard(); },
       onRelayHeard: (pcOnline) => { if (generation === this.generation && !this.channel) this.reach.relayHeard(pcOnline); },
       onClose: (error) => {
@@ -465,8 +393,6 @@ export class RelayTransport implements Transport {
         // the session the rule ended for a hello (resumeEnded), or a renew: this close is the client's choice, no word on reaching anything
         const chosen = this.ending !== undefined && this.ending === this.channel;
         this.ending = undefined;
-        // a direct carrier lost on its own is most often a handover: it may answer again once the new network settles
-        if (!switching && this.channel !== undefined && this.via !== undefined) this.settle();
         this.switching = undefined;
         // a pause of the suspension this close ends (a renew) goes with it: the reconnect below takes the retry slot
         if (this.resuming) this.cancelRetry?.();
@@ -478,17 +404,14 @@ export class RelayTransport implements Transport {
         this.routeChanged();
         this.failWaitingHttp(new CarrierDownError());
         if (!switching) this.options.onClose?.(error);
-        const toRelay = switching && this.switchingRelay;
-        this.switchingRelay = false;
         if (switching) void this.connect().then(() => {
-          if (toRelay) return;
           if (this.channel && this.via === undefined) this.probeBackoff = Math.min(this.probeBackoff * 2, 12);
           else if (this.channel) this.probeBackoff = 1;
         }).catch((failure: unknown) => this.failed(failure));
         else this.failed(error, true, chosen);
       },
     };
-    let opened: { channel: RelayChannel; relay: string; candidates: readonly string[]; missed?: string };
+    let opened: { channel: RelayChannel; relay: string };
     try { opened = await this.race(offer, options, () => !attempt.hidden); }
     catch (error) {
       // what ends refused for a changed offer is so for every opener of this PC (pcRefusals), whoever waits for it
@@ -497,11 +420,8 @@ export class RelayTransport implements Transport {
       if (generation !== this.generation) return;
       throw error;
     }
-    const { channel, relay, candidates, missed } = opened;
+    const { channel, relay } = opened;
     this.relay = relay;
-    this.missed = missed;
-    this.movedRelay = false;
-    if (candidates.length > 1) this.reracedAt = (this.options.clock ?? clock).now();
     if (generation !== this.generation || this.stopped) { channel.close(); return; }
     if (!channel.mux.active) throw new TypeError("Relay carrier lost during admission");
     this.channel = channel;
@@ -511,8 +431,6 @@ export class RelayTransport implements Transport {
     // what this carrier's PC selected is known before anyone is told it is up (its version)
     this.known = channel.server;
     this.routeChanged();
-    // its downgrade notice is named once its observation is in the suite history, after admission (onSecurityNotice)
-    void channel.historySaved?.then(() => { if (this.channel === channel) this.routeChanged(); });
     channel.mux.onStreamAvailable = () => {
       for (const pending of this.waitingHttp) if (!pending.run()) break;
     };
@@ -529,44 +447,34 @@ export class RelayTransport implements Transport {
     if (this.renewing.size > 0) { this.ending = channel; channel.close(); return; }
     if (this.options.directSocket) {
       this.directCarriers = channel.directCarriers ?? [];
-      if (this.via === undefined) {
-        // a page or app that starts (or reloads) on the relay while the PC names direct carriers is most often in a
-        // handover too: its first channel, or its probe right after, can come seconds before the carriers answer
-        if (first && this.directCarriers.length > 0) this.settle();
-        this.upgrade(channel);
-      } else this.settledFrom = -Infinity;
+      if (this.via === undefined) this.upgrade(channel);
     }
-    // the PC named a relay this attempt did not race (a PC saved before it named any): raced now, not at the next start
-    const named = channel.device.relays;
-    if (this.via === undefined && named !== undefined && relayCandidates([relay], named).some((other) => !candidates.includes(other))) this.rerace(channel, true);
   }
 
-  private race(offer: RelayOffer, options: RelayChannelOptions & { readonly signal: AbortSignal }, mayFallBack: () => boolean): Promise<{ channel: RelayChannel; relay: string; candidates: readonly string[]; missed?: string }> {
+  private race(offer: RelayOffer, options: RelayChannelOptions & { readonly signal: AbortSignal }, mayFallBack: () => boolean): Promise<{ channel: RelayChannel; relay: string }> {
     // a direct carrier an upgrade admitted beside the relay before closing it: this reconnect is that carrier
     const adopted = this.adopted;
     this.adopted = undefined;
     if (adopted?.channel.carrierOpen) {
       adopted.bind((error) => options.onClose?.(error));
-      return Promise.resolve({ channel: adopted.channel, relay: this.relay, candidates: [] });
+      return Promise.resolve({ channel: adopted.channel, relay: this.relay });
     }
     adopted?.channel.close();
-    const moved = this.movedRelay;
     const viaRelay = (signal: AbortSignal, onClose = options.onClose, onAssigned = options.onAssigned) => openRelayChannelWithFallback(offer,
-      { ...options, signal, onClose, onAssigned, offerDirect: this.options.directSocket !== undefined, offerTailnet: this.options.directTailnet?.() === true,
-        ...(moved ? { raceHeadStartMs: RERACE_HEAD_START_MS } : {}) }, this.options.openChannel ?? openRelayChannel, this.relay, mayFallBack);
+      { ...options, signal, onClose, onAssigned, offerDirect: this.options.directSocket !== undefined, offerTailnet: this.options.directTailnet?.() === true },
+      this.options.openChannel ?? openRelayChannel, this.relay, mayFallBack);
     const offerDirect = offer.direct?.filter((carrier) => isOfferDirectCarrier(carrier) && (this.options.directTailnet?.() === true || !isTailnetCarrier(carrier))) ?? [];
     const codePairing = offer.code !== undefined;
     if (!this.options.directSocket || (codePairing && offerDirect.length === 0)) return viaRelay(options.signal);
-    // a race the relay won by a hair would bring a switch the probe just earned back onto the relay, time after time;
-    // when the relay won the previous race for this PC against direct candidates, skip the head start (0 ms) so away
-    // clients do not pay DIRECT_HEAD_START_MS on every reconnect
-    const headStartMs = this.relayWinners.has(offer.server_id) ? 0 : DIRECT_HEAD_START_MS;
+    const headStartMs = DIRECT_HEAD_START_MS;
     let winner: "direct" | "relay" | undefined;
-    let hadDirectCandidates = false;
     const lost = (side: "direct" | "relay") => (error: Error): void => { if (winner === side) options.onClose?.(error); };
     const directEnd = new AbortController();
     const relayEnd = new AbortController();
     const codeRaceAuthFailed = (error: unknown): boolean => codePairing && error instanceof MuxProtocolError && error.code === "auth_failed";
+    const explicitApprovalOutcome = (error: unknown): boolean =>
+      error instanceof MuxProtocolError && error.code === "auth_failed"
+      && (error.message === KEY_APPROVAL_CAUSES.declined || error.message === KEY_APPROVAL_CAUSES.expired);
     // a resume attempt's relay lane, scheduled behind the direct head start, is its lane already: a direct lane that ends
     // first does not end the attempt before the relay had its turn
     const relayReserved = options.resume?.reserve();
@@ -578,13 +486,11 @@ export class RelayTransport implements Transport {
       let directFailure: { error: unknown } | undefined;
       let relayAssignment: { readonly pcOnline: boolean | undefined } | undefined;
       let cancelHeadStart: (() => void) | undefined;
-      const win = (side: "direct" | "relay", result: { channel: RelayChannel; relay: string; candidates: readonly string[]; missed?: string }): void => {
+      const win = (side: "direct" | "relay", result: { channel: RelayChannel; relay: string }): void => {
         if (settled) { result.channel.close(); return; }
         settled = true;
         if (!relayStarted) relayReserved?.();
         winner = side;
-        if (side === "direct") this.relayWinners.delete(offer.server_id);
-        else if (hadDirectCandidates) rememberRelayWinner(this.relayWinners, offer.server_id);
         cancelHeadStart?.();
         (side === "direct" ? relayEnd : directEnd).abort();
         resolve(result);
@@ -602,7 +508,7 @@ export class RelayTransport implements Transport {
       // way (DESIGN 2.3, the guard on 4012): the session runs on what connects, and otherwise the relay's refusal is final
       const directOnce = (refusal: unknown): void => {
         this.openDirect(offer, { ...options, onClose: lost("direct") }, directEnd.signal, false, offerDirect).then((channel) => {
-          if (channel) win("direct", { channel, relay: this.relay, candidates: [] }); else fail(refusal);
+          if (channel) win("direct", { channel, relay: this.relay }); else fail(refusal);
         }, () => fail(refusal));
       };
       const startRelay = (): void => {
@@ -623,18 +529,19 @@ export class RelayTransport implements Transport {
             if (directDone) { if (directFailure?.error instanceof SecurityOfferChangedError) fail(error); else directOnce(error); }
             return;
           }
+          // Explicit decline/expiry on the relay lane is always terminal, even while a direct lane is still pending.
+          if (explicitApprovalOutcome(error)) { fail(error); return; }
           // a direct lane's changed-offer refusal is the answer when the relay found no carrier either
           if (directDone) fail(directFailure && (directFailure.error instanceof SecurityOfferChangedError || !isFatalRelayError(error, this.options)) ? directFailure.error : error);
-          // the relay's byte cap is no word on the LAN: a direct attempt still under way goes on, and the cap is the
-          // answer only if it cannot open
-          else if (isFatalRelayError(error, this.options) && !codeRaceAuthFailed(error) && !(error instanceof RelayOverCapError)) fail(error);
+          else if (isFatalRelayError(error, this.options) && !codeRaceAuthFailed(error)) fail(error);
         }).finally(() => relayReserved?.());
       };
       // a direct code pairing the PC holds for its screen: the relay is not raced against the person's approval
-      const pending = (): void => cancelHeadStart?.();
-      this.openDirect(offer, { ...options, onClose: lost("direct") }, directEnd.signal, false, offerDirect, () => { hadDirectCandidates = true; }, pending).then((channel) => {
+      let approvalPending = false;
+      const pending = (): void => { approvalPending = true; cancelHeadStart?.(); };
+      this.openDirect(offer, { ...options, onClose: lost("direct") }, directEnd.signal, false, offerDirect, pending).then((channel) => {
         directDone = true;
-        if (channel) win("direct", { channel, relay: this.relay, candidates: [] });
+        if (channel) win("direct", { channel, relay: this.relay });
         else if (relayFailure) fail(relayFailure.error);
         else {
           // An absent relay room is not an offline PC if the LAN or Tailscale still has it.
@@ -643,8 +550,10 @@ export class RelayTransport implements Transport {
         }
       }, (error: unknown) => {
         directDone = true;
-        // During a single-use code race, auth_failed on direct may mean the relay already spent the code (or an older PC refuses direct pairing): let the relay settle before failing.
-        if (codeRaceAuthFailed(error)) {
+        // During a single-use code race, a generic auth_failed on direct may mean the relay already won/spent the code
+        // (or an older PC refuses direct pairing): let an already-running relay settle, or start the relay only if direct
+        // never reached KEY_PENDING. Explicit decline/expiry outcomes are always terminal and never re-prompt over relay.
+        if (codeRaceAuthFailed(error) && !explicitApprovalOutcome(error) && (!approvalPending || relayStarted)) {
           directFailure = { error };
           if (relayFailure) fail(isFatalRelayError(relayFailure.error, this.options) ? relayFailure.error : error);
           else { cancelHeadStart?.(); startRelay(); }
@@ -655,8 +564,7 @@ export class RelayTransport implements Transport {
         // once the relay changed the security offer, that refusal is the answer, whatever the direct lane met after it
         fail(relayFailure?.error instanceof SecurityOfferChangedError ? relayFailure.error : error);
       });
-      if (headStartMs === 0) startRelay();
-      else cancelHeadStart = (this.options.clock ?? clock).setTimeout(startRelay, headStartMs);
+      if (!approvalPending && !settled && !directDone) cancelHeadStart = (this.options.clock ?? clock).setTimeout(startRelay, headStartMs);
     });
   }
 
@@ -667,7 +575,7 @@ export class RelayTransport implements Transport {
   }
 
   /** Only a refusal by the PC itself, after Noise proved it is the PC, is final there as it is through the relay. */
-  private async directLanes(offer: RelayOffer, options: RelayChannelOptions & { readonly signal: AbortSignal }, ended: AbortSignal, proven = false, offerDirect: readonly string[] = [], onCandidates?: () => void, onPending?: () => void): Promise<RelayChannel | undefined> {
+  private async directLanes(offer: RelayOffer, options: RelayChannelOptions & { readonly signal: AbortSignal }, ended: AbortSignal, proven = false, offerDirect: readonly string[] = [], onPending?: () => void): Promise<RelayChannel | undefined> {
     const socket = this.options.directSocket;
     if (!socket) return undefined;
     // the direct budget counts from here: reading the saved route spends it too, so a store that never answers ends
@@ -701,7 +609,6 @@ export class RelayTransport implements Transport {
     const first = options.resume && this.plannedDirect?.suspension === this.suspensions ? this.plannedDirect.first.filter((carrier) => carriers.includes(carrier)) : [];
     carriers = [...first, ...carriers.filter((carrier) => !first.includes(carrier))];
     if (ended.aborted || carriers.length === 0) return undefined;
-    onCandidates?.();
     // at most DIRECT_SOCKETS at once (the apps' plugins open no more), in two lanes: the PC's Tailscale carriers and
     // its LAN ones. With both, each lane has one socket, so a silent LAN address never keeps the Tailscale one out of
     // the race, and the Tailscale one keeps its whole budget (away from home it is the slow one); a lane alone has both.
@@ -739,7 +646,7 @@ export class RelayTransport implements Transport {
           // a resume lane that wrote its request has opened: its answer and proof run to the attempt's deadline, not this budget
           const counted = (url: string): RelaySocket => { opened = true; return this.placed(socket(url), freed, receipt && ((data) => { if (typeof data === "string") cancelTimer(); receipt(data); })); };
           // KEY_PENDING: the PC proved itself and holds this code pairing for its screen, so the carrier is up and the
-          // channel's own approval window (shared/relay-channel.ts) bounds the wait, not the direct budget
+          // channel's own approval window (packages/mux/relay-channel.ts) bounds the wait, not the direct budget
           const keyProof = options.keyProof;
           const waiting = keyProof && ((fingerprint: string): void => { cancelTimer(); onPending?.(); keyProof(fingerprint); });
           (this.options.openChannel ?? openRelayChannel)(offer, { ...options, onClose, signal, direct, socket: counted, offerDirect: true, offerTailnet, ...(waiting ? { keyProof: waiting } : {}) }).then((channel) => {
@@ -791,7 +698,7 @@ export class RelayTransport implements Transport {
     const carriers = (this.directCarriers ?? []).filter((carrier) => isTailnetCarrier(carrier) === lane.tailnet && !routeRefused(this.offer.server_id, carrier));
     const timers = this.options.clock ?? clock;
     if (!socket || carriers.length === 0 || lane.running) return;
-    const wait = nextDirectProbeAt(lane.probedAt, this.settledFrom, this.probeBackoff) - timers.now();
+    const wait = lane.probedAt + DIRECT_PROBE_EVERY_MS * this.probeBackoff - timers.now();
     if (wait > 0) {
       lane.cancel ??= timers.setTimeout(() => { lane.cancel = undefined; if (this.channel === channel) this.upgradeLane(channel, lane); }, wait);
       return;
@@ -820,7 +727,6 @@ export class RelayTransport implements Transport {
         // its close drains) hands on nothing, nor does a loss before the gate. The saved order never changes here
         if (channel.resumable) {
           this.provenDirect.set(lane.tailnet, direct);
-          this.relayWinners.delete(this.offer.server_id);
           await this.closeWhenIdle(channel, current, ending.signal, () => { if (channel.resumable) this.plannedDirect = { channel, first: [...this.provenDirect.values()] }; });
           return;
         }
@@ -835,7 +741,6 @@ export class RelayTransport implements Transport {
         if (next === undefined) continue;
         if (!current() || this.adopted !== undefined) { next.channel.close(); return; }
         const waiting = next;
-        this.relayWinners.delete(this.offer.server_id);
         this.adopted = waiting;
         this.routeChanged();
         await this.closeWhenIdle(channel, () => {
@@ -850,7 +755,7 @@ export class RelayTransport implements Transport {
       lane.running = false;
       if (!current()) return;
       if (lane.reprobe) { lane.probedAt = -Infinity; this.upgradeLane(channel, lane); return; }
-      const next = nextDirectProbeAt(lane.probedAt, this.settledFrom, this.probeBackoff);
+      const next = lane.probedAt + DIRECT_PROBE_EVERY_MS * this.probeBackoff;
       lane.cancel = timers.setTimeout(() => { lane.cancel = undefined; this.upgradeLane(channel, lane); }, Math.max(0, next - timers.now()));
     });
   }
@@ -885,12 +790,6 @@ export class RelayTransport implements Transport {
     });
   }
 
-  /** Starts a settle window: each lane's next probe of the direct carriers runs at once, then at SETTLE_PROBES_AT_MS. */
-  private settle(): void {
-    this.settledFrom = (this.options.clock ?? clock).now();
-    for (const lane of this.lanes) lane.probedAt = -Infinity;
-  }
-
   /**
    * Closes `channel` for a reconnect (`switching`) once no request is under way and nothing was sent on a socket for
    * SOCKET_QUIET_MS, checking for about a minute while `current` holds: `before` runs just before it closes.
@@ -914,42 +813,10 @@ export class RelayTransport implements Transport {
     }
   }
 
-  /**
-   * While a relay carries `channel` and the PC named more than one of Ovis's relays: pings each of them (nothing reaches
-   * the PC), and when another one's pong comes back in at most half this relay's time and RERACE_MARGIN_MS sooner, closes
-   * `channel` once it is idle so the reconnect races again from that relay. At most once per RERACE_EVERY_MS, unless the
-   * PC just named a relay this connection did not race (`learned`); never to the relay the PC did not answer on when this
-   * transport connected.
-   */
-  private rerace(channel: RelayChannel, learned = false): void {
-    const timers = this.options.clock ?? clock;
-    const named = channel.device.relays;
-    const candidates = named === undefined ? [] : relayCandidates([this.relay], named).filter((relay) => relay !== this.missed);
-    if (this.reracing || this.via !== undefined || candidates.length < 2 || (!learned && timers.now() - this.reracedAt < RERACE_EVERY_MS)) return;
-    const ending = new AbortController();
-    this.reracing = ending;
-    this.reracedAt = timers.now();
-    const here = this.relay;
-    const current = (): boolean => !this.stopped && this.channel === channel && this.relay === here && !ending.signal.aborted;
-    void (async () => {
-      const times = await pingRelays(this.offer.server_id, candidates, this.options.socket ?? ((url) => new WebSocket(url)), RERACE_PING_MS, ending.signal, () => timers.now());
-      if (!current()) return;
-      const mine = times.get(here);
-      let best: { relay: string; ms: number } | undefined;
-      for (const [relay, ms] of times) if (relay !== here && (best === undefined || ms < best.ms)) best = { relay, ms };
-      // a relay whose own ping did not come back now is not known to be slower: a measurement that failed moves nothing
-      if (best === undefined || mine === undefined || best.ms * 2 > mine || mine - best.ms < RERACE_MARGIN_MS) return;
-      const faster = best.relay;
-      await this.closeWhenIdle(channel, current, ending.signal, () => { this.switchingRelay = true; this.movedRelay = true; this.relay = faster; });
-    })().finally(() => { if (this.reracing === ending) this.reracing = undefined; });
-  }
-
   private endUpgrade(): void {
     this.upgradeAbort?.abort();
     this.upgradeAbort = undefined;
     for (const lane of this.lanes) { lane.cancel?.(); lane.cancel = undefined; }
-    this.reracing?.abort();
-    this.reracing = undefined;
   }
 
   /**
@@ -966,7 +833,6 @@ export class RelayTransport implements Transport {
     this.plannedDirect = planned?.channel === channel && planned.suspension === undefined ? { ...planned, suspension } : undefined;
     this.resuming = channel;
     this.switching = undefined;
-    this.switchingRelay = false;
     this.endUpgrade();
     this.stopCarrierProbe();
     this.failWaitingHttp(new CarrierDownError());
@@ -1140,25 +1006,8 @@ export class RelayTransport implements Transport {
     return this.route === undefined || direct === undefined ? undefined : isTailnetCarrier(direct) ? "tailscale" : "lan";
   }
 
-  /** The suite of the carrier up now, and the weaker-suite notice its history write named (told through onRouteChange). */
+  /** The suite of the carrier up now (told through onRouteChange). */
   get security(): RelayChannel["security"] { return this.resuming ? undefined : this.channel?.security; }
-
-  acknowledgeNotice(security: RelayChannel["security"]): void {
-    const channel = this.channel;
-    // only the notice of the carrier up now, as the banner drew it: a later carrier's is its own debt
-    if (security?.notice !== "pc_suite_off" || channel === undefined || channel.security !== security) return;
-    const store = this.options.store ?? indexedDeviceStore;
-    const shown = (suite: RelayDevice["suite"]): RelayDevice["suite"] => {
-      if (suite?.unshown !== "pc_suite_off") return undefined;
-      const { unshown: _shown, ...rest } = suite;
-      return rest;
-    };
-    const { server_id: serverId, server_public_key: serverKey } = channel.device;
-    void (store.suites
-      ? store.suites.update(serverId, serverKey, shown)
-      : store.update(serverId, (row) => { if (!row) throw new Error("The PC's row is gone"); const suite = shown(row.suite); return suite === undefined ? row : { ...row, suite }; })
-    ).catch((error: unknown) => { console.warn("Ovis: the downgrade notice stays owed; it comes again", error instanceof Error ? error.name : error); });
-  }
 
   get route(): "relay" | "direct" | undefined { return this.channel && !this.resuming ? this.via === undefined ? "relay" : "direct" : undefined; }
 

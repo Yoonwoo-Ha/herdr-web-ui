@@ -126,7 +126,7 @@ await withLiveBrowser({ tempPrefix: "herdr-portal-browser-", server: false }, as
       portal,
       usage: new UsageService(undefined, []),
       registerBridge: false,
-      tailnetPcs: { readStatus: async () => null }, sshCandidates: { sshDir: join(stateDir, "no-ssh"), readStatus: async () => null },
+      sshCandidates: { sshDir: join(stateDir, "no-ssh"), readStatus: async () => null },
     });
     servers.push(server);
     const origin = `http://127.0.0.1:${server.port}`;
@@ -367,7 +367,7 @@ await withLiveBrowser({ tempPrefix: "herdr-portal-browser-", server: false }, as
       portal: blockedPortal,
       usage: new UsageService(undefined, []),
       registerBridge: false,
-      tailnetPcs: { readStatus: async () => null }, sshCandidates: { sshDir: join(blockedState, "no-ssh"), readStatus: async () => null },
+      sshCandidates: { sshDir: join(blockedState, "no-ssh"), readStatus: async () => null },
     });
     servers.push(blockedServer);
     await withBrowserPage(browser, {

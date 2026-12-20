@@ -13,14 +13,13 @@ import { exportAccountKey, newRecordId, signAccountRecord } from "../../../packa
 import { FakeAccountService } from "../../../packages/mux/account-service-fake.ts";
 import { importPublicKey } from "../../../packages/mux/relay-e2ee.ts";
 import type { HttpRequest } from "../../../packages/mux/relay-mux-engine.ts";
-import { FrameType, KEY_PROOF_FEATURE, type MuxFrame, type SessionError } from "../../../packages/mux/relay-mux.ts";
-import { pairFingerprint, signPairProof } from "../../../packages/protocol/pair-fingerprint.ts";
+import type { SessionError } from "../../../packages/mux/relay-mux.ts";
 import { decodeOffer } from "../../../packages/mux/relay-offer.ts";
 import { GLOBAL_APP } from "../../../packages/protocol/relay-regions.ts";
 import { readDeviceRegistry } from "../services/access/device-registry.ts";
 import { createServer } from "../index.ts";
 import { RelayService } from "../relay/service.ts";
-import { bounded, deferred, relayConnection, TestClock } from "../relay/test-helpers.ts";
+import { bounded, relayConnection, TestClock } from "../relay/test-helpers.ts";
 import { registerSnapshotPc } from "./listed-pc.test-helpers.ts";
 
 /** The relay id the harness's sessions sign in to (relayConnection), which a link names. */
@@ -259,21 +258,4 @@ export function sendLink(link: Link, record: unknown): Promise<Answer> {
 
 export function ended(link: Link): Promise<SessionError> {
   return bounded(link.serverError);
-}
-
-/** A device that offers the proof: it pairs, answers the challenge, and reports what it saw. */
-export async function provingDevice(made: Pc, code: string) {
-  const device = await phone();
-  const link = await relayConnection(made);
-  const challenge = deferred<string>();
-  const pending = deferred<MuxFrame>();
-  link.onFrame = (frame) => {
-    if (frame.type === FrameType.KEY_CHALLENGE) challenge.resolve(frame.payload.challenge);
-    if (frame.type === FrameType.KEY_PENDING) pending.resolve(frame);
-  };
-  await link.hello([KEY_PROOF_FEATURE]);
-  link.mux.sendSession({ type: FrameType.PAIR, flags: 0, stream_id: 0, payload: { code, label: "New phone", public_key: device.spki } });
-  const sent = await bounded(challenge.promise);
-  link.mux.sendSession({ type: FrameType.KEY_PROVE, flags: 0, stream_id: 0, payload: { signature: await signPairProof(SERVER_ID, sent, device.spki, device.keys.privateKey) } });
-  return { device, link, challenge: sent, pending: bounded(pending.promise), fingerprint: await pairFingerprint(SERVER_ID, sent, device.spki) };
 }

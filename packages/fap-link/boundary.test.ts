@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const repo = join(import.meta.dir, "..", "..");
@@ -12,7 +12,7 @@ function tracked(folder: string): string[] {
   // tracked files and new ones not yet committed (git ignores neither), so a file is checked before it is committed
   const listed = Bun.spawnSync(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", folder], { cwd: repo, stdout: "pipe", stderr: "pipe" });
   if (listed.exitCode !== 0) throw new Error(`git ls-files failed: ${listed.stderr.toString()}`);
-  return listed.stdout.toString().split("\0").filter((file) => file !== "");
+  return listed.stdout.toString().split("\0").filter((file) => file !== "" && existsSync(join(repo, file)));
 }
 
 /**

@@ -259,13 +259,6 @@ it("keeps actionable PC and pairing requests outside NoticeSlot while folding pa
       });
       wire.read({
         type: "machine-event",
-        event: {
-          type: "pending-redemptions",
-          pending: [{ id: "key-1", label: "Tablet", fingerprint: "ABCD-1234", via: "relay", redeemed_at: new Date().toISOString(), slots: { used: 1, of: 5 } }],
-        },
-      });
-      wire.read({
-        type: "machine-event",
         event: { type: "device-removed", event_id: "ev-1", device_id: "dev-1", label: "Old phone", removed_at: new Date().toISOString() },
       });
       wire.read({
@@ -275,9 +268,6 @@ it("keeps actionable PC and pairing requests outside NoticeSlot while folding pa
     });
 
     const slot = page.one(".notice-slot");
-    const pending = page.one(".pending-keys");
-    expect(pending.closest(".notice-slot") === null).toBe(true);
-    expect(pending.hasAttribute("data-notice-folded")).toBe(false);
 
     const machineBanner = [...page.container.querySelectorAll<HTMLElement>(".update-notice")].find((el) => el.textContent?.includes("Build box"));
     expect(machineBanner !== undefined).toBe(true);

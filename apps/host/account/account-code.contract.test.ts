@@ -181,27 +181,20 @@ test("a code whose ten minutes are over ends expired once the last device that p
   } finally { (Date.now as unknown as { mockRestore(): void }).mockRestore(); }
 });
 
-test("a PC in an account makes no code for an account, on the offer and on the typed code, and the code pending stays", async () => {
+test("a PC in an account makes no code for an account on the offer, and the code pending stays", async () => {
   const f = await pc({ rows: [(await memberRow("acct_1")).row] });
   const pending = f.devices.startPairing().code;
-  for (const path of ["/api/relay/offer", "/api/relay/code"]) {
-    const refused = await forAccount(f, "acct_1", path);
-    expect([path, refused.status, refused.body.error?.code]).toEqual([path, 409, "in_account"]);
-  }
+  const refused = await forAccount(f, "acct_1", "/api/relay/offer");
+  expect([refused.status, refused.body.error?.code]).toEqual([409, "in_account"]);
   expect(f.devices.activePairing()?.code).toBe(pending);
-  // without the header the typed code answers as before: this relay takes none
-  const plain = await f.local("/api/relay/code", { method: "POST", headers: { "x-herdr-update": "1" } });
-  expect([plain.status, plain.body.error?.code]).toEqual([409, "code_unavailable"]);
 });
 
 test("a header that names no account is refused, and the code pending stays", async () => {
   const f = await pc();
   const pending = f.devices.startPairing().code;
-  for (const path of ["/api/relay/offer", "/api/relay/code"]) {
-    for (const account of ["not an id", "acct/1", "a".repeat(65)]) {
-      const refused = await forAccount(f, account, path);
-      expect([path, account, refused.status, refused.body.error?.code]).toEqual([path, account, 400, "invalid_account"]);
-    }
+  for (const account of ["not an id", "acct/1", "a".repeat(65)]) {
+    const refused = await forAccount(f, account, "/api/relay/offer");
+    expect([account, refused.status, refused.body.error?.code]).toEqual([account, 400, "invalid_account"]);
   }
   expect(f.devices.activePairing()?.code).toBe(pending);
 });

@@ -497,14 +497,9 @@ describe("relay device", () => {
     expect(store.pairRelay(code, "Phone again", known.publicKeySpki, undefined, refuse)).not.toBeNull();
     expect(asked).toBe(1);
     expect(store.list(null)).toHaveLength(2);
-    expect(store.pairRelayApproved("Phone compared", known.publicKeySpki, { path: "code" }, undefined, refuse)).not.toBeNull();
-    expect(asked).toBe(1);
-    expect(store.pairRelayApproved("Stranger compared", stranger.publicKeySpki, { path: "code" }, undefined, refuse)).toBeNull();
-    expect(asked).toBe(2);
-    expect(store.list(null)).toHaveLength(3);
     for (const device of store.list(null)) store.revoke(device.id);
     expect(store.pairRelay(store.startPairing().code, "Phone", known.publicKeySpki, undefined, refuse)).toBeNull();
-    expect(asked).toBe(3);
+    expect(asked).toBe(2);
   });
 });
 
@@ -730,7 +725,7 @@ describe("a key held by a member row and a pairing made on this PC", () => {
 
   it("revoking the pairing ends the member row of that key too", async () => {
     const { root, key, store, closed } = await twoRows();
-    const local = store.pairRelayApproved("Local", key, { path: "code" })!.device;
+    const local = store.pairRelay(store.startPairing().code, "Local", key)!.device;
     const announced: string[] = [];
     store.onRemoved((event) => announced.push(event.device_id));
     expect(store.revoke(local.id)).toBe(true);
@@ -741,7 +736,7 @@ describe("a key held by a member row and a pairing made on this PC", () => {
 
   it("the revoke route hands every row it took to the cleanup", async () => {
     const { key, store } = await twoRows();
-    const local = store.pairRelayApproved("Local", key, { path: "code" })!.device;
+    const local = store.pairRelay(store.startPairing().code, "Local", key)!.device;
     const cleaned: string[] = [];
     const path = `/api/devices/${local.id}`;
     const response = await handleDeviceRequest(new Request(`http://127.0.0.1${path}`, { method: "DELETE", headers: { origin: "http://127.0.0.1", "x-herdr-machine": "1" } }),
@@ -752,7 +747,7 @@ describe("a key held by a member row and a pairing made on this PC", () => {
 
   it("a revoke unless the device is a member of an account leaves both rows when the key's other row is a member", async () => {
     const { key, store, closed } = await twoRows();
-    const local = store.pairRelayApproved("Local", key, { path: "code" })!.device;
+    const local = store.pairRelay(store.startPairing().code, "Local", key)!.device;
     const path = `/api/devices/${local.id}`;
     const response = await handleDeviceRequest(new Request(`http://127.0.0.1${path}`, { method: "DELETE", headers: { origin: "http://127.0.0.1", "x-herdr-machine": "1", "x-ovis-unless-account": "acct_1" } }),
       path, store, { level: "full", via: "local", role: "drive" }, null);
@@ -762,8 +757,8 @@ describe("a key held by a member row and a pairing made on this PC", () => {
 
   it("a revoke leaves a row of the key that its tombstone does not cover", async () => {
     const { key, store, closed } = await twoRows();
-    const local = store.pairRelayApproved("Local", key, { path: "code" })!.device;
-    const later = store.pairRelayApproved("Later", key, { path: "code" })!.device;
+    const local = store.pairRelay(store.startPairing().code, "Local", key)!.device;
+    const later = store.pairRelay(store.startPairing().code, "Later", key)!.device;
     let laterClosed = 0;
     store.onRevoke(later.id, () => { laterClosed++; });
     // a clock set back before the pairings: the tombstone is older than both, so it covers the member row alone
@@ -774,7 +769,7 @@ describe("a key held by a member row and a pairing made on this PC", () => {
 
   it("a revoke ends a pairing code that another row it took holds", async () => {
     const { key, store } = await twoRows();
-    const local = store.pairRelayApproved("Local", key, { path: "code" })!.device;
+    const local = store.pairRelay(store.startPairing().code, "Local", key)!.device;
     store.startPairing(Date.now(), { remote: true, startedBy: local.id, memberRequired: false, by: local.id });
     expect(store.activePairing()).not.toBeNull();
     expect(store.revoke(member)).toBe(true);
@@ -784,7 +779,7 @@ describe("a key held by a member row and a pairing made on this PC", () => {
   it("a remove signed before the pairing keeps the pairing and takes the member row", async () => {
     const { root, key, store, closed } = await twoRows();
     const issuedAt = ago(1000);
-    const local = store.pairRelayApproved("Local again", key, { path: "code" })!.device;
+    const local = store.pairRelay(store.startPairing().code, "Local again", key)!.device;
     expect(store.removeAccountKey(key, "acct_1", { id: "rec_1", issuedAt })).toBe(true);
     expect([closed, store.has(member), store.has(local.id), store.accountSigner(key, "acct_1"), store.isTombstoned(key)]).toEqual([[member], false, true, null, false]);
     const restarted = new DeviceStore(root);
@@ -1457,17 +1452,17 @@ describe("paired device kind classification and storage", () => {
     expect(read.kind === "ok" ? read.devices.map((d) => [d.id, d.label, d.kind]) : read).toEqual([["0123456789abcdef", "Later", undefined]]);
   });
 
-  it("persists kind for relay pairings and marks vouched PCs as computers", async () => {
+  it("persists kind for relay pairings", async () => {
     const root = mkdtempSync(join(dir, "relay-kind-"));
     const store = new DeviceStore(root);
     const phoneKeys = await relayKeys();
     const pcKeys = await relayKeys();
     const phone = store.pairRelay(store.startPairing().code, "Pocket", phoneKeys.publicKeySpki, undefined, undefined, "phone")!.device;
-    const vouched = store.pairRelayApproved("Workstation", pcKeys.publicKeySpki, { path: "vouched" })!.device;
+    const computer = store.pairRelay(store.startPairing().code, "Workstation", pcKeys.publicKeySpki, undefined, undefined, "computer")!.device;
     const reloaded = new DeviceStore(root);
     expect(reloaded.list(null).map((d) => [d.id, d.kind])).toEqual([
       [phone.id, "phone"],
-      [vouched.id, "computer"],
+      [computer.id, "computer"],
     ]);
   });
 });

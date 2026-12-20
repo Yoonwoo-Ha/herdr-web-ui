@@ -3,8 +3,6 @@ import type { SecureChannel, Transport } from "../../../packages/mux/relay-e2ee.
 import type { MuxClock } from "../../../packages/mux/relay-mux-engine.ts";
 import type { RequestServices } from "../routes/dispatch.ts";
 import type { RelayIdentity } from "./identity.ts";
-import type { SuiteRecord } from "../../../packages/crypto/suite-record.ts";
-import { PAIR_APPROVAL_MS } from "../../../packages/crypto/relay-pair-sas.ts";
 import { RelaySession } from "./session.ts";
 import { relayClock } from "./clock.ts";
 import { appBuild } from "../services/updates/app-revision.ts";
@@ -62,12 +60,10 @@ export interface RelayLinkOptions {
   readonly serverVersion?: string | undefined;
   readonly minSupportedClient?: string | undefined;
   readonly onState: (phase: "connecting" | "online" | "error", error: string | null, code?: LinkErrorCode) => void;
-  readonly relayHints?: () => readonly string[];
   readonly directCarriers?: (tailnet: boolean) => readonly string[];
+  readonly relayHints?: () => readonly string[] | undefined;
   readonly sessions?: SignedInSessions;
-  /** This PC's signed suite record, for a device that offers the strip check (RelaySessionOptions.suiteRecord). */
-  readonly suiteRecord?: (suites: readonly number[]) => SuiteRecord | undefined;
-  /** The resumable sessions, shared with the other links and the direct carriers like `sessions`. */
+  /** The resumable sessions, shared with the direct carriers like `sessions`. */
   readonly resumeTable?: ResumeTable<RelaySession>;
   /** The suites this PC accepts, read once per connection as its hello arrives (suites.ts pcSuites); suite 1 alone without it. */
   readonly suites?: () => readonly number[];
@@ -473,7 +469,6 @@ export class RelayLink {
       retireCarrier(transport, (closeCode, closeReason) => { if (closeCode === undefined) socket.close(); else socket.close(closeCode, closeReason); }, code, reason);
     const deadline = () => {
       if (entry.session?.verifying) entry.cancelTimeout = this.clock.setTimeout(() => retire(), SIGN_IN_GRACE_MS);
-      else if (entry.session?.pairing) entry.cancelTimeout = this.clock.setTimeout(deadline, PAIR_APPROVAL_MS);
       else retire();
     };
     const entry: DataConnection = { socket, retire, cancelTimeout: this.clock.setTimeout(deadline, 15_000) };
@@ -482,9 +477,7 @@ export class RelayLink {
     // of clients that never sign in would turn everyone away. Keep a place free: the oldest client not
     // signed in gives way to a new one. A signed-in session is never evicted.
     if (this.data.size >= MAX_SESSIONS) {
-      // a phone comparing digits waits for a person: it gives way last
-      const waiting = [...this.data].filter(([other, candidate]) => other !== id && !candidate.deviceId);
-      const oldest = waiting.find(([, candidate]) => !candidate.session?.pairing) ?? waiting[0];
+      const oldest = [...this.data].find(([other, candidate]) => other !== id && !candidate.deviceId);
       if (oldest) {
         this.data.delete(oldest[0]);
         oldest[1].retire();
@@ -564,9 +557,8 @@ export class RelayLink {
         onAuthenticated: (deviceId) => this.authenticated(id, entry, deviceId),
         onChosen: () => entry.chosen?.(),
         refuseNewDevice: () => this.refuseNewDevice(id, entry),
-        ...(this.options.relayHints ? { relayHints: this.options.relayHints } : {}),
         ...(this.options.directCarriers ? { directCarriers: this.options.directCarriers } : {}),
-        ...(this.options.suiteRecord ? { suiteRecord: this.options.suiteRecord } : {}),
+        ...(this.options.relayHints ? { relayHints: this.options.relayHints } : {}),
         websocket: this.options.services.core.socketHandlers,
       });
       entry.session.carriedBy(this.owned);

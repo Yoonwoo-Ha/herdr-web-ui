@@ -44,12 +44,9 @@ if (!OWN_HELP.has(name) && (name === "serve" ? rest.some(isHelp) : isHelp(rest[0
   console.log(USAGE);
   process.exit(0);
 }
-if (name === "serve") {
-  const unknown = (await import("../host/account/local-confirm.ts")).unknownServeArgument(rest);
-  if (unknown !== undefined) {
-    console.error(`ovis-server serve: unknown argument ${unknown}\n${USAGE}`);
-    process.exit(2);
-  }
+if (name === "serve" && rest.length > 0) {
+  console.error(`ovis-server serve: unknown argument ${rest[0]}\n${USAGE}`);
+  process.exit(2);
 }
 process.argv.splice(2, 1);
 await RUN[name as CliEntryName]();

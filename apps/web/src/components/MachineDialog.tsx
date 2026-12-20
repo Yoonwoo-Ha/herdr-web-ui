@@ -355,7 +355,7 @@ function addedWords(outcome: SshAddOutcome | "adding" | "other-pc", t: ReturnTyp
     case "maybe": return t("It may have been added. Connect again to check.");
     case "other-pc": return t("That address now reaches another PC. Nothing was added.");
     case "other-account": return t("That PC is in another account.");
-    case "number": return t("Add it with the number on the server's Ovis page.");
+    case "no-two-step": return t("This account has no two-step sign-in to add it here. Scan the QR code on the server's Ovis page instead.");
     case "sign-in-again": return t("Sign in again on this PC, then add it again.");
     case "account-changed": return t("This PC's account changed while that PC was being added. Look for that PC in the account you added it to.");
     case "refused": case "disconnected": return t("It was not added to your account. Try again.");

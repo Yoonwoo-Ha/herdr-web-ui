@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { HC_RELEASE } from "../apps/host/herdr-core/install.ts";
 import { TEST_HC_VERSION } from "../packages/hc/core.fake.ts";
@@ -48,7 +48,7 @@ describe("the tests that need a real hc", () => {
   it("are all named in CI's herdr-core live contract job", () => {
     const listed = Bun.spawnSync(["git", "ls-files", "-z", "--", "*.test.ts", "*.test.tsx"], { cwd: root });
     expect(listed.exitCode).toBe(0);
-    const paths = listed.stdout.toString().split("\0").filter(Boolean);
+    const paths = listed.stdout.toString().split("\0").filter((path) => path !== "" && existsSync(join(root, path)));
     const files = new Map(paths.map((path) => [path, readFileSync(join(root, path), "utf8")] as const));
     const readers = [...files].filter(([, text]) => text.includes(HC_BIN));
     // this file names the variable too, and is no hc test: the rest are

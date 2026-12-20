@@ -3,11 +3,8 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { accountDeviceId } from "../../../packages/crypto/account-records.ts";
-import { channelBinding } from "../../../packages/mux/relay-e2ee.ts";
-import { decodeFrame, encodeFrame, FrameType, LIMITS_V1, PAIR_SAS_FEATURE, SERVER_TIME_HEADER } from "../../../packages/mux/relay-mux.ts";
+import { decodeFrame, encodeFrame, FrameType, LIMITS_V1, SERVER_TIME_HEADER } from "../../../packages/mux/relay-mux.ts";
 import { MuxStreamError } from "../../../packages/mux/relay-mux-engine.ts";
-import { fromBase64Url, pairCommitment, pairDigits, randomPairNonce, toBase64Url } from "../../../packages/crypto/relay-pair-sas.ts";
 import type { MachineEvent } from "../../../packages/protocol/machines.ts";
 import { handleRequest } from "../routes/dispatch.ts";
 import { PairingRateLimitedError } from "../services/access/devices.ts";
@@ -16,7 +13,7 @@ import { machineEventsClock, machineEventsQueuedBytes } from "../routes/machine-
 import { PortalService } from "../services/access/portal.ts";
 import { relayHeaders } from "./session-policy.ts";
 import { RELAY_ORIGIN } from "./clock.ts";
-import { bounded, deferred, relayAccountFixture, relayConnection, relayDevice, relayFixture, TestClock } from "./test-helpers.ts";
+import { bounded, deferred, relayConnection, relayDevice, relayFixture, TestClock } from "./test-helpers.ts";
 
 const fixtures: ReturnType<typeof relayFixture>[] = [];
 function fixture(serveOnly = false, accountOpensAll = false) {
@@ -41,34 +38,6 @@ it.each([false, true])("serves health through real protected channels and record
   const log = readFileSync(join(f.stateDir, "http-requests.jsonl"), "utf8");
   expect(log).toContain('"/api/health"');
   expect(log).not.toContain("not-logged");
-});
-
-it("names its relays in AUTH_OK to a phone that offered relay hints", async () => {
-  const f = fixture();
-  const device = await relayDevice(f);
-  const relays = ["wss://relay-ap.ovis.sh", "wss://relay.ovis.sh"];
-  const link = await relayConnection(f, { relayHints: () => relays });
-  expect((await link.auth(device, ["relay-hints"])).relays).toEqual(relays);
-  expect((await link.welcome).payload.features).toEqual([]);
-});
-
-it("admits a phone that requires relay hints from a PC that has them, and refuses it otherwise", async () => {
-  const f = fixture();
-  const device = await relayDevice(f);
-  const hinting = await relayConnection(f, { relayHints: () => ["wss://relay.ovis.sh"] });
-  expect((await hinting.auth(device, ["relay-hints"], ["relay-hints"])).relays).toEqual(["wss://relay.ovis.sh"]);
-  const plain = await relayConnection(f);
-  plain.mux.sendSession({ type: FrameType.HELLO, flags: 0, stream_id: 0,
-    payload: { protocol: "ovis-mux", versions: [1], features: ["relay-hints"], required_features: ["relay-hints"] } });
-  expect(await plain.serverError).toBe("unsupported_extension");
-});
-
-it("names no relays to a phone that did not offer relay hints", async () => {
-  const f = fixture();
-  const device = await relayDevice(f);
-  const link = await relayConnection(f, { relayHints: () => ["wss://relay-ap.ovis.sh", "wss://relay.ovis.sh"] });
-  const auth = await link.auth(device);
-  expect(auth).not.toHaveProperty("relays");
 });
 
 it.each([false, true])("keeps a renamed relay device admitted and still revokes its session (Step 2: %s)", async accountOpensAll => {
@@ -551,56 +520,12 @@ it("flag off: the relay delivers a selected mux PING even when the session close
   } finally { policy.mockRestore(); }
 });
 
-it.each(["local", "remote"] as const)("digits approved on this PC survive another member losing authority; remote approval does not (%s)", async who => {
-  const { fixture: f, member } = await relayAccountFixture("drive", "acct_1", { accountOpensAll: false });
-  fixtures.push(f);
-  const { devices, relay: { approvals } } = f.app.context.services;
-  const serverId = "0123456789abcdef0123456789abcdef";
-  const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
-  const publicKey = Buffer.from(await crypto.subtle.exportKey("spki", keys.publicKey)).toString("base64url");
-  const id = accountDeviceId(serverId, publicKey);
-  const label = "Returning phone";
-  const existing = devices.pairRelayApproved(label, publicKey, { path: "code", id });
-  if (!existing) throw new Error("Expected an existing device");
-  approvals.openWindow();
-
-  const link = await relayConnection(f, { serverId });
-  await link.hello([PAIR_SAS_FEATURE]);
-  const binding = channelBinding(link.channel);
-  if (!binding) throw new Error("Expected a SAS channel binding");
-  const phoneNonce = randomPairNonce();
-  const challenge = deferred<string>();
-  const admitted = deferred<string>();
-  link.onFrame = (frame) => {
-    if (frame.type === FrameType.PAIR_CHALLENGE) challenge.resolve(frame.payload.nonce);
-    if (frame.type === FrameType.AUTH_OK) admitted.resolve(frame.payload.device_id);
-  };
-  link.mux.sendSession({ type: FrameType.PAIR_REQUEST, flags: 0, stream_id: 0,
-    payload: { label, public_key: publicKey, commitment: toBase64Url(pairCommitment(binding, publicKey, phoneNonce)) } });
-  const pcNonce = fromBase64Url(await bounded(challenge.promise));
-  link.mux.sendSession({ type: FrameType.PAIR_REVEAL, flags: 0, stream_id: 0, payload: { nonce: toBase64Url(phoneNonce) } });
-  await link.flush();
-  const [prompt] = approvals.list();
-  if (!prompt) throw new Error("Expected a SAS pairing prompt");
-  const digits = pairDigits(binding, publicKey, phoneNonce, pcNonce);
-
-  if (who === "remote") {
-    expect(approvals.decideRemote(prompt.id, true, digits, { id: member.id, label: "Account phone", role: "drive" }))
-      .toEqual({ outcome: "decided", device_id: id });
-  } else expect(approvals.decide(prompt.id, true)).toBe(true);
-  devices.update(member.id, { role: "watch" });
-  link.mux.sendSession({ type: FrameType.PAIR_CONFIRM, flags: 0, stream_id: 0, payload: { confirmed: true } });
-  expect(await bounded(Promise.race([admitted.promise, link.serverError]))).toBe(who === "local" ? id : "auth_failed");
-  const reconnect = await relayConnection(f, { serverId });
-  expect((await reconnect.auth({ id, keys, publicKey })).device_id).toBe(id);
-});
-
-it("sends WELCOME behind the protected handshake, before HELLO, and still requires HELLO before AUTH", async () => {
+it("sends one authoritative WELCOME in response to HELLO, and requires HELLO before AUTH", async () => {
   const f = fixture();
   const device = await relayDevice(f);
   const link = await relayConnection(f);
   await link.flush();
-  expect(link.frames.map((frame) => frame.type)).toEqual([FrameType.WELCOME]);
+  expect(link.frames).toEqual([]);
   expect((await link.auth(device)).device_id).toBe(device.id);
   expect(link.frames.filter((frame) => frame.type === FrameType.WELCOME)).toHaveLength(1);
 
@@ -613,19 +538,6 @@ it("sends WELCOME behind the protected handshake, before HELLO, and still requir
   await twice.hello();
   twice.mux.sendSession({ type: FrameType.HELLO, flags: 0, stream_id: 0, payload: { protocol: "ovis-mux", versions: [1], features: [], required_features: [] } });
   expect(await bounded(twice.serverError)).toBe("protocol_error");
-});
-
-it("sends no WELCOME before HELLO while a pairing window is open, so a phone from before provisional WELCOMEs can compare digits", async () => {
-  const f = fixture();
-  f.app.context.services.relay.approvals.openWindow();
-  const link = await relayConnection(f);
-  await link.flush();
-  expect(link.frames).toEqual([]);
-  let provisional = false;
-  link.onFrame = (frame) => { if (frame.type === FrameType.WELCOME && frame.payload.provisional) provisional = true; };
-  expect((await link.auth(await relayDevice(f))).device_id).toMatch(/^[0-9a-f]{16}$/);
-  expect(link.frames.filter((frame) => frame.type === FrameType.WELCOME)).toHaveLength(1);
-  expect(provisional).toBe(false);
 });
 
 it("enforces the ten second setup deadline without a wall-clock sleep", async () => {

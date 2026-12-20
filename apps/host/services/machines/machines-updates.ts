@@ -3,7 +3,7 @@ import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import type { MachineSettings, PcInstallJob, PcInstallRequest, PcUpdateAll, PcUpdateOffer, SetupJob, SetupRequest } from "../../../../packages/protocol/machines.ts";
 import { sameSshSession } from "./herdr-profiles.ts";
 import { CHANGED_OFFER, MachineActionRequired } from "./machine-setup.ts";
-import { ADDRESS_PC_UPDATES, DEFAULT_SESSION_ONLY, HC_MACHINE_MANAGED, INSTALL_FROM_CARD, type JobState, NOT_BRIDGE_APPROVED, NOT_CONNECT_APPROVED, OWN_UPDATES_AT_ONCE, pastThisApp, PcUpdateRefused, RELAY_PC_UPDATES, type Runtime, TERMINAL } from "./machines-parts.ts";
+import { ADDRESS_PC_UPDATES, DEFAULT_SESSION_ONLY, HC_MACHINE_MANAGED, INSTALL_FROM_CARD, type JobState, NOT_BRIDGE_APPROVED, NOT_CONNECT_APPROVED, OWN_UPDATES_AT_ONCE, pastThisApp, PcUpdateRefused, type Runtime, TERMINAL } from "./machines-parts.ts";
 import { appRelease, INSTALLER, type PcInstaller } from "./pc-install.ts";
 import { followOwnUpdate, offerFromStatus, OwnUpdateCancelled, readOwnStatus } from "./pc-update.ts";
 
@@ -101,7 +101,7 @@ export class MachineUpdates {
   }
   watchOwnOffer(runtime: Runtime, generation: number): void {
     const target = runtime.machine.target;
-    const own = runtime.machine.kind === "relay" || runtime.machine.kind === "address" || runtime.machine.kind === "ssh" && !!target && !!runtime.ownOvisAt && sameSshSession(runtime.ownOvisAt, target);
+    const own = runtime.machine.kind === "address" || runtime.machine.kind === "ssh" && !!target && !!runtime.ownOvisAt && sameSshSession(runtime.ownOvisAt, target);
     if (!own) return;
     const read = async () => {
       const endpoint = runtime.endpoint;
@@ -143,7 +143,6 @@ export class MachineUpdates {
   updateBridge(id: string, scheduled = false, expectedRevision?: string): SetupJob {
     const runtime = this.state.machines.get(id);
     if (!runtime) throw new Error("PC not found");
-    if (runtime.machine.kind === "relay") throw new Error(RELAY_PC_UPDATES);
     if (runtime.machine.kind === "address") throw new Error(ADDRESS_PC_UPDATES);
     if (runtime.machine.kind === "hc") throw new Error(HC_MACHINE_MANAGED);
     // its own Ovis updating itself: a bridge update would disconnect it and take over its progress
@@ -171,10 +170,9 @@ export class MachineUpdates {
     if (runtime.machine.state === "connected") return { job_id: this.ports.updateOwn(runtime, shown ?? offer.revision ?? undefined) };
     return { job_id: this.ports.updateBridge(id, false, shown ?? offer.revision ?? undefined).id };
   }
-  updateAll(ownWindow = false): PcUpdateAll {
+  updateAll(): PcUpdateAll {
     const result: PcUpdateAll = { started: [], queued: [], skipped: [] };
     for (const runtime of this.state.machines.values()) {
-      if (!ownWindow && runtime.windowKey) continue;
       const id = runtime.machine.id;
       const offer = this.ports.updateOffer(runtime);
       if (!offer) continue;

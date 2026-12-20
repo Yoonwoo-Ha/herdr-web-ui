@@ -15,11 +15,9 @@ import {
   exportPublicKey, generateKeyPair, importPublicKey, openDaemonSecureChannel, PROTECTED_HANDSHAKE_FAILED_CLOSE_CODE,
 } from "../../../packages/mux/relay-e2ee.ts";
 import type { RelayOffer } from "../../../packages/mux/relay-offer.ts";
-import type { RelayPairingRequest } from "../../../packages/protocol/machines.ts";
 import { DirectCarrier } from "./direct.ts";
 import { loadRelayIdentity } from "./identity.ts";
 import { RelaySession } from "./session.ts";
-import { signedSuiteRecord } from "./suites.ts";
 import { bounded, deferred, relayDevice, relayFixture, relayTap, tappedConnection } from "./test-helpers.ts";
 
 // Copied before mocking: Bun swaps a mocked module's exports in place. Only "the PC's encapsulation made to throw" turns
@@ -124,7 +122,7 @@ async function directPc() {
   cleanup.push(() => fixture.close());
   const identity = loadRelayIdentity(fixture.stateDir);
   const direct = new DirectCarrier({ identity, services: fixture.app.context.services, port: fixture.app.port, addresses: () => ["127.0.0.1"],
-    preferredPort: 0, peerAllowed: () => true, suites: () => [2, 1], suiteRecord: (suites) => signedSuiteRecord(fixture.stateDir, identity, suites) });
+    preferredPort: 0, peerAllowed: () => true, suites: () => [2, 1] });
   // stopped before the host, even when start fails
   cleanup.push(() => direct.stop());
   await direct.start();
@@ -169,28 +167,19 @@ describe("E-04 contract: suite 2 between a new phone and a new PC", () => {
     expect(link.daemon.securityMode()).toBe("protected");
   });
 
-  it("pairs by comparing digits on suite 2: the phone and the PC's owner see the same digits", async () => {
+  it("pairs with a six-digit code on suite 2: the channel opens on suite 2 and stores the device", async () => {
     const fixture = relayFixture(false, { accountOpensAll: false });
     cleanup.push(() => fixture.close());
-    const approvals = fixture.app.context.services.relay.approvals;
-    approvals.openWindow();
+    const { code } = fixture.app.context.services.devices.startPairing();
     const keys = generateKeyPair();
     const serverId = deriveServerId(keys.publicKey);
-    const offer: RelayOffer = { v: 1, server_id: serverId, server_public_key: exportPublicKey(keys.publicKey), relay: "wss://relay.ovis.example" };
+    const offer: RelayOffer = { v: 1, server_id: serverId, server_public_key: exportPublicKey(keys.publicKey), relay: "wss://relay.ovis.example", code };
     const carrier = relayCarrier();
     cleanup.push(() => carrier.close());
-    const prompt = deferred<RelayPairingRequest>();
-    const stop = approvals.subscribe((list) => { if (list[0]?.digits) prompt.resolve(list[0]); });
-    cleanup.push(stop);
-    const shown = deferred<string>();
     const pc = relayPc((deliver) => openDaemonSecureChannel(carrier.pc, { daemonKeyPair: keys, suites: () => [2, 1], events: { onmessage: deliver } }),
       (channel) => new RelaySession({ channel, services: fixture.app.context.services, port: fixture.app.port, serverId, serverVersion: "0.5.17",
         minSupportedClient: "0.4.20", routingOverhead: 0, maxWireMessageBytes: 64 * 1024 }));
-    const opening = openRelayChannel(offer, { store: memoryDeviceStore(), socket: () => carrier.socket, compare: async (digits) => { shown.resolve(digits); } });
-    const request = await bounded(prompt.promise, 10_000, "the PC owner's prompt");
-    expect(request.digits).toBe(await bounded(shown.promise, 10_000, "the phone's digits"));
-    expect(approvals.decide(request.id, true)).toBe(true);
-    const channel = await bounded(opening, 10_000, "the paired channel");
+    const channel = await bounded(openRelayChannel(offer, { store: memoryDeviceStore(), socket: () => carrier.socket }), 10_000, "the paired channel");
     cleanup.push(() => channel.close());
     expect((await bounded(pc, 10_000, "the PC's channel")).channel.suite()).toBe(2);
     expect(carrier.ready).toMatchObject({ ovis: { suite: 2 } });
@@ -257,7 +246,6 @@ describe("E-04 never down: a failure of suite 2 is an error, never a classical s
     const store: RelayDeviceStore = { ...devices, update: (id, change) => { writes += 1; return devices.update(id, change); } };
     let tampering = true;
     const relays = new Set<string>();
-    let pings = 0;
     const taps: ReturnType<typeof relayTap>[] = [];
     const socket = (url: string): RelaySocket => {
       relays.add(new URL(url).host);
@@ -266,13 +254,6 @@ describe("E-04 never down: a failure of suite 2 is an error, never a classical s
       void relayPc((deliver) => openDaemonSecureChannel(tap.pc, { daemonKeyPair: keys, suites: () => [2, 1], events: { onmessage: deliver } }),
         (channel) => new RelaySession({ channel, services, port: fixture.app.port, serverId, serverVersion: "0.5.17", minSupportedClient: "0.4.20",
           routingOverhead: 0, maxWireMessageBytes: 64 * 1024 })).catch(() => {});
-      // the relay answers its own ping, before any Noise message: a reachability check, never a hello
-      const send = tap.phone.send;
-      tap.phone.send = (data) => {
-        if (data !== '{"type":"ping"}') { send(data); return; }
-        pings += 1;
-        tap.phone.onmessage?.(new MessageEvent("message", { data: '{"type":"pong"}' }));
-      };
       return tap.phone;
     };
     // every Noise hello the phone sent, on any relay and at any point of its socket, not only the first text of each
@@ -281,8 +262,7 @@ describe("E-04 never down: a failure of suite 2 is an error, never a classical s
     const tapped = (): number => taps.filter((tap) => tap.hello !== undefined).length;
     const open = () => openRelayChannelWithFallback(offer, { store, socket }, openRelayChannel);
     expect(await bounded(open().then(() => undefined, (error: unknown) => error), 10_000, "the refused open")).toBeInstanceOf(Error);
-    expect([...relays].sort()).toEqual(["relay-ap.ovis.sh", "relay.ovis.sh"]);
-    expect(pings).toBeGreaterThanOrEqual(1);
+    expect([...relays]).toEqual(["relay-ap.ovis.sh"]);
     const refused = taps.find((tap) => tap.hello !== undefined)!;
     expect(await bounded(refused.closed, 10_000, "the carrier's close")).toEqual({ by: "phone", code: PROTECTED_HANDSHAKE_FAILED_CLOSE_CODE });
     // one Noise hello in the whole attempt (a retransmission of it at most), with suite 2 in it: no relay, the alternate

@@ -3,7 +3,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { generateKeyPair } from "../../../../../packages/mux/relay-e2ee.ts";
 import { deriveServerId } from "../../../../../packages/crypto/relay-server-proof.ts";
 import { AccountService } from "../../../../../packages/account/service.ts";
-import { SignedOutError, type DirectoryPc } from "../../../../../packages/account/service-wire.ts";
+import { type DirectoryPc } from "../../../../../packages/account/service-wire.ts";
 import { memoryAccountStore, type AccountSession } from "../../../../../packages/account/store.ts";
 import { signedInAccount } from "./useAccountPcs.ts";
 
@@ -13,18 +13,14 @@ afterEach(() => { if (saved) Object.defineProperty(globalThis, "navigator", save
 
 const session = (account: string, no: number): AccountSession => ({ service: "https://account.test", account, provider: "github", access_token: `a-${no}`, refresh_token: `r-${no}`, expires_at: Date.now() + 3_600_000 });
 
-/** The account service as the sidebar uses it: one stored sign-in, and a bound service that refuses once another is stored. */
 function service(first: AccountSession, pcs: readonly DirectoryPc[] = []) {
-  let stored: AccountSession | undefined = first;
-  const admitted: string[] = [];
   const made = {
-    session: async () => stored,
-    forSignIn: (signIn: AccountSession) => ({
+    session: async () => first,
+    forSignIn: () => ({
       listPcs: async () => pcs,
-      postAdmission: async () => { if (stored?.refresh_token !== signIn.refresh_token) throw new SignedOutError(); admitted.push(signIn.refresh_token); },
     }),
   } as unknown as AccountService;
-  return { made, admitted, store: (next: AccountSession | undefined) => { stored = next; } };
+  return { made };
 }
 
 it("offers only PCs whose account join completed or whose mailbox has checked in", async () => {
@@ -59,27 +55,6 @@ it("does not offer a directory PC with malformed check-in timestamps", async () 
   expect(await signedInAccount(account).list()).toEqual({ account: "acct", pcs: [] });
 });
 
-it("admits under the sign-in stored now when the page signed in again to the account the list was read for", async () => {
-  const account = service(session("acct", 1));
-  const source = signedInAccount(account.made);
-  expect(await source.list()).toMatchObject({ account: "acct" });
-  // signed out and in again to the same account: the retry the sidebar makes then needs no new read of the list
-  account.store(session("acct", 2));
-  await source.admit("a".repeat(32), "Ovis on desk", "key");
-  expect(account.admitted).toEqual(["r-2"]);
-});
-
-it("admits nothing once the page is signed in to another account, or to none: the row asks to sign in again", async () => {
-  const account = service(session("acct", 1));
-  const source = signedInAccount(account.made);
-  await source.list();
-  for (const now of [session("other", 3), undefined]) {
-    account.store(now);
-    await expect(source.admit("a".repeat(32), "Ovis on desk", "key")).rejects.toBeInstanceOf(SignedOutError);
-  }
-  expect(account.admitted).toEqual([]);
-});
-
 it("offers the sidebar a verified pairing route even when the old service sends an unreadable window", async () => {
   const key = generateKeyPair().publicKey;
   const at = new Date().toISOString();
@@ -88,6 +63,6 @@ it("offers the sidebar a verified pairing route even when the old service sends 
   const account = new AccountService({ store, fetch: async () => Response.json({ pcs: [{ server_id: deriveServerId(key), public_key: bytesToHex(key),
     label: "Desk", relay: "wss://relay.ovis.sh", added_at: at, last_seen_at: at, completed_at: at, new_until: "unreadable" }] }) });
   const listed = (await signedInAccount(account).list())?.pcs;
-  expect(listed).toMatchObject([{ server_id: deriveServerId(key), relay: "wss://relay.ovis.sh" }]);
+  expect(listed).toMatchObject([{ server_id: deriveServerId(key), join: { relay: "wss://relay.ovis.sh" } }]);
   expect(listed?.[0]).not.toHaveProperty("new_until_unreadable");
 });

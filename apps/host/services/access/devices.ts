@@ -37,13 +37,13 @@ import { DeviceLinking, type LinkingPorts } from "./device-linking.ts";
 import { DeviceRegistryLoad, type RegistryLoadPorts } from "./device-registry-load.ts";
 import { type AccountAddsPorts, DeviceAccountAdds } from "./device-account-adds.ts";
 import { DeviceListeners, type ListenerPorts } from "./device-listeners.ts";
-import { type ConfirmProof, type DeviceMatch, type DeviceStoreState, type KeptOut, type KeyRemovedCause, type LinkArrival, MONOTONIC, type PairingCode, type PairingFailurePath, type PairingPath, type ProvisionalRow, readTombstones, tailnetNodesOf, tombstoneApplies, VOUCHED } from "./device-store-parts.ts";
+import { type DeviceMatch, type DeviceStoreState, type KeptOut, type KeyRemovedCause, type LinkArrival, MONOTONIC, type PairingCode, type PairingFailurePath, type ProvisionalRow, readTombstones, tailnetNodesOf, tombstoneApplies, VOUCHED } from "./device-store-parts.ts";
 
 export { markBeforeMove, OWED_STRIPS_FILE, owesStrip, readOwedStrips, withoutMembership, type OwedStrip } from "./device-account-rows.ts";
 export { TOMBSTONE_RECORDS_MAX } from "./device-removals.ts";
 export { AdmissionRefusedError, normalizeLabel } from "./device-enrollment.ts";
-export { PENDING_PER_CODE, ReplacementNeedsAppError } from "./device-linking.ts";
-export { futureLegacyPairing, newStreamKey, sameBrowser, streamCookie, streamKeys, VOUCHED, type ConfirmProof, type DeviceMatch, type DeviceStoreState, type KeptOut, type KeyRemovedCause, type LinkArrival, type PairingCode, type PairingFailurePath, type PairingPath, type PendingCode, type ProvisionalRow, type WaitingRows } from "./device-store-parts.ts";
+export { ReplacementNeedsAppError } from "./device-linking.ts";
+export { futureLegacyPairing, newStreamKey, sameBrowser, streamCookie, streamKeys, VOUCHED, type DeviceMatch, type DeviceStoreState, type KeptOut, type KeyRemovedCause, type LinkArrival, type PairingCode, type PairingFailurePath, type PairingPath, type PendingCode, type ProvisionalRow, type WaitingRows } from "./device-store-parts.ts";
 export { CODE_TTL_MS, DeviceGoneError, DeviceReadOnlyError, PAIRING_LINK_MS, PAIRING_USES, PairingFinishingError, PairingGoneError, PairingRateLimitedError, PcInAccountError } from "./device-pairing.ts";
 
 export class DeviceStore {
@@ -51,7 +51,7 @@ export class DeviceStore {
     devices: [], gateClosedAt: null, unconfirmedFirstPairs: [], revocations: new Map(), revokeAllListeners: new Set(),
     failedDenies: new Set(), failedRows: new Set(), denyProblem: null, waitingForListedRestore: false, revokeAllIntent: null,
     pending: null, pairingEndedListeners: new Set(), endedAccountCodes: [], clock: MONOTONIC, codeIssues: [],
-    relayFailures: { code: { at: [], blockedUntil: 0 }, account: { at: [], blockedUntil: 0 }, vouched: { at: [], blockedUntil: 0 }, lan: { at: [], blockedUntil: 0 } },
+    relayFailures: { code: { at: [], blockedUntil: 0 }, lan: { at: [], blockedUntil: 0 } },
     codeStarts: new Set(),
   };
   /** The pairing-code group (device-pairing.ts), made with the state: usable before the constructor hands this store to anything. */
@@ -216,7 +216,7 @@ export class DeviceStore {
   }
 
   /** The admission group's members (device-admission.ts). */
-  admits(key: string | undefined, confirm?: ConfirmProof, options?: { pairingHere?: boolean; retainId?: string }): boolean { return this.admission.admits(key, confirm, options); }
+  admits(key: string | undefined, options?: { pairingHere?: boolean; retainId?: string }): boolean { return this.admission.admits(key, options); }
   keptOut(key: string, options?: { pairingHere?: boolean }): KeptOut | null { return this.admission.keptOut(key, options); }
 
   /** The pairing-code group's members (device-pairing.ts). */
@@ -229,13 +229,6 @@ export class DeviceStore {
 
   /** Hears every key a deny takes, in the deny turn, rows or not (Revoke, account remove, block, Revoke all). */
   onKeyRemoved(listener: (key: string, cause: KeyRemovedCause) => void): () => void { return this.removing.onKeyRemoved(listener); }
-
-  redeemCode(code: string, how: "code" | "qr", key: string, now = Date.now()): ReturnType<DeviceLinking["redeemCode"]> { return this.linking.redeemCode(code, how, key, now); }
-
-  releaseRedemption(codeId: string, key: string): void { this.linking.releaseRedemption(codeId, key); }
-
-  /** The enrollment group's members (device-enrollment.ts). */
-  admitConfirmed(confirm: { codeId: string; key: string; label: string; kind?: DeviceKind; source: "screen" | "recover" }, now = Date.now()): DeviceMatch | null { return this.enrolling.admitConfirmed(confirm, now); }
 
   private canSpeak(id: string, ownLeave = false): boolean { return this.admission.canSpeak(id, ownLeave); }
   private memberAdmitted(row: StoredDevice, now: number): boolean { return this.admission.memberAdmitted(row, now); }
@@ -295,7 +288,6 @@ export class DeviceStore {
     return this.state.devices.some(row => row.relay_public_key === key && !this.snapshotOnlyMember(row) && !this.stale(row));
   }
 
-  private listedKey(key: string | undefined): boolean { return this.admission.listedKey(key); }
   reconcileSnapshotMembers(list: ListCommit): void { this.admission.reconcileSnapshotMembers(list); }
 
   dropListedRemoved(list: ListCommit): void { this.removing.dropListedRemoved(list); }
@@ -372,8 +364,6 @@ export class DeviceStore {
   }
 
   onPairingStarted(listener: () => void): () => void { return this.pairing.onPairingStarted(listener); }
-
-  codeLive(codeId: string, now = Date.now()): boolean { return this.pairing.codeLive(codeId, now); }
 
   activePairing(now = Date.now()): PairingCode | null { return this.pairing.activePairing(now); }
 
@@ -508,8 +498,6 @@ export class DeviceStore {
 
   isAccountRow(id: string): boolean { return this.accountGroup.isAccountRow(id); }
 
-  isVouchedPeerPcSession(id: string, sessionKey: string): boolean { return this.admission.isVouchedPeerPcSession(id, sessionKey); }
-
   closeAccountSessions(id: string): void { this.accountGroup.closeAccountSessions(id); }
 
   provisionalStands(id: string): boolean { return this.linking.provisionalStands(id); }
@@ -533,10 +521,6 @@ export class DeviceStore {
 
   noteRelayFailure(path: PairingFailurePath = "code", now = Date.now()): void { this.pairing.noteRelayFailure(path, now); }
 
-  pairRelayApproved(label: string, publicKey: string, approval: { path: PairingPath; addedBy?: string; vouchedIn?: string; id?: string; kind?: DeviceKind }, now = Date.now(), admit?: () => boolean): { device: DeviceMatch } | null {
-    return this.enrolling.pairRelayApproved(label, publicKey, approval, now, admit);
-  }
-
   account(): string | null {
     if (this.pc !== null) return this.pc.account();
     return this.state.devices.find((d) => d.account !== undefined)?.account ?? null;
@@ -549,30 +533,6 @@ export class DeviceStore {
   }
 
   isAccountApproverSession(id: string, sessionKey: string): boolean { return this.admission.isAccountApproverSession(id, sessionKey); }
-
-  /** On a PC without an account, reuse the paired device's right to hold a pairing code, for this PC only. */
-  private isPcPairingApprover(id: string): boolean {
-    const device = this.state.devices.find((row) => row.id === id);
-    return this.account() === null && device?.relay_public_key !== undefined && !this.stale(device)
-      && this.canHoldCode(id) && this.canSpeak(id);
-  }
-
-  relayPairingApprovalScope(id: string, sessionKey: string): "account" | "pc" | null {
-    if (this.account() !== null) return this.isAccountApproverSession(id, sessionKey) ? "account" : null;
-    // A fresh pairing owns this PC session's row, not proof of its signing key.
-    if (sessionKey !== "" && this.relayKeyOf(id) !== sessionKey) return null;
-    return this.isPcPairingApprover(id) ? "pc" : null;
-  }
-
-  /** A signed-in device can drive this PC without a local pairing. It counts for a vouched PC join only. */
-  hasAccountPcDriver(held: (key: string) => boolean): boolean {
-    if (this.hasAccountApprover()) return true;
-    const binding = this.pc?.binding();
-    const rows = this.joinedRows;
-    if (!binding || binding.pending || (binding.service && binding.listing_id === undefined)) return false;
-    if (!rows || rows.missing() || rows.account?.() !== binding.account) return false;
-    return rows.rows().some(row => this.listsAccountRow(row.id) && this.canSpeak(row.id) && !held(row.key));
-  }
 
   hasAccountApprover(): boolean { return this.admission.hasAccountApprover(); }
   isAccountApprover(id: string): boolean { return this.admission.isAccountApprover(id); }
@@ -737,17 +697,17 @@ export class DeviceStore {
 
   private enrollmentPorts(): EnrollmentPorts {
     return {
-      pc: () => this.pc, joinedRows: () => this.joinedRows, admits: (key, confirm, options) => this.admits(key, confirm, options),
+      pc: () => this.pc, joinedRows: () => this.joinedRows, admits: (key, options) => this.admits(key, options),
       assertWritable: () => this.assertWritable(), assertAccountWritable: () => this.assertAccountWritable(), gated: () => this.gated, failsClosed: () => this.failsClosed,
       accountError: () => this.accountError, account: () => this.account(), opensAll: () => this.opensAll(), accountPolicyActive: () => this.accountPolicyActive(),
-      isAccountApprover: id => this.isAccountApprover(id), approverAccount: id => this.approverAccount(id), isPcPairingApprover: id => this.isPcPairingApprover(id),
+      isAccountApprover: id => this.isAccountApprover(id), approverAccount: id => this.approverAccount(id),
       canHoldCode: id => this.canHoldCode(id), isTombstoned: key => this.isTombstoned(key), removedByAccount: key => this.removedByAccount(key),
-      clearTombstone: key => this.clearTombstone(key), listedKey: key => this.listedKey(key), snapshotOnlyMember: row => this.snapshotOnlyMember(row), stale: device => this.stale(device),
-      has: id => this.has(id), hasKey: key => this.hasKey(key), canAddAt: (id, key) => this.canAddAt(id, key), keyHeldByOther: (key, id) => this.keyHeldByOther(key, id),
-      relayKeyOf: id => this.relayKeyOf(id), knowingRemovals: device => this.knowingRemovals(device), admitted: (device, now, path) => this.admitted(device, now, path),
+      clearTombstone: key => this.clearTombstone(key), snapshotOnlyMember: row => this.snapshotOnlyMember(row),
+      has: id => this.has(id), hasKey: key => this.hasKey(key), canAddAt: (id, key) => this.canAddAt(id, key),
+      knowingRemovals: device => this.knowingRemovals(device), admitted: (device, now, path) => this.admitted(device, now, path),
       announce: (device, enrolledAt, origin) => this.listeners.announce(device, enrolledAt, origin), save: (devices, gateClosedAt) => this.save(devices, gateClosedAt),
       closeAccountSessions: id => this.closeAccountSessions(id), pruneUnconfirmedFirstPairs: now => this.pairing.pruneUnconfirmedFirstPairs(now),
-      checkPairingCode: (code, now, lan) => this.pairing.checkPairingCode(code, now, lan), codeOver: (pending, now) => this.pairing.codeOver(pending, now),
+      checkPairingCode: (code, now, lan) => this.pairing.checkPairingCode(code, now, lan),
       voidPending: () => this.pairing.voidPending(), endNoAccountCode: () => this.pairing.endNoAccountCode(),
       assertRelayPairing: (path, now) => this.assertRelayPairing(path, now), noteRelayFailure: (path, now) => this.noteRelayFailure(path, now),
       dropProvisional: (waiting, row, why) => this.removing.dropProvisional(waiting, row, why),
@@ -766,14 +726,12 @@ export class DeviceStore {
 
   private linkingPorts(): LinkingPorts {
     return {
-      pc: () => this.pc, account: () => this.account(), opensAll: () => this.opensAll(), admits: (key, confirm, options) => this.admits(key, confirm, options),
+      pc: () => this.pc, account: () => this.account(), admits: (key, options) => this.admits(key, options),
       assertAccountWritable: () => this.assertAccountWritable(), removedByAccount: key => this.removedByAccount(key), tombstones: () => this.tombstones,
       clearTombstone: key => this.clearTombstone(key), stale: device => this.stale(device), pinnedCode: () => this.pinnedCode(),
       listed: id => this.list(null).find((d) => d.id === id) ?? null, save: devices => this.save(devices),
       enroll: (device, now, origin, codeSpent, path) => this.enrolling.enroll(device, now, origin, codeSpent, path), endNoAccountCode: () => this.pairing.endNoAccountCode(),
       closeAccountSessions: id => this.closeAccountSessions(id), dropProvisional: (waiting, row, why, account) => this.removing.dropProvisional(waiting, row, why, account),
-      checkPairingCode: (code, now) => this.pairing.checkPairingCode(code, now), assertRelayPairing: (path, now) => this.assertRelayPairing(path, now),
-      noteRelayFailure: (path, now) => this.noteRelayFailure(path, now),
     };
   }
 
@@ -876,8 +834,6 @@ export class DeviceStore {
 
   acceptsRelayKey(key: string): boolean { return isRelayPublicKey(key); }
 
-  wasAddedByMember(key: string): boolean { return this.state.devices.some((d) => d.relay_public_key === key && addedByMember(d) && !this.stale(d)); }
-
   keyHeldByOther(key: string, id: string): boolean { return this.state.devices.some((d) => d.relay_public_key === key && d.id !== id); }
 
   relayKeyOf(id: string): string | undefined { return this.state.devices.find((d) => d.id === id)?.relay_public_key; }
@@ -896,15 +852,9 @@ export class DeviceStore {
     return this.removing.removeAccountKey(key, account, record, now);
   }
 
-  linkAccountKey(deviceId: string, oldKey: string, key: string, account: string, sessionId = "", vouched = false, replacement = false): PairedDevice | null {
-    return this.linking.linkAccountKey(deviceId, oldKey, key, account, sessionId, vouched, replacement);
+  linkAccountKey(deviceId: string, oldKey: string, key: string, account: string, sessionId = "", vouched = false): PairedDevice | null {
+    return this.linking.linkAccountKey(deviceId, oldKey, key, account, sessionId, vouched);
   }
-
-  pendingReplacement(id: string, now = Date.now()): ReturnType<DeviceLinking["pendingReplacement"]> { return this.linking.pendingReplacement(id, now); }
-
-  declineReplacement(id: string): void { this.linking.declineReplacement(id); }
-
-  replaceConfirmed(confirm: { row: string; key: string; source: "screen" }, now = Date.now()): DeviceMatch | null { return this.linking.replaceConfirmed(confirm, now); }
 
   /** A pairing of a key on this PC names the account removals it knew (`paired_over`), and stands over them (P13, T23). */
   private knowingRemovals(device: StoredDevice): StoredDevice {

@@ -8,25 +8,26 @@ import { afterEach, beforeAll, beforeEach, expect, it, spyOn } from "bun:test";
 import { act, useLayoutEffect } from "react";
 
 import type { HealthAuth, PairedDevice, SecuritySummary } from "../../../../packages/protocol/access.ts";
-import { windowPcId, type Machine } from "../../../../packages/protocol/machines.ts";
+import type { Machine } from "../../../../packages/protocol/machines.ts";
 import { base64url } from "../../../../packages/mux/relay-device.ts";
 import { exportPublicKey, generateKeyPair } from "../../../../packages/mux/relay-e2ee.ts";
 import { deriveServerId } from "../../../../packages/crypto/relay-server-proof.ts";
 import { noteAccountRow } from "../lib/account/accountRowHint.ts";
-import { readKeyPcs, type DesktopKeyPcs } from "../lib/account/desktopPcs.ts";
-import { desktopSignedIn } from "../lib/account/desktopSignedIn.test-helpers.ts";
 import { keepShellAccount } from "../lib/account/hostedSignIn.ts";
 import { AccountService } from "../../../../packages/account/service.ts";
 import type { MyPc } from "../lib/account/myPcs.ts";
-import { indexedAccountStore, type AccountSession } from "../../../../packages/account/store.ts";
+import type { AccountListing, AccountPcsSource } from "../lib/account/useAccountPcs.ts";
+import { indexedAccountStore, memoryAccountStore, newKey, type AccountSession } from "../../../../packages/account/store.ts";
 import { translate } from "../lib/i18n.ts";
 import { fakeIndexedDB } from "../lib/indexedDB.fake.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { indexedDeviceStore, type SavedDevice } from "../lib/relay/device.ts";
+import { dropKeptPcFacts } from "../lib/relay/keptPcFacts.ts";
 import { installOtherPcs, otherPcId, OtherPcs, type AccountOtherPc } from "../lib/relay/otherPcs.ts";
 import * as probes from "../lib/relay/pcStatus.ts";
 import type { PcFinding } from "../lib/relay/pcStatus.ts";
 import { sweepLocks } from "../lib/relay/pcSweepLocks.fixture.ts";
+import { readRemovals } from "../lib/relay/removedPcs.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import type { SecurityFacts } from "../lib/useAccess.ts";
 import { useRosterState } from "../lib/useMachineRoster.ts";
@@ -43,12 +44,6 @@ const gate = (pairing_gate: SecuritySummary["pairing_gate"]): SecurityFacts => (
 /** how a fresh install lets a browser in: no token is set and nothing was ever paired, so the gate is open to whoever reaches the address */
 const throughOpenGate: HealthAuth = { required: false, authenticated: true, via: "open" };
 const accountPc = (name: string, serverId: string): MyPc => ({ server_id: serverId, name, listed: true, joined: true, paired: false, linked: false, offline: true, outdated: false, added_at: null, last_seen_at: null });
-/** the desktop window's own PCs, as it checked them: every one off, so none is a tree of the roster */
-const ownWindow = (listed: readonly MyPc[]): DesktopKeyPcs => ({
-  account: "acct", pcs: listed, signInAgain: null, accountOff: new Set(listed.map((pc) => pc.server_id)),
-  status: new Map(listed.map((pc) => [pc.server_id, off])), failures: new Map(), remove: noop, restore: noop, recheck: noop,
-  fallbackFor: () => false,
-});
 
 let page: Page;
 let fetch: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
@@ -81,6 +76,8 @@ afterEach(async () => {
     await page.close();
   } finally {
     for (const put of undo.reverse()) put();
+    dropKeptPcFacts();
+    readRemovals();
     fetch.mockRestore();
   }
 });
@@ -112,8 +109,8 @@ const pcStates = () => [...page.container.querySelectorAll(".my-pcs li.devices-r
 const counted = (connected: number, total: number) => translate("en", "{connected} of {total} connected", { connected, total });
 
 /** Settings → PCs & devices as the dialog draws it, on the page of the PC `machines` lists first, for a browser let in as `auth` says. */
-const settingsPage = (machines: readonly Machine[], security: SecurityFacts, { desktop, auth = null }: { readonly desktop?: DesktopKeyPcs; readonly auth?: HealthAuth | null } = {}) => (
-  <SettingsProvider><PagePcs machines={machines} desktop={desktop} shown>
+const settingsPage = (machines: readonly Machine[], security: SecurityFacts, { browserDrive = false, accountSource, auth = null }: { readonly browserDrive?: boolean; readonly accountSource?: AccountPcsSource; readonly auth?: HealthAuth | null } = {}) => (
+  <SettingsProvider><PagePcs machines={machines} browserDrive={browserDrive} accountSource={accountSource} shown>
     <div className="settings-dialog">
       <DevicesPage auth={auth} security={security} onSignOut={null} onRevokedAll={noop} machines={machines} pcSettings={null} pcSettingsError={null}
         onPcSettings={noop} openAddPc={noop} connectPc={noop} onHome={noop} onShowDevicesFromSearch={noop} />
@@ -230,14 +227,21 @@ it("lists and scrolls to a live roster PC before the Settings account read knows
 });
 
 it("shows the measured check latency when a roster PC is picked in Settings", async () => {
-  const pc = accountPc("Den", "b".repeat(32));
-  const den: Machine = { ...host, id: windowPcId(pc.server_id), server_id: pc.server_id, name: pc.name, kind: "relay", route: "relay",
-    relay: { server_id: pc.server_id, relay: "wss://relay.example" } };
-  const desktop = { ...ownWindow([pc]), status: new Map([[pc.server_id, answered]]), accountOff: new Set<string>() };
-  await page.render(settingsPage([host, den], gate("closed"), { desktop }));
+  const pair = generateKeyPair();
+  const key = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+  const savedDen: SavedDevice = {
+    server_id: deriveServerId(pair.publicKey), server_public_key: exportPublicKey(pair.publicKey),
+    device_id: "device-1", name: "Den", relay: "wss://relay.example", label: "Browser",
+    private_key: key.privateKey, public_spki: base64url(new Uint8Array(await crypto.subtle.exportKey("spki", key.publicKey))),
+  };
+  const roster = await hostedRoster({ pairings: Promise.resolve([savedDen]), found: answered });
+  const den: Machine = { ...host, id: otherPcId(savedDen.server_id), server_id: savedDen.server_id, name: "Den", kind: "relay", route: "relay",
+    relay: { server_id: savedDen.server_id, relay: "wss://relay.example" } };
+  await page.render(settingsPage([...roster, den], gate("closed")));
   await noDevicesRead();
   const node = nodes().find((element) => element.getAttribute("data-orbit-node") === `machine:${den.id}`)!;
   await pickNode(node);
+  await until(() => card()?.querySelector('[data-testid="orbit-inspector"]')?.textContent?.includes("3 ms") === true, "measured latency to appear");
   expect(card()?.querySelector('[data-testid="orbit-inspector"]')?.textContent).toContain("3 ms");
 });
 
@@ -319,23 +323,22 @@ it("draws this PC alone for a browser that came in through the open gate, and sa
 
 it("keeps the map while the account's PCs are still being read, then draws them all Off as their rows in the list say", async () => {
   const pcs = [accountPc("Lab", "b".repeat(32)), accountPc("Den", "c".repeat(32))];
+  const listing = Promise.withResolvers<AccountListing | null>();
+  const accountSource: AccountPcsSource = { store: memoryAccountStore(), account: async () => "acct", list: () => listing.promise };
   // this PC answers for its devices at once; the account's PCs come over the network after them
-  await page.render(settingsPage([host], gate("closed"), { desktop: ownWindow([]) }));
+  await page.render(settingsPage([host], gate("closed"), { accountSource }));
   await noDevicesRead();
   expect({ says: nothing(), nodes: nodes().length, centre: centre() }).toEqual({ says: noDevices(), nodes: 0, centre: host.name });
 
-  await page.render(settingsPage([host], gate("closed"), { desktop: ownWindow(pcs) }));
+  await act(async () => { listing.resolve({ account: "acct", pcs }); });
+  await until(() => Object.keys(listedPcs()).length === 2, "the account PCs to list");
   expect(Object.keys(listedPcs()).sort()).toEqual(["Den", "Lab"]);
   expect(drawnPcs()).toEqual(listedPcs());
   expect(nodes().map((node) => node.querySelector(".relay-orbit-status")?.getAttribute("data-state"))).toEqual(["offline", "offline"]);
-  expect([summary(), nothing()]).toEqual([counted(0, 2), null]);
+  expect([summary(), nothing()]).toEqual(["0 of 2 PCs on · 0 devices", null]);
 });
 
-it("Sign out drops account PCs from the desktop list and map before the server drops its tunnels", async () => {
-  const { deps, store } = await desktopSignedIn("settings-sign-out", "fresh");
-  await readKeyPcs(deps, "Ovis Desktop");
-  const session = await store.get("session");
-  if (session === undefined) throw new Error("The desktop did not sign in");
+it("Sign out drops account PCs from the desktop list and map before revocation finishes", async () => {
   for (const [key, value] of Object.entries({
     indexedDB: fakeIndexedDB().factory, Event: page.window.Event,
     dispatchEvent: page.window.dispatchEvent.bind(page.window),
@@ -346,36 +349,44 @@ it("Sign out drops account PCs from the desktop list and map before the server d
     Object.defineProperty(globalThis, key, { configurable: true, value });
     undo.push(() => { if (before) Object.defineProperty(globalThis, key, before); else Reflect.deleteProperty(globalThis, key); });
   }
+  const session: AccountSession = {
+    service: "https://account.fixture.test", account: "acct", provider: "github",
+    access_token: "fixture-access", refresh_token: "fixture-refresh", expires_at: Date.now() + 3_600_000, sign_in_id: "si-1",
+  };
   await indexedAccountStore.set("session", session);
-  await indexedAccountStore.set("signin_key", await store.get("signin_key"));
+  await indexedAccountStore.set("signin_key", { account: session.account, sign_in_id: session.sign_in_id!, key: await newKey(), no: 1 });
   Object.assign(page.window, { ovisAccount: { service: session.service, start: noop, open: noop } });
+  const others = new OtherPcs({ hidden: () => false, onVisibility: () => noop, setTimeout: () => noop, storage: null, foldKey: (key) => key,
+    open: async () => { throw Error("folded browser tree is not opened here"); }, events: () => noop });
+  installOtherPcs(others);
+  undo.push(() => {
+    installOtherPcs(null);
+    Reflect.deleteProperty(page.window, "ovisAccount");
+  });
   const relay = "wss://relay.example";
   const pair = generateKeyPair();
   const addedAt = new Date(Date.now() - 86_400_000).toISOString();
-  const linked = { server_id: deriveServerId(pair.publicKey), label: "Account link", public_key: Buffer.from(pair.publicKey).toString("hex"), relay,
-    added_at: addedAt, last_seen_at: new Date(Date.now() - 3_600_000).toISOString(), new_until: null, admitted_at: addedAt };
-  const treeId = "b".repeat(32), codeId = "c".repeat(32);
-  const machine = (id: string, server_id: string, name: string): Machine => ({
-    ...host, id, kind: "relay", name, state: "disconnected", server_id, relay: { server_id, relay },
-  });
-  const wireRows = [host, machine(windowPcId(treeId), treeId, "Account tree"), machine("relay-code", codeId, "Code PC")];
+  const treePc = { server_id: deriveServerId(pair.publicKey), label: "Account tree", public_key: Buffer.from(pair.publicKey).toString("hex"), relay,
+    added_at: addedAt, last_seen_at: new Date(Date.now() - 3_600_000).toISOString(), completed_at: addedAt, new_until: null, admitted_at: addedAt };
+  const unjoinedPc = { server_id: "b".repeat(32), label: "Account link", public_key: null, relay: null,
+    added_at: addedAt, last_seen_at: null, completed_at: null, new_until: null, admitted_at: null };
+  const codeId = "c".repeat(32);
+  const wireRows: Machine[] = [host, { ...host, id: "relay-code", kind: "relay", name: "Code PC", state: "disconnected", server_id: codeId, relay: { server_id: codeId, relay } }];
   let revoking = false;
   const reply = Promise.withResolvers<Response>();
-  const probe = spyOn(probes, "checkPc").mockResolvedValue(off);
-  undo.push(() => probe.mockRestore());
   fetch.mockImplementation(Object.assign(async (input: RequestInfo | URL) => {
     const path = new URL(input instanceof Request ? input.url : String(input), "http://localhost").pathname;
     if (path === "/api/devices") return Response.json({ devices: [] });
     if (path === "/api/machines") return Response.json({ machines: wireRows });
     if (path === "/api/account/status") return Response.json({ account: null, unlinked: [], removals: [], adds: [], blocked: [] });
-    if (path === "/v1/pcs") return Response.json({ pcs: [linked] });
+    if (path === "/v1/pcs") return Response.json({ pcs: [treePc, unjoinedPc] });
     if (path === "/v1/signout") { revoking = true; return reply.promise; }
     return new Response(null, { status: 404 });
   }, { preconnect: globalThis.fetch.preconnect }));
   function Desktop() {
-    const { machines, setMachines, desktopAccountVisible } = useRosterState(true);
+    const { machines, setMachines } = useRosterState();
     useLayoutEffect(() => setMachines(wireRows), [setMachines]);
-    return <PagePcs machines={machines} desktopMode desktopAccountVisible={desktopAccountVisible} shown>
+    return <PagePcs machines={machines} browserDrive shown>
       <DevicesPage auth={{ required: false, authenticated: true, via: "local", role: "drive" }} security={gate("closed")}
         onSignOut={null} onRevokedAll={noop} machines={machines} pcSettings={null} pcSettingsError={null}
         onPcSettings={noop} openAddPc={noop} connectPc={noop} onHome={noop} onShowDevicesFromSearch={noop} />
@@ -390,11 +401,10 @@ it("Sign out drops account PCs from the desktop list and map before the server d
   await until(() => revoking, "the local sign-out to commit and start service revocation");
 
   try {
-    // Neither the account service's response nor a replacement roster from the desktop server has arrived.
+    // Neither the account service's response nor a replacement roster has arrived.
     expect(names()).toEqual({ list: ["Code PC"], map: ["Code PC"] });
     await page.render(null);
     await page.render(<SettingsProvider><Desktop /></SettingsProvider>);
-    // until the stored sign-in is read the server's roster shows as sent; the read that finds none hides the account's PCs
     await until(() => JSON.stringify(names()) === JSON.stringify({ list: ["Code PC"], map: ["Code PC"] }),
       "the reloaded page to read the ended sign-in and keep only the code pairing");
   } finally {
@@ -420,13 +430,24 @@ it("keeps the map on the hosted page of a signed-out browser while its saved pai
 
 it("draws a PC removed here as its row in the list words it, and says nothing of no devices beside it", async () => {
   const lab = accountPc("Lab", "b".repeat(32));
-  // what Remove PC… kept on this desktop: the account still lists the PC, the window no longer opens it
+  const others = new OtherPcs({ hidden: () => false, onVisibility: () => noop, setTimeout: () => noop, storage: null, foldKey: (key) => key,
+    open: async () => { throw Error("removed PC must not open"); }, events: () => noop });
+  installOtherPcs(others);
+  Object.assign(page.window, { ovisAccount: { service: "https://account.fixture.test", start: noop, open: noop } });
+  const read = spyOn(AccountService.prototype, "session").mockResolvedValue(undefined);
+  undo.push(() => { read.mockRestore(); installOtherPcs(null); Reflect.deleteProperty(page.window, "ovisAccount"); });
+  const accountSource: AccountPcsSource = {
+    store: memoryAccountStore(), account: async () => "acct",
+    list: async () => ({ account: "acct", pcs: [lab], browserSignInId: "si-1" }),
+  };
+  // what Remove PC… kept on this device: the account still lists the PC, the window no longer opens it
   page.window.localStorage.setItem("ovis:removed-pcs", JSON.stringify([{ server_id: lab.server_id, account: "acct", why: "here", at: 1 }]));
-  await page.render(settingsPage([host], gate("closed"), { desktop: ownWindow([lab]) }));
+  await page.render(settingsPage([host], gate("closed"), { browserDrive: true, accountSource }));
   await noDevicesRead();
+  await until(() => pcStates().includes("removed"), "the removed PC to appear");
   expect(pcStates()).toEqual(["removed"]);
   expect(drawnPcs()).toEqual(listedPcs());
-  expect([summary(), nothing()]).toEqual([counted(0, 1), null]);
+  expect([summary(), nothing()]).toEqual(["0 of 1 PC on · 0 devices", null]);
 });
 
 it("draws a reachable account PC as On even without a sign-in key and keeps the map out of its empty state", async () => {

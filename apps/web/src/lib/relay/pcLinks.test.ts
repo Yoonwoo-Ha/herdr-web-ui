@@ -1,7 +1,7 @@
 import { expect, it, jest, spyOn } from "bun:test";
 import { act, createElement } from "react";
 import { pcLinksDeviceKey, type PcLinks } from "../../../../../packages/protocol/pc-links.ts";
-import { windowPcId } from "../../../../../packages/protocol/machines.ts";
+import { otherPcId } from "./otherPcs.ts";
 import { openPage } from "../page.fixture.ts";
 import { getTransport, setTransport } from "../transport.ts";
 import { usePcLinks } from "./pcLinks.ts";
@@ -28,8 +28,8 @@ it("polls only visible On PCs on their sessions and dims their last answer witho
   let reply: () => Promise<Response> = async () => Response.json(answer());
   let view: ReturnType<typeof usePcLinks> | undefined;
   function Probe({ shown, on }: { shown: boolean; on: boolean }) {
-    view = usePcLinks(shown, [{ server_id: pc, machineId: windowPcId(pc), word: on ? "on" : "off" },
-      { server_id: other, machineId: windowPcId(other), word: "off" }], self);
+    view = usePcLinks(shown, [{ server_id: pc, machineId: otherPcId(pc), word: on ? "on" : "off" },
+      { server_id: other, machineId: otherPcId(other), word: "off" }], self);
     return null;
   }
   const show = (shown: boolean, on: boolean) => page.render(createElement(Probe, { shown, on }));
@@ -39,7 +39,7 @@ it("polls only visible On PCs on their sessions and dims their last answer witho
     await show(false, true);
     expect(paths).toEqual([]);
     await show(true, true);
-    expect(paths).toEqual([`/api/machines/${windowPcId(pc)}/pc-links`]);
+    expect(paths).toEqual([`/api/machines/${otherPcId(pc)}/pc-links`]);
     expect(view?.byPc.get(pc)?.browsers.map(b => [b.connected, b.folded])).toEqual([[false, true], [true, false]]);
     expect(view?.connectedDevices).toEqual(new Set([self, device]));
     expect(JSON.parse(page.window.localStorage.getItem(key) ?? "null")).toMatchObject({ v: 1 });
@@ -132,7 +132,7 @@ it("marks a PC reached only from a live answer of an On PC, never a kept or time
   const linked = { ...answer(), links: [{ id: "to-c", kind: "ssh" as const, name: "C", state: "connected" as const, server_id: reachedId }] };
   let silent = false, linkState: "connected" | "reconnecting" = "connected", reached: ReadonlySet<string> = new Set();
   function Probe({ on }: { on: boolean }) {
-    usePcLinks(true, [{ server_id: pc, machineId: windowPcId(pc), word: on ? "on" : "off" }], self);
+    usePcLinks(true, [{ server_id: pc, machineId: otherPcId(pc), word: on ? "on" : "off" }], self);
     reached = useReachedPcs();
     return null;
   }
@@ -189,7 +189,7 @@ it("a five-second deadline drops only the silent PC from live presence, even if 
   const sibling = pcLinksDeviceKey("sibling device");
   let silent = false, view: ReturnType<typeof usePcLinks> | undefined;
   function Probe() {
-    view = usePcLinks(true, [pc, other].map(id => ({ server_id: id, word: "on", machineId: windowPcId(id) })), self);
+    view = usePcLinks(true, [pc, other].map(id => ({ server_id: id, word: "on", machineId: otherPcId(id) })), self);
     return null;
   }
   const timeout = AbortSignal.timeout.bind(AbortSignal);

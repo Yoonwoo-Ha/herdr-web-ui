@@ -513,7 +513,7 @@ describe("remote PC bundle boundary", () => {
     expect(leavesBundle(`${integrations}/pi-ask.ts`, posix.relative(integrations, `${web}/lib/markdown.ts`))).toBe(true);
     expect(leavesBundle(`${integrations}/pi-ask.ts`, posix.relative(integrations, `${shared}/markdown.ts`))).toBe(false);
     // the specifier from the host's relay/ folder to the top-level relay/, however deep the host sits
-    expect(leavesBundle(`${host}/relay/pair-code.ts`, posix.relative(`${host}/relay`, `${relay}/pair-room.ts`))).toBe(true);
+    expect(leavesBundle(`${host}/relay/routes.ts`, posix.relative(`${host}/relay`, `${relay}/pair-room.ts`))).toBe(true);
     expect(leavesBundle(`${host}/account/mailbox.ts`, posix.relative(`${host}/account`, `${host}/relay/identity.ts`))).toBe(false);
   });
 });

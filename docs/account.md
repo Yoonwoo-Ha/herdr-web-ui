@@ -24,19 +24,12 @@ they are ([Ovis Mux v1](relay.md#ovis-mux-v1)).
 - **A PC that hasn't read your sign-in yet.** A PC reads the account again when it refuses a key it
   doesn't know, at most once every 4 seconds for all such keys together. The app waits and tries its
   account key again, up to five times about a minute apart, and then says the PC hasn't added this
-  device yet. It never falls back to a join that needs the PC's QR code. A PC whose add to the account
-  never finished is added by number pairing instead.
+  device yet. It never falls back to a join that needs the PC's QR code.
 - **An account device has a paired device's rights.** On a PC, a device that came in through the
   account can do exactly what a device paired by QR or code can do there, no more and no less.
-- **Another device can approve a new one, if you like.** When a new device pairs with a PC by QR or
-  code and waits, any device that may already pair new devices on that PC can approve it from
-  wherever it is: the PC lists three numbers, and you pick the one the new device shows. A wrong pick
-  turns the new device away, and **Not now** only hides the prompt on that device. The PC's own screen and
-  `ovis approve` work as before. This is optional, never a gate: an account sign-in still opens every
-  PC with no approval.
 - **Disconnect is the one control.** Disconnecting a device in Manage account retires its key at the service. The
   app uses existing PC connections to ask those PCs to read the account again. From My PCs or a PC
-  page, in the hosted app or a phone app, it also tries short-lived connections to other account
+  page — in a browser, a phone app, or the Electron desktop app — it also tries short-lived connections to other account
   PCs it can open automatically, including PCs folded in the sidebar. Each PC closes the key's sessions
   (`auth_revoked`) when its own snapshot shows the removal. An online PC the app cannot reach
   checks every five minutes; an offline PC checks when it comes back. Independent pairings stay.
@@ -44,15 +37,12 @@ they are ([Ovis Mux v1](relay.md#ovis-mux-v1)).
 - **Local controls still work.** **Revoke** and **Revoke all** on a PC's own device list act on that PC
   only, as they always did. On a PC, a device of the account may revoke another device of the same
   account in any order.
-- **The desktop app opens a saved relay pairing immediately.** It does not wait for the account.
-  The window rereads the account directory (up to eight seconds) only if the PC refuses the saved
-  key (`auth_failed`, `auth_revoked`, `held`, `not_listed`, or `admission`).
-  If the fresh listing allows this sign-in key to open the confirmed PC, the window tries its key
-  once. Only the window sees the resulting tunnel; the pairing stays saved. For `held`, `not_listed`, and
-  `admission`, the saved pairing keeps retrying. Once it reconnects, the window's temporary
-  tunnel closes. A failed read, an older PC without
-  account-key support, or a rejected key leaves the original pairing error visible. An unreachable
-  PC never triggers this fallback.
+- **Every client opens other account PCs directly.** Browsers, phone apps, and the Electron desktop
+  app all use the same client-direct path (`OtherPcs` and `RelayTransport`,
+  [`apps/web/src/lib/account/browserPcs.ts`](../apps/web/src/lib/account/browserPcs.ts) and
+  [`apps/web/src/lib/relay/otherPcs.ts`](../apps/web/src/lib/relay/otherPcs.ts)) to open other PCs of
+  the account directly over the relay using the client's registered sign-in key, without proxying
+  through the local host. That works even when this PC's own relay is off or not yet in the account.
 
 ## Your devices
 
@@ -69,54 +59,19 @@ stop letting it in.
 <a id="adding-a-pc-of-your-account"></a>
 
 A PC joins the account with one press of **Add this PC to my account** on its own page, while that
-page is signed in to the account. The PC proves its relay key to the account service, the service
-lists it, and the account's devices open it from then on. From a terminal, `ovis add` does the same.
+page is signed in to the account. The PC reads its relay identity (`GET /api/relay`), proves its
+relay key to the account service (`POST /api/account/pc-proof`), the service lists it, and once
+admitted (`POST /api/account/one-press`), the account's devices open it from then on. From a
+terminal, `ovis login` (or `ovis add`) does the same.
 
-On a PC's own web page, expand another PC in the sidebar to open it with the browser's registered
-sign-in key. The browser checks the directory key against the PC's ID. It connects to the PC over
-the relay, and that PC decides what this device may do. The page keeps at most three such sessions
-open. Folding an unused PC releases its session after two minutes. Hiding the page closes them,
-and a sign-out drops the browser's trees. A PC that the host already controls keeps its route.
-An existing shared view-only connection stays saved and the browser's own tree takes its place
-in the list while available.
-
-A device-code sign-in cannot register an account-wide device key. On a PC's page, choosing a PC
-that needs approval starts a six-digit comparison in its sidebar row. On a saved view-only row,
-the key button starts the comparison and the PC name still folds the workspaces. Loading the
-directory and restoring a fold never request approval.
-
-The browser checks the signed-in account and the completed listing, generates a non-extractable
-key for this PC and posts its public key as an ordinary admission. The destination PC must approve
-the comparison, on its screen or with `ovis approve`. The browser checks the listing and sign-in
-again before saving the pairing. It opens its own relay session in the current tab with the role
-the destination grants. A refusal or cancellation leaves the saved host link as it was.
-
-The browser keeps those keys under `browser_pairs` in its account store for the current sign-in
-only. Signing out or replacing the sign-in clears them and closes the browser connections in
-other windows of the same site. If a PC revokes the browser, its row offers **Request access**
-again once the PC reports the revocation. Other PCs keep their approvals.
-
-The destination records a local pairing when the owner approves. If the browser cancels or cannot
-save the key after that point, the owner can remove the unused entry on the destination in
-**Settings → PCs & devices**. A new request requires a fresh comparison. The host keeps its
-existing permissions.
-
-**Add to this PC** in earlier versions saved a [view-only connection](remote-pcs.md) on the PC serving the page.
-Servers with `OVIS_SIDEBAR_AUTO_LINK_ACCOUNT_PCS=1` still use this form of automatic linking.
-For example, if you open your workstation's page in a laptop browser and add a Mac, the
-workstation can now show the Mac's sessions. The green dot means the Mac answered a check.
-The sidebar shows a failed connection's reason below the Mac's name.
-
-The workstation makes a key. Its page posts an admission for that key under the account's sign-in.
-The workstation proves its relay identity to the Mac (`pair-intent-pc-vouched` with `pair-pc-proof`).
-The Mac checks the proof, a fresh admission, its own account listing and whether an account device
-can still drive it. A device signed in through the account counts even if it never paired locally.
-This check grants no right to approve another device or issue a pairing code. The sidebar's optional
-automatic add uses the same checks.
-
-The Mac lists the workstation under the name it gives itself. The connection ends when the account
-stops listing the Mac or its account link is cleared. Moving the Mac to another account carries this
-row along with its other rows. Revoke, Revoke all and a removed key still keep the workstation out.
+In a browser, in a phone app, or in the Electron desktop app, expand another account PC in the
+sidebar to open it directly over the relay with the client's registered sign-in key (`OtherPcs` /
+`RelayTransport`). The client checks the directory's `server_public_key` against the PC's
+`server_id`, connects directly to that PC over its relay (with global fallback to `relay.ovis.sh`),
+and that PC decides what this device may do. The page keeps at most three such sessions open at
+once; folding an unused PC releases its session after two minutes (`FOLD_CLOSE_MS`); hiding the
+page closes them; and signing out drops the client's trees. A PC that the host already reaches over
+SSH or by HTTPS Address keeps its host route ([remote-pcs.md](remote-pcs.md)).
 
 ### Adding a PC over SSH
 
@@ -126,9 +81,10 @@ SSH**). The new PC is set up over SSH, then takes its admission into this PC's a
 
 ## Pairing without an account
 
-Local pairing is separate and unchanged: scan the PC's QR code, type its pairing code, or compare
-digits. A device paired this way is in that PC's own device list (`devices.json`) and in no account.
-It reaches only that PC, and **Revoke** there removes it. See [relay.md](relay.md#who-gets-in).
+Local pairing is separate and unchanged: scan the PC's QR code or paste its `#offer=` pairing link
+(carrying a six-digit one-time code). A device paired this way is in that PC's own device list
+(`devices.json`) and in no account. It reaches only that PC, and **Revoke** there removes it. See
+[relay.md](relay.md#who-gets-in).
 
 ## What protects the connection
 
@@ -155,9 +111,13 @@ It reaches only that PC, and **Revoke** there removes it. See [relay.md](relay.m
 <a id="turning-step-2-off"></a>
 
 Older apps and older PCs still work together with new ones. An older PC may show a waiting line on
-the new app until it's updated, and the app retries by itself. Once #5327 is in a release, a PC
-ignores the files older releases kept for blocks, holds and approvals, and removes them at start.
-A local **Revoke** made by an older release is kept.
+the new app until it's updated, and the app retries by itself. A local **Revoke** made by an older
+release is kept.
+
+- **Another device can approve a new one, if you like.** Earlier releases allowed an account member
+  to approve a new device via numeric comparison (recorded on `DevicePairedEvent.approved_by`).
+  Current releases admit devices directly through account sign-in or QR/link pairing; the optional
+  `approved_by` wire field remains only for older peers.
 
 ## PC API
 
@@ -167,16 +127,14 @@ relay too. Mutations need the app's mutation guard. Routes marked "own window" a
 
 | route | what it does |
 |---|---|
-| `GET /api/account/status` | `{ "account", "members", … }`: the account this PC is in (`null` for none), and `mailbox` (`last_pull_at`, `error`). `?fresh=1` pulls the mailbox first. Disconnect adds `reason=disconnect`: nearby hints share a later read and may wait up to four seconds for its slot. Enrollment does not wait for that slot. A PC passes this read on to a PC it holds at `GET /api/machines/<id>/account/status`, never for a device that only watches, and with `fresh=1` only beside `reason=disconnect` (it drops `fresh` otherwise): that is how a Disconnect in the desktop app reaches its other PCs at once. `waiting_for_add` is true while this PC's own window or CLI waits for an Add |
-| `POST /api/account/one-press` | own window. `{ "account" }`: takes the account service's admission of this PC into `account` (one press, `ovis add`) |
+| `GET /api/account/status` | `{ "account", "members", … }`: the account this PC is in (`null` for none), and `mailbox` (`last_pull_at`, `error`). `?fresh=1` pulls the mailbox first. Disconnect adds `reason=disconnect`: nearby hints share a later read and may wait up to four seconds for its slot. Enrollment does not wait for that slot. A PC passes this read on to a remote SSH or address PC it holds at `GET /api/machines/<id>/account/status`, never for a device that only watches, and with `fresh=1` only beside `reason=disconnect` (it drops `fresh` otherwise). `waiting_for_add` is true while this PC's own window or CLI waits for an Add |
+| `POST /api/account/one-press` | own window. `{ "account" }`: takes the account service's admission of this PC into `account` (one press, `ovis login` / `ovis add`) |
 | `POST /api/account/ssh-add` | own window. `{ "job_id", "server_id" }`: has the PC reached over SSH take its admission into this PC's account |
 | `POST /api/account/pc-proof` | own window. `{}` → `{ "server_id", "challenge_id", "proof" }`: a fresh proof sent with `PUT /v1/pcs/{server_id}`; it lapses after a minute |
 | `POST /api/account/relay-account` | `{ "account", "provider"? }`: the account this PC asks its relay pass under before it has members. Grants nothing by itself |
 | `GET` / `POST /api/account/move` | own window: moves this PC to the account the window is signed in to (`stage`: `prepare`, `cancel`, or none to finish) |
-| `GET /api/account/introduction` | retired: answers 404 `introduction_none`. Kept so older apps get an answer |
 | `POST /api/account/link` | `{ "record": <link> }`: a device's own session moves its row to its account key |
-| `POST /api/account/records` | `{ "records": [<remove>, …] }`: signed removes handed over directly, each with its own outcome. A `block` from an older app is answered with a receipt and changes nothing |
-| `POST /api/account/introduce` | retired: checks the caller and the device's row as before (403 `account_required`, 404 `introduction_unknown_key`), then answers an inert 204. Kept for older apps |
+| `POST /api/account/records` | `{ "records": [<remove>, …] }`: signed removes handed over directly, each with its own outcome |
 | `POST /api/account/enroll` | `{ "account", "records" }`: a linked account device hands over signed records in order, at most 512 |
 
 The PC's own device list stays under `/api/devices` (pairing, **Revoke**, **Revoke all**) in
@@ -260,14 +218,12 @@ A tab can forget that it already launched if its navigation storage is cleared. 
 | `ovis-launched` | Navigation only: the first bare `/` visit in a tab may launch a PC, by its saved pairing, the account key or a join request alike. Another bare visit in that tab launches none, by any of them: an account PC no longer reopens on a later `/` (0.5.10's #16 (13) rule is replaced), nor when another tab signs in while the list is open; its row still opens it. My PCs uses `/#my-pcs`; reload, Back and Forward load the page their address names, and the list opens no PC, independently of storage. The marker selects no PC or key; an unreadable one launches nothing. (`ovis-front-chosen` is no longer read.) |
 | `ovis-launched-pc`, `ovis-launch-account`, `ovis-launch-tried` | The navigation to the PC and the return to the list carry the current launch's target and exclusions. A single-use account-store ticket claims that trip; a duplicated tab cannot replay the same open or resume. |
 | `ovis-launch-join` | An automatic join request is conveyed only by the one-use offer handoff. The bare join entry keeps a restriction: reloading it is not a press to open by account key. An old entry's restriction is imported, not its consent. |
-| `ovis-add-pc-sheet`, `ovis-typed-join`, `ovis-typed-code`, `ovis-confirmed-pc`, `ovis-pairing-return` | A short-lived, one-use account-store handoff binds the sheet, comparison mode and preceding action to the **exact offer digest** and the sign-in that confirmed it. Only a reference crosses in history state, not in a shareable URL. Old positive marks do not authorize pairing. |
-| `ovis-device-only-pc`, `ovis-confirmed-sign-in` | An interrupted pairing resumes under its confirmed identity only. When the PC admits a pairing, the same transaction saves its confirmation on that pairing row: a consent ID bound to the exact offer digest and the named account/sign-in, or device-only, never tokens. Every new pairing replaces that confirmation; a sheet join without one clears the previous admission’s choice. A missing or changed identity falls back to the device key. An older build's unfinished choice resumes device-only. |
+| `ovis-confirmed-pc`, `ovis-pairing-return` | A short-lived, one-use account-store handoff (`pairing_handoffs`) binds the confirmation and return target to the **exact offer digest** and the sign-in that confirmed it. Only a reference crosses in history state, not in a shareable URL. Old positive marks do not authorize pairing. |
+| `ovis-device-only-pc`, `ovis-confirmed-sign-in` | An interrupted pairing resumes under its confirmed identity only. When the PC admits a pairing, the same transaction saves its confirmation on that pairing row: a consent ID bound to the exact offer digest and the named account/sign-in, or device-only, never tokens. Every new pairing replaces that confirmation. A missing or changed identity falls back to the device key. An older build's unfinished choice resumes device-only. |
 | `ovis:seen-pcs:*`, `ovis-unseen-retry:*` | A successful authenticated session records the peer key under its account. A refusal checks that fact across sign-outs. At startup, and again for the refusing account before classifying a bare refusal, the shell merges older session history. A session recorded later by an old tab can suppress retry and rejoin; it grants no access. Spending the one delayed retry is an account-store transaction for the sign-in and PC, shared across tabs. |
-| `ovis:declined-pc:*` | A denial is a decision, not a cache. The account store keeps it by account, asking PC, target and listing. Old denials are imported before linking is enabled; an unreadable decision store disables auto-link but leaves manual Add available. |
-| `ovis-relay-hint:*` | An eligible regional hint goes with the saved pairing, not a prior tab. It cannot replace authenticated relays or redirect a self-hosted pairing. |
 | `ovis-account-pcs`, `ovis-removed-pcs` | Display only: remembered names, removal badges and dismissed offline placeholders. A dismissal does not hide a current account row or delete a pairing. |
 | `ovis-account-pc-retry:*`, `ovis-pc-check-at`, `ovis-pc-check-cursor`, `ovis-pc-check-returned` | Throttle and rotate background checks. A launch checks its candidates; a timestamp, cursor or check result is not an admission. |
-| `ovis-pc-found:*`, `ovis-pc-open-failed:*` | Display only: what a check or an open on another page or tab of this browser last found of each PC, said by a list that loads within the check minute, for 15 minutes: a check's finding on the same key and relay only, what an open session found on any. A relay hint and whether a tree opens by itself read the page's own checks and opens, never these; a launch, and a PC page moving by itself after its own PC went away, read a kept failed open only to skip that PC; Check again on such a row opens the PC on this page. They go with the account's PCs at sign-out. |
+| `ovis-pc-found:*`, `ovis-pc-open-failed:*` | Display only: what a check or an open on another page or tab of this browser last found of each PC, said by a list that loads within the check minute, for 15 minutes: a check's finding on the same key and relay only, what an open session found on any. Whether a tree opens by itself reads the page's own checks and opens, never these; a launch, and a PC page moving by itself after its own PC went away, read a kept failed open only to skip that PC; Check again on such a row opens the PC on this page. They go with the account's PCs at sign-out. |
 
 This is an opening rule, **not** a promise that all browser data is disposable. The Add-this-PC
 waiting screen (`ovis-add-pc-waiting`), an Add pressed before reauthentication (`ovis:confirm-pc`),

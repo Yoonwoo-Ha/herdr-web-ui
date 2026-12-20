@@ -1,5 +1,5 @@
 import { TAILNET_NODE_ROUTES, type TailnetNodesAnswer } from "../protocol/tailnet-nodes.ts";
-import { machinePath, type OwnJoinRequest, type HerdrCoreFacts, type HerdrIdentity, type HerdrRuntimeFacts, type PendingKey } from "../protocol/machines.ts";
+import { machinePath, type HerdrCoreFacts, type HerdrIdentity, type HerdrRuntimeFacts } from "../protocol/machines.ts";
 import type { DevicesRevokedAll, HealthAuth, LanExposure, DirectExposure, SecuritySummary, DeviceKind, PairedDevice, PairingCode, PushKey, PortalAuth, PortalInvite, PushSubscriptionStatus, PortalStatus, RelayStatus, RemoteAccess } from "../protocol/protocol.ts";
 import type { AlertPrefs } from "../protocol/notify-policy.ts";
 import { ApiError, type HostHttp } from "./host-http.ts";
@@ -18,17 +18,6 @@ export interface RelayOffer {
   readonly expires_at: string;
   /** asked for with `x-ovis-no-account-only`: the account named for the PC as it made this code. Absent from an older server */
   readonly account?: string | null;
-}
-
-/** POST /api/relay/code: a code to type on the device being paired, good until `expires_at`; it replaces any showing. */
-export interface RelayCode {
-  readonly code: string;
-  readonly expires_at: string;
-  readonly server_id: string;
-  /** the app the code is typed in: `OVIS_RELAY_APP_URL`, app.ovis.sh unless set; absent from an older PC, which offers codes on app.ovis.sh only */
-  readonly app?: string;
-  /** the relay the code waits on, for a PC that asks another for its code (apps/host/services/machines/tailnet-pcs.ts); absent from an older PC, which holds codes on Ovis's relay */
-  readonly relay?: string;
 }
 
 export interface HealthInfo {
@@ -146,38 +135,6 @@ export function createAccessRequests(http: HostHttp) {
     return getJson<RelayOffer>("/api/relay/offer", { method: "POST", headers: { "x-herdr-update": "1", ...(noAccountOnly ? { "x-ovis-no-account-only": "1" } : {}) } });
   }
 
-  function requestRelayCode(): Promise<RelayCode> {
-    return getJson<RelayCode>("/api/relay/code", { method: "POST", headers: { "x-herdr-update": "1" } });
-  }
-
-  /** POST /api/relay/code/cancel: takes the code showing off the relay. `keepalive`: the request outlives a page that is going. */
-  function cancelRelayCode(keepalive = false): Promise<{ readonly ok: true }> {
-    return getJson<{ readonly ok: true }>("/api/relay/code/cancel", { method: "POST", headers: { "x-herdr-update": "1" }, ...(keepalive ? { keepalive } : {}) });
-  }
-
-  /**
-   * POST /api/relay/link: a pairing link without a code; the phone that opens it compares six digits with this PC.
-   * `localOnly`: this PC's screen waits to be added to an account, so what comes is approved on this PC only.
-   */
-  function requestRelayLink(options: { localOnly?: boolean } = {}): Promise<{ readonly url: string; readonly window_id?: string }> {
-    return getJson<{ readonly url: string; readonly window_id?: string }>("/api/relay/link", { method: "POST", headers: { "x-herdr-update": "1", ...(options.localOnly ? { "x-ovis-local-only": "1" } : {}) } });
-  }
-
-  /** POST /api/relay/link/close: end the current pairing window, or only the named generation when supplied. */
-  function closeRelayLink(windowId?: string): Promise<{ readonly ok: true }> {
-    return getJson<{ readonly ok: true }>("/api/relay/link/close", { method: "POST", headers: {
-      "x-herdr-update": "1",
-      "x-ovis-pairing-window": windowId ?? "current",
-      // Older hosts close the current window unconditionally if the legacy ID is absent.
-      ...(windowId === undefined ? {} : { "x-ovis-window": windowId }),
-    } });
-  }
-
-  /** GET /api/relay/joins: local pairing requests. Only entries carrying digits are shown on this PC. */
-  async function fetchOwnJoins(): Promise<OwnJoinRequest[]> {
-    return (await getJson<{ readonly joins: OwnJoinRequest[] }>("/api/relay/joins")).joins;
-  }
-
   /** GET /api/account/status, for why this PC lets nobody of its account in: what a PC that cannot read its own account state says (403 `strict`). Null for none. */
   async function fetchListReason(): Promise<string | null> {
     const response = await apiFetch("/api/account/status", { cache: "no-store" });
@@ -185,35 +142,6 @@ export function createAccessRequests(http: HostHttp) {
     const body = await response.json().catch(() => null) as { error?: { code?: unknown; reason?: unknown } } | null;
     const said = body?.error?.code === "strict" ? body.error.reason : null;
     return typeof said === "string" && said !== "" ? said : null;
-  }
-
-  /** POST /api/relay/join: Approve or Decline of a first join on this PC's own window, its digits compared there. */
-  async function decideOwnJoin(id: string, decision: "approve" | "decline"): Promise<void> {
-    const url = "/api/relay/join";
-    const response = await apiFetch(url, { method: "POST", headers: { "content-type": "application/json", "x-herdr-update": "1" }, body: JSON.stringify({ id, decision }) });
-    if (!response.ok) throw await errorFrom(url, response);
-  }
-
-  /** POST /api/relay/pairing: a tap on the PC, or the number picked on a trusted device. */
-  async function decideRelayPairing(id: string, decision: "approve" | "decline", digits?: string): Promise<void> {
-    const url = "/api/relay/pairing";
-    const response = await apiFetch(url, { method: "POST", headers: { "content-type": "application/json", "x-herdr-update": "1" }, body: JSON.stringify({ id, decision, digits }) });
-    if (!response.ok) throw await errorFrom(url, response);
-  }
-
-  /** POST /api/account/confirm-page: opens this PC's confirm page on its own desktop (own window only; 409 when it cannot). */
-  async function openConfirmPage(): Promise<void> {
-    const url = "/api/account/confirm-page";
-    const response = await apiFetch(url, { method: "POST", headers: { "x-herdr-machine": "1" } });
-    if (!response.ok) throw await errorFrom(url, response);
-  }
-
-  /** Declines one device waiting for this PC's screen (S2-34, T72); the PC answers the list that is left. Approving stays on the screen. */
-  async function declinePendingKey(id: string): Promise<readonly PendingKey[]> {
-    const url = "/api/devices/pending/decline";
-    const response = await apiFetch(url, { method: "POST", headers: { "content-type": "application/json", "x-herdr-machine": "1" }, body: JSON.stringify({ id }) });
-    if (!response.ok) throw await errorFrom(url, response);
-    return ((await response.json()) as { pending: PendingKey[] }).pending;
   }
 
   async function fetchHealth(): Promise<HealthInfo> {
@@ -344,9 +272,8 @@ export function createAccessRequests(http: HostHttp) {
 
   return {
     fetchRemoteAccess, serveOnTailscale, openTailscaleApp, fetchPortal, requestPortal, issuePortalInvite,
-    fetchRelay, fetchRelayUsage, requestRelay, requestRelayDirect, requestRelayOffer, requestRelayCode, cancelRelayCode,
-    requestRelayLink, closeRelayLink, fetchOwnJoins, fetchListReason, decideOwnJoin, decideRelayPairing,
-    openConfirmPage, declinePendingKey, fetchHealth, authenticate, pairDevice, fetchDevices, startPairing,
+    fetchRelay, fetchRelayUsage, requestRelay, requestRelayDirect, requestRelayOffer, fetchListReason,
+    fetchHealth, authenticate, pairDevice, fetchDevices, startPairing,
     endPairing, renameDevice, markJoinSeen, fetchTailnetNodes, blockTailnetNodes, answerTailnetNode, revokeDevice,
     revokeAllDevices, signOut, signOutOfPortal, fetchPushKey, registerPushSubscription,
     unregisterPushSubscription, sendTestPush, fetchPushSubscriptionStatus,

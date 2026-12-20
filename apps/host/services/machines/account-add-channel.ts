@@ -5,7 +5,10 @@
  * it and allows exactly two requests, and the forward is closed once take answers, on any error, and after
  * ACCOUNT_ADD_FORWARD_MS at most.
  */
+import { accountAddRelay, type AccountAddRelay, type AccountAddTarget } from "../../../../packages/protocol/machines.ts";
 import { askRecoverySocket } from "../../account/recovery.ts";
+import { MachineActionRequired } from "./machine-setup.ts";
+import { ACCOUNT_ADD_OLD_OVIS, AccountAddError, accountAddTarget, type JobState, type Runtime } from "./machines-parts.ts";
 import type { SshConnection } from "./ssh.ts";
 
 export type AccountAddRequest =
@@ -74,4 +77,77 @@ export class AccountAddChannel {
       throw error;
     }
   }
+}
+
+/**
+ * Reads, over this job's connection, what the PC's own Ovis says of itself for an account add (its owner's recovery
+ * socket, forwarded into this connection's private folder): its public relay fields, checked here, and its account.
+ */
+export async function inspectForAccount(job: JobState, ssh: SshConnection, generation: number): Promise<AccountAddTarget> {
+  const remote = job.accountAdd?.remoteSocket;
+  if (remote === undefined) throw new MachineActionRequired(ACCOUNT_ADD_OLD_OVIS, "setup");
+  const channel = job.accountAdd!.channel = await AccountAddChannel.open(ssh, remote);
+  const answer = await channel.inspect() as Record<string, unknown> | null;
+  if (answer !== null && typeof answer === "object" && typeof answer.error === "string") throw new MachineActionRequired(answer.error, "setup");
+  const fields = accountAddTarget(answer);
+  if (fields === null) throw new MachineActionRequired("That PC's Ovis answered with something this app cannot use. Update Ovis there, then try again.", "setup");
+  job.accountAdd!.reached = { channel, ssh, generation, serverId: fields.server_id };
+  return fields;
+}
+
+/**
+ * The account the PC a take got no answer from says it is in, asked once on a forward of its own over the same
+ * connection: undefined when it cannot be asked or does not answer for the PC the add reached.
+ */
+async function inspectAgain(job: JobState, reached: { ssh: SshConnection; serverId: string }): Promise<string | null | undefined> {
+  const remote = job.accountAdd?.remoteSocket;
+  if (remote === undefined || !reached.ssh.connected()) return undefined;
+  let channel: AccountAddChannel | undefined;
+  try {
+    channel = await AccountAddChannel.open(reached.ssh, remote);
+    const fields = accountAddTarget(await channel.inspect());
+    return fields !== null && fields.server_id === reached.serverId ? fields.account : undefined;
+  } catch { return undefined; }
+  finally { await channel?.close(); }
+}
+
+/**
+ * The take of an account add (POST /api/account/ssh-add): tells the PC that job reached the account to join, `account`,
+ * which the caller derives from this PC's own binding. Only while the job's connection stands, its PC has not
+ * reconnected since, and the PC it answered for is `serverId`. The PC takes the admission on its own proof, turns its
+ * relay on and answers with it (`relay`: null where its Ovis did not say).
+ */
+export async function accountTake(
+  jobs: Pick<Map<string, JobState>, "get">,
+  machines: Pick<Map<string, Runtime>, "get">,
+  jobId: string,
+  serverId: string,
+  account: string,
+): Promise<{ account: string; relay: AccountAddRelay | null; unanswered?: true }> {
+  const job = jobs.get(jobId);
+  const reached = job?.accountAdd?.reached;
+  if (!job || !reached || job.public.phase !== "connected") throw new AccountAddError("job_not_found", "No add over SSH of that PC is waiting here. Connect to it again.");
+  if (reached.serverId !== serverId) throw new AccountAddError("identity_changed", "That PC is not the one this add reached. Connect to it again.");
+  const runtime = machines.get(job.public.machine_id);
+  if (!runtime || runtime.ssh !== reached.ssh || runtime.generation !== reached.generation || !reached.channel.open) {
+    await reached.channel.close();
+    throw new AccountAddError("disconnected", "The SSH connection to that PC ended. Connect to it again.");
+  }
+  // one take per inspect: the channel closes the forward once it answers, whatever it answers, but a `waiting`
+  let answer: Record<string, unknown> | null;
+  try { answer = await reached.channel.take(account, serverId) as Record<string, unknown> | null; }
+  catch {
+    // the take may have gone out and its answer been lost (the forward or the connection dropped while that PC waited
+    // for its relay): it may be bound, so this PC asks it once more which account it is in, and never says "not added"
+    // on a take that got no answer
+    const seen = await inspectAgain(job, reached);
+    if (seen === account) return { account, relay: null, unanswered: true };
+    if (seen === undefined) throw new AccountAddError("take_unanswered", "It may have been added. Connect again to check.");
+    throw new AccountAddError("refused", "That PC did not take the account");
+  }
+  if (answer !== null && typeof answer === "object" && typeof answer.error === "string") {
+    throw new AccountAddError(typeof answer.code === "string" ? answer.code : "refused", answer.error);
+  }
+  if (answer === null || typeof answer !== "object" || answer.account !== account) throw new AccountAddError("account_mismatch", "That PC answered for another account");
+  return { account, relay: accountAddRelay(answer.relay) };
 }

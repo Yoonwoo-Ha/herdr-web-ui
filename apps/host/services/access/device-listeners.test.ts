@@ -147,12 +147,12 @@ describe("a durable enrollment told (onPaired)", () => {
     const store = new DeviceStore(dir);
     const events: DevicePairedEvent[] = [];
     store.onPaired(event => { events.push(event); });
-    const approved = store.pairRelayApproved("Tablet", kb, { path: "code", addedBy: "a0a0a0a0a0a0a0a0" })!;
+    const approved = store.pairRelay(store.startPairing(Date.now(), { remote: true, startedBy: "a0a0a0a0a0a0a0a0", memberRequired: false }).code, "Tablet", kb)!;
     expect(events.map(e => [e.device_id, e.label, e.approved_by])).toEqual([[approved.device.id, "Tablet", { device_id: "a0a0a0a0a0a0a0a0", label: "Laptop" }]]);
     let later = 0;
     store.onPaired(() => { throw new Error("planted announce failure"); });
     store.onPaired(() => { later++; });
-    expect(() => store.pairRelayApproved("Watch", kc, { path: "code" })).toThrow("planted announce failure");
+    expect(() => store.pairRelay(store.startPairing().code, "Watch", kc)).toThrow("planted announce failure");
     expect([later, registryFile(dir).devices.map(d => d.label)]).toEqual([0, ["Laptop", "Tablet", "Watch"]]);
   });
 });

@@ -255,9 +255,9 @@ describe("delegations on another PC", () => {
     await expect(worker.sessions.delegate({ from: "A", to: "B", message: "review", key: "k1" })).rejects.toMatchObject({ code: "delegation_remote_unsupported" });
     await expect(worker.sessions.cancelDelegation("d", { by: "A" })).rejects.toMatchObject({ code: "delegation_remote_unsupported" });
     expect(paths).toEqual(["/api/machines/worker/delegations?pane_id=B"]);
-    expect(forwardKind(machineRoute("/api/machines/worker/delegations"), "GET", { ownWindowDrives: () => false }, false, false)).not.toBeNull();
+    expect(forwardKind(machineRoute("/api/machines/worker/delegations"), "GET", false)).not.toBeNull();
     for (const path of ["delegations/create", "delegations/cancel"]) {
-      expect(forwardKind(machineRoute(`/api/machines/worker/${path}`), "POST", { ownWindowDrives: () => false }, false, false)).toBeNull();
+      expect(forwardKind(machineRoute(`/api/machines/worker/${path}`), "POST", false)).toBeNull();
     }
   });
 

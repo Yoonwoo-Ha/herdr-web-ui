@@ -11,8 +11,7 @@ import { useLayoutNotice } from "../lib/useLayoutNotice.ts";
 import { DeviceRemovedNotice } from "./DevicePairedNotice.tsx";
 import { NoticeSlot } from "./NoticeSlot.tsx";
 import { PaneCanvas, type PaneActions } from "./PaneCanvas.tsx";
-import { PendingKeys } from "./PendingKeys.tsx";
-import { RelayPairingPrompt } from "./RelayPairingPrompt.tsx";
+import { RelayPairingPrompt, tailnetPrompts } from "./RelayPairingPrompt.tsx";
 import { SecurityNotice } from "./SecurityNotice.tsx";
 import { UnconfirmedPcNotices } from "./UnconfirmedPcNotices.tsx";
 
@@ -24,7 +23,6 @@ const updateControlsCss = readFileSync(new URL("./UpdateControls.css", import.me
 const pushHealthCss = readFileSync(new URL("./PushHealthNotice.css", import.meta.url), "utf8");
 const devicePairedCss = readFileSync(new URL("./DevicePairedNotice.css", import.meta.url), "utf8");
 const securityNoticeCss = readFileSync(new URL("./SecurityNotice.css", import.meta.url), "utf8");
-const pendingKeysCss = readFileSync(new URL("./PendingKeys.css", import.meta.url), "utf8");
 const appTsx = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
 
 const TUI = appLayoutOf({ version: "0.9.5", protocol: 22 });
@@ -104,7 +102,7 @@ describe("header and banner diet", () => {
     const slotMatch = appTsx.match(/<NoticeSlot>([\s\S]*?)<\/NoticeSlot>/);
     expect(slotMatch).not.toBeNull();
     const insideSlot = slotMatch![1]!;
-    for (const actionable of ["<RelayPairingPrompt", "<RemotePairingPrompt", "<PendingKeys", "<UnconfirmedPcNotices", "<MachineActionBanner"]) {
+    for (const actionable of ["<RelayPairingPrompt", "<UnconfirmedPcNotices", "<MachineActionBanner"]) {
       expect(appTsx).toContain(actionable);
       expect(insideSlot).not.toContain(actionable);
     }
@@ -152,13 +150,13 @@ describe("header and banner diet", () => {
     expect(page.container.querySelector(".n3")?.hasAttribute("data-notice-folded")).toBe(false);
   });
 
-  it("renders actionable RelayPairingPrompt, PendingKeys, and UnconfirmedPcNotices (null/absent deadlines and concurrent live PCs) directly outside NoticeSlot without folding", async () => {
+  it("renders actionable RelayPairingPrompt and UnconfirmedPcNotices (null/absent deadlines and concurrent live PCs) directly outside NoticeSlot without folding", async () => {
     const style = page.window.document.createElement("style");
-    style.textContent = `${relayPairingCss}\n${updateControlsCss}\n${devicePairedCss}\n${pendingKeysCss}\n${noticeSlotCss}`;
+    style.textContent = `${relayPairingCss}\n${updateControlsCss}\n${devicePairedCss}\n${noticeSlotCss}`;
     page.window.document.head.appendChild(style);
 
     const events = ["A", "B"].map((label) => ({ type: "device-removed" as const, device_id: `dev-${label}`, label, event_id: label, removed_at: new Date().toISOString() }));
-    const pairing = { id: "incoming", digits: "123456", label: "Tablet", left_ms: 30_000, expires_at: new Date(Date.now() + 30_000).toISOString() };
+    const pairing = tailnetPrompts({ id: "incoming", hostname: "Tablet", login: null, asked_at: new Date().toISOString() })[0]!;
     const now = Date.now();
     const row = (ch: string, deltaMs: number, asking?: string | null) => ({
       server_id: ch.repeat(32),
@@ -187,10 +185,6 @@ describe("header and banner diet", () => {
       page.window.happyDOM.setViewport({ width, height: width === 390 ? 610 : 800 });
       await page.render(createElement(SettingsProvider, null, createElement("div", { className: "pane-column" },
         createElement(RelayPairingPrompt, { pairings: [pairing] }),
-        createElement(PendingKeys, {
-          pending: [{ id: "k1", label: "Phone", fingerprint: "ABC", via: "relay" as const, redeemed_at: new Date().toISOString(), slots: { used: 1, of: 5 } }],
-          onDecline: () => {},
-        }),
         createElement(UnconfirmedPcNotices, { service: service as never, enabled: true, now: () => now }),
         createElement(NoticeSlot, null,
           createElement(DeviceRemovedNotice, { events, onDismiss: () => {} }),
@@ -204,11 +198,6 @@ describe("header and banner diet", () => {
       expect(layer.hasAttribute("data-notice-folded")).toBe(false);
       expect(page.window.getComputedStyle(layer as never).display).not.toBe("none");
       expect(page.window.getComputedStyle(layer as never).position).toBe("static");
-
-      const pk = page.container.querySelector<HTMLElement>(".pending-keys")!;
-      expect(pk.closest(".notice-slot") === null).toBe(true);
-      expect(pk.hasAttribute("data-notice-folded")).toBe(false);
-      expect(page.window.getComputedStyle(pk as never).display).not.toBe("none");
 
       const pcCards = [...page.container.querySelectorAll<HTMLElement>("[data-unconfirmed-pc]")];
       expect(pcCards).toHaveLength(4);
@@ -330,32 +319,21 @@ describe("header and banner diet", () => {
     expect(page.window.getComputedStyle(failed as never).display).toBe("none");
   });
 
-  it("promotes passive alerts arriving on an existing folded node (security downgrade and new layout alert)", async () => {
+  it("promotes passive alerts arriving on an existing folded node (new layout alert)", async () => {
     const style = page.window.document.createElement("style");
     style.textContent = `${updateControlsCss}\n${devicePairedCss}\n${securityNoticeCss}\n${noticeSlotCss}`;
     page.window.document.head.appendChild(style);
 
+    // 1. SecurityNotice renders quiet SSH bridge fallback inside NoticeSlot cleanly
     const events = ["A", "B"].map((label) => ({ type: "device-removed" as const, device_id: `dev-${label}`, label, event_id: label, removed_at: new Date().toISOString() }));
     const devices = createElement(DeviceRemovedNotice, { events, onDismiss: () => {} });
-
-    // 1. SecurityNotice: quiet fallback -> user pages away -> downgrade warning on same DOM node promotes
-    const selectRow = (row: { id: string; bridge_fallback?: true; security_notice?: "pc_suite_off"; security_carrier?: string }) =>
-      page.render(createElement(SettingsProvider, null, createElement(NoticeSlot, null,
-        createElement(SecurityNotice, { machineId: row.id, pc: row.id, row }),
-        devices,
-      )));
-
-    await selectRow({ id: "Desk", bridge_fallback: true });
-    await act(async () => {
-      page.container.querySelector<HTMLButtonElement>('button[aria-label="Next notice"]')!.click();
-    });
-    expect(page.container.querySelector(".notice-slot-counter")?.textContent).toBe("2 / 3");
-    await selectRow({ id: "Lab", security_notice: "pc_suite_off", security_carrier: "b" });
-    const sec = page.container.querySelector<HTMLElement>("[data-security-notice]")!;
+    await page.render(createElement(SettingsProvider, null, createElement(NoticeSlot, null,
+      createElement(SecurityNotice, { machineId: "Desk", pc: "Desk", row: { id: "Desk", bridge_fallback: true } }),
+      devices,
+    )));
+    const sec = page.container.querySelector<HTMLElement>("[data-security-notice='bridge_fallback']")!;
     expect(sec.hasAttribute("data-notice-folded")).toBe(false);
-    expect(page.window.getComputedStyle(sec as never).display).not.toBe("none");
     expect(page.container.querySelector(".notice-slot-counter")?.textContent).toBe("1 / 3");
-
     await page.render(null);
 
     // 2. Layout alert: folded first error -> replaced by a different error on same DOM node promotes

@@ -23,7 +23,6 @@
   "apps/host/agents/omp/omp-process.test.ts": 1,
   "apps/host/routes/pane-routes.test.ts": 3,
   "apps/host/panes/question-steps.test.ts": 1,
-  "apps/host/services/machines/relay-pc.contract.test.ts": 3,
   "apps/host/relay/service.contract.test.ts": 1,
   "apps/host/services/machines/ssh-lookup.test.ts": 2,
   "apps/host/services/telemetry.test.ts": 48,

@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { startBunRelay } from "../../relay/bun.ts";
 import { passPolicy } from "../../relay/pass.ts";
 import { RELAY_PASS_HEADER, signRelayPass } from "../../../packages/protocol/relay-pass.ts";
-import { offerFromCode } from "../../../packages/mux/relay-code-offer.ts";
 import { proofKey, serverChallenge, verifyServerProof } from "../../../packages/crypto/relay-server-proof.ts";
 import { GLOBAL_RELAY, REGIONAL_RELAYS } from "../../../packages/protocol/relay-regions.ts";
 import { DEFAULT_ACCOUNT_SERVICE } from "../routes/static.ts";
@@ -110,7 +109,7 @@ async function fixture(mode: "off" | "grace" | "enforce" = "enforce", extra: Par
     }
     return socket;
   };
-  const options = { stateDir, relay: origin, regionalRelays: [], connect, accountService: "https://account.test" as string | Error, accountFetch, ovisRelays: [origin], pairCodeRelay: origin, ...extra };
+  const options = { stateDir, relay: origin, regionalRelays: [], connect, accountService: "https://account.test" as string | Error, accountFetch, ovisRelays: [origin], ...extra };
   let service = new RelayService(options);
   let app = createServer({ port: 0, hostname: "127.0.0.1", stateDir, token: "", tailscaleOwner: null, sidecar: false, relay: service });
   cleanup.push(async () => { await service.shutdown(); await app.stop(); });
@@ -244,22 +243,6 @@ test("a staging pass kept from before goes to no production relay while the acco
   expect(f.service.status().pass?.state).toBe("unavailable");
 });
 
-test("a staging pass kept from before goes to the global relay through pairing neither, while the account service's address does not parse", async () => {
-  // in grace the relay lets the PC in without a pass, so the kept staging pass stays kept
-  const f = await fixture("grace");
-  const identity = loadRelayIdentity(f.stateDir);
-  const stale = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]) as CryptoKeyPair;
-  mkdirSync(join(f.stateDir, "relay"), { recursive: true });
-  writeFileSync(join(f.stateDir, "relay", "pass.json"), JSON.stringify({ pass: await signRelayPass(stale.privateKey, KID, identity.server_id, Math.floor(Date.now() / 1000)), server_id: identity.server_id, service: STAGING_ACCOUNT_SERVICE, expires_at: Date.now() + 3_600_000, refresh_at: Date.now() + 3_600_000 }));
-  await f.restart({ relay: GLOBAL_RELAY, ovisRelays: undefined, pairCodeRelay: GLOBAL_RELAY, accountService: new Error("Invalid OVIS_ACCOUNT_SERVICE_URL") });
-  await f.start();
-  await bounded(f.synced);
-  await bounded(f.service.pairCode());
-  const hosts = f.dialed.filter((socket) => socket.path === "/v1/pair");
-  expect(hosts.length).toBeGreaterThan(0);
-  expect(hosts.map((socket) => [socket.origin, socket.pass])).toEqual(hosts.map(() => [GLOBAL_RELAY, null]));
-});
-
 test("a relay that is not Ovis's gets no pass, and the account service is never asked", async () => {
   const f = await fixture();
   expect((await f.nameAccount("acct_1")).status).toBe(204);
@@ -307,16 +290,6 @@ test("with the staging setting the PC uses the one relay OVIS_RELAY_URL names, a
   await f.start();
   expect((await bounded(f.synced))["relay_pass"]).toEqual({ state: "ok", enforce_at: "2099-01-01T00:00:00.000Z", mode: "enforce" });
   expect(f.dialed.map((socket) => socket.origin)).toEqual(f.dialed.map(() => regional));
-});
-
-test("on an enforcing relay, a PC with its pass holds its typed code's nameplate by proving its key, and a device finds the PC there", async () => {
-  const f = await fixture();
-  expect((await f.nameAccount("acct_1")).status).toBe(204);
-  await f.start();
-  await bounded(f.synced);
-  const minted = await bounded(f.service.pairCode());
-  const offer = await bounded(offerFromCode(minted!.code, { relay: f.origin, connect: (address) => new WebSocket(address.replace(f.origin, `ws://127.0.0.1:${f.relayPort}`)) }));
-  expect(offer.server_id).toBe(minted!.server_id);
 });
 
 test("a pass the relay refuses is dropped and a new one asked for at once", async () => {
@@ -418,4 +391,31 @@ test("naming the same account again keeps the scheduled retry after a refusal fo
   expect((await f.nameAccount("acct_1")).status).toBe(204);
   expect((await f.nameAccount("acct_1")).status).toBe(204);
   expect(f.asked).toHaveLength(asked);
+});
+
+test("on a chosen regional Ovis relay, the active link sends the pass and reports pass state and new_sessions", async () => {
+  const regional = REGIONAL_RELAYS[0]!;
+  const f = await fixture("enforce");
+  f.signing.newSessions = false;
+  expect((await f.nameAccount("acct_1")).status).toBe(204);
+  await f.savePass();
+  await f.restart({
+    relay: GLOBAL_RELAY,
+    regionalRelays: [regional],
+    ovisRelays: [GLOBAL_RELAY, regional],
+    probe: async (relay) => relay === regional ? 10 : 150,
+  });
+  await f.start();
+  expect((await bounded(f.synced))["relay_pass"]).toEqual({ state: "ok", enforce_at: "2099-01-01T00:00:00.000Z", mode: "enforce" });
+  const deadline = Date.now() + 5_000;
+  while ((f.service.status().relay !== regional || f.service.status().phase !== "online" || f.service.status().pass?.relay !== "ok") && Date.now() < deadline) {
+    await Bun.sleep(10);
+  }
+  expect(new Set(f.dialed.map((socket) => socket.origin))).toEqual(new Set([GLOBAL_RELAY, regional]));
+  expect(f.dialed.every((socket) => socket.pass !== null)).toBe(true);
+  expect(f.service.status()).toMatchObject({
+    phase: "online",
+    relay: regional,
+    pass: { state: "ok", relay: "ok", enforce_at: "2099-01-01T00:00:00.000Z", refused: false, enforced: true, new_sessions: false },
+  });
 });

@@ -23,7 +23,6 @@ export interface ShellRoute {
   readonly command?: string;
   readonly launchedPc?: string;
   readonly tried?: readonly string[];
-  readonly join?: string;
   readonly subject?: { readonly id: string; readonly serverId: string };
   readonly handoff?: string;
 }

@@ -27,9 +27,6 @@ import type { BrowserControls } from "../services/browser/browser-control.ts";
 import type { BrowserPanels } from "../services/browser/browser-panels.ts";
 import type { OpenCodePromptState } from "../agents/opencode/opencode-prompt.ts";
 import type { ApprovalHub } from "../approvals/hub.ts";
-import type { LocalConfirms } from "../account/local-confirm.ts";
-import type { PendingRedemption, PendingRedemptions } from "../account/pending.ts";
-import type { KeyProofPairings } from "../account/key-proof.ts";
 import type { AccountMailbox } from "../account/mailbox.ts";
 import type { AccountMove } from "../account/account-move.ts";
 import type { accountRowsFor } from "../account/account-row-source.ts";
@@ -87,8 +84,6 @@ export interface RequestServices {
   readonly bridgeChannel: boolean;
   readonly bootId: string;
   readonly devices: DeviceStore;
-  /** the desktop app's per-launch secret for its own window (packages/protocol/machines.ts WINDOW_SECRET_ENV); empty when none */
-  readonly windowSecret: string;
   /** the joins no window of this PC has seen yet (apps/host/services/access/join-notices.ts) */
   readonly joins: JoinNotices;
   readonly accountMailbox: AccountMailbox;
@@ -136,22 +131,8 @@ export interface RequestServices {
   readonly requestLog: RequestLog;
   /** the remote action log (apps/host/services/access/audit-log.ts) */
   readonly auditLog: AuditLog;
-  /** acts waiting for this PC's screen (apps/host/account/local-confirm.ts); only with the Step 2 release flag */
-  readonly localConfirms?: LocalConfirms | undefined;
-  /** releases `ovis recover` made since this start (apps/host/account/recovery.ts); only with the release flag */
-  /** devices waiting for this PC's screen to approve their key (apps/host/account/pending.ts); only with the release flag */
-  readonly pendingRedemptions?: PendingRedemptions | undefined;
-  /** pairings that prove their key and wait for this PC's screen (apps/host/account/key-proof.ts); Linux with the flag only */
-  readonly keyProofPairings?: KeyProofPairings | undefined;
-  /**
-   * Opens this PC's local confirm page in a browser on its own desktop, as `ovis confirm` does, so its port stays in no
-   * answer (R8). False when no page listens or there is no desktop to open it on.
-   */
-  readonly openConfirmPage?: (() => Promise<boolean>) | undefined;
   /** the tailscale CLI /api/access reads and POST /api/access/tailscale/serve runs; unset, the one this PC has */
   readonly tailscaleBinary?: string | null | undefined;
-  /** puts a waiting key on this PC's screen */
-  readonly askScreenForKey?: ((entry: PendingRedemption) => void) | undefined;
   readonly portalStartupResult: PortalStartup | undefined;
   readonly portalStartup: Promise<PortalStartup>;
 }

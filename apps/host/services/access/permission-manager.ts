@@ -3,11 +3,9 @@ import type { DeviceStore } from "./devices.ts";
 import type { HostTarget } from "../machines/machine-routing.ts";
 import { textEditAllowed } from "../files/file-edit.ts";
 
-export const ACCOUNT_PC_OWNER_ONLY = "Add PCs of your account on this PC itself, or from a device paired with it.";
 export const ACCOUNT_OWNER_ONLY = "Manage the account from this PC itself, or from a paired device.";
 
 const DIRECT_PC_ACTIONS = new Map([
-  ["/api/machines/tailnet", "Add PCs from your Tailscale on this PC itself, or from a device paired with it directly."],
   ["/api/machines/address", "Add a PC by its address on this PC itself, or from a device paired with it directly."],
   ["/api/machines/ssh-candidates", "See the PCs this PC knows on this PC itself, or from a device paired with it directly."],
 ]);
@@ -123,7 +121,7 @@ export class PermissionManager {
   }
 
   refusal(pathname: string, method: string, target: HostTarget, facts: {
-    bridgeAuthorized: boolean; funnel: boolean; provisional: boolean; vouchedPeer: boolean;
+    bridgeAuthorized: boolean; funnel: boolean; provisional: boolean;
   }): PermissionRefusal | null {
     const { access, ownWindow } = this;
     const { funnel, bridgeAuthorized } = facts;
@@ -132,8 +130,7 @@ export class PermissionManager {
     // Watchers may change their own alert preferences and report connection metadata.
     const ownPreferences = pathname === "/api/auth" || pathname === "/api/push/subscribe" || pathname === "/api/push/status" || pathname === "/api/connection-diagnostics";
     const ownLink = facts.provisional && method === "POST" && pathname === "/api/account/link";
-    const peerUsageSync = facts.vouchedPeer && method === "POST" && pathname === "/api/usage/peer";
-    if (this.readOnly && (readNeedsDrive(path) || pathname === "/api/relay/pairings" || mutating && !ownPreferences && !ownLink && !peerUsageSync)) {
+    if (this.readOnly && (readNeedsDrive(path) || mutating && !ownPreferences && !ownLink)) {
       return { route: "watch-refusal", code: "read_only", message: "this device can only watch" };
     }
     if (path === "fs/text" && !textEditAllowed(access, bridgeAuthorized, target.kind === "machines")) {
@@ -170,22 +167,10 @@ export class PermissionManager {
     if (pathname === "/api/account/move" && (!ownWindow || funnel)) {
       return { route: "owner-refusal", code: "owner_only", message: "Move this PC from its own window." };
     }
-    // the list of waiting pairings shows their digits, so it goes only where the approval may come from
-    if (access.level === "full" && (access.via === "open" || access.via === "portal") && pathname === "/api/relay/pairings") {
-      return { route: "owner-refusal", code: "owner_only", message: "Approve pairings on this PC itself, or from a paired device." };
-    }
-    if (access.level === "full" && access.via === "open" && method === "POST"
-      && (pathname === "/api/relay/link" || pathname === "/api/relay/pairing")) {
-      return { route: "open-refusal", code: "owner_only", message: "Pair without a code from this PC itself, or from a paired device: an open LAN window is not told when a phone waits for approval." };
-    }
-    // Only a direct client may use this PC's SSH and Tailscale lists or add a PC by address.
-    // An account PC can also be added by a paired device over the relay.
+    // Only a direct client may use this PC's SSH list or add a PC by address.
     if (access.level === "full" && (access.via === "open" || access.via === "portal" || access.via === "relay")) {
       const message = DIRECT_PC_ACTIONS.get(pathname);
       if (message) return { route: "owner-refusal", code: "owner_only", message };
-    }
-    if (pathname.startsWith("/api/machines/relay/account/") && access.level === "full" && (access.via === "open" || access.via === "portal")) {
-      return { route: "owner-refusal", code: "owner_only", message: ACCOUNT_PC_OWNER_ONLY };
     }
     if (access.level === "full" && access.via === "portal" && standingAccess) {
       return { route: "owner-refusal", code: "owner_only", message: "A visitor signed in through Portal cannot pair devices, subscribe to alerts or control Portal or the relay here. Use the access token or a paired device." };

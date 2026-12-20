@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { FakeAccountService } from "../../../../../packages/mux/account-service-fake.ts";
 import { newRecordId, signAccountRecord } from "../../../../../packages/crypto/account-records.ts";
-import { PAIR_APPROVAL_MS } from "../../../../../packages/crypto/relay-pair-sas.ts";
+const PAIR_APPROVAL_MS = 90_000;
 import { generateKeyPair } from "../../../../../packages/mux/relay-e2ee.ts";
 import { deriveServerId } from "../../../../../packages/crypto/relay-server-proof.ts";
 import { answerAccountRing, syncAccountDoorbell } from "./doorbell.ts";

@@ -8,7 +8,7 @@
  * proves this PC and protects the records, so an address is only ever a hint where to try.
  *
  * Narrower than the relay: paired devices sign in here and six-digit QR codes may pair directly
- * over the protected Noise channel (no codeless SAS prompts: RelaySession noSasPairing). Clients
+ * over the protected Noise channel. Clients
  * that have not signed in are bounded per source address and in total, apart from the relay's, so
  * nobody on the network can crowd out relay service; signed-in sessions keep the relay's limits.
  */
@@ -22,14 +22,12 @@ import { importPublicKey, importSecretKey, MAX_CARRIER_TEXT_BYTES, openDaemonCar
 import type { SecureChannel, Transport } from "../../../packages/mux/relay-e2ee.ts";
 import type { MuxClock } from "../../../packages/mux/relay-mux-engine.ts";
 import { isDirectCarrier, isTailnetCarrier, MAX_DIRECT_CARRIERS } from "../../../packages/mux/relay-mux.ts";
-import { PAIR_APPROVAL_MS } from "../../../packages/crypto/relay-pair-sas.ts";
 import { inTailnet } from "../services/access/access.ts";
 import type { RequestServices } from "../routes/dispatch.ts";
 import { privateLanPeer } from "../services/access/lan-https.ts";
 import { SignedInSessions } from "./admissions.ts";
 import type { ResumeTable } from "./resume.ts";
 import type { RelayIdentity } from "./identity.ts";
-import type { SuiteRecord } from "../../../packages/crypto/suite-record.ts";
 import { DirectMdnsAdvertiser } from "./mdns.ts";
 import { RelaySession } from "./session.ts";
 import { relayClock } from "./clock.ts";
@@ -135,12 +133,12 @@ export interface DirectCarrierOptions {
   readonly firewall?: (port: number, lan: readonly string[]) => Promise<DirectFirewall | null>;
   /** Whether to advertise LAN addresses over mDNS (`_ovis._tcp.local.`); enabled by default on real networks, off when tests name `addresses`. */
   readonly mdns?: boolean;
-  /** This PC's signed suite record, for a device that offers the strip check (RelaySessionOptions.suiteRecord). */
-  readonly suiteRecord?: (suites: readonly number[]) => SuiteRecord | undefined;
-  /** The resumable sessions, shared with the relay links: a session may come back here from the relay, or leave. */
+  /** The resumable sessions, shared with the relay link: a session may come back here from the relay, or leave. */
   readonly resumeTable?: ResumeTable<RelaySession>;
   /** The suites this PC accepts, read once per connection as its hello arrives (suites.ts pcSuites); suite 1 alone without it. */
   readonly suites?: () => readonly number[];
+  /** Ovis-owned relay hints announced in AUTH_OK when the client offers RELAY_HINTS. */
+  readonly relayHints?: () => readonly string[] | undefined;
 }
 
 interface SocketData {
@@ -436,18 +434,17 @@ export class DirectCarrier {
       carrier.cancelTimeout();
       const deadline = (): void => {
         if (carrier.session?.verifying) carrier.cancelTimeout = this.clock.setTimeout(() => retire(), 5_000);
-        else if (carrier.session?.pairing) carrier.cancelTimeout = this.clock.setTimeout(deadline, PAIR_APPROVAL_MS);
         else retire();
       };
       carrier.cancelTimeout = this.clock.setTimeout(deadline, SIGN_IN_MS);
       carrier.session = new RelaySession({
         channel, services, port: this.options.port, serverId: identity.server_id,
         serverVersion: this.options.serverVersion ?? appBuild.version(), minSupportedClient: this.options.minSupportedClient ?? MIN_SUPPORTED_CLIENT_VERSION,
-        routingOverhead: 0, maxWireMessageBytes: 64 * 1024, noSasPairing: true,
+        routingOverhead: 0, maxWireMessageBytes: 64 * 1024,
         ...table && resumeKey ? { resumeTable: table, resumeKey } : {},
         onClose: () => carrier.release?.(),
         directCarriers: (tailnet) => this.advertised(tailnet),
-        ...(this.options.suiteRecord ? { suiteRecord: this.options.suiteRecord } : {}),
+        ...(this.options.relayHints ? { relayHints: this.options.relayHints } : {}),
         onAuthenticated: (deviceId) => this.authenticated(id, carrier, deviceId),
         onChosen: () => carrier.chosen?.(),
         websocket: services.core.socketHandlers,

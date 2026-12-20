@@ -522,7 +522,7 @@ it("PCR-1: with an account service from before, a removal from a sign-in older t
     await listedByDeviceCode();
     await mount();
     await press("Add");
-    expect(text()).toContain("This account has no two-step sign-in to add it here. Add it with the number on the PC's screen.");
+    expect(text()).toContain("This account has no two-step sign-in to add it here. Scan the QR code on the PC instead.");
     expect(buttons()).not.toContain("Sign in again");
     expect(buttons()).toContain("No");
     expect(fake.pcs(ACCOUNT).find((pc) => pc.server_id === PC)?.listed_by_device).toBe(true);

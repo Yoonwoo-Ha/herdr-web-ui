@@ -2,44 +2,13 @@ import type { Access } from "../services/access/access.ts";
 import { sameBrowser } from "../services/access/devices.ts";
 import type { ServerContext } from "./dispatch.ts";
 import type { MachineEventDocument } from "../services/machines/machine-events.ts";
-import type { RemotePairingsEvent } from "../../../packages/protocol/machines.ts";
 import type { DevicePairedEvent } from "../../../packages/protocol/protocol.ts";
 import { shownTo, type JoinViewer } from "../services/access/join-notices.ts";
-
-/**
- * The joins that wait at this PC, as a device on the relay is told them (`remote-pairings`): a member of this PC's
- * own devices that may approve. Whether it is told is asked for again at every telling, as its read of them is
- * (relay/routes.ts), from what this PC holds at that moment. The right it had when it subscribed gives it nothing once
- * it is gone: it is then told, once, that nothing waits. Anybody else is told nothing, and subscribes to nothing.
- */
-export function remotePairingEvents({ services, peer }: ServerContext): (listener: (event: RemotePairingsEvent) => void) => () => void {
-  const { devices, relay } = services;
-  return (listener) => {
-    const remote = peer.kind === "relay" ? peer : null;
-    const scope = () => remote === null ? null : devices.relayPairingApprovalScope(remote.device.id, remote.key);
-    let lastScope = scope();
-    if (lastScope === null) return () => {};
-    const tell = () => {
-      const current = scope();
-      const before = lastScope;
-      lastScope = current;
-      if (current !== null || before !== null) {
-        listener({ type: "remote-pairings", pairings: current === null ? [] : relay.approvals.remoteList(current) });
-      }
-    };
-    const stopJoins = relay.approvals.subscribeRemote(tell);
-    // what the PC lets in changed: a device that lost the right is told so then, not at the next join
-    const stopRights = devices.onListedChange(() => {
-      if (scope() !== lastScope) tell();
-    });
-    return () => { stopJoins(); stopRights(); };
-  };
-}
 
 /** Pairing events visible to this browser's authorized machine-event document. */
 export function machinePairingEvents(ctx: ServerContext, access: Access, keys: readonly string[], viewer: JoinViewer): NonNullable<MachineEventDocument["pairings"]> {
   const { services, peer } = ctx;
-  const { devices, joins, pendingRedemptions, relay } = services;
+  const { devices, joins } = services;
   const deviceId = access.level === "full" ? access.device?.id : undefined;
   const openAccess = access.level === "full" && access.via === "open";
   const driving = access.level === "full" && access.role === "drive" && access.via !== "open";
@@ -56,18 +25,6 @@ export function machinePairingEvents(ctx: ServerContext, access: Access, keys: r
     for (const join of joins.waiting()) if (shownTo(join, viewer) && tells(join.event, join.origin)) listener(join.event);
     const stopSeen = openAccess ? undefined : joins.onSeen((eventId) => listener({ type: "device-paired-seen", event_id: eventId }));
     const stopRemoved = driving ? devices.onRemoved(listener) : undefined;
-    // Direct approvers see the digits; eligible devices on the relay get three candidates instead.
-    const approver = driving && access.via !== "relay" && access.via !== "portal";
-    const stopRelay = approver ? relay.approvals.subscribe((list) => listener({ type: "relay-pairings", pairings: list })) : remotePairingEvents(ctx)(listener);
-    // A window that lost the right to approve needs to clear its prompts.
-    if (!approver) listener({ type: "relay-pairings", pairings: [] });
-    let stopPending: (() => void) | undefined;
-    if (driving && pendingRedemptions !== undefined) {
-      // Approval stays on the PC's screen. Read before registering: view() can itself expire keys.
-      const tellPending = () => listener({ type: "pending-redemptions", pending: pendingRedemptions.view() });
-      tellPending();
-      stopPending = pendingRedemptions.onChange(tellPending);
-    }
-    return () => { stopPaired(); stopSeen?.(); stopRemoved?.(); stopRelay(); stopPending?.(); };
+    return () => { stopPaired(); stopSeen?.(); stopRemoved?.(); };
   } };
 }

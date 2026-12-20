@@ -252,18 +252,6 @@ describe("removal evidence holds through crashes, siblings and damaged files (P1
     expect(await signsIn(fixture, device)).toBe(false);
   });
 
-  test("with Step 2 off, a tombstone blocks alone made keeps nobody out; an account removal's still does", async () => {
-    const dir = stateDir();
-    const [blocked, removed] = await Promise.all([key(), key()]);
-    const at = new Date().toISOString();
-    writeFileSync(join(dir, "account-tombstones.json"), JSON.stringify({ v: 1, tombstones: [
-      { key: blocked, account: "acct_1", record_id: "b1", removed_at: at, records: [{ id: "b1", kind: "block" }] },
-      { key: removed, account: "acct_1", record_id: "r1", removed_at: at, records: [{ id: "r1", kind: "remove" }] },
-    ] }), { mode: 0o600 });
-    const devices = new DeviceStore(dir);
-    expect([devices.isTombstoned(blocked), devices.isTombstoned(removed)]).toEqual([false, true]);
-  });
-
   test("with the flag off, a row a tombstone covers stays out whatever form its times take, as on main", async () => {
     for (const [created, removed] of [["2026-10-01T00:00:00.000Z", "not-a-time"], ["+010000-01-01T00:00:00.000Z", "2026-10-02T00:00:00.000Z"]] as const) {
       const dir = stateDir();

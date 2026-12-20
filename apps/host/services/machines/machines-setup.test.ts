@@ -15,7 +15,7 @@ import type { PushService } from "../notify/push-payload.ts";
 import type { BridgeDescriptor } from "./bridge.ts";
 import { MachineActionRequired } from "./machine-setup.ts";
 import { MachineManager, PcUpdateRefused } from "./machines.ts";
-import { ADDRESS_PC_UPDATES, HC_MACHINE_MANAGED, JOBS_FULL, PREVIEW_INSTALLS_NOTHING, PREVIEW_NO_ACCOUNT_ADD, RELAY_PC_UPDATES, UNREAD_RELEASE } from "./machines-parts.ts";
+import { ADDRESS_PC_UPDATES, HC_MACHINE_MANAGED, JOBS_FULL, PREVIEW_INSTALLS_NOTHING, PREVIEW_NO_ACCOUNT_ADD, UNREAD_RELEASE } from "./machines-parts.ts";
 import type { InstallConnect } from "./pc-install.ts";
 import { SshConnection } from "./ssh.ts";
 import { forgetSshAddresses, literalAddress, sshAddresses } from "./ssh-address.ts";
@@ -372,7 +372,7 @@ describe("setup", () => {
 
   it("refuses PCs whose own Ovis or herdr-core owns them, and a PC herdr manages anywhere but at its saved address", () => {
     const { manager, saved } = fixture();
-    for (const [kind, words] of [["relay", RELAY_PC_UPDATES], ["address", ADDRESS_PC_UPDATES], ["hc", HC_MACHINE_MANAGED]] as const) {
+    for (const [kind, words] of [["address", ADDRESS_PC_UPDATES], ["hc", HC_MACHINE_MANAGED]] as const) {
       saved().machine.kind = kind;
       expect(thrown(() => manager.setup({ ...LAB, machine_id: SAVED })).message).toBe(words);
     }

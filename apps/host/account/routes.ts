@@ -4,9 +4,8 @@ import { ACCOUNT_ENROLL_MAX, ACCOUNT_RECORDS_MAX, isAccountKeyEncoding } from ".
 import type { AccountAddRelay, AccountAddTaken } from "../../../packages/protocol/machines.ts";
 import type { Access } from "../services/access/access.ts";
 import type { ServerContext } from "../routes/dispatch.ts";
-import { isJsonObject, jsonResponse, readJsonObject, setRequestRoute } from "../platform/http.ts";
+import { jsonResponse, readJsonObject, setRequestRoute } from "../platform/http.ts";
 import { sameOrigin } from "../services/access/machine-security.ts";
-import { refuseBlock } from "./block-receipt.ts";
 import { AccountAddError } from "../services/machines/machines.ts";
 import { notePressAsk, pressOnce, waitingForAdd } from "./one-press.ts";
 import { applyAccountRecords, applyLink, type LinkRefusal, type RecordOutcome } from "./records.ts";
@@ -33,11 +32,6 @@ export async function handleAccountRequest(request: Request, pathname: string, c
   // a device that waits to link (it paired with a code made for a PC in no account; docs/relay.md, "Who gets
   // in") makes two calls here: it reads its own status, and sends its link
   const waiting = peer.kind === "relay" && peer.device.provisional === true ? peer.device.id : null;
-  // Old joiners (including watching devices) treat a 404 as an empty introduction.
-  if (pathname === "/api/account/introduction" && request.method === "GET") {
-    setRequestRoute(pathname);
-    return fail("introduction_none", "No introduction waits for this device", 404);
-  }
   if (waiting !== null && pathname === "/api/account/status" && request.method === "GET") {
     setRequestRoute(pathname);
     // this one body, whatever else the PC holds: it names no account, and no mailbox is read for it (`fresh` is
@@ -156,14 +150,6 @@ export async function handleAccountRequest(request: Request, pathname: string, c
       if (devices.account() !== taken.account) return fail("account_changed", "This PC's account changed while the other PC was being added.", 409);
       return reply({ account: taken.account, server_id: target, relay: taken.relay, ...(taken.unanswered ? { unanswered: true as const } : {}) } satisfies AccountAddTaken);
     }
-    case "/api/account/introduce": {
-      // v0.5.15 waits for this receipt before sending its signed add. Keep the
-      // same wait for the joined row, but never store or pass along the PC list.
-      setRequestRoute(pathname);
-      if (peer.kind !== "relay" || !devices.isAccountApproverSession(peer.device.id, peer.key)) return fail("account_required", "Introduce devices from a device linked to the account", 403);
-      if (typeof body.key !== "string" || !devices.wasAddedByMember(body.key)) return fail("introduction_unknown_key", "No account member added that device here", 404);
-      return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
-    }
     case "/api/account/link": {
       setRequestRoute(pathname);
       // a link proves the key of the row whose session sends it, and only the relay carries a row's key
@@ -191,15 +177,9 @@ export async function handleAccountRequest(request: Request, pathname: string, c
       if (!Array.isArray(records) || records.length > ACCOUNT_RECORDS_MAX) return fail("record_invalid", `Send at most ${ACCOUNT_RECORDS_MAX} records`, 400);
       const mailbox = context.services.accountMailbox;
       const gates = mailbox.gates();
-      const remaining: unknown[] = [];
-      const receipts = [];
-      for (const record of records) {
-        if (isJsonObject(record) && record.kind === "block") receipts.push(refuseBlock(record));
-        else remaining.push(record);
-      }
       const member = peer.kind === "relay" && devices.isAccountApproverSession(peer.device.id, peer.key);
-      const results = await applyAccountRecords(devices, remaining, serverId, Date.now(), gates, member ? (record) => mailbox.wait(record) : undefined);
-      return reply({ results, ...(receipts.length > 0 ? { receipts } : {}) });
+      const results = await applyAccountRecords(devices, records, serverId, Date.now(), gates, member ? (record) => mailbox.wait(record) : undefined);
+      return reply({ results });
     }
     case "/api/account/enroll": {
       setRequestRoute(pathname);

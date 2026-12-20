@@ -103,6 +103,6 @@ describe("machine commands", () => {
     const all = await client.machines.fanout(["mac", "linux"], (machine, _id, signal) => machine.exec({ ...command, signal }));
     expect(all.fulfilled).toHaveLength(2);
     expect(paths.sort()).toEqual(["/api/machines/linux/commands/exec", "/api/machines/mac/commands/exec"]);
-    for (const path of paths) expect(forwardKind(machineRoute(path), "POST", { ownWindowDrives: () => false }, false, false)).toBe("api");
+    for (const path of paths) expect(forwardKind(machineRoute(path), "POST", false)).toBe("api");
   });
 });

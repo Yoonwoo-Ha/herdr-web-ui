@@ -11,8 +11,15 @@ import { PagePcs } from "./PagePcs.tsx";
 import { MachineActionBanner, MachineSidebar } from "./MachineSidebar.tsx";
 import { RECHECK_HOLD_MS } from "./MachineOffLine.tsx";
 import { getTransport, setTransport } from "../lib/transport.ts";
-import type { DesktopKeyPcs } from "../lib/account/desktopPcs.ts";
-import { generateKeyPair } from "../../../../packages/mux/relay-e2ee.ts";
+import type { MyPc } from "../lib/account/myPcs.ts";
+import type { AccountPcsSource } from "../lib/account/useAccountPcs.ts";
+import { indexedDeviceStore } from "../lib/relay/device.ts";
+import { dropKeptPcFacts } from "../lib/relay/keptPcFacts.ts";
+import { installOtherPcs, otherPcId, OtherPcs } from "../lib/relay/otherPcs.ts";
+import * as probes from "../lib/relay/pcStatus.ts";
+import { sweepLocks } from "../lib/relay/pcSweepLocks.fixture.ts";
+import { RelayAdmissionTimeoutError } from "../../../../packages/mux/relay-channel.ts";
+import { exportPublicKey, generateKeyPair } from "../../../../packages/mux/relay-e2ee.ts";
 import { deriveServerId } from "../../../../packages/crypto/relay-server-proof.ts";
 
 const actions = new Proxy({}, { get: () => () => {} }) as AppActions;
@@ -199,12 +206,41 @@ it("offers no Check again for a connected PC, offers it on an off PC of the rela
   await mount([local, relayPc({ state: "connected", error: null })]);
   expect(recheckButtons()).toHaveLength(0);
   await page.render(null);
-  // the server keeps trying a relay PC by itself, and Check again asks it to try now: an off row says so as every list's does
-  await mount([local, relayPc({})]);
-  expect(recheckButtons()).toHaveLength(1);
-  expect(page.one('[class^="machine-dot"]').getAttribute("title")).toBe("Off · The relay answered, but the PC did not.");
-  expect(page.one('.machine-off').textContent).toContain("Off · The relay answered, but the PC did not.");
-  await page.render(null);
+  // a hosted relay tree whose check found the PC off reads Off with Check again, as every off row does
+  const hereId = "a".repeat(32);
+  const hhPair = generateKeyPair();
+  const hhId = deriveServerId(hhPair.publicKey);
+  page.window.history.replaceState({}, "", `/s/${hereId}/`);
+  page.window.document.head.insertAdjacentHTML("beforeend", '<meta name="ovis-shell" content="relay">');
+  Object.defineProperty(page.window.navigator, "locks", { configurable: true, value: sweepLocks() });
+  const saved = spyOn(indexedDeviceStore, "list").mockResolvedValue([]);
+  const probe = spyOn(probes, "checkPc").mockResolvedValue({ kind: "offline", reason: "pc", at: Date.now() });
+  const others = new OtherPcs({
+    hidden: () => false, onVisibility: () => () => {}, setTimeout: () => () => {}, storage: null, foldKey: (key) => key,
+    open: () => new Promise(() => {}), events: () => () => {},
+    account: { read: async () => true, rows: () => [{ server_id: hhId, server_public_key: exportPublicKey(hhPair.publicKey), name: "HostHatch", relay: "wss://relay.example", open: true, off: false }] },
+  });
+  await others.readAccount();
+  installOtherPcs(others);
+  try {
+    const machines = [{ ...local, server_id: hereId }, relayPc({ id: otherPcId(hhId), relay: { server_id: hhId, relay: "wss://relay.example" } })];
+    await page.render(<SettingsProvider><PagePcs shown machines={machines}>{createElement(MachineSidebar, {
+      machines, selectedMachineId: "local", selectedPaneId: null, activity, actions,
+      onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
+    })}</PagePcs></SettingsProvider>);
+    for (let i = 0; i < 30 && page.container.querySelector('.machine-offline-toggle') === null; i++) await act(async () => {});
+    const offline = page.container.querySelector<HTMLButtonElement>('.machine-offline-toggle[aria-expanded="false"]');
+    if (offline) await act(async () => { offline.click(); });
+    expect(recheckButtons()).toHaveLength(1);
+    expect(page.one('[class^="machine-dot"]').getAttribute("title")).toContain("Off · The relay answered, but the PC did not.");
+    expect(page.one('.machine-off').textContent).toContain("Off · The relay answered, but the PC did not.");
+  } finally {
+    await page.render(null);
+    installOtherPcs(null);
+    dropKeptPcFacts();
+    probe.mockRestore();
+    saved.mockRestore();
+  }
   await mount([local, sshPc({})], true);
   expect(recheckButtons()).toHaveLength(0);
   expect(page.one('.machine-off').textContent).toContain("refused the SSH connection");
@@ -323,8 +359,11 @@ it("names the host beside account PCs even before the first connection is added"
   const machines = [{ ...local, server_id: "a".repeat(32) }];
   await mount(machines);
   expect(page.container.querySelector(".machine-header")).toBeNull();
-  const office = { server_id: "b".repeat(32), server_public_key: "key", relay: "wss://relay.ovis.sh", name: "Office" };
-  const source = { account: async () => "acct", list: async () => ({ account: "acct", pcs: [office] }), admit: async () => {} };
+  const office: MyPc = {
+    server_id: "b".repeat(32), name: "Office", offline: false, outdated: false, last_seen_at: null, added_at: null,
+    listed: true, joined: true, paired: false, linked: false, join: { server_public_key: "key", relay: "wss://relay.ovis.sh" },
+  };
+  const source: AccountPcsSource = { account: async () => "acct", list: async () => ({ account: "acct", pcs: [office] }) };
   await page.render(<SettingsProvider><PagePcs shown watching accountSource={source} machines={machines}>{createElement(MachineSidebar, {
     machines, selectedMachineId: "local", selectedPaneId: null, activity, actions,
     onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
@@ -332,29 +371,57 @@ it("names the host beside account PCs even before the first connection is added"
   expect([...page.container.querySelectorAll(".machine-header .machine-name")].map(el => el.textContent)).toEqual(["Desk", "Office"]);
 });
 
-it("says on the desktop's link row why an account PC that answers could not be opened, and checks it again through the window's list", async () => {
-  const officeId = deriveServerId(generateKeyPair().publicKey);
+it("says on the link row why an account PC that answers could not be opened, and checks it again through the page's list", async () => {
+  const hereId = "a".repeat(32);
+  const officePair = generateKeyPair();
+  const officeId = deriveServerId(officePair.publicKey);
   const asked: string[] = [];
-  // the window's own list (useDesktopKeyPcs): Office answers its checks, and its tunnel's open ran out of time
-  const keyPcs = (failures: DesktopKeyPcs["failures"]): DesktopKeyPcs => ({
-    pcs: [{ server_id: officeId, name: "Office" }], status: new Map([[officeId, { kind: "answered", route: "relay", rttMs: 3 } as const]]),
-    failures, accountOff: new Set(), recheck: (serverId) => { asked.push(serverId); }, signInAgain: null, account: undefined, remove: () => {}, restore: () => {},
-    fallbackFor: () => false,
+  let failOpen = true;
+  page.window.history.replaceState({}, "", `/s/${hereId}/`);
+  page.window.document.head.insertAdjacentHTML("beforeend", '<meta name="ovis-shell" content="relay">');
+  Object.defineProperty(page.window.navigator, "locks", { configurable: true, value: sweepLocks() });
+  const saved = spyOn(indexedDeviceStore, "list").mockResolvedValue([]);
+  const lookup = spyOn(indexedDeviceStore, "get").mockResolvedValue(undefined);
+  const probe = spyOn(probes, "checkPc").mockResolvedValue({ kind: "answered", route: "relay", rttMs: 3 });
+  const others = new OtherPcs({
+    hidden: () => false, onVisibility: () => () => {}, setTimeout: () => () => {}, storage: null, foldKey: (key) => key,
+    open: (serverId, _signal, fatal) => {
+      asked.push(serverId);
+      if (failOpen) fatal(new RelayAdmissionTimeoutError("welcome"));
+      return new Promise(() => {});
+    },
+    events: () => () => {},
+    account: { read: async () => true, rows: () => [{ server_id: officeId, server_public_key: exportPublicKey(officePair.publicKey), name: "Office", relay: "wss://relay.example", open: true, off: false }] },
   });
-  const draw = (failures: DesktopKeyPcs["failures"]) => page.render(<SettingsProvider><PagePcs shown desktop={keyPcs(failures)}>{createElement(MachineSidebar, {
-    machines: [local], selectedMachineId: "local", selectedPaneId: null, activity, actions,
-    onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
-  })}</PagePcs></SettingsProvider>);
+  await others.readAccount();
+  others.setFolded(otherPcId(officeId), false);
+  others.setCandidates([{ server_id: officeId, name: "Office", relay: "wss://relay.example" }]);
+  installOtherPcs(others);
   const row = () => page.container.querySelector(`a[href="/s/${officeId}/"]`)?.closest("li") ?? null;
   const said = () => ({ state: row()?.getAttribute("data-pc-state") ?? null, reason: row()?.querySelector(".shell-pc-reason")?.textContent ?? null,
     checkAgain: row()?.querySelector("button.shell-pc-check")?.textContent ?? null });
-  await draw(new Map([[officeId, "pc-unresponsive"]]));
-  expect(said()).toEqual({ state: "failed", reason: "Could not reach this machine", checkAgain: "Check again" });
-  await act(async () => { row()!.querySelector<HTMLButtonElement>("button.shell-pc-check")!.click(); });
-  expect(asked).toEqual([officeId]);
-  // with nothing failed, the same check reads as on
-  await draw(new Map());
-  expect(said()).toEqual({ state: "on", reason: null, checkAgain: null });
+  try {
+    await page.render(<SettingsProvider><PagePcs shown>{createElement(MachineSidebar, {
+      machines: [local], selectedMachineId: "local", selectedPaneId: null, activity, actions,
+      onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
+    })}</PagePcs></SettingsProvider>);
+    for (let i = 0; i < 30 && said().state !== "failed"; i++) await act(async () => {});
+    expect(said()).toEqual({ state: "failed", reason: "Could not reach this machine", checkAgain: "Check again" });
+    failOpen = false;
+    asked.length = 0;
+    await act(async () => { row()!.querySelector<HTMLButtonElement>("button.shell-pc-check")!.click(); });
+    expect(asked).toEqual([officeId]);
+    for (let i = 0; i < 30 && said().state !== "on"; i++) await act(async () => {});
+    // with nothing failed, the same check reads as on
+    expect(said()).toEqual({ state: "on", reason: null, checkAgain: null });
+  } finally {
+    await page.render(null);
+    installOtherPcs(null);
+    dropKeptPcFacts();
+    probe.mockRestore();
+    lookup.mockRestore();
+    saved.mockRestore();
+  }
 });
 
 it("shows non-SSH timeout and permission errors on an SSH PC verbatim instead of SSH transport wording (#3439)", async () => {

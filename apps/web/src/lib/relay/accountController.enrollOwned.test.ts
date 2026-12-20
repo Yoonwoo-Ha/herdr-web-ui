@@ -301,6 +301,17 @@ describe("enrollOwned, as the controller runs it", () => {
       expect(enrollmentOf(saved)).toBeUndefined();
     });
 
+    it("for a saved independent local pairing on a PC already in the account stays local without sending a link", async () => {
+      const run = await fixture({ linked: true, ownKey: true, planned: false });
+      expect(await run.enroll(false)).toBe("local");
+      expect(run.trace).toEqual([
+        "pc opened /api/account/status",
+        "write enrollment=-@- account=- key=own-key pending=-",
+        "settled",
+      ]);
+      expect(run.devices.get(run.original.server_id)?.pending_key).toBeUndefined();
+    });
+
     it("for a PC that refuses the link is settled before its row is kept as its own", async () => {
       const run = await fixture({ pinned: true, planned: false, ownKey: true, linked: false });
       expect(await run.enroll(false)).toBe("local");

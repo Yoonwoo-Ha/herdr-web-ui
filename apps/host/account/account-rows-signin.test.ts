@@ -177,23 +177,6 @@ describe("S2-25 an account-joined row signs in by relay AUTH (S21, S25, T35)", (
   });
 
 
-  test("T39: a screen-approved admission of the same key replaces its account row, with no second row", async () => {
-    const { devices, rows } = pc();
-    await member(devices);
-    const phone = await key();
-    rows.commitList(listed(phone));
-    const [row] = rows.rows();
-    const closed: string[] = [];
-    devices.onRevoke(row!.id, () => { closed.push(row!.id); });
-    const redeemed = devices.redeemCode(devices.startPairing().code, "code", phone.spki);
-    expect(redeemed).toMatchObject({ ok: true });
-    const admitted = devices.admitConfirmed({ codeId: (redeemed as { codeId: string }).codeId, key: phone.spki, label: "Phone", source: "screen" });
-    expect(admitted).not.toBeNull();
-    expect(rows.rowsByKey(phone.spki)).toEqual([]);
-    expect(closed).toEqual([row!.id]);
-    expect(devices.sessionRow(admitted!.id)).toMatchObject({ key: phone.spki });
-  });
-
   test("pairing a listed key replaces its account row without changing the key", async () => {
     const { devices, rows } = pc();
     await member(devices);

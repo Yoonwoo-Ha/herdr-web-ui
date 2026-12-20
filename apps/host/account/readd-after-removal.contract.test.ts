@@ -10,10 +10,9 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { accountDeviceId } from "../../../packages/crypto/account-records.ts";
 import { openRelayChannel, type RelayChannel } from "../../../packages/mux/relay-channel.ts";
 import type { RelayDevice } from "../../../packages/mux/relay-device.ts";
-import { channelBinding, importPublicKey } from "../../../packages/mux/relay-e2ee.ts";
-import { ACCOUNT_FEATURE, ACCOUNT_LISTING_ERRORS, FrameType, PAIR_INTENT_ACCOUNT, PAIR_SAS_FEATURE } from "../../../packages/mux/relay-mux.ts";
+import { importPublicKey } from "../../../packages/mux/relay-e2ee.ts";
+import { ACCOUNT_FEATURE, ACCOUNT_LISTING_ERRORS, FrameType } from "../../../packages/mux/relay-mux.ts";
 import { decodeOffer } from "../../../packages/mux/relay-offer.ts";
-import { fromBase64Url, pairCommitment, pairDigits, randomPairNonce, toBase64Url } from "../../../packages/crypto/relay-pair-sas.ts";
 import { readDeviceRegistry } from "../services/access/device-registry.ts";
 import { createServer } from "../index.ts";
 import { DirectCarrier } from "../relay/direct.ts";
@@ -27,41 +26,6 @@ const ends: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const end of ends.splice(0).reverse()) await end(); });
 
 type Served = Parameters<typeof relayConnection>[0];
-type Decision = (served: Served, key: Phone, digits: string) => Promise<void>;
-
-/** A comparison of digits by a device signed in to the account: "admitted", or the code the PC ended it with. */
-async function compare(served: Served, key: Phone, decide: Decision): Promise<string> {
-  const joiner = await relayConnection(served);
-  await joiner.hello([PAIR_SAS_FEATURE, PAIR_INTENT_ACCOUNT]);
-  const binding = channelBinding(joiner.channel);
-  if (!binding) throw new Error("Missing SAS binding");
-  const nonce = randomPairNonce();
-  const challenge = Promise.withResolvers<string>();
-  const outcome = Promise.withResolvers<string>();
-  joiner.onFrame = frame => {
-    if (frame.type === FrameType.PAIR_CHALLENGE) challenge.resolve(frame.payload.nonce);
-    if (frame.type === FrameType.AUTH_OK) outcome.resolve("admitted");
-    if (frame.type === FrameType.SESSION_ERROR) outcome.resolve(frame.payload.code);
-  };
-  joiner.mux.sendSession({ type: FrameType.PAIR_REQUEST, flags: 0, stream_id: 0, payload: { label: "Phone 2", public_key: key.spki, commitment: toBase64Url(pairCommitment(binding, key.spki, nonce)) } });
-  const digits = pairDigits(binding, key.spki, nonce, fromBase64Url(await bounded(challenge.promise)));
-  joiner.mux.sendSession({ type: FrameType.PAIR_REVEAL, flags: 0, stream_id: 0, payload: { nonce: toBase64Url(nonce) } });
-  await decide(served, key, digits);
-  joiner.mux.sendSession({ type: FrameType.PAIR_CONFIRM, flags: 0, stream_id: 0, payload: { confirmed: true } });
-  return bounded(outcome.promise);
-}
-
-/** The PC's own window: its Add this PC screen holds the approve-here window open, and its owner presses Approve on the card. */
-const approvedAtPc: Decision = async (served) => {
-  const { approvals } = served.app.context.services.relay;
-  for (let turn = 0; turn < 400; turn++) {
-    const own = approvals.ownJoins()[0], shown = approvals.list()[0];
-    if (own) { if (approvals.decideOwn(own.id, true) === "typed_only") throw new Error("The card took no Approve"); return; }
-    if (shown) { expect(approvals.decide(shown.id, true)).toBe(true); return; }
-    await new Promise(resolve => setTimeout(resolve, 5));
-  }
-  throw new Error("The PC's own window was shown no join");
-};
 
 /** The PC stopped and started again from a copy of its state folder. */
 async function startedAgain(f: Pc, from: Served): Promise<Served> {
@@ -93,7 +57,7 @@ async function listedAndAdmitted(f: Pc): Promise<string> {
 test.each([
   ["the PC was started again after it left", true],
   ["the PC kept running", false],
-] as const)("a device the removal cut off gets back in by digits approved at the PC, once the PC is added again (%s)", async (_case, restart) => {
+] as const)("a device the removal cut off gets back in by a pairing code once the PC is added again (%s)", async (_case, restart) => {
   const f = await pairingPc({ server: { accountOpensAll: true } });
   ends.push(() => f.close());
   f.account.opensAll = true;
@@ -133,42 +97,20 @@ test.each([
   expect(await pressOnce({ devices, relay, accountMailbox }, ACCOUNT)).toEqual({ account: ACCOUNT });
   expect(devices.account()).toBe(ACCOUNT);
 
-  // phone 2 asks to join again; nobody but the PC can approve, and its owner presses Approve on the PC's card
-  const posted = await f.account.fetch(new Request("https://account.test/v1/admissions", { method: "POST", headers: { authorization: `Bearer ${f.account.issueToken(ACCOUNT)}` },
-    body: JSON.stringify({ server_id: listed, label: "Phone 2", key: second.spki }) }));
-  expect(posted.ok).toBe(true);
-  relay.approvals.openWindow(undefined, { localOnly: true });
-  expect(await compare(served, second, approvedAtPc)).toBe("admitted");
-  const id = accountDeviceId(SERVER_ID, second.spki);
-  expect(await signIn(served, id, second)).toBe("admitted");
+  // phone 2 pairs with a code started on this PC
+  const admitted = await (await relayConnection(served)).pair(devices.startPairing().code, second.spki);
+  expect(await signIn(served, admitted.device_id, second)).toBe("admitted");
 
   // phone 3 is removed at the PC for good; phone 2's row stays
   const third = await phone();
-  const gone = devices.pairRelayApproved("Phone 3", third.spki, { path: "code", id: accountDeviceId(SERVER_ID, third.spki) })?.device;
+  const gone = devices.pairRelay(devices.startPairing().code, "Phone 3", third.spki)?.device;
   if (!gone) throw new Error("The PC approved no third device");
   expect(devices.revoke(gone.id)).toBe(true);
   // the PC is started once more: what it admitted again stands, and what it removed stays out
   const later = await startedAgain(f, served);
-  expect(await signIn(later, id, second)).toBe("admitted");
+  expect(await signIn(later, admitted.device_id, second)).toBe("admitted");
   expect(await signIn(later, gone.id, third)).toBe("auth_failed");
   expect(later.app.context.services.devices.has(gone.id)).toBe(false);
-  // a phone that never heard its approval asks once more: the row it already has lets it in
-  later.app.context.services.relay.approvals.openWindow(undefined, { localOnly: true });
-  expect(await compare(later, second, approvedAtPc)).toBe("admitted");
-});
-
-test("a comparison approved at the PC for a key whose row was written but never answered lets that row in, and a removed key's stays refused", async () => {
-  const f = await pairingPc({ server: { accountOpensAll: true } });
-  ends.push(() => f.close());
-  const key = await phone();
-  const id = accountDeviceId(SERVER_ID, key.spki);
-  // as a PC is left by the fault this file is about: the row is on disk, and its phone was told it was declined
-  expect(f.devices.pairRelayApproved("Phone", key.spki, { path: "code", id })?.device.id).toBe(id);
-  f.app.context.services.relay.approvals.openWindow(undefined, { localOnly: true });
-  expect(await compare(f, key, approvedAtPc)).toBe("admitted");
-  expect(f.stored().filter(row => row.relay_public_key === key.spki)).toHaveLength(1);
-  expect(f.devices.revoke(id)).toBe(true);
-  expect(await signIn(f, id, key)).toBe("auth_failed");
 });
 
 /** A call from the PC's own window. */
@@ -197,11 +139,9 @@ test.each([
   const listed = await listedAndAdmitted(f);
   expect((await f.local("/api/account/one-press", { method: "POST", headers: { "x-herdr-machine": "1" }, body: { account: ACCOUNT } })).status).toBe(200);
 
-  // the phone: its digits approved at the PC's own window, then in the account by the link its signed-in app sends
+  // the phone: paired at the PC, then in the account by the link its signed-in app sends
   const key = await phone();
-  f.app.context.services.relay.approvals.openWindow(undefined, { localOnly: true });
-  expect(await compare(f, key, approvedAtPc)).toBe("admitted");
-  const [paired] = rowsOf(f, key);
+  const paired = f.devices.pairRelay(f.devices.startPairing().code, "Phone", key.spki)?.device;
   if (!paired) throw new Error("The PC wrote no row for the phone");
   const session = await relayConnection(f);
   await session.auth({ id: paired.id, keys: key.keys, publicKey: key.spki });
@@ -260,7 +200,9 @@ test("a device that pairs again with the PC's QR code takes the place of no row 
   const f = await pairingPc({ server: { accountOpensAll: true } });
   ends.push(() => f.close());
   const key = await phone();
-  const watching = f.devices.pairRelayApproved("Other PC", key.spki, { path: "vouched" })?.device;
+  const paired = f.devices.pairRelay(f.devices.startPairing().code, "Watcher", key.spki)?.device;
+  if (!paired) throw new Error("Could not pair watching device");
+  const watching = f.devices.update(paired.id, { role: "watch" });
   expect(watching?.role).toBe("watch");
   await setUpFor(f, ACCOUNT);
   const code = await f.tabCode();

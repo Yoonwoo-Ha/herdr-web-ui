@@ -9,13 +9,12 @@ import type { RelayDevice, RelayDeviceStore } from "../../packages/mux/relay-dev
 import type { RelayOffer } from "../../packages/mux/relay-offer.ts";
 import { openRelayChannel } from "../../packages/mux/relay-channel.ts";
 import { decodeFrame, FrameType } from "../../packages/mux/relay-mux.ts";
-import { clearRelayWinners, DIRECT_HEAD_START_MS, openRelayTransport } from "../web/src/lib/relay/transport.ts";
+import { DIRECT_HEAD_START_MS, openRelayTransport } from "../web/src/lib/relay/transport.ts";
 import type { RelayChannelOptions } from "../web/src/lib/relay/channel.ts";
 import { NETSIM_PROFILES, SimLink, SimRelay, type NetProfile, type SimSocket } from "./netsim.ts";
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
-  clearRelayWinners();
   for (const stop of cleanups.splice(0).reverse()) await stop();
 });
 
@@ -59,7 +58,7 @@ function makeDirectSim(fixture: ReturnType<typeof relayFixture>, identity: Retur
       }).then((channel) => {
         session = new RelaySession({
           channel, services: fixture.app.context.services, port: fixture.app.port, serverId: identity.server_id,
-          serverVersion: "0.5.16", minSupportedClient: "0.4.20", routingOverhead: 0, maxWireMessageBytes: 64 * 1024, noSasPairing: true,
+          serverVersion: "0.5.16", minSupportedClient: "0.4.20", routingOverhead: 0, maxWireMessageBytes: 64 * 1024,
         });
       }).catch(() => server.close());
       let session: RelaySession | undefined;
@@ -289,10 +288,9 @@ describe("netsim mobile and WAN transport profiles", () => {
     expect((await bounded(transport.fetch("/api/devices"))).status).toBe(200);
   });
 
-  it("CGNAT relay-only profile: adaptive relay-winner cache removes the 100 ms direct head start on subsequent opens", async () => {
+  it("CGNAT relay-only profile: blackholed direct falls back to relay after the fixed direct head start", async () => {
     const pc = await setupRelayPc(NETSIM_PROFILES.cgnatRelayOnly, false);
     const directUrl = "ws://10.0.0.7:7319";
-    const winners = new Set<string>();
     const blackholeDirect = makeDirectSim(pc.fixture, pc.identity, { ...NETSIM_PROFILES.lan, blackhole: true });
 
     const connect = async () => {
@@ -302,7 +300,7 @@ describe("netsim mobile and WAN transport profiles", () => {
       const directStarted = deferred<void>();
       const relayStarts: number[] = [];
       const opening = openRelayTransport(pc.offer, {
-        store, clock, relayWinners: winners,
+        store, clock,
         directSocket: () => {
           const socket = blackholeDirect();
           directStarted.resolve();
@@ -314,7 +312,7 @@ describe("netsim mobile and WAN transport profiles", () => {
         },
         socket: (url) => pc.simRelay.connect(url, NETSIM_PROFILES.cgnatRelayOnly, 7).socket,
       });
-      // Give either race policy enough virtual time to finish, then check when the relay actually started.
+      // Give the race enough virtual time to expire the direct head start, then check when the relay started.
       const transport = await bounded(Promise.all([
         opening,
         directStarted.promise.then(() => clock.advance(DIRECT_HEAD_START_MS)),
@@ -326,7 +324,6 @@ describe("netsim mobile and WAN transport profiles", () => {
     };
 
     expect(await connect()).toEqual([DIRECT_HEAD_START_MS]);
-    expect(winners.has(pc.offer.server_id)).toBe(true);
-    expect(await connect()).toEqual([0]);
+    expect(await connect()).toEqual([DIRECT_HEAD_START_MS]);
   });
 });

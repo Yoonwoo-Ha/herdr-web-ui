@@ -227,18 +227,6 @@ export async function enrollPc(options: {
   const others = options.others ?? [];
   const planned = (await options.store.get("enrolls"))?.[options.serverId];
   if (planned === undefined || planned.account !== options.account) return { finished: true, checked: 0, of: others.length, admitted: [] };
-  // An old introduction-only plan already finished enrollment. Do not replay it or send introductions.
-  if (planned.introduce !== undefined) {
-    await options.assertOwned?.();
-    await options.store.update("enrolls", (current) => {
-      if (current === undefined) return current;
-      const entry = current[options.serverId];
-      if (entry?.account !== options.account || entry.introduce === undefined) return current;
-      const { [options.serverId]: _retired, ...remaining } = current;
-      return Object.keys(remaining).length === 0 ? undefined : remaining;
-    });
-    return { finished: true, checked: 0, of: others.length, admitted: planned.introduce.keys };
-  }
   const answered: AccountPeer[] = [];
   const seen: PcAccountStatus[] = [];
   /** PCs that cannot say they read their whole mailbox (from before enrollments, or whose read failed): their removals are relayed, and no add goes */

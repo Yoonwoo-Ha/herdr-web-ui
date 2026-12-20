@@ -51,7 +51,6 @@ function makeSessionRoute(
     pairedDevice: null,
     requestIngress: () => "direct",
     ownWindow: permissions.ownWindow,
-    windowCredential: false,
     joinViewer: { ownWindow: permissions.ownWindow, since: undefined },
     tailscaleControl: false,
     authenticated: true,
@@ -60,7 +59,6 @@ function makeSessionRoute(
     actor: null,
     readOnly: permissions.readOnly,
     loginOwner: permissions.loginOwner,
-    vouchedPeerDevice: null,
   };
 }
 

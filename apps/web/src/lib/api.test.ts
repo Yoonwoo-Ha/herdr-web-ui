@@ -1,7 +1,7 @@
 import { afterEach, expect, it, jest } from "bun:test";
 import { MAX_ATTACHMENT_BYTES } from "../../../../packages/protocol/attachments.ts";
 import { NOTICE_VERSION } from "../../../../packages/protocol/telemetry-notice.ts";
-import { AttachmentTooLargeError, cancelUsageLogin, changeTelemetry, errorFrom, fetchAgentCatalog, fetchAgentKinds, fetchMovePlan, fetchPanePromptState, fetchTelemetry, movePaneBeside, addAddressPc, openAccountPc, requestRelay, securityNoticeSeen, swapPaneWith, uploadPaneImage, verifySourceBoot } from "./api.ts";
+import { AttachmentTooLargeError, cancelUsageLogin, changeTelemetry, errorFrom, fetchAgentCatalog, fetchAgentKinds, fetchMovePlan, fetchPanePromptState, fetchTelemetry, movePaneBeside, addAddressPc, requestRelay, swapPaneWith, uploadPaneImage, verifySourceBoot } from "./api.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { chatReadDeadlineMs } from "./chatReadDeadline.ts";
 import { movingHerdrFocusOn } from "./followFocus.ts";
@@ -244,23 +244,6 @@ it("posts the full safe telemetry snapshot and current notice version", async ()
   expect((body.settings as Record<string, unknown>).usageHiddenCount).toBe(1);
 });
 
-// an owner's action on its PCs: the server takes it only with the app's own header (machine-api.ts, updateRequestAllowed)
-it("tells a relay PC's server its notice was seen as an owner's action, naming the carrier, and says a refusal", async () => {
-  let requestUrl = "";
-  let requestInit: RequestInit | undefined;
-  globalThis.fetch = (async (url: string, init?: RequestInit) => {
-    requestUrl = url;
-    requestInit = init;
-    return new Response(null, { status: 204 });
-  }) as typeof fetch;
-  await securityNoticeSeen("account-pc1", "carrier-a");
-  const headers = new Headers(requestInit?.headers);
-  expect({ url: requestUrl, method: requestInit?.method, machine: headers.get("x-herdr-machine"), update: headers.get("x-herdr-update"), body: JSON.parse(String(requestInit?.body)) })
-    .toEqual({ url: "/api/machines/account-pc1/security-notice-seen", method: "POST", machine: "1", update: "1", body: { carrier: "carrier-a" } });
-  globalThis.fetch = (async (_url: string) => Response.json({ error: { code: "notice_not_saved", message: "Not kept" } }, { status: 503 })) as typeof fetch;
-  expect(await securityNoticeSeen("account-pc1", "carrier-a").catch((error: unknown) => error)).toMatchObject({ status: 503, code: "notice_not_saved" });
-});
-
 it("preserves telemetry API errors", async () => {
   globalThis.fetch = (async (_url: string) => Response.json({ error: { code: "telemetry_failed", message: "Could not save" } }, { status: 500 })) as typeof fetch;
 
@@ -426,17 +409,6 @@ it("offers Letta Code in the agent menus where it is installed, and from an olde
 it("names the actions this client words in each POST whose answer carries a PC row, with no query a managing POST refuses", async () => {
   const sent: { url: string; actions: unknown }[] = [];
   globalThis.fetch = (async (url: string, init?: RequestInit) => { sent.push({ url, actions: JSON.parse(String(init?.body)).actions }); return Response.json({ machine: { id: "pc" } }); }) as typeof fetch;
-  await openAccountPc({ server_id: "s".repeat(32), server_public_key: "k", relay: "wss://relay.example" }, "key", new AbortController().signal);
   await addAddressPc("https://desk.example", "123456");
-  expect(sent).toEqual([{ url: "/api/machines/relay/account/open", actions: [...MACHINE_ACTIONS] }, { url: "/api/machines/address", actions: [...MACHINE_ACTIONS] }]);
-});
-
-// DESIGN 2.3: only a press of Check again asks the server to try a PC it refused for a changed security offer
-it("says an open of a window PC was pressed only when it was", async () => {
-  const pressed: unknown[] = [];
-  globalThis.fetch = (async (_url: string, init?: RequestInit) => { pressed.push(JSON.parse(String(init?.body)).pressed); return Response.json({ machine: { id: "pc" } }); }) as typeof fetch;
-  const pc = { server_id: "s".repeat(32), server_public_key: "k", relay: "wss://relay.example" };
-  await openAccountPc(pc, "key", new AbortController().signal);
-  await openAccountPc(pc, "key", new AbortController().signal, undefined, true);
-  expect(pressed).toEqual([undefined, true]);
+  expect(sent).toEqual([{ url: "/api/machines/address", actions: [...MACHINE_ACTIONS] }]);
 });

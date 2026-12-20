@@ -147,7 +147,7 @@ test("the first account-key open reaches a listed PC before its first periodic m
   const observed = spyOn(RelaySession.prototype, "receive").mockImplementation(function (this: RelaySession, data) {
     if (data instanceof ArrayBuffer) {
       const { type } = decodeFrame(new Uint8Array(data));
-      if (type === FrameType.AUTH || type === FrameType.PAIR || type === FrameType.PAIR_REQUEST || type === FrameType.KEY_PROVE) authFrames.push(type);
+      if (type === FrameType.AUTH || type === FrameType.PAIR) authFrames.push(type);
     }
     receive.call(this, data);
   });
@@ -166,5 +166,5 @@ test("the first account-key open reaches a listed PC before its first periodic m
   expect(devices.accountOnly(deviceId)).toBe(true);
   expect(devices.sessionRow(deviceId)?.role).toBe("drive");
   expect(authFrames).toEqual([FrameType.AUTH]);
-  expect(screens.some(({ sheetJoin, state }) => sheetJoin != null || ["confirm", "compare", "code-entry", "code-looking", "code-compare"].includes(state.kind))).toBe(false);
+  expect(screens.some(({ state }) => state.kind === "confirm")).toBe(false);
 });

@@ -1,6 +1,4 @@
-import type { TailnetPcsOptions } from "../services/machines/tailnet-pcs.ts";
 import type { SshCandidatesOptions } from "../services/machines/ssh-candidates.ts";
-import type { RelaySocket } from "../../../packages/mux/relay-channel.ts";
 import type { HerdrMachineProfile } from "../services/machines/herdr-profiles.ts";
 import type { LanHttpsConfig } from "../services/access/lan-https.ts";
 import type { TailnetIdentitySource } from "../services/access/tailscale.ts";
@@ -79,8 +77,6 @@ export type ServerOptions = {
   portal?: PortalService | undefined;
   relay?: RelayService | (() => RelayService);
   accountService?: { url: string; fetch?: (request: Request) => Promise<Response> };
-  /** the desktop app's per-launch secret for its own window; unset, OVIS_WINDOW_SECRET (packages/protocol/machines.ts) */
-  windowSecret?: string;
   telemetry?: Telemetry;
   usage?: UsageService;
   peerUsageSync?: PeerUsageSync;
@@ -91,12 +87,9 @@ export type ServerOptions = {
   usageLogin?: UsageLoginService;
   voice?: VoiceService;
   machines?: boolean;
-  relayPcSocket?: (url: string) => RelaySocket;
-  relayPcDirectSocket?: (url: string) => RelaySocket;
   pcUpdateTimings?: { pollMs?: number; startMs?: number; checkMs?: number; offerMs?: number };
   /** how long this PC, added to an account over SSH, waits for its relay to come online before it answers (30 s) */
   accountAddRelayMs?: number;
-  tailnetPcs?: TailnetPcsOptions;
   sshCandidates?: SshCandidatesOptions;
   /** a bridge this app starts on a PC (apps/host/remote-entry.ts): its token is the credential its connection server holds, and no browser reaches it, so its snapshots go whole (#2160) */
   bridgeOnly?: boolean;
@@ -127,14 +120,10 @@ export type ServerOptions = {
   /** accept plain-http loopback push endpoints (apps/host/services/notify/push-payload.ts); only tests delivering to push.fake.ts set it */
   pushLoopbackHttp?: boolean;
   desktopActivity?: boolean;
-  /** Step 2 defaults to on unless OVIS_ACCOUNT_OPENS_ALL=0; screen proof (apps/host/account/local-confirm.ts) exists only with it. */
+  /** Step 2 defaults to on unless OVIS_ACCOUNT_OPENS_ALL=0. */
   accountOpensAll?: boolean;
   /** the platform the key confirm is decided by; tests name another than this machine's */
   platform?: NodeJS.Platform;
-  /** the desktop app's end of the desktop-owner channel (`takeDesktopOwnerFd`); used only with `accountOpensAll` */
-  desktopOwner?: { input: ReadableStream<Uint8Array>; write(line: string): void };
-  /** opens the local confirm page on this PC's desktop (openOnDesktop); tests name another */
-  openBrowser?: (url: string) => boolean | Promise<boolean>;
   backgroundWait?: { grace: number; limit: number };
   statusNow?: () => number;
   herdrIdentity?: () => string | null;

@@ -1,9 +1,9 @@
 /**
  * The words of the `ovis` command line (docs/guide.md#in-a-terminal): its help, which flags each command takes, and the
  * public names it is typed with, each rewritten to the one every release speaks before anything runs. A release from
- * before `login`, `approve` and `pair --relay` knows them as `link`, `pair --approve` and `link --code`, and a launcher
- * or checkout hands `link` on by that name (apps/cli/plugin-runtime.ts, install.sh's launcher), so those stay the
- * internal names. Nothing here reads a file or the network.
+ * before `login` knows it as `link`, and a launcher or checkout hands `link` on by that name
+ * (apps/cli/plugin-runtime.ts, install.sh's launcher), so that stays the internal name. Nothing here reads a file or
+ * the network.
  */
 
 import { mcpHelp } from "./mcp-server.ts";
@@ -39,17 +39,14 @@ interface Spec {
 const LOGIN: Spec = {
   command: "link",
   summary: "Add this PC to your Ovis account (also: add)",
-  usage: "ovis login [--no-browser] [--account <id>] [--qr [--print]] [--approve] [--github | --google]",
+  usage: "ovis login [--no-browser] [--account <id>] [--github | --google]",
   flags: [
     ["--no-browser", "Show the address and code to type instead of opening a browser (the default without a desktop)"],
     ["--account <id>", "Your account's id (ovis status on a PC in it, or Manage account): needed outside a terminal"],
-    ["--qr", "After signing in, show a QR code for a device of your account to scan, instead of waiting for Add"],
-    ["--print", "With --qr: write the QR code even where the output is not a terminal"],
-    ["--approve", "After signing in, approve here the device that adds this PC, comparing six digits"],
     ["--github, --google", "Sign in at GitHub's or Google's own device page"],
   ],
-  // `link --code` is `pair --relay`; `--device-auth` is codex's name for --no-browser
-  hidden: ["--github", "--google", "--code", "--device-auth"],
+  // `--device-auth` is codex's name for --no-browser
+  hidden: ["--github", "--google", "--device-auth"],
   more: "Sign in with a code, confirm the account (type yes, or name it with --account), then press Add for this PC in Ovis\non your phone or another device signed in to that account: this PC joins it. The sign-in ends with the command;\nnothing of it is kept on this PC.",
 };
 
@@ -67,13 +64,7 @@ const SPECS: Readonly<Record<string, Spec>> = {
     command: "pair",
     summary: "Pair one device with a one-time code and QR code (no account)",
     usage: "ovis pair [--relay]",
-    flags: [["--relay", "A code and the relay QR code, renewed until Ctrl+C"]],
-    hidden: ["--approve"],
-  },
-  approve: {
-    command: "pair", prefix: ["--approve"],
-    summary: "Approve or decline devices that wait to pair with this PC",
-    usage: "ovis approve",
+    flags: [["--relay", "The relay QR code and link, renewed until Ctrl+C"]],
   },
   phone: {
     command: "phone",
@@ -128,7 +119,7 @@ const SPECS: Readonly<Record<string, Spec>> = {
 };
 
 const GROUPS: readonly (readonly [string, readonly string[]])[] = [
-  ["Connect", ["login", "logout", "pair", "approve", "phone"]],
+  ["Connect", ["login", "logout", "pair", "phone"]],
   ["Run", ["status", "start", "stop", "audit", "tui"]],
   ["Tools", ["sdk", "mcp", "skill"]],
 ];
@@ -207,10 +198,6 @@ export function parseCommand(words: readonly string[], context: CliContext): Par
   const stray = plain.find((arg) => !known.has(arg));
   if (stray !== undefined) {
     return { kind: "bad", text: `ovis ${word}: ${stray.startsWith("-") ? "unknown flag" : "unexpected argument"} ${stray}\nRun ovis ${word} --help for what it takes.\n` };
-  }
-  if (spec.command === "pair" && rest.includes("--relay")) {
-    if (rest.includes("--approve")) return { kind: "bad", text: `ovis ${word}: --relay and --approve do not go together\n` };
-    return { kind: "run", command: "link", args: ["--code"] };
   }
   return { kind: "run", command: spec.command, args: [...spec.prefix ?? [], ...rest] };
 }

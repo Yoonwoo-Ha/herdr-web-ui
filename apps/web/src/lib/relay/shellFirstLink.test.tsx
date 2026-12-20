@@ -62,8 +62,6 @@ describe("the admission before a first link", () => {
     readonly member?: boolean;
     /** the PC's own page opens the saved pairing: no offer, no code, no confirm */
     readonly reopen?: boolean;
-    /** the offer carries no code: a local pairing by comparing digits */
-    readonly codeless?: boolean;
     /** the PC is in the account already, with this device's new row not linked yet */
     readonly pcIn?: boolean;
     /** the account service never answers the admission, and ends it only when its signal aborts */
@@ -74,6 +72,8 @@ describe("the admission before a first link", () => {
     readonly forgetAtRestore?: boolean;
     /** another tab saves a newer pairing of this PC just as the older record is about to be written back */
     readonly replaceAtRestore?: boolean;
+    /** another tab promotes a new public key under the same device ID just as the older record is about to be written back */
+    readonly promoteAtRestore?: boolean;
     /** the store cannot write the older record back (its write fails), where nothing else changed the record meanwhile */
     readonly failAtRestore?: boolean;
     /** another tab saves a newer pairing of this PC just as this tab begins to forget it */
@@ -108,15 +108,13 @@ describe("the admission before a first link", () => {
     readonly holdMarkedRead?: boolean;
     /** the first link waits until the test releases it */
     readonly holdFirstLink?: boolean;
-    /** the code was typed on this device and compared there (codeMatch), not scanned */
-    readonly typedCode?: boolean;
     /** another tab signs in to another account the moment the PC admits the pairing */
     readonly switchAtPair?: boolean;
   }
 
   async function pairing(options: Options = {}) {
     const identity = generateKeyPair();
-    const offer = { v: 1 as const, server_id: deriveServerId(identity.publicKey), server_public_key: exportPublicKey(identity.publicKey), relay: "wss://relay.ovis.sh", name: "Desk", ...(options.codeless ? {} : { code: "123456" }), ...(options.mark ? { admission: 1 as const } : {}) };
+    const offer = { v: 1 as const, server_id: deriveServerId(identity.publicKey), server_public_key: exportPublicKey(identity.publicKey), relay: "wss://relay.ovis.sh", name: "Desk", code: "123456", ...(options.mark ? { admission: 1 as const } : {}) };
     const accountStore = memoryAccountStore();
     const sessionOf = (account: string) => ({ service: "https://account.ovis.sh", account, provider: "github" as const, access_token: `access-${account}`, refresh_token: `refresh-${account}`, expires_at: Date.now() + 3_600_000 });
     if (!options.signedOut) await accountStore.set("session", sessionOf("acct-test"));
@@ -148,13 +146,17 @@ describe("the admission before a first link", () => {
       },
       list: async () => [...devices.values()],
       remove: async (id) => { replaceFirst(id); devices.delete(id); changed(); },
-      removeRow: async (id, row) => { replaceFirst(id); if (devices.get(id)?.device_id !== row) return false; devices.delete(id); changed(); return true; },
+      removeRow: async (id, row, publicSpki) => { replaceFirst(id); const current = devices.get(id); if (current?.device_id !== row || (publicSpki !== undefined && current.public_spki !== publicSpki)) return false; devices.delete(id); changed(); return true; },
       update: async (id, change) => {
-        // the write that would put the older record back: another tab's Forget, or newer pairing, commits just before it
-        if ((options.forgetAtRestore || options.replaceAtRestore) && devices.get(id)?.device_id === NEWER_ID) {
+        // the write that would put the older record back: another tab's Forget, newer pairing, or same-ID key promotion commits just before it
+        if ((options.forgetAtRestore || options.replaceAtRestore || options.promoteAtRestore) && devices.get(id)?.device_id === NEWER_ID) {
           let next: RelayDevice | undefined;
           try { next = change(devices.get(id)); } catch { next = undefined; }
-          if (next?.device_id === OLDER_ID) { if (options.forgetAtRestore) devices.delete(id); else devices.set(id, newer); }
+          if (next?.device_id === OLDER_ID) {
+            if (options.forgetAtRestore) devices.delete(id);
+            else if (options.promoteAtRestore) devices.set(id, { ...devices.get(id)!, public_spki: "promoted-key-spki" });
+            else devices.set(id, newer);
+          }
         }
         if (options.failAtRestore && devices.get(id)?.device_id === NEWER_ID) {
           let next: RelayDevice | undefined;
@@ -189,9 +191,11 @@ describe("the admission before a first link", () => {
       closed = false;
       /** the row the PC admitted this session as */
       row: string | null | undefined;
+      rowKey: string | undefined;
       override close() { this.closed = true; super.close(); changed(); }
       override get server() { return { version: options.pcVersion ?? "1.0.0", relayProtocol: RELAY_PROTOCOL, features: [ACCOUNT_FEATURE] }; }
       override get deviceId() { return this.row; }
+      override get deviceKey() { return this.rowKey; }
       override async renew() {}
       override async fetch(path: string, init?: RequestInit) {
         if (path === "/api/account/link" && options.holdFirstLink && linksHeld++ === 0) { linkHeld.resolve(); await linkRelease.promise; }
@@ -225,7 +229,7 @@ describe("the admission before a first link", () => {
     };
     const current = (): RelayShellProps => { if (!props) throw new TypeError("Shell not rendered"); return props; };
     const listedPc = { server_id: offer.server_id, label: "Desk", added_at: "2026-11-01T00:00:00Z", last_seen_at: null };
-    if (options.typedConfirmed || options.typedCode) setShellRoute({ handoff: await prepareHandoff(accountStore, offer, { ...(options.typedConfirmed ? { confirmed: true } : {}), ...(options.typedCode ? { codeTyped: true } : {}) }) });
+    if (options.typedConfirmed) setShellRoute({ handoff: await prepareHandoff(accountStore, offer, { confirmed: true }) });
     // the tab's memory of the reloads it made for a newer PC (skew.ts reloadOnce)
     if (options.pcVersion !== undefined) (window as unknown as { sessionStorage: Storage }).sessionStorage = sessionStorage;
     await mountRelayShell({
@@ -276,16 +280,11 @@ describe("the admission before a first link", () => {
         opens++;
         // as a transport does, an attempt that ended opens nothing
         transportOptions.signal?.throwIfAborted();
-        if (options.codeless && !devices.has(offer.server_id) && transportOptions.compare) {
-          await transportOptions.compare("123456");
-          events.push("pair");
-          devices.set(offer.server_id, { ...older, device_id: NEWER_ID });
-        }
         if (opening.code !== undefined) { events.push("pair"); devices.set(offer.server_id, { ...older, device_id: NEWER_ID }); if (options.switchAtPair) await accountStore.set("session", sessionOf("acct-other")); }
         else if (ended !== undefined && devices.get(offer.server_id)?.device_id === ended) throw new MuxProtocolError("auth_failed", "the PC ended this row");
         else devices.set(offer.server_id, devices.get(offer.server_id) ?? older);
         if (transportOptions.onFatal) fatal.push(transportOptions.onFatal);
-        const transport = new Admitted(offer); transport.row = devices.get(offer.server_id)?.device_id;
+        const transport = new Admitted(offer); transport.row = devices.get(offer.server_id)?.device_id; transport.rowKey = devices.get(offer.server_id)?.public_spki;
         if (options.replaceAfterPair && opening.code !== undefined) devices.set(offer.server_id, newer);
         transports.push(transport); opened.push(transport); changed(); return transport;
       },
@@ -351,14 +350,6 @@ describe("the admission before a first link", () => {
       expect(readSeenPcs("acct-test").pcs[endpointOf(run.offer)]?.how).toBe("paired");
     });
 
-    it("a code typed on this device and compared here: paired, never added", async () => {
-      const run = await pairing({ mark: true, listed: true, typedConfirmed: true, typedCode: true });
-      run.admissionGate.resolve();
-      await until(() => run.apps() === 1 && run.sent.length === 1);
-      await until(() => readSeenPcs("acct-test").pcs[endpointOf(run.offer)] !== undefined);
-      expect(readSeenPcs("acct-test").pcs[endpointOf(run.offer)]?.how).toBe("paired");
-    });
-
     it("goes to the account the pairing was confirmed for, though another tab signed in as someone else since", async () => {
       const run = await pairing({ mark: true, listed: true, switchAtPair: true });
       run.admissionGate.resolve();
@@ -407,17 +398,6 @@ describe("the admission before a first link", () => {
       expect(run.pcEvents()).toEqual(["pair", "link"]);
     });
   }
-
-  it("without a code, compares digits on the PC and links without asking other devices to approve", async () => {
-    const run = await pairing({ codeless: true, listed: true });
-    await until(() => run.current().state.kind === "compare");
-    expect(run.current().state).toMatchObject({ kind: "compare", digits: "123456", confirmed: false });
-    expect(run.pcEvents()).toEqual([]);
-    run.current().onMatch();
-    await until(() => run.apps() === 1 && run.sent.length === 1);
-    expect(run.posted).toEqual([]);
-    expect(run.pcEvents()).toEqual(["pair", "link"]);
-  });
 
   it("with the mark, stops when the stored sign-in changed since the press: nothing is posted under the other", async () => {
     const run = await pairing({ mark: true, listed: true, hold: true });
@@ -756,6 +736,15 @@ describe("the admission before a first link", () => {
     run.admissionGate.resolve();
     await until(() => run.current().state.kind === "failed");
     expect((await run.store.get(run.offer.server_id))?.device_id).toBe(REPLACED_ID);
+  });
+
+  it("keeps a concurrently promoted key under the same device ID when a marked re-pair would restore its older record", async () => {
+    const run = await pairing({ mark: true, saved: true, listed: true, endRowBeforeAnswer: true, promoteAtRestore: true, links: [() => Response.json({ error: { code: "unverified_device" } }, { status: 403 })] });
+    run.admissionGate.resolve();
+    await until(() => run.current().state.kind === "failed");
+    const kept = await run.store.get(run.offer.server_id);
+    expect(kept?.device_id).toBe(NEWER_ID);
+    expect(kept?.public_spki).toBe("promoted-key-spki");
   });
 
   it("keeps a newer pairing another tab saved right after the PAIR when the refused row's record is forgotten: the row is the one the PC admitted", async () => {

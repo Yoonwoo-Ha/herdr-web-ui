@@ -35,13 +35,11 @@ export interface RouteRequest extends Pick<PermissionManager, "access" | "ownWin
   readonly client: string | null;
   readonly pairedDevice: DeviceMatch | null;
   readonly requestIngress: (portalShape: boolean) => ObservedIngress;
-  readonly windowCredential: boolean;
   readonly joinViewer: JoinViewer;
   readonly tailscaleControl: boolean;
   readonly authenticated: boolean;
   readonly profileRoster: boolean;
   readonly engineRefusal: string | null | undefined;
-  readonly vouchedPeerDevice: DeviceMatch | null;
   /** who the remote action log names for this request; null for the owner at this PC's own screen */
   readonly actor: AuditActor | null;
 }

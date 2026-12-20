@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 /**
@@ -67,7 +67,7 @@ function citationProblems(file: string, text: string, tree: Tree): string[] {
   return problems;
 }
 
-const tracked = git("ls-files", "-z");
+const tracked = git("ls-files", "-z").filter((file) => existsSync(join(repo, file)));
 const trackedSet = new Set(tracked);
 const read = new Map<string, ReadonlySet<string>>();
 const tree: Tree = {

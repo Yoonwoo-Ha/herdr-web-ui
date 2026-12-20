@@ -1,6 +1,5 @@
 import type { WebSocketHandler } from "bun";
 import { ACCOUNT_OPENS_ALL_CAPABILITY, accountOpensAll, OVIS_ACCOUNT_OPENS_ALL } from "../../../packages/protocol/account-devices-api.ts";
-import { refuseBlock } from "../account/block-receipt.ts";
 import type { ClientMessage, ClientRole, ServerFeature, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { ConnectionDiagnostics } from "../platform/connection-diagnostics.ts";
 import { faultOf, HerdrError, type HerdrFailureView, LARGE_REPLY_BYTES } from "../herdr/client.ts";
@@ -222,14 +221,6 @@ export function createSocket({ typingLease = () => false, clients, present, stop
         }
         // JSON that is no object (null, a list, a number) is a frame of no known type: nothing to do
         if (typeof message !== "object" || message === null || Array.isArray(message)) return;
-        // an older app's acknowledgement of a notice: this PC keeps no notices, so it decides and records nothing
-        if (message.type === "notice-seen") return;
-        if (message.type === "notice-answer") {
-          // An older app may acknowledge a retired notification. Only Not me needs a final named receipt.
-          if (typeof message.id !== "string" || message.answer !== "not_me" || !Array.isArray(message.blocks) || message.blocks.length > 2) return;
-          send(client, { type: "notice-answer-result", id: message.id, receipts: message.blocks.map(refuseBlock) });
-          return;
-        }
         try {
           const frame = typeof message.type === "string" && Object.hasOwn(handlers, message.type)
             ? handlers[message.type as keyof FrameHandlers] as (client: Client, message: ClientMessage) => void | Promise<void> : undefined;

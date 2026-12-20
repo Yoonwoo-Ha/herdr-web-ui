@@ -75,20 +75,20 @@ it("words a Tailscale-held SSH PC for a client that names no actions as the reco
   } finally { abort.abort(); await server.stop(); rmSync(stateDir, { recursive: true, force: true }); }
 });
 
-it("words the PC row a POST answers with (address, relay, tailnet) as the body's actions name, as the roster reads do", async () => {
+it("words the PC row a POST answers with (address) as the body's actions name, as the roster reads do", async () => {
   const stateDir = mkdtempSync(join(tmpdir(), "ovis-machine-actions-post-"));
   const server = createServer({ port: 0, hostname: "127.0.0.1", stateDir, token: "test-token", tailscaleOwner: null });
   const base = `http://127.0.0.1:${server.port}`;
   try {
     const manager = server.context.services.core.machines!;
-    Object.assign(manager, { addAddress: async () => held, addRelay: async () => held, addTailnet: async () => held });
+    Object.assign(manager, { addAddress: async () => held });
     const post = async (path: string, body: Record<string, unknown>) => {
       const response = await fetch(base + path, { method: "POST", body: JSON.stringify(body),
         headers: { ...headers, origin: base, "content-type": "application/json", "x-herdr-machine": "1", "x-herdr-update": "1" } });
       expect(response.status).toBe(201);
       return shape(((await response.json()) as { machine: Machine }).machine);
     };
-    const routes: [string, Record<string, unknown>][] = [["/api/machines/address", { address: "https://desk.example", code: "123456" }], ["/api/machines/relay", { link: "ovis://pair" }], ["/api/machines/tailnet", { url: "https://desk.example" }]];
+    const routes: [string, Record<string, unknown>][] = [["/api/machines/address", { address: "https://desk.example", code: "123456" }]];
     const answers: Record<string, unknown> = {};
     for (const [path, body] of routes) {
       answers[path] = { old: await post(path, body), empty: await post(path, { ...body, actions: [] }), ours: await post(path, { ...body, actions: MACHINE_ACTIONS }) };

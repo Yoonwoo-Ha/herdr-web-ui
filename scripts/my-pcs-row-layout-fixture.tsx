@@ -10,7 +10,7 @@ import "../apps/web/src/fonts/fonts.css";
 import "../apps/web/src/styles.css";
 // the shell's own sheet first, then what its screens bring, as the hosted page loads them
 import "../apps/web/src/components/RelayShell.tsx";
-import { AccountlessRelayPanel, AddPcTabs, MyPcs, type CodeWays } from "../apps/web/src/components/ConnectStart.tsx";
+import { AccountlessRelayPanel, AddPcTabs, MyPcs } from "../apps/web/src/components/ConnectStart.tsx";
 import { keepOpenFailure } from "../apps/web/src/lib/relay/keptPcFacts.ts";
 import type { PcStatus } from "../apps/web/src/lib/relay/pcStatus.ts";
 import { REMOVED_PCS_KEY } from "../apps/web/src/lib/relay/removedPcs.ts";
@@ -37,7 +37,6 @@ for (const pc of pcs) if (pc.failed) keepOpenFailure(pc.id, "pc-unresponsive");
 localStorage.setItem(REMOVED_PCS_KEY, JSON.stringify([{ server_id: id("d5a6"), account: null, why: "revoked", at: 0, name: "Old desk" }]));
 
 const phone = { pcs: [], recent: [], current: null, sshPort: null, read: true, reread: noop };
-const code: CodeWays = { closed: 0, start: noop, submit: noop, cancel: noop, state: { active: false, looking: false, failure: null } };
 
 function Fixture() {
   // RelayShell's WIDE_QUERY: past it the list stands beside Add PC
@@ -48,7 +47,7 @@ function Fixture() {
         <div className={desk ? "connect-panes connect-desk flex min-h-0 flex-1 flex-col min-[1024px]:grid min-[1024px]:grid-cols-[minmax(0,1fr)_var(--relay-signin-w)] min-[1024px]:grid-rows-[minmax(0,1fr)] min-[1024px]:items-start min-[1024px]:gap-8" : "connect-panes flex min-h-0 flex-1 flex-col"}>
           <MyPcs devices={pcs.map((pc) => ({ server_id: pc.id, name: pc.name, outdated: false }))} checked={new Map(pcs.map((pc) => [pc.id, pc.found]))}
             phone={phone} wide={desk} onCheckPc={noop} onAdd={desk ? undefined : noop} />
-          <AddPcTabs title="Add PC" relay={<AccountlessRelayPanel code={code} />} way="relay" onWay={noop} layout={desk ? "side" : "page"} hidden={!desk} />
+          <AddPcTabs title="Add PC" relay={<AccountlessRelayPanel />} way="relay" onWay={noop} layout={desk ? "side" : "page"} hidden={!desk} />
         </div>
       </div>
     </main>

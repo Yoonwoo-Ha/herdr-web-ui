@@ -26,11 +26,11 @@ export const MACHINE_DIRECT_CARRIER_ENABLED = false;
 export class MachineProfileError extends Error {}
 
 /**
- * The profile makes a pairing code only for an account (POST /api/relay/offer and POST /api/relay/code with
- * `x-ovis-expect-account`), for every caller: a device that pairs with any other code would be on this machine in no
- * account. Refused by RelayService.offer and pairCode, and by apps/host/relay/routes.ts before the relay's state is read,
- * so nothing is made and the code pending stays as it was, whatever that state. POST /api/devices/pair/start is one of the routes
- * the profile refuses (machineRouteRestricted).
+ * The profile makes a pairing code only for an account (POST /api/relay/offer with `x-ovis-expect-account`), for
+ * every caller: a device that pairs with any other code would be on this machine in no account. Refused by
+ * RelayService.offer and by apps/host/relay/routes.ts before the relay's state is read, so nothing is made and the
+ * code pending stays as it was, whatever that state. POST /api/devices/pair/start is one of the routes the profile
+ * refuses (machineRouteRestricted).
  */
 export class MachineCodeForAccountError extends Error {
   readonly code = "machine_profile";

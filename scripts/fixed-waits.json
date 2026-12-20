@@ -30,7 +30,6 @@
   "apps/host/agents/pi/pi-delivery.ts": 1,
   "apps/host/pty/host.test.ts": 1,
   "apps/host/pty/session.test.ts": 1,
-  "apps/host/services/machines/relay-pc.contract.test.ts": 1,
   "apps/host/services/machines/runtime-move-wait.contract.test.ts": 1,
   "apps/host/panes/session-history.test.ts": 1,
   "apps/host/agents/common/shell-agent.ts": 1,

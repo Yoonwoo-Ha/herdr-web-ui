@@ -73,7 +73,8 @@ const warnedFrameAncestors = new Set<string>();
 /** The policy for a request from `origin` (requestOrigin): its host's other ports may be framed. */
 export function contentSecurityPolicy(origin?: string, options?: { allowFrameAncestors?: boolean }): string {
   const account = accountServiceOrigin(process.env["OVIS_ACCOUNT_SERVICE_URL"] ?? DEFAULT_ACCOUNT_SERVICE);
-  const relays = account === null ? "" : browserRelays();
+  // Browser-direct multi-PC (OtherPcs) also opens migrated/saved relay pairings when the account service is off.
+  const relays = browserRelays();
   const rawAncestors = options?.allowFrameAncestors === false ? "" : (process.env["OVIS_FRAME_ANCESTORS"] ?? "");
   const key = `${origin ?? ""}\0${account ?? ""}\0${relays}\0${rawAncestors}`;
   const cached = cspCache.get(key);
@@ -92,8 +93,14 @@ export function contentSecurityPolicy(origin?: string, options?: { allowFrameAnc
     console.warn("Ignoring invalid OVIS_FRAME_ANCESTORS; keeping frame-ancestors 'none'. Expected whitespace-separated https:// origins with no wildcards or paths.");
   }
   const policy = CSP_DIRECTIVES.map((directive) => {
-    if (directive === "frame-src 'self'" && frameable) return `frame-src 'self' http://${host}:* https://${host}:*`;
-    if (directive === "connect-src 'self'" && account !== null) return `connect-src 'self' ${account} ${relays}`;
+    if (directive === "frame-src 'self'") {
+      const extras = [frameable ? `http://${host}:* https://${host}:*` : "", account !== null ? "blob:" : ""].filter(Boolean);
+      return extras.length > 0 ? `frame-src 'self' ${extras.join(" ")}` : directive;
+    }
+    if (directive === "connect-src 'self'") {
+      const extras = [account ?? "", relays].filter(Boolean);
+      return extras.length > 0 ? `connect-src 'self' ${extras.join(" ")}` : directive;
+    }
     if (directive === "media-src 'self'" && account !== null) return "media-src 'self' blob:";
     if (directive === "frame-ancestors 'none'" && ancestors.origins.length > 0) return `frame-ancestors 'self' ${ancestors.origins.join(" ")}`;
     return directive;

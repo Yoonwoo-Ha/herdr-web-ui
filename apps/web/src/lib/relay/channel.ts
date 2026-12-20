@@ -5,7 +5,7 @@ import { thisDeviceKind } from "../phone.ts";
 import { indexedDeviceStore } from "./device.ts";
 import type { RelayDeviceStore } from "./device.ts";
 
-export { ADMISSION_MS, ASSIGNMENT_MS, PC_ANSWER_MS, RelayAdmissionTimeoutError, RelayNewSessionsRefusedError, RelayOverCapError, RelayPcOfflineError, RelayRefusedError, RelayUnreachableError, SecurityOfferChangedError, UnsafeRelayDestinationError } from "../../../../../packages/mux/relay-channel.ts";
+export { ADMISSION_MS, ASSIGNMENT_MS, PC_ANSWER_MS, RelayAdmissionTimeoutError, RelayNewSessionsRefusedError, RelayPcOfflineError, RelayRefusedError, RelayUnreachableError, SecurityOfferChangedError, UnsafeRelayDestinationError } from "../../../../../packages/mux/relay-channel.ts";
 export type { RelayChannel, RelayServerInfo, RelaySocket } from "../../../../../packages/mux/relay-channel.ts";
 
 /** In the hosted app a PC's key is kept in this browser's IndexedDB unless another store is given. */

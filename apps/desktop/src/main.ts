@@ -4,7 +4,6 @@ import { accessSync, appendFileSync, constants, existsSync, mkdirSync, readFileS
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { randomBytes } from "node:crypto";
 import { readSaved } from "../../../packages/protocol/desktop-command-listener.ts";
 import { isFile, processStartSync } from "../../../packages/protocol/desktop-process.ts";
 import { choosePort, coreEnv, endLeftover, layout, openLog, portFree, processCommand, repairCore, serverEnv, settleLaunch, startAppCore, startServer, stopServer, writeSaved, type RunningServer } from "./children.ts";
@@ -18,7 +17,7 @@ import { desktopLocale, desktopText } from "./text.ts";
 import { desktopAppIconPath, desktopIconPath, desktopIconTone, isTemplateTrayIcon, latestRefresh, parseWindowsSystemLightTheme, trayIconSize, type DesktopIconTone } from "./desktopIcon.ts";
 import { hideWindow, windowClosePolicy } from "./windowClose.ts";
 import { rendererGone } from "./rendererGone.ts";
-import { desktopRelays, onPcPage, serverFrame, serverRequest, widenedHeaders } from "./relayPages.ts";
+import { desktopRelays, serverFrame, widenedHeaders } from "./relayPages.ts";
 import { argvLinkQuery, LINK_SCHEME, openLinkQuery, tellsLink } from "./openLink.ts";
 import { openOutside, opensOutside } from "./openOutside.ts";
 import { choosableLinkBrowser, findBrowsers, linkBrowserChoices, readLinkBrowser, webAddress, writeLinkBrowser, type FoundBrowsers, type LinkBrowser } from "./browsers.ts";
@@ -27,7 +26,6 @@ import { commandState, installCommand, READ_TERMINAL_PATH, readMacShellPath, SHE
 import { readStagingProfile } from "./stagingProfile.ts";
 import { APP_SESSION, APP_SESSION_FILE, SHARED_SESSION } from "../../../packages/hc/app-session.ts";
 import { chosenSession, probeCore, sessionState, switchSession, type Choice, type SwitchResult } from "./coreSession.ts";
-import { WINDOW_SECRET_HEADER } from "../../../packages/protocol/machines.ts";
 
 type StepState = "pending" | "ok" | "failed";
 /** a failed start as the connection screen draws it: its coded cause and action, in the app's words (startFailure.ts) */
@@ -163,8 +161,6 @@ let text = desktopText("en");
 let pendingLink: string | null = null;
 
 const accountService = accountServiceOf(process.env);
-/** made for this launch: the server is told it (serverEnv) and this app's own windows send it (markOwnWindow) */
-const windowSecret = randomBytes(32).toString("base64url");
 /** the `ovis` command (terminalCommand.ts): written on each start, linked onto the PATH from Settings → About */
 const commandDir = join(app.getPath("userData"), "cli");
 let commandLauncher: string | null = null;
@@ -442,7 +438,7 @@ async function launchOnce(session?: Choice): Promise<void> {
     const path = await startupPath;
     const port = await choosePort(saved.port);
     try {
-      const env = await serverEnv(process.env, { hc, stateDir, port, session: chosen, appSessionFile: join(app.getPath("userData"), APP_SESSION_FILE), terminalPath: async () => path, windowSecret, ...(commandLauncher === null ? {} : { commandDir }) });
+      const env = await serverEnv(process.env, { hc, stateDir, port, session: chosen, appSessionFile: join(app.getPath("userData"), APP_SESSION_FILE), terminalPath: async () => path, ...(commandLauncher === null ? {} : { commandDir }) });
       if (quitting) return;
       // recorded as soon as it runs, so a crash of the app before it listens still leaves its pid behind
       const running = await startServer(programs, { ...env, OVIS_DESKTOP_COMMAND_RECORD: savedPath }, log, 60_000, (child) => {
@@ -537,10 +533,6 @@ function createWindow(): void {
     event.preventDefault();
     cancelHide?.();
     cancelHide = window ? hideWindow(window, process.platform) : null;
-    // another PC of the account is reached only while the window is open: its page goes, and its relay session with it,
-    // also one still loading (a PC chosen just before the close), whose load the app's own page replaces
-    const pcPage = (url: string | null): boolean => url !== null && onPcPage(url, serverOrigin());
-    if (server && window && (pcPage(window.webContents.getURL()) || pcPage(loadingTo))) void window.loadURL(server.url).catch((error: unknown) => console.error(`Opening ${server?.url} failed: ${message(error)}`));
   });
   window.on("closed", () => { window = null; cancelHide = null; });
   guard(window.webContents);
@@ -728,20 +720,6 @@ function admitRelays(): void {
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     if (!ours(details.url) || details.responseHeaders === undefined) { callback({}); return; }
     callback({ responseHeaders: widenedHeaders(details.responseHeaders, relays) });
-  });
-}
-
-/**
- * The server's own pages in this app's windows send the launch's secret with each request and socket to that server, so
- * it can tell them from any other program on this PC that reaches its loopback address: only they may open, sign for
- * and drive the account PCs the window opened (docs/account.md "The desktop app opens a saved relay pairing immediately"). Never to another address, and never
- * from a file the server shows at its address (an opaque origin).
- */
-function markOwnWindow(): void {
-  session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
-    // the page's /ws too: without the header its live roster would leave the PCs the window opened out
-    if (!serverRequest(details.url, serverOrigin()) || !serverPage(details.frame)) { callback({}); return; }
-    callback({ requestHeaders: { ...details.requestHeaders, [WINDOW_SECRET_HEADER]: windowSecret } });
   });
 }
 
@@ -1185,7 +1163,6 @@ if (!app.requestSingleInstanceLock()) {
     if (savedLinkBrowser) void browsers();
     allowPermissions();
     admitRelays();
-    markOwnWindow();
     iconTone = desktopIconTone({ platform: process.platform, systemLightTheme: null, shouldUseDarkColors: nativeTheme.shouldUseDarkColors });
     createMenu();
     createWindow();

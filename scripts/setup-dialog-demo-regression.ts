@@ -505,7 +505,7 @@ try {
       await side.locator(".setup-relay-tight .qr").waitFor();
       await fits(page, "the QR code to connect from anywhere");
       await side.getByRole("button", { name: "Other ways" }).click();
-      await side.getByRole("button", { name: "Show a code to type" }).waitFor();
+      await side.getByRole("button", { name: "Copy link" }).waitFor();
       await fits(page, "the other ways");
       await side.getByRole("button", { name: "Back to QR" }).click();
       await tab(side, /Tailscale/);

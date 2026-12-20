@@ -54,20 +54,13 @@ test("round-trips every mux frame type, including from offset byte views", () =>
       { ...session, type: FrameType.HELLO, payload: { protocol, versions: [value.feature], features, required_features: alternate ? features : [] } },
       { ...session, type: FrameType.WELCOME, payload: { protocol, version: 1, features, limits: LIMITS_V1, nonce, server_version: message, min_supported_client: "0.4.21", relay_protocol: value.feature } },
       { ...session, type: FrameType.AUTH, payload: { scheme: "device-key", device_id, signature } },
-      { ...session, type: FrameType.AUTH_OK, payload: { session_id: device_id.repeat(2), device_id, role: alternate ? "watch" : "drive", ...(last ? { relays: ["wss://relay.example"], direct: ["ws://10.0.0.1:1234"] } : {}) } },
+      { ...session, type: FrameType.AUTH_OK, payload: { session_id: device_id.repeat(2), device_id, role: alternate ? "watch" : "drive", ...(last ? { direct: ["ws://10.0.0.1:1234"] } : {}) } },
       { ...session, type: FrameType.SESSION_ERROR, payload: { code: alternate ? "timeout" : "protocol_error", message } },
       { ...session, type: FrameType.GOAWAY, payload: { code: alternate ? "id_exhausted" : "shutdown", last_open_id: last ? stream.stream_id : 0, drain_ms: value.drain_ms } },
       { ...session, type: FrameType.PING, payload: value.u64 },
       { ...session, type: FrameType.PONG, payload: value.u64 },
       { ...session, type: FrameType.RECEIVED, payload: value.u64 },
       { ...session, type: FrameType.PAIR, payload: { code: String(value.code).padStart(6, "0"), label: message, public_key: spki } },
-      { ...session, type: FrameType.PAIR_REQUEST, payload: { label: message, public_key: spki, commitment: nonce } },
-      { ...session, type: FrameType.PAIR_CHALLENGE, payload: { nonce } },
-      { ...session, type: FrameType.PAIR_REVEAL, payload: { nonce } },
-      { ...session, type: FrameType.PAIR_CONFIRM, payload: { confirmed: true } },
-      { ...session, type: FrameType.KEY_CHALLENGE, payload: { challenge: nonce } },
-      { ...session, type: FrameType.KEY_PROVE, payload: { signature } },
-      { ...session, type: FrameType.KEY_PENDING, payload: {} },
       { ...stream, type: FrameType.HTTP_OPEN, payload: { device_id, method: alternate ? "POST" : "GET", target, headers: [["x-request-id", device_id]], body: alternate ? "stream" : "none" } },
       { ...stream, type: FrameType.HTTP_ACCEPT, payload: null },
       { ...stream, type: FrameType.HTTP_HEADERS, payload: { status: value.status, headers } },
@@ -82,6 +75,9 @@ test("round-trips every mux frame type, including from offset byte views", () =>
       { ...stream, type: FrameType.WS_CLOSE, payload: { code: alternate ? value.closeCode : null, reason: alternate ? message : "", abort: last } },
       { ...stream, type: FrameType.CREDIT, payload: value.u64 },
       { ...stream, type: FrameType.RESET, payload: { code: value.streamError, message } },
+      { ...session, type: FrameType.KEY_CHALLENGE, payload: { challenge: nonce } },
+      { ...session, type: FrameType.KEY_PROVE, payload: { signature } },
+      { ...session, type: FrameType.KEY_PENDING, payload: {} },
     ];
     expect(new Set(frames.map((frame) => frame.type))).toEqual(new Set(Object.values(FrameType)));
     for (const frame of frames) roundtrip(frame, value.offset);
@@ -115,7 +111,7 @@ test("decodes arbitrary bytes or rejects them with the mux protocol error type",
       check(unframed);
       // Also reach payload parsing rather than stopping at the version or stream ID gate.
       const frame = new Uint8Array(8 + payload.length);
-      frame.set([1, type, 0, 0, 0, 0, 0, type < FrameType.HTTP_OPEN || type >= FrameType.KEY_CHALLENGE ? 0 : 1]);
+      frame.set([1, type, 0, 0, 0, 0, 0, type < FrameType.HTTP_OPEN ? 0 : 1]);
       frame.set(payload, 8);
       check(frame);
     },

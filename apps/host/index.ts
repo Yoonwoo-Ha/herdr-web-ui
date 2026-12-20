@@ -61,7 +61,7 @@ import { bridgePins } from "./herdr-core/pin-label.ts";
 import { herdrCoreFacts, rediscoverHc } from "./herdr-core/discovery.ts";
 import { HC_RELEASE, hcInstallTarget, installHc } from "./herdr-core/install.ts";
 import { userHome } from "../../packages/protocol/user-home.ts";
-import { LOCAL_MACHINE, type RuntimeFallback, WINDOW_SECRET_ENV } from "../../packages/protocol/machines.ts";
+import { LOCAL_MACHINE, type RuntimeFallback } from "../../packages/protocol/machines.ts";
 import { defaultStateDir } from "./services/notify/push.ts";
 import { mergeSiblingState, recordedLegacyCredential, siblingStateDir } from "./services/state-merge.ts";
 import { mergeTailnetNodes, TailnetNodes } from "./services/access/tailnet-nodes.ts";
@@ -85,10 +85,7 @@ import { deviceStoreRows } from "./account/device-store-rows.ts";
 import { mergeAccountState } from "./account/account-merge.ts";
 import { AccountMove } from "./account/account-move.ts";
 import { openPcAccountSocket } from "./account/recovery-server.ts";
-import { PendingRedemptions, type PendingRedemption } from "./account/pending.ts";
 import { JoinNotices } from "./services/access/join-notices.ts";
-import { askScreenForKey, KeyProofPairings } from "./account/key-proof.ts";
-import { desktopOwnerChannel, desktopOwnerFdChannel, LOCAL_CONFIRM_FILE, LocalConfirms, openConfirmListener, openOnDesktop, takeDesktopOwnerFd } from "./account/local-confirm.ts";
 import { Telemetry } from "./services/telemetry.ts";
 import { UsageService } from "./services/usage/usage.ts";
 import { createSystemSampler } from "./services/system-stats.ts";
@@ -296,9 +293,6 @@ export function createServer(
   const ipv6Loopback = (options.ipv6Loopback ?? process.env["OVIS_IPV6_LOOPBACK"] === "1") && hostname === "127.0.0.1";
   /** Empty token = gate disabled; every route then behaves exactly as it did before auth existed. */
   const token = options.token ?? process.env["OVIS_TOKEN"] ?? "";
-  const windowSecret = options.windowSecret ?? process.env[WINDOW_SECRET_ENV] ?? "";
-  // nothing this server starts (a shell, an agent, an SSH session) is handed the window's secret
-  delete process.env[WINDOW_SECRET_ENV];
   // A folder of another relay identity is another PC, not a source of rows, account state or pairings, Step 2 on or
   // off (P12, T48): asked before its pin counts for anything, so another PC's folder changes nothing for a PC that
   // follows no list
@@ -445,7 +439,7 @@ export function createServer(
       if (machine.id === LOCAL_MACHINE || !machine.enabled || machine.state !== "connected") return [];
       const endpoint = machines!.endpoint(machine.id);
       if (!endpoint) return [];
-      return [{ id: machine.id, name: machine.name, endpoint, windowOnly: machines!.ownWindowDrives(machine.id) }];
+      return [{ id: machine.id, name: machine.name, endpoint }];
     }),
     knownPeerIds: () => new Set((machines?.list() ?? []).filter((machine) => machine.id !== LOCAL_MACHINE && machine.enabled).map((machine) => machine.id)),
     localName: () => machines?.list().find((machine) => machine.id === LOCAL_MACHINE)?.name ?? hostName(),
@@ -723,42 +717,6 @@ export function createServer(
 
   const requestLog = new RequestLog(stateDir);
   const auditLog = new AuditLog(stateDir);
-  // a port file an earlier run left names a port anyone may have taken since
-  try { rmSync(join(stateDir, LOCAL_CONFIRM_FILE), { force: true }); }
-  catch (error) { console.error(`${LOCAL_CONFIRM_FILE} could not be removed: ${error instanceof Error ? error.message : String(error)}`); }
-  const localConfirms = opensAll ? new LocalConfirms() : undefined;
-  // a page that cannot open leaves acts waiting for the desktop app's channel; it never fails the start
-  const openConfirms = () => {
-    if (!localConfirms) return null;
-    try { return openConfirmListener(localConfirms, { stateDir }); }
-    catch (error) { console.error(`The local confirm page did not open: ${error instanceof Error ? error.message : String(error)}`); return null; }
-  };
-  // While this PC is in an account, or cannot tell whether it is, its screen approves exact keys.
-  let confirmListener = devices.accountPolicyActive() ? openConfirms() : null;
-  const syncConfirmListener = () => {
-    if (devices.accountPolicyActive()) confirmListener ??= openConfirms();
-    else { confirmListener?.stop(); confirmListener = null; }
-  };
-  const desktopOwner = localConfirms && options.desktopOwner ? desktopOwnerChannel(localConfirms, options.desktopOwner) : null;
-  // devices that redeemed a code and proved their key, waiting for this PC's screen (apps/host/account/pending.ts)
-  const pendingRedemptions = localConfirms ? new PendingRedemptions({
-    serverId: () => ovisRelay.currentIdentity()?.server_id ?? null,
-    // every drop is journalled (P24), with the key and the name it gave, so the device history names it
-    journalDrop: () => {},
-    release: (codeId, key) => devices.releaseRedemption(codeId, key),
-  }) : undefined;
-  // a code that ends takes what waits on it, however it ends
-  if (pendingRedemptions) devices.onPairingEnded((codeId) => pendingRedemptions.dropCode(codeId));
-  // a key confirm needs a screen this PC can prove: Linux in this release; elsewhere pairing is as before
-  const keyProofPairings = localConfirms && pendingRedemptions && (options.platform ?? process.platform) === "linux"
-    ? new KeyProofPairings({ pending: pendingRedemptions, seams: devices }) : undefined;
-  devices.onKeyRemoved((key, cause) => pendingRedemptions?.dropKey(key, cause));
-  const askScreen = localConfirms && keyProofPairings ? (entry: PendingRedemption) => askScreenForKey(localConfirms, keyProofPairings, entry) : undefined;
-  const stopBindingWatch = pcAccount?.onBindingChange(() => {
-    for (const entry of localConfirms?.pending() ?? []) localConfirms?.withdraw(entry.id);
-    for (const entry of pendingRedemptions?.list() ?? []) pendingRedemptions?.decline(entry.id);
-    syncConfirmListener();
-  });
   const stopRelayAccountWatch = pcAccount?.onBindingChange(() => ovisRelay.accountChanged());
   const recoverySocket = openPcAccountSocket({ stateDir, devices, relay: ovisRelay, accountMailbox, addedRelayOnlineMs: options.accountAddRelayMs });
   const readPorts = () => snapshotPorts({ devices, pc: pcAccount, serverId: serverIdNow,
@@ -813,20 +771,12 @@ export function createServer(
       ...(options.herdrCoreInstaller ? { installer: options.herdrCoreInstaller } : {}),
       ...(options.herdrImport ? { importFrom: options.herdrImport } : {}),
     }) : null,
-    options, relay: ovisRelay, relayReceiptIds: new RelayReceiptIds(), dispatch: handleRequest, hostname, token, windowSecret, bridgeToken, bootId, devices, joins, accountMailbox, accountHolds, accountRows, preferences, herdrSidebar, identityOf, serveOnly, tailnetNodes, whoisNode: (address: string) => tailnet.node(address), portalGuards, shellAgents, agentDetector, agentOffered, agentInstaller, openCodeState, approvals, cliProxyRoutes, usageLogin, usage, usageAccounts, peerUsageSync, systemSampler, fontsDir: join(stateDir, "fonts"), voice, browserSnapshot, core, seen, piReader, orderSequence, clientConnectionLog, requestLog, auditLog, portalStartup,
+    options, relay: ovisRelay, relayReceiptIds: new RelayReceiptIds(), dispatch: handleRequest, hostname, token, bridgeToken, bootId, devices, joins, accountMailbox, accountHolds, accountRows, preferences, herdrSidebar, identityOf, serveOnly, tailnetNodes, whoisNode: (address: string) => tailnet.node(address), portalGuards, shellAgents, agentDetector, agentOffered, agentInstaller, openCodeState, approvals, cliProxyRoutes, usageLogin, usage, usageAccounts, peerUsageSync, systemSampler, fontsDir: join(stateDir, "fonts"), voice, browserSnapshot, core, seen, piReader, orderSequence, clientConnectionLog, requestLog, auditLog, portalStartup,
     accountMove,
     browserPanels,
     browserControls,
     bridgeChannel: channelKey !== undefined,
-    get localConfirms() { return devices.accountPolicyActive() ? localConfirms : undefined; },
-    get pendingRedemptions() { return devices.accountPolicyActive() ? pendingRedemptions : undefined; },
-    get keyProofPairings() { return devices.accountPolicyActive() ? keyProofPairings : undefined; },
-    get askScreenForKey() { return devices.accountPolicyActive() ? askScreen : undefined; },
     tailscaleBinary: options.tailscaleBinary,
-    get openConfirmPage() {
-      if (!devices.accountPolicyActive()) return undefined;
-      return async () => confirmListener !== null && await (options.openBrowser ?? openOnDesktop)(`http://127.0.0.1:${confirmListener.port}/`);
-    },
     get portalStartupResult() { return portalStartupResult; },
   };
   ovisRelay.resume(services, server.port ?? DEFAULT_PORT);
@@ -953,11 +903,8 @@ export function createServer(
         releaseOpenCodeNative();
       });
       useTerminalCommandDeps(null);
-      stopBindingWatch?.();
       stopRelayAccountWatch?.();
-      confirmListener?.stop();
       recoverySocket?.stop();
-      desktopOwner?.stop();
       for (const listener of lanListeners) void listener.stop(true);
       releaseFilePool();
       releaseCommandHistory();
@@ -986,8 +933,6 @@ export async function serve(): Promise<void> {
 }
 
 async function startServing(): Promise<void> {
-  // before anything is spawned, so no child holds the desktop app's channel
-  const desktopOwnerFd = takeDesktopOwnerFd(process.argv);
   const profile = process.env["OVIS_PROFILE"] === "machine";
   if (profile && !fleetPreview()) {
     console.error("The machine profile is a preview and was not started; set OVIS_PREVIEW=fleet beside OVIS_PROFILE=machine to start it.");
@@ -1135,7 +1080,6 @@ async function startServing(): Promise<void> {
         codexStatuslineHome: () => defaultCodexHome(capabilities().spawner === "core" ? answeredTerminalEnv(startEnv) : null),
       }),
       desktopActivity: process.env["OVIS_DESKTOP_APP"] === "1",
-      ...(desktopOwnerFd !== null ? { desktopOwner: desktopOwnerFdChannel(desktopOwnerFd) } : {}),
       ...(lanConfig !== null && !("error" in lanConfig) ? { lanHttps: lanConfig } : {}) });
     ownership?.listening(instance.port, instance.hostname);
     if (profile) {

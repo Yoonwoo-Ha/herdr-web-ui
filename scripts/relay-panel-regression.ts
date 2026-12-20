@@ -46,7 +46,6 @@ export function startRelayFixture(options: { serveOnly?: boolean } = {}): RelayF
   const service = new RelayService({
     stateDir,
     relay: `wss://127.0.0.1:${relay.port}`,
-    pairCodeRelay: `wss://127.0.0.1:${relay.port}`,
     connect: (url) => {
       const target = new URL(url);
       return new WebSocket(`ws://127.0.0.1:${relay.port}${target.pathname}${target.search}`);
@@ -56,7 +55,7 @@ export function startRelayFixture(options: { serveOnly?: boolean } = {}): RelayF
     port: 0, hostname: "127.0.0.1", stateDir, token: "", tailscaleOwner: null, sidecar: false,
     tailscaleServeOnly: options.serveOnly ?? false, relay: service, usage: new UsageService(undefined, []), registerBridge: false,
     // the SSH tab reads a fixture, never the runner's own ssh config or Tailscale
-    tailnetPcs: { readStatus: async () => null }, sshCandidates: { sshDir: join(stateDir, "no-ssh"), readStatus: async () => null },
+    sshCandidates: { sshDir: join(stateDir, "no-ssh"), readStatus: async () => null },
   });
   return {
     origin: `http://127.0.0.1:${server.port}`,
@@ -67,7 +66,8 @@ export function startRelayFixture(options: { serveOnly?: boolean } = {}): RelayF
       const devices = server.context.services.devices;
       const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
       const key = Buffer.from(await crypto.subtle.exportKey("spki", keys.publicKey)).toString("base64url");
-      const paired = devices.pairRelayApproved(label, key, { path: "code" });
+      const code = devices.activePairing()?.code ?? devices.startPairing().code;
+      const paired = devices.pairRelay(code, label, key);
       assert.ok(paired, "the fixture's device was let in");
       assert.ok(devices.linkAccountKey(paired.device.id, key, key, account), "and linked itself to the account");
     },
@@ -444,7 +444,7 @@ export async function checkRelayPanel(browser: Browser): Promise<void> {
     assert.equal(fixture.pendingCode(), null, "and makes none");
     await ui.closeSheet();
     const askedAgain: string[] = [];
-    const noteOffer = (request: Request): void => { if (isPost(request, "/api/relay/offer") || isPost(request, "/api/relay/code") || isPost(request, "/api/devices/pair/start")) askedAgain.push(new URL(request.url()).pathname); };
+    const noteOffer = (request: Request): void => { if (isPost(request, "/api/relay/offer") || isPost(request, "/api/devices/pair/start")) askedAgain.push(new URL(request.url()).pathname); };
     page.on("request", noteOffer);
     await connect.click();
     await ui.openTab("relay");

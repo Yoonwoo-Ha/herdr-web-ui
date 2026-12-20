@@ -3,7 +3,7 @@ import {
   AccountRecordError, accountDeviceId, exportAccountKey, newRecordId, parseAccountRecord, parseSafetyRecord, pcAddSigningBytes, readAccountRecord, recordSigningBytes, registerSigningBytes,
   safetyRecordId, signAccountRecord, signSafetyRecord, verifyAccountRecord, verifySafetyRecord, type AccountRecord, type UnsignedAccountRecord,
 } from "./account-records.ts";
-import { fromBase64Url, toBase64Url } from "./relay-pair-sas.ts";
+import { fromBase64Url, toBase64Url } from "./base64url.ts";
 
 const P256 = { name: "ECDSA", namedCurve: "P-256" } as const;
 const SIGN = { name: "ECDSA", hash: "SHA-256" } as const;

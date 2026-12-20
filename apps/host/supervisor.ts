@@ -1,5 +1,4 @@
 import { legacyLaunch } from "./platform/adopt-legacy-env.ts";
-import { dropDesktopOwnerFd } from "./account/local-confirm.ts";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DEFAULT_PORT } from "../../packages/protocol/protocol.ts";
@@ -32,8 +31,6 @@ function legacyCheckout(appStateDir: string, port: number): { root: string; stat
 }
 
 export async function runSupervisor(source?: string) {
-  // the desktop app's confirm channel is the server's alone: never passed on, never held by a child of this one
-  dropDesktopOwnerFd(process.argv);
   let root = resolve(source ?? ROOT);
   const port = Number(process.env["PORT"] || DEFAULT_PORT);
   const host = process.env["HOST"] ?? "127.0.0.1";

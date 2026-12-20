@@ -13,10 +13,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Plugin } from "vite";
-import { relayEndpoint } from "../packages/mux/relay-offer.ts";
 import { RENDER_HOST_HTML, RENDER_PATH } from "../packages/protocol/render-host.ts";
-import { GLOBAL_RELAY, REGIONAL_APPS, REGIONAL_RELAYS } from "../packages/protocol/relay-regions.ts";
-import { accountServiceOrigin, DEFAULT_ACCOUNT_SERVICE, IMMUTABLE_CACHE, KEPT_PATH, KEPT_SET_COOKIE, pagePolicy, REVALIDATE, SHELL_POLICY_FILES, shellContentSecurityPolicy } from "../packages/protocol/web-policy.ts";
+import { accountServiceOrigin, DEFAULT_ACCOUNT_SERVICE, IMMUTABLE_CACHE, KEPT_PATH, KEPT_SET_COOKIE, pagePolicy, REVALIDATE, shellContentSecurityPolicy } from "../packages/protocol/web-policy.ts";
 
 export const SHELL_MODE = "shell";
 export const SHELL_OUT_DIR = "dist-shell";
@@ -39,22 +37,6 @@ export function accountMetas(env: Record<string, string | undefined>): string[] 
 }
 
 /**
- * The relay meta the shell is built with: `ovis-relay` from OVIS_RELAY_URL, the self-hosted relay a
- * PC that names this copy as its app (OVIS_RELAY_APP_URL) holds typed codes on; none without it or
- * for one of Ovis's relays, whose PCs hold codes on the global one, where the shell looks without a
- * meta. A value the PC refuses (relayEndpoint) fails the build.
- */
-export function relayMetas(env: Record<string, string | undefined>): string[] {
-  const named = env["OVIS_RELAY_URL"];
-  if (named === undefined) return [];
-  let origin: string;
-  try { origin = relayEndpoint(named, "wss:"); } catch (error) {
-    throw new Error(`OVIS_RELAY_URL must be a wss origin such as wss://relay.example.com, not ${JSON.stringify(named)}`, { cause: error });
-  }
-  return origin === GLOBAL_RELAY || REGIONAL_RELAYS.includes(origin) ? [] : [`<meta name="ovis-relay" content="${origin}" />`];
-}
-
-/**
  * index.html as the shell: the meta that names the mode, and the manifest named relative to the
  * page, so a PC's page at `/s/<id>/` installs from `/s/<id>/manifest.webmanifest` (its own scope)
  * and the front page from `/manifest.webmanifest`.
@@ -66,7 +48,7 @@ export function shellIndexHtml(html: string, env: Record<string, string | undefi
   const head = /<head>\n?/.exec(linked);
   if (head === null) throw new Error("index.html must hold a <head>");
   const at = head.index + head[0].length;
-  return `${linked.slice(0, at)}${[SHELL_META, ...accountMetas(env), ...relayMetas(env)].map((meta) => `    ${meta}\n`).join("")}${linked.slice(at)}`;
+  return `${linked.slice(0, at)}${[SHELL_META, ...accountMetas(env)].map((meta) => `    ${meta}\n`).join("")}${linked.slice(at)}`;
 }
 
 /**
@@ -139,12 +121,12 @@ export function shellRedirects(): string {
 }
 
 /**
- * The shell's two policies, as every host of it sends them (Pages `_headers`, and the regional copy's Caddy site and the
- * Android app that carries the shell, which both read them back from the `_headers` of the copy they serve):
+ * The shell's two policies, as every host of it sends them (Pages `_headers`, and the Android app
+ * that carries the shell, which reads them back from the `_headers` of the copy it serves):
  * `page` on every path, `render` alone on a PC's render host.
  */
 export function shellPolicies(): { page: string; render: string } {
-  return { page: shellContentSecurityPolicy(Object.values(REGIONAL_APPS)), render: pagePolicy(null) };
+  return { page: shellContentSecurityPolicy(), render: pagePolicy(null) };
 }
 
 /**
@@ -157,7 +139,7 @@ export function shellPolicies(): { page: string; render: string } {
 export function shellHeaders(): string {
   const policies = shellPolicies();
   return [
-    "# Derived from the PC server's policy: apps/host/routes/static.ts shellContentSecurityPolicy(Object.values(REGIONAL_APPS)) (scripts/shell-build.ts)",
+    "# Derived from the PC server's policy: apps/host/routes/static.ts shellContentSecurityPolicy() (scripts/shell-build.ts)",
     "/*",
     `  Content-Security-Policy: ${policies.page}`,
     "",
@@ -199,51 +181,6 @@ export const SHELL_FILE_NAMES = {
   chunkFileNames: "assets/[name]-[hash:10].js",
   assetFileNames: "assets/[name]-[hash:10][extname]",
 } as const;
-
-export function shellCaddyfile(site: string, root = "/opt/ovis-shell/current"): string {
-  if (!/^[a-z0-9.-]+$/.test(site) || !/^\/[\w./-]+$/.test(root)) throw new Error("not a site address or a folder");
-  const scope = "^/s/[0-9a-f]{32}";
-  return [
-    `${site} {`,
-    `\troot * ${root}`,
-    `\t@bare path_regexp bare ^/s/([0-9a-f]{32})$`,
-    `\tredir @bare /s/{re.bare.1}/ 301`,
-    `\t@render path_regexp render ${scope}/~render$`,
-    `\t@notrender not path_regexp ${scope}/~render$`,
-    `\t@manifest path_regexp manifest ${scope}/manifest\\.webmanifest$`,
-    `\t@worker path_regexp worker ${scope}/sw\\.js$`,
-    `\t@revalidate path / /index.html /sw.js /manifest.webmanifest /s/*`,
-    `\t@hidden path /_headers /_redirects /${SHELL_POLICY_FILES.page} /${SHELL_POLICY_FILES.render}`,
-    `\t@asset {\n\t\tpath /assets/*\n\t\tfile\n\t}`,
-    `\t@missingasset {\n\t\tpath /assets/*\n\t\tnot file\n\t}`,
-    // what the headers below read: a file missing, unreadable or empty is no value (null) or an empty one
-    `\t@nopolicy expression \`[${Object.values(SHELL_POLICY_FILES).map((name) => `"file.${root}/${name}"`).join(", ")}].exists(p, ph(req, p) in [null, ""])\``,
-    // read on every answer from the copy served (apps/relay/shell-mirror.ts writes them), never written in here: the site is
-    // written once, and a policy it held stayed when a later release changed it (no WebAssembly, so no terminal, #5174)
-    `\theader @notrender Content-Security-Policy "{file.${root}/${SHELL_POLICY_FILES.page}}"`,
-    `\theader @render Content-Security-Policy "{file.${root}/${SHELL_POLICY_FILES.render}}"`,
-    // only a file there is pinned for a year: a missing one is file_server's 404, asked for again (MISSING_ASSET_PAGE)
-    `\theader @asset Cache-Control "${IMMUTABLE_CACHE}"`,
-    `\theader @missingasset Cache-Control "no-store"`,
-    `\theader @revalidate Cache-Control "${REVALIDATE}"`,
-    `\theader ${KEPT_PATH} Set-Cookie "${KEPT_SET_COOKIE}"`,
-    `\theader ${KEPT_PATH} Cache-Control "no-store"`,
-    // as Pages answers it: the first script on app.ovis.sh compares this copy's build with its own
-    `\theader /build.json Access-Control-Allow-Origin "*"`,
-    `\trespond @hidden 404`,
-    // a policy that cannot be read is an empty header, so a copy without them is not served at all
-    `\trespond @nopolicy 503`,
-    `\thandle @render {\n\t\trewrite * /render.html\n\t}`,
-    `\thandle @manifest {\n\t\trewrite * /manifest.webmanifest\n\t}`,
-    `\thandle @worker {\n\t\trewrite * /sw.js\n\t}`,
-    `\thandle_path /s/* {\n\t\trewrite * /index.html\n\t}`,
-    // apps/relay/shell-mirror.ts drops the precompressed copies, which Pages never serves as files
-    `\tencode zstd gzip`,
-    `\tfile_server`,
-    "}",
-    "",
-  ].join("\n");
-}
 
 export function shellFiles(manifest: string): Record<string, string> {
   return {

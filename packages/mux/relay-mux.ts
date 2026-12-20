@@ -1,16 +1,12 @@
 import { createScanner, type ScanError as ScanErrors, type SyntaxKind as SyntaxKinds } from "jsonc-parser";
 import { isDeviceKind, type DeviceKind } from "../protocol/access.ts";
-import { AccountDevicesApiError, parseBlockReceipt, parseHoldState, type BlockReceipt, type HoldState } from "../protocol/account-devices-api.ts";
+import { AccountDevicesApiError, parseHoldState, type HoldState } from "../protocol/account-devices-api.ts";
 
 /** The relay wire generation: the envelope's first byte and WELCOME's `relay_protocol`. A PC on another one is refused outright. */
 export const RELAY_PROTOCOL = 1;
-export const RELAY_HINTS = "relay-hints";
 export const ACCOUNT_OPENS_ALL_FEATURE = "account-opens-all-1";
 /** A client that offers it reads `account_unreachable` and `account_readd_required`; one without it takes either as a protocol error. */
 export const ACCOUNT_LISTING_ERRORS = "account-listing-errors-1";
-export const ACCOUNT_APPROVAL = "account-approval-1";
-/** Eight numbered receipts fit the existing 1 KiB session error, even with safe-integer log numbers. */
-export const AUTH_RECEIPTS_MAX = 8;
 /** The address is a hint: Noise against the pinned PC key proves the PC. */
 export const DIRECT_CARRIER = "direct-carrier";
 /**
@@ -20,6 +16,11 @@ export const DIRECT_CARRIER = "direct-carrier";
  */
 export const DIRECT_TAILNET = "direct-tailnet";
 export const MAX_DIRECT_CARRIERS = 4;
+/** Offered by clients (including v0.5.17 mobile builds) that accept authenticated relay hints in AUTH_OK. */
+export const RELAY_HINTS = "relay-hints";
+export const MAX_RELAY_HINTS = 4;
+/** Offered on QR pairing for interoperability with released v0.5.17 Linux hosts requiring on-screen key proof. */
+export const KEY_PROOF_FEATURE = "key-proof-1";
 /**
  * Raise it only in a PR that makes the shell need a newer server API, with a changelog line. A
  * server below it gets the update screen (apps/web/src/lib/relay/skew.ts).
@@ -34,35 +35,14 @@ export const FrameType = {
   HELLO: 0x01, WELCOME: 0x02, AUTH: 0x03, AUTH_OK: 0x04,
   SESSION_ERROR: 0x05, GOAWAY: 0x06, PING: 0x07, PONG: 0x08,
   RECEIVED: 0x09, PAIR: 0x0a,
-  PAIR_REQUEST: 0x0b, PAIR_CHALLENGE: 0x0c, PAIR_REVEAL: 0x0d, PAIR_CONFIRM: 0x0e,
   HTTP_OPEN: 0x10, HTTP_ACCEPT: 0x11, HTTP_HEADERS: 0x12,
   HTTP_DATA: 0x13, HTTP_END: 0x14, HTTP_STOP_REQUEST: 0x15,
   WS_OPEN: 0x20, WS_ACCEPT: 0x21, WS_DATA: 0x22, WS_CLOSE: 0x23,
   CREDIT: 0x30, RESET: 0x31,
-  // session frames again, past the stream ranges: 0x01-0x0f is full
   KEY_CHALLENGE: 0x40, KEY_PROVE: 0x41, KEY_PENDING: 0x42,
 } as const;
 export type FrameType = typeof FrameType[keyof typeof FrameType];
-export const PAIR_SAS_FEATURE = "pair-sas";
-/** A device that offers it proves the key it pairs with over a challenge the PC makes after the key was named. */
-export const KEY_PROOF_FEATURE = "key-proof-1";
-/** A code-adding PC asks before sending PAIR; only an account-bound Step 2 target selects it. */
-export const PC_CODE_ACCOUNT_ONLY = "pc-code-account-only-1";
 export const ACCOUNT_FEATURE = "account";
-export const PAIR_INTENT_PC = "pair-intent-pc";
-export const PAIR_INTENT_ACCOUNT = "pair-intent-account";
-/** An account admission and server proof let a peer join for viewing only. */
-export const PAIR_INTENT_VOUCHED = "pair-intent-pc-vouched";
-export const PAIR_PC_PROOF = "pair-pc-proof";
-/** SESSION_ERROR auth_failed detail when eligibility changes before the PC join finishes. */
-export const PAIR_PC_INELIGIBLE = "pc_join_ineligible";
-/**
- * Which PC a comparison waits on when the PC itself approves it on its own screen (an account join on a PC with no
- * member, docs/account.md design 5.3), named by its system so the phone can say where to press. A value a phone does
- * not know reads as "pc", so a later PC can name another.
- */
-export const PAIR_APPROVERS = ["mac", "windows", "linux", "pc"] as const;
-export type PairApprover = typeof PAIR_APPROVERS[number];
 export const LARGE_WS_MESSAGES = "large-ws-messages";
 /**
  * Periodic rekey of the protected channel (Noise spec 11.3): a PC that selects it names `rekey_every` in its final WELCOME,
@@ -73,8 +53,8 @@ export const E2EE_REKEY = "e2ee-rekey-1";
 export const REKEY_EVERY_MIN = 64;
 export const REKEY_EVERY_MAX = 2 ** 32;
 /**
- * The strip check: a PC that selects it states in its final WELCOME `hello_sha256`, the digest of the
- * exact hello text it answered, and its signed `suite_record`. A PC that knows it selects it whenever it is offered, so
+ * The strip check: a PC that selects it states in its WELCOME `hello_sha256`, the digest of the
+ * exact hello text it answered. A PC that knows it selects it whenever it is offered, so
  * a WELCOME without it is an older PC, never a stripped offer.
  */
 export const E2EE_SUITE = "e2ee-suite-1";
@@ -118,7 +98,7 @@ export type StreamError = typeof STREAM_ERRORS[number];
 
 export class MuxProtocolError extends Error {
   /** `hold`: the hold state a `held` refusal carries (Step 2, S25); no other code has one. */
-  constructor(readonly code: SessionError, message: string, readonly receipts?: readonly BlockReceipt[], readonly hold?: HoldState) {
+  constructor(readonly code: SessionError, message: string, readonly hold?: HoldState) {
     super(message);
     this.name = "MuxProtocolError";
   }
@@ -175,34 +155,30 @@ type Method = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
 type JsonObject = { readonly [key: string]: unknown };
 type Payloads = {
   readonly 0x01: { readonly protocol: "ovis-mux"; readonly versions: readonly number[]; readonly features: readonly string[]; readonly required_features: readonly string[] };
-  readonly 0x02: { readonly protocol: "ovis-mux"; readonly version: 1; readonly features: readonly string[]; readonly limits: LimitsV1; readonly nonce: string; readonly server_version: string; readonly relay_protocol: number; readonly min_supported_client: string; readonly provisional?: true; readonly rekey_every?: number; readonly hello_sha256?: string; readonly suite_record?: unknown; readonly resume_window_ms?: number };
+  readonly 0x02: { readonly protocol: "ovis-mux"; readonly version: 1; readonly features: readonly string[]; readonly limits: LimitsV1; readonly nonce: string; readonly server_version: string; readonly relay_protocol: number; readonly min_supported_client: string; readonly provisional?: true; readonly rekey_every?: number; readonly hello_sha256?: string; readonly resume_window_ms?: number };
   readonly 0x03: { readonly scheme: "device-key"; readonly device_id: string; readonly signature: string };
   readonly 0x04: { readonly session_id: string; readonly device_id: string; readonly role: "drive" | "watch"; readonly relays?: readonly string[]; readonly direct?: readonly string[] };
-  readonly 0x05: { readonly code: SessionError; readonly message: string; readonly hold?: HoldState; readonly receipts?: readonly BlockReceipt[] };
+  readonly 0x05: { readonly code: SessionError; readonly message: string; readonly hold?: HoldState };
   readonly 0x06: { readonly code: "shutdown" | "id_exhausted"; readonly last_open_id: number; readonly drain_ms: number };
   readonly 0x07: bigint;
   readonly 0x08: bigint;
   readonly 0x09: bigint;
   readonly 0x0a: { readonly code: string; readonly label: string; readonly public_key: string; readonly kind?: DeviceKind };
-  readonly 0x0b: { readonly label: string; readonly public_key: string; readonly commitment: string; readonly server_key?: string; readonly kind?: DeviceKind };
-  readonly 0x0c: { readonly nonce: string; readonly approve_on?: PairApprover; readonly server_challenge?: string };
-  readonly 0x0d: { readonly nonce: string; readonly server_proof?: string };
-  readonly 0x0e: { readonly confirmed: true };
   readonly 0x10: { readonly device_id: string; readonly method: Method; readonly target: string; readonly headers: HeaderList; readonly body: "none" | "stream" };
   readonly 0x11: null;
   readonly 0x12: { readonly status: number; readonly headers: HeaderList };
   readonly 0x13: Uint8Array;
   readonly 0x14: { readonly trailers: HeaderList };
   readonly 0x15: null;
-  readonly 0x40: { readonly challenge: string };
-  readonly 0x41: { readonly signature: string };
-  readonly 0x42: Readonly<Record<string, never>>;
   readonly 0x20: { readonly device_id: string; readonly target: string; readonly headers: HeaderList; readonly protocols: readonly string[] };
   readonly 0x21: { readonly protocol: string | null; readonly headers: HeaderList };
   readonly 0x22: { readonly data: Uint8Array; readonly total_message_bytes?: number };
   readonly 0x23: { readonly code: number | null; readonly reason: string; readonly abort: boolean };
   readonly 0x30: bigint;
   readonly 0x31: { readonly code: StreamError; readonly message: string };
+  readonly 0x40: { readonly challenge: string };
+  readonly 0x41: { readonly signature: string };
+  readonly 0x42: Record<string, never>;
 };
 export type MuxFrame = {
   [T in FrameType]: { readonly type: T; readonly flags: number; readonly stream_id: number; readonly payload: Payloads[T] }
@@ -247,15 +223,13 @@ function sessionError(v: Record<string, unknown>): Payloads[0x05] {
   const code = choice(v.code, SESSION_ERRORS);
   const message = text(v.message, 256);
   requireProtocol((code === "held") === ("hold" in v), "Only a held refusal carries a hold state");
-  requireProtocol(v.receipts === undefined || code === "auth_failed", "Only refused sign-ins carry receipts");
   try {
     return {
       code, message,
       ...(code === "held" ? { hold: parseHoldState(v.hold) } : {}),
-      ...(v.receipts === undefined ? {} : { receipts: list(v.receipts, AUTH_RECEIPTS_MAX, parseBlockReceipt) }),
     };
   } catch (error) {
-    if (error instanceof AccountDevicesApiError) throw new MuxProtocolError("protocol_error", "Invalid hold state or block receipt");
+    if (error instanceof AccountDevicesApiError) throw new MuxProtocolError("protocol_error", "Invalid hold state");
     throw error;
   }
 }
@@ -345,17 +319,19 @@ function feature(value: unknown): string {
   requireProtocol(/^[a-z0-9-]{1,32}$/.test(result), "Invalid feature");
   return result;
 }
-function relayOrigin(value: unknown): string {
-  const result = text(value, 256);
-  let origin: string | null = null;
-  // relay-offer.ts isWssOrigin, not imported: relay-offer reaches this module through relay-e2ee
-  try { const url = new URL(result); origin = url.protocol === "wss:" ? url.origin : null; } catch { }
-  requireProtocol(origin === result, "Invalid relay origin");
-  return result;
-}
 function directOrigin(value: unknown): string {
   const result = text(value, 32);
   requireProtocol(isDirectCarrier(result), "Invalid direct carrier");
+  return result;
+}
+function relayOrigin(value: unknown): string {
+  const result = text(value, 255);
+  let valid = false;
+  try {
+    const url = new URL(result);
+    valid = url.protocol === "wss:" && url.origin === result;
+  } catch { valid = false; }
+  requireProtocol(valid, "Invalid relay origin");
   return result;
 }
 
@@ -421,10 +397,9 @@ function frameLimit(type: FrameType): number {
     case FrameType.WS_DATA: return MAX_FRAME_BYTES;
     case FrameType.AUTH: case FrameType.AUTH_OK: case FrameType.SESSION_ERROR: case FrameType.GOAWAY:
     case FrameType.PING: case FrameType.PONG: case FrameType.RECEIVED: case FrameType.PAIR:
-    case FrameType.PAIR_REQUEST: case FrameType.PAIR_CHALLENGE: case FrameType.PAIR_REVEAL:
-    case FrameType.PAIR_CONFIRM: case FrameType.HTTP_ACCEPT: case FrameType.HTTP_STOP_REQUEST:
-    case FrameType.WS_CLOSE: case FrameType.CREDIT: case FrameType.RESET: case FrameType.KEY_CHALLENGE:
-    case FrameType.KEY_PROVE: case FrameType.KEY_PENDING:
+    case FrameType.HTTP_ACCEPT: case FrameType.HTTP_STOP_REQUEST:
+    case FrameType.WS_CLOSE: case FrameType.CREDIT: case FrameType.RESET:
+    case FrameType.KEY_CHALLENGE: case FrameType.KEY_PROVE: case FrameType.KEY_PENDING:
     default: return 1024;
   }
 }
@@ -454,14 +429,13 @@ function metadata(type: FrameType, flags: number, stream_id: number, input: unkn
     }
     case FrameType.WELCOME:
       requireProtocol(v.protocol === "ovis-mux" && v.version === 1, "Invalid welcome protocol");
+      requireProtocol(v.provisional === undefined || v.provisional === true, "Invalid provisional flag");
       return { ...common, type, payload: { protocol: "ovis-mux", version: 1, features: list(v.features, 16, feature), limits: limits(v.limits),
         nonce: base64url(v.nonce, 32), server_version: text(v.server_version, 64), relay_protocol: integer(v.relay_protocol, 1, 65535), min_supported_client: text(v.min_supported_client, 64),
-        ...(v.provisional === undefined ? {} : (requireProtocol(v.provisional === true, "Invalid provisional welcome"), { provisional: true as const })),
+        ...(v.provisional ? { provisional: true as const } : {}),
         ...(v.rekey_every === undefined ? {} : { rekey_every: integer(v.rekey_every, REKEY_EVERY_MIN, REKEY_EVERY_MAX) }),
         // the canonical spelling of exactly 32 bytes, or the WELCOME is refused before anything compares it
         ...(v.hello_sha256 === undefined ? {} : { hello_sha256: base64url(v.hello_sha256, 32) }),
-        // handed on as it came, bounded by the WELCOME's size: the channel checks it, and a bad one never ends a channel
-        ...(v.suite_record === undefined ? {} : { suite_record: v.suite_record }),
         ...(v.resume_window_ms === undefined ? {} : { resume_window_ms: integer(v.resume_window_ms, RESUME_WINDOW_MIN_MS, RESUME_WINDOW_MAX_MS) }) } };
     case FrameType.AUTH:
       requireProtocol(v.scheme === "device-key", "Invalid auth scheme");
@@ -471,26 +445,9 @@ function metadata(type: FrameType, flags: number, stream_id: number, input: unkn
       requireProtocol(/^[0-9]{6}$/.test(code), "Invalid pairing code");
       return { ...common, type, payload: { code, label: pairLabel(v.label), public_key: p256Spki(v.public_key), ...(isDeviceKind(v.kind) ? { kind: v.kind } : {}) } };
     }
-    case FrameType.PAIR_REQUEST:
-      return { ...common, type, payload: { label: pairLabel(v.label), public_key: p256Spki(v.public_key), commitment: base64url(v.commitment, 32), ...(v.server_key === undefined ? {} : { server_key: hex(v.server_key, 64) }), ...(isDeviceKind(v.kind) ? { kind: v.kind } : {}) } };
-    case FrameType.PAIR_CHALLENGE:
-      return { ...common, type, payload: { nonce: base64url(v.nonce, 32), ...(v.server_challenge === undefined ? {} : { server_challenge: text(v.server_challenge, 512) }),
-        ...(v.approve_on === undefined ? {} : { approve_on: PAIR_APPROVERS.find((approver) => approver === v.approve_on) ?? "pc" }) } };
-    case FrameType.PAIR_REVEAL:
-      return { ...common, type, payload: { nonce: base64url(v.nonce, 32), ...(v.server_proof === undefined ? {} : { server_proof: text(v.server_proof, 256) }) } };
-    case FrameType.KEY_CHALLENGE:
-      return { ...common, type, payload: { challenge: base64url(v.challenge, 32) } };
-    case FrameType.KEY_PROVE:
-      return { ...common, type, payload: { signature: base64url(v.signature, 64) } };
-    // the wait names nothing: a fingerprint the PC or the relay sent could be shown for another key
-    case FrameType.KEY_PENDING:
-      return { ...common, type, payload: {} };
-    case FrameType.PAIR_CONFIRM:
-      requireProtocol(v.confirmed === true && Object.keys(v).length === 1, "Invalid pairing confirmation");
-      return { ...common, type, payload: { confirmed: true } };
     case FrameType.AUTH_OK:
       return { ...common, type, payload: { session_id: hex(v.session_id, 32), device_id: hex(v.device_id, 16), role: choice(v.role, ["drive", "watch"]),
-        ...(v.relays === undefined ? {} : { relays: list(v.relays, 2, relayOrigin) }),
+        ...(v.relays === undefined ? {} : { relays: list(v.relays, MAX_RELAY_HINTS, relayOrigin) }),
         ...(v.direct === undefined ? {} : { direct: list(v.direct, MAX_DIRECT_CARRIERS, directOrigin) }) } };
     case FrameType.SESSION_ERROR:
       return { ...common, type, payload: sessionError(v) };
@@ -525,6 +482,12 @@ function metadata(type: FrameType, flags: number, stream_id: number, input: unkn
     }
     case FrameType.RESET:
       return { ...common, type, payload: { code: choice(v.code, STREAM_ERRORS), message: text(v.message, 256) } };
+    case FrameType.KEY_CHALLENGE:
+      return { ...common, type, payload: { challenge: base64url(v.challenge, 32) } };
+    case FrameType.KEY_PROVE:
+      return { ...common, type, payload: { signature: base64url(v.signature, 64) } };
+    case FrameType.KEY_PENDING:
+      return { ...common, type, payload: {} };
     case FrameType.PING: case FrameType.PONG: case FrameType.RECEIVED: case FrameType.HTTP_ACCEPT:
     case FrameType.HTTP_DATA: case FrameType.HTTP_STOP_REQUEST: case FrameType.WS_DATA: case FrameType.CREDIT:
     default: throw new MuxProtocolError("protocol_error", "Not a metadata frame");
@@ -619,11 +582,10 @@ export function decodeFrame(bytes: Uint8Array, filterRequestHeaders = false): Mu
       return { type, flags, stream_id, payload: wsFragment(flags, start ? payload.subarray(4) : payload, start ? view.getUint32(8) : undefined) };
     }
     case FrameType.HELLO: case FrameType.WELCOME: case FrameType.AUTH: case FrameType.AUTH_OK:
-    case FrameType.SESSION_ERROR: case FrameType.GOAWAY: case FrameType.PAIR: case FrameType.PAIR_REQUEST:
-    case FrameType.PAIR_CHALLENGE: case FrameType.PAIR_REVEAL: case FrameType.PAIR_CONFIRM: case FrameType.HTTP_OPEN:
+    case FrameType.SESSION_ERROR: case FrameType.GOAWAY: case FrameType.PAIR: case FrameType.HTTP_OPEN:
     case FrameType.HTTP_HEADERS: case FrameType.HTTP_END: case FrameType.WS_OPEN: case FrameType.WS_ACCEPT:
-    case FrameType.WS_CLOSE: case FrameType.RESET: case FrameType.KEY_CHALLENGE: case FrameType.KEY_PROVE:
-    case FrameType.KEY_PENDING:
+    case FrameType.WS_CLOSE: case FrameType.RESET:
+    case FrameType.KEY_CHALLENGE: case FrameType.KEY_PROVE: case FrameType.KEY_PENDING:
     default: return metadata(type, flags, stream_id, parseMetadata(payload), filterRequestHeaders);
   }
 }
@@ -671,11 +633,10 @@ export function encodeFrame(frame: MuxFrame): Uint8Array {
       break;
     }
     case FrameType.HELLO: case FrameType.WELCOME: case FrameType.AUTH: case FrameType.AUTH_OK:
-    case FrameType.SESSION_ERROR: case FrameType.GOAWAY: case FrameType.PAIR: case FrameType.PAIR_REQUEST:
-    case FrameType.PAIR_CHALLENGE: case FrameType.PAIR_REVEAL: case FrameType.PAIR_CONFIRM: case FrameType.HTTP_OPEN:
+    case FrameType.SESSION_ERROR: case FrameType.GOAWAY: case FrameType.PAIR: case FrameType.HTTP_OPEN:
     case FrameType.HTTP_HEADERS: case FrameType.HTTP_END: case FrameType.WS_OPEN: case FrameType.WS_ACCEPT:
-    case FrameType.WS_CLOSE: case FrameType.RESET: case FrameType.KEY_CHALLENGE: case FrameType.KEY_PROVE:
-    case FrameType.KEY_PENDING:
+    case FrameType.WS_CLOSE: case FrameType.RESET:
+    case FrameType.KEY_CHALLENGE: case FrameType.KEY_PROVE: case FrameType.KEY_PENDING:
     default:
       payload = object(metadata(type, flags, stream_id, frame.payload).payload);
       size = jsonBytes(payload);

@@ -346,29 +346,6 @@ describe("the hosted shell's front page", () => {
     }
   });
 
-  it("keeps a code being typed when the first read lands under it", async () => {
-    let answer: () => void = () => {};
-    const held = new Promise<void>((resolve) => { answer = resolve; });
-    let reads = 0;
-    const accountFetch = async (input: RequestInfo | URL): Promise<Response> => {
-      if (new URL(String(input)).pathname === "/v1/providers") return new Response(null, { status: 404 });
-      reads += 1;
-      await held;
-      return { status: 200, ok: true, json: async () => ({ pcs: [] }) } as unknown as Response;
-    };
-    const accountStore = await signedInStore();
-
-    const mounted = mountRelayShell(mountFor({ accountService: SERVICE, accountProviders: ["github"], accountStore, accountFetch, store: deviceStore([]) }));
-    await until(() => reads === 1 && rendered.length > 0 && account().pcs === null, "the loading dashboard with its first read out");
-    last().onCodeStart();
-    await until(() => last().state.kind === "code-entry", "the code entry");
-
-    answer();
-    await mounted;
-    await drain();
-    expect(last().state.kind).toBe("code-entry");
-  });
-
   it("signs the page out when a read again finds the sign-in gone, rather than keeping the account's rows", async () => {
     const desk = keyFor();
     const now = Date.now();

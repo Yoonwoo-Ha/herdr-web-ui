@@ -2,7 +2,6 @@
   "scripts/relay-e2e-regression.ts": 81,
   "scripts/relay-media-browser-qa.ts": 72,
   "scripts/agent-skill-menu-part3-demo-regression.ts": 68,
-  "scripts/relay-second-device-join-regression.ts": 68,
   "scripts/ui-terminal-regression.ts": 67,
   "scripts/chat-tool-paths-part2-demo-regression.ts": 66,
   "scripts/ui-contexts-layout-regression.ts": 61,

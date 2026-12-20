@@ -28,7 +28,7 @@ const PLANTS: readonly Plant[] = [
   { project: "packages/fap-link/tsconfig.web.json", file: "packages/fap-link/link.ts", ...callsBun },
   { project: "packages/fap-link/tsconfig.bun.json", file: "packages/fap-link/socket.ts", ...usesDom },
   { project: "packages/fap-link/tsconfig.bun.json", file: "packages/fap-link/link.test.ts", ...setsUndefined },
-  { project: "packages/crypto/tsconfig.web.json", file: "packages/crypto/relay-pair-sas.ts", ...callsBun },
+  { project: "packages/crypto/tsconfig.web.json", file: "packages/crypto/base64url.ts", ...callsBun },
   { project: "packages/crypto/tsconfig.bun.json", file: "packages/crypto/relay-server-proof.ts", ...usesDom },
   { project: "apps/telemetry/tsconfig.json", file: "apps/telemetry/worker.ts", ...callsBun },
   { project: "apps/telemetry/tsconfig.json", file: "apps/telemetry/worker.ts", ...usesDom },
@@ -76,7 +76,7 @@ const run = async (cwd: string, args: readonly string[]) => {
  * a new file joins once it is added.
  */
 const copySources = (from: string, to: string): string[] => {
-  const tracked = spawnSync("git", ["ls-files", "-z", "--cached"], { cwd: from, encoding: "utf8" }).stdout.split("\0").filter((file) => COPIED.test(file));
+  const tracked = spawnSync("git", ["ls-files", "-z", "--cached"], { cwd: from, encoding: "utf8" }).stdout.split("\0").filter((file) => COPIED.test(file) && existsSync(join(from, file)));
   for (const file of tracked) {
     mkdirSync(join(to, dirname(file)), { recursive: true });
     copyFileSync(join(from, file), join(to, file));

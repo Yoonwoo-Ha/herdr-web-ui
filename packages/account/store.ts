@@ -34,9 +34,6 @@ export interface AccountSession {
   readonly signed_in_at?: number;
 }
 
-/** An account PC's relay ID and the name it was listed with. */
-export interface ListedPcName { readonly server_id: string; readonly name: string | null }
-
 /** The sign-in a redirect link belongs to, without any credentials. */
 export interface LinkSignIn {
   readonly account: string;
@@ -77,39 +74,18 @@ export interface PendingPairing {
   readonly at: number;
 }
 
-/** Non-secret navigation context only; no labels, offers, keys or input values cross the load here. */
-export interface SheetJoin {
-  readonly mode: "new" | "join";
-  readonly server_id: string;
-  /** the join a PC's own page started for itself: drawn alone, with no list behind it */
-  readonly alone?: true;
-  /** The PC refused account open and offered ordinary pairing instead. */
-  readonly pairingFallback?: true;
-}
 /** One transition, scoped to the exact offer. Never persist the code, the offer itself or sign-in tokens. */
 export interface PairingHandoff {
   readonly digest: string;
   readonly sent: number;
-  readonly sheet?: SheetJoin;
   readonly confirmed?: true;
   readonly owner?: { readonly account: string; readonly sign_in_id: string } | null;
-  readonly typed?: true;
-  readonly codeTyped?: true;
   readonly back?: { readonly at: number; readonly refused: string | null; readonly provider: AccountProvider | null };
 }
 
 const KEEP_ON_CLEAR = ["leaving", "declined_links", "admitted_pcs", "last_pc", "pairing_subjects"] as const;
 
-/** A PC the owner approved for one browser sign-in. This key has no standing on another PC. */
-export interface BrowserPair {
-  readonly server_public_key: string;
-  readonly added_at: string;
-  readonly device_id: string;
-  readonly key: AccountKey;
-}
-
 interface Records {
-  browser_pairs: LinkSignIn & { readonly devices: Readonly<Record<string, BrowserPair>> };
   launch_commands: Readonly<Record<string, string>>;
   pairing_handoffs: Readonly<Record<string, PairingHandoff>>;
   pairing_subjects: Readonly<Record<string, { readonly server_id: string; readonly sign_in_id: string | null }>>;
@@ -148,15 +124,10 @@ interface Records {
   /** the key this sign-in registered with the account service (account/signInKey.ts) and its place in the account's order */
   signin_key: SignInKey;
   /**
-   * The names of the account's PCs the desktop app's sign-in last listed (desktopPcs.ts), kept while that sign-in lasts:
-   * what its rows say Removed with if the account service later says it was removed, after a restart too.
+   * The sign-in the account service said was removed (its own credentials refused with reason device_removed).
+   * No token or key; a new sign-in drops it.
    */
-  listed_pcs: LinkSignIn & { readonly pcs: readonly ListedPcName[] };
-  /**
-   * The sign-in the account service said was removed (its own credentials refused with reason device_removed), with
-   * the names `listed_pcs` held for it, for its rows to say Removed. No token or key; a new sign-in drops it.
-   */
-  removed_signin: LinkSignIn & { readonly pcs?: readonly ListedPcName[] };
+  removed_signin: LinkSignIn;
   /** what this phone put as the doorbell of its sign-in (account/doorbell.ts), which its sign-out takes away (service.ts) */
   doorbell: Doorbell;
 }
@@ -182,9 +153,8 @@ export interface SignInKey {
 export interface PlannedEnroll {
   readonly account: string;
   readonly done: readonly string[];
-  /** keys an earlier, unfinished attempt let in, to be introduced once the enrollment ends */
+  /** keys an earlier, unfinished attempt let in */
   readonly admitted?: readonly string[];
-  readonly introduce?: { readonly keys: readonly string[]; readonly pc: { readonly server_id: string; readonly server_public_key: string; readonly relay: string; readonly name: string }; readonly to: readonly string[] };
 }
 
 export interface QueuedAdd {
@@ -298,7 +268,6 @@ async function transact<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore
 
 /** A committed write is a hint to reread IndexedDB. No account or device data crosses the channel. */
 export const ACCOUNT_SESSION_EVENT = "ovis:account-session";
-export const BROWSER_PAIRS_EVENT = "ovis:browser-pairs";
 const CHANGES = "ovis:account-store";
 let channel: BroadcastChannel | undefined;
 let listeners = 0;
@@ -308,7 +277,7 @@ export function watchAccountWrites(): () => void {
   if (!channel) {
     try { channel = new BroadcastChannel(CHANGES); } catch { return () => {}; }
     channel.onmessage = ({ data }: MessageEvent<unknown>) => {
-      if (data === ACCOUNT_SESSION_EVENT || data === BROWSER_PAIRS_EVENT) window.dispatchEvent(new Event(data));
+      if (data === ACCOUNT_SESSION_EVENT) window.dispatchEvent(new Event(data));
     };
   }
   listeners++;
@@ -318,12 +287,11 @@ export function watchAccountWrites(): () => void {
 }
 
 function notifyWrite(name: Name): void {
-  if (!globalThis.window || (name !== "session" && name !== "browser_pairs")) return;
-  const event = name === "session" ? ACCOUNT_SESSION_EVENT : BROWSER_PAIRS_EVENT;
-  window.dispatchEvent(new Event(event));
+  if (!globalThis.window || name !== "session") return;
+  window.dispatchEvent(new Event(ACCOUNT_SESSION_EVENT));
   try {
     const sender = channel ?? new BroadcastChannel(CHANGES);
-    sender.postMessage(event);
+    sender.postMessage(ACCOUNT_SESSION_EVENT);
     if (sender !== channel) sender.close();
   } catch { /* Other windows also reread on focus. */ }
 }
@@ -408,6 +376,6 @@ export const indexedAccountStore: AccountStore = {
         }
       };
       return () => undefined;
-    }).then(() => { notifyWrite("session"); notifyWrite("browser_pairs"); });
+    }).then(() => { notifyWrite("session"); });
   },
 };
