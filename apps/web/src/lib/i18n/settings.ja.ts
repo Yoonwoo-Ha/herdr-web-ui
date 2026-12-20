@@ -77,7 +77,6 @@ export const SETTINGS_JA: Record<string, string> = {
   "+ Updates": "進捗も含む",
   "Commands only": "コマンドのみ",
   "Commands & updates": "コマンドと進捗",
-=======
   "Copy selection as shown": "選択を表示どおりにコピー",
   "Text you select in the chat copies as it looks, without Markdown marks. Off: as its Markdown source": "チャットで選択したテキストを Markdown 記号なしで表示どおりにコピーします。オフでは Markdown のソースでコピーします",
   "Chat width": "チャットの幅",

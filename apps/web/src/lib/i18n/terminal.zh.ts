@@ -155,8 +155,6 @@ export const TERMINAL_ZH: Record<string, string> = {
   "Selection start": "选择起点",
   "Selection end": "选择终点",
   "Copy terminal text to this device?": "将终端文本复制到此设备？",
-||||||| parent of 17557cb (local(resume): keep conversations no report brings back for a person to resume, and resume a team Codex in its own CODEX_HOME (26))
-=======
   // local patch 26: a conversation kept for a person to resume after a restart
   "Resume the conversation that ran here?": "要恢复此处运行过的对话吗?",
   "Untitled conversation": "未命名对话",

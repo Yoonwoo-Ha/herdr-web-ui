@@ -155,8 +155,6 @@ export const TERMINAL_KO: Record<string, string> = {
   "Selection start": "선택 시작",
   "Selection end": "선택 끝",
   "Copy terminal text to this device?": "터미널 텍스트를 이 기기에 복사할까요?",
-||||||| parent of 17557cb (local(resume): keep conversations no report brings back for a person to resume, and resume a team Codex in its own CODEX_HOME (26))
-=======
   // local patch 26: a conversation kept for a person to resume after a restart
   "Resume the conversation that ran here?": "이 창에서 실행되던 대화를 복구할까요?",
   "Untitled conversation": "제목 없는 대화",

@@ -155,8 +155,6 @@ export const TERMINAL_JA: Record<string, string> = {
   "Selection start": "選択の開始",
   "Selection end": "選択の終了",
   "Copy terminal text to this device?": "ターミナルのテキストをこのデバイスにコピーしますか？",
-||||||| parent of 17557cb (local(resume): keep conversations no report brings back for a person to resume, and resume a team Codex in its own CODEX_HOME (26))
-=======
   // local patch 26: a conversation kept for a person to resume after a restart
   "Resume the conversation that ran here?": "この画面で動いていた会話を再開しますか?",
   "Untitled conversation": "無題の会話",
