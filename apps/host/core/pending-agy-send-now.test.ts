@@ -1,3 +1,4 @@
+import { serialLane } from "./pending.fake.ts";
 // Send now on a working agy (#4325): the queue's paste and Enter put the message in agy's own queue, drawn as
 // `▸ <text> (alt+m to send immediately)` above its input box, and alt+m sends it into the turn at work. The real
 // createPendingDelivery, PendingInputs and interruptCodexSteering, with herdr's client faked as in
@@ -36,8 +37,7 @@ function pane() {
   spyOn(herdr, "paneSendText").mockImplementation(async (_pane, text, _socket, guard) => { refused(guard); typed.push(text.replace("\u001b[200~", "paste:").replace("\u001b[201~", "")); });
   spyOn(herdr, "paneSendKeys").mockImplementation(async (_pane, keys, _socket, guard) => { refused(guard); typed.push(keys.join(",")); on.keys?.(keys); });
   const page = { data: connectionData({ deviceId: undefined, readOnly: false }), getBufferedAmount: () => 0, send: () => 1 };
-  let tail: Promise<unknown> = Promise.resolve();
-  const serialize = <T,>(_pane: string, run: () => T | Promise<T>): Promise<T> => { const next = tail.catch(() => {}).then(run); tail = next; return next; };
+  const { serialize, settled } = serialLane();
   const delivery = createPendingDelivery({
     options: { submitDelayMs: 0 }, clients: new Set<unknown>([page]), attachments: new Map(), serialize, lastTyped: new Map(),
     sight: () => ({ facts: () => ({ attached: true, origin: true, sameAttachment: true, samePty: true, sameClaim: true, claimed: true, member: true,
@@ -47,12 +47,6 @@ function pane() {
     clientSnapshot: async () => ({ panes: [{ pane_id: "p", terminal_id: "p", workspace_id: "w", tab_id: "t", agent: "agy", agent_status: now.status, focused: false, revision: 0 }] }),
     omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
   } as unknown as Parameters<typeof createPendingDelivery>[0]);
-  const settled = async () => {
-    for (let turn = 0; turn < 20; turn++) {
-      for (let before: unknown; before !== tail;) { before = tail; await tail.catch(() => {}); }
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    }
-  };
   page.data.attached.set("p", { keepSize: false });
   /** what status.ts does with a status event of herdr's: pending.status, then drainPending */
   const event = (status: "working" | "idle"): void => { delivery.pending.status("p", status); delivery.drainPending("p"); };

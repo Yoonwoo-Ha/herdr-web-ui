@@ -19,6 +19,8 @@ import { nativeTransport, setTransport } from "../transport.ts";
 import * as accountController from "./accountController.ts";
 import { accountOpenPeer, accountOpenRefusalFrame } from "./accountOpenPeer.fixture.ts";
 import type { ShellDeviceStore } from "./device.ts";
+import { MemoryDeviceStore } from "./device.fixture.ts";
+import { noDevices as store, shellProps, until } from "./shellMount.fixture.ts";
 import { createShellTestPage } from "./shell.fixture.ts";
 import { AccountOpenUnsupportedError, RelayPcOfflineError, RelayUnreachableError, SecurityOfferChangedError } from "../../../../../packages/mux/relay-channel.ts";
 import { readSeenPcs } from "../account/seenPcs.ts";
@@ -38,10 +40,6 @@ import { openRelayTransport, RelayTransport } from "./transport.ts";
 const SERVICE = "https://account.ovis.sh";
 const APP = "https://app.ovis.sh";
 const RELAY = "wss://relay.ovis.sh";
-const store: ShellDeviceStore = {
-  get: async () => undefined, list: async () => [], remove: async () => {},
-  removeRow: async () => false, update: async (_id, change) => change(undefined),
-};
 
 let browser: ReturnType<typeof createShellTestPage>;
 beforeEach(() => { browser = createShellTestPage(); browser.setVisibility("hidden"); });
@@ -105,11 +103,7 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
     render(node.props.children);
   };
   const settled = async (holds: () => boolean): Promise<void> => {
-    for (;;) {
-      const next = new Promise<void>((resolve) => { waiting.push(resolve); });
-      if (holds()) return;
-      await next;
-    }
+    while (!holds()) await new Promise<void>((resolve) => { waiting.push(resolve); });
   };
   // each page's own fragment and leave listeners, by the load that added them: `land` takes a link the way the browser
   // does on the same document, where the page keeps the account's PCs it read, and `leave` leaves the last page loaded
@@ -441,10 +435,10 @@ it("wire: a new PC receives an account-key attempt without a press and can refus
 });
 
 /** A new PC whose answers to this device's account key are `answers` in turn (the last repeats); any codeless join counts in `joins`. */
-async function unseenKeyPc(answers: readonly ("refuse" | "admit")[]) {
+async function unseenKeyPc(answers: readonly ("refuse" | "admit")[], newUntil: string | null = inADay()) {
   const keys: (string | undefined)[] = [];
   let joins = 0;
-  const run = await accountPc({ newUntil: inADay(), open: async (offer, options) => {
+  const run = await accountPc({ newUntil, open: async (offer, options) => {
     if (options?.accountOpensAll !== true) { joins++; throw new MuxProtocolError("auth_failed", ""); }
     keys.push((await options.store?.get(offer.server_id))?.public_spki);
     // what a PC answers a key it has not read from the account yet (server/relay/session.ts): a bare auth_failed
@@ -459,37 +453,42 @@ const waitingForTheRead = (run: Awaited<ReturnType<typeof accountPc>>): boolean 
   return state.kind === "connecting" && state.unseenRetryAt !== undefined;
 };
 
-it("a new PC that has not read this device's key yet: the page says so, waits, and opens by the account key once the PC lets it in, never by a codeless join", async () => {
-  const { run, keys, joins } = await unseenKeyPc(["refuse", "admit"]);
+it.each(["new", "existing"])("%s PC retries only the account key once the PC has read its directory (D5)", async (age) => {
+  const { run, keys, joins } = await unseenKeyPc(["refuse", "admit"], age === "new" ? inADay() : null);
   jest.useFakeTimers();
   await run.openPage();
   await run.settled(() => waitingForTheRead(run) || run.current().state.kind === "failed");
-  expect({ waiting: waitingForTheRead(run), tries: keys.length, joins: joins() }).toEqual({ waiting: true, tries: 1, joins: 0 });
-  // the sheet says the wait (AddPcSheet's JoinWait: "Desk may not have seen your sign-in yet. Trying again in 65 s.")
   expect(run.current().state).toMatchObject({ kind: "connecting", waiting: true, name: "Desk" });
+  expect([waitingForTheRead(run), keys.length, joins()]).toEqual([true, 1, 0]);
   jest.advanceTimersByTime(65_000);
   await run.appOpened;
-  jest.useRealTimers();
-  expect({ tries: keys.length, joins: joins(), apps: run.apps(), removed: removedMark(run.serverId) }).toEqual({ tries: 2, joins: 0, apps: 1, removed: undefined });
+  expect([keys.length, joins(), run.apps(), run.navigations, removedMark(run.serverId)]).toEqual([2, 0, 1, [], undefined]);
 });
 
-it("a new PC that never lets this device's key in ends its bounded waits on 'has not added this device yet', whose Try again asks by the account key again", async () => {
-  const { run, keys, joins } = await unseenKeyPc(["refuse"]);
+it.each(["new", "existing"])("%s PC limits retries to six account reads and lets Try again start another (D5)", async (age) => {
+  const { run, keys, joins } = await unseenKeyPc(["refuse"], age === "new" ? inADay() : null);
   jest.useFakeTimers();
   await run.openPage();
-  for (let wait = 0; wait < 20; wait++) {
+  for (let attempt = 1; attempt <= 5; attempt++) {
     await run.settled(() => waitingForTheRead(run) || run.current().state.kind === "failed");
-    if (run.current().state.kind === "failed") break;
-    jest.advanceTimersByTime(65_000);
+    const waiting = run.current().state;
+    expect(waiting.kind === "connecting" && waiting.unseenRetryAt).toBe(Date.now() + 65_000);
+    if (attempt === 1) {
+      const shown = renderToStaticMarkup(createElement(SettingsProvider, null, createElement(RelayShell, run.current())));
+      expect(shown).toContain("Desk may not have seen your sign-in yet. Trying again in 65 s.");
+    }
+    jest.advanceTimersByTime(64_999);
+    expect(run.current().state).toBe(waiting);
+    expect([keys.length, joins(), run.navigations]).toEqual([attempt, 0, []]);
+    jest.advanceTimersByTime(1);
+    await run.settled(() => keys.length === attempt + 1);
   }
-  const failed = run.current().state;
-  // "{name} has not added this device yet" (relayFailureText), never a QR code nobody showed
-  expect({ failure: failed.kind === "failed" ? failed.failure : failed.kind, tries: keys.length, joins: joins() }).toEqual({ failure: "not-added-yet", tries: 6, joins: 0 });
+  await run.settled(() => run.current().state.kind === "failed" || waitingForTheRead(run));
+  expect(run.current().state).toMatchObject({ kind: "failed", failure: "not-added-yet", server_id: run.serverId });
+  expect([keys.length, joins(), run.navigations, removedMark(run.serverId)]).toEqual([6, 0, [], undefined]);
   run.current().onRetry();
-  await run.settled(() => keys.length === 7);
-  await run.settled(() => waitingForTheRead(run));
-  jest.useRealTimers();
-  expect({ tries: keys.length, joins: joins() }).toEqual({ tries: 7, joins: 0 });
+  await run.settled(() => keys.length === 7 && waitingForTheRead(run));
+  expect(joins()).toBe(0);
 });
 
 it("the account key tried again after a refusal is the one this device holds then, read again from the account", async () => {
@@ -558,10 +557,11 @@ it("a page left while it waits for the PC's read tries nothing more after the wa
   await run.settled(() => waitingForTheRead(run));
   const reads = (): number => run.requests.filter((path) => path === "/v1/pcs").length;
   const before = reads();
+  const armed = jest.getTimerCount();
   run.leave();
+  expect(jest.getTimerCount()).toBeLessThan(armed);
   jest.advanceTimersByTime(10 * 65_000);
   // a wait still counting would read the account at once, before it signs in again
-  for (let turn = 0; turn < 2_000; turn++) await Promise.resolve();
   jest.useRealTimers();
   expect({ reads: reads() - before, tries: keys.length, apps: run.apps() }).toEqual({ reads: 0, tries: 1, apps: 0 });
 });
@@ -603,95 +603,24 @@ it("clearing every cache does not turn a previously admitted PC's refusal into a
   expect({ attempts, navigations: run.navigations }).toEqual({ attempts: [true, true, true], navigations: [] });
 }, 5000);
 
-it("D5: a PC that answers its page's account sign-in with auth_failed, and never let this device in, is tried again after each of its reads of the account, saying so, then says it has not added this device: no join, and nothing says this device was removed", async () => {
-  // a key the account service confirmed as this device's (its number, 7) that the PC has not read yet: the PC reads the
-  // account's list at most once a minute for such sign-ins (server/account/mailbox.ts), and tells no wait (#5327)
-  const attempts: boolean[] = [];
-  const run = await accountPc({ open: async (_offer, options) => {
-    attempts.push(options?.accountOpensAll === true);
-    if (options?.accountOpensAll === true) throw new MuxProtocolError("auth_failed", "");
-    throw new RangeError("Stop at the join");
-  } });
+it("Cancel ends the retry and clearing both caches does not restore it on reopening (D5)", async () => {
+  const { run, keys, joins } = await unseenKeyPc(["refuse"], null);
   jest.useFakeTimers();
   await run.openPage();
-  await run.settled(() => { const { state } = run.current(); return state.kind === "connecting" && state.unseenRetryAt !== undefined; });
-  const waiting = run.current().state;
-  expect({ attempts, navigations: run.navigations, waitsFor: waiting.kind === "connecting" ? (waiting.unseenRetryAt ?? 0) - Date.now() : null }).toEqual({ attempts: [true], navigations: [], waitsFor: 65_000 });
-  // the wait says why and counts down
-  const shown = renderToStaticMarkup(createElement(SettingsProvider, null, createElement(RelayShell, run.current())));
-  expect(shown).toContain("Desk may not have seen your sign-in yet. Trying again in 65 s.");
-  // nothing more before the PC can have read the account
-  jest.advanceTimersByTime(65_000 - 1);
-  for (let turn = 0; turn < 50; turn++) await Promise.resolve();
-  expect(attempts).toEqual([true]);
-  jest.advanceTimersByTime(1);
-  await run.settled(() => attempts.length === 2);
-  // refused again: the same wait, by the account key alone, until the last one
-  for (let wait = 0; wait < 20; wait++) {
-    await run.settled(() => { const { state } = run.current(); return (state.kind === "connecting" && state.unseenRetryAt !== undefined) || state.kind === "failed"; });
-    if (run.current().state.kind === "failed") break;
-    jest.advanceTimersByTime(65_000);
-  }
-  jest.useRealTimers();
-  expect({ state: run.current().state, attempts, navigations: run.navigations, removed: removedMark(run.serverId) }).toEqual({
-    state: expect.objectContaining({ kind: "failed", failure: "not-added-yet", server_id: run.serverId }), attempts: Array(6).fill(true), navigations: [], removed: undefined,
-  });
-});
-
-it("D5: the PC that lets the key in on the one more try opens, with no join", async () => {
-  const attempts: boolean[] = [];
-  const run = await accountPc({ open: async (offer, options) => {
-    attempts.push(options?.accountOpensAll === true);
-    // the PC read the account's list between the two tries
-    if (attempts.length === 1) throw new MuxProtocolError("auth_failed", "");
-    return new Admitted(offer);
-  } });
-  jest.useFakeTimers();
-  await run.openPage();
-  await run.settled(() => { const { state } = run.current(); return state.kind === "connecting" && state.unseenRetryAt !== undefined; });
-  jest.advanceTimersByTime(65_000);
-  await run.appOpened;
-  jest.useRealTimers();
-  expect({ attempts, apps: run.apps(), navigations: run.navigations }).toEqual({ attempts: [true, true], apps: 1, navigations: [] });
-});
-
-it("D5: clearing every cache does not restore a retry spent for this sign-in and PC", async () => {
-  const attempts: boolean[] = [];
-  const run = await accountPc({ open: async (_offer, options) => {
-    attempts.push(options?.accountOpensAll === true);
-    if (options?.accountOpensAll === true) throw new MuxProtocolError("auth_failed", "");
-    throw new RangeError("Stop at the join");
-  } });
-  jest.useFakeTimers();
-  await run.openPage();
-  await run.settled(() => { const { state } = run.current(); return state.kind === "connecting" && state.unseenRetryAt !== undefined; });
+  await run.settled(() => waitingForTheRead(run));
+  const armed = jest.getTimerCount();
   run.current().onCancel();
+  expect(jest.getTimerCount()).toBeLessThan(armed);
+  jest.advanceTimersByTime(10 * 65_000);
   jest.useRealTimers();
-  // the PC's page again, in the same tab: refused at once, and it says so with no wait and no join
+  expect([keys.length, joins(), run.navigations]).toEqual([1, 0, ["/"]]);
+
   localStorage.clear();
   sessionStorage.clear();
   await run.openPage();
-  expect({ state: run.current().state, attempts, navigations: run.navigations }).toEqual({
-    state: expect.objectContaining({ kind: "failed", failure: "not-added-yet" }), attempts: [true, true], navigations: ["/"],
-  });
+  expect(run.current().state).toMatchObject({ kind: "failed", failure: "not-added-yet" });
+  expect([keys.length, joins(), run.navigations]).toEqual([2, 0, ["/"]]);
 }, 5000);
-
-it("D5: Cancel during the wait ends it: no second try comes after the minute", async () => {
-  const attempts: boolean[] = [];
-  const run = await accountPc({ open: async (_offer, options) => {
-    attempts.push(options?.accountOpensAll === true);
-    throw new MuxProtocolError("auth_failed", "");
-  } });
-  jest.useFakeTimers();
-  await run.openPage();
-  await run.settled(() => { const { state } = run.current(); return state.kind === "connecting" && state.unseenRetryAt !== undefined; });
-  run.current().onCancel();
-  jest.advanceTimersByTime(10 * 65_000);
-  for (let turn = 0; turn < 200; turn++) await Promise.resolve();
-  jest.useRealTimers();
-  // Cancel goes back to the front page, and the PC is not asked again
-  expect({ attempts, navigations: run.navigations }).toEqual({ attempts: [true], navigations: ["/"] });
-});
 
 it("a new PC that ends an account session with auth_failed says the device was removed without trying to pair", async () => {
   let fatal: ((error: Error) => void) | undefined;
@@ -836,7 +765,6 @@ it("change 8: a finished pairing turned down whose PC turns the account key down
 });
 
 /** Runs every pending microtask chain this page started (a forget is a store write the open does not wait for). */
-const drained = async (): Promise<void> => { for (let turn = 0; turn < 500; turn++) await Promise.resolve(); };
 
 // DESIGN 2.3, the guard on 4012: a changed offer the account key met is the word, never the turned-down pairing's refusal
 it("change 8: a finished pairing turned down, whose account key then meets a changed security offer, shows that refusal and forgets nothing", async () => {
@@ -848,7 +776,6 @@ it("change 8: a finished pairing turned down, whose account key then meets a cha
   } });
   await run.openPage();
   await run.settled(() => run.current().state.kind === "offer-changed" || run.current().state.kind === "failed");
-  await drained();
   expect({ ways, state: run.current().state.kind, forgotten: run.forgotten, removed: removedMark(run.serverId) })
     .toEqual({ ways: ["paired-row", "account key"], state: "offer-changed", forgotten: [], removed: undefined });
 });
@@ -867,7 +794,6 @@ it.each([
   await run.openPage();
   await run.appOpened;
   if (forgets) await run.settled(() => run.forgotten.length > 0);
-  else await drained();
   // the PC let this device in by the account key: it is not marked removed, whatever its pairing met
   expect({ ways, forgotten: run.forgotten, removed: removedMark(run.serverId) })
     .toEqual({ ways: ["paired-row", "account key"], forgotten: forgets ? [[run.serverId, "paired-row"]] : [], removed: undefined });
@@ -887,7 +813,6 @@ it("change 8: a session the account key opened in place of a pairing that never 
   if (fatal === undefined) throw new TypeError("the open session was given no way to end");
   fatal(new MuxProtocolError("auth_revoked", ""));
   await run.settled(() => run.current().state.kind === "failed" || run.apps() > 1);
-  await drained();
   expect({ ways, apps: run.apps() }).toEqual({ ways: ["account key"], apps: 1 });
 });
 
@@ -904,7 +829,6 @@ it("change 8: a session the account key opened after a pairing was turned down, 
   // a session lost, not a refusal: nothing about it says this device was removed
   fatal(new MuxProtocolError("timeout", ""));
   await run.settled(() => run.current().state.kind === "failed" || run.apps() > 1);
-  await drained();
   expect(removedMark(run.serverId)).toBeUndefined();
 });
 
@@ -1123,10 +1047,18 @@ it("T53: a hold deadline already past on this clock backs off rather than reconn
   until = new Date(Date.now() - 1_000).toISOString();
   await run.openPage();
 
-  for (const [advance, expected] of [[999, 1], [1, 2], [1_999, 2], [1, 3]] as const) {
-    jest.advanceTimersByTime(advance);
-    for (let turn = 0; turn < 100; turn++) await Promise.resolve();
-    expect(attempts).toBe(expected);
+  for (const [attempt, delay] of [[1, 1_000], [2, 2_000]] as const) {
+    const waiting = run.current().state;
+    expect(waiting).toMatchObject({ kind: "connecting", waiting: true });
+    jest.advanceTimersByTime(delay - 1);
+    expect(run.current().state).toBe(waiting);
+    expect(attempts).toBe(attempt);
+    jest.advanceTimersByTime(1);
+    await run.settled(() => {
+      const next = run.current().state;
+      return next !== waiting && (next.kind === "failed" || (next.kind === "connecting" && next.hold !== undefined));
+    });
+    expect(attempts).toBe(attempt + 1);
   }
 });
 
@@ -1226,251 +1158,135 @@ it("says the account did not answer when the record of PCs this account opened c
   expect({ attempts, apps: run.apps(), navigations: run.navigations }).toEqual({ attempts: [true], apps: 0, navigations: [] });
 });
 
-it("promotes pending_key transactionally before account fallback and never resurrects a forgotten or re-paired row", async () => {
-  const makeMemoryStore = () => {
-    const rows = new Map<string, Awaited<ReturnType<ShellDeviceStore["get"]>>>();
-    const mem: ShellDeviceStore = {
-      get: async (id) => rows.get(id),
-      list: async () => [...rows.values()].filter((row): row is NonNullable<typeof row> => row !== undefined),
-      remove: async (id) => { rows.delete(id); },
-      removeRow: async (id, deviceId, publicSpki) => {
-        const current = rows.get(id);
-        if (current?.device_id !== deviceId) return false;
-        if (publicSpki != null && current.public_spki !== publicSpki) return false;
-        rows.delete(id);
-        return true;
-      },
-      update: async (id, change) => {
-        const next = change(rows.get(id));
-        rows.set(id, next);
-        return next;
-      },
-    };
-    return { rows, store: mem };
+/** One browser tab with a shared device store and its own render and connection events. */
+function pairingTab(store: MemoryDeviceStore, entryUrl: string, open: NonNullable<RelayShellMount["open"]>) {
+  let shown: RelayShellProps | undefined;
+  let apps = 0;
+  const ready = Promise.withResolvers<void>();
+  const mounted = mountRelayShell({
+    container: Object.create(null), entryUrl, shellVersion: "1.0.0", store, accountStore: memoryAccountStore(), accountService: null, open,
+    createRoot: () => ({
+      render(node) { if (isValidElement(node)) shown = shellProps(node); },
+      unmount() {},
+    }),
+    renderApp: () => { apps++; ready.resolve(); return { render() {}, unmount() {} }; },
+  });
+  return {
+    mounted, ready: ready.promise, apps: () => apps,
+    async pair() {
+      await until(() => shown?.state.kind === "confirm", "the pairing confirmation");
+      shown!.onPair();
+    },
+    async revoked() {
+      await until(() => shown?.state.kind === "failed", "the old session's refusal");
+      expect(shown!.state).toMatchObject({ kind: "failed", failure: "revoked" });
+    },
   };
+}
 
+async function savedPairing(deviceId: string) {
+  const { publicKey } = generateKeyPair();
+  const serverId = deriveServerId(publicKey);
+  const initial = await newKey();
+  const pending = await newKey();
+  const device = { server_id: serverId, server_public_key: exportPublicKey(publicKey), relay: RELAY, name: "Desk", label: "Phone" };
+  const store = new MemoryDeviceStore();
+  const rows = store.devices;
+  rows.set(serverId, { ...device, device_id: deviceId, private_key: initial.private_key, public_spki: initial.public_spki,
+    pending_key: { private_key: pending.private_key, public_spki: pending.public_spki } });
+  const promoted = () => {
+    expect(rows.get(serverId)).toMatchObject({ device_id: deviceId, public_spki: pending.public_spki });
+    expect(rows.get(serverId)?.pending_key).toBeUndefined();
+  };
+  return { serverId, device, initial, pending, store, rows, promoted, url: `${APP}/s/${serverId}/` };
+}
+
+it("promotes pending_key before account fallback without resurrecting a forgotten or replaced pairing", async () => {
   for (const scenario of ["promote", "forgotten", "repaired"] as const) {
-    const identity = generateKeyPair();
-    const serverId = deriveServerId(identity.publicKey);
-    const serverPublicKey = exportPublicKey(identity.publicKey);
-    const initialKey = await newKey();
-    const pendingKey = await newKey();
-    const newerKey = await newKey();
-    const { rows, store: memStore } = makeMemoryStore();
-    rows.set(serverId, {
-      server_id: serverId, server_public_key: serverPublicKey, relay: RELAY, name: "Desk", label: "Phone",
-      device_id: "old-row", private_key: initialKey.private_key, public_spki: initialKey.public_spki,
-      pending_key: { private_key: pendingKey.private_key, public_spki: pendingKey.public_spki },
-    });
-    const triedKeys: string[] = [];
-    let apps = 0;
-    let shown: RelayShellProps["state"] | undefined;
-    const render = (node: ReactNode): void => {
-      if (!isValidElement<{ readonly children?: ReactNode }>(node)) return;
-      if (node.type === RelayShell && isValidElement<RelayShellProps>(node)) { shown = node.props.state; return; }
-      render(node.props.children);
-    };
-    const appReady = Promise.withResolvers<void>();
-    const openDone = Promise.withResolvers<void>();
-    void mountRelayShell({
-      container: Object.create(null), entryUrl: `${APP}/s/${serverId}/`, shellVersion: "1.0.0",
-      store: memStore, accountStore: memoryAccountStore(), accountService: null,
-      createRoot: () => ({ render, unmount: () => {} }),
-      renderApp: () => { apps++; appReady.resolve(); return { render: () => {}, unmount: () => {} }; },
-      open: async (offer, options) => {
-        const current = await options?.store?.get(offer.server_id);
-        triedKeys.push(current?.public_spki ?? "missing");
-        if (triedKeys.length === 1) {
-          if (scenario === "forgotten") rows.delete(serverId);
-          if (scenario === "repaired") {
-            rows.set(serverId, {
-              server_id: serverId, server_public_key: serverPublicKey, relay: RELAY, name: "Desk", label: "Phone",
-              device_id: "new-row", private_key: newerKey.private_key, public_spki: newerKey.public_spki,
-            });
-          }
-          openDone.resolve();
-          throw new MuxProtocolError("auth_failed", "revoked");
-        }
-        return new Admitted(offer);
-      },
-    });
-    await openDone.promise;
-    if (scenario === "promote") {
-      await appReady.promise;
-      expect(apps).toBe(1);
-      expect(triedKeys).toEqual([initialKey.public_spki, pendingKey.public_spki]);
-      expect(rows.get(serverId)?.public_spki).toBe(pendingKey.public_spki);
-      expect(rows.get(serverId)?.pending_key).toBeUndefined();
-    } else {
-      for (let i = 0; i < 40 && shown?.kind !== "failed"; i++) await Promise.resolve();
-      expect(apps).toBe(0);
-      expect(triedKeys).toEqual([initialKey.public_spki]);
-      if (scenario === "forgotten") {
-        expect(rows.get(serverId)).toBeUndefined();
-      } else {
-        expect(rows.get(serverId)?.device_id).toBe("new-row");
-        expect(rows.get(serverId)?.public_spki).toBe(newerKey.public_spki);
+    const pc = await savedPairing("old-row");
+    const { serverId, initial, pending, rows } = pc;
+    const replacement = scenario === "repaired" ? await newKey() : undefined;
+    const tried: string[] = [];
+    const tab = pairingTab(pc.store, pc.url, async (offer, options) => {
+      const current = await options?.store?.get(offer.server_id);
+      tried.push(current?.public_spki ?? "missing");
+      if (tried.length > 1) return new Admitted(offer);
+      if (scenario === "forgotten") rows.delete(serverId);
+      if (replacement) {
+        rows.set(serverId, { ...pc.device, device_id: "new-row", private_key: replacement.private_key, public_spki: replacement.public_spki });
       }
+      throw new MuxProtocolError("auth_failed", "revoked");
+    });
+    await tab.mounted;
+    if (scenario === "promote") {
+      await tab.ready;
+      expect(tab.apps()).toBe(1);
+      expect(tried).toEqual([initial.public_spki, pending.public_spki]);
+      pc.promoted();
+    } else {
+      await tab.revoked();
+      expect(tab.apps()).toBe(0);
+      expect(tried).toEqual([initial.public_spki]);
+      if (replacement) expect(rows.get(serverId)).toMatchObject({ device_id: "new-row", public_spki: replacement.public_spki });
+      else expect(rows.get(serverId)).toBeUndefined();
     }
   }
 });
 
-it("concurrent pending_key promotion preserves the winning credential and never marks the PC removed when a stale tab fails late", async () => {
-  const identity = generateKeyPair();
-  const serverId = deriveServerId(identity.publicKey);
-  const serverPublicKey = exportPublicKey(identity.publicKey);
-  const initialKey = await newKey();
-  const pendingKey = await newKey();
-  const rows = new Map<string, Awaited<ReturnType<ShellDeviceStore["get"]>>>();
-  const sharedStore: ShellDeviceStore = {
-    get: async (id) => rows.get(id),
-    list: async () => [...rows.values()].filter((row): row is NonNullable<typeof row> => row !== undefined),
-    remove: async (id) => { rows.delete(id); },
-    removeRow: async (id, deviceId, publicSpki) => {
-      const current = rows.get(id);
-      if (current?.device_id !== deviceId) return false;
-      if (publicSpki != null && current.public_spki !== publicSpki) return false;
-      rows.delete(id);
-      return true;
-    },
-    update: async (id, change) => {
-      const next = change(rows.get(id));
-      rows.set(id, next);
-      return next;
-    },
-  };
-  rows.set(serverId, {
-    server_id: serverId, server_public_key: serverPublicKey, relay: RELAY, name: "Desk", label: "Phone",
-    device_id: "same-row", private_key: initialKey.private_key, public_spki: initialKey.public_spki,
-    pending_key: { private_key: pendingKey.private_key, public_spki: pendingKey.public_spki },
+it("keeps a promotion when a second tab's refusal for the old key arrives late", async () => {
+  const pc = await savedPairing("same-row");
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const tried: (string | undefined)[][] = [[], []];
+  const first = pairingTab(pc.store, pc.url, async (offer, options) => {
+    tried[0]!.push((await options?.store?.get(offer.server_id))?.public_spki);
+    if (tried[0]!.length > 1) return new Admitted(offer);
+    await started.promise;
+    throw new MuxProtocolError("auth_failed", "revoked");
   });
-
-  // Tab 1 and Tab 2 both begin authenticating with the old key on the same device_id ("same-row").
-  const tab2OpenStarted = Promise.withResolvers<void>();
-  const releaseTab2Failure = Promise.withResolvers<void>();
-  const tab1Ready = Promise.withResolvers<void>();
-  let tab1Calls = 0;
-  let tab2Shown: RelayShellProps["state"] | undefined;
-  const captureTab2 = (node: ReactNode): void => {
-    if (!isValidElement<{ readonly children?: ReactNode }>(node)) return;
-    if (node.type === RelayShell && isValidElement<RelayShellProps>(node)) { tab2Shown = node.props.state; return; }
-    captureTab2(node.props.children);
-  };
-
-  void mountRelayShell({
-    container: Object.create(null), entryUrl: `${APP}/s/${serverId}/`, shellVersion: "1.0.0",
-    store: sharedStore, accountStore: memoryAccountStore(), accountService: null,
-    createRoot: () => ({ render: () => {}, unmount: () => {} }),
-    renderApp: () => { tab1Ready.resolve(); return { render: () => {}, unmount: () => {} }; },
-    open: async (offer) => {
-      tab1Calls++;
-      if (tab1Calls === 1) {
-        await tab2OpenStarted.promise;
-        throw new MuxProtocolError("auth_failed", "revoked");
-      }
-      return new Admitted(offer);
-    },
+  const second = pairingTab(pc.store, pc.url, async (offer, options) => {
+    tried[1]!.push((await options?.store?.get(offer.server_id))?.public_spki);
+    started.resolve();
+    await release.promise;
+    throw new MuxProtocolError("auth_failed", "revoked");
   });
-
-  void mountRelayShell({
-    container: Object.create(null), entryUrl: `${APP}/s/${serverId}/`, shellVersion: "1.0.0",
-    store: sharedStore, accountStore: memoryAccountStore(), accountService: null,
-    createRoot: () => ({ render: captureTab2, unmount: () => {} }),
-    renderApp: () => ({ render: () => {}, unmount: () => {} }),
-    open: async () => {
-      tab2OpenStarted.resolve();
-      await releaseTab2Failure.promise;
-      throw new MuxProtocolError("auth_failed", "revoked");
-    },
-  });
-
-  // Tab 1 promotes pending_key and opens the PC.
-  await tab1Ready.promise;
-  expect(rows.get(serverId)?.device_id).toBe("same-row");
-  expect(rows.get(serverId)?.public_spki).toBe(pendingKey.public_spki);
-  expect(rows.get(serverId)?.pending_key).toBeUndefined();
-
-  // Tab 2 now receives its delayed auth_failed for the old key.
-  releaseTab2Failure.resolve();
-  for (let i = 0; i < 60 && tab2Shown?.kind !== "failed"; i++) await Promise.resolve();
-
-  // The promoted credential must survive intact and the PC must not be marked removed.
-  expect(rows.get(serverId)?.device_id).toBe("same-row");
-  expect(rows.get(serverId)?.public_spki).toBe(pendingKey.public_spki);
-  expect(readRemovals().some((entry) => entry.server_id === serverId)).toBe(false);
+  await first.ready;
+  pc.promoted();
+  release.resolve();
+  await Promise.all([first.mounted, second.mounted]);
+  await second.revoked();
+  expect([first.apps(), second.apps()]).toEqual([1, 0]);
+  expect(tried).toEqual([[pc.initial.public_spki, pc.pending.public_spki], [pc.initial.public_spki]]);
+  pc.promoted();
+  expect(removedMark(pc.serverId)).toBeUndefined();
 });
 
-it("fresh QR admission carries deviceKey so a later stale revocation cannot delete a concurrently promoted key", async () => {
-  const identity = generateKeyPair();
-  const serverId = deriveServerId(identity.publicKey);
-  const serverPublicKey = exportPublicKey(identity.publicKey);
-  const initialKey = await newKey();
-  const promotedKey = await newKey();
-  const rows = new Map<string, Awaited<ReturnType<ShellDeviceStore["get"]>>>();
-  const sharedStore: ShellDeviceStore = {
-    get: async (id) => rows.get(id),
-    list: async () => [...rows.values()].filter((row): row is NonNullable<typeof row> => row !== undefined),
-    remove: async (id) => { rows.delete(id); },
-    removeRow: async (id, deviceId, publicSpki) => {
-      const current = rows.get(id);
-      if (current?.device_id !== deviceId) return false;
-      if (publicSpki != null && current.public_spki !== publicSpki) return false;
-      rows.delete(id);
-      return true;
-    },
-    update: async (id, change) => {
-      const next = change(rows.get(id));
-      rows.set(id, next);
-      return next;
-    },
-  };
-  const qrUrl = encodeOffer({ v: 1, server_id: serverId, server_public_key: serverPublicKey, relay: RELAY, name: "Fresh", code: "123456" }, APP);
+it("fresh QR admission carries deviceKey so a stale revocation cannot delete a promoted key", async () => {
+  const { publicKey } = generateKeyPair();
+  const serverId = deriveServerId(publicKey);
+  const initial = await newKey();
+  const promoted = await newKey();
+  const store = new MemoryDeviceStore();
+  const pc = { server_id: serverId, server_public_key: exportPublicKey(publicKey), relay: RELAY, name: "Fresh" };
+  const url = encodeOffer({ v: 1, ...pc, code: "123456" }, APP);
   let onFatal: ((error: Error) => void) | undefined;
-  let shown: RelayShellProps["state"] | undefined;
-  let pairAction: (() => void) | undefined;
-  const capture = (node: ReactNode): void => {
-    if (!isValidElement<{ readonly children?: ReactNode }>(node)) return;
-    if (node.type === RelayShell && isValidElement<RelayShellProps>(node)) {
-      shown = node.props.state;
-      pairAction = node.props.onPair;
-      return;
-    }
-    capture(node.props.children);
-  };
-  const appMounted = Promise.withResolvers<void>();
-  void mountRelayShell({
-    container: Object.create(null), entryUrl: qrUrl, shellVersion: "1.0.0",
-    store: sharedStore, accountStore: memoryAccountStore(), accountService: null,
-    createRoot: () => ({ render: capture, unmount: () => {} }),
-    renderApp: () => { appMounted.resolve(); return { render: () => {}, unmount: () => {} }; },
-    open: async (offer, options) => {
-      onFatal = options?.onFatal;
-      await sharedStore.update(serverId, () => ({
-        server_id: serverId, server_public_key: serverPublicKey, relay: RELAY, name: "Fresh", label: "Phone",
-        device_id: "fresh-row", private_key: initialKey.private_key, public_spki: initialKey.public_spki,
-      }));
-      return new class extends Admitted {
-        override get deviceId() { return "fresh-row"; }
-        override get deviceKey() { return initialKey.public_spki; }
-      }(offer);
-    },
+  const tab = pairingTab(store, url, async (offer, options) => {
+    onFatal = options?.onFatal;
+    await store.update(serverId, () => ({ ...pc, label: "Phone", device_id: "fresh-row", private_key: initial.private_key, public_spki: initial.public_spki }));
+    return new class extends Admitted {
+      override get deviceId() { return "fresh-row"; }
+      override get deviceKey() { return initial.public_spki; }
+    }(offer);
   });
-  for (let i = 0; i < 40 && shown?.kind !== "confirm"; i++) await Promise.resolve();
-  expect(shown?.kind).toBe("confirm");
-  pairAction?.();
-  await appMounted.promise;
+  await tab.mounted;
+  await tab.pair();
+  await tab.ready;
 
-  // Another tab promotes a newer key on the same device_id ("fresh-row").
-  rows.set(serverId, {
-    server_id: serverId, server_public_key: serverPublicKey, relay: RELAY, name: "Fresh", label: "Phone",
-    device_id: "fresh-row", private_key: promotedKey.private_key, public_spki: promotedKey.public_spki,
-  });
-
-  // The freshly-paired tab now receives a late revocation for its initial key.
-  onFatal?.(new MuxProtocolError("auth_revoked", "revoked"));
-  for (let i = 0; i < 60 && shown?.kind !== "failed"; i++) await Promise.resolve();
-
-  expect(rows.get(serverId)?.device_id).toBe("fresh-row");
-  expect(rows.get(serverId)?.public_spki).toBe(promotedKey.public_spki);
-  expect(readRemovals().some((entry) => entry.server_id === serverId)).toBe(false);
+  // Another tab promotes a new key on the same row before the first tab hears the revocation.
+  await store.update(serverId, () => ({ ...pc, label: "Phone", device_id: "fresh-row", private_key: promoted.private_key, public_spki: promoted.public_spki }));
+  if (!onFatal) throw new Error("No handler for the paired session");
+  onFatal(new MuxProtocolError("auth_revoked", "revoked"));
+  await tab.revoked();
+  expect(store.devices.get(serverId)).toMatchObject({ device_id: "fresh-row", public_spki: promoted.public_spki });
+  expect(removedMark(serverId)).toBeUndefined();
 });

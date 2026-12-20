@@ -1,3 +1,4 @@
+import { serialLane } from "./pending.fake.ts";
 import { afterAll, afterEach, expect, it, mock, spyOn } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -118,15 +119,6 @@ function browsers() {
   return { frames, clients, connect };
 }
 
-function serialLane() {
-  let queue = Promise.resolve<unknown>(undefined);
-  return <T>(_pane: string, task: () => T | Promise<T>) => {
-    const next = queue.catch(() => {}).then(task);
-    queue = next;
-    return next;
-  };
-}
-
 function serialByPane() {
   const queues = new Map<string, Promise<unknown>>();
   return <T>(pane: string, task: () => T | Promise<T>) => {
@@ -142,7 +134,7 @@ it.each(["delivery first", "withdrawal first", "ambiguous delivery first", "ambi
   const ambiguous = order.startsWith("ambiguous");
   const { frames, clients, connect } = browsers();
   const first = connect("device"), second = connect("device"), typed: string[] = [];
-  const serialize = serialLane();
+  const { serialize } = serialLane();
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const delivery = testDelivery({
     clients, serialize,
@@ -937,7 +929,7 @@ it.each(["before close", "after close", "overlapping reload", "same live browser
     const client = (deviceId: string | undefined = when === "no device" ? undefined : "device", receiptResumeId: string = token, readOnly = false) =>
       connect(deviceId, ["p"], receiptResumeId, readOnly);
     const first = client(), typed = piWrites, revoked = new Set<Client>();
-    const serialize = serialLane();
+    const { serialize } = serialLane();
     const delivery = testDelivery({
       options: { piReceiptLimit: 1 }, clients, serialize,
       sight: readySighting,
@@ -1144,7 +1136,7 @@ it.each([
   let named: string | null = null;
   const frames: ServerMessage[] = [];
   const owner = browser(frames, undefined, ["L"]);
-  const serialize = serialLane();
+  const { serialize } = serialLane();
   const delivery = testDelivery({
     clients: new Set([owner]), serialize,
     sight: readySighting,
@@ -1172,7 +1164,7 @@ it.each([
   let named: string | null = namedAtQueue;
   const frames: ServerMessage[] = [];
   const owner = browser(frames, undefined, ["L"]);
-  const serialize = serialLane();
+  const { serialize } = serialLane();
   const delivery = testDelivery({
     clients: new Set([owner]), serialize,
     sight: readySighting,
@@ -1199,7 +1191,7 @@ it.each([
 it("keeps the owner's held row sendable when its own Send now fails before anything is typed", async () => {
   const output: ServerMessage[] = [];
   const owner = browser(output, "device", ["p"]);
-  const serialize = serialLane();
+  const { serialize } = serialLane();
   const typed: string[] = [];
   const delivery = testDelivery({
     clients: new Set([owner]), serialize,
@@ -1231,7 +1223,7 @@ it.skipIf(Boolean(process.env["CLAUDE_CONFIG_DIR"]))("holds a message queued for
   });
   const output: ServerMessage[] = [];
   const owner = browser(output, "device", ["p"]);
-  const serialize = serialLane();
+  const { serialize } = serialLane();
   const delivery = testDelivery({
     clients: new Set([owner]), serialize,
     sight: recordingSighting,

@@ -22,6 +22,7 @@ import { sessionBinding } from "../../../packages/protocol/live-session.ts";
 import { PendingInputs } from "../panes/pending-input.ts";
 import * as processStart from "../platform/process-start.ts";
 import { connectionData } from "./connections.ts";
+import { serialLane } from "./pending.fake.ts";
 import { createPendingDelivery } from "./pending.ts";
 import { useStatusFixtures, claude, handlers, originalCollector } from "./status.fake.ts";
 
@@ -57,8 +58,7 @@ function pane(argv: string[] = ["codex"], options: Record<string, unknown> = {})
   });
   const frames: { type: string; removed?: unknown[] }[] = [];
   const page = { data: connectionData({ deviceId: undefined, readOnly: false }), getBufferedAmount: () => 0, send: (value: string) => { frames.push(JSON.parse(value)); queueMicrotask(() => on.frame?.()); return 1; } };
-  let tail: Promise<unknown> = Promise.resolve();
-  const serialize = <T,>(_pane: string, run: () => T | Promise<T>): Promise<T> => { const next = tail.catch(() => {}).then(run); tail = next; return next; };
+  const { serialize, settled } = serialLane();
   const delivery = createPendingDelivery({
     options: { submitDelayMs: 0, currentLifetime: () => "runtime", ...options }, clients: new Set<unknown>([page]), attachments: new Map(), serialize, lastTyped: new Map(),
     sight: () => ({ facts: () => ({ attached: true, origin: true, sameAttachment: true, samePty: true, sameClaim: true, claimed: true, member: true,
@@ -68,12 +68,6 @@ function pane(argv: string[] = ["codex"], options: Record<string, unknown> = {})
     clientSnapshot: async () => ({ panes: [{ pane_id: "p", terminal_id: "p", workspace_id: "w", tab_id: "t", agent: "codex", agent_status: now.status, agent_session: now.session, focused: false, revision: 0 }] }),
     omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
   } as unknown as Parameters<typeof createPendingDelivery>[0]);
-  const settled = async () => {
-    for (let turn = 0; turn < 20; turn++) {
-      for (let before: unknown; before !== tail;) { before = tail; await tail.catch(() => {}); }
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    }
-  };
   page.data.attached.set("p", { keepSize: false });
   /** what status.ts does with a status event of herdr's: pending.status, then drainPending */
   const event = (status: "working" | "idle"): void => { delivery.pending.status("p", status); delivery.drainPending("p"); };
@@ -1089,8 +1083,7 @@ it("treats an uncertain row as waiting so a queued submit is refused instead of 
   });
   spyOn(herdr, "paneSendKeys").mockImplementation(async (_pane, keys, _socket, guard) => { refused(guard); typed.push(keys.join(",")); });
   const page = { data: connectionData({ deviceId: undefined, readOnly: false }), getBufferedAmount: () => 0, send: (raw: string) => { sentFrames.push(JSON.parse(raw)); return 1; } };
-  let tail: Promise<unknown> = Promise.resolve();
-  const serialize = <T,>(_pane: string, run: () => T | Promise<T>): Promise<T> => { const next = tail.catch(() => {}).then(run); tail = next; return next; };
+  const { serialize } = serialLane();
   const delivery = createPendingDelivery({
     options: { submitDelayMs: 0 },
     clients: new Set<unknown>([page]), attachments: new Map(), serialize, lastTyped: new Map(),

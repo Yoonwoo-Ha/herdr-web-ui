@@ -1,3 +1,4 @@
+import { serialLane } from "./pending.fake.ts";
 import { foregroundChoice, forgetAbsentClaudePanes } from "../agents/claude/claude-selection.ts";
 import { afterEach, expect, it, mock, spyOn } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -81,8 +82,7 @@ function pane(knobs: Knobs) {
       if (frame.type === "pending-messages") note(`rows ${(frame.messages ?? []).map((row) => row.state + (row.error ? `:${row.error.code}` : "")).join(" ") || "none"}`);
       return 1;
     } };
-  let tail: Promise<unknown> = Promise.resolve();
-  const serialize = <T,>(_pane: string, run: () => T | Promise<T>): Promise<T> => { const next = tail.catch(() => {}).then(run); tail = next; return next; };
+  const { serialize, current } = serialLane();
   const delivery = createPendingDelivery({
     options: knobs.typedJustBefore ? {} : { submitDelayMs: 0 }, clients: new Set<unknown>([page]), attachments: new Map(), serialize,
     lastTyped: new Map(knobs.typedJustBefore ? [["p", NOW - 100]] : []),
@@ -101,7 +101,7 @@ function pane(knobs: Knobs) {
   return {
     delivery, page: page as never, trace, now, until,
     /** the pane's lane once its queued work, the drain under way included, has run */
-    drained: () => tail.catch(() => {}),
+    drained: () => current().catch(() => {}),
     queue: (text: string) => delivery.pendingFrames.submit(page as never, { type: "submit", id: 1, pane_id: "p", text, payload: text, delivery: "queue" } as never),
     rests: () => { now.status = "idle"; delivery.pending.status("p", "idle"); delivery.drainPending("p"); },
   };

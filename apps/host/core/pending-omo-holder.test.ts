@@ -3,14 +3,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { HerdrPane, ServerMessage, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
+import type { HerdrPane, ServerMessage } from "../../../packages/protocol/protocol.ts";
 import * as client from "../herdr/client.ts";
 import * as omo from "../agents/omo/omo.ts";
 import * as processEnv from "../platform/process-env.ts";
 import * as processStart from "../platform/process-start.ts";
 import * as prompt from "../panes/command-sends.ts";
-import { connectionData, type Client } from "./connections.ts";
-import { createPendingDelivery } from "./pending.ts";
+import { attachedQueue } from "./pending.fake.ts";
 
 const roots: string[] = [];
 afterEach(() => { mock.restore(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -51,19 +50,7 @@ function omoPane(holderPids: number[], foreground: Foreground[]) {
 
   const pane = { pane_id: "p", terminal_id: "p", workspace_id: "w", tab_id: "t", agent: "omo", agent_status: "working", cwd, focused: false, revision: 0 } as HerdrPane;
   const frames: ServerMessage[] = [];
-  const owner = { data: connectionData({ deviceId: undefined, readOnly: false }), getBufferedAmount: () => 0, send: (value: string) => { frames.push(JSON.parse(value)); return 1; } } as Client;
-  owner.data.attached.set("p", { keepSize: false });
-  let tail: Promise<unknown> = Promise.resolve();
-  const serialize = <T>(_pane: string, task: () => T | Promise<T>): Promise<T> => { const run = tail.catch(() => {}).then(task); tail = run; return run; };
-  const facts = { attached: true, origin: true, sameAttachment: true, samePty: true, sameClaim: true, claimed: true, member: true, ready: true, held: false, currentHeld: false, mirror: false, cols: 120 };
-  const delivery = createPendingDelivery({
-    options: { submitDelayMs: 0 }, clients: new Set([owner]), attachments: new Map(),
-    sight: (() => ({ facts: () => facts, write: () => {} })) as unknown as Parameters<typeof createPendingDelivery>[0]["sight"],
-    serialize, lastTyped: new Map(), submitText: async () => {}, authorizeSocket: () => {},
-    clientSnapshot: async () => ({ panes: [pane] }) as unknown as SessionSnapshot,
-    omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 1_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
-  });
-  const settle = async () => { for (let turn = 0; turn < 6; turn++) { await tail.catch(() => {}); await new Promise(setImmediate); } };
+  const { owner, delivery, settled: settle } = attachedQueue(() => pane, (frame) => frames.push(frame));
   const queue = async (text: string, agentOnly = false) => {
     await delivery.pendingFrames.submit(owner, { type: "submit", id: 1, pane_id: "p", text, payload: text, delivery: "queue", ...(agentOnly ? { agent_only: true } : {}) });
     await settle();

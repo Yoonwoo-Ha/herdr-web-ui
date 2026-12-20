@@ -1,3 +1,4 @@
+import { serialLane } from "./pending.fake.ts";
 import { afterEach, expect, it, mock, spyOn } from "bun:test";
 import * as herdr from "../herdr/client.ts";
 import * as pi from "../agents/pi/pi.ts";
@@ -8,8 +9,8 @@ import { createPendingDelivery, FIRST_MESSAGE_OWNER } from "./pending.ts";
 
 const ends: Array<() => Promise<void>> = [];
 afterEach(async () => {
-  for (const end of ends.splice(0)) await end();
-  mock.restore();
+  try { for (const end of ends.splice(0)) await end(); }
+  finally { mock.restore(); }
 });
 
 type Frame = { type: string; [key: string]: unknown };
@@ -51,8 +52,7 @@ function omp(setup: { startedAgo?: number; argv?: readonly string[]; reported?: 
   const owner = { data: connectionData({ deviceId: undefined, readOnly: false }), getBufferedAmount: () => 0, send: (value: string) => { const frame = JSON.parse(value) as Frame; frames.push(frame); hooks.frame?.(frame); return 1; } };
   owner.data.attached.set("p", { keepSize: false });
   const facts = { attached: true, origin: true, sameAttachment: true, samePty: true, sameClaim: true, claimed: true, member: true, ready: true, held: false, currentHeld: false, mirror: false, cols: 80 };
-  let tail: Promise<unknown> = Promise.resolve();
-  const serialize = <T,>(_pane: string, run: () => T | Promise<T>): Promise<T> => { const next = tail.catch(() => {}).then(run); tail = next; return next; };
+  const { serialize, settled } = serialLane();
   const clients = new Set<unknown>([owner]);
   const delivery = createPendingDelivery({
     options: { submitDelayMs: 0, ompReportPollMs: 1 },
@@ -71,12 +71,6 @@ function omp(setup: { startedAgo?: number; argv?: readonly string[]; reported?: 
   } as unknown as Parameters<typeof createPendingDelivery>[0]);
   const result = (type: string, id: number) => frames.find((frame) => frame.type === type && frame.id === id);
   const listed = () => (frames.filter((frame) => frame.type === "pending-messages").at(-1)?.["messages"] ?? []) as Row[];
-  const settled = async () => {
-    for (let turn = 0; turn < 20; turn++) {
-      for (let before: unknown; before !== tail;) { before = tail; await tail.catch(() => {}); }
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    }
-  };
   const eventually = async (what: string, done: () => boolean) => {
     for (const deadline = performance.now() + 4_000; !done();) {
       if (performance.now() > deadline) throw new Error(`timed out waiting for ${what}; calls ${JSON.stringify(calls)}`);
@@ -628,12 +622,14 @@ it("holds a first message with herdr's own word once herdr has not said for half
 
 it.each(["steer", "discard"] as const)("holds nothing typed after a first message left the queue by its %s while omp started with nothing typed", async (action) => {
   const d = omp();
+  using waits = spyOn(d.delivery.pending, "waitingFor");
   const message = await d.first();
   await d.eventually("the wait for omp", () => d.looks() >= 2);
   d.hooks.look = () => { d.hooks.look = undefined; d.report(); };
   await d.delivery.pendingFrames["pending-action"](d.owner as never, { type: "pending-action", id: 9, pane_id: "p", pending_id: message.id, action } as never);
-  await d.settled();
-  await d.eventually("the queue's wait", () => d.listed().length === 0);
+  // The start poll runs outside the pane's lane. A discard removes the row before the poll retires.
+  await d.eventually("the end of the omp start poll", () =>
+    d.listed().length === 0 && waits.mock.calls.some(([pane, reason]) => pane === "p" && reason === undefined));
   await d.type();
   await d.delivery.pendingFrames.submit(d.owner as never, { type: "submit", id: 5, pane_id: "p", text: "second words", payload: "second words", delivery: "immediate" } as never);
   await d.settled();

@@ -2,14 +2,13 @@ import { afterEach, beforeEach, expect, it, spyOn } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { HerdrPane, ServerMessage, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
+import type { HerdrPane, ServerMessage } from "../../../packages/protocol/protocol.ts";
 import { foregroundChoice, forgetAbsentClaudePanes } from "../agents/claude/claude-selection.ts";
 import { HerdrError } from "../herdr/client.ts";
 import * as served from "../runtime/capabilities.ts";
 import { ovisWriter } from "../terminal/input-ledger.ts";
 import { createSubmitText, freeClaudeBox, InputDraftError, WithheldEnterError } from "./composer.ts";
-import { connectionData, type Client } from "./connections.ts";
-import { createPendingDelivery } from "./pending.ts";
+import { attachedQueue } from "./pending.fake.ts";
 
 /**
  * A Chat send to a Claude Code pane whose terminal shows a dialog no reader makes out, in its input box's place: herdr
@@ -231,20 +230,9 @@ it.skipIf(!linux)("reads the record in a relative CLAUDE_CONFIG_DIR, which Claud
 it.skipIf(!linux)("types a queued message refused for a dialog once the dialog has closed, with herdr reporting Claude at rest throughout (#4846)", async () => {
   const pane = { pane_id: "w:p1", terminal_id: "w:p1", workspace_id: "w", tab_id: "w:t1", agent: "claude", agent_status: "working", cwd: root, focused: false, revision: 0 } as HerdrPane;
   const frames: ServerMessage[] = [];
-  const owner = { data: connectionData({ deviceId: undefined, readOnly: false }), getBufferedAmount: () => 0, send: (value: string) => { frames.push(JSON.parse(value) as ServerMessage); return 1; } } as Client;
-  owner.data.attached.set("w:p1", { keepSize: false });
-  let tail: Promise<unknown> = Promise.resolve();
-  const serialize = <T>(_pane: string, task: () => T | Promise<T>): Promise<T> => { const run = tail.catch(() => {}).then(task); tail = run; return run; };
-  const facts = { attached: true, origin: true, sameAttachment: true, samePty: true, sameClaim: true, claimed: true, member: true, ready: true, held: false, currentHeld: false, mirror: false, cols: 120 };
-  const delivery = createPendingDelivery({
-    options: { submitDelayMs: 0, claudeDialogPollMs: 300 }, clients: new Set([owner]), attachments: new Map(),
-    sight: (() => ({ facts: () => facts, write: () => {} })) as unknown as Parameters<typeof createPendingDelivery>[0]["sight"],
-    serialize, lastTyped: new Map(), submitText: submit(), authorizeSocket: () => {},
-    clientSnapshot: async () => ({ panes: [pane] }) as unknown as SessionSnapshot,
-    omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 20_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
+  const { owner, delivery, settled: settle } = attachedQueue(() => pane, (frame) => frames.push(frame), {
+    paneId: "w:p1", options: { submitDelayMs: 0, claudeDialogPollMs: 300 }, submitText: submit(), deadline: 20_000,
   });
-  /** the pane's queued work (each drain runs through serialize) */
-  const settle = () => tail.catch(() => {});
   record("working");
   await foregroundChoice("w:p1");
   // queued behind Claude's turn

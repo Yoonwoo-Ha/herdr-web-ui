@@ -21,13 +21,14 @@ describe("Ghostty reflow with no scrollback", () => {
 
 // A herdr-core pane keeps its history (scrollback > 0), so the buffer is taller than the screen.
 describe("Ghostty erase above (ED 1 and DECSED 1)", () => {
-  it("unwraps the following row when ED clears the cursor's row", async () => {
+  it.each(["1J", "?1J"])("ESC [ %s clears a whole row but keeps the previous history and next row", async (erase) => {
     using term = await testTerminal({ cols: 5, rows: 3, scrollback: 1_000_000 });
-    term.write("p\r\nq\r\nr\r\ns\r\nabcdefgh\x1b[2;5H\x1b[1J");
+    term.write(`p\r\nq\r\nr\r\ns\r\nabcdefgh\x1b[2;5H\x1b[${erase}`);
     const buffer = term.buffer.active;
     const erased = buffer.baseY + 1;
     const following = erased + 1;
     expect(buffer.getLine(following)?.translateToString(true)).toBe("fgh");
+    expect(buffer.getLine(following)?.isWrapped).toBe(false);
     expect(wrappedRange(buffer, following)).toEqual({ first: following, last: following });
     expect(selectionText(buffer, [0, erased], [term.cols, following], false, "\n")).toBe("\nfgh");
     expect(buffer.getLine(erased)?.translateToString(true)).toBe("");
@@ -43,23 +44,21 @@ describe("Ghostty erase above (ED 1 and DECSED 1)", () => {
     expect(buffer.getLine(buffer.baseY + 2)?.isWrapped).toBe(true);
   });
 
-  it("unwraps the following row when DECSED clears the cursor's unprotected row", async () => {
-    using term = await testTerminal({ cols: 5, rows: 3, scrollback: 1_000_000 });
-    term.write("p\r\nq\r\nr\r\ns\r\nabcdefgh\x1b[2;5H\x1b[?1J");
-    const buffer = term.buffer.active;
-    expect(buffer.getLine(buffer.baseY + 2)?.translateToString(true)).toBe("fgh");
-    expect(buffer.getLine(buffer.baseY + 2)?.isWrapped).toBe(false);
-    expect(buffer.getLine(buffer.baseY + 1)?.translateToString(true)).toBe("");
-    expect(buffer.getLine(0)?.translateToString(true)).toBe("p");
-  });
-
-  it("unwraps the following row when erasing a wide character through the final column", async () => {
-    using term = await testTerminal({ cols: 5, rows: 2 });
-    term.write("abc界def\x1b[1;4H\x1b[1J");
-    const buffer = term.buffer.active;
-    expect(buffer.getLine(buffer.baseY)?.translateToString(true)).toBe("");
-    expect(buffer.getLine(buffer.baseY + 1)?.translateToString(true)).toBe("def");
-    expect(buffer.getLine(buffer.baseY + 1)?.isWrapped).toBe(false);
+  it("breaks the wrap after erasing a narrow or wide last cell without losing the next row (#4828)", async () => {
+    for (let cols = 4; cols <= 20; cols++) {
+      using term = await testTerminal({ cols, rows: 2 });
+      for (const end of ["a", "界"]) for (const tail of ["x", "yz", "def"]) for (const erase of ["1J", "?1J"]) {
+        term.reset();
+        const cursor = end === "界" ? cols - 1 : cols;
+        term.write("a".repeat(cursor - 1) + end + tail);
+        expect(term.buffer.active.getLine(1)?.isWrapped).toBe(true);
+        term.write(`\x1b[1;${cursor}H\x1b[${erase}`);
+        const buffer = term.buffer.active;
+        const next = buffer.getLine(1);
+        expect(buffer.getLine(0)?.translateToString(true)).toBe("");
+        expect([next?.isWrapped, next?.translateToString(true)], `${cols} columns, ${end}, ${tail}, ${erase}`).toEqual([false, tail]);
+      }
+    }
   });
 
   it("unwraps the following row when an earlier erase already ended the cleared row's own wrap", async () => {

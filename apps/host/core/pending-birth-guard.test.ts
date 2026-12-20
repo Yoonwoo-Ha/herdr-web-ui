@@ -4,7 +4,7 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { HerdrPane, ServerMessage, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
+import type { HerdrPane, ServerMessage } from "../../../packages/protocol/protocol.ts";
 import * as claude from "../agents/claude/claude-sessions.ts";
 import * as client from "../herdr/client.ts";
 import * as opencode from "../panes/opencode-native.ts";
@@ -13,8 +13,7 @@ import { heldToPiLookup, linearPiFound, piRecord } from "../agents/pi/pi-lookup.
 import * as prompt from "../panes/command-sends.ts";
 import * as processStart from "../platform/process-start.ts";
 import * as composer from "./composer.ts";
-import { connectionData, type Client } from "./connections.ts";
-import { createPendingDelivery } from "./pending.ts";
+import { attachedQueue } from "./pending.fake.ts";
 import { withTempDir } from "../../../packages/protocol/fs-test-helpers.ts";
 import { CODEX_STARTUP_TRUST } from "../fixtures/codex-startup-trust.ts";
 
@@ -93,18 +92,7 @@ async function drain({ after = () => {}, afterPaste = () => {}, mode = "gjc", ta
   } as HerdrPane;
   const frames: ServerMessage[] = [];
   told = frames;
-  const owner = { data: connectionData({ deviceId: undefined, readOnly: false }), getBufferedAmount: () => 0, send: (value: string) => { frames.push(JSON.parse(value) as ServerMessage); return 1; } } as unknown as Client;
-  owner.data.attached.set("p", { keepSize: false });
-  let tail: Promise<unknown> = Promise.resolve();
-  const serialize = <T>(_pane: string, task: () => T | Promise<T>): Promise<T> => { const run = tail.catch(() => {}).then(task); tail = run; return run; };
-  const facts = { attached: true, origin: true, sameAttachment: true, samePty: true, sameClaim: true, claimed: true, member: true, ready: true, held: false, currentHeld: false, mirror: false, cols: 120 };
-  const delivery = createPendingDelivery({
-    options: { submitDelayMs: 0 }, clients: new Set([owner]), attachments: new Map(),
-    sight: (() => ({ facts: () => facts, write: () => {} })) as unknown as Parameters<typeof createPendingDelivery>[0]["sight"],
-    serialize, lastTyped: new Map(), submitText: async () => {}, authorizeSocket: () => {},
-    clientSnapshot: async () => ({ panes: [{ ...pane }] }) as unknown as SessionSnapshot,
-    omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 1_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
-  });
+  const { owner, delivery, settled } = attachedQueue(() => ({ ...pane }), (frame) => frames.push(frame));
   if (mode === "claude") {
     shown.foreground = [{ pid: 41001, name: "claude", argv: ["claude"] }];
     await foregroundChoice("p");
@@ -129,12 +117,12 @@ async function drain({ after = () => {}, afterPaste = () => {}, mode = "gjc", ta
   pane.agent_status = herdrStatus;
   delivery.pending.status("p", "idle");
   delivery.drainPending("p");
-  for (let lane = 0; lane < 3; lane++) await serialize("p", () => {});
+  await settled();
   await afterDrain?.(shown, async () => {
     delivery.pending.status("p", "working");
     delivery.pending.status("p", "idle");
     delivery.drainPending("p");
-    for (let lane = 0; lane < 3; lane++) await serialize("p", () => {});
+    await settled();
   });
   return writes;
 }
@@ -392,20 +380,12 @@ it("keeps a Pi receipt waiting while the agent's start reads as unknown for a mo
   spyOn(client, "paneSendText").mockResolvedValue(undefined);
   spyOn(client, "paneSendKeys").mockResolvedValue(undefined);
   const frames: ServerMessage[] = [];
-  const owner = { data: connectionData({ deviceId: undefined, readOnly: false }), getBufferedAmount: () => 0, send: (value: string) => { frames.push(JSON.parse(value) as ServerMessage); return 1; } } as unknown as Client;
-  owner.data.attached.set("p", { keepSize: false });
-  let tail: Promise<unknown> = Promise.resolve();
-  const serialize = <T>(_pane: string, task: () => T | Promise<T>): Promise<T> => { const run = tail.catch(() => {}).then(task); tail = run; return run; };
-  const facts = { attached: true, origin: true, sameAttachment: true, samePty: true, sameClaim: true, claimed: true, member: true, ready: true, held: false, currentHeld: false, mirror: false, cols: 120 };
-  const delivery = createPendingDelivery({
-    options: { submitDelayMs: 0 }, clients: new Set([owner]), attachments: new Map(),
-    sight: (() => ({ facts: () => facts, write: () => {} })) as unknown as Parameters<typeof createPendingDelivery>[0]["sight"],
-    serialize, lastTyped: new Map(), submitText: async () => {}, authorizeSocket: () => {},
-    clientSnapshot: async () => ({ panes: [{ pane_id: "p", terminal_id: "p", workspace_id: "w", tab_id: "t", agent: "pi", agent_status: "idle", focused: false, revision: 0 }] }) as unknown as SessionSnapshot,
-    omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 1_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
-  });
+  const { owner, delivery, settled } = attachedQueue(
+    () => ({ pane_id: "p", terminal_id: "p", workspace_id: "w", tab_id: "t", agent: "pi", agent_status: "idle", focused: false, revision: 0 }),
+    (frame) => frames.push(frame),
+  );
   await delivery.pendingFrames.submit(owner, { type: "submit", id: 1, pane_id: "p", text: "hello", payload: "hello", delivery: "queue" });
-  for (let lane = 0; lane < 3; lane++) await serialize("p", () => {});
+  await settled();
   const messages = () => frames.flatMap((frame) => frame.type === "pending-messages" ? frame.messages : []);
   expect(messages().some((message) => message.error?.code === "pi_transcript_pending")).toBe(true);
   birth = null;
@@ -434,28 +414,20 @@ it("keeps a first message waiting, not held, while its launched agent's start re
   spyOn(processStart, "processStartedAtAsync").mockImplementation(async () => birth);
   spyOn(client, "paneProcessInfo").mockResolvedValue({ pane_id: "p", shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "codex", argv: ["codex"] }] } as Awaited<ReturnType<typeof client.paneProcessInfo>>);
   const frames: ServerMessage[] = [];
-  const owner = { data: connectionData({ deviceId: undefined, readOnly: false }), getBufferedAmount: () => 0, send: (value: string) => { frames.push(JSON.parse(value) as ServerMessage); return 1; } } as unknown as Client;
-  owner.data.attached.set("p", { keepSize: false });
-  let tail: Promise<unknown> = Promise.resolve();
-  const serialize = <T>(_pane: string, task: () => T | Promise<T>): Promise<T> => { const run = tail.catch(() => {}).then(task); tail = run; return run; };
-  const facts = { attached: true, origin: true, sameAttachment: true, samePty: true, sameClaim: true, claimed: true, member: true, ready: true, held: false, currentHeld: false, mirror: false, cols: 120 };
-  const delivery = createPendingDelivery({
-    options: {}, clients: new Set([owner]), attachments: new Map(),
-    sight: (() => ({ facts: () => facts, write: () => {} })) as unknown as Parameters<typeof createPendingDelivery>[0]["sight"],
-    serialize, lastTyped: new Map(), submitText: async () => {}, authorizeSocket: () => {},
-    clientSnapshot: async () => ({ panes: [{ pane_id: "p", terminal_id: "p", workspace_id: "w", tab_id: "t", agent: "codex", agent_status: "working", focused: false, revision: 0 }] }) as unknown as SessionSnapshot,
-    omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 1_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
-  });
+  const { owner, delivery, settled } = attachedQueue(
+    () => ({ pane_id: "p", terminal_id: "p", workspace_id: "w", tab_id: "t", agent: "codex", agent_status: "working", focused: false, revision: 0 }),
+    (frame) => frames.push(frame), { options: {} },
+  );
   const message = await delivery.queueFirstMessage("p", "FIRST", "codex", owner.data.connectionId, 41001);
-  for (let lane = 0; lane < 3; lane++) await serialize("p", () => {});
+  await settled();
   const codes = () => frames.flatMap((frame) => frame.type === "pending-messages" ? frame.messages.filter((entry) => entry.id === message.id).map((entry) => entry.error?.code) : []);
   birth = null;
   delivery.drainPending("p");
-  for (let lane = 0; lane < 3; lane++) await serialize("p", () => {});
+  await settled();
   expect(codes()).not.toContain("pending_target_changed");
   birth = 5_000;
   delivery.drainPending("p");
-  for (let lane = 0; lane < 3; lane++) await serialize("p", () => {});
+  await settled();
   expect(codes().at(-1)).toBe("pending_target_changed");
 });
 

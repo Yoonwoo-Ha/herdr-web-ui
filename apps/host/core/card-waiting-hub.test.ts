@@ -8,12 +8,11 @@ import { OpenCodePromptState } from "../agents/opencode/opencode-prompt.ts";
 import { handlePromptRequest } from "../panes/prompt.ts";
 import * as served from "../runtime/capabilities.ts";
 import { HERDR, HERDR_CORE } from "../runtime/capabilities.ts";
-import { connectionData, type Client } from "./connections.ts";
-import { createPendingDelivery } from "./pending.ts";
+import { attachedQueue } from "./pending.fake.ts";
 import { useStatusFixtures, handlers } from "./status.fake.ts";
 import type { CardRead } from "../panes/card-waits.ts";
 import { shouldNotifyStatus } from "../../../packages/protocol/notify-policy.ts";
-import type { AgentStatus, InteractivePrompt, ServerMessage, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
+import type { AgentStatus, InteractivePrompt, ServerMessage } from "../../../packages/protocol/protocol.ts";
 
 const { hub } = useStatusFixtures();
 
@@ -899,27 +898,11 @@ describe("answering cards before or during a poll (#4228)", () => {
       );
     };
     const frames: ServerMessage[] = [];
-    const owner = { data: connectionData({ deviceId: undefined, readOnly: false }), getBufferedAmount: () => 0, send: (raw: string) => { frames.push(JSON.parse(raw) as ServerMessage); return 1; } } as unknown as Client;
-    owner.data.attached.set("t1", { keepSize: false });
-    let tail: Promise<unknown> = Promise.resolve();
-    const serialize = <T>(_pane: string, run: () => T | Promise<T>): Promise<T> => { const next = tail.catch(() => {}).then(run); tail = next; return next; };
-    const facts = { attached: true, origin: true, sameAttachment: true, samePty: true, sameClaim: true, claimed: true, member: true, ready: true, held: false, currentHeld: false, mirror: false, cols: 120 };
-    const pendingDelivery = createPendingDelivery({
-      options: { submitDelayMs: 0 },
-      clients: new Set([owner]),
-      attachments: new Map(),
-      sight: (() => ({ facts: () => facts, write: () => {} })) as unknown as Parameters<typeof createPendingDelivery>[0]["sight"],
-      serialize,
-      lastTyped: new Map(),
-      submitText: async () => { typed.push("immediate"); },
-      authorizeSocket: () => {},
-      clientSnapshot: async () => ({ panes: [{ ...pane("codex", agent.status), terminal_id: "t1", focused: false, revision: 0 }] }) as unknown as SessionSnapshot,
-      omo: { sessionOf: () => null },
-      cardWaiting: waiting,
-      SUBMIT_DEADLINE_MS: 1_000,
-      SUBMIT_DELAY_MS: 0,
-      TYPED_SETTLE_MS: 0,
-    });
+    const { owner, delivery: pendingDelivery, settled } = attachedQueue(
+      () => ({ ...pane("codex", agent.status), terminal_id: "t1", focused: false, revision: 0 }),
+      (frame) => frames.push(frame),
+      { paneId: "t1", cardWaiting: waiting, submitText: async () => { typed.push("immediate"); } },
+    );
     const submit = async (id: number, delivery: "hold" | "queue", text: string) => {
       await pendingDelivery.pendingFrames.submit(owner, { type: "submit", id, pane_id: "t1", text, payload: text, delivery });
       return frames.find((frame): frame is Extract<ServerMessage, { type: "submit-result" }> => frame.type === "submit-result" && frame.id === id);
@@ -927,14 +910,6 @@ describe("answering cards before or during a poll (#4228)", () => {
     const steer = async (id: number, pending_id: string) => {
       await pendingDelivery.pendingFrames["pending-action"](owner, { type: "pending-action", id, pane_id: "t1", pending_id, action: "steer" });
       return frames.find((frame) => frame.type === "pending-result" && frame.id === id);
-    };
-    const settled = async () => {
-      // Each completed delivery can schedule another item on this pane's lane.
-      let current;
-      do {
-        current = serialize("t1", () => {});
-        await current;
-      } while (tail !== current);
     };
     return { agent, pendingDelivery, typed, submit, steer, settled, watchTerminal };
   }

@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { GhosttyEngine } from "../../../packages/ghostty-wasm/engine.ts";
 import { GhosttyModule } from "../../../packages/ghostty-wasm/module.ts";
 import type { LayoutNode } from "../../../packages/hc/layout-doc.ts";
@@ -50,9 +50,10 @@ const encoder = new TextEncoder();
 const inside = (outer: Rect, inner: Rect): boolean => inner.width <= 0 || inner.height <= 0 || JSON.stringify(intersect(outer, inner)) === JSON.stringify(inner);
 const decoder = new TextDecoder();
 const made: Emulator[] = [];
-afterAll(() => {
-  for (const emulator of made) emulator.dispose();
-});
+function disposeScreens() {
+  for (const emulator of made.splice(0)) emulator.dispose();
+}
+afterEach(disposeScreens);
 
 async function emulator(cols: number, rows: number, events: EngineEvents = {}): Promise<Emulator> {
   const result = await createEmulator({ cols, rows, events });
@@ -76,7 +77,7 @@ async function hostOf(cols: number, rows: number): Promise<Emulator> {
 interface Cell { text: string; width: number; fg: WrittenColor | null; bg: WrittenColor | null; flags: number }
 
 function hostCells(host: Emulator, cols: number, rows: number): Cell[] {
-  const cells: Cell[] = Array.from({ length: cols * rows }, () => ({ text: " ", width: 1, fg: null, bg: null, flags: 0 }));
+  const cells = new Array<Cell>(cols * rows).fill({ text: " ", width: 1, fg: null, bg: null, flags: 0 });
   const drawn = host.frameAll((y, runs) => {
     for (const run of runs) {
       let x = run.x;
@@ -92,28 +93,27 @@ function hostCells(host: Emulator, cols: number, rows: number): Cell[] {
   return cells;
 }
 
-function modelCells(painter: Painter): Cell[] {
-  const grid = painter.screen;
-  return grid.text.map((text, i) => ({ text, width: grid.width[i]!, ...painter.styles.get(grid.style[i]!) }));
-}
-
 const sameColor = (a: WrittenColor | null, b: WrittenColor | null): boolean =>
   a === b || (Array.isArray(a) && Array.isArray(b) && a[0] === b[0] && a[1] === b[1] && a[2] === b[2]);
-const sameCell = (a: Cell, b: Cell): boolean =>
-  a.text === b.text && a.width === b.width && a.flags === b.flags && sameColor(a.fg, b.fg) && sameColor(a.bg, b.bg);
 
-/** the first cell where the host and the model differ, or null */
-function mismatch(host: Emulator, painter: Painter): string | null {
-  const { cols, rows } = painter.screen;
-  const seen = hostCells(host, cols, rows);
-  const want = modelCells(painter);
-  for (let i = 0; i < want.length; i++) {
-    if (!sameCell(seen[i]!, want[i]!)) {
-      return `cell ${i % cols},${Math.floor(i / cols)}: host ${JSON.stringify(seen[i])} model ${JSON.stringify(want[i])}`;
+/** Build a model cell only when reporting a difference. */
+function difference(seen: readonly Cell[], painter: Painter): string | null {
+  const grid = painter.screen;
+  if (grid.text.length !== seen.length) return `host has ${seen.length} cells, model has ${grid.text.length}`;
+  for (let i = 0; i < seen.length; i++) {
+    const cell = seen[i]!;
+    const style = painter.styles.get(grid.style[i]!);
+    if (cell.text !== grid.text[i] || cell.width !== grid.width[i] || cell.flags !== style.flags
+      || !sameColor(cell.fg, style.fg) || !sameColor(cell.bg, style.bg)) {
+      const want = { text: grid.text[i], width: grid.width[i], ...style };
+      return `cell ${i % grid.cols},${Math.floor(i / grid.cols)}: host ${JSON.stringify(cell)} model ${JSON.stringify(want)}`;
     }
   }
   return null;
 }
+
+const mismatch = (host: Emulator, painter: Painter) =>
+  difference(hostCells(host, painter.screen.cols, painter.screen.rows), painter);
 
 /** where the host's cursor is: a hidden one is shown for a moment to read its place, then hidden again */
 function hostCursor(host: Emulator): { col: number; row: number; visible: boolean; shape: string; blinking: boolean } {
@@ -851,9 +851,9 @@ describe("a neighbour's change", () => {
     const fresh = new Painter({ sync: false }, painter.styles);
     const freshHost = await hostOf(after.width, after.height);
     expectReplay(freshHost, fresh, step(fresh, freshHost, after));
-    expect(modelCells(painter)).toEqual(modelCells(fresh));
+    // The two painters share the same interned styles.
+    expect(painter.screen).toEqual(fresh.screen);
     expect(hostCells(host, after.width, after.height)).toEqual(hostCells(freshHost, after.width, after.height));
-    for (const target of [host, freshHost]) target.dispose();
     return painter;
   }
 
@@ -1081,7 +1081,6 @@ describe("property", () => {
       const chrome = { sidebar: n(0, 30) };
       const borders = next() < 0.6;
       const panes = new Map<string, Shown & { view: { col: number; row: number }; scrolled: boolean }>();
-      const owned: Emulator[] = [host];
       const layout = () => {
         const shape = regions(W, H, chrome);
         return { shape, cells: cellsOf(tree, shape.panes, { borders }).panes };
@@ -1090,7 +1089,6 @@ describe("property", () => {
         const cols = Math.max(1, cells.cols + n(-3, 6));
         const rows = Math.max(1, cells.rows + n(-2, 4));
         const shown = await shownPane(painter, cols, rows);
-        owned.push(shown.emulator);
         panes.set(cells.pane, { ...shown, view: { col: 0, row: 0 }, scrolled: false });
       }
       const frameCount = n(2, 5);
@@ -1143,21 +1141,21 @@ describe("property", () => {
         }
         if (frame.bytes.length > 0) feed(host, frame.bytes);
         painter.taken(true);
-        const wrong = mismatch(host, painter);
+        // Use the same host frame as the reference for the incremental painter and a fresh paint.
+        const cellsOnHost = hostCells(host, W, H);
+        const wrong = difference(cellsOnHost, painter);
         if (wrong) throw new Error(`seed ${SEED} scene ${sceneNo} frame ${f} (${W}x${H}): ${wrong}`);
-        // the same scene drawn from nothing by a new painter: the incremental model must be the same, cell for cell
         const fresh = new Painter({ sync: false }, painter.styles);
         fresh.paint(sceneNow);
-        const [incremental, whole] = [modelCells(painter), modelCells(fresh)];
-        const stale = incremental.findIndex((cell, i) => !sameCell(cell, whole[i]!));
-        if (stale >= 0) throw new Error(`seed ${SEED} scene ${sceneNo} frame ${f}: cell ${stale % W},${Math.floor(stale / W)} is ${JSON.stringify(incremental[stale])} but a fresh paint gives ${JSON.stringify(whole[stale])}`);
+        const stale = difference(cellsOnHost, fresh);
+        if (stale) throw new Error(`seed ${SEED} scene ${sceneNo} frame ${f}, fresh paint: ${stale}`);
         const cursor = hostCursor(host);
-        const want = frame.cursor.visible ? frame.cursor : { ...frame.cursor };
+        const want = frame.cursor;
         const seen = frame.cursor.visible ? cursor : { ...cursor, shape: "block", blinking: false };
         if (JSON.stringify(seen) !== JSON.stringify(want)) throw new Error(`seed ${SEED} scene ${sceneNo} frame ${f}: cursor ${JSON.stringify(seen)} want ${JSON.stringify(want)}`);
         checked++;
       }
-      for (const target of owned) target.dispose();
+      disposeScreens();
     }
     console.log(`property: seed ${SEED}, ${SCENES} scenes, ${frames} frames, ${checked} replayed and equal to the host and to a fresh paint, ${cuts} not taken whole`);
     expect(checked).toBeGreaterThan(SCENES);

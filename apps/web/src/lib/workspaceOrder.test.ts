@@ -547,6 +547,22 @@ describe("ReorderCoordinator", () => {
     expect(coordinator.order("local", O)).toEqual(B);
   });
 
+  test("uses the verified order when a new lifetime arrives inside the move (#4315)", async () => {
+    for (const [size, seq] of [[2, 0], [12, 99]] as const) {
+      const ids = Array.from({ length: size }, (_, i) => `w${i}`);
+      const coordinator = new ReorderCoordinator({
+        verify: async () => ({ boot_id: "new", machines: [entry("local", ids, "new", seq + 1)] }),
+      });
+      coordinator.roster([entry("local", ids, "old", 0)], event);
+      await coordinator.reorder("local", ids, [...ids.slice(1), ids[0]!], async () => {
+        coordinator.roster([entry("local", ids, "new", seq)], event);
+        return { ok: true, order_epoch: "old", moved_seq: seq + 1 };
+      });
+      expect(coordinator.order("local", ids)).toEqual(ids);
+      expect(coordinator.state("local")).toMatchObject({ retired: ["old"], guard: { epoch: "new" } });
+    }
+  });
+
   test("a roster read before the move was sent asks no verification when its receipt lands", async () => {
     const asks = verifier();
     const coordinator = new ReorderCoordinator({ verify: asks.verify });

@@ -1,3 +1,4 @@
+import { serialLane } from "./pending.fake.ts";
 import { afterEach, expect, it, mock, spyOn } from "bun:test";
 import * as herdr from "../herdr/client.ts";
 import * as processStart from "../platform/process-start.ts";
@@ -32,8 +33,7 @@ function pane() {
   const told: { then?: (() => void) | undefined } = {};
   const page = { data: connectionData({ deviceId: undefined, readOnly: false }), getBufferedAmount: () => 0,
     send: (value: string) => { frames.push(JSON.parse(value) as { type: string; messages?: Row[] }); told.then?.(); return 1; } };
-  let tail: Promise<unknown> = Promise.resolve();
-  const serialize = <T,>(_pane: string, run: () => T | Promise<T>): Promise<T> => { const next = tail.catch(() => {}).then(run); tail = next; return next; };
+  const { serialize, settled } = serialLane();
   const delivery = createPendingDelivery({
     options: { submitDelayMs: 0 }, clients: new Set<unknown>([page]), attachments: new Map(), serialize, lastTyped: new Map(),
     sight: () => {
@@ -50,12 +50,6 @@ function pane() {
     },
     omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
   } as unknown as Parameters<typeof createPendingDelivery>[0]);
-  const settled = async () => {
-    for (let turn = 0; turn < 20; turn++) {
-      for (let before: unknown; before !== tail;) { before = tail; await tail.catch(() => {}); }
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    }
-  };
   const hold = () => {
     const reached = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     waiting = { reached: reached.resolve, release: release.promise };

@@ -72,7 +72,8 @@ async function logFixture(held: readonly string[]) {
     fs.truncateSync(log, 0);
   };
   return {
-    root, environment, pid: child.pid, log, copy, rotate, close,
+    root, environment, pid: child.pid, log, copy, rotate,
+    [Symbol.asyncDispose]: close,
     binding: () => {
       const selected = copilotProcessSession(environment, ["copilot"], child.pid);
       return selected?.logged ? selected : null;
@@ -85,8 +86,8 @@ async function logFixture(held: readonly string[]) {
 }
 
 async function withLog(held: readonly string[], check: (fixture: Awaited<ReturnType<typeof logFixture>>) => void | Promise<void>) {
-  const fixture = await logFixture(held);
-  try { await check(fixture); } finally { await fixture.close(); }
+  await using fixture = await logFixture(held);
+  await check(fixture);
 }
 
 it.skipIf(process.platform !== "linux")("reads a log Copilot opens a second time to copy it as the one log", async () => {
@@ -113,7 +114,7 @@ it.skipIf(process.platform !== "linux")("reads a log Copilot opens a second time
 
 for (const revoked of [false, true]) {
   it.skipIf(process.platform !== "linux")(`keeps ${revoked ? "denied" : "registered"} Copilot ownership when epoch start time changes`, async () => {
-    const fixture = await logFixture([session]);
+    await using fixture = await logFixture([session]);
     const { environment, log, pid, binding } = fixture;
     const realStarted = processStart.processStartedAt;
     const started = realStarted(pid)!;
@@ -134,12 +135,12 @@ for (const revoked of [false, true]) {
         if (revoked) expect(copilotProcessSession(environment, ["copilot"], pid)).toBeNull();
         else expect(binding()?.generation).toBe(original?.generation);
       }
-    } finally { epoch.mockRestore(); await fixture.close(); }
+    } finally { epoch.mockRestore(); }
   });
 }
 
 it.skipIf(process.platform !== "linux")("retains denial on unknown birth but recognizes a genuinely replaced Copilot process", async () => {
-  const fixture = await logFixture([session]);
+  await using fixture = await logFixture([session]);
   const { environment, log, pid } = fixture;
   const realBirth = processOwner.readProcessBirth;
   const original = realBirth(pid);
@@ -162,7 +163,7 @@ it.skipIf(process.platform !== "linux")("retains denial on unknown birth but rec
     expect(read()).toBeNull();
     birth = { state: "identified", birth: { platform: "linux", value: original.birth.value + "0" } };
     expect(read()?.sessionId).toBe(session);
-  } finally { reading.mockRestore(); await fixture.close(); }
+  } finally { reading.mockRestore(); }
 });
 
 it.skipIf(process.platform !== "linux")("never reuses cached handoff unregister evidence when the process identity lookup fails", async () => {
@@ -266,7 +267,7 @@ function foreignOwner(file: string) {
 
 for (const chain of ["proven", "pruned", "unterminated", "linked", "foreign"] as const) {
   it.skipIf(process.platform !== "linux")(`replays a ${chain} rotated log for a fresh reader only from what it can prove`, async () => {
-    const fixture = await logFixture([]);
+    await using fixture = await logFixture([]);
     const { environment, log, pid } = fixture;
     const copy = (index: number) => log.replace(/\.log$/, `.${index}.log`);
     let stats: ReturnType<typeof foreignOwner> | undefined;
@@ -295,13 +296,12 @@ for (const chain of ["proven", "pruned", "unterminated", "linked", "foreign"] as
       }
     } finally {
       stats?.mockRestore();
-      await fixture.close();
     }
   });
 }
 
 it.skipIf(process.platform !== "linux")("never carries a binding on through another user's copy after a rotation", async () => {
-  const fixture = await logFixture([]);
+  await using fixture = await logFixture([]);
   const { environment, log, pid } = fixture;
   const copy = log.replace(/\.log$/, ".1.log");
   let stats: ReturnType<typeof foreignOwner> | undefined;
@@ -314,7 +314,6 @@ it.skipIf(process.platform !== "linux")("never carries a binding on through anot
     expect(readCopilotProcessSession(environment, ["copilot"], pid)).toEqual({ session: null, diagnostic: "copilot_log_truncated" });
   } finally {
     stats?.mockRestore();
-    await fixture.close();
   }
 });
 
@@ -470,7 +469,7 @@ it.skipIf(process.platform !== "linux")("keeps a released session for its handof
 });
 
 it.skipIf(process.platform !== "linux")("replays a large rotated copy for a fresh reader without splitting it into every line", async () => {
-  const fixture = await logFixture([]);
+  await using fixture = await logFixture([]);
   const { log } = fixture;
   const realSplit = String.prototype.split;
   let longest = 0;
@@ -486,7 +485,6 @@ it.skipIf(process.platform !== "linux")("replays a large rotated copy for a fres
     expect(longest).toBeLessThan(1000);
   } finally {
     splits.mockRestore();
-    await fixture.close();
   }
 });
 
@@ -672,7 +670,7 @@ it.skipIf(process.platform !== "linux")("never lets the copies stand in for a lo
 });
 
 it.skipIf(process.platform !== "linux")("reads the log again when it rotates while it is read", async () => {
-  const fixture = await logFixture([]);
+  await using fixture = await logFixture([]);
   const { log } = fixture;
   const copy = (index: number) => log.replace(/\.log$/, `.${index}.log`);
   const output = "earlier output\n";
@@ -694,7 +692,6 @@ it.skipIf(process.platform !== "linux")("reads the log again when it rotates whi
     expect(fixture.binding()?.sessionId).toBe(other);
   } finally {
     stats.mockRestore();
-    await fixture.close();
   }
 });
 
@@ -858,6 +855,17 @@ it("reads a redacted recorded CLI session with root task ancestry and a tool-onl
   expect(parseConversationMetadata(recorded, "copilot-transcript").model).toBe("fixture-model");
 });
 
+function eventsFile() {
+  const dir = mkdtempSync(join(tmpdir(), "copilot-events-"));
+  return {
+    dir, path: join(dir, "events.jsonl"),
+    [Symbol.dispose]() {
+      forgetTranscriptState();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
 it("names the pictures a recorded 1.0.105 session interned, attached and tool-read, and reads each back by its digest", async () => {
   const recorded = readFileSync(new URL("../../fixtures/copilot-pictures-1.0.105-events.jsonl", import.meta.url), "utf8");
   const red = "copilot:db47bba5fe6470a832370fa0ca3cbfd9194dd1e36eaa3d67fdd33bea01d4b66a";
@@ -866,65 +874,59 @@ it("names the pictures a recorded 1.0.105 session interned, attached and tool-re
   expect(turns.map(({ role }) => role)).toEqual(["user", "assistant"]);
   expect(turns[0]?.parts.slice(1)).toEqual([{ kind: "image", media_type: "image/png", ref: red }]);
   expect(turns[1]?.parts[0]).toMatchObject({ kind: "tool", name: "view", images: [{ media_type: "image/png", ref: blue }] });
-  const dir = mkdtempSync(join(tmpdir(), "copilot-pictures-"));
-  const path = join(dir, "events.jsonl");
-  try {
-    writeFileSync(path, recorded);
-    for (const ref of [red, blue]) {
-      const image = await copilotImage(path, ref);
-      expect(image?.mediaType).toBe("image/png");
-      expect(new Bun.CryptoHasher("sha256").update(image!.bytes).digest("hex")).toBe(ref.slice("copilot:".length));
-    }
-    expect(await copilotImage(path, `copilot:${"0".repeat(64)}`)).toBeNull();
-    writeFileSync(path, `${"x".repeat(16 * 1024 * 1024)}\n${recorded}`);
-    expect((await copilotImage(path, red))?.mediaType).toBe("image/png");
-    writeFileSync(path, recorded.split("\n")[2]!);
-    expect((await copilotImage(path, red))?.mediaType).toBe("image/png");
-    writeFileSync(path, recorded.replace("iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAAU0lEQVR4", "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAAU0lEQVR5"));
-    expect(await copilotImage(path, red)).toBeNull();
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  using events = eventsFile();
+  const { path } = events;
+  writeFileSync(path, recorded);
+  for (const ref of [red, blue]) {
+    const image = await copilotImage(path, ref);
+    expect(image?.mediaType).toBe("image/png");
+    expect(new Bun.CryptoHasher("sha256").update(image!.bytes).digest("hex")).toBe(ref.slice("copilot:".length));
+  }
+  expect(await copilotImage(path, `copilot:${"0".repeat(64)}`)).toBeNull();
+  writeFileSync(path, `${"x".repeat(16 * 1024 * 1024)}\n${recorded}`);
+  expect((await copilotImage(path, red))?.mediaType).toBe("image/png");
+  writeFileSync(path, recorded.split("\n")[2]!);
+  expect((await copilotImage(path, red))?.mediaType).toBe("image/png");
+  writeFileSync(path, recorded.replace("iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAAU0lEQVR4", "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAAU0lEQVR5"));
+  expect(await copilotImage(path, red)).toBeNull();
 });
 
 it.each(["assistant.message", "tool.execution_start"])("preserves string arguments from %s with bounded display and verified tool output", (type) => {
-  const dir = mkdtempSync(join(tmpdir(), "copilot-string-arguments-"));
-  const path = join(dir, "events.jsonl");
+  using events = eventsFile();
+  const { path } = events;
   const inputs = ['{ "command": "pwd" }', '{\n  "command" : "한글 \\"a\\""\n}\n', "{not valid JSON", '"freeform"', "opaque:\t\n", "x".repeat(16_001)];
-  try {
-    writeFileSync(path, start + prompt("Check") + inputs.map((input, index) => {
-      const request = { toolCallId: `string-${index}`, arguments: input };
-      return line(type, type === "assistant.message"
-        ? { toolRequests: [{ ...request, name: "shell" }] }
-        : { ...request, toolName: "shell" })
-        + line("tool.execution_complete", { toolCallId: request.toolCallId, success: false, result: { content: `output ${index} `.repeat(1000) } });
-    }).join("") + answer("Finished."));
-    const page = transcriptPage("copilot-transcript", path);
-    const tools = page.turns.flatMap((turn) => turn.parts).filter((part) => part.kind === "tool");
-    expect(tools).toHaveLength(inputs.length);
-    for (const [index, tool] of tools.entries()) {
-      expect(tool.input).toBe(inputs[index]!.slice(0, 16_000));
-      expect(tool.error).toBe(true);
-      expect(tool.output_ref).toMatch(/^string-\d+@/);
-      expect(transcriptToolOutput("copilot-transcript", path, tool.output_ref!)).toBe(`output ${index} `.repeat(1000));
-    }
-    expect(tools[0]?.summary).toBe("pwd");
-    expect(page.turns.at(-1)?.parts.at(-1)).toEqual({ kind: "text", text: "Finished.", phase: "final_answer" });
-  } finally { forgetTranscriptState(); rmSync(dir, { recursive: true, force: true }); }
+  writeFileSync(path, start + prompt("Check") + inputs.map((input, index) => {
+    const request = { toolCallId: `string-${index}`, arguments: input };
+    return line(type, type === "assistant.message"
+      ? { toolRequests: [{ ...request, name: "shell" }] }
+      : { ...request, toolName: "shell" })
+      + line("tool.execution_complete", { toolCallId: request.toolCallId, success: false, result: { content: `output ${index} `.repeat(1000) } });
+  }).join("") + answer("Finished."));
+  const page = transcriptPage("copilot-transcript", path);
+  const tools = page.turns.flatMap((turn) => turn.parts).filter((part) => part.kind === "tool");
+  expect(tools).toHaveLength(inputs.length);
+  for (const [index, tool] of tools.entries()) {
+    expect(tool.input).toBe(inputs[index]!.slice(0, 16_000));
+    expect(tool.error).toBe(true);
+    expect(tool.output_ref).toMatch(/^string-\d+@/);
+    expect(transcriptToolOutput("copilot-transcript", path, tool.output_ref!)).toBe(`output ${index} `.repeat(1000));
+  }
+  expect(tools[0]?.summary).toBe("pwd");
+  expect(page.turns.at(-1)?.parts.at(-1)).toEqual({ kind: "text", text: "Finished.", phase: "final_answer" });
 });
 
 it("keeps root prompts carrying parentAgentTaskId and pages at those prompts", () => {
-  const dir = mkdtempSync(join(tmpdir(), "copilot-root-page-"));
-  const path = join(dir, "events.jsonl");
-  try {
-    const root = (i: number) => line("user.message", { content: `root ${i}`, parentAgentTaskId: `task-${i}` });
-    writeFileSync(path, start + Array.from({ length: 65 }, (_, i) => root(i) + answer(`response ${i}`)
-      + line("user.message", { content: `child ${i}`, parentAgentTaskId: `task-${i}`, agentId: "child" }, "child")).join(""));
-    const latest = transcriptPage("copilot-transcript", path);
-    expect(latest.turns.filter((turn) => turn.role === "user").map((turn) => turn.parts[0])).toContainEqual({ kind: "text", text: "root 64" });
-    expect(latest.cursor).not.toBeNull();
-    const older = transcriptPage("copilot-transcript", path, { before: latest.cursor! });
-    expect(older.turns[0]?.parts[0]).toEqual({ kind: "text", text: "root 0" });
-    expect([...latest.turns, ...older.turns].some((turn) => turn.parts.some((part) => part.kind === "text" && part.text.startsWith("child")))).toBe(false);
-  } finally { forgetTranscriptState(); rmSync(dir, { recursive: true, force: true }); }
+  using events = eventsFile();
+  const { path } = events;
+  const root = (i: number) => line("user.message", { content: `root ${i}`, parentAgentTaskId: `task-${i}` });
+  writeFileSync(path, start + Array.from({ length: 65 }, (_, i) => root(i) + answer(`response ${i}`)
+    + line("user.message", { content: `child ${i}`, parentAgentTaskId: `task-${i}`, agentId: "child" }, "child")).join(""));
+  const latest = transcriptPage("copilot-transcript", path);
+  expect(latest.turns.filter((turn) => turn.role === "user").map((turn) => turn.parts[0])).toContainEqual({ kind: "text", text: "root 64" });
+  expect(latest.cursor).not.toBeNull();
+  const older = transcriptPage("copilot-transcript", path, { before: latest.cursor! });
+  expect(older.turns[0]?.parts[0]).toEqual({ kind: "text", text: "root 0" });
+  expect([...latest.turns, ...older.turns].some((turn) => turn.parts.some((part) => part.kind === "text" && part.text.startsWith("child")))).toBe(false);
 });
 
 it("reads initial model and effort then folds native changes in order", () => {
@@ -1014,172 +1016,156 @@ it("advances activity time past intermediate tool rounds and the final answer wi
 });
 
 it("pages bounded native turns and observes append, torn lines, and same-file resume without reset", () => {
-  const dir = mkdtempSync(join(tmpdir(), "copilot-page-"));
-  const path = join(dir, "events.jsonl");
-  try {
-    writeFileSync(path, start + Array.from({ length: 65 }, (_, i) => prompt(`prompt ${i}`) + answer(`answer ${i}`)).join(""));
-    const first = transcriptPage("copilot-transcript", path);
-    expect(first.turns.at(-1)?.parts[0]).toEqual({ kind: "text", text: "answer 64", phase: "final_answer" });
-    expect(first.cursor).not.toBeNull();
-    const older = transcriptPage("copilot-transcript", path, { before: first.cursor! });
-    expect(older.turns[0]?.parts[0]).toEqual({ kind: "text", text: "prompt 0" });
-    appendFileSync(path, '{"type":"user.message","data":');
-    expect(transcriptPage("copilot-transcript", path).turns).toEqual(first.turns);
-    appendFileSync(path, '{"content":"completed partial prompt"}}\n' + line("session.resume", { selectedModel: "fixture-model" }) + prompt("after resume") + answer("still here"));
-    const resumed = transcriptPage("copilot-transcript", path);
-    expect(resumed.history_id).toBe(first.history_id);
-    expect(resumed.turns.at(-1)?.parts[0]).toEqual({ kind: "text", text: "still here", phase: "final_answer" });
-    expect(transcriptPage("copilot-transcript", path, { before: first.cursor! }).turns).toEqual(older.turns);
-    writeFileSync(path, start + prompt("replacement"));
-    expect(() => transcriptPage("copilot-transcript", path, { before: first.cursor! })).toThrow(HistoryChanged);
-  } finally { forgetTranscriptState(); rmSync(dir, { recursive: true, force: true }); }
+  using events = eventsFile();
+  const { path } = events;
+  writeFileSync(path, start + Array.from({ length: 65 }, (_, i) => prompt(`prompt ${i}`) + answer(`answer ${i}`)).join(""));
+  const first = transcriptPage("copilot-transcript", path);
+  expect(first.turns.at(-1)?.parts[0]).toEqual({ kind: "text", text: "answer 64", phase: "final_answer" });
+  expect(first.cursor).not.toBeNull();
+  const older = transcriptPage("copilot-transcript", path, { before: first.cursor! });
+  expect(older.turns[0]?.parts[0]).toEqual({ kind: "text", text: "prompt 0" });
+  appendFileSync(path, '{"type":"user.message","data":');
+  expect(transcriptPage("copilot-transcript", path).turns).toEqual(first.turns);
+  appendFileSync(path, '{"content":"completed partial prompt"}}\n' + line("session.resume", { selectedModel: "fixture-model" }) + prompt("after resume") + answer("still here"));
+  const resumed = transcriptPage("copilot-transcript", path);
+  expect(resumed.history_id).toBe(first.history_id);
+  expect(resumed.turns.at(-1)?.parts[0]).toEqual({ kind: "text", text: "still here", phase: "final_answer" });
+  expect(transcriptPage("copilot-transcript", path, { before: first.cursor! }).turns).toEqual(older.turns);
+  writeFileSync(path, start + prompt("replacement"));
+  expect(() => transcriptPage("copilot-transcript", path, { before: first.cursor! })).toThrow(HistoryChanged);
 });
 
 it("fetches only a bounded complete output for the selected native call ID", () => {
-  const dir = mkdtempSync(join(tmpdir(), "copilot-output-"));
-  const path = join(dir, "events.jsonl");
-  try {
-    writeFileSync(path, start + prompt("tool")
-      + line("assistant.message", { content: "", toolRequests: [{ toolCallId: "call-1", name: "shell", arguments: {} }] })
-      + line("tool.execution_complete", { toolCallId: "call-1", success: true, result: { content: "x".repeat(5000) } })
-      + line("tool.execution_complete", { toolCallId: "unrelated", success: true, result: { content: "hidden" } }));
-    const part = transcriptPage("copilot-transcript", path).turns.at(-1)?.parts[0];
-    const ref = part?.kind === "tool" ? part.output_ref : undefined;
-    expect(ref).toMatch(/^call-1@[0-9a-z]+@[0-9a-z]+@[0-9a-f]{32}$/);
-    expect(transcriptToolOutput("copilot-transcript", path, ref!)).toBe("x".repeat(5000));
-    expect(transcriptToolOutput("copilot-transcript", path, "call-1")).toBe("x".repeat(5000));
-    expect(transcriptToolOutput("copilot-transcript", path, "../secret")).toBeNull();
-    expect(transcriptToolOutput("copilot-transcript", path, "unrelated")).toBeNull();
-    const alias = join(dir, "alias.jsonl");
-    symlinkSync(path, alias);
-    expect(() => transcriptPage("copilot-transcript", alias)).toThrow(ConversationUnavailable);
-    expect(transcriptToolOutput("copilot-transcript", alias, "call-1")).toBeNull();
-  } finally { forgetTranscriptState(); rmSync(dir, { recursive: true, force: true }); }
+  using events = eventsFile();
+  const { dir, path } = events;
+  writeFileSync(path, start + prompt("tool")
+    + line("assistant.message", { content: "", toolRequests: [{ toolCallId: "call-1", name: "shell", arguments: {} }] })
+    + line("tool.execution_complete", { toolCallId: "call-1", success: true, result: { content: "x".repeat(5000) } })
+    + line("tool.execution_complete", { toolCallId: "unrelated", success: true, result: { content: "hidden" } }));
+  const part = transcriptPage("copilot-transcript", path).turns.at(-1)?.parts[0];
+  const ref = part?.kind === "tool" ? part.output_ref : undefined;
+  expect(ref).toMatch(/^call-1@[0-9a-z]+@[0-9a-z]+@[0-9a-f]{32}$/);
+  expect(transcriptToolOutput("copilot-transcript", path, ref!)).toBe("x".repeat(5000));
+  expect(transcriptToolOutput("copilot-transcript", path, "call-1")).toBe("x".repeat(5000));
+  expect(transcriptToolOutput("copilot-transcript", path, "../secret")).toBeNull();
+  expect(transcriptToolOutput("copilot-transcript", path, "unrelated")).toBeNull();
+  const alias = join(dir, "alias.jsonl");
+  symlinkSync(path, alias);
+  expect(() => transcriptPage("copilot-transcript", alias)).toThrow(ConversationUnavailable);
+  expect(transcriptToolOutput("copilot-transcript", alias, "call-1")).toBeNull();
 });
 
 it("reads a complete Copilot tool result at EOF across read chunks, but refuses malformed or oversized EOF records", () => {
-  const dir = mkdtempSync(join(tmpdir(), "copilot-output-eof-"));
-  const path = join(dir, "events.jsonl");
-  try {
-    const request = start + line("assistant.message", { toolRequests: [{ toolCallId: "eof-call", name: "shell" }] });
-    const complete = line("tool.execution_complete", { toolCallId: "eof-call", success: true, result: { content: "z".repeat(70_000) } }).trimEnd();
-    writeFileSync(path, request + complete);
-    const part = transcriptPage("copilot-transcript", path).turns.at(-1)?.parts[0];
-    const ref = part?.kind === "tool" ? part.output_ref : undefined;
-    expect(ref).toMatch(/^eof-call@[0-9a-z]+@[0-9a-z]+@[0-9a-f]{32}$/);
-    expect(transcriptToolOutput("copilot-transcript", path, ref!)).toBe("z".repeat(70_000));
-    expect(transcriptToolOutput("copilot-transcript", path, "eof-call")).toBe("z".repeat(70_000));
-    writeFileSync(path, request + complete.slice(0, -1));
-    expect(transcriptToolOutput("copilot-transcript", path, "eof-call")).toBeNull();
-    writeFileSync(path, request + line("tool.execution_complete", { toolCallId: "eof-call", result: { content: "z".repeat(9_000_000) } }).trimEnd());
-    expect(transcriptToolOutput("copilot-transcript", path, "eof-call")).toBeNull();
-  } finally { forgetTranscriptState(); rmSync(dir, { recursive: true, force: true }); }
+  using events = eventsFile();
+  const { path } = events;
+  const request = start + line("assistant.message", { toolRequests: [{ toolCallId: "eof-call", name: "shell" }] });
+  const complete = line("tool.execution_complete", { toolCallId: "eof-call", success: true, result: { content: "z".repeat(70_000) } }).trimEnd();
+  writeFileSync(path, request + complete);
+  const part = transcriptPage("copilot-transcript", path).turns.at(-1)?.parts[0];
+  const ref = part?.kind === "tool" ? part.output_ref : undefined;
+  expect(ref).toMatch(/^eof-call@[0-9a-z]+@[0-9a-z]+@[0-9a-f]{32}$/);
+  expect(transcriptToolOutput("copilot-transcript", path, ref!)).toBe("z".repeat(70_000));
+  expect(transcriptToolOutput("copilot-transcript", path, "eof-call")).toBe("z".repeat(70_000));
+  writeFileSync(path, request + complete.slice(0, -1));
+  expect(transcriptToolOutput("copilot-transcript", path, "eof-call")).toBeNull();
+  writeFileSync(path, request + line("tool.execution_complete", { toolCallId: "eof-call", result: { content: "z".repeat(9_000_000) } }).trimEnd());
+  expect(transcriptToolOutput("copilot-transcript", path, "eof-call")).toBeNull();
 });
 
 it("retains root Copilot model and effort controls across the head and cold latest-page gap in order", () => {
-  const dir = mkdtempSync(join(tmpdir(), "copilot-cold-metadata-"));
-  const path = join(dir, "events.jsonl");
+  using events = eventsFile();
+  const { path } = events;
   const fillGap = () => {
     const turn = prompt("filler") + line("assistant.message", { content: "f".repeat(32_000), phase: "final_answer" });
     appendFileSync(path, turn.repeat(540));
   };
-  try {
-    writeFileSync(path, line("session.start", { sessionId: session, selectedModel: "initial", reasoningEffort: "high" })
-      + line("system.message", { content: "padding".repeat(10_000) })
-      + line("session.model_change", { newModel: "child-model", reasoningEffort: "high", agentId: "child" }, "child")
-      + line("session.model_change", { newModel: "low-model", reasoningEffort: "low" })
-      + line("session.model_change", { newModel: "latest-model" }));
-    fillGap();
-    forgetTranscriptState();
-    expect(transcriptPage("copilot-transcript", path).metadata).toEqual({ model: "latest-model", reasoning_effort: "low" });
-    appendFileSync(path, line("session.resume", { selectedModel: "child-model", reasoningEffort: "high", agentId: "child" }, "child")
-      + line("session.resume", { selectedModel: "resumed-model", reasoningEffort: "medium" })
-      + line("session.resume", { selectedModel: "latest-resumed-model" }));
-    fillGap();
-    forgetTranscriptState();
-    expect(transcriptPage("copilot-transcript", path).metadata).toEqual({ model: "latest-resumed-model", reasoning_effort: "medium" });
-  } finally { forgetTranscriptState(); rmSync(dir, { recursive: true, force: true }); }
+  writeFileSync(path, line("session.start", { sessionId: session, selectedModel: "initial", reasoningEffort: "high" })
+    + line("system.message", { content: "padding".repeat(10_000) })
+    + line("session.model_change", { newModel: "child-model", reasoningEffort: "high", agentId: "child" }, "child")
+    + line("session.model_change", { newModel: "low-model", reasoningEffort: "low" })
+    + line("session.model_change", { newModel: "latest-model" }));
+  fillGap();
+  forgetTranscriptState();
+  expect(transcriptPage("copilot-transcript", path).metadata).toEqual({ model: "latest-model", reasoning_effort: "low" });
+  appendFileSync(path, line("session.resume", { selectedModel: "child-model", reasoningEffort: "high", agentId: "child" }, "child")
+    + line("session.resume", { selectedModel: "resumed-model", reasoningEffort: "medium" })
+    + line("session.resume", { selectedModel: "latest-resumed-model" }));
+  fillGap();
+  forgetTranscriptState();
+  expect(transcriptPage("copilot-transcript", path).metadata).toEqual({ model: "latest-resumed-model", reasoning_effort: "medium" });
 });
 
 it("skips oversized unrelated records and bounds selected output before parsing", () => {
-  const dir = mkdtempSync(join(tmpdir(), "copilot-large-output-"));
-  const path = join(dir, "events.jsonl");
-  try {
-    const request = line("assistant.message", { toolRequests: [{ toolCallId: "chosen", name: "shell" }] });
-    writeFileSync(path, start + request
-      + line("tool.execution_complete", { toolCallId: "other", result: { content: "u".repeat(10_000_000) } })
-      + line("tool.execution_complete", { toolCallId: "chosen", result: { content: "v".repeat(2_100_000) } }));
-    expect(transcriptToolOutput("copilot-transcript", path, "chosen")).toBe(`${"v".repeat(2_000_000)}\n… trimmed`);
-    expect(transcriptToolOutput("copilot-transcript", path, "../invalid")).toBeNull();
-    writeFileSync(path, start + request + line("tool.execution_complete", { toolCallId: "chosen", result: { content: "w".repeat(10_000_000) } })
-      + line("tool.execution_complete", { toolCallId: "chosen", result: { content: "incorrect fallback" } }));
-    expect(transcriptToolOutput("copilot-transcript", path, "chosen")).toBeNull();
-  } finally { forgetTranscriptState(); rmSync(dir, { recursive: true, force: true }); }
+  using events = eventsFile();
+  const { path } = events;
+  const request = line("assistant.message", { toolRequests: [{ toolCallId: "chosen", name: "shell" }] });
+  writeFileSync(path, start + request
+    + line("tool.execution_complete", { toolCallId: "other", result: { content: "u".repeat(10_000_000) } })
+    + line("tool.execution_complete", { toolCallId: "chosen", result: { content: "v".repeat(2_100_000) } }));
+  expect(transcriptToolOutput("copilot-transcript", path, "chosen")).toBe(`${"v".repeat(2_000_000)}\n… trimmed`);
+  expect(transcriptToolOutput("copilot-transcript", path, "../invalid")).toBeNull();
+  writeFileSync(path, start + request + line("tool.execution_complete", { toolCallId: "chosen", result: { content: "w".repeat(10_000_000) } })
+    + line("tool.execution_complete", { toolCallId: "chosen", result: { content: "incorrect fallback" } }));
+  expect(transcriptToolOutput("copilot-transcript", path, "chosen")).toBeNull();
 });
 
 it("bounds total tool-output scans even when a reference is missing or beyond the limit", () => {
-  const dir = mkdtempSync(join(tmpdir(), "copilot-output-scan-"));
-  const path = join(dir, "events.jsonl");
-  try {
-    const request = line("tool.execution_start", { toolCallId: "chosen", toolName: "shell" });
-    const output = line("tool.execution_complete", { toolCallId: "chosen", result: { content: "found" } });
-    writeFileSync(path, start + request + output);
-    expect(transcriptToolOutput("copilot-transcript", path, "chosen")).toBe("found");
-    writeFileSync(path, start + line("system.message", { content: "padding".repeat(1024 * 1024) }).repeat(6) + request + output);
-    expect(transcriptToolOutput("copilot-transcript", path, "chosen")).toBeNull();
-    expect(transcriptToolOutput("copilot-transcript", path, "missing")).toBeNull();
-  } finally { forgetTranscriptState(); rmSync(dir, { recursive: true, force: true }); }
+  using events = eventsFile();
+  const { path } = events;
+  const request = line("tool.execution_start", { toolCallId: "chosen", toolName: "shell" });
+  const output = line("tool.execution_complete", { toolCallId: "chosen", result: { content: "found" } });
+  writeFileSync(path, start + request + output);
+  expect(transcriptToolOutput("copilot-transcript", path, "chosen")).toBe("found");
+  writeFileSync(path, start + line("system.message", { content: "padding".repeat(1024 * 1024) }).repeat(6) + request + output);
+  expect(transcriptToolOutput("copilot-transcript", path, "chosen")).toBeNull();
+  expect(transcriptToolOutput("copilot-transcript", path, "missing")).toBeNull();
 });
 
 it("reads old paginated and recent Copilot outputs across a large append without scanning the gap", () => {
-  const dir = mkdtempSync(join(tmpdir(), "copilot-offsets-"));
-  const path = join(dir, "events.jsonl");
+  using events = eventsFile();
+  const { path } = events;
   const request = (id: string) => line("assistant.message", { toolRequests: [{ toolCallId: id, name: "shell" }] });
   const result = (id: string, content: string) => line("tool.execution_complete", { toolCallId: id, result: { content } });
-  try {
-    writeFileSync(path, start + prompt("old") + request("old-call") + result("old-call", "old ".repeat(1300))
-      + Array.from({ length: 55 }, (_, i) => prompt(`later ${i}`) + answer(`reply ${i}`)).join(""));
-    const latest = transcriptPage("copilot-transcript", path);
-    const older = transcriptPage("copilot-transcript", path, { before: latest.cursor! });
-    const oldRef = older.turns.flatMap((turn) => turn.parts).find((part) => part.kind === "tool")?.output_ref;
-    expect(oldRef).toMatch(/^old-call@[0-9a-z]+@[0-9a-z]+@[0-9a-f]{32}$/);
-    appendFileSync(path, (line("system.message", { content: "f".repeat(32_000) })).repeat(1100)
-      + prompt("recent") + request("recent-call") + result("recent-call", "recent ".repeat(900)));
-    expect(statSync(path).size).toBeGreaterThan(32 * 1024 * 1024);
-    const recent = transcriptPage("copilot-transcript", path);
-    const recentRef = recent.turns.flatMap((turn) => turn.parts).find((part) => part.kind === "tool")?.output_ref;
-    expect(recentRef).toMatch(/^recent-call@[0-9a-z]+@[0-9a-z]+@[0-9a-f]{32}$/);
-    expect(transcriptToolOutput("copilot-transcript", path, oldRef!)).toBe("old ".repeat(1300));
-    expect(transcriptToolOutput("copilot-transcript", path, recentRef!)).toBe("recent ".repeat(900));
-    expect(transcriptToolOutput("copilot-transcript", path, "recent-call")).toBeNull();
-    expect(transcriptPage("copilot-transcript", path, { before: latest.cursor! }).turns).toEqual(older.turns);
-  } finally { forgetTranscriptState(); rmSync(dir, { recursive: true, force: true }); }
+  writeFileSync(path, start + prompt("old") + request("old-call") + result("old-call", "old ".repeat(1300))
+    + Array.from({ length: 55 }, (_, i) => prompt(`later ${i}`) + answer(`reply ${i}`)).join(""));
+  const latest = transcriptPage("copilot-transcript", path);
+  const older = transcriptPage("copilot-transcript", path, { before: latest.cursor! });
+  const oldRef = older.turns.flatMap((turn) => turn.parts).find((part) => part.kind === "tool")?.output_ref;
+  expect(oldRef).toMatch(/^old-call@[0-9a-z]+@[0-9a-z]+@[0-9a-f]{32}$/);
+  appendFileSync(path, (line("system.message", { content: "f".repeat(32_000) })).repeat(1100)
+    + prompt("recent") + request("recent-call") + result("recent-call", "recent ".repeat(900)));
+  expect(statSync(path).size).toBeGreaterThan(32 * 1024 * 1024);
+  const recent = transcriptPage("copilot-transcript", path);
+  const recentRef = recent.turns.flatMap((turn) => turn.parts).find((part) => part.kind === "tool")?.output_ref;
+  expect(recentRef).toMatch(/^recent-call@[0-9a-z]+@[0-9a-z]+@[0-9a-f]{32}$/);
+  expect(transcriptToolOutput("copilot-transcript", path, oldRef!)).toBe("old ".repeat(1300));
+  expect(transcriptToolOutput("copilot-transcript", path, recentRef!)).toBe("recent ".repeat(900));
+  expect(transcriptToolOutput("copilot-transcript", path, "recent-call")).toBeNull();
+  expect(transcriptPage("copilot-transcript", path, { before: latest.cursor! }).turns).toEqual(older.turns);
 });
 
 it("rejects offset refs after rewrite-and-growth, malformed records, and forged or orphan results", () => {
-  const dir = mkdtempSync(join(tmpdir(), "copilot-offset-integrity-"));
-  const path = join(dir, "events.jsonl");
+  using events = eventsFile();
+  const { path } = events;
   const request = line("tool.execution_start", { toolCallId: "picked", toolName: "shell" });
   const result = (content: string) => line("tool.execution_complete", { toolCallId: "picked", result: { content } });
-  try {
-    writeFileSync(path, start + prompt("request") + request + result("first ".repeat(900)));
-    const part = transcriptPage("copilot-transcript", path).turns.at(-1)?.parts[0];
-    if (part?.kind !== "tool" || !part.output_ref) throw new Error("missing tool ref");
-    const oldRef = part.output_ref;
-    expect(transcriptToolOutput("copilot-transcript", path, oldRef)).toBe("first ".repeat(900));
-    expect(transcriptToolOutput("copilot-transcript", path, oldRef.replace(/.$/, (last) => last === "0" ? "1" : "0"))).toBeNull();
-    writeFileSync(path, start + prompt("request") + request + result("other ".repeat(900)) + prompt("more"));
-    expect(transcriptToolOutput("copilot-transcript", path, oldRef)).toBeNull();
-    writeFileSync(path, start + prompt("request") + request + result("first ".repeat(900)).slice(0, -5) + "\n");
-    expect(transcriptToolOutput("copilot-transcript", path, oldRef)).toBeNull();
-    writeFileSync(path, start + prompt("request") + line("tool.execution_complete", { toolCallId: "picked", result: { content: "hidden".repeat(900) } }));
-    expect(transcriptPage("copilot-transcript", path).turns.some((turn) => turn.parts.some((item) => item.kind === "tool"))).toBe(false);
-  } finally { forgetTranscriptState(); rmSync(dir, { recursive: true, force: true }); }
+  writeFileSync(path, start + prompt("request") + request + result("first ".repeat(900)));
+  const part = transcriptPage("copilot-transcript", path).turns.at(-1)?.parts[0];
+  if (part?.kind !== "tool" || !part.output_ref) throw new Error("missing tool ref");
+  const oldRef = part.output_ref;
+  expect(transcriptToolOutput("copilot-transcript", path, oldRef)).toBe("first ".repeat(900));
+  expect(transcriptToolOutput("copilot-transcript", path, oldRef.replace(/.$/, (last) => last === "0" ? "1" : "0"))).toBeNull();
+  writeFileSync(path, start + prompt("request") + request + result("other ".repeat(900)) + prompt("more"));
+  expect(transcriptToolOutput("copilot-transcript", path, oldRef)).toBeNull();
+  writeFileSync(path, start + prompt("request") + request + result("first ".repeat(900)).slice(0, -5) + "\n");
+  expect(transcriptToolOutput("copilot-transcript", path, oldRef)).toBeNull();
+  writeFileSync(path, start + prompt("request") + line("tool.execution_complete", { toolCallId: "picked", result: { content: "hidden".repeat(900) } }));
+  expect(transcriptPage("copilot-transcript", path).turns.some((turn) => turn.parts.some((item) => item.kind === "tool"))).toBe(false);
 });
 
 it.skipIf(process.platform !== "linux")("reuses peer claims across conversation and tool reads while rechecking the pane process", async () => {
-  const own = await logFixture([]);
-  const peer = await logFixture([]);
+  await using own = await logFixture([]);
+  await using peer = await logFixture([]);
   const ownPane = "copilot-own";
   const peerPane = "copilot-peer";
   const calls: string[] = [];
@@ -1245,13 +1231,12 @@ it.skipIf(process.platform !== "linux")("reuses peer claims across conversation 
   } finally {
     snapshots.mockRestore(); environment.mockRestore(); info.mockRestore(); rpc.mockRestore();
     forgetTranscriptState();
-    await own.close(); await peer.close();
   }
 });
 
 it.skipIf(process.platform !== "linux")("retries a failed Copilot process lookup without retaining revoked or peer-conflicting history", async () => {
-  const own = await logFixture([]);
-  const peer = await logFixture([]);
+  await using own = await logFixture([]);
+  await using peer = await logFixture([]);
   const transcript = join(own.root, "session-state", session, "events.jsonl");
   const snapshot = {
     panes: ["own", "peer"].map((pane_id) => ({ pane_id, agent: "copilot", cwd: own.root })),
@@ -1327,12 +1312,11 @@ it.skipIf(process.platform !== "linux")("retries a failed Copilot process lookup
   } finally {
     info.mockRestore(); environment.mockRestore(); rpc.mockRestore(); snapshots.mockRestore();
     forgetTranscriptState();
-    await own.close(); await peer.close();
   }
 });
 
 it.skipIf(process.platform !== "linux")("reads a Copilot pane at the page size the chat asks for", async () => {
-  const own = await logFixture([]);
+  await using own = await logFixture([]);
   const snapshot = { panes: [{ pane_id: "sized", agent: "copilot", cwd: own.root }], agents: [] } as unknown as SessionSnapshot;
   const snapshots = spyOn(herdr, "sessionSnapshot").mockResolvedValue(snapshot);
   const rpc = spyOn(herdr, "herdrRpc").mockResolvedValue({ process_info: { foreground_processes: [] } });
@@ -1352,15 +1336,15 @@ it.skipIf(process.platform !== "linux")("reads a Copilot pane at the page size t
   } finally {
     info.mockRestore(); environment.mockRestore(); rpc.mockRestore(); snapshots.mockRestore();
     forgetTranscriptState();
-    await own.close();
   }
 });
 
-it.skipIf(process.platform !== "linux")("answers a changed history, not a missing transcript, to a Copilot read whose transcript is replaced by rename while it settles", async () => {
-  const root = mkdtempSync(join(tmpdir(), "copilot-replaced-"));
-  const transcript = join(root, "session-state", session, "events.jsonl");
-  mkdirSync(join(root, "session-state", session), { recursive: true });
-  writeFileSync(transcript, start + prompt("first") + answer("one"));
+function heldTranscript(reply = "one") {
+  const root = mkdtempSync(join(tmpdir(), "copilot-held-"));
+  const folder = join(root, "session-state", session);
+  const transcript = join(folder, "events.jsonl");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(transcript, start + prompt("first") + answer(reply));
   mkdirSync(join(root, "logs"));
   const log = join(root, "logs", `process-100-${process.pid}.log`);
   const held = fs.openSync(log, "a");
@@ -1371,9 +1355,26 @@ it.skipIf(process.platform !== "linux")("answers a changed history, not a missin
   const snapshots = spyOn(herdr, "sessionSnapshot").mockResolvedValue({
     panes: [{ pane_id: "own", agent: "copilot", cwd: root }], agents: [],
   } as unknown as SessionSnapshot);
+  return {
+    root, folder, transcript, snapshots,
+    [Symbol.dispose]() {
+      snapshots.mockRestore();
+      environment.mockRestore();
+      info.mockRestore();
+      rpc.mockRestore();
+      fs.closeSync(held);
+      forgetTranscriptState();
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
+}
+
+it.skipIf(process.platform !== "linux")("answers a changed history, not a missing transcript, to a Copilot read whose transcript is replaced by rename while it settles", async () => {
+  using own = heldTranscript();
+  const { transcript } = own;
   const { open } = fsp;
   let replace = false;
-  const opens = spyOn(fsp, "open").mockImplementation((async (...args: Parameters<typeof fsp.open>) => {
+  using _opens = spyOn(fsp, "open").mockImplementation((async (...args: Parameters<typeof fsp.open>) => {
     const handle = await open(...args);
     if (replace && args[0] === transcript) {
       replace = false;
@@ -1382,37 +1383,19 @@ it.skipIf(process.platform !== "linux")("answers a changed history, not a missin
     }
     return handle;
   }) as typeof fsp.open);
-  try {
-    const shown = await paneConversation("own");
-    expect(shown.source).toBe("copilot-transcript");
-    replace = true;
-    await expect(paneConversation("own", undefined, { history_id: shown.history_id })).rejects.toBeInstanceOf(HistoryChanged);
-    expect(replace).toBe(false);
-  } finally {
-    opens.mockRestore(); snapshots.mockRestore(); environment.mockRestore(); info.mockRestore(); rpc.mockRestore();
-    fs.closeSync(held); forgetTranscriptState();
-    rmSync(root, { recursive: true, force: true });
-  }
+  const shown = await paneConversation("own");
+  expect(shown.source).toBe("copilot-transcript");
+  replace = true;
+  await expect(paneConversation("own", undefined, { history_id: shown.history_id })).rejects.toBeInstanceOf(HistoryChanged);
+  expect(replace).toBe(false);
 });
 
 it.skipIf(process.platform !== "linux")("answers a pending read, with no recovery that digests it on the event loop, to a Copilot read whose transcript keeps growing through every settle", async () => {
-  const root = mkdtempSync(join(tmpdir(), "copilot-growing-"));
-  const transcript = join(root, "session-state", session, "events.jsonl");
-  mkdirSync(join(root, "session-state", session), { recursive: true });
-  writeFileSync(transcript, start + prompt("first") + answer("one"));
-  mkdirSync(join(root, "logs"));
-  const log = join(root, "logs", `process-100-${process.pid}.log`);
-  const held = fs.openSync(log, "a");
-  appendFileSync(log, register(session));
-  const rpc = spyOn(herdr, "herdrRpc").mockResolvedValue({ process_info: { foreground_processes: [] } });
-  const info = spyOn(herdr, "paneProcessInfo").mockImplementation(async (paneId) => ({ pane_id: paneId, foreground_processes: [{ pid: process.pid, name: "copilot", argv: ["copilot"] }] }));
-  const environment = spyOn(processEnv, "processEnviron").mockReturnValue([`COPILOT_HOME=${root}`]);
-  const snapshots = spyOn(herdr, "sessionSnapshot").mockResolvedValue({
-    panes: [{ pane_id: "own", agent: "copilot", cwd: root }], agents: [],
-  } as unknown as SessionSnapshot);
-  const { open } = fsp;
+  using own = heldTranscript();
+  const { transcript, snapshots } = own;
+ const { open } = fsp;
   let writing = false;
-  const opens = spyOn(fsp, "open").mockImplementation((async (...args: Parameters<typeof fsp.open>) => {
+  using _opens = spyOn(fsp, "open").mockImplementation((async (...args: Parameters<typeof fsp.open>) => {
     const handle = await open(...args);
     if (args[0] !== transcript) return handle;
     const stat = handle.stat.bind(handle);
@@ -1424,45 +1407,26 @@ it.skipIf(process.platform !== "linux")("answers a pending read, with no recover
     }) as typeof handle.stat;
     return handle;
   }) as typeof fsp.open);
-  try {
-    const shown = await paneConversation("own");
-    expect(shown.source).toBe("copilot-transcript");
-    writing = true;
-    await expect(paneConversation("own")).rejects.toMatchObject({ name: "ConversationReadPending" });
-    writing = false;
-    let before = snapshots.mock.calls.length;
-    const settled = await paneConversation("own", undefined, { history_id: shown.history_id });
-    const ordinary = snapshots.mock.calls.length - before;
-    writing = true;
-    before = snapshots.mock.calls.length;
-    await expect(paneConversation("own", undefined, { history_id: settled.history_id })).rejects.toMatchObject({ name: "ConversationReadPending" });
-    expect(snapshots.mock.calls.length - before).toBe(ordinary);
-  } finally {
-    opens.mockRestore(); snapshots.mockRestore(); environment.mockRestore(); info.mockRestore(); rpc.mockRestore();
-    fs.closeSync(held); forgetTranscriptState();
-    rmSync(root, { recursive: true, force: true });
-  }
+  const shown = await paneConversation("own");
+  expect(shown.source).toBe("copilot-transcript");
+  writing = true;
+  await expect(paneConversation("own")).rejects.toMatchObject({ name: "ConversationReadPending" });
+  writing = false;
+  let before = snapshots.mock.calls.length;
+  const settled = await paneConversation("own", undefined, { history_id: shown.history_id });
+  const ordinary = snapshots.mock.calls.length - before;
+  writing = true;
+  before = snapshots.mock.calls.length;
+  await expect(paneConversation("own", undefined, { history_id: settled.history_id })).rejects.toMatchObject({ name: "ConversationReadPending" });
+  expect(snapshots.mock.calls.length - before).toBe(ordinary);
 });
 
 it.skipIf(process.platform !== "linux")("answers nothing from another session's file that a folder swap holds at the path through each pinned Copilot open after the verified one", async () => {
-  const root = mkdtempSync(join(tmpdir(), "copilot-swapped-"));
-  const folder = join(root, "session-state", session);
-  const transcript = join(folder, "events.jsonl");
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(transcript, start + prompt("first") + answer("the pane's own answer"));
+  using own = heldTranscript("the pane's own answer");
+  const { root, folder, transcript } = own;
   const elsewhere = join(root, "elsewhere");
   mkdirSync(elsewhere);
   writeFileSync(join(elsewhere, "events.jsonl"), start + prompt("first") + answer("FOREIGN SECRET"));
-  mkdirSync(join(root, "logs"));
-  const log = join(root, "logs", `process-100-${process.pid}.log`);
-  const held = fs.openSync(log, "a");
-  appendFileSync(log, register(session));
-  const rpc = spyOn(herdr, "herdrRpc").mockResolvedValue({ process_info: { foreground_processes: [] } });
-  const info = spyOn(herdr, "paneProcessInfo").mockImplementation(async (paneId) => ({ pane_id: paneId, foreground_processes: [{ pid: process.pid, name: "copilot", argv: ["copilot"] }] }));
-  const environment = spyOn(processEnv, "processEnviron").mockReturnValue([`COPILOT_HOME=${root}`]);
-  const snapshots = spyOn(herdr, "sessionSnapshot").mockResolvedValue({
-    panes: [{ pane_id: "own", agent: "copilot", cwd: root }], agents: [],
-  } as unknown as SessionSnapshot);
   // Each pinned open (O_NOFOLLOW, as openCopilotFile opens) finds the other folder in place, held there
   // until that descriptor closes, so its own checks against the path pass; the page's verified open, which
   // follows a link, and the identity checks around the read see the pane's own.
@@ -1470,7 +1434,7 @@ it.skipIf(process.platform !== "linux")("answers nothing from another session's 
   const swapped = new Set<number>();
   const away = join(root, "away");
   const { openSync, closeSync } = fs;
-  const opens = spyOn(fs, "openSync").mockImplementation(((...args: Parameters<typeof fs.openSync>) => {
+  using _opens = spyOn(fs, "openSync").mockImplementation(((...args: Parameters<typeof fs.openSync>) => {
     const pinned = typeof args[1] === "number" && (args[1] & fs.constants.O_NOFOLLOW) !== 0;
     if (!armed || args[0] !== transcript || !pinned) return openSync(...args);
     if (swapped.size === 0) { fs.renameSync(folder, away); fs.renameSync(elsewhere, folder); }
@@ -1478,7 +1442,7 @@ it.skipIf(process.platform !== "linux")("answers nothing from another session's 
     swapped.add(fd);
     return fd;
   }) as typeof fs.openSync);
-  const closes = spyOn(fs, "closeSync").mockImplementation(((fd: number) => {
+  using _closes = spyOn(fs, "closeSync").mockImplementation(((fd: number) => {
     closeSync(fd);
     if (swapped.delete(fd) && swapped.size === 0) { fs.renameSync(folder, elsewhere); fs.renameSync(away, folder); }
   }) as typeof fs.closeSync);
@@ -1492,9 +1456,6 @@ it.skipIf(process.platform !== "linux")("answers nothing from another session's 
     expect(answered).toMatchObject({ name: "ConversationReadPending" });
   } finally {
     armed = false;
-    opens.mockRestore(); closes.mockRestore(); snapshots.mockRestore(); environment.mockRestore(); info.mockRestore(); rpc.mockRestore();
-    fs.closeSync(held); forgetTranscriptState();
-    rmSync(root, { recursive: true, force: true });
   }
 });
 
@@ -1570,7 +1531,7 @@ it.skipIf(process.platform !== "linux").each([false, true])("does not retain the
     return { child, log };
   };
   const peer = await copilot();
-  const successor = await copilot();
+  const successor = replaced ? await copilot() : null;
   let active = peer;
   let failing = false;
   let failed = false;
@@ -1579,7 +1540,7 @@ it.skipIf(process.platform !== "linux").each([false, true])("does not retain the
   const rpc = spyOn(omo, "processInfo").mockResolvedValue({ process_info: { foreground_processes: [] } });
   const info = spyOn(herdr, "paneProcessInfo").mockImplementation(async (paneId) => {
     if (failed && paneId === "own" && ++ownChecks === 2) {
-      if (replaced) { peer.child.kill(); await peer.child.exited; active = successor; }
+      if (successor) { peer.child.kill(); await peer.child.exited; active = successor; }
       appendFileSync(active.log, register(session));
       switched = true;
     }
@@ -1607,7 +1568,9 @@ it.skipIf(process.platform !== "linux").each([false, true])("does not retain the
   } finally {
     reads.mockRestore(); snapshots.mockRestore(); environment.mockRestore(); info.mockRestore(); rpc.mockRestore();
     fs.closeSync(held);
-    for (const { child } of [peer, successor]) { child.kill(); await child.exited; }
+    for (const child of [peer.child, successor?.child]) {
+      if (child) { child.kill(); await child.exited; }
+    }
     forgetTranscriptState();
     rmSync(root, { recursive: true, force: true });
   }
@@ -1736,8 +1699,8 @@ it.skipIf(process.platform !== "linux")("keeps report-and-marker fallback for a 
 });
 
 it.skipIf(process.platform !== "linux")("suggests --ui-server for any failure of a single Copilot started without it", async () => {
-  const own = await logFixture([session]);
-  const peer = await logFixture([]);
+  await using own = await logFixture([session]);
+  await using peer = await logFixture([]);
   const rpc = spyOn(herdr, "herdrRpc").mockResolvedValue({ process_info: { foreground_processes: [] } });
   const info = spyOn(herdr, "paneProcessInfo").mockImplementation(async (paneId) =>
     ({ pane_id: paneId, foreground_processes: [{ pid: paneId === "own" ? own.pid : peer.pid, name: "copilot", argv: ["copilot"] }] }));
@@ -1758,14 +1721,13 @@ it.skipIf(process.platform !== "linux")("suggests --ui-server for any failure of
   } finally {
     snapshots.mockRestore(); environment.mockRestore(); info.mockRestore(); rpc.mockRestore();
     forgetTranscriptState();
-    await own.close(); await peer.close();
   }
 });
 
 // apps/host/approvals/copilot.ts: the hook Ovis gives a Copilot it starts tells its session, from the Copilot process itself
 it.skipIf(process.platform !== "linux")("shows the session the hook of the Copilot in front told, and only while that very process runs it", async () => {
-  const own = await logFixture([session]);
-  const peer = await logFixture([]);
+  await using own = await logFixture([session]);
+  await using peer = await logFixture([]);
   const rpc = spyOn(herdr, "herdrRpc").mockResolvedValue({ process_info: { foreground_processes: [] } });
   const info = spyOn(herdr, "paneProcessInfo").mockImplementation(async (paneId) =>
     ({ pane_id: paneId, foreground_processes: [{ pid: paneId === "own" ? own.pid : peer.pid, name: "copilot", argv: ["copilot"] }] }));
@@ -1819,7 +1781,6 @@ it.skipIf(process.platform !== "linux")("shows the session the hook of the Copil
     readToldSessions(null);
     snapshots.mockRestore(); environment.mockRestore(); info.mockRestore(); rpc.mockRestore();
     forgetTranscriptState();
-    await own.close(); await peer.close();
   }
 });
 
@@ -1880,110 +1841,93 @@ it.skipIf(process.platform !== "linux")("distinguishes no session hold from mult
   }
 });
 
+function onLogRead(log: string, change: (position?: fs.ReadPosition | null) => void) {
+  const { readSync, readlinkSync } = fs;
+  function read(fd: number, buffer: NodeJS.ArrayBufferView, offset: number, length: number, position: fs.ReadPosition | null): number;
+  function read(fd: number, buffer: NodeJS.ArrayBufferView, options?: fs.ReadSyncOptions): number;
+  function read(fd: number, buffer: NodeJS.ArrayBufferView, offset?: number | fs.ReadSyncOptions, length?: number, position?: fs.ReadPosition | null): number {
+    const count = typeof offset === "number" ? readSync(fd, buffer, offset, length!, position ?? null) : readSync(fd, buffer, offset);
+    if (readlinkSync(`/proc/self/fd/${fd}`) === log) change(position);
+    return count;
+  }
+  return spyOn(fs, "readSync").mockImplementation(read);
+}
+
 for (const scenario of ["one append", "two appends", "rewrite"] as const) {
   it.skipIf(process.platform !== "linux")(`revalidates marker fallback after ${scenario} during the first log read`, async () => {
-    const fixture = await logFixture([session]);
+    await using fixture = await logFixture([session]);
     const { log, environment, pid } = fixture;
-    const realRead = fs.readSync;
     let remaining = scenario === "one append" ? 1 : 2;
-    function concurrentRead(fd: number, buffer: NodeJS.ArrayBufferView, offset: number, length: number, position: fs.ReadPosition | null): number;
-    function concurrentRead(fd: number, buffer: NodeJS.ArrayBufferView, options?: fs.ReadSyncOptions): number;
-    function concurrentRead(fd: number, buffer: NodeJS.ArrayBufferView, offset?: number | fs.ReadSyncOptions, length?: number, position?: fs.ReadPosition | null): number {
-      const count = typeof offset === "number" ? realRead(fd, buffer, offset, length!, position ?? null) : realRead(fd, buffer, offset);
-      if (remaining > 0 && fs.readlinkSync(`/proc/self/fd/${fd}`) === log) {
-        remaining--;
-        appendFileSync(log, "concurrent ordinary append\n");
-      }
-      return count;
-    }
-    let reads: ReturnType<typeof spyOn<typeof fs, "readSync">> | undefined;
-    try {
-      appendFileSync(log, "CLI started\n");
-      reads = spyOn(fs, "readSync").mockImplementation(concurrentRead);
+    appendFileSync(log, "CLI started\n");
+    {
+      using _reads = onLogRead(log, () => {
+        if (remaining > 0) {
+          remaining--;
+          appendFileSync(log, "concurrent ordinary append\n");
+        }
+      });
       const raced = copilotProcessSession(environment, ["copilot"], pid);
       expect(remaining).toBe(0);
       if (scenario === "one append") expect(raced).toMatchObject({ sessionId: session, logged: false });
       else expect(raced).toBeNull();
-      reads.mockRestore();
-      if (scenario === "rewrite") {
-        writeFileSync(log, "replaced initial log\n");
-        expect(copilotProcessSession(environment, ["copilot"], pid)).toBeNull();
-        appendFileSync(log, register(session));
-      }
-      expect(copilotProcessSession(environment, ["copilot"], pid)).toMatchObject({ sessionId: session, logged: scenario === "rewrite" });
-      appendFileSync(log, register(session, "Unregistering"));
+    }
+    if (scenario === "rewrite") {
+      writeFileSync(log, "replaced initial log\n");
       expect(copilotProcessSession(environment, ["copilot"], pid)).toBeNull();
-    } finally { reads?.mockRestore(); await fixture.close(); }
+      appendFileSync(log, register(session));
+    }
+    expect(copilotProcessSession(environment, ["copilot"], pid)).toMatchObject({ sessionId: session, logged: scenario === "rewrite" });
+    appendFileSync(log, register(session, "Unregistering"));
+    expect(copilotProcessSession(environment, ["copilot"], pid)).toBeNull();
   });
 }
 
 for (const seen of ["an unregister", "another session's register"] as const) {
   it.skipIf(process.platform !== "linux")(`keeps ${seen} seen during a raced first read when the log is rewritten to its first prefix`, async () => {
-    const fixture = await logFixture([session]);
+    await using fixture = await logFixture([session]);
     const { log, environment, pid } = fixture;
-    const realRead = fs.readSync;
     const appends = [seen === "an unregister" ? register(session, "Unregistering") : register(crypto.randomUUID()), "concurrent ordinary append\n"];
-    function concurrentRead(fd: number, buffer: NodeJS.ArrayBufferView, offset: number, length: number, position: fs.ReadPosition | null): number;
-    function concurrentRead(fd: number, buffer: NodeJS.ArrayBufferView, options?: fs.ReadSyncOptions): number;
-    function concurrentRead(fd: number, buffer: NodeJS.ArrayBufferView, offset?: number | fs.ReadSyncOptions, length?: number, position?: fs.ReadPosition | null): number {
-      const count = typeof offset === "number" ? realRead(fd, buffer, offset, length!, position ?? null) : realRead(fd, buffer, offset);
-      const next = appends[0];
-      if (next !== undefined && fs.readlinkSync(`/proc/self/fd/${fd}`) === log) {
-        appends.shift();
-        appendFileSync(log, next);
-      }
-      return count;
-    }
-    let reads: ReturnType<typeof spyOn<typeof fs, "readSync">> | undefined;
-    try {
-      appendFileSync(log, "CLI started\n");
-      reads = spyOn(fs, "readSync").mockImplementation(concurrentRead);
+    appendFileSync(log, "CLI started\n");
+    {
+      using _reads = onLogRead(log, () => {
+        const next = appends.shift();
+        if (next !== undefined) appendFileSync(log, next);
+      });
       expect(copilotProcessSession(environment, ["copilot"], pid)).toBeNull();
       expect(appends).toHaveLength(0);
-      reads.mockRestore();
-      writeFileSync(log, "CLI started\nrewritten line\n");
-      expect(copilotProcessSession(environment, ["copilot"], pid)).toBeNull();
-    } finally { reads?.mockRestore(); await fixture.close(); }
+    }
+    writeFileSync(log, "CLI started\nrewritten line\n");
+    expect(copilotProcessSession(environment, ["copilot"], pid)).toBeNull();
   });
 }
 
 it.skipIf(process.platform !== "linux")("does not take a log rewritten during a raced bootstrap's next read as its continuation", async () => {
-  const fixture = await logFixture([session]);
+  await using fixture = await logFixture([session]);
   const { log, environment, pid } = fixture;
-  const realRead = fs.readSync;
   const appends = [register(session, "Unregistering"), "concurrent ordinary append\n"];
   let rewrite = false;
-  function concurrentRead(fd: number, buffer: NodeJS.ArrayBufferView, offset: number, length: number, position: fs.ReadPosition | null): number;
-  function concurrentRead(fd: number, buffer: NodeJS.ArrayBufferView, options?: fs.ReadSyncOptions): number;
-  function concurrentRead(fd: number, buffer: NodeJS.ArrayBufferView, offset?: number | fs.ReadSyncOptions, length?: number, position?: fs.ReadPosition | null): number {
-    const count = typeof offset === "number" ? realRead(fd, buffer, offset, length!, position ?? null) : realRead(fd, buffer, offset);
-    if (fs.readlinkSync(`/proc/self/fd/${fd}`) === log) {
+  appendFileSync(log, "CLI started\n");
+  {
+    using _reads = onLogRead(log, () => {
       const next = appends.shift();
       if (next !== undefined) appendFileSync(log, next);
       else if (rewrite) {
         rewrite = false;
         writeFileSync(log, "rewritten\n" + "o".repeat(200) + "\n");
       }
-    }
-    return count;
-  }
-  let reads: ReturnType<typeof spyOn<typeof fs, "readSync">> | undefined;
-  try {
-    appendFileSync(log, "CLI started\n");
-    reads = spyOn(fs, "readSync").mockImplementation(concurrentRead);
+    });
     expect(copilotProcessSession(environment, ["copilot"], pid)).toBeNull();
     expect(appends).toHaveLength(0);
     rewrite = true;
     expect(copilotProcessSession(environment, ["copilot"], pid)).toBeNull();
     expect(rewrite).toBe(false);
-    reads.mockRestore();
-    expect(copilotProcessSession(environment, ["copilot"], pid)).toBeNull();
-  } finally { reads?.mockRestore(); await fixture.close(); }
+  }
+  expect(copilotProcessSession(environment, ["copilot"], pid)).toBeNull();
 });
 
 for (const registered of [false, true]) {
   it.skipIf(process.platform !== "linux")(`revalidates ${registered ? "registered" : "marker"} evidence after temporary descriptor read failure`, async () => {
-    const fixture = await logFixture([session]);
+    await using fixture = await logFixture([session]);
     const { log, environment, pid } = fixture;
     const read = () => copilotProcessSession(environment, ["copilot"], pid);
     const realLink = fs.readlinkSync;
@@ -2020,11 +1964,11 @@ for (const registered of [false, true]) {
       expect(read()).toBeNull();
       writeFileSync(log, "rewritten ordinary log\n");
       expect(read()).toBeNull();
-    } finally { links?.mockRestore(); await fixture.close(); }
+    } finally { links?.mockRestore(); }
   });
 
   it.skipIf(process.platform !== "linux")(`revalidates ${registered ? "registered" : "marker"} evidence after temporary stat failure`, async () => {
-    const fixture = await logFixture([session]);
+    await using fixture = await logFixture([session]);
     const { log, environment, pid } = fixture;
     const read = () => copilotProcessSession(environment, ["copilot"], pid);
     const realStat = fs.statSync;
@@ -2061,69 +2005,49 @@ for (const registered of [false, true]) {
       expect(read()).toBeNull();
       appendFileSync(log, "ordinary append after unregister\n");
       expect(read()).toBeNull();
-    } finally { stats?.mockRestore(); clock.mockRestore(); await fixture.close(); }
+    } finally { stats?.mockRestore(); clock.mockRestore(); }
   });
 
   for (const writes of [1, 2]) {
     it.skipIf(process.platform !== "linux")(`recovers ${registered ? "registered" : "marker"} continuity after ${writes} concurrent log appends`, async () => {
-      const fixture = await logFixture([session]);
+      await using fixture = await logFixture([session]);
       const { root, log, environment, pid } = fixture;
       const path = join(root, "session-state", session, "events.jsonl");
       const read = () => copilotProcessSession(environment, ["copilot"], pid);
-      const realRead = fs.readSync;
       let remaining = writes;
-      function concurrentRead(fd: number, buffer: NodeJS.ArrayBufferView, offset: number, length: number, position: fs.ReadPosition | null): number;
-      function concurrentRead(fd: number, buffer: NodeJS.ArrayBufferView, options?: fs.ReadSyncOptions): number;
-      function concurrentRead(fd: number, buffer: NodeJS.ArrayBufferView, offset?: number | fs.ReadSyncOptions, length?: number, position?: fs.ReadPosition | null): number {
-        const count = typeof offset === "number" ? realRead(fd, buffer, offset, length!, position ?? null) : realRead(fd, buffer, offset);
-        if (position === 0 && remaining > 0 && fs.readlinkSync(`/proc/self/fd/${fd}`) === log) {
+      writeFileSync(path, start + prompt("existing conversation"));
+      appendFileSync(log, registered ? register(session) : "CLI started\n");
+      const original = read();
+      expect(original?.sessionId).toBe(session);
+      using _reads = onLogRead(log, (position) => {
+        if (position === 0 && remaining > 0) {
           remaining--;
           appendFileSync(log, "concurrent ordinary append\n");
         }
-        return count;
-      }
-      let reads: ReturnType<typeof spyOn<typeof fs, "readSync">> | undefined;
-      try {
-        writeFileSync(path, start + prompt("existing conversation"));
-        appendFileSync(log, registered ? register(session) : "CLI started\n");
-        const original = read();
-        expect(original?.sessionId).toBe(session);
-        reads = spyOn(fs, "readSync").mockImplementation(concurrentRead);
-        const raced = read();
-        expect(remaining).toBe(0);
-        if (writes === 1) expect(raced?.sessionId).toBe(session);
-        else expect(raced).toBeNull();
-        const recovered = read();
-        expect(recovered?.sessionId).toBe(session);
-        expect(recovered?.logged).toBe(registered);
-        if (original?.logged && recovered?.logged) expect(recovered.generation).toBe(original.generation);
-        appendFileSync(log, register(session, "Unregistering"));
-        expect(read()).toBeNull();
-        appendFileSync(log, "ordinary append after unregister\n");
-        expect(read()).toBeNull();
-      } finally { reads?.mockRestore(); await fixture.close(); }
+      });
+      const raced = read();
+      expect(remaining).toBe(0);
+      if (writes === 1) expect(raced?.sessionId).toBe(session);
+      else expect(raced).toBeNull();
+      const recovered = read();
+      expect(recovered?.sessionId).toBe(session);
+      expect(recovered?.logged).toBe(registered);
+      if (original?.logged && recovered?.logged) expect(recovered.generation).toBe(original.generation);
+      appendFileSync(log, register(session, "Unregistering"));
+      expect(read()).toBeNull();
+      appendFileSync(log, "ordinary append after unregister\n");
+      expect(read()).toBeNull();
     });
   }
 }
 
 it.skipIf(process.platform !== "linux")("does not fall back to a stale marker when the first log read races and its descriptor disappears", async () => {
-  const fixture = await logFixture([session]);
+  await using fixture = await logFixture([session]);
   const { root, log, environment, pid } = fixture;
   const path = join(root, "session-state", session, "events.jsonl");
   const read = () => copilotTranscriptFile(session, environment, ["copilot"], pid);
-  const realRead = fs.readSync;
   const realLink = fs.readlinkSync;
   let missing = false;
-  function concurrentRead(fd: number, buffer: NodeJS.ArrayBufferView, offset: number, length: number, position: fs.ReadPosition | null): number;
-  function concurrentRead(fd: number, buffer: NodeJS.ArrayBufferView, options?: fs.ReadSyncOptions): number;
-  function concurrentRead(fd: number, buffer: NodeJS.ArrayBufferView, offset?: number | fs.ReadSyncOptions, length?: number, position?: fs.ReadPosition | null): number {
-    const count = typeof offset === "number" ? realRead(fd, buffer, offset, length!, position ?? null) : realRead(fd, buffer, offset);
-    if (!missing && position === 0 && realLink(`/proc/self/fd/${fd}`) === log) {
-      appendFileSync(log, "concurrent ordinary append\n");
-      missing = true;
-    }
-    return count;
-  }
   function currentLink(path: fs.PathLike, options?: fs.EncodingOption): string;
   function currentLink(path: fs.PathLike, options: fs.BufferEncodingOption): Buffer<ArrayBuffer>;
   function currentLink(path: fs.PathLike, options?: fs.EncodingOption | fs.BufferEncodingOption): string | Buffer<ArrayBuffer>;
@@ -2135,29 +2059,30 @@ it.skipIf(process.platform !== "linux")("does not fall back to a stale marker wh
     }
     return target;
   }
-  let reads: ReturnType<typeof spyOn<typeof fs, "readSync">> | undefined;
-  let links: ReturnType<typeof spyOn<typeof fs, "readlinkSync">> | undefined;
-  try {
-    writeFileSync(path, start + prompt("stale held conversation"));
-    appendFileSync(log, register(other));
-    reads = spyOn(fs, "readSync").mockImplementation(concurrentRead);
-    links = spyOn(fs, "readlinkSync").mockImplementation(currentLink);
+  writeFileSync(path, start + prompt("stale held conversation"));
+  appendFileSync(log, register(other));
+  {
+    using _reads = onLogRead(log, (position) => {
+      if (!missing && position === 0) {
+        appendFileSync(log, "concurrent ordinary append\n");
+        missing = true;
+      }
+    });
+    using _links = spyOn(fs, "readlinkSync").mockImplementation(currentLink);
     expect(read()).toBeNull();
     expect(missing).toBe(true);
-    reads.mockRestore();
-    links.mockRestore();
-    await fixture.command("close");
-    expect(read()).toBeNull();
-    await fixture.command("open");
-    writeFileSync(log, "ordinary complete line\n");
-    expect(read()).toBeNull();
-    appendFileSync(log, register(session));
-    expect(read()).toBe(path);
-  } finally { reads?.mockRestore(); links?.mockRestore(); await fixture.close(); }
+  }
+  await fixture.command("close");
+  expect(read()).toBeNull();
+  await fixture.command("open");
+  writeFileSync(log, "ordinary complete line\n");
+  expect(read()).toBeNull();
+  appendFileSync(log, register(session));
+  expect(read()).toBe(path);
 });
 
 it.skipIf(process.platform !== "linux")("bypasses unchanged metadata after a failed read and revalidates the full prefix", async () => {
-  const fixture = await logFixture([]);
+  await using fixture = await logFixture([]);
   const { log, binding } = fixture;
   const now = Date.now();
   const clock = spyOn(Date, "now").mockReturnValue(now);
@@ -2184,7 +2109,7 @@ it.skipIf(process.platform !== "linux")("bypasses unchanged metadata after a fai
     writeFileSync(log, register(other));
     expect(binding()?.sessionId).toBe(other);
     expect(binding()?.generation).not.toBe(original?.generation);
-  } finally { stats.mockRestore(); timestamps.mockRestore(); clock.mockRestore(); await fixture.close(); }
+  } finally { stats.mockRestore(); timestamps.mockRestore(); clock.mockRestore(); }
 });
 
 for (const scenario of ["rewrite", "gap"] as const) {
@@ -2236,7 +2161,7 @@ it.skipIf(process.platform !== "linux")("detects a growing mid-log rewrite with 
 });
 
 it.skipIf(process.platform !== "linux")("reuses unchanged lifecycle log checks without reading the prefix again", async () => {
-  const fixture = await logFixture([]);
+  await using fixture = await logFixture([]);
   const { log, binding } = fixture;
   const reads = spyOn(fs, "readSync");
   const clock = spyOn(Date, "now");
@@ -2269,7 +2194,7 @@ it.skipIf(process.platform !== "linux")("reuses unchanged lifecycle log checks w
       appendFileSync(log, "\n");
     }
     expect(binding()?.sessionId).toBe(other);
-  } finally { clock.mockRestore(); reads.mockRestore(); await fixture.close(); }
+  } finally { clock.mockRestore(); reads.mockRestore(); }
 });
 
 function fixedLogTimestamps(log: string, mtime: number, ctime = mtime) {
@@ -2293,7 +2218,7 @@ function fixedLogTimestamps(log: string, mtime: number, ctime = mtime) {
 
 for (const age of [2000, 3000]) {
   it.skipIf(process.platform !== "linux")(`checks the unchanged-log timestamp boundary at exactly ${age}ms`, async () => {
-    const fixture = await logFixture([]);
+    await using fixture = await logFixture([]);
     const { log, binding } = fixture;
     const now = Date.now();
     const clock = spyOn(Date, "now").mockReturnValue(now);
@@ -2307,13 +2232,13 @@ for (const age of [2000, 3000]) {
       expect(binding()?.generation).toBe(original?.generation);
       if (age === 2000) expect(reads.mock.calls.length).toBeGreaterThan(0);
       else expect(reads.mock.calls).toHaveLength(0);
-    } finally { reads.mockRestore(); stats.mockRestore(); clock.mockRestore(); await fixture.close(); }
+    } finally { reads.mockRestore(); stats.mockRestore(); clock.mockRestore(); }
   });
 }
 
 for (const recent of ["mtime", "ctime", "both"] as const) {
   it.skipIf(process.platform !== "linux")(`rechecks an immediate same-size rewrite with racy ${recent} without utimes`, async () => {
-    const fixture = await logFixture([]);
+    await using fixture = await logFixture([]);
     const { log, binding } = fixture;
     const now = Date.now();
     const clock = spyOn(Date, "now").mockReturnValue(now);
@@ -2328,12 +2253,12 @@ for (const recent of ["mtime", "ctime", "both"] as const) {
       expect(replacement?.sessionId).toBe(other);
       expect(replacement?.generation).not.toBe(original?.generation);
       for (let request = 0; request < 100; request += 1) expect(binding()?.sessionId).toBe(other);
-    } finally { stats.mockRestore(); clock.mockRestore(); await fixture.close(); }
+    } finally { stats.mockRestore(); clock.mockRestore(); }
   });
 }
 
 it.skipIf(process.platform !== "linux")("refuses lifecycle logs past the hash cap without reading them or falling back to a held marker", async () => {
-  const fixture = await logFixture([session]);
+  await using fixture = await logFixture([session]);
   const { log, binding, environment, pid, root } = fixture;
   const reads = spyOn(fs, "readSync");
   try {
@@ -2350,7 +2275,7 @@ it.skipIf(process.platform !== "linux")("refuses lifecycle logs past the hash ca
     expect(reads.mock.calls).toHaveLength(0);
     writeFileSync(log, register(other));
     expect(binding()?.sessionId).toBe(other);
-  } finally { reads.mockRestore(); await fixture.close(); }
+  } finally { reads.mockRestore(); }
 });
 
 it.each([
@@ -2363,12 +2288,10 @@ it.each([
   { toolRequests: [{ toolCallId: "call", name: 123 }] },
   { toolRequests: [{ toolCallId: "call", name: "shell", arguments: [] }] },
 ])("rejects unsupported tool request containers and entries: %j", (data) => {
-  const dir = mkdtempSync(join(tmpdir(), "copilot-unreadable-tool-"));
-  const path = join(dir, "events.jsonl");
-  try {
-    writeFileSync(path, start + line("assistant.message", data));
-    expect(() => transcriptPage("copilot-transcript", path)).toThrow(ConversationUnavailable);
-  } finally { forgetTranscriptState(); rmSync(dir, { recursive: true, force: true }); }
+  using events = eventsFile();
+  const { path } = events;
+  writeFileSync(path, start + line("assistant.message", data));
+  expect(() => transcriptPage("copilot-transcript", path)).toThrow(ConversationUnavailable);
 });
 
 it.each([
@@ -2378,14 +2301,12 @@ it.each([
   JSON.stringify({ type: "assistant.message", data: [] }) + "\n",
   "malformed complete record\n",
 ])("rejects unreadable history instead of returning an empty native chat: %s", (record) => {
-  const dir = mkdtempSync(join(tmpdir(), "copilot-unreadable-"));
-  const path = join(dir, "events.jsonl");
-  try {
-    writeFileSync(path, start);
-    expect(transcriptPage("copilot-transcript", path).turns).toEqual([]);
-    appendFileSync(path, record);
-    expect(() => transcriptPage("copilot-transcript", path)).toThrow("transcript_unreadable");
-  } finally { forgetTranscriptState(); rmSync(dir, { recursive: true, force: true }); }
+  using events = eventsFile();
+  const { path } = events;
+  writeFileSync(path, start);
+  expect(transcriptPage("copilot-transcript", path).turns).toEqual([]);
+  appendFileSync(path, record);
+  expect(() => transcriptPage("copilot-transcript", path)).toThrow("transcript_unreadable");
 });
 
 it.skipIf(process.platform !== "linux")("keeps complete bindings through safe partial lines but blocks unfinished switches", async () => {
@@ -2473,56 +2394,54 @@ it("keeps a recorded turn whole across pictures before and after its tool output
   const recorded = readFileSync(new URL("../../fixtures/copilot-recorded.jsonl", import.meta.url), "utf8").split("\n").filter(Boolean);
   const complete = recorded.findIndex((record) => record.includes('"tool.execution_complete"'));
   const picture = (n: number, mib = 9) => JSON.stringify({ type: "session.binary_asset", data: { assetId: `sha256:${String(n).repeat(64)}`, type: "image", mimeType: "image/png", byteLength: mib * 768 * 1024, data: "A".repeat(mib * 1024 * 1024) }, id: crypto.randomUUID(), timestamp: "2026-01-01T00:00:00.000Z", parentId: null });
-  const dir = mkdtempSync(join(tmpdir(), "copilot-page-split-"));
-  const path = join(dir, "events.jsonl");
-  try {
-    const plain = parseCopilotTranscript(recorded.join("\n"));
-    expect(plain.map((turn) => turn.role)).toEqual(["user", "assistant"]);
-    const end = recorded.findIndex((record) => record.includes('"assistant.turn_end"'));
-    expect(complete).toBeGreaterThan(0);
-    expect(end).toBeGreaterThan(complete);
-    // The two-page case below puts both pictures before the result. Cover each following cut once as well.
-    for (const [cut, size] of [[complete + 1, 8], [end, 10]] as const) {
-      const padded = join(dir, `padded-${cut}.jsonl`);
-      writeFileSync(padded, [...recorded.slice(0, cut), picture(1, size), picture(2, 18 - size), ...recorded.slice(cut)].join("\n") + "\n");
-      expect(transcriptPage("copilot-transcript", padded, { prompts: 1 }).turns).toEqual(plain);
-    }
-    const earlier = recorded.filter((record) => /"type":"(user\.message|assistant\.message)"/.test(record) && !record.includes("toolRequests\":[{"))
-      .map((record) => record.replace("Recorded fixture text.", "Earlier turn."));
-    writeFileSync(path, [recorded[0]!, ...earlier, ...recorded.slice(1, complete), picture(1), picture(2), ...recorded.slice(complete)].join("\n") + "\n");
-    expect(statSync(path).size).toBeGreaterThan(16 * 1024 * 1024);
-    const whole = parseCopilotTranscript(readFileSync(path, "utf8"));
-    expect(whole.map((turn) => turn.role)).toEqual(["user", "assistant", "user", "assistant"]);
-    const latest = transcriptPage("copilot-transcript", path, { prompts: 1 });
-    expect(latest.turns).toEqual(whole.slice(2));
-    expect(latest.turns[1]?.parts[0]).toMatchObject({ kind: "tool", name: "shell", output: "Recorded fixture text." });
-    expect(latest.cursor).not.toBeNull();
-    const older = transcriptPage("copilot-transcript", path, { before: latest.cursor!, prompts: 1 });
-    expect(older.turns).toEqual(whole.slice(0, 2));
-    const appended = JSON.stringify({ type: "assistant.message", data: { content: "Appended answer.", toolRequests: [], phase: "final_answer" }, id: crypto.randomUUID(), timestamp: "2026-01-01T00:00:01.000Z", parentId: null }) + "\n";
-    appendFileSync(path, appended);
-    let read = 0;
-    const realRead = fs.readSync;
-    const counting = spyOn(fs, "readSync").mockImplementation(((...args: Parameters<typeof fs.readSync>) => {
-      const count = (realRead as (...args: Parameters<typeof fs.readSync>) => number)(...args);
-      read += count;
-      return count;
-    }) as typeof fs.readSync);
-    let grown: ReturnType<typeof transcriptPage>;
-    try { grown = transcriptPage("copilot-transcript", path, { prompts: 1 }); } finally { counting.mockRestore(); }
-    expect(read).toBeGreaterThan(0);
-    expect(read).toBeLessThan(2 * 64 * 1024);
-    expect(grown.turns).toEqual(parseCopilotTranscript(readFileSync(path, "utf8")).slice(2));
-    expect(grown.turns.at(-1)?.parts.at(-1)).toEqual({ kind: "text", text: "Appended answer.", phase: "final_answer" });
-    const rewritten = readFileSync(path, "utf8").replace("Appended answer.", "Rewritten answer");
-    writeFileSync(path, rewritten);
-    expect(transcriptPage("copilot-transcript", path, { prompts: 1 }).turns).toEqual(parseCopilotTranscript(rewritten).slice(2));
-    const later = recorded.find((record) => record.includes('"user.message"'))!.replace("Recorded fixture text.", "Later prompt.");
-    appendFileSync(path, [later, picture(3), picture(4)].join("\n") + "\n");
-    const afterLater = parseCopilotTranscript(readFileSync(path, "utf8"));
-    expect(transcriptPage("copilot-transcript", path, { prompts: 1 }).turns).toEqual(afterLater.slice(-1));
-    expect(() => parseCopilotTranscript(`\u0000copilot-set-aside:12\n${recorded[1]}\n`)).toThrow();
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  using events = eventsFile();
+  const { dir, path } = events;
+  const plain = parseCopilotTranscript(recorded.join("\n"));
+  expect(plain.map((turn) => turn.role)).toEqual(["user", "assistant"]);
+  const end = recorded.findIndex((record) => record.includes('"assistant.turn_end"'));
+  expect(complete).toBeGreaterThan(0);
+  expect(end).toBeGreaterThan(complete);
+  // The two-page case below puts both pictures before the result. Cover each following cut once as well.
+  for (const [cut, size] of [[complete + 1, 8], [end, 10]] as const) {
+    const padded = join(dir, `padded-${cut}.jsonl`);
+    writeFileSync(padded, [...recorded.slice(0, cut), picture(1, size), picture(2, 18 - size), ...recorded.slice(cut)].join("\n") + "\n");
+    expect(transcriptPage("copilot-transcript", padded, { prompts: 1 }).turns).toEqual(plain);
+  }
+  const earlier = recorded.filter((record) => /"type":"(user\.message|assistant\.message)"/.test(record) && !record.includes("toolRequests\":[{"))
+    .map((record) => record.replace("Recorded fixture text.", "Earlier turn."));
+  writeFileSync(path, [recorded[0]!, ...earlier, ...recorded.slice(1, complete), picture(1), picture(2), ...recorded.slice(complete)].join("\n") + "\n");
+  expect(statSync(path).size).toBeGreaterThan(16 * 1024 * 1024);
+  const whole = parseCopilotTranscript(readFileSync(path, "utf8"));
+  expect(whole.map((turn) => turn.role)).toEqual(["user", "assistant", "user", "assistant"]);
+  const latest = transcriptPage("copilot-transcript", path, { prompts: 1 });
+  expect(latest.turns).toEqual(whole.slice(2));
+  expect(latest.turns[1]?.parts[0]).toMatchObject({ kind: "tool", name: "shell", output: "Recorded fixture text." });
+  expect(latest.cursor).not.toBeNull();
+  const older = transcriptPage("copilot-transcript", path, { before: latest.cursor!, prompts: 1 });
+  expect(older.turns).toEqual(whole.slice(0, 2));
+  const appended = JSON.stringify({ type: "assistant.message", data: { content: "Appended answer.", toolRequests: [], phase: "final_answer" }, id: crypto.randomUUID(), timestamp: "2026-01-01T00:00:01.000Z", parentId: null }) + "\n";
+  appendFileSync(path, appended);
+  let read = 0;
+  const realRead = fs.readSync;
+  const counting = spyOn(fs, "readSync").mockImplementation(((...args: Parameters<typeof fs.readSync>) => {
+    const count = (realRead as (...args: Parameters<typeof fs.readSync>) => number)(...args);
+    read += count;
+    return count;
+  }) as typeof fs.readSync);
+  let grown: ReturnType<typeof transcriptPage>;
+  try { grown = transcriptPage("copilot-transcript", path, { prompts: 1 }); } finally { counting.mockRestore(); }
+  expect(read).toBeGreaterThan(0);
+  expect(read).toBeLessThan(2 * 64 * 1024);
+  expect(grown.turns).toEqual(parseCopilotTranscript(readFileSync(path, "utf8")).slice(2));
+  expect(grown.turns.at(-1)?.parts.at(-1)).toEqual({ kind: "text", text: "Appended answer.", phase: "final_answer" });
+  const rewritten = readFileSync(path, "utf8").replace("Appended answer.", "Rewritten answer");
+  writeFileSync(path, rewritten);
+  expect(transcriptPage("copilot-transcript", path, { prompts: 1 }).turns).toEqual(parseCopilotTranscript(rewritten).slice(2));
+  const later = recorded.find((record) => record.includes('"user.message"'))!.replace("Recorded fixture text.", "Later prompt.");
+  appendFileSync(path, [later, picture(3), picture(4)].join("\n") + "\n");
+  const afterLater = parseCopilotTranscript(readFileSync(path, "utf8"));
+  expect(transcriptPage("copilot-transcript", path, { prompts: 1 }).turns).toEqual(afterLater.slice(-1));
+  expect(() => parseCopilotTranscript(`\u0000copilot-set-aside:12\n${recorded[1]}\n`)).toThrow();
 });
 
 interface LauncherFixtureOptions {

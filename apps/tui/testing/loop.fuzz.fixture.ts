@@ -89,11 +89,11 @@ export function refusesInHold(picked: readonly string[], prefix: string): boolea
   });
 }
 
-export async function fuzzOutcome(
+async function fuzzOutcome(
   prefix: string,
   reads: Uint8Array[],
-  scene = DEMO,
-  settleBetween = scene === DEMO,
+  scene: FuzzScene,
+  settleBetween: boolean,
   glued: ReadonlySet<number> = new Set(),
 ) {
   const run = await Run.start(scene.options());
@@ -145,16 +145,14 @@ export async function fuzzOutcome(
       ),
       overlays: model.overlays.map((overlay) => ("field" in overlay ? `${overlay.kind}:${overlay.field.graphemes.join("|")}` : overlay.kind)),
       received: received(run),
-      seen: await seenLabels(run),
+      // Only the runs without intervening frames compare unread labels. Avoid opening
+      // another connection to list terminals for a field we would immediately discard.
+      seen: settleBetween ? null : await seenLabels(run),
     });
   } finally {
     await run.close();
   }
 }
-
-export type FuzzOutcome = Awaited<ReturnType<typeof fuzzOutcome>>;
-export const compared = (seen: FuzzOutcome, framesBetween = false) =>
-  seen.ended ? { ended: true, received: seen.received } : framesBetween ? { ...seen, seen: null } : seen;
 
 export interface FuzzCase {
   readonly prefix: string;
@@ -200,51 +198,53 @@ function mouseSplit(reads: Uint8Array[], settleBetween: boolean) {
   });
 }
 
-export async function runFuzzCases(cases: readonly FuzzCase[]): Promise<void> {
-  for (const { prefix, scene, picked } of cases) {
-    const text = picked.join("");
-    const settleBetween = (scene === DEMO || scene === HISTORY) && !refusesInHold(picked, prefix);
-    const bytes = new TextEncoder().encode(text);
-    const glued = gluedIn(picked);
-    const whole = await fuzzOutcome(prefix, [bytes], scene, undefined, glued);
-    if (settleBetween) expect({ text, busy: whole.busy }).toEqual({ text, busy: false });
-    const joined = compared(whole, settleBetween);
-    expect({ text, outcome: compared(await fuzzOutcome(prefix, [...bytes].map((byte) => Uint8Array.of(byte)), scene, settleBetween, glued), settleBetween) }).toEqual({ text, outcome: joined });
-    let previous: ReturnType<typeof mouseSplit> | undefined;
-    for (let cut = 1; cut < bytes.length; cut++) {
-      const reads = [bytes.subarray(0, cut), bytes.subarray(cut)];
-      // Frame every split. Replay the full loop once for adjacent cuts of the same report
-      // that deliver identical input to the loop. The pinned cases below replay every cut.
-      if (glued.has(cut)) {
-        const split = mouseSplit(reads, settleBetween);
-        if (glued.has(cut - 1) && Bun.deepEquals(split, previous, true)) continue;
-        previous = split;
-      }
-      const outcome = compared(await fuzzOutcome(prefix, reads, scene, settleBetween, glued), settleBetween);
-      expect({ text, cut, outcome }).toEqual({ text, cut, outcome: joined });
+/** The pinned examples keep every cut. The focus cases compare even an ended loop's full state. */
+async function checkSplits(
+  { prefix, scene, picked }: FuzzCase, settleBetween: boolean, mode: "random" | "pinned" | "focus",
+) {
+  const text = picked.join("");
+  const bytes = new TextEncoder().encode(text);
+  const glued = gluedIn(picked);
+  const run = (reads: Uint8Array[]) => fuzzOutcome(prefix, reads, scene, settleBetween, glued);
+  const compared = (outcome: Awaited<ReturnType<typeof run>>) =>
+    mode !== "focus" && outcome.ended ? { ended: true, received: outcome.received } : outcome;
+  const whole = await run([bytes]);
+  const expected = compared(whole);
+  expect(compared(await run([...bytes].map(byte => Uint8Array.of(byte)))), JSON.stringify(text)).toEqual(expected);
+  let previous: ReturnType<typeof mouseSplit> | undefined;
+  for (let cut = 1; cut < bytes.length; cut++) {
+    const reads = [bytes.subarray(0, cut), bytes.subarray(cut)];
+    // Frame every mouse split, replaying adjacent identical framer states once in the seeded runs.
+    if (mode === "random" && glued.has(cut)) {
+      const split = mouseSplit(reads, settleBetween);
+      if (glued.has(cut - 1) && Bun.deepEquals(split, previous, true)) continue;
+      previous = split;
     }
+    expect(compared(await run(reads)), `${JSON.stringify(text)} at byte ${cut}`).toEqual(expected);
+  }
+  return whole;
+}
+
+export async function runFuzzCases(cases: readonly FuzzCase[]): Promise<void> {
+  for (const entry of cases) {
+    const { scene, picked, prefix } = entry;
+    const settle = (scene === DEMO || scene === HISTORY) && !refusesInHold(picked, prefix);
+    const whole = await checkSplits(entry, settle, "random");
+    if (settle) expect(whole.busy, JSON.stringify(picked)).toBe(false);
   }
 }
 
 export async function runPinnedFuzzGates(): Promise<void> {
   for (const pinned of ["\x02wll\rZ", "\x02l\x02lZ", "\x02ll\x02lh", "\x02lab\x02hcd", "\x02l\x02xZ", "\x02l\x02zZ"]) {
-    const gate = new TextEncoder().encode(pinned);
-    const result = await fuzzOutcome("\x02", [gate], ZOOMED);
-    expect({ pinned, busy: result.busy }).toEqual({ pinned, busy: true });
-    const whole = compared(result);
-    expect({ pinned, outcome: compared(await fuzzOutcome("\x02", [...gate].map((byte) => Uint8Array.of(byte)), ZOOMED)) }).toEqual({ pinned, outcome: whole });
-    for (let cut = 1; cut < gate.length; cut++) expect({ pinned, cut, outcome: compared(await fuzzOutcome("\x02", [gate.slice(0, cut), gate.slice(cut)], ZOOMED)) }).toEqual({ pinned, cut, outcome: whole });
+    const result = await checkSplits({ prefix: "\x02", scene: ZOOMED, picked: [pinned] }, false, "pinned");
+    expect(result.busy, JSON.stringify(pinned)).toBe(true);
   }
   const rested = await fuzzOutcome("-", [], HISTORY, true);
   const atBottom = await fuzzOutcome("-", [new TextEncoder().encode("-[f1")], HISTORY, true);
   expect(atBottom.clips).toHaveLength(1);
   for (const pinned of ["-[gq-[f1", "-[gq-[f1Z", "-[gqZ"]) {
-    const gate = new TextEncoder().encode(pinned);
-    const seen = await fuzzOutcome("-", [gate], HISTORY, true);
-    expect({ pinned, tops: seen.tops, clips: seen.clips }).toEqual({ pinned, tops: rested.tops, clips: pinned.includes("f1") ? atBottom.clips : [] });
-    const whole = compared(seen, true);
-    expect({ pinned, outcome: compared(await fuzzOutcome("-", [...gate].map((byte) => Uint8Array.of(byte)), HISTORY, true), true) }).toEqual({ pinned, outcome: whole });
-    for (let cut = 1; cut < gate.length; cut++) expect({ pinned, cut, outcome: compared(await fuzzOutcome("-", [gate.slice(0, cut), gate.slice(cut)], HISTORY, true), true) }).toEqual({ pinned, cut, outcome: whole });
+    const seen = await checkSplits({ prefix: "-", scene: HISTORY, picked: [pinned] }, true, "pinned");
+    expect({ tops: seen.tops, clips: seen.clips }, pinned).toEqual({ tops: rested.tops, clips: pinned.includes("f1") ? atBottom.clips : [] });
   }
   const told: [name: string, scene: FuzzScene, typed: string, leaves: Record<string, unknown>][] = [
     ["a pane passed over in navigate mode was never shown focused: its turn stays unread", UNREAD, "lh", { shown: "t1", mode: "navigate", seen: { t1: "0", t2: null } }],
@@ -268,20 +268,12 @@ export async function runPinnedFuzzGates(): Promise<void> {
       "\x02l\x02[gvly\x02h", { shown: "t1", mode: "terminal", clips: ["pa"], seen: { t1: "0", t2: null } }],
   ];
   for (const [name, scene, typed, leaves] of told) {
-    const bytes = new TextEncoder().encode(typed);
-    const whole = await fuzzOutcome("\x02", [bytes], scene, false);
-    expect({ name, outcome: whole }).toMatchObject({ name, outcome: leaves });
-    expect({ name, outcome: await fuzzOutcome("\x02", [...bytes].map((byte) => Uint8Array.of(byte)), scene, false) }).toEqual({ name, outcome: whole });
-    for (let cut = 1; cut < bytes.length; cut++) expect({ name, cut, outcome: await fuzzOutcome("\x02", [bytes.slice(0, cut), bytes.slice(cut)], scene, false) }).toEqual({ name, cut, outcome: whole });
+    const whole = await checkSplits({ prefix: "\x02", scene, picked: [typed] }, false, "focus");
+    expect(whole, name).toMatchObject(leaves);
   }
   const rename = [MOUSE.right, MOUSE.first];
   for (const tokens of [rename, [MOUSE.right, MOUSE.hover, "\r"], [...rename, "a"]]) {
-    const gate = new TextEncoder().encode(tokens.join(""));
-    const glued = gluedIn(tokens);
-    const result = await fuzzOutcome("\x02", [gate], DEMO, true, glued);
+    const result = await checkSplits({ prefix: "\x02", scene: DEMO, picked: tokens }, true, "pinned");
     if (tokens === rename) expect(result.overlays.map((overlay) => overlay.split(":")[0])).toEqual(["text"]);
-    const whole = compared(result, true);
-    expect({ tokens, outcome: compared(await fuzzOutcome("\x02", [...gate].map((byte) => Uint8Array.of(byte)), DEMO, true, glued), true) }).toEqual({ tokens, outcome: whole });
-    for (let cut = 1; cut < gate.length; cut++) expect({ tokens, cut, outcome: compared(await fuzzOutcome("\x02", [gate.slice(0, cut), gate.slice(cut)], DEMO, true, glued), true) }).toEqual({ tokens, cut, outcome: whole });
   }
 }

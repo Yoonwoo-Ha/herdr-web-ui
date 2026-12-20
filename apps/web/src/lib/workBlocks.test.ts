@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { foldedRequestsMatch, formatWorkDuration, runNames, splitTurn, todoGroups, turnSegments, visibleWorkParts, workBlockStartsOpen, workFailed, workStartsOpen, workSummary, type ToolPart } from "./workBlocks.ts";
+import { foldedRequestsMatch, formatWorkDuration, isLiveWorkTurn, isWaitingWorkTurn, runNames, splitTurn, todoGroups, turnSegments, visibleWorkParts, workBlockStartsOpen, workFailed, workStartsOpen, workSummary, type ToolPart } from "./workBlocks.ts";
 import type { ConversationPart, ConversationTurn } from "../../../../packages/protocol/protocol.ts";
 
 const tool = (name: string, summary = name): Extract<ConversationPart, { kind: "tool" }> => ({ kind: "tool", name, summary, input: "{}", output: "" });
@@ -19,8 +19,13 @@ describe("splitTurn", () => {
     expect(splitTurn([text("  \n"), text("hi")])).toEqual({ work: [], answer: [text("hi")] });
   });
 
-  it("keeps an unphased response visible when a tool follows it", () => {
-    expect(splitTurn([text("The substantive answer"), tool("bash")])).toEqual({ work: [tool("bash")], answer: [text("The substantive answer")] });
+  it("keeps every unphased response visible when tools follow it (#1780)", () => {
+    const answer = Array.from({ length: 12 }, (_, i) => text(`한글 é ${i}`));
+    const work = answer.map((_, i) => tool("Read", `file-${i}`));
+    for (const count of [1, 2, answer.length]) {
+      const parts = answer.slice(0, count).flatMap((part, i) => [part, work[i]!]);
+      expect(splitTurn(parts)).toEqual({ work: work.slice(0, count), answer: answer.slice(0, count) });
+    }
   });
 
   it("keeps Codex commentary inside work even after the last tool or with no tools", () => {
@@ -58,12 +63,16 @@ describe("turnSegments", () => {
     ]);
   });
 
-  it("names each run by its first part, so a run that splits keeps the later run's name", () => {
-    const before = turnSegments([tool("A"), text(""), tool("B"), text("between"), tool("C")]);
-    const after = turnSegments([tool("A"), text("arrived"), tool("B"), text("between"), tool("C")]);
-    const runs = (segments: typeof before) => segments.flatMap((segment) => segment.kind === "work" ? [segment.start] : []);
-    expect(runs(before)).toEqual([0, 4]);
-    expect(runs(after)).toEqual([0, 2, 4]);
+  it("keeps every adjacent pair in order, even across a blank or commentary (#2060)", () => {
+    // Even two answers in the same segment need distinct text to expose reordering.
+    const choices = (at: string) => [text(at), tool("read", at), { ...text(at), phase: "commentary" as const }, text(" \t")];
+    for (const first of choices("first")) for (const middle of choices("middle")) for (const last of choices("last")) {
+      const input = [first, middle, last];
+      const expected = input.filter((part) => part.kind !== "text" || part.text !== " \t");
+      for (const agent of [undefined, "codex"]) {
+        expect(turnSegments(input, agent).flatMap((run) => run.parts)).toEqual(expected);
+      }
+    }
   });
 
   it("keeps commentary inside its run of work and a tools-then-answer turn as one run", () => {
@@ -102,20 +111,27 @@ describe("runNames", () => {
   const draw = (parts: ConversationPart[], previous: ReadonlyMap<number, string>) => {
     const runs = turnSegments(parts).flatMap((segment) => segment.kind === "work" ? [segment] : []);
     const names = runNames(runs, new Map(parts.map((part, index) => [part, index])), previous);
-    return { names, next: new Map(runs.flatMap((run, index) => run.parts.map((part) => [parts.indexOf(part), names[index]!] as const))) };
+    return { names, starts: runs.map((run) => run.start), next: new Map(runs.flatMap((run, index) => run.parts.map((part) => [parts.indexOf(part), names[index]!] as const))) };
   };
 
-  it("names a run by its first part the first time, and keeps the name while its parts change", () => {
-    const narration = { ...text("Checking."), phase: "commentary" as const };
-    const first = draw([text("Checking."), tool("ls")], new Map());
-    expect(first.names).toEqual(["work:1"]);
-    expect(draw([narration, tool("ls")], first.next).names).toEqual(["work:1"]);
+  it("keeps fold names as earlier prose joins one or many tools (#2098)", () => {
+    for (const notes of [1, 2, 10]) for (const calls of [1, 2, 10]) {
+      const prose = Array.from({ length: notes }, (_, i) => text(`note ${i}`));
+      const tools = Array.from({ length: calls }, (_, i) => tool("Read", `file-${i}`));
+      const first = draw([...prose, ...tools], new Map());
+      expect(first.names).toEqual([`work:${notes}`]);
+      const narration = prose.map((part) => ({ ...part, phase: "commentary" as const }));
+      expect(draw([...narration, ...tools], first.next).names).toEqual(first.names);
+    }
   });
 
-  it("gives a split run's first part the old name and never hands a shown name to a new run", () => {
+  it("keeps each run's starting part and never hands a shown name to a new run", () => {
     const shown = draw([tool("A"), text(""), tool("B"), text("between"), tool("C")], new Map());
+    const split = draw([tool("A"), text("arrived"), tool("B"), text("between"), tool("C")], shown.next);
+    expect(shown.starts).toEqual([0, 4]);
     expect(shown.names).toEqual(["work:0", "work:4"]);
-    expect(draw([tool("A"), text("arrived"), tool("B"), text("between"), tool("C")], shown.next).names).toEqual(["work:0", "work:2", "work:4"]);
+    expect(split.starts).toEqual([0, 2, 4]);
+    expect(split.names).toEqual(["work:0", "work:2", "work:4"]);
     expect(draw([tool("new"), text("between"), tool("A")], new Map([[2, "work:0"]])).names).toEqual(["work:0+", "work:0"]);
   });
 });
@@ -224,9 +240,7 @@ describe("workFailed", () => {
   });
 });
 
-
-it("keeps an approval-blocked assistant turn live, including with a last-activity timestamp", async () => {
-  const { isLiveWorkTurn } = await import("./workBlocks.ts");
+it("keeps an approval-blocked assistant turn live, including with a last-activity timestamp", () => {
   const turn = { role: "assistant" as const, ts: null, parts: [], end_ts: "2026-09-28T00:00:00Z" };
   expect(isLiveWorkTurn(turn, true, "blocked")).toBe(true);
   expect(isLiveWorkTurn({ ...turn, end_ts: undefined }, true, "blocked")).toBe(true);
@@ -236,29 +250,29 @@ it("keeps an approval-blocked assistant turn live, including with a last-activit
   expect(isLiveWorkTurn({ ...turn, role: "user" }, true, "blocked")).toBe(false);
 });
 
-it("does not title a turn that ended on its final answer as running when the agent begins another by itself", async () => {
-  const { isLiveWorkTurn } = await import("./workBlocks.ts");
+it("does not title a turn that ended on its final answer as running when the agent begins another by itself", () => {
   const answered = { role: "assistant" as const, ts: null, parts: [tool("Glob"), { kind: "text" as const, text: "The subagent is still running.", phase: "final_answer" as const }] };
   expect(isLiveWorkTurn(answered, true, "working")).toBe(false);
   expect(isLiveWorkTurn({ ...answered, parts: [answered.parts[0]!, { kind: "text" as const, text: "Let me look." }] }, true, "working")).toBe(true);
 });
 
-it("does not title a finished turn as running after a message was sent over it", async () => {
-  const { isLiveWorkTurn } = await import("./workBlocks.ts");
+it("does not title a finished turn as running after a message was sent over it (#132)", () => {
   const finished = { role: "assistant" as const, ts: "2026-09-29T00:00:00Z", parts: [], end_ts: "2026-09-29T00:00:06Z" };
   expect(isLiveWorkTurn(finished, true, "working", finished)).toBe(false);
   expect(isLiveWorkTurn(finished, true, "blocked", finished)).toBe(false);
-  const untimed = { ...finished, ts: null };
+  const untimed = { ...finished, ts: null, parts: [text("한글 é")] };
   expect(isLiveWorkTurn(untimed, true, "working", untimed)).toBe(false);
   const next = { ...finished, end_ts: undefined };
   expect(isLiveWorkTurn(next, true, "working", finished)).toBe(true);
   expect(isLiveWorkTurn({ ...untimed }, true, "working", untimed)).toBe(true);
+  const sentOver = { ...untimed, ts: finished.ts };
+  expect(isLiveWorkTurn(sentOver, true, "working", sentOver)).toBe(false);
+  expect(isLiveWorkTurn({ ...sentOver }, true, "working", sentOver)).toBe(true);
   expect(isLiveWorkTurn(finished, true, "working", null)).toBe(true);
   expect(isLiveWorkTurn(finished, true, "working")).toBe(true);
 });
 
-it("says the open block waits for the user while the agent is blocked, and only then", async () => {
-  const { isWaitingWorkTurn } = await import("./workBlocks.ts");
+it("says the open block waits for the user while the agent is blocked, and only then", () => {
   expect(isWaitingWorkTurn(true, "blocked")).toBe(true);
   expect(isWaitingWorkTurn(true, "working")).toBe(false);
   expect(isWaitingWorkTurn(false, "blocked")).toBe(false);

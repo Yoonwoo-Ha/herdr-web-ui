@@ -1,11 +1,11 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { generateKeyPair, exportPublicKey } from "../../../../../packages/mux/relay-e2ee.ts";
+import { generateKeyPair, exportPublicKey, importPublicKey } from "../../../../../packages/mux/relay-e2ee.ts";
 import { deriveServerId } from "../../../../../packages/crypto/relay-server-proof.ts";
-import { importPublicKey } from "../../../../../packages/mux/relay-e2ee.ts";
 import { nativeTransport, setTransport } from "../transport.ts";
 import { AddPcWaitOver, AddPcWaitToken, addInOnePress, ownWindowHere, keepAddPcWaiting, listOfferedPc, listThisPc, listedInAccount, onAddPcWaiting, pagePc, pcAnswers, takeOnePress } from "./addThisPc.ts";
 import { FakeAccountService } from "../../../../../packages/mux/account-service-fake.ts";
-import { readSeenPcs } from "./seenPcs.ts";
+import * as seen from "./seenPcs.ts";
+import { memoryStorage, withGlobals } from "../test-helpers.ts";
 import { AccountService } from "../../../../../packages/account/service.ts";
 import { AccountServiceError } from "../../../../../packages/account/service-wire.ts";
 import { memoryAccountStore, memoryLock } from "../../../../../packages/account/store.ts";
@@ -16,107 +16,83 @@ const relayOk = (serverId: string, publicKey: string, name = "desk") => Response
 
 afterEach(() => setTransport(nativeTransport));
 
-test("Add this PC is kept in the device's record of its PCs only from the PC's own window: one press from any other page proves nothing", async () => {
-  const savedLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
-  const savedStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-  const warn = spyOn(console, "warn").mockImplementation(() => {});
-  try {
-    for (const [hostname, kept] of [["127.0.0.1", { how: "window" }], ["desk.tailnet.ts.net", undefined]] as const) {
-      const keys = generateKeyPair();
-      const publicKey = exportPublicKey(keys.publicKey);
-      const serverId = deriveServerId(importPublicKey(publicKey));
-      const stored = new Map<string, string>();
-      Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: { getItem: (name: string) => stored.get(name) ?? null, setItem: (name: string, value: string) => { stored.set(name, value); }, removeItem: (name: string) => { stored.delete(name); } } });
-      Object.defineProperty(globalThis, "location", { configurable: true, writable: true, value: { hostname, pathname: "/", origin: `http://${hostname}`, href: `http://${hostname}/`, search: "", hash: "" } });
-      const answer = async (input: RequestInfo | URL): Promise<Response> => {
-        const path = new URL(String(input), "http://localhost").pathname;
-        if (path === "/api/account/status") return Response.json({ account: null });
-        if (path === "/api/relay") return relayOk(serverId, publicKey);
-        return Response.json({});
-      };
-      setTransport({ ...nativeTransport, fetch: answer });
-      using _fetchSpy = spyOn(globalThis, "fetch").mockImplementation(answer as typeof fetch);
-      const service = { listPcs: async () => [], putPc: async () => {}, deletePc: async () => {}, session: async () => ({ account: "acct_1" }), forSignIn() { return this; } } as unknown as AccountService;
-      await listThisPc(service, { relistMs: 540_000 });
-      // the record is written behind the add, in turns of this thread: fifty of them pass before it is read
-      for (let turn = 0; turn < 50; turn += 1) await Promise.resolve();
-      expect(readSeenPcs("acct_1").pcs[Buffer.from(keys.publicKey).toString("hex")]).toEqual(kept as never);
-    }
-  } finally {
-    warn.mockRestore();
-    if (savedLocation) Object.defineProperty(globalThis, "location", savedLocation); else Reflect.deleteProperty(globalThis, "location");
-    if (savedStorage) Object.defineProperty(globalThis, "localStorage", savedStorage); else Reflect.deleteProperty(globalThis, "localStorage");
-  }
-});
+function pairingOffer() {
+  const { publicKey } = generateKeyPair();
+  return { v: 1 as const, server_id: deriveServerId(publicKey), server_public_key: exportPublicKey(publicKey),
+    relay: "wss://relay.ovis.sh", name: "desk", code: "123456" };
+}
 
-test("a failure of the relay pass setup never keeps Add this PC from its pairing wait", async () => {
-  const keys = generateKeyPair();
-  const publicKey = exportPublicKey(keys.publicKey);
-  const serverId = deriveServerId(importPublicKey(publicKey));
+type PcReply = (path: string) => Response | Promise<Response>;
+const missingProof: PcReply = (path) => path === "/api/account/pc-proof"
+  ? Response.json({ error: { code: "not_found" } }, { status: 404 })
+  : new Response(null, { status: 204 });
+
+function servePc(serverId: string, publicKey: string, reply: PcReply) {
   const asked: string[] = [];
-  const answer = async (input: RequestInfo | URL): Promise<Response> => {
-    const path = new URL(String(input), "http://localhost").pathname;
+  const answer = async (input: RequestInfo | URL) => {
+    const path = new URL(String(input instanceof Request ? input.url : input), "http://localhost").pathname;
     asked.push(path);
     if (path === "/api/account/status") return Response.json({ account: null });
     if (path === "/api/relay") return relayOk(serverId, publicKey);
-    return Response.json({ error: { code: "internal", message: "relay/account.json is not writable" } }, { status: 500 });
-  };
-  setTransport({ ...nativeTransport, fetch: answer });
-  using _fetchSpy = spyOn(globalThis, "fetch").mockImplementation(answer as typeof fetch);
-  using _warn = spyOn(console, "warn").mockImplementation(() => {});
-  const listed: string[] = [];
-  const service = { listPcs: async () => [], putPc: async (id: string) => { listed.push(id); }, deletePc: async () => {}, session: async () => ({ account: "acct_1" }), forSignIn() { return this; } } as unknown as AccountService;
-  expect(await listThisPc(service, { relistMs: 540_000 })).toEqual({ name: "desk", serverId, account: "acct_1" });
-  expect(listed).toEqual([serverId]);
-  expect(asked).toContain("/api/account/relay-account");
-});
-
-test("Add this PC lists it with the system this browser runs, which a device of the account shows while the listing asks", async () => {
-  const keys = generateKeyPair();
-  const publicKey = exportPublicKey(keys.publicKey);
-  const serverId = deriveServerId(importPublicKey(publicKey));
-  const answer = async (input: RequestInfo | URL): Promise<Response> => {
-    const path = new URL(String(input), "http://localhost").pathname;
-    if (path === "/api/account/status") return Response.json({ account: null });
-    if (path === "/api/relay") return relayOk(serverId, publicKey);
-    if (path === "/api/account/pc-proof") return Response.json({ error: { code: "not_found" } }, { status: 404 });
-    return new Response(null, { status: 204 });
+    return reply(path);
   };
   setTransport({ ...nativeTransport, fetch: answer });
   const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(answer as typeof fetch);
-  const navigatorWas = Object.getOwnPropertyDescriptor(globalThis, "navigator");
-  Object.defineProperty(globalThis, "navigator", { value: { userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36", maxTouchPoints: 0 }, configurable: true });
-  const entries: unknown[] = [];
-  const service = { listPcs: async () => [], putPc: async (_id: string, entry: unknown) => { entries.push(entry); }, deletePc: async () => {}, session: async () => ({ account: "acct_1" }), forSignIn() { return this; } } as unknown as AccountService;
-  try {
-    await listThisPc(service, { relistMs: 540_000 });
-    await listOfferedPc(service, { v: 1, server_id: serverId, server_public_key: publicKey, relay: "wss://relay.ovis.sh", name: "desk", code: "123456" }, "acct_1");
-    expect(entries.map((entry) => (entry as { os?: unknown }).os)).toEqual(["linux", "linux"]);
-  } finally {
-    fetchSpy.mockRestore();
-    if (navigatorWas === undefined) Reflect.deleteProperty(globalThis, "navigator");
-    else Object.defineProperty(globalThis, "navigator", navigatorWas);
+  return { asked, [Symbol.dispose]: () => fetchSpy.mockRestore() };
+}
+
+function namedListing(others: (serverId: string) => readonly { server_id: string; label: string }[] = () => [], reply = missingProof) {
+  const offer = pairingOffer();
+  const { server_id: serverId, server_public_key: publicKey } = offer;
+  const pc = servePc(serverId, publicKey, reply);
+  const writes: { id: string; label: string; os?: string }[] = [];
+  const now = new Date().toISOString();
+  const service = {
+    listPcs: async () => others(serverId).map((pc) => ({ ...pc, listing_id: `l-${pc.server_id}`, added_at: now, completed_at: now, last_seen_at: null })),
+    putPc: async (id: string, entry: { label: string; os?: string }) => { writes.push({ id, ...entry }); },
+    deletePc: async () => {},
+    session: async () => ({ account: "acct_1" }), forSignIn() { return this; },
+  } as unknown as AccountService;
+  return { ...pc, offer, serverId, service, writes };
+}
+
+test("only a listing from the PC's own window records evidence on this device", async () => {
+  using _warn = spyOn(console, "warn").mockImplementation(() => {});
+  for (const hostname of ["127.0.0.1", "desk.tailnet.ts.net"]) {
+    const location = new URL(`http://${hostname}/`);
+    await withGlobals({ location, localStorage: memoryStorage() }, async () => {
+      using record = spyOn(seen, "noteAct");
+      using pc = namedListing(undefined, () => Response.json({}));
+      await listThisPc(pc.service, { relistMs: 540_000 });
+      // listThisPc intentionally returns without waiting for this device's record.
+      await Promise.all(record.mock.results.map((result) => result.value));
+      const endpoint = Buffer.from(importPublicKey(pc.offer.server_public_key)).toString("hex");
+      const own = hostname === "127.0.0.1";
+      expect(record).toHaveBeenCalledTimes(own ? 1 : 0);
+      expect(seen.readSeenPcs("acct_1").pcs[endpoint]).toEqual(own ? { how: "window" } : undefined);
+    });
   }
 });
 
-test("a pass setup that never answers does not hold Add this PC either", async () => {
-  const keys = generateKeyPair();
-  const publicKey = exportPublicKey(keys.publicKey);
-  const serverId = deriveServerId(importPublicKey(publicKey));
-  const asked: string[] = [];
-  const answer = async (input: RequestInfo | URL): Promise<Response> => {
-    const path = new URL(String(input), "http://localhost").pathname;
-    asked.push(path);
-    if (path === "/api/account/status") return Response.json({ account: null });
-    if (path === "/api/relay") return relayOk(serverId, publicKey);
-    if (path === "/api/account/pc-proof") return Response.json({ error: { code: "not_found" } }, { status: 404 });
-    return new Promise<Response>(() => {});
-  };
-  setTransport({ ...nativeTransport, fetch: answer });
-  using _fetchSpy = spyOn(globalThis, "fetch").mockImplementation(answer as typeof fetch);
-  const service = { listPcs: async () => [], putPc: async () => {}, deletePc: async () => {}, session: async () => ({ account: "acct_1" }), forSignIn() { return this; } } as unknown as AccountService;
-  expect((await listThisPc(service, { relistMs: 540_000 })).name).toBe("desk");
-  expect(asked).toContain("/api/account/relay-account");
+test.each(["refused", "unanswered"])("listing completes with the relay pass setup %s", async (status) => {
+  using _warn = spyOn(console, "warn").mockImplementation(() => {});
+  using pc = namedListing(undefined, (path) => {
+    if (status === "refused") return Response.json({ error: { code: "internal", message: "relay/account.json is not writable" } }, { status: 500 });
+    return path === "/api/account/pc-proof" ? missingProof(path) : new Promise<Response>(() => {});
+  });
+  expect(await listThisPc(pc.service, { relistMs: 540_000 })).toEqual({ name: "desk", serverId: pc.serverId, account: "acct_1" });
+  expect(pc.writes.map(({ id }) => id)).toEqual([pc.serverId]);
+  expect(pc.asked).toContain("/api/account/relay-account");
+});
+
+test("both listings identify the operating system this browser runs on", async () => {
+  const navigator = { userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36", maxTouchPoints: 0 };
+  await withGlobals({ navigator }, async () => {
+    using pc = namedListing();
+    await listThisPc(pc.service, { relistMs: 540_000 });
+    await listOfferedPc(pc.service, pc.offer, "acct_1");
+    expect(pc.writes.map((entry) => entry.os)).toEqual(["linux", "linux"]);
+  });
 });
 
 test("takeOnePress maps POST /api/account/one-press responses for waiting device-code listings", async () => {
@@ -152,8 +128,7 @@ test("listedInAccount checks both confirmed and unconfirmed listings", async () 
 });
 
 function listing(signedIn: { account: string | null }) {
-  const publicKey = exportPublicKey(generateKeyPair().publicKey);
-  const serverId = deriveServerId(importPublicKey(publicKey));
+  const { server_id: serverId, server_public_key: publicKey } = pairingOffer();
   const asked: string[] = [];
   const answer = async (input: RequestInfo | URL): Promise<Response> => {
     const path = new URL(String(input), "http://localhost").pathname;
@@ -261,27 +236,24 @@ test("a wait kept or forgotten is told to whoever listens, until they stop", () 
 });
 
 test("which PC answers is read from its health, and from the hosted app's page where its health does not say", async () => {
-  const saved = Object.getOwnPropertyDescriptor(globalThis, "location");
   let health: unknown = { web_ui: { boot_id: "boot", revision: null, server_id: "pc-1" } };
   const answer = async (_input: RequestInfo | URL): Promise<Response> => Response.json(health);
   setTransport({ ...nativeTransport, fetch: answer });
-  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(answer as typeof fetch);
-  try {
+  using _fetchSpy = spyOn(globalThis, "fetch").mockImplementation(answer as typeof fetch);
+  await withGlobals({ location: undefined }, async () => {
     expect(await pcAnswers("pc-1")).toBe(true);
     expect(await pcAnswers("pc-2")).toBe(false);
     // an Ovis that does not tell its ID: nothing says which PC this is
     health = { web_ui: { boot_id: "boot", revision: null } };
     await expect(pcAnswers("pc-1")).rejects.toThrow("did not say which PC it is");
-    // the hosted app's page names the PC it reaches
-    Object.defineProperty(globalThis, "location", { configurable: true, writable: true, value: { pathname: `/s/${deriveServerId(importPublicKey(exportPublicKey(generateKeyPair().publicKey)))}/`, origin: "http://localhost" } });
+  });
+  // The hosted page names the PC it reaches.
+  await withGlobals({ location: new URL(`http://localhost/s/${pairingOffer().server_id}/`) }, async () => {
     const named = pagePc();
     expect(named).not.toBeNull();
     expect(await pcAnswers(named!)).toBe(true);
     expect(await pcAnswers("pc-2")).toBe(false);
-  } finally {
-    fetchSpy.mockRestore();
-    if (saved) Object.defineProperty(globalThis, "location", saved); else Reflect.deleteProperty(globalThis, "location");
-  }
+  });
 });
 
 // the relay tab lists the PC its QR code names beside the code, and the listing never holds the code up: from the offer
@@ -292,9 +264,7 @@ test.each([
   ["listed an hour ago", "acct_1", 3_600_000, []],
   ["not listed, with another account's sign-in stored since the screen was drawn", "acct_2", null, []],
 ] as const)("the relay tab's listing beside a QR code, which never holds the code up, for a PC %s, writes only what that account lacks", async (_what, stored, age, writes) => {
-  const keys = generateKeyPair();
-  const publicKey = exportPublicKey(keys.publicKey);
-  const offer = { v: 1 as const, server_id: deriveServerId(importPublicKey(publicKey)), server_public_key: publicKey, relay: "wss://relay.ovis.sh", name: "desk", code: "123456" };
+  const offer = pairingOffer();
   using pcCalls = spyOn(globalThis, "fetch");
   const written: string[] = [];
   const entry = { server_id: offer.server_id, label: "desk", added_at: new Date(Date.now() - (age ?? 0)).toISOString(), last_seen_at: null, public_key: null, relay: null };
@@ -305,7 +275,6 @@ test.each([
   expect(written).toEqual([...writes]);
   expect(pcCalls).not.toHaveBeenCalled();
 });
-
 
 /** The account service and the PC as one press sees them: what each was asked, in order, and how each answers. */
 function onePress(answers: { admit?: () => Promise<unknown>; pc?: (path: string) => Response } = {}) {
@@ -399,25 +368,15 @@ async function ownWindowSignedIn(age: number) {
   await store.set("session", { service: "https://account.example", account: "acct_1", provider: "github", access_token: token, refresh_token: "r", expires_at: now + 365 * 86_400_000, sign_in_id: "this-sign-in", signed_in_at: now });
   now += age;
   const service = new AccountService({ store, fetch: fake.fetch, lock: memoryLock(), now: () => now });
-  const keys = generateKeyPair();
-  const publicKey = exportPublicKey(keys.publicKey);
-  const serverId = deriveServerId(importPublicKey(publicKey));
+  const { server_id: serverId, server_public_key: publicKey } = pairingOffer();
   const challenges = (): number => fake.requests.filter((line) => line === "POST /v1/pcs/challenge").length;
   return { fake, service, serverId, publicKey, challenges };
 }
 
 test("Add this PC in one press from a sign-in made just now: as before, nothing is proved", async () => {
   const signedIn = await ownWindowSignedIn(0);
-  const pcSide = async (input: RequestInfo | URL): Promise<Response> => {
-    const path = new URL(String(input instanceof Request ? input.url : input), "http://localhost").pathname;
-    if (path === "/api/account/status") return Response.json({ account: null });
-    if (path === "/api/relay") return relayOk(signedIn.serverId, signedIn.publicKey);
-    if (path === "/api/account/pc-proof") return Response.json({ error: { code: "not_found" } }, { status: 404 });
-    if (path === "/api/account/one-press") return Response.json({ account: "acct_1" });
-    return new Response(null, { status: 204 });
-  };
-  setTransport({ ...nativeTransport, fetch: pcSide });
-  using _fetchSpy = spyOn(globalThis, "fetch").mockImplementation(pcSide as typeof fetch);
+  using _pc = servePc(signedIn.serverId, signedIn.publicKey, (path) =>
+    path === "/api/account/one-press" ? Response.json({ account: "acct_1" }) : missingProof(path));
   using _warn = spyOn(console, "warn").mockImplementation(() => {});
   const listed = await listThisPc(signedIn.service, { relistMs: 540_000 });
   expect(await addInOnePress(signedIn.service, listed.serverId, "acct_1", () => true, true)).toBe("added");
@@ -439,52 +398,27 @@ test("one press from a sign-in days old is refused as before: sign-in-again, aft
   expect(f.calls).toEqual([]);
 });
 
-
-/** This PC's pairing link names it "desk"; the account lists `others` (this PC's id is handed to `others` so a listing of its own can be among them). */
-async function namedListing(others: (serverId: string) => readonly { readonly server_id: string; readonly label: string }[]) {
-  const keys = generateKeyPair();
-  const publicKey = exportPublicKey(keys.publicKey);
-  const serverId = deriveServerId(importPublicKey(publicKey));
-  const answer = async (input: RequestInfo | URL): Promise<Response> => {
-    const path = new URL(String(input), "http://localhost").pathname;
-    if (path === "/api/account/status") return Response.json({ account: null });
-    if (path === "/api/relay") return relayOk(serverId, publicKey);
-    if (path === "/api/account/pc-proof") return Response.json({ error: { code: "not_found" } }, { status: 404 });
-    return new Response(null, { status: 204 });
-  };
-  setTransport({ ...nativeTransport, fetch: answer });
-  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(answer as typeof fetch);
-  const labels: string[] = [];
-  const now = new Date().toISOString();
-  const service = {
-    listPcs: async () => others(serverId).map((pc) => ({ ...pc, listing_id: `l-${pc.server_id}`, added_at: now, completed_at: now, last_seen_at: null })),
-    putPc: async (_id: string, entry: { readonly label: string }) => { labels.push(entry.label); }, deletePc: async () => {},
-    session: async () => ({ account: "acct_1" }), forSignIn() { return this; },
-  } as unknown as AccountService;
-  return { serverId, publicKey, service, labels, [Symbol.dispose]: () => fetchSpy.mockRestore() };
-}
-
 const elsewhere = "e".repeat(32);
 
 test.each([" Desk", "de\u202Esk"])("Add this PC leaves an existing name %p to its owner and lists nothing", async (label) => {
-  using listing = await namedListing(() => [{ server_id: elsewhere, label }]);
+  using listing = namedListing(() => [{ server_id: elsewhere, label }]);
   await expect(listThisPc(listing.service, { relistMs: 540_000 })).rejects.toMatchObject({ name: "PcNameTaken", taken: "desk" });
-  expect(listing.labels).toEqual([]);
+  expect(listing.writes).toEqual([]);
 });
 
 test("Add this PC lists the PC under the name the person gave it", async () => {
-  using listing = await namedListing(() => [{ server_id: elsewhere, label: "desk" }]);
+  using listing = namedListing(() => [{ server_id: elsewhere, label: "desk" }]);
   expect((await listThisPc(listing.service, { relistMs: 540_000, name: "desk at home" })).name).toBe("desk at home");
-  expect(listing.labels).toEqual(["desk at home"]);
+  expect(listing.writes.map((row) => row.label)).toEqual(["desk at home"]);
 });
 
 test("Add this PC takes this PC's own listing of its name for no other PC", async () => {
-  using listing = await namedListing((serverId) => [{ server_id: serverId, label: "desk" }]);
+  using listing = namedListing((serverId) => [{ server_id: serverId, label: "desk" }]);
   expect((await listThisPc(listing.service, { relistMs: 540_000 })).name).toBe("desk");
 });
 
 test("a QR code's listing beside the code, which asks nothing, tells this PC from another of its name by the start of its id", async () => {
-  using listing = await namedListing(() => [{ server_id: elsewhere, label: "desk" }]);
-  await listOfferedPc(listing.service, { v: 1, server_id: listing.serverId, server_public_key: listing.publicKey, relay: "wss://relay.ovis.sh", name: "desk", code: "123456" }, "acct_1");
-  expect(listing.labels).toEqual([`desk · ${listing.serverId.slice(0, 4)}`]);
+  using listing = namedListing(() => [{ server_id: elsewhere, label: "desk" }]);
+  await listOfferedPc(listing.service, listing.offer, "acct_1");
+  expect(listing.writes.map((row) => row.label)).toEqual([`desk · ${listing.serverId.slice(0, 4)}`]);
 });
