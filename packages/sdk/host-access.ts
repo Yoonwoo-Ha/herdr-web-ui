@@ -177,7 +177,7 @@ export function createAccessRequests(http: HostHttp) {
   }
 
   /**
-   * POST /api/devices/pair/cancel { code }: takes that six-digit code back, and the typed relay code bound to it, when it
+   * POST /api/devices/pair/cancel { code }: cancels the six-digit code carried by a pairing link or QR when it
    * is the one pending; `cancelled` is false when it was not (used up, expired, or replaced by a newer code).
    * `keepalive`: the request outlives a page that is going (a reload, a closed tab).
    */

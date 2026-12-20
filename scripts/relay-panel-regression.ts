@@ -347,7 +347,7 @@ export async function checkRelayPanel(browser: Browser): Promise<void> {
     await ui.closeSheet();
     await ui.openMore();
     await moreSwitch.click();
-    await moreState.filter({ hasText: "Online. No phone connected." }).waitFor({ state: "attached" });
+    await moreState.filter({ hasText: "Online · Incoming connections to this PC (0)" }).waitFor({ state: "attached" });
     assert.equal((await relayState()).phase, "online", "the server's relay link is online");
     await connect.click();
     await ui.openTab("relay");
@@ -499,14 +499,14 @@ export async function checkRelayPanel(browser: Browser): Promise<void> {
     await ui.moreReset.click();
     await confirm.getByRole("button", { name: "Reset", exact: true }).click();
     await confirm.waitFor({ state: "detached" });
-    await moreState.filter({ hasText: "Online. No phone connected." }).waitFor();
+    await moreState.filter({ hasText: "Online · Incoming connections to this PC (0)" }).waitFor();
     assert.notEqual(await relayId(), idBefore, "Reset gives the PC a new relay identity");
 
     // served on the tailnet, the PC has an address a phone opens: the Tailscale tab still shows no code, and the one the
     // relay tab makes on a press pairs the phone that opened that address
     await page.route("**/api/access", (route) => route.fulfill({ json: TAILNET }));
     await openPhoneSettings(page, fixture.origin);
-    await moreState.filter({ hasText: "Online. No phone connected." }).waitFor({ state: "attached" });
+    await moreState.filter({ hasText: "Online · Incoming connections to this PC (0)" }).waitFor({ state: "attached" });
     await connect.click();
     await ui.openTab("tailscale");
     assert.equal(await tailscaleTab.locator(".compact-pair, [role='img']").count(), 0, "with the tailnet address too, the Tailscale tab shows no code and no QR code");
@@ -615,7 +615,7 @@ export async function checkRelayPanel(browser: Browser): Promise<void> {
     await net.openTab("relay");
     await net.addRelayOff.click();
     // this fixture's account service lists no PC: the add stops there, after the relay came on
-    await net.moreState.filter({ hasText: "Online." }).waitFor({ state: "attached" });
+    await net.moreState.filter({ hasText: "Online · Incoming connections to this PC" }).waitFor({ state: "attached" });
     assert.equal((await tailnetRelay()).phase, "online", "the one button turned the server's relay on as it added the PC");
     await net.closeSheet();
     await tailnetContext.close();
@@ -697,7 +697,7 @@ export async function checkRelayPanel(browser: Browser): Promise<void> {
     assert.equal((await (await fetch(`${unwritable.origin}/api/relay`)).json() as RelayStatus).phase, "off", "a start that failed leaves the relay off, and the button there to try again");
     rmSync(savedChoice, { recursive: true });
     await failed.addRelayOff.click();
-    await failed.moreState.filter({ hasText: "Online." }).waitFor({ state: "attached" });
+    await failed.moreState.filter({ hasText: "Online · Incoming connections to this PC" }).waitFor({ state: "attached" });
     assert.equal((await (await fetch(`${unwritable.origin}/api/relay`)).json() as RelayStatus).phase, "online", "the button turned the relay on once the cause was gone");
     await failed.relayTab.getByRole("alert").filter({ hasText: /relay/i }).waitFor({ state: "detached" });
     assert.deepEqual(pageErrors, [], "the relay panel raises no page error");

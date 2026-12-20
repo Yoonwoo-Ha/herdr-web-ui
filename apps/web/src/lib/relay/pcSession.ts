@@ -27,7 +27,7 @@ function rosterLive(machine: Pick<Machine, "id">, carrierLost: boolean): boolean
   return !carrierLost || otherPcServer(machine.id) !== null;
 }
 
-/** Remote entries of the live roster, including trees this hosted page opens but cannot manage on its PC. */
+/** Remote entries of the live roster, including trees opened on this device independently of the host. */
 export function isRemoteRosterPc(machine: Machine): boolean {
   return machine.kind !== "local";
 }

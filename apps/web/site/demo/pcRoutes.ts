@@ -17,7 +17,7 @@ import { thisDeviceLabel } from "../../src/lib/phone.ts";
 import { DEMO_AGENT_CATALOG, DEMO_AGENT_CATALOG_EMPTY, DEMO_AGENT_CATALOG_NONE, DEMO_PUSH, PROMPT, SESSION_HISTORY_AGENTS, sessionHistoryRows, SPECS } from "./fixtures.ts";
 import agentsFixture from "./fixtures/agents.json";
 import { error, json, noStore, noContent, demoOk, readOnly, bodyOf, layoutBodyOf } from "./respond.ts";
-import { snapshot, sockets, ago, emitSse, demoRelayServerId, readSnapshot, local, integrationsFixture, keyOfPane, promptId, BACKGROUND_TASKS, demoSecurity, DEMO_SECURITY_FACTS, DEMO_RUNTIME_FACTS, orderOf, machines, verifySourceBoot, note, orderControl, readRoster, preferences, changePreferences, rotateRelayIdentity, repositories, structureChanged, worktreeMetadata } from "./state.ts";
+import { snapshot, sockets, ago, emitSse, demoRelayServerId, demoRelayPublicKey, readSnapshot, local, integrationsFixture, keyOfPane, promptId, BACKGROUND_TASKS, demoSecurity, DEMO_SECURITY_FACTS, DEMO_RUNTIME_FACTS, orderOf, machines, verifySourceBoot, note, orderControl, readRoster, preferences, changePreferences, rotateRelayIdentity, repositories, structureChanged, worktreeMetadata } from "./state.ts";
 import { promptOpen, outcomesByPane, paneCommandRows } from "./turns.ts";
 import { PLUGINS, closeDemoWorkspaces, createDemoWorkspace, paneRoute } from "./paneRoutes.ts";
 
@@ -239,7 +239,6 @@ const NO_PORTAL: PortalStatus = { supported: false, version: null, min_version: 
 /** Nothing here opens a socket or holds a credential. */
 const DEMO_RELAY = "wss://relay.ovis.sh";
 const DEMO_RELAY_APP = "https://app.ovis.sh";
-const DEMO_RELAY_PUBLIC_KEY = btoa(String.fromCharCode(...Array.from({ length: 32 }, (_, index) => (index * 37 + 11) & 0xff)));
 const DEMO_RELAY_PARAM = new URLSearchParams(location.search).get("demo_relay");
 const DEMO_RELAY_PASS = new URLSearchParams(location.search).get("demo_relay_pass");
 let demoRelayOnline = DEMO_RELAY_PARAM === "on" || DEMO_RELAY_PASS !== null;
@@ -283,7 +282,7 @@ function demoRelayUsage(): RelayUsage {
 function demoRelayOffer(): Response {
   if (!demoRelayOnline) return error("relay_off", "Start the relay before pairing.", 409);
   const pairing = activeDemoPairing() ?? startDemoPairing();
-  const url = encodeOffer({ v: 1, server_id: demoRelayServerId(), server_public_key: DEMO_RELAY_PUBLIC_KEY, relay: DEMO_RELAY, code: pairing.code }, DEMO_RELAY_APP);
+  const url = encodeOffer({ v: 1, server_id: demoRelayServerId(), server_public_key: demoRelayPublicKey(), relay: DEMO_RELAY, code: pairing.code }, DEMO_RELAY_APP);
   return json({ url, expires_at: pairing.expires_at }, 200, { "cache-control": "no-store" });
 }
 /**
@@ -334,10 +333,10 @@ const STATIC_ROUTES: Record<string, (paneId: string) => Response> = {
   "/api/sessions/stopped": () => noStore({ restart: null, sessions: [] }),
   "/api/herdr/update": () => noStore({ supported: false, phase: "idle", server_version: null, binary_version: null, stale: false, output: null, finished_at: null }),
   "/api/portal": () => noStore(demoPortal()),
-  "/api/relay": () => noStore(demoRelayStatus()),
+  "/api/relay": () => noStore({ ...demoRelayStatus(), ...(demoAuth.via === "device" ? {} : {
+    server_id: demoRelayServerId(), public_key: demoRelayPublicKey(), name: local.name, relay_account: null,
+  }) } satisfies RelayStatus),
   "/api/relay/usage": () => noStore(demoRelayUsage()),
-  // the demo is this PC's own window, with no account join waiting or Tailscale device kept out, nor one asking to get back in (apps/host/services/access/tailnet-nodes.ts)
-  "/api/relay/joins": () => noStore({ joins: [] }),
   "/api/devices/tailnet-nodes": () => noStore({ pending: null, nodes: [] }),
   ...sameRoutes(["/api/portal/start", "/api/portal/stop", "/api/portal/invite"], () => error("portal_unsupported", "The demo opens no public address.", 409)),
   "/api/herdr-ui": () => noStore({ copy_on_select: true, keys: resolveHerdrKeys(undefined) }),
@@ -467,22 +466,11 @@ export async function route(url: URL, method: string, init: RequestInit | undefi
     return changePreferences(raw);
   }
   if (path === "/api/relay/start" || path === "/api/relay/stop" || path === "/api/relay/offer" || path === "/api/relay/reset-identity"
-    || path === "/api/relay/link" || path === "/api/relay/link/close" || path === "/api/relay/pairing" || path === "/api/relay/code" || path === "/api/relay/code/cancel" || path === "/api/relay/direct" || path === "/api/relay/join") {
+    || path === "/api/relay/direct" || path === "/api/relay/offer/keep") {
     if (method !== "POST") return error("method_not_allowed", "Use GET for status and POST for relay actions.", 405);
     if (demoAuth.role === "watch") return readOnly();
     if (path === "/api/relay/offer") return demoRelayOffer();
-    if (path === "/api/relay/link") {
-      if (!demoRelayOnline) return error("relay_off", "Start the relay before pairing.", 409);
-      return noStore({ url: encodeOffer({ v: 1, server_id: demoRelayServerId(), server_public_key: DEMO_RELAY_PUBLIC_KEY, relay: DEMO_RELAY }, DEMO_RELAY_APP) });
-    }
-    if (path === "/api/relay/code") {
-      if (!demoRelayOnline) return error("relay_off", "Start the relay before pairing.", 409);
-      const pairing = startDemoPairing();
-      return noStore({ code: "7K3QD-M2XHA", expires_at: pairing.expires_at, server_id: demoRelayServerId() });
-    }
-    if (path === "/api/relay/code/cancel" || path === "/api/relay/link/close") return noStore({ ok: true });
-    if (path === "/api/relay/join") return error("relay_pairing_gone", "That device is no longer waiting: it left, was decided, or its time ran out.", 404);
-    if (path === "/api/relay/pairing") return error("relay_pairing_gone", "That phone is no longer waiting: it left, was decided, or its time ran out.", 404);
+    if (path === "/api/relay/offer/keep") return noStore({ state: "unknown" });
     if (path === "/api/relay/direct") {
       const body = await layoutBodyOf(method, init, input);
       if (body instanceof Response) return body;

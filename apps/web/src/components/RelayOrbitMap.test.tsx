@@ -115,6 +115,24 @@ const signedIn = (props: Parameters<typeof map>[0]) => <SettingsProvider><PagePc
   {map({ ...props, machines: [localPc] })}</PagePcs></SettingsProvider>;
 const registered = { key: "viewer-key", no: 1, label: "Account phone", current: true, lastUse: null, os: null };
 
+it("draws the current device's own sidebar route and removes the line when its carrier goes away", async () => {
+  const server = "b".repeat(32);
+  const peer: Machine = { ...gpuPc, id: `shell-pc-${server}`, kind: "relay", state: "connected", server_id: server,
+    relay: { server_id: server, relay: SEOUL_RELAY }, route: "relay" };
+  const show = (machine: Machine) => page.render(<SettingsProvider>{map({ machines: [localPc, machine], devices: [], relayStatus: { ...relayStatus, sessions: 0 } })}</SettingsProvider>);
+  await show(peer);
+  expect(node("viewer").textContent).toContain("This device");
+  expect(summary()).toBe("1 of 1 PC on · 1 of 1 device on");
+  expect(node(`machine:${peer.id}`).textContent).toContain("Relay");
+  expect(page.one(`[data-from="viewer"][data-to="machine:${peer.id}"] .is-relay`)).toBeDefined();
+  expect(page.container.querySelector("[data-orbit-relay-hub]")).toBeNull();
+  await show({ ...peer, route: "direct", direct_via: "tailscale" });
+  expect(page.one('[data-from="viewer"] .is-direct')).toBeDefined();
+  expect(node(`machine:${peer.id}`).textContent).toContain("Tailscale");
+  await show({ ...peer, state: "reconnecting" });
+  expect(page.container.querySelector('[data-from="viewer"]')).toBeNull();
+});
+
 it("retains the host device row when the signed-in account directory is unavailable or has no match", async () => {
   const paired = { ...lanPhone, current: false, through_account: true as const, account_device_key: "foreign" };
   for (const accountDevices of [undefined, [], [registered]]) {

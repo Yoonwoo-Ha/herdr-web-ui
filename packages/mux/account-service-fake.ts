@@ -114,7 +114,7 @@ export const PC_NEW_MS = 24 * 60 * 60_000;
 export const PC_ADMITS_PER_DAY = 3;
 /** `key`: the waiting device's account key, which the PC matches against the comparison it is asked for. */
 export interface FakeAdmission { id: string; server_id: string; account: string; label: string; key: string; at: string; os: AccountOs | null; country: string | null; city: string | null }
-/** How long an admission reaches its PC's mailbox: the PC lets a waiting account device compare digits only within it. */
+/** How long an admission reaches its PC's mailbox: a device must present a current admission when required. */
 export const ADMISSION_TTL_MS = 10 * 60_000;
 
 interface Mail { seq: number; record: AccountRecord; at: number }

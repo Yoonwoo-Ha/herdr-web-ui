@@ -56,6 +56,19 @@ fake.opensAll = true;
 
 const shot = (page: Page, name: string): Promise<void> => saveEvidence(page, evidence, `relay-new-pc-press-${name}.png`);
 
+async function checkSidebarMap(page: Page, serverId: string, name: string): Promise<void> {
+  const map = page.getByTestId("relay-orbit-map");
+  const edge = map.locator('[data-orbit-tie^="viewer:"][data-route="relay"]');
+  await edge.waitFor({ timeout: 10_000 });
+  const source = await edge.getAttribute("data-from");
+  const target = await edge.getAttribute("data-to");
+  assert.ok(source && source !== "center" && target?.endsWith(serverId), "the device connects to the sidebar PC");
+  assert.equal(await map.locator(`[data-orbit-node="${source}"]`).count(), 1);
+  const label = map.locator(`[data-orbit-node="${target}"]`);
+  await label.locator(".relay-orbit-sub").filter({ hasText: /Relay · [1-9]\d* ms/ }).waitFor({ timeout: 10_000 });
+  await shot(page, `sidebar-map-${name}`);
+}
+
 const relay = startBunRelay({ port: 0, limits: { perAddressPerMinute: 10_000, globalPerMinute: 10_000 } });
 cleanup.push(() => relay.stop());
 const relayUrl = (url: string): string => { const target = new URL(url); return `ws://127.0.0.1:${relay.port}${target.pathname}${target.search}`; };
@@ -220,6 +233,7 @@ async function device(browser: Browser, site: PagesSite, size: Size, way: Way): 
       await verifyTerminal(page, pc.id, workspace);
       await page.keyboard.press("ControlOrMeta+Shift+Comma");
       await openSettingsPage(page, "PCs & devices");
+      await checkSidebarMap(page, pc.id, "account");
       await page.getByRole("button", { name: "Sign out of GitHub", exact: true }).click();
       await bounded(closed.promise, 5_000, "peer session close after sign-out");
       await page.locator('.machine-group[aria-label="PC Desk"]').waitFor({ state: "detached", timeout: 5_000 });
@@ -373,6 +387,9 @@ async function accountDisabledBrowserMigration(browser: Browser): Promise<void> 
     const group = page.locator(".machine-group").filter({ has: opened });
     await group.locator(`.workspace-group[data-workspace=${JSON.stringify(workspace.workspace.workspace_id)}] .workspace-select`).first().waitFor({ timeout: 15_000 });
     await verifyTerminal(page, identity.server_id, workspace);
+    await page.keyboard.press("ControlOrMeta+Shift+Comma");
+    await openSettingsPage(page, "PCs & devices");
+    await checkSidebarMap(page, identity.server_id, "saved");
     assert.deepEqual(errors, [], "no page errors during account-disabled migration");
     assertCspClean([cspWatch], "account-disabled browser migration under enforcing CSP");
     await closeMarked(context);

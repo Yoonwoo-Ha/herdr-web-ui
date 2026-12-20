@@ -621,9 +621,7 @@ export class DeviceStore {
   revoke(id: string, by: DeviceRemovedEvent["by"] = "pc"): boolean { return this.revoking.revoke(id, by); }
 
   /**
-   * Told on every revokeAll, after the empty registry is saved: a relay pairing by comparing digits
-   * that is still under way (server/relay/session.ts) ends there, approved or not, so no device is
-   * made from a comparison the owner's "revoke all" came after.
+   * Called after revokeAll saves the empty registry, so a listener sees the committed removal.
    */
   onRevokeAll(listener: () => void): () => void { return this.revoking.onRevokeAll(listener); }
 

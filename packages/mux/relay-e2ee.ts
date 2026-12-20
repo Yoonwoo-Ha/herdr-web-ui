@@ -98,8 +98,8 @@ const lengthPrefixed = (bytes: Uint8Array): Uint8Array => {
 /**
  * 32 bytes both ends of one protected handshake agree on and nobody else can make them share. Suite 1: SHA-256 over a
  * domain, the PC's static key and the two handshake messages, unchanged so an older peer agrees. Suite 2: SHA-256 over
- * another domain, the PC's static key and the handshake hash, which covers both messages and the prologue. The pairing
- * by comparing digits (shared/relay-pair-sas.ts) is bound to it.
+ * another domain, the PC's static key and the handshake hash, which covers both messages and the prologue.
+ * The PC and client bind session resumption to this handshake.
  */
 export function channelBinding(channel: Channel): Uint8Array | undefined {
   const entry = bindings.get(channel);

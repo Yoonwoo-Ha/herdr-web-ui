@@ -212,7 +212,7 @@ export interface Enrollment { readonly finished: boolean; readonly checked: numb
  * - the removes this client signed and the ones it kept (keepRemovals), as signed;
  * - the adds this client signed and the ones those PCs list, as signed, except any for a key that
  *   one of them keeps out or that any removal it saw names, whoever signed it (fail closed: that
- *   device asks once by comparing digits); a PC applies an add only when its signer is a member there;
+ *   device must be admitted again). A PC applies an add only when its signer is a member there.
  * - those keys, as `held`, so no later add lets them in there either.
  * Nothing is signed for any of it. When `others` is not empty and none answered, nothing is sent
  * and the plan waits for the next connection. `finished` once nothing is left to send.

@@ -122,9 +122,8 @@ export const RECONNECT_PC_ANSWER_MS = 25_000;
  * then twice as long after each failed attempt, up to 30 s. A carrier that keeps dropping right after it opens is never
  * tried at once, so it cannot hammer the relay. From the 2 s step on, each pause is
  * `step * (0.5 + random)`, so the phones one relay restart dropped together do not try again in lockstep. In its first
- * minute down that is about eight attempts, each one socket per relay raced, well under the relay's per-address limit
- * (apps/relay/bun-limits.ts, 120 a minute). A retry armed while the page is hidden waits 1 s at least: nobody is looking, and
- * showing it reconnects at once (wake).
+ * minute down that is about eight attempts. Each tries the advertised relay before any regional fallback.
+ * A retry armed while the page is hidden waits at least 1 s. Showing it reconnects at once (wake).
  */
 export const RETRY_FIRST_MS = 250;
 export const RETRY_HIDDEN_FIRST_MS = 1_000;
@@ -425,6 +424,7 @@ export class RelayTransport implements Transport {
     if (generation !== this.generation || this.stopped) { channel.close(); return; }
     if (!channel.mux.active) throw new TypeError("Relay carrier lost during admission");
     this.channel = channel;
+    this.measuredMs = undefined;
     this.slept = false;
     this.via = channel.direct;
     this.reach.up();
@@ -439,7 +439,7 @@ export class RelayTransport implements Transport {
     this.delay = RETRY_FIRST_MS;
     this.upSince = (this.options.clock ?? clock).now();
     // the round trip a later liveness probe scales its wait by (probeCarrier)
-    void channel.mux.measure();
+    void this.measureLatency(channel);
     for (const waiting of this.renewing) {
       if (generation > waiting.after) { this.renewing.delete(waiting); waiting.up(); }
     }
@@ -832,6 +832,7 @@ export class RelayTransport implements Transport {
     const planned = this.plannedDirect;
     this.plannedDirect = planned?.channel === channel && planned.suspension === undefined ? { ...planned, suspension } : undefined;
     this.resuming = channel;
+    this.measuredMs = undefined;
     this.switching = undefined;
     this.endUpgrade();
     this.stopCarrierProbe();
@@ -925,7 +926,7 @@ export class RelayTransport implements Transport {
     this.reach.up();
     this.routeChanged();
     if (this.provisional === attempt) this.tell({ state: "proven", attempt: attempt.gen });
-    void channel.mux.measure();
+    void this.measureLatency(channel);
     if (this.options.directSocket && this.via === undefined) this.upgrade(channel);
   }
 
@@ -1010,6 +1011,33 @@ export class RelayTransport implements Transport {
   get security(): RelayChannel["security"] { return this.resuming ? undefined : this.channel?.security; }
 
   get route(): "relay" | "direct" | undefined { return this.channel && !this.resuming ? this.via === undefined ? "relay" : "direct" : undefined; }
+
+  /** The relay that actually won, including a regional fallback or a resumed carrier. */
+  get activeRelay(): string | undefined { return this.route === "relay" ? this.relay : undefined; }
+
+  private measuredMs: number | undefined;
+  private readonly latencyListeners = new Set<() => void>();
+  get rttMs(): number | undefined { return this.route === undefined ? undefined : this.measuredMs; }
+
+  onLatencyChange(listener: () => void): () => void {
+    this.latencyListeners.add(listener);
+    return () => this.latencyListeners.delete(listener);
+  }
+
+  /** Reuse the existing carrier probes. A resume reuses the channel, so check its generation too. */
+  private measureLatency(channel: RelayChannel): Promise<number | undefined> {
+    const suspension = this.suspensions;
+    const answer = channel.mux.measure();
+    void answer.then(ms => {
+      if (this.stopped || this.channel !== channel || this.resuming || suspension !== this.suspensions
+          || ms === undefined || !Number.isFinite(ms) || ms <= 0) return;
+      const rounded = Math.max(1, Math.round(ms));
+      if (rounded === this.measuredMs) return;
+      this.measuredMs = rounded;
+      for (const listener of this.latencyListeners) listener();
+    });
+    return answer;
+  }
 
   /**
    * While no carrier is up, what reconnecting has found so far: `pc`, the relay took the socket and has nobody for the
@@ -1281,7 +1309,7 @@ export class RelayTransport implements Transport {
       }, deadline);
     };
     wait(channel.mux.stats.receivedFrames);
-    void channel.mux.measure().then((rtt) => {
+    void this.measureLatency(channel).then((rtt) => {
       if (this.stopped || this.channel !== channel || this.resuming) { settle("lost"); return; }
       if (rtt !== undefined || channel.mux.active) { settle("alive"); return; }
       settle("lost");

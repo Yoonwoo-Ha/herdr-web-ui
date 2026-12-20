@@ -11,6 +11,23 @@ export interface PlacedTie { readonly tie: OrbitTie; readonly from: OrbitPoint; 
 export const satelliteEdge = (line: OrbitSatelliteLine, from: OrbitPoint, to: OrbitPoint): string =>
   line === "ssh" ? orbitLine(from, to) : orbitEdge(from, to);
 
+/** A device and a peer can sit opposite each other. Curve their line around the host
+ * so it never looks like two separate connections to the host. */
+export function viewerEdge(from: OrbitPoint, to: OrbitPoint, center: OrbitPoint): string {
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const length = Math.hypot(dx, dy);
+  if (length < 1) return orbitLine(from, to);
+  const nx = -dy / length, ny = dx / length;
+  const mx = (from.x + to.x) / 2, my = (from.y + to.y) / 2;
+  const distance = (mx - center.x) * nx + (my - center.y) * ny;
+  const side = Math.abs(distance) < 15 ? (ny > 0 ? -1 : 1) : Math.sign(distance);
+  const clearance = Math.abs(nx) * 66 + Math.max(-ny * side * 40, ny * side * 70);
+  // A cubic leaves both icons sideways when stacked on a narrow screen, clear of their labels.
+  const bend = side * Math.max(16, (clearance - distance * side) / 0.75);
+  const control = (p: OrbitPoint) => `${Math.round(p.x + nx * bend)} ${Math.round(p.y + ny * bend)}`;
+  return `M${from.x} ${from.y} C${control(from)} ${control(to)} ${to.x} ${to.y}`;
+}
+
 /** A satellite's mark and its name and word below it (OrbitSatelliteMarks: 9 or 11 characters, 3 more for the word). */
 export const orbitSatelliteBox = (at: OrbitPoint, compact: boolean): OrbitBox => ({ ...at, halfW: compact ? 32 : 38, top: 11, bottom: 38 });
 /** A +N chip. */

@@ -117,10 +117,16 @@ describe("the demo's session state", () => {
   it("lists this PC under its relay identity, and a new identity after a reset", async () => {
     const identity = async () => (await call("/api/machines")).body.machines.find((machine: any) => machine.kind === "local").server_id as string;
     const first = await identity();
-    assert.match(first, /^[0-9a-f]{4}5e1f1d0ff3ab1e0ff3ab1e5e1f1d$/);
+    assert.match(first, /^[0-9a-f]{32}$/);
+    const status = (await call("/api/relay")).body;
+    assert.equal(status.server_id, first);
+    assert.equal(atob(status.public_key).length, 32);
     assert.equal((await send("/api/relay/reset-identity", {})).status, 200);
     const second = await identity();
-    assert.equal(parseInt(second.slice(0, 4), 16), parseInt(first.slice(0, 4), 16) + 1);
+    assert.notEqual(second, first);
+    const reset = (await call("/api/relay")).body;
+    assert.equal(reset.server_id, second);
+    assert.notEqual(reset.public_key, status.public_key);
     const snapshot = await session();
     assert.equal(snapshot.herdr_lifetime, `demo-${(await call("/api/machines")).body.machines.find((machine: any) => machine.kind === "local").id}`);
   });
@@ -157,6 +163,11 @@ describe("the demo's PC routes", () => {
     assert.equal(await phase(), "off");
     assert.equal((await send("/api/relay/start", {})).body.phase, "online");
     assert.equal(await phase(), "online");
+    for (const retired of ["link", "link/close", "code", "code/cancel", "join", "pairing"]) {
+      assert.ok((await send(`/api/relay/${retired}`, {})).status >= 400, retired);
+    }
+    assert.ok((await call("/api/relay/joins")).status >= 400);
+    assert.equal((await send("/api/relay/offer/keep", { id: "missing" })).body.state, "unknown");
     const direct = (await send("/api/relay/direct", { on: true })).body.direct;
     assert.deepEqual([direct.on, direct.carriers.length], [true, 1]);
     assert.equal((await send("/api/relay/stop", {})).body.phase, "off");

@@ -495,6 +495,8 @@ Signing in links your devices once instead of pairing each phone with each PC. I
 
 In a browser, in a phone app, or in the desktop app, expand another PC of your account in the sidebar to open its workspaces directly over the relay with your signed-in device's key. Signing out closes those connections.
 
+In **Settings → PCs & devices → Connection map**, follow the line from your viewing device to the PC you opened. A dashed line means relay and a solid green line means direct. The time beside the PC is the latest round trip measured on that connection. The host's incoming connection count can be zero while you work on another PC from this device.
+
 When you switch apps or browser tabs, Ovis keeps healthy relay connections to those sidebar PCs for 15 seconds. If your phone suspends Ovis, it checks how long you were away when you return. It reopens the PCs you still have expanded or in use. Your terminals keep running on their PCs.
 
 Who gets into a PC is still decided by that PC alone, in **Settings → PCs & devices**, where **Revoke** always works. The account service at `account.ovis.sh` lists your PCs and carries signed messages between your devices; it can't read your sessions or add a device by itself ([how it works](account.md)). It keeps no email address, name or username: for a GitHub or Google sign-in only a keyed fingerprint of the verified address, so it can add a new sign-in method to the account that already has that email (above). [The privacy policy](https://ovis.sh/privacy/) says what it stores and for how long.

@@ -62,7 +62,7 @@ export function useRosterState() {
   const { roster, others, setMachines } = store;
   const optimisticVersion = useSyncExternalStore(optimisticRoster.subscribe, optimisticRoster.version, optimisticRoster.version);
   const machines = useMemo<Machine[]>(() => {
-    // Keep a saved watch link's position when this device can open the same PC itself.
+    // An older host can still list a watch link. Keep its position when the device opens that PC.
     const trees = new Map(others.map(pc => [pc.server_id, pc]));
     const listed = others.length === 0 ? roster : roster.map(pc => {
       const id = pc.relay?.server_id ?? pc.server_id;

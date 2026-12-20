@@ -30,7 +30,7 @@ export type KeySource = "link" | "saved";
 
 /**
  * A key that is not the one a PC id names, as the phone can show it: the id named (a PC's id is a
- * SHA-256 of its real key, server/relay/identity.ts), the id the other key would have (null for a
+ * SHA-256 of its real key, apps/host/relay/identity.ts), the id the other key would have (null for a
  * key that does not even parse) and where that key came from. Neither is vouched for here: a link
  * names any id it likes, so the person compares them with the id the PC itself shows. Both come
  * from what the phone holds already, so telling them apart sends nothing to the relay or the PC.
@@ -160,7 +160,7 @@ export function shellEntry(url: string): ShellEntry {
 }
 
 /**
- * An offer whose key is not the one its PC's id is derived from (server/relay/identity.ts): never
+ * An offer whose key is not the one its PC's id is derived from (apps/host/relay/identity.ts): never
  * that PC's own link, whatever it says, so it is refused like a changed identity, every time it is
  * opened. A PC's own QR code always passes, so only a pairing from the PC itself gets through.
  */

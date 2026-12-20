@@ -13,6 +13,7 @@ import { pcSession } from "./relay/pcSession.ts";
 import { translate } from "./i18n.ts";
 import {
   buildOrbitModel,
+  drawnRoutes,
   COMPACT_NODE_LIMIT,
   INLINE_ORBIT_NODES,
   isDirectOrbitRoute,
@@ -84,6 +85,77 @@ describe("relayOrbitLayout physics", () => {
 });
 
 describe("buildOrbitModel", () => {
+  const peerId = "b".repeat(32);
+  const viewerPc = makeMachine({ id: `shell-pc-${peerId}`, name: "Studio", kind: "relay", route: "relay",
+    relay: { server_id: peerId, relay: SEOUL_RELAY }, server_id: peerId });
+  const viewerInput = { rowOf: sessionRow, links: [], devices: [], relayStatus: null, watching: false, guest: false, t };
+
+  it("shows a Tailscale viewer even before a sidebar PC opens and without a device pairing", () => {
+    const model = buildOrbitModel({ ...viewerInput, machines: [], viaTailscale: true });
+    expect(model.nodes).toHaveLength(1);
+    expect(model.nodes[0]).toMatchObject({ viewer: true, route: "tailscale", hostRoutes: ["tailscale"] });
+    expect(model.ties).toEqual([]);
+  });
+
+  it("routes a browser's live sidebar session from this device without a host session or a registered device", () => {
+    const model = buildOrbitModel({ ...viewerInput, machines: [viewerPc], latencies: new Map([[viewerPc.id, 37]]) });
+    expect(model.nodes.filter(node => node.viewer)).toHaveLength(1);
+    expect(model.nodes.find(node => node.viewer)?.label).toBe("This device");
+    const peer = model.nodes.find(node => node.kind === "pc")!;
+    expect(peer).toMatchObject({ route: "relay", rttMs: 37, status: "ready", subtitle: "Relay · 37 ms", routeLabel: "Seoul relay" });
+    expect(drawnRoutes(peer)).toEqual([]);
+    expect(model.ties).toMatchObject([{ from: "viewer", to: peer.id, route: "relay" }]);
+    expect(model.center).toMatchObject({ connectedCount: 1, deviceCount: 1, totalCount: 2 });
+    const tailnet = buildOrbitModel({ ...viewerInput, machines: [viewerPc], viaTailscale: true });
+    expect(drawnRoutes(tailnet.nodes.find(node => node.viewer)!)).toEqual(["tailscale"]);
+    expect(drawnRoutes(tailnet.nodes.find(node => node.kind === "pc")!)).toEqual([]);
+    expect(tailnet.ties).toEqual(model.ties);
+  });
+
+  it("uses the signed-in viewer once and preserves a separate SSH registration for the same PC", () => {
+    const accountDevices = [{ key: "me", no: 1, label: "iPhone", current: true, lastUse: null, os: null }];
+    const links = [{ kind: "account" as const, server_id: peerId, name: "Studio", row: sessionRow(viewerPc) }];
+    const model = buildOrbitModel({ ...viewerInput, links, accountDevices, devices: [makeDevice({ id: "local-pair", label: "iPhone", current: true })],
+      machines: [makeMachine({ id: "work", kind: "ssh", name: "Alias", server_id: peerId }), { ...viewerPc, route: "direct", direct_via: "tailscale" }] });
+    expect(model.center).toMatchObject({ connectedCount: 1, deviceCount: 1, totalCount: 2 });
+    expect(model.nodes.filter(node => node.viewer)).toHaveLength(1);
+    expect(model.satellites).toEqual([]);
+    expect(model.nodes.find(node => node.kind === "pc")).toMatchObject({
+      id: `account:${peerId}`, targetId: viewerPc.id, route: "tailscale", hostRoutes: ["ssh"], rttMs: null,
+    });
+    expect(model.ties).toMatchObject([{ from: "account-device:me", to: `account:${peerId}`, route: "direct" }]);
+  });
+
+  it("keeps an open session and its paired viewer on a crowded compact map", () => {
+    const busy = Array.from({ length: 10 }, (_, i) => makeMachine({ id: `ssh-${i}`, name: "Desk", kind: "ssh" }));
+    const model = buildOrbitModel({ ...viewerInput, devices: [makeDevice({ id: "browser", label: "Chrome", current: true })],
+      machines: [...busy, viewerPc] });
+    const ids = layoutOrbit(model.nodes, 324, 320, { compact: true }).nodes.map(entry => entry.node.id);
+    expect(ids).toContain("device:browser");
+    expect(ids).toContain(`machine:${viewerPc.id}`);
+    expect(model.ties[0]?.from).toBe("device:browser");
+  });
+
+  it("a parked or reconnecting tree never borrows its old path or its last measured latency", () => {
+    for (const state of ["disconnected", "reconnecting"] as const) {
+      const model = buildOrbitModel({ ...viewerInput, machines: [{ ...viewerPc, state }], latencies: new Map([[viewerPc.id, 37]]) });
+      expect(model.ties).toEqual([]);
+      expect(model.nodes).toHaveLength(1);
+      expect(model.nodes[0]?.rttMs).toBeNull();
+      expect(drawnRoutes(model.nodes[0]!)).toEqual([]);
+    }
+  });
+
+  it("prefers the live RTT and never shows another route's measurement during a handoff", () => {
+    const rowOf = (machine: Machine) => pcRow({ session: pcSession(machine), probe: { kind: "answered" as const, route: "relay" as const, relay: SEOUL_RELAY, rttMs: 48 } });
+    const draw = (machine: Machine, latencies?: Map<string, number>) =>
+      buildOrbitModel({ ...viewerInput, rowOf, machines: [machine], latencies }).nodes.find(node => node.kind === "pc")?.rttMs;
+    expect(draw(viewerPc)).toBe(48);
+    expect(draw(viewerPc, new Map([[viewerPc.id, 19]]))).toBe(19);
+    expect(draw({ ...viewerPc, route: "direct", direct_via: "lan" })).toBeNull();
+    expect(draw({ ...viewerPc, relay: { server_id: peerId, relay: "wss://relay.ovis.sh" } })).toBeNull();
+  });
+
   it("keeps account peers and device identities stable while only the host's routes change", () => {
     const links = ["C", "B", "A"].map(server_id => ({ kind: "account" as const, server_id, name: server_id,
       row: pcRow({ probe: { kind: "answered", route: "lan", rttMs: 4 } }) }));

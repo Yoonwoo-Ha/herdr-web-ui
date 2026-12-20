@@ -1,5 +1,5 @@
 /**
- * The hosted app's other PCs as trees in its sidebar (docs/guide.md, "The account's other PCs"): the page
+ * The current device's other PCs as trees in its sidebar (docs/guide.md, "The account's other PCs"): the page
  * opens one relay session of its own to each PC this device is paired with whose row is unfolded, with the key it holds
  * for that PC, and lists that PC's own workspaces under its row as it lists its own PC's. Nothing goes through the PC
  * whose page this is: its requests, sockets and event stream go straight to that PC (routedTransport).
@@ -102,7 +102,14 @@ export interface AccountOtherPc {
 }
 
 /** A session to one PC: what routedTransport sends that PC's requests through. */
-export type OtherPcTransport = Transport & { close(): void; readonly role?: "watch" | "drive" | undefined };
+export type OtherPcTransport = Transport & {
+  close(): void;
+  readonly role?: "watch" | "drive" | undefined;
+  readonly answeredRoute?: "relay" | "lan" | "tailscale" | undefined;
+  readonly activeRelay?: string | undefined;
+  readonly rttMs?: number | undefined;
+  onLatencyChange?(listener: () => void): () => void;
+};
 
 export interface OtherPcEvents {
   /** the PC's roster pushed, or read again (its own entry is this row's) */
@@ -142,6 +149,7 @@ interface Connection {
   opening?: Promise<OtherPcTransport>;
   transport: OtherPcTransport | null;
   stopEvents: (() => void) | null;
+  stopRoute?: () => void;
   /** the PC's own entry of its roster, once its event stream sent one */
   self: Machine | null;
   live: boolean;
@@ -166,6 +174,17 @@ export class OtherPcs {
   /** the rows the person folded on this page (and has not unfolded since): theirs to keep when the PC comes into use */
   private readonly foldedByPerson = new Set<string>();
   private readonly connections = new Map<string, Connection>();
+  private latency = new Map<string, number>();
+  /** The map can read local measurements without changing the roster on each pong. */
+  latencies = (): ReadonlyMap<string, number> => this.latency;
+
+  private setLatency(id: string, ms: number | undefined): void {
+    if (this.latency.get(id) === ms) return;
+    this.latency = new Map(this.latency);
+    if (ms === undefined) this.latency.delete(id);
+    else this.latency.set(id, ms);
+    for (const listener of this.listeners) listener();
+  }
   /** what each PC last showed, kept while its session is closed: a folded row draws nothing of it, an unfolded one greys it */
   private readonly lastSelf = new Map<string, Machine>();
   /** each PC's herdr as its own /api/health named it (its roster's own row does not): what the app's layout and header read */
@@ -543,6 +562,17 @@ export class OtherPcs {
     connection.opening.then((transport) => {
       if (this.connections.get(machineId) !== connection) { transport.close(); return; }
       connection.transport = transport;
+      const measured = () => {
+        if (this.connections.get(machineId) === connection) this.setLatency(machineId, transport.route && transport.rttMs);
+      };
+      const stopRoute = transport.onRouteChange?.(() => {
+        if (this.connections.get(machineId) !== connection) return;
+        measured();
+        this.publish();
+      });
+      const stopLatency = transport.onLatencyChange?.(measured);
+      connection.stopRoute = () => { stopRoute?.(); stopLatency?.(); };
+      measured();
       // the PC let this device in again: no longer removed (removedPcs)
       if (pcRemoval(readRemovals(), serverId, null) !== undefined) clearPcRemoved(serverId);
       // an open session the PC sends nothing over holds a slot for good: it fails as one that did not open
@@ -631,6 +661,8 @@ export class OtherPcs {
       return;
     }
     this.connections.delete(machineId);
+    connection.stopRoute?.();
+    this.setLatency(machineId, undefined);
     connection.hiddenClose?.cancel();
     connection.cancelClose?.();
     connection.cancelRoster?.();
@@ -647,6 +679,7 @@ export class OtherPcs {
       const connection = this.connections.get(id);
       const self = connection?.self ?? this.lastSelf.get(id) ?? null;
       const up = connection !== undefined && connection.self !== null && connection.live && connection.fresh && connection.transport?.route !== undefined;
+      const via = up && connection.transport?.route === "direct" ? connection.transport.answeredRoute : undefined;
       // tried again on its own: a session closed for a try to come is not a resting one
       const retrying = connection === undefined && this.retries.get(id)?.cancel != null;
       // a PC whose roster says its herdr is away goes on saying so while its tries go on, not Connecting ⇄ Disconnected: this
@@ -655,7 +688,7 @@ export class OtherPcs {
       const unusable = !up && away !== undefined;
       return {
         id, name: candidate.name ?? self?.name ?? candidate.server_id.slice(0, 8), kind: "relay",
-        relay: { server_id: candidate.server_id, relay: candidate.relay }, server_id: candidate.server_id,
+        relay: { server_id: candidate.server_id, relay: connection?.transport?.activeRelay ?? candidate.relay }, server_id: candidate.server_id,
         enabled: true,
         // reached, the PC says how its own herdr is (an error keeps its last workspaces, greyed)
         error: up ? self!.error : unusable ? away!.error : null,
@@ -665,6 +698,7 @@ export class OtherPcs {
         ...(this.herdrOf.has(id) ? { herdr: this.herdrOf.get(id)! } : self?.herdr === undefined ? {} : { herdr: self.herdr }),
         ...(self?.runtime === undefined ? {} : { runtime: self.runtime }),
         ...(up && connection.transport?.route !== undefined ? { route: connection.transport.route } : {}),
+        ...(via === "lan" || via === "tailscale" ? { direct_via: via } : {}),
         ...(up && connection.polling ? { polling: true as const } : {}),
       };
     });
@@ -724,7 +758,7 @@ export function currentOtherPcs(): OtherPcs | null {
   return installed;
 }
 
-/** The other PCs' rows of the list installed when the app mounted (none outside the hosted app). */
+/** Other PCs opened by this browser, desktop window or phone. */
 export function useOtherPcRows(store: RosterStore) {
   const [pcs] = useState(currentOtherPcs);
   useEffect(() => {
@@ -855,7 +889,8 @@ function sameAccountPc(a: AccountOtherPc, b: AccountOtherPc): boolean {
 }
 
 function sameRow(a: Machine, b: Machine): boolean {
-  return a.id === b.id && a.name === b.name && a.state === b.state && a.error === b.error && a.view_only === b.view_only && a.snapshot === b.snapshot && a.route === b.route && a.polling === b.polling && a.herdr === b.herdr && a.runtime === b.runtime;
+  return a.id === b.id && a.name === b.name && a.state === b.state && a.error === b.error && a.view_only === b.view_only && a.snapshot === b.snapshot
+    && a.route === b.route && a.direct_via === b.direct_via && a.relay?.relay === b.relay?.relay && a.polling === b.polling && a.herdr === b.herdr && a.runtime === b.runtime;
 }
 
 /** `/api/machines/<id>/<rest>` of a row of this list: that PC's own `/api/<rest>`. */

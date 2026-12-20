@@ -12,7 +12,9 @@ import { routeWords } from "../components/ConnectionLine.tsx";
 import { machineStatusDot } from "../components/machineStatusDot.ts";
 import type { RegisteredDevice } from "../../../../packages/account/registeredDevices.ts";
 import { registeredDeviceLastUse, registeredDeviceName } from "./account/deviceWords.ts";
-import { chosenRegistration, hostRoutes, orbitCounts, orbitDeviceConnected, orbitInventory, type HostRoute, type OrbitLink } from "./orbitInventory.ts";
+import { chosenRegistration, hostRoutes, orbitCounts, orbitDeviceConnected, orbitInventory, viewerRoute, type HostRoute, type OrbitLink } from "./orbitInventory.ts";
+import { thisDeviceKind } from "./phone.ts";
+import { otherPcServer } from "./relay/otherPcs.ts";
 import type { StatusDotState } from "../components/StatusDot.tsx";
 import { currentLocale, type Translate } from "./i18n.ts";
 import { lastSeen } from "./lastSeen.ts";
@@ -93,8 +95,9 @@ export type OrbitNode = {
   readonly label: string;
   readonly tail?: string;
   readonly route: OrbitRouteKind;
-  /** Present on an account map: only connections made by the host, independent of the viewer's state. */
+  /** Only connections made by the host. A viewer-owned session has its own edge. */
   readonly hostRoutes?: readonly HostRoute[];
+  readonly viewerSession?: true;
   readonly rttMs: number | null;
   /** Null when live presence cannot be verified (cookie browser, Watch/Portal caller, or recently seen without an active session). */
   readonly status: StatusDotState | null;
@@ -266,7 +269,7 @@ function seenWhen(device: PairedDevice, now: number): string {
  * the map says how many it shows.
  */
 function nodePriority(node: OrbitNode): number {
-  const place = node.viewer ? 0 : node.status === "ready" ? 1 : node.offline || node.status === "offline" || node.status === "failed" ? 3 : 2;
+  const place = node.viewer ? -1 : node.viewerSession ? 0 : node.status === "ready" ? 1 : node.offline || node.status === "offline" || node.status === "failed" ? 3 : 2;
   return place * 2 + (node.kind === "pc" ? 0 : 1);
 }
 
@@ -285,6 +288,8 @@ export function buildOrbitModel({
   links,
   accountDevices,
   pcLinks,
+  latencies,
+  viaTailscale = false,
   now = Date.now(),
 }: {
   readonly machines: readonly Machine[];
@@ -300,9 +305,11 @@ export function buildOrbitModel({
   readonly accountDevices?: readonly RegisteredDevice[] | undefined;
   /** each On PC's own links and browsers and the account devices it has connected, as the map read them (usePcLinks) */
   readonly pcLinks?: PcLinksRead | undefined;
+  readonly latencies?: ReadonlyMap<string, number> | undefined;
+  readonly viaTailscale?: boolean;
   readonly now?: number;
 }): OrbitModel {
-  const inventory = orbitInventory(machines, devices, links, { accountDevices, read: pcLinks, now });
+  const inventory = orbitInventory(machines, devices, links, { accountDevices, read: pcLinks, viaTailscale, now });
   const { local, remotes, signedIn } = inventory;
   // two PCs of one name told apart by the start of their relay IDs, over the PCs the map draws (the roster and its
   // link and account rows), as the sidebar and My PCs tell them
@@ -315,6 +322,12 @@ export function buildOrbitModel({
     return tail === undefined ? {} : { tail };
   };
   const nodes: OrbitNode[] = [];
+  if (inventory.addViewer) {
+    const state = t("In use now|pc state");
+    nodes.push({ id: "viewer", label: t("This device"), kind: thisDeviceKind() === "phone" ? "phone" : "browser",
+      viewer: true, status: "ready", state, subtitle: state, routeLabel: state, rttMs: null, route: "unknown",
+      hostRoutes: [], connected: true, offline: false, targetKind: null, targetId: null });
+  }
 
   for (const { row, paired, on } of inventory.registered) {
     const conn = paired?.connection;
@@ -390,7 +403,7 @@ export function buildOrbitModel({
       ...tailOf(`machine:${machine.id}`),
       route,
       rttMs: pcRowLatency(row),
-      ...(signedIn ? { hostRoutes: routes } : {}),
+      ...(signedIn || otherPcServer(machine.id) !== null ? { hostRoutes: routes } : {}),
       status,
       state,
       subtitle: words,
@@ -429,6 +442,27 @@ export function buildOrbitModel({
     });
   }
 
+  // A viewer may also reach a PC for which the host has an SSH registration.
+  // Keep that host edge, but describe the connection carrying this device's work.
+  for (const [index, node] of nodes.entries()) {
+    if (node.viewer && viaTailscale && !drawnRoutes(node).some(route => route !== "unknown")) {
+      nodes[index] = { ...node, hostRoutes: ["tailscale"], route: "tailscale", routeLabel: routeWords("tailscale", undefined, t) };
+      continue;
+    }
+    const machine = inventory.viewerMachines.get(node.id);
+    if (!machine) continue;
+    const route = viewerRoute(machine)!;
+    const routeLabel = route === "direct" ? t("Direct connection") : routeWords(route, machine.relay?.relay, t);
+    // Until the live session's first pong, an existing reachability check is useful
+    // only on the same path. A relay check cannot time a new direct carrier.
+    const row = rowOf(machine);
+    const sameRoute = row.answer?.route === route
+      && (route !== "relay" || !row.answer.relay || row.answer.relay === machine.relay?.relay);
+    const rttMs = latencies?.get(machine.id) ?? (sameRoute ? pcRowLatency(row) : null);
+    const short = route === "relay" ? t("Relay") : route === "tailscale" ? "Tailscale" : route === "lan" ? t("Same Wi-Fi") : t("Direct");
+    const subtitle = rttMs === null ? short : `${short} · ${t("{n} ms", { n: rttMs })}`;
+    nodes[index] = { ...node, viewerSession: true, route, routeLabel, rttMs, subtitle };
+  }
   // the count the map's head says before any of this is worked out, so the two are one count
   const counts = orbitCounts(inventory, rowOf);
   if (signedIn) nodes.sort((a, b) => Number(b.kind === "pc") - Number(a.kind === "pc") || a.label.localeCompare(b.label) || a.id.localeCompare(b.id));

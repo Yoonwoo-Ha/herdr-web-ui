@@ -19,7 +19,7 @@ import { linkSession } from "./relay/pcSession.ts";
 export const SATELLITES_SHOWN = 3;
 
 export type OrbitSatelliteKind = "pc" | "phone" | "tablet" | "browser";
-export type OrbitSatelliteLine = "ssh" | "direct";
+export type OrbitSatelliteLine = "ssh" | "direct" | "relay";
 
 type Shown = ReturnType<typeof pcLinksShown>;
 
@@ -47,9 +47,10 @@ export type SatelliteFact = {
 export type OrbitSatellite = SatelliteFact extends infer F ? F extends SatelliteFact
   ? Omit<F, "says"> & { readonly state: string; readonly subtitle: string; readonly routeLabel: string; readonly rttMs: null } : never : never;
 
-/** A live link between two PCs the map draws as nodes, one end's own (an SSH or address PC that is the other PC). */
+/** A live connection between nodes, including sessions the viewing device opens itself. */
 export interface OrbitTie {
   readonly id: string;
+  readonly viewer?: true;
   readonly from: string;
   readonly to: string;
   readonly route: OrbitSatelliteLine;

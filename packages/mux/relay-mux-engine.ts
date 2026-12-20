@@ -681,8 +681,7 @@ export class MuxEngine {
     this.refreshIdle();
   }
   /**
-   * Replaces the setup deadline: a pairing by comparing digits waits for a person on both ends
-   * (shared/relay-pair-sas.ts PAIR_APPROVAL_MS), not the 10 seconds a code or a signature takes.
+   * Extend the setup deadline while a sign-in waits for the PC's approval.
    */
   extendSetup(ms: number): void {
     check(this.active && this.deviceId === undefined, "Session setup already ended");

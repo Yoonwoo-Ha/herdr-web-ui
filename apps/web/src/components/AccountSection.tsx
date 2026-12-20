@@ -444,7 +444,7 @@ export function AccountSection({ onAccount, recheck = 0, opensAll, withdrawn, si
       // second press only when its button said it would
       signedInHere.current = { account: session.account, adds: addsPc, at: Date.now() };
       // the desktop app's sign-in registers a key of its own, as the phone app's and a browser's do: its window opens
-      // the account's PCs with it (desktopPcs.ts). The service takes it only within ten minutes of the sign-in; a key
+      // the account's PCs with it (lib/account/browserPcs.ts). The service takes it only within ten minutes of the sign-in; a key
       // that could not be kept (storage full) leaves the sign-in as it is, and the sidebar's next read asks again
       if (bridge !== null) await trySignInKey(indexedAccountStore, indexedAccountService, session, thisDeviceLabel())
         .catch((error: unknown) => { console.warn("Ovis: this sign-in's key was not registered", error instanceof Error ? error.name : error); });

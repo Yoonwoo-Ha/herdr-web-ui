@@ -656,6 +656,7 @@ const BASE: Record<string, string> = {
   "New terminal failed: {reason}": "新しいターミナルを開けませんでした: {reason}",
   "herdr prefix: press a key": "herdrプレフィックス: キーを押してください",
   "Shell": "シェル",
+  "Host": "ホスト",
   "This device": "このデバイス",
   "Sign out of {provider}": "{provider} からサインアウト",
   "Ovis relay": "Ovis リレー",

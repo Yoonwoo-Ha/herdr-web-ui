@@ -661,6 +661,7 @@ const BASE: Record<string, string> = {
   "New terminal failed: {reason}": "新建终端失败：{reason}",
   "herdr prefix: press a key": "herdr 前缀键：请按一个键",
   "Shell": "Shell",
+  "Host": "主机",
   "This device": "此设备",
   "Sign out of {provider}": "退出 {provider} 登录",
   "Ovis relay": "Ovis 中继",

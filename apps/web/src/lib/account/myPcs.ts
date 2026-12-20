@@ -79,7 +79,7 @@ export interface MyPc {
   readonly enrollment?: EnrollmentState;
   /**
    * For a PC this device is not paired with: its relay key (base64, as an offer carries it) and
-   * relay, to compare digits with it. Only when the key is the one the PC's id is derived from,
+   * relay, to connect from this device. Only when the key is the one the PC's id is derived from,
    * so the directory cannot point this device at another PC (docs/account.md, rule 6).
    */
   readonly join?: { readonly server_public_key: string; readonly relay: string };

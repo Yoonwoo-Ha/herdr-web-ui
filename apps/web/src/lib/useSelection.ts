@@ -17,8 +17,8 @@ import { usePageVisible } from "./visibility.ts";
 import { startPaneTiming } from "./deviceTimings.ts";
 
 /**
- * How long, once the page shows, a PC the desktop window opened may stay out of the roster before its place is given
- * up: the window opens it again by itself (lib/account/desktopPcs.ts: its check, then the open, each well within this).
+ * Allow the device to restore its selected PC while its saved pairings and account directory load.
+ * OtherPcs opens the selected PC as soon as it becomes available.
  */
 export const WINDOW_PC_BACK_MS = 20_000;
 
@@ -37,7 +37,7 @@ export function useSelectedMachine({ initialLink, machines }: { initialLink: App
   });
   const selectedMachine = machines.find((m) => m.id === selectedMachineId);
   const snapshot = selectedMachine?.snapshot ?? null;
-  // the hosted app keeps the other PC whose pane is shown connected, from the sidebar and the Agents list alike
+  // this device keeps the other PC whose pane is shown connected, from the sidebar and the Agents list alike
   useEffect(() => { currentOtherPcs()?.setInUse(selectedMachineId); }, [selectedMachineId]);
   return { selectedMachineId, setSelectedMachineId, selectedMachine, snapshot };
 }

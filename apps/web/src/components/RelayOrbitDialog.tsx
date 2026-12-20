@@ -17,7 +17,7 @@ import { orbitDrawnCounts, placeSatellites } from "../lib/orbitSatelliteLayout.t
 import type { OrbitCounts } from "../lib/orbitInventory.ts";
 import type { PcLinksRead } from "../lib/relay/pcLinksCache.ts";
 import { NodeGlyph, OrbitSatelliteEdges, OrbitSatelliteMarks, OrbitStatusGlyph, type OrbitPick } from "./OrbitMarks.tsx";
-import { useMachineRow } from "./PagePcs.tsx";
+import { useMachineRow, usePagePcs } from "./PagePcs.tsx";
 import {
   buildOrbitModel,
   drawnRoutes,
@@ -326,8 +326,8 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, nothing, selecte
   // the PCs whose +N is open: all their satellites drawn
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const moons = useMemo(() => placeSatellites(layout, pending ? NO_MOONS : model, expanded), [layout, pending, model, expanded]);
-  const signedIn = model.center.deviceCount !== undefined;
-  const drawnKey = JSON.stringify(orbitDrawnCounts(layout, moons.satellites, signedIn));
+  const countDevicesSeparately = model.center.deviceCount !== undefined;
+  const drawnKey = JSON.stringify(orbitDrawnCounts(layout, moons.satellites, countDevicesSeparately));
   const drawnCounts = useMemo(() => JSON.parse(drawnKey) as OrbitCounts, [drawnKey]);
   useEffect(() => { if (!pending) onDrawn?.(drawnCounts); }, [drawnCounts, pending, onDrawn]);
   const toggle = useCallback((owner: string) => setExpanded(open => {
@@ -361,7 +361,7 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, nothing, selecte
   const folded = layout.foldedCount > 0 ? t("{shown} of {total} shown", { shown: layout.nodes.length, total: nodes.length }) : null;
   const relayOff = model.center.relayPhase === "off";
   // under this PC the count is said only where there is one: with nothing around it, the line at the foot says so
-  const centerSub = relayOff
+  const centerSub = model.ties.some(tie => tie.viewer) && !relayTrunk ? t("Host") : relayOff
     ? t("Relay off")
     : model.center.relayLabel !== null
       ? model.center.relayLabel
@@ -550,6 +550,7 @@ interface OrbitRoster {
   /** what each On PC of the account says of its own (RelayOrbitMap `useOrbitPcLinks`) */
   readonly pcLinks?: PcLinksRead | undefined;
   readonly relayStatus: RelayStatus | null;
+  readonly viaTailscale?: boolean;
   readonly watching: boolean;
   readonly guest: boolean;
   /** this browser came in through this PC's open gate (RelayOrbitMap `openGate`) */
@@ -563,15 +564,18 @@ interface OrbitRoster {
  * object for as long as it would draw the same: it is only words, numbers and flags, so its text tells whether it
  * changed, and a tick of the roster that changes nothing the map shows lays out and draws nothing again.
  */
-function useOrbit({ machines, devices: deviceList, accountDevices, pcLinks, relayStatus, watching, guest, openGate, selectedTarget, onSelectTarget }: OrbitRoster) {
+function useOrbit({ machines, devices: deviceList, accountDevices, pcLinks, relayStatus, watching, guest, openGate, viaTailscale, selectedTarget, onSelectTarget }: OrbitRoster) {
   const t = useT();
   const devices = useSyncExternalStore(deviceList.subscribe, deviceList.get);
+  const { others, carrierLost } = usePagePcs();
+  const latencies = useSyncExternalStore(others?.subscribe ?? noUpdates, others?.latencies ?? noLatency);
   // each PC as the list has it, with this page's check of it: a new reader each draw, so the text below decides
   const rowOf = useMachineRow();
   const links = useOrbitLinks(machines);
   const drawn = useMemo(
-    () => JSON.stringify(buildOrbitModel({ machines, accountDevices, pcLinks, devices: devices ?? NO_DEVICES, relayStatus, watching, guest, t, rowOf, links })),
-    [machines, devices, accountDevices, pcLinks, relayStatus, watching, guest, t, rowOf, links],
+    () => JSON.stringify(buildOrbitModel({ machines, accountDevices, pcLinks, latencies, viaTailscale: !!viaTailscale && !carrierLost,
+      devices: devices ?? NO_DEVICES, relayStatus, watching, guest, t, rowOf, links })),
+    [machines, devices, accountDevices, pcLinks, latencies, viaTailscale, carrierLost, relayStatus, watching, guest, t, rowOf, links],
   );
   const model = useMemo(() => JSON.parse(drawn) as OrbitModel, [drawn]);
   const selected = useMemo(
@@ -581,8 +585,11 @@ function useOrbit({ machines, devices: deviceList, accountDevices, pcLinks, rela
   const onSelect = useCallback((node: OrbitPick | null) => {
     if (node === null || node.targetKind !== null) onSelectTarget(node === null ? null : { kind: node.targetKind, id: node.targetId });
   }, [onSelectTarget]);
-  return { model, devices, pending: devices === null, nothing: orbitNothing(t, devices, openGate, model.center.totalCount), selected, onSelect };
+  return { model, devices, pending: devices === null && !model.nodes.some(node => node.viewerSession), nothing: orbitNothing(t, devices, openGate, model.center.totalCount), selected, onSelect };
 }
+
+const noUpdates = () => () => {};
+const noLatency = () => undefined;
 
 export interface RelayOrbitStageProps extends OrbitRoster {
   /** the map is open over the app: this place is kept as it is, and nothing is drawn in it a second time */

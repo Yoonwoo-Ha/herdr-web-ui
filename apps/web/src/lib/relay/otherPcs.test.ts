@@ -85,6 +85,51 @@ function silentSessions(browser?: OtherPcCandidate["browser"]) {
 
 const desk: Machine = { id: "local", name: "Desk", kind: "local", enabled: true, state: "connected", error: null, snapshot: null };
 
+it("publishes the actual sidebar carrier after handoffs without waiting for another roster", async () => {
+  let route: OtherPcTransport["route"] = "relay";
+  let ms: number | undefined = 32;
+  const changes = new Set<() => void>(), measurements = new Set<() => void>();
+  const joined = Promise.withResolvers<void>();
+  const transport = {
+    get route() { return route; },
+    get answeredRoute() { return route === "direct" ? "tailscale" : route; },
+    get activeRelay() { return route === "relay" ? "wss://relay-ap.ovis.sh" : undefined; },
+    get rttMs() { return ms; },
+    onRouteChange(fn: () => void) { changes.add(fn); return () => changes.delete(fn); },
+    onLatencyChange(fn: () => void) { measurements.add(fn); return () => measurements.delete(fn); },
+    close() {}, fetch: async () => Response.json({}),
+  } as unknown as OtherPcTransport;
+  const pcs = new OtherPcs({
+    open: async () => transport,
+    events: (_, __, events) => {
+      events.live(true); events.machines([desk]); joined.resolve();
+      return () => {};
+    },
+    hidden: () => false, onVisibility: () => () => {}, storage: null, foldKey: id => id, setTimeout: () => () => {},
+  });
+  const id = otherPcId("pc1");
+  pcs.setCandidates([{ server_id: "pc1", name: "Desk", relay: "wss://relay.ovis.sh" }]);
+  pcs.setInUse(id);
+  await within(joined.promise, "the sidebar session to attach");
+  expect(pcs.rows()[0]?.relay?.relay).toBe("wss://relay-ap.ovis.sh");
+  expect(pcs.latencies().get(id)).toBe(32);
+  route = undefined;
+  changes.forEach(fn => fn());
+  expect(pcs.rows()[0]?.route).toBeUndefined();
+  expect(pcs.latencies().has(id)).toBe(false);
+  ms = undefined;
+  route = "direct";
+  changes.forEach(fn => fn());
+  expect(pcs.rows()[0]).toMatchObject({ state: "connected", route: "direct", direct_via: "tailscale" });
+  const before = pcs.rows();
+  ms = 9;
+  measurements.forEach(fn => fn());
+  expect(pcs.latencies().get(id)).toBe(9);
+  expect(pcs.rows()).toBe(before);
+  pcs.dispose();
+  expect([changes.size, measurements.size, pcs.latencies().size]).toEqual([0, 0, 0]);
+});
+
 async function liveTree() {
   const run = silentSessions();
   await run.attached(0);

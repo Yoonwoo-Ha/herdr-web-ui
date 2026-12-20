@@ -83,6 +83,7 @@ export interface RelayOrbitMapProps {
   readonly devices: DeviceListStore;
   readonly accountDevices?: readonly RegisteredDevice[] | undefined;
   readonly relayStatus: RelayStatus | null;
+  readonly viaTailscale?: boolean;
   readonly watching: boolean;
   readonly guest: boolean;
   /** this browser came in through this PC's open gate, as the list under the map reads it: the map words nothing paired as the list does then */
@@ -162,13 +163,14 @@ function StageFailed() {
  * The map in its place: a head, the box the drawing fills and a legend, all drawn here so the place is whole before
  * the drawing is.
  */
-function OrbitCard({ machines, devices, accountDevices, relayStatus, watching, guest, openGate = false, selectedTarget, onSelectTarget, onShowList, list }: RelayOrbitMapProps & { readonly list: readonly PairedDevice[] | null }) {
+function OrbitCard({ machines, devices, accountDevices, relayStatus, watching, guest, openGate = false, viaTailscale = false, selectedTarget, onSelectTarget, onShowList, list }: RelayOrbitMapProps & { readonly list: readonly PairedDevice[] | null }) {
   const t = useT();
   const rowOf = useMachineRow();
+  const { carrierLost } = usePagePcs();
   const links = useOrbitLinks(machines);
   const pcLinks = useOrbitPcLinks(accountDevices);
   const { map, open, opener, openMap, close, showList } = useMapDialog(onShowList);
-  const drawn = { machines, devices, accountDevices, pcLinks, relayStatus, watching, guest, openGate, selectedTarget, onSelectTarget };
+  const drawn = { machines, devices, accountDevices, pcLinks, relayStatus, watching, guest, openGate, viaTailscale, selectedTarget, onSelectTarget };
   // the head says the dots the drawing under it draws (orbitDrawnCounts); the whole inventory only until it has drawn
   const [shown, setShown] = useState<OrbitCounts | null>(null);
   return (
@@ -176,7 +178,7 @@ function OrbitCard({ machines, devices, accountDevices, relayStatus, watching, g
       <div className="relay-orbit-card [--orbit-stage:calc(var(--space-8)*10)] flex flex-col min-w-0 overflow-clip rounded-[calc(var(--radius-lg)-var(--hairline))] [&>.relay-orbit-stage]:flex-none [&>.relay-orbit-stage]:h-[var(--orbit-stage)]" data-testid="relay-orbit-map">
         <div className="relay-orbit-head flex items-center justify-between gap-x-3 gap-y-2 py-2 px-3 border-b border-border bg-panel">
           {/* one line whatever it says: the head is as tall before the devices are read as after */}
-          <span className="relay-orbit-summary min-w-0 overflow-hidden text-meta text-text-dim text-ellipsis whitespace-nowrap">{orbitSummary(t, list, shown ?? orbitCounts(orbitInventory(machines, list ?? NO_DEVICES, links, { accountDevices, read: pcLinks }), rowOf))}</span>
+          <span className="relay-orbit-summary min-w-0 overflow-hidden text-meta text-text-dim text-ellipsis whitespace-nowrap">{orbitSummary(t, list, shown ?? orbitCounts(orbitInventory(machines, list ?? NO_DEVICES, links, { accountDevices, read: pcLinks, viaTailscale: viaTailscale && !carrierLost }), rowOf))}</span>
           <div className="relay-orbit-actions inline-flex flex-none items-center gap-2 ml-auto">
             <button ref={opener} type="button" className="icon-button" aria-label={t("Open map")} title={t("Open map")} aria-haspopup="dialog" aria-expanded={open} disabled={map === "failed"} data-testid="relay-orbit-open" onClick={openMap}>
               <Maximize2 aria-hidden="true" />

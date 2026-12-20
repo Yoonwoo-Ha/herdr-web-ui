@@ -23,13 +23,8 @@ export const ACCOUNT_QR_MAX_MS = 30 * 60_000;
 export const ACCOUNT_QR_HIDDEN_MS = 60_000;
 
 /**
- * Takes a QR code that is no longer shown out of use: the six-digit code it carried (`code`, when its offer came) is
- * ended on the PC, only if it is still the one pending, and the typed code bound to it goes with it (apps/host/services/access/devices.ts
- * `endPairing`). A code that was not pending any more (used up, or replaced by another window's) ends nothing: the
- * typed code showing on the PC then is not this QR code's.
- * Before the offer came there is nothing to end: this QR code makes no typed code, and the typed code the PC may hold
- * is another place's (the setup guide's), which stays. True when the PC answered: from then on nothing this QR code
- * showed pairs.
+ * End only the six-digit code in the offer this QR actually showed. Before the offer
+ * arrives, or when another window has replaced it, leave the PC's current pairing alone.
  */
 async function endShownCode(code: string | null): Promise<boolean> {
   if (code === null) return true;

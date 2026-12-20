@@ -203,7 +203,7 @@ export interface PairingCode {
 }
 
 /**
- * What POST /api/relay/code and POST /api/relay/offer add to their answer for a code made for an account
+ * What POST /api/relay/offer adds to its answer for a code made for an account
  * (`x-ovis-expect-account`; docs/relay.md, "Who gets in"). An older PC answers neither field.
  */
 export interface AccountPairing {

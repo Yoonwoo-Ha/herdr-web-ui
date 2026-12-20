@@ -10,7 +10,7 @@ const closedKey = (signIn: LinkSignIn | AccountSession): string => `ovis:desktop
 
 /**
  * The desktop app's one notice to sign in again, said once per sign-in (Dismiss keeps it closed). `session`: the app
- * signed in before it registered keys of its own (desktopPcs.ts), and signing in again here registers one. `removed`:
+ * signed in before it registered keys of its own (lib/account/browserPcs.ts), and signing in again here registers one. `removed`:
  * the account service said this sign-in was removed, so there is no sign-in left to renew; the button opens the
  * account's own sign-in (`onSignIn`).
  */

@@ -108,7 +108,6 @@ export const MACHINES_JA: Record<string, string> = {
   "Retry connection": "接続を再試行",
   "Settings (⌘⇧,)": "設定 (⌘⇧,)",
   "The computer this app runs on": "このアプリが動作しているコンピューター",
-  "Host": "ホスト",
   "Clear filter": "絞り込みを消去",
   "Close filter": "絞り込みを閉じる",
   "No workspaces or agents match": "一致するワークスペースやエージェントはありません",

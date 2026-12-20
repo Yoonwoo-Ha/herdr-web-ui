@@ -6,7 +6,7 @@ import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Globe, Laptop, Smartphone, Tablet } from "lucide-react";
 
 import { useT } from "../lib/i18n.ts";
-import { satelliteEdge, type placeSatellites } from "../lib/orbitSatelliteLayout.ts";
+import { satelliteEdge, viewerEdge, type placeSatellites } from "../lib/orbitSatelliteLayout.ts";
 import type { OrbitSatelliteLine } from "../lib/orbitSatellites.ts";
 import { truncateOrbitLabel, type OrbitNodeKind, type OrbitPoint } from "../lib/relayOrbitLayout.ts";
 import type { OrbitTarget } from "./RelayOrbitMap.tsx";
@@ -60,12 +60,12 @@ const pressed = (activate: () => void) => (event: ReactKeyboardEvent<SVGGElement
   activate();
 };
 
-function Line({ line, from, to, dim }: { readonly line: OrbitSatelliteLine; readonly from: OrbitPoint; readonly to: OrbitPoint; readonly dim: boolean }) {
-  const path = satelliteEdge(line, from, to);
+function Line({ line, from, to, dim, around }: { readonly line: OrbitSatelliteLine; readonly from: OrbitPoint; readonly to: OrbitPoint; readonly dim: boolean; readonly around?: OrbitPoint | undefined }) {
+  const path = around ? viewerEdge(from, to, around) : satelliteEdge(line, from, to);
   const faded = dim ? " is-dim" : "";
   return <>
     {line === "ssh" && <path d={path} className={`relay-orbit-edge-sleeve is-ssh${faded}`} />}
-    <path d={path} className={`relay-orbit-edge ${line === "ssh" ? "is-ssh" : "is-direct"}${faded}`} />
+    <path d={path} className={`relay-orbit-edge is-${line}${faded}`} />
   </>;
 }
 
@@ -77,8 +77,9 @@ export function OrbitSatelliteEdges({ moons, offsets, selectedId }: { readonly m
   const dim = selectedId !== null;
   return <>
     {moons.ties.map(({ tie, from, to }) => (
-      <g key={tie.id} data-orbit-tie={tie.id}>
-        <Line line={tie.route} from={shift(from, offsets.get(tie.from))} to={shift(to, offsets.get(tie.to))} dim={dim} />
+      <g key={tie.id} data-orbit-tie={tie.id} data-from={tie.from} data-to={tie.to} data-route={tie.route}>
+        <Line line={tie.route} from={shift(from, offsets.get(tie.from))} to={shift(to, offsets.get(tie.to))}
+          around={tie.viewer ? moons.at.get("center") : undefined} dim={dim && selectedId !== tie.from && selectedId !== tie.to} />
       </g>
     ))}
     {moons.satellites.map(({ satellite, x, y }) => (

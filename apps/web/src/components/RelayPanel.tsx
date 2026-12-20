@@ -34,7 +34,7 @@ export function statusText(t: ReturnType<typeof useT>, status: RelayStatus): str
     case "off": return t("Off. Nothing goes through the relay.");
     case "connecting": return t("Connecting…");
     case "online":
-      return status.sessions === 0 ? t("Online. No phone connected.") : status.sessions === 1 ? t("Online. 1 phone connected.") : t("Online. {n} phones connected.", { n: status.sessions });
+      return t("Online · Incoming connections to this PC ({n})", { n: status.sessions });
     case "error":
     default: return t("Error: {message}", { message: status.error ?? t("Could not reach the relay.") });
   }

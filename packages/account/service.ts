@@ -268,7 +268,7 @@ export class AccountService {
   }
 
   /**
-   * Lists a PC in the account's directory, with its relay key and relay so a new device can compare digits with it; with
+   * Lists a PC in the account's directory, with the relay key and address a new device uses to connect, and
    * the PC's own proof (ownPcProof) when the PC itself lists it, which alone lists it again after it left (409 `pc_left`).
    * `os`: the system the PC runs, which a listing that asks to join shows the account's devices. A PC the account does not
    * list yet is an add: once the account service holds listings to it, an own sign-in older than ten minutes lists it only

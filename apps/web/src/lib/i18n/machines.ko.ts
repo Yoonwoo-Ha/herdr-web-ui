@@ -108,7 +108,6 @@ export const MACHINES_KO: Record<string, string> = {
   "Retry connection": "다시 연결",
   "Settings (⌘⇧,)": "설정 (⌘⇧,)",
   "The computer this app runs on": "이 앱이 실행되는 컴퓨터",
-  "Host": "호스트",
   "Clear filter": "필터 지우기",
   "Close filter": "필터 닫기",
   "No workspaces or agents match": "일치하는 워크스페이스나 에이전트가 없습니다",

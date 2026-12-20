@@ -654,6 +654,7 @@ const BASE: Record<string, string> = {
   "New terminal failed: {reason}": "새 터미널 열기 실패: {reason}",
   "herdr prefix: press a key": "herdr 접두키: 키를 누르세요",
   "Shell": "셸",
+  "Host": "호스트",
   "This device": "이 기기",
   "Sign out of {provider}": "{provider} 로그아웃",
   "Ovis relay": "Ovis 릴레이",

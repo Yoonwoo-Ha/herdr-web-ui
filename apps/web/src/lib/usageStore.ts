@@ -72,7 +72,7 @@ export function heldReport(held: HeldReport | null, next: UsageReport, heardAt: 
   };
 }
 
-/** Extracts a PC's global relay `server_id` when known (or from client-scoped `account-` / `shell-pc-` IDs). */
+/** Extracts a PC's global relay `server_id` when known (or from current `shell-pc-` or legacy `account-` IDs). */
 export function usageMachineServerId(machine: Pick<UsageMachine, "id" | "server_id" | "relay">): string | null {
   const direct = machine.relay?.server_id ?? machine.server_id;
   if (typeof direct === "string" && direct.length > 0) return direct;
@@ -80,7 +80,7 @@ export function usageMachineServerId(machine: Pick<UsageMachine, "id" | "server_
   return scoped ? scoped[1]! : null;
 }
 
-/** Strips client-scoped prefixes (`account-<sid>`, `shell-pc-<sid>`) so preferences always match globally. */
+/** Normalize both legacy desktop and current device IDs so saved preferences still match after migration. */
 export function normalizeUsageSourceId(source: string): string {
   if (source === "" || source === LOCAL_MACHINE) return "";
   if (source === ALL_USAGE_MACHINES) return ALL_USAGE_MACHINES;

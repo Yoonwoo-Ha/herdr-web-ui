@@ -108,7 +108,6 @@ export const MACHINES_ZH: Record<string, string> = {
   "Retry connection": "重试连接",
   "Settings (⌘⇧,)": "设置 (⌘⇧,)",
   "The computer this app runs on": "运行此应用的计算机",
-  "Host": "主机",
   "Clear filter": "清除筛选",
   "Close filter": "关闭筛选",
   "No workspaces or agents match": "没有匹配的工作区或代理",
