@@ -831,7 +831,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
           phoneRow
             ? "items-center gap-0 flex-auto min-w-0 h-[var(--touch-target)] min-h-0 p-0 border-b-0 bg-transparent touch-pan-x overscroll-x-contain [scroll-padding-inline:var(--space-3)] [mask-image:linear-gradient(to_right,var(--bg)_calc(100%-var(--space-5)),transparent)]"
             : browserTabs
-              ? "is-browser-tabs items-center gap-[var(--space-1)] flex-auto min-w-0 h-full min-h-[var(--control-h)] p-0 border-b-0 [--strip-bg:var(--strip-tint)] bg-[var(--strip-bg)]"
+              ? "items-center gap-[var(--space-1)] flex-auto min-w-0 h-full min-h-[var(--control-h)] p-0 border-b-0 [--strip-bg:var(--strip-tint)] bg-[var(--strip-bg)]"
               : cn(
                   "items-stretch gap-[var(--space-1)] min-h-[var(--control-h)] px-[var(--space-3)] [--strip-bg:var(--tab-strip-bg)] [@media(min-width:769px)]:[--strip-bg:var(--term-bg)] [@media(min-width:769px)]:[.pane-column.is-chat_&,.pane-slot.is-chat_&]:[--strip-bg:var(--bg)] bg-[var(--strip-bg)] [:root[data-fold-cover][data-fold-rail]_.pane-column_&]:pl-[calc(var(--touch-target-header)+var(--space-2))]",
                   end !== undefined ? "flex-[0_1_auto] min-w-0 border-b-0" : "flex-none border-b [border-bottom-width:var(--hairline)] border-border",
