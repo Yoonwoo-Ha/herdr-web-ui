@@ -221,6 +221,52 @@ describe("an answer refused after its text was typed into the agent (answer_type
   });
 });
 
+describe("a Codex queued question's answer of several lines", () => {
+  const queued: InteractivePrompt = { id: "queued", agent: "codex", kind: "question", title: "Question", question: "Which tone?", body: null,
+    options: [{ label: "warm", description: null }, { label: "cool", description: null }], multi_select: false, custom_option_index: 2, queued: "open" };
+  const key = (field: HTMLElement, { keyCode, key, shiftKey = false, isComposing = false }: { key: string; shiftKey?: boolean; isComposing?: boolean; keyCode?: number }) => act(async () => {
+    const event = new page.window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key, shiftKey, isComposing });
+    if (keyCode !== undefined) Object.defineProperty(event, "keyCode", { value: keyCode });
+    field.dispatchEvent(event as unknown as Event);
+  });
+
+  it("keeps a line break typed with Shift+Enter or pasted, sends on Enter alone, and never on an IME's Enter", async () => {
+    await withFailingCard(queued, async ({ sent, root }) => {
+      const field = root().querySelector<HTMLTextAreaElement>(".prompt-card-custom textarea");
+      expect(field).not.toBeNull();
+      await page.type(field!, "line one\nline two");
+      await key(field!, { key: "Enter", shiftKey: true });
+      await key(field!, { key: "Enter", isComposing: true });
+      await key(field!, { key: "Enter", keyCode: 229 });
+      expect(sent).toEqual([]);
+      await key(field!, { key: "Enter" });
+      expect(sent).toEqual([{ pane_id: "w1D:p1", prompt_id: "queued", custom_text: "line one\nline two" }]);
+    });
+  });
+
+  it("leaves every other card's answer one line", async () => {
+    const { queued: _, ...dialog } = queued;
+    const claude: InteractivePrompt = { ...dialog, id: "claude", agent: "claude" };
+    const codexDialog: InteractivePrompt = { ...dialog, id: "codex-dialog" };
+    for (const prompt of [claude, codexDialog]) await withFailingCard(prompt, async ({ root }) => {
+      expect(root().querySelector(".prompt-card-custom textarea"), prompt.id).toBeNull();
+      expect(root().querySelector(".prompt-card-custom input"), prompt.id).not.toBeNull();
+    });
+  });
+
+  it("says an answer it cannot take as written is to be changed or answered in the terminal, not that the question changed", async () => {
+    await withFailingCard(queued, async ({ root, settle }) => {
+      const field = root().querySelector<HTMLTextAreaElement>(".prompt-card-custom textarea")!;
+      await page.type(field, "x");
+      await key(field, { key: "Enter" });
+      await settle(new ApiError("/api/pane/prompt/answer", 400, "A line of the answer is wider than Codex's field", "invalid_answer"));
+      expect(root().textContent).toContain("This answer cannot be sent from here as written. Change it, or answer in the terminal.");
+      expect(root().textContent).toContain("A line of the answer is wider than Codex's field");
+      expect(root().textContent).not.toContain("The question on screen changed");
+    });
+  });
+});
+
 describe("a failed answer's Retry never sends a selection the user has since changed", () => {
   const buttonWith = (root: HTMLElement, className: string) => root.querySelectorAll<HTMLButtonElement>(`button.${className}`);
   const checkboxes = (root: HTMLElement) => root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');

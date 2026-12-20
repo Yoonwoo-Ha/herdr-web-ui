@@ -1,4 +1,5 @@
 import type { InteractivePrompt, PromptAnswer } from "../../../packages/protocol/protocol.ts";
+import { CODEX_MENU_ROW_LIKE } from "../dialogs/codex.ts";
 import { agentProcesses, ompTranscriptPath } from "./transcript-paths.ts";
 import { paneGet, paneProcessInfo } from "../herdr/client.ts";
 import { isKiroChatProcess } from "../agents/kiro/kiro.ts";
@@ -36,6 +37,19 @@ export function answerKeys(prompt: InteractivePrompt, answer: Pick<PromptAnswer,
     // answer then carries, Ctrl+C or a lone ESC cancels the question
     if ((parsed.responder === "agy-question" || parsed.responder === "dsh-question") && (/[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f-\u009f]|\r(?!\n)/.test(answer.custom_text))) {
       throw new InvalidAnswer("Custom text contains unsupported control characters.");
+    }
+    // Codex's queued question takes a line break typed as itself (LF) and shows each line on its own rows;
+    // any other control character is a key there (CR submits, ESC and Tab move), and spaces ending a line are drawn as
+    // nothing, so the answer could not be read back off the screen before its Enter: refused before anything is typed
+    if (parsed.responder === "codex-async-question") {
+      for (let at = 0; at < answer.custom_text.length; at += 1) {
+        const code = answer.custom_text.charCodeAt(at);
+        if ((code < 0x20 && code !== 0x0a) || (code >= 0x7f && code <= 0x9f)) throw new InvalidAnswer("Custom text contains unsupported control characters.");
+      }
+      const lines = answer.custom_text.trim().split("\n");
+      if (lines.some((line) => /\s$/.test(line))) throw new InvalidAnswer("A line of the answer ends in spaces Codex does not show; remove them and send again.");
+      // a later line drawn like the menu's own row (a number and a dot) could not be told from it
+      if (lines.slice(1).some((line) => CODEX_MENU_ROW_LIKE.test(line))) throw new InvalidAnswer("A later line of the answer reads like one of the question's options; send it from the terminal.");
     }
     // Letta's model search takes each character as a key: a control one is a command there (Enter picks, Esc closes
     // the picker), and one past U+FFFF (or half of one) is not the one unit a key of Letta's search holds (dialogs/letta.ts)

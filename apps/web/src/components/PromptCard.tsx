@@ -1,4 +1,4 @@
-import { Fragment, useContext, useEffect, useId, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, useContext, useEffect, useId, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, FileText, Send } from "lucide-react";
 
 import "./PromptCard.css";
@@ -55,6 +55,8 @@ export interface PromptCardProps {
 export function PromptCard({ paneId, prompt, onPromptChanged, onTextChange, initialText, onAnswered, answered = false, typedAnswer = null, onTypedAnswerDone, stale = false, refreshing = false, screenWords = null, context = null, watching = false, onAnswerMayRemain }: PromptCardProps) {
   const t = useT();
   const { answerPanePrompt } = useMachineApi();
+  /** a Codex queued question (its answer typed into its own field) takes several lines */
+  const multilineAnswer = prompt.agent === "codex" && prompt.queued !== undefined;
   const [selected, setSelected] = useState<Set<number>>(() => {
     if (prompt.default_option_indices && prompt.default_option_indices.length > 0) {
       return new Set(prompt.default_option_indices);
@@ -134,6 +136,10 @@ export function PromptCard({ paneId, prompt, onPromptChanged, onTextChange, init
       if (cause instanceof ApiError && cause.code === "reply_unconfirmed") {
         setError({ message: t("OpenCode did not confirm the answer. Check the question before sending again."), detail: null });
         onPromptChanged();
+      } else if (cause instanceof ApiError && cause.status === 400 && cause.code === "invalid_answer" && multilineAnswer) {
+        // an answer the queued question cannot take as written (a line too wide for its field, a control
+        // character, spaces ending a line, a later line like an option): nothing was typed; the server says which
+        setError({ message: t("This answer cannot be sent from here as written. Change it, or answer in the terminal."), detail: cause.detail });
       } else if (cause instanceof ApiError && ((cause.status === 409 && cause.code === "prompt_changed") || (cause.status === 400 && cause.code === "invalid_answer"))) {
         // the notice above the message box tells what to check; a card with none to show it says it here
         setError({ message: !mayRemain ? t("The question on screen changed; check it and answer again.")
@@ -486,16 +492,35 @@ export function PromptCard({ paneId, prompt, onPromptChanged, onTextChange, init
       {prompt.custom_option_index !== null && (
         <div className="prompt-card-custom flex-none flex flex-col gap-[var(--space-1)] px-[var(--space-2)]">
           {hasChoices && <span className="prompt-card-custom-label text-text-dim text-meta" id={customLabelId}>{sendsChecksWithText(prompt) ? t("Custom answer") : t("Or type your own answer")}</span>}
-          <div className="prompt-card-custom-row flex gap-[var(--space-2)]">
-            <input className="input flex-auto min-w-0 h-auto border-border-input focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]" value={custom} disabled={held} title={watchReason} aria-describedby={watchDescribed} placeholder={prompt.options[prompt.custom_option_index] !== undefined ? words.label(prompt.custom_option_index) : t("Type an answer")} aria-label={hasChoices ? undefined : t("Custom answer")} aria-labelledby={hasChoices ? customLabelId : undefined} onChange={(event) => {
-              const next = event.currentTarget.value;
-              setCustom(next);
-              onTextChange?.(next);
-              dropRetry();
-            }} onKeyDown={(event) => {
+          <div className="prompt-card-custom-row flex items-start gap-[var(--space-2)]">
+            {(() => {
+              const shared = {
+                className: "input flex-auto min-w-0 h-auto border-border-input focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]",
+                value: custom, disabled: held, title: watchReason, "aria-describedby": watchDescribed,
+                placeholder: prompt.options[prompt.custom_option_index] !== undefined ? words.label(prompt.custom_option_index) : t("Type an answer"),
+                "aria-label": hasChoices ? undefined : t("Custom answer"), "aria-labelledby": hasChoices ? customLabelId : undefined,
+                onChange: (event: { currentTarget: { value: string } }) => {
+                  const next = event.currentTarget.value;
+                  setCustom(next);
+                  onTextChange?.(next);
+                  dropRetry();
+                },
+              };
               // an IME's Enter commits the candidate; WebKit can send it after compositionend, as key code 229
-              if (event.key === "Enter" && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229 && custom.trim().length > 0) void answer({ custom_text: custom.trim() });
-            }} />
+              const committed = (event: KeyboardEvent<HTMLElement>) => event.key === "Enter" && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229;
+              // Codex's queued question takes an answer of several lines; Shift+Enter (or a paste) keeps a line
+              // break there, Enter alone sends. Every other card keeps its one line. Its first line stands centred in a field as
+              // tall as the button beside it (the row aligns their tops), further lines growing below
+              return multilineAnswer
+                ? <textarea {...shared} rows={Math.min(6, Math.max(1, custom.split("\n").length))} className={cn(shared.className, "resize-none min-h-[var(--control-h)] py-[max(0px,calc((var(--control-h)-1lh)/2-var(--hairline)))]")} onKeyDown={(event) => {
+                  if (!committed(event) || event.shiftKey) return;
+                  event.preventDefault();
+                  if (custom.trim().length > 0) void answer({ custom_text: custom.trim() });
+                }} />
+                : <input {...shared} onKeyDown={(event) => {
+                  if (committed(event) && custom.trim().length > 0) void answer({ custom_text: custom.trim() });
+                }} />;
+            })()}
             <button type="button" className={cn("btn [&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)]", custom.trim().length > 0 && "btn-primary")} disabled={held || custom.trim().length === 0} aria-describedby={watchDescribed} title={watchReason} onClick={(event) => void answer({ custom_text: custom.trim() }, event)}>
               <Send aria-hidden="true" /> {t("Send")}
             </button>

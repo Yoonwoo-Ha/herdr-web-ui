@@ -30,7 +30,7 @@ import { agentPickerWaits, registry, SCREEN_READ_AGENTS } from "../dialogs/regis
 import { KEY, type OmoAsk, type ParsedPrompt, type PromptDraft, cleanLine, findLastIndex, finishPrompt, isDivider, own, parsedByPublicPrompt, publicPrompt } from "../dialogs/shared.ts";
 import { liveScreen, parsePrompt } from "../dialogs/live.ts";
 import { servedPagedQuestion } from "../agents/codex/codex-question.ts";
-import { codexAsyncAnswerMatches, codexPagedQuestionOpen } from "../dialogs/codex.ts";
+import { codexAsyncAnswered, codexAsyncAnswerMatches, codexPagedQuestionOpen } from "../dialogs/codex.ts";
 import { agyCardPending } from "../dialogs/agy.ts";
 import { sameText } from "../dialogs/omo.ts";
 import { OMP_REVIEW_HINT_RE, OMP_TABS_HINT_RE } from "../dialogs/omp.ts";
@@ -274,7 +274,9 @@ export async function queuedQuestionCurrent(paneId: string, queued: ParsedPrompt
   const rollout = () => queuePath(paneId, source.cwd, source.home);
   const matchesScreen = (screen: string): boolean => {
     if (target === "collapsed") return queuedQuestionCount(screen) === source.count;
-    const shown = parsePrompt("codex", screen);
+    // with a draft in its field, the question is read with it, so rows of a draft of several lines (or a
+    // free-form question's) are never taken for more of the question
+    const shown = target.draft === undefined ? parsePrompt("codex", screen) : codexAsyncAnswered(screen, target.draft);
     if (shown?.responder !== "codex-async-question" || shown.id !== target.menu.id || shown.selectedIndex !== target.cursor) return false;
     return target.draft === undefined ? shown.menuLabels.at(-1) === target.menu.menuLabels.at(-1)
       : codexAsyncAnswerMatches(screen, target.menu, target.draft);

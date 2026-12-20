@@ -17,6 +17,8 @@ import { handlePromptRequest } from "./prompt.ts";
 export interface Pane {
   agent: string; status: string; screen: string; sent: string[]; onSent?: ((sent: string) => void) | undefined;
   cwd?: string; rollout?: string;
+  /** the terminal's own grid, as herdr-core reports it (pane.get) */
+  grid?: { cols: number; rows: number };
   readDelay?: number;
   onRead?: (() => void) | undefined;
   nextReadFails?: boolean;
@@ -61,7 +63,7 @@ export async function withPane(agent: string, status: string, screen: string, ru
       const request = JSON.parse(input.split("\n")[0]!) as { id: string; method: string; params: { keys?: string[]; text?: string; format?: string; source?: string } };
       const answer = (result: unknown) => socket.end(`${JSON.stringify({ id: request.id, result })}\n`);
       if (request.method === "session.snapshot") {
-        const reply = () => answer({ snapshot: { panes: Array.from({ length: 1 + (pane.more ?? 0) }, (_, index) => ({ pane_id: `p_${index + 1}`, agent: pane.agent, agent_status: pane.status, cwd: pane.cwd, ...(pane.omo ? { agent_session: { agent: "omo", kind: "path", value: pane.omo.path } } : {}) })), layouts: [] } });
+        const reply = () => answer({ snapshot: { panes: Array.from({ length: 1 + (pane.more ?? 0) }, (_, index) => ({ pane_id: `p_${index + 1}`, agent: pane.agent, agent_status: pane.status, cwd: pane.cwd, ...(index === 0 && pane.grid ? { grid: pane.grid } : {}), ...(pane.omo ? { agent_session: { agent: "omo", kind: "path", value: pane.omo.path } } : {}) })), layouts: [] } });
         const delay = pane.nextSnapshotDelay;
         pane.nextSnapshotDelay = undefined;
         if (delay === undefined) return reply();
@@ -99,7 +101,7 @@ export async function withPane(agent: string, status: string, screen: string, ru
           // a Codex pane runs Codex: its rollout is read only while one does
           : pane.agent === "codex" ? [{ pid: 2147483647, argv: ["/usr/bin/codex"] }] : [] } });
       }
-      if (request.method === "pane.get") return answer({ pane: { pane_id: "p_1", agent: pane.agent, agent_status: pane.status } });
+      if (request.method === "pane.get") return answer({ pane: { pane_id: "p_1", agent: pane.agent, agent_status: pane.status, ...(pane.grid ? { grid: pane.grid } : {}) } });
       if (request.method === "agent.get" && pane.agentUnanswered) return;
       if (request.method === "agent.get") return answer({ agent: pane.rollout ? { agent_session: { kind: "path", value: pane.rollout } } : {} });
       if (request.method !== "pane.send_keys" && request.method !== "pane.send_text") throw new Error(`unexpected fixture RPC: ${request.method}`);

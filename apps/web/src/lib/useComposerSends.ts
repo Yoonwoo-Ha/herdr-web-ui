@@ -81,6 +81,10 @@ export function useComposerSends(deps: ComposerSendsDeps) {
           if (onAnswerMayRemain) { onAnswerMayRemain(machine, pane); return t("The answer could not be confirmed as sent."); }
           return t("The answer could not be confirmed as sent. A draft may be left in Codex's input: check it before you send anything next.");
         }
+        // a Codex queued question that cannot take this answer as written: nothing was typed
+        if (cause instanceof ApiError && cause.status === 400 && cause.code === "invalid_answer" && prompt.agent === "codex" && prompt.queued !== undefined) {
+          return `${t("This answer cannot be sent from here as written. Change it, or answer in the terminal.")} ${cause.detail}`;
+        }
         return cause instanceof ApiError && cause.status === 409 ? t("The question on screen changed; check it and answer again.") : plainError(cause);
       },
     );

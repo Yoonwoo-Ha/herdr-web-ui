@@ -67,6 +67,9 @@ export function answerFromText(prompt: InteractivePrompt, text: string): TypedAn
     return valid.includes(index) ? index : null;
   };
   const typed = (): TypedAnswer | null => prompt.custom_option_index !== null ? { custom_text: value } : null;
+  // a Codex queued question takes an answer of several lines as it is; a row's name is one line, and
+  // matching it after line breaks were read as spaces would send an option for what was typed
+  if (prompt.agent === "codex" && prompt.queued !== undefined && value.includes("\n")) return typed();
   const words = promptWords(prompt);
   /** `literal`: only a row's own name counts, not words that merely look like one (a typed row number, which `1` beside rows `I` and `l` still is) */
   const nameOf = (said: string, literal = false): number | null | undefined => {
