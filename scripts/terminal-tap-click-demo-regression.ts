@@ -18,6 +18,9 @@ function installTapFixture(): void {
   const fetch = window.fetch.bind(window);
   window.fetch = Object.assign((input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+    if (url.pathname.endsWith("/pane/read") && url.searchParams.get("source") === "recent_unwrapped") {
+      return Promise.resolve(Response.json({ read: { pane_id: url.searchParams.get("pane_id"), text: "COPY-HIT\n" + "row\n".repeat(100) + "COPY-HIT" } }));
+    }
     if (!url.pathname.endsWith("/pane/scroll")) return fetch(input, init);
     if (init?.method === "POST" && typeof init.body === "string") state.offset = (JSON.parse(init.body) as { offset_from_bottom: number }).offset_from_bottom;
     return Promise.resolve(Response.json({ scroll: { offset_from_bottom: state.offset, max_offset_from_bottom: 80, viewport_rows: 20 } }));
@@ -143,6 +146,14 @@ await withDemoBrowser({ tempPrefix: "terminal-tap-click-demo-", afterTransport: 
       const before = await page.evaluate(() => window.tapFixture.inputs.length);
       await read.tap();
       const exit = page.getByRole("button", { name: "Exit reading mode" });
+      await exit.waitFor();
+      await page.getByRole("button", { name: "Read a copy" }).tap();
+      const copy = page.getByRole("dialog", { name: "Read a copy" });
+      await copy.getByRole("searchbox").fill("COPY-HIT");
+      await copy.getByRole("button", { name: "Next match" }).tap();
+      assert.equal(await copy.getByRole("status").innerText(), "2 of 2");
+      assert.ok(await copy.locator(".terminal-select-body").evaluate(body => body.scrollTop > 0));
+      await copy.getByRole("button", { name: "Done" }).tap();
       await exit.waitFor();
       assert.equal(await draft.count(), 0);
       assert.equal(await page.evaluate(() => window.tapFixture.offset), 0);

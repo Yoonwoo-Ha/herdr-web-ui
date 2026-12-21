@@ -6,12 +6,16 @@
  * Register and fixed terms follow ../i18n.ko.ts; a key another feature also uses goes there.
  */
 export const TERMINAL_KO: Record<string, string> = {
+  "Could not read the terminal output.": "터미널 출력을 읽지 못했습니다.",
+  "Up to 2,000 recent lines. Searching or scrolling this copy leaves other screens in place.": "최근 출력 최대 2,000줄입니다. 이 사본에서 검색하거나 스크롤해도 다른 기기의 화면은 그대로입니다.",
+  "Read a copy": "사본 읽기",
   "Paste text with line breaks?": "줄바꿈이 포함된 텍스트를 붙여넣을까요?",
   "Each line break can run a command in this terminal.": "이 터미널에서는 줄바꿈마다 명령이 실행될 수 있습니다.",
   "Not pasted. Remove control characters before pasting several lines.": "붙여넣지 않았습니다. 여러 줄을 붙여넣기 전에 제어 문자를 지워 주세요.",
   "Searching…": "검색 중…",
   "Pane changed. Search again.": "패널 내용이 변경되었습니다. 다시 검색하세요.",
   "Search moves the pane for every client.": "검색하면 연결된 모든 클라이언트의 패널 화면이 이동합니다.",
+  "Search the output loaded on this device. Only your view moves.": "이 기기에 불러온 터미널 출력에서 검색합니다. 이 기기의 화면만 이동합니다.",
   "This terminal could not be drawn. Reload the page to try again.": "이 터미널을 그릴 수 없습니다. 페이지를 새로 고쳐 다시 시도하세요.",
   "Waiting for terminal input…": "터미널 입력 준비 중…",
   "Holding keys until the terminal is ready…": "터미널이 준비될 때까지 입력을 보관하는 중…",

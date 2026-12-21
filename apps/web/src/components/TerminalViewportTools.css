@@ -1,6 +1,7 @@
 .terminal-viewport-tools { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .terminal-find-hit {
   position: absolute;
+  translate: 0 var(--find-offset, 0px);
   border-radius: var(--space-half);
   background: color-mix(in srgb, var(--accent) 24%, transparent);
   pointer-events: none;

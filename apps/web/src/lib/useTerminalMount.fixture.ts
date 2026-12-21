@@ -6,7 +6,7 @@
 import { TestClock } from "../../../../packages/protocol/time.test-helpers.ts";
 import { SocketListeners } from "./socketListeners.fixture.ts";
 import { afterEach, beforeEach, spyOn } from "bun:test";
-import { act, createElement, type RefObject } from "react";
+import { act, createElement, type ReactNode, type RefObject } from "react";
 import { EMPTY_DRAFT } from "./draft.ts";
 import type { GhosttyFit, GhosttyTerminal } from "./ghostty/terminal.ts";
 import { FrameGate } from "./inputRow.ts";
@@ -419,12 +419,13 @@ export function terminalMountHarness() {
       ...options.deps,
     };
 
-    function Harness() {
+    function Harness({ children }: { children?: ReactNode }) {
       useTerminalMount(deps);
-      return null;
+      return children ?? null;
     }
 
-    await page.render(createElement(Harness));
+    const renderWith = (children: ReactNode) => page.render(createElement(Harness, null, children));
+    await renderWith(null);
     const term = termRef.current!;
     const ws = FakeSocket.all.at(-1)!;
     term.element!.style.paddingLeft = `${screenOffsetLeft}px`;
@@ -473,7 +474,7 @@ export function terminalMountHarness() {
       flushRaf();
     };
 
-    return { host, box, screen, term, ws, deps, followCursorRef, receivePty, cellW, cellH, screenOffsetLeft };
+    return { host, box, screen, term, ws, deps, followCursorRef, receivePty, cellW, cellH, screenOffsetLeft, renderWith };
   }
 
   return { mountTerminal, flushRaf, triggerResize, holdTimers, page: (): Page => page };

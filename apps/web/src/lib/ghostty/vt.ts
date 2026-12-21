@@ -21,6 +21,7 @@ import type {
   GhosttyRunCell,
   Rgb,
   ScreenPoint,
+  ScreenRange,
   WrittenColor,
 } from "../../../../../packages/ghostty-wasm/types.ts";
 
@@ -403,6 +404,14 @@ export class GhosttyVt {
   setScrollback(bytes: number): void {
     this.engine.setScrollbackBytes(bytes);
     this.scrollback = bytes === 0 ? 0 : Number.POSITIVE_INFINITY;
+  }
+
+  /** Matches in kept rows, newest first. Leave the viewport and the user's selection alone. */
+  search(query: string): ScreenRange[] {
+    const matches = this.engine.search(query);
+    this.engine.search("");
+    // Ghostty folds ASCII letters. As on herdr, a capital in the query asks for exact case.
+    return /[A-Z]/.test(query) ? matches.filter(range => this.engine.textOf(range) === query.trimEnd()) : matches;
   }
 
   scrollFromBottom(rowsAboveBottom: number): void {

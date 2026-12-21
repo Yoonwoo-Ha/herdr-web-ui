@@ -35,7 +35,7 @@ import "./TerminalInput.css";
 import { TerminalInput, type TerminalInputHandle } from "./TerminalInput.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { FindBar } from "./FindBar.tsx";
-import { TerminalSelectOverlay } from "./TerminalSelectOverlay.tsx";
+import { TerminalSelectOverlay, TerminalHistorySnapshot } from "./TerminalSelectOverlay.tsx";
 import { TerminalViewportTools, type TerminalSearchState } from "./TerminalViewportTools.tsx";
 import { PanePlaceholder, PaneTerminalBanners } from "./PaneTerminalBanners.tsx";
 import { TerminalSelectionHandles, TerminalSelectionRow } from "./TerminalSelectionParts.tsx";
@@ -751,6 +751,9 @@ export function PaneTerminal({
   const [readingPane, setReadingPane] = useState<string | null>(null);
   if (readingPane !== null && readingPane !== readTarget) setReadingPane(null);
   const reading = readingPane !== null && readingPane === readTarget;
+  const [snapshotFor, setSnapshotFor] = useState<string | null>(null);
+  const canReadSnapshot = reading && !terminalHistory && !secretActive && connected && outputReady && !unsupported && !held && !released;
+  if (snapshotFor !== null && (!canReadSnapshot || snapshotFor !== readTarget)) setSnapshotFor(null);
   const canPaste = !reading && active && presented && shown && keyboardControlUsable && !follow && !unsupported
     && !released && !secretActive && !linePasting && !lineComposing && nativeSelectText === null;
   const canReviewPaste = canPaste && coarse && !chatView;
@@ -985,7 +988,7 @@ export function PaneTerminal({
         peek={peek} autoPeek={autoPeek} onEndPeek={onEndPeek} onOpenTerminal={onOpenTerminal} clipboardNote={clipboardNote} pendingCopy={activePendingCopy}
         selectionRow={touchHandles === null && selectionRow}>
         {findBarShown && (
-          <FindBar key={paneId} paneId={paneId} viewportIntent={viewportIntent} onResult={setSearchState} activePane={active} focusRequest={findRequest} disabled={!connected || held || ended || released || !outputReady}
+          <FindBar key={JSON.stringify([paneId, terminalId, terminalHistory])} paneId={paneId} localTerminal={terminalHistory ? terminal : undefined} viewportIntent={viewportIntent} onResult={setSearchState} activePane={active} focusRequest={findRequest} disabled={!connected || held || ended || released || !outputReady}
             onClose={() => { setFindOpen(false); if (activeRef.current && !coarse) termRef.current?.focus(); }} />
         )}
       </PaneTerminalBanners>
@@ -1012,7 +1015,7 @@ export function PaneTerminal({
         <span className="terminal-font-size" ref={pinchBadgeRef} hidden aria-hidden="true" />
         <span className="visually-hidden" ref={pinchStatusRef} aria-live="polite" />
         {paneId !== null && <TerminalViewportTools key={paneId} viewportIntent={viewportIntent} terminal={terminal} paneId={paneId}
-          pageScroll={chatView ? undefined : pageScroll}
+          localHistory={terminalHistory} pageScroll={chatView ? undefined : pageScroll}
           lineScroll={chatView ? undefined : lineScroll} emptyHistoryRef={emptyHistoryRef}
           {...(!reading && { onApplicationPage: sendApplicationPage, onApplicationWheel: sendApplicationWheel })}
           enabled={presented && connected && outputReady && !chatView && !held && !ended && !released && !unsupported}
@@ -1161,7 +1164,10 @@ export function PaneTerminal({
         {secretInput ?? (!chatView && lineSlot && !secretActive && <TerminalInput key={paneId} ref={lineRef} active={active} owner={paneStorageId(machineId, paneId)} onComposing={setLineComposing} secretUp={secretUp} connected={connected && !held} onSend={sendLine} onEnter={pressEnter} onInsert={insertLine} pasteTarget={pasteTarget} onPasting={setLinePasting} onDictating={setDictating} uploadFile={uploadImage} attach={settings.terminalAttachButton} onFocus={reassertGrid} keyboardHeld={keyboardHeld}
           {...(foldKeys ? { keyControls: <LineKeysButton open={keysOpen} onToggle={() => setKeysOpen((open) => !open)} /> } : {})} />)}
       </div>}
-      {reading && <div className="flex shrink-0 justify-center bg-panel border-t border-border p-[var(--space-1)] pb-[max(var(--space-1),env(safe-area-inset-bottom))]">
+      {snapshotFor !== null && canReadSnapshot && paneId !== null &&
+        <TerminalHistorySnapshot key={snapshotFor} paneId={paneId} onClose={() => setSnapshotFor(null)} />}
+      {reading && <div className="flex shrink-0 justify-center gap-2 bg-panel border-t border-border p-[var(--space-1)] pb-[max(var(--space-1),env(safe-area-inset-bottom))]">
+        {canReadSnapshot && <button type="button" className="btn min-h-[var(--touch-target)]" onClick={() => setSnapshotFor(readTarget)}>{t("Read a copy")}</button>}
         <button type="button" className="btn min-h-[var(--touch-target)]" onClick={() => setReadingPane(null)}>{t("Exit reading mode")}</button>
       </div>}
       {terminalKeyBarShown && <KeyBar {...(readTarget !== null && !secretActive && { onRead: startReading })} disabled={nativeSelectText !== null || !connected || !inputReady || held || ended || viewOnly} onKey={pressKey}

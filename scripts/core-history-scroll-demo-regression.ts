@@ -221,6 +221,26 @@ await withDemoBrowser({ tempPrefix: "herdr-core-history-demo-", afterTransport: 
       assert.ok(second > 150, `a swipe during the last one's glide scrolls the history (it moved ${second}px from ${touchedAt})`);
       assert.equal(await input.evaluate((node) => document.activeElement === node), true, "a swipe that stops a glide keeps the input's focus (a hardware keyboard types on)");
       console.log(`PASS a second swipe during a glide scrolls ${second}px`);
+
+      // The demo advertises terminal-history over the socket, without changing its roster identity.
+      await page.locator(".pane-frame.is-current .terminal-jump-bottom").tap();
+      await atBottom(page);
+      const before = (await inputs(page)).length;
+      await page.keyboard.press("ControlOrMeta+Shift+F");
+      const find = page.getByRole("searchbox", { name: "Find in terminal" });
+      await find.fill("HIST-01");
+      await page.getByRole("button", { name: "Previous match" }).tap();
+      await page.locator(".find-bar-count", { hasText: "10 of 10" }).waitFor();
+      await page.locator(".terminal-find-hit.is-current").waitFor();
+      assert.ok((await drawn(page)).some(row => row.includes("HIST-019")), "the phone shows the older matching row");
+      await page.getByRole("button", { name: "Next match" }).tap();
+      await page.locator(".find-bar-count", { hasText: "1 of 10" }).waitFor();
+      assert.ok((await drawn(page)).some(row => row.includes("HIST-010")), "Next wraps to the first match");
+      await page.getByRole("button", { name: "Close search" }).tap();
+      await page.locator(".pane-frame.is-current .terminal-jump-bottom").tap();
+      await atBottom(page);
+      assert.equal((await inputs(page)).length, before, "search and jump send nothing to the terminal");
+      console.log("PASS core: a phone finds older output, wraps and jumps back locally");
     } finally {
       await context.close();
     }

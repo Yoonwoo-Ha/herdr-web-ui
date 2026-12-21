@@ -216,7 +216,8 @@ export function createMouseSelection(m: TerminalMount) {
       said: pane && agentRef.current ? readSaid(pane) : null,
     };
     drag = d;
-    if (!pane || !navigator.clipboard || observeRef.current) return;
+    // Local selection already spans the kept rows, including a drag beyond the viewport.
+    if (!pane || !navigator.clipboard || observeRef.current || socketRef.current?.hasTerminalHistory()) return;
     void fetchPaneScroll(pane, machineId).then((scroll) => {
       if (!scroll || drag !== d || d.scrolled) return;
       d.offset = d.sentOffset = scroll.offset_from_bottom;

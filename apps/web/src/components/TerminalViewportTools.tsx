@@ -9,6 +9,7 @@ import { useT } from "../lib/i18n.ts";
 import { PAGE_OVERLAP_ROWS, pageScrollDistance } from "../lib/pageScroll.ts";
 import { SCROLL_POLL_BUSY_MS, SCROLL_POLL_SETTLE_MS, scrollPollDelay, validScroll, visibleFindRects, type FindCellRect } from "../lib/terminalViewport.ts";
 import { GHOSTTY_VIEW_EVENT, VIEW_MOVED_EVENT, ghosttyRowsAbove } from "../lib/ghostty/viewMoved.ts";
+import { localFindRects } from "../lib/paneFind.ts";
 import { viewRows } from "../lib/terminalScreen.ts";
 import "./TerminalViewportTools.css";
 
@@ -17,6 +18,7 @@ interface Box { left: number; top: number; width: number; height: number; cols: 
 interface Props {
   viewportIntent: ViewportIntentGate;
   terminal: GhosttyTerminal | null;
+  localHistory?: boolean;
   paneId: string;
   pageScroll?: { current: ((direction: -1 | 1) => void) | null } | undefined;
   emptyHistoryRef?: { current: boolean };
@@ -30,7 +32,6 @@ interface Props {
   onError(message: string): void;
 }
 
-/** UI over the attach stream. History belongs to herdr; xterm still has zero scrollback. */
 const HELD_PAGE_MS = 1000;
 const HELD_PAGE_RETURN_MS = 3 * HELD_PAGE_MS;
 
@@ -46,7 +47,7 @@ function claimTouchStart(node: HTMLButtonElement | null): (() => void) | undefin
   return () => node.removeEventListener("touchstart", claim);
 }
 
-export function TerminalViewportTools({ viewportIntent, terminal, paneId, pageScroll, lineScroll, emptyHistoryRef, onApplicationPage, onApplicationWheel, enabled, interactive, search, onError }: Props) {
+export function TerminalViewportTools({ viewportIntent, terminal, localHistory = false, paneId, pageScroll, lineScroll, emptyHistoryRef, onApplicationPage, onApplicationWheel, enabled, interactive, search, onError }: Props) {
   const t = useT();
   const api = useMachineApi();
   const layer = useRef<HTMLDivElement>(null);
@@ -54,7 +55,7 @@ export function TerminalViewportTools({ viewportIntent, terminal, paneId, pageSc
   // read up in the history xterm keeps itself (a herdr-core server's `terminal-history`): herdr's metrics never see it
   const [localBack, setLocalBack] = useState(false);
   const scrollRef = useRef(scroll); scrollRef.current = scroll;
-  const emptyHistory = enabled && interactive && validScroll(scroll) && scroll.max_offset_from_bottom === 0;
+  const emptyHistory = !localHistory && enabled && interactive && validScroll(scroll) && scroll.max_offset_from_bottom === 0;
   useLayoutEffect(() => {
     if (!emptyHistoryRef || !emptyHistory) return;
     emptyHistoryRef.current = true;
@@ -71,7 +72,7 @@ export function TerminalViewportTools({ viewportIntent, terminal, paneId, pageSc
   const dropTouchRef = useRef<() => void>(() => {});
   // Old bridges ignore unknown request fields and would scroll on an automatic search.
   // Only a new explicit result advertises the no-jump range response contract.
-  const query = interactive && search && Array.isArray(search.result.matches) && search.result.scroll !== undefined ? search.query : "";
+  const query = !localHistory && interactive && search && Array.isArray(search.result.matches) && search.result.scroll !== undefined ? search.query : "";
 
   useEffect(() => {
     if (!terminal || !enabled) { setScroll(null); setLocalBack(false); setHits([]); previewRef.current = null; if (pageScroll) pageScroll.current = null; if (lineScroll) lineScroll.current = null; return; }
@@ -104,7 +105,18 @@ export function TerminalViewportTools({ viewportIntent, terminal, paneId, pageSc
     let lastKey = "";
     const showing = () => document.visibilityState !== "hidden" && !!terminal.element?.getClientRects().length
       && getComputedStyle(terminal.element).visibility !== "hidden";
-    const clearHits = () => { data = null; lastKey = ""; setHits((old) => old.length ? [] : old); };
+    // Echoes repaint on every key. Skip React updates when neither the jump button nor
+    // the search overlay changed, including the common case with no search open.
+    let wasBack: boolean | undefined;
+    const showBack = (back: boolean) => {
+      if (back !== wasBack) { wasBack = back; setLocalBack(back); }
+    };
+    const clearHits = () => {
+      data = null;
+      if (lastKey === "[]") return;
+      lastKey = "[]";
+      setHits((old) => old.length ? [] : old);
+    };
     const screen = terminal.element?.querySelector<HTMLElement>(".xterm-screen") ?? null;
     // the rows drawn: libghostty's while it holds the screen
     const rows = () => viewRows(terminal);
@@ -124,6 +136,14 @@ export function TerminalViewportTools({ viewportIntent, terminal, paneId, pageSc
     const paintHits = () => {
       if (!alive) return;
       const active = searchRef.current;
+      if (localHistory && active && showing()) {
+        // Fractional scroll offsets can change without crossing into another row.
+        layer.current?.style.setProperty("--find-offset", `${terminal.scrollOffsetPixels}px`);
+        const rectangles = localFindRects(terminal, active.result);
+        const key = JSON.stringify(rectangles);
+        if (key !== lastKey) { lastKey = key; setHits(rectangles); }
+        return;
+      }
       if (!active || !data) {
         if (lastKey !== "[]") { lastKey = "[]"; setHits((old) => old.length ? [] : old); }
         return;
@@ -142,6 +162,54 @@ export function TerminalViewportTools({ viewportIntent, terminal, paneId, pageSc
       if (key !== lastKey) { lastKey = key; setHits((old) => old.length === 0 && rectangles.length === 0 ? old : rectangles); }
     };
     const paint = () => { paintBox(); paintHits(); };
+    if (localHistory) {
+      // The attach carries this viewer's history. Read the current viewport for each gesture, even
+      // while a native touch fling is in progress. No shared viewport reads or writes.
+      setScroll(null);
+      const update = () => {
+        const above = ghosttyRowsAbove(terminal);
+        if (above === null) {
+          const buffer = viewRows(terminal);
+          showBack(buffer.viewportY < buffer.baseY);
+        } else showBack(above > 0);
+        paintHits();
+      };
+      const mayScroll = () => alive && interactive && !viewportIntent.isSearching() && showing();
+      const page = (direction: -1 | 1) => {
+        if (!mayScroll()) return;
+        if (terminal.isAlternate) onApplicationPage?.(direction);
+        else terminal.scrollLines(direction * pageScrollDistance(terminal.rows, 1, PAGE_OVERLAP_ROWS));
+      };
+      const lines = (amount: number) => {
+        if (mayScroll() && !terminal.isAlternate) terminal.scrollLines(-amount);
+      };
+      if (pageScroll) pageScroll.current = page;
+      if (lineScroll) lineScroll.current = lines;
+      const native = screen?.querySelector(".ghostty-text");
+      native?.addEventListener("scroll", paintHits, { passive: true });
+      const scrolled = terminal.onScroll(update);
+      const rendered = terminal.onRender(update);
+      const resized = terminal.onResize(paint);
+      const observer = new ResizeObserver(paint);
+      if (layer.current?.parentElement) observer.observe(layer.current.parentElement);
+      if (screen) observer.observe(screen);
+      mount?.addEventListener("scroll", paint, { passive: true });
+      document.addEventListener("visibilitychange", paint);
+      refreshRef.current = paint;
+      paintBox();
+      update();
+      return () => {
+        alive = false;
+        if (pageScroll?.current === page) pageScroll.current = null;
+        if (lineScroll?.current === lines) lineScroll.current = null;
+        scrolled.dispose(); rendered.dispose(); resized.dispose(); observer.disconnect();
+        native?.removeEventListener("scroll", paintHits);
+        layer.current?.style.removeProperty("--find-offset");
+        mount?.removeEventListener("scroll", paint);
+        document.removeEventListener("visibilitychange", paint);
+        refreshRef.current = () => {};
+      };
+    }
     const schedule = (delay = 250) => {
       if (!alive || document.visibilityState === "hidden") return;
       const due = Date.now() + delay;
@@ -324,7 +392,7 @@ export function TerminalViewportTools({ viewportIntent, terminal, paneId, pageSc
       // the view is libghostty's (terminal.ts): the rows it sits above the bottom, or its buffer's own position when
       // no view is registered
       const rowsAbove = ghosttyRowsAbove(terminal);
-      setLocalBack(rowsAbove === null ? terminal.buffer.active.viewportY < terminal.buffer.active.baseY : rowsAbove > 0);
+      showBack(rowsAbove === null ? terminal.buffer.active.viewportY < terminal.buffer.active.baseY : rowsAbove > 0);
     };
     const scrolled = terminal.onScroll(readLocal);
     terminal.element?.addEventListener(GHOSTTY_VIEW_EVENT, readLocal);
@@ -373,7 +441,7 @@ export function TerminalViewportTools({ viewportIntent, terminal, paneId, pageSc
       document.removeEventListener("visibilitychange", visibility);
       refreshRef.current = () => {}; writeRef.current = () => {}; dropTouchRef.current = () => {};
     };
-  }, [terminal, paneId, enabled, interactive, query, api, t, viewportIntent, pageScroll, lineScroll, onApplicationPage, onApplicationWheel]);
+  }, [terminal, localHistory, paneId, enabled, interactive, query, api, t, viewportIntent, pageScroll, lineScroll, onApplicationPage, onApplicationWheel]);
 
   useEffect(() => { refreshRef.current(); }, [search?.result]);
   return <div ref={layer} className="terminal-viewport-tools" aria-hidden={!enabled || undefined}>

@@ -6,12 +6,16 @@
  * Register and fixed terms follow ../i18n.ja.ts; a key another feature also uses goes there.
  */
 export const TERMINAL_JA: Record<string, string> = {
+  "Could not read the terminal output.": "ターミナルの出力を読み取れませんでした。",
+  "Up to 2,000 recent lines. Searching or scrolling this copy leaves other screens in place.": "直近の最大2,000行です。検索やスクロールはほかの画面に影響しません。",
+  "Read a copy": "コピーを読む",
   "Paste text with line breaks?": "改行を含むテキストを貼り付けますか？",
   "Each line break can run a command in this terminal.": "このターミナルでは、改行ごとにコマンドが実行される可能性があります。",
   "Not pasted. Remove control characters before pasting several lines.": "貼り付けませんでした。複数行を貼り付ける前に制御文字を削除してください。",
   "Searching…": "検索中…",
   "Pane changed. Search again.": "ペインの内容が変わりました。再検索してください。",
   "Search moves the pane for every client.": "検索すると接続中の全クライアントのペイン画面が移動します。",
+  "Search the output loaded on this device. Only your view moves.": "この端末に読み込んだ出力を検索します。移動するのはこの端末の表示だけです。",
   "This terminal could not be drawn. Reload the page to try again.": "このターミナルを描画できませんでした。ページを再読み込みしてもう一度お試しください。",
   "Waiting for terminal input…": "端末の入力準備中…",
   "Holding keys until the terminal is ready…": "端末の準備ができるまで入力を保持しています…",

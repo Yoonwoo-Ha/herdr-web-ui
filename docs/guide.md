@@ -306,7 +306,7 @@ left ([#2314](https://github.com/ovis-sh/ovis/issues/2314)): check the Terminal 
 | **Follow the plan** | A supported todo-tool call folds into the turn's work block like any tool: it reads as the done count or the step it took, and opened, as the whole list by phase. |
 | **Drop into the real terminal** | libghostty on the live pane: full-screen TUIs, raw keys and herdr's scrollback, shared with your own herdr TUI. Drag to select and it is copied on release, unless herdr's `[ui] copy_on_select` is off; Ctrl+C copies a selection instead of interrupting. In an OpenCode pane hold Shift (Option on a Mac) to select in Ovis rather than in OpenCode. **Quote in message**, shown while text is selected, adds the selection to that pane's chat draft. |
 | **Type a password** | When the last visible line is a familiar password, SSH passphrase or PIN request, both views show a **Password or PIN** field. It hides what you type, sends it straight to the terminal with Enter, and never keeps it in the message queue, drafts or chat history. **Cancel** sends Ctrl+C. It knows a narrow list of English prompts. |
-| **Search** | **Search conversation**, from the pane's menu or the command palette, finds a word in what you wrote and in the agent's answers. **More → Find in terminal** or Mod+Shift+F searches herdr's history, and moves the same viewport in every attached client. |
+| **Search** | **Search conversation**, from the pane's menu or the command palette, finds a word in what you wrote and in the agent's answers. **More → Find in terminal** or Mod+Shift+F searches the terminal. On herdr-core it searches the output loaded on your device and moves only your view. On herdr TUI it moves the shared viewport. |
 | **Jump across PCs** | The command palette (Mod+Shift+K) searches all connected PCs at once by PC, workspace, branch, tab, pane title or agent kind, finds Settings pages and actions by related words (try `theme`), and browses folders from a path such as `~/`. |
 | **See each PC's load** | The status bar shows the selected PC's CPU, memory and fullest disk; click it for details. Turn it off in **Settings → PCs & devices → More settings → PC load in the status bar**. |
 | **Answer prompts** | Approval, question and plan menus become cards. Tap an option, or type its number in the composer. The server checks that the menu is still current before answering. |
@@ -883,11 +883,16 @@ the automatic choice stays on herdr. The desktop app always serves its own bundl
 Settings cannot switch it: to see herdr TUI's terminals, install Ovis with the one-line installer
 instead.
 
+On a phone using herdr, choose **Reading mode → Read a copy** to search, select and scroll
+up to 2,000 recent lines without moving another viewer. Use **Refresh** for newer output.
+See [what moves to herdr-core](runtime-move.md) before choosing a runtime.
+
 **Moving everything to herdr-core.** On a Linux or macOS PC where Ovis serves herdr's TUI through
 its own launcher and no Herdr app is installed, **Settings → Runtime** offers **Move everything to
 herdr-core**. It shows its plan first, then rebuilds every workspace, tab, split and pane name on
-herdr-core; agents reopen on their own conversation and shells in the same folder. It waits while an
-agent works or a shell runs a command; scrollback and programs running in a shell do not move, and
+herdr-core. Check which agents can resume and confirm any fresh starts. Shells open in the same
+folder when it still exists. The move waits while an agent works or a shell runs a command.
+Scrollback and programs running in a shell stay behind, and
 herdr itself is never closed. Without herdr-core, it installs herdr-core 0.1.23 into `~/.local/bin`
 first (checked against a pinned checksum, no sudo). [Moving herdr's session to
 herdr-core](runtime-move.md) has the details.
@@ -906,8 +911,11 @@ See [INSTALL.md](../INSTALL.md#2-choose-the-install-method).
   with nothing else running in front of it. On Windows an argument the shell would change is
   refused before anything is typed, and where PowerShell's execution policy blocks scripts (the
   Windows default) an agent installed with npm fails to start, and the pane says why.
-- **Status and alerts:** an agent's status is what it reports to herdr-core, so an agent that
-  reports none shows no status.
+  If Ovis created the pane but could not confirm a start or resume, choose **Open Terminal**
+  to check the program in that pane before trying again.
+- **Status and alerts:** Ovis uses the agent's reports and, where available, verified prompts
+  and session activity. An agent without a known state stays visible under **Status unknown**
+  when grouped by state. Open Terminal to check on it.
 - **Pins and read finishes** are shared with the Herdr app, through herdr-core's terminal labels.
 - **Terminal:** the terminal takes the size of the viewer that last typed in it or resized it, and
   the browser keeps the scrollback, 10 MB of it for each terminal unless Settings > Terminal >
@@ -921,8 +929,12 @@ See [INSTALL.md](../INSTALL.md#2-choose-the-install-method).
 - **Layout:** on a herdr-core no Herdr app arranges, Ovis keeps the layout itself
   ([its format](herdr-core-layout.md)); where the Herdr app arranges it, Ovis shows the app's
   layout and hides the actions that would change it.
-- **Not on herdr-core:** search in a pane, scrolling or selecting the history through the
-  scroll buttons beside it, plugins and worktrees.
+- **Find in terminal** searches the current screen and the history loaded on this device.
+  Use the arrows to go between matches. Swipe to scroll, then long-press and drag the
+  selection handles to copy or quote text. Other viewers keep their own position.
+  A full-screen program on the alternate screen has only its current screen to search.
+- **Plugins:** herdr plugin actions require the herdr TUI runtime.
+- **Worktrees:** Ovis can manage worktrees when it owns the local core's layout.
 - **Other machines:** each machine the core reaches (`hc machine add vps`, or added in the Herdr
   app) is a PC of its own in the sidebar, reached through this PC's core with nothing of Ovis
   installed on it. Its files are read there, as its user; diffs, git, file search and editing are

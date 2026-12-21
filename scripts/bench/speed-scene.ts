@@ -113,12 +113,13 @@ export const tabSwitch: Action = (scene) => Promise.resolve({
 });
 
 /** One key typed at the prompt: from its keydown until the frame that draws the shell's own echo. */
-export const typingEcho: Action = async (scene) => {
-  const { page } = scene;
+export const typingEcho: Action = ({ page, runs }) => echoSampler(page, runs);
+
+export async function echoSampler(page: Page, runs: number): Promise<Sampler> {
   await page.locator(".pane-frame.is-current .pane-terminal").click();
   let typed = "";
   return {
-    rounds: WARMUP + scene.runs, warmup: WARMUP,
+    rounds: WARMUP + runs, warmup: WARMUP,
     async sample(round) {
       if (typed.length >= 16) {
         await page.keyboard.press("Control+U");
@@ -141,7 +142,7 @@ export const typingEcho: Action = async (scene) => {
       await atLine(page, A);
     },
   };
-};
+}
 
 /** The pane's address opened in a new page: from navigation start until the frame that draws its prompt. */
 export const coldPaint: Action = (scene) => Promise.resolve({

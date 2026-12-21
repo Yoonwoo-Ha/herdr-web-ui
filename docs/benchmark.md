@@ -17,6 +17,15 @@ and 4 that the machine was busier than the `--max-load` the run was given.
 It is a measuring stick, not a gate: nothing in CI runs it yet. [What is stable enough to gate](#noise-and-the-baseline)
 is marked from recorded noise.
 
+## Compare typing on both runtimes
+
+Run `bun run check run --build bun scripts/bench/runtime-echo.ts` with both herdr and hc
+installed. It opens isolated terminals and uses the same Chromium DOM renderer and echo
+sampler for both. Predictive echo is off. The result gives the median and p95 in milliseconds
+from keydown to a frame showing Bash’s own echo, after five warmups and 50 measured keys
+per runtime. The two runs are sequential. Repeat on an idle machine before interpreting a
+difference near a single frame. Network and phone keyboard delays need separate measurements.
+
 ## What it measures
 
 The definition lives in code, in [scripts/bench/definition.ts](../scripts/bench/definition.ts): each metric's
