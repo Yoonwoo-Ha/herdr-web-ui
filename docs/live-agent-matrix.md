@@ -47,7 +47,11 @@ own status command whether it is signed in. It contacts no host and starts no ag
   asks first ends `start`, `assign` and `report` with `waiting_for_person`. Leave other shell
   commands on ask. For an agent that never asks, `approval` is `unsupported` (`approvals_never_asked`).
   The runner reads that from Codex's and Claude Code's settings, or sees the command run unasked.
-- For Codex, add `thread-id` to its status line. The disposable host does not edit `config.toml`.
+- For Codex on herdr-core, run the matrix with `OVIS_CODEX_SHELL=1` and Codex 0.169.0 or later, below
+  0.179.1. The disposable host passes that setting on. Without it, or with another version, Ovis cannot
+  confirm a Codex conversation, so no Codex cell can pass. A `thread-id` in the status line does not help.
+- On Herdr 1 no Codex cell can pass: Codex reports its conversation there only with its first prompt, and a
+  task needs the conversation before it sends one.
 - For Pi, run `bun scripts/install-pi-integration.ts`. Without the extension the host cannot
   confirm a Pi conversation, so its cells are `unsupported`. Pi asks before each shell command, its
   report included, so its `start`, `assign` and `report` cells need `--attended`.
@@ -83,6 +87,8 @@ Each cell prints one JSON line with `agent`, `scenario`, `runtime`, `result`, `o
 | `fail` | `false` | Something it checks was wrong, or its workspace could not be closed (`workspace_left`) |
 | `unsupported` | `null` | This agent cannot do this on this PC |
 | `unproven` | `null` | The cell could not see what it had to: no readable card (`card_unreadable`), neither proof after a restart (`replay_unproven`), or a prompt that went before the first cancel arrived (`cancel_before_delivery_not_reached`) |
+
+A task that is held before its prompt goes ends its cell with the task's own `reason`.
 
 The last line holds the counts and the whole table.
 

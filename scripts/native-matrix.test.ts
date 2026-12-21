@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { join } from "node:path";
 import { tempFolders } from "../packages/protocol/fs-test-helpers.ts";
 import { OvisError, type LiveSession, type NativeTask, type TaskAgent } from "../packages/sdk/core.ts";
-import { folderProblem, hostEnv, neverAsks, signInGap, startRuntime } from "./native-matrix-host.ts";
+import { codexOptIns, folderProblem, hostEnv, neverAsks, signInGap, startRuntime } from "./native-matrix-host.ts";
 import { planCells, runTaskMatrix, SCENARIOS, type MatrixClient, type MatrixHost, type Runtime, type TaskMatrixPorts } from "./native-matrix.ts";
 
 const folder = tempFolders("matrix-");
@@ -26,6 +26,7 @@ function fakeHost(events: string[], fault: string): MatrixHost {
   const remembered = new Map<string, string>();
   let made = 0;
   let restarted = false;
+  let closedTab: string | undefined;
   const update = (id: string, patch: Partial<NativeTask>): NativeTask => {
     const at = tasks.findIndex(task => task.id === id);
     if (at < 0) throw new OvisError({ kind: "not_found", code: "task_missing", message: SECRET });
@@ -44,6 +45,7 @@ function fakeHost(events: string[], fault: string): MatrixHost {
     const prompt = prompts.get(id)!;
     if (task.state !== "opening" && task.state !== "working") return task;
     if (fault === "trust") return update(id, { state: "needs_terminal", reason: "task_folder_trust" });
+    if (fault === "held") return update(id, { state: "sent", delegationId: "d-" + id, waiting: true, reason: "codex_target_off" });
     if (fault === "slow_start") return update(id, { state: "needs_terminal", reason: "task_target_unconfirmed" });
     if (fault === "secret") return update(id, { state: "needs_terminal", reason: "Bearer " + SECRET });
     const live = { state: "working" as const, delegationId: "d-" + id };
@@ -84,7 +86,7 @@ function fakeHost(events: string[], fault: string): MatrixHost {
   const client: MatrixClient = {
     terminals: { list: async () => {
       if (fault === "dirty") return [{ pane_id: "theirs", workspace_id: "theirs" }] as never;
-      return panes.map(row => ({ pane_id: row.id, workspace_id: row.workspace })) as never;
+      return panes.filter(row => row.id !== closedTab).map(row => ({ pane_id: row.id, workspace_id: row.workspace })) as never;
     } },
     workspaces: {
       async create(options) {
@@ -121,7 +123,7 @@ function fakeHost(events: string[], fault: string): MatrixHost {
           if (fault === "card_error") throw new OvisError({ kind: "internal", code: "unavailable", message: SECRET });
           const command = /touch '[^']+'/.exec(prompts.get(tasks.find(task => task.to === id)!.id)!)?.[0] ?? "";
           // a task that needs the terminal was never delivered, so no card can be about its command
-          if (fault === "no_card" || tasks.find(task => task.to === id)!.state === "needs_terminal") return { prompt: null };
+          if (fault === "no_card" || fault === "held" || tasks.find(task => task.to === id)!.state === "needs_terminal") return { prompt: null };
           // the terminal wraps the path inside its box
           const body = fault === "other_card" || fault === "blind_card" ? "Which colour?" : "Command: $ " + command.replace("approval-", "appro │\n│ val-");
           return { prompt: { id: "c", agent: "codex", kind: "approval", title: "Permission required", question: "Run it?", body, options: [],
@@ -148,6 +150,7 @@ function fakeHost(events: string[], fault: string): MatrixHost {
         const task = update(id, {});
         expect(by).toBe(task.from);
         if (task.state === "opening" && fault.startsWith("early")) {
+          if (fault === "early_worker_gone") closedTab = task.to;
           return update(id, { state: fault === "early_failed" ? "failed" : "released", ...(fault !== "early_no_record" && { delegationId: "d-" + id }) });
         }
         return update(id, { state: task.state === "opening" ? "cancelled" : fault === "cancel_lies" ? "cancelled" : "released" });
@@ -171,8 +174,10 @@ async function matrix(args: string[], fault = "", options: Partial<TaskMatrixPor
   const { stop = new AbortController(), ...ports } = options;
   const rows: Row[] = [];
   const events: string[] = [];
+  let waits = 0;
   const code = await runTaskMatrix(args, {
-    gap: async () => null, neverAsks: () => false, folderProblem: () => null, runtimeInstalled: () => true, pause: () => Promise.resolve(),
+    gap: async () => null, neverAsks: () => false, folderProblem: () => null, runtimeInstalled: () => true,
+    pause: async () => { if (++waits > 200) throw new Error("too many waits"); },
     open: async (runtime: Runtime) => {
       events.push("open " + runtime);
       if (fault === "no_host") throw new Error(SECRET);
@@ -230,6 +235,8 @@ describe("a live run", () => {
       ["start", "wrong_report", "wrong_report"], ["start", "asks", "waiting_for_person"], ["start", "trust", "task_folder_trust"],
       ["assign", "forgot", "conversation_lost"], ["assign", "blocked", "waiting_for_person"], ["assign", "first_failed", "wrong_first_report"],
       ["approval", "other_card", "other_question"], ["approval", "trust", "task_folder_trust"], ["approval", "slow_start", "task_target_unconfirmed"],
+      // a task held before its prompt went: the cell gives the host's own reason, and at once
+      ...["start", "approval", "report", "cancel", "restart"].map((scenario): [string, string, string] => [scenario, "held", "codex_target_off"]),
       ["report", "wrong_artifact", "wrong_artifact"], ["cancel", "cancel_lies", "wrong_state_after_delivery"], ["cancel", "quick", "task_done"],
       ["restart", "restart_lies", "wrong_state_after_restart"], ["restart", "replays", "replayed"], ["restart", "sent_twice", "replayed"], ["restart", "unread_resent", "replayed"],
     ];
@@ -252,10 +259,11 @@ describe("a live run", () => {
 
   it("takes a prompt that went before the first cancel as unproven, and any other early state as a defect", async () => {
     const early = async (fault: string) => (await matrix(one("cancel"), fault)).cells[0];
-    expect(await Promise.all(["early_sent", "early_no_record", "early_failed"].map(early))).toEqual([
+    expect(await Promise.all(["early_sent", "early_no_record", "early_failed", "early_worker_gone"].map(early))).toEqual([
       expect.objectContaining({ result: "unproven", ok: null, reason: "cancel_before_delivery_not_reached", before: "released", after: "released" }),
       expect.objectContaining({ result: "fail", reason: "wrong_state_before_delivery", before: "released" }),
-      expect.objectContaining({ result: "fail", reason: "wrong_state_before_delivery", before: "failed" })]);
+      expect.objectContaining({ result: "fail", reason: "wrong_state_before_delivery", before: "failed" }),
+      expect.objectContaining({ result: "fail", reason: "cancel_closed_tab", before: "released" })]);
   });
 
   it("calls approval unsupported for an agent that never asks, by its settings or by what it did", async () => {
@@ -380,6 +388,8 @@ it("gives a disposable host's shells only its own address and sockets, whatever 
     expect(socket?.startsWith("/scratch/run/")).toBe(true);
   }
   expect(SCENARIOS).toHaveLength(6);
+  // the opt-ins are the host's: a worker's shell gets them from the host's own hook, never from the runner
+  expect(codexOptIns({ ...base, OVIS_CODEX_SHELL: "1" })).toEqual({ OVIS_CODEX_SHELL: "1" });
 });
 
 it("takes only an empty folder, apart from the agents' own settings", () => {

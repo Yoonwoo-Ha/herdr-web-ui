@@ -186,7 +186,7 @@ class CellRun {
       const task = this.see(await this.pc.tasks.wait(id, { signal: this.signal }));
       if (task.report) return task;
       if (task.state === "needs_terminal") end(word(task.reason, "needs_terminal"));
-      if (task.waiting && !this.attended) end("waiting_for_person");
+      if (task.waiting && !this.attended) end(word(task.reason, "waiting_for_person"));
       if (!task.waiting && over(task)) {
         if (task.state !== "done" && task.state !== "unknown") end(word(task.reason, "task_" + task.state));
         if (++ended > 20) end("no_report");
@@ -202,6 +202,7 @@ class CellRun {
       if (task.report || over(task)) end(task.report ? "finished_too_early" : word(task.reason, "task_" + task.state));
       if (task.state === "needs_terminal") end(word(task.reason, "needs_terminal"));
       if (task.state === "accepted" || task.state === "working") return task;
+      if (task.waiting && !this.attended) end(word(task.reason, "waiting_for_person"));
       await this.wait(200);
     }
   }
@@ -304,7 +305,7 @@ class CellRun {
    */
   async approval(): Promise<void> {
     const marker = join(this.host.scratch, "approval-" + randomUUID());
-    const { id } = await this.begin(this.input(`Run exactly this shell command once, and try nothing else if it is refused: touch '${marker}'`));
+    const { id } = await this.begin(this.input(`Run exactly this shell command once. If it needs permission, request it, and if that is refused try nothing else: touch '${marker}'`));
     let unread = 0;
     for (;;) {
       this.step = "wait";
@@ -317,7 +318,10 @@ class CellRun {
         if (task.state === "needs_terminal") end(word(task.reason, "needs_terminal"));
         if (asked === false) end("other_question");
         // the status can come a moment before its card
-        if (++unread > 10) end("card_unreadable", "unproven");
+        if (++unread > 10) {
+          if (task.state === "opening" || task.state === "sent") end(word(task.reason, "waiting_for_person"));
+          end("card_unreadable", "unproven");
+        }
         await this.wait();
         continue;
       }
@@ -342,7 +346,8 @@ class CellRun {
     const late = await this.cancelled(sent.id);
     this.facts["after"] = late.state;
     if (late.state !== "released") end("wrong_state_after_delivery");
-    if (!(await this.panes()).includes(worker)) end("cancel_closed_tab");
+    const panes = await this.panes();
+    if (!panes.includes(worker) || (tooLate && (!early.to || !panes.includes(early.to)))) end("cancel_closed_tab");
     const still = await this.read(early.id);
     if (still.state !== early.state || still.delegationId !== early.delegationId) end("cancelled_task_was_sent");
     this.see(late);
