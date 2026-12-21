@@ -37,7 +37,7 @@ function host(dir?: string, caller: Harness = "codex", worker: Harness = "codex"
     handoffs.set(id, handoff.catch(() => {}));
     return handoff;
   }));
-  const state = { drive: true, readOnly: false, agentStarted: true, replaceWorker: false, session: "first", runtime: "r1", creates: 0, launches: 0, bridge: false,
+  const state = { drive: true, readOnly: false, agentStarted: true, replaceWorker: false, session: "first", named: true, runtime: "r1", creates: 0, launches: 0, bridge: false,
     /** the process in front of B: its pid, its start, a bound on when it began, and whether the runtime lists it now */
     pid: 456, start: 1 as number | null, begun: null as number | null, processes: "listed" as "listed" | "shell" | "empty" | "fails", roster: true, sendResult: { sent: true } as SendResult, workspace: "w", status: "idle", background: false, failed: false, waiting: false, owner: true, cwd: process.cwd(), endGrant: () => {} };
   const orders: string[] = [];
@@ -92,7 +92,7 @@ function host(dir?: string, caller: Harness = "codex", worker: Harness = "codex"
     tab_id: "tab-" + id, agent: id === "A" ? caller : worker, agent_status: id === "B" ? state.status : "idle",
     ...(id === "B" && state.background ? { background_wait: true } : {}),
     ...(id === "B" && state.failed ? { turn_failed: true } : {}),
-    agent_session: (id === "A" ? caller : worker) !== "codex" ? null : { agent: "codex", kind: "id", value: state.session, selection: state.session, source: "ovis:codex" },
+    agent_session: (id === "A" ? caller : worker) !== "codex" || (id === "B" && !state.named) ? null : { agent: "codex", kind: "id", value: state.session, selection: state.session, source: "ovis:codex" },
   })) });
   const core = { nativeTasks, sessions, agents, delegations, passiveSnapshot, broadcastAll() {} };
   const client = createOvisClient({ transport: {
@@ -444,6 +444,56 @@ describe("native task lifecycle", () => {
     await accepted;
     expect(orders).toHaveLength(1);
     expect(await client.tasks.read(task.id)).toMatchObject({ state: "accepted", waiting: false });
+  });
+
+  // on Windows every Codex is refused for its platform before its runtime or setting is looked at
+  it.skipIf(process.platform === "win32")("ends a task at once where this host can never confirm its Codex, and says why", async () => {
+    const shell = process.env["OVIS_CODEX_SHELL"];
+    try {
+      for (const [optedIn, version, reason] of [["0", "0.179.0", "codex_target_off"], ["1", "0.168.0", "codex_version_unsupported"], ["1", "0.180.0", "codex_version_unsupported"]] as const) {
+        process.env["OVIS_CODEX_SHELL"] = optedIn;
+        spyOn(served, "capabilities").mockReturnValue(HERDR_CORE);
+        spyOn(herdr, "paneRead").mockResolvedValue({ text: `  >_ OpenAI Codex (v${version})\n\n› Ask Codex to do anything\n` } as never);
+        const { client, state, orders, created, handedOff, nativeTasks } = host();
+        state.named = false;
+        const { look, paused } = stepLooks();
+        created.resolve();
+        const task = await client.tasks.start(input);
+        await paused();
+        expect(await client.tasks.read(task.id)).toMatchObject({ state: "opening", waiting: false });
+        const now = Date.now();
+        const clock = spyOn(Date, "now").mockReturnValue(now + 11_000);
+        await look();
+        await handedOff(task.id);
+        expect(await client.tasks.read(task.id)).toMatchObject({ state: "needs_terminal", waiting: false, reason });
+        expect(orders).toEqual([]);
+        clock.mockRestore();
+        nativeTasks.stop();
+        mock.restore();
+      }
+    } finally {
+      if (shell === undefined) delete process.env["OVIS_CODEX_SHELL"];
+      else process.env["OVIS_CODEX_SHELL"] = shell;
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("tells that a new Codex on herdr needs its first prompt from the person, then sends the task itself", async () => {
+    const { client, state, orders, created, accepted } = host();
+    state.named = false;
+    spyOn(herdr, "paneRead").mockResolvedValue({ text: "  >_ OpenAI Codex (v0.179.0)\n\n› Ask Codex to do anything\n" } as never);
+    const { look, paused } = stepLooks();
+    created.resolve();
+    const task = await client.tasks.start(input);
+    await paused();
+    const clock = spyOn(Date, "now").mockReturnValue(Date.now() + 11_000);
+    await look();
+    await paused();
+    clock.mockRestore();
+    expect(await client.tasks.read(task.id)).toMatchObject({ state: "opening", waiting: true, reason: "codex_first_prompt" });
+    state.named = true;
+    await look();
+    await accepted;
+    expect(orders).toHaveLength(1);
   });
 
   it("hands a task to an agent that rests as unknown on herdr without a wait", async () => {

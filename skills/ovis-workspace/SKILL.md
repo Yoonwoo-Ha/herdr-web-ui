@@ -68,6 +68,10 @@ ovis sdk call tasks.cancel --input '{"id":"TASK_ID","by":"YOUR_PANE"}'
   `task_folder_trust` in Antigravity. Leave the decision to the person. After they answer, the same task sends
   itself once. Follow its ID, pause between reads, and never assign or start it again while it waits. If the wait
   ends in `needs_terminal`, nothing was sent: check that tab's target again and use `tasks.assign` with a new key.
+- A `reason` that starts with `codex_` means Ovis cannot confirm that Codex, and nothing was sent. `codex_target_off`: the
+  Ovis host needs `OVIS_CODEX_SHELL=1`. `codex_version_unsupported`: another Codex version is needed.
+  `codex_first_prompt`: the person sends Codex a first message in that tab, and Herdr's Codex integration must be
+  installed (`herdr integration install codex`). Tell them which, and offer another agent.
 - `task_report_missing` means the turn ended with no report: read the worker's conversation. Never replay a task
   whose delivery is uncertain (`task_delivery_unknown`).
 - As the worker, report once before finishing. Use the assigned task ID and your own pane as `by`.

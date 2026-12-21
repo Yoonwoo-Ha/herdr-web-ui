@@ -11,6 +11,9 @@ import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { claudeSelectionCurrent, selectedClaudePane } from "../agents/claude/claude-selection.ts";
 import { piBinding, piTarget } from "./pi-target.ts";
 import { agyBinding, agySelection } from "../panes/agy-selection.ts";
+import { parseVersion } from "../../../packages/protocol/agent-catalog.ts";
+import { CODEX_SERVER_RANGE, supportsCodexServer } from "../approvals/codex-server-wire.ts";
+import { capabilities, type RuntimeCapabilities } from "../runtime/capabilities.ts";
 
 export async function confirmedTargets(snapshot: SessionSnapshot): Promise<Record<string, string>> {
   const lifetime = snapshot.herdr_lifetime;
@@ -43,15 +46,38 @@ const WINDOWS_CODEX: TargetRefusal = {
   message: "Ovis cannot confirm on Windows which conversation this Codex terminal shows, so it offers no target for it. Check the conversation in Terminal before sending.",
 };
 
+const CODEX_OFF: TargetRefusal = {
+  code: "codex_target_off",
+  message: `Ovis on herdr-core confirms a Codex conversation only when its host runs with OVIS_CODEX_SHELL=1 and Codex is ${CODEX_SERVER_RANGE}. Set it, restart Ovis and open Codex in a new tab. Until then use Terminal.`,
+};
+
+/** Herdr's Codex hook runs with the first turn (codex-rs core/src/session/turn.rs at rust-v0.179.0), not when Codex opens. */
+export const CODEX_FIRST_PROMPT = "codex_first_prompt";
+const CODEX_UNNAMED: TargetRefusal = {
+  code: CODEX_FIRST_PROMPT,
+  message: "On Herdr, Codex names its conversation only with its first prompt, and only with Herdr's Codex integration (`herdr integration install codex`, then review its hook in Codex). Send the first message in Terminal.",
+};
+
 /**
- * Why a local Codex pane on Windows has no target, by pane ID. A Codex conversation is confirmed only through the private
- * app server Ovis launches it on (codex-servers.ts), which needs a POSIX shell, a Unix socket and a folder only this
- * account owns: none of these exists on Windows, so such a pane never names a conversation the SDK could bind.
+ * Why a local Codex pane has no target, by pane ID. On herdr-core a Codex conversation is confirmed only through the private
+ * app server its shell launches it on (codex-servers.ts), which the host must opt in to and which needs a POSIX shell, a Unix
+ * socket and a folder only this account owns: none of these exists on Windows. Herdr is told it by its own Codex hook.
  */
-export function targetRefusals(snapshot: SessionSnapshot, platform: NodeJS.Platform = process.platform): Record<string, TargetRefusal> {
-  // a machine bridge's panes run on the other PC, whose platform is not this one's
-  if (platform !== "win32" || process.env["OVIS_HC_MACHINE"]) return {};
+export function targetRefusals(snapshot: SessionSnapshot, platform: NodeJS.Platform = process.platform,
+  runtime: RuntimeCapabilities = capabilities(), optedIn = process.env["OVIS_CODEX_SHELL"]): Record<string, TargetRefusal> {
+  // a machine bridge's panes run on the other PC, whose platform and settings are not this one's
+  if (process.env["OVIS_HC_MACHINE"]) return {};
+  const refusal = platform === "win32" ? WINDOWS_CODEX : runtime.runtime === "herdr" ? CODEX_UNNAMED : optedIn === "1" ? null : CODEX_OFF;
+  if (refusal === null) return {};
   return Object.fromEntries(snapshot.panes
     .filter((pane) => pane.agent === "codex" && sessionBinding(pane, snapshot.herdr_lifetime) === null)
-    .map((pane) => [pane.pane_id, WINDOWS_CODEX]));
+    .map((pane) => [pane.pane_id, refusal]));
+}
+
+/** Why the Codex whose start screen this is can never get a target on herdr-core: its version, as its own header names it. */
+export function codexVersionRefusal(screen: string): TargetRefusal | null {
+  const version = parseVersion([...screen.matchAll(/OpenAI Codex \(v([^)\s]+)\)/g)].at(-1)?.[1] ?? "");
+  if (version === null || supportsCodexServer(version)) return null;
+  return { code: "codex_version_unsupported",
+    message: `Ovis on herdr-core confirms the conversation of Codex ${CODEX_SERVER_RANGE}. This terminal runs ${version}. Use Terminal, or install one of those versions and open a new tab.` };
 }

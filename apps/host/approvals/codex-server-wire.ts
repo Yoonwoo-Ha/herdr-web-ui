@@ -14,6 +14,8 @@ import type { ApprovalDecision, ApprovalRequest, ApprovalSource } from "./hub.ts
 
 /** The Codex versions measured with a TUI on its own server: its description's `tested.sdk` (shared/agents/codex.json). */
 const MEASURED = terminalWire("codex")!.tested.sdk!;
+/** The same range in words, for a person. */
+export const CODEX_SERVER_RANGE = `${MEASURED.from} or later, below ${MEASURED.below}`;
 
 /**
  * Whether `version` is one measured, read as the server's `initialize` names it (its first dotted number): a suffix such

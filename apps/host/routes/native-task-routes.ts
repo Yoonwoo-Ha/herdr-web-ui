@@ -7,7 +7,7 @@ import {
 import { DELEGATION_ENDED } from "../../../packages/protocol/delegation.ts";
 import type { HerdrPane, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { firstMessageFault, hasNoControlCharacters } from "../../../packages/protocol/launch-rules.ts";
-import { agentOf, DelegationRefused, NativeTaskError, pinTarget } from "../core/index.ts";
+import { agentOf, CODEX_FIRST_PROMPT, codexVersionRefusal, DelegationRefused, NativeTaskError, pinTarget, targetRefusals } from "../core/index.ts";
 import { agyFirstTask } from "../panes/agy-selection.ts";
 import { codexProcessesOf } from "../agents/codex/codex-processes.ts";
 import { parseAgyTrust } from "../dialogs/agy.ts";
@@ -163,7 +163,13 @@ async function openWorker(route: RouteRequest, input: WorkerLaunch, lifetime: st
     const screen = drawn ? await paneRead({ paneId: to, source: "detection", format: "text" }).catch(() => null) : null;
     // a screen that cannot be read still shows what it showed last
     const trust = screen ? !!parseAgyTrust(screen.text) : drawn && waiting?.reason === "task_folder_trust";
-    return { confirmed: !!target, asking, trust };
+    return { confirmed: !!target, asking, trust, refusal: target ? undefined : targetRefusals(roster)[to]?.code };
+  };
+  /** Why this host cannot confirm the new Codex, once its time to name its conversation is over. */
+  const codexRefusal = async (known: string | undefined): Promise<string | undefined> => {
+    if (known || input.agent !== "codex") return known;
+    const screen = await paneRead({ paneId: to, source: "detection", format: "text" }).catch(() => null);
+    return screen ? codexVersionRefusal(screen.text)?.code : undefined;
   };
   for (let delay = 100; allowed(); delay = Math.min(delay * 2, waiting ? 2000 : 1000)) {
     if (waiting && Date.now() >= waiting.since + PERSON_WAIT_MS) return unready(waiting.reason);
@@ -176,8 +182,10 @@ async function openWorker(route: RouteRequest, input: WorkerLaunch, lifetime: st
     if (held && (seen?.trust || seen?.asking)) confirmBy = now + CONFIRM_MS;
     const late = now + delay >= confirmBy && !seen?.confirmed;
     if (seen && (late || (held && (seen.trust || seen.asking)))) {
-      const reason = seen.trust ? "task_folder_trust" : "task_target_unconfirmed";
-      if (!held) return unready(reason);
+      const refusal = late && !seen.asking ? await codexRefusal(seen.refusal) : undefined;
+      const reason = seen.trust ? "task_folder_trust" : refusal ?? "task_target_unconfirmed";
+      // a wait is for what a person can do in that tab: the host's own setting or the installed Codex is not
+      if (!held || (refusal && refusal !== CODEX_FIRST_PROMPT)) return unready(reason);
       // known before the caller hears of it: from then on the person may quit that agent and start another
       const before = waiting?.reason;
       waiting ??= { reason, since: now, run: await agentInFront(to, input.agent) ?? undefined };

@@ -138,6 +138,9 @@ recover any settings you changed.
 
 On Windows, Ovis cannot confirm which conversation a local Codex terminal shows, so
 `sessions.list()` gives it no target. Its row has `targetRefusal.code` `platform_unsupported`.
+On Linux and macOS the code is `codex_target_off` on herdr-core without
+[`OVIS_CODEX_SHELL=1`](#follow-codex-in-an-interactive-shell), and `codex_first_prompt` on Herdr until Codex has had its
+first prompt with Herdr's Codex integration installed.
 Run `/statusline` in local Codex and enable `thread-id` to show the ID.
 When two panes show the same answer, Chat can use the visible ID to find the matching
 conversation. With `/side` open, Chat checks which editor has focus. A new thread
@@ -325,6 +328,17 @@ runs there, it sends nothing and keeps waiting. Do not start or assign the task 
 then ends the task in `needs_terminal`. `tasks.cancel` ends it sooner. Neither sends anything, so you can
 then select that tab again and give its verified target a new `tasks.assign` with a new key. The wait also ends
 if the caller loses access (`task_access`), and a host restart ends it as `unknown`.
+
+A new Codex can have a reason of its own. The host gives it after 10 seconds:
+
+| `reason` | `state` | What to tell the person |
+| --- | --- | --- |
+| `codex_target_off` | `needs_terminal` | herdr-core needs the Ovis host to run with `OVIS_CODEX_SHELL=1`. Set it, restart Ovis, then start a new task. |
+| `codex_version_unsupported` | `needs_terminal` | herdr-core needs Codex 0.169.0 or later, below 0.179.1. The tab's first lines name the version it runs. |
+| `platform_unsupported` | `needs_terminal` | Ovis cannot confirm a Codex conversation on Windows. |
+| `codex_first_prompt` | `opening`, `waiting` | On Herdr, Codex names its conversation only with its first prompt, and only with Herdr's integration (`herdr integration install codex`). After the person sends a first message in that tab, the task sends itself. |
+
+Nothing was sent in any of these. An agent without this limit, such as Claude Code, can take the work instead.
 
 Each wait returns on a question, report or end state, or after at most 60 seconds. A timeout
 returns the latest state. Use `taskNeedsAttention` from `@ovis/sdk/core` to decide when to stop
