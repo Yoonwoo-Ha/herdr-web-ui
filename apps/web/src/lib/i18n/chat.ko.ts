@@ -322,4 +322,13 @@ export const CHAT_KO: Record<string, string> = {
   "Reported failure": "실패로 보고함",
   "Delegated tasks": "맡긴 작업",
   "Opens the other pane": "상대 패널을 엽니다",
+  "Not confirmed · check its pane": "확인되지 않음 · 패널을 확인하세요",
+  "{n} not confirmed": "확인 안 됨 {n}개",
+  "Received tasks": "받은 작업",
+  "{n} working": "작업 중 {n}개",
+  "{n} finished": "완료 {n}개",
+  "Needs you: {names}": "응답 필요: {names}",
+  "{n} need you: {names}": "응답 필요 {n}개: {names}",
+  "Actions for {name}": "{name} 메뉴",
+  "Cancel task": "작업 취소",
 };
