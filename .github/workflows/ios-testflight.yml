@@ -82,6 +82,17 @@ on:
         required: false
         type: string
         default: '버그 수정 및 안정성 개선.'
+    secrets:
+      IOS_ASC_KEY_P8:
+        required: false
+      IOS_ASC_KEY_ID:
+        required: false
+      IOS_ASC_ISSUER_ID:
+        required: false
+      IOS_DIST_CERT_P12:
+        required: false
+      IOS_DIST_CERT_P12_PASSWORD:
+        required: false
 permissions:
   contents: read
 # one group for the app, whatever the tag: two runs would pick the same version and build number on App Store Connect
@@ -508,6 +519,23 @@ jobs:
       version: ${{ steps.asc.outputs.version }}
       build_number: ${{ steps.asc.outputs.build_number }}
     steps:
+      - name: Check iOS release credentials
+        env:
+          IOS_ASC_KEY_P8: ${{ secrets.IOS_ASC_KEY_P8 }}
+          IOS_ASC_KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
+          IOS_ASC_ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
+          IOS_DIST_CERT_P12: ${{ secrets.IOS_DIST_CERT_P12 }}
+          IOS_DIST_CERT_P12_PASSWORD: ${{ secrets.IOS_DIST_CERT_P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$IOS_ASC_KEY_P8" ] || [ -z "$IOS_ASC_KEY_ID" ] || [ -z "$IOS_ASC_ISSUER_ID" ]; then
+            echo "::error::Missing App Store Connect credentials in the ios-release environment: set IOS_ASC_KEY_P8, IOS_ASC_KEY_ID and IOS_ASC_ISSUER_ID (apps/mobile/store/ios.md)." >&2
+            exit 1
+          fi
+          if [ -z "$IOS_DIST_CERT_P12" ] || [ -z "$IOS_DIST_CERT_P12_PASSWORD" ]; then
+            echo "::error::Missing the Apple Distribution certificate in the ios-release environment: set IOS_DIST_CERT_P12 and IOS_DIST_CERT_P12_PASSWORD (apps/mobile/store/ios.md)." >&2
+            exit 1
+          fi
       - name: Select Xcode 26 and verify iOS SDK
         run: |
           set -euo pipefail
@@ -585,14 +613,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [ -z "$IOS_ASC_KEY_P8" ] || [ -z "$IOS_ASC_KEY_ID" ] || [ -z "$IOS_ASC_ISSUER_ID" ]; then
-            echo "::error::Missing App Store Connect credentials in the ios-release environment: set IOS_ASC_KEY_P8, IOS_ASC_KEY_ID and IOS_ASC_ISSUER_ID (apps/mobile/store/ios.md)." >&2
-            exit 1
-          fi
-          if [ -z "$IOS_DIST_CERT_P12" ] || [ -z "$IOS_DIST_CERT_P12_PASSWORD" ]; then
-            echo "::error::Missing the Apple Distribution certificate in the ios-release environment: set IOS_DIST_CERT_P12 and IOS_DIST_CERT_P12_PASSWORD (apps/mobile/store/ios.md)." >&2
-            exit 1
-          fi
           team_id="${APPLE_TEAM_ID:-5987KT43TJ}"
           if [[ ! "$team_id" =~ ^[A-Z0-9]{10}$ ]]; then
             echo "::error::APPLE_TEAM_ID '$team_id' is not a 10-character Apple Team ID." >&2

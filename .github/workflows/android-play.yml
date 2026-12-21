@@ -73,6 +73,19 @@ on:
         required: false
         type: string
         default: '버그 수정 및 안정성 개선.'
+    secrets:
+      ANDROID_UPLOAD_KEYSTORE:
+        required: false
+      ANDROID_UPLOAD_STORE_PASSWORD:
+        required: false
+      ANDROID_UPLOAD_KEY_ALIAS:
+        required: false
+      ANDROID_UPLOAD_KEY_PASSWORD:
+        required: false
+      ANDROID_GOOGLE_SERVICES_JSON:
+        required: false
+      PLAY_SERVICE_ACCOUNT_JSON:
+        required: false
 permissions:
   contents: read
 # one group for the app, whatever the tag: a second run's Play edit would end the open edit of one still uploading
@@ -318,6 +331,24 @@ jobs:
     environment: android-release
     permissions: {}
     steps:
+      - name: Check Android release credentials
+        env:
+          ANDROID_UPLOAD_KEYSTORE: ${{ secrets.ANDROID_UPLOAD_KEYSTORE }}
+          ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          ANDROID_GOOGLE_SERVICES_JSON: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          missing=""
+          for name in ANDROID_UPLOAD_KEYSTORE ANDROID_UPLOAD_STORE_PASSWORD ANDROID_UPLOAD_KEY_ALIAS ANDROID_UPLOAD_KEY_PASSWORD ANDROID_GOOGLE_SERVICES_JSON PLAY_SERVICE_ACCOUNT_JSON; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing in the android-release environment:$missing (apps/mobile/store/android.md)." >&2
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.verify.outputs.sha }}
@@ -369,14 +400,6 @@ jobs:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
           set -euo pipefail
-          missing=""
-          for name in ANDROID_UPLOAD_KEYSTORE ANDROID_UPLOAD_STORE_PASSWORD ANDROID_UPLOAD_KEY_ALIAS ANDROID_UPLOAD_KEY_PASSWORD ANDROID_GOOGLE_SERVICES_JSON PLAY_SERVICE_ACCOUNT_JSON; do
-            [ -n "${!name}" ] || missing="$missing $name"
-          done
-          if [ -n "$missing" ]; then
-            echo "::error::Missing in the android-release environment:$missing (apps/mobile/store/android.md)." >&2
-            exit 1
-          fi
           dir="$RUNNER_TEMP/android-signing"
           umask 077
           mkdir -p "$dir"

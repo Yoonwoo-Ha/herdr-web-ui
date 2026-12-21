@@ -14,7 +14,8 @@ const upload = workflow.jobs["upload"]!;
 const submit = workflow.jobs["submit"]!;
 const STORE_TOOLS = { ref: "${{ github.sha }}", path: "store-tools", "persist-credentials": false, "sparse-checkout-cone-mode": false };
 type Inputs = Record<string, { type?: string; default?: unknown; required?: boolean }>;
-const triggers = workflow.on as { workflow_dispatch: { inputs: Inputs }; workflow_call: { inputs: Inputs } };
+type Secrets = Record<string, { required?: boolean }>;
+const triggers = workflow.on as { workflow_dispatch: { inputs: Inputs }; workflow_call: { inputs: Inputs; secrets: Secrets } };
 
 describe("ios-testflight.yml", () => {
   test("isolates release verification and package installation from signing credentials", () => {
@@ -42,6 +43,11 @@ describe("ios-testflight.yml", () => {
     expect(JSON.stringify(upload)).not.toContain("MAC_NOTARY");
     expect(upload.steps?.some((step) => /\bbun install\b/.test(step.run ?? ""))).toBe(false);
     expect(upload.steps?.some((step) => /check\.sh/.test(step.run ?? ""))).toBe(false);
+    const credentialCheck = upload.steps?.[0];
+    expect(credentialCheck?.name).toBe("Check iOS release credentials");
+    expect(Object.keys(credentialCheck?.env ?? {}).sort()).toEqual(["IOS_ASC_ISSUER_ID", "IOS_ASC_KEY_ID", "IOS_ASC_KEY_P8", "IOS_DIST_CERT_P12", "IOS_DIST_CERT_P12_PASSWORD"]);
+    expect(credentialCheck?.run).toContain('if [ -z "$IOS_ASC_KEY_P8" ] || [ -z "$IOS_ASC_KEY_ID" ] || [ -z "$IOS_ASC_ISSUER_ID" ]; then');
+    expect(credentialCheck?.run).toContain('if [ -z "$IOS_DIST_CERT_P12" ] || [ -z "$IOS_DIST_CERT_P12_PASSWORD" ]; then');
 
     // submit waits for the upload on a Linux runner in the same environment, and installs nothing
     expect(submit["runs-on"]).toBe("ubuntu-24.04");
@@ -66,6 +72,8 @@ describe("ios-testflight.yml", () => {
       expect(inputs["release_notes_ko"]?.default).toBe("버그 수정 및 안정성 개선.");
       expect(inputs["tag"]?.required).toBe(true);
     }
+    expect(Object.keys(triggers.workflow_call.secrets).sort()).toEqual(["IOS_ASC_ISSUER_ID", "IOS_ASC_KEY_ID", "IOS_ASC_KEY_P8", "IOS_DIST_CERT_P12", "IOS_DIST_CERT_P12_PASSWORD"]);
+    expect(Object.values(triggers.workflow_call.secrets).every((secret) => secret.required === false)).toBe(true);
   });
 
   test("runs one at a time for the app, and ships only the newest published release", async () => {
@@ -127,7 +135,6 @@ describe("ios-testflight.yml", () => {
     expect(prepCreds?.env?.["PROJECT_VERSION"]).toBe("${{ needs.prepare.outputs.version }}");
     expect(prepCreds?.env?.["SUBMIT"]).toBe("${{ inputs.submit_for_review }}");
     expect(prepCreds?.env?.["APP_BUILD"]).toBe("${{ inputs.build_number }}");
-    expect(prepCreds?.run).toContain('if [ -z "$IOS_DIST_CERT_P12" ] || [ -z "$IOS_DIST_CERT_P12_PASSWORD" ]; then');
     expect(prepCreds?.run).toContain("bun store-tools/scripts/app-store-connect.ts prepare");
     expect(JSON.stringify(workflow)).not.toContain("allowProvisioningUpdates");
     expect(JSON.stringify(workflow)).not.toContain("IOS_DEV_CERT");

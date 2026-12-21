@@ -11,7 +11,8 @@ const verify = workflow.jobs["verify"]!;
 const prepare = workflow.jobs["prepare"]!;
 const upload = workflow.jobs["upload"]!;
 type Inputs = Record<string, { type?: string; default?: unknown; required?: boolean; options?: string[] }>;
-const triggers = workflow.on as { workflow_dispatch: { inputs: Inputs }; workflow_call: { inputs: Inputs } };
+type Secrets = Record<string, { required?: boolean }>;
+const triggers = workflow.on as { workflow_dispatch: { inputs: Inputs }; workflow_call: { inputs: Inputs; secrets: Secrets } };
 const step = (steps: Step[] | undefined, name: string): Step => {
   const found = steps?.find((candidate) => candidate.name === name);
   if (!found) throw new Error(`no step named ${name}`);
@@ -38,6 +39,9 @@ describe("android-play.yml", () => {
     expect(upload.needs).toEqual(["verify", "prepare"]);
     expect(upload.steps?.some((candidate) => /\bbun install\b|\bcap sync\b/.test(candidate.run ?? ""))).toBe(false);
     expect([...new Set(JSON.stringify(upload).match(/secrets\.\w+/g))].sort()).toEqual(SECRETS.map((name) => `secrets.${name}`));
+    expect(upload.steps?.[0]?.name).toBe("Check Android release credentials");
+    expect(Object.keys(upload.steps?.[0]?.env ?? {}).sort()).toEqual([...SECRETS].sort());
+    expect(upload.steps?.[0]?.run).toContain("for name in ANDROID_UPLOAD_KEYSTORE ANDROID_UPLOAD_STORE_PASSWORD ANDROID_UPLOAD_KEY_ALIAS ANDROID_UPLOAD_KEY_PASSWORD ANDROID_GOOGLE_SERVICES_JSON PLAY_SERVICE_ACCOUNT_JSON; do");
   });
 
   test("verifies the release exactly as the iOS workflow does", () => {
@@ -75,6 +79,8 @@ describe("android-play.yml", () => {
     expect(dispatch.inputs["track"]).toMatchObject({ type: "choice", options: ["internal", "production"], default: "internal" });
     expect(call.inputs["track"]).toMatchObject({ type: "string", default: "internal" });
     for (const inputs of [dispatch.inputs, call.inputs]) expect([inputs["release_notes"]?.default, inputs["release_notes_ko"]?.default]).toEqual(["Bug fixes and stability improvements.", "버그 수정 및 안정성 개선."]);
+    expect(Object.keys(triggers.workflow_call.secrets).sort()).toEqual([...SECRETS].sort());
+    expect(Object.values(triggers.workflow_call.secrets).every((secret) => secret.required === false)).toBe(true);
   });
 
   test("signs through Gradle with the upload properties, versioned from Play, and uploads with the workflow's own script", () => {

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { CI_JOBS, matrixJobs } from "./release-ci-reuse.ts";
 import { DEPLOY_ACTIONS, type Job, parseWorkflow, root, runScript, scriptProblems, type Step, stepList } from "./shell-workflow-rules.ts";
 
-type CallJob = Job & { name?: string; with?: Record<string, unknown>; "continue-on-error"?: boolean; strategy?: unknown };
+type CallJob = Job & { name?: string; with?: Record<string, unknown>; secrets?: string | Record<string, string>; "continue-on-error"?: boolean; strategy?: unknown };
 interface Input { description?: string; required?: boolean; default?: unknown; type?: string }
 const wrapper = parseWorkflow(join(root, ".github/workflows/release-validate.yml"));
 const release = parseWorkflow(join(root, ".github/workflows/release.yml"));
@@ -222,11 +222,24 @@ describe("release.yml", () => {
     expect(Object.entries(release.jobs).filter(([, candidate]) => candidate.uses?.endsWith("/ci.yml")).map(([id]) => id)).toEqual([]);
   });
 
-  test("calls both store workflows for the tag once its shell is attached, each behind its own switch, with no write token", () => {
+  test("calls both store workflows for the tag once its shell is attached, each behind its own switch, with allowlisted environment secrets and no write token", () => {
     const stores = Object.keys(release.jobs).filter((id) => /\/(?:ios-testflight|android-play)\.yml$/.test(release.jobs[id]!.uses ?? "")).map((id) => [id, job(release, id)] as const);
-    expect(stores.map(([id, candidate]) => [id, candidate.uses, candidate.needs, candidate.if, candidate.with, candidate.permissions])).toEqual([
-      ["ios-store", "./.github/workflows/ios-testflight.yml", "shell-attach", "vars.STORE_RELEASE_IOS == 'on'", { tag: "v${{ inputs.version }}", submit_for_review: true }, { contents: "read" }],
-      ["android-store", "./.github/workflows/android-play.yml", "shell-attach", "vars.STORE_RELEASE_ANDROID == 'on'", { tag: "v${{ inputs.version }}", track: "production" }, { contents: "read" }],
+    expect(stores.map(([id, candidate]) => [id, candidate.uses, candidate.needs, candidate.if, candidate.with, candidate.secrets, candidate.permissions])).toEqual([
+      ["ios-store", "./.github/workflows/ios-testflight.yml", "shell-attach", "vars.STORE_RELEASE_IOS == 'on'", { tag: "v${{ inputs.version }}", submit_for_review: true }, {
+        IOS_ASC_KEY_P8: "${{ secrets.IOS_ASC_KEY_P8 }}",
+        IOS_ASC_KEY_ID: "${{ secrets.IOS_ASC_KEY_ID }}",
+        IOS_ASC_ISSUER_ID: "${{ secrets.IOS_ASC_ISSUER_ID }}",
+        IOS_DIST_CERT_P12: "${{ secrets.IOS_DIST_CERT_P12 }}",
+        IOS_DIST_CERT_P12_PASSWORD: "${{ secrets.IOS_DIST_CERT_P12_PASSWORD }}",
+      }, { contents: "read" }],
+      ["android-store", "./.github/workflows/android-play.yml", "shell-attach", "vars.STORE_RELEASE_ANDROID == 'on'", { tag: "v${{ inputs.version }}", track: "production" }, {
+        ANDROID_UPLOAD_KEYSTORE: "${{ secrets.ANDROID_UPLOAD_KEYSTORE }}",
+        ANDROID_UPLOAD_STORE_PASSWORD: "${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}",
+        ANDROID_UPLOAD_KEY_ALIAS: "${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}",
+        ANDROID_UPLOAD_KEY_PASSWORD: "${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}",
+        ANDROID_GOOGLE_SERVICES_JSON: "${{ secrets.ANDROID_GOOGLE_SERVICES_JSON }}",
+        PLAY_SERVICE_ACCOUNT_JSON: "${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}",
+      }, { contents: "read" }],
     ]);
     expect(after("shell-attach").sort()).toEqual(["android-store", "ios-store"]);
   });
